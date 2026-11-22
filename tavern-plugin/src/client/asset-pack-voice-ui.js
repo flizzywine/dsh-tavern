@@ -320,7 +320,8 @@ function useVoiceWriter({binding,pack,figure,commitVoice,setError,askShared}) {
   const svc=binding.service,packId=pack.manifest.id,figureId=figure.id,everyone=React.useRef(null),[busy,setBusy]=React.useState(0);
   React.useEffect(()=>{everyone.current=null;},[figure.voice?.voice]);
   const run=async job=>{setBusy(n=>n+1);setError('');try{return await commitVoice(job);}catch(e){setError(voiceErrorText(e));return null;}finally{setBusy(n=>n-1);}};
-  const setBinding=next=>run(c=>svc.saveFigureVoiceBinding({packId,figureId,expectedRevision:c.revision,binding:next}));
+  const setBinding=next=>run(c=>svc.saveFigureVoiceBinding({packId,figureId,expectedRevision:c.revision,
+    binding:typeof next==='function'?next(c.figures[figureId].voice):next}));
   const createVoice=spec=>run(c=>svc.createAndAssignPackVoice({packId,figureId,expectedRevision:c.revision,voiceSpec:spec}));
   async function scope(){
     const id=figure.voice?.voice,others=voiceUsers(pack,id).filter(f=>f.id!==figureId);
@@ -341,14 +342,12 @@ function useVoiceWriter({binding,pack,figure,commitVoice,setError,askShared}) {
   };
   // Another pack's voice: copied into this pack (its clips too) for the figure.
   const copyPackVoice=ref=>run(c=>svc.assignPackVoiceCopy({sourcePackId:ref.packId,voiceId:ref.voiceId,packId,figureId,expectedRevision:c.revision}));
-  // 配音 on / off: a voice of its own keeps it (source null = silent); a figure on the 通用声音 is {source:null} while off.
-  const setVoiced=on=>run(c=>{const b=c.figures[figureId].voice||null;
-    const next=b?.voice?cleanBinding({...b,source:on?undefined:null}):on?null:{source:null};
-    return JSON.stringify(next)===JSON.stringify(b)?{status:'noop'}:svc.saveFigureVoiceBinding({packId,figureId,expectedRevision:c.revision,binding:next});});
   // 选择声音: the 通用声音 drops the figure's own voice; a voice of this pack is pointed at; another pack's voice
-  // is copied into the pack first. (No 我的模板: another pack's voice is that already.)
-  const pick=choice=>choice.kind==='general'?setBinding(null):choice.kind==='own'?setBinding({voice:choice.id}):copyPackVoice(choice.ref);
-  return {busy,run,createVoice,saveVoice,setVoiced,pick};
+  // is copied into the pack first. Reselecting a previously muted voice keeps the figure's parameters.
+  const pick=choice=>choice.kind==='general'?setBinding(null):choice.kind==='own'
+    ?setBinding(current=>current?.voice===choice.id?cleanBinding({...current,source:current.source??undefined}):{voice:choice.id})
+    :copyPackVoice(choice.ref);
+  return {busy,run,createVoice,saveVoice,pick};
 }
 
 // ---------- small pieces ----------
@@ -508,18 +507,17 @@ function VoiceTab({binding,pack,figure,rows,status,preview,speech,commitVoice,na
   const open=()=>{stop();setNotice('');setCreating(true);};
   const close=()=>{stop();setCreating(false);reset();};
   const tools=(guard=action=>action())=>h('span',{className:'ap-vx-name-tools'},
-    h(VoicePicker,{binding,pack,figure,current:spec?voice.voice:null,general:true,preview:player,candidate,generalVoice:general,services:readiness.services,
+    h(VoicePicker,{binding,pack,figure,current:muted?undefined:spec?voice.voice:null,general:true,preview:player,candidate,generalVoice:general,services:readiness.services,
       trigger:({open,toggle})=>h(Button,{'aria-expanded':open,disabled:writer.busy>0,onClick:toggle},'选择声音 ',h(Glyph,{name:'chevDown'})),
       onPick:pick=>guard(async()=>{preview.stop();const done=await writer.pick(pick);if(done){reset();setNotice('已换成「'+pick.name+'」');}}),
       onAdd:()=>guard(open),onDelete:id=>guard(()=>hiddenConfirms.has('asset-voice')?Promise.resolve(remove(id)).catch(e=>setError(errorText(e))):setRemoving(id)),setError}),
     h(CatAddTile,{label:'新建声音',className:'ap-vx-new',onClick:()=>guard(open)}));
   return h('div',{className:'ap-voice-page ap-vx-tab',role:'region','aria-label':figure.name+'的声音'},
     !creating&&!spec&&error&&h('div',{role:'alert',className:'ap-alert ap-hint-chip ap-voice-error'},'\u26a0 ',error),
-    h('div',{className:'ap-vx-onoff'},h(SwitchRow,{label:'配音',checked:!muted,disabled:writer.busy>0,onChange:on=>{preview.stop();writer.setVoiced(on);}})),
     creating||spec?h(VoiceEditor,{key:creating?'new':voice.voice+':'+version,inline:true,binding,pack,figure,language,readiness,preview:player,candidate,writer,openSettings,rows,clips,error,muted,
       edit:creating?null:{spec,sourceId},status:creating?null:status,tools:creating?null:tools,onClose:close,
       onDone:(name,made)=>{close();setNotice(made?'已换成「'+name+'」':'已保存「'+name+'」');}}):
-      h(VoiceCurrent,{binding,figure,muted,preview:player,rows,readiness,openSettings,general,tools:tools()}),
+      h(VoiceCurrent,{binding,figure,preview:player,rows,readiness,openSettings,general,tools:tools()}),
     notice&&h('p',{className:'ap-notice ap-save-state',role:'status'},notice),
     removing&&h(VoiceDeleteDialog,{pack,voiceId:removing,onConfirm:()=>remove(removing),onClose:()=>setRemoving(null)}),
     shared&&h(VoiceSharedDialog,{figure,others:shared.others,onPick:pick=>{shared.resolve(pick);setShared(null);}}));
@@ -547,19 +545,19 @@ function VoiceSay({state,text,sample,onText,rows,mood,onMood,off,disabled,title,
 // The line 试听 was given, when it is not the sample.
 const voiceSayTyped=(text,sample)=>text!==null&&text.trim()&&text!==sample?text.trim():'';
 // The 通用声音 is only a fallback here: it is auditionable, not editable from a figure that hasn't picked a voice.
-function VoiceCurrent({binding,figure,muted,preview,rows,readiness,openSettings,general,tools}) {
+function VoiceCurrent({binding,figure,preview,rows,readiness,openSettings,general,tools}) {
   const [text,setText]=React.useState(null),[mood,setMood]=React.useState('calm');
   const g=general?.spec?general:null,source=g?g.spec.sources[voiceSourceId(g.spec,g.figure.voice)]:null;
   const language=g?figureVoiceLanguage(g.spec,g.figure.voice):'zh';
   const key='saved:'+figure.id,state=preview.of(key),sample=sampleText(language),typed=voiceSayTyped(text,sample);
-  const ready=source&&!muted?readiness(source.provider,source.serviceId):null, warn=!muted&&(voiceSourceUnset(source)||ready?.text);
+  const ready=source?readiness(source.provider,source.serviceId):null, warn=voiceSourceUnset(source)||ready?.text;
   const goSet=()=>openSettings(source.provider,source.serviceId?{id:source.serviceId}:undefined);
   const play=()=>{
     if(!g||source?.provider==='browser')return preview.playBrowser(key,{voice:source?.voiceName||'',language,text:typed||sample},{mood});
     return preview.play(key,{packId:g.ref.packId,figureId:g.ref.figureId,expectedRevision:g.pack.revision,...(typed?{text:typed}:{}),mood},{label:'通用声音',mood});
   };
-  const cannot=muted||!!warn||!!g&&g.figure.voice.source===null||!!source&&source.provider!=='browser'&&!binding.tts;
-  return h('section',{className:'ap-vx-inline ap-vx-fallback','data-off':muted||undefined},
+  const cannot=!!warn||!!g&&g.figure.voice.source===null||!!source&&source.provider!=='browser'&&!binding.tts;
+  return h('section',{className:'ap-vx-inline ap-vx-fallback'},
     h('div',{className:'ap-vx-ident'},h('h3',null,'通用声音'),tools),
     warn?h('p',{className:'ap-vx-warn',role:'status'},h(VoiceWarn,{action:ready?.setup&&openSettings&&h(Button,{className:'ap-hint-chip',onClick:goSet},'去设置')},warn)):
       h('div',{className:'ap-vx-meta'},[source?voiceServiceName(readiness.services,source):g?'不配音':'浏览器朗读',voiceLanguageName(primaryLanguage(language))].join(' · ')),
@@ -738,7 +736,10 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
     if(sayState&&sayState.phase!=='error'){preview.stop();return;}
     setProblem('');clips?.stop();
     if(kind==='browser'){const spec=draftSpec([]);return preview.playBrowser(sayKey,{voice:spec.sources[spec.defaultSource].voiceName,language:lang,text:line},{mood});}
-    if(inline&&spec0&&!dirty)return preview.play(sayKey,{...candidate(),...(typed?{text:typed}:{}),mood},{label:spec0.name,mood});
+    if(inline&&spec0&&!dirty){
+      const previewBinding=muted?{binding:{...figure.voice,source:edit.sourceId}}:{};
+      return preview.play(sayKey,{...candidate(),...previewBinding,...(typed?{text:typed}:{}),mood},{label:spec0.name,mood});
+    }
     setBusy(true);
     try{
       const saved=mode==='clone'?await saveClips():{};if(!saved)return;
@@ -770,7 +771,7 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   const said=problem||error||(failed?'试听失败：'+failed.error:'')||(issue?voiceIssueText(issue.code,source0):speaker&&!state?.warn&&!voiceSpeaks(speaker,lang)?'这个声音不支持'+voiceLanguageName(primaryLanguage(lang)):'');
   const title=spec0?'当前声音':'新建声音',available=readiness.loaded||!!readiness.error;
   const controlsAboveVoices=inline&&available&&mode==='library'&&!state?.warn;
-  const cannot=muted||!ready||!!state?.warn||busy||kind!=='browser'&&(!binding.tts||!figure.id);
+  const cannot=!ready||!!state?.warn||busy||kind!=='browser'&&(!binding.tts||!figure.id);
   const foot=h('div',{className:'ap-vx-add-foot'},
     h(VoiceSay,{state:sayState,text,sample,onText:setText,rows,mood,onMood:setMood,off:cannot,disabled:cannot,onPlay:say}),
     h('div',{className:'ap-vx-save'},
@@ -806,7 +807,7 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
         !controlsAboveVoices&&settings),
         !available&&h(VoiceLoading,{count:2}));
   const confirm=leaving&&h(ConfirmDialog,{title:'不保存声音的修改？',confirmLabel:'不保存',danger:true,onConfirm:async()=>{const action=leaving;setLeaving(null);await action();},onClose:()=>setLeaving(null),body:'这次改动不会留下。'});
-  if(inline)return h('section',{className:'ap-vx-inline','aria-label':title,'data-off':muted||undefined,
+  if(inline)return h('section',{className:'ap-vx-inline','aria-label':title,
     onKeyDown:e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!leaving&&(!spec0||dirty)){e.preventDefault();e.stopPropagation();leave();}}},
     !spec0&&h('h3',{ref:newHeading,tabIndex:-1},title),spec0&&identity,
     h('div',{className:'ap-vx-meta'},available&&servicePick,available&&h(VoiceLanguagePick,{value:lang,defaultValue:spec0?effectiveVoiceLanguage('',spec0.language):undefined,label:'配音语言',icon:'language',title:VOICE_LANGUAGE_HELP,onPick:setLang})),

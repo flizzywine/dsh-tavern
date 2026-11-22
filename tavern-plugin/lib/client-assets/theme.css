@@ -5197,10 +5197,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 
 /* ---- 声音 tab, its inline editor, 声音库, and 舞台设置 › 配音. */
 .ap-vx-tab { display: flex; flex-direction: column; min-width: 0; }
-.ap-vx-onoff { margin: 0 0 12px; }
-.ap-vx-onoff .ap-switch-row { padding: 0; border: 0; }
-.ap-vx-onoff .ap-switch-name { font-size: var(--fork-fs-heading); font-weight: 600; color: var(--fork-ink); }
-.ap-vx-inline { min-width: 0; padding-top: 12px; border-top: 1px solid var(--fork-hairline); }
+.ap-vx-inline { min-width: 0; }
 .ap-vx-inline h3, .ap-vx-ident h3 { margin: 0; font-size: var(--fork-fs-title); font-weight: 600; }
 .ap-vx-inline .ap-vx-ident { gap: 8px; justify-content: space-between; flex-wrap: wrap; padding: 0; }
 .ap-vx-rename { display: flex; min-width: 0; }
