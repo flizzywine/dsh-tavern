@@ -5306,6 +5306,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-vx-pane-tools > .ap-search { flex: 1; min-width: 0; }
 .ap-vx-pane-list { flex: 1 1 auto; min-height: 84px; overflow-y: auto; }
 .ap-vx-pane .ap-vx-row { min-height: 42px; }
+.ap-vx-pagination { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
+.ap-vx-pagination > span { min-width: 6ch; text-align: center; font-variant-numeric: tabular-nums; }
 .ap-vx-heat { color: var(--fork-ink-2); }
 .ap-vx-clone { display: grid; gap: 14px; padding-top: 2px; }
 /* 模型 · 配音语言 · the service's parameters: a label and its control each. */

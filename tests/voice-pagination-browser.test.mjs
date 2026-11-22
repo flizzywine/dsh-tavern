@@ -1,0 +1,87 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+import { browserReactScript } from './fixtures/browser-react.mjs'
+
+const read = path => readFile(new URL('../tavern-plugin/' + path, import.meta.url), 'utf8')
+
+test('the inline voice editor shows five voices per page and leaves room for preview and save', async t => {
+  const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 600, height: 780 } })
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setContent('<!doctype html><div id="root" class="ap-ui" style="margin-top:120px"></div>')
+  await page.addStyleTag({ content: await read('lib/client-assets/theme.css') })
+  await page.addScriptTag({ content: await browserReactScript() + ';window.__dshTavernHeadless=true;window.__ModuleLoader__={load(d){d.factory(name=>modules[name]??{});}};' })
+  const bundle = (await read('lib/client.js'))
+    .replace('function VoiceEditor(', 'window.testVoiceEditor = VoiceEditor;\nfunction VoiceEditor(')
+    .replace('function createAssetPackUI(', 'window.createTestAssetPackUI = createAssetPackUI;\nfunction createAssetPackUI(')
+  await page.addScriptTag({ content: bundle })
+  await page.evaluate(() => {
+    const React = modules.react
+    window.createTestAssetPackUI(React)
+    const voices = Array.from({ length: 12 }, (_, i) => ({
+      voiceId: 'voice-' + (i + 1), name: '音色 ' + (i + 1), languages: ['zh'],
+      toneTags: i >= 10 ? ['叙事'] : ['闲聊'],
+    }))
+    const service = { id: 'fish', kind: 'fish-audio', label: 'Fish Audio', state: 'configured', sources: ['voice-id', 'reference-list'],
+      defaultModel: 'base', models: [{ id: 'base', label: '默认模型' }, { id: 'second', label: '备选模型' }] }
+    const binding = { tts: { call: async method => {
+      if (method === 'listRecommendedFishVoices') return { voices }
+      if (method === 'searchFishVoices') return { voices: voices.slice().reverse() }
+      throw new Error(method)
+    } } }
+    const preview = { of: () => null, stop() {}, play(...args) { window.voicePreview = args } }
+    const edit = { sourceId: 'fish', spec: { name: '当前声音', defaultSource: 'fish', language: 'zh',
+      sources: { fish: { kind: 'voice-id', provider: 'fish-audio', voiceId: 'voice-1' } } } }
+    const writer = { saveVoice: async spec => { window.savedVoice = spec.sources.fish.voiceId; return true } }
+    const root = modules['react-dom/client'].createRoot(document.querySelector('#root'))
+    root.render(React.createElement(window.testVoiceEditor, { inline: true, binding, pack: { manifest: { id: 'pack' } }, figure: { id: 'figure' },
+      language: 'zh', readiness: { services: { services: [service] }, loaded: true }, preview, edit, writer, candidate: spec => ({ spec }), onDone() {} }))
+  })
+  const results = page.getByRole('list', { name: 'Fish 声音' })
+  const rows = results.locator('li')
+  const pager = page.getByRole('navigation', { name: '音色分页' })
+  const next = pager.getByRole('button', { name: '下一页' })
+  const prev = pager.getByRole('button', { name: '上一页' })
+  const save = page.getByRole('button', { name: '保存', exact: true })
+  try { await rows.first().waitFor() }
+  catch (error) {
+    t.diagnostic(await page.locator('#root').innerText())
+    t.diagnostic(JSON.stringify(errors))
+    throw error
+  }
+  assert.equal(await rows.count(), 5)
+  assert.ok(await prev.isDisabled())
+  assert.ok(await save.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight))
+
+  await next.click()
+  const voice = results.getByRole('button', { name: '音色 6', exact: true })
+  await voice.click()
+  await next.click()
+  assert.equal(await rows.count(), 2)
+  assert.ok(await next.isDisabled())
+  await prev.click()
+  assert.equal(await voice.getAttribute('aria-pressed'), 'true')
+  await page.getByRole('button', { name: '试听', exact: true }).click()
+  await page.waitForFunction(() => window.voicePreview?.[1]?.spec?.sources?.fish?.voiceId === 'voice-6')
+  await save.click()
+  assert.equal(await page.evaluate(() => window.savedVoice), 'voice-6')
+
+  const search = page.getByRole('searchbox', { name: '搜索 Fish 声音' })
+  await search.fill('叙事')
+  assert.equal(await rows.count(), 2)
+  assert.equal(await pager.count(), 0)
+  await search.fill('')
+  await pager.getByText('1 / 3', { exact: true }).waitFor()
+  await next.click()
+  await page.getByRole('button', { name: '排序：最常用' }).click()
+  await page.getByRole('menuitemradio', { name: '按最新' }).click()
+  await results.getByRole('button', { name: '音色 12', exact: true }).waitFor()
+  assert.equal(await rows.count(), 5)
+  assert.equal(await pager.getByRole('status').textContent(), '1 / 3')
+  assert.deepEqual(errors, [])
+})

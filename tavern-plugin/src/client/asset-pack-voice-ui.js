@@ -873,11 +873,26 @@ function VoiceParams({binding,kind,defs,params,setParams,voiceName}) {
 }
 // The voice list of a service: tools (search · 配音语言) on top, the rows, one picked (`picked.key`; before any pick here the
 // voice's own, `current`). `rows` [{key, name, meta, end, spec, play, voice, languages}].
-function VoiceAddList({tools,rows,picked,current,onPick,empty,label}) {
+function VoiceAddList({tools,resultsKey,...results}) {
   return h(React.Fragment,null,h('div',{className:'ap-vx-pane-tools'},tools),
-    rows===null?h(VoiceLoading,{count:4}):rows.length?h('ul',{className:'ap-vx-rows ap-vx-pane-list','aria-label':label},rows.map(r=>{
+    h(VoiceAddResults,{...results,key:resultsKey}));
+}
+const VOICE_PAGE_SIZE=5;
+function VoiceAddResults({rows,picked,current,onPick,empty,label}) {
+  const [page,setPage]=React.useState(0);
+  if(rows===null)return h(VoiceLoading,{count:4});
+  if(!rows.length)return empty;
+  const pageCount=Math.ceil(rows.length/VOICE_PAGE_SIZE), visiblePage=Math.min(page,pageCount-1);
+  const start=visiblePage*VOICE_PAGE_SIZE;
+  return h(React.Fragment,null,
+    h('ul',{className:'ap-vx-rows ap-vx-pane-list','aria-label':label},rows.slice(start,start+VOICE_PAGE_SIZE).map(r=>{
       const on=picked?picked.key===r.key:current!==undefined&&r.voice===current;
-      return h(VoiceListRow,{key:r.key,name:r.name,meta:r.meta,end:r.end,picked:on,play:r.play,onPick:()=>onPick(picked?.key===r.key?null:{key:r.key,spec:r.spec,name:r.name,languages:r.languages})});})):empty);
+      return h(VoiceListRow,{key:r.key,name:r.name,meta:r.meta,end:r.end,picked:on,play:r.play,onPick:()=>onPick(picked?.key===r.key?null:{key:r.key,spec:r.spec,name:r.name,languages:r.languages})});
+    })),
+    pageCount>1&&h('nav',{className:'ap-vx-pagination','aria-label':'音色分页'},
+      h(Button,{disabled:visiblePage===0,onClick:()=>setPage(visiblePage-1)},'上一页'),
+      h('span',{role:'status'},(visiblePage+1)+' / '+pageCount),
+      h(Button,{disabled:visiblePage===pageCount-1,onClick:()=>setPage(visiblePage+1)},'下一页')));
 }
 // 配音语言 filter of a voice list: the figure's language first, 「所有语言」 lists every voice.
 function VoiceLangFilter({value,onPick}) {
@@ -945,7 +960,7 @@ function VoiceAddFish({binding,figure,service,bind,language,preview,candidate,pi
     error&&h(VoiceLoadError,{error}),
     recommended.error&&!recommended.value&&!sifted&&h(VoiceLoadError,{error:recommended.error,retry:recommended.reload}),
     remote.error&&sifted&&h(VoiceLoadError,{error:remote.error,retry:remote.reload}),
-    h(VoiceAddList,{label:'Fish 声音',tools,rows:list&&list.map(row),picked,current,onPick,
+    h(VoiceAddList,{label:'Fish 声音',tools,resultsKey:JSON.stringify([lang,q,tags,sort,asked,answer!==null]),rows:list&&list.map(row),picked,current,onPick,
       empty:answer?.missing?h(EmptyState,{compact:true,text:'没有找到这个编号'}):sifted&&tags.length?h(EmptyState,{compact:true,noun:'声音',filter:tags.map(x=>fishTagName.get(x)).join('·'),query:asked,onClear:()=>{setTags([]);setAsked('');}}):q?h(EmptyState,{compact:true,noun:'声音',query:q,plain:true,onClear:()=>setQuery('')}):h(EmptyState,{compact:true,noun:'声音'})}));
 }
 // Any other service (and 浏览器朗读): its voices in the chosen language, typing filters. Its 模型 list goes up to the dialog
@@ -973,7 +988,7 @@ function VoiceAddVoices({binding,service,serviceKind:kind,bind,language,preview,
   if(custom&&list.value&&!voices.length)return h(InlineGrid,{label:'音色',columns:1,className:'ap-vx-fields'},
     !models.length&&h(InlineField,{kind:'text',label:'模型',value:model,placeholder:'例：tts-1',maxLength:160,onCommit:v=>onModel(v.trim())}),
     h(InlineField,{kind:'text',label:'音色',value:typed||current||'',placeholder:'例：alloy',maxLength:160,onCommit:v=>{const id=v.trim();setTyped(id);onPick(id?{key:'typed:'+id,spec:specOf({id,label:id,languages:[]}),name:id}:null);}}));
-  return h(VoiceAddList,{label:service.label||providerName(kind),tools,rows:shown&&shown.map(row),picked,current,onPick,
+  return h(VoiceAddList,{label:service.label||providerName(kind),tools,resultsKey:JSON.stringify([lang,needle]),rows:shown&&shown.map(row),picked,current,onPick,
     empty:needle?h(EmptyState,{compact:true,noun:'音色',query,plain:true,onClear:()=>setQuery('')}):h(EmptyState,{compact:true,text:'这个服务没有'+(lang?voiceLanguageName(lang):'')+'音色',icon:h(Glyph,{name:'voice'})})});
 }
 // One clip recorded now, as the WAV file a reference clip must be: decoded once, mixed to one channel, 16-bit.
