@@ -29851,9 +29851,9 @@ function useStagePointed(ctx) {
   return {rows,revisions:rows?.map(row=>row.pack?.revision??null),reload:state.reload};
 }
 const VOICE_HELP={
-  page:'通用声音和旁白声音对所有卡生效，各用素材库里一个人物的声音；旁白的开关可以只对这张卡设置。',
-  general:'没有单独配声音的角色和临时 NPC 都用这个声音。点声音名换一个；› 打开它所在的人物。',
-  narr:'读出气泡外的叙述。点声音名换一个；› 打开它所在的人物。',
+  page:'默认人物和默认旁白都在素材库里，可以像其他人物一样设置音色。旁白配音也可以按卡开关。',
+  general:'默认人物的声音用于没有专属音色的角色和临时 NPC。点声音名换音色，点右侧箭头打开对应人物。',
+  narr:'默认旁白的声音用于读出气泡外的叙述。点声音名换音色，点右侧箭头打开对应人物。',
   cast:'本卡用到的人物；点一行在素材库里改它的声音。',
   needBubble:'角色配音和旁白配音在对话气泡里播放，要先打开对话气泡。'};
 // 通用声音 / 旁白's one row: ▶ · its voice's name ⌄ — the same 选择声音 list (no 「通用声音」 row), which
@@ -29905,9 +29905,9 @@ function StageVoicePage({ctx,onBack}) {
     h(StageSection,{title:'通用声音',foldKey:'voice/general',help:VOICE_HELP.general,action:h(React.Fragment,null,
       h(Button,{className:'ap-link',onClick:()=>setLibrary(true)},'声音库 ›'),stageVoiceBackendLink(ctx))},
       h(StagePointedVoice,{ctx,row:pointed.rows?.[0],onChanged:pointed.reload})),
-    // 旁白's four-state switch sits in its section head; its figure under it while it speaks.
+    // The switch controls narration in play. Its voice can be edited at any time.
     h(StageSection,{title:'旁白声音',foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
-      narrator.effective.enabled?h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload}):null),
+      h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload})),
     h(StageCastVoices,{ctx}),
     library&&h(VoiceAddDialog,{catalogue:true,binding:ctx.binding,targets,openSettings,onClose:()=>{setLibrary(false);pointed.reload();}}));
 }

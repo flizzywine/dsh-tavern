@@ -138,6 +138,28 @@ test('a finished synthesis is not a pack change (no stage reload → re-synthesi
   const launcher=await read('asset-launcher.js'),body=slice(launcher,"get('ttsClient').subscribe(",'const offRate')
   assert.ok(body.indexOf("modelValidationChanged') return")>=0&&body.indexOf("modelValidationChanged') return")<body.indexOf('notifyPackChange(event)'))
 })
+
+test('the default narrator voice can be opened while narration is off',async t=>{
+  const {sandbox,ctx,render}=await mount(t), h=sandbox.h
+  const opened=[]
+  Object.assign(sandbox,{
+    useStagePointed:()=>({rows:[{label:'默认人物'},{label:'默认旁白'}]}),
+    narratorLayers:()=>({global:{enabled:false},card:{},effective:{enabled:false}}),
+    narratorCardSwitch:()=>undefined,subpageKeys:()=>undefined,
+    SubpageHead:()=>null,StageVoiceProblems:()=>null,StageCastVoices:()=>null,
+    StageSection:({title,action,children})=>h('section',{'aria-label':title},action,children),
+    StageSwitchTag:({global,name})=>h('button',{role:'switch','aria-label':name,'aria-checked':global}),
+    StagePointedVoice:({row})=>h('button',{onClick:()=>opened.push(row.label)},row.label),
+  })
+  vm.runInNewContext(slice(card,'function StageVoicePage(','// 角色声音: the card')+'\nthis.StageVoicePage=StageVoicePage',sandbox)
+  await render(ctx,sandbox.StageVoicePage)
+  const narrator=document.querySelector('section[aria-label="旁白声音"]')
+  assert.equal(narrator.querySelector('[role="switch"]').getAttribute('aria-checked'),'false')
+  const voice=[...narrator.querySelectorAll('button')].find(button=>button.textContent==='默认旁白')
+  assert.ok(voice)
+  voice.click()
+  assert.deepEqual(opened,['默认旁白'])
+})
 test('stage voice row: the voice plugin off is the one card-wide ⚠; 去设置 opens 语音后端',async t=>{
   const {ctx,opened,render,settle,mark,chip}=await mount(t)
   await render({...ctx,ttsState:'off'});await settle()
