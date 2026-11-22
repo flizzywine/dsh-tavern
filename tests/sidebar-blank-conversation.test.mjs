@@ -59,6 +59,7 @@ function deleteFixture({ archive, deleteChats } = {}) {
     openSessionWhenReady: async id => { calls.push(['open', id]) },
     openBlankConversation: async () => { calls.push(['blank']) },
     openPicker: () => { calls.push(['picker']) },
+    tavernSessionRetention: { discard(id) { calls.push(['discard browser resources', id]) } },
     refresh: async () => {},
   })
   // deleteTavernChats and the removal marks it keeps, shared by every deletion path
@@ -73,7 +74,7 @@ const nextItem = { sessionId: 'session-next', chatId: 'chat-2', cardName: '另�
 test('删掉当前仅剩的对话时回到空白会话，而不是只清空主视图', async () => {
   const { ctx, calls } = deleteFixture()
   await ctx.deleteConversation(currentItem, '测试对话')
-  assert.deepEqual(calls, [['prepareDeleteChats'], ['archive', 'session-open'], ['deleteChats'], ['clear'], ['blank'], ['picker']])
+  assert.deepEqual(calls, [['prepareDeleteChats'], ['archive', 'session-open'], ['deleteChats'], ['discard browser resources', 'session-open'], ['clear'], ['blank'], ['picker']])
 })
 
 test('归档当前对话后切到仍在历史中的对话', async () => {
@@ -99,7 +100,7 @@ test('批量删除时归档失败的对话仍可作为下一局', async () => {
   ctx.activeHistory = items
   ctx.selectedChats = items.map(item => item.chatId)
   await ctx.deleteSelectedConversations(items)
-  assert.deepEqual(calls, [['prepareDeleteChats'], ['archive', 'session-open'], ['archive', 'session-next'], ['deleteChats'], ['clear'], ['open', 'session-next']])
+  assert.deepEqual(calls, [['prepareDeleteChats'], ['archive', 'session-open'], ['archive', 'session-next'], ['deleteChats'], ['discard browser resources', 'session-open'], ['clear'], ['open', 'session-next']])
   assert.deepEqual(Array.from(ctx.selectedChats), [nextItem.chatId])
   assert.match(errors.at(-1), /另一张卡：归档失败/)
 })
@@ -116,5 +117,5 @@ test('删除期间已切到其他对话时，保留当前主视图', async () =>
   const { ctx, calls } = deleteFixture({ deleteChats(_, switchTo) { switchTo(nextItem.sessionId) } })
   ctx.activeHistory = [currentItem, nextItem]
   await ctx.deleteConversation(currentItem, '测试对话')
-  assert.deepEqual(calls, [['prepareDeleteChats'], ['archive', 'session-open'], ['deleteChats']])
+  assert.deepEqual(calls, [['prepareDeleteChats'], ['archive', 'session-open'], ['deleteChats'], ['discard browser resources', 'session-open']])
 })
