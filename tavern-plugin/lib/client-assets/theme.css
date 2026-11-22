@@ -5207,6 +5207,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-vx-inline .ap-vx-rename { margin-left: -8px; }
 .ap-vx-inline .ap-vx-pane { padding: 12px 0 0; overflow: visible; }
 .ap-vx-inline .ap-vx-add-foot { align-items: stretch; flex-direction: column; gap: 12px; padding: 12px 0 0; border: 0; }
+.ap-vx-inline .ap-vx-pane > .ap-vx-add-foot { padding-bottom: 12px; }
 .ap-vx-inline .ap-vx-add-foot > .ap-vx-say { flex: auto; }
 .ap-ui .ap-vx-inline button.ap-vx-new { width: 36px; height: 36px; min-height: 36px; }
 .ap-vx-fallback > .ap-vx-say { margin-top: 0; }

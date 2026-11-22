@@ -769,6 +769,7 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   const issue=!muted&&!dirty&&!state?.warn&&status?.issues?.[0];
   const said=problem||error||(failed?'试听失败：'+failed.error:'')||(issue?voiceIssueText(issue.code,source0):speaker&&!state?.warn&&!voiceSpeaks(speaker,lang)?'这个声音不支持'+voiceLanguageName(primaryLanguage(lang)):'');
   const title=spec0?'当前声音':'新建声音',available=readiness.loaded||!!readiness.error;
+  const controlsAboveVoices=inline&&available&&mode==='library'&&!state?.warn;
   const cannot=muted||!ready||!!state?.warn||busy||kind!=='browser'&&(!binding.tts||!figure.id);
   const foot=h('div',{className:'ap-vx-add-foot'},
     h(VoiceSay,{state:sayState,text,sample,onText:setText,rows,mood,onMood:setMood,off:cannot,disabled:cannot,onPlay:say}),
@@ -789,25 +790,27 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
       naming?h(CommitInput,{className:'ap-vx-name-input','aria-label':'声音名称',autoFocus:true,value:name,maxLength:60,onCommit:v=>setNamed(v.trim()||null)}):
         h('button',{type:'button',className:'ap-vx-name','aria-label':'重命名：'+(name||'新声音'),title:'重命名','data-empty':!name||undefined,onClick:()=>setNaming(true)},h('span',null,name||'新声音'),h(Glyph,{name:'edit'}))),
     tools?.(guard));
-  const body=h('div',{className:'ap-vx-pane',inert:busy||undefined},
-        said&&h('p',{className:'ap-vx-try-error',role:'alert'},h(VoiceWarn,{action:failed&&h(Button,{className:'ap-link',onClick:failed.key===sayKey?say:preview.stop},failed.key===sayKey?'重试':'关闭')},said)),
-        available&&h(React.Fragment,null,
-        ways.length>1&&h('div',{className:'ap-vx-pane-tools'},h(Segmented,{label:'方式',className:'ap-vx-ways',value:mode,options:ways,onChange:id=>{preview.stop();setModes(m=>({...m,[service.id]:id}));}})),
-        mode==='clone'&&lacks,pane,references,
-        (!state?.warn||mode==='clone')&&h('div',{className:'ap-vx-set',role:'group','aria-label':'设置'},
+  const settings=(!state?.warn||mode==='clone')&&h('div',{className:'ap-vx-set',role:'group','aria-label':'设置'},
           models.length>1&&h(React.Fragment,null,h('span',{className:'ap-vx-set-label'},'模型'),
             h('span',{className:'ap-vx-model'},h(VoiceOptionPick,{label:'模型',...modelPick,onPick:id=>patch({model:id})}),
               fallback&&openSettings&&h(Button,{className:'ap-link',onClick:()=>guard(()=>openSettings(kind,{id:service.id}))},'语音后端 ›'))),
           !inline&&h(React.Fragment,null,h('span',{className:'ap-vx-set-label'},'配音语言'),
             h(VoiceLanguagePick,{value:lang,defaultValue:spec0?effectiveVoiceLanguage('',spec0.language):undefined,label:'配音语言',icon:'language',title:VOICE_LANGUAGE_HELP,onPick:setLang})),
-          defs.length>0&&h(VoiceParams,{binding,kind,defs,params,setParams:change=>patch({params:change(params)}),voiceName:picked?picked.spec.sources[picked.spec.defaultSource].voiceName:kept?.[1].voiceName}))),
+          defs.length>0&&h(VoiceParams,{binding,kind,defs,params,setParams:change=>patch({params:change(params)}),voiceName:picked?picked.spec.sources[picked.spec.defaultSource].voiceName:kept?.[1].voiceName}));
+  const body=h('div',{className:'ap-vx-pane',inert:busy||undefined},
+        said&&h('p',{className:'ap-vx-try-error',role:'alert'},h(VoiceWarn,{action:failed&&h(Button,{className:'ap-link',onClick:failed.key===sayKey?say:preview.stop},failed.key===sayKey?'重试':'关闭')},said)),
+        available&&h(React.Fragment,null,
+        ways.length>1&&h('div',{className:'ap-vx-pane-tools'},h(Segmented,{label:'方式',className:'ap-vx-ways',value:mode,options:ways,onChange:id=>{preview.stop();setModes(m=>({...m,[service.id]:id}));}})),
+        controlsAboveVoices&&settings,controlsAboveVoices&&foot,
+        mode==='clone'&&lacks,pane,references,
+        !controlsAboveVoices&&settings),
         !available&&h(VoiceLoading,{count:2}));
   const confirm=leaving&&h(ConfirmDialog,{title:'不保存声音的修改？',confirmLabel:'不保存',danger:true,onConfirm:async()=>{const action=leaving;setLeaving(null);await action();},onClose:()=>setLeaving(null),body:'这次改动不会留下。'});
   if(inline)return h('section',{className:'ap-vx-inline','aria-label':title,'data-off':muted||undefined,
     onKeyDown:e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!leaving&&(!spec0||dirty)){e.preventDefault();e.stopPropagation();leave();}}},
     !spec0&&h('h3',{ref:newHeading,tabIndex:-1},title),spec0&&identity,
     h('div',{className:'ap-vx-meta'},available&&servicePick,available&&h(VoiceLanguagePick,{value:lang,defaultValue:spec0?effectiveVoiceLanguage('',spec0.language):undefined,label:'配音语言',icon:'language',title:VOICE_LANGUAGE_HELP,onPick:setLang})),
-    !spec0&&identity,body,foot,confirm);
+    !spec0&&identity,body,!controlsAboveVoices&&foot,confirm);
   return h(Modal,{title:'声音库',onClose:leave,busy,className:'ap-vx-add-modal',initialFocus:'dialog',
     head:h('header',null,h('h2',null,'声音库'),h('span',{className:'ap-vx-add-tools'},
       libraryBack&&h(Button,{onClick:()=>guard(libraryBack),disabled:busy},'返回声音列表'),

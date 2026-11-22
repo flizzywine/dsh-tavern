@@ -6,7 +6,7 @@ import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const read = path => readFile(new URL('../tavern-plugin/' + path, import.meta.url), 'utf8')
 
-test('the inline voice editor shows five voices per page and leaves room for preview and save', async t => {
+test('the inline voice editor puts the controls above five voices per page', async t => {
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 600, height: 780 } })
@@ -48,6 +48,8 @@ test('the inline voice editor shows five voices per page and leaves room for pre
   const next = pager.getByRole('button', { name: '下一页' })
   const prev = pager.getByRole('button', { name: '上一页' })
   const save = page.getByRole('button', { name: '保存', exact: true })
+  const preview = page.getByRole('button', { name: '试听', exact: true })
+  const search = page.getByRole('searchbox', { name: '搜索 Fish 声音' })
   try { await rows.first().waitFor() }
   catch (error) {
     t.diagnostic(await page.locator('#root').innerText())
@@ -56,6 +58,9 @@ test('the inline voice editor shows five voices per page and leaves room for pre
   }
   assert.equal(await rows.count(), 5)
   assert.ok(await prev.isDisabled())
+  const boxes = await Promise.all([page.getByRole('group', { name: '设置' }), preview, save, search].map(control => control.boundingBox()))
+  assert.ok(boxes.every(Boolean))
+  assert.ok(boxes.slice(1).every((box, i) => boxes[i].y + boxes[i].height <= box.y))
   assert.ok(await save.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight))
 
   await next.click()
@@ -66,12 +71,11 @@ test('the inline voice editor shows five voices per page and leaves room for pre
   assert.ok(await next.isDisabled())
   await prev.click()
   assert.equal(await voice.getAttribute('aria-pressed'), 'true')
-  await page.getByRole('button', { name: '试听', exact: true }).click()
+  await preview.click()
   await page.waitForFunction(() => window.voicePreview?.[1]?.spec?.sources?.fish?.voiceId === 'voice-6')
   await save.click()
   assert.equal(await page.evaluate(() => window.savedVoice), 'voice-6')
 
-  const search = page.getByRole('searchbox', { name: '搜索 Fish 声音' })
   await search.fill('叙事')
   assert.equal(await rows.count(), 2)
   assert.equal(await pager.count(), 0)
