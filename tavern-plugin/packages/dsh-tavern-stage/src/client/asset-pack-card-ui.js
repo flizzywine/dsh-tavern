@@ -501,7 +501,7 @@ function narratorWrite(ctx,scope,changes) {
 // 通用声音 / 旁白 speak with the figure tts.reading() points at (any installed pack, lit or not; set in the 素材库, that
 // figure's voice page ⋯ › 用作…). rows: [{id, label, ref|null, pack, figure|null}] once read (null before); a figure
 // gone has ref but no figure. A pack of the card is the session's copy; another is read once per pointer.
-const STAGE_POINTERS=[['general','通用声音'],['narrator','旁白']];
+const STAGE_POINTERS=[['general','默认声音'],['narrator','默认旁白']];
 function useStagePointed(ctx) {
   const pointers=useReadingPointers(ctx.binding),reading=pointers.value,refs=STAGE_POINTERS.map(([id])=>reading?.[id]?.figure||null);
   const state=useVoiceLoad(async()=>!reading?null:Promise.all(refs.map(async ref=>{
@@ -563,12 +563,11 @@ function StageVoicePage({ctx,onBack}) {
   return h('article',{ref:root,className:'ap-mod-detail ap-voice-page',onKeyDown:subpageKeys(onBack)},
     h(SubpageHead,{parent:'舞台设置',title:'配音',help:h(Help,{text:VOICE_HELP.page,label:'配音 说明'}),onBack}),
     h(StageVoiceProblems,{ctx}),
-    // 通用声音 · 旁白声音 · 角色声音: three sections side by side, each row a figure and its voice.
-    h(StageSection,{title:'通用声音',foldKey:'voice/general',help:VOICE_HELP.general,action:h(React.Fragment,null,
+    h(StageSection,{title:'默认声音',foldKey:'voice/general',help:VOICE_HELP.general,action:h(React.Fragment,null,
       h(Button,{className:'ap-link',onClick:()=>setLibrary(true)},'声音库 ›'),stageVoiceBackendLink(ctx))},
       h(StagePointedVoice,{ctx,row:pointed.rows?.[0],onChanged:pointed.reload})),
     // The switch controls narration in play. Its voice can be edited at any time.
-    h(StageSection,{title:'旁白声音',foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
+    h(StageSection,{title:'默认旁白',foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
       h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload})),
     h(StageCastVoices,{ctx}),
     library&&h(VoiceAddDialog,{catalogue:true,binding:ctx.binding,targets,openSettings,onClose:()=>{setLibrary(false);pointed.reload();}}));
