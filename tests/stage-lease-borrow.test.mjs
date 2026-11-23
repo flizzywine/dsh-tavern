@@ -116,8 +116,8 @@ test('a failing onChoice gives the stage back and rejects the borrow', async () 
 
 test('backgrounds and music are found by id in the card\'s bound packs, in binding order, enabled entries only', () => {
   const pack = (id, assets) => ({manifest:{id, assets}})
-  const raw = {spec:'chara_card_v3', data:{extensions:{dsh_tavern:{assetBindings:{boundPackIds:['p-2', 'p-1']}}}}}
-  const assets = {raw, snapshots:[
+  // the asset runtime's snapshot: the card's bound packs in binding order, then a globally enabled one
+  const assets = {boundPackIds:['p-2', 'p-1'], snapshots:[
     pack('p-1', [{kind:'backgrounds', id:'lake', enabled:true}, {kind:'music', id:'day', enabled:true}]),
     pack('p-2', [{kind:'backgrounds', id:'lake', enabled:true}, {kind:'backgrounds', id:'off', enabled:false}]),
     pack('p-3', [{kind:'backgrounds', id:'global', enabled:true}])]}

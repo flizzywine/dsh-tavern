@@ -1,5 +1,4 @@
 import {validateSceneSelection, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
-import {cardAssetExtensionView} from '../../../../lib/domain/card-asset-bindings.js'
 
 // A borrowed stage is a read-only presentation, never a director record or a cast update.
 export async function projectStageLease({consumer, actors = [], scene, openingScene = null, live2d = true, spine = true}) {
@@ -23,10 +22,9 @@ export async function projectStageLease({consumer, actors = [], scene, openingSc
 
 // A card's own entries by the id its author gave them, as a card page finds them (card-page-assets.js): the first of the
 // card's bound packs, in binding order, holding an enabled entry of that kind and id. assets: the asset runtime's snapshot
-// ({raw, snapshots}); kind: 'backgrounds' or 'music'. Returns {found: {[id]: asset ref}, missing: [id]}.
+// ({boundPackIds, snapshots}); kind: 'backgrounds' or 'music'. Returns {found: {[id]: asset ref}, missing: [id]}.
 export function resolveCardAssetIds(assets, kind, ids) {
-  const bound = cardAssetExtensionView(assets.raw)?.assetBindings?.boundPackIds || []
-  const packs = bound.map(packId => assets.snapshots.find(pack => pack.manifest.id === packId)).filter(Boolean)
+  const packs = assets.boundPackIds.map(packId => assets.snapshots.find(pack => pack.manifest.id === packId)).filter(Boolean)
   const found = {}, missing = []
   for (const id of [...new Set(ids)]) {
     const pack = packs.find(pack => pack.manifest.assets.some(asset => asset.kind === kind && asset.id === id && assetEntryEnabled(asset)))
