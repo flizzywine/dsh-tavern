@@ -42,6 +42,7 @@ description: "给人物卡做 galgame 舞台或排查舞台问题：开舞台与
 | 已安装模组、手机开关、模组设置值 | [模组](references/mods.md) |
 | 让卡用上检定、数据删除、文字演出、计时器 | [卡声明的引擎接口](references/mod-card-declared.md) |
 | 卡自带的整页 HTML：标题页、开场页、开局页、地图、MVU 状态页（含手机样式） | [卡页面](references/pages.md) |
+| 卡自带的插件在舞台上演写死的小插曲、传送后换背景音乐和同行人物、轮末多一个入口按钮 | [插件用舞台](references/plugin-stage.md) |
 | 导出或导入带素材包的人物卡 ZIP | [分享人物卡](references/sharing.md) |
 
 相邻能力用别的 Skill：游玩剧本和 Helper 脚本静音用 `script-play`；给卡加 MVU 变量或从 ERA 迁移用 `card-to-mvu`；写 DSH 卡文件或迁移旧舞台声明用 `create-dsh-card`；卡片文字、开场白正文、世界书、正则用 `edit-card`；编写新插件或模组代码用 `tavern-plugin`；某一轮游玩里的异常用 `debug-card`；前台正文的写作风格用 `create-writing-skill`。

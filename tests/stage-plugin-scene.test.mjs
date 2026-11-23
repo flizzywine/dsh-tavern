@@ -69,6 +69,11 @@ test('a plugin scene names the card\'s own entries and people; a busy or undirec
   assert.deepEqual(await f.director.placePluginScene(f.read(), {music:null}), {applied:true, changed:true})
   assert.equal(f.read().messages.at(-1).stageDirectionAssetPacks.end.music, null)
   assert.deepEqual(await f.director.placePluginScene(f.read(), {music:null}), {applied:true, changed:false})
+  // a complete cast: the named people stand, [] leaves the stage empty
+  await f.director.placePluginScene(f.read(), {cast:['Synthetic figure']})
+  assert.equal(f.read().messages.at(-1).stageDirectionAssetPacks.end.cast.length, 1)
+  await f.director.placePluginScene(f.read(), {cast:[]})
+  assert.deepEqual(f.read().messages.at(-1).stageDirectionAssetPacks.end.cast, [])
 })
 
 test('the request is checked where it enters', () => {
