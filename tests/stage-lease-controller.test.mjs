@@ -110,3 +110,20 @@ test('the backlog lists the lease lines read so far, without the story rounds ar
     }finally{act(()=>root.unmount());[backlog,backlogVoice,backlogPaging,backlogHistory].forEach(module=>module.dispose())}
   })
 })
+
+test('a story borrow reads each scene from its first line and keeps no bookmark in the browser',async()=>{
+  await harness(async({registry,view,step})=>{
+    const borrowed=(id,lines)=>({owner:'journey',scene:{actors:[],lines},hud:null,props:{borrow:{id,choices:[],pending:false,choose(){},finish(){}}}})
+    const lines=[{id:'1:a',text:'一'},{id:'1:b',text:'二'}]
+    await step(()=>registry.publish('s1',borrowed('borrow-1:1',lines)))
+    assert.equal(view().borrow.id,'borrow-1:1')
+    await step(view=>view.setPage(1))
+    await step(view=>view.markRead())
+    await step(view=>view.pastEnd())
+    assert.equal(view().waiting,true)
+    assert.equal(Object.keys(window.localStorage).filter(key=>key.startsWith('dsh-tavern:stage-lease-position:')).length,0)
+    await step(()=>registry.release('s1','journey'))
+    await step(()=>registry.publish('s1',borrowed('borrow-2:1',lines)))
+    assert.deepEqual([view().page,view().read.lineId,view().waiting],[0,null,false],'the same scene borrowed again (重温) plays again')
+  })
+})

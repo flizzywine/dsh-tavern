@@ -71,6 +71,7 @@ const stageClientPlugin = (() => {
             return {leaseScene,leaseCursor};
         }
         __STAGE_LEASE_HUD__
+        __STAGE_LEASE_BORROW__
         // The lease HUD's plugin boundary: a throwing card hud shows its fallback and is reported; the stage keeps going.
         function createStageLeaseBoundary(React,report) {
             return class StageLeaseBoundary extends React.Component {
@@ -314,7 +315,9 @@ const stageClientPlugin = (() => {
                     views.sourceWidgets=own(createStageSourceWidgets({React:options.React,window,document,...options.sourceWidgets,views,sessions:()=>sessions}));
                     views.modSurface=own(createStageModSurface({React:options.React,window,document,...options.modSurface,sessions:()=>sessions,scene:()=>views.scene,runtime:views.sessionRuntime,core:options.performances?.core}));
                     views.toasts=own(createStageToasts({React:options.React,window}));
-                    if(options.statusPanel)views.statusPanel=own(createStageStatusPanel({React:options.React,window,document,...options.statusPanel,sfx,fillInput:choices.fill,toast:views.toasts.push,stageEnterPage:controls.stageEnterPage,useFaces:views.sourceWidgets.useFaces}));
+                    // 故事里借舞台 (lease-borrow.cjs): a card plugin's stage panel plays a written scene as a lease on this stage.
+                    const borrows=host.stageLeases?own(createStageBorrows({leases:host.stageLeases,resolve:(sessionId,ids)=>options.sourceWidgets.rpc('resolveStageBorrowBackgrounds',{sessionId,ids})})):null;
+                    if(options.statusPanel)views.statusPanel=own(createStageStatusPanel({React:options.React,window,document,...options.statusPanel,sfx,fillInput:choices.fill,toast:views.toasts.push,stageEnterPage:controls.stageEnterPage,useFaces:views.sourceWidgets.useFaces,borrows}));
                     // 舞台借用: the host's in-memory stageLeases (a gameMode view with presentation 'stage'); the controller reads a
                     // session's lease and mounts its HUD. The clip export host lends none.
                     if(host.stageLeases){
@@ -334,7 +337,7 @@ const stageClientPlugin = (() => {
                                 if(signal.aborted)return null;
                                 return getResourceOwner().prepare(result.value,authority,{signal});
                             },
-                            cursor:leaseCursor,Hud:hud.StageLeaseHud};
+                            cursor:leaseCursor,Hud:hud.StageLeaseHud,borrows};
                     }
                     views.sessions=sessions=own(createStageSessions({views,navigation:options.navigation,clock:options.sceneServices?.foreground,window,document,startLifetime:startStageClientLifetime,textIndex}));
                     views.controller=own(createStageController({React:options.React,window,document,views,navigation:options.navigation,services:{...(options.controller || {dialogue:{},figures:{}}),ClipStatus:clipExport?.ClipStatus},legacy:options.controllerLegacy || {},options}));

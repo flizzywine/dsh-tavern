@@ -29,7 +29,7 @@
 //   runs can enable them again. An element with data-dsh-sound sounds move on hover / focus and confirm on click.
 // The data is the page's ledger sections (readCardPage), the declared figures' faces as data: URLs (useFaces) and the
 // stage skin tokens (--gal-ui-*). It is read once on open and again, coalesced, after each session state signal.
-function createStageStatusPanel({React, window, document, rpc, signals, themeTokens, colorScheme, sounds, sfx, confirm, newGame, startOpening, useFaces, useLiveView, createCardFrame, packService, fillInput, toast, findPluginPanel, PluginPanel, storage = () => window.localStorage}) {
+function createStageStatusPanel({React, window, document, rpc, signals, themeTokens, colorScheme, sounds, sfx, confirm, newGame, startOpening, useFaces, useLiveView, createCardFrame, packService, fillInput, toast, findPluginPanel, PluginPanel, borrows, storage = () => window.localStorage}) {
 const FACE_PX = 96;
 let disposed = false;
 const open = new Set(), faceData = new Map(), readers = new Map();
@@ -571,6 +571,11 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
         window.addEventListener('keydown', key, true);
         return () => window.removeEventListener('keydown', key, true);
     }, []);
+    // The plugin panel's `stage` (render({stage})): borrow plays a written scene on this stage (lease-borrow.cjs); the page
+    // and its panel close once it starts, and the story page shows again when it ends.
+    const panelStage = React.useMemo(() => pluginPanel && borrows ? Object.freeze({
+        borrow: input => borrows.borrow(sessionId, pluginPanel.plugin, input, {onStart: () => close.current?.()})
+    }) : undefined, [pluginPanel, sessionId]);
     const label = state.label || '页面';
     const title = pluginPanel?.title || state.title || label;
     const closeLabel = pluginPanel ? '返回' + label : entry ? '返回主页面' : '关闭' + label;
@@ -587,7 +592,7 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
                 h('button', {type: 'button', className: 'fork-gal-status-close', title: closeLabel, 'aria-label': closeLabel, onClick: request},
                     h('svg', {viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', 'aria-hidden': true, focusable: 'false'}, h('path', {d: 'M7 7l10 10M17 7L7 17'})))),
             pluginPanel ? h('div', {className: 'fork-gal-status-plugin', onContextMenu: event => event.stopPropagation()},
-                h(PluginPanel, {sessionId, plugin:pluginPanel.plugin, id:pluginPanel.id, stagePageId:pageId})) : null,
+                h(PluginPanel, {sessionId, plugin:pluginPanel.plugin, id:pluginPanel.id, stagePageId:pageId, stage:panelStage})) : null,
             h('div', {ref: body, className: 'fork-gal-status-body', style:pluginPanel ? {display:'none'} : undefined},
                 state.phase === 'loading' && !entry ? h('p', {className: 'fork-gal-status-note', role: 'status'}, '正在读取' + label + '…') : null,
                 state.phase === 'empty' ? h('p', {className: 'fork-gal-status-note'}, '本卡没有这个页面') : null,

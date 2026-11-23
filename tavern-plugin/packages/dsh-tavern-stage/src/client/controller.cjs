@@ -166,7 +166,11 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
     const actors = view.lease?.scene.actors || [];
     // Reading an earlier line can bring its speaker back, including a deceased last-words speaker.
     const present = line?.name ? [{name:line.name, emotion:line.mood}, ...actors.filter(actor => actor.name !== line.name)].slice(0, 4) : actors;
-    const request = {sessionId, actors:present, ...(view.lease?.scene.background === undefined ? {} : {scene:view.lease.scene.background})};
+    // A line may change the background (lines[].background); the lines after it keep it, the ones before show the scene's.
+    const sceneLines = view.lease?.scene.lines || [];
+    let background = view.lease?.scene.background;
+    for (let index = Math.min(view.page, sceneLines.length - 1); index >= 0; index -= 1) if (sceneLines[index].background !== undefined) { background = sceneLines[index].background; break; }
+    const request = {sessionId, actors:present, ...(background === undefined ? {} : {scene:background})};
     const key = view.leasing && source ? JSON.stringify([view.key, source.authorityEpoch, assetRevision, request]) : '';
     const [loaded, setLoaded] = React.useState(null);
     React.useEffect(() => {
@@ -176,7 +180,7 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
         stageViews.lease?.prepare(request, JSON.stringify([sessionId, source.authorityEpoch]), abort.signal).then(value => {
             if (abort.signal.aborted) { value?.release(); return; }
             prepared = value;
-            setLoaded(value ? {key, value:value.value} : null);
+            setLoaded(value ? {key, lease:view.key, value:value.value} : null);
         }).catch(error => {
             if (abort.signal.aborted) return;
             // a device-tier budget failure names what held the tier (bytes by pinning usage), not the whole inventory
@@ -185,7 +189,8 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
         });
         return () => { abort.abort(); prepared?.release(); };
     }, [key]);
-    return loaded?.key === key ? loaded.value : null;
+    // Within one lease the last projection stays while the next (another speaker, a line's background) loads.
+    return loaded?.key === key || loaded?.lease === view.key && view.leasing ? loaded.value : null;
 }
 
 function useStageLease({sessionId, config, voiceAvailable, story}) {
@@ -204,12 +209,14 @@ function useStageLease({sessionId, config, voiceAvailable, story}) {
             lineId:row.lineId, para:index + 1, anchor:{para:index + 1, paragraphId},
             voice:row.voice ? stageVoiceHandle(sessionId, row.voice, config, paragraphId, voiceAvailable) : null};
     }) : null, [scene, sessionId, config, voiceAvailable]);
-    const key = lease ? JSON.stringify([sessionId, lease.owner]) : '';
+    // A story's borrow (lease-borrow.cjs, props.borrow) is read once per scene it plays: its own key, never bookmarked.
+    const borrow = lease?.props?.borrow || null;
+    const key = lease ? JSON.stringify(borrow ? [sessionId, lease.owner, borrow.id] : [sessionId, lease.owner]) : '';
     // key -> {read: the last line read, index: the line shown, waiting: the line count the reader turned past the end at}
     const [marks, setMarks] = React.useState(() => new Map());
-    const bookmarkKey = 'dsh-tavern:stage-lease-position:' + key;
+    const bookmarkKey = borrow ? '' : 'dsh-tavern:stage-lease-position:' + key;
     const saved = React.useMemo(() => {
-        if (!key) return null;
+        if (!key || !bookmarkKey) return null;
         try { return JSON.parse(window.localStorage.getItem(bookmarkKey) || 'null'); } catch (_) { return null; }
     }, [bookmarkKey]);
     const kept = key ? marks.get(key) || saved : null;
@@ -224,13 +231,13 @@ function useStageLease({sessionId, config, voiceAvailable, story}) {
     const update = patch => {
         const next = {read:mark ? mark.read : null, index, waiting:waiting ? mark.waiting : null, ...patch};
         // Commit at the reading action: leaving the stage can unmount this hook immediately.
-        try { window.localStorage.setItem(bookmarkKey, JSON.stringify(next)); } catch (_) {}
+        if (bookmarkKey) try { window.localStorage.setItem(bookmarkKey, JSON.stringify(next)); } catch (_) {}
         setMarks(old => new Map(old).set(key, next));
     };
-    if (!lease) return {leasing:false, lease:null, scene:null, key:'', pages:story.pages, page:story.page, setPage:story.setPage, markRead:story.markRead,
+    if (!lease) return {leasing:false, lease:null, borrow:null, scene:null, key:'', pages:story.pages, page:story.page, setPage:story.setPage, markRead:story.markRead,
         pastEnd:null, waiting:false, read:null, isRead:() => false};
     const readAt = firstUnread - 1;
-    return {leasing:true, lease, scene, key, pages, page:index,
+    return {leasing:true, lease, borrow, scene, key, pages, page:index,
         setPage:next => update({index:next, waiting:null}),
         // (also settles a read-on index into the cursor; an unchanged mark is not rewritten)
         markRead:() => { if (lines[index] && (index > readAt || !mark || mark.index !== index)) update({read:lines[Math.max(index, readAt)].id, index}); },
@@ -537,6 +544,12 @@ function GalStage(props) {
             runtime.textIndex.get(turn)?.body?.greeting !== true) return;
         openCardPage(cardPages.openingEndPage);
     }
+    // A story's borrow read to its end: its choices wait there; one without choices gives the stage back.
+    const borrowEnded = Boolean(leaseView.borrow && atEnd);
+    React.useEffect(() => { if (borrowEnded && !leaseView.borrow.choices.length) leaseView.borrow.finish(); }, [borrowEnded, leaseView.key]);
+    // The borrows hear whether a reply is being written here (none starts meanwhile: 等这一轮写完再开始).
+    React.useEffect(() => { stageViews.lease?.borrows?.busy(sessionId, running); }, [sessionId, running]);
+    React.useEffect(() => () => stageViews.lease?.borrows?.busy(sessionId, false), [sessionId]);
     // Backlog (gal-backlog.js): while open, auto and skip pause and the choices are hidden.
     const [backlog, setBacklog] = React.useState(false);
     const backlogClosedAt = React.useRef(0);
@@ -1685,6 +1698,9 @@ function GalStage(props) {
             withdrawnText: withdrawal && withdrawal.landed ? withdrawal.text : "",
             onSending: (text, how) => { setAuto(false); setWithdrawal(null); pickRef.current = { text: String(text || ""), offered: Boolean(how && how.offered) }; setWaiting({ turn, text: String(text || ""), seen: false }); },
             onSendFailed: () => setWaiting(null), onInputActivity: stageHuds.onInputActivity, fallbackRef: stageHuds.fallbackRef })) : null,
+        // A story's borrow ends on the author's choices, in the skin's choice look; AUTO stops at them by itself.
+        borrowEnded && leaseView.borrow.choices.length && typed && !hidden && stageViews.choices.BorrowChoices ? h(stageViews.choices.BorrowChoices, { key: leaseView.key, choices: leaseView.borrow.choices,
+            pending: leaseView.borrow.pending, onPick: id => leaseView.borrow.choose(id) }) : null,
         galleryOpen ? h(CgGallery,{key:sessionId,sessionId,store:runtime.store,onClose:closeGallery,
             // 在素材库中编辑 leaves the stage for the 素材库 tab (the stage covers the chat and its sidebar).
             onExit:()=>{setGallery(false);props.onExit();}}) : null,

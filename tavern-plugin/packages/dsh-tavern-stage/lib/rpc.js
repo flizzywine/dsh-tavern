@@ -1,7 +1,7 @@
 import { stageEntranceChoices } from './domain/stage-entrance.js'
 import { widgetSourceRounds } from './domain/widget-window-projection.js'
 import { transcriptOutfitSpans } from './domain/transcript-outfits.js'
-import {projectStageLease} from './domain/stage-lease-projection.js'
+import {projectStageLease, resolveLeaseBackgrounds} from './domain/stage-lease-projection.js'
 import {cardGreetings, messageOpeningId, resolveOpeningScene} from './domain/stage-opening-scene.js'
 import { NARRATOR_VOICE, GENERAL_VOICE } from '../../../lib/domain/asset-pack-speech.js'
 import figureResolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
@@ -37,6 +37,14 @@ return widgetVariables.read({...args,origin:authority?.origin})
       const value = await projectStageLease({consumer, actors:args.actors, scene:args.scene, openingScene,
         live2d:await figureRuntimes.available('live2d'), spine:await figureRuntimes.available('spine')})
       return revision === assetRuntime.revision ? {status:'ready', value} : {status:'stale'}
+    },
+    // stage.borrow's backgrounds, by the ids the card's author gave them in its own packs (lease-borrow.cjs).
+    async resolveStageBorrowBackgrounds(args) {
+      const {readRoundView, assetRuntime} = deps
+      const ids = Array.isArray(args.ids) ? args.ids.filter(id => typeof id === 'string') : []
+      const chat = await readRoundView(args.sessionId, 1)
+      const assets = chat && await assetRuntime.snapshot(chat.cardPath)
+      return assets ? resolveLeaseBackgrounds(assets, ids) : {backgrounds:{}, missing:ids}
     },
     async readCardPages(args) {
       return deps.cardPages.list(args)
