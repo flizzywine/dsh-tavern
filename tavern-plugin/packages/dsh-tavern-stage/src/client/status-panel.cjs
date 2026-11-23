@@ -124,7 +124,7 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + 'onCloseRequest:function(fn){if(typeof fn!=="function")throw new TypeError("onCloseRequest 需要一个函数");closers.add(fn);return function(){closers.delete(fn);};},'
         + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
         + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
-        + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},'
+        + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},setScene:function(scene){return call("setScene",{scene:scene});},'
         + 'opening:function(userName){return call("opening",{userName:String(userName==null?"":userName)});},startGame:function(choice){return call("startGame",choice||{});},'
         + 'newGame:function(){return call("newGame");},continueGame:function(){return call("continue");},openGallery:function(){return call("gallery");},openBacklog:function(){return call("backlog");},exit:function(){return call("exit");},'
         + 'store:Object.freeze({get:function(scope,key){return call("storeGet",{scope:scope,key:key});},set:function(scope,key,value){return call("storeSet",{scope:scope,key:key,value:value===undefined?null:value});}}),'
@@ -267,6 +267,9 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
             onPluginPanel({plugin, id, title: panel.title, size: panel.size, ...(panel.stageReader ? {stageReader:true} : {})});
             return {opened: true};
         }
+        // setScene({background?, time?, music?, cast?}): moves the game there as stage state of the latest round (插件换场景,
+        // stage-plugin-scene.js); the player's own background and music switches stay as they are.
+        if (method === 'setScene') return await rpc('setStagePluginScene', {sessionId, scene: args?.scene}, sessionId);
         if (method === 'fillInput') {
             if (typeof fillInput !== 'function') throw new Error('舞台输入框不可用');
             fillInput(sessionId, String(args?.text ?? ''), String(args?.key ?? ''));
@@ -573,8 +576,10 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
     }, []);
     // The plugin panel's `stage` (render({stage})): borrow plays a written scene on this stage (lease-borrow.cjs); the page
     // and its panel close once it starts, and the story page shows again when it ends.
-    const panelStage = React.useMemo(() => pluginPanel && borrows ? Object.freeze({
-        borrow: input => borrows.borrow(sessionId, pluginPanel.plugin, input, {onStart: () => close.current?.()})
+    // setScene moves the game there (插件换场景), as a card page's DshCardPage.setScene does.
+    const panelStage = React.useMemo(() => pluginPanel ? Object.freeze({
+        borrow: input => borrows ? borrows.borrow(sessionId, pluginPanel.plugin, input, {onStart: () => close.current?.()}) : Promise.reject(new Error('舞台没有打开')),
+        setScene: scene => rpc('setStagePluginScene', {sessionId, scene}, sessionId)
     }) : undefined, [pluginPanel, sessionId]);
     const label = state.label || '页面';
     const title = pluginPanel?.title || state.title || label;

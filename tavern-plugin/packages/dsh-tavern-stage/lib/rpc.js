@@ -67,6 +67,15 @@ return widgetVariables.read({...args,origin:authority?.origin})
       const assets = chat && await assetRuntime.snapshot(chat.cardPath)
       return {backgrounds:resolveLeaseBackgrounds(assets || {boundPackIds:[], snapshots:[]}, args.backgrounds)}
     },
+    // 插件换场景: a card plugin's stage.setScene / a card page's DshCardPage.setScene, as stage state of the latest round
+    // (stage-plugin-scene.js). The errors are plain sentences the card's author can act on.
+    async setStagePluginScene(args, method, serverTemplate, authority) {
+      if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+      const {chatForSession, stageDirector} = deps
+      const chat = await chatForSession(args.sessionId)
+      if (!chat) throw Object.assign(new Error('没有这局游戏'), {code:'NOT_FOUND'})
+      return stageDirector.placePluginScene(chat, args.scene)
+    },
     async readCardPages(args) {
       return deps.cardPages.list(args)
     },
