@@ -160,6 +160,7 @@ function GalBacklog(props) {
 // to the director, the persistent stage state or the Story Timeline.
 // story: {pages, page, setPage, markRead} - the story reading the lease stands in for while it is held.
 const STAGE_NO_LEASE = Object.freeze({subscribe:()=>()=>{},get:()=>null}), STAGE_NO_LENT = Object.freeze([]);
+const stageNoRoundAction = () => null;
 const STAGE_LEASE_NO_INPUTS = Object.freeze({}), STAGE_LEASE_NO_ROUNDS = new Map();
 function useStageLeaseAssets(sessionId, view, source, assetRevision) {
     const line = view.leasing ? view.pages[view.page] : null;
@@ -576,6 +577,10 @@ function GalStage(props) {
     // The borrows hear whether a reply is being written here (none starts meanwhile: 等这一轮写完再开始).
     React.useEffect(() => { stageViews.lease?.borrows?.busy(sessionId, running); }, [sessionId, running]);
     React.useEffect(() => () => stageViews.lease?.borrows?.busy(sessionId, false), [sessionId]);
+    // A card plugin's button beside the read latest round's choices (registerPanel roundAction): asked once the round is read
+    // and nothing is being written; another reply of the round asks again. It never takes the choices' place or stops AUTO.
+    const roundAction = (stageViews.statusPanel?.useRoundAction || stageNoRoundAction)(sessionId, runtime.textIndex.get(turn)?.nativeTurn ?? turn,
+        String(runtime.source?.generation ?? '') + ':' + (runtime.director.token?.sourceKey || ''), Boolean(!leasing && atEnd && turn === latestTurn && !running && !streaming && props.Choices));
     // Backlog (gal-backlog.js): while open, auto and skip pause and the choices are hidden.
     const [backlog, setBacklog] = React.useState(false);
     const backlogClosedAt = React.useRef(0);
@@ -1729,7 +1734,7 @@ function GalStage(props) {
             onRegenerate: props.Regenerate && !openingOnly ? openRegenerate : undefined, regenerateDisabled: regenerateBlocked,
             withdrawnText: withdrawal && withdrawal.landed ? withdrawal.text : "",
             onSending: (text, how) => { setAuto(false); setWithdrawal(null); pickRef.current = { text: String(text || ""), offered: Boolean(how && how.offered) }; setWaiting({ turn, text: String(text || ""), seen: false }); },
-            onSendFailed: () => setWaiting(null), onInputActivity: stageHuds.onInputActivity, fallbackRef: stageHuds.fallbackRef })) : null,
+            onSendFailed: () => setWaiting(null), onInputActivity: stageHuds.onInputActivity, fallbackRef: stageHuds.fallbackRef, roundAction })) : null,
         // A story's borrow ends on the author's choices, in the skin's choice look; AUTO stops at them by itself.
         borrowEnded && leaseView.borrow.choices.length && typed && !hidden && stageViews.choices.BorrowChoices ? h(stageViews.choices.BorrowChoices, { key: leaseView.key, choices: leaseView.borrow.choices,
             pending: leaseView.borrow.pending, onPick: id => leaseView.borrow.choose(id) }) : null,
