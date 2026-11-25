@@ -1,5 +1,5 @@
 import { helperGenerationHistory, validateHelperGenerateConfig } from '../domain/helper-generation-prompts.js'
-import { defaultOrderedRawConfig, generateHelper, generateHelperCompletion, generateHelperRaw } from '../domain/helper-generation.js'
+import { defaultOrderedRawConfig, generateHelper, generateHelperCompletion, generateHelperRaw, rawCardContextNeeded, rawWorldContextNeeded } from '../domain/helper-generation.js'
 import { sanitizeRuntimeDiagnostics } from '../domain/mvu-diagnostics.js'
 import { hasMvuVisibilityRules, restoreHiddenMvuStatData } from '../domain/mvu-visibility.js'
 import { hydrateTavernHelperMessages } from '../domain/tavern-helper-context.js'
@@ -65,10 +65,21 @@ export function createTemplateHandlers(deps) {
         signal.throwIfAborted()
         const backgroundCall = opts => callModel({ ...opts, background: true, signal })
         if (method === 'generateTavernHelperRaw' && args.completion) return { text: await generateHelperCompletion(args.completion, { callModel: backgroundCall, sessionId: chat.sessionId }) }
-        const context = { callModel: backgroundCall, sessionId: chat.sessionId, history: helperGenerationHistory(chat) }
+        const context = { callModel: backgroundCall, sessionId: chat.sessionId, history: helperGenerationHistory(chat), signal,
+          loadWorldbookTemplates: async () => {
+            const [globalVariables, { settings }] = await Promise.all([
+              readPromptTemplateGlobalVariables(), tavernScriptHostAdapter.readGlobalPromptTemplateSettings()
+            ])
+            return { runtime: fullTemplateRuntime.forReadOnlyProjection(chat.sessionId), globalVariables, settings }
+          } }
         // generateRaw without an order is Tavern Helper's default-order request: build it like generate.
         const defaultOrder = method === 'generateTavernHelperRaw' ? defaultOrderedRawConfig(args.config) : null
-        if (method === 'generateTavernHelperRaw' && !defaultOrder) return { text: await generateHelperRaw(args.config, context) }
+        if (method === 'generateTavernHelperRaw' && !defaultOrder) {
+          const card = rawCardContextNeeded(args.config) ? await readChatCard(chat) : undefined
+          const worldBook = rawWorldContextNeeded(args.config) ? await worldBooks.bound(chat.cardPath, card, chat) : undefined
+          signal.throwIfAborted()
+          return { text: await generateHelperRaw(args.config, { ...context, chat, card, worldBook }) }
+        }
         const config = defaultOrder || args.config
         validateHelperGenerateConfig(config)
         const card = await readChatCard(chat)
@@ -76,13 +87,7 @@ export function createTemplateHandlers(deps) {
         const worldBook = await worldBooks.bound(chat.cardPath, card, chat)
         const extensions = await readCardExtensions(chat.cardPath, chat)
         signal.throwIfAborted()
-        return { text: await generateHelper(config, { ...context, chat, card, worldBook, presetSnapshot, extensions, signal,
-          loadWorldbookTemplates: async () => {
-            const [globalVariables, { settings }] = await Promise.all([
-              readPromptTemplateGlobalVariables(), tavernScriptHostAdapter.readGlobalPromptTemplateSettings()
-            ])
-            return { runtime: fullTemplateRuntime.forReadOnlyProjection(chat.sessionId), globalVariables, settings }
-          },
+        return { text: await generateHelper(config, { ...context, chat, card, worldBook, presetSnapshot, extensions,
           presetRegexScripts: chat.runtimePresetSnapshot?.regexScripts || [], characterVariables: extensions?.variables || {} }) }
       }, args?.generationToken)
     },
