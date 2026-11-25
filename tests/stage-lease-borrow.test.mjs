@@ -4,6 +4,7 @@ import {createRequire} from 'node:module'
 const require = createRequire(import.meta.url)
 const {createStageBorrows} = require('../tavern-plugin/packages/dsh-tavern-stage/src/client/lease-borrow.cjs')
 const {resolveLeaseBackgrounds, resolveCardAssetIds} = await import('../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-lease-projection.js')
+const {createStageHandlers} = await import('../tavern-plugin/packages/dsh-tavern-stage/lib/rpc.js')
 
 // The host's stageLeases (plugin-extensions.js createTavernStageLeases): a frozen copy per publish, consumers attach.
 function hostLeases() {
@@ -24,9 +25,13 @@ const LAKE = {background:{packId:PACK, kind:'backgrounds', assetId:'lake'}, time
 const backgroundPack = id => ({manifest:{id, assets:[{kind:'backgrounds', id:'lake', enabled:true}]}})
 function setup() {
   const leases = hostLeases(), asked = []
-  const borrows = createStageBorrows({leases, resolve: async (sessionId, ids) => {
-    asked.push(ids)
-    return resolveLeaseBackgrounds({boundPackIds:[PACK, OTHER], snapshots:[backgroundPack(PACK), backgroundPack(OTHER)]}, ids)
+  const handlers = createStageHandlers({readRoundView:async () => ({cardPath:'test'}), assetRuntime:{
+    snapshot:async () => ({boundPackIds:[PACK, OTHER], snapshots:[backgroundPack(PACK), backgroundPack(OTHER)]})
+  }})
+  const borrows = createStageBorrows({leases, resolve: async (sessionId, backgrounds) => {
+    asked.push(backgrounds)
+    const response = {ok:true, ...await handlers.resolveStageBorrowBackgrounds({sessionId, backgrounds})}
+    return response.backgrounds
   }})
   const detach = leases.attach('g1')
   return {leases, borrows, asked, detach}

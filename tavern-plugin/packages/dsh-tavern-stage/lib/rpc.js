@@ -43,7 +43,7 @@ return widgetVariables.read({...args,origin:authority?.origin})
       const {readRoundView, assetRuntime} = deps
       const chat = await readRoundView(args.sessionId, 1)
       const assets = chat && await assetRuntime.snapshot(chat.cardPath)
-      return resolveLeaseBackgrounds(assets || {boundPackIds:[], snapshots:[]}, args.backgrounds)
+      return {backgrounds:resolveLeaseBackgrounds(assets || {boundPackIds:[], snapshots:[]}, args.backgrounds)}
     },
     async readCardPages(args) {
       return deps.cardPages.list(args)
