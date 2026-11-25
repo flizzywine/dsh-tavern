@@ -1,4 +1,4 @@
-import {validateSceneSelection, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
+import {validateSceneSelection, validateShortId, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
 
 // A borrowed stage is a read-only presentation, never a director record or a cast update.
 export async function projectStageLease({consumer, actors = [], scene, openingScene = null, live2d = true, spine = true}) {
@@ -34,8 +34,23 @@ export function resolveCardAssetIds(assets, kind, ids) {
   return {found, missing}
 }
 
-// stage.borrow's backgrounds (lease-borrow.cjs): each id as the scene selection a lease shows.
-export function resolveLeaseBackgrounds(assets, ids) {
-  const {found, missing} = resolveCardAssetIds(assets, 'backgrounds', ids)
-  return {backgrounds:Object.fromEntries(Object.entries(found).map(([id, background]) => [id, {background, timeOfDay:null}])), missing}
+// stage.borrow normalizes both forms to the same scene selection before publishing the lease.
+export function resolveLeaseBackgrounds(assets, backgrounds) {
+  const selections = backgrounds.map((value, index) => {
+    if (value === null || value === '') return null
+    const path = index === 0 ? 'scene.background' : `scene.lines[${index - 1}].background`
+    return typeof value === 'string' ? validateShortId(value.trim(), path) : validateSceneSelection(value, path)
+  })
+  const {found} = resolveCardAssetIds(assets, 'backgrounds', selections.filter(value => typeof value === 'string'))
+  return selections.map(value => {
+    if (value === null) return null
+    if (typeof value === 'string' && Object.hasOwn(found, value)) return {background:found[value], timeOfDay:null}
+    if (typeof value === 'object') {
+      const {packId, assetId} = value.background
+      const pack = assets.boundPackIds.includes(packId) && assets.snapshots.find(pack => pack.manifest.id === packId)
+      if (pack && pack.manifest.assets.some(asset => asset.kind === 'backgrounds' && asset.id === assetId && assetEntryEnabled(asset))) return value
+    }
+    const id = typeof value === 'string' ? value : value.background.assetId
+    throw Object.assign(new Error('本卡的素材包里没有背景「' + id + '」'), {code:'STAGE_BORROW_INVALID'})
+  })
 }

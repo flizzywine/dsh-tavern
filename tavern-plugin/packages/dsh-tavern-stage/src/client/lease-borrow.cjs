@@ -5,7 +5,7 @@
 // box, AUTO, SKIP, LOG and voice; it never writes the Story Timeline, the director's state or a save. What happened is
 // the plugin's to keep (saveGameData / turnSection).
 // leases: the host's stageLeases (publish / release / get / subscribe / attached).
-// resolve(sessionId, ids) → Promise<{backgrounds: {[id]: scene selection}, missing: [id]}>: the card's own backgrounds by id.
+// resolve(sessionId, backgrounds) resolves short ids and scene selections against the card's bound packs, in input order.
 // One borrow per game at a time; none while a reply is being written (busy) or while another lease holds the stage.
 function createStageBorrows({leases, resolve}) {
 const LIMITS = {lines:200, text:2000, name:40, id:64, actors:4, choices:6, label:40};
@@ -29,7 +29,7 @@ function readScene(scene, onChoice) {
         if (ids.has(id)) fail(at + '.id「' + id + '」重复了，每句的 id 要不同');
         ids.add(id);
         return {id, speaker:optional(line.speaker, LIMITS.name, at + '.speaker '), text:text(line.text, LIMITS.text, at + '.text '),
-            emotion:optional(line.emotion, LIMITS.name, at + '.emotion '), background:optional(line.background, LIMITS.id, at + '.background ')};
+            emotion:optional(line.emotion, LIMITS.name, at + '.emotion '), background:line.background ?? null};
     });
     const actors = scene.actors === undefined ? [] : scene.actors;
     if (!Array.isArray(actors) || actors.length > LIMITS.actors) fail('scene.actors 最多 ' + LIMITS.actors + ' 个人物');
@@ -42,7 +42,7 @@ function readScene(scene, onChoice) {
             if (!actor || typeof actor !== 'object') fail(at + ' 需要是 {name, emotion?, focus?}');
             return {name:text(actor.name, LIMITS.name, at + '.name '), emotion:optional(actor.emotion, LIMITS.name, at + '.emotion '), focus:actor.focus === true};
         }),
-        lines, background:optional(scene.background, LIMITS.id, 'scene.background '),
+        lines, background:scene.background ?? null,
         choices:choices.map((choice, index) => {
             const at = 'scene.choices[' + index + ']';
             if (!choice || typeof choice !== 'object') fail(at + ' 需要是 {id, label}');
@@ -56,12 +56,12 @@ function readScene(scene, onChoice) {
 }
 // The lease scene: names and lines as the lease contract reads them, backgrounds as the card's scene selections.
 async function leaseSceneOf(sessionId, scene, segment) {
-    const wanted = [...new Set([scene.background, ...scene.lines.map(line => line.background)].filter(Boolean))];
-    const found = wanted.length ? await resolve(sessionId, wanted) : {backgrounds:{}, missing:[]};
-    if (found.missing?.length) fail('本卡的素材包里没有背景「' + found.missing.join('」「') + '」');
-    const lines = scene.lines.map(line => ({id:segment + ':' + line.id, ...(line.speaker ? {speaker:line.speaker} : {}), text:line.text,
-        ...(line.emotion ? {emotion:line.emotion} : {}), ...(line.background ? {background:found.backgrounds[line.background]} : {})}));
-    return {actors:scene.actors, lines, ...(scene.background ? {background:found.backgrounds[scene.background]} : {})};
+    const wanted = [scene.background, ...scene.lines.map(line => line.background)];
+    const [background, ...lineBackgrounds] = wanted.some(value => value !== null && value !== '')
+        ? await resolve(sessionId, wanted) : [];
+    const lines = scene.lines.map((line, index) => ({id:segment + ':' + line.id, ...(line.speaker ? {speaker:line.speaker} : {}), text:line.text,
+        ...(line.emotion ? {emotion:line.emotion} : {}), ...(lineBackgrounds[index] ? {background:lineBackgrounds[index]} : {})}));
+    return {actors:scene.actors, lines, ...(background ? {background} : {})};
 }
 // sessionId: the game; owner: the plugin borrowing; input {scene, onChoice?}. Resolves when the stage is given back
 // ({returned: true}); rejects with a plain message when it cannot start or the plugin's onChoice fails.

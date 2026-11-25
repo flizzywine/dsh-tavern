@@ -18,12 +18,15 @@ function hostLeases() {
     attached: id => consumers.has(id)
   }
 }
-const LAKE = {background:{packId:'p-1', kind:'backgrounds', assetId:'lake'}, timeOfDay:null}
+const PACK = '00000000-0000-4000-8000-000000000001'
+const OTHER = '00000000-0000-4000-8000-000000000002'
+const LAKE = {background:{packId:PACK, kind:'backgrounds', assetId:'lake'}, timeOfDay:null}
+const backgroundPack = id => ({manifest:{id, assets:[{kind:'backgrounds', id:'lake', enabled:true}]}})
 function setup() {
   const leases = hostLeases(), asked = []
   const borrows = createStageBorrows({leases, resolve: async (sessionId, ids) => {
     asked.push(ids)
-    return {backgrounds:Object.fromEntries(ids.filter(id => id === 'lake').map(id => [id, LAKE])), missing:ids.filter(id => id !== 'lake')}
+    return resolveLeaseBackgrounds({boundPackIds:[PACK, OTHER], snapshots:[backgroundPack(PACK), backgroundPack(OTHER)]}, ids)
   }})
   const detach = leases.attach('g1')
   return {leases, borrows, asked, detach}
@@ -47,7 +50,7 @@ test('a borrow plays the written scene as a lease, its choices at the end; the p
   assert.deepEqual(lease.scene, {actors:[{name:'可莉', emotion:'开心', focus:false}], background:LAKE, lines:[
     {id:'1:line-1', speaker:'可莉', text:'这是给下次来野餐的小朋友看的……', emotion:'开心'}, {id:'1:line-2', text:'湖面很静。'}]})
   assert.deepEqual(lease.props.borrow.choices, invitation.choices)
-  assert.deepEqual(asked, [['lake']])
+  assert.deepEqual(asked, [['lake', null, null]])
   lease.props.borrow.choose('nope')
   lease.props.borrow.choose('shore')
   assert.equal(leases.get('g1').props.borrow.pending, true, 'the choices wait while the plugin answers')
@@ -62,6 +65,19 @@ test('a borrow plays the written scene as a lease, its choices at the end; the p
   assert.deepEqual(picks, ['shore', 'home'])
   assert.equal(leases.get('g1'), null)
   assert.equal(borrows.holding('g1'), false)
+})
+
+test('a borrowed scene accepts an explicit background pack and time without changing short-id lookup', async () => {
+  const {leases, borrows} = setup()
+  const explicit = {background:{...LAKE.background, packId:OTHER}, timeOfDay:'night'}
+  const done = borrows.borrow('g1', 'journey', {scene:{background:explicit,
+    lines:[{text:'一', background:'lake'}, {text:'二', background:explicit}, {text:'三'}]}})
+  await settle()
+  const lease = leases.get('g1')
+  assert.deepEqual(lease.scene.background, explicit)
+  assert.deepEqual(lease.scene.lines.map(line => line.background), [LAKE, explicit, undefined])
+  lease.props.borrow.finish()
+  await done
 })
 
 test('a scene without choices gives the stage back once read past its last line', async () => {
@@ -98,7 +114,9 @@ test('the scene is checked where it enters, with messages the author can fix', a
     [{lines:[{id:'a', text:'一'}, {id:'a', text:'二'}]}, /id「a」重复了/],
     [{lines:[{text:'一'}], actors:[1, 2, 3, 4, 5]}, /最多 4 个人物/],
     [{lines:[{text:'一'}], choices:[{id:'a', label:'去'}]}, /需要 onChoice 函数/],
-    [{lines:[{text:'一'}], background:'forest'}, /本卡的素材包里没有背景「forest」/]
+    [{lines:[{text:'一'}], background:'forest'}, /本卡的素材包里没有背景「forest」/],
+    [{lines:[{text:'一', background:{...LAKE, timeOfDay:'noon'}}]}, {path:'scene.lines[0].background.timeOfDay'}],
+    [{lines:[{text:'一'}], background:{...LAKE, background:{...LAKE.background, packId:'00000000-0000-4000-8000-000000000003'}}}, /本卡的素材包里没有背景「lake」/]
   ]
   for (const [scene, message] of cases) await assert.rejects(borrows.borrow('g1', 'journey', {scene}), message)
   assert.equal(leases.get('g1'), null)
@@ -121,7 +139,7 @@ test('backgrounds and music are found by id in the card\'s bound packs, in bindi
     pack('p-1', [{kind:'backgrounds', id:'lake', enabled:true}, {kind:'music', id:'day', enabled:true}]),
     pack('p-2', [{kind:'backgrounds', id:'lake', enabled:true}, {kind:'backgrounds', id:'off', enabled:false}]),
     pack('p-3', [{kind:'backgrounds', id:'global', enabled:true}])]}
-  assert.deepEqual(resolveLeaseBackgrounds(assets, ['lake', 'off', 'global']), {
-    backgrounds:{lake:{background:{packId:'p-2', kind:'backgrounds', assetId:'lake'}, timeOfDay:null}}, missing:['off', 'global']})
+  assert.deepEqual(resolveLeaseBackgrounds(assets, ['lake']), [{background:{packId:'p-2', kind:'backgrounds', assetId:'lake'}, timeOfDay:null}])
+  for (const id of ['off', 'global']) assert.throws(() => resolveLeaseBackgrounds(assets, [id]), /本卡的素材包里没有背景/)
   assert.deepEqual(resolveCardAssetIds(assets, 'music', ['day']), {found:{day:{packId:'p-1', kind:'music', assetId:'day'}}, missing:[]})
 })

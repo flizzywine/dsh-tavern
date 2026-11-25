@@ -38,13 +38,12 @@ return widgetVariables.read({...args,origin:authority?.origin})
         live2d:await figureRuntimes.available('live2d'), spine:await figureRuntimes.available('spine')})
       return revision === assetRuntime.revision ? {status:'ready', value} : {status:'stale'}
     },
-    // stage.borrow's backgrounds, by the ids the card's author gave them in its own packs (lease-borrow.cjs).
     async resolveStageBorrowBackgrounds(args) {
+      if (!Array.isArray(args.backgrounds) || args.backgrounds.length > 201) throw new Error('Invalid stage borrow backgrounds')
       const {readRoundView, assetRuntime} = deps
-      const ids = Array.isArray(args.ids) ? args.ids.filter(id => typeof id === 'string') : []
       const chat = await readRoundView(args.sessionId, 1)
       const assets = chat && await assetRuntime.snapshot(chat.cardPath)
-      return assets ? resolveLeaseBackgrounds(assets, ids) : {backgrounds:{}, missing:ids}
+      return resolveLeaseBackgrounds(assets || {boundPackIds:[], snapshots:[]}, args.backgrounds)
     },
     async readCardPages(args) {
       return deps.cardPages.list(args)
