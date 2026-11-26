@@ -258,3 +258,78 @@ test('preserves DSH 0.2.3 indexed system-prompt sections and remaps contentIndex
   const emptyResult = presentWorkspaceInstructions({ sessionId: 's', messages: [allBlocked] })
   assert.deepEqual(emptyResult.messages, [])
 })
+
+test('strips <system-reminder> blocks in unblocked indexed 0.2.3 system messages and remaps remaining section indices', () => {
+  const indexedWithoutBlocked = {
+    role: 'system',
+    source: {
+      kind: 'system-prompt',
+      sections: [
+        { name: 'tavern:host-reminder-only', order: 10, state: 'active', contentIndex: 0 },
+        { name: 'tavern:character-card', order: 60, state: 'active', noticeIndex: [1], contentIndex: 2 },
+        { name: 'tavern:retired-note', order: 70, state: 'retired', noticeIndex: 3 },
+        { name: 'tavern:story-tool-submission', order: 150, state: 'active', noticeIndex: 4, contentIndex: 5 },
+      ],
+    },
+    content: [
+      { type: 'text', text: '<system-reminder>Current working directory: /tmp</system-reminder>' },
+      { type: 'text', text: 'card replacement notice' },
+      { type: 'text', text: '人物卡核心设定\n<system-reminder>inline reminder</system-reminder>' },
+      { type: 'text', text: 'The earlier instructions from tavern:retired-note no longer apply.' },
+      { type: 'text', text: '<system-reminder>dropped notice</system-reminder>' },
+      { type: 'text', text: '提交正文工具规则' },
+    ],
+  }
+  const result = presentWorkspaceInstructions({ sessionId: 's', messages: [indexedWithoutBlocked] })
+  assert.equal(result.messages.length, 1)
+  const [out] = result.messages
+  assert.deepEqual(out.content.map(block => block.text), [
+    'card replacement notice',
+    '人物卡核心设定\n',
+    'The earlier instructions from tavern:retired-note no longer apply.',
+    '提交正文工具规则',
+  ])
+  assert.deepEqual(out.source.sections, [
+    { name: 'tavern:character-card', order: 60, state: 'active', noticeIndex: [0], contentIndex: 1 },
+    { name: 'tavern:retired-note', order: 70, state: 'retired', noticeIndex: 2 },
+    { name: 'tavern:story-tool-submission', order: 150, state: 'active', contentIndex: 3 },
+  ])
+
+  const allStripped = {
+    role: 'system',
+    source: {
+      kind: 'system-prompt',
+      sections: [
+        { name: 'tavern:only-reminder', order: 10, state: 'active', contentIndex: 0 },
+      ],
+    },
+    content: [
+      { type: 'text', text: '<system-reminder>only reminder</system-reminder>' },
+      { type: 'text', text: '   ' },
+    ],
+  }
+  assert.deepEqual(presentWorkspaceInstructions({ sessionId: 's', messages: [allStripped] }).messages, [])
+
+  const blockedWithIntNotice = {
+    role: 'system',
+    source: {
+      kind: 'system-prompt',
+      sections: [
+        { name: 'approval:policy', order: 0, state: 'active', noticeIndex: 0, contentIndex: 1 },
+        { name: 'tavern:story', order: 60, state: 'active', noticeIndex: 2, contentIndex: 3 },
+      ],
+    },
+    content: [
+      { type: 'text', text: 'blocked notice' },
+      { type: 'text', text: 'blocked content' },
+      { type: 'text', text: 'tavern notice' },
+      { type: 'text', text: 'tavern body' },
+    ],
+  }
+  const blockedOut = presentWorkspaceInstructions({ sessionId: 's', messages: [blockedWithIntNotice] })
+  assert.equal(blockedOut.messages.length, 1)
+  assert.deepEqual(blockedOut.messages[0].content.map(block => block.text), ['tavern notice', 'tavern body'])
+  assert.deepEqual(blockedOut.messages[0].source.sections, [
+    { name: 'tavern:story', order: 60, state: 'active', noticeIndex: 0, contentIndex: 1 },
+  ])
+})

@@ -461,8 +461,28 @@ test('clip-export-stage.js & dsh-tavern/index.js: support 0.2.3 peer admission a
     effect: fn => fn(),
     logger: { debug() {}, warn() {} },
   })
-  assert.equal(routes.get('/profile-bridge/logo.png').auth, 'anonymous')
+  const expectedStaticPaths = [
+    '/profile-bridge/logo.png',
+    '/profile-bridge/achievement-medal.webp',
+    '/profile-bridge/achievement-badges.webp',
+    '/profile-bridge/achievement-paper.webp',
+    '/profile-bridge/achievement-icons.webp',
+    '/profile-bridge/achievement-art.css',
+  ]
+  for (const staticPath of expectedStaticPaths) {
+    const staticRoute = routes.get(staticPath)
+    assert.ok(staticRoute, `expected static route ${staticPath}`)
+    assert.equal(staticRoute.kind, 'exact')
+    assert.equal(staticRoute.auth, 'anonymous')
+    const getRes = mockRes()
+    staticRoute.handler(fakeReq({ method: 'GET', url: staticPath }), getRes)
+    assert.equal(getRes.status, 200)
+    const postRes = mockRes()
+    staticRoute.handler(fakeReq({ method: 'POST', url: staticPath }), postRes)
+    assert.equal(postRes.status, 405)
+  }
   const pbRoute = routes.get('/profile-bridge')
+  assert.equal(pbRoute.kind, 'prefix')
   assert.equal(pbRoute.auth, 'required')
   {
     const res = mockRes()
@@ -920,4 +940,106 @@ test('foreground-orchestration-strategies & turn-lifecycle: 0.2.3 deduplicates f
   }
   const compactAssembly = await assembleListener(null, { agent: { session: sessionAfterCompaction } }, async () => ({ sections: [], tools: [] }))
   assert.equal(compactAssembly.sections.find(s => s.name === VIRTUAL_WORLDBOOK_SECTION), undefined)
+
+  // Empty-text withdrawal sections recorded via recordSystemSections are safely ignored by buildSystemSectionSpans.
+  strategy.recordSystemSections('span-withdraw-test', [
+    { name: 'tavern:character-card', order: 60, text: '卡片正文', interpolate: false },
+    { name: VIRTUAL_WORLDBOOK_SECTION, order: 30, text: '', interpolate: false },
+    { name: 'tavern:story-tool-submission', order: 150, text: '', state: 'retired' },
+  ])
+  assert.deepEqual(strategy.systemSectionsFor('span-withdraw-test', '卡片正文'), [
+    { name: 'tavern:character-card', start: 0, end: 4 },
+  ])
+})
+
+test('turn-lifecycle.js: writingPreparation (pureWriter) early return withdraws previously committed indexed tavern sections', async () => {
+  const listeners = new Map()
+  const pureStrategy = createNativePlayOrchestrationStrategy({})
+  registerTurnLifecycleHooks({
+    ctx: { on(name, fn) { listeners.set(name, fn) } },
+    foregroundStrategies: pureStrategy,
+    backgroundAgentRunner: { owns: () => false },
+    hookChatForSession: async () => ({ mode: 'story', worldbookStrategy: 'native-skills', messages: [] }),
+    foregroundHandoff: { awaitOpening: async () => {} },
+    turnOrchestrator: { modeFor: async () => 'story' },
+    ensureNativeSystemPrefix: async () => {},
+    sessionStore: {},
+    writingPreparation: { forGame: async id => id === 'pure-withdraw-session' ? { id: 'wp' } : null },
+  })
+  const assembleListener = listeners.get('system-prompt/assemble')
+  const pureSession = {
+    id: 'pure-withdraw-session',
+    snapshotEvents: () => [
+      {
+        type: 'user/message',
+        data: {
+          id: 'tavern-session-prefix:pure-withdraw-session',
+          role: 'user',
+          content: [],
+          source: {
+            kind: 'plugin:dsh-tavern',
+            form: 'snapshot',
+            sections: [
+              { name: 'tavern:character-card', text: '<character_card>\n卡片\n</character_card>' },
+              { name: 'tavern:card-system-prompt', text: '<card_system>\n卡片系统\n</card_system>' },
+              { name: VIRTUAL_WORLDBOOK_SECTION, text: '<lorebook_constant>\n世界书\n</lorebook_constant>' },
+            ],
+          },
+        },
+      },
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            role: 'system',
+            content: [
+              { type: 'text', text: 'host persona' },
+              { type: 'text', text: '预设前段' },
+              { type: 'text', text: '<lorebook_constant>\n世界书\n</lorebook_constant>' },
+              { type: 'text', text: '<character_card>\n卡片\n</character_card>' },
+              { type: 'text', text: '<card_system>\n卡片系统\n</card_system>' },
+              { type: 'text', text: '提交规则' },
+              { type: 'text', text: '插件段' },
+              { type: 'text', text: 'The earlier instructions from tavern:foreground-candidates no longer apply.' },
+            ],
+            source: {
+              kind: 'system-prompt',
+              sections: [
+                { name: 'deployment:persona-prefix', order: 0, state: 'active', contentIndex: 0 },
+                { name: 'tavern:runtime-preset-front', order: 20, state: 'active', contentIndex: 1 },
+                { name: VIRTUAL_WORLDBOOK_SECTION, order: 30, state: 'active', contentIndex: 2 },
+                { name: 'tavern:character-card', order: 60, state: 'active', contentIndex: 3 },
+                { name: 'tavern:card-system-prompt', order: 70, state: 'active', contentIndex: 4 },
+                { name: 'tavern:story-tool-submission', order: 150, state: 'active', contentIndex: 5 },
+                { name: 'tavern-plugin:demo:mid', order: 200, state: 'active', contentIndex: 6 },
+                { name: 'tavern:foreground-candidates', order: 180, state: 'retired', noticeIndex: [7] },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  }
+  const result = await assembleListener(
+    null,
+    { agent: { session: pureSession } },
+    async () => ({ sections: [], tools: [{ name: 'submit_story' }, { name: 'bash' }] }),
+  )
+  assert.deepEqual(result.tools.map(t => t.name), ['submit_story'])
+  assert.equal(result.sections.find(s => s.name === 'tavern:character-card')?.text, '<character_card>\n卡片\n</character_card>')
+  assert.equal(result.sections.find(s => s.name === VIRTUAL_WORLDBOOK_SECTION)?.text, '<lorebook_constant>\n世界书\n</lorebook_constant>')
+  assert.deepEqual(result.sections.find(s => s.name === 'tavern:runtime-preset-front'), {
+    name: 'tavern:runtime-preset-front', order: 20, text: '', interpolate: false,
+  })
+  assert.deepEqual(result.sections.find(s => s.name === 'tavern:card-system-prompt'), {
+    name: 'tavern:card-system-prompt', order: 70, text: '', interpolate: false,
+  })
+  assert.deepEqual(result.sections.find(s => s.name === 'tavern:story-tool-submission'), {
+    name: 'tavern:story-tool-submission', order: 150, text: '', interpolate: false,
+  })
+  assert.deepEqual(result.sections.find(s => s.name === 'tavern-plugin:demo:mid'), {
+    name: 'tavern-plugin:demo:mid', order: 200, text: '', interpolate: false,
+  })
+  assert.equal(result.sections.find(s => s.name === 'deployment:persona-prefix'), undefined)
+  assert.equal(result.sections.find(s => s.name === 'tavern:foreground-candidates'), undefined)
 })

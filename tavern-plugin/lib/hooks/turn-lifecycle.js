@@ -300,10 +300,11 @@ export function registerTurnLifecycleHooks({
       await timed('prefix', () => ensureNativeSystemPrefix(agent.session, chat))
     }
     if (['story', 'script'].includes(mode) && await writingPreparation?.forGame(agent.session.id)) {
-      return hostTools.assemble(assembly, context, (value, tools) => foregroundStrategies.assembleSystemPrompt(value, {
+      const pureAssembled = await hostTools.assemble(assembly, context, (value, tools) => foregroundStrategies.assembleSystemPrompt(value, {
         sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter: true,
         fixedSystemSections: sessionStablePrefixSections(agent.session)
       }))
+      return appendWithdrawnCommittedSections(pureAssembled, agent.session)
     }
     const needWorldbook = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
     const nativeWorldbook = needWorldbook && chat.worldbookStrategy === 'native-skills'

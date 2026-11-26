@@ -75,6 +75,64 @@ function isBlockedHostMessage(message) {
   return false
 }
 
+function isIndexedSections(sections) {
+  return Array.isArray(sections) && sections.some(section =>
+    typeof section?.contentIndex === 'number'
+    || Number.isInteger(section?.noticeIndex)
+    || Array.isArray(section?.noticeIndex)
+    || section?.state === 'active'
+    || section?.state === 'retired')
+}
+
+function remapIndexedSections(sections, indexMap) {
+  return sections.flatMap(section => {
+    if (!section || typeof section !== 'object') return []
+    const next = { ...section }
+    if (Number.isInteger(next.contentIndex)) {
+      const mapped = indexMap.get(next.contentIndex)
+      if (mapped === undefined) return []
+      next.contentIndex = mapped
+    }
+    if (Number.isInteger(next.noticeIndex)) {
+      const mapped = indexMap.get(next.noticeIndex)
+      if (mapped !== undefined) next.noticeIndex = mapped
+      else delete next.noticeIndex
+    } else if (Array.isArray(next.noticeIndex)) {
+      const mappedNotices = next.noticeIndex.map(idx => indexMap.get(idx)).filter(idx => idx !== undefined)
+      if (mappedNotices.length > 0) next.noticeIndex = mappedNotices
+      else delete next.noticeIndex
+    }
+    return [next]
+  })
+}
+
+function hasNonBlankContent(content) {
+  return content.length > 0 && content.some(block => block?.type !== 'text' || String(block.text || '').trim() !== '')
+}
+
+function stripContentReminders(rawContent, blockedBlocks = null) {
+  const content = []
+  const indexMap = new Map()
+  let stripped = false
+  for (let index = 0; index < rawContent.length; index++) {
+    if (blockedBlocks?.has(index)) continue
+    const block = rawContent[index]
+    if (block?.type === 'text' && typeof block.text === 'string') {
+      const text = tavernStripSystemReminders(block.text)
+      if (text !== block.text) {
+        stripped = true
+        if (!text.trim()) continue
+        indexMap.set(index, content.length)
+        content.push({ ...block, text })
+        continue
+      }
+    }
+    indexMap.set(index, content.length)
+    content.push(block)
+  }
+  return { content, indexMap, stripped }
+}
+
 export function presentWorkspaceInstructions(request) {
   if (!Array.isArray(request?.messages)) return request
   let changed = false
@@ -102,12 +160,7 @@ export function presentWorkspaceInstructions(request) {
         const sections = source.sections.filter(section => !isBlockedSection(section?.name))
         if (sections.length !== source.sections.length) {
           changed = true
-          const indexed = source.sections.some(section =>
-            typeof section?.contentIndex === 'number'
-            || Array.isArray(section?.noticeIndex)
-            || section?.state === 'active'
-            || section?.state === 'retired')
-          if (!indexed) {
+          if (!isIndexedSections(source.sections)) {
             const body = tavernStripSystemReminders(sections.map(section => section.text).filter(Boolean).join('\n\n'))
             if (!body.trim()) return []
             const text = message.role === 'user'
@@ -119,43 +172,17 @@ export function presentWorkspaceInstructions(request) {
           for (const section of source.sections) {
             if (!isBlockedSection(section?.name)) continue
             if (Number.isInteger(section.contentIndex)) blockedBlocks.add(section.contentIndex)
-            if (Array.isArray(section.noticeIndex)) {
+            if (Number.isInteger(section.noticeIndex)) blockedBlocks.add(section.noticeIndex)
+            else if (Array.isArray(section.noticeIndex)) {
               for (const index of section.noticeIndex) {
                 if (Number.isInteger(index)) blockedBlocks.add(index)
               }
             }
           }
           const rawContent = Array.isArray(message.content) ? message.content : []
-          const nextContent = []
-          const indexMap = new Map()
-          for (let index = 0; index < rawContent.length; index++) {
-            if (blockedBlocks.has(index)) continue
-            const block = rawContent[index]
-            if (block?.type === 'text' && typeof block.text === 'string') {
-              const text = tavernStripSystemReminders(block.text)
-              if (text !== block.text && !text.trim()) continue
-              indexMap.set(index, nextContent.length)
-              nextContent.push(text === block.text ? block : { ...block, text })
-              continue
-            }
-            indexMap.set(index, nextContent.length)
-            nextContent.push(block)
-          }
-          const remappedSections = sections.map(section => {
-            const next = { ...section }
-            if (Number.isInteger(next.contentIndex)) {
-              const mapped = indexMap.get(next.contentIndex)
-              if (mapped !== undefined) next.contentIndex = mapped
-              else delete next.contentIndex
-            }
-            if (Array.isArray(next.noticeIndex)) {
-              const mappedNotices = next.noticeIndex.map(idx => indexMap.get(idx)).filter(idx => idx !== undefined)
-              if (mappedNotices.length > 0) next.noticeIndex = mappedNotices
-              else delete next.noticeIndex
-            }
-            return next
-          })
-          if (nextContent.length === 0 || !nextContent.some(block => block?.type !== 'text' || String(block.text || '').trim() !== '')) return []
+          const { content: nextContent, indexMap } = stripContentReminders(rawContent, blockedBlocks)
+          const remappedSections = remapIndexedSections(sections, indexMap)
+          if (remappedSections.length === 0 || !hasNonBlankContent(nextContent)) return []
           return [{ ...message, source: { ...source, sections: remappedSections }, content: nextContent }]
         }
       }
@@ -163,16 +190,15 @@ export function presentWorkspaceInstructions(request) {
     const synthetic = ['system', 'developer'].includes(message?.role) || (message?.role === 'user' && source && source.kind !== 'user')
     if (synthetic &&
       !tavernIsSkillReminder(source) && Array.isArray(message.content)) {
-      let stripped = false
-      const content = message.content.flatMap(block => {
-        if (block?.type !== 'text' || typeof block.text !== 'string') return [block]
-        const text = tavernStripSystemReminders(block.text)
-        if (text === block.text) return [block]
-        stripped = true
-        return text.trim() ? [{ ...block, text }] : []
-      })
+      const { content, indexMap, stripped } = stripContentReminders(message.content)
       if (stripped) {
         changed = true
+        if (isSystemPrompt && isIndexedSections(source.sections)) {
+          if (!hasNonBlankContent(content)) return []
+          const remappedSections = remapIndexedSections(source.sections, indexMap)
+          if (remappedSections.length === 0) return []
+          return [{ ...message, source: { ...source, sections: remappedSections }, content }]
+        }
         return content.length ? [{ ...message, content }] : []
       }
     }
