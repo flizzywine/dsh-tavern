@@ -51,11 +51,13 @@ ctx.tavernUi.registerGameModeView({
 ```js
 {
   actors: [{ name, emotion?, focus? }],          // 从左到右，最多 4 个
+  hudNames?: [name],                             // HUD 要显示的座位名单，按顺序
   lines:  [{ id, speaker?, text, emotion? }]     // 只追加；没有 speaker 是旁白
 }
 ```
 
 - `actors`：按顺序保留前 4 个能解析的人物；认不出、有歧义或重复的名字直接跳过。`focus: true` 的人物（只认第一个）点亮并向前一步，其余人物变暗；说话人仍有原有的高亮。
+- `hudNames`（可选）：卡声明的座位名单（名字字符串数组，按顺序）。HUD 的 `Avatar` 据此取真头像和名字，所以开局还没发言、也不在 `actors` 里的座位同样有头像；它只影响 HUD，不增加站在舞台上的人物。名字解析同下；未列出的 `actors` 和说话人仍会追加在名单之后。
 - `lines`：每行要有稳定的 `id`，新内容只追加在末尾，不改已有行的 `id`。台词经舞台自己的控制器播放：皮肤的文本框、AUTO、SKIP、LOG、菜单，配音走舞台原有的语音通道，一行在首次未读显示时朗读。
 - 名字只经已有的 `resolveFigureName` 在本卡绑定的素材包里解析（精确名字或别名）。**一个名字对应多个人物即视为认不出**：没有立绘、没有配音，不猜。说话人认不出的行保留文字，但不配音。
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。

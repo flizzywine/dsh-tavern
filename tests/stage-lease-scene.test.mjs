@@ -32,3 +32,10 @@ test('a focus actor dims the others and the phone standing actor is the focus ac
  assert.equal(lease({actors:[{name:'辉夜'}],lines:[{id:'L1',text:'旁白'}]}).standing,null)
  assert.equal(lease(null),null)
 })
+
+test('hudNames lists seats for the HUD in the card order without adding stage actors',()=>{
+ const scene=lease({hudNames:['甲一','辉夜','甲二','甲一'],actors:[{name:'包豪斯'},{name:'辉夜'}],lines:[{id:'L1',speaker:'甲三',text:'x'},{id:'L2',text:'旁白'}]})
+ assert.deepEqual(scene.hudNames,['甲一','辉夜','甲二','包豪斯','甲三'],'seat order first, then actors and speakers not listed, no repeats')
+ assert.deepEqual(scene.actors.map(actor=>actor.alias),['a-2b9','a-1k7'],'hudNames never stands on the stage')
+ assert.deepEqual(lease({lines:[{id:'L1',text:'x'}]}).hudNames,[])
+})

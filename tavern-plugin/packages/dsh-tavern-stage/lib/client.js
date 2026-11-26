@@ -15993,10 +15993,9 @@ function GalStage(props) {
     // Portraits retain historical stage actor keys; the card speaker identifies the same figure by ref.
     function avatarOf(entry) { return stageViews.speaker.avatarOf(config, pack.avatars, portraits, entry); }
     function nameOf(alias) { const character = bubbleCharacter(config,alias); return character && character.name || ""; }
-    // The lease HUD's names (its actors and speakers) with the face the backlog would show for each (avatarOf); unresolved: none.
+    // The lease HUD's names (its seat list, actors and speakers) with the face the backlog would show for each (avatarOf); unresolved: none.
     function leaseHudRows() {
-        const scene = leaseView.lease.scene, names = new Set([...(scene.actors || []).map(actor => actor.name), ...(scene.lines || []).map(line => line.speaker)].filter(Boolean));
-        return [...names].map(name => ({name, face:avatarOf({name}) || undefined}));
+        return leaseView.scene.hudNames.map(name => ({name, face:avatarOf({name}) || undefined}));
     }
     // Generic skin hook: the box carries --speaker-x / --stage-w (stage px) only while the line's speaker stands on stage.
     // Under a shot the subject's side is known exactly (no body sampling lag): the statement stands opposite at once.
@@ -16419,6 +16418,7 @@ function leaseActorKey(rows, name) {
     return found.status === 'resolved' ? found.actorKey : null;
 }
 // scene: {actors:[{name, emotion?, focus?}] (at most 4 kept, left to right), lines:[{id, speaker?, text, emotion?}]}.
+// hudNames?: [name] - seats the HUD shows (avatar and name) before they speak; display only, never stands on the stage.
 // A line without a speaker is narration; a line whose speaker does not resolve keeps its text with no voice.
 function leaseScene(scene, {rows, normalizeEmotion}) {
     if (!scene) return null;
@@ -16443,7 +16443,9 @@ function leaseScene(scene, {rows, normalizeEmotion}) {
         return {lineId:line.id, voice, text:line.text, emotion};
     });
     const standing = focusAlias ?? pages.at(-1)?.voice?.alias ?? null;
-    return {actors, pages, standing};
+    // The HUD's names: the card's seat list (hudNames) in its order, then the actors and speakers not already listed.
+    const hudNames = [...new Set([...(scene.hudNames || []), ...(scene.actors || []).map(actor => actor.name), ...(scene.lines || []).map(line => line.speaker)].filter(Boolean))];
+    return {actors, pages, standing, hudNames};
 }
 // prevCursorId: the id of the last line read. Returns the index of the first unread line; 0 when there is no cursor or
 // its line has disappeared (the reading starts again from the first line). Appended lines are read after the cursor.
