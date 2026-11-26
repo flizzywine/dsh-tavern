@@ -124,7 +124,13 @@ export function createTavernWsRpcServer({
     heartbeatTimer.unref?.()
   }
 
-  function handleUpgrade(req, socket, head) {
+  function handleUpgrade(req, socket, head, peer) {
+    function currentAuthRejection() {
+      const liveConn = ctx?.get?.('connection')
+      if (typeof liveConn?.requestRejection === 'function') return liveConn.requestRejection(req)
+      if (peer !== undefined) return peer.signal?.aborted ? 401 : undefined
+      return 503
+    }
     if (closed) {
       rejectWsUpgrade(socket, 503)
       return
@@ -133,8 +139,7 @@ export function createTavernWsRpcServer({
       rejectWsUpgrade(socket, 400)
       return
     }
-    const connection = ctx?.get?.('connection')
-    const rejection = connection ? connection.requestRejection(req) : 503
+    const rejection = currentAuthRejection()
     if (rejection) {
       rejectWsUpgrade(socket, rejection)
       return
@@ -279,8 +284,18 @@ export function createTavernWsRpcServer({
       terminate,
     }
 
+    const onPeerAbort = () => client.closeWithCode(1008, 'unauthorized')
+    if (peer?.signal) {
+      if (peer.signal.aborted) {
+        client.closeWithCode(1008, 'unauthorized')
+        return
+      }
+      peer.signal.addEventListener('abort', onPeerAbort, { once: true })
+    }
+
     function cleanup() {
       socketClosing = true
+      peer?.signal?.removeEventListener?.('abort', onPeerAbort)
       clients.delete(client)
       pendingQueue.length = 0
       cancelledIds.clear()
@@ -360,8 +375,7 @@ export function createTavernWsRpcServer({
     }
 
     function runTask({ reqId, method, rawBody }) {
-      const liveConn = ctx?.get?.('connection')
-      const liveRejection = liveConn ? liveConn.requestRejection(req) : 503
+      const liveRejection = currentAuthRejection()
       if (liveRejection) {
         client.closeWithCode(1008, 'unauthorized')
         return
@@ -436,8 +450,7 @@ export function createTavernWsRpcServer({
       }
 
       if (text.startsWith('S\t')) {
-        const liveConn = ctx?.get?.('connection')
-        const liveRejection = liveConn ? liveConn.requestRejection(req) : 503
+        const liveRejection = currentAuthRejection()
         if (liveRejection) {
           client.closeWithCode(1008, 'unauthorized')
           return

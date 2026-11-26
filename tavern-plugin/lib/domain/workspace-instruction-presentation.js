@@ -89,12 +89,75 @@ export function presentWorkspaceInstructions(request) {
       changed = true
       return []
     }
-    if (message?.role === 'system' && isSystemPromptSource(source) && Array.isArray(source.sections)) {
-      const sections = source.sections.filter(section => !isBlockedSection(section?.name))
-      if (sections.length !== source.sections.length) {
-        changed = true
-        const body = tavernStripSystemReminders(sections.map(section => section.text).filter(Boolean).join('\n\n'))
-        return body.trim() ? [{ ...message, source: { ...source, sections }, content: [{ type: 'text', text: body }] }] : []
+    const isRuntimeContext = message?.role === 'user' &&
+      (source?.kind === 'runtime-context' || isSystemPromptSource(source))
+    const isSystemPrompt = message?.role === 'system' && isSystemPromptSource(source)
+    if (isRuntimeContext || isSystemPrompt) {
+      if (!Array.isArray(source.sections)) {
+        if (isRuntimeContext) {
+          changed = true
+          return []
+        }
+      } else {
+        const sections = source.sections.filter(section => !isBlockedSection(section?.name))
+        if (sections.length !== source.sections.length) {
+          changed = true
+          const indexed = source.sections.some(section =>
+            typeof section?.contentIndex === 'number'
+            || Array.isArray(section?.noticeIndex)
+            || section?.state === 'active'
+            || section?.state === 'retired')
+          if (!indexed) {
+            const body = tavernStripSystemReminders(sections.map(section => section.text).filter(Boolean).join('\n\n'))
+            if (!body.trim()) return []
+            const text = message.role === 'user'
+              ? 'Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\n' + body : body
+            return [{ ...message, source: { ...source, sections }, content: [{ type: 'text', text }] }]
+          }
+          if (sections.length === 0) return []
+          const blockedBlocks = new Set()
+          for (const section of source.sections) {
+            if (!isBlockedSection(section?.name)) continue
+            if (Number.isInteger(section.contentIndex)) blockedBlocks.add(section.contentIndex)
+            if (Array.isArray(section.noticeIndex)) {
+              for (const index of section.noticeIndex) {
+                if (Number.isInteger(index)) blockedBlocks.add(index)
+              }
+            }
+          }
+          const rawContent = Array.isArray(message.content) ? message.content : []
+          const nextContent = []
+          const indexMap = new Map()
+          for (let index = 0; index < rawContent.length; index++) {
+            if (blockedBlocks.has(index)) continue
+            const block = rawContent[index]
+            if (block?.type === 'text' && typeof block.text === 'string') {
+              const text = tavernStripSystemReminders(block.text)
+              if (text !== block.text && !text.trim()) continue
+              indexMap.set(index, nextContent.length)
+              nextContent.push(text === block.text ? block : { ...block, text })
+              continue
+            }
+            indexMap.set(index, nextContent.length)
+            nextContent.push(block)
+          }
+          const remappedSections = sections.map(section => {
+            const next = { ...section }
+            if (Number.isInteger(next.contentIndex)) {
+              const mapped = indexMap.get(next.contentIndex)
+              if (mapped !== undefined) next.contentIndex = mapped
+              else delete next.contentIndex
+            }
+            if (Array.isArray(next.noticeIndex)) {
+              const mappedNotices = next.noticeIndex.map(idx => indexMap.get(idx)).filter(idx => idx !== undefined)
+              if (mappedNotices.length > 0) next.noticeIndex = mappedNotices
+              else delete next.noticeIndex
+            }
+            return next
+          })
+          if (nextContent.length === 0 || !nextContent.some(block => block?.type !== 'text' || String(block.text || '').trim() !== '')) return []
+          return [{ ...message, source: { ...source, sections: remappedSections }, content: nextContent }]
+        }
       }
     }
     const synthetic = ['system', 'developer'].includes(message?.role) || (message?.role === 'user' && source && source.kind !== 'user')

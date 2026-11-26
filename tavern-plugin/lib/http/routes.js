@@ -108,6 +108,44 @@ export function registerTavernHttpRoutes({
     }
   }
 
+  function parseTavernPathname(rawUrl) {
+    if (rawUrl instanceof URL) return decodeURIComponent(rawUrl.pathname)
+    return decodeURIComponent(new URL(String(rawUrl ?? '/'), 'http://x').pathname)
+  }
+
+  function classifyTavernRequest(req) {
+    let pathname
+    try { pathname = parseTavernPathname(req?.url) }
+    catch { return null }
+    const method = req?.method || 'GET'
+    const cachedAssetMatch = /^\/api\/dsh-tavern\/remote-assets\/([0-9a-f]{64})(?:\/[^/]*)?$/i.exec(pathname)
+    const readsStaticAsset = method === 'GET' && pathname === '/api/dsh-tavern/static-assets'
+    const readsFullTemplate = method === 'GET' && pathname.startsWith(FULL_PROMPT_TEMPLATE_ASSET_PREFIX)
+    const readsOfficialMvu = method === 'GET' && pathname === OFFICIAL_MVU_VERSION.assetUrl
+    const readsRuntimeAsset = (method === 'GET' || method === 'HEAD') && pathname.startsWith(TAVERN_RUNTIME_ASSET_PREFIX)
+    const readsClientAsset = method === 'GET' && pathname.startsWith(TAVERN_CLIENT_ASSET_PREFIX)
+    const readsPluginAsset = (method === 'GET' || method === 'HEAD') && pathname.startsWith(PLUGIN_ASSET_PREFIX)
+    const readsCachedAsset = method === 'GET' && Boolean(cachedAssetMatch)
+    const readsCapability = method === 'GET' && ['/api/dsh-tavern/session-resource', '/api/dsh-tavern/helper-history'].includes(pathname)
+    const cookieFree = readsCapability || readsCachedAsset || readsStaticAsset || readsOfficialMvu || readsFullTemplate || readsRuntimeAsset || readsClientAsset || readsPluginAsset
+    return {
+      pathname, cachedAssetMatch, readsStaticAsset, readsFullTemplate, readsOfficialMvu,
+      readsRuntimeAsset, readsClientAsset, readsPluginAsset, readsCachedAsset, readsCapability, cookieFree,
+    }
+  }
+
+  function handleVersionRequest(req, res) {
+    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    if (pathname !== '/version') { res.writeHead(404); res.end('not found'); return }
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return }
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...(req.headers?.origin === 'null' ? { 'Access-Control-Allow-Origin': '*' } : {}),
+    })
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ pkgVersion: '1.12.14' }))
+  }
+
   const webServer = ctx.get('webServer')
   if (webServer !== undefined) {
     ctx.effect(() => observeHttpRequests(webServer.server, snapshot => performanceDiagnostics.http(snapshot)))
@@ -116,20 +154,47 @@ export function registerTavernHttpRoutes({
       return webServer.register({
         kind: 'prefix',
         path: '/version',
-        handler: async (req, res) => {
-          const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
-          if (pathname !== '/version') { res.writeHead(404); res.end('not found'); return }
-          if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return }
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-          res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ pkgVersion: '1.12.14' }))
-        }
+        auth: 'anonymous',
+        handler: async (req, res) => { handleVersionRequest(req, res) }
       })
     })
     ctx.effect(() => webServer.register({
       kind: 'prefix',
       path: '/api/dsh-tavern',
-      handler: (req, res) => handleTavernRequest(req, res, true)
+      auth: req => (classifyTavernRequest(req)?.cookieFree ? 'anonymous' : 'required'),
+      handler: (req, res, peer) => handleTavernRequest(req, res, true, peer)
     }), 'dsh-tavern: web route')
+    if (typeof ctx.on === 'function') {
+      // DSH 0.2.2-rc.2+ Connection webserver/authorize rejects Origin: null and Sec-Fetch-Site: cross-site
+      // even when auth is 'anonymous'; handle sandboxed card-frame cookie-free reads before authorize.
+      ctx.effect(() => ctx.on('webserver/request', async (req, res, next) => {
+        const connection = ctx.get('connection')
+        if (typeof connection?.requestRejection === 'function') return next()
+        const origin = req.headers?.origin
+        const fetchSite = req.headers?.['sec-fetch-site']
+        if (origin === 'null' || fetchSite === 'cross-site') {
+          let versionRead = false
+          try {
+            versionRead = (req.method === 'GET' || req.method === 'HEAD') && parseTavernPathname(req?.url) === '/version'
+          } catch {
+            versionRead = false
+          }
+          if (versionRead) {
+            if (!isTrustedHostRequest(req, connection?.trustedHosts)
+              || (!isSameOriginRequest({ host: req.headers?.host, origin }) && origin !== 'null')) {
+              res.writeHead(403); res.end('forbidden'); return
+            }
+            handleVersionRequest(req, res)
+            return
+          }
+          if (classifyTavernRequest(req)?.cookieFree) {
+            await handleTavernRequest(req, res, true, undefined)
+            return
+          }
+        }
+        return next()
+      }), 'dsh-tavern: anonymous sandboxed frame assets')
+    }
     if (typeof webServer.registerUpgrade === 'function') {
       const wsRpcServer = createTavernWsRpcServer({
         ctx,
@@ -139,7 +204,8 @@ export function registerTavernHttpRoutes({
       ctx.effect(() => {
         const unregister = webServer.registerUpgrade({
           path: TAVERN_WS_RPC_PATH,
-          handler: (req, socket, head) => wsRpcServer.handleUpgrade(req, socket, head),
+          auth: 'required',
+          handler: (req, socket, head, peer) => wsRpcServer.handleUpgrade(req, socket, head, peer),
         })
         return () => {
           unregister?.()
@@ -176,21 +242,14 @@ export function registerTavernHttpRoutes({
   // The script executor validates the method and pins the session before reaching this entry.
   exposeHandler?.((req, res) => handleTavernRequest(req, res, false))
 
-  async function handleTavernRequest(req, res, external = true) {
+  async function handleTavernRequest(req, res, external = true, peer = undefined) {
       {
-        let pathname
-        try { pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname) }
-        catch { res.writeHead(400); res.end('invalid URL'); return }
-        const cachedAssetMatch = /^\/api\/dsh-tavern\/remote-assets\/([0-9a-f]{64})(?:\/[^/]*)?$/i.exec(pathname)
-        const readsStaticAsset = req.method === 'GET' && pathname === '/api/dsh-tavern/static-assets'
-        const readsFullTemplate = req.method === 'GET' && pathname.startsWith(FULL_PROMPT_TEMPLATE_ASSET_PREFIX)
-        const readsOfficialMvu = req.method === 'GET' && pathname === OFFICIAL_MVU_VERSION.assetUrl
-        const readsRuntimeAsset = ['GET', 'HEAD'].includes(req.method) && pathname.startsWith(TAVERN_RUNTIME_ASSET_PREFIX)
-        const readsClientAsset = req.method === 'GET' && pathname.startsWith(TAVERN_CLIENT_ASSET_PREFIX)
-        const readsPluginAsset = (req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith(PLUGIN_ASSET_PREFIX)
-        const readsCachedAsset = req.method === 'GET' && cachedAssetMatch
-        const readsCapability = req.method === 'GET' && ['/api/dsh-tavern/session-resource', '/api/dsh-tavern/helper-history'].includes(pathname)
-        const cookieFree = req.method === 'GET' && (readsCapability || readsCachedAsset || readsStaticAsset || readsOfficialMvu || readsFullTemplate || readsRuntimeAsset || readsClientAsset || readsPluginAsset)
+        const info = classifyTavernRequest(req)
+        if (!info) { res.writeHead(400); res.end('invalid URL'); return }
+        const {
+          pathname, cachedAssetMatch, readsStaticAsset, readsFullTemplate, readsOfficialMvu,
+          readsRuntimeAsset, readsClientAsset, readsPluginAsset, readsCachedAsset, cookieFree,
+        } = info
         if (external) {
           if (cookieFree) {
             if (!isTrustedHostRequest(req, ctx.get('connection')?.trustedHosts)) {
@@ -198,7 +257,9 @@ export function registerTavernHttpRoutes({
             }
           } else {
             const connection = ctx.get('connection')
-            const rejection = connection ? connection.requestRejection(req) : 503
+            const rejection = typeof connection?.requestRejection === 'function'
+              ? connection.requestRejection(req)
+              : (peer !== undefined ? (peer.signal?.aborted ? 401 : undefined) : 503)
             if (rejection) { res.writeHead(rejection); res.end('forbidden'); return }
           }
         }

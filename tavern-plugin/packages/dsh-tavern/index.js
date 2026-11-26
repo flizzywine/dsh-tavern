@@ -184,14 +184,22 @@ async function handleCall(ctx, endpoint, payload) {
  * @param {import('node:http').IncomingMessage} req - incoming request.
  * @returns {401 | 403 | undefined} rejection status, or undefined to proceed.
  */
-function rejectRequest(ctx, req) {
+function rejectRequest(ctx, req, peer) {
+  let connection
   try {
-    const rejection = ctx.connection?.requestRejection?.({ headers: req.headers })
-    if (rejection !== undefined) return rejection
-    if (typeof ctx.connection?.requestRejection === 'function') return undefined
+    connection = (typeof ctx?.get === 'function' ? ctx.get('connection') : undefined) ?? ctx?.connection
+    if (typeof connection?.requestRejection === 'function') {
+      return connection.requestRejection({ headers: req.headers })
+    }
   } catch {
-    /* fall through to the local rule */
+    /* fall through to peer / local rule */
   }
+  if (peer !== undefined) {
+    if (peer.signal?.aborted) return 401
+    if (peer.principal && peer.principal.kind !== 'owner') return 403
+    return undefined
+  }
+  if (connection !== undefined) return 503
   const host = String(req.headers.host ?? '').replace(/:\d+$/u, '').replace(/^\[|\]$/gu, '')
   return host === '127.0.0.1' || host === 'localhost' || host === '::1' ? undefined : 403
 }
@@ -261,6 +269,7 @@ export function apply(ctx) {
     ctx.effect(() => ctx.webServer.register({
       kind: 'exact',
       path: route,
+      auth: 'anonymous',
       handler(req, res) {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405, { allow: 'GET, HEAD' }).end()
@@ -286,9 +295,10 @@ export function apply(ctx) {
   const route = {
     kind: 'prefix',
     path: CHANNEL,
-    handler: async (req, res) => {
+    auth: 'required',
+    handler: async (req, res, peer) => {
       try {
-        const rejection = rejectRequest(ctx, req)
+        const rejection = rejectRequest(ctx, req, peer)
         if (rejection !== undefined) {
           res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8' })
           res.end(rejection === 401 ? 'unauthorized' : 'forbidden')

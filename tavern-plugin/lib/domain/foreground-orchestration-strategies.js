@@ -1,4 +1,3 @@
-import { markTavernSectionsLiteral } from './literal-sections.js'
 import { promptSection } from './prompt-section.js'
 import { sessionStablePrefixSections, stableCardName, stableSectionBody } from './session-stable-prefix.js'
 import { createHash, randomBytes } from 'node:crypto'
@@ -22,7 +21,8 @@ import { isAutoToolOnlyModel } from './tool-protocol-enforcement.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
 import { inputKind } from './session-turn-input.js'
 import { isProducerSource, isSystemPromptSource } from './message-source.js'
-import { virtualWorldbookPromptText } from './worldbook-virtual-surface.js'
+import { markTavernSectionsLiteral, stableTavernSectionOrder } from './literal-sections.js'
+import { VIRTUAL_WORLDBOOK_SECTION, virtualWorldbookPromptText } from './worldbook-virtual-surface.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent } from './session-events.js'
@@ -35,6 +35,111 @@ import systemPromptSections from './system-prompt-sections.cjs'
 const { buildSystemSectionSpans } = systemPromptSections
 
 const CARD_REFERENCE_SECTIONS = new Set(['tavern:character-card', 'tavern:card-system-prompt', 'tavern:constant-worldbook'])
+const CARD_REFERENCE_ORDERS = Object.freeze({
+  'tavern:character-card': 112,
+  'tavern:card-system-prompt': 114,
+  'tavern:constant-worldbook': 116,
+})
+const deferredWorldbookRestores = new WeakMap()
+
+function isIndexedPromptSource(source) {
+  if (!isSystemPromptSource(source) || !Array.isArray(source.sections)) return false
+  return source.sections.length === 0 || source.sections.some(section =>
+    typeof section?.contentIndex === 'number'
+    || Array.isArray(section?.noticeIndex)
+    || section?.state === 'active'
+    || section?.state === 'retired')
+}
+
+function installDeferredWorldbookAppend(session, signal, section, resolvedText) {
+  deferredWorldbookRestores.get(session)?.()
+  const body = String(resolvedText ?? '').trim()
+  if (!session || typeof session.append !== 'function' || body === '') return
+  const hadOwn = Object.prototype.hasOwnProperty.call(session, 'append')
+  const ownDescriptor = hadOwn ? Object.getOwnPropertyDescriptor(session, 'append') : null
+  const originalAppend = session.append
+  let disposed = false
+  const restore = () => {
+    if (disposed) return
+    disposed = true
+    deferredWorldbookRestores.delete(session)
+    signal?.removeEventListener?.('abort', restore)
+    if (session.append !== wrappedAppend) return
+    if (hadOwn && ownDescriptor) Object.defineProperty(session, 'append', ownDescriptor)
+    else delete session.append
+  }
+  if (signal) {
+    if (signal.aborted) return
+    signal.addEventListener('abort', restore, { once: true })
+  }
+  const wrappedAppend = function (type, data, ...rest) {
+    if (type === 'assistant/message' || type === 'turn/end') {
+      restore()
+      return originalAppend.call(this, type, data, ...rest)
+    }
+    if (type !== 'system/message') return originalAppend.call(this, type, data, ...rest)
+    const intent = rest[0]
+    const message = data?.message
+    const source = message?.source
+    // DSH 0.2.3 compaction rebuild clears prior addition nodes before appending the reset:true head.
+    // Pass those clearing writes through without disarming the one-shot injector.
+    const isAdditionClear = intent?.surfaceOp && typeof intent.surfaceOp === 'object'
+      && intent.surfaceOp.op === 'replace'
+      && !source?.reset
+      && Array.isArray(source?.sections) && source.sections.length === 0
+      && (!Array.isArray(message?.content) || message.content.length === 0)
+    if (isAdditionClear) return originalAppend.call(this, type, data, ...rest)
+    restore()
+    let nextData = data
+    if (isIndexedPromptSource(source)) {
+      const content = Array.isArray(message.content) ? message.content.slice() : []
+      const sections = source.sections.slice()
+      const targetOrder = typeof section?.order === 'number' && Number.isFinite(section.order) ? section.order : 30
+      const existingIndex = sections.findIndex(entry => entry?.name === VIRTUAL_WORLDBOOK_SECTION)
+      const existing = existingIndex >= 0 ? sections[existingIndex] : null
+      const rewriteRetiredNotice = entry => {
+        if (!Array.isArray(entry?.noticeIndex)) return
+        for (const noticeIdx of entry.noticeIndex) {
+          const notice = String(content[noticeIdx]?.text ?? '')
+          if (notice.includes('no longer apply')) {
+            content[noticeIdx] = { type: 'text', text: `The following replaces the earlier instructions from ${VIRTUAL_WORLDBOOK_SECTION}.` }
+          }
+        }
+      }
+      if (existing && Number.isInteger(existing.contentIndex)) {
+        if (String(content[existing.contentIndex]?.text ?? '') === '') {
+          content[existing.contentIndex] = { type: 'text', text: body }
+          rewriteRetiredNotice(existing)
+          nextData = { ...data, message: { ...message, content } }
+        }
+      } else if (existing) {
+        rewriteRetiredNotice(existing)
+        const idx = content.length
+        content.push({ type: 'text', text: body })
+        sections[existingIndex] = {
+          ...existing,
+          order: targetOrder,
+          state: 'active',
+          contentIndex: idx,
+        }
+        nextData = { ...data, message: { ...message, content, source: { ...source, sections } } }
+      } else {
+        const idx = content.length
+        content.push({ type: 'text', text: body })
+        sections.push({
+          name: VIRTUAL_WORLDBOOK_SECTION,
+          order: targetOrder,
+          state: 'active',
+          contentIndex: idx,
+        })
+        nextData = { ...data, message: { ...message, content, source: { ...source, sections } } }
+      }
+    }
+    return originalAppend.call(this, type, nextData, ...rest)
+  }
+  Object.defineProperty(session, 'append', { value: wrappedAppend, writable: true, configurable: true, enumerable: false })
+  deferredWorldbookRestores.set(session, restore)
+}
 const CARD_PERSONA_SCOPE = '起始任务和 Skill 规定任务步骤、交付物与必要格式。人物卡的设定与提示词用于理解和编辑目标。向用户提问、介绍选项和汇报时，始终沿用以下身份、称呼和语气。回复语言优先遵循用户明确要求，其次沿用以下性格的语言约定。'
 // The card Agent resends its system prompt on every tool step and reads live
 // files anyway; a large card's reference material would dominate each request.
@@ -308,6 +413,9 @@ function labelPresetFront(messages, texts) {
   if (!Array.isArray(messages) || !texts?.length) return messages
   const index = messages.findIndex(message => message?.role === 'system' && isSystemPromptSource(message.source))
   const message = messages[index]
+  if (Array.isArray(message?.source?.sections) && message.source.sections.some(section => section?.name === 'tavern:runtime-preset-front')) {
+    return messages
+  }
   const body = (message?.content || []).map(block => block?.type === 'text' ? block.text : '').join('')
   if (index < 0 || !texts.every(text => body.includes(text))) return messages
   const copy = messages.slice()
@@ -321,8 +429,10 @@ function presetFrontSections(snapshot) {
   // "{{压缩相邻消息::...}}" from ecosystem preset tools) intentionally stay literal. DSH's strict
   // system-prompt variable scanner would reject any residual {{...}} as a malformed variable, so the
   // section must be non-interpolating to keep those macros verbatim instead of failing the turn.
-  return entries.filter(entry => str(entry?.content).trim() !== '')
-    .map(entry => ({ name: 'tavern:runtime-preset-front', text: str(entry.content) }))
+  // DSH 0.2.3 rejects duplicate assembled section names (`assertDistinctSections`), so combine multiple
+  // active front entries into one named section.
+  const texts = entries.map(entry => str(entry?.content)).filter(text => text.trim() !== '')
+  return texts.length > 0 ? [{ name: 'tavern:runtime-preset-front', text: texts.join('\n\n') }] : []
 }
 
 export function createNativePlayOrchestrationStrategy(options) {
@@ -441,7 +551,9 @@ export function createNativePlayOrchestrationStrategy(options) {
         const source = prepared.frame.source
         const worldbookPrefix = source?.regenerationMaterials?.worldbookPrefix
         if (worldbookSection && !input.chat?.regenInProgress && source?.worldBook?.virtualWorldbook && typeof worldbookPrefix === 'string') {
-          worldbookSection.text = virtualWorldbookPromptText(worldbookPrefix)
+          const resolved = virtualWorldbookPromptText(worldbookPrefix)
+          worldbookSection.text = resolved
+          installDeferredWorldbookAppend(payload.agent?.session, payload.signal, worldbookSection, resolved)
         }
         agentMessages = replaceTurnInput(agentMessages, frameUserInput(prepared.frame).projectedText)
         const adapted = options.appendFrame({ messages: agentMessages, frame: prepared.frame, step: payload.step, session: payload.agent?.session })
@@ -667,7 +779,10 @@ export function createNativePlayOrchestrationStrategy(options) {
       if (reference.length) {
         const note = typeof options.cardReferencePrompt === 'function' ? options.cardReferencePrompt().trim() : ''
         if (note) sections.push({ name: 'tavern:card-reference', text: note })
-        sections.push(...reference.map(cardReferenceSection))
+        sections.push(...reference.map(section => {
+          const mapped = cardReferenceSection(section)
+          return { ...mapped, order: CARD_REFERENCE_ORDERS[mapped.name] ?? 118 }
+        }))
       }
       const workspace = options.workspaceContext(input.cwd, input.workspaceProjection)
       if (workspace !== '') sections.push({ name: 'tavern:resource-workspace', text: workspace })
@@ -750,7 +865,9 @@ export function createNativePlayOrchestrationStrategy(options) {
       const text = await options.foregroundCandidatePrompt(input.chat)
       if (text) sections.push({ name: 'tavern:foreground-candidates', text })
     }
-    assembly.sections = sections
+    assembly.sections = sections.map(section => section && typeof section === 'object'
+      ? { ...section, order: stableTavernSectionOrder(section) }
+      : section)
     return assembly
   }
 

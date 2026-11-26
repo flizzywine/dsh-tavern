@@ -316,13 +316,16 @@ export function apply(ctx) {
 	for (const route of [API_PREFIX, FONT_ROUTE]) ctx.effect(() => ctx.webServer.register({
 		kind: "prefix",
 		path: route,
-		handler: async (req, res) => {
+		auth: "required",
+		handler: async (req, res, peer) => {
 			if (!isTrustedApiRequest(req, trustedHosts(ctx))) {
 				writeJson(res, 403, { ok: false, error: { code: "forbidden", message: "forbidden" } });
 				return;
 			}
 			const connection = ctx.get("connection");
-			const rejection = typeof connection?.requestRejection === "function" ? connection.requestRejection(req) : 503;
+			const rejection = typeof connection?.requestRejection === "function"
+				? connection.requestRejection(req)
+				: (peer !== undefined ? (peer.signal?.aborted ? 401 : undefined) : 503);
 			if (rejection) {
 				const code = rejection === 401 ? "unauthorized" : rejection === 403 ? "forbidden" : "unavailable";
 				writeJson(res, rejection, { ok: false, error: { code, message: code } });

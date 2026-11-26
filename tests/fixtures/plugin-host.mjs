@@ -30,14 +30,33 @@ export async function createPluginHost({ withTools = false, composition, config,
       row.hooks.onChange?.()
     },
   }
+  const browserPeer = { principal: { kind: 'owner' } }
+  const hasRequestRejection = typeof HostConnectionService.prototype.requestRejection === 'function'
+  const connection = {
+    trustedHosts: [],
+    owner: { get: name => services.get(name) },
+    peers: new Map(),
+    browserPeer,
+    admit: HostConnectionService.prototype.admit,
+    isTrusted: HostConnectionService.prototype.isTrusted,
+    ...(hasRequestRejection
+      ? {
+          browserAuth: { isAuthenticated: req => req.headers.cookie === 'test-cookie', authenticateApi: () => undefined },
+          requestRejection(req) { return HostConnectionService.prototype.requestRejection.call(this, req) },
+        }
+      : {
+          authentication: {
+            authenticate: req => req.headers.cookie === 'test-cookie'
+              ? { peer: browserPeer }
+              : { rejection: 401 },
+          },
+        }),
+  }
   const services = new Map([
     ['settings', settings], ['llm', { listProviders: () => [] }],
     ['tokenMeter', { _foldEvent() {} }], ['skills', { registerProvider() {} }],
     ['agentPresets', { resolvedRoots: [] }], ['agents', Object.assign(new Map(), { list() { return [...this.values()] } })], ['sessions', new Map()],
-    ['connection', { trustedHosts: [], browserAuth: { isAuthenticated: req => req.headers.cookie === 'test-cookie', authenticateApi: () => undefined },
-      owner: { get: name => services.get(name) }, peers: new Map(), browserPeer: { principal: { kind: 'owner' } },
-      admit: HostConnectionService.prototype.admit, isTrusted: HostConnectionService.prototype.isTrusted,
-      requestRejection(req) { return HostConnectionService.prototype.requestRejection.call(this, req) } }],
+    ['connection', connection],
     ['webServer', { register(route) { routes.set(route.path, route.handler); return () => routes.delete(route.path) } }]
   ])
   for (const [name, value] of Object.entries(provide)) services.set(name, value)
@@ -118,7 +137,8 @@ export async function createPluginHost({ withTools = false, composition, config,
       const req = Readable.from([Buffer.from(JSON.stringify(args))])
       Object.assign(req, { method: 'POST', url: '/api/dsh-tavern/' + method, headers: { host: 'localhost:3081', cookie: 'test-cookie', ...headers } })
       let status, body
-      await routes.get('/api/dsh-tavern')(req, { writeHead(code) { status = code }, end(value) { body = value } })
+      const peer = !hasRequestRejection && req.headers.cookie === 'test-cookie' ? browserPeer : undefined
+      await routes.get('/api/dsh-tavern')(req, { writeHead(code) { status = code }, end(value) { body = value } }, peer)
       assert.equal(status, 200, body)
       const result = JSON.parse(body)
       assert.equal(result.ok, true, result.error)

@@ -203,3 +203,58 @@ test('default Tavern frontend and background remove host reminders while the Ski
   for (const request of sent.slice(0, 4)) assert.deepEqual(request.messages, expected)
   for (const request of sent.slice(4)) assert.equal(request.messages, messages)
 })
+
+test('preserves DSH 0.2.3 indexed system-prompt sections and remaps contentIndex/noticeIndex', () => {
+  const indexedSystem = {
+    role: 'system',
+    source: {
+      kind: 'system-prompt',
+      reset: true,
+      sections: [
+        { name: 'deployment:persona-prefix', order: 0, state: 'active', contentIndex: 0 },
+        { name: 'harness:source', order: 1, state: 'active', noticeIndex: [1], contentIndex: 2 },
+        { name: 'tavern:character-card', order: 60, state: 'active', noticeIndex: [3], contentIndex: 4 },
+        { name: 'app:web-surface', order: 2, state: 'retired', noticeIndex: [5] },
+        { name: 'tavern:story-tool-submission', order: 150, state: 'active', contentIndex: 6 },
+      ],
+    },
+    content: [
+      { type: 'text', text: 'host persona prefix' },
+      { type: 'text', text: 'notice for harness' },
+      { type: 'text', text: 'checkout source' },
+      { type: 'text', text: 'card replacement notice' },
+      { type: 'text', text: '人物卡核心设定' },
+      { type: 'text', text: 'retired app notice' },
+      { type: 'text', text: '提交正文工具规则' },
+    ],
+  }
+  const result = presentWorkspaceInstructions({ sessionId: 's', messages: [indexedSystem] })
+  assert.equal(result.messages.length, 1)
+  const [out] = result.messages
+  assert.deepEqual(out.content.map(block => block.text), [
+    'card replacement notice',
+    '人物卡核心设定',
+    '提交正文工具规则',
+  ])
+  assert.deepEqual(out.source.sections, [
+    { name: 'tavern:character-card', order: 60, state: 'active', noticeIndex: [0], contentIndex: 1 },
+    { name: 'tavern:story-tool-submission', order: 150, state: 'active', contentIndex: 2 },
+  ])
+
+  const allBlocked = {
+    role: 'user',
+    source: {
+      kind: 'runtime-context',
+      sections: [
+        { name: 'approval:policy', order: 0, state: 'active', contentIndex: 0 },
+        { name: 'sandbox:policy', order: 1, state: 'active', contentIndex: 1 },
+      ],
+    },
+    content: [
+      { type: 'text', text: 'approval' },
+      { type: 'text', text: 'sandbox' },
+    ],
+  }
+  const emptyResult = presentWorkspaceInstructions({ sessionId: 's', messages: [allBlocked] })
+  assert.deepEqual(emptyResult.messages, [])
+})
