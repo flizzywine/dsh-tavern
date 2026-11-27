@@ -200,21 +200,24 @@ function useStageLease({sessionId, config, voiceAvailable, story, lent = STAGE_N
     const subscribe = React.useCallback(changed => source.subscribe(sessionId, changed), [source, sessionId]);
     const lease = React.useSyncExternalStore(subscribe, () => source.get(sessionId));
     // Names resolve as every dialogue consumer resolves them: the card's characters by their actor key (bubbleCharacter),
-    // then the names lent from the library, by the alias their presentation carries (no voice of their own).
+    // then the names lent from the library, by the alias their presentation carries, each with the voice its own pack binds it to
+    // (none = silent: a lent figure never speaks with 通用声音).
     const characters = config.characters;
     const rows = React.useMemo(() => [...(characters || []).map(row => ({...row, actorKey:row.alias})),
-        ...lent.map(row => ({alias:row.alias, actorKey:row.alias, name:row.name, aliases:[], enabled:true, lent:true}))], [characters, lent]);
+        ...lent.map(row => ({alias:row.alias, actorKey:row.alias, name:row.name, aliases:[], enabled:true, lent:true, ref:row.ref, voice:row.voice?.voiceId || '',
+            voiceKey:row.voice?.voiceKey || null, voiceLanguage:row.voice?.language, voiceLang:row.voice?.language}))], [characters, lent]);
+    // The speech config: the card's, plus the lent rows (a lent figure resolves like a cast one, to its own voice or to none).
+    const voiceConfig = React.useMemo(() => lent.length ? {...config, characters:[...(characters || []), ...rows.filter(row => row.lent)]} : config, [config, characters, rows, lent]);
     const scene = React.useMemo(() => lease ? source.scene(lease.scene, {rows, config}) : null, [lease, rows, config]);
     const lines = lease && lease.scene.lines || [];
     const pages = React.useMemo(() => scene ? scene.pages.map((row, index) => {
         const line = lines[index], paragraphId = 'lease:' + row.lineId;
-        // An unresolved speaker keeps the line and its name, with no figure and no voice (row.voice null); a lent one has
-        // the figure and no voice.
-        const voiced = row.voice && !lent.some(item => item.alias === row.voice.alias);
+        // An unresolved speaker keeps the line and its name, with no figure and no voice (row.voice null); a lent one speaks
+        // with its pack's voice, or silently when the pack binds it none.
         return {kind:line.speaker ? 'line' : 'narration', text:row.text, alias:row.voice?.alias, name:line.speaker || undefined, mood:row.emotion, tag:row.tag,
             lineId:row.lineId, para:index + 1, anchor:{para:index + 1, paragraphId},
-            voice:voiced ? stageVoiceHandle(sessionId, row.voice, config, paragraphId, voiceAvailable) : null};
-    }) : null, [scene, sessionId, config, voiceAvailable, lent]);
+            voice:row.voice ? stageVoiceHandle(sessionId, row.voice, voiceConfig, paragraphId, voiceAvailable) : null};
+    }) : null, [scene, sessionId, voiceConfig, voiceAvailable]);
     // A story's borrow (lease-borrow.cjs, props.borrow) is read once per scene it plays: its own key, never bookmarked.
     const borrow = lease?.props?.borrow || null;
     const key = lease ? JSON.stringify(borrow ? [sessionId, lease.owner, borrow.id] : [sessionId, lease.owner]) : '';

@@ -28,13 +28,13 @@ function leaseRegistry(){
 }
 const strictly=()=>{throw new Error('a lease must not reach the story runtime or the director')}
 
-async function harness(run){
+async function harness(run,{lent}={}){
   const dom=new JSDOM('<!doctype html><div id="app"></div>',{url:'https://example.test'}),{window}=dom
   const before={window:globalThis.window,document:globalThis.document,act:globalThis.IS_REACT_ACT_ENVIRONMENT}
   Object.assign(globalThis,{window,document:window.document,IS_REACT_ACT_ENVIRONMENT:true})
-  const registry=leaseRegistry(),played=[]
-  const player={prefetch:async()=>{},play:async(resource,request)=>{played.push(request.selectionKey)},get:()=>null,stopPlayback(){}}
-  const speech=createStageSpeech({player,available:()=>true,speechInput:segment=>({text:segment.text,mood:segment.mood||null}),character:bubbleCharacter,language:()=>'zh',open:async()=>null})
+  const registry=leaseRegistry(),played=[],opened=[]
+  const player={prefetch:async()=>{},play:async(resource,request)=>{played.push(request.selectionKey);await resource()},get:()=>null,stopPlayback(){}}
+  const speech=createStageSpeech({player,available:()=>true,speechInput:(segment,config)=>bubbleCharacter(config,segment)?.voice===''?null:{text:segment.text,mood:segment.mood||null},character:bubbleCharacter,language:()=>'zh',open:async(id,args)=>{opened.push(args);return null}})
   const views={speech,lease:{subscribe:registry.subscribe,get:registry.get,cursor:leaseCursor,
     scene:(scene,{rows,config})=>leaseScene(scene,{rows,normalizeEmotion:raw=>matchBubbleMood(raw,moods)?.id})},
     // the story runtime and its sessions: any use under a lease fails the check
@@ -44,11 +44,11 @@ async function harness(run){
   const story={pages:[1,2,3,4].map(n=>({kind:'narration',text:'故事 '+n,para:n,anchor:{para:n,paragraphId:'p'+n}})),page:3,
     setPage:strictly,markRead:strictly}
   let view=null
-  function Probe(){view=controller.useLease({sessionId:'s1',config,voiceAvailable:true,story});return null}
+  function Probe(){view=controller.useLease({sessionId:'s1',config,voiceAvailable:true,story,...(lent?{lent}:{})});return null}
   const root=createRoot(window.document.getElementById('app'))
   try{
     await act(async()=>root.render(React.createElement(Probe)))
-    await run({registry,story,played,view:()=>view,step:async fn=>{await act(async()=>fn(view))},
+    await run({registry,story,played,opened,view:()=>view,step:async fn=>{await act(async()=>fn(view))},
       remount:async()=>{await act(async()=>root.render(null));await act(async()=>root.render(React.createElement(Probe)))}})
   }finally{act(()=>root.unmount());controller.dispose();speech.dispose();window.close()
     Object.assign(globalThis,{window:before.window,document:before.document,IS_REACT_ACT_ENVIRONMENT:before.act})}
@@ -126,4 +126,17 @@ test('a story borrow reads each scene from its first line and keeps no bookmark 
     await step(()=>registry.publish('s1',borrowed('borrow-2:1',lines)))
     assert.deepEqual([view().page,view().read.lineId,view().waiting],[0,null,false],'the same scene borrowed again (重温) plays again')
   })
+})
+test('a lent figure speaks with the voice its own pack binds, and a lent figure without one stays silent',async()=>{
+  const lent=Object.freeze([{name:'綾小路清隆',alias:'s_a',color:'',ref:{packId:'pk-cote',figureId:'f-ayano'},voice:{voiceKey:'k1',language:'ja',voiceId:'v1'}},
+    {name:'路人甲',alias:'s_b',color:'',ref:{packId:'pk-cote',figureId:'f-mob'},voice:null}])
+  await harness(async({registry,view,step,opened})=>{
+    await step(()=>registry.publish('s1',lease('werewolf',[{id:'L1',speaker:'綾小路清隆',text:'……'},{id:'L2',speaker:'路人甲',text:'嗯。'},{id:'L3',speaker:'辉夜',text:'我先说。'}])))
+    const pages=view().pages
+    assert.equal(typeof pages[0].voice?.click,'function','the lent figure with a binding has a voice handle')
+    assert.equal(pages[1].voice,null,'a lent figure without a binding is silent (not the general voice)')
+    assert.ok(pages[2].voice,'the card\'s own character is unchanged')
+    await pages[0].voice.click()
+    assert.deepEqual(opened,[{alias:'s_a',figure:{packId:'pk-cote',figureId:'f-ayano'}}],'the voice opens by the figure ref the lease lent')
+  },{lent})
 })

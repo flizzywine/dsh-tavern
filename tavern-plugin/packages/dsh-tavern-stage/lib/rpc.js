@@ -3,7 +3,7 @@ import { widgetSourceRounds } from './domain/widget-window-projection.js'
 import { transcriptOutfitSpans } from './domain/transcript-outfits.js'
 import {projectStageLease, resolveLeaseBackgrounds, leaseLibraryRows} from './domain/stage-lease-projection.js'
 import {cardGreetings, messageOpeningId, resolveOpeningScene} from './domain/stage-opening-scene.js'
-import { NARRATOR_VOICE, GENERAL_VOICE } from '../../../lib/domain/asset-pack-speech.js'
+import { NARRATOR_VOICE, GENERAL_VOICE, lentVoiceAlias } from '../../../lib/domain/asset-pack-speech.js'
 import figureResolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
 // The stage's requests: director, asset packs, figures and voices, widgets, mods, phone, CG gallery.
 // They run on the same authenticated dispatcher as every other area; core requests live in the other rpc/ files.
@@ -265,7 +265,10 @@ return cgGallery.ack(args,authority?.origin)
         // A line's voice needs the game's card, not its story: the config view, not a whole-chat read per line.
         const chat = await readStageChat.view(args?.sessionId,{configOnly:true})
         const consumer = chat?.cardPath && await assetRuntime.consumer(chat,authority?.origin)
-        return consumer ? consumer.speech.open(args?.narrator === true ? NARRATOR_VOICE : args?.general === true ? GENERAL_VOICE : args?.alias) : {available:false,diagnostics:['voice-unbound']}
+        // args.figure {packId, figureId}: a figure a game lease lent from the library (stage-lease-projection.js), voiced by its own pack.
+        const figure = args?.figure, lent = figure && typeof figure.packId === 'string' && typeof figure.figureId === 'string'
+        if (figure && !lent) return {available:false,diagnostics:['voice-unbound']}
+        return consumer ? consumer.speech.open(args?.narrator === true ? NARRATOR_VOICE : args?.general === true ? GENERAL_VOICE : lent ? lentVoiceAlias(figure) : args?.alias) : {available:false,diagnostics:['voice-unbound']}
 
     },
     async getStageMusicTracks(args, method, serverTemplate, authority) {

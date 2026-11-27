@@ -29,7 +29,7 @@ function stageVoiceHandle(sessionId, descriptor, config, paragraphId, availabili
     const selectionKey=descriptor.lineIdentity ? JSON.stringify([sessionId,...descriptor.lineIdentity]) : undefined;
     const request = covered({...input, owner, id, selectionKey, cacheKey:JSON.stringify([cacheKey,selectionKey])}, descriptor.cover);
     if (!request) return null;
-    const resource = () => readVoice(sessionId,input.general ? {general:true} : {alias:character.alias});
+    const resource = () => readVoice(sessionId,input.general ? {general:true} : character.lent ? {alias:character.alias,figure:character.ref} : {alias:character.alias});
     return {...request, prefetch:() => closed ? Promise.resolve() : player.prefetch(resource, request), retryIn:() => player.retryIn(request),
         click:options => closed ? Promise.resolve() : player.play(resource, {...request, handoff:options?.handoff === true, automatic:options?.automatic === true})};
 }

@@ -57,7 +57,7 @@ test('a lent name stands in with its library figure and face, keyed by the name'
   own.presentation.figureRows = async extra => { if (extra) roster.push(extra); return rows }
   const result = await projectStageLease({consumer:own, actors:[{name:'巴麻美', emotion:'开心'}, {name:'路人'}], names:['巴麻美', '路人', '星野'], libraryRows:async () => leaseLibraryRows(library)})
   const alias = standInKey('巴麻美')
-  assert.deepEqual(result.lent, [{name:'巴麻美', alias, color:'#ecc665'}], 'the lent figure carries its image colour')
+  assert.deepEqual(result.lent, [{name:'巴麻美', alias, color:'#ecc665', ref:{packId:LIB, figureId:'lib-mami'}, voice:null}], 'the lent figure carries its image colour and its ref; no voice binding, no voice')
   assert.deepEqual(roster[0], {[alias]:{figure:{packId:LIB, figureId:'lib-mami'}, standIn:'巴麻美'}})
   assert.deepEqual(result.characters.map(row => row.alias), [alias], 'an unknown name with no library figure stands nowhere')
   assert.deepEqual(own.calls[0].options.actor, {figure:{packId:LIB, figureId:'lib-mami'}, standIn:'巴麻美'})
@@ -74,3 +74,14 @@ for (const assetId of ['hall','garden']) {
     assert.equal((await projectStageLease({consumer:own,scene:{...scene,background:{...scene.background,packId:'22222222-2222-4222-8222-222222222222'}}})).scene.background,null)
   })
 }
+
+test('a lent figure carries the voice its own pack binds it to, none without a binding or with 「不配音」', async () => {
+  const bound = pack(LIB, [
+    figure('v-bound', '有声', {voice:{voice:'v1'}}), figure('v-none', '无声'), figure('v-off', '关声', {voice:{voice:'v1', source:null}}),
+    figure('v-gone', '丢声', {voice:{voice:'missing'}}), figure('v-disabled', '停用', {enabled:false, voice:{voice:'v1'}})], {manifest:{id:LIB, name:LIB, assets:[], figures:['v-bound', 'v-none', 'v-off', 'v-gone', 'v-disabled'], voiceLibrary:{voices:{v1:{language:'ja'}}}}})
+  const names = ['有声', '无声', '关声', '丢声']
+  const result = await projectStageLease({consumer:consumer(), names, libraryRows:async () => leaseLibraryRows([bound])})
+  const voiceOf = name => result.lent.find(row => row.name === name)?.voice
+  assert.deepEqual({...voiceOf('有声'), voiceKey:typeof voiceOf('有声').voiceKey}, {voiceKey:'string', language:'ja', voiceId:'v1'})
+  for (const name of ['无声', '关声', '丢声']) assert.equal(voiceOf(name), null, name)
+})

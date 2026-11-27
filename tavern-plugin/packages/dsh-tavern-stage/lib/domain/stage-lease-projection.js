@@ -1,6 +1,6 @@
 import {validateSceneSelection, validateShortId, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
 import figureResolution from '../../../dsh-presentation-protocol/src/figure-resolution.cjs'
-import {packsFigureRows} from '../card-stage.js'
+import {packsFigureRows, figureVoiceKey, figureVoiceLanguage} from '../card-stage.js'
 import {standInKey} from './stage-stand-in.js'
 
 const figureRefKey = ref => ref.packId + '/' + ref.figureId
@@ -13,7 +13,17 @@ export function leaseLibraryRows(packs) {
   const lendable = packs.filter(pack => pack?.manifest && !pack.automatic)
   const rows = packsFigureRows(lendable)
   const listed = new Set(rows.map(row => figureRefKey(row.ref)))
-  return rows.filter(row => !(row.sourceRefs || []).some(ref => ref.figureId && figureRefKey(ref) !== figureRefKey(row.ref) && listed.has(figureRefKey(ref))))
+  const packOf = new Map(lendable.map(pack => [pack.manifest.id, pack]))
+  // the row keeps its pack: the voice a lent figure speaks with is read from it (leaseVoice)
+  return rows.filter(row => !(row.sourceRefs || []).some(ref => ref.figureId && figureRefKey(ref) !== figureRefKey(row.ref) && listed.has(figureRefKey(ref)))).map(row => ({...row, pack:packOf.get(row.ref.packId)}))
+}
+
+// The voice a lent figure speaks with: the one its own pack binds it to (the stage's one voice path, asset-pack-speech.js
+// lent voices), or null = not voiced (no binding, or 「不配音」). {voiceKey, language, voiceId}: the client's clip cache key and 配音语言.
+export function leaseVoice(row, extension) {
+  const {figure, pack, ref} = row, voice = figure?.voice
+  if (row.enabled === false || !voice?.voice || voice.source === null || !pack?.manifest.voiceLibrary?.voices[voice.voice]) return null
+  return {voiceKey:figureVoiceKey(ref, figure, pack, extension), language:figureVoiceLanguage(figure, pack), voiceId:voice.voice}
 }
 
 // The names a lease shows that the card's own cast does not know (the shared resolver answers 'unknown'), each resolved over
@@ -31,7 +41,7 @@ export function leaseLentFigures(castRows, libraryRows, names) {
 // A borrowed stage is a read-only presentation, never a director record or a cast update.
 // names: every name the lease shows (seats, actors, speakers); a name the card's cast does not know is lent from the library
 // (libraryRows(): leaseLibraryRows of the installed packs), shown as a stand-in (stage-stand-in.js) keyed by the name: its
-// figure and face, no voice of its own. → {characters, avatars (a face for each name that has a figure), lent:[{name, alias, color}], scene}.
+// figure and face, and the voice its pack binds it to (leaseVoice, null when none). → {characters, avatars (a face for each name that has a figure), lent:[{name, alias, color, ref, voice}], scene}.
 export async function projectStageLease({consumer, actors = [], names = [], libraryRows = async () => [], scene, openingScene = null, live2d = true, spine = true}) {
   const {presentation, allowedPackIds} = consumer
   const castRows = await presentation.figureRows()
@@ -67,7 +77,8 @@ export async function projectStageLease({consumer, actors = [], names = [], libr
   const projected = await presentation.scene({scene:permitted}, {snap:true, descriptors:true, performanceAllowed:false})
   // a lent figure's image colour, as a card's own character carries it (card-stage.js: imageColor, else autoColor)
   const colorOf = ref => { const figure = library.find(row => figureRefKey(row.ref) === figureRefKey(ref))?.figure; return (figure?.imageColor ?? figure?.autoColor ?? '').toLowerCase() }
-  return {characters, avatars, lent:lent.map(([name, ref]) => ({name, alias:lentAlias.get(name), color:colorOf(ref)})), scene:projected}
+  const voiceOf = ref => { const row = library.find(row => figureRefKey(row.ref) === figureRefKey(ref)); return row ? leaseVoice(row, presentation.extension) : null }
+  return {characters, avatars, lent:lent.map(([name, ref]) => ({name, alias:lentAlias.get(name), color:colorOf(ref), ref:{packId:ref.packId, figureId:ref.figureId}, voice:voiceOf(ref)})), scene:projected}
 }
 
 // A card's own entries by the id its author gave them, as a card page finds them (card-page-assets.js): the first of the
