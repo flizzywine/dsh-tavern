@@ -699,7 +699,11 @@ export function createMvuSettlementModule(options = {}) {
     // The tools' values are the host's to write: the background's operations on those paths are dropped (its copy of
     // a tool value, or a guess at it, would only race the settled one) and recorded, the rest is written after them.
     const own = resolveSubmissionPaths({ operations: toolOperationsOf(rows) }, input.currentVariables).operations
-    const owned = [...own.map(item => variablesPointer(item.path)), ...frame.taskRules.ownedPaths.map(variablesPointer)]
+    // A tool writing a whole new object (a rules party's new member page) claims only the rule-owned paths inside it
+    // (ownedPaths): the rest of the page, like a colleague's name and ARC, is the background's to fill in after it.
+    const ruled = frame.taskRules.ownedPaths.length > 0
+    const claims = own.filter(item => !(ruled && item.value && typeof item.value === 'object' && !Array.isArray(item.value)))
+    const owned = [...claims.map(item => variablesPointer(item.path)), ...frame.taskRules.ownedPaths.map(variablesPointer)]
     if (owned.length) {
       const dropped = []
       submission = { ...submission, operations: submission.operations.filter(operation => {
