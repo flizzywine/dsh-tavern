@@ -1,7 +1,9 @@
 import {validateSceneSelection, validateShortId, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
 import figureResolution from '../../../dsh-presentation-protocol/src/figure-resolution.cjs'
-import {figureCatalogue, figureRefKey} from '../../../../lib/domain/figure-catalogue.js'
+import {packsFigureRows} from '../card-stage.js'
 import {standInKey} from './stage-stand-in.js'
+
+const figureRefKey = ref => ref.packId + '/' + ref.figureId
 
 const LEASE_MAX_NAMES = 24
 
@@ -9,7 +11,7 @@ const LEASE_MAX_NAMES = 24
 // card's person), less the copies of a figure also listed (a copy is the same person as its source: the source answers).
 export function leaseLibraryRows(packs) {
   const lendable = packs.filter(pack => pack?.manifest && !pack.automatic)
-  const rows = figureCatalogue({snapshots:lendable, bindings:{boundPackIds:lendable.map(pack => pack.manifest.id)}})
+  const rows = packsFigureRows(lendable)
   const listed = new Set(rows.map(row => figureRefKey(row.ref)))
   return rows.filter(row => !(row.sourceRefs || []).some(ref => ref.figureId && figureRefKey(ref) !== figureRefKey(row.ref) && listed.has(figureRefKey(ref))))
 }
