@@ -159,7 +159,7 @@ function GalBacklog(props) {
 // story page it left. The reading cursor is bookmarked per lease (session · owner) in browser storage; nothing is written
 // to the director, the persistent stage state or the Story Timeline.
 // story: {pages, page, setPage, markRead} - the story reading the lease stands in for while it is held.
-const STAGE_NO_LEASE = Object.freeze({subscribe:()=>()=>{},get:()=>null});
+const STAGE_NO_LEASE = Object.freeze({subscribe:()=>()=>{},get:()=>null}), STAGE_NO_LENT = Object.freeze([]);
 const STAGE_LEASE_NO_INPUTS = Object.freeze({}), STAGE_LEASE_NO_ROUNDS = new Map();
 function useStageLeaseAssets(sessionId, view, source, assetRevision) {
     const line = view.leasing ? view.pages[view.page] : null;
@@ -170,7 +170,8 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
     const sceneLines = view.lease?.scene.lines || [];
     let background = view.lease?.scene.background;
     for (let index = Math.min(view.page, sceneLines.length - 1); index >= 0; index -= 1) if (sceneLines[index].background !== undefined) { background = sceneLines[index].background; break; }
-    const request = {sessionId, actors:present, ...(background === undefined ? {} : {scene:background})};
+    // names: every name the lease shows; the ones the card's cast does not know come back lent from the library (lent).
+    const request = {sessionId, actors:present, names:view.scene?.hudNames || [], ...(background === undefined ? {} : {scene:background})};
     const key = view.leasing && source ? JSON.stringify([view.key, source.authorityEpoch, assetRevision, request]) : '';
     const [loaded, setLoaded] = React.useState(null);
     React.useEffect(() => {
@@ -193,22 +194,27 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
     return loaded?.key === key || loaded?.lease === view.key && view.leasing ? loaded.value : null;
 }
 
-function useStageLease({sessionId, config, voiceAvailable, story}) {
+// lent: [{name, alias}] the lease presentation lent from the library for names the card's cast does not know.
+function useStageLease({sessionId, config, voiceAvailable, story, lent = STAGE_NO_LENT}) {
     const source = stageViews.lease || STAGE_NO_LEASE;
     const subscribe = React.useCallback(changed => source.subscribe(sessionId, changed), [source, sessionId]);
     const lease = React.useSyncExternalStore(subscribe, () => source.get(sessionId));
-    // Names resolve as every dialogue consumer resolves them: the card's characters by their actor key (bubbleCharacter).
+    // Names resolve as every dialogue consumer resolves them: the card's characters by their actor key (bubbleCharacter),
+    // then the names lent from the library, by the alias their presentation carries (no voice of their own).
     const characters = config.characters;
-    const rows = React.useMemo(() => (characters || []).map(row => ({...row, actorKey:row.alias})), [characters]);
+    const rows = React.useMemo(() => [...(characters || []).map(row => ({...row, actorKey:row.alias})),
+        ...lent.map(row => ({alias:row.alias, actorKey:row.alias, name:row.name, aliases:[], enabled:true, lent:true}))], [characters, lent]);
     const scene = React.useMemo(() => lease ? source.scene(lease.scene, {rows, config}) : null, [lease, rows, config]);
     const lines = lease && lease.scene.lines || [];
     const pages = React.useMemo(() => scene ? scene.pages.map((row, index) => {
         const line = lines[index], paragraphId = 'lease:' + row.lineId;
-        // An unresolved speaker keeps the line and its name, with no figure and no voice (row.voice null).
+        // An unresolved speaker keeps the line and its name, with no figure and no voice (row.voice null); a lent one has
+        // the figure and no voice.
+        const voiced = row.voice && !lent.some(item => item.alias === row.voice.alias);
         return {kind:line.speaker ? 'line' : 'narration', text:row.text, alias:row.voice?.alias, name:line.speaker || undefined, mood:row.emotion,
             lineId:row.lineId, para:index + 1, anchor:{para:index + 1, paragraphId},
-            voice:row.voice ? stageVoiceHandle(sessionId, row.voice, config, paragraphId, voiceAvailable) : null};
-    }) : null, [scene, sessionId, config, voiceAvailable]);
+            voice:voiced ? stageVoiceHandle(sessionId, row.voice, config, paragraphId, voiceAvailable) : null};
+    }) : null, [scene, sessionId, config, voiceAvailable, lent]);
     // A story's borrow (lease-borrow.cjs, props.borrow) is read once per scene it plays: its own key, never bookmarked.
     const borrow = lease?.props?.borrow || null;
     const key = lease ? JSON.stringify(borrow ? [sessionId, lease.owner, borrow.id] : [sessionId, lease.owner]) : '';
@@ -324,7 +330,9 @@ function GalStage(props) {
         lineId: line.id, para: index + 1, anchor: {para: index + 1, paragraphId: line.id, offset: 0},
     })), [reader?.lines]);
     // While a gameMode view leases the stage its lines are the pages read here (useStageLease); the story keeps its place.
-    const gameLease = useStageLease({sessionId, config, voiceAvailable, story:{pages:storyPages, page:storyPage, setPage:setStoryPage, markRead:markStoryRead}});
+    // The names the lease's presentation lent from the library (useStageLeaseAssets below), kept for the next reading.
+    const [leaseLent, setLeaseLent] = React.useState(STAGE_NO_LENT);
+    const gameLease = useStageLease({sessionId, config, voiceAvailable, lent:leaseLent, story:{pages:storyPages, page:storyPage, setPage:setStoryPage, markRead:markStoryRead}});
     const leaseView = readerPanel ? {
         leasing: true, scene: {actors: []}, key: readerPanel.pageId + ':' + (reader?.section || ''),
         pages: readerPages, page: reader?.index || 0, waiting: !reader?.canAdvance,
@@ -436,7 +444,11 @@ function GalStage(props) {
     const interopNotice = useCapabilityNotice(sessionId, runtime.cursor.mode === 'live', accepted.scene?.interopNotices);
     // with 「导演布景」 off the scene shows the manual picture; director state is untouched.
     const borrowed = useStageLeaseAssets(sessionId, gameLease, runtime.source, runtime.director.assetRevision);
-    const pack = {state:accepted.layout?.state || accepted.scene?.state, scene:useBgManualScene(sessionId, leasing ? borrowed?.scene : accepted.scene), characters:leasing ? borrowed?.characters || [] : accepted.figures || [],
+    const lentKey = JSON.stringify(borrowed?.lent || []);
+    React.useEffect(() => { setLeaseLent(old => JSON.stringify(old) === lentKey ? old : Object.freeze(JSON.parse(lentKey))); }, [lentKey]);
+    // A story's borrow that names no background (yet) keeps the story's own scene behind its lines.
+    const borrowKeepsScene = Boolean(leaseView.borrow && leaseView.lease.scene.background === undefined && !leaseView.lease.scene.lines.slice(0, page + 1).some(line => line.background !== undefined));
+    const pack = {state:accepted.layout?.state || accepted.scene?.state, scene:useBgManualScene(sessionId, leasing && !borrowKeepsScene ? borrowed?.scene : accepted.scene), characters:leasing ? borrowed?.characters || [] : accepted.figures || [],
         avatars:accepted.avatars || [], widgets:accepted.widgets || [],
         audio:{music:accepted.music,soundscape:accepted.ambience,sfx:[]}, core:leasing ? borrowed?.scene?.core || '' : accepted.layout?.core || accepted.scene?.core || ''};
     const rootRef = React.useRef(null);
@@ -1438,7 +1450,8 @@ function GalStage(props) {
     function nameOf(alias) { const character = bubbleCharacter(config,alias); return character && character.name || ""; }
     // The lease HUD's names (its seat list, actors and speakers) with the face the backlog would show for each (avatarOf); unresolved: none.
     function leaseHudRows() {
-        return leaseView.scene.hudNames.map(name => ({name, face:avatarOf({name}) || undefined}));
+        const lentFaces = stageViews.speaker.portraits(borrowed?.avatars || [], sessionId);
+        return leaseView.scene.hudNames.map(name => ({name, face:avatarOf({name}) || lentFaces.get(leaseLent.find(row => row.name === name)?.alias) || undefined}));
     }
     // Generic skin hook: the box carries --speaker-x / --stage-w (stage px) only while the line's speaker stands on stage.
     // Under a shot the subject's side is known exactly (no body sampling lag): the statement stands opposite at once.

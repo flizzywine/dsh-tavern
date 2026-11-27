@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {projectStageLease} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-lease-projection.js'
+import {projectStageLease, leaseLibraryRows, leaseLentFigures} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-lease-projection.js'
+import {standInKey} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-stand-in.js'
 import {resolution} from '../tavern-plugin/lib/domain/figure-catalogue.js'
 
 const rows = [
@@ -29,6 +30,40 @@ for (const [name,alias,emotion] of [['Hoshino','actor-one','生气'],['艾玛','
     assert.equal(own.calls[0].options.historical,undefined)
   })
 }
+const LIB = '33333333-3333-4333-8333-333333333333', COPY = '44444444-4444-4444-8444-444444444444', AUTO = '55555555-5555-4555-8555-555555555555'
+const figure = (id, name, extra = {}) => ({id, name, aliases:[], enabled:true, outfits:[], ...extra})
+const pack = (id, figures, extra = {}) => ({manifest:{id, name:id, assets:[], figures:figures.map(row => row.id)}, figures:Object.fromEntries(figures.map(row => [row.id, row])), ...extra})
+const library = [
+  pack(LIB, [figure('lib-mami', '巴麻美', {aliases:['麻美']}), figure('lib-madoka', '鹿目圆'), figure('lib-twin-a', '双生')]),
+  // a card's own pack holding a copy of 鹿目圆 (sourceRefs name the source) and a second 双生 of its own
+  pack(COPY, [figure('copy-madoka', '鹿目圆', {extensions:{dsh_tavern:{copiedFrom:{packId:LIB, figureId:'lib-madoka'}}}}), figure('copy-twin', '双生')]),
+  pack(AUTO, [figure('auto-hachiman', '比企谷八幡')], {automatic:true}),
+]
+
+test('names the card does not know are lent from the library by the shared resolver: one figure only, copies are their source, no automatic pack', () => {
+  const libraryRows = leaseLibraryRows(library)
+  assert.equal(libraryRows.some(row => row.ref.packId === AUTO), false, 'another card\'s automatic pack is never lent from')
+  const lent = Object.fromEntries(leaseLentFigures(rows, libraryRows, ['麻美', '鹿目圆', '双生', '比企谷八幡', '星野', '同名']))
+  assert.deepEqual(lent['麻美'], {packId:LIB, figureId:'lib-mami'}, 'an alias resolves')
+  assert.deepEqual(lent['鹿目圆'], {packId:LIB, figureId:'lib-madoka'}, 'a copy and its source are one person: the source')
+  assert.equal(lent['双生'], undefined, 'two different figures of one name: none')
+  assert.equal(lent['比企谷八幡'], undefined)
+  assert.equal(lent['星野'], undefined, 'the card\'s own figure is not lent')
+  assert.equal(lent['同名'], undefined, 'a name the card\'s cast finds ambiguous stays unresolved')
+})
+
+test('a lent name stands in with its library figure and face, keyed by the name', async () => {
+  const own = consumer(), roster = []
+  own.presentation.figureRows = async extra => { if (extra) roster.push(extra); return rows }
+  const result = await projectStageLease({consumer:own, actors:[{name:'巴麻美', emotion:'开心'}, {name:'路人'}], names:['巴麻美', '路人', '星野'], libraryRows:async () => leaseLibraryRows(library)})
+  const alias = standInKey('巴麻美')
+  assert.deepEqual(result.lent, [{name:'巴麻美', alias}])
+  assert.deepEqual(roster[0], {[alias]:{figure:{packId:LIB, figureId:'lib-mami'}, standIn:'巴麻美'}})
+  assert.deepEqual(result.characters.map(row => row.alias), [alias], 'an unknown name with no library figure stands nowhere')
+  assert.deepEqual(own.calls[0].options.actor, {figure:{packId:LIB, figureId:'lib-mami'}, standIn:'巴麻美'})
+  assert.deepEqual(result.avatars.map(row => row.alias), [alias], 'a face for the lent name; the card\'s own faces come with the story')
+})
+
 for (const assetId of ['hall','garden']) {
   test('opening background and plugin mapping share projection: '+assetId, async () => {
     const own = consumer(), openingScene = {background:{packId:'11111111-1111-4111-8111-111111111111',kind:'backgrounds',assetId},timeOfDay:'night'}

@@ -1,23 +1,68 @@
 import {validateSceneSelection, validateShortId, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
+import figureResolution from '../../../dsh-presentation-protocol/src/figure-resolution.cjs'
+import {figureCatalogue, figureRefKey} from '../../../../lib/domain/figure-catalogue.js'
+import {standInKey} from './stage-stand-in.js'
+
+const LEASE_MAX_NAMES = 24
+
+// The library rows a lease lends from: every enabled figure of the installed packs no automatic writer owns (never another
+// card's person), less the copies of a figure also listed (a copy is the same person as its source: the source answers).
+export function leaseLibraryRows(packs) {
+  const lendable = packs.filter(pack => pack?.manifest && !pack.automatic)
+  const rows = figureCatalogue({snapshots:lendable, bindings:{boundPackIds:lendable.map(pack => pack.manifest.id)}})
+  const listed = new Set(rows.map(row => figureRefKey(row.ref)))
+  return rows.filter(row => !(row.sourceRefs || []).some(ref => ref.figureId && figureRefKey(ref) !== figureRefKey(row.ref) && listed.has(figureRefKey(ref))))
+}
+
+// The names a lease shows that the card's own cast does not know (the shared resolver answers 'unknown'), each resolved over
+// the library rows by the same resolver: exact name or alias, one figure only. → [[name, ref]].
+export function leaseLentFigures(castRows, libraryRows, names) {
+  const lent = []
+  for (const name of names) {
+    if (figureResolution.resolveFigureName(castRows, {alias:name, name}).status !== 'unknown') continue
+    const found = figureResolution.resolveFigureName(libraryRows, {alias:name, name})
+    if (found.status === 'resolved') lent.push([name, found.ref])
+  }
+  return lent
+}
 
 // A borrowed stage is a read-only presentation, never a director record or a cast update.
-export async function projectStageLease({consumer, actors = [], scene, openingScene = null, live2d = true, spine = true}) {
+// names: every name the lease shows (seats, actors, speakers); a name the card's cast does not know is lent from the library
+// (libraryRows(): leaseLibraryRows of the installed packs), shown as a stand-in (stage-stand-in.js) keyed by the name: its
+// figure and face, no voice of its own. → {characters, avatars (a face for each name that has a figure), lent:[{name, alias}], scene}.
+export async function projectStageLease({consumer, actors = [], names = [], libraryRows = async () => [], scene, openingScene = null, live2d = true, spine = true}) {
   const {presentation, allowedPackIds} = consumer
-  const rows = await presentation.figureRows()
+  const castRows = await presentation.figureRows()
+  const wanted = [...new Set([...names, ...actors.map(actor => actor.name)].filter(name => typeof name === 'string' && name.trim()))].slice(0, LEASE_MAX_NAMES)
+  const unknown = wanted.filter(name => figureResolution.resolveFigureName(castRows, {alias:name, name}).status === 'unknown')
+  const lent = unknown.length ? leaseLentFigures(castRows, await libraryRows(), unknown) : []
+  const roster = Object.fromEntries(lent.map(([name, ref]) => [standInKey(name), {figure:ref, standIn:name}]))
+  const rows = lent.length ? await presentation.figureRows(roster) : castRows
+  const lentAlias = new Map(lent.map(([name]) => [name, standInKey(name)]))
+  const characterOf = async (name, options) => {
+    const alias = lentAlias.get(name)
+    if (alias) return presentation.character(alias, {...options, actor:roster[alias], figureRows:rows})
+    const found = figureResolution.resolveFigureName(castRows, {alias:name, name})
+    return found.status === 'resolved' ? presentation.character(found.actorKey, {...options, figureRows:rows}) : null
+  }
   const characters = [], seen = new Set()
   for (const actor of actors.slice(0, 4)) {
-    const found = await presentation.resolveName(actor.name)
-    if (found.status !== 'resolved' || seen.has(found.actorKey)) continue
-    seen.add(found.actorKey)
-    const character = await presentation.character(found.actorKey, {emotion:actor.emotion, figureRows:rows, live2d, spine})
+    const character = await characterOf(actor.name, {emotion:actor.emotion, live2d, spine})
+    if (!character || seen.has(character.alias)) continue
+    seen.add(character.alias)
     characters.push(await presentation.materialize(character, {descriptors:true}))
+  }
+  const avatars = []
+  for (const name of lent.map(([name]) => name)) {
+    const character = await characterOf(name, {live2d:false, spine:false})
+    if (character) avatars.push(await presentation.materialize(character, {stage:false, portrait:true, descriptors:true}))
   }
   const selected = scene === undefined ? openingScene : scene
   if (scene !== undefined && scene !== null) validateSceneSelection(scene)
   // Check before presentation.scene can resolve anything, including an explicit plugin mapping.
   const permitted = selected?.background && allowedPackIds.includes(selected.background.packId) ? selected : null
   const projected = await presentation.scene({scene:permitted}, {snap:true, descriptors:true, performanceAllowed:false})
-  return {characters, scene:projected}
+  return {characters, avatars, lent:[...lentAlias].map(([name, alias]) => ({name, alias})), scene:projected}
 }
 
 // A card's own entries by the id its author gave them, as a card page finds them (card-page-assets.js): the first of the

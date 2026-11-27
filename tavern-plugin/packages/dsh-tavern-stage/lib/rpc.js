@@ -1,7 +1,7 @@
 import { stageEntranceChoices } from './domain/stage-entrance.js'
 import { widgetSourceRounds } from './domain/widget-window-projection.js'
 import { transcriptOutfitSpans } from './domain/transcript-outfits.js'
-import {projectStageLease, resolveLeaseBackgrounds} from './domain/stage-lease-projection.js'
+import {projectStageLease, resolveLeaseBackgrounds, leaseLibraryRows} from './domain/stage-lease-projection.js'
 import {cardGreetings, messageOpeningId, resolveOpeningScene} from './domain/stage-opening-scene.js'
 import { NARRATOR_VOICE, GENERAL_VOICE } from '../../../lib/domain/asset-pack-speech.js'
 import figureResolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
@@ -12,6 +12,14 @@ import figureResolution from '../../dsh-presentation-protocol/src/figure-resolut
 export function createStageHandlers(deps) {
   const { ctx } = deps
   let resyncBubbles = Promise.resolve()
+  // The library rows a game lease lends unknown names from, read once per asset runtime generation (a pack change).
+  let leaseLibrary = null
+  const leaseLibraryRowsNow = async () => {
+    const revision = deps.assetRuntime.revision, library = ctx.get('assetLibrary')
+    if (!library) return []
+    if (leaseLibrary?.revision !== revision) leaseLibrary = {revision, rows:library.listPacks().then(leaseLibraryRows, error => { leaseLibrary = null; throw error })}
+    return leaseLibrary.rows
+  }
   return {
     async readWidgetVariables(args, method, serverTemplate, authority) {
       const { widgetVariables } = deps
@@ -34,7 +42,7 @@ return widgetVariables.read({...args,origin:authority?.origin})
         }
       }
       const revision = assetRuntime.revision
-      const value = await projectStageLease({consumer, actors:args.actors, scene:args.scene, openingScene,
+      const value = await projectStageLease({consumer, actors:args.actors, names:Array.isArray(args.names) ? args.names : [], libraryRows:leaseLibraryRowsNow, scene:args.scene, openingScene,
         live2d:await figureRuntimes.available('live2d'), spine:await figureRuntimes.available('spine')})
       return revision === assetRuntime.revision ? {status:'ready', value} : {status:'stale'}
     },
