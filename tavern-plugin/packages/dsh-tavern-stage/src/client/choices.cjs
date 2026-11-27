@@ -419,12 +419,13 @@ function GalChoices(props) {
 // A story's borrow (lease-borrow.cjs) ends on the author's choices: the same menu rows as the round's choices, in the skin's
 // choice look (theme.css "stage choices"), with no 自由输入, editing or 重新生成 - the author wrote what can be picked.
 // choices: [{id, label}]; pending: the plugin is answering a pick (the rows wait, disabled); onPick(id).
-function BorrowChoices({choices, pending, onPick}) {
+// lease: a game's choices - they sit just above the text box whatever the skin's choice place, the middle being the game's.
+function BorrowChoices({choices, pending, onPick, lease}) {
     const h = React.createElement, rootRef = React.useRef(null);
     useForkUiSfxControls(rootRef, true);
     React.useEffect(function () { forkUiSfx.play("choice"); }, []);
     React.useEffect(function () { rootRef.current?.querySelector('.fork-gal-choice-main')?.focus?.(); }, []);
-    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel fork-gal-borrow-choices", style: { "--rows": choices.length }, "data-state": "ready", "data-pending": pending ? "" : undefined, role: "menu", "aria-label": "接下来", "aria-busy": pending ? "true" : undefined, onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
+    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel fork-gal-borrow-choices" + (lease ? " is-lease" : ""), style: { "--rows": choices.length }, "data-state": "ready", "data-pending": pending ? "" : undefined, role: "menu", "aria-label": "接下来", "aria-busy": pending ? "true" : undefined, onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
         choices.map(function (choice, index) {
             return h("div", { key: choice.id, className: "fork-gal-choice", "data-index": index },
                 h("button", { type: "button", role: "menuitem", className: "fork-gal-choice-main", "data-choice": choice.id, disabled: pending,

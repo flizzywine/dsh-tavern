@@ -1732,7 +1732,7 @@ function GalStage(props) {
             pending: leaseView.borrow.pending, onPick: id => leaseView.borrow.choose(id) }) : null,
         // A game lease's choices (scene.choices), in the same look as a borrow's.
         leaseChoices && typed && !hidden && stageViews.choices.BorrowChoices ? h(stageViews.choices.BorrowChoices, { key: leaseView.key + ':' + leaseChoices.map(choice => choice.id).join(','), choices: leaseChoices,
-            pending: leaseChoicePending, onPick: pickLeaseChoice }) : null,
+            pending: leaseChoicePending, onPick: pickLeaseChoice, lease: true }) : null,
         galleryOpen ? h(CgGallery,{key:sessionId,sessionId,store:runtime.store,onClose:closeGallery,
             // 在素材库中编辑 leaves the stage for the 素材库 tab (the stage covers the chat and its sidebar).
             onExit:()=>{setGallery(false);props.onExit();}}) : null,

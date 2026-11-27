@@ -437,6 +437,11 @@
   .fork-gal-choices { --gal-choices-gap: clamp(10px, 2vh, 22px); top: 64px; align-self: end; max-height: stretch;
     bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap))); }
 }
+/* A game's choices (a lease's scene.choices) sit just above the text box in every skin: the middle of the stage is the game's. */
+.fork-gal-stage .fork-gal-choices.is-lease { top: auto !important; bottom: calc(25% + 18px) !important; max-height: 40%; }
+@supports (anchor-name: --a) {
+  .fork-gal-stage .fork-gal-choices.is-lease { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap, 14px))) !important; }
+}
 /* The list slides in; each row wipes in top-down. Nothing fades: a row is a text surface and is opaque on every frame.
    Once per reply: a remounted panel of the same reply ([data-settled], gal-choices.js) shows at once. The padding
    band above the rows (room for the wait chip's soft scrim, which the scrolling list would otherwise clip into a frame)
@@ -8040,10 +8045,10 @@ button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px so
 .fork-gal-seat-tint, .fork-gal-seat-base { position: absolute; left: 50%; top: 50%; width: calc(var(--seat-frame-w) * 100%); height: calc(var(--seat-frame-h) * 100%); translate: -50% -50%; pointer-events: none; }
 .fork-gal-seat-tint { z-index: 2; background: var(--seat-color); -webkit-mask: var(--seat-tint) center / 100% 100% no-repeat; mask: var(--seat-tint) center / 100% 100% no-repeat; }
 .fork-gal-seat-tint::after { content: ""; position: absolute; inset: 0; background: var(--seat-tint) center / 100% 100% no-repeat; mix-blend-mode: multiply; }
-.fork-gal-seat-medal:has(.fork-gal-seat-tint) { box-shadow: 0 4px 14px rgb(0 0 0 / .45); }
+.fork-gal-seat-medal:has(.fork-gal-seat-tint, .fork-gal-seat-base) { box-shadow: 0 4px 14px rgb(0 0 0 / .45); margin-block: calc((var(--seat-frame-h) - 1) * var(--seat-px) / 2 - 4px); }
 .fork-gal-seat-base { z-index: 2; object-fit: fill; }
 .fork-gal-seat-no { position: absolute; z-index: 3; left: -6%; top: -6%; min-width: 1.6em; height: 1.6em; display: grid; place-items: center; border-radius: 50%; background: var(--gal-ui-surface); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); font: 700 clamp(10px, calc(var(--seat-px) * .19), 14px)/1 var(--gal-ui-font); }
-.fork-gal-seat-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 clamp(11px, calc(var(--seat-px) * .2), 16px)/1.3 var(--gal-ui-font); text-shadow: 0 1px 3px rgb(0 0 0 / .9), 0 0 8px rgb(0 0 0 / .7); }
+.fork-gal-seat-name { position: relative; z-index: 3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .55em; border-radius: 999px; background: color-mix(in srgb, var(--gal-ui-surface) 72%, transparent); box-shadow: inset 0 -2px 0 var(--seat-color); font: 700 clamp(11px, calc(var(--seat-px) * .19), 15px)/1.5 var(--gal-ui-font); text-shadow: 0 1px 2px rgb(0 0 0 / .8); }
 .fork-gal-seat[data-self] .fork-gal-seat-name { color: var(--gal-ui-accent); }
 .fork-gal-seat-flag { padding: 0 .6em; border-radius: 999px; background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); font: 600 11px/1.6 var(--gal-ui-font); letter-spacing: .08em; white-space: nowrap; }
 .fork-gal-seat[data-state="next"] .fork-gal-seat-flag { background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); }
