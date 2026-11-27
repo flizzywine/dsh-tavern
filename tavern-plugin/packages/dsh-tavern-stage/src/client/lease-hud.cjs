@@ -32,11 +32,12 @@ function Avatar({name, size}) {
 }
 // displayed: null or {lineId, speaker: string|null}, the text box's visible line (including backward navigation).
 // read remains the monotonic read high-water mark for pacing; it is not the visible speaker.
-function StageLeaseHud({lease, rows, device, read, displayed}) {
+// standing: how many figures the stage draws now; while one stands the seats' arc opens its middle (themes.css).
+function StageLeaseHud({lease, rows, device, read, displayed, standing}) {
     const h = React.createElement;
     const map = React.useMemo(() => new Map((rows || []).map(row => [row.name, {face: row.face, color: row.color || leaseNameColor(row.name)}])), [rows]);
     if (!lease?.hud) return null;
-    return h('div', {className: 'fork-gal-lease-hud', 'data-device': device},
+    return h('div', {className: 'fork-gal-lease-hud', 'data-device': device, 'data-standing': standing ? '' : undefined},
         h(faces().Provider, {value: map},
             h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, '玩法面板出错了，舞台仍可继续')},
                 h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound}))));
@@ -50,6 +51,7 @@ function StageLeaseHud({lease, rows, device, read, displayed}) {
 // avatars, default 1.5): tint is a grey shape coloured with the seat's colour (its shading kept), base is drawn over it
 // unchanged (gold rims, gems). decorate?(seat): the card's own marks inside the medallion.
 // size: the avatar's px (default 72; 44 on a phone).
+const WING = .27;
 function Seats({seats, layout, size, frame, decorate, onPick, label}) {
     const h = React.createElement, colors = React.useContext(faces());
     const rows = layout === 'rows', px = size || (rows ? 44 : 72), n = seats.length;
@@ -59,6 +61,10 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
             const row = rows ? Math.floor(index / perRow) : 0, col = rows ? index % perRow : index;
             const inRow = rows ? (row ? n - perRow : perRow) : n;
             const u = inRow > 1 ? col / (inRow - 1) : .5;
+            // While a figure stands (the HUD's data-standing) the arc opens its middle: the seats go to two wings down the sides,
+            // the first half on the left from the outer foot up to the inner top, the rest mirrored on the right.
+            const left = Math.ceil(n / 2), wing = index < left, j = wing ? index : index - left, inWing = wing ? left : n - left;
+            const w = inWing > 1 ? j / (inWing - 1) : .5, wingU = wing ? w * WING : 1 - WING + w * WING, wingLift = wing ? 1 - w : w;
             const color = colors?.get(seat.name)?.color || leaseNameColor(seat.name);
             const state = seat.out ? 'out' : seat.speaking ? 'speaking' : seat.next ? 'next' : '';
             const flag = seat.speaking ? '发言中' : seat.next ? '下一位' : '';
@@ -76,7 +82,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
             const name = (seat.number != null ? seat.number + '号 ' : '') + seat.name + (seat.out ? '，已出局' : '') + (flag ? '，' + flag : '') + (seat.tally ? '，' + seat.tally + ' 票' : '');
             return h('li', {key: seat.key, className: 'fork-gal-seat', 'data-state': state || undefined, 'data-picked': seat.picked ? '' : undefined,
                 'data-pickable': seat.pickable ? '' : undefined, 'data-dim': seat.dim ? '' : undefined, 'data-self': seat.self ? '' : undefined, 'data-seat': seat.key,
-                style: {'--seat-color': color, '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row}},
+                style: {'--seat-color': color, '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row, '--seat-wing-u': wingU, '--seat-wing-lift': wingLift}},
                 (seat.pickable || seat.clickable) && onPick
                     ? h('button', {type: 'button', className: 'fork-gal-seat-button', 'aria-pressed': Boolean(seat.picked), 'aria-label': name, onClick: event => { event.stopPropagation(); onPick(seat.key, event.currentTarget); }}, body)
                     : h('div', {className: 'fork-gal-seat-button', role: 'img', 'aria-label': name}, body));

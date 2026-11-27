@@ -58,6 +58,9 @@ test('lease Seats draws a medallion per seat in the figure colour, with the card
     assert.equal(seats[0].style.getPropertyValue('--seat-color'),'#d04060','the ring is the figure colour')
     assert.equal(seats[1].style.getPropertyValue('--seat-color'),views.leaseNameColor('Emma'),'no figure: the colour of its name')
     assert.equal(seats[0].dataset.state,'speaking')
+    assert.equal(document.querySelector('.fork-gal-lease-hud').hasAttribute('data-standing'),false,'nobody stands: the arc keeps its middle')
+    assert.deepEqual(seats.map(seat=>[Number(seat.style.getPropertyValue('--seat-wing-u')).toFixed(2),seat.style.getPropertyValue('--seat-wing-lift')]),
+      [['0.00','1'],['0.27','0'],['0.86','0.5']],'the wings: the first half on the left from the outer foot to the inner top, the rest on the right')
     assert.equal(seats[0].querySelectorAll('.fork-gal-seat-tally i').length,2)
     assert.match(seats[0].querySelector('.fork-gal-seat-flag').textContent,/发言中/)
     assert.equal(seats[2].dataset.state,'out')
@@ -68,6 +71,9 @@ test('lease Seats draws a medallion per seat in the figure colour, with the card
     assert.equal(button.getAttribute('aria-pressed'),'true')
     await act(async()=>button.click())
     assert.deepEqual(picked,[2])
+  })
+  await mount(stage(React.createElement(views.StageLeaseHud,{lease:{owner:'werewolf',hud,props:{}},rows,device:'desktop',standing:1})),async document=>{
+    assert.equal(document.querySelector('.fork-gal-lease-hud').hasAttribute('data-standing'),true,'a figure stands: the seats go to the wings')
   })
 })
 

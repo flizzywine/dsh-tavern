@@ -8035,6 +8035,9 @@ div.fork-check-ledger-head:hover { background: none; }
   height: calc(var(--seat-px) * 1.9 + var(--seat-drop)); }
 .fork-gal-seats.is-rows { height: calc((var(--seat-px) * 1.25 + 34px) * 2); }
 .fork-gal-seat { position: absolute; left: calc(6% + var(--seat-u) * 88%); top: calc(var(--seat-lift) * var(--seat-drop)); translate: -50% 0; width: calc(var(--seat-px) * 1.7); display: flex; justify-content: center; }
+.fork-gal-seat { transition: left .45s ease, top .45s ease; }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-arc .fork-gal-seat { left: calc(6% + var(--seat-wing-u) * 88%); top: calc(var(--seat-wing-lift) * clamp(150px, 34vh, 360px)); }
+@media (prefers-reduced-motion: reduce) { .fork-gal-seat { transition: none; } }
 .fork-gal-seats.is-rows .fork-gal-seat { left: calc((var(--seat-u) * (var(--seat-per-row) - 1) + .5) / var(--seat-per-row) * 100%); top: calc(var(--seat-row) * (var(--seat-px) * 1.25 + 34px)); width: calc(100% / var(--seat-per-row)); }
 .fork-gal-seat-button { all: unset; box-sizing: border-box; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; pointer-events: auto; color: var(--gal-ui-ink); font-family: var(--gal-ui-font); }
 button.fork-gal-seat-button { cursor: pointer; }
