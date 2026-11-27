@@ -8020,6 +8020,9 @@ div.fork-check-ledger-head:hover { background: none; }
 .fork-gal-lease-hud-error { margin: 0; padding: 6px 12px; border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: var(--gal-ui-muted); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
 .fork-gal-lease-avatar { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; overflow: hidden; border-radius: 50%; background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--gal-ui-line); font-weight: 700; line-height: 1; }
 .fork-gal-lease-avatar-img { width: 100%; height: 100%; object-fit: cover; }
+/* a name without a figure: a stand-in silhouette on the name's own colour (leaseNameColor) */
+.fork-gal-lease-avatar.is-placeholder { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--face-color) 72%, white), var(--face-color) 58%, color-mix(in srgb, var(--face-color) 62%, black)); }
+.fork-gal-lease-avatar-silhouette { width: 100%; height: 100%; fill: color-mix(in srgb, var(--face-color) 30%, black); opacity: .78; }
 /* Seats (lease-hud.cjs Seats): medallions on an arc across the top of the HUD (--seat-u 0..1 along it, --seat-lift the
    parabola's drop toward the ends), or two rows on a phone. Each ring is the figure's image colour (--seat-color); a card's
    ring art (frame.tint) is that shape filled with the colour, its grey shading multiplied in, frame.base drawn over it. */

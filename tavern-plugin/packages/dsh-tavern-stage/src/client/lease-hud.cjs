@@ -8,24 +8,33 @@
 // being the portraits pipeline's face ({identity, src, crop, avatar}) for a resolved figure, absent otherwise, and color
 // the figure's image colour (imageColor, else autoColor: the one every consumer reads), absent without a figure.
 // playSound(url): a sound effect of the card's own (an assetUrl), played as the stage's SE: its volume and mute.
-function createStageLeaseHud({React, Boundary, PackImage, placeholderFace, playSound}) {
+function createStageLeaseHud({React, Boundary, PackImage, playSound}) {
 let facesContext;
 // Created on first use: non-UI consumers load the bundle without React's component runtime.
 function faces() { return facesContext ||= React.createContext(null); }
-// The card's avatar: a resolved figure's portrait, else the stand-in disc with the name's first character.
+// A name with no figure still needs to be told apart at a glance: it gets a colour of its own, stable for the name (a hue
+// from the name's characters), where a figure has its image colour.
+function leaseNameColor(name) {
+    let hash = 2166136261;
+    for (const char of String(name || '')) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
+    return 'hsl(' + ((hash >>> 0) % 360) + ' 42% 46%)';
+}
+// The card's avatar: a resolved figure's portrait, else a stand-in silhouette on a disc of the name's colour.
 function Avatar({name, size}) {
     const h = React.createElement, px = size || 32;
-    const face = React.useContext(faces())?.get(name)?.face;
-    const style = {width: px + 'px', height: px + 'px', fontSize: Math.round(px * .5) + 'px'};
+    const row = React.useContext(faces())?.get(name), face = row?.face;
+    const style = {width: px + 'px', height: px + 'px'};
     if (face?.src) return h('span', {className: 'fork-gal-lease-avatar', style, 'aria-hidden': true},
         h(PackImage, {identity: face.identity, src: face.src, crop: face.crop, avatar: face.avatar, className: 'fork-gal-lease-avatar-img', alt: ''}));
-    return h('span', {className: 'fork-gal-lease-avatar is-glyph', style, 'aria-hidden': true}, placeholderFace({}, name)?.glyph || '');
+    return h('span', {className: 'fork-gal-lease-avatar is-placeholder', style: {...style, '--face-color': row?.color || leaseNameColor(name)}, 'aria-hidden': true},
+        h('svg', {viewBox: '0 0 64 64', className: 'fork-gal-lease-avatar-silhouette'},
+            h('circle', {cx: 32, cy: 25, r: 12}), h('path', {d: 'M9 64c0-15 10-24 23-24s23 9 23 24z'})));
 }
 // displayed: null or {lineId, speaker: string|null}, the text box's visible line (including backward navigation).
 // read remains the monotonic read high-water mark for pacing; it is not the visible speaker.
 function StageLeaseHud({lease, rows, device, read, displayed}) {
     const h = React.createElement;
-    const map = React.useMemo(() => new Map((rows || []).map(row => [row.name, {face: row.face, color: row.color || ''}])), [rows]);
+    const map = React.useMemo(() => new Map((rows || []).map(row => [row.name, {face: row.face, color: row.color || leaseNameColor(row.name)}])), [rows]);
     if (!lease?.hud) return null;
     return h('div', {className: 'fork-gal-lease-hud', 'data-device': device},
         h(faces().Provider, {value: map},
@@ -50,7 +59,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
             const row = rows ? Math.floor(index / perRow) : 0, col = rows ? index % perRow : index;
             const inRow = rows ? (row ? n - perRow : perRow) : n;
             const u = inRow > 1 ? col / (inRow - 1) : .5;
-            const color = colors?.get(seat.name)?.color || '';
+            const color = colors?.get(seat.name)?.color || leaseNameColor(seat.name);
             const state = seat.out ? 'out' : seat.speaking ? 'speaking' : seat.next ? 'next' : '';
             const flag = seat.speaking ? '发言中' : seat.next ? '下一位' : '';
             const body = [
@@ -67,7 +76,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
             const name = (seat.number != null ? seat.number + '号 ' : '') + seat.name + (seat.out ? '，已出局' : '') + (flag ? '，' + flag : '') + (seat.tally ? '，' + seat.tally + ' 票' : '');
             return h('li', {key: seat.key, className: 'fork-gal-seat', 'data-state': state || undefined, 'data-picked': seat.picked ? '' : undefined,
                 'data-pickable': seat.pickable ? '' : undefined, 'data-dim': seat.dim ? '' : undefined, 'data-self': seat.self ? '' : undefined, 'data-seat': seat.key,
-                style: {'--seat-color': color || 'var(--gal-ui-accent)', '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row}},
+                style: {'--seat-color': color, '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row}},
                 (seat.pickable || seat.clickable) && onPick
                     ? h('button', {type: 'button', className: 'fork-gal-seat-button', 'aria-pressed': Boolean(seat.picked), 'aria-label': name, onClick: event => { event.stopPropagation(); onPick(seat.key, event.currentTarget); }}, body)
                     : h('div', {className: 'fork-gal-seat-button', role: 'img', 'aria-label': name}, body));
@@ -100,6 +109,6 @@ function StageLeaseInput({input}) {
                 onClick: () => void run(() => action.onSelect())}, action.label)),
             h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || '发送')));
 }
-return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey};
+return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor};
 }
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createStageLeaseHud};

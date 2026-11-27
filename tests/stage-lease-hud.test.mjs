@@ -6,15 +6,13 @@ import {createRoot} from 'react-dom/client'
 import {JSDOM} from 'jsdom'
 const require=createRequire(import.meta.url)
 const {createStageLeaseHud}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/lease-hud.cjs')
-const {createStagePortraits}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/portraits.cjs')
 class Boundary extends React.Component {
   state={failed:false}
   static getDerivedStateFromError(){return {failed:true}}
   render(){return this.state.failed?this.props.fallback:this.props.children}
 }
 const PackImage=props=>React.createElement('img',{'data-pack':props.identity,src:props.src,alt:props.alt})
-const {placeholderFace}=createStagePortraits({React})
-const views=createStageLeaseHud({React,Boundary,PackImage,placeholderFace})
+const views=createStageLeaseHud({React,Boundary,PackImage})
 async function mount(element,run){
   const dom=new JSDOM('<!doctype html><div id="app"></div>',{url:'https://example.test'}),{window}=dom
   const before={window:globalThis.window,document:globalThis.document,act:globalThis.IS_REACT_ACT_ENVIRONMENT}
@@ -41,8 +39,10 @@ test('lease HUD renders the card hud inside the stage theme scope with read, dev
     const avatars=[...region.querySelectorAll('.fork-gal-lease-avatar')]
     assert.equal(avatars[0].querySelector('img').dataset.pack,'pack:kaguya')
     assert.equal(avatars[0].style.width,'40px')
-    assert.equal(avatars[1].textContent,'E')
-    assert.equal(avatars[2].textContent,'某')
+    assert.ok(avatars[1].classList.contains('is-placeholder')&&avatars[1].querySelector('svg'),'no figure: a silhouette, not a letter')
+    assert.equal(avatars[1].textContent,'')
+    assert.equal(avatars[1].style.getPropertyValue('--face-color'),views.leaseNameColor('Emma'))
+    assert.notEqual(views.leaseNameColor('Emma'),views.leaseNameColor('某人'),'two names, two colours')
   })
 })
 
@@ -56,7 +56,7 @@ test('lease Seats draws a medallion per seat in the figure colour, with the card
     const seats=[...document.querySelectorAll('.fork-gal-seat')]
     assert.equal(seats.length,3)
     assert.equal(seats[0].style.getPropertyValue('--seat-color'),'#d04060','the ring is the figure colour')
-    assert.equal(seats[1].style.getPropertyValue('--seat-color'),'var(--gal-ui-accent)','no figure: the skin accent')
+    assert.equal(seats[1].style.getPropertyValue('--seat-color'),views.leaseNameColor('Emma'),'no figure: the colour of its name')
     assert.equal(seats[0].dataset.state,'speaking')
     assert.equal(seats[0].querySelectorAll('.fork-gal-seat-tally i').length,2)
     assert.match(seats[0].querySelector('.fork-gal-seat-flag').textContent,/发言中/)
