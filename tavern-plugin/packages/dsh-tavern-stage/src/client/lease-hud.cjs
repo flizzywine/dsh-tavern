@@ -63,6 +63,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
             const u = inRow > 1 ? col / (inRow - 1) : .5;
             // While a figure stands (the HUD's data-standing) the arc opens its middle: the seats go to two wings down the sides,
             // the first half on the left from the outer foot up to the inner top, the rest mirrored on the right.
+            // Rows (a phone) shrink into two thin columns down the screen's edges, clear of a centred face (themes.css).
             const left = Math.ceil(n / 2), wing = index < left, j = wing ? index : index - left, inWing = wing ? left : n - left;
             const w = inWing > 1 ? j / (inWing - 1) : .5, wingU = wing ? w * WING : 1 - WING + w * WING, wingLift = wing ? 1 - w : w;
             const color = colors?.get(seat.name)?.color || leaseNameColor(seat.name);
@@ -82,7 +83,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
             const name = (seat.number != null ? seat.number + '号 ' : '') + seat.name + (seat.out ? '，已出局' : '') + (flag ? '，' + flag : '') + (seat.tally ? '，' + seat.tally + ' 票' : '');
             return h('li', {key: seat.key, className: 'fork-gal-seat', 'data-state': state || undefined, 'data-picked': seat.picked ? '' : undefined,
                 'data-pickable': seat.pickable ? '' : undefined, 'data-dim': seat.dim ? '' : undefined, 'data-self': seat.self ? '' : undefined, 'data-seat': seat.key,
-                style: {'--seat-color': color, '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row, '--seat-wing-u': wingU, '--seat-wing-lift': wingLift}},
+                style: {'--seat-color': color, '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row, '--seat-j': j, '--seat-side': wing ? 0 : 1, '--seat-wing-u': wingU, '--seat-wing-lift': wingLift}},
                 (seat.pickable || seat.clickable) && onPick
                     ? h('button', {type: 'button', className: 'fork-gal-seat-button', 'aria-pressed': Boolean(seat.picked), 'aria-label': name, onClick: event => { event.stopPropagation(); onPick(seat.key, event.currentTarget); }}, body)
                     : h('div', {className: 'fork-gal-seat-button', role: 'img', 'aria-label': name}, body));

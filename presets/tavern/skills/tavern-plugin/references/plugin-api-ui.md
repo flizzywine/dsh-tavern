@@ -74,7 +74,7 @@ ctx.tavernUi.registerGameModeView({
 
 - `device`：`'desktop'`、`'mobile-landscape'` 或 `'mobile-portrait'`（舞台已有的设备档位）。
 - `Avatar({ name, size? })`：场景里出现的名字解析出的人物头像，`size` 默认 32（px）；认不出时是一个人形剪影，底色按名字固定取一种颜色，几个没素材的人也分得清。
-- `Seats({ seats, layout?, size?, frame?, decorate?, onPick?, label? })`：舞台画的一圈座位头像。`seats` 每项 `{ key, name, number?, caption?, self?, out?, speaking?, next?, picked?, pickable?, clickable?, dim?, tally? }`；头像外圈用人物的印象色（认不出时用按名字取的颜色，和 `Avatar` 的底色相同），状态（发言中、下一个、出局、选中、可选）由舞台统一画。`layout` 为 `'arc'`（顶部弧形，默认；画面中央站着人物时座位自动让到左右两侧，不挡脸）或 `'rows'`；`frame: { tint, base, width, height }` 是卡给的徽章框（`tint` 是可染色的灰度层，舞台按印象色染，`base` 叠在上面不染色，宽高是相对头像的倍数）；`decorate(seat)` 返回叠在该座位上的卡专属标记（身份图标、印章）；可选（`pickable`）或可点（`clickable`）的座位是按钮，点了调 `onPick(key, element)`。
+- `Seats({ seats, layout?, size?, frame?, decorate?, onPick?, label? })`：舞台画的一圈座位头像。`seats` 每项 `{ key, name, number?, caption?, self?, out?, speaking?, next?, picked?, pickable?, clickable?, dim?, tally? }`；头像外圈用人物的印象色（认不出时用按名字取的颜色，和 `Avatar` 的底色相同），状态（发言中、下一个、出局、选中、可选）由舞台统一画。`layout` 为 `'arc'`（顶部弧形，默认；画面中央站着人物时座位自动让到左右两侧，不挡脸）或 `'rows'`（手机用两行；有人物站着时缩成贴着左右边缘的两列小头像，不显示名字）；`frame: { tint, base, width, height }` 是卡给的徽章框（`tint` 是可染色的灰度层，舞台按印象色染，`base` 叠在上面不染色，宽高是相对头像的倍数）；`decorate(seat)` 返回叠在该座位上的卡专属标记（身份图标、印章）；可选（`pickable`）或可点（`clickable`）的座位是按钮，点了调 `onPick(key, element)`。
 - `playSound(url)`：按舞台音效音量播放一个卡自带的短音效（如翻牌声），静音和音效开关都照舞台设置。
 - `GameControls`：宿主的「停止 / 回退一步 / 撤销回退」按钮组件，页面视图里的同一组，可放进面板。
 

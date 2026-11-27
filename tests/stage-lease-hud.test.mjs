@@ -61,6 +61,8 @@ test('lease Seats draws a medallion per seat in the figure colour, with the card
     assert.equal(document.querySelector('.fork-gal-lease-hud').hasAttribute('data-standing'),false,'nobody stands: the arc keeps its middle')
     assert.deepEqual(seats.map(seat=>[Number(seat.style.getPropertyValue('--seat-wing-u')).toFixed(2),seat.style.getPropertyValue('--seat-wing-lift')]),
       [['0.00','1'],['0.27','0'],['0.86','0.5']],'the wings: the first half on the left from the outer foot to the inner top, the rest on the right')
+    assert.deepEqual(seats.map(seat=>[seat.style.getPropertyValue('--seat-side'),seat.style.getPropertyValue('--seat-j')]),
+      [['0','0'],['0','1'],['1','0']],'a phone folds the same halves into two edge columns, top down')
     assert.equal(seats[0].querySelectorAll('.fork-gal-seat-tally i').length,2)
     assert.match(seats[0].querySelector('.fork-gal-seat-flag').textContent,/发言中/)
     assert.equal(seats[2].dataset.state,'out')
