@@ -8027,7 +8027,7 @@ div.fork-check-ledger-head:hover { background: none; }
 .fork-gal-lease-avatar-img { width: 100%; height: 100%; object-fit: cover; }
 /* a name without a figure: a stand-in silhouette on the name's own colour (leaseNameColor) */
 .fork-gal-lease-avatar.is-placeholder { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--face-color) 72%, white), var(--face-color) 58%, color-mix(in srgb, var(--face-color) 62%, black)); }
-.fork-gal-lease-avatar-silhouette { width: 100%; height: 100%; fill: color-mix(in srgb, var(--face-color) 30%, black); opacity: .78; }
+.fork-gal-lease-avatar-silhouette { width: 100%; height: 100%; fill: color-mix(in srgb, var(--face-color) 22%, black); }
 /* Seats (lease-hud.cjs Seats): medallions on an arc across the top of the HUD (--seat-u 0..1 along it, --seat-lift the
    parabola's drop toward the ends), or two rows on a phone. Each ring is the figure's image colour (--seat-color); a card's
    ring art (frame.tint) is that shape filled with the colour, its grey shading multiplied in, frame.base drawn over it. */
@@ -8048,7 +8048,7 @@ button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px so
 .fork-gal-seat-medal:has(.fork-gal-seat-tint, .fork-gal-seat-base) { box-shadow: 0 4px 14px rgb(0 0 0 / .45); margin-block: calc((var(--seat-frame-h) - 1) * var(--seat-px) / 2 - 4px); }
 .fork-gal-seat-base { z-index: 2; object-fit: fill; }
 .fork-gal-seat-no { position: absolute; z-index: 3; left: -6%; top: -6%; min-width: 1.6em; height: 1.6em; display: grid; place-items: center; border-radius: 50%; background: var(--gal-ui-surface); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); font: 700 clamp(10px, calc(var(--seat-px) * .19), 14px)/1 var(--gal-ui-font); }
-.fork-gal-seat-name { position: relative; z-index: 3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .55em; border-radius: 999px; background: color-mix(in srgb, var(--gal-ui-surface) 72%, transparent); box-shadow: inset 0 -2px 0 var(--seat-color); font: 700 clamp(11px, calc(var(--seat-px) * .19), 15px)/1.5 var(--gal-ui-font); text-shadow: 0 1px 2px rgb(0 0 0 / .8); }
+.fork-gal-seat-name { position: relative; z-index: 3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .55em; border-radius: 999px; background: var(--gal-ui-surface); box-shadow: inset 0 -2px 0 var(--seat-color); font: 700 clamp(11px, calc(var(--seat-px) * .19), 15px)/1.5 var(--gal-ui-font); text-shadow: 0 1px 2px rgb(0 0 0 / .8); }
 .fork-gal-seat[data-self] .fork-gal-seat-name { color: var(--gal-ui-accent); }
 .fork-gal-seat-flag { padding: 0 .6em; border-radius: 999px; background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); font: 600 11px/1.6 var(--gal-ui-font); letter-spacing: .08em; white-space: nowrap; }
 .fork-gal-seat[data-state="next"] .fork-gal-seat-flag { background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); }
@@ -8060,12 +8060,12 @@ button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px so
 .fork-gal-seat[data-picked] .fork-gal-seat-medal { scale: 1.12; box-shadow: 0 0 0 3px var(--gal-ui-accent), 0 0 30px 10px color-mix(in srgb, var(--gal-ui-accent) 60%, transparent); animation: none; }
 .fork-gal-seat[data-state="out"] .fork-gal-seat-medal { filter: grayscale(1) brightness(.5); }
 .fork-gal-seat[data-state="out"] .fork-gal-seat-name { color: var(--gal-ui-muted); }
-.fork-gal-seat[data-dim] { opacity: .38; }
+.fork-gal-seat[data-dim] { filter: grayscale(1) brightness(.45); }
 @keyframes fork-gal-seat-pick { 50% { filter: brightness(1.25); } }
 @media (prefers-reduced-motion: reduce) { .fork-gal-seat-medal { transition: none; } .fork-gal-seat[data-pickable] .fork-gal-seat-medal { animation: none; } }
 /* The player's own line in the text box (scene.input): the field takes the text's place, in the box's own ink. */
 .fork-gal-lease-input { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.fork-gal-lease-input-field { box-sizing: border-box; width: 100%; min-height: 3.6em; max-height: 8em; resize: none; padding: .45em .6em; border: 1px solid color-mix(in srgb, var(--gal-ui-accent) 45%, var(--gal-ui-line)); border-radius: var(--gal-ui-radius); background: color-mix(in srgb, var(--gal-ui-surface) 70%, transparent); color: inherit; font: inherit; line-height: 1.6; text-shadow: none; outline: none; }
+.fork-gal-lease-input-field { box-sizing: border-box; width: 100%; min-height: 3.6em; max-height: 8em; resize: none; padding: .45em .6em; border: 1px solid color-mix(in srgb, var(--gal-ui-accent) 45%, var(--gal-ui-line)); border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: inherit; font: inherit; line-height: 1.6; text-shadow: none; outline: none; }
 .fork-gal-lease-input-field:focus { border-color: var(--gal-ui-accent); box-shadow: 0 0 0 1px var(--gal-ui-accent); }
 .fork-gal-lease-input-field::placeholder { color: var(--gal-ui-muted); }
 .fork-gal-lease-input-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font: 500 13px/1.4 var(--gal-ui-font); text-shadow: none; }
@@ -8073,7 +8073,7 @@ button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px so
 .fork-gal-lease-input-row button { min-height: 34px; padding: 0 16px; border: 0; border-radius: var(--gal-ui-radius); font: 700 14px/1 var(--gal-ui-font); letter-spacing: .06em; cursor: pointer; }
 .fork-gal-lease-input-action { background: transparent; color: var(--gal-ui-ink-2, var(--gal-ui-ink)); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
 .fork-gal-lease-input-send { background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); }
-.fork-gal-lease-input-row button:disabled { opacity: .5; cursor: default; }
+.fork-gal-lease-input-row button:disabled { filter: grayscale(1) brightness(.7); cursor: default; }
 .fork-gal-lease-input-row button:focus-visible { outline: 2px solid var(--gal-ui-focus, var(--gal-ui-accent)); outline-offset: 2px; }
 @media (max-width: 640px) { .fork-gal-lease-input-hint { display: none; } .fork-gal-lease-input-field { min-height: 3em; } }
 /* ==== end stage lease HUD ==== */
