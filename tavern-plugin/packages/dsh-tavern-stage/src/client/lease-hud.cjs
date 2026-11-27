@@ -4,16 +4,18 @@
 // it is a child of the stage (so it inherits the skin theme scope and styles with --gal-ui-* tokens only), the
 // region itself is see-through to the pointer (themes.css .fork-gal-lease-hud) and the card's controls opt back in.
 // A throwing hud is caught by the host's plugin boundary (Boundary, props {owner, fallback}); the stage keeps going.
-// lease: {owner, hud, props} - the whole, in-memory lease snapshot; rows: [{name, face}] - the lease's names, face
-// being the portraits pipeline's face ({identity, src, crop, avatar}) for a resolved figure, absent otherwise.
-function createStageLeaseHud({React, Boundary, PackImage, placeholderFace}) {
+// lease: {owner, hud, props} - the whole, in-memory lease snapshot; rows: [{name, face, color}] - the lease's names, face
+// being the portraits pipeline's face ({identity, src, crop, avatar}) for a resolved figure, absent otherwise, and color
+// the figure's image colour (imageColor, else autoColor: the one every consumer reads), absent without a figure.
+// playSound(url): a sound effect of the card's own (an assetUrl), played as the stage's SE: its volume and mute.
+function createStageLeaseHud({React, Boundary, PackImage, placeholderFace, playSound}) {
 let facesContext;
 // Created on first use: non-UI consumers load the bundle without React's component runtime.
 function faces() { return facesContext ||= React.createContext(null); }
 // The card's avatar: a resolved figure's portrait, else the stand-in disc with the name's first character.
 function Avatar({name, size}) {
     const h = React.createElement, px = size || 32;
-    const face = React.useContext(faces())?.get(name);
+    const face = React.useContext(faces())?.get(name)?.face;
     const style = {width: px + 'px', height: px + 'px', fontSize: Math.round(px * .5) + 'px'};
     if (face?.src) return h('span', {className: 'fork-gal-lease-avatar', style, 'aria-hidden': true},
         h(PackImage, {identity: face.identity, src: face.src, crop: face.crop, avatar: face.avatar, className: 'fork-gal-lease-avatar-img', alt: ''}));
@@ -23,13 +25,81 @@ function Avatar({name, size}) {
 // read remains the monotonic read high-water mark for pacing; it is not the visible speaker.
 function StageLeaseHud({lease, rows, device, read, displayed}) {
     const h = React.createElement;
-    const map = React.useMemo(() => new Map((rows || []).filter(row => row.face).map(row => [row.name, row.face])), [rows]);
+    const map = React.useMemo(() => new Map((rows || []).map(row => [row.name, {face: row.face, color: row.color || ''}])), [rows]);
     if (!lease?.hud) return null;
     return h('div', {className: 'fork-gal-lease-hud', 'data-device': device},
         h(faces().Provider, {value: map},
             h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, '玩法面板出错了，舞台仍可继续')},
-                h(lease.hud, {...lease.props, read, displayed, device, Avatar}))));
+                h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound}))));
 }
-return {StageLeaseHud, Avatar};
+// The seats of a multi-player game (座位): one medallion per player - the avatar in a ring of the figure's image colour,
+// the seat number, the name - laid on an arc across the top (layout 'arc') or in rows (phones, layout 'rows'). The card
+// gives the state; the stage draws it in the skin's tokens. A pickable or clickable seat is a button (onPick(key, element)); the others are not.
+// seats: [{key, name, number?, caption?, self?, out?, speaking?, next?, picked?, pickable?, clickable?, dim?, tally?}]
+// (pickable: a target of the action now, lit; clickable: a button all the same, e.g. to open the card's notes on it)
+// frame?: {tint, base?, width?, height?} images (the card's ring art, its ring centred on the avatar; width and height in
+// avatars, default 1.5): tint is a grey shape coloured with the seat's colour (its shading kept), base is drawn over it
+// unchanged (gold rims, gems). decorate?(seat): the card's own marks inside the medallion.
+// size: the avatar's px (default 72; 44 on a phone).
+function Seats({seats, layout, size, frame, decorate, onPick, label}) {
+    const h = React.createElement, colors = React.useContext(faces());
+    const rows = layout === 'rows', px = size || (rows ? 44 : 72), n = seats.length;
+    const perRow = rows ? Math.ceil(n / 2) : n;
+    return h('ol', {className: 'fork-gal-seats' + (rows ? ' is-rows' : ' is-arc'), 'aria-label': label || '座位', style: {'--seat-px': px + 'px', '--seat-per-row': perRow, '--seat-frame-w': frame?.width || 1.5, '--seat-frame-h': frame?.height || 1.5}},
+        seats.map((seat, index) => {
+            const row = rows ? Math.floor(index / perRow) : 0, col = rows ? index % perRow : index;
+            const inRow = rows ? (row ? n - perRow : perRow) : n;
+            const u = inRow > 1 ? col / (inRow - 1) : .5;
+            const color = colors?.get(seat.name)?.color || '';
+            const state = seat.out ? 'out' : seat.speaking ? 'speaking' : seat.next ? 'next' : '';
+            const flag = seat.speaking ? '发言中' : seat.next ? '下一位' : '';
+            const body = [
+                h('span', {key: 'medal', className: 'fork-gal-seat-medal'},
+                    frame?.tint ? h('span', {className: 'fork-gal-seat-tint', 'aria-hidden': true, style: {'--seat-tint': 'url("' + frame.tint + '")'}}) : null,
+                    h(Avatar, {name: seat.name, size: px}),
+                    frame?.base ? h('img', {className: 'fork-gal-seat-base', src: frame.base, alt: '', draggable: false}) : null,
+                    seat.number != null ? h('span', {className: 'fork-gal-seat-no', 'aria-hidden': true}, seat.number) : null,
+                    decorate ? decorate(seat) : null),
+                h('span', {key: 'name', className: 'fork-gal-seat-name'}, seat.caption || seat.name),
+                flag ? h('span', {key: 'flag', className: 'fork-gal-seat-flag'}, flag) : null,
+                seat.tally ? h('span', {key: 'tally', className: 'fork-gal-seat-tally', 'aria-label': seat.tally + ' 票'}, Array.from({length: Math.min(seat.tally, 9)}, (_, i) => h('i', {key: i}))) : null,
+            ];
+            const name = (seat.number != null ? seat.number + '号 ' : '') + seat.name + (seat.out ? '，已出局' : '') + (flag ? '，' + flag : '') + (seat.tally ? '，' + seat.tally + ' 票' : '');
+            return h('li', {key: seat.key, className: 'fork-gal-seat', 'data-state': state || undefined, 'data-picked': seat.picked ? '' : undefined,
+                'data-pickable': seat.pickable ? '' : undefined, 'data-dim': seat.dim ? '' : undefined, 'data-self': seat.self ? '' : undefined, 'data-seat': seat.key,
+                style: {'--seat-color': color || 'var(--gal-ui-accent)', '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row}},
+                (seat.pickable || seat.clickable) && onPick
+                    ? h('button', {type: 'button', className: 'fork-gal-seat-button', 'aria-pressed': Boolean(seat.picked), 'aria-label': name, onClick: event => { event.stopPropagation(); onPick(seat.key, event.currentTarget); }}, body)
+                    : h('div', {className: 'fork-gal-seat-button', role: 'img', 'aria-label': name}, body));
+        }));
+}
+// The player's own line in the text box (scene.input, lease-scene.cjs): a draft seeded with input.value, replaced when the
+// card gives another key or value (a seat picked writes 「投给 3 号」: the controller keys this by both); Ctrl+Enter or the
+// submit button sends it, the card's actions sit beside it. While the card answers (a promise) the controls wait.
+function leaseInputKey(input) { return JSON.stringify([input.key ?? '', String(input.value ?? '')]); }
+function StageLeaseInput({input}) {
+    const h = React.createElement;
+    const [text, setText] = React.useState(() => String(input.value ?? ''));
+    const [pending, setPending] = React.useState(false);
+    const field = React.useRef(null);
+    React.useEffect(() => { const el = field.current; if (el) { el.focus({preventScroll:true}); el.setSelectionRange(el.value.length, el.value.length); } }, []);
+    const run = async fn => {
+        if (pending) return;
+        setPending(true);
+        try { await fn(); } finally { setPending(false); }
+    };
+    const send = () => { if (text.trim()) void run(() => input.onSubmit(text)); };
+    return h('div', {className: 'fork-gal-lease-input', onClick: event => event.stopPropagation(), 'aria-busy': pending || undefined},
+        h('textarea', {ref: field, className: 'fork-gal-lease-input-field', value: text, maxLength: 1200, disabled: pending,
+            placeholder: input.placeholder || '', 'aria-label': input.placeholder || input.submitLabel || '输入',
+            onChange: event => setText(event.target.value),
+            onKeyDown: event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send(); } }}),
+        h('div', {className: 'fork-gal-lease-input-row'},
+            h('span', {className: 'fork-gal-lease-input-hint'}, 'Ctrl+Enter 发送'),
+            (input.actions || []).map(action => h('button', {key: action.id, type: 'button', className: 'fork-gal-lease-input-action', disabled: pending,
+                onClick: () => void run(() => action.onSelect())}, action.label)),
+            h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || '发送')));
+}
+return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey};
 }
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createStageLeaseHud};

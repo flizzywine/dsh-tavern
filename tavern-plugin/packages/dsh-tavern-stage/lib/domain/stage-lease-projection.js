@@ -31,13 +31,14 @@ export function leaseLentFigures(castRows, libraryRows, names) {
 // A borrowed stage is a read-only presentation, never a director record or a cast update.
 // names: every name the lease shows (seats, actors, speakers); a name the card's cast does not know is lent from the library
 // (libraryRows(): leaseLibraryRows of the installed packs), shown as a stand-in (stage-stand-in.js) keyed by the name: its
-// figure and face, no voice of its own. → {characters, avatars (a face for each name that has a figure), lent:[{name, alias}], scene}.
+// figure and face, no voice of its own. → {characters, avatars (a face for each name that has a figure), lent:[{name, alias, color}], scene}.
 export async function projectStageLease({consumer, actors = [], names = [], libraryRows = async () => [], scene, openingScene = null, live2d = true, spine = true}) {
   const {presentation, allowedPackIds} = consumer
   const castRows = await presentation.figureRows()
   const wanted = [...new Set([...names, ...actors.map(actor => actor.name)].filter(name => typeof name === 'string' && name.trim()))].slice(0, LEASE_MAX_NAMES)
   const unknown = wanted.filter(name => figureResolution.resolveFigureName(castRows, {alias:name, name}).status === 'unknown')
-  const lent = unknown.length ? leaseLentFigures(castRows, await libraryRows(), unknown) : []
+  const library = unknown.length ? await libraryRows() : []
+  const lent = unknown.length ? leaseLentFigures(castRows, library, unknown) : []
   const roster = Object.fromEntries(lent.map(([name, ref]) => [standInKey(name), {figure:ref, standIn:name}]))
   const rows = lent.length ? await presentation.figureRows(roster) : castRows
   const lentAlias = new Map(lent.map(([name]) => [name, standInKey(name)]))
@@ -64,7 +65,9 @@ export async function projectStageLease({consumer, actors = [], names = [], libr
   // Check before presentation.scene can resolve anything, including an explicit plugin mapping.
   const permitted = selected?.background && allowedPackIds.includes(selected.background.packId) ? selected : null
   const projected = await presentation.scene({scene:permitted}, {snap:true, descriptors:true, performanceAllowed:false})
-  return {characters, avatars, lent:[...lentAlias].map(([name, alias]) => ({name, alias})), scene:projected}
+  // a lent figure's image colour, as a card's own character carries it (card-stage.js: imageColor, else autoColor)
+  const colorOf = ref => { const figure = library.find(row => figureRefKey(row.ref) === figureRefKey(ref))?.figure; return (figure?.imageColor ?? figure?.autoColor ?? '').toLowerCase() }
+  return {characters, avatars, lent:lent.map(([name, ref]) => ({name, alias:lentAlias.get(name), color:colorOf(ref)})), scene:projected}
 }
 
 // A card's own entries by the id its author gave them, as a card page finds them (card-page-assets.js): the first of the

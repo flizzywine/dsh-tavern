@@ -323,7 +323,9 @@ const stageClientPlugin = (() => {
                     if(host.stageLeases){
                         const leases=host.stageLeases,characters=options.sourceWidgets.characters;
                         const {leaseScene,leaseCursor}=createStageLeaseScene(options.sourceWidgets.figureResolution);
-                        const hud=createStageLeaseHud({React:options.React,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,placeholderFace:views.placeholderFace});
+                        // a game's own sound effect plays as the stage's SE (its volume, mute and the one-shot cap: sfx.cjs)
+                        const hud=createStageLeaseHud({React:options.React,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,placeholderFace:views.placeholderFace,
+                            playSound:url=>sfx.play(url,undefined,undefined,undefined,1,{trace:{reason:'lease'}})});
                         views.lease={subscribe:(sessionId,changed)=>leases.subscribe(sessionId,changed),get:sessionId=>leases.get(sessionId),
                             // emotions through the stage's one mood resolver (bubbleMood over the card's mood list); unknown: none
                             scene:(scene,{rows,config})=>leaseScene(scene,{rows,normalizeEmotion:raw=>characters.mood(raw,characters.moods(config))?.id}),
@@ -337,7 +339,7 @@ const stageClientPlugin = (() => {
                                 if(signal.aborted)return null;
                                 return getResourceOwner().prepare(result.value,authority,{signal});
                             },
-                            cursor:leaseCursor,Hud:hud.StageLeaseHud,borrows};
+                            cursor:leaseCursor,Hud:hud.StageLeaseHud,Input:hud.StageLeaseInput,inputKey:hud.leaseInputKey,borrows};
                     }
                     views.sessions=sessions=own(createStageSessions({views,navigation:options.navigation,clock:options.sceneServices?.foreground,window,document,startLifetime:startStageClientLifetime,textIndex}));
                     views.controller=own(createStageController({React:options.React,window,document,views,navigation:options.navigation,services:{...(options.controller || {dialogue:{},figures:{}}),ClipStatus:clipExport?.ClipStatus},legacy:options.controllerLegacy || {},options}));

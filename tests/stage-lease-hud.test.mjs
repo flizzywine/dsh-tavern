@@ -45,3 +45,44 @@ test('lease HUD renders the card hud inside the stage theme scope with read, dev
     assert.equal(avatars[2].textContent,'某')
   })
 })
+
+test('lease Seats draws a medallion per seat in the figure colour, with the card state and a pick for pickable seats',async()=>{
+  const picked=[]
+  const hud=props=>React.createElement(props.Seats,{layout:'arc',size:60,frame:{tint:'tint.png',base:'base.png',width:1.5,height:1.8},
+    decorate:seat=>seat.key===2?React.createElement('i',{className:'card-mark'},'狼'):null,onPick:key=>picked.push(key),
+    seats:[{key:1,name:'辉夜',number:1,speaking:true,tally:2},{key:2,name:'Emma',number:2,pickable:true,picked:true},{key:3,name:'某人',number:3,out:true,next:false}]})
+  const rows=[{name:'辉夜',face:{identity:'pack:kaguya',src:'kaguya.png'},color:'#d04060'},{name:'Emma'}]
+  await mount(stage(React.createElement(views.StageLeaseHud,{lease:{owner:'werewolf',hud,props:{}},rows,device:'desktop'})),async document=>{
+    const seats=[...document.querySelectorAll('.fork-gal-seat')]
+    assert.equal(seats.length,3)
+    assert.equal(seats[0].style.getPropertyValue('--seat-color'),'#d04060','the ring is the figure colour')
+    assert.equal(seats[1].style.getPropertyValue('--seat-color'),'var(--gal-ui-accent)','no figure: the skin accent')
+    assert.equal(seats[0].dataset.state,'speaking')
+    assert.equal(seats[0].querySelectorAll('.fork-gal-seat-tally i').length,2)
+    assert.match(seats[0].querySelector('.fork-gal-seat-flag').textContent,/发言中/)
+    assert.equal(seats[2].dataset.state,'out')
+    assert.ok(seats[1].querySelector('.card-mark'),'the card decorates its seat')
+    assert.equal(seats[0].querySelector('.fork-gal-seat-tint').style.getPropertyValue('--seat-tint'),'url("tint.png")')
+    assert.equal(seats[0].querySelector('button'),null,'a seat that is neither pickable nor clickable is no button')
+    const button=seats[1].querySelector('button')
+    assert.equal(button.getAttribute('aria-pressed'),'true')
+    await act(async()=>button.click())
+    assert.deepEqual(picked,[2])
+  })
+})
+
+test('lease input seeds its draft from the card, sends it with Ctrl+Enter or the button and runs the card actions',async()=>{
+  const sent=[],acted=[]
+  const input={key:'vote:1',value:'本轮我投票给 3号 Emma',placeholder:'写点什么',submitLabel:'投出',onSubmit:text=>{sent.push(text)},actions:[{id:'abstain',label:'弃票',onSelect:()=>acted.push('abstain')}]}
+  await mount(React.createElement(views.StageLeaseInput,{input}),async document=>{
+    const field=document.querySelector('.fork-gal-lease-input-field')
+    assert.equal(field.value,'本轮我投票给 3号 Emma')
+    const buttons=[...document.querySelectorAll('.fork-gal-lease-input-row button')]
+    assert.deepEqual(buttons.map(b=>b.textContent),['弃票','投出'])
+    await act(async()=>buttons[1].click())
+    assert.deepEqual(sent,['本轮我投票给 3号 Emma'])
+    await act(async()=>buttons[0].click())
+    assert.deepEqual(acted,['abstain'])
+  })
+  assert.notEqual(views.leaseInputKey(input),views.leaseInputKey({...input,value:'本轮我弃票'}),'a new value is a new draft')
+})

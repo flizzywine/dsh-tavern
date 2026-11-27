@@ -34,7 +34,7 @@ const LIB = '33333333-3333-4333-8333-333333333333', COPY = '44444444-4444-4444-8
 const figure = (id, name, extra = {}) => ({id, name, aliases:[], enabled:true, outfits:[], ...extra})
 const pack = (id, figures, extra = {}) => ({manifest:{id, name:id, assets:[], figures:figures.map(row => row.id)}, figures:Object.fromEntries(figures.map(row => [row.id, row])), ...extra})
 const library = [
-  pack(LIB, [figure('lib-mami', '巴麻美', {aliases:['麻美']}), figure('lib-madoka', '鹿目圆'), figure('lib-twin-a', '双生')]),
+  pack(LIB, [figure('lib-mami', '巴麻美', {aliases:['麻美'], imageColor:'#ECC665'}), figure('lib-madoka', '鹿目圆'), figure('lib-twin-a', '双生')]),
   // a card's own pack holding a copy of 鹿目圆 (sourceRefs name the source) and a second 双生 of its own
   pack(COPY, [figure('copy-madoka', '鹿目圆', {extensions:{dsh_tavern:{copiedFrom:{packId:LIB, figureId:'lib-madoka'}}}}), figure('copy-twin', '双生')]),
   pack(AUTO, [figure('auto-hachiman', '比企谷八幡')], {automatic:true}),
@@ -57,7 +57,7 @@ test('a lent name stands in with its library figure and face, keyed by the name'
   own.presentation.figureRows = async extra => { if (extra) roster.push(extra); return rows }
   const result = await projectStageLease({consumer:own, actors:[{name:'巴麻美', emotion:'开心'}, {name:'路人'}], names:['巴麻美', '路人', '星野'], libraryRows:async () => leaseLibraryRows(library)})
   const alias = standInKey('巴麻美')
-  assert.deepEqual(result.lent, [{name:'巴麻美', alias}])
+  assert.deepEqual(result.lent, [{name:'巴麻美', alias, color:'#ecc665'}], 'the lent figure carries its image colour')
   assert.deepEqual(roster[0], {[alias]:{figure:{packId:LIB, figureId:'lib-mami'}, standIn:'巴麻美'}})
   assert.deepEqual(result.characters.map(row => row.alias), [alias], 'an unknown name with no library figure stands nowhere')
   assert.deepEqual(own.calls[0].options.actor, {figure:{packId:LIB, figureId:'lib-mami'}, standIn:'巴麻美'})

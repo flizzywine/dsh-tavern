@@ -39,3 +39,14 @@ test('hudNames lists seats for the HUD in the card order without adding stage ac
  assert.deepEqual(scene.actors.map(actor=>actor.alias),['a-2b9','a-1k7'],'hudNames never stands on the stage')
  assert.deepEqual(lease({lines:[{id:'L1',text:'x'}]}).hudNames,[])
 })
+
+test('lines carry their tag, and the scene its choices (with onChoice) and the player input',()=>{
+ const onChoice=()=>{},input={key:'k',onSubmit:()=>{}}
+ const scene=lease({lines:[{id:'L1',speaker:'辉夜',text:'x',tag:' 狼队密谈 '},{id:'L2',text:'旁白'}],choices:[{id:'go',label:'继续'},{id:'',label:'x'},{id:'n'}],onChoice,input})
+ assert.deepEqual(scene.pages.map(page=>page.tag),['狼队密谈',undefined])
+ assert.deepEqual(scene.choices,[{id:'go',label:'继续'}],'a choice needs an id and a label')
+ assert.equal(scene.onChoice,onChoice)
+ assert.equal(scene.input,input)
+ const none=lease({lines:[{id:'L1',text:'x'}],choices:[{id:'go',label:'继续'}],input:{key:'k'}})
+ assert.deepEqual([none.choices,none.onChoice,none.input],[[],null,null],'no handler: no choices and no input')
+})

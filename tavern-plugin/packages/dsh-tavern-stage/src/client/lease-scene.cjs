@@ -13,6 +13,10 @@ function leaseActorKey(rows, name) {
 // scene: {actors:[{name, emotion?, focus?}] (at most 4 kept, left to right), lines:[{id, speaker?, text, emotion?}]}.
 // hudNames?: [name] - seats the HUD shows (avatar and name) before they speak; display only, never stands on the stage.
 // A line without a speaker is narration; a line whose speaker does not resolve keeps its text with no voice.
+// lines[].tag?: a short label the name plate and the log show beside the speaker (e.g. 「狼队密谈」「遗言」).
+// choices?: [{id, label}] with onChoice(id) - the skin's choice rows once the last line is read (a vote, a target).
+// input?: {key, value?, placeholder?, submitLabel?, onSubmit(text), actions?: [{id, label, onSelect()}]} - the text box
+// becomes the player's own line once the last line is read; value seeds the draft, and a new key or value replaces it.
 function leaseScene(scene, {rows, normalizeEmotion}) {
     if (!scene) return null;
     const emotionOf = raw => raw == null || raw === '' ? undefined : normalizeEmotion(raw);
@@ -33,12 +37,14 @@ function leaseScene(scene, {rows, normalizeEmotion}) {
             const alias = leaseActorKey(rows, line.speaker);
             voice = alias ? {alias, name:line.speaker, mood:emotion, text:line.text, lineIdentity} : null;
         }
-        return {lineId:line.id, voice, text:line.text, emotion};
+        return {lineId:line.id, voice, text:line.text, emotion, tag:typeof line.tag === 'string' && line.tag.trim() ? line.tag.trim() : undefined};
     });
     const standing = focusAlias ?? pages.at(-1)?.voice?.alias ?? null;
     // The HUD's names: the card's seat list (hudNames) in its order, then the actors and speakers not already listed.
     const hudNames = [...new Set([...(scene.hudNames || []), ...(scene.actors || []).map(actor => actor.name), ...(scene.lines || []).map(line => line.speaker)].filter(Boolean))];
-    return {actors, pages, standing, hudNames};
+    const choices = typeof scene.onChoice === 'function' ? (scene.choices || []).filter(choice => choice && choice.id != null && String(choice.id) !== '' && choice.label).map(choice => ({id:String(choice.id), label:String(choice.label)})) : [];
+    const input = scene.input && typeof scene.input.onSubmit === 'function' ? scene.input : null;
+    return {actors, pages, standing, hudNames, choices, onChoice:choices.length ? scene.onChoice : null, input};
 }
 // prevCursorId: the id of the last line read. Returns the index of the first unread line; 0 when there is no cursor or
 // its line has disappeared (the reading starts again from the first line). Appended lines are read after the cursor.
