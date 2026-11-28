@@ -7,6 +7,8 @@ import { promptSection } from '../domain/prompt-section.js'
 import { lastRoundVariableChanges } from '../domain/foreground-variable-changes.js'
 import { synchronizeTemplateHistory } from '../domain/template-history.js'
 import { isWritingHostReminder } from '../domain/writing-system-reminders.js'
+import { isTimeContextMessage } from '../domain/message-source.js'
+import { isPlayMode } from '../domain/play-request-policy.js'
 
 // Appended once at the start of a reply, so it joins the history after the cached prefix.
 export function appendVariableChanges({ chat, payload, decision }) {
@@ -66,12 +68,20 @@ export function registerRequestHooks({
   // overflow compaction both see the normalized code.
   ctx.on('agent/request-error', normalizeProviderOverflow, { prepend: true })
 
-  // Native Skill hooks can append catalog messages after the Tavern decision.
+  // Native clock and Skill hooks can append messages after the Tavern decision.
+  // Filter the clock before DSH commits the step to the session history.
   ctx.on('agent/pre-step', async function (payload, next) {
     const decision = await next()
+    if (decision.kind !== 'enter') return decision
     const sessionId = payload.agent?.session?.id
-    if (decision.kind !== 'enter' || !foregroundStrategies.pureWritingTurn?.(sessionId)) return decision
-    return { ...decision, messages: decision.messages.filter(message => !isWritingHostReminder(message)) }
+    const pureWriting = foregroundStrategies.pureWritingTurn?.(sessionId)
+    const chat = decision.messages.some(isTimeContextMessage)
+      ? await chatForSession(backgroundAgentRunner.requestContext?.(sessionId)?.parentSessionId || sessionId)
+      : undefined
+    const omitClock = chat && isPlayMode(chat.mode || 'story')
+    if (!pureWriting && !omitClock) return decision
+    return { ...decision, messages: decision.messages.filter(message =>
+      !(omitClock && isTimeContextMessage(message)) && !(pureWriting && isWritingHostReminder(message))) }
   }, { prepend: true })
 
   const prepareStep = async function (payload, next) {

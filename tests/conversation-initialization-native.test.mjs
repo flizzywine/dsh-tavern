@@ -18,6 +18,42 @@ import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
 
+test('the native clock cannot append a timestamp during play', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
+  const clock = await import(new URL('../../dsh-time-context/lib/index.js', bootUrl))
+  await h.ctx.plugin(clock, { refreshIntervalMs: 0 }).await()
+  const chat = await h.open().start(h.input)
+  let mode = chat.mode
+  registerRequestHooks({
+    ctx: h.ctx, chatForSession: async () => ({ ...chat, mode }),
+    foregroundStrategies: { prepareStep: ({ decision }) => decision },
+    backgroundAgentRunner: { owns: () => false }, sessionStore: h.ctx.sessions,
+    cardMemory: { appendRecall: ({ decision }) => decision }, requestCoordinates: new Map(),
+    requestIdForMessages: () => '', tavernRetryLimiter: { handle() {} }
+  })
+
+  const hasClockMessage = request => request.messages.some(message => message.source?.kind === 'time-context')
+  for (const playMode of ['story', 'script']) {
+    mode = playMode
+    const input = { id: `${mode}-clock-input`, role: 'user', source: { kind: 'user' },
+      content: [{ type: 'text', text: '<tp>5 月 3 日</tp>' }] }
+    h.target.agent.followup(input)
+    await h.target.agent.whenIdle()
+    const request = h.requests.at(-1)
+    assert.ok(request.messages.some(message => message.id === input.id && message.content[0].text === input.content[0].text))
+    assert.equal(hasClockMessage(request), false)
+  }
+  assert.equal(h.requests.length, 2)
+  assert.ok(!sessionEvents(h.target.session).some(event => event.type === 'user/message' && event.data.source?.kind === 'time-context'))
+
+  mode = 'card'
+  await h.continueInPlace()
+  assert.equal(h.requests.length, 3)
+  assert.equal(hasClockMessage(h.requests[2]), true)
+})
+
 test('a script bound after opening reaches the next native request and preserves earlier floors', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false })
   t.after(() => h.dispose())

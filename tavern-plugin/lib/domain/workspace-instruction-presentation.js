@@ -1,5 +1,5 @@
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
-import { isPluginSource, sourceProducerName, isSystemPromptSource } from './message-source.js'
+import { isPluginSource, sourceProducerName, isSystemPromptSource, isTimeContextMessage } from './message-source.js'
 import reminders from './system-reminders.cjs'
 
 const { tavernIsSkillReminder, tavernIsRuntimeReminder, tavernStripSystemReminders } = reminders
@@ -25,7 +25,6 @@ const blockedUserKinds = new Set([
   'agent-instructions',
   'user-approval',
   'model-selection',
-  'time-context',
   'working-directory',
   'plan-mode',
   'repeat-tool-reminder',
@@ -65,7 +64,7 @@ function isBlockedHostMessage(message) {
   const source = message?.source
   if (!source || typeof source !== 'object') return false
   if (message.role === 'user') {
-    return blockedUserKinds.has(source.kind) ||
+    return isTimeContextMessage(message) || blockedUserKinds.has(source.kind) ||
       (isPluginSource(source) && blockedUserPlugins.has(sourceProducerName(source)))
   }
   if (message.role === 'developer') {
