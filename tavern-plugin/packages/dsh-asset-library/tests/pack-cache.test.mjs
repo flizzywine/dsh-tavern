@@ -4,7 +4,7 @@ import path from 'node:path'
 import os from 'node:os'
 import {randomUUID} from 'node:crypto'
 import {channel} from 'node:diagnostics_channel'
-import { mkdtemp, rm, readFile, writeFile, lstat, utimes } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile, lstat, utimes, cp } from 'node:fs/promises'
 import { createAssetPackService } from '../src/pack-v2/service.js'
 import { sealPack, jsonBytes } from '../src/pack-v2/validation.js'
 import { isMetadataEdit } from '../src/pack-v2/metadata-edit.js'
@@ -331,4 +331,28 @@ test('readers that miss the metadata cache together read the pack once', async t
   t.after(async () => { channel('dsh.asset.read').unsubscribe(listen); await cold.dispose() })
   await Promise.all([cold.listPacks(), cold.listPacks(), cold.getPackSnapshot({packId:PACK_ID}), cold.listVoiceCatalogue()])
   assert.deepEqual(manifests, [PACK_ID])
+})
+
+// A whole-library walk (listPacks, the voice catalogue, a game lease's lent names, the CG gallery's prune) over a library
+// larger than the old 32 MB cache read every pack cold each time (11-29: 85 packs, 舞台素材 waited 30 s behind the walks).
+test('whole-library walks over a library larger than 32 MB of metadata read each pack once', async t => {
+  const f = await fixture(t)
+  await f.service.dispose()
+  // stored packs as installed (ingress already validated them): copies of the fixture under new ids, each ~4 MB of metadata
+  const manifest = JSON.parse(await readFile(path.join(f.assetRoot, 'packs', PACK_ID, 'manifest.json'), 'utf8')), ids = []
+  for (let i = 0; i < 10; i++) {
+    const id = randomUUID(); ids.push(id)
+    await cp(path.join(f.assetRoot, 'packs', PACK_ID), path.join(f.assetRoot, 'packs', id), {recursive:true})
+    await writeFile(path.join(f.assetRoot, 'packs', id, 'manifest.json'), JSON.stringify({...manifest, id, description:String(i).repeat(4 * 1024 ** 2)}))
+    await cp(path.join(f.assetRoot, 'local', PACK_ID + '.json'), path.join(f.assetRoot, 'local', id + '.json'))
+  }
+  const service = createAssetPackService({assetRoot:f.assetRoot}), manifests = []
+  const listen = event => { if (event.name === 'pack.read.manifest') manifests.push(event.packId) }
+  channel('dsh.asset.read').subscribe(listen)
+  t.after(async () => { channel('dsh.asset.read').unsubscribe(listen); await service.dispose() })
+  assert.equal((await service.listPacks()).length, 11)
+  assert.equal(manifests.length, 11)
+  manifests.length = 0
+  await service.listPacks(); await service.listVoiceCatalogue(); await service.listPackSummaries()
+  assert.deepEqual(manifests, [], 'a second walk is served from the cache')
 })
