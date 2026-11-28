@@ -1,3 +1,5 @@
+import { promptSection } from './prompt-section.js'
+
 function scriptName(title) {
   return '《' + (title || '未命名剧本') + '》'
 }
@@ -11,8 +13,10 @@ export function scriptExcerptText({ title, totalChunks, chunks, query }) {
   const name = scriptName(title)
   const introduction = query ? `在${name}中找到了「${query}」。下面是${range}的原文。`
     : `下面是${name}${range}的原文。`
-  const excerpt = chunks.length === 1 ? chunks[0].text
-    : chunks.map(chunk => `第 ${chunk.number} 块\n${chunk.text}`).join('\n\n')
+  const excerpt = chunks.map(chunk => {
+    const text = promptSection('script_excerpt', chunk.text)
+    return chunks.length === 1 ? text : `第 ${chunk.number} 块\n${text}`
+  }).join('\n\n')
   return `${introduction}全本共 ${totalChunks} 块。\n\n${excerpt}`
 }
 

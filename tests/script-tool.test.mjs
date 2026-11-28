@@ -18,10 +18,10 @@ test('reading a script presents numbered excerpts as prose while keeping structu
   }
 
   const single = await read({ limit: 1 })
-  assert.equal(single.text, '下面是《夜雨》第 2 块的原文。全本共 3 块。\n\n雨落下来。\n\n她关了窗。')
+  assert.equal(single.text, '下面是《夜雨》第 2 块的原文。全本共 3 块。\n\n<script_excerpt>\n雨落下来。\n\n她关了窗。\n</script_excerpt>')
   assert.equal(single.result.chunks[0].id, 'chunk-1')
   assert.equal((await read({ offset: 2, limit: 2 })).text,
-    '下面是《夜雨》第 2 至第 3 块的原文。全本共 3 块。\n\n第 2 块\n雨落下来。\n\n她关了窗。\n\n第 3 块\n灯亮了。')
+    '下面是《夜雨》第 2 至第 3 块的原文。全本共 3 块。\n\n第 2 块\n<script_excerpt>\n雨落下来。\n\n她关了窗。\n</script_excerpt>\n\n第 3 块\n<script_excerpt>\n灯亮了。\n</script_excerpt>')
   assert.match((await read({ query: '灯' })).text, /^在《夜雨》中找到了「灯」。下面是第 2 至第 3 块的原文。/)
   assert.equal((await read({ query: '门铃' })).text, '在《夜雨》第 1 至第 3 块中没有找到「门铃」。')
   chat.mode = 'card'
