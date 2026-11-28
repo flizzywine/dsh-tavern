@@ -14,7 +14,7 @@ function worldBookForClient(record, options) {
 // World books, presets, skills, scripts, regex and guide libraries.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
 export function createResourceHandlers(deps) {
-  const { agentRegistry, bindScript, chatForSession, chatHeaderForSession, ctx, dataRoot, deletePreset,
+  const { agentRegistry, bindScript, boundScriptActivation, chatForSession, chatHeaderForSession, ctx, dataRoot, deletePreset,
     deleteResource, deleteScript, exportSettingsBundle, fileResources, groupOfMode, guideLibrary,
     importPreset, importScript, importSettingsBundle, importSource, listTavernResources, presetLibrary,
     previewPreset, readScript, readTavernSettings, renameResource, resourceGraph, runtimePresets,
@@ -279,6 +279,9 @@ export function createResourceHandlers(deps) {
     },
     async browseScript(args) {
       return await scriptNavigation.browse(args?.sessionId, args?.position)
+    },
+    async joinBoundScript(args) {
+      return await boundScriptActivation.join(args?.sessionId, args || {})
     },
     async setScriptChunkSize(args) {
       return await scriptNavigation.setChunkSize(args?.sessionId, args || {})

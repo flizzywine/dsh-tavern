@@ -12,8 +12,44 @@ import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { projectVirtualWorldbookPrefix } from '../tavern-plugin/lib/domain/worldbook-virtual-state.js'
+import { createBoundScriptActivation } from '../tavern-plugin/lib/domain/bound-script-activation.js'
+import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
+import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
+
+test('a script bound after opening reaches the next native request and preserves earlier floors', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false })
+  t.after(() => h.dispose())
+  const original = await h.open().start(h.input)
+  const readChat = () => h.persistence.read(original.id)
+  const { updateHeader } = createChatWrites({ persistence: h.persistence, isDeleted: () => false,
+    candidatesChanged() {}, syncSummary() {}, publish() {}, syncTemplates() {}, queueCompaction() {} })
+  let script
+  const activation = createBoundScriptActivation({ readHeader: readChat, updateHeader,
+    readScript: async () => script, readCard: async () => ({ script_start: 1 }), readSettings: async () => ({ scriptChunkSize: 750 }),
+    scripts: createScriptContinuity(), isBusy: () => false })
+  const ctx = { on(name, listener, options) {
+    if (name === 'system-prompt/assemble') return h.ctx.on(name, listener, options)
+  } }
+  registerTurnLifecycleHooks({ ctx, backgroundAgentRunner: { owns: () => false }, hookChatForSession: readChat,
+    followScriptBinding: activation.follow, foregroundHandoff: { awaitOpening: async () => {} },
+    foregroundStrategies: { assembleSystemPrompt: async (assembly, { chat }) => ({ ...assembly,
+      sections: [...assembly.sections, { owner: 'dsh-tavern', name: 'tavern:test-mode', text: 'Mode: ' + chat.mode }] }) },
+    readChatCard: async () => ({}), turnOrchestrator: { modeFor: async () => (await readChat()).mode },
+    ensureNativeSystemPrefix: async () => {}, publishResourceWorkspace: async () => null, runtimePrompt: () => '', sessionStore: h.ctx.sessions,
+    nativeWorldBookTemplateContext: async () => null })
+
+  await h.continueInPlace()
+  assert.match(h.requests[0].system, /Mode: story/)
+  script = { title: '路线', chunks: [{ id: 'first', text: '第一幕', order: 0 }, { id: 'second', text: '第二幕', order: 1 }] }
+  await h.continueInPlace()
+  assert.match(h.requests[1].system, /Mode: script/)
+  const attached = await readChat()
+  assert.deepEqual(attached.messages, original.messages)
+  assert.equal(attached.scriptState.sourceOffset, script.chunks[0].text.length)
+  assert.equal(attached.scriptState.chunkSize, 750)
+})
 
 test('原地切换开场可从保存中恢复，第一条模型请求只看到最终选择', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {

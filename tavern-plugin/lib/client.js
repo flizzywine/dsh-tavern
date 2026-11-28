@@ -67672,6 +67672,37 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 			  return copy
 			}
 
+			function BoundScriptJoin({ sessionId, cardPath, busy }) {
+			    const h = React.createElement;
+			    const [script, setScript] = React.useState(null);
+			    const [saving, setSaving] = React.useState(false);
+			    const [error, setError] = React.useState("");
+			    React.useEffect(() => {
+			        let revision = 0;
+			        async function refresh() {
+			            const request = ++revision;
+			            const result = await rpc("getScriptInfo", { path: cardPath }, sessionId).catch(() => null);
+			            if (request === revision) setScript(result?.script?.path ? result.script : null);
+			        }
+			        function onData(event) { if (tavernDataChangeAffects(event, ["scripts", "cards"])) refresh(); }
+			        refresh();
+			        window.addEventListener("dsh-tavern-data-changed", onData);
+			        return () => { revision++; window.removeEventListener("dsh-tavern-data-changed", onData); };
+			    }, [sessionId, cardPath]);
+			    async function join() {
+			        setSaving(true); setError("");
+			        try {
+			            await rpc("joinBoundScript", { cardPath, scriptPath: script.path }, sessionId);
+			            liveTavernView.invalidate(sessionId);
+			        } catch (err) { setError(String(err.message || err)); }
+			        finally { setSaving(false); }
+			    }
+			    if (!script) return null;
+			    return h("section", { className: "dsh-tavern-status-section dsh-script-nav", "aria-label": "接入剧本" },
+			        h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || saving, onClick: join }, saving ? "接入中…" : "本局使用剧本"),
+			        error ? h("p", { role: "alert" }, error) : null);
+			}
+
 			function ScriptNavigation(props) {
 			    const h = React.createElement;
 			    const [page, setPage] = React.useState(null);
@@ -68049,6 +68080,8 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 		            TAVERN_PLAY_FEATURES.postureSummary && view.posture ? section("now", "此刻", null, h("p", { className: "fork-status-now" }, view.posture)) : null,
 
 		            view.mode === "script" && view.scriptProgress ? h(ScriptNavigation, { sessionId: p.props.sessionId, cursor: view.scriptProgress.cursor, total: view.scriptProgress.totalChunks, chunkSize: view.scriptProgress.chunkSize,
+		                    busy: running || view.activity?.busy || view.regenInProgress }) : null,
+		            view.mode === "story" && view.requestMode !== "sillytavern" && view.card.path ? h(BoundScriptJoin, { key: p.props.sessionId + ":" + view.card.path, sessionId: p.props.sessionId, cardPath: view.card.path,
 		                    busy: running || view.activity?.busy || view.regenInProgress }) : null,
 
 		            section("guide", "Guide", h("span", { className: "fork-status-count", title: "Guide 会注入之后的正文、候选与变量结算" }, guides.length ? String(guides.length) : ""),

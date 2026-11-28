@@ -76,6 +76,7 @@ export function registerTurnLifecycleHooks({
   contentText,
   ctx,
   ensureNativeSystemPrefix,
+  followScriptBinding,
   foregroundHandoff,
   foregroundStrategies,
   flushQueuedBodyEdits,
@@ -231,11 +232,16 @@ export function registerTurnLifecycleHooks({
     // DSH assembles the system prompt before agent/pre-step. The first request freezes the
     // variable directory into it, so the opening's MVU variables must be saved before that.
     if (variableDirectoryOpen(agent.session)) await timed('opening', () => foregroundHandoff.awaitOpening(agent.session.id))
-    const chat = await hookChatForSession(agent.session.id)
+    let chat = await hookChatForSession(agent.session.id)
     await timed('sync', async () => {
       if (chat) await synchronizeTemplateHistory(agent.session, chat, session => sessionStore.flush(session))
       if (chat) await synchronizeBodyEdits(agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits)
     })
+    // Before the first request, so its tools, frame and settlement all use the same mode.
+    if (context.signal && agent.phase?.kind === 'running') {
+      const activated = await followScriptBinding?.(chat, Number(agent.phase.turn))
+      if (activated) chat = { ...chat, ...activated }
+    }
     const mode = chat && chat.requestMode !== 'sillytavern' ? await turnOrchestrator.modeFor(agent.session.id) : ''
     if (chat && chat.requestMode !== 'sillytavern' && ['story', 'script', 'card'].includes(mode)) {
       await timed('prefix', () => ensureNativeSystemPrefix(agent.session, chat))

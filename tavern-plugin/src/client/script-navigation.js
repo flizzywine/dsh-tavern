@@ -1,3 +1,34 @@
+function BoundScriptJoin({ sessionId, cardPath, busy }) {
+    const h = React.createElement;
+    const [script, setScript] = React.useState(null);
+    const [saving, setSaving] = React.useState(false);
+    const [error, setError] = React.useState("");
+    React.useEffect(() => {
+        let revision = 0;
+        async function refresh() {
+            const request = ++revision;
+            const result = await rpc("getScriptInfo", { path: cardPath }, sessionId).catch(() => null);
+            if (request === revision) setScript(result?.script?.path ? result.script : null);
+        }
+        function onData(event) { if (tavernDataChangeAffects(event, ["scripts", "cards"])) refresh(); }
+        refresh();
+        window.addEventListener("dsh-tavern-data-changed", onData);
+        return () => { revision++; window.removeEventListener("dsh-tavern-data-changed", onData); };
+    }, [sessionId, cardPath]);
+    async function join() {
+        setSaving(true); setError("");
+        try {
+            await rpc("joinBoundScript", { cardPath, scriptPath: script.path }, sessionId);
+            liveTavernView.invalidate(sessionId);
+        } catch (err) { setError(String(err.message || err)); }
+        finally { setSaving(false); }
+    }
+    if (!script) return null;
+    return h("section", { className: "dsh-tavern-status-section dsh-script-nav", "aria-label": "接入剧本" },
+        h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || saving, onClick: join }, saving ? "接入中…" : "本局使用剧本"),
+        error ? h("p", { role: "alert" }, error) : null);
+}
+
 function ScriptNavigation(props) {
     const h = React.createElement;
     const [page, setPage] = React.useState(null);

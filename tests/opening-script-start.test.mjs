@@ -5,6 +5,7 @@ import vm from 'node:vm'
 import { createOpeningPreparation } from '../tavern-plugin/lib/domain/opening-preparation.js'
 import { parseOpeningCommand } from '../tavern-plugin/lib/domain/opening-command.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
+import { createBoundScriptActivation } from '../tavern-plugin/lib/domain/bound-script-activation.js'
 import { initializationFixture } from './fixtures/conversation-initialization.mjs'
 
 async function fixture(scriptStart) {
@@ -34,6 +35,38 @@ test('omitted starts retain upstream prose alignment and explicit starts overrid
   explicit.h.card.script_start = 2
   const selected = await explicit.h.make().start({ ...explicit.h.input, preparation: explicit.preparation })
   assert.equal(selected.scriptState.sourceOffset, 0)
+})
+
+test('opening explicitly choosing free story saves that choice for later bindings', async () => {
+  const explicit = await fixture({ mode: 'story' })
+  const story = await explicit.h.make().start({ ...explicit.h.input, preparation: explicit.preparation })
+  assert.equal(story.mode, 'story')
+  assert.equal(story.scriptOptOut, true)
+
+  const unbound = await fixture()
+  unbound.h.state.script = undefined
+  const unboundStory = await unbound.h.make().start({ ...unbound.h.input, preparation: unbound.preparation })
+  assert.equal(unboundStory.mode, 'story')
+  assert.equal(unboundStory.scriptOptOut, false)
+})
+
+test('legacy opening forms retain free story until the player joins the bound script', async () => {
+  const script = { path: 'materials/Routes.txt', chunks: [{ id: 'first', order: 0, text: 'Opening.' }] }
+  let chat = { id: 'chat', sessionId: 'session', cardPath: 'cards/card.json', mode: 'story', openingPrepared: true }
+  let busy = true
+  const activation = createBoundScriptActivation({ readHeader: async () => chat,
+    updateHeader: async (_id, _fields, mutate) => { chat = await mutate(chat); return chat },
+    readScript: async () => script, readCard: async () => ({}), readSettings: async () => ({}),
+    scripts: createScriptContinuity(), isBusy: () => busy })
+  assert.equal(await activation.follow(chat, 2), null)
+  const input = { cardPath: chat.cardPath, scriptPath: script.path }
+  await assert.rejects(activation.join(chat.sessionId, { ...input, scriptPath: 'materials/Other.txt' }), /剧本已变化/)
+  await assert.rejects(activation.join(chat.sessionId, input), /等本轮结束/)
+  assert.equal(chat.mode, 'story')
+  busy = false
+  assert.deepEqual(await activation.join(chat.sessionId, input), { mode: 'script' })
+  assert.equal(chat.mode, 'script')
+  assert.equal(chat.scriptState.sourceOffset, 0)
 })
 
 test('opening submissions project dialogue through the shared parser without leaking stage protocol', () => {

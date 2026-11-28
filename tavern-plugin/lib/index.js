@@ -106,6 +106,7 @@ import { createRequestPerformance } from './domain/request-performance.js'
 import { createFrameStorage } from './domain/frame-storage.js'
 import { createScriptReader } from './domain/script-reader.js'
 import { createScriptNavigation } from './domain/script-navigation.js'
+import { createBoundScriptActivation } from './domain/bound-script-activation.js'
 import { createSessionInventory } from './domain/session-inventory.js'
 import { createSessionViewSync } from './domain/session-view-sync.js'
 import { createCharacterDesignPublisher } from './domain/character-design-worldbook.js'
@@ -3074,6 +3075,12 @@ export async function apply(ctx) {
       || agentRegistry.get(chat.sessionId)?.phase?.kind === 'running'
       || autoCompaction?.blocked(chat)
   })
+  const boundScriptActivation = createBoundScriptActivation({
+    readHeader: chatHeaderForSession, updateHeader: updateChatHeader, readScript, readCard: readChatCard,
+    readSettings: readTavernSettings, scripts: scriptContinuity,
+    isBusy: chat => chat.regenInProgress || chat.settleStatus === 'running'
+      || agentRegistry.get(chat.sessionId)?.phase?.kind === 'running'
+  })
   async function listTavernSessions() {
     return await conversationRegistry.list()
   }
@@ -3772,7 +3779,7 @@ export async function apply(ctx) {
       runtimePresets, startChat, switchSessionOpening: conversationInitialization.switchOpening, str,
     }),
     createResourceHandlers({
-      agentRegistry, bindScript, chatForSession, chatHeaderForSession, ctx, dataRoot, deletePreset, deleteResource,
+      agentRegistry, bindScript, boundScriptActivation, chatForSession, chatHeaderForSession, ctx, dataRoot, deletePreset, deleteResource,
       deleteScript, exportSettingsBundle, fileResources, groupOfMode, guideLibrary, importPreset, importScript,
       importSettingsBundle, importSource, listTavernResources, presetLibrary, previewPreset, readScript,
       readTavernSettings, renameResource, resourceGraph, runtimePresets, scriptContinuity, scriptNavigation, scriptOrganization, sessionActivity,
@@ -4216,6 +4223,7 @@ export async function apply(ctx) {
   })
   registerTurnLifecycleHooks({
     pluginBodyGeneration,
+    followScriptBinding: boundScriptActivation.follow,
     turnStarted: (sessionId, turn) => storyEvents.emit('turn-started', { sessionId, turn }),
     flushQueuedBodyEdits: sessionId => bodyEditor.flushQueued(sessionId),
     autoChoices,
