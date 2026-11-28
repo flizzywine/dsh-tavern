@@ -11,6 +11,14 @@ import { migrateReadingVoices } from './reading-voice-migration.js'
 import { cgPlaybackAvailable } from './scene-cg.js'
 export { assetVoiceBinding } from '../../../lib/domain/figure-voice.js'
 
+// A session's speech warms its cast again when the chat is used after this long without (the player is back).
+const CAST_REWARM_MS = 5 * 60 * 1000
+// The story text whose names order the cast's warms (likelyCastOrder): the latest messages, oldest first.
+const RECENT_MESSAGES = 20
+const messageText = message => typeof message.content === 'string' ? message.content
+  : Array.isArray(message.content) ? message.content.map(part => typeof part?.text === 'string' ? part.text : '').join('\n') : ''
+const recentStoryText = messages => messages.slice(-RECENT_MESSAGES).map(messageText).join('\n')
+
 // The authenticated Tavern carrier owns sessions; pack services own bytes and leases.
 export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvalidate = () => {},
   getBinding = (_ref, voice, options) => assetVoiceBinding(ctx.get('tts'), voice, options)}) {
@@ -85,7 +93,7 @@ export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvali
     // write never fails the director that asked.
     if (epoch !== generation || owner !== service()) return snapshot(cardPath, {extraPackIds})
     const values = cardEngineSettings(settings.values, extension)
-    return {raw, cardRevision:cardAssetWorkspaceRevision(workspace), snapshots, globalEnabledPackIds, assetStatus,
+    return {raw, cardRevision:cardAssetWorkspaceRevision(workspace), snapshots, boundPackIds:extension.assetBindings.boundPackIds, globalEnabledPackIds, assetStatus,
       engine:{...values, widgetsEnabled:values.dimensions.widgets},
       current:() => !disposed && epoch === generation && owner === service() && settings.revision === engineSettings.read().revision}
   }
@@ -113,11 +121,17 @@ export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvali
         }
         onInvalidate(chat.cardPath,event)
       }})
-      const speech = createAssetPackSpeech({getLibrary:service,presentation, getEngine:() => engineSettings.read().values, getTts, getBinding, scope:'dsh-browser'})
+      const speech = createAssetPackSpeech({getLibrary:service,presentation, getEngine:() => engineSettings.read().values, getTts, getBinding, scope:'dsh-browser', recentText:() => entry?.recentText || ''})
       entry = {cardPath:chat.cardPath, revision, origin, presentation, speech}
       consumers.set(id, entry)
+    } else if (Date.now() - entry.seenAt >= CAST_REWARM_MS) {
+      // Back after a pause (the stage or chat opened again): the cast is warmed once more, in its new likely order, and a
+      // local worker takes it as the moment to recover its speed before the first line.
+      queueMicrotask(() => void entry.speech?.prewarmCast({again:true}))
     }
-    if (!entry.speech) entry.speech = createAssetPackSpeech({getLibrary:service,presentation:entry.presentation,getEngine:() => engineSettings.read().values,getTts,getBinding,scope:'dsh-browser'})
+    entry.seenAt = Date.now()
+    entry.recentText = recentStoryText(chat.messages)
+    if (!entry.speech) { const current = entry; entry.speech = createAssetPackSpeech({getLibrary:service,presentation:entry.presentation,getEngine:() => engineSettings.read().values,getTts,getBinding,scope:'dsh-browser',recentText:() => current.recentText || ''}) }
     entry.allowedPackIds = [...new Set([...entry.presentation.extension.assetBindings.boundPackIds,
       ...(ctx.get('assetPackSettings')?.read().values.globalEnabledPackIds || [])])]
     return entry
