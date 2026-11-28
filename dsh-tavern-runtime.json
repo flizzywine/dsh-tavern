@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "bb716c6f5f107865a092999c1a0ec1442278b90a",
-  "releaseSequence": 2306,
+  "revision": "ab56a5fbc29560753c7847e4d35d46d6c8d2aead",
+  "releaseSequence": 2307,
   "version": "3.5.0",
   "files": [
     {
@@ -1326,8 +1326,8 @@
     },
     {
       "path": "tavern-plugin/lib/domain/asset-pack-speech.js",
-      "sha256": "c9c643a752fa4a54565853e9e0187feca5e93c38348c59790883ea1529809881",
-      "size": 13499
+      "sha256": "33c1304e60adb6825e5dfea1849117ae42af898cd5803c5c535f789dce8d8f0d",
+      "size": 16014
     },
     {
       "path": "tavern-plugin/lib/domain/asset-packs.js",
@@ -7786,8 +7786,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-presentation-protocol/src/types/tts.d.ts",
-      "sha256": "baf5f14777fe5a022d29a4c5575e2ada74e28e2e2d3031f97a58db09495dd2aa",
-      "size": 14586
+      "sha256": "12d583e2687579657e0f4cbb80d522aea762c107c94363b21f60127c4025f45f",
+      "size": 14734
     },
     {
       "path": "tavern-plugin/packages/dsh-presentation-protocol/src/voice-auto-cast.cjs",
@@ -8841,8 +8841,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-stage/lib/asset-runtime.js",
-      "sha256": "33d77dba99508bf0a4cd32e2c55f707239d7c9734b538e00a1f0347c00cc7b61",
-      "size": 9427
+      "sha256": "0f7a578fc67e82f541500c5a9201dfd42e9f670ceee80b0e62b952f2593e043f",
+      "size": 10615
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-stage/lib/auto-cast-assistant.js",
@@ -9661,8 +9661,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-tts/lib/index.js",
-      "sha256": "0466a6ccd2948d4dac39ad8a6ae574232926883a54d7bb5cde47526d89f30d5e",
-      "size": 14861
+      "sha256": "704a5e447d3bcadde6eda9d386d295e5b68ad599030c839ac1636ab0d0f8079a",
+      "size": 15167
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-tts/lib/jobs.js",
@@ -9716,8 +9716,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-tts/lib/providers/fish-audio.js",
-      "sha256": "17e25dfebde63aa2386ba0cb699762cc6c67eef1bf8f9cdd545d5363e69e531d",
-      "size": 13799
+      "sha256": "1b289a3cbc036c0801052a672887dbd5ef6d724b9873b89b817ccc1455c7a86b",
+      "size": 13971
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-tts/lib/providers/fish-discovery.js",
@@ -9821,8 +9821,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-tts/lib/service.js",
-      "sha256": "5653d9aec8cab1f293320eac65178cb48e2cfd57b82e0e101cfd6c6c9c8284fc",
-      "size": 40248
+      "sha256": "2115faf10b69ae97f475e2e8ce6a7e23b5800c547df3fd868b65fd22e17fe32b",
+      "size": 41397
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-tts/lib/settings-config.js",
@@ -10470,9 +10470,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "fc5a39f55ab64ec900a812b4f62ded1e6c966c6e",
+    "commit": "0f045deaefc5c4e8af5a160e0aeff7d4697a0eb3",
     "path": "runtime.zip",
-    "sha256": "ef60f8c9411106777cc6caaa591b4fe894996c95b086af43c138f53c3504bb3e",
-    "size": 18480014
+    "sha256": "bb5d054f30604c43eeecc2343fef968da651bf54d7ae47e5210e73cf891b5ed6",
+    "size": 18482052
   }
 }
