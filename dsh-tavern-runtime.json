@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "ab56a5fbc29560753c7847e4d35d46d6c8d2aead",
-  "releaseSequence": 2307,
+  "revision": "659b5544887e500016276ce1be70af3d16395c68",
+  "releaseSequence": 2311,
   "version": "3.5.0",
   "files": [
     {
@@ -6886,8 +6886,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/lib/pack-v2/card-bundle.js",
-      "sha256": "4c0eacdc0c99592d718f80bd7265e3b253fede7b1628e4a7ab36b71884e132bb",
-      "size": 22529
+      "sha256": "d2cd8c5eb5361bedd649b68e359b755c92b99d6074fb7412051bdb1f0cbb4ebb",
+      "size": 22629
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/lib/pack-v2/card-material.js",
@@ -7076,8 +7076,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js",
-      "sha256": "5c0bc55d05167d4b3a89b1e71d27300c09c94469a6cbd266f2eafb21779e5515",
-      "size": 137443
+      "sha256": "a6782f13696825ed5a65fde2d52ba5b427596806eaee00151dd8569b317f14ea",
+      "size": 137492
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/lib/pack-v2/settings-config.js",
@@ -8901,8 +8901,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-stage/lib/client.js",
-      "sha256": "012ee9b04c333e49be4c291c6d5ce203919552db6005f1afe1a3a40584ea81aa",
-      "size": 3737786
+      "sha256": "9e18bddeaab5d63d39e66162442ca4868f9929d995a66f130db2beb872f9e8bb",
+      "size": 3737881
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-stage/lib/client/director-source.cjs",
@@ -10470,9 +10470,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "0f045deaefc5c4e8af5a160e0aeff7d4697a0eb3",
+    "commit": "39df11fa0a8e2abc9124a0c37c6b38cf75425ed3",
     "path": "runtime.zip",
-    "sha256": "bb5d054f30604c43eeecc2343fef968da651bf54d7ae47e5210e73cf891b5ed6",
-    "size": 18482052
+    "sha256": "9db10c95da23accadcf1e4105375f9f248e8c32686a22b1e086602279e2cc856",
+    "size": 18482260
   }
 }
