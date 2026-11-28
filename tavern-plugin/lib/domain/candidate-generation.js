@@ -1,4 +1,5 @@
 import { scriptForState } from './script-layout.js'
+import { scriptEndText, scriptExcerptText, scriptSearchMissText } from './script-read-text.js'
 import { projectAgentContent, projectAgentMessageText } from './runtime-content-projection.js'
 import { createBackgroundTaskCoordinator } from './background-task-coordinator.js'
 import { CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL } from './character-design-document.js'
@@ -488,22 +489,15 @@ function scriptResearchAttempt(script, scriptWindow, card, chat) {
   const initial = Math.max(0, Math.min(total, Number(scriptWindow && scriptWindow.cursor) || 0))
   let pointed = null
 
-  function positionResult(position, extra) {
-    if (position >= total) {
-      return Object.assign({
-        title: str(script.title), totalChunks: total, position: total + 1,
-        ended: true, message: '已经到达剧本结尾。', chunks: []
-      }, extra || {})
-    }
+  function readPosition(position, query) {
+    if (position >= total) return scriptEndText(script.title, total)
     const chunk = script.chunks[position]
     const projected = projectAgentContent(chunk.text, {
       charName: str(card && card.name),
       macroState: chat && chat.macroState
     })
-    return Object.assign({
-      title: str(script.title), totalChunks: total, position: position + 1,
-      ended: false, chunks: [{ id: chunk.id, number: position + 1, text: projected.agentText }]
-    }, extra || {})
+    return scriptExcerptText({ title: script.title, totalChunks: total, query,
+      chunks: [{ number: position + 1, text: projected.agentText }] })
   }
 
   async function onToolCall(call) {
@@ -530,21 +524,15 @@ function scriptResearchAttempt(script, scriptWindow, card, chat) {
     const query = str(args.query).trim()
     const hasQuery = query !== ''
     const hasPosition = args.position !== undefined
-    if (Number(hasQuery) + Number(hasPosition) !== 1) throw new Error('读取剧本必须且只能提供 position 或 query')
+    if (hasQuery === hasPosition) throw new Error('请提供一个块号或一个搜索词，任选其一。')
     if (hasQuery) {
       const needle = query.toLocaleLowerCase()
       const found = script.chunks.findIndex(function (chunk) { return str(chunk.text).toLocaleLowerCase().includes(needle) })
-      if (found < 0) {
-        return JSON.stringify({
-          title: str(script.title), totalChunks: total,
-          ended: false, notFound: true, message: '没有找到包含该关键词的剧本块。', chunks: []
-        })
-      }
-      return JSON.stringify(positionResult(found, { matchedQuery: query }))
+      return found < 0 ? scriptSearchMissText({ title: script.title, query }) : readPosition(found, query)
     }
     const requested = Number(args.position)
-    if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error('读取剧本的 position 必须是 1 到 ' + (total + 1) + ' 的整数')
-    return JSON.stringify(positionResult(requested - 1))
+    if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error('请提供 1 到 ' + (total + 1) + ' 之间的整数块号。')
+    return readPosition(requested - 1)
   }
 
   return { onToolCall, pointedPosition: function () { return pointed } }

@@ -287,7 +287,11 @@ test('单次输出无效时不覆盖旧候选，也不改变剧本游标', async
   const invalid = '{"choices":[{"type":"unknown","text":"有文本但类型无效"}]}'
   const oldCandidates = { messageId: 'old', choices: [{ type: 'action', text: '保留这一份旧的有效候选内容' }], generatedAt: 1 }
   const stageThenFail = async function (options) {
-    await options.onToolCall({ name: 'tavern_read_script', arguments: { position: 2 } })
+    const read = args => options.onToolCall({ name: 'tavern_read_script', arguments: args })
+    assert.equal(await read({ position: 2 }), '下面是《银铃》第 2 块的原文。全本共 3 块。\n\n雨夜追踪。')
+    assert.match(await read({ query: '钟楼' }), /^在《银铃》中找到了「钟楼」。下面是第 3 块的原文。/)
+    assert.equal(await read({ query: '门铃' }), '在《银铃》中没有找到「门铃」。')
+    assert.equal(await read({ position: 4 }), '《银铃》到第 3 块就结束了。')
     return invalid
   }
   const run = harness({ mode: 'script', outputs: [stageThenFail], initialCandidates: oldCandidates })

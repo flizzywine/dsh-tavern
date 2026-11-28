@@ -1,5 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { preserveRuntimeSource, projectAgentContent } from '../domain/runtime-content-projection.js'
+import { scriptExcerptText, scriptSearchMissText } from '../domain/script-read-text.js'
 
 export function registerScriptTool({
   chatForSession,
@@ -42,11 +43,8 @@ export function registerScriptTool({
     },
     output: {
       schema: scriptOutput,
-      render: function (_args, value) {
-        if (!value.found) return [{ type: 'text', text: value.message }]
-        const body = value.chunks.map(function (chunk) { return '[' + chunk.id + ' · 第 ' + chunk.number + ' 块]\n' + chunk.text }).join('\n\n')
-        return [{ type: 'text', text: '剧本《' + value.title + '》第 ' + value.from + '~' + value.to + ' 块 / 共 ' + value.totalChunks + ' 块\n\n' + body }]
-      }
+      render: (args, value) => [{ type: 'text', text: value.found
+        ? scriptExcerptText({ ...value, query: str(args?.query).trim() }) : value.message }]
     },
     isConcurrencySafe: function () { return true },
     async execute(args, exec) {
@@ -68,20 +66,22 @@ export function registerScriptTool({
       if (windowResult.notFound === true || windowResult.chunks.length === 0) {
         return {
           found: false,
-          message: windowResult.notFound === true ? '没有找到包含该关键词的剧本分块。' : '剧本分块为空。',
+          message: windowResult.notFound === true
+            ? scriptSearchMissText({ title: windowResult.title, query: str(args.query).trim(), from: windowResult.windowFrom, to: windowResult.windowTo })
+            : '这份剧本没有可读的正文。',
           title: str(windowResult.title), totalChunks: Number(windowResult.total) || 0,
           from: 0, to: 0, cursor: Number(windowResult.cursor) || 0, chunks: []
         }
       }
-          return {
-            found: true, message: '', title: str(windowResult.title), totalChunks: Number(windowResult.total) || 0,
-            from: Number(windowResult.from) || 0, to: Number(windowResult.to) || 0, cursor: Number(windowResult.cursor) || 0,
-            chunks: windowResult.chunks.map(function (chunk) {
-              const project = mode === 'card' ? preserveRuntimeSource : projectAgentContent
-              const projected = project(chunk.text, { charName: str(chat.cardName), macroState: chat.macroState })
-              return { id: str(chunk.id), number: Number(chunk.order) + 1, text: projected.agentText }
-            })
-          }
+      const project = mode === 'card' ? preserveRuntimeSource : projectAgentContent
+      return {
+        found: true, message: '', title: str(windowResult.title), totalChunks: Number(windowResult.total) || 0,
+        from: Number(windowResult.from) || 0, to: Number(windowResult.to) || 0, cursor: Number(windowResult.cursor) || 0,
+        chunks: windowResult.chunks.map(function (chunk) {
+          const projected = project(chunk.text, { charName: str(chat.cardName), macroState: chat.macroState })
+          return { id: str(chunk.id), number: Number(chunk.order) + 1, text: projected.agentText }
+        })
+      }
     }
   }))
 }
