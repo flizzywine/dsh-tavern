@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "23b046827bc7040d34c81f3a0c7dfad04f99bf95",
-  "releaseSequence": 2304,
+  "revision": "ad29e7e76dc37e9058f051cbd27de847d0b215bf",
+  "releaseSequence": 2305,
   "version": "3.5.0",
   "files": [
     {
@@ -2211,8 +2211,8 @@
     },
     {
       "path": "tavern-plugin/lib/domain/foreground-tools.js",
-      "sha256": "c3248292b1f3199cefdba396a3e3ab43f13bd1d62204fd1f4e0a41e67f8d7d17",
-      "size": 4239
+      "sha256": "40bcd55935cb3cc967de8ddecbba0e85a65cf6ab163b9205b683a937ff271ee8",
+      "size": 4282
     },
     {
       "path": "tavern-plugin/lib/domain/foreground-variable-changes.js",
@@ -4456,8 +4456,8 @@
     },
     {
       "path": "tavern-plugin/lib/domain/worldbook-virtual-surface.js",
-      "sha256": "5c5bc64539e2acfe7cfa6c608633b33c6b135670b39e55243ba3315251223abb",
-      "size": 4728
+      "sha256": "f922ba50372a1948f706ad817f6f396d09acb36f0b5adb632481b20aa357f2bc",
+      "size": 4790
     },
     {
       "path": "tavern-plugin/lib/domain/writing-material-receipts.cjs",
@@ -4871,8 +4871,8 @@
     },
     {
       "path": "tavern-plugin/lib/tools/worldbook-files.js",
-      "sha256": "722e52f139b45d6ee55070b6c82149d369845550c8755b316fbd407758b774ca",
-      "size": 5920
+      "sha256": "6c9aaee6fefd526528b83b5fcec430fb8f7836ecc9a6a9dcc9f8ed10005437a8",
+      "size": 6697
     },
     {
       "path": "tavern-plugin/lib/tools/worldbook.js",
@@ -10470,9 +10470,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "8ebfba4273a3b0dfffebbd54e8fe241e5645ff02",
+    "commit": "39dc5bc31feb34b16a322f9a7dfc212cf811f6d3",
     "path": "runtime.zip",
-    "sha256": "97c2158f1fdbbe731363b076b78c44f8ddfdd52d993fe9f56f1678d7e813a4c0",
-    "size": 18479283
+    "sha256": "76c88db8edb74758452b072e39c26b7fa8ba87328c0040e6416b5e403ccb6aa4",
+    "size": 18479554
   }
 }
