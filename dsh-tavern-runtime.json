@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "659b5544887e500016276ce1be70af3d16395c68",
-  "releaseSequence": 2311,
+  "revision": "a72b5e8c3637715b3b50df84b94c078e32ec84b4",
+  "releaseSequence": 2312,
   "version": "3.5.0",
   "files": [
     {
@@ -7076,8 +7076,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js",
-      "sha256": "a6782f13696825ed5a65fde2d52ba5b427596806eaee00151dd8569b317f14ea",
-      "size": 137492
+      "sha256": "41dbd7a600f00f273ecb2d06c483e5f0b7ae940ef95ad7955dc84ec3f7aac75f",
+      "size": 138108
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/lib/pack-v2/settings-config.js",
@@ -10470,9 +10470,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "39df11fa0a8e2abc9124a0c37c6b38cf75425ed3",
+    "commit": "7cfd31472038b4f0fefe9d3565eb629859d7adeb",
     "path": "runtime.zip",
-    "sha256": "9db10c95da23accadcf1e4105375f9f248e8c32686a22b1e086602279e2cc856",
-    "size": 18482260
+    "sha256": "fdef3aee29270050df1c6e3416a8d9e88f34821c23de30a55b40eb9a488671ab",
+    "size": 18482537
   }
 }
