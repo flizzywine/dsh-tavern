@@ -27,7 +27,7 @@ const modelFor = (provider, model) => model ?? provider.defaultModel?.()
 // Reference pools kept in memory: a cast of a dozen full pools (a few MiB each).
 const REFERENCE_CACHE_BYTES = 96 * 1024 ** 2
 
-export function createTts({ profileId = '', dataDir, cache = createCache({ dataDir }), voiceLoudness = createVoiceLoudness({ dataDir }), globalReadings = () => [], reading = () => ({narrator:{enabled:false}}), now = Date.now } = {}) {
+export function createTts({ profileId = '', dataDir, cache = createCache({ dataDir }), voiceLoudness = createVoiceLoudness({ dataDir }), globalReadings = () => [], reading = () => ({narrator:{enabled:false}}), now = Date.now, onTiming = () => {} } = {}) {
   const providers = new Map(), sources = new Map(), grants = new Map(), tickets = new Map(), flights = new Map(), lanes = new Map(), catalogs = new Map(), listeners = new Set(), usage = new Map()
   const referenceReads = new Map()
   let disposed = false, enabled = true, epoch = 0, waiters = 0, activeSyntheses = 0, referenceBytes = 0
@@ -358,6 +358,10 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
     },
     async synthesize(input, options) {
       if (options?.priority !== undefined && !['call','story'].includes(options.priority)) fail('INVALID_INPUT')
+      // Where a line's wait goes (onTiming, one row per line the provider speaks): milliseconds from the request to each
+      // step, so a slow first sound can be split into this host's steps and the provider's.
+      const t0 = performance.now(), at = new Date(now()).toISOString(), marks = {}
+      const mark = name => { marks[name] ??= Math.round(performance.now() - t0) }
       const played = async ({g, source, voice, p, key}, cached, started) => {
         const voiceKey = hash([source.sourceId, voice.id, p.id]), loudness = await cache.loudness(key)
         if (!await voiceLoudness.estimate(voiceKey)) await voiceLoudness.record(voiceKey, loudness)
@@ -374,7 +378,9 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
         grantFor(options.grant); if (started !== epoch) fail('CACHE_CLEARED')
         if (cached) return played(known, cached, started)
       }
+      mark('cacheChecked')
       const {g,source,voice,entry,p,ref,params,readings,identity,key} = await resolveUtterance(input, options)
+      mark('resolved')
       const voiceKey = hash([source.sourceId, voice.id, p.id])
       const started = epoch
       const lane = p.endpoint || p.id
@@ -398,11 +404,16 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
           lanes.set(lane,queue)
           // Read while the line waits for its lane, so the line ahead of it is still speaking meanwhile.
           const pool = ref ? voiceReferences({source, voice, p, readings}) : null
-          pool?.catch(() => {})
+          pool?.then(() => mark('referencesRead'), () => {})
+          const firstPcm = onPcm && (chunk => { mark('firstAudio'); onPcm(chunk) })
+          const settle = outcome => onTiming({at, provider:p.id, key:key.slice(0, 12), chars:[...identity.text].length, outcome, ms:{...marks, settled:Math.round(performance.now() - t0)}})
           flight.promise = queue.run(async () => {
+            mark('lane')
             signal.throwIfAborted()
             const {reference, references} = pool ? await interrupted(pool, signal) : {}
-            const audio = wav(await interrupted(providerWork(() => p.synthesize({ request:requestFor(p.id), ...identity, text: identity.text, textPrepared:true, voiceId:voice.voiceId, revision:voice.revision, reference, ...(references ? {references} : {}), readingsRevision: readings.revision, mood:input.mood, moodStyles:voice.moodStyles, identity:key }, { signal, ...(onPcm ? {onPcm} : {}) })), signal))
+            mark('references')
+            const audio = wav(await interrupted(providerWork(() => p.synthesize({ request:requestFor(p.id), ...identity, text: identity.text, textPrepared:true, voiceId:voice.voiceId, revision:voice.revision, reference, ...(references ? {references} : {}), readingsRevision: readings.revision, mood:input.mood, moodStyles:voice.moodStyles, identity:key, timing:mark }, { signal, ...(firstPcm ? {onPcm:firstPcm} : {}) })), signal))
+            mark('complete')
             live?.end()
             signal.throwIfAborted(); alive(); if (started !== epoch) fail('CACHE_CLEARED')
             flight.durationMs = durationMs(audio)
@@ -417,7 +428,8 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
             })
             if (started !== epoch) { await cache.clear(); fail('CACHE_CLEARED') }
             await voiceLoudness.record(voiceKey, await cache.loudness(key))
-          }, signal, () => flight.callUsers > 0).catch(error => { live?.fail(error); if (error instanceof TtsError) throw error; fail(signal.aborted ? 'ABORTED' : /^[A-Z][A-Z_]{0,79}$/.test(error.code || '') ? error.code : 'SERVICE_OFFLINE', error.status) }).finally(() => { if (flights.get(key) === flight) flights.delete(key) })
+            mark('cached')
+          }, signal, () => flight.callUsers > 0).then(() => settle('ok'), error => { settle(error?.code || 'FAILED'); throw error }).catch(error => { live?.fail(error); if (error instanceof TtsError) throw error; fail(signal.aborted ? 'ABORTED' : /^[A-Z][A-Z_]{0,79}$/.test(error.code || '') ? error.code : 'SERVICE_OFFLINE', error.status) }).finally(() => { if (flights.get(key) === flight) flights.delete(key) })
           flight.promise.catch(() => {})
         }
         flight.users++; if (options.priority === 'call') flight.callUsers++; flight.scopes.add(g.scope)
@@ -456,6 +468,8 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
       if (!p.prewarm || !voice.references || pack?.voice.sources[pack.binding.source ?? pack.voice.defaultSource].kind !== 'reference-list') return {prewarmed:false}
       const signal = AbortSignal.any([g.abort.signal, AbortSignal.timeout(130000)])
       const {references} = await interrupted(voiceReferences({source, voice, p, readings}), signal)
+      // prepareOnly: read the pool now (it is kept) and warm later, so a cast's warms go out together.
+      if (options.prepareOnly) return {prewarmed:false, prepared:true}
       const result = await providerWork(() => p.prewarm({references, ...(params.model ? {model:params.model} : {}), request:requestFor(p.id)}, {signal}), false)
       return {prewarmed:result !== false}
     },
