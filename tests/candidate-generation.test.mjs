@@ -6,6 +6,7 @@ import { createCandidateGenerator, extractForegroundStoryChoices, foregroundCand
 import { backgroundTaskPrompt } from '../tavern-plugin/lib/domain/background-task-prompt.js'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
+import { createBoundScriptActivation } from '../tavern-plugin/lib/domain/bound-script-activation.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { createBackgroundTaskCoordinator } from '../tavern-plugin/lib/domain/background-task-coordinator.js'
 import { prompt } from '../tavern-plugin/lib/prompt-catalog.js'
@@ -29,9 +30,10 @@ function script() {
   }
 }
 
-function harness({ mode = 'story', taskProjection = false, outputs, initialCandidates, initialCandidateAgent, initialSettleStatus, messages, initialScriptCursor = 0, initialScriptEnded = false, scriptData, cardData, macroState, waitUntilSettled, writeChatHook, modelSelection, planHook, worldBookContext, expandedCandidates, guideSections }) {
+function harness({ mode = 'story', taskProjection = false, outputs, initialCandidates, initialCandidateAgent, initialSettleStatus, messages, initialScriptCursor = 0, initialScriptEnded = false, scriptData, cardData, macroState, waitUntilSettled, writeChatHook, modelSelection, planHook, worldBookContext, expandedCandidates, guideSections, allowLateBinding = false }) {
   const continuity = createScriptContinuity()
   const activeScript = scriptData || script()
+  let hasBinding = mode === 'script'
   let scriptState = mode === 'script' ? continuity.start(activeScript, initialScriptCursor) : null
   if (initialScriptEnded) scriptState = continuity.transition({ script: activeScript, state: scriptState, event: { kind: 'end' } }).state
   let chat = {
@@ -40,6 +42,7 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
     settleStatus: initialSettleStatus || 'idle',
     macroState: macroState || { userName: 'User', local: {}, global: {} }
   }
+  if (allowLateBinding) chat.cardPath = 'cards/test.json'
   if (initialCandidates !== undefined) chat.candidates = structuredClone(initialCandidates)
   if (initialCandidateAgent !== undefined) chat.candidateAgent = structuredClone(initialCandidateAgent)
   const card = cardData || { id: 'card-1', name: '阿芙拉', description: '银发佣兵', tags: [] }
@@ -86,7 +89,7 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
     async chatForSession() { return structuredClone(chat) },
     async readChat() { return structuredClone(chat) },
     async readCard(_path, snapshot) { assert.equal(snapshot.id, chat.id, 'candidate preparation reuses the current chat resource snapshot'); return structuredClone(card) },
-    async readScript() { return mode === 'script' ? structuredClone(activeScript) : undefined },
+    async readScript() { return hasBinding ? structuredClone(activeScript) : undefined },
     async writeChat(next) {
       if (typeof writeChatHook === 'function') await writeChatHook(next, chat)
       chat = structuredClone(next)
@@ -120,8 +123,13 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
     const task = await coordinator.begin(...args)
     return {...task,chat:{...task.chat,messages:[],macroState:{userName:'你'}}}
   }} : coordinator
+  const activation = allowLateBinding ? createBoundScriptActivation({ readHeader: store.chatForSession,
+    updateHeader: (id, _fields, mutate) => store.updateChat(id, mutate), readScript: store.readScript,
+    readCard: current => store.readCard(current.cardPath, current), readSettings: async () => ({}),
+    scripts: continuity, isBusy: () => false }) : null
   const candidates = createCandidateGenerator({
     store, model, planner, prompt, scripts: continuity, worldBookContext, tasks, expandedCandidates,
+    followScriptBinding: activation?.followForCandidates,
     characterDesign: { async execute() { return JSON.stringify({ ok: true }) } },
     async stableWorldBookContext(currentChat, currentCard) {
       assert.equal(currentChat.id, chat.id)
@@ -135,6 +143,7 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
   return {
     candidates, continuity, plannerCalls, modelRequests, warnings, modelCalls: () => modelCalls,
     chat: () => structuredClone(chat),
+    bindScript() { hasBinding = true },
     setMessages(next) {
       chat.messages = structuredClone(next)
       if (chat.timeline) chat.timeline.revision++
@@ -142,6 +151,33 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
     mutateChat(change) { change(chat) }
   }
 }
+
+test('generating candidates after binding a script switches the same conversation to script mode', async () => {
+  const run = harness({ allowLateBinding: true, outputs: [JSON.stringify({ choices: storyChoices })] })
+  const target = { sessionId: 'session-1', messageId: 'reply-1' }
+  const before = run.chat().messages
+  const free = await run.candidates.generate({ ...target, requestId: 'before-binding' })
+  assert.equal(free.choices.length, 5)
+
+  run.bindScript()
+  const bound = await run.candidates.generate({ ...target, requestId: 'after-binding' })
+  assert.equal(bound.choices.length, 1)
+  assert.equal(run.plannerCalls[1].task, prompt('candidate-script'))
+  assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
+  assert.ok(run.modelRequests[1].tools.some(tool => tool.name === 'tavern_read_script'))
+  assert.equal(run.chat().mode, 'script')
+  assert.deepEqual(run.chat().messages, before)
+  assert.ok(run.chat().candidates.script)
+})
+
+test('generating candidates keeps an explicit free story opening after binding', async () => {
+  const run = harness({ allowLateBinding: true, outputs: [JSON.stringify({ choices: storyChoices })] })
+  run.mutateChat(chat => { chat.scriptOptOut = true })
+  run.bindScript()
+  const result = await run.candidates.generate({ sessionId: 'session-1', messageId: 'reply-1', requestId: 'stay-story' })
+  assert.equal(result.choices.length, 5)
+  assert.equal(run.chat().mode, 'story')
+})
 
 test('script candidate commits retain the continuity revision fence', async () => {
   const run = harness({mode:'script', outputs:[JSON.stringify({choices:storyChoices})]})

@@ -8,7 +8,7 @@ function canActivate(chat) {
 function canFollowBinding(chat, turn) {
   // Old opening forms did not persist whether they explicitly chose free story.
   return canActivate(chat) && (chat.scriptOptOut ?? chat.openingPrepared) !== true && !chat.regenInProgress
-    && !Object.values(chat.timeline?.operations || {}).some(operation => operation.kind === 'body' && Number(operation.turn) === turn)
+    && (turn === undefined || !Object.values(chat.timeline?.operations || {}).some(operation => operation.kind === 'body' && Number(operation.turn) === turn))
 }
 
 export function createBoundScriptActivation({ readHeader, updateHeader, readScript, readCard, readSettings, scripts, isBusy }) {
@@ -25,7 +25,7 @@ export function createBoundScriptActivation({ readHeader, updateHeader, readScri
     const saved = await updateHeader(chat.id, fields, async current => {
       if (!eligible(current) || current.cardPath !== chat.cardPath || current.sessionId !== chat.sessionId) return current
       const [card, settings] = await Promise.all([readCard(current), readSettings()])
-      if (manual && isBusy(current)) throw new Error('请等本轮结束后再接入剧本')
+      if (turn === undefined && isBusy(current)) throw new Error('请等本轮结束后再接入剧本')
       const state = scripts.startAligned(script, current.openingText, card.script_start)
       return { ...current, mode: 'script', scriptState: scripts.transition({ script, state,
         event: { kind: 'set-chunk-size', chunkSize: settings.scriptChunkSize || 500 } }).state }
@@ -35,6 +35,7 @@ export function createBoundScriptActivation({ readHeader, updateHeader, readScri
 
   return {
     follow: (chat, turn) => turn > 0 ? activate(chat, { turn }) : null,
+    followForCandidates: chat => activate(chat, {}),
     async join(sessionId, { cardPath, scriptPath }) {
       const chat = await readHeader(sessionId, fields)
       if (!scriptPath || chat?.cardPath !== cardPath) throw new Error('本局已变化，请刷新酒馆状态后重试')

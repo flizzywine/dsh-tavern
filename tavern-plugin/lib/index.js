@@ -2993,10 +2993,17 @@ export async function apply(ctx) {
     onError: error => console.warn('dsh-tavern: 候选上下文提前准备失败:', str(error.message || error))
   })
   ctx.effect(() => () => candidateWorldbookPreparation.dispose())
+  const boundScriptActivation = createBoundScriptActivation({
+    readHeader: chatHeaderForSession, updateHeader: updateChatHeader, readScript, readCard: readChatCard,
+    readSettings: readTavernSettings, scripts: scriptContinuity,
+    isBusy: chat => chat.regenInProgress || chat.settleStatus === 'running'
+      || agentRegistry.get(chat.sessionId)?.phase?.kind === 'running'
+  })
   const candidateGenerator = createCandidateGenerator({
     sessionFor: sessionId => sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session,
     requestAnchor: contextHost.requestAnchor,
     expandedCandidates: readExpandedCandidates,
+    followScriptBinding: boundScriptActivation.followForCandidates,
     backgroundTasks: async chat => normalizeBackgroundTasks((await backgroundConfigForSession(chat.sessionId))?.backgroundTasks),
     store: {
       chatForSession: candidateContextReader.forSession,
@@ -3074,12 +3081,6 @@ export async function apply(ctx) {
     isBusy: chat => backgroundTasks.activity(chat).busy || Boolean(chat.regenInProgress)
       || agentRegistry.get(chat.sessionId)?.phase?.kind === 'running'
       || autoCompaction?.blocked(chat)
-  })
-  const boundScriptActivation = createBoundScriptActivation({
-    readHeader: chatHeaderForSession, updateHeader: updateChatHeader, readScript, readCard: readChatCard,
-    readSettings: readTavernSettings, scripts: scriptContinuity,
-    isBusy: chat => chat.regenInProgress || chat.settleStatus === 'running'
-      || agentRegistry.get(chat.sessionId)?.phase?.kind === 'running'
   })
   async function listTavernSessions() {
     return await conversationRegistry.list()

@@ -576,8 +576,7 @@ export function createCandidateGenerator(options) {
     }
     let chat = await store.chatForSession(input.sessionId)
     if (chat === undefined || chat === null) throw new Error('当前会话没有绑定人物卡')
-    const mode = chat.mode || 'story'
-    if (mode === 'card') throw new Error('卡片模式不生成剧情候选项')
+    if (chat.mode === 'card') throw new Error('卡片模式不生成剧情候选项')
     const requestId = str(input.requestId).trim().slice(0, 160)
     let taskRun = null
     const activity = tasks.activity(chat)
@@ -601,7 +600,10 @@ export function createCandidateGenerator(options) {
     }
     await waitUntilSettled(chat)
     chat = await store.readChat(chat.id)
-    if (chat === undefined) throw new Error('聊天不存在')
+    if (chat && await options.followScriptBinding?.(chat)) chat = await store.readChat(chat.id)
+    if (!chat) throw new Error('聊天不存在')
+    const mode = chat.mode || 'story'
+    if (mode === 'card') throw new Error('卡片模式不生成剧情候选项')
     const expectedTimeline = { branchId: str(chat.timeline?.branchId), revision: Number(chat.timeline?.revision) || 0 }
     const cardPath = str(chat.cardPath || chat.cardId)
     const card = await store.readCard(cardPath, chat)
@@ -628,6 +630,11 @@ export function createCandidateGenerator(options) {
     taskRun = await tasks.begin(chat, 'candidate', { requestId, bindExistingSession: true, prepareCommit: input.prepareCommit, expectedTimeline })
     const duplicate = preparedValue()
     if (duplicate !== null) return duplicate
+    if ((taskRun.chat.mode || 'story') !== mode) {
+      const error = new Error('游玩模式已变化，请重新生成候选项')
+      await taskRun.fail(error)
+      throw error
+    }
     // expectedTimeline guards the prepared window; the task chat is metadata, not its body projection.
     const currentScriptWindow = scriptMode ? scripts.inspect({ script, state: taskRun.chat.scriptState, request: { kind: 'choice' } }) : null
     if (scriptMode && (currentScriptWindow.cursor !== scriptWindow.cursor || currentScriptWindow.sourceOffset !== scriptWindow.sourceOffset || currentScriptWindow.chunkSize !== scriptWindow.chunkSize)) {
@@ -748,6 +755,7 @@ export function createCandidateGenerator(options) {
           headerOnly: true,
           participant,
           apply(draft) {
+            if ((draft.mode || 'story') !== mode) return
             let scriptProjection
             if (scriptMode) {
               const pointed = research.pointedPosition()
@@ -773,6 +781,7 @@ export function createCandidateGenerator(options) {
       }
       if (completed.status === 'missing') throw new Error('聊天不存在: ' + chat.id)
       if (completed.status !== 'committed') throw new Error('剧情状态已变化，本次候选项已作废，请重新生成')
+      if (!savedCandidates) throw new Error('游玩模式已变化，请重新生成候选项')
       await reportStage('publishing')
       return {
         messageId: savedCandidates.messageId,
