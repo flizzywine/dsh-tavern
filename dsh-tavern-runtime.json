@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "61a540c6256ea8b9c3756e8813a21d2d1ad372d6",
-  "releaseSequence": 2301,
+  "revision": "a7230f5d326e8f24562f318a0d09c65334395473",
+  "releaseSequence": 2302,
   "version": "3.5.0",
   "files": [
     {
@@ -1201,8 +1201,8 @@
     },
     {
       "path": "tavern-plugin/lib/client-assets/tavern.css",
-      "sha256": "49bdf4f438b02575eb55a6434c1f01ba15a933e6e63d708d3babaed8717e2220",
-      "size": 527707
+      "sha256": "9e0666d1614fbe2d0b5c64cc79561706bcc502d1f68dab59d7900144a062d1c5",
+      "size": 527115
     },
     {
       "path": "tavern-plugin/lib/client-assets/theme.css",
@@ -1251,8 +1251,8 @@
     },
     {
       "path": "tavern-plugin/lib/client.js",
-      "sha256": "ed679feddf51c98bc4988ff09a451c6e3eab57b9afc16b6c2c8ad572ac531f9b",
-      "size": 6952178
+      "sha256": "776a14493d79f974bf982f3f45a56c5744fc9e44c0d6e32db6b210edc85602fe",
+      "size": 6951644
     },
     {
       "path": "tavern-plugin/lib/cordis-inspect.js",
@@ -10465,9 +10465,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "9a4c17bfce675f8cc85a4a85602513cdaf9be5c6",
+    "commit": "28707b4509c34e20006741ee02660c6e0a222a6a",
     "path": "runtime.zip",
-    "sha256": "81e7428aac18ff8c6908d741ccf14430a3b8781978a4a9b7384c8fc200c87e05",
-    "size": 18476796
+    "sha256": "587848cc894b1851df375622fdb4e6c3d623929f44b3dc3c3d24c702251d4128",
+    "size": 18476607
   }
 }
