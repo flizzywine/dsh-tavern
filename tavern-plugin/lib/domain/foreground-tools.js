@@ -32,7 +32,7 @@ export const FOREGROUND_TOOL_CATALOG = Object.freeze([
   { name: 'tavern_generate_body', label: '插件生成正文', description: '调用选定插件生成正文；需全局选择插件生成方式。', modes: ['story', 'script'] },
   { name: 'tavern_read_variables', label: '读取变量', description: '只读查询当前变量和结算状态。' },
   { name: USE_SKILL_TOOL, label: '使用 Skill', description: '按需加载 Skill 正文或读取当前可用 Skill 的参考文件。', modes: ['story', 'script'] },
-  { name: QUERY_LOREBOOK_TOOL, label: '查询世界书', description: '读取条目正文、搜索全文或分页浏览本局世界书标题。', modes: ['story', 'script'] },
+  { name: QUERY_LOREBOOK_TOOL, label: '查询世界书', description: '按完整标题、别名、短关键词或候选 ID 读取条目正文，也可搜索全文或分页浏览标题。', modes: ['story', 'script'] },
   { name: 'tavern_recall_history', label: '召回历史', description: '按关键词或轮次检索已压缩的历史正文。' },
   { name: 'web_search', label: '联网搜索', description: '联网查找资料；还需本局开启「联网搜索」。' },
   { name: 'web_fetch', label: '读取网页', description: '读取网页正文；需宿主提供网页读取工具，且本局开启联网搜索。' },

@@ -19,10 +19,13 @@ export function registerWorldbookFileTools(tools, files) {
 
   async function read(args, exec, { field = 'keyword', prefix = '' } = {}) {
     const result = await files.readByKeyword({ keyword: args[field], offset: args.offset }, lookup(exec))
-    if (result.status === 'not_found') return { text: '没有匹配的世界书条目。' }
+    if (result.status === 'not_found') {
+      const searchTool = field === 'query' ? 'query_lorebook 的 action="search"' : 'grep_lorebook'
+      return { text: `没有匹配的世界书条目。请将完整标题、别名、单个短关键词或候选 ID 原样填入 ${field}。需要用多个短词搜索时，使用 ${searchTool}。` }
+    }
     if (result.status === 'multiple') return { text: [
-      `找到 ${result.total} 条。用候选 ID 作为 ${field} 读取：`,
-      ...result.candidates.map(entry => `- ${entry.title}（${entry.category}） ${entry.id}`)
+      `找到 ${result.total} 条。选择一条，将该条的 ID 单独填入 ${field} 读取：`,
+      ...result.candidates.map(entry => `- ${entry.title}（${entry.category}）\n  ID：${entry.id}`)
     ].join('\n') }
     if (!result.text) return { text: '该位置之后没有正文。' }
     const continuation = result.nextOffset == null ? '' : `\n\n（续读参数 ${prefix}${field}: "${result.id}", offset: ${result.nextOffset}）`
@@ -51,10 +54,10 @@ export function registerWorldbookFileTools(tools, files) {
 
   tools.register(defineTool({
     name: QUERY_LOREBOOK_TOOL,
-    description: '查询本局世界书。read 按标题、别名、短关键词或候选 ID 读正文；search 搜索标题和原文片段；list 浏览条目标题。search 和 list 页满时把 offset 增加一页。',
+    description: '查询本局世界书。read 用一个连续字符串（标题、别名、短关键词或候选 ID）读正文。search 搜索标题和原文片段，多个短词用空格分隔，任一词命中即可。list 浏览条目标题。search 和 list 页满时把 offset 增加一页。',
     parameters: {
       action: { type: 'string', enum: ['read', 'search', 'list'], required: true },
-      query: { type: 'string', description: 'read 和 search 必填。search 可用空格分隔短词，任一词命中即可。' },
+      query: { type: 'string', description: 'read 和 search 必填。read 原样填写完整标题、别名、单个短关键词或候选 ID，保留标题中的空格和符号，候选 ID 单独填写。search 可用空格分隔短词，任一词命中即可。' },
       offset: { type: 'integer', description: '默认 0。read 用返回的 offset 续读；search 和 list 从该条结果开始。' },
       limit: pagination.limit,
       ...searchOptions
@@ -76,9 +79,9 @@ export function registerWorldbookFileTools(tools, files) {
   // Existing background tasks still use the three individual tool schemas.
   tools.register(defineTool({
     name: READ_LOREBOOK_TOOL,
-    description: '按标题、别名或短关键词读取本局世界书正文。遇到多个匹配时可用候选 ID 读取。',
+    description: '用一个连续字符串（标题、别名、短关键词或候选 ID）读取本局世界书正文。需要用多个短词搜索时使用 grep_lorebook。',
     parameters: {
-      keyword: { type: 'string', required: true },
+      keyword: { type: 'string', required: true, description: '原样填写完整标题、别名、单个短关键词或候选 ID。保留标题中的空格、·、【】、（）等符号，候选 ID 单独填写。' },
       offset: { type: 'integer', description: '从结果给出的 offset 续读' }
     },
     output: {
@@ -101,7 +104,7 @@ export function registerWorldbookFileTools(tools, files) {
 
   tools.register(defineTool({
     name: GREP_LOREBOOK_TOOL,
-    description: '在本局世界书中搜索字面关键词，返回命中条目的标题和片段。需要正文时用 read_lorebook 按标题读取。',
+    description: '在本局世界书中搜索字面关键词，默认按空白分词，任一词命中即可。返回命中条目的标题和片段。需要正文时，把完整标题原样传给 read_lorebook。',
     parameters: {
       query: { type: 'string', required: true, description: '多个短关键词用空格分隔，匹配任意一个即可。' },
       ...searchOptions,

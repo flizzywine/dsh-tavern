@@ -40,7 +40,11 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     async *stream(input) {
       requests.push(structuredClone({ system: input.messages.filter(message => message.role === 'system').flatMap(message => message.content).map(block => block.text || '').join('\n\n'), messages: input.messages, tools: input.tools }))
       const lookup = searchPhase === null ? null : searchPhase++
-      if (lookup !== null) assert.ok(input.tools.some(tool => tool.name === 'read_lorebook' && tool.parameters.properties.keyword))
+      if (lookup !== null) {
+        const readTool = input.tools.find(tool => tool.name === 'read_lorebook')
+        assert.match(readTool?.description, /一个连续字符串/)
+        assert.match(readTool.parameters.properties.keyword.description, /保留标题中的空格.*候选 ID 单独填写/)
+      }
       let block = { type: 'text', text: '结算完成' }
       if (directLookup && lookup === 0) {
         block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'read_lorebook', arguments: JSON.stringify({ keyword: '少林' }) }

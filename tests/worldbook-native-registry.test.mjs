@@ -94,7 +94,7 @@ test('native list, grep and read pipeline isolates files and background leases w
   assert.equal(output(directBody), 'SECRET BODY A')
   assert.equal(directBody.meta.worldbookRead.title, 'A 港口')
   assert.deepEqual(found.meta.lorebookGrepIds, [directBody.meta.worldbookRead.id])
-  assert.equal(output(await direct(b, directBody.meta.worldbookRead.id)), '没有匹配的世界书条目。')
+  assert.match(output(await direct(b, directBody.meta.worldbookRead.id)), /^没有匹配的世界书条目。.*keyword.*grep_lorebook/)
   assert.equal(filesystemReads, 0, 'no native file read is needed')
   const body = await read(a, pa, { offset: 3, limit: 1 })
   assert.deepEqual(success(body).lines, [{ number: 3, text: 'SECRET BODY A' }])
@@ -152,7 +152,27 @@ test('native list, grep and read pipeline isolates files and background leases w
   const unifiedSearch = await query(a, { action: 'search', query: 'UPDATED', offset: 1, limit: 1 })
   assert.equal(success(unifiedSearch).text, 'A 港口\nUPDATED HOURS')
   assert.deepEqual(unifiedSearch.meta.lorebookGrepIds, [(await direct(a, 'A 港口')).meta.worldbookRead.id])
-  assert.equal(success(await query(b, { action: 'read', query: unifiedRead.meta.worldbookRead.id })).text, '没有匹配的世界书条目。')
+  assert.match(success(await query(b, { action: 'read', query: unifiedRead.meta.worldbookRead.id })).text,
+    /^没有匹配的世界书条目。.*query.*action="search"/)
+
+  const title = '【空母·女仆团 Errantea（设定）】'
+  const entries = states.get(a).worldBook.view.entries
+  entries.push({ ref: 'test:crew', title, enabled: true, content: '女仆团的值勤规则' })
+  assert.equal(output(await direct(a, title)), '女仆团的值勤规则')
+  assert.equal(success(await query(a, { action: 'read', query: title })).text, '女仆团的值勤规则')
+  assert.match(output(await direct(a, '空母 女仆团')), /^没有匹配的世界书条目。/)
+  const crewSearch = await execute(a, 'grep_lorebook', { query: '空母 女仆团' })
+  assert.equal(success(crewSearch).text, title + '\n女仆团的值勤规则')
+
+  entries.push({ ref: 'test:crew-alt', title, enabled: true, content: '另一份规则' })
+  const candidates = output(await direct(a, title))
+  assert.match(candidates, /ID 单独填入 keyword/)
+  const ids = [...candidates.matchAll(/^  ID：([a-f0-9]{20})$/gm)].map(match => match[1])
+  assert.equal(ids.length, 2)
+  assert.equal(output(await direct(a, ids[0])), '女仆团的值勤规则')
+  const unifiedCandidates = await query(a, { action: 'read', query: title })
+  assert.equal(success(unifiedCandidates).text, candidates.replace('填入 keyword', '填入 query'))
+
   failure(await query(background, { action: 'list' }))
   failure(await query(a, { action: 'read' }))
   failure(await query(a, { action: 'write', query: '薛姨妈' }))
