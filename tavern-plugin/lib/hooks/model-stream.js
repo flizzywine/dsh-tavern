@@ -120,7 +120,7 @@ export function registerModelStreamHooks({
     async stateFor(id) {
       if (backgroundAgentRunner.owns(id)) return null
       const head = await chatHeaderForSession(str(id), ['mode', 'disabledForegroundTools', 'disabledWritingSkills'])
-      return head ? { ...head, mode: head.mode || 'story' } : null
+      return head ? { ...head, mode: head.mode || 'story', writingPreparationActive: foregroundStrategies.pureWritingTurn?.(id) === true } : null
     },
     systemSectionsFor: foregroundStrategies.systemSectionsFor,
     skillsFor: playSkillsFor

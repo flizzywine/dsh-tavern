@@ -28,7 +28,7 @@ export async function selectPlayTools({ tools, visible, declared, controlled, di
   return { catalog, tools: tools.filter(tool => visible.has(tool?.name) || allowed.has(tool?.name)) }
 }
 
-const tavernProducers = new Set(['dsh-tavern', 'dsh-tavern-regen', 'dsh-tavern-replay', 'dsh-tavern-pure-writer'])
+const tavernProducers = new Set(['dsh-tavern', 'dsh-tavern-regen', 'dsh-tavern-replay'])
 const playSystemSection = section => /^tavern(?:-plugin)?:/.test(section?.name || '')
 
 function labelledSystem(text, systemSections) {
@@ -37,10 +37,12 @@ function labelledSystem(text, systemSections) {
     .filter(section => section.text)
 }
 
-function playMessage(message, systemSections) {
+function playMessage(message, systemSections, writingPreparationActive) {
   const source = message?.source
+  const producer = sourceProducerName(source)
+  const tavernSource = tavernProducers.has(producer) || (writingPreparationActive && producer === 'dsh-tavern-pure-writer')
   if (message?.role === 'system') {
-    if (tavernProducers.has(sourceProducerName(source))) return message
+    if (tavernSource) return message
     if (!isSystemPromptSource(source)) return null
     const body = (message.content || []).filter(block => block.type === 'text').map(block => block.text).join('\n\n')
     const sections = Array.isArray(source.sections) ? source.sections.filter(playSystemSection) : labelledSystem(body, systemSections)
@@ -50,18 +52,18 @@ function playMessage(message, systemSections) {
     if (text === body && sections.length === source.sections?.length) return message
     return { ...message, source: { ...source, sections }, content: [{ type: 'text', text }] }
   }
-  if (message?.role === 'assistant') return !source || source.kind === 'model' || tavernProducers.has(sourceProducerName(source)) ? message : null
+  if (message?.role === 'assistant') return !source || source.kind === 'model' || tavernSource ? message : null
   if (message?.role === 'tool') return message
   if (message?.role !== 'user') return null
-  if (!source || ['user', 'human'].includes(source.kind) || tavernProducers.has(sourceProducerName(source)) ||
+  if (!source || ['user', 'human'].includes(source.kind) || tavernSource ||
     reminders.tavernIsSkillReminder(source) || isCompactionCheckpointMessage(message)) return message
   return null
 }
 
-export function filterPlayMessages(messages, systemSections, { skills, skillToolEnabled = false } = {}) {
+export function filterPlayMessages(messages, systemSections, { skills, skillToolEnabled = false, writingPreparationActive = false } = {}) {
   if (!Array.isArray(messages)) return messages
   const projected = skills ? projectPlaySkillMessages(messages, skills, skillToolEnabled) : messages
-  const allowed = projected.map(message => playMessage(message, systemSections))
+  const allowed = projected.map(message => playMessage(message, systemSections, writingPreparationActive))
   return allowed.every((message, index) => message === projected[index]) ? projected : allowed.filter(Boolean)
 }
 
@@ -77,7 +79,7 @@ export function installPlayContextPolicy(ctx, { stateFor, systemSectionsFor, ski
       const systemSections = text => systemSectionsFor?.(request.sessionId, text)
       const skillToolEnabled = !normalizeDisabledForegroundTools(state.disabledForegroundTools).includes(USE_SKILL_TOOL)
       const skills = hasPlaySkillContext(request.messages) ? (await skillsFor?.(request.sessionId, state)) || [] : undefined
-      const messages = filterPlayMessages(request.messages, systemSections, { skills, skillToolEnabled })
+      const messages = filterPlayMessages(request.messages, systemSections, { skills, skillToolEnabled, writingPreparationActive: state.writingPreparationActive })
       const { toolHistory, system, ...current } = request
       if (typeof system === 'string' && system) {
         // Older hosts render plain `system` text instead of structured system messages.

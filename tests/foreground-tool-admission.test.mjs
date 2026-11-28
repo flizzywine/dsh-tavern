@@ -18,7 +18,13 @@ test('play context keeps story materials and drops unknown host contributions fr
     message('user', { kind: 'skill-catalog' }, '写作 Skill'), message('user', { kind: 'compact-checkpoint' }, '前情'),
     message('user', { kind: 'plugin:dsh-tavern', form: 'foreground-frame' }, '本轮世界书')]
   const unknown = message('user', { kind: 'plugin:future-host-provider' }, '宿主上下文')
-  assert.deepEqual(filterPlayMessages([mixed, unknown, ...story]), [message('system', { kind: 'system-prompt', sections: [section] }, '人物设定'), ...story])
+  const writingReceipt = message('user', { kind: 'plugin:dsh-tavern-pure-writer', form: 'inject' }, '【当前状态】\n门已开。')
+  const legacyReceipt = message('user', { kind: 'plugin', plugin: 'dsh-tavern-pure-writer', form: 'inject' }, '【世界书】\n城门。')
+  const playerText = message('user', { kind: 'user' }, writingReceipt.content[0].text)
+  const history = [mixed, unknown, writingReceipt, legacyReceipt, ...story, playerText]
+  const system = message('system', { kind: 'system-prompt', sections: [section] }, '人物设定')
+  assert.deepEqual(filterPlayMessages(history), [system, ...story, playerText])
+  assert.deepEqual(filterPlayMessages(history, undefined, { writingPreparationActive: true }), [system, writingReceipt, legacyReceipt, ...story, playerText])
   assert.match(mixed.content[0].text, /宿主设定/, '保存的原始消息保持完整')
 })
 
@@ -105,6 +111,10 @@ test('native host adapter receives only the approved foreground tools', { skip: 
     playSkillsFor: async () => [writingSkill],
     sessionStore: h.ctx.sessions, agentRegistry: h.ctx.agents
   })
+  const savedReceipt = { id: 'old-writing-receipt', role: 'user',
+    source: { kind: 'plugin:dsh-tavern-pure-writer', form: 'inject', trace: { turn: 1 } },
+    content: [{ type: 'text', text: '【当前状态】\n5 月 1 日。' }] }
+  h.target.session.append('user/message', savedReceipt, { surfaceOp: 'append' })
   for (const names of [['submit_story', USE_SKILL_TOOL], []]) {
     approved = names
     chat.disabledForegroundTools = names.length ? [] : ['declared_play_tool', 'skill']
@@ -124,10 +134,12 @@ test('native host adapter receives only the approved foreground tools', { skip: 
   assert.ok(!skillEvents.some(source => source.kind === 'skill-invocation' && source.name === foreign))
   assert.doesNotMatch(JSON.stringify(received[1].messages), /skill-catalog|Call the `skill` tool/)
   for (const request of received) {
+    assert.doesNotMatch(JSON.stringify(request.messages), /old-writing-receipt|5 月 1 日/)
     assert.doesNotMatch(JSON.stringify(request.messages), /FUTURE_HOST/)
     assert.doesNotMatch(JSON.stringify(request.messages.filter(message => message.source?.kind !== 'user')), /diagnose-windows-sandbox-acl|UNAPPROVED_HOST_SKILL_BODY/)
     assert.match(JSON.stringify(request.messages), /继续/)
   }
+  assert.ok(h.target.session.deriveMessages().some(message => message.id === savedReceipt.id))
 })
 
 test('Tavern native executor overrides an inherited program executor only in its own scope', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
