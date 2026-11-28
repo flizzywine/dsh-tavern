@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "206d651dfd4923b209c9a9795568317d1dd9ecf1",
-  "releaseSequence": 2300,
+  "revision": "61a540c6256ea8b9c3756e8813a21d2d1ad372d6",
+  "releaseSequence": 2301,
   "version": "3.5.0",
   "files": [
     {
@@ -351,8 +351,8 @@
     },
     {
       "path": "bin/download.cjs",
-      "sha256": "ed62da4b606e8f7ccff35e12783d000436da64d73a36be288d668b3b0a91c736",
-      "size": 33407
+      "sha256": "779d827e9f31faf1ae003de431b74f5cb15efbf2ad8fe8e6cb6070fa64ba8eb1",
+      "size": 38770
     },
     {
       "path": "bin/dsh-compatibility.mjs",
@@ -701,13 +701,13 @@
     },
     {
       "path": "install.ps1",
-      "sha256": "22e75fb1a96db42229ac997da198345813603783522ce148fcc57b92229c07b9",
-      "size": 131288
+      "sha256": "2037446bf81b3bd93cf7eff41f5909452a342b86d0c14069859ce628d6e49e4b",
+      "size": 137565
     },
     {
       "path": "install.sh",
-      "sha256": "51bf04ec697e916cdbd0704922ea7d0ecbbbcb3401e9581ebd2ab7542fb02a2b",
-      "size": 100011
+      "sha256": "0e06fb3b659802644cba4dd83b0b90c83f67f0a22b4e4036fa8d481cae69831f",
+      "size": 107080
     },
     {
       "path": "package.json",
@@ -10465,9 +10465,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "0057793294b7f8d0b58b7e91ed480140edc74c25",
+    "commit": "9a4c17bfce675f8cc85a4a85602513cdaf9be5c6",
     "path": "runtime.zip",
-    "sha256": "c92e376336fee39741f08c908274cfecc1b9873ec14081039e6b8efcc7ecaef6",
-    "size": 18471562
+    "sha256": "81e7428aac18ff8c6908d741ccf14430a3b8781978a4a9b7384c8fc200c87e05",
+    "size": 18476796
   }
 }
