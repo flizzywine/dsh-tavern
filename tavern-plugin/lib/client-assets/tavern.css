@@ -4434,13 +4434,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
     scroll-padding-top: 6px; scroll-padding-bottom: 10px;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--dsw-alias-label-tertiary, currentColor) 36%, transparent) transparent;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > :is([data-input-scroll], [class*="_scroll"])::-webkit-scrollbar { width: 4px; }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > :is([data-input-scroll], [class*="_scroll"])::-webkit-scrollbar-thumb {
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--dsw-alias-label-tertiary, currentColor) 32%, transparent);
   }
   html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] [contenteditable="true"] {
     display: block; width: 100%; box-sizing: border-box;
