@@ -2925,7 +2925,7 @@ window.__ModuleLoader__.load({
 		        if (!node.paused) { media.set(node, record); if (!audible && !record.background) record.freeze(); }
 		        return node;
 		    }
-		    function trackContext(context, gain) {
+		    function trackContext(context, gain, busy = () => true) {
 		        const resume = context.resume.bind(context);
 		        // Analysis may call ensure() while hidden. It may decode but must not wake the speakers.
 		        context.resume = () => running ? resume() : Promise.resolve();
@@ -2937,7 +2937,9 @@ window.__ModuleLoader__.load({
 		                gain.gain.cancelScheduledValues(t); gain.gain.setValueAtTime(0, t);
 		                gain.gain.linearRampToValueAtTime(1, t + 0.15);
 		            }
-		            resume().catch(() => {});
+		            // Deferred media has yet to fire its play event, so it may need the
+		            // mixer before it appears among the mixer's active sources.
+		            if (busy() || [...media.values()].some(record => record.graph)) resume().catch(() => {});
 		        } };
 		        contexts.add(record);
 		        if (!running) record.sync(false);
@@ -27719,7 +27721,7 @@ function tavernModelRefusalNotice(text) {
 		        try {
 		            context = new Constructor(); master = context.createGain(); master.gain.value = volume("master"); const foregroundGain = context.createGain(); master.connect(foregroundGain); foregroundGain.connect(context.destination);
 		            output = foregroundGain;
-		            if (typeof forkForeground !== "undefined") { forkForeground.context(context, foregroundGain); forkForeground.subscribeAudio(() => active.forEach(record => update(record))); }
+		            if (typeof forkForeground !== "undefined") { forkForeground.context(context, foregroundGain, busy); forkForeground.subscribeAudio(() => active.forEach(record => update(record))); }
 		            for (const layer of Object.keys(AUDIO_TARGETS)) {
 		                const gain = context.createGain(), duck = context.createGain(), dip = dipOf(layer);
 		                gain.gain.value = volume(layer); duck.gain.value = Math.pow(10, dip.db / 20);
@@ -27903,10 +27905,17 @@ function tavernModelRefusalNotice(text) {
 		            const ctx = ensure(), input = ctx.createGain(), envelope = ctx.createGain(), gain = ctx.createGain(), key = audioContentKey(identity);
 		            const record = {node:input,layer:'music',url,content:key,envelope:0,gain,gainDb:0,trim:trimOf(volume),loudness:audioMeasurement(loudness) ? loudness : known(url)?.loudness,released:false,trace:meta};
 		            input.connect(envelope); envelope.connect(gain); gain.connect(buses.music.gain);
-		            envelope.gain.value = 0; active.add(record); update(record); trace('start', record, { duration });
+		            envelope.gain.value = 0; update(record); trace('start', record, { duration });
 		            let analyser = null;
 		            return {
 		                input,
+		                setPlaying(on) {
+		                    if (record.released) return;
+		                    if (!on) { active.delete(record); return; }
+		                    gain.gain.cancelScheduledValues(ctx.currentTime);
+		                    gain.gain.setValueAtTime(level(record), ctx.currentTime);
+		                    active.add(record);
+		                },
 		                // The player's own pause / resume of this track.
 		                mark(event) { if (!record.released) trace(event, record, { duration }); },
 		                level(value) { if (value === undefined) return record.envelope; record.envelope = value; envelope.gain.setValueAtTime(value,ctx.currentTime); },

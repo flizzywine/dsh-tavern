@@ -146,3 +146,70 @@ test('an exclusive element silences every other source until it is released', as
   for (const [layer, value] of Object.entries(await gains())) assert.ok(value > base[layer] * 0.6, layer + ' ' + value)
   assert.deepEqual(errors, [])
 })
+
+test('refocus leaves an idle mixer asleep and restores only audio that was playing', async t => {
+  const browser = await chromium.launch({headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio']})
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setContent('<!doctype html><title>mixer focus</title>')
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } })
+    const Base = window.AudioContext
+    window.resumeCalls = 0
+    window.AudioContext = class extends Base {
+      constructor(...args) { super(...args); window.testContext = this }
+      resume() { window.resumeCalls++; return super.resume() }
+    }
+    window.testFocused = true
+    document.hasFocus = () => window.testFocused
+  })
+  const client = await Promise.all(['foreground.js', 'stage-audio-math.js', 'stage-audio.js'].map(file => readFile(new URL('../tavern-plugin/src/client/' + file, import.meta.url), 'utf8')))
+  const music = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/music.cjs', import.meta.url), 'utf8')
+  await page.addScriptTag({content: [...client, music, 'window.testMixer = forkStageAudio; window.testMusic = createStageMusic({ audio: forkStageAudio, foreground: forkForeground, fetch, AbortController });'].join('\n')})
+  const focus = async on => {
+    await page.evaluate(on => {
+      window.testFocused = on
+      window.dispatchEvent(new Event(on ? 'focus' : 'blur'))
+    }, on)
+    await page.waitForFunction(on => window.forkForeground.isAudible() === on, on)
+  }
+  const sessionType = () => page.evaluate(() => navigator.audioSession.type)
+  await page.evaluate(async () => {
+    window.testMixer.wake()
+    await window.testContext.resume()
+    await window.testContext.suspend()
+  })
+  const resumes = await page.evaluate(() => window.resumeCalls)
+  await focus(false)
+  await focus(true)
+  assert.equal(await page.evaluate(() => window.resumeCalls), resumes)
+
+  await page.evaluate(async bytes => {
+    window.testUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], {type: 'audio/wav'}))
+    await window.testMusic.play(window.testUrl, true)
+  }, wav(2))
+  assert.equal(await sessionType(), 'playback')
+  await page.evaluate(() => window.testMusic.pause())
+  assert.equal(await sessionType(), 'auto')
+  await focus(false)
+  await focus(true)
+  assert.equal(await sessionType(), 'auto', 'user-paused music stays paused on refocus')
+  await page.evaluate(() => window.testMusic.resume())
+  assert.equal(await sessionType(), 'playback')
+  await focus(false)
+  assert.equal(await sessionType(), 'auto')
+  await focus(true)
+  assert.equal(await sessionType(), 'playback', 'music suspended by blur continues on refocus')
+  await page.evaluate(() => window.testMusic.dispose())
+
+  await focus(false)
+  await page.evaluate(async () => {
+    const node = new Audio(window.testUrl)
+    window.testMixer.bind(node, 'voice', window.testUrl)
+    window.testVoice = node
+    await node.play()
+  })
+  await focus(true)
+  await page.waitForFunction(() => window.testContext.state === 'running' && window.testVoice.currentTime > 0)
+  assert.equal(await sessionType(), 'playback', 'voice queued while unfocused wakes the mixer')
+})

@@ -160,7 +160,7 @@ function createForeground(host, doc) {
         if (!node.paused) { media.set(node, record); if (!audible && !record.background) record.freeze(); }
         return node;
     }
-    function trackContext(context, gain) {
+    function trackContext(context, gain, busy = () => true) {
         const resume = context.resume.bind(context);
         // Analysis may call ensure() while hidden. It may decode but must not wake the speakers.
         context.resume = () => running ? resume() : Promise.resolve();
@@ -172,7 +172,9 @@ function createForeground(host, doc) {
                 gain.gain.cancelScheduledValues(t); gain.gain.setValueAtTime(0, t);
                 gain.gain.linearRampToValueAtTime(1, t + 0.15);
             }
-            resume().catch(() => {});
+            // Deferred media has yet to fire its play event, so it may need the
+            // mixer before it appears among the mixer's active sources.
+            if (busy() || [...media.values()].some(record => record.graph)) resume().catch(() => {});
         } };
         contexts.add(record);
         if (!running) record.sync(false);

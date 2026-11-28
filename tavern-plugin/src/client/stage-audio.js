@@ -137,7 +137,7 @@ const forkStageAudio = (function () {
         try {
             context = new Constructor(); master = context.createGain(); master.gain.value = volume("master"); const foregroundGain = context.createGain(); master.connect(foregroundGain); foregroundGain.connect(context.destination);
             output = foregroundGain;
-            if (typeof forkForeground !== "undefined") { forkForeground.context(context, foregroundGain); forkForeground.subscribeAudio(() => active.forEach(record => update(record))); }
+            if (typeof forkForeground !== "undefined") { forkForeground.context(context, foregroundGain, busy); forkForeground.subscribeAudio(() => active.forEach(record => update(record))); }
             for (const layer of Object.keys(AUDIO_TARGETS)) {
                 const gain = context.createGain(), duck = context.createGain(), dip = dipOf(layer);
                 gain.gain.value = volume(layer); duck.gain.value = Math.pow(10, dip.db / 20);
@@ -321,10 +321,17 @@ const forkStageAudio = (function () {
             const ctx = ensure(), input = ctx.createGain(), envelope = ctx.createGain(), gain = ctx.createGain(), key = audioContentKey(identity);
             const record = {node:input,layer:'music',url,content:key,envelope:0,gain,gainDb:0,trim:trimOf(volume),loudness:audioMeasurement(loudness) ? loudness : known(url)?.loudness,released:false,trace:meta};
             input.connect(envelope); envelope.connect(gain); gain.connect(buses.music.gain);
-            envelope.gain.value = 0; active.add(record); update(record); trace('start', record, { duration });
+            envelope.gain.value = 0; update(record); trace('start', record, { duration });
             let analyser = null;
             return {
                 input,
+                setPlaying(on) {
+                    if (record.released) return;
+                    if (!on) { active.delete(record); return; }
+                    gain.gain.cancelScheduledValues(ctx.currentTime);
+                    gain.gain.setValueAtTime(level(record), ctx.currentTime);
+                    active.add(record);
+                },
                 // The player's own pause / resume of this track.
                 mark(event) { if (!record.released) trace(event, record, { duration }); },
                 level(value) { if (value === undefined) return record.envelope; record.envelope = value; envelope.gain.setValueAtTime(value,ctx.currentTime); },

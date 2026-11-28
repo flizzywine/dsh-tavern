@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 const {createAmbience} = createRequire(import.meta.url)('../tavern-plugin/packages/dsh-tavern-stage/src/client/ambience.cjs')
+const {createSoundscapePlayer} = createRequire(import.meta.url)('../tavern-plugin/packages/dsh-tavern-stage/src/client/soundscape.cjs')
 test('ambience unload releases late pins and cannot restart its player', async () => {
   let finish, changed, selectorDisposed = 0, disposed = 0, released = 0, played = 0
   const state = {accepted:{ambience:{version:1,layers:[{identity:'rain',slot:'layer2',url:{resource:true}}]}},source:{turn:1},cursor:{}}
@@ -29,7 +30,6 @@ test('ambience unload releases late pins and cannot restart its player', async (
 })
 
 test('soundscape disposal continues across a failed mixer release and settles fades', async () => {
-  const {createSoundscapePlayer} = createRequire(import.meta.url)('../tavern-plugin/packages/dsh-tavern-stage/src/client/soundscape.cjs')
   const released = [], frames = new Set()
   let id = 0
   class Audio {
@@ -56,4 +56,33 @@ test('soundscape disposal continues across a failed mixer release and settles fa
   player.dispose()
   player.apply({version:1,layers:[{slot:'layer1',identity:'new',url:'blob:new',gain:1}]})
   assert.equal(id,2)
+})
+
+test('touch retries blocked ambience without waking an empty or already playing soundscape', async () => {
+  let wakes = 0, plays = 0
+  class Audio {
+    addEventListener() {}
+    removeEventListener() {}
+    pause() {}
+    removeAttribute() {}
+    load() {}
+    async play() { if (++plays === 1) throw new Error('autoplay blocked') }
+  }
+  const player = createSoundscapePlayer({
+    Audio, mixer: { bind() {}, level: () => 0, wake: () => wakes++ },
+    setTimeout: () => 1, clearTimeout() {},
+  })
+  player.resume()
+  assert.equal(wakes, 0)
+  player.apply({ version: 1, layers: [{ slot: 'layer1', identity: 'rain', url: 'blob:rain', gain: 1 }] }, { snap: true })
+  await Promise.resolve()
+  assert.equal(player.snapshot().slots.layer1.current.status, 'error')
+  player.resume()
+  await Promise.resolve()
+  assert.equal(player.snapshot().slots.layer1.current.status, 'playing')
+  assert.equal(plays, 2)
+  player.resume()
+  player.stop()
+  player.resume()
+  assert.equal(wakes, 1)
 })
