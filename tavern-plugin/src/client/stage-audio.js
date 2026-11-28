@@ -109,12 +109,23 @@ const forkStageAudio = (function () {
     // quiet; every source start resumes it first (ensure, or a bound element's play), so nothing is cut.
     // Playback that is about to sound again on its own (the stage's AUTO, a streaming round with voice) holds it awake too
     // (keepAwake): iOS Safari may refuse to resume a suspended context without a user gesture, which a timer-led next line lacks.
-    let idleTimer = null, tapped = false;
+    let idleTimer = null, tapped = false, unlocked = false;
     const awake = new Set();
-    const busy = () => tapped || triggers.call || active.size > 0 || awake.size > 0;
+    const playing = () => triggers.call || active.size > 0;
+    const busy = () => tapped || playing() || awake.size > 0;
     function settle() {
         clearTimeout(idleTimer); idleTimer = null;
-        if (!context || busy() || context.state !== "running") return;
+        if (!context) return;
+        // On iOS, even an idle context can interrupt other apps under a playback session.
+        // Leave the browser in charge until the mixer has a source or an active call.
+        try {
+            const session = typeof navigator !== "undefined" && navigator.audioSession;
+            const type = playing() ? "playback" : "auto";
+            if (session && session.type !== type) session.type = type;
+        } catch (_) {}
+        if (context.state !== "running") return;
+        unlocked = true;
+        if (busy()) return;
         idleTimer = setTimeout(() => { idleTimer = null; if (!busy() && context.state === "running") context.suspend().catch(() => {}); }, AUDIO_IDLE_SUSPEND_MS);
     }
     active.add = function (record) { Set.prototype.add.call(this, record); settle(); return this; };
@@ -124,7 +135,6 @@ const forkStageAudio = (function () {
         const Constructor = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
         if (!Constructor) return null;
         try {
-            if (typeof navigator !== "undefined" && navigator.audioSession) navigator.audioSession.type = "playback";
             context = new Constructor(); master = context.createGain(); master.gain.value = volume("master"); const foregroundGain = context.createGain(); master.connect(foregroundGain); foregroundGain.connect(context.destination);
             output = foregroundGain;
             if (typeof forkForeground !== "undefined") { forkForeground.context(context, foregroundGain); forkForeground.subscribeAudio(() => active.forEach(record => update(record))); }
@@ -134,19 +144,18 @@ const forkStageAudio = (function () {
                 gain.connect(duck); duck.connect(master); buses[layer] = { gain, duck, db: dip.db, by: dip.by, to: duck.gain.value };
             }
             previewBus = context.createGain(); previewBus.gain.value = 1; previewBus.connect(master);
-            if (context.state === "suspended") context.resume().catch(() => {});
             context.addEventListener("statechange", settle);
+            settle();
+            if (context.state === "suspended") context.resume().catch(() => {});
         } catch (_) { context = null; }
         return context;
     }
     const installedHosts = new WeakSet();
     function install(host) {
         if (!host || !host.addEventListener || installedHosts.has(host)) return;
-        // The mixer's context is made, or woken, inside the user's own gesture: a phone browser (iOS Safari, Android Chrome) only
-        // lets a context start running there, and a context first made later (when a voice's audio arrives from the network)
-        // stays suspended, so every voice routed through it is silent while system speech (no mixer) still sounds. pointerdown
-        // is not an activation on these browsers; touchend, click and keydown are.
-        const unlock = () => { ensure(); };
+        // Unlock inside a gesture so audio arriving later (such as a synthesized voice) can play.
+        // Once unlocked, leave the idle mixer asleep until a source needs it.
+        const unlock = () => { if (!unlocked || busy()) ensure(); };
         const events = ["pointerdown", "touchend", "click", "keydown"];
         installedHosts.add(host);
         for (const event of events) host.addEventListener(event, unlock, { passive: true, capture: true });
