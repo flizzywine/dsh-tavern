@@ -290,7 +290,7 @@ export function apply(ctx, { ready, data, gallery }) {
     },
   }
   const configuration = {
-    name: 'read_image_config', description: '读取渠道、提示词格式、参考图及种子能力、画风清单和 ComfyUI 工作流。只读本地配置，不联网探测或生成。不传 preset 只给画风的名字和 ID；要看某一套的正面词就传 preset（名称或精确 ID）。指定渠道时优先使用唯一名称，重名时使用 ID。', parameters: schema({ preset: { type: 'string', description: '画风名称或精确 ID。填了就只返回这一套的正面词，不填只列名字。' } }), output: output(),
+    name: 'read_image_config', description: '读取渠道、提示词格式、参考图及种子能力、画风清单和 ComfyUI 工作流。只读本地配置，不联网探测或生成。不传 preset 只给画风的名字和 ID；要看某一套的正面词就传 preset（名称或精确 ID）。指定渠道时优先使用唯一名称，重名时使用 ID。返回里的 preReadRules 非空时，这些条目的正文必须在写提示词之前用 tavern_read_skill_reference 读完，只看档位名不算读过。', parameters: schema({ preset: { type: 'string', description: '画风名称或精确 ID。填了就只返回这一套的正面词，不填只列名字。' } }), output: output(),
     async execute(args) {
       await assertOpen()
       const engine = await ready(), cfg = engine.currentConfig(), workflows = engine.cardWorkflows()

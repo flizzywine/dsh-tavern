@@ -5,7 +5,7 @@ description: "卡片工作台生图。按实际渠道选择标签、自然语言
 
 # 卡片工作台生图
 
-1. `read_image_config` 查渠道、提示词格式、工作流、参考图与种子能力，以及画风清单。只读本地，不出图。画风清单只给名字和 ID；想知道某一套画风的具体正面词，再传 `preset`（名称或精确 ID）单独取。
+1. `read_image_config` 查渠道、提示词格式、工作流、参考图与种子能力，以及画风清单。只读本地，不出图。画风清单只给名字和 ID；想知道某一套画风的具体正面词，再传 `preset`（名称或精确 ID）单独取。返回里的 `preReadRules` 非空时，先把这些条目的正文读完再动笔（见第 9 条）。
 2. 画面有库中角色时用 `read_character`：不传 `name` 列全部人物；传 `name` 拿 `macro`（已含常穿那套）和可选服装。人物外貌只以宏的形式出现，不再给 traits；用户要改这个角色的外貌时才加 `full: true`，那时给 traits 原文、不含宏。
 3. 提示词写法以 `references` 里 `always` 条目为准，并按 `read_image_config` 返回的 `promptMode` 分渠道：标签类（NovelAI、SD WebUI、标签式 ComfyUI）和自然语言类要求不同，别把标签写法套到所有模型上。
 4. 人物宏原样嵌进串里，展开成标签还是句子由引擎按渠道决定。**有宏就别再手动拼外貌块**：`references` 里那些拼 `face` / `bodySFW` 的旧做法，在有宏的角色身上不用重做一遍，两套说法会打架。
@@ -13,7 +13,13 @@ description: "卡片工作台生图。按实际渠道选择标签、自然语言
 6. 多人：每人一个宏，描述里用各自外貌或 `the woman` / `the man` 分开做主语，不写 `they`、`the two of them`、"two girls"。每人至少两项可区分特征（发色发型、衣服、体型）。句尾写明人数。宏只属于它那个人，衣服各写各的。
 7. 多形态角色（名字带后缀）在宏里写形态自己的英文名，不写短名。
 8. 镜头和角度写明；画面看不到的部位不写对应 tag（背影不写瞳色，遮脸不写瞳色）。
-9. 用 `tavern_read_skill_reference` 按 `references/INDEX.md` 读规则。**档位名就是读它的时机**：`always` 编写前、`prescan` 提交前、`manual` 改库前；其余档位照名字执行，例如「用NAI生图前读」就在改用 NAI 出图之前读它——这类自定义档位 `read_image_config` 会列在 `preReadRules` 里，逐条按 `path` 读。`lookup` 用 `find_prompt` 查。没匹配条目就按用户要求写，不反复找文件。
+9. 写串之前先把本次生图所需的全部规则读进上下文。
+
+   - 必须先用 `tavern_read_skill_reference` 打开 `references/INDEX.md`。它列的是这份世界书投影出来的全部规则，每行是「档位 · 分册 · 标题 · 路径」。先看它，才知道有哪些规则、这次该读哪几条。
+
+   - 按档位决定读哪些：`always` 每次必读的通用技能，`prescan` 在提交前读，`manual` 在改库前读；其余档位照名字执行——名字写的就是时机（如「用某渠道生图前读」就在改用那个渠道出图前读），本张对应哪个就打开哪个。`lookup` 的内容不投影，用 `find_prompt` 查，一次只传一个词，多了不认。
+
+   - 没匹配条目就按用户要求写，不反复找文件；但「没有条目」要先看过 INDEX 再下结论。
 10. 用户授权后用 `gen_image_submit` 提交，立即返回任务号。`count` 要几张、`channel` 指定渠道、`preset` 指定画风，两者都只影响本次、不填沿用当前设置；`comfyui` 用本地工作流。画风名从第 1 步的清单里挑，不靠试错猜渠道和画风。
 11. 参考图模式 `generation_mode: reference`，`subjects` 填 `read_character` 的精确人物与服装 ID。只在该渠道支持参考图时用，且**不要再用人物宏**，外貌会被写两遍。
 12. `characters` 给每个入画人物单独写一段描述，跟 `generation_mode` 无关，纯出图也能用；NovelAI 走原生角色参数，其他渠道由引擎合成。
