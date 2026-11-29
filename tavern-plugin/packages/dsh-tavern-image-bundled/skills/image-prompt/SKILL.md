@@ -7,7 +7,7 @@ description: "卡片工作台生图。按实际渠道选择标签、自然语言
 
 1. `read_image_config` 查渠道、提示词格式、工作流、参考图与种子能力，以及画风清单。只读本地，不出图。画风清单只给名字和 ID；想知道某一套画风的具体正面词，再传 `preset`（名称或精确 ID）单独取。
 2. 画面有库中角色时用 `read_character`：不传 `name` 列全部人物；传 `name` 拿 `macro`（已含常穿那套）和可选服装。人物外貌只以宏的形式出现，不再给 traits；用户要改这个角色的外貌时才加 `full: true`，那时给 traits 原文、不含宏。
-3. 提示词写法以 `references` 里 `always` 条目为准，并按 `read_image_config` 返回的 `promptMode` 分渠道：标签类（NovelAI、SD WebUI、标签式 ComfyUI）和自然语言类要求不同，别把标签写法套到所有模型上。
+3. 提示词写法以 `references` 里 `always` 条目为准，并按 `read_image_config` 返回的 `promptMode` 分渠道：标签类（NovelAI、SD WebUI、标签式 ComfyUI）、混合类（Anima / latent.moe：标签在前、末尾一句自然语言）和自然语言类要求不同，别把标签写法套到所有模型上。
 4. 人物宏原样嵌进串里，展开成标签还是句子由引擎按渠道决定。**有宏就别再手动拼外貌块**：`references` 里那些拼 `face` / `bodySFW` 的旧做法，在有宏的角色身上不用重做一遍，两套说法会打架。
 5. 衣服由宏的 `outfit` 决定，结构见「宏」。常规只填名字：宏里默认已经是常穿那套，不换装就别动它；换库里的填 `outfits` 里的 `name`，名字后面可以带这一刻的状态，写成 `校服（skirt lifted）`。库装由引擎整块展开，上下身、权重、配件都在，**别把 `outfits` 的正文抄进串**。只有用户要改衣服时才用正文：库外衣服或换一种穿法，那时把英文描述填进 `outfit`。状态和描述一律写英文：中文不会被删掉，会原样留在串里占位置，但标签模型不认。
 6. 多人：每人一个宏，描述里用各自外貌或 `the woman` / `the man` 分开做主语，不写 `they`、`the two of them`、"two girls"。每人至少两项可区分特征（发色发型、衣服、体型）。句尾写明人数。宏只属于它那个人，衣服各写各的。

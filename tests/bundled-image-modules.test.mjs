@@ -32,7 +32,7 @@ test('public library, channel, prompt and injected generation imports need neith
   const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
     cwd: fileURLToPath(packageRoot), env: { ...process.env, NODE_OPTIONS: '' }, windowsHide: true, encoding: 'utf8', timeout: 15000,
   })
-  assert.deepEqual(JSON.parse(output), ['a', 1, 10, 'natural', 1])
+  assert.deepEqual(JSON.parse(output), ['a', 1, 11, 'natural', 1])
 })
 
 test('model discovery uses one snapshot, does not read credentials and isolates channel edits at generation', async () => {

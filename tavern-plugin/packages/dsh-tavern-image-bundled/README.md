@@ -1,5 +1,16 @@
 # DSH Tavern Image
 
+## 未发布：Anima（latent.moe）原生渠道
+
+新增内置提供商 **Anima / latent.moe**：走平台原生异步接口（提交 → 轮询 → 取图），和其它在线渠道一样进作业记录、画廊、自动配图与卡片工作台。
+
+- 请求由本机 `curl.exe` 子进程发出，不经过 `fetchImpl`：Cloudflare 会重置 Node `fetch` 的连接，只有 curl 能稳定通过。Windows 10 及以上自带 curl，非 Windows 或缺少 curl 时该渠道会报「无法调用 curl.exe」。
+- 参数只有平台认的那几项：画幅（自动 / 竖图 920×1536 / 方图 1024×1024 / 横图 1536×920）、步数 1–12、采样器（euler / res_multistep / er_sde）、调度器（sgm_uniform / beta / beta57 / linear_quadratic）。CFG 和模型名不参与请求。
+- 提示词按标签理解、按位置加权：`{{词}}`、`(词:1.2)`、`2::词::` 在适配器里统一剥成裸词，顺序即权重。
+- 不支持参考图；作业里选了参考图会在提交前报错，不会静默降级成文生图。
+- 提交后记录平台任务号：等待超时或重启后，作业可以只读续查，不会自动重新提交、重复计费。
+- 「保存并测试连接」只读任务状态接口，不创建付费任务。
+
 ## 3.17.3 插图操作
 
 从悬浮窗或侧栏放大正文插图后，可直接打开该图的改图或重画操作。
@@ -270,8 +281,9 @@ ComfyUI 能提供采样步数时，正文插图卡和舞台会显示当前进度
 | Grok Images | xAI 图片接口 |
 | Seedream / 火山方舟 | Ark 图片接口 |
 | 百炼 Qwen-Image | DashScope 图片接口 |
+| Anima / latent.moe | 原生异步接口，请求由本机 `curl.exe` 发出 |
 | SD WebUI / Forge | `sdapi/v1/txt2img` |
-| 自定义 API | 选择 OpenAI Images、Gemini、Gemini Chat、AtlasCloud 原生异步接口、Seedream、Grok、Qwen、SD WebUI 或 NovelAI 协议 |
+| 自定义 API | 选择 OpenAI Images、Gemini、Gemini Chat、AtlasCloud 原生异步接口、Seedream、Grok、Qwen、Anima、SD WebUI 或 NovelAI 协议 |
 
 同一个提供商可以配置多条渠道，分别保存名称、地址、模型和鉴权；自定义 API 渠道可选择受支持的协议，包括 AtlasCloud。可以在自己的服务和不同中转之间切换，无需把原配置删掉再重新填写。复制渠道后，需要给副本填写自己的密钥。
 
@@ -299,9 +311,21 @@ OpenAI Images 协议的渠道（含选择该协议的自定义 API）可以设�
 
 接口依据：[Atlas MCP](https://github.com/AtlasCloudAI/mcp-server)、[Predictions API](https://www.atlascloud.ai/docs/en/predictions.md)、[Flux Schnell 模型参数](https://static.atlascloud.ai/model/schema/black-forest-labs-flux-schnell.json)。参考图模式先上传本张选用的图片，再将返回的图片地址按顺序交给生成接口；不使用调用者提供的远程图片 URL 或本机路径。
 
+### Anima 渠道（latent.moe）
+
+在 **设置 → 配图 → 生图规划** 中新增「Anima / latent.moe」渠道，根地址与模型已经默认填好（`https://latent.moe` / `anima`），只要贴平台 API Key。
+
+- **请求走本机 `curl.exe`。** 平台前置的 Cloudflare 会重置 Node `fetch` 的连接，所以这条渠道不经过插件的 `fetchImpl`：提交、轮询、取图各起一个 `curl.exe` 子进程，请求体和响应都经临时文件，绕开 Windows 命令行吞引号的问题。缺少 curl 时渠道会直接报「无法调用 curl.exe」。
+- **参数**在「出图参数」里：画幅（自动 / 竖图 920×1536 / 方图 1024×1024 / 横图 1536×920）、步数 1–12、采样器、调度器、排队上限与轮询间隔。CFG 与模型名不参与请求，平台会忽略。
+- **提示词**：`{{词}}`、`(词:1.2)`、`2::词::` 在提交前统一剥成裸词，顺序即权重。插件对这条渠道自动使用「混合」表达——标签在前，末尾一句自然语言。
+- **负面提示词**发给平台的 `negativePrompt` 字段；渠道里也可以填一段默认负面，请求自带负面时以请求为准。
+- **不支持参考图。** 选了参考图模式会在提交前报错，不会静默降级成文生图。
+- **续查不重复计费。** 作业记录平台任务号；本地等待超时、网络中断或重启后，只按任务号重新查询和下载，不会再次提交。
+- 「保存并测试连接」只读任务状态接口，不创建付费任务；测试通过不代表当前有额度或在线 worker。
+
 ### 参考图模式：从人物与服装生成新的剧情画面
 
-参考图模式用于生成新的场景，不是在已有成图上修改。支持参考图的内置渠道和自定义渠道均可使用；自定义渠道选择 OpenAI、Gemini、Gemini Chat、AtlasCloud、Seedream、Grok、Qwen 或 SD WebUI 协议时可启用参考图，NovelAI 协议不支持。最终能力也取决于模型本身。选择参考图模式不会自动换渠道或模型 ID，也不会静默降级。
+参考图模式用于生成新的场景，不是在已有成图上修改。支持参考图的内置渠道和自定义渠道均可使用；自定义渠道选择 OpenAI、Gemini、Gemini Chat、AtlasCloud、Seedream、Grok、Qwen 或 SD WebUI 协议时可启用参考图，NovelAI 与 Anima 协议不支持。最终能力也取决于模型本身。选择参考图模式不会自动换渠道或模型 ID，也不会静默降级。
 
 默认生图模式为文生图；仅保存角色或服装参考图不会自动启用参考图模式；即使全局默认参考图，单张图片仍可明确选择文生图并忽略已保存的参考图。
 
