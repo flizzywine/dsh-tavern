@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "04d04086e601ed6560ecbf35812def72f9ad58ca",
-  "releaseSequence": 2323,
+  "revision": "96420dfbc56ef2a22479f95cd461b7116cbd7efe",
+  "releaseSequence": 2324,
   "version": "3.5.0",
   "files": [
     {
@@ -1251,8 +1251,8 @@
     },
     {
       "path": "tavern-plugin/lib/client.js",
-      "sha256": "ab11633e56d03ad83aec2dc279036d058357c1205d0c678c79d32945abf2a1ab",
-      "size": 6966896
+      "sha256": "ed4b768d246dad9ea77c568026c867c182ddca8a05f2df646ccc51df9af1cc98",
+      "size": 6820283
     },
     {
       "path": "tavern-plugin/lib/cordis-inspect.js",
@@ -6691,8 +6691,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/build.mjs",
-      "sha256": "2774abf3fbc1dd29d5e663e807c144d5472f795e44492d45acdda18471ac3172",
-      "size": 8235
+      "sha256": "af8473eb62040c91ec72678de007f1275ba85ef2f6eedbe4da20e4cc34532161",
+      "size": 8360
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/cordis.patch.yml",
@@ -7300,9 +7300,14 @@
       "size": 9578
     },
     {
+      "path": "tavern-plugin/packages/dsh-asset-library/lib/shared/stage-skin-read.cjs",
+      "sha256": "40ee285352ebe18d415a5f5657421debc34390bf8d9e6956c6ea4925814e5675",
+      "size": 6688
+    },
+    {
       "path": "tavern-plugin/packages/dsh-asset-library/lib/shared/stage-skin.cjs",
-      "sha256": "fdce093b6ebe71a36e06a3ee8a76d4d7f92649fb5522756b16ce08999afb0478",
-      "size": 153301
+      "sha256": "1e1cf571c9df7def0210fb3e9221a4c5b76ee8b90e9e9a88489bff70fad98463",
+      "size": 147712
     },
     {
       "path": "tavern-plugin/packages/dsh-asset-library/lib/shared/stage-video.cjs",
@@ -7720,9 +7725,14 @@
       "size": 4060
     },
     {
+      "path": "tavern-plugin/packages/dsh-presentation-protocol/src/stage-skin-read.cjs",
+      "sha256": "c0fd610c214ddf3af19ff350a364b7c85c47ca4da1221f1f367e374a187a21e6",
+      "size": 6617
+    },
+    {
       "path": "tavern-plugin/packages/dsh-presentation-protocol/src/stage-skin.cjs",
-      "sha256": "f532544faf67925f5216d2e683cd1789073f423521c4381dcab7fd113a0e3a8c",
-      "size": 153230
+      "sha256": "4fa1e242093e8762e8633af6effec84217807333c5e375aed0d299bdc21b5d19",
+      "size": 147641
     },
     {
       "path": "tavern-plugin/packages/dsh-presentation-protocol/src/stage-soundscape.cjs",
@@ -10470,9 +10480,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "510382bb5b708f1070cf24b6749a6e15bac28d33",
+    "commit": "fcdb008796743b7fdf8e0cf873b99d65f3f7bc6b",
     "path": "runtime.zip",
-    "sha256": "5f099b97bcbb17e1803c69b504c983f365892f5b6410ddc4a33cbe26373e83b3",
-    "size": 18497445
+    "sha256": "20d0ac8028f9f22bb43f323ed0b02f76578f58f3122be1c3d77b0793ead60613",
+    "size": 18454630
   }
 }
