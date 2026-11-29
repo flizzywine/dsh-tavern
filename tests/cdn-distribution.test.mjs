@@ -28,7 +28,7 @@ async function fixture(t) {
   return { directory, source }
 }
 
-test('CDN 发布流程生成小分支，清单固定引用上一提交的 ZIP，并保留匹配的入口', { skip: process.platform === 'win32' }, async t => {
+test('CDN 发布只更新分发分支，清单固定引用上一提交的 ZIP，并保留匹配的入口', { skip: process.platform === 'win32' }, async t => {
   const { directory, source } = await fixture(t)
   const remote = path.join(directory, 'origin.git')
   const temporary = path.join(directory, 'runner')
@@ -47,6 +47,7 @@ test('CDN 发布流程生成小分支，清单固定引用上一提交的 ZIP，
   const revision = git('rev-parse', 'HEAD')
   const initial = JSON.parse(await readFile(path.join(source, 'dsh-tavern-runtime.json')))
   initial.revision = revision
+  initial.releaseSequence = 100
   git('init', '--bare', '-q', remote)
   git('remote', 'add', 'origin', remote)
   git('push', '-q', 'origin', 'main')
@@ -54,18 +55,21 @@ test('CDN 发布流程生成小分支，清单固定引用上一提交的 ZIP，
   git('clone', '-q', '--branch', 'main', '--depth', '1', pathToFileURL(remote).href, checkout)
   assert.equal(git('-C', checkout, 'rev-parse', '--is-shallow-repository'), 'true')
   await writeFile(path.join(checkout, 'dsh-tavern-runtime.json'), JSON.stringify(initial))
-  for (const name of ['Build runtime archive', 'Publish runtime archive', 'Commit manifest']) {
+  const output = path.join(temporary, 'github-output')
+  for (const name of ['Build runtime archive', 'Publish runtime archive']) {
     const step = workflow.jobs.publish.steps.find(step => step.name === name)
     execFileSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
       cwd: checkout, encoding: 'utf8', timeout: 15000,
-      env: { ...process.env, RUNNER_TEMP: temporary, GITHUB_REF_NAME: 'main', GITHUB_WORKSPACE: checkout },
+      env: { ...process.env, RUNNER_TEMP: temporary, GITHUB_REF_NAME: 'main', GITHUB_WORKSPACE: checkout, GITHUB_OUTPUT: output },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
   }
   const distribution = git('--git-dir', remote, 'rev-parse', 'runtime-archive-main')
   const manifest = JSON.parse(git('--git-dir', remote, 'show', distribution + ':dsh-tavern-runtime.json'))
-  assert.deepEqual(JSON.parse(git('--git-dir', remote, 'show', 'main:dsh-tavern-runtime.json')), manifest)
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'main'), revision)
+  assert.equal(await readFile(output, 'utf8'), 'published=true\n')
   assert.equal(manifest.revision, revision)
+  assert.equal(manifest.releaseSequence, 100)
   assert.equal(git('--git-dir', remote, 'rev-parse', distribution + '^'), manifest.archive.commit)
   assert.deepEqual(git('--git-dir', remote, 'ls-tree', '-r', '--name-only', distribution).split('\n').sort(), [...CDN_ENTRYPOINTS, 'runtime.zip'].sort())
   assert.equal(git('--git-dir', remote, 'ls-tree', '-r', '--name-only', manifest.archive.commit), 'runtime.zip')
@@ -79,7 +83,7 @@ test('CDN 发布流程生成小分支，清单固定引用上一提交的 ZIP，
   }
 })
 
-test('Commit manifest 在源码分支并发推送后仍合并提交，且不会覆盖更高序号的清单', { skip: process.platform === 'win32' }, async t => {
+test('发布期间源码分支继续前进，较旧的任务不会覆盖已发布的新包', { skip: process.platform === 'win32' }, async t => {
   const { directory, source } = await fixture(t)
   const remote = path.join(directory, 'origin.git')
   const temporary = path.join(directory, 'runner')
@@ -89,7 +93,8 @@ test('Commit manifest 在源码分支并发推送后仍合并提交，且不会�
     const step = workflow.jobs.publish.steps.find(step => step.name === name)
     execFileSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
       cwd, encoding: 'utf8', timeout: 15000,
-      env: { ...process.env, RUNNER_TEMP: temporary, GITHUB_REF_NAME: 'main', GITHUB_WORKSPACE: cwd },
+      env: { ...process.env, RUNNER_TEMP: temporary, GITHUB_REF_NAME: 'main', GITHUB_WORKSPACE: cwd,
+        GITHUB_OUTPUT: path.join(temporary, path.basename(cwd) + '.output') },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
   }
@@ -105,46 +110,50 @@ test('Commit manifest 在源码分支并发推送后仍合并提交，且不会�
   const revision = git('rev-parse', 'HEAD')
   const initial = JSON.parse(await readFile(path.join(source, 'dsh-tavern-runtime.json')))
   initial.revision = revision
-  initial.releaseSequence = 100
+  initial.releaseSequence = 200
   git('init', '--bare', '-q', remote)
   git('remote', 'add', 'origin', remote)
   git('push', '-q', 'origin', 'main')
 
-  // 1) 并发推送非清单提交后，Commit manifest 应重新拉取并把本次清单写到最新历史之上。
   const checkout = path.join(directory, 'checkout-race')
   git('clone', '-q', '--branch', 'main', '--depth', '1', pathToFileURL(remote).href, checkout)
   await writeFile(path.join(checkout, 'dsh-tavern-runtime.json'), JSON.stringify(initial))
   runStep(checkout, 'Build runtime archive')
-  runStep(checkout, 'Publish runtime archive')
-
   await writeFile(path.join(source, 'AGENTS.md'), '# concurrent doc commit\n')
   git('add', 'AGENTS.md')
   git('commit', '-qm', 'docs: concurrent push')
   git('push', '-q', 'origin', 'main')
+  const sourceHead = git('rev-parse', 'HEAD')
 
-  runStep(checkout, 'Commit manifest')
-  assert.equal(git('--git-dir', remote, 'show', 'main:AGENTS.md'), '# concurrent doc commit')
+  runStep(checkout, 'Publish runtime archive')
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'main'), sourceHead)
   const distribution = git('--git-dir', remote, 'rev-parse', 'runtime-archive-main')
   const distManifest = JSON.parse(git('--git-dir', remote, 'show', distribution + ':dsh-tavern-runtime.json'))
-  const mainManifest = JSON.parse(git('--git-dir', remote, 'show', 'main:dsh-tavern-runtime.json'))
-  assert.deepEqual(mainManifest, distManifest)
-  assert.equal(mainManifest.releaseSequence, 100)
+  assert.equal(distManifest.releaseSequence, 200)
 
-  // 2) 远端已有更高 releaseSequence 时，旧任务不覆盖新清单且正常退出。
   const staleCheckout = path.join(directory, 'checkout-stale')
   git('clone', '-q', '--branch', 'main', '--depth', '1', pathToFileURL(remote).href, staleCheckout)
-  git('pull', '-q', '--ff-only', 'origin', 'main')
-  const newer = { ...distManifest, revision: 'b'.repeat(40), releaseSequence: 200 }
-  await writeFile(path.join(source, 'dsh-tavern-runtime.json'), JSON.stringify(newer))
-  git('add', 'dsh-tavern-runtime.json')
-  git('commit', '-qm', 'chore: newer manifest')
-  git('push', '-q', 'origin', 'main')
-
-  const older = { ...distManifest, revision: 'c'.repeat(40), releaseSequence: 199 }
+  const older = { ...initial, releaseSequence: 199 }
   await writeFile(path.join(staleCheckout, 'dsh-tavern-runtime.json'), JSON.stringify(older))
-  runStep(staleCheckout, 'Commit manifest')
-  assert.equal(JSON.parse(git('--git-dir', remote, 'show', 'main:dsh-tavern-runtime.json')).releaseSequence, 200)
-  assert.equal(JSON.parse(await readFile(path.join(staleCheckout, 'dsh-tavern-runtime.json'), 'utf8')).releaseSequence, 200)
+  runStep(staleCheckout, 'Build runtime archive')
+  runStep(staleCheckout, 'Publish runtime archive')
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'runtime-archive-main'), distribution)
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'main'), sourceHead)
+  await assert.rejects(readFile(path.join(temporary, 'checkout-stale.output')), { code: 'ENOENT' })
+
+  const freshCheckout = path.join(directory, 'checkout-fresh')
+  git('clone', '-q', '--branch', 'main', '--depth', '1', pathToFileURL(remote).href, freshCheckout)
+  const newer = { ...initial, revision: sourceHead, releaseSequence: 201 }
+  await writeFile(path.join(freshCheckout, 'dsh-tavern-runtime.json'), JSON.stringify(newer))
+  runStep(freshCheckout, 'Build runtime archive')
+  runStep(freshCheckout, 'Publish runtime archive')
+  const updatedDistribution = git('--git-dir', remote, 'rev-parse', 'runtime-archive-main')
+  const updatedManifest = JSON.parse(git('--git-dir', remote, 'show', updatedDistribution + ':dsh-tavern-runtime.json'))
+  assert.notEqual(updatedDistribution, distribution)
+  assert.equal(updatedManifest.releaseSequence, 201)
+  assert.equal(updatedManifest.revision, sourceHead)
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'main'), sourceHead)
+  assert.equal(await readFile(path.join(temporary, 'checkout-fresh.output'), 'utf8'), 'published=true\n')
 })
 
 test('发布前拒绝 ZIP 或安装入口与清单不一致', async t => {

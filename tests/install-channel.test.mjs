@@ -31,7 +31,8 @@ test('桌面安装脚本和更新检查使用 main 发布清单，下载跟随�
   assert.ok(readFileSync(new URL('android/native/shims/source-update.mjs', root), 'utf8')
     .includes('https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-archive-${branch}/dsh-tavern-runtime.json'))
   const workflow = readFileSync(new URL('.github/workflows/publish-runtime-manifest.yml', root), 'utf8')
-  assert.match(workflow, /branches: \[main, stable\]/)
+  assert.match(workflow, /branches: \[main\]/)
+  assert.doesNotMatch(workflow, /name: Commit manifest/)
   assert.doesNotMatch(workflow, /@main\/|@0\.2\.1/, 'CDN 刷新按推送的分支')
 })
 

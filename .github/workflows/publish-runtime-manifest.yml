@@ -2,7 +2,7 @@ name: Publish runtime manifest
 
 on:
   push:
-    branches: [main, stable]
+    branches: [main]
     paths-ignore:
       - dsh-tavern-runtime.json
       - android/native/latest.json
@@ -85,6 +85,7 @@ jobs:
       # Publish a small CDN tree: an immutable ZIP commit, followed by a commit
       # containing matching installers and metadata. Source branches exceed CDN limits.
       - name: Publish runtime archive
+        id: distribution
         shell: bash
         run: |
           git config user.name github-actions[bot]
@@ -107,44 +108,41 @@ jobs:
             cd "$RUNNER_TEMP/dist"
             git add install.ps1 install.sh android/setup.sh dsh-tavern-runtime.json
             git commit -qm "CDN entry points for $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
-            git push -q --force origin "HEAD:refs/heads/$dist"
+            ref="refs/heads/$dist"
+            sequence() {
+              node -e 'const n = Number(JSON.parse(require("node:fs").readFileSync(0, "utf8")).releaseSequence); console.log(Number.isSafeInteger(n) && n > 0 ? n : 0)'
+            }
+            local_seq=$(sequence < dsh-tavern-runtime.json)
+            for attempt in 1 2 3 4 5; do
+              remote_head=$(git ls-remote --refs origin "$ref" | cut -f1)
+              if [ -n "$remote_head" ]; then
+                git fetch -q --depth 1 origin "$ref"
+                remote_head=$(git rev-parse FETCH_HEAD)
+                remote_seq=0
+                if git cat-file -e "FETCH_HEAD:dsh-tavern-runtime.json" 2>/dev/null; then
+                  remote_seq=$(git show "FETCH_HEAD:dsh-tavern-runtime.json" | sequence)
+                fi
+                if [ "$remote_seq" -ge "$local_seq" ]; then
+                  echo "Distribution already has release sequence $remote_seq"
+                  exit 0
+                fi
+              fi
+              if git push -q --force-with-lease="$ref:$remote_head" origin "HEAD:$ref"; then
+                echo "published=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done
+            echo "Failed to publish $ref after 5 attempts" >&2
+            exit 1
           )
           git worktree remove --force "$RUNNER_TEMP/dist"
           ls -l "$archive"
-      - name: Commit manifest
-        shell: bash
-        run: |
-          manifest_copy="$RUNNER_TEMP/dsh-tavern-runtime.json"
-          trap 'rm -f "$manifest_copy"' EXIT
-          cp dsh-tavern-runtime.json "$manifest_copy"
-          local_seq=$(node -e 'const fs = require("node:fs"); try { const n = Number(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).releaseSequence); console.log(Number.isSafeInteger(n) && n > 0 ? n : 0) } catch { console.log(0) }' "$manifest_copy")
-          for attempt in 1 2 3 4 5; do
-            git fetch -q --depth 1 origin "refs/heads/$GITHUB_REF_NAME"
-            remote_seq=0
-            if git cat-file -e "FETCH_HEAD:dsh-tavern-runtime.json" 2>/dev/null; then
-              remote_seq=$(git show "FETCH_HEAD:dsh-tavern-runtime.json" | node -e 'const fs = require("node:fs"); try { const n = Number(JSON.parse(fs.readFileSync(0, "utf8")).releaseSequence); console.log(Number.isSafeInteger(n) && n > 0 ? n : 0) } catch { console.log(0) }')
-            fi
-            if [ "$local_seq" -gt 0 ] && [ "$remote_seq" -ge "$local_seq" ]; then
-              git reset --hard -q FETCH_HEAD
-              echo "Skipping manifest commit: remote releaseSequence ($remote_seq) >= local ($local_seq)"
-              exit 0
-            fi
-            git reset --hard -q FETCH_HEAD
-            cp "$manifest_copy" dsh-tavern-runtime.json
-            git add dsh-tavern-runtime.json
-            if git diff --cached --quiet; then exit 0; fi
-            git commit -m "chore: publish runtime manifest [skip ci]"
-            if git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"; then exit 0; fi
-            if [ "$attempt" -eq 5 ]; then
-              echo "Failed to push runtime manifest after 5 attempts" >&2
-              exit 1
-            fi
-          done
       # jsDelivr caches branch aliases for up to 12h, while installers download code at the
       # manifest's pinned revision. A stale install.ps1/install.sh paired with new
       # files fails ("安装文件不完整"), so refresh the mutable entry points on every
       # publish. Verify the small distribution branch, not the oversized source branch.
       - name: Refresh and check jsDelivr caches
+        if: steps.distribution.outputs.published == 'true'
         shell: bash
         run: |
           node .github/scripts/refresh-cdn.mjs --best-effort
