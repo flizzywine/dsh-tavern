@@ -55,7 +55,7 @@ export function createCardWorldbook(root) {
   async function project(book) {
     const dir = join(references, 'generated')
     await safeDirectory(root, dir)
-    const names = [], lines = ['# 卡片生图规则索引', '', '按当前渠道的提示词格式与本张画面选择规则。档位名就是读它的时机：always 编写前读，prescan 提交前读，manual 改库前读；其余档位照名字读（例如「用NAI生图前读」就在改用 NAI 出图之前读它），lookup 用 find_prompt 查询。', '']
+    const names = [], lines = ['# 卡片生图规则索引', '', '按当前渠道的提示词格式与本张画面选择规则。档位名就是读它的时机：always 编写前读，prescan 提交前读，manual 改库前读；其余档位照名字读（例如「用某渠道生图前读」就在改用那个渠道出图之前读它），lookup 用 find_prompt 查询。', '']
     const writeChanged = async (path, text) => { if (await readFile(path, 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error }) !== text) await atomicWrite(path, text) }
     for (const bucket of book.buckets) for (const entry of bucket.entries) {
       if (!entry.enabled || entry.mode === 'lookup') continue
