@@ -808,7 +808,7 @@ function wait(ms, signal) {
 }
 // ── Anima (latent.moe) ─────────────────────────────────────────────────────
 // The Cloudflare front of latent.moe resets Node fetch connections, so this adapter never
-// touches fetchImpl: submit, poll and download are each one curl.exe child process, and the
+// touches fetchImpl: submit, poll and download are each one curl child process, and the
 // body/response travel through files because Windows argv quoting eats inline JSON.
 const ANIMA_SUCCESS = new Set(['succeeded', 'success', 'completed', 'done'])
 const ANIMA_FAILURE = new Set(['failed', 'error', 'cancelled', 'canceled', 'timeout'])
@@ -817,6 +817,10 @@ const ANIMA_SCHEDULERS = ['sgm_uniform', 'beta', 'beta57', 'linear_quadratic']
 const ANIMA_RESOLUTIONS = ['square', 'portrait', 'landscape']
 
 function curlExecutable() {
+  if (process.platform !== 'win32') {
+    // macOS 和主流 Linux 发行版都自带 curl，交给 PATH 解析即可，不要拼 .exe。
+    return existsSync('/usr/bin/curl') ? '/usr/bin/curl' : 'curl'
+  }
   const system = process.env.SystemRoot ? join(process.env.SystemRoot, 'System32', 'curl.exe') : ''
   return system && existsSync(system) ? system : 'curl.exe'
 }
@@ -851,7 +855,7 @@ function runCurl(argv, { timeoutMs = 180_000, signal } = {}) {
     child.stderr.setEncoding('utf8')
     child.stdout.on('data', chunk => { stdout += chunk })
     child.stderr.on('data', chunk => { stderr += chunk })
-    child.on('error', error => settle(new Error('无法调用 curl.exe（Windows 10 及以上自带）：' + (error?.message || error))))
+    child.on('error', error => settle(new Error('无法调用 curl（Windows 10 及以上、macOS 与主流 Linux 都自带；缺失时请先安装）：' + (error?.message || error))))
     child.on('close', code => settle(null, { code, stdout, stderr }))
   })
 }
@@ -1143,7 +1147,7 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
     }
     let seed, usage
     // Adapters that talk to the platform through something other than fetchImpl (Anima spawns
-    // curl.exe) report submission through this hook, so a lost response is still recorded as
+    // curl) report submission through this hook, so a lost response is still recorded as
     // "may have succeeded" instead of looking like an unsubmitted job.
     const noteSubmission = status => {
       sentGeneration = true
@@ -1178,7 +1182,7 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
 export async function testImageChannel(channel, { signal, fetchImpl = globalThis.fetch } = {}) {
   if (!channel || !PROVIDERS[channel.provider]) throw new Error('不支持的生图渠道')
   const provider = effectiveImageProvider(channel)
-  // Anima is reachable only through curl.exe, so its probe must not go through fetchImpl.
+  // Anima is reachable only through curl, so its probe must not go through fetchImpl.
   if (provider === 'anima') return testAnimaChannel(channel, { signal })
   const resolvedBase = validateBase(channel)
   const base = provider === 'gemini' && option(channel, 'googleApiMode', 'generateContent') === 'interactions'
