@@ -10,9 +10,7 @@ import { createContextHost, projectContextHistory } from '../tavern-plugin/lib/d
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createBackgroundAgentRunner } from '../tavern-plugin/lib/background-agent-runner.js'
 import { HISTORY_RECALL_TOOL, createHistoryRecall, renderHistoryRecall } from '../tavern-plugin/lib/domain/history-recall.js'
-import { createPlainSettlementEngine } from '../tavern-plugin/lib/domain/plain-settlement-engine.js'
-import { createPostureItem } from '../tavern-plugin/lib/domain/background-pipeline.js'
-import { POSTURE_SUBMIT_TOOL } from '../tavern-plugin/lib/domain/posture-submission.js'
+import { MVU_SUBMIT_UPDATE_TOOL } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
 import { createCandidateGenerator, CANDIDATE_SUBMIT_TOOL } from '../tavern-plugin/lib/domain/candidate-generation.js'
 import { createBackgroundTaskCoordinator } from '../tavern-plugin/lib/domain/background-task-coordinator.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
@@ -60,7 +58,7 @@ function fixture({ host, worldbookSkillsEnabled, webSearchEnabled, enabled = tru
     resolveWebSearch: () => webSearchEnabled,
     resolveStablePrefix: () => 'Fixed character background',
     resolveCurrentWorldbook: () => 'Current worldbook',
-    backgroundTools: [POSTURE_SUBMIT_TOOL, CANDIDATE_SUBMIT_TOOL],
+    backgroundTools: [MVU_SUBMIT_UPDATE_TOOL, CANDIDATE_SUBMIT_TOOL],
     agents: {
       get: () => ({ id: 'parent', session: { header: {} } }),
       async create(options) {
@@ -208,7 +206,7 @@ if (!process.env.P4C_HOST_CHILD) {
         },
         onNormalRequest: tools => {
           assert.equal(tools.has('tavern_read_source'), false)
-          assert.ok(tools.has(POSTURE_SUBMIT_TOOL.name))
+          assert.ok(tools.has(MVU_SUBMIT_UPDATE_TOOL.name))
         } })
       h.setRunner(f.runner)
       await f.baseline({ requestAnchor: creation })
@@ -283,40 +281,28 @@ if (!process.env.P4C_HOST_CHILD) {
     await assert.rejects(f.runner.runSharedTask({ sessionId: 'parent', anchor, instruction: 'No old capability' }), { code: 'TAVERN_SHARED_SNAPSHOT_UNAVAILABLE' })
   })
 
-  test('real producers preserve creation authority through index resolution and P2 capture', async t => {
+  test('candidate producer preserves creation authority through index resolution and P2 capture', async t => {
     const h = await capabilityHarness(t)
     const binding = await h.bind({ shared: true })
-    let task = 'settlement'
     const f = fixture({ host: h.host, withHistory: true, onNormalRequest: async tools => {
-      if (task === 'settlement') await tools.get('posture_submit').execute({ posture: 'At the door.' })
-      else await tools.get('candidate_submit_choices').execute({ actions: ['Look at the quiet street', 'Ask about the distant bell', 'Check the wet footprints', 'Follow the empty alley'], scene: 'At the clock tower' })
+      await tools.get('candidate_submit_choices').execute({ actions: ['Look at the quiet street', 'Ask about the distant bell', 'Check the wet footprints', 'Follow the empty alley'], scene: 'At the clock tower' })
     } })
     h.setRunner(f.runner)
     const inputs = []
     const run = async input => { inputs.push(input); return f.runner.run(input) }
-    const deps = { requestAnchor: h.host.requestAnchor, pluginApi: { replaceSettlement: async () => null },
-      backgroundModelSelection: () => ({ provider: 'mock', model: 'model-a' }),
-      postureItem: createPostureItem({ prompt: () => 'Posture', tool: POSTURE_SUBMIT_TOOL }),
-      backgroundAgentRunner: { run }, agentRegistry: new Map(), sessionStore: new Map() }
-    const turn = { snapshot: h.chat(), taskRun: { basedOn: { branchId: 'branch-a', revision: 4 }, bindSession() {}, participantRequest: { rewindTo: 0 } },
-      card: { name: 'Actor' }, trace: { sessionId: '' }, backgroundTasksSettings: { posture: true } }
-    await createPlainSettlementEngine(deps).run(turn)
-    assert.deepEqual(inputs[0].requestAnchor, { chatId: 'chat-1', branchId: 'branch-a', revision: 4, turn: 2 })
-    assert.equal((await binding.runSharedTask({ instruction: 'Return JSON.' })).output, 'not JSON: boundary owns validation')
-    assert.equal(JSON.stringify(f.requests).includes('requestAnchor'), false)
     const store = { chatForSession: async () => h.chat(), readChat: async () => h.chat(), readCard: async () => ({ name: 'Actor' }), writeChat: async chat => h.replace(chat),
       updateChat: async (_id, fn) => { const result = await fn(h.chat()); if (result) h.replace(result); return h.chat() } }
     const timeline = createStoryTimeline()
     const candidates = createCandidateGenerator({ requestAnchor: h.host.requestAnchor, store, timeline,
-      tasks: createBackgroundTaskCoordinator({ store, timeline }), model: { selection: deps.backgroundModelSelection, runCandidate: run },
+      tasks: createBackgroundTaskCoordinator({ store, timeline }), model: { selection: () => ({ provider: 'mock', model: 'model-a' }), runCandidate: run },
       planner: { plan: async () => ({ taskText: 'Choose', stableText: 'Stable', dynamicText: 'Dynamic' }) },
       backgroundTasks: async () => ({ characterDesign: false }), prompt, logger: { error() {}, warn() {} } })
     const prepared = await candidates.prepare({ sessionId: 'parent', messageId: 'm' })
     assert.equal(h.chat().timeline.branchId, anchor.branchId)
     assert.equal(h.chat().timeline.revision, 4)
-    task = 'candidate'
     await prepared.execute()
-    assert.deepEqual(inputs[1].requestAnchor, inputs[0].requestAnchor)
+    assert.deepEqual(inputs[0].requestAnchor, { chatId: 'chat-1', branchId: 'branch-a', revision: 4, turn: 2 })
+    assert.equal(JSON.stringify(f.requests).includes('requestAnchor'), false)
     assert.equal(JSON.stringify(h.chat()).includes('requestAnchor'), false)
     assert.equal(h.chat().timeline.operations[prepared.operationId].status, 'completed')
     assert.equal(h.chat().timeline.revision, 4)
@@ -333,7 +319,7 @@ if (!process.env.P4C_HOST_CHILD) {
     for (const input of inputs) await assert.rejects(h.host.resolveSharedTaskAnchor(input), { code: 'TAVERN_SHARED_SNAPSHOT_UNAVAILABLE' })
     await assert.rejects(newer.runSharedTask({ instruction: 'Cannot borrow old snapshot.' }), { code: 'TAVERN_SHARED_SNAPSHOT_UNAVAILABLE' })
     newer.release()
-    assert.deepEqual(h.host.requestAnchor(turn.snapshot, turn.taskRun), {})
+    assert.deepEqual(h.host.requestAnchor(h.chat(), { basedOn: { branchId: 'branch-a', revision: 4 } }), {})
     assert.equal(await h.host.resolveSharedReadTools({ sessionId: 'parent' }), null)
     assert.equal(await h.host.resolveSharedTaskAnchor(inputs[0]), null)
   })

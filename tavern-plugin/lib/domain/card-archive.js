@@ -180,7 +180,7 @@ export function startSettings(value) {
   const tasks = value.backgroundTasks && typeof value.backgroundTasks === 'object' ? value.backgroundTasks : null
   if (tasks) {
     const picked = {}
-    for (const key of ['posture', 'variables']) if (typeof tasks[key] === 'boolean') picked[key] = tasks[key]
+    if (typeof tasks.variables === 'boolean') picked.variables = tasks.variables
     if (Object.keys(picked).length) result.backgroundTasks = picked
   }
   if (typeof value.webSearch === 'boolean') result.webSearchEnabled = value.webSearch

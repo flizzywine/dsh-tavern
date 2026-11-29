@@ -23,7 +23,7 @@ export async function compactionChecks({ page, step, savedChat, output, report, 
     await composer.press('Enter')
     await page.getByText(`压缩验收第 ${round} 轮，金币 ${round * 10}。`, { exact: false }).filter({ visible: true }).first().waitFor()
     await page.frameLocator('.dsh-tavern-status-runtime iframe:not([aria-hidden="true"])').locator('#e2e-gold').filter({ hasText: new RegExp(`^金币：${round * 10}$`) }).waitFor()
-    const chat = await until(savedChat, chat => chat.messages.at(-1)?.mvu?.receipt?.status === 'updated' && chat.posture === '站在柜台前，收下奖励。', 'settlement')
+    const chat = await until(savedChat, chat => chat.messages.at(-1)?.mvu?.receipt?.status === 'updated', 'settlement')
     assert.equal(chat.id, initial.id); assert.equal(chat.sessionId, sessionId)
     assert.equal(chat.messages.filter(m => m.role === 'user').length, round)
     assert.equal(chat.messages.filter(m => m.role === 'assistant' && !m.greeting).length, round)

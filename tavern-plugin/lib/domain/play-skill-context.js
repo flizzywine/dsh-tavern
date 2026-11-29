@@ -1,5 +1,5 @@
 import { USE_SKILL_TOOL } from './foreground-tools.js'
-import { hasProviderContent } from './provider-message-content.js'
+import { omitToolCalls } from './tool-history-presentation.js'
 import { canonicalTavernSkillName } from './tavern-skills.js'
 import reminders from './system-reminders.cjs'
 
@@ -24,7 +24,7 @@ export function hasPlaySkillContext(messages) {
     message.content?.some(block => block?.type === 'tool-call' && skillTools.has(block.name)))
 }
 
-function catalogFor(message, skills) {
+function catalogFor(message, skills, toolName) {
   const raw = catalogBlock.exec(textOf(message))?.[1] || ''
   const listed = Array.isArray(message.source.entries) ? message.source.entries.map(entry => entry?.name)
     : [...raw.matchAll(skillRow)].map(match => match[1])
@@ -37,9 +37,13 @@ function catalogFor(message, skills) {
   if (!entries.length) return null
   const text = ['<system-reminder>', 'Available writing Skills for this game:', '<available_skills>',
     ...entries.map(entry => '- `' + entry.name + '`: ' + escapeText(entry.description)), '</available_skills>',
-    'For model-initiated loads, use only names in this catalog. Call the `' + USE_SKILL_TOOL + '` tool with the exact name and action `load`.',
+    toolName === USE_SKILL_TOOL
+      ? 'For model-initiated loads, use only names in this catalog. Call the `' + USE_SKILL_TOOL + '` tool with the exact name and action `load`.'
+      : 'For model-initiated loads, call `' + toolName + '` with an exact name from this catalog.',
     'Follow the Skill instructions already supplied when the player explicitly invokes an approved Skill.',
     '</system-reminder>'].join('\n')
+  if (message.content.length === 1 && message.content[0].text === text &&
+    JSON.stringify(message.source.entries) === JSON.stringify(entries)) return message
   return { ...message, content: [{ type: 'text', text }], source: { ...message.source, entries } }
 }
 
@@ -53,30 +57,17 @@ function calledSkill(block) {
 
 // Apply the current allowlist to resumed native catalogs, /skill instructions,
 // and paired tool calls. Historical session events stay intact.
-export function projectPlaySkillMessages(messages, allowed, toolEnabled) {
+export function projectPlaySkillMessages(messages, allowed, toolEnabled, toolName = USE_SKILL_TOOL) {
   const skills = new Map(allowed.map(skill => [skill.name, skill]))
-  const blocked = new Set()
-  for (const message of messages) {
-    if (message?.role !== 'assistant') continue
-    for (const block of message.content || []) {
-      if (block?.type === 'tool-call' && skillTools.has(block.name) && !skills.get(calledSkill(block))?.modelInvocable) blocked.add(block.id)
-    }
-  }
-  const projected = messages.map(message => {
+  const history = omitToolCalls(messages, block => skillTools.has(block.name) && !skills.get(calledSkill(block))?.modelInvocable)
+  const projected = history.map(message => {
     const kind = skillMessageKind(message)
-    if (kind === 'skill-catalog') return toolEnabled ? catalogFor(message, skills) : null
+    if (kind === 'skill-catalog') return toolEnabled ? catalogFor(message, skills, toolName) : null
     if (kind === 'skill-invocation') {
       const name = message.source.name ?? /<skill_content name="([^"]+)"/.exec(textOf(message))?.[1]
       return typeof name === 'string' && skills.get(canonicalTavernSkillName(name))?.userInvocable ? message : null
     }
-    if (!blocked.size || !message) return message
-    if (message.role === 'tool' && blocked.has(message.toolCallId)) return null
-    const content = message.content?.filter(block => !(block?.type === 'tool-call' && blocked.has(block.id)) &&
-      !(block?.type === 'tool-result' && blocked.has(block.toolCallId)))
-    if (!content || content.length === message.content.length) return message
-    const { replayState, ...source } = message.source || {}
-    const result = { ...message, content, ...(message.source ? { source } : {}) }
-    return content.length && hasProviderContent(result) ? result : null
+    return message
   })
-  return projected.every((message, index) => message === messages[index]) ? messages : projected.filter(Boolean)
+  return projected.every((message, index) => message === history[index]) ? history : projected.filter(Boolean)
 }

@@ -1,6 +1,5 @@
 import { tavernStContract, projectPluginBody } from './domain/st-contract-service.js'
 import playFeatures from '../shared/play-features.cjs'
-import { postureForContext } from './domain/posture-context.js'
 import {installHttpStreamPatch} from './domain/http-stream-patch.js'
 import {selectSessionModel} from './domain/session-model-selection.js'
 import { promptSection } from './domain/prompt-section.js'
@@ -201,7 +200,6 @@ import { createModelRequestLog } from './domain/model-request-log.js'
 import { createDisplayRuntimeCoalescer } from './domain/display-runtime-coalescer.js'
 import { MVU_SUBMIT_UPDATE_TOOL, createMvuSettlementModule } from './domain/mvu-background-settlement.js'
 import { createMvuSettlementEngine } from './domain/mvu-settlement-engine.js'
-import { createPlainSettlementEngine } from './domain/plain-settlement-engine.js'
 import { createSettlementRun } from './domain/settlement-run.js'
 import { createSettlementParticipants } from './domain/settlement-participants.js'
 import { createSettlementControls, installSettlementSubagentStop } from './domain/settlement-controls.js'
@@ -216,7 +214,6 @@ import {
 import { createLedgerEditor } from './domain/ledger-editor.js'
 import { LEDGER_SUBMIT_TOOL } from './domain/story-ledger.js'
 import { createManualLedger } from './domain/manual-ledger.js'
-import { POSTURE_SUBMIT_TOOL } from './domain/posture-submission.js'
 import { createPolishRecords } from './domain/polish-records.js'
 import { createPolishPrereview, createPolishReviewer } from './domain/polish-run.js'
 import { applyPolishEdits } from './domain/polish-review.js'
@@ -237,7 +234,7 @@ import { createCardArchiveUploads, createUploads } from './domain/uploads.js'
 import { createCardPlugins, createCardPluginUpdates } from './domain/card-plugins.js'
 import { tmpdir } from 'node:os'
 import { createCardFiles } from './domain/card-files.js'
-import { createPostureItem, createSettlementItems } from './domain/background-pipeline.js'
+import { createSettlementItems } from './domain/background-pipeline.js'
 import { createTavernCompatibilityDiagnosticStore } from './domain/tavern-compatibility-diagnostics.js'
 import { createMvuDiagnosticStore } from './domain/mvu-diagnostics.js'
 import { createTavernLogExporter } from './domain/tavern-log-export.js'
@@ -633,20 +630,30 @@ export async function apply(ctx) {
     const sessionId = agent?.session?.id
     if (!sessionId) return null
     if (backgroundAgentRunner.owns(sessionId)) return 'background'
-    const chat = await backgroundConfigForSession(sessionId)
-    return chat ? (groupOfMode(chat.mode) === 'play' ? 'foreground' : 'card') : null
+    const chat = await chatHeaderForSession(sessionId, ['mode'])
+    if (chat) return groupOfMode(chat.mode) === 'play' ? 'foreground' : 'card'
+    const visited = new Set([sessionId])
+    let parent = agent.session.header?.parentSession
+    while (parent && !visited.has(parent)) {
+      visited.add(parent)
+      if (backgroundAgentRunner.owns(parent)) return 'background'
+      const owner = await chatHeaderForSession(parent, ['mode'])
+      if (owner) return groupOfMode(owner.mode) === 'play' ? 'background' : null
+      parent = (sessionStore.get(parent) || agentRegistry.get(parent)?.session)?.header?.parentSession
+    }
+    return null
   }
   async function skillEnabledFor(skill, agent) {
     if (await skillRoleFor(agent) !== 'foreground') return true
     const chat = await chatHeaderForSession(agent?.session?.id, ['disabledWritingSkills'])
     return !(chat?.disabledWritingSkills || []).map(canonicalTavernSkillName).includes(skill.name)
   }
-  async function playSkillsFor(sessionId, state) {
+  async function playSkillsFor(sessionId, state, role = 'foreground') {
     if (!sessionId || backgroundAgentRunner.owns(sessionId)) return null
     const chat = state || await chatHeaderForSession(sessionId, ['mode', 'disabledWritingSkills'])
     if (!chat || groupOfMode(chat.mode) !== 'play') return null
     const disabled = new Set((chat.disabledWritingSkills || []).map(canonicalTavernSkillName))
-    return (await tavernSkills.list()).filter(skill => skill.agents.includes('foreground') && !disabled.has(skill.name))
+    return (await tavernSkills.list()).filter(skill => skill.agents.includes(role) && !disabled.has(skill.name))
   }
   let invalidateTavernSkills = () => {}
   ctx.inject(['sessionSkillCatalog'], scope => {
@@ -677,7 +684,10 @@ export async function apply(ctx) {
   }
   const skillRegistry = ctx.get('skills')
   if (!skillRegistry) throw new Error('dsh-tavern: 缺少原生 Skills 服务')
-  ctx.effect(() => installTavernPlaySkillScope(skillRegistry, async scope => await skillRoleFor(scope) === 'foreground'))
+  ctx.effect(() => installTavernPlaySkillScope(skillRegistry, async scope => {
+    const role = await skillRoleFor(scope)
+    return role === 'foreground' || role === 'background'
+  }))
   skillRegistry.registerProvider(control => {
     invalidateTavernSkills = () => control.invalidate()
     const providers = [
@@ -2089,7 +2099,7 @@ export async function apply(ctx) {
   const parallelBackgroundTasks = ['stage-director']
   // The background catalogue is fixed (a stable prefix); a task is allowed only its own. The mod tools that backfill in the
   // variable settlement (lib/mod-tools.js) join it with their backfill definitions.
-  const BACKGROUND_TOOLS = [POSTURE_SUBMIT_TOOL, CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL, CHARACTER_DESIGN_REUSE_TOOL, MVU_SUBMIT_UPDATE_TOOL, CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, LEDGER_SUBMIT_TOOL,
+  const BACKGROUND_TOOLS = [CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL, CHARACTER_DESIGN_REUSE_TOOL, MVU_SUBMIT_UPDATE_TOOL, CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, LEDGER_SUBMIT_TOOL,
     ...modTools.filter(tool => tool.backfill).map(tool => tool.backfill.definition)]
   // What a background task asks of the runner beyond the game's background defaults, declared by the task's owner:
   // ownModel (keep the selection it brings), webSearch: false, cardContext: false (no card/worldbook injection),
@@ -2125,7 +2135,6 @@ export async function apply(ctx) {
     resolveWebSearch: async input => taskPolicy(input).webSearch !== false && (await backgroundConfigForSession(input.sessionId))?.webSearchEnabled === true,
     resolveWorldbookSkills: async () => true,
     backgroundTools: BACKGROUND_TOOLS,
-    postureSummaryEnabled: playFeatures.postureSummary,
     // Set up after the runner: plugin tools are read when a background Session is set up.
     settlementItems: () => settlementItems,
     pluginCandidate: () => pluginApi.candidate,
@@ -2361,7 +2370,6 @@ export async function apply(ctx) {
   }
   // Work riding on the main settlement call: the plugins' tools and notes.
   const settlementItems = createSettlementItems({ plugins: () => pluginApi.settlement })
-  const postureItem = createPostureItem({ prompt: () => runtimePrompt('posture-settlement'), tool: POSTURE_SUBMIT_TOOL })
   const { castView, castCardOf, readCast, announceCast, castStage, speakLine, cardPacksOf, castAssetsChanged, castEdit } = createCastRuntime({
     castAssets, chatHeaderForSession, readRoundView, replyDisplayForChat, readChatCard, pluginTurns,
     recentStateForSession, sessionStateForSession, dialogueBubbles, readCardWorkspace, speech, conversationRegistry, sessionSignals,
@@ -2525,7 +2533,7 @@ export async function apply(ctx) {
     settingsChanged: (gameId, plugin) => sessionSignals.publish(gameId, { kind: 'plugin-settings', version: plugin + ':' + Date.now() + ':' + Math.random().toString(36).slice(2) }),
     // A plugin published new state for its page side (tavernUi.watchState re-reads it).
     publishState: (gameId, plugin, name) => sessionSignals.publish(gameId, { kind: 'plugin-state:' + plugin + ':' + name, version: Date.now() + ':' + Math.random().toString(36).slice(2) }),
-    reservedToolNames: [...BACKGROUND_TOOLS, HISTORY_RECALL_TOOL].map(tool => tool?.name).concat([STYLE_REFERENCE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'character_design_finish', 'worldbook_search', QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL, ...WORLDBOOK_ACCESS_TOOLS.filter(name => name !== 'read'), WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_UPDATE_LOREBOOK_TOOL, 'web_search', 'web_fetch', 'skill']).filter(Boolean),
+    reservedToolNames: [...BACKGROUND_TOOLS, HISTORY_RECALL_TOOL].map(tool => tool?.name).concat(['posture_submit', STYLE_REFERENCE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'character_design_finish', 'worldbook_search', QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL, ...WORLDBOOK_ACCESS_TOOLS.filter(name => name !== 'read'), WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_UPDATE_LOREBOOK_TOOL, 'web_search', 'web_fetch', 'skill']).filter(Boolean),
     media: pluginMedia,
     data: pluginData,
     projectGameForeground(gameId, projection) {
@@ -2605,7 +2613,7 @@ export async function apply(ctx) {
         } catch {}
       }
       return {
-        posture: postureForContext(chat),
+          posture: '',
         guides: Array.isArray(chat.guides) ? chat.guides.map(g => str(g?.text ?? g).trim()).filter(Boolean) : [],
         ledger: playFeatures.storyLedger && chat.ledger && typeof chat.ledger === 'object' ? chat.ledger : null,
         constantWorldbookText,
@@ -3143,8 +3151,7 @@ export async function apply(ctx) {
     credentials: () => ctx.get('credentials')
   })
   damperSettingsService = createDamperSettings({ readTavernSettings, updateTavernSettings, damper: narrativeDamper })
-  const mvuSettlementEngine = createMvuSettlementEngine({ mvuSettlement, mvuUpdateRules: playWorldbooks.mvuRules, backgroundModelSelection, postureItem, tavernScriptDispatch, settlementParticipants,
-    postureSummaryEnabled: playFeatures.postureSummary,
+  const mvuSettlementEngine = createMvuSettlementEngine({ mvuSettlement, mvuUpdateRules: playWorldbooks.mvuRules, backgroundModelSelection, tavernScriptDispatch, settlementParticipants,
     narrativeDamper, pluginApi, readPendingTurn: gameId => pluginTurns.readPendingTurn(gameId),
     // What the reply's mod tools settled for its variables (their settlement(results) in tools.js), over the given turns.
     // The rules' constraints on the card's variables (its tools' variables hook), for the settlement's write check and prompt.
@@ -3160,11 +3167,10 @@ export async function apply(ctx) {
       return offered.map(tool => ({ definition: tool.backfill.definition, owns: tool.backfill.owns(card), results: texts.get(tool.name) || [],
         run: (args, results) => tool.backfill.run(args, { card, results, variables, turn: turns.upTo }), settle: results => settleToolResults(tool, results) }))
     } })
-  const plainSettlementEngine = createPlainSettlementEngine({ requestAnchor: contextHost.requestAnchor, pluginApi, pluginSettlementProgress, settlementItems, backgroundModelSelection, postureItem, backgroundAgentRunner, agentRegistry, sessionStore })
   const settlementRun = createSettlementRun({
     backgroundAgentRunner,
     backgroundTasks, chatPersistence, readChat, writeChat, readChatCard, taskStateReader, worldBookScanDepth: playWorldbooks.scanDepth,
-    mvuSettlementEngine, plainSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants
+    mvuSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants
   })
   const { startPluginTask } = settlementRun
   function queueSettlement(chatId) {
@@ -3284,12 +3290,11 @@ export async function apply(ctx) {
             protocol: prep?.protocol || '',
             capabilities: prep?.capabilities || {},
             stateSnapshot,
-            posture: postureForContext(chat)
           }) || []
         } catch { extraQuestions = [] }
       }
       damperEvaluated = chat ? await narrativeDamper.evaluateTurn({
-        chat: { ...chat, posture: postureForContext(chat) },
+          chat: { ...chat, posture: '' },
         card,
         turn: input.turn,
         userText: input.input,

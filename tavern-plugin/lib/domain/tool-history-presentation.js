@@ -1,4 +1,26 @@
 import { isDeepStrictEqual } from 'node:util'
+import { hasProviderContent } from './provider-message-content.js'
+
+export function omitToolCalls(messages, shouldOmit) {
+  if (!Array.isArray(messages)) return messages
+  const blocked = new Set()
+  for (const message of messages) {
+    if (message?.role !== 'assistant') continue
+    for (const block of message.content || []) {
+      if (block?.type === 'tool-call' && shouldOmit(block)) blocked.add(block.id)
+    }
+  }
+  if (!blocked.size) return messages
+  return messages.flatMap(message => {
+    if (message?.role === 'tool' && blocked.has(message.toolCallId)) return []
+    const content = message?.content?.filter(block => !(block?.type === 'tool-call' && blocked.has(block.id)) &&
+      !(block?.type === 'tool-result' && blocked.has(block.toolCallId)))
+    if (!content || content.length === message.content.length) return [message]
+    const { replayState, ...source } = message.source || {}
+    const result = { ...message, content, ...(message.source ? { source } : {}) }
+    return content.length && hasProviderContent(result) ? [result] : []
+  })
+}
 
 export function omitUnusedToolHistory(request) {
   const history = request?.toolHistory

@@ -1,5 +1,4 @@
 import { createMvuSettlementEngine } from '../tavern-plugin/lib/domain/mvu-settlement-engine.js'
-import { createPlainSettlementEngine } from '../tavern-plugin/lib/domain/plain-settlement-engine.js'
 import { createSettlementRun } from '../tavern-plugin/lib/domain/settlement-run.js'
 import { createSettlementControls, installSettlementSubagentStop } from '../tavern-plugin/lib/domain/settlement-controls.js'
 import { deferred } from './fixtures/sync-clock.mjs'
@@ -17,11 +16,9 @@ import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.
 import { createBackgroundTaskCoordinator } from '../tavern-plugin/lib/domain/background-task-coordinator.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
 import { createMvuSettlementEffect } from '../tavern-plugin/lib/domain/mvu-settlement-effect.js'
-import { POSTURE_SUBMIT_TOOL } from '../tavern-plugin/lib/domain/posture-submission.js'
-import { createPostureItem, plainSettlementPlan, runPipelineStages } from '../tavern-plugin/lib/domain/background-pipeline.js'
-import playFeatures from '../tavern-plugin/shared/play-features.cjs'
+import { runPipelineStages } from '../tavern-plugin/lib/domain/background-pipeline.js'
 
-async function harness({ beginRunning = true, mvu = true, beforeUpdate, postureSummaryEnabled } = {}) {
+async function harness({ beginRunning = true, mvu = true, beforeUpdate } = {}) {
   let current = { backgroundTasks: { posture: true, characterDesign: true, variables: true }, id: 'chat', sessionId: 'session', mode: 'story', messages: [], mvu: { enabled: mvu, owner: mvu ? 'official' : null } }
   let sequence = 0
   const timeline = createStoryTimeline({ id: prefix => prefix + ++sequence, now: () => 1000 + sequence })
@@ -47,7 +44,6 @@ async function harness({ beginRunning = true, mvu = true, beforeUpdate, postureS
   const running = beginRunning ? await tasks.begin(current, 'settlement') : null
   // The settlement's dependencies. The factories read them on every call, so tests swap services here.
   const sandbox = {
-    postureSummaryEnabled,
     storyEvents: createStoryEvents(), chatPersistence: { readWindow: async () => null }, readOpeningWindow: async () => null, serverScripts: null,
     taskStateReader: { forSession: async () => projectChatSessionState(await store.readChat()) },
     backgroundTasks: tasks, storyTimeline: timeline,
@@ -70,13 +66,10 @@ async function harness({ beginRunning = true, mvu = true, beforeUpdate, postureS
     mvuSettlement: { settleVariables: async () => ({ receipt: { version: 1, status: 'unchanged', changes: [] } }) },
     pluginApi: { replaceSettlement: async () => null, checkVersions: async () => {} }
   }
-  sandbox.postureItem = createPostureItem({ prompt: () => sandbox.runtimePrompt('posture-settlement'), tool: POSTURE_SUBMIT_TOOL })
-  sandbox.plainSettlementPlan = plainSettlementPlan
   sandbox.runPipelineStages = runPipelineStages
   sandbox.mvuReceiptsOf = createSessionStateView({activity:chat=>tasks.activity(chat),evidence:()=>({})}).receipts
   // Read through the sandbox on every call, so the tests below can swap MVU services.
   sandbox.mvuSettlementEngine = createMvuSettlementEngine(sandbox)
-  sandbox.plainSettlementEngine = createPlainSettlementEngine(sandbox)
   const settlementRun = createSettlementRun(sandbox)
   Object.assign(sandbox, {
     settlementRun,
@@ -97,15 +90,15 @@ async function harness({ beginRunning = true, mvu = true, beforeUpdate, postureS
   return { tasks, timeline, store, running, body, sandbox, history, onReady, reconciler, get: () => structuredClone(current) }
 }
 
-for (const mvu of [false, true]) test(`停用姿势总结后忽略旧开关，MVU=${mvu}`, async () => {
-  const run = await harness({ beginRunning: false, mvu, postureSummaryEnabled: playFeatures.postureSummary })
+for (const mvu of [false, true]) test(`移除姿势总结后忽略旧开关，MVU=${mvu}`, async () => {
+  const run = await harness({ beginRunning: false, mvu })
   await run.store.writeChat({ ...run.get(), posture: '此前的姿势' })
   let variableRuns = 0
   run.sandbox.pluginApi.replaceSettlement = () => assert.fail('不应调用姿势结算插件')
   run.sandbox.mvuSettlement.settleVariables = async input => {
     variableRuns++
-    assert.equal(input.backgroundTasks.posture, false)
-    assert.equal(input.system, '')
+    assert.equal(Object.hasOwn(input.backgroundTasks, 'posture'), false)
+    assert.equal(input.system, undefined)
     return { receipt: { version: 1, status: 'unchanged', changes: [] }, posture: '副作用' }
   }
   await run.sandbox.runSettlement('chat')
@@ -177,7 +170,6 @@ for (const recovery of ['自动恢复', '手动重新投递']) test('正式模�
   run.sandbox.tavernScriptDispatch.status = gate.status
   run.sandbox.mvuSettlement = createMvuSettlementModule({ runtime: adapter, model: { async run(input) {
     models++
-    await input.onToolCall({ name: 'posture_submit', arguments: { posture: '门边' } })
     await input.onToolCall({ name: 'mvu_submit_update', arguments: { operations: [{ op: 'delta', path: '/hp', value: -1 }] } })
     return {}
   } } })
@@ -272,7 +264,6 @@ for(const storyChanged of [false,true])test(`retry CAS revalidates concurrent ${
 test('插件结算任务：结算前的在结算待办时运行，结算后的在提交之后运行，期间本局显示后台忙', async () => {
   const h = await harness({ beginRunning: false, mvu: false })
   const seen = []
-  h.sandbox.backgroundAgentRunner.run = async input => { seen.push('tavern'); await input.onToolCall({ name: 'posture_submit', arguments: { posture: '门边' } }); return { text: '' } }
   h.sandbox.taskStateReader.read = async () => h.store.readChat()
   h.sandbox.pluginSettlementProgress = { begin: () => () => {} }
   h.sandbox.pluginApi.runSettlementTasks = async ({ gameId, phase, around }) => {
@@ -283,7 +274,7 @@ test('插件结算任务：结算前的在结算待办时运行，结算后的�
   const jobs = createSettlementJobs({ run: (...args) => h.sandbox.runSettlementCycle(...args), onSettled: () => {} })
   await jobs.start('chat')
   // Parallel tasks start together with Tavern's own settlement (they run alongside it).
-  assert.deepEqual(seen, ['before:session:settlement:pending', 'parallel:session:settlement:pending', 'tavern', 'after:session:settlement:idle', 'inside:plugin-task:true'])
+  assert.deepEqual(seen, ['before:session:settlement:pending', 'parallel:session:settlement:pending', 'after:session:settlement:idle', 'inside:plugin-task:true'])
   assert.equal(h.get().settleStatus, 'done')
   assert.equal(h.tasks.activity(h.get()).busy, false, 'the plugin-task operation is closed afterwards')
   jobs.dispose()
@@ -296,19 +287,18 @@ for (const method of ['interruptByParent', 'interruptByUser']) {
     const finishRead = deferred()
     const started = deferred()
     const returnModel = deferred()
-    const h = await harness({ beginRunning: false, mvu: false, beforeUpdate: async metadata => {
+    const h = await harness({ beginRunning: false, beforeUpdate: async metadata => {
       if (metadata?.source !== 'background.settlement.commit') return
       committing.resolve()
       await finishCommit.promise
     } })
     let context
     h.sandbox.backgroundAgentRunner.activeRequestContext = id => id === 'worker' ? context : undefined
-    h.sandbox.backgroundAgentRunner.run = async input => {
-      context = { task: input.task, operationId: input.operationId, parentSessionId: input.sessionId }
-      await input.onToolCall({ name: 'posture_submit', arguments: { posture: '门边' } })
+    h.sandbox.mvuSettlement.settleVariables = async input => {
+      context = { task: 'settlement', operationId: input.operationId, parentSessionId: input.sessionId }
       started.resolve(input)
       await returnModel.promise
-      return { text: '' }
+      return { receipt: { version: 1, status: 'unchanged', changes: [] } }
     }
     const controls = createSettlementControls({ ...h.sandbox,
       cancelSettlementOperation: h.sandbox.settlementJobs.cancelOperation,
@@ -345,7 +335,6 @@ for (const method of ['interruptByParent', 'interruptByUser']) {
     finishRead.resolve()
     assert.deepEqual(await stopped, { accepted: true })
     assert.equal(h.get().timeline.operations[operationId].status, 'interrupted')
-    assert.notEqual(h.get().posture, '门边')
     assert.equal(h.get().messages.at(-1).text, '门开了')
     assert.deepEqual(nativeCalls, [])
     dispose()
@@ -379,7 +368,6 @@ test('手动插件任务：登记为独占的后台任务，跑完后关闭；�
   await assert.rejects(pending.sandbox.startPluginTask('session', 'alpha:summary'), /正在执行 settlement/)
 
   const h = await harness({ beginRunning: false, mvu: false })
-  h.sandbox.backgroundAgentRunner.run = async input => { await input.onToolCall({ name: 'posture_submit', arguments: { posture: '门边' } }); return { text: '' } }
   await h.sandbox.queueSettlement('chat')
   let release
   const calls = []

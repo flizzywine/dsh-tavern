@@ -47,7 +47,7 @@ test('旧版世界书选择不再由本局设置读写，保存其它选项仍�
   assert.equal(Object.hasOwn(saved, 'worldbookStrategy'), false)
   assert.equal(chats.get('one').worldbookStrategy, 'old-plugin')
   assert.equal(chats.get('one').backgroundTasks.worldbookScreening, false)
-  assert.equal(chats.get('one').backgroundTasks.posture, false)
+  assert.equal(Object.hasOwn(chats.get('one').backgroundTasks, 'posture'), false)
   assert.equal(chats.get('one').backgroundTasks.foregroundCandidates, true)
   assert.deepEqual(chats.get('one').worldBookReads, reads)
   assert.deepEqual(chats.get('one').disabledWritingSkills, ['writing'])

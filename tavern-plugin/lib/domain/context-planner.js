@@ -1,5 +1,4 @@
 import { promptSection } from './prompt-section.js'
-import { postureForContext } from './posture-context.js'
 import { projectAgentContent } from './runtime-content-projection.js'
 import { cardSystemPromptText } from './card-system-prompt.js'
 import { variableUpdateText } from './variable-update.js'
@@ -8,7 +7,6 @@ import { scriptPassagesText } from './script-read-text.js'
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
   p002: "High priority:\n",
-  p003: "Main characters' current state (settled every turn; stay consistent with it):\n",
   p006: "{{user}} is the player.",
   p014: "Script reference for staging (unplayed content is not a story fact)",
   p016: " · cursor ",
@@ -56,8 +54,6 @@ export function createContextPlanner(options = {}) {
     ]
     const projectedGuides = guides.map(item => str(item?.text).trim()).filter(Boolean).map(projectText).filter(Boolean)
     const guideSection = projectedGuides.length === 0 ? null : { kind: 'guide', required: true, text: promptSection('user_guide', PROMPT_PROSE.p002 + projectedGuides.map(function (text, index) { return (index + 1) + '. ' + text }).join('\n')) }
-    const projectedPosture = input.includePosture === false ? '' : projectText(postureForContext(input.chat))
-    const postureSection = input.includePosture === false || projectedPosture === '' ? null : { kind: 'posture', required: true, text: promptSection('character_state', PROMPT_PROSE.p003 + projectedPosture) }
     const cardInfoSections = []
     const instructionSections = []
     if (input.includeName !== false) cardInfoSections.push({ kind: 'card', required: true, text: promptSection('character_card_name', str(input.card.name)) })
@@ -79,11 +75,9 @@ export function createContextPlanner(options = {}) {
       sections.push.apply(sections, instructionSections)
       if (worldBookSection !== null) sections.push(worldBookSection)
       if (guideSection !== null) sections.push(guideSection)
-      if (postureSection !== null) sections.push(postureSection)
     } else {
       if (worldBookSection !== null) sections.push(worldBookSection)
       if (input.worldBookTitleHints) sections.push({ kind: 'world-book-title-hints', required: false, text: input.worldBookTitleHints })
-      if (postureSection !== null) sections.push(postureSection)
       if (guideSection !== null) sections.push(guideSection)
       sections.push.apply(sections, cardInfoSections)
       sections.push.apply(sections, instructionSections)
@@ -124,7 +118,6 @@ export function createContextPlanner(options = {}) {
         includeInstructions: true,
         includePostHistory: false,
         includeGuides: false,
-        includePosture: false,
         stableFirst: true
       }, projectText), warnings)
     }
@@ -183,7 +176,7 @@ export function createContextPlanner(options = {}) {
       // Candidates receive Guides with the current task's creative directions.
       for (const section of plannedCardSections) {
         if (section.kind === 'guide' && !director) candidateGuide = section
-        else if (section.kind === 'guide' || section.kind === 'posture') dynamicSections.push(section)
+        else if (section.kind === 'guide') dynamicSections.push(section)
         else stableSections.push(section)
       }
       if (input.scriptWindow !== null && input.scriptWindow !== undefined) {

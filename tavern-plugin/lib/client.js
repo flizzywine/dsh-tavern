@@ -130,7 +130,7 @@ window.__ModuleLoader__.load({
 			let ReactDOM = (function () { try { return require("react-dom"); } catch (_) { return null; } })();
 
 		// Keep the implementations and saved settings available for re-enabling.
-		const TAVERN_PLAY_FEATURES = Object.freeze({ postureSummary: false, storyLedger: false });
+		const TAVERN_PLAY_FEATURES = Object.freeze({ storyLedger: false });
 
 		if (typeof window === 'undefined') module.exports = TAVERN_PLAY_FEATURES;
 
@@ -53621,7 +53621,6 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
                         menu("默认预设", data?.preset || "", [{ value: "", label: "不使用酒馆预设" }].concat((data?.presets || []).filter(item => item.valid && item.recognized).map(item => ({ value: item.path, label: item.title }))),
                             value => save(null, "selectPreset", { path: value }))),
                     h("section", { className: "dsh-local-section", "aria-label": "功能" }, h("h3", null, "功能"),
-                        TAVERN_PLAY_FEATURES.postureSummary ? toggle("posture", "人物姿势", "总结本轮结束时人物的位置、动作和姿势。", true) : null,
                         children,
                         toggle("preset", "后台任务附加预设", "默认关闭。开启后，新游戏的全部后台 Agent 任务在生成时也会附加当前对局的三段预设提示词，不执行预设正则。", true),
                         toggle("webSearchEnabled", "联网搜索", "允许新游戏的前台和后台按需搜索。")),
@@ -55646,7 +55645,7 @@ const tavernTextLayoutFeature = createTavernTextLayoutFeature();
 					state.notice ? h("div", { className: "dsh-tavern-system-prompt-status", role: "status" }, state.notice) : null,
 					state.error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, state.error) : null,
 					state.loading ? h(PanelLoading, { shape: "fields", label: "正在读取系统提示词…" })
-						: state.prompts.filter(item => item.name !== "posture-settlement" || TAVERN_PLAY_FEATURES.postureSummary).map(row)));
+						: state.prompts.map(row)));
 		}
 		// 卡片工作台性格: a global library; the selected entry is the card Agent's custom
 		// system text. Edits save straight back to that entry.
@@ -65877,7 +65876,6 @@ function createConversationSettingsModule({
 
     // ---------- 功能 ----------
     const FEATURES = [
-        ["posture", "人物姿势", "每轮总结人物的位置、动作和姿势，供前台保持一致。"],
         ["foregroundCandidates", "前台生成候选项", "仅自由模式。让主模型在正文结尾后直接生成本轮候选项，写完即显示，不等待后台任务。"],
         ["preset", "后台任务附加预设", "开启后，全部后台 Agent 任务（结算、候选、精修、导演等）生成时也附加本局的三段预设提示词，不执行预设正则。"]
     ];
@@ -65888,7 +65886,7 @@ function createConversationSettingsModule({
         return h(packUi.StageSection, { title: "功能", foldKey: FOLD("功能") },
             !data && !config.error ? h(PanelLoading, { shape: "fields", count: 5 }) : null,
             data ? rows(
-                ...FEATURES.filter(([key]) => key !== "posture" || TAVERN_PLAY_FEATURES.postureSummary).map(([key, label, text]) => h(packUi.SwitchRow, { key, label, help: text, disabled,
+                ...FEATURES.map(([key, label, text]) => h(packUi.SwitchRow, { key, label, help: text, disabled,
                     checked: tasks[key] === true, onChange: checked => void task(key, checked) })),
                 h(packUi.SwitchRow, { key: "webSearch", label: "联网搜索", help: "前台和后台可按需搜索。", disabled, checked: data.webSearchEnabled === true,
                     onChange: checked => void write({ webSearchEnabled: checked }) })) : null,
@@ -68248,7 +68246,6 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 		                h(TavernPersistentStatusRuntime, { sessionId: p.props.sessionId, view: view, executeSlash: p.props.executeSlash,
 		                    panels: view.statusBarPlacement === "body" ? "pinned" : "all", section: true })),
 
-		            TAVERN_PLAY_FEATURES.postureSummary && view.posture ? section("now", "此刻", null, h("p", { className: "fork-status-now" }, view.posture)) : null,
 
 		            view.mode === "script" && view.scriptProgress ? h(ScriptNavigation, { sessionId: p.props.sessionId, cursor: view.scriptProgress.cursor, total: view.scriptProgress.totalChunks, chunkSize: view.scriptProgress.chunkSize,
 		                    busy: running || view.activity?.busy || view.regenInProgress }) : null,

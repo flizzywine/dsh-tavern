@@ -186,7 +186,7 @@ export function createSettingsHandlers(deps) {
       const patch = {
         defaultPlaySettings: {
           playerName,
-          backgroundTasks: { posture: tasks.posture !== false, foregroundCandidates: tasks.foregroundCandidates === true, preset: tasks.preset === true },
+          backgroundTasks: { foregroundCandidates: tasks.foregroundCandidates === true, preset: tasks.preset === true },
           candidateTabs: conversationUsesExpandedCandidates(chat, currentSettings.candidateTabs),
           webSearchEnabled: chat.webSearchEnabled === true
         },

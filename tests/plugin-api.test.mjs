@@ -1317,7 +1317,6 @@ test('getRequestContext：读这一轮正文请求用到的各段上下文，标
   assert.equal(context.input, '你好')
   assert.deepEqual(context.sections, [
     { slot: 'activeWorldbook', origin: 'tavern:world-book', text: '钟楼：……' },
-    { slot: 'currentStateProjection', origin: 'tavern:posture', text: '在酒馆' },
     { slot: 'currentStateProjection', origin: 'plugin', plugin: 'memory', name: 'recent', text: '上次说到钟楼' }
   ])
   assert.equal(foregroundRequestContext(chat, 9), null)

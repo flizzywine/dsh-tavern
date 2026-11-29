@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { initializationFixture } from './fixtures/conversation-initialization.mjs'
 import { createOpeningPreparation } from '../tavern-plugin/lib/domain/opening-preparation.js'
-import { settleUserText } from '../tavern-plugin/lib/domain/settlement-turn.js'
+import { openingSettlementContext } from '../tavern-plugin/lib/domain/settlement-turn.js'
 import { collectMvuHelperContext, createMvuBackgroundTaskFrame, projectMvuBackgroundRequest } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
 
 for (const withoutGreeting of [true, false]) test(`opening setup reaches only the first settlement (withoutGreeting=${withoutGreeting})`, async () => {
@@ -23,14 +23,14 @@ for (const withoutGreeting of [true, false]) test(`opening setup reaches only th
     currentVariables: initialVariables,
     helperContext: collectMvuHelperContext(chat.messages, chat.messages.length - 1)
   }))
-  assert.ok(settleUserText(chat).includes(note))
+  assert.ok(openingSettlementContext(chat.messages, chat.messages.length - 1).includes(note))
   assert.ok(request().turnContext.includes(note))
   assert.match(request().turnContext, /reserved seat/)
   assert.match(request().turnContext, /"tickets":3/)
   assert.doesNotMatch(request().turnContext, /<UpdateVariable>|<initvar>|_\.set|unused/)
   assert.equal(helper.text, helperText)
   chat.messages.push({ role: 'user', text: 'Wave.' }, { role: 'assistant', text: 'You wave.' })
-  assert.ok(!settleUserText(chat).includes(note))
+  assert.ok(!openingSettlementContext(chat.messages, chat.messages.length - 1).includes(note))
   assert.ok(!request().turnContext.includes(note))
   assert.doesNotMatch(request().turnContext, /reserved seat/)
 })

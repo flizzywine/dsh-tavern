@@ -1,18 +1,14 @@
 import { runPipelineStages } from './background-pipeline.js'
 import { createSettlementProgressGuard } from './settlement-progress-guard.js'
 import { readSettlementInput } from './settlement-input.js'
-import { applySettlement } from './settlement-turn.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
-// A settlement that commits no floor (the plain engine, a plugin-replaced posture)
-// writes header fields only: the posture, the settlement status and its last run.
-// Naming them lets the commit read and patch the header instead of materializing
-// every floor to diff one posture — on a long save that read was the bulk of a
-// background settlement.
-const SETTLEMENT_HEADER_FIELDS = Object.freeze(['posture', 'settleStatus', 'settleError', 'lastSettle'])
+// A settlement without an MVU floor writes only the settlement status and last run.
+// Naming them lets the commit patch the header without materializing every floor.
+const SETTLEMENT_HEADER_FIELDS = Object.freeze(['settleStatus', 'settleError', 'lastSettle'])
 
 // One turn's background work (Wiki「设计：background-task-pipeline」): plugin tasks before,
 // the main settlement with plugin tasks alongside, plugin tasks after, then "turn settled".
@@ -40,7 +36,7 @@ export function createSettlementRun(deps) {
           const completed = await taskRun.commit({ stateChanged: false, headerFields: SETTLEMENT_HEADER_FIELDS,
             apply(draft) {
               draft.settleStatus = 'done'; draft.settleError = null
-              draft.lastSettle = { ts: Date.now(), posture: false, raw: '', skipped: 'plugin-host-behavior' }
+              draft.lastSettle = { ts: Date.now(), raw: '', skipped: 'plugin-host-behavior' }
             } })
           if (completed.status === 'stale') continue
           return
@@ -49,20 +45,18 @@ export function createSettlementRun(deps) {
         signal?.throwIfAborted()
         const engine = await runSettlementEngine({ snapshot, taskRun, card, signal, trace })
         if (engine.deferred) return
-        const { text, result, mvuResult, mvuTarget, backgroundTasksSettings } = engine
+        const { text, mvuResult, mvuTarget } = engine
         signal?.throwIfAborted()
-        let stat = { postureUpdated: false }
-        const mvuCompletion = mvuSettlementEngine.completion({ mvuTarget, mvuResult, backgroundTasksSettings })
+        const mvuCompletion = mvuSettlementEngine.completion({ mvuTarget, mvuResult })
         const completion = {
           ...(mvuCompletion.messageIndices ? { messageIndices: mvuCompletion.messageIndices } : { headerFields: SETTLEMENT_HEADER_FIELDS }),
-          stateChanged: mvuCompletion.stateChanged || str(result && result.posture).trim() !== '',
+          stateChanged: mvuCompletion.stateChanged,
           participant: taskRun.participant({ sessionId: trace.sessionId, boundary: trace.boundary }),
           apply(draft, scope) {
             mvuCompletion.apply(draft, scope)
-            stat = applySettlement(draft, result)
             draft.settleStatus = 'done'
             draft.settleError = null
-            draft.lastSettle = { ts: Date.now(), posture: stat.postureUpdated, raw: text.slice(0, 200) }
+            draft.lastSettle = { ts: Date.now(), raw: text.slice(0, 200) }
           }
         }
         if (deps.settlementParticipants) {
@@ -78,7 +72,7 @@ export function createSettlementRun(deps) {
           return
         }
         if (mvuTarget) deps.settlementParticipants?.settled(snapshot, completed.chat, mvuTarget, mvuResult)
-        console.log('dsh-tavern: 结算完成', chatId, '姿势', stat.postureUpdated ? '已更新' : '未更新')
+        console.log('dsh-tavern: 结算完成', chatId)
         return
       } catch (err) {
         if (signal?.aborted) return
@@ -114,20 +108,17 @@ export function createSettlementRun(deps) {
       } finally { setOperation?.(null) }
     }
   }
-  // The main settlement's engine: official MVU variables carry the posture in their
-  // own run; every other game settles the plain way.
   // `trace` carries the background session the run used, also when it throws.
   async function runSettlementEngine({ snapshot, taskRun, card, signal, trace }) {
-    const { mvuSettlementEngine, plainSettlementEngine } = deps
-    const backgroundTasksSettings = mvuSettlementEngine.settings(snapshot)
+    const { mvuSettlementEngine } = deps
     const mvuTarget = mvuSettlementEngine.target(snapshot)
-    if (mvuSettlementEngine.runs(mvuTarget, backgroundTasksSettings)) {
+    if (mvuTarget) {
+      const backgroundTasksSettings = mvuSettlementEngine.settings(snapshot)
       const settled = await mvuSettlementEngine.run({ snapshot, taskRun, card, signal, trace, backgroundTasksSettings, mvuTarget })
       if (settled.deferred) return settled
-      return { text: settled.text, result: { posture: settled.posture }, mvuResult: settled.mvuResult, mvuTarget, backgroundTasksSettings }
+      return { text: settled.text, mvuResult: settled.mvuResult, mvuTarget }
     }
-    const { text, result } = await plainSettlementEngine.run({ snapshot, taskRun, card, signal, trace, backgroundTasksSettings })
-    return { text, result, mvuResult: null, mvuTarget, backgroundTasksSettings }
+    return { text: '', mvuResult: null, mvuTarget }
   }
   async function runSettlementCycle(chatId, signal, setOperation) {
     const { backgroundTasks, pluginApi, pluginSettlementProgress, taskStateReader } = deps

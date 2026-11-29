@@ -250,7 +250,6 @@ const FRAME_INSTRUCTION_KIND = Object.freeze({
   base: 'foreground.writing-rules',
   'world-book': 'foreground.active-worldbook',
   'world-book-title-hints': 'foreground.worldbook-title-hints',
-  posture: 'foreground.current-state',
   'variable-update': 'foreground.current-state',
   guide: 'foreground.guide',
   card: 'foreground.card-context',
@@ -1257,7 +1256,6 @@ export function createTurnOrchestrator(options) {
     const placeholder = liveOperation?.placeholder || null
     if (liveOperation) delete liveOperation.placeholder
     const before = {
-      posture: playFeatures.postureSummary ? chat.posture || '' : '',
       ledger: playFeatures.storyLedger && chat.ledger ? structuredClone(chat.ledger) : null,
       preparedWorldBookContext: str(chat.preparedWorldBookContext),
       preparedWorldBook: clone(chat.preparedWorldBook === undefined ? null : chat.preparedWorldBook)

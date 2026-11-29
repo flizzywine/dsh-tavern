@@ -9,7 +9,6 @@ import { CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL } from '../tavern-plugin/lib/do
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
 import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook-files.js'
 import { createSettlementItems } from '../tavern-plugin/lib/domain/background-pipeline.js'
-import { POSTURE_SUBMIT_TOOL } from '../tavern-plugin/lib/domain/posture-submission.js'
 
 test('原生后台按需检索与重启保持缓存前缀且不复制前台召回正文', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
@@ -95,8 +94,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     calls: () => async () => '{"ok":true}',
     has: name => name === pluginTool.name
   } : null })
-  const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [POSTURE_SUBMIT_TOOL, CANDIDATE_SUBMIT_TOOL],
-    postureSummaryEnabled: false,
+  const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL],
     settlementItems: () => settlementItems,
     resolveWorldbookSkills: async () => true,
     resolveCurrentWorldbook: async input => { worldbookProjections.push(input.task); return worldbook },
@@ -138,7 +136,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   await runner.run(candidateInput)
   const scriptFirst = requests.at(-3), scriptSecond = requests.at(-2), scriptThird = requests.at(-1)
   for (const request of requests) {
-    assert.equal(request.tools.some(tool => tool.name === POSTURE_SUBMIT_TOOL.name), false, '停用姿势总结后，结算和候选都不能把姿势工具发给模型')
+    assert.equal(request.tools.some(tool => tool.name === 'posture_submit'), false, '结算和候选都不发送已删除的姿势工具')
   }
   assert.ok(scriptFirst.tools.some(tool => tool.name === CANDIDATE_SUBMIT_TOOL.name))
   assert.match(currentText(scriptFirst), /script-body-/)

@@ -170,7 +170,6 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
         const changes = current.regenInProgress ? [] : lastRoundVariableValues(current)
         return matchingVariableFacts([
           ...changedVariableFacts(changes, structured),
-          ...(state?.posture ? variableFacts(['角色情况'], state.posture) : []),
           ...variableFacts([], structured || {})
         ], words)
       }

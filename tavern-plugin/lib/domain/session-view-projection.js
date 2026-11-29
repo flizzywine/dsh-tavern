@@ -234,8 +234,6 @@ export function createSessionViewProjection({
       // The automatic card reload, shown until the next turn.
       cardAutoReload: chat.cardAutoReload && Number(chat.cardAutoReload.turn) === latestStoryTurn ? { at: chat.cardAutoReload.at } : null,
       statusBarPlacement: runtimeSettings.defaultPlaySettings?.statusBarPlacement === 'body' ? 'body' : 'sidebar',
-      posture: playFeatures.postureSummary ? chat.posture || '' : '',
-      postureEnabled: playFeatures.postureSummary && chat.backgroundTasks?.posture !== false,
       ledger: playFeatures.storyLedger ? readLedger(chat.ledger) : null,
       ledgerTask: playFeatures.storyLedger ? projectLedgerTask(chat) : null,
       guides: Array.isArray(chat.guides) ? chat.guides : [],
@@ -514,8 +512,6 @@ export function createSessionViewProjection({
     const changes = {baseRevision:baseRevision ?? previous.tavernHelper?.stateRevision,indices:[...dirtyMessageIndices],layoutChanged,changedHeaderFields}
     const next = Object.assign({}, previous, await volatileSessionViewFields(chat, activity, changes), {
       playerName: str(chat.macroState?.userName).trim() || '你',
-      posture: playFeatures.postureSummary ? chat.posture || '' : '',
-      postureEnabled: playFeatures.postureSummary && chat.backgroundTasks?.posture !== false,
       guides: Array.isArray(chat.guides) ? chat.guides : [],
       // Header state a background task rewrites without touching any message.
       ledger: playFeatures.storyLedger ? readLedger(chat.ledger) : null,

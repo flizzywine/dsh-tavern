@@ -22,7 +22,6 @@ import {
 import { isPresetTurnBoundaryInput, runtimePresetPhaseMessages } from './domain/runtime-preset-lifecycle.js'
 import { ensureSessionStablePrefix, readSessionStablePrefix, sessionStablePrefixSections, withCurrentWorldbook } from './domain/session-stable-prefix.js'
 import { promptSection } from './domain/prompt-section.js'
-import { POSTURE_SUBMIT_TOOL_NAME } from './domain/posture-submission.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -116,7 +115,6 @@ export function createBackgroundAgentTask(options) {
     .concat(sharedBackgroundTools.map(function (item) { return item.tool }))
   for (const tool of backgroundToolCatalog) {
     if (!tool || typeof tool.name !== 'string' || stableNames.has(tool.name)) continue
-    if (options.postureSummaryEnabled === false && tool.name === POSTURE_SUBMIT_TOOL_NAME) continue
     stableNames.add(tool.name)
     stableBackgroundTools.push(tool)
   }

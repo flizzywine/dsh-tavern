@@ -11,6 +11,7 @@ import { registerModelStreamHooks } from '../tavern-plugin/lib/hooks/model-strea
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 import { useNativeTools } from '../tavern-plugin/lib/host/tools.js'
 import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
+import { createBackgroundNativeRuntime } from './fixtures/background-native-runtime.mjs'
 
 test('play context keeps story materials and drops unknown host contributions from saved history', () => {
   const message = (role, source, text) => ({ role, source, content: [{ type: 'text', text }] })
@@ -210,6 +211,54 @@ test('native host adapter receives only the approved foreground tools', { skip: 
     assert.match(JSON.stringify(request.messages), /继续/)
   }
   assert.ok(h.target.session.deriveMessages().some(message => message.id === savedReceipt.id))
+})
+
+test('native candidate requests and their tool logs exclude host Skills and the retired posture call', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+  const records = []
+  const foreign = 'diagnose-windows-sandbox-acl'
+  const approved = { name: 'play-support', description: '当前后台 Skill', modelInvocable: true, userInvocable: false }
+  const chat = { id: 'chat', sessionId: 'scene-parent', mode: 'story' }
+  const context = { scope: 'background', task: 'candidate', parentSessionId: chat.sessionId, turn: 2 }
+  const legacy = [
+    { role: 'user', source: { kind: 'skill-catalog', entries: [{ name: foreign }, { name: approved.name }] },
+      content: [{ type: 'text', text: '<available_skills>旧目录</available_skills>' }] },
+    { role: 'user', source: { kind: 'skill-invocation', name: foreign },
+      content: [{ type: 'text', text: 'OLD_HOST_SKILL_BODY' }] },
+    { role: 'assistant', source: { kind: 'model', provider: 'fixture', model: 'fixture' },
+      content: [{ type: 'text', text: '背景记录' }, { type: 'tool-call', id: 'old-pose', name: 'posture_submit', arguments: '{}' }] },
+    { role: 'tool', source: { kind: 'tool', callId: 'old-pose' }, toolCallId: 'old-pose',
+      content: [{ type: 'text', text: 'OLD_POSTURE_RESULT' }] }
+  ].map(message => ({ id: crypto.randomUUID(), ...message }))
+  const h = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, { setupHost(ctx) {
+    ctx.on('agent/pre-step', async (_input, next) => {
+      const decision = await next()
+      return decision.kind === 'enter' ? { ...decision, messages: [...legacy, ...decision.messages] } : decision
+    })
+    registerModelStreamHooks({ ctx,
+      requestCoordinates: new Map(), str: value => String(value ?? ''),
+      chatForSession: async id => id === chat.sessionId ? chat : undefined,
+      chatHeaderForSession: async id => id === chat.sessionId ? chat : undefined,
+      backgroundAgentRunner: { owns: id => id !== chat.sessionId, requestContext: () => context },
+      foregroundStrategies: { projectRequest: () => null, completeRequest() {} },
+      fullTemplateRuntime: { forSession: () => ({ projectRequestProjection: async () => ({}) }) },
+      playSkillsFor: async (id, _state, role) => { assert.equal(id, chat.sessionId); assert.equal(role, 'background'); return [approved] },
+      sessionStore: ctx.sessions, agentRegistry: ctx.agents,
+      modelRequestLog: { record(input) { records.push(input.options); return { id: 'request' } }, complete() {} }
+    })
+  } })
+  t.after(() => h.dispose())
+  await h.runBackground({ sessionId: chat.sessionId, task: 'candidate', persistent: true,
+    selection: { provider: 'scene-fixture', model: 'fixture-text' }, messages: [], tools: [] })
+  assert.equal(h.requests.length, 1)
+  assert.ok(records.length)
+  assert.deepEqual(records.at(-1).tools, h.requests[0].tools)
+  for (const request of [h.requests[0], ...records]) {
+    const text = JSON.stringify(request.messages)
+    assert.match(text, /play-support.*当前后台 Skill/)
+    assert.match(text, /call `skill` with an exact name/)
+    assert.doesNotMatch(text, /diagnose-windows-sandbox-acl|OLD_HOST_SKILL_BODY|posture_submit|OLD_POSTURE_RESULT/)
+    assert.match(text, /背景记录/)
+  }
 })
 
 test('Tavern native executor overrides an inherited program executor only in its own scope', { skip: !process.env.DSH_BOOT_MODULE }, async t => {

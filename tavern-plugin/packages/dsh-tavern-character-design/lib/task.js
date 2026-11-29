@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 const TASK_PROMPT = 'Character design task started manually by the user. With empty design notes, pick the important characters needing a new or fuller design from the current story and existing files; with notes, follow them first. '
-  + "Load character-design with skill, then check this game's lorebook and existing files by name or alias with character_design_read. If the lorebook already defines a character, character_design_reuse completes it with no new file; call character_design_save only for new characters without a definition or to revise an existing design file. Leave variables, postures and story text untouched."
+  + "Load character-design with skill, then check this game's lorebook and existing files by name or alias with character_design_read. If the lorebook already defines a character, character_design_reuse completes it with no new file; call character_design_save only for new characters without a definition or to revise an existing design file. Leave variables and story text untouched."
 
 /** One explicit request, with drafts committed only after the agent succeeds. */
 export function createManualCharacterDesign({ archive, store, runAgent, selection, beginTask, withForegroundAgent = (_id, work) => work(), publishWorldbook,
@@ -87,7 +87,7 @@ export function createManualCharacterDesign({ archive, store, runAgent, selectio
         rewindTo: taskRun.participantRequest.rewindTo,
         rewindFormatVersion: taskRun.participantRequest.formatVersion,
         onPersistentSessionReady: id => taskRun.bindSession(id), sessionId, chatId: chat.id, selection: model,
-        backgroundTasks: { variables: false, posture: false, characterDesign: true },
+        backgroundTasks: { variables: false, characterDesign: true },
         signal,
         system: archive.promptSection('character_design', TASK_PROMPT),
         messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ guidance, card: { name: card.name, description: card.description, personality: card.personality, scenario: card.scenario }, recent }) }] }],

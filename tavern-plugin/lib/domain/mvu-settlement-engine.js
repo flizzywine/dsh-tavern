@@ -19,12 +19,10 @@ function str(value) {
 // settlement only asks these questions; it never reads MVU fields itself.
 // `deps` is read on each call, so a test may swap a service after creation.
 export function createMvuSettlementEngine(deps) {
-  const postureSummaryEnabled = deps.postureSummaryEnabled !== false
   // A variable retry settles the variables alone, whatever the game's switches say.
   function settings(snapshot) {
     const variableRetry = snapshot.messages?.some(message => message.mvu?.pending && message.mvu?.variableRetry === true)
-    const tasks = normalizeBackgroundTasks(variableRetry ? { variables: true, posture: false, characterDesign: false } : { ...snapshot.backgroundTasks, variables: true })
-    return { ...tasks, posture: postureSummaryEnabled && tasks.posture }
+    return normalizeBackgroundTasks(variableRetry ? { variables: true } : { ...snapshot.backgroundTasks, variables: true })
   }
 
   function target(snapshot) {
@@ -33,15 +31,9 @@ export function createMvuSettlementEngine(deps) {
       : null
   }
 
-  // Official MVU targets always settle; retired user switches cannot suppress them.
-  function runs(mvuTarget) {
-    return mvuTarget !== null
-  }
-
-  // The posture rides along in the same model call. Returns { deferred: true } when
-  // the card runtime must apply the submission first, or { text, posture, mvuResult }.
+  // Returns { deferred: true } when the card runtime must apply the submission first.
   async function run({ snapshot, taskRun, card, signal, trace, backgroundTasksSettings, mvuTarget }) {
-    const { mvuSettlement, mvuUpdateRules, backgroundModelSelection, postureItem, tavernScriptDispatch } = deps
+    const { mvuSettlement, mvuUpdateRules, backgroundModelSelection, tavernScriptDispatch } = deps
     if (!mvuTarget.message.mvuBaseline || mvuTarget.message.mvuBaseline.swipeId !== mvuTarget.swipeId) {
       mvuTarget.message.mvuBaseline = { swipeId: mvuTarget.swipeId, variables: structuredClone(mvuTarget.variables) }
       await taskRun.checkpointMessage(mvuTarget.messageId, function (draft, target) {
@@ -61,9 +53,8 @@ export function createMvuSettlementEngine(deps) {
           branchId: taskRun.basedOn.branchId, revision: taskRun.basedOn.revision,
           lifecycleRevision: Number(snapshot.tavernHelperLifecycleRevision || 0),
           swipeId: mvuTarget.swipeId,
-          posture: prepared?.posture ?? target.mvu.delivery?.posture,
-          ...(providerOwner ? { provider: { owner: providerOwner }, auxiliaryPending: prepared ? false : providerAuxiliaryPending } : {}),
-          ...(prepared ? { prepared: structuredClone({ submission: prepared.submission, receipt: prepared.receipt, effect: prepared.effect, posture: prepared.posture, ...(providerOwner ? { providerOwner } : {}) }) } : {})
+          ...(providerOwner ? { provider: { owner: providerOwner } } : {}),
+          ...(prepared ? { prepared: structuredClone({ submission: prepared.submission, receipt: prepared.receipt, effect: prepared.effect, ...(providerOwner ? { providerOwner } : {}) }) } : {})
         }
       })
     }
@@ -114,7 +105,6 @@ export function createMvuSettlementEngine(deps) {
     const pendingSubmission = mvuTarget.message.mvu && mvuTarget.message.mvu.pendingSubmission
     const delivery = mvuTarget.message.mvu?.delivery
     let providerOwner = delivery?.provider?.owner || null
-    let providerAuxiliaryPending = delivery?.auxiliaryPending === true
     if (delivery && (delivery.branchId !== taskRun.basedOn.branchId || delivery.revision !== taskRun.basedOn.revision
       || delivery.lifecycleRevision !== Number(snapshot.tavernHelperLifecycleRevision || 0) || delivery.swipeId !== mvuTarget.swipeId)) throw new Error('MVU 任务目标已过期，旧任务未执行')
     async function assertProviderActive(owner, stage) {
@@ -122,28 +112,11 @@ export function createMvuSettlementEngine(deps) {
       const active = await deps.pluginApi?.mvuProviderActive?.({ gameId: snapshot.sessionId, owner })
       if (active !== true) throw new Error('MVU provider 已卸载、停用或不再绑定当前卡，' + stage + '已取消')
     }
-    async function finishProviderAuxiliary(result, { runAuxiliary = true } = {}) {
+    async function finishProvider(result) {
       if (['pending', 'stale', 'error', 'partial'].includes(result.receipt?.status)) return result
       await assertProviderActive(providerOwner, '结算提交')
-      let posture
-      let auxiliaryText = ''
-      if (runAuxiliary && (backgroundTasksSettings.posture || backgroundTasksSettings.characterDesign)) {
-        const selection = backgroundModelSelection(snapshot)
-        if (selection === null) throw new Error('没有可用的模型配置，请先在当前会话的模型选择器中选择模型')
-        const auxiliary = await mvuSettlement.settleAuxiliary({
-          ...settlementInput, system: backgroundTasksSettings.posture ? postureItem.requirement() : '',
-          selection, persistentSessionId: trace.sessionId, signal
-        })
-        posture = auxiliary.posture
-        auxiliaryText = auxiliary.text
-        trace.sessionId = auxiliary.traceSessionId || trace.sessionId
-        trace.boundary = auxiliary.traceBoundary
-      }
-      await assertProviderActive(providerOwner, 'prepared 保存')
-      result.posture = posture
-      result.text = auxiliaryText
       if (providerOwner) result.providerOwner = providerOwner
-      if (settlementInput.onPrepared) await settlementInput.onPrepared(structuredClone({ ...result, posture }))
+      await settlementInput.onPrepared(result)
       return result
     }
     let mvuResult
@@ -158,7 +131,7 @@ export function createMvuSettlementEngine(deps) {
         ...(delivery?.provider ? { onPrepared: undefined } : {}),
         submission: pendingSubmission
       })
-      if (delivery?.provider) mvuResult = await finishProviderAuxiliary(mvuResult, { runAuxiliary: delivery.auxiliaryPending === true })
+      if (delivery?.provider) mvuResult = await finishProvider(mvuResult)
     } else {
       const provider = deps.pluginApi?.mvuProvider
       let provided = null
@@ -178,16 +151,14 @@ export function createMvuSettlementEngine(deps) {
         if (!provided || !Array.isArray(provided.operations)) throw new Error('MVU provider 返回值无效')
         if (typeof mvuSettlement.resumeProviderVariables !== 'function') throw new Error('MVU provider 缺少官方事务恢复入口')
         providerOwner = provided.owner
-        providerAuxiliaryPending = backgroundTasksSettings.posture === true || backgroundTasksSettings.characterDesign === true
         await assertProviderActive(providerOwner, '官方事务派发')
-        // onSubmission saves before dispatch. Delay onPrepared until auxiliary work
-        // finishes so a restart resumes the durable submission without rerunning provider.
+        // onSubmission saves before dispatch. Check provider ownership again before preparing the result.
         mvuResult = await mvuSettlement.resumeProviderVariables({
           ...settlementInput,
           onPrepared: undefined,
           submission: { operations: provided.operations }
         })
-        mvuResult = await finishProviderAuxiliary(mvuResult)
+        mvuResult = await finishProvider(mvuResult)
       } else {
         const selection = backgroundModelSelection(snapshot)
         if (selection === null) throw new Error('没有可用的模型配置，请先在当前会话的模型选择器中选择模型')
@@ -195,7 +166,6 @@ export function createMvuSettlementEngine(deps) {
         try {
           mvuResult = await mvuSettlement.settleVariables({
             ...settlementInput,
-            system: backgroundTasksSettings.posture ? postureItem.requirement() : '',
             selection,
             persistentSessionId: trace.sessionId,
             signal
@@ -215,9 +185,7 @@ export function createMvuSettlementEngine(deps) {
         }
       }
     }
-    if (!postureSummaryEnabled) delete mvuResult.posture
-    else if (mvuResult.posture === undefined && delivery?.posture !== undefined) mvuResult.posture = delivery.posture
-    const text = str(mvuResult.text) || JSON.stringify({ posture: mvuResult.posture })
+    const text = str(mvuResult.text)
     trace.sessionId = str(mvuResult.traceSessionId) || trace.sessionId
     trace.boundary = Number.isSafeInteger(mvuResult.traceBoundary) ? mvuResult.traceBoundary : null
     if (mvuResult.receipt?.status === 'pending') {
@@ -229,7 +197,6 @@ export function createMvuSettlementEngine(deps) {
           const target = draft.messages[mvuTarget.messageId]
           target.mvu.pendingSubmission = structuredClone(mvuResult.submission || pendingSubmission)
           target.mvu.receipt = structuredClone(mvuResult.receipt)
-          if (target.mvu.delivery && mvuResult.posture !== undefined) target.mvu.delivery.posture = mvuResult.posture
           draft.settleStatus = 'pending'
           draft.settleError = null
         }
@@ -241,7 +208,7 @@ export function createMvuSettlementEngine(deps) {
       error.mvuReceipt = mvuResult.receipt
       throw error
     }
-    return { text, posture: mvuResult.posture, mvuResult }
+    return { text, mvuResult }
   }
 
   // The commit's MVU share: which messages it touches, whether the game state moved, and
@@ -316,5 +283,5 @@ export function createMvuSettlementEngine(deps) {
     return 'reset'
   }
 
-  return Object.freeze({ settings, target, runs, run, completion, recordFailure, prepareRetry })
+  return Object.freeze({ settings, target, run, completion, recordFailure, prepareRetry })
 }

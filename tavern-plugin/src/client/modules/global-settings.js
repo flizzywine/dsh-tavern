@@ -66,7 +66,6 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 menu("默认预设", data?.preset || "", [{ value: "", label: "不使用酒馆预设" }].concat((data?.presets || []).filter(item => item.valid && item.recognized).map(item => ({ value: item.path, label: item.title }))),
                     value => save(null, "selectPreset", { path: value }))),
             h("section", { className: "dsh-local-section", "aria-label": "功能" }, h("h3", null, "功能"),
-                TAVERN_PLAY_FEATURES.postureSummary ? toggle("posture", "人物姿势", "总结本轮结束时人物的位置、动作和姿势。", true) : null,
                 children,
                 toggle("preset", "后台任务附加预设", "默认关闭。开启后，新游戏的全部后台 Agent 任务在生成时也会附加当前对局的三段预设提示词，不执行预设正则。", true),
                 toggle("webSearchEnabled", "联网搜索", "允许新游戏的前台和后台按需搜索。")),

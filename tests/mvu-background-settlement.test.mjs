@@ -72,7 +72,6 @@ test('数字与文本互换同样退回重提：漏了引号的 1999 不会悄�
     const feedback=[], dispatched=[]
     const module=createMvuSettlementModule({maxAttempts:2,
       model:{async run(input){
-        await input.onToolCall({name:'posture_submit',arguments:{posture:'站在柜台前'}})
         for (const operation of [wrong, right]) feedback.push(JSON.parse(await input.onToolCall({name:'mvu_submit_update',arguments:{operations:[operation]}})))
         return {text:''}
       }},

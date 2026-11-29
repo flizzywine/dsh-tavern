@@ -357,7 +357,7 @@ test('开局默认：dsh.json 指向包内预设，只认少数几项设置，�
   const archive = await readCardArchive(zip)
   await zip.close()
   assert.equal(archive.card.data.description.length, 9 * 1024 ** 2)
-  assert.deepEqual(archive.defaults, { preset: { name: '舞台.json', text: preset }, settings: { statusBarPlacement: 'body', backgroundTasks: { posture: true }, webSearchEnabled: false } })
+  assert.deepEqual(archive.defaults, { preset: { name: '舞台.json', text: preset }, settings: { statusBarPlacement: 'body', webSearchEnabled: false } })
   assert.equal(startSettings({ playerName: 'x' }), null)
   const bad = await openZipFile(await zipFile(dir, 'b.dshcard', { 'card.json': '{}', 'dsh.json': JSON.stringify({ ...dsh, defaults: { preset: '../x.json' } }) }))
   await assert.rejects(readCardArchive(bad), /defaults\.preset/)

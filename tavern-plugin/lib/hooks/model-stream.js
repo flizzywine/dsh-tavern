@@ -6,7 +6,7 @@ import { createStoryCompactionRequest, nativelyRetainedRounds, retainRecentStory
 import { installCompactionRequestProjection } from '../domain/compaction-request.js'
 import { installPrefixBoundReasoningProjection } from '../domain/prefix-bound-reasoning.js'
 import { omitEmptyProviderContent } from '../domain/provider-message-content.js'
-import { omitUnusedToolHistory } from '../domain/tool-history-presentation.js'
+import { omitToolCalls, omitUnusedToolHistory } from '../domain/tool-history-presentation.js'
 import { projectWithoutStyleReference } from '../domain/style-reference-request.js'
 import legacySeeds from '../domain/session-seed-trajectory.cjs'
 import { installWorkspaceInstructionPresentation } from '../domain/workspace-instruction-presentation.js'
@@ -20,7 +20,8 @@ import { isAutoToolOnlyModel, runWithToolProtocolDirective } from '../domain/too
 import { createToolReplyStreamTracker } from '../domain/tool-reply-stream-parser.js'
 import { projectWritingPreparationRequest, PURE_WRITING_REQUEST, WRITING_PREPARATION_REQUEST } from '../domain/pure-writing-request.js'
 import { filterPlayMessages, installPlayContextPolicy } from '../domain/play-request-policy.js'
-import { hasPlaySkillContext } from '../domain/play-skill-context.js'
+import { hasPlaySkillContext, projectPlaySkillMessages } from '../domain/play-skill-context.js'
+import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -28,6 +29,8 @@ export const PROMPT_PROSE = Object.freeze({
 })
 
 const { tavernIsLegacySeedTrajectory } = legacySeeds
+const PLAY_CONTEXT_SURFACE = 'tavern-play-context-surface'
+const RETIRED_POSTURE_TOOL = 'posture_submit'
 
 export function applyCompactionModel(request, selection) {
   if (!selection?.provider || !selection?.model) return request
@@ -198,11 +201,16 @@ export function registerModelStreamHooks({
   }
 
   async function gameChildSession(sessionId) {
-    const parentSessionId = str((sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session)?.header?.parentSession)
-    if (!parentSessionId || parentSessionId === sessionId || backgroundAgentRunner.owns(parentSessionId)) return null
-    const chat = await chatHeaderForSession(parentSessionId, ['requestMode', 'compatibilityTraces', 'bypassPlanId', 'runtimePresetSnapshot'])
-    if (!chat || !['story', 'script'].includes(chat.mode)) return null
-    return { chat, context: { scope: 'background', task: 'subagent', parentSessionId, turn: await latestLoggedTurn(chat.id) } }
+    const parentOf = id => str((sessionStore.get(id) || agentRegistry.get(id)?.session)?.header?.parentSession)
+    const visited = new Set([sessionId])
+    let parentSessionId = parentOf(sessionId)
+    while (parentSessionId && !visited.has(parentSessionId)) {
+      visited.add(parentSessionId)
+      const chat = await chatHeaderForSession(parentSessionId, ['requestMode', 'compatibilityTraces', 'bypassPlanId', 'runtimePresetSnapshot'])
+      if (chat) return ['story', 'script'].includes(chat.mode) ? { chat, parentSessionId } : null
+      parentSessionId = backgroundAgentRunner.requestContext(parentSessionId)?.parentSessionId || parentOf(parentSessionId)
+    }
+    return null
   }
   // A request that carries no turn is filed under the game's latest turn so old bodies are pruned with the rest.
   async function latestLoggedTurn(chatId) {
@@ -254,7 +262,26 @@ export function registerModelStreamHooks({
       }
       // Agents a plugin creates under a game are not Tavern's own sessions; log them
       // as that game's background requests so 完整上下文 can show them.
-      const child = options.purpose === undefined && !backgroundContext && !chat ? await gameChildSession(sessionId) : null
+      const child = !backgroundContext && !chat ? await gameChildSession(sessionId) : null
+      const game = chat || child?.chat
+      if (['story', 'script'].includes(game?.mode) && !requestHandledBy(options, PLAY_CONTEXT_SURFACE)) {
+        const background = Boolean(backgroundContext || child)
+        const toolName = background ? 'skill' : USE_SKILL_TOOL
+        const toolEnabled = options.tools?.some(tool => tool.name === toolName) === true
+        // Retired tool calls can still be present in resumed native sessions.
+        let messages = omitToolCalls(options.messages, block => block.name === RETIRED_POSTURE_TOOL)
+        if (hasPlaySkillContext(messages)) {
+          const skills = await playSkillsFor?.(backgroundContext?.parentSessionId || child?.parentSessionId || sessionId,
+            undefined, background ? 'background' : 'foreground') || []
+          messages = projectPlaySkillMessages(messages, skills, toolEnabled, toolName)
+        }
+        const tools = options.tools?.some(tool => tool.name === RETIRED_POSTURE_TOOL)
+          ? options.tools.filter(tool => tool.name !== RETIRED_POSTURE_TOOL) : options.tools
+        if (messages !== options.messages || tools !== options.tools) {
+          yield * ctx.llm.stream(markRequestHandled({ ...options, messages, ...(tools ? { tools } : {}) }, PLAY_CONTEXT_SURFACE))
+          return
+        }
+      }
       // Templates can erase text after the history projection. Check the final
       // Tavern request before recording it or starting the downstream stream.
       if (chat || backgroundContext || child || requestHandledBy(options, 'compaction-projection')) {
@@ -280,7 +307,9 @@ export function registerModelStreamHooks({
         : null
       const stream = runWithToolProtocolDirective(activeDirective, () => next())
       let requestRecord = null
-      if (child) requestRecord = await modelRequestLog.record({ chat: child.chat, context: child.context, coordinates: {}, options })
+      if (child && (options.purpose === undefined || options.purpose === 'compaction')) requestRecord = await modelRequestLog.record({
+        chat: child.chat, context: { scope: 'background', task: options.purpose === 'compaction' ? 'compaction' : 'subagent',
+          turn: await latestLoggedTurn(child.chat.id) }, coordinates: {}, options })
       // Dev diagnostics: the summary request actually sent (after routing and story projection).
       else if (options.purpose === 'compaction' && requestHandledBy(options, 'compaction-projection') && chat !== undefined && ['story', 'script', 'card'].includes(chat.mode)) {
         const turn = backgroundContext ? Number(backgroundContext.turn) || 0 : await latestLoggedTurn(chat.id)
@@ -297,7 +326,7 @@ export function registerModelStreamHooks({
             .catch(error => console.warn('dsh-tavern: 世界书请求日志关联失败', String(error?.message || error)))
         }
       }
-      const progress = child ? event => pluginSettlementProgress?.model(child.context.parentSessionId, event) : () => {}
+      const progress = child ? event => pluginSettlementProgress?.model(child.parentSessionId, event) : () => {}
       progress('start')
       // The story reply of a turn started streaming (正文开始; once per turn, see index.js).
       if (!backgroundContext && !child && options.purpose === undefined && ['story', 'script'].includes(chat?.mode)) replyStarted?.(sessionId, requestCoordinates.get(sessionId)?.turn)

@@ -41,7 +41,7 @@ export function createForegroundFrameSessionAdapter(options = {}) {
     const rulesChanged = fixedRules !== (previousRules?.text || '')
     const contributions = frame.contributions.filter(item => item.slot !== 'activeWorldbook' && !isFixedRule(item)
       && (playFeatures.storyLedger || item.source?.stage !== 'ledger')
-      && (playFeatures.postureSummary || item.source?.stage !== 'context-plan' || item.source?.sectionKind !== 'posture'))
+      && (item.source?.stage !== 'context-plan' || item.source?.sectionKind !== 'posture'))
     const snapshots = snapshot ? [{
       id: makeId() + ':worldbook', role: 'user',
       content: [{ type: 'text', text: snapshot.rendered }],

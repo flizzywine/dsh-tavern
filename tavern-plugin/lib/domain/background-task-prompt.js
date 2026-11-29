@@ -7,7 +7,7 @@ import { liveContextUpdate } from './card-system-prompt.js'
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
   p001: "Card system prompt:\n",
-  p002: "This is the latest state. Where it conflicts with older cursors, postures or guidance in the background session, this section wins.\n",
+  p002: "This is the latest state. Where it conflicts with older cursors or guidance in the background session, this section wins.\n",
   p003: "",
   p006: "Story",
   p007: "User",

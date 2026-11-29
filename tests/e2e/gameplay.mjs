@@ -6,7 +6,6 @@ import { helperApiChecks, helperApiScript } from './helper-api.mjs'
 import { backgroundFailureChecks } from './background-failure.mjs'
 import { createConversationPageStore } from '../../tavern-plugin/lib/domain/conversation-page-store.js'
 import { createConversationState } from '../../tavern-plugin/lib/domain/conversation-state.js'
-import playFeatures from '../../tavern-plugin/shared/play-features.cjs'
 import { settlementPerformanceChecks, settlementPerformanceInitialVariables } from './settlement-performance.mjs'
 import {setupRealVariables,realVariableLookupChecks} from './real-variable-lookup.mjs'
 import { setupRealCharacterDesign, realCharacterDesignChecks } from './real-character-design.mjs'
@@ -151,7 +150,7 @@ function inspectSaved(chat) {
   const variables = Array.isArray(reply.variables) ? reply.variables[reply.swipeId || 0] : reply.variables
   assert.equal(variables.stat_data.gold, 10, '落盘金币必须为 10')
   assert.equal(reply.mvu.receipt.status, 'updated')
-  assert.equal(chat.posture, playFeatures.postureSummary ? '站在柜台前，收下奖励。' : '')
+  assert.equal(chat.posture || '', '')
   return { chatId: chat.id, sessionId: chat.sessionId, userMessages: 1, replies: 1,
     gold: variables.stat_data.gold, receipt: reply.mvu.receipt.status, posture: chat.posture }
 }
@@ -849,7 +848,7 @@ try {
     await page.goto(chatUrl)
     await page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).waitFor()
   })
-  await step('玩一轮，确认正文、金币与姿势结算状态', async () => {
+  await step('玩一轮，确认正文与金币结算状态', async () => {
     const composer = page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ })
     await composer.fill('领取任务奖励')
     await composer.press('Enter')
