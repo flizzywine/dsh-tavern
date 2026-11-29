@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "3954b9584badb7b557c93109daaa424b12f41577",
-  "releaseSequence": 2321,
+  "revision": "ccd79a401d436d3e784a4d97ee19e042881d0622",
+  "releaseSequence": 2322,
   "version": "3.5.0",
   "files": [
     {
@@ -4351,13 +4351,13 @@
     },
     {
       "path": "tavern-plugin/lib/domain/worldbook-file-store.js",
-      "sha256": "60aad5cd3b3b3fbd436da0f809f4560062f3266f5d74094f3b658330078b1a3a",
-      "size": 7188
+      "sha256": "afce60bcd3907062b764de78d709f648e0512eb740439556deb43580ffc4c123",
+      "size": 11668
     },
     {
       "path": "tavern-plugin/lib/domain/worldbook-files.js",
-      "sha256": "f46c236885719ed58b02706376a8c3fc260e88a94caaad6f01d65700bdc6beb1",
-      "size": 12213
+      "sha256": "66ccd3dc15703e48944062c8e3e8ee88735daf8fa5b84fcfdbc09ed3546d40e5",
+      "size": 12488
     },
     {
       "path": "tavern-plugin/lib/domain/worldbook-layout-reorder.js",
@@ -4571,8 +4571,8 @@
     },
     {
       "path": "tavern-plugin/lib/host/worldbook.js",
-      "sha256": "9e41d418de17b09ce38edc85868b56fe4979a59d5104eecdd186aac7bdb017ac",
-      "size": 5359
+      "sha256": "c587be14242b99865862ee34c35bc6f4e7d0d4426f7d53055a79a0e4c6cd821a",
+      "size": 5903
     },
     {
       "path": "tavern-plugin/lib/http-file.js",
@@ -10470,9 +10470,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "9d2dfa48f1ea3b71094a5cc39e5575e36adc792c",
+    "commit": "a5b9a395777e412262ef14a9981c170ef65c79a4",
     "path": "runtime.zip",
-    "sha256": "9bdf3693758ae80c56e8bbeba094f55e72f44e8f4c242ef0936badc6bafd7fe3",
-    "size": 18492667
+    "sha256": "4c8000817277dbe93421979044035a03eeb97ae16678c9c00f84d9f2ab456ece",
+    "size": 18494412
   }
 }
