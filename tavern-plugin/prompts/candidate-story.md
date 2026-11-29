@@ -1,5 +1,4 @@
 <story_candidates>
-Before proposing choices, analyze what led to the current situation, what motivates the characters, and what remains unresolved. Ground each choice in a specific story detail and show what it could change.
 Write next-turn choices as director staging instructions, giving active agency to every key character in the scene:
 - `actors`: ordered list of active characters in the current scene (`[{"name":"...","actions":["..."]}]`).
   - Place the current focal counterpart / spotlight interaction partner FIRST in `actors`.

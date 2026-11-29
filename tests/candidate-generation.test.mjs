@@ -162,8 +162,7 @@ test('generating candidates after binding a script switches the same conversatio
   const bound = await run.candidates.generate({ ...target, requestId: 'after-binding' })
   assert.equal(bound.choices.length, 1)
   assert.equal(run.plannerCalls[1].task, prompt('candidate-script'))
-  assert.match(run.modelRequests[1].requestText, /先分析哪些事件导致了当前局面、人物为何行动、哪些矛盾或伏笔尚未解决/)
-  assert.match(run.modelRequests[1].requestText, /按剧本情节接续正文结尾，给出一个约 40 字的选择，写清谁做什么，以及这会怎样推动眼下的剧情或人物关系/)
+  assert.match(run.modelRequests[1].requestText, /先理清当前剧本情节的前因后果，必要时查阅前后段落。按剧本情节接续正文结尾/)
   assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
   assert.deepEqual(run.modelRequests[1].tools.map(tool => tool.name), ['tavern_read_script', 'candidate_submit_choices'])
   assert.match(run.modelRequests[1].requestText, /^<script_reference>\n共 \d+ 段\n第 1 段\n旅店相遇。[\s\S]*?\n<\/script_reference>/)
@@ -340,7 +339,6 @@ test('自由故事只保存完整的 4 action + 1 scene', async () => {
   assert.equal(run.modelRequests[0].maxTokens, undefined)
   assert.equal(run.plannerCalls[0].purpose, 'candidate')
   assert.match(run.plannerCalls[0].task, /exactly five/)
-  assert.match(run.modelRequests[0].requestText, /Before proposing choices, analyze what led to the current situation/)
   const schema = run.modelRequests[0].tools.find(tool => tool.name === 'candidate_submit_choices').parameters
   assert.deepEqual(Object.keys(schema.properties), ['actions', 'scene'])
   assert.equal(schema.properties.actions.minItems, 4)
@@ -662,7 +660,6 @@ test('自由故事支持按焦点角色优先的多主体分组 + 全局突发�
   const saved = await run.candidates.find({ sessionId: 'session-1', messageId: 'message-actors' })
   assert.deepEqual(saved, result)
   assert.match(run.plannerCalls[0].task, /`featured`/)
-  assert.match(run.modelRequests[0].requestText, /Ground each choice in a specific story detail and show what it could change/)
   assert.ok(run.modelRequests[0].tools.find(tool => tool.name === 'candidate_submit_choices').parameters.properties.actors)
 
   run.mutateChat(chat => { chat.candidateTabs = false })
