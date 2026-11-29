@@ -21,6 +21,7 @@ import { prepareAssetPackDirector, assetPackDirectorCatalogue, buildAssetPackReq
 import { createStreamingPackDirector } from './stage-streaming-pack.js'
 import { randomUUID } from 'node:crypto'
 import { cardGreetings, messageOpeningId, resolveOpeningScene } from './stage-opening-scene.js'
+import { musicFreshness, recentMusicStarts } from './auto-music.js'
 import { ASSET_PACK_FORMAT } from '../../../dsh-presentation-protocol/src/asset-packs.js'
 import {modCorrectionSourceMatches} from '../../../../lib/domain/mods/stage-corrections.js'
 import modProjection from '../../../../src/client/mod-projection.cjs'
@@ -797,8 +798,20 @@ export function createStageDirector(deps) {
     const request = buildAssetPackRequest(input.prepared, true, undefined, '', true)
     return {...(input.judge ? {judge:input.judge} : {}),...(input.mods?.selection ? {modSelection:input.mods.selection} : {}),format:input.prepared.format, ...request, sections:nameModSections(request.sections, input.mods?.names), ...(request.commands ? {commands:nameModCommands(request.commands, input.mods?.names)} : {}), selection:input.prepared.selection, recall:input.prepared.context.catalogue.rows.filter(row => row.sent).map(row => ({ref:row.ref,reasons:row.reasons,consumer:row.consumer})), diagnostics:input.prepared.diagnostics}
   }
+  async function musicView(chat) {
+    const assets = await deps.assets.snapshot(chat.cardPath)
+    if (!assets) return null
+    const history = await historyCache.read(chat)
+    const records = await history.recentRecords(chat, musicFreshness.recentRounds)
+    const greeting = !records.length && chat.messages.findLast(m => m.role === 'assistant' && m.greeting)
+    const baseline = records.at(-1)?.end ?? (greeting ? openingOf(assets, greeting).state : undefined)
+    const catalogue = assetPackDirectorCatalogue({...assets, units:[], baseline, activeStageSkin:deps.activeStageSkin,
+      condition:settledCondition(chat,chat.messages.length)})
+    const music = catalogue.rows.filter(row => row.ref.kind === 'music' && (!row.excluded || row.excluded === 'no-trigger'))
+    return {music, current:baseline?.music ?? null, usage:recentMusicStarts(records)}
+  }
   async function drain() {await Promise.all([...streamStarts.values()]); await Promise.all([...streams.values()].map(job => job.pack?.kernel.drain())); await Promise.all([...tasks])}
-  return {get, modPerformances, preview, retry, observe, drain, beginStream, activity, cancel,
+  return {get, modPerformances, preview, retry, observe, drain, beginStream, activity, cancel, musicView,
     pendingCount: () => tasks.size + streamStarts.size + retryPreparations.size,
     // Offline migrations use the same input assembler; never run an agent.
     async prepareSnapshot(chat,turn,{authorityOnly = false} = {}) { return (await prepare(chat,turn,{authorityOnly}))?.prepared },

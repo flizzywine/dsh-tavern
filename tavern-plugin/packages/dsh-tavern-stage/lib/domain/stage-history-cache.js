@@ -97,18 +97,29 @@ export function createStageHistoryCache({ readChanges, readRecords, maxEntries =
     }, identity(index) {
       // The accepted record at this index as far as its identity goes (digest and binding target, loaded or not), or null.
       return rows[index]?.accepted ? rows[index].checked : null
+    }, async recentRecords(currentChat, count) {
+      // Music usage spans performance boundaries, unlike the chain used for playback.
+      const positions = []
+      for (let i = rows.length - 1; i >= 0 && positions.length < count; i = rows[i - 1]?.last ?? -1) {
+        if (rows[i].accepted) positions.push(i)
+      }
+      positions.reverse()
+      await loadRows(currentChat, positions)
+      return positions.map(i => full(rows[i]))
     }, async load(currentChat, index, {chain = false} = {}) {
       // The last accepted record through this index (the round's own record, or the predecessor whose end an
       // undirected round shows), or the whole bounded chain.
       const end = Math.min(rows.length, Math.max(0, index + 1)), row = rows[end - 1]
-      const wanted = !row || row.last < 0 ? [] : chain ? rows.slice(row.chain, end).flatMap((item, i) => item.accepted && item.thin ? [row.chain + i] : []) : rows[row.last].thin ? [row.last] : []
-      const wantedRows = wanted.map(i => rows[i])
-      if (wanted.length) {
-        const records = await readRecords(currentChat, wanted)
-        wanted.forEach((position, i) => { if (wantedRows[i].thin) { if (!records[i]) throw historyRecordChanged(); fill(value, position, records[i]) } })
-      }
+      const wanted = !row || row.last < 0 ? [] : chain ? rows.slice(row.chain, end).flatMap((item, i) => item.accepted ? [row.chain + i] : []) : [row.last]
+      await loadRows(currentChat, wanted)
       return value.at(index)
     }}
+    async function loadRows(currentChat, positions) {
+      const wanted = positions.filter(i => rows[i].thin)
+      if (!wanted.length) return
+      const records = await readRecords(currentChat, wanted)
+      wanted.forEach((position, i) => { if (rows[position].thin) { if (!records[i]) throw historyRecordChanged(); fill(value, position, records[i]) } })
+    }
     const latest = cache.get(chat.id)
     if (Number.isSafeInteger(revision) && value.size <= maxBytes && maxEntries > 0 && !(latest?.revision > revision || latest?.revision === revision && latest.rows.length > rows.length)) {
       if (cache.has(chat.id)) { bytes -= cache.get(chat.id).size; cache.delete(chat.id) }

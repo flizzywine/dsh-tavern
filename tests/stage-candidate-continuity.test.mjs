@@ -60,6 +60,10 @@ for (const skin of ['classic', 'aero']) test(`candidate commit preserves streame
   const next = await f.director.get(f.read(),3,null,{readOnly:true})
   assert.deepEqual(next.record.end.scene,scene)
   assert.deepEqual(next.record.end.music,music)
+  const view = await f.director.musicView(f.read())
+  assert.deepEqual(view.current,music)
+  assert.deepEqual(view.music.map(row => row.ref),[music])
+  assert.equal(view.usage(music).starts,1, 'carrying a track into another round is not another start')
   // A fresh owner reads only canonical records, with no retained streaming/UI state.
   const restored = createStageDirector({assets:f.assets,readChat:f.store.readChat})
   t.after(() => restored.dispose())

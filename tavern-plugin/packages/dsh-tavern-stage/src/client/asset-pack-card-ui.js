@@ -621,7 +621,7 @@ const AUTO_CAST_HELP='正文出现未准备素材的人物时，后台自动搜�
 const AUTO_CAST_NEED='自动素材给对话气泡里的人物配图和声音，要先打开对话气泡。';
 const AUTO_CAST_LEVELS=[['saving','节省'],['balanced','平衡'],['aggressive','激进']];
 const AUTO_CAST_LEVEL_HELP='没有素材的新人物先借素材库里通用角色的立绘登场，后台再按这里的策略给他画自己的立绘和表情，重要的人先画。节省：只画故事的主要人物，表情多用一张平和顶替，最省额度。平衡：也画会再出场的人物，常用的表情补齐，一次性的路人一直借着通用角色。激进：说过话的人都画，用到的表情都补齐。';
-const AUTO_CAST_DEFAULT={enabled:false,level:'balanced',sprites:true,voices:true};
+const AUTO_CAST_DEFAULT={enabled:false,level:'balanced',sprites:true,voices:true,music:false};
 // The levels before (用到才生成 / 常用预备 / 整卡补全) show as the ones they now read as.
 const autoCastLevel=level=>({late:'balanced',eager:'balanced',all:'aggressive'})[level]||level;
 function autoCastLayers(ctx) { const global={...AUTO_CAST_DEFAULT,...ctx.writer.autoCast?.values}; return {global:{...global,level:autoCastLevel(global.level)},card:ctx.ext?.stage||{}}; }
@@ -644,7 +644,10 @@ const AUTO_CAST_PARTS=[
     open:ctx=>ctx.nav?.openSettings?()=>ctx.nav.openSettings('配图'):null},
   {key:'voices',label:'自动配音',service:'语音后端',
     help:'新人物登场时，从下面的可选声音里挑一个贴合的配给他；只是挑声音，不另外花钱，合成时按这个声音的语音服务计费。关掉后新人物没有声音。',
-    open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,null):null}];
+    open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,null):null},
+  {key:'music',label:'自动 BGM',service:'音乐生成设置',
+    help:'后台按剧情为缺少合适配乐的段落申请新曲，按音乐服务计费，完成后写入本卡曲库供后续回合选用。默认关闭。',
+    open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,'music'):null}];
 function AutoCastPart({ctx,part,scope,global,card,services,loading}) {
   const own=scope==='card'?card.autoCast?.[part.key]!==undefined:global[part.key]!==AUTO_CAST_DEFAULT[part.key];
   const checked=(scope==='card'?card.autoCast?.[part.key]??global[part.key]:global[part.key])===true;

@@ -44,6 +44,8 @@ import {hasCardAssetBindings} from '../../../lib/card-asset-bindings.js'
 import {createStageClipExport} from './clip/clip-export-stage.js'
 import {createAutoCast} from './auto-cast.js'
 import {createAutoCastLibrary} from './auto-cast-library.js'
+import {createAutomaticMusic} from './auto-music-library.js'
+import {createMusicSettlement} from './auto-music-settlement.js'
 import {runCastingAssistant, runLookLender, roundStory} from './auto-cast-assistant.js'
 
 // cardsActive(): false once the plugin is disposed; card writes are refused from then on.
@@ -303,13 +305,35 @@ export async function createStageModule(core) {
         const raw = (await deps.readCardWorkspace(cardPath))?.raw, extension = raw && hasCardAssetBindings(raw) ? readCardAssetExtension(raw) : null
         return effectiveAutoCast(extension, autoCastSettings.read().values, effectiveCardStage(extension, core.assetEngineSettings.read().values).dialogue)
       }
-      // Whether each part's service is set up, for 自动素材's page (「⚠ 未配置」 beside its switch): 配图's image channel, a voice
-      // service other than the browser's own (a key filled in).
+      const musicGeneration = () => ctx.get('musicGeneration')
+      // Report service readiness independently of the card's switches.
       const autoCastServices = async () => {
-        const [image, voices] = await Promise.all([deps.pluginApi.imageProviders()[0]?.status(), ctx.get('tts')?.listVoiceServices()])
-        return {sprites:image?.ready === true, voices:!!voices?.services.some(row => row.kind !== 'browser' && row.state !== 'needs-key')}
+        const [image, voices, music] = await Promise.all([
+          deps.pluginApi.imageProviders()[0]?.status(), ctx.get('tts')?.listVoiceServices(), musicGeneration()?.available(),
+        ])
+        return {sprites:image?.ready === true, voices:!!voices?.services.some(row => row.kind !== 'browser' && row.state !== 'needs-key'), music:music === true}
       }
-      const autoCastLibrary = createAutoCastLibrary({getLibrary:() => ctx.get('assetLibrary'), getReading:() => ctx.get('tts')?.reading?.() ?? null})
+      const assetLibrary = () => ctx.get('assetLibrary')
+      ctx.effect(() => ctx.get('tavern').settlementTask(createMusicSettlement({
+        request:createAutomaticMusic({library:assetLibrary, generation:musicGeneration, store:deps.profileData,
+          warn:message => ctx.logger.warn('AUTO_MUSIC_FAILED %s', message)}),
+        async view(gameId) {
+          const library = assetLibrary()
+          if (!library) return null
+          const head = await core.chatHeaderForSession(gameId, ['mode', 'cardPath', 'contextCompaction.operation.status'])
+          if (!head?.cardPath || !['story','script'].includes(head.mode) || core.backgroundBlocked(head)) return null
+          const {cardPath} = head
+          const {music, level} = await castSettings(cardPath)
+          if (!music || !await musicGeneration()?.available()) return null
+          const chat = await readStageChat.view(gameId, {chainOnly:true})
+          if (!chat || chat.cardPath !== cardPath) return null
+          const stage = await stageDirector.musicView(chat)
+          if (!stage) return null
+          const automaticPack = await library.cardAutomaticPack({path:cardPath, create:false})
+          return {...stage, cardPath, level, automaticPackId:automaticPack?.packId}
+        },
+      })), 'dsh-tavern: automatic music after settlement')
+      const autoCastLibrary = createAutoCastLibrary({getLibrary:assetLibrary, getReading:() => ctx.get('tts')?.reading?.() ?? null})
       autoCast = createAutoCast({store:deps.profileData, settings:castSettings,
         library:autoCastLibrary,
 

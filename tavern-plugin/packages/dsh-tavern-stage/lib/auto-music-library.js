@@ -1,37 +1,54 @@
 import {createHash} from 'node:crypto'
-import {automaticMusicPrompt, chooseAutomaticMusic, automaticMusicOrigin as provenance} from './domain/auto-music.js'
+import {automaticMusicPrompt, chooseAutomaticMusic, reserveMusicAttempt, automaticMusicOrigin as provenance} from './domain/auto-music.js'
 
 const digest = value => createHash('sha256').update(value).digest('hex')
+// The pack blob a generated track is stored as, by the type the music service delivered it in.
+const AUDIO_TYPES = Object.freeze({'audio/mpeg':'mp3', 'audio/mp3':'mp3', 'audio/ogg':'ogg', 'audio/wav':'wav', 'audio/x-wav':'wav', 'audio/flac':'flac', 'audio/mp4':'m4a'})
+const PACK_MIME = Object.freeze({mp3:'audio/mpeg', ogg:'audio/ogg', wav:'audio/wav', flac:'audio/flac', m4a:'audio/mp4'})
 
-export function createAutomaticMusic({library, generation, store, warn}) {
+// generation() → the 'musicGeneration' service (dsh-tavern-tts music.js): generate({prompt, signal}) → {bytes, mimeType, model} | null.
+
+export function createAutomaticMusic({library, generation, store, warn, clock = Date.now}) {
   const inFlight = new Map(), receiptPath = 'auto-music/installed.json'
-  async function produce(input, prompt, key) {
+  async function prepare(input, prompt, key, selection) {
     const service = library(), generator = generation()
-    if (!service || !generator) return null
+    if (!service || !generator || input.signal?.aborted) return {...selection, generate:false}
     const target = await service.cardAutomaticPack({path:input.cardPath, create:false})
     const pack = target && await service.getPackSnapshot({packId:target.packId})
     const existing = pack?.manifest.assets.find(asset => asset.kind === 'music' && asset.extensions?.[provenance]?.prompt === prompt)
-    if (existing) return {packId:target.packId, kind:'music', assetId:existing.id}
+    if (existing) return {reuse:{packId:target.packId, kind:'music', assetId:existing.id}}
     // Keep the receipt after removal from the editable pack.
-    if ((await store.readJson(receiptPath))?.[key]) return null
-    const audio = await generator.generate({prompt, signal:input.signal})
-    if (!audio || input.signal?.aborted) return null
-    const ref = await installAutomaticMusic(service, {...input, prompt, audio})
-    if (ref) await store.updateJson(receiptPath, records => ({...records, [key]:ref}))
-    return ref
+    if ((await store.readJson(receiptPath))?.[key]) return {...selection, generate:false, duplicate:true}
+    let reserved = false
+    await store.updateJson('auto-music/attempts.json', attempts => {
+      const next = reserveMusicAttempt(attempts, input.cardPath, clock())
+      reserved = next !== null
+      return next ?? undefined
+    })
+    if (!reserved) return {...selection, generate:false, limited:true}
+    const completion = (async () => {
+      const audio = await generator.generate({prompt, signal:input.signal})
+      if (!audio || input.signal?.aborted) return null
+      const ref = await installAutomaticMusic(service, {...input, prompt, audio})
+      if (ref) await store.updateJson(receiptPath, records => ({...records, [key]:ref}))
+      return ref
+    })().catch(error => {
+      warn?.(error.message)
+      return null
+    })
+    return {...selection, completion}
   }
-  return input => {
+  return async input => {
     const selection = chooseAutomaticMusic(input)
     if (!selection.generate) return selection
     const prompt = automaticMusicPrompt(input), key = digest(JSON.stringify([input.cardPath, prompt]))
-    if (!inFlight.has(key)) {
-      const completion = produce(input, prompt, key).catch(error => {
-        warn?.(error.message)
-        return null
-      }).finally(() => inFlight.delete(key))
-      inFlight.set(key, completion)
-    }
-    return {...selection, completion:inFlight.get(key)}
+    const active = inFlight.get(input.cardPath)
+    if (active) return active.key === key ? active.pending : {...selection, generate:false, busy:true}
+    const pending = prepare(input, prompt, key, selection)
+    inFlight.set(input.cardPath, {key, pending})
+    const finished = () => inFlight.delete(input.cardPath)
+    void pending.then(result => result.completion).then(finished, finished)
+    return pending
   }
 }
 
@@ -44,14 +61,16 @@ export async function installAutomaticMusic(library, {cardPath, name, mood, keyw
   const existing = manifest.assets.find(asset => asset.kind === 'music' && asset.extensions?.[provenance]?.prompt === prompt)
   if (existing) return {packId, kind:'music', assetId:existing.id}
 
+  const ext = AUDIO_TYPES[String(audio.mimeType).split(';')[0].trim().toLowerCase()]
+  if (!ext) throw new Error(`Automatic music arrived as an unsupported audio type: ${audio.mimeType}`)
   const media = digest(audio.bytes), id = 'ai-' + digest(prompt).slice(0, 24)
   const content = {media, ...(audio.loopStart === undefined ? {} : {loopStart:audio.loopStart, loopEnd:audio.loopEnd})}
   const asset = {kind:'music', id, name, enabled:true, recall:{mode:'keyword', keywords}, directorNote,
     variants:{default:'main', entries:[{id:'main', name, content}]},
-    extensions:{[provenance]:{generated:true, model:'lyria-3.5', mood, prompt}}}
+    extensions:{[provenance]:{generated:true, ...(audio.model ? {model:audio.model} : {}), mood, prompt}}}
   await library.patchPack({packId, expectedRevision:pack.revision,
-    fileUpdates:new Map([[`media/${media}.ogg`, audio.bytes]]),
-    patch:{assets:[...manifest.assets, asset], blobs:{...manifest.blobs, [media]:{ext:'ogg', mime:'audio/ogg', size:audio.bytes.length}}}})
+    fileUpdates:new Map([[`media/${media}.${ext}`, audio.bytes]]),
+    patch:{assets:[...manifest.assets, asset], blobs:{...manifest.blobs, [media]:{ext, mime:PACK_MIME[ext], size:audio.bytes.length}}}})
   const readBack = await library.getPackSnapshot({packId})
   if (!readBack.manifest.assets.some(row => row.kind === 'music' && row.id === id && row.variants.entries[0].content.media === media)) {
     throw new Error('Automatic music installation could not be read back')

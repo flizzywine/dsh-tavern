@@ -16,6 +16,7 @@ const object = value => value && typeof value === 'object' && !Array.isArray(val
 // Truncation can expose a separator; trim it before publishing or normalizing again.
 const handleStem = name => figureResolution.promptHandleStem(name, '-', 12).replace(/-+$/u, '')
 const handleOf = (name,identity,fallback) => (handleStem(name || fallback) || fallback) + '~' + BigInt('0x'+createHash('sha256').update(identity).digest('hex').slice(0,10)).toString(36)
+export const directorAssetHandle = ({ref, asset}) => handleOf(asset.name, assetRefKey(ref), prefixes[ref.kind])
 // Decode display stems with the same normalizer as creation; the identity suffix stays exact.
 const normalizeHandle = (value, known) => {
   if (known.has(value) || typeof value !== 'string' || !value.includes('~')) return value
@@ -35,9 +36,9 @@ export function createDirectorHandles(context) {
     const row=context.figureRows?.find(row => row.actorKey === id) || context.phone?.characters.find(row => row.alias === id)
     put(actors,actorIds,id,handleOf(row?.aliases?.[0] || row?.name || context.actors[id]?.name,id,'actor'))
   })
-  for (const [kind,prefix] of Object.entries(prefixes)) {
+  for (const kind of Object.keys(prefixes)) {
     const rows = [...context.catalogue.candidates[kind] || []].sort((a,b) => codepointCompare(assetRefKey(a.ref),assetRefKey(b.ref)))
-    rows.forEach(row => {const id=assetRefKey(row.ref);put(refs,refIds,id,handleOf(row.asset.name,id,prefix),row.ref)})
+    rows.forEach(row => put(refs,refIds,assetRefKey(row.ref),directorAssetHandle(row),row.ref))
   }
   for (const [id,actor] of Object.entries(context.actors)) {
     const keys=[...new Set(actor.outfits.map(row => row.key))].sort(codepointCompare)
