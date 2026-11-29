@@ -2125,6 +2125,7 @@ export async function apply(ctx) {
     resolveWebSearch: async input => taskPolicy(input).webSearch !== false && (await backgroundConfigForSession(input.sessionId))?.webSearchEnabled === true,
     resolveWorldbookSkills: async () => true,
     backgroundTools: BACKGROUND_TOOLS,
+    postureSummaryEnabled: playFeatures.postureSummary,
     // Set up after the runner: plugin tools are read when a background Session is set up.
     settlementItems: () => settlementItems,
     pluginCandidate: () => pluginApi.candidate,
