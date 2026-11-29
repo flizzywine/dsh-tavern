@@ -564,8 +564,11 @@ try {
   await concurrency.fill('12')
   await Promise.all([waitForConfigPatch({ imageConcurrency: 12 }), concurrency.press('Enter')])
   await ensureDisclosure('正文联动')
+  const characterAutoUpdate = settings.getByRole('switch', { name: /根据正文自动更新人物状态/ })
+  assert.equal(await characterAutoUpdate.isChecked(), false)
+  await Promise.all([waitForConfigPatch({ characterAutoUpdate: true }), characterAutoUpdate.click()])
   await Promise.all([waitForConfigPatch({ characterAutoUpdate: false }),
-    settings.getByRole('switch', { name: /根据正文自动更新人物状态/ }).click()])
+    characterAutoUpdate.click()])
   await Promise.all([waitForConfigPatch({ closestMountTolerance: true }),
     settings.getByRole('switch', { name: /正文插图定位容错/ }).click()])
   await ensureDisclosure('提示词采样与注入')

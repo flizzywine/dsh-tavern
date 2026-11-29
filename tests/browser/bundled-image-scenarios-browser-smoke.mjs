@@ -53,7 +53,7 @@ try{
  await page.getByText('高级选项',{exact:true}).click()
  assert.equal(await page.getByRole('button',{name:'生图工作台',exact:true}).count(),0)
  await page.locator('summary').filter({hasText:'图片显示'}).click()
- await page.addStyleTag({content:'.dsh-tavern-assistant {display:flex;flex-direction:column} .dsh-tavern-illustration {display:flex;flex-direction:column;align-items:flex-start}'})
+ await page.addStyleTag({content:'.dsh-tavern-assistant {display:flex;flex-direction:column} .dsh-tavern-illustration {display:flex;flex-direction:column;align-items:flex-start} .fork-bubbles {display:flex;flex-direction:column;gap:.8em} .fork-bubble {display:flex;gap:.8em} .fork-bubble-avatar {width:56px;height:56px}'})
  await page.evaluate(()=>{
   const row=document.createElement('article')
   row.id='width-fixture';row.className='dsh-tavern-assistant';row.setAttribute('data-chat-turn','1')
@@ -149,13 +149,40 @@ try{
   ).join('<div class="markdown"><p>她合上了门。</p></div>')
   document.body.append(standalone)
  })
- await page.waitForFunction(()=>Array.from(document.querySelectorAll('#agent-standalone-fixture figure')).every(item=>item.dataset.dtiInlineLayout==='center'))
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('#agent-standalone-fixture figure')).every(item=>item.hasAttribute('data-dti-agent-independent')))
  const standalone=await page.locator('#agent-standalone-fixture figure').evaluateAll(items=>items.map(item=>{
   const box=item.getBoundingClientRect(),image=item.querySelector('img').getBoundingClientRect()
-  return {wrap:item.dataset.dtiInlineWrap, centered:Math.abs(image.left+image.width/2-box.left-box.width/2)<1,
+  return {wrap:item.dataset.dtiInlineWrap, align:Math.abs(image.left-box.left)<1?'left':Math.abs(image.right-box.right)<1?'right':'center',
    width:item.style.getPropertyValue('--dti-inline-width')}
  }))
- assert.deepEqual(standalone,['70%','42%','48%'].map(width=>({wrap:undefined,centered:true,width})))
+ assert.deepEqual(standalone,[['left','70%'],['right','42%'],['left','48%']].map(([align,width])=>({wrap:undefined,align,width})))
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
+  row.id='agent-stage-fixture';row.className='dsh-tavern-assistant'
+  row.style.width='min(740px, 100%)'
+  const figure='<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="right" data-dti-plan-width="36" data-dti-plan-wrap="side"><button class="dsh-tavern-image-preview"><img src="/sample.png" alt="车站插图"></button></figure>'
+  const narration='<div class="fork-stage-markdown"><div class="dsh-tavern-colored-markdown"><p>'+('车站屋顶响着细密的雨声，灯光从斑驳的玻璃斜照进来。'.repeat(5))+'</p></div></div>'
+  const bubble='<div class="fork-stage-paragraph"><div class="fork-bubble"><span class="fork-bubble-avatar"><img src="/sample.png" alt="头像"></span><div>灯亮了。 <button>播放语音</button></div></div></div>'
+  row.innerHTML=figure+'<div class="fork-bubbles">'+narration+bubble+'</div>'+figure+'<div class="fork-bubbles">'+bubble+narration+'</div>'
+  document.body.append(row)
+ })
+ await page.waitForFunction(()=>document.querySelector('#agent-stage-fixture .fork-stage-markdown').dataset.dtiWrapProse==='side')
+ const stageLayout=await page.locator('#agent-stage-fixture').evaluate(row=>{
+  const [wrapped, standalone]=row.querySelectorAll('figure')
+  const group=wrapped.nextElementSibling
+  const text=group.querySelector('p').firstChild
+  const range=document.createRange()
+  range.setStart(text,0);range.setEnd(text,text.length)
+  const picture=wrapped.getBoundingClientRect()
+  const bubble=group.querySelector('.fork-bubble').getBoundingClientRect()
+  return {
+   narrationWraps:[...range.getClientRects()].some(line=>line.top<picture.bottom && line.right<picture.left),
+   bubbleFullWidth:Math.abs(bubble.width-row.getBoundingClientRect().width)<1,
+   bubbleClearsImage:bubble.top>=picture.bottom,
+   bubbleFirstFallsBack:!standalone.dataset.dtiInlineWrap && standalone.dataset.dtiInlineLayout==='right',
+  }
+ })
+ assert.deepEqual(stageLayout,{narrationWraps:true,bubbleFullWidth:true,bubbleClearsImage:true,bubbleFirstFallsBack:true})
  const agentFigure=page.locator('#width-fixture figure')
  const setAgentLayout=(align,width,wrap)=>agentFigure.evaluate((figure,layout)=>{
   Object.assign(figure.dataset,layout)
@@ -176,6 +203,10 @@ try{
  await page.waitForFunction(()=>document.querySelector('#width-fixture figure').dataset.dtiInlineLayout==='right')
  await page.locator('#agent-standalone-fixture').evaluate(element=>element.remove())
  await page.locator('#agent-auto-wrap-fixture').evaluate(element=>element.remove())
+ await page.locator('#agent-stage-fixture').evaluate(element=>element.remove())
+ assert.equal(await page.getByRole('switch',{name:'显示图注'}).isChecked(),false)
+ await page.getByRole('switch',{name:'显示图注'}).click()
+ await page.locator('#width-fixture figcaption').waitFor({state:'visible'})
  await page.getByRole('switch',{name:'显示图注'}).click()
  await page.locator('#width-fixture figcaption').waitFor({state:'hidden'})
  await page.getByRole('switch',{name:'显示图下操作'}).click()
