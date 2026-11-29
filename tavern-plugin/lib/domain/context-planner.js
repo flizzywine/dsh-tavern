@@ -44,7 +44,7 @@ export function createContextPlanner(options = {}) {
   const prompt = options.prompt
 
   function personaSection({ chat, card }) {
-    if (!chat.playerPersona || chat.mode === 'card') return []
+    if (!chat.playerPersona || chat.playerPersona.builtin || chat.mode === 'card') return []
     const name = str(chat.macroState?.userName) || '你'
     const description = playerPersonaDescription(chat, card.name)
     const text = [name + ' is the player.', description].filter(Boolean).join('\n')
@@ -181,7 +181,7 @@ export function createContextPlanner(options = {}) {
         includeName: true,
         includeDetails: true,
         includeStyleExample: director || input.scriptWindow === null || input.scriptWindow === undefined,
-        includePlayerIdentity: !input.chat.playerPersona,
+        includePlayerIdentity: !input.chat.playerPersona || input.chat.playerPersona.builtin,
         includePersona: true,
         includeInstructions: false,
         stableFirst: true

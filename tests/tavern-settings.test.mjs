@@ -114,12 +114,6 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
       }
       throw new Error('missing chat')
     },
-    setPlayerName: async (sid, userName) => {
-      const chat = chatsBySession.get(sid)
-      const name = String(userName || '').trim() || '你'
-      chat.macroState = { ...chat.macroState, userName: name }
-      return name
-    },
     readTavernSettings,
     updateTavernSettings,
     llm,
@@ -168,7 +162,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(defaultProfileId, 'previous-default')
   assert.equal(chatsBySession.get('s1').userProfileContextSnapshot, '[偏好正文]')
   const savedSettings = await readTavernSettings()
-  assert.equal(savedSettings.defaultPlaySettings.playerName, '旅人')
+  assert.equal(savedSettings.defaultPlaySettings.playerName, '你')
   assert.equal(Object.hasOwn(savedSettings.defaultPlaySettings.backgroundTasks, 'posture'), false)
   assert.equal(savedSettings.defaultPlaySettings.backgroundTasks.styleReference, undefined)
   assert.equal(savedSettings.defaultPlaySettings.backgroundTasks.foregroundCandidates, true)
@@ -188,7 +182,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(restoreRes.restored, true)
   assert.deepEqual(restoreRes.warnings, [])
   const restored = chatsBySession.get('s2')
-  assert.equal(restored.macroState.userName, '旅人')
+  assert.equal(restored.macroState.userName, '你')
   assert.equal(restored.runtimePresetPath, 'presets/reborn.json')
   assert.equal(restored.userProfileEnabled, false)
   assert.equal(restored.userProfileId, 'default')
@@ -237,7 +231,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
     present: async chat => chat
   })
   await init.start({ cardPath: 'cards/a.json', mode: 'story' })
-  assert.equal(publishedChat.macroState.userName, '旅人')
+  assert.equal(publishedChat.macroState.userName, '你')
   assert.equal(publishedChat.runtimePresetPath, 'presets/reborn.json')
   assert.deepEqual(publishedChat.backgroundModelSelection, { provider: 'reapi', model: 'deepseek/deepseek-v4.1', reasoningEffort: 'high' })
   assert.equal(Object.hasOwn(publishedChat.backgroundTasks, 'posture'), false)

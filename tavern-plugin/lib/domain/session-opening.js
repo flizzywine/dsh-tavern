@@ -270,7 +270,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     const name = persona === null && userName === undefined ? chat.macroState?.userName || '你' : String(userName ?? '').trim().slice(0, 80) || '你'
     const playerPersona = persona === undefined ? chat.playerPersona : persona
     const personaChanged = (playerPersona?.description || '') !== (chat.playerPersona?.description || '') ||
-      Boolean(playerPersona) !== Boolean(chat.playerPersona)
+      Boolean(playerPersona) !== Boolean(chat.playerPersona) || Boolean(playerPersona?.builtin) !== Boolean(chat.playerPersona?.builtin)
     const opening = chat.messages[0]
     const previousName = String(chat.macroState?.userName ?? '') || '你'
     const nameChanged = name !== previousName

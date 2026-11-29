@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
+import { BUILTIN_PLAYER_PERSONA } from '../tavern-plugin/lib/domain/player-personas.js'
 
 async function until(check) { for (let i = 0; i < 100 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 50)); assert.ok(check()) }
 // the 前台工具 section's ⋯ menu, its fold, and the 模板 menu of the page head.
@@ -8,34 +9,47 @@ async function toolMenu(page, item) { await page.getByRole('button', { name: '�
 const openTools = page => page.locator('.ap-section-toggle', { hasText: '前台工具' }).click()
 async function templateMenu(page, item) { await page.getByRole('button', { name: '模板', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click() }
 
-test('本局从玩家称呼切换人设，或选择自定义称呼', async t => {
+test('本局选择内置空白人设，新增称呼跳转到人设管理的新建页', async t => {
   const cardPath = 'cards/player-persona.json'
-  const scout = { id: 'scout', name: '巡林人', description: '护送商队穿越森林。' }
   const poet = { id: 'poet', name: '诗人', description: '熟悉本地传说。' }
-  const library = { items: [scout, poet], defaultId: scout.id, cardDefaults: {} }
+  const library = { items: [BUILTIN_PLAYER_PERSONA, poet], defaultId: BUILTIN_PLAYER_PERSONA.id, cardDefaults: {} }
   const { page, calls } = await openTavernSettings(t, { sessionId: 'game', respond(method, args) {
     if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
-    if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName: scout.name, playerPersona: scout, card: { path: cardPath } } }
+    if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName: '你', card: { path: cardPath } } }
     if (method === 'getPlayerPersonas') return { playerPersonas: library }
     if (method === 'getConversationBackgroundConfig') return { backgroundTasks: {}, modelCatalog: [] }
     if (method === 'listGamePlugins') return { plugins: { settings: [] } }
     if (method === 'getConversationWritingSkills') return { skills: [] }
-    if (method === 'setPlayerPersona') return args.id ? { playerName: poet.name, playerPersona: poet } : { playerName: args.userName, playerPersona: null }
+    if (method === 'listCards') return { cards: [] }
+    if (method === 'setPlayerPersona') {
+      const persona = library.items.find(item => item.id === args.id)
+      return { playerName: persona.name, playerPersona: persona }
+    }
+    if (method === 'managePlayerPersona') {
+      library.items.push({ id: 'name-only', name: args.name, description: args.description })
+      return { playerPersonas: library }
+    }
   } })
-  await page.getByRole('button', { name: '玩家称呼：巡林人' }).click()
+  await page.getByRole('button', { name: '玩家称呼：你' }).click()
   await page.getByRole('menuitemradio', { name: '诗人' }).click()
   await page.getByRole('button', { name: '玩家称呼：诗人' }).waitFor()
   await page.getByText('查看本局设定描述', { exact: true }).click()
   await page.getByText(poet.description, { exact: true }).waitFor()
   await page.getByRole('button', { name: '玩家称呼：诗人' }).click()
-  await page.getByRole('menuitemradio', { name: '自定义称呼…' }).click()
-  const dialog = page.getByRole('dialog', { name: '自定义玩家称呼' })
-  await dialog.getByRole('textbox').fill('旅人')
-  await dialog.getByRole('button', { name: '确认' }).click()
-  await page.getByRole('button', { name: '玩家称呼：旅人' }).waitFor()
+  await page.getByRole('menuitemradio', { name: '你', exact: true }).click()
+  await page.getByRole('button', { name: '玩家称呼：你' }).waitFor()
   await page.getByText('查看本局设定描述', { exact: true }).waitFor({ state: 'hidden' })
-  assert.deepEqual(calls.filter(call => call.method === 'setPlayerPersona').map(({ args }) => [args.id, args.userName]), [[poet.id, undefined], ['', '旅人']])
+  await page.getByRole('button', { name: '玩家称呼：你' }).click()
+  await page.getByRole('menuitemradio', { name: '新建人设…' }).click()
+  const editor = page.getByRole('region', { name: '人设管理', exact: true })
+  await editor.getByRole('heading', { name: '新建玩家设定' }).waitFor()
+  assert.equal(await editor.getByLabel('名称', { exact: true }).inputValue(), '')
+  assert.deepEqual(calls.filter(call => call.method === 'setPlayerPersona').map(({ args }) => args.id), [poet.id, BUILTIN_PLAYER_PERSONA.id])
   assert.ok(!calls.some(call => call.method === 'managePlayerPersona'))
+  await editor.getByLabel('名称', { exact: true }).fill('旅人')
+  await editor.getByRole('button', { name: '保存设定' }).click()
+  await editor.getByRole('heading', { name: '旅人' }).waitFor()
+  assert.deepEqual(library.items.at(-1), { id: 'name-only', name: '旅人', description: '' })
 })
 
 test('普通卡和舞台卡都能从本局设置进入舞台设置', async t => {
@@ -52,7 +66,7 @@ test('普通卡和舞台卡都能从本局设置进入舞台设置', async t => 
         if (method === 'listGamePlugins') return { plugins: { settings: [] } }
         if (method === 'getConversationWritingSkills') return { skills: [] }
       } })
-      await page.waitForFunction(name => document.querySelector('[aria-label="玩家称呼"]')?.value === name, name)
+      await page.getByRole('button', { name: '玩家称呼：' + name }).waitFor()
       await page.getByRole('button', { name: '舞台', exact: true }).waitFor()
       await page.getByRole('button', { name: '打开舞台设置', exact: true }).waitFor()
       await page.getByText(status, { exact: true }).waitFor()
@@ -83,6 +97,7 @@ test('会话没有舞台状态时，可以从本局设置按需打开舞台设�
 
 test('注册的本局设置保存玩家称呼、预设、后台模型与前台工具，失败时保留已保存模型', async t => {
   let playerName = '你', preset = null, model = null, disabledTools = [], fail = false, candidateTabs = true
+  const traveler = { id: 'traveler', name: '旅人', description: '' }
   let candidateTools = ['candidate_submit_choices', 'plugin_extra_lookup']
   const { page, calls } = await openTavernSettings(t, { sessionId: 'game', respond(method, args) {
     if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
@@ -91,7 +106,8 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
     if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
     if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
     if (method === 'getConversationWritingSkills') return { skills: [] }
-    if (method === 'setPlayerName') { playerName = args.userName; return { playerName } }
+    if (method === 'getPlayerPersonas') return { playerPersonas: { items: [BUILTIN_PLAYER_PERSONA, traveler], defaultId: BUILTIN_PLAYER_PERSONA.id } }
+    if (method === 'setPlayerPersona') { playerName = traveler.name; return { playerName, playerPersona: traveler } }
     if (method === 'applyConversationPreset') { preset = { id: args.path, name: '测试预设' }; return {} }
     if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [{ id: 'high', name: 'High' }] } }
     if (method === 'setConversationBackgroundConfig' && fail) throw Error('保存失败测试')
@@ -119,20 +135,20 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
       }
     }
   } })
-  const name = page.getByLabel('玩家称呼', { exact: true })
-  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '你')
+  const name = page.getByRole('button', { name: '玩家称呼：你', exact: true })
+  await name.waitFor()
   assert.equal(await page.getByText('长期偏好', { exact: true }).count(), 0)
   assert.ok(!calls.some(({ method }) => method === 'getUserPreferenceProfile'))
   for (const [label, text] of [
-    ['玩家称呼', '留空时使用「你」'],
+    ['玩家称呼', '从人设中选择称呼和描述'],
     ['预设', '提示词和正则'],
     ['候选项数量', '4 条行动和 1 条场景切换'],
   ]) {
     await page.getByRole('button', { name: label + '说明', exact: true }).hover()
     await page.locator('.fork-help-tip-body').filter({ hasText: text }).waitFor({ state: 'visible' })
   }
-  await name.fill('旅人')
-  await name.press('Tab')
+  await name.click()
+  await page.getByRole('menuitemradio', { name: '旅人', exact: true }).click()
   await until(() => playerName === '旅人')
   await page.getByRole('status').filter({ hasText: '已保存' }).waitFor()
   const presetField = page.getByRole('button', { name: /^本局预设：/ })
@@ -194,7 +210,7 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
   await page.getByRole('alert').filter({ hasText: '保存失败测试' }).waitFor()
   assert.match(await modelField.innerText(), /测试模型/)
   assert.deepEqual(model, { provider: 'p', model: 'm', reasoningEffort: 'high' })
-  for (const call of calls.filter(call => ['setPlayerName', 'applyConversationPreset', 'setConversationBackgroundConfig'].includes(call.method))) {
+  for (const call of calls.filter(call => ['setPlayerPersona', 'applyConversationPreset', 'setConversationBackgroundConfig'].includes(call.method))) {
     assert.equal(call.args.sessionId, 'game')
   }
 })
@@ -220,7 +236,6 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
       if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
       if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
       if (method === 'getConversationWritingSkills') return { skills: [] }
-      if (method === 'setPlayerName') { state = { ...state, playerName: args.userName }; return { playerName: state.playerName } }
       if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [{ id: 'high', name: 'High' }] } }
       if (method === 'getConversationBackgroundConfig' || method === 'setConversationBackgroundConfig') {
         if (method === 'setConversationBackgroundConfig') {
@@ -248,7 +263,7 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
       if (method === 'restoreConversationSettingsFromDefaultTemplate') {
         if (failRestore) throw new Error('正在生成中，无法恢复')
         state = {
-          playerName: '默认旅人',
+          playerName: state.playerName,
           preset: null,
           model: null,
           backgroundTasks: { variables: true, posture: true },
@@ -262,20 +277,18 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
 
   await page.getByRole('button', { name: '模板', exact: true }).waitFor()
 
-  // Type a new player name without pressing Tab first, then click Save Default Template directly
-  const nameInput = page.getByLabel('玩家称呼', { exact: true })
-  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '阿良')
-  await nameInput.fill('云游者')
+  const player = page.getByRole('button', { name: '玩家称呼：阿良', exact: true })
+  await player.waitFor()
   await templateMenu(page, '保存目前设置为默认模板')
   await page.getByRole('status').filter({ hasText: '已保存目前设置为默认模板' }).waitFor()
-  assert.equal(savedTemplate.playerName, '云游者')
+  assert.equal(savedTemplate.playerName, '阿良')
   assert.equal(calls.find(c => c.method === 'saveConversationSettingsAsDefaultTemplate').args.sessionId, 'game')
 
   // Failure path shows alert without wiping current controls
   failRestore = true
   await templateMenu(page, '恢复默认模板')
   await page.getByRole('alert').filter({ hasText: '正在生成中，无法恢复' }).waitFor()
-  assert.equal(await nameInput.inputValue(), '云游者')
+  await player.waitFor()
 
   // Success path restores default template and refreshes all child panels
   failRestore = false
@@ -296,7 +309,7 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
   await webTool.waitFor({ state: 'detached' })
   await templateMenu(page, '恢复默认模板')
   await page.getByRole('status').filter({ hasText: '已恢复默认模板' }).waitFor()
-  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '默认旅人')
+  await player.waitFor()
   await page.getByRole('button', { name: /^本局预设：.*不使用酒馆预设/ }).waitFor()
   await page.getByRole('button', { name: /^本局后台模型：.*跟随前台/ }).waitFor()
   await webTool.waitFor()

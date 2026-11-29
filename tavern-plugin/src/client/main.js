@@ -1684,7 +1684,8 @@ function clipReplayCore() {
 			// 系统提示词与长期偏好在「预设」标签页（preset-hub.js）。
 
 			presetLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
-			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: "人设管理", order: 5, single: true, component: PlayerPersonaTab }), "dsh-tavern: player personas tab");
+			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: "人设管理", order: 5, single: true,
+				component: props => React.createElement(PlayerPersonaTab, { ...props, clearNavigation: () => ctx.betterSidebar.updateTab(props.tab.id, { meta: null }, props.scope.sessionId) }) }), "dsh-tavern: player personas tab");
 			resourcesLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
             ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:guide-library", title: "Guide 库", order: 9, single: true, component: GuideLibraryTab }), "dsh-tavern: guide library");
 			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:skills", title: "Skill 库", order: 8, single: true, component: props => React.createElement(TavernSkillsTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: Skill library");

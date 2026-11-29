@@ -51372,7 +51372,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 				if (file.size > 24 * 1024 * 1024) throw new Error("聊天文件最大支持 24 MiB");
 				return await file.text();
 			}
-			// 多份记录共用这张人物卡与同一个玩家称呼，预览合并成一次确认。
+			// 多份记录共用这张人物卡，各自沿用原有称呼，预览合并成一次确认。
 			async function loadChatImportPreview(card, sources) {
 				setBusy(true); setError(""); setImportProgress("");
 				try {
@@ -52173,7 +52173,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 						? h("p", null, "文件：" + chatImport.entries[0].fileName)
 						: h("p", null, "共 " + chatImport.entries.length + " 份记录，各自成为独立对话：" + chatImport.entries.map(function (entry) { return entry.fileName + "（" + entry.preview.count + " 条）"; }).join("、")),
 					h("p", null, "共 " + chatImport.preview.count + " 条消息"),
-					h("label", null, "玩家称呼", h("input", { value: chatImport.userName, maxLength: 80, disabled: busy, placeholder: chatImport.entries.length > 1 ? "沿用各份记录里的称呼" : undefined, onChange: function (event) { setChatImport(Object.assign({}, chatImport, { userName: event.target.value })); } })),
+					h("p", null, chatImport.userName ? "玩家称呼 · " + chatImport.userName : "沿用聊天记录里的玩家称呼"),
 					chatImport.preview.lastMessage ? h(React.Fragment, null, h("p", null, "最后一条消息："), h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, chatImport.preview.lastMessage)) : null,
 					h("p", null, chatImport.entries.length === 1 ? "将创建独立对话，使用这张人物卡及其关联世界书。" : "每份记录各创建一个独立对话，都使用这张人物卡及其关联世界书；导入后不会自动打开，请在左侧列表中选择。"),
 					chatImport.preview.warnings.map(function (warning, index) { return h("p", { key: index }, warning); }),
@@ -53645,8 +53645,6 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
                 const loading = !data && !message;
                 return h("div", { className: "dsh-tavern-settings-section dsh-tavern-global-defaults", "aria-busy": loading || undefined },
                     h("section", { className: "dsh-local-section" }, h("h3", null, "基本信息"),
-                        h(TavernSettingRow, { title: "默认玩家称呼", help: "新游戏未选用玩家设定时使用此称呼。" },
-                            h(InlineField, { kind: "text", label: "默认玩家称呼", hideLabel: true, disabled, maxLength: 80, value: data?.playerName || "", placeholder: "你", onCommit: value => save({ playerName: value }) })),
                         menu("状态栏位置（所有对局）", data?.statusBarPlacement || "sidebar", [{ value: "sidebar", label: "侧边栏" }, { value: "body", label: "正文下方" }], value => save({ statusBarPlacement: value })),
                         menu("默认预设", data?.preset || "", [{ value: "", label: "不使用酒馆预设" }].concat((data?.presets || []).filter(item => item.valid && item.recognized).map(item => ({ value: item.path, label: item.title }))),
                             value => save(null, "selectPreset", { path: value }))),
@@ -54603,7 +54601,7 @@ function PlayerPersonaBindings({ persona, library, busy, change, confirm }) {
                 disabled: busy, onOpen: () => {}, onPick: bind }));
 }
 
-function PlayerPersonaTab() {
+function PlayerPersonaTab(props) {
     const h = React.createElement;
     const confirm = useTavernConfirm();
     const [library, setLibrary] = React.useState(null);
@@ -54613,6 +54611,7 @@ function PlayerPersonaTab() {
     const [notice, setNotice] = React.useState("");
     const [error, setError] = React.useState("");
     const [attempt, setAttempt] = React.useState(0);
+    const createRequested = props.tab?.meta?.createPersona === true;
     React.useEffect(() => {
         let pending = true;
         const refresh = event => { pending = false; setLibrary(event.detail); };
@@ -54622,6 +54621,12 @@ function PlayerPersonaTab() {
         }, err => { if (pending) setError(String(err.message || err)); });
         return () => { pending = false; window.removeEventListener("dsh-tavern-player-personas", refresh); };
     }, [attempt]);
+    React.useEffect(() => {
+        if (!createRequested) return;
+        setDraft(current => current && !current.id ? current : { name: "", description: "" });
+        setNotice("");
+        props.clearNavigation();
+    }, [createRequested]);
     async function change(action, values) {
         setBusy(true); setNotice(""); setError("");
         try {
@@ -54635,6 +54640,7 @@ function PlayerPersonaTab() {
         finally { setBusy(false); }
     }
     const saved = library?.items.find(item => item.id === draft?.id);
+    const builtin = saved?.builtin === true;
     const dirty = draft && (!saved || draft.name !== saved.name || draft.description !== saved.description);
     function edit(next) {
         setDraft(next); setNotice(""); setError("");
@@ -54655,16 +54661,16 @@ function PlayerPersonaTab() {
         h("div", { className: "ap-ui dsh-wbd-detail dsh-tavern-player-personas" },
             h(packUi.SubpageHead, { parent: "人设管理", title: saved?.name || "新建玩家设定", onBack: back }),
             feedback,
-            h("form", { className: "dsh-tavern-player-persona-form", onSubmit: event => { event.preventDefault(); if (!busy && dirty && draft.name.trim()) void change("save", draft); } },
-                h("label", null, "名称", h("input", { className: "fork-textarea", value: draft.name, maxLength: 80, required: true, disabled: busy,
+            h("form", { className: "dsh-tavern-player-persona-form", onSubmit: event => { event.preventDefault(); if (library && !busy && !builtin && dirty && draft.name.trim()) void change("save", draft); } },
+                h("label", null, "名称", h("input", { className: "fork-textarea", value: draft.name, maxLength: 80, required: true, disabled: busy, readOnly: builtin, autoFocus: !draft.id,
                     onChange: event => setDraft({ ...draft, name: event.target.value }) })),
-                h("label", null, "设定描述", h(TextArea, { value: draft.description, maxLength: 16000, rows: 4, disabled: busy,
-                    placeholder: "例如：{{user}} 是一名旅行医师，曾在 {{char}} 的家乡行医。", onChange: description => setDraft({ ...draft, description }) })),
-                h("div", { className: "dsh-tavern-player-persona-actions" },
-                    h("button", { type: "submit", className: "dsh-tavern-btn primary", disabled: busy || !dirty || !draft.name.trim() }, "保存设定"),
-                    saved ? h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: remove }, "删除设定") : null)),
+                h("label", null, "设定描述", h(TextArea, { value: draft.description, maxLength: 16000, rows: 4, disabled: busy, readOnly: builtin,
+                    placeholder: builtin ? undefined : "例如：{{user}} 是一名旅行医师，曾在 {{char}} 的家乡行医。", onChange: description => setDraft({ ...draft, description }) })),
+                !builtin ? h("div", { className: "dsh-tavern-player-persona-actions" },
+                    h("button", { type: "submit", className: "dsh-tavern-btn primary", disabled: !library || busy || !dirty || !draft.name.trim() }, "保存设定"),
+                    saved ? h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: remove }, "删除设定") : null) : null),
             saved ? h(packUi.StageSection, { title: "全局", foldKey: "player-personas:global" },
-                h(packUi.SwitchRow, { icon: "globe", label: "设为全局默认", checked: library.defaultId === saved.id, disabled: busy,
+                h(packUi.SwitchRow, { icon: "globe", label: "设为全局默认", checked: library.defaultId === saved.id, disabled: busy || builtin && library.defaultId === saved.id,
                     help: "人物卡没有单独绑定时，新对局使用这套人设。全局默认只能选一套。",
                     onChange: value => change("default", { id: value ? saved.id : "" }) })) : null,
             saved ? h(PlayerPersonaBindings, { persona: saved, library, busy, change, confirm }) : null));
@@ -65818,7 +65824,7 @@ function createConversationSettingsModule({
     const problemLine = (text, retry) => text ? h("div", { role: "alert", className: "dsh-session-problem" }, h(packUi.HintLine, { text, action: retry ? "重试" : undefined, onAction: retry })) : null;
 
     // ---------- 玩法 ----------
-    function SessionPlayerSettings({ sessionId }) {
+    function SessionPlayerSettings({ sessionId, onCreatePersona }) {
         const [player, setPlayer] = React.useState(null), [error, setError] = React.useState("");
         const [library, setLibrary] = React.useState(null), [libraryError, setLibraryError] = React.useState("");
         const [busy, setBusy] = React.useState(false);
@@ -65833,11 +65839,11 @@ function createConversationSettingsModule({
             window.addEventListener("dsh-tavern-player-personas", refresh);
             return () => { active = false; window.removeEventListener("dsh-tavern-player-personas", refresh); };
         }, [sessionId]);
-        async function save(method, args) {
+        async function save(id) {
             setBusy(true);
             setError("");
             try {
-                const result = await trackTavernSettingsWrite(sessionId, rpc(method, args, sessionId));
+                const result = await trackTavernSettingsWrite(sessionId, rpc("setPlayerPersona", { id }, sessionId));
                 setPlayer(current => ({ ...current, ...result }));
                 invalidateView(sessionId);
                 notifyTavernDataChanged(["sessions"], "play-controls");
@@ -65849,24 +65855,18 @@ function createConversationSettingsModule({
         const latest = entries.find(item => item.id === persona?.id);
         const updated = latest && (persona.name !== latest.name || persona.description !== latest.description);
         const name = player?.playerName || "";
-        const options = entries.map(item => ({ value: item.id, label: item.id === persona?.id ? name : item.name }));
-        const customChoice = "custom-name";
-        async function choose(id) {
-            if (id === customChoice) {
-                const userName = await askTavernText({ title: "自定义玩家称呼", initialValue: name, placeholder: "你", maxLength: 80, allowEmpty: true });
-                if (userName !== null) await save("setPlayerPersona", { id: "", userName });
-            } else if (id !== persona?.id) await save("setPlayerPersona", { id });
-        }
+        const builtin = entries.find(item => item.builtin);
+        const selected = latest && name === persona.name ? latest.id : !persona && name === builtin?.name ? builtin.id : "";
+        const savedChoice = "saved-player-name", createChoice = "create-player-persona";
+        const options = entries.map(item => ({ value: item.id, label: item.id === selected ? name : item.name }));
+        if (name && !selected) options.unshift({ value: savedChoice, label: name, disabled: true });
+        options.push({ value: createChoice, label: "新建人设…" });
         return h(React.Fragment, null,
-            (entries.length || persona) ? h(InlineField, { kind: "menu", label: "玩家称呼", value: persona?.id || "", placeholder: name || "正在读取…",
-                options: [...(!latest && persona ? [{ value: persona.id, label: name + "（存档设定）" }] : []), ...options,
-                    { value: customChoice, label: "自定义称呼…" }],
-                help: help("玩家称呼", "选中称呼时会把相应人设应用到本局。自定义称呼只保存名字。可在右侧栏的「人设管理」中编辑可选人设。"),
-                disabled: busy || !player, onCommit: choose,
-                trail: updated ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => save("setPlayerPersona", { id: persona.id }) }, "应用更新") : null }) :
-                h(InlineField, { kind: "text", label: "玩家称呼", value: name, placeholder: player === null ? "正在读取…" : "你", maxLength: 80,
-                    help: help("玩家称呼", "设置本局故事中使用的玩家称呼。留空时使用「你」。"),
-                    disabled: busy || !player, onCommit: value => value !== name && save("setPlayerName", { userName: value }) }),
+            h(InlineField, { kind: "menu", label: "玩家称呼", value: selected || savedChoice, placeholder: "正在读取…", options,
+                help: help("玩家称呼", "从人设中选择称呼和描述。需要新称呼时，可以新建一套描述留空的人设。"),
+                disabled: busy || !player || !library,
+                onCommit: id => id === createChoice ? onCreatePersona(sessionId) : save(id),
+                trail: updated ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => save(persona.id) }, "应用更新") : null }),
             persona?.description ? h("details", { className: "dsh-tavern-player-persona-description" }, h("summary", null, "查看本局设定描述"),
                 h("div", { className: "dsh-tavern-user-profile-text" }, persona.description)) : null,
             problemLine(error || libraryError));
@@ -66186,13 +66186,13 @@ function createConversationSettingsModule({
     }
 
     // The sections that share the background config: keyed by the page so 恢复默认模板 reads them again.
-    function SessionConfigSections({ sessionId }) {
+    function SessionConfigSections({ sessionId, onCreatePersona }) {
         const config = useSessionConfig(sessionId);
         const stage = useLiveTavernView(sessionId, undefined, [["stage"]])?.view?.stage;
         return h(React.Fragment, null,
             h(packUi.StageSection, { title: "玩法", foldKey: FOLD("玩法") },
                 rows(
-                    h(SessionPlayerSettings, { sessionId }),
+                    h(SessionPlayerSettings, { sessionId, onCreatePersona }),
                     h(SessionPreset, { sessionId }),
                     h(SessionCandidateCount, { sessionId, config }))),
             h(SessionStageSection, { sessionId, config, stage }),
@@ -66262,7 +66262,7 @@ function createConversationSettingsModule({
                 template),
             templateError ? problemLine("操作失败：" + templateError)
                 : templateNotice ? h("p", { role: "status", className: "ap-notice dsh-session-notice" }, templateNotice) : null,
-            h(SessionConfigSections, { key: scopeKey, sessionId: owner })));
+            h(SessionConfigSections, { key: scopeKey, sessionId: owner, onCreatePersona: props.onCreatePersona })));
     }
 
     function TavernConversationSettingsAction(props) {
@@ -70827,7 +70827,8 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 			const executeSlash = createTavernFrameSlashExecutor(ctx);
             ctx.effect(() => registerTab(ctx.betterSidebar, {
                 id: "dsh-tavern:conversation-settings", title: "本局设置", order: 8, single: true,
-                component: props => React.createElement(TavernConversationSettingsTab, { sessionId: props.scope.sessionId, sessions: ctx.sessions })
+                component: props => React.createElement(TavernConversationSettingsTab, { sessionId: props.scope.sessionId, sessions: ctx.sessions,
+                    onCreatePersona: sessionId => openTavernSidebarTab(ctx, { type: "dsh-tavern:player-personas", meta: { createPersona: true } }, { sessionId }) })
             }), "dsh-tavern: conversation settings tab");
             // Replace shipped host chrome that is noise in the Tavern profile.
             // Same id + lower priority shadows the host entry (lowest renders).
@@ -75198,7 +75199,8 @@ function clipReplayCore() {
 			// 系统提示词与长期偏好在「预设」标签页（preset-hub.js）。
 
 			presetLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
-			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: "人设管理", order: 5, single: true, component: PlayerPersonaTab }), "dsh-tavern: player personas tab");
+			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: "人设管理", order: 5, single: true,
+				component: props => React.createElement(PlayerPersonaTab, { ...props, clearNavigation: () => ctx.betterSidebar.updateTab(props.tab.id, { meta: null }, props.scope.sessionId) }) }), "dsh-tavern: player personas tab");
 			resourcesLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
             ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:guide-library", title: "Guide 库", order: 9, single: true, component: GuideLibraryTab }), "dsh-tavern: guide library");
 			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:skills", title: "Skill 库", order: 8, single: true, component: props => React.createElement(TavernSkillsTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: Skill library");

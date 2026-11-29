@@ -1,4 +1,5 @@
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
+import { BUILTIN_PLAYER_PERSONA } from '../tavern-plugin/lib/domain/player-personas.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
@@ -242,12 +243,12 @@ test('player persona is sent once, and switching or clearing it replaces the nat
   await h.continueWithAgent()
   assert.match(h.requests[1].system, /药师 带着绝密信件。/)
   assert.doesNotMatch(h.requests[1].system, /曾救过/)
-  await h.open().setPlayerPersona(chat.sessionId, null, '自定义旅人')
+  await h.open().setPlayerPersona(chat.sessionId, BUILTIN_PLAYER_PERSONA)
   await h.continueInPlace()
   assert.doesNotMatch(h.requests[2].system, /player_persona|绝密信件/)
   const saved = await h.persistence.read(chat.id)
-  assert.equal(saved.playerPersona, undefined)
-  assert.equal(saved.macroState.userName, '自定义旅人')
+  assert.deepEqual(saved.playerPersona, BUILTIN_PLAYER_PERSONA)
+  assert.equal(saved.macroState.userName, '你')
 })
 
 test('first native reply uses the prepared static worldbook in the actual system prompt', native, async t => {

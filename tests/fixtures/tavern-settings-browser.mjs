@@ -36,7 +36,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       else if (method === 'getSpineRuntimeStatus') result = { installed: false, runtime: '', importSupported: true }
       else if (method === 'getWebSearchStatus') result = { provider: 'tavern-search', attempts: [] }
       else if (method === 'listPresets') result = { presets: [], activePresetPath: '' }
-      else if (method === 'getPlayerPersonas') result = { playerPersonas: { items: [], defaultId: '', cardDefaults: {} } }
+      else if (method === 'getPlayerPersonas') result = { playerPersonas: { items: [{ id: 'builtin:you', name: '你', description: '', builtin: true }], defaultId: 'builtin:you', cardDefaults: {} } }
       else if (method === 'getUserPreferenceProfile') result = { userProfile: { profiles: [], defaultProfileId: '' } }
       else if (method === 'getCandidatePreferences') result = { candidateDismissMode: 'after-fill' }
       else if (method === 'confirmSessionPatch') result = {}
@@ -64,7 +64,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
   await page.addScriptTag({ content: source })
   const section = provided || sidebarStart ? '' : pageSection || (sessionId ? 'dsh-tavern: conversation settings tab' : 'dsh-tavern: settings section')
   await page.evaluate(async ({ section, provided, sessionId, stageClient, sidebarStart, displayPreferences, renderPropsCode }) => {
-    let Settings
+    let Settings, currentTab
     // stageClient: the core's stage client hold and loader run, and the loader's ctx.plugin applies the stage plugin
     // with the core's tavernStageFrontend.
     const services = {}, stageEffects = ['dsh-tavern: stage client hold', 'dsh-tavern: stage client loader']
@@ -92,9 +92,17 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
         registerTab(spec) {
           tabs.set(spec.id, spec)
           registryListeners.forEach(listener => listener())
-          if (!sidebarStart) Settings = () => modules.react.createElement(spec.component, { scope: { sessionId } })
+          if (!sidebarStart && spec.id !== 'dsh-tavern:player-personas') Settings = () => modules.react.createElement(spec.component, { scope: { sessionId } })
         },
-        openTab({ type }, scope) { render(tabs.get(type).component, { scope }) }
+        openTab({ type, meta }, scope) {
+          currentTab = { id: type, meta, scope }
+          render(tabs.get(type).component, { scope, tab: currentTab })
+        },
+        updateTab(id, patch) {
+          if (currentTab?.id !== id) return
+          currentTab = { ...currentTab, ...patch }
+          render(tabs.get(id).component, { scope: currentTab.scope, tab: currentTab })
+        }
       },
       tavernSessionSignals: { subscribe(id, kind, listener) {
         const key = id + ':' + kind
@@ -102,7 +110,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
         return () => testSignals.removeEventListener(key, listener)
       } },
       effect(run, label) { if (label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
-        (displayPreferences && label === 'dsh-tavern: global display preferences')) return run() },
+      (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run() },
       slots: { inject(name, run) { window.__tavernTestSlots.push(name); return run() }, register(_spec, Component) { Settings = Component } }
     }
     window.client.apply(host)
@@ -113,7 +121,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     const renderProps = renderPropsCode ? new Function('modules', 'return ' + renderPropsCode)(modules) : {};
     const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
     const render = (Component, props) => root.render(modules.react.createElement(Component, props))
-    const useTabInfo = () => ({ tab: { actions: { openTab: id => render(tabs.get(id).component, { scope: {} }) } } })
+    const useTabInfo = () => ({ tab: { actions: { openTab: type => host.betterSidebar.openTab({ type }, {}) } } })
     render(Settings, { renderSlot: () => null, useTabInfo, ...renderProps })
   }, { section, provided, sessionId, stageClient, sidebarStart, displayPreferences, renderPropsCode })
   t.after(() => { if (errors.length) throw Error(errors.join('\n')) })

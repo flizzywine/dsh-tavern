@@ -977,7 +977,7 @@
 				if (file.size > 24 * 1024 * 1024) throw new Error("聊天文件最大支持 24 MiB");
 				return await file.text();
 			}
-			// 多份记录共用这张人物卡与同一个玩家称呼，预览合并成一次确认。
+			// 多份记录共用这张人物卡，各自沿用原有称呼，预览合并成一次确认。
 			async function loadChatImportPreview(card, sources) {
 				setBusy(true); setError(""); setImportProgress("");
 				try {
@@ -1778,7 +1778,7 @@
 						? h("p", null, "文件：" + chatImport.entries[0].fileName)
 						: h("p", null, "共 " + chatImport.entries.length + " 份记录，各自成为独立对话：" + chatImport.entries.map(function (entry) { return entry.fileName + "（" + entry.preview.count + " 条）"; }).join("、")),
 					h("p", null, "共 " + chatImport.preview.count + " 条消息"),
-					h("label", null, "玩家称呼", h("input", { value: chatImport.userName, maxLength: 80, disabled: busy, placeholder: chatImport.entries.length > 1 ? "沿用各份记录里的称呼" : undefined, onChange: function (event) { setChatImport(Object.assign({}, chatImport, { userName: event.target.value })); } })),
+					h("p", null, chatImport.userName ? "玩家称呼 · " + chatImport.userName : "沿用聊天记录里的玩家称呼"),
 					chatImport.preview.lastMessage ? h(React.Fragment, null, h("p", null, "最后一条消息："), h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, chatImport.preview.lastMessage)) : null,
 					h("p", null, chatImport.entries.length === 1 ? "将创建独立对话，使用这张人物卡及其关联世界书。" : "每份记录各创建一个独立对话，都使用这张人物卡及其关联世界书；导入后不会自动打开，请在左侧列表中选择。"),
 					chatImport.preview.warnings.map(function (warning, index) { return h("p", { key: index }, warning); }),

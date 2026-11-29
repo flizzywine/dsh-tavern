@@ -63,7 +63,7 @@ function createConversationSettingsModule({
     const problemLine = (text, retry) => text ? h("div", { role: "alert", className: "dsh-session-problem" }, h(packUi.HintLine, { text, action: retry ? "重试" : undefined, onAction: retry })) : null;
 
     // ---------- 玩法 ----------
-    function SessionPlayerSettings({ sessionId }) {
+    function SessionPlayerSettings({ sessionId, onCreatePersona }) {
         const [player, setPlayer] = React.useState(null), [error, setError] = React.useState("");
         const [library, setLibrary] = React.useState(null), [libraryError, setLibraryError] = React.useState("");
         const [busy, setBusy] = React.useState(false);
@@ -78,11 +78,11 @@ function createConversationSettingsModule({
             window.addEventListener("dsh-tavern-player-personas", refresh);
             return () => { active = false; window.removeEventListener("dsh-tavern-player-personas", refresh); };
         }, [sessionId]);
-        async function save(method, args) {
+        async function save(id) {
             setBusy(true);
             setError("");
             try {
-                const result = await trackTavernSettingsWrite(sessionId, rpc(method, args, sessionId));
+                const result = await trackTavernSettingsWrite(sessionId, rpc("setPlayerPersona", { id }, sessionId));
                 setPlayer(current => ({ ...current, ...result }));
                 invalidateView(sessionId);
                 notifyTavernDataChanged(["sessions"], "play-controls");
@@ -94,24 +94,18 @@ function createConversationSettingsModule({
         const latest = entries.find(item => item.id === persona?.id);
         const updated = latest && (persona.name !== latest.name || persona.description !== latest.description);
         const name = player?.playerName || "";
-        const options = entries.map(item => ({ value: item.id, label: item.id === persona?.id ? name : item.name }));
-        const customChoice = "custom-name";
-        async function choose(id) {
-            if (id === customChoice) {
-                const userName = await askTavernText({ title: "自定义玩家称呼", initialValue: name, placeholder: "你", maxLength: 80, allowEmpty: true });
-                if (userName !== null) await save("setPlayerPersona", { id: "", userName });
-            } else if (id !== persona?.id) await save("setPlayerPersona", { id });
-        }
+        const builtin = entries.find(item => item.builtin);
+        const selected = latest && name === persona.name ? latest.id : !persona && name === builtin?.name ? builtin.id : "";
+        const savedChoice = "saved-player-name", createChoice = "create-player-persona";
+        const options = entries.map(item => ({ value: item.id, label: item.id === selected ? name : item.name }));
+        if (name && !selected) options.unshift({ value: savedChoice, label: name, disabled: true });
+        options.push({ value: createChoice, label: "新建人设…" });
         return h(React.Fragment, null,
-            (entries.length || persona) ? h(InlineField, { kind: "menu", label: "玩家称呼", value: persona?.id || "", placeholder: name || "正在读取…",
-                options: [...(!latest && persona ? [{ value: persona.id, label: name + "（存档设定）" }] : []), ...options,
-                    { value: customChoice, label: "自定义称呼…" }],
-                help: help("玩家称呼", "选中称呼时会把相应人设应用到本局。自定义称呼只保存名字。可在右侧栏的「人设管理」中编辑可选人设。"),
-                disabled: busy || !player, onCommit: choose,
-                trail: updated ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => save("setPlayerPersona", { id: persona.id }) }, "应用更新") : null }) :
-                h(InlineField, { kind: "text", label: "玩家称呼", value: name, placeholder: player === null ? "正在读取…" : "你", maxLength: 80,
-                    help: help("玩家称呼", "设置本局故事中使用的玩家称呼。留空时使用「你」。"),
-                    disabled: busy || !player, onCommit: value => value !== name && save("setPlayerName", { userName: value }) }),
+            h(InlineField, { kind: "menu", label: "玩家称呼", value: selected || savedChoice, placeholder: "正在读取…", options,
+                help: help("玩家称呼", "从人设中选择称呼和描述。需要新称呼时，可以新建一套描述留空的人设。"),
+                disabled: busy || !player || !library,
+                onCommit: id => id === createChoice ? onCreatePersona(sessionId) : save(id),
+                trail: updated ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => save(persona.id) }, "应用更新") : null }),
             persona?.description ? h("details", { className: "dsh-tavern-player-persona-description" }, h("summary", null, "查看本局设定描述"),
                 h("div", { className: "dsh-tavern-user-profile-text" }, persona.description)) : null,
             problemLine(error || libraryError));
@@ -431,13 +425,13 @@ function createConversationSettingsModule({
     }
 
     // The sections that share the background config: keyed by the page so 恢复默认模板 reads them again.
-    function SessionConfigSections({ sessionId }) {
+    function SessionConfigSections({ sessionId, onCreatePersona }) {
         const config = useSessionConfig(sessionId);
         const stage = useLiveTavernView(sessionId, undefined, [["stage"]])?.view?.stage;
         return h(React.Fragment, null,
             h(packUi.StageSection, { title: "玩法", foldKey: FOLD("玩法") },
                 rows(
-                    h(SessionPlayerSettings, { sessionId }),
+                    h(SessionPlayerSettings, { sessionId, onCreatePersona }),
                     h(SessionPreset, { sessionId }),
                     h(SessionCandidateCount, { sessionId, config }))),
             h(SessionStageSection, { sessionId, config, stage }),
@@ -507,7 +501,7 @@ function createConversationSettingsModule({
                 template),
             templateError ? problemLine("操作失败：" + templateError)
                 : templateNotice ? h("p", { role: "status", className: "ap-notice dsh-session-notice" }, templateNotice) : null,
-            h(SessionConfigSections, { key: scopeKey, sessionId: owner })));
+            h(SessionConfigSections, { key: scopeKey, sessionId: owner, onCreatePersona: props.onCreatePersona })));
     }
 
     function TavernConversationSettingsAction(props) {

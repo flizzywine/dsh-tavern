@@ -162,7 +162,6 @@ export function createSettingsHandlers(deps) {
       if (!chat || groupOfMode(chat.mode) !== 'play') throw new Error('请先打开游玩会话')
       const currentSettings = await readTavernSettings()
       const warnings = []
-      const playerName = str(chat.macroState?.userName).trim().slice(0, 80) || '你'
       const tasks = normalizeConfiguredBackgroundTasks(chat.backgroundTasks)
       const backgroundModel = normalizeBackgroundModel(chat.backgroundModelSelection)
       let includeBackgroundModel = true
@@ -193,7 +192,6 @@ export function createSettingsHandlers(deps) {
       }
       const patch = {
         defaultPlaySettings: {
-          playerName,
           backgroundTasks: { foregroundCandidates: tasks.foregroundCandidates === true, preset: tasks.preset === true },
           candidateTabs: conversationUsesExpandedCandidates(chat, currentSettings.candidateTabs),
           webSearchEnabled: chat.webSearchEnabled === true
@@ -208,7 +206,7 @@ export function createSettingsHandlers(deps) {
     },
     async restoreConversationSettingsFromDefaultTemplate(args) {
       const sessionId = str(args?.sessionId)
-      let chat = await chatForSession(sessionId)
+      const chat = await chatForSession(sessionId)
       if (!chat || groupOfMode(chat.mode) !== 'play') throw new Error('请先打开游玩会话')
       if ((await sessionActivity?.(sessionId))?.busy || agentRegistry?.get(sessionId)?.phase?.kind === 'running') {
         throw new Error('请等待当前生成和后台任务完成后再恢复默认模板')
@@ -227,16 +225,8 @@ export function createSettingsHandlers(deps) {
           }
         }
       }
-      if (typeof deps.setPlayerName === 'function') {
-        await deps.setPlayerName(sessionId, defaults.playerName)
-        chat = await chatForSession(sessionId)
-        if (!chat || groupOfMode(chat.mode) !== 'play') throw new Error('请先打开游玩会话')
-      }
       await updateChat(chat.id, current => {
         if ((current.messages || []).length !== (chat.messages || []).length) throw new Error('当前游戏已变化，请刷新后重试')
-        if (typeof deps.setPlayerName !== 'function') {
-          current.macroState = { local: {}, global: {}, ...current.macroState, userName: defaults.playerName }
-        }
         current.runtimePresetSnapshot = presetSnapshot
         current.runtimePresetPath = str(presetSnapshot?.presetPath)
         current.backgroundConfigVersion = 1

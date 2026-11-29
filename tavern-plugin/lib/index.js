@@ -3839,7 +3839,7 @@ export async function apply(ctx) {
       sessionActivity, str, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile,
       damperSettings: damperSettingsService, narrativeDamper, scoringCatalog, slotDeclarations, pluginApi,
       checkSlotSelection, modelSelectionChanged: () => presentationObservers.modelChanged(), modelSelection,
-      presetLibrary, runtimePresets, setPlayerName,
+      presetLibrary, runtimePresets,
       get invalidateTavernSkills() { return invalidateTavernSkills },
       resolveCredentialValue: async (ref) => { const entry = await ctx.get('credentials')?.resolve?.(ref); return typeof entry?.value === 'string' ? entry.value : '' },
     }),
