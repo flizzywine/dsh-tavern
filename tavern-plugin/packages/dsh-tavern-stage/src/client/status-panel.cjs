@@ -11,7 +11,7 @@
 //   (entry: the page stands in for this stage entry - a showOn page opened by entering the stage - not one opened in play);
 //   onCloseRequest(fn) → its unsubscribe (closeControl 'page': Esc, the page's shortcut and the backdrop ask the page,
 //   which goes back inside itself or calls close(); with no listener the request closes, as without the declaration);
-//   close(); open(id) another page; openSettings() the stage's 设置; fillInput(text) fills the stage's 自由输入 (never sends);
+//   close(); open(id) another page; openSettings() the stage's 设置; fillInput(text, {key}) adds to the stage's 自由输入 after what is there (never sends; the same key replaces its earlier piece);
 //   asset({kind, id, variant?, file?, size?}) → Promise<blob: URL> of a file of the card's own bound packs; assets(kind);
 //   the title-screen actions, each the stage's or core's existing way: newGame() on a saved chat (it has a player message)
 //   the card's 游戏准备 for another chat after the core confirm, on an unsaved one the card's
@@ -123,7 +123,7 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + 'window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!=="function")throw new TypeError("onData 需要一个函数");listeners.add(fn);return function(){listeners.delete(fn);};},'
         + 'onCloseRequest:function(fn){if(typeof fn!=="function")throw new TypeError("onCloseRequest 需要一个函数");closers.add(fn);return function(){closers.delete(fn);};},'
         + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
-        + 'fillInput:function(text){return call("fillInput",{text:String(text==null?"":text)});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
+        + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
         + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},'
         + 'opening:function(userName){return call("opening",{userName:String(userName==null?"":userName)});},startGame:function(choice){return call("startGame",choice||{});},'
         + 'newGame:function(){return call("newGame");},continueGame:function(){return call("continue");},openGallery:function(){return call("gallery");},openBacklog:function(){return call("backlog");},exit:function(){return call("exit");},'
@@ -269,7 +269,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         }
         if (method === 'fillInput') {
             if (typeof fillInput !== 'function') throw new Error('舞台输入框不可用');
-            fillInput(sessionId, String(args?.text ?? ''));
+            fillInput(sessionId, String(args?.text ?? ''), String(args?.key ?? ''));
             onAction('fill');
             return {filled: true};
         }
