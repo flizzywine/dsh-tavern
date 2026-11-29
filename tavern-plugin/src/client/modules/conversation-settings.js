@@ -325,7 +325,7 @@ function createConversationSettingsModule({
         "stage-director": "舞台导演", polish: "精修", plugin: "插件任务", subagent: "插件子 Agent", compaction: "上下文压缩" };
     function LatestRequestTools({ entries, scope }) {
         const requests = (entries || []).filter(entry => entry.scope === scope);
-        if (!requests.length) return h("p", { className: "dsh-session-request-tools-empty" }, "暂无模型请求记录。");
+        if (!requests.length) return h(EmptyState, { compact: true, text: "暂无模型请求记录。" });
         return requests.map(entry => h("div", { key: entry.task, className: "dsh-session-request-tools" },
             h("div", { className: "dsh-session-request-tools-head" },
                 h("strong", null, Object.hasOwn(REQUEST_TOOL_TASKS, entry.task) ? REQUEST_TOOL_TASKS[entry.task] : entry.task),

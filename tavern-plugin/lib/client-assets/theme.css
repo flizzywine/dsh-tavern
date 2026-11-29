@@ -2116,7 +2116,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .dsh-session-request-tools { padding: 9px 0; border-bottom: 1px solid var(--fork-line); }
 .dsh-session-request-tools:last-child { border-bottom: 0; }
 .dsh-session-request-tools-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
-.dsh-session-request-tools-head time, .dsh-session-request-tools-empty { color: var(--fork-ink-2); font-size: 12px; }
+.dsh-session-request-tools-head time, .dsh-session-request-tools-empty { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 .dsh-session-request-tools ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
 .dsh-session-request-tools li { min-width: 0; overflow-wrap: anywhere; }
 .dsh-session-request-tools-empty { margin: 6px 0; }
