@@ -577,38 +577,42 @@ function restoreHiddenMvuStatData(incomingStatData, authoritativeStatData, visib
   return restoreNode(mvuVisClone(incomingStatData), authoritativeStatData, [])
 }
 
-function maskTavernReadVariablesResultText(resultText, visibility) {
+function maskTavernReadVariablesReport(report, visibility) {
   const rules = normalizeMvuVisibility(visibility)
-  if (!rules || typeof resultText !== 'string' || !resultText.trim().startsWith('{')) return resultText
-  try {
-    const parsed = JSON.parse(resultText)
-    if (!mvuVisPlainObject(parsed) || parsed.available !== true) return resultText
-    const wrapped = { __mvuVisibilityNormalized: true, rules }
+  if (!rules || !mvuVisPlainObject(report) || report.available !== true) return report
+  const wrapped = { __mvuVisibilityNormalized: true, rules }
+  let projected = report
+  if (typeof report.path === 'string' && report.path !== '' && Object.prototype.hasOwnProperty.call(report, 'value')) {
+    const matched = matchMvuVisibilityRule(wrapped, report.path, null)
+    if (matched) projected = { ...report, value: formatMvuHiddenValue(report.value, matched.rule), hidden: true }
+    else if (report.value && typeof report.value === 'object') {
+      const masked = maskMvuSubtree(report.value, mvuVisPointerSegments(report.path), wrapped, null, false)
+      if (masked.changed) projected = { ...report, value: masked.value }
+    }
+  }
+  if (Array.isArray(report.entries)) {
     let changed = false
-    if (typeof parsed.path === 'string' && parsed.path !== '' && Object.prototype.hasOwnProperty.call(parsed, 'value')) {
-      const matched = matchMvuVisibilityRule(wrapped, parsed.path, null)
-      if (matched) {
-        parsed.value = formatMvuHiddenValue(parsed.value, matched.rule)
-        parsed.hidden = true
-        changed = true
-      } else if (parsed.value && typeof parsed.value === 'object') {
-        const masked = maskMvuSubtree(parsed.value, mvuVisPointerSegments(parsed.path), wrapped, null, false)
-        if (masked.changed) { parsed.value = masked.value; changed = true }
-      }
-    }
-    if (Array.isArray(parsed.entries)) {
-      parsed.entries = parsed.entries.flatMap(entry => {
-        if (!mvuVisPlainObject(entry) || typeof entry.path !== 'string') return [entry]
-        const matched = matchMvuVisibilityRule(wrapped, entry.path, null)
-        if (!matched) return [entry]
-        changed = true
-        if (matched.rule.mode === 'unlisted') return []
-        const next = Object.assign({}, entry, { hidden: true })
-        if (Object.prototype.hasOwnProperty.call(next, 'value')) next.value = formatMvuHiddenValue(next.value, matched.rule)
-        return [next]
-      })
-    }
-    return changed ? JSON.stringify(parsed) : resultText
+    const entries = report.entries.flatMap(entry => {
+      if (!mvuVisPlainObject(entry) || typeof entry.path !== 'string') return [entry]
+      const matched = matchMvuVisibilityRule(wrapped, entry.path, null)
+      if (!matched) return [entry]
+      changed = true
+      if (matched.rule.mode === 'unlisted') return []
+      const next = { ...entry, hidden: true }
+      if (Object.prototype.hasOwnProperty.call(next, 'value')) next.value = formatMvuHiddenValue(next.value, matched.rule)
+      return [next]
+    })
+    if (changed) projected = { ...projected, entries }
+  }
+  return projected
+}
+
+function maskTavernReadVariablesResultText(resultText, visibility) {
+  if (!visibility || typeof resultText !== 'string' || !resultText.trim().startsWith('{')) return resultText
+  try {
+    const report = JSON.parse(resultText)
+    const projected = maskTavernReadVariablesReport(report, visibility)
+    return projected === report ? resultText : JSON.stringify(projected)
   } catch (_error) {
     return resultText
   }
@@ -663,5 +667,6 @@ export {
   maskMvuReceipt,
   restoreHiddenMvuStatData,
   maskTavernReadVariablesResultText,
+  maskTavernReadVariablesReport,
   extractCardMvuVisibility
 }

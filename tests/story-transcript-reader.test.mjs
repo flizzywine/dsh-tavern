@@ -24,7 +24,7 @@ function projectFields(message, fields) {
 }
 const summary = message => ({ role: message.role, turn: message.turn, greeting: message.greeting })
 
-function fixture(messages, { paged = true, revision = 7, regeneratedDshTurns, readToolEvents } = {}) {
+function fixture(messages, { paged = true, revision = 7, regeneratedDshTurns, readToolEvents, readVariableVisibility } = {}) {
   const state = { messages: messages.map(message => ({ ...message })), revision, summariesCalled: 0, fullReads: 0 }
   const window = (before, limit, messageFields) => {
     const end = before ?? state.messages.length
@@ -53,11 +53,41 @@ function fixture(messages, { paged = true, revision = 7, regeneratedDshTurns, re
       return { ...header, regeneratedDshTurns, _storageRevision: state.revision, messages: state.messages.map(message => ({ ...message })) }
     },
     readToolEvents,
+    readVariableVisibility,
     messageFields: storyTranscriptMessageFields,
     limit: 3
   })
   return { reader, state }
 }
+
+test('变量工具的新旧轨迹都先按路径遮罩，再显示简短文本', async () => {
+  const report = { available: true, action: 'read', path: '/人物', found: true, type: 'object', entries: [
+    { path: '/人物/暗号', type: 'string', value: '隐藏'.repeat(1500) },
+    { path: '/人物/地点', type: 'string', value: '旅店' },
+    { path: '/人物/秘密字段', type: 'number', value: 73128 }
+  ] }
+  const events = ['native', 'legacy'].flatMap(callId => [
+    { type: 'tool/call', data: { turn: 3, callId, name: 'tavern_read_variables', arguments: {} } },
+    { type: 'tool/result', data: { turn: 3,
+      ...(callId === 'native' ? { meta: { variableRead: report } } : {}),
+      message: { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: callId === 'native' ? '模型看见原始内容' : JSON.stringify(report) }] }
+    } }
+  ])
+  let visibilityReads = 0
+  const { reader } = fixture([{ role: 'assistant', turn: 3, text: '正文' }], {
+    readToolEvents: async () => events,
+    readVariableVisibility: async () => {
+      visibilityReads++
+      return { '/人物/暗号': { mode: 'masked' }, '/人物/秘密字段': { mode: 'unlisted' } }
+    }
+  })
+  const { storyTranscript } = await reader('session', undefined, { includeToolCalls: true })
+  assert.equal(visibilityReads, 1)
+  for (const call of storyTranscript.messages[0].toolCalls) {
+    assert.match(call.result, /\/人物\/暗号 为「？？？」。\n\/人物\/地点 为「旅店」。/)
+    assert.doesNotMatch(call.result, /隐藏|73128|秘密字段|模型看见原始内容/)
+  }
+})
 
 test('工具记录只按需读取，分页和旧存储都使用正文实际对应的原生轮次', async () => {
   const messages = [

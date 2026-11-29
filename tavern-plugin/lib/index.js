@@ -1834,6 +1834,10 @@ export async function apply(ctx) {
     readWindow: chatPersistence.readWindow,
     readRecentSummaries: chatPersistence.readRecentSummaries,
     readChat,
+    readVariableVisibility: async chat => {
+      const extensions = await readCardExtensionSources(chat.cardPath || chat.cardId, chat)
+      return extensions ? extensions.mvuVisibility : sessionProjection.visibility(chat)
+    },
     readToolEvents: async id => {
       try { return await readNativeEvents(id) }
       catch (error) {

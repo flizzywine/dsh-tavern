@@ -77,6 +77,59 @@ export function readVariables(chat,args={}) {
   return {...base,found:true,type:type(value),entries,truncated:more,nextCursor:more?cursor(offset+scanned):null}
 }
 
-export function registerVariableReadTool({tools,defineTool,chatForSession}){
- tools.register(defineTool({name:'tavern_read_variables',description:'只读查询当前游玩存档变量。默认 list 仅列顶层路径和类型，每页20项；path 形如 /系统 或 /角色/小圆，根目录用空字符串，分层展开。search 按路径名搜索，结果分页；read 读取路径值，对象只返回一层，长文本分段。路径相对于 stat_data，不含 /stat_data。nextCursor 非空可续读，续页保留 action/path/query；变量变化则重新查询。settlement 表示当前结算状态，pending/running/waiting-runtime 时结果可能仍为上一轮已保存值。仅按需查询，不修改变量。',parameters:{action:{type:'string',enum:['list','search','read']},path:{type:'string'},query:{type:'string'},cursor:{type:'string'},limit:{type:'integer'}},output:{schema:{type:'object',additionalProperties:false,properties:{report:{type:'json',required:true}}},render:(_args,value)=>[{type:'text',text:JSON.stringify(value.report)}]},isConcurrencySafe:()=>true,async execute(args,exec){return {report:readVariables(await chatForSession(exec?.agent?.session?.id||''),args)}}}))
+const variableTypeLabels = Object.freeze({
+  object: '分组', array: '列表', number: '数字', string: '文本', boolean: '布尔值', null: '空值'
+})
+
+export function renderVariableRead(report) {
+  const lines = []
+  const waiting = ['pending', 'running', 'waiting-runtime'].includes(report.settlement)
+  const failed = ['failed', 'error'].includes(report.settlement)
+  if (waiting || failed) {
+    const status = waiting ? '本轮结算尚未完成。' : '本轮结算未成功。'
+    const saved = Number.isInteger(report.turn) && report.turn > 0 ? `第 ${report.turn} 轮保存的变量` : '最近保存的变量'
+    lines.push(status + (report.available ? `以下是${saved}。` : ''))
+  }
+
+  const path = report.path || '变量根目录'
+  const entryText = (entry, continued = false) => {
+    if (!Object.hasOwn(entry, 'value')) return `${entry.path}（${variableTypeLabels[entry.type] || entry.type}）`
+    const value = entry.value
+    if (value === null) return `${entry.path} 为空值。`
+    if (typeof value === 'string') return `${entry.path} 为「${value}」。${entry.truncated && !continued ? '（节选，可单独读取。）' : ''}`
+    if (typeof value === 'boolean') return `${entry.path} 为${value ? '真' : '假'}。`
+    return `${entry.path} 为 ${value}。`
+  }
+  if (!report.available) lines.push('本局还没有保存变量。')
+  else if (!report.found) lines.push(`找不到变量 ${path}。`)
+  else if (Object.hasOwn(report, 'value')) lines.push(entryText({ ...report, path }, Boolean(report.nextCursor)))
+  else if (report.entries?.length) lines.push(...report.entries.map(entry => entryText(entry)))
+  else if (report.action === 'search') lines.push(report.nextCursor ? '这一页没有匹配的变量。' : '没有找到匹配的变量。')
+  else lines.push(`${path} 下没有可列出的变量。`)
+
+  if (report.nextCursor) lines.push(`续读时将「${report.nextCursor}」填入 cursor。`)
+  return lines.join('\n')
+}
+
+export function registerVariableReadTool({ tools, defineTool, chatForSession }) {
+  tools.register(defineTool({
+    name: 'tavern_read_variables',
+    description: '查询本局已保存的变量。list 默认列顶层路径和类型，search 按路径名查找，read 读取值、对象的一层内容或长文本的一段。',
+    parameters: {
+      action: { type: 'string', enum: ['list', 'search', 'read'] },
+      path: { type: 'string', description: 'stat_data 下的路径，如 /角色/小圆，根目录留空。' },
+      query: { type: 'string', description: 'search 使用的路径关键词。' },
+      cursor: { type: 'string', description: '续读用返回的 cursor，保留原 action、path 和 query。变量变化后重新查询。' },
+      limit: { type: 'integer', description: '每页条数，1–50，默认 20。' }
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { report: { type: 'json', required: true } } },
+      render: (_args, { report }) => [{ type: 'text', text: renderVariableRead(report) }],
+      presentationMeta: (_args, { report }) => ({ variableRead: report })
+    },
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      return { report: readVariables(await chatForSession(exec?.agent?.session?.id || ''), args) }
+    }
+  }))
 }
