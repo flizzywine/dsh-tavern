@@ -32,16 +32,19 @@ function BoundScriptJoin({ sessionId, cardPath, busy }) {
 function ScriptNavigation(props) {
     const h = React.createElement;
     const [page, setPage] = React.useState(null);
-    const [chunkSize, setChunkSize] = React.useState("500");
+    const [chunkSizeDraft, setChunkSizeDraft] = React.useState(null);
     const [position, setPosition] = React.useState("");
     const [loading, setLoading] = React.useState(false);
     const [saving, setSaving] = React.useState(false);
     const [notice, setNotice] = React.useState("");
     const [error, setError] = React.useState("");
+    const [chunkError, setChunkError] = React.useState("");
     const generation = React.useRef(0);
     const activeSession = React.useRef(null);
     if (activeSession.current?.id !== props.sessionId) activeSession.current = { id: props.sessionId };
     const previousSession = React.useRef(null);
+    const savedChunkSize = page?.chunkSize ?? 500;
+    const chunkSize = chunkSizeDraft ?? String(savedChunkSize);
     function currentBlock(value) {
         return value?.totalChunks ? String(Math.min(value.totalChunks, value.cursor + 1)) : "";
     }
@@ -52,7 +55,6 @@ function ScriptNavigation(props) {
             const result = await rpc("browseScript", target === undefined ? {} : { position: target }, props.sessionId);
             if (ticket === generation.current) {
                 setPage(result);
-                setChunkSize(String(result.chunkSize || 500));
                 setPosition(value => value.trim() === "" ? currentBlock(result) : value);
             }
         } catch (err) { if (ticket === generation.current) setError(String(err.message || err)); }
@@ -60,7 +62,7 @@ function ScriptNavigation(props) {
     }
     React.useEffect(() => {
         if (previousSession.current !== props.sessionId) {
-            setPage(null); setPosition(""); setChunkSize("500"); setNotice(""); setSaving(false);
+            setPage(null); setPosition(""); setChunkSizeDraft(null); setChunkError(""); setNotice(""); setSaving(false);
             previousSession.current = props.sessionId;
         }
         load();
@@ -85,17 +87,21 @@ function ScriptNavigation(props) {
         event.preventDefault();
         if (props.busy || saving || loading || !page) return;
         const value = Number(chunkSize);
-        if (!Number.isSafeInteger(value) || value < 100 || value > 10000) { setError("请输入 100–10000 的整数"); return; }
+        if (!Number.isSafeInteger(value) || value < 100 || value > 10000) { setChunkError("请输入 100–10000 的整数"); return; }
         const session = activeSession.current;
-        setSaving(true); setError(""); setNotice("");
+        setSaving(true); setChunkError(""); setNotice("");
         try {
-            await rpc("setScriptChunkSize", { chunkSize: value, revision: page.revision, cardPath: page.cardPath, scriptVersion: page.scriptVersion }, props.sessionId);
+            const result = await rpc("setScriptChunkSize", { chunkSize: value, previousChunkSize: savedChunkSize, includePage: true,
+                cardPath: page.cardPath, scriptVersion: page.scriptVersion }, props.sessionId);
             if (session !== activeSession.current) return;
-            setPosition("");
+            generation.current++;
+            setLoading(false);
+            setPage(result);
+            setChunkSizeDraft(null);
+            setPosition(currentBlock(result));
             setNotice("已保存为用户默认值，下一轮生效。");
             liveTavernView.invalidate(props.sessionId);
-            await load();
-        } catch (err) { if (session === activeSession.current) setError(String(err.message || err)); }
+        } catch (err) { if (session === activeSession.current) setChunkError(String(err.message || err)); }
         finally { if (session === activeSession.current) setSaving(false); }
     }
     function jump(event) {
@@ -112,6 +118,7 @@ function ScriptNavigation(props) {
     const current = page ? page.cursor + 1 : 0;
     const ended = !!page && page.totalChunks > 0 && page.cursor >= page.totalChunks;
     const locked = props.busy || loading || saving;
+    const chunkSizeChanged = Number(chunkSize) !== savedChunkSize;
     return h("section", { className: "dsh-tavern-status-section dsh-script-nav", "aria-label": "剧本块列表" },
         h("div", { className: "dsh-script-nav-head" },
             h("div", { className: "dsh-tavern-status-label" }, "剧本进度"),
@@ -141,10 +148,11 @@ function ScriptNavigation(props) {
                 h("button", { type: "button", disabled: loading || saving, onClick: () => { setPosition(""); load(); } }, "回到当前")),
             h("button", { type: "button", disabled: loading || saving || page.to >= page.totalChunks, onClick: () => load(Math.min(page.totalChunks, page.to + 4)) }, "下一页 ›")) : null,
         page ? h("details", { className: "dsh-script-nav-settings" },
-            h("summary", null, "每轮推进字数：" + (page.chunkSize || 500)),
+            h("summary", null, "每轮推进字数：" + savedChunkSize + (chunkSizeChanged ? "（有未保存的修改）" : "")),
             h("form", { className: "dsh-script-nav-toolbar", onSubmit: saveChunkSize },
                 h("input", { type: "number", min: 100, max: 10000, step: 1, "aria-label": "每轮推进字数", value: chunkSize, disabled: locked,
-                    onChange: event => setChunkSize(event.target.value) }),
-                h("button", { type: "submit", disabled: locked || Number(chunkSize) === (page.chunkSize || 500) }, saving ? "保存中…" : "保存")),
+                    onChange: event => { setChunkSizeDraft(event.target.value); setChunkError(""); } }),
+                h("button", { type: "submit", disabled: locked || !chunkSizeChanged }, saving ? "保存中…" : "保存")),
+            chunkError ? h("p", { role: "alert" }, chunkError) : null,
             h("p", { className: "dsh-script-nav-hint" }, "可填 100–10000。保存后当前局下一轮生效，新建剧本会话也会沿用，已读到的位置不变。")) : null);
 }
