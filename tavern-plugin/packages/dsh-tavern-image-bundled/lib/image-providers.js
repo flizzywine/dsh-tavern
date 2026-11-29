@@ -880,21 +880,44 @@ function animaResolution(channel, width, height) {
 }
 
 /**
- * Anima reads weight by position, not by syntax: `{{tag}}`, `(tag:1.2)` and `2::tag::` are all
- * emitted literally and waste tokens, so strip every wrapper and keep the words in order.
+ * Anima 的权重只有 `(tag:1.2)` 一种写法。人物库和素材表是按 NovelAI 攒的，
+ * 所以这里做的是**转写**：`{tag}`/`{{tag}}`/`{{{tag}}}`（约 1.05/1.1/1.15）与 `1.5::tag::`
+ * 转成 `(tag:倍率)`；`[[tag]]` 降权幅度太小，只留裸词；不带倍率的 `(tag)` 只是分组语法，拆平。
+ * 负面词另一套：`negativePrompt` 不吃权重，`weights: false` 时只留词。
+ * 画师名里的 `\(` 是名字本身（`@cloneko \(zelmeledf2\)`），原样保留。
  */
-function animaPromptText(value) {
+function animaPromptText(value, { weights = true } = {}) {
+  const held = []
+  const hold = text => '\u0005' + (held.push(text) - 1) + '\u0006'
+  const isHeld = word => /^\u0005\d+\u0006$/.test(word)
+  const splitWords = body => String(body).split(/[,|]/).map(word => word.trim()).filter(Boolean)
   let out = String(value ?? '')
-  // Escaped brackets first: NovelAI writes a literal paren as `\(`.
-  out = out.replace(/\\([()\[\]{}])/g, '$1')
-  // Numeric emphasis layers: keep the words, drop the wrapper.
-  out = out.replace(/(\d+(?:\.\d+)?)::((?:(?!::)[\s\S])*?)::/g, (_match, _weight, body) =>
-    String(body).split(',').map(word => word.trim()).filter(Boolean).join(', '))
-  // `(tag:1.2)` → `tag`, then peel the remaining bracket emphasis layer by layer.
-  out = out.replace(/\(\s*([^()]*?)\s*:\s*-?\d+(?:\.\d+)?\s*\)/g, '$1')
-  for (let round = 0; round < 6 && /\([^()]*\)/.test(out); round++) out = out.replace(/\(([^()]*)\)/g, '$1')
+  // 字面括号属于画师名，先藏起来，避免被当成分组语法拆掉。
+  out = out.replace(/\\\(/g, '\u0001').replace(/\\\)/g, '\u0002')
+  if (weights) {
+    // 已经是目标写法的 (tag:1.2) 原样保留。
+    out = out.replace(/\(\s*([^():]*?)\s*:\s*(-?\d+(?:\.\d+)?)\s*\)/g, (_match, word, weight) => hold('(' + word.trim() + ':' + weight + ')'))
+    // 倍率 1 等于没加权，留裸词更省 token。
+    const wrap = (word, weight) => (isHeld(word) || Number(weight) === 1 ? word : hold('(' + word + ':' + weight + ')'))
+    // NovelAI 数字倍率：1.5::a, b:: → (a:1.5), (b:1.5)
+    out = out.replace(/(\d+(?:\.\d+)?)::((?:(?!::)[\s\S])*?)::/g, (_match, weight, body) => splitWords(body).map(word => wrap(word, weight)).join(', '))
+    // NovelAI 花括号：层数决定倍率。
+    out = out.replace(/\{+([^{}]*?)\}+/g, (match, body) => {
+      const depth = Math.max(1, Math.min(3, Math.min(/^\{+/.exec(match)[0].length, /\}+$/.exec(match)[0].length)))
+      const weight = depth === 1 ? '1.05' : depth === 2 ? '1.1' : '1.15'
+      return splitWords(body).map(word => wrap(word, weight)).join(', ')
+    })
+  }
+  // NovelAI 方括号是降权，幅度太小，只留词。
+  out = out.replace(/\[+([^\[\]]*?)\]+/g, '$1')
+  // 剩下不带倍率的括号是分组语法，Anima 不认，逐层拆平；负面词里的 `(tag:1.4)` 顺带丢掉倍率。
+  for (let round = 0; round < 6 && /\([^()]*\)/.test(out); round++) {
+    out = out.replace(/\(([^()]*)\)/g, (_match, body) => String(body).replace(/\s*:\s*-?\d+(?:\.\d+)?\s*$/, ''))
+  }
   out = out.replace(/[{}]/g, '').replace(/[\[\]]/g, '').replace(/[\r\n]+/g, ', ')
-  return out.split(',').map(part => part.replace(/\s+/g, ' ').trim()).filter(Boolean).join(', ')
+  out = out.split(',').map(part => part.replace(/\s+/g, ' ').trim()).filter(Boolean).join(', ')
+  return out.replace(/\u0005(\d+)\u0006/g, (_match, index) => held[Number(index)] ?? '')
+    .replace(/\u0001/g, '\\(').replace(/\u0002/g, '\\)')
 }
 
 function animaPayload(channel, request) {
@@ -907,7 +930,7 @@ function animaPayload(channel, request) {
     scheduler: animaPick(option(channel, 'scheduler', 'sgm_uniform'), ANIMA_SCHEDULERS, 'sgm_uniform'),
   }
   // Caller negative wins; the channel can carry its own default negative for requests without one.
-  const negative = animaPromptText(request.negative || option(channel, 'negative', ''))
+  const negative = animaPromptText(request.negative || option(channel, 'negative', ''), { weights: false })
   if (negative) payload.negativePrompt = negative
   if (Number.isSafeInteger(request.seed) && request.seed >= 0) payload.seed = request.seed
   return payload
