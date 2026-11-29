@@ -189,9 +189,9 @@ export function createContextPlanner(options = {}) {
         } else if (window.ended) {
           text = '剧本已结束，顺着正文收尾或开启新的一幕。'
         } else {
-          const heading = `【接下来的剧本 · 共 ${window.total} 段】`
+          const heading = `共 ${window.total} 段`
           const passages = window.chunks.map((chunk, index) => ({ number: window.cursor + index + 1, text: projectText(chunk.text) }))
-          text = heading + '\n' + scriptPassagesText(passages)
+          text = promptSection('script_reference', heading + '\n' + scriptPassagesText(passages))
           candidateScriptWindow = { text, heading, positions: passages.map(passage => passage.number) }
         }
         dynamicSections.push({ kind: 'script', required: true, text })

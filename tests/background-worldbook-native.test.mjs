@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createBackgroundAgentRunner } from '../tavern-plugin/lib/background-agent-runner.js'
 import { CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL } from '../tavern-plugin/lib/domain/candidate-generation.js'
+import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
 import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook-files.js'
 import { createSettlementItems } from '../tavern-plugin/lib/domain/background-pipeline.js'
@@ -127,13 +128,15 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   const currentText = request => request.messages.filter(m => m.role === 'user').at(-1).content.map(b => b.text || '').join('')
   const normalized = request => request.messages.filter(m => m.content?.length).map(({role,content}) => ({role,content}))
   // Exercise script-window references through the same native append pipeline.
-  const heading = '【接下来的剧本 · 共 3 段】'
-  const scriptText = heading + '\n第 1 段\n' + 'script-body-'.repeat(2000)
+  const planner = createContextPlanner({ prompt: () => '' })
+  const plan = await planner.plan({ purpose: 'candidate', chat: {}, card: {}, scriptWindow: {
+    total: 3, cursor: 0, chunks: [{ text: 'script-body-'.repeat(2000) }, { text: '第二段的原文。' }]
+  } })
   const candidateInput = { sessionId: 'parent', task: 'candidate', persistent: true, selection,
     persistentSessionId: first.traceSessionId, messages: [], tools: [SCRIPT_READ_TOOL, CANDIDATE_SUBMIT_TOOL],
-    turnContext: '当前指导\n\n' + scriptText,
-    candidateScriptWindow: { heading, text: scriptText, positions: [1] },
-    onToolCall: async () => JSON.stringify({ chunks: [{ text: scriptText }] }) }
+    turnContext: '当前指导\n\n' + plan.dynamicText,
+    candidateScriptWindow: plan.candidateScriptWindow,
+    onToolCall: async () => JSON.stringify({ chunks: [{ text: plan.dynamicText }] }) }
   await runner.run(candidateInput)
   await ctx.sessions.flush(runner.requestSession(first.traceSessionId))
   await runner.dispose()
@@ -149,9 +152,9 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     }
   }
   assert.deepEqual(scriptFirst.tools.map(tool => tool.name).sort(), ['candidate_submit_choices', 'query_lorebook', 'tavern_read_script', 'tavern_recall_history'])
-  assert.match(currentText(scriptFirst), /script-body-/)
+  assert.match(currentText(scriptFirst), /<script_reference>\n共 3 段\n第 1 段\nscript-body-[\s\S]+?\n\n第 2 段\n第二段的原文。\n<\/script_reference>/)
   assert.doesNotMatch(currentText(scriptSecond), /script-body-/)
-  assert.match(currentText(scriptSecond), /沿用上次给出的第 1 段。/)
+  assert.match(currentText(scriptSecond), /<script_reference>\n共 3 段\n沿用上次给出的第 1、2 段。若原文已省略，可按段号重读。\n<\/script_reference>/)
   assert.doesNotMatch(currentText(scriptFirst) + currentText(scriptSecond), /script_version|剧本窗口版本|tavern_read_script/)
   assert.deepEqual(normalized(scriptThird).slice(0, normalized(scriptSecond).length), normalized(scriptSecond))
   assert.deepEqual(normalized(scriptSecond).slice(0, normalized(scriptFirst).length), normalized(scriptFirst))

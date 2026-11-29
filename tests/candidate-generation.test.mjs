@@ -165,7 +165,7 @@ test('generating candidates after binding a script switches the same conversatio
   assert.match(run.modelRequests[1].requestText, /剧本仅供参考/)
   assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
   assert.deepEqual(run.modelRequests[1].tools.map(tool => tool.name), ['tavern_read_script', 'candidate_submit_choices'])
-  assert.match(run.modelRequests[1].requestText, /【接下来的剧本 · 共 \d+ 段】\n第 1 段\n旅店相遇。/)
+  assert.match(run.modelRequests[1].requestText, /^<script_reference>\n共 \d+ 段\n第 1 段\n旅店相遇。[\s\S]*?\n<\/script_reference>/)
   assert.doesNotMatch(run.modelRequests[1].requestText, /revision|latest story turn|candidate_submit_choices|<script_window>|chunk-00001|character-design/)
   assert.equal(run.chat().mode, 'script')
   assert.deepEqual(run.chat().messages, before)

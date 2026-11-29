@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { isProducerSource } from './message-source.js'
+import { promptSection, promptSectionBody } from './prompt-section.js'
 
 export function projectCandidateScriptContext(session, input) {
   const window = input.candidateScriptWindow
   if (input.task !== 'candidate' || typeof window?.text !== 'string' ||
-      typeof window.heading !== 'string' || !window.text.startsWith(window.heading + '\n') ||
+      typeof window.heading !== 'string' || !promptSectionBody('script_reference', window.text).startsWith(window.heading + '\n') ||
       !Array.isArray(window.positions) || !window.positions.length ||
       typeof input.turnContext !== 'string' || !input.turnContext.endsWith(window.text)) return null
 
@@ -22,6 +23,6 @@ export function projectCandidateScriptContext(session, input) {
       !Number.isSafeInteger(span.start) || span.start < 0 || typeof text !== 'string' ||
       text.slice(span.start, span.start + span.length) !== window.text) return full
 
-  const reference = `${window.heading}\n沿用上次给出的第 ${window.positions.join('、')} 段。若原文已省略，可按段号重读。`
+  const reference = promptSection('script_reference', `${window.heading}\n沿用上次给出的第 ${window.positions.join('、')} 段。若原文已省略，可按段号重读。`)
   return { turnContext: input.turnContext.slice(0, -window.text.length) + reference }
 }
