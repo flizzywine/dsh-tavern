@@ -16,7 +16,7 @@ let cachedClient = null, cachedOptions = null
 const HOST_SOURCES = ['shared/color-math.cjs', 'packages/dsh-presentation-protocol/src/figure-scale.cjs',
   'packages/dsh-presentation-protocol/src/stage-light.cjs', 'shared/stage-look-math.cjs', 'src/client/gal-looks.js',
   'shared/canvas-empty.cjs', 'src/client/stage-effects.cjs', 'src/client/stage-auto-timing.cjs',
-  'src/client/stage-performance-kinds.cjs', 'packages/dsh-presentation-protocol/src/stage-skin.cjs',
+  'src/client/stage-performance-kinds.cjs', 'packages/dsh-presentation-protocol/src/stage-skin-read.cjs',
   'packages/dsh-presentation-protocol/src/director-commands.cjs', 'src/client/surfaces.cjs',
   'src/client/stage-page-index.cjs', 'src/client/gal-stage-helpers.cjs', 'src/client/stage-entries.js', 'src/client/foreground.js',
   // The core's pack figure/scene composition the controller reads (options.controller.figures, options.speaker.render),
