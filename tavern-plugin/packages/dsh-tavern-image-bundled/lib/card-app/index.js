@@ -10,7 +10,7 @@ import { MAX_CARD_IMAGE_BATCH } from '../job-limits.js'
 import { resolvePromptMode } from '../prompt-presets.js'
 import { CARD_SIZES, SEED_CONTROLS, TERMINAL_STATES, cardImageResult, cardSelection } from './generation.js'
 import { atomicWrite, readJson, serialQueue } from './storage.js'
-import { createCardWorldbook } from './worldbook.js'
+import { WORLDBOOK_MODES, createCardWorldbook, generatedRuleName } from './worldbook.js'
 import { normalizeOutfitParts } from '../outfit-parts.js'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
@@ -309,9 +309,15 @@ export function apply(ctx, { ready, data, gallery }) {
         const picked = cardSelection(cfg, workflows, { channel: 'comfyui', workflow: item.id })
         channels.push({ id: 'comfyui', workflowId: item.id, name: item.label, provider: 'comfyui', promptMode: picked.promptMode, maxReferences: picked.maxReferences, supportsSeed: picked.supportsSeed })
       }
+      // 自定义档位（例如「用NAI生图前读」）在这里露一次脸：模型挑渠道时就看得到该先读哪一条。
+      const book = await worldbook.load().catch(() => ({ buckets: [] }))
+      const preReadRules = book.buckets.flatMap(bucket => bucket.entries
+        .filter(entry => entry.enabled && !WORLDBOOK_MODES.includes(entry.mode) && String(entry.content || '').trim())
+        .map(entry => ({ mode: entry.mode, table: bucket.label, title: entry.title, path: 'references/generated/' + generatedRuleName(bucket.id, entry.id) })))
       // 画风只列名字和 ID：三十多套的正面词合起来过万字，模型挑的时候用不上，要哪套再单独取。
       return { promptSystem: cfg.promptSystem || 'workbench', templates: engine.templateModels?.() || [], randomTemplates: cfg.randomPromptTemplates === true, activeTemplateId: cfg.activePromptPreset || '__default__', activeChannelId: cfg.imageBackend === 'comfyui' ? 'comfyui' : cfg.activeImageChannel, channels, defaultWorkflow: cfg.defaultWorkflow,
-        presets: presets.map(item => ({ id: item.id, name: item.name, active: item.id === cfg.activePreset })), activePreset: cfg.activePreset, sizes: CARD_SIZES }
+        presets: presets.map(item => ({ id: item.id, name: item.name, active: item.id === cfg.activePreset })), activePreset: cfg.activePreset, sizes: CARD_SIZES,
+        ...(preReadRules.length ? { preReadRules } : {}) }
     },
   }
   const lookup = {
@@ -387,6 +393,12 @@ export function apply(ctx, { ready, data, gallery }) {
       if (method === 'POST' && route === 'worldbook-add') {
         const payload = await body(request)
         return send(response, 200, { ok: true, ...(await worldbook.addEntry(String(payload.bucket || ''), payload.entry && typeof payload.entry === 'object' ? payload.entry : {})) })
+      }
+      // 分册级操作：新增只收名称，ID 由存储生成；删除要么空册，要么面板已经确认过（force）。
+      if (method === 'POST' && route === 'worldbook-bucket') {
+        const payload = await body(request)
+        if (payload.remove === true) return send(response, 200, { ok: true, ...(await worldbook.removeBucket(String(payload.bucket || ''), { force: payload.force === true })) })
+        return send(response, 200, { ok: true, ...(await worldbook.addBucket({ id: payload.id, label: payload.label, intro: payload.intro })) })
       }
       if (method === 'GET' && route === 'gallery') return send(response, 200, { items: await gallery.list(url.searchParams.get('sessionId') || undefined) })
       // 画廊的收藏 / 回收站：和游玩画廊同一套 operation，卡片图只改标记、不删文件。
