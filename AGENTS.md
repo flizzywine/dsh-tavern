@@ -21,7 +21,7 @@ DSH Tavern 的长期目标是在现有酒馆内容生态上，发挥 Agent 能�
 - 日常开发和修复进 `main`
 - 用户说“推送”时，推送 `main` 的全部待推送提交
 - 默认推送到 `origin`（`flizzywine/dsh-tavern`）。仅在用户点名时操作 `bigmalove/dsh-tavern` 的分叉。同步分叉用 merge，rebase 或强推须经用户明确同意。
-- 推送 `main` 前运行 `git fetch origin` 和 `git log --oneline HEAD..origin/main`。若远端仅多出运行清单提交，rebase 到 `origin/main` 再推送。出现其他远端提交时先告知用户。
+- 推送 `main` 前运行 `git fetch origin` 和 `git log --oneline HEAD..origin/main`。远端有本地尚未包含的提交时，直接运行 `git rebase origin/main`，解决冲突并验证后推送。
 
 ## 本地同步
 
