@@ -998,6 +998,7 @@ function pcEnsureStyleInjected() {
 
 const PC_PANEL_ID = 'plot-compass'
 const PC_PLUGIN_ID = 'dsh-tavern-plot-compass'
+const PC_RESOURCES_TAB_ID = 'dsh-tavern:resources'
 
 const PC_PRESET_ARCHETYPES = Object.freeze([
   '情感拉扯', '修罗场', '权谋博弈', '悬疑调查',
@@ -1741,9 +1742,10 @@ function PlotCompassStatusSection({ ui, gameId }) {
   )
 }
 
-function PlotCompassPanel({ ui, gameId }) {
+function PlotCompassPanel({ ui, gameId, visible = true }) {
   const sessionId = String(gameId || '')
   const { state, setState, refresh } = usePlotCompassState(ui, sessionId)
+  const canOpenScriptLibrary = Boolean(ui && typeof ui.openPanel === 'function')
 
   const [panelTab, setPanelTab] = useState('routes')
   const [overviewHelpOpen, setOverviewHelpOpen] = useState(false)
@@ -1895,7 +1897,9 @@ function PlotCompassPanel({ ui, gameId }) {
       const res = await pcCall(ui, 'plot-compass:list-script-sources', {})
       const list = Array.isArray(res.sources) ? res.sources : []
       setNovelSources(list)
-      if (list.length > 0 && !list.some(item => item && item.path === selectedScriptPath)) {
+      if (list.length === 0) {
+        setSelectedScriptPath('')
+      } else if (!list.some(item => item && item.path === selectedScriptPath)) {
         setSelectedScriptPath(list[0].path || '')
       }
     } catch (err) {
@@ -1904,6 +1908,32 @@ function PlotCompassPanel({ ui, gameId }) {
       setNovelSourcesLoading(false)
     }
   }
+
+  async function openScriptLibrary() {
+    if (!canOpenScriptLibrary) {
+      setLocalError('当前宿主版本暂不支持直接跳转到剧本库，请从右侧栏手动切换「剧本库」。')
+      return
+    }
+    setLocalError('')
+    try {
+      const opened = await ui.openPanel(PC_RESOURCES_TAB_ID, sessionId)
+      if (opened === false) {
+        setLocalError('未能打开剧本库面板，请从右侧栏手动切换「剧本库」。')
+      }
+    } catch (err) {
+      setLocalError(String(err && err.message || err))
+    }
+  }
+
+  const isVisible = visible !== false
+  const prevVisibleRef = pcUseRef(isVisible)
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current
+    prevVisibleRef.current = isVisible
+    if (!wasVisible && isVisible && novelAddMode === 'script' && scriptLibraryAvailable) {
+      loadScriptSources()
+    }
+  }, [isVisible, novelAddMode, scriptLibraryAvailable])
 
   async function updateNovelRef(patch, noticeText) {
     if (!sessionId || busyAction) return
@@ -3462,7 +3492,7 @@ function PlotCompassPanel({ ui, gameId }) {
               h('div', { className: 'pc-btn-row' },
                 h('select', {
                   className: 'pc-select',
-                  style: { flex: '1 1 180px' },
+                  style: { flex: '1 1 160px', minWidth: 0 },
                   'aria-label': '选择剧本库小说',
                   value: selectedScriptPath,
                   disabled: Boolean(busyAction) || novelSourcesLoading || isNovelRunning,
@@ -3471,7 +3501,12 @@ function PlotCompassPanel({ ui, gameId }) {
                   novelSources.length === 0
                     ? h('option', { value: '' }, novelSourcesLoading ? '正在加载剧本库…' : '剧本库暂无可用小说文件')
                     : novelSources.map(src => h('option', { key: src.path, value: src.path }, src.title || src.path))),
-                h(PcBtn, { small: true, disabled: novelSourcesLoading || Boolean(busyAction), onClick: loadScriptSources }, novelSourcesLoading ? '刷新中…' : '↻ 刷新')),
+                h(PcBtn, { small: true, disabled: novelSourcesLoading || Boolean(busyAction), onClick: loadScriptSources }, novelSourcesLoading ? '刷新中…' : '↻ 刷新'),
+                canOpenScriptLibrary ? h(PcBtn, {
+                  small: true,
+                  title: '打开右侧栏「剧本库」，导入或管理小说与剧本',
+                  onClick: openScriptLibrary
+                }, '前往剧本库 ↗') : null),
               h('input', {
                 type: 'text',
                 className: 'pc-input',
@@ -3696,7 +3731,7 @@ function apply(ctx) {
   pcRegisterSafely(ctx, 'plot-compass: panel', () => ui.registerPanel({
     id: PC_PANEL_ID,
     title: '剧情罗盘',
-    render: ({ gameId } = {}) => h(PlotCompassPanel, { ui, gameId })
+    render: ({ gameId, visible } = {}) => h(PlotCompassPanel, { ui, gameId, visible })
   }))
 
   // 2) 输入框尾部工具区（与模型席、提交键同一行）：只放一个图标，不占停靠区的一行。
@@ -3736,6 +3771,7 @@ exports.PlotCompassStatusSection = PlotCompassStatusSection
 exports.__test = {
   PC_PANEL_ID,
   PC_PLUGIN_ID,
+  PC_RESOURCES_TAB_ID,
   PC_PRESET_ARCHETYPES,
   PC_HORIZON_META,
   PC_GOAL_HORIZON_OPTIONS,

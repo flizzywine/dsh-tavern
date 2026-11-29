@@ -349,9 +349,11 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   page.on('pageerror', err => pageErrors.push(err))
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
 
-  // 1) 从世界书库标题右侧「常驻排布」入口进入
-  const entryBtn = page.locator('button.dsh-wbl-entry-btn')
+  // 1) 从搜索框右侧工具按钮里、排序按钮左边的「常驻排布」图标按钮进入，条数和 token 写在悬停提示里
+  const entryBtn = page.locator('.ap-pack-toolbar button.ap-icon-button[aria-label^="常驻排布"]')
   await entryBtn.waitFor()
+  assert.equal(await entryBtn.evaluate(el => Boolean(el.nextElementSibling?.querySelector('button[aria-label^="排序"]'))), true, '常驻排布按钮应紧挨排序按钮左边')
+  await page.waitForFunction(() => /^常驻排布：当前启用的 \d+ 条 · /.test(document.querySelector('.ap-pack-toolbar button[aria-label^="常驻排布"]')?.title || ''))
   await entryBtn.click()
   await page.locator('.dsh-wbl-page').waitFor()
 
@@ -369,6 +371,15 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   // 4) 点「去原书编辑」直接跳到原书并自动展开对应条目，点返回回到排布页
   await page.getByRole('button', { name: '去原书编辑' }).click()
   await page.locator('.dsh-wbd-entry[data-open]').filter({ has: page.locator('button[title="北境地理"]') }).waitFor()
+
+  // 4b) 条目排序：默认书中顺序；「按注入顺序」把常驻组排成实际拼进提示词的先后（同位置内 order 小的在前，角色前在角色后之前），选择记在本机
+  const constantNames = () => page.locator('[aria-label="常驻"] .dsh-wbd-entry-name').allInnerTexts()
+  assert.deepEqual(await constantNames(), ['世界观总纲', '北境地理', '势力关系', '战斗规则'])
+  await page.getByRole('button', { name: '排序：书中顺序' }).click()
+  await page.getByRole('menuitemradio', { name: '按注入顺序' }).click()
+  await page.getByRole('button', { name: '排序：注入顺序' }).waitFor()
+  assert.deepEqual(await constantNames(), ['北境地理', '世界观总纲', '势力关系', '战斗规则'])
+  assert.equal(await page.evaluate(() => localStorage.getItem('dsh-tavern-worldbook-entry-sort')), 'prompt')
   await page.locator('button.dsh-card-back').click()
   await page.locator('.dsh-wbl-page').waitFor()
 
@@ -386,7 +397,7 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   // 6) 移动端 390px 视口验证：无横向溢出、条目更紧凑（不高过桌面端），显式查看按钮可打开底部预览
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
-  await page.locator('button.dsh-wbl-entry-btn').click()
+  await page.locator('.ap-pack-toolbar button[aria-label^="常驻排布"]').click()
   await page.locator('.dsh-wbl-page').waitFor()
   const reloadedNames = await page.locator('ul[aria-label="稳定前缀条目"] .dsh-wbl-name').allInnerTexts()
   assert.deepEqual(reloadedNames, afterNames, '刷新后应保持已持久化的新顺序')

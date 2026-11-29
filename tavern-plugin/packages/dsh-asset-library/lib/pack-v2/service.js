@@ -235,6 +235,11 @@ export function createAssetPackService(options) {
     }
     return {...pack, files}
   }
+  // Whole-library reads (listPacks, the voice catalogue, 自动选角's catalogue, a game lease's lent names, the CG gallery's
+  // prune) walk every pack in order, and an LRU smaller than one such walk hits nothing: every walk read every pack cold
+  // (11-29: 85 packs, about 48 MB of documents; one listPacks walk took 3.5 s on an idle host, a warm one takes 40 ms).
+  // The budget holds a large installation's whole library; one pack stays capped at METADATA_ENTRY_BYTES.
+  const METADATA_ENTRY_BYTES = 32 * 1024 ** 2, METADATA_BUDGET_BYTES = 256 * 1024 ** 2, METADATA_ENTRIES = 1024
   const metadataCache = new Map()
   let metadataBytes = 0
   function evictMetadata(id) {
@@ -350,10 +355,10 @@ export function createAssetPackService(options) {
     // Summary entries retain only the projection, not megabytes of manifest indexes.
     const retained = summaryOnly === true ? {summary:packSummary({manifest, diagnostics, local})} : {manifest, figures, sprites, skins, performances, widgets, variantDocuments, diagnostics, local, documents:summaryOnly === 'figures' ? new Map() : documents, files:new Map()}
     const size = Buffer.byteLength(signature) + Buffer.byteLength(JSON.stringify(summaryOnly === true ? retained : {manifest, figures, sprites, skins, performances, widgets, variantDocuments, diagnostics, local})) + (summaryOnly ? 0 : [...documents.values()].reduce((sum, bytes) => sum + bytes.length, 0))
-    if (size <= 32 * 1024 ** 2) {
+    if (size <= METADATA_ENTRY_BYTES) {
       evictMetadata(id)
       metadataCache.set(id, {signature, pack:retained, size, summaryOnly}); metadataBytes += size
-      while (metadataBytes > 32 * 1024 ** 2 || metadataCache.size > 128) evictMetadata(metadataCache.keys().next().value)
+      while (metadataBytes > METADATA_BUDGET_BYTES || metadataCache.size > METADATA_ENTRIES) evictMetadata(metadataCache.keys().next().value)
     }
     return retained
   }
@@ -551,7 +556,7 @@ export function createAssetPackService(options) {
       async take(zip, entry, index) {
         const file = path.join((await dir()).dir, index + path.posix.extname(entry.path)), hash = createHash('sha256')
         await zip.consume(entry, compose(new Transform({transform(chunk, encoding, callback) { hash.update(chunk); callback(null, chunk) }}), createWriteStream(file, {flags:'wx'})))
-        return new SpooledFile(entry.size, file, hash.digest('hex'))
+        return new SpooledFile(entry.size, file, hash.digest('hex'), spoolFileStamp(await stat(file, {bigint:true})))
       },
       retain() { users++ },
       // resolves when the last user's release has removed the spool; callers that can wait do, so nothing runs after them

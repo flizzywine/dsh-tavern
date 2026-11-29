@@ -7,7 +7,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resol
 const HTML = '<div id="hp">体力</div><script>DshCardPage.onData(d=>document.getElementById("hp").textContent=d.ledger.hp)</script>'
 const PAGE = {id: 'status', label: '辉夜的状态', size: 'window', html: HTML, figures: [{name: '辉夜', emotion: '开心'}], card: {name: '辉夜大小姐'}, preload: [], data: {ledger: {hp: 3}}}
 
-function harness({page = PAGE, pages = {pages: [], fresh: false}, failRead = false, options = {}} = {}) {
+function harness({page = PAGE, pages = {pages: [], fresh: false}, failRead = false, options = {}, place, windowExtra} = {}) {
   const calls = [], frames = [], lifecycles = [], fills = []
   const messageListeners = new Set()
   let notify = null
@@ -23,12 +23,12 @@ function harness({page = PAGE, pages = {pages: [], fresh: false}, failRead = fal
   const host = {appendChild: frame => { frame.isConnected = true }}
   const window = {console, getComputedStyle: () => ({getPropertyValue: () => ''}),
     addEventListener: (type, fn) => { if (type === 'message') messageListeners.add(fn) },
-    removeEventListener: (type, fn) => { if (type === 'message') messageListeners.delete(fn) }}
+    removeEventListener: (type, fn) => { if (type === 'message') messageListeners.delete(fn) }, ...windowExtra}
   const rpc = (method, args, sessionId) => {
     calls.push({method, args, sessionId})
     if (method === 'readCardPage') return failRead ? Promise.reject(new Error('坏了')) : Promise.resolve({ok: true, page: page && (args.withHtml ? page : {...page, html: undefined, data: {ledger: {hp: 2}}})})
     if (method === 'readCardPages') return Promise.resolve({ok: true, ...pages})
-    if (method === 'locateCardPageAsset') return Promise.resolve({ok: true, place: null})
+    if (method === 'locateCardPageAsset') return Promise.resolve({ok: true, place: [].concat(place || []).find(item => item.id === args.ref.id) || null})
     return Promise.reject(new Error('unexpected ' + method))
   }
   const createCardFrame = props => {
@@ -182,4 +182,21 @@ test('a page knows whether it stands in for the stage entry (data().entry)', asy
     assert.match(h.lifecycles[0].props.content, entry ? /"entry":true/ : /"entry":false/)
     page.dispose()
   }
+})
+
+test('page asset blobs are held under a byte budget: the oldest read is dropped and fetched again', async () => {
+  const leases = [], MiB = 1024 * 1024
+  const h = harness({place: [{id: 'a', packId: 'p', bundleKey: 'ka', file: 'a.bin'}, {id: 'b', packId: 'p', bundleKey: 'kb', file: 'b.bin'}],
+    windowExtra: {fetch: async url => ({ok: true, blob: async () => ({url, size: 40 * MiB})})},
+    options: {packService: () => ({leaseBundle: async ref => { leases.push(ref.bundleKey); return {url: '/x/lease/t/', ticket: 't'} }, releaseLease() {}})}})
+  const page = openPage(h)
+  await settle()
+  const source = h.frames[0].contentWindow
+  const read = async id => { h.send(source, 'asset', {kind: 'videos', id}); await settle() }
+  await read('a'); await read('a')
+  assert.deepEqual(leases, ['ka'], 'a second read of the same asset is served from the cache')
+  await read('b')
+  await read('a')
+  assert.deepEqual(leases, ['ka', 'kb', 'ka'], '80 MiB passes the 64 MiB budget: the oldest (a) was dropped')
+  page.dispose()
 })

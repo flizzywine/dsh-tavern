@@ -19,6 +19,26 @@
 			return groups;
 		}
 		// @include-domain worldbook-mvu-entry.js
+		// @include-domain worldbook-prompt-order.js
+		// 条目排序 (one choice for every book, like the library's sort): 书中顺序 is the book's own order; 注入顺序 is the order the
+		// entries are joined into the prompt (top first, the server's promptOrder); 标题 by the entry's name. Each group sorts on its own.
+		const WORLD_BOOK_ENTRY_SORT_STORAGE_KEY = "dsh-tavern-worldbook-entry-sort";
+		const WORLD_BOOK_ENTRY_SORTS = [["book", "书中顺序"], ["prompt", "注入顺序"], ["title", "标题"]];
+		function normalizeWorldBookEntrySort(value) { return WORLD_BOOK_ENTRY_SORTS.some(function (item) { return item[0] === value; }) ? value : "book"; }
+		function sortWorldBookEditorGroups(groups, entries, sort) {
+			if (sort === "book") return groups;
+			let compare;
+			if (sort === "prompt") {
+				const rank = new Map(promptOrder(entries || []).map(function (entry, position) { return [entry, position]; }));
+				compare = function (a, b) { return rank.get(a.entry) - rank.get(b.entry); };
+			} else {
+				const name = function (entry) { return String(entry.comment || entry.title || ""); };
+				compare = function (a, b) { return name(a.entry).localeCompare(name(b.entry), "zh-Hans-CN", { numeric: true }) || a.index - b.index; };
+			}
+			const sorted = {};
+			for (const key of Object.keys(groups)) sorted[key] = groups[key].slice().sort(compare);
+			return sorted;
+		}
 		// @include-domain worldbook-layout-reorder.js
 		const WORLD_BOOK_BACKGROUND_HELP = "只交给后台变量更新任务，不发给正文模型";
 		const WORLD_BOOK_ENTRY_GROUPS = [
@@ -398,20 +418,15 @@
 				}));
 			const layoutSum = layoutSnapshot && layoutSnapshot.summary ? layoutSnapshot.summary : null;
 			const layoutBtnLabel = layoutSum
-				? "常驻排布 · " + layoutSum.totalCount + " 条 · " + wblFmtTokens(layoutSum.totalTokens)
+				? "常驻排布：当前启用的 " + layoutSum.totalCount + " 条 · " + wblFmtTokens(layoutSum.totalTokens)
 				: "常驻排布";
 			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib" }, h("div", { className: "ap-ui ap-library" },
-				h("header", { className: "ap-head dsh-tavern-wblib-head" },
-					h("h2", null, "世界书库", h(WorldBookRecallGuide)),
-					h("button", {
-						type: "button",
-						className: "dsh-wbl-entry-btn",
-						title: "可视化查看并调整常驻与固定通道条目的实际注入顺序",
-						onClick: function () { setLayoutOpen(true); }
-					}, h(WblIcon, { name: "bars" }), h("span", null, layoutBtnLabel))),
+				h("header", { className: "ap-head" },
+					h("h2", null, "世界书库", h(WorldBookRecallGuide))),
 				h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } }),
 				h("div", { className: "ap-pack-toolbar" },
 					h(packUi.PackSearchBox, { label: "搜索世界书", placeholder: "搜索世界书或人物卡", value: searchQuery, onChange: setSearchQuery }),
+					h(packUi.IconButton, { icon: "layers", label: layoutBtnLabel, onClick: function () { setLayoutOpen(true); } }),
 					h(packUi.SortMenu, { sort: sortMode, onSort: changeSortMode, sorts: WORLD_BOOK_SORTS }),
 					h(packUi.IconButton, { icon: "download", label: "导入世界书", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } })),
 				error ? h(packUi.HintLine, { text: error, action: "重新读取", onAction: refresh }) : null,

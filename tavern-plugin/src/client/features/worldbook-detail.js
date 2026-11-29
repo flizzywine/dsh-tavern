@@ -2,7 +2,7 @@
 		// The book's page in the 舞台素材 language, like the card detail page: ‹ name ✎ … ⋯ (导出 · 重命名文件… · 在对话中引用 ·
 		// 删除世界书…), then StageSection headings — 设置 (全局生效, 说明), 人物卡 (the cards bound to it: a name opens that card's page in
 		// 人物卡库, ✕ unbinds, ＋ binds another), 条目 (search,
-		// the lamp filter and ＋ on one row; groups 常驻 · 非常驻 · 禁用 · 仅后台变量更新, each a windowed list). An entry's lamp is its
+		// the lamp filter, the sort (书中顺序 · 注入顺序 · 标题) and ＋ on one row; groups 常驻 · 非常驻 · 禁用 · 仅后台变量更新, each a windowed list). An entry's lamp is its
 		// state (蓝 常驻, 绿 非常驻, 灰 禁用). Every change saves itself when it is left (R17): one entry update per change, the book
 		// itself only when an entry is added or deleted; the head says 正在保存… / 已保存.
 		const WORLD_BOOK_SELECTIVE_LOGIC = ["至少一个命中", "不全部命中", "全部不命中", "全部命中"];
@@ -131,6 +131,15 @@
 			const [error, setError] = usePersistentError("世界书编辑");
 			const [query, setQuery] = React.useState(""), deferredQuery = React.useDeferredValue(query);
 			const [filter, setFilter] = React.useState("all");
+			const [entrySort, setEntrySort] = React.useState(function () {
+				try { return normalizeWorldBookEntrySort(window.localStorage.getItem(WORLD_BOOK_ENTRY_SORT_STORAGE_KEY)); }
+				catch (_) { return "book"; }
+			});
+			function changeEntrySort(value) {
+				const next = normalizeWorldBookEntrySort(value);
+				setEntrySort(next);
+				try { window.localStorage.setItem(WORLD_BOOK_ENTRY_SORT_STORAGE_KEY, next); } catch (_) {}
+			}
 			const [openRefs, setOpenRefs] = React.useState(function () { return props.initialOpenRef ? new Set([props.initialOpenRef]) : new Set(); });
 			React.useEffect(function () {
 				if (!props.initialOpenRef) return;
@@ -320,7 +329,7 @@
 					h(WorldBookAddMenu, { label: "绑定人物卡", noun: "人物卡", choices: unbound.map(function (card) { return { value: card.path, name: card.name || card.path, note: "" }; }),
 						loading: false, disabled: props.bindingBusy, onOpen: function () {}, onPick: props.onBindCard })));
 			// ---- 条目
-			const groups = groupWorldBookEditorEntries(entries, deferredQuery, filter);
+			const groups = sortWorldBookEditorGroups(groupWorldBookEditorEntries(entries, deferredQuery, filter), entries, entrySort);
 			const narrowing = !!deferredQuery.trim() || filter !== "all";
 			const filterName = WORLD_BOOK_ENTRY_FILTERS.find(function (item) { return item[0] === filter; })[1];
 			const filterMenu = h(ui.Popover, { label: "筛选条目", className: "ap-filter-anchor",
@@ -334,6 +343,7 @@
 			const tools = h("div", { className: "dsh-wbd-tools" },
 				h(ui.PackSearchBox, { label: "搜索条目", placeholder: "搜索标题、内容或触发词", value: query, onChange: setQuery }),
 				filterMenu,
+				h(ui.SortMenu, { sort: entrySort, onSort: changeEntrySort, sorts: WORLD_BOOK_ENTRY_SORTS }),
 				h(ui.IconButton, { icon: "plus", label: "新增条目", disabled: pending > 0, onClick: addEntry }));
 			const row = function (item) {
 				const entry = item.entry, open = openRefs.has(entry.ref);
