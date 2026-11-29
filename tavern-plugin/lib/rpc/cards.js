@@ -204,7 +204,7 @@ export function createCardHandlers(deps) {
       const encrypt = args?.password !== undefined
       if (encrypt && (typeof args.password !== 'string' || !args.password.length)) throw new Error('请设置人物卡密码')
       const cardPath = normalizeResourcePath(args?.path, 'card')
-      return cardExportJobs.run(args?.progressId, async report => {
+      const started = cardExportJobs.run(args?.progressId, async report => {
         let card, output
         try {
           // 压缩素材 (`compress`) reports its own stage first, its bar from 0 to 100; packing (and encrypting) follows.
@@ -225,8 +225,12 @@ export function createCardHandlers(deps) {
           await card?.dispose(); if (output) await rm(output, { force: true }).catch(() => {})
         }
       })
+      return args?.waitForCompletion === true ? { ...started, waitForCompletion: true } : started
     },
-    cardExportProgress(args) { return { progress: cardExportJobs.view(args?.progressId) } },
+    cardExportProgress(args) {
+      if (args?.waitForCompletion === true) return cardExportJobs.wait(args.progressId).then(progress => ({ progress }))
+      return { progress: cardExportJobs.view(args?.progressId) }
+    },
     cancelCardExport(args) { return cardExportJobs.cancel(args?.progressId) },
     // the page's word on how saving the file ended (saved / failed / cancelled, bytes written of the total, the reason):
     // one line in the host log, the only record of a save once the page is gone.

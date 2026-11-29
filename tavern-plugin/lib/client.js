@@ -3883,12 +3883,15 @@ window.__ModuleLoader__.load({
 		// the failed step (error.step, error.code). Aborting `signal` cancels the job.
 		async function runCardExport(rpc, args, {onProgress, signal} = {}) {
 		    const progressId = 'card-export-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-		    await rpc('exportLibraryCard', {...args, progressId});
+		    signal?.throwIfAborted();
+		    const started = await rpc('exportLibraryCard', {...args, progressId, waitForCompletion:true});
+		    const waitForCompletion = started?.waitForCompletion === true;
 		    try {
 		        for (;;) {
-		            await new Promise(resolve => setTimeout(resolve, 500));
+		            if (!waitForCompletion) await new Promise(resolve => setTimeout(resolve, 500));
 		            signal?.throwIfAborted();
-		            const {progress} = await rpc('cardExportProgress', {progressId});
+		            const {progress} = await rpc('cardExportProgress', {progressId, ...(waitForCompletion ? {waitForCompletion} : {})}, undefined, {signal});
+		            signal?.throwIfAborted();
 		            if (!progress) throw new Error('这次导出已经结束或过期，请重新导出。');
 		            if (progress.stage === 'done') return progress.result;
 		            if (progress.stage === 'failed') throw Object.assign(new Error(progress.error.message), {step:progress.error.step, ...(progress.error.code ? {code:progress.error.code} : {})});
