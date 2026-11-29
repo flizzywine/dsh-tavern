@@ -20,16 +20,15 @@ test('reading during play returns the numbered script passages and keeps structu
   const single = await read({ limit: 1 })
   assert.equal(single.text, '第 2 段\n雨落下来。\n\n她关了窗。')
   assert.equal(single.result.chunks[0].id, 'chunk-1')
-  assert.equal((await read({ offset: 2, limit: 2 })).text,
+  assert.equal((await read({ position: 2, limit: 2 })).text,
     '第 2 段\n雨落下来。\n\n她关了窗。\n\n第 3 段\n灯亮了。')
-  assert.match((await read({ query: '灯' })).text, /第 3 段\n灯亮了。$/)
-  assert.equal((await read({ query: '门铃' })).text, '附近剧本里没有「门铃」。')
-  assert.equal((await read({ offset: 3 })).text, '第 3 段\n灯亮了。')
-  const pastEnd = await read({ offset: 4 })
+  assert.equal((await read({ position: 3 })).text, '第 3 段\n灯亮了。')
+  await assert.rejects(read({ query: '第 3 段' }), /请用 position/)
+  await assert.rejects(read({ offset: 3 }), /请用 position/)
+  const pastEnd = await read({ position: 4 })
   assert.equal(pastEnd.text, '剧本到这里结束。')
   assert.deepEqual(pastEnd.result.chunks, [])
   assert.equal(chat.scriptState.cursor, 1)
   chat.mode = 'card'
-  assert.match((await read({ offset: 2, limit: 1 })).text, /^下面是《夜雨》第 2 块的原文。全本共 3 块。/)
-  assert.equal((await read({ query: '门铃' })).text, '在《夜雨》中没有找到「门铃」。')
+  assert.match((await read({ position: 2, limit: 1 })).text, /^下面是《夜雨》第 2 块的原文。全本共 3 块。/)
 })

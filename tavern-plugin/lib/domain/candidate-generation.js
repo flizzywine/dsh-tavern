@@ -459,12 +459,12 @@ const COMPACT_CANDIDATE_SUBMIT_TOOL = Object.freeze({
 
 export const SCRIPT_READ_TOOL = Object.freeze({
   name: 'tavern_read_script',
-  description: '按段号读剧本，或按关键词搜索全本。查阅不改变剧本进度。',
+  description: '按段号读取剧本原文。查阅不改变剧本进度。',
   parameters: {
     type: 'object',
+    required: ['position'],
     properties: {
-      position: { type: 'integer', minimum: 1, description: '要读第几段' },
-      query: { type: 'string', description: '要找的词' }
+      position: { type: 'integer', minimum: 1, description: '要读的段号，从 1 编号。例如第 3 段填 3。' }
     },
     additionalProperties: false
   }
@@ -485,32 +485,17 @@ export const SCRIPT_POINT_TOOL = Object.freeze({
 
 function readCandidateScript(script, card, chat, call) {
   const total = script.chunks.length
-
-  function readPosition(position) {
-    if (position >= total) return '剧本到这里结束。'
-    const chunk = script.chunks[position]
-    const projected = projectAgentContent(chunk.text, {
-      charName: str(card && card.name),
-      macroState: chat && chat.macroState
-    })
-    return scriptPassagesText([{ number: position + 1, text: projected.agentText }])
-  }
-
   const args = call.arguments !== null && typeof call.arguments === 'object'
     ? call.arguments
     : parseJsonLenient(call.arguments)
-  const query = str(args.query).trim()
-  const hasQuery = query !== ''
-  const hasPosition = args.position !== undefined
-  if (hasQuery === hasPosition) throw new Error('请提供一个块号或一个搜索词，任选其一。')
-  if (hasQuery) {
-    const needle = query.toLocaleLowerCase()
-    const found = script.chunks.findIndex(function (chunk) { return str(chunk.text).toLocaleLowerCase().includes(needle) })
-    return found < 0 ? `剧本里没有「${query}」。` : readPosition(found)
-  }
-  const requested = Number(args.position)
-  if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error(`请选择第 1 至 ${total + 1} 段。`)
-  return readPosition(requested - 1)
+  const position = args?.position
+  if (!Number.isSafeInteger(position) || position < 1 || position > total + 1) throw new Error(`请用 position 指定第 1 至 ${total + 1} 段。`)
+  if (position > total) return '剧本到这里结束。'
+  const projected = projectAgentContent(script.chunks[position - 1].text, {
+    charName: str(card && card.name),
+    macroState: chat && chat.macroState
+  })
+  return scriptPassagesText([{ number: position, text: projected.agentText }])
 }
 
 export function createCandidateGenerator(options) {

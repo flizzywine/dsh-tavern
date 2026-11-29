@@ -164,29 +164,11 @@ function readWindow(script, query, offset, limit) {
   return { title: str(script.title), total, from: start + 1, to: end, chunks: chunks.slice(start, end) }
 }
 
-function playWindow(script, state, query, offset, limit) {
+function playWindow(script, state, offset, limit) {
   const chunks = chunksOf(script)
   const total = chunks.length
   const cursor = Math.max(0, Math.min(Math.max(0, total - 1), Number(state.cursor) || 0))
   if (total === 0) return { title: str(script && script.title), total, from: 0, to: 0, chunks: [], cursor: 0 }
-  const radius = 10
-  const windowFrom = Math.max(0, cursor - radius)
-  const windowTo = Math.min(total - 1, cursor + radius)
-  const keyword = str(query).trim()
-  if (keyword !== '') {
-    for (let i = windowFrom; i <= windowTo; i++) {
-      if (str(chunks[i].text).includes(keyword)) {
-        const from = Math.max(windowFrom, i - 1)
-        const to = Math.min(windowTo, i + 1)
-        return {
-          title: str(script.title), total, from: from + 1, to: to + 1,
-          chunks: chunks.slice(from, to + 1), cursor: cursor + 1,
-          matchOrder: chunks[i].order, windowFrom: windowFrom + 1, windowTo: windowTo + 1
-        }
-      }
-    }
-    return { title: str(script.title), total, from: 0, to: 0, chunks: [], cursor: cursor + 1, windowFrom: windowFrom + 1, windowTo: windowTo + 1, notFound: true }
-  }
   if (Number.isSafeInteger(offset) && offset > total) {
     return { title: str(script.title), total, from: 0, to: 0, chunks: [], cursor: cursor + 1, pastEnd: true }
   }
@@ -195,8 +177,7 @@ function playWindow(script, state, query, offset, limit) {
   const end = Math.min(total - 1, start + maxLimit - 1)
   return {
     title: str(script.title), total, from: start + 1, to: end + 1,
-    chunks: chunks.slice(start, end + 1), cursor: cursor + 1,
-    windowFrom: windowFrom + 1, windowTo: windowTo + 1
+    chunks: chunks.slice(start, end + 1), cursor: cursor + 1
   }
 }
 
@@ -353,7 +334,7 @@ export function createScriptContinuity() {
     }
     if (request.kind === 'info') return infoOf(script)
     if (request.kind === 'read') return readWindow(script, request.query, request.offset, request.limit)
-    if (request.kind === 'play') return playWindow(script, state, request.query, request.offset, request.limit)
+    if (request.kind === 'play') return playWindow(script, state, request.offset, request.limit)
     if (request.kind === 'choice') {
       const advances = request.recommend === true && shouldRecommendNext(state, chunks)
       const cursor = advances ? state.cursor + 1 : state.cursor

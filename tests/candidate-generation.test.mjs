@@ -166,6 +166,7 @@ test('generating candidates after binding a script switches the same conversatio
   assert.match(run.modelRequests[1].requestText, /follows naturally from the last passage and steers toward the script's next events/)
   assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
   assert.deepEqual(run.modelRequests[1].tools.map(tool => tool.name), ['tavern_read_script', 'tavern_point_script', 'candidate_submit_choices'])
+  assert.deepEqual(Object.keys(run.modelRequests[1].tools[0].parameters.properties), ['position'])
   assert.match(run.modelRequests[1].requestText, /^<script_reference>\n共 \d+ 段\n第 1 段\n旅店相遇。[\s\S]*?\n<\/script_reference>/)
   assert.doesNotMatch(run.modelRequests[1].requestText, /revision|latest story turn|<script_window>|chunk-00001|character-design/)
   assert.equal(run.chat().mode, 'script')
@@ -182,17 +183,17 @@ test('generating candidates keeps an explicit free story opening after binding',
   assert.equal(run.chat().mode, 'story')
 })
 
-test('剧本定位随有效候选一起生效，回看或查空不会覆盖定位', async () => {
+test('剧本定位随有效候选一起生效，按段号查阅不会覆盖定位', async () => {
   const run = harness({ mode: 'script', outputs: [async options => {
     const read = args => options.onToolCall({ name: 'tavern_read_script', arguments: args })
     const point = position => options.onToolCall({ name: 'tavern_point_script', arguments: { position } })
     assert.equal(await read({ position: 1 }), '第 1 段\n旅店相遇。')
-    assert.match(await read({ query: '钟楼' }), /^第 3 段\n[^\n]*钟楼/)
+    assert.equal(await read({ position: 3 }), '第 3 段\n钟楼对峙。')
     assert.equal(await point(1), '请选择第 2 至 3 段。')
     assert.equal(await point(3), '候选提交后从第 3 段续写。')
     assert.equal(await point(4), '请选择第 2 至 3 段。')
     assert.equal(await read({ position: 2 }), '第 2 段\n雨夜追踪。')
-    assert.equal(await read({ query: '门铃' }), '剧本里没有「门铃」。')
+    await assert.rejects(read({ query: '第 3 段' }), /请用 position/)
     assert.equal(await read({ position: 4 }), '剧本到这里结束。')
     assert.equal(run.chat().scriptState.cursor, 0)
     return JSON.stringify({ choices: storyChoices })

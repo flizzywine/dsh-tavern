@@ -132,7 +132,7 @@ test('the native writing request keeps live script reads paired and replays only
     modelStream: async function * (input) {
       requests.push(input.messages)
       const block = requests.length === 1
-        ? { type: 'tool-call', id: 'reading', name: 'tavern_read_script', arguments: '{"offset":2}' }
+        ? { type: 'tool-call', id: 'reading', name: 'tavern_read_script', arguments: '{"position":2}' }
         : { type: 'text', text: '她听见了风。' }
       yield { type: 'block-start', index: 0, blockType: block.type }
       yield { type: 'block-end', index: 0, block }
