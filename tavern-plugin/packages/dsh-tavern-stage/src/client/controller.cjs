@@ -972,6 +972,9 @@ function GalStage(props) {
     }
     function go(delta, fromSkip, pastPictures) {
         forkLipSync.wake();
+        // An insert page closes first: a picture finished late is opened (查看) while the next reply is being written, and
+        // that wait must not keep it up until the new round's text arrives.
+        if (insert && !pastPictures) { if (!skipping) return turnPicture(delta); setInserted(null); }
         if (awaiting || sceneHolding) return false;
         if (!fromSkip && skipLatch) { setSkipping(false); return; }
         if (insert && !pastPictures) { if (!skipping) return turnPicture(delta); setInserted(null); }
