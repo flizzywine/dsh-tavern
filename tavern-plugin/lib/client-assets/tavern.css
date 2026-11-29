@@ -3585,8 +3585,6 @@ html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind
 .dsh-tavern-player-persona-form .fork-textarea { box-sizing: border-box; width: 100%; }
 .dsh-tavern-player-persona-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dsh-tavern-player-personas .dsh-wbd-card-link { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding-inline: 4px; }
-.dsh-tavern-player-persona-description { padding-block: 6px; }
-.dsh-tavern-player-persona-description summary { cursor: pointer; }
 
 /* One card style for every block. */
 .dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section, .dsh-tavern-settings-group) {

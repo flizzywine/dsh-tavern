@@ -106,8 +106,6 @@ function createConversationSettingsModule({
                 disabled: busy || !player || !library,
                 onCommit: id => id === createChoice ? onCreatePersona(sessionId) : save(id),
                 trail: updated ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => save(persona.id) }, "应用更新") : null }),
-            persona?.description ? h("details", { className: "dsh-tavern-player-persona-description" }, h("summary", null, "查看本局设定描述"),
-                h("div", { className: "dsh-tavern-user-profile-text" }, persona.description)) : null,
             problemLine(error || libraryError));
     }
     function SessionPreset({ sessionId }) {
