@@ -4584,7 +4584,8 @@ window.__ModuleLoader__.load({
 		    if (selected.sprite?.imagePools) {
 		        const id = packAvatarShared().stateImageId(selected,emotion,imageSelection), manifest = sprites[selected.sprite.manifestKey];
 		        const state = packSpriteEmotions().spriteEmotionState(manifest,id);
-		        if (!state) return null;
+		        // the image's own head shot needs no sprite document (a caller holding the figure only)
+		        if (!state && !selected.avatars?.[id]) return null;
 		        const source = {outfit:selected,manifest,state,emotion:id,defaultEmotion:id,spriteOnly:true};
 		        const avatar = selectPackAvatar(source);
 		        return avatar ? {...avatar,outfitKey:selected.key,avatarSource:source} : null;
