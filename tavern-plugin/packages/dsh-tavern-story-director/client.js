@@ -144,7 +144,25 @@ window.__ModuleLoader__.load({
           h('p', null, '裁定详情和实际数值变更可在正文楼层查看。')))
     }
 
-    function DirectorPanel({ ui, sidebar, gameId, visible, openTrace }) {
+    function DirectorShortcuts({ sessionId, openView }) {
+      const [error, setError] = React.useState('')
+
+      async function open(view) {
+        setError('')
+        try {
+          if (!await openView(sessionId, view)) throw new Error('未能打开剧情导演。')
+        } catch (failure) {
+          setError(failure.message || String(failure))
+        }
+      }
+
+      return h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': '剧情导演快捷入口' },
+        h('button', { type: 'button', className: 'tavern-director-control', onClick: () => open('chat') }, '脑暴灵感'),
+        h('button', { type: 'button', className: 'tavern-director-control', onClick: () => open('plan') }, '剧情路线'),
+        error && h('span', { role: 'alert' }, error))
+    }
+
+    function DirectorPanel({ ui, sidebar, gameId, visible, openTrace, navigation }) {
       const [state, setState] = React.useState(null)
       const [question, setQuestion] = React.useState('')
       const [sending, setSending] = React.useState(null)
@@ -155,7 +173,8 @@ window.__ModuleLoader__.load({
       const [models, setModels] = React.useState(null)
       const [modelLoadFailed, setModelLoadFailed] = React.useState(false)
       const [modelLoadAttempt, reloadModels] = React.useState(0)
-      const [view, setView] = React.useState('chat')
+      const view = React.useSyncExternalStore(navigation.subscribe, () => navigation.get(gameId))
+      const setView = next => navigation.set(gameId, next)
       const retry = React.useRef(null)
 
       React.useEffect(() => {
@@ -321,6 +340,27 @@ window.__ModuleLoader__.load({
       inject: ['tavernUi', 'betterSidebar'],
       apply(ctx) {
         const { tavernUi: ui, betterSidebar: sidebar } = ctx
+        const views = new Map()
+        const listeners = new Set()
+        const navigation = {
+          get: gameId => views.get(gameId) || 'chat',
+          set(gameId, view) {
+            if (navigation.get(gameId) === view) return
+            if (view === 'chat') views.delete(gameId)
+            else views.set(gameId, view)
+            for (const listener of listeners) listener()
+          },
+          subscribe(listener) {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+          }
+        }
+
+        function openView(gameId, view) {
+          navigation.set(gameId, view)
+          return ui.openPanel('director', gameId)
+        }
+
         function openTrace(target) {
           const workspace = ctx.get?.('uiWorkspace')
           if (typeof workspace?.openSession !== 'function') throw new Error('当前界面无法打开子代理轨迹。')
@@ -336,6 +376,7 @@ window.__ModuleLoader__.load({
             .tavern-director-guide-button:disabled { opacity:.45; cursor:default; }
             .tavern-director-workspace { display:flex; flex:1; flex-direction:column; height:100%; min-height:0; min-width:0; }
             .tavern-director-nav,.tavern-director-actions { display:flex; flex:none; flex-wrap:wrap; gap:6px; }
+            .tavern-director-shortcuts { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:2px 0; color:var(--dsw-alias-label-secondary); font:var(--dsw-font-xxs-12); }
             .tavern-director-nav { padding:8px 10px; border-bottom:1px solid var(--dsw-alias-border-2); }
             .tavern-director-control { padding:5px 8px; border:1px solid var(--dsw-alias-border-2); border-radius:6px; background:transparent; color:var(--dsw-alias-label-primary); font:var(--dsw-font-xxs-12); cursor:pointer; }
             .tavern-director-control[aria-pressed="true"],.tavern-director-control:hover:enabled { background:var(--dsw-alias-fill-2); }
@@ -352,7 +393,11 @@ window.__ModuleLoader__.load({
         })
         ui.registerPanel({
           id: 'director', title: '剧情导演',
-          render: ({ gameId, visible }) => h(DirectorPanel, { key: gameId, ui, sidebar, gameId, visible, openTrace })
+          render: ({ gameId, visible }) => h(DirectorPanel, { key: gameId, ui, sidebar, gameId, visible, openTrace, navigation })
+        })
+        if (typeof ui.registerComposerSlot === 'function' && typeof ui.openPanel === 'function') ui.registerComposerSlot({
+          id: 'director-shortcuts', modes: ['play'], render: ({ sessionId }) => sessionId
+            ? h(DirectorShortcuts, { key: sessionId, sessionId, openView }) : null
         })
         if (typeof ui.registerComposerTool === 'function' && typeof ui.openPanel === 'function') ui.registerComposerTool({
           id: 'director', modes: ['play'], render: ({ sessionId }) => h('button', {
