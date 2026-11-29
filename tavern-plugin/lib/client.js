@@ -46632,6 +46632,20 @@ function tavernIsSkillReminder(source) {
         || producer === '@deepseek-ai/dsh-tool-skill' || producer === 'dsh-tool-skill'
 }
 
+const tavernSkillCatalogBlock = /<available_skills>\s*([\s\S]*?)\s*<\/available_skills>/i
+
+function tavernIsSkillCatalog({ source, content }) {
+    return source?.kind === 'skill-catalog' || (tavernIsSkillReminder(source)
+        && source?.kind !== 'skill-invocation'
+        && content?.some(block => block?.type === 'text' && tavernSkillCatalogBlock.test(block.text)) === true)
+}
+
+function tavernIsEmptySkillCatalog(message) {
+    if (!tavernIsSkillCatalog(message)) return false
+    if (Array.isArray(message.source.entries)) return message.source.entries.length === 0
+    return message.content?.some(block => block?.type === 'text' && tavernSkillCatalogBlock.exec(block.text)?.[1] === '') === true
+}
+
 function tavernIsRuntimeReminder(source) {
     return source?.kind === 'runtime-context' || source?.kind === 'agent-instructions'
         || source?.kind === 'plugin:@deepseek-ai/dsh-system-prompt'
@@ -46648,7 +46662,7 @@ function tavernIsHostSystemReminder({ source, content }) {
 }
 
 if (typeof window === 'undefined') {
-    module.exports = { tavernIsSkillReminder, tavernIsRuntimeReminder, tavernStripSystemReminders, tavernIsHostSystemReminder }
+    module.exports = { tavernIsSkillReminder, tavernIsSkillCatalog, tavernIsEmptySkillCatalog, tavernIsRuntimeReminder, tavernStripSystemReminders, tavernIsHostSystemReminder }
 }
 function tavernIsWritingInjection(message) {
     return message?.source?.kind === 'plugin:dsh-tavern-pure-writer' && message.source.form === 'inject'
@@ -46742,11 +46756,12 @@ function installTavernStoryExternalHistory(options) {
 		const originalDispose = typeof binding.dispose === 'function' ? binding.dispose : null
 		const record = { binding: binding, assembler: assembler, sessionId: sessionId, originalBuild: originalBuild,
 			originalDispose: originalDispose, lastEnabled: assembler.activeTargets && assembler.activeTargets.has('chat') ? undefined : controller.isEnabled(sessionId),
-			hideSystemReminders: false, hideSkillContext: false }
+			hideSystemReminders: false, hideSkillContext: false, hideEmptySkillCatalog: false }
 		function filteredBuild(context, target) {
 			if (controller.alive && target === 'trajectory' && context.state?.kind === 'context') {
 				if (tavernIsLegacySeedTrajectory(context.state)) return null
 				if (record.hideSystemReminders && tavernIsHostSystemReminder(context.state)) return null
+				if (record.hideEmptySkillCatalog && tavernIsEmptySkillCatalog(context.state)) return null
 				if (record.hideSkillContext) {
 					if (tavernIsSkillReminder(context.state.source)) return null
 					const state = tavernWithoutPrivateWritingReceipts(context.state)
@@ -46785,6 +46800,7 @@ function installTavernStoryExternalHistory(options) {
 				if (!controller.alive || !active.has(record) || policy?.hideSystemReminders !== true) return
 				record.hideSystemReminders = true
 				record.hideSkillContext = policy.hideSkillContext === true
+				record.hideEmptySkillCatalog = policy.hideEmptySkillCatalog === true
 				if (assembler.activeTargets?.has('trajectory')) binding.rebuild()
 			}).catch(function () {})
 		}

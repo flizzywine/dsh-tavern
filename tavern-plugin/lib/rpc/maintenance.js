@@ -89,7 +89,8 @@ export function createMaintenanceHandlers(deps) {
       })
       const hideSkillContext = ['story', 'script'].includes(game?.mode)
         && Boolean(await pluginApi?.writingPreparation?.forGame(sessionId))
-      return { hideSystemReminders, ...(hideSkillContext ? { hideSkillContext } : {}) }
+      return { hideSystemReminders, ...(hideSkillContext ? { hideSkillContext } : {}),
+        ...(!game && hideSystemReminders ? { hideEmptySkillCatalog: true } : {}) }
     },
     async getLatestRequestContext(args) {
       const sessionId = str(args?.sessionId)

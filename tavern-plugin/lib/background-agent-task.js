@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 import { isPresetTurnBoundaryInput, runtimePresetPhaseMessages } from './domain/runtime-preset-lifecycle.js'
 import { ensureSessionStablePrefix, readSessionStablePrefix, sessionStablePrefixSections, withCurrentWorldbook } from './domain/session-stable-prefix.js'
 import { promptSection } from './domain/prompt-section.js'
+import reminders from './domain/system-reminders.cjs'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -35,6 +36,10 @@ function str(value) {
 // defines one (tavern.member with `system`), and a director without the shared background context.
 function ownsPrefix(input) {
   return input.task === 'polish' || input.ownPrefix === true || !usesSharedBackgroundContext(input)
+}
+
+function allowsBackgroundSkillLoader(input) {
+  return input.task === 'plugin' && !ownsPrefix(input)
 }
 
 // 将中段预设固定插入在当前轮任务输入之前，使多步工具循环的每一步保持相同前缀而不退回到历史最顶部。
@@ -226,6 +231,15 @@ export function createBackgroundAgentTask(options) {
         directionCalls.set(chunk.index, call)
         state.input.onToolCallDelta({ ...call })
       })
+      // The native Skill plugin proposes catalog updates as messages. Filter them
+      // before DSH adds them to the session as well as to the next request.
+      childCtx.on('agent/pre-step', async function (_payload, next) {
+        const decision = await next()
+        if (decision.kind !== 'enter') return decision
+        const omitCatalog = allowsBackgroundSkillLoader(state.input) ? reminders.tavernIsEmptySkillCatalog : reminders.tavernIsSkillCatalog
+        if (!decision.messages.some(omitCatalog)) return decision
+        return { ...decision, messages: decision.messages.filter(message => !omitCatalog(message)) }
+      }, { prepend: true })
       childCtx.on('agent/pre-step', async function ({ agent, turn, step }, next) {
         const decision = await next()
         if (!descriptorAppended && decision.kind === 'enter') {
@@ -290,7 +304,9 @@ export function createBackgroundAgentTask(options) {
         }
       })
       childCtx.systemPrompt.suppressRuntimeContext()
-      childCtx.tools.restrict({ allow: director || ownsPrefix(state.input) ? [] : [QUERY_LOREBOOK_TOOL, 'skill', 'tavern_read_skill_reference', 'web_search', ...(childCtx.tools.get?.('web_fetch') ? ['web_fetch'] : [])] })
+      childCtx.tools.restrict({ allow: director || ownsPrefix(state.input) ? [] : [QUERY_LOREBOOK_TOOL,
+        ...(allowsBackgroundSkillLoader(state.input) ? ['skill', 'tavern_read_skill_reference'] : []),
+        'web_search', ...(childCtx.tools.get?.('web_fetch') ? ['web_fetch'] : [])] })
       const hostTools = createHostToolPolicy(childCtx)
       childCtx.on('system-prompt/assemble', async function (_assembly, context, next) {
         return hostTools.assemble(await next(), context, async (assembly, tools) => {
@@ -300,7 +316,7 @@ export function createBackgroundAgentTask(options) {
           const names = new Set(state.taskToolNames)
           if (!director && !ownsPrefix(input)) {
             if (input.worldbookSkillsEnabled) names.add(QUERY_LOREBOOK_TOOL)
-            if (input.task === 'plugin') {
+            if (allowsBackgroundSkillLoader(input)) {
               names.add('skill')
               names.add('tavern_read_skill_reference')
             }

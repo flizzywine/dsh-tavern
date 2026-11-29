@@ -222,6 +222,8 @@ test('native candidate requests and their tool logs exclude host Skills and the 
   const legacy = [
     { role: 'user', source: { kind: 'skill-catalog', entries: [{ name: foreign }, { name: approved.name }] },
       content: [{ type: 'text', text: '<available_skills>旧目录</available_skills>' }] },
+    { role: 'user', source: { kind: 'skill-catalog', form: 'catalog', entries: [], update: true },
+      content: [{ type: 'text', text: '<system-reminder>The available skill catalog changed.\n<available_skills>\n</available_skills>\nNo skills are currently available through the `skill` tool.</system-reminder>' }] },
     { role: 'user', source: { kind: 'skill-invocation', name: foreign },
       content: [{ type: 'text', text: 'OLD_HOST_SKILL_BODY' }] },
     { role: 'assistant', source: { kind: 'model', provider: 'fixture', model: 'fixture' },
@@ -247,12 +249,13 @@ test('native candidate requests and their tool logs exclude host Skills and the 
     })
   } })
   t.after(() => h.dispose())
-  await h.runBackground({ sessionId: chat.sessionId, task: 'candidate', persistent: true,
+  const result = await h.runBackground({ sessionId: chat.sessionId, task: 'candidate', persistent: true,
     selection: { provider: 'scene-fixture', model: 'fixture-text' }, messages: [], tools: [] })
   assert.equal(h.requests.length, 1)
   assert.ok(records.length)
   assert.deepEqual(records.at(-1).tools, h.requests[0].tools)
   assert.ok(!h.requests[0].tools.some(tool => tool.name === 'skill'))
+  assert.ok(h.traceEvents(result.traceSessionId).every(event => event.data?.source?.kind !== 'skill-catalog'))
   for (const request of [h.requests[0], records.at(-1)]) {
     assert.doesNotMatch(JSON.stringify(request.messages), /available_skills|play-support/)
   }
@@ -261,6 +264,26 @@ test('native candidate requests and their tool logs exclude host Skills and the 
     assert.doesNotMatch(text, /diagnose-windows-sandbox-acl|OLD_HOST_SKILL_BODY|posture_submit|OLD_POSTURE_RESULT/)
     assert.match(text, /背景记录/)
   }
+})
+
+test('后台插件任务保留有效 Skill 目录，空更新不会写入轨迹', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+  const entry = { name: 'play-support', description: '后台任务 Skill' }
+  const catalog = (entries, text) => ({ id: crypto.randomUUID(), role: 'user',
+    source: { kind: 'skill-catalog', form: 'catalog', update: true, entries },
+    content: [{ type: 'text', text }] })
+  const available = catalog([entry], '<available_skills>\n- `play-support`: 后台任务 Skill\n</available_skills>')
+  const empty = catalog([], '<available_skills>\n</available_skills>\nNo skills are currently available through the `skill` tool.')
+  const h = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, { setupHost(ctx) {
+    ctx.on('agent/pre-step', async (_input, next) => {
+      const decision = await next()
+      return decision.kind === 'enter' ? { ...decision, messages: [...decision.messages, available, empty] } : decision
+    })
+  } })
+  t.after(() => h.dispose())
+  await h.runBackground({ sessionId: 'scene-parent', task: 'plugin',
+    selection: { provider: 'scene-fixture', model: 'fixture-text' }, messages: [], tools: [] })
+  assert.ok(h.requests[0].tools.some(tool => tool.name === 'skill'))
+  assert.deepEqual(h.requests[0].messages.filter(message => message.source?.kind === 'skill-catalog'), [available])
 })
 
 test('Tavern native executor overrides an inherited program executor only in its own scope', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
