@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
 const TASK_PROMPT = 'Character design task started manually by the user. With empty design notes, pick the important characters needing a new or fuller design from the current story and existing files; with notes, follow them first. '
-  + "Load character-design with skill, then check this game's lorebook and existing files by name or alias with character_design_read. If the lorebook already defines a character, character_design_reuse completes it with no new file; call character_design_save only for new characters without a definition or to revise an existing design file. Leave variables and story text untouched."
+  + "Check this game's lorebook and existing files by name or alias with character_design_read. Use character_design_reuse for a complete lorebook entry and character_design_save to create or revise a profile."
 
 /** One explicit request, with drafts committed only after the agent succeeds. */
-export function createManualCharacterDesign({ archive, store, runAgent, selection, beginTask, withForegroundAgent = (_id, work) => work(), publishWorldbook,
+export function createManualCharacterDesign({ archive, store, runAgent, selection, beginTask, readInstructions, withForegroundAgent = (_id, work) => work(), publishWorldbook,
   signal,
   onStatus = () => {}, onError = error => console.error('人物设计保存状态失败', error) }) {
   const jobs = new Map()
@@ -63,10 +63,9 @@ export function createManualCharacterDesign({ archive, store, runAgent, selectio
     return { status: 'queued' }
   }
   async function execute(chat, guidance, model, sessionId, taskRun, requestId, setTask) {
-    let result
     try {
       signal?.throwIfAborted()
-      const card = await store.readCard(chat)
+      const [card, instructions] = await Promise.all([store.readCard(chat), readInstructions?.()])
       const snapshot = archive.snapshotWorldbook(chat, chat.openingWorldbookSnapshot?.version === 1
         ? null : await store.readWorldBook?.(chat, card))
       const worldbookDraft = { openingWorldbookSnapshot: snapshot }
@@ -81,16 +80,14 @@ export function createManualCharacterDesign({ archive, store, runAgent, selectio
       let saveError = ''
       const recent = (chat.messages || []).filter(message => message.role === 'user' || message.role === 'assistant').slice(-12)
         .map(message => ({ role: message.role, text: message.sourceText || message.text || '' }))
-      result = await withForegroundAgent(sessionId, () => runAgent({
-        task: 'character-design', persistent: true,
-        persistentSessionId: taskRun.participantRequest.sessionId,
-        rewindTo: taskRun.participantRequest.rewindTo,
-        rewindFormatVersion: taskRun.participantRequest.formatVersion,
-        onPersistentSessionReady: id => taskRun.bindSession(id), sessionId, chatId: chat.id, selection: model,
-        backgroundTasks: { variables: false, characterDesign: true },
+      await withForegroundAgent(sessionId, () => runAgent({
+        task: 'character-design', persistent: false, operationId: taskRun.operationId,
+        sessionId, chatId: chat.id, selection: model,
+        temperature: 0.7, webSearchEnabled: false,
         signal,
-        system: archive.promptSection('character_design', TASK_PROMPT),
+        system: archive.promptSection('character_design', [TASK_PROMPT, instructions].filter(Boolean).join('\n\n')),
         messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ guidance, card: { name: card.name, description: card.description, personality: card.personality, scenario: card.scenario }, recent }) }] }],
+        acceptWithoutText: () => draft.changed() || draft.reused().length > 0,
         tools: draft.tools, onToolCall: async call => {
           const output = await draft.execute(call)
           if (call?.name === archive.saveToolName) {
@@ -105,7 +102,7 @@ export function createManualCharacterDesign({ archive, store, runAgent, selectio
         ? '人物档案保存失败：' + saveError + '。模型未完成修正，请重试。'
         : '模型未调用人物档案保存工具，本次未保存设计档案。请重试；若持续出现，请检查后台模型是否支持工具调用。')
       // Character files change no story: in-flight work fenced on the revision stays valid.
-      const completed = await taskRun.commit({ participant: taskRun.participant(result), stateChanged: false, beforePersist: publishWorldbook ? current => publishWorldbook(current, [...savedCharacters.values()]) : undefined, apply: current => {
+      const completed = await taskRun.commit({ stateChanged: false, beforePersist: publishWorldbook ? current => publishWorldbook(current, [...savedCharacters.values()]) : undefined, apply: current => {
         signal?.throwIfAborted()
         if (current.characterDesignTask?.requestId !== requestId) throw new Error('人物设计任务已更换')
         for (const reuse of draft.reused()) {
@@ -120,7 +117,7 @@ export function createManualCharacterDesign({ archive, store, runAgent, selectio
       if (completed.status !== 'committed') throw new Error('剧情已变化，本次设计未保存，请重试。')
       onStatus(String(sessionId || ''))
     } catch (error) {
-      await taskRun.fail(result)
+      await taskRun.fail()
       await setTask('failed', error)
     }
   }

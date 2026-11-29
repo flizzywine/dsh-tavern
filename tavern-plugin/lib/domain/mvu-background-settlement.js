@@ -2,12 +2,6 @@ import { promptSection } from './prompt-section.js'
 import { openingSettlementContext } from './settlement-turn.js'
 import { keyForms } from './encoded-keys.js'
 import { createBackgroundTaskFrame } from './agent-input-frame.js'
-import {
-  CHARACTER_DESIGN_READ_TOOL,
-  CHARACTER_DESIGN_READ_TOOL_NAME,
-  CHARACTER_DESIGN_SAVE_TOOL,
-  CHARACTER_DESIGN_SAVE_TOOL_NAME
-} from './character-design-document.js'
 import { variableDiagnosticSummary } from './mvu-diagnostics.js'
 import { normalizeBackgroundTasks } from './tavern-settings.js'
 import { resolveRuntimeMacroText } from './runtime-content-projection.js'
@@ -24,11 +18,8 @@ export const PROMPT_PROSE = Object.freeze({
   p006: "Player Guide (ongoing):",
   p007: "The player's standing requests for this game. Follow what they say about variable direction, numeric scale and state changes, but create no events the story hasn't shown.",
   p008: "Guidance for this re-settlement (this run only):",
-  p009: "Character design (as needed):",
-  p010: "If an important character worth keeping long-term appears this turn, you may load character-design with skill, then read or save character files per the Skill. Designs are saved separately, not as MVU operations.",
   p011: "Settle variables from facts the story text confirms and explicit initialization facts in this turn's opening setup or Card Helper handoff, never from the player's unrealized intentions, read or inferred.",
   p012: "Don't update from older turns, hidden reasoning, choices or events that didn't happen.",
-  p013: "If character design is truly needed, load character-design and call the character file tools in this background agent; no other agent is needed. Then continue this turn's settlement.",
   p016: "Submit this turn's variable changes with mvu_submit_update (an empty operations list when nothing changed); variables are saved only through it. Keep JSON in the tool call.",
   p017: "If a number is uncertain, a reasonable value is enough; exactness isn't required."
 })
@@ -644,7 +635,6 @@ export function projectMvuBackgroundRequest(frame) {
   const state = object(frame.authoritativeState)
   const output = object(frame.foregroundOutput)
   const rules = object(frame.taskRules)
-  const tasks = normalizeBackgroundTasks(rules.backgroundTasks)
   const updateRules = Array.isArray(rules.updateRules) ? rules.updateRules : []
   return {
     messages: [{
@@ -674,18 +664,15 @@ export function projectMvuBackgroundRequest(frame) {
       ...(rules.guides?.length ? [PROMPT_PROSE.p006,
         PROMPT_PROSE.p007,
         ...rules.guides.map((text, index) => (index + 1) + '. ' + text)] : []),
-      ...(rules.guidance ? [PROMPT_PROSE.p008, str(rules.guidance)] : []),
-      ...(tasks.characterDesign ? [PROMPT_PROSE.p009,
-      PROMPT_PROSE.p010] : [])
+      ...(rules.guidance ? [PROMPT_PROSE.p008, str(rules.guidance)] : [])
     ].join('\n')),
     system: promptSection('variable_settlement', [
       PROMPT_PROSE.p011,
       PROMPT_PROSE.p012,
-      ...(tasks.characterDesign ? [PROMPT_PROSE.p013] : []),
       PROMPT_PROSE.p016,
       PROMPT_PROSE.p017
     ].join('\n')),
-    tools: [...(tasks.characterDesign ? [CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL] : []), ...(rules.backfillTools || []), MVU_SUBMIT_UPDATE_TOOL]
+    tools: [...(rules.backfillTools || []), MVU_SUBMIT_UPDATE_TOOL]
   }
 }
 
@@ -693,7 +680,6 @@ export function projectMvuBackgroundRequest(frame) {
 export function createMvuSettlementModule(options = {}) {
   if (!options.model || typeof options.model.run !== 'function') throw new Error('MVU Settlement 缺少后台模型 adapter')
   if (!options.runtime || typeof options.runtime.settleMvuUpdate !== 'function') throw new Error('MVU Settlement 缺少官方 Runtime adapter')
-  const characterDesign = options.characterDesign
   const maxAttempts = Math.max(1, Math.min(3, Math.floor(Number(options.maxAttempts) || 3)))
   function taskFrame(input) {
     return createMvuBackgroundTaskFrame(input)
@@ -831,13 +817,6 @@ export function createMvuSettlementModule(options = {}) {
       try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, basedOnRevision: input.basedOnRevision, messageId: input.messageId, swipeId: input.swipeId, attempt, traceSessionId, stage, ...details }) } catch { /* Diagnostics must not change settlement behaviour. */ }
     }
     async function executeTool(call) {
-      if (call && (call.name === CHARACTER_DESIGN_READ_TOOL_NAME || call.name === CHARACTER_DESIGN_SAVE_TOOL_NAME)) {
-        if (!tasks.characterDesign) return JSON.stringify({ ok: false, error: '人物设计已关闭' })
-        if (!characterDesign || typeof characterDesign.execute !== 'function') {
-          return JSON.stringify({ ok: false, retryable: false, error: '人物设计存储不可用，请继续完成变量结算' })
-        }
-        return await characterDesign.execute(input.chatId, call)
-      }
       const backfillTool = (input.backfillTools || []).find(tool => tool.definition.name === call?.name)
       if (backfillTool) {
         if (feedback?.ok) return JSON.stringify({ ok: false, error: '变量已经提交：补记要在 mvu_submit_update 之前。' })

@@ -130,7 +130,6 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
   const candidates = createCandidateGenerator({
     store, model, planner, prompt, scripts: continuity, worldBookContext, tasks, expandedCandidates,
     followScriptBinding: activation?.followForCandidates,
-    characterDesign: { async execute() { return JSON.stringify({ ok: true }) } },
     async stableWorldBookContext(currentChat, currentCard) {
       assert.equal(currentChat.id, chat.id)
       assert.equal(currentCard.name, card.name)
@@ -158,13 +157,14 @@ test('generating candidates after binding a script switches the same conversatio
   const before = run.chat().messages
   const free = await run.candidates.generate({ ...target, requestId: 'before-binding' })
   assert.equal(free.choices.length, 5)
+  assert.deepEqual(run.modelRequests[0].tools.map(tool => tool.name), ['candidate_submit_choices'])
 
   run.bindScript()
   const bound = await run.candidates.generate({ ...target, requestId: 'after-binding' })
   assert.equal(bound.choices.length, 1)
   assert.equal(run.plannerCalls[1].task, prompt('candidate-script'))
   assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
-  assert.ok(run.modelRequests[1].tools.some(tool => tool.name === 'tavern_read_script'))
+  assert.deepEqual(run.modelRequests[1].tools.map(tool => tool.name), ['tavern_read_script', 'tavern_point_script', 'candidate_submit_choices'])
   assert.match(run.modelRequests[1].requestText, /【接下来的剧本 · 共 \d+ 段】\n第 1 段\n旅店相遇。/)
   assert.doesNotMatch(run.modelRequests[1].requestText, /revision|latest story turn|candidate_submit_choices|<script_window>|chunk-00001|character-design/)
   assert.equal(run.chat().mode, 'script')

@@ -2,7 +2,6 @@ import { scriptForState } from './script-layout.js'
 import { scriptPassagesText } from './script-read-text.js'
 import { projectAgentContent, projectAgentMessageText } from './runtime-content-projection.js'
 import { createBackgroundTaskCoordinator } from './background-task-coordinator.js'
-import { CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL } from './character-design-document.js'
 import { sessionEvents } from './session-events.js'
 import { storyEventTurn } from './session-upgrade-references.js'
 
@@ -540,7 +539,6 @@ export function createCandidateGenerator(options) {
   const scripts = options.scripts
   const timeline = options.timeline
   const tasks = options.tasks || createBackgroundTaskCoordinator({ store, timeline })
-  const characterDesign = options.characterDesign
   const waitUntilSettled = typeof options.waitUntilSettled === 'function' ? options.waitUntilSettled : async function () {}
   const now = typeof options.now === 'function' ? options.now : Date.now
   const logger = options.logger || console
@@ -600,8 +598,6 @@ export function createCandidateGenerator(options) {
       if (script === undefined || !Array.isArray(script.chunks) || script.chunks.length === 0) throw new Error('剧本文件不存在，请重新为人物卡导入剧本')
       scriptWindow = scripts.inspect({ script, state: chat.scriptState, request: { kind: 'choice' } })
     }
-    const backgroundTasks = await options.backgroundTasks?.(chat)
-    const designEnabled = backgroundTasks?.characterDesign !== false
     const task = prompt(scriptMode ? 'candidate-script' : expanded ? 'candidate-story' : 'candidate-story-compact')
     const preparedWorldbook = typeof options.worldBookContext === 'function' ? await options.worldBookContext(chat, card) : undefined
     const constantWorldBookContext = preparedWorldbook !== undefined ? preparedWorldbook.context : typeof options.stableWorldBookContext === 'function'
@@ -641,13 +637,6 @@ export function createCandidateGenerator(options) {
     let submittedChoices = null
     let submissionError = null
     async function onToolCall(call) {
-      if (call && (call.name === CHARACTER_DESIGN_READ_TOOL.name || call.name === CHARACTER_DESIGN_SAVE_TOOL.name)) {
-        if (!designEnabled) return JSON.stringify({ ok: false, error: '人物设计已关闭' })
-        if (!characterDesign || typeof characterDesign.execute !== 'function') {
-          return JSON.stringify({ ok: false, retryable: false, error: '人物设计存储不可用，请继续完成候选生成' })
-        }
-        return await characterDesign.execute(chat.id, call)
-      }
       if (call && call.name === CANDIDATE_SUBMIT_TOOL_NAME) {
         try {
           const args = call.arguments !== null && typeof call.arguments === 'object' ? call.arguments : parseJsonLenient(call.arguments)
@@ -670,14 +659,9 @@ export function createCandidateGenerator(options) {
       sessionId: input.sessionId,
       task: 'candidate',
       turn: Number(chat.messages?.findLast(message => message.role === 'assistant')?.turn) || 0,
-      backgroundTasks,
       selection,
       temperature: 0.8,
-      system: [
-        context.taskText,
-        ...(designEnabled ? [scriptMode ? '若需要补全长期人物设定，先参照人物设计指引整理档案，再提交选择。'
-          : '若确实需要建立、补全或修订长期人物设计，在当前后台 Agent 内调用 skill 加载 character-design，并按 Skill 使用人物档案工具；在这个 Agent 里做就行，不另建 Agent。完成后继续提交候选项。'] : [])
-      ].join('\n\n'),
+      system: context.taskText,
       backgroundContext: context.stableText,
       turnContext: context.dynamicText,
       candidateScriptWindow: context.candidateScriptWindow,
@@ -696,7 +680,7 @@ export function createCandidateGenerator(options) {
       try {
         await reportStage('generating')
         run = await model.runCandidate(Object.assign({}, callOptions, {
-          tools: [...(scriptMode ? [SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL] : []), ...(designEnabled ? [CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL] : []), submitTool],
+          tools: scriptMode ? [SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, submitTool] : [submitTool],
           onToolCall,
           maxToolCalls: scriptMode ? 15 : 10,
           stopToolsWhen: function () { return submittedChoices !== null },

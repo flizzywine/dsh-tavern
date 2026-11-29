@@ -15,10 +15,6 @@ import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessio
 // expose provider-reported director usage before the temporary agent is disposed.
 import { lastDirectorProviderUsage } from './domain/stage-director-tokens.js'
 import { randomUUID } from 'node:crypto'
-import {
-  CHARACTER_DESIGN_FINISH_TOOL,
-  createCharacterDesignStage
-} from './domain/character-design-stage.js'
 import { isPresetTurnBoundaryInput, runtimePresetPhaseMessages } from './domain/runtime-preset-lifecycle.js'
 import { ensureSessionStablePrefix, readSessionStablePrefix, sessionStablePrefixSections, withCurrentWorldbook } from './domain/session-stable-prefix.js'
 import { promptSection } from './domain/prompt-section.js'
@@ -26,8 +22,9 @@ import { promptSection } from './domain/prompt-section.js'
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
   p002: "You are a Tavern background agent, apart from foreground story generation, doing a one-off plugin task. Output only what the task asks; don't continue the story or change game state yourself. Consult the lorebook and history as needed.",
-  p003: "You are a Tavern background agent, apart from foreground story generation. In one story branch you handle state settlement and choice generation in turn; character design runs only when the user explicitly starts it. Follow the task protocol appended to each turn exactly, keeping each task's output format to that task. The latest authoritative state overrides older dynamic state in the session.",
-  p004: "The card system prompt below only governs choice text; settlement, filtering, character design and other background tasks follow their own protocols."
+  p003: "You are a Tavern background agent, apart from foreground story generation. In one story branch you handle state settlement and choice generation in turn. Follow the task protocol appended to each turn exactly, keeping each task's output format to that task. The latest authoritative state overrides older dynamic state in the session.",
+  p004: "The card system prompt below applies only to choice text.",
+  p005: "You are the Tavern character design agent. Use the current task's design instructions to create, revise or reuse character profiles."
 })
 
 function str(value) {
@@ -91,7 +88,8 @@ export function maximumBackgroundTokens(selection) {
 }
 
 export function traceError(error, traceSessionId, task) {
-  const fallback = task === 'settlement' ? '后台状态结算失败' : task === 'plugin' ? '插件后台任务失败' : '后台候选生成失败'
+  const fallback = task === 'settlement' ? '后台状态结算失败' : task === 'plugin' ? '插件后台任务失败'
+    : task === 'character-design' ? '人物设计失败' : '后台候选生成失败'
   const wrapped = new Error(str(error && error.message || error) || fallback, { cause: error })
   wrapped.traceSessionId = traceSessionId
   return wrapped
@@ -107,12 +105,7 @@ export function createBackgroundAgentTask(options) {
   const stableBackgroundTools = []
   const stableNames = new Set()
   const configuredBackgroundTools = Array.isArray(options.backgroundTools) ? options.backgroundTools : []
-  const hasCharacterDesignTools = configuredBackgroundTools.some(function (tool) {
-    return tool && (tool.name === 'character_design_read' || tool.name === 'character_design_save')
-  })
-  const backgroundToolCatalog = configuredBackgroundTools
-    .concat(hasCharacterDesignTools ? [CHARACTER_DESIGN_FINISH_TOOL] : [])
-    .concat(sharedBackgroundTools.map(function (item) { return item.tool }))
+  const backgroundToolCatalog = configuredBackgroundTools.concat(sharedBackgroundTools.map(function (item) { return item.tool }))
   for (const tool of backgroundToolCatalog) {
     if (!tool || typeof tool.name !== 'string' || stableNames.has(tool.name)) continue
     stableNames.add(tool.name)
@@ -194,8 +187,7 @@ export function createBackgroundAgentTask(options) {
 
   function setupFor(state, descriptor, appendDescriptor) {
     const backgroundPersona = promptSection('background_role', state.input.task === 'plugin'
-      ? PROMPT_PROSE.p002
-      : PROMPT_PROSE.p003)
+      ? PROMPT_PROSE.p002 : state.input.task === 'character-design' ? PROMPT_PROSE.p005 : PROMPT_PROSE.p003)
     let descriptorAppended = !appendDescriptor
     return async function (childCtx) {
       // Legacy directors retain their exact preview; shared-context directors keep scoped native tools.
@@ -308,7 +300,7 @@ export function createBackgroundAgentTask(options) {
           const names = new Set(state.taskToolNames)
           if (!director && !ownsPrefix(input)) {
             if (input.worldbookSkillsEnabled) names.add(QUERY_LOREBOOK_TOOL)
-            if (state.characterDesignStage || input.task === 'character-design' || input.task === 'plugin') {
+            if (input.task === 'plugin') {
               names.add('skill')
               names.add('tavern_read_skill_reference')
             }
@@ -370,24 +362,14 @@ export function createBackgroundAgentTask(options) {
         const { maxTokens: _oldLimit, ...request } = inherited
         const limit = Number.isSafeInteger(input.maxTokens) && input.maxTokens > 0 ? input.maxTokens : maximumBackgroundTokens(input.selection)
         if (limit !== undefined) request.maxTokens = limit
-        return backgroundRequestTemperature(request, input, state.characterDesignStage)
+        return backgroundRequestTemperature(request, input)
       })
     }
   }
 
   function installTaskTools(state, input, session) {
-    let tools = (input.task === 'stage-director' ? directorTaskTools(input, sharedBackgroundTools) : (Array.isArray(input.tools) ? input.tools : []))
+    const tools = input.task === 'stage-director' ? directorTaskTools(input, sharedBackgroundTools) : (Array.isArray(input.tools) ? input.tools : [])
     if (input.task === 'stage-director') state.directorTools = tools
-    const hasCharacterDesignTools = tools.some(function (tool) {
-      return tool && (tool.name === 'character_design_read' || tool.name === 'character_design_save')
-    })
-    if (hasCharacterDesignTools && !tools.some(function (tool) { return tool && tool.name === CHARACTER_DESIGN_FINISH_TOOL.name })) {
-      tools = tools.concat([CHARACTER_DESIGN_FINISH_TOOL])
-    }
-    const characterDesignStage = hasCharacterDesignTools
-      ? createCharacterDesignStage({ temperature: input.characterDesignTemperature })
-      : null
-    state.characterDesignStage = characterDesignStage
     // director turns end by transaction/model choice, not a call quota.
     const maxToolCalls = input.task === 'stage-director' ? Infinity : Number.isInteger(input.maxToolCalls) && input.maxToolCalls > 0 ? input.maxToolCalls : 8
     let toolCallCount = 0
@@ -430,25 +412,19 @@ export function createBackgroundAgentTask(options) {
               return JSON.stringify({ ok: false, retryable: false, message: input.toolLimitMessage || '当前任务的工具调用次数已达上限，请结束本轮。' })
             }
           }
-          const invoke = async function () {
-            input.signal?.throwIfAborted()
-            if (readable) return str(await executeReadTool(state, tool.name, args, {
-              anchor: state.sharedAnchor, signal: input.signal, scope: readScope
-            }))
-            return shared
-              ? str(await shared.execute({ input, args, execution }))
-              : str(await input.onToolCall({ name: tool.name, arguments: args }))
-          }
-          const result = characterDesignStage
-            ? str(await characterDesignStage.execute(tool.name, invoke))
-            : await invoke()
+          input.signal?.throwIfAborted()
+          const result = readable ? await executeReadTool(state, tool.name, args, {
+            anchor: state.sharedAnchor, signal: input.signal, scope: readScope
+          }) : shared ? await shared.execute({ input, args, execution })
+            : await input.onToolCall({ name: tool.name, arguments: args })
           if (typeof input.stopToolsWhen === 'function' && input.stopToolsWhen()) execution?.concludeTurn?.()
-          return result
+          return str(result)
         }
       }
-      // A plugin task runs in its own one-off Session: its own tools join the fixed list there.
+      // One-off tasks can bring tools that are absent from the resident catalog.
       const active = state.activeToolTask
-      const extraDisposers = input.task === 'plugin' && !state.readCapability ? tools.filter(tool => !stableNames.has(tool.name)).map(tool => state.ctx.tools.register({
+      const hasTaskRegistrations = input.task === 'character-design' || (input.task === 'plugin' && !state.readCapability)
+      const extraDisposers = hasTaskRegistrations ? tools.filter(tool => !stableNames.has(tool.name)).map(tool => state.ctx.tools.register({
         name: tool.name, description: tool.description, parameters: tool.parameters,
         output: { schema: { type: 'string' }, render: function (_args, value) { return [{ type: 'text', text: value }] } },
         execute: (args, execution) => active.execute(tool, args, execution)
@@ -456,7 +432,6 @@ export function createBackgroundAgentTask(options) {
       return async function () {
         for (const dispose of extraDisposers.reverse()) await dispose()
         if (state.activeToolTask !== null && state.activeToolTask !== undefined) state.activeToolTask = null
-        if (state.characterDesignStage === characterDesignStage) state.characterDesignStage = null
       }
     }
     const stopWhen = typeof input.stopToolsWhen === 'function' ? input.stopToolsWhen : null
@@ -491,13 +466,8 @@ export function createBackgroundAgentTask(options) {
             }
             const call = { name: tool.name, arguments: args }
             const shared = input.task === 'stage-director' && usesSharedBackgroundContext(input) ? sharedByName.get(tool.name) : undefined
-            const invoke = async function () {
-              input.signal?.throwIfAborted()
-              return shared ? str(await shared.execute({ input, args, execution })) : str(await input.onToolCall(call, { signal: input.signal }))
-            }
-            const result = characterDesignStage
-              ? str(await characterDesignStage.execute(tool.name, invoke))
-              : await invoke()
+            input.signal?.throwIfAborted()
+            const result = str(shared ? await shared.execute({ input, args, execution }) : await input.onToolCall(call, { signal: input.signal }))
             const complete = stopWhen?.()
             if (complete) execution?.concludeTurn?.()
             if (input.task !== 'polish' && (complete || (closeAtLimit && toolCallCount >= maxToolCalls))) await removeTools()
@@ -511,10 +481,7 @@ export function createBackgroundAgentTask(options) {
           }
         })
     }).filter(function (dispose) { return typeof dispose === 'function' })
-    return async function () {
-      await removeTools()
-      if (state.characterDesignStage === characterDesignStage) state.characterDesignStage = null
-    }
+    return removeTools
   }
 
   // Hide the latest task (its request and everything after) from the model's
@@ -633,7 +600,9 @@ export function createBackgroundAgentTask(options) {
       if (rawResult === null) {
         if (typeof runtimeInput.acceptWithoutText !== 'function' || runtimeInput.acceptWithoutText() !== true) {
           if (director) throw new Error('导演模型没有调用工具，请换一个支持工具调用的模型')
-          throw new Error(input.task === 'settlement' ? '后台 Agent 没有返回结算文本' : input.task === 'plugin' ? '后台 Agent 没有返回任务结果' : '后台 Agent 没有返回候选文本')
+          throw new Error(input.task === 'settlement' ? '后台 Agent 没有返回结算文本'
+            : input.task === 'plugin' ? '后台 Agent 没有返回任务结果'
+              : input.task === 'character-design' ? '人物设计任务没有返回结果' : '后台 Agent 没有返回候选文本')
         }
       }
       if (input.task === 'polish') await options.flushSession?.(agent.session)

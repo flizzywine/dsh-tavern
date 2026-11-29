@@ -124,7 +124,7 @@ export function createManualLedger({ store, runAgent, selection, beginTask, with
           rewindTo: taskRun.participantRequest.rewindTo,
           rewindFormatVersion: taskRun.participantRequest.formatVersion,
           onPersistentSessionReady: id => taskRun.bindSession(id), sessionId, chatId: chat.id, selection: model,
-          backgroundTasks: { variables: false, posture: false, characterDesign: false },
+          backgroundTasks: { variables: false, posture: false },
           system: promptSection('ledger_task', LEDGER_ITEM.system({ from: backlog.from + 1, through: backlog.through })),
           messages: [{ role: 'user', content: [{ type: 'text', text: promptSection('ledger_material', ledgerContext(chat.ledger) + '\n\nStory to process:\n' + backlog.text) }] }],
           tools: [LEDGER_SUBMIT_TOOL],

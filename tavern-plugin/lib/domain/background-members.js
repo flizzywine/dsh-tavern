@@ -28,10 +28,9 @@ export function participantOf(role) {
   return memberOf(role) || String(role || '')
 }
 
-// The coordinator slot a role waits for. A plugin task has no resident Session, but it
-// writes the reply's variables beside settlement, so it waits for 书记's slot.
+// One-shot tasks that publish game state wait for 书记's slot, with a Session of their own.
 export function slotOf(role) {
-  return memberOf(role) || (role === 'plugin-task' ? 'background' : String(role || ''))
+  return memberOf(role) || (role === 'plugin-task' || role === 'character-design' ? 'background' : String(role || ''))
 }
 
 // Members plugins register (tavern.member): `plugin:<owner>:<name>`. Their Sessions are the

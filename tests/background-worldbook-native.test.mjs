@@ -10,6 +10,7 @@ import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
 import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook-files.js'
 import { createSettlementItems } from '../tavern-plugin/lib/domain/background-pipeline.js'
 import { HISTORY_RECALL_TOOL } from '../tavern-plugin/lib/domain/history-recall.js'
+import { CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_REUSE_TOOL, CHARACTER_DESIGN_SAVE_TOOL } from '../tavern-plugin/lib/domain/character-design-document.js'
 
 test('原生后台按需检索与重启保持缓存前缀且不复制前台召回正文', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
@@ -30,7 +31,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     (name === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '')).join('\n'))
   ctx = await boot('background-worldbook-native-test', config)
   const requests = []
-  let searchPhase = null, directLookup = false
+  let searchPhase = null, directLookup = false, designLookup = false
   const searchCalls = []
   const worldbookPath = join(root, '少林.md')
   await writeFile(worldbookPath, '少林门规原文')
@@ -52,6 +53,8 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
       } else if (!directLookup && (lookup === 0 || lookup === 1)) {
         block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'query_lorebook',
           arguments: JSON.stringify({ action: lookup === 0 ? 'search' : 'read', query: '少林' }) }
+      } else if (designLookup && lookup === 2) {
+        block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'character_design_read', arguments: '{}' }
       }
       yield { type: 'block-start', index: 0, blockType: block.type }
       yield { type: 'block-end', index: 0, block }
@@ -96,7 +99,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     has: name => name === pluginTool.name
   } : null })
   const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL,
-    ...['mvu_submit_update', 'ledger_submit', 'character_design_read'].map(name => ({ name, description: name, parameters: { type: 'object' } }))],
+    ...['mvu_submit_update', 'ledger_submit'].map(name => ({ name, description: name, parameters: { type: 'object' } }))],
     sharedTools: [{ tool: HISTORY_RECALL_TOOL, execute: async () => 'fixture history' }],
     settlementItems: () => settlementItems,
     resolveWorldbookSkills: async () => true,
@@ -173,9 +176,21 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   for (const task of ['settlement', 'candidate', 'character-design']) {
     searchPhase = 0
     directLookup = task === 'settlement'
-    await runner.run({ sessionId: 'parent', task, persistent: true, selection, persistentSessionId: first.traceSessionId,
-      messages: [{ role: 'user', content: [{ type: 'text', text: '读取少林资料' }] }], tools: [] })
-    assert.equal(searchPhase, directLookup ? 2 : 3)
+    designLookup = task === 'character-design'
+    const trace = await runner.run({ sessionId: 'parent', task, selection,
+      ...(designLookup ? { operationId: 'manual-design', system: '独立人物设计指引',
+        tools: [CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_REUSE_TOOL, CHARACTER_DESIGN_SAVE_TOOL],
+        onToolCall: async ({ name }) => { assert.equal(name, 'character_design_read'); return '档案只供本次设计' } }
+        : { persistent: true, persistentSessionId: first.traceSessionId, tools: [] }),
+      messages: [{ role: 'user', content: [{ type: 'text', text: '读取少林资料' }] }] })
+    if (designLookup) {
+      assert.notEqual(trace.traceSessionId, first.traceSessionId)
+      assert.match(currentText(requests.at(-1)), /独立人物设计指引/)
+      assert.deepEqual(requests.at(-1).tools.map(tool => tool.name).sort(), ['character_design_read', 'character_design_reuse', 'character_design_save', 'query_lorebook'])
+      assert.match(JSON.stringify(requests.at(-1).messages), /档案只供本次设计/)
+      assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /展现沉默的压力|用简短对白推进/)
+    }
+    assert.equal(searchPhase, designLookup ? 4 : directLookup ? 2 : 3)
     assert.match(JSON.stringify(requests.at(-1).messages), /少林门规原文/)
     if (directLookup) {
       const event = sessionEvents(runner.requestSession(first.traceSessionId)).findLast(event => event.type === 'tool/result')
@@ -193,6 +208,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     pluginAvailable = enabled
     assert.equal((await run(first.traceSessionId)).traceSessionId, first.traceSessionId)
     assert.equal(requests.at(-1).tools.some(tool => tool.name === pluginTool.name), enabled)
+    assert.doesNotMatch(JSON.stringify(requests.at(-1)), /独立人物设计指引|character_design_|档案只供本次设计/)
   }
   const descriptors = sessionEvents(runner.requestSession(first.traceSessionId)).filter(event => event.type === 'subagent/descriptor')
   assert.equal(descriptors.length, 1)

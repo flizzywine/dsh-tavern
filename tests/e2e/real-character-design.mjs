@@ -122,7 +122,7 @@ export async function realCharacterDesignChecks({ page, step, savedChat, root, d
     const dir = join(root, 'profile-data/tavern/sessions'), calls = []
     for (const { path: file } of await currentSessionLogs(dir)) {
       const parsed = parseSessionLog(await readFile(file))
-      calls.push(...parsed.events.filter(event => event.type === 'tool/call' && ['character_design_read', 'character_design_save', 'character_design_finish', 'skill'].includes(event.data.name)).map(event => ({ sessionId: parsed.header.id, ...event })))
+      calls.push(...parsed.events.filter(event => event.type === 'tool/call' && event.data.name.startsWith('character_design_')).map(event => ({ sessionId: parsed.header.id, ...event })))
     }
     await writeFile(join(output, 'character-design-tools.json'), JSON.stringify(calls, null, 2))
     if (report.characterDesign) assert.ok(calls.filter(event => event.data.name === 'character_design_save').length >= 5)

@@ -109,7 +109,7 @@ import { createBoundScriptActivation } from './domain/bound-script-activation.js
 import { createSessionInventory } from './domain/session-inventory.js'
 import { createSessionViewSync } from './domain/session-view-sync.js'
 import { createCharacterDesignPublisher } from './domain/character-design-worldbook.js'
-import { characterDesignArchive } from './host/character-design.js'
+import { CHARACTER_DESIGN_SKILL, characterDesignArchive } from './host/character-design.js'
 import { prepareTemplateHistory, synchronizeTemplateHistory } from './domain/template-history.js'
 import { createServerTemplateSync, serverTemplateSyncState } from './domain/server-template-sync.js'
 import { createServerTemplateRuntime } from './domain/server-template-runtime.js'
@@ -319,7 +319,7 @@ import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-sto
 import { createChatPersistence } from './domain/chat-persistence.js'
 import { createChatJournalStore } from './domain/chat-journal-store.js'
 import { createResourceGraph } from './domain/resource-graph.js'
-import { normalizeBackgroundTasks, conversationUsesExpandedCandidates } from './domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates } from './domain/tavern-settings.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { registerModelSamplingHook } from './hooks/model-sampling.js'
 import { createSettingsTransfer } from './domain/settings-transfer.js'
@@ -645,6 +645,7 @@ export async function apply(ctx) {
     return null
   }
   async function skillEnabledFor(skill, agent) {
+    if (skill.name === CHARACTER_DESIGN_SKILL) return false
     if (await skillRoleFor(agent) !== 'foreground') return true
     const chat = await chatHeaderForSession(agent?.session?.id, ['disabledWritingSkills'])
     return !(chat?.disabledWritingSkills || []).map(canonicalTavernSkillName).includes(skill.name)
@@ -654,7 +655,7 @@ export async function apply(ctx) {
     const chat = state || await chatHeaderForSession(sessionId, ['mode', 'disabledWritingSkills'])
     if (!chat || groupOfMode(chat.mode) !== 'play') return null
     const disabled = new Set((chat.disabledWritingSkills || []).map(canonicalTavernSkillName))
-    return (await tavernSkills.list()).filter(skill => skill.agents.includes(role) && !disabled.has(skill.name))
+    return (await tavernSkills.list()).filter(skill => skill.name !== CHARACTER_DESIGN_SKILL && skill.agents.includes(role) && !disabled.has(skill.name))
   }
   let invalidateTavernSkills = () => {}
   ctx.inject(['sessionSkillCatalog'], scope => {
@@ -2100,7 +2101,7 @@ export async function apply(ctx) {
   const parallelBackgroundTasks = ['stage-director']
   // Reuse a fixed catalog of background registrations. Assembly selects the tools for each task.
   // Mod tools join the catalog with their variable-settlement backfill definitions.
-  const BACKGROUND_TOOLS = [CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL, CHARACTER_DESIGN_REUSE_TOOL, MVU_SUBMIT_UPDATE_TOOL, CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, LEDGER_SUBMIT_TOOL,
+  const BACKGROUND_TOOLS = [MVU_SUBMIT_UPDATE_TOOL, CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, LEDGER_SUBMIT_TOOL,
     ...modTools.filter(tool => tool.backfill).map(tool => tool.backfill.definition)]
   // What a background task asks of the runner beyond the game's background defaults, declared by the task's owner:
   // ownModel (keep the selection it brings), webSearch: false, cardContext: false (no card/worldbook injection),
@@ -2269,8 +2270,7 @@ export async function apply(ctx) {
   const mvuSettlement = createMvuSettlementModule({
     model: backgroundAgentRunner,
     runtime: tavernScriptHostAdapter,
-    diagnostics: mvuDiagnostics,
-    characterDesign: characterDesignDocuments
+    diagnostics: mvuDiagnostics
   })
   ctx.effect(() => () => backgroundAgentRunner.dispose(), 'dsh-tavern: dispose resident background agents')
   // Asset pictures come from an image plugin (tavern.imageProvider); Tavern keeps no image channels.
@@ -2534,7 +2534,7 @@ export async function apply(ctx) {
     settingsChanged: (gameId, plugin) => sessionSignals.publish(gameId, { kind: 'plugin-settings', version: plugin + ':' + Date.now() + ':' + Math.random().toString(36).slice(2) }),
     // A plugin published new state for its page side (tavernUi.watchState re-reads it).
     publishState: (gameId, plugin, name) => sessionSignals.publish(gameId, { kind: 'plugin-state:' + plugin + ':' + name, version: Date.now() + ':' + Math.random().toString(36).slice(2) }),
-    reservedToolNames: [...BACKGROUND_TOOLS, HISTORY_RECALL_TOOL].map(tool => tool?.name).concat(['posture_submit', STYLE_REFERENCE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'character_design_finish', 'worldbook_search', QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL, ...WORLDBOOK_ACCESS_TOOLS.filter(name => name !== 'read'), WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_UPDATE_LOREBOOK_TOOL, 'web_search', 'web_fetch', 'skill']).filter(Boolean),
+    reservedToolNames: [...BACKGROUND_TOOLS, HISTORY_RECALL_TOOL, CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL, CHARACTER_DESIGN_REUSE_TOOL].map(tool => tool?.name).concat(['posture_submit', STYLE_REFERENCE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'character_design_finish', 'worldbook_search', QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL, ...WORLDBOOK_ACCESS_TOOLS.filter(name => name !== 'read'), WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_UPDATE_LOREBOOK_TOOL, 'web_search', 'web_fetch', 'skill']).filter(Boolean),
     media: pluginMedia,
     data: pluginData,
     projectGameForeground(gameId, projection) {
@@ -2647,6 +2647,10 @@ export async function apply(ctx) {
     readCard: readPluginCard,
     characterDesignRuntime: Object.freeze({
       archive: characterDesignArchive,
+      readInstructions: async () => {
+        const skill = await tavernSkills.read(CHARACTER_DESIGN_SKILL)
+        return skill?.content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').trim() || ''
+      },
       publishWorldbook: publishCharacterDesign,
       store: Object.freeze({
         chatForSession: async gameId => {
@@ -3024,7 +3028,6 @@ export async function apply(ctx) {
     requestAnchor: contextHost.requestAnchor,
     expandedCandidates: readExpandedCandidates,
     followScriptBinding: boundScriptActivation.followForCandidates,
-    backgroundTasks: async chat => normalizeBackgroundTasks((await backgroundConfigForSession(chat.sessionId))?.backgroundTasks),
     store: {
       chatForSession: candidateContextReader.forSession,
       stateForSession: sessionStateForSession,
@@ -3044,7 +3047,6 @@ export async function apply(ctx) {
     scripts: scriptContinuity,
     timeline: storyTimeline,
     tasks: backgroundTasks,
-    characterDesign: characterDesignDocuments,
     waitUntilSettled: async function (chat) {
       let current = chat
       if (current === undefined) return

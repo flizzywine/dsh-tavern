@@ -18,6 +18,7 @@ function fixture(runAgent, initial = {}, queue = false, signal) {
   const tasks = coordinator(() => chat, value => { chat = value })
   const api = createManualCharacterDesign({
     archive: characterDesignArchive,
+    readInstructions: async () => '独立设计指引',
     signal,
     beginTask: queue ? (value, _sessionId, onQueued) => tasks.begin(value, 'character-design', { queue: true, onQueued }) : value => tasks.begin(value, 'character-design'),
     store: { chatForSession: async () => structuredClone(chat), readCard: async () => ({ name: '人物卡' }),
@@ -30,6 +31,9 @@ function fixture(runAgent, initial = {}, queue = false, signal) {
 test('提交时保留同时新增的世界书条目，发生手动正文冲突则拒绝整次提交', async () => {
   let concurrentEdit = () => {}
   const run = fixture(async input => {
+    assert.match(input.system, /独立设计指引/)
+    assert.equal(input.persistent, false)
+    assert.ok(input.operationId)
     assert.equal(JSON.parse(await input.onToolCall({ name: 'character_design_save', arguments: design })).ok, true)
     run.edit(concurrentEdit)
   })
@@ -37,6 +41,7 @@ test('提交时保留同时新增的世界书条目，发生手动正文冲突�
   concurrentEdit = chat => { chat.openingWorldbookSnapshot.document.entries[50] = { uid: 50, key: ['城镇'], content: '手动添加的城镇', disable: false } }
   await run.api.start({ sessionId: 'session' }); await run.api.wait('chat')
   assert.equal(run.get().characterDesignTask.status, 'done')
+  assert.equal(run.get().timeline.participants.background?.sessionId || '', '')
   assert.equal(run.get().openingWorldbookSnapshot.document.entries[50].content, '手动添加的城镇')
   const before = run.get().characterDesignDocument
   concurrentEdit = chat => { chat.openingWorldbookSnapshot.document.entries[0].content = '并发手动修改的人物' }
@@ -98,4 +103,19 @@ test('插件停用取消正在运行的人物设计，不提交已生成的草�
   assert.equal(run.get().openingWorldbookSnapshot, undefined)
   assert.equal(run.get().characterDesignTask.status, 'failed')
   assert.match(run.get().characterDesignTask.error, /插件已停用/)
+})
+
+test('人物设计等变量结算释放写入槽，且不改用结算会话', async () => {
+  const run = fixture(async input => {
+    assert.equal(input.persistentSessionId, undefined)
+    await input.onToolCall({ name: 'character_design_save', arguments: design })
+  }, {}, true)
+  const settlement = await run.tasks.begin(run.get(), 'settlement')
+  await settlement.bindSession('settlement-session')
+  assert.deepEqual(await run.api.start({ sessionId: 'session' }), { status: 'queued' })
+  await settlement.commit({ participant: settlement.participant({ traceSessionId: 'settlement-session', traceBoundary: 4 }) })
+  await run.api.wait('chat')
+  assert.equal(run.get().characterDesignTask.status, 'done')
+  assert.equal(run.get().timeline.participants.background.sessionId, 'settlement-session')
+  assert.equal(run.get().timeline.participants.background.boundary, 4)
 })
