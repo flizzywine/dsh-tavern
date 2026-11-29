@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "updatedAt": "2026-11-28T13:40:45.495Z",
+  "version": 2,
+  "updatedAt": "2026-11-29T05:26:55.163Z",
   "actors": {
     "hitagi": {
       "image": "hitagi-keyframe.jpg",
@@ -8,7 +8,80 @@
       "imageSha256": "ab3032dc77bfa06b5f4874f7543b197ebac95083d0c519b646ae5facf94e4968",
       "video": "hitagi-cutin.webm",
       "videoBytes": 1811359,
-      "videoSha256": "33c47253772fe986df249fc7a0766915df14ae69bb81e9579a6b73348e8601a7"
+      "videoSha256": "33c47253772fe986df249fc7a0766915df14ae69bb81e9579a6b73348e8601a7",
+      "duration": 6.583,
+      "variants": {
+        "critical": [
+          {
+            "key": "critical",
+            "image": "hitagi-critical.jpg",
+            "imageBytes": 97666,
+            "imageSha256": "a2867a234386398bef8422396bd1aefa285c1ae8f247b55a0ebc7b2faef7d633",
+            "video": "hitagi-critical.webm",
+            "videoBytes": 1677257,
+            "videoSha256": "cfb523b946b354b65dc909fc049d66da59bb91f68d6e83d9e660f1c9b4935287",
+            "duration": 6.583
+          },
+          {
+            "key": "classic",
+            "image": "hitagi-keyframe.jpg",
+            "imageBytes": 146556,
+            "imageSha256": "ab3032dc77bfa06b5f4874f7543b197ebac95083d0c519b646ae5facf94e4968",
+            "video": "hitagi-cutin.webm",
+            "videoBytes": 1811359,
+            "videoSha256": "33c47253772fe986df249fc7a0766915df14ae69bb81e9579a6b73348e8601a7",
+            "duration": 6.583
+          }
+        ],
+        "success": [
+          {
+            "key": "success",
+            "image": "hitagi-success.jpg",
+            "imageBytes": 57217,
+            "imageSha256": "75917b0995a3a1e324fb11101a65553298d12328e2d7182b54851144f8996778",
+            "video": "hitagi-success.webm",
+            "videoBytes": 1033584,
+            "videoSha256": "3f4d757e1390ac528bc84179613db1b82fa75bd6aff268c234f94d0fd622ae7c",
+            "duration": 6.583
+          }
+        ],
+        "failure": [
+          {
+            "key": "failure",
+            "image": "hitagi-failure.jpg",
+            "imageBytes": 42516,
+            "imageSha256": "eb7e8724f954f7f07b5df6c599f5fbf00ac71b78b7bbb241992bd3731542927b",
+            "video": "hitagi-failure.webm",
+            "videoBytes": 933072,
+            "videoSha256": "e9cf88b249ea3fed364eeade755f4f53d20027032f5a7e66f0e92cf4cbf2fccd",
+            "duration": 6.583
+          }
+        ],
+        "fumble": [
+          {
+            "key": "fumble",
+            "image": "hitagi-fumble.jpg",
+            "imageBytes": 76283,
+            "imageSha256": "38eda3ad19b6994cede3e965fb1225f919fd876a3b05edaa4c8c38f9d6612551",
+            "video": "hitagi-fumble.webm",
+            "videoBytes": 1253143,
+            "videoSha256": "92bb6fc43d073a23d323425fa863a795bba66666c3ef5ac332146679008082f5",
+            "duration": 6.583
+          }
+        ],
+        "hidden": [
+          {
+            "key": "hidden",
+            "image": "hitagi-hidden.jpg",
+            "imageBytes": 19473,
+            "imageSha256": "d367d210a79156b18e4623b4b1ebc86437f10482c4df12b59d08200ee9f38a8e",
+            "video": "hitagi-hidden.webm",
+            "videoBytes": 870744,
+            "videoSha256": "06999e15362f887d8c5cd784e1601be8027f1e66a2c1e68f00d6f2e8ad0c13c2",
+            "duration": 6.583
+          }
+        ]
+      }
     },
     "shinobu": {
       "image": "shinobu-keyframe.jpg",
@@ -16,7 +89,80 @@
       "imageSha256": "18c5f48c40f12573f36dcaed3eab4b4300df1c2ff20a64ca01f596aa324f6eab",
       "video": "shinobu-cutin.webm",
       "videoBytes": 1580768,
-      "videoSha256": "df198fefa3f002de351d02c41ddef06854e1c36501945f53bc57150c0f2edc0b"
+      "videoSha256": "df198fefa3f002de351d02c41ddef06854e1c36501945f53bc57150c0f2edc0b",
+      "duration": 6.583,
+      "variants": {
+        "critical": [
+          {
+            "key": "critical",
+            "image": "shinobu-critical.jpg",
+            "imageBytes": 71550,
+            "imageSha256": "3c9f27160f638f176317b2ddc213ff6c364cca2b02da698affc9c46a9daa8ae8",
+            "video": "shinobu-critical.webm",
+            "videoBytes": 1086378,
+            "videoSha256": "46dedbe35ae4848cbcd02e195ab50d2e0d28c8f211fd3aafa1e9aafb686ef822",
+            "duration": 6.583
+          },
+          {
+            "key": "classic",
+            "image": "shinobu-keyframe.jpg",
+            "imageBytes": 248446,
+            "imageSha256": "18c5f48c40f12573f36dcaed3eab4b4300df1c2ff20a64ca01f596aa324f6eab",
+            "video": "shinobu-cutin.webm",
+            "videoBytes": 1580768,
+            "videoSha256": "df198fefa3f002de351d02c41ddef06854e1c36501945f53bc57150c0f2edc0b",
+            "duration": 6.583
+          }
+        ],
+        "success": [
+          {
+            "key": "success",
+            "image": "shinobu-success.jpg",
+            "imageBytes": 82547,
+            "imageSha256": "51992cfbcd1757b60a2e9b4737dc1e1679bcf375b28efa66c87020d102cea8c2",
+            "video": "shinobu-success.webm",
+            "videoBytes": 894977,
+            "videoSha256": "2f9db499d58ca8f8ba15a5b5a825ad806112c4774277be7a304a2a8e887206d0",
+            "duration": 6.583
+          }
+        ],
+        "failure": [
+          {
+            "key": "failure",
+            "image": "shinobu-failure.jpg",
+            "imageBytes": 54797,
+            "imageSha256": "fd84edac476910c511ee915c06bf51a8514cfb6b6bf2ce7cb9b6a0061ce52d36",
+            "video": "shinobu-failure.webm",
+            "videoBytes": 817280,
+            "videoSha256": "ec14a91c0ca40a39ee14bd504360042dbb20a0ea8f5234ea85dac431aa6546ac",
+            "duration": 6.583
+          }
+        ],
+        "fumble": [
+          {
+            "key": "fumble",
+            "image": "shinobu-fumble.jpg",
+            "imageBytes": 94756,
+            "imageSha256": "bfe7e8b59e43100f7c865bc42160d2630d00c1708fad3c038c4287e85812af9e",
+            "video": "shinobu-fumble.webm",
+            "videoBytes": 1109436,
+            "videoSha256": "c59c0fe370ebe2ecf53c2c2959172fa96f5f30c13554159e9640d68f41c5ebbb",
+            "duration": 6.583
+          }
+        ],
+        "hidden": [
+          {
+            "key": "hidden",
+            "image": "shinobu-hidden.jpg",
+            "imageBytes": 27743,
+            "imageSha256": "7d829c818d29cc9cc62bb068d980d25ad48dbcb2dab1eef0cff1bd045d0421e9",
+            "video": "shinobu-hidden.webm",
+            "videoBytes": 815756,
+            "videoSha256": "e78d2160639b6509a5829ad630abd511fce3a72b493c30881f844fbc99209273",
+            "duration": 6.583
+          }
+        ]
+      }
     },
     "hanekawa": {
       "image": "hanekawa-keyframe.jpg",
@@ -24,7 +170,80 @@
       "imageSha256": "91a43a7160b19690652c8b8177fa5bd414a7fe42091d1380371bcef241196cda",
       "video": "hanekawa-cutin.webm",
       "videoBytes": 1489356,
-      "videoSha256": "ad5a055edd36dc08a40a9e0af1c9c301c34101d6946a2f6d2a93c2bdadff1ccd"
+      "videoSha256": "ad5a055edd36dc08a40a9e0af1c9c301c34101d6946a2f6d2a93c2bdadff1ccd",
+      "duration": 6.583,
+      "variants": {
+        "critical": [
+          {
+            "key": "critical",
+            "image": "hanekawa-critical.jpg",
+            "imageBytes": 62040,
+            "imageSha256": "227d634e72b3a8f7fad15ccd94cf10d1e8fd9a9b4315d64f3427374100bb6a4e",
+            "video": "hanekawa-critical.webm",
+            "videoBytes": 1126373,
+            "videoSha256": "00c0a5a11f21670e35c60ef17c01f5cf1560e225a6fb37ff23b7d92a409ccc29",
+            "duration": 6.583
+          },
+          {
+            "key": "classic",
+            "image": "hanekawa-keyframe.jpg",
+            "imageBytes": 40441,
+            "imageSha256": "91a43a7160b19690652c8b8177fa5bd414a7fe42091d1380371bcef241196cda",
+            "video": "hanekawa-cutin.webm",
+            "videoBytes": 1489356,
+            "videoSha256": "ad5a055edd36dc08a40a9e0af1c9c301c34101d6946a2f6d2a93c2bdadff1ccd",
+            "duration": 6.583
+          }
+        ],
+        "success": [
+          {
+            "key": "success",
+            "image": "hanekawa-success.jpg",
+            "imageBytes": 58940,
+            "imageSha256": "c54fc9deacca253510dcda2b6e922236ecaa4088a55a5cfcc9735a560151d547",
+            "video": "hanekawa-success.webm",
+            "videoBytes": 909277,
+            "videoSha256": "2f97242d13363371b51ecb4f53785490cdd407930e63cf4e316e6e78305a9eea",
+            "duration": 6.583
+          }
+        ],
+        "failure": [
+          {
+            "key": "failure",
+            "image": "hanekawa-failure.jpg",
+            "imageBytes": 43330,
+            "imageSha256": "a2868c4402514ab26409722aab7576ae16e419bd60fa1280c539bba6fd8cd445",
+            "video": "hanekawa-failure.webm",
+            "videoBytes": 960174,
+            "videoSha256": "ba1eb734d99784f867ce291160fb86b3d11130fec1d858dc5c3761dabadbb00f",
+            "duration": 6.583
+          }
+        ],
+        "fumble": [
+          {
+            "key": "fumble",
+            "image": "hanekawa-fumble.jpg",
+            "imageBytes": 108906,
+            "imageSha256": "e6872c87f0f535e8cc6ad79b5f38527e8fb4e07e5ddba4b8896f599fbf96c9b6",
+            "video": "hanekawa-fumble.webm",
+            "videoBytes": 1219369,
+            "videoSha256": "80854d468d5fd6f043c3102a5206530afc6c55616152079af4f5a70d24154e89",
+            "duration": 6.583
+          }
+        ],
+        "hidden": [
+          {
+            "key": "hidden",
+            "image": "hanekawa-hidden.jpg",
+            "imageBytes": 47515,
+            "imageSha256": "291de299fb2af154ca7daf53e773280f2e507d65086d02dd2d33b5e0a3498da5",
+            "video": "hanekawa-hidden.webm",
+            "videoBytes": 736465,
+            "videoSha256": "2aeea288163eb8628df030a041049e7a549d11dbebc8e660e938b611d0797e23",
+            "duration": 6.583
+          }
+        ]
+      }
     },
     "mayoi": {
       "image": "mayoi-keyframe.jpg",
@@ -32,7 +251,80 @@
       "imageSha256": "7f73684b79de9ebd7957ad51b343411f830b500fbcf42f0573123c8fdd27e7e1",
       "video": "mayoi-cutin.webm",
       "videoBytes": 1928128,
-      "videoSha256": "9ed58fd15eceebbe140c4ec34a49308f0988e93e5ec6d8b8d3de22ebd0c23be7"
+      "videoSha256": "9ed58fd15eceebbe140c4ec34a49308f0988e93e5ec6d8b8d3de22ebd0c23be7",
+      "duration": 6.583,
+      "variants": {
+        "critical": [
+          {
+            "key": "critical",
+            "image": "mayoi-critical.jpg",
+            "imageBytes": 119228,
+            "imageSha256": "b7316857607d96503d0db893cc765571858d2f85a51f05c5a9b609035b559bc3",
+            "video": "mayoi-critical.webm",
+            "videoBytes": 1110430,
+            "videoSha256": "39bf3c0dd91d0758f4895bdcb05ef15dc72e6e5d8ff03d01847dd0eb9396ead1",
+            "duration": 6.583
+          },
+          {
+            "key": "classic",
+            "image": "mayoi-keyframe.jpg",
+            "imageBytes": 74757,
+            "imageSha256": "7f73684b79de9ebd7957ad51b343411f830b500fbcf42f0573123c8fdd27e7e1",
+            "video": "mayoi-cutin.webm",
+            "videoBytes": 1928128,
+            "videoSha256": "9ed58fd15eceebbe140c4ec34a49308f0988e93e5ec6d8b8d3de22ebd0c23be7",
+            "duration": 6.583
+          }
+        ],
+        "success": [
+          {
+            "key": "success",
+            "image": "mayoi-success.jpg",
+            "imageBytes": 88540,
+            "imageSha256": "bbae4a449019ec10e6630e0740663ae3ed161bea11e7d717c678d8c313f9aa58",
+            "video": "mayoi-success.webm",
+            "videoBytes": 1001873,
+            "videoSha256": "7455cd073c4e4202a08ca09769933ab4d014ee1e37c2c3bc43efdf6281c22a19",
+            "duration": 6.583
+          }
+        ],
+        "failure": [
+          {
+            "key": "failure",
+            "image": "mayoi-failure.jpg",
+            "imageBytes": 61869,
+            "imageSha256": "845dcc49a680cf8f81c1fbc73fe692c7a264b73b51c7fe469f777a107c4bea75",
+            "video": "mayoi-failure.webm",
+            "videoBytes": 923634,
+            "videoSha256": "22f2098864bd8f665fc857db0df62f69f832bbdda6c322f921eef6ab6de49b6e",
+            "duration": 6.583
+          }
+        ],
+        "fumble": [
+          {
+            "key": "fumble",
+            "image": "mayoi-fumble.jpg",
+            "imageBytes": 125159,
+            "imageSha256": "2489a65cf9929b2d16cda20dd607e7d242482ae57b0aa5be58042ed177970431",
+            "video": "mayoi-fumble.webm",
+            "videoBytes": 1309107,
+            "videoSha256": "4f959ddd7b480991d002725fd798118d059eed4b22c98407b93427f1eac3da05",
+            "duration": 6.583
+          }
+        ],
+        "hidden": [
+          {
+            "key": "hidden",
+            "image": "mayoi-hidden.jpg",
+            "imageBytes": 58870,
+            "imageSha256": "d4b455a12576011a8dff6e1f7aae161dc9981b58097085ff0d61e573ed2e87b2",
+            "video": "mayoi-hidden.webm",
+            "videoBytes": 717431,
+            "videoSha256": "b9cff60df6be7c62f5c785beaa78f0c3b8d5728e09b20beae905b3aee523baff",
+            "duration": 6.583
+          }
+        ]
+      }
     }
   }
 }
