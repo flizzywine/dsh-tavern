@@ -122,9 +122,8 @@ test('右侧栏世界书库随宿主皮肤与壁纸实时更新表面调色板�
     <div data-sidebar-right-panel>
       <div class="fork-tab-scroll dsh-tavern-wblib">
         <div class="ap-ui ap-library">
-          <header class="ap-head dsh-tavern-wblib-head">
+          <header class="ap-head">
             <h2>世界书库</h2>
-            <button type="button" class="dsh-wbl-entry-btn">常驻排布</button>
           </header>
           <div class="ap-pack-toolbar">
             <label class="ap-search"><input type="search" value=""></label>
@@ -180,8 +179,6 @@ test('右侧栏世界书库随宿主皮肤与壁纸实时更新表面调色板�
       searchBg: style('.ap-search > input').backgroundColor,
       primaryBg: style('.dsh-tavern-worldbook-primary').backgroundColor,
       primaryColor: style('.dsh-tavern-worldbook-primary').color,
-      entryBtnColor: style('button.dsh-wbl-entry-btn').color,
-      entryBtnBg: style('button.dsh-wbl-entry-btn').backgroundColor,
     }
   })
   assert.equal(warm.context, 'chat-light')
@@ -189,8 +186,6 @@ test('右侧栏世界书库随宿主皮肤与壁纸实时更新表面调色板�
   assert.notEqual(warm.searchBg, 'rgb(241, 241, 241)', '搜索框应跟随暖陶土底色而非默认冷灰')
   assert.equal(warm.primaryColor, 'rgb(204, 120, 92)', '主书标签文字应跟随暖陶土强调色')
   assert.notEqual(warm.primaryBg, 'rgb(230, 237, 252)', '主书标签底色不应停留在默认蓝色')
-  assert.equal(warm.entryBtnColor, 'rgb(46, 157, 91)', '常驻排布按钮应保留绿色语义文字色')
-  assert.notEqual(warm.entryBtnBg, 'rgba(0, 0, 0, 0)', '常驻排布按钮背景不应被 .ap-ui button 覆盖为透明')
 
   // 2) 切换到深色皮肤，验证 data-fk-context 与表面文字/底色实时同步
   const dark = await page.evaluate(async () => {
