@@ -34,6 +34,7 @@ export function createResourceGraph(options = {}) {
       await options.cardOrganization?.movePath(renamed.oldPath, renamed.path)
       await options.castAssets?.movePath(renamed.oldPath, renamed.path)
       await options.cardPlugins?.movePath(renamed.oldPath, renamed.path)
+      await options.movePlayerPersonaBinding?.(renamed.oldPath, renamed.path)
       await checkpoint(operation, 'card-assets-moved')
     }
     if (kind === 'source') await options.scriptOrganization?.movePath(renamed.oldPath, renamed.path)
@@ -83,7 +84,10 @@ export function createResourceGraph(options = {}) {
     const normalized = normalizeResourcePath(operation.path, operation.expectedKind)
     await resources.remove(normalized)
     await checkpoint(operation, 'resource-removed')
-    if (resourceKind(normalized) === 'card') await options.cardOrganization?.movePath(normalized, null)
+    if (resourceKind(normalized) === 'card') {
+      await options.cardOrganization?.movePath(normalized, null)
+      await options.movePlayerPersonaBinding?.(normalized)
+    }
     if (resourceKind(normalized) === 'source') await options.scriptOrganization?.movePath(normalized, null)
     if (resourceKind(normalized) === 'preset' && presets && typeof presets.remove === 'function') await presets.remove(normalized)
     committed({ kind: resourceKind(normalized), path: normalized })

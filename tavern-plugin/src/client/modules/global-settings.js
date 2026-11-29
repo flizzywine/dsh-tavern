@@ -60,7 +60,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         const loading = !data && !message;
         return h("div", { className: "dsh-tavern-settings-section dsh-tavern-global-defaults", "aria-busy": loading || undefined },
             h("section", { className: "dsh-local-section" }, h("h3", null, "基本信息"),
-                h(TavernSettingRow, { title: "默认玩家称呼" },
+                h(TavernSettingRow, { title: "默认玩家称呼", help: "新游戏未选用玩家设定时使用此称呼。" },
                     h(InlineField, { kind: "text", label: "默认玩家称呼", hideLabel: true, disabled, maxLength: 80, value: data?.playerName || "", placeholder: "你", onCommit: value => save({ playerName: value }) })),
                 menu("状态栏位置（所有对局）", data?.statusBarPlacement || "sidebar", [{ value: "sidebar", label: "侧边栏" }, { value: "body", label: "正文下方" }], value => save({ statusBarPlacement: value })),
                 menu("默认预设", data?.preset || "", [{ value: "", label: "不使用酒馆预设" }].concat((data?.presets || []).filter(item => item.valid && item.recognized).map(item => ({ value: item.path, label: item.title }))),
@@ -70,6 +70,59 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 toggle("preset", "后台任务附加预设", "默认关闭。开启后，新游戏的全部后台 Agent 任务在生成时也会附加当前对局的三段预设提示词，不执行预设正则。", true),
                 toggle("webSearchEnabled", "联网搜索", "允许新游戏的前台和后台按需搜索。")),
             message ? h("p", { role: "status", className: "dsh-tavern-gs-notice" }, message) : null);
+    }
+
+    function PlayerPersonaSettings({ initial }) {
+        const h = React.createElement;
+        const confirm = useTavernConfirm();
+        const [library, setLibrary] = React.useState(initial);
+        const [draft, setDraft] = React.useState(null);
+        const [busy, setBusy] = React.useState(false);
+        const [notice, setNotice] = React.useState("");
+        const [error, setError] = React.useState("");
+        React.useEffect(() => {
+            const refresh = event => setLibrary(event.detail);
+            window.addEventListener("dsh-tavern-player-personas", refresh);
+            return () => window.removeEventListener("dsh-tavern-player-personas", refresh);
+        }, []);
+        async function change(action, values) {
+            setBusy(true); setNotice(""); setError("");
+            try {
+                const { playerPersonas } = await rpc("managePlayerPersona", { action, ...values });
+                setLibrary(playerPersonas);
+                if (action === "save") setDraft(playerPersonas.items.find(item => item.id === values.id) || playerPersonas.items.at(-1));
+                if (action === "delete") setDraft(null);
+                setNotice(action === "delete" ? "已删除" : "已保存");
+                window.dispatchEvent(new CustomEvent("dsh-tavern-player-personas", { detail: playerPersonas }));
+            } catch (err) { setError(err.message); }
+            finally { setBusy(false); }
+        }
+        async function remove() {
+            if (await confirm("删除「" + draft.name + "」并解除默认和人物卡绑定？已选用的对局仍保留当时的设定。", { title: "删除玩家设定", confirmText: "删除" })) {
+                await change("delete", { id: draft.id });
+            }
+        }
+        const items = library.items.map(item => ({ value: item.id, label: item.name }));
+        const saved = library.items.find(item => item.id === draft?.id);
+        const dirty = draft && (!saved || draft.name !== saved.name || draft.description !== saved.description);
+        return h("div", { className: "dsh-tavern-player-personas", "aria-busy": busy || undefined },
+            items.length ? h(InlineField, { kind: "menu", label: "全局默认玩家设定", value: library.defaultId,
+                help: help("全局默认玩家设定", "人物卡未绑定设定时，新游戏使用这里的默认。已有对局可在本局设置换用。"),
+                options: [{ value: "", label: "仅使用默认玩家称呼" }, ...items], disabled: busy, onCommit: id => change("default", { id }) }) : null,
+            h("div", { className: "dsh-tavern-player-persona-actions" },
+                items.length ? h(InlineField, { kind: "menu", label: "编辑玩家设定", hideLabel: true, value: saved?.id || "",
+                    options: [{ value: "", label: "选择设定" }, ...items], disabled: busy,
+                    onCommit: id => { setDraft(library.items.find(item => item.id === id) || null); setNotice(""); setError(""); } }) : null,
+                h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => { setDraft({ name: "", description: "" }); setNotice(""); setError(""); } }, "新建玩家设定")),
+            draft ? h("form", { className: "dsh-tavern-player-persona-form", onSubmit: event => { event.preventDefault(); if (!busy && dirty && draft.name.trim()) void change("save", draft); } },
+                h("label", null, "名称", h("input", { className: "fork-textarea", value: draft.name, maxLength: 80, required: true, disabled: busy,
+                    onChange: event => setDraft({ ...draft, name: event.target.value }) })),
+                h("label", null, "设定描述", h(TextArea, { value: draft.description, maxLength: 16000, rows: 4, disabled: busy,
+                    placeholder: "例如：{{user}} 是一名旅行医师，曾在 {{char}} 的家乡行医。", onChange: description => setDraft({ ...draft, description }) })),
+                h("div", { className: "dsh-tavern-player-persona-actions" },
+                    h("button", { type: "submit", className: "dsh-tavern-btn", disabled: busy || !dirty || !draft.name.trim() }, "保存设定"),
+                    saved ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: remove }, "删除设定") : null)) : null,
+            (error || notice) ? h("div", { className: "dsh-tavern-gs-notice", role: error ? "alert" : "status" }, error || notice) : null);
     }
 
     function TavernSettingsSection({ renderSlot }) {
@@ -141,6 +194,8 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             group("开局默认", "新对局继承开局设置。精修适用于所有对局。",
                 state.settings ? h(GlobalPlayDefaults, { settings: state.settings },
                     sw("polishEnabled", "启用精修", "开启后可在重新生成面板中手动精修，并在顶部「精修」页查看对比、撤销或开启自动精修。", false)) : null),
+            group("玩家设定", "保存可在游玩中切换的玩家身份与设定描述。",
+                state.settings?.playerPersonas ? h(PlayerPersonaSettings, { initial: state.settings.playerPersonas }) : null),
             group("候选项", { status: state.noticeGroup === "候选项" ? settingsStatus : null },
                 card(
                     sw("candidateAutoGenerate", "自动生成候选项", "正文写完后自动生成候选项。关闭后可手动生成。适用于所有对局之后的新回复。", false, saveCandidate),

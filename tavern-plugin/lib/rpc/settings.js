@@ -26,6 +26,14 @@ export function createSettingsHandlers(deps) {
   let tavernSettingsPending = null
   const retiredPreference = '长期偏好功能已废弃，历史内容仅供查看和导出'
   const handlers = {
+    async getPlayerPersonas() {
+      return { playerPersonas: (await readTavernSettings()).playerPersonas }
+    },
+    async managePlayerPersona(args) {
+      const { action, id, name, description, cardPath } = args || {}
+      const { playerPersonas } = await updateTavernSettings({ playerPersona: { action, id, name, description, cardPath } })
+      return { playerPersonas }
+    },
     async getUserPreferenceProfile(args) {
       return { userProfile: presentUserPreferenceProfile(await userPreferenceProfile.read(args?.profileId)), currentConversation: null }
     },

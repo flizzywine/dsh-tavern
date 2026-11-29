@@ -9,6 +9,7 @@ import { lastTavernHelperVariables, projectTavernHelperContext } from './tavern-
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { applyTavernRegexText } from './tavern-regex-display.js'
 import { nativeRegexScriptsOf } from './preset-reading.js'
+import { playerPersonaDescription } from './player-personas.js'
 
 export const helperCardPromptFields = { char_description: 'description', char_personality: 'personality', scenario: 'scenario', dialogue_examples: 'mes_example' }
 const textOverrides = new Set([...Object.keys(helperCardPromptFields), 'world_info_before', 'world_info_after', 'persona_description'])
@@ -172,8 +173,7 @@ export async function compileHelperGenerate(config, { chat = {}, card = {}, hist
     else if (position === 6) examplesAfter.push(entry.content)
     else after.push(entry.content)
   }
-  // DSH has no separate persona manager. Its explicit override is supported.
-  const persona = overrides.persona_description ?? ''
+  const persona = overrides.persona_description ?? playerPersonaDescription(chat, card?.name)
   const preset = selectedPreset(presetSnapshot)
   const literalEntries = new Set()
   if (examplesBefore.length || examplesAfter.length) projectedCard.mes_example = [...examplesBefore, projectedCard.mes_example || '', ...examplesAfter].join('\n')

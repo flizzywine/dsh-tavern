@@ -13,6 +13,7 @@ const USER_PREFERENCE_SECTION = 'tavern:user-preference'
 const STABLE_SECTIONS = Object.freeze([
   { name: USER_PREFERENCE_SECTION, tags: ['user_preferences'], heading: '【用户已确认的长期偏好】' },
   { name: 'tavern:character-card', tags: ['character_card_name', 'character_card'], heading: '【故事设定 · 人物卡】' },
+  { name: 'tavern:player-persona', tags: ['player_persona'] },
   { name: 'tavern:card-system-prompt', tags: ['card_system'], heading: '【人物卡系统提示】' },
   { name: 'tavern:constant-worldbook', tags: ['lorebook_constant', 'constant_worldbook'], heading: '【常驻世界书】' }
 ])
@@ -22,7 +23,7 @@ export function stableSectionBody(name, text) {
   const section = STABLE_SECTIONS.find(item => item.name === name)
   const tag = section.tags.find(item => text.startsWith(`<${item}>\n`))
   if (tag) return promptSectionBody(tag, text)
-  return text.startsWith(section.heading + '\n') ? text.slice(section.heading.length + 1) : null
+  return section.heading && text.startsWith(section.heading + '\n') ? text.slice(section.heading.length + 1) : null
 }
 
 /** The card name of a frozen character card section in any of its envelopes. */
@@ -102,7 +103,7 @@ function sourceSections(text) {
     name: section.name,
     marker: section.tags.map(tag => `<${tag}>`).find(tag => text.includes(tag + '\n')) || section.heading
   }))
-  const starts = boundaries.map(function (boundary) {
+  const starts = boundaries.filter(boundary => boundary.marker).map(function (boundary) {
     return { ...boundary, index: text.indexOf(boundary.marker) }
   }).filter(function (boundary) { return boundary.index >= 0 }).sort(function (left, right) { return left.index - right.index })
   if (starts.length === 0) return [{ name: 'tavern:session-context', text }]

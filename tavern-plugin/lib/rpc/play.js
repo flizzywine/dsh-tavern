@@ -21,7 +21,7 @@ export function createPlayHandlers(deps) {
     pluginSettlementProgress, readBackgroundSuppression, readTavernSettings,
     reconcileStory, reconcileWhenIdle, regenBody, requestPerformance, retrySettlement,
     rollbackTurn, rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals,
-    sessionStateForSession, sessionStore, sessionView, sessionViews, setPlayerName, stopBackground, str,
+    sessionStateForSession, sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str,
     templateHistoryFrom, turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent } = deps
   // 发送键只认宿主的运行状态。重新生成要先把存档读出来、挑出要替换的正文、拼好这一轮的
   // 提示词，模型请求才开始；那段准备时间里按键还是「发送」，看着像没点上，而面板上的
@@ -150,6 +150,9 @@ export function createPlayHandlers(deps) {
     },
     async setPlayerName(args) {
       return { playerName: await setPlayerName(args && args.sessionId, args && args.userName) }
+    },
+    async setPlayerPersona(args) {
+      return await setPlayerPersona(args?.sessionId, args?.id)
     },
     async getChoices(args) {
       return { candidates: await candidateGenerator.find({ sessionId: args && args.sessionId, messageId: args && args.messageId, latest: args && args.latest === true }) }

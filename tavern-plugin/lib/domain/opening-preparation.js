@@ -99,6 +99,7 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
     draft.chat = { id: draft.id, cardPath, mode: 'story', mvu: { enabled: settings.runtime === true }, _storageRevision: 0,
       macroState: { userName: draft.userName, local: {}, global: {} },
       variables: {}, messages: [{ role: 'assistant', text: swipes[0], sourceText: swipes[0], greeting: true, turn: 1, swipeId: 0, swipes, variables: swipes.map(() => ({})) }] }
+    if (settings.playerPersona !== undefined) draft.chat.playerPersona = copy(settings.playerPersona)
     const extensions = settings.extensions || (readRuntimeExtensions ? await trace.stage('prepExtensions', () => readRuntimeExtensions(cardPath)) : {})
     draft.characterVariables = copy(extensions.variables || {})
     const projected = projectTavernHelperScripts(extensions.helperScripts)
@@ -360,6 +361,7 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
       const greeting = draft.chat.messages[0]
       const created = draft.chat.messages.filter(message => message && message.tavernHelperCreated === true)
       return { startCommand: draft.startCommand?.openingId === selected ? draft.startCommand : undefined,
+        playerPersona: draft.chat.playerPersona,
         // Chat data the wizard saved before the first turn travels with the game.
         openingPluginData: greeting && greeting.tavernPluginData ? copy(greeting.tavernPluginData) : undefined,
         chatPluginMetadata: draft.chat.tavernPluginMetadata ? copy(draft.chat.tavernPluginMetadata) : undefined,

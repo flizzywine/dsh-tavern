@@ -1110,7 +1110,7 @@
 					try {
 						try { preparedWorkspaceId = await timing.measure("claimPrewarm", () => playPrewarmRef.current.claim(card && card.path)); }
 						catch (prewarmError) { console.warn("dsh-tavern: 工作区预热不可用，改为正常创建", prewarmError); }
-						created = await conversationLifecycle.start({ kind: "play", targetMode: targetMode, card: card, preparationId: previousOpeningPicker && previousOpeningPicker.preparationId || "", openingId: openingId || "", userName: resolvedUserName, preparedWorkspaceId: preparedWorkspaceId });
+						created = await conversationLifecycle.start({ kind: "play", targetMode: targetMode, card: card, preparationId: previousOpeningPicker && previousOpeningPicker.preparationId || "", openingId: openingId || "", userName: resolvedUserName, playerPersonaId: previousOpeningPicker?.playerPersonaId, preparedWorkspaceId: preparedWorkspaceId });
 					} finally {
 						// Release the script owner before /trigger waits for its MVU initialization.
 						tavernSessionTransition.end();
@@ -1161,7 +1161,7 @@
 							} });
 						} finally { if (!entering) release(); }
 					}
-					if (card.hasOpeningForm) return await preparePlayConversation(card);
+					if (card.hasOpeningForm || (await call("getPlayerPersonas")).playerPersonas?.items.length) return await preparePlayConversation(card);
 					return await newConversation(card, null, undefined, undefined, undefined, {});
 				} finally { setOpeningCardName(""); setBusy(false); }
 			}
@@ -1176,18 +1176,28 @@
 				const stop = galStageAvailable.subscribe(function () { if (galStageAvailable.get()) { stop(); run(); } });
 			}
 			// replaces: a never-played chat of this card (newGameFrom) that the game started here takes the place of.
-			async function preparePlayConversation(card, replaces) {
+			async function preparePlayConversation(card, replaces, selection) {
+				const previous = selection === undefined ? null : openingPicker;
 				setBusy(true); setError("");
                 const timing = typeof openingPerformance !== "undefined" ? openingPerformance.begin("preparePreview") : null;
                 let successful = false;
+				let preparationId = "";
 				playPrewarmRef.current.begin({ key: card.path, kind: "play" });
 				try {
-					setOpeningPicker({ card: card, openings: [], index: 0, preparing: true, replaces: replaces || null });
-					const response = await initializeFullOpeningTemplate(await call("getCardOpenings", { previewTransport: "deferred-v1", path: card.path }));
+					setOpeningPicker(previous ? { ...previous, preparing: true } : { card, openings: [], index: 0, preparing: true, replaces: replaces || null });
+					const response = await call("getCardOpenings", { previewTransport: "deferred-v1", path: card.path, playerPersonaId: selection });
+					preparationId = response.preparationId || "";
+					await initializeFullOpeningTemplate(response);
 					const openings = response.openings || [];
-					setOpeningPicker({ card: card, replaces: replaces || null, preparing: false, preparationId: response.preparationId || "", defaultPlayerName: response.defaultPlayerName, openings: openings, index: 0, trustedCardMode: response.trustedCardMode });
-				successful = true;
-				} catch (err) { setOpeningPicker(null); playPrewarmRef.current.cancel(); setError(String(err && err.message || err)); }
+					const index = Math.max(0, openings.findIndex(item => item.id === previous?.openings[previous.index]?.id));
+					const personas = response.playerPersonas || [];
+					setOpeningPicker({ card, replaces: replaces || null, preparing: false, preparationId, defaultPlayerName: response.defaultPlayerName, openings, index, trustedCardMode: response.trustedCardMode, playerPersonaId: personas.length ? response.playerPersonaId : undefined, playerPersonas: personas });
+					if (previous?.preparationId) void call("releaseOpeningPreparation", { id: previous.preparationId }).catch(function () {});
+					successful = true;
+				} catch (err) {
+					if (preparationId) void call("releaseOpeningPreparation", { id: preparationId }).catch(function () {});
+					setOpeningPicker(previous); if (!previous) playPrewarmRef.current.cancel(); setError(String(err && err.message || err));
+				}
 				finally { if (timing) timing.finish(successful); setBusy(false); }
 			}
 			async function refreshImportedCards() {
@@ -1783,6 +1793,9 @@
 						busy ? (importProgress || "正在导入…") : (chatImport.entries.length === 1 ? "导入并打开" : "导入这 " + chatImport.entries.length + " 份")))) : null;
 			const openingChoice = openingPicker && !openingPicker.importOnly ? h(React.Fragment, null,
 				h("div", { className: "dsh-tavern-card-picker-head" }, h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: discardOpening }, "放弃开局"), h("span", null, openingPicker.card.name + " · 游戏准备"), h("span", { className: "dsh-tavern-spacer" }), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: closePicker }, "暂时收起")),
+				openingPicker.playerPersonas?.length ? h(InlineField, { kind: "menu", label: "玩家设定", value: openingPicker.playerPersonaId || "", disabled: busy,
+					options: [{ value: "", label: "仅使用默认玩家称呼" }, ...openingPicker.playerPersonas.map(item => ({ value: item.id, label: item.name }))],
+					onCommit: id => id !== openingPicker.playerPersonaId && preparePlayConversation(openingPicker.card, openingPicker.replaces, id) }) : null,
 				busy ? h("div", { className: "dsh-tavern-session-switching", role: "status", "aria-live": "polite" },
 					h("span", { className: "dsh-tavern-loading-line" }, h(Spinner, {}), h("span", null, openingPicker.preparing ? "正在准备开场与脚本资源…" : "正在完成游戏初始化…")),
 					openingPicker.preparing ? h("div", { style: { marginTop: "8px", fontSize: "13px" } }, "首次打开可能需要下载资源，请稍候；后续打开通常更快。") : null) : null,
@@ -1792,7 +1805,7 @@
 					h("button", { className: "dsh-tavern-btn", disabled: busy, "aria-label": "下一条开场白", onClick: function () { setOpeningPicker(Object.assign({}, openingPicker, { index: (openingPicker.index + 1) % openingPicker.openings.length })); } }, "→")
 				) : (!openingPicker.preparing && openingPicker.openings.length === 0 ? h("div", { className: "dsh-tavern-side-empty" }, "这张人物卡没有开场白，将从空白场景开始。") : null),
 				selectedOpening ? h("div", {
-					key: selectedOpening.id,
+					key: selectedOpening.id + ":" + (openingPicker.preparationId || openingPicker.playerPersonaId || ""),
 					className: "dsh-tavern-greeting-preview",
                     "data-dsh-tavern-preview-busy": busy ? "true" : undefined,
                     style: { pointerEvents: busy ? "none" : undefined },

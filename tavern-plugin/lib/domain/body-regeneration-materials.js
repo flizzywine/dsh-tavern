@@ -7,6 +7,7 @@ import { frameUserInput } from './agent-input-frame.js'
 import { isWithdrawnEntryText } from './worldbook-virtual-state.js'
 import { promptSection } from './prompt-section.js'
 import { lastTavernHelperVariables, tavernPromptMessageVariables } from './tavern-helper-context.js'
+import { playerPersonaDescription } from './player-personas.js'
 
 const CARD_FIELDS = ['name', 'description', 'personality', 'scenario', 'mes_example', 'system_prompt', 'post_history_instructions']
 const STATE_FIELDS = ['macroState', 'variables', 'tavernHelperScriptVariables', 'tavernScriptPrompts', 'promptTemplateInput',
@@ -52,7 +53,8 @@ export function captureBodyRegenerationSource({ chat, card, worldbookPrefix, sys
       card: cardFields(card),
       cardContext: effectiveCardContext(chat.cardContextSnapshot, { worldbookPrefix, systemPromptText }),
       ...(typeof worldbookPrefix === 'string' ? { worldbookPrefix } : {}),
-      persona: { name: text(chat.macroState?.userName) || '你', description: '' },
+      persona: { name: text(chat.macroState?.userName) || '你', description: playerPersonaDescription(chat, card?.name),
+        ...(chat.playerPersona?.id ? { id: chat.playerPersona.id } : {}) },
       worldbookEntries: virtualEntries(chat.worldBookVirtualState),
       generationState: { posture: text(chat.posture), variables: clone(chat.variables ?? null), messageVariables: tavernPromptMessageVariables(chat) ?? null }
     }
@@ -221,7 +223,9 @@ export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCa
     card: cardFields(originalCard),
     cardContext: withoutLongTermPreference(captured?.cardContext ?? beforeChat.cardContextSnapshot),
     persona: { name: text(captured?.persona?.name ?? beforeChat.macroState?.userName) || '你',
-      description: '' },
+      // Older frames used this field for retired long-term preferences.
+      description: captured?.persona ? (captured.persona.id ? text(captured.persona.description) : '')
+        : playerPersonaDescription(beforeChat, originalCard.name) },
     worldbook: { context: worldText, refs, entries, ...(toolResults.length ? { toolResults } : {}) },
     writingRequirements: requirements,
     history,

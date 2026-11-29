@@ -6,6 +6,8 @@ import { generateHelper, generateHelperRaw, defaultOrderedRawConfig } from './he
 import { validateHelperGenerateConfig } from './helper-generation-prompts.js'
 import { openingPreviewPayload } from './opening-transport.js'
 import { projectTavernHelperScripts } from './tavern-helper-scripts.js'
+import { playerPersonas, selectPlayerPersona } from './player-personas.js'
+import { normalizeResourcePath } from './file-resources.js'
 
 function str(value) {
   return value === undefined || value === null ? '' : String(value)
@@ -33,7 +35,13 @@ export function createCardOpeningRuntime({
         globalVariables: context.chat.macroState?.global, settings: context.templateSettings }),
       callModel: opts => callModel({ ...opts, background: true, signal: context.signal }) })
   }
-  async function getCardOpenings(cardPath, userName, previewTransport) {
+  async function beginOpeningPreparation(cardPath, { userName, playerPersonaId, brief = true } = {}) {
+    const settings = await readTavernSettings()
+    const playerPersona = selectPlayerPersona(playerPersonas(settings), normalizeResourcePath(cardPath, 'card'), playerPersonaId)
+    const name = str(userName).trim().slice(0, 80) || playerPersona?.name || settings.defaultPlaySettings.playerName
+    return openingPreparation[brief ? 'begin' : 'create'](cardPath, { userName: name, playerPersona })
+  }
+  async function getCardOpenings(cardPath, userName, previewTransport, playerPersonaId) {
     const startedAt = performance.now(), stages = {}
     let success = false
     async function timedStage(stage, operation) {
@@ -44,7 +52,9 @@ export function createCardOpeningRuntime({
       const card = await timedStage('readCard', () => readCard(cardPath))
       if (card === undefined) throw new Error('人物卡不存在: ' + cardPath)
       const settings = await readTavernSettings()
-      const defaultPlayerName = settings.defaultPlaySettings.playerName
+      const library = playerPersonas(settings)
+      const playerPersona = selectPlayerPersona(library, card.path || cardPath, playerPersonaId)
+      const defaultPlayerName = playerPersona?.name || settings.defaultPlaySettings.playerName
       const playerName = str(userName).trim().slice(0, 80) || defaultPlayerName
       const cardExtensions = await timedStage('readExtensions', () => readCardExtensions(cardPath))
       const extensions = { ...cardExtensions, ...await timedStage('resources', () => tavernRemoteAssets.pinExtensions(cardExtensions)) }
@@ -57,8 +67,10 @@ export function createCardOpeningRuntime({
       const hasOpeningScript = opening => /<script\b/i.test(opening.projection.text) || opening.projection.parts.some(part => /<script\b/i.test(part.content || ''))
       const hasHelperScripts = projectTavernHelperScripts(extensions.helperScripts).scripts.length > 0
       const interactive = hasHelperScripts || previews.openings.some(opening => opening.setup || hasOpeningScript(opening))
-      const preparation = interactive ? await timedStage('prepare', () => openingPreparation.create(cardPath, { card, extensions, runtime: (extensions.mvuResources || []).some(item => item.enabled !== false), userName: playerName })) : null
-      if (preparation) {
+      const draftSettings = { card, extensions, runtime: (extensions.mvuResources || []).some(item => item.enabled !== false), userName: playerName, playerPersona }
+      const preparation = interactive ? await timedStage('prepare', () => openingPreparation.create(cardPath, draftSettings))
+        : library.items.length ? await timedStage('prepare', () => openingPreparation.begin(cardPath, draftSettings)) : null
+      if (interactive) {
         const choices = cardOpeningChoices(card)
         const swipes = choices.map(opening => opening.text)
         const openingIds = choices.map(opening => opening.id)
@@ -72,6 +84,8 @@ export function createCardOpeningRuntime({
       return {
         preparationId: preparation?.id || '',
         defaultPlayerName,
+        playerPersonaId: playerPersona?.id || '',
+        playerPersonas: library.items.map(({ id, name }) => ({ id, name })),
         previewTransport: previewTransport === 'deferred-v1' ? previewTransport : undefined,
         openings: previews.openings,
         diagnostics: previews.diagnostics,

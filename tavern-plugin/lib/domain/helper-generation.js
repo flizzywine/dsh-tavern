@@ -2,6 +2,7 @@ import { assertHelperWorldPrompt, compileHelperGenerate, helperCardPromptFields,
 import { promptOrder } from './worldbook-activation.js'
 import { resolveRuntimeMacroText } from './runtime-content-projection.js'
 import { randomUUID } from 'node:crypto'
+import { playerPersonaDescription } from './player-personas.js'
 
 /** DSH Message requires identity and attribution even for independent requests. */
 export function identifyHelperModelMessages(messages) {
@@ -107,8 +108,7 @@ export async function generateHelperRaw(config, { callModel, sessionId = '', his
     } else if (typeof prompt === 'string' && Object.hasOwn(helperCardPromptFields, prompt)) {
       append('system', overrides[prompt] ?? render(card?.[helperCardPromptFields[prompt]] || ''))
     } else if (prompt === 'persona_description') {
-      // DSH has no separate persona manager.
-      append('system', overrides.persona_description ?? '')
+      append('system', overrides.persona_description ?? playerPersonaDescription(chat, card?.name))
     } else if (prompt && typeof prompt === 'object' && !Array.isArray(prompt)) {
       if (Object.keys(prompt).some(k => !['role', 'content'].includes(k))) throw new Error('generateRaw 不支持此消息参数')
       append(prompt.role, prompt.content)

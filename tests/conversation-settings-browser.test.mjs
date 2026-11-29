@@ -8,6 +8,34 @@ async function toolMenu(page, item) { await page.getByRole('button', { name: '�
 const openTools = page => page.locator('.ap-section-toggle', { hasText: '前台工具' }).click()
 async function templateMenu(page, item) { await page.getByRole('button', { name: '模板', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click() }
 
+test('本局可以更换玩家设定，为人物卡另选开局默认', async t => {
+  const cardPath = 'cards/player-persona.json'
+  const scout = { id: 'scout', name: '巡林人', description: '护送商队穿越森林。' }
+  const poet = { id: 'poet', name: '诗人', description: '熟悉本地传说。' }
+  const library = { items: [scout, poet], defaultId: scout.id, cardDefaults: {} }
+  const { page, calls } = await openTavernSettings(t, { sessionId: 'game', respond(method, args) {
+    if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
+    if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName: scout.name, playerPersona: scout, card: { path: cardPath } } }
+    if (method === 'getPlayerPersonas') return { playerPersonas: library }
+    if (method === 'getConversationBackgroundConfig') return { backgroundTasks: {}, modelCatalog: [] }
+    if (method === 'listGamePlugins') return { plugins: { settings: [] } }
+    if (method === 'getConversationWritingSkills') return { skills: [] }
+    if (method === 'setPlayerPersona') return { playerName: poet.name, playerPersona: poet }
+    if (method === 'managePlayerPersona') return { playerPersonas: { ...library, cardDefaults: { [cardPath]: args.id } } }
+  } })
+  await page.getByRole('button', { name: '本局玩家设定：巡林人' }).click()
+  await page.getByRole('menuitemradio', { name: '诗人' }).click()
+  await page.getByRole('button', { name: '本局玩家设定：诗人' }).waitFor()
+  assert.equal(await page.getByRole('textbox', { name: '玩家称呼' }).inputValue(), '诗人')
+  await page.getByText('查看本局设定描述', { exact: true }).click()
+  await page.getByText(poet.description, { exact: true }).waitFor()
+  await page.getByRole('button', { name: '这张卡的默认玩家设定：跟随全局默认' }).click()
+  await page.getByRole('menuitemradio', { name: '巡林人' }).click()
+  await page.getByRole('button', { name: '这张卡的默认玩家设定：巡林人' }).waitFor()
+  assert.equal(calls.find(call => call.method === 'managePlayerPersona').args.cardPath, cardPath)
+  assert.equal(await page.getByRole('textbox', { name: '玩家称呼' }).inputValue(), '诗人')
+})
+
 test('普通卡和舞台卡都能从本局设置进入舞台设置', async t => {
   for (const [name, stage, status] of [
     ['普通卡默认关', { isStageCard: false, dialogue: false, stage: false }, '未开启'],

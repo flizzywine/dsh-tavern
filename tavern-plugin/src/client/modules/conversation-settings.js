@@ -63,26 +63,60 @@ function createConversationSettingsModule({
     const problemLine = (text, retry) => text ? h("div", { role: "alert", className: "dsh-session-problem" }, h(packUi.HintLine, { text, action: retry ? "重试" : undefined, onAction: retry })) : null;
 
     // ---------- 玩法 ----------
-    function SessionPlayerName({ sessionId }) {
-        const [name, setName] = React.useState(null), [error, setError] = React.useState("");
+    function SessionPlayerSettings({ sessionId }) {
+        const [player, setPlayer] = React.useState(null), [error, setError] = React.useState("");
+        const [library, setLibrary] = React.useState(null), [libraryError, setLibraryError] = React.useState("");
+        const [busy, setBusy] = React.useState(false);
         React.useEffect(() => {
             let active = true;
-            readTavernSettingsSession(sessionId).then(result => { if (active) setName(result.view?.playerName || "你"); }, err => { if (active) setError("读取失败：" + errorText(err)); });
-            return () => { active = false; };
+            readTavernSettingsSession(sessionId).then(({ view }) => {
+                if (active) setPlayer({ playerName: view?.playerName || "你", playerPersona: view?.playerPersona || null, cardPath: view?.card?.path || "" });
+            }, err => { if (active) setError("读取失败：" + errorText(err)); });
+            rpc("getPlayerPersonas", {}, sessionId).then(result => { if (active) setLibrary(result.playerPersonas); },
+                err => { if (active) setLibraryError("读取设定失败：" + errorText(err)); });
+            const refresh = event => setLibrary(event.detail);
+            window.addEventListener("dsh-tavern-player-personas", refresh);
+            return () => { active = false; window.removeEventListener("dsh-tavern-player-personas", refresh); };
         }, [sessionId]);
-        async function save(value) {
-            if (value === name) return;
+        async function save(method, args) {
+            setBusy(true);
             setError("");
             try {
-                const result = await trackTavernSettingsWrite(sessionId, rpc("setPlayerName", { userName: value }, sessionId));
-                setName(result.playerName || "你");
+                const result = await trackTavernSettingsWrite(sessionId, rpc(method, args, sessionId));
+                setPlayer(current => ({ ...current, ...result }));
                 invalidateView(sessionId);
                 notifyTavernDataChanged(["sessions"], "play-controls");
             } catch (err) { setError("保存失败：" + errorText(err)); }
+            finally { setBusy(false); }
         }
-        return h(InlineField, { kind: "text", label: "玩家称呼", value: name || "", placeholder: name === null ? "正在读取…" : "你", maxLength: 80,
-            help: help("玩家称呼", "设置本局故事中使用的玩家称呼。留空时使用「你」。"),
-            disabled: name === null, error, onCommit: save });
+        async function bind(id) {
+            setBusy(true); setLibraryError("");
+            try {
+                const { playerPersonas } = await trackTavernSettingsWrite(sessionId, rpc("managePlayerPersona", { action: "bind", cardPath: player.cardPath, id }, sessionId));
+                window.dispatchEvent(new CustomEvent("dsh-tavern-player-personas", { detail: playerPersonas }));
+            } catch (err) { setLibraryError("保存绑定失败：" + errorText(err)); }
+            finally { setBusy(false); }
+        }
+        const persona = player?.playerPersona;
+        const entries = library?.items || [];
+        const options = entries.map(item => ({ value: item.id, label: item.name }));
+        const latest = entries.find(item => item.id === persona?.id);
+        const updated = latest && (persona.name !== latest.name || persona.description !== latest.description);
+        return h(React.Fragment, null,
+            library && (entries.length || persona) ? h(InlineField, { kind: "menu", label: "本局玩家设定", value: persona?.id || "",
+                options: [{ value: "", label: "仅使用玩家称呼" }, ...(!latest && persona ? [{ value: persona.id, label: persona.name + "（存档设定）" }] : []), ...options],
+                help: help("本局玩家设定", "在酒馆设置的「玩家设定」里创建。这里选择的设定保存在本局，设定描述会进入后续的正文提示词。"),
+                disabled: busy || !player, onCommit: id => id !== (persona?.id || "") && save("setPlayerPersona", { id }),
+                trail: updated ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => save("setPlayerPersona", { id: persona.id }) }, "应用更新") : null }) : null,
+            persona?.description ? h("details", { className: "dsh-tavern-player-persona-description" }, h("summary", null, "查看本局设定描述"),
+                h("div", { className: "dsh-tavern-user-profile-text" }, persona.description)) : null,
+            h(InlineField, { kind: "text", label: "玩家称呼", value: player?.playerName || "", placeholder: player === null ? "正在读取…" : "你", maxLength: 80,
+                help: help("玩家称呼", "设置本局故事中使用的玩家称呼。留空时使用「你」。"),
+                disabled: busy || !player, onCommit: value => value !== player.playerName && save("setPlayerName", { userName: value }) }),
+            player?.cardPath && options.length ? h(InlineField, { kind: "menu", label: "这张卡的默认玩家设定", value: library.cardDefaults[player.cardPath] || "",
+                options: [{ value: "", label: "跟随全局默认" }, ...options], disabled: busy,
+                help: help("这张卡的默认玩家设定", "绑定后，这张人物卡的新游戏默认选用该设定。本局可单独选择。"), onCommit: bind }) : null,
+            problemLine(error || libraryError));
     }
     function SessionPreset({ sessionId }) {
         const [data, setData] = React.useState(null), [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);
@@ -405,7 +439,7 @@ function createConversationSettingsModule({
         return h(React.Fragment, null,
             h(packUi.StageSection, { title: "玩法", foldKey: FOLD("玩法") },
                 rows(
-                    h(SessionPlayerName, { sessionId }),
+                    h(SessionPlayerSettings, { sessionId }),
                     h(SessionPreset, { sessionId }),
                     h(SessionCandidateCount, { sessionId, config }))),
             h(SessionStageSection, { sessionId, config, stage }),

@@ -23,6 +23,7 @@ const TAVERN_KNOWN_SYSTEM_TAGS = Object.freeze({
     variable_directory: { sourceCategory: "state", label: "变量目录", groupKey: "state:variable-directory", sectionName: "tavern:variable-directory" },
     character_state: { sourceCategory: "state", label: "当前状态", groupKey: "state:current" },
     user_guide: { sourceCategory: "state", label: "创作指引", groupKey: "state:guide" },
+    player_persona: { sourceCategory: "state", label: "玩家设定", groupKey: "state:player-persona", sectionName: "tavern:player-persona" },
 
     script_reference: { sourceCategory: "story", label: "剧本参考", groupKey: "story:script" },
     script_window: { sourceCategory: "story", label: "剧本参考", groupKey: "story:script" },
@@ -70,6 +71,7 @@ function describeTavernSystemSection(name, rest) {
     if (key === "tavern:variable-directory") return { category: "state", label: "变量目录", groupKey: "state:variable-directory" };
     if (key.includes(":currentStateProjection:")) return { category: "state", label: "当前状态", groupKey: "state:current" };
     if (key === "tavern:user-guide") return { category: "state", label: "创作指引", groupKey: "state:guide" };
+    if (key === "tavern:player-persona") return { category: "state", label: "玩家设定", groupKey: "state:player-persona" };
     if (key === "tavern:script-reference") return { category: "story", label: "剧本参考", groupKey: "story:script" };
     if (key === "tavern:turn") return { category: "story", label: "玩家输入", groupKey: "story:turn" };
     if (key === "tavern:story-base") return { category: "system", label: "正文基础规则", groupKey: "system" };

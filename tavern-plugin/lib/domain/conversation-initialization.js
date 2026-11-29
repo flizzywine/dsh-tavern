@@ -10,6 +10,7 @@ import { normalizeDisabledForegroundTools } from './foreground-tools.js'
 import { normalizeConfiguredBackgroundTasks, normalizeDefaultPluginGameSettings, normalizePlayDefaults } from './tavern-settings.js'
 import { replyProse } from './reply-prose.js'
 import { createSessionOpeningChanges } from './session-opening.js'
+import { playerPersonas, selectPlayerPersona } from './player-personas.js'
 
 function str(value) { return value === undefined || value === null ? '' : String(value) }
 function groupOfMode(mode) { return !mode || mode === 'story' || mode === 'script' ? 'play' : 'card' }
@@ -85,7 +86,7 @@ export function createConversationInitialization(options) {
     return prepared === undefined ? await presets.fullSnapshot() : prepared
   }
 
-  async function initialize({ cardPath, sessionId, mode, openingId, userName, requestMode, preparation, cardTask, importDraft = false }) {
+  async function initialize({ cardPath, sessionId, mode, openingId, userName, requestMode, preparation, cardTask, playerPersonaId, importDraft = false }) {
     if (requestMode === 'sillytavern') throw new Error('silly 模式已停用')
     const requestedMode = mode === 'card' || mode === 'revision' || mode === 'extract' ? 'card' : (mode === 'script' ? 'script' : (mode === 'story' ? 'story' : null))
     const withoutCard = str(cardPath) === '' && requestedMode === 'card'
@@ -133,7 +134,10 @@ export function createConversationInitialization(options) {
     }
     // A submitted form owns its name; the picker may still carry the preview default.
     const openingUserName = groupOfMode(chatMode) === 'play' ? preparation?.startCommand?.userName : undefined
-    const macroState = { userName: str(openingUserName ?? userName).trim().slice(0, 80) || defaults.playerName, local: {}, global: {} }
+    const playerPersona = groupOfMode(chatMode) !== 'play' || importDraft ? null
+      : preparation?.playerPersona !== undefined ? preparation.playerPersona
+      : selectPlayerPersona(playerPersonas(currentSettings), card?.path || cardPath, playerPersonaId)
+    const macroState = { userName: str(openingUserName ?? userName).trim().slice(0, 80) || playerPersona?.name || defaults.playerName, local: {}, global: {} }
     const runtimePresetSnapshot = groupOfMode(chatMode) !== 'play' ? null
       : cardDefaults?.presetPath ? await trace.stage('preset', () => presets.fullSnapshot(cardDefaults.presetPath).catch(() => playPresetSnapshot())) : await trace.stage('preset', () => playPresetSnapshot())
     // The card workbench opens empty: no greeting is shown or sent to the model.
@@ -184,6 +188,7 @@ export function createConversationInitialization(options) {
     chat.runtimePresetSnapshot = runtimePresetSnapshot
     chat.runtimePresetPath = str(runtimePresetSnapshot && runtimePresetSnapshot.presetPath)
     chat.macroState = macroState
+    if (playerPersona) chat.playerPersona = structuredClone(playerPersona)
     // Card-bound card sessions, including the edit task, keep the card Agent persona
     // and receive the foreground card + constant-worldbook snapshot, frozen at start.
     // Play sessions keep no world book copy: they read the library, so an edit to
@@ -454,6 +459,7 @@ export function createConversationInitialization(options) {
     ensureOpening: sessionId => serialize(sessionId, () => recover(sessionId)),
     switchOpening: opening.switchOpening,
     setPlayerName: opening.setPlayerName,
+    setPlayerPersona: opening.setPlayerPersona,
     openingRequest: opening.request
   })
 }

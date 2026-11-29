@@ -1,6 +1,7 @@
 import { compactionPolicy } from './auto-compaction.js'
 import { normalizeBackgroundModel } from './background-model-selection.js'
 import { applyCardPersonaChange, presentCardPersonas } from './card-personas.js'
+import { applyPlayerPersonaChange, playerPersonas } from './player-personas.js'
 import { patchCandidateGuidanceShortcuts, readCandidateGuidanceShortcuts } from './candidate-guidance.js'
 import { normalizeDisabledForegroundTools } from './foreground-tools.js'
 import { normalizeNarrativeDamperConfig, validateNarrativeDamperConfig } from './narrative-damper.js'
@@ -445,6 +446,7 @@ export function applyTavernSettingsPatch(current, patch) {
   delete next.compatibilityMode
   if (Object.hasOwn(input, 'promptSet')) applyPromptSetChange(next, object(input.promptSet))
   if (Object.hasOwn(input, 'cardPersona')) applyCardPersonaChange(next, object(input.cardPersona))
+  if (Object.hasOwn(input, 'playerPersona')) applyPlayerPersonaChange(next, object(input.playerPersona))
   if (Object.hasOwn(input, 'systemAppendEnabled')) next.systemAppendEnabled = input.systemAppendEnabled === true
   if (Object.prototype.hasOwnProperty.call(input, 'webSearchEnabled')) next.webSearchEnabled = input.webSearchEnabled === true
   if (Object.prototype.hasOwnProperty.call(input, 'backgroundModel')) {
@@ -577,6 +579,7 @@ export function presentTavernSettings(document, defaults) {
     systemPrompts: prompts,
     promptSets: presentPromptSets(object(document)),
     cardPersonas: presentCardPersonas(object(document)),
+    playerPersonas: playerPersonas(document),
     narrativeDamper: normalizeNarrativeDamperConfig(object(document).narrativeDamper),
     storyPrompt: story.text,
     storyPromptCustomized: story.customized

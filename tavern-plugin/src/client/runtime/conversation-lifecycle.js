@@ -172,8 +172,10 @@ export function createConversationLifecycleModule(options) {
     function start(request) {
         // Preview tokens are ephemeral; retries after re-opening the picker
         // must still find the Session belonging to the same user choice.
-        const key = JSON.stringify([request.kind, request.targetMode, request.card && request.card.path,
-            request.openingId, request.userName, request.requestMode, request.task, request.pending]);
+        const fields = [request.kind, request.targetMode, request.card && request.card.path,
+            request.openingId, request.userName, request.requestMode, request.task, request.pending];
+        if (request.playerPersonaId !== undefined) fields.push(request.playerPersonaId);
+        const key = JSON.stringify(fields);
         if (running.has(key)) return running.get(key);
         const work = run(request, key).finally(() => running.delete(key));
         running.set(key, work);
@@ -282,6 +284,7 @@ export function createStartChatRequest({ call, seedView }) {
             openingId: request.openingId || "",
             preparationId: request.preparationId || "",
             userName: request.userName || (request.targetMode === "card" ? "你" : ""),
+            playerPersonaId: request.playerPersonaId,
             requestMode: "dsh"
         });
         // startChat already returned the new chat's complete first view. The

@@ -4,7 +4,7 @@ import { openingInitializationPayload } from '../domain/opening-transport.js'
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
 export function createOpeningHandlers(deps) {
   const { ensureNativeOpening, fullTemplateRuntime, getCardOpenings, openingPreparation,
-    requestPerformance, runtimePresets, startChat, switchSessionOpening, str } = deps
+    beginOpeningPreparation, requestPerformance, runtimePresets, startChat, switchSessionOpening, str } = deps
   return {
     async switchSessionOpening(args) {
       return await switchSessionOpening(args?.sessionId, args)
@@ -24,7 +24,7 @@ export function createOpeningHandlers(deps) {
     },
     async createOpeningPreparation(args) {
       // brief: only the draft id (a stage opening page starts from its own read of the card, not the draft's projection)
-      return args?.brief === true ? await openingPreparation.begin(args.path) : await openingPreparation.create(args && args.path)
+      return await beginOpeningPreparation(args?.path, { brief: args?.brief === true, playerPersonaId: args?.playerPersonaId })
     },
     async getOpeningPreparation(args) {
       return args?.touchOnly === true ? openingPreparation.retain(args.id) : openingPreparation.get(args && args.id)
@@ -39,7 +39,7 @@ export function createOpeningHandlers(deps) {
       return await openingPreparation.replaceWorldbook(args && args.id, args && args.entries, args && args.expectedEntries)
     },
     async getCardOpenings(args) {
-      return await getCardOpenings(args && args.path, args && args.userName, args && args.previewTransport)
+      return await getCardOpenings(args?.path, args?.userName, args?.previewTransport, args?.playerPersonaId)
     },
     async preparePlayStart(args) {
       await requestPerformance.stage('preparePreset', () => runtimePresets.prepareFullSnapshot())
@@ -47,7 +47,7 @@ export function createOpeningHandlers(deps) {
     },
     async startChat(args) {
       try {
-        return { view: await startChat(args && args.path, args && args.sessionId, args && args.mode, args && args.openingId, args && args.userName, args && args.requestMode, args && args.preparationId, args && args.cardTask) }
+        return { view: await startChat(args?.path, args?.sessionId, args?.mode, args?.openingId, args?.userName, args?.requestMode, args?.preparationId, args?.cardTask, args?.playerPersonaId) }
       } catch (error) {
         console.error('dsh-tavern: 创建对话失败', {
           cardPath: str(args && args.path),

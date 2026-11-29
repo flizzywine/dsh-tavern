@@ -262,24 +262,30 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     return { selectedIndex: input.swipeId, lifecycleRevision: lifecycle + 1, openingVersion: sessionOpeningDescriptor(saved, card).version }
   }
 
-  async function setPlayerName(sessionId, userName) {
+  async function setPlayerName(sessionId, userName, persona) {
     let chat = await chats.resolve(sessionId)
     if (!chat) throw new Error('当前会话没有绑定人物卡')
     if (chat.mode === 'card') throw new Error('卡片工作台不使用玩家称呼')
     chat = await recover(chat)
-    const name = String(userName ?? '').trim().slice(0, 80) || '你'
+    const name = persona === null ? chat.macroState?.userName || '你' : String(userName ?? '').trim().slice(0, 80) || '你'
+    const playerPersona = persona === undefined ? chat.playerPersona : persona
+    const personaChanged = (playerPersona?.description || '') !== (chat.playerPersona?.description || '') ||
+      Boolean(playerPersona) !== Boolean(chat.playerPersona)
     const opening = chat.messages[0]
     const previousName = String(chat.macroState?.userName ?? '') || '你'
     const nameChanged = name !== previousName
     const projectionText = renameOpeningPlayerSlots(opening, { previousName, playerName: name, charName: String(chat.cardName ?? '') })
     const changed = projectionText !== null && projectionText !== opening.projectionText
     const extensions = changed ? await cards.extensions(chat.cardPath, chat) : null
-    const prefixPatch = nameChanged && chat.requestMode !== 'sillytavern' && typeof snapshots?.rebuildPrefix === 'function'
-      ? await snapshots.rebuildPrefix({ ...chat, macroState: { local: {}, global: {}, ...chat.macroState, userName: name } })
+    const prefixPatch = (nameChanged || personaChanged) && chat.requestMode !== 'sillytavern' && typeof snapshots?.rebuildPrefix === 'function'
+      ? await snapshots.rebuildPrefix({ ...chat, playerPersona, macroState: { local: {}, global: {}, ...chat.macroState, userName: name } })
       : null
-    const target = (changed || Boolean(prefixPatch)) && chat.nativeOpeningAppended ? await native.wait(sessionId) : null
+    const target = (changed || prefixPatch || persona !== undefined) && chat.nativeOpeningAppended ? await native.wait(sessionId) : null
     const saved = await persist(chat, target, 'player-name.set', current => {
       if (target?.agent?.phase?.kind === 'running' || current.regenInProgress) throw new Error('请等当前生成结束后再修改玩家称呼')
+      if ((nameChanged || personaChanged) && (Number(current.cardContextRevision) || 0) !== (Number(chat.cardContextRevision) || 0)) {
+        throw new Error('人物卡上下文已变化，请重新保存玩家设定')
+      }
       let replacedGreeting
       if (changed) {
         const row = current.messages[0]
@@ -305,9 +311,9 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
         }
       }
       current.macroState = { local: {}, global: {}, ...current.macroState, userName: name }
-      if (prefixPatch && (Number(current.cardContextRevision) || 0) === (Number(chat.cardContextRevision) || 0)) {
-        Object.assign(current, prefixPatch)
-      }
+      if (playerPersona) current.playerPersona = playerPersona
+      else delete current.playerPersona
+      if (prefixPatch) Object.assign(current, prefixPatch)
       if (nameChanged && current.foregroundCapabilities) {
         current.foregroundCapabilities = { ...current.foregroundCapabilities, stale: true }
       }
@@ -324,6 +330,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     recover,
     switchOpening: (sessionId, input) => serialize(sessionId, () => switchOpening(sessionId, input)),
     setPlayerName: (sessionId, userName) => serialize(sessionId, () => setPlayerName(sessionId, userName)),
+    setPlayerPersona: (sessionId, persona) => serialize(sessionId, () => setPlayerName(sessionId, persona?.name, persona)),
     request: Object.freeze({
       beforeFirstStep: sessionId => serialize(sessionId, async () => {
         await recover(await chats.openingSwitchState(sessionId))

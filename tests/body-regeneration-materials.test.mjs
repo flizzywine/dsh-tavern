@@ -42,3 +42,14 @@ test('canonical visible history excludes hidden work, discarded swipes and suppr
   assert.equal(result[2].text, '合法正文 {{setvar::x::不要执行}}')
   assert.equal(result.at(-1).text, '完整正文129')
 })
+
+test('重生成读取原轮留存的玩家设定描述', () => {
+  const card = { name: '守门人' }
+  const beforeChat = { id: 'x', sessionId: 'game', messages: [], cardDefinitionSnapshot: card,
+    macroState: { userName: '旅人' }, playerPersona: { id: 'traveler', name: '旅人', description: '{{user}} 认得 {{char}}。' } }
+  const source = captureBodyRegenerationSource({ chat: beforeChat, card })
+  const frame = { kind: 'foreground', turn: 2, userInput: { sourceText: '继续' }, contributions: [], source }
+  const chat = { ...beforeChat, foregroundFrames: { frame }, playerPersona: { id: 'new', name: '新人', description: '后来改选的设定' } }
+  const dto = buildBodyRegenerationMaterials({ chat, beforeChat, turn: 2, kind: 'generate', targetInput: { raw: '继续' } })
+  assert.deepEqual(dto.persona, { name: '旅人', description: '旅人 认得 守门人。' })
+})

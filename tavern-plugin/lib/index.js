@@ -327,6 +327,7 @@ import { createSystemPromptDocuments } from './domain/system-prompt-documents.js
 // Runtime reads go through runtimePrompt() so panel overrides apply; the raw
 // file catalog only supplies built-in defaults.
 import { activeCardPersonaText } from './domain/card-personas.js'
+import { findPlayerPersona, playerPersonas } from './domain/player-personas.js'
 import { createMaintenanceHandlers } from './rpc/maintenance.js'
 import { createCardHandlers } from './rpc/cards.js'
 import { createTemplateHandlers } from './rpc/template.js'
@@ -567,6 +568,10 @@ export async function apply(ctx) {
   })
   const tavernSettings = await createTavernSettingsRuntime({ profileData, llm })
   const { readTavernSettings, readRawTavernSettings, updateTavernSettings, runtimePrompt } = tavernSettings
+  async function movePlayerPersonaBinding(cardPath, nextCardPath) {
+    if (!playerPersonas(tavernSettings.snapshot()).cardDefaults[cardPath]) return
+    await updateTavernSettings({ playerPersona: { action: 'moveCardBinding', cardPath, nextCardPath } })
+  }
   const tavernStaticResources = createTavernStaticResourceCache({
     rootDir: dataRoot + '/cache/static-assets',
     verifyHostname(url) {
@@ -915,7 +920,7 @@ export async function apply(ctx) {
     if (chat.requestMode !== 'sillytavern') chat.requestMode = 'dsh'
     if (typeof chat.cardPath !== 'string') chat.cardPath = ''
     if (chat.macroState === null || typeof chat.macroState !== 'object') chat.macroState = { userName: '你', local: {}, global: {} }
-    if (typeof chat.macroState.userName !== 'string' || chat.macroState.userName === '' || chat.macroState.userName === 'User') chat.macroState.userName = '你'
+    if (typeof chat.macroState.userName !== 'string' || chat.macroState.userName === '' || (!chat.playerPersona && chat.macroState.userName === 'User')) chat.macroState.userName = '你'
     if (chat.macroState.local === null || typeof chat.macroState.local !== 'object') chat.macroState.local = {}
     if (chat.macroState.global === null || typeof chat.macroState.global !== 'object') chat.macroState.global = {}
     if (chat.mode === 'card') {
@@ -1226,6 +1231,7 @@ export async function apply(ctx) {
     castAssets,
     cardPlugins,
     cardOrganization,
+    movePlayerPersonaBinding,
     scriptOrganization,
     resources: fileResources,
     presets: runtimePresets,
@@ -1316,7 +1322,7 @@ export async function apply(ctx) {
       load: digest => presetLibrary.snapshotDocuments.load(digest), readPreset, readDocument: readPresetDocument
     })
   }
-  const { openingPreparation, getCardOpenings } = createCardOpeningRuntime({
+  const { openingPreparation, getCardOpenings, beginOpeningPreparation } = createCardOpeningRuntime({
     readCard, worldBooks, tavernExtensionSettings, readCardExtensions, tavernRemoteAssets,
     helperGenerationPreset, callModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime,
     writeGate: cardWriteGate
@@ -1435,6 +1441,7 @@ export async function apply(ctx) {
     if (result.deleted) {
       if (plugins.length) await cardPlugins.remove({ cardKey: castAssets.keyOf(normalized), cardPath: normalized, plugins })
       await cardOrganization.movePath(normalized, null)
+      await movePlayerPersonaBinding(normalized)
       await cardLeftovers.remove({ cardPath: normalized, cardId })
     }
     return result
@@ -1445,6 +1452,7 @@ export async function apply(ctx) {
     const normalized = normalizeResourcePath(cardPath, 'card')
     if (cardId !== undefined && !CARD_ID.test(cardId)) throw new Error('人物卡身份不合法')
     if (await fileResources.readCard(normalized) !== undefined || await cardStorage.findId(normalized) !== undefined) throw Object.assign(new Error('人物卡还在，请用删除人物卡'), { code: 'CARD_EXISTS' })
+    await movePlayerPersonaBinding(normalized)
     return await cardLeftovers.remove({ cardPath: normalized, cardId })
   }
   const sessionInventory = createSessionInventory({
@@ -1706,14 +1714,14 @@ export async function apply(ctx) {
   } })
   const activeRoundBodies = new Map()
   function replyDisplayForChat(...args) { return sessionProjection.replyDisplay(...args) }
-  async function startChat(cardPath, sessionId, mode, openingId, userName, requestMode, preparationId, cardTask) {
+  async function startChat(cardPath, sessionId, mode, openingId, userName, requestMode, preparationId, cardTask, playerPersonaId) {
     const playable = groupOfMode(mode || 'story') === 'play'
     if (playable) await stageRuntime.assets.cardStageMode(cardPath)
     // Plain greetings have no interactive preview draft, but need the same
     // game-local worldbook snapshot as scripted openings.
     const ownsDraft = !preparationId
     if (ownsDraft && playable) {
-      preparationId = (await requestPerformance.stage('openingDraft', () => openingPreparation.begin(cardPath, { userName }))).id
+      preparationId = (await requestPerformance.stage('openingDraft', () => beginOpeningPreparation(cardPath, { userName, playerPersonaId }))).id
     }
     let preparation
     try { preparation = preparationId ? openingPreparation.resolve(preparationId, cardPath, openingId) : undefined }
@@ -1723,7 +1731,7 @@ export async function apply(ctx) {
       const source = await chatForSession(preparation.sourceSessionId)
       if (!source || !sessionOpeningDescriptor(source, await readChatCard(source)) || Number(source.tavernHelperLifecycleRevision || 0) !== preparation.sourceLifecycleRevision) throw new Error('原对话已变化，请重新选择开场')
     }
-    const started = await requestPerformance.stage('initializeConversation', () => conversationInitialization.start({ cardPath, sessionId, mode, openingId, userName, requestMode, preparation, cardTask }))
+    const started = await requestPerformance.stage('initializeConversation', () => conversationInitialization.start({ cardPath, sessionId, mode, openingId, userName, requestMode, preparation, cardTask, playerPersonaId }))
     if (playable) {
       const chat = await chatForSession(sessionId).catch(() => null)
       gameTitles.name(sessionId, chat?.cardName)
@@ -3117,6 +3125,12 @@ export async function apply(ctx) {
     sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'player-name:' + Date.now() + ':' + Math.random().toString(36).slice(2) })
     return name
   }
+  async function setPlayerPersona(sessionId, id) {
+    const persona = findPlayerPersona(playerPersonas(await readTavernSettings()), id)
+    const name = await conversationInitialization.setPlayerPersona(sessionId, persona)
+    sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'player-persona:' + uid('change') })
+    return { playerName: name, playerPersona: persona }
+  }
   // ---------- 后台结算 ----------
   // A story request reads the header, every floor its world book scans (plus the
   // current input or latest body), the latest reply and the latest variable floor.
@@ -3802,7 +3816,7 @@ export async function apply(ctx) {
       get serverScripts() { return serverScripts },
     }),
     createOpeningHandlers({
-      ensureNativeOpening, fullTemplateRuntime, getCardOpenings, openingPreparation, requestPerformance,
+      ensureNativeOpening, fullTemplateRuntime, getCardOpenings, openingPreparation, beginOpeningPreparation, requestPerformance,
       runtimePresets, startChat, switchSessionOpening: conversationInitialization.switchOpening, str,
     }),
     createResourceHandlers({
@@ -3847,7 +3861,7 @@ export async function apply(ctx) {
       notifyPluginTimeline, pluginSettlementProgress, readBackgroundSuppression, readTavernSettings, reconcileStory,
       reconcileWhenIdle, regenBody, requestPerformance, retrySettlement, rollbackTurn,
       rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals, sessionStateForSession,
-      sessionStore, sessionView, sessionViews, setPlayerName, stopBackground, str, templateHistoryFrom,
+      sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, templateHistoryFrom,
       turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent,
       get autoCompaction() { return autoCompaction }, pluginBodyGeneration, interruptTurn, backgroundTasks,
     }),

@@ -223,6 +223,33 @@ test('a rich opening starts and renames safely in a native session', native, asy
   assert.equal(sandbox.player, playerName)
 })
 
+test('player persona is sent once, and switching or clearing it replaces the native request context', native, async t => {
+  const medic = { id: 'medic', name: '药师', description: '{{user}} 曾救过 {{char}}。' }
+  const courier = { id: 'courier', name: '药师', description: '{{user}} 带着绝密信件。' }
+  const settings = { playerPersonas: { items: [medic, courier], defaultId: medic.id } }
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { settings })
+  t.after(() => h.dispose())
+  const initialization = h.open()
+  const chat = await initialization.start({ ...h.input, userName: '' })
+  assert.equal(chat.macroState.userName, medic.name)
+  assert.ok(chat.openingText.includes(medic.name))
+  await h.continueWithAgent()
+  assert.equal(h.requests[0].system.split(`药师 曾救过 ${chat.cardName}。`).length - 1, 1)
+  await initialization.setPlayerPersona(chat.sessionId, courier)
+  await h.restoreDetached()
+  const reopened = await h.open().ensureOpening(chat.sessionId)
+  assert.deepEqual(reopened.playerPersona, courier)
+  await h.continueWithAgent()
+  assert.match(h.requests[1].system, /药师 带着绝密信件。/)
+  assert.doesNotMatch(h.requests[1].system, /曾救过/)
+  await h.open().setPlayerPersona(chat.sessionId, null)
+  await h.continueInPlace()
+  assert.doesNotMatch(h.requests[2].system, /player_persona|绝密信件/)
+  const saved = await h.persistence.read(chat.id)
+  assert.equal(saved.playerPersona, undefined)
+  assert.equal(saved.macroState.userName, medic.name)
+})
+
 test('first native reply uses the prepared static worldbook in the actual system prompt', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false })
   t.after(() => h.dispose())

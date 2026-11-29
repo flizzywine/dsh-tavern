@@ -5,6 +5,30 @@ import assert from 'node:assert/strict'
 import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
+import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
+
+test('在酒馆设置新建玩家设定并设为全局默认', async t => {
+  let document = {}
+  const read = () => presentTavernSettings(document, {})
+  const api = createSettingsHandlers({ updateTavernSettings: async patch => {
+    document = applyTavernSettingsPatch(document, patch)
+    return read()
+  } })
+  const { page } = await openTavernSettings(t, { respond(method, args) {
+    if (method === 'getTavernSettings') return { settings: read() }
+    if (method === 'managePlayerPersona') return api.managePlayerPersona(args)
+  } })
+  const section = page.getByRole('region', { name: '玩家设定', exact: true })
+  await section.getByRole('button', { name: '新建玩家设定' }).click()
+  await section.getByLabel('名称', { exact: true }).fill('旅店老板')
+  await section.getByLabel('设定描述').fill('{{user}} 和 {{char}} 自小相识。')
+  await section.getByRole('button', { name: '保存设定' }).click()
+  await section.getByRole('button', { name: /^全局默认玩家设定：/ }).click()
+  await page.getByRole('menuitemradio', { name: '旅店老板' }).click()
+  await section.getByRole('button', { name: '全局默认玩家设定：旅店老板' }).waitFor()
+  assert.equal(document.playerPersonas.defaultId, document.playerPersonas.items[0].id)
+  assert.equal(document.playerPersonas.items[0].description, '{{user}} 和 {{char}} 自小相识。')
+})
 
 function fixture() {
   let fail = false

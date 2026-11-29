@@ -3,6 +3,7 @@ import { projectAgentContent } from './runtime-content-projection.js'
 import { cardSystemPromptText } from './card-system-prompt.js'
 import { variableUpdateText } from './variable-update.js'
 import { scriptPassagesText } from './script-read-text.js'
+import { playerPersonaDescription } from './player-personas.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -42,6 +43,14 @@ export function createContextPlanner(options = {}) {
   if (typeof options.prompt !== 'function') throw new Error('缺少提示词目录')
   const prompt = options.prompt
 
+  function personaSection({ chat, card }) {
+    if (!chat.playerPersona || chat.mode === 'card') return []
+    const name = str(chat.macroState?.userName) || '你'
+    const description = playerPersonaDescription(chat, card.name)
+    const text = [name + ' is the player.', description].filter(Boolean).join('\n')
+    return [{ kind: 'player-persona', required: true, text: promptSection('player_persona', text) }]
+  }
+
   async function cardSections(input, projectText) {
     const sections = []
     // Rendered worldbook entries have already crossed the runtime projection seam.
@@ -70,6 +79,7 @@ export function createContextPlanner(options = {}) {
       if (input.includePostHistory !== false && str(input.card.post_history_instructions) !== '') instructionSections.push({ kind: 'card-instruction', required: true, text: promptSection('post_history', projectText(input.card.post_history_instructions)) })
       if (input.includeSystemPrompt !== false && str(input.card.system_prompt) !== '') instructionSections.push({ kind: 'card-system-prompt', required: true, text: cardSystemPromptText(projectText(input.card.system_prompt)) })
     }
+    if (input.includePersona === true) cardInfoSections.push(...personaSection(input))
     if (input.stableFirst === true) {
       sections.push.apply(sections, cardInfoSections)
       sections.push.apply(sections, instructionSections)
@@ -112,6 +122,7 @@ export function createContextPlanner(options = {}) {
         includeDetails: true,
         includeDescription: true,
         includePlayerIdentity: input.chat.mode === 'card',
+        includePersona: true,
         includePersonality: true,
         includeScenario: true,
         includeStyleExample: true,
@@ -170,6 +181,8 @@ export function createContextPlanner(options = {}) {
         includeName: true,
         includeDetails: true,
         includeStyleExample: director || input.scriptWindow === null || input.scriptWindow === undefined,
+        includePlayerIdentity: !input.chat.playerPersona,
+        includePersona: true,
         includeInstructions: false,
         stableFirst: true
       }, projectText)
