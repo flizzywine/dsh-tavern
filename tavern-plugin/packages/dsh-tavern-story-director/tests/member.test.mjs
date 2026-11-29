@@ -9,9 +9,9 @@ test('侧栏追问和自动复盘在同一个原生导演子代理运行', { ski
     reply: '可以继续追查。',
     plan: { intent: '追查失踪案', framework: '追查失踪案的来龙去脉', progress: '已经发现信件', direction: '接着调查失踪案。' }
   }
-  let invalid = false
+  let replyText
   const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
-    modelResponse: () => [{ type: 'text', text: invalid ? '无效回复' : JSON.stringify(output) }]
+    modelResponse: () => [{ type: 'text', text: replyText ?? JSON.stringify(output) }]
   })
   t.after(() => native.dispose())
   const handlers = new Map()
@@ -60,6 +60,17 @@ test('侧栏追问和自动复盘在同一个原生导演子代理运行', { ski
   assert.equal(brainstorm.plan.direction, first.plan.direction)
   assert.equal(await guide({ gameId }), '【剧情导演 Guide】\n接着调查失踪案。')
   output.plan.direction = first.plan.direction
+
+  replyText = '可以从信件来源或失踪者最后一次露面切入。你想聊哪条？'
+  const plainBrainstorm = await ask('plain-brainstorm', '给我两个方向。', true)
+  assert.equal(plainBrainstorm.turns.at(-1).reply, replyText)
+  assert.equal(plainBrainstorm.turns.at(-1).applied, false)
+  replyText = '从信件来源查起，能把调查自然带回当前场景。'
+  const plainFollowup = await ask('plain-followup', '为什么选信件来源？')
+  assert.equal(plainFollowup.turns.at(-1).reply, replyText)
+  assert.equal(plainFollowup.plan.direction, first.plan.direction)
+
+  replyText = undefined
   turn = 2
   await settled({ gameId, turn })
   assert.equal(state.traceSessionId, first.traceSessionId)
@@ -67,8 +78,13 @@ test('侧栏追问和自动复盘在同一个原生导演子代理运行', { ski
   assert.match(JSON.stringify(native.requests.at(-1).messages), /对照总纲和最新正文/)
   assert.deepEqual((await native.backgroundChildren()).map(child => child.id), [first.traceSessionId])
 
+  turn = 3
+  replyText = '可以继续观察目前的局势。'
+  await assert.rejects(settled({ gameId, turn }), /未返回有效的安排/)
+  assert.equal(state.anchor.turn, 2)
+
   turn = 1
-  invalid = true
+  replyText = '{"reply":"缺少结束的 JSON"'
   await assert.rejects(ask('rewound', '回退后的走向是什么？'), /未返回有效的安排/)
   const newestInput = native.requests.at(-1).messages.filter(message => message.role === 'user').at(-1)
   const workOrder = newestInput.content.map(block => block.text || '').join('')

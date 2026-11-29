@@ -18,7 +18,7 @@ const instructions = `你是互动小说的剧情导演，和玩家在侧栏讨�
 把与玩家聊定的长线目标、关键转折和先后约束整理为 framework。默认保留已有总纲，只有玩家明确修改或取消时才改动。没有总纲或明确取消时用 null。progress 只记录已发生的进展和尚未兑现的转折，保留仍有效的进度。计划中的事情尚未发生。
 direction 是唯一交给写作者的 Guide。用一句不超过${DIRECTION_LIMIT}字的话概括眼下值得关注的剧情方向，例如“让失踪案牵动同伴之间的信任。”只给一个重心，具体场景、人物动作、对白、道具、发生顺序和结果都交给写作者和玩家决定。不要指定节奏、文风或写法，也不要把总纲、未来转折或谜底放进 Guide。
 每轮复盘根据最新正文判断哪些矛盾已变化、哪些线索仍有用，再和总纲对照，延续或调整眼下的剧情方向。玩家改变路线时，以真实进展为准，保留仍合适的长线目标。眼下无需额外引导时可返回 plan 为 null。
-只返回 JSON {"reply":"简短说明或问题","plan":{"intent":"不超过220字的剧情目标","framework":null,"progress":"不超过800字","direction":"一句剧情方向"}}。framework 有内容时是一段不超过2400字的文字。单纯讨论或追问时 plan 为 null。不要续写正文。`
+调整计划和自动复盘时返回 JSON {"reply":"简短说明或问题","plan":{"intent":"不超过220字的剧情目标","framework":null,"progress":"不超过800字","direction":"一句剧情方向"}}。framework 有内容时是一段不超过2400字的文字。单纯讨论或追问时可以直接用自然语言回复，或返回带 reply 且 plan 为 null 的 JSON。不要续写正文。`
 
 function optionalPlanText(value, limit) {
   if (value === null || value === undefined) return ''
@@ -32,9 +32,16 @@ function validDirection(value) {
 }
 
 function readAnswer(value, previous, reviewing, brainstormOnly) {
-  const raw = clean(value).replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  const text = clean(value)
+  if (!text) throw new Error('导演回复为空，请重试')
+  const raw = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
   let result
-  try { result = JSON.parse(raw) } catch { throw new Error('导演未返回有效的安排，请重试') }
+  try {
+    result = JSON.parse(raw)
+  } catch {
+    if (!reviewing && !raw.startsWith('{') && !/^```json\b/i.test(text)) return { reply: text.slice(0, 1600), plan: null }
+    throw new Error('导演未返回有效的安排，请重试')
+  }
   const reply = clean(result?.reply).slice(0, 1600)
   if (!reply) throw new Error('导演回复为空，请重试')
   if (brainstormOnly || result.plan === null) return { reply, plan: null }
@@ -136,7 +143,7 @@ export function apply(ctx) {
     signal.throwIfAborted()
     const prompt = '本局资料（参考）\n' + JSON.stringify(background)
       + (request ? '\n\n玩家在侧栏说：\n' + request.question : '\n\n请对照总纲和最新正文，判断现在值得关注哪条剧情线，更新眼下的剧情方向。')
-      + (request?.brainstormOnly ? '\n\n本次只讨论灵感，保留现行剧情计划与 Guide。请在 reply 里回答，plan 返回 null。' : '')
+      + (request?.brainstormOnly ? '\n\n本次只讨论灵感，保留现行剧情计划与 Guide。请直接用自然语言答复玩家。' : '')
     let response
     let traceSessionId = ''
     try {
