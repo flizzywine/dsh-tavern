@@ -225,7 +225,6 @@ import { createLineSpeech, createSpeechProviderBridge } from './domain/speech.js
 import { speechAudioToWav } from './speech-wav.js'
 import { createSpeechRecognitionHost } from './speech-recognition-host.js'
 import { deploymentActivity } from './domain/deployment-activity.js'
-import { buildCharx, cardImport, cardImportFromCard, pngCardTextChunk, pngWithTextChunks } from './domain/card-assets.js'
 import { createAssetPacks } from './domain/asset-packs.js'
 import { createMediaStore } from '../packages/dsh-asset-library/lib/pack-v2/media-store.js'
 import { readCardArchive } from './domain/card-archive.js'
@@ -1250,7 +1249,7 @@ export async function apply(ctx) {
     }
   })
   // Card files in and out: imports (JSON, PNG, CHARX, DSH card, plugin formats) and exports.
-  const { replaceCard: replaceCardFiles, revertCardUpdate: revertCardFiles, importCard, importCardArchiveFile, importPackArchiveFile, previewCardArchiveFile, discardCardArchivePreview, importPluginCardFile, presentCardText, exportCardPng, exportCardFile, listCardExportPacks, listCardReleases, clearCardReleases, addCardReleaseFromFile, estimateCardUpdate, recoverCardUpdates } = createCardFiles({
+  const { replaceCard: replaceCardFiles, revertCardUpdate: revertCardFiles, importCard, importCardArchiveFile, importPackArchiveFile, previewCardArchiveFile, discardCardArchivePreview, importPluginCardFile, presentCardText, exportCardPng, exportCardFile, exportMigrationCard, importMigrationCard, listCardExportPacks, listCardReleases, clearCardReleases, addCardReleaseFromFile, estimateCardUpdate, recoverCardUpdates } = createCardFiles({
     cardPreparation, fileResources, castAssets, assetPacks, cardPlugins, cardSummaries, presetLibrary, importPreset,
     readCardWorkspace, worldBooks, pluginApi: () => pluginApi, pluginData: pluginDataStore, assetLibrary: () => ctx.get('assetLibrary'), prepareCardAssets: () => stageSwitch.ensure(),
     withCardBackup: (...args) => ctx.get('assetLibraryCardBackup')(...args), backupPack: (...args) => ctx.get('assetLibraryPackBackup')(...args), exportRoot: path.join(dataRoot, 'exports'), mediaStore,
@@ -1482,7 +1481,7 @@ export async function apply(ctx) {
     }
   })
   const exportGameSave = createGameSaveExporter({
-    chatForSession, gameSaveSnapshot, readChatRevision, fileResources, gameFootprint, sceneWorldbookArchive,
+    chatForSession, gameSaveSnapshot, readChatRevision, fileResources, gameFootprint, sceneWorldbookArchive, exportMigrationCard,
     getAttachments: () => ctx.get('attachments'),
     exportPluginData: chatId => pluginApi.exportGame(chatId),
     // 没有绑定世界书的局只能靠自己那份快照，所以只有卡确实绑着世界书时才允许省略。
@@ -1494,7 +1493,7 @@ export async function apply(ctx) {
   })
   const importGameSave = createGameSaveImporter({
     tavernVersion: TAVERN_PACKAGE_VERSION, dataRoot, readCard,
-    prepareGameSaveResources: createGameSaveResources({ resources: fileResources, cardPreparation }),
+    prepareGameSaveResources: createGameSaveResources({ resources: fileResources, cardPreparation, importMigrationCard, removeMigrationCard: deleteCard }),
     getAttachments: () => ctx.get('attachments'), newChatId: () => uid('chat'),
     rawWriteChat, conversationRegistry, profileData, sceneWorldbookArchive, adoptConfiguration: adoptConversationConfiguration,
     // 导出时可以不带预设快照（同包已带预设），导入时按这局记下的预设重新冻结一份：
@@ -3889,6 +3888,7 @@ export async function apply(ctx) {
     createTransferHandlers({
       ctx, dataRoot, uploads, fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile,
       regexManager, readTavernSettings, updateTavernSettings, importCard, importPreset, readCardWorkspace,
+      exportMigrationCard, importMigrationCard,
       cardPreparation, TAVERN_PACKAGE_VERSION, listTavernSessions, readChat, chatPersistence, exportGameSave,
       importGameSave, importChatHistoryText, userPluginInstaller, pluginDataStore, tavernSkills, transferExports,
       exportTavernLogs, deleteCard, deletePreset, deleteResource, readRawTavernSettings, updateChat, profileData,
