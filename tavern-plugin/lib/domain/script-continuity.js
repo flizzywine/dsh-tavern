@@ -187,6 +187,9 @@ function playWindow(script, state, query, offset, limit) {
     }
     return { title: str(script.title), total, from: 0, to: 0, chunks: [], cursor: cursor + 1, windowFrom: windowFrom + 1, windowTo: windowTo + 1, notFound: true }
   }
+  if (Number.isSafeInteger(offset) && offset > total) {
+    return { title: str(script.title), total, from: 0, to: 0, chunks: [], cursor: cursor + 1, pastEnd: true }
+  }
   const start = Math.max(0, Math.min(total - 1, offset === undefined || offset === null ? cursor : clampInt(offset, 1, total, 1) - 1))
   const maxLimit = clampInt(limit, 1, 21, 1)
   const end = Math.min(total - 1, start + maxLimit - 1)

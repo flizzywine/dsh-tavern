@@ -66,7 +66,7 @@ export function registerScriptTool({
       if (windowResult.notFound === true || windowResult.chunks.length === 0) {
         return {
           found: false,
-          message: windowResult.notFound === true
+          message: windowResult.pastEnd === true ? '剧本到这里结束。' : windowResult.notFound === true
             ? mode === 'script' ? `附近剧本里没有「${str(args.query).trim()}」。`
               : scriptSearchMissText({ title: windowResult.title, query: str(args.query).trim() })
             : '这份剧本没有可读的正文。',
