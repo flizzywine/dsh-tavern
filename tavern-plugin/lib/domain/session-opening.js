@@ -267,7 +267,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     if (!chat) throw new Error('当前会话没有绑定人物卡')
     if (chat.mode === 'card') throw new Error('卡片工作台不使用玩家称呼')
     chat = await recover(chat)
-    const name = persona === null ? chat.macroState?.userName || '你' : String(userName ?? '').trim().slice(0, 80) || '你'
+    const name = persona === null && userName === undefined ? chat.macroState?.userName || '你' : String(userName ?? '').trim().slice(0, 80) || '你'
     const playerPersona = persona === undefined ? chat.playerPersona : persona
     const personaChanged = (playerPersona?.description || '') !== (chat.playerPersona?.description || '') ||
       Boolean(playerPersona) !== Boolean(chat.playerPersona)
@@ -330,7 +330,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     recover,
     switchOpening: (sessionId, input) => serialize(sessionId, () => switchOpening(sessionId, input)),
     setPlayerName: (sessionId, userName) => serialize(sessionId, () => setPlayerName(sessionId, userName)),
-    setPlayerPersona: (sessionId, persona) => serialize(sessionId, () => setPlayerName(sessionId, persona?.name, persona)),
+    setPlayerPersona: (sessionId, persona, userName) => serialize(sessionId, () => setPlayerName(sessionId, persona?.name ?? userName, persona)),
     request: Object.freeze({
       beforeFirstStep: sessionId => serialize(sessionId, async () => {
         await recover(await chats.openingSwitchState(sessionId))

@@ -70,10 +70,14 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     const services = {}, stageEffects = ['dsh-tavern: stage client hold', 'dsh-tavern: stage client loader']
     const stageCtx = { provide() {}, get: name => services[name], effect(run) { return run() } }
     const tabs = new Map()
-    const sidebarEffects = ['dsh-tavern: stage config tab', 'dsh-tavern: header item catalog', 'dsh-tavern: native start page', 'tavernUi.registerStartGroup()']
+    const sidebarEffects = ['dsh-tavern: stage config tab', 'dsh-tavern: player personas tab', 'dsh-tavern: header item catalog', 'dsh-tavern: native start page', 'tavernUi.registerStartGroup()']
     if (sidebarStart) tabs.set('dsh-asset-library:library', { id: 'dsh-asset-library:library', title: '舞台素材', order: 9.5 })
-    const registry = { guide: () => [...tabs.values()].sort((a, b) => a.order - b.order)
-      .map(tab => ({ kind: tab.id, title: () => tab.title, icon: tab.icon })) }
+    const registryListeners = new Set()
+    const registry = {
+      guide: () => [...tabs.values()].sort((a, b) => a.order - b.order)
+        .map(tab => ({ kind: tab.id, title: () => tab.title, icon: tab.icon })),
+      subscribe(listener) { registryListeners.add(listener); return () => registryListeners.delete(listener) }
+    }
     window.__tavernTestSlots = []
     const testSignals = new EventTarget()
     window.__tavernTestSignal = (id, kind) => testSignals.dispatchEvent(new Event(id + ':' + kind))
@@ -87,6 +91,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       betterSidebar: {
         registerTab(spec) {
           tabs.set(spec.id, spec)
+          registryListeners.forEach(listener => listener())
           if (!sidebarStart) Settings = () => modules.react.createElement(spec.component, { scope: { sessionId } })
         },
         openTab({ type }, scope) { render(tabs.get(type).component, { scope }) }

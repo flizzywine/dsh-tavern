@@ -152,7 +152,7 @@ export function createPlayHandlers(deps) {
       return { playerName: await setPlayerName(args && args.sessionId, args && args.userName) }
     },
     async setPlayerPersona(args) {
-      return await setPlayerPersona(args?.sessionId, args?.id)
+      return await setPlayerPersona(args?.sessionId, args?.id, args?.userName)
     },
     async getChoices(args) {
       return { candidates: await candidateGenerator.find({ sessionId: args && args.sessionId, messageId: args && args.messageId, latest: args && args.latest === true }) }

@@ -83,7 +83,7 @@ test('手机上最多保留三个快捷入口，导出优先，其余进 ⋮', (
 test('开始页区分常用资料与其他资料，同名插件分组按侧栏顺序合并', () => {
   const source = client.match(/const TAVERN_START_GROUPS = [\s\S]*?\n\t*\]\);\n/)[0] + client.match(/function tavernStartGroups\(options, pluginGroups\) \{[\s\S]*?\n\t*return groups;\n\t*\}/)[0]
   const groupsOf = vm.runInNewContext(source + '; tavernStartGroups', { Object, Set, Map, String, Array })
-  const common = ['dsh-tavern:cards', 'dsh-tavern:worldbooks', 'dsh-tavern:presets']
+  const common = ['dsh-tavern:cards', 'dsh-tavern:worldbooks', 'dsh-tavern:presets', 'dsh-tavern:player-personas']
   const materials = ['dsh-tavern:guide-library', 'dsh-tavern:card-memory', 'dsh-tavern:regex-library', 'dsh-tavern:resources', 'dsh-tavern:skills']
   const options = [...materials, ...common, 'a:settings', 'b:library', 'c:voice', 'dsh-tavern:transfer'].map(id => ({ id }))
   const groups = groupsOf(options, [{ title: '舞台装置', tabs: ['b:library'] }, { title: '舞台装置', tabs: ['c:voice', 'a:settings'] }])

@@ -3125,9 +3125,9 @@ export async function apply(ctx) {
     sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'player-name:' + Date.now() + ':' + Math.random().toString(36).slice(2) })
     return name
   }
-  async function setPlayerPersona(sessionId, id) {
+  async function setPlayerPersona(sessionId, id, userName) {
     const persona = findPlayerPersona(playerPersonas(await readTavernSettings()), id)
-    const name = await conversationInitialization.setPlayerPersona(sessionId, persona)
+    const name = await conversationInitialization.setPlayerPersona(sessionId, persona, userName)
     sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'player-persona:' + uid('change') })
     return { playerName: name, playerPersona: persona }
   }

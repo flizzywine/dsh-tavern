@@ -7,27 +7,46 @@ import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugi
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
 
-test('在酒馆设置新建玩家设定并设为全局默认', async t => {
+test('从右侧栏管理人设的全局默认和人物卡绑定', async t => {
   let document = {}
+  const card = { path: 'cards/gatekeeper.json', name: '守门人' }
   const read = () => presentTavernSettings(document, {})
-  const api = createSettingsHandlers({ updateTavernSettings: async patch => {
+  const api = createSettingsHandlers({ readTavernSettings: async () => read(), updateTavernSettings: async patch => {
     document = applyTavernSettingsPatch(document, patch)
     return read()
   } })
-  const { page } = await openTavernSettings(t, { respond(method, args) {
-    if (method === 'getTavernSettings') return { settings: read() }
+  const { page, calls } = await openTavernSettings(t, { sidebarStart: true, respond(method, args) {
+    if (method === 'cardPluginScopes') return { scopes: {} }
+    if (method === 'getPlayerPersonas') return api.getPlayerPersonas()
     if (method === 'managePlayerPersona') return api.managePlayerPersona(args)
+    if (method === 'listCards') return { cards: [card] }
   } })
-  const section = page.getByRole('region', { name: '玩家设定', exact: true })
+  const entry = page.getByRole('region', { name: '资料库', exact: true }).getByRole('button', { name: '人设管理', exact: true })
+  await entry.waitFor()
+  assert.ok(!calls.some(row => row.method === 'getPlayerPersonas'))
+  await entry.click()
+  const section = page.getByRole('region', { name: '人设管理', exact: true })
   await section.getByRole('button', { name: '新建玩家设定' }).click()
   await section.getByLabel('名称', { exact: true }).fill('旅店老板')
   await section.getByLabel('设定描述').fill('{{user}} 和 {{char}} 自小相识。')
   await section.getByRole('button', { name: '保存设定' }).click()
-  await section.getByRole('button', { name: /^全局默认玩家设定：/ }).click()
-  await page.getByRole('menuitemradio', { name: '旅店老板' }).click()
-  await section.getByRole('button', { name: '全局默认玩家设定：旅店老板' }).waitFor()
+  await section.getByRole('switch', { name: '设为全局默认', checked: false }).click()
+  await section.getByRole('switch', { name: '设为全局默认', checked: true }).waitFor()
+  await section.getByRole('button', { name: '绑定人物卡', exact: true }).click()
+  await page.getByRole('menuitem', { name: card.name }).click()
+  await section.getByRole('button', { name: '解绑「守门人」' }).waitFor()
+  await section.getByRole('button', { name: '返回人设管理' }).click()
+  const row = section.getByRole('listitem').filter({ hasText: '旅店老板' })
+  await row.getByText('全局默认', { exact: true }).waitFor()
+  await row.getByText('绑定 1 张人物卡', { exact: true }).waitFor()
   assert.equal(document.playerPersonas.defaultId, document.playerPersonas.items[0].id)
+  assert.equal(document.playerPersonas.cardDefaults[card.path], document.playerPersonas.defaultId)
   assert.equal(document.playerPersonas.items[0].description, '{{user}} 和 {{char}} 自小相识。')
+  await section.getByRole('button', { name: '打开 旅店老板' }).click()
+  await section.getByRole('button', { name: '解绑「守门人」' }).click()
+  await section.getByRole('button', { name: '解绑「守门人」' }).waitFor({ state: 'hidden' })
+  assert.deepEqual(document.playerPersonas.cardDefaults, {})
+  assert.ok(calls.some(row => row.method === 'getPlayerPersonas'))
 })
 
 function fixture() {

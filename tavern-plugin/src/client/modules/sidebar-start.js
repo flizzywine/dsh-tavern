@@ -7,7 +7,7 @@ const TAVERN_HEADER_NOT_FOLDED = Object.freeze(["dsh-tavern:status", "header:exp
 
 const TAVERN_START_GROUPS = Object.freeze([
 	["本局", Object.freeze(["dsh-tavern:status", "dsh-tavern:background-tasks", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"])],
-	["资料库", Object.freeze(["dsh-tavern:cards", "dsh-tavern:worldbooks", "dsh-tavern:presets"])],
+	["资料库", Object.freeze(["dsh-tavern:cards", "dsh-tavern:worldbooks", "dsh-tavern:presets", "dsh-tavern:player-personas"])],
 	["其他资料", Object.freeze(["dsh-tavern:guide-library", "dsh-tavern:card-memory", "dsh-tavern:regex-library", "dsh-tavern:resources", "dsh-tavern:skills"])]
 ]);
 
@@ -36,9 +36,9 @@ const TAVERN_START_ICON_PATHS = Object.freeze({
 function tavernStartIcon(id, option, size) {
 	const key = String(id || "").replace(/^dsh-tavern:/, "");
 	const dimension = size ? { width: size, height: size } : {};
-	const path = TAVERN_START_ICON_PATHS[key] || TAVERN_START_ICON_PATHS.fallback;
-	if (!TAVERN_START_ICON_PATHS[key] && option && option.icon) return React.createElement(option.icon, { size: size || 24 });
-	return React.createElement("svg", Object.assign({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, dimension), React.createElement("path", { d: path }));
+	const path = TAVERN_START_ICON_PATHS[key === "player-personas" ? "user-profile" : key];
+	if (!path && option && option.icon) return React.createElement(option.icon, { size: size || 24 });
+	return React.createElement("svg", Object.assign({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, dimension), React.createElement("path", { d: path || TAVERN_START_ICON_PATHS.fallback }));
 }
 
 // Group the flat catalog the same way the start page does: Tavern's own groups

@@ -37,12 +37,12 @@ export function applyPlayerPersonaChange(settings, { action, id, name, descripti
   } else if (action === 'default') {
     findPlayerPersona(library, id)
     library.defaultId = id
-  } else if (action === 'bind') {
+  } else if (action === 'bind' || action === 'unbind') {
     const path = normalizeResourcePath(cardPath, 'card')
     if (!path.startsWith('cards/')) throw new Error('人物卡路径无效')
     findPlayerPersona(library, id)
-    if (id) library.cardDefaults[path] = id
-    else delete library.cardDefaults[path]
+    if (action === 'bind' && id) library.cardDefaults[path] = id
+    else if (action === 'bind' || library.cardDefaults[path] === id) delete library.cardDefaults[path]
   } else if (action === 'moveCardBinding') {
     const path = normalizeResourcePath(cardPath, 'card')
     const next = nextCardPath === undefined ? '' : normalizeResourcePath(nextCardPath, 'card')
