@@ -58,7 +58,7 @@ export function createChatJournalStore(options = {}) {
   const dataRoot = path.resolve(String(options.dataRoot || ''))
   const chatsRoot = path.join(dataRoot, 'chats')
   const loadMetrics = new Map()
-  // conversationFormat: layout of new native saves, 2 (default) or experimental 3, or a function returning it.
+  // conversationFormat: layout of new native saves, 2 or 3, or a function returning it.
   const native = createNativeConversationStorage({dataRoot,format:options.conversationFormat,onIO:event => {
     options.onNativeIO?.(event)
     if (event.kind === 'phase' && readMetrics.hasSubscribers) readMetrics.publish(event)
@@ -804,7 +804,10 @@ export function createChatJournalStore(options = {}) {
   // SQLite file, 2 moves Format 3 saves back. Each save is verified byte-for-byte before
   // its head switches; only then is its previous layout removed, so a save that fails
   // keeps exactly its old files and the batch goes on with the next one.
-  async function convertFormat(chatId, target) {
+  async function storageFormat(chatId) {
+    return (await inspectConversationFormat({ root: chatsRoot, chatId, details: false })).format
+  }
+  async function convertFormat(chatId, target, assertCanConvert) {
     return await serializeNativeMaintenance(chatId, async () => {
       await flushMaintenance()
       return await serialize(chatId, async () => {
@@ -812,6 +815,7 @@ export function createChatJournalStore(options = {}) {
         const current = await inspectConversationFormat({ root: chatsRoot, chatId })
         if (current.status === 'missing') return { chatId, status: 'skipped', reason: 'not-native' }
         if (target === 3 ? current.format === 3 : current.format !== 3) return { chatId, status: 'skipped', reason: 'already' }
+        if (assertCanConvert) await assertCanConvert(await readSessionState(chatId))
         native.close(chatId)
         forgetState(chatId)
         if (target === 3) {
@@ -825,14 +829,16 @@ export function createChatJournalStore(options = {}) {
       })
     })
   }
-  async function convertStorage(target, { onProgress } = {}) {
+  async function convertStorage(target, { chatId, assertCanConvert, onProgress } = {}) {
     if (target !== 2 && target !== 3) throw new Error('Unsupported conversation storage format')
-    let names = []
-    try { names = (await readdir(chatsRoot, { withFileTypes: true })).filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(entry => entry.name) }
-    catch (error) { if (error?.code !== 'ENOENT') throw error }
+    let names = chatId === undefined ? [] : [safeChatId(chatId)]
+    if (chatId === undefined) {
+      try { names = (await readdir(chatsRoot, { withFileTypes: true })).filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(entry => entry.name) }
+      catch (error) { if (error?.code !== 'ENOENT') throw error }
+    }
     const results = []
     for (const chatId of names) {
-      try { results.push(await convertFormat(chatId, target)) }
+      try { results.push(await convertFormat(chatId, target, assertCanConvert)) }
       catch (error) {
         logger.warn?.('dsh-tavern: 存档 ' + chatId + ' 格式转换失败，保持原样：' + (error?.message || error))
         results.push({ chatId, status: 'failed', error: String(error?.message || error) })
@@ -844,5 +850,5 @@ export function createChatJournalStore(options = {}) {
       failed: results.filter(result => result.status === 'failed') }
   }
 
-  return Object.freeze({ compact, relayout, readRetentionHeader, removeLegacyFiles, convertStorage, close: chatId => native.close(chatId), closeAll: () => native.closeAll(), detachedUpdate: true, upgradeStorage, migrateCompatibility, restoreLegacy, read, readWindow, readWorldSnapshot, readRecentSummaries, readHelperContext, readSessionState, readSceneImageState, readSettlementCheckpoint, readBackgroundConfig, readDisplayRuntimeState, flushMaintenance, prepareSnapshot, readSlice, readSettlementBase, readChangedSlice, readChangedIndices, readViewDelta, patch, readRevision, update, version, remove, openSnapshot, writersSince })
+  return Object.freeze({ compact, relayout, readRetentionHeader, removeLegacyFiles, storageFormat, convertStorage, close: chatId => native.close(chatId), closeAll: () => native.closeAll(), detachedUpdate: true, upgradeStorage, migrateCompatibility, restoreLegacy, read, readWindow, readWorldSnapshot, readRecentSummaries, readHelperContext, readSessionState, readSceneImageState, readSettlementCheckpoint, readBackgroundConfig, readDisplayRuntimeState, flushMaintenance, prepareSnapshot, readSlice, readSettlementBase, readChangedSlice, readChangedIndices, readViewDelta, patch, readRevision, update, version, remove, openSnapshot, writersSince })
 }

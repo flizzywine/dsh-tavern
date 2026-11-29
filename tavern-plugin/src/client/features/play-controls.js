@@ -221,11 +221,17 @@
 			// @include script-navigation.js
 
         function TavernSaveUpgrade(props) {
+            const askConfirm = useTavernConfirm(props.sessionId);
             const [state, setState] = React.useState(null);
             const [error, setError] = React.useState("");
             const [started, setStarted] = React.useState(false);
             const [requestBusy, setRequestBusy] = React.useState(false);
             const [refresh, setRefresh] = React.useState(0);
+            React.useEffect(function () {
+                const refreshStatus = () => setRefresh(value => value + 1);
+                window.addEventListener("dsh-tavern-settings-changed", refreshStatus);
+                return () => window.removeEventListener("dsh-tavern-settings-changed", refreshStatus);
+            }, []);
             React.useEffect(function () {
                 let disposed = false, timer;
                 async function read() {
@@ -249,8 +255,28 @@
                 } catch (err) { setError(String(err.message || err)); }
                 finally { setRequestBusy(false); }
             }
-            if (!state && !error || state?.storage === "current" && state?.sessions?.ready) return null;
             const h = React.createElement;
+            if (!state && !error) return null;
+            if (state?.phase === "completed") {
+                if (!state.suggestSingleFile) return null;
+                async function convert() {
+                    if (requestBusy || props.busy) return;
+                    const ok = await askConfirm("本局升级后，旧版本 DSH Tavern 将无法打开这局。可在「设置 → 高级」用「全部转回」恢复。", { title: "升级本局存档格式？", confirmText: "开始升级" });
+                    if (!ok) return;
+                    setRequestBusy(true); setError("");
+                    try {
+                        await rpc("convertSaveToSingleFile", {}, props.sessionId);
+                        setState(current => ({ ...current, suggestSingleFile: false }));
+                        setRefresh(value => value + 1);
+                        liveTavernView.invalidate(props.sessionId);
+                    } catch (err) { setError(String(err.message || err)); }
+                    finally { setRequestBusy(false); }
+                }
+                return h("div", { className: "fork-status-alert", "data-kind": error ? "error" : "info" },
+                    h("span", null, "升级存档格式（更快更省空间）"),
+                    h("button", { type: "button", disabled: requestBusy || props.busy, onClick: convert }, requestBusy ? "升级中…" : "升级"),
+                    error ? h("div", { className: "fork-status-alert-detail", role: "alert" }, error) : null);
+            }
             const busy = requestBusy || state?.phase === "running";
             const stage = {sessions:"正在检查会话日志迁移…",reading:"正在读取剧情与变量…",converting:"正在迁移存储并读回存档…",verifying:"正在校验剧情、变量和历史版本…"}[state?.stage] || "正在迁移…";
             return h("section", {className:"dsh-tavern-status-section", "aria-label":"存档迁移"},

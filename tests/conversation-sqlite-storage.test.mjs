@@ -16,6 +16,7 @@ import {
 } from '../tavern-plugin/lib/domain/conversation-storage-format.js'
 import { migrateConversationStorage } from '../bin/migrate-conversation-storage.mjs'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
+import { createMaintenanceHandlers } from '../tavern-plugin/lib/rpc/maintenance.js'
 
 const sha256 = value => createHash('sha256').update(value).digest('hex')
 const canonicalHash = value => sha256(JSON.stringify(value))
@@ -80,25 +81,26 @@ test('Format 3 keeps strictly 2 files at rest across 120 commits, pruning, compa
   await assert.rejects(stat(chatDir), { code: 'ENOENT' })
 })
 
-test('the experimental single-file setting is off by default and only accepts booleans', () => {
-  assert.equal(presentTavernSettings({}, {}).experimentalSqliteStorage, false)
+test('single-file saves are on by default and the setting only accepts booleans', () => {
+  assert.equal(presentTavernSettings({}, {}).experimentalSqliteStorage, true)
   const enabled = applyTavernSettingsPatch({ other: 'keep' }, { experimentalSqliteStorage: true })
   assert.equal(enabled.other, 'keep')
   assert.equal(presentTavernSettings(enabled, {}).experimentalSqliteStorage, true)
   assert.equal(presentTavernSettings(applyTavernSettingsPatch(enabled, { experimentalSqliteStorage: false }), {}).experimentalSqliteStorage, false)
   for (const value of ['true', 1, null]) {
     assert.throws(() => applyTavernSettingsPatch(enabled, { experimentalSqliteStorage: value }), /单文件存档设置必须是布尔值/)
-    assert.equal(presentTavernSettings({ experimentalSqliteStorage: value }, {}).experimentalSqliteStorage, false)
+    assert.equal(presentTavernSettings({ experimentalSqliteStorage: value }, {}).experimentalSqliteStorage, true)
   }
 })
 
-test('new saves default to Format 2; the switch only changes saves created while it is on', async t => {
+test('new saves default to Format 3; changing the setting leaves existing saves in their format', async t => {
   const root = await tempDir(t, 'sqlite-optin-')
   const formatOf = chatId => inspectConversationFormat({ root: join(root, 'chats'), chatId }).then(result => result.format)
-  const defaults = createChatPersistence({ store: createChatJournalStore({ dataRoot: root, newConversations: true }) })
+  const defaults = createChatPersistence({ store: createChatJournalStore({ dataRoot: root, newConversations: true,
+    conversationFormat: () => presentTavernSettings({}, {}).experimentalSqliteStorage ? 3 : 2 }) })
   await defaults.write({ id: 'default', sessionId: 's0', mode: 'story', messages: [sampleRow(0)] })
-  assert.equal(await formatOf('default'), 2)
-  assert.deepEqual((await readdir(join(root, 'chats', 'default'))).sort(), ['blocks', 'head.json'])
+  assert.equal(await formatOf('default'), 3)
+  assert.deepEqual((await readdir(join(root, 'chats', 'default'))).sort(), ['chat.sqlite', 'head.json'])
 
   // One running store; the setting is read whenever a save is created.
   let enabled = false
@@ -123,6 +125,44 @@ test('new saves default to Format 2; the switch only changes saves created while
   assert.equal(saved._storageRevision, 2)
   assert.equal(saved.messages[1].text, sampleRow(1, '关闭后继续写').text)
   assert.equal((await fresh.read('off-1')).messages.length, 2)
+})
+
+test('the status panel suggests upgrading eligible saves and its action converts only the selected game', async t => {
+  const root = await tempDir(t, 'sqlite-convert-one-')
+  const store = createChatJournalStore({ dataRoot: root, newConversations: true, conversationFormat: 2, logger: { warn() {} } })
+  const persistence = createChatPersistence({ store })
+  await persistence.write({ id: 'a', sessionId: 'sa', mode: 'story', messages: [sampleRow(0)] })
+  await persistence.write({ id: 'b', sessionId: 'sb', mode: 'story', messages: [sampleRow(1)] })
+  const before = await store.read('a')
+  const version = await store.version('a')
+  let phase = 'completed', busy = false
+  const api = createMaintenanceHandlers({
+    chatJournalStore: store,
+    readSessionMap: async () => ({ sa: 'a', sb: 'b' }),
+    saveUpgrade: { status: async () => ({ phase }) },
+    str: value => typeof value === 'string' ? value : '',
+    assertSaveIdle: chat => {
+      assert.equal(chat.id, 'a')
+      if (busy) throw Error('请等待本轮完成')
+    },
+  })
+  const active = { sessionId: 'sa' }
+  assert.equal((await api.getSaveUpgrade(active)).suggestSingleFile, true)
+  phase = 'idle'
+  assert.equal((await api.getSaveUpgrade(active)).suggestSingleFile, undefined)
+  phase = 'completed'
+  busy = true
+  await assert.rejects(api.convertSaveToSingleFile(active), /请等待本轮完成/)
+  await assert.rejects(api.convertSaveToSingleFile({}), /找不到当前存档/)
+  assert.equal(await store.storageFormat('a'), 2)
+  busy = false
+  assert.equal((await api.convertSaveToSingleFile(active)).converted, 1)
+  assert.equal((await api.convertSaveToSingleFile(active)).converted, 0)
+  assert.equal((await api.getSaveUpgrade(active)).suggestSingleFile, false)
+  assert.equal(await store.storageFormat('a'), 3)
+  assert.equal(await store.storageFormat('b'), 2)
+  assert.equal(await store.version('a'), version)
+  assert.deepEqual(await store.read('a'), before)
 })
 
 test('manual batch conversion moves every native save to Format 3 and back, verified, skipping failures', async t => {

@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 import { parseExpressionAt } from 'acorn'
+import { chromium } from 'playwright'
+import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 
@@ -73,4 +75,34 @@ test('重试期间显示重新连接提示，不报错', () => {
   const { persistentErrors, texts } = render({ view: null, phase: 'retrying', error: '' })
   assert.equal(persistentErrors['酒馆状态'], '')
   assert.ok(texts.includes('正在重新连接酒馆状态…'))
+})
+
+test('酒馆状态只在用户确认后升级本局，成功后收起提示', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const conversions = []
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (method === '') return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    if (method === 'convertSaveToSingleFile') conversions.push(route.request().postDataJSON().sessionId)
+    return route.fulfill({ json: { ok: true, phase: 'completed', suggestSingleFile: conversions.length === 0 } })
+  })
+  await page.goto('http://tavern.test/')
+  await page.addScriptTag({ content: await browserReactScript() + ';window.__dshTavernHeadless=true;window.__ModuleLoader__={load(d){d.factory(name=>modules[name]??{});}};' })
+  await page.addScriptTag({ content: source.replace('function TavernSaveUpgrade(', 'window.testSaveUpgrade = TavernSaveUpgrade; function TavernSaveUpgrade(') })
+  await page.evaluate(() => {
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(
+      modules.react.createElement(window.testSaveUpgrade, { sessionId: 's1', busy: false }))
+  })
+  const prompt = page.getByText('升级存档格式（更快更省空间）', { exact: true })
+  await prompt.waitFor()
+  const upgrade = page.getByRole('button', { name: '升级', exact: true })
+  await upgrade.click()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  assert.deepEqual(conversions, [])
+  await upgrade.click()
+  await page.getByRole('button', { name: '开始升级', exact: true }).click()
+  await prompt.waitFor({ state: 'hidden' })
+  assert.deepEqual(conversions, ['s1'])
 })

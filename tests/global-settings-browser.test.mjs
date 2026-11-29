@@ -7,6 +7,20 @@ import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugi
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
 
+test('新存档默认使用新版格式，批量升级和转回需要手动确认', async t => {
+  const { page, calls } = await openTavernSettings(t, { respond(method) {
+    if (method === 'convertConversationStorage') return { converted: 2, failed: [] }
+  } })
+  await page.getByRole('switch', { name: '新存档使用新版格式', checked: true }).waitFor()
+  await page.getByRole('button', { name: '升级所有存档', exact: true }).click()
+  await page.getByRole('button', { name: '开始升级', exact: true }).click()
+  await page.getByText('已升级 2 个', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '全部转回', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '全部转回', exact: true }).click()
+  await page.getByText('已转回 2 个', { exact: true }).waitFor()
+  assert.deepEqual(calls.filter(call => call.method === 'convertConversationStorage').map(call => call.args.format), [3, 2])
+})
+
 test('从右侧栏管理人设的全局默认和人物卡绑定', async t => {
   let document = {}
   const card = { path: 'cards/gatekeeper.json', name: '守门人' }

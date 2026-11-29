@@ -16,19 +16,38 @@ export function createMaintenanceHandlers(deps) {
     readTavernSettings, saveUpgrade, sessionPatch, sessionStateForSession, sessionStore, str,
     worldbookRecallLog } = deps
   let storageConversion = null
+  async function convertStorage(format, options) {
+    if (storageConversion) throw new Error('存档格式转换正在进行，请等它完成')
+    storageConversion = deps.chatJournalStore.convertStorage(format, options)
+    try { return await storageConversion } finally { storageConversion = null }
+  }
+  async function saveChatId(args) {
+    const sessionId = str(args?.sessionId)
+    const links = sessionId && await readSessionMap()
+    if (!links || !Object.hasOwn(links, sessionId) || !links[sessionId]) throw new Error('找不到当前存档')
+    return links[sessionId]
+  }
   const handlers = {
-    // 设置 › 高级 › 现有存档的格式（实验）：手动把全部存档转成 Format 3，或转回 Format 2。一次只跑一批。
     async convertConversationStorage(args) {
       const format = args?.format
       if (format !== 2 && format !== 3) throw new Error('目标存档格式只能是 2 或 3')
-      if (storageConversion) throw new Error('存档格式转换正在进行，请等它完成')
-      storageConversion = deps.chatJournalStore.convertStorage(format)
-      try { return await storageConversion } finally { storageConversion = null }
+      return await convertStorage(format)
     },
-    async getSaveUpgrade(args, method) {
-      const chatId = (await readSessionMap())[str(args?.sessionId)]
-      if (!chatId) throw new Error('找不到当前存档')
-      return method === 'getSaveUpgrade' ? saveUpgrade.status(chatId) : saveUpgrade.start(chatId)
+    async convertSaveToSingleFile(args) {
+      const chatId = await saveChatId(args)
+      const result = await convertStorage(3, { chatId, assertCanConvert: chat => deps.assertSaveIdle(chat, '转换') })
+      if (result.failed.length) throw new Error(result.failed[0].error)
+      return result
+    },
+    async getSaveUpgrade(args) {
+      const chatId = await saveChatId(args)
+      const status = await saveUpgrade.status(chatId)
+      if (status.phase !== 'completed') return status
+      const format = await deps.chatJournalStore.storageFormat(chatId)
+      return { ...status, suggestSingleFile: format === 1 || format === 2 }
+    },
+    async upgradeSave(args) {
+      return saveUpgrade.start(await saveChatId(args))
     },
     async exportSessionDiagnostics(args) {
       const chatId = str(args?.chatId) || (await readSessionMap())[str(args?.sessionId)]
@@ -212,9 +231,9 @@ export function createMaintenanceHandlers(deps) {
         // Work other modules registered (the stage director): each reports what deploymentActivity reads.
         for (const report of deploymentWork) work.push(deploymentActivity(report()))
         const reasons = [...new Set(work.flatMap(item => item.reasons))]
+        if (storageConversion) reasons.push('正在升级或转回存档格式')
         return { work: { version: 1, busy: reasons.length > 0, reasons } }
     },
   }
-  handlers.upgradeSave = handlers.getSaveUpgrade
   return handlers
 }

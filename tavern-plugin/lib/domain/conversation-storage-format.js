@@ -103,13 +103,14 @@ async function writeDurableFile(target, content) {
 /**
  * Inspect the storage format of one conversation directory under `root`.
  */
-export async function inspectConversationFormat({ root, chatId }) {
+export async function inspectConversationFormat({ root, chatId, details = true }) {
   const dir = conversationDir(root, chatId)
   const promotion = createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER })
   const raw = await promotion.read(path.join(dir, 'head.json'))
   if (raw === undefined) return { status: 'missing', format: null }
   const pointer = JSON.parse(raw)
   if (pointer.format === SQLITE_FORMAT) {
+    if (!details) return { status: 'sqlite', format: SQLITE_FORMAT }
     const file = path.join(dir, SQLITE_FILENAME)
     const info = await stat(file)
     const db = new DatabaseSync(file)

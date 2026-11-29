@@ -931,7 +931,7 @@ export async function apply(ctx) {
     }
     return chat
   }
-  // New saves use Format 2 unless 设置 › 高级 › 新存档使用单文件格式（实验） is on; read at each creation.
+  // New saves default to Format 3. Read the setting at each creation.
   const chatJournalStore = createChatJournalStore({ dataRoot, legacyData: profileData, now: Date.now, logger: console, backgroundSnapshots: true, newConversations: true, wholeReadGuard: wholeReads, migrateLegacy: process.env.DSH_TAVERN_COMPATIBLE_STORAGE === '1',
     conversationFormat: async () => (await readTavernSettings()).experimentalSqliteStorage ? 3 : 2,
     onCommit: (chatId, revision) => noteCommit(chatId, revision) })
@@ -3714,6 +3714,12 @@ export async function apply(ctx) {
   })
 
   const preparedSaveSessions = new Map((saveUpgradePreparation?.sessions || []).map(session => [session.id, session]))
+  function assertSaveIdle(chat, action) {
+    if (!chat || chat.mode === 'card') throw new Error('找不到当前游玩存档')
+    if (backgroundTasks.activity(chat).busy || chat.regenInProgress || agentRegistry.get(chat.sessionId)?.phase?.kind === 'running') {
+      throw new Error('请等待本轮游玩和后台结算完成后再' + action)
+    }
+  }
   const saveUpgrade = createSaveUpgrade({
     store: chatJournalStore,
     inspectSessions: async chat => {
@@ -3733,11 +3739,7 @@ export async function apply(ctx) {
         warning: '本局有 ' + refused.length + ' 个后台或回退快照会话的旧日志无法升级，迁移时会跳过它们：剧情正文和变量不受影响；后台代理会换新会话，从当前剧情继续；上一次回退将不能撤销。原档保留。' }
     },
     detachSessions: (chatId, ids) => updateChat(chatId, chat => detachSaveSessions(chat, ids), { source: 'save-upgrade.detach-sessions' }),
-    assertIdle: chat => {
-      if (chat.mode === 'card' || backgroundTasks.activity(chat).busy || chat.regenInProgress || agentRegistry.get(chat.sessionId)?.phase?.kind === 'running') {
-        throw new Error('请等待本轮游玩和后台结算完成后再升级')
-      }
-    },
+    assertIdle: chat => assertSaveIdle(chat, '升级'),
     notify: id => { void readSessionMap().then(map => {
       for (const [sessionId, chatId] of Object.entries(map)) if (chatId === id) sessionSignals.publish(sessionId, {kind:'tavern-state',version:'save-upgrade:'+Date.now()})
     }).catch(error => console.warn('dsh-tavern: 存档升级通知失败:', error.message)) }
@@ -3808,7 +3810,7 @@ export async function apply(ctx) {
       hostCompatibility, llm, modelRequestLog, modelSelection, mvuDiagnostics, pluginApi, preparedSaveSessions,
       readChat, readChatCard, readSessionMap, readTavernSettings, saveUpgrade, sessionPatch, sessionStateForSession,
       sessionStore, str, worldbookRecallLog, backgroundTasks, deploymentActivity, deploymentWork, autoChoices,
-      listTavernSessions, pluginSettlementProgress, taskStateReader, chatJournalStore,
+      listTavernSessions, pluginSettlementProgress, taskStateReader, chatJournalStore, assertSaveIdle,
     }),
     createCardHandlers({
       agentRegistry, cardMemory, cardOrganization, cardPacksOf, cardPlugins, cardPreparation, cardTaskPrompts,
