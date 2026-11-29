@@ -4,7 +4,7 @@
 
 新增内置提供商 **Anima / latent.moe**：走平台原生异步接口（提交 → 轮询 → 取图），和其它在线渠道一样进作业记录、画廊、自动配图与卡片工作台。
 
-- 请求由本机 `curl.exe` 子进程发出，不经过 `fetchImpl`：Cloudflare 会重置 Node `fetch` 的连接，只有 curl 能稳定通过。Windows 10 及以上自带 curl，非 Windows 或缺少 curl 时该渠道会报「无法调用 curl.exe」。
+- 请求由本机 `curl` 子进程发出，不经过 `fetchImpl`：Cloudflare 会重置 Node `fetch` 的连接，只有 curl 能稳定通过。Windows 10 及以上、macOS 与主流 Linux 都自带 curl；完全缺失时会明确提示「无法调用 curl」。
 - 参数只有平台认的那几项：画幅（自动 / 竖图 920×1536 / 方图 1024×1024 / 横图 1536×920）、步数 1–12、采样器（euler / res_multistep / er_sde）、调度器（sgm_uniform / beta / beta57 / linear_quadratic）。CFG 和模型名不参与请求。
 - 提示词按标签理解、按位置加权：`{{词}}`、`(词:1.2)`、`2::词::` 在适配器里统一剥成裸词，顺序即权重。
 - 不支持参考图；作业里选了参考图会在提交前报错，不会静默降级成文生图。
@@ -281,7 +281,7 @@ ComfyUI 能提供采样步数时，正文插图卡和舞台会显示当前进度
 | Grok Images | xAI 图片接口 |
 | Seedream / 火山方舟 | Ark 图片接口 |
 | 百炼 Qwen-Image | DashScope 图片接口 |
-| Anima / latent.moe | 原生异步接口，请求由本机 `curl.exe` 发出 |
+| Anima / latent.moe | 原生异步接口，请求由本机 curl 发出 |
 | SD WebUI / Forge | `sdapi/v1/txt2img` |
 | 自定义 API | 选择 OpenAI Images、Gemini、Gemini Chat、AtlasCloud 原生异步接口、Seedream、Grok、Qwen、Anima、SD WebUI 或 NovelAI 协议 |
 
@@ -315,7 +315,7 @@ OpenAI Images 协议的渠道（含选择该协议的自定义 API）可以设�
 
 在 **设置 → 配图 → 生图规划** 中新增「Anima / latent.moe」渠道，根地址与模型已经默认填好（`https://latent.moe` / `anima`），只要贴平台 API Key。
 
-- **请求走本机 `curl.exe`。** 平台前置的 Cloudflare 会重置 Node `fetch` 的连接，所以这条渠道不经过插件的 `fetchImpl`：提交、轮询、取图各起一个 `curl.exe` 子进程，请求体和响应都经临时文件，绕开 Windows 命令行吞引号的问题。缺少 curl 时渠道会直接报「无法调用 curl.exe」。
+- **请求走本机 `curl`。** 平台前置的 Cloudflare 会重置 Node `fetch` 的连接，所以这条渠道不经过插件的 `fetchImpl`：提交、轮询、取图各起一个 curl 子进程，请求体和响应都经临时文件，绕开 Windows 命令行吞引号的问题。Windows 10+、macOS 与主流 Linux 都自带 curl；没有时渠道会直接报「无法调用 curl」。
 - **参数**在「出图参数」里：画幅（自动 / 竖图 920×1536 / 方图 1024×1024 / 横图 1536×920）、步数 1–12、采样器、调度器、排队上限与轮询间隔。CFG 与模型名不参与请求，平台会忽略。
 - **提示词**：`{{词}}`、`(词:1.2)`、`2::词::` 在提交前统一剥成裸词，顺序即权重。插件对这条渠道自动使用「混合」表达——标签在前，末尾一句自然语言。
 - **负面提示词**发给平台的 `negativePrompt` 字段；渠道里也可以填一段默认负面，请求自带负面时以请求为准。
