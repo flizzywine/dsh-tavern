@@ -26959,6 +26959,9 @@ function createStageStatusPanel({React, window, document, rpc, signals, themeTok
 const FACE_PX = 96;
 let disposed = false;
 const open = new Set(), faceData = new Map(), readers = new Map();
+// Bounds for what a long session keeps: face data: URLs by count, page asset blobs by total bytes (oldest read first).
+const FACE_CACHE_MAX = 128, BLOB_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const blobCache = new Map(); let blobBytes = 0;
 const readPage = (sessionId, page, withHtml) => rpc('readCardPage', {sessionId, page, withHtml}, sessionId).then(result => result?.page || null);
 const copy = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 const pageToken = () => 'card-page:' + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -27004,12 +27007,14 @@ const latestTurn = helper => Math.max(1, ...Object.keys(helper?.turnMessageIds |
 // A face URL from the avatar cache (blob:) as a data: URL the page can keep and an untrusted frame could load.
 function faceDataUrl(url) {
     if (/^data:/i.test(url)) return Promise.resolve(url);
+    if (faceData.has(url)) { const kept = faceData.get(url); faceData.delete(url); faceData.set(url, kept); return kept; }
     if (!faceData.has(url)) faceData.set(url, window.fetch(url).then(response => response.blob()).then(blob => new Promise((resolve, reject) => {
         const reader = new window.FileReader();
         reader.onload = () => resolve(String(reader.result));
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(blob);
     })).catch(error => { faceData.delete(url); throw error; }));
+    while (faceData.size > FACE_CACHE_MAX) faceData.delete(faceData.keys().next().value);
     return faceData.get(url);
 }
 
@@ -27059,7 +27064,11 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
 // One reader per session page for the client's lifetime: the page's preload and its later asset() calls share the blobs.
 function assetReader(sessionId, page) {
     const key = sessionId + '\n' + page;
-    if (!readers.has(key)) readers.set(key, createAssetReader(sessionId, page));
+    if (!readers.has(key)) {
+        // another session's readers (and their blobs) are not needed once this one reads
+        for (const [other, reader] of readers) if (reader.sessionId !== sessionId) { readers.delete(other); reader.release(); }
+        readers.set(key, createAssetReader(sessionId, page));
+    }
     return readers.get(key);
 }
 const refKey = ref => JSON.stringify([ref?.kind, ref?.id, ref?.variant, ref?.file, ref?.size]);
@@ -27091,10 +27100,26 @@ function createAssetReader(sessionId, page) {
             return await response.blob();
         } finally { try { service().releaseLease(lease.ticket); } catch (_) {} }
     }
-    const remember = (ref, task) => { const key = refKey(ref); blobs.set(key, task.catch(error => { blobs.delete(key); throw error; })); return blobs.get(key); };
+    // Each settled blob counts against the shared byte budget; past it the oldest blobs of any reader are dropped (a dropped
+    // ref is simply fetched again on its next read).
+    const remember = (ref, task) => {
+        const key = refKey(ref), kept = task.catch(error => { if (blobs.get(key) === kept) blobs.delete(key); throw error; });
+        blobs.set(key, kept);
+        kept.then(blob => {
+            if (blobs.get(key) !== kept) return;
+            blobCache.set(kept, {size: blob?.size || 0, drop: () => blobs.delete(key)}); blobBytes += blob?.size || 0;
+            while (blobBytes > BLOB_CACHE_MAX_BYTES && blobCache.size > 1) {
+                const [oldest, entry] = blobCache.entries().next().value;
+                blobCache.delete(oldest); blobBytes -= entry.size; entry.drop();
+            }
+        }, () => {});
+        return kept;
+    };
     const read = ref => blobs.get(refKey(ref)) || remember(ref, locate(ref).then(fetchBlob));
     // a preload row the page read already located: fetched now
     read.preload = ({ref, place}) => blobs.get(refKey(ref)) || remember(ref, fetchBlob(place));
+    read.sessionId = sessionId;
+    read.release = () => { for (const task of blobs.values()) { const entry = blobCache.get(task); if (entry) { blobCache.delete(task); blobBytes -= entry.size; } } blobs.clear(); };
     read.list = async kind => (await rpc('listCardPageAssets', {sessionId, page, kind}, sessionId))?.assets || [];
     return read;
 }
@@ -27555,7 +27580,7 @@ return {usePages, Overlay, Performance, PluginPanel, open: openCardPage, dispose
         try { current.dispose(); } catch (error) { errors.push(error); }
     }
     faceData.clear();
-    readers.clear();
+    readers.clear(); blobCache.clear(); blobBytes = 0;
     if (errors.length) throw new AggregateError(errors, 'Stage card page cleanup failed');
 }};
 }
