@@ -31,13 +31,13 @@ function validDirection(value) {
     !/[\r\n]/.test(value) && !/[。！？.!?；;]/.test(value.slice(0, -1)) && !embeddedDirective.test(value)
 }
 
-function readAnswer(value, previous, reviewing) {
+function readAnswer(value, previous, reviewing, brainstormOnly) {
   const raw = clean(value).replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
   let result
   try { result = JSON.parse(raw) } catch { throw new Error('导演未返回有效的安排，请重试') }
   const reply = clean(result?.reply).slice(0, 1600)
   if (!reply) throw new Error('导演回复为空，请重试')
-  if (result.plan === null) return { reply, plan: null }
+  if (brainstormOnly || result.plan === null) return { reply, plan: null }
   if (!result.plan || typeof result.plan !== 'object') throw new Error('导演计划格式无效，请重试')
   const proposed = result.plan
   const intent = clean(reviewing ? previous?.intent : proposed.intent)
@@ -136,6 +136,7 @@ export function apply(ctx) {
     signal.throwIfAborted()
     const prompt = '本局资料（参考）\n' + JSON.stringify(background)
       + (request ? '\n\n玩家在侧栏说：\n' + request.question : '\n\n请对照总纲和最新正文，判断现在值得关注哪条剧情线，更新眼下的剧情方向。')
+      + (request?.brainstormOnly ? '\n\n本次只讨论灵感，保留现行剧情计划与 Guide。请在 reply 里回答，plan 返回 null。' : '')
     let response
     let traceSessionId = ''
     try {
@@ -152,7 +153,7 @@ export function apply(ctx) {
         if (!request) return traceSessionId ? save(gameId, { ...state, traceSessionId }) : state
         throw new Error('讨论期间剧情已推进，请重发这条消息让导演按最新进度安排')
       }
-      const { reply, plan } = readAnswer(response.text, previousPlan, !request)
+      const { reply, plan } = readAnswer(response.text, previousPlan, !request, request?.brainstormOnly)
       return save(gameId, {
         ...state,
         ...(traceSessionId ? { traceSessionId } : {}),
@@ -204,7 +205,7 @@ export function apply(ctx) {
     })
   })
 
-  tavern.handle(name + '/send', ({ gameId, question, requestId }) => {
+  tavern.handle(name + '/send', ({ gameId, question, requestId, brainstormOnly }) => {
     gameId = requireGameId(gameId)
     const value = clean(question)
     if (!value || value.length > 2000) throw new Error('请输入 1 至 2000 字')
@@ -219,7 +220,7 @@ export function apply(ctx) {
         state = await read(gameId)
       }
       if (state.turns.some(turn => turn.id === requestId)) return state
-      return decide(gameId, state, { id: requestId, question: value }, signal)
+      return decide(gameId, state, { id: requestId, question: value, brainstormOnly: brainstormOnly === true }, signal)
     })
   })
 

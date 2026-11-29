@@ -33,6 +33,7 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
   const director = 'dsh-tavern-story-director'
   const guide = { direction: '让钟楼的异动引起两人的留意。' }
   const ready = { enabled: false, turns: [] }
+  const discussion = []
   const ui = {
     registerPanel(value) { panel = value },
     registerComposerSlot() { assert.fail('快捷按钮应在侧栏输入区') },
@@ -44,7 +45,10 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
       calls.push([name, args])
       if (name === director + '/state') return ready
       if (name === director + '/models') return { catalog: [] }
-      if (name === director + '/send') return { enabled: true, turns: [], plan: guide, guide, traceSessionId: 'director-trace' }
+      if (name === director + '/send') {
+        discussion.push({ id: args.requestId, question: args.question, reply: '可以先从钟楼的异动展开。' })
+        return { enabled: true, turns: [...discussion], plan: guide, guide, traceSessionId: 'director-trace' }
+      }
       if (name === 'plot-compass:state') return { ok: true, enabled: true, plotCompass: compass }
       if (name === 'plot-compass:pin') {
         compass = { ...compass, pinned: { [args.horizon]: args.routeId } }
@@ -60,7 +64,8 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
     }
   }
   const sidebar = {
-    renderSideChat: ({ value, onSend, tools, feedback, inputLabel }) => h('div', { 'data-side-chat': true },
+    renderSideChat: ({ value, onSend, tools, feedback, inputLabel, messages }) => h('div', { 'data-side-chat': true },
+      messages.map(message => h('p', { key: message.id }, message.text)),
       h('output', null, value), feedback, h('textarea', { 'aria-label': inputLabel, value, readOnly: true }),
       h('button', { onClick: onSend }, '发送'), tools)
   }
@@ -85,16 +90,12 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
     const shortcuts = sideChat.querySelector('[aria-label="剧情导演快捷入口"]')
     assert.equal(shortcuts.nextElementSibling, input)
     await click('脑暴灵感')
-    assert.equal(shortcuts.querySelector('button').getAttribute('aria-expanded'), 'true')
-    assert.ok(sideChat.querySelector('[aria-label="脑暴选项"]'))
-    await click('接下来怎么走')
-    assert.match(input.value, /脑暴几个不同的剧情走向.*保留当前 Guide/)
-    assert.equal(document.activeElement, input)
-    assert.equal(sideChat.querySelector('[aria-label="脑暴选项"]'), null)
-    await click('脑暴灵感')
-    await click('回收伏笔')
-    assert.match(input.value, /脑暴几个不同的剧情走向[\s\S]*已埋下的伏笔/)
-    assert.equal(calls.some(([name]) => name === director + '/send'), false)
+    let sent = calls.filter(([name]) => name === director + '/send')
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0][1].brainstormOnly, true)
+    assert.match(sent[0][1].question, /脑暴几个不同的剧情走向/)
+    assert.equal(input.value, '')
+    assert.match(sideChat.textContent, /可以先从钟楼的异动展开/)
     await click('剧情路线')
     assert.match(host.querySelector('nav [aria-pressed="true"]').textContent, /剧情计划/)
     assert.match(host.textContent, /钟楼忽然响起/)
@@ -109,9 +110,19 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
     assert.equal(calls.find(([name]) => name === 'plot-compass:generate')[1].scope, 'midTerm')
     await click('今期')
     await click('带入导演对话')
-    assert.match(host.querySelector('output').textContent, /城门风声.*钟楼忽然响起/)
-    assert.doesNotMatch(host.querySelector('output').textContent, /不应出现/)
+    const draft = host.querySelector('output').textContent
+    assert.match(draft, /城门风声.*钟楼忽然响起/)
+    assert.doesNotMatch(draft, /不应出现/)
+    await click('回收伏笔')
+    assert.equal(host.querySelector('output').textContent, draft)
+    sent = calls.filter(([name]) => name === director + '/send')
+    assert.equal(sent.length, 2)
+    assert.match(sent.at(-1)[1].question, /已埋下的伏笔/)
     await click('发送')
+    sent = calls.filter(([name]) => name === director + '/send')
+    assert.equal(sent.length, 3)
+    assert.equal(sent.at(-1)[1].question, draft)
+    assert.equal(sent.at(-1)[1].brainstormOnly, undefined)
     await click('当前 Guide')
     assert.match(host.textContent, /让钟楼的异动引起两人的留意/)
     await click('查看子代理轨迹')

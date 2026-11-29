@@ -46,13 +46,20 @@ test('侧栏追问和自动复盘在同一个原生导演子代理运行', { ski
       }
     }
   })
-  const ask = (requestId, question) => handlers.get(name + '/send')({ gameId, requestId, question })
+  const ask = (requestId, question, brainstormOnly) => handlers.get(name + '/send')({ gameId, requestId, question, brainstormOnly })
   const first = await ask('first', '让这封信牵出失踪案。')
   assert.ok(first.traceSessionId)
   assert.equal(first.turns[0].traceSessionId, first.traceSessionId)
   assert.equal(await guide({ gameId }), '【剧情导演 Guide】\n接着调查失踪案。')
   const following = await ask('following', '下一步该查哪里？')
   assert.equal(following.traceSessionId, first.traceSessionId)
+  output.plan.direction = '尝试一条新的剧情方向。'
+  const brainstorm = await ask('brainstorm', '看看有没有别的剧情走向。', true)
+  assert.equal(brainstorm.traceSessionId, first.traceSessionId)
+  assert.equal(brainstorm.turns.at(-1).applied, false)
+  assert.equal(brainstorm.plan.direction, first.plan.direction)
+  assert.equal(await guide({ gameId }), '【剧情导演 Guide】\n接着调查失踪案。')
+  output.plan.direction = first.plan.direction
   turn = 2
   await settled({ gameId, turn })
   assert.equal(state.traceSessionId, first.traceSessionId)
