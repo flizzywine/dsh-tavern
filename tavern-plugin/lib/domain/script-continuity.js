@@ -20,6 +20,11 @@ function chunksOf(script) {
   return script && Array.isArray(script.chunks) ? script.chunks : []
 }
 
+function shouldRecommendNext(state, chunks) {
+  return state.prepared === null && state.explicitPosition !== true && Boolean(state.lastReference?.chunkId)
+    && chunks[state.cursor]?.id === state.lastReference.chunkId
+}
+
 function normalizedMatchText(value) {
   return str(value).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 }
@@ -222,8 +227,10 @@ export function createScriptContinuity() {
     if (event.kind === 'set-chunk-size') {
       if (state.prepared !== null) throw new Error('请等待本轮任务结束后再修改推进字数')
       if (!Number.isSafeInteger(event.chunkSize) || event.chunkSize < 100 || event.chunkSize > 10000) throw new Error('每轮推进字数须为 100–10000 的整数')
-      const next = normalizedState(script, { ...state, chunkSize: event.chunkSize })
-      return { state: next, changed: (state.chunkSize || 500) !== event.chunkSize }
+      const changed = (state.chunkSize || 500) !== event.chunkSize
+      // Block IDs are reused across layouts. Keep the player's current source offset.
+      const next = normalizedState(script, { ...state, chunkSize: event.chunkSize, ...(changed ? { explicitPosition: true } : {}) })
+      return { state: next, changed }
     }
 
     if (event.kind === 'prepare') {
@@ -259,13 +266,17 @@ export function createScriptContinuity() {
       return { state, reference: clone(reference), changed: true }
     }
 
-    if (event.kind === 'manual-focus') {
+    if (event.kind === 'manual-focus' || event.kind === 'candidate-position') {
       if (state.prepared !== null) throw new Error('这一轮还没写完，请稍后再更改起点')
-      if (!Number.isSafeInteger(event.cursor) || event.cursor < 1 || event.cursor > chunks.length) throw new Error('请选择有效的剧本块号')
-      const next = event.cursor - 1
-      const changed = next !== state.cursor || state.sourceOffset !== chunkOffsets(chunks)[next]
+      const explicit = event.kind === 'manual-focus' || event.cursor !== undefined
+      if (explicit && (!Number.isSafeInteger(event.cursor) || event.cursor < 1 || event.cursor > chunks.length)) throw new Error('请选择有效的剧本块号')
+      if (!explicit && !shouldRecommendNext(state, chunks)) return { state, changed: false }
+      const next = explicit ? event.cursor - 1 : state.cursor + 1
+      const offset = chunkOffsets(chunks)[next]
+      const changed = next !== state.cursor || state.sourceOffset !== offset
       state.cursor = next
-      state.sourceOffset = chunkOffsets(chunks)[next]
+      state.sourceOffset = offset
+      if (explicit) state.explicitPosition = true
       return { state, changed }
     }
 
@@ -290,6 +301,7 @@ export function createScriptContinuity() {
         state.sourceOffset = Number.isSafeInteger(prepared.sourceOffsetAfter) ? prepared.sourceOffsetAfter : chunkOffsets(chunks)[state.cursor]
       }
       state.prepared = null
+      delete state.explicitPosition
       return { state, reference, revision, changed: true }
     }
 
@@ -308,6 +320,7 @@ export function createScriptContinuity() {
         state.cursor = cursorAt(chunkOffsets(chunks), state.sourceOffset)
         state.recalledChunkIds = state.recalledChunkIds.filter(function (id) { return id !== reference.chunkId })
         state.lastReference = null
+        delete state.explicitPosition
       }
       return { state, changed: true }
     }
@@ -336,9 +349,13 @@ export function createScriptContinuity() {
     if (request.kind === 'read') return readWindow(script, request.query, request.offset, request.limit)
     if (request.kind === 'play') return playWindow(script, state, request.query, request.offset, request.limit)
     if (request.kind === 'choice') {
-      const cursor = Math.max(0, Number(state.cursor) || 0)
+      const advances = request.recommend === true && shouldRecommendNext(state, chunks)
+      const cursor = advances ? state.cursor + 1 : state.cursor
+      const sourceOffset = advances ? chunkOffsets(chunks)[cursor] : state.sourceOffset
       const ended = cursor >= chunks.length
-      return { cursor, sourceOffset: state.sourceOffset, chunkSize: state.chunkSize || 500, total: chunks.length, ended, title: str(script && script.title), chunks: ended ? [] : [{ ...chunks[cursor], text: chunks[cursor].text.slice(state.sourceOffset - chunkOffsets(chunks)[cursor]) }] }
+      return { cursor, sourceOffset, chunkSize: state.chunkSize || 500, total: chunks.length, ended, title: str(script && script.title),
+        ...(advances ? { advances: true } : {}),
+        chunks: ended ? [] : [{ ...chunks[cursor], text: chunks[cursor].text.slice(sourceOffset - chunkOffsets(chunks)[cursor]) }] }
     }
     if (request.kind === 'preview') {
       const cursor = Math.max(0, Math.min(chunks.length, Number(state.cursor) || 0))

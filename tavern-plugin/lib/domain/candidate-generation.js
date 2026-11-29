@@ -4,6 +4,7 @@ import { projectAgentContent, projectAgentMessageText } from './runtime-content-
 import { createBackgroundTaskCoordinator } from './background-task-coordinator.js'
 import { sessionEvents } from './session-events.js'
 import { storyEventTurn } from './session-upgrade-references.js'
+import { isDeepStrictEqual } from 'node:util'
 
 // Prompt prose source: task-specific additions, unchanged in phase 1.
 const TASK_PROMPT_PROSE = Object.freeze({
@@ -459,7 +460,7 @@ const COMPACT_CANDIDATE_SUBMIT_TOOL = Object.freeze({
 
 export const SCRIPT_READ_TOOL = Object.freeze({
   name: 'tavern_read_script',
-  description: '读指定的一段，或在全本找一个词。任选一项。',
+  description: '按段号读剧本，或按关键词搜索全本。候选提交成功后，从最后一次读到的段落接着演。',
   parameters: {
     type: 'object',
     properties: {
@@ -474,13 +475,13 @@ function readCandidateScript(script, card, chat, call) {
   const total = script.chunks.length
 
   function readPosition(position) {
-    if (position >= total) return '剧本到这里结束。'
+    if (position >= total) return { text: '剧本到这里结束。' }
     const chunk = script.chunks[position]
     const projected = projectAgentContent(chunk.text, {
       charName: str(card && card.name),
       macroState: chat && chat.macroState
     })
-    return scriptPassagesText([{ number: position + 1, text: projected.agentText }])
+    return { position: position + 1, text: scriptPassagesText([{ number: position + 1, text: projected.agentText }]) }
   }
 
   const args = call.arguments !== null && typeof call.arguments === 'object'
@@ -493,7 +494,7 @@ function readCandidateScript(script, card, chat, call) {
   if (hasQuery) {
     const needle = query.toLocaleLowerCase()
     const found = script.chunks.findIndex(function (chunk) { return str(chunk.text).toLocaleLowerCase().includes(needle) })
-    return found < 0 ? `剧本里没有「${query}」。` : readPosition(found)
+    return found < 0 ? { text: `剧本里没有「${query}」。` } : readPosition(found)
   }
   const requested = Number(args.position)
   if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error(`请选择第 1 至 ${total + 1} 段。`)
@@ -567,7 +568,7 @@ export function createCandidateGenerator(options) {
     if (scriptMode) {
       script = scriptForState(await store.readScript(cardPath), chat.scriptState)
       if (script === undefined || !Array.isArray(script.chunks) || script.chunks.length === 0) throw new Error('剧本文件不存在，请重新为人物卡导入剧本')
-      scriptWindow = scripts.inspect({ script, state: chat.scriptState, request: { kind: 'choice' } })
+      scriptWindow = scripts.inspect({ script, state: chat.scriptState, request: { kind: 'choice', recommend: true } })
     }
     const task = prompt(scriptMode ? 'candidate-script' : expanded ? 'candidate-story' : 'candidate-story-compact')
     const preparedWorldbook = typeof options.worldBookContext === 'function' ? await options.worldBookContext(chat, card) : undefined
@@ -583,8 +584,7 @@ export function createCandidateGenerator(options) {
       throw error
     }
     // expectedTimeline guards the prepared window; the task chat is metadata, not its body projection.
-    const currentScriptWindow = scriptMode ? scripts.inspect({ script, state: taskRun.chat.scriptState, request: { kind: 'choice' } }) : null
-    if (scriptMode && (currentScriptWindow.cursor !== scriptWindow.cursor || currentScriptWindow.sourceOffset !== scriptWindow.sourceOffset || currentScriptWindow.chunkSize !== scriptWindow.chunkSize)) {
+    if (scriptMode && !isDeepStrictEqual(taskRun.chat.scriptState, chat.scriptState)) {
       const error = new Error('剧本游标已变化，请重新生成候选项')
       await taskRun.fail(error)
       throw error
@@ -606,6 +606,7 @@ export function createCandidateGenerator(options) {
     }
     let submittedChoices = null
     let submissionError = null
+    let lastReadPosition
     async function onToolCall(call) {
       if (call && call.name === CANDIDATE_SUBMIT_TOOL_NAME) {
         try {
@@ -619,7 +620,11 @@ export function createCandidateGenerator(options) {
           return JSON.stringify({ ok: false, retryable: true, error: str(error && error.message || error) })
         }
       }
-      if (scriptMode && call?.name === SCRIPT_READ_TOOL.name) return readCandidateScript(script, card, chat, call)
+      if (scriptMode && call?.name === SCRIPT_READ_TOOL.name) {
+        const { text, position } = readCandidateScript(script, card, chat, call)
+        if (position !== undefined) lastReadPosition = position
+        return text
+      }
       if (scriptMode) return JSON.stringify({ ok: false, retryable: true, error: '当前剧本候选任务只允许调用 tavern_read_script 和 candidate_submit_choices' })
       return JSON.stringify({ ok: false, retryable: true, error: '当前候选任务只允许调用 candidate_submit_choices' })
     }
@@ -686,16 +691,21 @@ export function createCandidateGenerator(options) {
       let completed
       try {
         await reportStage('committing')
+        const scriptPosition = scriptMode && (lastReadPosition !== undefined || scriptWindow.advances)
+          ? scripts.transition({ script, state: taskRun.chat.scriptState, event: { kind: 'candidate-position', cursor: lastReadPosition } })
+          : null
         completed = await taskRun.commit({
-          stateChanged: false,
+          stateChanged: scriptPosition?.changed === true,
           headerOnly: true,
           participant,
           apply(draft) {
-            if ((draft.mode || 'story') !== mode) return
+            if ((draft.mode || 'story') !== mode) throw new Error('游玩模式已变化，请重新生成候选项')
             let scriptProjection
             if (scriptMode) {
-              const progress = scripts.inspect({ script, state: draft.scriptState, request: { kind: 'progress' } })
-              scriptProjection = { cursor: progress.cursor, ended: progress.cursor >= progress.totalChunks }
+              if (!isDeepStrictEqual(draft.scriptState, taskRun.chat.scriptState)) throw new Error('剧本游标已变化，请重新生成候选项')
+              if (scriptPosition) draft.scriptState = scriptPosition.state
+              const cursor = scriptPosition?.state.cursor ?? scriptWindow.cursor
+              scriptProjection = { cursor, ended: cursor >= scriptWindow.total }
             }
             draft.candidates = {
               messageId: str(input.messageId), choices, generatedAt: now(), script: scriptProjection,
@@ -707,6 +717,7 @@ export function createCandidateGenerator(options) {
           }
         })
       } catch (error) {
+        await taskRun.fail(run).catch(persistError => logger?.warn?.(`dsh-tavern: 候选保存失败后无法持久化终态：${str(persistError?.message || persistError)}`))
         throw candidateFailure('committing', '候选已经生成，但保存失败', error)
       }
       if (completed.status === 'missing') throw new Error('聊天不存在: ' + chat.id)
