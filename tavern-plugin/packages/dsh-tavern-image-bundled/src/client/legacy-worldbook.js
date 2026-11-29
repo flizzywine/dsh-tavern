@@ -22,6 +22,10 @@
 .dti-card-worldbook-preview, .dti-card-worldbook-hint { color: var(--dti-muted); overflow-wrap: anywhere; }
 .dti-card-worldbook-preview { white-space: pre-wrap; }
 .dti-card-worldbook-content { min-height: 130px; resize: vertical; line-height: 1.6; }
+.dti-card-worldbook-bucket-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.dti-card-worldbook-bucket-row > .dti-card-worldbook-bucket-name { flex: 1 1 220px; min-width: 0; }
+.dti-card-worldbook .dti-worldbook-tool-panel .dti-card-worldbook-bucket-name { height: auto; min-height: 44px; padding: 0 12px; font-size: 14px; }
+.dti-card-worldbook .dti-worldbook-action[data-danger]:not(:disabled) { border-color: color-mix(in srgb, var(--dti-danger) 45%, var(--dti-line)); }
 .dti-worldbook .dti-worldbook-status[data-error] { color: var(--dti-danger); }
 .dti-worldbook-tool-panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--dti-line); }
 .dti-worldbook-entry { border-top: 1px solid var(--dti-line); }

@@ -885,3 +885,28 @@ test('card worldbook entry routes add, edit and remove a rule without changing o
   assert.equal(removed.status, 200)
   assert.deepEqual(removed.body.book.buckets, before.buckets)
 })
+
+test('card worldbook buckets can be added and removed, and custom tiers survive the round trip', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'card-worldbook-buckets-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'card-worldbook.default.json'), JSON.stringify({ buckets: [{ id: 'common', label: '常规', entries: [{ id: 'a', title: '甲', content: '甲规则', mode: 'always' }] }] }))
+  const store = createCardWorldbook(root)
+  const before = await store.load()
+  const added = await store.addBucket({ label: '用NAI生图前读' })
+  assert.equal(added.book.buckets.length, 2)
+  const bucket = added.book.buckets.at(-1)
+  assert.match(bucket.id, /^bucket-[a-z0-9]+$/)
+  assert.equal(bucket.label, '用NAI生图前读')
+  // 自定义档位原样保存，并按名字出现在投影索引里：没有代码语义，名字就是读它的时机。
+  const { entry } = await store.addEntry(bucket.id, { title: 'NAI 写法', content: '先标签后一句自然语言', mode: '用NAI生图前读' })
+  assert.equal(entry.mode, '用NAI生图前读')
+  assert.match(await readFile(join(root, 'skills/image-prompt/references/INDEX.md'), 'utf8'), /- 用NAI生图前读 · 用NAI生图前读 · NAI 写法/)
+  // 写入非法档位直接报错，不静默退回 always 吞掉意图。
+  await assert.rejects(store.updateEntry(bucket.id, entry.id, { mode: 'x'.repeat(30) }), /档位名/)
+  await assert.rejects(store.updateEntry(bucket.id, entry.id, { mode: '   ' }), /档位名/)
+  // 有条目时删册必须显式确认；最后一册不能删。
+  await assert.rejects(store.removeBucket(bucket.id), /还有 1 条/)
+  const removed = await store.removeBucket(bucket.id, { force: true })
+  assert.deepEqual(removed.book.buckets, before.buckets)
+  await assert.rejects(store.removeBucket('common'), /至少要留一个分册/)
+})
