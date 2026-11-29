@@ -15,7 +15,7 @@ function styleSettings(value) {
   }
 }
 
-function cardSource(data, cardId) {
+export function cardSource(data, cardId) {
   const source = cardId ? data?.cardSources?.[cardId] : undefined
   // null disables the reference for this card; no entry inherits the global default.
   return source === null || typeof source === 'string' ? source : ''
@@ -50,7 +50,17 @@ export function apply(ctx) {
 
   // Serialize both scopes' read/modify/write against the same document.
   function enqueueSave(update) {
-    const save = writes.then(async () => update(await readData()))
+    const save = writes.then(async () => {
+      let change
+      const nextData = async data => {
+        change = await update(data)
+        return change.data
+      }
+      if (typeof ctx.tavern.updatePluginData === 'function') await ctx.tavern.updatePluginData(nextData)
+      else await ctx.tavern.savePluginData({ data: await nextData(await readData()) })
+      change.afterSave?.()
+      return change.result
+    })
     writes = save.catch(() => {})
     return save
   }
@@ -62,12 +72,12 @@ export function apply(ctx) {
     if (mode !== undefined && mode !== 'novel') throw new Error('文风参考只支持从剧本库选段')
     if (source && (enabled || source !== current.source)) await requireSource(source)
     const settings = { source, enabled: enabled && Boolean(source) }
-    await ctx.tavern.savePluginData({ data: { ...data, settings } })
-    if (current.enabled && !settings.enabled) {
-      globalLifetime.abort()
-      globalLifetime = new AbortController()
-    }
-    return settings
+    return { data: { ...data, settings }, result: settings, afterSave() {
+      if (current.enabled && !settings.enabled) {
+        globalLifetime.abort()
+        globalLifetime = new AbortController()
+      }
+    } }
   }))
 
   ctx.tavern.handle(name + '/save-card', ({ cardId, source }) => enqueueSave(async data => {
@@ -78,8 +88,7 @@ export function apply(ctx) {
     if (source) await requireSource(source)
     if (source === '') delete cardSources[cardId]
     else cardSources[cardId] = source
-    await ctx.tavern.savePluginData({ data: { ...data, cardSources } })
-    return { cardId, source }
+    return { data: { ...data, cardSources }, result: { cardId, source } }
   }))
 
   ctx.tavern.handle(name + '/save-book-cards', ({ source, add, remove }) => enqueueSave(async data => {
@@ -95,8 +104,7 @@ export function apply(ctx) {
     for (const id of remove) if (cardSources[id] === source) delete cardSources[id]
     for (const id of add) cardSources[id] = source
     const next = { ...data, cardSources }
-    await ctx.tavern.savePluginData({ data: next })
-    return { cards: presentCards(cards, next) }
+    return { data: next, result: { cards: presentCards(cards, next) } }
   }))
 
   ctx.tavern.turnSection({ name: 'style-reference', writingReference: true, async text({ gameId, turn, storyTurn = turn, input, signal }) {

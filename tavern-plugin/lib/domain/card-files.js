@@ -7,6 +7,7 @@ import { StoredFile, writePackZip } from '../../packages/dsh-asset-library/lib/p
 import { exportDshCardSnapshot } from './dsh-card-export.js'
 import { withoutPlayerChoices } from './card-export-settings.js'
 import { readCardArchive } from './card-archive.js'
+import { createCardTextAssets } from './card-text-assets.js'
 import { buildCharxContents, cardImport, cardImportFromCard, cardLibraryMaterial, pngCardTextChunk, pngWithTextChunks } from './card-assets.js'
 import { cardAssetExtensionPointer, validateCardAssetExtension } from './card-asset-bindings.js'
 import { rebaseCardEdits } from './card-update-merge.js'
@@ -38,8 +39,9 @@ const previewDecision = (preview, onConflict) => preview.choices.includes('noop'
 // backupPack(file, {packId, expectedRevision}) writes an installed pack, unchanged, to a private file (the asset
 // library's assetLibraryPackBackup): an update keeps the versions it replaces so 撤回 can put them back.
 // mediaStore: the shared store of pack files by content (media-store.js); an update package's left-out files come from it.
-export function createCardFiles({ cardPreparation, fileResources, castAssets, assetPacks, cardPlugins, cardSummaries, presetLibrary, importPreset, readCardWorkspace, worldBooks, pluginApi, assetLibrary = () => null, prepareCardAssets, withCardBackup, backupPack, mediaStore, exportRoot = os.tmpdir(), syncBubbles = async () => {} }) {
+export function createCardFiles({ cardPreparation, fileResources, castAssets, assetPacks, cardPlugins, cardSummaries, presetLibrary, importPreset, readCardWorkspace, worldBooks, pluginApi, pluginData, assetLibrary = () => null, prepareCardAssets, withCardBackup, backupPack, mediaStore, exportRoot = os.tmpdir(), syncBubbles = async () => {} }) {
   const cardImportIdentity = createCardImportIdentity({ cardPaths: () => fileResources.list('card'), castAssets, readCardText: cardPath => fileResources.readText(cardPath) })
+  const cardTextAssets = createCardTextAssets({ fileResources, pluginData })
   async function importCard(input, options = {}) {
     // A CHARX is stored as PNG or JSON; the material any card file carries goes to its character material.
     return await storeImportedCard(cardImport(input), options)
@@ -166,7 +168,8 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       const packs = stage.ready.filter(({ preview }) => packConflict(preview)).map(({ pack, label, preview }) => ({ packId: pack.id, title: label, choices: preview.choices, removed: preview.removed || [] }))
       const timer = setTimeout(() => { void discardCardArchivePreview(file) }, 15 * 60000).unref()
       preparedPacks.set(file, { ...stage, hash, timer, authentication: zip.authentication })
-      return { card: { name: str(data.name), version: str(data.character_version).trim(), ...(coverBytes ? { cover: 'data:' + coverType + ';base64,' + coverBytes.toString('base64') } : {}) }, packs,
+      return { card: { name: str(data.name), version: str(data.character_version).trim(), ...(coverBytes ? { cover: 'data:' + coverType + ';base64,' + coverBytes.toString('base64') } : {}),
+        ...(archive.textAssets ? { textAssets: archive.textAssets } : {}) }, packs,
         ...(archive.base ? { base: archive.base } : {}),
         ...(stage.notices.length ? { packNotices: stage.notices } : {}) }
     } finally { await zip.close() }
@@ -257,6 +260,14 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
         packs.push({ id: stored.id, contentHash: stored.contentHash, format: stored.format, title: stored.title, name: pack.prefix.split('/')[1], files: Object.keys(stored.files).length, reused })
       }
       const imported = await storePreparedCard(prepared, { unique: true, library: !archive.packs.length, replacePath })
+      try { await cardTextAssets.install(imported.path, archive.textAssets) }
+      catch (error) {
+        if (!replacePath) {
+          await fileResources.remove(imported.path)
+          await fileResources.unbindMaterial(imported.path)
+        }
+        throw error
+      }
       if (packs.length) await castAssets.bindPacks(imported.path, packs)
       libraryNotices.push(...(imported.libraryNotices || []))
       // the 对话气泡 format entry is derived here, from this install's packs (an export never carries one).
@@ -499,13 +510,14 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     const { document, text } = await presentCardText(normalizeResourcePath(input, 'card'), books)
     return { name: str(document.data.name) || '人物卡', extension: format, contentType: 'application/json; charset=utf-8', bytes: Buffer.from(text) }
   }
-  async function writeCardFile(input, { excludeFigures = [], packIds, omitPackIds, dependencyPackIds, preserveBindings = false, books, compress = false, baseRelease, onProgress } = {}, backup = false) {
+  async function writeCardFile(input, { excludeFigures = [], packIds, omitPackIds, dependencyPackIds, preserveBindings = false, books, compress = false, baseRelease, onProgress, textAssetRoles } = {}, backup = false) {
     if (!Array.isArray(excludeFigures) || excludeFigures.some(id => typeof id !== 'string') || packIds !== undefined && omitPackIds !== undefined
       || [packIds, omitPackIds, dependencyPackIds].some(ids => ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')))) throw Object.assign(new Error('导出参数无效'), { code: 'TAVERN_EXPORT_INVALID' })
     let cardPath
     try { cardPath = normalizeResourcePath(input, 'card') }
     catch (error) { throw Object.assign(error, { code: 'TAVERN_EXPORT_INVALID' }) }
     const workspace = await exportWorkspace(cardPath)
+    const textAssets = await cardTextAssets.collect(cardPath, { roles: textAssetRoles, backup })
     let update
     if (baseRelease !== undefined) {
       const base = (await readReleases(cardPath)).find(release => release.id === baseRelease)
@@ -566,7 +578,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
           raw = contents.card
           extraEntries.push(...contents.files.map(({ path, content }) => ({ path, data: content })))
         }
-        return exportDshCardSnapshot({ file, card: raw, packs, dependencies: snapshot?.dependencies, cover, excludeFigures, onProgress, update, ...(compress ? { compress: { directory: path.join(directory, 'compressed') } } : {}), entries: extraEntries, plugins: pluginFiles.plugins, defaults: Object.keys(defaults).length ? defaults : undefined })
+        return exportDshCardSnapshot({ file, card: raw, packs, dependencies: snapshot?.dependencies, cover, excludeFigures, onProgress, update, textAssets, ...(compress ? { compress: { directory: path.join(directory, 'compressed') } } : {}), entries: extraEntries, plugins: pluginFiles.plugins, defaults: Object.keys(defaults).length ? defaults : undefined })
       }
       const imported = importedPacks.map(pack => pack.manifest.id)
       const ids = chosen.filter(id => !carried.has(id))
@@ -643,9 +655,14 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       const workspace = await readCardWorkspace(target)
       if (!workspace) throw new Error('要更新的人物卡不存在')
       // Validate and authenticate before disabling anything or taking a backup.
+      let textAssetRoles = []
       if (input.file) {
         const zip = await openCardZip(input.file, { label: '人物卡更新', password: input.password })
-        try { await completeUpdateArchive(zip, await readCardArchive(zip, { assets: 'none' })) } finally { await zip.close() }
+        try {
+          const archive = await readCardArchive(zip, { assets: 'none' })
+          textAssetRoles = Object.keys(archive.textAssets || {})
+          await completeUpdateArchive(zip, archive)
+        } finally { await zip.close() }
       } else cardPreparation.create({ kind: 'import', payload: cardImport(input.payload).payload })
       const material = await castAssets.read(target)
       const plugins = material.plugins || []
@@ -660,7 +677,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
         await rm(path.join(root, earlier.name, 'packs'), { recursive: true, force: true })
       }
       await mkdir(dir, { recursive: true })
-      const backupPath = path.join(dir, 'card.dshcard'), backup = await writeCardFile(target, {}, true)
+      const backupPath = path.join(dir, 'card.dshcard'), backup = await writeCardFile(target, { textAssetRoles }, true)
       try { await copyFile(backup.file, backupPath) } finally { await backup.dispose() }
       await writeFile(path.join(dir, 'update.json'), JSON.stringify({ ...record, state: 'running' }))
       try {

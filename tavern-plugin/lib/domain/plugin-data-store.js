@@ -19,23 +19,37 @@ export function createPluginDataStore({ dataRoot }) {
     tails.set(plugin, run.catch(() => {}))
     return run
   }
+  async function read(plugin) {
+    try { return JSON.parse(await readFile(pluginDataFile(dataRoot, plugin), 'utf8')) }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error }
+  }
+  function encode(data) {
+    if (data === undefined) throw new TypeError('data 不能省略；要清除请传 null')
+    const text = data === null ? null : JSON.stringify(data)
+    if (text === undefined) throw new TypeError('data 需要是能转成 JSON 的值')
+    if (text !== null && Buffer.byteLength(text) > MAX_PLUGIN_DATA) throw new RangeError('插件全局数据超过 256 MiB（按 JSON UTF-8 字节计算）；请减少预设数量或内容')
+    return text
+  }
+  async function write(file, text) {
+    if (text === null) { await rm(file, { force: true }); return }
+    await mkdir(path.dirname(file), { recursive: true })
+    const temporary = file + '.' + process.pid + '.tmp'
+    await writeFile(temporary, text)
+    await rename(temporary, file)
+  }
   return {
-    async read(plugin) {
-      try { return JSON.parse(await readFile(pluginDataFile(dataRoot, plugin), 'utf8')) }
-      catch (error) { if (error.code === 'ENOENT') return null; throw error }
-    },
+    read,
     save(plugin, data) {
-      if (data === undefined) throw new TypeError('data 不能省略；要清除请传 null')
       const file = pluginDataFile(dataRoot, plugin)
-      const text = data === null ? null : JSON.stringify(data)
-      if (text === undefined) throw new TypeError('data 需要是能转成 JSON 的值')
-      if (text !== null && Buffer.byteLength(text) > MAX_PLUGIN_DATA) throw new RangeError('插件全局数据超过 256 MiB（按 JSON UTF-8 字节计算）；请减少预设数量或内容')
+      const text = encode(data)
+      return serial(plugin, () => write(file, text))
+    },
+    update(plugin, update) {
+      const file = pluginDataFile(dataRoot, plugin)
       return serial(plugin, async () => {
-        if (text === null) { await rm(file, { force: true }); return }
-        await mkdir(path.dirname(file), { recursive: true })
-        const temporary = file + '.' + process.pid + '.tmp'
-        await writeFile(temporary, text)
-        await rename(temporary, file)
+        const data = await update(await read(plugin))
+        await write(file, encode(data))
+        return data
       })
     },
   }

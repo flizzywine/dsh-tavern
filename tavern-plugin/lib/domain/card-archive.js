@@ -5,6 +5,7 @@ import { validPackId } from './asset-packs.js'
 import { pluginManifestProblem } from './plugin-manifest.js'
 import { MAX_CARD_ASSET_BYTES, MAX_CARD_ASSETS, MAX_CARD_JSON_BYTES } from './card-assets.js'
 import { MAX_SHARED_PRESET_BYTES } from './preset-reading.js'
+import { readCardTextAssets } from './card-text-assets.js'
 
 // Card archives read from disk (zip-file.js): a DSH card (.dshcard, Wiki「设计：dsh-card-format」),
 // the Galgame fork's card bundle (dsh-tavern-card-bundle.json), or a plain CHARX.
@@ -53,6 +54,7 @@ function referencedPaths(card) {
  */
 export async function readCardArchive(zip, { assets = 'all' } = {}) {
   let kind, card, packs = [], dependencies = [], plugins = [], info = null, defaults = null, managed = null, base = null
+  let textAssets
   if (zip.entries.has('dsh.json')) {
     kind = 'dshcard'
     const manifest = await readJson(zip, 'dsh.json', 'DSH 人物卡')
@@ -88,6 +90,7 @@ export async function readCardArchive(zip, { assets = 'all' } = {}) {
       if (problem) throw invalid('插件 ' + folder + ' 的 ' + problem)
     }
     defaults = await startDefaults(zip, manifest.defaults)
+    textAssets = await readCardTextAssets(zip, manifest.textAssets, { readText: assets === 'all' })
     if (manifest.defaults?.stage === true) card = declareStage(card, packs.map(pack => pack.id))
   } else if (zip.entries.has('dsh-tavern-card-bundle.json')) {
     // The Galgame fork's bundle: card/card.json, packs/<id>/, a cover beside the card.
@@ -127,7 +130,7 @@ export async function readCardArchive(zip, { assets = 'all' } = {}) {
     const match = /^data:[^,]*;base64,(.*)$/s.exec(uri)
     return match ? Buffer.from(match[1], 'base64') : undefined
   }
-  return { kind, card, packs, dependencies, plugins, info, defaults, resolve, ...(managed ? {managed} : {}), ...(base ? {base} : {}) }
+  return { kind, card, packs, dependencies, plugins, info, defaults, resolve, ...(textAssets ? {textAssets} : {}), ...(managed ? {managed} : {}), ...(base ? {base} : {}) }
 }
 
 /**

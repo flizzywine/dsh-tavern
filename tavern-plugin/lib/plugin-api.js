@@ -1072,6 +1072,11 @@ export function createTavernPluginApi(deps) {
       if (!deps.pluginData) throw new Error('当前 Tavern 不支持插件数据')
       await deps.pluginData.save(owner, data)
     },
+    ...(deps.pluginData?.update ? { async updatePluginData(update) {
+      const owner = ownerOf(this)
+      if (typeof update !== 'function') throw new TypeError('updatePluginData 需要更新函数')
+      return await deps.pluginData.update(owner, update)
+    } } : {}),
 
     getPluginDataLimits() { return { maxBytes: MAX_PLUGIN_DATA } },
     async readPluginData() {

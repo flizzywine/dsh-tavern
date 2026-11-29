@@ -462,7 +462,9 @@ export function createFileResourceStore(options = {}) {
       relative = 'materials/' + name
       if (options.unique) {
         const parsed = path.parse(name)
-        for (let suffix = 1; await exists(absolute(relative)) || await exists(absolute(relative, true)); suffix++) {
+        for (let suffix = 1; ; suffix++) {
+          if (options.reuse && await readText(relative) === text) return relative
+          if (!await exists(absolute(relative)) && !await exists(absolute(relative, true))) break
           relative = 'materials/' + parsed.name + ' (' + suffix + ')' + parsed.ext
         }
       }

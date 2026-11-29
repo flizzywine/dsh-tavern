@@ -49931,6 +49931,7 @@ function TavernCardUpdateDialog(props) {
     }
     const request = p.request, incoming = request ? request.incoming : p.incoming, loading = Boolean(p.file) && !incoming && !p.error;
     const packs = p.packs || [], packNotices = p.packNotices || [];
+    const textAssets = incoming?.textAssets;
     return h(ui.Modal, { title, head, busy: p.busy, onClose: p.close, className: 'fork-card-update',
         foot: h('div', { className: 'ap-actions fork-card-update-foot' },
             h(ui.Button, { disabled: p.busy, onClick: p.close }, '取消'),
@@ -49940,6 +49941,11 @@ function TavernCardUpdateDialog(props) {
         request ? h('div', { className: 'fork-card-update-request' }, h('span', null, '来源'), h('code', null, request.source || '这张卡的脚本'), h('span', null, '会改动'),
             h('ul', null, request.changes.map((change, index) => h('li', { key: index }, change)))) : null,
         loading ? h('p', { className: 'fork-card-update-loading', role: 'status' }, h(Spinner), '正在读取…') : null,
+        textAssets && (textAssets.script?.title || textAssets.styleReference?.title || textAssets.styleReference === false) ?
+            h('ul', { 'aria-label': '随卡文本素材' },
+                textAssets.script?.title ? h('li', null, '剧本 · ', textAssets.script.title) : null,
+                textAssets.styleReference?.title ? h('li', null, '文风参考 · ', textAssets.styleReference.title) : null,
+                textAssets.styleReference === false ? h('li', null, '本卡关闭文风参考') : null) : null,
         packs.length ? h(TavernCardPacks, { packs, way: p.way, onWay: p.onWay, busy: p.busy }) : null,
         packNotices.length ? h('ul', { className: 'fork-card-update-error', role: 'alert' }, packNotices.map((note, index) => h('li', { key: index }, note))) : null,
         error);

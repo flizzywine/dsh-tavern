@@ -26,6 +26,8 @@ import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resour
 import { readZipEntries, writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 import { encryptCardArchiveFile } from '../tavern-plugin/lib/domain/card-encryption.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
+import { createPluginDataStore } from '../tavern-plugin/lib/domain/plugin-data-store.js'
+import { cardSource, name as stylePlugin } from '../tavern-plugin/packages/dsh-tavern-style-recall/lib/index.js'
 
 // An export is a spool file; read its entries and remove it.
 async function exportedEntries(exported) {
@@ -37,6 +39,7 @@ async function library(t, extra = {}, { onLegacyBlobWrite, withAssetLibrary = fa
   t.after(() => service?.dispose())
   const root = syntheticFixture(t, 'card-files-')
   const profileData = createProfileDataStore({ dataRoot: root })
+  const pluginData = createPluginDataStore({ dataRoot: root })
   const fileResources = createFileResourceStore({ dataRoot: root })
   let serial = 0
   const cardPreparation = createCardPreparation({ id: () => 'card-' + ++serial, now: Date.now })
@@ -58,14 +61,80 @@ async function library(t, extra = {}, { onLegacyBlobWrite, withAssetLibrary = fa
   const files = createCardFiles({
     ...(service ? {assetLibrary:() => service} : {}),
     exportRoot: join(root, "exports"),
-    cardPreparation, fileResources, castAssets, assetPacks, cardSummaries, readCardWorkspace,
+    cardPreparation, fileResources, castAssets, assetPacks, cardSummaries, readCardWorkspace, pluginData,
     worldBooks: { characterBookForCard: async () => undefined },
     cardPlugins: createCardPlugins({ dataRoot: root, pluginsDir: join(root, 'plugins') }), presetLibrary: {}, importPreset: () => assert.fail('no start defaults'), ...extra, pluginApi: () => assert.fail('not a plugin format'),
     syncBubbles: async cardPath => { bubbleSyncs.push(cardPath) }
   })
   const bubbleSyncs = []
-  return { root, files, fileResources, castAssets, bubbleSyncs, cardPreparation, readCardWorkspace, mediaStore, assetPacks }
+  return { root, files, fileResources, castAssets, bubbleSyncs, cardPreparation, readCardWorkspace, mediaStore, assetPacks, pluginData }
 }
+
+test('DSHCARD carries the card’s script and style texts and restores bindings without changing global defaults', async t => {
+  const source = await library(t), target = await library(t)
+  const scriptText = '第一章\n在渡口等船。', referenceText = '青石板在雨里泛着微光。'
+  const original = await source.files.importCard({ kind: 'text', name: '渡口.json', text: JSON.stringify({ name: '渡口' }) })
+  await source.fileResources.importBoundScript(original.path, { name: '渡船.txt', text: scriptText })
+  const reference = await source.fileResources.importText('source', { name: '山雨.epub', text: referenceText })
+  await source.pluginData.save(stylePlugin, { settings: { source: 'materials/作者默认.txt', enabled: true }, cardSources: { [original.path]: reference } })
+
+  const exportFile = await source.files.exportCardFile(original.path)
+  t.after(() => exportFile.dispose())
+  const entries = readZipEntries(await readFile(exportFile.file))
+  const manifest = JSON.parse(entries.get('dsh.json'))
+  assert.deepEqual(manifest.textAssets, {
+    script: { path: 'assets/x_dsh_text/script.txt', title: '渡船.txt' },
+    styleReference: { path: 'assets/x_dsh_text/style-reference.txt', title: '山雨.epub' }
+  })
+  assert.equal(manifest.formatVersion, 1)
+  assert.equal(entries.get(manifest.textAssets.script.path).toString(), scriptText)
+  assert.equal(entries.get(manifest.textAssets.styleReference.path).toString(), referenceText)
+  assert.ok(!entries.get('dsh.json').toString().includes('作者默认'))
+
+  const collision = await target.fileResources.importText('source', { name: '渡船.txt', text: '原来的同名剧本。' })
+  const matching = await target.fileResources.importText('source', { name: '山雨.txt', text: referenceText })
+  const settings = { enabled: true, source: matching }
+  await target.pluginData.save(stylePlugin, { settings })
+  const preview = await target.files.previewCardArchiveFile(exportFile.file, '渡口.dshcard')
+  assert.deepEqual(preview.card.textAssets, { script: { title: '渡船.txt' }, styleReference: { title: '山雨.epub' } })
+  const imported = await target.files.importCardArchiveFile(exportFile.file, '渡口.dshcard', { previewed: true })
+  const installedScript = await target.fileResources.scriptForCard(imported.path)
+  assert.notEqual(installedScript, collision)
+  assert.equal(await target.fileResources.readText(installedScript), scriptText)
+  assert.equal(await target.fileResources.readText(collision), '原来的同名剧本。')
+  assert.deepEqual(await target.pluginData.read(stylePlugin), { settings, cardSources: { [imported.path]: matching } })
+  const duplicate = await target.files.importCardArchiveFile(exportFile.file, '渡口.dshcard')
+  assert.equal(duplicate.path, imported.path)
+  assert.equal(duplicate.duplicate, true)
+  assert.equal((await target.fileResources.list('source')).length, 3)
+
+  const earlier = await target.files.importCard({ kind: 'text', name: '本地卡.json', text: JSON.stringify({ name: '本地卡' }) })
+  await target.pluginData.update(stylePlugin, data => ({ ...data, cardSources: { ...data.cardSources, [earlier.path]: null } }))
+  const updated = await target.files.replaceCard(earlier.path, { file: exportFile.file, name: '渡口.dshcard' })
+  assert.equal(await target.fileResources.readText(await target.fileResources.scriptForCard(earlier.path)), scriptText)
+  assert.equal(cardSource(await target.pluginData.read(stylePlugin), earlier.path), matching)
+  await target.files.revertCardUpdate(updated.updateId)
+  assert.equal(await target.fileResources.scriptForCard(earlier.path), undefined)
+  assert.equal(cardSource(await target.pluginData.read(stylePlugin), earlier.path), null)
+  const earlierExport = await exportedEntries(await target.files.exportCardFile(earlier.path))
+  assert.deepEqual(JSON.parse(earlierExport.get('dsh.json')).textAssets, { styleReference: false })
+  assert.ok(![...earlierExport.keys()].some(name => name.startsWith('assets/x_dsh_text/')))
+})
+
+test('invalid DSHCARD text declarations are rejected before publishing the card', async t => {
+  const { root, files, fileResources } = await library(t)
+  const archive = join(root, 'missing-text.dshcard')
+  await writeFile(archive, writeZipEntries([
+    { path: 'card.json', content: JSON.stringify({ name: '示例' }) },
+    { path: 'dsh.json', content: JSON.stringify({ format: 'dshcard', formatVersion: 1, textAssets: {
+      script: { path: 'assets/x_dsh_text/script.txt', title: '剧本.txt' }
+    } }) }
+  ]))
+  const invalid = { code: 'TAVERN_CARD_ARCHIVE_INVALID', message: /卡包剧本缺失/ }
+  await assert.rejects(files.previewCardArchiveFile(archive, 'missing-text.dshcard'), invalid)
+  await assert.rejects(files.importCardArchiveFile(archive, 'missing-text.dshcard'), invalid)
+  assert.deepEqual(await fileResources.list('card'), [])
+})
 
 // An on-disk 280 MiB asset pack. Ancillary PNG chunks make it cheap to build and remain ZIP-stored.
 async function largeExportFixture(root) {
