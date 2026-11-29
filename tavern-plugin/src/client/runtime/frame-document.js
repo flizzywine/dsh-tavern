@@ -316,6 +316,31 @@
 			return tavernFrameUsesTailwindUtilities(source);
 		}
 
+		function installTavernFrameCardData(createResourceReader, installHostFacade) {
+			const context = window.__dshTavernReadHelperContext;
+			const resources = createResourceReader();
+			const facade = window.SillyTavern;
+			function currentCharacter() {
+				const state = context();
+				const character = state.characterResourceAccess ? resources.read(state.characterResourceAccess) : state.character;
+				if (!character) return null;
+				const data = structuredClone(character.data || character);
+				return { ...data, data, avatar: character.avatar || character.path };
+			}
+			window.getCharData = name => !name || name === 'current' || name === context().characterName ? currentCharacter() : null;
+			Object.defineProperties(facade, {
+				characters: { configurable: true, get() { const character = currentCharacter(); return character ? [character] : []; } },
+				characterId: { configurable: true, get() { return context().character ? 0 : undefined; } }
+			});
+			// The visible floor can run before its shared script host has mounted.
+			// The shared host takes over this fallback once its APIs are ready.
+			if (window.parent.SillyTavern?.getCurrentChatId?.() !== String(context().chatId || '')) {
+				const release = installHostFacade(window.parent, window, -0.5, ['SillyTavern']);
+				window.addEventListener('pagehide', release, { once: true });
+				window.addEventListener('unload', release, { once: true });
+			}
+		}
+
 		function buildTavernFrameDocument(input) {
 			const html = rewriteTavernStaticMarkup(String(input && (input.content !== undefined ? input.content : input.html) || ""));
 			const sources = tavernFrameStaticSources();
@@ -330,6 +355,8 @@
 			// Vue template or Tailwind utility class) never evaluates the ~860KB vendor runtime.
 			// Opening previews and preparation runtimes keep the full dependency set.
 			const messageRuntime = !input || !input.helperContext || input.openingPreview || tavernFrameUsesHelperRuntime(html);
+			const characterShim = input?.trustedCardMode && input.helperContext?.characterResourceAccess && /\b(?:getCharData|SillyTavern)\b/.test(html)
+				? '<script data-dsh-tavern-frame-card>(' + installTavernFrameCardData.toString() + ')(' + createTavernResourceReader.toString() + ',' + installTavernTrustedHostFacade.toString() + ');<\/script>' : '';
 			// A frame its host sizes (a stage card page fills its sheet) keeps the page's own root height and needs no height:
 			// no content-height reset of the roots and no reporter walking the whole document after every layout-changing
 			// mutation. Reset to content height, a page centred on its root (top: 50% of html) centres on a zero-height root,
@@ -384,7 +411,7 @@
 				// inside a dark DSH theme.
 				+ '<style>@layer dsh-tavern-base,theme,base,components,utilities;html,body,*{scrollbar-width:none!important;scrollbar-gutter:auto!important}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}html[data-dsh-tavern-scroll]{overflow-y:auto!important}html[data-dsh-tavern-scroll] body{overflow-y:visible!important}@layer dsh-tavern-base{:root{color-scheme:' + (input && /^(light|dark)$/.test(input.colorScheme) ? input.colorScheme : 'light dark') + '}html,body{box-sizing:border-box;margin:0;min-height:0;background:transparent;color:CanvasText;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.75}body{padding:0 1px;overflow-wrap:anywhere;white-space:pre-wrap}body>*{white-space:normal}maintext{display:block;white-space:pre-wrap;overflow-wrap:anywhere}.dsh-tavern-plain-text{white-space:pre-wrap;overflow-wrap:anywhere}*,*:before,*:after{box-sizing:border-box}img,video,svg,canvas{max-width:100%;height:auto}pre{max-width:100%;overflow:auto;white-space:pre-wrap}table{max-width:100%;border-collapse:collapse}a{color:LinkText}}</style>' + (preparationRuntime ? preparationRuntime.head : helperDependencies) + ((!sizing || sizing.mode === "content") && !hostSized ? '<style data-dsh-tavern-content-roots>html:root,html:root body{height:auto!important;min-height:0!important}html:root[data-dsh-tavern-viewport-roots],html:root[data-dsh-tavern-viewport-roots] body{height:100%!important}</style>' : '') + tavernStaticAssetShim() + '<script data-dsh-tavern-remote-document>(' + installTavernRemoteDocumentLoader.toString() + ')();<\/script>' + storageShim + forkStorageShim + helperShim + interactiveHelperShim + mvuViewObservationShim + cleanRuntimeReporter + sizingStyle
 				+ (input && input.helperContext && input.helperContext.openingHost ? '<script data-dsh-tavern-session-opening>(' + installSessionOpeningBridge.toString() + ')(' + token + ',' + JSON.stringify(Object.assign({}, input.helperContext.openingHost, { extensionSettings: input.helperContext.extensionSettings || {}, lifecycleRevision: input.helperContext.lifecycleRevision })).replace(/</g, '\\u003c') + ');<\/script>' : '')
-				+ (helperShim ? '<script data-dsh-tavern-frame-chat-context>(' + sources.installHelperContext + ')({window:window,facade:window.SillyTavern,context:window.__dshTavernReadHelperContext});<\/script>' : '')
+				+ (helperShim ? '<script data-dsh-tavern-frame-chat-context>(' + sources.installHelperContext + ')({window:window,facade:window.SillyTavern,context:window.__dshTavernReadHelperContext});<\/script>' : '') + characterShim
 				+ (input && input.helperContext ? '<script data-dsh-tavern-frame-variable-aliases>(' + installTavernFrameVariableAliases.toString() + ')();<\/script>' : '')
 				+ (input && input.helperContext && input.persistent === true && input.preserveInstance !== true ? '<script data-dsh-tavern-status-refresh>(' + installTavernStatusRefresh.toString() + ')(' + token + ');<\/script>' : '')
 				+ (input && input.openingPreview ? '<script data-dsh-tavern-opening-preview>(function(){const install=()=>(' + installOpeningPreviewBridge.toString() + ')(' + token + ',' + JSON.stringify(input.openingPreview).replace(/</g, '\\u003c') + ');if(window.__dshTavernHelperReady)window.__dshTavernHelperReady.then(install);else install();})();<\/script>' : '')

@@ -85,7 +85,8 @@ function contentProjection(value, options, { opening = false, preview = false } 
     displayMode: layers.displayMode,
     displayParts: layers.displayParts,
     presentationHtml: '',
-    presentationOnly: false,
+    presentationOnly: opening && renderedText.trim() !== '' && layers.sessionText.trim() === ''
+      && layers.displayParts.some(part => part.kind === 'html' && str(part.content).trim() !== ''),
     warnings: layers.warnings,
     applied: layers.applied,
     diagnostics: rendered.diagnostics,

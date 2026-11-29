@@ -46,7 +46,7 @@ export async function createInitializationNative(bootPath, { preset, contextWind
     return markTavernSectionsLiteral(assembly)
   })
   ctx.baseUrl = bootUrl.href
-  const requests = [], state = { failMarker: false, failFlush: false }, handles = new Set()
+  const requests = [], state = { failMarker: false, failFlush: false, extensions: {} }, handles = new Set()
   const selection = { provider: 'initialization-fixture', model: 'text' }
   const sessionId = 'opening-session'
   const worldBooks = { bound: async () => ({ view: { entries: [
@@ -95,7 +95,7 @@ export async function createInitializationNative(bootPath, { preset, contextWind
     const snapshots = createPlayCardSnapshots({ worldBooks, planner: createContextPlanner({ prompt: () => '' }), readCard: async () => card, writeChat: write, userPreferenceProfile })
     const timeline = createStoryTimeline({ id: () => randomUUID() })
     const initialization = createConversationInitialization({
-      cards: { read: async () => card, readChat: async () => card, script: async () => undefined, extensions: async () => ({}) },
+      cards: { read: async () => card, readChat: async () => card, script: async () => undefined, extensions: async () => state.extensions },
       chats: { resolve: registry.resolve, publish: registry.publish, write, update: persistence.update, openingSwitchState: registry.resolve },
       snapshots, timeline, userPreferenceProfile, workbenchTaskForChat,
       presets: { fullSnapshot: async () => null }, settings: async () => settings,

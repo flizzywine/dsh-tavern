@@ -33797,6 +33797,31 @@ function installTavernEmbeddedImages(token, pattern) {
 			return tavernFrameUsesTailwindUtilities(source);
 		}
 
+		function installTavernFrameCardData(createResourceReader, installHostFacade) {
+			const context = window.__dshTavernReadHelperContext;
+			const resources = createResourceReader();
+			const facade = window.SillyTavern;
+			function currentCharacter() {
+				const state = context();
+				const character = state.characterResourceAccess ? resources.read(state.characterResourceAccess) : state.character;
+				if (!character) return null;
+				const data = structuredClone(character.data || character);
+				return { ...data, data, avatar: character.avatar || character.path };
+			}
+			window.getCharData = name => !name || name === 'current' || name === context().characterName ? currentCharacter() : null;
+			Object.defineProperties(facade, {
+				characters: { configurable: true, get() { const character = currentCharacter(); return character ? [character] : []; } },
+				characterId: { configurable: true, get() { return context().character ? 0 : undefined; } }
+			});
+			// The visible floor can run before its shared script host has mounted.
+			// The shared host takes over this fallback once its APIs are ready.
+			if (window.parent.SillyTavern?.getCurrentChatId?.() !== String(context().chatId || '')) {
+				const release = installHostFacade(window.parent, window, -0.5, ['SillyTavern']);
+				window.addEventListener('pagehide', release, { once: true });
+				window.addEventListener('unload', release, { once: true });
+			}
+		}
+
 		function buildTavernFrameDocument(input) {
 			const html = rewriteTavernStaticMarkup(String(input && (input.content !== undefined ? input.content : input.html) || ""));
 			const sources = tavernFrameStaticSources();
@@ -33811,6 +33836,8 @@ function installTavernEmbeddedImages(token, pattern) {
 			// Vue template or Tailwind utility class) never evaluates the ~860KB vendor runtime.
 			// Opening previews and preparation runtimes keep the full dependency set.
 			const messageRuntime = !input || !input.helperContext || input.openingPreview || tavernFrameUsesHelperRuntime(html);
+			const characterShim = input?.trustedCardMode && input.helperContext?.characterResourceAccess && /\b(?:getCharData|SillyTavern)\b/.test(html)
+				? '<script data-dsh-tavern-frame-card>(' + installTavernFrameCardData.toString() + ')(' + createTavernResourceReader.toString() + ',' + installTavernTrustedHostFacade.toString() + ');<\/script>' : '';
 			// A frame its host sizes (a stage card page fills its sheet) keeps the page's own root height and needs no height:
 			// no content-height reset of the roots and no reporter walking the whole document after every layout-changing
 			// mutation. Reset to content height, a page centred on its root (top: 50% of html) centres on a zero-height root,
@@ -33865,7 +33892,7 @@ function installTavernEmbeddedImages(token, pattern) {
 				// inside a dark DSH theme.
 				+ '<style>@layer dsh-tavern-base,theme,base,components,utilities;html,body,*{scrollbar-width:none!important;scrollbar-gutter:auto!important}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}html[data-dsh-tavern-scroll]{overflow-y:auto!important}html[data-dsh-tavern-scroll] body{overflow-y:visible!important}@layer dsh-tavern-base{:root{color-scheme:' + (input && /^(light|dark)$/.test(input.colorScheme) ? input.colorScheme : 'light dark') + '}html,body{box-sizing:border-box;margin:0;min-height:0;background:transparent;color:CanvasText;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.75}body{padding:0 1px;overflow-wrap:anywhere;white-space:pre-wrap}body>*{white-space:normal}maintext{display:block;white-space:pre-wrap;overflow-wrap:anywhere}.dsh-tavern-plain-text{white-space:pre-wrap;overflow-wrap:anywhere}*,*:before,*:after{box-sizing:border-box}img,video,svg,canvas{max-width:100%;height:auto}pre{max-width:100%;overflow:auto;white-space:pre-wrap}table{max-width:100%;border-collapse:collapse}a{color:LinkText}}</style>' + (preparationRuntime ? preparationRuntime.head : helperDependencies) + ((!sizing || sizing.mode === "content") && !hostSized ? '<style data-dsh-tavern-content-roots>html:root,html:root body{height:auto!important;min-height:0!important}html:root[data-dsh-tavern-viewport-roots],html:root[data-dsh-tavern-viewport-roots] body{height:100%!important}</style>' : '') + tavernStaticAssetShim() + '<script data-dsh-tavern-remote-document>(' + installTavernRemoteDocumentLoader.toString() + ')();<\/script>' + storageShim + forkStorageShim + helperShim + interactiveHelperShim + mvuViewObservationShim + cleanRuntimeReporter + sizingStyle
 				+ (input && input.helperContext && input.helperContext.openingHost ? '<script data-dsh-tavern-session-opening>(' + installSessionOpeningBridge.toString() + ')(' + token + ',' + JSON.stringify(Object.assign({}, input.helperContext.openingHost, { extensionSettings: input.helperContext.extensionSettings || {}, lifecycleRevision: input.helperContext.lifecycleRevision })).replace(/</g, '\\u003c') + ');<\/script>' : '')
-				+ (helperShim ? '<script data-dsh-tavern-frame-chat-context>(' + sources.installHelperContext + ')({window:window,facade:window.SillyTavern,context:window.__dshTavernReadHelperContext});<\/script>' : '')
+				+ (helperShim ? '<script data-dsh-tavern-frame-chat-context>(' + sources.installHelperContext + ')({window:window,facade:window.SillyTavern,context:window.__dshTavernReadHelperContext});<\/script>' : '') + characterShim
 				+ (input && input.helperContext ? '<script data-dsh-tavern-frame-variable-aliases>(' + installTavernFrameVariableAliases.toString() + ')();<\/script>' : '')
 				+ (input && input.helperContext && input.persistent === true && input.preserveInstance !== true ? '<script data-dsh-tavern-status-refresh>(' + installTavernStatusRefresh.toString() + ')(' + token + ');<\/script>' : '')
 				+ (input && input.openingPreview ? '<script data-dsh-tavern-opening-preview>(function(){const install=()=>(' + installOpeningPreviewBridge.toString() + ')(' + token + ',' + JSON.stringify(input.openingPreview).replace(/</g, '\\u003c') + ');if(window.__dshTavernHelperReady)window.__dshTavernHelperReady.then(install);else install();})();<\/script>' : '')
@@ -38570,7 +38597,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 			}
 			if (afterMessages.length > shared) operations.push({ op: "messages.append", values: clone(afterMessages.slice(shared)) });
 			if (afterMessages.length < beforeMessages.length) operations.push({ op: "messages.truncate", length: afterMessages.length });
-			for (const key of ["turnMessageIds", "chatVariables", "scriptVariables", "globalVariables", "characterVariables", "worldbook", "character", "characterName", "playerName", "regexScripts", "lifecycleRevision"]) {
+			for (const key of ["turnMessageIds", "chatVariables", "scriptVariables", "globalVariables", "characterVariables", "worldbook", "character", "characterResourceAccess", "characterName", "playerName", "regexScripts", "lifecycleRevision"]) {
 				if (same(previous[key], target[key])) continue;
 				operations.push({ op: "value.replace", key: key, value: clone(target[key]) });
 				if (["chatVariables", "scriptVariables", "globalVariables", "characterVariables"].includes(key)) variablesChanged = true;
@@ -50635,6 +50662,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 		// (after the first turn, when the sidebar remounts), and reopening then would cover the tab the
 		// player brought forward, such as the stage.
 		let tavernSettingsTabsShownFor = "";
+		let sidebarStartupHandled = false;
 		// Hosts that open a tab without expanding a collapsed right column still show the panel.
 		function expandTavernRightColumn(ctx) {
 			try {
@@ -51173,7 +51201,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 				finally { setBusy(false); }
 			}
 			async function openManagerSession(item) {
-				try { await openSessionWhenReady(item.sessionId); setHistoryManagerOpen(false); if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar(); }
+				try { await openSavedConversation(item); setHistoryManagerOpen(false); if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar(); }
 				catch (err) { setError(String(err && err.message || err)); }
 			}
             const [updateStatus, setUpdateStatus] = React.useState({ phase: "loading", host: "cli" });
@@ -51366,6 +51394,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 				return function () { active = false; };
 			}, [picking, uiMode]);
 			function openPicker() {
+				sidebarStartupHandled = true;
 				setMenuSession(null);
 				setCardEntry("");
 				setError("");
@@ -51482,6 +51511,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 				} catch (_) { /* 预取是加速，不是切换的前提 */ }
 			}
 			async function openSessionWhenReady(sessionId) {
+				sidebarStartupHandled = true;
 				prefetchStoryOnSwitch(sessionId);
 				await sessionListRecoveryRef.current.open(sessionId);
 				// 切过来就立刻把这一局的视图读出来。不这么做的话，按钮先拿着切换前那份
@@ -51497,6 +51527,13 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 					.then(function () { return refresh(["sessions"]); })
 					.catch(function (error) { setError("更新最近打开顺序失败：" + String(error && error.message || error)); });
 				setError("");
+			}
+			async function openSavedConversation(item) {
+				await openSessionWhenReady(item.sessionId);
+				if (summaries[item.sessionId]?.blank || (isPlayMode(item.mode) && (item.preview?.messageCount ?? 0) === 0)) {
+					await call("ensureOpening", { sessionId: item.sessionId });
+					liveTavernView.invalidate(item.sessionId);
+				}
 			}
 			// clearMain() leaves no Session for the host's blank-session entries
 			// (including better-sidebar's bottom-panel toggle) to mount into.
@@ -51938,18 +51975,16 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 			// 页面一打开常常落在 DSH 刚新建的空会话上：那里没有存档，getSession 只会
 			// 回 {view:null, emptyReason:'no-session'}，按钮也就无从谈起「重新生成正文」。
 			// 只在首屏、且不在新建/待打开流程里时，直接打开最近游玩的那一局。
-			const bootstrapRedirected = React.useRef(false);
 			React.useEffect(function () {
-				if (bootstrapRedirected.current) return;
+				if (sidebarStartupHandled) return;
 				if (!unarchivedHistory.length || !current) return;
 				if (busy || picking || pendingOpen) return;
-				if (history.some(function (item) { return item.sessionId === current; })) { bootstrapRedirected.current = true; return; }
+				if (history.some(function (item) { return item.sessionId === current; })) { sidebarStartupHandled = true; return; }
 				const fallback = unarchivedHistory.reduce(function (best, item) {
 					if (groupOfMode(item.mode) !== "play" || item.requestMode === "sillytavern") return best;
 					return !best || tavernHistoryActivity(item, summaries) > tavernHistoryActivity(best, summaries) ? item : best;
 				}, null);
 				if (!fallback) return;
-				bootstrapRedirected.current = true;
 				openSessionWhenReady(fallback.sessionId).catch(function (err) { setError("打开上一局失败：" + String(err && err.message || err)); });
 			}, [history, unarchivedHistory, current, busy, picking, pendingOpen]);
 
@@ -52166,8 +52201,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 						if (archived) { setMenuSession(menuOpen ? null : item.sessionId); return; }
 						setMenuSession(null);
 						try {
-							if (summary && summary.blank) await call("ensureOpening", { sessionId: item.sessionId });
-							await openSessionWhenReady(item.sessionId);
+							await openSavedConversation(item);
 							if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar();
 						} catch (err) { setError(String(err && err.message || err)); }
 					} },

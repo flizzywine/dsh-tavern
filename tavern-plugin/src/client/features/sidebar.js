@@ -6,6 +6,7 @@
 		// (after the first turn, when the sidebar remounts), and reopening then would cover the tab the
 		// player brought forward, such as the stage.
 		let tavernSettingsTabsShownFor = "";
+		let sidebarStartupHandled = false;
 		// Hosts that open a tab without expanding a collapsed right column still show the panel.
 		function expandTavernRightColumn(ctx) {
 			try {
@@ -544,7 +545,7 @@
 				finally { setBusy(false); }
 			}
 			async function openManagerSession(item) {
-				try { await openSessionWhenReady(item.sessionId); setHistoryManagerOpen(false); if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar(); }
+				try { await openSavedConversation(item); setHistoryManagerOpen(false); if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar(); }
 				catch (err) { setError(String(err && err.message || err)); }
 			}
             const [updateStatus, setUpdateStatus] = React.useState({ phase: "loading", host: "cli" });
@@ -737,6 +738,7 @@
 				return function () { active = false; };
 			}, [picking, uiMode]);
 			function openPicker() {
+				sidebarStartupHandled = true;
 				setMenuSession(null);
 				setCardEntry("");
 				setError("");
@@ -853,6 +855,7 @@
 				} catch (_) { /* 预取是加速，不是切换的前提 */ }
 			}
 			async function openSessionWhenReady(sessionId) {
+				sidebarStartupHandled = true;
 				prefetchStoryOnSwitch(sessionId);
 				await sessionListRecoveryRef.current.open(sessionId);
 				// 切过来就立刻把这一局的视图读出来。不这么做的话，按钮先拿着切换前那份
@@ -868,6 +871,13 @@
 					.then(function () { return refresh(["sessions"]); })
 					.catch(function (error) { setError("更新最近打开顺序失败：" + String(error && error.message || error)); });
 				setError("");
+			}
+			async function openSavedConversation(item) {
+				await openSessionWhenReady(item.sessionId);
+				if (summaries[item.sessionId]?.blank || (isPlayMode(item.mode) && (item.preview?.messageCount ?? 0) === 0)) {
+					await call("ensureOpening", { sessionId: item.sessionId });
+					liveTavernView.invalidate(item.sessionId);
+				}
 			}
 			// clearMain() leaves no Session for the host's blank-session entries
 			// (including better-sidebar's bottom-panel toggle) to mount into.
@@ -1309,18 +1319,16 @@
 			// 页面一打开常常落在 DSH 刚新建的空会话上：那里没有存档，getSession 只会
 			// 回 {view:null, emptyReason:'no-session'}，按钮也就无从谈起「重新生成正文」。
 			// 只在首屏、且不在新建/待打开流程里时，直接打开最近游玩的那一局。
-			const bootstrapRedirected = React.useRef(false);
 			React.useEffect(function () {
-				if (bootstrapRedirected.current) return;
+				if (sidebarStartupHandled) return;
 				if (!unarchivedHistory.length || !current) return;
 				if (busy || picking || pendingOpen) return;
-				if (history.some(function (item) { return item.sessionId === current; })) { bootstrapRedirected.current = true; return; }
+				if (history.some(function (item) { return item.sessionId === current; })) { sidebarStartupHandled = true; return; }
 				const fallback = unarchivedHistory.reduce(function (best, item) {
 					if (groupOfMode(item.mode) !== "play" || item.requestMode === "sillytavern") return best;
 					return !best || tavernHistoryActivity(item, summaries) > tavernHistoryActivity(best, summaries) ? item : best;
 				}, null);
 				if (!fallback) return;
-				bootstrapRedirected.current = true;
 				openSessionWhenReady(fallback.sessionId).catch(function (err) { setError("打开上一局失败：" + String(err && err.message || err)); });
 			}, [history, unarchivedHistory, current, busy, picking, pendingOpen]);
 
@@ -1537,8 +1545,7 @@
 						if (archived) { setMenuSession(menuOpen ? null : item.sessionId); return; }
 						setMenuSession(null);
 						try {
-							if (summary && summary.blank) await call("ensureOpening", { sessionId: item.sessionId });
-							await openSessionWhenReady(item.sessionId);
+							await openSavedConversation(item);
 							if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar();
 						} catch (err) { setError(String(err && err.message || err)); }
 					} },

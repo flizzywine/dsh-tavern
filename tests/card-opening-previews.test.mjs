@@ -201,3 +201,30 @@ test('an opaque card frame displays embedded images through the parent page', { 
   assert.match(await frame.locator('div[style*="background-image"]').evaluate(node => node.style.backgroundImage), /blob:null\//)
   assert.equal(parentReads, 1)
 })
+
+test('a trusted opening can read its card before the shared Helper frame starts', { timeout: 15000 }, async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.route('**/*', route => {
+    const request = route.request()
+    if (request.isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    if (new URL(request.url()).pathname === '/api/dsh-tavern/session-resource') {
+      return route.fulfill({ json: { kind: 'card', revision: 1, value: { name: 'Fixture', extensions: { openingArt: 'Card artwork' } } } })
+    }
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('http://tavern.test/')
+  await page.addScriptTag({ content: await browserReactScript() })
+  await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?modules.react:{});}};` })
+  await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8') })
+  await page.evaluate(() => {
+    const helperContext = { chatId: 'chat', messages: [], characterName: 'Fixture', character: { name: 'Fixture' },
+      characterResourceAccess: { kind: 'card', revision: 1, token: 'fixture' } }
+    const content = '<p id="artwork"></p><script>const context = parent.SillyTavern.getContext(); const owner = context.characters[context.characterId]; document.querySelector("#artwork").textContent = owner.data.extensions.openingArt;</script>'
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(
+      modules.react.createElement(client.TavernMessageFrame, { content, helperContext, trustedCardMode: true, turn: 1 })
+    )
+  })
+  await page.frameLocator('iframe.dsh-tavern-message-frame').getByText('Card artwork', { exact: true }).waitFor({ timeout: 5000 })
+})

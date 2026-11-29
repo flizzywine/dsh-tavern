@@ -39,11 +39,16 @@ export function selectSessionOpening({ chat, card, swipeId, message, expectedOpe
   return { id: descriptor.openingIds[swipeId], text: descriptor.swipes[swipeId], current: descriptor.selectedIndex === swipeId }
 }
 
-export function assertOpeningIdle({ session, agent }) {
-  if (agent?.phase?.kind === 'running' || sessionEvents(session).some(event =>
+export function openingIsIdle({ session, agent }, chatId) {
+  const openingId = nativeOpeningMessageId(chatId)
+  return agent?.phase?.kind !== 'running' && !sessionEvents(session).some(event =>
     isNewTurnInput(event) ||
     (event.type === 'user/message' && event.data?.source?.kind === 'human' && event.surfaceOp === 'append') ||
-    (event.type === 'assistant/message' && event.data?.turn > 1 && event.surfaceOp === 'append'))) {
+    (event.type === 'assistant/message' && event.data?.turn > 1 && event.surfaceOp === 'append' && event.data?.message?.id !== openingId))
+}
+
+function assertOpeningIdle(target, chatId) {
+  if (!openingIsIdle(target, chatId)) {
     throw new Error('首轮已开始，请新开游戏切换开场')
   }
 }
@@ -205,7 +210,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     const original = await chats.resolve(sessionId)
     if (!original) throw new Error('找不到游玩对话')
     const target = await native.wait(sessionId)
-    assertOpeningIdle(target)
+    assertOpeningIdle(target, original.id)
     const chat = await recover(original, target)
     const card = await cards.readChat(chat)
     const selection = selectSessionOpening({ ...input, chat, card })
@@ -218,7 +223,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     ])
     if (extensions?.openingSetup) throw new Error('此卡的开局表单需要在开局时选择')
     const saved = await persist(chat, target, 'opening.switch', current => {
-      assertOpeningIdle(target)
+      assertOpeningIdle(target, current.id)
       if ((Number(current.tavernHelperLifecycleRevision) || 0) !== lifecycle) throw new Error('开局状态已变化，请重新选择')
       selectSessionOpening({ ...input, chat: current, card })
       const nativeGreeting = findSessionOpening(target.session, current)
@@ -245,10 +250,17 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
         current.mvu = { ...current.mvu, diagnostics: [], openingInitialization: { version: 2, status: 'pending' } }
       }
       current.messages = [greeting]
-      current.openingText = projection.sessionText || '\u3000'
+      const leavingChooser = current.openingText === '\u3000' && row.displayMode === 'html' && String(row.text || '').trim() === ''
+      current.openingText = projection.presentationOnly ? '\u3000' : (projection.sessionText || '\u3000')
       current.macroState = projection.macroState
       current.presentationWarnings = projection.warnings
-      current.variables = {}
+      if (!leavingChooser) current.variables = {}
+      else if (current.mvu?.enabled && current.variables) {
+        // The chooser may have saved the player's settings just before switching.
+        // The new floor still initializes its own MVU state.
+        delete current.variables.stat_data
+        delete current.variables.schema
+      }
       delete current.tavernPluginMetadata
       delete current.tavernScriptPrompts
       if (script) {

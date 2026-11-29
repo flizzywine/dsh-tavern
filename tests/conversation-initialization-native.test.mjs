@@ -21,6 +21,40 @@ import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
 
+for (const recover of [false, true]) test(recover ? 'an old empty save recovers its opening chooser before selecting a scene' : 'a display-only greeting starts with an opening chooser and can select a scene', native, async t => {
+  const marker = '<ScenePicker/>'
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
+    cardOverrides: { first_mes: marker, alternate_greetings: ['The story begins.'] }
+  })
+  t.after(() => h.dispose())
+  const promptRule = { findRegex: marker, replaceString: '', placement: [2], promptOnly: true }
+  const displayRule = { findRegex: marker, replaceString: '<button>Choose a scene</button>', placement: [2], markdownOnly: true }
+  h.state.extensions = { regexScripts: recover ? [promptRule] : [promptRule, displayRule] }
+  let initialization = h.open()
+  const before = await initialization.start(h.input)
+  if (recover) assert.equal(before.messages.length, 0)
+  h.state.extensions.regexScripts = [promptRule, displayRule]
+  await h.restoreDetached()
+  initialization = h.open()
+  const restored = await initialization.ensureOpening(before.sessionId)
+  assert.equal(restored.id, before.id)
+  assert.equal(restored.messages.length, 1)
+  assert.equal(restored.messages[0].sourceText, marker)
+  assert.equal(restored.messages[0].text, '')
+  assert.match(restored.messages[0].displayText, /Choose a scene/)
+  await initialization.ensureOpening(before.sessionId)
+  const anchors = sessionEvents(h.target.session).filter(e => e.type === 'assistant/message' && e.data?.message?.source?.model === 'character-card')
+  assert.equal(anchors.length, 1)
+  assert.equal(anchors[0].data.message.content[0].text.trim(), '')
+  await h.persistence.update(before.id, chat => ({ ...chat, variables: { chosenMode: 'quiet' } }), { source: 'test.chooser-settings' })
+  await initialization.switchOpening(before.sessionId, { swipeId: 1, expectedLifecycleRevision: 0 })
+  await h.restoreDetached()
+  const selected = await h.open().ensureOpening(before.sessionId)
+  assert.equal(selected.messages[0].text, 'The story begins.')
+  assert.equal(selected.messages[0].openingChoiceId, 'alternate:0')
+  assert.deepEqual(selected.variables, { chosenMode: 'quiet' })
+})
+
 test('the native clock cannot append a timestamp during play', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
   t.after(() => h.dispose())
