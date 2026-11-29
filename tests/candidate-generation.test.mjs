@@ -165,6 +165,8 @@ test('generating candidates after binding a script switches the same conversatio
   assert.equal(run.plannerCalls[1].task, prompt('candidate-script'))
   assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
   assert.ok(run.modelRequests[1].tools.some(tool => tool.name === 'tavern_read_script'))
+  assert.match(run.modelRequests[1].requestText, /【接下来的剧本 · 共 \d+ 段】\n第 1 段\n旅店相遇。/)
+  assert.doesNotMatch(run.modelRequests[1].requestText, /revision|latest story turn|candidate_submit_choices|<script_window>|chunk-00001|character-design/)
   assert.equal(run.chat().mode, 'script')
   assert.deepEqual(run.chat().messages, before)
   assert.ok(run.chat().candidates.script)
@@ -288,10 +290,13 @@ test('单次输出无效时不覆盖旧候选，也不改变剧本游标', async
   const oldCandidates = { messageId: 'old', choices: [{ type: 'action', text: '保留这一份旧的有效候选内容' }], generatedAt: 1 }
   const stageThenFail = async function (options) {
     const read = args => options.onToolCall({ name: 'tavern_read_script', arguments: args })
-    assert.equal(await read({ position: 2 }), '下面是《银铃》第 2 块的原文。全本共 3 块。\n\n<script_excerpt>\n雨夜追踪。\n</script_excerpt>')
-    assert.match(await read({ query: '钟楼' }), /^在《银铃》中找到了「钟楼」。下面是第 3 块的原文。/)
-    assert.equal(await read({ query: '门铃' }), '在《银铃》中没有找到「门铃」。')
-    assert.equal(await read({ position: 4 }), '《银铃》到第 3 块就结束了。')
+    assert.equal(await read({ position: 2 }), '第 2 段\n雨夜追踪。')
+    assert.match(await read({ query: '钟楼' }), /^第 3 段\n[^\n]*钟楼/)
+    assert.equal(await read({ query: '门铃' }), '剧本里没有「门铃」。')
+    assert.equal(await read({ position: 4 }), '剧本到这里结束。')
+    const point = position => options.onToolCall({ name: 'tavern_point_script', arguments: { position } })
+    assert.equal(await point(3), '从第 3 段接着演。')
+    assert.equal(await point(2), '仍从第 3 段接着演。')
     return invalid
   }
   const run = harness({ mode: 'script', outputs: [stageThenFail], initialCandidates: oldCandidates })

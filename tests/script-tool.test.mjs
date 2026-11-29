@@ -4,7 +4,7 @@ import test from 'node:test'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
 import { registerScriptTool } from '../tavern-plugin/lib/tools/script.js'
 
-test('reading a script presents numbered excerpts as prose while keeping structured output', async () => {
+test('reading during play returns the numbered script passages and keeps structured output', async () => {
   const script = { title: '夜雨', chunks: ['门口无人。', '雨落下来。\n\n她关了窗。', '灯亮了。']
     .map((text, order) => ({ id: 'chunk-' + order, order, text })) }
   const continuity = createScriptContinuity()
@@ -18,12 +18,13 @@ test('reading a script presents numbered excerpts as prose while keeping structu
   }
 
   const single = await read({ limit: 1 })
-  assert.equal(single.text, '下面是《夜雨》第 2 块的原文。全本共 3 块。\n\n<script_excerpt>\n雨落下来。\n\n她关了窗。\n</script_excerpt>')
+  assert.equal(single.text, '第 2 段\n雨落下来。\n\n她关了窗。')
   assert.equal(single.result.chunks[0].id, 'chunk-1')
   assert.equal((await read({ offset: 2, limit: 2 })).text,
-    '下面是《夜雨》第 2 至第 3 块的原文。全本共 3 块。\n\n第 2 块\n<script_excerpt>\n雨落下来。\n\n她关了窗。\n</script_excerpt>\n\n第 3 块\n<script_excerpt>\n灯亮了。\n</script_excerpt>')
-  assert.match((await read({ query: '灯' })).text, /^在《夜雨》中找到了「灯」。下面是第 2 至第 3 块的原文。/)
-  assert.equal((await read({ query: '门铃' })).text, '在《夜雨》第 1 至第 3 块中没有找到「门铃」。')
+    '第 2 段\n雨落下来。\n\n她关了窗。\n\n第 3 段\n灯亮了。')
+  assert.match((await read({ query: '灯' })).text, /第 3 段\n灯亮了。$/)
+  assert.equal((await read({ query: '门铃' })).text, '附近剧本里没有「门铃」。')
   chat.mode = 'card'
+  assert.match((await read({ offset: 2, limit: 1 })).text, /^下面是《夜雨》第 2 块的原文。全本共 3 块。/)
   assert.equal((await read({ query: '门铃' })).text, '在《夜雨》中没有找到「门铃」。')
 })

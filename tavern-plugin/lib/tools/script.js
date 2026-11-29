@@ -1,6 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { preserveRuntimeSource, projectAgentContent } from '../domain/runtime-content-projection.js'
-import { scriptExcerptText, scriptSearchMissText } from '../domain/script-read-text.js'
+import { scriptExcerptText, scriptPassagesText, scriptSearchMissText } from '../domain/script-read-text.js'
 
 export function registerScriptTool({
   chatForSession,
@@ -34,17 +34,17 @@ export function registerScriptTool({
   }
   tools.register(defineTool({
     name: 'tavern_read_script',
-    description: '按需读取已绑定剧本。剧本游玩中优先读取当前游标附近；卡片设定中可检索整本剧本。',
+    description: '按段号或关键词读剧本。',
     parameters: {
-      path: { type: 'string', description: '卡片工作台中可指定剧本相对路径；游玩模式省略并读取当前人物卡绑定剧本' },
-      query: { type: 'string', description: '可选关键词；剧本游玩只检索当前游标前后 10 块' },
-      offset: { type: 'integer', description: '可选的 1 起始块号' },
-      limit: { type: 'integer', description: '连续读取块数；游玩最多 21，卡片设定最多 6' }
+      path: { type: 'string', description: '工作台可指定剧本相对路径' },
+      query: { type: 'string', description: '关键词，游玩时查当前段前后 10 段' },
+      offset: { type: 'integer', description: '从第几段开始' },
+      limit: { type: 'integer', description: '连续读几段，游玩最多 21 段，工作台最多 6 段' }
     },
     output: {
       schema: scriptOutput,
-      render: (args, value) => [{ type: 'text', text: value.found
-        ? scriptExcerptText({ ...value, query: str(args?.query).trim() }) : value.message }]
+      render: (args, value) => [{ type: 'text', text: !value.found ? value.message
+        : value.cursor ? scriptPassagesText(value.chunks) : scriptExcerptText({ ...value, query: str(args?.query).trim() }) }]
     },
     isConcurrencySafe: function () { return true },
     async execute(args, exec) {
@@ -67,7 +67,8 @@ export function registerScriptTool({
         return {
           found: false,
           message: windowResult.notFound === true
-            ? scriptSearchMissText({ title: windowResult.title, query: str(args.query).trim(), from: windowResult.windowFrom, to: windowResult.windowTo })
+            ? mode === 'script' ? `附近剧本里没有「${str(args.query).trim()}」。`
+              : scriptSearchMissText({ title: windowResult.title, query: str(args.query).trim() })
             : '这份剧本没有可读的正文。',
           title: str(windowResult.title), totalChunks: Number(windowResult.total) || 0,
           from: 0, to: 0, cursor: Number(windowResult.cursor) || 0, chunks: []

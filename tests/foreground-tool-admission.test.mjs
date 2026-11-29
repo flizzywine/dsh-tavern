@@ -3,7 +3,9 @@ import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { USE_SKILL_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
-import { filterPlayMessages } from '../tavern-plugin/lib/domain/play-request-policy.js'
+import { filterPlayMessages, installPlayContextPolicy } from '../tavern-plugin/lib/domain/play-request-policy.js'
+import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
+import { registerScriptTool } from '../tavern-plugin/lib/tools/script.js'
 import { installTavernPlaySkillScope } from '../tavern-plugin/lib/domain/tavern-skill-provider.js'
 import { registerModelStreamHooks } from '../tavern-plugin/lib/hooks/model-stream.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
@@ -42,6 +44,74 @@ test('play context removes unapproved saved Skill calls and their results withou
   const projected = filterPlayMessages(messages, undefined, { skills })
   assert.deepEqual(projected, [story, manual, { ...assistant, source: { kind: 'model' }, content: [assistant.content[0], assistant.content[2]] }, result('allowed')])
   assert.equal(assistant.content.length, 3)
+})
+
+test('historical script reads retain verbatim excerpts in prose alongside unrelated tool results', () => {
+  const text = text => ({ type: 'text', text })
+  const call = (name, id) => ({ type: 'tool-call', id, name, arguments: '{}' })
+  const scriptCall = call('tavern_read_script', 'script')
+  const otherCall = call('query_lorebook', 'world')
+  const assistant = { role: 'assistant', source: { kind: 'model', replayState: {} },
+    content: [{ type: 'reasoning', text: '查看参数'}, scriptCall, otherCall] }
+  const legacy = { role: 'user', content: [{ type: 'tool-result', toolCallId: 'script', content: [text(
+    '下面是《夜雨》第 2 至第 3 块的原文。全本共 3 块。\n\n第 2 块\n<script_excerpt>\n雨落下来。\n\n她关了窗。\n</script_excerpt>\n\n第 3 块\n<script_excerpt>\n灯亮了。\n</script_excerpt>')]}] }
+  const world = { role: 'tool', toolCallId: 'world', content: [text('旅店规矩')] }
+  const guide = { name: 'guide', text: '慢些写。' }
+  const scriptSection = text => ({ name: 'script', text, source: { stage: 'context-plan', sectionKind: 'script' } })
+  const previous = scriptSection('<script_reference>\nScript reference for this turn · chunk 1\n桥头无人。\n</script_reference>')
+  const previousRules = scriptSection('<script_story>\nScript mode is on.\n</script_story>')
+  const frame = { role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame', sections: [guide, previous, previousRules] },
+    content: [text([guide, previous, previousRules].map(section => section.text).join('\n\n'))] }
+  const body = { role: 'assistant', content: [text('她放下伞。')] }
+  const input = { role: 'user', source: { kind: 'human' }, content: [text('进屋')] }
+  const activeCall = { role: 'assistant', content: [call('tavern_read_script', 'active')] }
+  const activeResult = { role: 'tool', toolCallId: 'active', content: [text('第 4 段\n门闩响了。')] }
+  const current = { ...frame, source: { ...frame.source, sections: [scriptSection('以创作指引为先。'), scriptSection('【本轮剧本第 3 段】\n灯亮了。')] },
+    content: [text('以创作指引为先。\n\n【本轮剧本第 3 段】\n灯亮了。')] }
+  const history = [frame, assistant, legacy, world, body, input, current, activeCall, activeResult]
+  const projected = filterPlayMessages(history)
+  const projectedFrame = { ...frame, source: { ...frame.source, sections: [guide, scriptSection('【剧本第 1 段】\n桥头无人。')] },
+    content: [text('慢些写。\n\n【剧本第 1 段】\n桥头无人。')] }
+  assert.deepEqual(projected, [projectedFrame, { ...assistant, source: { kind: 'model' }, content: [otherCall] }, world,
+    { id: 'script:script', role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'script-reading' },
+      content: [text('【剧本参考】\n第 2 段\n雨落下来。\n\n她关了窗。\n\n第 3 段\n灯亮了。')] }, body, input, current, activeCall, activeResult])
+  assert.equal(filterPlayMessages(projected), projected)
+  assert.equal(assistant.content[1], scriptCall)
+})
+
+test('the native writing request keeps live script reads paired and replays only their text next turn', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+  const requests = []
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false,
+    modelStream: async function * (input) {
+      requests.push(input.messages)
+      const block = requests.length === 1
+        ? { type: 'tool-call', id: 'reading', name: 'tavern_read_script', arguments: '{"offset":2}' }
+        : { type: 'text', text: '她听见了风。' }
+      yield { type: 'block-start', index: 0, blockType: block.type }
+      yield { type: 'block-end', index: 0, block }
+      yield { type: 'finish', reason: { kind: block.type === 'tool-call' ? 'tool-calls' : 'stop' } }
+    }
+  })
+  t.after(() => h.dispose())
+  await useNativeTools(h.target.agent.ctx)
+  const scriptContinuity = createScriptContinuity()
+  const script = { title: '夜雨', chunks: [{ id: 'one', order: 0, text: '天已黑。' }, { id: 'two', order: 1, text: '风从门缝漏进来。' }] }
+  const state = { mode: 'script', cardPath: 'cards/test.json', scriptState: scriptContinuity.start(script, 0) }
+  registerScriptTool({ chatForSession: async () => state, readScript: async () => script, scriptContinuity,
+    str: value => String(value ?? ''), tools: h.ctx.tools })
+  installPlayContextPolicy(h.ctx, { stateFor: async () => state })
+  for (const text of ['等风', '关门']) {
+    h.target.agent.followup({ id: crypto.randomUUID(), role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] })
+    await h.target.agent.whenIdle()
+  }
+  assert.equal(requests.length, 3)
+  const live = requests[1].find(message => message.role === 'tool')
+  assert.equal(live.toolCallId, 'reading')
+  assert.deepEqual(live.content, [{ type: 'text', text: '第 2 段\n风从门缝漏进来。' }])
+  const next = requests[2]
+  assert.ok(!next.some(message => message.role === 'tool' || message.content.some(block => block.type === 'tool-call')))
+  assert.equal(next.find(message => message.source?.form === 'script-reading').content[0].text, '【剧本参考】\n第 2 段\n风从门缝漏进来。')
+  assert.ok(h.target.session.deriveMessages().some(message => message.role === 'tool' && message.toolCallId === 'reading'))
 })
 
 test('native host adapter receives only the approved foreground tools', { skip: !process.env.DSH_BOOT_MODULE }, async t => {

@@ -1,5 +1,5 @@
 // Common background request assembly. Keep this production seam independent of DSH.
-import { promptSection } from './prompt-section.js'
+import { promptSection, promptSectionBody } from './prompt-section.js'
 import { prependSystemInstruction } from './system-append.js'
 import { managedPromptText } from './mod-system-prompt-adapter.js'
 import { liveContextUpdate } from './card-system-prompt.js'
@@ -45,6 +45,15 @@ function messageText(message) {
 }
 
 export function backgroundPrompt(messages, turnContext, task, taskProtocol, input = {}) {
+  const candidate = task === 'candidate' ? input.candidateRequest : undefined
+  if (candidate?.scriptMode) {
+    const recentStory = (messages || []).map(messageText).filter(Boolean).join('\n\n')
+    return [str(turnContext).trim(), recentStory && '【最近的正文】\n' + recentStory,
+      taskProtocol, candidate.text,
+      str(input.postHistoryText).trim() && '【人物卡补充】\n' + input.postHistoryText.trim(),
+      candidate.guideText && '【本轮创作指引】\n' + promptSectionBody('user_guide', candidate.guideText).replace(/^High priority:\n/, ''),
+      candidate.guidance && '【这次重写的提示】\n' + candidate.guidance].filter(Boolean).join('\n\n')
+  }
   const sections = []
   const sharedDirector = task === 'stage-director' && input.contextPolicy === 'shared-background'
   if (sharedDirector && str(input.systemPromptText).trim()) {
@@ -62,7 +71,6 @@ export function backgroundPrompt(messages, turnContext, task, taskProtocol, inpu
   sections.push(promptSection('recent_task', PROMPT_PROSE.p017 + taskName + '\n' + recent))
   const protocol = str(taskProtocol).trim()
   if (protocol !== '') sections.push(promptSection('task_requirements', (task === 'stage-director' ? PROMPT_PROSE.p018 : PROMPT_PROSE.p019) + protocol))
-  const candidate = task === 'candidate' ? input.candidateRequest : undefined
   if (candidate) sections.push(promptSection('candidate_request', candidate.text))
   if ((task === 'candidate' || sharedDirector) && str(input.postHistoryText).trim()) {
     sections.push(promptSection('post_history', PROMPT_PROSE.p020 + str(input.postHistoryText).trim()))

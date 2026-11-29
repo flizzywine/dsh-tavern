@@ -3,6 +3,7 @@ import { normalizeDisabledForegroundTools, QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL }
 import { isSystemPromptSource, sourceProducerName } from './message-source.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
 import { hasPlaySkillContext, projectPlaySkillMessages } from './play-skill-context.js'
+import { projectScriptRequestContext } from './script-request-context.js'
 import reminders from './system-reminders.cjs'
 
 export const isPlayMode = mode => mode === 'story' || mode === 'script'
@@ -62,7 +63,8 @@ function playMessage(message, systemSections, writingPreparationActive) {
 
 export function filterPlayMessages(messages, systemSections, { skills, skillToolEnabled = false, writingPreparationActive = false } = {}) {
   if (!Array.isArray(messages)) return messages
-  const projected = skills ? projectPlaySkillMessages(messages, skills, skillToolEnabled) : messages
+  const history = projectScriptRequestContext(messages)
+  const projected = skills ? projectPlaySkillMessages(history, skills, skillToolEnabled) : history
   const allowed = projected.map(message => playMessage(message, systemSections, writingPreparationActive))
   return allowed.every((message, index) => message === projected[index]) ? projected : allowed.filter(Boolean)
 }

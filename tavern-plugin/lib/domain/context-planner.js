@@ -3,19 +3,16 @@ import { postureForContext } from './posture-context.js'
 import { projectAgentContent } from './runtime-content-projection.js'
 import { cardSystemPromptText } from './card-system-prompt.js'
 import { variableUpdateText } from './variable-update.js'
+import { scriptPassagesText } from './script-read-text.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
   p002: "High priority:\n",
   p003: "Main characters' current state (settled every turn; stay consistent with it):\n",
   p006: "{{user}} is the player.",
-  p011: " · chunk ",
-  p013: "Script reference for this turn",
   p014: "Script reference for staging (unplayed content is not a story fact)",
-  p015: "Script reference for choices",
   p016: " · cursor ",
   p017: "The script has ended. Stage only from the finished story text.",
-  p018: "The script has ended. Wrap up naturally from the recent story, or offer a choice opening a new scene.",
   p020: "Material for this turn: chunks ",
   p021: " of ",
   p022: "\n"
@@ -156,9 +153,9 @@ export function createContextPlanner(options = {}) {
       const systemPromptText = projectText(input.card.system_prompt)
       if (input.scriptReference !== null && input.scriptReference !== undefined && str(input.scriptReference.text) !== '') {
         const order = Number(input.scriptReference.order)
-        const position = Number.isInteger(order) && order >= 0 ? PROMPT_PROSE.p011 + (order + 1) : ''
-        sections.push({ kind: 'script', required: true, text: promptSection('script_reference', PROMPT_PROSE.p013 + position + '\n' + projectText(input.scriptReference.text)) })
+        const position = Number.isInteger(order) && order >= 0 ? `第 ${order + 1} 段` : ''
         sections.push({ kind: 'script', required: true, text: prompt('script-story') })
+        sections.push({ kind: 'script', required: true, text: `【本轮剧本${position}】\n${projectText(input.scriptReference.text)}` })
       }
       if (input.variableUpdate) sections.push({ kind: 'variable-update', required: true, text: variableUpdateText(input.variableUpdate) })
       const result = resultOf(sections, warnings, [{ kind: 'stable-card-details', reason: '人物卡基本信息、系统提示和常驻世界书已固定在游戏会话稳定前缀；系统提示变化时另行追加' }])
@@ -191,16 +188,20 @@ export function createContextPlanner(options = {}) {
       }
       if (input.scriptWindow !== null && input.scriptWindow !== undefined) {
         const window = input.scriptWindow
-        dynamicSections.push({
-          kind: 'script', required: true,
-          text: promptSection('script_window', (director ? PROMPT_PROSE.p014 : PROMPT_PROSE.p015) + PROMPT_PROSE.p016 + Math.min(window.cursor + 1, window.total) + ' / ' + window.total + '\n' + (window.ended
-            ? (director ? PROMPT_PROSE.p017 : PROMPT_PROSE.p018)
-            : window.chunks.map(function (chunk) { return '[' + chunk.id + ']\n' + projectText(chunk.text) }).join('\n\n')))
-        })
-        if (!director && !window.ended && window.chunks.length) {
-          const text = dynamicSections.at(-1).text
-          candidateScriptWindow = { text, heading: text.split('\n').slice(0, 2).join('\n'), positions: window.chunks.map((_, index) => window.cursor + index + 1) }
+        let text
+        if (director) {
+          const position = Math.min(window.cursor + 1, window.total) + ' / ' + window.total
+          text = promptSection('script_window', PROMPT_PROSE.p014 + PROMPT_PROSE.p016 + position + '\n' + (window.ended ? PROMPT_PROSE.p017
+            : window.chunks.map(chunk => '[' + chunk.id + ']\n' + projectText(chunk.text)).join('\n\n')))
+        } else if (window.ended) {
+          text = '剧本已结束，顺着正文收尾或开启新的一幕。'
+        } else {
+          const heading = `【接下来的剧本 · 共 ${window.total} 段】`
+          const passages = window.chunks.map((chunk, index) => ({ number: window.cursor + index + 1, text: projectText(chunk.text) }))
+          text = heading + '\n' + scriptPassagesText(passages)
+          candidateScriptWindow = { text, heading, positions: passages.map(passage => passage.number) }
         }
+        dynamicSections.push({ kind: 'script', required: true, text })
       }
       const systemPromptText = projectText(input.card.system_prompt)
       if (systemPromptText.trim()) stableSections.push({ kind: 'card-system-prompt', required: true, text: cardSystemPromptText(systemPromptText) })

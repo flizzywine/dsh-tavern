@@ -121,8 +121,8 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   const currentText = request => request.messages.filter(m => m.role === 'user').at(-1).content.map(b => b.text || '').join('')
   const normalized = request => request.messages.filter(m => m.content?.length).map(({role,content}) => ({role,content}))
   // Exercise script-window references through the same native append pipeline.
-  const heading = '【剧本候选参考 · 游标 1 / 3】'
-  const scriptText = heading + '\n[chunk-1]\n' + 'script-body-'.repeat(2000)
+  const heading = '【接下来的剧本 · 共 3 段】'
+  const scriptText = heading + '\n第 1 段\n' + 'script-body-'.repeat(2000)
   const candidateInput = { sessionId: 'parent', task: 'candidate', persistent: true, selection,
     persistentSessionId: first.traceSessionId, messages: [], tools: [SCRIPT_READ_TOOL],
     turnContext: '当前指导\n\n' + scriptText,
@@ -137,7 +137,8 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   const scriptFirst = requests.at(-3), scriptSecond = requests.at(-2), scriptThird = requests.at(-1)
   assert.match(currentText(scriptFirst), /script-body-/)
   assert.doesNotMatch(currentText(scriptSecond), /script-body-/)
-  assert.match(currentText(scriptSecond), /tavern_read_script/)
+  assert.match(currentText(scriptSecond), /沿用上次给出的第 1 段。/)
+  assert.doesNotMatch(currentText(scriptFirst) + currentText(scriptSecond), /script_version|剧本窗口版本|tavern_read_script/)
   assert.deepEqual(normalized(scriptThird).slice(0, normalized(scriptSecond).length), normalized(scriptSecond))
   assert.deepEqual(normalized(scriptSecond).slice(0, normalized(scriptFirst).length), normalized(scriptFirst))
   assert.equal(scriptSecond.system, scriptFirst.system)

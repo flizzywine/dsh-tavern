@@ -1,5 +1,5 @@
 import { scriptForState } from './script-layout.js'
-import { scriptEndText, scriptExcerptText, scriptSearchMissText } from './script-read-text.js'
+import { scriptPassagesText } from './script-read-text.js'
 import { projectAgentContent, projectAgentMessageText } from './runtime-content-projection.js'
 import { createBackgroundTaskCoordinator } from './background-task-coordinator.js'
 import { CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL } from './character-design-document.js'
@@ -460,12 +460,12 @@ const COMPACT_CANDIDATE_SUBMIT_TOOL = Object.freeze({
 
 export const SCRIPT_READ_TOOL = Object.freeze({
   name: 'tavern_read_script',
-  description: '只读剧本：用 position 读取任意剧本块，或用 query 检索整本剧本，两者都不移动游标。position 和 query 二选一，只填一个。最多查询 6 次，用完后根据已有材料提交最终候选。',
+  description: '读指定的一段，或在全本找一个词。任选一项。',
   parameters: {
     type: 'object',
     properties: {
-      position: { type: 'integer', minimum: 1, description: '要读取的 1 起始剧本块号；总块数加 1 表示剧本结束。' },
-      query: { type: 'string', description: '要在整本剧本中检索的关键词。' }
+      position: { type: 'integer', minimum: 1, description: '要读第几段' },
+      query: { type: 'string', description: '要找的词' }
     },
     additionalProperties: false
   }
@@ -473,12 +473,12 @@ export const SCRIPT_READ_TOOL = Object.freeze({
 
 export const SCRIPT_POINT_TOOL = Object.freeze({
   name: 'tavern_point_script',
-  description: '请求把下一轮剧本游标定位到指定块。只能保持当前位置或向前跳，不能后退；总块数加 1 表示剧本结束。调用只暂存请求，候选成功后才会一起提交。',
+  description: '若正文已经跳到后面，选定接着演哪一段。提交候选后生效。',
   countsTowardLimit: false,
   parameters: {
     type: 'object',
     properties: {
-      position: { type: 'integer', minimum: 1, description: '要定位的 1 起始剧本块号；只能保持或向前跳，总块数加 1 表示剧本结束。' }
+      position: { type: 'integer', minimum: 1, description: '从第几段接着演，末段的下一段表示全剧已完' }
     },
     additionalProperties: false
   }
@@ -489,15 +489,14 @@ function scriptResearchAttempt(script, scriptWindow, card, chat) {
   const initial = Math.max(0, Math.min(total, Number(scriptWindow && scriptWindow.cursor) || 0))
   let pointed = null
 
-  function readPosition(position, query) {
-    if (position >= total) return scriptEndText(script.title, total)
+  function readPosition(position) {
+    if (position >= total) return '剧本到这里结束。'
     const chunk = script.chunks[position]
     const projected = projectAgentContent(chunk.text, {
       charName: str(card && card.name),
       macroState: chat && chat.macroState
     })
-    return scriptExcerptText({ title: script.title, totalChunks: total, query,
-      chunks: [{ number: position + 1, text: projected.agentText }] })
+    return scriptPassagesText([{ number: position + 1, text: projected.agentText }])
   }
 
   async function onToolCall(call) {
@@ -507,18 +506,11 @@ function scriptResearchAttempt(script, scriptWindow, card, chat) {
       : parseJsonLenient(call.arguments)
     if (call.name === SCRIPT_POINT_TOOL.name) {
       const requested = Number(args.position)
-      if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error('剧本定位的 position 必须是 1 到 ' + (total + 1) + ' 的整数')
+      if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error(`请选择第 1 至 ${total + 1} 段。`)
       const before = pointed === null ? initial : pointed
       pointed = Math.max(before, requested - 1)
-      return JSON.stringify({
-        title: str(script.title), totalChunks: total,
-        requestedPosition: requested,
-        pointedAt: pointed >= total ? null : pointed + 1,
-        pointedToEnd: pointed >= total,
-        ignoredBackward: requested - 1 < before,
-        pending: true,
-        message: '定位请求已暂存；候选成功后才会提交。'
-      })
+      return pointed >= total ? '已选定剧本结尾。'
+        : requested - 1 < before ? `仍从第 ${pointed + 1} 段接着演。` : `从第 ${pointed + 1} 段接着演。`
     }
     if (call.name !== SCRIPT_READ_TOOL.name) throw new Error('未知候选项研究工具')
     const query = str(args.query).trim()
@@ -528,10 +520,10 @@ function scriptResearchAttempt(script, scriptWindow, card, chat) {
     if (hasQuery) {
       const needle = query.toLocaleLowerCase()
       const found = script.chunks.findIndex(function (chunk) { return str(chunk.text).toLocaleLowerCase().includes(needle) })
-      return found < 0 ? scriptSearchMissText({ title: script.title, query }) : readPosition(found, query)
+      return found < 0 ? `剧本里没有「${query}」。` : readPosition(found)
     }
     const requested = Number(args.position)
-    if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error('请提供 1 到 ' + (total + 1) + ' 之间的整数块号。')
+    if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error(`请选择第 1 至 ${total + 1} 段。`)
     return readPosition(requested - 1)
   }
 
@@ -633,16 +625,18 @@ export function createCandidateGenerator(options) {
     const participantRequest = taskRun.participantRequest
     const persistentSessionId = str(participantRequest.sessionId)
     const guidance = str(input.guidance).trim().slice(0, 600)
-    let request = PROMPT_PROSE.p001
-    if (!scriptMode) request += expanded
-      ? '\nFor this request, use grouped actors, event, scene, and featured combinations as specified above.'
-      : '\nFor this request, submit only actions (exactly 4) and scene (exactly 1).'
-    // A synced participant revision records task commits, not delivery of story text.
-    // Always anchor choices in the current timeline, even in a persistent background session.
-    request += TASK_PROMPT_PROSE.p005 + taskRun.basedOn.revision +
-      TASK_PROMPT_PROSE.p006 + (chat.messages?.findLast(message => message.role === 'assistant')?.turn || 0) +
-      TASK_PROMPT_PROSE.p007
-    if (chat.macroState?.userName) request += TASK_PROMPT_PROSE.p008 + chat.macroState.userName + TASK_PROMPT_PROSE.p009
+    let request = '为眼下这一幕提交一个新选项。'
+    if (scriptMode) {
+      if (chat.macroState?.userName) request += `玩家是${chat.macroState.userName}，如有改名，以最新正文为准。`
+    } else {
+      request = PROMPT_PROSE.p001 + (expanded
+        ? '\nFor this request, use grouped actors, event, scene, and featured combinations as specified above.'
+        : '\nFor this request, submit only actions (exactly 4) and scene (exactly 1).')
+      request += TASK_PROMPT_PROSE.p005 + taskRun.basedOn.revision +
+        TASK_PROMPT_PROSE.p006 + (chat.messages?.findLast(message => message.role === 'assistant')?.turn || 0) +
+        TASK_PROMPT_PROSE.p007
+      if (chat.macroState?.userName) request += TASK_PROMPT_PROSE.p008 + chat.macroState.userName + TASK_PROMPT_PROSE.p009
+    }
     const research = scriptMode ? scriptResearchAttempt(script, scriptWindow, card, chat) : null
     let submittedChoices = null
     let submissionError = null
@@ -681,7 +675,8 @@ export function createCandidateGenerator(options) {
       temperature: 0.8,
       system: [
         context.taskText,
-        ...(designEnabled ? ['若确实需要建立、补全或修订长期人物设计，在当前后台 Agent 内调用 skill 加载 character-design，并按 Skill 使用人物档案工具；在这个 Agent 里做就行，不另建 Agent。完成后继续提交候选项。'] : [])
+        ...(designEnabled ? [scriptMode ? '若需要补全长期人物设定，先参照人物设计指引整理档案，再提交选择。'
+          : '若确实需要建立、补全或修订长期人物设计，在当前后台 Agent 内调用 skill 加载 character-design，并按 Skill 使用人物档案工具；在这个 Agent 里做就行，不另建 Agent。完成后继续提交候选项。'] : [])
       ].join('\n\n'),
       backgroundContext: context.stableText,
       turnContext: context.dynamicText,
@@ -689,7 +684,7 @@ export function createCandidateGenerator(options) {
       systemPromptText: context.systemPromptText,
       postHistoryText: context.postHistoryText,
       messages: buildMessages(chat, card, selection, now),
-      candidateRequest: { text: request, guideText: context.guideText, guidance },
+      candidateRequest: { text: request, guideText: context.guideText, guidance, scriptMode },
       persistent: true,
       persistentSessionId,
       rewindTo: participantRequest.rewindTo,
