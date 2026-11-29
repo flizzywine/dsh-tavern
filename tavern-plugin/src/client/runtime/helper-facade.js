@@ -20,7 +20,10 @@
 				options.listen(receive);
 				return new Promise(function (resolve, reject) {
 					const requestId = String(nextId++);
-					const owner = identity();
+					const owner = { ...identity() };
+					// A context refresh can precede the new handler. Its read targets
+					// the requested context, even while delayed writes still own the old event.
+					if (method === "getTavernHelperContext") owner.eventId = typeof args?.eventId === "string" ? args.eventId : "";
 					pending[requestId] = { resolve: resolve, reject: reject, method: method, owner: owner };
 					post(Object.assign({ type: "dsh-tavern-helper-call", requestId: requestId, method: method, args: copy(args || {}) }, owner));
 				});
