@@ -24,17 +24,31 @@
 
     const PRESET_SAMPLE_LIMIT = 8
     const PRESET_SAMPLE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+    const presetSamples = samples => (Array.isArray(samples) ? samples : [])
+      .filter(item => item && /^[a-f0-9]{64}$/i.test(String(item.id || '')))
+      .slice(0, PRESET_SAMPLE_LIMIT)
+    const presetSampleUrl = id => BASE + '/reference-image?id=' + encodeURIComponent(id)
+
+    function previewPresetSamples(samples, label, index = 0, trigger) {
+      if (!samples[index]) return
+      if (typeof openImageOverlay !== 'function') {
+        window.open(presetSampleUrl(samples[index].id), '_blank', 'noopener')
+        return
+      }
+      const source = trigger?.querySelector('img:not([hidden])')
+      openImageOverlay({ open: true, index, note: label + ' · 画风示例图', source,
+        key: samples[index].id, launchBox: source?.getBoundingClientRect(),
+        images: samples.map(item => ({ key: item.id, url: presetSampleUrl(item.id), alt: item.name || '画风示例图' })) })
+    }
 
     /** 画风示例图：字节存在本机 reference-images/，画风预设里只记 descriptor（id / mediaType / name / byteLength）。 */
     function PresetSampleEditor({ samples, label, onChange }) {
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
+      const filesInput = React.useRef(null)
       const epoch = React.useRef(0)
       React.useEffect(() => () => { epoch.current += 1 }, [])
-      const list = (Array.isArray(samples) ? samples : [])
-        .filter(item => item && /^[a-f0-9]{64}$/i.test(String(item.id || '')))
-        .slice(0, PRESET_SAMPLE_LIMIT)
-      const imageUrl = id => BASE + '/reference-image?id=' + encodeURIComponent(id)
+      const list = presetSamples(samples)
       const readAsDataUrl = file => new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result || ''))
@@ -87,75 +101,74 @@
         setBusy(false)
         setNote(saved ? '已移除这张示例图；图片文件仍留在本机' : '移除示例图失败')
       }
-      // 复用插件自带的全屏看图浮层（游玩画廊点开大图用的同一个）：自带 ←→ 翻页、滚轮缩放、Esc 关闭。
-      const previewAt = at => {
-        const open = typeof openImageOverlay === 'function' ? openImageOverlay : null
-        if (!open) { window.open(imageUrl(list[at].id), '_blank', 'noopener'); return }
-        open({
-          open: true,
-          images: list.map(item => ({ url: imageUrl(item.id), alt: item.name || '画风示例图' })),
-          index: at,
-          note: (label || '画风') + ' · 画风示例图',
-          working: false,
-        })
-      }
-      return h('div', { 'aria-label': (label || '画风') + '示例图' },
-        list.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' } },
-          list.map((item, at) => h('div', { key: item.id, style: { position: 'relative', width: '104px' } },
+      return h('div', { className: 'dti-style-sample-editor', 'aria-label': (label || '画风') + '示例图' },
+        list.length ? h('div', { className: 'dti-style-sample-strip' },
+          list.map((item, at) => h('div', { key: item.id },
             h('button', {
-              type: 'button', onClick: () => previewAt(at),
+              type: 'button', className: 'dti-style-sample-image', onClick: event => previewPresetSamples(list, label, at, event.currentTarget),
               title: '点开看大图（← → 翻页，滚轮缩放）', 'aria-label': '查看示例图 ' + (item.name || (at + 1)),
-              style: { display: 'block', width: '104px', height: '104px', padding: 0, border: 0, borderRadius: '7px', background: 'transparent', cursor: 'zoom-in' },
             },
               h('img', {
-                src: imageUrl(item.id), alt: item.name || '画风示例图', loading: 'lazy',
-                style: { display: 'block', width: '100%', height: '100%', objectFit: 'cover', borderRadius: '7px', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)' },
+                src: presetSampleUrl(item.id), alt: item.name || '画风示例图', loading: 'lazy', decoding: 'async',
               })),
-            h('button', {
-              type: 'button', disabled: busy, 'aria-label': '移除示例图 ' + (item.name || ''), title: '移除这张',
-              style: Object.assign({}, buttonStyle, { position: 'absolute', top: '3px', right: '3px', padding: '0 5px', fontSize: '11px', lineHeight: '18px' }),
-              onClick: () => remove(item.id),
-            }, '×'))))
-          : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '还没有示例图。'),
-        h('label', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', fontSize: '12px', cursor: busy ? 'default' : 'pointer' } },
-          busy ? '上传中…' : '上传示例图（可多选）',
-          h('input', {
-            type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, disabled: busy,
-            'aria-label': (label || '画风') + '上传示例图', onChange: upload, style: { maxWidth: '100%', fontSize: 12 },
-          })),
+            galleryButton('移除示例图 ' + (item.name || (at + 1)), { danger: true, disabled: busy,
+              onClick: () => remove(item.id) }, GALLERY_ICONS.delete)))) : null,
+        h('button', { type: 'button', className: 'dti-secondary', disabled: busy || list.length >= PRESET_SAMPLE_LIMIT,
+          onClick: () => filesInput.current.click() }, busy ? '上传中…' : '上传示例图（可多选）'),
+        h('input', { ref: filesInput, hidden: true, type: 'file', accept: PRESET_SAMPLE_TYPES.join(','), multiple: true,
+          'aria-label': (label || '画风') + '上传示例图', onChange: upload, disabled: busy }),
         h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '5px' } },
           '示例图只在本机保存，用来辨认这套画风；图片文件不随配置导出或迁移，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张。'),
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null,
       )
     }
 
-    /** 折叠时完全不挂载缩略图：img 一进 DOM 就会发请求，折叠只是视觉隐藏，指望浏览器懒加载兜不住。 */
-    function PresetSampleDetails({ samples, label, onChange }) {
-      const [open, setOpen] = React.useState(false)
-      const count = (Array.isArray(samples) ? samples : []).length
+    function PresetSampleDetails({ samples, label, onChange, reveal }) {
+      const [open, setOpen] = React.useState(Boolean(reveal))
+      const details = React.useRef(null)
+      React.useEffect(() => {
+        if (reveal) details.current.open = true
+      }, [reveal])
+      const count = presetSamples(samples).length
       return h('details', {
-        style: { marginTop: '8px' },
-        // 不用受控 open，只跟随原生开合；state 只决定要不要渲染内容。
+        ref: details, className: 'dti-style-disclosure', open: open || undefined,
         onToggle: event => setOpen(event.currentTarget.open === true),
       },
-        h('summary', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', padding: '2px 0' } },
-          '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）')),
-        open ? h('div', { style: { marginTop: '8px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsw-specific-input-major)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 18%, transparent)' } },
+        h('summary', null, '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）'), settingChevron()),
+        open ? h('div', { className: 'dti-style-disclosure-body' },
           h(PresetSampleEditor, { samples, label, onChange })) : null,
       )
     }
 
+    function ImageStyleLibrary({ config, save }) {
+      const [opened, setOpened] = React.useState(false)
+      return h('details', { className: 'dti-content-card dti-setting-section dti-library-card',
+        onToggle: event => { if (event.currentTarget.open) setOpened(true) } },
+        settingSummary('画风库', config.stylePresets?.length ? config.stylePresets.length + ' 套' : ''),
+        opened ? h(ImageStylePanel, { config, save }) : null)
+    }
+
     function ImageStylePanel({ config, save }) {
         const [editing, setEditing] = React.useState(null)
+        const [sorting, setSorting] = React.useState(false)
         const [importNote, setImportNote] = React.useState('')
         const [importing, setImporting] = React.useState(false)
         const latest = React.useRef(config)
+        const editor = React.useRef(null)
+        const importInput = React.useRef(null)
         latest.current = config
         const presets = Array.isArray(config.stylePresets) ? config.stylePresets : []
         const active = String(config.activePreset ?? '')
         const activeName = (presets.find(p => String(p.id) === active) || {}).name
         const presetKey = (item, index) => String(item.id || index)
-        const expandPreset = id => setEditing(current => current === id ? null : id)
+        const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing?.id)
+        const editPreset = (id, samples = false) => setEditing({ id, samples })
+        React.useLayoutEffect(() => {
+          if (!editing || !editor.current) return
+          const target = editor.current.querySelector(editing.samples ? '.dti-style-samples summary' : 'h3')
+          target?.focus({ preventScroll: true })
+          target?.scrollIntoView({ block: 'nearest' })
+        }, [editing])
 
         const savePresets = update => save(({ stylePresets = [] }) => {
           const next = update(stylePresets)
@@ -174,7 +187,7 @@
             id: 'p' + Date.now(), name: '画风 ' + (presets.length + 1),
             artist: '', negative: '', position: 'prefix', enabled: true,
           }
-          if (await savePresets(current => current.length < 60 ? [...current, created] : null)) setEditing(created.id)
+          if (await savePresets(current => current.length < 60 ? [...current, created] : null)) editPreset(created.id)
         }
         async function importStyles(event) {
           const file = event.target.files?.[0]
@@ -248,7 +261,7 @@
           else next[key] = value
           return { params: next }
         })
-        const PARAM_ROW = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '10px 12px' }
+        const PARAM_ROW = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 150px),1fr))', gap: '10px 12px' }
         const paramGroupTitle = (text, first) => h('div', {
           style: { fontSize: '11px', letterSpacing: '.02em', color: 'var(--dsw-alias-label-tertiary)', margin: first ? '0 0 6px' : '12px 0 6px', paddingTop: first ? '0' : '10px', borderTop: first ? 'none' : '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent)' },
         }, text)
@@ -266,107 +279,139 @@
             h('option', { value: 'true', style: optStyle }, '开'),
             h('option', { value: 'false', style: optStyle }, '关')))
 
-        return h('div', { style: S.card },
-          h('div', { style: { fontSize: '13px', marginBottom: '4px' } },
-            '画风预设（' + presets.length + ' 套）' + (activeName ? '　当前：' + activeName : '　当前：默认')),
-          h('div', { style: S.row },
-            h('button', { type: 'button', style: buttonStyle, onClick: add, disabled: presets.length >= 60 }, '新增一套'),
-            h('button', { type: 'button', style: buttonStyle, onClick: () => save({ activePreset: '' }), disabled: !active }, '使用默认画风'),
-            h('label', { style: { ...buttonStyle, cursor: 'pointer' } }, '导入旧画风',
-              h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入旧画风', disabled: importing,
-                style: { position: 'absolute', width: 1, height: 1, opacity: 0 }, onChange: importStyles })),
-          ),
-          importNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, importNote) : null,
-          h('p', { style: STRUCTURE_MUTED }, '在画风模块的「画风来源」选用库里的预设。'),
-          presets.length ? h(SortableRows, {
-            items: presets, itemKey: presetKey, itemLabel: (p, i) => p.name || String(i + 1), onMove: reorder, label: '画风预设顺序',
-            style: { marginTop: '10px', display: 'grid', gap: '8px', maxHeight: 'min(56vh, 520px)', overflowY: 'auto', padding: '6px' },
-            renderRow(p, i, handle) {
-              const presetId = presetKey(p, i)
-              const expanded = editing === presetId
-              return h('div', { 'data-preset-card': presetId, className: 'dti-preset-sort-card', 'data-active': String(p.id) === active || undefined },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: expanded ? '8px' : '0' } },
-                  h('input', { type: 'radio', name: 'rphub-preset', checked: String(p.id) === active, title: '用这一套', onChange: () => save({ activePreset: String(p.id) }) }),
-                  h(PresetTextField, {
-                    value: p.name || '', placeholder: '这套叫什么（古风写实 / 二次元厚涂…）',
-                    style: Object.assign({}, S.input, { flex: 1, minWidth: '100px' }),
-                    ariaLabel: '这套画风的名字',
-                    onCommit: value => patch(i, { name: value }),
-                  }),
-                  h('select', {
-                    value: p.position === 'suffix' ? 'suffix' : 'prefix',
-                    style: Object.assign({}, S.input, { width: '78px', padding: '3px 4px' }),
-                    onChange: e => patch(i, { position: e.target.value }),
-                    title: '这套词放在提示词的最前还是最后',
-                  },
-                    h('option', { value: 'prefix', style: optStyle }, '最前'),
-                    h('option', { value: 'suffix', style: optStyle }, '最后'),
-                  ),
-                  h('button', {
-                    style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 6px' }),
-                    title: expanded ? '收起这套的详细内容' : '展开这套的详细内容',
-                    'aria-expanded': expanded, 'aria-label': (expanded ? '收起 ' : '编辑 ') + (p.name || (i + 1)),
-                    onClick: () => expandPreset(presetId),
-                  }, expanded ? '▾' : '▸'),
-                  h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 8px', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, transparent)', color: 'var(--dsw-alias-state-error-primary)' }), onClick: () => remove(i) }, '删'),
-                  handle),
-                expanded ? h('div', null,
-                  h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '4px' } }, '正面：画师串 / 风格词'),
-                  h(PresetTextField, {
-                    multiline: true, value: p.artist || '', placeholder: '(@artist_a:1.1), (@artist_b:1.0), masterpiece, best quality',
-                    style: ta('72px'),
-                    ariaLabel: '这套画风的正面词',
-                    onCommit: value => patch(i, { artist: value }),
-                  }),
-                  h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', margin: '6px 0 4px' } }, '这套的负面固定词（会并进负面）'),
-                  h(PresetTextField, {
-                    multiline: true, value: p.negative || '', placeholder: 'worst quality, low quality, bad hands',
-                    style: ta('46px'),
-                    ariaLabel: '这套画风的负面词',
-                    onCommit: value => patch(i, { negative: value }),
-                  }),
-                  h('details', { style: { marginTop: '10px' } },
-                    h('summary', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', padding: '2px 0' } }, '这套自己的生成参数（采样 / 步数 / CFG / NovelAI 高级…；留空 = 跟随渠道）'),
-                    h('div', { style: { marginTop: '8px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsw-specific-input-major)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 18%, transparent)' } },
-                      paramGroupTitle('采样', true),
-                      h('div', { style: PARAM_ROW },
-                        paramSelect(i, p, 'sampler', '采样器', PRESET_SAMPLERS),
-                        paramSelect(i, p, 'noiseSchedule', '噪点表', PRESET_NOISE)),
-                      paramGroupTitle('步数与 CFG'),
-                      h('div', { style: PARAM_ROW },
-                        paramNumber(i, p, 'steps', '步数', '1'),
-                        paramNumber(i, p, 'cfg', 'CFG', '0.1'),
-                        paramNumber(i, p, 'cfgRescale', 'CFG Rescale', '0.01')),
-                      paramGroupTitle('NovelAI 高级'),
-                      h('div', { style: PARAM_ROW },
-                        paramNumber(i, p, 'uncondScale', 'Uncond Scale', '0.1'),
-                        paramNumber(i, p, 'skipCfgAboveSigma', 'Skip CFG Sigma', '0.1')),
-                      paramGroupTitle('官方预设（NovelAI）'),
-                      h('div', { style: PARAM_ROW },
-                        paramSelect(i, p, 'ucPreset', '负面预设（ucPreset）', PRESET_UC),
-                        paramBool(i, p, 'qualityToggle', '质量词（qualityToggle）'),
-                        paramBool(i, p, 'varietyBoost', '多样性（variety_boost）'))),
-                  ),
-                  h(PresetSampleDetails, {
-                    samples: p.samples || [], label: p.name || (i + 1),
-                    onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
-                  }),
-                ) : null,
-              )
+        function tile(p, i) {
+          const presetId = presetKey(p, i)
+          const name = p.name || '画风 ' + (i + 1)
+          const samples = presetSamples(p.samples)
+          const cover = samples[0]
+          const chosen = String(p.id) === active
+          const expanded = editingIndex === i
+          return h('article', { key: presetId, 'data-preset-card': presetId, 'data-active': chosen || undefined, className: 'dti-style-tile' },
+            h('button', {
+              type: 'button', className: 'dti-gallery-preview dti-style-cover',
+              'aria-label': cover ? '查看 ' + name + ' 示例图' : '为 ' + name + ' 添加示例图',
+              onClick: event => cover ? previewPresetSamples(samples, name, 0, event.currentTarget) : editPreset(presetId, true),
             },
-          }) : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '10px 0' } }, '还没有画风预设。点「新增一套」开始。'),
+              h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
+              cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: cover.name || name,
+                loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
+              samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
+            h('div', { className: 'dti-style-caption' },
+              h('button', { type: 'button', className: 'dti-style-title', 'aria-label': '编辑 ' + name,
+                'aria-expanded': expanded, onClick: () => editPreset(presetId) }, name),
+              chosen ? h('span', { className: 'dti-pill' }, '使用中') : null),
+            h('footer', { className: 'dti-style-quick' },
+              galleryButton('添加示例图 · ' + name, { onClick: () => editPreset(presetId, true) }, GALLERY_ICONS.imageEdit),
+              galleryButton('使用 ' + name, { 'aria-pressed': chosen, disabled: chosen, onClick: () => save({ activePreset: String(p.id) }) }, GALLERY_ICONS.select)))
+        }
 
-          h('details', { style: { marginTop: 12 } },
-            h('summary', { style: PROMPT_DISCLOSURE }, '默认画风'),
-            h('div', { style: PROMPT_FIELDS },
-              h('label', null, '默认画师串', h(PresetTextField, {
-                value: config.styleArtists || '', multiline: true, ariaLabel: '默认画师串',
-                style: promptArea(64), onCommit: value => save({ styleArtists: value }),
+        function renderEditor(p, i) {
+          const presetId = presetKey(p, i)
+          const name = p.name || '画风 ' + (i + 1)
+          return h('section', { key: presetId, ref: editor, className: 'dti-style-editor', 'data-preset-editor': presetId, 'aria-label': '编辑画风' },
+            h('header', { className: 'dti-style-editor-header' },
+              h('h3', { tabIndex: -1 }, name),
+              h('div', { className: 'dti-style-actions' },
+                h('button', { type: 'button', className: 'dti-secondary', disabled: String(p.id) === active,
+                  onClick: () => save({ activePreset: String(p.id) }) }, String(p.id) === active ? '使用中' : '使用这套'),
+                galleryButton('删除 ' + name, { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
+                galleryButton('收起 ' + name, { onClick: event => {
+                  const panel = event.currentTarget.closest('.dti-style-library')
+                  setEditing(null)
+                  const title = [...panel.querySelectorAll('[data-preset-card]')].find(card => card.dataset.presetCard === presetId)?.querySelector('.dti-style-title')
+                  const fallback = panel.querySelector('[data-style-manage]') || panel.querySelector('.dti-primary')
+                  const target = title || fallback
+                  target?.focus()
+                } }, GALLERY_ICONS.exit))),
+            h('div', { className: 'dti-style-metadata' },
+              h('label', null, '画风名称', h(PresetTextField, {
+                value: p.name || '', placeholder: '这套叫什么（古风写实 / 二次元厚涂…）',
+                style: { ...S.input, width: '100%', minWidth: 0 }, ariaLabel: '这套画风的名字',
+                onCommit: value => patch(i, { name: value }),
               })),
-              h('label', null, '默认负面', h(PresetTextField, {
-                value: config.styleNegative || '', multiline: true, ariaLabel: '默认负面',
-                style: promptArea(64), onCommit: value => save({ styleNegative: value }),
-              })))),
+              h('label', null, '提示词位置', h('select', {
+                value: p.position === 'suffix' ? 'suffix' : 'prefix', style: S.input,
+                onChange: e => patch(i, { position: e.target.value }), title: '这套词放在提示词的最前还是最后',
+              }, h('option', { value: 'prefix' }, '最前'), h('option', { value: 'suffix' }, '最后')))),
+            h('div', { className: 'dti-style-fields' },
+              h('label', null, '正面：画师串 / 风格词', h(PresetTextField, {
+                multiline: true, value: p.artist || '', placeholder: '(@artist_a:1.1), (@artist_b:1.0), masterpiece, best quality',
+                style: ta('80px'), ariaLabel: '这套画风的正面词', onCommit: value => patch(i, { artist: value }),
+              })),
+              h('label', null, '这套的负面固定词（会并进负面）', h(PresetTextField, {
+                multiline: true, value: p.negative || '', placeholder: 'worst quality, low quality, bad hands',
+                style: ta('80px'), ariaLabel: '这套画风的负面词', onCommit: value => patch(i, { negative: value }),
+              }))),
+            h('div', { className: 'dti-style-samples' },
+              h(PresetSampleDetails, {
+                samples: p.samples, label: name, reveal: editing.samples && editing,
+                onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
+              })),
+            h('details', { className: 'dti-style-disclosure' },
+              h('summary', null, '这套自己的生成参数', settingChevron()),
+              h('div', { className: 'dti-style-disclosure-body' },
+                paramGroupTitle('采样', true),
+                h('div', { style: PARAM_ROW },
+                  paramSelect(i, p, 'sampler', '采样器', PRESET_SAMPLERS),
+                  paramSelect(i, p, 'noiseSchedule', '噪点表', PRESET_NOISE)),
+                paramGroupTitle('步数与 CFG'),
+                h('div', { style: PARAM_ROW },
+                  paramNumber(i, p, 'steps', '步数', '1'),
+                  paramNumber(i, p, 'cfg', 'CFG', '0.1'),
+                  paramNumber(i, p, 'cfgRescale', 'CFG Rescale', '0.01')),
+                paramGroupTitle('NovelAI 高级'),
+                h('div', { style: PARAM_ROW },
+                  paramNumber(i, p, 'uncondScale', 'Uncond Scale', '0.1'),
+                  paramNumber(i, p, 'skipCfgAboveSigma', 'Skip CFG Sigma', '0.1')),
+                paramGroupTitle('官方预设（NovelAI）'),
+                h('div', { style: PARAM_ROW },
+                  paramSelect(i, p, 'ucPreset', '负面预设（ucPreset）', PRESET_UC),
+                  paramBool(i, p, 'qualityToggle', '质量词（qualityToggle）'),
+                  paramBool(i, p, 'varietyBoost', '多样性（variety_boost）'))),
+            ),
+          )
+        }
+
+        return h('div', { className: 'dti-style-library' },
+          h('div', { className: 'dti-style-toolbar' },
+            h('span', { className: 'dti-pill', 'data-muted': !activeName || undefined }, activeName ? '当前：' + activeName : '使用默认画风'),
+            h('div', { className: 'dti-style-actions' },
+              h('button', { type: 'button', className: 'dti-primary', onClick: add, disabled: presets.length >= 60 }, '新增一套'),
+              presets.length > 1 ? h('button', { type: 'button', className: 'dti-secondary', 'data-style-manage': '',
+                'aria-pressed': sorting, onClick: () => setSorting(value => !value) }, '管理顺序') : null,
+              h('button', { type: 'button', className: 'dti-secondary', disabled: importing,
+                onClick: () => importInput.current.click() }, '导入旧画风'),
+              h('input', { ref: importInput, hidden: true, type: 'file', accept: '.json,application/json',
+                'aria-label': '导入旧画风', disabled: importing, onChange: importStyles }))),
+          importNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, importNote) : null,
+          editingIndex >= 0 ? renderEditor(presets[editingIndex], editingIndex) : null,
+          sorting && presets.length > 1 ? h(SortableRows, {
+            items: presets, itemKey: presetKey, itemLabel: (p, i) => p.name || String(i + 1),
+            onMove: reorder, label: '画风预设顺序', className: 'dti-style-sort',
+            renderRow(p, i, handle) {
+              const name = p.name || '画风 ' + (i + 1)
+              return h('div', { 'data-preset-sort': presetKey(p, i) }, handle,
+                h('button', { type: 'button', className: 'dti-style-title', 'aria-label': '编辑 ' + name,
+                  onClick: () => editPreset(presetKey(p, i)) }, name),
+                String(p.id) === active ? h('span', { className: 'dti-pill' }, '使用中') : null)
+            },
+          }) : presets.length ? h(ProgressiveMasonry, { items: presets,
+            render: entries => h(MasonryGrid, { pressure: true, className: 'dti-style-grid' }, entries.map(tile)) })
+            : h('p', { className: 'dti-style-empty' }, '还没有画风预设。点「新增一套」开始。'),
+          h('details', { className: 'dti-style-disclosure' },
+            h('summary', null, '默认画风', settingChevron()),
+            h('div', { className: 'dti-style-disclosure-body' },
+              h('div', { className: 'dti-style-fields' },
+                h('label', null, '默认画师串', h(PresetTextField, {
+                  value: config.styleArtists || '', multiline: true, ariaLabel: '默认画师串',
+                  style: ta('72px'), onCommit: value => save({ styleArtists: value }),
+                })),
+                h('label', null, '默认负面', h(PresetTextField, {
+                  value: config.styleNegative || '', multiline: true, ariaLabel: '默认负面',
+                  style: ta('72px'), onCommit: value => save({ styleNegative: value }),
+                }))),
+              h('button', { type: 'button', className: 'dti-secondary', onClick: () => save({ activePreset: '' }),
+                disabled: !active }, '使用默认画风'))),
         )
     }
 

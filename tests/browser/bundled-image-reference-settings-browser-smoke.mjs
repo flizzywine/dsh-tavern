@@ -513,20 +513,54 @@ try {
   await page.getByText('已导入 1 套画风', { exact: true }).waitFor()
   assert.deepEqual(state.config.stylePresets.map(item => item.id), ['preset-fold', 'backup-style'])
   const styleCard = page.locator('[data-preset-card="preset-fold"]')
-  await styleCard.locator('summary').filter({ hasText: /^这套的画风示例图/ }).click()
+  const styleEditor = page.locator('[data-preset-editor="preset-fold"]')
+  await styleCard.getByRole('button', { name: '为 折叠测试套 添加示例图', exact: true }).click()
+  const styleUpload = styleEditor.getByLabel(/上传示例图$/)
+  await styleUpload.waitFor({ state: 'attached' })
   const uploadStarted = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/reference-image'))
-  await styleCard.getByLabel(/上传示例图$/).setInputFiles({ name: 'slow-style-sample.png', mimeType: 'image/png', buffer: png })
+  await styleUpload.setInputFiles(['slow-style-sample.png', 'second-style-sample.png']
+    .map(name => ({ name, mimeType: 'image/png', buffer: png })))
   await uploadStarted
-  const styleName = styleCard.getByLabel('这套画风的名字', { exact: true })
+  const styleName = styleEditor.getByLabel('这套画风的名字', { exact: true })
   await styleName.fill('上传期间改名')
+  const styleSort = page.getByRole('button', { name: '管理顺序', exact: true })
+  await styleSort.click()
   const styleMoved = page.waitForResponse(response => response.url().endsWith('/config') && response.request().postDataJSON()?.config?.stylePresets?.[0]?.id === 'backup-style')
-  await styleCard.getByRole('button', { name: /^拖动排序 / }).press('Alt+ArrowDown')
+  await page.locator('[data-preset-sort="preset-fold"]').getByRole('button', { name: /^拖动排序 / }).press('Alt+ArrowDown')
   await styleMoved
   releaseSampleUpload()
-  await styleCard.getByRole('button', { name: '查看示例图 slow-style-sample.png', exact: true }).waitFor()
+  await styleEditor.getByRole('button', { name: '查看示例图 slow-style-sample.png', exact: true }).waitFor()
   assert.deepEqual(state.config.stylePresets.map(item => item.id), ['backup-style', 'preset-fold'])
   assert.equal(state.config.stylePresets[1].name, '上传期间改名')
-  assert.equal(state.config.stylePresets[1].samples[0].name, 'slow-style-sample.png')
+  assert.deepEqual(state.config.stylePresets[1].samples.map(sample => sample.name), ['slow-style-sample.png', 'second-style-sample.png'])
+  await styleSort.click()
+  const styleCover = styleCard.getByRole('button', { name: '查看 上传期间改名 示例图', exact: true })
+  await styleCover.scrollIntoViewIfNeeded()
+  const styleCoverImage = styleCover.locator('img')
+  assert.equal(await styleCoverImage.getAttribute('loading'), 'lazy')
+  await styleCover.click()
+  const styleViewer = page.locator('dialog.dti-image-viewer[open]')
+  await styleViewer.getByRole('img', { name: 'slow-style-sample.png', exact: true }).waitFor()
+  await styleViewer.getByRole('button', { name: '下一张', exact: true }).click()
+  await styleViewer.getByRole('img', { name: 'second-style-sample.png', exact: true }).waitFor()
+  await styleViewer.getByRole('button', { name: '关闭', exact: true }).click()
+  await styleViewer.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 320, height: 760 })
+  if (process.env.DSH_SETTINGS_QA_DIR) {
+    await styleEditor.screenshot({ path: join(process.env.DSH_SETTINGS_QA_DIR, 'style-library-mobile.png') })
+  }
+  const styleEditorWidths = await styleEditor.evaluate(node => {
+    const bounds = node.getBoundingClientRect()
+    return { shown: node.clientWidth, content: node.scrollWidth,
+      overflow: [...node.children].filter(child => child.getBoundingClientRect().right > bounds.right + 1).map(child => child.className) }
+  })
+  assert.ok(styleEditorWidths.shown > 0 && styleEditorWidths.content <= styleEditorWidths.shown + 1,
+    'the style editor fits a 320px panel: ' + JSON.stringify(styleEditorWidths))
+  await page.setViewportSize({ width: 1280, height: 760 })
+  if (process.env.DSH_SETTINGS_QA_DIR) {
+    await styleEditor.getByRole('button', { name: '收起 上传期间改名', exact: true }).click()
+    await styleCard.locator('xpath=ancestor::details[1]').screenshot({ path: join(process.env.DSH_SETTINGS_QA_DIR, 'style-library-desktop.png') })
+  }
   await styleLibrary.click()
 
   await ensureDisclosure('生图词条库')
