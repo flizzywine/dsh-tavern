@@ -10,7 +10,6 @@ import { createTurnOrchestrator } from '../tavern-plugin/lib/domain/turn-orchest
 import { modTools } from '../tavern-plugin/lib/mod-tools.js'
 import { createForegroundFrameBuilder, foregroundFrameText } from '../tavern-plugin/lib/domain/agent-input-frame.js'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
-import { projectRegenerationRequestMessages } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain/foreground-frame-session-adapter.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 
@@ -217,34 +216,27 @@ test('连续正文回合的实际 Frame 消息不重复基本信息和常驻世�
   }
 })
 
-test('玩家称呼随正文帧更新，重新生成同一轮时保留最新称呼', async () => {
+test('正文通过宏使用当前玩家称呼，无需额外称呼提示', async () => {
   const planner = createContextPlanner({ prompt: () => '正文写作规则' })
-  const run = harness('story', { planner })
-  const prefix = await planner.plan({ purpose: 'play-card-snapshot', card: run.card(), chat: run.chat() })
-  assert.doesNotMatch(prefix.text, /User is the player/)
-
-  const adapter = createForegroundFrameSessionAdapter()
-  const identity = message => message.source?.trace?.playerIdentity?.name
-  const input = (id, source) => ({ id, source, role: 'user', content: [{ type: 'text', text: '继续' }] })
-  let messages = []
-  for (const [turn, name, expected] of [[1, 'User', 'User'], [2, '旅人', '旅人'], [3, '旅人', undefined], [4, '你', '你']]) {
-    const chat = run.chat()
-    chat.macroState.userName = name
-    run.replaceChat(chat)
-    const request = { sessionId: 'session-1', turn, userText: '继续' }
-    const { frame } = await run.orchestrator.prepare(request)
-    const before = [...messages, input('player-' + turn, { kind: 'user' })]
-    messages = adapter.append({ messages: before, frame, step: 1 }).messages
-    assert.equal(messages.slice(before.length).map(identity).find(Boolean), expected)
-    await run.orchestrator.finalize({ ...request, assistantText: '雨水敲着窗。' })
+  const cardData = { name: '阿芙拉', post_history_instructions: '让{{user}}留在窗边。' }
+  for (const mode of ['story', 'script']) {
+    const run = harness(mode, { planner, cardData, macros: true })
+    const adapter = createForegroundFrameSessionAdapter()
+    let messages = []
+    for (const [turn, name] of [[1, '你'], [2, '旅人'], [3, '旅人']]) {
+      const chat = run.chat()
+      chat.macroState.userName = name
+      run.replaceChat(chat)
+      const request = { sessionId: 'session-1', turn, userText: '{{user}}走到窗边。' }
+      const { frame, userText } = await run.orchestrator.prepare(request)
+      assert.equal(userText, `${name}走到窗边。`)
+      assert.ok(frame.context.writingRules.includes(`让${name}留在窗边。`))
+      messages = adapter.append({ messages, frame, step: 1 }).messages
+      await run.orchestrator.finalize({ ...request, userText, assistantText: '雨水敲着窗。' })
+    }
+    assert.ok(messages.length)
+    assert.doesNotMatch(JSON.stringify(messages), /player-identity|player_identity|The current player is/)
   }
-  const regeneration = input('retry', { kind: 'plugin:dsh-tavern-regen' })
-  const retried = projectRegenerationRequestMessages([...messages, regeneration])
-  assert.equal(retried.at(-1).source.form, 'player-identity')
-  assert.equal(identity(retried.at(-1)), '你')
-  const { frame } = await run.orchestrator.prepare({ sessionId: 'session-1', turn: 5, userText: '继续' })
-  const compacted = adapter.append({ frame, step: 1 }).messages
-  assert.equal(compacted.map(identity).find(Boolean), '你', '称呼快照随压缩移出上下文后会重新发送')
 })
 
 test('正文请求里的世界书标题提示独立于激活正文', async () => {

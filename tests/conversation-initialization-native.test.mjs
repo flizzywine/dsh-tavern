@@ -10,6 +10,9 @@ import { registerRequestHooks } from '../tavern-plugin/lib/hooks/request.js'
 import { createForegroundFrameBuilder } from '../tavern-plugin/lib/domain/agent-input-frame.js'
 import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain/foreground-frame-session-adapter.js'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
+import { installPlayContextPolicy } from '../tavern-plugin/lib/domain/play-request-policy.js'
+import { sessionStablePrefixSections } from '../tavern-plugin/lib/domain/session-stable-prefix.js'
+import systemPromptSections from '../tavern-plugin/lib/domain/system-prompt-sections.cjs'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { projectVirtualWorldbookPrefix } from '../tavern-plugin/lib/domain/worldbook-virtual-state.js'
 import { createBoundScriptActivation } from '../tavern-plugin/lib/domain/bound-script-activation.js'
@@ -144,6 +147,12 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
   const frames = createForegroundFrameBuilder()
   const adapter = createForegroundFrameSessionAdapter()
   const chatForSession = () => h.persistence.read(original.id)
+  const legacyIdentity = { id: 'old-player-identity', role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'player-identity' },
+    content: [{ type: 'text', text: '<player_identity>\nThe current player is "玩家".\n</player_identity>' }] }
+  h.target.session.append('user/message', legacyIdentity, { surfaceOp: 'append' })
+  await h.checkpoint()
+  installPlayContextPolicy(h.ctx, { stateFor: chatForSession,
+    systemSectionsFor: (_id, text) => systemPromptSections.buildSystemSectionSpans(text, sessionStablePrefixSections(h.target.session)) })
   const foregroundStrategies = createForegroundOrchestrationStrategies({ nativePlay: {
     modeFor: async () => 'story', filterMessages: messages => messages, resolvePreset: async () => null,
     visibleTools: async () => [], controlledToolNames: new Set(),
@@ -151,8 +160,7 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
       const chat = await chatForSession()
       return { frame: frames.build({
         chatId: chat.id, branchId: 'native', operationId: 'turn-' + turn, turn, basedOnRevision: 0,
-        inputs: [{ kind: 'foreground.user-input', sourceText: userText, projectedText: userText }],
-        source: { playerName: chat.macroState.userName }
+        inputs: [{ kind: 'foreground.user-input', sourceText: userText, projectedText: userText }]
       }) }
     },
     appendFrame: adapter.append, recordFrame() {}
@@ -163,10 +171,7 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
     cardMemory: { appendRecall: ({ decision }) => decision }, requestCoordinates: new Map(),
     requestIdForMessages: () => '', tavernRetryLimiter: { handle() {} }
   })
-  const playerNames = request => request.messages.filter(message => message.source?.form === 'player-identity')
-    .map(message => message.source.trace.playerIdentity.name)
   await h.continueWithAgent()
-  assert.deepEqual(playerNames(h.requests[0]), ['玩家'])
   assert.match(h.requests[0].system, /玩家 is the player\./)
   await h.persistence.update(original.id, chat => {
     chat.macroState.local.gold = '50'
@@ -189,9 +194,10 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
   assert.equal(replies.filter(text => text === renamed).length, 1)
   assert.ok(!replies.includes(firstText))
   assert.equal(h.requests[1].system, h.requests[0].system)
-  assert.deepEqual(playerNames(h.requests[1]), ['玩家', '旅人'])
   await h.continueInPlace()
-  assert.deepEqual(playerNames(h.requests[2]), ['玩家', '旅人'])
+  assert.equal(h.requests.length, 3)
+  assert.doesNotMatch(JSON.stringify(h.requests), /player-identity|player_identity/)
+  assert.ok(h.target.session.deriveMessages().some(message => message.id === legacyIdentity.id))
 })
 
 test('a rich opening starts and renames safely in a native session', native, async t => {

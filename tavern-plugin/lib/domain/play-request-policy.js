@@ -56,6 +56,7 @@ function playMessage(message, systemSections, writingPreparationActive) {
   if (message?.role === 'assistant') return !source || source.kind === 'model' || tavernSource ? message : null
   if (message?.role === 'tool') return message
   if (message?.role !== 'user') return null
+  if (producer === 'dsh-tavern' && source.form === 'player-identity') return null
   if (!source || ['user', 'human'].includes(source.kind) || tavernSource ||
     reminders.tavernIsSkillReminder(source) || isCompactionCheckpointMessage(message)) return message
   return null

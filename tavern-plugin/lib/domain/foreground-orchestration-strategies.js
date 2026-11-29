@@ -189,16 +189,15 @@ export function projectRegenerationRequestMessages(messages) {
     const projectedPlayer = Object.assign({}, source[playerIndex], {
       content: Array.isArray(source[regenerationIndex].content) ? structuredClone(source[regenerationIndex].content) : []
     })
-    // Keep updates the frame adapter saw in the replaced turn if the new frame did not supersede them.
+    // Keep the writing rules the frame adapter saw if the new frame did not supersede them.
     const replaced = source.slice(playerIndex + 1, regenerationIndex)
     const tail = source.slice(regenerationIndex + 1, endIndex)
-    const retained = ['writingRulesSnapshot', 'playerIdentity'].flatMap(field => {
-      const isUpdate = message => message?.role === 'user' &&
-        isProducerSource(message.source, 'dsh-tavern') && message.source.trace?.[field]?.schemaVersion === 1
-      const last = tail.some(isUpdate) ? undefined : replaced.findLast(isUpdate)
-      return last ? [last] : []
-    })
-    result.push(projectedPlayer, ...retained, ...tail)
+    const isRulesUpdate = message => message?.role === 'user' &&
+      isProducerSource(message.source, 'dsh-tavern') && message.source.trace?.writingRulesSnapshot?.schemaVersion === 1
+    const retained = tail.some(isRulesUpdate) ? undefined : replaced.findLast(isRulesUpdate)
+    result.push(projectedPlayer)
+    if (retained) result.push(retained)
+    result.push(...tail)
     cursor = endIndex
   }
   if (cursor < source.length) result.push(...source.slice(cursor))

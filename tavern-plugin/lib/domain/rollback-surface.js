@@ -920,16 +920,15 @@ function collapseAppendedRegenerationInput(session, projection) {
   const replyIdx = Number.isSafeInteger(replySeq) ? nodes.indexOf(replySeq) : -1
   const tailEvents = (replyIdx > rIdx ? nodes.slice(rIdx + 1, replyIdx) : nodes.slice(rIdx + 1))
     .map(seq => eventAt(events, seq))
-  const isRetainedUpdate = (ev, field) => ev?.type === 'user/message' &&
-    isProducerSource(ev.data?.source, 'dsh-tavern') && ev.data.source.trace?.[field]?.schemaVersion === 1
+  const isRulesUpdate = ev => ev?.type === 'user/message' &&
+    isProducerSource(ev.data?.source, 'dsh-tavern') && ev.data.source.trace?.writingRulesSnapshot?.schemaVersion === 1
   try {
     if (pIdx >= 0) {
       const playerEvent = eventAt(events, nodes[pIdx])
       const keepIndices = new Set()
-      for (const field of ['writingRulesSnapshot', 'playerIdentity']) {
-        if (tailEvents.some(ev => isRetainedUpdate(ev, field))) continue
+      if (!tailEvents.some(isRulesUpdate)) {
         for (let index = rIdx - 1; index > pIdx; index -= 1) {
-          if (isRetainedUpdate(eventAt(events, nodes[index]), field)) {
+          if (isRulesUpdate(eventAt(events, nodes[index]))) {
             keepIndices.add(index)
             break
           }
