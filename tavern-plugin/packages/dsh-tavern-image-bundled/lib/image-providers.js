@@ -816,13 +816,15 @@ const ANIMA_SAMPLERS = ['euler', 'res_multistep', 'er_sde']
 const ANIMA_SCHEDULERS = ['sgm_uniform', 'beta', 'beta57', 'linear_quadratic']
 const ANIMA_RESOLUTIONS = ['square', 'portrait', 'landscape']
 
+// latent.moe 只放 curl 通过：Cloudflare 会重置 Node fetch 的连接，所以这里永远是子进程。
+// 系统自带的那只优先（证书库跟系统走，Cloudflare 前置最稳），都没有时交给 PATH 解析，
+// 因此下面的候选里最后一项是不带路径的 curl —— Windows 侧 libuv 会自动补 .exe。
+const CURL_CANDIDATES = process.platform === 'win32'
+  ? [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'curl.exe'), 'curl']
+  : ['/usr/bin/curl', '/usr/local/bin/curl', 'curl']
+
 function curlExecutable() {
-  if (process.platform !== 'win32') {
-    // macOS 和主流 Linux 发行版都自带 curl，交给 PATH 解析即可，不要拼 .exe。
-    return existsSync('/usr/bin/curl') ? '/usr/bin/curl' : 'curl'
-  }
-  const system = process.env.SystemRoot ? join(process.env.SystemRoot, 'System32', 'curl.exe') : ''
-  return system && existsSync(system) ? system : 'curl.exe'
+  return CURL_CANDIDATES.find(candidate => existsSync(candidate)) ?? 'curl'
 }
 
 function animaAuthArgs(channel, json = false) {
