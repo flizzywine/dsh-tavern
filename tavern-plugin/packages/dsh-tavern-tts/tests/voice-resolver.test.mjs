@@ -46,8 +46,8 @@ test('a voice with a source per service speaks with its saved one, through that 
   const tts = createTts(); t.after(() => tts.dispose())
   tts.registerProvider('test',fish('fish',{label:'Fish Audio'}))
   tts.registerProvider('test',fish('fish-local',{label:'本地 Drama3'}))
-  const both = defaultSource => ({name:'总经理',language:'zh',defaultSource,sources:{
-    fish:{kind:'voice-id',provider:'fish-audio',serviceId:'fish',voiceId:'b4bdf5dc66004241a21ff2df165bf442'},
+  const both = defaultSource => ({name:'两种做法',language:'zh',defaultSource,sources:{
+    fish:{kind:'voice-id',provider:'fish-audio',serviceId:'fish',voiceId:'0f1e2d3c4b5a69788796a5b4c3d2e1f0'},
     'fish-local':{kind:'reference-list',provider:'fish-audio',serviceId:'fish-local',references:[{media:'a'.repeat(64),text:'你好',language:'zh'}]}}})
   for (const [defaultSource, serviceId, kind] of [['fish-local','fish-local','reference'],['fish','fish','fish-audio'],['fish-local','fish-local','reference']]) {
     const v = validateVoiceSpec(both(defaultSource))
@@ -55,9 +55,9 @@ test('a voice with a source per service speaks with its saved one, through that 
     const spec = resolveVoiceSpec({voice:v,binding})
     assert.deepEqual([spec.effective.sourceId,spec.effective.voice.kind],[defaultSource,kind])
   }
-  assert.equal(resolveVoiceSpec({voice:both('fish-local'),binding:{voice:'gm',source:'fish'}}).effective.voice.params.referenceId,'b4bdf5dc66004241a21ff2df165bf442')
+  assert.equal(resolveVoiceSpec({voice:both('fish-local'),binding:{voice:'both',source:'fish'}}).effective.voice.params.referenceId,'0f1e2d3c4b5a69788796a5b4c3d2e1f0')
   assert.deepEqual(resolveVoiceSpec({voice:both('fish'),binding:{source:null}}),{effective:null,issues:[]})
-  assert.equal(activeSourceId(both('fish'),{voice:'gm'}),'fish')
+  assert.equal(activeSourceId(both('fish'),{voice:'both'}),'fish')
 })
 
 test('portable Fish IDs default to the official endpoint and never use a local endpoint implicitly', async t => {
