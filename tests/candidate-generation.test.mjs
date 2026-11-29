@@ -181,12 +181,12 @@ test('generating candidates keeps an explicit free story opening after binding',
   assert.equal(run.chat().mode, 'story')
 })
 
-test('剧本候选提交后定位到最后读到的块，查空和读到结尾提示不覆盖定位', async () => {
-  const run = harness({ mode: 'script', initialScriptCursor: 1, outputs: [async options => {
+test('剧本候选提交后定位到最后读到的后续块，查空和读到结尾提示不覆盖定位', async () => {
+  const run = harness({ mode: 'script', outputs: [async options => {
     const read = args => options.onToolCall({ name: 'tavern_read_script', arguments: args })
-    assert.equal(await read({ position: 2 }), '第 2 段\n雨夜追踪。')
-    assert.match(await read({ query: '钟楼' }), /^第 3 段\n[^\n]*钟楼/)
     assert.equal(await read({ position: 1 }), '第 1 段\n旅店相遇。')
+    assert.match(await read({ query: '钟楼' }), /^第 3 段\n[^\n]*钟楼/)
+    assert.equal(await read({ position: 2 }), '第 2 段\n雨夜追踪。')
     assert.equal(await read({ query: '门铃' }), '剧本里没有「门铃」。')
     assert.equal(await read({ position: 4 }), '剧本到这里结束。')
     const retiredCall = await options.onToolCall({ name: 'tavern_point_script', arguments: { position: 4 } })
@@ -196,9 +196,9 @@ test('剧本候选提交后定位到最后读到的块，查空和读到结尾�
   run.mutateChat(chat => { chat.scriptState.lastReference = { chunkId: 'chunk-00001', order: 0 } })
   let started
   await run.candidates.generate({ sessionId: 'session-1', messageId: 'script-choice', onStarted(value) { started = value } })
-  assert.equal(run.chat().scriptState.cursor, 0)
-  assert.equal(run.chat().scriptState.sourceOffset, 0)
-  assert.deepEqual(run.chat().candidates.script, { cursor: 0, ended: false })
+  assert.equal(run.chat().scriptState.cursor, 1)
+  assert.equal(run.chat().scriptState.sourceOffset, script().chunks[0].text.length)
+  assert.deepEqual(run.chat().candidates.script, { cursor: 1, ended: false })
   assert.equal(run.chat().timeline.revision, started.basedOn.revision + 1)
 
   const located = run.chat()
@@ -207,12 +207,17 @@ test('剧本候选提交后定位到最后读到的块，查空和读到结尾�
   assert.equal(run.chat().timeline.revision, located.timeline.revision)
 })
 
-test('没有查阅时只为仍停在上一块的游标补推一块', async () => {
-  for (const [initialScriptCursor, previous, positionEvent, want] of [
-    [0, 0, null, 1], [1, 0, null, 1], [0, 0, { kind: 'manual-focus', cursor: 1 }, 0],
-    [0, 0, { kind: 'set-chunk-size', chunkSize: 600 }, 0], [2, 2, null, 3]
+test('无论是否查阅，只为本轮仍停在正文用过的位置补推一块', async () => {
+  for (const [initialScriptCursor, previous, readPosition, positionEvent, want] of [
+    [0, 0, undefined, null, 1], [0, 0, 1, null, 1], [1, 1, 1, null, 2],
+    [1, 0, undefined, null, 1], [1, 0, 1, null, 1], [1, 0, 2, null, 1],
+    [0, 0, 1, { kind: 'manual-focus', cursor: 1 }, 0],
+    [0, 0, 1, { kind: 'set-chunk-size', chunkSize: 600 }, 0], [2, 2, 3, null, 3]
   ]) {
-    const run = harness({ mode: 'script', initialScriptCursor, outputs: [JSON.stringify({ choices: storyChoices })] })
+    const run = harness({ mode: 'script', initialScriptCursor, outputs: [async options => {
+      if (readPosition !== undefined) await options.onToolCall({ name: 'tavern_read_script', arguments: { position: readPosition } })
+      return JSON.stringify({ choices: storyChoices })
+    }] })
     run.mutateChat(chat => {
       chat.scriptState.lastReference = { chunkId: script().chunks[previous].id, order: previous }
       if (positionEvent) chat.scriptState = run.continuity.transition({ script: script(), state: chat.scriptState, event: positionEvent }).state

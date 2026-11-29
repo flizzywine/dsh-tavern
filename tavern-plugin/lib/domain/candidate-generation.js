@@ -458,7 +458,7 @@ const COMPACT_CANDIDATE_SUBMIT_TOOL = Object.freeze({
 
 export const SCRIPT_READ_TOOL = Object.freeze({
   name: 'tavern_read_script',
-  description: '按段号读剧本，或按关键词搜索全本。候选提交成功后，从最后一次读到的段落接着演。',
+  description: '按段号读剧本，或按关键词搜索全本。候选提交后，最后读到的后续段落成为续写起点。',
   parameters: {
     type: 'object',
     properties: {

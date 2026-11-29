@@ -268,15 +268,18 @@ export function createScriptContinuity() {
 
     if (event.kind === 'manual-focus' || event.kind === 'candidate-position') {
       if (state.prepared !== null) throw new Error('这一轮还没写完，请稍后再更改起点')
-      const explicit = event.kind === 'manual-focus' || event.cursor !== undefined
-      if (explicit && (!Number.isSafeInteger(event.cursor) || event.cursor < 1 || event.cursor > chunks.length)) throw new Error('请选择有效的剧本块号')
-      if (!explicit && !shouldRecommendNext(state, chunks)) return { state, changed: false }
-      const next = explicit ? event.cursor - 1 : state.cursor + 1
+      const manual = event.kind === 'manual-focus'
+      const hasTarget = manual || event.cursor !== undefined
+      if (hasTarget && (!Number.isSafeInteger(event.cursor) || event.cursor < 1 || event.cursor > chunks.length)) throw new Error('请选择有效的剧本块号')
+      const target = hasTarget ? event.cursor - 1 : state.cursor
+      const reposition = manual || target > state.cursor
+      const next = reposition ? target : state.cursor + Number(shouldRecommendNext(state, chunks))
+      if (!reposition && next === state.cursor) return { state, changed: false }
       const offset = chunkOffsets(chunks)[next]
       const changed = next !== state.cursor || state.sourceOffset !== offset
       state.cursor = next
       state.sourceOffset = offset
-      if (explicit) state.explicitPosition = true
+      if (reposition) state.explicitPosition = true
       return { state, changed }
     }
 
