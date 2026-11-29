@@ -19,7 +19,7 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { createElement: h, act } = React
-  let definition, panel, composerSlot, composerTool
+  let definition, panel, composerTool
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   vm.runInNewContext(source, { window: { __ModuleLoader__: { load(value) { definition = value } } }, document, setTimeout, clearTimeout })
   const module = definition.factory(() => React)
@@ -35,7 +35,7 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
   const ready = { enabled: false, turns: [] }
   const ui = {
     registerPanel(value) { panel = value },
-    registerComposerSlot(value) { composerSlot = value },
+    registerComposerSlot() { assert.fail('快捷按钮应在侧栏输入区') },
     registerComposerTool(value) { composerTool = value },
     watchState() { return () => {} },
     watchTurnState(_gameId, listener) { listener(); return () => {} },
@@ -60,40 +60,36 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
     }
   }
   const sidebar = {
-    renderSideChat: ({ value, onSend, tools, feedback }) => h('div', null,
-      h('output', null, value), h('button', { onClick: onSend }, '发送'), tools, feedback)
+    renderSideChat: ({ value, onSend, tools, feedback, inputLabel }) => h('div', { 'data-side-chat': true },
+      h('output', null, value), feedback, h('textarea', { 'aria-label': inputLabel, value, readOnly: true }),
+      h('button', { onClick: onSend }, '发送'), tools)
   }
   module.apply({ tavernUi: ui, betterSidebar: sidebar, effect: create => t.after(create()),
     get: name => name === 'uiWorkspace' ? { openSession(target) { calls.push(['openSession', { ...target }]) } } : undefined })
   const host = document.getElementById('root')
   const root = createRoot(host)
   try {
-    async function renderWorkspace(gameId) {
-      await act(async () => {
-        root.render(h(React.Fragment, null, composerSlot.render({ sessionId: 'game' }),
-          composerTool.render({ sessionId: 'game' }), gameId && h(panel.render, { gameId, visible: true })))
-      })
-    }
+    await act(async () => {
+      root.render(h(React.Fragment, null, composerTool.render({ sessionId: 'game' }),
+        h(panel.render, { gameId: 'game', visible: true })))
+    })
     async function click(label) {
       const button = [...host.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') || node.textContent) === label)
       assert.ok(button && !button.disabled, label)
       await act(async () => { button.click() })
     }
-    assert.deepEqual([...composerSlot.modes], ['play'])
-    await renderWorkspace(null)
     await click('打开剧情导演')
     assert.deepEqual(calls.at(-1), ['openPanel', 'director', 'game'])
-    await click('剧情路线')
-    assert.deepEqual(calls.at(-1), ['openPanel', 'director', 'game'])
-    await renderWorkspace('another-game')
-    assert.match(host.querySelector('nav [aria-pressed="true"]').textContent, /导演对话/)
-    await renderWorkspace('game')
-    assert.match(host.textContent, /钟楼忽然响起/)
-    assert.doesNotMatch(host.textContent, /不应出现/)
+    const sideChat = host.querySelector('[data-side-chat]')
+    const input = sideChat.querySelector('textarea')
+    const shortcuts = sideChat.querySelector('[aria-label="剧情导演快捷入口"]')
+    assert.equal(shortcuts.nextElementSibling, input)
     await click('脑暴灵感')
-    assert.match(host.querySelector('nav [aria-pressed="true"]').textContent, /导演对话/)
+    assert.equal(document.activeElement, input)
     await click('剧情路线')
     assert.match(host.querySelector('nav [aria-pressed="true"]').textContent, /剧情计划/)
+    assert.match(host.textContent, /钟楼忽然响起/)
+    assert.doesNotMatch(host.textContent, /不应出现/)
     await click('点亮')
     assert.match(host.textContent, /已点亮/)
     await click('完整路线工作台')
