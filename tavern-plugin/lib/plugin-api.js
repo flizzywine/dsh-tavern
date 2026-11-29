@@ -185,6 +185,7 @@ function linkedRecordChange({ packId, figureId, release, identity } = {}) {
 }
 
 export function createTavernPluginApi(deps) {
+  const workbenchTaskEntries = new Map()
   const guideSources = new Map()
   const settledHandlers = new Set()
   const removedHandlers = new Set()
@@ -220,7 +221,7 @@ export function createTavernPluginApi(deps) {
     }
     return name
   }
-  const capabilities = Object.freeze({ gameMode: 1, hostBehavior: 1, controlInput: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
+  const capabilities = Object.freeze({ gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
     ...(deps.writingSources ? { writingPreparation: 8 } : {}),
@@ -515,6 +516,61 @@ export function createTavernPluginApi(deps) {
       registry.set(key, entry); changed()
       return () => { if (registry.get(key) === entry) { registry.delete(key); changed() } }
     }, label)
+  }
+
+  function workbenchToolNames(names) {
+    if (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim() || name.trim() !== name)) {
+      throw new TypeError('tools 必须是工具名称数组')
+    }
+    return new Set(names)
+  }
+
+  const workbenchTasks = {
+    async list() {
+      const entries = await Promise.all([...workbenchTaskEntries].map(async ([task, entry]) => {
+        const { owner, label, description, order } = entry
+        if (await accessScope(owner) || workbenchTaskEntries.get(task) !== entry) return null
+        return { task, label, description, order }
+      }))
+      return entries.filter(Boolean).sort((a, b) => a.order - b.order || a.task.localeCompare(b.task))
+    },
+    async forChat(chat) {
+      const task = chat?.task
+      if (chat?.mode !== 'card' || typeof task !== 'string' || !task.includes('/')) return null
+      const entry = workbenchTaskEntries.get(task)
+      if (!entry || await accessScope(entry.owner) || workbenchTaskEntries.get(task) !== entry) {
+        throw new Error('工作台任务不可用：' + task + '。请检查提供此任务的插件是否已加载。')
+      }
+      const cardPath = chat.cardPath || ''
+      const context = {
+        gameId: chat.sessionId,
+        chat: { mode: chat.mode, cardPath, task },
+        card: cardPath ? { path: cardPath, name: chat.cardName } : null,
+        resources: chat.workspace?.mountedResources || []
+      }
+      async function value(field, tools) {
+        try {
+          const source = entry[field]
+          const input = tools === undefined ? context : { ...context, tools }
+          const result = typeof source === 'function' ? await bounded(source(structuredClone(input)), '工作台任务 ' + field) : source
+          if (field === 'tools') return workbenchToolNames(result)
+          if (typeof result !== 'string') throw new TypeError(field + ' 必须返回字符串')
+          return result.slice(0, MAX_SECTION_TEXT)
+        } catch (error) {
+          recordError(chat.sessionId, entry.owner, '工作台任务 ' + field, error)
+          throw error
+        }
+      }
+      return {
+        inherit: entry.inherit,
+        intro: () => value('intro'),
+        tools: typeof entry.tools === 'function' ? schemas => value('tools', schemas) : () => entry.tools,
+        async system(schemas) {
+          const text = (await value('system', schemas)).trim()
+          return text ? { name: 'tavern-plugin:' + entry.owner + ':workbench-task:' + entry.id, text, interpolate: false } : null
+        }
+      }
+    }
   }
 
   async function collectSections(registry, context, label, disabled, signal) {
@@ -1393,6 +1449,27 @@ export function createTavernPluginApi(deps) {
       if (imported !== undefined && typeof imported !== 'function') throw new TypeError('imported 必须是函数')
       const entry = { owner, id, label: label.trim(), extensions: [...new Set(list)], convert, imported }
       return register.call(this, cardImporters, owner + '/' + id, entry, 'tavern.cardImporter()', '导入器 ' + id + ' 已注册')
+    },
+
+    workbenchTask({ id, label, description = '', order = 100, intro = '', inherit = {}, system = '', tools } = {}) {
+      const owner = ownerOf(this)
+      sectionName(id)
+      if (typeof label !== 'string' || !label.trim()) throw new TypeError('label 必须是非空字符串')
+      if (typeof description !== 'string') throw new TypeError('description 必须是字符串')
+      if (!Number.isFinite(order)) throw new TypeError('order 必须是有限数值')
+      textOrFunction(intro); textOrFunction(system)
+      if (!inherit || typeof inherit !== 'object' || Array.isArray(inherit)) throw new TypeError('inherit 必须是对象')
+      const sources = { persona: true, cardReference: true, workspace: true, memory: true }
+      for (const [key, enabled] of Object.entries(inherit)) {
+        if (!Object.hasOwn(sources, key) || typeof enabled !== 'boolean') throw new TypeError('无效的 inherit 设置：' + key)
+        sources[key] = enabled
+      }
+      const names = tools === undefined || typeof tools === 'function' ? tools : workbenchToolNames(tools)
+      const key = owner + '/' + id
+      return register.call(this, workbenchTaskEntries, key, {
+        owner, id, label: label.trim(), description: description.trim(), order, intro,
+        inherit: Object.freeze(sources), system, tools: names
+      }, 'tavern.workbenchTask()', '工作台任务 ' + key + ' 已注册')
     },
 
     // Where a tool this plugin registered with DSH shows: in play, in the card workbench, or both.
@@ -2729,7 +2806,7 @@ export function createTavernPluginApi(deps) {
     return results.sort((a, b) => (order.get(a.versionId) ?? 0) - (order.get(b.versionId) ?? 0))
   }
 
-  return Object.freeze({ resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, service, mvuProvider, mvuProviderActive, mvuProviderRegistered, capabilities, toolModesFor, playPluginToolNames, toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability, callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources, gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
+  return Object.freeze({ resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service, mvuProvider, mvuProviderActive, mvuProviderRegistered, capabilities, toolModesFor, playPluginToolNames, toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability, callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources, gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
     characterDesignAvailable: () => handlers.get(CHARACTER_DESIGN_PLUGIN + '/read')?.owner === CHARACTER_DESIGN_PLUGIN,
     listGalleryProviderItems, readGalleryProviderImage, removeGalleryProviderItems,
     // The asset library's access to the 配图 人物库 records (registerImageLibrary schema 4); outside any card.

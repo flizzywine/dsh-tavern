@@ -50632,6 +50632,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 			const [uiMode, setUiMode] = React.useState("play");
 			const [trustedCardMode, setTrustedCardMode] = React.useState(true);
 			const [cardEntry, setCardEntry] = React.useState("");
+			const [pluginWorkbenchTasks, setPluginWorkbenchTasks] = React.useState([]);
 			const [openingPicker, setOpeningPicker] = React.useState(null);
 			// 选卡/开局准备页展开时收起卡片自带的悬浮应用（外置小手机挂在宿主 body 上，
 			// 会盖住开场白预览和 letter 列表）；进入对局后由「人物卡应用」面板停靠显示。
@@ -51170,6 +51171,17 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 					onError: function (error) { tavernErrorHub.report("开局准备", error); }
 				});
 			}, [openingPicker && openingPicker.preparationId]);
+			React.useEffect(function () {
+				if (!picking || uiMode !== "card") return;
+				let active = true;
+				setPluginWorkbenchTasks([]);
+				void call("listWorkbenchTasks").then(function (result) {
+					if (active) setPluginWorkbenchTasks(result.tasks || []);
+				}, function (error) {
+					if (active) tavernErrorHub.report("工作台起始任务", error);
+				});
+				return function () { active = false; };
+			}, [picking, uiMode]);
 			function openPicker() {
 				setMenuSession(null);
 				setCardEntry("");
@@ -52353,20 +52365,28 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 				: (cardEntry === "writing-skill" || cardEntry === "extract"
 					? h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { startInitialImport("source"); } }, "导入剧本")
 					: null);
+			const workbenchTasks = [
+				{ task: "create", order: 10, label: "新建人物卡", description: "逐题问答确定角色与开场，可选 MVU 变量和前端美化，先看草图再建卡", start: () => newCardConversation(null, "create", "新建人物卡") },
+				{ task: "edit", order: 20, label: "修改人物卡", description: "先选择人物卡，再追加修改任务提示词", start: () => setCardEntry("edit") },
+				{ task: "gentle", order: 30, label: "人物卡温和改写", description: "人物卡被模型拒绝输出时，适当改写为温和版本，减少拒绝并实测效果", start: () => setCardEntry("gentle") },
+				{ task: "mvu", order: 40, label: "把人物卡转成 MVU 版", description: "转换为 MVU 后，状态栏绝对不会掉格式", start: () => setCardEntry("mvu") },
+				{ task: "writing-skill", order: 50, label: "创建写作 Skill", description: "从素材中提炼写作提示词，明确适用与禁用场景，用于前台正文写作", start: () => openResourcePicker("writing-skill") },
+				{ task: "extract", order: 60, label: "从剧本新建人物卡", description: "先选择至少一份剧本，再进入工作台", start: () => openResourcePicker("extract") },
+				{ task: "resource-edit", order: 70, label: "修改剧本 / 世界书 / 预设", description: "先选择一个目标，再进入工作台修改", start: () => openResourcePicker("resource-edit") },
+				{ task: "blank", order: 80, label: "空白开始", description: "不追加任务提示词，自由使用完整卡片 Agent", start: () => newCardConversation(null) },
+				...pluginWorkbenchTasks
+			].sort((a, b) => a.order - b.order);
 			const cardPicker = h("div", { className: "dsh-tavern-card-picker", role: "dialog", "aria-modal": "true", "aria-label": "选择卡片工作台起始任务" }, pickerError,
 				h("div", { className: "dsh-tavern-card-picker-head" }, cardEntry ? h("button", { className: "dsh-tavern-btn", onClick: function () { setCardEntry(""); } }, "← 返回") : h("span", null, "选择起始任务"), cardEntry === "writing-skill" ? h("span", null, "选择参考素材（至少 1 份）") : cardEntry === "extract" ? h("span", null, "选择初始剧本（至少 1 份）") : cardEntry === "mvu" ? h("span", null, "选择要转换的人物卡") : cardEntry === "resource-edit" ? h("span", null, "选择一个编辑目标") : null, h("span", { className: "dsh-tavern-spacer" }), cardEntry === "edit" || cardEntry === "gentle" || cardEntry === "mvu" ? h(MobileCardImportButton, { inputRef: fileRef, disabled: busy, onImported: refreshImportedCards }) : null, initialImportButtons, h("button", { className: "dsh-tavern-btn", onClick: closePicker }, "关闭")),
 				cardImportNotice,
 				h("input", { ref: initialImportRef, type: "file", style: { display: "none" }, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importInitialResource(f, initialImportKindRef.current); e.target.value = ""; } }),
-					(cardEntry === "edit" || cardEntry === "gentle" || cardEntry === "mvu") ? workbenchCards : cardEntry === "writing-skill" || cardEntry === "extract" || cardEntry === "resource-edit" ? initialResourcePicker : h(React.Fragment, null,
-						h("button", { className: "dsh-tavern-card-pick", disabled: busy, onClick: function () { newCardConversation(null, "create", "新建人物卡"); } }, h("b", null, "新建人物卡"), h("span", null, "逐题问答确定角色与开场，可选 MVU 变量和前端美化，先看草图再建卡")),
-						h("button", { className: "dsh-tavern-card-pick", disabled: busy, onClick: function () { setCardEntry("edit"); } }, h("b", null, "修改人物卡"), h("span", null, "先选择人物卡，再追加修改任务提示词")),
-						h("button", { className: "dsh-tavern-card-pick", disabled: busy, onClick: function () { setCardEntry("gentle"); } }, h("b", null, "人物卡温和改写"), h("span", null, "人物卡被模型拒绝输出时，适当改写为温和版本，减少拒绝并实测效果")),
-						h("button", { className: "dsh-tavern-card-pick", disabled: busy, onClick: function () { setCardEntry("mvu"); } }, h("b", null, "把人物卡转成 MVU 版"), h("span", null, "转换为 MVU 后，状态栏绝对不会掉格式")),
-						h("button", { className: "dsh-tavern-card-pick", disabled: busy, onClick: function () { openResourcePicker("writing-skill"); } }, h("b", null, "创建写作 Skill"), h("span", null, "从素材中提炼写作提示词，明确适用与禁用场景，用于前台正文写作")),
-						h("button", { className: "dsh-tavern-card-pick", disabled: busy, onClick: function () { openResourcePicker("extract"); } }, h("b", null, "从剧本新建人物卡"), h("span", null, "先选择至少一份剧本，再进入工作台")),
-						h("button", { className: "dsh-tavern-card-pick", disabled: busy, onClick: function () { openResourcePicker("resource-edit"); } }, h("b", null, "修改剧本 / 世界书 / 预设"), h("span", null, "先选择一个目标，再进入工作台修改")),
-					h("button", { className: "dsh-tavern-card-pick", disabled: busy, onClick: function () { newCardConversation(null); } }, h("b", null, "空白开始"), h("span", null, "不追加任务提示词，自由使用完整卡片 Agent"))
-				)
+				(cardEntry === "edit" || cardEntry === "gentle" || cardEntry === "mvu") ? workbenchCards
+					: cardEntry === "writing-skill" || cardEntry === "extract" || cardEntry === "resource-edit" ? initialResourcePicker
+					: workbenchTasks.map(function (entry) {
+						return h("button", { key: entry.task, className: "dsh-tavern-card-pick", disabled: busy,
+							onClick: entry.start || (() => newCardConversation(null, entry.task, entry.label))
+						}, h("b", null, entry.label), entry.description ? h("span", null, entry.description) : null);
+					})
 			);
 			const updateMessage = updateStatus.phase === "checking"
 				? "正在向 GitHub 核实最新构建…"
@@ -75166,6 +75186,10 @@ function clipReplayCore() {
 					return;
 				}
 				const result = await rpc("getCardTaskPrompt", { task: task }, sessionId);
+				if (result?.workbench) {
+					if (result.text) input.setDraft(result.text);
+					return;
+				}
 				const taskPrompt = String(result && result.text || "").trim();
 				const draft = String(input.state.getSnapshot().draft || "");
 				const supplement = [draft, taskSupplement].filter(Boolean).join("\n\n");

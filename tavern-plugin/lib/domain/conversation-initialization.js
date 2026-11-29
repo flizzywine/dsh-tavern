@@ -182,6 +182,11 @@ export function createConversationInitialization(options) {
     // 再落盘 Tavern 对话，避免失败时留下只有映射、没有原生开场白的半初始化记录。
     const openingTarget = typeof sessionId === 'string' && sessionId !== '' ? await trace.stage('waitSession', () => native.wait(sessionId)) : undefined
     const chat = newChat(card, chatMode || 'story')
+    if (typeof sessionId === 'string') chat.sessionId = sessionId
+    if (chatMode === 'card' && typeof cardTask === 'string' && cardTask) {
+      chat.task = cardTask
+      await options.workbenchTaskForChat?.(chat)
+    }
     if (chat.mode === 'story') chat.scriptOptOut = scriptStart?.mode === 'story'
     chat.bypassPlanId = runtimePresetSnapshot && runtimePresetSnapshot.planId || ''
     chat.runtimePresetSnapshot = runtimePresetSnapshot
@@ -216,7 +221,6 @@ export function createConversationInitialization(options) {
         status: 'pending'
       }
     } : { enabled: false }
-    if (typeof sessionId === 'string') chat.sessionId = sessionId
     // The opening draft already projected this book; rebuilding the prefix from
     // that projection avoids a second read and inspect of the same document.
     // New games keep no copy: they follow the library, so an edit takes effect.
@@ -232,7 +236,6 @@ export function createConversationInitialization(options) {
       chat.scriptState = scriptContinuity.transition({ script, state: chat.scriptState,
         event: { kind: 'set-chunk-size', chunkSize: currentSettings.scriptChunkSize || 500 } }).state
     }
-    if (typeof sessionId === 'string') chat.sessionId = sessionId
     if (greeting !== '') chat.messages.push(Object.assign({
       role: 'assistant',
       ...replyProse(formOpening ? greeting : openingSourceText, formOpening ? { ...openingProjection, projectionText: greeting, renderedText: greeting, sessionText: greeting, displayText: greeting, displayMode: 'markdown' } : openingProjection),

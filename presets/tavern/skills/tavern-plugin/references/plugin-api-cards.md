@@ -2,6 +2,28 @@
 
 宿主侧 `ctx.tavern` 中读写人物卡库与 Skill、台词标注与角色素材的接口。
 
+## `workbenchTask({ id, label, description?, order?, intro?, inherit?, system?, tools? })`
+
+全局插件可以在「新建卡片工作台对话」里加入自己的起始任务。用 `ctx.tavern.capabilities?.workbenchTask === 1` 检查支持。注册随插件卸载自动撤销。
+
+```js
+ctx.tavern.workbenchTask({
+  id: 'image',
+  label: '生图模式',
+  description: '用独立会话整理素材和生成图片',
+  intro: '我想制作一张图。',
+  inherit: { persona: true, cardReference: false, workspace: false, memory: false },
+  system: () => readImageModeSettings().system,
+  tools: () => readImageModeSettings().tools
+})
+```
+
+- `id` 使用小写字母、数字、点、下划线或连字符。宿主把 `插件名/id` 保存在 `chat.task`，以后打开该对话继续按这个任务装配。插件停用期间可以查看会话，重新启用插件后即可继续发送。
+- `order` 越小越靠前，内置入口依次使用 10 到 80，插件入口默认 100。点击入口会创建一条空白工作台会话。
+- `intro` 是首次打开时预填到输入框的文字，留空可以直接等待玩家输入。 `system` 在模型请求装配时追加系统段。两者可传字符串或异步函数，函数收到 `{ gameId, chat: { mode, cardPath, task }, card, resources }`，其中 `card` 是 `{ path, name }` 或 `null`，`resources` 是本会话已关联的资源。
+- `inherit` 的四项默认都为 `true`，分别控制工作台性格、人物卡与常驻世界书引用、资源工作区说明和自动改卡记忆。
+- `tools` 接受工具名称数组或返回数组的异步函数。省略时沿用工作台工具，空数组隐藏所有工具。白名单从已通过宿主检查的工具中筛选，仍遵循 Skill 解锁、插件可见范围和联网规则。 `tools` 回调的 `tools` 字段是筛选前可用的工具 schema，`system` 回调收到筛选后的 schema。
+
 ## 人物卡库、改卡与 Skill（第 2 版）
 
 不进游戏也能用：卡片工作台类插件（调卡、批量装脚本、整理经验）靠这几个接口读写人物卡和 Skill，不用直接读写 Tavern 的数据目录。

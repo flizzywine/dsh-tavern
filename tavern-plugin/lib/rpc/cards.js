@@ -53,6 +53,9 @@ export function createCardHandlers(deps) {
     async listCards(args) {
       return { cards: await listCards() }
     },
+    async listWorkbenchTasks() {
+      return { tasks: await pluginApi.workbenchTasks.list() }
+    },
     async getCard(args) {
       const cardPath = normalizeResourcePath(args && args.path, 'card')
       const workspace = await readCardWorkspace(cardPath)
@@ -61,6 +64,11 @@ export function createCardHandlers(deps) {
     },
     async getCardTaskPrompt(args) {
       const task = str(args && args.task)
+      if (task.includes('/')) {
+        const chat = await chatForSession(args?.sessionId)
+        const workbench = chat?.task === task ? await pluginApi.workbenchTasks.forChat(chat) : null
+        if (workbench) return { task, text: await workbench.intro(), workbench: true }
+      }
       const promptName = cardTaskPrompts[task]
       if (promptName === undefined) throw new Error('未知卡片任务: ' + task)
       const chat = await chatForSession(args && args.sessionId)

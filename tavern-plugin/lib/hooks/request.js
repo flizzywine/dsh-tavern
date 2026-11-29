@@ -44,6 +44,7 @@ export function registerRequestHooks({
   backgroundAgentRunner,
   gameModes,
   cardMemory,
+  workbenchTaskForChat,
   projectWorldbookRecovery,
   chatForSession,
   chatHeaderForSession = chatForSession,
@@ -116,6 +117,8 @@ export function registerRequestHooks({
     const currentChat = projectWorldbookRecovery || firstMvuStep ? await chatForSession(sessionId) : chat
     const recovered = await appendWorldbookRecovery({ chat: currentChat, payload, decision: prepared, project: projectWorldbookRecovery })
     const withChanges = appendVariableChanges({ chat: currentChat, payload, decision: recovered })
+    if (chat?.mode === 'card' && Number(payload.step) === 1 &&
+        (await workbenchTaskForChat?.(chat))?.inherit.memory === false) return withChanges
     try { return await cardMemory.appendRecall({ chat, payload, decision: withChanges }) }
     catch (error) { console.warn('[Tavern card memory] recall unavailable:', error.message); return withChanges }
   }

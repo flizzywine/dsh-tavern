@@ -700,22 +700,28 @@ export function createNativePlayOrchestrationStrategy(options) {
     // Play rules arrive in the foreground frame. Still replace the inherited
     // sections explicitly so removing play-mode cannot restore DSH's persona.
     const cardEdit = mode === 'card' && input.chat?.cardEditContext?.version === 1
+    const workbenchTask = mode === 'card' ? input.workbenchTask : null
+    const inherit = workbenchTask?.inherit
     const fixed = (input.fixedSystemSections || []).filter(section => section.name !== 'tavern:user-preference')
     const sections = mode === 'card' && !cardEdit ? [] : fixed.slice()
-    if (mode === 'card') {
+    if (mode === 'card' && inherit?.persona !== false) {
       const text = typeof options.cardPersonaText === 'function' ? options.cardPersonaText().trim() : ''
       if (text) sections.push({ name: 'tavern:card-system', text: promptSection('card_agent_persona', CARD_PERSONA_SCOPE + '\n\n' + text) })
     }
     if (mode === 'card' && !cardEdit) {
       // Card material is reference data for the card Agent, not its persona.
-      const reference = fixed.filter(section => CARD_REFERENCE_SECTIONS.has(section.name))
-      if (reference.length) {
-        const note = typeof options.cardReferencePrompt === 'function' ? options.cardReferencePrompt().trim() : ''
-        if (note) sections.push({ name: 'tavern:card-reference', text: note })
-        sections.push(...reference.map(cardReferenceSection))
+      if (inherit?.cardReference !== false) {
+        const reference = fixed.filter(section => CARD_REFERENCE_SECTIONS.has(section.name))
+        if (reference.length) {
+          const note = typeof options.cardReferencePrompt === 'function' ? options.cardReferencePrompt().trim() : ''
+          if (note) sections.push({ name: 'tavern:card-reference', text: note })
+          sections.push(...reference.map(cardReferenceSection))
+        }
       }
-      const workspace = options.workspaceContext(input.cwd, input.workspaceProjection)
-      if (workspace !== '') sections.push({ name: 'tavern:resource-workspace', text: workspace })
+      if (inherit?.workspace !== false) {
+        const workspace = options.workspaceContext(input.cwd, input.workspaceProjection)
+        if (workspace !== '') sections.push({ name: 'tavern:resource-workspace', text: workspace })
+      }
     }
     if (playMode) {
       const raw = await options.resolvePreset(input.chat)
@@ -744,11 +750,13 @@ export function createNativePlayOrchestrationStrategy(options) {
       finalTools = tools.filter(schema => options.controlledToolNames.has(schema.name) ? visible.has(schema.name)
         : unlocked.has(schema.name) && pluginToolModeAllows(options.pluginToolModes?.(schema.name), mode))
     }
-    if (knownTools) {
+    const allowlist = await workbenchTask?.tools(finalTools)
+    if (allowlist) finalTools = finalTools.filter(schema => allowlist.has(schema.name))
+    if (knownTools || allowlist) {
       assembly.tools = finalTools
     }
     const mountedResources = input.chat?.workspace?.mountedResources
-    if (mode === 'card' && finalTools.some(tool => tool.name === 'tavern_read_play_chat') &&
+    if (mode === 'card' && inherit?.workspace !== false && finalTools.some(tool => tool.name === 'tavern_read_play_chat') &&
       Array.isArray(mountedResources) && mountedResources.some(resource => resource?.kind === 'play-chat')) {
       sections.push({ name: 'tavern:play-chat-diagnostics',
         text: '排查已关联的游玩记录时，先调用 tavern_read_play_chat，参数 layer 填 overview。存在多个引用时填对应的 ref。' })
@@ -789,6 +797,8 @@ export function createNativePlayOrchestrationStrategy(options) {
       const text = await options.foregroundCandidatePrompt(input.chat)
       if (text) sections.push({ name: 'tavern:foreground-candidates', text })
     }
+    const workbenchSection = await workbenchTask?.system(finalTools)
+    if (workbenchSection) sections.push(workbenchSection)
     assembly.sections = sections
     return assembly
   }

@@ -83,6 +83,7 @@ export function registerTurnLifecycleHooks({
   nativeWorldBookTemplateContext,
   persistClearedBodyEdits,
   pluginPromptSections,
+  workbenchTaskForChat,
   publishResourceWorkspace,
   readChatCard,
   replaceAssistantReply,
@@ -243,6 +244,7 @@ export function registerTurnLifecycleHooks({
       if (activated) chat = { ...chat, ...activated }
     }
     const mode = chat && chat.requestMode !== 'sillytavern' ? await turnOrchestrator.modeFor(agent.session.id) : ''
+    const workbenchTask = mode === 'card' ? await workbenchTaskForChat?.(chat) : null
     if (chat && chat.requestMode !== 'sillytavern' && ['story', 'script', 'card'].includes(mode)) {
       await timed('prefix', () => ensureNativeSystemPrefix(agent.session, chat))
     }
@@ -279,6 +281,7 @@ export function registerTurnLifecycleHooks({
       sessionId: agent.session.id,
       toolDefinitions: tools,
       chat,
+      workbenchTask,
       cwd: agent.session.header && agent.session.header.cwd,
       workspaceProjection,
       fixedSystemSections

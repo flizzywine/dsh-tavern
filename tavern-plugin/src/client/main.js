@@ -1630,6 +1630,10 @@ function clipReplayCore() {
 					return;
 				}
 				const result = await rpc("getCardTaskPrompt", { task: task }, sessionId);
+				if (result?.workbench) {
+					if (result.text) input.setDraft(result.text);
+					return;
+				}
 				const taskPrompt = String(result && result.text || "").trim();
 				const draft = String(input.state.getSnapshot().draft || "");
 				const supplement = [draft, taskSupplement].filter(Boolean).join("\n\n");
