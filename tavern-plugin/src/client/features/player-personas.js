@@ -73,7 +73,6 @@ function PlayerPersonaTab(props) {
         finally { setBusy(false); }
     }
     const saved = library?.items.find(item => item.id === draft?.id);
-    const builtin = saved?.builtin === true;
     const dirty = draft && (!saved || draft.name !== saved.name || draft.description !== saved.description);
     function edit(next) {
         setDraft(next); setNotice(""); setError("");
@@ -94,16 +93,16 @@ function PlayerPersonaTab(props) {
         h("div", { className: "ap-ui dsh-wbd-detail dsh-tavern-player-personas" },
             h(packUi.SubpageHead, { parent: "人设管理", title: saved?.name || "新建玩家设定", onBack: back }),
             feedback,
-            h("form", { className: "dsh-tavern-player-persona-form", onSubmit: event => { event.preventDefault(); if (library && !busy && !builtin && dirty && draft.name.trim()) void change("save", draft); } },
-                h("label", null, "名称", h("input", { className: "fork-textarea", value: draft.name, maxLength: 80, required: true, disabled: busy, readOnly: builtin, autoFocus: !draft.id,
+            h("form", { className: "dsh-tavern-player-persona-form", onSubmit: event => { event.preventDefault(); if (library && !busy && dirty && draft.name.trim()) void change("save", draft); } },
+                h("label", null, "名称", h("input", { className: "fork-textarea", value: draft.name, maxLength: 80, required: true, disabled: busy, autoFocus: !draft.id,
                     onChange: event => setDraft({ ...draft, name: event.target.value }) })),
-                h("label", null, "设定描述", h(TextArea, { value: draft.description, maxLength: 16000, rows: 4, disabled: busy, readOnly: builtin,
-                    placeholder: builtin ? undefined : "例如：{{user}} 是一名旅行医师，曾在 {{char}} 的家乡行医。", onChange: description => setDraft({ ...draft, description }) })),
-                !builtin ? h("div", { className: "dsh-tavern-player-persona-actions" },
+                h("label", null, "设定描述", h(TextArea, { value: draft.description, maxLength: 16000, rows: 4, disabled: busy,
+                    placeholder: "例如：{{user}} 是一名旅行医师，曾在 {{char}} 的家乡行医。", onChange: description => setDraft({ ...draft, description }) })),
+                h("div", { className: "dsh-tavern-player-persona-actions" },
                     h("button", { type: "submit", className: "dsh-tavern-btn primary", disabled: !library || busy || !dirty || !draft.name.trim() }, "保存设定"),
-                    saved ? h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: remove }, "删除设定") : null) : null),
+                    saved ? h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: remove }, "删除设定") : null)),
             saved ? h(packUi.StageSection, { title: "全局", foldKey: "player-personas:global" },
-                h(packUi.SwitchRow, { icon: "globe", label: "设为全局默认", checked: library.defaultId === saved.id, disabled: busy || builtin && library.defaultId === saved.id,
+                h(packUi.SwitchRow, { icon: "globe", label: "设为全局默认", checked: library.defaultId === saved.id, disabled: busy,
                     help: "人物卡没有单独绑定时，新对局使用这套人设。全局默认只能选一套。",
                     onChange: value => change("default", { id: value ? saved.id : "" }) })) : null,
             saved ? h(PlayerPersonaBindings, { persona: saved, library, busy, change, confirm }) : null));

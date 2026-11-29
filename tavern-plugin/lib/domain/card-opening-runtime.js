@@ -38,7 +38,7 @@ export function createCardOpeningRuntime({
   async function beginOpeningPreparation(cardPath, { userName, playerPersonaId, brief = true } = {}) {
     const settings = await readTavernSettings()
     const playerPersona = selectPlayerPersona(playerPersonas(settings), normalizeResourcePath(cardPath, 'card'), playerPersonaId)
-    const name = str(userName).trim().slice(0, 80) || playerPersona.name
+    const name = str(userName).trim().slice(0, 80) || playerPersona?.name || settings.defaultPlaySettings?.playerName || '你'
     return openingPreparation[brief ? 'begin' : 'create'](cardPath, { userName: name, playerPersona })
   }
   async function getCardOpenings(cardPath, userName, previewTransport, playerPersonaId) {
@@ -54,7 +54,7 @@ export function createCardOpeningRuntime({
       const settings = await readTavernSettings()
       const library = playerPersonas(settings)
       const playerPersona = selectPlayerPersona(library, card.path || cardPath, playerPersonaId)
-      const defaultPlayerName = playerPersona.name
+      const defaultPlayerName = playerPersona?.name || settings.defaultPlaySettings?.playerName || '你'
       const playerName = str(userName).trim().slice(0, 80) || defaultPlayerName
       const cardExtensions = await timedStage('readExtensions', () => readCardExtensions(cardPath))
       const extensions = { ...cardExtensions, ...await timedStage('resources', () => tavernRemoteAssets.pinExtensions(cardExtensions)) }
@@ -69,7 +69,7 @@ export function createCardOpeningRuntime({
       const interactive = hasHelperScripts || previews.openings.some(opening => opening.setup || hasOpeningScript(opening))
       const draftSettings = { card, extensions, runtime: (extensions.mvuResources || []).some(item => item.enabled !== false), userName: playerName, playerPersona }
       const preparation = interactive ? await timedStage('prepare', () => openingPreparation.create(cardPath, draftSettings))
-        : !playerPersona.builtin ? await timedStage('prepare', () => openingPreparation.begin(cardPath, draftSettings)) : null
+        : playerPersona ? await timedStage('prepare', () => openingPreparation.begin(cardPath, draftSettings)) : null
       if (interactive) {
         const choices = cardOpeningChoices(card)
         const swipes = choices.map(opening => opening.text)

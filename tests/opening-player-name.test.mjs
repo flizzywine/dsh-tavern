@@ -3,25 +3,24 @@ import assert from 'node:assert/strict'
 import { initializationFixture } from './fixtures/conversation-initialization.mjs'
 import { createCardOpeningRuntime } from '../tavern-plugin/lib/domain/card-opening-runtime.js'
 import { createStartChatRequest } from '../tavern-plugin/src/client/runtime/conversation-lifecycle.js'
-import { applyTavernSettingsPatch } from '../tavern-plugin/lib/domain/tavern-settings.js'
-import { BUILTIN_PLAYER_PERSONA, playerPersonas } from '../tavern-plugin/lib/domain/player-personas.js'
+import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
+import { playerPersonas } from '../tavern-plugin/lib/domain/player-personas.js'
 
-test('内置人设「你」默认可选，旧默认称呼迁入人设库', () => {
-  assert.deepEqual(playerPersonas({}), { items: [BUILTIN_PLAYER_PERSONA], defaultId: BUILTIN_PLAYER_PERSONA.id, cardDefaults: {} })
-  const legacy = { defaultPlaySettings: { playerName: '旧称呼', candidateTabs: false } }
-  const migrated = playerPersonas(legacy)
-  const old = migrated.items.find(item => item.id === migrated.defaultId)
-  assert.equal(old.name, '旧称呼')
-  assert.equal(old.description, '')
-  const chosen = { id: 'chosen', name: '行商', description: '游走各地的商人' }
-  const kept = playerPersonas({ ...legacy, playerPersonas: { items: [chosen], defaultId: chosen.id } })
-  assert.equal(kept.defaultId, chosen.id)
-  assert.ok(kept.items.some(item => item.id === old.id))
-  const settings = applyTavernSettingsPatch(legacy, { playerPersona: { action: 'default', id: BUILTIN_PLAYER_PERSONA.id } })
-  assert.equal(settings.defaultPlaySettings.playerName, undefined)
-  assert.equal(playerPersonas(settings).defaultId, BUILTIN_PLAYER_PERSONA.id)
-  assert.ok(playerPersonas(settings).items.some(item => item.id === old.id))
-  assert.throws(() => applyTavernSettingsPatch(settings, { playerPersona: { action: 'delete', id: BUILTIN_PLAYER_PERSONA.id } }), /内置空白人设/)
+test('默认称呼独立保存，迁入过人设库的旧称呼也能恢复', () => {
+  const untouched = presentTavernSettings({}, {})
+  assert.deepEqual(untouched.playerPersonas, { items: [], defaultId: '', cardDefaults: {} })
+  assert.equal(untouched.defaultPlaySettings.playerName, '你')
+  const updated = applyTavernSettingsPatch({}, { defaultPlaySettings: { playerName: '新称呼' } })
+  assert.equal(updated.defaultPlaySettings.playerName, '新称呼')
+  assert.equal(playerPersonas(updated).items.length, 0)
+
+  const legacy = { playerPersonas: { defaultId: 'builtin:you', items: [{ id: 'legacy:default-name', name: '旧称呼', description: '' }] } }
+  const migrated = presentTavernSettings(legacy, {})
+  assert.equal(migrated.defaultPlaySettings.playerName, '旧称呼')
+  assert.equal(migrated.playerPersonas.defaultId, '')
+  const deleted = applyTavernSettingsPatch(legacy, { playerPersona: { action: 'delete', id: 'legacy:default-name' } })
+  assert.deepEqual(playerPersonas(deleted), { items: [], defaultId: '', cardDefaults: {} })
+  assert.equal(deleted.defaultPlaySettings.playerName, '旧称呼')
 })
 
 test('留空时开局请求、开场预览和保存的玩家称呼使用同一个全局默认值', async t => {
@@ -51,6 +50,7 @@ test('留空时开局请求、开场预览和保存的玩家称呼使用同一�
     const { view } = await createChat({ card: fixture.card, targetMode: 'story', userName }, expected)
     assert.equal(defaultPlayerName, '水野涟')
     assert.equal(view.macroState.userName, expected)
+    assert.equal(view.playerPersona, undefined)
     assert.equal(seeded.get(expected), view)
     assert.equal(openings[0].text, view.messages[0].text)
   }
@@ -77,7 +77,7 @@ test('开场预览和新存档按本局选择、人物卡绑定、全局默认�
   })
   t.after(() => openingPreparation.dispose())
   const initialization = fixture.make()
-  for (const [id, persona, name] of [[undefined, medic, medic.name], [merchant.id, merchant, merchant.name], ['', BUILTIN_PLAYER_PERSONA, '你']]) {
+  for (const [id, persona, name] of [[undefined, medic, medic.name], [merchant.id, merchant, merchant.name], ['', undefined, '访客']]) {
     const preview = await getCardOpenings(fixture.card.path, undefined, undefined, id)
     assert.equal(preview.defaultPlayerName, name)
     assert.match(preview.openings[0].text, new RegExp(name))
@@ -93,6 +93,8 @@ test('开场预览和新存档按本局选择、人物卡绑定、全局默认�
   change({ action: 'delete', id: medic.id })
   assert.deepEqual(fixture.state.settings.playerPersonas.cardDefaults, {})
   assert.equal((await getCardOpenings(fixture.card.path)).defaultPlayerName, merchant.name)
+  change({ action: 'default', id: '' })
+  assert.equal((await getCardOpenings(fixture.card.path)).defaultPlayerName, '访客')
   const reopened = await initialization.start({ ...fixture.input, sessionId: medic.name })
   assert.deepEqual(reopened.playerPersona, medic, '存档可以继续使用已删除的设定')
 })

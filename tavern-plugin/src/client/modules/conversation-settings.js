@@ -65,28 +65,29 @@ function createConversationSettingsModule({
     // ---------- 玩法 ----------
     function SessionPlayerSettings({ sessionId, onCreatePersona }) {
         const [player, setPlayer] = React.useState(null), [error, setError] = React.useState("");
-        const [library, setLibrary] = React.useState(null), [libraryError, setLibraryError] = React.useState("");
+        const [library, setLibrary] = React.useState(null), [personaError, setPersonaError] = React.useState("");
         const [busy, setBusy] = React.useState(false);
         React.useEffect(() => {
             let active = true;
             readTavernSettingsSession(sessionId).then(({ view }) => {
-                if (active) setPlayer({ playerName: view?.playerName || "你", playerPersona: view?.playerPersona || null });
+                if (active) setPlayer({ playerName: view?.playerName || "你", playerPersona: view?.playerPersona?.builtin ? null : view?.playerPersona || null });
             }, err => { if (active) setError("读取失败：" + errorText(err)); });
-            rpc("getPlayerPersonas", {}, sessionId).then(result => { if (active) setLibrary(result.playerPersonas); },
-                err => { if (active) setLibraryError("读取设定失败：" + errorText(err)); });
-            const refresh = event => setLibrary(event.detail);
+            let readingLibrary = true;
+            rpc("getPlayerPersonas", {}, sessionId).then(result => { if (active && readingLibrary) setLibrary(result.playerPersonas); },
+                err => { if (active && readingLibrary) setPersonaError("读取人设失败：" + errorText(err)); });
+            const refresh = event => { readingLibrary = false; setLibrary(event.detail); setPersonaError(""); };
             window.addEventListener("dsh-tavern-player-personas", refresh);
             return () => { active = false; window.removeEventListener("dsh-tavern-player-personas", refresh); };
         }, [sessionId]);
-        async function save(id) {
+        async function save(method, args, setProblem) {
             setBusy(true);
-            setError("");
+            setProblem("");
             try {
-                const result = await trackTavernSettingsWrite(sessionId, rpc("setPlayerPersona", { id }, sessionId));
+                const result = await trackTavernSettingsWrite(sessionId, rpc(method, args, sessionId));
                 setPlayer(current => ({ ...current, ...result }));
                 invalidateView(sessionId);
                 notifyTavernDataChanged(["sessions"], "play-controls");
-            } catch (err) { setError("保存失败：" + errorText(err)); }
+            } catch (err) { setProblem("保存失败：" + errorText(err)); }
             finally { setBusy(false); }
         }
         const persona = player?.playerPersona;
@@ -94,19 +95,21 @@ function createConversationSettingsModule({
         const latest = entries.find(item => item.id === persona?.id);
         const updated = latest && (persona.name !== latest.name || persona.description !== latest.description);
         const name = player?.playerName || "";
-        const builtin = entries.find(item => item.builtin);
-        const selected = latest && name === persona.name ? latest.id : !persona && name === builtin?.name ? builtin.id : "";
-        const savedChoice = "saved-player-name", createChoice = "create-player-persona";
-        const options = entries.map(item => ({ value: item.id, label: item.id === selected ? name : item.name }));
-        if (name && !selected) options.unshift({ value: savedChoice, label: name, disabled: true });
-        options.push({ value: createChoice, label: "新建人设…" });
+        const createChoice = "create-player-persona";
+        const options = [{ value: "", label: "不使用人设" }];
+        if (persona && !latest) options.push({ value: persona.id, label: persona.name + "（存档人设）" });
+        options.push(...entries.map(item => ({ value: item.id, label: item.name })), { value: createChoice, label: "新建人设…" });
+        const applyPersona = id => save("setPlayerPersona", { id }, setPersonaError);
         return h(React.Fragment, null,
-            h(InlineField, { kind: "menu", label: "玩家称呼", value: selected || savedChoice, placeholder: "正在读取…", options,
-                help: help("玩家称呼", "从人设中选择称呼和描述。需要新称呼时，可以新建一套描述留空的人设。"),
-                disabled: busy || !player || !library,
-                onCommit: id => id === createChoice ? onCreatePersona(sessionId) : save(id),
-                trail: updated ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => save(persona.id) }, "应用更新") : null }),
-            problemLine(error || libraryError));
+            h(InlineField, { kind: "text", label: "玩家称呼", value: name, maxLength: 80,
+                placeholder: player ? "你" : "正在读取…", disabled: busy || !player, error,
+                help: help("玩家称呼", "本局故事使用的称呼。留空时使用「你」。"),
+                onCommit: userName => userName !== name && save("setPlayerName", { userName }, setError) }),
+            player && (entries.length || persona) ? h(InlineField, { kind: "menu", label: "本局人设", value: persona?.id || "", options,
+                help: help("本局人设", "应用人设会写入该人设的称呼和描述。之后可以单独改称呼。关闭人设时保留当前称呼。"),
+                disabled: busy, error: personaError,
+                onCommit: id => id === createChoice ? onCreatePersona(sessionId) : applyPersona(id),
+                trail: updated ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => applyPersona(persona.id) }, "应用更新") : null }) : null);
     }
     function SessionPreset({ sessionId }) {
         const [data, setData] = React.useState(null), [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);

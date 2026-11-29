@@ -60,6 +60,9 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         const loading = !data && !message;
         return h("div", { className: "dsh-tavern-settings-section dsh-tavern-global-defaults", "aria-busy": loading || undefined },
             h("section", { className: "dsh-local-section" }, h("h3", null, "基本信息"),
+                h(TavernSettingRow, { title: "默认玩家称呼", help: "用于没有应用人设的新游戏。" },
+                    h(InlineField, { kind: "text", label: "默认玩家称呼", hideLabel: true, disabled, maxLength: 80,
+                        value: data?.playerName || "", placeholder: "你", onCommit: value => save({ playerName: value }) })),
                 menu("状态栏位置（所有对局）", data?.statusBarPlacement || "sidebar", [{ value: "sidebar", label: "侧边栏" }, { value: "body", label: "正文下方" }], value => save({ statusBarPlacement: value })),
                 menu("默认预设", data?.preset || "", [{ value: "", label: "不使用酒馆预设" }].concat((data?.presets || []).filter(item => item.valid && item.recognized).map(item => ({ value: item.path, label: item.title }))),
                     value => save(null, "selectPreset", { path: value }))),

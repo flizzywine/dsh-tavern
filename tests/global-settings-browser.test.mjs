@@ -69,6 +69,17 @@ function fixture() {
   }
 }
 
+test('全局默认玩家称呼可直接保存文本', async t => {
+  const backend = fixture()
+  const { page, calls } = await openTavernSettings(t, { respond: backend.respond })
+  const name = page.getByRole('textbox', { name: '默认玩家称呼', exact: true })
+  await name.fill('旅人')
+  await name.press('Enter')
+  await page.locator('.dsh-tavern-global-defaults [role=status]').filter({ hasText: '已保存' }).waitFor()
+  assert.deepEqual(calls.filter(call => call.method === 'updateTavernSettings').at(-1).args.patch, { defaultPlaySettings: { playerName: '旅人' } })
+  assert.ok(!calls.some(call => call.method === 'getPlayerPersonas' || call.method === 'managePlayerPersona'))
+})
+
 test('前台写作 Skill 的默认开关在 Skill 库，沿用已保存的设置', async t => {
   let settingsDocument = { defaultDisabledWritingSkills: ['scene-writing'] }
   const skills = [

@@ -130,8 +130,8 @@ test('空设置文件允许启动、读会话、保存错误可见性及重新�
     assert.equal(saved.settings.defaultPlaySettings.playerName, '旅客')
     assert.equal(saved.settings.defaultPlaySettings.candidateTabs, true)
     const stored = JSON.parse(await readFile(settings, 'utf8'))
-    assert.equal(stored.defaultPlaySettings.playerName, undefined)
-    assert.equal(stored.playerPersonas.items.find(item => item.id === stored.playerPersonas.defaultId).name, '旅客')
+    assert.equal(stored.defaultPlaySettings.playerName, '旅客')
+    assert.deepEqual((await host.rpc('getPlayerPersonas', {})).playerPersonas, { items: [], defaultId: '', cardDefaults: {} })
     const sessionId = 'session'
     assert.equal((await host.rpc('getConversationBackgroundConfig', { sessionId })).candidateTabs, false, '旧局保留少量候选')
     await host.rpc('setConversationBackgroundConfig', { sessionId, candidateTabs: true })
