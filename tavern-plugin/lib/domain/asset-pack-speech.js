@@ -1,6 +1,7 @@
 // each figure registers its own immutable, pack-scoped portable preset.
 import { effectiveCardStage, effectiveNarrator } from './card-stage-settings.js'
 import { assetPackDigest } from '../../packages/dsh-presentation-protocol/src/asset-pack-digest.js'
+import { activeSourceId } from '../../packages/dsh-presentation-protocol/src/voice-schema.js'
 import { figureTtsVoice, assetVoiceBinding, browserSpeechSource, browserSpeechRate } from './figure-voice.js'
 const failure = code => Object.assign(new Error(code), {code})
 // The key the narrator's voice opens under (旁白配音); never a figure name, so it cannot resolve to a cast member.
@@ -171,7 +172,7 @@ export function createAssetPackSpeech({presentation, getEngine, getTts, getBindi
           if (disposed) return
           if (!bound.has(row.ref.packId) || row.enabled === false || !row.figure?.voice) continue
           const spec = (await presentation.resolveFigure(row.ref)).voiceSpec
-          if (spec?.sources?.[row.figure.voice.source ?? spec.defaultSource]?.kind !== 'reference-list') continue
+          if (!spec || spec.sources[activeSourceId(spec, row.figure.voice)]?.kind !== 'reference-list') continue
           const opened = await api.open(row.actorKey, {readOnly:true})
           if (opened.available) cast.push({alias:row.actorKey, language:opened.language})
         }

@@ -5,6 +5,7 @@ import figureResolution from '../shared/figure-resolution.cjs'
 import {check, text} from '../asset-packs/common.js'
 import {figureEmotionRows} from '../asset-packs/figure-emotions.js'
 import voiceAutoCastRule from '../shared/voice-auto-cast.cjs'
+import {activeSourceId} from '../shared/voice-schema.js'
 
 const {voiceAutoCast, castLanguage, castVoiceOrder} = voiceAutoCastRule
 
@@ -54,8 +55,9 @@ export function searchLibrary(packs, {query, limit = 20, systemPacks = []}) {
 }
 // The audible voice, independent of its pack, display name, language and synthesis model.
 export function castingVoiceKey(voice, binding) {
-  if (!voice || binding?.source === null) return null
-  const source = voice.sources[binding?.source ?? voice.defaultSource]
+  const sourceId = voice ? activeSourceId(voice, binding) : null
+  if (sourceId === null) return null
+  const source = voice.sources[sourceId]
   if (!source) return null
   const identity = source.kind === 'voice-id' ? source.voiceId : source.kind === 'preset' ? source.voiceName
     : source.references.length ? [...new Set(source.references.map(clip => clip.media))].sort() : null
