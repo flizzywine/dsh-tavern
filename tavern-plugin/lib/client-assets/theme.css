@@ -5328,16 +5328,14 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 
 /* ---- 声音 tab, its inline editor, 声音库, and 舞台设置 › 配音. */
 .ap-vx-tab { display: flex; flex-direction: column; min-width: 0; }
-.ap-vx-onoff { margin: 0 0 12px; }
-.ap-vx-onoff .ap-switch-row { padding: 0; border: 0; }
-.ap-vx-onoff .ap-switch-name { font-size: var(--fork-fs-heading); font-weight: 600; color: var(--fork-ink); }
-.ap-vx-inline { min-width: 0; padding-top: 12px; border-top: 1px solid var(--fork-hairline); }
+.ap-vx-inline { min-width: 0; }
 .ap-vx-inline h3, .ap-vx-ident h3 { margin: 0; font-size: var(--fork-fs-title); font-weight: 600; }
 .ap-vx-inline .ap-vx-ident { gap: 8px; justify-content: space-between; flex-wrap: wrap; padding: 0; }
 .ap-vx-rename { display: flex; min-width: 0; }
 .ap-vx-inline .ap-vx-rename { margin-left: -8px; }
 .ap-vx-inline .ap-vx-pane { padding: 12px 0 0; overflow: visible; }
 .ap-vx-inline .ap-vx-add-foot { align-items: stretch; flex-direction: column; gap: 12px; padding: 12px 0 0; border: 0; }
+.ap-vx-inline .ap-vx-pane > .ap-vx-add-foot { padding-bottom: 12px; }
 .ap-vx-inline .ap-vx-add-foot > .ap-vx-say { flex: auto; }
 .ap-ui .ap-vx-inline button.ap-vx-new { width: 36px; height: 36px; min-height: 36px; }
 .ap-vx-fallback > .ap-vx-say { margin-top: 0; }
@@ -5437,6 +5435,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-vx-pane-tools > .ap-search { flex: 1; min-width: 0; }
 .ap-vx-pane-list { flex: 1 1 auto; min-height: 84px; overflow-y: auto; }
 .ap-vx-pane .ap-vx-row { min-height: 42px; }
+.ap-vx-pagination { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
+.ap-vx-pagination > span { min-width: 6ch; text-align: center; font-variant-numeric: tabular-nums; }
 .ap-vx-heat { color: var(--fork-ink-2); }
 .ap-vx-clone { display: grid; gap: 14px; padding-top: 2px; }
 /* 模型 · 配音语言 · the service's parameters: a label and its control each. */

@@ -31334,7 +31334,7 @@ function narratorWrite(ctx,scope,changes) {
 // 通用声音 / 旁白 speak with the figure tts.reading() points at (any installed pack, lit or not; set in the 素材库, that
 // figure's voice page ⋯ › 用作…). rows: [{id, label, ref|null, pack, figure|null}] once read (null before); a figure
 // gone has ref but no figure. A pack of the card is the session's copy; another is read once per pointer.
-const STAGE_POINTERS=[['general','通用声音'],['narrator','旁白']];
+const STAGE_POINTERS=[['general','默认声音'],['narrator','默认旁白']];
 function useStagePointed(ctx) {
   const pointers=useReadingPointers(ctx.binding),reading=pointers.value,refs=STAGE_POINTERS.map(([id])=>reading?.[id]?.figure||null);
   const state=useVoiceLoad(async()=>!reading?null:Promise.all(refs.map(async ref=>{
@@ -31346,9 +31346,9 @@ function useStagePointed(ctx) {
   return {rows,revisions:rows?.map(row=>row.pack?.revision??null),reload:state.reload};
 }
 const VOICE_HELP={
-  page:'通用声音和旁白声音对所有卡生效，各用素材库里一个人物的声音；旁白的开关可以只对这张卡设置。',
-  general:'没有单独配声音的角色和临时 NPC 都用这个声音。点声音名换一个；› 打开它所在的人物。',
-  narr:'读出气泡外的叙述。点声音名换一个；› 打开它所在的人物。',
+  page:'默认人物和默认旁白都在素材库里，可以像其他人物一样设置音色。旁白配音也可以按卡开关。',
+  general:'默认人物的声音用于没有专属音色的角色和临时 NPC。点声音名换音色，点右侧箭头打开对应人物。',
+  narr:'默认旁白的声音用于读出气泡外的叙述。点声音名换音色，点右侧箭头打开对应人物。',
   cast:'本卡用到的人物；点一行在素材库里改它的声音。',
   needBubble:'角色配音和旁白配音在对话气泡里播放，要先打开对话气泡。'};
 // 通用声音 / 旁白's one row: ▶ · its voice's name ⌄ — the same 选择声音 list (no 「通用声音」 row), which
@@ -31394,13 +31394,11 @@ function StageVoicePage({ctx,onBack}) {
   return h('article',{ref:root,className:'ap-mod-detail ap-voice-page',onKeyDown:subpageKeys(onBack)},
     h(SubpageHead,{parent:'舞台设置',title:'配音',help:h(Help,{text:VOICE_HELP.page,label:'配音 说明'}),onBack}),
     h(StageVoiceProblems,{ctx}),
-    // 通用声音 · 旁白声音 · 角色声音: three sections side by side, each row a figure and its voice. A voice is edited where it is
-    // used (its row ›, the figure's 声音 page) and deleted from its row's ⋯; there is no separate 声音库 (主人 11-22).
-    h(StageSection,{title:'通用声音',foldKey:'voice/general',help:VOICE_HELP.general,action:stageVoiceBackendLink(ctx)},
+    h(StageSection,{title:'默认声音',foldKey:'voice/general',help:VOICE_HELP.general,action:stageVoiceBackendLink(ctx)},
       h(StagePointedVoice,{ctx,row:pointed.rows?.[0],onChanged:pointed.reload})),
-    // 旁白's four-state switch sits in its section head; its figure under it while it speaks.
-    h(StageSection,{title:'旁白声音',foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
-      narrator.effective.enabled?h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload}):null),
+    // The switch controls narration in play. Its voice can be edited at any time.
+    h(StageSection,{title:'默认旁白',foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
+      h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload})),
     h(StageCastVoices,{ctx}));
 }
 // 「语音后端 ›」 at the right of a section head (the TTS plugin's tab), like the 素材库 voice page's.

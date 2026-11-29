@@ -390,16 +390,23 @@
 				return "";
 			}
 			function selectedOwner() {
-				return ownerOfSession(tavernMainSessionId(sessions));
+				const id = ownerOfSession(tavernMainSessionId(sessions));
+				return retention.isDiscarded(id) ? "" : id;
 			}
 			function release(record) {
 				if (records.get(record.sessionId) !== record) return;
 				records.delete(record.sessionId);
+				const wasCurrent = current === record;
+				if (wasCurrent) {
+					current = null;
+					hostWindow.__dshTavernSelectedSessionId = "";
+				}
 				if (record.stopRetention) record.stopRetention();
 				if (record.stopView) record.stopView();
 				if (views.evict) views.evict(record.sessionId);
 				record.execution.dispose();
 				record.templatePanel.dispose();
+				if (wasCurrent) publish();
 			}
 			function retire(record) {
                 if (records.get(record.sessionId) !== record) return;

@@ -121,13 +121,13 @@ test('stage voice row: the figures 通用声音 / 旁白 point at warn after the
   state.issues={tongyong:[{code:'SERVICE_REQUIRED'}]}
   const writer={...ctx.writer,reading:{narrator:{enabled:true}}}
   await render({...ctx,writer});await settle()
-  assert.equal(mark().getAttribute('aria-label'),'通用声音、旁白：音色用的服务还没配置')
+  assert.equal(mark().getAttribute('aria-label'),'默认声音、默认旁白：音色用的服务还没配置')
   chip().click();assert.deepEqual(opened,[['voices','figures','tongyong','voice']],'that figure, on its 声音 page');assert.equal(state.opened,0)
   state.issues={claude:[{code:'SERVICE_REQUIRED'}],tongyong:[{code:'SERVICE_REQUIRED'}]};await render({...ctx,writer,engine:{revision:5}});await settle()
-  assert.equal(mark().getAttribute('aria-label'),'Claude 娘：音色用的服务还没配置\n通用声音、旁白：音色用的服务还没配置','figures first')
+  assert.equal(mark().getAttribute('aria-label'),'Claude 娘：音色用的服务还没配置\n默认声音、默认旁白：音色用的服务还没配置','figures first')
   // 旁白 on a figure that is gone: its own line; 去设置 opens the 素材库's 人物.
   state.issues={};state.reading={general:{figure:null},narrator:{enabled:true,figure:{packId:'removed-pack',figureId:'x'}}};await emit('readingChanged');await render({...ctx,writer,engine:{revision:6}});await settle()
-  assert.equal(mark().getAttribute('aria-label'),'旁白：找不到所选人物，重新选')
+  assert.equal(mark().getAttribute('aria-label'),'默认旁白：找不到所选人物，重新选')
   opened.length=0;chip().click();assert.deepEqual(opened,[['library','figures']])
   // 旁白 off: its figure is not checked; none chosen and browser voices never warn.
   await render({...ctx,writer:{...writer,reading:{narrator:{enabled:false}}},engine:{revision:7}});await settle()
@@ -137,6 +137,29 @@ test('stage voice row: the figures 通用声音 / 旁白 point at warn after the
 test('a finished synthesis is not a pack change (no stage reload → re-synthesis → event loop)',async()=>{
   const launcher=await read('asset-launcher.js'),body=slice(launcher,"get('ttsClient').subscribe(",'child.effect(')
   assert.ok(body.indexOf("modelValidationChanged') return")>=0&&body.indexOf("modelValidationChanged') return")<body.indexOf('notifyPackChange(event)'))
+})
+
+test('the default narrator voice can be opened while narration is off',async t=>{
+  const {sandbox,ctx,render}=await mount(t), h=sandbox.h
+  const opened=[]
+  Object.assign(sandbox,{
+    useStagePointed:()=>({rows:[{label:'默认声音'},{label:'默认旁白'}]}),
+    narratorLayers:()=>({global:{enabled:false},card:{},effective:{enabled:false}}),
+    narratorCardSwitch:()=>undefined,subpageKeys:()=>undefined,
+    SubpageHead:()=>null,StageVoiceProblems:()=>null,StageCastVoices:()=>null,
+    StageSection:({title,action,children})=>h('section',{'aria-label':title},action,children),
+    StageSwitchTag:({global,name})=>h('button',{role:'switch','aria-label':name,'aria-checked':global}),
+    StagePointedVoice:({row})=>h('button',{onClick:()=>opened.push(row.label)},row.label),
+  })
+  vm.runInNewContext(slice(card,'function StageVoicePage(','// 角色声音: the card')+'\nthis.StageVoicePage=StageVoicePage',sandbox)
+  await render(ctx,sandbox.StageVoicePage)
+  assert.ok(document.querySelector('section[aria-label="默认声音"]'))
+  const narrator=document.querySelector('section[aria-label="默认旁白"]')
+  assert.equal(narrator.querySelector('[role="switch"]').getAttribute('aria-checked'),'false')
+  const voice=[...narrator.querySelectorAll('button')].find(button=>button.textContent==='默认旁白')
+  assert.ok(voice)
+  voice.click()
+  assert.deepEqual(opened,['默认旁白'])
 })
 test('stage voice row: the voice plugin off is the one card-wide ⚠; 去设置 opens 语音后端',async t=>{
   const {ctx,opened,render,settle,mark,chip}=await mount(t)

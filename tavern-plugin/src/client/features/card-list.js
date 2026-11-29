@@ -48,7 +48,9 @@
 			let outcome;
 			try { outcome = await archiveAndDeleteTavernChats(items, archiveSession, call); }
 			catch (error) { tavernChatRemovals.release(chatIds); throw error; }
-			tavernChatRemovals.release(chatIds.filter(id => !outcome.removed.includes(id)));
+			const removed = new Set(outcome.removed);
+			for (const item of items) if (removed.has(item.chatId)) tavernSessionRetention.discard(item.sessionId);
+			tavernChatRemovals.release(chatIds.filter(id => !removed.has(id)));
 			return outcome;
 		}
 		async function archiveAndDeleteTavernChats(items, archiveSession, call) {
