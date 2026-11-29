@@ -7,6 +7,12 @@ window.__ModuleLoader__.load({
     const compassPanel = 'tavern-plugin:dsh-tavern-plot-compass:plot-compass'
     const damperPanel = 'tavern-plugin:dsh-tavern-narrative-damper:narrative-damper'
     const horizons = [['shortTerm', '今期'], ['midTerm', '中期'], ['longTerm', '长期']]
+    const questionLimit = 2000
+    const brainstormPrompts = [
+      ['接下来怎么走', '围绕当前局势，和我脑暴几个不同的剧情走向。'],
+      ['加点冲突', '看看当前局势可以自然引出哪些矛盾、阻力或代价。'],
+      ['回收伏笔', '找找已埋下的伏笔，聊聊哪一条适合在接下来回收。']
+    ]
 
     function DirectorControls({ ui, gameId, view, onDiscuss }) {
       const planning = view === 'plan'
@@ -152,12 +158,14 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [loadAttempt, reload] = React.useState(0)
       const [guideOpen, setGuideOpen] = React.useState(false)
+      const [brainstormOpen, setBrainstormOpen] = React.useState(false)
       const [models, setModels] = React.useState(null)
       const [modelLoadFailed, setModelLoadFailed] = React.useState(false)
       const [modelLoadAttempt, reloadModels] = React.useState(0)
       const [view, setView] = React.useState('chat')
       const retry = React.useRef(null)
       const workspace = React.useRef(null)
+      const brainstormId = React.useId()
 
       React.useEffect(() => {
         if (visible === false) return
@@ -288,13 +296,29 @@ window.__ModuleLoader__.load({
         }
       }, '查看子代理轨迹')
       const inputLabel = '给剧情导演的想法'
+      function draftBrainstorm(prompt) {
+        const request = `${prompt}先讨论，保留当前 Guide。`
+        const draft = question.trim() ? `${question}\n\n${request}` : request
+        if (draft.length > questionLimit) {
+          setError('草稿已接近字数上限，删减后可以插入灵感。')
+          return
+        }
+        setQuestion(draft)
+        setError('')
+        setBrainstormOpen(false)
+        workspace.current?.querySelector(`textarea[aria-label="${inputLabel}"]`)?.focus()
+      }
       const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': '剧情导演快捷入口' },
-        h('button', { type: 'button', className: 'tavern-director-control',
-          onClick: () => workspace.current?.querySelector(`textarea[aria-label="${inputLabel}"]`)?.focus() }, '脑暴灵感'),
+        h('button', { type: 'button', className: 'tavern-director-control', 'aria-expanded': brainstormOpen,
+          'aria-controls': brainstormOpen ? brainstormId : undefined,
+          onClick: () => setBrainstormOpen(open => !open) }, '脑暴灵感'),
         h('button', { type: 'button', className: 'tavern-director-control', onClick: () => setView('plan') }, '剧情路线'))
+      const brainstormOptions = brainstormOpen && h('div', { id: brainstormId, className: 'tavern-director-shortcuts', role: 'group', 'aria-label': '脑暴选项' },
+        brainstormPrompts.map(([label, prompt]) => h('button', { key: label, type: 'button', className: 'tavern-director-control',
+          onClick: () => draftBrainstorm(prompt) }, label)))
       const chat = sidebar.renderSideChat({
         label: '剧情导演', visible, messages,
-        value: question, onChange: setQuestion, onSend: send, busy, maxLength: 2000,
+        value: question, onChange: setQuestion, onSend: send, busy, maxLength: questionLimit,
         inputLabel,
         placeholder: messages.length ? '和导演聊聊接下来的剧情…' : '比如，我想让失踪案影响同伴之间的关系。',
         status: waiting ? '正在安排…' : review ? '正在复盘剧情…' : !state && !error ? '正在读取导演对话…' : undefined,
@@ -309,7 +333,7 @@ window.__ModuleLoader__.load({
             else if (id !== selectedModel && selections.has(id)) void setModel(selections.get(id))
           }
         },
-        feedback: h(React.Fragment, null, guidePanel, shortcuts)
+        feedback: h(React.Fragment, null, guidePanel, shortcuts, brainstormOptions)
       })
       return h('div', { className: 'tavern-director-workspace', ref: workspace },
         h('nav', { className: 'tavern-director-nav', 'aria-label': '剧情导演' },
@@ -317,7 +341,7 @@ window.__ModuleLoader__.load({
             h('button', { key, type: 'button', className: 'tavern-director-control',
               'aria-pressed': view === key, onClick: () => setView(key) }, label))),
         view === 'chat' ? chat : visible !== false && h(DirectorControls, { key: view, ui, gameId, view, onDiscuss: draft => {
-          setQuestion(previous => previous.trim() ? `${draft}\n${previous}`.slice(0, 2000) : draft)
+          setQuestion(previous => previous.trim() ? `${draft}\n${previous}`.slice(0, questionLimit) : draft)
           setView('chat')
         } }))
     }
@@ -345,7 +369,7 @@ window.__ModuleLoader__.load({
             .tavern-director-shortcuts { display:flex; flex:none; align-items:center; flex-wrap:wrap; gap:6px; margin:0 8px; padding:2px 0; }
             .tavern-director-nav { padding:8px 10px; border-bottom:1px solid var(--dsw-alias-border-2); }
             .tavern-director-control { padding:5px 8px; border:1px solid var(--dsw-alias-border-2); border-radius:6px; background:transparent; color:var(--dsw-alias-label-primary); font:var(--dsw-font-xxs-12); cursor:pointer; }
-            .tavern-director-control[aria-pressed="true"],.tavern-director-control:hover:enabled { background:var(--dsw-alias-fill-2); }
+            .tavern-director-control[aria-pressed="true"],.tavern-director-control[aria-expanded="true"],.tavern-director-control:hover:enabled { background:var(--dsw-alias-fill-2); }
             .tavern-director-control:disabled { opacity:.45; cursor:default; }
             .tavern-director-controls { display:grid; align-content:start; gap:10px; padding:10px; min-height:0; overflow:auto; font:var(--dsw-font-xs-13); color:var(--dsw-alias-label-primary); }
             .tavern-director-controls p { margin:0; overflow-wrap:anywhere; }
