@@ -7063,10 +7063,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .ap-cast-voice-go .ap-glyph { width: 14px; height: 14px; }
 
 /* ==== 世界书库 › 常驻排布（方案 A · 纵序横条 + GPU FLIP + 防误触内容速览）==== */
-.dsh-tavern-wblib-head { flex-wrap: wrap; gap: 8px 12px; }
-.ap-ui button.dsh-wbl-entry-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--fork-state-card, #2e9d5b) 36%, transparent); border-radius: var(--fork-radius, 9px); background: color-mix(in srgb, var(--fork-state-card, #2e9d5b) 10%, transparent); color: var(--fork-state-card, #2e9d5b); font-size: var(--fork-fs-meta, 12px); font-weight: 650; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 0.14s ease, border-color 0.14s ease; }
-.ap-ui button.dsh-wbl-entry-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--fork-state-card, #2e9d5b) 17%, transparent); border-color: color-mix(in srgb, var(--fork-state-card, #2e9d5b) 55%, transparent); }
-.ap-ui button.dsh-wbl-entry-btn:focus-visible { outline: var(--fork-focus); outline-offset: 2px; }
 
 .dsh-wbl-scroll { flex: 1 1 auto; }
 .ap-ui.dsh-wbl-page { width: 100%; max-width: 1080px; box-sizing: border-box; padding: 6px 16px 28px; outline: none; position: relative; container-type: inline-size; }

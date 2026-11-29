@@ -1,5 +1,7 @@
-// Selection priority and prompt order are different in SillyTavern.
 import { worldBookChannel } from './worldbook-channel.js'
+import { priorityOrder, promptOrder, placementKey } from './worldbook-prompt-order.js'
+
+export { priorityOrder, promptOrder, placementKey }
 
 const str = value => value == null ? '' : String(value)
 export const DEFAULT_WORLD_BOOK_TOKEN_BUDGET = 8192
@@ -8,28 +10,6 @@ export function estimateWorldBookTokens(value) {
   let ascii = 0, other = 0
   for (const char of str(value)) char.codePointAt(0) < 128 ? ascii++ : other++
   return Math.ceil(ascii / 4 + other * 0.6)
-}
-export function priorityOrder(entries) {
-  return entries.map((entry, index) => ({ entry, index })).sort((a, b) =>
-    (Number(b.entry.order ?? 100) - Number(a.entry.order ?? 100)) ||
-    (Number(a.entry.displayIndex ?? a.index) - Number(b.entry.displayIndex ?? b.index)) || a.index - b.index
-  ).map(item => item.entry)
-}
-export function promptOrder(entries) {
-  const buckets = new Map()
-  for (const entry of priorityOrder(entries)) {
-    const key = placementKey(entry)
-    if (!buckets.has(key)) buckets.set(key, [])
-    buckets.get(key).unshift(entry)
-  }
-  return [...buckets].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })).flatMap(([, entries]) => entries)
-}
-
-// Preserve author-defined position boundaries without pretending to implement
-// all ST message/depth anchors in the DSH adapter.
-export function placementKey(entry) {
-  const position = entry.position === 'before_char' ? 0 : entry.position === 'after_char' ? 1 : Number(entry.position ?? 0)
-  return position === 4 ? `4:${entry.depth ?? 4}:${entry.role ?? 0}` : String(position)
 }
 
 function integer(value, fallback, max = 1000) {
