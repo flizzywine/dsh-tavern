@@ -19,5 +19,4 @@ Recording rules:
 - When choosing, keep: user intent > relationships > unresolved foreshadowing > settings in force > past event details > current scene; results > process; structure > scene narration; hidden-thread developments > stale main plot; long-term effects > short-term events.
 - Summarize only what happened: no continuing, guessing or judging; output only the summary.
 - Old volumes are kept verbatim and never compressed again, so this summary does not trade details for brevity: keep the key conditions, details and quotes of the new story and drop only trivial or outdated details. About a tenth of the original is right; write more when much happened rather than losing specifics, but don't repeat what old volumes already say just to be complete. Leave out empty fields without placeholder text. How to treat old volumes is in <summary_volume_instruction> below.
-- Core aim: distill key information into a tight rule set, not narrative. Keep it structured, each section with a clear role and no overlap; don't repeat what old volumes already say and this volume did not change.
 </story_compaction>

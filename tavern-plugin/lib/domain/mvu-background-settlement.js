@@ -18,9 +18,8 @@ export const PROMPT_PROSE = Object.freeze({
   p006: "Player Guide (ongoing):",
   p007: "The player's standing requests for this game. Follow what they say about variable direction, numeric scale and state changes, but create no events the story hasn't shown.",
   p008: "Guidance for this re-settlement (this run only):",
-  p011: "Settle variables from facts the story text confirms and explicit initialization facts in this turn's opening setup or Card Helper handoff, never from the player's unrealized intentions, read or inferred.",
-  p012: "Don't update from older turns, hidden reasoning, choices or events that didn't happen.",
-  p016: "Submit this turn's variable changes with mvu_submit_update (an empty operations list when nothing changed); variables are saved only through it. Keep JSON in the tool call.",
+  p011: "Use facts confirmed in this turn's story and explicit initialization facts from its opening setup or Card Helper handoff. Ignore older turns, hidden reasoning and unrealized events, intentions and choices.",
+  p016: "Call mvu_submit_update with this turn's variable changes or an empty operations list.",
   p017: "If a number is uncertain, a reasonable value is enough; exactness isn't required."
 })
 
@@ -668,7 +667,6 @@ export function projectMvuBackgroundRequest(frame) {
     ].join('\n')),
     system: promptSection('variable_settlement', [
       PROMPT_PROSE.p011,
-      PROMPT_PROSE.p012,
       PROMPT_PROSE.p016,
       PROMPT_PROSE.p017
     ].join('\n')),

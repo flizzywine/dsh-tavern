@@ -300,12 +300,12 @@ test('初次与重复候选请求使用当时生效的 Guide；重生成意见�
   const [initial, regenerated, cleared] = run.modelRequests.map(request => request.requestText)
   assert.match(initial, /<candidate_directions>[\s\S]*对白克制，尽量留白[\s\S]*让访客在开门前先敲三次/)
   assert.match(regenerated, /<candidate_directions>[\s\S]*缩短对白，加快节奏[\s\S]*让访客先留下一封信[\s\S]*<regeneration_guidance>\n弟弟已进来/)
-  assert.match(regenerated, /offer it as something that can happen next/)
+  assert.match(regenerated, /Offer requested future events as next steps from the current scene/)
   assert.doesNotMatch(regenerated, /对白克制|先敲三次/)
   assert.doesNotMatch(regenerated, /门仍关着/, '暂停姿势总结后，重生成候选应忽略存档中的旧姿势')
   assert.match(regenerated, /<recent_task>\nTask type: choice generation\n\[Story\]\n午夜，旅人在钟楼里听见风声。\n<\/recent_task>/)
-  assert.match(cleared, /There is no active Guide for this request/)
-  assert.doesNotMatch(cleared, /regeneration_guidance|弟弟已进来|让访客|缩短对白/)
+  assert.match(cleared, /Use only this request's Guide and regeneration guidance/)
+  assert.doesNotMatch(cleared, /There is no active Guide|regeneration_guidance|弟弟已进来|让访客|缩短对白/)
   assert.deepEqual(run.chat().messages, [{ role: 'assistant', turn: 2, text: '午夜，旅人在钟楼里听见风声。' }])
 })
 
@@ -372,6 +372,7 @@ test('a synced background session still receives the latest story, renamed playe
   assert.equal(bodies.at(-1).content[0].text, messages.at(-1).text)
   assert.match(request.requestText, /latest story turn 20/)
   assert.match(request.requestText, /Player.s name in this session: 阿舟/)
+  assert.doesNotMatch(request.requestText, /Choice point: story revision|For this request, submit only/)
   const taskText = request.requestText
   console.log('B3 candidate prompt bytes', JSON.stringify({before:{recentBodyBytes:2,taskBytes:Buffer.byteLength(taskText.split('\n\n【候选时间点】')[0])},after:{recentBodyBytes:Buffer.byteLength(JSON.stringify(bodies)),taskBytes:Buffer.byteLength(taskText)},toolSchemaBytes:Buffer.byteLength(JSON.stringify(request.tools))}))
 })

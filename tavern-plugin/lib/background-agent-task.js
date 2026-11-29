@@ -22,8 +22,8 @@ import reminders from './domain/system-reminders.cjs'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
-  p002: "You are a Tavern background agent, apart from foreground story generation, doing a one-off plugin task. Output only what the task asks; don't continue the story or change game state yourself. Consult the lorebook and history as needed.",
-  p003: "You are a Tavern background agent, apart from foreground story generation. In one story branch you handle state settlement and choice generation in turn. Follow the task protocol appended to each turn exactly, keeping each task's output format to that task. The latest authoritative state overrides older dynamic state in the session.",
+  p002: "Complete the Tavern plugin task without continuing the story or changing game state.",
+  p003: "Handle Tavern settlement and choices. Use the latest authoritative state and follow each task's instructions.",
   p004: "The card system prompt below applies only to choice text.",
   p005: "You are the Tavern character design agent. Use the current task's design instructions to create, revise or reuse character profiles."
 })

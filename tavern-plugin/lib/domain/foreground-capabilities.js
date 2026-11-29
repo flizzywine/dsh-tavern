@@ -90,14 +90,14 @@ function capabilityUpdate({base,units,config}) {
   const kept=new Set(stateFigures(base).filter(alias=>units.has('figure:'+alias) && !figures.has(alias)))
   const tools=of('tool').map(([,unit])=>'`'+unit.name+'`')
   const template=[
-    'The foreground capabilities described in the system prompt changed. Where this update and the system prompt differ, follow this update.',
+    'Use these updates in place of earlier capability instructions with the same name.',
     removed.length ? 'No longer in effect:\n'+[...new Set(removed.map(unit=>REMOVED[unit.kind](unit)))].join('\n') : '',
-    of('format').length ? promptSection('dialogue_format_update','These dialogue format parts are new or replace the earlier part of the same name.\n'+of('format').map(([,unit])=>unit.text).join('\n')) : '',
+    of('format').length ? promptSection('dialogue_format_update',of('format').map(([,unit])=>unit.text).join('\n')) : '',
     figures.size ? bubbleRosterAddendum(config,{speakerRows:config.characters,aliases:figures,frozenAliases:kept}) : '',
     tools.length ? 'Tools now available: '+tools.join(', ')+'.' : '',
   ].filter(Boolean).join('\n')
   const mods=of('mod').map(([,unit])=>unit.text)
-  return {template,literal:mods.length ? promptSection('mod_rules_update','These mod rules are new or replace the earlier rules of the same name.\n'+mods.join('\n')) : ''}
+  return {template,literal:promptSection('mod_rules_update',mods.join('\n'))}
 }
 
 // Persist only capability text and its authored configuration identity; never rewrite history.

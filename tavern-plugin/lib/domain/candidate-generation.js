@@ -8,9 +8,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 // Prompt prose source: task-specific additions, unchanged in phase 1.
 const TASK_PROMPT_PROSE = Object.freeze({
-  p005: "\n\nChoice point: story revision ",
-  p006: "; latest story turn ",
-  p007: ". Continue from the end of the latest story text with its current identities, names, place and time; don't roll renamed or finished plot back to the card's opening.",
+  p006: "\nUse the ending of the latest story turn ",
   p008: "\nPlayer's name in this session: ",
   p009: " (if the story has clearly renamed them, the latest story wins)."
 })
@@ -20,7 +18,7 @@ const TASK_PROMPT_PROSE = Object.freeze({
 export const PROMPT_PROSE = Object.freeze({
   // the background session is persistent, so a repeat request at the same choice point
   // sees its earlier accepted submission; the model must not treat that as already done.
-  p001: "Generate the choices by the rules above. This is a new request: submit with candidate_submit_choices now, even if this session already submitted choices before — earlier submissions were for earlier requests and don't count for this one."
+  p001: "Submit new choices for this request with candidate_submit_choices."
 })
 
 
@@ -596,12 +594,8 @@ export function createCandidateGenerator(options) {
     if (scriptMode) {
       if (chat.macroState?.userName) request += `玩家是${chat.macroState.userName}，如有改名，以最新正文为准。`
     } else {
-      request = PROMPT_PROSE.p001 + (expanded
-        ? '\nFor this request, use grouped actors, event, scene, and featured combinations as specified above.'
-        : '\nFor this request, submit only actions (exactly 4) and scene (exactly 1).')
-      request += TASK_PROMPT_PROSE.p005 + taskRun.basedOn.revision +
-        TASK_PROMPT_PROSE.p006 + (chat.messages?.findLast(message => message.role === 'assistant')?.turn || 0) +
-        TASK_PROMPT_PROSE.p007
+      request = PROMPT_PROSE.p001 + TASK_PROMPT_PROSE.p006 +
+        (chat.messages?.findLast(message => message.role === 'assistant')?.turn || 0) + '.'
       if (chat.macroState?.userName) request += TASK_PROMPT_PROSE.p008 + chat.macroState.userName + TASK_PROMPT_PROSE.p009
     }
     let submittedChoices = null
