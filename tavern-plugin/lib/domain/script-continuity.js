@@ -269,27 +269,6 @@ export function createScriptContinuity() {
       return { state, changed }
     }
 
-    if (event.kind === 'focus') {
-      if (state.prepared !== null) throw new Error('这一轮还没写完，请稍后再更改起点')
-      if (chunks.length === 0) return { state, changed: false }
-      const raw = Number(event.cursor)
-      if (!Number.isFinite(raw) || raw < 1) return { state, changed: false }
-      const requested = Math.max(0, Math.min(chunks.length - 1, Math.round(raw) - 1))
-      const next = Math.max(state.cursor, requested)
-      const changed = next !== state.cursor
-      state.cursor = next
-      if (changed) state.sourceOffset = chunkOffsets(chunks)[next]
-      return { state, changed }
-    }
-
-    if (event.kind === 'end') {
-      if (state.prepared !== null) throw new Error('这一轮还没写完，请稍后再结束剧本')
-      const changed = state.cursor !== chunks.length
-      state.cursor = chunks.length
-      state.sourceOffset = chunkOffsets(chunks).at(-1)
-      return { state, changed }
-    }
-
     if (event.kind === 'commit') {
       const prepared = state.prepared
       if (prepared === null) throw new Error('本轮尚未准备剧本分块，请先读取上下文')

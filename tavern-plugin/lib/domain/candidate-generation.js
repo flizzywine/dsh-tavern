@@ -470,23 +470,8 @@ export const SCRIPT_READ_TOOL = Object.freeze({
   }
 })
 
-export const SCRIPT_POINT_TOOL = Object.freeze({
-  name: 'tavern_point_script',
-  description: '若正文已经跳到后面，选定接着演哪一段。提交候选后生效。',
-  countsTowardLimit: false,
-  parameters: {
-    type: 'object',
-    properties: {
-      position: { type: 'integer', minimum: 1, description: '从第几段接着演，末段的下一段表示全剧已完' }
-    },
-    additionalProperties: false
-  }
-})
-
-function scriptResearchAttempt(script, scriptWindow, card, chat) {
+function readCandidateScript(script, card, chat, call) {
   const total = script.chunks.length
-  const initial = Math.max(0, Math.min(total, Number(scriptWindow && scriptWindow.cursor) || 0))
-  let pointed = null
 
   function readPosition(position) {
     if (position >= total) return '剧本到这里结束。'
@@ -498,35 +483,21 @@ function scriptResearchAttempt(script, scriptWindow, card, chat) {
     return scriptPassagesText([{ number: position + 1, text: projected.agentText }])
   }
 
-  async function onToolCall(call) {
-    if (call === null || typeof call !== 'object') throw new Error('未知候选项研究工具')
-    const args = call.arguments !== null && typeof call.arguments === 'object'
-      ? call.arguments
-      : parseJsonLenient(call.arguments)
-    if (call.name === SCRIPT_POINT_TOOL.name) {
-      const requested = Number(args.position)
-      if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error(`请选择第 1 至 ${total + 1} 段。`)
-      const before = pointed === null ? initial : pointed
-      pointed = Math.max(before, requested - 1)
-      return pointed >= total ? '已选定剧本结尾。'
-        : requested - 1 < before ? `仍从第 ${pointed + 1} 段接着演。` : `从第 ${pointed + 1} 段接着演。`
-    }
-    if (call.name !== SCRIPT_READ_TOOL.name) throw new Error('未知候选项研究工具')
-    const query = str(args.query).trim()
-    const hasQuery = query !== ''
-    const hasPosition = args.position !== undefined
-    if (hasQuery === hasPosition) throw new Error('请提供一个块号或一个搜索词，任选其一。')
-    if (hasQuery) {
-      const needle = query.toLocaleLowerCase()
-      const found = script.chunks.findIndex(function (chunk) { return str(chunk.text).toLocaleLowerCase().includes(needle) })
-      return found < 0 ? `剧本里没有「${query}」。` : readPosition(found)
-    }
-    const requested = Number(args.position)
-    if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error(`请选择第 1 至 ${total + 1} 段。`)
-    return readPosition(requested - 1)
+  const args = call.arguments !== null && typeof call.arguments === 'object'
+    ? call.arguments
+    : parseJsonLenient(call.arguments)
+  const query = str(args.query).trim()
+  const hasQuery = query !== ''
+  const hasPosition = args.position !== undefined
+  if (hasQuery === hasPosition) throw new Error('请提供一个块号或一个搜索词，任选其一。')
+  if (hasQuery) {
+    const needle = query.toLocaleLowerCase()
+    const found = script.chunks.findIndex(function (chunk) { return str(chunk.text).toLocaleLowerCase().includes(needle) })
+    return found < 0 ? `剧本里没有「${query}」。` : readPosition(found)
   }
-
-  return { onToolCall, pointedPosition: function () { return pointed } }
+  const requested = Number(args.position)
+  if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error(`请选择第 1 至 ${total + 1} 段。`)
+  return readPosition(requested - 1)
 }
 
 export function createCandidateGenerator(options) {
@@ -633,7 +604,6 @@ export function createCandidateGenerator(options) {
         TASK_PROMPT_PROSE.p007
       if (chat.macroState?.userName) request += TASK_PROMPT_PROSE.p008 + chat.macroState.userName + TASK_PROMPT_PROSE.p009
     }
-    const research = scriptMode ? scriptResearchAttempt(script, scriptWindow, card, chat) : null
     let submittedChoices = null
     let submissionError = null
     async function onToolCall(call) {
@@ -649,7 +619,8 @@ export function createCandidateGenerator(options) {
           return JSON.stringify({ ok: false, retryable: true, error: str(error && error.message || error) })
         }
       }
-      if (research !== null) return research.onToolCall(call)
+      if (scriptMode && call?.name === SCRIPT_READ_TOOL.name) return readCandidateScript(script, card, chat, call)
+      if (scriptMode) return JSON.stringify({ ok: false, retryable: true, error: '当前剧本候选任务只允许调用 tavern_read_script 和 candidate_submit_choices' })
       return JSON.stringify({ ok: false, retryable: true, error: '当前候选任务只允许调用 candidate_submit_choices' })
     }
     const callOptions = {
@@ -680,7 +651,7 @@ export function createCandidateGenerator(options) {
       try {
         await reportStage('generating')
         run = await model.runCandidate(Object.assign({}, callOptions, {
-          tools: scriptMode ? [SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, submitTool] : [submitTool],
+          tools: scriptMode ? [SCRIPT_READ_TOOL, submitTool] : [submitTool],
           onToolCall,
           maxToolCalls: scriptMode ? 15 : 10,
           stopToolsWhen: function () { return submittedChoices !== null },
@@ -716,21 +687,13 @@ export function createCandidateGenerator(options) {
       try {
         await reportStage('committing')
         completed = await taskRun.commit({
-          // Choices change no story: only a script's cursor moves the story revision, which
-          // would otherwise void work fenced on it, like this turn's stage director.
-          stateChanged: scriptMode,
+          stateChanged: false,
           headerOnly: true,
           participant,
           apply(draft) {
             if ((draft.mode || 'story') !== mode) return
             let scriptProjection
             if (scriptMode) {
-              const pointed = research.pointedPosition()
-              if (pointed === script.chunks.length) {
-                draft.scriptState = scripts.transition({ script, state: draft.scriptState, event: { kind: 'end' } }).state
-              } else if (Number.isInteger(pointed) && pointed >= 0) {
-                draft.scriptState = scripts.transition({ script, state: draft.scriptState, event: { kind: 'focus', cursor: pointed + 1 } }).state
-              }
               const progress = scripts.inspect({ script, state: draft.scriptState, request: { kind: 'progress' } })
               scriptProjection = { cursor: progress.cursor, ended: progress.cursor >= progress.totalChunks }
             }
