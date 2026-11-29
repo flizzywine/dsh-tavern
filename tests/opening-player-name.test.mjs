@@ -66,10 +66,11 @@ test('开场预览和新存档按本局选择、人物卡绑定、全局默认�
   const [merchant, medic] = fixture.state.settings.playerPersonas.items
   change({ action: 'default', id: merchant.id })
   change({ action: 'bind', id: medic.id, cardPath: fixture.card.path })
-  const { getCardOpenings, openingPreparation } = createCardOpeningRuntime({
+  const spec = { version: 2, fields: [{ key: 'name', type: 'name', label: '玩家称呼', default: '卡片预设名' }], message: '{name}' }
+  const { getCardOpenings, beginOpeningPreparation, openingPreparation } = createCardOpeningRuntime({
     readCard: async () => fixture.card,
     readTavernSettings: async () => fixture.state.settings,
-    readCardExtensions: async () => ({}),
+    readCardExtensions: async () => ({ openingSetup: { spec } }),
     worldBooks: { bound: async () => null },
     tavernRemoteAssets: { pinExtensions: async () => ({}) },
     requestPerformance: { stage: (_, run) => run() },
@@ -77,13 +78,17 @@ test('开场预览和新存档按本局选择、人物卡绑定、全局默认�
   })
   t.after(() => openingPreparation.dispose())
   const initialization = fixture.make()
-  for (const [id, persona, name] of [[undefined, medic, medic.name], [merchant.id, merchant, merchant.name], ['', undefined, '访客']]) {
-    const preview = await getCardOpenings(fixture.card.path, undefined, undefined, id)
-    assert.equal(preview.defaultPlayerName, name)
+  const requestedName = '本次输入'
+  for (const [id, persona, name] of [[undefined, medic, medic.name], [merchant.id, merchant, merchant.name], ['', undefined, requestedName]]) {
+    const preview = await getCardOpenings(fixture.card.path, requestedName, undefined, id)
+    assert.equal(preview.defaultPlayerName, persona?.name || '访客')
     assert.match(preview.openings[0].text, new RegExp(name))
+    const [field] = preview.openings[0].setup.fields
+    assert.equal(field.default, persona?.name || '卡片预设名')
+    assert.equal(field.locked, persona ? true : undefined)
     assert.ok(preview.preparationId)
     const preparation = openingPreparation.resolve(preview.preparationId, fixture.card.path, 'primary')
-    const chat = await initialization.start({ ...fixture.input, sessionId: name, userName: '', playerPersonaId: id, preparation })
+    const chat = await initialization.start({ ...fixture.input, sessionId: name, userName: requestedName, playerPersonaId: id, preparation })
     assert.equal(chat.macroState.userName, name)
     assert.deepEqual(chat.playerPersona, persona)
   }
@@ -92,7 +97,15 @@ test('开场预览和新存档按本局选择、人物卡绑定、全局默认�
   assert.deepEqual(fixture.state.settings.playerPersonas.cardDefaults, { [renamedPath]: medic.id })
   change({ action: 'delete', id: medic.id })
   assert.deepEqual(fixture.state.settings.playerPersonas.cardDefaults, {})
-  assert.equal((await getCardOpenings(fixture.card.path)).defaultPlayerName, merchant.name)
+  const globalPreview = await getCardOpenings(fixture.card.path, requestedName)
+  assert.equal(globalPreview.defaultPlayerName, merchant.name)
+  assert.match(globalPreview.openings[0].text, new RegExp(merchant.name))
+  const draft = await beginOpeningPreparation(fixture.card.path, { userName: requestedName, brief: false })
+  assert.equal(draft.runtime.context.playerName, merchant.name)
+  const preparation = openingPreparation.resolve(draft.id, fixture.card.path, 'primary')
+  const chat = await initialization.start({ ...fixture.input, sessionId: 'global', userName: requestedName, preparation })
+  assert.equal(chat.macroState.userName, merchant.name)
+  assert.deepEqual(chat.playerPersona, merchant)
   change({ action: 'default', id: '' })
   assert.equal((await getCardOpenings(fixture.card.path)).defaultPlayerName, '访客')
   const reopened = await initialization.start({ ...fixture.input, sessionId: medic.name })

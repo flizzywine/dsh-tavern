@@ -38,7 +38,7 @@ export function createCardOpeningRuntime({
   async function beginOpeningPreparation(cardPath, { userName, playerPersonaId, brief = true } = {}) {
     const settings = await readTavernSettings()
     const playerPersona = selectPlayerPersona(playerPersonas(settings), normalizeResourcePath(cardPath, 'card'), playerPersonaId)
-    const name = str(userName).trim().slice(0, 80) || playerPersona?.name || settings.defaultPlaySettings?.playerName || '你'
+    const name = playerPersona?.name || str(userName).trim().slice(0, 80) || settings.defaultPlaySettings?.playerName || '你'
     return openingPreparation[brief ? 'begin' : 'create'](cardPath, { userName: name, playerPersona })
   }
   async function getCardOpenings(cardPath, userName, previewTransport, playerPersonaId) {
@@ -55,13 +55,14 @@ export function createCardOpeningRuntime({
       const library = playerPersonas(settings)
       const playerPersona = selectPlayerPersona(library, card.path || cardPath, playerPersonaId)
       const defaultPlayerName = playerPersona?.name || settings.defaultPlaySettings?.playerName || '你'
-      const playerName = str(userName).trim().slice(0, 80) || defaultPlayerName
+      const playerName = playerPersona?.name || str(userName).trim().slice(0, 80) || defaultPlayerName
       const cardExtensions = await timedStage('readExtensions', () => readCardExtensions(cardPath))
       const extensions = { ...cardExtensions, ...await timedStage('resources', () => tavernRemoteAssets.pinExtensions(cardExtensions)) }
       const previews = await timedStage('preview', () => projectCardOpeningPreviews({
         card,
         extensions,
         userName: playerName,
+        personaName: playerPersona?.name,
         presetRegexScripts: []
       }))
       const hasOpeningScript = opening => /<script\b/i.test(opening.projection.text) || opening.projection.parts.some(part => /<script\b/i.test(part.content || ''))
@@ -96,5 +97,5 @@ export function createCardOpeningRuntime({
     }
   }
 
-  return { openingPreparation, getCardOpenings }
+  return { openingPreparation, getCardOpenings, beginOpeningPreparation }
 }

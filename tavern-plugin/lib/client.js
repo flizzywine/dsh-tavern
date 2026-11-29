@@ -49777,7 +49777,7 @@ function createUpdateStatusController({ call, confirm, errors, browser, initial 
 			if (field.type === "name" || field.type === "text") {
 				return h("div", { className: "dsh-opening-field", "data-type": field.type },
 					h(InlineField, { kind: "text", label: field.label, value: value || "", placeholder: field.placeholder || (field.type === "name" ? "你" : "未填写"), multiline: field.multiline || undefined, lines: field.multiline || undefined,
-						maxLength: field.maxLength || (field.type === "name" ? 40 : 200), count: true, wide: true, disabled: disabled, onCommit: ctx.onChange }), help);
+						maxLength: field.maxLength || (field.type === "name" ? 40 : 200), count: !field.locked, wide: true, disabled: disabled || field.locked, onCommit: ctx.onChange }), help);
 			}
 			if (field.type === "toggle") {
 				return h("div", { className: "dsh-opening-field", "data-type": "toggle" }, h(InlineRow, { label: field.label }, h(Switch, { checked: !!value, label: field.label, disabled: disabled, onChange: ctx.onChange })), help);

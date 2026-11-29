@@ -284,12 +284,12 @@ function renderTemplate(value, context) {
  * Turns submitted values into the v1 start payload: { playerName, variables, message, scriptStart?, worldbook? }.
  * requireMessage false: a start that keeps its greeting (a stage opening page) needs no message, so '' is allowed.
  */
-export function resolveOpeningSetup(spec, values = {}, { userName = '你', charName = '', requireMessage = true } = {}) {
+export function resolveOpeningSetup(spec, values = {}, { userName = '你', charName = '', personaName, requireMessage = true } = {}) {
   if (!plain(values)) fail('提交的内容须为对象')
   const fields = new Map(spec.fields.filter(field => VALUE_TYPES.has(field.type)).map(field => [field.key, field]))
   const states = new Map()
-  const context = { fields, states, userName, charName }
-  let playerName = userName, scriptStart, worldbook, group, spent = 0
+  let playerName = personaName || userName, scriptStart, worldbook, group, spent = 0
+  const context = { fields, states, userName: playerName, charName }
   const variables = {}
   const finishGroup = () => { if (group?.points !== undefined && spent > group.points) fail('「' + group.label + '」最多分配 ' + group.points + ' 点（现在 ' + spent + ' 点）') }
   for (const field of spec.fields) {
@@ -297,7 +297,7 @@ export function resolveOpeningSetup(spec, values = {}, { userName = '你', charN
     if (!VALUE_TYPES.has(field.type)) continue
     const visible = !field.when || Object.entries(field.when).every(([key, expected]) => states.has(key) && matches(states.get(key).value, expected))
     if (!visible) continue
-    const state = fieldState(field, values[field.key], userName)
+    const state = field.type === 'name' && personaName ? { value: personaName } : fieldState(field, values[field.key], userName)
     states.set(field.key, state)
     if (field.type === 'name') context.userName = playerName = state.value
     if (field.type === 'slider' && group) spent += state.value - field.min

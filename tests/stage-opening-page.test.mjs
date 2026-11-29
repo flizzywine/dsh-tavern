@@ -22,13 +22,13 @@ const spec = { version: 2, title: '开局', fields: [
   { key: 'bond', type: 'choice', label: '关系', variable: '好感.露娜', options: [{ value: 5, label: '刚认识' }, { value: 35, label: '常一起玩' }] }
 ], message: '{wish}' }
 
-async function start(choice) {
+async function start(choice, persona) {
   const h = initializationFixture()
   h.card.first_mes = '{{user}}停下了脚步。' + initvar('星光杯')
   h.card.alternate_greetings = ['鸟居下走出一个银发少女。' + initvar('露娜哈喽')]
   h.state.extensions = { openingSetup: { spec } }
   const service = createOpeningPreparation({ readCard: async () => h.card, worldBooks: { bound: async () => null }, readRuntimeExtensions: async () => ({ openingSetup: { spec } }) })
-  const { id } = await service.begin(h.card.path)
+  const { id } = await service.begin(h.card.path, { playerPersona: persona, userName: persona?.name })
   const prepared = await service.callRuntime(id, 'prepareOpeningPage', choice)
   const chat = await h.make().start({ ...h.input, openingId: choice.openingId, userName: prepared.playerName, preparation: service.resolve(id, h.card.path, choice.openingId) })
   return { chat, prepared }
@@ -49,6 +49,14 @@ test('a stage opening page keeps the chosen greeting as the first floor and the 
   assert.deepEqual(chat.mvu.openingStartVariables, { '好感.露娜': 35 })
   assert.equal(chat.mvu.openingInitialization.status, 'pending')
   assert.equal(chat.openingPrepared, true, 'a set-up game is not a never-played chat')
+})
+
+test('舞台开局页优先使用人设名称', async () => {
+  const persona = { id: 'moon', name: '月城遥', description: '' }
+  const { chat, prepared } = await start({ openingId: 'primary', values: { name: '手填称呼', wish: '', bond: 5 } }, persona)
+  assert.equal(prepared.playerName, persona.name)
+  assert.equal(chat.macroState.userName, persona.name)
+  assert.match(chat.messages[0].text, /^月城遥停下了脚步/)
 })
 
 test('an empty extra setting adds no setup note; without a greeting the setting is required and the AI goes first', async () => {
@@ -92,7 +100,8 @@ test('the opening page reads the card\'s greetings, their scenes and the setup i
   const card = { name: '露娜', first_mes: '{{user}}停下了脚步。' + initvar('星光杯'), alternate_greetings: ['鸟居下。'],
     extensions: { dsh_tavern: { openingSetup: spec, openings: { scenes: { primary: { greeting: '0'.repeat(16), title: '公寓附近的小路', summary: '下班路上，你在小路上遇见了她', background: { packId: 'p', kind: 'backgrounds', assetId: 'road' }, music: null, timeOfDay: 'night', cast: [] } } },
       pages: [{ id: 'title', label: '标题', html: '<p>t</p>', size: 'full', showOn: { event: 'stage-enter' } }, { id: 'opening', label: '开局', html: '<p>o</p>', size: 'full', opening: true }] } } }
-  const service = createCardPagesService({ readWorkspace: async () => ({ raw: { spec: 'chara_card_v2', data: card } }), chatForSession: async () => ({ cardPath: 'c', mode: 'story', macroState: { userName: '你' }, openingPrepared: false }),
+  const chat = { cardPath: 'c', mode: 'story', macroState: { userName: '你' }, openingPrepared: false }
+  const service = createCardPagesService({ readWorkspace: async () => ({ raw: { spec: 'chara_card_v2', data: card } }), chatForSession: async () => chat,
     index: async () => ({ messages: [{ role: 'assistant' }] }), packSnapshot: async () => null, cardPageOpening: projectCardPageOpening })
   const opening = await service.opening({ sessionId: 's', page: 'opening', userName: '月城遥' })
   assert.equal(opening.userName, '月城遥')
@@ -107,6 +116,10 @@ test('the opening page reads the card\'s greetings, their scenes and the setup i
   assert.equal(listed.pages.find(page => page.id === 'opening').opening, true)
   assert.equal(projectCardSummary({ spec: 'chara_card_v2', data: card }).openingPage, 'opening')
   assert.equal(projectCardSummary({ spec: 'chara_card_v2', data: { ...card, extensions: {} } }).openingPage, '')
+  chat.playerPersona = { name: '朝仓凉' }
+  const personaOpening = await service.opening({ sessionId: 's', page: 'opening', userName: '月城遥' })
+  assert.equal(personaOpening.userName, '朝仓凉')
+  assert.match(personaOpening.openings[0].text, /^朝仓凉停下了脚步/)
 })
 
 test('a card write refuses an opening page without a version 2 openingSetup', async () => {

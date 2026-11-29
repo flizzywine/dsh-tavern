@@ -132,12 +132,11 @@ export function createConversationInitialization(options) {
     if (scriptStart?.chunk !== undefined && (!hasScript || scriptStart.chunk > script.chunks.length)) {
       throw new Error('开局剧本块不存在，请重新选择起点')
     }
-    // A submitted form owns its name; the picker may still carry the preview default.
     const openingUserName = groupOfMode(chatMode) === 'play' ? preparation?.startCommand?.userName : undefined
     const playerPersona = groupOfMode(chatMode) !== 'play' || importDraft ? null
       : preparation?.playerPersona !== undefined ? preparation.playerPersona
       : selectPlayerPersona(playerPersonas(currentSettings), card?.path || cardPath, playerPersonaId)
-    const macroState = { userName: str(openingUserName ?? userName).trim().slice(0, 80) || playerPersona?.name || defaults.playerName, local: {}, global: {} }
+    const macroState = { userName: playerPersona?.name || str(openingUserName ?? userName).trim().slice(0, 80) || defaults.playerName, local: {}, global: {} }
     const runtimePresetSnapshot = groupOfMode(chatMode) !== 'play' ? null
       : cardDefaults?.presetPath ? await trace.stage('preset', () => presets.fullSnapshot(cardDefaults.presetPath).catch(() => playPresetSnapshot())) : await trace.stage('preset', () => playPresetSnapshot())
     // The card workbench opens empty: no greeting is shown or sent to the model.

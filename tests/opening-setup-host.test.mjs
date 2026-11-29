@@ -59,3 +59,24 @@ test('resolveOpeningSetup turns values into the start payload, switches the draf
   assert.equal(chat.messages.find(message => message.greeting).text, '\u3000', 'the greeting is neither shown nor sent')
   assert.equal(chat.scriptState.sourceOffset, h.state.script.chunks[0].text.length, 'the chosen chunk is the cursor')
 })
+
+test('人设名称覆盖开局表单的称呼，用于变量、开局文案和存档', async t => {
+  const h = initializationFixture()
+  const persona = { id: 'medic', name: '云深谷的药师', description: '' }
+  const setup = spec()
+  Object.assign(setup.fields[0], { default: '山客', maxLength: 2, variable: '玩家.称呼' })
+  setup.message = '{name}就是{{user}}。'
+  h.state.extensions = { openingSetup: { spec: setup } }
+  const service = createOpeningPreparation({ readCard: async () => h.card, worldBooks: { bound: async () => null } })
+  t.after(() => service.dispose())
+  const draft = await service.create(h.card.path, { userName: persona.name, playerPersona: persona, extensions: h.state.extensions })
+  const resolved = await service.callRuntime(draft.id, 'resolveOpeningSetup', { values: { name: '路人' } })
+  assert.deepEqual(resolved, { playerName: persona.name, message: '云深谷的药师就是云深谷的药师。' })
+  await service.callRuntime(draft.id, 'prepareOpeningCommand', { line: '/send ' + resolved.message + '|/trigger', userName: '脚本称呼' })
+  const preparation = service.resolve(draft.id, h.card.path, 'primary')
+  assert.equal(preparation.startCommand.userName, persona.name)
+  assert.equal(preparation.messageVariables.stat_data.玩家.称呼, persona.name)
+  const chat = await h.make().start({ ...h.input, preparation })
+  assert.equal(chat.macroState.userName, persona.name)
+  assert.deepEqual(chat.playerPersona, persona)
+})

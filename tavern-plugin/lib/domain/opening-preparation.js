@@ -62,7 +62,9 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
   // writes). Route switches edit this draft's snapshot only; the card and other chats keep their book.
   async function resolveSetup(draft, values, options) {
     if (!draft.openingSetup) throw new Error('这张卡没有开局设置')
-    const { worldbook, ...resolved } = resolveOpeningSetup(draft.openingSetup, values, { userName: draft.userName, charName: draft.card.name, ...options })
+    const { worldbook, ...resolved } = resolveOpeningSetup(draft.openingSetup, values, {
+      userName: draft.userName, charName: draft.card.name, personaName: draft.chat.playerPersona?.name, ...options
+    })
     if (worldbook && draft.document) {
       const before = projectTavernHelperWorldbook(inspectWorldBookDocument(draft.document)).entries
       const after = before.map(entry => {
@@ -220,7 +222,8 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
         const command = applyPendingOpeningCommand(parseOpeningCommand(args.line), draft.pendingOpening, args.line)
         draft.pendingOpening = undefined
         const scriptStart = parseOpeningScriptStart(args.scriptStart)
-        draft.startCommand = { ...command, openingId, ...(typeof args.userName === 'string' ? { userName: args.userName } : {}), ...(scriptStart ? { scriptStart } : {}) }
+        const userName = draft.chat.playerPersona?.name ?? args.userName
+        draft.startCommand = { ...command, openingId, ...(typeof userName === 'string' ? { userName } : {}), ...(scriptStart ? { scriptStart } : {}) }
         // A v2 setup's variables belong to this start only (a later skip or v1 start carries none).
         draft.startVariables = draft.openingSetupVariables
         draft.openingSetupVariables = undefined
