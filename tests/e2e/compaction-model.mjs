@@ -55,7 +55,7 @@ export async function* compactionStream(input) {
     if (control.backgroundPadding && stage < 4) {
       backgroundSteps.set(key, stage + 1)
       blocks.push({ type: 'reasoning', text: '后台核对资料。'.repeat(control.backgroundPadding) })
-      blocks.push({ type: 'tool-call', id: `compact-review-${round}-${stage}`, name: 'list_lorebook', arguments: '{}' })
+      blocks.push({ type: 'tool-call', id: `compact-review-${round}-${stage}`, name: 'query_lorebook', arguments: '{"action":"list"}' })
     } else {
       if (tools.has('mvu_submit_update') && !done.has(`compact-gold-${round}`)) blocks.push({ type: 'tool-call', id: `compact-gold-${round}`, name: 'mvu_submit_update',
         arguments: JSON.stringify({ operations: [{ op: 'delta', path: '/stat_data/gold', valueJson: '10' }] }) })

@@ -10,6 +10,7 @@ import { createWorldbookStrategies } from '../domain/worldbook-strategies.js'
 import { recentWorldbookLookups } from '../domain/worldbook-title-hints.js'
 import { projectVirtualWorldbookPrefix } from '../domain/worldbook-virtual-state.js'
 import { registerWorldbookFileTools } from '../tools/worldbook-files.js'
+import { QUERY_LOREBOOK_TOOL } from '../domain/foreground-tools.js'
 
 export function installWorldbookHost(ctx, {
   directory, worldBooks, readChat, readHeader = readChat, readChatCard, getAgent, flushSession, getBackground,
@@ -37,7 +38,10 @@ export function installWorldbookHost(ctx, {
   const bindingFor = (agent, read = readChat) => resolveWorldbookSkillChat(agent, { background: getBackground(), readChat: read })
   const files = createWorldbookFiles({
     directory,
-    resourcesAvailable: scope => nativeWorldbookReadAvailable(ctx.get('tools'), scope),
+    resourcesAvailable(scope) {
+      const tools = ctx.get('tools')
+      return Boolean(tools?.get(QUERY_LOREBOOK_TOOL, scope)) || nativeWorldbookReadAvailable(tools, scope)
+    },
     async load(agent) {
       const binding = await bindingFor(agent)
       if (!binding) return null

@@ -76,7 +76,7 @@ export function registerWorldbookFileTools(tools, files) {
     }
   }))
 
-  // Existing background tasks still use the three individual tool schemas.
+  // Legacy aliases for callers outside the current play tool list.
   tools.register(defineTool({
     name: READ_LOREBOOK_TOOL,
     description: '用一个连续字符串（标题、别名、短关键词或候选 ID）读取本局世界书正文。需要用多个短词搜索时使用 grep_lorebook。',

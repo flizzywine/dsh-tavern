@@ -264,22 +264,27 @@ export function registerModelStreamHooks({
       // as that game's background requests so 完整上下文 can show them.
       const child = !backgroundContext && !chat ? await gameChildSession(sessionId) : null
       const game = chat || child?.chat
-      if (['story', 'script'].includes(game?.mode) && !requestHandledBy(options, PLAY_CONTEXT_SURFACE)) {
+      if (['story', 'script'].includes(game?.mode)) {
         const background = Boolean(backgroundContext || child)
         const toolName = background ? 'skill' : USE_SKILL_TOOL
         const toolEnabled = options.tools?.some(tool => tool.name === toolName) === true
-        // Retired tool calls can still be present in resumed native sessions.
-        let messages = omitToolCalls(options.messages, block => block.name === RETIRED_POSTURE_TOOL)
-        if (hasPlaySkillContext(messages)) {
-          const skills = await playSkillsFor?.(backgroundContext?.parentSessionId || child?.parentSessionId || sessionId,
-            undefined, background ? 'background' : 'foreground') || []
-          messages = projectPlaySkillMessages(messages, skills, toolEnabled, toolName)
-        }
-        const tools = options.tools?.some(tool => tool.name === RETIRED_POSTURE_TOOL)
-          ? options.tools.filter(tool => tool.name !== RETIRED_POSTURE_TOOL) : options.tools
-        if (messages !== options.messages || tools !== options.tools) {
-          yield * ctx.llm.stream(markRequestHandled({ ...options, messages, ...(tools ? { tools } : {}) }, PLAY_CONTEXT_SURFACE))
-          return
+        // The host tool policy may re-enter after narrowing a background request.
+        // Recheck the Skill catalog if that pass removed the loader.
+        const surface = PLAY_CONTEXT_SURFACE + (toolEnabled ? ':with-skills' : ':without-skills')
+        if (!requestHandledBy(options, surface)) {
+          // Retired tool calls can still be present in resumed native sessions.
+          let messages = omitToolCalls(options.messages, block => block.name === RETIRED_POSTURE_TOOL)
+          if (hasPlaySkillContext(messages)) {
+            const skills = await playSkillsFor?.(backgroundContext?.parentSessionId || child?.parentSessionId || sessionId,
+              undefined, background ? 'background' : 'foreground') || []
+            messages = projectPlaySkillMessages(messages, skills, toolEnabled, toolName)
+          }
+          const tools = options.tools?.some(tool => tool.name === RETIRED_POSTURE_TOOL)
+            ? options.tools.filter(tool => tool.name !== RETIRED_POSTURE_TOOL) : options.tools
+          if (messages !== options.messages || tools !== options.tools) {
+            yield * ctx.llm.stream(markRequestHandled({ ...options, messages, ...(tools ? { tools } : {}) }, surface))
+            return
+          }
         }
       }
       // Templates can erase text after the history projection. Check the final

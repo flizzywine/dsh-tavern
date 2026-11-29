@@ -23,7 +23,7 @@ test('主动查阅提示只用于有检索工具的前台续写', () => {
     assert.equal(instruction(withVirtualWorldbook([], '', [name])), undefined)
   }
   assert.doesNotMatch(instruction(withWorldbookFileInstructions([])), /续写前先判断/)
-  assert.match(instruction(withWorldbookFileInstructions([])), /read_lorebook.*grep_lorebook.*list_lorebook/)
+  assert.match(instruction(withWorldbookFileInstructions([])), /query_lorebook.*action="read".*action="search".*action="list"/)
 })
 
 test('system assembly excludes dynamic recovery and stays byte-identical across dynamic updates', async () => {

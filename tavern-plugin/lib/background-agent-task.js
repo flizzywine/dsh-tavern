@@ -1,7 +1,7 @@
 import { createHostToolPolicy, presentNativeTools } from './host/tools.js'
 import { backgroundRequestTemperature } from './domain/background-request-temperature.js'
 import { withWorldbookFileInstructions } from './domain/worldbook-virtual-surface.js'
-import { WORLDBOOK_ACCESS_TOOLS } from './domain/foreground-tools.js'
+import { QUERY_LOREBOOK_TOOL } from './domain/foreground-tools.js'
 import { createBackgroundProgress } from './domain/background-progress.js'
 import { worldbookSnapshot } from './domain/worldbook-snapshot.js'
 import { CARD_SYSTEM_PROMPT_SECTION, cardSystemPromptSnapshot, cardSystemPromptSource } from './domain/card-system-prompt.js'
@@ -298,41 +298,42 @@ export function createBackgroundAgentTask(options) {
         }
       })
       childCtx.systemPrompt.suppressRuntimeContext()
-      childCtx.tools.restrict({ allow: director || ownsPrefix(state.input) ? [] : ['skill', ...WORLDBOOK_ACCESS_TOOLS, 'tavern_read_skill_reference', 'web_search', ...(childCtx.tools.get?.('web_fetch') ? ['web_fetch'] : [])] })
+      childCtx.tools.restrict({ allow: director || ownsPrefix(state.input) ? [] : [QUERY_LOREBOOK_TOOL, 'skill', 'tavern_read_skill_reference', 'web_search', ...(childCtx.tools.get?.('web_fetch') ? ['web_fetch'] : [])] })
       const hostTools = createHostToolPolicy(childCtx)
       childCtx.on('system-prompt/assemble', async function (_assembly, context, next) {
         return hostTools.assemble(await next(), context, async (assembly, tools) => {
           if (tools) assembly.tools = tools
-          if (state.input.task === 'polish' || state.input.ownPrefix === true) {
-            const names = new Set((state.input.tools || []).map(tool => tool.name))
-            assembly.tools = (assembly.tools || []).filter(tool => names.has(tool.name))
-            assembly.sections = (assembly.sections || []).filter(section => !section?.name?.startsWith('tool:') || names.has(section.name.slice(5)))
-            markTavernSectionsLiteral(assembly)
-            return assembly
-          }
           if (director && !usesSharedBackgroundContext(state.input)) return markTavernSectionsLiteral(assembly)
-          if (state.pluginToolNames?.size) {
-            const { available } = await settlementItems().pluginToolNames({ gameId: state.input.sessionId, turn: state.input.turn })
-            const enabled = new Set(available)
-            const allowed = name => !state.pluginToolNames.has(name) || enabled.has(name)
-            assembly.sections = (assembly.sections || []).filter(section => !section?.name?.startsWith('tool:') || allowed(section.name.slice(5)))
-            assembly.tools = (assembly.tools || []).filter(tool => allowed(tool?.name))
+          const input = state.input
+          const names = new Set(state.taskToolNames)
+          if (!director && !ownsPrefix(input)) {
+            if (input.worldbookSkillsEnabled) names.add(QUERY_LOREBOOK_TOOL)
+            if (state.characterDesignStage || input.task === 'character-design' || input.task === 'plugin') {
+              names.add('skill')
+              names.add('tavern_read_skill_reference')
+            }
+            if (input.webSearchEnabled === true) {
+              names.add('web_search')
+              names.add('web_fetch')
+            }
+            for (const [name, shared] of sharedByName) {
+              if (input.task !== 'character-design' || shared.allowDuringCharacterDesign === true || readTool(state, name)) names.add(name)
+            }
+            if (state.readCapability?.tool) names.add(state.readCapability.tool.name)
+            if (input.task === 'settlement' && state.pluginToolNames?.size) {
+              const { available } = await settlementItems().pluginToolNames({ gameId: input.sessionId, turn: input.turn })
+              for (const name of available) names.add(name)
+            }
           }
-          prependSystemInstruction(assembly, options.systemAppend?.())
-          markTavernSectionsLiteral(assembly)
-          if (!state.input.worldbookSkillsEnabled) {
-            assembly.sections = (assembly.sections || []).filter(section => !WORLDBOOK_ACCESS_TOOLS.some(name => section?.name === 'tool:' + name))
-            assembly.tools = (assembly.tools || []).filter(tool => !WORLDBOOK_ACCESS_TOOLS.includes(tool?.name))
-          }
-          if (state.input.webSearchEnabled === true) return assembly
-          assembly.sections = (assembly.sections || []).filter(function (section) { return section && !['tool:web_search', 'tool:web_fetch'].includes(section.name) })
-          assembly.tools = (assembly.tools || []).filter(function (tool) { return tool && !['web_search', 'web_fetch'].includes(tool.name) })
-          return assembly
+          assembly.sections = (assembly.sections || []).filter(section => section && (!section.name?.startsWith('tool:') || names.has(section.name.slice(5))))
+          assembly.tools = (assembly.tools || []).filter(tool => names.has(tool?.name))
+          if (!ownsPrefix(input)) prependSystemInstruction(assembly, options.systemAppend?.())
+          return markTavernSectionsLiteral(assembly)
         })
       })
       state.refreshConfiguredTools = function () {
         if (director || ownsPrefix(state.input) || state.stableToolDisposers) return
-        // Keep the registrations stable. The request exposes only currently available plugin tools.
+        // Reuse the registrations. Assembly only exposes tools the task can use.
         if (!state.baseToolCatalog) {
           const plugins = pluginTools()
           state.pluginToolNames = new Set(plugins.map(tool => tool.name))
@@ -394,6 +395,7 @@ export function createBackgroundAgentTask(options) {
     const readScope = {}
     let removed = false
     const allowed = new Map(tools.map(function (tool) { return [tool.name, tool] }))
+    state.taskToolNames = [...allowed.keys()]
     // reply-specific director schemas and own-prefix tasks cannot use the stable background catalogue.
     if ((stableBackgroundTools.length > 0 || state.readCapability) && !['stage-director', 'polish'].includes(input.task) && input.ownPrefix !== true) {
       state.activeToolTask = {
@@ -644,6 +646,7 @@ export function createBackgroundAgentTask(options) {
       state.progress=null
       input.signal?.removeEventListener('abort', cancel)
       state.settlementCall = null
+      state.taskToolNames = undefined
       await removeTaskTools()
     }
   }

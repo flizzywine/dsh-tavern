@@ -252,10 +252,12 @@ test('native candidate requests and their tool logs exclude host Skills and the 
   assert.equal(h.requests.length, 1)
   assert.ok(records.length)
   assert.deepEqual(records.at(-1).tools, h.requests[0].tools)
+  assert.ok(!h.requests[0].tools.some(tool => tool.name === 'skill'))
+  for (const request of [h.requests[0], records.at(-1)]) {
+    assert.doesNotMatch(JSON.stringify(request.messages), /available_skills|play-support/)
+  }
   for (const request of [h.requests[0], ...records]) {
     const text = JSON.stringify(request.messages)
-    assert.match(text, /play-support.*当前后台 Skill/)
-    assert.match(text, /call `skill` with an exact name/)
     assert.doesNotMatch(text, /diagnose-windows-sandbox-acl|OLD_HOST_SKILL_BODY|posture_submit|OLD_POSTURE_RESULT/)
     assert.match(text, /背景记录/)
   }

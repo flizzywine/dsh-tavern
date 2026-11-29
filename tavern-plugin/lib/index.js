@@ -2098,8 +2098,8 @@ export async function apply(ctx) {
   const backgroundPresetSeeds = new Map()
   // The stage director runs beside the game's background work: a game-wide stop or progress read leaves it alone.
   const parallelBackgroundTasks = ['stage-director']
-  // The background catalogue is fixed (a stable prefix); a task is allowed only its own. The mod tools that backfill in the
-  // variable settlement (lib/mod-tools.js) join it with their backfill definitions.
+  // Reuse a fixed catalog of background registrations. Assembly selects the tools for each task.
+  // Mod tools join the catalog with their variable-settlement backfill definitions.
   const BACKGROUND_TOOLS = [CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_SAVE_TOOL, CHARACTER_DESIGN_REUSE_TOOL, MVU_SUBMIT_UPDATE_TOOL, CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, LEDGER_SUBMIT_TOOL,
     ...modTools.filter(tool => tool.backfill).map(tool => tool.backfill.definition)]
   // What a background task asks of the runner beyond the game's background defaults, declared by the task's owner:

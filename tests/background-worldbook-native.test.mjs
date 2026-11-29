@@ -9,6 +9,7 @@ import { CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL } from '../tavern-plugin/lib/do
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
 import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook-files.js'
 import { createSettlementItems } from '../tavern-plugin/lib/domain/background-pipeline.js'
+import { HISTORY_RECALL_TOOL } from '../tavern-plugin/lib/domain/history-recall.js'
 
 test('原生后台按需检索与重启保持缓存前缀且不复制前台召回正文', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
@@ -41,16 +42,16 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
       requests.push(structuredClone({ system: input.messages.filter(message => message.role === 'system').flatMap(message => message.content).map(block => block.text || '').join('\n\n'), messages: input.messages, tools: input.tools }))
       const lookup = searchPhase === null ? null : searchPhase++
       if (lookup !== null) {
-        const readTool = input.tools.find(tool => tool.name === 'read_lorebook')
+        const readTool = input.tools.find(tool => tool.name === 'query_lorebook')
         assert.match(readTool?.description, /一个连续字符串/)
-        assert.match(readTool.parameters.properties.keyword.description, /保留标题中的空格.*候选 ID 单独填写/)
+        assert.match(readTool.parameters.properties.query.description, /保留标题中的空格.*候选 ID 单独填写/)
       }
       let block = { type: 'text', text: '结算完成' }
       if (directLookup && lookup === 0) {
-        block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'read_lorebook', arguments: JSON.stringify({ keyword: '少林' }) }
+        block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'query_lorebook', arguments: JSON.stringify({ action: 'read', query: '少林' }) }
       } else if (!directLookup && (lookup === 0 || lookup === 1)) {
-        block = { type: 'tool-call', id: 'lookup-' + requests.length, name: lookup === 0 ? 'grep_lorebook' : 'read_lorebook',
-          arguments: JSON.stringify(lookup === 0 ? { query: '少林' } : { keyword: '少林' }) }
+        block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'query_lorebook',
+          arguments: JSON.stringify({ action: lookup === 0 ? 'search' : 'read', query: '少林' }) }
       }
       yield { type: 'block-start', index: 0, blockType: block.type }
       yield { type: 'block-end', index: 0, block }
@@ -94,7 +95,9 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     calls: () => async () => '{"ok":true}',
     has: name => name === pluginTool.name
   } : null })
-  const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL],
+  const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL,
+    ...['mvu_submit_update', 'ledger_submit', 'character_design_read'].map(name => ({ name, description: name, parameters: { type: 'object' } }))],
+    sharedTools: [{ tool: HISTORY_RECALL_TOOL, execute: async () => 'fixture history' }],
     settlementItems: () => settlementItems,
     resolveWorldbookSkills: async () => true,
     resolveCurrentWorldbook: async input => { worldbookProjections.push(input.task); return worldbook },
@@ -124,7 +127,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   const heading = '【接下来的剧本 · 共 3 段】'
   const scriptText = heading + '\n第 1 段\n' + 'script-body-'.repeat(2000)
   const candidateInput = { sessionId: 'parent', task: 'candidate', persistent: true, selection,
-    persistentSessionId: first.traceSessionId, messages: [], tools: [SCRIPT_READ_TOOL],
+    persistentSessionId: first.traceSessionId, messages: [], tools: [SCRIPT_READ_TOOL, CANDIDATE_SUBMIT_TOOL],
     turnContext: '当前指导\n\n' + scriptText,
     candidateScriptWindow: { heading, text: scriptText, positions: [1] },
     onToolCall: async () => JSON.stringify({ chunks: [{ text: scriptText }] }) }
@@ -136,9 +139,13 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   await runner.run(candidateInput)
   const scriptFirst = requests.at(-3), scriptSecond = requests.at(-2), scriptThird = requests.at(-1)
   for (const request of requests) {
-    assert.equal(request.tools.some(tool => tool.name === 'posture_submit'), false, '结算和候选都不发送已删除的姿势工具')
+    const names = request.tools.map(tool => tool.name)
+    assert.ok(names.includes('query_lorebook'))
+    for (const name of ['posture_submit', 'read', 'list_lorebook', 'grep_lorebook', 'read_lorebook', 'mvu_submit_update', 'ledger_submit', 'character_design_read']) {
+      assert.ok(!names.includes(name), name + ' must stay out of unrelated tasks')
+    }
   }
-  assert.ok(scriptFirst.tools.some(tool => tool.name === CANDIDATE_SUBMIT_TOOL.name))
+  assert.deepEqual(scriptFirst.tools.map(tool => tool.name).sort(), ['candidate_submit_choices', 'query_lorebook', 'tavern_read_script', 'tavern_recall_history'])
   assert.match(currentText(scriptFirst), /script-body-/)
   assert.doesNotMatch(currentText(scriptSecond), /script-body-/)
   assert.match(currentText(scriptSecond), /沿用上次给出的第 1 段。/)
@@ -152,12 +159,13 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   assert.ok(Buffer.byteLength(currentText(scriptSecond)) < 1200)
   console.log('script-window task bytes:', Buffer.byteLength(currentText(scriptFirst)), Buffer.byteLength(currentText(scriptSecond)))
   const choices = {
-    ...candidateInput, system: 'Submit one candidate following the script.', candidateScriptWindow: undefined, tools: [],
+    ...candidateInput, system: 'Submit one candidate following the story.', candidateScriptWindow: undefined, tools: [CANDIDATE_SUBMIT_TOOL],
     turnContext: '门仍关着',
     messages: [{ role: 'assistant', content: [{ type: 'text', text: '旅人在钟楼里听雨。' }] }]
   }
   await runner.run({ ...choices, candidateRequest: { text: 'First request', guideText: '展现沉默的压力' } })
   await runner.run({ ...choices, candidateRequest: { text: 'Regenerate', guideText: '用简短对白推进', guidance: '弟弟已经登场' } })
+  assert.deepEqual(requests.at(-1).tools.map(tool => tool.name).sort(), ['candidate_submit_choices', 'query_lorebook', 'tavern_recall_history'])
   const regenerated = currentText(requests.at(-1))
   assert.match(regenerated, /<recent_task>\nTask type: choice generation\n\[Story\]\n旅人在钟楼里听雨。\n<\/recent_task>/)
   assert.match(regenerated, /<candidate_directions>[\s\S]*用简短对白推进[\s\S]*<regeneration_guidance>\n弟弟已经登场/)
