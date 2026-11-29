@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "ccd79a401d436d3e784a4d97ee19e042881d0622",
-  "releaseSequence": 2322,
+  "revision": "04d04086e601ed6560ecbf35812def72f9ad58ca",
+  "releaseSequence": 2323,
   "version": "3.5.0",
   "files": [
     {
@@ -7936,8 +7936,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-fate-dice/client.js",
-      "sha256": "cbf87c91e3dd392598cc65bd3716825fe8fcfc6271b11be75511822629ef1887",
-      "size": 689229
+      "sha256": "eacab872f7ba52b1e106e932e5cee96250739a929eb31ba744a3f8fb7e4f977e",
+      "size": 700167
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-fate-dice/cordis.patch.yml",
@@ -10470,9 +10470,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "a5b9a395777e412262ef14a9981c170ef65c79a4",
+    "commit": "510382bb5b708f1070cf24b6749a6e15bac28d33",
     "path": "runtime.zip",
-    "sha256": "4c8000817277dbe93421979044035a03eeb97ae16678c9c00f84d9f2ab456ece",
-    "size": 18494412
+    "sha256": "5f099b97bcbb17e1803c69b504c983f365892f5b6410ddc4a33cbe26373e83b3",
+    "size": 18497445
   }
 }
