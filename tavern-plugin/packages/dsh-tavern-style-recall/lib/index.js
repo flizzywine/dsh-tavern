@@ -16,8 +16,9 @@ function styleSettings(value) {
 }
 
 function cardSource(data, cardId) {
-  const source = cardId ? data?.cardSources?.[cardId] : null
-  return typeof source === 'string' ? source : ''
+  const source = cardId ? data?.cardSources?.[cardId] : undefined
+  // null disables the reference for this card; no entry inherits the global default.
+  return source === null || typeof source === 'string' ? source : ''
 }
 
 export function apply(ctx) {
@@ -66,14 +67,13 @@ export function apply(ctx) {
   }))
 
   ctx.tavern.handle(name + '/save-card', ({ cardId, source }) => enqueueSave(async data => {
-    if (typeof cardId !== 'string' || !cardId || typeof source !== 'string') throw new TypeError('请选择人物卡和参考小说')
+    if (typeof cardId !== 'string' || !cardId || (source !== null && typeof source !== 'string')) throw new TypeError('请选择人物卡和文风参考设置')
     const cards = await ctx.tavern.listCards()
     if (!cards.some(card => card.id === cardId)) throw new Error('人物卡库里已找不到这张卡')
     const cardSources = { ...data?.cardSources }
-    if (source) {
-      await requireSource(source)
-      cardSources[cardId] = source
-    } else delete cardSources[cardId]
+    if (source) await requireSource(source)
+    if (source === '') delete cardSources[cardId]
+    else cardSources[cardId] = source
     await ctx.tavern.savePluginData({ data: { ...data, cardSources } })
     return { cardId, source }
   }))
@@ -84,6 +84,7 @@ export function apply(ctx) {
     const globalSignal = globalLifetime.signal
     const [data, cardId] = await Promise.all([readData(), gameCardId(gameId)])
     const boundSource = cardSource(data, cardId)
+    if (boundSource === null) return ''
     const settings = styleSettings(data?.settings)
     const source = boundSource || (settings.enabled ? settings.source : '')
     const turnSignal = AbortSignal.any([lifetime.signal, ...(signal ? [signal] : []), ...(boundSource ? [] : [globalSignal])])

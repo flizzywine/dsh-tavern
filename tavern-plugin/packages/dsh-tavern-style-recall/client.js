@@ -88,7 +88,7 @@ window.__ModuleLoader__.load({
         if (dirty && !saving) void save({ source })
       } },
         h('header', { className: 'style-recall-head' },
-          h('div', null, h('h2', null, '文风参考'), h('p', { className: 'style-recall-meta' }, '全局默认只用于没有专属绑定的人物卡。')),
+          h('div', null, h('h2', null, '文风参考'), h('p', { className: 'style-recall-meta' }, '全局默认用于沿用该设置的人物卡。')),
           h('div', { className: 'style-recall-toggle' },
             h('label', { htmlFor: switchId }, '启用全局默认'),
             h(Switch, { id: switchId, label: '启用全局默认', checked: settings.settings.enabled,

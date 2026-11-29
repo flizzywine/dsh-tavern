@@ -145,7 +145,7 @@ test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的�
   assert.equal(await page.evaluate(() => window.startedCardPath), card.path)
 })
 
-test('人物卡文风参考在剧本下方选书即保存，可解绑并沿用全局默认', async t => {
+test('人物卡文风参考在剧本下方，可选小说、沿用全局或关闭', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', tags: [] }
   const script = { path: 'materials/剧本.txt', title: '剧本.txt', chunkCount: 8 }
   const novel = { path: 'materials/小说.txt', title: '小说.txt', boundCards: [{ path: 'cards/other.json' }] }
@@ -190,11 +190,16 @@ test('人物卡文风参考在剧本下方选书即保存，可解绑并沿用�
   const boundMenu = page.getByRole('button', { name: '文风参考：小说.txt', exact: true })
   await boundMenu.waitFor()
   assert.deepEqual(writes, [{ cardId: card.path, source: novel.path }])
+  await boundMenu.click()
+  await menu.getByRole('menuitemradio', { name: '关闭文风参考', exact: true }).click()
+  const offMenu = page.getByRole('button', { name: '文风参考：关闭文风参考', exact: true })
+  await offMenu.waitFor()
+  assert.deepEqual(writes.at(-1), { cardId: card.path, source: null })
 
   const reload = page.waitForResponse(response => response.url().endsWith('/callPluginHandler'))
   await page.evaluate(() => window.reopenCardLibrary())
   await reload
-  await boundMenu.click()
+  await offMenu.click()
   await menu.getByRole('menuitemradio', { name: '沿用全局默认', exact: true }).click()
   await defaultMenu.waitFor()
   assert.deepEqual(writes.at(-1), { cardId: card.path, source: '' })

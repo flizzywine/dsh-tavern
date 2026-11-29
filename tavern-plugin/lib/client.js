@@ -60287,15 +60287,16 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					return bindScript(value);
 				},
 				trail: h("input", { ref: scriptFileRef, type: "file", hidden: true, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importScriptFile(f); e.target.value = ""; } }) });
-			const styleSource = styleReference?.source || "";
-			const styleOptions = [{ value: "", label: "沿用全局默认" }].concat(availableResources.map(item => ({ value: item.path, label: item.title })));
+			const styleSource = styleReference ? styleReference.source : "";
+			const styleOptions = [{ value: "", label: "沿用全局默认" }, { value: null, label: "关闭文风参考" }]
+				.concat(availableResources.map(item => ({ value: item.path, label: item.title })));
 			if (styleSource && !availableResources.some(item => item.path === styleSource)) {
 				styleOptions.push({ value: styleSource, label: styleSource.split("/").pop(), note: scriptCatalogLoaded ? "剧本库中找不到" : undefined, disabled: true });
 			}
 			if (scriptCatalogLoaded && !availableResources.length) styleOptions.push({ value: "\u0000empty", label: "请先在剧本库导入小说", disabled: true });
 			const styleField = styleReference?.cardId === cardPath ? h(InlineField, { key: "style-reference", kind: "menu", label: "文风参考", value: styleSource,
 				options: styleOptions, disabled: styleReference.saving || scriptCatalogLoading, wide: true, error: styleReferenceError,
-				help: h(HelpTip, { label: "文风参考说明" }, "从剧本库选择小说，自动用于这张卡的正文写作。选择「沿用全局默认」可解除绑定。"),
+				help: h(HelpTip, { label: "文风参考说明" }, "为此卡选一本小说、沿用全局默认，或关闭文风参考。"),
 				onCommit: bindStyleReference }) : null;
 			const boundWorldBooks = worldBookBinding && worldBookBinding.kind === "multiple" ? worldBookBinding.books : worldBookBinding && worldBookBinding.source ? [worldBookBinding] : [];
 			const hasWorldBookBinding = boundWorldBooks.length > 0;
