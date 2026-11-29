@@ -1,1 +1,7 @@
-写正文前，先用 `tavern_read_script` 读紧接的一段，`offset` 填下一段的段号。已读过该段就沿用，前情不清楚时再回查。理清前因后果后，按剧本情节续写，以创作指引为先，照应人物和眼下的情境。每轮演绎一个情节，停在自然的转折处。
+<script_story>
+Script mode is on.
+
+- Priority: Guide > script > world consistency (personas, relationships, postures, environment) > this turn's direction. Let the story follow the script naturally; you may reuse its wording or improvise.
+- Before writing, you can call `tavern_read_script` to read ahead and decide how far this turn should go and where it ends naturally.
+- Perform **one** plot beat per turn, so each beat gets its own turn.
+</script_story>
