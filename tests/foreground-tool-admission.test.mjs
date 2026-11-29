@@ -87,7 +87,7 @@ test('current and historical script excerpts accompany unrelated tool results', 
   const plan = await planner.plan({ purpose: 'body', card: {}, chat: {}, scriptReference: { order: 2, text: '灯亮了。' } })
   const currentSections = plan.sections.filter(section => section.kind === 'script').map(section => scriptSection(section.text))
   const wrapped = '<script_reference>\n第 3 段\n灯亮了。\n</script_reference>'
-  assert.match(currentSections[0].text, /剧本仅供参考/)
+  assert.match(currentSections[0].text, /先理清当前剧本情节的前因后果，必要时查阅前后段落。再按剧本情节续写/)
   assert.equal(currentSections[1].text, wrapped)
   const current = { ...frame, source: { ...frame.source, sections: currentSections }, content: [text(currentSections.map(section => section.text).join('\n\n'))] }
   const history = [frame, assistant, legacy, world, body, input, current, activeCall, activeResult]

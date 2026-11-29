@@ -162,7 +162,7 @@ test('generating candidates after binding a script switches the same conversatio
   const bound = await run.candidates.generate({ ...target, requestId: 'after-binding' })
   assert.equal(bound.choices.length, 1)
   assert.equal(run.plannerCalls[1].task, prompt('candidate-script'))
-  assert.match(run.modelRequests[1].requestText, /剧本仅供参考/)
+  assert.match(run.modelRequests[1].requestText, /先理清当前剧本情节的前因后果，必要时查阅前后段落。按剧本情节接续正文结尾/)
   assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
   assert.deepEqual(run.modelRequests[1].tools.map(tool => tool.name), ['tavern_read_script', 'candidate_submit_choices'])
   assert.match(run.modelRequests[1].requestText, /^<script_reference>\n共 \d+ 段\n第 1 段\n旅店相遇。[\s\S]*?\n<\/script_reference>/)
