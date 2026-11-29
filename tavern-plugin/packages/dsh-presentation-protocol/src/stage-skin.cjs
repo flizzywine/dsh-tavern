@@ -1,5 +1,7 @@
 'use strict';
 // inert dsh.skin/1 contract, shared by importer and stage. No CSS input.
+// The validator: the host runs it once when a skin enters. What the client reads of a validated skin is stage-skin-read.cjs.
+const {STAGE_PORTRAIT_SOURCES,stageSkinPortraitOrder,skinLuminance,skinContrast,stageSkinForDevice,stageSkinAppearance,stageSkinScreenFiles,stageSkinImageOf,stageSkinSliceEdges,BUILTIN_STAGE_SKINS}=require('./stage-skin-read.cjs');
 const skinColor = value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
 const skinId = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,47}$/.test(value);
 const skinNumber = (min,max,integer = false) => value => Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isInteger(value));
@@ -207,13 +209,7 @@ const skinBust = skinObject({head:value => skinArray(skinPx,3,3)(value) && value
 // stage form and whether they stand on stage), its head box on bust.head, uncropped - the design screen and the stage clip it,
 // under the box; avatar = the square; bust = the live cut (needs bust.crop). A skin recreating static corner art lists sprite
 // before a live render.
-const STAGE_PORTRAIT_SOURCES = Object.freeze(['sprite','avatar','bust']);
 const skinPortraitSource = value => skinEnum(['avatar','bust'])(value) || skinArray(skinEnum(STAGE_PORTRAIT_SOURCES),1,3)(value) && new Set(value).size === value.length;
-// The declared source as the order the stage walks: avatar = [avatar], bust = [bust, avatar] (as before lists existed).
-function stageSkinPortraitOrder(portrait) {
-    const source = portrait?.source;
-    return Array.isArray(source) ? [...source] : source === 'bust' ? ['bust','avatar'] : ['avatar'];
-}
 // The face window square (left / bottom / size); source bust draws the bust instead and keeps the square for a speaker
 // without a figure on stage. A bust needs its framing and only a bust has one.
 // frame = the original's
@@ -1098,11 +1094,6 @@ const stageSkinShape = skinObject({
     // the card pages' toasts (skinToast above).
     toast:skinToast
 },['schema','id','label','textbox','nameplate','font','textFx']);
-function skinLuminance(color) {
-    const rgb = [1,3,5].map(i => parseInt(color.slice(i,i+2),16)/255).map(v => v <= 0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4);
-    return rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722;
-}
-function skinContrast(a,b) {const x=skinLuminance(a),y=skinLuminance(b); return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);}
 // the plate opacity of the translucent ADV layouts (stage theme uses the same shares).
 const STAGE_SKIN_PLATE_ALPHA = Object.freeze({bubble:.86,panel:.8,band:.74});
 function skinOver(front,back,alpha) {return '#'+[1,3,5].map(i => Math.round(parseInt(front.slice(i,i+2),16)*alpha+parseInt(back.slice(i,i+2),16)*(1-alpha)).toString(16).padStart(2,'0')).join('');}
@@ -1215,69 +1206,13 @@ function validateStageSkin(value, at = 'art') {
     if (value.devices) for (const side of Object.keys(value.devices)) validateStageSkin(stageSkinForDevice(value,side),'devices.' + side + '.art');
     return value;
 }
-// devices (skin-interface.md §13.2): a skin's last-resort override per device side - mobile (phones) or pc (tablets and
-// desktops), galDeviceSkinSide - as a partial document merged over the skin: objects key by key, arrays and values
-// replaced, null removes the key. Each merged side is validated as a whole skin (validateStageSkin).
-function stageSkinMerge(base, patch) {
-    const merged={...base};
-    for (const [key,value] of Object.entries(patch)) {
-        if (value === null) delete merged[key];
-        else merged[key]=value && typeof value === 'object' && !Array.isArray(value) && merged[key] && typeof merged[key] === 'object' && !Array.isArray(merged[key]) ? stageSkinMerge(merged[key],value) : value;
-    }
-    return merged;
-}
-function stageSkinForDevice(value, side) {
-    if (!value?.devices) return value;
-    const {devices,...document}=value;
-    return devices[side] ? stageSkinMerge(document,devices[side]) : document;
-}
-function stageSkinAppearance(value, level = value.levels?.default) {
-    const {levels,overlay,...appearance}=value;
-    if (!levels) return appearance;
-    const selected=levels[level];
-    if (!selected) throw Object.assign(new Error('Skin level is not declared'),{code:'INVALID_SKIN_LEVEL'});
-    if (selected.look === 'theme') return null;
-    for (const key of ['textbox','nameplate','font','textStyle','textFx','cursor','quickMenu','sfx','photosensitive','ui']) if (Object.hasOwn(selected,key)) appearance[key]=selected[key];
-    return appearance;
-}
 function stageSkinArtFiles(art) {return [...(art?.spinner ? art.spinner.parts ? art.spinner.parts.map(part => part.image) : [art.spinner.image] : []),...Object.values(art?.textbox?.images || {}),...Object.values(art?.textbox?.tint?.masks || {}),...Object.values(art?.choices?.images || {}),...[art?.choices?.tint,art?.choices?.tool?.image,art?.choices?.tool?.tint,art?.choices?.tool?.send,art?.choices?.focus?.image,art?.choices?.focus?.alt,art?.choices?.hover?.image,art?.choices?.hover?.alt].filter(Boolean),...stageSkinButtonFiles(art?.choices?.tool?.button),...(art?.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImageOf(art?.textbox?.next),art?.nameplate?.image].filter(Boolean),...Object.values(art?.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on].filter(Boolean)),
     ...(art?.nameplate?.band ? [art.nameplate.band.image] : []),...Object.values(art?.cast || {}).flatMap(entry => [entry.box,entry.plate,entry.band?.image].filter(Boolean)),...(art?.decor || []).map(item => item.image),
     ...stageSkinScreenFiles(art),...(art?.portrait?.frame ? [art.portrait.frame.image,art.portrait.frame.glass,art.portrait.frame.back,art.portrait.frame.speaking,art.portrait.frame.tint].filter(Boolean) : []),...(art?.portrait?.placeholder?.image ? [art.portrait.placeholder.image] : []),...(art?.item ? [art.item.frame,art.item.gain?.toast?.image].filter(Boolean) : []),
     ...(art?.toast ? [...Object.values(art.toast.plates),...Object.values(art.toast.marks || {})] : [])];}
-// The images of the drawn overlays (art.menu / art.backlog / art.config / art.confirm) and of the voice controls (art.voice).
-function stageSkinScreenFiles(art) {
-    const placed=item => item ? [item.image,item.focus] : [], b=art?.backlog, c=art?.config, m=art?.menu, k=art?.confirm, g=art?.gallery;
-    return [...new Set([...(m ? [m.sheet,m.frame?.image,...Object.values(m.rows?.images || {}),m.rows?.cursor?.image,...['title','info','keys'].flatMap(key => [m[key]?.image,m[key]?.rule?.image]),
-            ...Object.values(m.tiles?.art || {}).flatMap(tile => [tile.image,tile.focus]),m.tiles?.plain,m.tiles?.plainFocus,m.tiles?.hover?.image,m.signal?.image,m.signal?.alert,
-            m.narrow?.sheet,...Object.values(m.narrow?.rows?.images || {}),...Object.values(m.narrow?.rows?.icons || {})] : []),
-        ...(k ? [k.band,k.top,k.bottom,k.button.plain,k.button.focus,k.button.primary?.plain,k.button.primary?.focus,k.button.cancel?.plain,k.button.cancel?.focus,k.label?.image] : []),
-        ...(g ? [g.ground,g.panel?.image,g.head?.image,g.cell?.plain,g.cell?.focus,g.close?.plain,g.close?.focus] : []),
-        ...(b ? [b.sheet,b.hover?.image,...placed(b.title),...placed(b.close),...(b.clip ? [...placed(b.clip),b.clip.on] : []),...placed(b.help),...(b.decor || []).map(item => item.image),...placed(b.name?.frame),...placed(b.name?.rule),b.scrollbar?.track,b.scrollbar?.thumb,...Object.values(b.badges || {}),
-            ...Object.values(b.plates || {}).flatMap(plate => plate.images.map(item => item.image)),b.avatar?.mask,b.avatar?.frame,b.avatar?.placeholder?.image,b.roll?.image] : []),
-        ...(c ? [c.sheet,...placed(c.title),...placed(c.close),c.tabs?.images.plain,c.tabs?.images.on,c.focus,...Object.values(c.slider || {}),...Object.values(c.toggle || {}),c.select?.plain,c.select?.focus] : []),
-        ...Object.values(art?.voice || {}),...(art?.voice?.waves || [])].filter(value => typeof value === 'string'))];
-}
 function stageSkinFontFiles(font) {return Object.values(font?.faces || {}).map(face => face.file);}
 function stageSkinQuickFiles(menu) {return [...Object.values(menu?.icons || {}).flatMap(icon => [icon.image,icon.on].filter(Boolean)),...stageSkinButtonFiles(menu?.button),...stageSkinButtonFiles(menu?.button?.narrow)];}
 // A buttonArt's state images (skinButtonArt).
 function stageSkinButtonFiles(button) {return button ? [button.normal,button.hover,button.on,button.disabled].filter(Boolean) : [];}
-// A playable slot's image file (skinPlayable): the image itself or its {image, frames}.image.
-function stageSkinImageOf(value) {return value && typeof value === 'object' ? value.image : value;}
-// A slice's edges (skinSlice): the array itself or its {edges}.
-function stageSkinSliceEdges(value) {return Array.isArray(value) ? value : value?.edges;}
 function stageSkinFiles(value) {return [...new Set([...Object.keys(value.devices || {}).flatMap(side => stageSkinFiles(stageSkinForDevice(value,side))),...Object.values(value.assets || {}),...stageSkinQuickFiles(value.quickMenu),...skinSfxFiles(value.sfx),...stageSkinArtFiles(value.art),...stageSkinConfigFiles(value.config),...Object.values(value.modes || {}).flatMap(mode => Object.values(mode.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint].filter(Boolean))),...(value.effects?.thinking?.image ? [value.effects.thinking.image] : []),...stageSkinFontFiles(value.font),...Object.values(value.overlay?.sfx || {}),...Object.values(value.levels||{}).flatMap(level=>[...stageSkinQuickFiles(level?.quickMenu),...skinSfxFiles(level?.sfx),...stageSkinFontFiles(level?.font)])])];}
-// built-in skin ids preserve the existing layout selectors, not a second theme preference.
-const BUILTIN_STAGE_SKINS = Object.freeze(Object.fromEntries([
-    ['classic','经典','沉静的深色阅读舞台','#0c0a14','#f5f2fa','#bcb8c6','#e9e4f3','neo-xihei-screen'],
-    // 显像管 phosphor tube: tight 4px glass corners and a dim phosphor rule.
-    ['crt','显像管','深夜绿色荧光的显像管屏幕','#06110c','#c8f5d2','#7fbf95','#4dff88','neo-xihei-screen',4,'#1d5a33'],
-    // 千禧晴空 Frutiger Aero: sky glass, Aero blue, a pale sky-white scrim
-    // behind full sheets (optional 11th item: the ui.veil scene dimmer). No stage font: the stage falls back to the
-    // system 微软雅黑 / Segoe UI stack of its era (stage fonts).
-    ['aero','千禧晴空','晴朗午后的千禧年玻璃与天空','#f2f9ff','#0e2c48','#3b5f80','#0a5fae',null,16,'#8fbde3',{color:'#d4ebfb',opacity:.55}]
-].map(([id,label,directorNote,bg,fg,fgMuted,accent,stage,radius=10,border=fgMuted,veil]) => [id,{schema:'dsh.skin/1',id,label,
-    textbox:{paint:{bg,fg,fgMuted,accent,onAccent:bg,border},shape:{radius}},
-    // Film subtitles stay 新晰黑 in every built-in (migrated from the old per-theme table).
-    nameplate:{shape:'plain',paint:{bg,fg}},font:{...(stage ? {body:stage} : {}),film:'neo-xihei-screen'},textFx:{reveal:'type'},
-    ui:{bg,fg,fgMuted,accent,onAccent:bg,border,radius,...(veil ? {veil} : {})}}])));
 if (typeof module !== 'undefined' && typeof window === 'undefined' && module.exports) module.exports = {STAGE_SKIN_SOURCE_KINDS,STAGE_SKIN_RETIRED_SOURCE_KINDS,stageSkinRetiredSourceKind,stageSkinForDevice,STAGE_PORTRAIT_SOURCES,stageSkinPortraitOrder,validateStageSkin,stageSkinFiles,stageSkinConfigFiles,STAGE_CONFIG_LOOKS,stageSkinScreenFiles,stageSkinImageOf,stageSkinSliceEdges,skinContrast,STAGE_SKIN_SFX_CUES,stageSkinAppearance,BUILTIN_STAGE_SKINS,STAGE_SKIN_PLATE_ALPHA,STAGE_BACKLOG_ROLES,STAGE_SKIN_TRANSITION_SURFACES,STAGE_SKIN_SCROLLBAR_SURFACES,STAGE_SKIN_SLIDE_SURFACES,STAGE_SKIN_WIPES,STAGE_SKIN_TX_EASES};
