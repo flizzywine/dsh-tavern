@@ -2,7 +2,6 @@ import { scriptForState } from './script-layout.js'
 import { scriptPassagesText } from './script-read-text.js'
 import { projectAgentContent, projectAgentMessageText } from './runtime-content-projection.js'
 import { createBackgroundTaskCoordinator } from './background-task-coordinator.js'
-import { CANDIDATE_SUBMIT_TOOL_NAME, candidateSubmissionResult } from './candidate-tool-context.js'
 import { sessionEvents } from './session-events.js'
 import { storyEventTurn } from './session-upgrade-references.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -394,7 +393,7 @@ export function extractForegroundStoryChoices(rawText, { card, chat, expanded, l
   }
 }
 
-export { CANDIDATE_SUBMIT_TOOL_NAME }
+export const CANDIDATE_SUBMIT_TOOL_NAME = 'candidate_submit_choices'
 
 export const CANDIDATE_SUBMIT_TOOL = Object.freeze({
   name: CANDIDATE_SUBMIT_TOOL_NAME,
@@ -606,11 +605,11 @@ export function createCandidateGenerator(options) {
           const args = call.arguments !== null && typeof call.arguments === 'object' ? call.arguments : parseJsonLenient(call.arguments)
           submittedChoices = parseSubmittedChoices(args, { card, chat, scriptMode, expanded, logger })
           submissionError = null
-          return candidateSubmissionResult(submittedChoices)
+          return JSON.stringify({ ok: true, accepted: submittedChoices.length })
         } catch (error) {
           submittedChoices = null
           submissionError = error
-          return ['候选项未通过校验。', str(error && error.message || error), '请修正后重新提交。'].join('\n')
+          return JSON.stringify({ ok: false, retryable: true, error: str(error && error.message || error) })
         }
       }
       if (scriptMode && call?.name === SCRIPT_READ_TOOL.name) return readCandidateScript(script, card, chat, call)

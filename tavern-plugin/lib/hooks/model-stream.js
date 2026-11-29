@@ -7,7 +7,6 @@ import { installCompactionRequestProjection } from '../domain/compaction-request
 import { installPrefixBoundReasoningProjection } from '../domain/prefix-bound-reasoning.js'
 import { omitEmptyProviderContent } from '../domain/provider-message-content.js'
 import { omitToolCalls, omitUnusedToolHistory } from '../domain/tool-history-presentation.js'
-import { projectCandidateToolHistory } from '../domain/candidate-tool-context.js'
 import { projectWithoutStyleReference } from '../domain/style-reference-request.js'
 import legacySeeds from '../domain/session-seed-trajectory.cjs'
 import { installWorkspaceInstructionPresentation } from '../domain/workspace-instruction-presentation.js'
@@ -275,7 +274,6 @@ export function registerModelStreamHooks({
         if (!requestHandledBy(options, surface)) {
           // Retired tool calls can still be present in resumed native sessions.
           let messages = omitToolCalls(options.messages, block => block.name === RETIRED_POSTURE_TOOL)
-          if (backgroundContext && !director && options.purpose === undefined) messages = projectCandidateToolHistory(messages)
           if (hasPlaySkillContext(messages)) {
             const skills = await playSkillsFor?.(backgroundContext?.parentSessionId || child?.parentSessionId || sessionId,
               undefined, background ? 'background' : 'foreground') || []

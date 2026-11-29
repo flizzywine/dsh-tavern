@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { hasProviderContent } from './provider-message-content.js'
 
-export function omitToolCalls(messages, shouldOmit, replaceCall) {
+export function omitToolCalls(messages, shouldOmit) {
   if (!Array.isArray(messages)) return messages
   const blocked = new Set()
   for (const message of messages) {
@@ -13,16 +13,9 @@ export function omitToolCalls(messages, shouldOmit, replaceCall) {
   if (!blocked.size) return messages
   return messages.flatMap(message => {
     if (message?.role === 'tool' && blocked.has(message.toolCallId)) return []
-    const replaceToolReply = replaceCall && message?.role === 'assistant' && message.content?.some(block => block?.type === 'tool-call' && blocked.has(block.id))
-    const content = message?.content?.flatMap(block => {
-      if (block?.type === 'tool-call' && blocked.has(block.id)) {
-        const text = replaceCall?.(block)
-        return text ? [{ type: 'text', text }] : []
-      }
-      if ((block?.type === 'tool-result' && blocked.has(block.toolCallId)) || (replaceToolReply && block?.type === 'reasoning')) return []
-      return [block]
-    })
-    if (!content || (content.length === message.content.length && content.every((block, index) => block === message.content[index]))) return [message]
+    const content = message?.content?.filter(block => !(block?.type === 'tool-call' && blocked.has(block.id)) &&
+      !(block?.type === 'tool-result' && blocked.has(block.toolCallId)))
+    if (!content || content.length === message.content.length) return [message]
     const { replayState, ...source } = message.source || {}
     const result = { ...message, content, ...(message.source ? { source } : {}) }
     return content.length && hasProviderContent(result) ? [result] : []
