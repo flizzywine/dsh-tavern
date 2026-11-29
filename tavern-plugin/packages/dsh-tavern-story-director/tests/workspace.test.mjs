@@ -43,7 +43,7 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
       calls.push([name, args])
       if (name === director + '/state') return ready
       if (name === director + '/models') return { catalog: [] }
-      if (name === director + '/send') return { enabled: true, turns: [], plan: guide, guide }
+      if (name === director + '/send') return { enabled: true, turns: [], plan: guide, guide, traceSessionId: 'director-trace' }
       if (name === 'plot-compass:state') return { ok: true, enabled: true, plotCompass: compass }
       if (name === 'plot-compass:pin') {
         compass = { ...compass, pinned: { [args.horizon]: args.routeId } }
@@ -62,7 +62,8 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
     renderSideChat: ({ value, onSend, tools, feedback }) => h('div', null,
       h('output', null, value), h('button', { onClick: onSend }, '发送'), tools, feedback)
   }
-  module.apply({ tavernUi: ui, betterSidebar: sidebar, effect: create => t.after(create()) })
+  module.apply({ tavernUi: ui, betterSidebar: sidebar, effect: create => t.after(create()),
+    get: name => name === 'uiWorkspace' ? { openSession(target) { calls.push(['openSession', { ...target }]) } } : undefined })
   const host = document.getElementById('root')
   const root = createRoot(host)
   try {
@@ -95,6 +96,8 @@ test('导演工作台复用罗盘与阻尼设置，并把盲盒路线带入 Guid
     await click('发送')
     await click('当前 Guide')
     assert.match(host.textContent, /让钟楼的异动引起两人的留意/)
+    await click('查看子代理轨迹')
+    assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
     await click('裁定设置')
     await click('开启正文裁定')
     assert.equal(config.enabled, true)

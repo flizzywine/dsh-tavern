@@ -144,7 +144,7 @@ window.__ModuleLoader__.load({
           h('p', null, '裁定详情和实际数值变更可在正文楼层查看。')))
     }
 
-    function DirectorPanel({ ui, sidebar, gameId, visible }) {
+    function DirectorPanel({ ui, sidebar, gameId, visible, openTrace }) {
       const [state, setState] = React.useState(null)
       const [question, setQuestion] = React.useState('')
       const [sending, setSending] = React.useState(null)
@@ -277,6 +277,15 @@ window.__ModuleLoader__.load({
         h('p', null, direction || '当前没有剧情方向。'),
         h('button', { type: 'button', className: 'tavern-director-guide-button', onClick: toggle, disabled: changingGuide },
           state.enabled ? '暂停' : '恢复'))
+      const traceButton = state?.traceSessionId && h('button', {
+        type: 'button', className: 'tavern-director-guide-button',
+        title: '在 DSH 中打开导演子代理，查看请求与执行轨迹',
+        onClick: async () => {
+          setError('')
+          try { await openTrace({ parentSessionId: gameId, childSessionId: state.traceSessionId, mode: 'unknown' }) }
+          catch (failure) { setError(failure.message || String(failure)) }
+        }
+      }, '查看子代理轨迹')
       const chat = sidebar.renderSideChat({
         label: '剧情导演', visible, messages,
         value: question, onChange: setQuestion, onSend: send, busy, maxLength: 2000,
@@ -285,7 +294,7 @@ window.__ModuleLoader__.load({
         status: waiting ? '正在安排…' : review ? '正在复盘剧情…' : !state && !error ? '正在读取导演对话…' : undefined,
         error,
         onRetry: !state ? () => { setError(''); reload(value => value + 1) } : undefined,
-        tools: guideButton,
+        tools: h(React.Fragment, null, guideButton, traceButton),
         model: {
           label: modelLabel, title: '剧情导演模型', disabled: busy || review,
           items: modelItems, selectedIds: [selectedModel],
@@ -312,6 +321,11 @@ window.__ModuleLoader__.load({
       inject: ['tavernUi', 'betterSidebar'],
       apply(ctx) {
         const { tavernUi: ui, betterSidebar: sidebar } = ctx
+        function openTrace(target) {
+          const workspace = ctx.get?.('uiWorkspace')
+          if (typeof workspace?.openSession !== 'function') throw new Error('当前界面无法打开子代理轨迹。')
+          return workspace.openSession(target)
+        }
         ctx.effect(() => {
           const style = document.createElement('style')
           style.textContent = `
@@ -338,7 +352,7 @@ window.__ModuleLoader__.load({
         })
         ui.registerPanel({
           id: 'director', title: '剧情导演',
-          render: ({ gameId, visible }) => h(DirectorPanel, { key: gameId, ui, sidebar, gameId, visible })
+          render: ({ gameId, visible }) => h(DirectorPanel, { key: gameId, ui, sidebar, gameId, visible, openTrace })
         })
         if (typeof ui.registerComposerTool === 'function' && typeof ui.openPanel === 'function') ui.registerComposerTool({
           id: 'director', modes: ['play'], render: ({ sessionId }) => h('button', {
