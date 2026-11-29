@@ -87,7 +87,8 @@
     "@deepseek-ai/schemastery"
   ],
   "tavern-plugin/lib/domain/chat-answer-boot-patch.js": [
-    "@deepseek-ai/dsh-client-ui-chat"
+    "@deepseek-ai/dsh-client-ui-chat",
+    "@deepseek-ai/dsh-client-ui-trajectory"
   ],
   "tavern-plugin/lib/domain/chat-tool-reply-stream.js": [
     "@deepseek-ai/dsh-client-ui-chat"
@@ -128,7 +129,8 @@
     "@deepseek-ai/dsh-web-frontend/package.json"
   ],
   "tavern-plugin/lib/domain/message-source.js": [
-    "@deepseek-ai/dsh-system-prompt"
+    "@deepseek-ai/dsh-system-prompt",
+    "@deepseek-ai/dsh-time-context"
   ],
   "tavern-plugin/lib/domain/native-surface-repair.js": [
     "@deepseek-ai/dsh-system-prompt"
