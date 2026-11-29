@@ -1325,7 +1325,7 @@ export async function apply(ctx) {
   const { openingPreparation, getCardOpenings, beginOpeningPreparation } = createCardOpeningRuntime({
     readCard, worldBooks, tavernExtensionSettings, readCardExtensions, tavernRemoteAssets,
     helperGenerationPreset, callModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime,
-    writeGate: cardWriteGate
+    writeGate: cardWriteGate, readCardImageProjection: castAssets.cardImageProjection
   })
   ctx.effect(() => () => openingPreparation.dispose())
   function presentUserPreferenceProfile(value) {
@@ -1659,7 +1659,7 @@ export async function apply(ctx) {
   const readBackgroundSuppression = createBackgroundSuppressionReader(id => sessionDebugEvidence(id, true))
 
   // ---------- 聊天 ----------
-  function cardViewOf(card, chat) {
+  async function cardViewOf(card, chat) {
     if (card === null || card === undefined) {
       const draft = chat.workspace && chat.workspace.draft ? chat.workspace.draft : {}
       return {
@@ -1678,7 +1678,12 @@ export async function apply(ctx) {
         character_book: null
       }
     }
-    return Object.assign(cardPreparation.present({ card: card, as: 'view' }), { path: str(card.path || chat.cardPath) })
+    const view = Object.assign(cardPreparation.present({ card, as: 'view' }), { path: str(card.path || chat.cardPath) })
+    if (view.path && view.extensions) {
+      const projectImages = await castAssets.cardImageProjection(view.path)
+      if (projectImages) return projectImages(view)
+    }
+    return view
   }
   const liveCardUpdate = createLiveCardUpdate({readGlobals:readPromptTemplateGlobalVariables,
     // Games without their own copy still preview against the book they play with.
@@ -1793,6 +1798,7 @@ export async function apply(ctx) {
     worldBooks,
     sessionDebugEvidence,
     cardViewOf,
+    readCardImageProjection: castAssets.cardImageProjection,
     projectLedgerTask: chat => manualLedger.project(chat),
 
     readPromptTemplateGlobalVariables,

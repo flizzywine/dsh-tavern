@@ -27,10 +27,45 @@ async function isCardZip(file) {
     try { const head = new Uint8Array(await file.slice(0, 4).arrayBuffer()); return head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4; }
     catch (_) { return false; }
 }
-// Picked files split by kind: card files for the host importer, card ZIPs for the import sheet (one at a time).
+// A renamed native card still has a root card.json. Inspect just the ZIP directory before
+// choosing between the native importer and the fork's pack-bundle import sheet.
+async function nativeCardZipExtension(file) {
+    try {
+        const read = async (start, size) => new DataView(await file.slice(start, start + size).arrayBuffer());
+        const tail = await read(Math.max(0, file.size - 65557), 65557);
+        let end = tail.byteLength - 22;
+        while (end >= 0 && (tail.getUint32(end, true) !== 0x06054b50 || end + 22 + tail.getUint16(end + 20, true) !== tail.byteLength)) end--;
+        if (end < 0) return "";
+        let size = tail.getUint32(end + 12, true), offset = tail.getUint32(end + 16, true);
+        if (end >= 20 && tail.getUint32(end - 20, true) === 0x07064b50) {
+            const extended = await read(Number(tail.getBigUint64(end - 12, true)), 56);
+            if (extended.getUint32(0, true) !== 0x06064b50) return "";
+            size = Number(extended.getBigUint64(40, true));
+            offset = Number(extended.getBigUint64(48, true));
+        }
+        if (!Number.isSafeInteger(offset) || size > 64 * 1024 ** 2 || offset + size > file.size) return "";
+        const directory = await read(offset, size), decoder = new TextDecoder();
+        let card = false, dsh = false;
+        for (let at = 0; at + 46 <= directory.byteLength;) {
+            if (directory.getUint32(at, true) !== 0x02014b50) return "";
+            const length = directory.getUint16(at + 28, true);
+            if (at + 46 + length > directory.byteLength) return "";
+            const name = decoder.decode(new Uint8Array(directory.buffer, at + 46, length));
+            if (name === "card.json") card = true;
+            if (name === "dsh.json") dsh = true;
+            at += 46 + length + directory.getUint16(at + 30, true) + directory.getUint16(at + 32, true);
+        }
+        return card ? (dsh ? ".dshcard" : ".charx") : "";
+    } catch (_) { return ""; }
+}
 async function splitCardFiles(files) {
     const cards = [], zips = [];
-    for (const file of files || []) (await isCardZip(file) ? zips : cards).push(file);
+    for (const file of files || []) {
+        if (!await isCardZip(file)) { cards.push(file); continue; }
+        const extension = await nativeCardZipExtension(file);
+        if (extension) cards.push(new File([file], file.name.replace(/\.[^.]+$/, "") + extension, { type: file.type, lastModified: file.lastModified }));
+        else zips.push(file);
+    }
     return { cards, zips };
 }
 function cardZipServiceReady() { return typeof packClient === "function" && !!packClient(); }

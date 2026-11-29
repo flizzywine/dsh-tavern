@@ -7,7 +7,7 @@ import test from 'node:test'
 import { crc32 as updateCrc32, deflateRawSync } from 'node:zlib'
 import { createMediaStore } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/media-store.js'
 import { createAssetPacks, packMediaType } from '../tavern-plugin/lib/domain/asset-packs.js'
-import { readCardArchive } from '../tavern-plugin/lib/domain/card-archive.js'
+import { cardArchiveExtension, readCardArchive } from '../tavern-plugin/lib/domain/card-archive.js'
 import { createCardArchiveUploads, createUploads, MAX_CARD_UPLOAD_BYTES } from '../tavern-plugin/lib/domain/uploads.js'
 import { createCardHandlers } from '../tavern-plugin/lib/rpc/cards.js'
 import { registerTavernHttpRoutes } from '../tavern-plugin/lib/http/routes.js'
@@ -125,6 +125,14 @@ test('card preview only reads the cover of a card with embedded assets', async t
     assert.deepEqual(reads, ['card.json', cover])
     assert.deepEqual(preview.resolve('embeded://' + cover), PNG)
   } finally { await zip.close() }
+})
+
+test('a native archive can be detected under a generic filename while an asset ZIP stays separate', async t => {
+  const dir = await temp(t)
+  const file = await zipFile(dir, 'renamed', { 'assets/x.png': PNG, 'card.json': '{}' })
+  const assetPack = await zipFile(dir, 'material.zip', { 'manifest.json': '{}' })
+  assert.equal(await cardArchiveExtension(file), '.charx')
+  assert.equal(await cardArchiveExtension(assetPack), '')
 })
 
 test('素材包：每个文件按内容只存一份，同 id 同摘要的包直接复用；只按白名单直接提供', async t => {

@@ -1,9 +1,10 @@
 import path from 'node:path'
+import { open } from 'node:fs/promises'
 import {openZipFile} from './zip-file.js'
 import {inspectManagedArchive} from './dsh-card-managed-import.js'
 import { validPackId } from './asset-packs.js'
 import { pluginManifestProblem } from './plugin-manifest.js'
-import { MAX_CARD_ASSET_BYTES, MAX_CARD_ASSETS, MAX_CARD_JSON_BYTES } from './card-assets.js'
+import { cardCoverAsset, MAX_CARD_ASSET_BYTES, MAX_CARD_ASSETS_BYTES, MAX_CARD_ASSETS, MAX_CARD_JSON_BYTES } from './card-assets.js'
 import { MAX_SHARED_PRESET_BYTES } from './preset-reading.js'
 import { readCardTextAssets } from './card-text-assets.js'
 
@@ -15,6 +16,20 @@ const RESERVED = new Set(['icon', 'emotion', 'background', 'user_icon', 'other']
 export const DSH_CARD_FORMAT_VERSION = 2
 
 function invalid(message) { return Object.assign(new Error(message), { code: 'TAVERN_CARD_ARCHIVE_INVALID' }) }
+
+// The upload endpoint also accepts a native card ZIP with a generic filename.
+export async function cardArchiveExtension(file) {
+  const handle = await open(file, 'r')
+  const signature = Buffer.alloc(4)
+  try { await handle.read(signature, 0, signature.length, 0) }
+  finally { await handle.close() }
+  if (signature.readUInt32LE() !== 0x04034b50) return ''
+  const zip = await openZipFile(file, { label: '人物卡 ZIP', allowEncrypted: true })
+  try {
+    if (!zip.entries.has('card.json')) return ''
+    return zip.entries.has('dsh.json') ? '.dshcard' : '.charx'
+  } finally { await zip.close() }
+}
 
 async function readJson(zip, entryPath, label, limit = 8 * 1024 * 1024) {
   const entry = zip.entries.get(entryPath)
@@ -43,7 +58,7 @@ function referencedPaths(card) {
     uris.push(character && character.avatar, ...Object.values(character && character.sprites || {}),
       ...(Array.isArray(character?.voiceReferences) ? character.voiceReferences.map(clip => clip && clip.audio) : []))
   }
-  return [...new Set(uris.filter(uri => typeof uri === 'string' && uri.startsWith('embeded://')).map(uri => uri.slice('embeded://'.length)))].slice(0, MAX_CARD_ASSETS)
+  return [...new Set(uris.filter(uri => typeof uri === 'string' && uri.startsWith('embeded://')).map(uri => uri.slice('embeded://'.length)))]
 }
 
 /**
@@ -118,11 +133,16 @@ export async function readCardArchive(zip, { assets = 'all' } = {}) {
   if (!card || typeof card !== 'object') throw invalid('人物卡数据不是 JSON 对象')
   const files = new Map()
   const data = card.data || card
-  const cover = (Array.isArray(data.assets) ? data.assets : []).find(asset => asset?.type === 'icon' && asset.name === 'main')?.uri
+  const cover = cardCoverAsset(data.assets)?.uri
   const paths = assets === 'all' ? referencedPaths(card) : assets === 'cover' && typeof cover === 'string' && cover.startsWith('embeded://') ? [cover.slice('embeded://'.length)] : []
+  if (paths.length > MAX_CARD_ASSETS) throw invalid('人物卡素材超过 ' + MAX_CARD_ASSETS + ' 个')
+  let totalBytes = 0
   for (const file of paths) {
     const entry = zip.entries.get(file)
-    if (entry && entry.size <= MAX_CARD_ASSET_BYTES) files.set(file, await zip.readBuffer(entry, MAX_CARD_ASSET_BYTES))
+    if (!entry || entry.size > MAX_CARD_ASSET_BYTES) continue
+    totalBytes += entry.size
+    if (totalBytes > MAX_CARD_ASSETS_BYTES) throw invalid('人物卡内嵌素材超过 512 MiB')
+    files.set(file, await zip.readBuffer(entry, MAX_CARD_ASSET_BYTES))
   }
   const resolve = uri => {
     if (typeof uri !== 'string') return undefined

@@ -581,6 +581,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 				const requestProps = props;
 				const requestLifetime = lifetime;
 				function current() { return lifetime === requestLifetime && channels.get(data.token) === channel && (visible === sourceDocument || pending === sourceDocument); }
+				if (data.type === "dsh-tavern-embedded-image") { replyToTavernEmbeddedImage(event, current, hostWindow); return; }
 				if (data.type === "dsh-tavern-status-stale" && props.persistent === true && sourceDocument.key === desired.key && !sourceDocument.refreshRequested) {
 					sourceDocument.refreshRequested = true;
 					refreshRevision++;

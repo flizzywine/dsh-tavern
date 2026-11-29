@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 const start = source.indexOf('async function importCardFiles(')
 const body = source.slice(start, source.indexOf('async function saveCardExport(', start))
@@ -54,6 +55,18 @@ test('mixed selection imports cards and opens one interactive ZIP sheet', async 
   assert.deepEqual(state.calls, ['card.json'])
   assert.deepEqual(opened, ['one.zip'])
   assert.match(state.status, /其余 1 个请单独选择/)
+})
+
+test('a native card ZIP is recognized by its directory without a .charx filename', async () => {
+  const start = source.indexOf('async function isCardZip(')
+  const finish = source.indexOf('function cardZipServiceReady(', start)
+  const split = new Function(source.slice(start, finish) + '; return splitCardFiles;')()
+  const native = writeZipEntries([{ path: 'assets/x.png', content: 'image' }, { path: 'card.json', content: '{}' }])
+  const pack = writeZipEntries([{ path: 'manifest.json', content: '{}' }])
+  const { cards, zips } = await split([new File([native], 'renamed'), new File([pack], 'stage.zip')])
+  assert.deepEqual(cards.map(file => file.name), ['renamed.charx'])
+  assert.deepEqual(Buffer.from(await cards[0].arrayBuffer()), native)
+  assert.deepEqual(zips.map(file => file.name), ['stage.zip'])
 })
 
 test('drop enters the same native card and ZIP flow as the picker, with the same named error', async () => {

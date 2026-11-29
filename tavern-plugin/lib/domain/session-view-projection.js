@@ -42,7 +42,7 @@ export function createSessionViewProjection({
   readChanges, scheduleTemplateSync, warmCandidates, requestPerformance, readTavernSettings, readScript,
   scriptContinuity, groupOfMode, tavernExtensionSettings, readCardExtensions, tavernRemoteAssets,
   liveCardUpdate, activityOf, cardUpdateStatus, agentRegistry, str, sessionResources, worldBooks,
-  sessionDebugEvidence, cardViewOf, projectLedgerTask, projectPhoneChat,
+  sessionDebugEvidence, cardViewOf, readCardImageProjection, projectLedgerTask, projectPhoneChat,
   readPromptTemplateGlobalVariables, sessionStore, readChatCard, workspaceViewOf, helperHistoryAccess,
   readLiveCardStage = async () => null, stageReadScope = () => false, readStageChat,
   readCardStageMode = async () => NO_STAGE, readCardResourceVersions = async () => null,
@@ -51,6 +51,10 @@ export function createSessionViewProjection({
   const inputFieldsProjection = createInputFieldsProjection()
   const incrementalReplyView = createIncrementalReplyView({ readChanges })
   const mvuVisibilityByCardPath = new Map()
+  async function projectReplyImages(cardPath, display) {
+    const project = cardPath && await readCardImageProjection?.(cardPath)
+    return project ? { ...display, projections: project(display.projections), statusViews: project(display.statusViews) } : display
+  }
   // These files supply the story view's settings, regex, Helper config and
   // global variables. Their versions can be read without materializing floors.
   async function storyVersion(chat) {
@@ -109,7 +113,7 @@ export function createSessionViewProjection({
       if (storyTranscript) return compactStoryReplyProjection(projection)
       return projection.body ? projection : {...projection, body:replyBody(projection,chat)}
     })
-    return display
+    return await projectReplyImages(chat.cardPath, display)
   }
   function streamingDamperOutcomeOf(chat) {
     if (chat?.regenInProgress !== true) return null
@@ -226,7 +230,7 @@ export function createSessionViewProjection({
       },
       bypassPlan: null,
       runtimePreset: activePresetSnapshot === null ? null : { id: activePresetSnapshot.presetPath, name: activePresetSnapshot.presetName },
-      card: deferResources ? {path: str(card.path || chat.cardPath), name: card.name, tags: card.tags || []} : cardViewOf(card, chat),
+      card: deferResources ? {path: str(card.path || chat.cardPath), name: card.name, tags: card.tags || []} : await cardViewOf(card, chat),
       ...(deferResources ? {cardResourceAccess:sessionResources.issue(chat.id, resourceRevision, 'card')} : {}),
       // The workbench card a tool wrote during a native turn; plugins tell a saved card
       // from a plain question by its turn. Null for play chats.
@@ -568,8 +572,9 @@ export function createSessionViewProjection({
       const renderChat = {...chat,messages:createScopedMessages(chat.messages.length,[],index=>{const message=chat.messages[index];return message.variables ? message : {...message,variables:helperMessages[index]?.swipes_data || []}})}
       replyDisplay = await liveCardUpdate.project(renderChat, card, replyDisplay, {charName:chat.cardName,macroState:chat.macroState,regexScripts:cardExtensions.regexScripts})
       replyDisplay.projections = withLegacyPresentationProjection(chat, replyDisplay.projections)
-      next.replyProjections = replyDisplay.projections
-      next.tavernStatusViews = replyDisplay.statusViews || []
+      const projected = await projectReplyImages(chat.cardPath, replyDisplay)
+      next.replyProjections = projected.projections
+      next.tavernStatusViews = projected.statusViews || []
     }
     return next
   }

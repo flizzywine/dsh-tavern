@@ -677,6 +677,10 @@
 					return;
 				}
 				if (record.token !== data.token || record.reloading) return;
+				if (data.type === "dsh-tavern-embedded-image") {
+					replyToTavernEmbeddedImage(event, () => records.get("shared") === record && record.token === data.token && !record.reloading, hostWindow);
+					return;
+				}
 				if (data.type === "dsh-tavern-mvu-load-diagnostic") { recordMvuLoadDiagnostic(record, data.diagnostic); return; }
 				if (data.type === "dsh-tavern-mvu-load-state") {
 					const core = record.scripts.get("__dsh_official_mvu__");

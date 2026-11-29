@@ -8,7 +8,7 @@ import { exportDshCardSnapshot } from './dsh-card-export.js'
 import { withoutPlayerChoices } from './card-export-settings.js'
 import { readCardArchive } from './card-archive.js'
 import { createCardTextAssets } from './card-text-assets.js'
-import { buildCharxContents, cardImport, cardImportFromCard, cardLibraryMaterial, pngCardTextChunk, pngWithTextChunks } from './card-assets.js'
+import { buildCharxContents, cardCoverAsset, cardImport, cardImportFromCard, cardLibraryMaterial, collectCardAssets, pngCardTextChunk, pngWithTextChunks } from './card-assets.js'
 import { cardAssetExtensionPointer, validateCardAssetExtension } from './card-asset-bindings.js'
 import { rebaseCardEdits } from './card-update-merge.js'
 import { rawData } from './card-preparation.js'
@@ -162,7 +162,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       const archive = await readCardArchive(zip, { assets: 'cover' })
       zip = await completeUpdateArchive(zip, archive)
       const data = archive.card.data || archive.card
-      const icon = (Array.isArray(data.assets) ? data.assets : []).find(asset => asset?.type === 'icon' && asset.name === 'main')
+      const icon = cardCoverAsset(data.assets)
       const coverType = icon && COVER_TYPES[str(icon.ext).toLowerCase()], coverBytes = coverType && archive.resolve(icon.uri)
       const stage = await inspectCardPacks(zip, archive.packs, hash)
       const packs = stage.ready.filter(({ preview }) => packConflict(preview)).map(({ pack, label, preview }) => ({ packId: pack.id, title: label, choices: preview.choices, removed: preview.removed || [] }))
@@ -252,7 +252,13 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       if (stage) { preparedPacks.delete(file); clearTimeout(stage.timer) }
       const staged = stage || await inspectCardPacks(zip, archive.packs, archiveSha256)
       const libraryNotices = [...await installPacksInLibrary(staged, { packDecisions, packBackups }), ...await dependencyNotices(archive.dependencies)]
-      if (duplicate) return { path: existing, name: (await cardSummaries.read(existing).catch(() => null))?.name || existing.split('/').pop(), duplicate: true, ...cardLibraryResult(libraryNotices) }
+      if (duplicate) {
+        if (archive.kind === 'charx') {
+          const { extras } = collectCardAssets(archive.card, archive.resolve)
+          await castAssets.restoreCardArchiveExtras(existing, extras)
+        }
+        return { path: existing, name: (await cardSummaries.read(existing).catch(() => null))?.name || existing.split('/').pop(), duplicate: true, ...cardLibraryResult(libraryNotices) }
+      }
       const packs = []
       const sourceMedia = new Map(staged.ready.map(({ pack, preview }) => [pack.prefix, preview.sourceMedia]))
       for (const pack of archive.packs) {

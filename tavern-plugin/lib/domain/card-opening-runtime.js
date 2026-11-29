@@ -15,9 +15,9 @@ function str(value) {
 
 export function createCardOpeningRuntime({
   readCard, worldBooks, tavernExtensionSettings, readCardExtensions, tavernRemoteAssets,
-  helperGenerationPreset, callModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime, writeGate
+  helperGenerationPreset, callModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime, writeGate, readCardImageProjection
 }) {
-  const openingPreparation = createOpeningPreparation({ readCard, worldBooks, extensionSettings: tavernExtensionSettings, trace: requestPerformance, writeGate,
+  const openingPreparation = createOpeningPreparation({ readCard, worldBooks, extensionSettings: tavernExtensionSettings, trace: requestPerformance, writeGate, readCardImageProjection,
     // the card's extensions with its remote script assets pinned, as getCardOpenings reads them (openingSetup included)
     readRuntimeExtensions: async cardPath => { const extensions = await readCardExtensions(cardPath); return { ...extensions, ...await tavernRemoteAssets.pinExtensions(extensions) } },
     generateRaw: (config, context) => defaultOrderedRawConfig(config) ? openingGenerate(defaultOrderedRawConfig(config), context)
@@ -65,10 +65,12 @@ export function createCardOpeningRuntime({
         personaName: playerPersona?.name,
         presetRegexScripts: []
       }))
+      const projectCardImages = await readCardImageProjection?.(card.path || cardPath)
+      if (projectCardImages) previews.openings = projectCardImages(previews.openings)
       const hasOpeningScript = opening => /<script\b/i.test(opening.projection.text) || opening.projection.parts.some(part => /<script\b/i.test(part.content || ''))
       const hasHelperScripts = projectTavernHelperScripts(extensions.helperScripts).scripts.length > 0
       const interactive = hasHelperScripts || previews.openings.some(opening => opening.setup || hasOpeningScript(opening))
-      const draftSettings = { card, extensions, runtime: (extensions.mvuResources || []).some(item => item.enabled !== false), userName: playerName, playerPersona }
+      const draftSettings = { card, extensions, projectCardImages, runtime: (extensions.mvuResources || []).some(item => item.enabled !== false), userName: playerName, playerPersona }
       const preparation = interactive ? await timedStage('prepare', () => openingPreparation.create(cardPath, draftSettings))
         : playerPersona ? await timedStage('prepare', () => openingPreparation.begin(cardPath, draftSettings)) : null
       if (interactive) {

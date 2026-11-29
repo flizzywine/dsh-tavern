@@ -1,7 +1,7 @@
 // An external card without packs: its loose material becomes one library pack the card binds (本卡开启), its voice
 // fields the figure's voice; the card's export carries that pack. A .dshcard keeps its own packs.
 import assert from 'node:assert/strict'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { syntheticFixture } from './helpers/synthetic-link-fixture.mjs'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -46,15 +46,16 @@ async function setup(t, channels = []) {
   const cards = createCardBundleAdapter({ cardPreparation, authorizeTarget: async path => ({ cardId: path }), readWorkspace: path => readCardWorkspace(path),
     writeWorkspace: async () => assert.fail('an export writes no card'), withCardLock: async (_, task) => task() })
   service = createAssetPackService({ assetRoot: join(root, 'library'), voiceChannels: async () => channels, cardTransactions: cards })
+  const castAssets = createCastAssets({ store: profileData })
   const files = createCardFiles({
-    exportRoot: join(root, 'exports'), cardPreparation, fileResources, castAssets: createCastAssets({ store: profileData }), readCardWorkspace,
+    exportRoot: join(root, 'exports'), cardPreparation, fileResources, castAssets, readCardWorkspace,
     assetPacks: createAssetPacks({ store: profileData, mediaStore: createMediaStore({ root: join(root, 'asset-packs') }) }),
     cardSummaries: createCardSummaryCache({ absolute: cardPath => fileResources.absolute(cardPath), read: async cardPath => projectCardSummary(await readCardWorkspace(cardPath)) }),
     worldBooks: { characterBookForCard: async () => undefined }, cardPlugins: createCardPlugins({ dataRoot: root, pluginsDir: join(root, 'plugins') }),
     presetLibrary: {}, importPreset: () => assert.fail('no start defaults'), pluginApi: () => assert.fail('not a plugin format'), assetLibrary: () => service
   })
   const bindings = async cardPath => rawData((await readCardWorkspace(cardPath)).raw).extensions.dsh_tavern
-  return { root, files, service, bindings, failWrites }
+  return { root, files, service, bindings, failWrites, castAssets, readCardWorkspace }
 }
 
 // The figure is 彩叶 (alias Iroha); the card is named by the alias. Expressions carry the card's own Chinese names.
@@ -64,7 +65,7 @@ function charx({ description = '日语声音的彩叶', characters } = {}) {
   const uri = name => 'embeded://assets/x/' + name
   const card = { spec: 'chara_card_v3', spec_version: '3.0', data: { name: 'Iroha', description,
     assets: [{ type: 'icon', name: 'main', ext: 'png', uri: uri('cover.png') }, ...(characters ? [] : [{ type: 'emotion', name: '微笑', ext: 'png', uri: uri('joy.png') },
-      { type: 'emotion', name: '哭泣', ext: 'png', uri: uri('sadness.png') }, { type: 'emotion', name: '默认', ext: 'png', uri: uri('neutral.png') }])],
+      { type: 'expression', name: '哭泣', ext: 'png', uri: uri('sadness.png') }, { type: 'emotion', name: '默认', ext: 'png', uri: uri('neutral.png') }])],
     extensions: { dsh_tavern: { cast: { version: 1, characters: characters || [{ name: '彩叶', aliases: ['Iroha'], avatar: uri('avatar.png'),
       sprites: { joy: uri('joy.png'), sadness: uri('sadness.png'), neutral: uri('neutral.png') }, voices: {},
       voiceReferences: clips.map((_, index) => ({ audio: uri('voice-' + index + '.wav'), text: '参考の台詞 ' + (index + 1) })),
@@ -116,4 +117,41 @@ test('a CHARX without packs becomes one bound library pack with its voice; the s
   assert.equal(JSON.parse(entries.get('assets/' + first.libraryPack.id + '/manifest.json')).contentHash, pack.manifest.contentHash)
   await files.importCardArchiveFile(exported.file, 'back.dshcard')
   assert.equal((await service.listPacks()).length, 1)
+})
+
+test('a CHARX reimport restores illustrations past the old asset limit on the same card', async t => {
+  const { root, files, castAssets, readCardWorkspace } = await setup(t)
+  const source = join(root, 'illustrated.charx')
+  const art = Array.from({ length: 302 }, (_, index) => ({
+    path: 'assets/x_art/images/scene-' + index + '.png',
+    content: png([index % 256, Math.floor(index / 256), 90]),
+  }))
+  const filename = 'scene-301.png', legacy = '/user/images/%E5%9B%BE/' + filename
+  const uri = 'embeded://' + art.at(-1).path
+  const external = 'https://example.org' + legacy
+  const assets = art.map(({ path }, index) => ({ type: 'x_art', uri: 'embeded://' + path, name: 'scene-' + index, ext: 'png' }))
+  const extensions = { art: { legacy, uri, external, missing: '/user/images/图/unknown.png' } }
+  const card = { spec: 'chara_card_v3', data: { name: '图', assets, extensions } }
+  await writeFile(source, writeZipEntries([...art, { path: 'card.json', content: JSON.stringify(card) }]))
+  const first = await files.importCardArchiveFile(source, 'illustrated.charx')
+  const before = await readCardWorkspace(first.path)
+  const manifest = await castAssets.read(first.path)
+  assert.equal(manifest.extras.length, 302)
+  const image = manifest.extras.at(-1)
+
+  // Model an old import that recorded the card identity but kept only the first 300 entries.
+  await unlink(join(root, 'cast-assets', castAssets.keyOf(first.path), 'files', image.file))
+  await castAssets.replaceManifest(first.path, { ...manifest, extras: manifest.extras.slice(0, 300).map(({ uri, ...item }) => item) })
+  assert.equal((await files.importCardArchiveFile(source, 'illustrated.charx')).path, first.path)
+  assert.deepEqual(await readCardWorkspace(first.path), before)
+  assert.equal((await castAssets.read(first.path)).extras.length, 302)
+  const projectImages = await castAssets.cardImageProjection(first.path)
+  const view = projectImages(structuredClone(extensions))
+  assert.equal(view.art.legacy, view.art.uri)
+  assert.equal(view.art.external, external)
+  assert.equal(view.art.missing, extensions.art.missing)
+  const params = new URL(view.art.legacy, 'http://localhost').searchParams
+  assert.ok(castAssets.hasImageAccess(params.get('card'), params.get('file'), params.get('access')))
+  assert.deepEqual((await castAssets.readImage(params.get('card'), params.get('file'), { embedded: true })).bytes, art.at(-1).content)
+  assert.equal(castAssets.hasImageAccess(params.get('card'), manifest.extras[0].file, params.get('access')), false)
 })

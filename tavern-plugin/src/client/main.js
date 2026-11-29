@@ -1206,6 +1206,7 @@ window.__ModuleLoader__.load({
 // @include-domain response-classification.js
 // @include-domain chat-import-batch.js
 // @include refusal-notice.js
+// @include runtime/embedded-card-images.js
 // @include runtime/frame-document.js
 
 // @include modules/host-theme.js

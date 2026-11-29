@@ -21253,6 +21253,123 @@ function tavernModelRefusalNotice(text) {
     return lead && classifyResponse({ text: lead }).method === "text-pattern" && TAVERN_REFUSAL_TOPIC.test(lead)
         ? "模型拒绝继续这段剧情（模型自身的内容安全限制），这不是酒馆故障。可以回退本轮后修改输入。" + TAVERN_FOREGROUND_TOOL_HINT : "";
 }
+// Only URLs minted for embedded card images can ask the parent to read a file.
+const TAVERN_EMBEDDED_IMAGE_PATH = /\/api\/dsh-tavern\/cast-asset\?card=[0-9a-f]{64}&file=[0-9a-f]{32}\.(?:png|jpe?g|webp|gif)&access=[A-Za-z0-9_-]{43}/;
+
+function replyToTavernEmbeddedImage(event, current, hostWindow) {
+    const { path, token, requestId } = event.data;
+    if (typeof path !== "string" || path.match(TAVERN_EMBEDDED_IMAGE_PATH)?.[0] !== path || !Number.isSafeInteger(requestId)) return;
+    void (async () => {
+        let blob;
+        try {
+            const response = await hostWindow.fetch(path, { credentials: "same-origin", redirect: "error" });
+            if (response.ok && /^image\/(png|jpeg|webp|gif)$/.test(response.headers.get("Content-Type") || "")) blob = await response.blob();
+        } catch (_) {}
+        if (current()) event.source.postMessage({ type: "dsh-tavern-embedded-image-response", token, requestId, blob }, "*");
+    })();
+}
+
+// An opaque frame cannot rely on permission to connect to a local CLI.
+// It makes the Blob URL in its own realm so CSS and WebGL can read it as well.
+function installTavernEmbeddedImages(token, pattern) {
+    if (window.__dshTavernEmbeddedImages) return;
+    window.__dshTavernEmbeddedImages = true;
+    const images = new Map(), replies = new Map(), objectUrls = new Set();
+    const exact = new RegExp("^" + pattern + "$"), references = new RegExp("(?:[a-z][a-z0-9+.-]*://[^/\\s\"'(),]+)?" + pattern, "gi");
+    const base = new URL(document.baseURI);
+    let sequence = 0;
+    function localPath(value) {
+        if (exact.test(value)) return value;
+        if (!value.includes("://")) return "";
+        try {
+            const url = new URL(value);
+            const path = url.pathname + url.search;
+            if (url.protocol === base.protocol && url.host === base.host && !url.hash && exact.test(path)) return path;
+        } catch (_) {}
+        return "";
+    }
+    function load(path) {
+        if (!images.has(path)) {
+            const requestId = ++sequence;
+            images.set(path, new Promise(resolve => {
+                const timer = setTimeout(() => settle(), 15000);
+                function settle(blob) {
+                    replies.delete(requestId);
+                    clearTimeout(timer);
+                    if (!blob) { images.delete(path); resolve(""); return; }
+                    const url = URL.createObjectURL(blob);
+                    objectUrls.add(url);
+                    resolve(url);
+                }
+                replies.set(requestId, settle);
+                parent.postMessage({ type: "dsh-tavern-embedded-image", token, requestId, path }, "*");
+            }));
+        }
+        return images.get(path);
+    }
+    addEventListener("message", event => {
+        const data = event.data;
+        if (event.source === parent && data?.type === "dsh-tavern-embedded-image-response" && data.token === token) replies.get(data.requestId)?.(data.blob);
+    });
+    addEventListener("pagehide", () => {
+        for (const settle of replies.values()) settle();
+        for (const url of objectUrls) URL.revokeObjectURL(url);
+        images.clear();
+        objectUrls.clear();
+    }, { once: true });
+
+    const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), assigned = new WeakMap();
+    Object.defineProperty(HTMLImageElement.prototype, "src", { ...source, set(value) {
+        const path = localPath(String(value)), original = this.getAttribute("src");
+        if (!path) { assigned.delete(this); source.set.call(this, value); return; }
+        const request = {};
+        assigned.set(this, request);
+        void load(path).then(url => {
+            if (assigned.get(this) !== request || this.getAttribute("src") !== original) return;
+            if (url) source.set.call(this, url);
+            else this.dispatchEvent(new Event("error"));
+        });
+    } });
+
+    const attributes = ["src", "srcset", "style"];
+    function rewrite(value, apply) {
+        const paths = [...new Set(String(value || "").match(references))];
+        if (!paths.length) return;
+        void Promise.all(paths.map(value => {
+            const path = localPath(value);
+            return path ? load(path) : "";
+        })).then(urls => {
+            let next = value;
+            paths.forEach((path, index) => { if (urls[index]) next = next.replaceAll(path, urls[index]); });
+            if (next !== value) apply(next);
+        });
+    }
+    function scan(node) {
+        if (node.nodeType !== 1) return;
+        for (const name of attributes) {
+            const value = node.getAttribute(name);
+            rewrite(value, next => { if (node.getAttribute(name) === value) node.setAttribute(name, next); });
+        }
+        if (node.tagName === "STYLE") {
+            const value = node.textContent;
+            rewrite(value, next => { if (node.textContent === value) node.textContent = next; });
+        }
+    }
+    function scanTree(node) {
+        scan(node);
+        node.querySelectorAll?.("img[src], img[srcset], source[srcset], [style], style").forEach(scan);
+    }
+    new MutationObserver(records => {
+        for (const record of records) {
+            if (record.type === "attributes") scan(record.target);
+            else {
+                scan(record.target.nodeType === 3 ? record.target.parentElement : record.target);
+                record.addedNodes.forEach(scanTree);
+            }
+        }
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: attributes, characterData: true });
+    scanTree(document.documentElement);
+}
 		function tavernHelperMessageDependencies() {
 			return tavernIconDependencies()
 				+ '<script data-dsh-tavern-helper-dependency="tailwind" src="/api/dsh-tavern/vendor/runtime-assets/tailwind/index.global.js"><\/script>'
@@ -32388,10 +32505,45 @@ function tavernModelRefusalNotice(text) {
 		    try { const head = new Uint8Array(await file.slice(0, 4).arrayBuffer()); return head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4; }
 		    catch (_) { return false; }
 		}
-		// Picked files split by kind: card files for the host importer, card ZIPs for the import sheet (one at a time).
+		// A renamed native card still has a root card.json. Inspect just the ZIP directory before
+		// choosing between the native importer and the fork's pack-bundle import sheet.
+		async function nativeCardZipExtension(file) {
+		    try {
+		        const read = async (start, size) => new DataView(await file.slice(start, start + size).arrayBuffer());
+		        const tail = await read(Math.max(0, file.size - 65557), 65557);
+		        let end = tail.byteLength - 22;
+		        while (end >= 0 && (tail.getUint32(end, true) !== 0x06054b50 || end + 22 + tail.getUint16(end + 20, true) !== tail.byteLength)) end--;
+		        if (end < 0) return "";
+		        let size = tail.getUint32(end + 12, true), offset = tail.getUint32(end + 16, true);
+		        if (end >= 20 && tail.getUint32(end - 20, true) === 0x07064b50) {
+		            const extended = await read(Number(tail.getBigUint64(end - 12, true)), 56);
+		            if (extended.getUint32(0, true) !== 0x06064b50) return "";
+		            size = Number(extended.getBigUint64(40, true));
+		            offset = Number(extended.getBigUint64(48, true));
+		        }
+		        if (!Number.isSafeInteger(offset) || size > 64 * 1024 ** 2 || offset + size > file.size) return "";
+		        const directory = await read(offset, size), decoder = new TextDecoder();
+		        let card = false, dsh = false;
+		        for (let at = 0; at + 46 <= directory.byteLength;) {
+		            if (directory.getUint32(at, true) !== 0x02014b50) return "";
+		            const length = directory.getUint16(at + 28, true);
+		            if (at + 46 + length > directory.byteLength) return "";
+		            const name = decoder.decode(new Uint8Array(directory.buffer, at + 46, length));
+		            if (name === "card.json") card = true;
+		            if (name === "dsh.json") dsh = true;
+		            at += 46 + length + directory.getUint16(at + 30, true) + directory.getUint16(at + 32, true);
+		        }
+		        return card ? (dsh ? ".dshcard" : ".charx") : "";
+		    } catch (_) { return ""; }
+		}
 		async function splitCardFiles(files) {
 		    const cards = [], zips = [];
-		    for (const file of files || []) (await isCardZip(file) ? zips : cards).push(file);
+		    for (const file of files || []) {
+		        if (!await isCardZip(file)) { cards.push(file); continue; }
+		        const extension = await nativeCardZipExtension(file);
+		        if (extension) cards.push(new File([file], file.name.replace(/\.[^.]+$/, "") + extension, { type: file.type, lastModified: file.lastModified }));
+		        else zips.push(file);
+		    }
 		    return { cards, zips };
 		}
 		function cardZipServiceReady() { return typeof packClient === "function" && !!packClient(); }
@@ -33698,6 +33850,7 @@ function tavernModelRefusalNotice(text) {
 			const frameHtml = helperShim || preparationRuntime ? String(html).replace(/<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*>/gi, tag => /\bsrc\s*=/i.test(tag) ? tag : tag + 'await window.__dshTavernHelperReady;') : html;
 			const cleanRuntimeReporter = runtimeReporter.replace('addEventListener("load",schedule);schedule();', 'addEventListener("load",schedule);addEventListener("resize",schedule);schedule();').replace("capturedAt:Date.now(),", "capturedAt:Date.now(),layout:window.__dshTavernFrameLayout?window.__dshTavernFrameLayout():null,").replace('dom=copy.innerHTML;', 'Array.from(copy.querySelectorAll("script[data-dsh-tavern-text-colors],script[data-dsh-tavern-touch]")).forEach(function(node){node.remove();});dom=copy.innerHTML;');
 			return '<!doctype html><html><head><meta charset="utf-8">'
+                + (input?.trustedCardMode === true ? '' : '<script data-dsh-tavern-embedded-images>(' + installTavernEmbeddedImages.toString() + ')(' + token + ',' + JSON.stringify(TAVERN_EMBEDDED_IMAGE_PATH.source) + ');<\/script>')
                 + '<script data-dsh-tavern-crypto>(' + installTavernCryptoSubtlePolyfill.toString() + ')(window);<\/script>'
                 + '<script data-dsh-tavern-tilt-guard>(' + installTavernPointerTiltGuard.toString() + ')(window);<\/script>'
                 + '<script data-dsh-tavern-form-guard>(' + installTavernFrameFormGuard.toString() + ')(window);<\/script>'
@@ -36209,6 +36362,7 @@ function bindTavernFontZoom(node, win) {
 				+ 'const createMvuLoader=' + createMvuBundleLoader.toString() + ';\n'
 				+ 'const scripts=' + JSON.stringify(modules).replace(/</g, "\\u003c") + ';\n'
 				+ 'const token=' + (deferred ? 'window.__dshTavernHelperDocumentToken' : JSON.stringify(metadata.token)) + ';\n'
+                + (input?.trustedCardMode === true || input?.previewScope === true ? '' : '(' + installTavernEmbeddedImages.toString() + ')(token,' + JSON.stringify(TAVERN_EMBEDDED_IMAGE_PATH.source) + ');\n')
 				+ 'try{'
 				+ (input && input.trustedCardMode ? 'const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error("人物卡脚本已关闭");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade=' + installTavernTrustedHostFacade.toString() + ';const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);window.addEventListener("pagehide",releaseHostFacade,{once:true});window.addEventListener("unload",releaseHostFacade,{once:true});\n' : '')
 				+ 'const installComposer=' + installLegacyTavernComposer.toString() + ';await installComposer();\n'
@@ -36919,6 +37073,10 @@ function bindTavernFontZoom(node, win) {
 					return;
 				}
 				if (record.token !== data.token || record.reloading) return;
+				if (data.type === "dsh-tavern-embedded-image") {
+					replyToTavernEmbeddedImage(event, () => records.get("shared") === record && record.token === data.token && !record.reloading, hostWindow);
+					return;
+				}
 				if (data.type === "dsh-tavern-mvu-load-diagnostic") { recordMvuLoadDiagnostic(record, data.diagnostic); return; }
 				if (data.type === "dsh-tavern-mvu-load-state") {
 					const core = record.scripts.get("__dsh_official_mvu__");
@@ -38775,6 +38933,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 				const requestProps = props;
 				const requestLifetime = lifetime;
 				function current() { return lifetime === requestLifetime && channels.get(data.token) === channel && (visible === sourceDocument || pending === sourceDocument); }
+				if (data.type === "dsh-tavern-embedded-image") { replyToTavernEmbeddedImage(event, current, hostWindow); return; }
 				if (data.type === "dsh-tavern-status-stale" && props.persistent === true && sourceDocument.key === desired.key && !sourceDocument.refreshRequested) {
 					sourceDocument.refreshRequested = true;
 					refreshRevision++;

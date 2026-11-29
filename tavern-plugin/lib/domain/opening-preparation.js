@@ -38,7 +38,7 @@ function bumpRevision(draft) {
 
 /** Private pre-game state; explicit plugin-setting saves use the profile store. */
 // writeGate(card): the card's write gate (lib/mod-tools.js cardWriteGate); the page's variable writes pass it as opening.
-export function createOpeningPreparation({ readCard, worldBooks, generate, generateRaw, readRuntimeExtensions, extensionSettings, writeGate = () => null, now = Date.now, trace = untraced }) {
+export function createOpeningPreparation({ readCard, worldBooks, generate, generateRaw, readRuntimeExtensions, extensionSettings, readCardImageProjection, writeGate = () => null, now = Date.now, trace = untraced }) {
   const drafts = new Map()
   const generations = createHelperGenerationTasks()
   const lifetime = 2 * 60 * 60 * 1000
@@ -53,8 +53,9 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
     return draft
   }
   function runtimeContext(draft) {
+    const character = copy(draft.projectCardImages ? draft.projectCardImages(draft.card) : draft.card)
     return { ...projectTavernHelperContext(draft.chat), worldbook: draft.document ? projectTavernHelperWorldbook(inspectWorldBookDocument(draft.document)) : null,
-      characterName: draft.card.name, playerName: draft.userName, character: copy(draft.card),
+      characterName: draft.card.name, playerName: draft.userName, character,
       globalVariables: copy(draft.globalVariables || {}), characterVariables: copy(draft.characterVariables || {}),
       extensionSettings: copy(draft.extensionSettings), regexScripts: copy(draft.regexScripts || { global: [], character: [] }) }
   }
@@ -115,6 +116,7 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
     // A v2 opening setup starts through the frame's dshOpening.start, which writes variables in this runtime.
     draft.openingSetup = extensions.openingSetup?.spec
     if (draft.openingSetup) draft.runtimeEnabled = true
+    if (draft.runtimeEnabled) draft.projectCardImages = settings.projectCardImages ?? await readCardImageProjection?.(card.path || cardPath)
     draft.chat.sessionId = 'opening:' + draft.id
     drafts.set(draft.id, draft)
     return draft
