@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
-import { createBodyEditor } from '../tavern-plugin/lib/domain/body-editor.js'
+import { createBodyEditor, synchronizeBodyEdits } from '../tavern-plugin/lib/domain/body-editor.js'
+import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
 import { projectReplyLayers } from '../tavern-plugin/lib/domain/reply-presentation.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
+
+test('a turn with no pending edits leaves the native session log unread', async () => {
+  const messages = createScopedMessages(100_000, [[99_999, { role: 'assistant', text: '正文' }]])
+  const session = { snapshotEvents() { assert.fail('no edit requires a native history read') } }
+  const cleared = await synchronizeBodyEdits(session, { messages }, () => assert.fail('no edit requires a flush'))
+  assert.deepEqual(cleared, [])
+})
 
 test('saved edit survives disk restore and replaces the old body in the next real Agent request', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)

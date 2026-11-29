@@ -46,9 +46,12 @@ export function scannedStoryRows(rows, depth) {
  * depth, or a window above `maxRows`.
  */
 export function createBoundedHistory({ links, readWindow, pageSize = 48, maxRows = 2000 }) {
-  async function read(chatId, sessionId, { storyRows = 0, lastAssistant = false, lastVariables = false, enough = () => true, include = [], revision, messageFields } = {}) {
+  async function read(chatId, sessionId, { storyRows = 0, lastAssistant = false, lastVariables = false, enough = () => true, include = [], revision, headerFields, messageFields } = {}) {
     const projection = messageFields === undefined ? {} : { messageFields }
-    const first = await readWindow(chatId, { limit: pageSize, includeCheckpoints: true, ...projection })
+    const headerProjection = headerFields === undefined ? {} : {
+      fields: [...new Set(['id', 'sessionId', 'backgroundConfigVersion', 'conversationFeaturesVersion', 'timeline.operations', ...headerFields])]
+    }
+    const first = await readWindow(chatId, { limit: pageSize, includeCheckpoints: true, ...headerProjection, ...projection })
     const head = first?.chat
     if (!head || (revision !== undefined && first.revision !== revision) || (sessionId !== undefined && head.sessionId !== sessionId) || head.backgroundConfigVersion !== 1
       || head.conversationFeaturesVersion !== 1 || legacyStory(head)) return undefined

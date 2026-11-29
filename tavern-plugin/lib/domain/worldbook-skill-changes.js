@@ -2,14 +2,22 @@ import { randomUUID } from 'node:crypto'
 import { appendSessionEvent, sessionEvents } from './session-events.js'
 import { promptSection } from './prompt-section.js'
 
+export function worldbookSkillSnapshot(event) {
+  return event?.type === 'user/message' ? event.data?.source?.worldbookSkills : undefined
+}
+
+export function latestWorldbookSkillSnapshot(session) {
+  return worldbookSkillSnapshot(sessionEvents(session).findLast(event => worldbookSkillSnapshot(event))) ?? null
+}
+
 /** Persist the comparison baseline in native history, outside model-visible text.
  * One batch notice per effective version survives restarts and turn retries. */
-export function appendWorldbookSkillChanges(payload, snapshot) {
+export function appendWorldbookSkillChanges(payload, snapshot, persisted) {
   if (!snapshot || !payload.agent?.session) return null
   const session = payload.agent.session
   const pending = Array.isArray(payload.messages) ? payload.messages : []
-  const previous = [...pending].reverse().find(message => message.source?.worldbookSkills)?.source.worldbookSkills
-    || [...sessionEvents(session)].reverse().find(event => event.type === 'user/message' && event.data?.source?.worldbookSkills)?.data.source.worldbookSkills
+  const previous = pending.findLast(message => message.source?.worldbookSkills)?.source.worldbookSkills
+    || (persisted === undefined ? latestWorldbookSkillSnapshot(session) : persisted)
   if (previous?.version === snapshot.version) return null
   const old = new Map((previous?.entries || []).map(entry => [entry.ref, entry]))
   const current = new Map(snapshot.entries.map(entry => [entry.ref, entry]))
@@ -18,11 +26,12 @@ export function appendWorldbookSkillChanges(payload, snapshot) {
   const removed = [...old.values()].filter(entry => !current.has(entry.ref))
   // Initial discovery needs only a durable baseline, not another prompt.
   if (!previous && !snapshot.entries.some(entry => entry.category === '动态快照')) {
-    const carrier = [...pending].reverse().find(message => message.role === 'user' && !message.source?.worldbookSkills)
-    if (carrier) {
+    const index = pending.findLastIndex(message => message.role === 'user' && !message.source?.worldbookSkills)
+    if (index !== -1) {
       // Native inbox/history messages may be frozen. Enrich a new envelope,
       // preserving the original message identity and content for host persistence.
-      pending[pending.indexOf(carrier)] = { ...carrier, source: { ...carrier.source, worldbookSkills: snapshot } }
+      const carrier = pending[index]
+      pending[index] = { ...carrier, source: { ...carrier.source, worldbookSkills: snapshot } }
       return null
     }
   }

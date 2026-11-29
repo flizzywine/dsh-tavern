@@ -1090,6 +1090,7 @@ export async function apply(ctx) {
   // By what the caller needs; see chat-reads.js for which reader a path should use.
   const chatReads = createChatReads({ links: readSessionMap, persistence: chatPersistence, whole: chatForSession, allow: wholeReads.allow })
   const { header: chatHeaderForSession, recentSummaries: recentStateForSession, latestFloors: chatHeaderWithLatestFloors, floors: chatSliceForSession } = chatReads
+  const boundedHistory = createBoundedHistory({ links: readSessionMap, readWindow: chatPersistence.readWindow })
   // The stage's turn views, read on storage's pinned snapshots (stage-read-projection.js).
   const stageReads = createStageReads({ open: chatJournalStore.openSnapshot, whole: chatJournalStore.read })
   const readStageChat = createStageChatCache({
@@ -1952,9 +1953,18 @@ export async function apply(ctx) {
     if (!damperSettingsService) throw Object.assign(new Error('叙事阻尼器服务未就绪'), { code: 'DAMPER_NOT_READY' })
     return damperSettingsService
   }
+  const worldbookFileHistory = createBoundedHistory({ links: readSessionMap, readWindow: chatPersistence.readWindow, pageSize: 1 })
   const playWorldbooks = installWorldbookHost(ctx, {
     directory: path.join(dataRoot, 'worldbook-files'),
-    worldBooks, readChat: chatForSession, readChatCard,
+    worldBooks, readChatCard,
+    readHeader: sessionId => chatHeaderForSession(sessionId, ['mode']),
+    async readChat(sessionId) {
+      const selected = await worldbookFileHistory.forSession(sessionId, {
+        lastAssistant: true, messageFields: ['role', 'turn'],
+        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState']
+      })
+      return selected ? normalizeChat(selected.chat) : chatForSession(sessionId)
+    },
     getAgent: id => agentRegistry.get(id), flushSession: session => sessionStore.flush(session),
     getBackground: () => backgroundAgentRunner,
     projectCapabilities: (chat, book, options) => foregroundCapabilities.project(chat, book, options),
@@ -3092,7 +3102,6 @@ export async function apply(ctx) {
     return name
   }
   // ---------- 后台结算 ----------
-  const boundedHistory = createBoundedHistory({ links: readSessionMap, readWindow: chatPersistence.readWindow })
   // A story request reads the header, every floor its world book scans (plus the
   // current input or latest body), the latest reply and the latest variable floor.
   // Card mode, old saves and unknown depths keep the complete Chat.
@@ -4172,6 +4181,7 @@ export async function apply(ctx) {
     backgroundAgentRunner,
     cardMemory,
     chatForSession: hookChatForSession,
+    chatHeaderForSession,
     ctx,
     foregroundStrategies,
     persistClearedBodyEdits,

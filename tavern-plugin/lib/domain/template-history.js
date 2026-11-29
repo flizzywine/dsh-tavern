@@ -1,4 +1,4 @@
-import { isScopedMessages } from './scoped-messages.js'
+import { isScopedMessages, presentMessages } from './scoped-messages.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
 import { randomUUID } from 'node:crypto'
 import { openTurnStep, sessionEvents } from './session-events.js'
@@ -97,12 +97,14 @@ function markRecentInputRewrites(session, messages) {
 
 /** Undo template edits that overwrote a compaction checkpoint (#202): restore the summary it was written with. */
 function restoreCompactionCheckpoints(session, events) {
+  const templateCheckpoint = event => isCompactionCheckpoint(event) && String(event.data?.id || '').startsWith(EDIT_PREFIX)
+  if (!events.some(templateCheckpoint)) return false
   const bySeq = new Map(events.map(event => [event.seq, event]))
   let changed = false
   for (const seq of [...(session.surface?.nodes || [])]) {
     let event = bySeq.get(seq)
-    if (!isCompactionCheckpoint(event) || !String(event.data?.id || '').startsWith(EDIT_PREFIX)) continue
-    while (isCompactionCheckpoint(event) && String(event.data?.id || '').startsWith(EDIT_PREFIX)) event = bySeq.get(event.sourceEventSeqs?.[0])
+    if (!templateCheckpoint(event)) continue
+    while (templateCheckpoint(event)) event = bySeq.get(event.sourceEventSeqs?.[0])
     if (!isCompactionCheckpoint(event)) continue
     replaceSessionSurface(session, 'user/message', event.data, { start: seq, end: seq, sourceEventSeqs: [seq] })
     changed = true
@@ -120,15 +122,23 @@ function restoreCompactionCheckpoints(session, events) {
  */
 export async function synchronizeTemplateHistory(session, chat, flush) {
   const restored = restoreCompactionCheckpoints(session, sessionEvents(session))
-  if (isScopedMessages(chat.messages)) markRecentInputRewrites(session, chat.messages)
-  else prepareTemplateHistory(session, chat, chat)
+  const rows = presentMessages(chat.messages)
+  if (rows.some(message => message?.templateInputSource)) {
+    if (isScopedMessages(chat.messages)) markRecentInputRewrites(session, chat.messages)
+    else prepareTemplateHistory(session, chat, chat)
+  }
+  const edited = rows.filter(message => message?.templateHistoryEdit)
+  if (edited.length === 0) {
+    if (restored) await flush(session)
+    return
+  }
   const events = sessionEvents(session)
   const idle = openTurnStep(events).turn === null && (agentForSession(session)?.phase?.kind ?? 'idle') === 'idle'
   const ids = new Set(events.map(event => event.type === 'assistant/message' ? event.data.message?.id : event.data?.id))
   let changed = restored
-  for (const message of chat.messages || []) {
-    const edit = message?.templateHistoryEdit
-    if (!edit || ids.has(edit.id) || !session.surface?.nodes.includes(edit.seq) || (edit.role === 'assistant' && !idle)) continue
+  for (const message of edited) {
+    const edit = message.templateHistoryEdit
+    if (ids.has(edit.id) || !session.surface?.nodes.includes(edit.seq) || (edit.role === 'assistant' && !idle)) continue
     const target = events.find(event => event.seq === edit.seq)
     if (isCompactionCheckpoint(target)) continue
     const original = target.type === 'assistant/message' ? target.data.message : target.data

@@ -1,9 +1,9 @@
 import { createForegroundWorldbook } from '../domain/foreground-worldbook.js'
 import { createPlayWorldBook } from '../domain/play-world-book.js'
-import { completedCompactionEpoch, sessionEvents } from '../domain/session-events.js'
+import { completedCompactionEpoch } from '../domain/session-events.js'
 import { scriptPromptScanText } from '../domain/tavern-script-prompts.js'
 import { createWorldbookFiles } from '../domain/worldbook-files.js'
-import { appendWorldbookSkillChanges } from '../domain/worldbook-skill-changes.js'
+import { appendWorldbookSkillChanges, latestWorldbookSkillSnapshot, worldbookSkillSnapshot } from '../domain/worldbook-skill-changes.js'
 import { installWorldbookSkillRead, nativeWorldbookReadAvailable } from '../domain/worldbook-skill-read.js'
 import { resolveWorldbookSkillChat } from '../domain/worldbook-skill-scope.js'
 import { createWorldbookStrategies } from '../domain/worldbook-strategies.js'
@@ -12,7 +12,7 @@ import { projectVirtualWorldbookPrefix } from '../domain/worldbook-virtual-state
 import { registerWorldbookFileTools } from '../tools/worldbook-files.js'
 
 export function installWorldbookHost(ctx, {
-  directory, worldBooks, readChat, readChatCard, getAgent, flushSession, getBackground,
+  directory, worldBooks, readChat, readHeader = readChat, readChatCard, getAgent, flushSession, getBackground,
   projectCapabilities, templates, poolEntries, cardBubbles, pluginScanTexts, logger = console
 }) {
   const { playWorldBook, worldBookScanDepth, mvuUpdateRules } = createPlayWorldBook({
@@ -34,7 +34,7 @@ export function installWorldbookHost(ctx, {
   })
   ctx.effect(() => () => project.dispose())
   const strategies = createWorldbookStrategies({ nativeSkills: project })
-  const bindingFor = agent => resolveWorldbookSkillChat(agent, { background: getBackground(), readChat })
+  const bindingFor = (agent, read = readChat) => resolveWorldbookSkillChat(agent, { background: getBackground(), readChat: read })
   const files = createWorldbookFiles({
     directory,
     resourcesAvailable: scope => nativeWorldbookReadAvailable(ctx.get('tools'), scope),
@@ -57,16 +57,24 @@ export function installWorldbookHost(ctx, {
   installWorldbookSkillRead(ctx, files, {
     async virtualOnly(agent) {
       // Background read stays limited to worldbook files even after its lease ends.
-      return getBackground().owns(agent?.session?.id) || Boolean(await bindingFor(agent))
+      return getBackground().owns(agent?.session?.id) || Boolean(await bindingFor(agent, readHeader))
     }
+  })
+  const persistedSnapshots = new WeakMap()
+  ctx.on('session/event', (session, event) => {
+    const snapshot = worldbookSkillSnapshot(event)
+    if (snapshot) persistedSnapshots.set(session, snapshot)
   })
   // Observe source changes before each step. Tools also revalidate each access.
   ctx.on('agent/pre-step', async (payload, next) => {
     const { agent, signal } = payload
     await files.refresh(agent, { signal })
     const snapshot = files.changeSnapshot(agent)
-    if (snapshot && (snapshot.entries.length || sessionEvents(agent.session).some(event => event.data?.source?.worldbookSkills))) {
-      if (appendWorldbookSkillChanges(payload, snapshot)) await flushSession(agent.session)
+    if (snapshot) {
+      const session = agent.session
+      if (!persistedSnapshots.has(session)) persistedSnapshots.set(session, latestWorldbookSkillSnapshot(session))
+      const persisted = persistedSnapshots.get(session)
+      if ((snapshot.entries.length || persisted) && appendWorldbookSkillChanges(payload, snapshot, persisted)) await flushSession(session)
     }
     return next()
   }, { prepend: true })

@@ -65,7 +65,7 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
     const record = await worldBooks.bound(chat.cardPath, card, chat)
     const played = await withDeliveredBubbles(record, chat, cardBubbles)
     if (!chat?.sessionId) return withGameNames(played, chat, card)
-    const turn = Number([...(chat.messages || [])].reverse().find(message => message?.role === 'assistant')?.turn) || 0
+    const turn = Number(chat.messages?.findLast(message => message?.role === 'assistant')?.turn) || 0
     return withGameNames(withPluginWorldbookEntries(played, await poolEntries({ gameId: chat.sessionId, turn })), chat, card)
   }
 

@@ -6,7 +6,7 @@ import { replyProse } from './reply-prose.js'
 import { sceneSourceDigest } from './scene-illustration.js'
 import { locateRegenerationSurface } from './rollback-surface.js'
 import { sessionEvents } from './session-events.js'
-import { isScopedMessages } from './scoped-messages.js'
+import { isScopedMessages, presentMessages } from './scoped-messages.js'
 import { diffJson } from './json-mutation.js'
 import { locateUserEditFloor, locateUserInputFloor, userInputText } from './input-floor.js'
 import { inputEventForTurn, inputKind, isFailedTurnEnd } from './session-turn-input.js'
@@ -69,16 +69,18 @@ function storyToken(chat, message, index, role, messageUid = null) {
 
 /** Reconcile a durable Chat edit to native Surface; retries never duplicate history. */
 export async function synchronizeBodyEdits(session, chat, flush, persistChat) {
-  const references = upgradeReferences(sessionEvents(session))
+  const edited = presentMessages(chat.messages).filter(message => message?.bodyEdit)
+  if (edited.length === 0) return []
+  const events = sessionEvents(session)
+  const references = upgradeReferences(events)
   const recorded = new Set()
-  for (const event of sessionEvents(session)) {
+  for (const event of events) {
     if (event.type === 'assistant/message' && event.data?.message?.id) recorded.add(event.data.message.id)
     else if (event.type === 'user/message' && event.data?.id) recorded.add(event.data.id)
   }
   const cleared = []
   let sessionDirty = false
-  for (const message of chat.messages || []) {
-    if (!message?.bodyEdit) continue
+  for (const message of edited) {
     const { id, turn } = message.bodyEdit
     const seq = references.sequence(message.bodyEdit.seq, message.bodyEdit.formatVersion)
     if (recorded.has(id)) continue
@@ -120,7 +122,7 @@ export async function synchronizeBodyEdits(session, chat, flush, persistChat) {
   if (cleared.length && typeof persistChat === 'function') {
     await persistChat(chat, cleared)
   }
-  if (sessionDirty || (chat.messages || []).some(message => message.bodyEdit)) await flush(session)
+  if (sessionDirty || edited.some(message => message.bodyEdit)) await flush(session)
   return cleared
 }
 

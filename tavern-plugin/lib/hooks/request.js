@@ -46,6 +46,7 @@ export function registerRequestHooks({
   cardMemory,
   projectWorldbookRecovery,
   chatForSession,
+  chatHeaderForSession = chatForSession,
   ctx,
   foregroundStrategies,
   openingRequest,
@@ -76,7 +77,7 @@ export function registerRequestHooks({
     const sessionId = payload.agent?.session?.id
     const pureWriting = foregroundStrategies.pureWritingTurn?.(sessionId)
     const chat = decision.messages.some(isTimeContextMessage)
-      ? await chatForSession(backgroundAgentRunner.requestContext?.(sessionId)?.parentSessionId || sessionId)
+      ? await chatHeaderForSession(backgroundAgentRunner.requestContext?.(sessionId)?.parentSessionId || sessionId, ['mode'])
       : undefined
     const omitClock = chat && isPlayMode(chat.mode || 'story')
     if (!pureWriting && !omitClock) return decision
@@ -92,7 +93,7 @@ export function registerRequestHooks({
     // carries it, but has its own Tavern chat.
     if (backgroundAgentRunner.owns(sessionId)) return next()
     const hasParent = Boolean(payload.agent.session.header?.parentSession)
-    const initialChat = (hasParent || gameModes) ? await chatForSession(sessionId) : null
+    const initialChat = (hasParent || gameModes) ? await chatHeaderForSession(sessionId, ['mode']) : null
     if (hasParent && !initialChat) return next()
     if (gameModes && ['story', 'script'].includes(initialChat?.mode) && await gameModes.active(sessionId)) throw new Error('本局由玩法插件接管，请在玩法面板中行动')
     if (Number(payload.step) === 1) await openingRequest?.beforeFirstStep(sessionId)
