@@ -93,6 +93,12 @@ test('workflow preflight does not write files; LoRA ordering and series compile 
   assert.equal(swap.status, 200, JSON.stringify(swap.body))
   assert.equal(swap.body.workflow.bindings.loras[0].name, 'second.safetensors')
   assert.deepEqual(swap.body.workflow.prompt, graph.prompt)
+  const invalidMove = await runtime.request('workflow-bindings', { file: 'series.json', patch: { loraSwaps: [['2', '9']] } })
+  assert.equal(invalidMove.status, 400)
+  const move = await runtime.request('workflow-bindings', { file: 'series.json', patch: { loraSwaps: [['2', '3']] } })
+  assert.equal(move.status, 200, JSON.stringify(move.body))
+  assert.equal(move.body.workflow.bindings.loras[0].name, 'first.safetensors')
+  assert.equal((await runtime.request('workflow-bindings', { file: 'series.json', patch: { loraSwaps: [['2', '3']] } })).status, 200)
   const input = { workflowId: 'series', lora: '2', tag: 'portrait of a traveler', seed: 456,
     weights: [[0.2, 0.3], [0.9, 0.8]], requestId: 'c'.repeat(32) }
   const series = await runtime.request('workflow-series', input)
@@ -222,6 +228,12 @@ test('gallery permanently deletes single, selected and all trash beyond the hist
   const restarted = await fixture.start()
   assert.equal((await restarted.request('history?source=play&gallery=trash')).body.jobs.length, 0)
   assert.equal((await restarted.request('history?source=play&gallery=favorite')).body.jobs[0].id, ids[65])
+  assert.equal((await restarted.request('jobs?id=' + ids[66] + '&image=1')).status, 200)
+  assert.equal((await restarted.request('gallery-delete', { all: true, direct: true })).status, 400)
+  assert.equal((await restarted.request('gallery-delete', { ids: [ids[65], ids[66]], direct: true })).status, 409)
+  assert.deepEqual((await restarted.request('gallery-delete', { ids: [ids[65]], direct: true })).body,
+    { ok: true, deleted: [ids[65]], failed: [] })
+  await assert.rejects(access(stored[ids[65]].file), { code: 'ENOENT' })
   assert.equal((await restarted.request('jobs?id=' + ids[66] + '&image=1')).status, 200)
 })
 

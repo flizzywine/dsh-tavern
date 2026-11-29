@@ -27,8 +27,8 @@ export function libraryPromptPart(value) {
 export function characterLibraryPrompt(record, { mode = 'tags', traitMode = 'auto', back = false } = {}) {
   const traits = record?.traits ?? {}
   const body = traitMode === 'all' ? 'NSFW' : 'SFW'
-  return libraryPromptOverride(record) ?? [traits[back ? 'faceBack' : 'face'], traits['body' + body + (back ? 'Back' : '')], traits['lower' + body + (back ? 'Back' : '')]]
-    .map(libraryPromptPart).filter(Boolean).join(mode === 'tags' ? ', ' : '\n')
+  return libraryPromptOverride(record) ?? ['face', 'body' + body, 'lower' + body]
+    .map(key => (back && libraryPromptPart(traits[key + 'Back'])) || libraryPromptPart(traits[key])).filter(Boolean).join(mode === 'tags' ? ', ' : '\n')
 }
 
 // 角色自带服装与通用服装库走同一套字段和部位规则（见 outfit-parts.js）。

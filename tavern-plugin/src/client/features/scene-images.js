@@ -62,6 +62,7 @@
 			const [items, setItems] = React.useState(null);
 			const [picking, setPicking] = React.useState(false);
 			const [picked, setPicked] = React.useState({});
+			const [revealed, setRevealed] = React.useState("");
 			const [busy, setBusy] = React.useState(false);
 			const [notice, setNotice] = React.useState("");
 			const referencePending = React.useRef(null);
@@ -82,7 +83,7 @@
 			React.useEffect(function () {
 				++galleryRevision.current;
 				++loadRevision.current;
-				setItems(null); setPicked({}); setPicking(false); setNotice(""); void load();
+				setItems(null); setPicked({}); setPicking(false); setRevealed(""); setNotice(""); void load();
 				function changed() { void load(); }
 				window.addEventListener("dsh-tavern-image-changed", changed);
 				// A plugin attached or removed a picture.
@@ -149,31 +150,39 @@
 			return h("section", { className: "dsh-tavern-full-context dsh-tavern-gallery" + (picking ? " is-picking" : "") },
 				h("header", { className: "dsh-context-header" },
 					h("div", null, h("h3", null, "画廊"), h("p", null, currentItems ? "本局共 " + shots.length + " 张，按轮次排列" : notice ? "读取失败" : "读取中…")),
-					h("button", { disabled: busy, onClick: load }, busy ? "读取中…" : "刷新")),
-				shots.length ? h("div", { className: "dsh-context-toolbar" },
-					picking ? h(React.Fragment, null,
+					h("div", { className: "dsh-tavern-gallery-tools" },
+						h("button", { type: "button", className: "dsh-gallery-icon", "aria-label": "刷新", title: "刷新", disabled: busy, onClick: load },
+							h("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", "aria-hidden": true },
+								h("path", { d: "M13.5 7a5.5 5.5 0 1 0-.8 4.3M13.5 3.5V7H10", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" }))),
+						shots.length && !picking ? h("button", { type: "button", disabled: busy, onClick: function () { setRevealed(""); setPicking(true); } }, "批量删除") : null)),
+				picking ? h("div", { className: "dsh-context-toolbar" },
 						h("button", { type: "button", disabled: busy, onClick: function () { setPicked(chosen.length === shots.length ? {} : Object.fromEntries(shots.map(function (shot) { return [shot.id, true]; }))); } }, chosen.length === shots.length ? "取消全选" : "全选"),
 						h("button", { type: "button", className: "danger", disabled: busy || !chosen.length, onClick: function () { void remove(chosen); } }, "删除选中的 " + chosen.length + " 张"),
-						h("button", { type: "button", disabled: busy, onClick: function () { setPicking(false); setPicked({}); } }, "完成"))
-						: h("button", { type: "button", disabled: busy, onClick: function () { setPicking(true); } }, "批量删除")) : null,
+						h("button", { type: "button", disabled: busy, onClick: function () { setPicking(false); setPicked({}); } }, "完成")) : null,
 				notice ? h("p", { role: "status" }, notice) : null,
 				currentItems && !shots.length ? h("p", { className: "dsh-context-empty" }, "这一局还没有插图。") : null,
 				rows.map(function (row) {
 					return h("section", { key: row.provider || "turn-" + row.turn, className: "dsh-tavern-gallery-turn" },
 						h("h4", null, row.provider ? "本局生图 · " + row.provider : row.turn > 0 ? "第 " + row.turn + " 轮" : "开场", h("span", null, row.shots.length + " 张")),
-						h("div", { className: "dsh-tavern-gallery-row" }, row.shots.map(function (shot) {
-							return h("figure", { key: shot.id, className: "dsh-tavern-gallery-shot" + (picked[shot.id] ? " is-picked" : ""), title: shot.version.description },
+						h(MasonryGrid, { pressure: !picking, reserveFooter: true, className: "dsh-tavern-gallery-row" + (row.shots.length < 3 ? " is-compact" : "") }, row.shots.map(function (shot) {
+							return h("article", { key: shot.id, className: "dsh-tavern-gallery-shot" + (picked[shot.id] ? " is-picked" : ""),
+								"data-selecting": picking || undefined, "data-revealed": revealed === shot.id || undefined,
+								onBlur: function (event) { if (!event.currentTarget.contains(event.relatedTarget)) setRevealed(value => value === shot.id ? "" : value); } },
 									h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": shot.item.provider ? "放大「" + shot.item.provider + "」图库图片" : "放大第 " + shot.item.turn + " 轮插图", onClick: function (event) {
 									if (picking) toggle(shot, !picked[shot.id]);
-									else openSceneImagePreview(shot.url, event.currentTarget, null, { urls: urls, index: urls.indexOf(shot.url) });
+									else if (event.nativeEvent.pointerType === "touch" && revealed !== shot.id) {
+										event.currentTarget.focus({ preventScroll: true }); setRevealed(shot.id);
+									} else openSceneImagePreview(shot.url, event.currentTarget, null, { urls: urls, index: urls.indexOf(shot.url), previews: true });
 								} }, h("img", { src: shot.url, alt: shot.version.description || "插图", loading: "lazy" })),
 								picking ? h("label", { className: "dsh-tavern-gallery-pick" }, h("input", { type: "checkbox", "aria-label": "选择第 " + shot.item.turn + " 轮插图", checked: Boolean(picked[shot.id]), disabled: busy, onChange: function (event) { toggle(shot, event.target.checked); } }))
-									: h("button", { type: "button", className: "dsh-tavern-gallery-delete", "aria-label": "删除这张图片", title: "删除这张图片", disabled: busy, onClick: function () { void remove([shot]); } }, h(DshUi.IconTrashOutlineRegular, null)),
-								!picking && cardMode && shot.item.provider ? h("button", {
-									type: "button", className: "dsh-tavern-btn",
-									disabled: referencing?.sessionId === props.gallerySessionId,
-									onClick: function (event) { void reference(shot, event.currentTarget); },
-								}, referencing?.sessionId === props.gallerySessionId && referencing.id === shot.id ? "正在添加…" : "引用这张图") : null);
+									: h("footer", { className: "dsh-tavern-gallery-actions" },
+										h("span", { title: shot.version.description }, shot.version.description),
+										h("button", { type: "button", className: "dsh-tavern-gallery-delete", "aria-label": "删除这张图片", title: "删除这张图片", disabled: busy, onClick: function () { void remove([shot]); } }, h(DshUi.IconTrashOutlineRegular, null)),
+										cardMode && shot.item.provider ? h("button", {
+											type: "button", className: "dsh-tavern-btn", "aria-label": "引用这张图",
+											disabled: referencing?.sessionId === props.gallerySessionId,
+											onClick: function (event) { void reference(shot, event.currentTarget); },
+										}, referencing?.sessionId === props.gallerySessionId && referencing.id === shot.id ? "正在添加…" : "引用") : null));
 						})));
 				}));
 		}

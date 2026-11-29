@@ -151,7 +151,6 @@
         const [importing, setImporting] = React.useState(false)
         const latest = React.useRef(config)
         latest.current = config
-        const [dragState, setDragState] = React.useState(null)
         const presets = Array.isArray(config.stylePresets) ? config.stylePresets : []
         const active = String(config.activePreset ?? '')
         const activeName = (presets.find(p => String(p.id) === active) || {}).name
@@ -224,103 +223,15 @@
             ...(id === String(activePreset) ? { activePreset: '' } : {}),
           }))
         }
-        // ——— 拖拽排序：拖到某条的上半 / 下半，松手就插到那一格，其余条目相对顺序不动 ———
-        const listRef = React.useRef(null)
-        const pointerRef = React.useRef(null)
-        const scrollRef = React.useRef({ raf: 0, speed: 0 })
-        const movePresetTo = (fromKey, toKey, edge) => savePresets(current => {
-          const from = current.findIndex((item, index) => presetKey(item, index) === fromKey)
-          const to = current.findIndex((item, index) => presetKey(item, index) === toKey)
-          if (from < 0 || to < 0 || from === to) return null
-          const next = current.slice()
-          const [moved] = next.splice(from, 1)
-          const at = to - (from < to ? 1 : 0) + (edge === 'after' ? 1 : 0)
-          if (at === from) return null
-          next.splice(at, 0, moved)
-          return next
-        })
-        // 指针落在哪张卡片、落在它的上半还是下半；离开列表本体就算没有落点。
-        const resolveDrop = clientY => {
-          const list = listRef.current
-          if (!list) return null
-          const rect = list.getBoundingClientRect()
-          if (clientY < rect.top - 12 || clientY > rect.bottom + 12) return null
-          const cards = Array.from(list.querySelectorAll('[data-preset-card]')).filter(card => {
-            const box = card.getBoundingClientRect()
-            return box.bottom > rect.top - 12 && box.top < rect.bottom + 12
-          })
-          if (!cards.length) return null
-          for (const card of cards) {
-            const box = card.getBoundingClientRect()
-            const key = card.getAttribute('data-preset-card')
-            if (clientY < box.top) return { over: key, edge: 'before' }
-            if (clientY <= box.bottom) return { over: key, edge: clientY < box.top + box.height / 2 ? 'before' : 'after' }
-          }
-          return { over: cards[cards.length - 1].getAttribute('data-preset-card'), edge: 'after' }
+        const reorder = (from, to) => {
+          const source = presetKey(presets[from], from)
+          const target = presetKey(presets[to], to)
+          return savePresets(current => {
+            const start = current.findIndex((item, i) => presetKey(item, i) === source)
+            const end = current.findIndex((item, i) => presetKey(item, i) === target)
+            return start < 0 || end < 0 || start === end ? null : moveListItem(current, start, end)
+          }).then(Boolean)
         }
-        const updateDrop = clientY => {
-          const found = resolveDrop(clientY)
-          // 只有落点真的换了才改 state，否则每个 pointermove 都要重渲染整份列表。
-          setDragState(state => {
-            if (!state) return state
-            const over = found ? found.over : null
-            const edge = found ? found.edge : 'after'
-            return state.over === over && state.edge === edge ? state : Object.assign({}, state, { over, edge })
-          })
-        }
-        const stopAutoScroll = () => {
-          const scroll = scrollRef.current
-          if (scroll.raf) { cancelAnimationFrame(scroll.raf); scroll.raf = 0 }
-          scroll.speed = 0
-        }
-        const tickAutoScroll = () => {
-          const scroll = scrollRef.current
-          const list = listRef.current
-          const pointer = pointerRef.current
-          scroll.raf = 0
-          if (!list || !pointer || !scroll.speed) return
-          const before = list.scrollTop
-          list.scrollTop = before + scroll.speed
-          // 滚到头就停，指针回到中间区域再重新起转。
-          if (list.scrollTop === before) { scroll.speed = 0; return }
-          updateDrop(pointer.lastY)
-          scroll.raf = requestAnimationFrame(tickAutoScroll)
-        }
-        const setAutoScroll = speed => {
-          const scroll = scrollRef.current
-          scroll.speed = speed
-          if (!speed) { stopAutoScroll(); return }
-          if (!scroll.raf) scroll.raf = requestAnimationFrame(tickAutoScroll)
-        }
-        const DROP_EDGE_ZONE = 46
-        const edgeSpeed = distance => Math.min(10, Math.max(2, Math.round(distance / 6)))
-        const updateAutoScroll = clientY => {
-          const list = listRef.current
-          if (!list) return
-          const rect = list.getBoundingClientRect()
-          const fromTop = clientY - rect.top
-          const fromBottom = rect.bottom - clientY
-          if (fromTop < DROP_EDGE_ZONE) setAutoScroll(-edgeSpeed(DROP_EDGE_ZONE - fromTop))
-          else if (fromBottom < DROP_EDGE_ZONE) setAutoScroll(edgeSpeed(DROP_EDGE_ZONE - fromBottom))
-          else setAutoScroll(0)
-        }
-        const finishDrag = (commit, clientY) => {
-          const pointer = pointerRef.current
-          pointerRef.current = null
-          stopAutoScroll()
-          setDragState(null)
-          if (!commit || !pointer || !pointer.started) return
-          const list = listRef.current
-          if (list) {
-            const rect = list.getBoundingClientRect()
-            if (clientY < rect.top - 12 || clientY > rect.bottom + 12) return
-          }
-          // 松手位置现算一次，不沿用上一帧的 state，免得拖太快落在旧目标上。
-          const found = resolveDrop(clientY)
-          if (!found || !found.over || found.over === pointer.from) return
-          movePresetTo(pointer.from, found.over, found.edge)
-        }
-        React.useEffect(() => () => stopAutoScroll(), [])
         const ta = (hgt) => Object.assign({}, S.input, {
           width: '100%', minHeight: hgt, fontFamily: 'ui-monospace, Consolas, monospace',
           lineHeight: '1.6', resize: 'vertical', boxSizing: 'border-box', fontSize: '12px',
@@ -367,48 +278,13 @@
           ),
           importNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, importNote) : null,
           h('p', { style: STRUCTURE_MUTED }, '在画风模块的「画风来源」选用库里的预设。'),
-          presets.length ? h('div', {
-            ref: listRef,
-            'data-preset-list': '',
-            // 拖拽中滚轮照常滚；滚动会改变卡片位置，落点跟着重算（平滑滚动要多等一拍）。
-            onWheel: () => {
-              const pointer = pointerRef.current
-              if (!pointer || !pointer.started) return
-              const refresh = () => { if (pointerRef.current) updateDrop(pointer.lastY) }
-              requestAnimationFrame(refresh)
-              setTimeout(refresh, 90)
-            },
-            style: { marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: 'min(56vh, 520px)', overflowY: 'auto', padding: '2px 4px 2px 2px' },
-          },
-            presets.map((p, i) => {
+          presets.length ? h(SortableRows, {
+            items: presets, itemKey: presetKey, itemLabel: (p, i) => p.name || String(i + 1), onMove: reorder, label: '画风预设顺序',
+            style: { marginTop: '10px', display: 'grid', gap: '8px', maxHeight: 'min(56vh, 520px)', overflowY: 'auto', padding: '6px' },
+            renderRow(p, i, handle) {
               const presetId = presetKey(p, i)
               const expanded = editing === presetId
-              const isDragging = Boolean(dragState && dragState.from === presetId)
-              const isDropTarget = Boolean(dragState && dragState.over === presetId && dragState.from !== presetId)
-              const dropEdge = isDropTarget ? (dragState.edge === 'before' ? 'before' : 'after') : null
-              return h('div', {
-                key: p.id || i,
-                'data-preset-card': presetId,
-                style: {
-                  position: 'relative', borderRadius: '10px', padding: '10px 12px',
-                  border: String(p.id) === active ? '1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 75%, transparent)' : '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)',
-                  background: String(p.id) === active ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent)' : 'var(--dsw-specific-input-major)', color: 'var(--dsw-alias-label-primary)',
-                  // 拖起来的那张淡掉；落点只用一条插入位置横线提示，边框保持原样免得晃眼。
-                  opacity: isDragging ? 0.45 : 1,
-                  boxShadow: 'none',
-                  transition: 'opacity .12s',
-                },
-              },
-                // 插入位置提示：目标上半 = 插到它前面，下半 = 插到它后面。
-                dropEdge ? h('div', {
-                  key: 'drop-edge', 'data-drop-edge': dropEdge, 'aria-hidden': 'true',
-                  style: {
-                    position: 'absolute', left: '6px', right: '6px', height: '3px', borderRadius: '2px',
-                    background: 'var(--dsw-alias-brand-primary)', opacity: 0.9, pointerEvents: 'none', zIndex: 2,
-                    ...(dropEdge === 'before' ? { top: '-2px' } : { bottom: '-2px' }),
-                  },
-                }) : null,
-
+              return h('div', { 'data-preset-card': presetId, className: 'dti-preset-sort-card', 'data-active': String(p.id) === active || undefined },
                 h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: expanded ? '8px' : '0' } },
                   h('input', { type: 'radio', name: 'rphub-preset', checked: String(p.id) === active, title: '用这一套', onChange: () => save({ activePreset: String(p.id) }) }),
                   h(PresetTextField, {
@@ -433,49 +309,7 @@
                     onClick: () => expandPreset(presetId),
                   }, expanded ? '▾' : '▸'),
                   h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 8px', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, transparent)', color: 'var(--dsw-alias-state-error-primary)' }), onClick: () => remove(i) }, '删'),
-                  h('button', {
-                    type: 'button', title: '上移预设', 'aria-label': '上移 ' + (p.name || (i + 1)),
-                    disabled: i === 0, style: Object.assign({}, buttonStyle, { padding: '3px 6px' }),
-                    onClick: () => movePresetTo(presetId, presetKey(presets[i - 1], i - 1), 'before'),
-                  }, '上移'),
-                  h('button', {
-                    type: 'button', title: '下移预设', 'aria-label': '下移 ' + (p.name || (i + 1)),
-                    disabled: i === presets.length - 1, style: Object.assign({}, buttonStyle, { padding: '3px 6px' }),
-                    onClick: () => movePresetTo(presetId, presetKey(presets[i + 1], i + 1), 'after'),
-                  }, '下移'),
-                  h('div', {
-                    title: '按住拖动，放到目标条目的上方或下方',
-                    'aria-label': '拖动排序 ' + (p.name || (i + 1)),
-                    // 用指针事件而非 HTML5 拖拽：原生拖拽会把滚轮吞掉，也画不出插入位置。
-                    style: { cursor: isDragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', padding: '2px 6px', fontSize: '15px', lineHeight: '1', letterSpacing: '-1px', color: isDragging ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-tertiary)', borderRadius: '6px' },
-                    onPointerDown: event => {
-                      if (event.button > 0) return
-                      event.preventDefault()
-                      try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
-                      pointerRef.current = { pointerId: event.pointerId, from: presetId, startY: event.clientY, lastY: event.clientY, started: false }
-                    },
-                    onPointerMove: event => {
-                      const pointer = pointerRef.current
-                      if (!pointer || pointer.pointerId !== event.pointerId) return
-                      pointer.lastY = event.clientY
-                      if (!pointer.started) {
-                        // 先动够 4px 才算拖拽，免得点一下手柄就把整列点亮。
-                        if (Math.abs(event.clientY - pointer.startY) < 4) return
-                        pointer.started = true
-                        setDragState({ from: pointer.from, over: null, edge: 'after' })
-                      }
-                      updateDrop(event.clientY)
-                      updateAutoScroll(event.clientY)
-                    },
-                    onPointerUp: event => {
-                      const pointer = pointerRef.current
-                      if (!pointer || pointer.pointerId !== event.pointerId) return
-                      finishDrag(true, event.clientY)
-                    },
-                    onPointerCancel: () => finishDrag(false),
-                    onLostPointerCapture: () => { if (pointerRef.current) finishDrag(false) },
-                  }, '⠿'),
-                ),
+                  handle),
                 expanded ? h('div', null,
                   h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '4px' } }, '正面：画师串 / 风格词'),
                   h(PresetTextField, {
@@ -519,8 +353,8 @@
                   }),
                 ) : null,
               )
-            }),
-          ) : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '10px 0' } }, '还没有画风预设。点「新增一套」开始。'),
+            },
+          }) : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '10px 0' } }, '还没有画风预设。点「新增一套」开始。'),
 
           h('details', { style: { marginTop: 12 } },
             h('summary', { style: PROMPT_DISCLOSURE }, '默认画风'),

@@ -36,13 +36,11 @@ export function createCardWorldbook(root) {
     const names = [], lines = ['# 卡片生图规则索引', '', '按当前渠道的提示词格式与本张画面选择规则。always 在编写前读，prescan 在提交前读，manual 在改库前读；lookup 用 find_prompt 查询。', '']
     const writeChanged = async (path, text) => { if (await readFile(path, 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error }) !== text) await atomicWrite(path, text) }
     for (const bucket of book.buckets) for (const entry of bucket.entries) {
-      if (!entry.enabled) continue
+      if (!entry.enabled || entry.mode === 'lookup') continue
       const name = 'rule-' + hash(JSON.stringify([bucket.id, entry.id])).slice(0, 24) + '.md'
       names.push(name)
-      if (entry.mode !== 'lookup') {
-        await writeChanged(join(dir, name), '# ' + entry.title + '\n\n' + entry.content + '\n')
-        lines.push('- ' + entry.mode + ' · ' + bucket.label + ' · ' + entry.title.replace(/[\r\n]/g, ' ') + ' · `references/generated/' + name + '`')
-      }
+      await writeChanged(join(dir, name), '# ' + entry.title + '\n\n' + entry.content + '\n')
+      lines.push('- ' + entry.mode + ' · ' + bucket.label + ' · ' + entry.title.replace(/[\r\n]/g, ' ') + ' · `references/generated/' + name + '`')
     }
     await writeChanged(join(references, 'INDEX.md'), lines.join('\n') + '\n')
     // Delete only files recorded in our previous manifest, never arbitrary user reference folders.

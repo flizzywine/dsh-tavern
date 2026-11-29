@@ -116,12 +116,12 @@ export function buildCharacterBatchPrompt({
     '## 服装字段（每个角色 2–4 套）',
     '- `name` 中文名（如「校服」「夏日便装」）',
     '- `upper` / `lower` / `shoes` 英文 Tag，必填',
-    '- `accessory` / `full` /  `back` / `negative` 可空',
+    '人物栏只写脸和身形。衣服另填 upper、lower、shoes，配饰按穿戴位置写，长袍分写领袖和裙摆。upperBack、lowerBack 各写该部位背影时看得见的完整外观，未填沿用正面。negative 可空。',
     '- `nsfw` 只用于私密场景时 true' + (nsfw ? '' : '（本次不要 nsfw 服装）'),
     '- `default` 最多一套 true',
     '',
     '输出格式：只输出 JSON 数组，不要解释文字、不要 markdown 围栏：',
-    '[{"name":"林小满","match":"Lin Xiaoman, 小满","traits":{"feature":"innocent, curious","face":"black hair, twin tails, ((amber eyes)), petite, young girl","faceBack":"black hair, twin tails, nape, petite, young girl","bodySFW":"slim, small frame, young girl","bodySFWBack":"narrow back, young girl","lowerSFW":"slim legs","lowerSFWBack":"slim legs, ankles","bodyNSFW":"flat chest, bare shoulders","bodyNSFWBack":"smooth back","lowerNSFW":"slim thighs","lowerNSFWBack":"slim thighs","negative":""},"outfits":[{"name":"校服","upper":"white sailor blouse","lower":"pleated navy skirt","shoes":"black mary janes","accessory":"red ribbon","full":"school uniform","back":"","negative":"","nsfw":false,"default":true}]}]',
+    '[{"name":"林小满","match":"Lin Xiaoman, 小满","traits":{"feature":"innocent, curious","face":"black hair, twin tails, ((amber eyes)), petite, young girl","faceBack":"black hair, twin tails, nape, petite, young girl","bodySFW":"slim, small frame, young girl","bodySFWBack":"narrow back, young girl","lowerSFW":"slim legs","lowerSFWBack":"slim legs, ankles","bodyNSFW":"flat chest, bare shoulders","bodyNSFWBack":"smooth back","lowerNSFW":"slim thighs","lowerNSFWBack":"slim thighs","negative":""},"outfits":[{"name":"校服","upper":"white sailor blouse, red ribbon","lower":"pleated navy skirt","shoes":"black mary janes","upperBack":"white sailor collar, navy trim","lowerBack":"","negative":"","nsfw":false,"default":true}]}]',
   ].filter(Boolean).join('\n')
 
   return {
@@ -178,6 +178,7 @@ function normalizeOutfits(raw) {
       upper: textOf(item.upper),
       lower: textOf(item.lower),
       shoes: textOf(item.shoes),
+      upperBack: textOf(item.upperBack), lowerBack: textOf(item.lowerBack),
       accessory: textOf(item.accessory),
       full: textOf(item.full),
       back: textOf(item.back),

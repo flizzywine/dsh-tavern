@@ -6,16 +6,15 @@ import vm from 'node:vm'
 
 test('settings progress polling skips hidden pages, prevents overlap, preserves drafts and refreshes once at completion', async () => {
   const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
-  const start = source.indexOf('// Poll only progress while a task runs.')
-  // 切到这段 effect 自己的结尾（`}, [])`），不要依赖后面紧跟的是哪一块 —— 画廊已经搬去 GalleryPanel 了。
-  const end = source.indexOf('}, [])', start)
-  const effect = source.slice(start, end + '}, [])'.length)
-  const dataRef = { current: { tasks: [{ state: 'running' }], definitions: { draft: true }, outfits: ['draft'] } }
+  const start = source.indexOf('// Read lightweight progress on the homepage')
+  const end = source.indexOf('}, [tab])', start)
+  const effect = source.slice(start, end + '}, [tab])'.length)
+  const dataRef = { current: { tasks: [], definitions: { draft: true }, outfits: ['draft'] } }
   const listeners = new Map(), calls = [], errors = []
   let poll, cleanup, finish, refreshes = 0, cleared = false
   const document = { hidden: true, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) }
   vm.runInNewContext(effect, {
-    React: { useEffect: setup => { cleanup = setup() } }, dataRef, document, BASE: '/plugin',
+    React: { useEffect: setup => { cleanup = setup() } }, dataRef, document, tab: 'plan', BASE: '/plugin',
     setInterval(fn) { poll = fn; return 1 }, clearInterval() { cleared = true },
     jsonFetch: url => { calls.push(url); return new Promise(resolve => { finish = resolve }) },
     refresh: async () => { refreshes++ }, setData: update => { dataRef.current = update(dataRef.current) }, setNote: note => errors.push(note),

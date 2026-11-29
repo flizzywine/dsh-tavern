@@ -1265,6 +1265,7 @@ window.__ModuleLoader__.load({
 // @include modules/script-card-update.js
 // @include features/sidebar.js
 
+// @include-image-source masonry-grid.js
 // @include features/scene-images.js
 // @include modules/view-tabs.js
 // @include features/settings.js

@@ -204,7 +204,7 @@ export function withCardStyle(config, presetId, { workflow = null, channel = nul
 }
 
 const TAG_BACKENDS = new Set(['comfyui', 'novelai', 'stable-diffusion', 'sd', 'sdwebui', 'forge', 'automatic1111'])
-const NATURAL_BACKENDS = new Set(['openai', 'gemini', 'gemini-chat', 'grok', 'seedream', 'qwen', 'atlascloud'])
+const NATURAL_BACKENDS = new Set(['openai', 'gemini', 'gemini-chat', 'grok', 'seedream', 'qwen', 'zhipu', 'atlascloud'])
 
 function clean(value, max = MAX_TEXT) { return String(value ?? '').trim().slice(0, max) }
 function id(value) { return clean(value, 80).replace(/[^a-zA-Z0-9_-]/g, '-') }
@@ -352,11 +352,11 @@ export function resolvePromptMode(config = {}, backend = '') {
 }
 
 /**
- * 文本编码器读得懂中文的本地模型（目前是 MOSS-Image，编码器是 Qwen3.5）：中文画面描述原样保留，
- * 相当于对这类工作流自动打开 allowChinesePrompt。其他 ComfyUI 模型照旧清理中文。
+ * 可直接阅读中文画面描述的模型。ComfyUI 仍按工作流模型识别。
  */
 export function acceptsChinese(backend = '') {
-  return /moss/.test(String(backend ?? '').toLowerCase())
+  const name = String(backend ?? '').toLowerCase()
+  return name === 'zhipu' || /moss/.test(name)
 }
 
 export function formatPromptForBackend(text, backend = '', mode = 'tags') {

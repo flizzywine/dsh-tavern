@@ -255,6 +255,8 @@ async function settle({ currentVariables, signal }) {
 
 该接口只接管变量，姿势与人物设计仍按原有开关运行，不改变现有对白处理。它不是 `replaceSettlement`，也不用于没有官方 MVU 状态的游戏。启用正式 MVU 变量结算仍需人物卡启用了官方 MVU，且游戏的后台变量结算开关开启。
 
+启用 `turnParagraphs` 能力的宿主也提供 `ctx.tavern.numberParagraphs(text)`，将试写文本按与回合一致的规则编号。
+
 ## `onTurnSettled(handler)`
 
 一轮正文写完、后台变量结算结束（成功或失败）后调用一次。同一个 `textVersion` 只通知一次；插件没加载时发生的轮次不补发；开场白不触发，需要时用 `getTurn` 读第 1 轮。
@@ -266,6 +268,7 @@ async function settle({ currentVariables, signal }) {
   gameId, turn, textVersion,
   greeting,      // 这一轮是不是开场白（onTurnSettled 里总是 false）
   text,          // 这一轮正文的纯文本（去掉了 HTML 标签与程序块，宏已展开）
+  paragraphs,    // 宿主展示顺序的正文段落，每项含从 1 开始的 para、kind 和 text
   rawText,       // 模型原始输出，保留未经展示处理的文本
   card: { id, name },  // id 是人物卡在库里的位置，卡被移动或改名后可能变化
   variables,     // 这一轮结算后的消息变量（副本），没有时为 null

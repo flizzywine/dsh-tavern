@@ -1,3 +1,5 @@
+import { drawImageTool, drawImageToolWithLayout } from './draw-image-tool.js'
+import { normalizePlannedImageLayout } from './job-limits.js'
 import { STRUCTURED_PROMPT_GUIDANCE } from './prompt-presets.js'
 import { characterLibraryPrompt, libraryImageDetails, libraryPromptOverride } from './library-prompts.js'
 
@@ -226,8 +228,15 @@ function splitSceneSubjects(scene) {
   return { scene }
 }
 
+function parsePlannedImageLayout(body) {
+  const raw = tagInner(body, 'image_layout')
+  if (!raw || raw.length > 200) return null
+  try { return normalizePlannedImageLayout(JSON.parse(raw)) }
+  catch { return null }
+}
+
 /** Parse complete image blocks only; partial streamed blocks must not be submitted. */
-export function parseImagePlan(text) {
+export function parseImagePlan(text, { agentLayout = false } = {}) {
   const source = String(text ?? '')
   const images = []
   const blockRe = /<image\b[^>]*>([\s\S]*?)<\/image>/gi
@@ -239,6 +248,7 @@ export function parseImagePlan(text) {
     const { scene: rawScene, characters } = splitPromptsBlock(rawPrompts, body)
     const { scene, ...embeddedSubjects } = splitSceneSubjects(rawScene)
     const taggedSubjects = parseImageSubjects(body)
+    const imageLayout = agentLayout && parsePlannedImageLayout(body)
     if (!scene.trim() && !characters.length) continue
     images.push({
       mount: pick('regex', '挂载文本', 'regex_mount'),
@@ -248,6 +258,7 @@ export function parseImagePlan(text) {
       prompts: scene,
       ...(pick('negative_prompt', 'negative') ? { negative: pick('negative_prompt', 'negative') } : {}),
       characters,
+      ...(imageLayout && { imageLayout }),
       ...(taggedSubjects.subjects || taggedSubjects.subjectsError ? taggedSubjects : embeddedSubjects),
     })
   }
@@ -345,7 +356,7 @@ export function outfitsMentioned(outfits, text) {
   })
 }
 
-export function characterRoster(definitions, { fullTraits = false, text = '', identityReferences = false, strictWardrobe = false, hasIdentityReference = character => Boolean(character.referenceImage?.id) } = {}) {
+export function characterRoster(definitions, { fullTraits = false, text = '', identityReferences = false, strictWardrobe = false, includeOutfitBack = true, hasIdentityReference = character => Boolean(character.referenceImage?.id) } = {}) {
   const blocks = []
   const printedOutfits = []
   for (const character of definitions?.characters ?? []) {
@@ -390,7 +401,8 @@ export function characterRoster(definitions, { fullTraits = false, text = '', id
       printedOutfits.push({ name, signature })
       const describe = o => {
         const raw = libraryPromptOverride(o)
-        const bits = [o.upper, o.lower, o.shoes, o.accessory, o.full, o.back].map(v => clip(v, 55)).filter(v => v && !/^(?:none|n\/a|null)$/i.test(v))
+        const layers = includeOutfitBack ? [o.upper, o.upperBack, o.lower, o.lowerBack] : [o.upper, o.lower]
+        const bits = [...layers, o.shoes, o.accessory, o.full, o.back].map(v => clip(v, 55)).filter(v => v && !/^(?:none|n\/a|null)$/i.test(v))
         const details = clip(libraryImageDetails(o).join('\n'), 100)
         return (o.name || '未命名') + ' = ' + ([raw === null ? bits.join(' / ') : clip(raw, 180), details].filter(Boolean).join(' / ') || '（未填）')
       }
@@ -430,7 +442,15 @@ export function characterRoster(definitions, { fullTraits = false, text = '', id
 }
 
 /** 拼规划用的 system：世界书规则 + 角色清单 + 张数 + 额外叮嘱。 */
-export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '', roster, rosterIndex = '', count, extra, context, smartSelection = false, characterUpdates = false, force = false, promptMode = '', compactWorldbook = false, identityReferences = false, referenceSubjects = false }) {
+export const agentImageLayoutGuidance = [
+  '先读插图前后的叙事，把图放在画面首次完整出现的自然段末。多图分给不同且有意义的正文节拍，前中后皆可。结尾有新的视觉揭示才在那里配图，普通总结和退场留给文字。保持阅读顺序，标题、对白来回、清单和表格保持完整。',
+  '逐张先看挂载点后的正文：人物、物件或动作的细节若紧接同一幕的观察、叙述或动作，优先用 auto 让图文一起读，竖图约 28–36%，横图约 32–39%。短对白后紧跟同场景叙述也可环绕。知道合适的方向可用 left/right + side。渲染器会按栏宽、图高和文字量适配。',
+  '主揭示、全景、转换场景、独立对白和图后文字很少时，用 center + none 留出停顿。主横图约 78–92%，独立竖图约 43–60%，次要独立图约 34–48%。若后面有足够长的连续散文，宽栏的小幅居中图也可用 center + both，通常占栏宽 24–30%。',
+  '本轮有多图时，为主图留出视觉分量，并逐张找能与随后正文并读的细节图。只要有合适的候选，就优先让那张环绕。全轮独立居中只适用于各图都需要停顿或图后都缺少连续正文。不机械左右交替，不为凑比例挤压文字。',
+  '返回 {align,width,wrap}。align 为 left、center、right，width 为正文栏的 18–100 整数百分比，wrap 为 auto、none、side、both。举例：怀表被发现，下一段继续修理它，可用 {"align":"right","width":36,"wrap":"auto"}；下一段转入另一场景的全景图，可用 {"align":"center","width":82,"wrap":"none"}。布局只写进结构化布局字段，画面提示词和生图分辨率另算。用户排版偏好用于版面选择，保持正文锚点和阅读顺序。',
+].join('\n')
+
+export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '', roster, rosterIndex = '', count, extra, context, smartSelection = false, characterUpdates = false, force = false, promptMode = '', compactWorldbook = false, identityReferences = false, referenceSubjects = false, agentLayout = false, agentLayoutFormat = '', agentLayoutNotes = '' }) {
   const parts = []
   const structured = promptMode === 'structured'
   const natural = promptMode === 'natural'
@@ -453,9 +473,13 @@ export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '
     // Reference planning picks each picture's references from <subjects>; the template must carry it, or planners copy the template and drop it.
     '<images><image><regex>正文中逐字一致的一句话</regex><title_styled>一句简短标题</title_styled><size>...</size>'
       + (referenceSubjects ? '<subjects>[{"characterId":"本张出镜人物的精确角色ID"}]</subjects>' : '')
+      + (agentLayout ? '<image_layout>{"align":"right","width":36,"wrap":"auto"}</image_layout>' : '')
       + '<prompts>完整画面提示词</prompts></image></images>',
     '若输出分角色 XML，必须保留输入角色块的 character_N 编号；不能按输出顺序重新编号。',
     '每张图承担不同叙事功能、景别或动作，并先呈现最重要的瞬间。每张按正文对应时点写服装、地点和外貌；若正文没有写出变化，才沿用此前已确立的状态。只根据正文，不编造。',
+    ...(agentLayout ? [agentImageLayoutGuidance + ' 把 JSON 放进每张图的 <image_layout>。'] : []),
+    ...(agentLayout && agentLayoutFormat ? [agentLayoutFormat] : []),
+    ...(agentLayout && agentLayoutNotes ? ['用户排版偏好：' + JSON.stringify(agentLayoutNotes)] : []),
     '</固定输出协议>',
   ].join('\n'))
   if (structured) parts.push('结构化分节写在每个 <image> 的 <prompts> 内，保持中文自然段与换行；分节可由世界书调整，但必须保留完整闭合的 image/regex/prompts 外层 XML 协议，以便逐图流式提交。不要将分节正文改成 JSON，也不要输出 Markdown 代码围栏。')
@@ -639,7 +663,7 @@ function plannerSessionId(sessionId) {
 }
 
 /** 真正调一次模型，把流式文本收完。 */
-export async function runPlanner(llm, { provider, model, system, text, maxTokens = 12000, temperature = 1, signal, onDelta, images, reasoningEffort, sessionId }) {
+export async function runPlanner(llm, { onDrawImage, provider, model, system, text, maxTokens = 12000, temperature = 1, signal, onDelta, images, reasoningEffort, sessionId, agentLayout = false }) {
   signal?.throwIfAborted()
   if (!llm || typeof llm.stream !== 'function') throw new Error('当前 DSH 没有可用的 llm 服务')
   if (!provider || !model) throw new Error('还没在控制台里选规划用的模型')
@@ -688,6 +712,7 @@ export async function runPlanner(llm, { provider, model, system, text, maxTokens
     temperature,
     maxTokens,
     signal,
+    ...(onDrawImage ? { tools: [agentLayout ? drawImageToolWithLayout : drawImageTool], toolChoice: 'auto' } : {}),
     messages: [{ role: 'user', content }],
   })
   let output = ''
@@ -699,6 +724,8 @@ export async function runPlanner(llm, { provider, model, system, text, maxTokens
     if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
       output += chunk.text
       onDelta?.(chunk.text)
+    } else if (onDrawImage && chunk.type === 'block-end' && chunk.block?.type === 'tool-call' && chunk.block.name === drawImageTool.name) {
+      onDrawImage(chunk.block.arguments)
     } else if (chunk.type === 'usage') {
       usage = chunk.usage ?? null
     } else if (chunk.type === 'finish') {
@@ -752,7 +779,7 @@ export function parseDesign(text) {
       const inner = fit[1]
       person.outfits.push({
         name: fieldOf(inner, '服装名称') || '服装',
-        upper: fieldOf(inner, '上衣'),
+        upper: fieldOf(inner, '上衣'), upperBack: fieldOf(inner, '上衣背面'), lowerBack: fieldOf(inner, '下装背面'),
         lower: fieldOf(inner, '下装'),
         shoes: fieldOf(inner, '鞋袜'),
         accessory: fieldOf(inner, '配饰'),
@@ -772,7 +799,7 @@ export function parseDesign(text) {
       const inner = fit[1]
       const item = {
         name: fieldOf(inner, '服装名称') || fieldOf(inner, '名称') || '服装',
-        upper: fieldOf(inner, '上衣'),
+        upper: fieldOf(inner, '上衣'), upperBack: fieldOf(inner, '上衣背面'), lowerBack: fieldOf(inner, '下装背面'),
         lower: fieldOf(inner, '下装'),
         shoes: fieldOf(inner, '鞋袜'),
         accessory: fieldOf(inner, '配饰'),

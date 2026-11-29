@@ -1,0 +1,110 @@
+// DSH native tool shape, shared by the planner and local evaluation.
+export const drawImageTool = {
+  "name": "draw_image",
+  "description": "为正文画一张插图。每张图调用一次；不需要配图就不调用。\n只写画面内容：哪一段之后、场景、谁在画面里做什么。画风、提示词写法、人物长相和常穿衣服由插件按人物库和当前生图渠道补全，不要写进来。\n正文每段开头的 [n] 是段号，after 只写这个数字。\n例1（单人）：{\"after\":3,\"scene\":\"午后的教室，窗外樱花\",\"characters\":[{\"who\":\"阿青\",\"action\":\"趴在课桌上睡着，嘴角带笑\"}]}\n例2（两人互动）：{\"after\":9,\"scene\":\"雨夜的车站月台，路灯昏黄\",\"shot\":\"full-body\",\"characters\":[{\"who\":\"阿青\",\"action\":\"把伞塞到对方手里，别过脸\",\"target\":\"小雨\",\"position\":\"left\"},{\"who\":\"小雨\",\"action\":\"愣住，接过伞，全身湿透\",\"position\":\"right\"}]}\n例3（背影）：{\"after\":5,\"scene\":\"黄昏的海边堤坝\",\"characters\":[{\"who\":\"小雨\",\"action\":\"独自沿着堤坝走远\",\"back_view\":true}]}\n例4（无人风景）：{\"after\":2,\"scene\":\"大雪覆盖的山间小站，一盏孤灯\",\"shot\":\"wide\"}",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "after",
+      "scene"
+    ],
+    "properties": {
+      "after": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "图放在第几段之后：正文段首 [n] 里的数字。写这一刻画面成立的那一段，通常是描写这个动作的叙述段；不要挪到后面的对白段。"
+      },
+      "scene": {
+        "type": "string",
+        "description": "地点、时间、天气光线和环境里的关键物件，一两句话。没有人物时这里就是整张图。"
+      },
+      "shot": {
+        "type": "string",
+        "enum": [
+          "close-up",
+          "upper-body",
+          "full-body",
+          "wide"
+        ],
+        "description": "景别，可省：省略时插件按动作推断。close-up 只到脸，upper-body 到腰，full-body 全身，wide 远景（人小景大）。"
+      },
+      "characters": {
+        "type": "array",
+        "maxItems": 6,
+        "description": "画面里的人，0 到 6 个，按从左到右写；没有人物就省略。玩家本人（正文里的「你」）只在要求里提到、或这一刻明显入镜时才写。",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "who",
+            "action"
+          ],
+          "properties": {
+            "who": {
+              "type": "string",
+              "description": "照「可用人物」里的名字写，只写名字。不在人物库里的人写「路人：一句外貌」。"
+            },
+            "action": {
+              "type": "string",
+              "description": "这一刻的动作和表情；衣服的临时状态（湿透、敞开）也写这里。一句话。"
+            },
+            "target": {
+              "type": "string",
+              "description": "这个人的动作直接落在画面里另一个人身上（抱、牵、递东西给、摸头、扶）时必须写，填那个人的 who；只是看着、站在旁边不写。"
+            },
+            "outfit": {
+              "type": "string",
+              "description": "可省。只在这一刻穿的不是「当前穿着」时写：人物库里这个人的服装名照抄；库里没有就写一句衣服描述。"
+            },
+            "visibility": {
+              "type": "string",
+              "enum": ["head-only"],
+              "description": "可省。遮挡物或取景只露出这个人的头时才填，其他人独立处理。"
+            },
+            "back_view": {
+              "type": "boolean",
+              "description": "可省。画背影时写 true。"
+            },
+            "position": {
+              "type": "string",
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "description": "可省。多人时这个人在画面哪一侧。"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export const plannedImageLayoutProperty = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['align', 'width', 'wrap'],
+  description: '正文中的插图排版，独立于生成图片的分辨率，也不改 after 段号。',
+  properties: {
+    align: { type: 'string', enum: ['left', 'center', 'right'], description: '图片在正文栏的水平位置。' },
+    width: { type: 'integer', minimum: 18, maximum: 100, description: '图片占正文栏宽度的整数百分比，不带百分号。' },
+    wrap: { type: 'string', enum: ['auto', 'none', 'side', 'both'], description: 'auto：细节图，按实际正文与图高适配单侧环绕；none：独立图；side：指定左或右侧环绕；both：居中双侧环绕。' },
+  },
+}
+
+export const drawImageToolWithLayout = {
+  ...drawImageTool,
+  description: [
+    '为正文画一张插图。每张图调用一次，按段号填写 after、环境和出镜人物的动作，并填写独立的 imageLayout。画风、人物长相和常穿衣服由插件补全。',
+    '和接下来的同场景描述一起读的细节优先环绕。需要停下来看的主画面、换场或图后几乎无正文时用独立居中。',
+    '细节示例：{"after":3,"scene":"台灯下的修理台，铜钥匙在手中","imageLayout":{"align":"right","width":32,"wrap":"auto"}}',
+    '全景示例：{"after":8,"scene":"雾散后露出的湖畔村庄","shot":"wide","imageLayout":{"align":"center","width":82,"wrap":"none"}}',
+  ].join('\n'),
+  parameters: {
+    ...drawImageTool.parameters,
+    required: [...drawImageTool.parameters.required, 'imageLayout'],
+    properties: { ...drawImageTool.parameters.properties, imageLayout: plannedImageLayoutProperty },
+  },
+}

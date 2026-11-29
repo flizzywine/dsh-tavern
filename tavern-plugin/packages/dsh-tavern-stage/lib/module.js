@@ -360,10 +360,10 @@ export async function createStageModule(core) {
         async beforePlan({gameId, turn, signal}) { const cardPath = await castCard(gameId); if (cardPath) await autoCast.awaitCast(cardPath, gameId, turn, signal) },
         async awaitReferences({gameId, figures, signal}) { const cardPath = await castCard(gameId); return cardPath ? autoCast.awaitSettei(cardPath, figures, signal) : {unavailable:[]} },
         // Dress each picture at its anchor paragraph, using the recorded stage, running preview or carried baseline.
-        async wearing({gameId, turn, anchor}) {
+        async wearing({gameId, turn, anchor, para}) {
           const chat = await deps.chatForSession(gameId)
           if (!chat || chat.mode === 'card') return []
-          return stageImageOutfits(await stageDirector.get(chat, turn, null, {readOnly:true}), anchor)
+          return stageImageOutfits(await stageDirector.get(chat, turn, null, {readOnly:true}), anchor, para)
         }
       }), 'dsh-tavern: CG waits for 自动素材, dressed as the stage')
       const requests = createStageRequests(Object.create(deps, {sceneCg:{value:sceneCg}}), {managedModManagement,modConfigHost,modService,clipExport,autoCastSettings,

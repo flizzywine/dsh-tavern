@@ -197,6 +197,7 @@ test('a picture follows the first host paragraph holding its anchor sentence, el
   const units = [{para:1, text:'雨下得很大。\r\n她站在**天台**边上。'}, {para:2, text:'@小雪：「你来了。」'}, {para:3, text:'风把伞吹歪了。'}]
   assert.equal(stagePicturePara(units, '她站在天台边上。'), 1)
   assert.equal(stagePicturePara(units, '你来了'), 2)
+  assert.equal(stagePicturePara([...units, {para:4, text:'@小雪：「你来了。」'}], '你来了', 4), 4)
   assert.equal(stagePicturePara(units, '没有这句话'), 3)
   assert.equal(stagePicturePara([], '没有这句话'), 1)
 })

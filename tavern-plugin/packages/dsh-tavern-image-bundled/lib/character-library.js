@@ -10,7 +10,7 @@ import { normalizeReferenceImage } from './reference-images.js'
  */
 export const CHARACTER_LIBRARY_VERSION = 4
 const TEXT = ['name', 'match', 'consistencyText', 'imagePrompt']
-const OUTFIT_TEXT = ['name', 'upper', 'lower', 'shoes', 'accessory', 'full', 'back', 'negative', 'consistencyText', 'imagePrompt']
+const OUTFIT_TEXT = ['name', 'upper', 'upperBack', 'lower', 'lowerBack', 'shoes', 'accessory', 'full', 'back', 'negative', 'consistencyText', 'imagePrompt']
 const IMAGES = ['referenceImage', 'characterOutfitImage']
 const fail = (code, message) => Object.assign(new Error(message), { code })
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)

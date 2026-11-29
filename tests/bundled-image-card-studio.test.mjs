@@ -45,7 +45,7 @@ async function studio(t, options = {}) {
   let registered
   const complete = new Promise(resolve => { registered = resolve })
   const fixture = await imagePluginFixture(t, { definitions: { characters: [], outfits: [] }, ...options,
-    tools: { register(tool) { tools.set(tool.name, tool); if (tools.size === 7) registered(); return () => tools.delete(tool.name) } },
+    tools: { register(tool) { tools.set(tool.name, tool); if (tool.name === 'gen_image_status') registered(); return () => tools.delete(tool.name) } },
     tavern: { toolModes(value) { scopes.push(value); return () => {} }, skillSource(value) { skills.push(value); return () => {} },
       registerGalleryProvider(value) { galleries.push(value); return () => {} }, ...options.tavern },
   })
@@ -59,9 +59,9 @@ test('workbench tools are scoped to card mode and do not install a global prompt
   const f = await studio(t)
   globalThis.fetch = async () => { calls++; throw new Error('should stay local') }
   const config = await f.tools.get('read_image_config').execute({})
-  assert.equal(f.scopes.length, 7)
-  assert.ok(f.scopes.every(item => item.modes.join() === 'card'))
-  assert.ok(config.channels.some(item => item.provider === 'atlascloud'))
+  assert.equal(f.scopes.filter(item => item.modes.join() === 'card').length, 7)
+  assert.deepEqual(f.scopes.filter(item => item.modes.join() !== 'card'), [{ name: 'find_image_scene_terms', modes: ['play', 'card'] }])
+  assert.ok(config.channels.some(item => item.id === 'atlas'))
   assert.doesNotMatch(JSON.stringify(config), /PRIVATE|TEST_SECRET/)
   assert.equal(calls, 0)
   const state = await f.runtime.request('/dsh-tavern-gen/api/state')
@@ -71,6 +71,9 @@ test('workbench tools are scoped to card mode and do not install a global prompt
   assert.doesNotMatch(JSON.stringify(state.body), /TEST_SECRET/)
   const referenceRoot = join(f.pluginRoot, 'skills/image-prompt/references')
   assert.match(await readFile(join(referenceRoot, 'INDEX.md'), 'utf8'), /generated\/rule-/)
+  assert.equal((await f.runtime.request('config', { imageEnabled: false })).status, 200)
+  await assert.rejects(f.tools.get('gen_image_submit').execute({ prompt: 'a station' }, own), /生图插件已关闭/)
+  assert.equal(calls, 0, '关闭总开关后，卡片任务也不会提交到渠道')
   f.runtime.close()
   assert.equal(f.tools.size, 0)
 })
@@ -262,9 +265,9 @@ test('workbench saves share the live definitions store and reject stale versions
   const hostile = await f.runtime.request('/dsh-tavern-gen/api/gallery-clear', {}, 'POST', { origin: 'https://evil.invalid' })
   assert.equal(hostile.status, 403)
   assert.equal((await f.runtime.request('/dsh-tavern-gen/api/tools-enabled', { enabled: false })).body.enabled, false)
-  assert.equal(f.tools.size, 0)
+  assert.deepEqual([...f.tools.keys()], ['find_image_scene_terms'])
   assert.equal((await f.runtime.request('/dsh-tavern-gen/api/tools-enabled', { enabled: true })).body.enabled, true)
-  assert.equal(f.tools.size, 7)
+  assert.equal(f.tools.size, 8)
 })
 
 test('clearing migrated outfit fields survives a save and a restart', async t => {
@@ -810,6 +813,12 @@ test('card gallery exposes favorite and trash routes so both gallery views share
 
   const again = await f.runtime.request('/dsh-tavern-gen/api/gallery-item', { id: keepId, operation: 'trash' })
   assert.ok(again.body.item.trashedAt > 0)
+  assert.equal((await f.runtime.request('/dsh-tavern-gen/api/gallery-delete', { ids: [keepId], direct: true })).status, 400)
+  const direct = await draw(f, { prompt: 'direct deletion portrait' }, own)
+  const directId = direct.images[0].jobId
+  assert.deepEqual((await f.runtime.request('/dsh-tavern-gen/api/gallery-delete', { ids: [directId], direct: true })).body,
+    { ok: true, deleted: [directId], failed: [] })
+  assert.deepEqual((await gallery()).body.items.map(item => item.id), [keepId])
   const restored = await f.runtime.request('/dsh-tavern-gen/api/gallery-item', { id: keepId, operation: 'restore' })
   assert.equal(restored.body.item.trashedAt, null)
   assert.equal(restored.body.item.favorite, true, '恢复回收站不动收藏标记')
@@ -850,6 +859,9 @@ test('worldbook projections preserve Unicode identities, reject stale saves and 
   const edited = structuredClone(book); edited.buckets[0].entries[0].content = '新规则'
   await store.save(edited)
   await assert.rejects(store.save(book), { code: 'REVISION_CONFLICT' })
+  const lookup = await store.updateEntry('rules', '角色甲', { mode: 'lookup' })
+  assert.equal(lookup.entry.content, '新规则')
+  assert.equal((await readdir(join(root, 'skills/image-prompt/references/generated'))).filter(file => file.endsWith('.md')).length, 1)
   const invalid = await store.load(); invalid.buckets[0].id = '../outside'
   await assert.rejects(store.save(invalid), /分册 ID/)
   await writeFile(join(root, 'card-worldbook.json'), '{ broken JSON')

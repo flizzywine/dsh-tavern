@@ -73,13 +73,13 @@ export function createCardGallery(directory, { removeFile = rm, onImageRemoved }
         return { ...next[at], ...flags(next[at]), url: url(next[at].file) }
       })
     },
-    /** 批量彻底删除；与恢复共用同一队列，只删除执行时仍在回收站的图片。 */
-    removeTrashed(ids) {
+    /** 批量彻底删除；与收藏及恢复共用同一队列。 */
+    removeTrashed(ids, { direct = false } = {}) {
       return serial(async () => {
-        const list = await load(), trashed = new Set(list.filter(item => item.trashedAt).map(item => item.id))
-        const wanted = ids === undefined ? trashed : new Set(ids)
+        const list = await load(), deletable = new Set(list.filter(item => Boolean(item.trashedAt) !== direct).map(item => item.id))
+        const wanted = ids === undefined && !direct ? deletable : new Set(ids)
         for (const id of wanted) {
-          if (!trashed.has(id)) throw Object.assign(new Error('只能彻底删除回收站里的图片，请刷新后重试'), { code: 'INVALID_ARGUMENT' })
+          if (!deletable.has(id)) throw Object.assign(new Error(direct ? '图片已变更或不可删除，请刷新后重试' : '只能彻底删除回收站里的图片，请刷新后重试'), { code: 'INVALID_ARGUMENT' })
         }
         const keep = [], deleted = [], failed = []
         for (const item of list) {

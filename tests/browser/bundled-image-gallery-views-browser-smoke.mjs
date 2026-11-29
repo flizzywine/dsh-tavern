@@ -1,11 +1,10 @@
-// 画廊 UI 的浏览器回归：四个视图平级、卡片画廊的图块和游玩画廊完全一致。
+// 画廊 UI 的浏览器回归：视图切换、缩略图和直接删除。
 // 运行：node tests/browser/bundled-image-gallery-views-browser-smoke.mjs
 //
 // 这里验的是「渲染出来的东西」而不是源码里写了什么：
-//   - 一级只有 游玩画廊 / 卡片画廊 / 收藏 / 回收站，没有「全部图片」，卡片画廊里没有「清空全部」；
-//   - 刷新 / 浏览全部 / 批量选择 在标题行右侧，和卡片画廊原来那排按钮同一个位置；
-//   - 卡片画廊的图块带右上角回收按钮、说明行右侧收藏、底部提示词 / 负面 / 图生图；
-//   - 收藏和回收站两个视图同时列出来源不同的图，点一下真的发到对应的宿主接口。
+//   - 游玩画廊、卡片画廊和收藏可切换，工具栏按钮有图标和无障碍名称。
+//   - 宿主有按钮最小宽度时，展开缩略图也不会横向超出面板。
+//   - 在卡片或游玩画廊确认后删除对应图片，旧回收记录不受影响。
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {existsSync} from 'node:fs'
@@ -27,7 +26,10 @@ const state = {
     promptRevision: '1', promptModuleTypes: listTemplateModules(),
     imageChannels: [{id: 'test', provider: 'openai', name: '本地验证', model: 'test', options: {}}],
   },
-  definitions: {revision: '1', characters: [], outfits: []},
+  definitions: {revision: '1', characters: [
+    {id: 'portrait-a', name: '测试角色甲', referenceImage: {id: 'a'.repeat(64)}},
+    {id: 'portrait-b', name: '测试角色乙', referenceImage: {id: 'b'.repeat(64)}},
+  ], outfits: []},
   outfits: [], workflows: [], tasks: [],
   imageProviders: [{id: 'openai', label: 'OpenAI 兼容'}],
   worldbookFormat: 'natural', worldbookBooks: [],
@@ -37,26 +39,27 @@ const playJobs = [
   {id: 'play-a', state: 'done', source: 'play', hasImage: true, label: '历史图片', size: '832x1216', favorite: false, trashedAt: null, gameId: 'g1', completedAt: 1700000000000, prompt: 'play positive', negative: 'play negative'},
   {id: 'play-b', state: 'done', source: 'play', hasImage: true, label: '收藏的图', size: '1024x1024', favorite: true, trashedAt: null, gameId: 'g1', completedAt: 1700000100000, prompt: 'fav positive', negative: ''},
   {id: 'play-c', state: 'done', source: 'play', hasImage: true, label: '删掉的图', size: '512x768', favorite: false, trashedAt: 1700000200000, gameId: 'g2', completedAt: 1700000200000, prompt: 'trashed positive', negative: ''},
+  {id: 'play-d', state: 'done', source: 'play', hasImage: true, label: '同卡新对话', gameId: 'g3', completedAt: 1700000220000},
+  {id: 'play-e', state: 'done', source: 'play', hasImage: true, label: '另一张角色卡', gameId: 'g4', completedAt: 1700000240000},
+  {id: 'play-f', state: 'done', source: 'play', hasImage: true, label: '未归属图片', completedAt: 1700000050000},
 ]
 const cardItems = [
   {id: 'card-a', file: 'a.png', at: 1700000300000, session: 's1', prompt: 'card positive', negative: 'card negative', preset: '默认画风', channel: 'openai', size: '832x1216', seed: 7, favorite: false, trashedAt: null, url: '/dsh-tavern-gen/img/a.png'},
   {id: 'card-b', file: 'b.png', at: 1700000400000, session: 's1', prompt: 'favorite card', negative: '', preset: '伪3D', channel: 'openai', size: '1024x1024', seed: 8, favorite: true, trashedAt: null, url: '/dsh-tavern-gen/img/b.png'},
   {id: 'card-c', file: 'c.png', at: 1700000500000, session: 's2', prompt: 'trashed card', negative: '', preset: '默认画风', channel: 'openai', size: '512x768', seed: 9, favorite: false, trashedAt: 1700000600000, url: '/dsh-tavern-gen/img/c.png'},
+  {id: 'card-d', file: 'd.png', at: 1700000550000, session: 's1', prompt: 'another card', negative: '', preset: '默认画风', channel: 'openai', size: '1216x832', seed: 10, favorite: false, url: '/dsh-tavern-gen/img/d.png'},
 ]
-const cardWrites = [], playWrites = []
-const playVisible = mode => item => mode === 'trash' ? Boolean(item.trashedAt) : !item.trashedAt && (mode !== 'favorite' || item.favorite === true)
+const cardWrites = [], deletes = []
+const playVisible = mode => item => !item.trashedAt && (mode !== 'favorite' || item.favorite === true)
 const applyOperation = (item, operation) => {
-  if (operation === 'favorite') item.favorite = true
-  else if (operation === 'unfavorite') item.favorite = false
-  else if (operation === 'trash') item.trashedAt = Date.now()
-  else item.trashedAt = null
+  item.favorite = operation === 'favorite'
   return item
 }
 
 const executablePath = [process.env.DSH_BROWSER_EXECUTABLE, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(path => path && existsSync(path)) || chromium.executablePath()
 const browser = await chromium.launch({headless: true, executablePath})
-try {
-  const page = await browser.newPage({viewport: {width: 1280, height: 1200}})
+async function mountGallery(viewport, mobile = false) {
+  const page = await browser.newPage({viewport, isMobile: mobile, hasTouch: mobile})
   page.setDefaultTimeout(8000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -65,23 +68,23 @@ try {
     const url = new URL(route.request().url())
     const path = url.pathname.replace('/plugins/dsh-tavern-image', '')
     const method = route.request().method()
-    if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><div id="root" style="width:1000px;padding:20px"></div>'})
-    if (url.pathname.startsWith('/dsh-tavern-gen/img/')) return route.fulfill({contentType: 'image/png', body: png})
+    if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>button{min-width:140px;padding:16px;border:2px solid transparent}</style><div id="root" style="box-sizing:border-box;width:' + (mobile ? '100%' : '1040px') + ';padding:20px"></div>'})
+    if (url.pathname.startsWith('/dsh-tavern-gen/img/') || path === '/reference-image') {
+      const wide = url.pathname.endsWith('/d.png')
+      return route.fulfill({contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="' + (wide ? '1200' : '620') +
+        '" height="' + (wide ? '620' : '1100') + '"><rect width="100%" height="100%" fill="' + (wide ? '#c3775d' : '#54918a') +
+        '"/><circle cx="50%" cy="45%" r="24%" fill="#f6eddf"/></svg>'})
+    }
     if (path === '/jobs') {
       if (url.searchParams.get('image') === '1') return route.fulfill({contentType: 'image/png', body: png})
       const job = playJobs.find(item => item.id === url.searchParams.get('id'))
       return reply(route, {ok: true, job: job ?? null})
     }
     if (path === '/history') return reply(route, {ok: true, jobs: playJobs.filter(playVisible(url.searchParams.get('gallery') || '')).map(clone)})
-    if (path === '/gallery-item' && method === 'POST') {
-      const body = route.request().postDataJSON()
-      playWrites.push(clone(body))
-      const job = playJobs.find(item => item.id === body.id)
-      return reply(route, {ok: true, job: clone(applyOperation(job, body.operation))})
-    }
     if (path === '/gallery-delete' && method === 'POST') {
-      playJobs.splice(playJobs.findIndex(item => item.id === 'play-c'), 1)
-      return reply(route, {ok: true, deleted: ['play-c'], failed: []})
+      const request = route.request().postDataJSON()
+      deletes.push({source: 'play', request})
+      return reply(route, {ok: true, deleted: [], failed: [{id: 'play-b', error: '图片占用中'}]})
     }
     if (url.pathname === '/dsh-tavern-gen/api/gallery') return reply(route, {ok: true, items: cardItems.map(clone)})
     if (url.pathname === '/dsh-tavern-gen/api/gallery-item' && method === 'POST') {
@@ -91,10 +94,15 @@ try {
       return reply(route, {ok: true, item: clone(applyOperation(item, body.operation))})
     }
     if (url.pathname === '/dsh-tavern-gen/api/gallery-delete' && method === 'POST') {
+      deletes.push({source: 'card', request: route.request().postDataJSON()})
       cardItems.splice(cardItems.findIndex(item => item.id === 'card-a'), 1)
-      return reply(route, {ok: true, deleted: ['card-a'], failed: [{id: 'card-c', error: '图片占用中'}]})
+      return reply(route, {ok: true, deleted: ['card-a'], failed: []})
     }
     if (url.pathname === '/dsh-tavern-gen/api/tools-enabled') return reply(route, {ok: true, enabled: false})
+    if (path === '/cards') return reply(route, {ok: true, current: '', cards: [
+      {path: 'cards/12abcde34567.json', title: '海岸散步'},
+      {path: 'cards/station.json', title: '车站来信'},
+    ]})
     if (path === '/state') return reply(route, clone(state))
     return reply(route, {ok: true})
   })
@@ -104,100 +112,279 @@ try {
   await page.addScriptTag({content: 'window.__ModuleLoader__={load(spec){window.__plugin=spec.factory(name=>modules[name])}};'})
   await page.addScriptTag({content: source})
   await page.evaluate(() => {
-    let Settings
-    window.__plugin.apply({slots: {inject(name, install) { return install() }, register(spec, component) { if (spec.name === 'settings.section') Settings = component; return () => {} }}, inject() {}})
+    let Settings, Overlay
+    const games = {
+      g1: {title: '出发', cardName: '海岸散步', cardPath: 'cards/12abcde34567.json'},
+      g3: {title: '返程', cardName: '海岸散步', cardPath: 'cards/12abcde34567.json'},
+      g4: {title: '等车', cardName: '车站来信', cardPath: 'cards/station.json'},
+      s1: {title: '画风工作台', cardName: '海岸散步', cardPath: 'cards/12abcde34567.json'},
+    }
+    window.__plugin.apply({slots: {inject(name, install) { return install() }, register(spec, component) {
+      if (spec.name === 'settings.section') Settings = component
+      if (spec.id === 'dsh-tavern-image-overlay') Overlay = component
+      return () => {}
+    }}, inject() {}, get(name) {
+      if (name === 'tavernUi') return {
+        getCurrentGameId: () => 'g1',
+        getGames: async ids => Object.fromEntries(ids.filter(id => games[id]).map(id => [id, games[id]])),
+      }
+    }})
     const h = modules.react.createElement
-    modules['react-dom/client'].createRoot(document.querySelector('#root')).render(h(Settings))
+    modules['react-dom/client'].createRoot(document.querySelector('#root')).render(h(modules.react.Fragment, null, h(Settings), h(Overlay)))
   })
   await page.getByLabel('生图系统模式', {exact: true}).waitFor()
+  return {page, errors}
+}
+
+try {
+  const {page, errors} = await mountGallery({width: 1280, height: 1200})
   await page.getByRole('button', {name: '画廊', exact: true}).click()
 
-  // 一级切换：四个视图平级，原来的「全部图片」不再有。
-  for (const name of ['游玩画廊', '卡片画廊', '收藏', '回收站']) {
+  for (const name of ['游玩画廊', '卡片画廊', '收藏']) {
     assert.equal(await page.getByRole('button', {name, exact: true}).count(), 1, `${name} 应当是一级页签`)
   }
-  assert.equal(await page.getByRole('button', {name: '全部图片', exact: true}).count(), 0, '「全部图片」按钮已删除')
-  assert.equal(await page.getByRole('button', {name: '清空全部', exact: true}).count(), 0, '卡片画廊不再有清空全部')
+  assert.equal(await page.getByRole('button', {name: '回收站', exact: true}).count(), 0)
+  const toolbar = page.getByRole('group', {name: '画廊操作'})
+  await toolbar.getByRole('button', {name: '批量选择'}).click()
+  await page.getByRole('group', {name: '批量操作'}).getByRole('button', {name: '全选', exact: true}).waitFor()
+  await toolbar.getByRole('button', {name: '退出批量'}).click()
+  const viewSwitch = page.getByRole('group', {name: '画廊视图', exact: true})
+  await viewSwitch.getByRole('button', {name: '收藏'}).hover()
+  assert.equal(await viewSwitch.evaluate(group => getComputedStyle(group).getPropertyValue('--dti-gallery-hover').trim()), '2')
+  assert.equal(await viewSwitch.getByRole('button', {name: '游玩画廊'}).getAttribute('aria-pressed'), 'true', '悬停只移动滑块')
 
-  // 刷新 / 浏览全部 / 批量选择 与标题同一行，尺寸和位置沿用卡片工作台原来的「刷新 / 清空全部」。
+  // 当前视图已经说明来源，摘要只显示结果数量。
   const title = page.locator('[data-gallery-title]')
-  await title.waitFor()
-  assert.match(await title.innerText(), /画廊（插件 2 张/, JSON.stringify(await title.innerText()))
-  const titleBox = await title.boundingBox()
-  const actionBoxes = []
+  await page.getByText('5 张图片', {exact: true}).waitFor()
+  const actions = page.getByRole('group', {name: '画廊操作', exact: true})
   for (const action of ['refresh', 'preview-all', 'select']) {
-    const box = await page.locator(`[data-gallery-action="${action}"]`).boundingBox()
-    assert.ok(box, `${action} 按钮应当存在`)
-    assert.ok(box.y < titleBox.y + titleBox.height + 6, `${action} 与标题同一行`)
-    assert.ok(box.x > titleBox.x + titleBox.width, `${action} 在标题右侧`)
-    actionBoxes.push(box)
+    const control = actions.locator(`[data-gallery-action="${action}"]`)
+    await control.locator('svg').waitFor()
+    assert.equal(await control.getAttribute('title'), await control.getAttribute('aria-label'))
   }
-  assert.ok(actionBoxes.every(box => Math.round(box.height) === Math.round(actionBoxes[0].height)), '三个按钮是同一套尺寸')
-  assert.ok(actionBoxes[0].height <= 30, '按钮按卡片工作台的小号样式，不是设置页的大按钮：' + actionBoxes[0].height)
-  assert.ok(actionBoxes[0].x - (titleBox.x + titleBox.width) <= 24, '按钮紧跟标题，不能靠撑开空隙推到最右端')
 
-  // 游玩画廊：回收站里的图不出现，说明行右侧有收藏，右上角有回收。
-  assert.equal(await page.locator('[data-gallery-key="play:play-a"]').count(), 1)
-  assert.equal(await page.locator('[data-gallery-key="play:play-c"]').count(), 0, '回收站里的图不出现在游玩画廊')
+  // 所有对话与未归属图片共用一个按时间排序的瀑布流。
+  const masonry = page.locator('.dti-gallery .dti-masonry')
+  assert.equal(await masonry.count(), 1)
+  assert.equal(await page.locator('[data-gallery-group]').count(), 0)
+  const imageKeys = () => masonry.locator('[data-gallery-key]').evaluateAll(tiles => tiles.map(tile => tile.dataset.galleryKey))
+  assert.deepEqual(await imageKeys(), ['play:play-e', 'play:play-d', 'play:play-b', 'play:play-f', 'play:play-a'])
+  const filters = page.getByRole('group', {name: '画廊筛选'})
+  const cardFilter = filters.getByRole('combobox', {name: '卡片', exact: true})
+  const conversationFilter = filters.getByRole('combobox', {name: '对话', exact: true})
+  await cardFilter.selectOption({label: '海岸散步'})
+  assert.deepEqual(await conversationFilter.locator('option').allTextContents(), ['全部对话', '返程', '出发'])
+  await conversationFilter.selectOption({label: '返程'})
+  assert.deepEqual(await imageKeys(), ['play:play-d'])
+  await toolbar.getByRole('button', {name: '批量选择'}).click()
+  await page.getByRole('group', {name: '批量操作'}).getByRole('button', {name: '全选', exact: true}).click()
+  assert.equal(await page.getByLabel('已选图片数').textContent(), '1')
+  await cardFilter.selectOption({label: '车站来信'})
+  assert.equal(await conversationFilter.inputValue(), '')
+  assert.equal(await page.getByRole('group', {name: '批量操作'}).count(), 0)
+  assert.deepEqual(await conversationFilter.locator('option').allTextContents(), ['全部对话', '等车'])
 
   // 卡片画廊：图块结构和游玩画廊一致。
   await page.getByRole('button', {name: '卡片画廊', exact: true}).click()
   await page.locator('[data-gallery-key="card:card-a"]').waitFor()
   assert.equal(await page.locator('[data-gallery-key="card:card-c"]').count(), 0, '回收站里的图不出现在卡片画廊')
-  assert.match(await title.innerText(), /卡片画廊（2 张）/)
-  // 每行固定三张，不随面板宽度在 3 / 4 之间来回跳。
-  const columns = await page.locator('[data-gallery-key]').first().evaluate(el => getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').filter(Boolean).length)
-  assert.equal(columns, 3, '图块每行固定三张')
+  assert.equal(await title.innerText(), '3 张图片')
   const tile = page.locator('[data-gallery-key="card:card-a"]')
-  const tileBox = await tile.boundingBox()
-  const removeBox = await tile.locator('button[aria-label^="回收"]').boundingBox()
-  assert.ok(removeBox, '卡片图也要有回收按钮')
-  assert.ok(removeBox.x > tileBox.x + tileBox.width * 0.6, '回收按钮在图片右上角')
-  assert.ok(removeBox.y < tileBox.y + tileBox.height * 0.3, '回收按钮在图片右上角')
-  assert.equal(await tile.locator('button[aria-label^="回收"] svg').count(), 1, '回收按钮用内联 SVG 图标，不靠字体字形')
-  const favoriteBox = await tile.locator('button[aria-label^="收藏"]').boundingBox()
-  const promptBox = await tile.locator('button[aria-label^="查看提示词"]').boundingBox()
-  assert.ok(favoriteBox && promptBox, '卡片图要有收藏和提示词按钮')
-  assert.ok(favoriteBox.x > tileBox.x + tileBox.width * 0.5, '收藏在说明行右侧')
-  assert.ok(favoriteBox.y < promptBox.y, '收藏在提示词那一行上面')
-  for (const label of ['查看负面词', '图生图']) {
-    assert.equal(await tile.locator(`[aria-label^="${label}"]`).count(), 1, `卡片图要有${label}按钮`)
+  await masonry.waitFor()
+  assert.equal(await masonry.locator('[data-gallery-key]').count(), 3)
+  await page.waitForFunction(() => document.querySelector('.dti-gallery .dti-masonry > div')?.style.gridRowEnd.startsWith('span '))
+  await tile.getByRole('img').evaluate(img => img.decode())
+  const tileLayout = () => masonry.locator(':scope > div').evaluateAll(cells => cells.map(cell => [cell.offsetLeft, cell.offsetTop, cell.offsetWidth]))
+  const beforeHover = await tileLayout()
+  await tile.getByRole('img').hover()
+  await expectTileScale(tile, 1.32)
+  const compressed = masonry.locator('article[data-pressure-shifted]:not([data-pressure-active])')
+  assert.ok(await compressed.evaluateAll(tiles => tiles.some(tile => parseFloat(getComputedStyle(tile).scale) < 0.98)),
+    'adjacent tiles compress while the hovered image expands')
+  await tile.locator('footer').waitFor()
+  await expectFooterBelowImage(tile)
+  assert.deepEqual(await tileLayout(), beforeHover, '放大保持瀑布流的原始布局')
+  if (process.env.DSH_GALLERY_SNAPSHOT_DIR) await page.screenshot({ path: process.env.DSH_GALLERY_SNAPSHOT_DIR + '/masonry-hover.png' })
+  const neighborKey = await compressed.first().getAttribute('data-gallery-key')
+  const neighborTile = masonry.locator('[data-gallery-key="' + neighborKey + '"]')
+  await neighborTile.locator('img').hover()
+  assert.equal(await neighborTile.getAttribute('data-pressure-active'), '')
+  await tile.locator('img').hover()
+  await expectTileScale(tile, 1.32)
+  await tile.getByRole('button', { name: /^查看大图/ }).click()
+  const viewer = page.locator('dialog.dti-image-viewer[open]')
+  await viewer.waitFor()
+  const previousButton = viewer.getByRole('button', { name: '上一张', exact: true })
+  const nextButton = viewer.getByRole('button', { name: '下一张', exact: true })
+  const picture = viewer.locator('.dti-viewer-picture')
+  await picture.evaluate(img => img.decode())
+  await picture.evaluate(img => Promise.all(img.getAnimations().map(animation => animation.finished.catch(() => {}))))
+  const [main, previous, nextBox] = await Promise.all([picture.boundingBox(), previousButton.boundingBox(), nextButton.boundingBox()])
+  assert.ok(Math.abs(main.x - previous.x - previous.width - 8) < 2, '上一张贴主图左侧')
+  assert.ok(Math.abs(nextBox.x - main.x - main.width - 8) < 2, '下一张贴主图右侧')
+  assert.ok(Math.abs(previous.y + previous.height / 2 - main.y - main.height / 2) < 2)
+  assert.equal(previous.width, 44)
+  if (process.env.DSH_GALLERY_SNAPSHOT_DIR) await viewer.screenshot({ path: process.env.DSH_GALLERY_SNAPSHOT_DIR + '/viewer-aligned-desktop.png' })
+  const position = viewer.getByLabel('当前图片')
+  const initial = await position.innerText()
+  const next = Number.parseInt(initial) % 3 + 1
+  await viewer.getByRole('button', { name: '下一张', exact: true }).click()
+  assert.equal(await position.innerText(), next + ' / 3')
+  await viewer.getByRole('button', { name: '上一张', exact: true }).click()
+  assert.equal(await position.innerText(), initial)
+  await viewer.getByRole('button', { name: '关闭', exact: true }).click()
+  await viewer.waitFor({ state: 'hidden' })
+  await title.click()
+  await tile.locator('footer').waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await tile.getByRole('button', { name: /^查看大图/ }).click()
+  await viewer.waitFor()
+  assert.equal(await picture.evaluate(img => getComputedStyle(img).objectFit), 'contain')
+  await viewer.locator('[data-tight-neighbors]').waitFor()
+  assert.equal(await viewer.locator('.dti-viewer-neighbor:visible').count(), 0, '窄屏不把缩略图和箭头压在主图上')
+  await viewer.getByRole('group', { name: '切换图片', exact: true }).getByRole('button', { name: '上一张', exact: true }).waitFor()
+  assert.equal(await nextButton.isVisible(), true)
+  if (process.env.DSH_GALLERY_SNAPSHOT_DIR) {
+    await viewer.evaluate(async dialog => {
+      await Promise.all(dialog.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})))
+    })
+    await viewer.screenshot({ path: process.env.DSH_GALLERY_SNAPSHOT_DIR + '/viewer-aligned-mobile.png' })
   }
+  await page.keyboard.press('Escape')
+  await viewer.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await tile.getByRole('img').hover()
+  assert.equal(await tile.getByRole('button').count(), 4, '图卡显示预览、收藏、删除和更多操作')
+  const more = tile.getByRole('button', {name: /^图片操作/})
+  await more.scrollIntoViewIfNeeded()
+  await more.press('Enter')
+  const tileActions = tile.getByRole('group', {name: /^图片操作/})
+  await tileActions.waitFor()
+  await page.waitForFunction(() => {
+    const menu = document.querySelector('.dti-gallery-menu:popover-open')
+    if (!menu) return false
+    const boundary = menu.getBoundingClientRect()
+    const button = menu.previousElementSibling.getBoundingClientRect()
+    const gap = Math.min(Math.abs(boundary.top - button.bottom), Math.abs(button.top - boundary.bottom))
+    return gap < 10 && boundary.right > button.left && boundary.left < button.right &&
+      boundary.top >= 0 && boundary.bottom <= innerHeight
+  }, null, {timeout: 3000})
+  await tile.getByRole('button', {name: /^查看提示词/}).click()
+  const prompt = page.getByRole('dialog', {name: '图片提示词详情'})
+  assert.equal(await prompt.getByLabel('完整正面提示词').inputValue(), 'card positive')
+  await prompt.getByRole('button', {name: '负面提示词'}).click()
+  assert.equal(await prompt.getByLabel('完整负面提示词').inputValue(), 'card negative')
+  await page.keyboard.press('Escape')
+  await prompt.waitFor({state: 'hidden'})
 
-  // 收藏 / 回收站发到卡片工作台的接口，并且真的更新记录。
+  // 收藏与确认删除走各自接口。
+  await tile.getByRole('img').hover()
   await tile.locator('button[aria-label^="收藏"]').click()
   await page.waitForFunction(() => !document.querySelector('[data-gallery-key="card:card-a"] button[aria-label^="收藏"]'))
   assert.deepEqual(cardWrites.at(-1), {id: 'card-a', operation: 'favorite'})
-  await tile.locator('button[aria-label^="回收"]').click()
+  const confirmation = page.getByRole('dialog', {name: '确认删除图片'})
+  await tile.getByRole('button', {name: /^删除/}).click()
+  await confirmation.getByRole('button', {name: '取消'}).click()
+  assert.deepEqual(deletes, [])
+  await tile.getByRole('img').hover()
+  await tile.getByRole('button', {name: /^删除/}).click()
+  await confirmation.getByRole('button', {name: '确认删除'}).click()
   await page.waitForFunction(() => !document.querySelector('[data-gallery-key="card:card-a"]'))
-  assert.deepEqual(cardWrites.at(-1), {id: 'card-a', operation: 'trash'})
+  assert.deepEqual(deletes, [{source: 'card', request: {ids: ['card-a'], direct: true}}])
 
   // 收藏视图：两个来源的收藏图一起出现。
   await page.getByRole('button', {name: '收藏', exact: true}).click()
   await page.locator('[data-gallery-key="play:play-b"]').waitFor()
   assert.equal(await page.locator('[data-gallery-key="card:card-b"]').count(), 1, '卡片画廊的收藏也要出现在收藏里')
-  assert.match(await title.innerText(), /收藏（2 张）/)
-  const favoriteGroups = await page.locator('[data-gallery-group]').allInnerTexts()
-  assert.ok(favoriteGroups.some(text => text.startsWith('游玩 · ')), JSON.stringify(favoriteGroups))
-  assert.ok(favoriteGroups.some(text => text.startsWith('卡片 · ')), JSON.stringify(favoriteGroups))
+  assert.equal(await title.innerText(), '2 张图片')
+  assert.equal(await masonry.count(), 1)
+  assert.deepEqual(await imageKeys(), ['card:card-b', 'play:play-b'])
 
-  // 回收站视图：两个来源的图 + 恢复按钮 + 清空回收站。
-  await page.getByRole('button', {name: '回收站', exact: true}).click()
-  await page.locator('[data-gallery-key="play:play-c"]').waitFor()
-  assert.equal(await page.locator('[data-gallery-key="card:card-c"]').count(), 1, '卡片画廊的回收站也并进来')
-  assert.equal(await page.locator('[data-gallery-key="card:card-a"]').count(), 1, '刚移到回收站的卡片图也在里面')
-  assert.match(await title.innerText(), /回收站（3 张）/)
-  assert.equal(await page.getByRole('button', {name: '清空回收站', exact: true}).count(), 1)
-  assert.equal(await page.locator('[data-gallery-key="play:play-c"] button[aria-label^="恢复"]').count(), 1, '回收站里的图块按钮变成恢复')
-  assert.equal(await page.locator('[data-gallery-key="play:play-c"] button[aria-label^="恢复"]').innerText(), '↩', '恢复用单色回退箭头，不写字也不带 emoji 色块')
+  const playFavorite = page.locator('[data-gallery-key="play:play-b"]')
+  await playFavorite.getByRole('img').hover()
+  await playFavorite.getByRole('button', {name: /^删除/}).click()
+  await confirmation.getByRole('button', {name: '确认删除'}).click()
+  await page.getByText('已删除 0 张图，1 张删除失败：图片占用中', {exact: true}).waitFor()
+  assert.deepEqual(deletes.at(-1), {source: 'play', request: {ids: ['play-b'], direct: true}})
+  await playFavorite.waitFor()
+  assert.ok(cardItems.find(item => item.id === 'card-c'))
 
-  await page.getByRole('button', {name: '清空回收站', exact: true}).click()
-  await page.getByRole('button', {name: '确认彻底删除', exact: true}).click()
-  await page.getByText('已彻底删除 2 张图，1 张删除失败：图片占用中', {exact: true}).waitFor()
-  assert.deepEqual(await page.locator('[data-gallery-key]').evaluateAll(tiles => tiles.map(tile => tile.dataset.galleryKey)), ['card:card-c'])
+  await page.getByRole('button', { name: '人物与服装', exact: true }).click()
+  const rosterFilter = page.getByRole('combobox', {name: '按卡筛选人物'})
+  await rosterFilter.locator('option').filter({hasText: '当前卡 · 海岸散步'}).waitFor({state: 'attached'})
+  assert.equal(await rosterFilter.inputValue(), 'cards/12abcde34567.json')
+  const rosterSearch = page.getByRole('searchbox', {name: '搜索角色'})
+  await rosterSearch.fill('乙')
+  assert.equal(await page.getByRole('button', {name: '查看角色 测试角色甲'}).count(), 0)
+  await rosterSearch.clear()
+  const portrait = page.getByRole('button', { name: '查看角色 测试角色甲' })
+  const portraitImage = portrait.locator('img')
+  await portraitImage.evaluate(img => img.decode())
+  await portraitImage.hover()
+  await expectTileScale(portrait.locator('..'), 1.18)
+  await expectFooterBelowImage(portrait.locator('..'))
+  assert.equal(await portrait.getAttribute('aria-pressed'), null)
+  await page.getByRole('button', { name: '编辑角色 测试角色甲' }).waitFor()
+  await portrait.click()
+  await viewer.waitFor()
+  await nextButton.click()
+  assert.equal(await picture.getAttribute('alt'), '测试角色乙')
+  await viewer.getByRole('button', { name: '关闭', exact: true }).click()
+  await viewer.waitFor({ state: 'hidden' })
 
   assert.deepEqual(errors, [], '页面不应该有未捕获的报错')
-  console.log('gallery views browser smoke: ok')
+  playJobs.push(...Array.from({length: 50}, (_, index) => ({
+    id: 'mobile-' + index, state: 'done', source: 'play', hasImage: true,
+    label: '手机测试图 ' + index, gameId: 'g1', completedAt: 1800000000000 - index,
+  })))
+  const {page: phone, errors: phoneErrors} = await mountGallery({width: 375, height: 812}, true)
+  const phoneViewer = phone.locator('dialog.dti-image-viewer[open]')
+  const tapTile = async preview => {
+    await preview.locator('img').evaluate(img => img.decode())
+    const tile = preview.locator('..')
+    await tile.locator('footer').waitFor({state: 'hidden'})
+    await preview.tap()
+    await tile.locator('footer').waitFor()
+    assert.equal(await phoneViewer.count(), 0, '轻触先展开图片下方操作')
+    await expectFooterBelowImage(tile)
+    await preview.tap()
+    await phoneViewer.waitFor()
+    const main = phoneViewer.locator('.dti-viewer-picture')
+    await main.evaluate(img => img.decode())
+    const box = await main.boundingBox()
+    assert.ok(box.x >= 0 && box.x + box.width <= 375, '竖图完整留在屏幕内')
+    await phoneViewer.getByRole('button', {name: '下一张', exact: true}).tap()
+    await phoneViewer.getByRole('button', {name: '关闭', exact: true}).tap()
+    await phoneViewer.waitFor({state: 'hidden'})
+  }
+  await phone.getByRole('button', {name: '画廊', exact: true}).tap()
+  const phoneGrid = phone.locator('.dti-gallery .dti-masonry')
+  await phoneGrid.locator('[data-gallery-key="play:mobile-0"]').waitFor()
+  assert.equal(await phoneGrid.locator('[data-gallery-key]').count(), 48)
+  await phone.getByRole('button', {name: '加载更多', exact: true}).scrollIntoViewIfNeeded()
+  await phoneGrid.locator('[data-gallery-key="play:mobile-48"]').waitFor()
+  assert.equal(await phoneGrid.count(), 1)
+  assert.equal(await phoneGrid.locator('[data-gallery-key="play:mobile-0"]').count(), 1, '加载下一批后保留原图和瀑布流')
+  await phone.getByRole('button', {name: '卡片画廊', exact: true}).tap()
+  await tapTile(phone.locator('[data-gallery-key="card:card-b"]').getByRole('button', {name: /^查看大图/}))
+  await phone.getByRole('button', {name: '人物与服装', exact: true}).tap()
+  await tapTile(phone.getByRole('button', {name: '查看角色 测试角色甲'}))
+  assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '手机设置没有横向溢出')
+  assert.deepEqual(phoneErrors, [])
+  console.log('gallery views browser smoke: desktop and touch phone ok')
 } finally {
   await browser.close()
+}
+
+async function expectFooterBelowImage(tile) {
+  const [photo, footer] = await Promise.all([tile.locator('img').boundingBox(), tile.locator('footer').boundingBox()])
+  assert.ok(photo && footer && footer.y >= photo.y + photo.height - 1, '操作栏位于图片下方')
+}
+
+async function expectTileScale(tile, expected) {
+  await tile.evaluate(async (node, scale) => {
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    await Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => {})))
+    if (Math.abs(parseFloat(getComputedStyle(node).scale) - scale) > 0.01) throw new Error('缩略图没有按预期放大')
+  }, expected)
 }

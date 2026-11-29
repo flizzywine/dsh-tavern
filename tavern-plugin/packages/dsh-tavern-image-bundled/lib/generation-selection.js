@@ -11,7 +11,7 @@ export function generationTemplates(config, purpose = 'generate') {
     .filter(item => eligibleFor(item, purpose))
 }
 
-export function selectGenerationConfig(config, workflows = [], { templateId, purpose = 'generate', random, randomValue = Math.random } = {}) {
+export function selectGenerationConfig(config, workflows = [], { templateId, purpose = 'generate', random, randomValue = Math.random, keepTarget = false } = {}) {
   if (usesWorldbook(config)) return { config, template: null, workflow: null }
   if (config.promptSelectionResolved && !templateId && !random) return { config, template: config.promptSelectionTemplate || null, workflow: null }
   const preset = effectivePromptPreset(config)
@@ -35,6 +35,7 @@ export function selectGenerationConfig(config, workflows = [], { templateId, pur
   if (!selected) return { config, template: null, workflow: null }
   const next = { ...config, promptSelectionResolved: true, promptSelectionTemplate: { id: selected.id, name: selected.name },
     activePromptPreset: selected.id === '__default__' ? '' : selected.id }
+  if (keepTarget) return { config: next, template: next.promptSelectionTemplate, workflow: null }
   const targets = selected.structure.targets || []
   const target = targets.find(item => item.kind === (config.imageBackend === 'comfyui' ? 'workflow' : 'channel')
     && item.id === (config.imageBackend === 'comfyui' ? config.defaultWorkflow : config.activeImageChannel)) || targets[0]

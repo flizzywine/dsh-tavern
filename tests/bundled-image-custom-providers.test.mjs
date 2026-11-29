@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { generateImage } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-providers.js'
+import { generateImage, supportsImageTaskResume, testImageChannel } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-providers.js'
+import { imageReferenceLimit } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-provider-capabilities.js'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex')
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
@@ -9,6 +10,121 @@ const ref = (data = PNG) => ({ data, mediaType: 'image/png' })
 const custom = (apiProtocol = 'openai', options = {}) => ({
   id: 'custom-test', provider: 'custom', name: 'My relay', baseUrl: 'https://relay.example.test/api/v1',
   model: 'user-model', apiKey: 'user-secret-key', options: { apiProtocol, ...options },
+})
+
+test('智谱 GLM-Image sends its documented still-image request and rejects references before submission', async () => {
+  const channel = { provider: 'zhipu', apiKey: 'zhipu-secret' }
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push([url, init.method])
+    assert.equal(init.headers.authorization, 'Bearer zhipu-secret')
+    if (init.method === 'GET') return json({ data: [{ id: 'glm-image' }] })
+    assert.deepEqual(JSON.parse(init.body), { model: 'glm-image', prompt: '雨夜站台', size: '1056x1568', quality: 'hd' })
+    return output()
+  }
+  assert.deepEqual((await generateImage(channel, { positive: '雨夜站台', width: 1024, height: 1536 }, { fetchImpl })).bytes, PNG)
+  assert.deepEqual((await testImageChannel(channel, { fetchImpl })).models, ['glm-image'])
+  assert.equal(imageReferenceLimit(channel), 0)
+  await assert.rejects(generateImage(channel, { references: [ref()] }, { fetchImpl }), error => error.submissionNotStarted && /不支持参考图/.test(error.message))
+  assert.deepEqual(calls, [
+    ['https://open.bigmodel.cn/api/paas/v4/images/generations', 'POST'],
+    ['https://open.bigmodel.cn/api/paas/v4/models', 'GET'],
+  ])
+})
+
+test('Gemini Interactions sends named image parts, using a single authenticated request', async () => {
+  const channel = { provider: 'gemini', apiKey: 'gemini-secret', options: { googleApiMode: 'interactions', imageSize: '2K' } }
+  const request = { positive: '把第二张图的配色应用到第一张', references: [ref(), ref()], width: 1024, height: 1536 }
+  let requests = 0
+  const image = { type: 'image', mime_type: 'image/png', data: PNG.toString('base64') }
+  const fetchImpl = async (url, init) => {
+    requests++
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/interactions')
+    assert.equal(init.headers['x-goog-api-key'], channel.apiKey)
+    const { input, response_format: responseFormat } = JSON.parse(init.body)
+    assert.deepEqual(input, [
+      { type: 'text', text: '图 1 (Image 1):' }, image,
+      { type: 'text', text: '图 2 (Image 2):' }, image,
+      { type: 'text', text: request.positive },
+    ])
+    assert.deepEqual(responseFormat, { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '2:3', image_size: '2K' })
+    return json({ steps: [{ type: 'model_output', content: [{ type: 'text', text: 'done' }, image] }] })
+  }
+  assert.deepEqual((await generateImage(channel, request, { fetchImpl })).bytes, PNG)
+  assert.equal(requests, 1)
+})
+
+test('SiliconFlow chooses the configured editing model and preserves reference order', async () => {
+  const channel = { ...custom('openai', { editModel: 'Qwen/Qwen-Image-Edit-2509' }),
+    baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen-Image' }
+  const encoded = 'data:image/png;base64,' + PNG.toString('base64')
+  const fetchImpl = async (url, init) => {
+    if (url === 'https://cdn.example.test/edited.png') return new Response(PNG, { headers: { 'content-type': 'image/png' } })
+    assert.equal(url, channel.baseUrl + '/images/generations')
+    assert.deepEqual(JSON.parse(init.body), {
+      model: channel.options.editModel, prompt: '调整颜色', image: encoded, image2: encoded, image3: encoded,
+    })
+    return json({ images: [{ url: 'https://cdn.example.test/edited.png' }] })
+  }
+  assert.equal(imageReferenceLimit(channel), 3)
+  assert.deepEqual((await generateImage(channel, { positive: '调整颜色', references: [ref(), ref(), ref()] }, { fetchImpl })).bytes, PNG)
+  await assert.rejects(generateImage(channel, { references: [ref(), ref(), ref(), ref()] }, {
+    fetchImpl: () => { assert.fail('should reject before submitting') },
+  }), /最多支持 3 张参考图/)
+  assert.equal(imageReferenceLimit({ ...channel, options: {} }), 0)
+  await generateImage(channel, { positive: '夜色', width: 1536, height: 1024 }, { fetchImpl: async (_url, init) => {
+    assert.deepEqual(JSON.parse(init.body), { model: channel.model, prompt: '夜色', image_size: '1584x1056' })
+    return output()
+  } })
+})
+
+test('OpenAI relays can use JSON images or base64 reference_images with an independent edit model', async () => {
+  for (const editFormat of ['jsonImageUrlArray', 'formReferenceImages']) {
+    const channel = custom('openai', { editFormat, editModel: 'image-edit' })
+    await generateImage(channel, { positive: '换色', references: [ref()] }, { fetchImpl: async (url, init) => {
+      assert.equal(url, channel.baseUrl + '/images/edits')
+      if (editFormat === 'jsonImageUrlArray') {
+        assert.deepEqual(JSON.parse(init.body), { model: 'image-edit', prompt: '换色', n: 1, size: 'auto',
+          images: [{ image_url: 'data:image/png;base64,' + PNG.toString('base64') }], response_format: 'url' })
+      } else {
+        assert.equal(init.body.get('model'), 'image-edit')
+        assert.equal(init.body.get('response_format'), 'b64_json')
+        assert.deepEqual(JSON.parse(init.body.get('reference_images')), [PNG.toString('base64')])
+      }
+      return output()
+    } })
+  }
+})
+
+test('ModelScope submits exactly once and can resume the same provider task without the input images', async () => {
+  const channel = { ...custom('openai', { pollIntervalMs: 1 }), baseUrl: 'https://api-inference.modelscope.cn/v1' }
+  const taskUrl = channel.baseUrl + '/tasks/task-1'
+  const outputUrl = 'https://assets.example.test/task-1.png'
+  const events = []
+  const fetchImpl = async (url, init) => {
+    events.push([init.method, url])
+    if (url === outputUrl) return new Response(PNG, { headers: { 'content-type': 'image/png' } })
+    if (init.method === 'POST') {
+      assert.equal(init.headers['X-ModelScope-Async-Mode'], 'true')
+      assert.deepEqual(JSON.parse(init.body), { model: channel.model, prompt: '换色',
+        image_url: ['data:image/png;base64,' + PNG.toString('base64')] })
+      return json({ task_id: 'task-1' })
+    }
+    assert.equal(init.headers['X-ModelScope-Task-Type'], 'image_generation')
+    return json({ task_status: 'SUCCEED', output_images: [outputUrl] })
+  }
+  assert.equal(supportsImageTaskResume(channel), true)
+  const first = await generateImage(channel, { positive: '换色', references: [ref()] }, {
+    fetchImpl, onTask(info) { events.push(['persist', info]) },
+  })
+  assert.deepEqual(first.bytes, PNG)
+  assert.deepEqual(events.splice(0), [
+    ['POST', channel.baseUrl + '/images/generations'], ['persist', { provider: 'openai', taskId: 'task-1' }],
+    ['GET', taskUrl], ['GET', outputUrl],
+  ])
+  const recovered = await generateImage(channel, {}, { fetchImpl, resumeTaskId: 'task-1' })
+  assert.deepEqual(recovered.bytes, PNG)
+  assert.deepEqual(events, [['GET', taskUrl], ['GET', outputUrl]])
 })
 
 test('custom Gemini inlineData, Gemini Chat image parts, Seedream and Grok use documented input shapes', async t => {

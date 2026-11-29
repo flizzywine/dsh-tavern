@@ -43,13 +43,16 @@ async function runtime(t, { diagnostics, definitions = DEFINITIONS, plannerText 
   }
   const ctx = {
     logger: { info() {}, warn() {}, error() {} },
-    llm: { stream: args => { llmCalls.push(structuredClone({ ...args, signal: undefined })); return (async function* () { yield { type: 'text-delta', text: plannerText } })() } },
+    llm: { async *stream(args) {
+      llmCalls.push(structuredClone({ ...args, signal: undefined }))
+      yield { type: 'text-delta', text: typeof plannerText === 'function' ? plannerText(args) : plannerText }
+    } },
     webServer: { register({ path, handler }) { routes.set(path, handler); return () => routes.delete(path) } },
     inject(names, install) { if (names.every(name => this[name])) install(this) },
     effect(install) { const off = install(); if (typeof off === 'function') disposes.push(off); return off },
   }
   const { apply } = await import(pathToFileURL(join(root, 'lib', 'index.js')).href + '?' + Math.random())
-  apply(ctx, { plannerProvider: 'mock', plannerModel: 'mock', plannerCount: 1, comfyAuthToken: SECRET, negativeMode: 'plugin', promptMode: 'tags', injectWeight: 1 })
+  apply(ctx, { imageEnabled: true, plannerProvider: 'mock', plannerModel: 'mock', plannerCount: 1, comfyAuthToken: SECRET, negativeMode: 'plugin', promptMode: 'tags', injectWeight: 1 })
   t.after(async () => {
     for (const dispose of disposes.splice(0).reverse()) dispose()
     globalThis.fetch = originalFetch
@@ -74,6 +77,17 @@ async function runtime(t, { diagnostics, definitions = DEFINITIONS, plannerText 
 }
 
 
+test('每轮上限可设成 100 并传到规划器', async t => {
+  const f = await runtime(t)
+  const saved = await f.request('config', { config: { plannerCount: 100 } })
+  assert.equal(saved.body.state.config.plannerCount, 100)
+  const plan = await f.request('plan', { text: story, sessionId: 'game-1', manual: true })
+  assert.equal(plan.status, 200)
+  assert.match(JSON.stringify(f.llmCalls[0]), /100 张插图/)
+  const bounded = await f.request('config', { config: { plannerCount: 101 } })
+  assert.equal(bounded.body.state.config.plannerCount, 100)
+})
+
 test('ComfyUI 对照重绘只替换提示词，沿用原图种子和采样设置', async t => {
   const f = await runtime(t)
   const original = await f.plan()
@@ -84,6 +98,17 @@ test('ComfyUI 对照重绘只替换提示词，沿用原图种子和采样设置
   const [first, second] = f.bodies.map(entry => entry.prompt)
   assert.match(second['1'].inputs.text, /red umbrella/)
   assert.deepEqual(second['3'], first['3'])
+})
+
+test('未提供段落接口的宿主仍能复核分镜，只向 ComfyUI 提交定稿', async t => {
+  const f = await runtime(t, { plannerText: args => args.system.includes('第二轮分镜复核')
+    ? PLANNER_TEXT.replace('in the rain', 'under a blue street lamp') : PLANNER_TEXT })
+  await f.request('config', { config: { plannerStrategy: 'verified' } })
+  const plan = await f.plan()
+  assert.equal(plan.status, 200, JSON.stringify(plan.body))
+  assert.equal(f.llmCalls.length, 2)
+  assert.equal(f.bodies.length, 1)
+  assert.match(f.bodies[0].prompt['1'].inputs.text, /under a blue street lamp/)
 })
 
 test('开着诊断时规划照常出图，并记录宏展开结果（以前引用不存在的变量，每张图都提交失败）', async t => {

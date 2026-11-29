@@ -133,8 +133,8 @@ let openImageOverlay = null
       } catch { /* 报告本身绝不能影响功能 */ }
     }
     // 客户端版本戳：重启 DSH 后可以在 /state 的 clientReports 里确认加载的是哪一版
-    const CLIENT_BUILD = 'client-2026-10-09-multi-provider-graph'
-    reportHost('bundle-evaluated', { at: Date.now(), href: String(location?.href ?? '').slice(0, 120), build: CLIENT_BUILD, features: 'character-picker,batch-select,safe-design-save,single-caption,plugin-update,system-option-colors,readable-panel,multi-provider-channels,workflow-graph' })
+    const CLIENT_BUILD = 'client-2026-11-29-story-image-controls'
+    reportHost('bundle-evaluated', { at: Date.now(), href: String(location?.href ?? '').slice(0, 120), build: CLIENT_BUILD, features: 'character-picker,batch-select,safe-design-save,single-caption,plugin-update,system-option-colors,readable-panel,multi-provider-channels,workflow-graph,story-image-layout' })
 
     try {
       window.addEventListener('error', event => {
@@ -167,11 +167,12 @@ let openImageOverlay = null
     // @include media.js
     // @include image-display.js
     // @include workflow-lora.js
-    // @include workflow-inputs.js
     // @include image-editor.js
     // @include outfit-parts.js
     // @include library-prompts.js
     // @include settings-fields.js
+    // @include draw-strategy.js
+    // @include sortable-rows.js
     // @include card-worldbook.js
     // @include legacy-worldbook.js
     // @include draft-state.js
@@ -182,6 +183,7 @@ let openImageOverlay = null
     // @include prompt-style.js
     // @include prompt-structure-editor.js
     // @include settings.js
+    // @include masonry-grid.js
     // @include card-gallery.js
 
     function apply(ctx) {
@@ -547,7 +549,7 @@ let openImageOverlay = null
 
     exports.name = 'dsh-tavern-image'
     exports.inject = ['slots']
-    exports.apply = apply; exports.__test = Object.assign(exports.__test || {}, { OfficialImage, PromptEditor, validMediaContext, createMessageDrawRunner, setToastForTest: fn => { showToast = fn }, hasUncertainMediaAction: mediaId => mediaUncertainActions.has(String(mediaId)) })
+    exports.apply = apply
     return module.exports
   },
 })

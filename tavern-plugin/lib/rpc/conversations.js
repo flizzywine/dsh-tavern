@@ -32,7 +32,7 @@ export function createConversationHandlers(deps) {
       const games = {}
       for (const id of ids) {
         const chat = await chatForSession(id).catch(() => undefined)
-        if (chat) games[id] = { title: str(chat.title), cardName: str(chat.cardName) }
+        if (chat) games[id] = { title: str(chat.title), cardName: str(chat.cardName), cardPath: str(chat.cardPath) }
       }
       return { games }
     },

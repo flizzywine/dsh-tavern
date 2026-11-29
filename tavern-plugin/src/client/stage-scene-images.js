@@ -8,9 +8,9 @@ function stageIllustrator(sessionId) {
     const illustrator = tavernUiExtensions.illustrator();
     return illustrator && tavernPluginAllowed(illustrator.owner, sessionId) ? illustrator : null;
 }
-// units: the round's host paragraphs ({para, text}, the stage text index). A picture follows the first paragraph holding its
-// anchor sentence (the chat's own match, pluginAnchorInsertion); one whose sentence is not found closes the round, as in the chat.
-function stagePicturePara(units, anchor) {
+// New pictures carry the host paragraph number. Older pictures use the first matching sentence or close the round.
+function stagePicturePara(units, anchor, para) {
+    if (Number.isSafeInteger(para) && units.some(unit => unit.para === para)) return para;
     if (anchor) for (const unit of units) if (pluginAnchorInsertion(String(unit.text || ""), anchor) >= 0) return unit.para;
     return units.length ? units[units.length - 1].para : 1;
 }
@@ -24,7 +24,7 @@ function useStagePictures(sessionId, turn, units, enabled) {
         const ours = item => { const owner = item.kind.indexOf("/") > 0 ? tavernUiExtensions.illustrator(item.kind) : null; return Boolean(owner && tavernPluginAllowed(owner.owner, sessionId)); };
         const items = enabled ? media.items.filter(ours).map(item => {
             const progress = item.activity ? item.activity.progress : item.progress;
-            return { id: item.id, para: stagePicturePara(units || [], item.anchor), state: item.activity ? "pending" : item.status,
+            return { id: item.id, para: stagePicturePara(units || [], item.anchor, item.anchorPoint?.para), state: item.activity ? "pending" : item.status,
                 progress: typeof progress === "number" && progress > 0 && progress < 1 ? progress : null,
                 url: item.status === "ready" && item.attachment ? tavernPluginMediaUrl(sessionId, item) : "", caption: item.caption || "" };
         }) : [];

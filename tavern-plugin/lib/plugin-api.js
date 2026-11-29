@@ -1,3 +1,4 @@
+import { numberParagraphs } from './domain/stage-paragraphs.js'
 import { createHostBehaviorPolicies } from './domain/plugin-host-behavior.js'
 import { MAX_PLUGIN_DATA } from './domain/plugin-data-store.js'
 import { createHash } from 'node:crypto'
@@ -221,7 +222,7 @@ export function createTavernPluginApi(deps) {
     }
     return name
   }
-  const capabilities = Object.freeze({ gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
+  const capabilities = Object.freeze({ turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
     ...(deps.writingSources ? { writingPreparation: 8 } : {}),
@@ -439,6 +440,7 @@ export function createTavernPluginApi(deps) {
     return {
       gameId: material.sessionId, turn: material.turn, textVersion: material.key, greeting: material.greeting === true,
       text: material.text, rawText: material.source,
+      paragraphs: numberParagraphs(material.text),
       // assetPacks: the asset packs this card plays with, so a plugin can keep to the figures of this card's packs.
       card: { id: material.card.path, name: material.card.name, ...(deps.cardAssetPacks ? { assetPacks: await deps.cardAssetPacks(material.card.path) } : {}) },
       variables: variables ?? null
@@ -759,12 +761,12 @@ export function createTavernPluginApi(deps) {
       if (!imageGateProvider) return
       await imageGateProvider.beforePlan({ gameId, turn, signal })
     },
-    async imagePackCharacters({ gameId, turn, anchor, subjects, includeReferences = true } = {}) {
+    async imagePackCharacters({ gameId, turn, anchor, para, subjects, includeReferences = true } = {}) {
       if (!deps.imagePackCharacters) return []
       await guardScope(ownerOf(this), { gameId })
       const material = await requireTurn(gameId, turn)
       const packIds = await deps.cardAssetPacks(material.card.path)
-      const worn = subjects && imageGateProvider ? await imageGateProvider.wearing({ gameId, turn, anchor }) : []
+      const worn = subjects && imageGateProvider ? await imageGateProvider.wearing({ gameId, turn, anchor, ...(para ? { para } : {}) }) : []
       return deps.imagePackCharacters(packIds, subjects?.map(subject => ({
         ...subject, outfitId: subject.outfitId || worn.find(row => subject.characterId === `pack:${row.packId}:${row.figureId}`)?.outfitKey,
       })), includeReferences === true)
@@ -783,7 +785,7 @@ export function createTavernPluginApi(deps) {
       if (!deps.readFigurePicture) throw Object.assign(new Error('素材库未启用'), { code: 'NOT_FOUND' })
       return deps.readFigurePicture({ packId, figureId, id })
     },
-    async beforeImageGenerate({ gameId, turn, anchor, subjects, signal } = {}) {
+    async beforeImageGenerate({ gameId, turn, anchor, para, subjects, signal } = {}) {
       if (typeof gameId !== 'string' || !gameId || !Array.isArray(subjects) || subjects.length > 16) throw new TypeError('beforeImageGenerate 需要 gameId 与最多 16 个 subjects')
       if (!imageGateProvider) return {}
       const ids = [...new Set(subjects.map(subject => subject?.characterId).filter(id => typeof id === 'string' && id))]
@@ -791,7 +793,7 @@ export function createTavernPluginApi(deps) {
       const records = (await Promise.all(ids.flatMap(characterId => libraries.map(({ providerId }) => imageCatalog.record('getCharacter', {}, { providerId, characterId })
         .then(found => found.character, error => { if (error.code === 'NOT_FOUND') return null; throw error }))))).filter(Boolean)
       const linked = records.filter(record => record.figureId && record.figurePackId)
-      const worn = linked.length && Number.isSafeInteger(turn) ? await imageGateProvider.wearing({ gameId, turn, anchor }) : []
+      const worn = linked.length && Number.isSafeInteger(turn) ? await imageGateProvider.wearing({ gameId, turn, anchor, ...(para ? { para } : {}) }) : []
       const outfits = Object.fromEntries(linked.flatMap(record => {
         const row = worn.find(item => item.packId === record.figurePackId && item.figureId === record.figureId)
         return row && record.outfits?.some(outfit => outfit.id === row.outfitKey) ? [[record.id, row.outfitKey]] : []
@@ -1188,6 +1190,8 @@ export function createTavernPluginApi(deps) {
       const entry = { owner: ownerOf(this), handler }
       return owned(this, () => { settingHandlers.add(entry); return () => settingHandlers.delete(entry) }, 'tavern.onGameSettingsChanged()')
     },
+
+    numberParagraphs,
 
     async getTurn({ gameId, turn } = {}) {
       const material = await deps.readTurn(gameIdOf(gameId), positiveTurn(turn))

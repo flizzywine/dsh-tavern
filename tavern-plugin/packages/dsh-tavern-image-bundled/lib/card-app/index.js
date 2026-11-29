@@ -16,7 +16,7 @@ import { normalizeOutfitParts } from '../outfit-parts.js'
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const BASE = '/dsh-tavern-gen'
 const SHARED_PARTS = ['body', 'full', 'bodyBack', 'fullBack', 'negative']
-const PARTS = ['upper', 'lower', 'shoes', 'accessory', 'full', 'back', 'negative']
+const PARTS = ['upper', 'upperBack', 'lower', 'lowerBack', 'shoes', 'accessory', 'full', 'back', 'negative']
 const text = (value, max = 8000) => typeof value === 'string' ? value.slice(0, max) : ''
 const fail = (code, message) => Object.assign(new Error(message), { code })
 // 工具返回值必须能无损序列化成 JSON：undefined 字段会让宿主判成非法输出，这里直接摘掉。
@@ -282,7 +282,7 @@ export function apply(ctx, { ready, data, gallery }) {
     },
   }
   const outfit = {
-    name: 'read_outfit', description: '查询共用通用服装库，返回精确 ID。通用服装与角色自带服装使用同一套字段：upper/lower/shoes/accessory/full/back/negative（上身、下身、鞋袜、配饰、整套、背面、负面词）；旧字段 body/bodyBack/fullBack 作为兼容值一并返回。保存时保留读取到的实际字段。', parameters: schema(named), output: output(),
+    name: 'read_outfit', description: '查询共用通用服装库，返回精确 ID。通用服装与角色自带服装使用同一套字段：upper/upperBack/lower/lowerBack/shoes/negative（上衣及背面、下装及背面、鞋袜、负面词）；旧字段 body/bodyBack/fullBack 作为兼容值一并返回。保存时保留读取到的实际字段。', parameters: schema(named), output: output(),
     async execute(args) {
       await assertOpen()
       const list = await outfits(), item = pick(list, args.name)
@@ -402,6 +402,10 @@ export function apply(ctx, { ready, data, gallery }) {
       }
       if (method === 'POST' && route === 'gallery-delete') {
         const payload = await body(request)
+        if (payload.direct === true) {
+          if (payload.all === true || !Array.isArray(payload.ids) || !payload.ids.length) throw fail('INVALID_ARGUMENT', '请指定要删除的图片')
+          return send(response, 200, { ok: true, ...(await gallery.removeTrashed(payload.ids.map(String), { direct: true })) })
+        }
         // 批量 / 清空只认回收站里的图，和游玩画廊的 gallery-delete 同一条规则。
         if (payload.all === true || Array.isArray(payload.ids)) {
           const ids = payload.all === true ? undefined : payload.ids.map(String)

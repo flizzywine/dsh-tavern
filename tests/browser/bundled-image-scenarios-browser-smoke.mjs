@@ -13,8 +13,9 @@ import {listTemplateModules} from '../../tavern-plugin/packages/dsh-tavern-image
 const source=await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-image-bundled/client.js',import.meta.url),'utf8')
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8zwACTGCSAQANHQEDgslx/wAAAABJRU5ErkJggg==','base64')
 const clone=value=>JSON.parse(JSON.stringify(value))
-const state={config:{promptSystem:'worldbook',imageEnabled:true,imageBackend:'openai',activeImageChannel:'test',imageDisplayPosition:'inline',imageDisplayWidth:0,promptDefaultEditable:true,promptWorkbench:true,promptWorkbenchDraw:true,promptDefault:clone(DEFAULT_MODULAR_TEMPLATE),promptPresets:[],promptPresetLibrary:[...clone(GALGAME_STYLE_PRESETS),{id:'sheet.flat',name:'平涂设定',positive:'flat sheet',source:'sheet',registered:true}],promptEntries:[],promptEntryLimit:1000,promptPresetLimit:200,promptRevision:'1',promptModuleTypes:listTemplateModules(),imageChannels:[{id:'test',provider:'openai',name:'本地验证',model:'test',options:{}}]},definitions:{revision:'1',characters:[],outfits:[]},outfits:[],workflows:[],tasks:[],imageProviders:[{id:'openai',label:'OpenAI 兼容'}],worldbookFormat:'natural',worldbookBooks:[]}
+const state={config:{promptSystem:'worldbook',imageEnabled:true,imageBackend:'openai',activeImageChannel:'test',imageDisplayPosition:'inline',imageDisplayWidth:220,promptDefaultEditable:true,promptWorkbench:true,promptWorkbenchDraw:true,promptDefault:clone(DEFAULT_MODULAR_TEMPLATE),promptPresets:[],promptPresetLibrary:[...clone(GALGAME_STYLE_PRESETS),{id:'sheet.flat',name:'平涂设定',positive:'flat sheet',source:'sheet',registered:true}],promptEntries:[],promptEntryLimit:1000,promptPresetLimit:200,promptRevision:'1',promptModuleTypes:listTemplateModules(),imageChannels:[{id:'test',provider:'openai',name:'本地验证',model:'test',options:{}}]},definitions:{revision:'1',characters:[],outfits:[]},outfits:[],workflows:[],tasks:[],imageProviders:[{id:'openai',label:'OpenAI 兼容'}],worldbookFormat:'natural',worldbookBooks:[]}
 const patches=[],errors=[]
+state.workflows.push({id:'story-comfy',label:'分镜工作流',enabled:true},{id:'disabled-comfy',label:'已停用工作流',enabled:false})
 const executablePath=[process.env.DSH_BROWSER_EXECUTABLE,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(path=>path&&existsSync(path))||chromium.executablePath()
 const browser=await chromium.launch({headless:true,executablePath})
 try{
@@ -24,6 +25,7 @@ try{
   const u=new URL(route.request().url()),path=u.pathname.replace('/plugins/dsh-tavern-image',''),method=route.request().method()
   if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><div id="root" style="width:880px;padding:20px"></div><div id="host" style="width:880px;padding:20px"></div>'})
   if(u.pathname==='/sample.png')return route.fulfill({contentType:'image/png',body:png})
+  if(u.pathname==='/portrait.svg')return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="320"><rect width="160" height="320" fill="#345"/></svg>'})
   let response={ok:true}
   if(path==='/state')response=clone(state)
   else if(path==='/config'){
@@ -48,56 +50,285 @@ try{
  })
  await page.getByLabel('生图系统模式',{exact:true}).waitFor()
  assert.equal(await page.getByLabel('生图系统模式',{exact:true}).inputValue(),'worldbook')
+ await page.getByText('高级选项',{exact:true}).click()
  assert.equal(await page.getByRole('button',{name:'生图工作台',exact:true}).count(),0)
- await page.locator('summary').filter({hasText:'生图位置和大小'}).click()
- await page.getByLabel('生图显示位置').selectOption('floating')
- await page.evaluate(()=>{const row=document.createElement('article');row.id='width-fixture';row.setAttribute('data-chat-turn','1');row.innerHTML='<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image"><img src="/sample.png" alt="宽度验证"></figure>';document.body.append(row)})
- const placement=page.getByLabel('正文图片查看器',{exact:true});await placement.waitFor()
- await page.getByLabel('正文图片显示宽度（像素）',{exact:true}).fill('520')
- await page.waitForFunction(()=>Math.round(document.querySelector('[data-dti-placement]').getBoundingClientRect().width)===520)
- await page.getByLabel('悬浮图片宽度',{exact:true}).fill('360')
- await page.waitForFunction(()=>Math.round(document.querySelector('[data-dti-placement]').getBoundingClientRect().width)===360)
- assert.equal(await placement.getByRole('button',{name:'保存大小',exact:true}).count(),0)
- await page.waitForFunction(()=>document.querySelector('[aria-label="正文图片显示宽度（像素）"]').value==='360')
- assert.equal(state.config.imageDisplayWidth,360)
- // Drag the actual thumb while its container grows. Width must increase smoothly,
- // and crossing the viewer's height limit must keep the slider visible.
- const slider=page.getByLabel('悬浮图片宽度',{exact:true})
- const range=await slider.boundingBox()
- const thumb=range.x+8+(360-160)/(2000-160)*(range.width-16)
- await page.mouse.move(thumb,range.y+range.height/2)
- await page.mouse.down()
- const sizes=[]
- for(let i=1;i<=10;i++){
-  await page.mouse.move(thumb+i*5,range.y+range.height/2)
-  await page.evaluate(()=>new Promise(requestAnimationFrame))
-  sizes.push(Number(await slider.inputValue()))
+ await page.locator('summary').filter({hasText:'图片显示'}).click()
+ await page.addStyleTag({content:'.dsh-tavern-assistant {display:flex;flex-direction:column} .dsh-tavern-illustration {display:flex;flex-direction:column;align-items:flex-start}'})
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
+  row.id='width-fixture';row.className='dsh-tavern-assistant';row.setAttribute('data-chat-turn','1')
+  row.style.width='min(760px, 100%)'
+  const prose = '<div class="fork-bubbles"><div class="dsh-tavern-colored-markdown"><div class="markdown">'
+    + Array.from({length:9},(_,index)=>'<p>第 '+(index+1)+' 段。'+'灯光落在雨夜站台上，车窗后的旅人安静地望向铁轨。'.repeat(4)+'</p>').join('')
+    + '</div></div></div>'
+  row.innerHTML='<div data-dsh-script-media="ready-image"><div><figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="right" data-dti-plan-width="42" data-dti-plan-wrap="side"><button class="dsh-tavern-image-preview" type="button"><img src="/sample.png" alt="宽度验证"></button><figcaption>月台灯光</figcaption><div class="dsh-tavern-image-actions"><button>重画例图</button></div></figure></div></div>'+prose
+  document.body.append(row)
+ })
+ await page.waitForFunction(()=>document.querySelector('#width-fixture img').naturalWidth>0)
+ const inlinePicture=page.locator('#width-fixture img')
+ const displayConfig=page.getByLabel('正文图片布局')
+ await displayConfig.selectOption('agent')
+ await page.waitForFunction(()=>document.querySelector('#width-fixture figure').style.getPropertyValue('--dti-inline-width')==='42%')
+ assert.equal(await page.locator('#width-fixture figure').getAttribute('data-dti-inline-layout'),'right')
+ assert.equal(await page.getByRole('button',{name:'在正文调整',exact:true}).count(),0)
+ assert.equal(await page.getByRole('switch',{name:'文字环绕图片'}).count(),0)
+ await page.locator('summary').filter({hasText:'Agent 布局提示词'}).click()
+ const notes=page.getByLabel('附加版式偏好')
+ await notes.fill('关键揭示改用宽图。')
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),notes.blur()])
+ assert.equal(state.config.imageDisplayAgentNotes,'关键揭示改用宽图。')
+ const resolution=page.getByLabel('生成分辨率')
+ await resolution.fill('832×1216')
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),resolution.press('Enter')])
+ assert.equal(state.config.imageStoryResolution,'832x1216')
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#width-fixture figure')).float==='right')
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
+  row.id='agent-auto-wrap-fixture'
+  row.className='dsh-tavern-assistant'
+  row.style.width='min(600px, 100%)'
+  row.innerHTML='<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="center" data-dti-plan-wrap="auto" data-dti-plan-width="42"><button class="dsh-tavern-image-preview"><img src="/portrait.svg" alt="竖图"></button></figure>'
+   +'<div class="markdown"><p>「找到了吗？」楼下有人问。</p><p>'+'修理工沿着钥匙的边缘慢慢清理积灰，灯光照在露出的铜齿上。'.repeat(7)+'</p><p>门铃忽然响了。</p></div>'
+  document.body.append(row)
+ })
+ await page.waitForFunction(()=>{
+  const image=document.querySelector('#agent-auto-wrap-fixture img')
+  return image.naturalHeight===320 && image.closest('figure').dataset.dtiInlineWrap==='side'
+ })
+ const autoWrap=await page.locator('#agent-auto-wrap-fixture').evaluate(row=>{
+  const photo=row.querySelector('img').getBoundingClientRect(), [question,prose,next]=row.querySelectorAll('p')
+  const sideLines=paragraph=>{
+   const range=document.createRange();range.selectNodeContents(paragraph)
+   return [...range.getClientRects()].filter(line=>line.right<=photo.left&&line.top<photo.bottom&&line.bottom>photo.top).length
+  }
+  return { question:sideLines(question), side:sideLines(prose), width:photo.width,
+   gap:next.getBoundingClientRect().top-prose.getBoundingClientRect().bottom }
+ })
+ assert.ok(autoWrap.question>0 && autoWrap.side>=3 && autoWrap.width<=234 && autoWrap.gap<70,JSON.stringify(autoWrap))
+ const desktopPicture = page.locator('#agent-auto-wrap-fixture')
+ const desktopWidth = async width => {
+  await desktopPicture.evaluate((row, width) => { row.style.width = width + 'px' }, width)
+  return desktopPicture.evaluate(async row => {
+   for (let frame = 0; frame < 4; frame++) await new Promise(resolve => requestAnimationFrame(resolve))
+   const figure = row.querySelector('figure')
+   return { wrap: figure.dataset.dtiInlineWrap, align: figure.dataset.dtiInlineLayout, width: figure.querySelector('img').getBoundingClientRect().width }
+  })
  }
- assert.ok(sizes.every((value,i)=>i===0||value>sizes[i-1]),JSON.stringify(sizes))
- const increments=sizes.slice(1).map((value,i)=>value-sizes[i])
- assert.ok(Math.max(...increments)-Math.min(...increments)<=1,JSON.stringify(sizes))
+ const sidebarOpen = await desktopWidth(573)
+ assert.equal(sidebarOpen.wrap,'side')
+ assert.ok(sidebarOpen.width>=220)
+ const oneSidebarClosed = await desktopWidth(680)
+ const sidebarsClosed = await desktopWidth(1080)
+ for (const size of [oneSidebarClosed, sidebarsClosed]) {
+  assert.equal(size.wrap,sidebarOpen.wrap)
+  assert.equal(size.align,sidebarOpen.align)
+ }
+ assert.ok(sidebarOpen.width < oneSidebarClosed.width && oneSidebarClosed.width < sidebarsClosed.width
+  && sidebarsClosed.width <= sidebarOpen.width * 1.19)
+ assert.deepEqual(await desktopWidth(573),sidebarOpen)
+ const portraitNarration=desktopPicture.locator('p').nth(1)
+ const fullNarration=await portraitNarration.textContent()
+ await portraitNarration.evaluate(paragraph=>{ paragraph.textContent=paragraph.textContent.slice(0,145) })
+ await desktopPicture.locator('figure').evaluate(figure=>{
+  Object.assign(figure.dataset,{dtiPlanAlign:'right',dtiPlanWrap:'side'})
+ })
+ const compactPortrait=await desktopWidth(600)
+ assert.ok(compactPortrait.wrap==='side' && compactPortrait.width<220,JSON.stringify(compactPortrait))
+ await portraitNarration.evaluate((paragraph,text)=>{ paragraph.textContent=text },fullNarration)
+ await desktopPicture.locator('figure').evaluate(figure=>{
+  Object.assign(figure.dataset,{dtiPlanAlign:'center',dtiPlanWrap:'auto'})
+ })
+ await desktopPicture.evaluate(row => { row.style.width = 'min(600px, 100%)' })
+ await page.evaluate(()=>{
+  const standalone=document.createElement('article')
+  standalone.id='agent-standalone-fixture'
+  standalone.className='dsh-tavern-assistant'
+  standalone.style.width='min(760px, 100%)'
+  standalone.innerHTML=[['left','none',70],['right','side',42],['left','side',55]].map(([align,wrap,width])=>
+   `<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-wrap="${wrap}" data-dti-plan-width="${width}"><button class="dsh-tavern-image-preview"><img src="/sample.png" alt="测试插图"></button></figure>`
+  ).join('<div class="markdown"><p>她合上了门。</p></div>')
+  document.body.append(standalone)
+ })
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('#agent-standalone-fixture figure')).every(item=>item.dataset.dtiInlineLayout==='center'))
+ const standalone=await page.locator('#agent-standalone-fixture figure').evaluateAll(items=>items.map(item=>{
+  const box=item.getBoundingClientRect(),image=item.querySelector('img').getBoundingClientRect()
+  return {wrap:item.dataset.dtiInlineWrap, centered:Math.abs(image.left+image.width/2-box.left-box.width/2)<1,
+   width:item.style.getPropertyValue('--dti-inline-width')}
+ }))
+ assert.deepEqual(standalone,['70%','42%','48%'].map(width=>({wrap:undefined,centered:true,width})))
+ const agentFigure=page.locator('#width-fixture figure')
+ const setAgentLayout=(align,width,wrap)=>agentFigure.evaluate((figure,layout)=>{
+  Object.assign(figure.dataset,layout)
+ },{dtiPlanAlign:align,dtiPlanWidth:String(width),dtiPlanWrap:wrap})
+ await setAgentLayout('center',38,'both')
+ await page.waitForFunction(()=>document.querySelector('#width-fixture figure').dataset.dtiInlineWrap==='both')
+ const agentWrapped=await wrapsBoth()
+ assert.ok(agentWrapped.left && agentWrapped.right && agentWrapped.tail.width>700,JSON.stringify(agentWrapped))
+ await setAgentLayout('right',42,'side')
+ await page.setViewportSize({width:390,height:844})
+ await page.waitForFunction(()=>document.querySelector('#width-fixture figure').dataset.dtiInlineLayout==='center')
+ await page.waitForFunction(()=>document.querySelector('#agent-auto-wrap-fixture figure').dataset.dtiInlineLayout==='center')
+ const phonePortrait = await desktopPicture.evaluate(row => ({
+  photo: row.querySelector('img').getBoundingClientRect().width, column: row.getBoundingClientRect().width,
+ }))
+ assert.ok(phonePortrait.photo >= phonePortrait.column * .53 && phonePortrait.photo <= phonePortrait.column)
+ await page.setViewportSize({width:1280,height:1000})
+ await page.waitForFunction(()=>document.querySelector('#width-fixture figure').dataset.dtiInlineLayout==='right')
+ await page.locator('#agent-standalone-fixture').evaluate(element=>element.remove())
+ await page.locator('#agent-auto-wrap-fixture').evaluate(element=>element.remove())
+ await page.getByRole('switch',{name:'显示图注'}).click()
+ await page.locator('#width-fixture figcaption').waitFor({state:'hidden'})
+ await page.getByRole('switch',{name:'显示图下操作'}).click()
+ await page.getByRole('button',{name:'重画例图'}).waitFor({state:'hidden'})
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#width-fixture figure')).marginBottom==='4px')
+ await displayConfig.selectOption('manual')
+ await Promise.all([
+  page.waitForResponse(response=>response.url().endsWith('/config') && response.request().method()==='POST'),
+  page.getByRole('switch',{name:'文字环绕图片'}).click(),
+ ])
+ function wrapsBoth(){return page.evaluate(()=>{
+  const row=document.querySelector('#width-fixture'),photo=row.querySelector('img').getBoundingClientRect()
+  const paragraphs=Array.from(row.querySelectorAll('p'))
+  const lines=paragraphs.flatMap(paragraph=>{
+   const range=document.createRange();range.selectNodeContents(paragraph)
+   return Array.from(range.getClientRects())
+  }).filter(rect=>rect.top<photo.bottom && rect.bottom>photo.top)
+  const resume=row.querySelector('[data-dti-center-resume]')
+  const resumeBox=resume?.getBoundingClientRect()
+  const tail=paragraphs.at(-1).getBoundingClientRect()
+  return { left: lines.some(rect=>rect.right<=photo.left), right: lines.some(rect=>rect.left>=photo.right),
+   photo: photo.toJSON(), resume: resumeBox?.toJSON(), tail: tail.toJSON(),
+   resumed: Boolean(resumeBox && resumeBox.width>700 && resumeBox.top<=photo.bottom+38 && tail.width>700 && tail.top>photo.bottom) }
+ })}
+ await page.waitForFunction(()=>document.querySelector('#width-fixture figure').dataset.dtiInlineWrap==='both')
+ const wrapped=await wrapsBoth()
+ assert.ok(wrapped.left && wrapped.right && wrapped.resumed,JSON.stringify(wrapped))
+ await page.setViewportSize({width:390,height:844})
+ await page.waitForFunction(()=>!document.querySelector('#width-fixture figure').dataset.dtiInlineWrap)
+ await page.setViewportSize({width:1280,height:1000})
+ await page.evaluate(()=>{
+  const dialog=document.createElement('dialog')
+  dialog.id='display-fixture-dialog'
+  document.body.prepend(dialog)
+  dialog.append(document.querySelector('#root'))
+  const tabRow=document.createElement('div')
+  tabRow.setAttribute('data-conversation-tabs','')
+  tabRow.innerHTML='<button role="tab" data-tavern-view-tab="chat" aria-selected="false">对话</button><button role="tab" aria-selected="true">画廊</button>'
+  const story=document.querySelector('#width-fixture')
+  story.remove()
+  const chat=tabRow.firstElementChild
+  chat.addEventListener('click',()=>{
+   chat.setAttribute('aria-selected','true')
+   tabRow.lastElementChild.setAttribute('aria-selected','false')
+   document.body.append(story)
+  })
+  document.body.append(tabRow)
+  dialog.showModal()
+ })
+ await page.getByRole('button',{name:'在正文调整',exact:true}).click()
+ const liveTools=page.getByRole('group',{name:'正文图片显示编辑'})
+ await liveTools.waitFor()
+ assert.equal(await page.locator('#display-fixture-dialog').evaluate(dialog=>dialog.open),false)
+ assert.equal(await page.getByRole('tab',{name:'对话'}).getAttribute('aria-selected'),'true')
+ assert.equal(state.config.imageDisplayLayout,'manual')
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),liveTools.getByRole('button',{name:'靠左'}).click()])
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#width-fixture figure')).float==='left')
+ const resize=page.getByRole('button',{name:'拖动调整图片大小，可用方向键'})
+ const before=await inlinePicture.boundingBox()
+ const thumb=await resize.boundingBox()
+ assert.ok(thumb.x>=before.x&&thumb.x+thumb.width<=before.x+before.width+4)
+ await page.mouse.move(thumb.x+thumb.width/2,thumb.y+thumb.height/2)
+ await page.mouse.down()
+ await page.mouse.move(thumb.x+thumb.width/2+100,thumb.y+thumb.height/2,{steps:7})
+ await page.waitForFunction(()=>document.querySelector('#width-fixture img').getBoundingClientRect().width>270)
  await page.mouse.up()
- const saved=Number(await slider.inputValue())
- await page.waitForFunction(value=>document.querySelector('[aria-label="正文图片显示宽度（像素）"]').value===String(value),saved)
- assert.equal(state.config.imageDisplayWidth,saved)
- await slider.fill('1600')
- await page.waitForFunction(()=>document.querySelector('[aria-label="正文图片显示宽度（像素）"]').value==='1600')
+ await page.waitForFunction(()=>document.querySelector('.dti-inline-layout-controls [role=status]')?.textContent==='图片显示默认设置已保存')
+ assert.equal(state.config.imageDisplayWidth,Math.round(before.width)+100)
+ const displayWidth=liveTools.getByRole('slider',{name:'显示宽度'})
+ const track=await displayWidth.boundingBox()
+ const beforeDrag=state.config.imageDisplayWidth
+ await page.mouse.move(track.x+track.width*.62,track.y+track.height/2)
+ await page.mouse.down()
+ await page.mouse.move(track.x+track.width*.8,track.y+track.height/2,{steps:7})
+ await page.waitForFunction(prior=>document.querySelector('#width-fixture img').getBoundingClientRect().width>prior+30,beforeDrag)
+ assert.equal(state.config.imageDisplayWidth,beforeDrag,'拖动时只预览，松手再保存')
+ assert.equal((await displayWidth.boundingBox()).y,track.y,'图片缩放时滑杆留在原位')
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),page.mouse.up()])
+ const afterDrag=state.config.imageDisplayWidth
+ assert.ok(afterDrag>beforeDrag+30)
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),displayWidth.press('ArrowLeft')])
+ assert.equal(state.config.imageDisplayWidth,afterDrag-1)
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),liveTools.getByRole('button',{name:'靠右'}).click()])
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#width-fixture figure')).float==='right')
+ const size=liveTools.getByRole('spinbutton',{name:/文字大小/})
+ const beforeFont=await page.locator('#width-fixture p').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize))
+ await size.fill('120')
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),size.press('Enter')])
+ await page.waitForFunction(before=>parseFloat(getComputedStyle(document.querySelector('#width-fixture p')).fontSize)>before,beforeFont)
+ assert.equal(state.config.imageDisplayTextScale,120)
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),liveTools.getByRole('button',{name:'自定'}).click()])
+ await page.waitForFunction(()=>document.querySelector('#width-fixture figure').dataset.dtiCustomSide==='right')
+ const rightCustom=await wrapsBoth()
+ assert.ok(rightCustom.left && !rightCustom.right, '自定位置靠右时，正文实际排在图片左边')
+ const position=liveTools.getByRole('slider',{name:'水平位置'})
+ const customBox=await position.boundingBox()
+ const startX=(await inlinePicture.boundingBox()).x
+ await Promise.all([
+  page.waitForResponse(response=>response.url().endsWith('/config')),
+  page.mouse.click(customBox.x+customBox.width*.26,customBox.y+customBox.height/2),
+ ])
+ await page.waitForFunction(x=>document.querySelector('#width-fixture img').getBoundingClientRect().x<x-10,startX)
+ assert.ok(state.config.imageDisplayOffset>10 && state.config.imageDisplayOffset<40)
+ const leftCustom=await wrapsBoth()
+ assert.ok(leftCustom.right && !leftCustom.left, '自定位置改到靠左后，正文随图片切换到右边')
+ await liveTools.getByRole('button',{name:'完成'}).click()
+ await liveTools.waitFor({state:'hidden'})
+ assert.equal(await page.locator('#width-fixture figure').getAttribute('data-dti-inline-layout'),'custom')
+ await page.evaluate(()=>{
+  document.body.prepend(document.querySelector('#root'))
+  document.querySelector('#display-fixture-dialog').remove()
+ })
+ await page.getByRole('switch',{name:'文字环绕图片'}).click()
+ await page.waitForFunction(()=>!document.querySelector('#width-fixture figure').dataset.dtiInlineWrap)
+ const unwrappedCustom=await wrapsBoth()
+ assert.ok(!unwrappedCustom.left && !unwrappedCustom.right, '取消环绕后，正文回到图片下方')
+ await page.getByRole('switch',{name:'显示图注'}).click()
+ await page.getByRole('switch',{name:'显示图下操作'}).click()
+ await page.getByRole('button',{name:'重画例图'}).waitFor()
+ await page.getByLabel('生图显示位置').selectOption('floating')
+ const placement=page.getByLabel('正文图片查看器',{exact:true});await placement.waitFor()
+ const slider=page.getByLabel('悬浮图片宽度',{exact:true})
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),slider.fill('360')])
+ await page.waitForFunction(()=>document.querySelector('[data-dti-placement]').getBoundingClientRect().width===360)
+ await page.waitForFunction(()=>document.querySelector('[aria-label="悬浮图片宽度"]').value==='360')
+ assert.equal(state.config.imageDisplayWidth,360)
  const bounds=await placement.boundingBox(),control=await slider.boundingBox()
  assert.ok(control.y>=bounds.y&&control.y+control.height<=bounds.y+bounds.height)
- assert.ok(bounds.y>=0&&bounds.y+bounds.height<=1000)
- assert.equal(await placement.evaluate(el=>el.scrollHeight<=el.clientHeight),true)
  await page.setViewportSize({width:390,height:844})
  const mobileBounds=await placement.boundingBox(),mobileControl=await slider.boundingBox()
  assert.ok(mobileControl.y>=mobileBounds.y&&mobileControl.y+mobileControl.height<=mobileBounds.y+mobileBounds.height)
- await slider.fill('360')
- await page.waitForFunction(()=>document.querySelector('[aria-label="正文图片显示宽度（像素）"]').value==='360')
  await page.setViewportSize({width:1280,height:1000})
- await page.waitForFunction(()=>document.querySelector('[aria-label="正文图片显示宽度（像素）"]').value==='360')
  await page.getByLabel('生图显示位置').selectOption('inline')
  await page.getByLabel('生图系统模式',{exact:true}).selectOption('workbench')
+ await page.getByRole('button',{name:'生图工作台',exact:true}).click()
  await page.getByRole('button',{name:'保存工作台',exact:true}).waitFor()
+ await page.locator('summary').filter({hasText:/^试写台$/}).click()
+ const tryout=page.getByRole('region',{name:'提示词试写台',exact:true})
+ const scene=tryout.getByLabel('测试场景',{exact:true})
+ await scene.fill('轮廓光照亮雨夜的站台。')
+ await tryout.getByText('查找场景词条',{exact:true}).click()
+ await tryout.getByRole('button',{name:'插入词条 逆光',exact:true}).waitFor()
+ await tryout.getByLabel('词条分组',{exact:true}).selectOption('环境')
+ await tryout.getByLabel('搜索场景词条',{exact:true}).fill('站台')
+ await tryout.getByRole('button',{name:'插入词条 车站',exact:true}).click()
+ assert.match(await scene.inputValue(),/train station, platform, railway tracks/)
+ assert.equal(await tryout.getByRole('button',{name:'插入词条 逆光',exact:true}).count(),0)
+ await scene.fill('')
  await page.getByRole('button',{name:'设置',exact:true}).click()
  const presetPicker=page.getByLabel('生图使用的模板',{exact:true})
+ const generationSettings=page.locator('summary').filter({hasText:/^生成设置$/})
+ await page.getByText('生成与换装',{exact:true}).click()
+ await generationSettings.click()
  await presetPicker.selectOption('sheet.flat')
  await page.waitForFunction(()=>document.querySelector('[aria-label="生图使用的模板"]').value==='sheet.flat')
  assert.equal(state.config.activePromptPreset,'sheet.flat')
@@ -109,6 +340,8 @@ try{
  assert.equal(await page.getByLabel('正在编辑的模板',{exact:true}).inputValue(),'galgame-clean')
  assert.equal(await page.getByRole('button',{name:'复制并编辑',exact:true}).count(),1)
  await page.getByRole('button',{name:'设置',exact:true}).click()
+ await page.getByText('生成与换装',{exact:true}).click()
+ if (!await generationSettings.evaluate(summary=>summary.parentElement.open)) await generationSettings.click()
  assert.equal(await page.getByLabel('生图使用的模板',{exact:true}).inputValue(),'galgame-clean')
  await presetPicker.selectOption('')
  await page.getByRole('button',{name:'生图工作台',exact:true}).click()
@@ -193,7 +426,7 @@ try{
  await page.waitForFunction(()=>window.actionCalls.some(call=>call.method==='removePluginMediaVersion'))
  await page.getByRole('button',{name:'设置',exact:true}).click()
  const placementSelect=page.getByLabel('生图显示位置')
- if(!await placementSelect.isVisible())await page.locator('summary').filter({hasText:'生图位置和大小'}).click()
+ if(!await placementSelect.isVisible())await page.locator('summary').filter({hasText:'图片显示'}).click()
  await placementSelect.selectOption('floating')
  const floatingPreview=placement.getByRole('button').filter({has:page.getByRole('img',{name:'操作栏验证'})})
  await floatingPreview.click()
@@ -210,6 +443,13 @@ try{
  await page.evaluate(()=>document.querySelector('#host').style.width='350px')
  const narrow=await toolbar.locator('button').evaluateAll(buttons=>buttons.map(b=>b.getBoundingClientRect().top))
  assert.equal(new Set(narrow).size,1)
+ const channel=page.getByRole('combobox',{name:'生图渠道',exact:true})
+ await channel.waitFor()
+ assert.equal(await channel.locator('option[value="workflow/disabled-comfy"]').count(),0)
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),channel.selectOption('workflow/story-comfy')])
+ assert.equal(state.config.imageBackend,'comfyui')
+ assert.equal(state.config.defaultWorkflow,'story-comfy')
+ assert.equal(state.config.storyImageTargetOverride,true)
  assert.deepEqual(errors,[])
  console.log('PASS: scenario and placement settings, inline illustration actions after script takeover, floating edit/redraw, desktop and mobile action bar')
 }finally{await browser.close()}

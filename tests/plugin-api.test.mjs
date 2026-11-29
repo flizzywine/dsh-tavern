@@ -568,7 +568,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
   } })
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
-  assert.deepEqual(tavern.capabilities, { gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
+  assert.deepEqual(tavern.capabilities, { turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1,
     bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1 })
   assert.equal(Object.isFrozen(tavern.capabilities), true)
@@ -684,6 +684,8 @@ test('tavern 服务：按调用插件识别归属，插件卸载后自动撤销�
   assert.equal(seen[0].textVersion, 'key-3')
   assert.equal(seen[0].card.name, 'A')
   assert.equal(seen[0].rawText, '<b>她</b>推开门。')
+  assert.deepEqual(seen[0].paragraphs, [{ para: 1, kind: 'narration', text: seen[0].text, point: { part: 0, end: seen[0].text.trimEnd().length } }])
+  assert.deepEqual(tavern.numberParagraphs('门开了。\n\n她走进来。').map(p => [p.para, p.text]), [[1, '门开了。'], [2, '她走进来。']])
   assert.equal(seen[0].variables, null, '没有提供变量读取时为 null')
   assert.deepEqual(await h.api.promptSections({ gameId: 'game-1' }), [{ name: 'tavern-plugin:image-plugin:rules', text: '为 game-1 配图' }])
 

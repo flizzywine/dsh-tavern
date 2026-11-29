@@ -294,9 +294,13 @@
         </div></div>
       </div>
       <div class="setting">
+        <div class="label"><label class="name" for="cfgPlannerStrategy">提示词生成方案</label></div>
+        <div class="control"><select id="cfgPlannerStrategy"><option value="state">均衡 · 全文状态追踪</option></select></div>
+      </div>
+      <div class="setting">
         <div class="label"><div class="name">一轮配几张</div><div class="why">规划会按这个数字产出；本地出图慢，建议 2-3</div></div>
         <div class="control"><div class="row">
-          <input type="number" id="cfgPlannerCount" min="1" max="8" style="max-width:90px">
+          <input type="number" id="cfgPlannerCount" min="1" max="100" step="1" style="max-width:90px">
           <span class="muted">温度</span>
           <input type="number" id="cfgPlannerTemp" step="0.1" min="0" max="2" style="max-width:90px">
         </div></div>
@@ -694,6 +698,11 @@ function renderSettings() {
   $('#cfgPlannerProvider').value = state.config.plannerProvider || ''
   $('#cfgPlannerModel').value = state.config.plannerModel || ''
   $('#cfgPlannerCount').value = state.config.plannerCount || 3
+  const plannerStrategy = $('#cfgPlannerStrategy')
+  if (state.config.plannerStrategies?.length) {
+    plannerStrategy.replaceChildren(...state.config.plannerStrategies.map(({ id, label }) => new Option(label, id)))
+  }
+  plannerStrategy.value = state.config.plannerStrategy || 'state'
   $('#cfgPlannerTemp').value = state.config.plannerTemperature ?? 1
   $('#cfgPlannerExtra').value = state.config.plannerExtra || ''
   renderWorldbook()
@@ -829,6 +838,7 @@ $('#btnSaveConfig').addEventListener('click', () => {
   plannerProvider: $('#cfgPlannerProvider').value.trim(),
   plannerModel: $('#cfgPlannerModel').value.trim(),
   plannerCount: Number($('#cfgPlannerCount').value) || 3,
+  plannerStrategy: $('#cfgPlannerStrategy').value,
   plannerTemperature: $('#cfgPlannerTemp').value,
   plannerExtra: $('#cfgPlannerExtra').value,
   plannerEntries: state.worldbookTouched || plannerEntries().length ? plannerEntries() : defaultEntries(),

@@ -6765,6 +6765,9 @@ textarea:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox
 .fork-viewer-stage > .fork-spinner.is-fill { color: var(--fork-viewer-ink); }
 .fork-viewer-error { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--fork-viewer-ink); font-size: var(--fork-fs-body); }
 .fork-viewer-tools { position: absolute; top: calc(var(--fork-safe-top, 0px) + 12px); right: 12px; display: flex; gap: 8px; }
+.fork-viewer-neighbor { position: absolute; display: block; overflow: hidden; padding: 0; border: 0; border-radius: 7px; background: var(--fork-viewer-control); opacity: .58; cursor: pointer; }
+.fork-viewer-neighbor img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fork-viewer-neighbor:is(:hover, :focus-visible) { opacity: 1; outline: 2px solid var(--fork-viewer-ink); outline-offset: 2px; }
 .fork-viewer-button { display: grid; place-items: center; width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--fork-viewer-control); color: var(--fork-viewer-ink); cursor: pointer; }
 .fork-viewer-button:hover:not(:disabled) { background: var(--fork-viewer-control-hover); }
 .fork-viewer-button:focus-visible { outline: 2px solid var(--fork-viewer-ink); outline-offset: 2px; }

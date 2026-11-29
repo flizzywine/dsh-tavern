@@ -1,18 +1,669 @@
     const IMAGE_POSITIONS = [['inline', '正文'], ['left', '左侧栏'], ['right', '右侧栏'], ['floating', '悬浮窗']]
     const IMAGE_FOLLOW_MODES = [['scroll', '随正文滚动'], ['pointer', '随光标位置'], ['off', '手动切换']]
     const DISPLAY_FIGURES = '.dsh-tavern-illustration:is([data-kind="dsh-tavern-image/image"],[data-kind="dsh-tavern-comfy/image"]),[data-dti-inline-picture]'
-    let imagePlacement = { position: 'inline', follow: 'scroll', width: 0 }
+    const INLINE_ALIGNMENTS = [['left', '靠左'], ['center', '居中'], ['right', '靠右'], ['custom', '自定']]
+    const INLINE_IMAGE_CSS = `
+:is(${DISPLAY_FIGURES}) { box-sizing: border-box; max-inline-size: 100%; margin: 14px 0 18px; }
+:is(${DISPLAY_FIGURES}) > .dsh-tavern-image-preview { display: block; width: fit-content; max-inline-size: 100%; margin-inline: auto; padding: 0; border: 0; border-radius: 10px; overflow: hidden; }
+:is(${DISPLAY_FIGURES}) > img, :is(${DISPLAY_FIGURES}) > .dsh-tavern-image-preview > img { display: block; max-inline-size: 100% !important; height: auto; margin-inline: auto !important; border-radius: 10px; background: transparent; }
+:is(${DISPLAY_FIGURES}) > figcaption { margin: 6px auto 2px; padding-inline: 6px; text-align: center; color: var(--dsw-alias-label-secondary, CanvasText); font-size: 12px; }
+:is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) { display: flex !important; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px; margin: 7px auto 2px; padding: 3px; }
+:is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button { min-inline-size: 0; min-block-size: 29px; padding: 3px clamp(5px, 1vw, 10px); border: 1px solid var(--dsw-alias-border-l2, #d5d5cb); border-radius: 7px; background: var(--dsw-alias-bg-layer-1, Canvas); color: var(--dsw-alias-label-primary, CanvasText); font: inherit; font-size: 11px; line-height: 1.25; white-space: nowrap; }
+:is(${DISPLAY_FIGURES}) > .dsh-tavern-image-actions > button[data-dsh-illustration-action=redraw] { color: light-dark(#285f5a, #a4d6cf); background: light-dark(#e1eeea, #263d39); border-color: transparent; }
+:is(${DISPLAY_FIGURES}):has(> .dsh-tavern-image-preview) > .dsh-tavern-image-actions > button:first-child { order: 2; color: light-dark(#a44739, #f0a79b); background: transparent; border-color: transparent; }
+:is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button:hover:not(:disabled) { border-color: currentColor; }
+:is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; }
+@media (pointer: coarse) { :is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button { min-block-size: 36px; } }
+[data-dti-layout-flow] { container: dti-layout-flow / inline-size; min-inline-size: 0; }
+[data-dti-inline-layout] { clear: both; }
+[data-dti-inline-layout] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
+[data-dti-inline-layout] > [data-dti-inline-picture] > .dti-inline-picture-frame { margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto) !important; }
+[data-dti-inline-layout=left] { --dti-inline-start: 0; }
+[data-dti-inline-layout=right] { --dti-inline-end: 0; }
+[data-dti-inline-layout=custom] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
+[data-dti-inline-layout=custom] > [data-dti-inline-picture] > .dti-inline-picture-frame {
+  position: relative; left: var(--dti-inline-offset); translate: calc(-1 * var(--dti-inline-offset)) 0; margin-inline: 0 !important;
+}
+[data-dti-inline-layout] > figcaption { text-align: var(--dti-inline-text, center); }
+[data-dti-inline-layout=left] { --dti-inline-text: left; }
+[data-dti-inline-layout=right] { --dti-inline-text: right; }
+[data-dti-inline-layout] .dti-inline-picture-frame { position: relative; width: fit-content; max-inline-size: 100%; }
+[data-dti-inline-layout] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img,
+[data-dti-inline-layout] > img { width: var(--dti-inline-width, auto) !important; max-width: min(100%, 660px); height: auto !important; }
+[data-dti-inline-layout][data-dti-width-active] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img,
+[data-dti-inline-layout][data-dti-width-active] > img { max-width: 100% !important; max-height: none !important; }
+[data-dti-inline-layout][data-dti-width-active] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame),
+[data-dti-inline-layout][data-dti-width-active] [data-dti-inline-picture] > .dti-inline-picture-frame { width: var(--dti-inline-width); max-inline-size: 100%; }
+[data-dti-inline-layout][data-dti-width-active] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; }
+[data-dti-agent-independent] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
+[data-dti-agent-independent] [data-dti-inline-picture] > .dti-inline-picture-frame { max-inline-size: min(100%, var(--dti-agent-limit, 780px)) !important; }
+[data-dti-agent-independent=portrait] { --dti-agent-limit: 490px; }
+[data-dti-hide-caption] > figcaption { display: none !important; }
+[data-dti-hide-actions]:not([data-running], :has(.dsh-tavern-plugin-media-pending)):has(img[src]) :is(.dsh-tavern-image-actions, .dti-inline-actions) { display: none !important; }
+[data-dti-hide-caption][data-dti-hide-actions] { gap: 0 !important; margin-block: 4px !important; }
+[data-dti-hide-caption][data-dti-hide-actions] [data-dti-inline-picture],
+[data-dti-hide-caption][data-dti-hide-actions] img { margin-block: 0 !important; }
+[data-dti-compact-prose], [data-dti-compact-prose] > :first-child { margin-block-start: 0 !important; }
+@container dti-layout-flow (min-width: 500px) {
+  [data-dti-inline-wrap=side] { display: block !important; width: min(var(--dti-side-width, var(--dti-inline-width, 42%)), 100% - 13rem, 64%); clear: both; margin-block: 4px 8px !important; }
+  [data-dti-inline-wrap=side][data-dti-inline-layout=left] { float: left; margin-inline: 0 14px !important; }
+  [data-dti-inline-wrap=side][data-dti-inline-layout=right] { float: right; margin-inline: 14px 0 !important; }
+  [data-dti-inline-wrap=side][data-dti-custom-side=left] { float: left; margin-inline: var(--dti-custom-inset) 14px !important; }
+  [data-dti-inline-wrap=side][data-dti-custom-side=right] { float: right; margin-inline: 14px var(--dti-custom-inset) !important; }
+  [data-dti-inline-wrap=side][data-dti-custom-side] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview),
+  [data-dti-inline-wrap=side][data-dti-custom-side] > img { left: auto; translate: none; }
+  [data-dti-inline-wrap=side] > :is(.dsh-tavern-image-preview, img), [data-dti-inline-wrap=side] .dti-inline-picture-frame { width: 100% !important; }
+  [data-dti-inline-wrap=side] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; max-height: none !important; }
+  [data-dti-wrap-prose=side] [data-dti-side-resume] { clear: both; }
+  [data-dti-wrap-prose][data-dti-text-scaled] { font-size: calc(var(--dsh-content-font-size, var(--fork-reading-size, 1rem)) * var(--dti-text-scale)) !important; }
+}
+@container dti-layout-flow (min-width: 650px) {
+  [data-dti-inline-wrap=both][data-dti-inline-layout] { position: relative; z-index: 1; pointer-events: none; margin-block: 4px calc(-1 * var(--dti-center-overlap, 0px)) !important; }
+  [data-dti-inline-wrap=both] > * { pointer-events: auto; }
+  [data-dti-inline-wrap=both] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) { width: var(--dti-center-width); }
+  [data-dti-inline-wrap=both] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; }
+  [data-dti-inline-wrap=both] > :is(figcaption, .dsh-tavern-image-actions, .dti-inline-actions),
+  [data-dti-inline-wrap=both] [data-dti-inline-picture] > .dti-inline-actions { max-inline-size: var(--dti-center-width); }
+  [data-dti-wrap-prose=both] { display: block !important; columns: 2; column-gap: calc(var(--dti-center-width, 0px) + 28px); min-block-size: var(--dti-center-overlap, 0px); margin-block-start: 0 !important; }
+  [data-dti-wrap-prose=both] :is([data-dti-center-resume], [data-dti-center-resume] ~ *, :has([data-dti-center-resume]) ~ *) { column-span: all; }
+  [data-dti-wrap-prose=both] [data-dti-center-resume] { padding-block-start: var(--dti-resume-padding, 0px); }
+}
+[data-dti-layout-flow]:has(> [data-dti-inline-wrap], > [data-dsh-script-media] [data-dti-inline-wrap]) { display: flow-root; }
+[data-dti-layout-flow]:has(> [data-dsh-script-media] [data-dti-inline-wrap]) > [data-dsh-script-media]:has([data-dti-inline-wrap]),
+[data-dti-layout-flow]:has(> [data-dsh-script-media] [data-dti-inline-wrap]) > [data-dsh-script-media]:has([data-dti-inline-wrap]) > div { display: contents; }
+[data-dti-layout-flow] > [data-dti-wrap-prose] { display: block; }
+[data-dti-layout-flow] > [data-dti-wrap-prose] > * { content-visibility: visible !important; }
+[data-dti-layout-flow] > .fork-bubbles[data-dti-wrap-prose] > * + * { margin-block-start: .65em; }
+[data-dti-inline-editing] { cursor: pointer; }
+[data-dti-inline-editing] > :is(img, .dsh-tavern-image-preview) { cursor: pointer; }
+[data-dti-inline-selected] { position: relative; }
+[data-dti-inline-selected] > :is(img, .dsh-tavern-image-preview),
+[data-dti-inline-selected] .dti-inline-picture-frame { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; border-radius: 8px; }
+.dti-inline-layout-controls { position: fixed; z-index: 40; inset-inline: 12px; inset-block-end: max(16px, env(safe-area-inset-bottom, 0px)); margin-inline: auto;
+  display: grid; gap: 8px; box-sizing: border-box; width: min(calc(100% - 24px), 520px); padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2, ButtonBorder); box-shadow: 0 8px 28px rgb(0 0 0 / .14);
+  background: var(--dsw-alias-bg-layer-1, Canvas); color: var(--dsw-alias-label-primary, CanvasText); font-size: 13px; }
+.dti-inline-adjustments, .dti-inline-alignment { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.dti-inline-adjustments > .dti-inline-reset { margin-inline-start: auto; }
+.dti-inline-layout-controls button, button.dti-inline-resize { min-height: 30px; padding: 3px 8px; border: 1px solid var(--dsw-alias-border-l2, ButtonBorder); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.dti-inline-layout-controls button[aria-pressed=true] { background: var(--dsw-alias-interactive-bg-hover, ButtonFace); border-color: var(--dsw-alias-brand-primary, Highlight); }
+.dti-inline-layout-controls .dti-inline-done { background: var(--dsw-alias-brand-primary, Highlight); color: var(--dsw-alias-brand-text, HighlightText); border-color: transparent; }
+.dti-inline-width { display: grid; grid-template-columns: auto minmax(36px, 1fr) 6ch; align-items: center; gap: 10px; }
+.dti-inline-width input[type=range] { display: block; inline-size: 100%; min-block-size: 28px; margin: 0; padding: 0; cursor: ew-resize; accent-color: var(--dsw-alias-brand-primary, Highlight); }
+.dti-inline-width > span:last-child { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dti-inline-text-size { display: inline-flex; gap: 4px; align-items: center; }
+.dti-inline-text-size input { width: 4em; min-height: 30px; font: inherit; font-variant-numeric: tabular-nums; }
+.dti-inline-layout-controls > [role=status]:not([data-error]) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+button.dti-inline-resize {
+  position: absolute; left: var(--dti-inline-handle-x, 50%); top: var(--dti-inline-handle-y, 10px);
+  z-index: 1; min-width: 34px; cursor: ew-resize; touch-action: none; user-select: none; background: var(--dsw-specific-input-major, Canvas);
+}
+.dti-inline-layout-controls :is(button, input):focus-visible, button.dti-inline-resize:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .dti-inline-layout-controls :is(button, input), button.dti-inline-resize { min-height: 44px; }
+  button.dti-inline-resize { min-width: 44px; }
+}
+`
+    let imagePlacement = { position: 'inline', follow: 'scroll', width: 0, layout: 'manual', wrap: false, align: 'center', offset: 50, textScale: 100, caption: true, actions: true }
     const placementListeners = new Set()
+    let openInlineLayout = null
+
+    function inlinePictureRoots() {
+      return Array.from(document.querySelectorAll(DISPLAY_FIGURES)).filter(element =>
+        !element.parentElement?.closest(DISPLAY_FIGURES) && element.querySelector('img[src]'))
+    }
+
+    function storyConversationTab() {
+      return Array.from(document.querySelectorAll('[data-conversation-tabs] button[role=tab]'))
+        .find(tab => tab.getClientRects().length && (tab.dataset.tavernViewTab === 'chat' || tab.textContent.trim() === '对话'))
+    }
+
+    function hasInlineLayoutPicture() {
+      const chat = storyConversationTab()
+      return inlinePictureRoots().length > 0 || Boolean(chat && chat.getAttribute('aria-selected') !== 'true')
+    }
+
+    function startInlineLayoutEdit(button) {
+      const dialog = button?.closest('dialog, [role=dialog]')
+      const dismiss = dialog?.querySelector('button[aria-label="关闭设置"], button[aria-label="关闭"], button[title="关闭设置"], button[title="关闭"], button[aria-label="Close"]')
+      if (dismiss) dismiss.click()
+      else if (dialog?.tagName === 'DIALOG' && dialog.open) dialog.close()
+      const until = Date.now() + 2000
+      function openWhenReady() {
+        if (openInlineLayout?.()) return
+        if (Date.now() < until) setTimeout(openWhenReady, 50)
+        else if (typeof showToast === 'function') showToast('这段正文还没有可以调整的配图', 'fail')
+      }
+      requestAnimationFrame(() => {
+        const chat = storyConversationTab()
+        if (chat && chat.getAttribute('aria-selected') !== 'true') chat.click()
+        requestAnimationFrame(openWhenReady)
+      })
+    }
+
+    function publishInlineConfig(config) {
+      if (!config) return
+      applyImageWidth(config.imageDisplayWidth)
+      applyImagePlacement(config)
+      window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: config }))
+    }
+
+    function paintInlineLayout(item, settings, adjustment = null) {
+      const agent = settings.layout === 'agent'
+      const planned = agent ? normalizePlannedImageLayout({
+        align: item.dataset.dtiPlanAlign, width: Number(item.dataset.dtiPlanWidth),
+        ...(item.dataset.dtiPlanWrap && { wrap: item.dataset.dtiPlanWrap }),
+      }) : null
+      const align = agent ? planned?.align || 'center' : adjustment?.align || settings.align
+      const width = agent ? (planned ? planned.width + '%' : '48%') : adjustment?.width ?? settings.width
+      const wrap = agent ? planned?.wrap ?? (planned ? (align !== 'center' ? 'side' : 'none') : 'auto')
+        : settings.wrap ? (align === 'center' ? 'both' : 'side') : 'none'
+      const offset = align === 'custom' ? adjustment?.offset ?? settings.offset : null
+      item.dataset.dtiInlineLayout = align
+      if (offset !== null) item.style.setProperty('--dti-inline-offset', offset + '%')
+      else item.style.removeProperty('--dti-inline-offset')
+      item.toggleAttribute('data-dti-hide-caption', !settings.caption)
+      item.toggleAttribute('data-dti-hide-actions', !settings.actions)
+      item.toggleAttribute('data-dti-width-active', Boolean(width))
+      if (width) item.style.setProperty('--dti-inline-width', typeof width === 'number' ? width + 'px' : width)
+      else item.style.removeProperty('--dti-inline-width')
+      return { width, wrap, agent, offset, textScale: agent ? 100 : adjustment?.textScale ?? settings.textScale }
+    }
+
+    function inlineLayoutSlot(item) {
+      return item.closest('[data-dsh-script-media]') || item
+    }
+
+    function followingPictureProse(slot) {
+      const prose = slot.nextElementSibling
+      if (!prose?.matches('.fork-bubbles, .dsh-tavern-colored-markdown, .markdown, p, [data-dti-prose]')) return null
+      if (prose.querySelector('figure, img, h1, h2, h3, h4, pre, table, ol, ul, iframe')) return null
+      return prose.textContent.trim() ? prose : null
+    }
+
+    function isInlinePictureSlot(slot) {
+      return slot?.matches(DISPLAY_FIGURES) || (slot?.matches('[data-dsh-script-media]') && slot.querySelector(DISPLAY_FIGURES))
+    }
+
+    function agentSideWrapProse(item, prose, slot, width, settings, requestedWrap) {
+      if (isInlinePictureSlot(slot.previousElementSibling)) return null
+      const paragraphs = [...prose.querySelectorAll('p')]
+      if (!paragraphs.length) paragraphs.push(prose)
+      const first = paragraphs[0]
+      const texts = paragraphs.map(node => node.textContent.trim())
+      const isShort = (text, cjkMinimum, latinMinimum) => text.length <
+        (/[\u3400-\u9fff]/u.test(text) ? cjkMinimum : latinMinimum)
+      const isDialogue = (node, text) => node.closest('blockquote') || /^[「『“\u0022]/u.test(text)
+      const leadDialogue = isDialogue(first, texts[0])
+      if (leadDialogue) {
+        const narration = paragraphs[1]
+        if (!narration || isDialogue(narration, texts[1]) || isShort(texts[1], 45, 85)) return null
+      } else if (isShort(texts[0], 23, 43)) return null
+
+      // A question can flow into its narration, while a new short beat resumes at full width.
+      const resume = paragraphs.find((node, index) => index > 0 &&
+        (isShort(texts[index], 30, 59) || isDialogue(node, texts[index]))) ??
+        (paragraphs.length > 1 && isInlinePictureSlot(prose.nextElementSibling) ? paragraphs.at(-1) : null)
+      const { fontSize, lineHeight } = getComputedStyle(first)
+      const em = parseFloat(fontSize) || 16
+      const line = parseFloat(lineHeight) || em * 1.6
+      const advances = texts.slice(0, resume ? paragraphs.indexOf(resume) : texts.length).map(text => {
+        const cjk = text.match(/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/gu)?.length ?? 0
+        return em * (cjk + (text.length - cjk) * .54)
+      })
+      // Size the image against a stable reading column. The real column still
+      // sets the maximum and can fall back to stacked layout when it is too narrow.
+      const referenceWidth = 600
+      const image = item.querySelector('img[src]')
+      const aspect = image.naturalWidth ? image.naturalHeight / image.naturalWidth : 1
+      const readableWidth = 220
+      const preferred = Math.min(Math.max(readableWidth, referenceWidth * Math.min(parseFloat(width) / 100, .39)), inlineWrapWidth(item, 'side'))
+      const minWidth = Math.min(preferred, aspect > 1.18 ? 184 : readableWidth)
+      const chrome = (settings.caption && item.querySelector('figcaption') ? 24 : 0) +
+        (settings.actions && item.querySelector('.dsh-tavern-image-actions, .dti-inline-actions') ? 36 : 0)
+      const minimumCoverage = requestedWrap === 'side' ? .51 : .58
+      let fallback = null
+      // Favor a smaller picture if it fills the margin with more of the same passage.
+      for (const candidate of [preferred, preferred * .94, preferred * .86, preferred * .76, minWidth]) {
+        if (candidate < minWidth) continue
+        const column = referenceWidth - candidate - 14
+        const lines = advances.reduce((sum, advance) => sum + Math.ceil(advance / column), 0)
+        const proseHeight = (lines + Math.max(0, advances.length - 1) * .5) * line
+        const coverage = proseHeight / (candidate * aspect + chrome)
+        if (lines < 3 || coverage < minimumCoverage) continue
+        const fit = { resume, beforeResume: resume ? paragraphs[paragraphs.indexOf(resume) - 1] : null, line, width: candidate }
+        if (coverage >= .73) return fit
+        fallback ??= fit
+      }
+      return fallback
+    }
+
+    function agentIndependentWidth(item, width, requestedWrap) {
+      const image = item.querySelector('img[src]')
+      const portrait = image?.naturalWidth && image.naturalHeight / image.naturalWidth > 1.18
+      const wasSide = requestedWrap === 'auto' || requestedWrap === 'side'
+      if (wasSide && (inlineLayoutSlot(item).parentElement?.clientWidth ?? 500) < 500) {
+        return Math.max(54, Math.min(68, parseFloat(width))) + '%'
+      }
+      const limit = wasSide ? 48 : portrait ? 67 : 100
+      return Math.min(parseFloat(width), limit) + '%'
+    }
+
+    function markSideResume(prose, resume) {
+      const previous = prose.querySelector('[data-dti-side-resume]')
+      if (previous === resume) return
+      previous?.removeAttribute('data-dti-side-resume')
+      resume?.setAttribute('data-dti-side-resume', '')
+    }
+
+    function inlineWrapWidth(item, mode) {
+      const available = inlineLayoutSlot(item).parentElement?.clientWidth || IMAGE_WIDTH_LIMIT.max
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      if (mode === 'both') return Math.floor(Math.min(available * .44, available - 22 * rem - 28))
+      if (mode === 'side' && available >= 500) return Math.floor(Math.min(available * .64, available - 13 * rem))
+      return available
+    }
+
+    function setCustomWrap(item, available, width, offset) {
+      if (offset === null || !available) {
+        delete item.dataset.dtiCustomSide
+        item.style.removeProperty('--dti-custom-inset')
+        return
+      }
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      const pictureWidth = Math.min(width || available * .42, inlineWrapWidth(item, 'side'))
+      const free = available - pictureWidth
+      const desired = free * Math.min(offset, 100 - offset) / 100
+      item.dataset.dtiCustomSide = offset < 50 ? 'left' : 'right'
+      item.style.setProperty('--dti-custom-inset', Math.min(desired, Math.max(0, free - 13 * rem - 14)) + 'px')
+    }
+
+    function clearCenteredResume(prose) {
+      const resume = prose.querySelector('[data-dti-center-resume]')
+      if (!resume) return
+      delete resume.dataset.dtiCenterResume
+      resume.style.removeProperty('--dti-resume-padding')
+    }
+
+    function fitCenteredProse(prose, pictureBox) {
+      clearCenteredResume(prose)
+      const proseBox = prose.getBoundingClientRect()
+      const columnLimit = pictureBox.bottom - proseBox.top + 28
+      if (proseBox.height <= columnLimit) return true
+      const paragraphs = Array.from(prose.querySelectorAll('p')).filter(node => !node.closest('blockquote'))
+      let first = 1, last = paragraphs.length - 1, resume = null
+      while (first <= last) {
+        const mid = (first + last) >> 1
+        const paragraph = paragraphs[mid]
+        paragraph.dataset.dtiCenterResume = ''
+        const box = paragraph.getBoundingClientRect()
+        delete paragraph.dataset.dtiCenterResume
+        // Inspect only paragraph boundaries so the original selection, order and markup stay intact.
+        if (box.width < proseBox.width * .9) return false
+        if (box.top - proseBox.top <= columnLimit) { resume = paragraph; first = mid + 1 }
+        else last = mid - 1
+      }
+      if (!resume) return false
+      resume.dataset.dtiCenterResume = ''
+      const padding = Math.max(0, Math.ceil(pictureBox.bottom + 6 - resume.getBoundingClientRect().top))
+      if (padding) resume.style.setProperty('--dti-resume-padding', padding + 'px')
+      return true
+    }
 
     function applyImagePlacement(config) {
+      const layout = config.imageDisplayLayout === 'agent' ? 'agent' : 'manual'
       const next = {
-        position: IMAGE_POSITIONS.some(([key]) => key === config.imageDisplayPosition) ? config.imageDisplayPosition : 'inline',
+        position: layout !== 'agent' && IMAGE_POSITIONS.some(([key]) => key === config.imageDisplayPosition) ? config.imageDisplayPosition : 'inline',
         follow: IMAGE_FOLLOW_MODES.some(([key]) => key === config.imageDisplayFollow) ? config.imageDisplayFollow : 'scroll',
         width: normalizeImageWidth(config.imageDisplayWidth),
+        layout,
+        wrap: config.imageDisplayWrap === true,
+        align: INLINE_ALIGNMENTS.some(([key]) => key === config.imageDisplayAlign) ? config.imageDisplayAlign : 'center',
+        offset: normalizeInlineImageOffset(config.imageDisplayOffset),
+        textScale: normalizeWrapTextScale(config.imageDisplayTextScale),
+        caption: config.imageDisplayCaption !== false,
+        actions: config.imageDisplayActions !== false,
       }
-      if (next.position === imagePlacement.position && next.follow === imagePlacement.follow && next.width === imagePlacement.width) return
+      if (Object.keys(next).every(key => next[key] === imagePlacement[key])) return
       imagePlacement = next
       for (const listener of placementListeners) listener(next)
+    }
+
+    function InlineImageLayout({ settings }) {
+      const [figure, setFigure] = React.useState(null)
+      const [draft, setDraft] = React.useState(null)
+      const [note, setNote] = React.useState('')
+      const [saving, setSaving] = React.useState(false)
+      const drag = React.useRef(null)
+      const sliderEdit = React.useRef(null)
+      const widthSlider = React.useRef(null)
+      const handle = React.useRef(null)
+      const [widthMetrics, setWidthMetrics] = React.useState(null)
+      const frame = React.useRef(0)
+      const syncRef = React.useRef(null)
+      const draftRef = React.useRef(draft)
+      draftRef.current = draft
+      let createPortal
+      try { createPortal = require('react-dom').createPortal } catch { return null }
+      const active = settings.position === 'inline' && settings.layout === 'manual' && figure
+      React.useLayoutEffect(() => {
+        openInlineLayout = () => {
+          const pictures = inlinePictureRoots().filter(item => item.getClientRects().length)
+          const center = window.innerHeight * .53
+          const visible = pictures.filter(item => {
+            const rect = item.getBoundingClientRect()
+            return rect.width && rect.height && rect.bottom > 0 && rect.top < window.innerHeight
+          })
+          const candidates = visible.length ? visible : pictures
+          const distance = item => {
+            const rect = item.getBoundingClientRect()
+            return Math.abs(rect.top + rect.height / 2 - center)
+          }
+          const selected = candidates.reduce((best, item) => !best || distance(item) < distance(best) ? item : best, null)
+          if (!selected) return false
+          setFigure(selected)
+          setNote('')
+          requestAnimationFrame(() => {
+            selected.scrollIntoView({ block: 'center', inline: 'nearest' })
+            widthSlider.current?.focus({ preventScroll: true })
+          })
+          return true
+        }
+        return () => { openInlineLayout = null }
+      }, [])
+
+      React.useLayoutEffect(() => {
+        if (settings.position !== 'inline') return
+        let scheduled = 0
+        let previous = new Set()
+        let contexts = new Set()
+        let markedProse = new Set()
+        let observed = new Set()
+        const centerFits = new WeakMap()
+        const sync = () => {
+          scheduled = 0
+          const next = new Set(inlinePictureRoots())
+          const nextContexts = new Set()
+          const nextProse = new Set()
+          const nextObserved = new Set()
+          for (const item of next) {
+            const selected = active === item
+            const { width, wrap, agent, offset, textScale } = paintInlineLayout(item, settings, selected ? draftRef.current : null)
+            item.toggleAttribute('data-dti-inline-editing', Boolean(active))
+            item.toggleAttribute('data-dti-inline-selected', selected)
+            const slot = inlineLayoutSlot(item)
+            const container = slot.parentElement
+            const prose = followingPictureProse(slot)
+            let effectiveWrap = wrap === 'auto' ? 'side' : wrap
+            if (container && wrap !== 'none') nextObserved.add(container)
+            if (!container || !prose) effectiveWrap = 'none'
+            const sideProse = agent && effectiveWrap === 'side' && container.clientWidth >= 500
+              ? agentSideWrapProse(item, prose, slot, width, settings, wrap) : null
+            if (effectiveWrap === 'side' && (container.clientWidth < 500 || (agent && !sideProse))) effectiveWrap = 'none'
+            if (effectiveWrap === 'both') {
+              const text = prose.textContent.trim()
+              if (container.clientWidth < 650 || inlineWrapWidth(item, 'both') < 160 || text.length < (/[\u3400-\u9fff]/u.test(text) ? 72 : 128))
+                effectiveWrap = 'none'
+            }
+            if (sideProse) {
+              const room = Math.max(0, container.clientWidth - 573)
+              const growBy = Math.min(sideProse.width * .18, room * .1)
+              item.style.setProperty('--dti-side-width', Math.round(sideProse.width + growBy) + 'px')
+            } else item.style.removeProperty('--dti-side-width')
+            item.removeAttribute('data-dti-agent-independent')
+            setCustomWrap(item, effectiveWrap === 'side' ? container.clientWidth : 0, width, offset)
+            if (effectiveWrap === 'none') {
+              if (agent) {
+                item.dataset.dtiInlineLayout = 'center'
+                item.style.setProperty('--dti-inline-width', agentIndependentWidth(item, width, wrap))
+                const photo = item.querySelector('img[src]')
+                item.dataset.dtiAgentIndependent = photo.naturalHeight > photo.naturalWidth * 1.18 ? 'portrait' : ''
+              }
+              delete item.dataset.dtiInlineWrap
+              item.style.removeProperty('--dti-center-width')
+              item.style.removeProperty('--dti-center-overlap')
+              if (prose && markedProse.has(prose)) clearProse(prose)
+              if (prose && !settings.caption && !settings.actions) {
+                prose.dataset.dtiCompactProse = ''
+                nextProse.add(prose)
+              }
+              continue
+            }
+            if (effectiveWrap === 'side' && item.dataset.dtiInlineLayout === 'center') item.dataset.dtiInlineLayout = 'right'
+            item.dataset.dtiInlineWrap = effectiveWrap
+            container.dataset.dtiLayoutFlow = ''
+            prose.dataset.dtiWrapProse = effectiveWrap
+            const mayResume = effectiveWrap === 'side' && sideProse?.beforeResume
+              && item.getBoundingClientRect().bottom - sideProse.beforeResume.getBoundingClientRect().bottom <= sideProse.line * 2.5
+            markSideResume(prose, mayResume ? sideProse.resume : null)
+            prose.toggleAttribute('data-dti-compact-prose', !settings.caption && !settings.actions)
+            prose.toggleAttribute('data-dti-text-scaled', textScale !== 100)
+            if (textScale === 100) prose.style.removeProperty('--dti-text-scale')
+            else prose.style.setProperty('--dti-text-scale', textScale / 100)
+            nextContexts.add(container)
+            nextProse.add(prose)
+            if (effectiveWrap === 'both') {
+              const requested = typeof width === 'string' ? container.clientWidth * parseFloat(width) / 100 : width || container.clientWidth * .38
+              const centerWidth = Math.min(requested, inlineWrapWidth(item, 'both')) + 'px'
+              item.style.setProperty('--dti-center-width', centerWidth)
+              prose.style.setProperty('--dti-center-width', centerWidth)
+              const overlap = Math.ceil(item.getBoundingClientRect().height) + 'px'
+              item.style.setProperty('--dti-center-overlap', overlap)
+              prose.style.setProperty('--dti-center-overlap', overlap)
+              const fitKey = [container.clientWidth, centerWidth, overlap, textScale, prose.textContent.length].join(':')
+              let fit = centerFits.get(prose)
+              if (fit?.key !== fitKey || fit.resume && (!prose.contains(fit.resume) || !fit.resume.hasAttribute('data-dti-center-resume'))) {
+                const okay = fitCenteredProse(prose, item.getBoundingClientRect())
+                fit = { key: fitKey, okay, resume: prose.querySelector('[data-dti-center-resume]') }
+                centerFits.set(prose, fit)
+              }
+              if (!fit.okay) {
+                delete item.dataset.dtiInlineWrap
+                clearProse(prose)
+                prose.toggleAttribute('data-dti-compact-prose', !settings.caption && !settings.actions)
+              }
+              nextObserved.add(item)
+            }
+          }
+          for (const item of previous) if (!next.has(item)) clear(item)
+          for (const el of contexts) if (!nextContexts.has(el)) delete el.dataset.dtiLayoutFlow
+          for (const el of markedProse) if (!nextProse.has(el)) clearProse(el)
+          for (const el of observed) if (!nextObserved.has(el)) resize.unobserve(el)
+          for (const el of nextObserved) if (!observed.has(el)) resize.observe(el)
+          previous = next
+          contexts = nextContexts
+          markedProse = nextProse
+          observed = nextObserved
+          if (active && !next.has(active)) setFigure(null)
+        }
+        function clear(item) {
+          for (const attr of ['dtiInlineLayout', 'dtiInlineWrap', 'dtiInlineEditing', 'dtiInlineSelected', 'dtiWidthActive', 'dtiHideCaption', 'dtiHideActions', 'dtiCustomSide', 'dtiAgentIndependent']) delete item.dataset[attr]
+          for (const name of ['--dti-inline-width', '--dti-inline-offset', '--dti-side-width', '--dti-center-width', '--dti-center-overlap', '--dti-custom-inset']) item.style.removeProperty(name)
+        }
+        function clearProse(prose) {
+          clearCenteredResume(prose)
+          markSideResume(prose, null)
+          delete prose.dataset.dtiWrapProse
+          delete prose.dataset.dtiCompactProse
+          delete prose.dataset.dtiTextScaled
+          for (const name of ['--dti-text-scale', '--dti-center-width', '--dti-center-overlap']) prose.style.removeProperty(name)
+        }
+        const resize = new ResizeObserver(() => { if (!scheduled) scheduled = requestAnimationFrame(sync) })
+        const loaded = event => {
+          if (!scheduled && event.target.matches?.('img') && event.target.closest(DISPLAY_FIGURES)) scheduled = requestAnimationFrame(sync)
+        }
+        const observer = new MutationObserver(changes => {
+          if (scheduled || !changes.some(change => change.target.closest?.(DISPLAY_FIGURES) ||
+            [...change.addedNodes, ...change.removedNodes].some(node => node.nodeType === 1 &&
+              (node.matches(DISPLAY_FIGURES) || node.querySelector(DISPLAY_FIGURES))))) return
+          scheduled = requestAnimationFrame(sync)
+        })
+        syncRef.current = () => { cancelAnimationFrame(scheduled); sync() }
+        sync()
+        document.body.addEventListener('load', loaded, true)
+        observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'data-dti-plan-align', 'data-dti-plan-width', 'data-dti-plan-wrap'] })
+        return () => {
+          cancelAnimationFrame(scheduled); observer.disconnect(); resize.disconnect(); syncRef.current = null
+          document.body.removeEventListener('load', loaded, true)
+          for (const item of previous) clear(item)
+          for (const el of contexts) delete el.dataset.dtiLayoutFlow
+          for (const el of markedProse) clearProse(el)
+        }
+      }, [settings, active])
+      React.useLayoutEffect(() => { if (active) syncRef.current?.() }, [active, draft])
+      React.useLayoutEffect(() => {
+        if (!active) return
+        const image = active.querySelector('img')
+        const grip = handle.current
+        if (!image || !grip) return
+        const positionHandle = () => {
+          const outer = active.getBoundingClientRect()
+          const picture = image.getBoundingClientRect()
+          grip.style.setProperty('--dti-inline-handle-x', Math.max(2, (settings.align === 'right' ? picture.left : picture.right - grip.offsetWidth) - outer.left) + 'px')
+          grip.style.setProperty('--dti-inline-handle-y', Math.max(2, picture.bottom - outer.top - grip.offsetHeight) + 'px')
+          const value = Math.round(picture.width)
+          const max = Math.max(IMAGE_WIDTH_LIMIT.min, Math.min(IMAGE_WIDTH_LIMIT.max, inlineWrapWidth(active, active.dataset.dtiInlineWrap)))
+          setWidthMetrics(previous => previous?.item === active && previous.value === value && previous.max === max ? previous : { item: active, value, max })
+        }
+        const ro = new ResizeObserver(positionHandle)
+        ro.observe(active)
+        ro.observe(image)
+        positionHandle()
+        return () => ro.disconnect()
+      }, [active, settings.align, settings.offset, draft?.offset])
+
+      React.useEffect(() => {
+        if (!active) return
+        const select = event => {
+          if (event.target.closest?.('.dti-inline-layout-controls')) return
+          const item = event.target.closest?.('[data-dti-inline-layout]')
+          if (!item || !event.target.closest?.('img, .dsh-tavern-image-preview')) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (!saving && item !== active) { setFigure(item); setNote('') }
+        }
+        const escape = event => {
+          if (event.key !== 'Escape' || document.querySelector('dialog:modal')) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (drag.current || sliderEdit.current) { drag.current = null; sliderEdit.current = null; cancelAnimationFrame(frame.current); setDraft(null) }
+          else { setFigure(null); setDraft(null) }
+        }
+        document.addEventListener('click', select, true)
+        document.addEventListener('keydown', escape, true)
+        return () => {
+          document.removeEventListener('click', select, true)
+          document.removeEventListener('keydown', escape, true)
+          cancelAnimationFrame(frame.current)
+        }
+      }, [active, saving])
+
+      async function saveInline(next) {
+        if (saving) return
+        setDraft(next)
+        setSaving(true)
+        setNote('')
+        try {
+          const payload = {}
+          if (next.width !== undefined) payload.imageDisplayWidth = next.width
+          if (next.align) payload.imageDisplayAlign = next.align
+          if (next.offset !== undefined) payload.imageDisplayOffset = next.offset
+          if (next.textScale !== undefined) payload.imageDisplayTextScale = next.textScale
+          const response = await jsonFetch(BASE + '/config', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ config: payload }) })
+          publishInlineConfig(response.state?.config)
+          setNote('图片显示默认设置已保存')
+        } catch (error) { setNote('保存失败：' + error.message) }
+        finally { setDraft(null); setSaving(false) }
+      }
+
+      if (!active || !createPortal) return null
+      const actualWidth = () => Math.round(active.querySelector('img')?.getBoundingClientRect().width || settings.width || IMAGE_WIDTH_LIMIT.fallback)
+      const limitWidth = value => normalizeImageWidth(Math.min(value, inlineWrapWidth(active, active.dataset.dtiInlineWrap)))
+      const startResize = event => {
+        if (event.button !== 0 || event.isPrimary === false || saving) return
+        event.preventDefault()
+        event.currentTarget.focus({ preventScroll: true })
+        const width = actualWidth()
+        drag.current = { x: event.clientX, width, next: width, id: event.pointerId }
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }
+      const moveResize = event => {
+        const current = drag.current
+        if (current?.id !== event.pointerId) return
+        current.next = limitWidth(current.width + (event.clientX - current.x) * (settings.align === 'right' ? -1 : settings.align === 'center' ? 2 : 1))
+        cancelAnimationFrame(frame.current)
+        frame.current = requestAnimationFrame(() => setDraft({ width: current.next }))
+      }
+      const finishResize = (event, save) => {
+        const current = drag.current
+        if (current?.id !== event.pointerId) return
+        cancelAnimationFrame(frame.current)
+        drag.current = null
+        if (save && current.next !== current.width) void saveInline({ width: current.next })
+        else setDraft(null)
+      }
+      const keyResize = event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || saving || drag.current) return
+        event.preventDefault()
+        const delta = event.shiftKey ? 40 : 12
+        const next = event.key === 'Home' ? IMAGE_WIDTH_LIMIT.min : event.key === 'End' ? IMAGE_WIDTH_LIMIT.max
+          : actualWidth() + (event.key === 'ArrowRight' ? delta : -delta)
+        void saveInline({ width: limitWidth(next) })
+      }
+      function finishSlider(key, commit = true) {
+        const edit = sliderEdit.current
+        if (edit?.key !== key) return
+        sliderEdit.current = null
+        if (commit && edit.value !== edit.start) void saveInline({ [key]: edit.value })
+        else setDraft(null)
+      }
+      function inlineSlider({ key, label, unit, min, max, saved, ref }) {
+        const value = Math.min(max, Math.max(min, draft?.[key] ?? saved))
+        const display = value + unit
+        return h('label', { className: 'dti-inline-width' }, h('span', null, label),
+          h('input', { ref, type: 'range', min, max, value, 'aria-label': label, 'aria-valuetext': display, disabled: saving,
+            onChange: event => {
+              const next = event.target.valueAsNumber
+              if (sliderEdit.current?.key !== key) sliderEdit.current = { key, start: saved }
+              sliderEdit.current.value = next
+              setNote('')
+              setDraft({ [key]: next })
+            },
+            onPointerUp: () => finishSlider(key),
+            onPointerCancel: () => finishSlider(key, false),
+            onBlur: () => finishSlider(key),
+            onKeyUp: event => {
+              if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter'].includes(event.key)) finishSlider(key)
+            } }),
+          h('span', { 'aria-hidden': true }, display))
+      }
+      const widthMax = widthMetrics?.item === active ? widthMetrics.max : IMAGE_WIDTH_LIMIT.max
+      const widthValue = widthMetrics?.item === active && widthMetrics.value ? widthMetrics.value : actualWidth()
+      const alignment = draft?.align || settings.align
+      return h(React.Fragment, null,
+        createPortal(h('button', { type: 'button', ref: handle, className: 'dti-inline-resize', 'aria-label': '拖动调整图片大小，可用方向键',
+          disabled: saving, onPointerDown: startResize, onPointerMove: moveResize, onPointerUp: event => finishResize(event, true),
+          onPointerCancel: event => finishResize(event, false), onLostPointerCapture: event => finishResize(event, false), onKeyDown: keyResize }, '↔'), active),
+        createPortal(h('div', { className: 'dti-inline-layout-controls', role: 'group', 'aria-label': '正文图片显示编辑' },
+          inlineSlider({ key: 'width', label: '显示宽度', unit: ' px', min: IMAGE_WIDTH_LIMIT.min, max: widthMax, saved: widthValue, ref: widthSlider }),
+          alignment === 'custom' ? inlineSlider({ key: 'offset', label: '水平位置', unit: '%', min: 0, max: 100, saved: settings.offset }) : null,
+          h('div', { className: 'dti-inline-adjustments' },
+            h('div', { className: 'dti-inline-alignment', role: 'group', 'aria-label': '位置' },
+              INLINE_ALIGNMENTS.map(([key, label]) => h('button', { key, type: 'button', 'aria-pressed': alignment === key,
+                disabled: saving, onClick: () => void saveInline({ align: key }) }, label))),
+            settings.wrap ? h('label', { className: 'dti-inline-text-size' }, '文字大小',
+              h('input', { key: settings.textScale, type: 'number', min: 80, max: 130, defaultValue: settings.textScale,
+                onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur() },
+                onBlur: event => {
+                  const next = normalizeWrapTextScale(event.target.value)
+                  event.target.value = next
+                  if (next !== settings.textScale) void saveInline({ textScale: next })
+                } }), '%') : null,
+            h('button', { type: 'button', className: 'dti-inline-reset', disabled: saving || !settings.width && settings.align === 'center' && settings.offset === 50,
+              onClick: () => void saveInline({ width: 0, align: 'center', offset: 50 }) }, '恢复默认'),
+            h('button', { type: 'button', className: 'dti-inline-done', disabled: saving, onClick: () => { setFigure(null); setDraft(null) } }, '完成')),
+          h('span', { role: 'status', 'data-error': note.startsWith('保存失败') || undefined }, note)), document.body))
     }
 
     function ImagePlacementPanel() {
@@ -68,6 +719,42 @@
       }, [])
       React.useEffect(() => { setCollapsed(false); setOffset(null) }, [settings.position])
 
+      function collectPictures() {
+        return [...document.querySelectorAll(DISPLAY_FIGURES)].flatMap(element => {
+          if (element.parentElement?.closest(DISPLAY_FIGURES)) return []
+          const img = element.querySelector('img')
+          const src = img?.getAttribute('src')
+          if (!src) return []
+          return [{ src, title: img.alt || '正文插图', element, anchor: element.closest('[data-chat-turn]') || element }]
+        })
+      }
+
+      function viewPictures(records, index, source, note) {
+        const item = records[index]
+        if (!item) return
+        const images = records.map(({ src, title, element }, key) => ({ url: src, alt: title, element, key }))
+        openImageOverlay?.({ open: true, images, index, note, source, key: index, launchBox: source?.getBoundingClientRect() })
+      }
+
+      React.useEffect(() => {
+        if (settings.position !== 'inline') return
+        const open = event => {
+          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || typeof openImageOverlay !== 'function') return
+          const button = event.target.closest?.('.dsh-tavern-image-preview')
+          const figure = button?.closest(DISPLAY_FIGURES)
+          if (!figure) return
+          if (figure.closest('[data-dti-inline-editing]')) return
+          const records = collectPictures().filter(record => record.element.getClientRects().length)
+          const index = records.findIndex(record => record.element === figure)
+          if (index < 0) return
+          event.preventDefault()
+          event.stopPropagation()
+          viewPictures(records, index, button.querySelector('img'), '场景插画')
+        }
+        document.addEventListener('click', open, true)
+        return () => document.removeEventListener('click', open, true)
+      }, [settings.position])
+
       React.useEffect(() => {
         if (settings.position === 'inline') { setPictures([]); return }
         let records = []
@@ -79,14 +766,7 @@
           if (document.hidden) return
           if (needsScan) {
             needsScan = false
-            records = [...document.querySelectorAll(DISPLAY_FIGURES)].flatMap(element => {
-              if (element.parentElement?.closest(DISPLAY_FIGURES)) return []
-              const img = element.querySelector('img')
-              const src = img?.getAttribute('src')
-              if (!src) return []
-              const anchor = element.closest('[data-chat-turn]') || element
-              return [{ src, title: img.alt || '正文插图', element, anchor }]
-            })
+            records = collectPictures()
             setPictures(previous => previous.length === records.length && previous.every((item, index) =>
               item.src === records[index].src && item.title === records[index].title && item.element === records[index].element) ? previous : records)
           }
@@ -159,8 +839,8 @@
         }
       }, [settings.position, settings.follow])
 
-      const widthRule = settings.width && settings.position === 'inline' ? `:is(${DISPLAY_FIGURES}) img { width: min(${settings.width}px, 100%, 96vw) !important; max-height: none !important; height: auto !important; }` : ''
-      if (settings.position === 'inline') return widthRule ? h('style', null, widthRule) : null
+      if (settings.position === 'inline') return h(React.Fragment, null,
+        h(InlineImageLayout, { settings }), h('style', null, INLINE_IMAGE_CSS))
       const index = Math.max(0, pictures.findIndex(item => item.src === selected))
       const picture = pictures[index]
       const btn = { ...buttonStyle, padding: '3px 7px', fontSize: 12 }
@@ -175,7 +855,8 @@
         event.currentTarget.setPointerCapture(event.pointerId)
       }
       return h(React.Fragment, null,
-        h('style', null, widthRule, `:is(${DISPLAY_FIGURES}) { min-height: 1px; min-width: 1px; } :is(${DISPLAY_FIGURES}) img { display: none !important; }`),
+        h(InlineImageLayout, { settings }),
+        h('style', null, INLINE_IMAGE_CSS, `:is(${DISPLAY_FIGURES}) { min-height: 1px; min-width: 1px; } :is(${DISPLAY_FIGURES}) > :is(img, .dsh-tavern-image-preview, .dti-inline-picture-frame) { display: none !important; }`),
         picture ? h('aside', { 'data-dti-placement': settings.position, 'aria-label': '正文图片查看器',
           style: { position: 'fixed', ...position, zIndex: 110, width, maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box',
             border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 10, padding: 8, boxShadow: '0 8px 24px #0003',
@@ -193,7 +874,7 @@
             collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': '下一张正文图片', disabled: index + 1 >= pictures.length, onClick: () => select(pictures[index + 1].src) }, '›'),
             h('button', { type: 'button', style: btn, onClick: () => setCollapsed(value => !value) }, collapsed ? '展开' : '收起')),
           collapsed ? null : h('button', { type: 'button', style: { display: 'flex', flex: '0 1 auto', minHeight: 0, width: '100%', overflow: 'hidden', border: 0, background: 'transparent', padding: 0, marginTop: 6, cursor: 'zoom-in' },
-            onClick: () => openImageOverlay?.({ open: true, images: pictures.map(item => ({ url: item.src, alt: item.title, element: item.element })), index, note: '正文插图' }) },
+            onClick: event => viewPictures(pictures, index, event.currentTarget.querySelector('img'), '正文插图') },
             h('img', { src: picture.src, alt: picture.title, style: { display: 'block', width: '100%', minHeight: 0, objectFit: 'contain', borderRadius: 6 } })),
           collapsed ? null : h('div', { style: { display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8, marginTop: 8 } },
             h('input', { type: 'range', min: IMAGE_WIDTH_LIMIT.min, max: IMAGE_WIDTH_LIMIT.max, step: 1,

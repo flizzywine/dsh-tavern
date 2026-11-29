@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 
 /** 服装的字段白名单与顺序。解析时只保留这些，多余字段丢掉。 */
 export const OUTFIT_FIELDS = [
-  'upper', 'lower', 'shoes', 'accessory', 'full', 'back', 'negative',
+  'upper', 'upperBack', 'lower', 'lowerBack', 'shoes', 'accessory', 'full', 'back', 'negative',
 ]
 
 /** 年龄段。未指定时按 adult，不擅自推断年龄。 */
@@ -92,18 +92,15 @@ export function buildOutfitPrompt({ character, preference = '', count = 3, ageBa
       '- upper      上身，以「上身穿着」开头，写清颜色、面料、领口、袖子（如「上身穿着一件淡蓝色丝绸交领上襦，衬着白色内领，宽袖，袖口绣花」）',
       '- lower      下身，以「下身是」开头，写清颜色、款式、长度（如「下身是一条白色高腰百褶长裙，垂到脚踝」）',
       '- shoes      鞋袜，以「脚上穿着」开头，写清颜色和款式',
-      '- accessory  配饰（簪子、耳坠、玉佩、镯子、腰带等），可空',
-      '- full       整套一句话总结，如「整体是清雅的江南仕女日常装」，可空',
-      '- back       从背后看的样子，如「背后是长长的丝带和裙褶」，可空',
       '- negative   这套不该出现的元素，可空',
       '- nsfw       只用于私密场景时为 true，否则 false',
       '- default    是否常穿，最多一套 true',
       '',
       '写法要求：',
       '- 每一件都要写颜色：没写颜色的衣服，每张图会被画成不一样的颜色。不要只写「素色」「深色」这种含糊的颜色。',
-      '- 旗袍、连衣裙、长袍这类连体的衣服：upper 写整件衣服（颜色、领口、袖子），lower 写下摆的长度（如「旗袍的长下摆一直垂到脚踝，裹住双腿」），不要把 lower 空着。',
+      '- 旗袍、连衣裙、长袍这类连体的衣服：upper 写上身部分（颜色、领口、袖子），lower 写下摆的长度（如「旗袍的长下摆一直垂到脚踝，裹住双腿」），不要把 lower 空着。',
       '- 不写开衩、裙摆分叉、「露出一截腿」这类会露腿的写法：人一坐下，模型会从开衩里多画出一条腿（实测出现过三条腿）。',
-      '- 发型不写进服装（不写「头发束成马尾」「挽成发髻」），发型属于人物外貌；发饰可以写在 accessory。',
+      '- 发型不写进服装（不写「头发束成马尾」「挽成发髻」），发型属于人物外貌；发饰写在 upper。',
       '- 不写否定句（「没有……」「不露……」），画图模型会把否定的东西画出来；要遮住的地方直接写「高立领」「长袖」这样的正面说法。',
     ] : [
       '每套服装的字段：',
@@ -111,9 +108,6 @@ export function buildOutfitPrompt({ character, preference = '', count = 3, ageBa
       '- upper      上身英文 Tag（white shirt, denim jacket）',
       '- lower      下身英文 Tag（black slacks, pleated skirt）',
       '- shoes      鞋英文 Tag',
-      '- accessory  配饰，可空',
-      '- full       整套一句话描述，可空',
-      '- back       背影专用补充，可空',
       '- negative   这套不该出现的元素，可空',
       '- nsfw       只用于私密场景时为 true，否则 false',
       '- default    是否常穿，最多一套 true',
@@ -121,12 +115,13 @@ export function buildOutfitPrompt({ character, preference = '', count = 3, ageBa
       '每一件都要带颜色（white shirt，不写 shirt）。',
     ]),
     '',
+    'upperBack / lowerBack 可空，各自描述从背面看到的完整上衣或下装，包含该视角看得到的颜色和结构。配饰按位置分到上下栏，连衣裙分写领袖与裙摆。',
     '只写服装本身：面料、版型、颜色、配饰、暴露程度。不要写身体描写，不要写情节，不要写年龄解释。',
     '',
     '输出格式：只输出 JSON 数组，不要任何解释文字、不要 markdown 代码围栏：',
     chinese
-      ? '[{"name":"青竹纹素绸襦裙","upper":"上身穿着一件浅青色素绸交领短襦，袖口绣着细竹纹，窄袖","lower":"下身是一条月白色高腰长裙，垂到脚踝","shoes":"脚上穿着浅青色软缎绣鞋","accessory":"腰间系着一条青色丝绦，挂着一枚白玉坠","full":"整体是清爽的夏日常服","back":"背后是垂下的丝绦和裙褶","negative":"","nsfw":false,"default":false}]（这只是格式示例，不要照抄名字和内容）'
-      : '[{"name":"常服","upper":"white shirt","lower":"black slacks","shoes":"leather loafers","accessory":"","full":"office attire","back":"","negative":"","nsfw":false,"default":true}]',
+      ? '[{"name":"青竹纹素绸襦裙","upper":"上身穿着一件浅青色素绸交领短襦，袖口绣着细竹纹，窄袖","lower":"下身是一条月白色高腰长裙，垂到脚踝","shoes":"脚上穿着浅青色软缎绣鞋","upperBack":"浅青短襦背面有细竹纹","lowerBack":"月白长裙在后腰系着青色丝绦","negative":"","nsfw":false,"default":false}]（这只是格式示例，不要照抄名字和内容）'
+      : '[{"name":"常服","upper":"white shirt","lower":"black slacks","shoes":"leather loafers","upperBack":"white shirt with a rear yoke","lowerBack":"","negative":"","nsfw":false,"default":true}]',
   ].join('\n') + [
     customRequirements ? '【用户自定义服装要求】\n' + customRequirements + '\n优先遵循用户对风格、款式、命名和写法的要求；仍须保留上述 JSON 数组结构、字段、数量和已选语言。' : '',
     '【写法选择】' + (chinese ? '使用中文整句。' : '使用英文绘图 Tag。') + '不得因自定义风格要求切换此语言。',

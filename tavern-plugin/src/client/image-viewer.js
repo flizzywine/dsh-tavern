@@ -239,6 +239,17 @@ function ImageViewer(props) {
     };
     const lost = failed || !!p.failed, shown = !lost && !!(image && t && view);
     const style = shown ? { width: image.width + "px", height: image.height + "px", transform: "translate(" + t.x + "px, " + t.y + "px) scale(" + t.s + ")" } : undefined;
+    const neighbors = shown && viewerAtFit(t, image, view) ? (p.neighbors || []).map(({ src, delta, onClick }) => {
+        if (!src) return null;
+        const near = t.x, far = t.x + image.width * t.s, gap = 12;
+        const free = delta < 0 ? near : view.width - far;
+        if (free < 40) return null;
+        const width = Math.min(76, free - gap * 2), height = Math.min(94, image.height * t.s * .32);
+        const label = delta < 0 ? "预览上一张" : "预览下一张";
+        return h("button", { key: delta, type: "button", className: "fork-viewer-neighbor", "aria-label": label, title: label, onClick,
+            style: { width, height, left: delta < 0 ? near - gap - width : far + gap, top: t.y + (image.height * t.s - height) / 2 } },
+            h("img", { src, alt: "", loading: "lazy", draggable: false }));
+    }) : null;
     const button = (a, i) => h("button", { key: a.key || a.label || i, type: "button", className: "fork-viewer-button", "aria-label": a.label, title: a.label,
         "aria-pressed": a.pressed === undefined ? undefined : !!a.pressed, disabled: !!(a.disabled || a.busy), "aria-busy": a.busy || undefined, onClick: a.onClick },
         a.busy ? h(Spinner, { delay: 0 }) : a.icon);
@@ -251,6 +262,7 @@ function ImageViewer(props) {
                 style, onLoad, onError: () => setBroken(p.src) }) : null,
             !shown && !lost ? h(Spinner, { key: p.src || "", fill: true }) : null,
             lost ? h("p", { className: "fork-viewer-error", role: "alert" }, "⚠ 图片没能载入") : null),
+        neighbors,
         h("div", { className: "fork-viewer-tools" }, actions.map(button),
             button({ key: "close", label: "关闭", onClick: close, icon: viewerGlyph("close") })));
     const portal = typeof ReactDOM !== "undefined" && ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && document.body;
@@ -276,6 +288,8 @@ function openSceneImage(url, opener, onEditPrompt, gallery, label) {
     const step = delta => { if (urls[at + delta]) { at += delta; viewer.update(view()); } };
     const view = () => ({
         src: urls[at], alt: label || "场景插画",
+        neighbors: gallery?.previews ? [-1, 1].map(delta => ({ src: urls[at + delta], delta, onClick: () => step(delta) })) : null,
+        onSwipe: gallery?.previews ? step : null,
         onKeyDown: event => { if (urls.length > 1 && (event.key === "ArrowLeft" || event.key === "ArrowRight")) { event.preventDefault(); step(event.key === "ArrowLeft" ? -1 : 1); } },
         actions: [
             urls.length > 1 && { key: "prev", label: "上一张", icon: viewerGlyph("prev"), disabled: at === 0, onClick: () => step(-1) },

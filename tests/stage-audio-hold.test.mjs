@@ -4,7 +4,7 @@ import vm from 'node:vm'
 import {readFile} from 'node:fs/promises'
 import {parseExpressionAt} from 'acorn'
 
-const source = await readFile(new URL('../tavern-plugin/src/client/stage-audio.js', import.meta.url), 'utf8')
+const source = (await readFile(new URL('../tavern-plugin/src/client/stage-audio.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n')
 const start = source.indexOf('function holdAudioParam(')
 assert.ok(start >= 0)
 const node = parseExpressionAt(source, start, { ecmaVersion: 'latest' })

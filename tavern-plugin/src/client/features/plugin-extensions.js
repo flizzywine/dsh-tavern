@@ -536,7 +536,10 @@
 				listIllustrations() {
 					return Promise.resolve([]);
 				},
-				// Names of the given games, { [gameId]: { title, cardName } }; deleted games are left out (apiVersion 4).
+				getCurrentGameId() {
+					return tavernMainSessionId(host?.sessions);
+				},
+				// Names and card paths of the given games; deleted games are left out.
 				getGames(gameIds) {
 					return rpc("gameTitles", { gameIds: Array.isArray(gameIds) ? gameIds : [] }).then(function (reply) { return (reply && reply.games) || {}; });
 				},
@@ -1498,7 +1501,9 @@
 			const progress = item.activity ? item.activity.progress : item.progress;
 			const workingLabel = (item.activity ? item.activity.label : "生成中") + (typeof progress === "number" && progress > 0 && progress < 1 ? " " + Math.round(progress * 100) + "%" : "…");
 			const canCancel = illustrator.cancel && (item.status === "pending" || item.activity && item.activity.cancellable);
-			return h("figure", { className: "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner },
+			return h("figure", { className: "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner,
+				"data-dti-plan-align": item.data?.imageLayout?.align, "data-dti-plan-width": item.data?.imageLayout?.width,
+				"data-dti-plan-wrap": item.data?.imageLayout?.wrap },
 				url ? h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": "放大插图", onClick: function (event) { openSceneImagePreview(url, event.currentTarget, current && illustrator.editPrompt && !busy && !working ? function () { open("prompt"); } : null); } },
 					h("img", { src: url, alt: item.caption || "插图", loading: "lazy" })) : null,
 				item.caption && url ? h("figcaption", null, current ? item.caption : history[index] && history[index].caption || item.caption) : null,
@@ -1582,7 +1587,9 @@
 				else body = h("audio", { src: url, controls: true, preload: "metadata" });
 			}
 			if (!body) return null;
-			return h("figure", { className: "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner }, body, caption);
+			return h("figure", { className: "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner,
+				"data-dti-plan-align": item.data?.imageLayout?.align, "data-dti-plan-width": item.data?.imageLayout?.width,
+				"data-dti-plan-wrap": item.data?.imageLayout?.wrap }, body, caption);
 		}
 
 		function TavernPluginMarker(props) {
@@ -1611,11 +1618,11 @@
 			if (!markers.length && !anchored.length) return null;
 			const byId = new Map(input.items.map(function (item) { return [item.id, item]; }));
 			const placed = new Set();
-			const anchors = input.streaming ? [] : anchored.map(function (item) { return { id: item.id, anchor: item.anchor }; });
+			const anchors = input.streaming ? [] : anchored.map(function (item) { return { id: item.id, anchor: item.anchor, anchorPoint: item.anchorPoint }; });
 			return {
 				placed: placed,
 				render: function (text, key, renderText, scripted) {
-					const result = segmentPluginText(text, { markers: markers.map(function (marker) { return marker.pattern; }), anchors: anchors.filter(function (anchor) { return !placed.has(anchor.id); }) });
+					const result = segmentPluginText(text, { part: key, markers: markers.map(function (marker) { return marker.pattern; }), anchors: anchors.filter(function (anchor) { return !placed.has(anchor.id); }) });
 					result.placed.forEach(function (id) { placed.add(id); });
 					if (result.segments.length === 1 && result.segments[0].kind === "text") return renderText(text, key, 0);
 					// retain source coordinates; media consumes no source text.

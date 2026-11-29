@@ -199,7 +199,7 @@
      *  官方内置的 image 类型做不到这些（尺寸和交互由 Tavern 固定，插件插不进手）。 */
     function OfficialImage(props) {
       const { item } = props
-      const displayWidth = useImageWidth()
+
       const jobId = String(item && item.data && item.data.jobId || '')
       const replacement = item && item.data && item.data.replacement && typeof item.data.replacement === 'object' ? item.data.replacement : null
       const activeJobId = String(replacement && replacement.jobId || jobId)
@@ -208,70 +208,6 @@
         textVersion: String(item && item.textVersion || ''), mediaId: String(item && item.id || ''), jobId,
       }
       const title = String(item && item.caption || '')
-      // 双击插图 → 底部弹出「显示大小」控制条：拖滑块时这张图立刻变，看准了再保存。
-      // 草稿只作用于本地显示（applyImageWidth 不发请求），点保存才写 /config。
-      const [widthBarOpen, setWidthBarOpen] = React.useState(false)
-      const [widthDraft, setWidthDraft] = React.useState(0)
-      const [widthBarNote, setWidthBarNote] = React.useState('')
-      // 图片当前实际显示宽度：直接读元素自身，不推断容器，也就不存在「测不准」。
-      const imgRef = React.useRef(null)
-      const forcedWidthRef = useForcedImageWidth(displayWidth, { width: 'auto', 'max-width': 'min(660px, 96vw)', height: 'auto', 'max-height': 'none' })
-      // ref 回调必须稳定：每次渲染换新函数会让 React 先传 null 再传元素，反复触发 setState。
-      const setImgElBox = React.useRef(null)
-      if (!setImgElBox.current) setImgElBox.current = el => { imgRef.current = el; forcedWidthRef(el) }
-      const setImgEl = setImgElBox.current
-      const [actualWidth, setActualWidth] = React.useState(0)
-      const widthBarStart = React.useRef(0)
-      // 手机适配：触屏上 dblclick 不可靠，自己认「两次快速轻点」；并短暂屏蔽随后合成的 click。
-      const lastTapAt = React.useRef(0)
-      const suppressTapUntil = React.useRef(0)
-
-      const openWidthBar = () => {
-        widthBarStart.current = normalizeImageWidth(displayWidth || 0)
-        setWidthDraft(displayWidth || IMAGE_WIDTH_LIMIT.fallback)
-        setWidthBarNote('')
-        setWidthBarOpen(true)
-      }
-      const closeWidthBar = () => {
-        applyImageWidth(normalizeImageWidth(widthBarStart.current))
-        setWidthBarOpen(false)
-        setWidthBarNote('')
-      }
-      const saveWidthBar = async (value) => {
-        setWidthBarNote('保存中…')
-        try {
-          await jsonFetch(BASE + '/config', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ config: { imageDisplayWidth: value } }),
-          })
-          applyImageWidth(value)
-          setWidthBarNote(value ? ('已保存：正文插图统一按 ' + value + ' px') : '已恢复默认大小')
-          setTimeout(() => setWidthBarOpen(false), 800)
-        } catch (error) {
-          setWidthBarNote('保存失败：' + String((error && error.message) || error))
-        }
-      }
-      React.useEffect(() => {
-        if (!widthBarOpen) return undefined
-        const read = () => {
-          const el = imgRef.current
-          if (el && el.getBoundingClientRect) setActualWidth(Math.round(el.getBoundingClientRect().width || 0))
-        }
-        read()
-        const timer = setTimeout(read, 180)   // 等宽度的过渡动画走完再读一次
-        return () => clearTimeout(timer)
-      }, [widthBarOpen, widthDraft, displayWidth])
-      React.useEffect(() => {
-        if (!widthBarOpen) return undefined
-        const onKey = (event) => {
-          if (event.key !== 'Escape') return
-          applyImageWidth(normalizeImageWidth(widthBarStart.current))
-          setWidthBarOpen(false)
-          setWidthBarNote('')
-        }
-        window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
-      }, [widthBarOpen])
       const [imgError, setImgError] = useState('')
       const [imgNonce, setImgNonce] = useState(0)
       const [imgRetry, setImgRetry] = useState(0)
@@ -395,38 +331,14 @@
         onTouchEnd: cancelPress, onTouchMove: cancelPress,
       }, placeholderText)
       // TavernPluginMediaItem 会统一追加 figcaption；这里保留 alt 和预览标题即可。
-      // 手机上手指出得准才行：按钮给足触控高度（38px 起），滑块在小屏上占更多宽度。
-      const barBtn = { padding: '8px 14px', minHeight: '38px', fontSize: '12px', borderRadius: '8px', border: '1px solid rgba(160,180,210,.5)', background: 'transparent', color: '#dbe3ee', cursor: 'pointer' }
-      return h('div', { style: wrapStyle, 'data-dti-inline-picture': '' },
-        widthBarOpen ? h('div', {
-          style: { position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: '12px', zIndex: 2147483002, display: 'flex', gap: '8px', alignItems: 'center', padding: '10px 12px', paddingBottom: 'calc(10px + env(safe-area-inset-bottom, 0px))', borderRadius: '12px', background: 'rgba(23,26,33,.97)', border: '1px solid rgba(120,140,170,.4)', boxShadow: '0 12px 32px rgba(0,0,0,.5)', color: '#dbe3ee', fontSize: '12px', maxWidth: '96vw', flexWrap: 'wrap', boxSizing: 'border-box' },
-        },
-          h('span', { style: { opacity: .75 } }, '显示大小'),
-          h('input', {
-            type: 'range', 'aria-label': '正文图片显示大小',
-            min: String(IMAGE_WIDTH_LIMIT.min), max: String(IMAGE_WIDTH_LIMIT.max), step: '10',
-            value: String(widthDraft),
-            style: { width: 'min(220px, 52vw)', accentColor: '#8fb4ff', cursor: 'pointer' },
-            onChange: event => { const next = Number(event.target.value); setWidthDraft(next); setWidthBarNote(''); applyImageWidth(next) },
-          }),
-          h('span', { style: { minWidth: '56px' } }, widthDraft + ' px'),
-          h('span', { style: { opacity: .7 } }, '实际 ' + (actualWidth || widthDraft) + ' px'),
-          h('button', { type: 'button', style: barBtn, onClick: () => { void saveWidthBar(widthDraft) } }, '保存'),
-          h('button', { type: 'button', style: barBtn, onClick: closeWidthBar }, '取消'),
-          h('button', { type: 'button', style: barBtn, onClick: () => { void saveWidthBar(0) } }, '恢复默认'),
-          widthBarNote ? h('span', { role: 'status', 'aria-live': 'polite', style: { color: /失败/.test(widthBarNote) ? '#f2686b' : '#8bd48b' } }, widthBarNote) : null,
-          h('span', { style: { opacity: .5 } }, 'Esc 取消'),
-        ) : null,
-        showImage ? h('img', {
-          ref: setImgEl,
+      return h('div', { style: wrapStyle, 'data-dti-inline-picture': '', 'data-dti-plan-align': item?.data?.imageLayout?.align,
+        'data-dti-plan-width': item?.data?.imageLayout?.width, 'data-dti-plan-wrap': item?.data?.imageLayout?.wrap },
+        showImage ? h('div', { className: 'dti-inline-picture-frame' }, h('img', {
           key: 'official-img-' + imgNonce, src, loading: 'lazy', decoding: 'async', alt: title || '插图',
           onError: () => setImgError('加载失败'),
-          title: '点一下看大图 · 右键或长按改提示词 / 重画 · 双击调显示大小',
-          // 覆盖 tavern.css 的 .dsh-tavern-illustration img 限制（320x240）：
-          // 行内 style 优先级高于 CSS 类，所以这里写死 width/maxWidth/maxHeight 三件套。
-          style: { display: 'block', ...imageWidthStyle({ width: 'auto', maxWidth: 'min(660px, 96vw)' }, displayWidth), height: 'auto', maxHeight: 'none', borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px 0', touchAction: 'manipulation' },
-          onClick: () => { if (Date.now() < suppressTapUntil.current) return; viewImage(displayJobId, title) },
-          onDoubleClick: () => { cancelPress(); openWidthBar() },
+          title: '点一下看大图 · 右键或长按改提示词 / 重画',
+          style: { display: 'block', width: 'auto', maxWidth: 'min(660px, 100%)', height: 'auto', maxHeight: 'none', borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px auto', touchAction: 'manipulation' },
+          onClick: () => viewImage(displayJobId, title),
           onContextMenu: event => {
             cancelPress()
             event.preventDefault()
@@ -436,23 +348,9 @@
           onMouseDown: event => { if (event.button === 0) beginPress(displayJobId, title, displayMediaContext) },
           onMouseUp: cancelPress, onMouseLeave: cancelPress,
           onTouchStart: () => beginPress(displayJobId, title, displayMediaContext),
-          // 手机上 dblclick 不可靠：认两次快速轻点（≤320ms）打开宽度控制条，
-          // 并短暂屏蔽随后合成的 click，免得同时又弹出全屏大图。
-          onTouchEnd: event => {
-            cancelPress()
-            const now = Date.now()
-            if (now - lastTapAt.current <= 320) {
-              lastTapAt.current = 0
-              suppressTapUntil.current = now + 600
-              if (event.cancelable) event.preventDefault()
-              openWidthBar()
-              return
-            }
-            lastTapAt.current = now
-          },
-          onTouchMove: cancelPress,
-        }) : placeholder,
-        quietStatus && showImage ? h('div', { style: { display: 'flex', gap: 8, marginTop: 4 } },
+          onTouchEnd: cancelPress, onTouchMove: cancelPress,
+        })) : placeholder,
+        quietStatus && showImage ? h('div', { className: 'dti-inline-actions' },
           h('button', { type: 'button', onClick: () => openEditorFor(displayJobId, title, displayMediaContext) }, '查看提示词'),
           h('button', { type: 'button', onClick: () => openImageEditFor(displayJobId, title) }, '改图')) : null,
         imgError ? h('div', { style: noteStyle }, imgRetry >= 20 ? '图取不到（' + imgError + '）　' : '正在取回…（第 ' + imgRetry + ' 次）', imgRetry >= 20 ? h('button', { type: 'button', onClick: () => { setImgError(''); setImgRetry(0); setImgNonce(x => x + 1) } }, '重新读取') : null) : null,
@@ -699,7 +597,7 @@ function versionsOf(jobId) {
           openPromptEditor({ forJobId: view.jobId, inputsLoading: false, inputsError: '',
             generationMode: job.generationMode === 'reference' ? 'reference' : 'text',
             sourceGenerationMode: job.generationMode === 'reference' ? 'reference' : 'text', sourceRequestedGenerationMode: String(job.requestedGenerationMode || ''), sourceGenerationModeReason: String(job.generationModeReason || ''),
-            sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''),
+            sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''), sourceWorkflowId: String(job.workflow || ''),
             references: Array.isArray(job.references) ? job.references : [],
             submittedPrompt: typeof job.submittedPrompt === 'string' ? job.submittedPrompt : '',
             actualPositive: String(job.positive || ''), actualNegative: String(job.negative || ''), providerError: String(job.error || ''),
@@ -714,8 +612,10 @@ function versionsOf(jobId) {
           if (!live) return
           const config = result?.config || {}
           const channels = (Array.isArray(config.imageChannels) ? config.imageChannels : []).map(channel => ({ id: String(channel.id || ''), name: String(channel.name || channel.id || ''), provider: String(channel.provider || ''), options: channel.options || {}, referenceSupported: uiSupportsImageReferences(channel, result) })).filter(channel => channel.id)
-          const sourceChannel = channels.find(channel => channel.id === view.sourceChannelId)
-          openPromptEditor({ channels, referenceSupported: sourceChannel?.referenceSupported ?? (result?.referenceSupported === true), comfyAvailable: Boolean(config.comfyUrl || config.comfyHost || config.comfyEnabled) })
+          const workflows = (result?.workflows || []).filter(item => !item.error && item.enabled !== false)
+          const currentWorkflow = workflows.find(item => item.id === config.defaultWorkflow) || workflows.find(item => item.current) || workflows[0]
+          openPromptEditor({ channels, workflows, currentWorkflow, referenceSupported: result?.referenceSupported === true,
+            comfyAvailable: Boolean(currentWorkflow || config.comfyUrl || config.comfyHost || config.comfyEnabled) })
         }).catch(() => { if (live) openPromptEditor({ channels: [], channelLoadFailed: true }) })
         return () => { live = false }
       }, [view.open, view.mediaContext])
@@ -724,8 +624,10 @@ function versionsOf(jobId) {
       const close = () => openPromptEditor({ open: false, busy: '', note: '', instruction: '' })
       const say = (text) => openPromptEditor({ forJobId: view.jobId, note: text })
       const backend = view.channelId === 'comfyui' ? 'comfyui' : view.channelId ? (view.channels || []).find(channel => channel.id === view.channelId)?.provider : view.sourceBackend
-      const selectedReferenceChannel = (view.channels || []).find(channel => channel.id === (view.channelId || view.sourceChannelId))
-      const referenceAvailable = selectedReferenceChannel ? selectedReferenceChannel.referenceSupported === true : (backend === 'comfyui' ? view.referenceSupported === true : IMAGE_API_PROTOCOLS.includes(backend) && supportsImageReferences(backend))
+      const selectedReferenceChannel = backend === 'comfyui' ? null : (view.channels || []).find(channel => channel.id === (view.channelId || view.sourceChannelId))
+      const selectedWorkflow = view.channelId === 'comfyui' ? view.currentWorkflow : view.workflows?.find(item => item.id === view.sourceWorkflowId)
+      const referenceAvailable = backend === 'comfyui' ? (selectedWorkflow?.referenceCapacity ?? Number(view.referenceSupported === true)) > 0
+        : selectedReferenceChannel ? selectedReferenceChannel.referenceSupported === true : IMAGE_API_PROTOCOLS.includes(backend) && supportsImageReferences(backend)
       const referenceUnavailable = view.generationMode === 'reference' && !referenceAvailable
       const controlsDisabled = Boolean(view.loading || view.inputsLoading || view.busy || view.submitted || view.uncertain)
       // Strip only known legacy metadata decorations from captions, never alter recorded prompts.
@@ -778,7 +680,7 @@ function versionsOf(jobId) {
           const r = await jsonFetch(BASE + '/redraw', {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ jobId: view.jobId, prompt: view.prompt, negative: view.negative,
-              generationMode: view.generationMode === 'reference' ? 'reference' : 'text', refreshReferences: view.generationMode === 'reference' && view.refreshReferences === true, sameSeed: sameSeed === true }),
+              channelId: view.channelId || undefined, generationMode: view.generationMode === 'reference' ? 'reference' : 'text', refreshReferences: view.generationMode === 'reference' && view.refreshReferences === true, sameSeed: sameSeed === true }),
           })
           if (!r?.ok || !r.jobId) { say('重画失败：' + (r?.error || '没拿到新作业')); return }
           redrawnJobs.set(view.jobId, r.jobId)
@@ -802,7 +704,7 @@ function versionsOf(jobId) {
 
       const area = {
         width: '100%', minHeight: '110px', boxSizing: 'border-box',
-        background: '#12151b', color: '#dbe3ee', border: '1px solid rgba(120,140,170,.4)',
+        background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)',
         borderRadius: '10px', padding: '10px 12px', fontSize: '13px', lineHeight: '1.5',
         fontFamily: 'inherit', resize: 'vertical',
       }
@@ -810,87 +712,87 @@ function versionsOf(jobId) {
         type: 'button', onClick, disabled: controlsDisabled || Boolean(primary && (referenceUnavailable || view.inputsError)) || Boolean(view.mediaContext && mediaUncertainActions.has(String(view.mediaContext.mediaId || ''))),
         style: {
           padding: '6px 16px', fontSize: '13px', borderRadius: '9px', cursor: view.busy ? 'default' : 'pointer',
-          border: '1px solid ' + (primary ? 'rgba(106,168,255,.6)' : 'rgba(120,140,170,.45)'),
-          background: primary ? 'rgba(106,168,255,.18)' : 'transparent',
-          color: '#dbe3ee',
+          border: '1px solid ' + (primary ? 'transparent' : 'var(--dsw-alias-border-l2, ButtonBorder)'),
+          background: primary ? 'var(--dsw-alias-brand-primary, Highlight)' : 'transparent',
+          color: primary ? 'var(--dsw-alias-brand-text, HighlightText)' : 'var(--dsw-alias-label-primary, CanvasText)',
         },
       }, label)
 
       return React.createElement('div', {
-        style: { position: 'fixed', inset: '0', zIndex: 2147483001, background: 'rgba(0,0,0,.78)', overflowY: 'auto', padding: '48px 24px', backdropFilter: 'blur(3px)' },
+        style: { position: 'fixed', inset: '0', zIndex: 2147483001, background: 'rgba(15,23,42,.43)', overflowY: 'auto', padding: 'clamp(12px, 5vh, 40px) clamp(10px, 4vw, 24px)', backdropFilter: 'blur(4px)' },
         onClick: close,
       }, React.createElement('div', {
-        style: { maxWidth: '760px', margin: '0 auto', background: '#171a21', border: '1px solid rgba(120,140,170,.25)', borderRadius: '14px', padding: '20px 22px' },
+        style: { maxWidth: '760px', margin: '0 auto', background: 'var(--dsw-alias-bg-base, Canvas)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '14px', padding: '16px clamp(12px, 3vw, 22px)', boxShadow: '0 20px 54px rgb(0 0 0 / .22)' },
         onClick: (event) => event.stopPropagation(),
       },
         React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' } },
-          React.createElement('div', { style: { color: '#e6ecf5', fontSize: '15px' } }, '🖼 这张图的提示词'),
-          React.createElement('button', { type: 'button', onClick: close, style: { padding: '5px 14px', fontSize: '13px', borderRadius: '8px', border: '1px solid rgba(160,180,210,.5)', background: 'transparent', color: '#dbe3ee', cursor: 'pointer' } }, '关闭'),
+          React.createElement('div', { style: { color: 'var(--dsw-alias-label-primary, CanvasText)', fontSize: '15px' } }, '这张图的提示词'),
+          React.createElement('button', { type: 'button', onClick: close, style: { padding: '5px 14px', fontSize: '13px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', background: 'transparent', color: 'var(--dsw-alias-label-primary, CanvasText)', cursor: 'pointer' } }, '关闭'),
         ),
-        React.createElement('img', { src: BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', style: { display: 'block', maxWidth: '260px', borderRadius: '10px', margin: '0 auto 16px', background: '#1a1d24' } }),
-        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '6px' } }, '本次重画草稿（可编辑；不会改动下方原任务记录）'),
+        React.createElement('img', { src: BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', alt: '重画原图', style: { display: 'block', maxWidth: 'min(100%, 260px)', maxHeight: '28vh', objectFit: 'contain', borderRadius: '10px', margin: '0 auto 16px', background: 'var(--dsw-alias-bg-layer-1, Canvas)' } }),
+        React.createElement('label', { style: { display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '10px', alignItems: 'center', color: 'var(--dsw-alias-label-primary, CanvasText)', marginBottom: '14px' } },
+          '重画渠道', React.createElement('select', {
+            'aria-label': '本次生图渠道', value: view.channelId || '', disabled: controlsDisabled,
+            onChange: event => openPromptEditor({ channelId: event.target.value }),
+            style: { background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '7px', padding: '7px 9px', minWidth: 0 },
+          },
+            React.createElement('option', { value: '' }, '沿用原渠道'),
+            ...(view.channels || []).map(channel => React.createElement('option', { key: channel.id, value: channel.id }, channel.name)),
+            view.comfyAvailable ? React.createElement('option', { value: 'comfyui' }, '当前 ComfyUI 工作流') : null)),
+        React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginBottom: '6px' } }, '本次重画草稿（可编辑；不会改动下方原任务记录）'),
         React.createElement('textarea', {
           value: view.prompt,
           style: area,
           onChange: (e) => openPromptEditor({ prompt: e.target.value }),
         }),
-        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', margin: '12px 0 6px' } }, '反向提示词'),
+        React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)', margin: '12px 0 6px' } }, '反向提示词'),
         React.createElement('textarea', {
           value: view.negative,
           style: Object.assign({}, area, { minHeight: '54px' }),
           onChange: (e) => openPromptEditor({ negative: e.target.value }),
         }),
-        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', margin: '12px 0 6px' } }, '让后台帮你改（说要求，例如「她自己头发」/「改成白天」/「多加细节」）'),
+        React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)', margin: '12px 0 6px' } }, '让后台帮你改（说要求，例如「她自己头发」/「改成白天」/「多加细节」）'),
         React.createElement('input', {
           value: view.instruction,
           placeholder: '想怎么改？',
           style: Object.assign({}, area, { minHeight: '0', height: '36px' }),
           onChange: (e) => openPromptEditor({ instruction: e.target.value }),
         }),
-        view.mediaContext ? React.createElement('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', color: '#9aa3b2', marginTop: '12px' } },
-          '本次渠道', React.createElement('select', {
-            'aria-label': '本次生图渠道', value: view.channelId || '', disabled: Boolean(view.busy),
-            onChange: event => openPromptEditor({ channelId: event.target.value }),
-            style: { background: '#12151b', color: '#dbe3ee', border: '1px solid rgba(120,140,170,.4)', borderRadius: '7px', padding: '5px' },
-          },
-            React.createElement('option', { value: '' }, '沿用原渠道'),
-            ...(view.channels || []).map(channel => React.createElement('option', { key: channel.id, value: channel.id }, channel.name)),
-            view.comfyAvailable ? React.createElement('option', { value: 'comfyui' }, '当前 ComfyUI 设置') : null)) : null,
-        React.createElement('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', color: '#9aa3b2', marginTop: '12px' } },
+        React.createElement('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', color: 'var(--dsw-alias-label-secondary, GrayText)', marginTop: '12px' } },
           '本次生图模式', React.createElement('select', { 'aria-label': '本次生图模式', value: view.generationMode || 'text', disabled: controlsDisabled || Boolean(view.inputsError),
-            onChange: event => openPromptEditor({ generationMode: event.target.value, refreshReferences: false }), style: { background: '#12151b', color: '#dbe3ee', padding: '5px', borderRadius: '7px' } },
+            onChange: event => openPromptEditor({ generationMode: event.target.value, refreshReferences: false }), style: { background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)', padding: '5px', borderRadius: '7px' } },
           React.createElement('option', { value: 'text' }, '文生图'),
           React.createElement('option', { value: 'reference', disabled: !referenceAvailable }, '参考图生图'))),
-        referenceUnavailable ? React.createElement('div', { role: 'alert', style: { color: '#f0bf76', fontSize: '12px', marginTop: '6px' } }, '当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。') : null,
-        React.createElement('label', { style: { display: 'flex', gap: '8px', color: '#9aa3b2', fontSize: '12px', marginTop: '10px' } },
+        referenceUnavailable ? React.createElement('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-error-primary, CanvasText)', fontSize: '12px', marginTop: '6px' } }, '当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。') : null,
+        React.createElement('label', { style: { display: 'flex', gap: '8px', color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '12px', marginTop: '10px' } },
           React.createElement('input', { type: 'checkbox', 'aria-label': '使用最新人物库参考图快照', checked: view.refreshReferences === true,
             disabled: controlsDisabled || Boolean(view.inputsError) || view.generationMode !== 'reference', onChange: event => openPromptEditor({ refreshReferences: event.target.checked }) }),
           '明确改用最新人物库的参考图与一致性文本（不勾选则保留原任务快照）'),
-        React.createElement('div', { style: { color: '#9aa3b2', fontSize: '11px', marginTop: '5px' } }, '切换模式不更换模型 ID。参考图在人物库中管理，本张不能临时换图；参考图仅本机保存，不随导出迁移。'),
-        React.createElement('details', { open: Boolean(view.showInputs), onToggle: event => { const open = event.currentTarget.open; if (open !== Boolean(view.showInputs)) openPromptEditor({ showInputs: open }) }, style: { marginTop: '14px', color: '#dbe3ee', borderTop: '1px solid #3a4150', paddingTop: '10px' } },
+        React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '11px', marginTop: '5px' } }, '切换模式不更换模型 ID。参考图在人物库中管理，本张不能临时换图；参考图仅本机保存，不随导出迁移。'),
+        React.createElement('details', { open: Boolean(view.showInputs), onToggle: event => { const open = event.currentTarget.open; if (open !== Boolean(view.showInputs)) openPromptEditor({ showInputs: open }) }, style: { marginTop: '14px', color: 'var(--dsw-alias-label-primary, CanvasText)', borderTop: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', paddingTop: '10px' } },
           React.createElement('summary', { style: { cursor: 'pointer', fontSize: '13px' } }, '实际提交输入（原任务，只读）'),
           view.inputsLoading ? React.createElement('div', { role: 'status' }, '正在读取实际输入…') : null,
-          view.inputsError ? React.createElement('div', { role: 'alert', style: { fontSize: '12px', color: '#f0bf76' } }, view.inputsError,
+          view.inputsError ? React.createElement('div', { role: 'alert', style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary, CanvasText)' } }, view.inputsError,
             React.createElement('button', { type: 'button', disabled: Boolean(view.inputsLoading || view.busy), onClick: () => openPromptEditor({ inputsReload: (view.inputsReload || 0) + 1 }) }, '重新读取输入')) : null,
-          React.createElement('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '8px' } }, '下列为原任务记录，不会随上方编辑或模式切换而改写。'),
+          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginTop: '8px' } }, '下列为原任务记录，不会随上方编辑或模式切换而改写。'),
           view.sourceGenerationMode ? React.createElement('div', { 'aria-label': '原任务生图模式', style: { fontSize: '12px', marginTop: '8px' } },
             '实际生图模式：' + (view.sourceGenerationMode === 'reference' ? '参考图生图' : '文生图')
               + (view.sourceRequestedGenerationMode === 'auto' ? (view.sourceGenerationMode === 'reference' ? '（自动：本张有参考图）' : view.sourceGenerationModeReason === 'unsupported-input' ? '（自动：当前渠道或工作流不支持参考图）' : '（自动：本张没有可用参考图）') : '')) : null,
           React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.rawPromptSource && view.rawPromptSource !== 'rawTag' ? '原始输入回退记录（原文缺失）' : '规划原文／原始输入（原任务）'),
           React.createElement('pre', { 'aria-label': '规划原文', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto', fontSize: '12px' } }, view.loading ? '正在读取原文…' : view.originalPrompt || view.rawPrompt || '未记录原始输入'),
-          React.createElement('div', { style: { fontSize: '11px', color: '#9aa3b2' } }, '这里展示原任务保存的场景与角色块，不是完整规划会话；手动任务可能是用户输入，旧任务可能由后端回退为已处理文本。'),
+          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '这里展示原任务保存的场景与角色块，不是完整规划会话；手动任务可能是用户输入，旧任务可能由后端回退为已处理文本。'),
           view.promptAssembly?.version === 2 ? React.createElement('div', { 'aria-label': '提示词组装来源' },
             React.createElement('details', null, React.createElement('summary', null, '人物／服装／场景库自动补充'),
               React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto' } }, Array.isArray(view.promptAssembly.definitionAdditions) && view.promptAssembly.definitionAdditions.length ? view.promptAssembly.definitionAdditions.join('\n\n') : '本张没有自动补充')),
             React.createElement('details', null, React.createElement('summary', null, '插件生成的参考图绑定文本'),
               React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto' } }, String(view.promptAssembly.referenceText || '本张没有参考图绑定文本'))))
-            : React.createElement('div', { style: { fontSize: '11px', color: '#9aa3b2' } }, '原任务未记录分层组装来源；不从最终文本反推资料补充或参考图绑定。'),
+            : React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '原任务未记录分层组装来源；不从最终文本反推资料补充或参考图绑定。'),
           React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.submittedPrompt && view.submittedPromptSource !== 'positive' ? '最终提交文本（原任务记录）' : '记录的最终正向提示词（旧任务可能没有完整提交文本）'),
           React.createElement('pre', { 'aria-label': '实际提交提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '260px', overflowY: 'auto', fontSize: '12px' } }, view.submittedPrompt || view.actualPositive || view.finalPrompt || '暂无记录'),
           view.actualNegative ? React.createElement('pre', { 'aria-label': '实际负向提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px' } }, '负向：' + view.actualNegative) : null,
-          React.createElement('div', { style: { fontSize: '11px', color: '#9aa3b2', margin: '8px 0' } }, '参考图按原任务上传顺序展示，不按图库顺序；用途与归属取自原任务快照。旧任务的最终文本可能只有正向记录；此处不推测或重建。'),
+          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', margin: '8px 0' } }, '参考图按原任务上传顺序展示，不按图库顺序；用途与归属取自原任务快照。旧任务的最终文本可能只有正向记录；此处不推测或重建。'),
           (view.references || []).length ? React.createElement('div', { 'aria-label': '原任务参考图', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' } },
-            view.references.map((reference, position) => React.createElement('figure', { key: String(position), style: { margin: 0, padding: '8px', border: '1px solid #3a4150', borderRadius: '7px' } },
+            view.references.map((reference, position) => React.createElement('figure', { key: String(position), style: { margin: 0, padding: '8px', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '7px' } },
               /^[a-f0-9]{64}$/i.test(String(reference.image?.id || '')) ? React.createElement('img', { src: BASE + '/reference-image?id=' + encodeURIComponent(reference.image.id), alt: '参考图 ' + (reference.index ?? position + 1) + ' ' + referenceLabel(reference), style: { maxWidth: '100%', height: '120px', objectFit: 'contain' } }) : null,
               React.createElement('figcaption', { style: { fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } },
                 '上传顺序 ' + (position + 1) + ' · 参考图 ' + (reference.index ?? position + 1) + ' · ' + referenceLabel(reference),
@@ -900,17 +802,17 @@ function versionsOf(jobId) {
               React.createElement('details', { 'aria-label': '参考图调试信息' },
                 React.createElement('summary', { style: { fontSize: '11px', cursor: 'pointer' } }, '调试信息（内部 ID）'),
                 React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '11px' } }, JSON.stringify({ characterId: reference.characterId, outfitId: reference.outfitId, imageId: reference.image?.id, originalLabel: reference.label }, null, 2))))))
-            : React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2' } }, '原任务未记录参考图。'),
-          view.providerError ? React.createElement('div', { role: 'alert', 'aria-label': '平台错误', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px', color: '#f0bf76', marginTop: '8px' } }, '平台／任务错误：' + view.providerError) : null),
-        view.inputsError && !view.showInputs ? React.createElement('div', { role: 'alert', style: { color: '#f0bf76', fontSize: '12px', marginTop: '8px' } }, view.inputsError + '，请展开实际提交输入重试。') : null,
+            : React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '原任务未记录参考图。'),
+          view.providerError ? React.createElement('div', { role: 'alert', 'aria-label': '平台错误', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px', color: 'var(--dsw-alias-state-error-primary, CanvasText)', marginTop: '8px' } }, '平台／任务错误：' + view.providerError) : null),
+        view.inputsError && !view.showInputs ? React.createElement('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-error-primary, CanvasText)', fontSize: '12px', marginTop: '8px' } }, view.inputsError + '，请展开实际提交输入重试。') : null,
         React.createElement('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', marginTop: '16px', flexWrap: 'wrap' } },
-          btn('🤖 让后台改', improve),
-          btn('👁 看展开结果', () => openPromptEditor({ showInputs: true })),
-          btn(view.busy === 'redraw' ? '🎨 提交中…' : '🎨 用这段重画', () => redraw(false), true),
+          btn('让后台改', improve),
+          btn('查看原任务输入', () => openPromptEditor({ showInputs: true })),
+          btn(view.busy === 'redraw' ? '提交中…' : '用这段重画', () => redraw(false), true),
           view.canCompareOriginal && !view.loading && !view.channelId && view.generationMode === 'text' ? btn('按原参数对照', () => redraw(true)) : null,
-          view.note ? React.createElement('span', { style: { fontSize: '12px', color: '#9aa3b2' } }, view.note) : null,
+          view.note ? React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, view.note) : null,
         ),
-        React.createElement('div', { style: { fontSize: '11px', color: '#6b7480', marginTop: '14px' } }, '提示：改完提示词点「用这段重画」，会在同一条消息里换成新图。'),
+        React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginTop: '14px' } }, '提示：改完提示词点「用这段重画」，会在同一条消息里换成新图。'),
       ))
     }
 
@@ -954,67 +856,230 @@ function versionsOf(jobId) {
       } catch { /* 看图失败不影响正文 */ }
     }
 
+    function animateMediaFrom(element, box, reverse = false) {
+      if (!element?.animate || !box?.width || !box.height || matchMedia('(prefers-reduced-motion: reduce)').matches) return null
+      const target = element.getBoundingClientRect()
+      if (!target.width || !target.height) return null
+      const thumb = { transformOrigin: 'top left', transform: 'translate(' + (box.x - target.x) + 'px,' + (box.y - target.y) + 'px) scale(' +
+        (box.width / target.width) + ',' + (box.height / target.height) + ')', opacity: .72 }
+      const full = { transformOrigin: 'top left', transform: 'none', opacity: 1 }
+      return element.animate(reverse ? [full, thumb] : [thumb, full], {
+        duration: reverse ? 220 : 320, easing: 'cubic-bezier(.22,.78,.22,1)', fill: reverse ? 'forwards' : 'none',
+      })
+    }
+
+    const IMAGE_VIEWER_CSS = `
+.dti-image-viewer { position: fixed; transition: opacity .2s ease, overlay .2s ease, display .2s ease; transition-behavior: allow-discrete; opacity: 0; inset: 0 !important; box-sizing: border-box; width: 100dvw; height: 100dvh; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0; border: 0; border-radius: 0; transform: none !important; translate: none !important; overflow: hidden; background: #171a19; color: #f1f2f4; color-scheme: dark; overscroll-behavior: contain; }
+html:has(.dti-image-viewer[open]) { overflow: hidden; }
+.dti-image-viewer[open] { opacity: 1; }
+.dti-image-viewer[data-returning] .dti-viewer-picture { z-index: 2; }
+@starting-style { .dti-image-viewer[open] { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dti-image-viewer { transition-duration: .1s; } }
+.dti-viewer-layout { box-sizing: border-box; width: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.dti-viewer-header, .dti-viewer-toolbar, .dti-viewer-group { display: flex; align-items: center; }
+.dti-viewer-header { justify-content: space-between; gap: 10px; padding-inline-start: 8px; }
+.dti-viewer-heading { min-width: 0; }
+.dti-viewer-heading h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.dti-viewer-heading output, .dti-viewer-toolbar output { color: #b9bdc5; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dti-viewer-content { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; min-height: 0; min-width: 0; }
+.dti-viewer-stage { position: relative; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; min-width: 0; min-height: 0; overscroll-behavior: contain; }
+.dti-viewer-picture { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; user-select: none; touch-action: none; }
+.dti-viewer-picture[data-zoomed] { cursor: grab; }
+.dti-viewer-picture[data-dragging] { cursor: grabbing; }
+.dti-viewer-button { display: inline-grid; place-items: center; box-sizing: border-box; flex: none; min-width: 40px; height: 40px; border: .5px solid #43464d; border-radius: 9px; padding: 0 8px; background: #24262b; color: inherit; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dti-viewer-button:not(:disabled):hover { background: #34373d; border-color: #777b84; }
+.dti-viewer-button:focus-visible { outline: 2px solid #f1f2f4; outline-offset: 2px; }
+.dti-viewer-button:disabled { opacity: .48; cursor: default; }
+.dti-viewer-button svg { display: block; width: 19px; height: 19px; }
+.dti-viewer-button.dti-viewer-close { display: inline-flex; justify-content: center; gap: 10px; padding-inline: 14px; min-height: 44px; border-radius: 24px; background: #303833; color: #f3f5f3; }
+.dti-viewer-button.dti-viewer-neighbor { --dti-neighbor-width: 44px; --dti-neighbor-gap: 8px; position: absolute; isolation: isolate; z-index: 2; top: 50%; translate: 0 -50%; width: var(--dti-neighbor-width); min-width: var(--dti-neighbor-width); height: clamp(48px, 15%, 110px); overflow: hidden; padding: 0; border: 0; border-radius: 8px; background: transparent; }
+.dti-viewer-neighbor[data-direction=previous] { right: calc(50% + var(--dti-picture-half) + var(--dti-neighbor-gap)); }
+.dti-viewer-neighbor[data-direction=next] { left: calc(50% + var(--dti-picture-half) + var(--dti-neighbor-gap)); }
+.dti-viewer-neighbor img { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .32; }
+.dti-viewer-neighbor[data-direction=previous] img { object-position: right center; }
+.dti-viewer-neighbor[data-direction=next] img { object-position: left center; }
+.dti-viewer-neighbor:is(:hover, :focus-visible) img { opacity: .58; }
+.dti-viewer-neighbor span { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgb(19 26 22 / .88); }
+.dti-viewer-neighbor svg { width: 16px; height: 16px; }
+.dti-viewer-layout:is([data-tight-neighbors], [data-zoomed]) .dti-viewer-neighbor { display: none; }
+.dti-viewer-layout:not([data-tight-neighbors], [data-zoomed]) .dti-viewer-pagination { display: none; }
+@media (prefers-reduced-motion: no-preference) { .dti-viewer-neighbor img { transition: opacity .18s ease; } }
+.dti-viewer-toolbar { justify-content: center; gap: 6px 11px; flex-wrap: wrap; }
+.dti-viewer-group { gap: 4px; }
+.dti-viewer-group + .dti-viewer-group { border-inline-start: .5px solid #43464d; padding-inline-start: 11px; }
+.dti-viewer-group output { padding-inline: 4px; }
+.dti-viewer-notice { position: absolute; inset: 8px 8px auto; justify-self: center; max-width: min(85%, 28rem); margin: 0; padding: 5px 9px; border: .5px solid #7b6a44; border-radius: 7px; background: #312b20; color: #f1e5ce; font-size: 12px; overflow-wrap: anywhere; }
+.dti-viewer-message { grid-area: 1 / 1; margin: 0; color: #b9bdc5; font-size: 13px; }
+@media (pointer: coarse) {
+  .dti-viewer-button { min-width: 44px; height: 44px; }
+}
+`
+
     function ImageOverlay() {
-      const [view, setView] = React.useState({ open: false, jobIds: [], note: '', working: false, index: 0 })
-      // 缩放与平移：滚轮缩放、按住拖动（触摸同样支持）
-      const [zoom, setZoom] = React.useState(1)
-      const [pos, setPos] = React.useState({ x: 0, y: 0 })
+      const [view, setView] = React.useState({ open: false, jobIds: [], note: '', working: false, index: 0, source: null, launchBox: null, key: null })
+      const [transform, setTransform] = React.useState({ zoom: 1, x: 0, y: 0 })
       const [dragging, setDragging] = React.useState(false)
       const [imageWarning, setImageWarning] = React.useState('')
-      const dragRef = React.useRef(null)
+      const [loadFailed, setLoadFailed] = React.useState(false)
       const dialogRef = React.useRef(null)
-      const onWheel = React.useCallback(event => {
-        setZoom(z => Math.max(0.2, Math.min(8, z * (event.deltaY > 0 ? 0.9 : 1.1))))
-      }, [])
-      const onDragStart = React.useCallback(event => {
-        event.preventDefault()
-        dragRef.current = { x: event.clientX - pos.x, y: event.clientY - pos.y }
-        setDragging(true)
-      }, [pos.x, pos.y])
-      const onDragMove = React.useCallback(event => {
-        if (!dragRef.current) return
-        setPos({ x: event.clientX - dragRef.current.x, y: event.clientY - dragRef.current.y })
-      }, [])
-      const onDragEnd = React.useCallback(() => { dragRef.current = null; setDragging(false) }, [])
-      const onTouchStart = React.useCallback(event => {
-        const touch = event.touches && event.touches[0]
-        if (!touch) return
-        dragRef.current = { x: touch.clientX - pos.x, y: touch.clientY - pos.y }
-        setDragging(true)
-      }, [pos.x, pos.y])
-      const onTouchMove = React.useCallback(event => {
-        const touch = event.touches && event.touches[0]
-        if (!dragRef.current || !touch) return
-        event.preventDefault()
-        setPos({ x: touch.clientX - dragRef.current.x, y: touch.clientY - dragRef.current.y })
-      }, [])
-      openImageOverlay = (next) => setView(current => Object.assign({}, current, next && next.open ? Object.assign({ index: 0, versionAt: 0, versions: [], images: null, jobIds: [] }, next) : next))
-      const close = () => openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0 })
+      const stageRef = React.useRef(null)
+      const imageRef = React.useRef(null)
+      const pointers = React.useRef(new Map())
+      const swipe = React.useRef(null)
+      const entrance = React.useRef(null)
+      const closing = React.useRef(false)
+      const { zoom, x, y } = transform
+
+      openImageOverlay = next => setView(current => ({
+        ...current,
+        ...(next?.open ? { index: 0, versionAt: 0, versions: [], images: null, jobIds: [], source: null, key: null, launchBox: null, ...next } : next),
+      }))
       const total = (view.images ?? view.jobIds).length
       const at = total ? Math.max(0, Math.min(total - 1, Number(view.index) || 0)) : 0
-      // 当前这张图自己的重画版本链（与整场翻页互不影响）
       const versions = Array.isArray(view.versions) ? view.versions : []
       const vTotal = versions.length
       const vAt = vTotal ? Math.max(0, Math.min(vTotal - 1, Number(view.versionAt) || 0)) : 0
-      // 真正显示的那张：有版本链就用版本链的当前版，否则用主列表的当前张
       const shownImage = view.images?.[at]
+      const shownId = vTotal ? versions[vAt] : (shownImage?.jobId || view.jobIds[at])
+      const jobImage = id => id ? BASE + '/jobs?id=' + encodeURIComponent(id) + '&image=1' : ''
+      const src = (!vTotal && shownImage?.url) || jobImage(shownId)
+      const title = shownImage?.alt || view.note || '插图'
+
+      function animateEntrance(element) {
+        if (view.key !== shownImage?.key || !view.launchBox || entrance.current?.element === element || !element.complete || !element.naturalWidth) return
+        entrance.current = { element, motion: animateMediaFrom(element, view.launchBox) }
+      }
+
+      function close(animate = true) {
+        const dialog = dialogRef.current
+        if (!dialog?.open || closing.current) return
+        const source = view.source
+        const box = source?.isConnected ? source.getBoundingClientRect() : null
+        const visible = box && box.bottom > 0 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth
+        const entering = entrance.current?.element === imageRef.current && entrance.current.motion?.playState === 'running'
+        const motion = animate && !entering && zoom === 1 && visible && view.key === shownImage?.key
+          ? animateMediaFrom(imageRef.current, box, true) : null
+        if (!motion) { dialog.close(); return }
+        closing.current = true
+        dialog.dataset.returning = ''
+        void motion.finished.catch(() => {}).then(() => {
+          closing.current = false
+          if (dialog.open) dialog.close()
+          motion.cancel()
+        })
+      }
+
+      const closeFromKeyboard = React.useRef(null)
+      closeFromKeyboard.current = event => {
+        if (event.key !== 'Escape' || !dialogRef.current?.open ||
+          [...document.querySelectorAll('dialog:modal')].at(-1) !== dialogRef.current) return
+        event.preventDefault()
+        event.stopPropagation()
+        close(false)
+      }
+      React.useEffect(() => {
+        if (!view.open) return
+        const escape = event => closeFromKeyboard.current(event)
+        window.addEventListener('keydown', escape, true)
+        return () => window.removeEventListener('keydown', escape, true)
+      }, [view.open])
+
       function illustrationAction(id) {
         const element = shownImage?.element
         if (!element?.isConnected || element.querySelector('img')?.getAttribute('src') !== shownImage.url) return null
-        return element.querySelector(`button[data-dsh-illustration-action="${id}"]:not(:disabled)`)
+        if (id === 'prompt') return element.querySelector('.dsh-tavern-image-actions button[title^="自己改这张图"]:not(:disabled)')
+        return element.querySelector('button[data-dsh-illustration-action="' + id + '"]:not(:disabled)')
       }
+
       function runIllustrationAction(id) {
-        if (!illustrationAction(id)) return
-        close()
+        const button = illustrationAction(id)
+        if (!button) return
+        close(false)
         requestAnimationFrame(() => {
-          const button = illustrationAction(id)
-          if (!button) return
+          if (!button.isConnected) return
           if (id === 'redraw') button.scrollIntoView({ block: 'nearest' })
           button.click()
         })
       }
-      const shownId = vTotal ? versions[vAt] : (shownImage?.jobId || view.jobIds[at])
-      const src = shownImage?.url || (shownId ? BASE + '/jobs?id=' + encodeURIComponent(shownId) + '&image=1' : '')
+
+      function go(delta) {
+        if (total > 1) openImageOverlay({ index: (at + delta + total) % total, versions: [], versionAt: 0 })
+      }
+
+      function goVersion(delta) {
+        if (vTotal > 1) openImageOverlay({ versionAt: (vAt + delta + vTotal) % vTotal })
+      }
+
+      function withinStage(nextZoom, offsetX, offsetY) {
+        const stage = stageRef.current
+        const img = imageRef.current
+        if (!stage || !img || nextZoom <= 1) return { zoom: nextZoom, x: 0, y: 0 }
+        const limitX = Math.max(0, (img.offsetWidth * nextZoom - stage.clientWidth) / 2)
+        const limitY = Math.max(0, (img.offsetHeight * nextZoom - stage.clientHeight) / 2)
+        return { zoom: nextZoom, x: Math.max(-limitX, Math.min(limitX, offsetX)), y: Math.max(-limitY, Math.min(limitY, offsetY)) }
+      }
+
+      function changeZoom(factor, point, movement = { x: 0, y: 0 }) {
+        const bounds = stageRef.current?.getBoundingClientRect()
+        const anchorX = point && bounds ? point.x - (bounds.left + bounds.width / 2) : 0
+        const anchorY = point && bounds ? point.y - (bounds.top + bounds.height / 2) : 0
+        setTransform(current => {
+          const nextZoom = Math.max(1, Math.min(8, current.zoom * factor))
+          const scale = nextZoom / current.zoom
+          return withinStage(nextZoom, anchorX + (current.x - anchorX) * scale + movement.x,
+            anchorY + (current.y - anchorY) * scale + movement.y)
+        })
+      }
+
+      const reset = () => setTransform({ zoom: 1, x: 0, y: 0 })
+      const wheel = React.useRef(null)
+      wheel.current = event => {
+        if (!src || loadFailed || !event.deltaY || event.ctrlKey || event.metaKey) return
+        if (event.cancelable) event.preventDefault()
+        changeZoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, { x: event.clientX, y: event.clientY })
+      }
+
+      function down(event) {
+        if (event.button !== 0) return
+        const point = { x: event.clientX, y: event.clientY }
+        pointers.current.set(event.pointerId, point)
+        swipe.current = event.pointerType === 'touch' && pointers.current.size === 1 && zoom === 1 ? point : null
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setDragging(zoom > 1 || pointers.current.size === 2)
+      }
+
+      function move(event) {
+        const previous = pointers.current.get(event.pointerId)
+        if (!previous) return
+        const next = { x: event.clientX, y: event.clientY }
+        pointers.current.set(event.pointerId, next)
+        if (pointers.current.size === 2) {
+          const other = Array.from(pointers.current.entries()).find(([id]) => id !== event.pointerId)[1]
+          const before = Math.hypot(previous.x - other.x, previous.y - other.y)
+          const after = Math.hypot(next.x - other.x, next.y - other.y)
+          if (before > 0 && after > 0) changeZoom(after / before, {
+            x: (previous.x + other.x) / 2, y: (previous.y + other.y) / 2,
+          }, { x: (next.x - previous.x) / 2, y: (next.y - previous.y) / 2 })
+        } else if (pointers.current.size === 1) {
+          changeZoom(1, null, { x: next.x - previous.x, y: next.y - previous.y })
+        }
+      }
+
+      function end(event) {
+        if (!pointers.current.delete(event.pointerId)) return
+        const start = swipe.current
+        swipe.current = null
+        if (start && event.type === 'pointerup') {
+          const dx = event.clientX - start.x
+          const dy = event.clientY - start.y
+          if (Math.abs(dx) > Math.max(45, Math.abs(dy) * 1.5)) {
+            if (vTotal > 1) goVersion(dx < 0 ? 1 : -1)
+            else go(dx < 0 ? 1 : -1)
+          }
+        }
+        if (!pointers.current.size) setDragging(false)
+      }
+
       React.useEffect(() => {
         let alive = true
         setImageWarning('')
@@ -1023,106 +1088,136 @@ function versionsOf(jobId) {
         }).catch(() => {})
         return () => { alive = false }
       }, [view.open, shownId])
-      const go = (delta) => {
-        if (total < 2) return
-        // 翻整场的时候把版本链清掉，免得两张图的版本串在一起
-        openImageOverlay({ index: (at + delta + total) % total, versions: [], versionAt: 0 })
-      }
-      const goVersion = (delta) => {
-        if (vTotal < 2) return
-        openImageOverlay({ versionAt: (vAt + delta + vTotal) % vTotal })
-      }
+
       React.useLayoutEffect(() => {
         const dialog = dialogRef.current
-        if (!dialog) return
-        dialog.showModal()
-        return () => dialog.close()
+        const stage = stageRef.current
+        if (!dialog || !stage) return
+        if (!dialog.open) dialog.showModal()
+        const scroll = event => wheel.current(event)
+        const resize = new ResizeObserver(() => setTransform(current =>
+          current.zoom === 1 ? current : withinStage(current.zoom, current.x, current.y)))
+        stage.addEventListener('wheel', scroll, { passive: false })
+        resize.observe(stage)
+        return () => {
+          stage.removeEventListener('wheel', scroll)
+          resize.disconnect()
+          if (dialog.open) dialog.close()
+        }
       }, [view.open])
-      const onKey = event => {
-        if (event.key === 'ArrowLeft') { event.preventDefault(); go(-1) }
-        else if (event.key === 'ArrowRight') { event.preventDefault(); go(1) }
-      }
-      React.useEffect(() => { setZoom(1); setPos({ x: 0, y: 0 }); onDragEnd() }, [view.open, src, onDragEnd])
+
+      React.useLayoutEffect(() => {
+        if (view.open && imageRef.current) animateEntrance(imageRef.current)
+      }, [view.open, src])
+
+      React.useLayoutEffect(() => {
+        const stage = stageRef.current
+        const photo = imageRef.current
+        if (!view.open || total < 2 || !stage) return
+        const content = stage.parentElement
+        const layout = content.parentElement
+        const alignNeighbors = () => {
+          const width = photo?.offsetWidth || stage.clientWidth
+          content.style.setProperty('--dti-picture-half', width / 2 + 'px')
+          layout.toggleAttribute('data-tight-neighbors', stage.clientWidth - width < 104)
+        }
+        alignNeighbors()
+        const observer = new ResizeObserver(alignNeighbors)
+        observer.observe(stage)
+        if (photo) observer.observe(photo)
+        return () => {
+          observer.disconnect()
+          content.style.removeProperty('--dti-picture-half')
+          layout.removeAttribute('data-tight-neighbors')
+        }
+      }, [view.open, total, src, loadFailed])
+
+      React.useLayoutEffect(() => {
+        reset()
+        pointers.current.clear()
+        swipe.current = null
+        setDragging(false)
+        setLoadFailed(false)
+      }, [view.open, src])
+
       if (!view.open) return null
-      const controls = {
-        ...buttonStyle, padding: '6px 9px', minWidth: 32, minHeight: 34, color: '#e6ecf5',
-        borderColor: 'rgba(160,180,210,.45)', background: 'rgba(255,255,255,.08)',
+
+      const button = (label, icon, click, props = {}) => h('button', {
+        type: 'button', className: 'dti-viewer-button', title: label, 'aria-label': label, onClick: click, ...props,
+      }, icon)
+      function neighbor(delta, side = true) {
+        const label = delta < 0 ? '上一张' : '下一张'
+        const icon = delta < 0 ? galleryIcon('previous', 'm15 5-7 7 7 7') : galleryIcon('next', 'm9 5 7 7-7 7')
+        if (!side) return button(label, icon, () => go(delta))
+        const index = (at + delta + total) % total
+        const item = view.images?.[index]
+        const url = item?.url || jobImage(item?.jobId || view.jobIds[index])
+        return button(label, h(React.Fragment, null,
+          url ? h('img', { key: url, src: url, alt: '', decoding: 'async', fetchPriority: 'low',
+            onError: event => { event.currentTarget.hidden = true } }) : null,
+          h('span', null, icon)),
+          () => go(delta), { className: 'dti-viewer-button dti-viewer-neighbor', 'data-direction': delta < 0 ? 'previous' : 'next' })
       }
-      return React.createElement('dialog', {
-        ref: dialogRef, 'aria-label': view.note || '图片预览', onKeyDown: onKey,
+      const canZoom = Boolean(src) && !loadFailed
+      const redraw = Boolean(illustrationAction('redraw'))
+      const imageEdit = Boolean(illustrationAction('image-edit'))
+      const editPrompt = Boolean(illustrationAction('prompt'))
+
+      return h('dialog', {
+        ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || '图片预览',
+        onClose: () => openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null }),
         onCancel: event => { event.preventDefault(); close() },
-        style: {
-          position: 'fixed', inset: 0, margin: 0, border: 0, width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none',
-          background: '#14171c', overflow: 'hidden', padding: '12px clamp(8px, 2vw, 20px)', boxSizing: 'border-box',
+        onKeyDown: event => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault()
+            const delta = event.key === 'ArrowLeft' ? -1 : 1
+            if (vTotal > 1 && (event.shiftKey || total < 2)) goVersion(delta)
+            else go(delta)
+          } else if (canZoom && ['+', '=', '-', '0'].includes(event.key) && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault()
+            if (event.key === '0') reset()
+            else changeZoom(event.key === '-' ? .8 : 1.25)
+          }
         },
-        onClick: close,
-      }, React.createElement('div', {
-        style: { maxWidth: '1440px', height: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 8 },
-        onClick: event => event.stopPropagation(),
       },
-        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-          React.createElement('div', { style: { color: '#e6ecf5', fontSize: '15px', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-            view.working ? '正在生成…' : (view.note || '插图')),
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' } },
-            total > 1 ? React.createElement('button', {
-              type: 'button', onClick: () => go(-1), title: '上一张（←）',
-              style: controls,
-            }, '◀') : null,
-            total > 1 ? React.createElement('span', { style: { fontSize: '12px', color: '#9aa3b2', minWidth: '44px', textAlign: 'center' } }, (at + 1) + ' / ' + total) : null,
-            total > 1 ? React.createElement('button', {
-              type: 'button', onClick: () => go(1), title: '下一张（→）',
-              style: controls,
-            }, '▶') : null,
-            src ? React.createElement('button', { type: 'button', title: '缩小', style: controls, onClick: () => setZoom(z => Math.max(0.2, z / 1.25)) }, '−') : null,
-            src ? React.createElement('button', { type: 'button', title: '重置缩放', style: controls,
-              onClick: () => { setZoom(1); setPos({ x: 0, y: 0 }) } }, Math.round(zoom * 100) + '%') : null,
-            src ? React.createElement('button', { type: 'button', title: '放大', style: controls, onClick: () => setZoom(z => Math.min(8, z * 1.25)) }, '+') : null,
-            illustrationAction('redraw') ? React.createElement('button', { type: 'button', style: controls, onClick: () => runIllustrationAction('redraw') }, '重画') : null,
-            illustrationAction('image-edit') ? React.createElement('button', { type: 'button', style: controls, onClick: () => runIllustrationAction('image-edit') }, '改图') : null,
-            React.createElement('button', {
-              type: 'button', onClick: close,
-              style: controls,
-            }, '关闭'),
-          ),
-        ),
-        view.working ? React.createElement('div', { style: { color: '#9aa3b2', fontSize: '14px', padding: '30px 0', textAlign: 'center' } }, '规划中，通常十几秒…') : null,
-        imageWarning ? React.createElement('div', { role: 'status', style: { color: '#e2b93b', fontSize: '12px', textAlign: 'center', padding: '8px 10px', marginBottom: '8px', background: 'rgba(226,185,59,.1)', borderRadius: '8px' } }, imageWarning) : null,
-        React.createElement('div', {
-          style: { flex: 1, minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', placeItems: 'center', overflow: 'hidden' },
-          onClick: event => { if (event.target === event.currentTarget) close() },
-        },
-          src ? React.createElement('img', {
-            key: src, src, alt: shownImage?.alt || view.note || '插图',
-            draggable: false,
-            onWheel: onWheel, onMouseDown: onDragStart, onMouseMove: onDragMove, onMouseUp: onDragEnd,
-            onMouseLeave: onDragEnd, onTouchStart: onTouchStart, onTouchMove: onTouchMove, onTouchEnd: onDragEnd,
-            style: {
-              display: 'block', maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto',
-              objectFit: 'contain', borderRadius: '12px', background: '#1a1d24',
-              cursor: zoom > 1 ? 'grab' : 'default', userSelect: 'none', touchAction: 'none',
-              transform: 'translate(' + pos.x + 'px,' + pos.y + 'px) scale(' + zoom + ')',
-              transition: dragging ? 'none' : 'transform .12s',
-            },
-          }) : null,
-        ),
-          // 这张图自己的重画版本（跟上面"整场翻页"是两回事），只有多于 1 版才显示
-          vTotal > 1 ? React.createElement('div', {
-            style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' },
-            onClick: event => event.stopPropagation(),
-          },
-            React.createElement('span', { style: { fontSize: '12px', color: '#9aa3b2' } }, '重画版本'),
-            React.createElement('button', {
-              type: 'button', onClick: () => goVersion(-1), title: '上一个版本',
-              style: { padding: '3px 12px', fontSize: '13px', borderRadius: '8px', border: '1px solid rgba(160,180,210,.5)', background: 'rgba(255,255,255,.06)', color: '#dbe3ee', cursor: 'pointer' },
-            }, '◀'),
-            React.createElement('span', { style: { fontSize: '12px', color: '#c8d2e0', minWidth: '40px', textAlign: 'center' } }, (vAt + 1) + ' / ' + vTotal),
-            React.createElement('button', {
-              type: 'button', onClick: () => goVersion(1), title: '下一个版本',
-              style: { padding: '3px 12px', fontSize: '13px', borderRadius: '8px', border: '1px solid rgba(160,180,210,.5)', background: 'rgba(255,255,255,.06)', color: '#dbe3ee', cursor: 'pointer' },
-            }, '▶'),
-          ) : null,
-        total ? React.createElement('div', { style: { color: '#8b95a5', fontSize: '12px', textAlign: 'center', paddingBottom: 2 } }, '点空白处关闭' + (total > 1 ? '　也可以点上方箭头或按 ← → 切换' : '')) : null,
-      ))
+        h('style', null, IMAGE_VIEWER_CSS),
+        h('div', { className: 'dti-viewer-layout', 'data-zoomed': zoom > 1 || undefined },
+          h('header', { className: 'dti-viewer-header' },
+            h('div', { className: 'dti-viewer-heading' },
+              h('h2', { title }, view.working ? '正在生成…' : title),
+              total > 1 ? h('output', { 'aria-label': '当前图片' }, (at + 1) + ' / ' + total) : null),
+            button('关闭', h(React.Fragment, null, h('span', null, '退出预览'), GALLERY_ICONS.exit), () => close(false),
+              { autoFocus: true, className: 'dti-viewer-button dti-viewer-close' })),
+          h('div', { className: 'dti-viewer-content',
+            onClick: event => { if (event.target === event.currentTarget) close() } },
+          total > 1 ? neighbor(-1) : null,
+          h('div', { ref: stageRef, className: 'dti-viewer-stage',
+            onClick: event => { if (event.target === event.currentTarget) close() } },
+            src && !loadFailed ? h('img', { ref: imageRef, key: src, src, alt: title, className: 'dti-viewer-picture', draggable: false,
+              'data-zoomed': zoom > 1 ? '' : undefined, 'data-dragging': dragging ? '' : undefined,
+              onPointerDown: down, onPointerMove: move, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end,
+              onDoubleClick: () => zoom > 1 ? reset() : changeZoom(2),
+              onError: () => setLoadFailed(true),
+              onLoad: event => animateEntrance(event.currentTarget),
+              style: { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')' },
+            }) : h('p', { role: 'status', className: 'dti-viewer-message' }, view.working ? '正在生成图片' : '图片无法显示'),
+            imageWarning ? h('p', { role: 'status', className: 'dti-viewer-notice' }, imageWarning) : null),
+          total > 1 ? neighbor(1) : null),
+          h('footer', { className: 'dti-viewer-toolbar' },
+            total > 1 ? h('div', { className: 'dti-viewer-group dti-viewer-pagination', role: 'group', 'aria-label': '切换图片' },
+              neighbor(-1, false), neighbor(1, false)) : null,
+            canZoom ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '缩放' },
+              button('缩小', galleryIcon('minus', 'M5 12h14'), () => changeZoom(.8), { disabled: zoom <= 1 }),
+              button('重置缩放', Math.round(zoom * 100) + '%', reset),
+              button('放大', galleryIcon('plus', 'M5 12h14m-7-7v14'), () => changeZoom(1.25), { disabled: zoom >= 8 })) : null,
+            vTotal > 1 ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '重画版本' },
+              button('上一个版本', galleryIcon('previous', 'm15 5-7 7 7 7'), () => goVersion(-1)),
+              h('output', null, '版本 ' + (vAt + 1) + '/' + vTotal),
+              button('下一个版本', galleryIcon('next', 'm9 5 7 7-7 7'), () => goVersion(1))) : null,
+            redraw || imageEdit || editPrompt ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '图片操作' },
+              redraw ? button('重画', GALLERY_ICONS.redraw, () => runIllustrationAction('redraw')) : null,
+              editPrompt ? button('改提示词重画', GALLERY_ICONS.prompt, () => runIllustrationAction('prompt')) : null,
+              imageEdit ? button('改图', GALLERY_ICONS.imageEdit, () => runIllustrationAction('image-edit')) : null) : null)))
     }
 
     // 生图按钮兼容没有 registerIllustrator 的宿主。

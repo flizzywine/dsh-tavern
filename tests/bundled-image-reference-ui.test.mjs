@@ -10,7 +10,7 @@ function extract(start, end) {
   return source.slice(at, until)
 }
 const referenceEditor = extract('    function ReferenceImageEditor(', '    function SettingsPanel(')
-const generationCard = extract('      function generationModeCard(', '      function planTab(')
+const generationCard = extract('      function generationModeCard(', '      function strategyField(')
 const clone = value => JSON.parse(JSON.stringify(value))
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
@@ -24,6 +24,7 @@ function walk(node, predicate, result = []) {
 function text(node) { return Array.isArray(node) ? node.map(text).join('') : node == null || typeof node === 'boolean' ? '' : typeof node === 'object' ? text(node.children || []) : String(node) }
 function one(tree, predicate) { const result = walk(tree, predicate); assert.equal(result.length, 1); return result[0] }
 const h = (type, props, ...children) => ({ type, props: props || {}, children })
+const promptField = (label, control) => h('label', null, label, control)
 const image = letter => ({ id: letter.repeat(64), mediaType: 'image/png', name: 'reference.png', byteLength: 8 })
 const file = (changes = {}) => ({ name: 'reference.png', size: 8, type: 'image/png', data: 'data:image/png;base64,aGVsbG8=', ...changes })
 function mount(initial = {}) {
@@ -122,7 +123,7 @@ for (const [backend, protocol, supported] of [
     const effective = selected?.provider === 'custom' ? selected.options?.apiProtocol || 'openai' : selected?.provider
     return new Set(['atlascloud', 'openai', 'gemini', 'gemini-chat', 'sdwebui', 'seedream', 'grok', 'qwen']).has(effective)
   }
-  const context = vm.createContext({ h, config, data, channelSecretDrafts: {}, uiSupportsImageReferences, imageBackend: backend, S: { card: {}, row: {}, input: {}, label: {} }, save: patch => patches.push(clone(patch)) })
+  const context = vm.createContext({ h, promptField, config, data, channelSecretDrafts: {}, uiSupportsImageReferences, imageBackend: backend, S: { input: {} }, save: patch => patches.push(clone(patch)) })
   const tree = vm.runInContext(`(()=>{${generationCard};return generationModeCard()})()`, context)
   const select = one(tree, node => node.props['aria-label'] === '默认生图模式')
   assert.equal(select.props.value, 'reference')
@@ -136,7 +137,7 @@ for (const [backend, protocol, supported] of [
 
 test('global generation selector offers auto (use references when the picture has them)', () => {
   const config = { generationMode: 'auto', imageBackend: 'custom', activeImageChannel: 'channel', imageChannels: [{ id: 'channel', provider: 'custom', options: { apiProtocol: 'novelai' } }] }, patches = []
-  const context = vm.createContext({ h, config, data: { config }, channelSecretDrafts: {}, uiSupportsImageReferences: () => false, imageBackend: 'custom', S: { card: {}, row: {}, input: {}, label: {} }, save: patch => patches.push(clone(patch)) })
+  const context = vm.createContext({ h, promptField, config, data: { config }, channelSecretDrafts: {}, uiSupportsImageReferences: () => false, imageBackend: 'custom', S: { input: {} }, save: patch => patches.push(clone(patch)) })
   const tree = vm.runInContext(`(()=>{${generationCard};return generationModeCard()})()`, context)
   const select = one(tree, node => node.props['aria-label'] === '默认生图模式')
   assert.equal(select.props.value, 'auto')
