@@ -40,8 +40,8 @@ function titleMatchRank(row, keys, keyword) {
 
 // JSON remains authoritative. Immutable content generations can be shared by games;
 // every operation resolves the calling game's CURRENT generation before granting access.
-export function createWorldbookFiles({ directory, load, resourcesAvailable = () => true }) {
-  const files = createWorldbookFileStore(directory), snapshots = new WeakMap()
+export function createWorldbookFiles({ directory, load, resourcesAvailable = () => true, collection, report, warn }) {
+  const files = createWorldbookFileStore(directory, { collection, report, warn }), snapshots = new WeakMap()
   async function current(lookup) {
     lookup?.signal?.throwIfAborted()
     const scope = lookup?.scope
@@ -190,6 +190,10 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
     },
     // A deleted card's derived files (named after its file, as current() labels them); a game that reads them again regenerates them.
     removeCard: cardPath => files.removeLabelled(path.parse(String(cardPath)).name),
+    // Old generations are a cache of JSON state (access is granted only to the current one).
+    collect: options => files.collect(options),
+    collectSoon: () => files.collectSoon(),
+    stop: () => files.dispose(),
     async removeChat() {}, // Other games and saved versions may still use these derived files.
     async inspect(lookup) {
       const view = await current(lookup)
