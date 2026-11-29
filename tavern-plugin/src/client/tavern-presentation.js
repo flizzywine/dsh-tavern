@@ -75,9 +75,9 @@ function installTavernPresentation(ctx) {
         function syncHostSurfaces() {
             rafId = 0;
             if (disposed || !document.body) return;
-            const dark = document.body.hasAttribute("data-ds-dark-theme");
-            const fallbackBase = dark ? [24, 23, 21, 1] : [255, 255, 255, 1];
             const bodyStyle = getComputedStyle(document.body);
+            const dark = document.body.hasAttribute("data-ds-dark-theme") || bodyStyle.colorScheme === "dark" || document.documentElement.classList.contains("dark");
+            const fallbackBase = dark ? [24, 23, 21, 1] : [255, 255, 255, 1];
             // 优先使用不透明的 --dsw-alias-bg-base；若开启壁纸导致其变为半透明，则取 dsh-dream-skin 保留的不透明底色。
             let bg = "";
             if (bodyStyle.getPropertyValue("--dsw-alias-bg-base").trim()) {
@@ -120,6 +120,8 @@ function installTavernPresentation(ctx) {
 
         syncHostSurfaces();
         const offTheme = typeof ctx.on === "function" ? ctx.on("theme/change", schedule) : null;
+        const systemTheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+        systemTheme?.addEventListener("change", schedule);
         let observer = null;
         if (typeof MutationObserver === "function") {
             observer = new MutationObserver(records => {
@@ -140,6 +142,7 @@ function installTavernPresentation(ctx) {
             if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
             if (observer) observer.disconnect();
             if (typeof offTheme === "function") offTheme();
+            systemTheme?.removeEventListener("change", schedule);
             hostStyle.remove();
             probe.remove();
             if (document.body && document.body.getAttribute("data-fk-context") === lastContext) {

@@ -209,6 +209,15 @@ test('右侧栏世界书库随宿主皮肤与壁纸实时更新表面调色板�
   assert.equal(dark.libraryColor, 'rgb(250, 249, 245)')
   assert.equal(dark.primaryColor, 'rgb(212, 137, 108)')
   assert.equal(dark.surfaceToken, 'rgb(24, 23, 21)')
+
+  await page.evaluate(() => {
+    document.body.removeAttribute('data-ds-dark-theme')
+    document.body.style.removeProperty('--dsw-alias-bg-base')
+    document.body.style.removeProperty('--dsh-dream-skin-composer-base')
+  })
+  await page.waitForFunction(() => document.body.getAttribute('data-fk-context') === 'chat-light')
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.waitForFunction(() => document.body.getAttribute('data-fk-context') === 'chat-dark')
 })
 
 test('Bloom paints both sidebars and keeps the fullscreen panel legible', async t => {
