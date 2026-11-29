@@ -5,6 +5,13 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const plugin = 'dsh-tavern-story-director'
     const questionLimit = 2000
+    const promptTemplates = [
+      ['脑暴灵感', '结合当前局势，和我脑暴几个不同的剧情走向，说说各自可以从哪件事切入。'],
+      ['加点冲突', '结合角色现有的动机和关系，和我聊聊接下来能自然引出哪些矛盾、阻力或代价。'],
+      ['回收伏笔', '找找已经埋下的伏笔，和我聊聊哪些适合现在揭开，哪些可以继续铺垫。'],
+      ['剧情路线', '和我梳理长线目标、眼前这一幕的重点，以及接下来几轮可以怎样推进。'],
+      ['调整节奏', '帮我看看哪些发展适合加快，哪些需要放慢。聊聊该留多少铺垫、阻力和角色反应空间。']
+    ]
 
     function DirectorPanel({ ui, sidebar, gameId, visible, openTrace }) {
       const [state, setState] = React.useState(null)
@@ -19,6 +26,7 @@ window.__ModuleLoader__.load({
       const [modelLoadAttempt, reloadModels] = React.useState(0)
       const retry = React.useRef(null)
       const submitting = React.useRef(false)
+      const guidePanelId = React.useId()
 
       React.useEffect(() => {
         if (visible === false) return
@@ -132,16 +140,33 @@ window.__ModuleLoader__.load({
       }
       if (!sidebar.renderSideChat) return h('p', null, '更新 DSH Tavern 后可以打开导演对话。')
 
-      const guideTitle = state?.enabled ? '当前 Guide' : 'Guide 已暂停'
-      const hasGuideControls = state?.enabled || state?.guideText
-      const guideButton = hasGuideControls && h('button', {
+      const guideButton = h('button', {
         type: 'button', className: 'tavern-director-guide-button', 'aria-expanded': guideOpen,
+        'aria-controls': guideOpen ? guidePanelId : undefined,
+        disabled: !state,
         onClick: () => setGuideOpen(open => !open)
-      }, guideTitle)
-      const guidePanel = hasGuideControls && guideOpen && h('div', { className: 'tavern-director-guide' },
-        h('p', null, direction || '当前没有剧情方向。'),
-        h('button', { type: 'button', className: 'tavern-director-guide-button', onClick: toggle, disabled: changingGuide },
+      }, '查看 Guide')
+      const guidePanel = state && guideOpen && h('div', { id: guidePanelId, className: 'tavern-director-guide' },
+        h('p', null, direction || '当前没有 Guide。'),
+        !state.enabled && state.guideText && h('p', null, 'Guide 已暂停'),
+        (state.enabled || state.guideText) && h('button', {
+          type: 'button', className: 'tavern-director-guide-button', onClick: toggle, disabled: changingGuide
+        },
           state.enabled ? '暂停' : '恢复'))
+      const firstParagraph = question.split('\n\n', 1)[0]
+      const notes = promptTemplates.some(([, prompt]) => prompt === firstParagraph)
+        ? question.slice(firstParagraph.length + 2)
+        : question
+      const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': '导演对话快捷操作' },
+        guideButton,
+        promptTemplates.map(([label, prompt]) => {
+          const draft = notes.trim() ? prompt + '\n\n' + notes : prompt
+          return h('button', {
+            key: label, type: 'button', className: 'tavern-director-guide-button', title: prompt,
+            disabled: draft.length > questionLimit,
+            onClick: () => setQuestion(draft)
+          }, label)
+        }))
       const traceButton = state?.traceSessionId && h('button', {
         type: 'button', className: 'tavern-director-guide-button',
         title: '在 DSH 中打开导演子代理，查看请求与执行轨迹',
@@ -159,7 +184,7 @@ window.__ModuleLoader__.load({
         status: waiting ? '导演正在回复…' : review ? '正在复盘剧情…' : !state && !error ? '正在读取导演对话…' : undefined,
         error,
         onRetry: !state ? () => { setError(''); reload(value => value + 1) } : undefined,
-        tools: h(React.Fragment, null, guideButton, traceButton),
+        tools: traceButton,
         model: {
           label: modelLabel, title: '剧情导演模型', disabled: busy || review,
           items: modelItems, selectedIds: [selectedModel],
@@ -168,7 +193,7 @@ window.__ModuleLoader__.load({
             else if (id !== selectedModel && selections.has(id)) void setModel(selections.get(id))
           }
         },
-        feedback: guidePanel
+        feedback: h(React.Fragment, null, guidePanel, shortcuts)
       })
     }
 
@@ -187,7 +212,9 @@ window.__ModuleLoader__.load({
           style.textContent = `
             .tavern-director-guide { flex:none; max-height:32vh; overflow:auto; margin:0 8px; padding:8px; border:1px solid var(--dsw-alias-border-2); border-radius:10px; color:var(--dsw-alias-label-primary); font:var(--dsw-font-xxs-12); }
             .tavern-director-guide p { margin:0 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
+            .tavern-director-shortcuts { display:flex; flex:none; flex-wrap:wrap; gap:4px; margin:0 8px; }
             .tavern-director-guide-button { padding:4px 7px; border:0; border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary); font:var(--dsw-font-xxs-12); cursor:pointer; }
+            .tavern-director-shortcuts button { border:1px solid var(--dsw-alias-border-2); }
             .tavern-director-guide-button:hover:not(:disabled), .tavern-director-guide-button[aria-expanded="true"] { background:var(--dsw-alias-fill-2); color:var(--dsw-alias-label-primary); }
             .tavern-director-guide-button:disabled { opacity:.45; cursor:default; }
           `

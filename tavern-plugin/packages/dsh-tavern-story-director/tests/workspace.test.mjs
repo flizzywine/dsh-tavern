@@ -4,7 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { JSDOM } from 'jsdom'
 
-test('导演侧栏只显示对话与 Guide，并保留原生轨迹入口', async t => {
+test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理轨迹', async t => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>')
   const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true }
   const saved = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
@@ -71,12 +71,29 @@ test('导演侧栏只显示对话与 Guide，并保留原生轨迹入口', async
     assert.deepEqual(calls.at(-1), ['openPanel', 'director', 'game'])
     assert.equal(chat.messages.length, 1)
     assert.equal(chat.messages[0].role, 'assistant')
-    assert.doesNotMatch(host.textContent, /剧情计划|裁定设置|脑暴灵感/)
+    assert.doesNotMatch(host.textContent, /剧情计划|裁定设置/)
+    const shortcuts = host.querySelector('[aria-label="导演对话快捷操作"]')
+    const input = host.querySelector('textarea')
+    assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
+    const callsBeforeDrafting = calls.length
+    await click('查看 Guide')
+    assert.match(host.textContent, /当前没有 Guide/)
+    await click('查看 Guide')
+    await click('脑暴灵感')
+    assert.match(input.value, /脑暴几个不同的剧情走向/)
+    await click('剧情路线')
+    assert.match(input.value, /^和我梳理长线目标/)
     await act(async () => { chat.onChange('让失踪案从钟楼开始。人物关系慢一点。') })
+    await click('加点冲突')
+    await click('调整节奏')
+    assert.match(input.value, /^帮我看看哪些发展适合加快.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
+    assert.equal(calls.length, callsBeforeDrafting)
+    await act(async () => { chat.onChange(input.value + '这次先讨论两人的关系。') })
     await click('发送')
-    assert.match(calls.at(-1)[1].question, /关系慢一点/)
+    assert.match(calls.at(-1)[1].question, /^帮我看看哪些发展适合加快.*\n\n.*这次先讨论两人的关系。$/)
+    assert.equal(input.value, '')
     assert.match(host.textContent, /先从钟楼的异动展开/)
-    await click('当前 Guide')
+    await click('查看 Guide')
     assert.equal(host.querySelector('.tavern-director-guide p').textContent, direction)
     await click('暂停')
     assert.match(host.textContent, /Guide 已暂停/)
