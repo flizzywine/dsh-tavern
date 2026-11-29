@@ -1,5 +1,10 @@
 import { inflateRawSync } from 'node:zlib'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { combineStructuredPrompt } from './prompt-presets.js'
 import { effectiveImageProvider, imageReferenceLimit, openaiCompatibleFormat, supportsImageReferences, supportsImageTaskResume } from './image-provider-capabilities.js'
 export { effectiveImageProvider, supportsImageReferences, supportsImageTaskResume }
@@ -801,6 +806,263 @@ function wait(ms, signal) {
     signal.addEventListener('abort', abort, { once: true })
   })
 }
+// ── Anima (latent.moe) ─────────────────────────────────────────────────────
+// The Cloudflare front of latent.moe resets Node fetch connections, so this adapter never
+// touches fetchImpl: submit, poll and download are each one curl.exe child process, and the
+// body/response travel through files because Windows argv quoting eats inline JSON.
+const ANIMA_SUCCESS = new Set(['succeeded', 'success', 'completed', 'done'])
+const ANIMA_FAILURE = new Set(['failed', 'error', 'cancelled', 'canceled', 'timeout'])
+const ANIMA_SAMPLERS = ['euler', 'res_multistep', 'er_sde']
+const ANIMA_SCHEDULERS = ['sgm_uniform', 'beta', 'beta57', 'linear_quadratic']
+const ANIMA_RESOLUTIONS = ['square', 'portrait', 'landscape']
+
+function curlExecutable() {
+  const system = process.env.SystemRoot ? join(process.env.SystemRoot, 'System32', 'curl.exe') : ''
+  return system && existsSync(system) ? system : 'curl.exe'
+}
+
+function animaAuthArgs(channel, json = false) {
+  const argv = []
+  if (channel?.authMode !== 'none' && channel?.apiKey) argv.push('-H', `authorization: Bearer ${channel.apiKey}`)
+  if (json) argv.push('-H', 'content-type: application/json')
+  argv.push('-H', `user-agent: ${USER_AGENT}`)
+  return argv
+}
+
+/** Run one curl child process. Aborting the scope kills it; no shell, no quoting, no argv JSON. */
+function runCurl(argv, { timeoutMs = 180_000, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason || new Error('已取消')); return }
+    const child = spawn(curlExecutable(), ['-sS', '--max-time', String(Math.max(5, Math.round(timeoutMs / 1000) - 5)), ...argv], { windowsHide: true })
+    let stdout = '', stderr = '', settled = false
+    const settle = (error, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener?.('abort', onAbort)
+      if (error) reject(error)
+      else resolve(value)
+    }
+    const stop = () => { try { child.kill() } catch {} }
+    const onAbort = () => { stop(); settle(signal?.reason instanceof Error ? signal.reason : new Error('已取消')) }
+    const timer = setTimeout(() => { stop(); settle(new Error(`curl 超过 ${Math.round(timeoutMs / 1000)} 秒没有返回`)) }, timeoutMs)
+    signal?.addEventListener?.('abort', onAbort, { once: true })
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', chunk => { stdout += chunk })
+    child.stderr.on('data', chunk => { stderr += chunk })
+    child.on('error', error => settle(new Error('无法调用 curl.exe（Windows 10 及以上自带）：' + (error?.message || error))))
+    child.on('close', code => settle(null, { code, stdout, stderr }))
+  })
+}
+
+async function animaScratch() {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-anima-'))
+  return { dir, dispose: () => rm(dir, { recursive: true, force: true }).catch(() => {}) }
+}
+
+const animaPick = (value, allowed, fallback) => typeof value === 'string' && allowed.includes(value) ? value : fallback
+
+function animaResolution(channel, width, height) {
+  const fixed = String(option(channel, 'resolution', 'auto')).toLowerCase()
+  if (ANIMA_RESOLUTIONS.includes(fixed)) return fixed
+  const w = Number(width), h = Number(height)
+  if (!(w > 0) || !(h > 0)) return 'portrait'
+  if (w > h * 1.15) return 'landscape'
+  if (h > w * 1.15) return 'portrait'
+  return 'square'
+}
+
+/**
+ * Anima reads weight by position, not by syntax: `{{tag}}`, `(tag:1.2)` and `2::tag::` are all
+ * emitted literally and waste tokens, so strip every wrapper and keep the words in order.
+ */
+function animaPromptText(value) {
+  let out = String(value ?? '')
+  // Escaped brackets first: NovelAI writes a literal paren as `\(`.
+  out = out.replace(/\\([()\[\]{}])/g, '$1')
+  // Numeric emphasis layers: keep the words, drop the wrapper.
+  out = out.replace(/(\d+(?:\.\d+)?)::((?:(?!::)[\s\S])*?)::/g, (_match, _weight, body) =>
+    String(body).split(',').map(word => word.trim()).filter(Boolean).join(', '))
+  // `(tag:1.2)` → `tag`, then peel the remaining bracket emphasis layer by layer.
+  out = out.replace(/\(\s*([^()]*?)\s*:\s*-?\d+(?:\.\d+)?\s*\)/g, '$1')
+  for (let round = 0; round < 6 && /\([^()]*\)/.test(out); round++) out = out.replace(/\(([^()]*)\)/g, '$1')
+  out = out.replace(/[{}]/g, '').replace(/[\[\]]/g, '').replace(/[\r\n]+/g, ', ')
+  return out.split(',').map(part => part.replace(/\s+/g, ' ').trim()).filter(Boolean).join(', ')
+}
+
+function animaPayload(channel, request) {
+  const { width, height } = dims(request)
+  const payload = {
+    prompt: animaPromptText(request.positive),
+    resolution: animaResolution(channel, width, height),
+    steps: clampedNumber(request.steps ?? option(channel, 'steps', 8), 1, 12, 8),
+    sampler: animaPick(option(channel, 'sampler', 'euler'), ANIMA_SAMPLERS, 'euler'),
+    scheduler: animaPick(option(channel, 'scheduler', 'sgm_uniform'), ANIMA_SCHEDULERS, 'sgm_uniform'),
+  }
+  // Caller negative wins; the channel can carry its own default negative for requests without one.
+  const negative = animaPromptText(request.negative || option(channel, 'negative', ''))
+  if (negative) payload.negativePrompt = negative
+  if (Number.isSafeInteger(request.seed) && request.seed >= 0) payload.seed = request.seed
+  return payload
+}
+
+// Platform ids are stored in the job record and must survive `validTaskId` ([\w-] only),
+// so they are hex-encoded on the way in and decoded on the way out.
+const encodeAnimaTaskId = value => Buffer.from(String(value ?? ''), 'utf8').toString('hex')
+function decodeAnimaTaskId(value) {
+  try {
+    const text = Buffer.from(String(value ?? ''), 'hex').toString('utf8')
+    return text || String(value ?? '')
+  } catch {
+    return String(value ?? '')
+  }
+}
+
+async function animaRequest(channel, ctx, { path, method = 'GET', body, timeoutMs = 60_000, billable = false, headers = [] }) {
+  const scratch = await animaScratch()
+  try {
+    const outPath = join(scratch.dir, 'response.bin')
+    // Only idempotent GETs are retried: a retried POST could create a second paid task.
+    const retry = method === 'GET' ? ['--retry', '2', '--retry-delay', '2', '--retry-all-errors'] : []
+    const argv = [...retry, joinUrl(ctx.base, path), ...animaAuthArgs(channel, Boolean(body)), ...headers, '-o', outPath, '-w', '%{http_code}']
+    if (method !== 'GET') argv.unshift('-X', method)
+    let bodyPath = ''
+    if (body !== undefined) {
+      bodyPath = join(scratch.dir, 'body.json')
+      await writeFile(bodyPath, JSON.stringify(body), 'utf8')
+      argv.push('--data-binary', '@' + bodyPath)
+    }
+    const { code, stdout, stderr } = await runCurl(argv, { timeoutMs, signal: ctx.signal })
+    const status = Number(String(stdout).trim()) || 0
+    // A paid submission counts from the moment the request leaves, not from its response.
+    if (billable) ctx.noteSubmission?.(status || null)
+    if (code !== 0) {
+      const detail = (stderr || '').trim().slice(0, 300)
+      const error = new Error(`anima 请求失败：curl 退出码 ${code}${detail ? `，${detail}` : ''}`)
+      error.providerDefinitiveFailure = false
+      throw error
+    }
+    const raw = await readFile(outPath, 'utf8').catch(() => '')
+    let data = null
+    try { data = JSON.parse(raw) } catch { data = null }
+    return { status, data, raw }
+  } finally {
+    await scratch.dispose()
+  }
+}
+
+function animaError(status, data, raw, channel) {
+  const detail = data?.error?.message || data?.error || data?.message || data?.msg || raw.slice(0, 300) || '无返回内容'
+  const error = new Error(`anima HTTP ${status}：${redact(typeof detail === 'string' ? detail : JSON.stringify(detail), channel)}`)
+  // A 4xx rejection proves no paid task was created; 5xx and timeouts do not.
+  error.providerDefinitiveFailure = status >= 400 && status < 500
+  return error
+}
+
+async function animaSubmit(channel, request, ctx) {
+  await ctx.onGenerationSubmit?.()
+  ctx.signal.throwIfAborted()
+  // Marked before the request leaves: a killed curl or a lost response still counts as
+  // "may have succeeded" and never turns into an automatic second submission.
+  ctx.noteSubmission?.(null)
+  const path = endpointFromOption(channel, 'generatePath', '/api/generate')
+  // Idempotency-Key 让平台在同一个请求被重复投递时只建一个任务（官方流程里也有这个头）。
+  const idempotency = ['-H', `idempotency-key: dsh-${randomBytes(8).toString('hex')}`]
+  const { status, data, raw } = await animaRequest(channel, ctx, { path, method: 'POST', body: animaPayload(channel, request), timeoutMs: 180_000, billable: true, headers: idempotency })
+  if (status < 200 || status >= 300) throw animaError(status, data, raw, channel)
+  if (!data || typeof data.id !== 'string' || !data.id) throw new Error('anima 没有返回任务编号：' + raw.slice(0, 300))
+  return data
+}
+
+async function animaWait(channel, jobId, ctx) {
+  const interval = bounded(option(channel, 'pollIntervalMs', 4000), 500, 30_000)
+  const deadline = Date.now() + bounded(option(channel, 'pollTimeoutMs', 240_000), 1000, 600_000)
+  const path = endpointFromOption(channel, 'taskPath', '/api/generate/')
+  while (true) {
+    ctx.signal.throwIfAborted()
+    const { status, data, raw } = await animaRequest(channel, ctx, {
+      path: `${path.replace(/\/?$/, '/')}${encodeURIComponent(jobId)}`, timeoutMs: 60_000,
+    })
+    if (status < 200 || status >= 300) throw animaError(status, data, raw, channel)
+    if (!data) throw new Error('anima 查询返回了无效 JSON')
+    const state = String(data.status || '').toLowerCase()
+    if (ANIMA_SUCCESS.has(state)) return data
+    if (ANIMA_FAILURE.has(state)) {
+      const detail = data.errorCode || data.error?.message || data.error || state
+      const error = new Error('anima 任务失败：' + String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 300))
+      error.providerDefinitiveFailure = true
+      throw error
+    }
+    // An unknown state is treated as still running: a new intermediate state must not look
+    // like a failure and trigger a second paid submission.
+    if (Date.now() >= deadline) {
+      throw new Error(`anima 任务 ${jobId} 等待超时（当前 ${state || '未知'}，队列 ${data.queuePosition ?? '?'}）；`
+        + '平台可能仍在生成，作业里保留了任务号，稍后重新查询即可，不要重新提交')
+    }
+    await wait(interval, ctx.signal)
+  }
+}
+
+async function animaDownload(channel, ctx, artworkId) {
+  const scratch = await animaScratch()
+  try {
+    const outPath = join(scratch.dir, 'image.bin')
+    const path = `/api/media/${encodeURIComponent(artworkId)}?size=${encodeURIComponent(String(option(channel, 'mediaSize', 'original')))}`
+    const { code, stderr } = await runCurl(['--retry', '2', '--retry-delay', '2', '--retry-all-errors',
+      joinUrl(ctx.base, path), ...animaAuthArgs(channel), '-o', outPath], { timeoutMs: 120_000, signal: ctx.signal })
+    if (code !== 0) throw new Error(`anima 取图失败：curl 退出码 ${code}${(stderr || '').trim() ? `，${stderr.trim().slice(0, 200)}` : ''}`)
+    const bytes = await readFile(outPath)
+    if (!bytes.length) throw new Error('anima 取图为空')
+    if (bytes.length > ctx.max) throw new Error('anima 返回的图片超过允许大小')
+    return { bytes, mediaType: imageType(bytes) }
+  } finally {
+    await scratch.dispose()
+  }
+}
+
+async function generateAnima(channel, request, ctx) {
+  if (request.references?.length) throw new Error('anima 渠道不支持参考图；请改用文生图，或换支持参考图的渠道')
+  let job
+  if (ctx.resumeTaskId) {
+    job = { id: decodeAnimaTaskId(ctx.resumeTaskId) }
+  } else {
+    job = await animaSubmit(channel, request, ctx)
+    if (job.seed !== undefined) ctx.onMetadata?.({ seed: job.seed })
+  }
+  const taskId = encodeAnimaTaskId(job.id)
+  await ctx.onTask?.({ provider: 'anima', taskId })
+  const done = await animaWait(channel, job.id, ctx)
+  const artworkId = done.artworkId || done.artwork?.id || done.image?.id
+  if (!artworkId) throw new Error('anima 任务完成但没有返回作品编号')
+  if (done.seed !== undefined) ctx.onMetadata?.({ seed: done.seed })
+  return animaDownload(channel, ctx, artworkId)
+}
+
+/** Probe only the free task-status endpoint through curl; never submits a billable job. */
+export async function testAnimaChannel(channel, { signal } = {}) {
+  const base = validateBase(channel)
+  const path = endpointFromOption(channel, 'testPath', '/api/generate/status')
+  const scratch = await animaScratch()
+  try {
+    const outPath = join(scratch.dir, 'status.json')
+    const { code, stdout, stderr } = await runCurl([joinUrl(base, path), ...animaAuthArgs(channel), '-o', outPath, '-w', '%{http_code}'], { timeoutMs: 15_000, signal })
+    if (code !== 0) return { ok: false, status: 'configured', message: redact(`curl 退出码 ${code}${(stderr || '').trim() ? `：${stderr.trim().slice(0, 200)}` : ''}`, channel) }
+    const status = Number(String(stdout).trim()) || 0
+    const raw = await readFile(outPath, 'utf8').catch(() => '')
+    let parsed = null
+    try { parsed = JSON.parse(raw) } catch { parsed = null }
+    if (status === 401 || status === 403) return { ok: false, status: 'reachable', message: '服务已响应 ' + status + '；请检查 API Key' }
+    if (!parsed) return { ok: false, status: 'reachable', message: `服务已响应 HTTP ${status}，但返回内容不是有效 JSON。` }
+    return { ok: true, status: 'reachable', message: '任务状态接口正常；实际生图仍需要可用额度和在线 worker。' }
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return { ok: false, status: 'configured', message: redact(error?.message || '连接失败', channel) }
+  } finally {
+    await scratch.dispose()
+  }
+}
+
 async function generateSdwebui(channel, request, ctx) {
   const { base, fetchImpl, signal, max, channel: ch, jsonLimit } = ctx
   const { width, height } = requestedDims(ch, request)
@@ -880,7 +1142,14 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
       return response
     }
     let seed, usage
-    const ctx = { base, fetchImpl: trackedFetch, uploadFetch, signal: scope.signal, max, jsonLimit, channel, onTask, onGenerationSubmit, resumeTaskId,
+    // Adapters that talk to the platform through something other than fetchImpl (Anima spawns
+    // curl.exe) report submission through this hook, so a lost response is still recorded as
+    // "may have succeeded" instead of looking like an unsubmitted job.
+    const noteSubmission = status => {
+      sentGeneration = true
+      if (status !== undefined) generationStatus = Number.isFinite(Number(status)) ? Number(status) : null
+    }
+    const ctx = { base, fetchImpl: trackedFetch, uploadFetch, signal: scope.signal, max, jsonLimit, channel, onTask, onGenerationSubmit, resumeTaskId, noteSubmission,
       onMetadata: value => {
         const reported = reportedImageSeed(value); if (reported !== undefined) seed = reported
         if (value?.usage && typeof value.usage === 'object' && !Array.isArray(value.usage)) usage = structuredClone(value.usage)
@@ -892,6 +1161,7 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
       : provider === 'gemini-chat' ? await generateGeminiChat(channel, request, ctx)
       : provider === 'qwen' ? await generateQwen(channel, request, ctx)
       : provider === 'atlascloud' ? await generateAtlascloud(channel, request, ctx)
+      : provider === 'anima' ? await generateAnima(channel, request, ctx)
       : await generateSdwebui(channel, request, ctx)
     return { ...result, ...(seed === undefined ? {} : { seed }), ...(usage ? { usage } : {}) }
   } catch (error) {
@@ -908,6 +1178,8 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
 export async function testImageChannel(channel, { signal, fetchImpl = globalThis.fetch } = {}) {
   if (!channel || !PROVIDERS[channel.provider]) throw new Error('不支持的生图渠道')
   const provider = effectiveImageProvider(channel)
+  // Anima is reachable only through curl.exe, so its probe must not go through fetchImpl.
+  if (provider === 'anima') return testAnimaChannel(channel, { signal })
   const resolvedBase = validateBase(channel)
   const base = provider === 'gemini' && option(channel, 'googleApiMode', 'generateContent') === 'interactions'
     ? geminiInteractionsBase(resolvedBase) : resolvedBase

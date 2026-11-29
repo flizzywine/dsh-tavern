@@ -7,7 +7,7 @@ import { promptConfigForTarget, resolvePromptMode } from '../prompt-presets.js'
 
 export const SEED_CONTROLS = ['randomize', 'fixed', 'increment', 'decrement']
 export const CARD_SIZES = { 竖图: { width: 832, height: 1216 }, 横图: { width: 1216, height: 832 }, 方图: { width: 1024, height: 1024 } }
-const seedProviders = new Set(['comfyui', 'novelai', 'sdwebui', 'qwen'])
+const seedProviders = new Set(['comfyui', 'novelai', 'sdwebui', 'qwen', 'anima'])
 const fail = message => Object.assign(new Error(message), { code: 'INVALID_ARGUMENT', submissionNotStarted: true })
 
 function select(items, key, label, names) {
@@ -73,7 +73,9 @@ export function cardSelection(config, workflows, args = {}) {
   const promptMode = resolvePromptMode(promptConfigForTarget(next, workflow, channel), backend)
   const supportsSeed = channel ? seedProviders.has(effectiveImageProvider(channel)) && channel.options?.protocol !== 'chat' : Boolean(workflow.bindings?.seed?.length)
   if (!supportsSeed && (args.seed !== undefined || args.seed_control)) throw fail('当前渠道不提供种子控制，已停止提交')
-  const seedLimit = local ? 2 ** 50 : effectiveImageProvider(channel) === 'qwen' ? 2 ** 31 : 2 ** 32
+  // Anima takes 0–2^53-1, Qwen 0–2^31-1, the rest 2^32.
+  const provider = channel ? effectiveImageProvider(channel) : ''
+  const seedLimit = local ? 2 ** 50 : provider === 'qwen' ? 2 ** 31 : provider === 'anima' ? 2 ** 53 - 1 : 2 ** 32
   if (args.seed !== undefined && (!Number.isSafeInteger(args.seed) || args.seed < 0 || args.seed >= seedLimit)) throw fail('seed 超出当前渠道支持的范围（0–' + (seedLimit - 1) + '）')
   if (args.seed_control && !SEED_CONTROLS.includes(args.seed_control)) throw fail('seed_control 无效')
   if (args.size && !CARD_SIZES[args.size] && !/^\d{2,5}x\d{2,5}$/.test(args.size)) throw fail('size 请使用竖图、横图、方图或宽x高')

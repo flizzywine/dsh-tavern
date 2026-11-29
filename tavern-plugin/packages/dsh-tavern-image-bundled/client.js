@@ -43,7 +43,7 @@ const BASE = absoluteBase
     // Custom endpoints use one explicitly selected wire protocol. Keep this list
     // closed: channel settings never contain executable request templates.
     const IMAGE_API_PROTOCOLS = Object.freeze([
-      'openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'zhipu', 'sdwebui', 'novelai',
+      'openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'zhipu', 'sdwebui', 'novelai', 'anima',
     ])
 
     const openaiEditFormats = new Set(['multipart', 'jsonImageUrlArray', 'formReferenceImages', 'siliconflowJson', 'modelscopeAsync'])
@@ -64,7 +64,9 @@ const BASE = absoluteBase
     const referenceProtocols = new Set([
       'openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'sdwebui',
     ])
-    const resumableProtocols = new Set(['atlascloud', 'qwen'])
+    // Anima (latent.moe) job ids are resumable: the adapter stores the platform job id in the
+    // job record, so a timeout is re-queried with the same id instead of resubmitting.
+    const resumableProtocols = new Set(['atlascloud', 'qwen', 'anima'])
 
     function effectiveImageProvider(channel) {
       const provider = typeof channel === 'string' ? channel : channel?.provider
@@ -7427,6 +7429,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const providerOptions = (providers.length ? providers : [
           ['novelai', 'NovelAI'], ['openai', 'OpenAI 兼容'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'],
           ['grok', 'Grok'], ['seedream', 'Seedream'], ['qwen', 'Qwen'], ['zhipu', '智谱 GLM-Image', 'https://open.bigmodel.cn/api/paas/v4', 'glm-image'],
+          ['anima', 'Anima / latent.moe', 'https://latent.moe', 'anima'],
           ['custom', '自定义 API'], ['sdwebui', 'Stable Diffusion WebUI'],
         ].map(([id, label, baseUrl, model]) => ({ id, label, baseUrl, model }))).filter(item => item.id !== 'atlascloud')
         const channelPresets = [
@@ -7560,7 +7563,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const generatePathPlaceholder = ({ novelai: naiChat ? '/v1/chat/completions' : '/ai/generate-image', openai: '/images/generations',
           gemini: storedOption('googleApiMode') === 'interactions' ? '/interactions' : '', 'gemini-chat': '/chat/completions',
           grok: '/images/generations', zhipu: '/images/generations', seedream: '/images/generations',
-          qwen: '/services/aigc/multimodal-generation/generation', atlascloud: '/model/generateImage', sdwebui: '/sdapi/v1/txt2img' })[protocolBackend]
+          qwen: '/services/aigc/multimodal-generation/generation', atlascloud: '/model/generateImage', sdwebui: '/sdapi/v1/txt2img',
+          anima: '/api/generate' })[protocolBackend]
         const authMode = String(config.comfyAuthMode ?? 'none')
         const saveComfy = async () => {
           const patch = {
@@ -7657,7 +7661,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           ) : channel ? h('div', null,
             field('name', '渠道名称', '例如：个人 API / 公司中转'),
             field('baseUrl', 'API 根地址', 'https://api.example.com/v1'),
-            backend === 'custom' ? selectOptionField('apiProtocol', 'API 协议', [['openai', 'OpenAI 图片 API'], ['atlascloud', 'AtlasCloud'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'], ['sdwebui', 'Stable Diffusion WebUI'], ['seedream', 'Seedream'], ['grok', 'Grok'], ['qwen', 'Qwen'], ['zhipu', '智谱 GLM-Image'], ['novelai', 'NovelAI（NAI）']], 'openai') : null,
+            backend === 'custom' ? selectOptionField('apiProtocol', 'API 协议', [['openai', 'OpenAI 图片 API'], ['atlascloud', 'AtlasCloud'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'], ['sdwebui', 'Stable Diffusion WebUI'], ['seedream', 'Seedream'], ['grok', 'Grok'], ['qwen', 'Qwen'], ['zhipu', '智谱 GLM-Image'], ['anima', 'Anima（latent.moe，走本机 curl）'], ['novelai', 'NovelAI（NAI）']], 'openai') : null,
             protocolBackend === 'novelai' ? selectOptionField('protocol', '接口格式', [['native', '官方格式（NovelAI 官方或同协议中转）'], ['chat', '对话格式（chat/completions 中转站）']], 'native') : null,
             protocolBackend === 'gemini' ? selectOptionField('googleApiMode', 'Gemini 接口', [
               ['generateContent', 'generateContent'], ['interactions', 'Interactions'],
@@ -7678,6 +7682,17 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               h('summary', { style: PROMPT_DISCLOSURE }, '出图参数'),
               protocolBackend === 'sdwebui' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: '8px' } },
               optionField('steps', '步数', '20', 'number'), optionField('cfg', 'CFG', '7', 'number'), optionField('sampler', '采样器', 'Euler a')) : null,
+            protocolBackend === 'anima' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '10px 12px' } },
+              selectOptionField('resolution', '画幅', [['auto', '自动（跟随画面比例）'], ['portrait', '竖图 920×1536'], ['square', '方图 1024×1024'], ['landscape', '横图 1536×920']], 'auto'),
+              optionField('steps', '步数（1–12）', '8', 'number'),
+              selectOptionField('sampler', '采样器', [['euler', 'euler（默认）'], ['res_multistep', 'res_multistep'], ['er_sde', 'er_sde']], 'euler'),
+              selectOptionField('scheduler', '调度器', [['sgm_uniform', 'sgm_uniform（默认）'], ['beta', 'beta'], ['beta57', 'beta57'], ['linear_quadratic', 'linear_quadratic']], 'sgm_uniform'),
+              optionField('pollTimeoutMs', '排队上限（毫秒）', '240000', 'number'),
+              optionField('pollIntervalMs', '轮询间隔（毫秒）', '4000', 'number')) : null,
+            protocolBackend === 'anima' ? h('div', { style: { marginBottom: '10px' } },
+              label('默认负面提示词（可空）'),
+              h('input', { 'aria-label': 'anima 默认负面提示词', type: 'text', value: storedOption('negative'),
+                placeholder: '只在请求没有负面词时使用；插件规则的负面优先', style: full(), onChange: e => updateOption('negative', e.target.value) })) : null,
             protocolBackend === 'novelai' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: '10px 12px' } },
               selectOptionField('sampler', '采样器', NAI_SAMPLER_OPTIONS, 'k_euler_ancestral'),
               selectOptionField('noiseSchedule', '噪点表（Noise Schedule）', NAI_NOISE_OPTIONS, 'karras')) : null,

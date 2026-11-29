@@ -1976,7 +1976,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         const channel = resumableChannelForJob(job)
         if (!channel || !job.channelEndpoint || channelEndpointOf(channel) !== job.channelEndpoint) {
           const previousProvider = job.providerTaskProvider || job.backend
-          const name = ({ atlascloud: 'atlas cloud（AtlasCloud）', openai: '魔搭 ModelScope', qwen: 'Qwen' })[previousProvider] || '生图'
+          const name = ({ atlascloud: 'atlas cloud（AtlasCloud）', openai: '魔搭 ModelScope', qwen: 'Qwen', anima: 'Anima（latent.moe）' })[previousProvider] || '生图'
           job.error = '原 ' + name + ' 渠道地址已变化；请恢复原渠道配置后重查，或到平台手动检查'
           persistJobs()
           return
@@ -2277,6 +2277,14 @@ function createRuntime(ctx, overrides, logger, deps) {
 
     function startJob(rawParams, options = {}) {
       if (!config.imageEnabled) return Promise.reject(new Error('生图插件已关闭'))
+      // 外部调用方（Anima 工具、舞台素材包）可以只给这一张指定已保存的渠道，不改全局选择。
+      // 未知编号在提交前就失败，不会先付费再发现渠道不对。模板里绑定的渠道仍按模板选择规则处理。
+      const pinned = typeof rawParams?.channelId === 'string' ? rawParams.channelId.trim() : ''
+      if (pinned && !options.jobConfig) {
+        const wanted = (config.imageChannels || []).find(item => item.id === pinned)
+        if (!wanted) return Promise.reject(Object.assign(new Error('没有这个生图渠道：' + pinned), { submissionNotStarted: true, code: 'CHANNEL_NOT_FOUND' }))
+        options = { ...options, jobConfig: { ...config, imageBackend: wanted.provider, activeImageChannel: wanted.id } }
+      }
       const key = typeof rawParams?.key === 'string' ? rawParams.key.slice(0, 4000) : ''
       if (key && startingJobs.has(key)) return startingJobs.get(key)
       const pending = createJob(rawParams, options)
