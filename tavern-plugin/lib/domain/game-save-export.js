@@ -41,7 +41,7 @@ function withoutPresetSnapshot(chat, embed) {
 // copy inside the save). Both default to keeping everything, so a lone save stays self-contained.
 export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readChatRevision,
   fileResources, gameFootprint, sceneWorldbookArchive, getAttachments, exportPluginData,
-  tavernVersion, exportMigrationCard, hasBoundWorldbook = async () => false, warn = console.warn }) {
+  tavernVersion, cardArchives, hasBoundWorldbook = async () => false, warn = console.warn }) {
   async function exportGameSave(sessionId, options = {}) {
     const header = await chatForSession(str(sessionId))
     if (!header) throw new Error('当前 Session 没有绑定 Tavern 对话')
@@ -58,7 +58,7 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
       let cardPayload = null
       try { cardPayload = await fileResources.originalCardPayload(chat.cardPath) } catch {}
       if (!cardPayload && chat.cardDefinitionSnapshot?.raw) cardPayload = { kind: 'text', name: str(chat.cardName || 'card') + '.json', text: JSON.stringify(chat.cardDefinitionSnapshot.raw) }
-      const cardArchive = await exportMigrationCard?.(chat.cardPath)
+      const cardArchive = await cardArchives?.packBytes(chat.cardPath, { purpose: 'migration' })
       let script = null
       if ((chat.mode || 'story') === 'script') {
         const scriptPath = await fileResources.scriptForCard(chat.cardPath)

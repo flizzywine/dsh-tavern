@@ -77,7 +77,7 @@ export const TRANSFER_GROUPS = Object.freeze([
  */
 export function createTransferCatalog(deps) {
   const { fileResources, cardPreparation, readCardWorkspace, worldBooks, presetLibrary, promptDocuments,
-    userPreferenceProfile, regexManager, readTavernSettings, fileSize, tavernVersion, exportMigrationCard, chats, plugins, materials, fonts, pluginData, skills, logs, assets, memory } = deps
+    userPreferenceProfile, regexManager, readTavernSettings, fileSize, tavernVersion, cardArchives, chats, plugins, materials, fonts, pluginData, skills, logs, assets, memory } = deps
 
   async function sizeOf(relative) {
     try { return await fileSize(relative) } catch { return 0 }
@@ -268,7 +268,7 @@ export function createTransferCatalog(deps) {
         const workspace = await readCardWorkspace(cardPath)
         if (workspace === undefined) { finishedItems += 1; continue }
         const stem = safeTransferFileName(stemOf(cardPath), 'card')
-        const archive = await exportMigrationCard?.(cardPath)
+        const archive = await cardArchives?.packBytes(cardPath, { purpose: 'migration' })
         if (archive) {
           const title = str(cardPreparation.project(workspace).name) || stemOf(cardPath)
           add('cards', '人物卡', { key: cardPath, title }, stem + '.dshcard', archive)

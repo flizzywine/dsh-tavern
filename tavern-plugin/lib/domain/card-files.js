@@ -3,26 +3,24 @@ import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { StoredFile, writePackZip } from '../../packages/dsh-asset-library/lib/pack-v2/service.js'
-import { exportDshCardSnapshot } from './dsh-card-export.js'
+import { writePackZip } from '../../packages/dsh-asset-library/lib/pack-v2/service.js'
+import { cardArchiveLabel, cardExportPacks, createCardArchives } from './card-archives.js'
 import { withoutPlayerChoices } from './card-export-settings.js'
 import { readCardArchive } from './card-archive.js'
 import { createCardTextAssets } from './card-text-assets.js'
-import { buildEmbeddedCardContents, cardCoverAsset, cardImport, cardImportFromCard, cardLibraryMaterial, collectCardAssets, pngCardTextChunk, pngWithTextChunks } from './card-assets.js'
+import { cardCoverAsset, cardImport, cardImportFromCard, cardLibraryMaterial, collectCardAssets, pngCardTextChunk, pngWithTextChunks } from './card-assets.js'
 import { cardAssetExtensionPointer, validateCardAssetExtension } from './card-asset-bindings.js'
 import { rebaseCardEdits } from './card-update-merge.js'
 import { rawData } from './card-preparation.js'
 import { createCardImportIdentity } from './card-import-identity.js'
 import { normalizeResourcePath } from './file-resources.js'
 import { openCardZip } from './card-encryption.js'
-import { MAX_SHARED_PRESET_BYTES } from './preset-reading.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 // The releases kept per card (发布记录): an update package is made on top of one of the latest.
 const MAX_RELEASES = 20
-const archiveLabel = name => /\.dshcard$/i.test(name) ? 'DSH 人物卡' : 'CHARX'
 const COVER_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }
 // An installed pack the card carries another version of: the player chooses 完全替换 (update) or, where the asset
 // library offers it, 增量更新 (merge). A pack with scripts is never installed from a card (the asset library asks).
@@ -154,10 +152,10 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     return notices
   }
   async function previewCardArchiveFile(file, name, { password } = {}) {
-    if (/\.(dshcard|charx)\.png$/i.test(name)) throw new Error('卡包请使用 .dshcard 文件')
+    const label = cardArchiveLabel(name)
     await discardCardArchivePreview(file)
     const hash = await cardImportIdentity.fileSha256(file)
-    let zip = await openCardZip(file, { label: archiveLabel(name), password })
+    let zip = await openCardZip(file, { label, password })
     try {
       const archive = await readCardArchive(zip, { assets: 'cover' })
       zip = await completeUpdateArchive(zip, archive)
@@ -227,76 +225,66 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     }
     return notices
   }
-  async function importCardArchiveFile(file, name, { password, replacePath, pluginChoices, packDecisions, packBackups, keepEdits, acceptMissingPacks, previewed, migration = false, reuse = true } = {}) {
-    if (/\.(dshcard|charx)\.png$/i.test(name)) throw new Error('卡包请使用 .dshcard 文件')
-    const label = archiveLabel(name)
-    // The very same file again: open the card already imported from it (if still unchanged), and make sure
-    // its packs are in the asset library (cards imported before the library came carry none there).
-    const archiveSha256 = await cardImportIdentity.fileSha256(file)
-    const existing = reuse ? await cardImportIdentity.find(archiveSha256) : undefined
-    const preview = preparedPacks.get(file)
-    let zip = await openCardZip(file, { label, password, authentication: preview?.hash === archiveSha256 ? preview.authentication : undefined })
-    try {
-      const archive = await readCardArchive(zip)
-      if (migration && archive.kind !== 'dshcard') throw new Error('迁移包内的人物卡应为 .dshcard')
-      zip = await completeUpdateArchive(zip, archive)
-      const stage = preparedPacks.get(file)
-      if (previewed && !stage) throw new Error('卡包预览已过期，请重新选择文件')
-      if (stage && stage.hash !== archiveSha256) {
-        await discardCardArchivePreview(file)
-        throw new Error('卡包在预览后变更，请重新选择文件')
+  // Apply a parsed archive to the library using the same staging and pack decisions as preview.
+  async function installArchive({ file, name, zip: openedZip, archive, archiveSha256, existing }, { replacePath, pluginChoices, packDecisions, packBackups, keepEdits, acceptMissingPacks, previewed, purpose }) {
+    const migration = purpose === 'migration'
+    const zip = await completeUpdateArchive(openedZip, archive)
+    const stage = preparedPacks.get(file)
+    if (previewed && !stage) throw new Error('卡包预览已过期，请重新选择文件')
+    if (stage && stage.hash !== archiveSha256) {
+      await discardCardArchivePreview(file)
+      throw new Error('卡包在预览后变更，请重新选择文件')
+    }
+    if (stage?.notices.length && !acceptMissingPacks) throw new Error(stage.notices.join('；'))
+    const duplicate = existing && !replacePath
+    // Validate the card before publishing any of its packs.
+    const prepared = duplicate ? null : prepareImportedCard(cardImportFromCard({ card: archive.card, resolve: archive.resolve, name }), keepEdits)
+    if (stage) { preparedPacks.delete(file); clearTimeout(stage.timer) }
+    const staged = stage || await inspectCardPacks(zip, archive.packs, archiveSha256)
+    const libraryNotices = [...await installPacksInLibrary(staged, { packDecisions, packBackups }), ...await dependencyNotices(archive.dependencies)]
+    if (duplicate) {
+      if (archive.kind === 'charx') {
+        const { extras } = collectCardAssets(archive.card, archive.resolve)
+        await castAssets.restoreCardArchiveExtras(existing, extras)
       }
-      if (stage?.notices.length && !acceptMissingPacks) throw new Error(stage.notices.join('；'))
-      const duplicate = existing && !replacePath
-      // Validate the card before publishing any of its packs.
-      const prepared = duplicate ? null : prepareImportedCard(cardImportFromCard({ card: archive.card, resolve: archive.resolve, name }), keepEdits)
-      if (stage) { preparedPacks.delete(file); clearTimeout(stage.timer) }
-      const staged = stage || await inspectCardPacks(zip, archive.packs, archiveSha256)
-      const libraryNotices = [...await installPacksInLibrary(staged, { packDecisions, packBackups }), ...await dependencyNotices(archive.dependencies)]
-      if (duplicate) {
-        if (archive.kind === 'charx') {
-          const { extras } = collectCardAssets(archive.card, archive.resolve)
-          await castAssets.restoreCardArchiveExtras(existing, extras)
-        }
-        return { path: existing, name: (await cardSummaries.read(existing).catch(() => null))?.name || existing.split('/').pop(), duplicate: true, ...cardLibraryResult(libraryNotices) }
+      return { path: existing, name: (await cardSummaries.read(existing).catch(() => null))?.name || existing.split('/').pop(), duplicate: true, ...cardLibraryResult(libraryNotices) }
+    }
+    const packs = []
+    const sourceMedia = new Map(staged.ready.map(({ pack, preview }) => [pack.prefix, preview.sourceMedia]))
+    for (const pack of archive.packs) {
+      const { pack: stored, reused } = await assetPacks.importFromZip(zip, { ...pack, sourceMedia: sourceMedia.get(pack.prefix) })
+      packs.push({ id: stored.id, contentHash: stored.contentHash, format: stored.format, title: stored.title, name: pack.prefix.split('/')[1], files: Object.keys(stored.files).length, reused })
+    }
+    const imported = await storePreparedCard(prepared, { unique: true, library: !archive.packs.length, replacePath, strictAssets: migration })
+    try { await cardTextAssets.install(imported.path, archive.textAssets) }
+    catch (error) {
+      if (!replacePath) {
+        await fileResources.remove(imported.path)
+        await fileResources.unbindMaterial(imported.path)
       }
-      const packs = []
-      const sourceMedia = new Map(staged.ready.map(({ pack, preview }) => [pack.prefix, preview.sourceMedia]))
-      for (const pack of archive.packs) {
-        const { pack: stored, reused } = await assetPacks.importFromZip(zip, { ...pack, sourceMedia: sourceMedia.get(pack.prefix) })
-        packs.push({ id: stored.id, contentHash: stored.contentHash, format: stored.format, title: stored.title, name: pack.prefix.split('/')[1], files: Object.keys(stored.files).length, reused })
-      }
-      const imported = await storePreparedCard(prepared, { unique: true, library: !archive.packs.length, replacePath, strictAssets: migration })
-      try { await cardTextAssets.install(imported.path, archive.textAssets) }
-      catch (error) {
-        if (!replacePath) {
-          await fileResources.remove(imported.path)
-          await fileResources.unbindMaterial(imported.path)
-        }
-        throw error
-      }
-      if (packs.length) await castAssets.bindPacks(imported.path, packs)
-      libraryNotices.push(...(imported.libraryNotices || []))
-      // the 对话气泡 format entry is derived here, from this install's packs (an export never carries one).
-      await syncBubbles(imported.path)
-      await cardImportIdentity.remember(imported.path, archiveSha256)
-      // The card's plugins come on with it, confined to this card; the card library can turn them off.
-      const plugins = !migration && archive.plugins.length ? await cardPlugins.stage(archive.managed?.zipAdapter || zip, { cardKey: castAssets.keyOf(imported.path), plugins: archive.plugins, verifiedFiles: archive.managed?.expected }) : []
-      let pluginError = ''
-      const defaults = archive.defaults ? await storeStartDefaults(imported.path, archive.defaults) : null
-      if (plugins.length) {
-        if (replacePath) await castAssets.setPlugins(imported.path, plugins)
-        try { await cardPlugins.enable({ cardKey: castAssets.keyOf(imported.path), cardPath: imported.path, plugins: plugins.filter(plugin => pluginChoices?.get(plugin.name) !== false) }) }
-        catch (error) { if (replacePath) throw error; pluginError = str(error?.message || error) }
-        await castAssets.setPlugins(imported.path, plugins.map(plugin => ({ ...plugin, enabled: !pluginError && pluginChoices?.get(plugin.name) !== false })))
-      }
-      return { ...imported, format: archive.kind, ...(archive.info ? { info: archive.info } : {}),
-        ...(packs.length ? { packs: packs.map(({ id, contentHash, title, format, files, reused }) => ({ id, contentHash, title, format, files, reused })) } : {}),
-        ...(plugins.length ? { plugins: plugins.map(({ name, purpose, files, bytes }) => ({ name, purpose, files, bytes, enabled: !pluginError && pluginChoices?.get(name) !== false })) } : {}),
-        ...(pluginError ? { pluginError } : {}),
-        ...cardLibraryResult(libraryNotices),
-        ...(defaults ? { startDefaults: { preset: defaults.presetPath ? defaults.presetPath.split('/').pop() : '', settings: defaults.settings || null } } : {}) }
-    } finally { await zip.close() }
+      throw error
+    }
+    if (packs.length) await castAssets.bindPacks(imported.path, packs)
+    libraryNotices.push(...(imported.libraryNotices || []))
+    // the 对话气泡 format entry is derived here, from this install's packs (an export never carries one).
+    await syncBubbles(imported.path)
+    await cardImportIdentity.remember(imported.path, archiveSha256)
+    // The card's plugins come on with it, confined to this card; the card library can turn them off.
+    const plugins = !migration && archive.plugins.length ? await cardPlugins.stage(archive.managed?.zipAdapter || zip, { cardKey: castAssets.keyOf(imported.path), plugins: archive.plugins, verifiedFiles: archive.managed?.expected }) : []
+    let pluginError = ''
+    const defaults = archive.defaults ? await storeStartDefaults(imported.path, archive.defaults) : null
+    if (plugins.length) {
+      if (replacePath) await castAssets.setPlugins(imported.path, plugins)
+      try { await cardPlugins.enable({ cardKey: castAssets.keyOf(imported.path), cardPath: imported.path, plugins: plugins.filter(plugin => pluginChoices?.get(plugin.name) !== false) }) }
+      catch (error) { if (replacePath) throw error; pluginError = str(error?.message || error) }
+      await castAssets.setPlugins(imported.path, plugins.map(plugin => ({ ...plugin, enabled: !pluginError && pluginChoices?.get(plugin.name) !== false })))
+    }
+    return { ...imported, format: archive.kind, ...(archive.info ? { info: archive.info } : {}),
+      ...(packs.length ? { packs: packs.map(({ id, contentHash, title, format, files, reused }) => ({ id, contentHash, title, format, files, reused })) } : {}),
+      ...(plugins.length ? { plugins: plugins.map(({ name, purpose, files, bytes }) => ({ name, purpose, files, bytes, enabled: !pluginError && pluginChoices?.get(name) !== false })) } : {}),
+      ...(pluginError ? { pluginError } : {}),
+      ...cardLibraryResult(libraryNotices),
+      ...(defaults ? { startDefaults: { preset: defaults.presetPath ? defaults.presetPath.split('/').pop() : '', settings: defaults.settings || null } } : {}) }
   }
   // A card file in a format a plugin imports (tavern.cardImporter): the plugin converts, Tavern stores it as any card.
   async function importPluginCardFile(file, name) {
@@ -402,20 +390,10 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     return { path: cardPath, name: card.name, description: card.description, tags: card.tags, ...(assets ? { assets } : {}),
       ...(libraryPack ? { libraryPack } : {}), ...(libraryNotices.length ? { libraryNotices } : {}) }
   }
-  async function exportWorkspace(cardPath) {
+  async function exportWorkspace(cardPath, { allowMissing = false } = {}) {
     const workspace = await readCardWorkspace(cardPath)
-    if (workspace === undefined) throw Object.assign(new Error('人物卡不存在: ' + cardPath), { code: 'TAVERN_NOT_FOUND' })
+    if (workspace === undefined && !allowMissing) throw Object.assign(new Error('人物卡不存在: ' + cardPath), { code: 'TAVERN_NOT_FOUND' })
     return workspace
-  }
-  // One list for the export sheet and every DSH card writer. A catalogue failure must not turn into an unticked pack.
-  function cardExportPacks(workspace, material) {
-    const ext = rawData(workspace.raw).extensions?.dsh_tavern
-    const boundIds = ext?.assetBindings?.boundPackIds || [], required = ext?.modConfigPackId
-    const carried = new Map((material.packs || []).map(ref => [ref.id, ref]))
-    const packs = [...new Set([...boundIds, ...carried.keys(), ...(required ? [required] : [])])].map(id => ({
-      id, title: carried.get(id)?.title || '', required: id === required
-    }))
-    return { packs, boundIds, required, carried }
   }
   async function listCardExportPacks(input) {
     const cardPath = normalizeResourcePath(input, 'card')
@@ -518,134 +496,13 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
   async function exportCardFile(input, { format = 'dshcard', packIds, omitPackIds, dependencyPackIds, excludeFigures = [], preserveBindings = false, books, compress = false, baseRelease, onProgress } = {}) {
     if (typeof compress !== 'boolean' || compress && format !== 'dshcard') throw Object.assign(new Error('压缩素材只用于导出 .dshcard'), { code: 'TAVERN_EXPORT_INVALID' })
     if (baseRelease !== undefined && (format !== 'dshcard' || typeof baseRelease !== 'string')) throw Object.assign(new Error('更新包只用于导出 .dshcard'), { code: 'TAVERN_EXPORT_INVALID' })
-    if (format === 'dshcard') return writeCardFile(input, { packIds, omitPackIds, dependencyPackIds, excludeFigures, preserveBindings, books, compress, baseRelease, onProgress })
+    if (format === 'dshcard') return cardArchives.pack(input, { packIds, omitPackIds, dependencyPackIds, excludeFigures, preserveBindings, books, compress, baseRelease, onProgress })
     if (format !== 'json' && format !== 'png') throw Object.assign(new Error('不支持的人物卡导出格式'), { code: 'TAVERN_EXPORT_INVALID' })
     if (packIds !== undefined || omitPackIds !== undefined || dependencyPackIds !== undefined || !Array.isArray(excludeFigures) || excludeFigures.length) throw Object.assign(new Error('素材包与人物选择仅用于导出 .dshcard'), { code: 'TAVERN_EXPORT_INVALID' })
 
     if (format === 'png') return { ...await exportCardPng(input, books), extension: format, contentType: 'image/png' }
     const { document, text } = await presentCardText(normalizeResourcePath(input, 'card'), books)
     return { name: str(document.data.name) || '人物卡', extension: format, contentType: 'application/json; charset=utf-8', bytes: Buffer.from(text) }
-  }
-  async function writeCardFile(input, { excludeFigures = [], packIds, omitPackIds, dependencyPackIds, preserveBindings = false, books, compress = false, baseRelease, onProgress, textAssetRoles, migration = false } = {}, backup = false) {
-    if (!Array.isArray(excludeFigures) || excludeFigures.some(id => typeof id !== 'string') || packIds !== undefined && omitPackIds !== undefined
-      || [packIds, omitPackIds, dependencyPackIds].some(ids => ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')))) throw Object.assign(new Error('导出参数无效'), { code: 'TAVERN_EXPORT_INVALID' })
-    let cardPath
-    try { cardPath = normalizeResourcePath(input, 'card') }
-    catch (error) { throw Object.assign(error, { code: 'TAVERN_EXPORT_INVALID' }) }
-    const workspace = await exportWorkspace(cardPath)
-    const textAssets = await cardTextAssets.collect(cardPath, { roles: textAssetRoles, backup })
-    let update
-    if (baseRelease !== undefined) {
-      const base = (await readReleases(cardPath)).find(release => release.id === baseRelease)
-      if (!base) throw Object.assign(new Error('找不到作为基础的版本，请重新打开导出窗口'), { code: 'TAVERN_EXPORT_INVALID' })
-      update = { version: base.version, files: new Set(base.packs.flatMap(pack => pack.files)), converted: base.converted || {} }
-    }
-    const { document } = await presentCardText(cardPath, books, workspace)
-    const material = await castAssets.read(cardPath)
-    const { packs: candidates, boundIds, required, carried } = cardExportPacks(workspace, material)
-    if ([...(packIds || []), ...(omitPackIds || [])].some(id => !candidates.some(pack => pack.id === id))) throw Object.assign(new Error('素材包选择已失效，请重新打开导出窗口'), { code: 'TAVERN_EXPORT_INVALID' })
-    const chosen = backup ? [] : candidates.filter(({ id }) => (id === required && !preserveBindings) || (packIds ? packIds.includes(id) : !omitPackIds?.includes(id))).map(pack => pack.id)
-    // The packs the card was imported with (card-assets packs) come from their store; the bound library packs from the library.
-    const importedPacks = []
-    for (const id of chosen.filter(id => carried.has(id))) {
-      const ref = carried.get(id)
-      const stored = await assetPacks.readPack(ref.id, ref.contentHash)
-      if (!stored) throw Object.assign(new Error('找不到随卡素材包「' + (ref.title || id) + '」，请重新导入原卡后再试'), { code: 'TAVERN_EXPORT_MISSING_PACK' })
-      const files = new Map()
-      for (const [name, row] of Object.entries(stored.files)) files.set(name, new StoredFile(row.size, (await assetPacks.file(ref.id, ref.contentHash, name)).path))
-      const member = files.get('manifest.json')
-      const manifest = member ? JSON.parse(await readFile(member.file, 'utf8')) : { id: ref.id, format: ref.format, contentHash: ref.contentHash, name: ref.title }
-      files.delete('manifest.json')
-      importedPacks.push({ manifest, files, sourceName: ref.name })
-    }
-    const pluginFiles = migration ? { entries: [], plugins: [] }
-      : await cardPlugins.exportEntries({ cardKey: castAssets.keyOf(cardPath), plugins: material.plugins || [] })
-    // defaults.stage comes from the card's own stage declaration (dsh-card-export.js).
-    const defaults = {}, entries = [...pluginFiles.entries]
-    if (material.startDefaults?.settings) {
-      const settings = material.startDefaults.settings
-      defaults.settings = { statusBarPlacement: settings.statusBarPlacement, backgroundTasks: settings.backgroundTasks, webSearch: settings.webSearchEnabled }
-    }
-    if (material.startDefaults?.presetPath) {
-      defaults.preset = { path: 'presets/default.json', title: material.startDefaults.presetPath.split('/').pop().replace(/\.json$/i, '') }
-      const preset = Buffer.from(await fileResources.readText(material.startDefaults.presetPath))
-      if (preset.length > MAX_SHARED_PRESET_BYTES) throw new Error('卡包内的默认预设超过 ' + MAX_SHARED_PRESET_BYTES / 1024 ** 2 + ' MiB')
-      entries.push({ path: defaults.preset.path, data: preset })
-    }
-    const cover = await fileResources.readCardImage(cardPath)
-    await mkdir(exportRoot, { recursive: true })
-    const directory = await mkdtemp(path.join(exportRoot, 'dshcard-'))
-    try {
-      const file = path.join(directory, 'card.dshcard')
-      const write = async snapshot => {
-        let raw = snapshot?.raw ? structuredClone(snapshot.raw) : document
-        const data = raw.data || raw
-        if (document.data?.character_book) data.character_book = document.data.character_book
-        else if (books !== undefined) delete data.character_book
-        const packs = [...(snapshot?.packs || []), ...importedPacks], extraEntries = [...entries]
-        // The card's own material in its CCv3 places; a file a pack already holds is pointed at there, not copied.
-        if ((material.characters || []).length || (material.backgrounds || []).length || (material.extras || []).length) {
-          const reused = new Map()
-          for (const pack of packs) for (const row of pack.manifest.files || []) if (row.sha256) reused.set(row.sha256.slice(0, 32) + path.posix.extname(row.path), 'embeded://assets/' + pack.manifest.id + '/' + row.path)
-          const ownPaths = new Set((material.extras || []).filter(row => row.uri).map(row => row.file))
-          const sources = new Map()
-          for (const name of new Set([...(material.characters || []).flatMap(character => [character.avatar, ...Object.values(character.sprites || {}), ...(character.voiceReferences || []).map(clip => clip.file)]), ...(material.backgrounds || []).map(row => row.file), ...(material.extras || []).map(row => row.file)].filter(Boolean))) {
-            if (!reused.has(name) || ownPaths.has(name)) sources.set(name, await castAssets.readFile(cardPath, name))
-          }
-          const contents = buildEmbeddedCardContents({ document: raw.data ? raw : { data: raw }, manifest: material, characterName: data.name, readFile: name => sources.get(name), resolveFileUri: name => reused.get(name) })
-          raw = contents.card
-          extraEntries.push(...contents.files.map(({ path, content }) => ({ path, data: content })))
-        }
-        return exportDshCardSnapshot({ file, card: raw, packs, dependencies: snapshot?.dependencies, cover, excludeFigures, onProgress, update, textAssets, ...(compress ? { compress: { directory: path.join(directory, 'compressed') } } : {}), entries: extraEntries, plugins: pluginFiles.plugins, defaults: Object.keys(defaults).length ? defaults : undefined })
-      }
-      const imported = importedPacks.map(pack => pack.manifest.id)
-      const ids = chosen.filter(id => !carried.has(id))
-      // Only bound library packs need the card adapter supplied by the optional stage runtime.
-      const library = backup || boundIds.length || ids.length ? assetLibrary() : undefined
-      if (!backup && (ids.length || boundIds.some(id => !carried.has(id))) && !library) throw Object.assign(new Error('素材库尚未就绪，暂时无法导出素材包'), { code: 'TAVERN_EXPORT_UNAVAILABLE' })
-      if (library) await prepareCardAssets?.()
-      // Replacement owns the card, not its installed packs: retain references without copying media.
-      const selection = backup
-        ? { path: cardPath, packIds: [], keepPackIds: candidates.map(pack => pack.id) }
-        : { path: cardPath, packIds: ids, keepPackIds: preserveBindings && required ? [...imported, required] : imported,
-          ...(!preserveBindings && (omitPackIds || dependencyPackIds) ? { dependencyPackIds: dependencyPackIds || [] } : {}) }
-      const result = library ? await (backup
-        ? withCardBackup(file, selection, write)
-        : library.withCardExport(selection, write)) : await write()
-      if (!backup && !migration && result.release.packs.length) await addRelease(cardPath, { id: randomUUID(), version: str(result.card.data.character_version).trim(), exportedAt: Date.now(), compressed: compress, size: result.size, source: 'export', packs: result.release.packs, converted: result.release.converted })
-      return { name: result.card.data.name || '人物卡', extension: 'dshcard', contentType: 'application/zip', file, size: result.size, ...(result.compressed ? { compressed: result.compressed } : {}),
-        ...(update ? { update: { base: update.version, omitted: result.omitted } } : {}),
-        stream: () => createReadStream(file), dispose: () => rm(directory, { recursive: true, force: true }) }
-    } catch (error) { await rm(directory, { recursive: true, force: true }); throw error }
-  }
-  // Migration handles plugins separately. Archive material can live alongside the card
-  // or in a library pack created by the importer.
-  async function exportMigrationCard(cardPath) {
-    if (!cardPath) return null
-    const material = await castAssets.read(cardPath)
-    if (!material.extras?.length) {
-      if (!material.source) return null
-      const workspace = await readCardWorkspace(cardPath)
-      if (!workspace) return null
-      const data = rawData(workspace.raw)
-      const cover = cardCoverAsset(data.assets)
-      const embedded = asset => typeof asset === 'string' && asset.startsWith('embeded://')
-      const hasEmbeddedAssets = Array.isArray(data.assets) && data.assets.some(asset => asset !== cover && embedded(asset?.uri))
-      const hasCast = Array.isArray(data.extensions?.dsh_tavern?.cast?.characters) && data.extensions.dsh_tavern.cast.characters.length > 0
-      if (!hasEmbeddedAssets && !hasCast && !material.packs?.length) return null
-    }
-    const exported = await writeCardFile(cardPath, { migration: true })
-    try { return await readFile(exported.file) } finally { await exported.dispose() }
-  }
-
-  async function importMigrationCard(bytes, name, { reuse = true } = {}) {
-    await mkdir(exportRoot, { recursive: true })
-    const directory = await mkdtemp(path.join(exportRoot, 'import-card-'))
-    const file = path.join(directory, 'card.dshcard')
-    try {
-      await writeFile(file, bytes)
-      return await importCardArchiveFile(file, name, { migration: true, reuse })
-    } finally { await rm(directory, { recursive: true, force: true }) }
   }
   // Card updates run one at a time. Each keeps its own folder under recovery/card-updates:
   // card.dshcard (the card before, without media), packs/<id>.zip (installed pack versions it replaced) and update.json
@@ -670,7 +527,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     }
     const target = record.cardPath, current = await castAssets.read(target)
     await cardPlugins.disable({ cardPath: target, plugins: current.plugins || [] })
-    await importCardArchiveFile(path.join(dir, 'card.dshcard'), 'backup.dshcard', { replacePath: target, pluginChoices: new Map(record.pluginChoices) })
+    await cardArchives.restore(path.join(dir, 'card.dshcard'), 'backup.dshcard', { replacePath: target, pluginChoices: new Map(record.pluginChoices) })
     if (record.original) await fileResources.importCard(record.original, record.workspace, { replacePath: target })
     else await fileResources.writeWorking(target, JSON.stringify(record.workspace, null, 2))
     await castAssets.replaceManifest(target, record.material)
@@ -724,14 +581,14 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
         await rm(path.join(root, earlier.name, 'packs'), { recursive: true, force: true })
       }
       await mkdir(dir, { recursive: true })
-      const backupPath = path.join(dir, 'card.dshcard'), backup = await writeCardFile(target, { textAssetRoles }, true)
+      const backupPath = path.join(dir, 'card.dshcard'), backup = await cardArchives.pack(target, { textAssetRoles, purpose: 'backup' })
       try { await copyFile(backup.file, backupPath) } finally { await backup.dispose() }
       await writeFile(path.join(dir, 'update.json'), JSON.stringify({ ...record, state: 'running' }))
       try {
         await cardPlugins.disable({ cardPath: target, plugins })
         await castAssets.replaceManifest(target, null)
         const card = input.file
-          ? await importCardArchiveFile(input.file, input.name, { password: input.password, replacePath: target, pluginChoices: choices, packDecisions: input.packDecisions, acceptMissingPacks: input.acceptMissingPacks, previewed: input.previewed, packBackups: { dir: path.join(dir, 'packs'), list: record.packs }, keepEdits })
+          ? await cardArchives.restore(input.file, input.name, { password: input.password, replacePath: target, pluginChoices: choices, packDecisions: input.packDecisions, acceptMissingPacks: input.acceptMissingPacks, previewed: input.previewed, packBackups: { dir: path.join(dir, 'packs'), list: record.packs }, keepEdits })
           : await importCard(input.payload, { replacePath: target, keepEdits })
         // The card's own bubble settings maintain an entry of its world book (the archive import syncs it too).
         if (!input.file) await syncBubbles(target)
@@ -761,5 +618,13 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       return { path: record.cardPath, reverted: true }
     })
   }
-  return { discardCardArchivePreview, replaceCard, revertCardUpdate, recoverCardUpdates, importCard, importCardArchiveFile, importPackArchiveFile, previewCardArchiveFile, importPluginCardFile, presentCardText, exportCardPng, exportCardFile, exportMigrationCard, importMigrationCard, listCardExportPacks, listCardReleases, clearCardReleases, addCardReleaseFromFile, estimateCardUpdate }
+  const cardArchives = createCardArchives({ exportRoot, exportWorkspace, presentCardText, fileResources, castAssets, assetPacks, cardPlugins,
+    cardTextAssets, assetLibrary, prepareCardAssets, withCardBackup, readReleases, addRelease, cardImportIdentity,
+    previewAuthentication(file, hash) {
+      const preview = preparedPacks.get(file)
+      return preview?.hash === hash ? preview.authentication : undefined
+    },
+    installArchive
+  })
+  return { discardCardArchivePreview, replaceCard, revertCardUpdate, recoverCardUpdates, importCard, importCardArchiveFile: cardArchives.restore, importPackArchiveFile, previewCardArchiveFile, importPluginCardFile, presentCardText, exportCardPng, exportCardFile, cardArchives, listCardExportPacks, listCardReleases, clearCardReleases, addCardReleaseFromFile, estimateCardUpdate }
 }

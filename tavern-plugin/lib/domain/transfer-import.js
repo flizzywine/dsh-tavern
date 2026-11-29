@@ -50,7 +50,7 @@ function errorText(error) {
 export function createTransferImport(deps) {
   const { fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile, regexManager,
     readTavernSettings, updateTavernSettings, importCard, importPreset, backup, chats, plugins, materials, fonts, pluginData, skills,
-    removeCreated, readSettingsDocument, importMigrationCard, assets, memory } = deps
+    removeCreated, readSettingsDocument, cardArchives, assets, memory } = deps
 
   async function cardIndex() {
     const names = new Set(), stems = new Set(), byName = new Map(), byStem = new Map()
@@ -425,7 +425,7 @@ export function createTransferImport(deps) {
         if (part.kind === 'cards' && isCardArchive(item)) {
           try {
             const target = uniqueName(used.cardStems, stemOf(item.entry))
-            const imported = await importMigrationCard(content, target + '.dshcard')
+            const imported = await cardArchives.restore(content, target + '.dshcard', { purpose: 'migration' })
             if (imported.duplicate) {
               result.skipped += 1
               result.duplicates = (result.duplicates || []).concat(item.title)

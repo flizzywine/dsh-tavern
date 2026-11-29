@@ -39,7 +39,7 @@ export function createTransferHandlers(deps) {
     cardPreparation, TAVERN_PACKAGE_VERSION, listTavernSessions, readChat, chatPersistence, exportGameSave, importGameSave,
     importChatHistoryText, userPluginInstaller, pluginDataStore, tavernSkills, transferExports, exportTavernLogs,
     deleteCard, deletePreset, deleteResource, readRawTavernSettings, updateChat, assetLibrary, profileData,
-    exportMigrationCard, importMigrationCard } = deps
+    cardArchives } = deps
 
   let sessionsInFlight = null
   function listSessionsShared() {
@@ -104,7 +104,7 @@ export function createTransferHandlers(deps) {
     regexManager,
     readTavernSettings,
     tavernVersion: TAVERN_PACKAGE_VERSION,
-    exportMigrationCard,
+    cardArchives,
     fileSize: async relative => (await stat(fileResources.absolute(relative))).size,
     chats,
     plugins,
@@ -120,7 +120,7 @@ export function createTransferHandlers(deps) {
   const importer = createTransferImport({
     fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile, regexManager,
     readTavernSettings, readSettingsDocument: readRawTavernSettings, updateTavernSettings, importCard, importPreset,
-    backup: writeBackup, chats, plugins, materials, fonts, pluginData, skills, assets, memory, removeCreated, importMigrationCard
+    backup: writeBackup, chats, plugins, materials, fonts, pluginData, skills, assets, memory, removeCreated, cardArchives
   })
 
   const tokens = new Map()
