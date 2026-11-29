@@ -12,6 +12,50 @@ const wav = seconds => {
   return [...data]
 }
 
+test('adding a generated track does not restart BGM; a later accepted cue can play it', async t => {
+  const browser = await chromium.launch({headless:true, args:['--autoplay-policy=no-user-gesture-required', '--mute-audio']})
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setContent('<!doctype html><title>BGM playback</title>')
+  const scripts = await Promise.all([
+    'src/client/stage-audio-math.js', 'src/client/stage-audio.js',
+    'packages/dsh-tavern-stage/src/client/music.cjs', 'packages/dsh-tavern-stage/src/client/bgm.cjs',
+  ].map(file => readFile(new URL('../tavern-plugin/' + file, import.meta.url), 'utf8')))
+  await page.addScriptTag({content:scripts.join('\n') + '\nObject.assign(window, {forkStageAudio,createStageMusic,createBgmPlayer});'})
+  await page.evaluate(bytes => {
+    window.starts = 0
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) { window.starts++; return start.apply(this, args) }
+    forkStageAudio.install(window)
+    const make = id => ({ref:{packId:'pack',kind:'music',assetId:id}, name:id, identity:id,
+      url:URL.createObjectURL(new Blob([new Uint8Array(bytes)], {type:'audio/wav'}))})
+    const original = make('original'), generated = make('generated')
+    let trackList = [original], changed
+    const state = {settings:{config:{stage:{enabled:true}}},cursor:{},source:{},accepted:{music:original}}
+    const clock = {setTimeout:window.setTimeout.bind(window), clearTimeout:window.clearTimeout.bind(window)}
+    const music = window.stageMusic = createStageMusic({audio:forkStageAudio, fetch, AbortController,
+      foreground:{isAudible:() => true, subscribeAudio:() => () => {}, now:() => performance.now(), ...clock}})
+    const bgm = window.stageBgm = createBgmPlayer({music, authority:() => 'game', owner:() => null, read:async () => ({tracks:trackList}),
+      session:() => ({select:select => ({getSnapshot:() => select(state), subscribe:fn => {changed = fn}, dispose(){}})}),
+    })
+    window.installTrack = () => {trackList = [...trackList, generated]; bgm.invalidate()}
+    window.acceptLaterCue = () => {state.accepted = {music:generated}; changed()}
+    bgm.activate('game')
+  }, wav(5))
+  await page.waitForFunction(() => window.stageMusic.get().error || window.starts === 1 && window.stageMusic.get().position > 0.1, undefined, {timeout:6000}).catch(async error => {
+    throw new Error(JSON.stringify({ errors, state:await page.evaluate(() => ({starts:window.starts, music:window.stageMusic.get(), bgm:window.stageBgm.get(), context:window.forkStageAudio.musicContext()?.state})) }), {cause:error})
+  })
+  assert.equal(await page.evaluate(() => window.stageMusic.get().error), null)
+  await page.evaluate(() => window.installTrack())
+  await page.waitForFunction(() => window.stageBgm.get().tracks.length === 2)
+  assert.deepEqual(await page.evaluate(() => ({track:window.stageMusic.get().identity, starts:window.starts})), {track:'original',starts:1})
+  await page.evaluate(() => window.acceptLaterCue())
+  await page.waitForFunction(() => window.stageMusic.get().identity === 'generated' && window.starts === 2, undefined, {timeout:6000})
+  assert.deepEqual(errors, [])
+})
+
 test('touch unlock leaves the idle mixer in auto and sound wakes it in playback mode', async t => {
   const browser = await chromium.launch({headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio']})
   t.after(() => browser.close())
