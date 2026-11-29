@@ -15,60 +15,95 @@ function styleSettings(value) {
   }
 }
 
+function cardSource(data, cardId) {
+  const source = cardId ? data?.cardSources?.[cardId] : null
+  return typeof source === 'string' ? source : ''
+}
+
 export function apply(ctx) {
   if (ctx.tavern.capabilities?.scriptLibrary !== 1) return
   const lifetime = new AbortController()
   ctx.effect(() => () => lifetime.abort())
-  let enabledLifetime = new AbortController()
+  let globalLifetime = new AbortController()
   let writes = Promise.resolve()
-  const readSettings = async () => styleSettings((await ctx.tavern.readPluginData())?.settings)
-  ctx.tavern.handle(name + '/settings', async () => {
-    const [sources, settings] = await Promise.all([ctx.tavern.listScriptSources(), writes.then(readSettings)])
-    return { sources, settings }
+  const readData = () => ctx.tavern.readPluginData()
+  const gameCardId = gameId => gameId ? ctx.tavern.getGameCardId({ gameId }) : null
+  ctx.tavern.handle(name + '/settings', async ({ gameId }) => {
+    const [sources, cards, data, currentCardId] = await Promise.all([
+      ctx.tavern.listScriptSources(), ctx.tavern.listCards(), writes.then(readData), gameCardId(gameId)
+    ])
+    const cardSources = Object.fromEntries(cards.map(card => [card.id, cardSource(data, card.id)]))
+    return { sources, cards: cards.map(({ id, name, fileName }) => ({ id, name, fileName })),
+      settings: styleSettings(data?.settings), cardSources, currentCardId }
   })
 
-  // Both settings entry points update the same document.
-  ctx.tavern.handle(name + '/save', patch => {
-    const save = writes.then(async () => {
-      const data = await ctx.tavern.readPluginData()
-      const current = styleSettings(data?.settings)
-      const { source = current.source, enabled = current.enabled, mode } = patch
-      if (typeof source !== 'string' || typeof enabled !== 'boolean') throw new TypeError('请选择参考小说并设置文风参考开关')
-      if (mode !== undefined && mode !== 'novel') throw new Error('文风参考只支持从剧本库选段')
-      if (source && (enabled || source !== current.source)) {
-        const sources = await ctx.tavern.listScriptSources()
-        if (!sources.some(item => item.path === source)) throw new Error('剧本库里已找不到这本小说')
-      }
-      const settings = { source, enabled: enabled && Boolean(source) }
-      await ctx.tavern.savePluginData({ data: { ...data, settings } })
-      if (current.enabled && !settings.enabled) {
-        enabledLifetime.abort()
-        enabledLifetime = new AbortController()
-      }
-      return settings
-    })
+  async function requireSource(source) {
+    const sources = await ctx.tavern.listScriptSources()
+    if (!sources.some(item => item.path === source)) throw new Error('剧本库里已找不到这本小说')
+  }
+
+  // Serialize both scopes' read/modify/write against the same document.
+  function enqueueSave(update) {
+    const save = writes.then(async () => update(await readData()))
     writes = save.catch(() => {})
     return save
-  })
+  }
+
+  ctx.tavern.handle(name + '/save', patch => enqueueSave(async data => {
+    const current = styleSettings(data?.settings)
+    const { source = current.source, enabled = current.enabled, mode } = patch
+    if (typeof source !== 'string' || typeof enabled !== 'boolean') throw new TypeError('请选择参考小说并设置文风参考开关')
+    if (mode !== undefined && mode !== 'novel') throw new Error('文风参考只支持从剧本库选段')
+    if (source && (enabled || source !== current.source)) await requireSource(source)
+    const settings = { source, enabled: enabled && Boolean(source) }
+    await ctx.tavern.savePluginData({ data: { ...data, settings } })
+    if (current.enabled && !settings.enabled) {
+      globalLifetime.abort()
+      globalLifetime = new AbortController()
+    }
+    return settings
+  }))
+
+  ctx.tavern.handle(name + '/save-card', ({ cardId, source }) => enqueueSave(async data => {
+    if (typeof cardId !== 'string' || !cardId || typeof source !== 'string') throw new TypeError('请选择人物卡和参考小说')
+    const cards = await ctx.tavern.listCards()
+    if (!cards.some(card => card.id === cardId)) throw new Error('人物卡库里已找不到这张卡')
+    const cardSources = { ...data?.cardSources }
+    if (source) {
+      await requireSource(source)
+      cardSources[cardId] = source
+    } else delete cardSources[cardId]
+    await ctx.tavern.savePluginData({ data: { ...data, cardSources } })
+    return { cardId, source }
+  }))
 
   ctx.tavern.turnSection({ name: 'style-reference', writingReference: true, async text({ gameId, turn, storyTurn = turn, input, signal }) {
+    if (lifetime.signal.aborted || signal?.aborted) return ''
     await writes
-    const turnSignal = AbortSignal.any([lifetime.signal, enabledLifetime.signal, ...(signal ? [signal] : [])])
-    if (turnSignal.aborted) return ''
-    const settings = await readSettings()
-    if (!settings.enabled || turnSignal.aborted) return ''
+    const globalSignal = globalLifetime.signal
+    const [data, cardId] = await Promise.all([readData(), gameCardId(gameId)])
+    const boundSource = cardSource(data, cardId)
+    const settings = styleSettings(data?.settings)
+    const source = boundSource || (settings.enabled ? settings.source : '')
+    const turnSignal = AbortSignal.any([lifetime.signal, ...(signal ? [signal] : []), ...(boundSource ? [] : [globalSignal])])
+    if (!source || turnSignal.aborted) return ''
     const previous = storyTurn > 1
       ? await ctx.tavern.getHistory({ gameId, from: Math.max(1, storyTurn - 12), to: storyTurn - 1 })
       : []
     if (turnSignal.aborted) return ''
     const query = [input.slice(0, 1200), (previous.at(-1)?.text || '').slice(-800)].join('\n').slice(0, 2000)
     const book = await ctx.tavern.searchScriptSource({
-      path: settings.source, query, limit: 1, selection: 'best-match'
+      path: source, query, limit: 1, selection: 'best-match'
     })
     const excerpt = book?.chunks[0]?.text
     if (!excerpt || turnSignal.aborted) return ''
-    const current = await readSettings()
-    if (turnSignal.aborted || !current.enabled || current.source !== settings.source) return ''
+    await writes
+    const current = await readData()
+    if (turnSignal.aborted || cardSource(current, cardId) !== boundSource) return ''
+    if (!boundSource) {
+      const currentGlobal = styleSettings(current?.settings)
+      if (!currentGlobal.enabled || currentGlobal.source !== source) return ''
+    }
 
     return formatReference(excerpt)
   } })

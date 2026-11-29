@@ -188,15 +188,17 @@ test('剧本库顺序读取接口（scriptLibraryRead）：支持元信息哈希
   await assert.rejects(cardPlugin.readScriptRange({ path: source, start: 0, count: 4 }), { code: 'TAVERN_PLUGIN_SCOPE' })
 })
 
-test('文风参考只从全局小说选段，旧自行联想设置升级后关闭', { skip: !cordis }, async t => {
+test('文风参考优先使用人物卡绑定，旧自行联想设置升级后关闭', { skip: !cordis }, async t => {
   const cards = { one: 'cards/a.json', another: 'cards/a.json', other: 'cards/b.json' }
   const source = 'materials/夜雨.txt'
+  const cardSource = 'materials/旧城.txt'
   const chunks = Array.from({ length: 20 }, (_, order) => ({ id: 'chunk-' + order, order,
     text: order === 18 ? '雨水从长街尽头的挑檐滴落。\n\n　　“雨停了么？”' : '城里晨雾低低地浮着。' }))
   let book = { path: source, title: '夜雨.txt', chunks }
+  let cardBook = { path: cardSource, title: '旧城.txt', chunks: [{ id: 'old-town', order: 0, text: '城墙把斜阳截成两半。' }] }
   let beforeReadScript = async () => {}
-  const scriptLibrary = createScriptLibrary({ fileResources: { list: async () => book ? [source] : [] },
-    readScript: async path => { await beforeReadScript(); return path === source ? book : undefined } })
+  const scriptLibrary = createScriptLibrary({ fileResources: { list: async () => [book, cardBook].filter(Boolean).map(item => item.path) },
+    readScript: async path => { await beforeReadScript(); return path === source ? book : path === cardSource ? cardBook : undefined } })
   let stored = { bindings: { [cards.one]: { source, enabled: true } } }
   const h = await harness(t, {
     scriptLibrary,
@@ -204,6 +206,7 @@ test('文风参考只从全局小说选段，旧自行联想设置升级后关�
     data: createPluginData({ store: memoryStore() }),
     resolveGame: async sessionId => cards[sessionId] ? { chatId: 'chat-' + sessionId, sessionId } : null,
     cardPathOf: async gameId => cards[gameId],
+    listCards: async () => [{ path: cards.one, name: '甲' }, { path: cards.other, name: '乙' }],
     cardScope: async () => new Map([['card-plugin', { cards: [cards.one] }]]),
     pluginData: { read: async () => structuredClone(stored), save: async (_owner, data) => { stored = structuredClone(data) } },
     readHistory: async (_game, from, to) => {
@@ -224,9 +227,11 @@ test('文风参考只从全局小说选段，旧自行联想设置升级后关�
   const novel = (source, enabled) => ({ source, enabled })
 
   assert.deepEqual(await rpc('settings', {}), {
-    sources: [{ path: source, title: book.title }], settings: novel('', false)
+    sources: [{ path: source, title: book.title }, { path: cardSource, title: cardBook.title }],
+    cards: [{ id: cards.one, name: '甲', fileName: 'a.json' }, { id: cards.other, name: '乙', fileName: 'b.json' }],
+    settings: novel('', false), cardSources: { [cards.one]: '', [cards.other]: '' }, currentCardId: null
   })
-  assert.deepEqual((await rpc('settings', { gameId: 'one' })).settings, novel('', false), '升级时等玩家选择全局小说')
+  assert.equal((await rpc('settings', { gameId: 'one' })).currentCardId, cards.one)
   await assert.rejects(rpc('save', { source: 'materials/不存在.txt', enabled: true }), /找不到/)
   assert.deepEqual(await turn(), [])
   assert.deepEqual(await turn('other'), [])
@@ -283,7 +288,37 @@ test('文风参考只从全局小说选段，旧自行联想设置升级后关�
   assert.deepEqual(await turn(), [])
   await rpc('save', { source, enabled: false })
   assert.deepEqual((await rpc('settings', { gameId: 'another' })).settings, novel(source, false))
-  await rpc('save', { source: '', enabled: false })
+
+  book = { path: source, title: '夜雨.txt', chunks }
+  const bindCard = (cardId, source) => rpc('save-card', { cardId, source })
+  await assert.rejects(bindCard('cards/missing.json', cardSource), /找不到这张卡/)
+  await assert.rejects(bindCard(cards.one, 'materials/不存在.txt'), /找不到这本小说/)
+  assert.deepEqual(await bindCard(cards.one, cardSource), { cardId: cards.one, source: cardSource })
+  const [cardSection] = await turn()
+  assert.equal(cardSection.text, '<文风参考>\n模仿以下文风。\n\n城墙把斜阳截成两半。\n</文风参考>')
+  assert.deepEqual(await turn('another'), [cardSection], '同一张卡的另一局共用绑定')
+  assert.deepEqual(await turn('other'), [])
+  await rpc('save', { enabled: true })
+  assert.deepEqual(await turn('one'), [cardSection], '专属绑定优先于启用的全局小说')
+  assert.deepEqual(await turn('other'), [section])
+
+  const ready = Promise.withResolvers(), release = Promise.withResolvers()
+  beforeReadScript = async () => { ready.resolve(); await release.promise }
+  const cardTurn = turn()
+  await ready.promise
+  await rpc('save', { enabled: false })
+  release.resolve()
+  assert.deepEqual(await cardTurn, [cardSection], '关闭全局默认不会取消人物卡正在准备的选段')
+  beforeReadScript = async () => {}
+
+  await rpc('save', { enabled: true })
+  cardBook = undefined
+  assert.deepEqual(await turn(), [], '专属小说缺失时不使用全局小说')
+  await bindCard(cards.one, '')
+  assert.deepEqual(await turn(), [section], '解除绑定后恢复全局默认')
+  await Promise.all([bindCard(cards.one, source), bindCard(cards.other, source), rpc('save', { source: '', enabled: false })])
+  assert.deepEqual((await rpc('settings', {})).cardSources, { [cards.one]: source, [cards.other]: source })
+  assert.deepEqual(await turn(), [section])
   assert.deepEqual(stored.bindings, { [cards.one]: { source, enabled: true } })
   assert.deepEqual(h.errors(), [])
   await fiber.dispose()
