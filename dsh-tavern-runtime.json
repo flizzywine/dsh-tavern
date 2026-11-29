@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "90757d2da29b88025e914d8cdbf4cb74ecbe4fd8",
-  "releaseSequence": 2314,
+  "revision": "64b3bcb1dcdeae030b6f46009d00fbfe59ff47e9",
+  "releaseSequence": 2315,
   "version": "3.5.0",
   "files": [
     {
@@ -1201,8 +1201,8 @@
     },
     {
       "path": "tavern-plugin/lib/client-assets/tavern.css",
-      "sha256": "9e0666d1614fbe2d0b5c64cc79561706bcc502d1f68dab59d7900144a062d1c5",
-      "size": 527115
+      "sha256": "1d49ed6b18fc3932ec7f01a791c875bfad139ce8484f7efed11d91a03e68b33d",
+      "size": 527463
     },
     {
       "path": "tavern-plugin/lib/client-assets/theme.css",
@@ -1251,8 +1251,8 @@
     },
     {
       "path": "tavern-plugin/lib/client.js",
-      "sha256": "0d550620a9ca6408469b9733765ba70fb63e10f1aeab73c15b32fec31904ae89",
-      "size": 6956894
+      "sha256": "1f8ea2e3808925d6f6afaa23304ec6a3e0435f13496f01ca672beaf74147b14b",
+      "size": 6960677
     },
     {
       "path": "tavern-plugin/lib/cordis-inspect.js",
@@ -2331,8 +2331,8 @@
     },
     {
       "path": "tavern-plugin/lib/domain/helper-generation-prompts.js",
-      "sha256": "fdcdd2ba7b32280dc09e55bca47b5e9dbc5732c019ddb3a631e74c97b29aa0f1",
-      "size": 14864
+      "sha256": "dac0311ca134e167213ddca3e843bb6453d3aa1e9f032f9d4efd82a33f7b0ded",
+      "size": 15554
     },
     {
       "path": "tavern-plugin/lib/domain/helper-generation-tasks.js",
@@ -2341,8 +2341,8 @@
     },
     {
       "path": "tavern-plugin/lib/domain/helper-generation.js",
-      "sha256": "95b231cff0fbcb4249bfa011ac4675872602990cde0ce37000f96995f51e43b6",
-      "size": 7238
+      "sha256": "c749b83096b961fdf6b28a0930852de66836af360635b8910425183e405f6ea6",
+      "size": 10165
     },
     {
       "path": "tavern-plugin/lib/domain/helper-history-access.js",
@@ -4771,8 +4771,8 @@
     },
     {
       "path": "tavern-plugin/lib/rpc/template.js",
-      "sha256": "923248dd53afdfdb2ad4dea7f9894cfe4fe263bab69f85aed5ed690d66e63820",
-      "size": 17784
+      "sha256": "1d59bf4970745740f1adeb5ca27ecffed82b12040ae35f9ed04e5f8969a4c359",
+      "size": 18138
     },
     {
       "path": "tavern-plugin/lib/rpc/transfer.js",
@@ -10475,9 +10475,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "d6dbba666a89a3929b5bd45391d6a9b00560ae01",
+    "commit": "f5f0b0ce5e58caf31b6b8d68f6ddaffbd23d12f9",
     "path": "runtime.zip",
-    "sha256": "a5d9cf7f76e8bad02f350e0913bd56e415b5506bac868288bc2eb76978fe6847",
-    "size": 18486002
+    "sha256": "a42c0757ce040288dd769853540840258bee7d1f409440c243fc572d75cc2bea",
+    "size": 18488019
   }
 }
