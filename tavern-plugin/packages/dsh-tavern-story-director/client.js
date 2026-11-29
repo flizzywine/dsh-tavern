@@ -141,7 +141,7 @@ window.__ModuleLoader__.load({
       if (!sidebar.renderSideChat) return h('p', null, '更新 DSH Tavern 后可以打开导演对话。')
 
       const guideButton = h('button', {
-        type: 'button', className: 'tavern-director-guide-button', 'aria-expanded': guideOpen,
+        type: 'button', className: 'tavern-director-shortcut', 'aria-expanded': guideOpen,
         'aria-controls': guideOpen ? guidePanelId : undefined,
         disabled: !state,
         onClick: () => setGuideOpen(open => !open)
@@ -162,7 +162,7 @@ window.__ModuleLoader__.load({
         promptTemplates.map(([label, prompt]) => {
           const draft = notes.trim() ? prompt + '\n\n' + notes : prompt
           return h('button', {
-            key: label, type: 'button', className: 'tavern-director-guide-button', title: prompt,
+            key: label, type: 'button', className: 'tavern-director-shortcut', title: prompt,
             disabled: draft.length > questionLimit,
             onClick: () => setQuestion(draft)
           }, label)
@@ -212,11 +212,27 @@ window.__ModuleLoader__.load({
           style.textContent = `
             .tavern-director-guide { flex:none; max-height:32vh; overflow:auto; margin:0 8px; padding:8px; border:1px solid var(--dsw-alias-border-2); border-radius:10px; color:var(--dsw-alias-label-primary); font:var(--dsw-font-xxs-12); }
             .tavern-director-guide p { margin:0 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
-            .tavern-director-shortcuts { display:flex; flex:none; flex-wrap:wrap; gap:4px; margin:0 8px; }
+            .tavern-director-shortcuts { display:flex; flex:none; flex-wrap:wrap; gap:6px; margin:0 8px; }
+            .tavern-director-shortcut {
+              min-height:32px;
+              padding:4px 11px;
+              border:1px solid var(--dsh-tavern-accent-hairline);
+              border-radius:var(--dsh-tavern-radius-lg);
+              background:var(--dsh-tavern-accent-cream);
+              color:var(--dsh-tavern-accent-muted);
+              font:650 13px/18px var(--dsh-tavern-font-sans);
+              white-space:nowrap;
+              cursor:pointer;
+            }
+            .tavern-director-shortcut:hover:not(:disabled) {
+              border-color:var(--dsh-tavern-accent-border);
+              background:var(--dsh-tavern-accent-soft);
+              color:var(--dsh-tavern-accent);
+            }
+            .tavern-director-shortcut:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
             .tavern-director-guide-button { padding:4px 7px; border:0; border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary); font:var(--dsw-font-xxs-12); cursor:pointer; }
-            .tavern-director-shortcuts button { border:1px solid var(--dsw-alias-border-2); }
-            .tavern-director-guide-button:hover:not(:disabled), .tavern-director-guide-button[aria-expanded="true"] { background:var(--dsw-alias-fill-2); color:var(--dsw-alias-label-primary); }
-            .tavern-director-guide-button:disabled { opacity:.45; cursor:default; }
+            .tavern-director-guide-button:hover:not(:disabled) { background:var(--dsw-alias-fill-2); color:var(--dsw-alias-label-primary); }
+            .tavern-director-shortcut:disabled, .tavern-director-guide-button:disabled { opacity:.45; cursor:default; }
           `
           document.head.append(style)
           return () => style.remove()
