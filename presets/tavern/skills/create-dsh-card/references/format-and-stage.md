@@ -64,6 +64,20 @@ stage.defaultSkin 是这张卡唯一的皮肤值「使用皮肤」：随卡导�
 
 使用宿主支持的导出流程，保持 `dsh.json.formatVersion`、清单和实际文件一致。交付前重新导入卡包，检查封面、素材和插件。
 
+## 随卡文本素材
+
+从「人物卡库 → 卡片详情 → ⋯ → 导出」选择 `.dshcard`。本卡绑定的剧本、专属文风小说与明确关闭文风参考的设置会自动随包。沿用全局默认的卡使用导入端自己的默认。工作台的 `tavern_assets_transfer` 生成素材库卡片 ZIP，交付绑定文本时使用人物卡库的导出入口。
+
+`dsh.json.textAssets` 为可选字段，继续使用 `formatVersion: 1`。文本条目用 `{ "path", "title" }` 声明，正文取自剧本库工作版，每个文件为非空 UTF-8 文本，上限 64 MiB。
+
+| 字段 | 包内路径或值 |
+| --- | --- |
+| `script` | `assets/x_dsh_text/script.txt` |
+| `styleReference` | `assets/x_dsh_text/style-reference.txt` |
+| `styleReference: false` | 本卡关闭文风参考 |
+
+缺省项在更新时保留接收端的既有绑定，新卡使用默认行为。导入预览会列出随卡文本，导入后在剧本库落地并恢复绑定。同名异文另存一份。核对专属文风时先启用文风参考插件。
+
 ## 卡包与验收
 
 `.dshcard` 是卡包，至少区分 card.json 与 dsh.json；有素材和插件时清单路径与实际目录一一对应。优先使用宿主导出，保留授权和署名资料。作品名和插件包名分别处理，避免新卡继续沿用无关样例的插件身份。
