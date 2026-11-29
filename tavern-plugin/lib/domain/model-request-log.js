@@ -40,6 +40,11 @@ function serializableRequest(options) {
   return result
 }
 
+function requestToolNames(tools) {
+  return [...new Set((Array.isArray(tools) ? tools : []).map(tool => tool?.name)
+    .filter(name => typeof name === 'string' && name !== ''))].sort()
+}
+
 // Keep the public evidence shape stable; phases are a projection of the request.
 function evidenceRecord(record, result) {
   const messages = record.request && record.request.messages
@@ -210,6 +215,7 @@ export function createModelRequestLog(options = {}) {
     // text write. The queue changes only scheduling; it no longer stringifies MBs again.
     const serialized = JSON.stringify(draft)
     const record = JSON.parse(serialized)
+    const toolNames = requestToolNames(record.request.tools)
     const base = 'model-requests/' + chat.id + '/'
     const createdKey = chat.id + ':' + requestId
     if (runningCreatedAt.size >= 128) runningCreatedAt.delete(runningCreatedAt.keys().next().value)
@@ -230,7 +236,7 @@ export function createModelRequestLog(options = {}) {
           requests: retainRecentBodies(requests.concat([{
             id: requestId, scope, task: record.task, sessionId: record.sessionId,
             turn: record.turn, agentTurn: record.agentTurn, step: record.step,
-            createdAt: record.createdAt, preset: record.preset, bytes, ...(record.window ? { window: record.window } : {}),
+            createdAt: record.createdAt, preset: record.preset, bytes, toolNames, ...(record.window ? { window: record.window } : {}),
             ...(signedReasoningRetry ? { signedReasoningRetry } : {})
           }]), Math.max(turn, record.agentTurn), pruned)
         }
@@ -238,6 +244,7 @@ export function createModelRequestLog(options = {}) {
       for (const prunedId of pruned) await remove(base + prunedId + '.json')
       await ensureSessionOwner(record.sessionId, chat.id)
       if (record.sessionId) options.onChange?.(record.sessionId, requestId + ':running')
+      if (chat.sessionId) options.onToolSurface?.(chat.sessionId, requestId)
     })
     return evidenceRecord({ ...draft, request: record.request, compatibility: record.compatibility, frame: record.frame })
   }
@@ -303,6 +310,25 @@ export function createModelRequestLog(options = {}) {
     await settled(chatId)
     const index = await readJson('model-requests/' + chatId + '/index.json')
     return Array.isArray(index?.requests) ? index.requests : []
+  }
+  async function latestToolsByTask(chatId, sessionId) {
+    const entries = await list(chatId)
+    const byTask = new Map()
+    for (const entry of entries.toReversed()) {
+      if (entry.scope === 'foreground' && entry.sessionId !== sessionId) continue
+      const key = entry.scope + ':' + entry.task
+      if (!byTask.has(key) && (!entry.pruned || Array.isArray(entry.toolNames))) byTask.set(key, entry)
+    }
+    return (await Promise.all([...byTask.values()].map(async entry => {
+      let names = entry.toolNames
+      if (!Array.isArray(names)) {
+        // Older index rows do not have a tool summary. Read just the last available body per task.
+        const record = await readJson('model-requests/' + chatId + '/' + entry.id + '.json')
+        if (!record) return null
+        names = requestToolNames(record.request?.tools)
+      }
+      return { scope: entry.scope, task: entry.task, createdAt: entry.createdAt, turn: entry.turn, step: entry.step, names }
+    }))).filter(Boolean)
   }
   async function detail(chatId, id) {
     const entries = await list(chatId)
@@ -394,5 +420,5 @@ export function createModelRequestLog(options = {}) {
     const chatId = owner?.chatId || fallbackChatId;
     return chatId ? latest(chatId, knownId, sessionId, options) : null;
   }
-  return Object.freeze({ record, complete, evidence, list, detail, latest, recentSeries, latestForSession, prune })
+  return Object.freeze({ record, complete, evidence, list, detail, latest, latestToolsByTask, recentSeries, latestForSession, prune })
 }

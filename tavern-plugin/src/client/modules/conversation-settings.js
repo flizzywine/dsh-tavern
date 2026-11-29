@@ -115,7 +115,7 @@ function createConversationSettingsModule({
     // One read of a settings record, read again when a Tavern module (the stage, a plugin) turns on or off so its rows come
     // and go; a write holds those re-reads until it settles, then reconciles with one more read.
     const settingsEvents = ["dsh-tavern-mods-changed", "dsh-tavern-settings-changed"];
-    function useSessionSettings(sessionId, { readMethod, writeMethod, signalId, signalKinds }) {
+    function useSessionSettings(sessionId, { readMethod, writeMethod, signalId, signalKinds, trackRequestTools = false }) {
         const [data, setData] = React.useState(null), [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);
         const active = React.useRef(null);
         React.useEffect(() => {
@@ -130,6 +130,7 @@ function createConversationSettingsModule({
             const refresh = () => { if (!state.writing) reader.request(); };
             reader.start();
             const stops = signalKinds.map(kind => tavernSessionSignals?.subscribe(signalId, kind, refresh));
+            if (trackRequestTools) stops.push(tavernSessionSignals?.subscribe(sessionId, "request-tools", refresh));
             for (const event of settingsEvents) window.addEventListener(event, refresh);
             refresh();
             return () => {
@@ -138,7 +139,7 @@ function createConversationSettingsModule({
                 for (const stop of stops) stop?.();
                 for (const event of settingsEvents) window.removeEventListener(event, refresh);
             };
-        }, [sessionId, readMethod, signalId]);
+        }, [sessionId, readMethod, signalId, trackRequestTools]);
         // `preview` is shown at once and put back if the write fails (a switch that flips back); the write's result is merged.
         async function save(patch, preview) {
             const state = active.current;
@@ -162,7 +163,7 @@ function createConversationSettingsModule({
         return { data, error, busy, load, save };
     }
     const useSessionConfig = sessionId => useSessionSettings(sessionId, { readMethod: "getConversationBackgroundConfig", writeMethod: "setConversationBackgroundConfig",
-        signalId: "plugin:dsh-tavern-stage", signalKinds: ["plugin-lifecycle", "stage-settings"] });
+        signalId: "plugin:dsh-tavern-stage", signalKinds: ["plugin-lifecycle", "stage-settings"], trackRequestTools: true });
     function useSectionWriter(config) {
         const [problem, setProblem] = React.useState("");
         return [problem, async (patch, preview) => { setProblem(""); const failed = await config.save(patch, preview); setProblem(failed); return !failed; }];
@@ -319,8 +320,21 @@ function createConversationSettingsModule({
             onCommit: next => { if (next !== value) onChange(next); } });
     }
 
-    // ---------- 前台工具: one switch per tool, stored as the disabled names so a newly added tool starts enabled ----------
-    // Background settlement keeps its own tools and is not part of this list.
+    const REQUEST_TOOL_TASKS = { reply: "正文", settlement: "结算", candidate: "候选生成", "character-design": "人物设计",
+        "stage-director": "舞台导演", polish: "精修", plugin: "插件任务", subagent: "插件子 Agent", compaction: "上下文压缩" };
+    function LatestRequestTools({ entries, scope }) {
+        const requests = (entries || []).filter(entry => entry.scope === scope);
+        if (!requests.length) return h("p", { className: "dsh-session-request-tools-empty" }, "暂无模型请求记录。");
+        return requests.map(entry => h("div", { key: entry.task, className: "dsh-session-request-tools" },
+            h("div", { className: "dsh-session-request-tools-head" },
+                h("strong", null, Object.hasOwn(REQUEST_TOOL_TASKS, entry.task) ? REQUEST_TOOL_TASKS[entry.task] : entry.task),
+                entry.createdAt ? h("time", { dateTime: new Date(entry.createdAt).toISOString() },
+                    new Date(entry.createdAt).toLocaleString(), entry.turn > 0 ? " · 第 " + entry.turn + " 轮" : "") : null),
+            entry.names.length ? h("ul", null, ...entry.names.map(name => h("li", { key: name }, h("code", null, name))))
+                : h("p", { className: "dsh-session-request-tools-empty" }, "这次请求没有工具。")));
+    }
+
+    // ---------- 前台工具 ----------
     function SessionToolsSection({ config }) {
         const [problem, write] = useSectionWriter(config);
         const data = config.data, catalog = data?.foregroundTools || [], disabled = data?.disabledForegroundTools || [];
@@ -340,10 +354,21 @@ function createConversationSettingsModule({
                 help: "逐项决定正文能用哪些工具，关闭后下一轮生效。插件工具须声明可用于游玩，本局生成后按实际可用范围更新。" },
             !data && !config.error ? h(PanelLoading, { shape: "fields", count: 4 }) : null,
             data && !catalog.length ? h(EmptyState, { compact: true, noun: "前台工具" }) : null,
-            catalog.length ? rows(...catalog.map(tool => h(packUi.SwitchRow, { key: tool.name, label: tool.label, help: tool.description || undefined, disabled: off,
+            catalog.length ? rows(...catalog.map(tool => h(packUi.SwitchRow, { key: tool.name, label: tool.label,
+                help: [tool.name, tool.description].filter(Boolean).join("\n"), disabled: off,
                 status: tool.source === "plugin" ? h("span", { className: "ap-section-meta dsh-session-tool-source" }, "插件") : null,
                 checked: !disabled.includes(tool.name), onChange: checked => toggle(tool.name, checked) }))) : null,
+            data ? h("div", { className: "dsh-session-request-tools-group" },
+                h("h4", null, "最近请求实际携带的工具"), h(LatestRequestTools, { entries: data.requestTools, scope: "foreground" })) : null,
             problemLine(problem));
+    }
+
+    function SessionBackgroundToolsSection({ config }) {
+        return h(packUi.StageSection, { title: "后台工具", foldKey: FOLD("后台工具"), defaultFolded: true,
+                help: "按任务显示本局最近一次模型请求携带的工具。时间对应请求发送时的配置。",
+                action: h("button", { type: "button", className: "ap-inline-link", onClick: config.load }, "刷新") },
+            config.data ? h(LatestRequestTools, { entries: config.data.requestTools, scope: "background" }) : null,
+            !config.data && !config.error ? h(PanelLoading, { shape: "fields", count: 3 }) : null);
     }
 
     // ---------- 写作 Skill ----------
@@ -388,6 +413,7 @@ function createConversationSettingsModule({
             h(SessionFeatureSection, { config }),
             h(SessionPluginSettings, { sessionId }),
             h(SessionToolsSection, { config }),
+            h(SessionBackgroundToolsSection, { config }),
             h(SessionWritingSkills, { sessionId }));
     }
 

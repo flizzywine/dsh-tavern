@@ -2111,6 +2111,15 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .dsh-session-model-picks > .fork-inline-field { min-width: 0; min-height: 0; }
 /* 舞台: the row into 舞台设置, its state at the right edge where 基础设置 puts its switches. */
 .ap-switch-main > .dsh-session-stage-state { display: inline-flex; align-items: center; order: 3; color: var(--fork-ink-2); font-weight: 400; white-space: nowrap; }
+.dsh-session-request-tools-group { margin-top: 14px; }
+.dsh-session-request-tools-group > h4 { margin: 0 0 8px; }
+.dsh-session-request-tools { padding: 9px 0; border-bottom: 1px solid var(--fork-line); }
+.dsh-session-request-tools:last-child { border-bottom: 0; }
+.dsh-session-request-tools-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.dsh-session-request-tools-head time, .dsh-session-request-tools-empty { color: var(--fork-ink-2); font-size: 12px; }
+.dsh-session-request-tools ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
+.dsh-session-request-tools li { min-width: 0; overflow-wrap: anywhere; }
+.dsh-session-request-tools-empty { margin: 6px 0; }
 .ap-switch-main > .dsh-session-tool-source { order: 2; }
 .ap-ui button.dsh-session-reveal { min-height: 24px; padding: 0 6px; }
 .dsh-session-profile-text { max-height: 240px; margin: 0 0 10px; padding: 10px 12px; overflow-y: auto; border-radius: var(--fork-radius); background: var(--fork-hover); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }

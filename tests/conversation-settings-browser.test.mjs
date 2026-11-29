@@ -53,6 +53,7 @@ test('会话没有舞台状态时，可以从本局设置按需打开舞台设�
 
 test('注册的本局设置保存玩家称呼、预设、后台模型与前台工具，失败时保留已保存模型', async t => {
   let playerName = '你', preset = null, model = null, disabledTools = [], fail = false, candidateTabs = true
+  let candidateTools = ['candidate_submit_choices', 'plugin_extra_lookup']
   const { page, calls } = await openTavernSettings(t, { sessionId: 'game', respond(method, args) {
     if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
     if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName, runtimePreset: preset, statusBarPlacement: 'sidebar' } }
@@ -78,6 +79,11 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
           { name: 'tavern_recall_history', label: '召回历史', description: '查阅历史正文。' },
           { name: 'tavern_read_variables', label: '读取变量', description: '只读查询当前变量。' },
           { name: 'plugin_lookup', label: '插件查询', description: '插件注册的工具。', source: 'plugin' }
+        ],
+        requestTools: [
+          { scope: 'foreground', task: 'reply', names: ['submit_story'], createdAt: 1795935177283, turn: 2 },
+          { scope: 'background', task: 'candidate', names: candidateTools, createdAt: 1795935177283, turn: 2 },
+          { scope: 'background', task: 'settlement', names: [], createdAt: 1795935187283, turn: 2 }
         ],
         modelCatalog: [{ provider: 'p', models: [{ id: 'm', name: '测试模型' }] }]
       }
@@ -121,6 +127,14 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
   assert.equal(candidateTabs, false)
 
   await openTools(page)
+  await page.getByText('submit_story', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByRole('button', { name: '后台工具', exact: true }).click()
+  await page.getByText('candidate_submit_choices', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByText('plugin_extra_lookup', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByText('这次请求没有工具。', { exact: true }).waitFor({ state: 'visible' })
+  candidateTools = ['candidate_submit_choices', 'plugin_new_lookup']
+  await page.evaluate(() => window.__tavernTestSignal('game', 'request-tools'))
+  await page.getByText('plugin_new_lookup', { exact: true }).waitFor({ state: 'visible' })
   const worldbook = page.getByLabel('召回历史', { exact: true })
   await worldbook.waitFor()
   assert.equal(await worldbook.isChecked(), true)

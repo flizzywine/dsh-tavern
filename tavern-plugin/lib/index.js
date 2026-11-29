@@ -606,7 +606,8 @@ export async function apply(ctx) {
     writeText: async function (path, text) { return await profileData.writeBytes(path, Buffer.from(text, 'utf8')) },
     remove: async function (path) { return await profileData.remove(path) },
     size: path => profileData.size(path),
-    onChange: (sessionId, version) => sessionSignals.publish(sessionId, { kind: 'model-request', version })
+    onChange: (sessionId, version) => sessionSignals.publish(sessionId, { kind: 'model-request', version }),
+    onToolSurface: (sessionId, version) => sessionSignals.publish(sessionId, { kind: 'request-tools', version })
   })
   // A single SKILL.md arrives as text; a skill folder arrives as a ZIP. Only UTF-8 Markdown is read.
   function skillImportFiles(args) {
@@ -3721,7 +3722,11 @@ export async function apply(ctx) {
     presentExtras: chat => ({ modModels: chat.modModels || {} }),
     readExtras: async chat => {
       const header = await chatHeaderForSession(chat.sessionId, ['cardPath'])
-      return { modModelSlots: await slotDeclarations({ sessionId: chat.sessionId, cardPath: header?.cardPath }), scoringCatalog: scoringCatalog() }
+      const [modModelSlots, requestTools] = await Promise.all([
+        slotDeclarations({ sessionId: chat.sessionId, cardPath: header?.cardPath }),
+        modelRequestLog.latestToolsByTask(chat.id, chat.sessionId)
+      ])
+      return { modModelSlots, scoringCatalog: scoringCatalog(), requestTools }
     },
     validatePatch: async (args, chat) => {
       if (args.modModelSelection) await checkSlotSelection(args.modModelSelection, { sessionId: chat.sessionId, cardPath: chat.cardPath })
