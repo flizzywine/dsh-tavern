@@ -15542,9 +15542,11 @@ function GalStage(props) {
     }
     function go(delta, fromSkip, pastPictures) {
         forkLipSync.wake();
+        // An insert page closes first: a picture finished late is opened (查看) while the next reply is being written, and
+        // that wait must not keep it up until the new round's text arrives.
+        if (insert && !pastPictures) { if (!skipping) return turnPicture(delta); setInserted(null); }
         if (awaiting || sceneHolding) return false;
         if (!fromSkip && skipLatch) { setSkipping(false); return; }
-        if (insert && !pastPictures) { if (!skipping) return turnPicture(delta); setInserted(null); }
         if (!fromSkip && delta > 0 && current && !typed) { setTyped(true); return; } // first click finishes the line (a streaming one up to its stable end)
         if (!pastPictures && enterPictures(delta)) return true;
         // turning past the round's last line opens the end panel. It is a page turn: like
