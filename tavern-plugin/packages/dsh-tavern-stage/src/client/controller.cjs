@@ -977,7 +977,6 @@ function GalStage(props) {
         if (insert && !pastPictures) { if (!skipping) return turnPicture(delta); setInserted(null); }
         if (awaiting || sceneHolding) return false;
         if (!fromSkip && skipLatch) { setSkipping(false); return; }
-        if (insert && !pastPictures) { if (!skipping) return turnPicture(delta); setInserted(null); }
         if (!fromSkip && delta > 0 && current && !typed) { setTyped(true); return; } // first click finishes the line (a streaming one up to its stable end)
         if (!pastPictures && enterPictures(delta)) return true;
         // turning past the round's last line opens the end panel. It is a page turn: like
