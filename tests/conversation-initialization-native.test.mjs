@@ -411,6 +411,7 @@ test('failed native flush restores only durable events and finishes the publishe
  // Fixed writing rules are sent once and stay in force until they change (foreground-frame-session-adapter.js).
  assert.equal(h.requests[0].messages.filter(m=>m.content.some(b=>b.type==='text' && b.text.includes('Native fixture writing rules'))).length,1)
  const actual=h.requests[0].messages.map(m=>m.content.filter(b=>b.type==='text').map(b=>b.text).join('\n'))
+ assert.doesNotMatch(JSON.stringify(actual),/以下规则持续有效|直到另行更新/)
  for(const phrase of ['导入开场','走到花店','抵达花店','返回邮局','已回邮局','继续。']) assert.equal(actual.filter(t=>t===phrase).length,1)
  assert.doesNotMatch(JSON.stringify(actual),/玩家，你好。/)
  for (const phrase of ['不可丢失的固定背景', 'Fixture constant worldbook', 'Fixture recalled worldbook',

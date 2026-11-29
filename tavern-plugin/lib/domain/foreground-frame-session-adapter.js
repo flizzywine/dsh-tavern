@@ -49,7 +49,7 @@ export function createForegroundFrameSessionAdapter(options = {}) {
         worldbookSnapshot: snapshot, ...(delta ? { worldbookEntrySnapshots: delta.records } : {}), ...(frame.source?.worldBook?.virtualWorldbook ? { virtualWorldbook: frame.source.worldBook.virtualWorldbook } : {}), trace: { frameId: frame.frameId, turn: frame.turn, operationId: frame.operationId } }
     }] : []
     if (rulesChanged) {
-      const rendered = '【正文固定规则】\n以下规则持续有效，替代此前同名规则；直到另行更新。\n' + (fixedRules || '此前正文固定规则已撤回。')
+      const rendered = '【正文固定规则】\n' + (fixedRules || '此前正文固定规则已撤回。')
       snapshots.push({ id: makeId() + ':writing-rules', role: 'user', content: [{ type: 'text', text: rendered }],
         source: { kind: 'plugin:dsh-tavern', form: 'writing-rules', trace: { frameId: frame.frameId,
           writingRulesSnapshot: { schemaVersion: 1, text: fixedRules, rendered } } } })

@@ -47,6 +47,20 @@ test('play context removes unapproved saved Skill calls and their results withou
   assert.equal(assistant.content.length, 3)
 })
 
+test('正文请求省略旧规则快照的套话，保留实际规则和同样的玩家原文', () => {
+  const text = '按当前视角续写。'
+  const legacy = '【正文固定规则】\n以下规则持续有效，替代此前同名规则；直到另行更新。\n' + text
+  const saved = { role: 'user', content: [{ type: 'text', text: legacy }],
+    source: { kind: 'plugin:dsh-tavern', form: 'writing-rules', trace: { writingRulesSnapshot: { schemaVersion: 1, text, rendered: legacy } } } }
+  const player = { ...saved, source: { kind: 'user' } }
+  const [projected, retained] = filterPlayMessages([saved, player])
+  assert.equal(projected.content[0].text, '【正文固定规则】\n' + text)
+  assert.equal(projected.source.trace.writingRulesSnapshot.rendered, projected.content[0].text)
+  assert.equal(saved.content[0].text, legacy)
+  assert.equal(saved.source.trace.writingRulesSnapshot.rendered, legacy)
+  assert.equal(retained, player)
+})
+
 test('historical script reads retain verbatim excerpts in prose alongside unrelated tool results', () => {
   const text = text => ({ type: 'text', text })
   const call = (name, id) => ({ type: 'tool-call', id, name, arguments: '{}' })

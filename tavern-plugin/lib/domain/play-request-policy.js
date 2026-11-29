@@ -31,6 +31,20 @@ export async function selectPlayTools({ tools, visible, declared, controlled, di
 
 const tavernProducers = new Set(['dsh-tavern', 'dsh-tavern-regen', 'dsh-tavern-replay'])
 const playSystemSection = section => /^tavern(?:-plugin)?:/.test(section?.name || '')
+const legacyWritingRulesPreface = '【正文固定规则】\n以下规则持续有效，替代此前同名规则；直到另行更新。\n'
+
+function projectWritingRules(message) {
+  const block = message.content?.[0]
+  const snapshot = message.source.trace?.writingRulesSnapshot
+  if (snapshot?.schemaVersion !== 1 || block?.type !== 'text' || typeof block.text !== 'string' || !block.text.startsWith(legacyWritingRulesPreface)) return message
+  const stripPreface = text => text.startsWith(legacyWritingRulesPreface) ? '【正文固定规则】\n' + text.slice(legacyWritingRulesPreface.length) : text
+  return { ...message,
+    content: [{ ...block, text: stripPreface(block.text) }, ...message.content.slice(1)],
+    source: { ...message.source, trace: { ...message.source.trace, writingRulesSnapshot: {
+      ...snapshot, rendered: typeof snapshot.rendered === 'string' ? stripPreface(snapshot.rendered) : snapshot.rendered
+    } } }
+  }
+}
 
 function labelledSystem(text, systemSections) {
   return (systemSections?.(text) || []).filter(playSystemSection)
@@ -57,6 +71,7 @@ function playMessage(message, systemSections, writingPreparationActive) {
   if (message?.role === 'tool') return message
   if (message?.role !== 'user') return null
   if (producer === 'dsh-tavern' && source.form === 'player-identity') return null
+  if (producer === 'dsh-tavern' && source.form === 'writing-rules') return projectWritingRules(message)
   if (!source || ['user', 'human'].includes(source.kind) || tavernSource ||
     reminders.tavernIsSkillReminder(source) || isCompactionCheckpointMessage(message)) return message
   return null
