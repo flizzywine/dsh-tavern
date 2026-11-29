@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "0ac9fbc5f6c8b249b30de35cc2ca718b32aefdbd",
-  "releaseSequence": 2313,
+  "revision": "90757d2da29b88025e914d8cdbf4cb74ecbe4fd8",
+  "releaseSequence": 2314,
   "version": "3.5.0",
   "files": [
     {
@@ -1206,8 +1206,8 @@
     },
     {
       "path": "tavern-plugin/lib/client-assets/theme.css",
-      "sha256": "0a61a655489e6fe93d4db0c4884823f07580701b1dddb57afb1412f82e2d39a1",
-      "size": 772977
+      "sha256": "0a559df8d4877fa186d5c4cd661618d1bbf39374cbc697cecd582705e166798b",
+      "size": 772051
     },
     {
       "path": "tavern-plugin/lib/client-assets/ui-sfx/cancel.ogg",
@@ -1251,8 +1251,8 @@
     },
     {
       "path": "tavern-plugin/lib/client.js",
-      "sha256": "a97dac22ca1e1ec9b680b28dca56276b829565309bdd3cd54eda23793c71bc67",
-      "size": 6954450
+      "sha256": "0d550620a9ca6408469b9733765ba70fb63e10f1aeab73c15b32fec31904ae89",
+      "size": 6956894
     },
     {
       "path": "tavern-plugin/lib/cordis-inspect.js",
@@ -4321,8 +4321,8 @@
     },
     {
       "path": "tavern-plugin/lib/domain/worldbook-activation.js",
-      "sha256": "acf5b57a0dfc2055543976be15af1caa5ac8e3042ba756ac7fb7fdf27a5b3ddf",
-      "size": 18009
+      "sha256": "93220818e1332a49b0aa13ecdc79ecaf42bfbe1a2c007c05cd8c0a2ac7b955a1",
+      "size": 17012
     },
     {
       "path": "tavern-plugin/lib/domain/worldbook-auto-injection.js",
@@ -4388,6 +4388,11 @@
       "path": "tavern-plugin/lib/domain/worldbook-prompt-layout.js",
       "sha256": "c5c79df1d9947b17ac5a93488c77a5a405beef07f87c74373160f6a5c20e0ec3",
       "size": 7727
+    },
+    {
+      "path": "tavern-plugin/lib/domain/worldbook-prompt-order.js",
+      "sha256": "bae616ac9a695b930aa97dcc59d68d9770b681b9044ebeb8f085302459a0a3ff",
+      "size": 1303
     },
     {
       "path": "tavern-plugin/lib/domain/worldbook-random-sequence.js",
@@ -10470,9 +10475,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "d5969648032c9b7f7a5f552fb23ddf538564b21c",
+    "commit": "d6dbba666a89a3929b5bd45391d6a9b00560ae01",
     "path": "runtime.zip",
-    "sha256": "7fe391f088e60be9689d6b0b9b7165542f2e2968d75717a41ec4cc82912891ad",
-    "size": 18484725
+    "sha256": "a5d9cf7f76e8bad02f350e0913bd56e415b5506bac868288bc2eb76978fe6847",
+    "size": 18486002
   }
 }
