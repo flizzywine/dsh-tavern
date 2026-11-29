@@ -1183,7 +1183,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-viewer-heading output, .dti-viewer-toolbar output { color: #b9bdc5; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dti-viewer-content { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; min-height: 0; min-width: 0; }
 .dti-viewer-stage { position: relative; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; min-width: 0; min-height: 0; overscroll-behavior: contain; }
-.dti-viewer-picture { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; user-select: none; touch-action: none; }
+.dti-viewer-picture { grid-area: 1 / 1; display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; user-select: none; touch-action: none; }
 .dti-viewer-picture[data-zoomed] { cursor: grab; }
 .dti-viewer-picture[data-dragging] { cursor: grabbing; }
 .dti-viewer-button { display: inline-grid; place-items: center; box-sizing: border-box; flex: none; min-width: 40px; height: 40px; border: .5px solid #43464d; border-radius: 9px; padding: 0 8px; background: #24262b; color: inherit; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
@@ -1220,7 +1220,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const [transform, setTransform] = React.useState({ zoom: 1, x: 0, y: 0 })
       const [dragging, setDragging] = React.useState(false)
       const [imageWarning, setImageWarning] = React.useState('')
-      const [loadFailed, setLoadFailed] = React.useState(false)
+      const [imageLoad, setImageLoad] = React.useState(null)
       const dialogRef = React.useRef(null)
       const stageRef = React.useRef(null)
       const imageRef = React.useRef(null)
@@ -1242,7 +1242,12 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const shownImage = view.images?.[at]
       const shownId = vTotal ? versions[vAt] : (shownImage?.jobId || view.jobIds[at])
       const jobImage = id => id ? BASE + '/jobs?id=' + encodeURIComponent(id) + '&image=1' : ''
-      const src = (!vTotal && shownImage?.url) || jobImage(shownId)
+      const sourceUrl = (!vTotal && shownImage?.url) || jobImage(shownId)
+      const fallbackUrl = !vTotal && shownImage?.fallbackUrl
+      const load = imageLoad?.sourceUrl === sourceUrl ? imageLoad : null
+      const src = load?.fallback ? fallbackUrl : sourceUrl || fallbackUrl
+      const loadFailed = load?.status === 'failed'
+      const imageReady = load?.status === 'ready'
       const title = shownImage?.alt || view.note || '插图'
 
       function animateEntrance(element) {
@@ -1334,7 +1339,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const reset = () => setTransform({ zoom: 1, x: 0, y: 0 })
       const wheel = React.useRef(null)
       wheel.current = event => {
-        if (!src || loadFailed || !event.deltaY || event.ctrlKey || event.metaKey) return
+        if (!imageReady || !event.deltaY || event.ctrlKey || event.metaKey) return
         if (event.cancelable) event.preventDefault()
         changeZoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, { x: event.clientX, y: event.clientY })
       }
@@ -1437,7 +1442,6 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         pointers.current.clear()
         swipe.current = null
         setDragging(false)
-        setLoadFailed(false)
       }, [view.open, src])
 
       if (!view.open) return null
@@ -1458,14 +1462,17 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
           h('span', null, icon)),
           () => go(delta), { className: 'dti-viewer-button dti-viewer-neighbor', 'data-direction': delta < 0 ? 'previous' : 'next' })
       }
-      const canZoom = Boolean(src) && !loadFailed
+      const canZoom = imageReady
       const redraw = Boolean(illustrationAction('redraw'))
       const imageEdit = Boolean(illustrationAction('image-edit'))
       const editPrompt = Boolean(illustrationAction('prompt'))
 
       return h('dialog', {
         ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || '图片预览',
-        onClose: () => openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null }),
+        onClose: () => {
+          setImageLoad(null)
+          openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null })
+        },
         onCancel: event => { event.preventDefault(); close() },
         onKeyDown: event => {
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -1497,10 +1504,18 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
               'data-zoomed': zoom > 1 ? '' : undefined, 'data-dragging': dragging ? '' : undefined,
               onPointerDown: down, onPointerMove: move, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end,
               onDoubleClick: () => zoom > 1 ? reset() : changeZoom(2),
-              onError: () => setLoadFailed(true),
-              onLoad: event => animateEntrance(event.currentTarget),
+              onError: () => {
+                const fallback = Boolean(fallbackUrl && fallbackUrl !== src)
+                setImageLoad({ sourceUrl, fallback: fallback || load?.fallback, status: fallback ? 'loading' : 'failed' })
+              },
+              onLoad: event => {
+                setImageLoad({ sourceUrl, fallback: load?.fallback, status: 'ready' })
+                animateEntrance(event.currentTarget)
+              },
               style: { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')' },
-            }) : h('p', { role: 'status', className: 'dti-viewer-message' }, view.working ? '正在生成图片' : '图片无法显示'),
+            }) : null,
+            !imageReady ? h('p', { role: 'status', className: 'dti-viewer-message' },
+              view.working ? '正在生成图片' : loadFailed || !src ? '图片无法显示' : '正在加载图片…') : null,
             imageWarning ? h('p', { role: 'status', className: 'dti-viewer-notice' }, imageWarning) : null),
           total > 1 ? neighbor(1) : null),
           h('footer', { className: 'dti-viewer-toolbar' },
@@ -1818,12 +1833,14 @@ button.dti-inline-resize {
       const leadDialogue = isDialogue(first, texts[0])
       if (leadDialogue) {
         const narration = paragraphs[1]
-        if (!narration || isDialogue(narration, texts[1]) || isShort(texts[1], 45, 85)) return null
-      } else if (isShort(texts[0], 23, 43)) return null
+        if (!narration || isDialogue(narration, texts[1])) return null
+      }
 
       // A question can flow into its narration, while a new short beat resumes at full width.
+      const firstNarration = leadDialogue ? 1 : 0
+      const shortLead = isShort(texts[firstNarration], 30, 59)
       const resume = paragraphs.find((node, index) => index > 0 &&
-        (isShort(texts[index], 30, 59) || isDialogue(node, texts[index]))) ??
+        (isDialogue(node, texts[index]) || (!shortLead && index > firstNarration && isShort(texts[index], 30, 59)))) ??
         (paragraphs.length > 1 && isInlinePictureSlot(prose.nextElementSibling) ? paragraphs.at(-1) : null)
       const { fontSize, lineHeight } = getComputedStyle(first)
       const em = parseFloat(fontSize) || 16
@@ -1866,8 +1883,8 @@ button.dti-inline-resize {
       if (wasSide && (inlineLayoutSlot(item).parentElement?.clientWidth ?? 500) < 500) {
         return Math.max(54, Math.min(68, parseFloat(width))) + '%'
       }
-      const limit = wasSide ? 48 : portrait ? 67 : 100
-      return Math.min(parseFloat(width), limit) + '%'
+      const percent = Math.min(parseFloat(width), wasSide ? 48 : portrait ? 67 : 100) + '%'
+      return wasSide ? `min(${percent}, ${portrait ? 280 : 320}px)` : percent
     }
 
     function markSideResume(prose, resume) {
@@ -2036,7 +2053,7 @@ button.dti-inline-resize {
             setCustomWrap(item, effectiveWrap === 'side' ? container.clientWidth : 0, width, offset)
             if (effectiveWrap === 'none') {
               if (agent) {
-                if (!container || container.clientWidth < 500) item.dataset.dtiInlineLayout = 'center'
+                if (!container || container.clientWidth < 500 || wrap === 'auto' || wrap === 'side') item.dataset.dtiInlineLayout = 'center'
                 item.style.setProperty('--dti-inline-width', agentIndependentWidth(item, width, wrap))
                 const photo = item.querySelector('img[src]')
                 item.dataset.dtiAgentIndependent = photo.naturalHeight > photo.naturalWidth * 1.18 ? 'portrait' : ''
@@ -10223,7 +10240,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 
       function preview(entry, trigger) {
         if (!flat.length) return
-        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label, key: item.key }))
+        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label, key: item.key,
+          fallbackUrl: item.source === 'card' && item.item?.jobId ? galleryImageUrl(item.item.jobId) : undefined }))
         const index = entry ? Math.max(0, flat.findIndex(item => item.key === entry.key)) : 0
         const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || '图片预览'
         const source = trigger?.querySelector('img')

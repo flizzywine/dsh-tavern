@@ -883,7 +883,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-viewer-heading output, .dti-viewer-toolbar output { color: #b9bdc5; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dti-viewer-content { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; min-height: 0; min-width: 0; }
 .dti-viewer-stage { position: relative; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; min-width: 0; min-height: 0; overscroll-behavior: contain; }
-.dti-viewer-picture { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; user-select: none; touch-action: none; }
+.dti-viewer-picture { grid-area: 1 / 1; display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; user-select: none; touch-action: none; }
 .dti-viewer-picture[data-zoomed] { cursor: grab; }
 .dti-viewer-picture[data-dragging] { cursor: grabbing; }
 .dti-viewer-button { display: inline-grid; place-items: center; box-sizing: border-box; flex: none; min-width: 40px; height: 40px; border: .5px solid #43464d; border-radius: 9px; padding: 0 8px; background: #24262b; color: inherit; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
@@ -920,7 +920,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const [transform, setTransform] = React.useState({ zoom: 1, x: 0, y: 0 })
       const [dragging, setDragging] = React.useState(false)
       const [imageWarning, setImageWarning] = React.useState('')
-      const [loadFailed, setLoadFailed] = React.useState(false)
+      const [imageLoad, setImageLoad] = React.useState(null)
       const dialogRef = React.useRef(null)
       const stageRef = React.useRef(null)
       const imageRef = React.useRef(null)
@@ -942,7 +942,12 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const shownImage = view.images?.[at]
       const shownId = vTotal ? versions[vAt] : (shownImage?.jobId || view.jobIds[at])
       const jobImage = id => id ? BASE + '/jobs?id=' + encodeURIComponent(id) + '&image=1' : ''
-      const src = (!vTotal && shownImage?.url) || jobImage(shownId)
+      const sourceUrl = (!vTotal && shownImage?.url) || jobImage(shownId)
+      const fallbackUrl = !vTotal && shownImage?.fallbackUrl
+      const load = imageLoad?.sourceUrl === sourceUrl ? imageLoad : null
+      const src = load?.fallback ? fallbackUrl : sourceUrl || fallbackUrl
+      const loadFailed = load?.status === 'failed'
+      const imageReady = load?.status === 'ready'
       const title = shownImage?.alt || view.note || '插图'
 
       function animateEntrance(element) {
@@ -1034,7 +1039,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const reset = () => setTransform({ zoom: 1, x: 0, y: 0 })
       const wheel = React.useRef(null)
       wheel.current = event => {
-        if (!src || loadFailed || !event.deltaY || event.ctrlKey || event.metaKey) return
+        if (!imageReady || !event.deltaY || event.ctrlKey || event.metaKey) return
         if (event.cancelable) event.preventDefault()
         changeZoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, { x: event.clientX, y: event.clientY })
       }
@@ -1137,7 +1142,6 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         pointers.current.clear()
         swipe.current = null
         setDragging(false)
-        setLoadFailed(false)
       }, [view.open, src])
 
       if (!view.open) return null
@@ -1158,14 +1162,17 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
           h('span', null, icon)),
           () => go(delta), { className: 'dti-viewer-button dti-viewer-neighbor', 'data-direction': delta < 0 ? 'previous' : 'next' })
       }
-      const canZoom = Boolean(src) && !loadFailed
+      const canZoom = imageReady
       const redraw = Boolean(illustrationAction('redraw'))
       const imageEdit = Boolean(illustrationAction('image-edit'))
       const editPrompt = Boolean(illustrationAction('prompt'))
 
       return h('dialog', {
         ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || '图片预览',
-        onClose: () => openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null }),
+        onClose: () => {
+          setImageLoad(null)
+          openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null })
+        },
         onCancel: event => { event.preventDefault(); close() },
         onKeyDown: event => {
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -1197,10 +1204,18 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
               'data-zoomed': zoom > 1 ? '' : undefined, 'data-dragging': dragging ? '' : undefined,
               onPointerDown: down, onPointerMove: move, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end,
               onDoubleClick: () => zoom > 1 ? reset() : changeZoom(2),
-              onError: () => setLoadFailed(true),
-              onLoad: event => animateEntrance(event.currentTarget),
+              onError: () => {
+                const fallback = Boolean(fallbackUrl && fallbackUrl !== src)
+                setImageLoad({ sourceUrl, fallback: fallback || load?.fallback, status: fallback ? 'loading' : 'failed' })
+              },
+              onLoad: event => {
+                setImageLoad({ sourceUrl, fallback: load?.fallback, status: 'ready' })
+                animateEntrance(event.currentTarget)
+              },
               style: { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')' },
-            }) : h('p', { role: 'status', className: 'dti-viewer-message' }, view.working ? '正在生成图片' : '图片无法显示'),
+            }) : null,
+            !imageReady ? h('p', { role: 'status', className: 'dti-viewer-message' },
+              view.working ? '正在生成图片' : loadFailed || !src ? '图片无法显示' : '正在加载图片…') : null,
             imageWarning ? h('p', { role: 'status', className: 'dti-viewer-notice' }, imageWarning) : null),
           total > 1 ? neighbor(1) : null),
           h('footer', { className: 'dti-viewer-toolbar' },

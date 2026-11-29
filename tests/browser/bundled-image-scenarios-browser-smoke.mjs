@@ -143,7 +143,7 @@ try{
   const standalone=document.createElement('article')
   standalone.id='agent-standalone-fixture'
   standalone.className='dsh-tavern-assistant'
-  standalone.style.width='min(760px, 100%)'
+  standalone.style.width='min(1240px, 100%)'
   standalone.innerHTML=[['left','none',70],['right','side',42],['left','side',55]].map(([align,wrap,width])=>
    `<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-wrap="${wrap}" data-dti-plan-width="${width}"><button class="dsh-tavern-image-preview"><img src="/sample.png" alt="测试插图"></button></figure>`
   ).join('<div class="markdown"><p>她合上了门。</p></div>')
@@ -153,15 +153,19 @@ try{
  const standalone=await page.locator('#agent-standalone-fixture figure').evaluateAll(items=>items.map(item=>{
   const box=item.getBoundingClientRect(),image=item.querySelector('img').getBoundingClientRect()
   return {wrap:item.dataset.dtiInlineWrap, align:Math.abs(image.left-box.left)<1?'left':Math.abs(image.right-box.right)<1?'right':'center',
-   width:item.style.getPropertyValue('--dti-inline-width')}
+   width:item.style.getPropertyValue('--dti-inline-width'), rendered:image.width}
  }))
- assert.deepEqual(standalone,[['left','70%'],['right','42%'],['left','48%']].map(([align,width])=>({wrap:undefined,align,width})))
+ assert.deepEqual(standalone.map(({align,wrap,width})=>({align,wrap,width})),
+  [['left','70%'],['center','min(42%, 320px)'],['center','min(48%, 320px)']].map(([align,width])=>({wrap:undefined,align,width})))
+ assert.ok(standalone.slice(1).every(image=>image.rendered>240&&image.rendered<=320))
  await page.evaluate(()=>{
   const row=document.createElement('article')
   row.id='agent-stage-fixture';row.className='dsh-tavern-assistant'
   row.style.width='min(740px, 100%)'
   const figure='<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="right" data-dti-plan-width="36" data-dti-plan-wrap="side"><button class="dsh-tavern-image-preview"><img src="/sample.png" alt="车站插图"></button></figure>'
-  const narration='<div class="fork-stage-markdown"><div class="dsh-tavern-colored-markdown"><p>'+('车站屋顶响着细密的雨声，灯光从斑驳的玻璃斜照进来。'.repeat(5))+'</p></div></div>'
+  const narration='<div class="fork-stage-markdown"><div class="dsh-tavern-colored-markdown">'+
+   ['「车来了吗？」','灯光从车站斑驳的玻璃斜照进来。','雨声沿着屋檐落在石阶边。','她把纸袋搂近了一些。',
+    '铁轨尽头的红灯闪了两下。','站钟的指针缓缓跳过一格。','一阵风掀动门旁的海报。','墙上的影子慢慢移向窗边。'].map(text=>'<p>'+text+'</p>').join('')+'</div></div>'
   const bubble='<div class="fork-stage-paragraph"><div class="fork-bubble"><span class="fork-bubble-avatar"><img src="/sample.png" alt="头像"></span><div>灯亮了。 <button>播放语音</button></div></div></div>'
   row.innerHTML=figure+'<div class="fork-bubbles">'+narration+bubble+'</div>'+figure+'<div class="fork-bubbles">'+bubble+narration+'</div>'
   document.body.append(row)
@@ -179,7 +183,7 @@ try{
    narrationWraps:[...range.getClientRects()].some(line=>line.top<picture.bottom && line.right<picture.left),
    bubbleFullWidth:Math.abs(bubble.width-row.getBoundingClientRect().width)<1,
    bubbleClearsImage:bubble.top>=picture.bottom,
-   bubbleFirstFallsBack:!standalone.dataset.dtiInlineWrap && standalone.dataset.dtiInlineLayout==='right',
+   bubbleFirstFallsBack:!standalone.dataset.dtiInlineWrap && standalone.dataset.dtiInlineLayout==='center',
   }
  })
  assert.deepEqual(stageLayout,{narrationWraps:true,bubbleFullWidth:true,bubbleClearsImage:true,bubbleFirstFallsBack:true})
@@ -195,7 +199,7 @@ try{
  await page.waitForFunction(()=>{
   const pictures=document.querySelectorAll('#crowded-agent-turn figure')
   return pictures[1]?.dataset.dtiInlineWrap==='side' && pictures[2]?.querySelector('img').naturalHeight===320 &&
-    pictures[2].style.getPropertyValue('--dti-inline-width')==='36%'
+    pictures[2].style.getPropertyValue('--dti-inline-width')==='min(36%, 280px)'
  })
  const crowdedGeometry=()=>crowded.locator('figure').evaluateAll(figures=>figures.map(figure=>({
   plan:figure.dataset.dtiPlanWidth, align:figure.dataset.dtiInlineLayout, wrap:figure.dataset.dtiInlineWrap||'none',
@@ -204,7 +208,7 @@ try{
  assert.deepEqual(await crowdedGeometry(),[
   {plan:'82',align:'center',wrap:'none',width:'82%'},
   {plan:'64',align:'right',wrap:'side',width:'42%'},
-  {plan:'78',align:'left',wrap:'none',width:'36%'},
+  {plan:'78',align:'center',wrap:'none',width:'min(36%, 280px)'},
  ])
  const agentFigure=page.locator('#width-fixture figure')
  const setAgentLayout=(align,width,wrap)=>agentFigure.evaluate((figure,layout)=>{

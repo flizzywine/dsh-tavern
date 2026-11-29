@@ -44,7 +44,7 @@ const playJobs = [
   {id: 'play-f', state: 'done', source: 'play', hasImage: true, label: '未归属图片', completedAt: 1700000050000},
 ]
 const cardItems = [
-  {id: 'card-a', file: 'a.png', at: 1700000300000, session: 's1', prompt: 'card positive', negative: 'card negative', preset: '默认画风', channel: 'openai', size: '832x1216', seed: 7, favorite: false, trashedAt: null, url: '/dsh-tavern-gen/img/a.png'},
+  {id: 'card-a', jobId: 'card-a-job', file: 'a.png', at: 1700000300000, session: 's1', prompt: 'card positive', negative: 'card negative', preset: '默认画风', channel: 'openai', size: '832x1216', seed: 7, favorite: false, trashedAt: null, url: '/dsh-tavern-gen/img/a.png'},
   {id: 'card-b', file: 'b.png', at: 1700000400000, session: 's1', prompt: 'favorite card', negative: '', preset: '伪3D', channel: 'openai', size: '1024x1024', seed: 8, favorite: true, trashedAt: null, url: '/dsh-tavern-gen/img/b.png'},
   {id: 'card-c', file: 'c.png', at: 1700000500000, session: 's2', prompt: 'trashed card', negative: '', preset: '默认画风', channel: 'openai', size: '512x768', seed: 9, favorite: false, trashedAt: 1700000600000, url: '/dsh-tavern-gen/img/c.png'},
   {id: 'card-d', file: 'd.png', at: 1700000550000, session: 's1', prompt: 'another card', negative: '', preset: '默认画风', channel: 'openai', size: '1216x832', seed: 10, favorite: false, url: '/dsh-tavern-gen/img/d.png'},
@@ -58,7 +58,7 @@ const applyOperation = (item, operation) => {
 
 const executablePath = [process.env.DSH_BROWSER_EXECUTABLE, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(path => path && existsSync(path)) || chromium.executablePath()
 const browser = await chromium.launch({headless: true, executablePath})
-async function mountGallery(viewport, mobile = false) {
+async function mountGallery(viewport, mobile = false, unavailableCardFile = '') {
   const page = await browser.newPage({viewport, isMobile: mobile, hasTouch: mobile})
   page.setDefaultTimeout(8000)
   const errors = []
@@ -70,6 +70,7 @@ async function mountGallery(viewport, mobile = false) {
     const method = route.request().method()
     if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>button{min-width:140px;padding:16px;border:2px solid transparent}</style><div id="root" style="box-sizing:border-box;width:' + (mobile ? '100%' : '1040px') + ';padding:20px"></div>'})
     if (url.pathname.startsWith('/dsh-tavern-gen/img/') || path === '/reference-image') {
+      if (url.pathname.endsWith('/' + unavailableCardFile)) return route.fulfill({status: 404, body: 'missing'})
       const wide = url.pathname.endsWith('/d.png')
       return route.fulfill({contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="' + (wide ? '1200' : '620') +
         '" height="' + (wide ? '620' : '1100') + '"><rect width="100%" height="100%" fill="' + (wide ? '#c3775d' : '#54918a') +
@@ -137,6 +138,16 @@ async function mountGallery(viewport, mobile = false) {
 }
 
 try {
+  const {page: recovery, errors: recoveryErrors} = await mountGallery({width: 1050, height: 780}, false, 'a.png')
+  await recovery.getByRole('button', {name: '画廊', exact: true}).click()
+  await recovery.getByRole('button', {name: '卡片画廊', exact: true}).click()
+  await recovery.locator('[data-gallery-key="card:card-a"]').getByRole('button', {name: /^查看大图/}).click()
+  await recovery.waitForFunction(() => {
+    const image = document.querySelector('dialog[open] .dti-viewer-picture')
+    return image?.currentSrc.includes('id=card-a-job') && image.naturalWidth > 0
+  })
+  assert.deepEqual(recoveryErrors, [])
+  await recovery.close()
   const {page, errors} = await mountGallery({width: 1280, height: 1200})
   await page.getByRole('button', {name: '画廊', exact: true}).click()
 

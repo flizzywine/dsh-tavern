@@ -230,12 +230,14 @@ button.dti-inline-resize {
       const leadDialogue = isDialogue(first, texts[0])
       if (leadDialogue) {
         const narration = paragraphs[1]
-        if (!narration || isDialogue(narration, texts[1]) || isShort(texts[1], 45, 85)) return null
-      } else if (isShort(texts[0], 23, 43)) return null
+        if (!narration || isDialogue(narration, texts[1])) return null
+      }
 
       // A question can flow into its narration, while a new short beat resumes at full width.
+      const firstNarration = leadDialogue ? 1 : 0
+      const shortLead = isShort(texts[firstNarration], 30, 59)
       const resume = paragraphs.find((node, index) => index > 0 &&
-        (isShort(texts[index], 30, 59) || isDialogue(node, texts[index]))) ??
+        (isDialogue(node, texts[index]) || (!shortLead && index > firstNarration && isShort(texts[index], 30, 59)))) ??
         (paragraphs.length > 1 && isInlinePictureSlot(prose.nextElementSibling) ? paragraphs.at(-1) : null)
       const { fontSize, lineHeight } = getComputedStyle(first)
       const em = parseFloat(fontSize) || 16
@@ -278,8 +280,8 @@ button.dti-inline-resize {
       if (wasSide && (inlineLayoutSlot(item).parentElement?.clientWidth ?? 500) < 500) {
         return Math.max(54, Math.min(68, parseFloat(width))) + '%'
       }
-      const limit = wasSide ? 48 : portrait ? 67 : 100
-      return Math.min(parseFloat(width), limit) + '%'
+      const percent = Math.min(parseFloat(width), wasSide ? 48 : portrait ? 67 : 100) + '%'
+      return wasSide ? `min(${percent}, ${portrait ? 280 : 320}px)` : percent
     }
 
     function markSideResume(prose, resume) {
@@ -448,7 +450,7 @@ button.dti-inline-resize {
             setCustomWrap(item, effectiveWrap === 'side' ? container.clientWidth : 0, width, offset)
             if (effectiveWrap === 'none') {
               if (agent) {
-                if (!container || container.clientWidth < 500) item.dataset.dtiInlineLayout = 'center'
+                if (!container || container.clientWidth < 500 || wrap === 'auto' || wrap === 'side') item.dataset.dtiInlineLayout = 'center'
                 item.style.setProperty('--dti-inline-width', agentIndependentWidth(item, width, wrap))
                 const photo = item.querySelector('img[src]')
                 item.dataset.dtiAgentIndependent = photo.naturalHeight > photo.naturalWidth * 1.18 ? 'portrait' : ''
