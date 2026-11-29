@@ -66,7 +66,7 @@ test('anima 作为内置提供商注册：无参考图、可续查、按混合�
   assert.equal(resolvePromptMode({}, 'anima'), 'mixed')
 })
 
-test('提交体按 anima 规则整理：剥权重、负面单列、画幅映射、步数与种子', async () => {
+test('提交体按 anima 规则整理：NovelAI 权重转写成 (tag:倍率)、负面只留词、画幅映射、步数与种子', async () => {
   const stub = await startStub()
   try {
     const done = []
@@ -80,7 +80,9 @@ test('提交体按 anima 规则整理：剥权重、负面单列、画幅映射�
     assert.equal(result.seed, 999)
     assert.deepEqual(done, ['submit', { provider: 'anima', taskId: Buffer.from('job-1', 'utf8').toString('hex') }])
     const body = stub.seen.posts[0]
-    assert.equal(body.prompt, '1girl, solo, white hair, cowboy shot, heterochromia, pale skin')
+    // Anima 本身吃 (tag:1.2)，所以只把 NovelAI 的写法转过来，不剥掉合法权重。
+    assert.equal(body.prompt, '1girl, solo, (white hair:1.1), (cowboy shot:1.2), (heterochromia:2), pale skin')
+    // 负面词不吃权重，只留词。
     assert.equal(body.negativePrompt, 'lowres, bad hands, worst quality')
     assert.equal(body.resolution, 'portrait')
     assert.equal(body.steps, 10)
@@ -90,6 +92,20 @@ test('提交体按 anima 规则整理：剥权重、负面单列、画幅映射�
     assert.equal(stub.seen.auth, 'Bearer lat_sk_test')
     assert.equal(stub.seen.headers[0]['idempotency-key'].startsWith('dsh-'), true)
     assert.deepEqual(stub.seen.requests.filter(item => item.startsWith('POST')), ['POST /api/generate'])
+  } finally { await stub.close() }
+})
+
+test('画师名的字面括号、方括号降权与不带倍率的分组括号各按各的规则处理', async () => {
+  const stub = await startStub()
+  try {
+    await generateImage(channelOf(stub.port), {
+      positive: '@cloneko \\(zelmeledf2\\), [[bad anatomy]], (soft shading), {{{orange maru}}}, 1::toddler::, 1girl, solo',
+      width: 920, height: 1536,
+    }, { signal: AbortSignal.timeout(20000) })
+    assert.equal(
+      stub.seen.posts[0].prompt,
+      '@cloneko \\(zelmeledf2\\), bad anatomy, soft shading, (orange maru:1.15), toddler, 1girl, solo',
+    )
   } finally { await stub.close() }
 })
 
