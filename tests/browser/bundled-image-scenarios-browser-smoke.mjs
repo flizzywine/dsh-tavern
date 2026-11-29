@@ -183,6 +183,29 @@ try{
   }
  })
  assert.deepEqual(stageLayout,{narrationWraps:true,bubbleFullWidth:true,bubbleClearsImage:true,bubbleFirstFallsBack:true})
+ const crowded=page.locator('#crowded-agent-turn')
+ await page.evaluate(()=>{
+  const turn=document.createElement('article')
+  turn.id='crowded-agent-turn';turn.className='dsh-tavern-assistant';turn.style.width='min(740px, 100%)'
+  const picture=(width,url='/sample.png')=>`<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="center" data-dti-plan-width="${width}" data-dti-plan-wrap="none"><button class="dsh-tavern-image-preview"><img src="${url}" alt="测试插图"></button></figure>`
+  const prose='<div class="markdown"><p>'+('车站屋顶响着细密的雨声，灯光从斑驳的玻璃斜照进来。'.repeat(5))+'</p></div>'
+  turn.innerHTML=picture(82)+'<p>天亮了。</p>'+picture(64)+prose+picture(78,'/portrait.svg')+'<p>门开了。</p>'
+  document.body.append(turn)
+ })
+ await page.waitForFunction(()=>{
+  const pictures=document.querySelectorAll('#crowded-agent-turn figure')
+  return pictures[1]?.dataset.dtiInlineWrap==='side' && pictures[2]?.querySelector('img').naturalHeight===320 &&
+    pictures[2].style.getPropertyValue('--dti-inline-width')==='36%'
+ })
+ const crowdedGeometry=()=>crowded.locator('figure').evaluateAll(figures=>figures.map(figure=>({
+  plan:figure.dataset.dtiPlanWidth, align:figure.dataset.dtiInlineLayout, wrap:figure.dataset.dtiInlineWrap||'none',
+  width:figure.style.getPropertyValue('--dti-inline-width'),
+ })))
+ assert.deepEqual(await crowdedGeometry(),[
+  {plan:'82',align:'center',wrap:'none',width:'82%'},
+  {plan:'64',align:'right',wrap:'side',width:'42%'},
+  {plan:'78',align:'left',wrap:'none',width:'36%'},
+ ])
  const agentFigure=page.locator('#width-fixture figure')
  const setAgentLayout=(align,width,wrap)=>agentFigure.evaluate((figure,layout)=>{
   Object.assign(figure.dataset,layout)
@@ -199,11 +222,17 @@ try{
   photo: row.querySelector('img').getBoundingClientRect().width, column: row.getBoundingClientRect().width,
  }))
  assert.ok(phonePortrait.photo >= phonePortrait.column * .53 && phonePortrait.photo <= phonePortrait.column)
+ assert.deepEqual(await crowdedGeometry(),[
+  {plan:'82',align:'center',wrap:'none',width:'82%'},
+  {plan:'64',align:'center',wrap:'none',width:'54%'},
+  {plan:'78',align:'center',wrap:'none',width:'54%'},
+ ])
  await page.setViewportSize({width:1280,height:1000})
  await page.waitForFunction(()=>document.querySelector('#width-fixture figure').dataset.dtiInlineLayout==='right')
  await page.locator('#agent-standalone-fixture').evaluate(element=>element.remove())
  await page.locator('#agent-auto-wrap-fixture').evaluate(element=>element.remove())
  await page.locator('#agent-stage-fixture').evaluate(element=>element.remove())
+ await crowded.evaluate(element=>element.remove())
  assert.equal(await page.getByRole('switch',{name:'显示图注'}).isChecked(),false)
  await page.getByRole('switch',{name:'显示图注'}).click()
  await page.locator('#width-fixture figcaption').waitFor({state:'visible'})

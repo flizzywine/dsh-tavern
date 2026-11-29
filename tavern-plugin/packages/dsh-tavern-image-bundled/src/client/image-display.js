@@ -153,12 +153,38 @@ button.dti-inline-resize {
       window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: config }))
     }
 
-    function paintInlineLayout(item, settings, adjustment = null) {
+    function agentRoundLayouts(items) {
+      const layouts = new Map()
+      const wideByTurn = new Map()
+      for (const item of items) {
+        const { dtiPlanAlign: align, dtiPlanWidth: width, dtiPlanWrap: wrap } = item.dataset
+        const layout = normalizePlannedImageLayout({ align, width: Number(width), ...(wrap && { wrap }) })
+        if (!layout) continue
+        layouts.set(item, layout)
+        if (layout.align !== 'center' || layout.wrap !== 'none' || layout.width < 60) continue
+        const turn = item.closest('.dsh-tavern-assistant')
+        if (!turn) continue
+        if (!wideByTurn.has(turn)) wideByTurn.set(turn, [])
+        wideByTurn.get(turn).push(item)
+      }
+      for (const figures of wideByTurn.values()) {
+        if (figures.length < 2) continue
+        // When a turn repeats wide standalone layouts, retain its strongest major illustration.
+        const main = figures.reduce((best, item) => layouts.get(item).width > layouts.get(best).width ? item : best)
+        let side = 'right'
+        for (const item of figures) {
+          if (item === main) continue
+          const image = item.querySelector('img[src]')
+          const portrait = image.naturalHeight > image.naturalWidth * 1.18
+          layouts.set(item, { align: side, width: portrait ? 36 : 42, wrap: 'auto' })
+          side = side === 'right' ? 'left' : 'right'
+        }
+      }
+      return layouts
+    }
+
+    function paintInlineLayout(item, settings, adjustment, planned) {
       const agent = settings.layout === 'agent'
-      const planned = agent ? normalizePlannedImageLayout({
-        align: item.dataset.dtiPlanAlign, width: Number(item.dataset.dtiPlanWidth),
-        ...(item.dataset.dtiPlanWrap && { wrap: item.dataset.dtiPlanWrap }),
-      }) : null
       const align = agent ? planned?.align || 'center' : adjustment?.align || settings.align
       const width = agent ? (planned ? planned.width + '%' : '48%') : adjustment?.width ?? settings.width
       const wrap = agent ? planned?.wrap ?? (planned ? (align !== 'center' ? 'side' : 'none') : 'auto')
@@ -393,9 +419,10 @@ button.dti-inline-resize {
           const nextContexts = new Set()
           const nextProse = new Set()
           const nextObserved = new Set()
+          const agentLayouts = settings.layout === 'agent' ? agentRoundLayouts(next) : null
           for (const item of next) {
             const selected = active === item
-            const { width, wrap, agent, offset, textScale } = paintInlineLayout(item, settings, selected ? draftRef.current : null)
+            const { width, wrap, agent, offset, textScale } = paintInlineLayout(item, settings, selected ? draftRef.current : null, agentLayouts?.get(item))
             item.toggleAttribute('data-dti-inline-editing', Boolean(active))
             item.toggleAttribute('data-dti-inline-selected', selected)
             const slot = inlineLayoutSlot(item)

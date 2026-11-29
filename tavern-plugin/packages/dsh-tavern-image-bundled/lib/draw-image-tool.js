@@ -98,7 +98,7 @@ export const drawImageToolWithLayout = {
   ...drawImageTool,
   description: [
     '为正文画一张插图。每张图调用一次，按段号填写 after、环境和出镜人物的动作，并填写独立的 imageLayout。画风、人物长相和常穿衣服由插件补全。',
-    '和接下来的同场景描述一起读的细节优先环绕。需要停下来看的主画面、换场或图后几乎无正文时用独立居中。',
+    '先给本轮插图分清主次。和同场景旁白一起读的细节优先环绕；图后是对白或短句的补图适合约 34–48% 的独立侧排。需要驻足看的主画面可以独立宽幅居中。',
     '细节示例：{"after":3,"scene":"台灯下的修理台，铜钥匙在手中","imageLayout":{"align":"right","width":32,"wrap":"auto"}}',
     '全景示例：{"after":8,"scene":"雾散后露出的湖畔村庄","shot":"wide","imageLayout":{"align":"center","width":82,"wrap":"none"}}',
   ].join('\n'),

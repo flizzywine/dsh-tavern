@@ -191,7 +191,7 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
       requests.push(request)
       if (request.tools) {
         const enabled = Object.hasOwn(request.tools[0].parameters.properties, 'imageLayout')
-        assert.equal(request.system.includes('先读插图前后的叙事'), enabled)
+        assert.equal(request.system.includes('先看整轮，再给每张图安排阅读作用'), enabled)
         if (enabled) {
           assert.ok(request.tools[0].parameters.required.includes('imageLayout'))
           assert.ok(request.tools[0].parameters.properties.imageLayout.properties.wrap.enum.includes('auto'))
