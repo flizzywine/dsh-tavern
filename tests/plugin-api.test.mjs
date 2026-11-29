@@ -223,15 +223,15 @@ test('文风参考优先使用人物卡绑定，旧自行联想设置升级后�
   await assert.rejects(otherPlugin.searchScriptSource({ path: source, selection: 'best-match' }), { code: 'TAVERN_PLUGIN_SCOPE' })
   await assert.rejects(otherPlugin.getGameCardId({ gameId: 'other' }), { code: 'TAVERN_PLUGIN_SCOPE' })
   const rpc = (action, args) => h.api.callHandler(styleRecall.name + '/' + action, args)
+  const readCardSource = async cardId => (await rpc('card-source', { cardId })).source
   const turn = (gameId = 'one', options = {}) => h.api.turnContext({ gameId, turn: 8, storyTurn: 3, input: '继续', ...options })
   const novel = (source, enabled) => ({ source, enabled })
 
   assert.deepEqual(await rpc('settings', {}), {
     sources: [{ path: source, title: book.title }, { path: cardSource, title: cardBook.title }],
-    cards: [{ id: cards.one, name: '甲', fileName: 'a.json' }, { id: cards.other, name: '乙', fileName: 'b.json' }],
-    settings: novel('', false), cardSources: { [cards.one]: '', [cards.other]: '' }, currentCardId: null
+    settings: novel('', false)
   })
-  assert.equal((await rpc('settings', { gameId: 'one' })).currentCardId, cards.one)
+  assert.equal(await readCardSource(cards.one), '')
   await assert.rejects(rpc('save', { source: 'materials/不存在.txt', enabled: true }), /找不到/)
   assert.deepEqual(await turn(), [])
   assert.deepEqual(await turn('other'), [])
@@ -294,6 +294,8 @@ test('文风参考优先使用人物卡绑定，旧自行联想设置升级后�
   await assert.rejects(bindCard('cards/missing.json', cardSource), /找不到这张卡/)
   await assert.rejects(bindCard(cards.one, 'materials/不存在.txt'), /找不到这本小说/)
   assert.deepEqual(await bindCard(cards.one, cardSource), { cardId: cards.one, source: cardSource })
+  assert.equal(await readCardSource(cards.one), cardSource)
+  assert.equal(await readCardSource(cards.other), '')
   const [cardSection] = await turn()
   assert.equal(cardSection.text, '<文风参考>\n模仿以下文风。\n\n城墙把斜阳截成两半。\n</文风参考>')
   assert.deepEqual(await turn('another'), [cardSection], '同一张卡的另一局共用绑定')
@@ -317,7 +319,7 @@ test('文风参考优先使用人物卡绑定，旧自行联想设置升级后�
   await bindCard(cards.one, '')
   assert.deepEqual(await turn(), [section], '解除绑定后恢复全局默认')
   await Promise.all([bindCard(cards.one, source), bindCard(cards.other, source), rpc('save', { source: '', enabled: false })])
-  assert.deepEqual((await rpc('settings', {})).cardSources, { [cards.one]: source, [cards.other]: source })
+  assert.deepEqual(await Promise.all([readCardSource(cards.one), readCardSource(cards.other)]), [source, source])
   assert.deepEqual(await turn(), [section])
   assert.deepEqual(stored.bindings, { [cards.one]: { source, enabled: true } })
   assert.deepEqual(h.errors(), [])

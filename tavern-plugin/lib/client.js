@@ -59989,6 +59989,8 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const [selectedScriptPath, setSelectedScriptPath] = React.useState("");
 			const [scriptBusy, setScriptBusy] = React.useState(false);
 			const [scriptError, setScriptError] = usePersistentError("剧本管理");
+			const [styleReference, setStyleReference] = React.useState(null);
+			const [styleReferenceError, setStyleReferenceError] = usePersistentError("文风参考绑定");
 			const [worldBookBinding, setWorldBookBinding] = React.useState(null);
 			const [availableWorldBooks, setAvailableWorldBooks] = React.useState([]);
 			const [worldBookCatalogLoaded, setWorldBookCatalogLoaded] = React.useState(false);
@@ -60004,6 +60006,9 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const worldBookCatalogRequestRef = React.useRef(null);
 			const cardPath = props.view.card.path;
 			function call(method, args) { return rpc(method, args); }
+			function callStyleReference(action, args) {
+				return call("callPluginHandler", { name: "dsh-tavern-style-recall/" + action, args: args }).then(result => result.result);
+			}
 			function worldBookChoiceValue(item) {
 				if (!item) return "";
 				return item.kind === "card" ? "card:" + item.cardPath : "standalone:" + item.path;
@@ -60069,14 +60074,27 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			// the 剧本 menu lists the library's scripts as soon as the page shows.
 			React.useEffect(function () { if (!scriptCatalogLoaded) loadScriptCatalog(); }, [cardPath, scriptCatalogLoaded]);
 			React.useEffect(function () {
-				function onWorldBookDataChanged(event) {
+				if (!cardPath) return;
+				let active = true;
+				setStyleReference(null);
+				setStyleReferenceError("");
+				callStyleReference("card-source", { cardId: cardPath }).then(function (result) {
+					if (active && result?.cardId === cardPath) setStyleReference(result);
+				}, function (err) {
+					if (active && err.code !== "TAVERN_PLUGIN_NOT_FOUND") setStyleReferenceError(err);
+				});
+				return function () { active = false; };
+			}, [cardPath]);
+			React.useEffect(function () {
+				function onResourceDataChanged(event) {
+					if (tavernDataChangeAffects(event, ["scripts"])) setScriptCatalogLoaded(false);
 					if (!tavernDataChangeAffects(event, ["worldbooks", "cards"])) return;
 					loadWorldBookBinding();
 					setAvailableWorldBooks([]);
 					setWorldBookCatalogLoaded(false);
 				}
-				window.addEventListener("dsh-tavern-data-changed", onWorldBookDataChanged);
-				return function () { window.removeEventListener("dsh-tavern-data-changed", onWorldBookDataChanged); };
+				window.addEventListener("dsh-tavern-data-changed", onResourceDataChanged);
+				return function () { window.removeEventListener("dsh-tavern-data-changed", onResourceDataChanged); };
 			}, [cardPath]);
 			// every field saves itself when it is left (R17): one key per write, the card read back from the reply.
 			async function commitField(key, value) {
@@ -60119,6 +60137,17 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					notifyTavernDataChanged(["scripts", "cards"], "cards");
 				} catch (err) { setScriptError(String(err && err.message || err)); }
 				finally { setScriptBusy(false); }
+			}
+			async function bindStyleReference(source) {
+				setStyleReferenceError("");
+				setStyleReference(current => current?.cardId === cardPath ? { ...current, saving: true } : current);
+				try {
+					const result = await callStyleReference("save-card", { cardId: cardPath, source: source });
+					setStyleReference(current => current?.cardId === cardPath ? result : current);
+				} catch (err) {
+					setStyleReference(current => current?.cardId === cardPath ? { ...current, saving: false } : current);
+					setStyleReferenceError(err);
+				}
 			}
 			async function bindWorldBook(value) {
 				const source = worldBookChoiceSource(value);
@@ -60258,6 +60287,16 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					return bindScript(value);
 				},
 				trail: h("input", { ref: scriptFileRef, type: "file", hidden: true, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importScriptFile(f); e.target.value = ""; } }) });
+			const styleSource = styleReference?.source || "";
+			const styleOptions = [{ value: "", label: "沿用全局默认" }].concat(availableResources.map(item => ({ value: item.path, label: item.title })));
+			if (styleSource && !availableResources.some(item => item.path === styleSource)) {
+				styleOptions.push({ value: styleSource, label: styleSource.split("/").pop(), note: scriptCatalogLoaded ? "剧本库中找不到" : undefined, disabled: true });
+			}
+			if (scriptCatalogLoaded && !availableResources.length) styleOptions.push({ value: "\u0000empty", label: "请先在剧本库导入小说", disabled: true });
+			const styleField = styleReference?.cardId === cardPath ? h(InlineField, { key: "style-reference", kind: "menu", label: "文风参考", value: styleSource,
+				options: styleOptions, disabled: styleReference.saving || scriptCatalogLoading, wide: true, error: styleReferenceError,
+				help: h(HelpTip, { label: "文风参考说明" }, "从剧本库选择小说，自动用于这张卡的正文写作。选择「沿用全局默认」可解除绑定。"),
+				onCommit: bindStyleReference }) : null;
 			const boundWorldBooks = worldBookBinding && worldBookBinding.kind === "multiple" ? worldBookBinding.books : worldBookBinding && worldBookBinding.source ? [worldBookBinding] : [];
 			const hasWorldBookBinding = boundWorldBooks.length > 0;
 			const ownWorldBook = props.view.card.character_book;
@@ -60324,7 +60363,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				h("div", { className: "dsh-card-hero" }, cover, h("div", { className: "dsh-card-side" }, props.organizationSettings, h("div", { className: "dsh-card-counts" }, counts)), playButton));
 			const cardTextFields = [F("description", "角色描述"), F("personality", "性格"), F("scenario", "场景设定"), F("mes_example", "对话示例"),
 				F("system_prompt", "系统提示"), F("post_history_instructions", "历史后指令"), F("creator_notes", "创作者备注")];
-			const textFields = script ? cardTextFields.concat([scriptField]) : [scriptField].concat(cardTextFields);
+			const textFields = script ? cardTextFields.concat(scriptField, styleField) : [scriptField].concat(cardTextFields, styleField);
 			const greetings = [fold("first_mes", "开场白", String(card.first_mes || ""), function (v) { return commitField("first_mes", v); })].concat(alternates.map(alternateField),
 				[h(InlineField, { key: "alt-new-" + alternates.length, kind: "text", multiline: true, lines: true, wide: true, hideEmpty: true, label: "备选开场白", value: "",
 					onCommit: function (v) { if (v.trim()) return commitField("alternate_greetings", alternates.concat([v])); } })]);
@@ -60343,7 +60382,8 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					error ? h(ui.HintLine, { text: error }) : null,
 					h(ui.StageSection, { title: "基本信息", foldKey: "card-detail:basic" },
 						h(InlineGrid, { label: "基本信息", columns: 1, className: "dsh-card-fields" }, textFields),
-						scriptError ? h(ui.HintLine, { text: scriptError }) : null),
+						scriptError ? h(ui.HintLine, { text: scriptError }) : null,
+						!styleField && styleReferenceError ? h(ui.HintLine, { text: styleReferenceError }) : null),
 					h(ui.StageSection, { title: "世界书", meta: boundWorldBooks.length, foldKey: "card-detail:worldbooks", help: "绑定多本时，书里设定互相矛盾，AI 可能会混淆。" }, worldBookPanel),
 					packSection,
 					h(ui.StageSection, { title: "开场白", meta: 1 + alternates.length, foldKey: "card-detail:greetings" },

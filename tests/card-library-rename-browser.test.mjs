@@ -4,6 +4,8 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
+const browserOptions = { headless: true, executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH }
+
 async function openCardDetail(page, cardPath) {
   await page.goto('http://tavern.test/')
   await page.addScriptTag({ content: await browserReactScript() })
@@ -38,7 +40,7 @@ test('重命名人物卡修改详情和列表里的展示名，保留文件路�
   const cardPath = 'cards/' + fileName
   const characterName = '示例角色'
   const newName = '自定展示名'
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
@@ -99,7 +101,7 @@ test('重命名人物卡修改详情和列表里的展示名，保留文件路�
 test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的播放图标', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', hasImage: true, tags: [] }
   const coverImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
@@ -141,4 +143,68 @@ test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的�
   })
   await play.click()
   assert.equal(await page.evaluate(() => window.startedCardPath), card.path)
+})
+
+test('人物卡文风参考在剧本下方选书即保存，可解绑并沿用全局默认', async t => {
+  const card = { path: 'cards/example.json', name: '示例角色', tags: [] }
+  const script = { path: 'materials/剧本.txt', title: '剧本.txt', chunkCount: 8 }
+  const novel = { path: 'materials/小说.txt', title: '小说.txt', boundCards: [{ path: 'cards/other.json' }] }
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  const writes = []
+  let pluginEnabled = true
+  let source = ''
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    if (method === 'getCard') return route.fulfill({ json: { ok: true, card } })
+    if (method === 'listCards') return route.fulfill({ json: { ok: true, cards: [card] } })
+    if (method === 'getScriptInfo') return route.fulfill({ json: { ok: true, script } })
+    if (method === 'listResources') return route.fulfill({ json: { ok: true, resources: [script, novel] } })
+    if (method === 'callPluginHandler') {
+      const { name, args } = route.request().postDataJSON()
+      assert.equal(args.cardId, card.path)
+      if (!pluginEnabled) return route.fulfill({ json: { ok: false, error: '插件未加载', errorCode: 'TAVERN_PLUGIN_NOT_FOUND' } })
+      if (name === 'dsh-tavern-style-recall/save-card') {
+        writes.push(args)
+        source = args.source
+      } else assert.equal(name, 'dsh-tavern-style-recall/card-source')
+      return route.fulfill({ json: { ok: true, result: { cardId: card.path, source } } })
+    }
+    assert.ok(!['bindScript', 'deleteScript', 'updateCard'].includes(method), method)
+    return route.fulfill({ json: { ok: true } })
+  })
+
+  await openCardDetail(page, card.path)
+  const scriptMenu = page.getByRole('button', { name: '剧本：剧本.txt', exact: true })
+  const defaultMenu = page.getByRole('button', { name: '文风参考：沿用全局默认', exact: true })
+  await defaultMenu.waitFor()
+  await scriptMenu.waitFor()
+  const styleRow = scriptMenu.locator('xpath=ancestor::div[contains(@class,"fork-inline-field")]/following-sibling::*[1]')
+  assert.equal(await styleRow.getByRole('button', { name: '文风参考：沿用全局默认', exact: true }).count(), 1)
+  await defaultMenu.click()
+  const menu = page.getByRole('menu', { name: '文风参考', exact: true })
+  await menu.getByRole('menuitemradio', { name: '小说.txt', exact: true }).click()
+  const boundMenu = page.getByRole('button', { name: '文风参考：小说.txt', exact: true })
+  await boundMenu.waitFor()
+  assert.deepEqual(writes, [{ cardId: card.path, source: novel.path }])
+
+  const reload = page.waitForResponse(response => response.url().endsWith('/callPluginHandler'))
+  await page.evaluate(() => window.reopenCardLibrary())
+  await reload
+  await boundMenu.click()
+  await menu.getByRole('menuitemradio', { name: '沿用全局默认', exact: true }).click()
+  await defaultMenu.waitFor()
+  assert.deepEqual(writes.at(-1), { cardId: card.path, source: '' })
+  assert.equal(await scriptMenu.count(), 1)
+
+  pluginEnabled = false
+  const disabledRead = page.waitForResponse(response => response.url().endsWith('/callPluginHandler'))
+  await openCardDetail(page, card.path)
+  await disabledRead
+  await scriptMenu.waitFor()
+  assert.equal(await page.getByRole('button', { name: /^文风参考：/ }).count(), 0)
+  assert.equal(await page.getByText('插件未加载').count(), 0)
 })

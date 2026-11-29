@@ -43,9 +43,7 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
   }))
   let defaults = { mode: 'plugin-direct', hostRegex: false }
   const sources = [{ path: 'materials/夜雨.txt', title: '夜雨' }, { path: 'materials/旧城.txt', title: '旧城' }]
-  const card = { id: 'cards/甲.json', name: '甲', fileName: '甲.json' }
   let style = { enabled: true, source: sources[0].path }
-  let cardSource = ''
   const styleWrites = []
   const finishDisable = Promise.withResolvers()
   await page.exposeFunction('callPluginHost', async (name, patch) => {
@@ -53,12 +51,7 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
     if (name === 'dsh-tavern-stcontext/config') return { presets: [], settings: {}, hostReady: true }
     if (name === 'dsh-tavern-stcontext/models') return { groups: [] }
     if (name === 'dsh-tavern-style-recall/settings') return {
-      settings: style, sources, cards: [card], cardSources: { [card.id]: cardSource }, currentCardId: patch.gameId ? card.id : null
-    }
-    if (name === 'dsh-tavern-style-recall/save-card') {
-      assert.equal(patch.cardId, card.id)
-      cardSource = patch.source
-      return patch
+      settings: style, sources
     }
     if (name === 'dsh-tavern-style-recall/save') {
       styleWrites.push(patch)
@@ -103,7 +96,6 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
         registerPanel(panel) { sidebar.push(panel) },
       } })
     }
-    window.openStyleSidebar = () => root.render(sidebar.find(panel => panel.id === 'style-recall').render({ gameId: 'game' }))
     return { registered, sidebar: sidebar.map(({ id, title }) => ({ id, title })) }
   })
   assert.deepEqual(registrations.registered, ['plugins.item', 'plugins.item'])
@@ -143,22 +135,7 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
   await page.getByRole('button', { name: '保存全局设置' }).click()
   await page.getByText('已保存', { exact: true }).waitFor()
   assert.deepEqual(styleWrites.at(-1), { source: sources[1].path })
-  const scope = page.getByRole('combobox', { name: '适用范围' })
-  await scope.selectOption(card.id)
-  assert.equal(await toggle.count(), 0)
-  assert.equal(await books.getByRole('radio', { name: '旧城' }).isChecked(), false)
-  await books.getByRole('radio', { name: '夜雨' }).check()
-  await page.getByRole('button', { name: '保存人物卡绑定' }).click()
-  await page.getByText('已保存', { exact: true }).waitFor()
-  assert.equal(cardSource, sources[0].path)
-  assert.deepEqual(style, { enabled: false, source: sources[1].path })
-  await page.evaluate(() => window.openStyleSidebar())
-  await books.getByRole('radio', { name: '夜雨', checked: true }).waitFor()
-  assert.equal(await scope.inputValue(), card.id)
-  await page.getByRole('button', { name: '解除绑定' }).click()
-  await page.getByRole('button', { name: '保存人物卡绑定' }).click()
-  await page.getByText('已保存', { exact: true }).waitFor()
-  assert.equal(cardSource, '')
+  assert.equal(await page.getByRole('combobox', { name: '适用范围' }).count(), 0)
   await page.getByRole('button', { name: 'STcontext', exact: true }).click()
   await mode.waitFor()
   await stylePage.click()

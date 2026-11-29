@@ -33,28 +33,9 @@
   color: var(--sr-muted);
   font-size: var(--fork-fs-meta, 12px);
 }
+.style-recall-head .style-recall-meta { margin-top: 3px; }
 .style-recall-toggle, .style-recall-feedback { display: flex; align-items: center; gap: 8px; }
 .style-recall-toggle { color: var(--sr-muted); }
-
-.style-recall-scope {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: 6px 10px;
-  padding-bottom: 14px;
-}
-.style-recall-scope select {
-  width: 100%;
-  min-height: 34px;
-  padding-inline: 10px;
-  border: 1px solid var(--sr-line);
-  border-radius: var(--sr-radius);
-  background: color-mix(in srgb, var(--sr-ink) 3%, transparent);
-  color: var(--sr-ink);
-  font: inherit;
-}
-.style-recall-scope option, .style-recall-scope optgroup { background: var(--fork-panel, Canvas); color: var(--sr-ink); }
-.style-recall-scope .style-recall-meta { grid-column: 1 / -1; }
 
 .style-recall-section {
   display: grid;
@@ -160,12 +141,12 @@
 .style-recall .style-recall-save:hover:not(:disabled) { filter: brightness(1.08); }
 .style-recall .style-recall-save:disabled { opacity: 1; background: var(--sr-hover); color: var(--sr-muted); }
 
-.style-recall button:focus-visible, .style-recall select:focus-visible,
+.style-recall button:focus-visible,
 .style-recall-search:focus-within, .style-recall-book:has(input:focus-visible) {
   outline: var(--fork-focus, 2px solid var(--sr-accent));
   outline-offset: -2px;
 }
 
 @media (pointer: coarse) {
-  .style-recall-search input, .style-recall-scope select { font-size: var(--fork-fs-touch-input, 16px); }
+  .style-recall-search input { font-size: var(--fork-fs-touch-input, 16px); }
 }

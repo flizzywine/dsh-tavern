@@ -28,13 +28,14 @@ export function apply(ctx) {
   let writes = Promise.resolve()
   const readData = () => ctx.tavern.readPluginData()
   const gameCardId = gameId => gameId ? ctx.tavern.getGameCardId({ gameId }) : null
-  ctx.tavern.handle(name + '/settings', async ({ gameId }) => {
-    const [sources, cards, data, currentCardId] = await Promise.all([
-      ctx.tavern.listScriptSources(), ctx.tavern.listCards(), writes.then(readData), gameCardId(gameId)
-    ])
-    const cardSources = Object.fromEntries(cards.map(card => [card.id, cardSource(data, card.id)]))
-    return { sources, cards: cards.map(({ id, name, fileName }) => ({ id, name, fileName })),
-      settings: styleSettings(data?.settings), cardSources, currentCardId }
+  ctx.tavern.handle(name + '/settings', async () => {
+    const [sources, data] = await Promise.all([ctx.tavern.listScriptSources(), writes.then(readData)])
+    return { sources, settings: styleSettings(data?.settings) }
+  })
+  ctx.tavern.handle(name + '/card-source', async ({ cardId }) => {
+    if (typeof cardId !== 'string' || !cardId) throw new TypeError('请选择人物卡')
+    await writes
+    return { cardId, source: cardSource(await readData(), cardId) }
   })
 
   async function requireSource(source) {

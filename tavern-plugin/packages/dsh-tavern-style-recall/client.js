@@ -35,32 +35,28 @@ window.__ModuleLoader__.load({
             text: sources.length ? undefined : '可在右侧栏「剧本库」导入参考小说。' }))
     }
 
-    function Panel({ ui, gameId }) {
+    function Panel({ ui }) {
       const components = ui.components
       const [settings, setSettings] = useState(null)
-      const [cardId, setCardId] = useState('')
       const [source, setSource] = useState('')
       const [saving, setSaving] = useState(false)
       const [saved, setSaved] = useState(false)
       const [error, setError] = useState('')
       const [attempt, retry] = useState(0)
       const switchId = useId()
-      const scopeId = useId()
 
       useEffect(() => {
         if (!components) return
         let active = true
-        ui.callHost(name + '/settings', gameId ? { gameId } : {}).then(result => {
+        ui.callHost(name + '/settings', {}).then(result => {
           if (!active) return
-          const currentCardId = result.cards.some(card => card.id === result.currentCardId) ? result.currentCardId : ''
           setSettings(result)
-          setCardId(currentCardId)
-          setSource(currentCardId ? result.cardSources[currentCardId] : result.settings.source)
+          setSource(result.settings.source)
         }).catch(reason => {
           if (active) setError(reason.message || String(reason))
         })
         return () => { active = false }
-      }, [ui, gameId, attempt, Boolean(components)])
+      }, [ui, attempt, Boolean(components)])
 
       if (!components) return h('p', { className: 'style-recall' }, '请更新酒馆以使用文风参考面板。')
       const { Icon, Spinner, Switch } = components
@@ -69,28 +65,15 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'style-recall-text-button', onClick: () => { setError(''); retry(at => at + 1) } }, '重试'))
           : h('p', { className: 'style-recall-feedback', role: 'status' }, h(Spinner), '正在读取剧本库…'))
       const available = settings.sources.some(item => item.path === source)
-      const savedSource = cardId ? settings.cardSources[cardId] : settings.settings.source
-      const dirty = source !== savedSource
-
-      function changeScope(event) {
-        const id = event.target.value
-        setCardId(id)
-        setSource(id ? settings.cardSources[id] : settings.settings.source)
-        setSaved(false)
-        setError('')
-      }
+      const dirty = source !== settings.settings.source
 
       async function save(patch, { keepDraft = false } = {}) {
         setSaving(true)
         setSaved(false)
         setError('')
         try {
-          const result = cardId
-            ? await ui.callHost(name + '/save-card', { cardId, source: patch.source })
-            : await ui.callHost(name + '/save', patch)
-          setSettings(current => cardId
-            ? { ...current, cardSources: { ...current.cardSources, [cardId]: result.source } }
-            : { ...current, settings: result })
+          const result = await ui.callHost(name + '/save', patch)
+          setSettings(current => ({ ...current, settings: result }))
           if (!keepDraft) setSource(result.source)
           setSaved(true)
         } catch (reason) {
@@ -105,8 +88,8 @@ window.__ModuleLoader__.load({
         if (dirty && !saving) void save({ source })
       } },
         h('header', { className: 'style-recall-head' },
-          h('h2', null, '文风参考'),
-          !cardId && h('div', { className: 'style-recall-toggle' },
+          h('div', null, h('h2', null, '文风参考'), h('p', { className: 'style-recall-meta' }, '全局默认只用于没有专属绑定的人物卡。')),
+          h('div', { className: 'style-recall-toggle' },
             h('label', { htmlFor: switchId }, '启用全局默认'),
             h(Switch, { id: switchId, label: '启用全局默认', checked: settings.settings.enabled,
               disabled: saving || (!settings.settings.enabled && !available),
@@ -114,24 +97,15 @@ window.__ModuleLoader__.load({
                 if (enabled) void save({ source, enabled })
                 else void save({ enabled }, { keepDraft: dirty })
               } }))),
-        h('div', { className: 'style-recall-scope' },
-          h('label', { htmlFor: scopeId }, '适用范围'),
-          h('select', { id: scopeId, value: cardId, disabled: saving, onChange: changeScope },
-            h('option', { value: '' }, '全局默认'),
-            settings.cards.length ? h('optgroup', { label: '人物卡' }, settings.cards.map(card =>
-              h('option', { key: card.id, value: card.id, title: card.fileName }, card.name || card.fileName))) : null),
-          h('p', { className: 'style-recall-meta' }, cardId
-            ? '专属绑定保存后自动生效，解除绑定后沿用全局默认。'
-            : '全局默认只用于没有专属绑定的人物卡。')),
-        h(BookList, { key: cardId, components, sources: settings.sources, selected: source, missing: Boolean(source) && !available,
+        h(BookList, { components, sources: settings.sources, selected: source, missing: Boolean(source) && !available,
           disabled: saving, onSelect: setSource }),
         error && h('p', { className: 'style-recall-notice', role: 'alert' }, error),
         h('footer', { className: 'style-recall-footer' },
           h('span', { className: 'style-recall-feedback', role: 'status' },
             saved && !dirty ? h(Icon, { name: 'check', size: 15 }) : null,
             saving ? '正在保存…' : dirty ? '有未保存的修改' : saved ? '已保存'
-              : !cardId && !available && settings.sources.length ? '选好参考小说后即可开启' : null),
-          h('button', { type: 'submit', className: 'style-recall-save', disabled: !dirty || saving }, cardId ? '保存人物卡绑定' : '保存全局设置')))
+              : !available && settings.sources.length ? '选好参考小说后即可开启' : null),
+          h('button', { type: 'submit', className: 'style-recall-save', disabled: !dirty || saving }, '保存全局设置')))
     }
 
     return { name, inject: ['tavernUi', 'slots'], apply(ctx) {
@@ -156,7 +130,7 @@ window.__ModuleLoader__.load({
         console.warn('[dsh-tavern-style-recall] 插件管理页注册失败', error.message)
       }
       try {
-        ctx.tavernUi.registerPanel({ id: 'style-recall', title: '文风参考', render: ({ gameId }) => h(Panel, { key: gameId, ui: ctx.tavernUi, gameId }) })
+        ctx.tavernUi.registerPanel({ id: 'style-recall', title: '文风参考', render: () => h(Panel, { ui: ctx.tavernUi }) })
       } catch (error) {
         console.warn('[dsh-tavern-style-recall] 面板注册失败', error.message)
       }
