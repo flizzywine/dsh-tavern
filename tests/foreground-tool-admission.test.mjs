@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
+import { candidateSubmissionResult, projectCandidateToolHistory } from '../tavern-plugin/lib/domain/candidate-tool-context.js'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { USE_SKILL_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
 import { filterPlayMessages, installPlayContextPolicy } from '../tavern-plugin/lib/domain/play-request-policy.js'
@@ -61,6 +62,28 @@ test('正文请求省略旧规则快照的套话，保留实际规则和同样�
   assert.equal(saved.content[0].text, legacy)
   assert.equal(saved.source.trace.writingRulesSnapshot.rendered, legacy)
   assert.equal(retained, player)
+})
+
+test('历史候选用自然语言保留已接收的选项，当前重试和同批其他工具照常配对', () => {
+  const input = text => ({ role: 'user', source: { kind: 'plugin:dsh-tavern' }, content: [{ type: 'text', text }] })
+  const call = (name, id) => ({ type: 'tool-call', name, id, arguments: '{}' })
+  const result = (toolCallId, text) => ({ type: 'tool-result', toolCallId, content: [{ type: 'text', text }] })
+  const submission = candidateSubmissionResult([{ text: '她拾起门边的旧信。' }])
+  const parallel = call('query_lorebook', 'lore')
+  const assistant = { role: 'assistant', source: { kind: 'model', replayState: { blocks: [] } }, content: [
+    { type: 'reasoning', text: '候选参数推理' }, call('candidate_submit_choices', 'choices'), parallel
+  ] }
+  const results = { role: 'user', content: [result('choices', submission), result('lore', '信上的家徽')] }
+  const retry = { role: 'assistant', content: [call('candidate_submit_choices', 'retry')] }
+  const feedback = { role: 'tool', toolCallId: 'retry', content: [{ type: 'text', text: '候选项未通过校验。\n请修正后重新提交。' }] }
+  const history = [input('上一轮任务'), assistant, results, input('当前任务'), retry, feedback]
+  const projected = projectCandidateToolHistory(history)
+  assert.deepEqual(projected, [history[0],
+    { role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: submission }, parallel] },
+    { ...results, content: [results.content[1]] }, history[3], retry, feedback])
+  assert.equal(assistant.content[1].name, 'candidate_submit_choices')
+  assert.equal(projected.at(-1), feedback)
+  assert.equal(projectCandidateToolHistory(projected), projected)
 })
 
 test('current and historical script excerpts accompany unrelated tool results', async () => {
@@ -250,9 +273,12 @@ test('native candidate requests and their tool logs exclude host Skills and the 
     { role: 'user', source: { kind: 'skill-invocation', name: foreign },
       content: [{ type: 'text', text: 'OLD_HOST_SKILL_BODY' }] },
     { role: 'assistant', source: { kind: 'model', provider: 'fixture', model: 'fixture' },
-      content: [{ type: 'text', text: '背景记录' }, { type: 'tool-call', id: 'old-pose', name: 'posture_submit', arguments: '{}' }] },
+      content: [{ type: 'text', text: '背景记录' }, { type: 'tool-call', id: 'old-pose', name: 'posture_submit', arguments: '{}' },
+        { type: 'tool-call', id: 'old-choices', name: 'candidate_submit_choices', arguments: '{"actions":["查信"]}' }] },
     { role: 'tool', source: { kind: 'tool', callId: 'old-pose' }, toolCallId: 'old-pose',
-      content: [{ type: 'text', text: 'OLD_POSTURE_RESULT' }] }
+      content: [{ type: 'text', text: 'OLD_POSTURE_RESULT' }] },
+    { role: 'tool', source: { kind: 'tool', callId: 'old-choices' }, toolCallId: 'old-choices',
+      content: [{ type: 'text', text: '{"ok":true,"accepted":1}' }] }
   ].map(message => ({ id: crypto.randomUUID(), ...message }))
   const h = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, { setupHost(ctx) {
     ctx.on('agent/pre-step', async (_input, next) => {
@@ -279,12 +305,14 @@ test('native candidate requests and their tool logs exclude host Skills and the 
   assert.deepEqual(records.at(-1).tools, h.requests[0].tools)
   assert.ok(!h.requests[0].tools.some(tool => tool.name === 'skill'))
   assert.ok(h.traceEvents(result.traceSessionId).every(event => event.data?.source?.kind !== 'skill-catalog'))
+  assert.match(JSON.stringify(h.traceEvents(result.traceSessionId)), /old-choices/)
   for (const request of [h.requests[0], records.at(-1)]) {
     assert.doesNotMatch(JSON.stringify(request.messages), /available_skills|play-support/)
   }
   for (const request of [h.requests[0], ...records]) {
     const text = JSON.stringify(request.messages)
-    assert.doesNotMatch(text, /diagnose-windows-sandbox-acl|OLD_HOST_SKILL_BODY|posture_submit|OLD_POSTURE_RESULT/)
+    assert.doesNotMatch(text, /diagnose-windows-sandbox-acl|OLD_HOST_SKILL_BODY|posture_submit|OLD_POSTURE_RESULT|old-choices|accepted|candidate_submit_choices/)
+    assert.match(text, /已接收 1 个候选项，供玩家选择/)
     assert.match(text, /背景记录/)
   }
 })

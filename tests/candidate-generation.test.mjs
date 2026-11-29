@@ -321,10 +321,11 @@ test('初次与重复候选请求使用当时生效的 Guide；重生成意见�
 
 test('自由故事只保存完整的 4 action + 1 scene', async () => {
   const run = harness({ outputs: [async function (options) {
-    await options.onToolCall({
+    const receipt = await options.onToolCall({
       name: 'candidate_submit_choices',
       arguments: { actions: storyChoices.slice(0, 4).map(item => item.text), scene: storyChoices[4].text }
     })
+    assert.equal(receipt, ['已接收 5 个候选项，供玩家选择。', ...storyChoices.map(item => '- ' + item.text)].join('\n'))
     return '<|DSML|tool_calls>不应被当作候选结果的普通文字'
   }] })
   let started = null
@@ -598,15 +599,15 @@ test('自由故事支持按焦点角色优先的多主体分组 + 全局突发�
   const run = harness({
     expandedCandidates: chat => chat.candidateTabs,
     outputs: [async function (options) {
-      const bad = JSON.parse(await options.onToolCall({
+      const bad = await options.onToolCall({
         name: 'candidate_submit_choices',
         arguments: {
           actors: [{ name: '阿芙拉', actions: ['阿芙拉推开拉门看向走廊'] }],
           scene: '清晨集市'
         }
-      }))
+      })
       errors.push(bad)
-      const missingFeatured = JSON.parse(await options.onToolCall({
+      const missingFeatured = await options.onToolCall({
         name: 'candidate_submit_choices',
         arguments: {
           actors: [
@@ -616,7 +617,7 @@ test('自由故事支持按焦点角色优先的多主体分组 + 全局突发�
           event: '走廊尽头突然传来巡夜人的脚步声与灯笼光亮',
           scene: '时间来到次日清晨的旅店大堂'
         }
-      }))
+      })
       errors.push(missingFeatured)
       await options.onToolCall({
         name: 'candidate_submit_choices',
@@ -638,11 +639,8 @@ test('自由故事支持按焦点角色优先的多主体分组 + 全局突发�
   })
   run.mutateChat(chat => { chat.candidateTabs = true })
   const result = await run.candidates.generate({ sessionId: 'session-1', messageId: 'message-actors', guidance: '加强角色互动' })
-  assert.equal(errors[0].ok, false)
-  assert.equal(errors[0].retryable, true)
-  assert.equal(errors[1].ok, false)
-  assert.equal(errors[1].retryable, true)
-  assert.match(errors[1].error, /featured/)
+  assert.match(errors[0], /^候选项未通过校验。\n.+\n请修正后重新提交。$/)
+  assert.match(errors[1], /^候选项未通过校验。\n.+featured.+\n请修正后重新提交。$/)
   assert.equal(result.choices.length, 10)
   assert.deepEqual(result.choices.slice(0, 3).map(c => c.actor), ['阿芙拉', '阿芙拉', '阿芙拉'])
   assert.deepEqual(result.choices.slice(3, 6).map(c => c.actor), ['我', '我', '我'])
