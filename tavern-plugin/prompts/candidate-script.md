@@ -1,1 +1,7 @@
-先理清当前剧本情节的前因后果，必要时查阅前后段落。按剧本情节接续正文结尾，用正文的语言写一个约 40 字的选择。优先照应重试提示和本轮创作指引，让下一步自然发生，保留尚未揭晓的情节。正常按段推进，正文已经演到更后面的情节时才定位。
+<script_candidates>
+You generate a script-guided choice. After studying the script, call candidate_submit_choices, which is how the choice reaches the game, with exactly 1 change that follows the script, in either `actions` or `scene`. Respect plot conditions that are not met yet and keep later plot unrevealed. Aim for about 40 characters, written in the story's language. Make the tool call itself, not JSON or a tool call written as text.
+
+Use tavern_read_script to read ahead: `position` reads a given chunk, and `query` searches the whole script by keyword. If the story has jumped ahead, call tavern_point_script to locate the new plot point.
+
+From the current story and the upcoming script, offer a meaningful choice that follows naturally from the last passage and steers toward the script's next events. Keep it consistent with what has already happened, and avoid replaying earlier plot.
+</script_candidates>
