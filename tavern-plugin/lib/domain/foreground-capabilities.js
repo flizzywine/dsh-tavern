@@ -28,7 +28,7 @@ export function foregroundRecalledFigures(config,chat,{userText='',judge}={}) {
 export function foregroundCapabilityEntries(config,chat,{userText='',judge,aliases=foregroundRecalledFigures(config,chat,{userText,judge})}={}) {
   // The built-in dialogue grammar needs no recalled material; only the figure roster does.
   const current={...config,characters:config.characters.filter(row=>aliases.has(row.alias))}
-  return bubbleInjection(current,{userName:chat.macroState?.userName,includePlayerName:false,speakerRows:config.characters}).map(part=>({
+  return bubbleInjection(current,{userName:chat.macroState?.userName,speakerRows:config.characters}).map(part=>({
     ref:'foreground-capabilities:'+part.key,enabled:true,constant:true,
     primaryKeys:[],secondaryKeys:[],position:0,...config.injection?.placement,
     order:Number(config.injection?.placement?.order ?? 100),
@@ -175,8 +175,8 @@ export function createForegroundCapabilities({session,readConfig,render,save,mod
     const native=session(chat.sessionId),old=chat.foregroundCapabilities
     const epoch=native ? foregroundCapabilityEpoch(native) : old?.epoch || ''
     const key=roundKey(chat,epoch,native)
-    const matches=old?.sessionId===chat.sessionId && old.epoch===epoch && !!old.state
-    const saved=matches ? old : accepted.get(key) || (pending.has(key) ? await pending.get(key) : undefined)
+    const matches=old?.sessionId===chat.sessionId && old.epoch===epoch && !!old.state && !old.stale
+    const saved=matches ? old : (!old?.stale && accepted.get(key)) || (pending.has(key) ? await pending.get(key) : undefined)
     let snapshot=saved
     if(!snapshot) {const config=await previewConfig(chat.cardPath);snapshot=await capture(chat,epoch,userText,config,carried(chat,old,config))}
     // Preview never accepts/persists a new epoch. Frozen entries render in the actual body order.
@@ -198,10 +198,10 @@ export function createForegroundCapabilities({session,readConfig,render,save,mod
     const native=session(chat.sessionId),old=chat.foregroundCapabilities
     const epoch=native ? foregroundCapabilityEpoch(native) : old?.epoch || ''
     const key=roundKey(chat,epoch,native)
-    if(accepted.has(key)) {chat.foregroundCapabilities=structuredClone(accepted.get(key));return await projectBook(chat,book,accepted.get(key).entries)}
+    if(!old?.stale && accepted.has(key)) {chat.foregroundCapabilities=structuredClone(accepted.get(key));return await projectBook(chat,book,accepted.get(key).entries)}
     if(!pending.has(key))pending.set(key,(async()=>{
       // A snapshot from before the unit state (version 1) is captured again once, without rewriting old rounds.
-      const unchanged=old?.sessionId===chat.sessionId && old.epoch===epoch && !!old.state
+      const unchanged=old?.sessionId===chat.sessionId && old.epoch===epoch && !!old.state && !old.stale
       let snapshot=old
       if(!unchanged) {const config=await readConfig(chat.cardPath);assertCurrent();snapshot=await capture(chat,epoch,userText,config,carried(chat,old,config))}
       assertCurrent()

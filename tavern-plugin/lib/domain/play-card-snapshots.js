@@ -347,5 +347,24 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
     return await updateStatus(chat, latest, synced?.observed)
   }
 
-  return Object.freeze({ prepare, ensure, settled, constantContext, updateStatus, libraryBoundStatus, autoSync, currentStatus, replacement })
+  /** Re-project the fixed prefix from the game's frozen card/worldbook (e.g. after renaming the player). */
+  async function rebuildPrefix(chat, card) {
+    if (!usesFixedContext(chat) || cardAgent(chat)) return null
+    const definition = chat.cardDefinitionSnapshot || (card === undefined ? await readCard(chat) : card)
+    if (!definition) return null
+    let worldBook = null
+    try { if (!unboundCardAgent(chat)) worldBook = await worldBooks.bound(chat.cardPath, definition, chat) }
+    catch (error) { logger.warn('dsh-tavern: 常驻世界书读取失败，已跳过:', str(error && error.message || error)) }
+    const worldBookContext = prefixText(worldBook)
+    const planned = (await planner.plan({ purpose: 'play-card-snapshot', card: definition, chat, worldBookContext })).text
+    if (planned === str(chat.cardContextSnapshot)) return null
+    return {
+      cardContextSnapshot: planned,
+      cardContextSnapshotVersion: VERSION,
+      cardContextConstants: constantWorldbookDigest(worldBookContext),
+      cardContextRevision: (Number(chat.cardContextRevision) || 0) + 1
+    }
+  }
+
+  return Object.freeze({ prepare, ensure, settled, constantContext, updateStatus, libraryBoundStatus, autoSync, currentStatus, replacement, rebuildPrefix })
 }
