@@ -173,7 +173,7 @@ export function projectSessionOpening(session, chat, decision) {
   return { ...decision, messages }
 }
 
-export function createSessionOpeningChanges({ chats, cards, native, scriptContinuity, serialize }) {
+export function createSessionOpeningChanges({ chats, cards, snapshots, native, scriptContinuity, serialize }) {
   // Chat is the durable selection. Reopen and first submission can finish an
   // interrupted write to the DSH history using this same operation.
   async function recover(chat, target) {
@@ -270,18 +270,22 @@ export function createSessionOpeningChanges({ chats, cards, native, scriptContin
     const name = String(userName ?? '').trim().slice(0, 80) || '你'
     const opening = chat.messages[0]
     const previousName = String(chat.macroState?.userName ?? '') || '你'
+    const nameChanged = name !== previousName
     const projectionText = renameOpeningPlayerSlots(opening, { previousName, playerName: name, charName: String(chat.cardName ?? '') })
     const changed = projectionText !== null && projectionText !== opening.projectionText
     const extensions = changed ? await cards.extensions(chat.cardPath, chat) : null
-    const target = changed && chat.nativeOpeningAppended ? await native.wait(sessionId) : null
-    await persist(chat, target, 'player-name.set', current => {
+    const prefixPatch = nameChanged && chat.requestMode !== 'sillytavern' && typeof snapshots?.rebuildPrefix === 'function'
+      ? await snapshots.rebuildPrefix({ ...chat, macroState: { local: {}, global: {}, ...chat.macroState, userName: name } })
+      : null
+    const target = (changed || Boolean(prefixPatch)) && chat.nativeOpeningAppended ? await native.wait(sessionId) : null
+    const saved = await persist(chat, target, 'player-name.set', current => {
+      if (target?.agent?.phase?.kind === 'running' || current.regenInProgress) throw new Error('请等当前生成结束后再修改玩家称呼')
       let replacedGreeting
       if (changed) {
         const row = current.messages[0]
         if (!row?.greeting || row.sourceText !== opening.sourceText || row.projectionText !== opening.projectionText) {
           throw new Error('开场白已变化，请重新保存玩家称呼')
         }
-        if (target?.agent?.phase?.kind === 'running' || current.regenInProgress) throw new Error('请等当前生成结束后再修改玩家称呼')
         const projection = projectReplyLayers(row.sourceText, {
           projectionText, charName: current.cardName, macroState: { userName: name },
           regexScripts: composeTavernRegexScripts(extensions, current.runtimePresetSnapshot?.regexScripts, current.regexOverrides?.preset),
@@ -301,8 +305,18 @@ export function createSessionOpeningChanges({ chats, cards, native, scriptContin
         }
       }
       current.macroState = { local: {}, global: {}, ...current.macroState, userName: name }
+      if (prefixPatch && (Number(current.cardContextRevision) || 0) === (Number(chat.cardContextRevision) || 0)) {
+        Object.assign(current, prefixPatch)
+      }
+      if (nameChanged && current.foregroundCapabilities) {
+        current.foregroundCapabilities = { ...current.foregroundCapabilities, stale: true }
+      }
       return replacedGreeting
     })
+    if (prefixPatch && target?.session && typeof native.ensurePrefix === 'function') {
+      await native.ensurePrefix(target.session, saved.cardContextSnapshot, Number(saved.cardContextRevision) || 0)
+      await native.flush(target.session)
+    }
     return name
   }
 

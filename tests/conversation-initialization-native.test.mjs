@@ -134,10 +134,10 @@ test('原地切换开场可从保存中恢复，第一条模型请求只看到�
   await assert.rejects(initialization.switchOpening(original.sessionId, { swipeId: 0, expectedLifecycleRevision: 2 }), /首轮已开始/)
 })
 
-test('修改玩家称呼更新已经生成的开场和后续模型请求，保留骰点与存档变量', native, async t => {
+test('修改玩家称呼同步更新开场和固定前缀里的 {{user}}，保留骰点与存档变量', native, async t => {
   const source = '{{setvar::gold::30}}玩家站在门外。{{user}}，你好。骰点 {{roll::1d6}}。'
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
-    cardOverrides: { first_mes: source, description: '玩家 is the player.' }
+    cardOverrides: { first_mes: source, description: '{{user}} 是主角。' }
   })
   t.after(() => h.dispose())
   const initialization = h.open()
@@ -172,7 +172,7 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
     requestIdForMessages: () => '', tavernRetryLimiter: { handle() {} }
   })
   await h.continueWithAgent()
-  assert.match(h.requests[0].system, /玩家 is the player\./)
+  assert.match(h.requests[0].system, /玩家 是主角。/)
   await h.persistence.update(original.id, chat => {
     chat.macroState.local.gold = '50'
     return chat
@@ -193,9 +193,11 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
     .map(message => message.content.map(part => part.text || '').join(''))
   assert.equal(replies.filter(text => text === renamed).length, 1)
   assert.ok(!replies.includes(firstText))
-  assert.equal(h.requests[1].system, h.requests[0].system)
+  assert.match(h.requests[1].system, /旅人 是主角。/)
+  assert.doesNotMatch(h.requests[1].system, /玩家 是主角。/)
   await h.continueInPlace()
   assert.equal(h.requests.length, 3)
+  assert.equal(h.requests[2].system, h.requests[1].system, '不改名时系统前缀字节保持稳定')
   assert.doesNotMatch(JSON.stringify(h.requests), /player-identity|player_identity/)
   assert.ok(h.target.session.deriveMessages().some(message => message.id === legacyIdentity.id))
 })

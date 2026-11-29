@@ -100,7 +100,7 @@ export async function createInitializationNative(bootPath, { preset, contextWind
       snapshots, timeline, userPreferenceProfile,
       presets: { fullSnapshot: async () => null }, settings: async () => ({}),
       logger: { warn() {} }, emptyCardWorkspace: () => ({}), id: () => randomUUID(), present: async chat => structuredClone(chat),
-      native: { wait: async () => target, assertReplacementAllowed() {}, selection: () => selection, ensurePrefix: (session, text) => ensureSessionStablePrefix(session, text, storage),
+      native: { wait: async () => target, assertReplacementAllowed() {}, selection: () => selection, ensurePrefix: (session, text, revision) => ensureSessionStablePrefix(session, text, storage, revision),
         flush: session => target.agent ? ctx.sessions.flush(session) : flush(session) }
     })
     importer = createChatHistoryImportService({ initialization, cards: { read: async () => card }, worldBooks, store: data,

@@ -87,8 +87,7 @@ test('the prefix keeps its bytes across rounds while each kind of change reaches
   const first = await g.turn(1, 'Aki 推门进来。')
   assert.match(first.prefix, /\|Aki/)
   assert.match(first.prefix, /dice_rules/)
-  assert.match(first.prefix, /Use the current player name/)
-  assert.doesNotMatch(first.prefix, /玩家/)
+  assert.match(first.prefix, /The player is 玩家; the player's own lines use the name 玩家/)
   assert.equal(first.tail, '')
   // a speaker joins the card and the story
   g.live.characters.push(figure('actor_ben', 'Ben'))
@@ -126,6 +125,16 @@ test('the prefix keeps its bytes across rounds while each kind of change reaches
   assert.match(round.tail, /- the speaker Ben/)
   assert.equal(round.prefix, first.prefix)
   assert.equal(g.writes, 1, 'the prefix was written once, at session start')
+  g.chat.macroState.userName = '旅人'
+  g.chat.foregroundCapabilities = { ...g.chat.foregroundCapabilities, stale: true }
+  round = await g.turn(9, '继续前进。')
+  assert.match(round.prefix, /The player is 旅人; the player's own lines use the name 旅人/)
+  assert.doesNotMatch(round.prefix, /The player is 玩家/)
+  assert.match(round.prefix, /\|Aki/)
+  assert.equal(g.writes, 2)
+  const steady = await g.turn(10, '继续前进。')
+  assert.equal(steady.prefix, round.prefix)
+  assert.equal(g.writes, 2, 'subsequent turns without rename keep exact prefix bytes')
 })
 
 test('what the live context holds decides the update: a rewound update is sent again; the preview writes nothing', async () => {
