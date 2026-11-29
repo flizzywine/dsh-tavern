@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "a72b5e8c3637715b3b50df84b94c078e32ec84b4",
-  "releaseSequence": 2312,
+  "revision": "0ac9fbc5f6c8b249b30de35cc2ca718b32aefdbd",
+  "releaseSequence": 2313,
   "version": "3.5.0",
   "files": [
     {
@@ -2656,8 +2656,8 @@
     },
     {
       "path": "tavern-plugin/lib/domain/model-request-log.js",
-      "sha256": "82b7dc3805b6ce59ca9b28bf84afb95d67ad3e04c6d95b13be6bf350692927c2",
-      "size": 20655
+      "sha256": "1575c2b6408e148f50e9e2eb5d1d70485c88cf670c1ab2f1a434e83a89da4327",
+      "size": 21187
     },
     {
       "path": "tavern-plugin/lib/domain/model-slot-registry.js",
@@ -3156,8 +3156,8 @@
     },
     {
       "path": "tavern-plugin/lib/domain/prefix-bound-reasoning.js",
-      "sha256": "cc69b42aa3d766a2159ca4f96c263b5d2798ba2e6fdb77055150b4c4111ba600",
-      "size": 4159
+      "sha256": "12693ab497afa87e42d29d15711a578f4f51afe7a51a5ed6daa4d4fc55ed9b77",
+      "size": 9749
     },
     {
       "path": "tavern-plugin/lib/domain/presentation-observers.js",
@@ -10470,9 +10470,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "7cfd31472038b4f0fefe9d3565eb629859d7adeb",
+    "commit": "d5969648032c9b7f7a5f552fb23ddf538564b21c",
     "path": "runtime.zip",
-    "sha256": "fdef3aee29270050df1c6e3416a8d9e88f34821c23de30a55b40eb9a488671ab",
-    "size": 18482537
+    "sha256": "7fe391f088e60be9689d6b0b9b7165542f2e2968d75717a41ec4cc82912891ad",
+    "size": 18484725
   }
 }
