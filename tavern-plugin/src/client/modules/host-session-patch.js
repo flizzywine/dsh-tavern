@@ -11,7 +11,7 @@ function evaluatePatchedSessionClient(source, require) {
 	return exports
 }
 
-function installTavernSessionHistoryPatch(require, rpc) {
+function installTavernSessionHistoryPatch(require, rpc, invalidateView) {
 	let live
 	try { live = require("@deepseek-ai/dsh-api-session-controller/client") }
 	catch (error) {
@@ -35,7 +35,7 @@ function installTavernSessionHistoryPatch(require, rpc) {
 			const evaluated = evaluatePatchedSessionClient(client.source, require)
 			if (!evaluated || !evaluated.SessionEventStream) throw new Error("会话历史补丁没有导出读取类")
 			patched = evaluated.SessionEventStream.prototype
-			return rpc("confirmSessionPatch", { protocol: 1, installed: true })
+			return rpc("confirmSessionPatch", { protocol: 1, installed: true }).then(function () { invalidateView?.() })
 		})
 	}).catch(function (error) {
 		return rpc("confirmSessionPatch", { protocol: 1, installed: false, reason: String(error && error.message || error) }).catch(function () {})

@@ -21,7 +21,7 @@ export function createPlayHandlers(deps) {
     pluginSettlementProgress, readBackgroundSuppression, readTavernSettings,
     reconcileStory, reconcileWhenIdle, regenBody, requestPerformance, retrySettlement,
     rollbackTurn, rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals,
-    sessionStateForSession, sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str,
+    sessionStateForSession, sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, syncBoundPlayerPersona,
     templateHistoryFrom, turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent } = deps
   // 发送键只认宿主的运行状态。重新生成要先把存档读出来、挑出要替换的正文、拼好这一轮的
   // 提示词，模型请求才开始；那段准备时间里按键还是「发送」，看着像没点上，而面板上的
@@ -89,6 +89,7 @@ export function createPlayHandlers(deps) {
       // A branch forked by an older Tavern is a conversation, not a subagent: without the
       // repair the page's history read fails and the composer stays read-only.
       await branchOrigin?.ensure?.(sessionId)
+      await syncBoundPlayerPersona?.(sessionId)
       void backgroundCatalog(sessionId)
       if(args?.fullView === true)templateHistoryFrom.set(args.sessionId,0)
       else if(Number.isSafeInteger(args?.historyFrom) && args.historyFrom >= 0)templateHistoryFrom.set(args.sessionId,args.historyFrom)

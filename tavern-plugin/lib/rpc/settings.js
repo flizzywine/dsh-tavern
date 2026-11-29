@@ -16,7 +16,7 @@ import {
 export function createSettingsHandlers(deps) {
   const { agentRegistry, autoChoices, chatForSession, chatHeaderForSession, conversationBackgroundSettings, groupOfMode,
     llm, presentSystemPrompts, presentUserPreferenceProfile, readTavernSettings,
-    sessionActivity, str, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile } = deps
+    sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile } = deps
   // 叙事阻尼器的设置实现只有一份（../domain/damper-settings.js）：内置插件面板也走它。
   // 按调用时构造：只测其他设置的调用方不必带上这组依赖，缺依赖也在真正调用时才报错。
   let damperSettings = deps.damperSettings || null
@@ -30,8 +30,9 @@ export function createSettingsHandlers(deps) {
       return { playerPersonas: (await readTavernSettings()).playerPersonas }
     },
     async managePlayerPersona(args) {
-      const { action, id, name, description, cardPath } = args || {}
+      const { action, id, name, description, cardPath, sessionId } = args || {}
       const { playerPersonas } = await updateTavernSettings({ playerPersona: { action, id, name, description, cardPath } })
+      await syncBoundPlayerPersona?.(sessionId)
       return { playerPersonas }
     },
     async getUserPreferenceProfile(args) {

@@ -26,6 +26,18 @@ export function selectPlayerPersona(library, cardPath, id) {
   return findPlayerPersona(library, id ?? library.cardDefaults[cardPath] ?? library.defaultId)
 }
 
+export function boundPlayerPersonaChange(library, chat) {
+  if (!chat?.cardPath || !['story', 'script'].includes(chat.mode) || chat.requestMode === 'sillytavern' ||
+      chat.playerPersonaOverride === true || chat.regenInProgress) return
+  const persona = selectPlayerPersona(library, chat.cardPath)
+  if (!persona) return
+  const previous = chat.playerPersona
+  const nameChanged = persona.id !== previous?.id || persona.name !== previous?.name
+  if (nameChanged || persona.description !== previous?.description) {
+    return { persona, userName: nameChanged ? persona.name : chat.macroState?.userName }
+  }
+}
+
 export function applyPlayerPersonaChange(settings, { action, id, name, description, cardPath, nextCardPath }) {
   const library = playerPersonas(settings)
   if (action === 'save') {

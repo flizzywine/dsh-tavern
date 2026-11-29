@@ -22,7 +22,7 @@ function PlayerPersonaBindings({ persona, library, busy, change, confirm }) {
         await change("bind", { cardPath, id: persona.id });
     }
     return h(packUi.StageSection, { title: "人物卡", meta: bound.length, foldKey: "player-personas:cards",
-        help: "绑定后，这些人物卡的新对局优先使用此人设。每张卡可绑定一套。已有对局在本局设置中更换称呼。" },
+        help: "绑定后，这些人物卡的对局会使用此人设，并将人设名称填入玩家称呼。每张卡可绑定一套。" },
         bound.length ? h("ul", { className: "dsh-wbd-cards", "aria-label": "已绑定的人物卡" }, bound.map(path => {
             const name = names.get(path) || path.split("/").pop().replace(/\.[^.]+$/, "");
             return h("li", { key: path, className: "dsh-wbd-card" },
@@ -34,7 +34,7 @@ function PlayerPersonaBindings({ persona, library, busy, change, confirm }) {
                 disabled: busy, onOpen: () => {}, onPick: bind }));
 }
 
-function PlayerPersonaTab(props) {
+function PlayerPersonaTab({ sessionId, invalidateView }) {
     const h = React.createElement;
     const confirm = useTavernConfirm();
     const [library, setLibrary] = React.useState(null);
@@ -44,31 +44,22 @@ function PlayerPersonaTab(props) {
     const [notice, setNotice] = React.useState("");
     const [error, setError] = React.useState("");
     const [attempt, setAttempt] = React.useState(0);
-    const createRequested = props.tab?.meta?.createPersona === true;
     React.useEffect(() => {
         let pending = true;
-        const refresh = event => { pending = false; setLibrary(event.detail); };
-        window.addEventListener("dsh-tavern-player-personas", refresh);
         rpc("getPlayerPersonas").then(({ playerPersonas }) => {
             if (pending) setLibrary(playerPersonas);
         }, err => { if (pending) setError(String(err.message || err)); });
-        return () => { pending = false; window.removeEventListener("dsh-tavern-player-personas", refresh); };
+        return () => { pending = false; };
     }, [attempt]);
-    React.useEffect(() => {
-        if (!createRequested) return;
-        setDraft(current => current && !current.id ? current : { name: "", description: "" });
-        setNotice("");
-        props.clearNavigation();
-    }, [createRequested]);
     async function change(action, values) {
         setBusy(true); setNotice(""); setError("");
         try {
-            const { playerPersonas } = await rpc("managePlayerPersona", { action, ...values });
+            const { playerPersonas } = await rpc("managePlayerPersona", { action, ...values }, sessionId);
             setLibrary(playerPersonas);
             if (action === "save") setDraft(playerPersonas.items.find(item => item.id === values.id) || playerPersonas.items.at(-1));
             if (action === "delete") setDraft(null);
             setNotice(action === "delete" ? "已删除" : "已保存");
-            window.dispatchEvent(new CustomEvent("dsh-tavern-player-personas", { detail: playerPersonas }));
+            if (sessionId) invalidateView(sessionId);
         } catch (err) { setError(String(err.message || err)); }
         finally { setBusy(false); }
     }
@@ -103,7 +94,7 @@ function PlayerPersonaTab(props) {
                     saved ? h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: remove }, "删除设定") : null)),
             saved ? h(packUi.StageSection, { title: "全局", foldKey: "player-personas:global" },
                 h(packUi.SwitchRow, { icon: "globe", label: "设为全局默认", checked: library.defaultId === saved.id, disabled: busy,
-                    help: "人物卡没有单独绑定时，新对局使用这套人设。全局默认只能选一套。",
+                    help: "人物卡没有单独绑定时，对局会使用这套人设，并将人设名称填入玩家称呼。全局默认只能选一套。",
                     onChange: value => change("default", { id: value ? saved.id : "" }) })) : null,
             saved ? h(PlayerPersonaBindings, { persona: saved, library, busy, change, confirm }) : null));
     const items = library?.items || [];

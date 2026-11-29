@@ -327,7 +327,7 @@ import { createSystemPromptDocuments } from './domain/system-prompt-documents.js
 // Runtime reads go through runtimePrompt() so panel overrides apply; the raw
 // file catalog only supplies built-in defaults.
 import { activeCardPersonaText } from './domain/card-personas.js'
-import { findPlayerPersona, playerPersonas } from './domain/player-personas.js'
+import { boundPlayerPersonaChange, findPlayerPersona, playerPersonas } from './domain/player-personas.js'
 import { createMaintenanceHandlers } from './rpc/maintenance.js'
 import { createCardHandlers } from './rpc/cards.js'
 import { createTemplateHandlers } from './rpc/template.js'
@@ -3131,6 +3131,18 @@ export async function apply(ctx) {
     sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'player-persona:' + uid('change') })
     return { playerName: name, playerPersona: persona }
   }
+  async function syncBoundPlayerPersona(sessionId) {
+    if (!sessionId) return
+    const agent = agentRegistry.get(sessionId)
+    if (agent?.phase?.kind === 'running' || !(agent?.session || sessionStore.get(sessionId)) || !sessionPatch.replacementAllowed()) return
+    const readLibrary = () => playerPersonas(tavernSettings.snapshot())
+    const library = readLibrary()
+    if (!library.defaultId && !Object.keys(library.cardDefaults).length) return
+    const chat = await chatHeaderForSession(sessionId, ['cardPath', 'mode', 'requestMode', 'playerPersona', 'playerPersonaOverride', 'macroState.userName', 'regenInProgress'])
+    if (!boundPlayerPersonaChange(library, chat)) return
+    const name = await conversationInitialization.syncPlayerPersona(sessionId, readLibrary)
+    if (name !== undefined) sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'player-persona:' + uid('change') })
+  }
   // ---------- 后台结算 ----------
   // A story request reads the header, every floor its world book scans (plus the
   // current input or latest body), the latest reply and the latest variable floor.
@@ -3836,7 +3848,7 @@ export async function apply(ctx) {
     createSettingsHandlers({
       agentRegistry, autoChoices, chatForSession, chatHeaderForSession, conversationBackgroundSettings, groupOfMode,
       llm, presentSystemPrompts, presentUserPreferenceProfile, readTavernSettings,
-      sessionActivity, str, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile,
+      sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile,
       damperSettings: damperSettingsService, narrativeDamper, scoringCatalog, slotDeclarations, pluginApi,
       checkSlotSelection, modelSelectionChanged: () => presentationObservers.modelChanged(), modelSelection,
       presetLibrary, runtimePresets,
@@ -3861,7 +3873,7 @@ export async function apply(ctx) {
       notifyPluginTimeline, pluginSettlementProgress, readBackgroundSuppression, readTavernSettings, reconcileStory,
       reconcileWhenIdle, regenBody, requestPerformance, retrySettlement, rollbackTurn,
       rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals, sessionStateForSession,
-      sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, templateHistoryFrom,
+      sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, syncBoundPlayerPersona, templateHistoryFrom,
       turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent,
       get autoCompaction() { return autoCompaction }, pluginBodyGeneration, interruptTurn, backgroundTasks,
     }),

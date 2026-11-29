@@ -188,6 +188,7 @@ export function createConversationInitialization(options) {
     chat.runtimePresetPath = str(runtimePresetSnapshot && runtimePresetSnapshot.presetPath)
     chat.macroState = macroState
     if (playerPersona) chat.playerPersona = structuredClone(playerPersona)
+    if (groupOfMode(chatMode) === 'play' && (importDraft || playerPersonaId != null)) chat.playerPersonaOverride = true
     // Card-bound card sessions, including the edit task, keep the card Agent persona
     // and receive the foreground card + constant-worldbook snapshot, frozen at start.
     // Play sessions keep no world book copy: they read the library, so an edit to
@@ -459,6 +460,7 @@ export function createConversationInitialization(options) {
     switchOpening: opening.switchOpening,
     setPlayerName: opening.setPlayerName,
     setPlayerPersona: opening.setPlayerPersona,
+    syncPlayerPersona: opening.syncPlayerPersona,
     openingRequest: opening.request
   })
 }

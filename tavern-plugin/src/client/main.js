@@ -1685,7 +1685,7 @@ function clipReplayCore() {
 
 			presetLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: "人设管理", order: 5, single: true,
-				component: props => React.createElement(PlayerPersonaTab, { ...props, clearNavigation: () => ctx.betterSidebar.updateTab(props.tab.id, { meta: null }, props.scope.sessionId) }) }), "dsh-tavern: player personas tab");
+				component: props => React.createElement(PlayerPersonaTab, { sessionId: props.scope.sessionId, invalidateView: liveTavernView.invalidate }) }), "dsh-tavern: player personas tab");
 			resourcesLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
             ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:guide-library", title: "Guide 库", order: 9, single: true, component: GuideLibraryTab }), "dsh-tavern: guide library");
 			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:skills", title: "Skill 库", order: 8, single: true, component: props => React.createElement(TavernSkillsTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: Skill library");
@@ -1836,7 +1836,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		// @include modules/host-session-patch.js
 		// The page's session history only: the server's headless card runtime and the clip-export page have none, and
 		// would report the missing patch for the whole profile.
-		if (!window.__dshTavernHeadless && window.location?.hostname !== 'clip-export.invalid') installTavernSessionHistoryPatch(require, rpc);
+		if (!window.__dshTavernHeadless && window.location?.hostname !== 'clip-export.invalid') installTavernSessionHistoryPatch(require, rpc, liveTavernView.invalidate);
 		return module.exports;
 	})
 });

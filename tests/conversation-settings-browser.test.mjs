@@ -8,7 +8,7 @@ async function toolMenu(page, item) { await page.getByRole('button', { name: '�
 const openTools = page => page.locator('.ap-section-toggle', { hasText: '前台工具' }).click()
 async function templateMenu(page, item) { await page.getByRole('button', { name: '模板', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click() }
 
-test('本局人设可以写入称呼，手动改名和停用人设各自独立', async t => {
+test('绑定人设后直接更新本局的玩家称呼', async t => {
   const cardPath = 'cards/player-persona.json'
   const poet = { id: 'poet', name: '诗人', description: '熟悉本地传说。' }
   const library = { items: [poet], defaultId: '', cardDefaults: {} }
@@ -20,42 +20,31 @@ test('本局人设可以写入称呼，手动改名和停用人设各自独立',
     if (method === 'getConversationBackgroundConfig') return { backgroundTasks: {}, modelCatalog: [] }
     if (method === 'listGamePlugins') return { plugins: { settings: [] } }
     if (method === 'getConversationWritingSkills') return { skills: [] }
-    if (method === 'listCards') return { cards: [] }
-    if (method === 'setPlayerPersona') {
-      const persona = library.items.find(item => item.id === args.id) || null
-      if (persona) playerName = persona.name
-      return { playerName, playerPersona: persona }
-    }
+    if (method === 'listCards') return { cards: [{ path: cardPath, name: '测试人物卡' }] }
     if (method === 'setPlayerName') return { playerName: playerName = args.userName }
     if (method === 'managePlayerPersona') {
-      library.items.push({ id: 'name-only', name: args.name, description: args.description })
+      assert.deepEqual([args.action, args.cardPath, args.id, args.sessionId], ['bind', cardPath, poet.id, 'game'])
+      library.cardDefaults[cardPath] = poet.id
+      playerName = poet.name
       return { playerPersonas: library }
     }
   } })
   const name = page.getByRole('textbox', { name: '玩家称呼' })
-  await page.getByRole('button', { name: '本局人设：不使用人设' }).click()
-  await page.getByRole('menuitemradio', { name: '诗人' }).click()
-  const applied = page.getByRole('button', { name: '本局人设：诗人' })
-  await applied.waitFor()
-  assert.equal(await name.inputValue(), '诗人')
-  assert.equal(await page.getByText('查看本局设定描述', { exact: true }).count(), 0)
+  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '你')
+  await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:player-personas'))
+  await page.getByRole('button', { name: '打开 诗人' }).click()
+  const bind = page.getByRole('button', { name: '绑定人物卡', exact: true })
+  if (!await bind.isVisible()) await page.locator('.ap-section-toggle', { hasText: '人物卡' }).click()
+  await bind.click()
+  await page.getByRole('menuitem', { name: '测试人物卡' }).click()
+  await page.getByRole('status').filter({ hasText: '已保存' }).waitFor()
+  await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:conversation-settings'))
+  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '诗人')
+  assert.equal(await page.getByText('本局人设', { exact: true }).count(), 0)
   await name.fill('旅人')
   await name.press('Enter')
   await until(() => playerName === '旅人')
-  await applied.click()
-  await page.getByRole('menuitemradio', { name: '不使用人设', exact: true }).click()
-  await page.getByRole('button', { name: '本局人设：不使用人设' }).click()
-  assert.equal(await name.inputValue(), '旅人')
-  await page.getByRole('menuitemradio', { name: '新建人设…' }).click()
-  const editor = page.getByRole('region', { name: '人设管理', exact: true })
-  await editor.getByRole('heading', { name: '新建玩家设定' }).waitFor()
-  assert.equal(await editor.getByLabel('名称', { exact: true }).inputValue(), '')
-  assert.deepEqual(calls.filter(call => call.method === 'setPlayerPersona').map(({ args }) => args.id), [poet.id, ''])
-  assert.ok(!calls.some(call => call.method === 'managePlayerPersona'))
-  await editor.getByLabel('名称', { exact: true }).fill('旅人')
-  await editor.getByRole('button', { name: '保存设定' }).click()
-  await editor.getByRole('heading', { name: '旅人' }).waitFor()
-  assert.deepEqual(library.items.at(-1), { id: 'name-only', name: '旅人', description: '' })
+  assert.ok(!calls.some(call => call.method === 'setPlayerPersona'))
 })
 
 test('普通卡和舞台卡都能从本局设置进入舞台设置', async t => {

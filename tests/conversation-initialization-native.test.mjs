@@ -254,6 +254,33 @@ test('player persona is sent once, and switching or clearing it replaces the nat
   assert.equal(saved.macroState.userName, '旅人')
 })
 
+test('已有对局应用全局或人物卡绑定的人设，并保留后来手改的称呼', native, async t => {
+  const host = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => host.dispose())
+  const game = host.open()
+  const chat = await game.start({ ...host.input, userName: '' })
+  assert.equal(chat.macroState.userName, '你')
+  const global = { id: 'poet', name: '诗人', description: '四处写诗。' }
+  const bound = { id: 'medic', name: '药师', description: '{{user}} 熟悉药草。' }
+  const library = { items: [global, bound], defaultId: global.id, cardDefaults: {} }
+  const sync = () => game.syncPlayerPersona(chat.sessionId, () => library)
+  assert.equal(await sync(), global.name)
+  library.cardDefaults[chat.cardPath] = bound.id
+  const results = await Promise.all([sync(), sync()])
+  assert.deepEqual(results, [bound.name, undefined])
+  assert.deepEqual((await host.persistence.read(chat.id)).playerPersona, bound)
+  await game.setPlayerName(chat.sessionId, '旅人')
+  assert.equal(await sync(), undefined)
+  const saved = await host.persistence.read(chat.id)
+  assert.equal(saved.macroState.userName, '旅人')
+  assert.equal(saved.openingText, '旅人，你好。')
+  await host.continueWithAgent()
+  assert.match(host.requests[0].system, /旅人 熟悉药草。/)
+  await game.setPlayerPersona(chat.sessionId, null)
+  assert.equal(await sync(), undefined)
+  assert.equal((await host.persistence.read(chat.id)).playerPersona, undefined)
+})
+
 test('first native reply uses the prepared static worldbook in the actual system prompt', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false })
   t.after(() => h.dispose())

@@ -121,6 +121,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     const renderProps = renderPropsCode ? new Function('modules', 'return ' + renderPropsCode)(modules) : {};
     const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
     const render = (Component, props) => root.render(modules.react.createElement(Component, props))
+    window.__tavernTestOpenTab = type => host.betterSidebar.openTab({ type }, { sessionId })
     const useTabInfo = () => ({ tab: { actions: { openTab: type => host.betterSidebar.openTab({ type }, {}) } } })
     render(Settings, { renderSlot: () => null, useTabInfo, ...renderProps })
   }, { section, provided, sessionId, stageClient, sidebarStart, displayPreferences, renderPropsCode })

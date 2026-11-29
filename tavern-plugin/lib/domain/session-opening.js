@@ -9,6 +9,7 @@ import { projectReplyLayers } from './reply-presentation.js'
 import { replyProse, writeReplyProse } from './reply-prose.js'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { encodeOpeningIdentity, replaceOpeningIdentities } from './opening-identity.js'
+import { boundPlayerPersonaChange } from './player-personas.js'
 
 /** Only an untouched greeting may switch openings. */
 export function sessionOpeningDescriptor(chat, card) {
@@ -174,6 +175,7 @@ export function projectSessionOpening(session, chat, decision) {
 }
 
 export function createSessionOpeningChanges({ chats, cards, snapshots, native, scriptContinuity, serialize }) {
+  const playerNameBusy = '请等当前生成结束后再修改玩家称呼'
   // Chat is the durable selection. Reopen and first submission can finish an
   // interrupted write to the DSH history using this same operation.
   async function recover(chat, target) {
@@ -262,8 +264,14 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     return { selectedIndex: input.swipeId, lifecycleRevision: lifecycle + 1, openingVersion: sessionOpeningDescriptor(saved, card).version }
   }
 
-  async function setPlayerName(sessionId, userName, persona) {
+  async function setPlayerName(sessionId, userName, persona, { explicitPersona = false, readLibrary } = {}) {
     let chat = await chats.resolve(sessionId)
+    if (readLibrary) {
+      const change = boundPlayerPersonaChange(readLibrary(), chat)
+      if (!change) return
+      userName = change.userName
+      persona = change.persona
+    }
     if (!chat) throw new Error('当前会话没有绑定人物卡')
     if (chat.mode === 'card') throw new Error('卡片工作台不使用玩家称呼')
     chat = await recover(chat)
@@ -282,7 +290,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
       : null
     const target = (changed || prefixPatch || persona !== undefined) && chat.nativeOpeningAppended ? await native.wait(sessionId) : null
     const saved = await persist(chat, target, 'player-name.set', current => {
-      if (target?.agent?.phase?.kind === 'running' || current.regenInProgress) throw new Error('请等当前生成结束后再修改玩家称呼')
+      if (target?.agent?.phase?.kind === 'running' || current.regenInProgress) throw new Error(playerNameBusy)
       if ((nameChanged || personaChanged) && (Number(current.cardContextRevision) || 0) !== (Number(chat.cardContextRevision) || 0)) {
         throw new Error('人物卡上下文已变化，请重新保存玩家设定')
       }
@@ -313,6 +321,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
       current.macroState = { local: {}, global: {}, ...current.macroState, userName: name }
       if (playerPersona) current.playerPersona = playerPersona
       else delete current.playerPersona
+      if (explicitPersona) current.playerPersonaOverride = true
       if (prefixPatch) Object.assign(current, prefixPatch)
       if (nameChanged && current.foregroundCapabilities) {
         current.foregroundCapabilities = { ...current.foregroundCapabilities, stale: true }
@@ -326,11 +335,17 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     return name
   }
 
+  async function syncPlayerPersona(sessionId, readLibrary) {
+    try { return await setPlayerName(sessionId, undefined, undefined, { readLibrary }) }
+    catch (error) { if (error.message !== playerNameBusy) throw error }
+  }
+
   return Object.freeze({
     recover,
     switchOpening: (sessionId, input) => serialize(sessionId, () => switchOpening(sessionId, input)),
     setPlayerName: (sessionId, userName) => serialize(sessionId, () => setPlayerName(sessionId, userName)),
-    setPlayerPersona: (sessionId, persona, userName) => serialize(sessionId, () => setPlayerName(sessionId, persona?.name ?? userName, persona)),
+    setPlayerPersona: (sessionId, persona, userName) => serialize(sessionId, () => setPlayerName(sessionId, persona?.name ?? userName, persona, { explicitPersona: true })),
+    syncPlayerPersona: (sessionId, readLibrary) => serialize(sessionId, () => syncPlayerPersona(sessionId, readLibrary)),
     request: Object.freeze({
       beforeFirstStep: sessionId => serialize(sessionId, async () => {
         await recover(await chats.openingSwitchState(sessionId))
