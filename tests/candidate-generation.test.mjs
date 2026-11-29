@@ -164,7 +164,7 @@ test('generating candidates after binding a script switches the same conversatio
   assert.equal(run.plannerCalls[1].task, prompt('candidate-script'))
   assert.match(run.modelRequests[1].requestText, /先理清当前剧本情节的前因后果，必要时查阅前后段落。按剧本情节接续正文结尾/)
   assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
-  assert.deepEqual(run.modelRequests[1].tools.map(tool => tool.name), ['tavern_read_script', 'candidate_submit_choices'])
+  assert.deepEqual(run.modelRequests[1].tools.map(tool => tool.name), ['tavern_read_script', 'tavern_point_script', 'candidate_submit_choices'])
   assert.match(run.modelRequests[1].requestText, /^<script_reference>\n共 \d+ 段\n第 1 段\n旅店相遇。[\s\S]*?\n<\/script_reference>/)
   assert.doesNotMatch(run.modelRequests[1].requestText, /revision|latest story turn|candidate_submit_choices|<script_window>|chunk-00001|character-design/)
   assert.equal(run.chat().mode, 'script')
@@ -181,24 +181,27 @@ test('generating candidates keeps an explicit free story opening after binding',
   assert.equal(run.chat().mode, 'story')
 })
 
-test('剧本候选提交后定位到最后读到的后续块，查空和读到结尾提示不覆盖定位', async () => {
+test('剧本定位随有效候选一起生效，回看或查空不会覆盖定位', async () => {
   const run = harness({ mode: 'script', outputs: [async options => {
     const read = args => options.onToolCall({ name: 'tavern_read_script', arguments: args })
+    const point = position => options.onToolCall({ name: 'tavern_point_script', arguments: { position } })
     assert.equal(await read({ position: 1 }), '第 1 段\n旅店相遇。')
     assert.match(await read({ query: '钟楼' }), /^第 3 段\n[^\n]*钟楼/)
+    assert.equal(await point(1), '请选择第 2 至 3 段。')
+    assert.equal(await point(3), '候选提交后从第 3 段续写。')
+    assert.equal(await point(4), '请选择第 2 至 3 段。')
     assert.equal(await read({ position: 2 }), '第 2 段\n雨夜追踪。')
     assert.equal(await read({ query: '门铃' }), '剧本里没有「门铃」。')
     assert.equal(await read({ position: 4 }), '剧本到这里结束。')
-    const retiredCall = await options.onToolCall({ name: 'tavern_point_script', arguments: { position: 4 } })
-    assert.equal(JSON.parse(retiredCall).ok, false)
+    assert.equal(run.chat().scriptState.cursor, 0)
     return JSON.stringify({ choices: storyChoices })
   }, JSON.stringify({ choices: storyChoices })] })
   run.mutateChat(chat => { chat.scriptState.lastReference = { chunkId: 'chunk-00001', order: 0 } })
   let started
   await run.candidates.generate({ sessionId: 'session-1', messageId: 'script-choice', onStarted(value) { started = value } })
-  assert.equal(run.chat().scriptState.cursor, 1)
-  assert.equal(run.chat().scriptState.sourceOffset, script().chunks[0].text.length)
-  assert.deepEqual(run.chat().candidates.script, { cursor: 1, ended: false })
+  assert.equal(run.chat().scriptState.cursor, 2)
+  assert.equal(run.chat().scriptState.sourceOffset, script().chunks.slice(0, 2).map(chunk => chunk.text).join('').length)
+  assert.deepEqual(run.chat().candidates.script, { cursor: 2, ended: false })
   assert.equal(run.chat().timeline.revision, started.basedOn.revision + 1)
 
   const located = run.chat()
@@ -209,8 +212,8 @@ test('剧本候选提交后定位到最后读到的后续块，查空和读到�
 
 test('无论是否查阅，只为本轮仍停在正文用过的位置补推一块', async () => {
   for (const [initialScriptCursor, previous, readPosition, positionEvent, want] of [
-    [0, 0, undefined, null, 1], [0, 0, 1, null, 1], [1, 1, 1, null, 2],
-    [1, 0, undefined, null, 1], [1, 0, 1, null, 1], [1, 0, 2, null, 1],
+    [0, 0, undefined, null, 1], [0, 0, 1, null, 1], [0, 0, 3, null, 1], [1, 1, 1, null, 2],
+    [1, 0, undefined, null, 1], [1, 0, 1, null, 1], [1, 0, 3, null, 1],
     [0, 0, 1, { kind: 'manual-focus', cursor: 1 }, 0],
     [0, 0, 1, { kind: 'set-chunk-size', chunkSize: 600 }, 0], [2, 2, 3, null, 3]
   ]) {
@@ -231,9 +234,9 @@ test('无论是否查阅，只为本轮仍停在正文用过的位置补推一�
   }
 })
 
-test('候选生成期间游标变化时保留新位置并拒绝旧查阅定位', async () => {
+test('候选生成期间游标变化时保留新位置并拒绝旧定位', async () => {
   const run = harness({ mode: 'script', outputs: [async options => {
-    await options.onToolCall({ name: 'tavern_read_script', arguments: { position: 3 } })
+    await options.onToolCall({ name: 'tavern_point_script', arguments: { position: 3 } })
     run.mutateChat(chat => {
       chat.scriptState = run.continuity.transition({ script: script(), state: chat.scriptState, event: { kind: 'manual-focus', cursor: 2 } }).state
     })
@@ -354,7 +357,7 @@ test('单次输出无效时不覆盖旧候选，也不改变剧本游标', async
   const invalid = '{"choices":[{"type":"unknown","text":"有文本但类型无效"}]}'
   const oldCandidates = { messageId: 'old', choices: [{ type: 'action', text: '保留这一份旧的有效候选内容' }], generatedAt: 1 }
   const run = harness({ mode: 'script', outputs: [async options => {
-    await options.onToolCall({ name: 'tavern_read_script', arguments: { position: 3 } })
+    await options.onToolCall({ name: 'tavern_point_script', arguments: { position: 3 } })
     return invalid
   }], initialCandidates: oldCandidates })
 

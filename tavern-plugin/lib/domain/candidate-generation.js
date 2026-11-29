@@ -458,7 +458,7 @@ const COMPACT_CANDIDATE_SUBMIT_TOOL = Object.freeze({
 
 export const SCRIPT_READ_TOOL = Object.freeze({
   name: 'tavern_read_script',
-  description: '按段号读剧本，或按关键词搜索全本。候选提交后，最后读到的后续段落成为续写起点。',
+  description: '按段号读剧本，或按关键词搜索全本。查阅不改变剧本进度。',
   parameters: {
     type: 'object',
     properties: {
@@ -469,17 +469,30 @@ export const SCRIPT_READ_TOOL = Object.freeze({
   }
 })
 
+export const SCRIPT_POINT_TOOL = Object.freeze({
+  name: 'tavern_point_script',
+  description: '正文已经演到更后面的情节时，才指定下一轮从第几段接着写。候选提交成功后生效。',
+  parameters: {
+    type: 'object',
+    required: ['position'],
+    properties: {
+      position: { type: 'integer', minimum: 1, description: '下一轮续写的剧本段号' }
+    },
+    additionalProperties: false
+  }
+})
+
 function readCandidateScript(script, card, chat, call) {
   const total = script.chunks.length
 
   function readPosition(position) {
-    if (position >= total) return { text: '剧本到这里结束。' }
+    if (position >= total) return '剧本到这里结束。'
     const chunk = script.chunks[position]
     const projected = projectAgentContent(chunk.text, {
       charName: str(card && card.name),
       macroState: chat && chat.macroState
     })
-    return { position: position + 1, text: scriptPassagesText([{ number: position + 1, text: projected.agentText }]) }
+    return scriptPassagesText([{ number: position + 1, text: projected.agentText }])
   }
 
   const args = call.arguments !== null && typeof call.arguments === 'object'
@@ -492,7 +505,7 @@ function readCandidateScript(script, card, chat, call) {
   if (hasQuery) {
     const needle = query.toLocaleLowerCase()
     const found = script.chunks.findIndex(function (chunk) { return str(chunk.text).toLocaleLowerCase().includes(needle) })
-    return found < 0 ? { text: `剧本里没有「${query}」。` } : readPosition(found)
+    return found < 0 ? `剧本里没有「${query}」。` : readPosition(found)
   }
   const requested = Number(args.position)
   if (!Number.isInteger(requested) || requested < 1 || requested > total + 1) throw new Error(`请选择第 1 至 ${total + 1} 段。`)
@@ -600,7 +613,7 @@ export function createCandidateGenerator(options) {
     }
     let submittedChoices = null
     let submissionError = null
-    let lastReadPosition
+    let pointedPosition
     async function onToolCall(call) {
       if (call && call.name === CANDIDATE_SUBMIT_TOOL_NAME) {
         try {
@@ -614,12 +627,20 @@ export function createCandidateGenerator(options) {
           return JSON.stringify({ ok: false, retryable: true, error: str(error && error.message || error) })
         }
       }
-      if (scriptMode && call?.name === SCRIPT_READ_TOOL.name) {
-        const { text, position } = readCandidateScript(script, card, chat, call)
-        if (position !== undefined) lastReadPosition = position
-        return text
+      if (scriptMode && call?.name === SCRIPT_READ_TOOL.name) return readCandidateScript(script, card, chat, call)
+      if (scriptMode && call?.name === SCRIPT_POINT_TOOL.name) {
+        if (scriptWindow.ended) return '剧本已结束。'
+        const args = call.arguments !== null && typeof call.arguments === 'object'
+          ? call.arguments : parseJsonLenient(call.arguments)
+        const first = scriptWindow.cursor + 1
+        const position = args?.position
+        if (!Number.isSafeInteger(position) || position < first || position > scriptWindow.total) {
+          return `请选择第 ${first} 至 ${scriptWindow.total} 段。`
+        }
+        pointedPosition = position === first ? undefined : position
+        return `候选提交后从第 ${position} 段续写。`
       }
-      if (scriptMode) return JSON.stringify({ ok: false, retryable: true, error: '当前剧本候选任务只允许调用 tavern_read_script 和 candidate_submit_choices' })
+      if (scriptMode) return JSON.stringify({ ok: false, retryable: true, error: '当前剧本候选任务支持查阅、定位和提交候选。' })
       return JSON.stringify({ ok: false, retryable: true, error: '当前候选任务只允许调用 candidate_submit_choices' })
     }
     const callOptions = {
@@ -650,7 +671,7 @@ export function createCandidateGenerator(options) {
       try {
         await reportStage('generating')
         run = await model.runCandidate(Object.assign({}, callOptions, {
-          tools: scriptMode ? [SCRIPT_READ_TOOL, submitTool] : [submitTool],
+          tools: scriptMode ? [SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, submitTool] : [submitTool],
           onToolCall,
           maxToolCalls: scriptMode ? 15 : 10,
           stopToolsWhen: function () { return submittedChoices !== null },
@@ -685,8 +706,8 @@ export function createCandidateGenerator(options) {
       let completed
       try {
         await reportStage('committing')
-        const scriptPosition = scriptMode && (lastReadPosition !== undefined || scriptWindow.advances)
-          ? scripts.transition({ script, state: taskRun.chat.scriptState, event: { kind: 'candidate-position', cursor: lastReadPosition } })
+        const scriptPosition = scriptMode && (pointedPosition !== undefined || scriptWindow.advances)
+          ? scripts.transition({ script, state: taskRun.chat.scriptState, event: { kind: 'candidate-position', cursor: pointedPosition } })
           : null
         completed = await taskRun.commit({
           stateChanged: scriptPosition?.changed === true,

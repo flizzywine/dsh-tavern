@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createBackgroundAgentRunner } from '../tavern-plugin/lib/background-agent-runner.js'
-import { CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL } from '../tavern-plugin/lib/domain/candidate-generation.js'
+import { CANDIDATE_SUBMIT_TOOL, SCRIPT_POINT_TOOL, SCRIPT_READ_TOOL } from '../tavern-plugin/lib/domain/candidate-generation.js'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
 import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook-files.js'
@@ -32,7 +32,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     (name === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '')).join('\n'))
   ctx = await boot('background-worldbook-native-test', config)
   const requests = []
-  let searchPhase = null, directLookup = false, designLookup = false
+  let searchPhase = null, directLookup = false, designLookup = false, pointScript = false
   const searchCalls = []
   const worldbookPath = join(root, '少林.md')
   await writeFile(worldbookPath, '少林门规原文')
@@ -49,7 +49,10 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
         assert.match(readTool.parameters.properties.query.description, /保留标题中的空格.*候选 ID 单独填写/)
       }
       let block = { type: 'text', text: '结算完成' }
-      if (directLookup && lookup === 0) {
+      if (pointScript) {
+        pointScript = false
+        block = { type: 'tool-call', id: 'point-' + requests.length, name: SCRIPT_POINT_TOOL.name, arguments: '{"position":3}' }
+      } else if (directLookup && lookup === 0) {
         block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'query_lorebook', arguments: JSON.stringify({ action: 'read', query: '少林' }) }
       } else if (!directLookup && (lookup === 0 || lookup === 1)) {
         block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'query_lorebook',
@@ -99,7 +102,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     calls: () => async () => '{"ok":true}',
     has: name => name === pluginTool.name
   } : null })
-  const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL,
+  const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL,
     ...['mvu_submit_update', 'ledger_submit'].map(name => ({ name, description: name, parameters: { type: 'object' } }))],
     sharedTools: [{ tool: HISTORY_RECALL_TOOL, execute: async () => 'fixture history' }],
     settlementItems: () => settlementItems,
@@ -133,10 +136,9 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     total: 3, cursor: 0, chunks: [{ text: 'script-body-'.repeat(2000) }, { text: '第二段的原文。' }]
   } })
   const candidateInput = { sessionId: 'parent', task: 'candidate', persistent: true, selection,
-    persistentSessionId: first.traceSessionId, messages: [], tools: [SCRIPT_READ_TOOL, CANDIDATE_SUBMIT_TOOL],
+    persistentSessionId: first.traceSessionId, messages: [], tools: [SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, CANDIDATE_SUBMIT_TOOL],
     turnContext: '当前指导\n\n' + plan.dynamicText,
-    candidateScriptWindow: plan.candidateScriptWindow,
-    onToolCall: async () => JSON.stringify({ chunks: [{ text: plan.dynamicText }] }) }
+    candidateScriptWindow: plan.candidateScriptWindow }
   await runner.run(candidateInput)
   await ctx.sessions.flush(runner.requestSession(first.traceSessionId))
   await runner.dispose()
@@ -151,7 +153,8 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
       assert.ok(!names.includes(name), name + ' must stay out of unrelated tasks')
     }
   }
-  assert.deepEqual(scriptFirst.tools.map(tool => tool.name).sort(), ['candidate_submit_choices', 'query_lorebook', 'tavern_read_script', 'tavern_recall_history'])
+  assert.deepEqual(scriptFirst.tools.map(tool => tool.name).sort(), ['candidate_submit_choices', 'query_lorebook', 'tavern_point_script', 'tavern_read_script', 'tavern_recall_history'])
+  assert.ok(!requests[0].tools.some(tool => tool.name === SCRIPT_POINT_TOOL.name))
   assert.match(currentText(scriptFirst), /<script_reference>\n共 3 段\n第 1 段\nscript-body-[\s\S]+?\n\n第 2 段\n第二段的原文。\n<\/script_reference>/)
   assert.doesNotMatch(currentText(scriptSecond), /script-body-/)
   assert.match(currentText(scriptSecond), /<script_reference>\n共 3 段\n沿用上次给出的第 1、2 段。若原文已省略，可按段号重读。\n<\/script_reference>/)
@@ -164,6 +167,13 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   assert.deepEqual(scriptThird.tools, scriptSecond.tools)
   assert.ok(Buffer.byteLength(currentText(scriptSecond)) < 1200)
   console.log('script-window task bytes:', Buffer.byteLength(currentText(scriptFirst)), Buffer.byteLength(currentText(scriptSecond)))
+  pointScript = true
+  const points = []
+  await runner.run({ ...candidateInput, onToolCall: async call => {
+    points.push(call)
+    return '候选提交后从第 3 段续写。'
+  } })
+  assert.deepEqual(points, [{ name: SCRIPT_POINT_TOOL.name, arguments: { position: 3 } }])
   const choices = {
     ...candidateInput, system: 'Submit one candidate following the story.', candidateScriptWindow: undefined, tools: [CANDIDATE_SUBMIT_TOOL],
     turnContext: '门仍关着',
