@@ -26,7 +26,7 @@ function apply(ctx) {
   pcRegisterSafely(ctx, 'plot-compass: panel', () => ui.registerPanel({
     id: PC_PANEL_ID,
     title: '剧情罗盘',
-    render: ({ gameId } = {}) => h(PlotCompassPanel, { ui, gameId })
+    render: ({ gameId, visible } = {}) => h(PlotCompassPanel, { ui, gameId, visible })
   }))
 
   // 2) 输入框尾部工具区（与模型席、提交键同一行）：只放一个图标，不占停靠区的一行。
@@ -66,6 +66,7 @@ exports.PlotCompassStatusSection = PlotCompassStatusSection
 exports.__test = {
   PC_PANEL_ID,
   PC_PLUGIN_ID,
+  PC_RESOURCES_TAB_ID,
   PC_PRESET_ARCHETYPES,
   PC_HORIZON_META,
   PC_GOAL_HORIZON_OPTIONS,

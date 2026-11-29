@@ -1885,7 +1885,13 @@ test('剧情罗盘面板小说参考 UI：三页签保留原有问号、小说�
   }
 
   const calls = []
+  const openPanelCalls = []
+  let openPanelResult = true
   const ui = {
+    async openPanel(panelId, gameId) {
+      openPanelCalls.push([panelId, gameId])
+      return openPanelResult
+    },
     async callHost(name, args) {
       calls.push([name, args])
       if (name === 'plot-compass:state') return structuredClone(statePayload)
@@ -1935,6 +1941,34 @@ test('剧情罗盘面板小说参考 UI：三页签保留原有问号、小说�
   await act(async () => { fromScriptBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   assert.ok(calls.some(([name]) => name === 'plot-compass:list-script-sources'))
   assert.match(host.textContent, /孤城暗卷\.txt/)
+
+  // 检验「前往剧本库 ↗」按钮跳转能力、切回可见自动刷新以及失败降级提示
+  const scriptRegion = host.querySelector('[role="region"][aria-label="从剧本库拆书"]')
+  assert.ok(scriptRegion)
+  const goLibraryBtn = [...scriptRegion.querySelectorAll('button')].find(b => b.textContent === '前往剧本库 ↗')
+  assert.ok(goLibraryBtn)
+  await act(async () => { goLibraryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.deepEqual(openPanelCalls, [[mod.__test.PC_RESOURCES_TAB_ID, 'g-ui-novel']])
+
+  const listCallsBefore = calls.filter(([name]) => name === 'plot-compass:list-script-sources').length
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-novel', visible: false })) })
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-novel', visible: true })) })
+  const listCallsAfter = calls.filter(([name]) => name === 'plot-compass:list-script-sources').length
+  assert.equal(listCallsAfter, listCallsBefore + 1)
+
+  openPanelResult = false
+  await act(async () => { goLibraryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.match(host.querySelector('[role="alert"]')?.textContent || '', /未能打开剧本库面板/)
+
+  // 未提供 openPanel 的旧宿主不渲染跳转按钮
+  const legacyUi = { callHost: ui.callHost }
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui: legacyUi, gameId: 'g-ui-novel-legacy' })) })
+  const legacyNovelTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent === '小说参考')
+  await act(async () => { legacyNovelTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const legacyFromScriptBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '+ 从剧本库拆书')
+  await act(async () => { legacyFromScriptBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const legacyRegion = host.querySelector('[role="region"][aria-label="从剧本库拆书"]')
+  assert.equal([...legacyRegion.querySelectorAll('button')].some(b => b.textContent === '前往剧本库 ↗'), false)
 
   // 切回「路线与推演」并验证盲盒遮罩隐藏 novelTechnique
   statePayload.plotCompass.blindBox = true
