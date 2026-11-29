@@ -660,6 +660,15 @@ function VoicePicker({binding,pack,figure,current,muted=false,general=false,gene
 const BROWSER_SERVICE={id:'browser',kind:'browser',label:'浏览器朗读',sources:['preset']};
 // The kind of source a service's way of speaking is kept as.
 const voiceWayKind=(kind,mode)=>mode==='clone'?'reference-list':kind==='fish-audio'?'voice-id':'preset';
+// A voice keeps one source per service and way: the source of `spec` that speaks through `service` (voiceSourceService) in
+// that way ([id, source]). None of its own: one of the kind whose service is not set up here (an imported pack's, or a
+// service since removed) stands in, and saving gives it this service. `prefer`: the source being edited, first when tied.
+function voiceSlot(spec,catalog,service,wayKind,prefer){
+  const ways=Object.entries(spec.sources).filter(([,s])=>s.kind===wayKind&&s.provider===service.kind).sort(([a],[b])=>(b===prefer)-(a===prefer));
+  if(service.kind==='browser')return ways[0]||null;
+  return ways.find(([,s])=>voiceSourceService(catalog,s)?.id===service.id)||ways.find(([,s])=>!voiceSourceService(catalog,s))||null;
+}
+const voiceClipItems=refs=>(refs||[]).map((r,i)=>({id:'saved:'+i+':'+r.media,hash:r.media,text:r.text||'',language:r.language}));
 function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,writer,openSettings,onClose,onDone,edit,rows,clips,onDelete,error,inline,muted,tools,status}) {
   const packId=pack.manifest.id,svc=binding.service,spec0=edit?.spec||null,source0=spec0?spec0.sources[edit.sourceId]:null;
   const setUp=catalogServices(readiness.services);
@@ -673,12 +682,13 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   const [chosen,setChosen]=React.useState(null);
   const service=services.find(s=>s.id===chosen)||own||(inline&&!spec0&&services.find(s=>!states[s.id]?.warn&&s.sources.includes('reference-list')))||services.find(s=>!states[s.id]?.warn)||services[0],kind=service.kind,state=states[service.id];
   const ways=kind==='fish-audio'?[['library','声音库'],['clone','录音克隆']].filter(([id])=>service.sources.includes(voiceWayKind(kind,id))):[];
-  const [modes,setModes]=React.useState({}),wish=modes[service.id]||(source0?.provider===kind&&source0.kind==='reference-list'||inline&&!spec0&&service.sources.includes('reference-list')?'clone':'library');
+  // the voice's own source of this service in a way ([id, source]): what is shown here starts from it, and 保存 writes it back in place.
+  const slotOf=m=>spec0?voiceSlot(spec0,readiness.services,service,voiceWayKind(kind,m),edit.sourceId):null;
+  // the way shown first: the one the voice speaks with, on its own service; else the way this service has a source for.
+  const [modes,setModes]=React.useState({}),wish=modes[service.id]||(source0&&service.id===own?.id?(source0.kind==='reference-list'?'clone':'library'):
+    slotOf('library')?'library':slotOf('clone')||inline&&!spec0&&service.sources.includes('reference-list')?'clone':'library');
   const mode=ways.length?(ways.some(([id])=>id===wish)?wish:ways[0][0]):'library';
-  // the voice's own source of this service and way ([id, source]; the one it speaks with first): what is shown here starts
-  // from it, and 保存 writes it back in place.
-  const wayKind=voiceWayKind(kind,mode);
-  const kept=spec0?Object.entries(spec0.sources).filter(([,s])=>s.provider===kind&&s.kind===wayKind).sort(([a],[b])=>(b===edit.sourceId)-(a===edit.sourceId))[0]||null:null;
+  const wayKind=voiceWayKind(kind,mode),kept=slotOf(mode);
   // what was picked and set on each service and way stays while another is looked at.
   const [drafts,setDrafts]=React.useState({}),slot=service.id+'/'+mode,draft=drafts[slot]||{};
   const patch=change=>setDrafts(d=>({...d,[slot]:{...d[slot],...change}}));
@@ -690,9 +700,12 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   const fallback=service.defaultModel,model=draft.model??kept?.[1].model??(custom&&!fallback?models[0]?.id||'':'');
   const [named,setNamed]=React.useState(null),[naming,setNaming]=React.useState(false),[lang,setLang]=React.useState(language),[busy,setBusy]=React.useState(false);
   const [text,setText]=React.useState(null),[mood,setMood]=React.useState('calm'),[problem,setProblem]=React.useState('');
-  // 参考音频: the voice's clips ({hash}) and the ones added here ({media, url}; not in the pack until 试听 or 保存).
-  const refId=source0?.kind==='reference-list'?edit.sourceId:Object.keys(spec0?.sources||{}).find(id=>spec0.sources[id].kind==='reference-list');
-  const [items,setItems]=React.useState(()=>(spec0?.sources[refId]?.references||[]).map((r,i)=>({id:'saved:'+i+':'+r.media,hash:r.media,text:r.text||'',language:r.language})));
+  // 参考音频 of this service's 录音克隆: its clips ({hash}) and the ones added here ({media, url}; not in the pack until 试听 or
+  // 保存). A service that clones none yet starts from the clips the voice clones with now (saved as a source of its own).
+  const cloning=source0?.kind==='reference-list'?source0:Object.values(spec0?.sources||{}).find(s=>s.kind==='reference-list');
+  const clipSlot=service.id+'/clone',clipStart=()=>voiceClipItems((slotOf('clone')?.[1]||cloning)?.references);
+  const [clipDrafts,setClipDrafts]=React.useState({}),items=clipDrafts[clipSlot]??clipStart();
+  const setItems=next=>setClipDrafts(d=>{const list=d[clipSlot]??clipStart();return {...d,[clipSlot]:typeof next==='function'?next(list):next};});
   const name=named??(spec0?spec0.name:mode==='clone'?figure.name+'的声音':picked?.name||'');
   const pick=choice=>{patch({picked:choice});
     // a voice that does not speak the 配音语言 chosen here brings its own.
@@ -714,17 +727,19 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
     if(hashes.size)setItems(list=>list.map(it=>hashes.has(it.id)?{...it,hash:hashes.get(it.id)}:it));
     return {refs:items.map(it=>({media:it.hash||hashes.get(it.id),text:it.text,language:it.language})),revision};
   }
-  const bind=catalogServices(readiness.services).filter(x=>x.kind===kind).length>1?{serviceId:service.id}:{};
-  // The voice as it stands here. A new voice has the one source; an edited one keeps its others (参考音频 of a voice now
-  // spoken by a service that does not clone), and its 原声 parameters are this source's.
+  // the service a source names: needed once there are several of its kind (with one, the source speaks through it unnamed,
+  // as a shared pack does on another machine).
+  const bind=!service.unset&&catalogServices(readiness.services).filter(x=>x.kind===kind).length>1?{serviceId:service.id}:{};
+  // The voice as it stands here. A new voice has the one source; an edited one keeps its others (each service and way keeps
+  // its own), this one becomes the one it speaks with, and its 原声 parameters are this source's.
   function draftSpec(refs){
     const base=mode==='clone'?{...(kept?.[1]||{kind:'reference-list',provider:'fish-audio'}),references:refs}:picked?picked.spec.sources[picked.spec.defaultSource]:kept[1];
     const source={...base,...bind};
+    if(bind.serviceId)delete source.serviceType;
     if(model&&(!models.length||models.some(m=>m.id===model)))source.model=model;else delete source.model;
     if(!spec0){const sid=mode==='clone'?'fish':picked.spec.defaultSource;return voiceWithParams({name:name.trim(),language:lang,defaultSource:sid,sources:{[sid]:source}},params);}
     const next=structuredClone(spec0),sid=kept?.[0]||freeSourceId(next,kind==='fish-audio'?(mode==='clone'?'fish':'lib'):custom?'custom':kind);
     Object.assign(next,{name:name.trim(),language:lang,defaultSource:sid});next.sources[sid]=source;
-    if(mode!=='clone'&&refId&&refs)next.sources[refId].references=refs;
     const tuning={...next.variants?.normal?.tuning},set=voiceSetParams(params);
     if(Object.keys(set).length)tuning[sid]=set;else delete tuning[sid];
     if(Object.keys(tuning).length)next.variants={...next.variants,normal:{name:'原声',...next.variants?.normal,tuning}};
@@ -732,7 +747,7 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
     return next;
   }
   // a voice that clones is its clips: they are saved whatever state its service is in.
-  const ready=!!name.trim()&&(mode==='clone'?items.length>0:!!(kept||picked)&&(!refId||items.length>0));
+  const ready=!!name.trim()&&(mode==='clone'?items.length>0:!!(kept||picked));
   const hasMissingText=!spec0&&inline&&mode==='clone'&&items.some(it=>!it.text.trim());
   // what 保存 would change, against how the dialog opened.
   const signature=JSON.stringify([name,lang,service.id,mode,picked?.key||'',model,params,items.map(it=>[it.id,it.text,it.language])]),opened=React.useRef(null);
@@ -741,12 +756,12 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   const use=async()=>{
     setBusy(true);setProblem('');preview.stop();clips?.stop();
     try{
-      const saved=mode==='clone'||refId?await saveClips():{refs:[]};if(!saved)return;
+      const saved=mode==='clone'?await saveClips():{refs:[]};if(!saved)return;
       const spec=draftSpec(saved.refs);
       const keepSource=inline&&spec0&&spec.defaultSource===edit.sourceId&&service.id===own?.id;
       if(keepSource)spec.defaultSource=spec0.defaultSource;
       if(inline&&spec0&&lang===language)spec.language=spec0.language;
-      if(await(spec0?writer.saveVoice(spec,{keepSource,keepLanguage:inline&&lang===language}):writer.createVoice(spec))){used.current=new Set(saved.refs.map(r=>r.media));onDone(spec.name,!spec0);}
+      if(await(spec0?writer.saveVoice(spec,{keepSource,keepLanguage:inline&&lang===language}):writer.createVoice(spec))){used.current=new Set(Object.values(spec.sources).flatMap(s=>s.references||[]).map(r=>r.media));onDone(spec.name,!spec0);}
     }finally{setBusy(false);}
   };
   // The saved figure keeps its binding and variants when no voice changes are pending.
@@ -775,14 +790,15 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   const common={binding,figure,service,serviceKind:kind,bind,language:lang,preview,candidate,picked,onPick:pick,withParams:spec=>voiceWithParams(spec,params),params};
   const pane=mode==='clone'?null:state?.warn?lacks:kind==='fish-audio'?h(VoiceAddFish,{...common,key:service.id,current:kept?.[1].voiceId}):
     h(VoiceAddVoices,{...common,key:service.id,current:kept?.[1].voiceName,model,onModel:id=>patch({model:id}),onModels:list=>setListed(all=>({...all,[service.id]:list}))});
-  const references=(mode==='clone'||refId)&&h(StageSection,{title:'参考音频',meta:items.length||undefined,foldKey:'voice/references'},
-    h(VoiceCloneClips,{binding,pack,items,setItems,language:lang,clips,disabled:busy,setError:setProblem,onPlay:()=>preview.stop()}));
+  // kept mounted while another way is looked at: clips added here stay playable until the dialog goes.
+  const references=(mode==='clone'||Object.keys(clipDrafts).length>0)&&h('div',{hidden:mode!=='clone'||undefined},h(StageSection,{title:'参考音频',meta:items.length||undefined,foldKey:'voice/references'},
+    h(VoiceCloneClips,{binding,pack,items,setItems,language:lang,clips,disabled:busy,setError:setProblem,onPlay:()=>preview.stop()})));
   const defs=VOICE_TUNING[kind]||[],modelOptions=models.map(m=>({id:m.id,label:m.label||m.id}));
   // 默认（S2.1 Pro Free） first; the default model itself is not listed again below it.
-  const modelPick=fallback?{value:model,options:[{id:'',label:'默认（'+(modelOptions.find(m=>m.id===fallback)?.label||fallback)+'）'},...modelOptions.filter(m=>m.id!==fallback||m.id===model)]}:
+  const modelPick=fallback?{value:model,options:[{id:'',label:(modelOptions.find(m=>m.id===fallback)?.label||fallback)+'（服务默认）'},...modelOptions.filter(m=>m.id!==fallback||m.id===model)]}:
     {value:model||(kind==='fish-audio'?models[0]?.id:''),options:kind==='fish-audio'||custom?modelOptions:[{id:'',label:'默认模型'},...modelOptions]};
-  // the clips go along to another service that clones.
-  const carries=s=>s.id!==service.id&&items.length>0&&s.sources.includes('reference-list');
+  // the clips go along to another service that clones and has none of its own yet.
+  const carries=s=>s.id!==service.id&&items.length>0&&s.sources.includes('reference-list')&&!clipDrafts[s.id+'/clone']&&!(spec0&&voiceSlot(spec0,readiness.services,s,'reference-list',edit.sourceId));
   // a voice that cannot speak the 配音语言 chosen here says so before it is saved.
   const speaker=mode==='clone'?{provider:kind}:picked?picked.spec.sources[picked.spec.defaultSource]:kept?.[1];
   const failed=preview.state?.phase==='error'?preview.state:null;
