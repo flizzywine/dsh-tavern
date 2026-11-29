@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
+import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { USE_SKILL_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
 import { filterPlayMessages, installPlayContextPolicy } from '../tavern-plugin/lib/domain/play-request-policy.js'
@@ -10,6 +11,7 @@ import { installTavernPlaySkillScope } from '../tavern-plugin/lib/domain/tavern-
 import { registerModelStreamHooks } from '../tavern-plugin/lib/hooks/model-stream.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 import { useNativeTools } from '../tavern-plugin/lib/host/tools.js'
+import { prompt } from '../tavern-plugin/lib/prompt-catalog.js'
 import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
 import { createBackgroundNativeRuntime } from './fixtures/background-native-runtime.mjs'
 
@@ -61,7 +63,7 @@ test('正文请求省略旧规则快照的套话，保留实际规则和同样�
   assert.equal(retained, player)
 })
 
-test('historical script reads retain verbatim excerpts in prose alongside unrelated tool results', () => {
+test('current and historical script excerpts accompany unrelated tool results', async () => {
   const text = text => ({ type: 'text', text })
   const call = (name, id) => ({ type: 'tool-call', id, name, arguments: '{}' })
   const scriptCall = call('tavern_read_script', 'script')
@@ -81,8 +83,13 @@ test('historical script reads retain verbatim excerpts in prose alongside unrela
   const input = { role: 'user', source: { kind: 'human' }, content: [text('进屋')] }
   const activeCall = { role: 'assistant', content: [call('tavern_read_script', 'active')] }
   const activeResult = { role: 'tool', toolCallId: 'active', content: [text('第 4 段\n门闩响了。')] }
-  const current = { ...frame, source: { ...frame.source, sections: [scriptSection('以创作指引为先。'), scriptSection('【本轮剧本第 3 段】\n灯亮了。')] },
-    content: [text('以创作指引为先。\n\n【本轮剧本第 3 段】\n灯亮了。')] }
+  const planner = createContextPlanner({ prompt })
+  const plan = await planner.plan({ purpose: 'body', card: {}, chat: {}, scriptReference: { order: 2, text: '灯亮了。' } })
+  const currentSections = plan.sections.filter(section => section.kind === 'script').map(section => scriptSection(section.text))
+  const wrapped = '<script_reference>\n第 3 段\n灯亮了。\n</script_reference>'
+  assert.match(currentSections[0].text, /剧本仅供参考/)
+  assert.equal(currentSections[1].text, wrapped)
+  const current = { ...frame, source: { ...frame.source, sections: currentSections }, content: [text(currentSections.map(section => section.text).join('\n\n'))] }
   const history = [frame, assistant, legacy, world, body, input, current, activeCall, activeResult]
   const projected = filterPlayMessages(history)
   const projectedFrame = { ...frame, source: { ...frame.source, sections: [guide, scriptSection('【剧本第 1 段】\n桥头无人。')] },
@@ -91,6 +98,7 @@ test('historical script reads retain verbatim excerpts in prose alongside unrela
     { id: 'script:script', role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'script-reading' },
       content: [text('【剧本参考】\n第 2 段\n雨落下来。\n\n她关了窗。\n\n第 3 段\n灯亮了。')] }, body, input, current, activeCall, activeResult])
   assert.equal(filterPlayMessages(projected), projected)
+  assert.deepEqual(filterPlayMessages([current, input])[0].content, [text(wrapped)])
   assert.equal(assistant.content[1], scriptCall)
 })
 

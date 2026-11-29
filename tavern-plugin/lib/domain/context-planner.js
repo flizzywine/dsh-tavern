@@ -146,9 +146,9 @@ export function createContextPlanner(options = {}) {
       const systemPromptText = projectText(input.card.system_prompt)
       if (input.scriptReference !== null && input.scriptReference !== undefined && str(input.scriptReference.text) !== '') {
         const order = Number(input.scriptReference.order)
-        const position = Number.isInteger(order) && order >= 0 ? `第 ${order + 1} 段` : ''
+        const position = Number.isInteger(order) && order >= 0 ? `第 ${order + 1} 段\n` : ''
         sections.push({ kind: 'script', required: true, text: prompt('script-story') })
-        sections.push({ kind: 'script', required: true, text: `【本轮剧本${position}】\n${projectText(input.scriptReference.text)}` })
+        sections.push({ kind: 'script', required: true, text: promptSection('script_reference', position + projectText(input.scriptReference.text)) })
       }
       if (input.variableUpdate) sections.push({ kind: 'variable-update', required: true, text: variableUpdateText(input.variableUpdate) })
       const result = resultOf(sections, warnings, [{ kind: 'stable-card-details', reason: '人物卡基本信息、系统提示和常驻世界书已固定在游戏会话稳定前缀；系统提示变化时另行追加' }])
