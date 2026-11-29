@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createModelRequestLog } from '../tavern-plugin/lib/domain/model-request-log.js'
+import { SIGNED_REASONING_RETRY } from '../tavern-plugin/lib/domain/prefix-bound-reasoning.js'
 
 function presetMessage(phase, text) {
   return {
@@ -332,4 +333,14 @@ test('record 轻量保存合法 systemSections 偏移，不改动 request 正文
   const latest = await log.latestForSession('s-sys')
   assert.deepEqual(latest.systemSections, created.systemSections)
   assert.equal(latest.request.system, system)
+})
+
+test('a resend after Claude refused a replayed signature records what it dropped, also once its body is pruned', async () => {
+  const fixture = storageFixture()
+  const log = createModelRequestLog(fixture.adapters)
+  const trace = { droppedBlocks: 3, droppedReplies: 2, rejection: 'Invalid `signature` in `thinking` block' }
+  const request = await log.record({ chat: { id: 'chat' }, options: { sessionId: 'session', messages: [], [SIGNED_REASONING_RETRY]: trace } })
+  assert.deepEqual(request.signedReasoningRetry, trace)
+  assert.deepEqual((await log.list('chat'))[0].signedReasoningRetry, trace)
+  assert.equal('signedReasoningRetry' in (await log.record({ chat: { id: 'chat' }, options: { sessionId: 'session', messages: [] } })), false)
 })
