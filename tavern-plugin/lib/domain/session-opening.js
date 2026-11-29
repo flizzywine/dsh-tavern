@@ -4,9 +4,9 @@ import { nativeOpeningMessageId } from './native-opening.js'
 import { sessionEvents } from './session-events.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
 import { isNewTurnInput } from './session-turn-input.js'
-import { projectOpeningCommit } from './runtime-content-projection.js'
+import { isDisplayOnlyGreeting, projectOpeningGreeting } from './opening-greeting.js'
 import { projectReplyLayers } from './reply-presentation.js'
-import { replyProse, writeReplyProse } from './reply-prose.js'
+import { writeReplyProse } from './reply-prose.js'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { encodeOpeningIdentity, replaceOpeningIdentities } from './opening-identity.js'
 import { boundPlayerPersonaChange } from './player-personas.js'
@@ -225,35 +225,24 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
     const saved = await persist(chat, target, 'opening.switch', current => {
       assertOpeningIdle(target, current.id)
       if ((Number(current.tavernHelperLifecycleRevision) || 0) !== lifecycle) throw new Error('开局状态已变化，请重新选择')
-      selectSessionOpening({ ...input, chat: current, card })
+      const selected = selectSessionOpening({ ...input, chat: current, card })
       const nativeGreeting = findSessionOpening(target.session, current)
       if (!nativeGreeting) throw new Error('找不到本局开场白的原生消息')
-      const projection = projectOpeningCommit(selection.text, {
-        charName: card.name,
+      const previousRow = current.messages[0]
+      const greeting = projectOpeningGreeting({
+        card, choices: cardOpeningChoices(card), openingId: selected.id, extensions,
         macroState: { userName: current.macroState.userName, local: {}, global: {} },
-        regexScripts: composeTavernRegexScripts(extensions, current.runtimePresetSnapshot?.regexScripts, current.regexOverrides?.preset),
-        regexPlacement: 2, isEdit: false, depth: 0
+        preset: current.runtimePresetSnapshot, presetOverrides: current.regexOverrides?.preset,
+        usesMvu: current.mvu?.enabled, previousRow, selectionRevision: lifecycle + 1
       })
-      const choices = cardOpeningChoices(card)
-      const row = current.messages[0]
-      const greeting = {
-        ...replyProse(selection.text, projection),
-        role: 'assistant', greeting: true, turn: 1, ts: row.ts, stagePageVersion: row.stagePageVersion,
-        openingChoiceId: selection.id, openingSelectionRevision: lifecycle + 1
-      }
-      if (row.messageUid) greeting.messageUid = row.messageUid
       if (current.mvu?.enabled) {
-        greeting.swipes = choices.map(choice => choice.text)
-        greeting.swipeId = choices.findIndex(choice => choice.id === selection.id)
-        greeting.variables = choices.map(() => ({}))
-        greeting.mvu = { modified: false, diagnostics: [], events: [] }
         current.mvu = { ...current.mvu, diagnostics: [], openingInitialization: { version: 2, status: 'pending' } }
       }
-      current.messages = [greeting]
-      const leavingChooser = current.openingText === '\u3000' && row.displayMode === 'html' && String(row.text || '').trim() === ''
-      current.openingText = projection.presentationOnly ? '\u3000' : (projection.sessionText || '\u3000')
-      current.macroState = projection.macroState
-      current.presentationWarnings = projection.warnings
+      const leavingChooser = isDisplayOnlyGreeting(previousRow, current.openingText)
+      current.messages = [greeting.row]
+      current.openingText = greeting.nativeText
+      current.macroState = greeting.macroState
+      current.presentationWarnings = greeting.warnings
       if (!leavingChooser) current.variables = {}
       else if (current.mvu?.enabled && current.variables) {
         // The chooser may have saved the player's settings just before switching.
@@ -265,7 +254,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
       delete current.tavernScriptPrompts
       if (script) {
         const chunkSize = current.scriptState?.chunkSize
-        current.scriptState = scriptContinuity.startAligned(script, projection.sessionText, card.script_start)
+        current.scriptState = scriptContinuity.startAligned(script, greeting.row.text, card.script_start)
         if (chunkSize !== undefined) current.scriptState = scriptContinuity.transition({
           script, state: current.scriptState, event: { kind: 'set-chunk-size', chunkSize }
         }).state

@@ -46,7 +46,7 @@ export async function createInitializationNative(bootPath, { preset, contextWind
     return markTavernSectionsLiteral(assembly)
   })
   ctx.baseUrl = bootUrl.href
-  const requests = [], state = { failMarker: false, failFlush: false, extensions: {} }, handles = new Set()
+  const requests = [], state = { failMarker: false, failFlush: false, extensions: {}, openingPreset: null }, handles = new Set()
   const selection = { provider: 'initialization-fixture', model: 'text' }
   const sessionId = 'opening-session'
   const worldBooks = { bound: async () => ({ view: { entries: [
@@ -98,7 +98,7 @@ export async function createInitializationNative(bootPath, { preset, contextWind
       cards: { read: async () => card, readChat: async () => card, script: async () => undefined, extensions: async () => state.extensions },
       chats: { resolve: registry.resolve, publish: registry.publish, write, update: persistence.update, openingSwitchState: registry.resolve },
       snapshots, timeline, userPreferenceProfile, workbenchTaskForChat,
-      presets: { fullSnapshot: async () => null }, settings: async () => settings,
+      presets: { fullSnapshot: async () => state.openingPreset }, settings: async () => settings,
       logger: { warn() {} }, emptyCardWorkspace: () => ({}), id: () => randomUUID(), present: async chat => structuredClone(chat),
       native: { wait: async () => target, assertReplacementAllowed() {}, selection: () => selection, ensurePrefix: (session, text, revision) => ensureSessionStablePrefix(session, text, storage, revision),
         flush: session => target.agent ? ctx.sessions.flush(session) : flush(session) }

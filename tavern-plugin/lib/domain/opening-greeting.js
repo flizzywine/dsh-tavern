@@ -1,0 +1,53 @@
+import { composeTavernRegexScripts } from './card-extension-reading.js'
+import { replyProse } from './reply-prose.js'
+import { projectOpeningCommit } from './runtime-content-projection.js'
+
+const NATIVE_OPENING_PLACEHOLDER = '\u3000'
+
+export function isDisplayOnlyGreeting(row, nativeText) {
+  return nativeText === NATIVE_OPENING_PLACEHOLDER && row?.greeting === true
+    && row.displayMode === 'html' && String(row.text ?? '').trim() === ''
+}
+
+/** Build the saved floor and its native text together, including empty and UI-only openings. */
+export function projectOpeningGreeting({ card, choices, openingId, macroState, extensions, preset, presetOverrides,
+  usesMvu, keepGreeting, timestamp, previousRow, selectionRevision }) {
+  const index = openingId ? choices.findIndex(choice => choice.id === openingId) : 0
+  if (index === -1) throw new Error('人物卡开场白不存在: ' + openingId)
+  const choice = choices[index]
+  const source = choice?.text ?? ''
+  const projection = projectOpeningCommit(source, {
+    charName: card?.name,
+    macroState,
+    regexScripts: composeTavernRegexScripts(extensions, preset?.regexScripts, presetOverrides),
+    regexPlacement: 2, isEdit: false, depth: 0
+  })
+
+  const formOpening = Boolean(extensions?.openingSetup) && keepGreeting !== true
+    && (projection.sessionText !== '' || projection.presentationOnly)
+  // A UI-only floor needs a native anchor for an in-place swipe. An explicitly
+  // empty new opening can start without one, while a swipe retains its anchor.
+  const nativeText = formOpening || projection.presentationOnly ? NATIVE_OPENING_PLACEHOLDER
+    : projection.sessionText || (previousRow ? NATIVE_OPENING_PLACEHOLDER : '')
+  const result = { nativeText, macroState: projection.macroState, warnings: projection.warnings, row: null }
+  if (nativeText === '') return result
+
+  const prose = formOpening ? replyProse(nativeText, {
+    ...projection, projectionText: nativeText, sessionText: nativeText, displayText: nativeText, displayMode: 'markdown'
+  }) : replyProse(source, projection)
+  result.row = {
+    ...prose,
+    role: 'assistant', greeting: true, turn: 1,
+    ts: previousRow ? previousRow.ts : timestamp,
+    stagePageVersion: previousRow ? previousRow.stagePageVersion : 2,
+    ...(choice ? { openingId: choice.id } : {}),
+    ...(choice && !formOpening ? { openingChoiceId: choice.id } : {}),
+    ...(selectionRevision !== undefined ? { openingSelectionRevision: selectionRevision } : {}),
+    ...(previousRow?.messageUid ? { messageUid: previousRow.messageUid } : {}),
+    ...(usesMvu ? {
+      swipeId: index, swipes: choices.map(item => item.text), variables: choices.map(() => ({})),
+      mvu: { modified: false, diagnostics: [], events: [] }
+    } : {})
+  }
+  return result
+}

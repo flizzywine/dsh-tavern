@@ -24,18 +24,34 @@ const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
 for (const recover of [false, true]) test(recover ? 'an old empty save recovers its opening chooser before selecting a scene' : 'a display-only greeting starts with an opening chooser and can select a scene', native, async t => {
   const marker = '<ScenePicker/>'
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
-    cardOverrides: { first_mes: marker, alternate_greetings: ['The story begins.'] }
+    cardOverrides: { first_mes: marker, alternate_greetings: ['SCENE_SOURCE'] }
   })
   t.after(() => h.dispose())
   const promptRule = { findRegex: marker, replaceString: '', placement: [2], promptOnly: true }
-  const displayRule = { findRegex: marker, replaceString: '<button>Choose a scene</button>', placement: [2], markdownOnly: true }
-  h.state.extensions = { regexScripts: recover ? [promptRule] : [promptRule, displayRule] }
+  const globalRule = { findRegex: marker, replaceString: 'PICKER_SOURCE', placement: [2], markdownOnly: true }
+  h.state.openingPreset = { regexScripts: [
+    { regexKey: 'picker', findRegex: 'PICKER_SOURCE', replaceString: 'PICKER_PRESET', placement: [2], markdownOnly: true },
+    { findRegex: 'SCENE_SOURCE', replaceString: 'SCENE_PRESET', placement: [2] }
+  ] }
+  const displayRule = { findRegex: 'PICKER_PRESET', replaceString: '<button>Choose a scene</button>', placement: [2], markdownOnly: true }
+  const sceneRule = { findRegex: 'SCENE_PRESET', replaceString: 'The story begins.', placement: [2] }
+  const rules = [globalRule, promptRule, displayRule, sceneRule]
+  h.state.extensions = { globalRegexScripts: [globalRule], regexScripts: recover ? [globalRule, promptRule] : rules }
   let initialization = h.open()
   const before = await initialization.start(h.input)
   if (recover) assert.equal(before.messages.length, 0)
-  h.state.extensions.regexScripts = [promptRule, displayRule]
+  else assert.match(before.messages[0].displayText, /Choose a scene/)
+  h.state.extensions.regexScripts = rules
   await h.restoreDetached()
   initialization = h.open()
+  if (recover) {
+    const togglePicker = enabled => h.persistence.update(before.id, chat => ({
+      ...chat, regexOverrides: { preset: { picker: enabled } }
+    }), { source: 'test.preset-override' })
+    await togglePicker(false)
+    assert.equal((await initialization.ensureOpening(before.sessionId)).messages.length, 0)
+    await togglePicker(true)
+  }
   const restored = await initialization.ensureOpening(before.sessionId)
   assert.equal(restored.id, before.id)
   assert.equal(restored.messages.length, 1)
@@ -52,6 +68,7 @@ for (const recover of [false, true]) test(recover ? 'an old empty save recovers 
   const selected = await h.open().ensureOpening(before.sessionId)
   assert.equal(selected.messages[0].text, 'The story begins.')
   assert.equal(selected.messages[0].openingChoiceId, 'alternate:0')
+  assert.equal(selected.messages[0].openingId, 'alternate:0')
   assert.deepEqual(selected.variables, { chosenMode: 'quiet' })
 })
 
