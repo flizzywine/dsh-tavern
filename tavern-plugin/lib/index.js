@@ -1943,7 +1943,7 @@ export async function apply(ctx) {
         if (!sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
       },
       wait: function (sessionId) { return waitForWritableSession({ registry: agentRegistry, sessions: sessionStore, sessionId, sleep }) },
-      ensurePrefix: function (session, text) { return ensureSessionStablePrefix(session, text, stablePrefixStorage) },
+      ensurePrefix: function (session, text, revision) { return ensureSessionStablePrefix(session, text, stablePrefixStorage, revision) },
       ensureCardWorkspace: ensureNativeCardWorkspace,
       flush: function (session) { return sessionStore.flush(session) },
       selection: modelSelection,

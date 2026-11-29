@@ -2075,7 +2075,7 @@ test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 /
   assert.match(clientCode, /发前拆解 \+ 备用宿命序列/)
 })
 
-test('物语怪异皮肤：白名单设置持久化、外置按需默认源与四主角前置演出契约', async () => {
+test('物语怪异皮肤：白名单设置持久化、外置按需默认源与四主角五档+大成功双池契约', async () => {
   assert.equal(DEFAULT_GLOBAL_SETTINGS.monogatariActor, 'auto')
   assert.equal(DEFAULT_GLOBAL_SETTINGS.monogatariIntroMode, 'full')
   assert.equal(DEFAULT_GLOBAL_SETTINGS.monogatariMediaBase, '')
@@ -2084,8 +2084,57 @@ test('物语怪异皮肤：白名单设置持久化、外置按需默认源与�
   assert.match(clientCode, /id: 'monogatari'/)
   assert.match(clientCode, /themeIndex: 12/)
   assert.match(clientCode, /flizzywine\/dsh-tavern@media-assets\/fate-dice\/monogatari/)
-  assert.match(clientCode, /dsh-fate-dice-monogatari-v1/)
+  assert.match(clientCode, /dsh-fate-dice-monogatari-v2/)
   assert.match(clientCode, /物语演出角色/)
   assert.match(clientCode, /物语演出节奏/)
   assert.match(clientCode, /CLICK TO SKIP/)
+
+  let mod
+  const react = {
+    Fragment: Symbol('Fragment'),
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useRef: initial => ({ current: initial }),
+    useMemo: fn => fn(),
+    useEffect() {}
+  }
+  vm.runInNewContext(clientCode, {
+    console: quiet,
+    setTimeout,
+    clearTimeout,
+    window: { __ModuleLoader__: { load({ factory }) { mod = factory(() => react) } } }
+  })
+
+  const { fdResolveMonogatariSlot, fdPickMonogatariClip, FD_MONO_SCRIPTS, FD_MONO_CACHE_NAME } = mod.__test
+  assert.equal(FD_MONO_CACHE_NAME, 'dsh-fate-dice-monogatari-v2')
+
+  // 五档路由（含 costly -> success 与 hidden 优先于任何 tier）
+  assert.equal(fdResolveMonogatariSlot('normal', 'critical'), 'critical')
+  assert.equal(fdResolveMonogatariSlot('normal', 'success'), 'success')
+  assert.equal(fdResolveMonogatariSlot('normal', 'costly'), 'success')
+  assert.equal(fdResolveMonogatariSlot('normal', 'failure'), 'failure')
+  assert.equal(fdResolveMonogatariSlot('normal', 'fumble'), 'fumble')
+  assert.equal(fdResolveMonogatariSlot('hidden', 'critical'), 'hidden')
+  assert.equal(fdResolveMonogatariSlot('hidden', 'fumble'), 'hidden')
+
+  for (const actor of ['hitagi', 'shinobu', 'hanekawa', 'mayoi']) {
+    assert.ok(FD_MONO_SCRIPTS[actor]?.hidden?.head, `${actor} 须具备暗骰切卡剧本`)
+
+    // 大成功在最新版 {actor}-critical.webm 与经典首版 {actor}-cutin.webm 间随机选择
+    const critNew = fdPickMonogatariClip(actor, 'critical', () => 0.1)
+    const critClassic = fdPickMonogatariClip(actor, 'critical', () => 0.9)
+    assert.equal(critNew.key, 'critical')
+    assert.equal(critNew.video, `${actor}-critical.webm`)
+    assert.equal(critClassic.key, 'classic')
+    assert.equal(critClassic.video, `${actor}-cutin.webm`)
+    assert.equal(critClassic.image, `${actor}-keyframe.jpg`)
+
+    for (const slot of ['success', 'failure', 'fumble', 'hidden']) {
+      const clip = fdPickMonogatariClip(actor, slot)
+      assert.equal(clip.key, slot)
+      assert.equal(clip.video, `${actor}-${slot}.webm`)
+      assert.equal(clip.image, `${actor}-${slot}.jpg`)
+      assert.ok(clip.duration > 6.0)
+    }
+  }
 })

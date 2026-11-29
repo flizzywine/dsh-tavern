@@ -55,7 +55,7 @@ const FD_ANIMATION_OPTIONS = [
   { value: 'urushi', label: '典藏 · 京都黑漆（镜面大漆螺钿与金泥莳绘）' },
   { value: 'bauhaus', label: '典藏 · 包豪斯白瓷（哑光氧化锆与博朗信号橙）' },
   { value: 'murano', label: '典藏 · 深海星仪（威尼斯折射海琉璃与银星盘）' },
-  { value: 'monogatari', label: '典藏 · 物语怪异（新房切卡 · 四主角外置实拍演出）' },
+  { value: 'monogatari', label: '典藏 · 物语怪异（新房切卡 · 四主角五档专属实拍）' },
   { value: 'bounce', label: '幻想 · 星穹秘法（智能切换）' },
   { value: 'prism', label: '幻想 · 时停棱镜（碎星圣晶 · 子弹时间）' },
   { value: 'inferno', label: '幻想 · 焚天熔炉（玄武熔铁 · 烈焰光柱）' },

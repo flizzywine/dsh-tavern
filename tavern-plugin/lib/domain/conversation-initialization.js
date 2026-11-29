@@ -34,7 +34,7 @@ export function createConversationInitialization(options) {
     return operation.finally(function () { if (pending.get(key) === operation) pending.delete(key) })
   }
 
-  const opening = createSessionOpeningChanges({ chats, cards, native, scriptContinuity, serialize })
+  const opening = createSessionOpeningChanges({ chats, cards, snapshots, native, scriptContinuity, serialize })
 
   function newChat(card, mode) {
     const chatMode = mode === 'card' ? 'card' : (mode === 'script' ? 'script' : 'story')
@@ -399,7 +399,7 @@ export function createConversationInitialization(options) {
     const target = readyTarget || await native.wait(sessionId)
     if (groupOfMode(chat.mode) === 'play' && chat.requestMode !== 'sillytavern') {
       const prefix = await trace.stage('nativeSnapshot', () => snapshots.ensure(chat, card))
-      await trace.stage('nativePrefix', () => native.ensurePrefix(target.session, prefix))
+      await trace.stage('nativePrefix', () => native.ensurePrefix(target.session, prefix, Number(chat.cardContextRevision) || 0))
       await trace.stage('nativeFlush', () => native.flush(target.session))
     }
     if (groupOfMode(chat.mode) === 'card') {

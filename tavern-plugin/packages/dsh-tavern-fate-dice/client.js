@@ -78,7 +78,7 @@ const FD_ANIMATION_OPTIONS = [
   { value: 'urushi', label: '典藏 · 京都黑漆（镜面大漆螺钿与金泥莳绘）' },
   { value: 'bauhaus', label: '典藏 · 包豪斯白瓷（哑光氧化锆与博朗信号橙）' },
   { value: 'murano', label: '典藏 · 深海星仪（威尼斯折射海琉璃与银星盘）' },
-  { value: 'monogatari', label: '典藏 · 物语怪异（新房切卡 · 四主角外置实拍演出）' },
+  { value: 'monogatari', label: '典藏 · 物语怪异（新房切卡 · 四主角五档专属实拍）' },
   { value: 'bounce', label: '幻想 · 星穹秘法（智能切换）' },
   { value: 'prism', label: '幻想 · 时停棱镜（碎星圣晶 · 子弹时间）' },
   { value: 'inferno', label: '幻想 · 焚天熔炉（玄武熔铁 · 烈焰光柱）' },
@@ -3486,19 +3486,21 @@ function FdCollapse(props) {
 
 /* ===== src/client/monogatari.js ===== */
 /* ------------------------------------------------------------------ *
- * monogatari.js —— 《化物语》SHAFT 剧场切卡、四主角导演与外置按需加载缓存引擎
- * 零内嵌视频/图片，所有 4 主角 WebM/JPG 均按需从 flizzywine/dsh-tavern@media-assets
- * 拉取并持久化到浏览器 Cache Storage，未选此皮肤时 0 KB 流量开销。
+ * monogatari.js —— 《化物语》SHAFT 剧场切卡、四主角五档导演与按需外置缓存引擎
+ * 零内嵌视频/图片，全部 4 主角 × 5 档（含大成功双版随机）WebM/JPG 均按需
+ * 从 flizzywine/dsh-tavern@media-assets 拉取并持久化到浏览器 Cache Storage，
+ * 未选此皮肤时 0 KB 流量开销。
  * ------------------------------------------------------------------ */
 
 const FD_MONO_DEFAULT_BASES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@media-assets/fate-dice/monogatari',
   'https://raw.githubusercontent.com/flizzywine/dsh-tavern/media-assets/fate-dice/monogatari'
 ])
-const FD_MONO_CACHE_NAME = 'dsh-fate-dice-monogatari-v1'
+const FD_MONO_CACHE_NAME = 'dsh-fate-dice-monogatari-v2'
 const FD_MONO_SERIF = '"Hiragino Mincho ProN", "Yu Mincho", "Songti SC", "Noto Serif SC", "Georgia", serif'
 const FD_MONO_CODE = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
 const FD_MONO_ALL_ACTORS = Object.freeze(['hitagi', 'shinobu', 'hanekawa', 'mayoi'])
+const FD_MONO_SLOTS = Object.freeze(['critical', 'success', 'failure', 'fumble', 'hidden'])
 
 const FD_MONO_ACTOR_META = Object.freeze({
   hitagi:   { code: 'HITAGI',   title: 'HITAGI SENJOGAHARA // CRAB',   border: '#d91e2a', label: '#d2a8ff', barBg: 'rgba(13, 10, 20, 0.96)', alignLeft: false },
@@ -3512,6 +3514,7 @@ const FD_MONO_SCRIPTS = Object.freeze({
     throw:    { bg: '#0b0a0e', fg: '#f4f1ea', accent: '#8e55d6', koma: '黒コマ', head: '文房具、準備完了。', sub: '戦場ヶ原ひたぎ · 投擲' },
     fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: '白コマ', head: '重さを、書き換えるわ。', sub: '重石蟹 · 逆転' },
     push:     { bg: '#c91826', fg: '#0c0b10', accent: '#f4f1ea', koma: '赤コマ', head: '暴言を吐くわよ？', sub: '危険 · 孤注一擲' },
+    hidden:   { bg: '#09070d', fg: '#f4f1ea', accent: '#8e55d6', koma: '黒コマ', head: '秘密よ。覗かないで。', sub: '戦場ヶ原ひたぎ · 暗骰検閲' },
     critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f5cb5c', koma: '赤コマ', head: '奇蹟 · 当然の結果ね。', sub: '戦場ヶ原ひたぎ · 大成功' },
     success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: '白コマ', head: '成立 · 悪くないわ。', sub: '戦場ヶ原ひたぎ · 成功' },
     costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#d91e2a', koma: '黒コマ', head: '代償 · 重石蟹の対価', sub: '戦場ヶ原ひたぎ · 辛勝' },
@@ -3523,6 +3526,7 @@ const FD_MONO_SCRIPTS = Object.freeze({
     throw:    { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: '赤コマ', head: '影より出でよ。', sub: '忍野忍 · 怪異の王' },
     fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#d91e2a', koma: '白コマ', head: '天命、書き換えじゃ。', sub: 'キスショット · 逆転' },
     push:     { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: '赤コマ', head: '血を賭けよ、お前様。', sub: '妖刀心渡 · 一擲' },
+    hidden:   { bg: '#0a0709', fg: '#f2b63d', accent: '#d91e2a', koma: '黒コマ', head: '影の底、覗くでない。', sub: '忍野忍 · 暗骰秘匿' },
     critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: '赤コマ', head: '奇蹟 · かっかっか！', sub: '忍野忍 · 大成功' },
     success:  { bg: '#0c0b10', fg: '#f2b63d', accent: '#d91e2a', koma: '金コマ', head: '成立 · 運が良いのう。', sub: '忍野忍 · 成功' },
     costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f2b63d', koma: '黒コマ', head: '代償 · 少し血が足りん。', sub: '忍野忍 · 辛勝' },
@@ -3534,6 +3538,7 @@ const FD_MONO_SCRIPTS = Object.freeze({
     throw:    { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: '黒コマ', head: 'にゃははっ、いくよ？', sub: 'ブラック羽川 · 障り猫' },
     fate:     { bg: '#f4f1ea', fg: '#120a1f', accent: '#9855f5', koma: '白コマ', head: '知ってることだけ、書き換えるにゃ。', sub: '障り猫 · 逆転' },
     push:     { bg: '#200b2e', fg: '#f8f4ff', accent: '#e02446', koma: '紫コマ', head: 'ご主人様、覚悟はいい？', sub: '銀爪疾斬 · 一擲' },
+    hidden:   { bg: '#0c0916', fg: '#e5d4ff', accent: '#b074ff', koma: '紫コマ', head: '内緒だにゃ、ご主人様。', sub: 'ブラック羽川 · 暗骰潜伏' },
     critical: { bg: '#160b24', fg: '#f8f4ff', accent: '#f2c14e', koma: '紫コマ', head: '奇蹟 · にゃははっ、完璧！', sub: 'ブラック羽川 · 大成功' },
     success:  { bg: '#f4f1ea', fg: '#130b20', accent: '#9855f5', koma: '白コマ', head: '成立 · 知ってることだけ。', sub: 'ブラック羽川 · 成功' },
     costly:   { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: '黒コマ', head: '代償 · ちょっと爪が甘いかにゃ。', sub: 'ブラック羽川 · 辛勝' },
@@ -3545,6 +3550,7 @@ const FD_MONO_SCRIPTS = Object.freeze({
     throw:    { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: '黄コマ', head: 'いきますよ、阿良々木さん！', sub: '八九寺真宵 · 迷い牛' },
     fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: '白コマ', head: '道を変えちゃいますよ！', sub: '迷い牛 · 逆転' },
     push:     { bg: '#d91e2a', fg: '#f5c518', accent: '#0c0b10', koma: '赤コマ', head: 'わざとだ！全力突撃！', sub: '路標迷宮 · 一擲' },
+    hidden:   { bg: '#0b0a0e', fg: '#f5c518', accent: '#8e55d6', koma: '黒コマ', head: 'ひみつですよ、阿良々木さん。', sub: '八九寺真宵 · 暗骰迷霧' },
     critical: { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: '黄コマ', head: '奇蹟 · 迷わず大成功です！', sub: '八九寺真宵 · 大成功' },
     success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: '白コマ', head: '成立 · ちゃんと着きました！', sub: '八九寺真宵 · 成功' },
     costly:   { bg: '#0c0b10', fg: '#f5c518', accent: '#2cb67d', koma: '黒コマ', head: '代償 · ちょっと寄り道しました。', sub: '八九寺真宵 · 辛勝' },
@@ -3554,9 +3560,114 @@ const FD_MONO_SCRIPTS = Object.freeze({
   }
 })
 
+const FD_MONO_PREMONITION_CAPTIONS = Object.freeze({
+  hitagi: {
+    critical: '完璧ね。お任せなさい。',
+    success:  'この程度、造作もないわ。',
+    failure:  '……少し、計算が狂ったかしら。',
+    fumble:   '――覚えときなさい。',
+    hidden:   '秘密よ。覗かないで。'
+  },
+  shinobu: {
+    critical: 'かっかっか！血が沸き立つわい！',
+    success:  'うむ、悪くない甘さじゃな。',
+    failure:  'ちっ……最後の一個が……。',
+    fumble:   '愚か者め、影に呑まれるがよい！',
+    hidden:   '影の奥、見抜けるかのう？'
+  },
+  hanekawa: {
+    critical: 'にゃははっ、月夜が綺麗だにゃ！',
+    success:  'これくらい、知ってる範囲にゃ。',
+    failure:  'ん……雲が邪魔だにゃあ。',
+    fumble:   'ストレスが、爆発しそうだにゃ！！',
+    hidden:   'しーっ、まだ秘密だにゃ。'
+  },
+  mayoi: {
+    critical: '迷いゼロ！全力突撃です！',
+    success:  'えへへ、道は合ってますよ！',
+    failure:  'あれれ……道が逆でしたっけ？',
+    fumble:   'うわああっ！通行止めだらけです！！',
+    hidden:   'しーっ……まだ見ちゃダメですよ？'
+  }
+})
+
+const FD_MONO_PREMONITION_TAGS = Object.freeze({
+  hitagi: {
+    critical: ['完璧の気配', '#f2b63d'],
+    success:  ['平常心', '#9a68e8'],
+    failure:  ['不穏な気配', '#a4a098'],
+    fumble:   ['暴走寸前', '#e02836'],
+    hidden:   ['検閲中', '#a875f5']
+  },
+  shinobu: {
+    critical: ['怪異全開', '#f2b63d'],
+    success:  ['甘味満喫', '#f5cb5c'],
+    failure:  ['空腹不機嫌', '#98a0b0'],
+    fumble:   ['影界暴走', '#e02836'],
+    hidden:   ['影潜伏中', '#d9a441']
+  },
+  hanekawa: {
+    critical: ['銀爪無双', '#e2c6ff'],
+    success:  ['月下散歩', '#b074ff'],
+    failure:  ['曇天倦怠', '#9ca0ae'],
+    fumble:   ['障猫暴走', '#e02836'],
+    hidden:   ['闇夜潜行', '#b074ff']
+  },
+  mayoi: {
+    critical: ['全路開通', '#f5c518'],
+    success:  ['順調到着', '#2cb67d'],
+    failure:  ['迷子警報', '#9ca0ae'],
+    fumble:   ['路障大混乱', '#e02836'],
+    hidden:   ['迷霧秘匿', '#f5c518']
+  }
+})
+
+function fdBuildMonoClipEntry(actor, clipKey) {
+  const isClassic = clipKey === 'classic'
+  return Object.freeze({
+    key: clipKey,
+    video: isClassic ? `${actor}-cutin.webm` : `${actor}-${clipKey}.webm`,
+    image: isClassic ? `${actor}-keyframe.jpg` : `${actor}-${clipKey}.jpg`,
+    duration: 6.583
+  })
+}
+
+const FD_MONO_CLIP_CATALOG = Object.freeze(
+  FD_MONO_ALL_ACTORS.reduce((acc, actor) => {
+    acc[actor] = Object.freeze({
+      critical: Object.freeze([fdBuildMonoClipEntry(actor, 'critical'), fdBuildMonoClipEntry(actor, 'classic')]),
+      success:  Object.freeze([fdBuildMonoClipEntry(actor, 'success')]),
+      failure:  Object.freeze([fdBuildMonoClipEntry(actor, 'failure')]),
+      fumble:   Object.freeze([fdBuildMonoClipEntry(actor, 'fumble')]),
+      hidden:   Object.freeze([fdBuildMonoClipEntry(actor, 'hidden')])
+    })
+    return acc
+  }, Object.create(null))
+)
+
+/** 将掷骰模式与判定结果档位映射到五档动画槽位。 */
+function fdResolveMonogatariSlot(mode, tier) {
+  if (mode === 'hidden') return 'hidden'
+  if (tier === 'critical') return 'critical'
+  if (tier === 'fumble') return 'fumble'
+  if (tier === 'failure') return 'failure'
+  return 'success'
+}
+
+/** 根据角色与槽位选择具体视频条目（大成功在最新版与原版经典间随机发送）。 */
+function fdPickMonogatariClip(actor, slot, randFn) {
+  const safeActor = FD_MONO_CLIP_CATALOG[actor] ? actor : 'hitagi'
+  const catalog = FD_MONO_CLIP_CATALOG[safeActor]
+  const pool = catalog[slot] || catalog.success
+  if (pool.length <= 1) return pool[0]
+  const r = typeof randFn === 'function' ? randFn() : Math.random()
+  const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(r * pool.length)))
+  return pool[idx]
+}
+
 const FD_MONO_IMPACT_KANJI = Object.freeze(['落', '響', '撞', '反', '砕', '刻'])
 
-/* 全局共享外置按需加载与 Cache Storage 持久化缓存（跨舞台复用，每角色仅拉取一次） */
+/* 全局共享外置按需加载与 Cache Storage 持久化缓存（跨舞台复用，每条 clip 仅拉取一次） */
 const FD_MONO_PREFS = {
   actor: 'auto',
   introMode: 'full',
@@ -3627,68 +3738,133 @@ const FD_MONO_MEDIA_POOL = (() => {
     return null
   }
 
-  function ensureActorImage(actor) {
-    if (typeof Image === 'undefined' || !FD_MONO_ALL_ACTORS.includes(actor)) return null
-    if (images[actor]) return images[actor]
-    const key = `img:${actor}`
-    if (!inflight[key]) {
-      inflight[key] = fetchWithCache(`${actor}-keyframe.jpg`, 'image/jpeg').then(blobUrl => {
+  function resolveClip(actor, clipOrKey) {
+    if (!FD_MONO_ALL_ACTORS.includes(actor)) return null
+    if (clipOrKey && typeof clipOrKey === 'object' && clipOrKey.video) return clipOrKey
+    if (typeof clipOrKey === 'string') {
+      const cat = FD_MONO_CLIP_CATALOG[actor]
+      for (const list of Object.values(cat)) {
+        const found = list.find(item => item.key === clipOrKey)
+        if (found) return found
+      }
+    }
+    return FD_MONO_CLIP_CATALOG[actor].critical[1]
+  }
+
+  function ensureClipImage(actor, clipOrKey) {
+    if (typeof Image === 'undefined') return null
+    const clip = resolveClip(actor, clipOrKey)
+    if (!clip) return null
+    const k = `${actor}:${clip.key}`
+    if (images[k]) return images[k]
+    const ik = `img:${k}`
+    if (!inflight[ik]) {
+      inflight[ik] = fetchWithCache(clip.image, 'image/jpeg').then(blobUrl => {
         if (!blobUrl) return null
         const img = new Image()
         img.src = blobUrl
-        images[actor] = img
+        images[k] = img
         return img
-      }).finally(() => { delete inflight[key] })
+      }).finally(() => { delete inflight[ik] })
     }
     return null
   }
 
-  function ensureActorVideo(actor) {
-    if (typeof document === 'undefined' || !FD_MONO_ALL_ACTORS.includes(actor)) return null
-    if (videos[actor]) return videos[actor]
-    const key = `vid:${actor}`
-    if (!inflight[key]) {
-      inflight[key] = fetchWithCache(`${actor}-cutin.webm`, 'video/webm').then(blobUrl => {
+  function ensureClipVideo(actor, clipOrKey) {
+    if (typeof document === 'undefined') return null
+    const clip = resolveClip(actor, clipOrKey)
+    if (!clip) return null
+    const k = `${actor}:${clip.key}`
+    if (videos[k]) return videos[k]
+    const vk = `vid:${k}`
+    if (!inflight[vk]) {
+      inflight[vk] = fetchWithCache(clip.video, 'video/webm').then(blobUrl => {
         if (!blobUrl) return null
         const vid = document.createElement('video')
         vid.muted = true
         vid.playsInline = true
         vid.preload = 'auto'
-        vid.loop = true
+        vid.loop = false
+        vid.crossOrigin = 'anonymous'
         vid.src = blobUrl
         try { vid.load() } catch {}
-        videos[actor] = vid
+        videos[k] = vid
         return vid
-      }).finally(() => { delete inflight[key] })
+      }).finally(() => { delete inflight[vk] })
     }
     return null
   }
 
-  function warmActor(actorMode) {
+  function getImage(actor, clipOrKey) {
+    const clip = resolveClip(actor, clipOrKey)
+    if (!clip) return null
+    const exact = images[`${actor}:${clip.key}`]
+    if (exact && exact.complete && exact.naturalWidth > 0) return exact
+    for (const [k, img] of Object.entries(images)) {
+      if (k.startsWith(`${actor}:`) && img && img.complete && img.naturalWidth > 0) return img
+    }
+    return exact || null
+  }
+
+  function getVideo(actor, clipOrKey) {
+    const clip = resolveClip(actor, clipOrKey)
+    if (!clip) return null
+    const exact = videos[`${actor}:${clip.key}`]
+    if (exact && exact.readyState >= 2) return exact
+    for (const [k, vid] of Object.entries(videos)) {
+      if (k.startsWith(`${actor}:`) && vid && vid.readyState >= 2) return vid
+    }
+    return exact || null
+  }
+
+  function warmClips(actorClips) {
+    if (!actorClips || typeof actorClips !== 'object') return
+    for (const [actor, clip] of Object.entries(actorClips)) {
+      if (!FD_MONO_ALL_ACTORS.includes(actor) || !clip) continue
+      ensureClipImage(actor, clip)
+      // 顺手预热一份通用封面兜底图（仅几十 KB）
+      ensureClipImage(actor, 'classic')
+      if (FD_MONO_PREFS.introMode !== 'fast') {
+        ensureClipVideo(actor, clip)
+      }
+    }
+  }
+
+  function warmActor(actorMode, slot) {
     const targets = actorMode === 'dual'
       ? ['hitagi', 'shinobu']
       : (actorMode === 'dual2'
         ? ['hanekawa', 'mayoi']
         : (FD_MONO_ALL_ACTORS.includes(actorMode) ? [actorMode] : FD_MONO_ALL_ACTORS))
+    const map = Object.create(null)
     for (const a of targets) {
-      ensureActorImage(a)
-      if (FD_MONO_PREFS.introMode !== 'fast') ensureActorVideo(a)
+      map[a] = fdPickMonogatariClip(a, slot || 'success')
+    }
+    warmClips(map)
+  }
+
+  function pauseAll() {
+    for (const vid of Object.values(videos)) {
+      if (vid) try { vid.pause() } catch {}
     }
   }
 
   function resetForBaseChange() {
-    for (const a of FD_MONO_ALL_ACTORS) {
-      delete images[a]
-      delete videos[a]
+    for (const k of Object.keys(images)) delete images[k]
+    for (const k of Object.keys(videos)) {
+      try { videos[k].pause() } catch {}
+      delete videos[k]
     }
   }
 
   return {
-    getImage: a => images[a] || null,
-    getVideo: a => videos[a] || null,
-    ensureActorImage,
-    ensureActorVideo,
+    getImage,
+    getVideo,
+    ensureClipImage,
+    ensureClipVideo,
+    warmClips,
     warmActor,
+    pauseAll,
     resetForBaseChange
   }
 })()
@@ -3705,8 +3881,10 @@ class FdMonogatariDirector {
     this.activeKoma = null
     this.introHolding = false
     this.cutInAge = 99
-    this.cutInDur = 6.0
+    this.cutInDur = 6.583
     this.cutInActor = 'hitagi'
+    this.cutInSlot = 'success'
+    this.cutInClips = Object.create(null)
     this.cutInCaption = ''
     this.slashAge = 99
     this.slashKind = 'kokorowatari'
@@ -3733,13 +3911,19 @@ class FdMonogatariDirector {
     return table[key] || table.success
   }
 
+  _targetsForActorMode(actorMode) {
+    if (actorMode === 'dual') return ['hitagi', 'shinobu']
+    if (actorMode === 'dual2') return ['hanekawa', 'mayoi']
+    return [FD_MONO_ALL_ACTORS.includes(actorMode) ? actorMode : 'hitagi']
+  }
+
   _restartActorVideos(actorMode) {
-    const targets = actorMode === 'dual'
-      ? ['hitagi', 'shinobu']
-      : (actorMode === 'dual2' ? ['hanekawa', 'mayoi'] : [actorMode])
+    FD_MONO_MEDIA_POOL.pauseAll()
+    const targets = this._targetsForActorMode(actorMode)
     for (const a of targets) {
-      FD_MONO_MEDIA_POOL.ensureActorImage(a)
-      const vid = FD_MONO_MEDIA_POOL.ensureActorVideo(a) || FD_MONO_MEDIA_POOL.getVideo(a)
+      const clip = this.cutInClips[a] || fdPickMonogatariClip(a, this.cutInSlot)
+      FD_MONO_MEDIA_POOL.ensureClipImage(a, clip)
+      const vid = FD_MONO_MEDIA_POOL.ensureClipVideo(a, clip) || FD_MONO_MEDIA_POOL.getVideo(a, clip)
       if (!vid) continue
       try {
         vid.currentTime = 0
@@ -3752,6 +3936,15 @@ class FdMonogatariDirector {
   onThrow({ mode, tier, silentStatic, compactMode }) {
     this.episodeNo = (this.episodeNo % 99) + 1
     this.actor = this._pickActor(mode, tier)
+    const slot = fdResolveMonogatariSlot(mode, tier)
+    this.cutInSlot = slot
+    this.cutInClips = Object.create(null)
+
+    const targets = this._targetsForActorMode(this.actor)
+    for (const a of targets) {
+      this.cutInClips[a] = fdPickMonogatariClip(a, slot)
+    }
+
     this.impactPops.length = 0
     this.komaQueue.length = 0
     this.activeKoma = null
@@ -3763,25 +3956,35 @@ class FdMonogatariDirector {
     this.fxFlash = 0
     this.fxMono = 0
 
-    // 触发按需外置资源预热（不阻塞投骰）
-    FD_MONO_MEDIA_POOL.warmActor(this.actor)
-    if (silentStatic) return
+    // 按需仅预热当前出场角色对应档位 clip（未选皮肤 0 KB 开销）
+    FD_MONO_MEDIA_POOL.warmClips(this.cutInClips)
+    if (silentStatic) {
+      FD_MONO_MEDIA_POOL.pauseAll()
+      return
+    }
 
-    const openKey = mode === 'fate' ? 'fate' : (mode === 'push' ? 'push' : 'throw')
-    const leadActor = this.actor === 'dual' ? 'hitagi' : (this.actor === 'dual2' ? 'hanekawa' : this.actor)
+    const openKey = mode === 'hidden'
+      ? 'hidden'
+      : (mode === 'fate' ? 'fate' : (mode === 'push' ? 'push' : 'throw'))
+    const leadActor = targets[0]
+    const leadClip = this.cutInClips[leadActor]
     const card = this._scriptFor(leadActor, openKey)
-    this._enqueueKoma({ ...card, duration: 0.40, ep: this.episodeNo })
+    this._enqueueKoma({ ...card, duration: 0.42, ep: this.episodeNo })
     this.fxFlash = 0.42
 
-    // 完整模式且非迷你胶囊时：前置播放主角四镜头高燃动画（绝不提前剧透结果，点击舞台可跳过）
+    // 完整模式且非迷你胶囊时：前置播放主角四镜头高燃动画（点击舞台可跳过）
     if (!compactMode && FD_MONO_PREFS.introMode !== 'fast') {
       this.introHolding = true
       this.cutInActor = this.actor
       this.cutInAge = 0
-      const primaryVid = FD_MONO_MEDIA_POOL.getVideo(leadActor)
-      const hasVid = Boolean(primaryVid && primaryVid.readyState >= 2 && Number.isFinite(primaryVid.duration) && primaryVid.duration > 2.0)
-      this.cutInDur = hasVid ? Math.min(6.5, primaryVid.duration) : 2.2
-      this.cutInCaption = card.head
+      const primaryVid = FD_MONO_MEDIA_POOL.getVideo(leadActor, leadClip)
+      const hasReadyVid = Boolean(primaryVid && primaryVid.readyState >= 2)
+      const knownDur = (leadClip && leadClip.duration) || 6.583
+      this.cutInDur = hasReadyVid ? Math.min(6.6, knownDur) : 3.0
+      const capMap = FD_MONO_PREMONITION_CAPTIONS[leadActor]
+      this.cutInCaption = (mode === 'fate' || mode === 'push')
+        ? card.head
+        : ((capMap && capMap[slot]) || card.head)
       this._restartActorVideos(this.actor)
     }
   }
@@ -3800,6 +4003,7 @@ class FdMonogatariDirector {
     this.activeKoma = null
     this.cutInAge = this.cutInDur + 1
     this.fxFlash = 0.48
+    FD_MONO_MEDIA_POOL.pauseAll()
     return true
   }
 
@@ -3831,6 +4035,7 @@ class FdMonogatariDirector {
     this.cutInAge = this.cutInDur + 1
     this.komaQueue.length = 0
     this.activeKoma = null
+    FD_MONO_MEDIA_POOL.pauseAll()
 
     if (tier === 'fumble') {
       this._enqueueKoma({ ...this._scriptFor(activeActor, 'fumble1'), duration: 0.34, ep: this.episodeNo })
@@ -3882,6 +4087,23 @@ class FdMonogatariDirector {
       if (this.slashAge < 10) this.slashAge += dt
       if (this.stapleAge < 10) this.stapleAge += dt
       if (this.revealRipAge < 10) this.revealRipAge += dt
+
+      // 若首轮异步拉取的外置视频刚刚就绪，无缝接管起播并释放完整 6.58s 窗口
+      if (this.introHolding && this.cutInAge < this.cutInDur && this.cutInDur < 5.0) {
+        const leadActor = this._targetsForActorMode(this.cutInActor)[0]
+        const clip = this.cutInClips[leadActor]
+        const vid = FD_MONO_MEDIA_POOL.getVideo(leadActor, clip)
+        if (vid && vid.readyState >= 2) {
+          this.cutInDur = Math.min(6.6, (clip && clip.duration) || 6.583)
+          if (vid.paused) {
+            try {
+              vid.currentTime = 0
+              const p = vid.play()
+              if (p && typeof p.catch === 'function') p.catch(() => {})
+            } catch {}
+          }
+        }
+      }
     }
 
     for (let i = this.impactPops.length - 1; i >= 0; i--) {
@@ -3921,7 +4143,7 @@ class FdMonogatariDirector {
   renderOverlay(ctx, state) {
     const {
       W, H, clock, charging, chargeTime, chargeMode,
-      settled, settleTime, tier, mode, total, dice,
+      settled, settleTime, tier, total, dice,
       hiddenMask, compactMode, fateSlowAmount, projectToUV
     } = state
 
@@ -3970,16 +4192,17 @@ class FdMonogatariDirector {
       this._drawCharacterCutIn(ctx, W, H, clock)
       if (this.introHolding) {
         ctx.save()
-        ctx.fillStyle = 'rgba(11, 10, 14, 0.72)'
-        ctx.fillRect(W - 148, H - 40, 132, 24)
+        const skipY = H > 340 ? H - 64 : H - 38
+        ctx.fillStyle = 'rgba(11, 10, 14, 0.78)'
+        ctx.fillRect(W - 148, skipY, 132, 24)
         ctx.strokeStyle = 'rgba(244, 241, 234, 0.42)'
         ctx.lineWidth = 1
-        ctx.strokeRect(W - 148, H - 40, 132, 24)
+        ctx.strokeRect(W - 148, skipY, 132, 24)
         ctx.fillStyle = '#f4f1ea'
         ctx.font = `600 11px ${FD_MONO_CODE}`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        ctx.fillText('CLICK TO SKIP ▸', W - 82, H - 28)
+        ctx.fillText('CLICK TO SKIP ▸', W - 82, skipY + 12)
         ctx.restore()
       }
     }
@@ -4067,6 +4290,7 @@ class FdMonogatariDirector {
     const meta = FD_MONO_ACTOR_META[actor] || FD_MONO_ACTOR_META.hitagi
     const alignLeft = meta.alignLeft
     const slideOffset = (1 - enter) * (alignLeft ? 100 : -100) + (1 - exit) * (alignLeft ? -60 : 60)
+    const clip = this.cutInClips[actor] || fdPickMonogatariClip(actor, this.cutInSlot)
 
     ctx.save()
     ctx.translate(W * 0.5 + slideOffset, cy)
@@ -4077,8 +4301,8 @@ class FdMonogatariDirector {
     ctx.fillRect(-bw * 0.5, top, bw, bandH)
     ctx.beginPath(); ctx.rect(-bw * 0.5, top, bw, bandH); ctx.clip()
 
-    const vid = FD_MONO_MEDIA_POOL.getVideo(actor)
-    const img = FD_MONO_MEDIA_POOL.getImage(actor)
+    const vid = FD_MONO_MEDIA_POOL.getVideo(actor, clip)
+    const img = FD_MONO_MEDIA_POOL.getImage(actor, clip)
     let drewMedia = false
 
     const drawProportional = (src, natW, natH) => {
@@ -4088,15 +4312,15 @@ class FdMonogatariDirector {
       ctx.drawImage(src, -dw * 0.5, -dh * 0.5, dw, dh)
       const grad = ctx.createLinearGradient(-W * 0.5, 0, W * 0.5, 0)
       if (alignLeft) {
-        grad.addColorStop(0, 'rgba(10, 4, 8, 0.80)')
-        grad.addColorStop(0.32, 'rgba(10, 4, 8, 0.16)')
+        grad.addColorStop(0, 'rgba(10, 4, 8, 0.64)')
+        grad.addColorStop(0.30, 'rgba(10, 4, 8, 0.14)')
         grad.addColorStop(0.62, 'rgba(10, 4, 8, 0.0)')
-        grad.addColorStop(1, 'rgba(10, 4, 8, 0.12)')
+        grad.addColorStop(1, 'rgba(10, 4, 8, 0.08)')
       } else {
-        grad.addColorStop(0, 'rgba(10, 6, 18, 0.12)')
+        grad.addColorStop(0, 'rgba(10, 6, 18, 0.08)')
         grad.addColorStop(0.38, 'rgba(10, 6, 18, 0.0)')
-        grad.addColorStop(0.68, 'rgba(10, 6, 18, 0.16)')
-        grad.addColorStop(1, 'rgba(10, 6, 18, 0.80)')
+        grad.addColorStop(0.70, 'rgba(10, 6, 18, 0.14)')
+        grad.addColorStop(1, 'rgba(10, 6, 18, 0.64)')
       }
       ctx.fillStyle = grad
       ctx.fillRect(-bw * 0.5, top, bw, bandH)
@@ -4120,16 +4344,23 @@ class FdMonogatariDirector {
       ctx.globalAlpha = 1
     }
 
+    this._drawCutInAmbientBadge(ctx, W, top, bandH, actor, this.cutInSlot, clock, enter)
+
+    const clipKeyLabel = String(clip ? clip.key : this.cutInSlot).toUpperCase()
     ctx.textAlign = alignLeft ? 'left' : 'right'
     ctx.textBaseline = 'middle'
     const tx = alignLeft ? -W * 0.43 : W * 0.43
     ctx.fillStyle = meta.label
     ctx.font = `700 11px ${FD_MONO_CODE}`
     ctx.shadowColor = 'rgba(0,0,0,0.92)'; ctx.shadowBlur = 10
-    ctx.fillText(meta.title, tx, -bandH * 0.14)
+    ctx.fillText(`${meta.title} · CLIP // ${meta.code}-${clipKeyLabel}`, tx, -bandH * 0.14)
     ctx.fillStyle = '#fbf8f2'
     ctx.font = `900 ${Math.round(Math.min(34, bandH * 0.145))}px ${FD_MONO_SERIF}`
-    ctx.fillText(this.cutInCaption || '確定。', tx, bandH * 0.08)
+    const capMap = FD_MONO_PREMONITION_CAPTIONS[actor]
+    const lineText = (this.cutInActor === 'dual' || this.cutInActor === 'dual2') && capMap
+      ? (capMap[this.cutInSlot] || this.cutInCaption || '確定。')
+      : (this.cutInCaption || '確定。')
+    ctx.fillText(lineText, tx, bandH * 0.08)
     ctx.fillStyle = meta.border
     ctx.fillRect(alignLeft ? tx : tx - 130, bandH * 0.22, 130, 2.5)
     ctx.shadowBlur = 0
@@ -4142,6 +4373,44 @@ class FdMonogatariDirector {
     ctx.fillRect(-bw * 0.5, top, bw, 3)
     ctx.fillRect(-bw * 0.5, top + bandH - 3, bw, 3)
     ctx.restore()
+  }
+
+  _drawCutInAmbientBadge(ctx, W, top, bandH, actor, slot, clock, enter) {
+    const tagMap = FD_MONO_PREMONITION_TAGS[actor] || FD_MONO_PREMONITION_TAGS.hitagi
+    const [tagText, tagColor] = tagMap[slot] || tagMap.success
+    const tagP = fdMonoClamp01((this.cutInAge - 0.35) / 0.35)
+    if (tagP > 0.01) {
+      ctx.save()
+      ctx.globalAlpha = enter * tagP * 0.94
+      ctx.translate(-W * 0.43, top + bandH - 20)
+      ctx.font = `800 11px ${FD_MONO_SERIF}`
+      const tw = ctx.measureText(tagText).width + 18
+      ctx.fillStyle = 'rgba(8, 7, 11, 0.78)'
+      ctx.fillRect(0, -11, tw, 22)
+      ctx.strokeStyle = tagColor
+      ctx.lineWidth = 1.2
+      ctx.strokeRect(0, -11, tw, 22)
+      ctx.fillStyle = tagColor
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText(tagText, 9, 1)
+      ctx.restore()
+    }
+    if (slot === 'hidden') {
+      const pulse = 0.65 + 0.35 * Math.sin(clock * 2.0)
+      ctx.save()
+      ctx.globalAlpha = enter * 0.90
+      ctx.translate(W * 0.43 - 44, top + 24)
+      ctx.fillStyle = 'rgba(12, 9, 20, 0.84)'
+      ctx.fillRect(-44, -12, 88, 24)
+      ctx.strokeStyle = `rgba(176, 116, 255, ${pulse})`
+      ctx.lineWidth = 1.5
+      ctx.strokeRect(-44, -12, 88, 24)
+      ctx.fillStyle = '#e2c6ff'
+      ctx.font = `800 11.5px ${FD_MONO_SERIF}`
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText('作業中', 0, 1)
+      ctx.restore()
+    }
   }
 
   _drawImpactPops(ctx, W, H, projectToUV) {
@@ -16692,7 +16961,7 @@ function SettingsTab(props) {
         ? h(Fragment, null,
           h(FdField, {
             label: '物语演出角色',
-            help: '选择「物语怪异」皮肤前置四镜头动画的出场主角：默认自动四主角轮换（战场原黑仪 / 忍野忍 / 黑羽川 / 八九寺真宵），也可指定单人或双人同框对峙。'
+            help: '选择「物语怪异」皮肤前置四镜头动画的出场主角：四位主角（战场原黑仪 / 忍野忍 / 黑羽川 / 八九寺真宵）各自配备大成功、成功、失败、大失败、暗骰 5 档专属实拍动画，大成功将在新版与经典首版间随机演出；也可指定单人或双人同框。'
           },
           h(FdSelect, {
             value: settings.monogatariActor || 'auto',
@@ -16701,7 +16970,7 @@ function SettingsTab(props) {
           })),
           h(FdField, {
             label: '物语演出节奏',
-            help: '完整剧场：每次投骰先播放约 6 秒主角四镜头高燃动画再落地揭晓点数（点击舞台可随时跳过）；快节奏切卡：仅保留全屏字卡、撞击拟声字与建筑标尺。'
+            help: '完整剧场：每次投骰先播放约 6.5 秒主角对应档位专属四镜头高燃动画再落地揭晓点数（大成功将在新版与经典版间随机发送，点击舞台可随时跳过）；快节奏切卡：仅保留全屏字卡、撞击拟声字与建筑标尺。'
           },
           h(FdSelect, {
             value: settings.monogatariIntroMode || 'full',
@@ -17113,7 +17382,7 @@ exports.name = FD_PLUGIN_ID
 exports.inject = ['tavernUi']
 exports.apply = apply
 exports.WorkbenchPanel = WorkbenchPanel
-exports.__test = { fdMountPreSendGate, fdProbePreSendGate, fdSchedulePreSendGateProbes, fdRenderPreSendGate, fdClearPreSendGate, fdGateSecondsLeft, fdGateDiceText, fdSyncPreSendGateLayout, fdIsPreSendGateHoldingOverlay, fdReadTurnBatched, fdInvalidateTurnCache, fdNoteRuntimeFlags, fdIsEnabledForGame, fdMayNeedPreSendGate, fdLoadWorkbench, fdPersistSettings, DieGlyph, formatRollSummary, LiveRollBanner, ComposerLiveDock, ComposerDicePopover, fdResolveFloorToneAndLabel, fdComputePopoverStyle, TurnRollCapsule, FdRerollActionBox, StoryFloorDiceItem, fdExtractFloorTurn, fdMountImperativeFloorHeaders, fdNoteActiveGameId, fdGetActiveGameId, WorkbenchPanel, ChecksTab, DecisionModelGuideBanner, FdHelp, SettingsTab, FD3D, Fd3DDiceStage, useFdHoldCharge, fdAttachHoldChargeToDomBtn, fdPlayFloorRollAnim, fdDisposeFloorRollOverlay, fdFloorRollAnimKey, fdGetPrimaryFloorRollOverlay }
+exports.__test = { fdMountPreSendGate, fdProbePreSendGate, fdSchedulePreSendGateProbes, fdRenderPreSendGate, fdClearPreSendGate, fdGateSecondsLeft, fdGateDiceText, fdSyncPreSendGateLayout, fdIsPreSendGateHoldingOverlay, fdReadTurnBatched, fdInvalidateTurnCache, fdNoteRuntimeFlags, fdIsEnabledForGame, fdMayNeedPreSendGate, fdLoadWorkbench, fdPersistSettings, DieGlyph, formatRollSummary, LiveRollBanner, ComposerLiveDock, ComposerDicePopover, fdResolveFloorToneAndLabel, fdComputePopoverStyle, TurnRollCapsule, FdRerollActionBox, StoryFloorDiceItem, fdExtractFloorTurn, fdMountImperativeFloorHeaders, fdNoteActiveGameId, fdGetActiveGameId, WorkbenchPanel, ChecksTab, DecisionModelGuideBanner, FdHelp, SettingsTab, FD3D, Fd3DDiceStage, useFdHoldCharge, fdAttachHoldChargeToDomBtn, fdPlayFloorRollAnim, fdDisposeFloorRollOverlay, fdFloorRollAnimKey, fdGetPrimaryFloorRollOverlay, fdResolveMonogatariSlot, fdPickMonogatariClip, FD_MONO_SCRIPTS, FD_MONO_CLIP_CATALOG, FD_MONO_CACHE_NAME }
     return module.exports
   }
 })

@@ -6,7 +6,7 @@
 // @include source-beat.cjs
 // @include stage-runtime.cjs
 // @include stage-page-index.cjs
-// @include-protocol stage-skin.cjs
+// @include-protocol stage-skin-read.cjs
 
 // Temporary read delegates for controls that have not yet moved into the plugin.
 function useStageSelector(...args) { return stageViews.runtimeUi.useSelector(...args); }

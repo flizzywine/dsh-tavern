@@ -38,6 +38,11 @@ export function installWorldbookHost(ctx, {
   const bindingFor = (agent, read = readChat) => resolveWorldbookSkillChat(agent, { background: getBackground(), readChat: read })
   const files = createWorldbookFiles({
     directory,
+    collection: {},
+    report: ({ removed, kept, skipped }) => {
+      if (removed.length || skipped.length) logger.info(`dsh-tavern: 世界书资料目录回收：删除 ${removed.length} 个，保留 ${kept} 个` + (skipped.length ? `，占用中留到下次 ${skipped.length} 个（${skipped.map(item => item.name + ' ' + item.code).join('；')}）` : ''))
+    },
+    warn: error => logger.warn('dsh-tavern: 世界书资料目录回收:', String(error?.message ?? error ?? '')),
     resourcesAvailable(scope) {
       const tools = ctx.get('tools')
       return Boolean(tools?.get(QUERY_LOREBOOK_TOOL, scope)) || nativeWorldbookReadAvailable(tools, scope)
@@ -56,6 +61,8 @@ export function installWorldbookHost(ctx, {
     }
   })
 
+  files.collectSoon()
+  ctx.effect(() => () => files.stop())
   const tools = ctx.get('tools')
   if (tools !== undefined) registerWorldbookFileTools(tools, files)
   installWorldbookSkillRead(ctx, files, {
