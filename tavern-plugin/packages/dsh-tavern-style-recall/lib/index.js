@@ -21,6 +21,10 @@ function cardSource(data, cardId) {
   return source === null || typeof source === 'string' ? source : ''
 }
 
+function presentCards(cards, data) {
+  return cards.map(({ id, name, fileName }) => ({ id, name, fileName, source: cardSource(data, id) }))
+}
+
 export function apply(ctx) {
   if (ctx.tavern.capabilities?.scriptLibrary !== 1) return
   const lifetime = new AbortController()
@@ -30,8 +34,8 @@ export function apply(ctx) {
   const readData = () => ctx.tavern.readPluginData()
   const gameCardId = gameId => gameId ? ctx.tavern.getGameCardId({ gameId }) : null
   ctx.tavern.handle(name + '/settings', async () => {
-    const [sources, data] = await Promise.all([ctx.tavern.listScriptSources(), writes.then(readData)])
-    return { sources, settings: styleSettings(data?.settings) }
+    const [sources, cards, data] = await Promise.all([ctx.tavern.listScriptSources(), ctx.tavern.listCards(), writes.then(readData)])
+    return { sources, cards: presentCards(cards, data), settings: styleSettings(data?.settings) }
   })
   ctx.tavern.handle(name + '/card-source', async ({ cardId }) => {
     if (typeof cardId !== 'string' || !cardId) throw new TypeError('请选择人物卡')
@@ -76,6 +80,23 @@ export function apply(ctx) {
     else cardSources[cardId] = source
     await ctx.tavern.savePluginData({ data: { ...data, cardSources } })
     return { cardId, source }
+  }))
+
+  ctx.tavern.handle(name + '/save-book-cards', ({ source, add, remove }) => enqueueSave(async data => {
+    if (typeof source !== 'string' || !source || !Array.isArray(add) || !Array.isArray(remove) ||
+        [...add, ...remove].some(id => typeof id !== 'string' || !id)) throw new TypeError('请选择小说和人物卡')
+    const cards = await ctx.tavern.listCards()
+    const cardIds = new Set(cards.map(card => card.id))
+    if (add.some(id => !cardIds.has(id))) throw new Error('人物卡库里已找不到部分所选人物卡')
+    if (add.length) await requireSource(source)
+
+    const cardSources = { ...data?.cardSources }
+    // A stale editor cannot remove a card another editor has moved to a different book or turned off.
+    for (const id of remove) if (cardSources[id] === source) delete cardSources[id]
+    for (const id of add) cardSources[id] = source
+    const next = { ...data, cardSources }
+    await ctx.tavern.savePluginData({ data: next })
+    return { cards: presentCards(cards, next) }
   }))
 
   ctx.tavern.turnSection({ name: 'style-reference', writingReference: true, async text({ gameId, turn, storyTurn = turn, input, signal }) {

@@ -22,7 +22,7 @@ test('本局设置不展示或请求正文生成配置', async t => {
   assert.equal(calls.some(call => call.method === 'getBodyGenerationSettings'), false)
 })
 
-test('STcontext 和文风参考从右侧插件管理打开，文风参考只选小说原文', async t => {
+test('STcontext 和文风参考从右侧插件管理打开，可设置全局小说和批量绑定人物卡', async t => {
   const { page } = await openTavernSettings(t, { respond(method) {
     if (method === 'getTavernSettings') return {
       settings: { storyGenerationMode: 'plugin-tool-call', storyGenerationProvider: 'dsh-tavern-STcontext:st-context',
@@ -39,25 +39,37 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
   const clients = await Promise.all(pluginNames.map(async packageName => {
     const [installed] = installBundledTavernPlugins({ sourceRoot, dataRoot, packageName, logger: {} })
     assert.equal(installed.action, 'installed', installed.reason)
+    if (packageName === 'dsh-tavern-style-recall') await page.addStyleTag({ path: path.join(installed.target, 'assets/style.css') })
     return readFile(path.join(installed.target, 'client.js'), 'utf8')
   }))
   let defaults = { mode: 'plugin-direct', hostRegex: false }
   const sources = [{ path: 'materials/夜雨.txt', title: '夜雨' }, { path: 'materials/旧城.txt', title: '旧城' }]
-  let style = { enabled: true, source: sources[0].path }
+  let style = { enabled: false, source: '' }
+  let cards = [
+    { id: 'cards/a.json', name: '甲', fileName: 'a.json', source: '' },
+    { id: 'cards/b.json', name: '乙', fileName: 'b.json', source: null },
+  ]
   const styleWrites = []
+  const bookWrites = []
   const finishDisable = Promise.withResolvers()
   await page.exposeFunction('callPluginHost', async (name, patch) => {
     if (name === 'dsh-tavern-stcontext/body-generation-defaults') return defaults = { ...defaults, ...patch }
     if (name === 'dsh-tavern-stcontext/config') return { presets: [], settings: {}, hostReady: true }
     if (name === 'dsh-tavern-stcontext/models') return { groups: [] }
     if (name === 'dsh-tavern-style-recall/settings') return {
-      settings: style, sources
+      settings: style, sources, cards
     }
     if (name === 'dsh-tavern-style-recall/save') {
       styleWrites.push(patch)
-      if (styleWrites.length === 1) throw new Error('保存开关失败')
-      if (patch.enabled === false) await finishDisable.promise
+      if (styleWrites.length === 2) throw new Error('保存开关失败')
+      if (styleWrites.length === 3) await finishDisable.promise
       return style = { ...style, ...patch }
+    }
+    if (name === 'dsh-tavern-style-recall/save-book-cards') {
+      bookWrites.push(patch)
+      cards = cards.map(card => patch.add.includes(card.id) ? { ...card, source: patch.source }
+        : patch.remove.includes(card.id) && card.source === patch.source ? { ...card, source: '' } : card)
+      return { cards }
     }
     throw new Error('Unexpected plugin request: ' + name)
   })
@@ -88,8 +100,8 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
         assetUrl: () => 'data:text/css,',
         callHost: window.callPluginHost,
         components: { Icon: () => null, Spinner: () => null, EmptyState: () => null,
-          SearchBox: ({ label, value, onChange }) => h('input', { 'aria-label': label, value,
-            onChange: event => onChange(event.target.value) }),
+          SearchBox: ({ label, value, onChange, className, disabled }) => h('label', { className },
+            h('input', { 'aria-label': label, type: 'search', value, disabled, onChange: event => onChange(event.target.value) })),
           Switch: ({ id, label, checked, disabled, onChange }) => h('input', { id, type: 'checkbox', role: 'switch',
             'aria-label': label, checked, disabled, onChange: event => onChange(event.target.checked) }) },
         registerComposerAction() {},
@@ -113,12 +125,19 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
   const stylePage = page.getByRole('button', { name: '文风参考', exact: true })
   await stylePage.click()
   await page.getByRole('heading', { name: '文风参考', exact: true }).waitFor()
-  const books = page.getByRole('radiogroup', { name: '参考小说' })
-  assert.equal(await books.getByRole('radio', { name: '夜雨' }).isChecked(), true)
-  await books.getByRole('radio', { name: '旧城' }).check()
-  assert.equal(await page.getByText(/自行联想|文风偏好|联想方式/).count(), 0)
+  const global = page.getByRole('region', { name: '全局默认', exact: true })
+  const bindings = page.getByRole('region', { name: '人物卡绑定', exact: true })
+  await global.getByText('未绑定全局小说').waitFor()
+  await bindings.getByText('还没有专属绑定').waitFor()
+  assert.equal(await global.getByRole('switch').count(), 0)
+  assert.equal(await page.getByRole('searchbox', { name: '搜索小说' }).count(), 0)
+  await global.getByRole('button', { name: '选择小说' }).click()
+  await global.getByRole('searchbox', { name: '搜索小说' }).fill('夜')
+  assert.equal(await global.getByRole('button', { name: '旧城', exact: true }).count(), 0)
+  await global.getByRole('button', { name: '夜雨', exact: true }).click()
   const toggle = page.getByRole('switch', { name: '启用全局默认' })
-  assert.equal(await toggle.isChecked(), true)
+  await page.getByRole('switch', { name: '启用全局默认', checked: true }).waitFor()
+  assert.deepEqual(styleWrites[0], { enabled: true, source: sources[0].path })
   await toggle.click()
   await page.getByRole('alert').filter({ hasText: '保存开关失败' }).waitFor()
   assert.equal(await toggle.isChecked(), true)
@@ -128,14 +147,37 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
   assert.equal(await toggle.isChecked(), true, '保存成功前仍显示已生效的设置')
   finishDisable.resolve()
   await page.getByRole('switch', { name: '启用全局默认', checked: false }).waitFor()
-  assert.deepEqual(styleWrites, [{ enabled: false }, { enabled: false }])
+  assert.deepEqual(styleWrites.slice(1), [{ enabled: false }, { enabled: false }])
   assert.deepEqual(style, { enabled: false, source: sources[0].path })
-  assert.equal(await books.getByRole('radio', { name: '旧城' }).isChecked(), true)
 
-  await page.getByRole('button', { name: '保存全局设置' }).click()
-  await page.getByText('已保存', { exact: true }).waitFor()
-  assert.deepEqual(styleWrites.at(-1), { source: sources[1].path })
-  assert.equal(await page.getByRole('combobox', { name: '适用范围' }).count(), 0)
+  await bindings.getByRole('button', { name: '添加绑定' }).click()
+  await bindings.getByRole('button', { name: '旧城', exact: true }).click()
+  const first = bindings.getByRole('checkbox', { name: '甲', exact: true })
+  const second = bindings.getByRole('checkbox', { name: '乙', exact: true })
+  await bindings.getByText('已关闭文风参考').waitFor()
+  await first.check()
+  const searchCards = bindings.getByRole('searchbox', { name: '搜索人物卡' })
+  await searchCards.fill('乙')
+  assert.equal(await first.count(), 0)
+  await second.check()
+  await bindings.getByText('已选 2 张').waitFor()
+  await page.setViewportSize({ width: 360, height: 800 })
+  assert.equal(await page.locator('.style-recall').evaluate(node => node.scrollWidth <= node.clientWidth), true)
+  await bindings.getByRole('button', { name: '保存绑定' }).click()
+  const manage = bindings.getByRole('button', { name: '管理 旧城 的人物卡绑定' })
+  await manage.getByText('2 张卡').waitFor()
+  assert.deepEqual(bookWrites, [{ source: sources[1].path, add: cards.map(card => card.id), remove: [] }])
+  await manage.click()
+  await first.uncheck()
+  await bindings.getByRole('button', { name: '保存绑定' }).click()
+  await manage.getByText('1 张卡').waitFor()
+  assert.deepEqual(bookWrites.at(-1), { source: sources[1].path, add: [], remove: [cards[0].id] })
+
+  await global.getByRole('button', { name: '更换小说' }).click()
+  await global.getByRole('button', { name: '旧城', exact: true }).click()
+  await global.getByText('旧城', { exact: true }).waitFor()
+  assert.deepEqual(styleWrites.at(-1), { source: sources[1].path, enabled: false })
+  await page.setViewportSize({ width: 1100, height: 850 })
   await page.getByRole('button', { name: 'STcontext', exact: true }).click()
   await mode.waitFor()
   await stylePage.click()
@@ -143,4 +185,7 @@ test('STcontext 和文风参考从右侧插件管理打开，文风参考只选�
   await toggle.click()
   await page.getByRole('switch', { name: '启用全局默认', checked: true }).waitFor()
   assert.deepEqual(style, { enabled: true, source: sources[1].path })
+  await global.getByRole('button', { name: '解除全局绑定' }).click()
+  await global.getByText('未绑定全局小说').waitFor()
+  await manage.getByText('1 张卡').waitFor()
 })
