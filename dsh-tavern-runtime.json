@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "revision": "0bec916724eabbfbf856cf0c01603c04f0b4dd7b",
-  "releaseSequence": 2316,
+  "revision": "0e657f2b778bfca0cde6e4ddcb14bb1927a5888e",
+  "releaseSequence": 2317,
   "version": "3.5.0",
   "files": [
     {
@@ -8626,8 +8626,8 @@
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-plot-compass/client.js",
-      "sha256": "2cc1366c32818ab50b8f18aa083c6b1c8d36c13c0ae11fe4be85ba86c4b29b20",
-      "size": 166911
+      "sha256": "937b32236d6c82ca1d015b5fd40e641945c9dfd55bf72267c7799e3e2845c04f",
+      "size": 168348
     },
     {
       "path": "tavern-plugin/packages/dsh-tavern-plot-compass/cordis.patch.yml",
@@ -10475,9 +10475,9 @@
     "tavern-plugin/lib/vendor/magvarupdate/host-build/build-host-bundle.sh"
   ],
   "archive": {
-    "commit": "240defe7472a6298f3ceb4e7bdccc6e705793813",
+    "commit": "4966b24ad9d038b911245f95c245b313b850923e",
     "path": "runtime.zip",
-    "sha256": "b09e1173fc4b6f339c718742090da1994b3f1ff9ec27232d9ebbb69c9193bb5f",
-    "size": 18488563
+    "sha256": "c96fa10c0edfeca78a73acfa0cb436434d6ed66c4743a4a00fd061c1957bb02b",
+    "size": 18488950
   }
 }
