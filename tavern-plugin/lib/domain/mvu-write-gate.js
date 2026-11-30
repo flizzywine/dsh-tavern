@@ -131,7 +131,7 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
       }
       if (leaf.after === undefined) continue
       for (const broken of limitFailuresAt(limits, leaf.segments, leaf.after, leaf.before)) {
-        const into = source === 'settlement' ? undefined : clampToLimit(broken.limit, leaf.after)
+        const into = source === 'settlement' ? undefined : clampToLimit(broken.limit, leaf.after, leaf.before)
         if (into !== undefined) {
           corrected ??= structuredClone(after)
           setAt(corrected.stat_data, leaf.segments, into)
@@ -157,10 +157,10 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
   function prepare(operations, variables) {
     const root = { stat_data: structuredClone(object(variables?.stat_data) ? variables.stat_data : {}) }
     const clamped = []
-    const clampLeaves = (segments, value) => {
-      if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === '$meta' ? item : clampLeaves([...segments, key], item)]))
+    const clampLeaves = (segments, value, before) => {
+      if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === '$meta' ? item : clampLeaves([...segments, key], item, object(before) ? before[key] : undefined)]))
       for (const limit of limitsAt(limits, segments)) {
-        const into = clampToLimit(limit, value)
+        const into = clampToLimit(limit, value, before)
         if (into !== undefined && !sameValue(into, value)) { clamped.push({ path: pointerOf(segments), from: value, to: into }); return into }
       }
       return value
@@ -168,15 +168,16 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
     const prepared = operations.map(operation => {
       if (!['replace', 'delta', 'insert', 'add'].includes(operation.op)) return operation
       const segments = pointerSegments(variablesPointer(operation.path)).slice(1)
-      if (segments.at(-1) === '-') return { ...operation, value: clampLeaves(segments, operation.value) }
+      if (segments.at(-1) === '-') return { ...operation, value: clampLeaves(segments, operation.value, undefined) }
       let next = operation
+      const before = valueAt(root.stat_data, segments)
       if (operation.op === 'delta') {
-        const current = valueAt(root.stat_data, segments)
+        const current = before
         const meterLimit = limitsAt(limits, segments).find(limit => limit.meter)
         const meter = meterLimit ? parseMeter(current) : null
         if (meter) next = { op: 'replace', path: operation.path, value: (meter.current + operation.value) + '/' + meter.cap }
         else if (typeof current === 'number' && limitsAt(limits, segments).some(limit => limit.clamp)) {
-          const value = current + operation.value, into = clampLeaves(segments, value)
+          const value = current + operation.value, into = clampLeaves(segments, value, current)
           next = sameValue(into, value) ? operation : { op: 'replace', path: operation.path, value: into }
         }
         if (next.op === 'delta') {
@@ -184,7 +185,7 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
           return next
         }
       }
-      next = { ...next, value: clampLeaves(segments, next.value) }
+      next = { ...next, value: clampLeaves(segments, next.value, before) }
       if (segments.length && object(valueAt(root.stat_data, segments.slice(0, -1)))) setAt(root.stat_data, segments, structuredClone(next.value))
       return next
     })

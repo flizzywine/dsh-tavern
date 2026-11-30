@@ -47,3 +47,47 @@ test('settlement: an out-of-range delta rolls back with the reason, the correcte
   assert.equal(result.receipt.status, 'updated')
   assert.match(prompt, /<variable_limits>\n[\s\S]*\/stat_data\/机构\/混沌：应不小于 0\n\/stat_data\/成长\/已标\/\*：应在 0 到 30 之间/)
 })
+
+test('limits: maxStep rejects oversized single-turn jumps and includes the rule in descriptions', async () => {
+  const { clampToLimit, describeMvuLimits, initialMvuLimitViolations, limitFailuresAt, validateMvuLimits } = await import('../tavern-plugin/lib/domain/mvu-limits.js')
+  const { errors, normalized } = validateMvuLimits({ 好感: 10, 精度: 0.1, $meta: { limits: { 好感: { min: 0, max: 100, maxStep: 5 }, 精度: { maxStep: 0.3 } } } })
+  assert.deepEqual(errors, [])
+  assert.match(describeMvuLimits(normalized), /单轮净变化绝对值不超过 5/)
+  assert.equal(limitFailuresAt(normalized, ['好感'], 15, 10).length, 0)
+  assert.equal(limitFailuresAt(normalized, ['精度'], 0.4, 0.1).length, 0, 'IEEE-754 浮点误差不应误报超限')
+
+  const failures = limitFailuresAt(normalized, ['好感'], 20, 10)
+  assert.equal(failures.length, 1)
+  assert.equal(failures[0].rule, 'range')
+  assert.match(failures[0].message, /单轮净变化绝对值不超过 5/)
+
+  const badType = limitFailuresAt(normalized, ['精度'], 'not-a-number', 0.1)
+  assert.equal(badType.length, 1)
+  assert.equal(badType[0].rule, 'type')
+  assert.equal(initialMvuLimitViolations({ 好感: 10, 精度: 'bad' }, normalized).length, 1)
+
+  const invalid = validateMvuLimits({
+    a: 0, b: '1/2', c: 0,
+    $meta: { limits: { a: { maxStep: -1 }, b: { meter: true, maxStep: 1 }, c: { maxStep: '5' } } }
+  })
+  assert.equal(invalid.errors.length, 3)
+
+  const clampedMeta = validateMvuLimits({ 值: 10, $meta: { limits: { 值: { min: 0, max: 100, maxStep: 5, clamp: true } } } })
+  assert.deepEqual(clampedMeta.errors, [])
+  assert.equal(clampToLimit(clampedMeta.normalized[0], 30, 10), 15)
+  assert.equal(clampToLimit(clampedMeta.normalized[0], -20, 10), 5)
+  assert.equal(clampToLimit(clampedMeta.normalized[0], -20, 2), 0)
+
+  // 动态变量首次创建（before === undefined）：不受 maxStep 阻拦，但仍受 min/max 约束；下一轮有基准后生效
+  const dynamicMeta = validateMvuLimits({ 关系: { $meta: { extensible: true, limits: { '*': { min: 0, max: 100, maxStep: 5 } } } } })
+  assert.deepEqual(dynamicMeta.errors, [])
+  assert.equal(limitFailuresAt(dynamicMeta.normalized, ['关系', '新角色'], 40, undefined).length, 0)
+  assert.equal(limitFailuresAt(dynamicMeta.normalized, ['关系', '新角色'], 120, undefined).length, 1)
+  assert.equal(limitFailuresAt(dynamicMeta.normalized, ['关系', '新角色'], 50, 40).length, 1)
+
+  // integer + maxStep + clamp 组合：即使 maxStep 为小数，夹紧结果也必须保持整数
+  const intClampMeta = validateMvuLimits({ 整值: 10, $meta: { limits: { 整值: { min: 0, max: 100, integer: true, maxStep: 2.5, clamp: true } } } })
+  assert.deepEqual(intClampMeta.errors, [])
+  assert.equal(clampToLimit(intClampMeta.normalized[0], 20, 10), 12)
+  assert.equal(clampToLimit(intClampMeta.normalized[0], 0, 10), 8)
+})
