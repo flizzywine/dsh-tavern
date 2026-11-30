@@ -78,6 +78,77 @@ test('workbench tools are scoped to card mode and do not install a global prompt
   assert.equal(f.tools.size, 0)
 })
 
+test('find_prompt lists themes, searches candidates and samples materials without replacement', async t => {
+  const book = { version: 3, buckets: [
+    { id: 'library', label: '素材表', intro: '按需查询的素材', entries: [
+      { id: 'alpha', title: '示例甲', mode: 'lookup', content: '# 示例甲\n\n**第一条素材**（行内说明）\n`sample,alpha`\n\n**第二条素材**\n`sample,beta`\n' },
+      { id: 'gamma', title: '示例乙', mode: 'lookup', content: '**第三条素材**\n`other,gamma`\n' },
+    ] },
+    { id: 'notes', label: '写法', entries: [{ id: 'rule', title: '规则', content: '**不该被查到**\n`never,hit`\n' }] },
+  ] }
+  const f = await studio(t, { files: { 'card-worldbook.json': book } })
+  const tool = f.tools.get('find_prompt')
+  assert.deepEqual(Object.keys(tool.parameters.properties), ['mode', 'text', 'count', 'query', 'category', 'table', 'limit'])
+  assert.ok(!tool.parameters.required?.includes('mode'))
+  assert.deepEqual(await tool.execute({}), {
+    categories: [{ table: '素材表', category: '示例甲' }, { table: '素材表', category: '示例乙' }],
+  })
+  assert.deepEqual(await tool.execute({ query: 'sample', table: 'library', category: '甲', limit: 1 }), {
+    matched: 2, hits: [{ table: '素材表', category: '示例甲', name: '第一条素材', tags: 'sample,alpha' }],
+  })
+
+  const list = await tool.execute({ mode: 'list' })
+  assert.equal(list.matched, 2, '只列 lookup 档的条目')
+  assert.deepEqual(list.items, [{ table: '素材表', category: '示例甲', count: 2 }, { table: '素材表', category: '示例乙', count: 1 }])
+  assert.equal(list.count, 2)
+  assert.equal(list.truncated, undefined)
+
+  const one = await tool.execute({ mode: 'list', count: 1 })
+  assert.equal(one.items.length, 1)
+  assert.equal(one.truncated, true)
+  assert.match(one.note, /还有 1 个题材没列出/)
+
+  const byTheme = await tool.execute({ mode: 'list', text: '乙' })
+  assert.deepEqual(byTheme.items.map(item => item.category), ['示例乙'])
+
+  const search = await tool.execute({ mode: 'search', text: 'alpha' })
+  assert.equal(search.matched, 1)
+  assert.deepEqual(search.items, [{ table: '素材表', category: '示例甲', name: '第一条素材', tags: 'sample,alpha' }], '行内说明不影响解析')
+
+  const byCategory = await tool.execute({ mode: 'search', text: '示例乙' })
+  assert.deepEqual(byCategory.items.map(item => item.name), ['第三条素材'])
+
+  assert.equal((await tool.execute({ mode: 'search', text: '示例 alpha' })).matched, 1, '多个词可以分别落在名字与题材上')
+  const none = await tool.execute({ mode: 'search', text: 'sample other' })
+  assert.equal(none.matched, 0)
+  assert.match(none.note, /没有含「sample other」的素材/)
+
+  const paged = await tool.execute({ mode: 'search', text: '素材', count: 1 })
+  assert.equal(paged.matched, 3)
+  assert.equal(paged.items.length, 1)
+  assert.equal(paged.truncated, true)
+  assert.match(paged.note, /还有 2 条没列出/)
+
+  const picked = await tool.execute({ mode: 'random', count: 2 })
+  assert.equal(picked.matched, 3)
+  assert.equal(picked.items.length, 2)
+  assert.equal(new Set(picked.items.map(item => item.name)).size, 2, '不放回地抽')
+  assert.match(picked.note, /不要改写标签/)
+
+  const overflow = await tool.execute({ mode: 'random', count: 9 })
+  assert.equal(overflow.items.length, 3, '候选不足时全部给出')
+  assert.match(overflow.note, /候选只有 3 条/)
+
+  const clamped = await tool.execute({ mode: 'random', count: 50 })
+  assert.equal(clamped.count, 20)
+  assert.match(clamped.note, /上限 20/)
+
+  await assert.rejects(tool.execute({ mode: 'search' }), { code: 'INVALID_ARGUMENT' })
+  await assert.rejects(tool.execute({ mode: 'nope' }), { code: 'INVALID_ARGUMENT' })
+  f.runtime.close()
+  assert.equal(f.tools.size, 0)
+})
+
 test('card tool returns reachable absolute image Markdown on CLI HTTP, including alternate and desktop origins', async t => {
   let origin, calls = 0
   const f = await studio(t, { webOrigin: () => { if (!origin) throw new Error('not listening'); return origin },
