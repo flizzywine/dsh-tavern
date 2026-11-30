@@ -20,7 +20,7 @@ function executor(start, { refuse = [] } = {}) {
       let node = after.stat_data
       for (const key of keys.slice(0, -1)) node = node?.[key]
       if (!node) continue
-      if (operation.op === 'delta') node[keys.at(-1)] += operation.value
+      if (operation.op === 'delta') node[keys.at(-1)] = Number((node[keys.at(-1)] + operation.value).toPrecision(12))
       else node[keys.at(-1)] = operation.value
     }
     const validation = await request.validate({ before: start, after })
@@ -70,7 +70,7 @@ test('segmented settlement: two of four operations fail, one is fixed, the other
 })
 
 test('segmented settlement: maxStep clamps the final net change from the start of the turn', async () => {
-  const variables = { stat_data: { 好感: 50, 信誉: 50, 声望: 50, 冻结: 50, 等级: 1, 关系: { 信任: 50 },
+  const variables = { stat_data: { 好感: 50, 信誉: 50, 声望: 0, 冻结: 50, 等级: 1, 关系: { 信任: 50 },
     $meta: { limits: {
       好感: { min: 0, max: 100, maxStep: 5, clamp: true },
       信誉: { maxStep: 5, clamp: true },
@@ -82,7 +82,7 @@ test('segmented settlement: maxStep clamps the final net change from the start o
   const { replies, saved, result } = await settle({ variables, limits: limitsOf(variables.stat_data), submissions: [
     [['delta', '/stat_data/好感', 8], ['delta', '/stat_data/好感', -4],
       ['delta', '/stat_data/信誉', 5], ['delta', '/stat_data/信誉', 5],
-      ['delta', '/stat_data/声望', -3], ['delta', '/stat_data/声望', 3],
+      ['delta', '/stat_data/声望', 0.1], ['delta', '/stat_data/声望', 0.2], ['delta', '/stat_data/声望', -0.3],
       ['delta', '/stat_data/冻结', 2], ['delta', '/stat_data/冻结', 2],
       ['replace', '/stat_data/关系', { 信任: 43 }], ['delta', '/stat_data/关系/信任', -3],
       ['replace', '/stat_data/等级', 1.5]],

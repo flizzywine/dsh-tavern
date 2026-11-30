@@ -188,12 +188,15 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
       let next = operation
       if (operation.op === 'delta') {
         const current = valueAt(draft, segments)
-        const meterLimit = limitsAt(limits, segments).find(limit => limit.meter)
+        const rules = limitsAt(limits, segments)
+        const meterLimit = rules.find(limit => limit.meter)
         const meter = meterLimit ? parseMeter(current) : null
         if (meter) next = { op: 'replace', path: operation.path, value: (meter.current + operation.value) + '/' + meter.cap }
         else {
           if (typeof current !== 'number') return operation
-          const value = current + operation.value
+          const sum = current + operation.value
+          // Official MVU rounds numeric deltas to 12 significant digits after each operation.
+          const value = rules.some(limit => limit.maxStep !== undefined) ? Number(sum.toPrecision(12)) : sum
           const into = clampLeaves(segments, value, index)
           setAt(draft, segments, into)
           return sameValue(into, value) ? operation : { op: 'replace', path: operation.path, value: into }
