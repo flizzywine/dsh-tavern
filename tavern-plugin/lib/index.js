@@ -329,6 +329,7 @@ import { activeCardPersonaText } from './domain/card-personas.js'
 import { boundPlayerPersonaChange, findPlayerPersona, playerPersonas } from './domain/player-personas.js'
 import { createMaintenanceHandlers } from './rpc/maintenance.js'
 import { createCardHandlers } from './rpc/cards.js'
+import { createCardPageAssetHandlers } from './rpc/card-page-assets.js'
 import { createTemplateHandlers } from './rpc/template.js'
 import { createOpeningHandlers } from './rpc/opening.js'
 import { createWorldbookInspectorHandlers } from './rpc/worldbook-inspector.js'
@@ -3828,6 +3829,7 @@ export async function apply(ctx) {
       cardPluginUpdates, cardZipTargets, normalizeResourcePath, duplicateCard, cardScripts,
       resolveCardId: cardStorage.resolve,
     }),
+    createCardPageAssetHandlers({ chatForSession, ctx, readCardWorkspace, str }),
     createTemplateHandlers({
       agentRegistry, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
       fullTemplateRuntime, helperGenerationPreset, helperGenerationTasks, helperHistoryAccess, openingPreparation,
