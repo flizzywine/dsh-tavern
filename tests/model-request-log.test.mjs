@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createModelRequestLog } from '../tavern-plugin/lib/domain/model-request-log.js'
+import { ENVELOPE_FOREGROUND_FRAME, projectEnvelopeRequest } from '../tavern-plugin/lib/domain/history-tool-call.js'
 import { SIGNED_REASONING_RETRY } from '../tavern-plugin/lib/domain/prefix-bound-reasoning.js'
 
 function presetMessage(phase, text) {
@@ -33,6 +34,47 @@ function storageFixture() {
   }
   return { files, operations, adapters, advance: () => { stamp += 250 } }
 }
+
+test('从绑定到本轮正文的请求读取原始前缀，支持信封模式', async () => {
+  const fixture = storageFixture()
+  const log = createModelRequestLog(fixture.adapters)
+  const chat = { id: 'chat', sessionId: 'play' }
+  const frame = { turn: 4, branchId: 'branch', frameId: 'frame-4' }
+  async function record(options, linkedFrame = frame, context) {
+    fixture.advance()
+    return log.record({ chat, context, coordinates: { turn: linkedFrame.turn, frame: linkedFrame }, options: { sessionId: 'play', ...options } })
+  }
+  const system = '<character_description>\n守钟人。\n</character_description>\n\n<lorebook_constant>\n常驻设定。\n</lorebook_constant>'
+  await record({ system })
+  await record({ system: '另一个请求' }, { ...frame, frameId: 'other-frame' })
+  await record({ system: '旧分支' }, { ...frame, branchId: 'old-branch' })
+  await record({ system: '后台任务' }, frame, { scope: 'background' })
+  assert.equal(await log.foregroundPrefix(chat.id, 'play', frame), system)
+  assert.equal(await log.foregroundPrefix(chat.id, 'missing', frame), '')
+  assert.equal(await log.foregroundPrefix(chat.id, 'play', { ...frame, frameId: 'missing' }), '')
+
+  fixture.advance()
+  const messages = [
+    { role: 'system', content: [{ type: 'text', text: system }] },
+    { role: 'user', source: { kind: 'user' }, content: [] },
+    { role: 'user', source: { kind: 'plugin:dsh-tavern', trace: frame }, content: [] }
+  ]
+  const nativePrefix = ' ' + system + '\n'
+  messages[0].content[0].text = nativePrefix
+  const native = await log.record({ chat, coordinates: { turn: frame.turn }, options: { sessionId: 'play', messages } })
+  await log.list(chat.id)
+  delete fixture.files.get('model-requests/chat/' + native.id + '.json').requestFrameTrace
+  delete fixture.files.get('model-requests/chat/index.json').requests.find(row => row.id === native.id).frameId
+  assert.equal(await log.foregroundPrefix(chat.id, 'play', frame), nativePrefix)
+  fixture.advance()
+  await log.record({ chat, coordinates: { turn: frame.turn }, options: { sessionId: 'play', system: '未提交的新请求',
+    messages: [...messages, { role: 'user', source: { kind: 'user' }, content: [] }] } })
+  assert.equal(await log.foregroundPrefix(chat.id, 'play', frame), nativePrefix)
+  const envelope = projectEnvelopeRequest({ system, messages: [], toolName: 'submit_story', turn: 4 })
+  fixture.advance()
+  await log.record({ chat, coordinates: { turn: frame.turn }, options: { sessionId: 'play', ...envelope, [ENVELOPE_FOREGROUND_FRAME]: frame } })
+  assert.equal(await log.foregroundPrefix(chat.id, 'play', frame), 'Story Context Registry (init_world)\n\n' + system)
+})
 
 test('请求记录和完成状态落盘后通知对应会话', async () => {
   const fixture = storageFixture()

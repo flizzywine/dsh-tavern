@@ -9,7 +9,7 @@ import { pluginMemberId } from '../../../lib/domain/background-members.js'
 import { createTavernPluginApi } from '../../../lib/plugin-api.js'
 import { apply, name } from '../lib/index.js'
 
-test('侧边导演使用所选模型、流式回复和宿主原生正文召回', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+test('侧边导演使用独立模型、复用正文 Agent 前缀并调用原生正文召回', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), 'tavern-director-model-'))
   const previousHome = process.env.DSH_HOME
   const originalFetch = globalThis.fetch
@@ -65,15 +65,20 @@ test('侧边导演使用所选模型、流式回复和宿主原生正文召回',
   const background = { provider: 'deepseek-official', model: 'deepseek-flash' }
   const selected = { provider: 'scene-fixture-other', model: 'deepseek-v3.2' }
   const data = createProfileDataStore({ dataRoot: resolveTavernDataRoot() })
+  const chatId = 'director-game'
+  const storyFrame = { kind: 'foreground', turn: 3, frameId: 'foreground:director-game:branch-1:body-3', branchId: 'branch-1' }
+  const foregroundSystem = '前段预设的原文。\n\n<character_description>\n正文 Agent 实际读取的角色身份。\n</character_description>'
   const cardPath = 'cards/beacon.json'
   const entries = [
     { id: 1, enabled: true, constant: true, keys: [], content: '{{char}}只在退潮后点灯。' },
     { id: 2, enabled: false, constant: true, keys: [], content: '已禁用的旧灯塔规则。' },
     { id: 3, enabled: true, constant: false, keys: ['暗门'], content: '需要检索的暗门。' }
   ]
-  await data.writeJson('sessions.json', { [gameId]: 'director-game' })
-  await data.writeJson('chats/director-game.json', {
-    id: 'director-game', sessionId: gameId, mode: 'story', backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
+  await data.writeJson('sessions.json', { [gameId]: chatId })
+  await data.writeJson('chats/' + chatId + '.json', {
+    id: chatId, sessionId: gameId, mode: 'story', backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
+    timeline: { schemaVersion: 1, branchId: storyFrame.branchId, revision: 1, checkpoints: [{ turn: 3, operationId: 'body-3' }] },
+    foregroundFrames: { 'body-3': storyFrame },
     cardPath, cardName: '沈澜',
     cardDefinitionSnapshot: { name: '沈澜', description: '{{char}}负责看守灯塔，{{user}}是她的搭档。',
       personality: '谨慎，熟悉潮汐。', scenario: '暴风雨即将抵达港口。' },
@@ -140,12 +145,25 @@ test('侧边导演使用所选模型、流式回复和宿主原生正文召回',
   assert.match(system, /<player_persona>.*阿遥是港口的信使。.*<\/故事设定>/s)
   assert.doesNotMatch(system, /已禁用的旧灯塔规则|需要检索的暗门|{{char}}|{{user}}/)
   assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['set_guide', 'tavern_recall_history'])
+  const logPath = 'model-requests/' + chatId + '/'
+  await data.writeJson(logPath + 'reply-3.json', { request: { messages: [
+    { role: 'system', content: [{ type: 'text', text: foregroundSystem }] },
+    { role: 'user', source: { kind: 'user' }, content: [] },
+    { role: 'user', source: { kind: 'plugin:dsh-tavern', trace: storyFrame }, content: [] }
+  ] } })
+  await data.writeJson(logPath + 'index.json', { chatId, requests: [
+    { id: 'reply-3', scope: 'foreground', task: 'reply', sessionId: gameId, turn: 3 }
+  ] })
   await call('set-model', { selection: selected })
   nextRecall = { turn: 1, radius: 0 }
   const lookedUp = await ask('override')
   assert.equal(lookedUp.traceSessionId, first.traceSessionId)
   assert.equal(lookedUp.turns.at(-1).applied, false)
   assert.deepEqual(requests.at(-1), selected)
+  const reused = native.requests.at(-1).system.map(block => block.text).join('\n')
+  const suffix = '\n\n<侧边导演职责>\n'
+  assert.equal(reused.slice(0, reused.indexOf(suffix)), foregroundSystem)
+  assert.match(reused, /<侧边导演职责>.*set_guide.*<\/侧边导演职责>/s)
   const recallMessages = JSON.stringify(native.requests.at(-1).messages)
   assert.match(recallMessages, /<history_recall>.*<round turn=\\"1\\">.*青铜钥匙.*<\/round>.*<\/history_recall>/)
   assert.doesNotMatch(recallMessages, /守门人合上了茶馆的窗|<round turn=\\"[23]\\">/)

@@ -1271,6 +1271,11 @@ export function createTavernPluginApi(deps) {
       return (await deps.readStorySettingPrefix?.(game.sessionId)) ?? ''
     },
 
+    async getStoryAgentPrefix({ gameId, turn } = {}) {
+      const game = await requireGame(gameId)
+      return (await deps.readStoryAgentPrefix?.(game.sessionId, positiveTurn(turn))) ?? ''
+    },
+
     // The context Tavern's own story request used for this turn: the player input and each section, read-only.
     async getRequestContext({ gameId, turn } = {}) {
       const game = await requireGame(gameId)

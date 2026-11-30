@@ -371,6 +371,10 @@ await ctx.tavern.setPlayerName({ gameId, playerName: '林岚' }) // 只修改这
 
 读取当前游玩对话的故事设定前缀。返回正文使用的人物卡、玩家人设和当前常驻世界书的带标签文本。独立的顾问或导演任务可以将其作为设定资料。它支持开场前的对话，也适用于仍在使用旧格式的存档。
 
+## `getStoryAgentPrefix({ gameId, turn })`
+
+读取这轮正文 Agent 已发送的前缀。按本局当前分支的正文提交记录定位前台请求，信封模式读取开场资料回执。缺少对应原始请求时返回空字符串，可用 `getStorySettingPrefix` 读取本局设定。
+
 ## `getRequestContext({ gameId, turn })`（第 3 版）
 
 读 Tavern 为这一轮**正文请求**准备的本轮上下文，供导演、配图这类后台任务拿到和正文模型同一份材料，不用自己从人物卡、世界书里再拼一遍：

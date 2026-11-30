@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { producerSource } from './message-source.js'
+import { isProducerSource, producerSource } from './message-source.js'
+import { isTurnInput } from './session-turn-input.js'
 import { GEMINI_THOUGHT_SIGNATURE_SENTINEL } from './tool-protocol-enforcement.js'
 
 export const HISTORY_CALL_PREFIX = 'tvh_'
@@ -10,6 +11,37 @@ export const HISTORY_ANCHOR_TEXT = '（以下是此前已经发生的剧情。�
 export const ENVELOPE_SYSTEM_SHELL = 'Think silently if needed. Call tools with arguments that match their schemas.'
 export const ENVELOPE_INIT_PROMPT = '请读取 `read_story_context` 中的世界设定与创作规范并开始互动剧情。'
 export const ENVELOPE_INIT_CALL_ID = 'tvc_init_0000000000000000000000000000'
+export const ENVELOPE_FOREGROUND_FRAME = Symbol('tavern.envelope-foreground-frame')
+
+export function foregroundFrameTrace(messages) {
+  if (!Array.isArray(messages)) return null
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const { role, source } = messages[index] || {}
+    if (role === 'user' && isTurnInput(messages[index])) break
+    if (isProducerSource(source, 'dsh-tavern') && source.trace?.frameId) {
+      const { frameId, branchId } = source.trace
+      return { frameId, ...(branchId ? { branchId } : {}) }
+    }
+  }
+  return null
+}
+
+/** Read the prefix from the request as sent, including the registry in envelope layout. */
+export function recordedStoryPrefix(request) {
+  const messages = Array.isArray(request?.messages) ? request.messages : []
+  let system = typeof request?.system === 'string' ? request.system : ''
+  if (!system.trim()) {
+    const leading = []
+    for (const message of messages) {
+      if (message?.role !== 'system') break
+      leading.push(typeof message.content === 'string' ? message.content : extractAnyText(message, false))
+    }
+    system = leading.filter(Boolean).join('\n\n')
+  }
+  if (system.trim() !== ENVELOPE_SYSTEM_SHELL) return system
+  const receipt = messages.find(message => message?.role === 'tool' && message.toolCallId === ENVELOPE_INIT_CALL_ID)
+  return extractAnyText(receipt, false)
+}
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -52,13 +84,13 @@ function extractMediaBlocks(message) {
   return message.content.filter(block => block && typeof block === 'object' && block.type === 'image')
 }
 
-function extractAnyText(message) {
+function extractAnyText(message, trim = true) {
   if (!Array.isArray(message?.content)) return ''
-  return message.content
+  const text = message.content
     .filter(block => block && typeof block === 'object' && block.type === 'text')
     .map(block => str(block.text))
     .join('\n')
-    .trim()
+  return trim ? text.trim() : text
 }
 
 function callIdOf(message, text) {

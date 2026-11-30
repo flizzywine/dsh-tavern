@@ -2761,6 +2761,13 @@ export async function apply(ctx) {
     readHistory: readPluginHistory,
     readCast,
     readRequestContext: async (sessionId, turn) => foregroundRequestContext(await chatHeaderForSession(sessionId, ['foregroundFrames', 'timeline']), turn),
+    async readStoryAgentPrefix(sessionId, turn) {
+      const header = await chatHeaderForSession(sessionId, ['foregroundFrames', 'timeline.branchId', 'timeline.checkpoints'])
+      const checkpoint = header?.timeline?.checkpoints?.findLast(item => item.turn === turn)
+      const frame = header?.foregroundFrames?.[checkpoint?.operationId]
+      if (!frame || frame.branchId !== header.timeline?.branchId) return ''
+      return await modelRequestLog.foregroundPrefix(header.id, sessionId, frame.requestFrame ?? frame)
+    },
     async readStorySettingPrefix(sessionId) {
       const window = await boundedHistory.forSession(sessionId, { lastAssistant: true, messageFields: ['role', 'turn'] })
       const chat = window ? normalizeChat(window.chat) : await chatForSession(sessionId)
