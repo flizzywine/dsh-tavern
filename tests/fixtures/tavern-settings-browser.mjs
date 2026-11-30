@@ -67,7 +67,8 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     let Settings, currentTab
     // stageClient: the core's stage client hold and loader run, and the loader's ctx.plugin applies the stage plugin
     // with the core's tavernStageFrontend.
-    const services = {}, stageEffects = ['dsh-tavern: stage client hold', 'dsh-tavern: stage client loader']
+    // The 舞台设置 tab is the core's (registered with it, not with the stage client) and comes with the loader.
+    const services = {}, stageEffects = ['dsh-tavern: stage client hold', 'dsh-tavern: stage client loader', 'dsh-tavern: dialogue bubbles tab']
     const stageCtx = { provide() {}, get: name => services[name], effect(run) { return run() } }
     const tabs = new Map()
     const sidebarEffects = ['dsh-tavern: stage config tab', 'dsh-tavern: player personas tab', 'dsh-tavern: header item catalog', 'dsh-tavern: native start page', 'tavernUi.registerStartGroup()']
@@ -92,16 +93,18 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
         registerTab(spec) {
           tabs.set(spec.id, spec)
           registryListeners.forEach(listener => listener())
-          if (!sidebarStart && spec.id !== 'dsh-tavern:player-personas') Settings = () => modules.react.createElement(spec.component, { scope: { sessionId } })
+          if (!sidebarStart && spec.id !== 'dsh-tavern:player-personas' && spec.id !== 'dsh-tavern:bubbles') Settings = () => modules.react.createElement(spec.component, { scope: { sessionId } })
+          return () => { if (tabs.get(spec.id) === spec) { tabs.delete(spec.id); registryListeners.forEach(listener => listener()) } }
         },
+        // As the right sidebar does: the open tab's body is whatever is registered for its type now, else its fallback line.
         openTab({ type, meta }, scope) {
           currentTab = { id: type, meta, scope }
-          render(tabs.get(type).component, { scope, tab: currentTab })
+          render(TabBody, { type, scope, tab: currentTab })
         },
         updateTab(id, patch) {
           if (currentTab?.id !== id) return
           currentTab = { ...currentTab, ...patch }
-          render(tabs.get(id).component, { scope: currentTab.scope, tab: currentTab })
+          render(TabBody, { type: id, scope: currentTab.scope, tab: currentTab })
         }
       },
       tavernSessionSignals: { subscribe(id, kind, listener) {
@@ -121,6 +124,10 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     const renderProps = renderPropsCode ? new Function('modules', 'return ' + renderPropsCode)(modules) : {};
     const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
     const render = (Component, props) => root.render(modules.react.createElement(Component, props))
+    function TabBody({ type, ...props }) {
+      const spec = modules.react.useSyncExternalStore(registry.subscribe, () => tabs.get(type))
+      return spec ? modules.react.createElement(spec.component, props) : modules.react.createElement('p', { 'data-sidebar-right-unavailable': true }, '这类内容还没有可用的查看方式。')
+    }
     window.__tavernTestOpenTab = type => host.betterSidebar.openTab({ type }, { sessionId })
     const useTabInfo = () => ({ tab: { actions: { openTab: type => host.betterSidebar.openTab({ type }, {}) } } })
     render(Settings, { renderSlot: () => null, useTabInfo, ...renderProps })

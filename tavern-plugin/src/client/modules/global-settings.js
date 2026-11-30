@@ -220,18 +220,10 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         const h = React.createElement;
         React.useEffect(() => galStageHold(), []);
         const enabled = React.useSyncExternalStore(galStageAvailable.subscribe, galStageAvailable.get);
-        const [error, setError] = React.useState("");
-        React.useEffect(() => {
-            let active = true;
-            rpc("prepareStageWorkbench", {}).then(runtime => {
-                if (active && runtime.status !== "ready") setError(runtime.installed ? "舞台引擎暂时无法加载" : "舞台插件不可用");
-            }, err => { if (active) setError(err.message); });
-            return () => { active = false; };
-        }, []);
         const Page = enabled && stageViews ? stageViews.GlobalSettings : null;
         return h("div", {className:"fork-tab-scroll"},
             h("div", {className:"ap-ui ap-stage dsh-session-settings dsh-stage-models", role:"region", "aria-label":"舞台引擎"},
-                Page ? h(Page) : error ? h("p", {className:"ap-alert", role:"alert"}, error) : h(PanelLoading, {shape:"fields", label:"正在加载舞台引擎…"})));
+                Page ? h(Page) : h(StageClientWait, {shape:"fields", label:"正在加载舞台引擎…"})));
     }
     return { TavernSettingsSection, TavernPluginsSettingsSection, TavernStageConfigTab, stageGlobalSettingsOptions };
 }
