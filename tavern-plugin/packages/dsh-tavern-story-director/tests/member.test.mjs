@@ -114,6 +114,7 @@ test('侧边导演在同一子代理发出的请求采用所选供应商和模�
 
 test('导演跨轮复用原生子代理，模型请求使用当前正文，改写和重开切换会话', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   let nextGuide = '接着调查失踪案。\n让同伴根据证据逐步放下戒备。'
+  let nextRead = false
   let reply = '可以从信件来源切入。'
   let registerMember
   const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
@@ -126,6 +127,10 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
       } })
     },
     modelResponse(_input, count) {
+      if (nextRead) {
+        nextRead = false
+        return [{ type: 'tool-call', id: 'read-' + count, name: 'read_story', arguments: JSON.stringify({ turn: 1 }) }]
+      }
       if (nextGuide === undefined) return [{ type: 'text', text: reply }]
       const text = nextGuide
       nextGuide = undefined
@@ -165,15 +170,17 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
         assert.equal(member.title, '侧边导演')
         assert.match(input.system, /你是互动小说的侧边导演/)
         assert.equal(input.history, 'current-task')
-        const [{ execute, ...tool }] = input.tools
+        const tools = input.tools.map(({ execute, ...tool }) => tool)
         return native.runBackground({
           sessionId: input.gameId, task: 'plugin', pluginName: name,
           member: pluginMemberId(name, input.member), persistent: true, ownPrefix: true,
           selection: input.selection, rewindTo: -1, rewindFormatVersion: 4, onProgress: input.onProgress,
-          system: input.system, taskText: input.prompt, messages: [], tools: [tool],
+          system: input.system, taskText: input.prompt, messages: [], tools,
           onToolCall: async ({ name, arguments: args }) => {
-            assert.equal(name, 'set_guide')
-            return JSON.stringify(await execute(typeof args === 'string' ? JSON.parse(args) : args))
+            const tool = input.tools.find(tool => tool.name === name)
+            assert.ok(tool)
+            const result = await tool.execute(typeof args === 'string' ? JSON.parse(args) : args)
+            return typeof result === 'string' ? result : JSON.stringify(result)
           },
           acceptWithoutText: input.acceptWithoutText, signal: input.signal
         })
@@ -187,15 +194,18 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   assert.equal(first.turns[0].traceSessionId, first.traceSessionId)
   assert.equal(first.turns[0].applied, true)
   assert.match(JSON.stringify(native.requests[0].system), /set_guide/)
-  assert.deepEqual(native.requests[0].tools.map(tool => tool.name), ['set_guide'])
+  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['read_story', 'set_guide'])
+  assert.match(JSON.stringify(native.requests[0].messages), /<本局资料>/)
   assert.equal(await guide({ gameId }), '【侧边导演 Guide】\n' + firstGuide)
 
   reply = '我们还可以聊聊失踪者最后一次露面。'
+  nextRead = true
   const following = await ask('following', '脑暴一下其他方向，先不应用。')
   assert.equal(following.traceSessionId, first.traceSessionId)
   assert.equal(following.turns.at(-1).reply, reply)
   assert.equal(following.turns.at(-1).applied, false)
   assert.equal(following.guideText, firstGuide)
+  assert.match(JSON.stringify(native.requests.at(-1).messages), /<查阅正文>.*旅人读到密信。.*<\/查阅正文>/)
 
   turn = 2
   scene = '旅人发现了旧地图。'

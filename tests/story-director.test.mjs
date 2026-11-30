@@ -7,7 +7,7 @@ const direction = '让调查触及同伴之间的信任。'
 const selection = { provider: 'configured', model: 'director-model' }
 const writeGuide = (request, text = direction) => request.tools[0].execute({ text })
 
-function fixture({ model = selection } = {}) {
+function fixture({ model = selection, history } = {}) {
   const records = new Map(), handlers = new Map(), requests = []
   let settled, guide, live, generate = () => '可以从信件来源切入。', latest = 1
   const tavern = {
@@ -22,15 +22,15 @@ function fixture({ model = selection } = {}) {
     async saveGameData({ gameId, data }) { records.set(gameId, structuredClone(data)) },
     async getTurnState() { return { turn: latest, textVersion: version(latest) } },
     async getTurn({ turn }) { return turn <= latest ? { turn, textVersion: version(turn) } : null },
-    async getHistory({ from, to }) {
-      assert.ok(to - from <= 4)
-      return [{ turn: to, input: '打开信', text: '旅人揭开信封。' }]
+    async getHistory({ gameId, from, to }) {
+      assert.ok(to - from <= 1)
+      return history ? history({ gameId, from, to }) : [{ turn: to, input: '打开信', text: '旅人揭开信封。' }]
     },
     async publishState({ name, data }) { if (name === 'director-run') live = data },
     async taskModels() { return { catalog: [{ provider: selection.provider, models: [{ id: selection.model }] }], background: null } },
     async runTask(request) {
       requests.push(request)
-      assert.deepEqual(request.tools.map(tool => tool.name), ['set_guide'])
+      assert.deepEqual(request.tools.map(tool => tool.name), ['set_guide', 'read_story'])
       return { text: await generate(request) }
     }
   }
@@ -107,6 +107,50 @@ test('每轮复盘沿用或更新 Guide，工具可以清除引导', async () =>
   f.model(() => '')
   await f.settle(4)
   assert.equal(f.requests.length, 5)
+})
+
+test('本局资料注入最近已完成的正文，较早和截略的正文可按轮查阅', async () => {
+  const older = '旅人在旧桥下发现了一把钥匙。'
+  const current = '旅人走进塔楼。\n\n纸条写着 </本局资料> & <暗号>。'
+  const longStory = '山'.repeat(2999) + '🌄' + '这段只在第二页。'.repeat(1200) + '终于到了海边。'
+  const history = [
+    { turn: 1, text: older },
+    { turn: 2, input: '打开门', text: current },
+    { turn: 3, text: longStory }
+  ]
+  const f = fixture({ history: ({ gameId, from, to }) => {
+    assert.equal(gameId, 'game')
+    return history.filter(row => row.turn >= from && row.turn <= to)
+  } })
+  f.move(4)
+  f.model(async request => {
+    assert.match(request.prompt, /^<本局资料>\n剧情目前到第 4 轮/)
+    assert.match(request.prompt, /<最近正文>\n第 3 轮/)
+    assert.match(request.prompt, /中段略/)
+    assert.match(request.prompt, /终于到了海边。\n<\/正文>/)
+    assert.match(request.prompt, /<当前Guide>\n目前没有生效的剧情引导。\n<\/当前Guide>\n<\/本局资料>/)
+    assert.doesNotMatch(request.prompt, /version-4|旧桥|暗号/)
+    const readStory = request.tools.find(tool => tool.name === 'read_story')
+    assert.match(await readStory.execute({ turn: 1 }), /^<查阅正文>\n第 1 轮\n\n<正文>\n旅人在旧桥下发现了一把钥匙。\n<\/正文>\n<\/查阅正文>$/)
+    assert.match(await readStory.execute({ turn: 2 }), /旅人走进塔楼。\n\n纸条写着 &lt;\/本局资料&gt; &amp; &lt;暗号&gt;。/)
+    const firstPage = await readStory.execute({ turn: 3 })
+    assert.match(firstPage, /🌄\n<\/正文>\n\n还有后续正文。.*offset 设为 3000/)
+    assert.match(await readStory.execute({ turn: 3, offset: 3000 }), /<正文>\n这段只在第二页。/)
+    assert.equal((await readStory.execute({ turn: 3, offset: -1 })).ok, false)
+    assert.equal((await readStory.execute({ turn: 4 })).ok, false)
+    assert.equal((await readStory.execute({ turn: 5 })).ok, false)
+    return '钥匙是在旧桥下发现的。'
+  })
+  const first = await f.ask('look-up', '第一轮在哪里找到钥匙？')
+  assert.equal(first.turns.at(-1).applied, false)
+  assert.equal(await f.guide(), '')
+  f.model(async request => {
+    const readStory = request.tools.find(tool => tool.name === 'read_story')
+    f.move(2)
+    assert.match((await readStory.execute({ turn: 1 })).error, /正文已发生变化/)
+    return '旧进度的回复。'
+  })
+  await assert.rejects(f.ask('stale-lookup', '再看看第一轮。'), /剧情已推进/)
 })
 
 test('非法工具参数、回复内容和版本变化都不会写入 Guide', async () => {
@@ -198,8 +242,8 @@ test('旧计划迁入导演对话，回退时不把旧进度和 Guide 当成现�
   assert.equal(before.guideText, direction)
   assert.match(before.turns.at(-1).reply, /最后揭晓失踪者出走的原因/)
   f.model(request => {
-    assert.match(request.prompt, /"正文已回退或改写":true/)
-    assert.match(request.prompt, /"当前Guide":""/)
+    assert.match(request.prompt, /正文经历了回退或改写/)
+    assert.match(request.prompt, /<当前Guide>\n目前没有生效的剧情引导。/)
     assert.doesNotMatch(request.prompt, /未保存的证据/)
     return '可以聊新的走法。'
   })
