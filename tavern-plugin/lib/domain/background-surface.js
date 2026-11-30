@@ -28,7 +28,12 @@ export function rewindBackgroundSurface(session, boundary, agent, formatVersion 
     const event = bySeq.get(nodes[index])
     const candidate = event && event.data && event.data.message && event.data.message.source
     if (event && event.type === 'assistant/message' && candidate && candidate.kind === 'model') {
-      source = candidate
+      // The placeholder has no content blocks, so replay metadata copied from
+      // another reply can never apply to it (the adapter rejects a block-count
+      // mismatch). Keep only the identity, like rollback shadows do; copying the
+      // signatures made every rewind append kilobytes per shadowed group.
+      const { toolReplay: _toolReplay, replayState: _replayState, ...identity } = candidate
+      source = identity
       break
     }
   }
