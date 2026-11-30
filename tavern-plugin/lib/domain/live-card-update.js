@@ -102,14 +102,17 @@ function migrate(data, operations, initials = []) {
     }
   }
 }
-// The fields the card's initial variables have and the save lacks come in with their initial values; a value the save
-// has stays as played, whatever its type.
-function fillMissing(current, defaults) {
+// The fields this version of the card added to its initial variables and the save lacks come in with their initial
+// values; a value the save has stays as played, whatever its type. `previous` is the initial variables the game took
+// last (chat.cardStateDefaults): a field they already had and the save lacks was removed in play (a character who left
+// the scene), so it stays out. Without them (a game never updated before) every field the save lacks comes in.
+function fillMissing(current, defaults, previous) {
   for (const [key, value] of Object.entries(defaults)) {
     if (forbidden.has(key)) throw Error('初始变量包含不支持的字段：' + key)
     if (key === '$meta') { current[key] = clone(value); continue }
-    if (!Object.hasOwn(current, key)) current[key] = clone(value)
-    else if (object(value) && object(current[key])) fillMissing(current[key], value)
+    const before = object(previous) && Object.hasOwn(previous, key) ? previous[key] : undefined
+    if (!Object.hasOwn(current, key)) { if (before === undefined) current[key] = clone(value) }
+    else if (object(value) && object(current[key])) fillMissing(current[key], value, object(before) ? before : undefined)
   }
 }
 /** The card's save migrations as its author wrote them: throws the first thing wrong (for the tools that make cards). */
@@ -158,7 +161,7 @@ function defaultsGate(defaults) {
 }
 /**
  * A save follows its card's update in two moves, on every snapshot: the steps of the card's save migrations it has not run
- * (in order, each once), then the fields the card's initial variables have and it lacks. Nothing else changes: a field the
+ * (in order, each once), then the fields this version of the card added to its initial variables and it lacks. Nothing else changes: a field the
  * card no longer lists stays as played, since only the card's own steps say what goes. Only card-authored, declarative
  * migrations execute; arbitrary JS never rewrites saves. The card's write gate brings a migrated value back into a clamp
  * limit; the steps are the card author's, so a value they leave outside a rule stays rather than the update failing.
@@ -176,10 +179,13 @@ export function migrateCardSnapshots(chat, defaults, cardPlans = [], gate = defa
       const original = gate ? clone(value.stat_data) : null
       const done = value.dshCardMigrations || {}
       if (plans.length) value.dshCardMigrations = done
+      // The initial variables the game took last, through the same steps: a field a step moves away is not one play removed.
+      const last = object(chat.cardStateDefaults) ? clone(chat.cardStateDefaults) : undefined
       for (const plan of plans) {
         const digest = hash(plan)
         if (done[plan.id]) continue // ran once; a later edit of a step that ran does not run it again
         migrate(value.stat_data, plan.operations, initials)
+        if (last) migrate(last, plan.operations, initials)
         // Move/remove schema paths in parallel; conversion replaces the affected schema only.
         const schemaPath = path => '/' + pointer(path).flatMap(key => ['properties', key.replace(/~/g, '~0').replace(/\//g, '~1')]).join('/')
         for (const op of plan.operations) {
@@ -192,7 +198,7 @@ export function migrateCardSnapshots(chat, defaults, cardPlans = [], gate = defa
         }
         done[plan.id] = digest
       }
-      fillMissing(value.stat_data, defaults)
+      fillMissing(value.stat_data, defaults, last)
       value.schema = {...value.schema,...generateSchema(clone(value.stat_data), value.schema)}
       for (const key of ['strictTemplate','concatTemplateArray','strictSet']) if (Object.hasOwn(defaults.$meta || {},key)) value.schema[key] = defaults.$meta[key]
       cleanUpMetadata(value.stat_data)
