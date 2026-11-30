@@ -65,9 +65,21 @@ test('侧边导演使用所选模型、流式回复和宿主原生正文召回',
   const background = { provider: 'deepseek-official', model: 'deepseek-flash' }
   const selected = { provider: 'scene-fixture-other', model: 'deepseek-v3.2' }
   const data = createProfileDataStore({ dataRoot: resolveTavernDataRoot() })
+  const cardPath = 'cards/beacon.json'
+  const entries = [
+    { id: 1, enabled: true, constant: true, keys: [], content: '{{char}}只在退潮后点灯。' },
+    { id: 2, enabled: false, constant: true, keys: [], content: '已禁用的旧灯塔规则。' },
+    { id: 3, enabled: true, constant: false, keys: ['暗门'], content: '需要检索的暗门。' }
+  ]
   await data.writeJson('sessions.json', { [gameId]: 'director-game' })
   await data.writeJson('chats/director-game.json', {
     id: 'director-game', sessionId: gameId, mode: 'story', backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
+    cardPath, cardName: '沈澜',
+    cardDefinitionSnapshot: { name: '沈澜', description: '{{char}}负责看守灯塔，{{user}}是她的搭档。',
+      personality: '谨慎，熟悉潮汐。', scenario: '暴风雨即将抵达港口。' },
+    playerPersona: { id: 'explorer', description: '{{user}}是港口的信使。' },
+    macroState: { userName: '阿遥', local: {}, global: {} },
+    openingWorldbookSnapshot: { version: 1, source: { kind: 'card', cardPath }, document: { entries } },
     backgroundModelSelection: background, settleStatus: 'done', messages: [
       { role: 'assistant', turn: 1, text: '旅人在旧桥下拾起青铜钥匙。' },
       { role: 'assistant', turn: 2, text: '守门人合上了茶馆的窗。' },
@@ -120,6 +132,13 @@ test('侧边导演使用所选模型、流式回复和宿主原生正文召回',
   assert.ok(first.traceSessionId)
   assert.equal(first.traceSessionId, live.traceSessionId)
   assert.deepEqual(requests.at(-1), background)
+  const system = native.requests[0].system.map(block => block.text).join('\n')
+  assert.match(system, /<故事设定>\s*<lorebook_constant>\s*沈澜只在退潮后点灯。\s*<\/lorebook_constant>/)
+  assert.match(system, /<character_description>\s*沈澜负责看守灯塔，阿遥是她的搭档。/)
+  assert.match(system, /<character_personality>\s*谨慎，熟悉潮汐。/)
+  assert.match(system, /<opening_scenario>\s*暴风雨即将抵达港口。/)
+  assert.match(system, /<player_persona>.*阿遥是港口的信使。.*<\/故事设定>/s)
+  assert.doesNotMatch(system, /已禁用的旧灯塔规则|需要检索的暗门|{{char}}|{{user}}/)
   assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['set_guide', 'tavern_recall_history'])
   await call('set-model', { selection: selected })
   nextRecall = { turn: 1, radius: 0 }

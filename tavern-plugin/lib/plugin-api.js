@@ -1265,6 +1265,12 @@ export function createTavernPluginApi(deps) {
       return await deps.readCardContext(await requireTurn(gameId, turn))
     },
 
+    // Reuse the play-card and current constant worldbook projection as reference material.
+    async getStorySettingPrefix({ gameId } = {}) {
+      const game = await requireGame(gameId)
+      return (await deps.readStorySettingPrefix?.(game.sessionId)) ?? ''
+    },
+
     // The context Tavern's own story request used for this turn: the player input and each section, read-only.
     async getRequestContext({ gameId, turn } = {}) {
       const game = await requireGame(gameId)

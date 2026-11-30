@@ -73,6 +73,7 @@ window.__ModuleLoader__.load({
           item.applied && item.appliedGuide !== undefined && h('pre', null, item.appliedGuide || 'Guide 已清空。'),
           request?.prompt && h('details', null, h('summary', null, '本次输入'),
             request.system && h('pre', null, request.system),
+            request.systemTruncated && h('p', null, '侧栏显示了系统前缀的前 6,000 字符。完整前缀可查看子代理轨迹。'),
             h('pre', null, request.prompt),
             request.truncated && h('p', null, '侧栏显示了本次输入的前 9,000 字符。')),
           item.traceSessionId && h('button', {

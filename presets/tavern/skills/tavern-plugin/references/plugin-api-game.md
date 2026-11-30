@@ -367,6 +367,10 @@ await ctx.tavern.setPlayerName({ gameId, playerName: '林岚' }) // 只修改这
 
 `lore` 是生成那一刻保存的快照，后来改世界书不影响已写完的轮次；是否与正文相关由插件自己按 `keys` 和 `constant` 判断。没有快照的旧轮次返回空数组。这一轮不可读时抛错。只读这一轮的设定材料，不读整局历史。
 
+## `getStorySettingPrefix({ gameId })`
+
+读取当前游玩对话的故事设定前缀。返回正文使用的人物卡、玩家人设和当前常驻世界书的带标签文本。独立的顾问或导演任务可以将其作为设定资料。它支持开场前的对话，也适用于仍在使用旧格式的存档。
+
 ## `getRequestContext({ gameId, turn })`（第 3 版）
 
 读 Tavern 为这一轮**正文请求**准备的本轮上下文，供导演、配图这类后台任务拿到和正文模型同一份材料，不用自己从人物卡、世界书里再拼一遍：
@@ -384,7 +388,7 @@ await ctx.tavern.setPlayerName({ gameId, playerName: '林岚' }) // 只修改这
 
 - `slot` 是这段在请求里的位置：`cardContext`（人物卡材料）、`activeWorldbook`（本轮世界书）、`currentStateProjection`（现场状态）、`scriptReference`（剧本）、`guide`、`writingRules`（写作要求）。
 - `origin` 说明来源：`tavern:<种类>` 是 Tavern 自己的，`preset` 来自预设，`plugin` 来自插件的 `turnSection` / `worldbookSource`（带 `plugin`、`name`）。
-- 只含**本轮上下文**，不含固定前缀（人物卡描述等，用 `getCard`、`getCardContext` 读）和历史消息（用 `getHistory`）。
+- 只含**本轮上下文**。固定设定用 `getStorySettingPrefix` 读取，历史消息用 `getHistory` 读取。
 - 是这一轮在当前剧情分支上**最近一次**准备的请求；Tavern 只保留最近 40 次准备，更早的轮次返回 `null`。重新生成后读到的是新请求的。
 
 ## `getCard({ gameId })`（第 2 版）

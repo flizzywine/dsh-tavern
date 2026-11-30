@@ -7,7 +7,7 @@ const direction = '让调查触及同伴之间的信任。'
 const selection = { provider: 'configured', model: 'director-model' }
 const writeGuide = (request, text = direction) => request.tools[0].execute({ text })
 
-function fixture({ model = selection, history } = {}) {
+function fixture({ model = selection, history, storySettings } = {}) {
   const records = new Map(), handlers = new Map(), requests = []
   let settled, guide, live, generate = () => '可以从信件来源切入。', latest = 1
   const tavern = {
@@ -22,6 +22,7 @@ function fixture({ model = selection, history } = {}) {
     async saveGameData({ gameId, data }) { records.set(gameId, structuredClone(data)) },
     async getTurnState() { return { turn: latest, textVersion: version(latest) } },
     async getTurn({ turn }) { return turn <= latest ? { turn, textVersion: version(turn) } : null },
+    async getStorySettingPrefix({ gameId }) { return storySettings?.(gameId, latest) ?? '' },
     async getHistory({ gameId, from, to }) {
       assert.ok(to - from <= 1)
       return history ? history({ gameId, from, to }) : [{ turn: to, input: '打开信', text: '旅人揭开信封。' }]
@@ -108,6 +109,26 @@ test('每轮复盘沿用或更新 Guide，工具可以清除引导', async () =>
   f.model(() => '')
   await f.settle(4)
   assert.equal(f.requests.length, 5)
+})
+
+test('聊天与每轮复盘读取本局最新设定，长前缀完整发给模型', async () => {
+  const rule = '<lorebook_constant>\n' + '灯'.repeat(6200) + '\n末尾的通行规则。\n</lorebook_constant>'
+  const f = fixture({ storySettings: (gameId, turn) => {
+    assert.equal(gameId, 'game')
+    return turn <= 1 ? '<character_description>\n早期身份。\n</character_description>' : rule
+  } })
+  f.move(0)
+  const first = await f.ask('setup', '角色是什么身份？')
+  assert.match(first.lastRequest.system, /<故事设定>\n<character_description>.*早期身份。.*<\/故事设定>/s)
+  assert.equal(first.lastRequest.systemTruncated, false)
+  await f.settle(2)
+  const review = f.requests.at(-1)
+  assert.match(review.prompt, /按最新正文复盘/)
+  assert.match(review.system, /末尾的通行规则。\n<\/lorebook_constant>\n<\/故事设定>$/)
+  assert.doesNotMatch(review.system, /早期身份/)
+  const current = await f.call('state')
+  assert.equal(current.lastRequest.system.length, 6000)
+  assert.equal(current.lastRequest.systemTruncated, true)
 })
 
 test('本局资料注入最近已完成的正文，截略时提示使用原生正文召回', async () => {
