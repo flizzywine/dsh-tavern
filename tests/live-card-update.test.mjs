@@ -37,6 +37,26 @@ test('card update aligns current and rollback states: new fields come in, earned
   } finally {runtime.dispose()}
 })
 
+// 11-30: a game started on an opening with a character in the scene, who left in play; a later card or world book edit
+// brought her back with her opening clothes. A field the game's last initial variables had and the save lacks stays out.
+test('a card update fills only the fields this version added: one removed in play does not come back', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const opening = {在场人物:{美树沙耶香:{当前服装:'校服',外观描写:'待初始化'}},世界:{天数:1}}
+    const played = {在场人物:{鹿目圆:{当前服装:'私服',外观描写:'短发'}},世界:{天数:9}}
+    const game = {...chat(card(opening),played),cardStateDefaults:structuredClone(opening)}
+    // Only the world book or the text changed: the save stays as played.
+    const same = await runtime.prepare(game,card(opening))
+    for (const value of [same.messages[0].variables[0],same.timeline[0].variables,same.rollbackUndo.variables]) assert.deepEqual(value.stat_data,played)
+    // The next version adds a field: it comes in, the character who left stays out.
+    const next = await runtime.prepare(same,card({...opening,世界:{天数:1,天气:'晴'}}))
+    assert.deepEqual(next.timeline[0].variables.stat_data,{在场人物:{鹿目圆:{当前服装:'私服',外观描写:'短发'}},世界:{天数:9,天气:'晴'}})
+    // A new entry of a collection the card already had comes in too.
+    const more = await runtime.prepare(next,card({...opening,世界:{天数:1,天气:'晴'},在场人物:{...opening.在场人物,佐仓杏子:{当前服装:'私服'}}}))
+    assert.deepEqual(Object.keys(more.timeline[0].variables.stat_data.在场人物).sort(),['佐仓杏子','鹿目圆'].sort())
+  } finally {runtime.dispose()}
+})
+
 test('a value map renames exact values in every snapshot, so regenerating or switching branch keeps the new value, and runs once', async () => {
   const runtime = createLiveCardUpdate()
   try {
