@@ -11,6 +11,12 @@ function canFollowBinding(chat, turn) {
     && (turn === undefined || !Object.values(chat.timeline?.operations || {}).some(operation => operation.kind === 'body' && Number(operation.turn) === turn))
 }
 
+function canLeaveScript(chat, turn) {
+  return chat?.mode === 'script' && chat.requestMode !== 'sillytavern' && Boolean(chat.cardPath)
+    && !chat.regenInProgress && !Object.values(chat.timeline?.operations || {}).some(operation =>
+      operation.kind === 'body' && (operation.status === 'running' || (turn !== undefined && Number(operation.turn) === turn)))
+}
+
 export function createBoundScriptActivation({ readHeader, updateHeader, readScript, readCard, readSettings, scripts, isBusy }) {
   async function activate(chat, { turn, expectedScriptPath }) {
     const manual = expectedScriptPath !== undefined
@@ -33,9 +39,21 @@ export function createBoundScriptActivation({ readHeader, updateHeader, readScri
     return saved?.mode === 'script' ? saved : null
   }
 
+  async function followBinding(chat, turn) {
+    if (chat?.mode !== 'script') return activate(chat, { turn })
+    if (!canLeaveScript(chat, turn) || (await readScript(chat.cardPath))?.chunks?.length) return null
+    const saved = await updateHeader(chat.id, fields, async current => {
+      if (!canLeaveScript(current, turn) || current.cardPath !== chat.cardPath || current.sessionId !== chat.sessionId) return current
+      if ((await readScript(current.cardPath))?.chunks?.length) return current
+      // The card binding is live. Leave the saved cursor and earlier script rounds intact.
+      return { ...current, mode: 'story', scriptOptOut: false }
+    }, { source: 'script.deactivate' })
+    return saved?.mode === 'story' ? saved : null
+  }
+
   return {
-    follow: (chat, turn) => turn > 0 ? activate(chat, { turn }) : null,
-    followForCandidates: chat => activate(chat, {}),
+    follow: (chat, turn) => turn > 0 ? followBinding(chat, turn) : null,
+    followForCandidates: chat => followBinding(chat),
     async join(sessionId, { cardPath, scriptPath }) {
       const chat = await readHeader(sessionId, fields)
       if (!scriptPath || chat?.cardPath !== cardPath) throw new Error('本局已变化，请刷新酒馆状态后重试')
