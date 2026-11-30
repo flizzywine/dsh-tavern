@@ -16,6 +16,10 @@ import {listTemplateModules} from '../../tavern-plugin/packages/dsh-tavern-image
 const source = await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8zwACTGCSAQANHQEDgslx/wAAAABJRU5ErkJggg==', 'base64')
 const clone = value => JSON.parse(JSON.stringify(value))
+// 懒加载的图刚插进页面、还没开始请求时，decode() 会直接报 EncodingError：先等它载入再解码。
+const imageLoaded = img => (img.complete ? Promise.resolve() : new Promise((resolve, reject) => {
+  img.addEventListener('load', resolve, {once: true}); img.addEventListener('error', reject, {once: true})
+})).then(() => img.decode())
 
 const state = {
   config: {
@@ -204,7 +208,7 @@ try {
   await masonry.waitFor()
   assert.equal(await masonry.locator('[data-gallery-key]').count(), 3)
   await page.waitForFunction(() => document.querySelector('.dti-gallery .dti-masonry > div')?.style.gridRowEnd.startsWith('span '))
-  await tile.getByRole('img').evaluate(img => img.decode())
+  await tile.getByRole('img').evaluate(imageLoaded)
   const tileLayout = () => masonry.locator(':scope > div').evaluateAll(cells => cells.map(cell => [cell.offsetLeft, cell.offsetTop, cell.offsetWidth]))
   const beforeHover = await tileLayout()
   await tile.getByRole('img').hover()
@@ -228,6 +232,8 @@ try {
   const previousButton = viewer.getByRole('button', { name: '上一张', exact: true })
   const nextButton = viewer.getByRole('button', { name: '下一张', exact: true })
   const picture = viewer.locator('.dti-viewer-picture')
+  // 换图后等新图载入、切换按钮摆定再点：宽图会把两侧按钮换到底栏，点旧位置的按钮会扑空。
+  const settleViewer = () => picture.evaluate(img => img.decode().then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
   await picture.evaluate(img => img.decode())
   await picture.evaluate(img => Promise.all(img.getAnimations().map(animation => animation.finished.catch(() => {}))))
   const [main, previous, nextBox] = await Promise.all([picture.boundingBox(), previousButton.boundingBox(), nextButton.boundingBox()])
@@ -241,6 +247,7 @@ try {
   const next = Number.parseInt(initial) % 3 + 1
   await viewer.getByRole('button', { name: '下一张', exact: true }).click()
   assert.equal(await position.innerText(), next + ' / 3')
+  await settleViewer()
   await viewer.getByRole('button', { name: '上一张', exact: true }).click()
   assert.equal(await position.innerText(), initial)
   await viewer.getByRole('button', { name: '关闭', exact: true }).click()
@@ -251,7 +258,7 @@ try {
   await tile.getByRole('button', { name: /^查看大图/ }).click()
   await viewer.waitFor()
   assert.equal(await picture.evaluate(img => getComputedStyle(img).objectFit), 'contain')
-  await viewer.locator('[data-tight-neighbors]').waitFor()
+  await viewer.locator('[data-neighbors=bottom]').waitFor()
   assert.equal(await viewer.locator('.dti-viewer-neighbor:visible').count(), 0, '窄屏不把缩略图和箭头压在主图上')
   await viewer.getByRole('group', { name: '切换图片', exact: true }).getByRole('button', { name: '上一张', exact: true }).waitFor()
   assert.equal(await nextButton.isVisible(), true)
@@ -330,7 +337,7 @@ try {
   await rosterSearch.clear()
   const portrait = page.getByRole('button', { name: '查看角色 测试角色甲' })
   const portraitImage = portrait.locator('img')
-  await portraitImage.evaluate(img => img.decode())
+  await portraitImage.evaluate(imageLoaded)
   await portraitImage.hover()
   await expectTileScale(portrait.locator('..'), 1.18)
   await expectFooterBelowImage(portrait.locator('..'))
@@ -351,7 +358,7 @@ try {
   const {page: phone, errors: phoneErrors} = await mountGallery({width: 375, height: 812}, true)
   const phoneViewer = phone.locator('dialog.dti-image-viewer[open]')
   const tapTile = async preview => {
-    await preview.locator('img').evaluate(img => img.decode())
+    await preview.locator('img').evaluate(imageLoaded)
     const tile = preview.locator('..')
     await tile.locator('footer').waitFor({state: 'hidden'})
     await preview.tap()
