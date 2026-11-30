@@ -10,16 +10,16 @@ export function cardContentDigest(card) { return createHash('sha256').update(JSO
 // card's mod choices and settings (dsh_tavern.modSystem: 本卡开启/关闭, the phone's 仅此角色卡 settings) are read live from the
 // card on disk, never from the game's frozen card; editing them must not offer a save migration or auto-reload the game (a
 // reload restarts the card scripts and the stage: skin, background and phone dropped for seconds, the reader thrown back to
-// the round's first page). The card's status panel (dsh_tavern.pages) is read live from the library card the same way.
-// Cards without them hash unchanged.
+// the round's first page). The card's status panel (dsh_tavern.pages) is read live from the library card the same way, and so
+// is how its new games open (dsh_tavern.gameMode: a game already playing is past its start). Cards without them hash unchanged.
 function withoutPresentationOnly(card) {
   if (!card || typeof card !== 'object' || !card.extensions || typeof card.extensions !== 'object') return card
   const { dsh_stage: _stage, ...extensions } = card.extensions, tavern = extensions.dsh_tavern, stage = tavern?.stage
   const skin = stage && typeof stage === 'object' && 'defaultSkin' in stage, mods = !!tavern && typeof tavern === 'object' && 'modSystem' in tavern
-  const panel = !!tavern && typeof tavern === 'object' && 'pages' in tavern
+  const panel = !!tavern && typeof tavern === 'object' && ('pages' in tavern || 'gameMode' in tavern)
   if (!('dsh_stage' in card.extensions) && !skin && !mods && !panel) return card
   if (skin || mods || panel) {
-    const { modSystem: _mods, pages: _panel, ...rest } = tavern
+    const { modSystem: _mods, pages: _panel, gameMode: _start, ...rest } = tavern
     if (skin) { const { defaultSkin: _skin, ...stageRest } = stage; rest.stage = stageRest }
     extensions.dsh_tavern = rest
   }

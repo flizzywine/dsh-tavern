@@ -198,8 +198,15 @@ try{
   document.body.append(row)
  })
  const nearby=page.locator('#agent-nearby-prose-fixture')
- await page.waitForFunction(()=>document.querySelector('#short-prose-picture').dataset.dtiInlineWrap==='side' &&
-  document.querySelector('#preceding-prose-picture').hasAttribute('data-dti-picture-pair'))
+ await nearby.locator('img').evaluateAll(images=>Promise.all(images.map(image=>image.decode())))
+ // The pair can be marked before the image loads. Wait for its measured height to reach the prose layout.
+ await page.waitForFunction(()=>{
+  const right=document.querySelector('#preceding-prose-picture')
+  const height=Math.ceil(right.getBoundingClientRect().height)
+  return document.querySelector('#short-prose-picture').dataset.dtiInlineWrap==='side' &&
+   right.hasAttribute('data-dti-picture-pair') && height>0 &&
+   right.style.getPropertyValue('--dti-pair-height')===height+'px'
+ })
  const nearbyGeometry=await nearby.evaluate(row=>{
   const bounds=row.getBoundingClientRect(), [leftImage,rightImage]=[...row.querySelectorAll('img')].map(el=>el.getBoundingClientRect())
   const [short,previous]=[...row.querySelectorAll('p')].map(el=>{

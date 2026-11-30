@@ -169,7 +169,7 @@ import { countGamesByCard, lastPlayedByCard, orderCardsForLibrary } from './doma
 import { createCardPreparation,rawData } from './domain/card-preparation.js'
 import { cardAssetWorkspaceRevision, hasCardAssetBindings } from './card-asset-bindings.js'
 import { withoutPlayerChoices } from './domain/card-export-settings.js'
-import { withGlobalRegexScripts, composeTavernRegexScripts } from './domain/card-extension-reading.js'
+import { cardGameMode, withGlobalRegexScripts, composeTavernRegexScripts } from './domain/card-extension-reading.js'
 import { createConversationInitialization } from './domain/conversation-initialization.js'
 import { createConversationForkRuntime } from './domain/conversation-fork-runtime.js'
 import { readBackgroundModelReasoning } from './domain/background-model-selection.js'
@@ -1290,6 +1290,7 @@ export async function apply(ctx) {
           hasOpeningForm: card.hasOpeningForm,
           ...(card.openingPage ? { openingPage: card.openingPage } : {}),
           ...(card.entryStart ? { entryStart: true } : {}),
+          ...(card.gameMode ? { gameMode: card.gameMode } : {}),
           hasImage,
           script: scriptPath === undefined ? null : { path: scriptPath, title: scriptPath.split('/').pop() }
         }
@@ -3867,6 +3868,11 @@ export async function apply(ctx) {
     createGenerationStreamModeHandlers({ generationStreamModes }),
     createPluginHandlers({
       dataRoot, pluginApi, pluginDataStore, startPluginTask, str, uploads, userPluginInstaller,
+      // the game mode the chat's card starts at once (read live from the library card, like its pages)
+      cardGameModeOf: async sessionId => {
+        const cardPath = (await chatHeaderForSession(sessionId, ['cardPath']))?.cardPath
+        return cardPath ? cardGameMode((await readLatestCard(cardPath))?.extensions) : ''
+      },
     }),
     createConversationHandlers({
       appendStoryRounds, chatForSession, chatHistoryImporter, conversationForks, deleteChat, deleteChats,
