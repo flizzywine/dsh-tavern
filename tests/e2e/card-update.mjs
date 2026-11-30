@@ -73,20 +73,18 @@ export async function cardUpdateChecks({page,step,savedChat,data,output,report})
     assert.equal((await savedChat()).cardContextRevision,before.cardContextRevision)
     card.extensions.regex_scripts[0].replaceString=good
   })
-  await step('变量类型变化未声明迁移时拒绝，保留原值',async()=>{
+  await step('变量类型变化未声明迁移时照常更新，保留原值',async()=>{
     card.character_book.entries[0].content='gold: 999\nstamina: 7\nrank: 0'
-    await save(); await apply()
-    await page.getByRole('alert').filter({hasText:'变量类型已变化'}).first().waitFor()
+    await save(); await apply(); await applied()
     assert.equal(current(await savedChat()).rank,'3')
     await status().locator('#ejs-current').filter({hasText:/^EJS 金币：10$/}).waitFor()
   })
-  await step('变量改名与类型转换按声明迁移，删除字段自动同步存档',async()=>{
+  await step('变量改名与类型转换按声明迁移，删除字段按声明同步存档',async()=>{
     card.character_book.entries[0].content='coins: 999\nstamina: 7\nrank: 0'
-    await save(); await apply()
-    await page.getByRole('alert').filter({hasText:'变量类型已变化'}).first().waitFor()
-    assert.equal(current(await savedChat()).gold,10,'类型校验失败时整次更新不落盘')
-    card.extensions.dsh_tavern={stateMigrations:[{id:'e2e-wallet-v2',operations:[{op:'move',from:'/gold',path:'/coins'},{op:'convert',path:'/rank',type:'number'}]}]}
-    // Deleting an authored field automatically removes it from current and historical saves.
+    await save(); await apply(); await applied()
+    assert.deepEqual(current(await savedChat()),{gold:10,coins:999,stamina:7,rank:'3'},'没写迁移时只补新项，旧值原地不动')
+    // The card says how: the move fills coins (still its initial value) and the removal takes stamina out.
+    card.extensions.dsh_tavern={stateMigrations:[{id:'e2e-wallet-v2',operations:[{op:'move',from:'/gold',path:'/coins'},{op:'convert',path:'/rank',type:'number'},{op:'remove',path:'/stamina'}]}]}
     card.character_book.entries[0].content='coins: 999\nrank: 0'
     card.extensions.regex_scripts[0].replaceString='```html\n<div id="ejs-current">EJS 金币：<%= getMessageVar("stat_data.coins") %></div>\n```'
     await save(); await apply(); await applied()

@@ -137,7 +137,7 @@ export function createPlayCardUpdate({ chats, cards, snapshots, liveUpdate, nati
       const card = await cards.read(chat.cardPath)
       if (!card) throw new Error('人物卡不存在')
       const patch = await snapshots().replacement(chat, card, digest)
-      const prepared = await liveUpdate.prepare({ ...chat, ...patch }, card, chat)
+      const prepared = await liveUpdate.prepare({ ...chat, ...patch }, card)
       const session = native.session(sessionId)
       if (session) prepareTemplateHistory(session, chat, prepared)
       prepared.tavernHelperLifecycleRevision = (Number(chat.tavernHelperLifecycleRevision) || 0) + 1

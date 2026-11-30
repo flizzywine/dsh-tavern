@@ -1,5 +1,6 @@
 import { generateSchema, cleanUpMetadata } from './mvu-schema.generated.js'
 import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { parse as parseYaml } from 'yaml'
 import { createServerTemplateRuntime } from './server-template-runtime.js'
 import { projectFullPromptTemplateState } from './full-prompt-template-state.js'
@@ -11,7 +12,7 @@ import { projectTavernHelperWorldbook } from './tavern-helper-worldbook.js'
 import { projectPersistentStatusView } from './persistent-status-view.js'
 import { rebindImportedStage } from './stage-import-rebind.js'
 import { validateMvuLimits } from './mvu-limits.js'
-import { admitMvuWrite, createMvuWriteGate } from './mvu-write-gate.js'
+import { createMvuWriteGate } from './mvu-write-gate.js'
 
 const clone = value => structuredClone(value)
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -23,16 +24,15 @@ function pointer(value) {
   if (parts.some(part => !part || forbidden.has(part))) throw Error('变量迁移路径无效')
   return parts
 }
+// A path that runs into anything but an object (an array, a value) does not reach a field: the step leaves it be.
 function location(root, path, create = false) {
   const parts = pointer(path), key = parts.pop()
   let parent = root
   for (const part of parts) {
-    if (Array.isArray(parent)) throw Error('数组内字段迁移需要单独的迁移方案：' + path)
     if (create && object(parent) && !Object.hasOwn(parent, part)) parent[part] = {}
     if (!object(parent) || !Object.hasOwn(parent, part)) return {}
     parent = parent[part]
   }
-  if (Array.isArray(parent)) throw Error('数组内字段迁移需要单独的迁移方案：' + path)
   return object(parent) ? { parent, key } : {}
 }
 const MIGRATION_OPS = ['move', 'remove', 'convert', 'map', 'meter']
@@ -51,76 +51,104 @@ function mapValues(root, path, values) {
   }
   walk(root, 0)
 }
+// A step's target is free when the save lacks it or it still holds an initial value there, the updated card's or the one
+// the previous update filled in (no progress to keep): a field filled in before the card said how to move into it.
+function free(target, path, initials) {
+  if (!Object.hasOwn(target.parent, target.key)) return true
+  return initials.some(initial => {
+    const at = location(initial, path)
+    return Boolean(at.parent && Object.hasOwn(at.parent, at.key) && isDeepStrictEqual(withoutMeta(at.parent[at.key]), target.parent[target.key]))
+  })
+}
+// Initial variables as a save holds them: their $meta (MVU's own markers) is not in the save's data.
+const withoutMeta = value => object(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== '$meta').map(([key, child]) => [key, withoutMeta(child)])) : value
 // A meter joins two integers, the current value and its cap, into one "current/cap" text at path; both sources go.
-function meterValues(data, op) {
+// A save where that does not fit (one of them missing, not integers, the target taken) keeps them as they are.
+function meterValues(data, op, initials) {
   const current = location(data, op.current), cap = location(data, op.cap)
   const has = side => side.parent && Object.hasOwn(side.parent, side.key)
-  if (!has(current) && !has(cap)) return // field may not exist in an earlier turn
-  if (!has(current) || !has(cap)) throw Error('「当前/上限」迁移的两项要同时存在：' + op.current + '、' + op.cap)
+  if (!has(current) || !has(cap)) return
   const [now, max] = [current.parent[current.key], cap.parent[cap.key]].map(Number)
-  if (!Number.isInteger(now) || !Number.isInteger(max)) throw Error('「当前/上限」迁移的两项都要是整数：' + op.current + '、' + op.cap)
+  if (!Number.isInteger(now) || !Number.isInteger(max)) return
+  const values = [current.parent[current.key], cap.parent[cap.key]]
   delete current.parent[current.key]; delete cap.parent[cap.key]
   const target = location(data, op.path, true)
-  if (!target.parent || Object.hasOwn(target.parent, target.key)) throw Error('变量迁移目标已存在：' + op.path)
+  if (!target.parent || !free(target, op.path, initials)) { [current.parent[current.key], cap.parent[cap.key]] = values; return }
   target.parent[target.key] = now + '/' + max
 }
-function migrate(data, operations) {
+// A step takes effect where the save fits it (the field is there, a move's target is free, a value converts without loss)
+// and leaves the save as it is where it does not: an update never loses a value the card did not say to remove.
+function migrate(data, operations, initials = []) {
   for (const op of operations) {
     if (!MIGRATION_OPS.includes(op.op)) throw Error(MIGRATION_OPS_TEXT)
     if (op.op === 'map') { mapValues(data, op.path, op.values); continue }
-    if (op.op === 'meter') { meterValues(data, op); continue }
+    if (op.op === 'meter') { meterValues(data, op, initials); continue }
     const source = location(data, op.op === 'move' ? op.from : op.path)
     pointer(op.path)
-    if (!source.parent || !Object.hasOwn(source.parent, source.key)) continue // field may not exist in an earlier turn
+    if (!source.parent || !Object.hasOwn(source.parent, source.key)) continue
     const value = source.parent[source.key]
     if (op.op === 'move') {
-      if (op.path === op.from || op.path.startsWith(op.from + '/')) throw Error('变量迁移目标不能位于原字段内部')
+      if (op.path === op.from || op.path.startsWith(op.from + '/')) continue
       const target = location(data, op.path, true)
-      if (!target.parent || Object.hasOwn(target.parent, target.key)) throw Error('变量迁移目标已存在：' + op.path)
+      if (!target.parent || !free(target, op.path, initials)) continue
       target.parent[target.key] = value; delete source.parent[source.key]
     } else if (op.op === 'remove') delete source.parent[source.key]
     else {
-      let next
+      let next = value
       if (op.type === 'string' && ['string', 'number', 'boolean'].includes(typeof value)) next = String(value)
       else if (op.type === 'number' && (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value))) next = Number(value)
       else if (op.type === 'boolean' && [true, false, 'true', 'false'].includes(value)) next = value === true || value === 'true'
-      else throw Error('变量无法无损转换：' + op.path + ' → ' + op.type)
       source.parent[source.key] = next
     }
   }
 }
-function fillMissing(current, defaults, path = '') {
+// The fields the card's initial variables have and the save lacks come in with their initial values; a value the save
+// has stays as played, whatever its type.
+function fillMissing(current, defaults) {
   for (const [key, value] of Object.entries(defaults)) {
     if (forbidden.has(key)) throw Error('初始变量包含不支持的字段：' + key)
     if (key === '$meta') { current[key] = clone(value); continue }
-    const next = path + '/' + key
     if (!Object.hasOwn(current, key)) current[key] = clone(value)
-    else if (object(value) && object(current[key])) fillMissing(current[key], value, next)
-    else if (value !== null && (Array.isArray(value) !== Array.isArray(current[key]) || typeof value !== typeof current[key] || (object(value) && !object(current[key])))) {
-      throw Error('变量类型已变化，请在人物卡 stateMigrations 中声明迁移：' + next)
-    }
+    else if (object(value) && object(current[key])) fillMissing(current[key], value)
   }
 }
-function validatePlans(plans) {
+/** The card's save migrations as its author wrote them: throws the first thing wrong (for the tools that make cards). */
+export function validateStateMigrations(plans) {
   if (!Array.isArray(plans) || plans.length > 100) throw Error('stateMigrations 必须是数组，最多 100 项')
   const ids = new Set()
   for (const plan of plans) {
-    if (!object(plan) || !plan.id || typeof plan.id !== 'string' || forbidden.has(plan.id) || ids.has(plan.id) || !Array.isArray(plan.operations)) throw Error('每项变量迁移需要唯一 id 和 operations')
-    ids.add(plan.id)
-    for (const operation of plan.operations) {
-      if (!object(operation) || !MIGRATION_OPS.includes(operation.op)) throw Error(MIGRATION_OPS_TEXT)
-      pointer(operation.path)
-      if (operation.op === 'move') pointer(operation.from)
-      if (operation.op === 'meter') { pointer(operation.current); pointer(operation.cap) }
-      if (operation.op === 'map') {
-        const values = operation.values
-        if (!object(values) || !Object.keys(values).length || Object.values(values).some(value => typeof value !== 'string')) throw Error('取值映射 values 必须是 {"旧值": "新值"} 形式的非空对象：' + operation.path)
-        // A new value that is also an old one would change again on every load.
-        const chained = Object.values(values).find(value => Object.hasOwn(values, value))
-        if (chained !== undefined) throw Error('取值映射的新值不能同时是旧值：' + chained)
-      }
-      if (operation.op === 'convert' && !['string','number','boolean'].includes(operation.type)) throw Error('不支持的变量转换类型')
+    validatePlan(plan, ids)
+    // An update leaves such a step undone; the card's author hears of it here.
+    const nested = plan.operations.find(op => op.op === 'move' && (op.path === op.from || op.path.startsWith(op.from + '/')))
+    if (nested) throw Error('变量迁移目标不能位于原字段内部：' + nested.path)
+  }
+}
+// The steps an update runs, in order: up to the first one that cannot be read (it and the ones after wait for a card that
+// fixes it), so a later step never runs on a save an earlier one has not reached.
+function runnablePlans(plans) {
+  const ids = new Set(), runnable = []
+  for (const plan of Array.isArray(plans) ? plans.slice(0, 100) : []) {
+    try { validatePlan(plan, ids) } catch { break }
+    runnable.push(plan)
+  }
+  return runnable
+}
+function validatePlan(plan, ids) {
+  if (!object(plan) || !plan.id || typeof plan.id !== 'string' || forbidden.has(plan.id) || ids.has(plan.id) || !Array.isArray(plan.operations)) throw Error('每项变量迁移需要唯一 id 和 operations')
+  ids.add(plan.id)
+  for (const operation of plan.operations) {
+    if (!object(operation) || !MIGRATION_OPS.includes(operation.op)) throw Error(MIGRATION_OPS_TEXT)
+    pointer(operation.path)
+    if (operation.op === 'move') pointer(operation.from)
+    if (operation.op === 'meter') { pointer(operation.current); pointer(operation.cap) }
+    if (operation.op === 'map') {
+      const values = operation.values
+      if (!object(values) || !Object.keys(values).length || Object.values(values).some(value => typeof value !== 'string')) throw Error('取值映射 values 必须是 {"旧值": "新值"} 形式的非空对象：' + operation.path)
+      // A new value that is also an old one would change again on every load.
+      const chained = Object.values(values).find(value => Object.hasOwn(values, value))
+      if (chained !== undefined) throw Error('取值映射的新值不能同时是旧值：' + chained)
     }
+    if (operation.op === 'convert' && !['string','number','boolean'].includes(operation.type)) throw Error('不支持的变量转换类型')
   }
 }
 // Without the card's own gate (its rules too, lib/mod-tools.js cardWriteGate): the limits of the new initial values.
@@ -129,11 +157,16 @@ function defaultsGate(defaults) {
   return limits.length ? createMvuWriteGate({ limits }) : null
 }
 /**
- * Only card-authored, declarative migrations execute; arbitrary JS never rewrites saves. Each migrated snapshot passes the
- * card's write gate as migration (only the values it changed): a break fails the update, a clamp limit brings a value back.
+ * A save follows its card's update in two moves, on every snapshot: the steps of the card's save migrations it has not run
+ * (in order, each once), then the fields the card's initial variables have and it lacks. Nothing else changes: a field the
+ * card no longer lists stays as played, since only the card's own steps say what goes. Only card-authored, declarative
+ * migrations execute; arbitrary JS never rewrites saves. The card's write gate brings a migrated value back into a clamp
+ * limit; the steps are the card author's, so a value they leave outside a rule stays rather than the update failing.
  */
-export function migrateCardSnapshots(chat, defaults, plans = [], removedPaths = [], gate = defaultsGate(defaults)) {
-  validatePlans(plans)
+export function migrateCardSnapshots(chat, defaults, cardPlans = [], gate = defaultsGate(defaults)) {
+  const plans = runnablePlans(cardPlans)
+  // The initial values a save may still hold untouched: the updated card's, and those the previous update filled in.
+  const initials = [defaults, ...(object(chat.cardStateDefaults) ? [chat.cardStateDefaults] : [])]
   let count = 0
   function visit(value) {
     if (!value || typeof value !== 'object') return
@@ -145,8 +178,8 @@ export function migrateCardSnapshots(chat, defaults, plans = [], removedPaths = 
       if (plans.length) value.dshCardMigrations = done
       for (const plan of plans) {
         const digest = hash(plan)
-        if (done[plan.id]) { if (done[plan.id] !== digest) throw Error('已执行的迁移不可修改，请使用新 id：' + plan.id); continue }
-        migrate(value.stat_data, plan.operations)
+        if (done[plan.id]) continue // ran once; a later edit of a step that ran does not run it again
+        migrate(value.stat_data, plan.operations, initials)
         // Move/remove schema paths in parallel; conversion replaces the affected schema only.
         const schemaPath = path => '/' + pointer(path).flatMap(key => ['properties', key.replace(/~/g, '~0').replace(/\//g, '~1')]).join('/')
         for (const op of plan.operations) {
@@ -159,13 +192,11 @@ export function migrateCardSnapshots(chat, defaults, plans = [], removedPaths = 
         }
         done[plan.id] = digest
       }
-      // Only remove fields deleted from the previous definition, never dynamic save-only data.
-      migrate(value.stat_data, removedPaths.map(path => ({op: 'remove', path})))
       fillMissing(value.stat_data, defaults)
       value.schema = {...value.schema,...generateSchema(clone(value.stat_data), value.schema)}
       for (const key of ['strictTemplate','concatTemplateArray','strictSet']) if (Object.hasOwn(defaults.$meta || {},key)) value.schema[key] = defaults.$meta[key]
       cleanUpMetadata(value.stat_data)
-      if (gate) value.stat_data = admitMvuWrite(gate, { source: 'migration', before: { stat_data: original }, after: { stat_data: value.stat_data } }).variables.stat_data
+      if (gate) value.stat_data = gate.check({ source: 'migration', before: { stat_data: original }, after: { stat_data: value.stat_data } }).corrected.stat_data
       if (JSON.stringify(value.stat_data) !== beforeData) {
         value.display_data = clone(value.stat_data)
         value.delta_data = {}
@@ -274,32 +305,11 @@ export function createLiveCardUpdate({readGlobals = async () => ({}), readWorldB
       return value
     })
   }
-  async function prepare(chat, card, previous) {
+  // The game on the updated card: its saves upgraded (migrateCardSnapshots), its opening's <initvar> refreshed. Throws
+  // only when the updated card's initial variables cannot be read; the game then keeps the card it has.
+  async function prepare(chat, card) {
     const defaults = await initialDefaults(chat, card)
-    const plans = card.extensions?.dsh_tavern?.stateMigrations || []
-    validatePlans(plans)
-    let unchanged = false
-    const removedPaths = []
-    // Older saves may lack the full card definition but still retain the opening
-    // worldbook. Use that historical definition, never the edited library, as baseline.
-    const oldDefinition = previous?.cardDefinitionSnapshot || (previous?.openingWorldbookSnapshot?.document
-      ? {...card,first_mes:previous.messages.find(message => message.greeting)?.sourceText || '',alternate_greetings:[]} : null)
-    if (oldDefinition) {
-      const oldDefaults = previous.cardStateDefaults || await initialDefaults(previous, oldDefinition)
-      // plain deep equality (same JSON.stringify input the hash used), no sha256 of both sides.
-      unchanged = JSON.stringify(oldDefaults) === JSON.stringify(defaults) && JSON.stringify(previous.cardDefinitionSnapshot?.extensions?.dsh_tavern?.stateMigrations || []) === JSON.stringify(plans)
-      const oldShape = clone(oldDefaults)
-      for (const plan of plans) if (!previous.cardStateMigrationIds?.includes(plan.id)) migrate(oldShape, plan.operations)
-      function collectRemoved(old, next, path = '') {
-        for (const [key, value] of Object.entries(old)) {
-          if (key === '$meta') continue
-          const childPath = path + '/' + key.replace(/~/g, '~0').replace(/\//g, '~1')
-          if (!Object.hasOwn(next, key)) removedPaths.push(childPath)
-          else if (object(value) && object(next[key])) collectRemoved(value, next[key], childPath)
-        }
-      }
-      collectRemoved(oldShape, defaults)
-    }
+    const plans = runnablePlans(card.extensions?.dsh_tavern?.stateMigrations)
     const migrated = clone(chat)
     // Explicit resource reload refreshes ordinary display formatting. Keep real
     // template output and processing markers: replaying EJS could repeat effects.
@@ -308,7 +318,6 @@ export function createLiveCardUpdate({readGlobals = async () => ({}), readWorldB
         delete message.tavernPluginData.template_display
       }
     }
-    migrated.cardStateDefaults = clone(defaults)
     migrated.cardStateMigrationIds = plans.map(plan => plan.id)
     const selected=chat.messages.find(message=>message.greeting)?.swipeId||0
     const states=[];states[selected]=defaults
@@ -320,9 +329,8 @@ export function createLiveCardUpdate({readGlobals = async () => ({}), readWorldB
     // The refreshed <initvar> is part of every later round's stage prefix: carry the stage records the
     // game already had over to the new prefix, as an imported save does, so its rounds keep their scenes.
     rebindImportedStage(chat, migrated, () => {})
-    if (unchanged) return migrated
-    const count = migrateCardSnapshots(migrated, defaults, plans, removedPaths, writeGate ? writeGate(card) : undefined)
-    if ((Object.keys(defaults).length && chat.mvu?.enabled || plans.length || removedPaths.length) && !count) throw Error('当前存档缺少可迁移的 MVU 快照，未应用更新')
+    migrateCardSnapshots(migrated, defaults, plans, writeGate ? writeGate(card) : undefined)
+    migrated.cardStateDefaults = clone(defaults)
     return migrated
   }
   const liveStatusRules = rules => persistentStatusDeclarations(rules).map(({ rule }) => rule).filter(rule => /<%/.test(rule.replaceString))
