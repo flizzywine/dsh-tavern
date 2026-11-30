@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { apply, name } from '../tavern-plugin/packages/dsh-tavern-story-director/lib/index.js'
+import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 
 const version = turn => 'version-' + turn
 const direction = '让调查触及同伴之间的信任。'
@@ -9,13 +10,14 @@ const writeGuide = (request, text = direction) => request.tools[0].execute({ tex
 
 function fixture({ model = selection, history, storySettings } = {}) {
   const records = new Map(), handlers = new Map(), requests = [], openings = new Map()
-  let settled, guide, live, generate = () => '可以从信件来源切入。', latest = 1
+  let settled, timelineChanged, guide, live, generate = () => '可以从信件来源切入。', latest = 1
   const tavern = {
     capabilities: { guideSource: 1, taskHistoryRecall: 1 },
     handle(key, handler) { handlers.set(key, handler) },
     member() { return () => {} },
     guideSource({ text }) { guide = text },
     onTurnSettled(listener) { settled = listener },
+    onTimelineChanged(listener) { timelineChanged = listener },
     async readGameData({ gameId }) {
       return structuredClone(records.get(gameId) ?? (gameId === 'game' && model
         ? { model, enabled: true, guideText: '', anchor: null, turns: [] } : null))
@@ -49,6 +51,7 @@ function fixture({ model = selection, history, storySettings } = {}) {
     model(handler) { generate = handler },
     guide: (gameId = 'game', options) => guide({ gameId, ...options }),
     move(turn) { latest = turn },
+    rollback(turn = latest) { latest = turn; return timelineChanged({ gameId: 'game', kind: 'rollback' }) },
     settle(turn) { latest = turn; return settled({ gameId: 'game', turn, textVersion: version(turn) }) }
   }
 }
@@ -113,6 +116,42 @@ test('每轮复盘沿用或更新 Guide，工具可以清除引导', async () =>
   f.model(() => '')
   await f.settle(4)
   assert.equal(f.requests.length, 5)
+})
+
+test('暂停后明确应用 Guide 会恢复注入，撤回未完成输入仍将同一份 Guide 送入正文', async () => {
+  const f = fixture()
+  await f.call('set-enabled', { enabled: false })
+  assert.equal((await f.ask('discussion', '先聊聊剧情。')).enabled, false)
+  f.model(request => { writeGuide(request); return '' })
+  const applied = await f.ask('apply', '应用这个走向。')
+  assert.equal(applied.enabled, true)
+  await f.rollback()
+  assert.equal((await f.call('state')).turns.at(-1).beforeRewrite, undefined)
+
+  const planner = createContextPlanner({ prompt: () => '', async guideSections(gameId, settings) {
+    const text = await f.guide(gameId, settings)
+    return text ? [{ text }] : []
+  } })
+  const body = await planner.plan({ purpose: 'body', chat: { sessionId: 'game', mode: 'story' }, card: { name: '角色' },
+    guideRequest: { beforeBody: true } })
+  assert.match(body.text, /<user_guide>[\s\S]*【侧边导演 Guide】\s*让调查触及同伴之间的信任。[\s\S]*<\/user_guide>/)
+})
+
+test('已写正文回退后，玩家可以将历史 Guide 直接应用到当前剧情', async () => {
+  const f = fixture()
+  f.move(2)
+  f.model(request => { writeGuide(request); return '' })
+  await f.ask('applied-in-old-story', '应用这个走向。')
+  await f.rollback(1)
+  const rewound = await f.call('state')
+  assert.equal(rewound.guide, null)
+  assert.deepEqual(rewound.recoverableGuide, { id: 'applied-in-old-story', direction })
+  await assert.rejects(f.call('reapply-guide', { guideId: 'stale-id' }), /可重新应用的 Guide 已变化/)
+  const applied = await f.call('reapply-guide', { guideId: rewound.recoverableGuide.id })
+  assert.deepEqual(applied.anchor, { turn: 1, textVersion: version(1) })
+  assert.equal(applied.recoverableGuide, null)
+  assert.equal(await f.guide(), '【侧边导演 Guide】\n' + direction)
+  assert.equal(f.requests.length, 1)
 })
 
 test('导演开局读取一次完整设定，之后每轮复盘接收新正文', async () => {

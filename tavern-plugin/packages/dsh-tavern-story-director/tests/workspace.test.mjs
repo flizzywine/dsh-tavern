@@ -66,7 +66,11 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
       }
       if (name === director + '/reset') return state = { ...state, enabled: false, guideText: '', turns: [], conversationId: 'new-conversation' }
       if (name === director + '/stop') return true
-      if (name === director + '/set-enabled') return { ...state, enabled: args.enabled }
+      if (name === director + '/set-enabled') return state = { ...state, enabled: args.enabled }
+      if (name === director + '/reapply-guide') {
+        assert.equal(args.guideId, state.recoverableGuide.id)
+        return state = { ...state, enabled: true, guideText: direction, guide: { direction }, recoverableGuide: null }
+      }
       assert.fail('意外的宿主调用 ' + name)
     }
   }
@@ -156,6 +160,17 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     assert.equal(host.querySelector('.tavern-director-guide p').textContent, direction)
     await click('暂停')
     assert.match(host.textContent, /Guide 已暂停/)
+    await act(async () => {
+      state = { ...state, guideText: '', guide: null, recoverableGuide: { id: activeId, direction } }
+      watches.get('director')(state)
+    })
+    const previousGuide = host.querySelector('.tavern-director-guide details')
+    assert.equal(previousGuide.querySelector('summary').textContent, '上次在对话里设置的 Guide')
+    previousGuide.open = true
+    await click('重新应用')
+    assert.equal(calls.at(-1)[0], director + '/reapply-guide')
+    assert.equal(host.querySelector('.tavern-director-guide p').textContent, direction)
+    assert.equal(host.querySelector('.tavern-director-guide details'), null)
     await click('查看子代理轨迹')
     assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
     const draft = '  再说一下钟楼的伏笔。'

@@ -203,11 +203,11 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function toggle() {
+      async function updateGuide(action, args) {
         setError('')
         setSwitching(true)
         try {
-          applyResponse(await ui.callHost(plugin + '/set-enabled', { gameId, enabled: !state.enabled }))
+          applyResponse(await ui.callHost(plugin + '/' + action, { gameId, ...args }))
         } catch (failure) {
           setError(failure.message || String(failure))
         } finally {
@@ -266,8 +266,14 @@ window.__ModuleLoader__.load({
       const guidePanel = state && guideOpen && h('div', { id: guidePanelId, className: 'tavern-director-guide' },
         h('p', null, direction || '当前没有 Guide。'),
         !state.enabled && state.guideText && h('p', null, 'Guide 已暂停'),
+        state.recoverableGuide && h('details', null,
+          h('summary', null, '上次在对话里设置的 Guide'),
+          h('p', null, state.recoverableGuide.direction),
+          h('button', { type: 'button', className: 'tavern-director-guide-button', disabled: busy || review,
+            onClick: () => updateGuide('reapply-guide', { guideId: state.recoverableGuide.id, conversationId: state.conversationId }) }, '重新应用')),
         state.model && h('button', {
-          type: 'button', className: 'tavern-director-guide-button', onClick: toggle, disabled: changingGuide
+          type: 'button', className: 'tavern-director-guide-button', disabled: changingGuide,
+          onClick: () => updateGuide('set-enabled', { enabled: !state.enabled })
         },
           state.enabled ? '暂停' : state.guideText ? '恢复' : '开启自动复盘'))
       const firstParagraph = question.split('\n\n', 1)[0]

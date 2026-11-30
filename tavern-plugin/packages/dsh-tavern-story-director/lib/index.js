@@ -48,6 +48,13 @@ const anchorOf = state => ({ turn: state.turn, textVersion: state.textVersion })
 const sameAnchor = (a, b) => a?.turn === b?.turn && a?.textVersion === b?.textVersion
 const rewritten = (before, after) => Boolean(before && after.turn <= before.turn && !sameAnchor(before, after))
 
+function recoverableGuide(state) {
+  if (state.guideText) return null
+  const entry = state.turns.findLast(turn => turn.applied)
+  const direction = clean(entry?.appliedGuide)
+  return entry?.beforeRewrite && direction && allowedGuide(direction) ? { id: entry.id, direction } : null
+}
+
 function forgetStoryContext(state) {
   return {
     ...state,
@@ -82,7 +89,14 @@ export function apply(ctx) {
   }
 
   async function present(gameId, state, phase = '', anchor) {
-    return { ...state, phase, guide: await activeGuide(gameId, state, anchor) }
+    return { ...state, phase, guide: await activeGuide(gameId, state, anchor), recoverableGuide: recoverableGuide(state) }
+  }
+
+  async function anchorStillInStory(gameId, anchor, latest) {
+    if (!anchor) return false
+    if (sameAnchor(anchor, latest)) return true
+    return latest.turn > anchor.turn && typeof tavern.getTurn === 'function' &&
+      sameAnchor(anchor, await tavern.getTurn({ gameId, turn: anchor.turn }))
   }
 
   async function publish(gameId, state, phase, anchor) {
@@ -240,6 +254,7 @@ export function apply(ctx) {
         context,
         order: report.order,
         ...(traceSessionId ? { traceSessionId } : {}),
+        enabled: state.enabled || Boolean(request && updated && guideText),
         guideText,
         anchor: updated || !request ? anchor : state.anchor,
         lastRequest: { id: request?.id ?? run.id, prompt: requestPrompt.slice(0, 9000), truncated: requestPrompt.length > 9000,
@@ -287,12 +302,9 @@ export function apply(ctx) {
       // source turn still belongs to this storyline.
       const phase = runs.get(gameId)?.phase
       if (!guide && beforeBody && state.enabled && state.guideText && state.anchor &&
-          phase !== 'timeline' && phase !== 'reset' && allowedGuide(state.guideText) && typeof tavern.getTurn === 'function') {
-        const now = await tavern.getTurnState({ gameId })
-        if (now.turn > state.anchor.turn) {
-          const source = await tavern.getTurn({ gameId, turn: state.anchor.turn })
-          if (sameAnchor(source, state.anchor)) guide = { direction: state.guideText }
-        }
+          phase !== 'timeline' && phase !== 'reset' && allowedGuide(state.guideText) &&
+          await anchorStillInStory(gameId, state.anchor, await tavern.getTurnState({ gameId }))) {
+        guide = { direction: state.guideText }
       }
       return guide ? '【侧边导演 Guide】\n' + guide.direction : ''
     }
@@ -386,8 +398,29 @@ export function apply(ctx) {
     })
   })
 
-  tavern.onTimelineChanged?.(({ gameId, kind }) => {
+  tavern.handle(name + '/reapply-guide', ({ gameId, guideId, conversationId }) => {
+    gameId = requireGameId(gameId)
+    if (runs.has(gameId)) throw new Error('导演正在处理上一条操作')
+    return start(gameId, 'switch', null, async (state, signal) => {
+      const guide = recoverableGuide(state)
+      if (!guide || guide.id !== guideId || (conversationId ?? '') !== (state.conversationId ?? '')) {
+        throw new Error('可重新应用的 Guide 已变化，请刷新后重试')
+      }
+      if (!state.model) throw new Error('请先为侧边导演选择模型')
+      const latest = await tavern.getTurnState({ gameId })
+      signal.throwIfAborted()
+      return save(gameId, { ...state, enabled: true, guideText: guide.direction, anchor: anchorOf(latest) })
+    })
+  })
+
+  tavern.onTimelineChanged?.(async ({ gameId, kind }) => {
     if (!['rollback', 'undo-rollback', 'regenerate', 'edit', 'fork'].includes(kind)) return
+    if (kind === 'rollback') {
+      const [state, latest] = await Promise.all([read(gameId), tavern.getTurnState({ gameId })])
+      // Withdrawing an unfinished input also reports a rollback. Keep directions based on story that still exists.
+      const anchor = activeRuns.get(gameId)?.anchor ?? state.context?.anchor ?? state.anchor
+      if (await anchorStillInStory(gameId, anchor, latest)) return
+    }
     const previous = runs.get(gameId)
     if (previous?.phase === 'timeline' || previous?.phase === 'reset') return previous.promise
     if (previous?.phase === 'chat' || previous?.phase === 'review') abortRun(gameId, previous)
