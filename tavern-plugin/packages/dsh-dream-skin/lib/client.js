@@ -6815,7 +6815,7 @@ return FontPicker;
 			// callback reads it, so nothing is restored after an explicit reset.
 			let skinRestoreCount = 0;
 			const MAX_SKIN_RESTORES = 8;
-			let restoreTimer = null;
+			let restoreGeneration = 0;
 			const restoreSavedSkin = () => {
 				if (skinRestoreCount >= MAX_SKIN_RESTORES) return;
 				const savedSkin = readSavedSkin();
@@ -6839,8 +6839,12 @@ return FontPicker;
 				}
 			};
 			const scheduleSkinRestore = () => {
-				if (restoreTimer !== null) clearTimeout(restoreTimer);
-				restoreTimer = setTimeout(restoreSavedSkin, 0);
+				// Restore after all theme presenters, but before paint.
+				// A timer lets settings adoption (including font size) flash the built-in theme.
+				const generation = ++restoreGeneration;
+				queueMicrotask(() => {
+					if (generation === restoreGeneration) restoreSavedSkin();
+				});
 			};
 			restoreSavedSkin();
 			// Built-in preference durability (issue #11): DSH persists the built-in
@@ -6932,7 +6936,7 @@ return FontPicker;
 			disarmReset();
 			scheduleSkinRestore();
 			ctx.effect(() => () => {
-				if (restoreTimer !== null) clearTimeout(restoreTimer);
+				restoreGeneration += 1;
 				if (builtinSettleTimer !== null) clearTimeout(builtinSettleTimer);
 				if (resetTimer !== null) clearTimeout(resetTimer);
 				// Adversarial-review F4: stop the composer marker's poll timer and
