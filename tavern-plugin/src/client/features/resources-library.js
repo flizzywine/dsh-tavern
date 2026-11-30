@@ -3,7 +3,6 @@
 				const h = React.createElement;
 				const [request, setRequest] = React.useState({ page: 1 });
 				const [page, setPage] = React.useState(null);
-				const [jump, setJump] = React.useState("");
 				const [loading, setLoading] = React.useState(true);
 				const [error, setError] = React.useState("");
 				function load(number) {
@@ -17,7 +16,6 @@
 					rpc("getResource", { path: item.path, page: request.page }, sessionId, { signal }).then(result => {
 						if (signal.aborted) return;
 						setPage(result);
-						setJump(String(result.page));
 					}, err => {
 						if (!signal.aborted) setError(String(err?.message || err));
 					}).finally(() => { if (!signal.aborted) setLoading(false); });
@@ -37,14 +35,8 @@
 						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || page.page <= 1, onClick: () => load(page.page - 1) }, "上一页"),
 						h("span", { role: "status" }, "第 " + page.page + " / " + page.pageCount + " 页"),
 						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || page.page >= page.pageCount, onClick: () => load(page.page + 1) }, "下一页"),
-						h("form", { className: "dsh-tavern-script-page-jump", onSubmit(event) {
-							event.preventDefault();
-							const target = Number(jump);
-							if (!loading && Number.isSafeInteger(target) && target >= 1 && target <= page.pageCount && target !== page.page) load(target);
-						} },
-							h("input", { type: "number", "aria-label": "剧本页码", min: 1, max: page.pageCount, step: 1, required: true,
-								value: jump, onChange: event => setJump(event.target.value) }),
-							h("button", { type: "submit", className: "dsh-tavern-btn", disabled: loading || Number(jump) === page.page }, "跳转"))) : null);
+						h(InlineField, { kind: "number", label: "跳转到", controlLabel: "剧本页码", unit: "页", integer: true,
+							min: 1, max: page.pageCount, value: page.page, disabled: loading, onCommit: load })) : null);
 			}
 
 			function TavernResourcesTab(props) {

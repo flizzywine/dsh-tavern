@@ -1183,7 +1183,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-viewer-heading output, .dti-viewer-toolbar output { color: #b9bdc5; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dti-viewer-content { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; min-height: 0; min-width: 0; }
 .dti-viewer-stage { position: relative; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; min-width: 0; min-height: 0; overscroll-behavior: contain; }
-.dti-viewer-picture { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; user-select: none; touch-action: none; }
+.dti-viewer-picture { grid-area: 1 / 1; display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; user-select: none; touch-action: none; }
 .dti-viewer-picture[data-zoomed] { cursor: grab; }
 .dti-viewer-picture[data-dragging] { cursor: grabbing; }
 .dti-viewer-button { display: inline-grid; place-items: center; box-sizing: border-box; flex: none; min-width: 40px; height: 40px; border: .5px solid #43464d; border-radius: 9px; padding: 0 8px; background: #24262b; color: inherit; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
@@ -1201,8 +1201,8 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-viewer-neighbor:is(:hover, :focus-visible) img { opacity: .58; }
 .dti-viewer-neighbor span { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgb(19 26 22 / .88); }
 .dti-viewer-neighbor svg { width: 16px; height: 16px; }
-.dti-viewer-layout:is([data-tight-neighbors], [data-zoomed]) .dti-viewer-neighbor { display: none; }
-.dti-viewer-layout:not([data-tight-neighbors], [data-zoomed]) .dti-viewer-pagination { display: none; }
+.dti-viewer-layout:is(:not([data-neighbors=side]), [data-zoomed]) .dti-viewer-neighbor { display: none; }
+.dti-viewer-layout:not([data-neighbors=bottom], [data-zoomed]) .dti-viewer-pagination { display: none; }
 @media (prefers-reduced-motion: no-preference) { .dti-viewer-neighbor img { transition: opacity .18s ease; } }
 .dti-viewer-toolbar { justify-content: center; gap: 6px 11px; flex-wrap: wrap; }
 .dti-viewer-group { gap: 4px; }
@@ -1220,7 +1220,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const [transform, setTransform] = React.useState({ zoom: 1, x: 0, y: 0 })
       const [dragging, setDragging] = React.useState(false)
       const [imageWarning, setImageWarning] = React.useState('')
-      const [loadFailed, setLoadFailed] = React.useState(false)
+      const [imageLoad, setImageLoad] = React.useState(null)
       const dialogRef = React.useRef(null)
       const stageRef = React.useRef(null)
       const imageRef = React.useRef(null)
@@ -1242,7 +1242,12 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const shownImage = view.images?.[at]
       const shownId = vTotal ? versions[vAt] : (shownImage?.jobId || view.jobIds[at])
       const jobImage = id => id ? BASE + '/jobs?id=' + encodeURIComponent(id) + '&image=1' : ''
-      const src = (!vTotal && shownImage?.url) || jobImage(shownId)
+      const sourceUrl = (!vTotal && shownImage?.url) || jobImage(shownId)
+      const fallbackUrl = !vTotal && shownImage?.fallbackUrl
+      const load = imageLoad?.sourceUrl === sourceUrl ? imageLoad : null
+      const src = load?.fallback ? fallbackUrl : sourceUrl || fallbackUrl
+      const loadFailed = load?.status === 'failed'
+      const imageReady = load?.status === 'ready'
       const title = shownImage?.alt || view.note || '插图'
 
       function animateEntrance(element) {
@@ -1334,7 +1339,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const reset = () => setTransform({ zoom: 1, x: 0, y: 0 })
       const wheel = React.useRef(null)
       wheel.current = event => {
-        if (!src || loadFailed || !event.deltaY || event.ctrlKey || event.metaKey) return
+        if (!imageReady || !event.deltaY || event.ctrlKey || event.metaKey) return
         if (event.cancelable) event.preventDefault()
         changeZoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, { x: event.clientX, y: event.clientY })
       }
@@ -1417,19 +1422,17 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         const content = stage.parentElement
         const layout = content.parentElement
         const alignNeighbors = () => {
+          // 图片还没有尺寸时沿用上一张的摆法（首张载入前两处都不显示），切换按钮不在底栏和两侧之间来回跳。
+          if (photo && !photo.offsetWidth) return
           const width = photo?.offsetWidth || stage.clientWidth
           content.style.setProperty('--dti-picture-half', width / 2 + 'px')
-          layout.toggleAttribute('data-tight-neighbors', stage.clientWidth - width < 104)
+          layout.setAttribute('data-neighbors', stage.clientWidth - width < 104 ? 'bottom' : 'side')
         }
         alignNeighbors()
         const observer = new ResizeObserver(alignNeighbors)
         observer.observe(stage)
         if (photo) observer.observe(photo)
-        return () => {
-          observer.disconnect()
-          content.style.removeProperty('--dti-picture-half')
-          layout.removeAttribute('data-tight-neighbors')
-        }
+        return () => observer.disconnect()
       }, [view.open, total, src, loadFailed])
 
       React.useLayoutEffect(() => {
@@ -1437,7 +1440,6 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         pointers.current.clear()
         swipe.current = null
         setDragging(false)
-        setLoadFailed(false)
       }, [view.open, src])
 
       if (!view.open) return null
@@ -1458,14 +1460,17 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
           h('span', null, icon)),
           () => go(delta), { className: 'dti-viewer-button dti-viewer-neighbor', 'data-direction': delta < 0 ? 'previous' : 'next' })
       }
-      const canZoom = Boolean(src) && !loadFailed
+      const canZoom = imageReady
       const redraw = Boolean(illustrationAction('redraw'))
       const imageEdit = Boolean(illustrationAction('image-edit'))
       const editPrompt = Boolean(illustrationAction('prompt'))
 
       return h('dialog', {
         ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || '图片预览',
-        onClose: () => openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null }),
+        onClose: () => {
+          setImageLoad(null)
+          openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null })
+        },
         onCancel: event => { event.preventDefault(); close() },
         onKeyDown: event => {
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -1497,10 +1502,18 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
               'data-zoomed': zoom > 1 ? '' : undefined, 'data-dragging': dragging ? '' : undefined,
               onPointerDown: down, onPointerMove: move, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end,
               onDoubleClick: () => zoom > 1 ? reset() : changeZoom(2),
-              onError: () => setLoadFailed(true),
-              onLoad: event => animateEntrance(event.currentTarget),
+              onError: () => {
+                const fallback = Boolean(fallbackUrl && fallbackUrl !== src)
+                setImageLoad({ sourceUrl, fallback: fallback || load?.fallback, status: fallback ? 'loading' : 'failed' })
+              },
+              onLoad: event => {
+                setImageLoad({ sourceUrl, fallback: load?.fallback, status: 'ready' })
+                animateEntrance(event.currentTarget)
+              },
               style: { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')' },
-            }) : h('p', { role: 'status', className: 'dti-viewer-message' }, view.working ? '正在生成图片' : '图片无法显示'),
+            }) : null,
+            !imageReady ? h('p', { role: 'status', className: 'dti-viewer-message' },
+              view.working ? '正在生成图片' : loadFailed || !src ? '图片无法显示' : '正在加载图片…') : null,
             imageWarning ? h('p', { role: 'status', className: 'dti-viewer-notice' }, imageWarning) : null),
           total > 1 ? neighbor(1) : null),
           h('footer', { className: 'dti-viewer-toolbar' },
@@ -1643,6 +1656,10 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
   [data-dti-inline-wrap=side] > :is(.dsh-tavern-image-preview, img), [data-dti-inline-wrap=side] .dti-inline-picture-frame { width: 100% !important; }
   [data-dti-inline-wrap=side] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; max-height: none !important; }
   [data-dti-wrap-prose=side] [data-dti-side-resume] { clear: both; }
+  [data-dti-before-picture] { display: flow-root !important; clear: both; box-sizing: border-box; margin-block-end: 0 !important; min-block-size: var(--dti-pair-height); }
+  [data-dti-before-picture=right] { padding-inline-end: calc(var(--dti-pair-width) + 16px); }
+  [data-dti-before-picture=left] { padding-inline-start: calc(var(--dti-pair-width) + 16px); }
+  [data-dti-inline-layout][data-dti-picture-pair] { width: var(--dti-inline-width); margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto) !important; margin-block-start: calc(-1 * var(--dti-pair-height)) !important; }
   [data-dti-wrap-prose][data-dti-text-scaled] { font-size: calc(var(--dsh-content-font-size, var(--fork-reading-size, 1rem)) * var(--dti-text-scale)) !important; }
 }
 @container dti-layout-flow (min-width: 650px) {
@@ -1656,12 +1673,19 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
   [data-dti-wrap-prose=both] :is([data-dti-center-resume], [data-dti-center-resume] ~ *, :has([data-dti-center-resume]) ~ *) { column-span: all; }
   [data-dti-wrap-prose=both] [data-dti-center-resume] { padding-block-start: var(--dti-resume-padding, 0px); }
 }
-[data-dti-layout-flow]:has(> [data-dti-inline-wrap], > [data-dsh-script-media] [data-dti-inline-wrap]) { display: flow-root; }
-[data-dti-layout-flow]:has(> [data-dsh-script-media] [data-dti-inline-wrap]) > [data-dsh-script-media]:has([data-dti-inline-wrap]),
-[data-dti-layout-flow]:has(> [data-dsh-script-media] [data-dti-inline-wrap]) > [data-dsh-script-media]:has([data-dti-inline-wrap]) > div { display: contents; }
+[data-dti-layout-flow]:has(> :is([data-dti-inline-wrap], [data-dti-picture-pair]), > [data-dsh-script-media] :is([data-dti-inline-wrap], [data-dti-picture-pair])) { display: flow-root; }
+[data-dti-layout-flow] > [data-dsh-script-media]:has(:is([data-dti-inline-wrap], [data-dti-picture-pair])),
+[data-dti-layout-flow] > [data-dsh-script-media]:has(:is([data-dti-inline-wrap], [data-dti-picture-pair])) > div { display: contents; }
 [data-dti-layout-flow] > [data-dti-wrap-prose] { display: block; }
-[data-dti-layout-flow] > [data-dti-wrap-prose] > * { content-visibility: visible !important; }
-[data-dti-layout-flow] > .fork-bubbles[data-dti-wrap-prose] > * + * { margin-block-start: .65em; }
+/* Stage narration must share the float context. Keep lazy layout for the other blocks. */
+[data-dti-layout-flow] > [data-dti-wrap-prose] > *,
+[data-dti-layout-flow] > .fork-bubbles > :is([data-dti-wrap-prose], [data-dti-before-picture]) { content-visibility: visible !important; }
+[data-dti-layout-flow] > .fork-bubbles:has(> [data-dti-wrap-prose]) { display: block; }
+[data-dti-layout-flow] > .fork-bubbles:is([data-dti-wrap-prose], :has(> [data-dti-wrap-prose])) > * + * { margin-block-start: .8em; }
+[data-dti-layout-flow] > .fork-bubbles > [data-dti-wrap-prose] ~ *,
+[data-dti-layout-flow] > :is([data-dti-wrap-prose=side], .fork-bubbles:has(> [data-dti-wrap-prose=side])) + * { clear: both; }
+[data-dti-inline-layout=left][data-dti-agent-independent] > .dsh-tavern-image-actions { justify-content: flex-start; }
+[data-dti-inline-layout=right][data-dti-agent-independent] > .dsh-tavern-image-actions { justify-content: flex-end; }
 [data-dti-inline-editing] { cursor: pointer; }
 [data-dti-inline-editing] > :is(img, .dsh-tavern-image-preview) { cursor: pointer; }
 [data-dti-inline-selected] { position: relative; }
@@ -1692,7 +1716,7 @@ button.dti-inline-resize {
   button.dti-inline-resize { min-width: 44px; }
 }
 `
-    let imagePlacement = { position: 'inline', follow: 'scroll', width: 0, layout: 'manual', wrap: false, align: 'center', offset: 50, textScale: 100, caption: true, actions: true }
+    let imagePlacement = { position: 'inline', follow: 'scroll', width: 0, layout: 'manual', wrap: false, align: 'center', offset: 50, textScale: 100, caption: false, actions: true }
     const placementListeners = new Set()
     let openInlineLayout = null
 
@@ -1736,12 +1760,38 @@ button.dti-inline-resize {
       window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: config }))
     }
 
-    function paintInlineLayout(item, settings, adjustment = null) {
+    function agentRoundLayouts(items) {
+      const layouts = new Map()
+      const wideByTurn = new Map()
+      for (const item of items) {
+        const { dtiPlanAlign: align, dtiPlanWidth: width, dtiPlanWrap: wrap } = item.dataset
+        const layout = normalizePlannedImageLayout({ align, width: Number(width), ...(wrap && { wrap }) })
+        if (!layout) continue
+        layouts.set(item, layout)
+        if (layout.align !== 'center' || layout.wrap !== 'none' || layout.width < 60) continue
+        const turn = item.closest('.dsh-tavern-assistant')
+        if (!turn) continue
+        if (!wideByTurn.has(turn)) wideByTurn.set(turn, [])
+        wideByTurn.get(turn).push(item)
+      }
+      for (const figures of wideByTurn.values()) {
+        if (figures.length < 2) continue
+        // When a turn repeats wide standalone layouts, retain its strongest major illustration.
+        const main = figures.reduce((best, item) => layouts.get(item).width > layouts.get(best).width ? item : best)
+        let side = 'right'
+        for (const item of figures) {
+          if (item === main) continue
+          const image = item.querySelector('img[src]')
+          const portrait = image.naturalHeight > image.naturalWidth * 1.18
+          layouts.set(item, { align: side, width: portrait ? 36 : 42, wrap: 'auto' })
+          side = side === 'right' ? 'left' : 'right'
+        }
+      }
+      return layouts
+    }
+
+    function paintInlineLayout(item, settings, adjustment, planned) {
       const agent = settings.layout === 'agent'
-      const planned = agent ? normalizePlannedImageLayout({
-        align: item.dataset.dtiPlanAlign, width: Number(item.dataset.dtiPlanWidth),
-        ...(item.dataset.dtiPlanWrap && { wrap: item.dataset.dtiPlanWrap }),
-      }) : null
       const align = agent ? planned?.align || 'center' : adjustment?.align || settings.align
       const width = agent ? (planned ? planned.width + '%' : '48%') : adjustment?.width ?? settings.width
       const wrap = agent ? planned?.wrap ?? (planned ? (align !== 'center' ? 'side' : 'none') : 'auto')
@@ -1763,10 +1813,33 @@ button.dti-inline-resize {
     }
 
     function followingPictureProse(slot) {
-      const prose = slot.nextElementSibling
-      if (!prose?.matches('.fork-bubbles, .dsh-tavern-colored-markdown, .markdown, p, [data-dti-prose]')) return null
-      if (prose.querySelector('figure, img, h1, h2, h3, h4, pre, table, ol, ul, iframe')) return null
+      let prose = slot.nextElementSibling
+      // Dialogue starts a new reading beat. Only the leading narration may flow around an image.
+      if (prose?.matches('.fork-bubbles') && prose.querySelector('.fork-bubble')) prose = prose.firstElementChild
+      return pictureProse(prose)
+    }
+
+    function pictureProse(prose) {
+      if (!prose?.matches('.fork-bubbles, .fork-stage-markdown, .dsh-tavern-colored-markdown, .markdown, p, [data-dti-prose]')) return null
+      if (prose.matches('.fork-bubble') || prose.querySelector('.fork-bubble, figure, img, h1, h2, h3, h4, pre, table, ol, ul, iframe')) return null
       return prose.textContent.trim() ? prose : null
+    }
+
+    function agentNarration(prose) {
+      if (!prose || prose.matches('blockquote') || prose.querySelector('blockquote')) return null
+      const text = prose.textContent.trim()
+      return /^[「『“\u0022]/u.test(text) ? null : prose
+    }
+
+    function precedingPictureProse(slot) {
+      let prose = slot.previousElementSibling
+      if (prose?.matches('.fork-bubbles') && prose.querySelector('.fork-bubble')) prose = prose.lastElementChild
+      return agentNarration(pictureProse(prose))
+    }
+
+    function agentSideWidth(item, width, available) {
+      const preferred = available * parseFloat(width) / 100
+      return Math.round(Math.min(Math.max(184, preferred), inlineWrapWidth(item, 'side'), 520))
     }
 
     function isInlinePictureSlot(slot) {
@@ -1785,12 +1858,14 @@ button.dti-inline-resize {
       const leadDialogue = isDialogue(first, texts[0])
       if (leadDialogue) {
         const narration = paragraphs[1]
-        if (!narration || isDialogue(narration, texts[1]) || isShort(texts[1], 45, 85)) return null
-      } else if (isShort(texts[0], 23, 43)) return null
+        if (!narration || isDialogue(narration, texts[1])) return null
+      }
 
       // A question can flow into its narration, while a new short beat resumes at full width.
+      const firstNarration = leadDialogue ? 1 : 0
+      const shortLead = isShort(texts[firstNarration], 30, 59)
       const resume = paragraphs.find((node, index) => index > 0 &&
-        (isShort(texts[index], 30, 59) || isDialogue(node, texts[index]))) ??
+        (isDialogue(node, texts[index]) || (!shortLead && index > firstNarration && isShort(texts[index], 30, 59)))) ??
         (paragraphs.length > 1 && isInlinePictureSlot(prose.nextElementSibling) ? paragraphs.at(-1) : null)
       const { fontSize, lineHeight } = getComputedStyle(first)
       const em = parseFloat(fontSize) || 16
@@ -1833,8 +1908,8 @@ button.dti-inline-resize {
       if (wasSide && (inlineLayoutSlot(item).parentElement?.clientWidth ?? 500) < 500) {
         return Math.max(54, Math.min(68, parseFloat(width))) + '%'
       }
-      const limit = wasSide ? 48 : portrait ? 67 : 100
-      return Math.min(parseFloat(width), limit) + '%'
+      const percent = Math.min(parseFloat(width), wasSide ? 48 : portrait ? 67 : 100) + '%'
+      return wasSide ? `min(${percent}, ${portrait ? 280 : 320}px)` : percent
     }
 
     function markSideResume(prose, resume) {
@@ -1909,7 +1984,7 @@ button.dti-inline-resize {
         align: INLINE_ALIGNMENTS.some(([key]) => key === config.imageDisplayAlign) ? config.imageDisplayAlign : 'center',
         offset: normalizeInlineImageOffset(config.imageDisplayOffset),
         textScale: normalizeWrapTextScale(config.imageDisplayTextScale),
-        caption: config.imageDisplayCaption !== false,
+        caption: config.imageDisplayCaption === true,
         actions: config.imageDisplayActions !== false,
       }
       if (Object.keys(next).every(key => next[key] === imagePlacement[key])) return
@@ -1974,20 +2049,27 @@ button.dti-inline-resize {
           const nextContexts = new Set()
           const nextProse = new Set()
           const nextObserved = new Set()
+          const agentLayouts = settings.layout === 'agent' ? agentRoundLayouts(next) : null
           for (const item of next) {
             const selected = active === item
-            const { width, wrap, agent, offset, textScale } = paintInlineLayout(item, settings, selected ? draftRef.current : null)
+            const { width, wrap, agent, offset, textScale } = paintInlineLayout(item, settings, selected ? draftRef.current : null, agentLayouts?.get(item))
+            delete item.dataset.dtiPicturePair
+            item.style.removeProperty('--dti-pair-height')
             item.toggleAttribute('data-dti-inline-editing', Boolean(active))
             item.toggleAttribute('data-dti-inline-selected', selected)
             const slot = inlineLayoutSlot(item)
             const container = slot.parentElement
             const prose = followingPictureProse(slot)
             let effectiveWrap = wrap === 'auto' ? 'side' : wrap
-            if (container && wrap !== 'none') nextObserved.add(container)
+            if (container && (wrap !== 'none' || agent)) nextObserved.add(container)
             if (!container || !prose) effectiveWrap = 'none'
-            const sideProse = agent && effectiveWrap === 'side' && container.clientWidth >= 500
+            const wideAgentSide = agent && (wrap === 'side' || wrap === 'auto') && container?.clientWidth >= 500
+            const sideProse = wideAgentSide && prose
               ? agentSideWrapProse(item, prose, slot, width, settings, wrap) : null
-            if (effectiveWrap === 'side' && (container.clientWidth < 500 || (agent && !sideProse))) effectiveWrap = 'none'
+            const shortProse = wideAgentSide && !sideProse && agentNarration(prose)
+            const preceding = wideAgentSide && !sideProse ? precedingPictureProse(slot) : null
+            const pair = preceding && !nextProse.has(preceding) && (!shortProse || preceding.textContent.trim().length > shortProse.textContent.trim().length) ? preceding : null
+            if (effectiveWrap === 'side' && (container.clientWidth < 500 || (agent && (!sideProse && !shortProse || pair)))) effectiveWrap = 'none'
             if (effectiveWrap === 'both') {
               const text = prose.textContent.trim()
               if (container.clientWidth < 650 || inlineWrapWidth(item, 'both') < 160 || text.length < (/[\u3400-\u9fff]/u.test(text) ? 72 : 128))
@@ -1996,16 +2078,38 @@ button.dti-inline-resize {
             if (sideProse) {
               const room = Math.max(0, container.clientWidth - 573)
               const growBy = Math.min(sideProse.width * .18, room * .1)
-              item.style.setProperty('--dti-side-width', Math.round(sideProse.width + growBy) + 'px')
+              const wideGrowth = Math.max(0, container.clientWidth - 1080) * .4
+              const expanded = Math.min(sideProse.width + growBy + wideGrowth,
+                Math.max(sideProse.width + growBy, agentSideWidth(item, width, container.clientWidth)))
+              item.style.setProperty('--dti-side-width', Math.round(expanded) + 'px')
+            } else if (shortProse && !pair) {
+              item.style.setProperty('--dti-side-width', agentSideWidth(item, width, container.clientWidth) + 'px')
             } else item.style.removeProperty('--dti-side-width')
             item.removeAttribute('data-dti-agent-independent')
             setCustomWrap(item, effectiveWrap === 'side' ? container.clientWidth : 0, width, offset)
             if (effectiveWrap === 'none') {
               if (agent) {
-                item.dataset.dtiInlineLayout = 'center'
-                item.style.setProperty('--dti-inline-width', agentIndependentWidth(item, width, wrap))
+                if (!container || container.clientWidth < 500) item.dataset.dtiInlineLayout = 'center'
+                else if (wideAgentSide && item.dataset.dtiInlineLayout === 'center') item.dataset.dtiInlineLayout = 'right'
+                const sideWidth = wideAgentSide ? agentSideWidth(item, width, container.clientWidth) + 'px' : null
+                item.style.setProperty('--dti-inline-width', sideWidth || agentIndependentWidth(item, width, wrap))
                 const photo = item.querySelector('img[src]')
-                item.dataset.dtiAgentIndependent = photo.naturalHeight > photo.naturalWidth * 1.18 ? 'portrait' : ''
+                if (!pair) item.dataset.dtiAgentIndependent = photo.naturalHeight > photo.naturalWidth * 1.18 ? 'portrait' : ''
+                if (pair) {
+                  // Reserve room in the previous passage and keep both nodes in their original reading order.
+                  clearProse(pair)
+                  delete item.dataset.dtiInlineWrap
+                  item.dataset.dtiPicturePair = ''
+                  container.dataset.dtiLayoutFlow = ''
+                  const height = Math.ceil(item.getBoundingClientRect().height) + 'px'
+                  item.style.setProperty('--dti-pair-height', height)
+                  pair.style.setProperty('--dti-pair-height', height)
+                  pair.style.setProperty('--dti-pair-width', sideWidth)
+                  pair.dataset.dtiBeforePicture = item.dataset.dtiInlineLayout
+                  nextContexts.add(container)
+                  nextProse.add(pair)
+                  nextObserved.add(item)
+                }
               }
               delete item.dataset.dtiInlineWrap
               item.style.removeProperty('--dti-center-width')
@@ -2018,6 +2122,7 @@ button.dti-inline-resize {
               continue
             }
             if (effectiveWrap === 'side' && item.dataset.dtiInlineLayout === 'center') item.dataset.dtiInlineLayout = 'right'
+            if (prose.hasAttribute('data-dti-before-picture')) clearProse(prose)
             item.dataset.dtiInlineWrap = effectiveWrap
             container.dataset.dtiLayoutFlow = ''
             prose.dataset.dtiWrapProse = effectiveWrap
@@ -2065,8 +2170,8 @@ button.dti-inline-resize {
           if (active && !next.has(active)) setFigure(null)
         }
         function clear(item) {
-          for (const attr of ['dtiInlineLayout', 'dtiInlineWrap', 'dtiInlineEditing', 'dtiInlineSelected', 'dtiWidthActive', 'dtiHideCaption', 'dtiHideActions', 'dtiCustomSide', 'dtiAgentIndependent']) delete item.dataset[attr]
-          for (const name of ['--dti-inline-width', '--dti-inline-offset', '--dti-side-width', '--dti-center-width', '--dti-center-overlap', '--dti-custom-inset']) item.style.removeProperty(name)
+          for (const attr of ['dtiInlineLayout', 'dtiInlineWrap', 'dtiInlineEditing', 'dtiInlineSelected', 'dtiWidthActive', 'dtiHideCaption', 'dtiHideActions', 'dtiCustomSide', 'dtiAgentIndependent', 'dtiPicturePair']) delete item.dataset[attr]
+          for (const name of ['--dti-inline-width', '--dti-inline-offset', '--dti-side-width', '--dti-center-width', '--dti-center-overlap', '--dti-custom-inset', '--dti-pair-height']) item.style.removeProperty(name)
         }
         function clearProse(prose) {
           clearCenteredResume(prose)
@@ -2074,7 +2179,8 @@ button.dti-inline-resize {
           delete prose.dataset.dtiWrapProse
           delete prose.dataset.dtiCompactProse
           delete prose.dataset.dtiTextScaled
-          for (const name of ['--dti-text-scale', '--dti-center-width', '--dti-center-overlap']) prose.style.removeProperty(name)
+          delete prose.dataset.dtiBeforePicture
+          for (const name of ['--dti-text-scale', '--dti-center-width', '--dti-center-overlap', '--dti-pair-width', '--dti-pair-height']) prose.style.removeProperty(name)
         }
         const resize = new ResizeObserver(() => { if (!scheduled) scheduled = requestAnimationFrame(sync) })
         const loaded = event => {
@@ -3404,8 +3510,6 @@ button.dti-inline-resize {
 .dti-lora-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--dti-border); border-radius: 7px; background: var(--dti-surface-raised); }
 .dti-lora-row[data-disabled] { background: var(--dti-subtle); }
 .dti-settings .dti-workflow-manage { padding-block: 7px; border-bottom: 1px solid var(--dti-border); }
-.dti-preset-sort-card { padding: 9px 10px; border: 1px solid var(--dti-border); border-radius: 8px; background: var(--dti-surface-raised); }
-.dti-preset-sort-card[data-active] { background: var(--dti-accent-soft); }
 .dti-reorder-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (prefers-reduced-motion: reduce) { .dti-sortable-row { transition: none; } .dti-sortable-slot[data-reorder-source] > .dti-sortable-row { scale: none; } }
 .dti-settings .dti-ui-card { min-width: 0; box-sizing: border-box; border: 1px solid var(--dti-border); border-radius: 10px; background: var(--dti-surface-raised); box-shadow: 0 1px 2px rgb(0 0 0 / .03); }
@@ -3699,6 +3803,54 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-library-card.dti-content-card { margin: 0; padding-block: 2px; }
 .dti-library-card > summary { min-height: 50px; }
 .dti-library-card > .dti-setting-body { padding-bottom: 14px; }
+.dti-settings .dti-style-library { container: dti-style-library / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 2px 14px; min-width: 0; }
+.dti-settings .dti-style-library :is(.dti-style-toolbar, .dti-style-editor-header, .dti-style-actions) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.dti-settings .dti-style-library :is(.dti-style-toolbar, .dti-style-editor-header) { justify-content: space-between; gap: 8px; }
+.dti-settings .dti-style-library :is(.dti-pill, h3) { overflow-wrap: anywhere; }
+.dti-settings .dti-style-actions [aria-pressed=true] { background: var(--dti-accent-soft); border-color: var(--dti-accent); color: var(--dti-accent); }
+.dti-settings .dti-style-grid { --dti-masonry-min: 140px; }
+.dti-settings .dti-style-tile { position: relative; min-width: 0; background: var(--dti-surface-raised); box-shadow: 0 0 0 .5px var(--dti-border); }
+.dti-settings .dti-style-tile[data-active] { box-shadow: 0 0 0 1px var(--dti-accent); }
+.dti-settings button.dti-style-cover { display: block; position: relative; width: 100%; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); cursor: zoom-in; }
+.dti-settings .dti-style-cover > img:not([hidden]) { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; }
+.dti-settings .dti-style-cover:not(:has(img:not([hidden]))) { cursor: pointer; }
+.dti-settings .dti-style-cover:has(img:not([hidden])) > .dti-style-placeholder { display: none; }
+.dti-settings .dti-style-placeholder { display: grid; place-items: center; aspect-ratio: 4 / 3; min-height: 62px; }
+.dti-settings .dti-style-placeholder svg { width: 24px; height: 24px; }
+.dti-settings .dti-style-image-count { position: absolute; inset: auto 6px 6px auto; padding: 2px 6px; border-radius: 5px; background: var(--dti-surface-raised); color: var(--dti-ink); font-size: 11px; }
+.dti-settings .dti-style-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; padding: 1px 8px; }
+.dti-settings button.dti-style-title { min-width: 0; min-height: 32px; padding: 3px 2px; border: 0; background: transparent; color: var(--dti-ink); font: inherit; font-weight: 600; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.dti-settings button.dti-style-title:is(:hover, [aria-expanded=true]) { color: var(--dti-accent); }
+.dti-settings .dti-style-grid .dti-style-quick { display: flex; justify-content: end; gap: 4px; padding: 2px 5px; }
+.dti-settings .dti-style-library button.dti-gallery-action { display: inline-grid; place-items: center; width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dti-muted); cursor: pointer; }
+.dti-settings .dti-style-library button.dti-gallery-action svg { width: 16px; height: 16px; }
+.dti-settings .dti-style-library button.dti-gallery-action:hover:not(:disabled) { background: var(--dti-subtle); color: var(--dti-ink); }
+.dti-settings .dti-style-library button.dti-gallery-action.dti-gallery-danger:hover { color: var(--dsw-alias-state-error-primary); }
+.dti-settings .dti-style-library button.dti-gallery-action:disabled { opacity: .55; cursor: default; }
+.dti-settings .dti-style-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; padding: 12px 0 2px; border-block: .5px solid var(--dti-border); }
+.dti-settings .dti-style-editor-header h3 { margin: 0; font-size: 15px; }
+.dti-settings .dti-style-metadata, .dti-settings .dti-style-fields { display: grid; gap: 10px; min-width: 0; }
+.dti-settings .dti-style-library label { display: grid; gap: 4px; min-width: 0; color: var(--dti-muted); font-size: 12px; }
+.dti-settings .dti-style-library label > :is(input, select, textarea) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.dti-settings .dti-style-disclosure { min-width: 0; border-top: .5px solid var(--dti-border); }
+.dti-settings .dti-style-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 2px; font-weight: 500; list-style: none; cursor: pointer; }
+.dti-settings .dti-style-disclosure > summary::-webkit-details-marker { display: none; }
+.dti-settings .dti-style-disclosure-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 2px 10px; min-width: 0; }
+.dti-settings .dti-style-sample-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 84px), 104px)); gap: 8px; margin-block-end: 10px; }
+.dti-settings .dti-style-sample-strip > div { display: grid; justify-items: end; align-content: start; }
+.dti-settings button.dti-style-sample-image { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 7px; overflow: hidden; background: var(--dti-subtle); cursor: zoom-in; }
+.dti-settings .dti-style-sample-image > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dti-settings .dti-style-sort [data-preset-sort] { display: flex; align-items: center; gap: 6px; padding: 4px; border-bottom: .5px solid var(--dti-border); }
+.dti-settings .dti-style-empty { margin: 0; padding-block: 12px; color: var(--dti-muted); }
+@container dti-style-library (min-width: 460px) {
+  .dti-settings .dti-style-metadata { grid-template-columns: minmax(0, 1fr) auto; }
+  .dti-settings .dti-style-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (hover: none), (pointer: coarse) {
+  .dti-settings .dti-style-grid > div > article > footer.dti-style-quick { position: static; opacity: 1; visibility: visible; pointer-events: auto; border: 0; }
+  .dti-settings .dti-style-library :is(button.dti-style-title, button.dti-gallery-action, .dti-style-disclosure > summary) { min-height: 44px; }
+  .dti-settings .dti-style-library button.dti-gallery-action { width: 44px; }
+}
 .dti-shared-outfits { scroll-margin-top: 112px; }
 .dti-library-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .dti-library-save-state:empty { display: none; }
@@ -6089,17 +6241,31 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 
     const PRESET_SAMPLE_LIMIT = 8
     const PRESET_SAMPLE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+    const presetSamples = samples => (Array.isArray(samples) ? samples : [])
+      .filter(item => item && /^[a-f0-9]{64}$/i.test(String(item.id || '')))
+      .slice(0, PRESET_SAMPLE_LIMIT)
+    const presetSampleUrl = id => BASE + '/reference-image?id=' + encodeURIComponent(id)
+
+    function previewPresetSamples(samples, label, index = 0, trigger) {
+      if (!samples[index]) return
+      if (typeof openImageOverlay !== 'function') {
+        window.open(presetSampleUrl(samples[index].id), '_blank', 'noopener')
+        return
+      }
+      const source = trigger?.querySelector('img:not([hidden])')
+      openImageOverlay({ open: true, index, note: label + ' · 画风示例图', source,
+        key: samples[index].id, launchBox: source?.getBoundingClientRect(),
+        images: samples.map(item => ({ key: item.id, url: presetSampleUrl(item.id), alt: item.name || '画风示例图' })) })
+    }
 
     /** 画风示例图：字节存在本机 reference-images/，画风预设里只记 descriptor（id / mediaType / name / byteLength）。 */
     function PresetSampleEditor({ samples, label, onChange }) {
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
+      const filesInput = React.useRef(null)
       const epoch = React.useRef(0)
       React.useEffect(() => () => { epoch.current += 1 }, [])
-      const list = (Array.isArray(samples) ? samples : [])
-        .filter(item => item && /^[a-f0-9]{64}$/i.test(String(item.id || '')))
-        .slice(0, PRESET_SAMPLE_LIMIT)
-      const imageUrl = id => BASE + '/reference-image?id=' + encodeURIComponent(id)
+      const list = presetSamples(samples)
       const readAsDataUrl = file => new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result || ''))
@@ -6152,75 +6318,74 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setBusy(false)
         setNote(saved ? '已移除这张示例图；图片文件仍留在本机' : '移除示例图失败')
       }
-      // 复用插件自带的全屏看图浮层（游玩画廊点开大图用的同一个）：自带 ←→ 翻页、滚轮缩放、Esc 关闭。
-      const previewAt = at => {
-        const open = typeof openImageOverlay === 'function' ? openImageOverlay : null
-        if (!open) { window.open(imageUrl(list[at].id), '_blank', 'noopener'); return }
-        open({
-          open: true,
-          images: list.map(item => ({ url: imageUrl(item.id), alt: item.name || '画风示例图' })),
-          index: at,
-          note: (label || '画风') + ' · 画风示例图',
-          working: false,
-        })
-      }
-      return h('div', { 'aria-label': (label || '画风') + '示例图' },
-        list.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' } },
-          list.map((item, at) => h('div', { key: item.id, style: { position: 'relative', width: '104px' } },
+      return h('div', { className: 'dti-style-sample-editor', 'aria-label': (label || '画风') + '示例图' },
+        list.length ? h('div', { className: 'dti-style-sample-strip' },
+          list.map((item, at) => h('div', { key: item.id },
             h('button', {
-              type: 'button', onClick: () => previewAt(at),
+              type: 'button', className: 'dti-style-sample-image', onClick: event => previewPresetSamples(list, label, at, event.currentTarget),
               title: '点开看大图（← → 翻页，滚轮缩放）', 'aria-label': '查看示例图 ' + (item.name || (at + 1)),
-              style: { display: 'block', width: '104px', height: '104px', padding: 0, border: 0, borderRadius: '7px', background: 'transparent', cursor: 'zoom-in' },
             },
               h('img', {
-                src: imageUrl(item.id), alt: item.name || '画风示例图', loading: 'lazy',
-                style: { display: 'block', width: '100%', height: '100%', objectFit: 'cover', borderRadius: '7px', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)' },
+                src: presetSampleUrl(item.id), alt: item.name || '画风示例图', loading: 'lazy', decoding: 'async',
               })),
-            h('button', {
-              type: 'button', disabled: busy, 'aria-label': '移除示例图 ' + (item.name || ''), title: '移除这张',
-              style: Object.assign({}, buttonStyle, { position: 'absolute', top: '3px', right: '3px', padding: '0 5px', fontSize: '11px', lineHeight: '18px' }),
-              onClick: () => remove(item.id),
-            }, '×'))))
-          : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '还没有示例图。'),
-        h('label', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', fontSize: '12px', cursor: busy ? 'default' : 'pointer' } },
-          busy ? '上传中…' : '上传示例图（可多选）',
-          h('input', {
-            type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, disabled: busy,
-            'aria-label': (label || '画风') + '上传示例图', onChange: upload, style: { maxWidth: '100%', fontSize: 12 },
-          })),
+            galleryButton('移除示例图 ' + (item.name || (at + 1)), { danger: true, disabled: busy,
+              onClick: () => remove(item.id) }, GALLERY_ICONS.delete)))) : null,
+        h('button', { type: 'button', className: 'dti-secondary', disabled: busy || list.length >= PRESET_SAMPLE_LIMIT,
+          onClick: () => filesInput.current.click() }, busy ? '上传中…' : '上传示例图（可多选）'),
+        h('input', { ref: filesInput, hidden: true, type: 'file', accept: PRESET_SAMPLE_TYPES.join(','), multiple: true,
+          'aria-label': (label || '画风') + '上传示例图', onChange: upload, disabled: busy }),
         h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '5px' } },
           '示例图只在本机保存，用来辨认这套画风；图片文件不随配置导出或迁移，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张。'),
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null,
       )
     }
 
-    /** 折叠时完全不挂载缩略图：img 一进 DOM 就会发请求，折叠只是视觉隐藏，指望浏览器懒加载兜不住。 */
-    function PresetSampleDetails({ samples, label, onChange }) {
-      const [open, setOpen] = React.useState(false)
-      const count = (Array.isArray(samples) ? samples : []).length
+    function PresetSampleDetails({ samples, label, onChange, reveal }) {
+      const [open, setOpen] = React.useState(Boolean(reveal))
+      const details = React.useRef(null)
+      React.useEffect(() => {
+        if (reveal) details.current.open = true
+      }, [reveal])
+      const count = presetSamples(samples).length
       return h('details', {
-        style: { marginTop: '8px' },
-        // 不用受控 open，只跟随原生开合；state 只决定要不要渲染内容。
+        ref: details, className: 'dti-style-disclosure', open: open || undefined,
         onToggle: event => setOpen(event.currentTarget.open === true),
       },
-        h('summary', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', padding: '2px 0' } },
-          '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）')),
-        open ? h('div', { style: { marginTop: '8px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsw-specific-input-major)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 18%, transparent)' } },
+        h('summary', null, '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）'), settingChevron()),
+        open ? h('div', { className: 'dti-style-disclosure-body' },
           h(PresetSampleEditor, { samples, label, onChange })) : null,
       )
     }
 
+    function ImageStyleLibrary({ config, save }) {
+      const [opened, setOpened] = React.useState(false)
+      return h('details', { className: 'dti-content-card dti-setting-section dti-library-card',
+        onToggle: event => { if (event.currentTarget.open) setOpened(true) } },
+        settingSummary('画风库', config.stylePresets?.length ? config.stylePresets.length + ' 套' : ''),
+        opened ? h(ImageStylePanel, { config, save }) : null)
+    }
+
     function ImageStylePanel({ config, save }) {
         const [editing, setEditing] = React.useState(null)
+        const [sorting, setSorting] = React.useState(false)
         const [importNote, setImportNote] = React.useState('')
         const [importing, setImporting] = React.useState(false)
         const latest = React.useRef(config)
+        const editor = React.useRef(null)
+        const importInput = React.useRef(null)
         latest.current = config
         const presets = Array.isArray(config.stylePresets) ? config.stylePresets : []
         const active = String(config.activePreset ?? '')
         const activeName = (presets.find(p => String(p.id) === active) || {}).name
         const presetKey = (item, index) => String(item.id || index)
-        const expandPreset = id => setEditing(current => current === id ? null : id)
+        const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing?.id)
+        const editPreset = (id, samples = false) => setEditing({ id, samples })
+        React.useLayoutEffect(() => {
+          if (!editing || !editor.current) return
+          const target = editor.current.querySelector(editing.samples ? '.dti-style-samples summary' : 'h3')
+          target?.focus({ preventScroll: true })
+          target?.scrollIntoView({ block: 'nearest' })
+        }, [editing])
 
         const savePresets = update => save(({ stylePresets = [] }) => {
           const next = update(stylePresets)
@@ -6239,7 +6404,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             id: 'p' + Date.now(), name: '画风 ' + (presets.length + 1),
             artist: '', negative: '', position: 'prefix', enabled: true,
           }
-          if (await savePresets(current => current.length < 60 ? [...current, created] : null)) setEditing(created.id)
+          if (await savePresets(current => current.length < 60 ? [...current, created] : null)) editPreset(created.id)
         }
         async function importStyles(event) {
           const file = event.target.files?.[0]
@@ -6313,7 +6478,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           else next[key] = value
           return { params: next }
         })
-        const PARAM_ROW = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '10px 12px' }
+        const PARAM_ROW = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 150px),1fr))', gap: '10px 12px' }
         const paramGroupTitle = (text, first) => h('div', {
           style: { fontSize: '11px', letterSpacing: '.02em', color: 'var(--dsw-alias-label-tertiary)', margin: first ? '0 0 6px' : '12px 0 6px', paddingTop: first ? '0' : '10px', borderTop: first ? 'none' : '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent)' },
         }, text)
@@ -6331,107 +6496,139 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             h('option', { value: 'true', style: optStyle }, '开'),
             h('option', { value: 'false', style: optStyle }, '关')))
 
-        return h('div', { style: S.card },
-          h('div', { style: { fontSize: '13px', marginBottom: '4px' } },
-            '画风预设（' + presets.length + ' 套）' + (activeName ? '　当前：' + activeName : '　当前：默认')),
-          h('div', { style: S.row },
-            h('button', { type: 'button', style: buttonStyle, onClick: add, disabled: presets.length >= 60 }, '新增一套'),
-            h('button', { type: 'button', style: buttonStyle, onClick: () => save({ activePreset: '' }), disabled: !active }, '使用默认画风'),
-            h('label', { style: { ...buttonStyle, cursor: 'pointer' } }, '导入旧画风',
-              h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入旧画风', disabled: importing,
-                style: { position: 'absolute', width: 1, height: 1, opacity: 0 }, onChange: importStyles })),
-          ),
-          importNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, importNote) : null,
-          h('p', { style: STRUCTURE_MUTED }, '在画风模块的「画风来源」选用库里的预设。'),
-          presets.length ? h(SortableRows, {
-            items: presets, itemKey: presetKey, itemLabel: (p, i) => p.name || String(i + 1), onMove: reorder, label: '画风预设顺序',
-            style: { marginTop: '10px', display: 'grid', gap: '8px', maxHeight: 'min(56vh, 520px)', overflowY: 'auto', padding: '6px' },
-            renderRow(p, i, handle) {
-              const presetId = presetKey(p, i)
-              const expanded = editing === presetId
-              return h('div', { 'data-preset-card': presetId, className: 'dti-preset-sort-card', 'data-active': String(p.id) === active || undefined },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: expanded ? '8px' : '0' } },
-                  h('input', { type: 'radio', name: 'rphub-preset', checked: String(p.id) === active, title: '用这一套', onChange: () => save({ activePreset: String(p.id) }) }),
-                  h(PresetTextField, {
-                    value: p.name || '', placeholder: '这套叫什么（古风写实 / 二次元厚涂…）',
-                    style: Object.assign({}, S.input, { flex: 1, minWidth: '100px' }),
-                    ariaLabel: '这套画风的名字',
-                    onCommit: value => patch(i, { name: value }),
-                  }),
-                  h('select', {
-                    value: p.position === 'suffix' ? 'suffix' : 'prefix',
-                    style: Object.assign({}, S.input, { width: '78px', padding: '3px 4px' }),
-                    onChange: e => patch(i, { position: e.target.value }),
-                    title: '这套词放在提示词的最前还是最后',
-                  },
-                    h('option', { value: 'prefix', style: optStyle }, '最前'),
-                    h('option', { value: 'suffix', style: optStyle }, '最后'),
-                  ),
-                  h('button', {
-                    style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 6px' }),
-                    title: expanded ? '收起这套的详细内容' : '展开这套的详细内容',
-                    'aria-expanded': expanded, 'aria-label': (expanded ? '收起 ' : '编辑 ') + (p.name || (i + 1)),
-                    onClick: () => expandPreset(presetId),
-                  }, expanded ? '▾' : '▸'),
-                  h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 8px', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, transparent)', color: 'var(--dsw-alias-state-error-primary)' }), onClick: () => remove(i) }, '删'),
-                  handle),
-                expanded ? h('div', null,
-                  h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '4px' } }, '正面：画师串 / 风格词'),
-                  h(PresetTextField, {
-                    multiline: true, value: p.artist || '', placeholder: '(@artist_a:1.1), (@artist_b:1.0), masterpiece, best quality',
-                    style: ta('72px'),
-                    ariaLabel: '这套画风的正面词',
-                    onCommit: value => patch(i, { artist: value }),
-                  }),
-                  h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', margin: '6px 0 4px' } }, '这套的负面固定词（会并进负面）'),
-                  h(PresetTextField, {
-                    multiline: true, value: p.negative || '', placeholder: 'worst quality, low quality, bad hands',
-                    style: ta('46px'),
-                    ariaLabel: '这套画风的负面词',
-                    onCommit: value => patch(i, { negative: value }),
-                  }),
-                  h('details', { style: { marginTop: '10px' } },
-                    h('summary', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', padding: '2px 0' } }, '这套自己的生成参数（采样 / 步数 / CFG / NovelAI 高级…；留空 = 跟随渠道）'),
-                    h('div', { style: { marginTop: '8px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsw-specific-input-major)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 18%, transparent)' } },
-                      paramGroupTitle('采样', true),
-                      h('div', { style: PARAM_ROW },
-                        paramSelect(i, p, 'sampler', '采样器', PRESET_SAMPLERS),
-                        paramSelect(i, p, 'noiseSchedule', '噪点表', PRESET_NOISE)),
-                      paramGroupTitle('步数与 CFG'),
-                      h('div', { style: PARAM_ROW },
-                        paramNumber(i, p, 'steps', '步数', '1'),
-                        paramNumber(i, p, 'cfg', 'CFG', '0.1'),
-                        paramNumber(i, p, 'cfgRescale', 'CFG Rescale', '0.01')),
-                      paramGroupTitle('NovelAI 高级'),
-                      h('div', { style: PARAM_ROW },
-                        paramNumber(i, p, 'uncondScale', 'Uncond Scale', '0.1'),
-                        paramNumber(i, p, 'skipCfgAboveSigma', 'Skip CFG Sigma', '0.1')),
-                      paramGroupTitle('官方预设（NovelAI）'),
-                      h('div', { style: PARAM_ROW },
-                        paramSelect(i, p, 'ucPreset', '负面预设（ucPreset）', PRESET_UC),
-                        paramBool(i, p, 'qualityToggle', '质量词（qualityToggle）'),
-                        paramBool(i, p, 'varietyBoost', '多样性（variety_boost）'))),
-                  ),
-                  h(PresetSampleDetails, {
-                    samples: p.samples || [], label: p.name || (i + 1),
-                    onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
-                  }),
-                ) : null,
-              )
+        function tile(p, i) {
+          const presetId = presetKey(p, i)
+          const name = p.name || '画风 ' + (i + 1)
+          const samples = presetSamples(p.samples)
+          const cover = samples[0]
+          const chosen = String(p.id) === active
+          const expanded = editingIndex === i
+          return h('article', { key: presetId, 'data-preset-card': presetId, 'data-active': chosen || undefined, className: 'dti-style-tile' },
+            h('button', {
+              type: 'button', className: 'dti-gallery-preview dti-style-cover',
+              'aria-label': cover ? '查看 ' + name + ' 示例图' : '为 ' + name + ' 添加示例图',
+              onClick: event => cover ? previewPresetSamples(samples, name, 0, event.currentTarget) : editPreset(presetId, true),
             },
-          }) : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '10px 0' } }, '还没有画风预设。点「新增一套」开始。'),
+              h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
+              cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: cover.name || name,
+                loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
+              samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
+            h('div', { className: 'dti-style-caption' },
+              h('button', { type: 'button', className: 'dti-style-title', 'aria-label': '编辑 ' + name,
+                'aria-expanded': expanded, onClick: () => editPreset(presetId) }, name),
+              chosen ? h('span', { className: 'dti-pill' }, '使用中') : null),
+            h('footer', { className: 'dti-style-quick' },
+              galleryButton('添加示例图 · ' + name, { onClick: () => editPreset(presetId, true) }, GALLERY_ICONS.imageEdit),
+              galleryButton('使用 ' + name, { 'aria-pressed': chosen, disabled: chosen, onClick: () => save({ activePreset: String(p.id) }) }, GALLERY_ICONS.select)))
+        }
 
-          h('details', { style: { marginTop: 12 } },
-            h('summary', { style: PROMPT_DISCLOSURE }, '默认画风'),
-            h('div', { style: PROMPT_FIELDS },
-              h('label', null, '默认画师串', h(PresetTextField, {
-                value: config.styleArtists || '', multiline: true, ariaLabel: '默认画师串',
-                style: promptArea(64), onCommit: value => save({ styleArtists: value }),
+        function renderEditor(p, i) {
+          const presetId = presetKey(p, i)
+          const name = p.name || '画风 ' + (i + 1)
+          return h('section', { key: presetId, ref: editor, className: 'dti-style-editor', 'data-preset-editor': presetId, 'aria-label': '编辑画风' },
+            h('header', { className: 'dti-style-editor-header' },
+              h('h3', { tabIndex: -1 }, name),
+              h('div', { className: 'dti-style-actions' },
+                h('button', { type: 'button', className: 'dti-secondary', disabled: String(p.id) === active,
+                  onClick: () => save({ activePreset: String(p.id) }) }, String(p.id) === active ? '使用中' : '使用这套'),
+                galleryButton('删除 ' + name, { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
+                galleryButton('收起 ' + name, { onClick: event => {
+                  const panel = event.currentTarget.closest('.dti-style-library')
+                  setEditing(null)
+                  const title = [...panel.querySelectorAll('[data-preset-card]')].find(card => card.dataset.presetCard === presetId)?.querySelector('.dti-style-title')
+                  const fallback = panel.querySelector('[data-style-manage]') || panel.querySelector('.dti-primary')
+                  const target = title || fallback
+                  target?.focus()
+                } }, GALLERY_ICONS.exit))),
+            h('div', { className: 'dti-style-metadata' },
+              h('label', null, '画风名称', h(PresetTextField, {
+                value: p.name || '', placeholder: '这套叫什么（古风写实 / 二次元厚涂…）',
+                style: { ...S.input, width: '100%', minWidth: 0 }, ariaLabel: '这套画风的名字',
+                onCommit: value => patch(i, { name: value }),
               })),
-              h('label', null, '默认负面', h(PresetTextField, {
-                value: config.styleNegative || '', multiline: true, ariaLabel: '默认负面',
-                style: promptArea(64), onCommit: value => save({ styleNegative: value }),
-              })))),
+              h('label', null, '提示词位置', h('select', {
+                value: p.position === 'suffix' ? 'suffix' : 'prefix', style: S.input,
+                onChange: e => patch(i, { position: e.target.value }), title: '这套词放在提示词的最前还是最后',
+              }, h('option', { value: 'prefix' }, '最前'), h('option', { value: 'suffix' }, '最后')))),
+            h('div', { className: 'dti-style-fields' },
+              h('label', null, '正面：画师串 / 风格词', h(PresetTextField, {
+                multiline: true, value: p.artist || '', placeholder: '(@artist_a:1.1), (@artist_b:1.0), masterpiece, best quality',
+                style: ta('80px'), ariaLabel: '这套画风的正面词', onCommit: value => patch(i, { artist: value }),
+              })),
+              h('label', null, '这套的负面固定词（会并进负面）', h(PresetTextField, {
+                multiline: true, value: p.negative || '', placeholder: 'worst quality, low quality, bad hands',
+                style: ta('80px'), ariaLabel: '这套画风的负面词', onCommit: value => patch(i, { negative: value }),
+              }))),
+            h('div', { className: 'dti-style-samples' },
+              h(PresetSampleDetails, {
+                samples: p.samples, label: name, reveal: editing.samples && editing,
+                onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
+              })),
+            h('details', { className: 'dti-style-disclosure' },
+              h('summary', null, '这套自己的生成参数', settingChevron()),
+              h('div', { className: 'dti-style-disclosure-body' },
+                paramGroupTitle('采样', true),
+                h('div', { style: PARAM_ROW },
+                  paramSelect(i, p, 'sampler', '采样器', PRESET_SAMPLERS),
+                  paramSelect(i, p, 'noiseSchedule', '噪点表', PRESET_NOISE)),
+                paramGroupTitle('步数与 CFG'),
+                h('div', { style: PARAM_ROW },
+                  paramNumber(i, p, 'steps', '步数', '1'),
+                  paramNumber(i, p, 'cfg', 'CFG', '0.1'),
+                  paramNumber(i, p, 'cfgRescale', 'CFG Rescale', '0.01')),
+                paramGroupTitle('NovelAI 高级'),
+                h('div', { style: PARAM_ROW },
+                  paramNumber(i, p, 'uncondScale', 'Uncond Scale', '0.1'),
+                  paramNumber(i, p, 'skipCfgAboveSigma', 'Skip CFG Sigma', '0.1')),
+                paramGroupTitle('官方预设（NovelAI）'),
+                h('div', { style: PARAM_ROW },
+                  paramSelect(i, p, 'ucPreset', '负面预设（ucPreset）', PRESET_UC),
+                  paramBool(i, p, 'qualityToggle', '质量词（qualityToggle）'),
+                  paramBool(i, p, 'varietyBoost', '多样性（variety_boost）'))),
+            ),
+          )
+        }
+
+        return h('div', { className: 'dti-style-library' },
+          h('div', { className: 'dti-style-toolbar' },
+            h('span', { className: 'dti-pill', 'data-muted': !activeName || undefined }, activeName ? '当前：' + activeName : '使用默认画风'),
+            h('div', { className: 'dti-style-actions' },
+              h('button', { type: 'button', className: 'dti-primary', onClick: add, disabled: presets.length >= 60 }, '新增一套'),
+              presets.length > 1 ? h('button', { type: 'button', className: 'dti-secondary', 'data-style-manage': '',
+                'aria-pressed': sorting, onClick: () => setSorting(value => !value) }, '管理顺序') : null,
+              h('button', { type: 'button', className: 'dti-secondary', disabled: importing,
+                onClick: () => importInput.current.click() }, '导入旧画风'),
+              h('input', { ref: importInput, hidden: true, type: 'file', accept: '.json,application/json',
+                'aria-label': '导入旧画风', disabled: importing, onChange: importStyles }))),
+          importNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, importNote) : null,
+          editingIndex >= 0 ? renderEditor(presets[editingIndex], editingIndex) : null,
+          sorting && presets.length > 1 ? h(SortableRows, {
+            items: presets, itemKey: presetKey, itemLabel: (p, i) => p.name || String(i + 1),
+            onMove: reorder, label: '画风预设顺序', className: 'dti-style-sort',
+            renderRow(p, i, handle) {
+              const name = p.name || '画风 ' + (i + 1)
+              return h('div', { 'data-preset-sort': presetKey(p, i) }, handle,
+                h('button', { type: 'button', className: 'dti-style-title', 'aria-label': '编辑 ' + name,
+                  onClick: () => editPreset(presetKey(p, i)) }, name),
+                String(p.id) === active ? h('span', { className: 'dti-pill' }, '使用中') : null)
+            },
+          }) : presets.length ? h(ProgressiveMasonry, { items: presets,
+            render: entries => h(MasonryGrid, { pressure: true, className: 'dti-style-grid' }, entries.map(tile)) })
+            : h('p', { className: 'dti-style-empty' }, '还没有画风预设。点「新增一套」开始。'),
+          h('details', { className: 'dti-style-disclosure' },
+            h('summary', null, '默认画风', settingChevron()),
+            h('div', { className: 'dti-style-disclosure-body' },
+              h('div', { className: 'dti-style-fields' },
+                h('label', null, '默认画师串', h(PresetTextField, {
+                  value: config.styleArtists || '', multiline: true, ariaLabel: '默认画师串',
+                  style: ta('72px'), onCommit: value => save({ styleArtists: value }),
+                })),
+                h('label', null, '默认负面', h(PresetTextField, {
+                  value: config.styleNegative || '', multiline: true, ariaLabel: '默认负面',
+                  style: ta('72px'), onCommit: value => save({ styleNegative: value }),
+                }))),
+              h('button', { type: 'button', className: 'dti-secondary', onClick: () => save({ activePreset: '' }),
+                disabled: !active }, '使用默认画风'))),
         )
     }
 
@@ -7620,7 +7817,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   onChange: event => save({ imageDisplayFollow: event.target.value }) },
                   IMAGE_FOLLOW_MODES.map(([key, label]) => h('option', { key, value: key }, label)))) : null),
             h('div', { style: S.row },
-              position === 'inline' ? displaySwitch('显示图注', 'imageDisplayCaption', config.imageDisplayCaption !== false) : null,
+              position === 'inline' ? displaySwitch('显示图注', 'imageDisplayCaption', config.imageDisplayCaption === true) : null,
               position === 'inline' ? displaySwitch('显示图下操作', 'imageDisplayActions', config.imageDisplayActions !== false) : null,
               layout === 'manual' && position === 'inline' ? displaySwitch('文字环绕图片', 'imageDisplayWrap', config.imageDisplayWrap === true) : null,
               layout === 'manual' ? h('button', { type: 'button', className: 'dti-secondary', onClick: editInStory }, '在正文调整') : null),
@@ -7696,7 +7893,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           h('div', { className: 'dti-setting-body' },
             Number(config.tavernApi?.apiVersion) >= 2 ? h('label', { className: 'dti-switch-row' },
               h('span', null, '根据正文自动更新人物状态', h('small', null, '关闭后仍可在人物库手动编辑')),
-              h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.characterAutoUpdate !== false,
+              h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.characterAutoUpdate === true,
                 onChange: event => save({ characterAutoUpdate: event.target.checked }) })) : null,
             h('label', { className: 'dti-switch-row' },
               h('span', null, '正文插图定位容错', h('small', null, '定位句只差一字且能唯一匹配时，使用正文中的对应句')),
@@ -9541,9 +9738,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         !worldbookMode && tab === 'style' ? h(PromptWorkspace, { config, workflows: data.workflows, definitions: data.definitions, save,
           editingTemplate, select: selectEditingTemplate, renderResource: renderPromptResource }) : null,
         tab === 'library' ? h('section', { className: 'dti-materials-page', 'aria-label': '生图资料库' },
-          h('details', { className: 'dti-content-card dti-setting-section dti-library-card' },
-            settingSummary('画风库', config.stylePresets?.length ? config.stylePresets.length + ' 套' : ''),
-            h('div', { className: 'dti-setting-body' }, h(ImageStylePanel, { config, save }))),
+          h(ImageStyleLibrary, { config, save }),
           !worldbookMode && config.promptEntryLimit ? h(PromptEntryLibrary, { entries: config.promptEntries || [], limit: config.promptEntryLimit, revision: config.promptRevision, save }) : null) : null,
         tab === 'people' ? h('section', { className: 'dti-people-card', 'aria-label': '人物库' },
           peopleTab()) : null,
@@ -10189,7 +10384,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 
       function preview(entry, trigger) {
         if (!flat.length) return
-        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label, key: item.key }))
+        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label, key: item.key,
+          fallbackUrl: item.source === 'card' && item.item?.jobId ? galleryImageUrl(item.item.jobId) : undefined }))
         const index = entry ? Math.max(0, flat.findIndex(item => item.key === entry.key)) : 0
         const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || '图片预览'
         const source = trigger?.querySelector('img')

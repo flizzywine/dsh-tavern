@@ -77,7 +77,7 @@ export const TRANSFER_GROUPS = Object.freeze([
  */
 export function createTransferCatalog(deps) {
   const { fileResources, cardPreparation, readCardWorkspace, worldBooks, presetLibrary, promptDocuments,
-    userPreferenceProfile, regexManager, readTavernSettings, fileSize, tavernVersion, chats, plugins, materials, fonts, pluginData, skills, logs, assets, memory } = deps
+    userPreferenceProfile, regexManager, readTavernSettings, fileSize, tavernVersion, cardArchives, chats, plugins, materials, fonts, pluginData, skills, logs, assets, memory } = deps
 
   async function sizeOf(relative) {
     try { return await fileSize(relative) } catch { return 0 }
@@ -267,13 +267,21 @@ export function createTransferCatalog(deps) {
         report('cards', '人物卡', 'item', stemOf(cardPath))
         const workspace = await readCardWorkspace(cardPath)
         if (workspace === undefined) { finishedItems += 1; continue }
+        const stem = safeTransferFileName(stemOf(cardPath), 'card')
+        const archive = await cardArchives?.packBytes(cardPath, { purpose: 'migration' })
+        if (archive) {
+          const title = str(cardPreparation.project(workspace).name) || stemOf(cardPath)
+          add('cards', '人物卡', { key: cardPath, title }, stem + '.dshcard', archive)
+          finishedItems += 1
+          report('cards', '人物卡', 'item', title)
+          continue
+        }
         const characterBook = await worldBooks.characterBookForCard(cardPath).catch(() => null)
         const document = cardPreparation.present({ card: workspace, as: 'sillytavern-v3', characterBook })
         const title = str(document.name) || stemOf(cardPath)
         const text = JSON.stringify(document, null, 2) + '\n'
         // A card with a cover travels as a card PNG (its cover carrying the card), so the cover arrives with it.
         const cover = typeof fileResources.readCardImage === 'function' ? await fileResources.readCardImage(cardPath).catch(() => undefined) : undefined
-        const stem = safeTransferFileName(stemOf(cardPath), 'card')
         if (isPng(cover)) add('cards', '人物卡', { key: cardPath, title }, stem + '.png', pngWithTextChunks(cover, [pngCardTextChunk('chara', text), pngCardTextChunk('ccv3', text)]))
         else add('cards', '人物卡', { key: cardPath, title }, stem + '.json', text)
         finishedItems += 1

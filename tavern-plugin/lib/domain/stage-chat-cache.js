@@ -14,8 +14,9 @@ const asksLatest = options => !options.configOnly && !options.stateOnly && !opti
 export function createStageChatCache({readHeader, readChat, readChanges, readView, readFloors, trace, maxEntries = 12, maxBytes = 96 * 1024 * 1024, projectHelper = projectTavernHelperContext}) {
   const phase = (name, operation) => trace ? trace.stage(name,operation) : operation()
   const cache = new Map(), pending = new Map()
-  // A complete read over the budget is measured once per chat revision; later reads of that revision skip the accounting.
-  const oversized = new Map()
+  // The latest complete chat over the budget is kept as the one pinned entry: views are admitted against the budget
+  // without it, so a long archive's chat is read once per revision (then by changed slice), not by every consumer.
+  let pinned = null
   // The latest turn view lives under its explicit turn key: a latest read and the live round's turn read share it.
   const latest = new Map()
   // The accounted size of each cached projection, so a view derived from it is accounted without measuring it again.
@@ -31,13 +32,26 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
     if (entry) {cache.delete(key); cache.set(key, entry)}
     return entry
   }
+  const forget = (key, entry) => {
+    cache.delete(key)
+    if (entry === pinned) pinned = null
+    else bytes -= entry.size
+  }
   const evict = (incoming, slot) => {
-    while (cache.size && (bytes + incoming > maxBytes || cache.size + slot > maxEntries)) {
-      const [key, entry] = cache.entries().next().value; bytes -= entry.size; cache.delete(key)
+    for (const [key, entry] of cache) {
+      if (entry === pinned) continue
+      if (bytes + incoming <= maxBytes && cache.size - (pinned ? 1 : 0) + slot <= maxEntries) break
+      forget(key, entry)
     }
   }
   const admit = (key, entry) => {
-    if (cache.has(key)) {bytes -= cache.get(key).size; cache.delete(key)}
+    if (cache.has(key)) forget(key, cache.get(key))
+    if (entry.size > maxBytes) {
+      if (pinned) forget(pinned.key, pinned)
+      entry.key = key; pinned = entry
+      cache.set(key, entry)
+      return
+    }
     evict(entry.size, 1)
     cache.set(key, entry); bytes += entry.size
   }
@@ -61,15 +75,13 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
     chat ||= await phase('stageChat.materialize', () => readChat(sessionId))
     if (!chat) return chat
     const identity = Number.isSafeInteger(chat._storageRevision) ? JSON.stringify([chat.sessionId, chat._storageRevision]) : null
-    if (identity && oversized.get(chat.id) === identity) return phase('stageChat.freeze', () => freezeJson(chat))
     const size = await phase('stageChat.accounting', () => {
       sizes ||= chat.messages.map(measure)
       const {messages, ...head} = chat
       return measure(head) + sizes.reduce((total, size) => total + size, 0) + (helper?.size || 0)
     })
     chat = await phase('stageChat.freeze', () => freezeJson(chat))
-    if (identity && size > maxBytes) oversized.set(chat.id, identity)
-    else if (identity && maxEntries > 0 && !(cache.get(chat.id)?.chat._storageRevision > chat._storageRevision)) admit(chat.id, {chat,sizes,size,helper})
+    if (identity && maxEntries > 0 && !(cache.get(chat.id)?.chat._storageRevision > chat._storageRevision)) admit(chat.id, {chat,sizes,size,helper})
     return chat
   }
   const read = async sessionId => {
@@ -185,10 +197,10 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
       const {messages, ...header} = context
       const sizes = messages.map((row, id) => row === previous?.context.messages[id] ? previous.sizes[id] : measure(row))
       const size = measure(header) + sizes.reduce((sum, value) => sum + value, 0)
-      bytes -= entry.helper?.size || 0; entry.size -= entry.helper?.size || 0
+      const delta = size - (entry.helper?.size || 0)
       entry.helper = {context, sizes, size, revision:chat._storageRevision}
-      bytes += size; entry.size += size
-      evict(0, 0)
+      entry.size += delta
+      if (entry !== pinned) {bytes += delta; evict(0, 0)}
     }
     return {chat, helper:context}
   }

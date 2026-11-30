@@ -53,7 +53,7 @@ try{
  await page.getByText('高级选项',{exact:true}).click()
  assert.equal(await page.getByRole('button',{name:'生图工作台',exact:true}).count(),0)
  await page.locator('summary').filter({hasText:'图片显示'}).click()
- await page.addStyleTag({content:'.dsh-tavern-assistant {display:flex;flex-direction:column} .dsh-tavern-illustration {display:flex;flex-direction:column;align-items:flex-start}'})
+ await page.addStyleTag({content:'.dsh-tavern-assistant {display:flex;flex-direction:column} .dsh-tavern-illustration {display:flex;flex-direction:column;align-items:flex-start} .fork-bubbles {display:flex;flex-direction:column;gap:.8em} .fork-bubble {display:flex;gap:.8em} .fork-bubble-avatar {width:56px;height:56px} .dsh-tavern-assistant .fork-bubbles > * {content-visibility:auto;contain-intrinsic-size:auto 120px}'})
  await page.evaluate(()=>{
   const row=document.createElement('article')
   row.id='width-fixture';row.className='dsh-tavern-assistant';row.setAttribute('data-chat-turn','1')
@@ -93,7 +93,7 @@ try{
  })
  await page.waitForFunction(()=>{
   const image=document.querySelector('#agent-auto-wrap-fixture img')
-  return image.naturalHeight===320 && image.closest('figure').dataset.dtiInlineWrap==='side'
+  return image.naturalHeight===320 && image.closest('figure').dataset.dtiInlineWrap==='side' && image.getBoundingClientRect().width<=234
  })
  const autoWrap=await page.locator('#agent-auto-wrap-fixture').evaluate(row=>{
   const photo=row.querySelector('img').getBoundingClientRect(), [question,prose,next]=row.querySelectorAll('p')
@@ -143,19 +143,100 @@ try{
   const standalone=document.createElement('article')
   standalone.id='agent-standalone-fixture'
   standalone.className='dsh-tavern-assistant'
-  standalone.style.width='min(760px, 100%)'
+  standalone.style.width='min(1240px, 100%)'
   standalone.innerHTML=[['left','none',70],['right','side',42],['left','side',55]].map(([align,wrap,width])=>
    `<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-wrap="${wrap}" data-dti-plan-width="${width}"><button class="dsh-tavern-image-preview"><img src="/sample.png" alt="测试插图"></button></figure>`
-  ).join('<div class="markdown"><p>她合上了门。</p></div>')
+  ).join('<blockquote>「我去关门。」</blockquote>')
   document.body.append(standalone)
  })
- await page.waitForFunction(()=>Array.from(document.querySelectorAll('#agent-standalone-fixture figure')).every(item=>item.dataset.dtiInlineLayout==='center'))
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('#agent-standalone-fixture figure')).every(item=>item.hasAttribute('data-dti-agent-independent')))
  const standalone=await page.locator('#agent-standalone-fixture figure').evaluateAll(items=>items.map(item=>{
   const box=item.getBoundingClientRect(),image=item.querySelector('img').getBoundingClientRect()
-  return {wrap:item.dataset.dtiInlineWrap, centered:Math.abs(image.left+image.width/2-box.left-box.width/2)<1,
-   width:item.style.getPropertyValue('--dti-inline-width')}
+  return {wrap:item.dataset.dtiInlineWrap, align:Math.abs(image.left-box.left)<1?'left':Math.abs(image.right-box.right)<1?'right':'center',
+   width:item.style.getPropertyValue('--dti-inline-width'), rendered:image.width}
  }))
- assert.deepEqual(standalone,['70%','42%','48%'].map(width=>({wrap:undefined,centered:true,width})))
+ assert.deepEqual(standalone.map(({align,wrap,width})=>({align,wrap,width})),
+  [['left','70%'],['right','520px'],['left','520px']].map(([align,width])=>({wrap:undefined,align,width})))
+ assert.ok(standalone.slice(1).every(image=>image.rendered>=500 && image.rendered<=520))
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
+  row.id='agent-stage-fixture';row.className='dsh-tavern-assistant'
+  row.style.width='min(740px, 100%)'
+  const figure='<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="right" data-dti-plan-width="36" data-dti-plan-wrap="side"><button class="dsh-tavern-image-preview"><img src="/sample.png" alt="车站插图"></button></figure>'
+  const narration='<div class="fork-stage-markdown"><div class="dsh-tavern-colored-markdown">'+
+   ['「车来了吗？」','灯光从车站斑驳的玻璃斜照进来。','雨声沿着屋檐落在石阶边。','她把纸袋搂近了一些。',
+    '铁轨尽头的红灯闪了两下。','站钟的指针缓缓跳过一格。','一阵风掀动门旁的海报。','墙上的影子慢慢移向窗边。'].map(text=>'<p>'+text+'</p>').join('')+'</div></div>'
+  const bubble='<div class="fork-stage-paragraph"><div class="fork-bubble"><span class="fork-bubble-avatar"><img src="/sample.png" alt="头像"></span><div>灯亮了。 <button>播放语音</button></div></div></div>'
+  row.innerHTML=figure+'<div class="fork-bubbles">'+narration+bubble+'</div>'+figure+'<div class="fork-bubbles">'+bubble+narration+'</div>'
+  document.body.append(row)
+ })
+ await page.waitForFunction(()=>document.querySelector('#agent-stage-fixture .fork-stage-markdown').dataset.dtiWrapProse==='side')
+ const stageLayout=await page.locator('#agent-stage-fixture').evaluate(row=>{
+  const [wrapped, standalone]=row.querySelectorAll('figure')
+  const group=wrapped.nextElementSibling
+  const text=group.querySelector('p').firstChild
+  const range=document.createRange()
+  range.setStart(text,0);range.setEnd(text,text.length)
+  const picture=wrapped.getBoundingClientRect()
+  const bubble=group.querySelector('.fork-bubble').getBoundingClientRect()
+  return {
+   narrationWraps:[...range.getClientRects()].some(line=>line.top<picture.bottom && line.right<picture.left),
+   bubbleFullWidth:Math.abs(bubble.width-row.getBoundingClientRect().width)<1,
+   bubbleClearsImage:bubble.top>=picture.bottom,
+   bubbleFirstKeepsSide:!standalone.dataset.dtiInlineWrap && standalone.dataset.dtiInlineLayout==='right',
+  }
+ })
+ assert.deepEqual(stageLayout,{narrationWraps:true,bubbleFullWidth:true,bubbleClearsImage:true,bubbleFirstKeepsSide:true})
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
+  row.id='agent-nearby-prose-fixture';row.className='dsh-tavern-assistant';row.style.width='min(1020px, 100%)'
+  const picture=(align,id)=>`<figure id="${id}" class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-width="42" data-dti-plan-wrap="side"><button class="dsh-tavern-image-preview"><img src="/sample.png" alt="车站插图"></button></figure>`
+  const bubble='<div class="fork-bubbles"><div class="fork-bubble"><div>到站了。 <button>播放语音</button></div></div></div>'
+  row.innerHTML=picture('left','short-prose-picture')+'<p>灯光从斑驳的玻璃斜照进来。</p>'+bubble+
+   '<div class="markdown"><p>雨声顺着屋檐落在石阶边。她把纸袋搂近一些，看着车站门前的海报被风轻轻掀动。</p></div>'+
+   '<div data-dsh-script-media="ready-image"><div>'+picture('right','preceding-prose-picture')+'</div></div>'+bubble
+  document.body.append(row)
+ })
+ const nearby=page.locator('#agent-nearby-prose-fixture')
+ await page.waitForFunction(()=>document.querySelector('#short-prose-picture').dataset.dtiInlineWrap==='side' &&
+  document.querySelector('#preceding-prose-picture').hasAttribute('data-dti-picture-pair'))
+ const nearbyGeometry=await nearby.evaluate(row=>{
+  const bounds=row.getBoundingClientRect(), [leftImage,rightImage]=[...row.querySelectorAll('img')].map(el=>el.getBoundingClientRect())
+  const [short,previous]=[...row.querySelectorAll('p')].map(el=>{
+   const range=document.createRange();range.selectNodeContents(el);return range.getBoundingClientRect()
+  })
+  const bubbles=[...row.querySelectorAll('.fork-bubble')].map(el=>el.getBoundingClientRect())
+  return {
+   leftAligned:Math.abs(leftImage.left-bounds.left)<1,leftTextBeside:short.left>=leftImage.right && short.top<leftImage.bottom && short.bottom>leftImage.top,
+   rightAligned:Math.abs(rightImage.right-bounds.right)<1,rightTextBeside:previous.right<=rightImage.left && previous.top<rightImage.bottom && previous.bottom>rightImage.top,
+   imagesLarger:leftImage.width>400 && rightImage.width>400,
+   bubblesClear:bubbles.every((bubble,index)=>Math.abs(bubble.width-bounds.width)<1 && bubble.top>=[leftImage,rightImage][index].bottom),
+  }
+ })
+ assert.deepEqual(nearbyGeometry,{leftAligned:true,leftTextBeside:true,rightAligned:true,rightTextBeside:true,imagesLarger:true,bubblesClear:true})
+ const crowded=page.locator('#crowded-agent-turn')
+ await page.evaluate(()=>{
+  const turn=document.createElement('article')
+  turn.id='crowded-agent-turn';turn.className='dsh-tavern-assistant';turn.style.width='min(740px, 100%)'
+  const picture=(width,url='/sample.png')=>`<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="center" data-dti-plan-width="${width}" data-dti-plan-wrap="none"><button class="dsh-tavern-image-preview"><img src="${url}" alt="测试插图"></button></figure>`
+  const prose='<div class="markdown"><p>'+('车站屋顶响着细密的雨声，灯光从斑驳的玻璃斜照进来。'.repeat(5))+'</p></div>'
+  turn.innerHTML=picture(82)+'<p>天亮了。</p>'+picture(64)+prose+picture(78,'/portrait.svg')+'<blockquote>「门开了。」</blockquote>'
+  document.body.append(turn)
+ })
+ await page.waitForFunction(()=>{
+  const pictures=document.querySelectorAll('#crowded-agent-turn figure')
+  return pictures[1]?.dataset.dtiInlineWrap==='side' && pictures[2]?.querySelector('img').naturalHeight===320 &&
+    pictures[2].style.getPropertyValue('--dti-inline-width')==='266px'
+ })
+ const crowdedGeometry=()=>crowded.locator('figure').evaluateAll(figures=>figures.map(figure=>({
+  plan:figure.dataset.dtiPlanWidth, align:figure.dataset.dtiInlineLayout, wrap:figure.dataset.dtiInlineWrap||'none',
+  width:figure.style.getPropertyValue('--dti-inline-width'),
+ })))
+ assert.deepEqual(await crowdedGeometry(),[
+  {plan:'82',align:'center',wrap:'none',width:'82%'},
+  {plan:'64',align:'right',wrap:'side',width:'42%'},
+  {plan:'78',align:'left',wrap:'none',width:'266px'},
+ ])
  const agentFigure=page.locator('#width-fixture figure')
  const setAgentLayout=(align,width,wrap)=>agentFigure.evaluate((figure,layout)=>{
   Object.assign(figure.dataset,layout)
@@ -172,10 +253,21 @@ try{
   photo: row.querySelector('img').getBoundingClientRect().width, column: row.getBoundingClientRect().width,
  }))
  assert.ok(phonePortrait.photo >= phonePortrait.column * .53 && phonePortrait.photo <= phonePortrait.column)
+ assert.deepEqual(await crowdedGeometry(),[
+  {plan:'82',align:'center',wrap:'none',width:'82%'},
+  {plan:'64',align:'center',wrap:'none',width:'54%'},
+  {plan:'78',align:'center',wrap:'none',width:'54%'},
+ ])
  await page.setViewportSize({width:1280,height:1000})
  await page.waitForFunction(()=>document.querySelector('#width-fixture figure').dataset.dtiInlineLayout==='right')
  await page.locator('#agent-standalone-fixture').evaluate(element=>element.remove())
  await page.locator('#agent-auto-wrap-fixture').evaluate(element=>element.remove())
+ await page.locator('#agent-stage-fixture').evaluate(element=>element.remove())
+ await nearby.evaluate(element=>element.remove())
+ await crowded.evaluate(element=>element.remove())
+ assert.equal(await page.getByRole('switch',{name:'显示图注'}).isChecked(),false)
+ await page.getByRole('switch',{name:'显示图注'}).click()
+ await page.locator('#width-fixture figcaption').waitFor({state:'visible'})
  await page.getByRole('switch',{name:'显示图注'}).click()
  await page.locator('#width-fixture figcaption').waitFor({state:'hidden'})
  await page.getByRole('switch',{name:'显示图下操作'}).click()

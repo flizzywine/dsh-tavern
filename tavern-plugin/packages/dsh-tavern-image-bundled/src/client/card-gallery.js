@@ -471,7 +471,8 @@
 
       function preview(entry, trigger) {
         if (!flat.length) return
-        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label, key: item.key }))
+        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label, key: item.key,
+          fallbackUrl: item.source === 'card' && item.item?.jobId ? galleryImageUrl(item.item.jobId) : undefined }))
         const index = entry ? Math.max(0, flat.findIndex(item => item.key === entry.key)) : 0
         const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || '图片预览'
         const source = trigger?.querySelector('img')

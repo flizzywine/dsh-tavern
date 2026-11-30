@@ -36,6 +36,8 @@ function packedCard(entry, content) {
   return { text: Buffer.from(payload.b64, 'base64').toString('utf8'), payload }
 }
 
+const isCardArchive = item => /\.dshcard$/i.test(item.entry)
+
 function errorText(error) {
   return str(error && (error.message || error)).slice(0, 300) || '未知错误'
 }
@@ -48,7 +50,7 @@ function errorText(error) {
 export function createTransferImport(deps) {
   const { fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile, regexManager,
     readTavernSettings, updateTavernSettings, importCard, importPreset, backup, chats, plugins, materials, fonts, pluginData, skills,
-    removeCreated, readSettingsDocument, assets, memory } = deps
+    removeCreated, readSettingsDocument, cardArchives, assets, memory } = deps
 
   async function cardIndex() {
     const names = new Set(), stems = new Set(), byName = new Map(), byStem = new Map()
@@ -247,6 +249,7 @@ export function createTransferImport(deps) {
         if (!usable) continue
         if (str(item.title).trim()) bundleCardNames.add(str(item.title).trim().toLowerCase())
         bundleCardNames.add(stemOf(item.entry).toLowerCase())
+        if (isCardArchive(item)) continue
         const packedBytes = await files.get(item.entry)
         if (packedBytes) {
           let parsedName = ''
@@ -271,7 +274,8 @@ export function createTransferImport(deps) {
           return { key: item.key, title: item.title, bytes: item.bytes, usable: false, conflict: false, duplicate: false, reason: '包里没有这一局的存档，导入无处可并' }
         const conflictReason = itemConflict(index, part.kind, item)
         let duplicate = false, reason = conflictReason
-        const packed = part.kind === 'chats' || (contents && dedupeKinds.has(part.kind)) ? await files.get(item.entry) : undefined
+        const comparesText = contents && dedupeKinds.has(part.kind) && !(part.kind === 'cards' && isCardArchive(item))
+        const packed = part.kind === 'chats' || comparesText ? await files.get(item.entry) : undefined
         if (packed && part.kind === 'chats' && isSillyTavernChatItem(item.entry, packed)) {
           let inspected
           try {
@@ -306,7 +310,7 @@ export function createTransferImport(deps) {
             reason = '本机已有相同内容的存档，默认不导入'
           }
         }
-        if (contents && packed && dedupeKinds.has(part.kind)) {
+        if (packed && comparesText) {
           let text
           try { text = part.kind === 'cards' ? packedCard(item.entry, packed).text : packed.toString('utf8') }
           catch (error) { return { key: item.key, title: item.title, bytes: item.bytes, usable: false, conflict: false, duplicate: false, reason: '人物卡无效：' + errorText(error) } }
@@ -418,6 +422,24 @@ export function createTransferImport(deps) {
         if (picked && !picked.has(item.key)) { result.skipped += 1; continue }
         const content = await files.get(item.entry)
         if (content === undefined) { result.failed.push({ title: item.title, error: '包内缺少该文件' }); continue }
+        if (part.kind === 'cards' && isCardArchive(item)) {
+          try {
+            const target = uniqueName(used.cardStems, stemOf(item.entry))
+            const imported = await cardArchives.restore(content, target + '.dshcard', { purpose: 'migration' })
+            if (imported.duplicate) {
+              result.skipped += 1
+              result.duplicates = (result.duplicates || []).concat(item.title)
+            } else {
+              used.cardStems.add(target.toLowerCase())
+              result.added += 1
+              result.created.push({ kind: 'cards', title: item.title, path: imported.path })
+            }
+            for (const name of [imported.name, item.title, target]) {
+              if (str(name).trim()) cardPathsByCharacter.set(name.trim().toLowerCase(), imported.path)
+            }
+          } catch (error) { result.failed.push({ title: item.title, error: errorText(error) }) }
+          continue
+        }
         let text = '', cardPayload
         if (part.kind === 'cards') {
           try { ({ text, payload: cardPayload } = packedCard(item.entry, content)) }

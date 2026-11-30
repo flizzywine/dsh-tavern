@@ -124,7 +124,7 @@ const DEFAULTS = {
   autoImageGen: true,
   imageGenCount: 2,
   smartImageSelection: false,
-  characterAutoUpdate: true,
+  characterAutoUpdate: false,
   // 画师串 / 风格：浏览器半边不传 artist 时用它（对应原来插件的「自定义画师串」）
   styleArtists: '',
   // 画风预设（参考 st-chatu8 的「提示词预设」）：
@@ -167,7 +167,7 @@ const DEFAULTS = {
   imageDisplayOffset: 50,
   imageDisplayWrap: false,
   imageDisplayTextScale: 100,
-  imageDisplayCaption: true,
+  imageDisplayCaption: false,
   imageDisplayActions: true,
   imageDisplayAgentNotes: '',
   imageStoryResolution: '',
@@ -4329,7 +4329,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           autoImageGen: config.autoImageGen, imageGenCount: config.imageGenCount,
           smartImageSelection: config.smartImageSelection !== false,
           imageEnabled: config.imageEnabled !== false,
-          characterAutoUpdate: config.characterAutoUpdate !== false,
+          characterAutoUpdate: config.characterAutoUpdate === true,
           styleArtists: config.styleArtists ?? '', imageSize: config.imageSize ?? '竖图',
           // 正文插图统一显示宽度（0 = 默认）：前端启动时读一次，之后每张图都不再问服务端。
           imageDisplayWidth: normalizeImageDisplayWidth(config.imageDisplayWidth),
@@ -6938,6 +6938,7 @@ async function loadConfig(overrides) {
   const file = await readJson(CONFIG_PATH, {})
   const config = { ...DEFAULTS, ...file, ...(overrides ?? {}) }
   config.imageEnabled = config.imageEnabled === true
+  config.characterAutoUpdate = config.characterAutoUpdate === true
   config.autoImageGen = config.plannerEnabled !== false
   config.smartImageSelection = false
   config.traitMode = 'auto'
@@ -6982,7 +6983,7 @@ async function loadConfig(overrides) {
   config.imageDisplayOffset = normalizeInlineImageOffset(config.imageDisplayOffset)
   config.imageDisplayWrap = config.imageDisplayWrap === true
   config.imageDisplayTextScale = normalizeWrapTextScale(config.imageDisplayTextScale)
-  config.imageDisplayCaption = config.imageDisplayCaption !== false
+  config.imageDisplayCaption = config.imageDisplayCaption === true
   config.imageDisplayActions = config.imageDisplayActions !== false
   config.imageDisplayAgentNotes = String(config.imageDisplayAgentNotes ?? '').trim().slice(0, 2000)
   config.imageStoryResolution = normalizeStoryResolution(config.imageStoryResolution)

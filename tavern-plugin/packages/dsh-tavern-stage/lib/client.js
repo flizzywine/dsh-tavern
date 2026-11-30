@@ -15542,9 +15542,11 @@ function GalStage(props) {
     }
     function go(delta, fromSkip, pastPictures) {
         forkLipSync.wake();
+        // An insert page closes first: a picture finished late is opened (查看) while the next reply is being written, and
+        // that wait must not keep it up until the new round's text arrives.
+        if (insert && !pastPictures) { if (!skipping) return turnPicture(delta); setInserted(null); }
         if (awaiting || sceneHolding) return false;
         if (!fromSkip && skipLatch) { setSkipping(false); return; }
-        if (insert && !pastPictures) { if (!skipping) return turnPicture(delta); setInserted(null); }
         if (!fromSkip && delta > 0 && current && !typed) { setTyped(true); return; } // first click finishes the line (a streaming one up to its stable end)
         if (!pastPictures && enterPictures(delta)) return true;
         // turning past the round's last line opens the end panel. It is a page turn: like
@@ -20276,12 +20278,21 @@ function galChoiceUntouched(editing) {
 }
 // the draft key of 「自由输入」; a suggestion's key is the text it sends.
 const GAL_FREE = "\u0000free";
-// A card page's fillInput(text) (status-panel.cjs): the text waits per session until the 自由输入 field of the end panel
-// takes it as its draft, open and focused. Only filled - the player still sends it.
-const galFills = new Map(), galFillListeners = new Set();
-function galFill(sessionId, text) {
-    galFills.set(String(sessionId), String(text));
+// A card page's fillInput(text, key) (status-panel.cjs): the text waits per session until the 自由输入 field of the end panel
+// takes it as its draft, open and focused. Only filled - the player still sends it. It goes after what the draft already
+// holds, on its own line, so the player's own words stay. A fill with a key replaces the piece that key put in last time
+// (the same plan filled twice stays once) while that piece is still in the draft.
+const galFills = new Map(), galFillListeners = new Set(), galPieces = new Map();
+function galFill(sessionId, text, key) {
+    const id = String(sessionId);
+    galFills.set(id, [...(galFills.get(id) || []), {text: String(text), key: key ? id + "\u0000" + String(key) : ""}]);
     for (const fn of [...galFillListeners]) fn();
+}
+function galFillInto(draft, text, replaced) {
+    const at = replaced ? draft.indexOf(replaced) : -1;
+    if (at >= 0) return draft.slice(0, at) + text + draft.slice(at + replaced.length);
+    const kept = draft.replace(/\s+$/, "");
+    return kept ? kept + "\n" + text : text;
 }
 // The stage lists the options flat, as a visual novel does: the featured list (the AI's combined options, or the
 // per-actor picks when there are none) with each option's actor shown on it. The chat view keeps its tabs.
@@ -20313,10 +20324,11 @@ function GalChoices(props) {
     const requestRef = React.useRef(false);
     React.useEffect(() => {
         const take = () => {
-            if (!galFills.has(String(sessionId))) return;
-            const text = galFills.get(String(sessionId));
+            const queued = galFills.get(String(sessionId));
+            if (!queued) return;
             galFills.delete(String(sessionId));
-            setDrafts(current => ({...current, [GAL_FREE]: text}));
+            const steps = queued.map(({text, key}) => { const step = {text, replaced: key ? galPieces.get(key) : undefined}; if (key) galPieces.set(key, text); return step; });
+            setDrafts(current => ({...current, [GAL_FREE]: steps.reduce((draft, step) => galFillInto(draft, step.text, step.replaced), String(current[GAL_FREE] || ""))}));
             setEditingAt(GAL_FREE);
         };
         take();
@@ -20636,7 +20648,7 @@ function GalChoices(props) {
                 h(Icon, { name: "pencil", size: 15 }), h("span", { className: "fork-gal-choice-text" }, freeDraft || "自由输入")), tool, layout.galChoiceArt()),
         error ? h("p", { className: "fork-gal-choice-error", role: "alert" }, error) : null);
 }
-return {Choices:GalChoices,fill:galFill,pendingFill:sessionId=>galFills.get(String(sessionId)),dispose(){if(disposed)return;disposed=true;galFills.clear();galFillListeners.clear();const errors=[];for(const fn of [...cleanups]){try{fn();}catch(error){errors.push(error);}}for(const [map,cancel] of [[timers,hostClearTimeout],[frames,hostCancelFrame]]){for(const id of map.keys()){try{cancel(id);}catch(error){errors.push(error);}}map.clear();}if(errors.length)throw new AggregateError(errors,'Choices cleanup failed');}};
+return {Choices:GalChoices,fill:galFill,pendingFill:sessionId=>galFills.get(String(sessionId)),dispose(){if(disposed)return;disposed=true;galFills.clear();galPieces.clear();galFillListeners.clear();const errors=[];for(const fn of [...cleanups]){try{fn();}catch(error){errors.push(error);}}for(const [map,cancel] of [[timers,hostClearTimeout],[frames,hostCancelFrame]]){for(const id of map.keys()){try{cancel(id);}catch(error){errors.push(error);}}map.clear();}if(errors.length)throw new AggregateError(errors,'Choices cleanup failed');}};
 }
 if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={createStageChoices};
 
@@ -26940,7 +26952,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') module.expor
 //   (entry: the page stands in for this stage entry - a showOn page opened by entering the stage - not one opened in play);
 //   onCloseRequest(fn) → its unsubscribe (closeControl 'page': Esc, the page's shortcut and the backdrop ask the page,
 //   which goes back inside itself or calls close(); with no listener the request closes, as without the declaration);
-//   close(); open(id) another page; openSettings() the stage's 设置; fillInput(text) fills the stage's 自由输入 (never sends);
+//   close(); open(id) another page; openSettings() the stage's 设置; fillInput(text, {key}) adds to the stage's 自由输入 after what is there (never sends; the same key replaces its earlier piece);
 //   asset({kind, id, variant?, file?, size?}) → Promise<blob: URL> of a file of the card's own bound packs; assets(kind);
 //   the title-screen actions, each the stage's or core's existing way: newGame() on a saved chat (it has a player message)
 //   the card's 游戏准备 for another chat after the core confirm, on an unsaved one the card's
@@ -27052,7 +27064,7 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + 'window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!=="function")throw new TypeError("onData 需要一个函数");listeners.add(fn);return function(){listeners.delete(fn);};},'
         + 'onCloseRequest:function(fn){if(typeof fn!=="function")throw new TypeError("onCloseRequest 需要一个函数");closers.add(fn);return function(){closers.delete(fn);};},'
         + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
-        + 'fillInput:function(text){return call("fillInput",{text:String(text==null?"":text)});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
+        + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
         + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},'
         + 'opening:function(userName){return call("opening",{userName:String(userName==null?"":userName)});},startGame:function(choice){return call("startGame",choice||{});},'
         + 'newGame:function(){return call("newGame");},continueGame:function(){return call("continue");},openGallery:function(){return call("gallery");},openBacklog:function(){return call("backlog");},exit:function(){return call("exit");},'
@@ -27198,7 +27210,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         }
         if (method === 'fillInput') {
             if (typeof fillInput !== 'function') throw new Error('舞台输入框不可用');
-            fillInput(sessionId, String(args?.text ?? ''));
+            fillInput(sessionId, String(args?.text ?? ''), String(args?.key ?? ''));
             onAction('fill');
             return {filled: true};
         }

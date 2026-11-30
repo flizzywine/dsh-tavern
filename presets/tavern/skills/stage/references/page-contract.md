@@ -46,6 +46,8 @@
 
 本卡有开局页（`opening:true`）时还有一条：聊天还没开局（新游戏开出的空档）、上面也没有打开任何页（没有标题页，或「跳过标题页」开着）时，打开开局页。
 
+所以 `initial` 页就是新游戏的开场演出：每开一局新游戏（从人物卡开始游戏、标题页的 `newGame()` 另开一局），第一次进入舞台先打开它，玩家在里面看完（看片、签收、读手册），页面调 `continueGame()` 进入第一幕。它也能同时 `menu:true`，游戏中从 Esc 菜单再打开；这时 `saved` 为 true，页面据此显示「重看」的样子。
+
 本卡有 `initial` 页、没有开局设置（`openingSetup`）和开局页、只有一段开场白时，通用的「游戏准备」没有可填的东西，开始游戏就不再打开它：宿主直接用这段开场白开一局，舞台开着时进入舞台（于是先打开 `initial` 页），舞台关着时在文字模式里打开这一局。称呼、入职登记这类开局信息由 `initial` 页自己收集，写进开场楼层的变量（`replaceVariables(…, {type:'message', message_id:0})`），需要时用 `setChatMessages` 换掉开场白正文。
 
 聊天有了玩家消息之后，`initial` 页不会再被自动打开。校验不限制 showOn 页的数量，排在后面的匹配页不会自动出现，但仍可以用快捷键、菜单或 `open(id)` 打开。
@@ -100,7 +102,7 @@ tavern_update_card({ rawOperations: [
 | `open(id)` | 关闭本页，打开另一页。 |
 | `openSettings()` | 在本页上面打开舞台 CONFIG，本页保持打开。 |
 | `openPluginPanel({plugin, panelId})` | 打开本卡已启用插件通过 `registerPanel({stage: true, …})` 开放的面板。`plugin` 为插件浏览器端的 `name`，`panelId` 为注册的 ID。宿主将本页 ID 作为 `stagePageId` 传给插件面板。成功返回 `{opened: true}`。插件或面板不可用、参数无效、页面已有覆盖窗口时会拒绝。手机上面板铺满，关闭后返回本页并保留页面状态。旧宿主可先检查方法是否存在。 |
-| `fillInput(text)` | 把文字填进舞台「自由输入」：关闭本页、跳到最新一轮末尾并显示草稿，不发送。 |
+| `fillInput(text, {key})` | 把文字追加到舞台「自由输入」已有内容之后（另起一行，玩家自己写的保留）：关闭本页、跳到最新一轮末尾并显示草稿，不发送。带 `key` 时，若上次这个 key 填入的那段还在草稿里，就原地替换它，同一份安排重复填入不会重复。 |
 | `asset(ref)` | 本卡绑定素材包里的媒体，返回 `Promise<blob: URL>`。`ref` 是 `{kind, id, variant?, file?, size?}`：图片按 `variant`（默认该条目的默认差分），视频包按 `file`（默认入口文件，`'poster'` 是封面）；`size` 取缩略图。不在本卡绑定包里时 Promise 拒绝，报「本卡的素材包里没有」。 |
 | `assets(kind)` | 本卡绑定包里某类已启用条目的列表，返回 `Promise<[{id, name, description?, variants?, files?}]>`，同一 id 以绑定顺序靠前的包为准。`assets('figures')` 的 `variants` 是可用服装的键。 |
 | `asset({kind:'figures', id, variant, file})` | `id` 是已启用人物的 ID 或准确名称，`variant` 是服装键；`file` 省略或传 `'avatar'` 取头像，`'sprite'` 取默认差分立绘，传差分 ID 取对应立绘。没有静态立绘时尝试头像，不加载 Live2D/Spine 运行时。 |

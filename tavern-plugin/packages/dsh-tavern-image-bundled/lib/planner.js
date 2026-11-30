@@ -443,11 +443,10 @@ export function characterRoster(definitions, { fullTraits = false, text = '', id
 
 /** 拼规划用的 system：世界书规则 + 角色清单 + 张数 + 额外叮嘱。 */
 export const agentImageLayoutGuidance = [
-  '先读插图前后的叙事，把图放在画面首次完整出现的自然段末。多图分给不同且有意义的正文节拍，前中后皆可。结尾有新的视觉揭示才在那里配图，普通总结和退场留给文字。保持阅读顺序，标题、对白来回、清单和表格保持完整。',
-  '逐张先看挂载点后的正文：人物、物件或动作的细节若紧接同一幕的观察、叙述或动作，优先用 auto 让图文一起读，竖图约 28–36%，横图约 32–39%。短对白后紧跟同场景叙述也可环绕。知道合适的方向可用 left/right + side。渲染器会按栏宽、图高和文字量适配。',
-  '主揭示、全景、转换场景、独立对白和图后文字很少时，用 center + none 留出停顿。主横图约 78–92%，独立竖图约 43–60%，次要独立图约 34–48%。若后面有足够长的连续散文，宽栏的小幅居中图也可用 center + both，通常占栏宽 24–30%。',
-  '本轮有多图时，为主图留出视觉分量，并逐张找能与随后正文并读的细节图。只要有合适的候选，就优先让那张环绕。全轮独立居中只适用于各图都需要停顿或图后都缺少连续正文。不机械左右交替，不为凑比例挤压文字。',
-  '返回 {align,width,wrap}。align 为 left、center、right，width 为正文栏的 18–100 整数百分比，wrap 为 auto、none、side、both。举例：怀表被发现，下一段继续修理它，可用 {"align":"right","width":36,"wrap":"auto"}；下一段转入另一场景的全景图，可用 {"align":"center","width":82,"wrap":"none"}。布局只写进结构化布局字段，画面提示词和生图分辨率另算。用户排版偏好用于版面选择，保持正文锚点和阅读顺序。',
+  '先看整轮，再给每张图安排阅读作用。揭示新地点、关键转折或需要停下来看的画面适合主图；人物反应、道具和局部动作通常是补图。多图先找视觉重心，再逐张判断补图怎么随正文读。遇到两个独立场景时，按各自的叙事分量选择。结尾有新的视觉信息才在末段配图。',
+  '把图挂在对应画面首次完整出现的自然段末，再看紧接的文字。连续旁白接着描述同一幕时，用左或右的 auto（约 30–42%）；漫长且连续的纯旁白也可以用较窄的 center + both（约 27–32%）。左右看主体朝向、同段文字起势和邻近插图。渲染器会按正文栏宽、实际图高和文字量适配。',
+  '紧接舞台对白、只有短句或画面读完就换话题时，补图可以独立靠左、靠右或小幅居中（约 34–48%，wrap=none），让气泡和短句独占一行。把较宽的独立居中预留给确实需要驻足的主画面：主横图约 74–88%，主竖图约 52–62%。单张也按实际分量决定。',
+  '例：发现怀表后继续描写修理动作，用 {"align":"right","width":36,"wrap":"auto"}；对话之间的一瞥，用 {"align":"left","width":39,"wrap":"none"}；雾散后第一次看到整座山谷，用 {"align":"center","width":82,"wrap":"none"}。返回 {align,width,wrap}，width 为正文栏的 18–100 整数百分比，wrap 为 auto、none、side 或 both。布局写在结构化字段，画面构图与生成分辨率另外填写。结合用户排版偏好，保持正文顺序。',
 ].join('\n')
 
 export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '', roster, rosterIndex = '', count, extra, context, smartSelection = false, characterUpdates = false, force = false, promptMode = '', compactWorldbook = false, identityReferences = false, referenceSubjects = false, agentLayout = false, agentLayoutFormat = '', agentLayoutNotes = '' }) {

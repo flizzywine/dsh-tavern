@@ -5,7 +5,7 @@ import { safeResourceName } from './file-resources.js'
 const scriptText = value => String(value || '').replace(/\r\n?/g, '\n').trim()
 
 /** Materialize a save's resources without replacing existing local resources. */
-export function createGameSaveResources({ resources, cardPreparation }) {
+export function createGameSaveResources({ resources, cardPreparation, cardArchives, removeMigrationCard }) {
   let tail = Promise.resolve()
   // 同一个存档反复导入（换台机器、重试、连点）不该每次都多一张卡：内容和本机某张卡
   // 完全一致时直接复用它。人物卡的 meta/id/时间戳每次都不同，只比读者看得见的内容字段。
@@ -47,16 +47,24 @@ export function createGameSaveResources({ resources, cardPreparation }) {
   }
 
   async function prepare(save) {
-    let cardPath = String(save.chat.cardPath || ''), importedCard = '', importedScript = ''
+    let cardPath = String(save.chat.cardPath || ''), importedCard = '', importedScript = '', importedArchive = false
     const rollback = async () => {
       if (importedCard) {
-        await resources.unbindMaterial(importedCard)
-        await resources.remove(importedCard)
+        if (importedArchive) await removeMigrationCard(importedCard)
+        else {
+          await resources.unbindMaterial(importedCard)
+          await resources.remove(importedCard)
+        }
       }
       if (importedScript) await resources.remove(importedScript)
     }
     try {
-      if (save.card?.payload) {
+      if (save.card?.archive) {
+        const name = path.posix.basename(cardPath, path.posix.extname(cardPath)) || '存档人物卡'
+        const restored = await cardArchives.restore(save.card.archive, name + '.dshcard', { purpose: 'migration', reuse: !save.script })
+        cardPath = restored.path
+        if (!restored.duplicate) { importedCard = cardPath; importedArchive = true }
+      } else if (save.card?.payload) {
         let local = null
         try { local = await resources.originalCardPayload(cardPath) } catch {}
         if (!local || JSON.stringify(local) !== JSON.stringify(save.card.payload)) {

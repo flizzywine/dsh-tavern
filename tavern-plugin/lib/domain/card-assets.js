@@ -1,7 +1,7 @@
 import * as zlib from 'node:zlib'
 import { readFile, stat } from 'node:fs/promises'
 import { CAST_EMOTIONS } from './cast-annotation.js'
-import { readZipEntries, writeZipEntries } from './zip-entries.js'
+import { readZipEntries } from './zip-entries.js'
 import { zipEntryPath } from './zip-file.js'
 import figureResolution from '../../packages/dsh-presentation-protocol/src/figure-resolution.cjs'
 
@@ -317,7 +317,7 @@ export function cardLibraryMaterial(collected, mainName) {
     labels[slot] ??= emotion.name
   }
   const used = characters.filter(character => Object.keys(character.sprites).length || character.avatar || character.voiceReferences?.length || character.voiceSource?.provider)
-  // kept as they came, so a CHARX export writes them back as they were
+  // Keep assets that do not have a place in the library for native card export.
   const rest = { emotions: [], backgrounds: [], cover: collected.cover, extras: [...collected.extras, ...emotions.map(({ name, ext, bytes }) => ({ type: 'emotion', name, ext, bytes }))], cast: [], skipped: collected.skipped }
   if (!used.length && !collected.backgrounds.length) return { material: null, rest: collected }
   return { rest, material: { characters: used.map(character => ({ ...character, sprites: emotionRows(character.sprites, character === main ? labels : {}) })), backgrounds: collected.backgrounds.map(({ name, bytes }) => ({ name, bytes })) } }
@@ -326,18 +326,10 @@ export function cardLibraryMaterial(collected, mainName) {
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'])
 
 /**
- * A CHARX file: the card as Character Card V3 with the card's character material.
- * Standard places for what CCv3 has (cover, the main character's expressions, backgrounds,
- * kept extras); the rest of the cast in `extensions.dsh_tavern.cast`.
+ * Embedded material for DSHCARD, using the CCv3 asset list and Tavern's cast extension.
+ * `resolveFileUri` can point to a file the native archive already carries in a pack.
  */
-export function buildCharx(options) {
-  const { card, files } = buildCharxContents(options)
-  return writeZipEntries([{ path: 'card.json', content: JSON.stringify(card, null, 2) }, ...files], { readable: true, label: 'CHARX' })
-}
-
-/** buildCharx's card and files, for an archive writer of its own (the DSH card export); `resolveFileUri` points a file
- * another part of that archive already holds at its embeded:// URI instead of copying it. */
-export function buildCharxContents({ document, cover, manifest, characterName, readFile, resolveFileUri = () => null }) {
+export function buildEmbeddedCardContents({ document, manifest, characterName, readFile, resolveFileUri = () => null }) {
   const card = structuredClone(document)
   const data = card.data = card.data && typeof card.data === 'object' ? card.data : {}
   card.spec = 'chara_card_v3'
@@ -369,11 +361,7 @@ export function buildCharxContents({ document, cover, manifest, characterName, r
   const assets = (Array.isArray(data.assets) ? data.assets : []).filter(asset => asset && /^https?:/i.test(String(asset.uri)))
   const characters = manifest.characters || []
   const main = mainCharacter(characters, characterName)
-  if (cover) {
-    used.add('assets/icon/image/main.png')
-    files.push({ path: 'assets/icon/image/main.png', content: Buffer.from(cover) })
-    assets.push({ type: 'icon', uri: 'embeded://assets/icon/image/main.png', name: 'main', ext: 'png' })
-  } else if (main && main.avatar) {
+  if (main && main.avatar) {
     assets.push({ type: 'icon', uri: place('icon', main.avatar, 'main'), name: 'main', ext: extOf(main.avatar.split('.').pop()) })
   } else assets.push({ type: 'icon', uri: 'ccdefault:', name: 'main', ext: 'png' })
   for (const [slot, file] of Object.entries(main ? main.sprites || {} : {})) {
@@ -404,7 +392,7 @@ export function buildCharxContents({ document, cover, manifest, characterName, r
   if (cast.length) data.extensions.dsh_tavern.cast = { version: 1, characters: cast }
   else delete data.extensions.dsh_tavern.cast
   if (!Object.keys(data.extensions.dsh_tavern).length) delete data.extensions.dsh_tavern
-  if (files.length > MAX_CARD_ASSETS) throw new Error('人物卡素材超过 ' + MAX_CARD_ASSETS + ' 个，无法生成可完整导入的 CHARX')
+  if (files.length > MAX_CARD_ASSETS) throw new Error('人物卡素材超过 ' + MAX_CARD_ASSETS + ' 个，无法完整导出')
   return { card, files }
 }
 
