@@ -56,6 +56,7 @@ ctx.tavernUi.registerGameModeView({
   hudNames?: [name],                             // HUD 要显示的座位名单，按顺序
   figures?: { [name]: { packId, figureId } },    // 玩家为某个名字选定的素材库人物（FigureInput 选出的）
   lines:  [{ id, speaker?, text, emotion?, tag?, background? }], // 只追加；没有 speaker 是旁白
+  music?: { packId, kind: 'music', assetId } | null, // 这一段的背景音乐
   choices?: [{ id, label }],                     // 读完最后一句后的选项（同故事里的选项条）
   onChoice?(id),                                 // 有它 choices 才显示
   input?: { key, value?, placeholder?, submitLabel?, onSubmit(text), actions?: [{ id, label, onSelect }], name?, tag? }
@@ -68,6 +69,7 @@ ctx.tavernUi.registerGameModeView({
 - 名字只经已有的 `resolveFigureName` 解析（精确名字或别名）：先在本卡的人物里找；本卡没有这个名字时，再在玩家装的全部素材包里找（不含别的卡的自动素材包；一个人物和它的复制件算同一人），找到的人物借来上台、给 HUD 头像，但没有配音。**一个名字对应多个人物即视为认不出**：没有立绘、没有配音，不猜。说话人认不出的行保留文字，但不配音。
 - `figures`（可选）：名字 → 素材库人物引用。本卡人物里没有这个名字时，直接借这个人物（立绘、头像、它的包绑定的声音），不再按名字找，同名的几个人物也能精确选中；引用的人物已不在库里时回到按名字找。本卡自己的人物始终按卡的来。引用通常来自下文 `FigureInput` 的 `onPick`，卡把它和名字一起存进自己的状态。旧版舞台不认这个字段，照样按名字找。
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。
+- `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。
 - `emotion` 经舞台已有的情绪归一化（本卡情绪表），认不出就不带情绪。
 - 手机上只站一个人物：有 `focus` 时是它，否则是最新一行的说话人。
 

@@ -19,6 +19,7 @@ function leaseActorKey(rows, name) {
 // choices?: [{id, label}] with onChoice(id) - the skin's choice rows once the last line is read (a vote, a target).
 // input?: {key, value?, placeholder?, submitLabel?, onSubmit(text), actions?: [{id, label, onSelect()}]} - the text box
 // becomes the player's own line once the last line is read; value seeds the draft, and a new key or value replaces it.
+// music?: {packId, kind:'music', assetId} | null - read by the BGM player (bgm.cjs bgmLeaseKey), not here.
 function leaseScene(scene, {rows, normalizeEmotion}) {
     if (!scene) return null;
     const emotionOf = raw => raw == null || raw === '' ? undefined : normalizeEmotion(raw);
