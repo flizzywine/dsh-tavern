@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
       const [question, setQuestion] = React.useState('')
       const [sending, setSending] = React.useState(null)
       const [switching, setSwitching] = React.useState(false)
+      const [resetting, setResetting] = React.useState(false)
       const [error, setError] = React.useState('')
       const [loadAttempt, reload] = React.useState(0)
       const [guideOpen, setGuideOpen] = React.useState(false)
@@ -25,7 +26,7 @@ window.__ModuleLoader__.load({
       const [modelLoadFailed, setModelLoadFailed] = React.useState(false)
       const [modelLoadAttempt, reloadModels] = React.useState(0)
       const retry = React.useRef(null)
-      const submitting = React.useRef(false)
+      const submitting = React.useRef(null)
       const guidePanelId = React.useId()
 
       React.useEffect(() => {
@@ -58,27 +59,58 @@ window.__ModuleLoader__.load({
         return () => { active = false }
       }, [ui, gameId, visible, modelLoadAttempt])
 
+      function applyResponse(next) {
+        setState(current => current?.conversationId === state?.conversationId ? next : current)
+      }
+
       async function send() {
         const value = question.trim()
-        if (!state || !value || submitting.current || switching || state.phase === 'chat' || state.phase === 'switch') return
-        if (retry.current?.question !== value) {
-          retry.current = { question: value, requestId: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) }
+        if (!value || busy || submitting.current) return
+        if (retry.current?.question !== value || retry.current.conversationId !== state.conversationId) {
+          retry.current = {
+            question: value, conversationId: state.conversationId,
+            requestId: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
+          }
         }
         setError('')
         const request = retry.current
-        submitting.current = true
+        submitting.current = request
         setQuestion('')
         setSending(request)
         try {
           const next = await ui.callHost(plugin + '/send', { gameId, ...request })
-          setState(next)
+          if (submitting.current !== request) return
+          applyResponse(next)
           retry.current = null
         } catch (failure) {
+          if (submitting.current !== request) return
           setQuestion(draft => draft === '' ? question : draft)
           setError(failure.message || String(failure))
         } finally {
-          submitting.current = false
-          setSending(null)
+          if (submitting.current === request) {
+            submitting.current = null
+            setSending(null)
+          }
+        }
+      }
+
+      async function resetConversation() {
+        if (!window.confirm('重开会清空本局的导演对话和 Guide。已写的正文会保留。确定重开？')) return
+        setError('')
+        setResetting(true)
+        submitting.current = null
+        setSending(null)
+        try {
+          setState(await ui.callHost(plugin + '/reset', { gameId }))
+          setQuestion('')
+          setGuideOpen(false)
+          retry.current = null
+        } catch (failure) {
+          if (sending) setQuestion(draft => draft || sending.question)
+          setError(failure.message || String(failure))
+          reload(value => value + 1)
+        } finally {
+          setResetting(false)
         }
       }
 
@@ -86,7 +118,7 @@ window.__ModuleLoader__.load({
         setError('')
         setSwitching(true)
         try {
-          setState(await ui.callHost(plugin + '/set-enabled', { gameId, enabled: !state.enabled }))
+          applyResponse(await ui.callHost(plugin + '/set-enabled', { gameId, enabled: !state.enabled }))
         } catch (failure) {
           setError(failure.message || String(failure))
         } finally {
@@ -98,7 +130,7 @@ window.__ModuleLoader__.load({
         setError('')
         setSwitching(true)
         try {
-          setState(await ui.callHost(plugin + '/set-model', { gameId, selection }))
+          applyResponse(await ui.callHost(plugin + '/set-model', { gameId, selection }))
         } catch (failure) {
           setError(failure.message || String(failure))
         } finally {
@@ -109,7 +141,9 @@ window.__ModuleLoader__.load({
       const direction = state?.enabled ? state.guide?.direction : state?.guideText
       const waiting = Boolean(sending) || state?.phase === 'chat'
       const review = state?.phase === 'review'
-      const changingGuide = switching || state?.phase === 'switch'
+      const reopening = resetting || state?.phase === 'reset'
+      const syncing = state?.phase === 'timeline'
+      const changingGuide = switching || state?.phase === 'switch' || reopening || syncing
       const busy = !state || waiting || changingGuide
       const modelKey = selection => selection ? JSON.stringify([selection.provider, selection.model]) : '$background'
       const effectiveModel = state?.model ?? models?.background
@@ -164,11 +198,15 @@ window.__ModuleLoader__.load({
         : question
       const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': '导演对话快捷操作' },
         guideButton,
+        h('button', {
+          type: 'button', className: 'tavern-director-shortcut', disabled: !state || reopening,
+          onClick: resetConversation
+        }, '重开对话'),
         promptTemplates.map(([label, prompt]) => {
           const draft = notes.trim() ? prompt + '\n\n' + notes : prompt
           return h('button', {
             key: label, type: 'button', className: 'tavern-director-shortcut', title: prompt,
-            disabled: draft.length > questionLimit,
+            disabled: reopening || draft.length > questionLimit,
             onClick: () => setQuestion(draft)
           }, label)
         }))
@@ -183,10 +221,11 @@ window.__ModuleLoader__.load({
       }, '查看子代理轨迹')
       const chat = sidebar.renderSideChat({
         label: '侧边导演', visible, messages: labeledMessages,
-        value: question, onChange: setQuestion, onSend: send, busy, maxLength: questionLimit,
+        value: question, onChange: setQuestion, onSend: send, busy, inputDisabled: reopening, maxLength: questionLimit,
         inputLabel: '给侧边导演的想法',
         placeholder: '和导演聊走向、伏笔或推进尺度…',
-        status: waiting ? '导演正在回复…' : review ? '正在复盘剧情…' : !state && !error ? '正在读取导演对话…' : undefined,
+        status: reopening ? '正在重开对话…' : syncing ? '正在同步正文…' : waiting ? '导演正在回复…'
+          : review ? '正在复盘剧情…' : !state && !error ? '正在读取导演对话…' : undefined,
         error,
         onRetry: !state ? () => { setError(''); reload(value => value + 1) } : undefined,
         tools: traceButton,

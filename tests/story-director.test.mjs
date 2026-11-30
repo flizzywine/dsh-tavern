@@ -134,6 +134,35 @@ test('暂停能取消正在复盘的 Guide 更新', async () => {
   assert.equal((await f.call('set-enabled', { enabled: true })).guideText, direction)
 })
 
+test('重开会取消旧请求，清空本局对话和 Guide，并保留模型选择', async () => {
+  const f = fixture()
+  await f.call('set-model', { selection })
+  f.model(request => { writeGuide(request); return '好。' })
+  await f.ask('first', '开始引导调查。')
+  const started = Promise.withResolvers(), finish = Promise.withResolvers()
+  f.model(request => { writeGuide(request, '重开后不应写回这条 Guide。'); started.resolve(request.signal); return finish.promise })
+  const oldSend = assert.rejects(f.ask('old', '试一个旧分支。'), { name: 'AbortError' })
+  const signal = await started.promise
+  const reopening = f.call('reset')
+  assert.equal(signal.aborted, true)
+  assert.equal(await f.guide(), '')
+  finish.resolve('旧回复。')
+  const reset = await reopening
+  await oldSend
+  assert.deepEqual(reset.turns, [])
+  assert.equal(reset.guideText, '')
+  assert.deepEqual(reset.model, selection)
+  assert.equal(await f.guide(), '')
+  await assert.rejects(f.ask('late', '旧页面上的发送。'), /对话已重开/)
+  f.model(request => {
+    assert.match(request.prompt, /旅人揭开信封/)
+    assert.doesNotMatch(request.prompt, /开始引导调查|试一个旧分支/)
+    return '从当前正文重聊。'
+  })
+  const after = await f.call('send', { requestId: 'new', question: '重新聊。', conversationId: reset.conversationId })
+  assert.equal(after.turns.length, 1)
+})
+
 test('剧情连续推进时，过期更新失效，最新一轮会补做复盘', async () => {
   const f = fixture()
   f.model(request => { writeGuide(request); return '好。' })

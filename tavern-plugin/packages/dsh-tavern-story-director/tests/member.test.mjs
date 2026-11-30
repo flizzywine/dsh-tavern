@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createBackgroundNativeRuntime } from '../../../../tests/fixtures/background-native-runtime.mjs'
-import { pluginMemberId, registerPluginMember } from '../../../lib/domain/background-members.js'
+import { pluginMemberId } from '../../../lib/domain/background-members.js'
+import { createTavernPluginApi } from '../../../lib/plugin-api.js'
 import { apply, name } from '../lib/index.js'
 
-test('常驻导演用同一个原生子代理聊天、调用 Guide 工具和复盘', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+test('导演在同一版正文复用原生子代理，正文变化或重开时从干净会话开始', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   let nextGuide = '接着调查失踪案。\n让同伴根据证据逐步放下戒备。'
   let reply = '可以从信件来源切入。'
+  let registerMember
   const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
+    async setupHost(root) {
+      await root.plugin({ name: 'director-test-host', apply(ctx) {
+        ctx.provide('tavern', createTavernPluginApi({}).service)
+      } })
+      await root.plugin({ name, inject: ['tavern'], apply(ctx) {
+        registerMember = input => ctx.tavern.member(input)
+      } })
+    },
     modelResponse(_input, count) {
       if (nextGuide === undefined) return [{ type: 'text', text: reply }]
       const text = nextGuide
@@ -17,23 +27,32 @@ test('常驻导演用同一个原生子代理聊天、调用 Guide 工具和复�
   })
   t.after(() => native.dispose())
   const handlers = new Map()
-  let state, member, settled, guide, turn = 1
+  const members = new Map()
+  let state, settled, guide, changeTimeline, turn = 1
+  let scene = '旅人读到密信。'
   const gameId = 'scene-parent'
   apply({
     effect: setup => t.after(setup()),
     tavern: {
       capabilities: { guideSource: 1 },
-      member(input) { member = input; t.after(registerPluginMember({ ...input, owner: name })) },
+      member(input) {
+        const unregister = registerMember(input)
+        assert.equal(typeof unregister, 'function')
+        members.set(input.name, input)
+        return () => { unregister(); members.delete(input.name) }
+      },
       handle(key, handler) { handlers.set(key, handler) },
       guideSource({ text }) { guide = text },
       onTurnSettled(listener) { settled = listener },
+      onTimelineChanged(listener) { changeTimeline = listener },
       async readGameData() { return structuredClone(state) },
       async saveGameData({ data }) { state = structuredClone(data) },
       async getTurnState() { return { turn, textVersion: `version-${turn}` } },
-      async getHistory() { return [{ turn, input: '看信', text: '旅人读到密信。' }] },
+      async getHistory() { return [{ turn, input: '调查', text: scene }] },
       async publishState() {},
       async runTask(input) {
-        assert.equal(input.member, member.name)
+        const member = members.get(input.member)
+        assert.ok(member)
         assert.equal(member.system, undefined)
         assert.equal(member.title, '侧边导演')
         assert.match(input.system, /你是互动小说的侧边导演/)
@@ -52,7 +71,7 @@ test('常驻导演用同一个原生子代理聊天、调用 Guide 工具和复�
       }
     }
   })
-  const ask = (requestId, question) => handlers.get(name + '/send')({ gameId, requestId, question })
+  const ask = (requestId, question) => handlers.get(name + '/send')({ gameId, requestId, question, conversationId: state?.conversationId })
   const firstGuide = nextGuide
   const first = await ask('first', '让密信牵出失踪案，关系发展慢一点。')
   assert.ok(first.traceSessionId)
@@ -70,10 +89,35 @@ test('常驻导演用同一个原生子代理聊天、调用 Guide 工具和复�
   assert.equal(following.guideText, firstGuide)
 
   turn = 2
+  scene = '旅人发现了旧地图。'
   nextGuide = '先追查信件来历，关系维持原有戒备。'
   await settled({ gameId, turn })
-  assert.equal(state.traceSessionId, first.traceSessionId)
-  assert.match(JSON.stringify(native.requests.at(-1).messages), /按最新正文复盘当前 Guide/)
+  const reviewTrace = state.traceSessionId
+  assert.notEqual(reviewTrace, first.traceSessionId)
+  const reviewMessages = JSON.stringify(native.requests.at(-1).messages)
+  assert.match(reviewMessages, /按最新正文复盘当前 Guide/)
+  assert.match(reviewMessages, /旅人发现了旧地图/)
+  assert.doesNotMatch(reviewMessages, /旅人读到密信/)
   assert.match(await guide({ gameId }), /先追查信件来历/)
-  assert.deepEqual((await native.backgroundChildren()).map(child => child.id), [first.traceSessionId])
+
+  scene = '改写后旅人先去客栈了。'
+  await changeTimeline({ gameId, kind: 'edit', turn: 1, textVersion: 'edited-1' })
+  assert.equal(state.turns.length, 2)
+  assert.equal(await guide({ gameId }), '')
+  const edited = await ask('edited', '这一版的情节如何推进？')
+  assert.notEqual(edited.traceSessionId, reviewTrace)
+  const editedMessages = JSON.stringify(native.requests.at(-1).messages)
+  assert.match(editedMessages, /改写后旅人先去客栈/)
+  assert.doesNotMatch(editedMessages, /发现了旧地图|脑暴一下其他方向/)
+
+  const reset = await handlers.get(name + '/reset')({ gameId })
+  assert.deepEqual(reset.turns, [])
+  assert.equal(reset.traceSessionId, undefined)
+  const reopened = await ask('reopened', '重新从头聊。')
+  assert.notEqual(reopened.traceSessionId, edited.traceSessionId)
+  const reopenedMessages = JSON.stringify(native.requests.at(-1).messages)
+  assert.match(reopenedMessages, /改写后旅人先去客栈/)
+  assert.doesNotMatch(reopenedMessages, /这一版的情节如何推进/)
+  assert.ok((await native.backgroundChildren()).some(child => child.id === edited.traceSessionId))
+  assert.equal(members.size, 0)
 })

@@ -1,3 +1,5 @@
+import { createHash, randomUUID } from 'node:crypto'
+
 export const name = 'dsh-tavern-story-director'
 export const inject = ['tavern']
 
@@ -8,7 +10,6 @@ function requireGameId(value) {
   return gameId
 }
 const empty = () => ({ enabled: false, guideText: '', anchor: null, turns: [] })
-const directorMember = 'director'
 const GUIDE_LIMIT = 1600
 const embeddedDirective = /<%|%>|{{|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i
 
@@ -36,19 +37,28 @@ function restoreState(saved) {
 
 const anchorOf = state => ({ turn: state.turn, textVersion: state.textVersion })
 const sameAnchor = (a, b) => a?.turn === b?.turn && a?.textVersion === b?.textVersion
+const rewritten = (before, after) => Boolean(before && after.turn <= before.turn && !sameAnchor(before, after))
+
+function forgetStoryContext(state) {
+  return {
+    ...state,
+    enabled: false, guideText: '', anchor: null, context: null, traceSessionId: '',
+    turns: state.turns.map(turn => ({ ...turn, beforeRewrite: true }))
+  }
+}
 
 export function apply(ctx) {
   const { tavern } = ctx
   if (tavern.capabilities?.guideSource !== 1) throw new Error('侧边导演需要支持插件 Guide 来源的 Tavern 版本')
   const resident = typeof tavern.member === 'function'
-  if (resident) tavern.member({ name: directorMember, title: '侧边导演' })
   const runs = new Map()
   const pendingReviews = new Set()
   const read = async gameId => restoreState(await tavern.readGameData({ gameId }))
 
   async function activeGuide(gameId, state, anchor) {
     const direction = clean(state.guideText)
-    if (!state.enabled || !direction || !allowedGuide(direction)) return null
+    const phase = runs.get(gameId)?.phase
+    if (!state.enabled || !direction || !allowedGuide(direction) || phase === 'timeline' || phase === 'reset') return null
     const current = sameAnchor(state.anchor, anchor ?? await tavern.getTurnState({ gameId }))
     return current ? { direction } : null
   }
@@ -91,20 +101,43 @@ export function apply(ctx) {
     return promise
   }
 
+  function startAfter(gameId, phase, requestId, previous, work) {
+    return start(gameId, phase, requestId, async (state, signal) => {
+      if (previous) {
+        await previous.promise.catch(() => {})
+        state = await read(gameId)
+      }
+      signal.throwIfAborted()
+      return work(state, signal)
+    })
+  }
+
   async function decide(gameId, state, request, signal, expected) {
     const before = await tavern.getTurnState({ gameId })
     if (expected && !sameAnchor(before, expected)) return state
     const from = Math.max(1, before.turn - 4)
     const recent = before.turn > 0 ? await tavern.getHistory({ gameId, from, to: before.turn }) : []
     const anchor = anchorOf(before)
-    const changedPast = state.anchor && anchor.turn <= state.anchor.turn && !sameAnchor(state.anchor, anchor)
-    const previousGuide = changedPast ? '' : clean(state.guideText)
+    const material = createHash('sha256').update(JSON.stringify(recent)).digest('hex')
+    const changedPast = rewritten(state.context?.anchor ?? state.anchor, anchor)
+    if (changedPast) state = forgetStoryContext(state)
+    const previousGuide = clean(state.guideText)
+    // Each resident session contains the task prompts it received. Switch to a
+    // fresh one when the story snapshot changes, while keeping the chat itself.
+    const context = state.context?.material === material && sameAnchor(state.context.anchor, anchor)
+      ? state.context
+      : { anchor, material, ...(resident ? { member: 'director-' + randomUUID() } : {}) }
     const background = {
       正文版本: anchor,
-      正文已回退或改写: Boolean(changedPast),
+      正文已回退或改写: changedPast || (!state.context && state.turns.some(turn => turn.beforeRewrite)),
       最近剧情: recent.map(({ turn, input, text }) => ({ turn, input: clean(input).slice(0, 400), text: clean(text).slice(-1400) })),
       当前Guide: previousGuide,
-      最近讨论: state.turns.slice(-6).map(({ question, reply }) => ({ question: clean(question).slice(0, 350), reply: clean(reply).slice(0, 550) }))
+      最近讨论: state.turns.filter(turn => !turn.beforeRewrite).slice(-6)
+        .map(({ question, reply }) => ({ question: clean(question).slice(0, 350), reply: clean(reply).slice(0, 550) }))
+    }
+    if (!sameAnchor(await tavern.getTurnState({ gameId }), anchor)) {
+      if (!request) return state
+      throw new Error('讨论期间剧情已推进，请重发这条消息让导演按最新进度安排')
     }
     await publish(gameId, state, request ? 'chat' : 'review', anchor)
     signal.throwIfAborted()
@@ -125,19 +158,21 @@ export function apply(ctx) {
       }
     }]
     let traceSessionId = ''
+    const releaseMember = context.member && resident
+      ? tavern.member({ name: context.member, title: '侧边导演' }) : undefined
     try {
       const response = await tavern.runTask({
         gameId, signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]), maxToolCalls: 4, system: instructions, prompt, tools,
         acceptWithoutText: () => !request || proposedGuide !== undefined,
         ...(state.model ? { selection: state.model } : {}),
-        ...(resident ? { member: directorMember } : {})
+        ...(context.member && resident ? { member: context.member } : {})
       })
       traceSessionId = clean(response?.traceSessionId)
       signal.throwIfAborted()
       const latest = await tavern.getTurnState({ gameId })
       signal.throwIfAborted()
       if (!sameAnchor(latest, anchor)) {
-        if (!request) return traceSessionId ? save(gameId, { ...state, traceSessionId }) : state
+        if (!request) return state
         throw new Error('讨论期间剧情已推进，请重发这条消息让导演按最新进度安排')
       }
       const updated = proposedGuide !== undefined
@@ -146,6 +181,7 @@ export function apply(ctx) {
       if (request && !reply) throw new Error('导演回复为空，请重试')
       return save(gameId, {
         ...state,
+        context,
         ...(traceSessionId ? { traceSessionId } : {}),
         enabled: updated ? Boolean(guideText) : state.enabled,
         guideText,
@@ -155,10 +191,13 @@ export function apply(ctx) {
       })
     } catch (error) {
       traceSessionId ||= clean(error?.traceSessionId)
-      if (!signal.aborted && traceSessionId && traceSessionId !== state.traceSessionId) {
-        await save(gameId, { ...state, traceSessionId }).catch(() => {})
+      if (!signal.aborted && traceSessionId && traceSessionId !== state.traceSessionId &&
+          sameAnchor(await tavern.getTurnState({ gameId }).catch(() => null), anchor) && !signal.aborted) {
+        await save(gameId, { ...state, context, traceSessionId }).catch(() => {})
       }
       throw error
+    } finally {
+      if (typeof releaseMember === 'function') releaseMember()
     }
   }
 
@@ -198,7 +237,7 @@ export function apply(ctx) {
     })
   })
 
-  tavern.handle(name + '/send', ({ gameId, question, requestId }) => {
+  tavern.handle(name + '/send', ({ gameId, question, requestId, conversationId }) => {
     gameId = requireGameId(gameId)
     const value = clean(question)
     if (!value || value.length > 2000) throw new Error('请输入 1 至 2000 字')
@@ -207,13 +246,25 @@ export function apply(ctx) {
     if (previous?.requestId === requestId) return previous.promise
     if (previous && previous.phase !== 'review') throw new Error('导演正在处理上一条操作')
     previous?.controller.abort()
-    return start(gameId, 'chat', requestId, async (state, signal) => {
-      if (previous) {
-        await previous.promise.catch(() => {})
-        state = await read(gameId)
+    return startAfter(gameId, 'chat', requestId, previous, async (state, signal) => {
+      if ((conversationId ?? '') !== (state.conversationId ?? '')) {
+        throw new Error('导演对话已重开，请确认后再发送')
       }
       if (state.turns.some(turn => turn.id === requestId)) return state
       return decide(gameId, state, { id: requestId, question: value }, signal)
+    })
+  })
+
+  tavern.handle(name + '/reset', ({ gameId }) => {
+    gameId = requireGameId(gameId)
+    const previous = runs.get(gameId)
+    if (previous?.phase === 'reset') return previous.promise
+    if (previous?.phase === 'chat' || previous?.phase === 'review') previous.controller.abort()
+    pendingReviews.delete(gameId)
+    return startAfter(gameId, 'reset', null, previous, state => {
+      const next = { ...empty(), conversationId: randomUUID() }
+      if (state.model !== undefined) next.model = state.model
+      return save(gameId, next)
     })
   })
 
@@ -225,15 +276,22 @@ export function apply(ctx) {
       if (previous.requestId === enabled) return previous.promise
       throw new Error('导演正在切换状态，请稍候')
     }
+    if (previous?.phase === 'reset' || previous?.phase === 'timeline') throw new Error('导演正在更新对话，请稍候')
     previous?.controller.abort()
-    return start(gameId, 'switch', enabled, async (state, signal) => {
-      if (previous) {
-        await previous.promise.catch(() => {})
-        state = await read(gameId)
-      }
-      signal.throwIfAborted()
+    return startAfter(gameId, 'switch', enabled, previous, state => {
       if (state.enabled === enabled || (enabled && !state.anchor)) return state
       return save(gameId, { ...state, enabled })
+    })
+  })
+
+  tavern.onTimelineChanged?.(({ gameId, kind }) => {
+    if (!['rollback', 'undo-rollback', 'regenerate', 'edit', 'fork'].includes(kind)) return
+    const previous = runs.get(gameId)
+    if (previous?.phase === 'timeline' || previous?.phase === 'reset') return previous.promise
+    if (previous?.phase === 'chat' || previous?.phase === 'review') previous.controller.abort()
+    return startAfter(gameId, 'timeline', null, previous, state => {
+      if (!state.context && !state.anchor && !state.turns.some(turn => !turn.beforeRewrite)) return state
+      return save(gameId, forgetStoryContext(state))
     })
   })
 

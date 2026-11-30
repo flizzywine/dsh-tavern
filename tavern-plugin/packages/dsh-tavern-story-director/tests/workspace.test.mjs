@@ -4,7 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { JSDOM } from 'jsdom'
 
-test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理轨迹', async t => {
+test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async t => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>')
   const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true }
   const saved = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
@@ -21,7 +21,10 @@ test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理�
   const { createElement: h, act } = React
   let definition, panel, composerTool, chat
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  vm.runInNewContext(source, { window: { __ModuleLoader__: { load(value) { definition = value } } }, document })
+  let confirmReset = false
+  vm.runInNewContext(source, {
+    window: { __ModuleLoader__: { load(value) { definition = value } }, confirm: () => confirmReset }, document
+  })
   const module = definition.factory(() => React)
   const calls = []
   const director = 'dsh-tavern-story-director'
@@ -40,10 +43,11 @@ test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理�
       if (name === director + '/send') {
         pendingSend = Promise.withResolvers()
         await pendingSend.promise
-        state = { enabled: true, guideText: direction, guide: { direction }, traceSessionId: 'director-trace',
+        state = { ...state, enabled: true, guideText: direction, guide: { direction }, traceSessionId: 'director-trace',
           turns: [...state.turns, { id: args.requestId, question: args.question, reply: '先从钟楼的异动展开。', applied: true }] }
         return state
       }
+      if (name === director + '/reset') return state = { enabled: false, turns: [], conversationId: 'new-conversation' }
       if (name === director + '/set-enabled') return { ...state, enabled: args.enabled }
       assert.fail('意外的宿主调用 ' + name)
     }
@@ -124,6 +128,22 @@ test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理�
     await act(async () => { chat.onChange('下一条新问题') })
     await act(async () => { pendingSend.reject(new Error('请求失败')) })
     assert.equal(input.value, '下一条新问题')
+    const callsBeforeCancel = calls.length
+    await click('重开对话')
+    assert.equal(calls.length, callsBeforeCancel)
+    await click('发送')
+    confirmReset = true
+    await click('重开对话')
+    assert.equal(calls.at(-1)[0], director + '/reset')
+    await act(async () => { pendingSend.reject(new Error('旧请求已取消')) })
+    assert.equal(chat.error, '')
+    assert.equal(input.value, '')
+    assert.equal(chat.messages.length, 0)
+    assert.doesNotMatch(host.textContent, /查看子代理轨迹/)
+    await act(async () => { chat.onChange('从头聊。') })
+    await click('发送')
+    assert.equal(calls.at(-1)[1].conversationId, 'new-conversation')
+    await act(async () => { pendingSend.resolve() })
   } finally {
     await act(async () => { root.unmount() })
   }
