@@ -147,8 +147,10 @@ function packFigureReaction(figure, id) {
         const animation = outfit?.spine?.emotionMap?.[id]?.animation;
         return typeof animation === 'string' && animation ? {animation} : null;
     }
-    if (figure.form !== 'sprite' || outfit?.sprite?.imagePools || id === figure.state?.id || !figure.ref?.packId) return null;
-    const entry = figure.manifest?.emotions?.[id], name = entry ? (entry.stage ? entry.stage.src : entry.src) : null;
+    // an image-pool outfit shows the 差分's default image (its id names the picture, as the state's id does)
+    const imageId = outfit?.sprite?.imagePools ? outfit.sprite.imagePools[id]?.defaultImageId : id;
+    if (figure.form !== 'sprite' || !imageId || imageId === figure.state?.id || !figure.ref?.packId) return null;
+    const entry = (figure.manifest?.images || figure.manifest?.emotions)?.[imageId], name = entry ? (entry.stage ? entry.stage.src : entry.src) : null;
     const hash = typeof name === 'string' && outfit?.sprite?.assets && Object.hasOwn(outfit.sprite.assets, name) ? outfit.sprite.assets[name] : null;
     if (typeof hash !== 'string') return null;
     const ref = figure.ref;
