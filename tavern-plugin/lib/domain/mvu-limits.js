@@ -3,12 +3,13 @@ import { parse as parseYaml } from 'yaml'
 // Value limits for MVU variables, declared where the card already describes its variables' structure: an object's
 // `$meta` in the initial values (next to extensible / required / template) may carry `limits`, keyed by a path relative
 // to that object (segments split by `/`, `*` for every child, `~1` for a `/` inside a name) with
-// { min?, max?, values?, integer?, meter?, cap?, clamp? }:
+// { min?, max?, values?, integer?, meter?, cap?, maxStep?, clamp? }:
 //   "机构": { "混沌": 0, "$meta": { "limits": { "混沌": { "min": 0, "integer": true } } } }
 //   "已标": { "职能": 0, "$meta": { "limits": { "*": { "min": 0, "max": 30 } } } }
 //   "队伍": { "$meta": { "limits": { "*/生命": { "meter": true, "max": 999 }, "*/好感": { "min": 0, "max": 100, "clamp": true } } } }
 // meter: the value is one text "current/cap" of integers with current <= cap; min bounds the current (default 0), cap
-// fixes the cap, max bounds a cap that may change. clamp: a value out of range is brought back into it instead of
+// fixes the cap, max bounds a cap that may change. maxStep bounds the absolute net change of a number in one turn.
+// clamp: a value out of range is brought back into it instead of
 // rejected (values and integer are never clamped). Official MVU keeps only the $meta fields it knows when it builds
 // variables.schema, so the limits are read from the card's initial values. The write gate (mvu-write-gate.js) checks
 // every changed value against them. Checked once when the card is written (the card check); reads keep only
@@ -28,6 +29,10 @@ export function parseMeter(value) {
 function normalizeRule(rule, path, error) {
   if (!object(rule)) { error(path, '取值范围必须是对象，如 { "min": 0, "max": 30 } 或 { "values": [0, 1, 2] }'); return null }
   const out = {}
+  if (rule.maxStep !== undefined) {
+    if (typeof rule.maxStep !== 'number' || !Number.isFinite(rule.maxStep) || rule.maxStep < 0) { error(path + '/maxStep', 'maxStep 必须是非负有限数字'); return null }
+    out.maxStep = rule.maxStep
+  }
   for (const key of ['min', 'max', 'cap']) {
     if (rule[key] === undefined) continue
     if (typeof rule[key] !== 'number' || !Number.isFinite(rule[key])) { error(path + '/' + key, key + ' 必须是有限数字'); return null }
@@ -46,13 +51,14 @@ function normalizeRule(rule, path, error) {
   }
   if (out.meter) {
     if (out.values) { error(path, '「当前/上限」（meter）不能写 values'); return null }
+    if (out.maxStep !== undefined) { error(path, '「当前/上限」（meter）不能写 maxStep'); return null }
     if (out.cap !== undefined && (!Number.isInteger(out.cap) || out.cap < 0)) { error(path + '/cap', 'cap 必须是非负整数'); return null }
     if (out.cap !== undefined && out.max !== undefined) { error(path, 'cap 固定了上限，不要再写 max'); return null }
     delete out.integer
   } else if (out.cap !== undefined) { error(path + '/cap', 'cap 只用于「当前/上限」（写 "meter": true）'); return null }
   if (out.min !== undefined && out.max !== undefined && out.min > out.max) { error(path, 'min 不能大于 max'); return null }
-  if (out.clamp && out.min === undefined && out.max === undefined && !out.meter) { error(path, 'clamp 要配 min 或 max（values 不能收回）'); return null }
-  if (!['min', 'max', 'values', 'integer', 'meter'].some(key => out[key] !== undefined)) { error(path, '至少写 min、max、values、integer、meter 中的一项'); return null }
+  if (out.clamp && out.min === undefined && out.max === undefined && out.maxStep === undefined && !out.meter) { error(path, 'clamp 要配 min、max 或 maxStep（values 不能收回）'); return null }
+  if (!['min', 'max', 'values', 'integer', 'meter', 'maxStep'].some(key => out[key] !== undefined)) { error(path, '至少写 min、max、values、integer、meter、maxStep 中的一项'); return null }
   return out
 }
 
@@ -130,6 +136,7 @@ export function allowed(limit) {
   if (limit.min !== undefined && limit.max !== undefined) parts.push('应在 ' + limit.min + ' 到 ' + limit.max + ' 之间')
   else if (limit.min !== undefined) parts.push('应不小于 ' + limit.min)
   else if (limit.max !== undefined) parts.push('应不大于 ' + limit.max)
+  if (limit.maxStep !== undefined) parts.push('单轮净变化绝对值不超过 ' + limit.maxStep)
   return parts.join('，')
 }
 
@@ -150,14 +157,14 @@ function violation(limit, value) {
     return ''
   }
   if (limit.values && !limit.values.some(item => item === value)) return 'range'
-  if ((limit.min !== undefined || limit.max !== undefined || limit.integer) && typeof value !== 'number') return 'type'
+  if ((limit.min !== undefined || limit.max !== undefined || limit.integer || limit.maxStep !== undefined) && (typeof value !== 'number' || !Number.isFinite(value))) return 'type'
   if (limit.integer && !Number.isInteger(value)) return 'type'
   if ((limit.min !== undefined && value < limit.min) || (limit.max !== undefined && value > limit.max)) return 'range'
   return ''
 }
 
 /** The value a clamp limit brings `value` back to, or undefined when it cannot (a value of the wrong form, a listed value). */
-export function clampToLimit(limit, value) {
+export function clampToLimit(limit, value, before) {
   if (!limit.clamp) return undefined
   const into = (number, low, high) => Math.min(high ?? Infinity, Math.max(low ?? -Infinity, number))
   if (limit.meter) {
@@ -166,8 +173,18 @@ export function clampToLimit(limit, value) {
     const cap = limit.cap ?? into(meter.cap, 0, limit.max)
     return into(meter.current, limit.min ?? 0, cap) + '/' + cap
   }
-  if (typeof value !== 'number' || limit.values || (limit.integer && !Number.isInteger(value))) return undefined
-  return into(value, limit.min, limit.max)
+  if (typeof value !== 'number' || !Number.isFinite(value) || limit.values || (limit.integer && !Number.isInteger(value))) return undefined
+  let low = limit.min ?? -Infinity
+  let high = limit.max ?? Infinity
+  if (limit.maxStep !== undefined && typeof before === 'number' && Number.isFinite(before)) {
+    low = Math.max(low, before - limit.maxStep)
+    high = Math.min(high, before + limit.maxStep)
+  }
+  if (limit.integer) {
+    if (Number.isFinite(low)) low = Math.ceil(low)
+    if (Number.isFinite(high)) high = Math.floor(high)
+  }
+  return low <= high ? into(value, low, high) : undefined
 }
 
 // Every concrete path under `node` the pattern names, with its value.
@@ -189,7 +206,11 @@ export function limitsAt(limits, segments) {
 export function limitFailuresAt(limits, segments, value, before) {
   const pointer = '/stat_data/' + segments.map(encode).join('/')
   return limitsAt(limits, segments).flatMap(limit => {
-    const rule = violation(limit, value)
+    const typeOrRange = violation(limit, value)
+    // Newly created dynamic keys (before === undefined) have no baseline yet, so maxStep only applies once a prior number exists.
+    const exceedsStep = !typeOrRange && limit.maxStep !== undefined && typeof before === 'number' && Number.isFinite(before)
+      && typeof value === 'number' && Number.isFinite(value) && Math.abs(value - before) - limit.maxStep > 1e-9
+    const rule = typeOrRange || (exceedsStep ? 'range' : '')
     return rule ? [{ limit, rule, allowed: allowed(limit), message: pointer + ' ' + allowed(limit) + '；这批操作执行后是 ' + JSON.stringify(value)
       + (before === undefined ? '' : '（执行前 ' + JSON.stringify(before) + '）') + '。请按正文和当前值重新核对这一项，提交范围内的结果' }] : []
   })

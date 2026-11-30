@@ -131,7 +131,7 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
       }
       if (leaf.after === undefined) continue
       for (const broken of limitFailuresAt(limits, leaf.segments, leaf.after, leaf.before)) {
-        const into = source === 'settlement' ? undefined : clampToLimit(broken.limit, leaf.after)
+        const into = source === 'settlement' ? undefined : clampToLimit(broken.limit, leaf.after, leaf.before)
         if (into !== undefined) {
           corrected ??= structuredClone(after)
           setAt(corrected.stat_data, leaf.segments, into)
@@ -155,40 +155,58 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
    * MVU cannot add to text), and a value a clamp limit names is brought into range. The numbers are the host's.
    */
   function prepare(operations, variables) {
-    const root = { stat_data: structuredClone(object(variables?.stat_data) ? variables.stat_data : {}) }
-    const clamped = []
-    const clampLeaves = (segments, value) => {
-      if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === '$meta' ? item : clampLeaves([...segments, key], item)]))
-      for (const limit of limitsAt(limits, segments)) {
-        const into = clampToLimit(limit, value)
-        if (into !== undefined && !sameValue(into, value)) { clamped.push({ path: pointerOf(segments), from: value, to: into }); return into }
+    const baseline = object(variables?.stat_data) ? variables.stat_data : {}
+    const draft = structuredClone(baseline)
+    const pointers = operations.map(operation => operation.op === 'move' ? operationPointers(operation) : [variablesPointer(operation.path)])
+    const clamped = [], unchanged = new Set()
+    const clampLeaves = (segments, value, index) => {
+      if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === '$meta' ? item : clampLeaves([...segments, key], item, index)]))
+      const rules = limitsAt(limits, segments)
+      const path = pointerOf(segments)
+      // A later write can offset this one. Apply a maxStep rule only to the final write,
+      // with the start of the turn as its baseline.
+      const finalStep = rules.some(limit => limit.maxStep !== undefined)
+        && !pointers.some((targets, later) => later > index && targets.some(target => path === target || path.startsWith(target + '/')))
+      const before = finalStep ? valueAt(baseline, segments) : undefined
+      let prepared = value
+      for (const limit of rules) {
+        if (limit.maxStep !== undefined && !finalStep) continue
+        const into = clampToLimit(limit, value, before)
+        if (into !== undefined && !sameValue(into, value)) {
+          clamped.push({ path, from: value, to: into })
+          prepared = into
+          break
+        }
       }
-      return value
+      if (typeof before === 'number' && prepared === before) unchanged.add(path)
+      return prepared
     }
-    const prepared = operations.map(operation => {
+    const prepared = operations.map((operation, index) => {
       if (!['replace', 'delta', 'insert', 'add'].includes(operation.op)) return operation
       const segments = pointerSegments(variablesPointer(operation.path)).slice(1)
-      if (segments.at(-1) === '-') return { ...operation, value: clampLeaves(segments, operation.value) }
+      if (segments.at(-1) === '-') return { ...operation, value: clampLeaves(segments, operation.value, index) }
       let next = operation
       if (operation.op === 'delta') {
-        const current = valueAt(root.stat_data, segments)
-        const meterLimit = limitsAt(limits, segments).find(limit => limit.meter)
+        const current = valueAt(draft, segments)
+        const rules = limitsAt(limits, segments)
+        const meterLimit = rules.find(limit => limit.meter)
         const meter = meterLimit ? parseMeter(current) : null
         if (meter) next = { op: 'replace', path: operation.path, value: (meter.current + operation.value) + '/' + meter.cap }
-        else if (typeof current === 'number' && limitsAt(limits, segments).some(limit => limit.clamp)) {
-          const value = current + operation.value, into = clampLeaves(segments, value)
-          next = sameValue(into, value) ? operation : { op: 'replace', path: operation.path, value: into }
-        }
-        if (next.op === 'delta') {
-          if (typeof current === 'number' && valueAt(root.stat_data, segments.slice(0, -1)) !== undefined) setAt(root.stat_data, segments, current + operation.value)
-          return next
+        else {
+          if (typeof current !== 'number') return operation
+          const sum = current + operation.value
+          // Official MVU rounds numeric deltas to 12 significant digits after each operation.
+          const value = rules.some(limit => limit.maxStep !== undefined) ? Number(sum.toPrecision(12)) : sum
+          const into = clampLeaves(segments, value, index)
+          setAt(draft, segments, into)
+          return sameValue(into, value) ? operation : { op: 'replace', path: operation.path, value: into }
         }
       }
-      next = { ...next, value: clampLeaves(segments, next.value) }
-      if (segments.length && object(valueAt(root.stat_data, segments.slice(0, -1)))) setAt(root.stat_data, segments, structuredClone(next.value))
+      next = { ...next, value: clampLeaves(segments, next.value, index) }
+      if (segments.length && container(valueAt(draft, segments.slice(0, -1)))) setAt(draft, segments, structuredClone(next.value))
       return next
     })
-    return { operations: prepared, clamped }
+    return { operations: prepared, clamped, unchanged }
   }
 
   function describe() {
