@@ -272,6 +272,14 @@ async function renderFrames({plan,plannedFiles = [],tempRoot,renderer,audio = []
   }
 }
 
+// One output file's span of the shared master, in master frames. Membership
+// and conversion stay in integer frames: a span measured in seconds misplaces
+// boundary frames by floating-point error (1384/30*30+1341/30*30 > 2725).
+export function clipPartFrames(plan,renderFps) {
+  const fps=plan.fps || CLIP_FPS,start=(plan.startFrame || 0)*renderFps/CLIP_FPS,end=start+plan.frames*renderFps/fps
+  return {start,end,contains:frame=>frame>=start&&frame<end,convert:frame=>(frame-start)*fps/renderFps}
+}
+
 export function clipVideoWindow(plan,renderFps) {
   const fps=plan.fps || CLIP_FPS,seekSeconds=Math.floor((plan.startFrame || 0)/CLIP_FPS)
   const startFrame=(plan.startFrame || 0)*renderFps/CLIP_FPS-seekSeconds*renderFps
@@ -299,7 +307,8 @@ async function encodeFrames({plan,outputPath,tempRoot,renderer,audio = [],render
     // JPEG full-range samples to TV range as well as tagging the H264 output.
     const filterFor=resolution=>`trim=start_frame=${window.startFrame}:end_frame=${window.endFrame},select=not(mod(n\\,${renderFps/fps})),setpts=N/${fps}/TB,fps=${fps},scale=${resolution.width}:${resolution.height}:flags=lanczos${plan.format==='gif'?'':':out_range=tv'}`
     const filter=filterFor(plan.resolution)
-    const references=rendered.references.filter(row=>row.frame>=start*renderFps && row.frame<Math.min(rendered.plan.frames,(start+duration)*renderFps) && Number.isInteger((row.frame-start*renderFps)*fps/renderFps)).map(row=>({...row,frame:(row.frame-start*renderFps)*fps/renderFps}))
+    const part=clipPartFrames(plan,renderFps),{convert}=part,contains=frame=>part.contains(frame)&&frame<rendered.plan.frames
+    const references=rendered.references.filter(row=>contains(row.frame) && Number.isInteger(convert(row.frame))).map(row=>({...row,frame:convert(row.frame)}))
     if (!references.length) throw new Error('缺少此输出的独立回放参考帧')
     onProgress({phase:'encode',frame:0,totalFrames:plan.frames})
     if (plan.format === 'gif') {
@@ -351,12 +360,11 @@ async function encodeFrames({plan,outputPath,tempRoot,renderer,audio = [],render
     }
     onProgress({phase:'verify',frame:plan.frames,totalFrames:plan.frames})
     const verification = await verifyClipFile({path:outputPath,plan,references,signal,ffmpeg,ffprobe,minSsim:plan.format==='gif'?0.90:0.95,onProgress,diagnosticsRoot:tempRoot&&join(tempRoot,'mismatch-'+basename(dirname(outputPath)))})
-    const convert=frame=>(frame-(plan.startFrame || 0)*renderFps/CLIP_FPS)*fps/renderFps
-    const partAudio=rendered.audio.filter(row=>row.startFrame/renderFps>=start && row.startFrame/renderFps<start+duration).map(row=>({...row,startFrame:convert(row.startFrame)}))
-    const evidence={...rendered.evidence,durationMs:duration*1000,plannedVoices:rendered.evidence.timeline?.voices.filter(row=>row.startFrame/CLIP_FPS>=start&&row.startFrame/CLIP_FPS<start+duration),voiceOnsets:rendered.evidence.voiceOnsets.filter(row=>row.audioFrame/renderFps>=start && row.audioFrame/renderFps<start+duration).map(row=>({...row,audioFrame:convert(row.audioFrame),revealFrame:convert(row.revealFrame)}))}
+    const partAudio=rendered.audio.filter(row=>part.contains(row.startFrame)).map(row=>({...row,startFrame:convert(row.startFrame)}))
+    const evidence={...rendered.evidence,durationMs:duration*1000,plannedVoices:rendered.evidence.timeline?.voices.filter(row=>part.contains(row.startFrame*renderFps/CLIP_FPS)),voiceOnsets:rendered.evidence.voiceOnsets.filter(row=>part.contains(row.audioFrame)).map(row=>({...row,audioFrame:convert(row.audioFrame),revealFrame:convert(row.revealFrame)}))}
     const voiceOnsets=plan.format==='gif'?[]:await verifyDecodedAudio({ffmpeg,path:outputPath,mixed,background:rendered.background,backgroundStartMs:start*1000,temporary,audio:partAudio,evidence,signal,fps,onProgress})
     success = true
-    return {file:{path:outputPath,preset:plan.preset,from:plan.from,to:plan.to,step:plan.step,videoBitrate:plan.videoBitrate,bpppf:plan.bpppf,belowQualityFloor:plan.belowQualityFloor,...verification},verification:{...verification,attempts,encoder:encoder?.name,clock:evidence.clock,voiceOnsets,pageTurns:rendered.evidence.pageTurns?.filter(row=>row.frame/renderFps>=start&&row.frame/renderFps<start+duration).map(row=>({...row,frame:convert(row.frame)})),referenceTurns:rendered.evidence.referenceTurns?.filter(row=>row.frame/renderFps>=start&&row.frame/renderFps<start+duration).map(row=>({...row,frame:convert(row.frame)})),nonStageRects:[]},
+    return {file:{path:outputPath,preset:plan.preset,from:plan.from,to:plan.to,step:plan.step,videoBitrate:plan.videoBitrate,bpppf:plan.bpppf,belowQualityFloor:plan.belowQualityFloor,...verification},verification:{...verification,attempts,encoder:encoder?.name,clock:evidence.clock,voiceOnsets,pageTurns:rendered.evidence.pageTurns?.filter(row=>part.contains(row.frame)).map(row=>({...row,frame:convert(row.frame)})),referenceTurns:rendered.evidence.referenceTurns?.filter(row=>part.contains(row.frame)).map(row=>({...row,frame:convert(row.frame)})),nonStageRects:[]},
       warnings:[...(plan.belowQualityFloor?['单段已完整保留，720p 码率低于清晰度下限']:[]),...(evidence.clock === 'slowed-realtime' ? ['部分动画不能跟随虚拟时钟，已在独立静音窗口使用慢速实时时钟捕获'] : [])]}
   } finally {
     if (temporary) await rm(temporary,{recursive:true,force:true})

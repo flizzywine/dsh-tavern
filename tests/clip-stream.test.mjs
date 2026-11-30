@@ -3,9 +3,27 @@ import assert from 'node:assert/strict'
 import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {renderClip,encodeClip,verifyClipFile} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-encode.js'
+import {renderClip,encodeClip,verifyClipFile,clipPartFrames} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-encode.js'
 import {clipVideoStreamKey} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-stream.js'
 import {clipRun} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-process.js'
+
+test('a later output file owns exactly its master frames, whatever its start frame',()=>{
+  // Measured 85-paragraph Discord plans: seconds-based spans claimed the next
+  // file's first frame (2725) or dropped every reference of the last file.
+  const middle=clipPartFrames({fps:30,startFrame:1384,frames:1341},30)
+  assert.equal(middle.contains(2724),true)
+  assert.equal(middle.contains(2725),false)
+  assert.equal(middle.convert(2724),1340)
+  const last=clipPartFrames({fps:30,startFrame:4013,frames:397},30)
+  for(const frame of [4013,4014,4211,4409])assert.ok(last.contains(frame)&&Number.isInteger(last.convert(frame)))
+  assert.equal(last.contains(4410),false)
+  for(let startFrame=1;startFrame<6000;startFrame++) {
+    const part=clipPartFrames({fps:30,startFrame,frames:397},30)
+    assert.ok(part.contains(startFrame)&&!part.contains(startFrame-1)&&part.convert(startFrame)===0&&!part.contains(startFrame+397))
+  }
+  const gif=clipPartFrames({fps:15,startFrame:0,frames:3},60)
+  assert.deepEqual([gif.contains(11),gif.contains(12),gif.convert(8)],[true,false,2])
+})
 
 async function fixture(t) {
   const root=await mkdtemp(join(tmpdir(),'clip-stream-'));t.after(()=>rm(root,{recursive:true,force:true}))
