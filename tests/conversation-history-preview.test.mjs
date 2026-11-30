@@ -368,7 +368,7 @@ test('Windows 酒馆标志紧跟标题栏，收起按钮仍可点击', async t =
 test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操作', async t => {
   assert.match(sidebar, /portalOverlay\(historyManagerPanel\)/)
   assert.match(css, /\.dsh-tavern-picker-overlay \{ position: fixed; z-index: 1450;/)
-  assert.match(css, /body:not\(\.dsh-tavern-picker-open\) \.dsh-tavern-story-return/)
+  assert.doesNotMatch(css, /\.dsh-tavern-story-return\b/, '底部悬浮「回到故事」按钮已并入顶栏，不应再悬浮遮挡')
 
   const { chromium } = await import('playwright')
   const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
@@ -392,7 +392,6 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
       <div class="host_rightbarCol"><div data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true"></div></div>
     </div>
   </div>
-  <button type="button" class="dsh-tavern-story-return">‹ 回到故事</button>
   <div class="dsh-tavern-picker-overlay dsh-tavern-history-manager-overlay">
     <div class="dsh-tavern-history-manager" role="dialog" aria-modal="true" aria-label="会话管理">
       <div class="dsh-tavern-history-manager-head">
@@ -454,7 +453,6 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
       filtersBelowSearch: filters.top >= search.bottom,
       toolbarFits: filters.right <= dialog.getBoundingClientRect().right,
       archiveHit: archive === hit || archive.contains(hit),
-      storyReturnDisplay: getComputedStyle(document.querySelector('.dsh-tavern-story-return')).display,
       logoRowDisplay: getComputedStyle(document.querySelector('.hHd-Xa_logoRow')).display,
       opaqueDialogBg: /^rgb\(/.test(getComputedStyle(dialog).backgroundColor)
     }
@@ -464,7 +462,6 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
   assert.equal(m.filtersBelowSearch, true)
   assert.equal(m.toolbarFits, true)
   assert.equal(m.archiveHit, true, '底栏归档按钮不应被宿主浮层遮挡')
-  assert.equal(m.storyReturnDisplay, 'none')
   assert.equal(m.logoRowDisplay, 'none')
   assert.equal(m.opaqueDialogBg, true)
   await mobileContext.close()
