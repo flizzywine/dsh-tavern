@@ -86,7 +86,7 @@ function engineRpc(method,args) { return rpc(method,args || {}); }
 function StagePackView({view,...props}) {
     React.useEffect(() => galStageHold(), []);
     const bound = packUi.stageScope.use(), View = bound ? view(packUi) : null;
-    return View ? React.createElement(View, props) : React.createElement(PanelLoading, {shape:'fields', count:3, label:'正在加载舞台…'});
+    return View ? React.createElement(View, props) : React.createElement(StageClientWait, {shape:'fields', count:3});
 }
 function PackWorkbench({sessionId,cardPath,cardName,cardStamp,loading,page = 'library',prompts}) {
     usePackRevision();
@@ -106,7 +106,7 @@ function PackWorkbench({sessionId,cardPath,cardName,cardStamp,loading,page = 'li
     // the Tavern 舞台 tab is one card-centric page.
     // the host's tab body is a fixed-height column that clips (overflow: hidden) and
     // scrolls nothing itself, so a page taller than the panel was cut off. The page scrolls in its own box (.fork-tab-scroll).
-    const page_=!stageBound?React.createElement('div',{className:'ap-ui'},React.createElement(PanelLoading,{shape:'rows',label:'正在加载舞台…'})):
+    const page_=!stageBound?React.createElement('div',{className:'ap-ui'},React.createElement(StageClientWait,{shape:'rows'})):
         page==='stage'?React.createElement(packUi.StagePanel,{binding,sessionId,cardPath,cardName,loading,nav,prompts}):
         React.createElement(packUi.App,{key:service ? 'available' : 'unavailable',enabled:true,binding,nav:libraryNav,sessionId,cardPath,cardStamp});
     return React.createElement('div',{className:'fork-tab-scroll'},page_);

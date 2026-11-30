@@ -225,27 +225,15 @@ function createConversationSettingsModule({
     }
 
     // ---------- 舞台: one row into 舞台设置 ----------
-    // Opening 舞台设置 holds the stage client until this page closes, including first-time setup for ordinary cards.
-    function waitStageClient() {
-        if (galStageAvailable.get()) return Promise.resolve();
-        return new Promise((resolve, reject) => {
-            const off = galStageAvailable.subscribe(() => { if (galStageAvailable.get()) { clearTimeout(timer); off(); resolve(); } });
-            const timer = setTimeout(() => { off(); reject(new Error("舞台暂时无法加载，请稍后重试")); }, 15000);
-        });
-    }
+    // The 舞台设置 tab is always registered and loads the stage client itself (or says why it cannot), so the row only opens it.
     function SessionStageSection({ sessionId, config, stage }) {
         const [opening, setOpening] = React.useState(false), [problem, setProblem] = React.useState("");
         const [writeProblem, write] = useSectionWriter(config);
-        const hold = React.useRef(null);
-        React.useEffect(() => () => { if (hold.current) hold.current(); }, []);
         async function open() {
             if (opening) return;
             setOpening(true); setProblem("");
-            try {
-                if (!hold.current) hold.current = galStageHold();
-                await waitStageClient();
-                await openTab("dsh-tavern:bubbles", sessionId);
-            } catch (err) { setProblem(errorText(err)); }
+            try { await openTab("dsh-tavern:bubbles", sessionId); }
+            catch (err) { setProblem(errorText(err)); }
             finally { setOpening(false); }
         }
         const word = stage?.stage ? "舞台模式已开启" : stage?.dialogue ? "仅对话气泡" : "未开启";

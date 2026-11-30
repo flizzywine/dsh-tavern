@@ -25,18 +25,37 @@ function openSessionIds(snapshot) {
 // runtime: {read:()=>Promise<{status}>, subscribe(changed, wake)}: `changed(signal)` with each stage lifecycle signal
 // ({version}, the latest one replayed on connect), `wake` on errors and (re)connection;
 // load: ()=>import(stage-client.mjs); install: plugin=>ctx.plugin(plugin).
+// problem: why the demanded client is not up, for the pages that wait on it (stage-session-binding.js StageClientWait):
+// null (not demanded, loading or ready), {kind:'off'} (the stage plugin is not enabled), {kind:'failed'} (the server
+// stage failed to start) or {kind:'error', message} (the status read or the client import failed; retry() asks again).
+function stageProblemOf(value) {
+    if (value?.status === 'ready') return null;
+    if (value?.installed === false) return STAGE_OFF;
+    return value?.status === 'failed' ? STAGE_FAILED : null;
+}
+const STAGE_OFF = Object.freeze({kind: 'off'}), STAGE_FAILED = Object.freeze({kind: 'failed'});
 function createStageClientLoader({sessions, views, runtime, load, install, report}) {
-    const listeners = new Set(), holds = new Set();
-    let current = null, ready = false, modulePromise = null;
+    const listeners = new Set(), holds = new Set(), problemListeners = new Set();
+    let current = null, ready = false, modulePromise = null, problem = null;
     const availability = Object.freeze({
         getSnapshot: () => ready,
         subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; }
+    });
+    const status = Object.freeze({
+        getSnapshot: () => problem,
+        subscribe(listener) { problemListeners.add(listener); return () => { problemListeners.delete(listener); }; }
     });
     function setReady(next) {
         if (ready === next) return;
         ready = next;
         for (const listener of [...listeners]) listener();
     }
+    function setProblem(next) {
+        if (problem === next) return;
+        problem = next;
+        for (const listener of [...problemListeners]) listener();
+    }
+    const errorProblem = error => Object.freeze({kind: 'error', message: String(error?.message || error)});
 
     function loadPlugin() {
         return modulePromise ??= Promise.resolve().then(load).then(module => {
@@ -64,7 +83,7 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
             lifetime.fiber = install(plugin);
             await lifetime.fiber;
         } catch (error) {
-            if (current === lifetime) { disposeFiber(lifetime); report(error); }
+            if (current === lifetime) { disposeFiber(lifetime); setProblem(errorProblem(error)); report(error); }
         } finally { lifetime.loading = false; }
     }
 
@@ -74,21 +93,26 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
         if (demand === lifetime.demand && !wake) return;
         lifetime.demand = demand;
         const expected = ++lifetime.revision;
-        if (!demand) { setReady(false); return; }
+        if (!demand) { setReady(false); setProblem(null); return; }
+        if (problem?.kind === 'error') setProblem(null);
         let value;
         try { value = await runtime.read({ workbench: demand === 'workbench' }); }
         catch (error) {
-            if (current === lifetime && expected === lifetime.revision) { setReady(false); report(error); }
+            if (current === lifetime && expected === lifetime.revision) { setReady(false); setProblem(errorProblem(error)); report(error); }
             return;
         }
         if (current !== lifetime || expected !== lifetime.revision) return;
         lifetime.confirmed = expected;
+        setProblem(stageProblemOf(value));
         setReady(value?.status === 'ready');
         if (ready && current === lifetime && expected === lifetime.revision) void ensureLoaded(lifetime);
     }
 
     return Object.freeze({
         availability,
+        status,
+        // Ask the server again (after a failed read or client import).
+        retry() { void refresh(current, true); },
         // Opening a stage workbench explicitly also needs the client.
         hold() {
             const token = {};
@@ -124,7 +148,7 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
                 if (current !== lifetime) return;
                 current = null;
                 const errors = [];
-                for (const cleanup of [() => setReady(false), ...stops.reverse(), ...watched.values(), () => disposeFiber(lifetime)]) {
+                for (const cleanup of [() => setReady(false), () => setProblem(null), ...stops.reverse(), ...watched.values(), () => disposeFiber(lifetime)]) {
                     try { cleanup(); } catch (error) { errors.push(error); }
                 }
                 watched.clear();

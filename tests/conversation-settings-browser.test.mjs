@@ -90,6 +90,56 @@ test('会话没有舞台状态时，可以从本局设置按需打开舞台设�
   assert.ok(calls.some(call => call.method === 'getCardAssetBindings' && call.args.path === path))
 })
 
+// A user report: 本局设置 › 舞台设置 on a card without the stage showed only the sidebar's 「这类内容还没有可用的查看方式。」 —
+// leaving 本局设置 let the stage client unload, and its tab registration went with it.
+function ordinaryCard(stageStatus) {
+  const path = 'cards/ordinary.json'
+  return method => {
+    if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
+    if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', card: { path } } }
+    if (method === 'getConversationBackgroundConfig') return { backgroundTasks: {}, modelCatalog: [] }
+    if (method === 'listGamePlugins') return { plugins: { settings: [] } }
+    if (method === 'getConversationWritingSkills') return { skills: [] }
+    if (method === 'prepareStageWorkbench' || method === 'getStageRuntimeStatus') return stageStatus()
+    if (method === 'getCardAssetBindings') return { path, revision: 'card-1', extension: {} }
+  }
+}
+const unavailable = page => page.locator('[data-sidebar-right-unavailable]')
+
+test('普通卡的舞台设置在切走再切回、重新打开后仍然可用', async t => {
+  const { page } = await openTavernSettings(t, { sessionId: 'game', stageClient: true, respond: ordinaryCard(() => ({ installed: true, status: 'ready' })) })
+  await page.getByRole('button', { name: '打开舞台设置', exact: true }).click()
+  const enable = page.getByRole('button', { name: '启用舞台（对话气泡）', exact: true })
+  await enable.waitFor()
+  for (let round = 0; round < 2; round++) {
+    await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:conversation-settings'))
+    await page.getByRole('button', { name: '打开舞台设置', exact: true }).waitFor()
+    await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:bubbles'))
+    await enable.waitFor()
+    assert.equal(await unavailable(page).count(), 0)
+  }
+})
+
+test('舞台插件没启用时，舞台设置说明原因', async t => {
+  const { page } = await openTavernSettings(t, { sessionId: 'game', stageClient: true, respond: ordinaryCard(() => ({ installed: false, status: 'disabled' })) })
+  await page.getByRole('button', { name: '打开舞台设置', exact: true }).click()
+  await page.getByRole('alert').filter({ hasText: '舞台插件没有启用' }).waitFor()
+  assert.equal(await unavailable(page).count(), 0)
+})
+
+test('舞台读不到状态时，舞台设置给出原因和重试', async t => {
+  let fail = true
+  const { page } = await openTavernSettings(t, { sessionId: 'game', stageClient: true, respond: ordinaryCard(() => {
+    if (fail) throw new Error('连接中断')
+    return { installed: true, status: 'ready' }
+  }) })
+  await page.getByRole('button', { name: '打开舞台设置', exact: true }).click()
+  await page.getByRole('alert').filter({ hasText: '舞台没能加载：' }).waitFor()
+  fail = false
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await page.getByRole('button', { name: '启用舞台（对话气泡）', exact: true }).waitFor()
+})
+
 test('注册的本局设置保存玩家称呼、预设、后台模型与前台工具，失败时保留已保存模型', async t => {
   let playerName = '你', preset = null, model = null, disabledTools = [], fail = false, candidateTabs = true
   let candidateTools = ['candidate_submit_choices', 'plugin_extra_lookup']

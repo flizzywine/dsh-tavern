@@ -1479,9 +1479,11 @@ function clipReplayCore() {
 					id: "dsh-tavern:stage-config", title: "舞台引擎", order: 9.75, single: true,
 					component: TavernStageConfigTab
 				}), "dsh-tavern: stage config tab");
-				tavernUiExtensions.service.registerStartGroup({ title: "舞台装置", tabs: ["dsh-tavern:stage-config"] });
+				tavernUiExtensions.service.registerStartGroup({ title: "舞台装置", tabs: ["dsh-tavern:bubbles", "dsh-tavern:stage-config"] });
 			}
-			if (ctx.betterSidebar) stageEffect(() => registerTab(ctx.betterSidebar, {
+			// Registered with the core, not with the optional stage client: its page holds and waits for the client itself
+			// (StageClientWait), so a tab left open while the client is unloaded keeps its view.
+			if (ctx.betterSidebar) ctx.effect(() => registerTab(ctx.betterSidebar, {
 				// the tab reads 「舞台设置」 (「Tavern 舞台」 was cut off).
 				id: "dsh-tavern:bubbles", title: "舞台设置", order: 9, single: true,
 				icon: function (size) { const s = size || 16; return React.createElement("svg", { width: s, height: s, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },

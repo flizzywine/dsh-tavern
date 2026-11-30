@@ -32363,7 +32363,7 @@ function installTavernEmbeddedImages(token, pattern) {
 		function StagePackView({view,...props}) {
 		    React.useEffect(() => galStageHold(), []);
 		    const bound = packUi.stageScope.use(), View = bound ? view(packUi) : null;
-		    return View ? React.createElement(View, props) : React.createElement(PanelLoading, {shape:'fields', count:3, label:'正在加载舞台…'});
+		    return View ? React.createElement(View, props) : React.createElement(StageClientWait, {shape:'fields', count:3});
 		}
 		function PackWorkbench({sessionId,cardPath,cardName,cardStamp,loading,page = 'library',prompts}) {
 		    usePackRevision();
@@ -32383,7 +32383,7 @@ function installTavernEmbeddedImages(token, pattern) {
 		    // the Tavern 舞台 tab is one card-centric page.
 		    // the host's tab body is a fixed-height column that clips (overflow: hidden) and
 		    // scrolls nothing itself, so a page taller than the panel was cut off. The page scrolls in its own box (.fork-tab-scroll).
-		    const page_=!stageBound?React.createElement('div',{className:'ap-ui'},React.createElement(PanelLoading,{shape:'rows',label:'正在加载舞台…'})):
+		    const page_=!stageBound?React.createElement('div',{className:'ap-ui'},React.createElement(StageClientWait,{shape:'rows'})):
 		        page==='stage'?React.createElement(packUi.StagePanel,{binding,sessionId,cardPath,cardName,loading,nav,prompts}):
 		        React.createElement(packUi.App,{key:service ? 'available' : 'unavailable',enabled:true,binding,nav:libraryNav,sessionId,cardPath,cardStamp});
 		    return React.createElement('div',{className:'fork-tab-scroll'},page_);
@@ -54468,18 +54468,10 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
                 const h = React.createElement;
                 React.useEffect(() => galStageHold(), []);
                 const enabled = React.useSyncExternalStore(galStageAvailable.subscribe, galStageAvailable.get);
-                const [error, setError] = React.useState("");
-                React.useEffect(() => {
-                    let active = true;
-                    rpc("prepareStageWorkbench", {}).then(runtime => {
-                        if (active && runtime.status !== "ready") setError(runtime.installed ? "舞台引擎暂时无法加载" : "舞台插件不可用");
-                    }, err => { if (active) setError(err.message); });
-                    return () => { active = false; };
-                }, []);
                 const Page = enabled && stageViews ? stageViews.GlobalSettings : null;
                 return h("div", {className:"fork-tab-scroll"},
                     h("div", {className:"ap-ui ap-stage dsh-session-settings dsh-stage-models", role:"region", "aria-label":"舞台引擎"},
-                        Page ? h(Page) : error ? h("p", {className:"ap-alert", role:"alert"}, error) : h(PanelLoading, {shape:"fields", label:"正在加载舞台引擎…"})));
+                        Page ? h(Page) : h(StageClientWait, {shape:"fields", label:"正在加载舞台引擎…"})));
             }
             return { TavernSettingsSection, TavernPluginsSettingsSection, TavernStageConfigTab, stageGlobalSettingsOptions };
         }
@@ -66638,27 +66630,15 @@ function createConversationSettingsModule({
     }
 
     // ---------- 舞台: one row into 舞台设置 ----------
-    // Opening 舞台设置 holds the stage client until this page closes, including first-time setup for ordinary cards.
-    function waitStageClient() {
-        if (galStageAvailable.get()) return Promise.resolve();
-        return new Promise((resolve, reject) => {
-            const off = galStageAvailable.subscribe(() => { if (galStageAvailable.get()) { clearTimeout(timer); off(); resolve(); } });
-            const timer = setTimeout(() => { off(); reject(new Error("舞台暂时无法加载，请稍后重试")); }, 15000);
-        });
-    }
+    // The 舞台设置 tab is always registered and loads the stage client itself (or says why it cannot), so the row only opens it.
     function SessionStageSection({ sessionId, config, stage }) {
         const [opening, setOpening] = React.useState(false), [problem, setProblem] = React.useState("");
         const [writeProblem, write] = useSectionWriter(config);
-        const hold = React.useRef(null);
-        React.useEffect(() => () => { if (hold.current) hold.current(); }, []);
         async function open() {
             if (opening) return;
             setOpening(true); setProblem("");
-            try {
-                if (!hold.current) hold.current = galStageHold();
-                await waitStageClient();
-                await openTab("dsh-tavern:bubbles", sessionId);
-            } catch (err) { setProblem(errorText(err)); }
+            try { await openTab("dsh-tavern:bubbles", sessionId); }
+            catch (err) { setProblem(errorText(err)); }
             finally { setOpening(false); }
         }
         const word = stage?.stage ? "舞台模式已开启" : stage?.dialogue ? "仅对话气泡" : "未开启";
@@ -75156,8 +75136,28 @@ function stageSessionInputs(ctx, signals){
 }
 
 // Workbench pages can request the same optional client independently of any open card.
-let stageClientHold = null;
+let stageClientHold = null, stageClientLoader = null, stagePluginNavigation = null;
 const galStageHold = () => stageClientHold?.() || (() => {});
+const stageClientProblem = {
+    subscribe: listener => stageClientLoader ? stageClientLoader.status.subscribe(listener) : () => {},
+    get: () => stageClientLoader?.status.getSnapshot() ?? null
+};
+// What a page that needs the stage client shows until the client is bound (舞台设置, 舞台素材, 舞台引擎): the wait, or why the
+// client is not coming in plain words with the way to fix it. Every such page holds the client itself (galStageHold), so
+// switching tabs or restarting never leaves one without its view.
+function StageClientWait({shape = 'rows', count, label = '正在加载舞台…'}) {
+    const h = React.createElement;
+    const problem = React.useSyncExternalStore(stageClientProblem.subscribe, stageClientProblem.get, stageClientProblem.get);
+    if (!problem) return h(PanelLoading, {shape, count, label});
+    // The host's 插件 panel opens the stage package's page, where it is enabled (pluginNavigation, the plugin manager's).
+    const enable = stagePluginNavigation && (() => stagePluginNavigation.openBundle('dsh-tavern-stage'));
+    const [text, action, onAction] = problem.kind === 'off'
+        ? [enable ? '舞台插件没有启用' : '舞台插件没有启用，请在左侧「插件」里启用 dsh-tavern-stage', enable ? '去启用' : null, enable]
+        : problem.kind === 'failed'
+            ? ['舞台没能启动，重启酒馆后再试', null, null]
+            : ['舞台没能加载：' + problem.message, '重试', () => stageClientLoader?.retry()];
+    return h('div', {role: 'alert', className: 'ap-ui dsh-stage-client-problem'}, h(packUi.HintLine, {text, action: action || undefined, onAction: onAction || undefined}));
+}
 
 function installStageFrontend(ctx, signals, registrations) {
     const report = error => tavernErrorHub.report('舞台', error);
@@ -75175,9 +75175,17 @@ function installStageFrontend(ctx, signals, registrations) {
         sessionInputs: () => stageSessionInputs(ctx, signals), stageLeases: tavernStageLeases}));
     ctx.effect(() => {
         stageClientHold = loader.hold;
-        return () => { if (stageClientHold === loader.hold) stageClientHold = null; };
+        stageClientLoader = loader;
+        return () => { if (stageClientLoader === loader) { stageClientHold = null; stageClientLoader = null; } };
     }, 'dsh-tavern: stage client hold');
     ctx.effect(loader.start, 'dsh-tavern: stage client loader');
+    ctx.inject(['pluginNavigation'], child => {
+        child.effect(() => {
+            const navigation = child.get('pluginNavigation');
+            stagePluginNavigation = navigation;
+            return () => { if (stagePluginNavigation === navigation) stagePluginNavigation = null; };
+        }, 'dsh-tavern: stage plugin navigation');
+    });
 }
 // On-demand stage client. The stage client is not part of the core combo: a card without the
 // stage downloads and runs none of the stage code. It is imported once, and started with
@@ -75206,18 +75214,37 @@ function openSessionIds(snapshot) {
 // runtime: {read:()=>Promise<{status}>, subscribe(changed, wake)}: `changed(signal)` with each stage lifecycle signal
 // ({version}, the latest one replayed on connect), `wake` on errors and (re)connection;
 // load: ()=>import(stage-client.mjs); install: plugin=>ctx.plugin(plugin).
+// problem: why the demanded client is not up, for the pages that wait on it (stage-session-binding.js StageClientWait):
+// null (not demanded, loading or ready), {kind:'off'} (the stage plugin is not enabled), {kind:'failed'} (the server
+// stage failed to start) or {kind:'error', message} (the status read or the client import failed; retry() asks again).
+function stageProblemOf(value) {
+    if (value?.status === 'ready') return null;
+    if (value?.installed === false) return STAGE_OFF;
+    return value?.status === 'failed' ? STAGE_FAILED : null;
+}
+const STAGE_OFF = Object.freeze({kind: 'off'}), STAGE_FAILED = Object.freeze({kind: 'failed'});
 function createStageClientLoader({sessions, views, runtime, load, install, report}) {
-    const listeners = new Set(), holds = new Set();
-    let current = null, ready = false, modulePromise = null;
+    const listeners = new Set(), holds = new Set(), problemListeners = new Set();
+    let current = null, ready = false, modulePromise = null, problem = null;
     const availability = Object.freeze({
         getSnapshot: () => ready,
         subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; }
+    });
+    const status = Object.freeze({
+        getSnapshot: () => problem,
+        subscribe(listener) { problemListeners.add(listener); return () => { problemListeners.delete(listener); }; }
     });
     function setReady(next) {
         if (ready === next) return;
         ready = next;
         for (const listener of [...listeners]) listener();
     }
+    function setProblem(next) {
+        if (problem === next) return;
+        problem = next;
+        for (const listener of [...problemListeners]) listener();
+    }
+    const errorProblem = error => Object.freeze({kind: 'error', message: String(error?.message || error)});
 
     function loadPlugin() {
         return modulePromise ??= Promise.resolve().then(load).then(module => {
@@ -75245,7 +75272,7 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
             lifetime.fiber = install(plugin);
             await lifetime.fiber;
         } catch (error) {
-            if (current === lifetime) { disposeFiber(lifetime); report(error); }
+            if (current === lifetime) { disposeFiber(lifetime); setProblem(errorProblem(error)); report(error); }
         } finally { lifetime.loading = false; }
     }
 
@@ -75255,21 +75282,26 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
         if (demand === lifetime.demand && !wake) return;
         lifetime.demand = demand;
         const expected = ++lifetime.revision;
-        if (!demand) { setReady(false); return; }
+        if (!demand) { setReady(false); setProblem(null); return; }
+        if (problem?.kind === 'error') setProblem(null);
         let value;
         try { value = await runtime.read({ workbench: demand === 'workbench' }); }
         catch (error) {
-            if (current === lifetime && expected === lifetime.revision) { setReady(false); report(error); }
+            if (current === lifetime && expected === lifetime.revision) { setReady(false); setProblem(errorProblem(error)); report(error); }
             return;
         }
         if (current !== lifetime || expected !== lifetime.revision) return;
         lifetime.confirmed = expected;
+        setProblem(stageProblemOf(value));
         setReady(value?.status === 'ready');
         if (ready && current === lifetime && expected === lifetime.revision) void ensureLoaded(lifetime);
     }
 
     return Object.freeze({
         availability,
+        status,
+        // Ask the server again (after a failed read or client import).
+        retry() { void refresh(current, true); },
         // Opening a stage workbench explicitly also needs the client.
         hold() {
             const token = {};
@@ -75305,7 +75337,7 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
                 if (current !== lifetime) return;
                 current = null;
                 const errors = [];
-                for (const cleanup of [() => setReady(false), ...stops.reverse(), ...watched.values(), () => disposeFiber(lifetime)]) {
+                for (const cleanup of [() => setReady(false), () => setProblem(null), ...stops.reverse(), ...watched.values(), () => disposeFiber(lifetime)]) {
                     try { cleanup(); } catch (error) { errors.push(error); }
                 }
                 watched.clear();
@@ -75653,9 +75685,11 @@ function clipReplayCore() {
 					id: "dsh-tavern:stage-config", title: "舞台引擎", order: 9.75, single: true,
 					component: TavernStageConfigTab
 				}), "dsh-tavern: stage config tab");
-				tavernUiExtensions.service.registerStartGroup({ title: "舞台装置", tabs: ["dsh-tavern:stage-config"] });
+				tavernUiExtensions.service.registerStartGroup({ title: "舞台装置", tabs: ["dsh-tavern:bubbles", "dsh-tavern:stage-config"] });
 			}
-			if (ctx.betterSidebar) stageEffect(() => registerTab(ctx.betterSidebar, {
+			// Registered with the core, not with the optional stage client: its page holds and waits for the client itself
+			// (StageClientWait), so a tab left open while the client is unloaded keeps its view.
+			if (ctx.betterSidebar) ctx.effect(() => registerTab(ctx.betterSidebar, {
 				// the tab reads 「舞台设置」 (「Tavern 舞台」 was cut off).
 				id: "dsh-tavern:bubbles", title: "舞台设置", order: 9, single: true,
 				icon: function (size) { const s = size || 16; return React.createElement("svg", { width: s, height: s, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
