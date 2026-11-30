@@ -40,7 +40,10 @@ function createPage(t, extra) {
 			IconCopyOutlineRegular: icon('copy'), IconCheckOutlineRegular: icon('check'),
 			writeClipboard: async text => { dom.window.__copiedText = text; return true }
 		},
-		tavernProjectionForTurn: (view, turn) => (view && Array.isArray(view.replyProjections) ? view.replyProjections : []).findLast(item => Number(item.turn) === Number(turn)) || null,
+		tavernProjectionForTurn: (view, turn) => {
+			const projection = view?.replyProjections?.findLast(item => Number(item.turn) === Number(turn))
+			return [1, 2].includes(Number(projection?.version)) ? projection : null
+		},
 		tavernLatestProjectionTurn: view => (view && Array.isArray(view.replyProjections) ? view.replyProjections : []).reduce((latest, item) => Math.max(latest, Number(item.turn) || 0), 0)
 	}, extra || {}))
 	vm.runInContext(refreshSource, context)
@@ -320,7 +323,7 @@ test('收起旧楼层时按展示正文估算高度（忽略超大 HTML 面板�
 	const view = {
 		mode: 'story',
 		replyProjections: [
-			{ turn: 1, parts: [{ kind: 'markdown', text: '二十个字的正文内容示例展示' }, { kind: 'html', html: bigHtml }] }
+			{ version: 2, turn: 1, parts: [{ kind: 'markdown', text: '二十个字的正文内容示例展示' }, { kind: 'html', html: bigHtml }] }
 		]
 	}
 	const feature = page.context.createTavernStoryTranscriptFeature({
@@ -341,7 +344,7 @@ test('收起旧楼层时按展示正文估算高度（忽略超大 HTML 面板�
 	assert.equal(held[1].style.height, '32000px', '超长纯正文楼层估算高度应封顶 32000px')
 })
 
-test('收起旧楼层且整楼投影为 mode: html（无 parts）时按固定 200 字估算高度', async t => {
+test('没有 parts 的 html 和旧版 rich 楼层都按 200 字估算高度', async t => {
 	class ObserverStub { observe() {} unobserve() {} disconnect() {} }
 	const page = createPage(t, {
 		IntersectionObserver: ObserverStub,
@@ -351,7 +354,8 @@ test('收起旧楼层且整楼投影为 mode: html（无 parts）时按固定 20
 	const view = {
 		mode: 'story',
 		replyProjections: [
-			{ version: 2, turn: 1, mode: 'html', text: bigHtml }
+			{ version: 2, turn: 1, mode: 'html', text: bigHtml },
+			{ version: 1, turn: 2, mode: 'rich', text: bigHtml }
 		]
 	}
 	const feature = page.context.createTavernStoryTranscriptFeature({
@@ -359,13 +363,57 @@ test('收起旧楼层且整楼投影为 mode: html（无 parts）时按固定 20
 	})
 	const saved = story([
 		{ role: 'assistant', turn: 1, text: bigHtml },
-		{ role: 'assistant', turn: 2, text: '倒数第二楼' },
-		{ role: 'assistant', turn: 3, text: '最新一楼' }
+		{ role: 'assistant', turn: 2, text: bigHtml },
+		{ role: 'assistant', turn: 3, text: '倒数第二楼' },
+		{ role: 'assistant', turn: 4, text: '最新一楼' }
 	], 11)
 	await mount(page, React.createElement(feature.StoryTranscriptList, {
 		transcript: saved, view, sessionId: 's-held-html-mode'
 	}))
 	const held = [...page.dom.window.document.querySelectorAll('article[data-story-held]')]
-	assert.equal(held.length, 1, '第 1 楼应处于收起占位状态')
-	assert.equal(held[0].style.height, '300px', 'mode: html 且无 parts 时应按 200 * 1.5 = 300px 估算')
+	assert.deepEqual(held.map(row => row.style.height), ['300px', '300px'])
+})
+
+test('收起旧楼层后收到更新的状态栏时，按实际渲染所用的内容重估', async t => {
+	class ObserverStub { observe() {} unobserve() {} disconnect() {} }
+	let liveView = null
+	const page = createPage(t, {
+		IntersectionObserver: ObserverStub,
+		ResizeObserver: ObserverStub,
+		useLiveTavernView: () => ({ view: liveView })
+	})
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const view = { mode: 'story' }
+	const saved = story([
+		{ role: 'assistant', turn: 1, text: '旧正文' },
+		{ role: 'assistant', turn: 2, text: '倒数第二楼' },
+		{ role: 'assistant', turn: 3, text: '最新一楼' }
+	], 11)
+	const element = () => React.createElement(feature.StoryTranscriptList, {
+		transcript: saved, view, sessionId: 's-held-live-html'
+	})
+	const root = await mount(page, element())
+	const heldHeight = () => page.dom.window.document.querySelector('article[data-story-held]').style.height
+	assert.equal(heldHeight(), '120px')
+	liveView = {
+		mode: 'story', storageRevision: 12,
+		replyProjections: [{ version: 2, turn: 1, mode: 'html', text: '<section>' + 'x'.repeat(400000) + '</section>' }]
+	}
+	await act(async () => root.render(element()))
+	assert.equal(heldHeight(), '300px')
+})
+
+test('收起旧楼层时使用可见正文，忽略消息里原始 HTML 的字数', async t => {
+	class ObserverStub { observe() {} unobserve() {} disconnect() {} }
+	const page = createPage(t, { IntersectionObserver: ObserverStub, ResizeObserver: ObserverStub })
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const saved = story([
+		{ role: 'assistant', turn: 1, text: '<section>' + 'x'.repeat(400000) + '</section>', displayText: '短正文' },
+		{ role: 'assistant', turn: 2, text: '倒数第二楼' },
+		{ role: 'assistant', turn: 3, text: '最新一楼' }
+	], 11)
+	await mount(page, React.createElement(feature.StoryTranscriptList, {
+		transcript: saved, view: { mode: 'story' }, sessionId: 's-held-display-text'
+	}))
+	assert.equal(page.dom.window.document.querySelector('article[data-story-held]').style.height, '120px')
 })
