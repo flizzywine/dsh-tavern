@@ -23,7 +23,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   let confirmReset = false
   vm.runInNewContext(source, {
-    window: { __ModuleLoader__: { load(value) { definition = value } }, confirm: () => confirmReset }, document
+    window: { __ModuleLoader__: { load(value) { definition = value } }, confirm: () => confirmReset }, document, AbortController
   })
   function Menu({ anchor, open, items, selectedIds, onSelect }) {
     return h(React.Fragment, null, anchor, open && h('div', { role: 'menu' }, items.map(item => item.type === 'label'
@@ -227,6 +227,56 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     await click('发送')
     assert.equal(calls.at(-1)[1].conversationId, 'new-conversation')
     await act(async () => { pendingSend.resolve() })
+
+    const slots = new Map(), tabs = new Map()
+    let retained, released = 0
+    const reference = { ready: Promise.resolve(), release() { released++ } }
+    const services = {
+      slots: {
+        inject(_name, register) { return register() },
+        register({ name }, component) { slots.set(name, component); return () => slots.delete(name) },
+        registerFactory() { assert.fail('导演应复用宿主的会话工厂') }
+      },
+      sidebarRightTabs: { register(tab) { tabs.set(tab.kind, tab); return () => tabs.delete(tab.kind) } },
+      sidebarRight: { openTab(kind) { calls.push(['openTab', kind]) } },
+      sessions: { retain(target, options) { retained = { ...target, source: options.source }; return reference } }
+    }
+    module.apply({ tavernUi: ui, effect: create => t.after(create()), get: name => services[name] })
+    const kind = 'tavern-plugin:' + director + ':director'
+    assert.equal(tabs.get(kind).title(), '侧边导演')
+    function SessionProvider({ session, children }) {
+      assert.equal(session, reference)
+      return children
+    }
+    function renderSlot(name) {
+      const component = slots.get(name)
+      assert.ok(component, name)
+      return h(component, {
+        renderFactorySlot(name, props, options) {
+          assert.equal(name, 'conversation.content')
+          assert.equal(props.variant, 'embedded')
+          return h(options.slots.views, { renderSlot(name, { view }) {
+            assert.equal(name, 'conversation.session')
+            return h('div', { 'data-native-conversation': view })
+          } })
+        }
+      })
+    }
+    const renderNativeTab = visible => h(React.Fragment, null, composerTool.render({ sessionId: 'game' }),
+      h(slots.get('sidebar.right.pane.tab'), { sessionId: 'game', useTabInfo: () => ({ tab: { visible } }), SessionProvider, renderSlot }))
+    await act(async () => { root.render(renderNativeTab(true)) })
+    await click('打开侧边导演')
+    assert.deepEqual(calls.at(-1), ['openTab', kind])
+    assert.deepEqual(retained, { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown', source: 'sidebarChat' })
+    assert.ok(host.querySelector('[data-native-conversation="chat"]'))
+    await click('轨迹')
+    assert.ok(host.querySelector('[data-native-conversation="trajectory"]'))
+    await click('完整上下文')
+    assert.ok(host.querySelector('[data-native-conversation="dsh-tavern:full-context"]'))
+    assert.ok(host.querySelector('textarea[aria-label="给侧边导演的想法"]'))
+    assert.equal(host.querySelector('.tavern-director-transcript'), null)
+    await act(async () => { root.render(renderNativeTab(false)) })
+    assert.equal(released, 1)
   } finally {
     await act(async () => { root.unmount() })
   }

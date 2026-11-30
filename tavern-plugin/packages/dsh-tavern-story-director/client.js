@@ -5,6 +5,12 @@ window.__ModuleLoader__.load({
     const { MarkdownText, Menu, IconSendOutlineRegular, IconStopFillRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const plugin = 'dsh-tavern-story-director'
+    const panelKind = 'tavern-plugin:' + plugin + ':director'
+    const conversationSlot = 'tavern.director.conversation'
+    const NativeView = React.createContext('chat')
+    const nativeViews = [
+      ['chat', '对话'], ['trajectory', '轨迹'], ['dsh-tavern:gallery', '画廊'], ['dsh-tavern:full-context', '完整上下文']
+    ]
     const questionLimit = 2000
     const promptTemplates = [
       ['讨论后续剧情', '结合当前局势和已有目标，和我讨论接下来几轮的剧情。给我几个可选走向，说说各自的切入点、可能的冲突，以及可以回收的伏笔。'],
@@ -86,7 +92,50 @@ window.__ModuleLoader__.load({
           }, '查看子代理轨迹')))
     }
 
-    function DirectorPanel({ ui, gameId, visible, openTrace }) {
+    function NativeConversation({ gameId, traceId, native, fallback }) {
+      const { sessions, SessionProvider, renderSlot } = native
+      const [reference, setReference] = React.useState(null)
+      React.useEffect(() => {
+        const controller = new AbortController()
+        let retained
+        function release() {
+          retained?.release()
+          retained = null
+        }
+        try {
+          retained = sessions.retain({ parentSessionId: gameId, childSessionId: traceId, mode: 'unknown' },
+            { source: 'sidebarChat', signal: controller.signal })
+          retained.ready.then(() => {
+            if (!controller.signal.aborted) setReference(retained)
+          }, release)
+        } catch {
+          // The sidebar remains usable while a previous trace is unavailable.
+        }
+        return () => { controller.abort(); release() }
+      }, [gameId, traceId, sessions])
+
+      if (!reference) return fallback
+      return h('div', { className: 'tavern-director-native' },
+        h(SessionProvider, { session: reference }, renderSlot(conversationSlot, {})))
+    }
+
+    function DirectorConversationView({ renderSlot }) {
+      return renderSlot('conversation.session', { view: React.useContext(NativeView) })
+    }
+
+    function DirectorConversation({ renderFactorySlot }) {
+      const [view, setView] = React.useState('chat')
+      return h(NativeView.Provider, { value: view },
+        h('div', { className: 'tavern-director-native-tabs', role: 'tablist', 'aria-label': '导演会话视图' },
+          nativeViews.map(([id, label]) => h('button', {
+            key: id, type: 'button', role: 'tab', 'aria-selected': view === id, onClick: () => setView(id)
+          }, label))),
+        renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false }, {
+          slots: { views: DirectorConversationView }
+        }))
+    }
+
+    function DirectorPanel({ ui, gameId, visible, openTrace, native }) {
       const [state, setState] = React.useState(null)
       const [activity, setActivity] = React.useState(null)
       const [question, setQuestion] = React.useState('')
@@ -319,8 +368,7 @@ window.__ModuleLoader__.load({
       const sendButton = h('button', {
         type: 'submit', className: 'tavern-director-action', disabled: busy || !question.trim(), 'aria-label': '发送', title: '发送'
       }, IconSendOutlineRegular ? h(IconSendOutlineRegular, { size: 16 }) : '发送')
-      return h('section', { className: 'tavern-director-chat', 'aria-label': '侧边导演' },
-        h('div', {
+      const localTranscript = h('div', {
           className: 'tavern-director-transcript', ref: transcript,
           onScroll: ({ currentTarget }) => {
             pinned.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 32
@@ -334,7 +382,12 @@ window.__ModuleLoader__.load({
               h('header', null, '你'), h(Prose, { text: item.question })),
           (item.reply || item.live || review) && h('article', { className: 'tavern-director-message', 'data-role': 'assistant' },
             h('header', null, '侧边导演'), h(Process, { item, trace, request: review ? undefined : requestFor(item) }),
-            h(Prose, { text: item.reply, streaming: item.live }))))),
+            h(Prose, { text: item.reply, streaming: item.live })))))
+      const nativeTraceId = live?.traceSessionId || state?.traceSessionId
+      return h('section', { className: 'tavern-director-chat', 'aria-label': '侧边导演' },
+        native && nativeTraceId && visible !== false && !reopening && !syncing
+          ? h(NativeConversation, { key: nativeTraceId, gameId, traceId: nativeTraceId, native, fallback: localTranscript })
+          : localTranscript,
         status && h('div', { className: 'tavern-director-feedback', role: 'status' }, status),
         error && h('div', { className: 'tavern-director-feedback', role: 'alert' }, error,
           !state && h('button', { type: 'button', onClick: () => { setError(''); reload(value => value + 1) } }, '重试')),
@@ -368,6 +421,13 @@ window.__ModuleLoader__.load({
       inject: ['tavernUi'],
       apply(ctx) {
         const { tavernUi: ui } = ctx
+        const slots = ctx.get?.('slots')
+        const sidebar = ctx.get?.('sidebarRight')
+        const tabTypes = ctx.get?.('sidebarRightTabs')
+        const sessions = ctx.get?.('sessions')
+        const nativeAvailable = typeof slots?.inject === 'function' && typeof slots.register === 'function'
+          && typeof slots.registerFactory === 'function'
+          && typeof sidebar?.openTab === 'function' && typeof tabTypes?.register === 'function' && typeof sessions?.retain === 'function'
         function openTrace(target) {
           const workspace = ctx.get?.('uiWorkspace')
           if (typeof workspace?.openSession !== 'function') throw new Error('当前界面无法打开子代理轨迹。')
@@ -377,6 +437,12 @@ window.__ModuleLoader__.load({
           const style = document.createElement('style')
           style.textContent = `
             .tavern-director-chat { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; color:var(--dsh-tavern-accent-ink); }
+            .tavern-director-native { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
+            .tavern-director-native-tabs { display:flex; flex:none; gap:12px; padding:0 12px; border-bottom:1px solid var(--dsh-tavern-accent-hairline); }
+            .tavern-director-native-tabs > button { background:transparent; border:0; border-bottom:2px solid transparent; padding:6px 0;
+              color:var(--dsh-tavern-accent-muted); white-space:nowrap; font:var(--dsw-font-xxs-12); cursor:pointer; }
+            .tavern-director-native-tabs > button[aria-selected="true"] { border-bottom-color:var(--dsh-tavern-accent); color:var(--dsh-tavern-accent); }
+            .tavern-director-native [data-composer-seat] { display:none; }
             .tavern-director-transcript { display:flex; flex:1; flex-direction:column; gap:16px; min-height:0; overflow:auto; padding:12px; }
             .tavern-director-message { min-width:0; overflow-wrap:anywhere; font:var(--dsw-font-s-14); }
             .tavern-director-message > header { margin-bottom:4px; color:var(--dsh-tavern-accent-muted); font:650 12px/16px var(--dsh-tavern-font-sans); }
@@ -464,14 +530,31 @@ window.__ModuleLoader__.load({
           document.head.append(style)
           return () => style.remove()
         })
-        ui.registerPanel({
+        if (nativeAvailable) {
+          ctx.effect(() => tabTypes.register({
+            id: panelKind, kind: panelKind, title: () => '侧边导演',
+            guide: [{ id: panelKind, title: () => '侧边导演', order: 60 }]
+          }))
+          ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register({
+            name: 'sidebar.right.pane.tab', key: panelKind,
+            children: { [conversationSlot]: { kind: 'single', scope: 'session' } }
+          }, ({ sessionId, useTabInfo, SessionProvider, renderSlot }) => {
+            const { tab } = useTabInfo()
+            return h(DirectorPanel, { key: sessionId, ui, gameId: sessionId, visible: tab.visible, openTrace,
+              native: { sessions, SessionProvider, renderSlot } })
+          })))
+          ctx.effect(() => slots.inject(conversationSlot, () => slots.register({
+            name: conversationSlot
+          }, DirectorConversation)))
+        } else ui.registerPanel({
           id: 'director', title: '侧边导演',
           render: ({ gameId, visible }) => h(DirectorPanel, { key: gameId, ui, gameId, visible, openTrace })
         })
-        if (typeof ui.registerComposerTool === 'function' && typeof ui.openPanel === 'function') ui.registerComposerTool({
+        if (typeof ui.registerComposerTool === 'function' && (nativeAvailable || typeof ui.openPanel === 'function')) ui.registerComposerTool({
           id: 'director', modes: ['play'], render: ({ sessionId }) => h('button', {
             type: 'button', className: 'tavern-director-guide-button',
-            title: '打开侧边导演', 'aria-label': '打开侧边导演', onClick: () => { void ui.openPanel('director', sessionId) }
+            title: '打开侧边导演', 'aria-label': '打开侧边导演',
+            onClick: () => { if (nativeAvailable) sidebar.openTab(panelKind); else void ui.openPanel('director', sessionId) }
           }, '◇')
         })
       }
