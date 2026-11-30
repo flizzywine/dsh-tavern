@@ -827,19 +827,21 @@ function curlExecutable() {
   return CURL_CANDIDATES.find(candidate => existsSync(candidate)) ?? 'curl'
 }
 
-function animaAuthArgs(channel, json = false) {
-  const argv = []
-  if (channel?.authMode !== 'none' && channel?.apiKey) argv.push('-H', `authorization: Bearer ${channel.apiKey}`)
-  if (json) argv.push('-H', 'content-type: application/json')
-  argv.push('-H', `user-agent: ${USER_AGENT}`)
-  return argv
+function animaHeaders(channel, json = false) {
+  const headers = [`user-agent: ${USER_AGENT}`]
+  if (channel?.authMode !== 'none' && channel?.apiKey) {
+    if (/[\r\n]/.test(channel.apiKey)) throw new Error('Anima API Key 格式无效')
+    headers.push(`authorization: Bearer ${channel.apiKey}`)
+  }
+  if (json) headers.push('content-type: application/json')
+  return headers
 }
 
 /** Run one curl child process. Aborting the scope kills it; no shell, no quoting, no argv JSON. */
-function runCurl(argv, { timeoutMs = 180_000, signal } = {}) {
+function runCurl(argv, { timeoutMs = 180_000, signal, headers } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason || new Error('已取消')); return }
-    const child = spawn(curlExecutable(), ['-sS', '--max-time', String(Math.max(5, Math.round(timeoutMs / 1000) - 5)), ...argv], { windowsHide: true })
+    const child = spawn(curlExecutable(), ['--disable', '-sS', '--max-time', String(Math.max(5, Math.round(timeoutMs / 1000) - 5)), '-H', '@-', ...argv], { windowsHide: true })
     let stdout = '', stderr = '', settled = false
     const settle = (error, value) => {
       if (settled) return
@@ -857,6 +859,8 @@ function runCurl(argv, { timeoutMs = 180_000, signal } = {}) {
     child.stderr.setEncoding('utf8')
     child.stdout.on('data', chunk => { stdout += chunk })
     child.stderr.on('data', chunk => { stderr += chunk })
+    child.stdin.on('error', () => {})
+    child.stdin.end(headers.join('\n') + '\n')
     child.on('error', error => settle(new Error('无法调用 curl（Windows 10 及以上、macOS 与主流 Linux 都自带；缺失时请先安装）：' + (error?.message || error))))
     child.on('close', code => settle(null, { code, stdout, stderr }))
   })
@@ -920,18 +924,23 @@ function animaPromptText(value, { weights = true } = {}) {
     .replace(/\u0001/g, '\\(').replace(/\u0002/g, '\\)')
 }
 
+export function animaPromptFields(channel, request) {
+  // Caller negative wins; the channel can carry its own default negative for requests without one.
+  return { prompt: animaPromptText(request.positive),
+    negativePrompt: animaPromptText(request.negative || option(channel, 'negative', ''), { weights: false }) }
+}
+
 function animaPayload(channel, request) {
   const { width, height } = dims(request)
+  const { prompt, negativePrompt } = animaPromptFields(channel, request)
   const payload = {
-    prompt: animaPromptText(request.positive),
+    prompt,
     resolution: animaResolution(channel, width, height),
     steps: clampedNumber(request.steps ?? option(channel, 'steps', 8), 1, 12, 8),
     sampler: animaPick(option(channel, 'sampler', 'euler'), ANIMA_SAMPLERS, 'euler'),
     scheduler: animaPick(option(channel, 'scheduler', 'sgm_uniform'), ANIMA_SCHEDULERS, 'sgm_uniform'),
   }
-  // Caller negative wins; the channel can carry its own default negative for requests without one.
-  const negative = animaPromptText(request.negative || option(channel, 'negative', ''), { weights: false })
-  if (negative) payload.negativePrompt = negative
+  if (negativePrompt) payload.negativePrompt = negativePrompt
   if (Number.isSafeInteger(request.seed) && request.seed >= 0) payload.seed = request.seed
   return payload
 }
@@ -954,7 +963,7 @@ async function animaRequest(channel, ctx, { path, method = 'GET', body, timeoutM
     const outPath = join(scratch.dir, 'response.bin')
     // Only idempotent GETs are retried: a retried POST could create a second paid task.
     const retry = method === 'GET' ? ['--retry', '2', '--retry-delay', '2', '--retry-all-errors'] : []
-    const argv = [...retry, joinUrl(ctx.base, path), ...animaAuthArgs(channel, Boolean(body)), ...headers, '-o', outPath, '-w', '%{http_code}']
+    const argv = [...retry, joinUrl(ctx.base, path), ...headers, '-o', outPath, '-w', '%{http_code}']
     if (method !== 'GET') argv.unshift('-X', method)
     let bodyPath = ''
     if (body !== undefined) {
@@ -962,7 +971,7 @@ async function animaRequest(channel, ctx, { path, method = 'GET', body, timeoutM
       await writeFile(bodyPath, JSON.stringify(body), 'utf8')
       argv.push('--data-binary', '@' + bodyPath)
     }
-    const { code, stdout, stderr } = await runCurl(argv, { timeoutMs, signal: ctx.signal })
+    const { code, stdout, stderr } = await runCurl(argv, { timeoutMs, signal: ctx.signal, headers: animaHeaders(channel, Boolean(body)) })
     const status = Number(String(stdout).trim()) || 0
     // A paid submission counts from the moment the request leaves, not from its response.
     if (billable) ctx.noteSubmission?.(status || null)
@@ -1039,7 +1048,7 @@ async function animaDownload(channel, ctx, artworkId) {
     const outPath = join(scratch.dir, 'image.bin')
     const path = `/api/media/${encodeURIComponent(artworkId)}?size=${encodeURIComponent(String(option(channel, 'mediaSize', 'original')))}`
     const { code, stderr } = await runCurl(['--retry', '2', '--retry-delay', '2', '--retry-all-errors',
-      joinUrl(ctx.base, path), ...animaAuthArgs(channel), '-o', outPath], { timeoutMs: 120_000, signal: ctx.signal })
+      joinUrl(ctx.base, path), '-o', outPath], { timeoutMs: 120_000, signal: ctx.signal, headers: animaHeaders(channel) })
     if (code !== 0) throw new Error(`anima 取图失败：curl 退出码 ${code}${(stderr || '').trim() ? `，${stderr.trim().slice(0, 200)}` : ''}`)
     const bytes = await readFile(outPath)
     if (!bytes.length) throw new Error('anima 取图为空')
@@ -1075,7 +1084,7 @@ export async function testAnimaChannel(channel, { signal } = {}) {
   const scratch = await animaScratch()
   try {
     const outPath = join(scratch.dir, 'status.json')
-    const { code, stdout, stderr } = await runCurl([joinUrl(base, path), ...animaAuthArgs(channel), '-o', outPath, '-w', '%{http_code}'], { timeoutMs: 15_000, signal })
+    const { code, stdout, stderr } = await runCurl([joinUrl(base, path), '-o', outPath, '-w', '%{http_code}'], { timeoutMs: 15_000, signal, headers: animaHeaders(channel) })
     if (code !== 0) return { ok: false, status: 'configured', message: redact(`curl 退出码 ${code}${(stderr || '').trim() ? `：${stderr.trim().slice(0, 200)}` : ''}`, channel) }
     const status = Number(String(stdout).trim()) || 0
     const raw = await readFile(outPath, 'utf8').catch(() => '')

@@ -32,6 +32,7 @@ export function createDiagnostics({ root, logger, secrets = () => [] } = {}) {
       if (s.length >= 6) out = out.split(s).join('[REDACTED]')
     }
     return out.replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
+      .replace(/\b(Bearer|Basic)\s+[\w.+/=-]{8,}/gi, '$1 [REDACTED]')
   }
   // 只把"像密钥的键名"下的字符串值换掉；数字（例如 token 用量）保留。
   const scrub = (value, depth = 0) => {
@@ -164,5 +165,5 @@ export function createDiagnostics({ root, logger, secrets = () => [] } = {}) {
   }
   const text = value => ({ $text: String(value ?? '') })
   const status = () => ({ active: traces.size, errors })
-  return { begin, end, record, bindJob, finishJob, recordJob, text, status }
+  return { begin, end, record, bindJob, finishJob, recordJob, text, status, scrub }
 }

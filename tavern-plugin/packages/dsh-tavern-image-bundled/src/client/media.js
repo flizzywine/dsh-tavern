@@ -379,11 +379,11 @@
     /**
      * 长按 / 右键图片：打开编辑器，并把这张图的提示词读出来。
      */
-    function openEditorFor(jobId, title, mediaContext) {
+    function openEditorFor(jobId, title, mediaContext, { showInputs = false } = {}) {
       try {
         if (!jobId || typeof openPromptEditor !== 'function') return
         const requestId = openEditorFor.requestId = (openEditorFor.requestId || 0) + 1
-        openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', rawPrompt: '', originalPrompt: '', rawPromptSource: '', submittedPromptSource: '', promptAssembly: null, finalPrompt: '', instruction: '', note: '正在读取提示词…', busy: '', loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null, channelId: '', generationMode: 'text', sourceGenerationMode: '', sourceRequestedGenerationMode: '', sourceGenerationModeReason: '', refreshReferences: false, references: [], submittedPrompt: '', actualPositive: '', actualNegative: '', sourceBackend: '', providerError: '', inputsLoading: true, inputsError: '', inputsReload: 0, showInputs: false, channels: [], channelLoadFailed: false })
+        openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', rawPrompt: '', originalPrompt: '', rawPromptSource: '', submittedPromptSource: '', promptAssembly: null, finalPrompt: '', instruction: '', note: '正在读取提示词…', busy: '', loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null, channelId: '', generationMode: 'text', sourceGenerationMode: '', sourceRequestedGenerationMode: '', sourceGenerationModeReason: '', refreshReferences: false, references: [], submittedPrompt: '', actualPositive: '', actualNegative: '', sourceBackend: '', providerError: '', inputsLoading: true, inputsError: '', inputsReload: 0, showInputs, channels: [], channelLoadFailed: false })
         jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(String(jobId)), { cache: 'no-store' })
           .then(r => {
             if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读不到提示词：' + (r?.error || '') }); return }
@@ -393,10 +393,10 @@
               forJobId: String(jobId), forRequestId: requestId, loading: false,
               canCompareOriginal: r.job.canCompareOriginal === true,
               prompt: blocksText || sceneText,
-              negative: String(r.job.negative || ''),
+              negative: String(r.job.inputNegative ?? r.job.negative ?? ''),
               note: blocksText ? '场景与角色块一起显示；改完重画会按角色分区重新发送' : '',
               rawPrompt: String(r.job.rawPrompt || ''),
-               originalPrompt: String(r.job.promptText || r.job.rawPrompt || ''),
+               originalPrompt: String(r.job.plannerInput || r.job.promptText || r.job.rawPrompt || ''),
                rawPromptSource: String(r.job.rawPromptSource || ''),
                submittedPromptSource: String(r.job.submittedPromptSource || ''),
                promptAssembly: r.job.promptAssembly?.version === 2 ? r.job.promptAssembly : null,
@@ -600,7 +600,8 @@ function versionsOf(jobId) {
             sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''), sourceWorkflowId: String(job.workflow || ''),
             references: Array.isArray(job.references) ? job.references : [],
             submittedPrompt: typeof job.submittedPrompt === 'string' ? job.submittedPrompt : '',
-            actualPositive: String(job.positive || ''), actualNegative: String(job.negative || ''), providerError: String(job.error || ''),
+            submittedCharacters: Array.isArray(job.submittedCharacters) ? job.submittedCharacters : [],
+            actualPositive: String(job.positive || ''), actualNegative: String(job.submittedNegative ?? job.negative ?? ''), providerError: String(job.error || ''),
           })
         }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, inputsLoading: false, inputsError: '读取实际输入失败：' + (error?.message || error) }) })
         return () => { live = false }
@@ -742,12 +743,14 @@ function versionsOf(jobId) {
         React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginBottom: '6px' } }, '本次重画草稿（可编辑；不会改动下方原任务记录）'),
         React.createElement('textarea', {
           value: view.prompt,
+          'aria-label': '本次重画草稿',
           style: area,
           onChange: (e) => openPromptEditor({ prompt: e.target.value }),
         }),
         React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)', margin: '12px 0 6px' } }, '反向提示词'),
         React.createElement('textarea', {
           value: view.negative,
+          'aria-label': '本次重画反向提示词',
           style: Object.assign({}, area, { minHeight: '54px' }),
           onChange: (e) => openPromptEditor({ negative: e.target.value }),
         }),
@@ -780,7 +783,7 @@ function versionsOf(jobId) {
               + (view.sourceRequestedGenerationMode === 'auto' ? (view.sourceGenerationMode === 'reference' ? '（自动：本张有参考图）' : view.sourceGenerationModeReason === 'unsupported-input' ? '（自动：当前渠道或工作流不支持参考图）' : '（自动：本张没有可用参考图）') : '')) : null,
           React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.rawPromptSource && view.rawPromptSource !== 'rawTag' ? '原始输入回退记录（原文缺失）' : '规划原文／原始输入（原任务）'),
           React.createElement('pre', { 'aria-label': '规划原文', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto', fontSize: '12px' } }, view.loading ? '正在读取原文…' : view.originalPrompt || view.rawPrompt || '未记录原始输入'),
-          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '这里展示原任务保存的场景与角色块，不是完整规划会话；手动任务可能是用户输入，旧任务可能由后端回退为已处理文本。'),
+          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '这里展示本张图记录的分镜、场景与角色输入。'),
           view.promptAssembly?.version === 2 ? React.createElement('div', { 'aria-label': '提示词组装来源' },
             React.createElement('details', null, React.createElement('summary', null, '人物／服装／场景库自动补充'),
               React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto' } }, Array.isArray(view.promptAssembly.definitionAdditions) && view.promptAssembly.definitionAdditions.length ? view.promptAssembly.definitionAdditions.join('\n\n') : '本张没有自动补充')),
@@ -789,6 +792,9 @@ function versionsOf(jobId) {
             : React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '原任务未记录分层组装来源；不从最终文本反推资料补充或参考图绑定。'),
           React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.submittedPrompt && view.submittedPromptSource !== 'positive' ? '最终提交文本（原任务记录）' : '记录的最终正向提示词（旧任务可能没有完整提交文本）'),
           React.createElement('pre', { 'aria-label': '实际提交提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '260px', overflowY: 'auto', fontSize: '12px' } }, view.submittedPrompt || view.actualPositive || view.finalPrompt || '暂无记录'),
+          !view.inputsLoading && view.submittedCharacters?.length ? React.createElement('ol', { 'aria-label': '实际提交角色提示词' },
+            view.submittedCharacters.map((character, index) => React.createElement('li', { key: index, style: { fontSize: '12px', marginBlock: '6px', overflowWrap: 'anywhere' } },
+              [character.prompt, character.centers && '位置：' + character.centers, character.uc && '负向：' + character.uc].filter(Boolean).join(' / ')))) : null,
           view.actualNegative ? React.createElement('pre', { 'aria-label': '实际负向提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px' } }, '负向：' + view.actualNegative) : null,
           React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', margin: '8px 0' } }, '参考图按原任务上传顺序展示，不按图库顺序；用途与归属取自原任务快照。旧任务的最终文本可能只有正向记录；此处不推测或重建。'),
           (view.references || []).length ? React.createElement('div', { 'aria-label': '原任务参考图', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' } },
@@ -819,12 +825,11 @@ function versionsOf(jobId) {
     /**
      * 在 DSH 内部的全屏浮层里看某张图（不开浏览器标签）。
      */
-    async function viewImage(jobId, title) {
+    async function viewImage(jobId) {
       try {
         if (!jobId) return
         if (typeof openImageOverlay !== 'function') return
         const id = String(jobId)
-        const label = String(title || '插图')
         // 这张图自己的重画版本链（独立于整场翻页）
         const chain = versionsOf(id)
 
@@ -849,9 +854,7 @@ function versionsOf(jobId) {
           versions: chain,
           versionAt: versionAt,
           working: false,
-          note: label
-            + (list.length > 1 ? '　第 ' + (at + 1) + ' / ' + list.length + ' 张' : '')
-            + (chain.length > 1 ? '　（这张有 ' + chain.length + ' 个重画版本）' : ''),
+          note: '历史图片',
         })
       } catch { /* 看图失败不影响正文 */ }
     }
@@ -875,11 +878,11 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-image-viewer[data-returning] .dti-viewer-picture { z-index: 2; }
 @starting-style { .dti-image-viewer[open] { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dti-image-viewer { transition-duration: .1s; } }
-.dti-viewer-layout { box-sizing: border-box; width: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.dti-viewer-layout { box-sizing: border-box; width: 100%; height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px; padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 .dti-viewer-header, .dti-viewer-toolbar, .dti-viewer-group { display: flex; align-items: center; }
-.dti-viewer-header { justify-content: space-between; gap: 10px; padding-inline-start: 8px; }
-.dti-viewer-heading { min-width: 0; }
-.dti-viewer-heading h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.dti-viewer-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding-inline-start: 8px; }
+.dti-viewer-heading { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.dti-viewer-heading h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .dti-viewer-heading output, .dti-viewer-toolbar output { color: #b9bdc5; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dti-viewer-content { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; min-height: 0; min-width: 0; }
 .dti-viewer-stage { position: relative; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; min-width: 0; min-height: 0; overscroll-behavior: contain; }
@@ -932,7 +935,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 
       openImageOverlay = next => setView(current => ({
         ...current,
-        ...(next?.open ? { index: 0, versionAt: 0, versions: [], images: null, jobIds: [], source: null, key: null, launchBox: null, ...next } : next),
+        ...(next?.open ? { index: 0, versionAt: 0, versions: [], images: null, jobIds: [], source: null, key: null, launchBox: null, gallery: false, ...next } : next),
       }))
       const total = (view.images ?? view.jobIds).length
       const at = total ? Math.max(0, Math.min(total - 1, Number(view.index) || 0)) : 0
@@ -949,6 +952,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const loadFailed = load?.status === 'failed'
       const imageReady = load?.status === 'ready'
       const title = shownImage?.alt || view.note || '插图'
+      const heading = view.gallery ? '历史图片' : view.note || '图片预览'
 
       function animateEntrance(element) {
         if (view.key !== shownImage?.key || !view.launchBox || entrance.current?.element === element || !element.complete || !element.naturalWidth) return
@@ -1189,8 +1193,8 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         h('div', { className: 'dti-viewer-layout', 'data-zoomed': zoom > 1 || undefined },
           h('header', { className: 'dti-viewer-header' },
             h('div', { className: 'dti-viewer-heading' },
-              h('h2', { title }, view.working ? '正在生成…' : title),
-              total > 1 ? h('output', { 'aria-label': '当前图片' }, (at + 1) + ' / ' + total) : null),
+              h('h2', null, view.working ? '正在生成…' : heading),
+              total > 0 ? h('output', { 'aria-label': '当前图片' }, (at + 1) + ' / ' + total) : null),
             button('关闭', h(React.Fragment, null, h('span', null, '退出预览'), GALLERY_ICONS.exit), () => close(false),
               { autoFocus: true, className: 'dti-viewer-button dti-viewer-close' })),
           h('div', { className: 'dti-viewer-content',

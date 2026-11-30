@@ -55,6 +55,22 @@ test('手动正文配图按宿主段号挂载，两位人物按视角与服装�
   assert.doesNotMatch(a, /green eyes|gold buttons|white jacket/)
   assert.match(b, /red hair.*white jacket/)
   assert.doesNotMatch(b, /purple bodice|blue hood/)
+  const [{ id: taskId }] = (await runtime.request('runtime')).body.tasks
+  const { log } = (await runtime.request('task-log?id=' + taskId)).body
+  assert.equal(log.state, 'done')
+  assert.equal(log.toolCalls, 2)
+  assert.match(log.rejectedDrawings[0].error, /段号/)
+  assert.match(log.jobs[0].plannerInput, /站台/)
+  assert.equal(log.jobs[0].positive, payloads[0].prompt)
+  assert.equal(log.jobs[0].attachment.state, 'ready')
+  globalThis.fetch = async () => new Response('测试渠道额度已用尽', { status: 400 })
+  await runtime.request('draw-turn', { gameId: 'g', turn: 1, instruction: '再画一张月台' })
+  const [{ id: failedTaskId }] = (await runtime.request('runtime')).body.tasks
+  assert.notEqual(failedTaskId, taskId)
+  const { log: failedLog } = (await runtime.request('task-log?id=' + failedTaskId)).body
+  assert.equal(failedLog.jobs[0].state, 'failed')
+  assert.match(failedLog.jobs[0].error, /400|额度/)
+  assert.equal(failedLog.jobs[0].attachment.state, 'failed')
 })
 
 test('工具入口校验人物、段号，并在同人内保留部分重合的标签', () => {
@@ -261,7 +277,7 @@ test('点击配图等待正文后仍重新规划，成功时替换旧锚点的�
     tavern: { apiVersion: 5, onTurnSettled() {}, promptSection() {},
       list: async () => [...media.values()],
       getTurn: async () => ++turnReads === 1 ? null : { text, paragraphs, textVersion: 'v1', card: { id: 'demo' } },
-      attach: async ({ item }) => { const next = { ...item, id: 'new', textVersion: 'v1' }; media.set(next.id, next); return next },
+      attach: async ({ item }) => { const next = { ...item, id: 'new', turn: 1, textVersion: 'v1' }; media.set(next.id, next); return next },
       update: async (id, patch) => { Object.assign(media.get(id), patch); if (patch.status === 'ready') changes.push('ready') },
       remove: async id => { changes.push(id); return media.delete(id) } },
     llm: { async *stream(request) {
@@ -281,6 +297,12 @@ test('点击配图等待正文后仍重新规划，成功时替换旧锚点的�
   assert.deepEqual(changes, ['ready', 'old'])
   assert.deepEqual(media.get('new').data.imageLayout, imageLayout)
   assert.equal(media.get('new').anchor, paragraphs[1].text)
+  const lookup = await runtime.request('media-prompt?gameId=g&turn=1&mediaId=new')
+  assert.equal(lookup.status, 200)
+  assert.deepEqual(lookup.body.context, { gameId: 'g', turn: 1, textVersion: 'v1', mediaId: 'new', jobId: media.get('new').data.jobId })
+  const detail = await runtime.request('job-detail?id=' + lookup.body.context.jobId)
+  assert.match(detail.body.job.plannerInput, /train headlights shining through mist/)
+  assert.match(detail.body.job.submittedPrompt, /train headlights shining through mist/)
   for (const item of unrelated) assert.ok(media.has(item.id))
 })
 

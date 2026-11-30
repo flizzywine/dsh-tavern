@@ -432,12 +432,27 @@
       // ---- 后台任务（正在跑什么、能不能取消）----
       function taskPanel(list) {
         if (!list.length) return h('p', { className: 'dti-setting-value' }, '暂无后台任务')
+        const latest = list[0]
+        async function exportTaskLog(id) {
+          try {
+            const result = await jsonFetch(BASE + '/task-log?id=' + encodeURIComponent(id), { cache: 'no-store' })
+            if (!result?.log) throw new Error(result?.error || '无法读取任务日志')
+            const url = URL.createObjectURL(new Blob([JSON.stringify(result.log, null, 2)], { type: 'application/json' }))
+            const link = document.createElement('a')
+            link.href = url
+            link.download = 'dsh-image-task-' + id + '.json'
+            link.click()
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+          } catch (error) { setNote('导出任务日志失败：' + (error?.message ?? error)) }
+        }
         const rows = list.slice(0, 6).map(t => {
           const seconds = Math.round(((t.finishedAt || Date.now()) - t.startedAt) / 1000)
           const status = { running: '进行中', done: '已完成', cancelled: '已取消' }[t.state] || '失败'
           return h('li', { key: t.id },
             h('span', null, t.kind + '：' + t.label + ' · ' + status + ' · ' + seconds + ' 秒' + (t.error ? ' · ' + t.error : '')),
-            t.state === 'running' ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await post('/cancel', { id: t.id }); refresh() } }, '取消') : null)
+            t.state === 'running' ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await post('/cancel', { id: t.id }); refresh() } }, '取消') : null,
+            t.id === latest.id ? h('button', { type: 'button', className: 'dti-task-log', title: '导出任务日志',
+              'aria-label': '导出任务日志', onClick: () => void exportTaskLog(t.id) }, GALLERY_ICONS.download) : null)
         })
         return h('ul', { className: 'dti-task-list' }, rows)
       }
@@ -2729,7 +2744,7 @@
           h('div', { className: 'dti-setting-sections dti-ui-card' },
             h('details', { className: 'dti-setting-section' },
               settingSummary('任务记录', taskSummary),
-              h('div', { className: 'dti-setting-body' }, taskPanel([...runningTasks, ...tasks.filter(task => task.state !== 'running')])))),
+              h('div', { className: 'dti-setting-body' }, taskPanel(tasks)))),
           h('div', { id: demoId, hidden: !demoOpen, className: 'dti-home-demo' },
             '开启插件后点「开始试用」，即可用当前配置生成一张「雨夜站台」。'),
           h(AdvancedBranch, { title: '高级选项', open: advancedOpen,

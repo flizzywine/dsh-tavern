@@ -4,7 +4,7 @@
 // 这里验的是「渲染出来的东西」而不是源码里写了什么：
 //   - 游玩画廊、卡片画廊和收藏可切换，工具栏按钮有图标和无障碍名称。
 //   - 宿主有按钮最小宽度时，展开缩略图也不会横向超出面板。
-//   - 在卡片或游玩画廊确认后删除对应图片，旧回收记录不受影响。
+//   - 卡片和游玩画廊支持长按删除，旧回收记录不受影响。
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {existsSync} from 'node:fs'
@@ -34,7 +34,10 @@ const state = {
     {id: 'portrait-a', name: '测试角色甲', referenceImage: {id: 'a'.repeat(64)}},
     {id: 'portrait-b', name: '测试角色乙', referenceImage: {id: 'b'.repeat(64)}},
   ], outfits: []},
-  outfits: [], workflows: [], tasks: [],
+  outfits: [], workflows: [], tasks: [
+    {id: 'recent-image-task', kind: '规划', label: '最新配图', state: 'failed', startedAt: 1700000100000, finishedAt: 1700000102000, error: '渠道繁忙'},
+    {id: 'older-image-task', kind: '规划', label: '旧配图', state: 'running', startedAt: 1700000000000},
+  ],
   imageProviders: [{id: 'openai', label: 'OpenAI 兼容'}],
   worldbookFormat: 'natural', worldbookBooks: [],
 }
@@ -51,7 +54,7 @@ const cardItems = [
   {id: 'card-a', jobId: 'card-a-job', file: 'a.png', at: 1700000300000, session: 's1', prompt: 'card positive', negative: 'card negative', preset: '默认画风', channel: 'openai', size: '832x1216', seed: 7, favorite: false, trashedAt: null, url: '/dsh-tavern-gen/img/a.png'},
   {id: 'card-b', file: 'b.png', at: 1700000400000, session: 's1', prompt: 'favorite card', negative: '', preset: '伪3D', channel: 'openai', size: '1024x1024', seed: 8, favorite: true, trashedAt: null, url: '/dsh-tavern-gen/img/b.png'},
   {id: 'card-c', file: 'c.png', at: 1700000500000, session: 's2', prompt: 'trashed card', negative: '', preset: '默认画风', channel: 'openai', size: '512x768', seed: 9, favorite: false, trashedAt: 1700000600000, url: '/dsh-tavern-gen/img/c.png'},
-  {id: 'card-d', file: 'd.png', at: 1700000550000, session: 's1', prompt: 'another card', negative: '', preset: '默认画风', channel: 'openai', size: '1216x832', seed: 10, favorite: false, url: '/dsh-tavern-gen/img/d.png'},
+  {id: 'card-d', file: 'd.png', at: 1700000550000, session: 's1', prompt: 'AnotherCardPrompt'.repeat(750), negative: '', preset: '默认画风', channel: 'openai', size: '1216x832', seed: 10, favorite: false, url: '/dsh-tavern-gen/img/d.png'},
 ]
 const cardWrites = [], deletes = []
 const playVisible = mode => item => !item.trashedAt && (mode !== 'favorite' || item.favorite === true)
@@ -82,6 +85,9 @@ async function mountGallery(viewport, mobile = false, unavailableCardFile = '') 
     }
     if (path === '/jobs') {
       if (url.searchParams.get('image') === '1') return route.fulfill({contentType: 'image/png', body: png})
+      if (url.searchParams.get('id') === 'card-a-job') return reply(route, {ok: true, job: {
+        submittedCharacters: [{prompt: 'green coat', centers: '0.25,0.5', uc: 'wrong outfit'}],
+      }})
       const job = playJobs.find(item => item.id === url.searchParams.get('id'))
       return reply(route, {ok: true, job: job ?? null})
     }
@@ -109,6 +115,10 @@ async function mountGallery(viewport, mobile = false, unavailableCardFile = '') 
       {path: 'cards/station.json', title: '车站来信'},
     ]})
     if (path === '/state') return reply(route, clone(state))
+    if (path === '/runtime') return reply(route, {ok: true, tasks: state.tasks})
+    if (path === '/task-log' && url.searchParams.get('id') === 'recent-image-task') {
+      return reply(route, {ok: true, log: {id: 'recent-image-task', state: 'failed', error: '渠道繁忙'}})
+    }
     return reply(route, {ok: true})
   })
 
@@ -145,7 +155,13 @@ try {
   const {page: recovery, errors: recoveryErrors} = await mountGallery({width: 1050, height: 780}, false, 'a.png')
   await recovery.getByRole('button', {name: '画廊', exact: true}).click()
   await recovery.getByRole('button', {name: '卡片画廊', exact: true}).click()
-  await recovery.locator('[data-gallery-key="card:card-a"]').getByRole('button', {name: /^查看大图/}).click()
+  const recoveredTile = recovery.locator('[data-gallery-key="card:card-a"]')
+  await recoveredTile.scrollIntoViewIfNeeded()
+  await recovery.waitForFunction(() => {
+    const image = document.querySelector('[data-gallery-key="card:card-a"] img')
+    return image?.currentSrc.includes('id=card-a-job') && image.naturalWidth > 0
+  })
+  await recoveredTile.getByRole('button', {name: /^查看大图/}).click()
   await recovery.waitForFunction(() => {
     const image = document.querySelector('dialog[open] .dti-viewer-picture')
     return image?.currentSrc.includes('id=card-a-job') && image.naturalWidth > 0
@@ -153,6 +169,13 @@ try {
   assert.deepEqual(recoveryErrors, [])
   await recovery.close()
   const {page, errors} = await mountGallery({width: 1280, height: 1200})
+  await page.locator('summary').filter({hasText: '任务记录'}).click()
+  const taskLog = page.getByRole('button', {name: '导出任务日志'})
+  assert.equal(await taskLog.count(), 1)
+  assert.match(await taskLog.locator('..').innerText(), /最新配图.*渠道繁忙/)
+  const [download] = await Promise.all([page.waitForEvent('download'), taskLog.click()])
+  assert.equal(download.suggestedFilename(), 'dsh-image-task-recent-image-task.json')
+  assert.equal(JSON.parse(await readFile(await download.path(), 'utf8')).error, '渠道繁忙')
   await page.getByRole('button', {name: '画廊', exact: true}).click()
 
   for (const name of ['游玩画廊', '卡片画廊', '收藏']) {
@@ -229,6 +252,7 @@ try {
   await tile.getByRole('button', { name: /^查看大图/ }).click()
   const viewer = page.locator('dialog.dti-image-viewer[open]')
   await viewer.waitFor()
+  await viewer.getByRole('heading', { name: '历史图片', exact: true }).waitFor()
   const previousButton = viewer.getByRole('button', { name: '上一张', exact: true })
   const nextButton = viewer.getByRole('button', { name: '下一张', exact: true })
   const picture = viewer.locator('.dti-viewer-picture')
@@ -248,6 +272,8 @@ try {
   await viewer.getByRole('button', { name: '下一张', exact: true }).click()
   assert.equal(await position.innerText(), next + ' / 3')
   await settleViewer()
+  assert.ok(!((await picture.getAttribute('alt')) || '').includes('AnotherCardPrompt'))
+  assert.ok(await viewer.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth))
   await viewer.getByRole('button', { name: '上一张', exact: true }).click()
   assert.equal(await position.innerText(), initial)
   await viewer.getByRole('button', { name: '关闭', exact: true }).click()
@@ -289,25 +315,27 @@ try {
   }, null, {timeout: 3000})
   await tile.getByRole('button', {name: /^查看提示词/}).click()
   const prompt = page.getByRole('dialog', {name: '图片提示词详情'})
-  assert.equal(await prompt.getByLabel('完整正面提示词').inputValue(), 'card positive')
+  assert.match(await prompt.getByLabel('完整正面提示词').inputValue(), /^card positive[\s\S]*角色 1（位置 0.25,0.5）\ngreen coat$/)
   await prompt.getByRole('button', {name: '负面提示词'}).click()
-  assert.equal(await prompt.getByLabel('完整负面提示词').inputValue(), 'card negative')
+  assert.match(await prompt.getByLabel('完整负面提示词').inputValue(), /^card negative[\s\S]*wrong outfit$/)
   await page.keyboard.press('Escape')
   await prompt.waitFor({state: 'hidden'})
 
-  // 收藏与确认删除走各自接口。
+  // 点按不能删除，按住后直接走卡片画廊接口。
   await tile.getByRole('img').hover()
   await tile.locator('button[aria-label^="收藏"]').click()
   await page.waitForFunction(() => !document.querySelector('[data-gallery-key="card:card-a"] button[aria-label^="收藏"]'))
   assert.deepEqual(cardWrites.at(-1), {id: 'card-a', operation: 'favorite'})
-  const confirmation = page.getByRole('dialog', {name: '确认删除图片'})
-  await tile.getByRole('button', {name: /^删除/}).click()
-  await confirmation.getByRole('button', {name: '取消'}).click()
+  const deleteCard = tile.getByRole('button', {name: /^删除/})
+  await deleteCard.click()
   assert.deepEqual(deletes, [])
+  assert.equal(await page.getByRole('dialog', {name: '确认删除图片'}).count(), 0)
   await tile.getByRole('img').hover()
-  await tile.getByRole('button', {name: /^删除/}).click()
-  await confirmation.getByRole('button', {name: '确认删除'}).click()
+  await deleteCard.hover()
+  await page.mouse.down()
+  await page.waitForFunction(() => document.querySelector('[data-gallery-key="card:card-a"] [data-holding]'))
   await page.waitForFunction(() => !document.querySelector('[data-gallery-key="card:card-a"]'))
+  await page.mouse.up()
   assert.deepEqual(deletes, [{source: 'card', request: {ids: ['card-a'], direct: true}}])
 
   // 收藏视图：两个来源的收藏图一起出现。
@@ -320,9 +348,11 @@ try {
 
   const playFavorite = page.locator('[data-gallery-key="play:play-b"]')
   await playFavorite.getByRole('img').hover()
-  await playFavorite.getByRole('button', {name: /^删除/}).click()
-  await confirmation.getByRole('button', {name: '确认删除'}).click()
+  const deleteFavorite = playFavorite.getByRole('button', {name: /^删除/})
+  await deleteFavorite.focus()
+  await page.keyboard.down('Space')
   await page.getByText('已删除 0 张图，1 张删除失败：图片占用中', {exact: true}).waitFor()
+  await page.keyboard.up('Space')
   assert.deepEqual(deletes.at(-1), {source: 'play', request: {ids: ['play-b'], direct: true}})
   await playFavorite.waitFor()
   assert.ok(cardItems.find(item => item.id === 'card-c'))
@@ -357,13 +387,15 @@ try {
   })))
   const {page: phone, errors: phoneErrors} = await mountGallery({width: 375, height: 812}, true)
   const phoneViewer = phone.locator('dialog.dti-image-viewer[open]')
-  const tapTile = async preview => {
+  const tapTile = async (preview, direct = false) => {
     await preview.locator('img').evaluate(imageLoaded)
     const tile = preview.locator('..')
-    await tile.locator('footer').waitFor({state: 'hidden'})
-    await preview.tap()
-    await tile.locator('footer').waitFor()
-    assert.equal(await phoneViewer.count(), 0, '轻触先展开图片下方操作')
+    if (!direct) {
+      await tile.locator('footer').waitFor({state: 'hidden'})
+      await preview.tap()
+      await tile.locator('footer').waitFor()
+      assert.equal(await phoneViewer.count(), 0, '人物图先展开图片下方操作')
+    }
     await expectFooterBelowImage(tile)
     await preview.tap()
     await phoneViewer.waitFor()
@@ -384,7 +416,7 @@ try {
   assert.equal(await phoneGrid.count(), 1)
   assert.equal(await phoneGrid.locator('[data-gallery-key="play:mobile-0"]').count(), 1, '加载下一批后保留原图和瀑布流')
   await phone.getByRole('button', {name: '卡片画廊', exact: true}).tap()
-  await tapTile(phone.locator('[data-gallery-key="card:card-b"]').getByRole('button', {name: /^查看大图/}))
+  await tapTile(phone.locator('[data-gallery-key="card:card-b"]').getByRole('button', {name: /^查看大图/}), true)
   await phone.getByRole('button', {name: '人物与服装', exact: true}).tap()
   await tapTile(phone.getByRole('button', {name: '查看角色 测试角色甲'}))
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '手机设置没有横向溢出')

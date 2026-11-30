@@ -141,6 +141,13 @@ export function formatPromptsBlock(scene, characters) {
   return lines.join('\n')
 }
 
+export function editableJobPrompt(job) {
+  const scene = String(job?.params?.rawTag || job?.params?.tag || job?.positive || '')
+  const characters = job?.params?.characters
+  return Array.isArray(characters) && characters.some(item => item?.prompt) && !/<scene_composition|<character_\d/i.test(scene)
+    ? formatPromptsBlock(scene, characters) : scene
+}
+
 /** Merge a model's edited structure with original per-character metadata. */
 export function preserveCharacterMetadata(originalText, revisedText, fallbackCharacters = []) {
   const before = parsePromptsBlock(originalText)

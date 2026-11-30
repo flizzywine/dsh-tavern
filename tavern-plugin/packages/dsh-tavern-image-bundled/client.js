@@ -681,11 +681,11 @@ let openImageOverlay = null
     /**
      * 长按 / 右键图片：打开编辑器，并把这张图的提示词读出来。
      */
-    function openEditorFor(jobId, title, mediaContext) {
+    function openEditorFor(jobId, title, mediaContext, { showInputs = false } = {}) {
       try {
         if (!jobId || typeof openPromptEditor !== 'function') return
         const requestId = openEditorFor.requestId = (openEditorFor.requestId || 0) + 1
-        openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', rawPrompt: '', originalPrompt: '', rawPromptSource: '', submittedPromptSource: '', promptAssembly: null, finalPrompt: '', instruction: '', note: '正在读取提示词…', busy: '', loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null, channelId: '', generationMode: 'text', sourceGenerationMode: '', sourceRequestedGenerationMode: '', sourceGenerationModeReason: '', refreshReferences: false, references: [], submittedPrompt: '', actualPositive: '', actualNegative: '', sourceBackend: '', providerError: '', inputsLoading: true, inputsError: '', inputsReload: 0, showInputs: false, channels: [], channelLoadFailed: false })
+        openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', rawPrompt: '', originalPrompt: '', rawPromptSource: '', submittedPromptSource: '', promptAssembly: null, finalPrompt: '', instruction: '', note: '正在读取提示词…', busy: '', loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null, channelId: '', generationMode: 'text', sourceGenerationMode: '', sourceRequestedGenerationMode: '', sourceGenerationModeReason: '', refreshReferences: false, references: [], submittedPrompt: '', actualPositive: '', actualNegative: '', sourceBackend: '', providerError: '', inputsLoading: true, inputsError: '', inputsReload: 0, showInputs, channels: [], channelLoadFailed: false })
         jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(String(jobId)), { cache: 'no-store' })
           .then(r => {
             if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读不到提示词：' + (r?.error || '') }); return }
@@ -695,10 +695,10 @@ let openImageOverlay = null
               forJobId: String(jobId), forRequestId: requestId, loading: false,
               canCompareOriginal: r.job.canCompareOriginal === true,
               prompt: blocksText || sceneText,
-              negative: String(r.job.negative || ''),
+              negative: String(r.job.inputNegative ?? r.job.negative ?? ''),
               note: blocksText ? '场景与角色块一起显示；改完重画会按角色分区重新发送' : '',
               rawPrompt: String(r.job.rawPrompt || ''),
-               originalPrompt: String(r.job.promptText || r.job.rawPrompt || ''),
+               originalPrompt: String(r.job.plannerInput || r.job.promptText || r.job.rawPrompt || ''),
                rawPromptSource: String(r.job.rawPromptSource || ''),
                submittedPromptSource: String(r.job.submittedPromptSource || ''),
                promptAssembly: r.job.promptAssembly?.version === 2 ? r.job.promptAssembly : null,
@@ -902,7 +902,8 @@ function versionsOf(jobId) {
             sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''), sourceWorkflowId: String(job.workflow || ''),
             references: Array.isArray(job.references) ? job.references : [],
             submittedPrompt: typeof job.submittedPrompt === 'string' ? job.submittedPrompt : '',
-            actualPositive: String(job.positive || ''), actualNegative: String(job.negative || ''), providerError: String(job.error || ''),
+            submittedCharacters: Array.isArray(job.submittedCharacters) ? job.submittedCharacters : [],
+            actualPositive: String(job.positive || ''), actualNegative: String(job.submittedNegative ?? job.negative ?? ''), providerError: String(job.error || ''),
           })
         }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, inputsLoading: false, inputsError: '读取实际输入失败：' + (error?.message || error) }) })
         return () => { live = false }
@@ -1044,12 +1045,14 @@ function versionsOf(jobId) {
         React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginBottom: '6px' } }, '本次重画草稿（可编辑；不会改动下方原任务记录）'),
         React.createElement('textarea', {
           value: view.prompt,
+          'aria-label': '本次重画草稿',
           style: area,
           onChange: (e) => openPromptEditor({ prompt: e.target.value }),
         }),
         React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)', margin: '12px 0 6px' } }, '反向提示词'),
         React.createElement('textarea', {
           value: view.negative,
+          'aria-label': '本次重画反向提示词',
           style: Object.assign({}, area, { minHeight: '54px' }),
           onChange: (e) => openPromptEditor({ negative: e.target.value }),
         }),
@@ -1082,7 +1085,7 @@ function versionsOf(jobId) {
               + (view.sourceRequestedGenerationMode === 'auto' ? (view.sourceGenerationMode === 'reference' ? '（自动：本张有参考图）' : view.sourceGenerationModeReason === 'unsupported-input' ? '（自动：当前渠道或工作流不支持参考图）' : '（自动：本张没有可用参考图）') : '')) : null,
           React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.rawPromptSource && view.rawPromptSource !== 'rawTag' ? '原始输入回退记录（原文缺失）' : '规划原文／原始输入（原任务）'),
           React.createElement('pre', { 'aria-label': '规划原文', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto', fontSize: '12px' } }, view.loading ? '正在读取原文…' : view.originalPrompt || view.rawPrompt || '未记录原始输入'),
-          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '这里展示原任务保存的场景与角色块，不是完整规划会话；手动任务可能是用户输入，旧任务可能由后端回退为已处理文本。'),
+          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '这里展示本张图记录的分镜、场景与角色输入。'),
           view.promptAssembly?.version === 2 ? React.createElement('div', { 'aria-label': '提示词组装来源' },
             React.createElement('details', null, React.createElement('summary', null, '人物／服装／场景库自动补充'),
               React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto' } }, Array.isArray(view.promptAssembly.definitionAdditions) && view.promptAssembly.definitionAdditions.length ? view.promptAssembly.definitionAdditions.join('\n\n') : '本张没有自动补充')),
@@ -1091,6 +1094,9 @@ function versionsOf(jobId) {
             : React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '原任务未记录分层组装来源；不从最终文本反推资料补充或参考图绑定。'),
           React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.submittedPrompt && view.submittedPromptSource !== 'positive' ? '最终提交文本（原任务记录）' : '记录的最终正向提示词（旧任务可能没有完整提交文本）'),
           React.createElement('pre', { 'aria-label': '实际提交提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '260px', overflowY: 'auto', fontSize: '12px' } }, view.submittedPrompt || view.actualPositive || view.finalPrompt || '暂无记录'),
+          !view.inputsLoading && view.submittedCharacters?.length ? React.createElement('ol', { 'aria-label': '实际提交角色提示词' },
+            view.submittedCharacters.map((character, index) => React.createElement('li', { key: index, style: { fontSize: '12px', marginBlock: '6px', overflowWrap: 'anywhere' } },
+              [character.prompt, character.centers && '位置：' + character.centers, character.uc && '负向：' + character.uc].filter(Boolean).join(' / ')))) : null,
           view.actualNegative ? React.createElement('pre', { 'aria-label': '实际负向提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px' } }, '负向：' + view.actualNegative) : null,
           React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', margin: '8px 0' } }, '参考图按原任务上传顺序展示，不按图库顺序；用途与归属取自原任务快照。旧任务的最终文本可能只有正向记录；此处不推测或重建。'),
           (view.references || []).length ? React.createElement('div', { 'aria-label': '原任务参考图', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' } },
@@ -1121,12 +1127,11 @@ function versionsOf(jobId) {
     /**
      * 在 DSH 内部的全屏浮层里看某张图（不开浏览器标签）。
      */
-    async function viewImage(jobId, title) {
+    async function viewImage(jobId) {
       try {
         if (!jobId) return
         if (typeof openImageOverlay !== 'function') return
         const id = String(jobId)
-        const label = String(title || '插图')
         // 这张图自己的重画版本链（独立于整场翻页）
         const chain = versionsOf(id)
 
@@ -1151,9 +1156,7 @@ function versionsOf(jobId) {
           versions: chain,
           versionAt: versionAt,
           working: false,
-          note: label
-            + (list.length > 1 ? '　第 ' + (at + 1) + ' / ' + list.length + ' 张' : '')
-            + (chain.length > 1 ? '　（这张有 ' + chain.length + ' 个重画版本）' : ''),
+          note: '历史图片',
         })
       } catch { /* 看图失败不影响正文 */ }
     }
@@ -1177,11 +1180,11 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-image-viewer[data-returning] .dti-viewer-picture { z-index: 2; }
 @starting-style { .dti-image-viewer[open] { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dti-image-viewer { transition-duration: .1s; } }
-.dti-viewer-layout { box-sizing: border-box; width: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.dti-viewer-layout { box-sizing: border-box; width: 100%; height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px; padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 .dti-viewer-header, .dti-viewer-toolbar, .dti-viewer-group { display: flex; align-items: center; }
-.dti-viewer-header { justify-content: space-between; gap: 10px; padding-inline-start: 8px; }
-.dti-viewer-heading { min-width: 0; }
-.dti-viewer-heading h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.dti-viewer-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding-inline-start: 8px; }
+.dti-viewer-heading { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.dti-viewer-heading h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .dti-viewer-heading output, .dti-viewer-toolbar output { color: #b9bdc5; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dti-viewer-content { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; min-height: 0; min-width: 0; }
 .dti-viewer-stage { position: relative; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; min-width: 0; min-height: 0; overscroll-behavior: contain; }
@@ -1234,7 +1237,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 
       openImageOverlay = next => setView(current => ({
         ...current,
-        ...(next?.open ? { index: 0, versionAt: 0, versions: [], images: null, jobIds: [], source: null, key: null, launchBox: null, ...next } : next),
+        ...(next?.open ? { index: 0, versionAt: 0, versions: [], images: null, jobIds: [], source: null, key: null, launchBox: null, gallery: false, ...next } : next),
       }))
       const total = (view.images ?? view.jobIds).length
       const at = total ? Math.max(0, Math.min(total - 1, Number(view.index) || 0)) : 0
@@ -1251,6 +1254,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const loadFailed = load?.status === 'failed'
       const imageReady = load?.status === 'ready'
       const title = shownImage?.alt || view.note || '插图'
+      const heading = view.gallery ? '历史图片' : view.note || '图片预览'
 
       function animateEntrance(element) {
         if (view.key !== shownImage?.key || !view.launchBox || entrance.current?.element === element || !element.complete || !element.naturalWidth) return
@@ -1491,8 +1495,8 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         h('div', { className: 'dti-viewer-layout', 'data-zoomed': zoom > 1 || undefined },
           h('header', { className: 'dti-viewer-header' },
             h('div', { className: 'dti-viewer-heading' },
-              h('h2', { title }, view.working ? '正在生成…' : title),
-              total > 1 ? h('output', { 'aria-label': '当前图片' }, (at + 1) + ' / ' + total) : null),
+              h('h2', null, view.working ? '正在生成…' : heading),
+              total > 0 ? h('output', { 'aria-label': '当前图片' }, (at + 1) + ' / ' + total) : null),
             button('关闭', h(React.Fragment, null, h('span', null, '退出预览'), GALLERY_ICONS.exit), () => close(false),
               { autoFocus: true, className: 'dti-viewer-button dti-viewer-close' })),
           h('div', { className: 'dti-viewer-content',
@@ -2362,6 +2366,42 @@ button.dti-inline-resize {
           h('span', { role: 'status', 'data-error': note.startsWith('保存失败') || undefined }, note)), document.body))
     }
 
+    function installHostPromptEditor() {
+      const fallback = new WeakSet()
+      let request = 0
+      const edit = event => {
+        const button = event.target.closest?.('button[title^="自己改这张图"]:not(:disabled)')
+        if (!button || event.defaultPrevented || fallback.has(button) || typeof openPromptEditor !== 'function') return
+        const figure = button.closest(DISPLAY_FIGURES)
+        const image = figure?.querySelector('.dsh-tavern-image-preview img[src]')
+        if (!image) return
+        const url = new URL(image.src)
+        if (url.pathname !== '/api/dsh-tavern/plugin-media' || url.searchParams.has('version')) return
+        const gameId = url.searchParams.get('sessionId')
+        const mediaId = url.searchParams.get('id')
+        if (!gameId || !mediaId) return
+        const params = new URLSearchParams({ gameId, mediaId })
+        const turn = figure.closest('[data-chat-turn]')?.dataset.chatTurn
+        if (turn) params.set('turn', turn)
+        event.preventDefault()
+        event.stopPropagation()
+        const current = ++request
+        const recover = () => {
+          if (current !== request || !button.isConnected || image.src !== url.href) return
+          fallback.add(button)
+          button.click()
+          fallback.delete(button)
+        }
+        jsonFetch(BASE + '/media-prompt?' + params, { cache: 'no-store' }).then(result => {
+          if (!result?.ok || !validMediaContext(result.context)) { recover(); return }
+          if (current !== request || !button.isConnected || image.src !== url.href) return
+          openEditorFor(result.context.jobId, '插图', result.context, { showInputs: true })
+        }).catch(recover)
+      }
+      document.addEventListener('click', edit, true)
+      return () => { request++; document.removeEventListener('click', edit, true) }
+    }
+
     function ImagePlacementPanel() {
       const [settings, setSettings] = React.useState(imagePlacement)
       const [pictures, setPictures] = React.useState([])
@@ -2431,6 +2471,8 @@ button.dti-inline-resize {
         const images = records.map(({ src, title, element }, key) => ({ url: src, alt: title, element, key }))
         openImageOverlay?.({ open: true, images, index, note, source, key: index, launchBox: source?.getBoundingClientRect() })
       }
+
+      React.useEffect(installHostPromptEditor, [])
 
       React.useEffect(() => {
         if (settings.position !== 'inline') return
@@ -3665,6 +3707,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-task-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-block: 4px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .dti-task-list li + li { border-top: 1px solid var(--dsw-alias-border-l2); }
 .dti-task-list li > span { flex: 1 1 190px; min-width: 0; }
+.dti-task-list .dti-task-log { display: inline-grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.dti-task-list .dti-task-log:is(:hover, :focus-visible) { background: var(--dsw-alias-interactive-bg-hover, ButtonFace); color: var(--dsw-alias-label-primary); }
+.dti-task-list .dti-task-log svg { width: 16px; height: 16px; }
+@media (pointer: coarse) { .dti-task-list .dti-task-log { flex-basis: 44px; width: 44px; height: 44px; } }
 .dti-channel-page { max-width: 1040px; }
 .dti-channel-page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 14px 0 18px; border-bottom: 1px solid var(--dti-border); }
 .dti-channel-page-header h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
@@ -7493,12 +7539,27 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       // ---- 后台任务（正在跑什么、能不能取消）----
       function taskPanel(list) {
         if (!list.length) return h('p', { className: 'dti-setting-value' }, '暂无后台任务')
+        const latest = list[0]
+        async function exportTaskLog(id) {
+          try {
+            const result = await jsonFetch(BASE + '/task-log?id=' + encodeURIComponent(id), { cache: 'no-store' })
+            if (!result?.log) throw new Error(result?.error || '无法读取任务日志')
+            const url = URL.createObjectURL(new Blob([JSON.stringify(result.log, null, 2)], { type: 'application/json' }))
+            const link = document.createElement('a')
+            link.href = url
+            link.download = 'dsh-image-task-' + id + '.json'
+            link.click()
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+          } catch (error) { setNote('导出任务日志失败：' + (error?.message ?? error)) }
+        }
         const rows = list.slice(0, 6).map(t => {
           const seconds = Math.round(((t.finishedAt || Date.now()) - t.startedAt) / 1000)
           const status = { running: '进行中', done: '已完成', cancelled: '已取消' }[t.state] || '失败'
           return h('li', { key: t.id },
             h('span', null, t.kind + '：' + t.label + ' · ' + status + ' · ' + seconds + ' 秒' + (t.error ? ' · ' + t.error : '')),
-            t.state === 'running' ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await post('/cancel', { id: t.id }); refresh() } }, '取消') : null)
+            t.state === 'running' ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await post('/cancel', { id: t.id }); refresh() } }, '取消') : null,
+            t.id === latest.id ? h('button', { type: 'button', className: 'dti-task-log', title: '导出任务日志',
+              'aria-label': '导出任务日志', onClick: () => void exportTaskLog(t.id) }, GALLERY_ICONS.download) : null)
         })
         return h('ul', { className: 'dti-task-list' }, rows)
       }
@@ -9790,7 +9851,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           h('div', { className: 'dti-setting-sections dti-ui-card' },
             h('details', { className: 'dti-setting-section' },
               settingSummary('任务记录', taskSummary),
-              h('div', { className: 'dti-setting-body' }, taskPanel([...runningTasks, ...tasks.filter(task => task.state !== 'running')])))),
+              h('div', { className: 'dti-setting-body' }, taskPanel(tasks)))),
           h('div', { id: demoId, hidden: !demoOpen, className: 'dti-home-demo' },
             '开启插件后点「开始试用」，即可用当前配置生成一张「雨夜站台」。'),
           h(AdvancedBranch, { title: '高级选项', open: advancedOpen,
@@ -10009,7 +10070,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
     }
     // ── 画廊（游玩画廊 / 卡片画廊 / 收藏）──────────────────────
     // 游玩来源走本插件的 /history，卡片来源走工作台的 /dsh-tavern-gen/api/gallery。
-    const CARD_GALLERY_API = '/dsh-tavern-gen/api'
+    const CARD_GALLERY_API = new URL('/dsh-tavern-gen/api', BASE).href
     let cardGalleryCtx = null
     const GALLERY_CSS = `
 .dti-gallery { min-width: 0; container: dti-gallery / inline-size; }
@@ -10021,6 +10082,17 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-gallery :is(.dti-gallery-actions, .dti-gallery-batch) .dti-gallery-action { display: grid; place-items: center; width: 44px; min-width: 0; min-height: 44px; padding: 0; }
 .dti-gallery :is(.dti-gallery-views, .dti-gallery-actions, .dti-gallery-batch) svg { display: block; width: 18px; height: 18px; }
 .dti-gallery button.dti-gallery-action:disabled { opacity: .55; cursor: default; }
+.dti-gallery .dti-gallery-hold-delete { position: relative; user-select: none; touch-action: manipulation; }
+.dti-gallery .dti-gallery-hold-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dti-gallery .dti-gallery-hold-delete:is([data-holding], [data-armed]) { color: var(--dsw-alias-danger, currentColor); }
+.dti-gallery .dti-gallery-hold-delete::after { content: ""; position: absolute; inset: auto 5px 4px; height: 2px; border-radius: 2px; background: currentColor; transform: scaleX(0); transform-origin: left; pointer-events: none; }
+.dti-gallery .dti-gallery-hold-delete[data-holding]::after { animation: dti-gallery-delete-progress .5s linear forwards; }
+.dti-gallery .dti-gallery-hold-delete[data-armed]::after { transform: scaleX(1); }
+.dti-gallery .dti-gallery-tile:has(.dti-gallery-hold-delete[data-holding]) .dti-gallery-card-actions { opacity: 1; }
+@keyframes dti-gallery-delete-progress { to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .dti-gallery .dti-gallery-hold-delete[data-holding]::after { animation: none; transform: scaleX(1); }
+}
 .dti-gallery .dti-gallery-action:is(:hover, [aria-expanded=true], [aria-pressed=true]):not(:disabled), .dti-gallery-action-set:has(> :popover-open) > button { background: color-mix(in oklab, var(--dsw-alias-brand-primary) 10%, transparent); }
 .dti-gallery :is(.dti-gallery-actions, .dti-gallery-filters) button.dti-gallery-action { border: .5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major)); }
 .dti-gallery :is(.dti-gallery-actions, .dti-gallery-filters) button.dti-gallery-action:hover:not(:disabled) { background: color-mix(in oklab, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major))); }
@@ -10044,6 +10116,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-gallery button.dti-gallery-preview[aria-pressed] { cursor: pointer; }
 .dti-gallery-preview[aria-pressed=true] { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .dti-gallery-preview img { display: block; width: 100%; height: auto; max-height: 440px; object-fit: contain; }
+.dti-gallery-preview img:not([src]) { display: none; }
+.dti-gallery-preview .dti-gallery-missing { display: block; padding: 10px; color: var(--dti-muted); }
+@media (hover: none), (pointer: coarse) {
+  .dti-gallery .dti-masonry > div > article[data-card-image] > footer { position: static; opacity: 1; visibility: visible; pointer-events: auto; border: 0; }
+}
 .dti-gallery-check { position: absolute; display: grid; place-items: center; inset: 8px auto auto 8px; width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--dsw-alias-label-secondary); background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); }
 .dti-gallery-tile-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 6px; min-height: 36px; padding: 0 5px; color: var(--dti-ink, CanvasText); }
 .dti-gallery-title { flex: 1 1 42px; min-width: 0; }
@@ -10125,6 +10202,82 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         className: 'dti-gallery-action' + (danger ? ' dti-gallery-danger' : ''), ...attributes }, content)
     }
 
+    function GalleryHoldDelete({ label, disabled, onDelete }) {
+      const [holding, setHolding] = useState(false)
+      const [armed, setArmed] = useState(false)
+      const active = React.useRef(null)
+      const armTimer = React.useRef(0)
+      const keyboard = React.useRef(false)
+      const hintId = React.useId()
+      function reset() {
+        clearTimeout(active.current?.timer)
+        active.current = null
+        setHolding(false)
+      }
+      function disarm() {
+        clearTimeout(armTimer.current)
+        setArmed(false)
+      }
+      React.useEffect(() => () => {
+        clearTimeout(active.current?.timer)
+        clearTimeout(armTimer.current)
+      }, [])
+      React.useEffect(() => {
+        if (disabled) { reset(); disarm() }
+      }, [disabled])
+      function start(press) {
+        if (disabled || active.current) return
+        disarm()
+        press.timer = setTimeout(() => { reset(); void onDelete() }, 500)
+        active.current = press
+        setHolding(true)
+      }
+      function endPointer(event) {
+        if (active.current?.pointer === event.pointerId) reset()
+      }
+      return h(React.Fragment, null, galleryButton(label, {
+        className: 'dti-gallery-action dti-gallery-danger dti-gallery-hold-delete', disabled,
+        title: '按住半秒删除', 'aria-describedby': hintId,
+        'data-holding': holding ? '' : undefined, 'data-armed': armed ? '' : undefined,
+        onPointerDown(event) {
+          if (!event.isPrimary || event.button !== 0 || active.current) return
+          keyboard.current = false
+          event.currentTarget.setPointerCapture(event.pointerId)
+          start({ pointer: event.pointerId, x: event.clientX, y: event.clientY })
+        },
+        onPointerMove(event) {
+          const press = active.current
+          if (press?.pointer === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) reset()
+        },
+        onPointerUp: endPointer, onPointerCancel: endPointer, onLostPointerCapture: endPointer,
+        onContextMenu(event) { event.preventDefault() },
+        onBlur() { reset(); disarm() },
+        onKeyDown(event) {
+          if (event.key === 'Escape') { reset(); disarm(); return }
+          if (event.key !== ' ' && event.key !== 'Enter') return
+          event.preventDefault()
+          keyboard.current = true
+          if (!event.repeat) start({ key: event.key })
+        },
+        onKeyUp(event) {
+          if (event.key !== ' ' && event.key !== 'Enter') return
+          event.preventDefault()
+          if (active.current?.key === event.key) reset()
+          keyboard.current = false
+        },
+        onClick(event) {
+          event.stopPropagation()
+          // Assistive technology can activate the button without a pointer or a held key.
+          if (event.detail || keyboard.current) return
+          if (armed) { disarm(); void onDelete(); return }
+          setArmed(true)
+          armTimer.current = setTimeout(disarm, 2500)
+        },
+      }, GALLERY_ICONS.delete),
+      h('span', { id: hintId, role: 'status', className: 'dti-gallery-hold-hint' },
+        armed ? '再次激活确认删除' : '按住半秒删除'))
+    }
+
     function GalleryViewNavigation({ view, deleting, switchView }) {
       const nav = React.useRef(null)
       const [preview, setPreview] = React.useState('')
@@ -10181,6 +10334,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const trigger = React.useRef(null)
       const menuRef = React.useRef(null)
       const [revealed, reveal] = React.useState(false)
+      const [failedImage, setFailedImage] = React.useState(null)
+      const fallbackUsed = failedImage?.url === entry.url
+      const thumbnail = fallbackUsed ? failedImage.fallback : entry.url || entry.fallbackUrl
       const popover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype
       const fallback = popover && !(CSS.supports('position-area: block-end span-inline-start') && CSS.supports('position-try-fallbacks: flip-block'))
       const hasActions = actions.length > 0
@@ -10228,13 +10384,14 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       return h('article', {
         className: 'dti-gallery-tile', 'data-gallery-key': entry.readOnly ? undefined : entry.key,
         'data-play-job-id': entry.source === 'play' ? entry.id : undefined,
+        'data-card-image': entry.source === 'card' || undefined,
         'data-selecting': selecting || undefined,
         'data-revealed': revealed || undefined,
         onBlur: event => { if (!event.currentTarget.contains(event.relatedTarget)) reveal(false) },
       },
         h('button', {
           type: 'button', className: 'dti-gallery-preview', onClick: event => {
-            if (event.nativeEvent.pointerType === 'touch' && actions.length && !revealed) {
+            if (entry.source !== 'card' && event.nativeEvent.pointerType === 'touch' && actions.length && !revealed) {
               event.currentTarget.focus({ preventScroll: true })
               reveal(true)
             } else onPreview(event)
@@ -10243,7 +10400,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           'aria-pressed': selecting ? selected : undefined,
           onContextMenu: actions.length ? event => { event.preventDefault(); trigger.current?.click() } : undefined,
         },
-          h('img', { src: entry.url, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async' }),
+          thumbnail ? h('img', { key: thumbnail, src: thumbnail, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async',
+            onError: () => setFailedImage({ url: entry.url, fallback: thumbnail === entry.fallbackUrl ? '' : entry.fallbackUrl }) })
+            : h('span', { className: 'dti-gallery-missing' }, '图片暂不可用'),
           selecting ? h('span', { className: 'dti-gallery-check', 'aria-hidden': true }, selected ? '✓' : '') : null),
         selecting ? null : h('footer', { className: 'dti-gallery-tile-footer' },
           h('div', { className: 'dti-gallery-title' },
@@ -10280,27 +10439,18 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const [select, setSelect] = useState(false)
       const [picked, setPicked] = useState({})
       const [prompt, setPrompt] = useState(null)
-      const [deletion, setDeletion] = useState(null)
       const [deleting, setDeleting] = useState(false)
       const [deleteNote, setDeleteNote] = useState('')
       const [exporting, setExporting] = useState(null)
       const deleteBusy = React.useRef(false)
       const promptDialog = React.useRef(null)
-      const deleteDialog = React.useRef(null)
       const promptOpen = prompt !== null
-      const deleteOpen = deletion !== null
       React.useLayoutEffect(() => {
         const dialog = promptDialog.current
         if (!dialog) return
         dialog.showModal()
         return () => dialog.close()
       }, [promptOpen])
-      React.useLayoutEffect(() => {
-        const dialog = deleteDialog.current
-        if (!dialog) return
-        dialog.showModal()
-        return () => dialog.close()
-      }, [deleteOpen])
 
       const visible = galleryVisible(view)
 
@@ -10398,10 +10548,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const label = [item.preset || '默认画风', item.size].filter(Boolean).join(' · ')
         return {
           key: 'card:' + item.id, source: 'card', id: item.id, item,
-          url: item.url,
+          url: item.url ? new URL(item.url, CARD_GALLERY_API).href : '',
+          fallbackUrl: item.jobId || /^card-[a-f0-9-]{36}$/i.test(item.id) ? galleryImageUrl(item.jobId || item.id) : '',
           label,
-          // 图片的可读描述用提示词（和卡片工作台原来一致），按钮说明用「画风 · 尺寸」。
-          alt: String(item.prompt || item.file || label),
+          alt: label,
           caption: item.preset || '默认画风',
           meta: item.size,
           captionTitle: [item.preset || '默认画风', item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
@@ -10466,7 +10616,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       })
 
       function resetResultSelection() {
-        setSelect(false); setPicked({}); setDeletion(null); setDeleteNote('')
+        setSelect(false); setPicked({}); setDeleteNote('')
         setPrompt(null)
       }
       const switchView = next => {
@@ -10480,12 +10630,15 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 
       function preview(entry, trigger) {
         if (!flat.length) return
-        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label, key: item.key,
-          fallbackUrl: item.source === 'card' && item.item?.jobId ? galleryImageUrl(item.item.jobId) : undefined }))
+        const images = flat.map(item => ({ url: item.url || item.fallbackUrl, alt: item.alt || item.label,
+          key: item.key, fallbackUrl: item.url ? item.fallbackUrl : undefined }))
         const index = entry ? Math.max(0, flat.findIndex(item => item.key === entry.key)) : 0
         const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || '图片预览'
         const source = trigger?.querySelector('img')
-        openImageOverlay?.({ open: true, images, note: title, index, source,
+        if (source?.naturalWidth && images[index]?.fallbackUrl === source.currentSrc) {
+          images[index] = { ...images[index], url: source.currentSrc, fallbackUrl: undefined }
+        }
+        openImageOverlay?.({ open: true, images, note: title, gallery: true, index, source,
           key: entry?.key, launchBox: source?.getBoundingClientRect() })
       }
 
@@ -10495,14 +10648,30 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       }
 
       async function readPrompt(entry, field) {
-        if (entry.source === 'card') return String((field === 'negative' ? entry.item?.negative : entry.item?.prompt) || '')
         if (entry.source === 'legacy') return ''
-        const keys = field === 'negative' ? ['negative'] : ['positive', 'prompt', 'submittedPrompt', 'rawPrompt']
-        const job = entry.job || {}
-        const detail = keys.some(key => typeof job[key] === 'string' && job[key]) ? job
-          : (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(entry.id), { cache: 'no-store' })).job
-        if (!detail) throw new Error('没有找到这张图的记录')
-        return String(keys.map(key => detail[key]).find(value => typeof value === 'string' && value) || '')
+        const negative = field === 'negative'
+        const keys = negative ? ['submittedNegative', 'negative'] : ['submittedPrompt', 'positive', 'prompt', 'rawPrompt']
+        const readJob = async id => (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(id), { cache: 'no-store' })).job
+        let detail = entry.job
+        let base
+        if (entry.source === 'card') {
+          base = entry.item?.[negative ? 'negative' : 'prompt']
+          const jobId = entry.item?.jobId
+          if (jobId) {
+            try { detail = await readJob(jobId) } catch { /* 底图仍可读取画廊保存的提示词。 */ }
+          }
+        } else if (!keys.some(key => typeof detail?.[key] === 'string')) {
+          detail = await readJob(entry.id)
+          if (!detail) throw new Error('没有找到这张图的记录')
+        }
+        base ??= keys.map(key => detail?.[key]).find(value => typeof value === 'string')
+        const characters = Array.isArray(detail?.submittedCharacters) ? detail.submittedCharacters : []
+        const roles = characters.map((character, index) => {
+          const text = character?.[negative ? 'uc' : 'prompt']
+          if (!text) return ''
+          return '角色 ' + (index + 1) + (character.centers ? '（位置 ' + character.centers + '）' : '') + '\n' + text
+        }).filter(Boolean)
+        return [base, ...roles].filter(Boolean).join('\n\n')
       }
 
       async function showPrompt(entry, field) {
@@ -10578,14 +10747,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         }
       }
 
-      function requestDeletion(targets) {
-        if (deleteBusy.current || !targets.length) return
-        setDeleteNote('')
-        setDeletion(targets)
-      }
-
-      async function confirmDeletion() {
-        if (!deletion || deleteBusy.current) return
+      async function deleteEntries(targets) {
+        if (!targets.length || deleteBusy.current) return
         deleteBusy.current = true
         setDeleting(true)
         setDeleteNote('')
@@ -10594,7 +10757,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         try {
           const sources = [['play', BASE, setJobs], ['card', CARD_GALLERY_API, setCards]]
           for (const [source, base, setEntries] of sources) {
-            const ids = deletion.filter(entry => entry.source === source).map(entry => entry.id)
+            const ids = targets.filter(entry => entry.source === source).map(entry => entry.id)
             if (!ids.length) continue
             try {
               const response = await jsonFetch(base + '/gallery-delete', {
@@ -10611,7 +10774,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             }
           }
           setPicked({})
-          setDeletion(null)
           setDeleteNote('已删除 ' + removed + ' 张图' + (failures.length ? '，' + failures.length + ' 张删除失败：' + failures[0] : ''))
         } finally {
           setTick(n => n + 1)
@@ -10638,10 +10800,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             key: 'favorite', title: favoriteLabel, 'aria-pressed': entry.favorite,
             onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite'),
           }, GALLERY_ICONS.heart))
-          quickActions.push(galleryButton('删除 ' + entry.label, {
-            key: 'delete', title: '删除图片', danger: true, disabled: deleting,
-            onClick: () => requestDeletion([entry]),
-          }, GALLERY_ICONS.delete))
+          quickActions.push(h(GalleryHoldDelete, { key: 'delete', label: '删除 ' + entry.label,
+            disabled: deleting, onDelete: () => deleteEntries([entry]) }))
         }
         return h(GalleryTile, {
           key: entry.key, entry, selecting, selected, quickActions, actions,
@@ -10672,7 +10832,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             galleryButton('浏览全部', { 'data-gallery-action': 'preview-all', onClick: () => preview(), disabled: !flat.length }, GALLERY_ICONS.preview),
             galleryButton(select ? '退出批量' : '批量选择', {
               'data-gallery-action': 'select', disabled: deleting, 'aria-pressed': select,
-              onClick: () => { setSelect(value => !value); setPicked({}); setPrompt(null); setDeletion(null) },
+              onClick: () => { setSelect(value => !value); setPicked({}); setPrompt(null) },
             }, select ? GALLERY_ICONS.exit : GALLERY_ICONS.select)))),
         h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': '画廊筛选' },
           h(LibraryFilter, { label: '卡片' },
@@ -10697,10 +10857,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           galleryButton('导出选中图片（' + pickedCount + '）', {
             disabled: deleting || Boolean(exporting?.busy) || !pickedCount, onClick: () => void exportEntries(pickedEntries()),
           }, GALLERY_ICONS.download),
-          galleryButton('删除（' + pickedCount + '）', {
-            danger: true, disabled: deleting || !pickedCount,
-            onClick: () => requestDeletion(pickedEntries()),
-          }, GALLERY_ICONS.delete),
+          h(GalleryHoldDelete, { label: '删除（' + pickedCount + '）', disabled: deleting || !pickedCount,
+            onDelete: () => deleteEntries(pickedEntries()) }),
           h('output', { 'aria-label': '已选图片数' }, pickedCount)) : null,
         h('p', { className: 'dti-gallery-summary', 'data-gallery-title': '' }, loading && !flat.length ? '' : title),
         note ? h('p', { role: 'status', className: 'dti-gallery-status' }, note) : null,
@@ -10725,15 +10883,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           exporting.failed?.length ? h(React.Fragment, null,
             h('ul', { style: { margin: '4px 0 0 18px', padding: 0 } }, exporting.failed.map(item => h('li', { key: item.entry.key }, (item.entry.label || item.entry.id) + '：' + item.reason))),
             h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, disabled: Boolean(exporting.busy) || deleting, onClick: () => void exportEntries(exporting.failed.map(item => item.entry)) }, '重试失败项')) : null) : null,
-        deletion ? h('dialog', {
-          ref: deleteDialog, className: 'dti-gallery-prompt', 'aria-label': '确认删除图片',
-          onCancel: event => { event.preventDefault(); if (!deleting) setDeletion(null) },
-        },
-          h('h3', { style: { fontSize: 14, margin: '0 0 6px' } }, '删除 ' + deletion.length + ' 张图片？'),
-          h('p', { className: 'dti-gallery-status' }, '删除后无法恢复。'),
-          h('div', { className: 'dti-gallery-filters', style: { justifyContent: 'flex-end' } },
-            galleryButton('取消', { autoFocus: true, disabled: deleting, onClick: () => setDeletion(null) }),
-            galleryButton(deleting ? '正在删除…' : '确认删除', { danger: true, disabled: deleting, onClick: confirmDeletion }))) : null,
         deleteNote ? h('p', { role: 'status', style: { fontSize: 12, margin: 0 } }, deleteNote) : null,
         flat.length ? h(ProgressiveMasonry, { key: JSON.stringify([view, selectedCard, selectedConversation]), items: flat,
           render: entries => h(MasonryGrid, { pressure: true }, entries.map(tile)) })

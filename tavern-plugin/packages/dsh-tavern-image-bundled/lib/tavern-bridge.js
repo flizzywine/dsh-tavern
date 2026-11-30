@@ -23,6 +23,7 @@
  */
 
 import { normalizePlannedImageLayout } from './job-limits.js'
+import { editableJobPrompt } from './planner.js'
 
 /** 自动生图规则：让前台模型在正文里写 image###...### 标记（手动机不用它） */
 function markerRule(count) {
@@ -357,6 +358,10 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
   async function mountImage(task, item, existing) {
       const { gameId, turn, textVersion } = task
       const jobId = String(item?.jobId ?? '')
+      const noteAttachment = (state, error) => {
+        const job = jobId && engine.getJob?.(jobId)
+        if (job) job.attachmentLog = { state, ...(error && { error: String(error?.message ?? error).slice(0, 2000) }) }
+      }
       const anchor = String(item?.mount ?? '').slice(0, 500)
       const anchorPoint = item?.drawing?.anchorPoint
       const legacyPara = anchorPoint && task.paragraphs?.find(p => p.text.includes(anchor))?.para
@@ -366,7 +371,7 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       const data = { jobId, ...(imageLayout && { imageLayout }) }
 
       let attached = existing.find(media => ['dsh-tavern-image/image', 'dsh-tavern-comfy/image'].includes(media.kind) && media.textVersion === textVersion && media.data?.jobId === jobId)
-      if (attached?.status === 'ready' && attached.attachment) return 1
+      if (attached?.status === 'ready' && attached.attachment) { noteAttachment('ready'); return 1 }
       const restoreLayout = Boolean(attached && imageLayout && !normalizePlannedImageLayout(attached.data?.imageLayout))
       try {
         await assertCurrent(task)
@@ -379,21 +384,27 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
           gameId, turn, textVersion,
           item: { kind: 'dsh-tavern-image/image', status: 'pending', anchor, ...(anchorPoint && { anchorPoint }), caption, data },
         })
-        if (attached?.id) task.mounted.add(attached.id)
+        if (attached?.id) { task.mounted.add(attached.id); noteAttachment('pending') }
         await assertCurrent(task)
       } catch (error) {
+        noteAttachment('failed', error)
         warn('挂占位失败：' + (error?.message ?? error))
         return 0
       }
-      if (!attached?.id) return 0
+      if (!attached?.id) { noteAttachment('failed', '未创建正文插图占位'); return 0 }
 
       if (!jobId) { await tavern.update(attached.id, { status: 'failed', error: '没有拿到作业号' }).catch(() => {}); return 0 }
 
       let job
       try {
         job = await waitJob(jobId, task, progress => tavern.update(attached.id, { progress }))
-        if (!job) { await tavern.update(attached.id, { status: 'failed', error: '等待出图超时' }); return 0 }
+        if (!job) {
+          noteAttachment('failed', '等待出图超时')
+          await tavern.update(attached.id, { status: 'failed', error: '等待出图超时' })
+          return 0
+        }
         if (job.state !== 'done' || !job.file) {
+          noteAttachment('failed', job.error || '出图失败')
           await tavern.update(attached.id, { status: 'failed', error: String(job.error || '出图失败').slice(0, 200), actions: [{ id: 'retry', label: '重试' }] })
           return 0
         }
@@ -410,8 +421,9 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
         // prompt：Tavern 插图卡「改提示词」的初始内容。
         await tavern.update(attached.id, { status: 'ready', attachment, progress: 1, actions: [{ id: 'image-edit', label: '改图' }],
           ...(restoreLayout && { data: { ...attached.data, ...data } }),
-          prompt: String(job.params?.rawTag || job.params?.tag || job.positive || '').slice(0, 12000) })
+          prompt: editableJobPrompt(job).slice(0, 12000) })
         await assertCurrent(task)
+        noteAttachment('ready')
         // The new image is now a completed media item. If a later manual click
         // supersedes this task while old items are being removed, keep this image.
         task.mounted.delete(attached.id)
@@ -430,6 +442,7 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
         log(`第 ${turn} 轮挂上一张图（${jobId.slice(0, 8)}）`)
         return 1
       } catch (error) {
+        noteAttachment(task.controller.signal.aborted || disposed ? 'cancelled' : 'failed', error)
         if (!task.controller.signal.aborted && !disposed) {
           // 原始异常（可能带本机路径、库名）只进日志，玩家看到的是一句平常话。
           warn('配图收尾失败：' + String(error?.message ?? error).slice(0, 500))

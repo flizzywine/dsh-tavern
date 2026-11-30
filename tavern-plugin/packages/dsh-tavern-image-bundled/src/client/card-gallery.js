@@ -1,6 +1,6 @@
     // ── 画廊（游玩画廊 / 卡片画廊 / 收藏）──────────────────────
     // 游玩来源走本插件的 /history，卡片来源走工作台的 /dsh-tavern-gen/api/gallery。
-    const CARD_GALLERY_API = '/dsh-tavern-gen/api'
+    const CARD_GALLERY_API = new URL('/dsh-tavern-gen/api', BASE).href
     let cardGalleryCtx = null
     const GALLERY_CSS = `
 .dti-gallery { min-width: 0; container: dti-gallery / inline-size; }
@@ -12,6 +12,17 @@
 .dti-gallery :is(.dti-gallery-actions, .dti-gallery-batch) .dti-gallery-action { display: grid; place-items: center; width: 44px; min-width: 0; min-height: 44px; padding: 0; }
 .dti-gallery :is(.dti-gallery-views, .dti-gallery-actions, .dti-gallery-batch) svg { display: block; width: 18px; height: 18px; }
 .dti-gallery button.dti-gallery-action:disabled { opacity: .55; cursor: default; }
+.dti-gallery .dti-gallery-hold-delete { position: relative; user-select: none; touch-action: manipulation; }
+.dti-gallery .dti-gallery-hold-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dti-gallery .dti-gallery-hold-delete:is([data-holding], [data-armed]) { color: var(--dsw-alias-danger, currentColor); }
+.dti-gallery .dti-gallery-hold-delete::after { content: ""; position: absolute; inset: auto 5px 4px; height: 2px; border-radius: 2px; background: currentColor; transform: scaleX(0); transform-origin: left; pointer-events: none; }
+.dti-gallery .dti-gallery-hold-delete[data-holding]::after { animation: dti-gallery-delete-progress .5s linear forwards; }
+.dti-gallery .dti-gallery-hold-delete[data-armed]::after { transform: scaleX(1); }
+.dti-gallery .dti-gallery-tile:has(.dti-gallery-hold-delete[data-holding]) .dti-gallery-card-actions { opacity: 1; }
+@keyframes dti-gallery-delete-progress { to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .dti-gallery .dti-gallery-hold-delete[data-holding]::after { animation: none; transform: scaleX(1); }
+}
 .dti-gallery .dti-gallery-action:is(:hover, [aria-expanded=true], [aria-pressed=true]):not(:disabled), .dti-gallery-action-set:has(> :popover-open) > button { background: color-mix(in oklab, var(--dsw-alias-brand-primary) 10%, transparent); }
 .dti-gallery :is(.dti-gallery-actions, .dti-gallery-filters) button.dti-gallery-action { border: .5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major)); }
 .dti-gallery :is(.dti-gallery-actions, .dti-gallery-filters) button.dti-gallery-action:hover:not(:disabled) { background: color-mix(in oklab, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major))); }
@@ -35,6 +46,11 @@
 .dti-gallery button.dti-gallery-preview[aria-pressed] { cursor: pointer; }
 .dti-gallery-preview[aria-pressed=true] { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .dti-gallery-preview img { display: block; width: 100%; height: auto; max-height: 440px; object-fit: contain; }
+.dti-gallery-preview img:not([src]) { display: none; }
+.dti-gallery-preview .dti-gallery-missing { display: block; padding: 10px; color: var(--dti-muted); }
+@media (hover: none), (pointer: coarse) {
+  .dti-gallery .dti-masonry > div > article[data-card-image] > footer { position: static; opacity: 1; visibility: visible; pointer-events: auto; border: 0; }
+}
 .dti-gallery-check { position: absolute; display: grid; place-items: center; inset: 8px auto auto 8px; width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--dsw-alias-label-secondary); background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); }
 .dti-gallery-tile-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 6px; min-height: 36px; padding: 0 5px; color: var(--dti-ink, CanvasText); }
 .dti-gallery-title { flex: 1 1 42px; min-width: 0; }
@@ -116,6 +132,82 @@
         className: 'dti-gallery-action' + (danger ? ' dti-gallery-danger' : ''), ...attributes }, content)
     }
 
+    function GalleryHoldDelete({ label, disabled, onDelete }) {
+      const [holding, setHolding] = useState(false)
+      const [armed, setArmed] = useState(false)
+      const active = React.useRef(null)
+      const armTimer = React.useRef(0)
+      const keyboard = React.useRef(false)
+      const hintId = React.useId()
+      function reset() {
+        clearTimeout(active.current?.timer)
+        active.current = null
+        setHolding(false)
+      }
+      function disarm() {
+        clearTimeout(armTimer.current)
+        setArmed(false)
+      }
+      React.useEffect(() => () => {
+        clearTimeout(active.current?.timer)
+        clearTimeout(armTimer.current)
+      }, [])
+      React.useEffect(() => {
+        if (disabled) { reset(); disarm() }
+      }, [disabled])
+      function start(press) {
+        if (disabled || active.current) return
+        disarm()
+        press.timer = setTimeout(() => { reset(); void onDelete() }, 500)
+        active.current = press
+        setHolding(true)
+      }
+      function endPointer(event) {
+        if (active.current?.pointer === event.pointerId) reset()
+      }
+      return h(React.Fragment, null, galleryButton(label, {
+        className: 'dti-gallery-action dti-gallery-danger dti-gallery-hold-delete', disabled,
+        title: '按住半秒删除', 'aria-describedby': hintId,
+        'data-holding': holding ? '' : undefined, 'data-armed': armed ? '' : undefined,
+        onPointerDown(event) {
+          if (!event.isPrimary || event.button !== 0 || active.current) return
+          keyboard.current = false
+          event.currentTarget.setPointerCapture(event.pointerId)
+          start({ pointer: event.pointerId, x: event.clientX, y: event.clientY })
+        },
+        onPointerMove(event) {
+          const press = active.current
+          if (press?.pointer === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) reset()
+        },
+        onPointerUp: endPointer, onPointerCancel: endPointer, onLostPointerCapture: endPointer,
+        onContextMenu(event) { event.preventDefault() },
+        onBlur() { reset(); disarm() },
+        onKeyDown(event) {
+          if (event.key === 'Escape') { reset(); disarm(); return }
+          if (event.key !== ' ' && event.key !== 'Enter') return
+          event.preventDefault()
+          keyboard.current = true
+          if (!event.repeat) start({ key: event.key })
+        },
+        onKeyUp(event) {
+          if (event.key !== ' ' && event.key !== 'Enter') return
+          event.preventDefault()
+          if (active.current?.key === event.key) reset()
+          keyboard.current = false
+        },
+        onClick(event) {
+          event.stopPropagation()
+          // Assistive technology can activate the button without a pointer or a held key.
+          if (event.detail || keyboard.current) return
+          if (armed) { disarm(); void onDelete(); return }
+          setArmed(true)
+          armTimer.current = setTimeout(disarm, 2500)
+        },
+      }, GALLERY_ICONS.delete),
+      h('span', { id: hintId, role: 'status', className: 'dti-gallery-hold-hint' },
+        armed ? '再次激活确认删除' : '按住半秒删除'))
+    }
+
     function GalleryViewNavigation({ view, deleting, switchView }) {
       const nav = React.useRef(null)
       const [preview, setPreview] = React.useState('')
@@ -172,6 +264,9 @@
       const trigger = React.useRef(null)
       const menuRef = React.useRef(null)
       const [revealed, reveal] = React.useState(false)
+      const [failedImage, setFailedImage] = React.useState(null)
+      const fallbackUsed = failedImage?.url === entry.url
+      const thumbnail = fallbackUsed ? failedImage.fallback : entry.url || entry.fallbackUrl
       const popover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype
       const fallback = popover && !(CSS.supports('position-area: block-end span-inline-start') && CSS.supports('position-try-fallbacks: flip-block'))
       const hasActions = actions.length > 0
@@ -219,13 +314,14 @@
       return h('article', {
         className: 'dti-gallery-tile', 'data-gallery-key': entry.readOnly ? undefined : entry.key,
         'data-play-job-id': entry.source === 'play' ? entry.id : undefined,
+        'data-card-image': entry.source === 'card' || undefined,
         'data-selecting': selecting || undefined,
         'data-revealed': revealed || undefined,
         onBlur: event => { if (!event.currentTarget.contains(event.relatedTarget)) reveal(false) },
       },
         h('button', {
           type: 'button', className: 'dti-gallery-preview', onClick: event => {
-            if (event.nativeEvent.pointerType === 'touch' && actions.length && !revealed) {
+            if (entry.source !== 'card' && event.nativeEvent.pointerType === 'touch' && actions.length && !revealed) {
               event.currentTarget.focus({ preventScroll: true })
               reveal(true)
             } else onPreview(event)
@@ -234,7 +330,9 @@
           'aria-pressed': selecting ? selected : undefined,
           onContextMenu: actions.length ? event => { event.preventDefault(); trigger.current?.click() } : undefined,
         },
-          h('img', { src: entry.url, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async' }),
+          thumbnail ? h('img', { key: thumbnail, src: thumbnail, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async',
+            onError: () => setFailedImage({ url: entry.url, fallback: thumbnail === entry.fallbackUrl ? '' : entry.fallbackUrl }) })
+            : h('span', { className: 'dti-gallery-missing' }, '图片暂不可用'),
           selecting ? h('span', { className: 'dti-gallery-check', 'aria-hidden': true }, selected ? '✓' : '') : null),
         selecting ? null : h('footer', { className: 'dti-gallery-tile-footer' },
           h('div', { className: 'dti-gallery-title' },
@@ -271,27 +369,18 @@
       const [select, setSelect] = useState(false)
       const [picked, setPicked] = useState({})
       const [prompt, setPrompt] = useState(null)
-      const [deletion, setDeletion] = useState(null)
       const [deleting, setDeleting] = useState(false)
       const [deleteNote, setDeleteNote] = useState('')
       const [exporting, setExporting] = useState(null)
       const deleteBusy = React.useRef(false)
       const promptDialog = React.useRef(null)
-      const deleteDialog = React.useRef(null)
       const promptOpen = prompt !== null
-      const deleteOpen = deletion !== null
       React.useLayoutEffect(() => {
         const dialog = promptDialog.current
         if (!dialog) return
         dialog.showModal()
         return () => dialog.close()
       }, [promptOpen])
-      React.useLayoutEffect(() => {
-        const dialog = deleteDialog.current
-        if (!dialog) return
-        dialog.showModal()
-        return () => dialog.close()
-      }, [deleteOpen])
 
       const visible = galleryVisible(view)
 
@@ -389,10 +478,10 @@
         const label = [item.preset || '默认画风', item.size].filter(Boolean).join(' · ')
         return {
           key: 'card:' + item.id, source: 'card', id: item.id, item,
-          url: item.url,
+          url: item.url ? new URL(item.url, CARD_GALLERY_API).href : '',
+          fallbackUrl: item.jobId || /^card-[a-f0-9-]{36}$/i.test(item.id) ? galleryImageUrl(item.jobId || item.id) : '',
           label,
-          // 图片的可读描述用提示词（和卡片工作台原来一致），按钮说明用「画风 · 尺寸」。
-          alt: String(item.prompt || item.file || label),
+          alt: label,
           caption: item.preset || '默认画风',
           meta: item.size,
           captionTitle: [item.preset || '默认画风', item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
@@ -457,7 +546,7 @@
       })
 
       function resetResultSelection() {
-        setSelect(false); setPicked({}); setDeletion(null); setDeleteNote('')
+        setSelect(false); setPicked({}); setDeleteNote('')
         setPrompt(null)
       }
       const switchView = next => {
@@ -471,12 +560,15 @@
 
       function preview(entry, trigger) {
         if (!flat.length) return
-        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label, key: item.key,
-          fallbackUrl: item.source === 'card' && item.item?.jobId ? galleryImageUrl(item.item.jobId) : undefined }))
+        const images = flat.map(item => ({ url: item.url || item.fallbackUrl, alt: item.alt || item.label,
+          key: item.key, fallbackUrl: item.url ? item.fallbackUrl : undefined }))
         const index = entry ? Math.max(0, flat.findIndex(item => item.key === entry.key)) : 0
         const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || '图片预览'
         const source = trigger?.querySelector('img')
-        openImageOverlay?.({ open: true, images, note: title, index, source,
+        if (source?.naturalWidth && images[index]?.fallbackUrl === source.currentSrc) {
+          images[index] = { ...images[index], url: source.currentSrc, fallbackUrl: undefined }
+        }
+        openImageOverlay?.({ open: true, images, note: title, gallery: true, index, source,
           key: entry?.key, launchBox: source?.getBoundingClientRect() })
       }
 
@@ -486,14 +578,30 @@
       }
 
       async function readPrompt(entry, field) {
-        if (entry.source === 'card') return String((field === 'negative' ? entry.item?.negative : entry.item?.prompt) || '')
         if (entry.source === 'legacy') return ''
-        const keys = field === 'negative' ? ['negative'] : ['positive', 'prompt', 'submittedPrompt', 'rawPrompt']
-        const job = entry.job || {}
-        const detail = keys.some(key => typeof job[key] === 'string' && job[key]) ? job
-          : (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(entry.id), { cache: 'no-store' })).job
-        if (!detail) throw new Error('没有找到这张图的记录')
-        return String(keys.map(key => detail[key]).find(value => typeof value === 'string' && value) || '')
+        const negative = field === 'negative'
+        const keys = negative ? ['submittedNegative', 'negative'] : ['submittedPrompt', 'positive', 'prompt', 'rawPrompt']
+        const readJob = async id => (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(id), { cache: 'no-store' })).job
+        let detail = entry.job
+        let base
+        if (entry.source === 'card') {
+          base = entry.item?.[negative ? 'negative' : 'prompt']
+          const jobId = entry.item?.jobId
+          if (jobId) {
+            try { detail = await readJob(jobId) } catch { /* 底图仍可读取画廊保存的提示词。 */ }
+          }
+        } else if (!keys.some(key => typeof detail?.[key] === 'string')) {
+          detail = await readJob(entry.id)
+          if (!detail) throw new Error('没有找到这张图的记录')
+        }
+        base ??= keys.map(key => detail?.[key]).find(value => typeof value === 'string')
+        const characters = Array.isArray(detail?.submittedCharacters) ? detail.submittedCharacters : []
+        const roles = characters.map((character, index) => {
+          const text = character?.[negative ? 'uc' : 'prompt']
+          if (!text) return ''
+          return '角色 ' + (index + 1) + (character.centers ? '（位置 ' + character.centers + '）' : '') + '\n' + text
+        }).filter(Boolean)
+        return [base, ...roles].filter(Boolean).join('\n\n')
       }
 
       async function showPrompt(entry, field) {
@@ -569,14 +677,8 @@
         }
       }
 
-      function requestDeletion(targets) {
-        if (deleteBusy.current || !targets.length) return
-        setDeleteNote('')
-        setDeletion(targets)
-      }
-
-      async function confirmDeletion() {
-        if (!deletion || deleteBusy.current) return
+      async function deleteEntries(targets) {
+        if (!targets.length || deleteBusy.current) return
         deleteBusy.current = true
         setDeleting(true)
         setDeleteNote('')
@@ -585,7 +687,7 @@
         try {
           const sources = [['play', BASE, setJobs], ['card', CARD_GALLERY_API, setCards]]
           for (const [source, base, setEntries] of sources) {
-            const ids = deletion.filter(entry => entry.source === source).map(entry => entry.id)
+            const ids = targets.filter(entry => entry.source === source).map(entry => entry.id)
             if (!ids.length) continue
             try {
               const response = await jsonFetch(base + '/gallery-delete', {
@@ -602,7 +704,6 @@
             }
           }
           setPicked({})
-          setDeletion(null)
           setDeleteNote('已删除 ' + removed + ' 张图' + (failures.length ? '，' + failures.length + ' 张删除失败：' + failures[0] : ''))
         } finally {
           setTick(n => n + 1)
@@ -629,10 +730,8 @@
             key: 'favorite', title: favoriteLabel, 'aria-pressed': entry.favorite,
             onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite'),
           }, GALLERY_ICONS.heart))
-          quickActions.push(galleryButton('删除 ' + entry.label, {
-            key: 'delete', title: '删除图片', danger: true, disabled: deleting,
-            onClick: () => requestDeletion([entry]),
-          }, GALLERY_ICONS.delete))
+          quickActions.push(h(GalleryHoldDelete, { key: 'delete', label: '删除 ' + entry.label,
+            disabled: deleting, onDelete: () => deleteEntries([entry]) }))
         }
         return h(GalleryTile, {
           key: entry.key, entry, selecting, selected, quickActions, actions,
@@ -663,7 +762,7 @@
             galleryButton('浏览全部', { 'data-gallery-action': 'preview-all', onClick: () => preview(), disabled: !flat.length }, GALLERY_ICONS.preview),
             galleryButton(select ? '退出批量' : '批量选择', {
               'data-gallery-action': 'select', disabled: deleting, 'aria-pressed': select,
-              onClick: () => { setSelect(value => !value); setPicked({}); setPrompt(null); setDeletion(null) },
+              onClick: () => { setSelect(value => !value); setPicked({}); setPrompt(null) },
             }, select ? GALLERY_ICONS.exit : GALLERY_ICONS.select)))),
         h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': '画廊筛选' },
           h(LibraryFilter, { label: '卡片' },
@@ -688,10 +787,8 @@
           galleryButton('导出选中图片（' + pickedCount + '）', {
             disabled: deleting || Boolean(exporting?.busy) || !pickedCount, onClick: () => void exportEntries(pickedEntries()),
           }, GALLERY_ICONS.download),
-          galleryButton('删除（' + pickedCount + '）', {
-            danger: true, disabled: deleting || !pickedCount,
-            onClick: () => requestDeletion(pickedEntries()),
-          }, GALLERY_ICONS.delete),
+          h(GalleryHoldDelete, { label: '删除（' + pickedCount + '）', disabled: deleting || !pickedCount,
+            onDelete: () => deleteEntries(pickedEntries()) }),
           h('output', { 'aria-label': '已选图片数' }, pickedCount)) : null,
         h('p', { className: 'dti-gallery-summary', 'data-gallery-title': '' }, loading && !flat.length ? '' : title),
         note ? h('p', { role: 'status', className: 'dti-gallery-status' }, note) : null,
@@ -716,15 +813,6 @@
           exporting.failed?.length ? h(React.Fragment, null,
             h('ul', { style: { margin: '4px 0 0 18px', padding: 0 } }, exporting.failed.map(item => h('li', { key: item.entry.key }, (item.entry.label || item.entry.id) + '：' + item.reason))),
             h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, disabled: Boolean(exporting.busy) || deleting, onClick: () => void exportEntries(exporting.failed.map(item => item.entry)) }, '重试失败项')) : null) : null,
-        deletion ? h('dialog', {
-          ref: deleteDialog, className: 'dti-gallery-prompt', 'aria-label': '确认删除图片',
-          onCancel: event => { event.preventDefault(); if (!deleting) setDeletion(null) },
-        },
-          h('h3', { style: { fontSize: 14, margin: '0 0 6px' } }, '删除 ' + deletion.length + ' 张图片？'),
-          h('p', { className: 'dti-gallery-status' }, '删除后无法恢复。'),
-          h('div', { className: 'dti-gallery-filters', style: { justifyContent: 'flex-end' } },
-            galleryButton('取消', { autoFocus: true, disabled: deleting, onClick: () => setDeletion(null) }),
-            galleryButton(deleting ? '正在删除…' : '确认删除', { danger: true, disabled: deleting, onClick: confirmDeletion }))) : null,
         deleteNote ? h('p', { role: 'status', style: { fontSize: 12, margin: 0 } }, deleteNote) : null,
         flat.length ? h(ProgressiveMasonry, { key: JSON.stringify([view, selectedCard, selectedConversation]), items: flat,
           render: entries => h(MasonryGrid, { pressure: true }, entries.map(tile)) })

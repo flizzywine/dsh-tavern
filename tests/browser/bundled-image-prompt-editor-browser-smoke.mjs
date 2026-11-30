@@ -34,7 +34,9 @@ try {
   const dialogs = []
   page.on('pageerror', error => pageErrors.push(error.message))
   page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss() })
-  await page.setContent('<!doctype html><div id="root"></div>')
+  await page.setContent('<!doctype html><div id="root"></div><article data-chat-turn="3"><figure data-kind="image">' +
+    '<button class="dsh-tavern-image-preview"><img src="http://localhost/api/dsh-tavern/plugin-media?sessionId=game&amp;id=media-1"></button>' +
+    '<button title="自己改这张图的提示词再画">改提示词</button></figure></article>')
   await page.addScriptTag({ content: await browserReactScript() })
 
   const promptText = [
@@ -45,6 +47,7 @@ try {
   const componentScript = [
     'const React=modules.react; const useEffect=React.useEffect, useState=React.useState;',
     'const BASE="http://localhost/plugins/dsh-tavern-image"; let openPromptEditor=null;',
+    'const DISPLAY_FIGURES="figure[data-kind=image]";',
     (await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-provider-capabilities.js', import.meta.url), 'utf8')).replace(/^export /gm, ''),
     declaration('uiSupportsImageReferences'),
     'const mediaPostLocks=new Set(), mediaUncertainActions=new Set(), requests=[]; window.__jobOverrides={}; window.__redrawAttempts=[]; window.__newJobs=0;',
@@ -61,7 +64,11 @@ try {
     declaration('createJsonTransport'),
     'const redrawTransport=createJsonTransport();',
     `async function jsonFetch(url,options={}) {
-      if(url.includes('/job-detail?')) return {ok:true,job:{rawPrompt:'two people in a garden',tag:'two people in a garden',prompt:'expanded',promptText:${JSON.stringify(promptText)},negative:'base uc'}};
+      if(url.includes('/media-prompt?')) {
+        const query=new URL(url).searchParams;
+        return {ok:true,context:{gameId:query.get('gameId'),turn:Number(query.get('turn')),mediaId:query.get('mediaId'),textVersion:'v3',jobId:'job-1'}};
+      }
+      if(url.includes('/job-detail?')) return {ok:true,job:{rawPrompt:'two people in a garden',tag:'two people in a garden',prompt:'expanded',promptText:${JSON.stringify(promptText)},plannerInput:'recorded tool input',negative:'base uc'}};
       if(url.includes('/jobs?')) return {ok:true,job:{generationMode:'text',backend:'atlascloud',channelId:'atlas',references:[],positive:'expanded',negative:'base uc',submittedPrompt:'expanded',...(window.__jobOverrides[new URL(url).searchParams.get('id')]||{})}};
       if(url.endsWith('/state')) return {config:{imageChannels:[{id:'atlas',name:'atlas cloud',provider:'atlascloud'},{id:'other',name:'other provider',provider:'novelai'}]}};
       if(url.endsWith('/media-action')) { requests.push(JSON.parse(options.body)); return {ok:true,jobId:'replacement'}; }
@@ -71,23 +78,26 @@ try {
     }`,
     'function reportHost(){}; const redrawnJobs=new Map(); function persistRedraw(){}; const lastSessionId="game";',
     declaration('openEditorFor'),
+    declaration('installHostPromptEditor'),
     declaration('PromptEditor'),
     'const root=modules["react-dom/client"].createRoot(document.querySelector("#root")); root.render(React.createElement(PromptEditor));',
     'window.__openEditor=(jobId,context)=>openEditorFor(jobId,"title",context); window.__requests=requests;',
+    'installHostPromptEditor();',
   ].join('\n')
   await page.addScriptTag({ content: componentScript })
-  await page.evaluate(() => window.__openEditor('job-1', {
-    gameId: 'game', turn: 3, textVersion: 'v3', mediaId: 'media-1', jobId: 'job-1',
-  }))
+  await page.getByRole('button', { name: '改提示词', exact: true }).click()
 
   const prompt = page.locator('textarea').first()
   await page.waitForFunction(() => document.querySelector('textarea')?.value.includes('<character_2>'))
+  await page.getByLabel('实际提交提示词', { exact: true }).waitFor()
+  assert.equal(await page.getByLabel('规划原文', { exact: true }).textContent(), 'recorded tool input')
   await prompt.fill('<scene_composition>two people in a garden, clear role list</scene_composition>')
   await page.getByRole('button', { name: /用这段重画/ }).click()
   await page.waitForFunction(() => window.__requests.length === 1)
 
   const request = await page.evaluate(() => window.__requests[0])
   assert.equal(request.operation, 'redraw')
+  assert.equal(request.mediaId, 'media-1')
   assert.equal(request.prompt, '<scene_composition>two people in a garden, clear role list</scene_composition>')
   assert.equal(request.generationMode, 'text')
   assert.equal(request.refreshReferences, false)

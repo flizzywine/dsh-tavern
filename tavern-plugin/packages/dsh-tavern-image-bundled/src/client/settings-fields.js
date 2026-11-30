@@ -444,6 +444,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-task-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-block: 4px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .dti-task-list li + li { border-top: 1px solid var(--dsw-alias-border-l2); }
 .dti-task-list li > span { flex: 1 1 190px; min-width: 0; }
+.dti-task-list .dti-task-log { display: inline-grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.dti-task-list .dti-task-log:is(:hover, :focus-visible) { background: var(--dsw-alias-interactive-bg-hover, ButtonFace); color: var(--dsw-alias-label-primary); }
+.dti-task-list .dti-task-log svg { width: 16px; height: 16px; }
+@media (pointer: coarse) { .dti-task-list .dti-task-log { flex-basis: 44px; width: 44px; height: 44px; } }
 .dti-channel-page { max-width: 1040px; }
 .dti-channel-page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 14px 0 18px; border-bottom: 1px solid var(--dti-border); }
 .dti-channel-page-header h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }

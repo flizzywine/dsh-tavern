@@ -759,6 +759,42 @@ button.dti-inline-resize {
           h('span', { role: 'status', 'data-error': note.startsWith('保存失败') || undefined }, note)), document.body))
     }
 
+    function installHostPromptEditor() {
+      const fallback = new WeakSet()
+      let request = 0
+      const edit = event => {
+        const button = event.target.closest?.('button[title^="自己改这张图"]:not(:disabled)')
+        if (!button || event.defaultPrevented || fallback.has(button) || typeof openPromptEditor !== 'function') return
+        const figure = button.closest(DISPLAY_FIGURES)
+        const image = figure?.querySelector('.dsh-tavern-image-preview img[src]')
+        if (!image) return
+        const url = new URL(image.src)
+        if (url.pathname !== '/api/dsh-tavern/plugin-media' || url.searchParams.has('version')) return
+        const gameId = url.searchParams.get('sessionId')
+        const mediaId = url.searchParams.get('id')
+        if (!gameId || !mediaId) return
+        const params = new URLSearchParams({ gameId, mediaId })
+        const turn = figure.closest('[data-chat-turn]')?.dataset.chatTurn
+        if (turn) params.set('turn', turn)
+        event.preventDefault()
+        event.stopPropagation()
+        const current = ++request
+        const recover = () => {
+          if (current !== request || !button.isConnected || image.src !== url.href) return
+          fallback.add(button)
+          button.click()
+          fallback.delete(button)
+        }
+        jsonFetch(BASE + '/media-prompt?' + params, { cache: 'no-store' }).then(result => {
+          if (!result?.ok || !validMediaContext(result.context)) { recover(); return }
+          if (current !== request || !button.isConnected || image.src !== url.href) return
+          openEditorFor(result.context.jobId, '插图', result.context, { showInputs: true })
+        }).catch(recover)
+      }
+      document.addEventListener('click', edit, true)
+      return () => { request++; document.removeEventListener('click', edit, true) }
+    }
+
     function ImagePlacementPanel() {
       const [settings, setSettings] = React.useState(imagePlacement)
       const [pictures, setPictures] = React.useState([])
@@ -828,6 +864,8 @@ button.dti-inline-resize {
         const images = records.map(({ src, title, element }, key) => ({ url: src, alt: title, element, key }))
         openImageOverlay?.({ open: true, images, index, note, source, key: index, launchBox: source?.getBoundingClientRect() })
       }
+
+      React.useEffect(installHostPromptEditor, [])
 
       React.useEffect(() => {
         if (settings.position !== 'inline') return
