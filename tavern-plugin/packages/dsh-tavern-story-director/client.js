@@ -256,6 +256,12 @@ window.__ModuleLoader__.load({
         messages.push({ ...reply, id: pending.requestId, question: pending.question, reply: reply?.text,
           live: Boolean(reply), order: (state?.order ?? 0) + 1 })
       }
+      const completed = [...messages.map(item => ({ item })), ...(state?.reviews ?? []).map(item => ({ item, review: true }))]
+        .sort((a, b) => (a.item.order ?? (a.item.live ? Infinity : 0)) - (b.item.order ?? (b.item.live ? Infinity : 0)))
+      if (live?.phase === 'review' && !state?.reviews?.some(item => item.id === live.id)) {
+        completed.push({ item: { ...live, reply: live.text, live: true }, review: true })
+      }
+      const traceId = live?.traceSessionId || state?.traceSessionId || completed.findLast(({ item }) => item.traceSessionId)?.item.traceSessionId
 
       const guideButton = h('button', {
         type: 'button', className: 'tavern-director-shortcut', 'aria-expanded': guideOpen,
@@ -283,6 +289,11 @@ window.__ModuleLoader__.load({
       const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': '导演对话快捷操作' },
         guideButton,
         h('button', {
+          type: 'button', className: 'tavern-director-shortcut', disabled: !traceId || reopening,
+          title: traceId ? '查看当前或最近一次导演轨迹' : '导演运行后可以查看轨迹',
+          onClick: () => trace(traceId)
+        }, '查看轨迹'),
+        h('button', {
           type: 'button', className: 'tavern-director-shortcut', disabled: !state || reopening,
           onClick: resetConversation
         }, '重开对话'),
@@ -301,11 +312,6 @@ window.__ModuleLoader__.load({
         : state && !state.model ? '请先选择侧边导演的模型。' : ''
       const showProcess = item => h(Process, { item, trace,
         request: state?.lastRequest?.id === item.id ? state.lastRequest : undefined })
-      const completed = [...messages.map(item => ({ item })), ...(state?.reviews ?? []).map(item => ({ item, review: true }))]
-        .sort((a, b) => (a.item.order ?? (a.item.live ? Infinity : 0)) - (b.item.order ?? (b.item.live ? Infinity : 0)))
-      if (live?.phase === 'review' && !state?.reviews?.some(item => item.id === live.id)) {
-        completed.push({ item: { ...live, reply: live.text, live: true }, review: true })
-      }
       const sendButton = h('button', {
         type: 'submit', className: 'tavern-director-action', disabled: busy || !question.trim(), 'aria-label': '发送', title: '发送'
       }, IconSendOutlineRegular ? h(IconSendOutlineRegular, { size: 16 }) : '发送')

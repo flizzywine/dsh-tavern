@@ -64,7 +64,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
             traceSessionId: 'director-trace' }] }
         return state
       }
-      if (name === director + '/reset') return state = { ...state, enabled: false, guideText: '', turns: [], conversationId: 'new-conversation' }
+      if (name === director + '/reset') return state = { ...state, enabled: false, guideText: '', turns: [], traceSessionId: '', conversationId: 'new-conversation' }
       if (name === director + '/stop') return true
       if (name === director + '/set-enabled') return state = { ...state, enabled: args.enabled }
       if (name === director + '/reapply-guide') {
@@ -103,7 +103,9 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
       })
     }
     assert.deepEqual(Array.from(shortcuts.querySelectorAll('button'), button => button.textContent),
-      ['查看 Guide', '重开对话', '讨论后续剧情', '调控剧情节奏'])
+      ['查看 Guide', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏'])
+    const traceButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '查看轨迹')
+    assert.equal(traceButton.disabled, true)
     assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
     const callsBeforeDrafting = calls.length
     await click('查看 Guide')
@@ -146,10 +148,12 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     const activeId = calls.at(-1)[1].requestId
     await act(async () => {
       watches.get('director-run')({ id: 'live-id', requestId: activeId, phase: 'chat',
-        text: '流式回复前缀', reasoning: '提供方返回的推理', traceSessionId: 'director-trace' })
+        text: '流式回复前缀', reasoning: '提供方返回的推理', traceSessionId: 'director-trace-live' })
     })
     assert.match(host.querySelector('[data-role="user"]').textContent, /这次先讨论两人的关系/)
     assert.match(host.querySelector('.tavern-director-transcript').textContent, /模型推理中.*流式回复前缀/)
+    await click('查看轨迹')
+    assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace-live', mode: 'unknown' }])
     await click('停止生成')
     assert.equal(calls.at(-1)[1].runId, 'live-id')
     await edit(submitted)
@@ -161,7 +165,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     await click('暂停')
     assert.match(host.textContent, /Guide 已暂停/)
     await act(async () => {
-      state = { ...state, guideText: '', guide: null, recoverableGuide: { id: activeId, direction } }
+      state = { ...state, guideText: '', guide: null, traceSessionId: '', recoverableGuide: { id: activeId, direction } }
       watches.get('director')(state)
     })
     const previousGuide = host.querySelector('.tavern-director-guide details')
@@ -171,6 +175,8 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     assert.equal(calls.at(-1)[0], director + '/reapply-guide')
     assert.equal(host.querySelector('.tavern-director-guide p').textContent, direction)
     assert.equal(host.querySelector('.tavern-director-guide details'), null)
+    await click('查看轨迹')
+    assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
     await click('查看子代理轨迹')
     assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
     const draft = '  再说一下钟楼的伏笔。'
@@ -196,6 +202,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     assert.equal(host.querySelector('[role="alert"]'), null)
     assert.equal(input.value, '')
     assert.equal(host.querySelector('.tavern-director-message'), null)
+    assert.equal(traceButton.disabled, true)
     assert.doesNotMatch(host.textContent, /查看子代理轨迹/)
     await edit('从头聊。')
     await click('发送')
