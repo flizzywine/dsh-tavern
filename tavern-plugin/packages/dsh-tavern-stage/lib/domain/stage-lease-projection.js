@@ -45,7 +45,7 @@ export function leaseLentFigures(castRows, libraryRows, names, figures = {}) {
 const LEASE_SEARCH_LIMIT = 8
 const searchText = value => String(value ?? '').normalize('NFKC').toLowerCase().trim()
 // 人物联想: the library figures a lease can lend (leaseLibraryRows) whose name or an alias contains the query, best first
-// (the whole name, then its start, then anywhere; a name before an alias), at most limit. Each: {figure: its ref, name,
+// (a name before an alias; each the whole text, then its start, then anywhere), at most limit. Each: {figure: its ref, name,
 // alias (the alias that matched, when not the name), pack (its pack's name), face: {src, crop} (its head shot as a library
 // thumbnail, crop in fractions of the image) or null}.
 export function searchLeaseFigures(rows, query, limit = LEASE_SEARCH_LIMIT) {
@@ -58,7 +58,7 @@ export function searchLeaseFigures(rows, query, limit = LEASE_SEARCH_LIMIT) {
     for (const [index, label] of [row.name, ...(row.aliases || [])].entries()) {
       const text = searchText(label)
       const place = !text ? -1 : text === needle ? 0 : text.startsWith(needle) ? 1 : text.includes(needle) ? 2 : -1
-      const rank = place < 0 ? Infinity : place * 2 + (index ? 1 : 0)
+      const rank = place < 0 ? Infinity : (index ? 3 : 0) + place
       if (rank < (best?.rank ?? Infinity)) best = {rank, label}
     }
     if (best) found.push({row, ...best})
