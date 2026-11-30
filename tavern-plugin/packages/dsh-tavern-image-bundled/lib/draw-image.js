@@ -34,10 +34,11 @@ export function readDrawImage(raw, paragraphs, definitions, { agentLayout = fals
   const people = cast.map((c, i) => {
     fields(c, member, '第 ' + (i + 1) + ' 人')
     if (!c.who?.trim() || !c.action?.trim()) throw Error('每个人都需要 who 和 action')
-    const extra = stranger(c.who)
-    const matches = extra ? [] : available.filter(p => names(p).includes(label(c.who)))
-    if (!extra && matches.length !== 1) throw Error('人物「' + c.who + '」无法唯一匹配。可用：' + available.map(p => p.name).join('、') + '；库外人物写「路人：外貌」。')
-    const id = matches[0]?.id || c.who.trim()
+    const matches = available.filter(p => names(p).includes(label(c.who)))
+    if (matches.length > 1) throw Error('人物「' + c.who + '」对应多条人物记录，请用当前卡中唯一的名字或别名。')
+    const extra = matches.length ? undefined : c.appearance || stranger(c.who)
+    if (!matches.length && !extra) throw Error('人物「' + c.who + '」未在当前卡登记。保留 who 和 target，为库外人物填写正文已给出的可见外貌 appearance；也可写「路人：外貌」。')
+    const id = matches[0]?.id || label(c.who)
     if (used.has(id)) throw Error('同一个人只能在这张图里出现一次：' + c.who)
     used.add(id)
     return { ...c, who: c.who.trim(), personId: matches[0]?.id, extra }

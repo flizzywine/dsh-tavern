@@ -596,17 +596,18 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-settings .dti-style-grid { --dti-masonry-min: 140px; }
 .dti-settings .dti-style-tile { position: relative; min-width: 0; background: var(--dti-surface-raised); box-shadow: 0 0 0 .5px var(--dti-border); }
 .dti-settings .dti-style-tile[data-active] { box-shadow: 0 0 0 1px var(--dti-accent); }
-.dti-settings button.dti-style-cover { display: block; position: relative; width: 100%; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); cursor: pointer; }
-.dti-settings button.dti-style-cover:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
+.dti-settings button.dti-style-card-button { display: block; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; color: var(--dti-ink); font: inherit; text-align: start; cursor: pointer; }
+.dti-settings button.dti-style-card-button:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
+.dti-settings .dti-style-cover { display: block; position: relative; overflow: hidden; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); }
 .dti-settings .dti-style-cover > img:not([hidden]) { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; }
 .dti-settings .dti-style-cover:has(img:not([hidden])) > .dti-style-placeholder { display: none; }
 .dti-settings .dti-style-placeholder { display: grid; place-items: center; aspect-ratio: 4 / 3; min-height: 62px; }
 .dti-settings .dti-style-placeholder svg { width: 24px; height: 24px; }
 .dti-settings .dti-style-image-count { position: absolute; inset: auto 6px 6px auto; padding: 2px 6px; border-radius: 5px; background: var(--dti-surface-raised); color: var(--dti-ink); font-size: 11px; }
-.dti-settings .dti-style-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; padding: 1px 8px; }
+.dti-settings .dti-style-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; min-height: 34px; padding: 3px 8px; }
+.dti-settings .dti-style-caption > .dti-style-title { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .dti-settings button.dti-style-title { min-width: 0; min-height: 32px; padding: 3px 2px; border: 0; background: transparent; color: var(--dti-ink); font: inherit; font-weight: 600; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-.dti-settings button.dti-style-title:is(:hover, [aria-expanded=true]) { color: var(--dti-accent); }
-.dti-settings .dti-style-grid .dti-style-quick { display: flex; justify-content: end; gap: 4px; padding: 2px 5px; }
+.dti-settings button.dti-style-title:hover, .dti-settings .dti-style-card-button:is(:hover, [aria-expanded=true]) .dti-style-title { color: var(--dti-accent); }
 .dti-settings .dti-style-library button.dti-gallery-action { display: inline-grid; place-items: center; width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dti-muted); cursor: pointer; }
 .dti-settings .dti-style-library button.dti-gallery-action svg { width: 16px; height: 16px; }
 .dti-settings .dti-style-library button.dti-gallery-action:hover:not(:disabled) { background: var(--dti-subtle); color: var(--dti-ink); }
@@ -632,7 +633,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
   .dti-settings .dti-style-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (hover: none), (pointer: coarse) {
-  .dti-settings .dti-style-grid > div > article > footer.dti-style-quick { position: static; opacity: 1; visibility: visible; pointer-events: auto; border: 0; }
   .dti-settings .dti-style-library :is(button.dti-style-title, button.dti-gallery-action, .dti-style-disclosure > summary) { min-height: 44px; }
   .dti-settings .dti-style-library button.dti-gallery-action { width: 44px; }
 }
@@ -701,15 +701,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-roster-browser { padding-top: 2px; }
 .dti-roster-tile { position: relative; min-width: 0; border-radius: 10px; background: var(--dti-subtle); }
 .dti-roster-tile-preview { position: relative; display: block; width: 100%; min-width: 0; padding: 0; border: 1px solid var(--dti-border); border-radius: inherit; background: transparent; color: var(--dti-ink); cursor: pointer; }
-.dti-roster-tile-preview:focus-visible, .dti-roster-edit:focus-visible, .dti-roster-portrait:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
-.dti-roster-image { display: grid; place-items: center; width: 100%; min-height: 64px; overflow: hidden; border-radius: inherit; }
+.dti-roster-tile-preview:focus-visible, .dti-roster-portrait:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
+.dti-roster-image { display: grid; place-items: center; width: 100%; min-height: 64px; overflow: hidden; border-radius: 9px 9px 0 0; }
 .dti-roster-image img { display: block; width: 100%; height: auto; max-height: 55vh; object-fit: contain; }
 .dti-roster-image img[hidden], .dti-roster-image:has(img:not([hidden])) .dti-roster-initials { display: none; }
 .dti-roster-initials { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 8px; color: var(--dti-muted); font-size: 14px; font-weight: 550; white-space: nowrap; }
-.dti-roster-tile-footer { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 36px; padding: 3px 4px 3px 8px; font-size: 12px; }
-.dti-roster-tile-footer > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dti-roster-edit { display: grid; place-items: center; width: 30px; height: 30px; min-width: 0; border: 0; border-radius: 6px; background: var(--dti-accent-soft); color: var(--dti-accent); cursor: pointer; padding: 0; }
-.dti-roster-edit svg { width: 15px; height: 15px; }
+.dti-roster-tile-caption { display: block; overflow: hidden; padding: 7px 8px; font-size: 12px; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 .dti-roster-disabled { position: absolute; top: 5px; }
 .dti-roster-disabled { inset-inline-end: 5px; }
 .dti-outfit-assign { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; font-size: 12px; }

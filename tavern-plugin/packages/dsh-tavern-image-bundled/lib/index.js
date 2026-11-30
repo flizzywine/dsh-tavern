@@ -3402,7 +3402,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           return
         }
         const key = JSON.stringify([plan.call.after, plan.call.scene.trim(), plan.call.shot, plan.people.map(c =>
-          [c.personId || c.who, c.action.trim(), c.target, c.outfit, c.back_view, c.position])])
+          [c.personId || c.who, c.extra, c.action.trim(), c.target, c.outfit, c.back_view, c.position, c.visibility])])
         if (validDrawings.has(key)) return
         validDrawings.add(key)
         consume(plan)
@@ -3468,26 +3468,27 @@ function createRuntime(ctx, overrides, logger, deps) {
       if (toolPlanning && sessionId && deps.tavern?.getPlayerName) {
         try { playerName = await deps.tavern.getPlayerName({ gameId: sessionId }) } catch { /* Workbench sessions may have no player. */ }
       }
+      const toolRoster = toolPlanning ? scoped.characters.filter(p => p.enabled !== false) : []
       const system = toolPlanning ? [
         '你为本轮正文选择插图。用 draw_image，一图一次，最多 ' + want + ' 张。' + (smartRequested ? '没有值得画的场面时只写一句原因。' : '请按要求调用工具配图。'),
-        '按正文段首的编号定位。严格使用人物名字；穿着沿用当前记录。一次性要求只影响本轮构图。',
+        '按正文段首的编号定位。已登记人物使用唯一姓名或别名，穿着沿用当前记录。库外人物保留正文姓名或称呼，并填写当时可见的外貌 appearance。一次性要求只影响本轮构图。',
         agentLayout && agentImageLayoutGuidance + ' 把排版放进 draw_image 的 imageLayout。',
         agentLayoutFormat,
         agentLayoutNotes && '用户排版偏好：' + JSON.stringify(agentLayoutNotes),
         drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese),
-        '可用人物：\n' + scoped.characters.filter(p => p.enabled !== false).map(p => {
+        '可用人物：\n' + (toolRoster.map(p => {
           const outfits = characterOutfits(p, scoped).filter(o => o.enabled !== false)
           const aliases = structuredAliases(p)
           const isPlayer = playerName && [p.name, ...aliases].some(name => norm(name) === norm(playerName))
           return [p.name, aliases.length && '  别名：' + aliases.join('、'), isPlayer && '  玩家角色：正文里的「你」就是此人',
             p.traits?.face && '  辨认特征：' + String(p.traits.face).slice(0, 160), '  当前穿着：' + (p.current?.outfit || outfits.find(o => o.default)?.name || outfits[0]?.name || '未登记'),
             '  可选服装：' + outfits.map(o => o.name).join('、'), characterUpdates && '  stable_id: ' + p.id + '  traits: ' + JSON.stringify(p.traits || {})].filter(Boolean).join('\n')
-        }).join('\n'),
+        }).join('\n') || '当前卡没有已登记人物。正文人物可作为库外人物填写。'),
         characterUpdates && '先输出 <character_updates>{"updates":[]}</character_updates>。仅记录正文明确的永久外貌变化或当前穿着。永久变化用 {id,name,permanent:true,fields:{字段:完整新描述},reason}，穿着变化用 {id,name,current:{outfit:已知穿着},reason}。没有变化时保留空数组。',
         usesWorldbook(cfg) ? plannerContext.staticRules : guidance,
         plannerContext.dynamicRules, cfg.plannerExtra, entryGuidance, referenceGuidance,
         plannerMaterials.selected.length && '仅本张采用以下主体、服装、视角和状态：' + JSON.stringify(plannerMaterials.selected.map(({ characterName, outfitName, angle, state }) => ({ characterName, outfitName, angle, state }))),
-        '以上材料用于确定画风、主体和镜头。分镜统一调用 draw_image，按段号定位，分别填写每个人的动作、视角和对象。插件会处理旧规则中的 XML 输出格式和人物宏。'
+        '以上材料的画面规则继续适用。交付格式统一使用 draw_image：旧规则或工作台给出的 <images>、<image>、<regex> 和人物宏是旧协议示例，请将其中的场景、人物、镜头和挂载要求填入工具字段。'
       ].filter(Boolean).join('\n\n') : buildPlannerSystem({
         rules: usesWorldbook(cfg) ? plannerContext.staticRules || BASIC_IMAGE_WORLDBOOK : activePromptBlocks(template?.structure).some(block => block.kind === 'output') ? '' : BASIC_IMAGE_WORLDBOOK,
         dynamicRules: usesWorldbook(cfg) ? plannerContext.dynamicRules : '',
@@ -3520,7 +3521,8 @@ function createRuntime(ctx, overrides, logger, deps) {
           onDrawImage: toolPlanning ? input => acceptDrawing(input, plan => drawings.push(plan)) : undefined, sessionId: sessionId || 'dsh-image-workbench',
           temperature: plannerTemperatureOf(cfg.plannerTemperature), signal })
         if (result.failure) throw new Error(result.failure)
-        const plans = toolCalls ? await Promise.all(drawings.slice(0, want).map(plan => compileDrawing(plan, scoped))) : parseImagePlan(result.text).slice(0, want).map(({ title, mount, prompts, negative, characters, size, subjects, subjectsError }) =>
+        const textPlans = drawings.length ? [] : readImagePlans(result.text).filter(image => !toolPlanning || (!image.subjectsError && mountInBody(image.mount)))
+        const plans = drawings.length ? await Promise.all(drawings.slice(0, want).map(plan => compileDrawing(plan, scoped))) : textPlans.slice(0, want).map(({ title, mount, prompts, negative, characters, size, subjects, subjectsError }) =>
           ({ title, mount, prompts, ...(negative ? { negative } : {}), characters, size, subjects, subjectsError }))
         if (!plans.length) throw new Error(toolErrors[0] || '模型没有返回可用的规划结果')
         const output = { plans, entryMatches, sceneTerms, entryTrace, cached: false,
@@ -3807,9 +3809,13 @@ function createRuntime(ctx, overrides, logger, deps) {
       waitingForHistory.splice(0).forEach(submitDrawing)
       heldBack.push(...toolErrors)
       const skipReason = plannerOutput.replace(/<character_updates>[\s\S]*?<\/character_updates>/gi, '').trim()
-      let skipped = Boolean(toolPlanning && smartRequested && !toolCalls && !seen.size && skipReason)
+      // A tool-capable model can still follow the output example in an older worldbook.
+      // Wait for the complete turn before accepting XML so it cannot duplicate a tool submission.
+      const hasLegacyImage = /<image\b/i.test(plannerOutput)
+      const canUseLegacyImages = toolPlanning && !validDrawings.size && !seen.size && !failure && !result.failure && parsed.decision !== 'skip'
+      const plannedImages = !toolPlanning || canUseLegacyImages ? readImagePlans(plannerOutput) : []
+      let skipped = Boolean(toolPlanning && smartRequested && !toolCalls && !seen.size && !failure && !result.failure && !hasLegacyImage && skipReason)
       if (smart && !['draw', 'skip'].includes(parsed.decision)) failure ||= new Error('规划结果缺少明确的 draw/skip 决定')
-      const plannedImages = readImagePlans(plannerOutput)
       if (smart) {
         const output = String(plannerOutput ?? '')
         const decisions = [...output.matchAll(/<decision\b[^>]*>[\s\S]*?<\/decision>/gi)]
@@ -3841,6 +3847,13 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (parsed.decision === 'skip' && !failure && !result.failure && !plannedImages.length) skipped = true
         if (parsed.decision === 'draw' && decisionFrozen && !streamConflict) submitImages(plannedImages)
       } else if (imageGeneration && !toolPlanning) submitImages(plannedImages)
+      else if (canUseLegacyImages && plannedImages.length) {
+        task.log.adoptedPlannerFormat = 'xml'
+        submitImages(plannedImages.filter(image => {
+          if (image.subjectsError) heldBack.push(image.subjectsError)
+          return !image.subjectsError
+        }))
+      }
       await submitChain
       Object.assign(task.log, { skipped, warnings: [...heldBack, ...wordingWarnings].slice(0, 12) })
       signal?.removeEventListener('abort', abort)
@@ -3852,7 +3865,8 @@ function createRuntime(ctx, overrides, logger, deps) {
         throw error
       }
       if (imageGeneration && !skipped && !plans.length && missingMounts.size) failure ||= new Error('规划给的挂载句在正文里都找不到（例如「' + [...missingMounts][0] + '」），没有画图；可以重新配图')
-      if (imageGeneration && !skipped && !plans.length) failure ||= new Error(heldBack[0] || (toolPlanning ? '规划模型没有调用 draw_image。请检查规划模型是否支持工具调用。' : '模型没有返回可用的 <image> 块'))
+      if (imageGeneration && !skipped && !plans.length) failure ||= new Error(heldBack[0] || (toolPlanning && !hasLegacyImage
+        ? '规划模型没有调用 draw_image。请检查规划模型是否支持工具调用。' : '模型没有返回可用的 <image> 块'))
       if (smart && parsed.decision === 'draw' && !plans.length) failure ||= new Error('选择配图后没有返回可用的 <image> 块')
       finishTask(task, failure)
       if (traceId) {

@@ -1,7 +1,7 @@
 // DSH native tool shape, shared by the planner and local evaluation.
 export const drawImageTool = {
   "name": "draw_image",
-  "description": "为正文画一张插图。每张图调用一次；不需要配图就不调用。\n只写画面内容：哪一段之后、场景、谁在画面里做什么。画风、提示词写法、人物长相和常穿衣服由插件按人物库和当前生图渠道补全，不要写进来。\n正文每段开头的 [n] 是段号，after 只写这个数字。\n例1（单人）：{\"after\":3,\"scene\":\"午后的教室，窗外樱花\",\"characters\":[{\"who\":\"阿青\",\"action\":\"趴在课桌上睡着，嘴角带笑\"}]}\n例2（两人互动）：{\"after\":9,\"scene\":\"雨夜的车站月台，路灯昏黄\",\"shot\":\"full-body\",\"characters\":[{\"who\":\"阿青\",\"action\":\"把伞塞到对方手里，别过脸\",\"target\":\"小雨\",\"position\":\"left\"},{\"who\":\"小雨\",\"action\":\"愣住，接过伞，全身湿透\",\"position\":\"right\"}]}\n例3（背影）：{\"after\":5,\"scene\":\"黄昏的海边堤坝\",\"characters\":[{\"who\":\"小雨\",\"action\":\"独自沿着堤坝走远\",\"back_view\":true}]}\n例4（无人风景）：{\"after\":2,\"scene\":\"大雪覆盖的山间小站，一盏孤灯\",\"shot\":\"wide\"}",
+  "description": "为正文画一张插图。每张图调用一次；不需要配图就不调用。\n写哪一段之后、场景、人物与动作。画风和库内人物的外貌、常穿衣服由插件补全。库外人物保留姓名，在 appearance 写正文里这一刻可见的辨认特征。\n正文每段开头的 [n] 是段号，after 只写这个数字。\n例1（单人）：{\"after\":3,\"scene\":\"午后的教室，窗外樱花\",\"characters\":[{\"who\":\"阿青\",\"action\":\"趴在课桌上睡着，嘴角带笑\"}]}\n例2（两人互动）：{\"after\":9,\"scene\":\"雨夜的车站月台，路灯昏黄\",\"shot\":\"full-body\",\"characters\":[{\"who\":\"阿青\",\"action\":\"把伞塞到对方手里，别过脸\",\"target\":\"小雨\",\"position\":\"left\"},{\"who\":\"小雨\",\"action\":\"愣住，接过伞，全身湿透\",\"position\":\"right\"}]}\n例3（背影）：{\"after\":5,\"scene\":\"黄昏的海边堤坝\",\"characters\":[{\"who\":\"小雨\",\"action\":\"独自沿着堤坝走远\",\"back_view\":true}]}\n例4（无人风景）：{\"after\":2,\"scene\":\"大雪覆盖的山间小站，一盏孤灯\",\"shot\":\"wide\"}",
   "parameters": {
     "type": "object",
     "additionalProperties": false,
@@ -43,7 +43,11 @@ export const drawImageTool = {
           "properties": {
             "who": {
               "type": "string",
-              "description": "照「可用人物」里的名字写，只写名字。不在人物库里的人写「路人：一句外貌」。"
+              "description": "已登记的用「可用人物」中的唯一姓名或别名。未登记的用正文中的姓名或角色称呼，同时填写 appearance。"
+            },
+            "appearance": {
+              "type": "string",
+              "description": "仅库外人物填写。一句正文可见的辨认特征。正文没有具体长相时，用可见的身份、衣着或轮廓；勿补写没有依据的五官。"
             },
             "action": {
               "type": "string",

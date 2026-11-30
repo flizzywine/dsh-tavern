@@ -123,15 +123,11 @@
       )
     }
 
-    function PresetSampleDetails({ samples, label, onChange, reveal }) {
-      const [open, setOpen] = React.useState(Boolean(reveal))
-      const details = React.useRef(null)
-      React.useEffect(() => {
-        if (reveal) details.current.open = true
-      }, [reveal])
+    function PresetSampleDetails({ samples, label, onChange }) {
+      const [open, setOpen] = React.useState(false)
       const count = presetSamples(samples).length
       return h('details', {
-        ref: details, className: 'dti-style-disclosure', open: open || undefined,
+        className: 'dti-style-disclosure', open: open || undefined,
         onToggle: event => setOpen(event.currentTarget.open === true),
       },
         h('summary', null, '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）'), settingChevron()),
@@ -149,7 +145,7 @@
     }
 
     function ImageStylePanel({ config, save }) {
-        const [editing, setEditing] = React.useState(null)
+        const [editing, editPreset] = React.useState(null)
         const [sorting, setSorting] = React.useState(false)
         const [importNote, setImportNote] = React.useState('')
         const [importing, setImporting] = React.useState(false)
@@ -161,11 +157,10 @@
         const active = String(config.activePreset ?? '')
         const activeName = (presets.find(p => String(p.id) === active) || {}).name
         const presetKey = (item, index) => String(item.id || index)
-        const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing?.id)
-        const editPreset = (id, samples = false) => setEditing({ id, samples })
+        const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing)
         React.useLayoutEffect(() => {
           if (!editing || !editor.current) return
-          const target = editor.current.querySelector(editing.samples ? '.dti-style-samples summary' : 'h3')
+          const target = editor.current.querySelector('h3')
           target?.focus({ preventScroll: true })
           target?.scrollIntoView({ block: 'nearest' })
         }, [editing])
@@ -288,21 +283,18 @@
           const expanded = editingIndex === i
           return h('article', { key: presetId, 'data-preset-card': presetId, 'data-active': chosen || undefined, className: 'dti-style-tile' },
             h('button', {
-              type: 'button', className: 'dti-gallery-preview dti-style-cover',
+              type: 'button', className: 'dti-gallery-preview dti-style-card-button',
               'aria-label': '打开画风编辑 ' + name, 'aria-expanded': expanded,
               onClick: () => editPreset(presetId),
             },
-              h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
-              cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: '',
-                loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
-              samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
-            h('div', { className: 'dti-style-caption' },
-              h('button', { type: 'button', className: 'dti-style-title', 'aria-label': '编辑 ' + name,
-                'aria-expanded': expanded, onClick: () => editPreset(presetId) }, name),
-              chosen ? h('span', { className: 'dti-pill' }, '使用中') : null),
-            h('footer', { className: 'dti-style-quick' },
-              galleryButton('添加示例图 · ' + name, { onClick: () => editPreset(presetId, true) }, GALLERY_ICONS.imageEdit),
-              galleryButton('使用 ' + name, { 'aria-pressed': chosen, disabled: chosen, onClick: () => save({ activePreset: String(p.id) }) }, GALLERY_ICONS.select)))
+              h('span', { className: 'dti-style-cover' },
+                h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
+                cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: '',
+                  loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
+                samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
+              h('span', { className: 'dti-style-caption' },
+                h('span', { className: 'dti-style-title' }, name),
+                chosen ? h('span', { className: 'dti-pill' }, '使用中') : null)))
         }
 
         function renderEditor(p, i) {
@@ -317,8 +309,8 @@
                 galleryButton('删除 ' + name, { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
                 galleryButton('收起 ' + name, { onClick: event => {
                   const panel = event.currentTarget.closest('.dti-style-library')
-                  setEditing(null)
-                  const title = [...panel.querySelectorAll('[data-preset-card]')].find(card => card.dataset.presetCard === presetId)?.querySelector('.dti-style-title')
+                  editPreset(null)
+                  const title = [...panel.querySelectorAll('[data-preset-card]')].find(card => card.dataset.presetCard === presetId)?.querySelector('.dti-style-card-button')
                   const fallback = panel.querySelector('[data-style-manage]') || panel.querySelector('.dti-primary')
                   const target = title || fallback
                   target?.focus()
@@ -344,7 +336,7 @@
               }))),
             h('div', { className: 'dti-style-samples' },
               h(PresetSampleDetails, {
-                samples: p.samples, label: name, reveal: editing.samples && editing,
+                samples: p.samples, label: name,
                 onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
               })),
             h('details', { className: 'dti-style-disclosure' },

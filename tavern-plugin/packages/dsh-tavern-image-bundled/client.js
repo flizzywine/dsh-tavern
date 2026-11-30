@@ -4008,17 +4008,18 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-settings .dti-style-grid { --dti-masonry-min: 140px; }
 .dti-settings .dti-style-tile { position: relative; min-width: 0; background: var(--dti-surface-raised); box-shadow: 0 0 0 .5px var(--dti-border); }
 .dti-settings .dti-style-tile[data-active] { box-shadow: 0 0 0 1px var(--dti-accent); }
-.dti-settings button.dti-style-cover { display: block; position: relative; width: 100%; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); cursor: pointer; }
-.dti-settings button.dti-style-cover:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
+.dti-settings button.dti-style-card-button { display: block; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; color: var(--dti-ink); font: inherit; text-align: start; cursor: pointer; }
+.dti-settings button.dti-style-card-button:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
+.dti-settings .dti-style-cover { display: block; position: relative; overflow: hidden; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); }
 .dti-settings .dti-style-cover > img:not([hidden]) { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; }
 .dti-settings .dti-style-cover:has(img:not([hidden])) > .dti-style-placeholder { display: none; }
 .dti-settings .dti-style-placeholder { display: grid; place-items: center; aspect-ratio: 4 / 3; min-height: 62px; }
 .dti-settings .dti-style-placeholder svg { width: 24px; height: 24px; }
 .dti-settings .dti-style-image-count { position: absolute; inset: auto 6px 6px auto; padding: 2px 6px; border-radius: 5px; background: var(--dti-surface-raised); color: var(--dti-ink); font-size: 11px; }
-.dti-settings .dti-style-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; padding: 1px 8px; }
+.dti-settings .dti-style-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; min-height: 34px; padding: 3px 8px; }
+.dti-settings .dti-style-caption > .dti-style-title { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .dti-settings button.dti-style-title { min-width: 0; min-height: 32px; padding: 3px 2px; border: 0; background: transparent; color: var(--dti-ink); font: inherit; font-weight: 600; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-.dti-settings button.dti-style-title:is(:hover, [aria-expanded=true]) { color: var(--dti-accent); }
-.dti-settings .dti-style-grid .dti-style-quick { display: flex; justify-content: end; gap: 4px; padding: 2px 5px; }
+.dti-settings button.dti-style-title:hover, .dti-settings .dti-style-card-button:is(:hover, [aria-expanded=true]) .dti-style-title { color: var(--dti-accent); }
 .dti-settings .dti-style-library button.dti-gallery-action { display: inline-grid; place-items: center; width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dti-muted); cursor: pointer; }
 .dti-settings .dti-style-library button.dti-gallery-action svg { width: 16px; height: 16px; }
 .dti-settings .dti-style-library button.dti-gallery-action:hover:not(:disabled) { background: var(--dti-subtle); color: var(--dti-ink); }
@@ -4044,7 +4045,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
   .dti-settings .dti-style-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (hover: none), (pointer: coarse) {
-  .dti-settings .dti-style-grid > div > article > footer.dti-style-quick { position: static; opacity: 1; visibility: visible; pointer-events: auto; border: 0; }
   .dti-settings .dti-style-library :is(button.dti-style-title, button.dti-gallery-action, .dti-style-disclosure > summary) { min-height: 44px; }
   .dti-settings .dti-style-library button.dti-gallery-action { width: 44px; }
 }
@@ -4113,15 +4113,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-roster-browser { padding-top: 2px; }
 .dti-roster-tile { position: relative; min-width: 0; border-radius: 10px; background: var(--dti-subtle); }
 .dti-roster-tile-preview { position: relative; display: block; width: 100%; min-width: 0; padding: 0; border: 1px solid var(--dti-border); border-radius: inherit; background: transparent; color: var(--dti-ink); cursor: pointer; }
-.dti-roster-tile-preview:focus-visible, .dti-roster-edit:focus-visible, .dti-roster-portrait:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
-.dti-roster-image { display: grid; place-items: center; width: 100%; min-height: 64px; overflow: hidden; border-radius: inherit; }
+.dti-roster-tile-preview:focus-visible, .dti-roster-portrait:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
+.dti-roster-image { display: grid; place-items: center; width: 100%; min-height: 64px; overflow: hidden; border-radius: 9px 9px 0 0; }
 .dti-roster-image img { display: block; width: 100%; height: auto; max-height: 55vh; object-fit: contain; }
 .dti-roster-image img[hidden], .dti-roster-image:has(img:not([hidden])) .dti-roster-initials { display: none; }
 .dti-roster-initials { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 8px; color: var(--dti-muted); font-size: 14px; font-weight: 550; white-space: nowrap; }
-.dti-roster-tile-footer { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 36px; padding: 3px 4px 3px 8px; font-size: 12px; }
-.dti-roster-tile-footer > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dti-roster-edit { display: grid; place-items: center; width: 30px; height: 30px; min-width: 0; border: 0; border-radius: 6px; background: var(--dti-accent-soft); color: var(--dti-accent); cursor: pointer; padding: 0; }
-.dti-roster-edit svg { width: 15px; height: 15px; }
+.dti-roster-tile-caption { display: block; overflow: hidden; padding: 7px 8px; font-size: 12px; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 .dti-roster-disabled { position: absolute; top: 5px; }
 .dti-roster-disabled { inset-inline-end: 5px; }
 .dti-outfit-assign { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; font-size: 12px; }
@@ -6618,15 +6615,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       )
     }
 
-    function PresetSampleDetails({ samples, label, onChange, reveal }) {
-      const [open, setOpen] = React.useState(Boolean(reveal))
-      const details = React.useRef(null)
-      React.useEffect(() => {
-        if (reveal) details.current.open = true
-      }, [reveal])
+    function PresetSampleDetails({ samples, label, onChange }) {
+      const [open, setOpen] = React.useState(false)
       const count = presetSamples(samples).length
       return h('details', {
-        ref: details, className: 'dti-style-disclosure', open: open || undefined,
+        className: 'dti-style-disclosure', open: open || undefined,
         onToggle: event => setOpen(event.currentTarget.open === true),
       },
         h('summary', null, '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）'), settingChevron()),
@@ -6644,7 +6637,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
     }
 
     function ImageStylePanel({ config, save }) {
-        const [editing, setEditing] = React.useState(null)
+        const [editing, editPreset] = React.useState(null)
         const [sorting, setSorting] = React.useState(false)
         const [importNote, setImportNote] = React.useState('')
         const [importing, setImporting] = React.useState(false)
@@ -6656,11 +6649,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const active = String(config.activePreset ?? '')
         const activeName = (presets.find(p => String(p.id) === active) || {}).name
         const presetKey = (item, index) => String(item.id || index)
-        const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing?.id)
-        const editPreset = (id, samples = false) => setEditing({ id, samples })
+        const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing)
         React.useLayoutEffect(() => {
           if (!editing || !editor.current) return
-          const target = editor.current.querySelector(editing.samples ? '.dti-style-samples summary' : 'h3')
+          const target = editor.current.querySelector('h3')
           target?.focus({ preventScroll: true })
           target?.scrollIntoView({ block: 'nearest' })
         }, [editing])
@@ -6783,21 +6775,18 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const expanded = editingIndex === i
           return h('article', { key: presetId, 'data-preset-card': presetId, 'data-active': chosen || undefined, className: 'dti-style-tile' },
             h('button', {
-              type: 'button', className: 'dti-gallery-preview dti-style-cover',
+              type: 'button', className: 'dti-gallery-preview dti-style-card-button',
               'aria-label': '打开画风编辑 ' + name, 'aria-expanded': expanded,
               onClick: () => editPreset(presetId),
             },
-              h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
-              cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: '',
-                loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
-              samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
-            h('div', { className: 'dti-style-caption' },
-              h('button', { type: 'button', className: 'dti-style-title', 'aria-label': '编辑 ' + name,
-                'aria-expanded': expanded, onClick: () => editPreset(presetId) }, name),
-              chosen ? h('span', { className: 'dti-pill' }, '使用中') : null),
-            h('footer', { className: 'dti-style-quick' },
-              galleryButton('添加示例图 · ' + name, { onClick: () => editPreset(presetId, true) }, GALLERY_ICONS.imageEdit),
-              galleryButton('使用 ' + name, { 'aria-pressed': chosen, disabled: chosen, onClick: () => save({ activePreset: String(p.id) }) }, GALLERY_ICONS.select)))
+              h('span', { className: 'dti-style-cover' },
+                h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
+                cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: '',
+                  loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
+                samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
+              h('span', { className: 'dti-style-caption' },
+                h('span', { className: 'dti-style-title' }, name),
+                chosen ? h('span', { className: 'dti-pill' }, '使用中') : null)))
         }
 
         function renderEditor(p, i) {
@@ -6812,8 +6801,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 galleryButton('删除 ' + name, { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
                 galleryButton('收起 ' + name, { onClick: event => {
                   const panel = event.currentTarget.closest('.dti-style-library')
-                  setEditing(null)
-                  const title = [...panel.querySelectorAll('[data-preset-card]')].find(card => card.dataset.presetCard === presetId)?.querySelector('.dti-style-title')
+                  editPreset(null)
+                  const title = [...panel.querySelectorAll('[data-preset-card]')].find(card => card.dataset.presetCard === presetId)?.querySelector('.dti-style-card-button')
                   const fallback = panel.querySelector('[data-style-manage]') || panel.querySelector('.dti-primary')
                   const target = title || fallback
                   target?.focus()
@@ -6839,7 +6828,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               }))),
             h('div', { className: 'dti-style-samples' },
               h(PresetSampleDetails, {
-                samples: p.samples, label: name, reveal: editing.samples && editing,
+                samples: p.samples, label: name,
                 onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
               })),
             h('details', { className: 'dti-style-disclosure' },
@@ -8862,11 +8851,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 portrait ? h('img', { key: portrait.url, src: portrait.url, alt: '', loading: 'lazy',
                   decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
                 h('span', { className: 'dti-roster-initials', 'aria-hidden': true }, name)),
-              person.enabled === false ? h('small', { className: 'dti-roster-disabled dti-status-chip', 'data-tone': 'warning' }, '停用') : null),
-            h('footer', { className: 'dti-roster-tile-footer' }, h('span', { title: name }, name),
-              h('button', { type: 'button', className: 'dti-roster-edit', title: '编辑角色', 'aria-label': '编辑角色 ' + name,
-                disabled: designPanelBusy, onClick: event => edit(event.currentTarget.closest('article').querySelector('img')) },
-                galleryIcon('edit-person', 'm13.5 6.5 4 4M5 19l4.5-1 9-9a2.8 2.8 0 0 0-4-4l-9 9L5 19z'))))
+              person.enabled === false ? h('small', { className: 'dti-roster-disabled dti-status-chip', 'data-tone': 'warning' }, '停用') : null,
+              h('span', { className: 'dti-roster-tile-caption', title: name }, name)))
           }
 
           return h(ProgressiveMasonry, {

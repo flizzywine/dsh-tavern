@@ -1606,11 +1606,8 @@
                 portrait ? h('img', { key: portrait.url, src: portrait.url, alt: '', loading: 'lazy',
                   decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
                 h('span', { className: 'dti-roster-initials', 'aria-hidden': true }, name)),
-              person.enabled === false ? h('small', { className: 'dti-roster-disabled dti-status-chip', 'data-tone': 'warning' }, '停用') : null),
-            h('footer', { className: 'dti-roster-tile-footer' }, h('span', { title: name }, name),
-              h('button', { type: 'button', className: 'dti-roster-edit', title: '编辑角色', 'aria-label': '编辑角色 ' + name,
-                disabled: designPanelBusy, onClick: event => edit(event.currentTarget.closest('article').querySelector('img')) },
-                galleryIcon('edit-person', 'm13.5 6.5 4 4M5 19l4.5-1 9-9a2.8 2.8 0 0 0-4-4l-9 9L5 19z'))))
+              person.enabled === false ? h('small', { className: 'dti-roster-disabled dti-status-chip', 'data-tone': 'warning' }, '停用') : null,
+              h('span', { className: 'dti-roster-tile-caption', title: name }, name)))
           }
 
           return h(ProgressiveMasonry, {
