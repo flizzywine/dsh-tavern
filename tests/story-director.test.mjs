@@ -107,6 +107,7 @@ test('每轮复盘沿用或更新 Guide，工具可以清除引导', async () =>
   })
   await f.settle(2)
   assert.match(await f.guide(), /同伴之间的信任/)
+  assert.equal((await f.call('state')).reviews.at(-1).reply, '沿用当前 Guide。')
   f.model(request => { writeGuide(request, '让同伴交换信件线索。'); return '' })
   await f.settle(3)
   assert.match(await f.guide(), /交换信件线索/)

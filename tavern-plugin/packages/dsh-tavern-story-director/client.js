@@ -60,6 +60,15 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    function RequestDetails({ request, instruction }) {
+      if (!request?.prompt && !instruction) return null
+      return h('details', { className: 'tavern-director-request' }, h('summary', null, '本次输入'),
+        request?.system && h('pre', null, request.system),
+        request?.systemTruncated && h('p', null, '侧栏显示了系统前缀的前 6,000 字符。完整前缀可查看子代理轨迹。'),
+        h('pre', null, request?.prompt || instruction),
+        request?.truncated && h('p', null, '侧栏显示了本次输入的前 9,000 字符。'))
+    }
+
     function Process({ item, request, trace }) {
       if (!(item.reasoning || item.error || item.toolStatus || item.applied || item.traceSessionId || item.model?.model || request)) return null
       const guideUpdated = item.applied ? (item.appliedGuide === '' ? '已清除 Guide' : '已更新 Guide') : ''
@@ -71,11 +80,7 @@ window.__ModuleLoader__.load({
           item.error && h('p', { role: 'alert' }, item.error),
           item.model?.model && h('p', null, [item.model.provider, item.model.model].filter(Boolean).join(' · ')),
           item.applied && item.appliedGuide !== undefined && h('pre', null, item.appliedGuide || 'Guide 已清空。'),
-          request?.prompt && h('details', null, h('summary', null, '本次输入'),
-            request.system && h('pre', null, request.system),
-            request.systemTruncated && h('p', null, '侧栏显示了系统前缀的前 6,000 字符。完整前缀可查看子代理轨迹。'),
-            h('pre', null, request.prompt),
-            request.truncated && h('p', null, '侧栏显示了本次输入的前 9,000 字符。')),
+          h(RequestDetails, { request }),
           item.traceSessionId && h('button', {
             type: 'button', className: 'tavern-director-guide-button', onClick: () => trace(item.traceSessionId)
           }, '查看子代理轨迹')))
@@ -310,8 +315,7 @@ window.__ModuleLoader__.load({
         : waiting && !live?.text ? '导演正在回复…'
         : !state && !error ? '正在读取导演对话…'
         : state && !state.model ? '请先选择侧边导演的模型。' : ''
-      const showProcess = item => h(Process, { item, trace,
-        request: state?.lastRequest?.id === item.id ? state.lastRequest : undefined })
+      const requestFor = item => state?.lastRequest?.id === item.id ? state.lastRequest : undefined
       const sendButton = h('button', {
         type: 'submit', className: 'tavern-director-action', disabled: busy || !question.trim(), 'aria-label': '发送', title: '发送'
       }, IconSendOutlineRegular ? h(IconSendOutlineRegular, { size: 16 }) : '发送')
@@ -321,15 +325,16 @@ window.__ModuleLoader__.load({
           onScroll: ({ currentTarget }) => {
             pinned.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 32
           }
-        }, completed.map(({ item, review }) => review
-          ? h('details', { key: item.id, className: 'tavern-director-review' },
-            h('summary', null, `第 ${item.turn} 轮复盘${item.error ? '失败' : item.beforeRewrite ? '（改写前）' : ''}`),
-            showProcess(item), h(Prose, { text: item.reply, streaming: item.live }))
-          : h(React.Fragment, { key: item.id },
-          item.question && h('article', { className: 'tavern-director-message', 'data-role': 'user' },
-            h('header', null, '你'), h(Prose, { text: item.question })),
-          (item.reply || item.live) && h('article', { className: 'tavern-director-message', 'data-role': 'assistant' },
-            h('header', null, '侧边导演'), showProcess(item), h(Prose, { text: item.reply, streaming: item.live }))))),
+        }, completed.map(({ item, review }) => h(React.Fragment, { key: item.id },
+          review ? h('article', { className: 'tavern-director-message', 'data-role': 'user', 'data-origin': 'auto-review' },
+            h('header', null, `正文自动发送 · 第 ${item.turn} 轮${item.beforeRewrite ? '（改写前）' : ''}`),
+            h('p', null, '复盘本轮正文，安排下一轮 Guide。'),
+            h(RequestDetails, { request: requestFor(item), instruction: item.instruction }))
+            : item.question && h('article', { className: 'tavern-director-message', 'data-role': 'user' },
+              h('header', null, '你'), h(Prose, { text: item.question })),
+          (item.reply || item.live || review) && h('article', { className: 'tavern-director-message', 'data-role': 'assistant' },
+            h('header', null, '侧边导演'), h(Process, { item, trace, request: review ? undefined : requestFor(item) }),
+            h(Prose, { text: item.reply, streaming: item.live }))))),
         status && h('div', { className: 'tavern-director-feedback', role: 'status' }, status),
         error && h('div', { className: 'tavern-director-feedback', role: 'alert' }, error,
           !state && h('button', { type: 'button', onClick: () => { setError(''); reload(value => value + 1) } }, '重试')),
@@ -380,14 +385,19 @@ window.__ModuleLoader__.load({
               background:color-mix(in srgb, var(--dsh-tavern-accent) 20%, var(--dsh-tavern-accent-cream));
             }
             .tavern-director-message p { white-space:pre-wrap; }
-            .tavern-director-process,.tavern-director-review {
+            .tavern-director-message[data-origin="auto-review"] {
+              background:var(--dsh-tavern-accent-cream); border:1px solid var(--dsh-tavern-accent-hairline);
+            }
+            .tavern-director-message[data-origin="auto-review"] > p { margin:0; }
+            .tavern-director-request { margin-top:4px; color:var(--dsh-tavern-accent-muted); font:var(--dsw-font-xxs-12); }
+            .tavern-director-process {
               padding:6px 8px; border:1px solid var(--dsh-tavern-accent-hairline); border-radius:8px;
               color:var(--dsh-tavern-accent-muted); font:var(--dsw-font-xxs-12);
             }
             .tavern-director-process { margin:4px 0; }
             .tavern-director-process > details + details { margin-top:5px; }
             .tavern-director-chat summary { cursor:pointer; }
-            .tavern-director-process pre { max-height:180px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+            .tavern-director-process pre,.tavern-director-request pre { max-height:180px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
             .tavern-director-feedback { padding:4px 10px; font:var(--dsw-font-xxs-12); color:var(--dsh-tavern-accent-muted); }
             .tavern-director-feedback[role="alert"] { color:var(--dsh-tavern-accent-error); }
             .tavern-director-composer {

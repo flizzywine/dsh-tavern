@@ -273,10 +273,15 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   await settled({ gameId, turn })
   const reviewTrace = state.traceSessionId
   assert.equal(reviewTrace, first.traceSessionId)
-  const reviewMessages = JSON.stringify(native.requests.at(-1).messages)
-  assert.match(reviewMessages, /按最新正文复盘当前 Guide/)
-  assert.match(reviewMessages, /旅人发现了旧地图/)
-  assert.match(reviewMessages, /旅人读到密信/)
+  const reviewMessages = native.requests.at(-1).messages
+  const autoInput = reviewMessages.findLast(message => message.content.some(block => block.text?.includes('</自动复盘指令>')))
+  assert.equal(autoInput?.role, 'user')
+  const autoText = autoInput.content.map(block => block.text).join('\n')
+  assert.match(autoText, /<本局资料>[\s\S]*旅人发现了旧地图[\s\S]*<\/本局资料>/)
+  assert.match(autoText, /<自动复盘指令>[\s\S]*玩家已确认的剧情方向和节奏[\s\S]*set_guide[\s\S]*<\/自动复盘指令>/)
+  assert.equal(state.reviews.at(-1).applied, true)
+  assert.match(state.reviews.at(-1).instruction, /自行完成复盘/)
+  assert.match(JSON.stringify(reviewMessages), /旅人读到密信/)
   assert.doesNotMatch(state.lastRequest.prompt, /旅人读到密信/)
   assert.match(await guide({ gameId }), /先追查信件来历/)
 

@@ -64,7 +64,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
             traceSessionId: 'director-trace' }] }
         return state
       }
-      if (name === director + '/reset') return state = { ...state, enabled: false, guideText: '', turns: [], traceSessionId: '', conversationId: 'new-conversation' }
+      if (name === director + '/reset') return state = { ...state, enabled: false, guideText: '', turns: [], reviews: [], traceSessionId: '', conversationId: 'new-conversation' }
       if (name === director + '/stop') return true
       if (name === director + '/set-enabled') return state = { ...state, enabled: args.enabled }
       if (name === director + '/reapply-guide') {
@@ -179,6 +179,25 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
     await click('查看子代理轨迹')
     assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
+    const review = { id: 'review-four', turn: 4, instruction: '按已确认的剧情方向更新下一轮 Guide。', traceSessionId: 'review-trace' }
+    const autoInput = () => host.querySelector('[data-role="user"][data-origin="auto-review"]')
+    const callCount = calls.length
+    await act(async () => { watches.get('director-run')({ ...review, phase: 'review', text: '正在查看正文。' }) })
+    assert.match(autoInput().textContent, /正文自动发送 · 第 4 轮/)
+    assert.match(autoInput().querySelector('details').textContent, /本次输入.*按已确认的剧情方向/)
+    assert.match(autoInput().nextElementSibling.textContent, /侧边导演.*正在查看正文/)
+    await act(async () => {
+      state = { ...state, reviews: [{ ...review, applied: true, appliedGuide: direction, reply: '已更新下一轮 Guide。' }],
+        lastRequest: { id: review.id, prompt: '<本局资料>钟楼响起了铃声。</本局资料>\n' + review.instruction } }
+      watches.get('director')(state)
+    })
+    assert.equal(host.querySelectorAll('[data-origin="auto-review"]').length, 1)
+    assert.match(autoInput().querySelector('details').textContent, /钟楼响起了铃声/)
+    assert.equal(autoInput().nextElementSibling.querySelector('header').textContent, '侧边导演')
+    assert.match(autoInput().nextElementSibling.textContent, /已更新下一轮 Guide/)
+    await act(async () => { watches.get('director-run')(null) })
+    assert.equal(input.value, submitted)
+    assert.equal(calls.length, callCount)
     const draft = '  再说一下钟楼的伏笔。'
     await edit(draft)
     await click('发送')
