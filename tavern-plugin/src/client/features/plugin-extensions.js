@@ -588,6 +588,20 @@
 							...(PluginIcon ? { icon: function (size) { return React.createElement(PluginIcon, { size: size || 16, width: size || 16, height: size || 16 }); } } : {}),
 							component: function (props) {
 								const gameId = props.scope && props.scope.sessionId || "";
+								const scopes = typeof useTavernCardPluginScopes === "function" ? useTavernCardPluginScopes() : undefined;
+								if (typeof React.useSyncExternalStore === "function" && typeof React.useCallback === "function" && typeof liveTavernView !== "undefined" && liveTavernView && typeof liveTavernView.subscribe === "function") {
+									const subscribeCard = React.useCallback(function (notify) {
+										if (!gameId) return function () {};
+										return liveTavernView.subscribe(gameId, notify, [["card"]], { deferLoad: true });
+									}, [gameId]);
+									const getCardPath = React.useCallback(function () {
+										if (!gameId) return "";
+										const snapshot = liveTavernView.getSnapshot(gameId);
+										return snapshot && snapshot.view && snapshot.view.card ? snapshot.view.card.path || "" : "";
+									}, [gameId]);
+									React.useSyncExternalStore(subscribeCard, getCardPath, getCardPath);
+								}
+								if (gameId && scopes === null) return null;
 								if (gameId && !tavernPluginAllowed(owner, gameId)) return React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, "这是另一张人物卡的插件面板。");
 								return React.createElement(tavernPluginBoundary(), { owner: owner, fallback: React.createElement("p", { className: "dsh-tavern-plugin-panel-error" }, "插件 " + owner + " 的面板出错了") },
 									gameId ? React.createElement(render, { gameId: gameId, visible: props.visible !== false }) : React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, "请先打开一局游戏。"));
