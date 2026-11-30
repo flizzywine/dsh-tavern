@@ -155,41 +155,55 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
    * MVU cannot add to text), and a value a clamp limit names is brought into range. The numbers are the host's.
    */
   function prepare(operations, variables) {
-    const root = { stat_data: structuredClone(object(variables?.stat_data) ? variables.stat_data : {}) }
-    const clamped = []
-    const clampLeaves = (segments, value, before) => {
-      if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === '$meta' ? item : clampLeaves([...segments, key], item, object(before) ? before[key] : undefined)]))
-      for (const limit of limitsAt(limits, segments)) {
+    const baseline = object(variables?.stat_data) ? variables.stat_data : {}
+    const draft = structuredClone(baseline)
+    const pointers = operations.map(operation => operation.op === 'move' ? operationPointers(operation) : [variablesPointer(operation.path)])
+    const clamped = [], unchanged = new Set()
+    const clampLeaves = (segments, value, index) => {
+      if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === '$meta' ? item : clampLeaves([...segments, key], item, index)]))
+      const rules = limitsAt(limits, segments)
+      const path = pointerOf(segments)
+      // A later write can offset this one. Apply a maxStep rule only to the final write,
+      // with the start of the turn as its baseline.
+      const finalStep = rules.some(limit => limit.maxStep !== undefined)
+        && !pointers.some((targets, later) => later > index && targets.some(target => path === target || path.startsWith(target + '/')))
+      const before = finalStep ? valueAt(baseline, segments) : undefined
+      let prepared = value
+      for (const limit of rules) {
+        if (limit.maxStep !== undefined && !finalStep) continue
         const into = clampToLimit(limit, value, before)
-        if (into !== undefined && !sameValue(into, value)) { clamped.push({ path: pointerOf(segments), from: value, to: into }); return into }
+        if (into !== undefined && !sameValue(into, value)) {
+          clamped.push({ path, from: value, to: into })
+          prepared = into
+          break
+        }
       }
-      return value
+      if (typeof before === 'number' && prepared === before) unchanged.add(path)
+      return prepared
     }
-    const prepared = operations.map(operation => {
+    const prepared = operations.map((operation, index) => {
       if (!['replace', 'delta', 'insert', 'add'].includes(operation.op)) return operation
       const segments = pointerSegments(variablesPointer(operation.path)).slice(1)
-      if (segments.at(-1) === '-') return { ...operation, value: clampLeaves(segments, operation.value, undefined) }
+      if (segments.at(-1) === '-') return { ...operation, value: clampLeaves(segments, operation.value, index) }
       let next = operation
-      const before = valueAt(root.stat_data, segments)
       if (operation.op === 'delta') {
-        const current = before
+        const current = valueAt(draft, segments)
         const meterLimit = limitsAt(limits, segments).find(limit => limit.meter)
         const meter = meterLimit ? parseMeter(current) : null
         if (meter) next = { op: 'replace', path: operation.path, value: (meter.current + operation.value) + '/' + meter.cap }
-        else if (typeof current === 'number' && limitsAt(limits, segments).some(limit => limit.clamp)) {
-          const value = current + operation.value, into = clampLeaves(segments, value, current)
-          next = sameValue(into, value) ? operation : { op: 'replace', path: operation.path, value: into }
-        }
-        if (next.op === 'delta') {
-          if (typeof current === 'number' && valueAt(root.stat_data, segments.slice(0, -1)) !== undefined) setAt(root.stat_data, segments, current + operation.value)
-          return next
+        else {
+          if (typeof current !== 'number') return operation
+          const value = current + operation.value
+          const into = clampLeaves(segments, value, index)
+          setAt(draft, segments, into)
+          return sameValue(into, value) ? operation : { op: 'replace', path: operation.path, value: into }
         }
       }
-      next = { ...next, value: clampLeaves(segments, next.value, before) }
-      if (segments.length && object(valueAt(root.stat_data, segments.slice(0, -1)))) setAt(root.stat_data, segments, structuredClone(next.value))
+      next = { ...next, value: clampLeaves(segments, next.value, index) }
+      if (segments.length && container(valueAt(draft, segments.slice(0, -1)))) setAt(draft, segments, structuredClone(next.value))
       return next
     })
-    return { operations: prepared, clamped }
+    return { operations: prepared, clamped, unchanged }
   }
 
   function describe() {

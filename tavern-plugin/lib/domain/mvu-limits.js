@@ -3,12 +3,13 @@ import { parse as parseYaml } from 'yaml'
 // Value limits for MVU variables, declared where the card already describes its variables' structure: an object's
 // `$meta` in the initial values (next to extensible / required / template) may carry `limits`, keyed by a path relative
 // to that object (segments split by `/`, `*` for every child, `~1` for a `/` inside a name) with
-// { min?, max?, values?, integer?, meter?, cap?, clamp? }:
+// { min?, max?, values?, integer?, meter?, cap?, maxStep?, clamp? }:
 //   "机构": { "混沌": 0, "$meta": { "limits": { "混沌": { "min": 0, "integer": true } } } }
 //   "已标": { "职能": 0, "$meta": { "limits": { "*": { "min": 0, "max": 30 } } } }
 //   "队伍": { "$meta": { "limits": { "*/生命": { "meter": true, "max": 999 }, "*/好感": { "min": 0, "max": 100, "clamp": true } } } }
 // meter: the value is one text "current/cap" of integers with current <= cap; min bounds the current (default 0), cap
-// fixes the cap, max bounds a cap that may change. clamp: a value out of range is brought back into it instead of
+// fixes the cap, max bounds a cap that may change. maxStep bounds the absolute net change of a number in one turn.
+// clamp: a value out of range is brought back into it instead of
 // rejected (values and integer are never clamped). Official MVU keeps only the $meta fields it knows when it builds
 // variables.schema, so the limits are read from the card's initial values. The write gate (mvu-write-gate.js) checks
 // every changed value against them. Checked once when the card is written (the card check); reads keep only

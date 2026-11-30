@@ -69,6 +69,31 @@ test('segmented settlement: two of four operations fail, one is fixed, the other
   assert.match(result.receipt.summary, /1 条变量改动没通过检查，已丢弃/)
 })
 
+test('segmented settlement: maxStep clamps the final net change from the start of the turn', async () => {
+  const variables = { stat_data: { 好感: 50, 信誉: 50, 声望: 50, 冻结: 50, 等级: 1, 关系: { 信任: 50 },
+    $meta: { limits: {
+      好感: { min: 0, max: 100, maxStep: 5, clamp: true },
+      信誉: { maxStep: 5, clamp: true },
+      声望: { maxStep: 5 },
+      冻结: { maxStep: 0, clamp: true },
+      '关系/*': { maxStep: 5, clamp: true },
+      等级: { integer: true }
+    } } } }
+  const { replies, saved, result } = await settle({ variables, limits: limitsOf(variables.stat_data), submissions: [
+    [['delta', '/stat_data/好感', 8], ['delta', '/stat_data/好感', -4],
+      ['delta', '/stat_data/信誉', 5], ['delta', '/stat_data/信誉', 5],
+      ['delta', '/stat_data/声望', -3], ['delta', '/stat_data/声望', 3],
+      ['delta', '/stat_data/冻结', 2], ['delta', '/stat_data/冻结', 2],
+      ['replace', '/stat_data/关系', { 信任: 43 }], ['delta', '/stat_data/关系/信任', -3],
+      ['replace', '/stat_data/等级', 1.5]],
+    [['replace', '/stat_data/等级', 2]] ] })
+
+  assert.deepEqual(replies[0].rejected.map(row => row.path), ['/stat_data/等级'])
+  assert.equal(replies[1].ok, true)
+  assert.equal(saved.length, 1)
+  assert.deepEqual(result.variables.stat_data, { ...variables.stat_data, 好感: 54, 信誉: 55, 关系: { 信任: 45 }, 等级: 2 })
+})
+
 test('segmented settlement: a kept delta sent again is ignored, and an empty submission gives the rest up', async () => {
   const variables = party(), limits = limitsOf(variables.stat_data)
   const { replies, saved, result } = await settle({ variables, limits, submissions: [

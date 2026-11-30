@@ -303,7 +303,7 @@ function shenghaoEventCommits(before, after, operation, target) {
  * and values outside the card's declared limits. */
 // `operations` are the background's, `ruleOperations` the rule tools' (written ahead of them, one segment). The gate's
 // segments say which of the background's operations failed; a failure outside them (the card's own scripts) fails the batch.
-function auditMvuSettlement(before, after, operations, gate, target, ruleOperations = []) {
+function auditMvuSettlement(before, after, operations, gate, target, ruleOperations, unchanged) {
   const allChanges = diffValues(before, after)
   const claimed = new Set()
   const checked = gate.check({ source: 'settlement', before, after, operations, ruleOperations })
@@ -318,7 +318,9 @@ function auditMvuSettlement(before, after, operations, gate, target, ruleOperati
         claimed.add(index)
       }
     }
-    if (matches.length === 0 && eventCommits.length === 0 && operationNeedsMutation(operation, before)) {
+    // A numeric batch can intentionally end where it started, including after a maxStep clamp.
+    const keepsValue = ['replace', 'delta', 'add', 'insert'].includes(operation.op) && unchanged.has(variablesPointer(operation.path))
+    if (matches.length === 0 && eventCommits.length === 0 && !keepsValue && operationNeedsMutation(operation, before)) {
       const segment = checked.segments.find(item => item.operations.includes(operation))
       const failure = { operation: operation.op, path: operation.path, rule: 'no-effect',
         message: '提交后该路径没有变化：路径不存在，或卡的脚本拒收了它。路径写错就照 existingKeys 改正后重交；路径和值都对却被拒收，说明卡不接受这次改动，原样重交不会有用，不交它即可',
@@ -715,11 +717,12 @@ export function createMvuSettlementModule(options = {}) {
       submission = clampedResult.submission
       damper = clampedResult.report
     }
-    // The host computes the numbers: a delta on a "current/cap" meter becomes its replace, a clamp limit brings a value in.
-    const prepared = gate.prepare(submission.operations, withToolOperations(input.currentVariables, own))
     const keptPointers = kept.flatMap(operationPointers)
-    const ignored = prepared.operations.filter(operation => operationPointers(operation).some(pointer => keptPointers.some(item => pathsOverlap(pointer, item))))
-    submission = { ...submission, operations: [...kept, ...prepared.operations.filter(operation => !ignored.includes(operation))] }
+    const ignored = submission.operations.filter(operation => operationPointers(operation).some(pointer => keptPointers.some(item => pathsOverlap(pointer, item))))
+    // The host computes the numbers from the same baseline, including when replaying kept operations.
+    const prepared = gate.prepare([...kept, ...submission.operations.filter(operation => !ignored.includes(operation))],
+      withToolOperations(input.currentVariables, own))
+    submission = { ...submission, operations: prepared.operations }
     // The durable copy holds the background's share only: a redelivery adds the tools' operations again, from the same records.
     if (input.onSubmission) await input.onSubmission(clone(Object.keys(backfill).length ? { ...submission, toolBackfill: backfill } : submission))
     const background = submission.operations
@@ -735,12 +738,12 @@ export function createMvuSettlementModule(options = {}) {
       // Card constraints must see the same setup/Helper facts as the model, including durable retries.
       storyText: [...frame.taskRules.helperContext, frame.foregroundOutput.storyText].filter(Boolean).join('\n\n'),
       command: formatMvuUpdateCommand(submission),
-      validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, own)
+      validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, own, prepared.unchanged)
     })
     if (applied.deferred === true || applied.stale === true) return { applied, damper }
     const projected = applied.context?.messages?.[input.messageId]
     const after = clone(applied.variables || projected?.variables || {})
-    const audit = applied.validation || auditMvuSettlement(input.currentVariables, after, background, gate, input, own)
+    const audit = applied.validation || auditMvuSettlement(input.currentVariables, after, background, gate, input, own, prepared.unchanged)
     const rolledBack = applied.rejected === true
     const changes = rolledBack ? [] : audit.changes
     const sideEffects = rolledBack ? [] : audit.sideEffects
