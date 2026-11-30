@@ -55,7 +55,11 @@ export function createDecodedJsonCache(maxBytes = 0) {
   // copies), so it is kept as is and may share subtrees with other entries.
   remember(ref, value, owned = false) {
    if (!(maxBytes > 0)) return
-   const size = JSON.stringify(value).length * 4 + 256
+   // UTF-16 bytes of the JSON text. The decoded tree is usually smaller still
+   // (V8 one-byte strings, subtrees shared between floors): a 50 MB JSON chat
+   // measured 38 MB retained. The former 4x estimate counted that chat as
+   // 200 MB, so it never fit and every read decoded it again from storage.
+   const size = JSON.stringify(value).length * 2 + 256
    if (size > maxBytes) return
    if (entries.has(ref)) { bytes -= entries.get(ref).size; entries.delete(ref) }
    while (entries.size && bytes + size > maxBytes) {
@@ -255,8 +259,24 @@ export function createIncrementalJsonState({read,write,decodedCacheBytes=0,decod
   const root=captureJson(value),encoded=await encode(session(),root,{split:true})
   return encoded.ref??write({type:'scalar',value:root})
  }
+ // A record already decoded in the shared cache answers pointer and field reads
+ // from memory, the same JSON the stored index would lead to, without walking it.
+ function held(root){return typeof root==='string'?decodedCache.get(root)?.value:undefined}
+ function out(value){return detach&&value!==null&&typeof value==='object'?copyJsonTree(value):value}
+ // locate() over a decoded value: a missing member is undefined, an invalid array index throws.
+ function at(value,parts){
+  for(const key of parts){
+   if(value===null||typeof value!=='object')return undefined
+   if(Array.isArray(value))indexOf(key,value.length)
+   if(!own(value,key))return undefined
+   value=value[key]
+  }
+  return value
+ }
  async function get(root,path=''){
-  const s=session(),link=await locate(s,{ref:root},pathParts(path))
+  const parts=pathParts(path),record=held(root)
+  if(record!==undefined)return out(at(record,parts))
+  const s=session(),link=await locate(s,{ref:root},parts)
   return link?decode(s,link):undefined
  }
  // A container behind a link: its stored node, or an inline value read as one.
@@ -273,6 +293,28 @@ export function createIncrementalJsonState({read,write,decodedCacheBytes=0,decod
  // Selected members only (each path a pointer; `*` selects every member of a container), decoded
  // without the rest of their record. `omitted`: pointers left out of the selected subtrees, never read.
  async function getFields(root,paths,omitted=[]){
+  const record=held(root)
+  if(record!==undefined){
+   // project() below over a decoded value; selected members stay shared until out() copies the result.
+   const pick=(value,paths,omit)=>{
+    const whole=paths.some(parts=>!parts.length)
+    if(whole&&!omit.length)return value
+    if(value===null||typeof value!=='object')return whole?value:undefined
+    const selected=new Map(),result=Array.isArray(value)?[]:{}
+    for(const [key,...rest] of paths){if(!selected.has(key))selected.set(key,[]);selected.get(key).push(rest)}
+    const every=selected.get('*')
+    for(const key of Object.keys(value)){
+     const below=whole?[[]]:every?[...every,...(selected.get(key)||[])]:selected.get(key)
+     if(!below)continue
+     const skip=omit.filter(([first])=>first===key).map(([,...rest])=>rest)
+     if(skip.some(rest=>!rest.length))continue
+     const item=pick(value[key],below,skip)
+     if(item!==undefined)Object.defineProperty(result,key,{value:item,enumerable:true,writable:true,configurable:true})
+    }
+    return whole||every||Object.keys(result).length?result:undefined
+   }
+   return out(pick(record,paths.map(pathParts),omitted.map(pathParts))??{})
+  }
   const s=session()
   async function project(link,paths,omit){
    const whole=paths.some(parts=>!parts.length)
@@ -336,6 +378,12 @@ export function createIncrementalJsonState({read,write,decodedCacheBytes=0,decod
   return (await entries(s,node.entries)).slice().sort((a,b)=>a[2]-b[2]).map(([key])=>key)
  }
  async function size(root,path=''){
+  const record=held(root)
+  if(record!==undefined){
+   const value=at(record,pathParts(path))
+   if(value===null||typeof value!=='object')throw fail('Expected container')
+   return Array.isArray(value)?value.length:Object.keys(value).length
+  }
   const s=session(),link=await locate(s,{ref:root},pathParts(path))
   if(link&&own(link,'inline')&&link.inline!==null&&typeof link.inline==='object')return Array.isArray(link.inline)?link.inline.length:Object.keys(link.inline).length
   if(!link?.ref)throw fail('Expected container')
@@ -344,6 +392,11 @@ export function createIncrementalJsonState({read,write,decodedCacheBytes=0,decod
   return node.size
  }
  async function type(root,path=''){
+  const record=held(root)
+  if(record!==undefined){
+   const value=at(record,pathParts(path))
+   return value===undefined?undefined:value===null?'null':Array.isArray(value)?'array':typeof value
+  }
   const s=session(),link=await locate(s,{ref:root},pathParts(path))
   if(!link)return undefined
   if(own(link,'value'))return link.value===null?'null':typeof link.value
