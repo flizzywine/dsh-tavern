@@ -102,7 +102,7 @@ try {
   assert.equal(await inlineEditor.count(), 1)
   assert.equal(await page.getByRole('dialog', { name: '图片编辑' }).count(), 0)
   assert.match(await prompt.inputValue(), /"name":"Gao Qin"/)
-  assert.equal(await prompt.getAttribute('rows'), '1')
+  assert.equal(await prompt.getAttribute('rows'), '5')
   assert.equal(await page.getByRole('tablist').count(), 0)
   assert.equal(await page.getByText(/实际提交输入/).count(), 0)
   assert.equal(await page.locator('.dti-remake-quick').getByRole('button', { name: '重画', exact: true }).count(), 1)
@@ -117,8 +117,19 @@ try {
   await page.locator('[data-dsh-script-media] + .dti-remake-mount').waitFor()
   assert.match(await prompt.inputValue(), /clear role list/)
   await page.setViewportSize({ width: 390, height: 844 })
-  assert.equal(await page.locator('.dti-remake-quick').evaluate(el =>
-    el.scrollWidth <= el.clientWidth && [...el.children].every(child => Math.abs(child.offsetTop - el.firstElementChild.offsetTop) <= 2)), true)
+  assert.equal(await page.locator('.dti-remake-quick').evaluate(el => {
+    const [field, redraw, more] = [...el.children].map(child => child.getBoundingClientRect())
+    return el.scrollWidth <= el.clientWidth && field.width >= el.clientWidth - 1 && field.bottom < redraw.top && field.bottom < more.top
+  }), true)
+  const shortHeight = (await prompt.boundingBox()).height
+  const longPrompt = 'A wide shot of an evening room with a warm lamp and folded paper on a wooden table. '.repeat(7).trim()
+  await prompt.fill(longPrompt)
+  const visiblePrompt = await prompt.evaluate(el => ({
+    width: el.clientWidth, height: el.clientHeight, contentWidth: el.scrollWidth, contentHeight: el.scrollHeight,
+  }))
+  assert.ok(visiblePrompt.contentWidth <= visiblePrompt.width + 1 && visiblePrompt.contentHeight <= visiblePrompt.height + 1, JSON.stringify(visiblePrompt))
+  assert.ok((await prompt.boundingBox()).height > shortHeight, 'a long unbroken paragraph wraps and grows in the narrow editor')
+  await prompt.fill('<scene_composition>two people in a garden, clear role list</scene_composition>')
   await page.getByRole('button', { name: '更多选项' }).click()
   assert.equal(await page.getByText(/实际提交输入/).count(), 0)
   assert.match(await prompt.inputValue(), /clear role list/)
@@ -151,6 +162,9 @@ try {
   await page.getByRole('button', { name: '改提示词', exact: true }).click()
   await page.locator('.dti-remake-quick button[type="submit"]:enabled').waitFor()
   await prompt.press('Enter')
+  assert.equal(await page.evaluate(() => window.__requests.length), 1, 'Enter adds a new line')
+  await prompt.fill(promptText)
+  await prompt.press('Control+Enter')
   await page.waitForFunction(() => window.__requests.length === 2)
   assert.equal(await page.evaluate(() => window.__requests[1].prompt), promptText, 'compact editor submits the complete multiline prompt and macros')
   await prompt.press('Escape')
@@ -210,7 +224,7 @@ try {
   }
   assert.deepEqual(dialogs, [], 'redraw errors stay inline without opening a popup')
   assert.deepEqual(pageErrors, [], 'browser runtime reports no uncaught errors')
-  console.log('PASS: one-line prompt with macros, collapsed options, no submission details, script-layer move, mobile width, edit, redraw and inline errors')
+  console.log('PASS: readable multiline prompt with macros, responsive height, collapsed options, no submission details, edit and redraw')
 } finally {
   await browser.close()
 }

@@ -899,13 +899,18 @@ function versionsOf(jobId) {
       .dti-remake .dti-remake-sub { display: grid; gap: 8px; padding: 7px 0; }
       .dti-remake .dti-remake-sub button { justify-self: start; }
       .dti-remake .dti-remake-field { display: grid; gap: 5px; min-inline-size: 0; font-weight: 550; }
-      .dti-remake .dti-remake-quick { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 5px; }
+      .dti-remake .dti-remake-quick { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 7px; }
       .dti-remake :is(.dti-remake-field textarea, .dti-remake-field input, .dti-remake-field select) {
         box-sizing: border-box; inline-size: 100%; min-inline-size: 0; padding: 7px 9px;
         color: var(--remake-ink); background: var(--remake-input); border: 1px solid var(--remake-line); border-radius: 7px; font: inherit; font-weight: 400;
       }
       .dti-remake textarea { resize: vertical; }
-      .dti-remake .dti-remake-quick textarea { block-size: 36px; min-block-size: 0; padding-block: 7px; overflow: auto; scrollbar-width: none; white-space: pre; resize: none; }
+      .dti-remake .dti-remake-quick textarea {
+        grid-column: 1 / -1; block-size: auto; min-block-size: 112px; max-block-size: min(42vh, 320px);
+        field-sizing: content; padding: 9px 11px; font-size: 14px; line-height: 1.55;
+        white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
+      }
+      .dti-remake .dti-remake-quick button[data-primary] { grid-column: 2; }
       .dti-remake :is(.dti-remake-footer button, .dti-remake-header button, .dti-remake-quick button) {
         min-block-size: 34px; border: 1px solid var(--remake-line); border-radius: 7px; padding: 4px 10px;
         background: transparent; color: inherit; font: inherit; cursor: pointer;
@@ -922,7 +927,6 @@ function versionsOf(jobId) {
       .dti-remake .dti-remake-error { color: var(--dsw-alias-state-error-primary, CanvasText); }
       @media (pointer: coarse) {
         .dti-remake :is(.dti-remake-header button, .dti-remake-footer button, .dti-remake-quick button, summary) { min-block-size: 44px; }
-        .dti-remake .dti-remake-quick textarea { block-size: 44px; padding-block: 11px; }
         .dti-remake .dti-remake-quick button.dti-remake-more { min-inline-size: 44px; }
       }
     `
@@ -1119,12 +1123,12 @@ function versionsOf(jobId) {
         },
       }, tab('redraw', '重画', redrawTab), tab('edit', '改图', editTab)) : h('strong', null, '改提示词')
       const promptInput = h('textarea', {
-        ref: promptField, value: view.prompt, 'aria-label': '本次重画草稿', rows: compact ? 1 : undefined,
+        ref: promptField, value: view.prompt, 'aria-label': '本次重画草稿', rows: compact ? 5 : undefined,
         style: compact ? undefined : area, spellCheck: false,
         placeholder: view.loading ? '正在读取提示词…' : '提示词', readOnly: view.loading || Boolean(view.busy || view.submitted),
         onChange: event => update({ prompt: event.target.value }),
         onKeyDown(event) {
-          if (event.key !== 'Enter' || event.nativeEvent.isComposing || (compact ? event.shiftKey : !event.ctrlKey && !event.metaKey)) return
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || (!event.ctrlKey && !event.metaKey)) return
           event.preventDefault()
           void redraw()
         },
