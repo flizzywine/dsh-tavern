@@ -152,6 +152,16 @@ async function mountGallery(viewport, mobile = false, unavailableCardFile = '') 
 }
 
 try {
+  // DSH NEXT can import the client from a renderer without an HTTP origin.
+  const desktopBoot = await browser.newPage()
+  try {
+    await desktopBoot.addScriptTag({content: await browserReactScript()})
+    await desktopBoot.addScriptTag({content: 'window.__ModuleLoader__={load(spec){window.__plugin=spec.factory(name=>modules[name])}};'})
+    await desktopBoot.addScriptTag({content: source})
+    assert.equal(await desktopBoot.evaluate(() => typeof window.__plugin?.apply), 'function')
+  } finally {
+    await desktopBoot.close()
+  }
   const {page: recovery, errors: recoveryErrors} = await mountGallery({width: 1050, height: 780}, false, 'a.png')
   await recovery.getByRole('button', {name: '画廊', exact: true}).click()
   await recovery.getByRole('button', {name: '卡片画廊', exact: true}).click()

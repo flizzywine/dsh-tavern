@@ -28,17 +28,15 @@ window.__ModuleLoader__.load({
     // Tavern 的浏览器接口（tavernUi），注入后填上；设置页的画廊用它读 Tavern 原生生图的旧图。
     let tavernUiService = null
 
-    // 插件接口前缀。正文渲染跑在 Tavern 的渲染上下文里（不一定等于插件页面的 base），
-// 用相对路径会被解析到错误地址、图片直接加载失败，所以这里必须拼成绝对地址。
-const absoluteBase = (() => {
+// 有 HTTP 宿主时跨渲染上下文使用绝对地址。桌面端也可能只有协议内的根路径。
+const HOST_ORIGIN = (() => {
   const candidates = []
   try { if (window.top && window.top.location && window.top.location.origin) candidates.push(window.top.location.origin) } catch {}
   try { if (location.origin) candidates.push(location.origin) } catch {}
   try { if (document.baseURI) candidates.push(new URL(document.baseURI).origin) } catch {}
-  const origin = candidates.find(o => o && o !== 'null' && /^https?:/i.test(o))
-  return (origin || '') + '/plugins/dsh-tavern-image'
+  return candidates.find(o => o && /^https?:/i.test(o)) || ''
 })()
-const BASE = absoluteBase
+const BASE = HOST_ORIGIN + '/plugins/dsh-tavern-image'
 // @include capabilities.js
 // @include job-limits.js
 function uiSupportsImageReferences(channel, state) {
