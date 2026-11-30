@@ -28,13 +28,18 @@ function setup() {
   const handlers = createStageHandlers({readRoundView:async () => ({cardPath:'test'}), assetRuntime:{
     snapshot:async () => ({boundPackIds:[PACK, OTHER], snapshots:[backgroundPack(PACK), backgroundPack(OTHER)]})
   }})
-  const borrows = createStageBorrows({leases, resolve: async (sessionId, backgrounds) => {
+  // the stage on screen (navigation galActive); the lease consumer itself stays attached while the stage is only available
+  const listeners = new Set()
+  let open = 'g1'
+  const shown = {is: id => open === id, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) }}
+  const leave = () => { open = ''; for (const fn of [...listeners]) fn() }
+  const borrows = createStageBorrows({leases, shown, resolve: async (sessionId, backgrounds) => {
     asked.push(backgrounds)
     const response = {ok:true, ...await handlers.resolveStageBorrowBackgrounds({sessionId, backgrounds})}
     return response.backgrounds
   }})
-  const detach = leases.attach('g1')
-  return {leases, borrows, asked, detach}
+  leases.attach('g1')
+  return {leases, borrows, asked, leave}
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 const invitation = {background:'lake', actors:[{name:'可莉', emotion:'开心'}],
@@ -95,7 +100,7 @@ test('a scene without choices gives the stage back once read past its last line'
 })
 
 test('a borrow does not start while a reply is being written, while the stage is held, or with no stage open', async () => {
-  const {leases, borrows, detach} = setup()
+  const {leases, borrows, leave} = setup()
   borrows.busy('g1', true)
   await assert.rejects(borrows.borrow('g1', 'journey', {scene:invitation, onChoice(){}}), /等这一轮写完再开始/)
   borrows.busy('g1', false)
@@ -105,7 +110,7 @@ test('a borrow does not start while a reply is being written, while the stage is
   const first = borrows.borrow('g1', 'journey', {scene:{lines:[{text:'一'}]}})
   await assert.rejects(borrows.borrow('g1', 'journey', {scene:{lines:[{text:'二'}]}}), /舞台正在演别的内容/, 'one borrow at a time')
   await settle()
-  detach()
+  leave()
   assert.deepEqual(await first, {returned:true}, 'leaving the stage gives it back')
   assert.equal(leases.get('g1'), null)
   await assert.rejects(borrows.borrow('g1', 'journey', {scene:{lines:[{text:'三'}]}}), /舞台没有打开/)

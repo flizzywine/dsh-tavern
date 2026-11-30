@@ -44,6 +44,8 @@ ctx.tavernUi.registerGameModeView({
 
 只要这一局没有舞台在消费借用，就渲染 `render` 页面视图，与 `presentation: 'page'` 相同。这包括：玩家关闭舞台（模组四态开关或本卡设置）、舞台未加载、舞台出错、片段导出。`scene()` 抛错时同样回到页面视图，并显示错误。不用舞台的卡不会加载舞台代码。
 
+舞台能演这一局（已加载、本卡舞台开着）时，玩家从舞台退回对话也仍算舞台在消费：对话里不弹页面视图，开场楼层显示「回到舞台」，点了回到舞台上的这一局。
+
 **`scene(props)` → `StageScene | null`**
 
 `props` 与 `render` 相同（`gameId`、`data`、`revision`、`busy`、`paused`、`error`、`resume`、`advance`、`page`、`foreground`），另加 `GameControls`。

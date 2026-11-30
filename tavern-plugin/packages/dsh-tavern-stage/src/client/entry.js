@@ -316,7 +316,7 @@ const stageClientPlugin = (() => {
                     views.modSurface=own(createStageModSurface({React:options.React,window,document,...options.modSurface,sessions:()=>sessions,scene:()=>views.scene,runtime:views.sessionRuntime,core:options.performances?.core}));
                     views.toasts=own(createStageToasts({React:options.React,window}));
                     // 故事里借舞台 (lease-borrow.cjs): a card plugin's stage panel plays a written scene as a lease on this stage.
-                    const borrows=host.stageLeases?own(createStageBorrows({leases:host.stageLeases,resolve:async(sessionId,backgrounds)=>(await options.sourceWidgets.rpc('resolveStageBorrowBackgrounds',{sessionId,backgrounds})).backgrounds})):null;
+                    const borrows=host.stageLeases?own(createStageBorrows({leases:host.stageLeases,shown:{is:sessionId=>options.navigation.galActive.get()===sessionId,subscribe:changed=>options.navigation.galActive.subscribe(changed)},resolve:async(sessionId,backgrounds)=>(await options.sourceWidgets.rpc('resolveStageBorrowBackgrounds',{sessionId,backgrounds})).backgrounds})):null;
                     if(options.statusPanel)views.statusPanel=own(createStageStatusPanel({React:options.React,window,document,...options.statusPanel,sfx,fillInput:choices.fill,toast:views.toasts.push,stageEnterPage:controls.stageEnterPage,useFaces:views.sourceWidgets.useFaces,borrows}));
                     // 舞台借用: the host's in-memory stageLeases (a gameMode view with presentation 'stage'); the controller reads a
                     // session's lease and mounts its HUD. The clip export host lends none.
@@ -343,11 +343,9 @@ const stageClientPlugin = (() => {
                     }
                     views.sessions=sessions=own(createStageSessions({views,navigation:options.navigation,clock:options.sceneServices?.foreground,window,document,startLifetime:startStageClientLifetime,textIndex}));
                     views.controller=own(createStageController({React:options.React,window,document,views,navigation:options.navigation,services:{...(options.controller || {dialogue:{},figures:{}}),ClipStatus:clipExport?.ClipStatus},legacy:options.controllerLegacy || {},options}));
-                    // Each mounted session's stage attaches as the consumer of its lease (and detaches on unmount, a stage failure
-                    // included): while none is attached the game keeps its page view.
-                    const ControllerStage=views.controller.Stage,leases=host.stageLeases;
-                    const GalStage=leases?function StageLeaseConsumer(props){options.React.useEffect(()=>leases.attach(props.sessionId),[props.sessionId]);return options.React.createElement(ControllerStage,props);}:ControllerStage;
-                    Object.assign(views,own(createStageViews({...options,GalStage,useGalEntryLoader:admission.useLoader,usePages:views.statusPanel?.usePages,portable:views.device.portable})));
+                    // A session's stage is the consumer of its lease while it can show that game (views.cjs StageStandby), open or
+                    // not: while none is attached (stage off for the card, not loaded, failed) the game keeps its page view.
+                    Object.assign(views,own(createStageViews({...options,GalStage:views.controller.Stage,leases:host.stageLeases||null,useGalEntryLoader:admission.useLoader,usePages:views.statusPanel?.usePages,portable:views.device.portable})));
                     if(options.globalSettings)views.GlobalSettings=createStageSettingsModule({React:options.React,...options.globalSettings,CubismCoreEntry:live2d?.Entry}).TavernStageSettingsSection;
                     // 素材库 / 舞台 tab pages: built over the core asset-pack closure and bound into it for this activation.
                     if(options.assetPack){views.assetPack=createStageAssetPackViews(options.assetPack.names);if(live2d)views.assetPack.live2dKit=live2d.previews;own({dispose:options.assetPack.bind(views.assetPack)});}

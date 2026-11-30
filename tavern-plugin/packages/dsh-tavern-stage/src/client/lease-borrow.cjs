@@ -4,10 +4,12 @@
 // stage lease (lease-scene.cjs) published on the host's in-memory stageLeases, so it reads through the stage's own text
 // box, AUTO, SKIP, LOG and voice; it never writes the Story Timeline, the director's state or a save. What happened is
 // the plugin's to keep (saveGameData / turnSection).
-// leases: the host's stageLeases (publish / release / get / subscribe / attached).
+// leases: the host's stageLeases (publish / release / get / subscribe).
+// shown: whether a game's stage is on screen ({is(sessionId), subscribe(changed)}); the stage stays a game's lease consumer
+// while it is merely available (views.cjs StageStandby), so a borrow asks this instead.
 // resolve(sessionId, backgrounds) resolves short ids and scene selections against the card's bound packs, in input order.
 // One borrow per game at a time; none while a reply is being written (busy) or while another lease holds the stage.
-function createStageBorrows({leases, resolve}) {
+function createStageBorrows({leases, shown, resolve}) {
 const LIMITS = {lines:200, text:2000, name:40, id:64, actors:4, choices:6, label:40};
 const writing = new Map(), held = new Map();
 let serial = 0;
@@ -72,16 +74,16 @@ async function borrow(sessionId, owner, input, {onStart} = {}) {
     let scene = readScene(input?.scene, onChoice);
     if (writing.get(sessionId)) fail('等这一轮写完再开始');
     if (held.has(sessionId) || leases.get(sessionId)) fail('舞台正在演别的内容，等它结束再开始');
-    if (typeof leases.attached === 'function' && !leases.attached(sessionId)) fail('舞台没有打开');
+    if (!shown.is(sessionId)) fail('舞台没有打开');
     const id = 'borrow-' + (++serial);
-    let segment = 1, published = null, settle, unwatch = null;
+    let segment = 1, published = null, settle, unwatch = null, unwatchShown = null;
     const done = new Promise((resolveDone, rejectDone) => { settle = {resolve:resolveDone, reject:rejectDone}; });
     const record = {id, owner, ended:false};
     held.set(sessionId, record);
     function end(error) {
         if (record.ended) return;
         record.ended = true;
-        unwatch?.();
+        unwatch?.(); unwatchShown?.();
         if (held.get(sessionId) === record) held.delete(sessionId);
         if (published && leases.get(sessionId)?.props === published.props) leases.release(sessionId, owner);
         if (error) settle.reject(error); else settle.resolve({returned:true});
@@ -113,8 +115,9 @@ async function borrow(sessionId, owner, input, {onStart} = {}) {
     // gone. (The host keeps its own frozen copy of a published lease; its props are the borrow's.)
     unwatch = leases.subscribe(sessionId, () => {
         if (record.ended || !published) return;
-        if (leases.get(sessionId)?.props !== published.props || typeof leases.attached === 'function' && !leases.attached(sessionId)) end();
+        if (leases.get(sessionId)?.props !== published.props) end();
     });
+    unwatchShown = shown.subscribe(() => { if (!record.ended && !shown.is(sessionId)) end(); });
     try {
         const lease = await leaseSceneOf(sessionId, scene, segment);
         if (writing.get(sessionId)) fail('等这一轮写完再开始');

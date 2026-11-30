@@ -1,5 +1,5 @@
 'use strict';
-function createStageViews({React, ReactDOM, window, document, navigation, useBubbles, useGalEntryLoader, GalStage, Icon, usePages, portable = () => false}) {
+function createStageViews({React, ReactDOM, window, document, navigation, useBubbles, useGalEntryLoader, GalStage, Icon, usePages, leases = null, portable = () => false}) {
 const cleanups = new Set();
 let disposed = false;
 function own(cleanup) {
@@ -139,10 +139,26 @@ function boundaryType() {
     };
     return StageBoundary;
 }
+// 舞台借用: while this session's stage can show it (the stage loaded, the card's stage on), the stage is the consumer of its
+// lease, open or not, so a game played on the stage never falls back to its page view just because the player stepped out
+// to the chat; the chat's way back is the opening floor's 回到舞台 (GalStageOpeningEntry). Inside the boundary: a failed
+// stage detaches and the game keeps its page view.
+function StageStandby(props) {
+    const state = useGalOn(props.sessionId);
+    React.useEffect(() => state.available ? leases.attach(props.sessionId) : undefined, [props.sessionId, state.available]);
+    return null;
+}
 function GalStageHost(props) {
     const active = React.useSyncExternalStore(galActive.subscribe,galActive.get);
-    return React.createElement(boundaryType(),{key:props.sessionId},
-        !disposed && active === props.sessionId ? React.createElement(StagePortal,props) : null);
+    const h = React.createElement;
+    return h(boundaryType(),{key:props.sessionId},
+        leases && !disposed ? h(StageStandby,{sessionId:props.sessionId}) : null,
+        !disposed && active === props.sessionId ? h(StagePortal,props) : null);
+}
+// The game borrowing this session's stage, if any (the host's stageLeases).
+function useLease(sessionId) {
+    const subscribe = React.useCallback(changed => leases && sessionId ? leases.subscribe(sessionId, changed) : () => {}, [sessionId]);
+    return React.useSyncExternalStore(subscribe, () => leases && sessionId ? leases.get(sessionId) : null);
 }
 
 // Header button: enter the stage (full screen). Esc opens the stage menu; its 「返回主页面」(or the chat button) leaves.
@@ -156,15 +172,18 @@ function GalStageToggle(props) {
 // The opening floor's way in: a card that greets the player with a page on
 // entering the stage (a title page, showOn stage-enter) is played there, and its text-mode opening may be blank (an
 // opening setup's greeting) - the floor says so and enters the stage, so it never reads as broken.
+// A game borrowing the stage (舞台借用) is played there too: its floor leads back to the stage, where the game is.
 function GalStageOpeningEntry(props) {
     const state = useGalOn(props.sessionId);
     const pages = usePages ? usePages(props.sessionId) : null;
-    if (!state.available || state.on || !pages?.pages?.some(page => page.showOn?.event === 'stage-enter')) return null;
+    const lease = useLease(props.sessionId);
+    const titlePage = !!pages?.pages?.some(page => page.showOn?.event === 'stage-enter');
+    if (!state.available || state.on || (!titlePage && !lease)) return null;
     const h = React.createElement;
     return h("div", { className: "fork-gal-opening-entry", role: "group", "aria-label": "舞台游玩" },
-        h("span", null, "本卡支持舞台模式，建议在舞台模式中游玩"),
+        h("span", null, lease ? "这局游戏在舞台上进行" : "本卡支持舞台模式，建议在舞台模式中游玩"),
         h("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
-            h(Icon, { name: "stage", size: 16 }), h("span", null, "进入舞台")));
+            h(Icon, { name: "stage", size: 16 }), h("span", null, lease ? "回到舞台" : "进入舞台")));
 }
 
 return {Host:GalStageHost, Toggle:GalStageToggle, OpeningEntry:GalStageOpeningEntry, dispose};
