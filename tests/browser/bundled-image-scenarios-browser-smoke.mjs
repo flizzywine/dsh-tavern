@@ -260,6 +260,38 @@ try{
  assert.deepEqual(nearbyGeometry,{leftAligned:true,leftTextBeside:true,rightAligned:true,rightTextBeside:true,imagesLarger:true,bubblesClear:true})
  await page.evaluate(()=>{
   const row=document.createElement('article')
+  row.id='story-image-spacing-fixture';row.className='dsh-tavern-assistant';row.style.width='760px'
+  const picture=(align,wrap,width,src)=>`<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-width="${width}" data-dti-plan-wrap="${wrap}"><button class="dsh-tavern-image-preview"><img src="${src}" alt="测试插图"></button></figure>`
+  row.innerHTML=picture('right','side',40,'/portrait.svg')+'<p>温室的灯亮了，玻璃上的水珠沿着窗框慢慢滑下来。</p>'
+   +'<div data-dsh-script-media="ready-image"><div>'+picture('center','none',75,'/sample.png')+'</div></div>'
+  document.body.append(row)
+ })
+ const spaced=page.locator('#story-image-spacing-fixture')
+ await page.waitForFunction(()=>{
+  const [first,second]=document.querySelectorAll('#story-image-spacing-fixture figure')
+  return first.dataset.dtiInlineWrap==='side' && second.hasAttribute('data-dti-inline-separation') &&
+   [first,second].every(figure=>figure.querySelector('img').naturalWidth>0)
+ })
+ const storyImageGeometry=()=>spaced.evaluate(row=>{
+  const [side,main]=row.querySelectorAll('figure')
+  const first=side.querySelector('img').getBoundingClientRect()
+  const second=main.querySelector('img').getBoundingClientRect()
+  const text=document.createRange();text.selectNodeContents(row.querySelector('p'))
+  const line=text.getBoundingClientRect()
+  return {align:side.dataset.dtiInlineLayout,wrap:side.dataset.dtiInlineWrap,
+   textBeside:line.right<=first.left && line.top<first.bottom,gap:second.top-first.bottom}
+ })
+ const desktopSpacing=await storyImageGeometry()
+ assert.equal(desktopSpacing.align,'right')
+ assert.equal(desktopSpacing.wrap,'side')
+ assert.ok(desktopSpacing.textBeside && desktopSpacing.gap>=24,JSON.stringify(desktopSpacing))
+ await spaced.evaluate(row=>{row.style.width='360px'})
+ await page.waitForFunction(()=>!document.querySelector('#story-image-spacing-fixture figure').dataset.dtiInlineWrap)
+ const mobileSpacing=await storyImageGeometry()
+ assert.ok(mobileSpacing.gap>=24,JSON.stringify(mobileSpacing))
+ await spaced.evaluate(row=>row.remove())
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
   row.id='agent-reading-layout-fixture';row.className='dsh-tavern-assistant';row.style.width='min(1160px, 100%)'
   row.dataset.dshForkSession='play'
   const photo=(id,align,wrap)=>`<figure id="${id}" class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-width="45" data-dti-plan-wrap="${wrap}"><button class="dsh-tavern-image-preview"><img src="/portrait.svg" alt="站台插图"></button><div class="dsh-tavern-image-actions"><button>重画</button><button>改提示词</button><button>改图</button><button>删除图片</button></div></figure>`

@@ -1708,6 +1708,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 @media (pointer: coarse) { :is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button { min-block-size: 36px; } }
 [data-dti-layout-flow] { container: dti-layout-flow / inline-size; min-inline-size: 0; max-inline-size: 100%; }
 [data-dti-inline-layout] { clear: both; }
+[data-dti-inline-separation]:not([data-dti-inline-wrap], [data-dti-picture-pair]) { padding-block-start: min(1.5rem, 24px); }
 [data-dti-inline-layout] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
 [data-dti-inline-layout] > [data-dti-inline-picture] > .dti-inline-picture-frame { margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto) !important; }
 [data-dti-inline-layout=left] { --dti-inline-start: 0; }
@@ -2171,8 +2172,12 @@ button.dti-inline-resize {
           const nextProse = new Set()
           const nextObserved = new Set()
           const controlImages = new Map()
+          const picturedTurns = new Set()
           const agentLayouts = settings.layout === 'agent' ? agentRoundLayouts(next) : null
           for (const item of next) {
+            const turn = item.closest('.dsh-tavern-assistant')
+            item.toggleAttribute('data-dti-inline-separation', picturedTurns.has(turn))
+            if (turn) picturedTurns.add(turn)
             const selected = active === item
             const { width, wrap, agent, offset, textScale } = paintInlineLayout(item, settings, selected ? draftRef.current : null, agentLayouts?.get(item))
             const photo = item.querySelector('img[src]')
@@ -2309,7 +2314,7 @@ button.dti-inline-resize {
           if (active && !next.has(active)) setFigure(null)
         }
         function clear(item) {
-          for (const attr of ['dtiInlineLayout', 'dtiInlineWrap', 'dtiInlineEditing', 'dtiInlineSelected', 'dtiWidthActive', 'dtiHideCaption', 'dtiHideActions', 'dtiCustomSide', 'dtiAgentIndependent', 'dtiPicturePair', 'dtiReadyControls']) delete item.dataset[attr]
+          for (const attr of ['dtiInlineLayout', 'dtiInlineSeparation', 'dtiInlineWrap', 'dtiInlineEditing', 'dtiInlineSelected', 'dtiWidthActive', 'dtiHideCaption', 'dtiHideActions', 'dtiCustomSide', 'dtiAgentIndependent', 'dtiPicturePair', 'dtiReadyControls']) delete item.dataset[attr]
           for (const name of ['--dti-inline-width', '--dti-inline-offset', '--dti-side-width', '--dti-center-width', '--dti-center-overlap', '--dti-custom-inset', '--dti-pair-height', '--dti-control-width']) item.style.removeProperty(name)
         }
         function clearProse(prose) {

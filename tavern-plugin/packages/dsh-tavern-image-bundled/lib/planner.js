@@ -465,6 +465,8 @@ export function characterRoster(definitions, { fullTraits = false, text = '', id
 }
 
 /** 拼规划用的 system：世界书规则 + 角色清单 + 张数 + 额外叮嘱。 */
+export const storyImageSpacingGuidance = '多图优先选由至少一段有内容的正文隔开的分镜。若正文很短或关键画面本来就相邻，可以就近配图；保持真实的分镜锚点。'
+
 export const agentImageLayoutGuidance = [
   '先看整轮，再给每张图安排阅读作用。揭示新地点、关键转折或需要停下来看的画面适合主图；人物反应、道具和局部动作通常是补图。多图先找视觉重心，再逐张判断补图怎么随正文读。遇到两个独立场景时，按各自的叙事分量选择。结尾有新的视觉信息才在末段配图。',
   '把图挂在对应画面首次完整出现的自然段末，再看紧接的文字。连续旁白接着描述同一幕时，用左或右的 auto（约 30–42%）；漫长且连续的纯旁白也可以用较窄的 center + both（约 27–32%）。左右看主体朝向、同段文字起势和邻近插图。渲染器会按正文栏宽、实际图高和文字量适配。',
@@ -499,6 +501,7 @@ export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '
       + '<prompts>完整画面提示词</prompts></image></images>',
     '若输出分角色 XML，必须保留输入角色块的 character_N 编号；不能按输出顺序重新编号。',
     '每张图承担不同叙事功能、景别或动作，并先呈现最重要的瞬间。每张按正文对应时点写服装、地点和外貌；若正文没有写出变化，才沿用此前已确立的状态。只根据正文，不编造。',
+    storyImageSpacingGuidance,
     ...(agentLayout ? [agentImageLayoutGuidance + ' 把 JSON 放进每张图的 <image_layout>。'] : []),
     ...(agentLayout && agentLayoutFormat ? [agentLayoutFormat] : []),
     ...(agentLayout && agentLayoutNotes ? ['用户排版偏好：' + JSON.stringify(agentLayoutNotes)] : []),

@@ -61,7 +61,7 @@ import { generationTemplates, selectGenerationConfig, usesWorldbook } from './ge
 import { generationMechanism } from './generation-mechanism.js'
 import { comfyReferenceCapacity, normalizeImageMentions, normalizeCharacterLoras, applyDynamicLoras } from './comfy-dynamic.js'
 import { patchWorkflowGraph, workflowRevision } from './workflow-graph.js'
-import { agentImageLayoutGuidance, parseImagePlan, hideGlobalPlayers, parsePlannerDecision, characterRoster, buildPlannerSystem, runPlanner, normalizePrompts, parseDesign, parsePromptsBlock, formatPromptsBlock, editableJobPrompt, preserveCharacterMetadata } from './planner.js'
+import { agentImageLayoutGuidance, storyImageSpacingGuidance, parseImagePlan, hideGlobalPlayers, parsePlannerDecision, characterRoster, buildPlannerSystem, runPlanner, normalizePrompts, parseDesign, parsePromptsBlock, formatPromptsBlock, editableJobPrompt, preserveCharacterMetadata } from './planner.js'
 import { normalizeEntryActivation, selectPlannerContext } from './planner-context.js'
 import { createDownloadPackage, PLUGIN_DOWNLOADS } from './download-package.js'
 import { createMediaActions } from './media-actions.js'
@@ -3471,6 +3471,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       const toolRoster = toolPlanning ? scoped.characters.filter(p => p.enabled !== false) : []
       const system = toolPlanning ? [
         '你为本轮正文选择插图。用 draw_image，一图一次。' + (smartRequested ? '没有值得画的场面时只写一句原因。决定配图时，' : '') + '请提交 ' + want + ' 张不同分镜。优先选择不同的叙事时刻；同一时刻可分别画环境、动作和细节，均以正文为依据。',
+        storyImageSpacingGuidance,
         '按正文段首的编号定位。已登记人物使用唯一姓名或别名，穿着沿用当前记录。库外人物保留正文姓名或称呼，并填写当时可见的外貌 appearance。一次性要求只影响本轮构图。',
         agentLayout && agentImageLayoutGuidance + ' 把排版放进 draw_image 的 imageLayout。',
         agentLayoutFormat,
@@ -3512,6 +3513,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       const plannerInput = priorTail
         ? '上一轮正文摘录（JSON 字符串）：' + JSON.stringify(priorTail) + '\n\n本轮正文：\n' + currentInput
         : currentInput
+      const plannerSystemKey = createHash('sha256').update(JSON.stringify([usesWorldbook(cfg), system])).digest('hex')
       if (trial) {
         const cacheKey = createHash('sha256').update(JSON.stringify([provider, model, plannerEffort, cfg.plannerTemperature, plannerStrategy, system, plannerInput, nativeBackend, plannerMode, readsChinese, plannerConfig.traitMode, planningGenerationMode, scoped.characters, definitions.revision, template?.id, template?.name, plannerInputs.values, entryTrace.decisions, trial.usage])).digest('hex')
         const cached = promptPlanCache.get(cacheKey)
@@ -3741,7 +3743,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       let failure = null
       try {
         const cached = reusePlan && !smart && !characterUpdates && messageId ? plansByMessage.get(String(messageId)) : null
-        if (cached?.plans?.length === want && !cached.error && (cached.agentLayoutKey ?? '') === agentLayoutKey && Boolean(cached.agentLayout) === agentLayout && (cached.storyResolution ?? '') === storyResolution && normalizeDrawStrategy(cached.plannerStrategy) === plannerStrategy && cached.plans.every(plan => Boolean(plan.drawing) === toolPlanning) && (cached.generationMode ?? 'text') === planningGenerationMode && (!cached.promptMode || cached.promptMode === plannerMode) && (cached.templateKey ?? '') === templateKey) {
+        if (cached?.plans?.length === want && !cached.error && cached.plannerSystemKey === plannerSystemKey && (cached.agentLayoutKey ?? '') === agentLayoutKey && Boolean(cached.agentLayout) === agentLayout && (cached.storyResolution ?? '') === storyResolution && normalizeDrawStrategy(cached.plannerStrategy) === plannerStrategy && cached.plans.every(plan => Boolean(plan.drawing) === toolPlanning) && (cached.generationMode ?? 'text') === planningGenerationMode && (!cached.promptMode || cached.promptMode === plannerMode) && (cached.templateKey ?? '') === templateKey) {
           task.log.reusedPlan = true
           submitImages(cached.plans)
         } else result = await runDrawingPlanner({
@@ -3871,7 +3873,7 @@ function createRuntime(ctx, overrides, logger, deps) {
             signal: AbortSignal.any([task.controller.signal, AbortSignal.timeout(45000)]), agentLayout,
             temperature: plannerTemperatureOf(config.plannerTemperature),
             system: system + '\n\n【补足本轮分镜】已有 ' + plans.length + ' 张，仅补 ' + needed + ' 张。'
-              + '前面的张数和输出格式以本段为准。优先选择不同的段落，画面应有不同动作、景别或叙事作用，保留用户名单及世界书的画面规则。只写正文有依据的画面。'
+              + '前面的张数和输出格式以本段为准。参考已有分镜的挂载段，优先选择能留出正文间隔的其他段落。画面应有不同动作、景别或叙事作用，继续遵守前面的画面规则。只写正文有依据的画面。'
               + (supplementTools ? '只调用 draw_image。' : '只输出包含完整 <image> 块的 <images>，不要写新的 decision 或角色更新。'),
             text: plannerInput + '\n\n已提交的分镜（仅用于去重）：\n' + JSON.stringify(existing),
             onDrawImage: supplementTools ? input => calls.push(input) : undefined,
@@ -3915,7 +3917,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         + (result.usage ? '（token ' + result.usage.inputTokens + '+' + result.usage.outputTokens + '）' : ''))
 
       const characterSnapshot = characterUpdates ? visualSnapshot : null
-      const plan = { messageId: String(messageId ?? ''), turn, partial: Boolean(shortfall || heldBack.length || missingMounts.size), ...(imageGeneration && { requestedCount: want }), generationMode: planningGenerationMode, promptMode: plannerMode, plannerStrategy, ...(agentLayout && { agentLayout, agentLayoutKey }), ...(storyResolution && { storyResolution }), templateKey, at: Date.now(), plans, skipped, reason: toolPlanning && skipped ? skipReason : parsed.reason, characterSnapshot, historyWarning, raw: plans.length ? '' : String(result.text || streamed).slice(0, 4000), card: card?.name ?? null }
+      const plan = { messageId: String(messageId ?? ''), turn, partial: Boolean(shortfall || heldBack.length || missingMounts.size), ...(imageGeneration && { requestedCount: want }), generationMode: planningGenerationMode, promptMode: plannerMode, plannerStrategy, ...(agentLayout && { agentLayout, agentLayoutKey }), ...(storyResolution && { storyResolution }), templateKey, plannerSystemKey, at: Date.now(), plans, skipped, reason: toolPlanning && skipped ? skipReason : parsed.reason, characterSnapshot, historyWarning, raw: plans.length ? '' : String(result.text || streamed).slice(0, 4000), card: card?.name ?? null }
       const warnings = characterWarnings()
       if (warnings.length) plan.characterWarnings = warnings
       if (failure) plan.error = String(failure?.message ?? failure)
