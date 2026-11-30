@@ -1,46 +1,26 @@
-import { USE_SKILL_TOOL } from './foreground-tools.js'
+import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME } from './story-tool-submission.js'
 import { isPluginSource } from './message-source.js'
 import { isTurnInput } from './session-turn-input.js'
-import { canonicalTavernSkillName } from './tavern-skills.js'
 
-const READ_VARIABLES_TOOLS = Object.freeze(new Set([
-  'tavern_read_variables'
-]))
-
-const SKILL_TOOLS = Object.freeze(new Set([
-  USE_SKILL_TOOL,
-  'skill',
-  'tavern_read_skill_reference'
-]))
-
-const WORLDBOOK_TOOLS = Object.freeze(new Set([
-  'query_lorebook',
-  'read_lorebook',
-  'list_lorebook',
-  'grep_lorebook',
-  'worldbook_list',
-  'worldbook_grep'
-]))
-
-const RECALL_HISTORY_TOOLS = Object.freeze(new Set([
-  'tavern_recall_history'
+// 正文协议载体工具本身承载历史正文或信封上下文，不能当作辅助工具痕迹清除。
+const PRESERVED_STORY_PROTOCOL_TOOLS = Object.freeze(new Set([
+  STORY_SUBMIT_TOOL_NAME,
+  STORY_CONTEXT_TOOL_NAME,
+  STORY_GENERATE_TOOL_NAME
 ]))
 
 const SYNTHETIC_HISTORY_PREFIXES = Object.freeze(['tvh_', 'tvc_'])
-const SKILL_CONTENT_NAME_RE = /<skill_content\b[^>]*\bname=(?:\\?"([^"\\]+)\\?"|'([^']+)')/gi
 
 function isSyntheticHistoryCallId(callId) {
   if (typeof callId !== 'string' || !callId) return false
   return SYNTHETIC_HISTORY_PREFIXES.some(prefix => callId.startsWith(prefix))
 }
 
-function classifyToolName(name) {
-  if (typeof name !== 'string' || !name) return null
-  if (READ_VARIABLES_TOOLS.has(name)) return 'readVariables'
-  if (SKILL_TOOLS.has(name)) return 'skill'
-  if (WORLDBOOK_TOOLS.has(name)) return 'worldbook'
-  if (RECALL_HISTORY_TOOLS.has(name)) return 'recallHistory'
-  return null
+function shouldStripToolCall(block) {
+  if (block?.type !== 'tool-call') return false
+  if (isSyntheticHistoryCallId(toolCallIdOf(block))) return false
+  if (typeof block.name === 'string' && PRESERVED_STORY_PROTOCOL_TOOLS.has(block.name)) return false
+  return true
 }
 
 function toolCallIdOf(block) {
@@ -67,17 +47,6 @@ function extractTextFromMessage(message) {
     .join('\n')
 }
 
-function extractSkillNameFromCall(block) {
-  if (!block || typeof block !== 'object') return ''
-  let args = block.arguments
-  if (typeof args === 'string') {
-    try { args = JSON.parse(args) } catch { return '' }
-  }
-  if (!args || typeof args !== 'object') return ''
-  const candidate = args.name ?? args.skill ?? args.skillName ?? ''
-  return typeof candidate === 'string' && candidate.trim() ? canonicalTavernSkillName(candidate.trim()) : ''
-}
-
 function isSkillInjectionMessage(message) {
   if (!message || typeof message !== 'object') return false
   if (message.source?.kind === 'skill-invocation') return true
@@ -86,18 +55,6 @@ function isSkillInjectionMessage(message) {
     if (/<skill_content\b/i.test(text)) return true
   }
   return false
-}
-
-function extractSkillNameFromMessage(message) {
-  if (typeof message?.source?.name === 'string' && message.source.name.trim()) {
-    return canonicalTavernSkillName(message.source.name.trim())
-  }
-  const text = extractTextFromMessage(message)
-  if (!text.includes('skill_content')) return ''
-  SKILL_CONTENT_NAME_RE.lastIndex = 0
-  const match = SKILL_CONTENT_NAME_RE.exec(text)
-  const raw = (match?.[1] || match?.[2] || '').trim()
-  return raw ? canonicalTavernSkillName(raw) : ''
 }
 
 function isToolResultOnlyUserMessage(message) {
@@ -135,40 +92,17 @@ function hasRemainingAssistantPayload(content) {
 }
 
 /**
- * 清理已完成历史轮次中 4 类前台工具（读变量、查世界书、召回历史、使用 Skill）的
- * tool-call / tool-result 与旧版 skill 注入痕迹。
+ * 清理已完成历史轮次中所有前台工具调用（tool-call / tool-result）及历史 Skill 注入痕迹。
  * - 不修改当前正在执行的轮次（index >= currentTurnStart）
- * - 不触碰 tvh_/tvc_ 合成历史调用与 submit_story 等非目标工具
- * - Skill 默认仅保留每个 Skill 全会话最近一次加载（keep-latest）
+ * - 不触碰 tvh_/tvc_ 合成历史调用与 submit_story / read_story_context / tavern_generate_body 正文协议工具
  * - 严格按 callId 成对剥离，并在修改 assistant 内容时移除失效的 replayState
  * - 非破坏式：无改动时直接返回原 messages 引用
  */
-export function projectCleanHistoryToolTraces(messages, { skillPolicy = 'keep-latest' } = {}) {
+export function projectCleanHistoryToolTraces(messages) {
   if (!Array.isArray(messages) || messages.length === 0) return messages
 
   const cutoff = findCurrentTurnStartIndex(messages)
   if (cutoff <= 0) return messages
-
-  const latestSkillCallPos = new Map()
-  const latestSkillInjectPos = new Map()
-  if (skillPolicy === 'keep-latest') {
-    for (let i = 0; i < messages.length; i += 1) {
-      const msg = messages[i]
-      if (msg?.role === 'assistant' && Array.isArray(msg.content)) {
-        for (let b = 0; b < msg.content.length; b += 1) {
-          const block = msg.content[b]
-          if (block?.type !== 'tool-call') continue
-          if (isSyntheticHistoryCallId(toolCallIdOf(block))) continue
-          if (classifyToolName(block.name) !== 'skill') continue
-          const key = extractSkillNameFromCall(block) || `__anon_${block.name}`
-          latestSkillCallPos.set(key, `${i}:${b}`)
-        }
-      } else if (isSkillInjectionMessage(msg)) {
-        const key = extractSkillNameFromMessage(msg) || '__anon_inject'
-        latestSkillInjectPos.set(key, i)
-      }
-    }
-  }
 
   const strippedCallIds = new Set()
   const strippedBlockKeys = new Set()
@@ -181,39 +115,13 @@ export function projectCleanHistoryToolTraces(messages, { skillPolicy = 'keep-la
     if (msg.role === 'assistant' && Array.isArray(msg.content)) {
       for (let b = 0; b < msg.content.length; b += 1) {
         const block = msg.content[b]
-        if (block?.type !== 'tool-call') continue
+        if (!shouldStripToolCall(block)) continue
         const callId = toolCallIdOf(block)
-        if (isSyntheticHistoryCallId(callId)) continue
-
-        const category = classifyToolName(block.name)
-        if (!category) continue
-
-        let shouldStrip = false
-        if (category === 'skill') {
-          if (skillPolicy === 'all') {
-            shouldStrip = true
-          } else if (skillPolicy === 'keep-latest') {
-            const key = extractSkillNameFromCall(block) || `__anon_${block.name}`
-            shouldStrip = latestSkillCallPos.get(key) !== `${i}:${b}`
-          }
-        } else {
-          shouldStrip = true
-        }
-
-        if (shouldStrip) {
-          strippedBlockKeys.add(`${i}:${b}`)
-          if (callId) strippedCallIds.add(callId)
-        }
+        strippedBlockKeys.add(`${i}:${b}`)
+        if (callId) strippedCallIds.add(callId)
       }
     } else if (isSkillInjectionMessage(msg)) {
-      let shouldStrip = false
-      if (skillPolicy === 'all') {
-        shouldStrip = true
-      } else if (skillPolicy === 'keep-latest') {
-        const key = extractSkillNameFromMessage(msg) || '__anon_inject'
-        shouldStrip = latestSkillInjectPos.get(key) !== i
-      }
-      if (shouldStrip) strippedMessageIndices.add(i)
+      strippedMessageIndices.add(i)
     }
   }
 

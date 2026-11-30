@@ -23,7 +23,7 @@ test('cleanHistoryToolTraces 设置默认关闭，支持开关校验与备份白
   )
 })
 
-test('projectCleanHistoryToolTraces 清理已完成历史轮次的 4 类前台工具调用，保留当前轮次、非目标工具与合成历史', () => {
+test('projectCleanHistoryToolTraces 清除已完成历史轮次中的所有前台工具调用（含插件工具与 Skill），保留当前轮次、正文协议工具与合成历史', () => {
   const messages = [
     {
       id: 'h1',
@@ -39,32 +39,35 @@ test('projectCleanHistoryToolTraces 清理已完成历史轮次的 4 类前台�
     },
     { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '推开门看看里面有什么。' }] },
     {
-      id: 'a1-tools',
+      id: 'a1-tools-with-text',
       role: 'assistant',
-      source: { kind: 'model', provider: 'openai', model: 'gpt', replayState: { version: 2, blocks: [1, 2, 3, 4] } },
+      source: { kind: 'model', provider: 'openai', model: 'gpt', replayState: { version: 2, blocks: [1, 2, 3, 4, 5] } },
       content: [
         { type: 'tool-call', id: 'c_var', name: 'tavern_read_variables', arguments: '{"action":"list"}' },
         { type: 'tool-call', id: 'c_wb', name: 'query_lorebook', arguments: '{"action":"search","query":"古堡"}' },
         { type: 'tool-call', id: 'c_hist', name: 'tavern_recall_history', arguments: '{"query":"钥匙"}' },
-        { type: 'tool-call', id: 'c_roll', name: 'tavern_roll', arguments: '{"expr":"1d20"}' }
+        { type: 'tool-call', id: 'c_roll', name: 'tavern_roll', arguments: '{"expr":"1d20"}' },
+        { type: 'tool-call', id: 'c_plugin', name: 'custom_plugin_tool', arguments: '{"foo":"bar"}' },
+        { type: 'text', text: '门后传来细微的回响。' }
       ]
     },
     { id: 'r_var', role: 'tool', toolCallId: 'c_var', source: { kind: 'tool', callId: 'c_var' }, content: [{ type: 'text', text: '{"hp":10}' }] },
     { id: 'r_wb', role: 'tool', toolCallId: 'c_wb', source: { kind: 'tool', callId: 'c_wb' }, content: [{ type: 'text', text: '古堡设定' }] },
     { id: 'r_hist', role: 'tool', toolCallId: 'c_hist', source: { kind: 'tool', callId: 'c_hist' }, content: [{ type: 'text', text: '上次拿到铜钥匙' }] },
     { id: 'r_roll', role: 'tool', toolCallId: 'c_roll', source: { kind: 'tool', callId: 'c_roll' }, content: [{ type: 'text', text: '18' }] },
+    { id: 'r_plugin', role: 'tool', toolCallId: 'c_plugin', source: { kind: 'tool', callId: 'c_plugin' }, content: [{ type: 'text', text: 'ok' }] },
     {
-      id: 'a1-only-wb',
+      id: 'a1-only-web',
       role: 'assistant',
       content: [
-        { type: 'reasoning', text: '先查一下世界书' },
-        { type: 'tool-call', id: 'c_wb_legacy', name: 'worldbook_grep', arguments: '{"q":"大厅"}' }
+        { type: 'reasoning', text: '先查一下资料' },
+        { type: 'tool-call', id: 'c_web', name: 'web_search', arguments: '{"q":"古堡"}' }
       ]
     },
     {
-      id: 'r_wb_legacy',
+      id: 'r_web',
       role: 'user',
-      content: [{ type: 'tool-result', toolCallId: 'c_wb_legacy', content: '大厅设定' }]
+      content: [{ type: 'tool-result', toolCallId: 'c_web', content: '搜索结果' }]
     },
     {
       id: 'a1-submit',
@@ -77,24 +80,24 @@ test('projectCleanHistoryToolTraces 清理已完成历史轮次的 4 类前台�
     {
       id: 'a2-tools',
       role: 'assistant',
-      content: [{ type: 'tool-call', id: 'c_var_now', name: 'tavern_read_variables', arguments: '{"action":"list"}' }]
+      content: [{ type: 'tool-call', id: 'c_custom_now', name: 'custom_plugin_tool', arguments: '{}' }]
     },
-    { id: 'r_var_now', role: 'tool', toolCallId: 'c_var_now', source: { kind: 'tool', callId: 'c_var_now' }, content: [{ type: 'text', text: '{"hp":9}' }] }
+    { id: 'r_custom_now', role: 'tool', toolCallId: 'c_custom_now', source: { kind: 'tool', callId: 'c_custom_now' }, content: [{ type: 'text', text: 'now' }] }
   ]
 
   const cleaned = projectCleanHistoryToolTraces(messages)
   assert.notEqual(cleaned, messages)
   assert.deepEqual(
     cleaned.map(m => m.id),
-    ['h1', 'h1:receipt', 'u1', 'a1-tools', 'r_roll', 'a1-submit', 'r_submit', 'u2', 'u2-frame', 'a2-tools', 'r_var_now']
+    ['h1', 'h1:receipt', 'u1', 'a1-tools-with-text', 'a1-submit', 'r_submit', 'u2', 'u2-frame', 'a2-tools', 'r_custom_now']
   )
 
-  const retainedToolsMsg = cleaned.find(m => m.id === 'a1-tools')
-  assert.deepEqual(retainedToolsMsg.content.map(b => b.id), ['c_roll'])
-  assert.equal(retainedToolsMsg.source.replayState, undefined)
+  const retainedTextMsg = cleaned.find(m => m.id === 'a1-tools-with-text')
+  assert.deepEqual(retainedTextMsg.content, [{ type: 'text', text: '门后传来细微的回响。' }])
+  assert.equal(retainedTextMsg.source.replayState, undefined)
 })
 
-test('projectCleanHistoryToolTraces 保留每个 Skill 全会话最近一次加载（含 tavern_use_skill 与旧名）', () => {
+test('projectCleanHistoryToolTraces 清除所有历史 Skill 调用与 <skill_content> 注入，保留当前轮次 Skill', () => {
   const messages = [
     { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第一轮' }] },
     { id: 'a1-sk', role: 'assistant', content: [{ type: 'tool-call', id: 'sk_1', name: 'tavern_use_skill', arguments: '{"action":"load","name":"novel-style"}' }] },
@@ -104,13 +107,11 @@ test('projectCleanHistoryToolTraces 保留每个 Skill 全会话最近一次加�
     { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第二轮' }] },
     { id: 'a2-sk', role: 'assistant', content: [{ type: 'tool-call', id: 'sk_2', name: 'skill', arguments: '{"name":"novel-style"}' }] },
     { id: 'r_sk2', role: 'tool', toolCallId: 'sk_2', content: [{ type: 'text', text: '<skill_content name="novel-style">v2</skill_content>' }] },
-    { id: 'inj_2', role: 'user', source: { kind: 'skill-invocation', name: 'novel-style' }, content: [{ type: 'text', text: '<skill_content name="novel-style">new</skill_content>' }] },
-    { id: 'a2', role: 'assistant', content: [{ type: 'text', text: '第二段正文。' }] },
-    { id: 'u3', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第三轮' }] }
+    { id: 'inj_2', role: 'user', source: { kind: 'skill-invocation', name: 'novel-style' }, content: [{ type: 'text', text: '<skill_content name="novel-style">new</skill_content>' }] }
   ]
 
   const cleaned = projectCleanHistoryToolTraces(messages)
-  assert.deepEqual(cleaned.map(m => m.id), ['u1', 'a1', 'u2', 'a2-sk', 'r_sk2', 'inj_2', 'a2', 'u3'])
+  assert.deepEqual(cleaned.map(m => m.id), ['u1', 'a1', 'u2', 'a2-sk', 'r_sk2', 'inj_2'])
 })
 
 test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决定是否清除历史工具调用', async () => {
@@ -125,8 +126,8 @@ test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决�
         prepareTurn: async () => ({ frame: { frameId: 'f1', branchId: 'b1', basedOnRevision: 1, source: {} } }),
         appendFrame: ({ messages }) => ({ messages, receipt: { appended: false } }),
         recordFrame: () => {},
-        visibleTools: async () => ['tavern_read_variables', 'query_lorebook'],
-        controlledToolNames: new Set(['tavern_read_variables', 'query_lorebook']),
+        visibleTools: async () => ['tavern_read_variables', 'custom_tool'],
+        controlledToolNames: new Set(['tavern_read_variables']),
         cleanHistoryToolTraces: async () => cleanHistoryToolTraces
       }
     })
@@ -135,8 +136,8 @@ test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决�
 
   const baseMessages = [
     { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第一轮输入' }] },
-    { id: 'a1-tool', role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'tavern_read_variables', arguments: '{}' }] },
-    { id: 'r1-tool', role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '{"hp":10}' }] },
+    { id: 'a1-tool', role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'custom_tool', arguments: '{}' }] },
+    { id: 'r1-tool', role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '{"ok":true}' }] },
     { id: 'a1-body', role: 'assistant', content: [{ type: 'text', text: '第一轮正文。' }] },
     { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第二轮输入' }] }
   ]
@@ -153,7 +154,7 @@ test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决�
   const offProjected = off.strategies.projectRequest({ sessionId: 's-off', messages: baseMessages, provider: 'openai', model: 'gpt-4o' })
   assert.deepEqual((offProjected?.messages || baseMessages).map(m => m.id), ['u1', 'a1-tool', 'r1-tool', 'a1-body', 'u2'])
 
-  // 开启时清除已完成历史轮次中的前台工具调用
+  // 开启时清除已完成历史轮次中的所有前台工具调用
   const on = makeStrategies(true)
   await on.strategies.prepareStep({
     sessionId: 's-on',

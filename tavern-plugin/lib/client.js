@@ -54433,7 +54433,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
                                     onCommit: value => saveDefault("storyToolHistoryMode", value) })))),
                     group("高级", "",
                         card(sw("reasoningStreamOnly", "流式显示思维链", "思考内容在生成过程中自动铺开，本次思考写完立即收起；不改变宿主「工作步骤展示」的档位。关闭后宿主怎么显示就怎么显示。", true),
-                            sw("cleanHistoryToolTraces", "清除历史正文工具调用痕迹", "开启后，发给模型时会非破坏式清除已完成历史轮次中的读变量、查世界书、召回历史、使用 Skill 等前台工具调用及结果（保留最近一次 Skill 加载与当前轮次，不影响存档、界面显示与「输入走工具调用」回放）。默认关闭。", false),
+                            sw("cleanHistoryToolTraces", "清除历史正文工具调用痕迹", "开启后，发给模型时会非破坏式清除已完成历史轮次中的所有前台工具调用、结果与 Skill 注入痕迹（保留当前轮次，不影响存档、界面显示与「输入走工具调用」回放）。默认关闭。", false),
                             sw("longPressSendRegenerate", "长按 1 秒发送键重新生成", "按住输入框右侧的发送键 1 秒，直接重新生成本轮正文，不打开「重新生成正文」的意见面板；触发前松开或移开即取消。默认关闭。", false),
                             sw("disableEnterSend", "关闭回车键发送消息", "开启后，在输入框按回车键只换行不发送，需要点击发送按钮（或按 Ctrl/Cmd + 回车）发送消息。默认关闭。", false),
                             sw("recentReplyFirst", "对话按最新回复排序", "关闭时左侧对话按创建时间固定排列（默认），打开或继续一个对话都不改变它的位置。打开后改成最近回复优先：只有生成出新回复的对话才会排到最前，单纯切换/打开对话不会把它顶上去，一行右侧的时间也换成最近回复时间。只改变列表顺序，不改动存档。", false),
