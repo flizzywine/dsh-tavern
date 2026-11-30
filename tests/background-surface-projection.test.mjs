@@ -1,6 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { backgroundSuppressedTurns } from '../tavern-plugin/lib/domain/background-surface.js'
+import { backgroundSuppressedTurns, rewindBackgroundSurface } from '../tavern-plugin/lib/domain/background-surface.js'
+
+test('rewind placeholders keep the reply identity but not its replay signatures', () => {
+  const signed = { kind: 'model', provider: 'anthropic', model: 'claude', usage: { inputTokens: 3 },
+    replayState: { response: { kind: 'pi-ai', version: 2, provider: 'anthropic', model: 'claude' }, blocks: [{ type: 'reasoning', thinkingSignature: 'x'.repeat(4000) }, { type: 'text' }] },
+    toolReplay: { provider: 'anthropic', model: 'claude', thoughtSignature: 'y'.repeat(1000) } }
+  const events = [
+    { seq: 0, type: 'user/message', data: { text: '正文' } },
+    { seq: 1, type: 'assistant/message', data: { turn: 1, step: 1, message: { source: signed, content: [{ type: 'reasoning', text: '想' }, { type: 'text', text: '结算' }] } } },
+    { seq: 2, type: 'turn/end', data: { turn: 1 } }
+  ]
+  const session = { events, surface: { nodes: [0, 1] }, append(type, data, options) { events.push({ seq: events.length, type, data, ...(options || {}) }) } }
+  assert.equal(rewindBackgroundSurface(session, -1, null, 4), 2)
+  const placeholder = events.find(event => event.type === 'assistant/message' && event.surfaceOp)
+  assert.deepEqual(placeholder.data.message.content, [])
+  assert.deepEqual(placeholder.data.message.source, { kind: 'model', provider: 'anthropic', model: 'claude', usage: { inputTokens: 3 } })
+  // The shadowed reply itself keeps its replay state untouched.
+  assert.equal(events[1].data.message.source.replayState.blocks.length, 2)
+})
 test('durable rollback excludes tool and reasoning turns including older rollback records', () => {
   const events = [
     { type: "projection-cache", data: { turn: 1 } },
