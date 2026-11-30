@@ -493,9 +493,10 @@ try{
   window.actionCalls=[]
  `,viewer,card,parts,scriptLayer,`
   const illustration=h(TavernIllustrationCard,{sessionId:'test',turn:1,item:{id:'picture',kind:'dsh-tavern-image/image',attachment:{},caption:'操作栏验证',prompt:'A room',status:'ready',actions:[{id:'image-edit',label:'改图'}]},illustrator:{revise:async()=>{},redraw:async()=>{},editPrompt:async()=>{},action:async r=>window.actionCalls.push(r)}})
-  ReactDOM.createRoot(document.querySelector('#host')).render(h(TavernScriptLayerPart,{layer:{sessionId:'test',messageId:1},partIndex:0,text:'正文'},h('p',null,'正文'),h(TavernScriptLayerMedia,{id:'picture'},illustration)))
+  const failed=h(TavernIllustrationCard,{sessionId:'test',turn:1,item:{id:'failed-picture',kind:'dsh-tavern-image/image',status:'failed',error:'渠道超时'},illustrator:{}})
+  ReactDOM.createRoot(document.querySelector('#host')).render(h(React.Fragment,null,h(TavernScriptLayerPart,{layer:{sessionId:'test',messageId:1},partIndex:0,text:'正文'},h('p',null,'正文'),h(TavernScriptLayerMedia,{id:'picture'},illustration)),h('section',{id:'failed-picture'},failed)))
  })()`].join('\n')})
- const toolbar=page.locator('#host .dsh-tavern-image-actions');await toolbar.waitFor()
+ const toolbar=page.locator('#host .dsh-tavern-image-actions').filter({has:page.getByRole('button',{name:'删除图片',exact:true})});await toolbar.waitFor()
  assert.equal(await toolbar.count(),1)
  const boxes=await toolbar.locator('button').evaluateAll(buttons=>buttons.map(b=>({top:b.getBoundingClientRect().top,text:b.textContent})))
  assert.equal(new Set(boxes.map(b=>b.top)).size,1,JSON.stringify(boxes))
@@ -516,6 +517,8 @@ try{
  await page.waitForFunction(()=>window.actionCalls.some(call=>call.actionId==='image-edit'))
  await toolbar.getByRole('button',{name:'删除图片',exact:true}).click()
  await page.waitForFunction(()=>window.actionCalls.some(call=>call.method==='removePluginMediaVersion'))
+ await page.locator('#failed-picture').getByRole('button',{name:'移除',exact:true}).click()
+ await page.waitForFunction(()=>window.actionCalls.some(call=>call.method==='removePluginMediaVersion' && call.itemId==='failed-picture' && call.version===null))
  await page.getByRole('button',{name:'设置',exact:true}).click()
  const placementSelect=page.getByLabel('生图显示位置')
  if(!await placementSelect.isVisible())await page.locator('summary').filter({hasText:'图片显示'}).click()
