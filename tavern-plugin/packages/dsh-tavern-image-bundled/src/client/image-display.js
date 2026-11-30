@@ -14,7 +14,7 @@
 :is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button:hover:not(:disabled) { border-color: currentColor; }
 :is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; }
 @media (pointer: coarse) { :is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button { min-block-size: 36px; } }
-[data-dti-layout-flow] { container: dti-layout-flow / inline-size; min-inline-size: 0; }
+[data-dti-layout-flow] { container: dti-layout-flow / inline-size; min-inline-size: 0; max-inline-size: 100%; }
 [data-dti-inline-layout] { clear: both; }
 [data-dti-inline-layout] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
 [data-dti-inline-layout] > [data-dti-inline-picture] > .dti-inline-picture-frame { margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto) !important; }
@@ -65,7 +65,6 @@
   [data-dti-inline-wrap=side][data-dti-custom-side] > img { left: auto; translate: none; }
   [data-dti-inline-wrap=side] > :is(.dsh-tavern-image-preview, img), [data-dti-inline-wrap=side] .dti-inline-picture-frame { width: 100% !important; }
   [data-dti-inline-wrap=side] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; max-height: none !important; }
-  [data-dti-wrap-prose=side] [data-dti-side-resume] { clear: both; }
   [data-dti-before-picture] { display: flow-root !important; clear: both; box-sizing: border-box; margin-block-end: 0 !important; min-block-size: var(--dti-pair-height); }
   [data-dti-before-picture=right] { padding-inline-end: calc(var(--dti-pair-width) + 16px); }
   [data-dti-before-picture=left] { padding-inline-start: calc(var(--dti-pair-width) + 16px); }
@@ -88,13 +87,15 @@
 [data-dti-layout-flow] > [data-dsh-script-media]:has(:is([data-dti-inline-wrap], [data-dti-picture-pair])) > div { display: contents; }
 [data-dti-layout-flow] > [data-dti-wrap-prose] { display: block; }
 /* Stage narration must share the float context. Keep lazy layout for the other blocks. */
+[data-dti-layout-flow] > [data-dti-wrap-prose],
 [data-dti-layout-flow] > [data-dti-wrap-prose] > *,
 [data-dti-layout-flow] .fork-bubbles > [data-dti-wrap-prose],
 [data-dti-layout-flow] .fork-bubbles > :is([data-dti-before-picture], :has([data-dti-before-picture])) { content-visibility: visible !important; }
 [data-dti-layout-flow] > .fork-bubbles:has(> [data-dti-wrap-prose]) { display: block; }
 [data-dti-layout-flow] > .fork-bubbles:is([data-dti-wrap-prose], :has(> [data-dti-wrap-prose])) > * + * { margin-block-start: .8em; }
-[data-dti-layout-flow] > .fork-bubbles > [data-dti-wrap-prose] ~ *,
-[data-dti-layout-flow] > :is([data-dti-wrap-prose=side], .fork-bubbles:has(> [data-dti-wrap-prose=side])) + * { clear: both; }
+[data-dti-layout-flow] > .fork-bubbles > [data-dti-wrap-prose=side] ~ :not([data-dti-wrap-prose=side]),
+[data-dti-layout-flow] > :is([data-dti-wrap-prose=side], .fork-bubbles:has(> [data-dti-wrap-prose=side])) + :not([data-dti-wrap-prose=side], .fork-bubbles:has(> [data-dti-wrap-prose=side])) { clear: both; }
+[data-dti-layout-flow] .fork-bubbles > [data-dti-wrap-prose=side]:has(.fork-bubble) { display: flow-root; }
 [data-dti-inline-editing] { cursor: pointer; }
 [data-dti-inline-editing] > :is(img, .dsh-tavern-image-preview) { cursor: pointer; }
 [data-dti-inline-selected] { position: relative; }
@@ -228,6 +229,31 @@ button.dti-inline-resize {
       return pictureProse(prose)
     }
 
+    function followingSideProse(prose, slot) {
+      if (!prose) return []
+      const blocks = [prose]
+      let current = prose
+      while (true) {
+        const next = current.nextElementSibling || (current.parentElement !== slot.parentElement ? current.parentElement.nextElementSibling : null)
+        const block = next?.matches('.fork-bubbles') && next.querySelector('.fork-bubble') ? next.firstElementChild : next
+        if (pictureProse(block)) {
+          const afterBlock = block.nextElementSibling || block.parentElement.closest('.dsh-tavern-story-body')?.nextElementSibling
+          const nextPicture = afterBlock?.matches(DISPLAY_FIGURES) ? afterBlock
+            : afterBlock?.matches('[data-dsh-script-media], .dsh-tavern-plugin-media-list') ? afterBlock.querySelector(DISPLAY_FIGURES) : null
+          if (nextPicture && ['auto', 'side'].includes(nextPicture.dataset.dtiPlanWrap)
+            && !followingPictureProse(inlineLayoutSlot(nextPicture))) break
+          blocks.push(block)
+          current = block
+        } else if (block?.matches('.fork-stage-paragraph, .fork-bubble')
+          && pictureProse(block.nextElementSibling)) {
+          // Let a dialogue row follow the float when there is narration beyond it.
+          blocks.push(block, block.nextElementSibling)
+          current = block.nextElementSibling
+        } else break
+      }
+      return blocks
+    }
+
     function pictureProse(prose) {
       if (!prose?.matches('.fork-bubbles, .fork-stage-markdown, .dsh-tavern-colored-markdown, .markdown, p, [data-dti-prose]')) return null
       if (prose.matches('.fork-bubble') || prose.querySelector('.fork-bubble, figure, img, h1, h2, h3, h4, pre, table, ol, ul, iframe')) return null
@@ -236,8 +262,8 @@ button.dti-inline-resize {
 
     function agentNarration(prose) {
       if (!prose) return null
-      const [first, second] = prose.querySelectorAll('p')
-      return !pictureDialogue(first || prose) || (second && !pictureDialogue(second)) ? prose : null
+      const paragraphs = [...prose.querySelectorAll('p')]
+      return (paragraphs.length ? paragraphs : [prose]).some(paragraph => !pictureDialogue(paragraph)) ? prose : null
     }
 
     function pictureDialogue(node, text = node.textContent.trim()) {
@@ -265,30 +291,20 @@ button.dti-inline-resize {
       return slot?.matches(DISPLAY_FIGURES) || (slot?.matches('[data-dsh-script-media]') && slot.querySelector(DISPLAY_FIGURES))
     }
 
-    function agentSideWrapProse(item, prose, slot, width, settings, requestedWrap) {
+    function agentSideWrapProse(item, blocks, slot, width, settings, requestedWrap) {
       if (isInlinePictureSlot(slot.previousElementSibling)) return null
-      const paragraphs = [...prose.querySelectorAll('p')]
-      if (!paragraphs.length) paragraphs.push(prose)
+      const paragraphs = blocks.filter(pictureProse).flatMap(block => {
+        const children = [...block.querySelectorAll('p')]
+        return children.length ? children : [block]
+      })
       const first = paragraphs[0]
       const texts = paragraphs.map(node => node.textContent.trim())
-      const isShort = (text, cjkMinimum, latinMinimum) => text.length <
-        (/[\u3400-\u9fff]/u.test(text) ? cjkMinimum : latinMinimum)
-      const leadDialogue = pictureDialogue(first, texts[0])
-      if (leadDialogue) {
-        const narration = paragraphs[1]
-        if (!narration || pictureDialogue(narration, texts[1])) return null
-      }
+      if (paragraphs.every((node, index) => pictureDialogue(node, texts[index]))) return null
 
-      // A question can flow into its narration, while a new short beat resumes at full width.
-      const firstNarration = leadDialogue ? 1 : 0
-      const shortLead = isShort(texts[firstNarration], 30, 59)
-      const resume = paragraphs.find((node, index) => index > 0 &&
-        (pictureDialogue(node, texts[index]) || (!shortLead && index > firstNarration && isShort(texts[index], 30, 59)))) ??
-        (paragraphs.length > 1 && isInlinePictureSlot(prose.nextElementSibling) ? paragraphs.at(-1) : null)
       const { fontSize, lineHeight } = getComputedStyle(first)
       const em = parseFloat(fontSize) || 16
       const line = parseFloat(lineHeight) || em * 1.6
-      const advances = texts.slice(0, resume ? paragraphs.indexOf(resume) : texts.length).map(text => {
+      const advances = texts.map(text => {
         const cjk = text.match(/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/gu)?.length ?? 0
         return em * (cjk + (text.length - cjk) * .54)
       })
@@ -298,7 +314,9 @@ button.dti-inline-resize {
       const image = item.querySelector('img[src]')
       const aspect = image.naturalWidth ? image.naturalHeight / image.naturalWidth : 1
       const readableWidth = 220
-      const preferred = Math.min(Math.max(readableWidth, referenceWidth * Math.min(parseFloat(width) / 100, .39)), inlineWrapWidth(item, 'side'))
+      const shortPortrait = aspect > 1.18 && advances.reduce((total, advance) => total + advance, 0) < em * 190
+      const preferred = Math.min(shortPortrait ? 210 : Math.max(readableWidth, referenceWidth * Math.min(parseFloat(width) / 100, .39)),
+        inlineWrapWidth(item, 'side'))
       const minWidth = Math.min(preferred, aspect > 1.18 ? 184 : readableWidth)
       const chrome = (settings.caption && item.querySelector('figcaption') ? 24 : 0) +
         (settings.actions && item.querySelector('.dsh-tavern-image-actions, .dti-inline-actions') ? 36 : 0)
@@ -312,7 +330,7 @@ button.dti-inline-resize {
         const proseHeight = (lines + Math.max(0, advances.length - 1) * .5) * line
         const coverage = proseHeight / (candidate * aspect + chrome)
         if (lines < 3 || coverage < minimumCoverage) continue
-        const fit = { resume, beforeResume: resume ? paragraphs[paragraphs.indexOf(resume) - 1] : null, line, width: candidate }
+        const fit = { width: candidate }
         if (coverage >= .73) return fit
         fallback ??= fit
       }
@@ -328,13 +346,6 @@ button.dti-inline-resize {
       }
       const percent = Math.min(parseFloat(width), wasSide ? 48 : portrait ? 67 : 100) + '%'
       return wasSide ? `min(${percent}, ${portrait ? 280 : 320}px)` : percent
-    }
-
-    function markSideResume(prose, resume) {
-      const previous = prose.querySelector('[data-dti-side-resume]')
-      if (previous === resume) return
-      previous?.removeAttribute('data-dti-side-resume')
-      resume?.setAttribute('data-dti-side-resume', '')
     }
 
     function inlineWrapWidth(item, mode) {
@@ -492,8 +503,9 @@ button.dti-inline-resize {
             if (container && (wrap !== 'none' || agent)) nextObserved.add(container)
             if (!container || !prose) effectiveWrap = 'none'
             const wideAgentSide = agent && (wrap === 'side' || wrap === 'auto') && container?.clientWidth >= 500
+            const sideBlocks = effectiveWrap === 'side' ? followingSideProse(prose, slot) : []
             const sideProse = wideAgentSide && prose
-              ? agentSideWrapProse(item, prose, slot, width, settings, wrap) : null
+              ? agentSideWrapProse(item, sideBlocks, slot, width, settings, wrap) : null
             const shortProse = wideAgentSide && !sideProse && agentNarration(prose)
             const preceding = wideAgentSide && !sideProse ? precedingPictureProse(pairAnchor) : null
             const usedProse = preceding && (nextProse.has(preceding) || nextProse.has(preceding.closest('[data-dti-wrap-prose]')))
@@ -512,7 +524,9 @@ button.dti-inline-resize {
                 Math.max(sideProse.width + growBy, agentSideWidth(item, width, container.clientWidth)))
               item.style.setProperty('--dti-side-width', Math.round(expanded) + 'px')
             } else if (shortProse && !pair) {
-              item.style.setProperty('--dti-side-width', agentSideWidth(item, width, container.clientWidth) + 'px')
+              const sideWidth = agentSideWidth(item, width, container.clientWidth)
+              const tall = photo.naturalHeight > photo.naturalWidth * 1.18
+              item.style.setProperty('--dti-side-width', (tall ? Math.min(sideWidth, 220) : sideWidth) + 'px')
             } else item.style.removeProperty('--dti-side-width')
             item.removeAttribute('data-dti-agent-independent')
             setCustomWrap(item, effectiveWrap === 'side' ? container.clientWidth : 0, width, offset)
@@ -551,19 +565,18 @@ button.dti-inline-resize {
               continue
             }
             if (effectiveWrap === 'side' && item.dataset.dtiInlineLayout === 'center') item.dataset.dtiInlineLayout = 'right'
-            if (prose.hasAttribute('data-dti-before-picture')) clearProse(prose)
             item.dataset.dtiInlineWrap = effectiveWrap
             container.dataset.dtiLayoutFlow = ''
-            prose.dataset.dtiWrapProse = effectiveWrap
-            const mayResume = effectiveWrap === 'side' && sideProse?.beforeResume
-              && item.getBoundingClientRect().bottom - sideProse.beforeResume.getBoundingClientRect().bottom <= sideProse.line * 2.5
-            markSideResume(prose, mayResume ? sideProse.resume : null)
-            prose.toggleAttribute('data-dti-compact-prose', !settings.caption && !settings.actions)
-            prose.toggleAttribute('data-dti-text-scaled', textScale !== 100)
-            if (textScale === 100) prose.style.removeProperty('--dti-text-scale')
-            else prose.style.setProperty('--dti-text-scale', textScale / 100)
+            for (const block of effectiveWrap === 'side' ? sideBlocks : [prose]) {
+              if (block.hasAttribute('data-dti-before-picture')) clearProse(block)
+              block.dataset.dtiWrapProse = effectiveWrap
+              block.toggleAttribute('data-dti-compact-prose', block === prose && !settings.caption && !settings.actions)
+              block.toggleAttribute('data-dti-text-scaled', textScale !== 100)
+              if (textScale === 100) block.style.removeProperty('--dti-text-scale')
+              else block.style.setProperty('--dti-text-scale', textScale / 100)
+              nextProse.add(block)
+            }
             nextContexts.add(container)
-            nextProse.add(prose)
             if (effectiveWrap === 'both') {
               const requested = typeof width === 'string' ? container.clientWidth * parseFloat(width) / 100 : width || container.clientWidth * .38
               const centerWidth = Math.min(requested, inlineWrapWidth(item, 'both')) + 'px'
@@ -609,7 +622,6 @@ button.dti-inline-resize {
         }
         function clearProse(prose) {
           clearCenteredResume(prose)
-          markSideResume(prose, null)
           delete prose.dataset.dtiWrapProse
           delete prose.dataset.dtiCompactProse
           delete prose.dataset.dtiTextScaled

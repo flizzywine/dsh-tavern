@@ -3470,7 +3470,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
       const toolRoster = toolPlanning ? scoped.characters.filter(p => p.enabled !== false) : []
       const system = toolPlanning ? [
-        '你为本轮正文选择插图。用 draw_image，一图一次，最多 ' + want + ' 张。' + (smartRequested ? '没有值得画的场面时只写一句原因。' : '请按要求调用工具配图。'),
+        '你为本轮正文选择插图。用 draw_image，一图一次。' + (smartRequested ? '没有值得画的场面时只写一句原因。决定配图时，' : '') + '请提交 ' + want + ' 张不同分镜。优先选择不同的叙事时刻；同一时刻可分别画环境、动作和细节，均以正文为依据。',
         '按正文段首的编号定位。已登记人物使用唯一姓名或别名，穿着沿用当前记录。库外人物保留正文姓名或称呼，并填写当时可见的外貌 appearance。一次性要求只影响本轮构图。',
         agentLayout && agentImageLayoutGuidance + ' 把排版放进 draw_image 的 imageLayout。',
         agentLayoutFormat,
@@ -3544,9 +3544,10 @@ function createRuntime(ctx, overrides, logger, deps) {
         diag.record(traceId, 'planner-request', { layer: 'llm.stream arguments (not provider HTTP body)', provider, model, reasoningEffort: plannerEffort ?? null, temperature: plannerTemperatureOf(config.plannerTemperature), maxTokens: 12000, system: T(system), user: T(plannerInput) })
       }
 
-      task.label = imageGeneration ? '正文配图 · 最多 ' + want + ' 张' : '角色视觉历史更新'
+      task.label = imageGeneration ? '正文配图 · ' + want + ' 张' : '角色视觉历史更新'
       Object.assign(task.log, { promptMode: plannerMode, template: template?.name || null, generationMode: planningGenerationMode,
-        plannerFormat: toolPlanning ? 'draw_image' : 'xml', imageLayout: agentLayout ? 'agent' : 'default' })
+        plannerFormat: toolPlanning ? 'draw_image' : 'xml', imageLayout: agentLayout ? 'agent' : 'default',
+        ...(imageGeneration && { requestedCount: want }) })
       const abort = () => task.controller.abort(signal.reason)
       signal?.addEventListener('abort', abort, { once: true })
       if (signal?.aborted) abort()
@@ -3558,6 +3559,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       const seenPrompts = new Set()
       let submitChain = Promise.resolve()
       let submitError = null
+      let reserved = 0
       let streamed = ''
       let streamDecision = ''
       let decisionFrozen = false
@@ -3627,9 +3629,10 @@ function createRuntime(ctx, overrides, logger, deps) {
           }
           const identity = JSON.stringify(image.drawing?.call || [image.mount, sceneText, planCharacters])
           const promptIdentity = image.drawing ? identity : [sceneText, ...planCharacters.map(item => item.prompt)].join(' ').replace(/\s+/g, ' ').trim().toLowerCase()
-          if (seen.has(identity) || seenPrompts.has(promptIdentity) || seen.size >= want) continue
+          if (seen.has(identity) || seenPrompts.has(promptIdentity) || plans.length + reserved >= want) continue
           seen.add(identity)
           seenPrompts.add(promptIdentity)
+          reserved++
           const submitPicture = async () => {
             task.controller.signal.throwIfAborted()
             if (submissionStopped || !imageGeneration || (smart && (!decisionFrozen || streamDecision !== 'draw' || streamConflict))) return
@@ -3720,16 +3723,17 @@ function createRuntime(ctx, overrides, logger, deps) {
             onPlan?.(item)
             task.controller.signal.throwIfAborted()
           }
+          const runPicture = () => submitPicture().catch(error => { submitError ||= error }).finally(() => { reserved-- })
           if (sessionId && typeof deps.tavern?.beforeImageGenerate === 'function') {
             // Host waits are per picture: a missing character reference must not hold up unrelated scenes.
-            const pending = submitPicture().catch(error => { submitError ||= error })
+            const pending = runPicture()
             submitChain = Promise.all([submitChain, pending]).then(() => {})
-          } else submitChain = submitChain.then(submitPicture).catch(error => { submitError ||= error })
+          } else submitChain = submitChain.then(runPicture)
         }
       }
       const waitingForHistory = []
       const submitDrawing = drawing => {
-        if (seen.size >= want) { wordingWarnings.push('已达到本轮张数上限'); return }
+        if (plans.length + reserved >= want) return
         submitImages([{ drawing, after: drawing.call.after, mount: drawing.mount, title: drawing.call.scene,
           prompts: drawing.call.scene, subjects: drawSubjects(drawing, scoped, characterOutfits) }])
       }
@@ -3737,7 +3741,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       let failure = null
       try {
         const cached = reusePlan && !smart && !characterUpdates && messageId ? plansByMessage.get(String(messageId)) : null
-        if (cached?.plans?.length && !cached.error && (cached.agentLayoutKey ?? '') === agentLayoutKey && Boolean(cached.agentLayout) === agentLayout && (cached.storyResolution ?? '') === storyResolution && normalizeDrawStrategy(cached.plannerStrategy) === plannerStrategy && cached.plans.every(plan => Boolean(plan.drawing) === toolPlanning) && (cached.generationMode ?? 'text') === planningGenerationMode && (!cached.promptMode || cached.promptMode === plannerMode) && (cached.templateKey ?? '') === templateKey) {
+        if (cached?.plans?.length === want && !cached.error && (cached.agentLayoutKey ?? '') === agentLayoutKey && Boolean(cached.agentLayout) === agentLayout && (cached.storyResolution ?? '') === storyResolution && normalizeDrawStrategy(cached.plannerStrategy) === plannerStrategy && cached.plans.every(plan => Boolean(plan.drawing) === toolPlanning) && (cached.generationMode ?? 'text') === planningGenerationMode && (!cached.promptMode || cached.promptMode === plannerMode) && (cached.templateKey ?? '') === templateKey) {
           task.log.reusedPlan = true
           submitImages(cached.plans)
         } else result = await runDrawingPlanner({
@@ -3855,7 +3859,41 @@ function createRuntime(ctx, overrides, logger, deps) {
         }))
       }
       await submitChain
-      Object.assign(task.log, { skipped, warnings: [...heldBack, ...wordingWarnings].slice(0, 12) })
+      if (imageGeneration && !skipped && plans.length && plans.length < want && !failure && !result.failure && !submissionStopped
+        && !submitError && !task.controller.signal.aborted) {
+        const needed = want - plans.length
+        const supplementTools = toolPlanning && task.log.adoptedPlannerFormat !== 'xml'
+        const existing = plans.map(({ after, mount, title, prompts }) => ({ after, mount, title, prompts }))
+        const calls = []
+        try {
+          const supplement = await runPlanner(deps.llm, {
+            provider, model, reasoningEffort: plannerEffort, sessionId: sessionId || 'dsh-image-workbench',
+            signal: AbortSignal.any([task.controller.signal, AbortSignal.timeout(45000)]), agentLayout,
+            temperature: plannerTemperatureOf(config.plannerTemperature),
+            system: system + '\n\n【补足本轮分镜】已有 ' + plans.length + ' 张，仅补 ' + needed + ' 张。'
+              + '前面的张数和输出格式以本段为准。优先选择不同的段落，画面应有不同动作、景别或叙事作用，保留用户名单及世界书的画面规则。只写正文有依据的画面。'
+              + (supplementTools ? '只调用 draw_image。' : '只输出包含完整 <image> 块的 <images>，不要写新的 decision 或角色更新。'),
+            text: plannerInput + '\n\n已提交的分镜（仅用于去重）：\n' + JSON.stringify(existing),
+            onDrawImage: supplementTools ? input => calls.push(input) : undefined,
+          })
+          if (!supplement.failure) {
+            for (const input of calls) acceptDrawing(input, submitDrawing)
+            if (!calls.length || plans.length + reserved < want) {
+              const extra = readImagePlans(supplement.text).filter(image => !image.subjectsError
+                && (!supplementTools || !existing.some(shot => imageAnchorText(shot.mount) === imageAnchorText(image.mount))))
+              if (extra.length) submitImages(extra)
+            }
+          } else heldBack.push(supplement.failure)
+        } catch (error) {
+          if (!task.controller.signal.aborted) heldBack.push(String(error?.message ?? error))
+        }
+        await submitChain
+        task.log.supplemented = true
+      }
+      const shortfall = imageGeneration && !skipped && plans.length < want
+      if (shortfall && plans.length) heldBack.push('本轮计划 ' + want + ' 张，实际提交 ' + plans.length + ' 张')
+      Object.assign(task.log, { skipped, toolCalls, ...(imageGeneration && { plannedCount: plans.length }),
+        warnings: [...heldBack, ...wordingWarnings].slice(0, 12) })
       signal?.removeEventListener('abort', abort)
       failure ||= submitError || (result.failure ? new Error(result.failure) : null)
       if (task.controller.signal.aborted) {
@@ -3877,7 +3915,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         + (result.usage ? '（token ' + result.usage.inputTokens + '+' + result.usage.outputTokens + '）' : ''))
 
       const characterSnapshot = characterUpdates ? visualSnapshot : null
-      const plan = { messageId: String(messageId ?? ''), turn, partial: Boolean(heldBack.length || missingMounts.size), generationMode: planningGenerationMode, promptMode: plannerMode, plannerStrategy, ...(agentLayout && { agentLayout, agentLayoutKey }), ...(storyResolution && { storyResolution }), templateKey, at: Date.now(), plans, skipped, reason: toolPlanning && skipped ? skipReason : parsed.reason, characterSnapshot, historyWarning, raw: plans.length ? '' : String(result.text || streamed).slice(0, 4000), card: card?.name ?? null }
+      const plan = { messageId: String(messageId ?? ''), turn, partial: Boolean(shortfall || heldBack.length || missingMounts.size), ...(imageGeneration && { requestedCount: want }), generationMode: planningGenerationMode, promptMode: plannerMode, plannerStrategy, ...(agentLayout && { agentLayout, agentLayoutKey }), ...(storyResolution && { storyResolution }), templateKey, at: Date.now(), plans, skipped, reason: toolPlanning && skipped ? skipReason : parsed.reason, characterSnapshot, historyWarning, raw: plans.length ? '' : String(result.text || streamed).slice(0, 4000), card: card?.name ?? null }
       const warnings = characterWarnings()
       if (warnings.length) plan.characterWarnings = warnings
       if (failure) plan.error = String(failure?.message ?? failure)

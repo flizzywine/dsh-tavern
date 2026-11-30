@@ -323,6 +323,12 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       await assertCurrent(task)
       const result = { attached: results.reduce((sum, value) => sum + value, 0), total: plans.length }
       const warnings = [...(plan?.characterWarnings ?? []), plan?.historyWarning].filter(Boolean)
+      if (plan?.requestedCount !== undefined) {
+        result.requestedCount = plan.requestedCount
+        if (!plan.skipped && result.attached > 0 && result.attached < result.requestedCount) {
+          warnings.unshift('本轮需要 ' + plan.requestedCount + ' 张，实际生成并挂载 ' + result.attached + ' 张')
+        }
+      }
       if (task.manual && (plan?.error || plan?.partial || result.attached < result.total) && existing.some(media =>
         isPluginImage(media) && media.textVersion === textVersion && media.status === 'ready' && !task.removedOld?.has(media.id))) {
         warnings.unshift('有画面未完成，保留了尚未替换的旧图')

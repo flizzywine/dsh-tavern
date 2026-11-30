@@ -183,3 +183,54 @@ test('36 end-to-end planning rounds retain prompt contents through six channel p
     })
   }
 })
+
+test('requested count fills missing shots without redrawing submitted images', async t => {
+  const body = ['A brass compass lies on a bench.', 'A blue light shines through the window.', 'A bird lands on a rail.']
+  const text = body.join('\n\n')
+  const scene = ['brass compass on a bench', 'blue light through the window', 'bird landing on a rail']
+  let strategy, requests, payloads
+  const runtime = await (await imagePluginFixture(t, {
+    config: { plannerCount: 3, imageBackend: 'sdwebui', activeImageChannel: 'sd',
+      imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
+    tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
+      getTurn: async () => ({ text, paragraphs: numberParagraphs(text), textVersion: 'v1', card: { id: 'count' } }),
+      attach: async () => ({ id: crypto.randomUUID() }), update: async () => {} },
+    llm: { async *stream(request) {
+      const supplement = request.system.includes('【补足本轮分镜】')
+      requests.push(supplement)
+      if (supplement) {
+        assert.match(request.system, /已有 2 张，仅补 1 张/)
+        assert.match(request.messages[0].content[0].text, /已提交的分镜[\s\S]*brass compass/)
+      }
+      for (const i of supplement ? [0, 2] : [0, 1]) {
+        if (request.tools && strategy !== 'legacy-fallback') {
+          yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: i + 1, scene: scene[i] }) } }
+        } else {
+          yield { type: 'text-delta', text: '<image><regex>' + body[i] + '</regex><prompts>' + scene[i] + '</prompts></image>' }
+        }
+      }
+    } },
+  })).start()
+  globalThis.fetch = async (_url, init) => {
+    payloads.push(JSON.parse(init.body).prompt)
+    return imageJson({ images: [png] })
+  }
+  for (strategy of ['state', 'direct', 'candidates', 'verified', 'original', 'legacy-fallback']) {
+    await t.test(strategy, async () => {
+      requests = []; payloads = []
+      assert.equal((await runtime.request('config', { plannerStrategy: strategy === 'legacy-fallback' ? 'state' : strategy })).status, 200)
+      const result = await runtime.request('draw-turn', { gameId: 'count-' + strategy, turn: 1 })
+      assert.equal(result.body.requestedCount, 3, JSON.stringify(result.body))
+      assert.equal(result.body.attached, 3, JSON.stringify(result.body))
+      assert.equal(payloads.length, 3)
+      for (const phrase of scene) assert.equal(payloads.filter(prompt => prompt.includes(phrase)).length, 1)
+      assert.equal(requests.filter(Boolean).length, 1)
+      const [{ id }] = (await runtime.request('runtime')).body.tasks
+      const { log } = (await runtime.request('task-log?id=' + id)).body
+      assert.equal(log.requestedCount, 3)
+      assert.equal(log.plannedCount, 3)
+      assert.equal(log.supplemented, true)
+      assert.ok(log.jobs.every(job => job.attachment.state === 'ready'))
+    })
+  }
+})

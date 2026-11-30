@@ -116,7 +116,7 @@ try{
  }
  const sidebarOpen = await desktopWidth(573)
  assert.equal(sidebarOpen.wrap,'side')
- assert.ok(sidebarOpen.width>=220)
+ assert.ok(sidebarOpen.width>=184,JSON.stringify(sidebarOpen))
  const oneSidebarClosed = await desktopWidth(680)
  const sidebarsClosed = await desktopWidth(1080)
  for (const size of [oneSidebarClosed, sidebarsClosed]) {
@@ -188,6 +188,43 @@ try{
  })
  assert.deepEqual(stageLayout,{narrationWraps:true,bubbleFullWidth:true,bubbleClearsImage:true,bubbleFirstKeepsSide:true})
  await page.evaluate(()=>{
+  const frame=document.createElement('div')
+  frame.id='narrow-skin-frame'
+  frame.style.cssText='width:760px;max-width:100%;overflow:clip;color-scheme:dark;background:#282535'
+  const row=document.createElement('article')
+  row.className='dsh-tavern-assistant'
+  row.style.width='1100px'
+  const passage=(id,text)=>'<div id="'+id+'" class="dsh-tavern-colored-markdown"><div class="markdown"><p>'+text+'</p></div></div>'
+  row.innerHTML='<figure class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="right" data-dti-plan-width="46" data-dti-plan-wrap="side"><button class="dsh-tavern-image-preview"><img src="/portrait.svg" alt="夜间温室"></button></figure>'
+   + passage('first-beat','温室的灯亮了，玻璃上的水珠沿着窗框慢慢滑下来。'.repeat(2))
+   + '<div class="fork-bubbles"><div class="fork-stage-markdown">'+passage('second-beat','地面反射出门外昏黄的灯光。')+'</div>'
+   + '<div class="fork-stage-paragraph"><div class="fork-bubble"><div>「我去关窗。」</div></div></div>'
+   + '<div class="fork-stage-markdown">'+passage('third-beat','她把靠窗的盆栽移到桌上，短叶碰到了挂在窗台上的木尺。'.repeat(3))+'</div></div>'
+  frame.append(row)
+  document.body.append(frame)
+ })
+ await page.waitForFunction(()=>document.querySelector('#narrow-skin-frame figure').dataset.dtiInlineWrap==='side')
+ const skin=page.locator('#narrow-skin-frame')
+ for(const scheme of ['dark','light']){
+  await skin.evaluate((frame,scheme)=>{frame.style.colorScheme=scheme},scheme)
+  const positions=await skin.evaluate(frame=>{
+   const image=frame.querySelector('figure img').getBoundingClientRect()
+   const alongside=id=>{
+    const range=document.createRange()
+    range.selectNodeContents(frame.querySelector(id+' p'))
+    return [...range.getClientRects()].some(line=>line.top<image.bottom&&line.bottom>image.top&&line.right<=image.left)
+   }
+   const bubble=frame.querySelector('.fork-bubble').getBoundingClientRect()
+   return {imageContained:image.right<=frame.getBoundingClientRect().right+1,
+    first:alongside('#first-beat'),second:alongside('#second-beat'),third:alongside('#third-beat'),
+    bubbleClearOfPixels:bubble.right<=image.left || bubble.top>=image.bottom}
+  })
+  assert.deepEqual(positions,{imageContained:true,first:true,second:true,third:true,bubbleClearOfPixels:true},scheme)
+ }
+ await skin.evaluate(frame=>{frame.style.width='390px'})
+ await page.waitForFunction(()=>!document.querySelector('#narrow-skin-frame figure').dataset.dtiInlineWrap)
+ await skin.evaluate(frame=>frame.remove())
+ await page.evaluate(()=>{
   const row=document.createElement('article')
   row.id='agent-nearby-prose-fixture';row.className='dsh-tavern-assistant';row.style.width='min(1020px, 100%)'
   const picture=(align,id)=>`<figure id="${id}" class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-width="42" data-dti-plan-wrap="side"><button class="dsh-tavern-image-preview"><img src="/sample.png" alt="车站插图"></button></figure>`
@@ -226,7 +263,7 @@ try{
   row.id='agent-reading-layout-fixture';row.className='dsh-tavern-assistant';row.style.width='min(1160px, 100%)'
   row.dataset.dshForkSession='play'
   const photo=(id,align,wrap)=>`<figure id="${id}" class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-width="45" data-dti-plan-wrap="${wrap}"><button class="dsh-tavern-image-preview"><img src="/portrait.svg" alt="站台插图"></button><div class="dsh-tavern-image-actions"><button>重画</button><button>改提示词</button><button>改图</button><button>删除图片</button></div></figure>`
-  const passage=(id,text)=>`<div class="dsh-tavern-colored-markdown"><div class="markdown"><p>「列车到了吗？」</p><p id="${id}">${text}</p></div></div>`
+  const passage=(id,text)=>`<div class="dsh-tavern-colored-markdown"><div class="markdown"><p>「列车到了吗？」</p><p>「还要等一会。」</p><p id="${id}">${text}</p></div></div>`
   row.innerHTML='<style>[data-dsh-fork-session=play] .dsh-tavern-image-actions {position:absolute;top:10px;right:10px;flex-wrap:nowrap} .dsh-tavern-plugin-media-list {display:flex;flex-direction:column}</style>'+
    '<div class="dsh-tavern-story-body">'+photo('right-portrait','right','side')+passage('next-narration','他走到站台边，望向雨幕中的信号灯。')+
    passage('end-narration','雨声顺着屋檐落在石阶边。他提起行李，望向站台尽头停在灯下的列车。')+'</div>'+

@@ -19,7 +19,7 @@ test('手动正文配图按宿主段号挂载，两位人物按视角与服装�
     { who: '小雨', action: 'smiling', outfit: 'white jacket' },
   ] }
   const runtime = await (await imagePluginFixture(t, { definitions,
-    config: { imageBackend: 'sdwebui', generationMode: 'text', promptMode: 'tags', activeImageChannel: 'sd', imageChannels: [
+    config: { plannerCount: 1, imageBackend: 'sdwebui', generationMode: 'text', promptMode: 'tags', activeImageChannel: 'sd', imageChannels: [
       { id: 'sd', provider: 'sdwebui', baseUrl: 'http://127.0.0.1:7860', name: 'fixture' },
     ] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
@@ -149,7 +149,7 @@ test('原版方案在试写和正文配图中使用原文和 XML，首张仍能�
   const image = (anchor, prompt) => ({ type: 'text-delta',
     text: '<image><regex>' + anchor + '</regex><title>月台</title><prompts>' + prompt + '</prompts></image>' })
   const fixture = await imagePluginFixture(t, {
-    config: { imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
+    config: { plannerCount: 2, imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', name: 'SD', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
       getTurn: async () => ({ text, paragraphs, textVersion: 'v1', card: { id: 'demo' } }),
@@ -198,7 +198,7 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
   const attached = [], requests = [], payloads = []
   let imageLayout = { align: 'right', width: 42, wrap: 'auto' }
   const fixture = await imagePluginFixture(t, {
-    config: { imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
+    config: { plannerCount: 1, imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', name: 'SD', baseUrl: 'https://sd.example.test', options: { size: '768x768' } }] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
       getTurn: async () => ({ text, paragraphs, textVersion: 'v1', card: { id: 'demo' } }),
@@ -272,7 +272,7 @@ test('点击配图等待正文后仍重新规划，成功时替换旧锚点的�
   let turnReads = 0, plans = 0
   const changes = []
   const fixture = await imagePluginFixture(t, {
-    config: { plannerEnabled: true, imageDisplayLayout: 'agent', imageBackend: 'sdwebui', activeImageChannel: 'sd',
+    config: { plannerEnabled: true, plannerCount: 1, imageDisplayLayout: 'agent', imageBackend: 'sdwebui', activeImageChannel: 'sd',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 5, onTurnSettled() {}, promptSection() {},
       list: async () => [...media.values()],
@@ -491,7 +491,7 @@ test('第一张分镜在规划流结束前发往渠道，每张只发一次', as
   const drawing = (after, scene) => ({ type: 'block-end', block: { type: 'tool-call', name: 'draw_image',
     arguments: JSON.stringify({ after, scene, shot: 'wide' }) } })
   const fixture = await imagePluginFixture(t, {
-    config: { plannerStrategy: 'state', imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
+    config: { plannerStrategy: 'state', plannerCount: 2, imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', name: 'SD', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
       getTurn: async () => ({ text, paragraphs, textVersion: 'v1', card: { id: 'demo' } }),
