@@ -214,6 +214,40 @@ try{
   }
  })
  assert.deepEqual(nearbyGeometry,{leftAligned:true,leftTextBeside:true,rightAligned:true,rightTextBeside:true,imagesLarger:true,bubblesClear:true})
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
+  row.id='agent-reading-layout-fixture';row.className='dsh-tavern-assistant';row.style.width='min(1160px, 100%)'
+  row.dataset.dshForkSession='play'
+  const photo=(id,align,wrap)=>`<figure id="${id}" class="dsh-tavern-illustration" data-kind="dsh-tavern-image/image" data-dti-plan-align="${align}" data-dti-plan-width="45" data-dti-plan-wrap="${wrap}"><button class="dsh-tavern-image-preview"><img src="/portrait.svg" alt="站台插图"></button><div class="dsh-tavern-image-actions"><button>重画</button><button>改提示词</button><button>改图</button><button>删除图片</button></div></figure>`
+  const passage=(id,text)=>`<div class="dsh-tavern-colored-markdown"><div class="markdown"><p>「列车到了吗？」</p><p id="${id}">${text}</p></div></div>`
+  row.innerHTML='<style>[data-dsh-fork-session=play] .dsh-tavern-image-actions {position:absolute;top:10px;right:10px;flex-wrap:nowrap} .dsh-tavern-plugin-media-list {display:flex;flex-direction:column}</style>'+
+   '<div class="dsh-tavern-story-body">'+photo('right-portrait','right','side')+passage('next-narration','他走到站台边，望向雨幕中的信号灯。')+
+   passage('end-narration','雨声顺着屋檐落在石阶边。他提起行李，望向站台尽头停在灯下的列车。')+'</div>'+
+   '<div class="dsh-tavern-plugin-media-list">'+photo('left-end-portrait','left','auto')+photo('right-independent-portrait','right','none')+'</div>'
+  document.body.append(row)
+ })
+ await page.waitForFunction(()=>document.querySelector('#right-independent-portrait').hasAttribute('data-dti-agent-independent'))
+ const readingLayout=await page.locator('#agent-reading-layout-fixture').evaluate(row=>{
+  const rect=id=>row.querySelector('#'+id).querySelector('img').getBoundingClientRect()
+  const alongside=(id, image, side)=>{
+   const range=document.createRange()
+   range.selectNodeContents(row.querySelector('#'+id))
+   return [...range.getClientRects()].some(line=>line.top<image.bottom && line.bottom>image.top &&
+    (side==='right' ? line.right<=image.left : line.left>=image.right))
+  }
+  const right=rect('right-portrait'),left=rect('left-end-portrait')
+  return {
+   rightWraps:alongside('next-narration',right,'right'),
+   leftWraps:alongside('end-narration',left,'left'),
+   toolbarsAligned:[...row.querySelectorAll('figure')].every(figure=>{
+    const image=rect(figure.id),actions=figure.querySelector('.dsh-tavern-image-actions').getBoundingClientRect()
+    return Math.abs(actions.left-image.left)<1 && Math.abs(actions.right-image.right)<1 &&
+     actions.top>=image.bottom && actions.top-image.bottom<12
+   }),
+  }
+ })
+ assert.deepEqual(readingLayout,{rightWraps:true,leftWraps:true,toolbarsAligned:true})
+ await page.locator('#agent-reading-layout-fixture').evaluate(row=>row.remove())
  const crowded=page.locator('#crowded-agent-turn')
  await page.evaluate(()=>{
   const turn=document.createElement('article')
