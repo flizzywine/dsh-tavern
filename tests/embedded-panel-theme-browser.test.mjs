@@ -244,12 +244,12 @@ test('Bloom paints both sidebars and keeps the fullscreen panel legible', async 
     </div></div>
   </body>`)
   await page.addStyleTag({ content: [base, theme, bloom].join('\n') })
-  const inspect = options => page.evaluate(({ enabled, dark = false, fullscreen = false }) => {
+  const inspect = options => page.evaluate(({ enabled, dark = false, fullscreen = false, open = false }) => {
     document.body.toggleAttribute('data-dsh-bloom-backdrop', enabled)
     document.body.toggleAttribute('data-ds-dark-theme', dark)
     const panel = document.querySelector('[data-sidebar-right-panel]')
     panel.setAttribute('data-sidebar-right-panel', fullscreen ? 'fullscreen' : 'push')
-    panel.toggleAttribute('data-sidebar-right-open', fullscreen)
+    panel.toggleAttribute('data-sidebar-right-open', open)
     const style = selector => getComputedStyle(document.querySelector(selector))
     return {
       left: style('#left').backgroundImage,
@@ -260,15 +260,20 @@ test('Bloom paints both sidebars and keeps the fullscreen panel legible', async 
       selected: style('.dsh-tavern-side-row.active').boxShadow,
     }
   }, options)
-  const light = await inspect({ enabled: true })
+  const light = await inspect({ enabled: true, open: true })
   assert.match(light.left, /linear-gradient\(158deg.*\/ 0\.6/)
   assert.match(light.right, /linear-gradient\(202deg.*\/ 0\.6/)
   assert.equal(light.leftContent, 'rgba(0, 0, 0, 0)')
   assert.equal(light.rightContent, 'rgba(0, 0, 0, 0)')
   assert.match(light.selected, /rgb\(83, 115, 46\) 2px 0px/)
-  const fullscreen = await inspect({ enabled: true, dark: true, fullscreen: true })
+  const fullscreen = await inspect({ enabled: true, dark: true, fullscreen: true, open: true })
   assert.notEqual(fullscreen.right, light.right)
   assert.equal(fullscreen.rightBase, 'rgb(237, 241, 233)')
+  for (const mode of [{}, { dark: true, fullscreen: true }]) {
+    const closed = await inspect({ enabled: true, ...mode })
+    assert.equal(closed.right, 'none')
+    assert.equal(closed.rightBase, 'rgba(0, 0, 0, 0)')
+  }
   const custom = await inspect({ enabled: false })
   assert.equal(custom.left, 'none')
   assert.equal(custom.right, 'none')

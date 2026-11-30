@@ -50,7 +50,8 @@ html[data-dsh-material="none"] body[data-dsh-bloom-backdrop] :is(.uV2eYG_card, [
         background: transparent;
     }
 
-    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel],
+    /* The closed panel keeps its width so the dock can slide in. Only paint it when open. */
+    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel][data-sidebar-right-open],
     body.dsh-tavern-shell-active[data-dsh-bloom-backdrop] [data-sidebar-right-panel="fullscreen"][data-sidebar-right-open] {
         background: linear-gradient(202deg, var(--dsh-bloom-side-top), var(--dsh-bloom-side-mid) 46%, var(--dsh-bloom-side-bottom));
     }
