@@ -138,7 +138,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             React.createElement(TavernDefaultModelSetting, { label: "卡片工作台默认模型", title: "工作台模型", description: "卡片工作台里创建和修改人物卡", fallback: "跟随前台", selection: state.settings?.defaultWorkbenchModel || null, catalog: state.modelCatalog, disabled: state.loading || state.busy, onChange: selection => saveDefault("defaultWorkbenchModel", selection) }),
             React.createElement(TavernDefaultModelSetting, { label: "前台对话压缩模型", title: "压缩模型", description: "用于整理较早的前台对话内容（手动 /compact 与自动压缩）；设为「跟随前台」时使用当前对话的前台模型", fallback: "跟随前台", selection: state.settings?.defaultCompactionModel || null, catalog: state.modelCatalog, disabled: state.loading || state.busy, onChange: selection => saveDefault("defaultCompactionModel", selection) }),
             null),
-                // the core's own slots; the stage's and its mods' (手机 · 通话模型) are on 舞台配置 › 舞台模型.
+                // the core's own slots; the stage's and its mods' (手机 · 通话模型) are on the 舞台引擎 tab.
                 h(TavernModelSlotGroups,{slots:state.modModelSlots.filter(slot=>slot.owner === 'core'),values:state.settings?.modModels,catalog:state.modelCatalog,scoringCatalog:state.scoringCatalog,disabled:state.loading || state.busy,onChange:saveSlot})),
             group("开局默认", "新对局继承开局设置。精修适用于所有对局。",
                 state.settings ? h(GlobalPlayDefaults, { settings: state.settings },
@@ -211,8 +211,10 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 h("p", null, "给酒馆加功能：粘贴插件作者的 GitHub 地址，或上传 ZIP 安装包。不支持 SillyTavern 插件。"),
                 h(TavernUserPluginsSettings)));
     }
-    // Opening this workbench loads its settings even without an open game.
-    const stageGlobalSettingsOptions = {rpc, notifySettingsChanged, TavernModelSlotGroups, SettingsGroup, SpineRuntimeEntry, ForkModManagerEntry};
+    // Opening this workbench loads its settings even without an open game. The 舞台引擎 tab speaks the stage panel's
+    // language (StageSection captions, one row per setting); the stage client draws the page (global-settings.js there).
+    const stageGlobalSettingsOptions = {rpc, notifySettingsChanged, TavernModelSlotGroups, InlineRow, HelpTip, SpineRuntimeEntry, ForkModManagerEntry,
+        StageSection: props => React.createElement(packUi.StageSection, props)};
     function TavernStageConfigTab() {
         const h = React.createElement;
         React.useEffect(() => galStageHold(), []);
@@ -221,14 +223,14 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         React.useEffect(() => {
             let active = true;
             rpc("prepareStageWorkbench", {}).then(runtime => {
-                if (active && runtime.status !== "ready") setError(runtime.installed ? "舞台配置暂时无法加载" : "舞台插件不可用");
+                if (active && runtime.status !== "ready") setError(runtime.installed ? "舞台引擎暂时无法加载" : "舞台插件不可用");
             }, err => { if (active) setError(err.message); });
             return () => { active = false; };
         }, []);
         const Page = enabled && stageViews ? stageViews.GlobalSettings : null;
         return h("div", {className:"fork-tab-scroll"},
-            h("div", {className:"dsh-tavern-settings-section dsh-tavern-global-settings dsh-tavern-stage-config", role:"region", "aria-label":"舞台配置"},
-                Page ? h(Page) : h("p", {className:"dsh-tavern-settings-desc", role:error ? "alert" : "status"}, error || "正在加载舞台配置…")));
+            h("div", {className:"ap-ui ap-stage dsh-session-settings dsh-stage-models", role:"region", "aria-label":"舞台引擎"},
+                Page ? h(Page) : error ? h("p", {className:"ap-alert", role:"alert"}, error) : h(PanelLoading, {shape:"fields", label:"正在加载舞台引擎…"})));
     }
     return { TavernSettingsSection, TavernPluginsSettingsSection, TavernStageConfigTab, stageGlobalSettingsOptions };
 }

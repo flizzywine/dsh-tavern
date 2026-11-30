@@ -298,13 +298,13 @@ test('候选项点击方式由全局设置保存，重新打开仍然生效', as
 
 // 对话气泡 / 舞台模式 are switched only in 舞台设置 › 基础设置 (four-state); the generation templates and their cost
 // are not shown in the app.
-test('舞台配置页没有卡片的基础设置和素材生图', async t => {
+test('舞台引擎页没有卡片的基础设置和素材生图', async t => {
   const { page, calls } = await openTavernSettings(t, { section: 'dsh-tavern: stage config tab', stageClient: true, respond(method) {
     if (method === 'prepareStageWorkbench') return { installed: true, status: 'ready' }
     if (method === 'getTavernSettings') return { settings: {}, modelCatalog: [], modModelSlots: [] }
   } })
-  await page.locator('section[aria-label="舞台模型"]').waitFor()
-  assert.equal(await page.locator('section[aria-label="基础设置"], section[aria-label="素材生图"]').count(), 0)
+  await page.getByRole('region', { name: '舞台引擎' }).getByRole('heading', { name: '模型' }).waitFor()
+  assert.equal(await page.getByRole('heading', { name: /^(基础设置|素材生图)/ }).count(), 0)
   assert.equal(await page.getByRole('switch', { name: '对话气泡' }).count(), 0)
   assert.equal(calls.some(call => call.method === 'getAssetEngineSettings'), false)
 })
@@ -399,8 +399,8 @@ test('酒馆插件恢复为独立设置页，加载原有插件列表', async t 
   assert.ok(calls.some(call=>call.method==='listUserPlugins'))
 })
 
-// Stage and mod model slots live in 舞台配置. 设置 › DSH Tavern shows the core's own.
-test('舞台模型与模组的模型只在舞台配置展示，保存沿用原有模型槽', async t => {
+// Stage and mod model slots live in the 舞台引擎 tab. 设置 › DSH Tavern shows the core's own.
+test('舞台引擎与模组的模型只在舞台引擎页展示，保存沿用原有模型槽', async t => {
   let settings = {defaultPlaySettings:{playerName:'你',backgroundTasks:{}},modModels:{'dsh.stage':{director:{provider:'p',model:'saved'}}}}
   const slots = [{modId:'dsh.stage',modName:'舞台',id:'director',label:'导演模型',fallback:'foreground',owner:'dsh-tavern-stage'},
     {modId:'dsh.phone',modName:'手机',id:'call',label:'通话模型',fallback:'foreground',owner:'dsh-tavern-stage-mods'}]
@@ -419,7 +419,7 @@ test('舞台模型与模组的模型只在舞台配置展示，保存沿用原�
   assert.equal(await general.page.locator('button[aria-label^="导演模型："], button[aria-label^="通话模型："]').count(),0)
   const stage = await openTavernSettings(t,{respond,section:'dsh-tavern: stage config tab',stageClient:true})
   await stage.page.locator('button[aria-label^="导演模型："]').waitFor()
-  await stage.page.locator('section[aria-label="舞台模型"] button[aria-label="通话模型：跟随前台"]').waitFor()
+  await stage.page.getByRole('region',{name:'舞台引擎'}).locator('button[aria-label="通话模型：跟随前台"]').waitFor()
   assert.equal(await stage.page.getByRole('button',{name:'停用',exact:true}).count(),0)
   assert.equal(await stage.page.getByRole('heading',{name:'舞台插件',exact:true}).count(),0)
   const picker=stage.page.locator('button[aria-label^="导演模型："]')
@@ -429,7 +429,7 @@ test('舞台模型与模组的模型只在舞台配置展示，保存沿用原�
   assert.equal(settings.modModels['dsh.stage'].director.model,'next')
 })
 
-test('从侧栏按需打开舞台配置，页面没有全局启动开关', async t => {
+test('从侧栏按需打开舞台引擎，页面没有全局启动开关', async t => {
   const {page, calls} = await openTavernSettings(t, {sidebarStart:true, stageClient:true, respond(method) {
     if (method === 'cardPluginScopes') return {scopes:{}}
     if (method === 'prepareStageWorkbench') return {installed:true,status:'ready'}
@@ -437,9 +437,9 @@ test('从侧栏按需打开舞台配置，页面没有全局启动开关', async
   const group = page.getByRole('region', {name:'舞台装置'})
   await group.getByRole('button', {name:'舞台素材', exact:true}).waitFor()
   assert.equal(calls.some(row => row.method === 'prepareStageWorkbench'), false)
-  await group.getByRole('button', {name:'舞台配置', exact:true}).click()
-  await page.getByRole('heading', {name:'舞台模型', exact:true}).waitFor()
-  await page.getByRole('heading', {name:'舞台模组', exact:true}).waitFor()
+  await group.getByRole('button', {name:'舞台引擎', exact:true}).click()
+  await page.getByRole('heading', {name:/^模型/}).waitFor()
+  await page.getByRole('heading', {name:/^模组/}).waitFor()
   assert.equal(await page.getByRole('switch', {name:'启动时加载舞台'}).count(), 0)
   assert.equal(await page.getByRole('button', {name:'本次加载舞台'}).count(), 0)
 })
