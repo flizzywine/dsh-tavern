@@ -309,3 +309,63 @@ test('流式思考超过折叠框高度时自动滚到底部，上翻阅读时�
 	await act(async () => root.render(element({ turn: 1, step: 1, blocks: [{ kind: 'reasoning', text: '第二步继续思考' }] })))
 	assert.equal(scrollTop, 760, '新一步思考重新展开时应自动滚到最新位置')
 })
+
+test('收起旧楼层时按展示正文估算高度（忽略超大 HTML 面板体积），并封顶 32000px', async t => {
+	class ObserverStub { observe() {} unobserve() {} disconnect() {} }
+	const page = createPage(t, {
+		IntersectionObserver: ObserverStub,
+		ResizeObserver: ObserverStub
+	})
+	const bigHtml = '<div>' + 'x'.repeat(500000) + '</div>'
+	const view = {
+		mode: 'story',
+		replyProjections: [
+			{ turn: 1, parts: [{ kind: 'markdown', text: '二十个字的正文内容示例展示' }, { kind: 'html', html: bigHtml }] }
+		]
+	}
+	const feature = page.context.createTavernStoryTranscriptFeature({
+		renderProjection: projection => React.createElement('div', { className: 'test-proj' }, projection.text)
+	})
+	const saved = story([
+		{ role: 'assistant', turn: 1, text: '二十个字的正文内容示例展示\n' + bigHtml },
+		{ role: 'assistant', turn: 2, text: '正'.repeat(50000) },
+		{ role: 'assistant', turn: 3, text: '倒数第二楼' },
+		{ role: 'assistant', turn: 4, text: '最新一楼' }
+	], 10)
+	await mount(page, React.createElement(feature.StoryTranscriptList, {
+		transcript: saved, view, sessionId: 's-held-height'
+	}))
+	const held = [...page.dom.window.document.querySelectorAll('article[data-story-held]')]
+	assert.equal(held.length, 2, '前两层旧楼层应处于收起占位状态')
+	assert.equal(held[0].style.height, '320px', 'HTML 面板按 200 字估算，不把 500KB HTML 算入高度')
+	assert.equal(held[1].style.height, '32000px', '超长纯正文楼层估算高度应封顶 32000px')
+})
+
+test('收起旧楼层且整楼投影为 mode: html（无 parts）时按固定 200 字估算高度', async t => {
+	class ObserverStub { observe() {} unobserve() {} disconnect() {} }
+	const page = createPage(t, {
+		IntersectionObserver: ObserverStub,
+		ResizeObserver: ObserverStub
+	})
+	const bigHtml = '<section>' + 'x'.repeat(400000) + '</section>'
+	const view = {
+		mode: 'story',
+		replyProjections: [
+			{ version: 2, turn: 1, mode: 'html', text: bigHtml }
+		]
+	}
+	const feature = page.context.createTavernStoryTranscriptFeature({
+		renderProjection: projection => React.createElement('div', { className: 'test-proj' }, projection.text)
+	})
+	const saved = story([
+		{ role: 'assistant', turn: 1, text: bigHtml },
+		{ role: 'assistant', turn: 2, text: '倒数第二楼' },
+		{ role: 'assistant', turn: 3, text: '最新一楼' }
+	], 11)
+	await mount(page, React.createElement(feature.StoryTranscriptList, {
+		transcript: saved, view, sessionId: 's-held-html-mode'
+	}))
+	const held = [...page.dom.window.document.querySelectorAll('article[data-story-held]')]
+	assert.equal(held.length, 1, '第 1 楼应处于收起占位状态')
+	assert.equal(held[0].style.height, '300px', 'mode: html 且无 parts 时应按 200 * 1.5 = 300px 估算')
+})

@@ -48060,17 +48060,18 @@ function createTavernStoryRowWindow(notify) {
 		near(key) { return near.has(key) },
 		// 收起的楼层的高度：量过的用量到的；没量过的按已量楼层每字多高来估（一层都没量过时每字 1.5px），
 		// 估过一次就不再随别的楼层变，免得每次重绘都挪动读者上方的内容。
-		height(key, text) {
+		height(key, textLength) {
 			if (measured.has(key)) return measured.get(key)
 			if (!estimated.has(key)) {
 				let height = 0, count = 0
 				for (const [row, value] of measured) if (chars.has(row)) { height += value; count += chars.get(row) }
-				estimated.set(key, Math.max(120, Math.round(text.length * (count > 0 ? height / count : 1.5))))
+				const estimate = Math.round(textLength * (count > 0 ? height / count : 1.5))
+				estimated.set(key, Math.max(120, Math.min(32000, estimate)))
 			}
-			chars.set(key, text.length)
+			chars.set(key, textLength)
 			return estimated.get(key)
 		},
-		remember(key, text) { chars.set(key, text.length) },
+		remember(key, textLength) { chars.set(key, textLength) },
 		// 提交之后、绘制之前：把读者眼前那一行挪回原来的位置。
 		restore() {
 			const held = anchor
@@ -48763,16 +48764,35 @@ function createTavernStoryTranscriptFeature(deps) {
 		for (let index = 0; index < rows.length; index++) {
 			const row = rows[index]
 			const renderKey = row.requestId ? 'request:' + row.requestId : row.key
-			const text = String(row.text || '')
-			if (windowed(row) && (rowWindow.covered || !rowWindow.window.near(row.key))) {
+			const deferred = windowed(row)
+			// Estimate from the displayed prose. An HTML panel can carry megabytes of embedded assets.
+			const projectionTurn = row.role === 'assistant' ? Number(row.legacyTurn) || 0 : 0
+			const sharedProjection = deferred && projectionTurn > 0 && row.key === 'turn:' + String(projectionTurn)
+				? (typeof tavernProjectionForTurn === 'function'
+					? (tavernProjectionForTurn(props.view, projectionTurn) || tavernProjectionForTurn(props.storyView, projectionTurn))
+					: null)
+				: null
+			const projection = sharedProjection || row.projection
+			const parts = projection?.parts
+			const textLength = !deferred ? 0 : Array.isArray(parts)
+				? parts.reduce(function (count, part) {
+					if (part?.kind === 'markdown') return count + String(part.text || '').length
+					return count + (part?.kind === 'html' ? 200 : 0)
+				}, 0)
+				: projection?.mode === 'html'
+					? 200
+					: (typeof row.message?.text === 'string'
+						? tavernStripHiddenProtocolBlocks(row.message.text, row.streaming).length
+						: String(row.text || '').length)
+			if (deferred && (rowWindow.covered || !rowWindow.window.near(row.key))) {
 				items.push(h('article', Object.assign({}, rowAttributes(row, transcript), {
 					key: renderKey, ref: rowWindow.window.refFor(row.key), 'data-story-held': '',
 					className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor dsh-tavern-story-held',
-					style: { height: rowWindow.window.height(row.key, text) + 'px' }
+					style: { height: rowWindow.window.height(row.key, textLength) + 'px' }
 				}), h('div', { className: 'dsh-tavern-story-floor-head' },
 					h('span', { className: 'dsh-tavern-story-floor-no' }, '第 ' + String(row.floorNo) + ' 楼'))))
 			} else {
-				if (windowed(row)) rowWindow.window.remember(row.key, text)
+				if (deferred) rowWindow.window.remember(row.key, textLength)
 				items.push(h(StoryTranscriptRow, { windowRef: windowed(row) ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transcript: transcript, markdown: renderText, running: storyBusy,
 					sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
 					showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,
