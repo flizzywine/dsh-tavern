@@ -137,7 +137,7 @@ function GalBacklog(props) {
             if (at >= 0) { glyphs[at] = { ...glyphs[at], tile: list.length }; list = [...list, accent]; }
         }
         return [h("bdi", { key: "t", className: "fork-gal-ransom-text" }, text),
-            h("bdi", { key: "r", className: "fork-gal-ransom", "aria-hidden": true, "data-shape": tiles.shape,
+            h("bdi", { key: "r", className: "fork-gal-ransom", "aria-hidden": true, "data-shape": tiles.shape, "data-fk-outline": "",
                 style: { "--gt-rot": (tiles.jitter?.rotate || 0) + "deg", "--gt-scale": tiles.jitter?.scale || 0 } }, ransom.ransomBlocks(h, glyphs, list))];
     }
     // art.backlog.avatar (C3): the face column of a spoken row (and of the player's with avatar.player) - the resolver's face

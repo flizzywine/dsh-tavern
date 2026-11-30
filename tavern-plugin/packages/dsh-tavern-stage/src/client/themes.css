@@ -5933,8 +5933,17 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* shape torn: cut-outs - every tile on a ragged outline (one per variant, so a word's neighbours tear
    differently), variants 3 and 4 in the face's heaviest weight (never a synthesised one) and 4 a narrow cut; the ink rim, a thin
    paper rim outside it (the cut-out's white edge) and the cast shadow are outline filters on the word, so they follow the tear
-   (ink = the panel ground, paper = the rows' ink, the title's its own). Vector, any size. */
-:is(.fork-gal-menu, .fork-gal-backlog) .fork-gal-ransom[data-shape="torn"] { filter: drop-shadow(.045em 0 0 var(--rk-ink)) drop-shadow(-.045em 0 0 var(--rk-ink)) drop-shadow(0 .045em 0 var(--rk-ink)) drop-shadow(0 -.045em 0 var(--rk-ink)) drop-shadow(.03em 0 0 var(--rk-paper)) drop-shadow(-.03em 0 0 var(--rk-paper)) drop-shadow(0 .03em 0 var(--rk-paper)) drop-shadow(0 -.03em 0 var(--rk-paper)) drop-shadow(.07em .07em 0 var(--rk-ink)); }
+   (ink = the panel ground, paper = the rows' ink, the title's its own). Vector, any size. One outline filter (theme-sheet.cjs
+   createStageOutlineFilters, 「outline filters」 below): its dilated rims trade a slightly different edge for speed - nine chained
+   drop-shadows stalled a 4K GPU 60-135 ms per menu open. */
+:is(.fork-gal-menu, .fork-gal-backlog) .fork-gal-ransom[data-shape="torn"] { --fk-outline-ink: var(--rk-ink); --fk-outline-ink-w: .045em; --fk-outline-paper: var(--rk-paper); --fk-outline-paper-w: .03em; --fk-outline-drop: .07em; filter: var(--fk-outline); }
+/* outline filters: what an element marked data-fk-outline asks of createStageOutlineFilters (theme-sheet.cjs). Registered, so
+   the script reads em as px and any colour token as rgb; unset (ink width 0) = no filter. */
+@property --fk-outline-ink-w { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fk-outline-paper-w { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fk-outline-drop { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fk-outline-ink { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --fk-outline-paper { syntax: "<color>"; inherits: false; initial-value: transparent; }
 :is(.fork-gal-menu, .fork-gal-backlog) .fork-gal-ransom[data-shape="torn"] > i:not(.fork-gal-ransom-gap) { clip-path: polygon(0% 5%, 17% 0%, 39% 4%, 62% 0%, 84% 3%, 100% 0%, 97% 26%, 100% 51%, 96% 77%, 100% 100%, 78% 96%, 53% 100%, 29% 95%, 9% 100%, 0% 96%, 4% 72%, 0% 47%, 3% 23%); }
 :is(.fork-gal-menu, .fork-gal-backlog) .fork-gal-ransom[data-shape="torn"] > i[data-r="0"] { clip-path: polygon(3% 0%, 28% 4%, 51% 0%, 74% 5%, 100% 2%, 96% 30%, 100% 58%, 97% 100%, 70% 95%, 44% 100%, 20% 96%, 0% 100%, 4% 66%, 0% 35%); }
 :is(.fork-gal-menu, .fork-gal-backlog) .fork-gal-ransom[data-shape="torn"] > i[data-r="1"] { clip-path: polygon(0% 0%, 23% 5%, 47% 1%, 70% 6%, 97% 0%, 100% 34%, 95% 62%, 100% 94%, 73% 100%, 49% 94%, 25% 100%, 2% 95%, 5% 60%, 0% 29%); }

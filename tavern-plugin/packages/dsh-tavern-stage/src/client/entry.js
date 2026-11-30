@@ -212,6 +212,7 @@ const stageClientPlugin = (() => {
                     theme.dataset.plugin='dsh-tavern-stage';
                     theme.dataset.pluginCss='dsh-tavern-stage/themes.css';
                     cleanups.push(createStageThemeSheet({style:theme,theme:__STAGE_THEME_PARTS__,document,MutationObserver:window.MutationObserver}));
+                    cleanups.push(createStageOutlineFilters({document,MutationObserver:window.MutationObserver,ResizeObserver:window.ResizeObserver,getComputedStyle:node=>window.getComputedStyle(node)}));
                     const anchor=document.querySelector('[data-plugin-css="dsh-tavern-plugin/features-after-stage.css"]');
                     document.head.insertBefore(theme,anchor);
                     const style=document.createElement('style');

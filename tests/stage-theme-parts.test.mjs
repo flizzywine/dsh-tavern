@@ -6,7 +6,7 @@ import {JSDOM} from 'jsdom'
 import {splitStageThemes} from '../tavern-plugin/packages/dsh-tavern-stage/lib/theme-parts.js'
 
 const require = createRequire(import.meta.url)
-const {createStageThemeSheet} = require('../tavern-plugin/packages/dsh-tavern-stage/src/client/theme-sheet.cjs')
+const {createStageThemeSheet, createStageOutlineFilters} = require('../tavern-plugin/packages/dsh-tavern-stage/src/client/theme-sheet.cjs')
 
 const css = `/* head */
 .a { color: red; }
@@ -66,4 +66,40 @@ test('a family applies the first time one of its marks is in the document, befor
   await Promise.resolve()
   assert.match(style.textContent, /green/, 'families are never removed')
   stop()
+})
+
+test('an outlined node gets one shared dilate filter per size and paint, re-read on resize and skin change', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div class="s" data-fk-skin="a"></div></body></html>')
+  const {document, MutationObserver} = dom.window
+  const watched = new Set()
+  let report = null
+  class ResizeObserver { constructor(callback) { report = targets => callback(targets.map(target => ({target}))) } observe(node) { watched.add(node) } unobserve(node) { watched.delete(node) } disconnect() { watched.clear() } }
+  const values = {'--fk-outline-ink-w': '2.79px', '--fk-outline-ink': 'rgb(18, 18, 18)', '--fk-outline-paper-w': '1.86px', '--fk-outline-paper': 'rgb(255, 255, 255)', '--fk-outline-drop': '4.34px'}
+  const getComputedStyle = node => ({getPropertyValue: name => node.classList.contains('plain') ? '' : values[name] ?? ''})
+  const stop = createStageOutlineFilters({document, MutationObserver, ResizeObserver, getComputedStyle})
+  const stage = document.querySelector('.s')
+  stage.innerHTML = '<bdi data-fk-outline></bdi><bdi data-fk-outline></bdi><bdi class="plain" data-fk-outline></bdi>'
+  await Promise.resolve()
+  const [one, two, plain] = stage.children
+  assert.equal(watched.size, 3)
+  report([one, two, plain])
+  assert.equal(one.style.getPropertyValue('--fk-outline'), 'url(#fk-outline-0)')
+  assert.equal(two.style.getPropertyValue('--fk-outline'), 'url(#fk-outline-0)', 'same size and paint share one filter')
+  assert.equal(plain.style.getPropertyValue('--fk-outline'), '', 'no ink width, no filter')
+  const filter = document.getElementById('fk-outline-0')
+  assert.deepEqual([...filter.querySelectorAll('feMorphology')].map(node => node.getAttribute('radius')), ['2.79', '4.65'])
+  assert.equal(filter.querySelector('feOffset').getAttribute('dx'), '4.34')
+  assert.deepEqual([...filter.querySelectorAll('feFlood')].map(node => node.getAttribute('flood-color')), ['rgb(18, 18, 18)', 'rgb(255, 255, 255)'])
+  values['--fk-outline-ink-w'] = '5.85px'
+  report([one])
+  assert.equal(one.style.getPropertyValue('--fk-outline'), 'url(#fk-outline-1)', 'a new size, a new filter')
+  values['--fk-outline-paper'] = 'rgb(255, 0, 0)'
+  stage.setAttribute('data-fk-skin', 'b')
+  await Promise.resolve()
+  assert.equal(two.style.getPropertyValue('--fk-outline'), 'url(#fk-outline-2)', 'a skin change re-reads every outlined node')
+  two.remove()
+  await Promise.resolve()
+  assert.ok(!watched.has(two), 'a removed node is no longer observed')
+  stop()
+  assert.equal(document.querySelector('svg'), null)
 })
