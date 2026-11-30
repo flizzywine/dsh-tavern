@@ -1,4 +1,4 @@
-import { helperLoaderSource, helperLoaderBootstrap } from './fixtures/helper-loader-source.mjs'
+import { embeddedImageGlobals, helperLoaderSource, helperLoaderBootstrap } from './fixtures/helper-loader-source.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -55,7 +55,7 @@ function harness(scripts, onAppend, ready = Promise.resolve()) {
       onAppend({ element, complete, listeners, events })
     } }
   }
-  context = vm.createContext({ window, document, console, URL })
+  context = vm.createContext({ ...embeddedImageGlobals(document), window, console })
   return { window, events, elements, listeners, lifecycleListeners,
     run: () => vm.runInContext('(async()=>{' + loader(scripts) + '})()', context) }
 }
