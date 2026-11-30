@@ -1159,6 +1159,8 @@
 			// opening page enters it at once instead of at its title page.
 			// card.entryStart: the card's own initial entry page opens each new game and the 游戏准备 has nothing to ask (no opening
 			// setup, one greeting): the game starts at that greeting at once, on the stage when it is on, else in text mode.
+			// card.gameMode: the card's new game starts that game mode at once (the game's page host creates it, no lobby); with
+			// the stage on it opens on the stage, which the game then takes as its lease.
 			async function openPlayCard(card, toOpening) {
 				if (busy) return;
 				if (pendingChatImport) {
@@ -1171,7 +1173,7 @@
 				setBusy(true);
 				setError("");
 				try {
-					const startsItself = card.entryStart === true || (card.hasOpeningForm && Boolean(card.openingPage));
+					const startsItself = card.entryStart === true || (!card.hasOpeningForm && Boolean(card.gameMode)) || (card.hasOpeningForm && Boolean(card.openingPage));
 					if (startsItself && await stageOpens(card)) {
 						// the card's own opening page on the stage takes the place of the 游戏准备: the chat made here is the
 						// never-played game the page completes (and replaces). The stage client loads only while an open session

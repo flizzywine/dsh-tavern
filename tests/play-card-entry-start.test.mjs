@@ -64,3 +64,39 @@ test('plain cards start in the conversation and only cards with an opening form 
   assert.deepEqual(await sidebar(true).open({ path: 'cards/form.json', hasOpeningForm: true }), ['游戏准备'])
   assert.deepEqual(await sidebar(false).open({ path: 'cards/page.json', hasOpeningForm: true, openingPage: 'opening' }), ['游戏准备'])
 })
+
+// A card whose new game starts its game mode at once (dsh_tavern.gameMode, e.g. 经典狼人杀) opens that game on the stage
+// when its stage is on, like a card that starts itself; the game's page host then creates the game (game-mode-surface).
+const gameCard = extensions => projectCardSummary({ spec: 'chara_card_v3', data: { name: '狼人杀', first_mes: '欢迎。', extensions: { dsh_tavern: { schemaVersion: 1, ...extensions } } } })
+
+test('the card summary carries the game mode a card declares, and nothing for cards without one', () => {
+  assert.equal(gameCard({ gameMode: 'dsh-card-werewolf-classic:classic-werewolf' }).gameMode, 'dsh-card-werewolf-classic:classic-werewolf')
+  assert.equal('gameMode' in gameCard({}), false)
+})
+
+test('a new game of a card that declares its game mode enters the stage when its stage is on, else stays on its page', async () => {
+  const game = { path: 'cards/werewolf.json', name: '狼人杀', hasOpeningForm: false, gameMode: 'dsh-card-werewolf-classic:classic-werewolf' }
+  assert.deepEqual(await sidebar(true).open(game), ['hold', ['create', null, null, null], 'release', ['enter', 'new-game', 'entry']])
+  assert.deepEqual(await sidebar(false).open(game), [['create', null, null, null]])
+  assert.deepEqual(await sidebar(true).open({ ...game, gameMode: undefined }), [['create', null, null, null]], 'without the declaration nothing changes')
+  assert.deepEqual(await sidebar(true).open({ ...game, hasOpeningForm: true }), ['游戏准备'], 'an opening setup is still filled in first')
+})
+test('a card write checks the game mode key once, and the declaration does not mark playing games as updated', async () => {
+  const { createCardPreparation } = await import('../tavern-plugin/lib/domain/card-preparation.js')
+  const { cardContentDigest } = await import('../tavern-plugin/lib/domain/play-card-snapshots.js')
+  const preparation = createCardPreparation({ id: () => 'fixture-card', now: () => 1 })
+  const card = preparation.create({ kind: 'import', payload: { spec: 'chara_card_v3', spec_version: '3.0', data: { name: 'Card', first_mes: 'Hi', extensions: { dsh_tavern: { schemaVersion: 1 } } } } })
+  const set = value => preparation.update({ kind: 'card', card, rawOperations: [{ op: 'set', path: '/data/extensions/dsh_tavern/gameMode', value }] })
+  for (const value of ['classic', 'plugin:Classic', '', 3]) assert.throws(() => set(value), { code: 'CARD_GAME_MODE_INVALID' }, JSON.stringify(value))
+  assert.equal(projectCardSummary(set('dsh-card-werewolf-classic:classic-werewolf').card).gameMode, 'dsh-card-werewolf-classic:classic-werewolf')
+  const played = { name: 'Card', extensions: { dsh_tavern: { schemaVersion: 1 } } }
+  assert.equal(cardContentDigest({ ...played, extensions: { dsh_tavern: { schemaVersion: 1, gameMode: 'a:b' } } }), cardContentDigest(played))
+})
+
+test('the game mode list tells the page host which mode the card starts', async () => {
+  const { createPluginHandlers } = await import('../tavern-plugin/lib/rpc/plugins.js')
+  const handlers = createPluginHandlers({ str: value => String(value || ''), cardGameModeOf: async id => id === 'game' ? 'p:m' : '',
+    pluginApi: { gameModes: { list: async () => [{ key: 'p:m', title: 'M', version: 1 }] } } })
+  assert.deepEqual(await handlers.gameMode({ sessionId: 'game', op: 'list' }), { modes: [{ key: 'p:m', title: 'M', version: 1 }], start: 'p:m' })
+  assert.equal((await handlers.gameMode({ sessionId: 'other', op: 'list' })).start, '')
+})

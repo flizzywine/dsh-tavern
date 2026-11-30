@@ -81,7 +81,7 @@
 				const h = React.createElement, sessionId = props.sessionId;
 				const [launchRoot, setLaunchRoot] = React.useState(null);
 				const launchRef = React.useCallback(function (node) { if (node) setLaunchRoot(node.shadowRoot || node.attachShadow({ mode: 'open' })); }, []);
-				const [snapshot, setSnapshot] = React.useState(null), [modes, setModes] = React.useState([]);
+				const [snapshot, setSnapshot] = React.useState(null), [modes, setModes] = React.useState([]), [start, setStart] = React.useState('');
 				const [error, setError] = React.useState(''), [pending, setPending] = React.useState(false);
 				const [paused, setPaused] = React.useState(false);
                 const [pageOpen, setPageOpen] = React.useState(true);
@@ -92,7 +92,7 @@
 						try {
 							const result = await rpc('gameMode', { op: 'view' }, sessionId);
 							if (!disposed) setSnapshot(result.mode);
-							if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (!disposed) setModes(list.modes); }
+							if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (!disposed) { setModes(list.modes); setStart(list.start); } }
 						} catch (e) { if (!disposed) setError(e.message); }
 					}
 					refresh();
@@ -145,6 +145,10 @@
 				const stageCapable = !!(stageView && stageView.stage);
 				const watchConsumers = React.useCallback(function (changed) { return stageCapable ? tavernStageLeases.subscribe(sessionId, changed) : function () {}; }, [sessionId, stageCapable]);
 				const stageAttached = React.useSyncExternalStore(watchConsumers, function () { return stageCapable && tavernStageLeases.attached(sessionId); });
+				// The card declares that its new game starts this mode at once (card dsh_tavern.gameMode): the page host creates it
+				// with the lobby's own request and shows no lobby; a failed start shows the lobby with the error, to try again.
+				const autoStart = props.pageHost && !snapshot && !error && start && modes.some(function (mode) { return mode.key === start; }) ? start : '';
+				React.useEffect(function () { if (autoStart) act({ op: 'create', key: autoStart }); }, [autoStart]);
 				let leasing = stageCapable && stageAttached, lease = null, sceneError = '';
 				if (leasing) {
 					const leaseProps = Object.assign({}, renderProps, { GameControls: GameControls });
@@ -159,7 +163,7 @@
 				React.useEffect(function () {
 					return function () { if (publishedRef.current) { tavernStageLeases.release(sessionId, publishedRef.current); publishedRef.current = null; } };
 				}, [sessionId]);
-				if (leasing) return null;
+				if (leasing || autoStart) return null;
 				if (!snapshot && !modes.length && !error) return null;
                 const pageRenderer = snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : modes.map(mode => tavernUiExtensions.gameModeView(mode.key)).find(view => view?.page);
                 if (props.pageHost && !pageRenderer?.page) return null;
