@@ -2153,7 +2153,10 @@ export async function apply(ctx) {
     // Nor does it learn of a new one; the same signal reloads the list so the header counts it.
     onCreated: (_id, parentId) => sessionSignals.publish(parentId, { kind: 'subagents', version: String(Date.now()) + ':' + Math.random().toString(36).slice(2) }),
     systemAppend: () => runtimePrompt('system-append'),
-    resolveModelSelection: async input => taskPolicy(input).ownModel ? input.selection : backgroundModelSelection(await backgroundConfigForSession(input.sessionId)) || input.selection,
+    resolveModelSelection: async input => {
+      if (input.ownModel || taskPolicy(input).ownModel) return input.selection
+      return backgroundModelSelection(await backgroundConfigForSession(input.sessionId)) || input.selection
+    },
     resolveWebSearch: async input => taskPolicy(input).webSearch !== false && (await backgroundConfigForSession(input.sessionId))?.webSearchEnabled === true,
     resolveWorldbookSkills: async () => true,
     backgroundTools: BACKGROUND_TOOLS,
@@ -2473,6 +2476,7 @@ export async function apply(ctx) {
       persistent: Boolean(member || writingPreparation),
       sessionId: gameId,
       selection,
+      ownModel: Boolean(customSelection),
       signal,
       rewindTo,
       rewindFormatVersion,

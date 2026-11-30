@@ -1,9 +1,84 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { createBackgroundNativeRuntime } from '../../../../tests/fixtures/background-native-runtime.mjs'
 import { pluginMemberId } from '../../../lib/domain/background-members.js'
 import { createTavernPluginApi } from '../../../lib/plugin-api.js'
 import { apply, name } from '../lib/index.js'
+
+test('侧边导演在同一子代理发出的请求采用所选供应商和模型', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'tavern-director-model-'))
+  const previousHome = process.env.DSH_HOME
+  const originalFetch = globalThis.fetch
+  process.env.DSH_HOME = home
+  let native, app, releaseIdentity
+  const disposers = []
+  t.after(async () => {
+    try {
+      for (const dispose of disposers.reverse()) dispose()
+      await app?.dispose()
+      await native?.dispose()
+    } finally {
+      releaseIdentity?.()
+      globalThis.fetch = originalFetch
+      if (previousHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previousHome
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+  let runtime
+  const requests = []
+  native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
+    setupHost(ctx) { runtime = ctx },
+    beforeModelRequest({ provider, model }) { requests.push({ provider, model }) }
+  })
+  const { createPluginHost } = await import('../../../../tests/fixtures/plugin-host.mjs')
+  const { createProfileDataStore } = await import('../../../lib/profile-data-store.js')
+  const { resolveTavernDataRoot } = await import('../../../lib/domain/tavern-data.js')
+  const { registerRunningUserPlugin } = await import('../../../lib/domain/user-plugins.js')
+  const gameId = 'scene-parent'
+  const background = { provider: 'deepseek-official', model: 'deepseek-flash' }
+  const selected = { provider: 'scene-fixture-other', model: 'deepseek-v3.2' }
+  const data = createProfileDataStore({ dataRoot: resolveTavernDataRoot() })
+  await data.writeJson('sessions.json', { [gameId]: 'director-game' })
+  await data.writeJson('chats/director-game.json', {
+    id: 'director-game', sessionId: gameId, mode: 'story', backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
+    backgroundModelSelection: background, messages: [{ role: 'assistant', turn: 1, text: '旅人来到钟楼。' }]
+  })
+  releaseIdentity = registerRunningUserPlugin(name, { folder: name, runtimeName: name, origin: 'global', bound: false, cardIds: [] })
+  app = await createPluginHost({ config: { stage: false }, provide: {
+    agents: runtime.agents, sessions: runtime.sessions,
+    agentPresets: { resolvedRoots: [], async mount() {} },
+    llm: {
+      listProviders: () => [background, selected].map(({ provider }) => ({ id: provider })),
+      async listModels(provider) { return [background, selected].filter(model => model.provider === provider).map(({ model }) => ({ id: model })) }
+    }
+  } })
+  function effect(setup) {
+    const dispose = setup()
+    disposers.push(dispose)
+    return () => {
+      const index = disposers.indexOf(dispose)
+      if (index >= 0) disposers.splice(index, 1)
+      dispose()
+    }
+  }
+  const tavern = Object.assign(Object.create(app.services.get('tavern')), { ctx: { fiber: { name }, effect } })
+  apply({ tavern, effect })
+  const call = async (endpoint, args) => (await app.rpc('callPluginHandler', { name: name + '/' + endpoint, args: { gameId, ...args } })).result
+  const ask = requestId => call('send', { requestId, question: '从当前剧情继续聊。' })
+  const first = await ask('default')
+  assert.ok(first.traceSessionId)
+  assert.deepEqual(requests.at(-1), background)
+  await call('set-model', { selection: selected })
+  assert.equal((await ask('override')).traceSessionId, first.traceSessionId)
+  assert.deepEqual(requests.at(-1), selected)
+  await call('set-model', { selection: null })
+  assert.equal((await ask('default-again')).traceSessionId, first.traceSessionId)
+  assert.deepEqual(requests.at(-1), background)
+})
 
 test('导演在同一版正文复用原生子代理，正文变化或重开时从干净会话开始', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   let nextGuide = '接着调查失踪案。\n让同伴根据证据逐步放下戒备。'
