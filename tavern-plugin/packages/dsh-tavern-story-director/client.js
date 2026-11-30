@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-tavern-story-director',
   factory(require) {
     const React = require('react')
-    const { MarkdownText, IconSendOutlineRegular, IconStopFillRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const { MarkdownText, Menu, IconSendOutlineRegular, IconStopFillRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const plugin = 'dsh-tavern-story-director'
     const questionLimit = 2000
@@ -17,6 +17,47 @@ window.__ModuleLoader__.load({
     function Prose({ text, streaming }) {
       if (!text) return null
       return MarkdownText ? h(MarkdownText, { text, streaming, labels: markdownLabels }) : h('p', null, text)
+    }
+
+    const modelKey = selection => selection ? JSON.stringify([selection.provider, selection.model]) : ''
+
+    function ModelPicker({ catalog, model, disabled, failed, retry, choose }) {
+      const [open, setOpen] = React.useState(false)
+      const selections = new Map()
+      const groups = (catalog ?? []).filter(group => group.models.length)
+      const items = groups.flatMap(group => [
+        { type: 'label', id: 'provider:' + group.provider, text: group.providerName || group.provider },
+        ...group.models.map(entry => {
+          const selection = { provider: group.provider, model: entry.id }
+          const id = modelKey(selection)
+          const label = entry.name || entry.id
+          selections.set(id, selection)
+          return { id, label }
+        })
+      ])
+      if (failed) items.push({ id: '$retry', label: '重新加载模型列表' })
+      if (!items.length) items.push({ id: '$status', label: catalog ? '暂无可用模型' : '正在加载模型…', disabled: true })
+      const selected = modelKey(model)
+      const label = items.find(item => item.id === selected)?.label ?? model?.model ?? '选择导演模型'
+
+      React.useEffect(() => { if (disabled) setOpen(false) }, [disabled])
+
+      return h('div', { className: 'tavern-director-model' }, h(Menu, {
+        open: open && !disabled,
+        anchor: h('button', {
+          type: 'button', className: 'tavern-director-model-button', disabled,
+          'aria-label': '侧边导演模型', 'aria-haspopup': 'menu', 'aria-expanded': open && !disabled,
+          title: label, onClick: () => setOpen(value => !value)
+        }, h('span', null, label)),
+        items, selectedIds: selected ? [selected] : [],
+        onClose: () => setOpen(false),
+        onSelect: id => {
+          setOpen(false)
+          if (id === '$retry') retry()
+          else if (id !== selected && selections.has(id)) void choose(selections.get(id))
+        },
+        align: 'end', portal: true, dense: true
+      }))
     }
 
     function Process({ item, request, trace }) {
@@ -55,6 +96,7 @@ window.__ModuleLoader__.load({
       const retry = React.useRef(null)
       const submitting = React.useRef(null)
       const transcript = React.useRef(null)
+      const composerInput = React.useRef(null)
       const pinned = React.useRef(true)
       const guidePanelId = React.useId()
 
@@ -92,6 +134,16 @@ window.__ModuleLoader__.load({
       React.useLayoutEffect(() => {
         if (transcript.current && pinned.current) transcript.current.scrollTop = transcript.current.scrollHeight
       }, [state?.turns, state?.reviews, sending, activity, visible])
+
+      React.useLayoutEffect(() => {
+        const field = composerInput.current
+        if (!field || window.CSS?.supports('field-sizing', 'content')) return
+        field.style.height = ''
+        if (question) {
+          field.style.height = '0px'
+          field.style.height = `${field.scrollHeight}px`
+        }
+      }, [question, visible])
 
       function applyResponse(next) {
         setState(current => current?.conversationId === state?.conversationId ? next : current)
@@ -195,17 +247,6 @@ window.__ModuleLoader__.load({
       const syncing = state?.phase === 'timeline'
       const changingGuide = switching || state?.phase === 'switch' || reopening || syncing
       const busy = !state?.model || waiting || changingGuide
-      const modelKey = selection => selection ? JSON.stringify([selection.provider, selection.model]) : ''
-      const selections = new Map()
-      const modelGroups = (models?.catalog ?? []).map(group => h('optgroup', {
-        key: group.provider, label: group.providerName || group.provider
-      }, group.models.map(entry => {
-        const selection = { provider: group.provider, model: entry.id }
-        const id = modelKey(selection)
-        selections.set(id, selection)
-        return h('option', { key: id, value: id }, entry.name || entry.id)
-      })))
-      const selectedModel = modelKey(state?.model)
       const live = !reopening && !syncing ? activity : null
       const messages = state?.turns.slice() ?? []
       const pending = sending ?? (live?.phase === 'chat' ? live : null)
@@ -243,7 +284,7 @@ window.__ModuleLoader__.load({
           return h('button', {
             key: label, type: 'button', className: 'tavern-director-shortcut', title: prompt,
             disabled: reopening || draft.length > questionLimit,
-            onClick: () => setQuestion(draft)
+            onClick: () => { setQuestion(draft); composerInput.current?.focus() }
           }, label)
         }))
       const status = reopening ? '正在重开对话…' : syncing ? '正在同步正文…'
@@ -259,7 +300,7 @@ window.__ModuleLoader__.load({
         completed.push({ item: { ...live, reply: live.text, live: true }, review: true })
       }
       const sendButton = h('button', {
-        type: 'submit', className: 'tavern-director-send', disabled: busy || !question.trim(), 'aria-label': '发送'
+        type: 'submit', className: 'tavern-director-action', disabled: busy || !question.trim(), 'aria-label': '发送', title: '发送'
       }, IconSendOutlineRegular ? h(IconSendOutlineRegular, { size: 16 }) : '发送')
       return h('section', { className: 'tavern-director-chat', 'aria-label': '侧边导演' },
         h('div', {
@@ -282,8 +323,8 @@ window.__ModuleLoader__.load({
         guidePanel, shortcuts,
         h('form', { className: 'tavern-director-composer', onSubmit: event => { event.preventDefault(); void send() } },
           h('textarea', {
-            value: question, maxLength: questionLimit, disabled: reopening, rows: 2,
-            'aria-label': '给侧边导演的想法', placeholder: '和导演聊走向、伏笔或推进尺度…',
+            ref: composerInput, value: question, maxLength: questionLimit, disabled: reopening, rows: 1,
+            'aria-label': '给侧边导演的想法', placeholder: '和导演聊剧情…',
             onChange: event => setQuestion(event.currentTarget.value),
             onKeyDown: event => {
               if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -292,21 +333,13 @@ window.__ModuleLoader__.load({
             }
           }),
           h('div', { className: 'tavern-director-composer-bar' },
-            h('select', {
-              'aria-label': '侧边导演模型', disabled: !state || waiting || changingGuide || review, value: selectedModel,
-              onChange: event => {
-                const id = event.currentTarget.value
-                if (id === '$retry') reloadModels(value => value + 1)
-                else if (id !== selectedModel && selections.has(id)) void setModel(selections.get(id))
-              }
-            },
-            h('option', { value: '', disabled: true }, !models && !modelLoadFailed ? '正在加载模型…'
-              : models && !models.catalog.length ? '暂无可用模型' : '选择导演模型'),
-            selectedModel && !selections.has(selectedModel) && h('option', { value: selectedModel }, state.model.model),
-            modelGroups,
-            modelLoadFailed && h('option', { value: '$retry' }, '重新加载模型列表')),
+            h(ModelPicker, {
+              catalog: models?.catalog, model: state?.model, disabled: !state || waiting || changingGuide || review,
+              failed: modelLoadFailed, retry: () => reloadModels(value => value + 1), choose: setModel
+            }),
             live && h('button', {
-              type: 'button', className: 'tavern-director-stop', 'aria-label': live.phase === 'review' ? '跳过本轮复盘' : '停止生成',
+              type: 'button', className: 'tavern-director-action' + (live.phase === 'review' ? ' tavern-director-review-stop' : ''),
+              'aria-label': live.phase === 'review' ? '跳过本轮复盘' : '停止生成',
               title: live.phase === 'review' ? '跳过本轮复盘' : '停止生成', onClick: stop
             }, IconStopFillRegular ? h(IconStopFillRegular, { size: 16 }) : '停止'),
             (!live || live.phase === 'review') && sendButton)))
@@ -345,21 +378,42 @@ window.__ModuleLoader__.load({
             .tavern-director-feedback { padding:4px 10px; font:var(--dsw-font-xxs-12); color:var(--dsh-tavern-accent-muted); }
             .tavern-director-feedback[role="alert"] { color:var(--dsh-tavern-accent-error); }
             .tavern-director-composer {
-              margin:6px 8px 8px; padding:7px; border:1px solid var(--dsh-tavern-accent-hairline);
-              border-radius:var(--dsh-tavern-radius-lg); background:var(--dsh-tavern-accent-surface);
+              flex:none; display:flex; flex-direction:column; gap:4px; min-width:0;
+              margin:6px 8px 8px; padding:8px 8px 6px 14px; border-radius:16px;
+              border:1px solid var(--dsw-alias-border-l2-darkmode-thin, var(--dsw-alias-hairline));
+              background:var(--dsw-specific-input-major, var(--dsw-alias-bg-base)); box-shadow:var(--dsw-shadow-lv2, none);
             }
             .tavern-director-composer textarea {
-              box-sizing:border-box; display:block; width:100%; min-height:42px; max-height:160px; field-sizing:content;
-              padding:3px 5px; border:0; background:transparent; color:inherit; font:var(--dsw-font-s-14); resize:none;
+              box-sizing:border-box; width:100%; min-height:26px; max-height:132px; padding:2px 0; field-sizing:content;
+              border:0; background:transparent; color:var(--dsw-alias-label-primary);
+              font:var(--dsw-font-s-14); line-height:22px; outline:none; resize:none;
             }
-            .tavern-director-composer-bar { display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-top:4px; }
-            .tavern-director-composer-bar select,.tavern-director-stop {
-              min-width:0; max-width:calc(100% - 72px); padding:4px 7px; border:1px solid var(--dsh-tavern-accent-hairline);
-              border-radius:8px; background:var(--dsh-tavern-accent-surface); color:inherit; font:var(--dsw-font-xxs-12);
+            .tavern-director-composer textarea:placeholder-shown { white-space:nowrap; }
+            .tavern-director-composer textarea::placeholder { color:var(--dsw-alias-label-tertiary); }
+            .tavern-director-composer:has(textarea:focus-visible) { border-color:var(--dsw-alias-border-l2, var(--dsw-alias-hairline)); }
+            .tavern-director-composer-bar { display:flex; align-items:center; justify-content:flex-end; gap:5px; min-height:28px; }
+            .tavern-director-model { display:flex; min-width:0; }
+            .tavern-director-model > * { min-width:0; }
+            .tavern-director-model-button {
+              min-width:0; max-width:100%; min-height:22px; padding:1px 8px;
+              border:1px solid var(--dsw-alias-hairline, var(--dsh-tavern-accent-hairline));
+              border-radius:999px; background:transparent; color:var(--dsw-alias-label-secondary);
+              font:var(--dsw-font-xxs-12); cursor:pointer;
             }
-            .tavern-director-send,.tavern-director-stop { display:grid; place-items:center; min-width:30px; min-height:30px; cursor:pointer; }
-            .tavern-director-send { border:0; border-radius:9px; background:var(--dsw-alias-brand-primary); color:var(--dsw-alias-brand-text); }
-            .tavern-director-send:disabled { opacity:.45; cursor:default; }
+            .tavern-director-model-button span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+            .tavern-director-model-button:hover:not(:disabled), .tavern-director-model-button[aria-expanded=true],
+            .tavern-director-review-stop:hover {
+              background:var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-fill-2)); color:var(--dsw-alias-label-primary);
+            }
+            .tavern-director-action {
+              flex:none; display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:50%;
+              background:var(--dsw-alias-button-info-fill, var(--dsw-alias-brand-primary));
+              color:var(--dsw-alias-button-info-label, var(--dsw-alias-brand-text)); cursor:pointer;
+            }
+            .tavern-director-action:hover:not(:disabled) { opacity:.88; }
+            .tavern-director-review-stop { background:transparent; color:var(--dsw-alias-label-secondary); }
+            .tavern-director-model-button:focus-visible, .tavern-director-action:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
+            .tavern-director-model-button:disabled, .tavern-director-action:disabled { opacity:.35; cursor:default; }
             .tavern-director-guide { flex:none; max-height:32vh; overflow:auto; margin:0 8px; padding:8px; border:1px solid var(--dsw-alias-border-2); border-radius:10px; color:var(--dsw-alias-label-primary); font:var(--dsw-font-xxs-12); }
             .tavern-director-guide p { margin:0 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
             .tavern-director-shortcuts { display:flex; flex:none; flex-wrap:wrap; gap:6px; margin:0 8px; }

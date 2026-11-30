@@ -25,13 +25,20 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
   vm.runInNewContext(source, {
     window: { __ModuleLoader__: { load(value) { definition = value } }, confirm: () => confirmReset }, document
   })
-  const module = definition.factory(() => React)
+  function Menu({ anchor, open, items, selectedIds, onSelect }) {
+    return h(React.Fragment, null, anchor, open && h('div', { role: 'menu' }, items.map(item => item.type === 'label'
+      ? h('span', { key: item.id }, item.text)
+      : h('button', { key: item.id, type: 'button', role: 'menuitemradio', 'aria-checked': selectedIds.includes(item.id),
+        disabled: item.disabled, onClick: () => onSelect(item.id) }, item.label))))
+  }
+  const module = definition.factory(id => id === 'react' ? React : { Menu })
   const calls = []
   const director = 'dsh-tavern-story-director'
   const direction = '让钟楼的异动引起两人的留意。\n按现有关系推进。'
   const model = { provider: 'fixture', model: 'director' }
   const watches = new Map()
   let pendingSend
+  let modelFetches = 0
   let state = { enabled: false, turns: [{ id: 'prior-director-notes', reply: '此前商定的剧情方向' }] }
   const ui = {
     registerPanel(value) { panel = value },
@@ -41,7 +48,13 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     async callHost(name, args) {
       calls.push([name, args])
       if (name === director + '/state') return state
-      if (name === director + '/models') return { catalog: [{ provider: model.provider, models: [{ id: model.model }] }] }
+      if (name === director + '/models') {
+        if (++modelFetches === 1) throw new Error('模型列表暂不可用')
+        return { catalog: [
+          { provider: 'another', providerName: '另一家提供方', models: [{ id: model.model, name: '备用导演' }] },
+          { provider: model.provider, providerName: '测试提供方', models: [{ id: model.model, name: '剧情模型' }] }
+        ] }
+      }
       if (name === director + '/set-model') return state = { ...state, model: args.selection, enabled: true }
       if (name === director + '/send') {
         pendingSend = Promise.withResolvers()
@@ -78,6 +91,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     assert.doesNotMatch(host.textContent, /剧情计划|裁定设置/)
     const shortcuts = host.querySelector('[aria-label="导演对话快捷操作"]')
     const input = host.querySelector('textarea')
+    assert.equal(input.rows, 1)
     async function edit(value) {
       await act(async () => {
         Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(input, value)
@@ -93,6 +107,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     await click('查看 Guide')
     await click('讨论后续剧情')
     assert.match(input.value, /可选走向.*冲突.*伏笔/)
+    assert.equal(document.activeElement, input)
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*铺垫、阻力和角色反应空间/)
     await edit('让失踪案从钟楼开始。人物关系慢一点。')
@@ -103,15 +118,26 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     const submitted = input.value + '这次先讨论两人的关系。'
     await edit(submitted)
     assert.ok(host.querySelector('button[aria-label="发送"]').disabled)
-    const select = host.querySelector('select')
-    await act(async () => {
-      select.value = JSON.stringify([model.provider, model.model])
-      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-    })
-    assert.equal(calls.at(-1)[0], director + '/set-model')
+    assert.equal(host.querySelector('select'), null)
+    const modelButton = host.querySelector('[aria-label="侧边导演模型"]')
+    assert.equal(modelButton.textContent, '选择导演模型')
+    await click('侧边导演模型')
+    await click('重新加载模型列表')
+    await click('侧边导演模型')
+    assert.match(host.querySelector('[role="menu"]').textContent, /另一家提供方.*测试提供方/)
+    await click('剧情模型')
+    assert.deepEqual([calls.at(-1)[0], { ...calls.at(-1)[1].selection }], [director + '/set-model', model])
+    assert.equal(modelButton.textContent, '剧情模型')
+    assert.equal(input.value, submitted)
+    await click('侧边导演模型')
+    assert.equal(host.querySelector('[aria-checked="true"]').textContent, '剧情模型')
+    const callsBeforeReselect = calls.length
+    await click('剧情模型')
+    assert.equal(calls.length, callsBeforeReselect)
     await click('发送')
     assert.match(calls.at(-1)[1].question, /^和我商量接下来几轮怎么调整节奏.*\n\n.*这次先讨论两人的关系。$/)
     assert.equal(input.value, '')
+    assert.equal(modelButton.disabled, true)
     assert.equal(host.querySelector('[role="status"]').textContent, '导演正在回复…')
     const activeId = calls.at(-1)[1].requestId
     await act(async () => {
