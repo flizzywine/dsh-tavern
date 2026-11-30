@@ -119,18 +119,33 @@ const PC_NOVEL_WEIGHTS = Object.freeze([
   { key: 'strong', label: '核心骨架', title: '大部分路线围绕参考骨架展开（开启目标导向时仍以目标为纲）' }
 ])
 
+const PC_BRAINSTORM_QUICK_PROMPTS = Object.freeze([
+  { label: '🔍 挖掘未触发暗线', text: '结合人物卡与未触发的世界书暗线，现在还有哪些可以自然引出的隐蔽伏笔或第三方变数？' },
+  { label: '⚡ 加一个冲突反转', text: '帮我构思一个出人意料但符合前文因果的冲突反转，让当前局面张力拉满。' },
+  { label: '🎭 探讨角色真实动机', text: '从在场角色的立场和隐藏私心出发，分析他们接下来最可能做出的试探或反制。' },
+  { label: '🗝️ 设计破局契机', text: '给我 2 个不生硬、能借现场环境或道具顺势触发的破局切入点。' }
+])
+
+const PC_FOCUSED_QUICK_PROMPTS = Object.freeze([
+  { label: '🎭 给反派加反制', text: '在这条路线里，对手或障碍方如果察觉了主角意图，会如何顺水推舟反制？请给一个更有博弈感的阻力升级方案。' },
+  { label: '🔥 压缩为1轮爆发', text: '如果想把这条路线的核心冲突压缩到 1 轮内正面爆发，节拍和达成标志应该怎么调整？' },
+  { label: '🪝 埋中期伏笔', text: '在推进这条路线时，怎么顺手埋下一条能在中期篇章引爆的暗线伏笔？' },
+  { label: '🔀 改和解分支', text: '如果不想硬碰硬，把这条路线改写成「表面针锋相对、暗中达成交易或和解」的走向，应该怎么设计节拍？' }
+])
+
 /* 详细说明文案（与命运之骰同风格：分点分段，覆盖机制、各档差异与实用建议） */
 const PC_HELP = Object.freeze({
   overview: [
     '剧情罗盘是后台多路线编剧助手：结合人物卡设定、当前剧情进展、MVU 变量与未触发的世界书暗线，推演「今期（2–5 轮）」「中期（5–20 轮）」「长期（终局蓝图）」三个时间跨度的分支路线。',
     '你可以随时「点亮」任意跨度的路线作为本局导向，系统会按设定的约束力度与推进节奏将其融入后续正文与下一步候选项角标；也可一键「分叉试玩」克隆平行存档体验不同走向。',
     '顶栏总开关仅控制当前这一局是否启用剧情罗盘；关闭后已生成的路线会安全保留，随时可重新开启继续使用。',
-    '面板分为「路线与推演」（配置游玩类型与目标导向、查看路线、点亮锚定、脑暴讨论与逐层拆解）和「罗盘设置」（约束力度、节奏、盲盒防剧透、自动更新、条目上限与推演模型）两页，所有 ? 均可点开查看详细说明。'
+    '面板分为「路线」（配置游玩类型与目标导向、查看路线、点亮锚定与逐层拆解）、「脑爆」（独立编剧搭档对话台，支持带入指定路线聚焦细化并一键落盘）、「小说」（参考小说拆书与顺轨改编）和「设置」（约束力度、节奏、盲盒防剧透、自动更新、条目上限与推演模型）四页，所有 ? 均可点开查看详细说明。'
   ].join('\n'),
 
   brainstorm: [
-    '下方输入框默认走「脑暴对话」模式：你可以像和编剧搭档聊天一样讨论灵感、追问伏笔或试探转折，AI 会结合人设、现场定格与世界书暗线给出方案，不会直接覆盖当前已生成的路线卡片。',
-    '聊出满意思路后，点回复下方的「✨ 应用为今期」或「✦ 应用为全局」即可将讨论结果正式生成为路线卡片；若不想聊天只想直接重推，点「✨ 直接重推」即可按输入方向全局刷新今/中/长期路线。'
+    '独立「脑爆」页签是你的编剧搭档对话台：你可以自由讨论灵感、追问伏笔或试探转折，AI 会结合人设、现场定格与世界书暗线给出方案，不会直接覆盖当前已生成的路线卡片。',
+    '你也可以在「路线」页点击任意卡片的「💬 带此路线去脑爆」，将指定路线的节拍与阻力上下文带入本页进行聚焦细化。',
+    '聊出满意思路后，点回复下方的「✨ 应用为今期」「✦ 应用为全局」或「设为微调引导」即可落盘生效；若不想聊天只想直接重推，点输入栏的「✨ 直接重推」即可按当前方向刷新路线。'
   ].join('\n'),
 
   funnel: [
@@ -772,7 +787,12 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   const [editingDirective, setEditingDirective] = useState(false)
   const [directiveDraft, setDirectiveDraft] = useState('')
   const [peekedCards, setPeekedCards] = useState({})
-  const [chatOpen, setChatOpen] = useState(false)
+  const [focusedRoute, setFocusedRoute] = useState(null)
+  const [digestExpanded, setDigestExpanded] = useState(true)
+  const [focusedDigestOpen, setFocusedDigestOpen] = useState(false)
+  const [brainstormHelpOpen, setBrainstormHelpOpen] = useState(false)
+  const brainstormHelpRef = pcUseRef(null)
+  const chatFeedRef = pcUseRef(null)
   const [confirmingFresh, setConfirmingFresh] = useState(false)
   const [busyAction, setBusyAction] = useState('')
   const [localError, setLocalError] = useState('')
@@ -881,6 +901,24 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
       ? '下轮结算后立即全局刷新'
       : '还差 ' + remainingAutoUpdateFloors + ' 楼全局刷新')
   const chatHistory = Array.isArray(compass.chatHistory) ? compass.chatHistory : []
+  const activeFocusedRoute = (() => {
+    if (!focusedRoute || !focusedRoute.horizon || !focusedRoute.routeId) return null
+    const list = Array.isArray(compass[focusedRoute.horizon]) ? compass[focusedRoute.horizon] : []
+    const found = list.find(item => item && item.id === focusedRoute.routeId)
+    if (!found) return null
+    const horizonMeta = PC_HORIZON_META.find(m => m.key === focusedRoute.horizon) || PC_HORIZON_META[0]
+    const steps = focusedRoute.horizon === 'shortTerm'
+      ? (Array.isArray(found.beats) ? found.beats : [])
+      : focusedRoute.horizon === 'midTerm'
+        ? (Array.isArray(found.milestones) ? found.milestones : [])
+        : []
+    const doneCount = steps.filter(s => s && s.done).length
+    const nextStep = steps.find(s => s && !s.done) || null
+    const isPinned = Boolean(compass.pinned && compass.pinned[focusedRoute.horizon] === found.id)
+    return { horizon: focusedRoute.horizon, horizonMeta, route: found, steps, doneCount, nextStep, isPinned }
+  })()
+
+  useEffect(() => { pcRevealHelp(brainstormHelpOpen, brainstormHelpRef.current) }, [brainstormHelpOpen])
 
   useEffect(() => {
     setLocalError('')
@@ -890,7 +928,10 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     setEditingDirective(false)
     setConfirmingFresh(false)
     setPeekedCards({})
-    setChatOpen(false)
+    setFocusedRoute(null)
+    setDigestExpanded(true)
+    setFocusedDigestOpen(false)
+    setBrainstormHelpOpen(false)
     setPickingIndependentModel(false)
     setCustomIntervalOpen(false)
     setCustomMaxRoutesOpen(false)
@@ -1094,10 +1135,12 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   }, [ui, compassEnabled, compassModelKey])
 
   useEffect(() => {
-    if (chatHistory.length > 0 && task.scope === 'chat') {
-      setChatOpen(true)
+    if (panelTab !== 'brainstorm') return
+    const node = chatFeedRef.current
+    if (node && typeof node.scrollHeight === 'number') {
+      node.scrollTop = node.scrollHeight
     }
-  }, [chatHistory.length, task.scope])
+  }, [panelTab, chatHistory.length, isRunning])
 
   useEffect(() => {
     setDirectiveDraft(customDirective)
@@ -1164,16 +1207,36 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     }
   }
 
+  function openBrainstormForRoute(horizon, route) {
+    if (!route || !route.id) return
+    setFocusedRoute({ horizon, routeId: route.id })
+    setFocusedDigestOpen(false)
+    setPanelTab('brainstorm')
+  }
+
+  function buildFocusedRouteContext(info) {
+    if (!info || !info.route) return ''
+    const { horizonMeta, route, nextStep } = info
+    const parts = [
+      '【围绕路线讨论：' + horizonMeta.label + ' · ' + (route.tag ? '〔' + route.tag + '〕' : '') + route.title + '】'
+    ]
+    if (nextStep && nextStep.text) {
+      parts.push('当前节拍：' + nextStep.text + (nextStep.friction ? '（阻力：' + nextStep.friction + '）' : ''))
+    }
+    return parts.join('\n')
+  }
+
   async function sendCompassChat(overrideText) {
-    const text = String(overrideText !== undefined ? overrideText : guidance).trim()
-    if (!text || !sessionId || isRunning || busyAction) return
+    const rawText = String(overrideText !== undefined ? overrideText : guidance).trim()
+    if (!rawText || !sessionId || isRunning || busyAction) return
+    const focusPrefix = activeFocusedRoute ? buildFocusedRouteContext(activeFocusedRoute) : ''
+    const payloadText = focusPrefix ? focusPrefix + '\n' + rawText : rawText
     setBusyAction('chat')
     setLocalError('')
     setLocalNotice('')
-    setChatOpen(true)
     if (overrideText === undefined) setGuidance('')
     try {
-      await pcCall(ui, 'plot-compass:chat', { gameId: sessionId, message: text })
+      await pcCall(ui, 'plot-compass:chat', { gameId: sessionId, message: payloadText })
       await refresh()
     } catch (err) {
       setLocalError(String(err && err.message || err))
@@ -1189,7 +1252,6 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     try {
       const res = await pcCall(ui, 'plot-compass:clear-chat', { gameId: sessionId })
       if (res.plotCompass) setState(prev => ({ ...prev, plotCompass: res.plotCompass }))
-      setChatOpen(false)
       await refresh()
       notify('已清空脑暴对话记录。')
     } catch (err) {
@@ -1200,11 +1262,21 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   }
 
   async function applyBrainstormIdea(scope, ideaText) {
-    const target = scope === 'shortTerm' ? 'shortTerm' : 'all'
-    const promptText = '请严格围绕我们刚才在罗盘对话里讨论通过的以下思路，直接生成并更新正式的多分支路线规划：\n' + String(ideaText || '').slice(0, 680)
-    if (target === 'shortTerm') setActiveHorizon('shortTerm')
+    const target = scope === 'shortTerm' || scope === 'midTerm' || scope === 'longTerm' ? scope : 'all'
+    const focusLine = activeFocusedRoute
+      ? '重点围绕路线「' + activeFocusedRoute.route.title + '」进行更新与细化：\n'
+      : ''
+    const promptText = '请严格围绕我们刚才在罗盘对话里讨论通过的以下思路，直接生成并更新正式的多分支路线规划：\n' + focusLine + String(ideaText || '').slice(0, 680)
+    if (target !== 'all') setActiveHorizon(target)
     setPanelTab('routes')
     await runGenerate(target, promptText)
+  }
+
+  async function applyIdeaAsDirective(ideaText) {
+    const compact = String(ideaText || '').replace(/\s+/g, ' ').trim().slice(0, 220)
+    if (!compact) return
+    setDirectiveDraft(compact)
+    await savePreferences({ customDirective: compact }, '已将脑暴思路写入「微调引导」（下轮正文立即生效）')
   }
 
   async function cancelGenerate() {
@@ -1741,7 +1813,13 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
           disabled: isRunning || Boolean(busyAction),
           title: '从当前回合克隆出一个独立平行存档，并自动点亮此路线',
           onClick: () => forkWithRoute(horizon, route)
-        }, '分叉试玩 ⑂') : null))
+        }, '分叉试玩 ⑂') : null,
+        h(PcBtn, {
+          small: true,
+          disabled: Boolean(busyAction),
+          title: '将此路线的节拍与阻力上下文带入「脑爆」页签进行针对性细化讨论',
+          onClick: () => openBrainstormForRoute(horizon, route)
+        }, '💬 带此路线去脑爆')))
   }
 
   function renderNovelQuickRow() {
@@ -1877,72 +1955,6 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
         label: '小说参考',
         help: PC_HELP.novelRef
       }, renderNovelQuickRow())),
-
-    /* 局势摘要 + 脑暴灵感对话 */
-    h(PcSection, {
-      title: '💬 局势与脑暴灵感',
-      helpTitle: '局势与脑暴灵感',
-      help: PC_HELP.brainstorm
-    },
-      compass.situationDigest ? h('p', { className: 'pc-digest' }, compass.situationDigest) : null,
-      chatHistory.length > 0 ? h('div', { className: 'pc-section-head' },
-        h(PcChip, { onClick: () => setChatOpen(!chatOpen) }, (chatOpen ? '▾ 收起' : '▸ 展开') + '脑暴对话（' + chatHistory.length + '）'),
-        chatOpen ? h(PcChip, { disabled: isRunning || Boolean(busyAction), onClick: clearCompassChatHistory }, '清空记录') : null) : null,
-      chatOpen && chatHistory.length > 0 ? h('div', { className: 'pc-chat-thread', 'aria-label': '剧情罗盘脑暴对话记录' },
-        chatHistory.map(msg => {
-          const isUser = msg.role === 'user'
-          const scopeBadge = msg.scopeApplied === 'shortTerm' ? '今期'
-            : msg.scopeApplied === 'midTerm' ? '中期'
-            : msg.scopeApplied === 'longTerm' ? '长期'
-            : msg.scopeApplied === 'all' ? '全部' : ''
-          return h('div', { key: msg.id, className: 'pc-chat-msg ' + (isUser ? 'is-user' : 'is-assistant') },
-            h('div', { className: 'pc-chat-bubble' }, msg.text),
-            !isUser ? h('div', { className: 'pc-btn-row' },
-              scopeBadge
-                ? h(PcChip, {
-                    tone: 'ok',
-                    onClick: () => { if (msg.scopeApplied && msg.scopeApplied !== 'all') setActiveHorizon(msg.scopeApplied) }
-                  }, '★ 已按此对话更新「' + scopeBadge + '」路线')
-                : h(Fragment, null,
-                    h(PcChip, {
-                      disabled: isRunning || Boolean(busyAction),
-                      title: '将上面讨论的方案立即生成并更新今期路线卡片',
-                      onClick: () => applyBrainstormIdea('shortTerm', msg.text)
-                    }, '✨ 应用为今期'),
-                    h(PcChip, {
-                      disabled: isRunning || Boolean(busyAction),
-                      title: '将上面讨论的方案同步规划进今/中/长期全部路线',
-                      onClick: () => applyBrainstormIdea('all', msg.text)
-                    }, '✦ 应用为全局'))) : null)
-        })) : null,
-      h('div', { className: 'pc-btn-row' },
-        h('input', {
-          type: 'text',
-          className: 'pc-input is-inline',
-          maxLength: 400,
-          disabled: isRunning,
-          placeholder: '聊聊剧情点子或指定发展方向（回车商量，不覆盖当前路线）',
-          value: guidance,
-          onChange: e => setGuidance(e.target.value),
-          onKeyDown: e => {
-            if (e.key === 'Enter' && !e.isComposing && !isRunning) {
-              e.preventDefault()
-              sendCompassChat()
-            }
-          }
-        }),
-        h(PcBtn, {
-          small: true, primary: true,
-          disabled: isRunning || Boolean(busyAction) || !guidance.trim(),
-          title: '与剧情罗盘多轮讨论灵感（仅当你在对话里明确要求改路线时才会更新卡片）',
-          onClick: () => sendCompassChat()
-        }, isRunning && task.scope === 'chat' ? '思考中…' : '💬 发送'),
-        guidance.trim() ? h(PcBtn, {
-          small: true,
-          disabled: isRunning || Boolean(busyAction),
-          title: '不经对话，直接按输入框方向全局重推今/中/长期路线',
-          onClick: () => runGenerate('all')
-        }, '✨ 直接重推') : null)),
 
     /* 当前激活方向 + 微调引导 */
     (active.count > 0 || activeGoal || editingDirective || customDirective)
@@ -2650,10 +2662,217 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                     }, '删除')))
           }))))
 
+  const activeQuickPrompts = activeFocusedRoute ? PC_FOCUSED_QUICK_PROMPTS : PC_BRAINSTORM_QUICK_PROMPTS
+
+  const brainstormTabBody = h('div', { className: 'pc-brainstorm-layout', 'aria-label': '剧情罗盘脑暴工作台' },
+    h('div', { className: 'pc-brainstorm-top' },
+      isRunning ? h('div', { className: 'pc-alert is-info', role: 'status' },
+        h('div', { className: 'pc-alert-left' },
+          h(PcSpinner),
+          h('span', null, task.scope === 'chat'
+            ? '脑暴灵感助手正在结合人设、现场定格' + (activeFocusedRoute ? '与聚焦路线「' + activeFocusedRoute.route.title + '」' : (activeGoal ? '与' + activeGoal.horizonLabel + '目标导向' : '与世界书暗线')) + '构思回复…'
+            : '后台正在推演路线…（不影响继续脑暴）'))) : null,
+
+      task.status === 'failed' && task.error ? h('div', { className: 'pc-alert is-error', role: 'alert' },
+        h('span', null, task.error)) : null,
+
+      localError ? h('div', { className: 'pc-alert is-error', role: 'alert' }, h('span', null, localError)) : null,
+
+      activeFocusedRoute
+        ? h(Fragment, null,
+            h('section', { className: 'pc-focus-banner', 'aria-label': '当前聚焦讨论路线' },
+              h('div', { className: 'pc-section-head' },
+                h('div', { className: 'pc-badge-row' },
+                  h('span', { className: 'pc-focus-title' }, '📌 正在围绕此路线脑爆'),
+                  h(PcBadge, { tone: 'ok' }, activeFocusedRoute.horizonMeta.label + ' · ' + activeFocusedRoute.horizonMeta.span),
+                  h(PcHelpToggle, { title: '脑爆灵感', open: brainstormHelpOpen, onToggle: value => setBrainstormHelpOpen(Boolean(value)) })),
+                h(PcChip, { onClick: () => setFocusedRoute(null), title: '退出单路线聚焦，切回全局自由脑爆' }, '× 退出聚焦')),
+              brainstormHelpOpen ? pcHelpPop('脑爆灵感', PC_HELP.brainstorm, () => setBrainstormHelpOpen(false), brainstormHelpRef) : null,
+              h('div', { className: 'pc-card-titles' },
+                activeFocusedRoute.route.tag ? h('span', { className: 'pc-route-tag' }, '〔' + activeFocusedRoute.route.tag + '〕') : null,
+                h('strong', { className: 'pc-focus-route-name' }, activeFocusedRoute.route.title),
+                activeFocusedRoute.isPinned ? h(PcBadge, { tone: 'ok' }, '★ 已锚定') : null),
+              activeFocusedRoute.steps.length > 0
+                ? h('p', { className: 'pc-meta-line is-subtle' },
+                    '节拍进度 ' + activeFocusedRoute.doneCount + '/' + activeFocusedRoute.steps.length +
+                    (activeFocusedRoute.nextStep ? ' · 当前卡点：' + activeFocusedRoute.nextStep.text : ' · 全部节拍已达成'))
+                : (activeFocusedRoute.route.summary || activeFocusedRoute.route.vision
+                  ? h('p', { className: 'pc-meta-line is-subtle' }, activeFocusedRoute.route.summary || activeFocusedRoute.route.vision)
+                  : null)),
+            compass.situationDigest ? h('div', { className: 'pc-focus-digest-row' },
+              h('button', {
+                type: 'button',
+                className: 'pc-focus-digest-toggle',
+                'aria-expanded': focusedDigestOpen ? 'true' : 'false',
+                onClick: () => setFocusedDigestOpen(!focusedDigestOpen)
+              }, (focusedDigestOpen ? '▾ 收起' : '▸ 查看') + '当前局势定格'),
+              chatHistory.length > 0 ? h(PcChip, { disabled: isRunning || Boolean(busyAction), onClick: clearCompassChatHistory }, '清空记录') : null) : null,
+            focusedDigestOpen && compass.situationDigest
+              ? h('p', { className: 'pc-digest pc-focus-digest-body' }, compass.situationDigest)
+              : null)
+        : h('section', { className: 'pc-context-strip', 'aria-label': '当前局势定格与脑暴上下文' },
+            h('div', { className: 'pc-section-head' },
+              h('span', { className: 'pc-label-row' },
+                h('span', { className: 'pc-context-dot', 'aria-hidden': 'true' }),
+                h('span', { className: 'pc-section-title' }, '当前局势定格'),
+                h(PcHelpToggle, { title: '脑爆灵感', open: brainstormHelpOpen, onToggle: value => setBrainstormHelpOpen(Boolean(value)) })),
+              h('div', { className: 'pc-btn-row' },
+                chatHistory.length > 0
+                  ? h(PcChip, { disabled: isRunning || Boolean(busyAction), onClick: clearCompassChatHistory }, '清空记录')
+                  : null,
+                h('button', {
+                  type: 'button',
+                  className: 'pc-help-close',
+                  'aria-expanded': digestExpanded ? 'true' : 'false',
+                  onClick: () => setDigestExpanded(!digestExpanded)
+                }, digestExpanded ? '收起 ▴' : '展开 ▾'))),
+            brainstormHelpOpen ? pcHelpPop('脑爆灵感', PC_HELP.brainstorm, () => setBrainstormHelpOpen(false), brainstormHelpRef) : null,
+            digestExpanded ? h(Fragment, null,
+              h('p', { className: 'pc-digest pc-context-digest' },
+                compass.situationDigest || '尚未生成局势摘要，可直接发起脑暴讨论灵感，或点击顶栏「✦ 推演多路线」同步当前局势。'),
+              (activeGoal || active.shortTerm || active.midTerm || active.longTerm)
+                ? h('div', { className: 'pc-chip-group' },
+                    activeGoal ? h(PcChip, {
+                      tone: 'goal',
+                      title: '点击切回「路线」查看目标导向',
+                      onClick: () => { setActiveHorizon(activeGoal.horizon); setPanelTab('routes') }
+                    }, '🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text) : null,
+                    active.shortTerm ? h(PcChip, {
+                      tone: 'ok',
+                      title: '点击聚焦此今期路线脑爆',
+                      onClick: () => openBrainstormForRoute('shortTerm', active.shortTerm)
+                    }, '★ 今期：' + (active.shortTerm.tag || active.shortTerm.title)) : null,
+                    active.midTerm ? h(PcChip, {
+                      tone: 'ok',
+                      title: '点击聚焦此中期路线脑爆',
+                      onClick: () => openBrainstormForRoute('midTerm', active.midTerm)
+                    }, '★ 中期：' + (active.midTerm.tag || active.midTerm.title)) : null,
+                    active.longTerm ? h(PcChip, {
+                      tone: 'ok',
+                      title: '点击聚焦此长期路线脑爆',
+                      onClick: () => openBrainstormForRoute('longTerm', active.longTerm)
+                    }, '★ 长期：' + (active.longTerm.tag || active.longTerm.title)) : null)
+                : null) : null)),
+
+    h('div', { ref: chatFeedRef, className: 'pc-chat-feed', 'aria-label': '剧情罗盘脑暴对话记录' },
+      activeFocusedRoute ? h('div', { className: 'pc-feed-divider' },
+        h('span', null, '已载入「' + activeFocusedRoute.route.title + '」上下文')) : null,
+      chatHistory.length === 0
+        ? h('div', { className: 'pc-empty pc-brainstorm-empty' },
+            h('strong', null, activeFocusedRoute ? '围绕「' + activeFocusedRoute.route.title + '」开始细化' : '💬 编剧搭档脑暴台'),
+            h('p', { className: 'pc-hint' },
+              activeFocusedRoute
+                ? '你可以追问这条路线的阻力升级、人物反制或反转节奏；讨论满意后可一键更新对应路线卡片，或直接设为临时微调引导。'
+                : '在这里像和编剧搭档聊天一样自由试探剧情点子、挖掘世界书暗线或打磨人物动机。对话不会覆盖现有路线，满意后再一键落盘。'))
+        : chatHistory.map(msg => {
+            const isUser = msg.role === 'user'
+            const scopeBadge = msg.scopeApplied === 'shortTerm' ? '今期'
+              : msg.scopeApplied === 'midTerm' ? '中期'
+              : msg.scopeApplied === 'longTerm' ? '长期'
+              : msg.scopeApplied === 'all' ? '全部' : ''
+            const applyTargetHorizon = activeFocusedRoute ? activeFocusedRoute.horizon : 'shortTerm'
+            const applyTargetLabel = activeFocusedRoute ? '更新' + activeFocusedRoute.horizonMeta.label + '路线' : '应用为今期'
+            return h('div', { key: msg.id, className: 'pc-chat-msg ' + (isUser ? 'is-user' : 'is-assistant') },
+              !isUser ? h('div', { className: 'pc-chat-card-head' },
+                h('span', { className: 'pc-chat-role-tag' }, activeFocusedRoute ? '路线细化建议' : '导演策略建议')) : null,
+              h('div', { className: 'pc-chat-bubble' }, msg.text),
+              !isUser ? h('div', { className: 'pc-btn-row pc-chat-actions' },
+                scopeBadge
+                  ? h(PcChip, {
+                      tone: 'ok',
+                      onClick: () => {
+                        if (msg.scopeApplied && msg.scopeApplied !== 'all') setActiveHorizon(msg.scopeApplied)
+                        setPanelTab('routes')
+                      }
+                    }, '★ 已更新「' + scopeBadge + '」路线 · 查看 →')
+                  : h(Fragment, null,
+                      h(PcChip, {
+                        active: true,
+                        disabled: isRunning || Boolean(busyAction),
+                        title: '将上面讨论的方案立即生成并更新对应跨度路线卡片',
+                        onClick: () => applyBrainstormIdea(applyTargetHorizon, msg.text)
+                      }, '✨ ' + applyTargetLabel),
+                      h(PcChip, {
+                        disabled: isRunning || Boolean(busyAction),
+                        title: '将上面讨论的方案同步规划进今/中/长期全部路线',
+                        onClick: () => applyBrainstormIdea('all', msg.text)
+                      }, '✦ 应用为全局'),
+                      h(PcChip, {
+                        disabled: isRunning || Boolean(busyAction),
+                        title: '不重推路线，将此思路精炼写入「微调引导」，下轮正文立即生效',
+                        onClick: () => applyIdeaAsDirective(msg.text)
+                      }, '设为微调'))) : null)
+          })),
+
+    h('div', { className: 'pc-brainstorm-composer' },
+      h('div', { className: 'pc-quick-chips', role: 'group', 'aria-label': '快捷灵感提示' },
+        activeQuickPrompts.map(item => h('button', {
+          key: item.label,
+          type: 'button',
+          className: 'pc-chip pc-quick-chip',
+          disabled: isRunning || Boolean(busyAction),
+          title: item.text,
+          onClick: () => sendCompassChat(item.text)
+        }, item.label))),
+      h('div', { className: 'pc-composer-box' },
+        activeFocusedRoute ? h('div', { className: 'pc-composer-ref-row' },
+          h('span', { className: 'pc-badge is-ok' },
+            '📎 引用：' + (activeFocusedRoute.route.tag ? '〔' + activeFocusedRoute.route.tag + '〕' : '') + activeFocusedRoute.route.title,
+            h('button', {
+              type: 'button',
+              className: 'pc-chip-x',
+              'aria-label': '移除路线引用',
+              onClick: () => setFocusedRoute(null)
+            }, '×'))) : null,
+        h('textarea', {
+          className: 'pc-composer-input',
+          rows: 2,
+          maxLength: 400,
+          disabled: isRunning,
+          'aria-label': '脑暴对话输入框',
+          placeholder: activeFocusedRoute
+            ? '继续细化「' + activeFocusedRoute.route.title + '」的节拍、阻力或反转（Enter 发送，Shift+Enter 换行）…'
+            : '聊聊剧情点子、追问伏笔或试探转折（Enter 发送，不覆盖现有路线）…',
+          value: guidance,
+          onChange: e => setGuidance(e.target.value),
+          onKeyDown: e => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isRunning) {
+              e.preventDefault()
+              sendCompassChat()
+            }
+          }
+        }),
+        h('div', { className: 'pc-composer-foot' },
+          h('span', { className: 'pc-composer-mode' },
+            activeFocusedRoute ? '路线聚焦模式 · 不覆盖原卡' : '对话模式 · 不覆盖当前路线'),
+          h('div', { className: 'pc-btn-row' },
+            guidance.trim() ? h(PcBtn, {
+              small: true,
+              disabled: isRunning || Boolean(busyAction),
+              title: activeFocusedRoute
+                ? '不经对话，直接按输入框方向重推「' + activeFocusedRoute.horizonMeta.label + '」路线'
+                : '不经对话，直接按输入框方向全局重推今/中/长期路线',
+              onClick: () => {
+                const scope = activeFocusedRoute ? activeFocusedRoute.horizon : 'all'
+                const extra = activeFocusedRoute ? buildFocusedRouteContext(activeFocusedRoute) + '\n' + guidance.trim() : guidance.trim()
+                if (scope !== 'all') setActiveHorizon(scope)
+                setPanelTab('routes')
+                runGenerate(scope, extra)
+              }
+            }, activeFocusedRoute ? '✨ 重推此层' : '✨ 直接重推') : null,
+            h(PcBtn, {
+              small: true,
+              primary: true,
+              disabled: isRunning || Boolean(busyAction) || !guidance.trim(),
+              title: '与剧情罗盘多轮讨论灵感（仅当你点击应用或在对话中明确要求改路线时才会更新卡片）',
+              onClick: () => sendCompassChat()
+            }, isRunning && task.scope === 'chat' ? '思考中…' : '💬 发送'))))))
+
   const panelTabs = [
-    ['routes', '路线与推演'],
-    ['novel', '小说参考'],
-    ['settings', '罗盘设置']
+    ['routes', '路线', active.count > 0 || Boolean(activeGoal) ? 'dot' : ''],
+    ['brainstorm', '脑爆', chatHistory.length > 0 ? String(chatHistory.length) : ''],
+    ['novel', '小说', novelRef.enabled && selectedBlueprint ? 'dot' : ''],
+    ['settings', '设置', '']
   ]
 
   return h('aside', { className: 'pc-root pc-workbench' },
@@ -2682,33 +2901,39 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                   onClick: () => { setPanelTab('routes'); runGenerate('all') }
                 }, hasAnyRoutes ? '全局演进刷新' : '✦ 推演多路线'))) : null),
       overviewHelpOpen ? pcHelpPop('剧情罗盘', PC_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null,
-      compassEnabled ? h('div', { className: 'pc-tabbar is-3', role: 'tablist', 'aria-label': '剧情罗盘工作台页签' },
-        panelTabs.map(([value, label]) => h('button', {
+      compassEnabled ? h('div', { className: 'pc-tabbar is-4', role: 'tablist', 'aria-label': '剧情罗盘工作台页签' },
+        panelTabs.map(([value, label, indicator]) => h('button', {
           key: value,
           type: 'button',
           role: 'tab',
           'aria-selected': panelTab === value ? 'true' : 'false',
-          className: 'pc-tab' + (panelTab === value ? ' is-active' : ''),
+          className: 'pc-tab is-inline' + (panelTab === value ? ' is-active' : ''),
           onClick: () => setPanelTab(value)
-        }, label))) : null),
+        },
+          h('span', { className: 'pc-tab-label' }, label),
+          indicator === 'dot'
+            ? h('span', { className: 'pc-tab-dot', 'aria-hidden': 'true' })
+            : (indicator ? h('span', { className: 'pc-tab-count' }, indicator) : null)))) : null),
 
-    h('div', { className: 'pc-wb-scroll' },
-      !compassEnabled
-        ? h(Fragment, null,
-            localError ? h('div', { className: 'pc-alert is-error', role: 'alert' }, h('span', null, localError)) : null,
-            h('div', { className: 'pc-empty' },
-              h('strong', null, '剧情罗盘已关闭'),
-              h('p', { className: 'pc-hint' },
-                hasAnyRoutes
-                  ? '当前对局已关闭剧情罗盘，后台推演、自动演进与提示词软引导已暂停；已生成的路线数据已为您安全保留，重新开启后可立即恢复使用。'
-                  : '开启后，剧情罗盘会结合人物卡、当前剧情与未触发的世界书暗线，为您推演今期 / 中期 / 长期多路线分支方向，并支持点亮导向、脑暴讨论与一键分叉试玩。'),
-              h(PcBtn, {
-                small: true,
-                primary: true,
-                disabled: Boolean(busyAction),
-                onClick: () => toggleEnabled(true)
-              }, busyAction === 'toggleEnabled' ? '正在开启…' : '开启剧情罗盘')))
-        : (panelTab === 'settings' ? settingsTabBody : (panelTab === 'novel' ? novelTabBody : routesTabBody))),
+    compassEnabled && panelTab === 'brainstorm'
+      ? brainstormTabBody
+      : h('div', { className: 'pc-wb-scroll' },
+          !compassEnabled
+            ? h(Fragment, null,
+                localError ? h('div', { className: 'pc-alert is-error', role: 'alert' }, h('span', null, localError)) : null,
+                h('div', { className: 'pc-empty' },
+                  h('strong', null, '剧情罗盘已关闭'),
+                  h('p', { className: 'pc-hint' },
+                    hasAnyRoutes
+                      ? '当前对局已关闭剧情罗盘，后台推演、自动演进与提示词软引导已暂停；已生成的路线数据已为您安全保留，重新开启后可立即恢复使用。'
+                      : '开启后，剧情罗盘会结合人物卡、当前剧情与未触发的世界书暗线，为您推演今期 / 中期 / 长期多路线分支方向，并支持点亮导向、脑暴讨论与一键分叉试玩。'),
+                  h(PcBtn, {
+                    small: true,
+                    primary: true,
+                    disabled: Boolean(busyAction),
+                    onClick: () => toggleEnabled(true)
+                  }, busyAction === 'toggleEnabled' ? '正在开启…' : '开启剧情罗盘')))
+            : (panelTab === 'settings' ? settingsTabBody : (panelTab === 'novel' ? novelTabBody : routesTabBody))),
 
     localNotice ? h('div', { className: 'pc-toast', role: 'status' }, localNotice) : null)
 }

@@ -1092,14 +1092,44 @@ test('剧情罗盘面板：命运之骰同款工作台双页签与 ? / × 详细
     assert.ok(btn, `路线与推演页头部应当存在 ${label}`)
   }
 
-  // 切换到「罗盘设置」页签：其余设置项均有独立 ? 按钮，且点开不发 RPC
-  const settingsTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent === '罗盘设置')
-  assert.ok(settingsTab, '应当存在「罗盘设置」页签')
+  // 切换到「脑爆」独立页签：检验局势定格、快捷灵感芯片与路线聚焦联动
+  const brainstormTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('脑爆'))
+  assert.ok(brainstormTab, '应当存在独立「脑爆」页签')
+  await act(async () => { brainstormTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(host.querySelector('.pc-brainstorm-layout'), '脑爆页签应渲染独立全高工作台容器')
+  assert.match(host.textContent, /当前局势定格/)
+  assert.match(host.textContent, /雨夜暂歇破庙，神龛后似有异响。/)
+  assert.ok([...host.querySelectorAll('button.pc-help-btn')].some(b => b.getAttribute('aria-label') === '查看说明：脑爆灵感'))
+
+  // 切回「路线」页签并点击路线卡「💬 带此路线去脑爆」，验证自动切入聚焦态并附带上下文发消息
+  const routesTabBtn = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('路线'))
+  await act(async () => { routesTabBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const focusBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '💬 带此路线去脑爆')
+  assert.ok(focusBtn, '路线卡片应提供「💬 带此路线去脑爆」联动按钮')
+  await act(async () => { focusBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(host.querySelector('.pc-focus-banner'), '点击后应自动切入脑爆页签并显示路线聚焦横幅')
+  assert.match(host.textContent, /正在围绕此路线脑爆/)
+  assert.match(host.textContent, /📎 引用：〔探神龛〕挪开神龛查探密道/)
+  const quickChip = [...host.querySelectorAll('button.pc-quick-chip')].find(b => b.textContent.includes('给反派加反制'))
+  assert.ok(quickChip, '路线聚焦态应切换为路线专属快捷灵感芯片')
+  await act(async () => { quickChip.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(
+    calls.some(([name, args]) => name === 'plot-compass:chat' && /挪开神龛查探密道/.test(args.message || '')),
+    '路线聚焦态发送脑暴消息应附带聚焦路线上下文'
+  )
+  const exitFocusBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '× 退出聚焦')
+  assert.ok(exitFocusBtn)
+  await act(async () => { exitFocusBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(host.querySelector('.pc-focus-banner'), null, '退出聚焦后应恢复全局脑爆上下文条')
+
+  // 切换到「设置」页签：其余设置项均有独立 ? 按钮，且点开不发 RPC
+  const settingsTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent === '设置')
+  assert.ok(settingsTab, '应当存在「设置」页签')
   await act(async () => { settingsTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   const callsBefore = calls.length
   for (const label of ['查看说明：约束力度', '查看说明：推进节奏', '查看说明：盲盒防剧透模式', '查看说明：自动更新间隔', '查看说明：每层条目上限', '查看说明：推演模型']) {
     const btn = [...host.querySelectorAll('button.pc-help-btn')].find(b => b.getAttribute('aria-label') === label)
-    assert.ok(btn, `罗盘设置页应当存在 ${label}`)
+    assert.ok(btn, `设置页应当存在 ${label}`)
   }
   const strengthHelp = [...host.querySelectorAll('button.pc-help-btn')].find(b => b.getAttribute('aria-label') === '查看说明：约束力度')
   await act(async () => { strengthHelp.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
@@ -1915,16 +1945,17 @@ test('剧情罗盘面板小说参考 UI：三页签保留原有问号、小说�
 
   await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-novel' })) })
 
-  // 1. 路线与推演页展示 3 页签、小说参考快捷栏及化用手法
+  // 1. 路线页展示 4 页签（路线 / 脑爆 / 小说 / 设置）、小说参考快捷栏及化用手法
   const tabLabels = [...host.querySelectorAll('button[role="tab"]')].map(b => b.textContent)
-  assert.equal(tabLabels.includes('路线与推演'), true)
-  assert.equal(tabLabels.includes('小说参考'), true)
-  assert.equal(tabLabels.includes('罗盘设置'), true)
+  assert.equal(tabLabels.some(t => t.startsWith('路线')), true)
+  assert.equal(tabLabels.some(t => t.startsWith('脑爆')), true)
+  assert.equal(tabLabels.some(t => t.startsWith('小说')), true)
+  assert.equal(tabLabels.includes('设置'), true)
   assert.match(host.textContent, /📖 化用手法：借错位暗号钓鱼试探/)
   assert.match(host.textContent, /顺轨 #1\/2/)
 
-  // 2. 切到「小说参考」页签：检验开关、游标微调、从剧本库拆书与粘贴片段表单
-  const novelTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent === '小说参考')
+  // 2. 切到「小说」页签：检验开关、游标微调、从剧本库拆书与粘贴片段表单
+  const novelTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('小说'))
   await act(async () => { novelTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   assert.match(host.textContent, /本局小说参考/)
   assert.match(host.textContent, /全局叙事骨架库/)
@@ -1963,16 +1994,16 @@ test('剧情罗盘面板小说参考 UI：三页签保留原有问号、小说�
   // 未提供 openPanel 的旧宿主不渲染跳转按钮
   const legacyUi = { callHost: ui.callHost }
   await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui: legacyUi, gameId: 'g-ui-novel-legacy' })) })
-  const legacyNovelTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent === '小说参考')
+  const legacyNovelTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('小说'))
   await act(async () => { legacyNovelTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   const legacyFromScriptBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '+ 从剧本库拆书')
   await act(async () => { legacyFromScriptBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   const legacyRegion = host.querySelector('[role="region"][aria-label="从剧本库拆书"]')
   assert.equal([...legacyRegion.querySelectorAll('button')].some(b => b.textContent === '前往剧本库 ↗'), false)
 
-  // 切回「路线与推演」并验证盲盒遮罩隐藏 novelTechnique
+  // 切回「路线」并验证盲盒遮罩隐藏 novelTechnique
   statePayload.plotCompass.blindBox = true
-  const routesTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent === '路线与推演')
+  const routesTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('路线'))
   await act(async () => { routesTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   // 触发状态重新读取（通过点选节拍或再点一次刷新态，直接重挂载一份验证初始 blindBox 即可）
   await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-novel-2' })) })
