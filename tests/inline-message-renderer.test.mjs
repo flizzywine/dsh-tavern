@@ -1,5 +1,5 @@
 import { announceHelperDocument } from './fixtures/helper-document-handshake.mjs'
-import { helperLoaderSource } from './fixtures/helper-loader-source.mjs'
+import { embeddedImageGlobals, helperLoaderSource } from './fixtures/helper-loader-source.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -488,7 +488,7 @@ test('trusted script UI uses host body and its installed draggable; isolation re
       __dshTavernHelperReady: Promise.resolve(), addEventListener() {}, __dshTavernResolveCompanionScriptsReady() {} }
     const document = client.buildTavernHelperScriptDocument({ trustedCardMode, scripts: [] })
     const loader = helperLoaderSource(document)
-    await vm.runInNewContext('(async()=>{' + loader + '})()', { window })
+    await vm.runInNewContext('(async()=>{' + loader + '})()', { ...embeddedImageGlobals(), window })
     assert.equal(preparedHost, trustedCardMode)
     assert.equal(window.$('body'), trustedCardMode ? hostBody : localBody)
     if (trustedCardMode) assert.equal(typeof window.$.fn.draggable, 'function')
