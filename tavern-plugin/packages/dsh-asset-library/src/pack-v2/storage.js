@@ -2,8 +2,10 @@ import path from 'node:path'
 import { createReadStream } from 'node:fs'
 import { channel } from 'node:diagnostics_channel'
 const readTiming = channel('dsh.asset.read')
+const {replaceFile} = replacement
 import { lstat, readdir, mkdir, readFile, open, rename, rm, rmdir, copyFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
+import replacement from '../shared/replace-file.cjs'
 import { absent, checkedPath } from './storage-path.js'
 import { createMediaStore } from './media-store.js'
 export { checkedPath } from './storage-path.js'
@@ -24,13 +26,15 @@ async function durableWrite(file, bytes) {
 }
 // One gate per explicit profile root, shared by service instances in this process.
 // Reads also enter it, so neither replacement gaps nor recovery trees are observable.
-export function createPackStorage({assetRoot, limits, cardTransactions, mediaStore, figureRecords, inspectPath = lstat, fault = async () => {}}) {
+export function createPackStorage({assetRoot, limits, cardTransactions, mediaStore, figureRecords, inspectPath = lstat, fault = async () => {}, renameFile = rename, retrySleep}) {
   check(typeof assetRoot === 'string' && path.isAbsolute(assetRoot), '$.assetRoot', 'An absolute profile assetRoot is required')
   const root = path.resolve(assetRoot), key = process.platform === 'win32' ? root.toLowerCase() : root
   let shared = roots.get(key)
   if (!shared) { shared = {queue:[], readers:0, exclusive:false, subscribers:new Set()}; roots.set(key, shared) }
   mediaStore ||= createMediaStore({root})
   const locate = relative => checkedPath(root, relative, inspectPath)
+  // Every rename over an existing target waits out a transient Windows block (another process holding it open); rollback too.
+  const swap = (from, to) => replaceFile(from, to, {rename:renameFile, sleep:retrySleep})
   const exists = async relative => !!await lstat(await locate(relative)).catch(absent)
   const read = async (relative, maxBytes = limits.entrySize) => {
     const started = performance.now()
@@ -202,13 +206,13 @@ export function createPackStorage({assetRoot, limits, cardTransactions, mediaSto
         const live = name === '@local' ? `local/${journal.id}.json` : `packs/${journal.id}/${name}`
         const backup = `${tx}/old/${name}`
         // Replace in place: the restored file is never absent for a reader in another process.
-        if (await exists(backup)) { await mkdir(path.dirname(await locate(live)), {recursive:true}); await rename(await locate(backup), await locate(live)) }
+        if (await exists(backup)) { await mkdir(path.dirname(await locate(live)), {recursive:true}); await swap(await locate(backup), await locate(live)) }
         else if (journal.added?.includes(name)) await erase(live)
       }
       return
     }
     for (const [live, backup, had] of [[`packs/${journal.id}`, `${tx}/old-pack`, journal.hadPack], [`local/${journal.id}.json`, `${tx}/old-local.json`, journal.hadLocal]]) {
-      if (await exists(backup)) { await erase(live); await rename(await locate(backup), await locate(live)) }
+      if (await exists(backup)) { await erase(live); await swap(await locate(backup), await locate(live)) }
       else if (!had) await erase(live)
     }
   }
@@ -375,7 +379,7 @@ export function createPackStorage({assetRoot, limits, cardTransactions, mediaSto
         if (stored.bytes === whole) continue
         const pending = `${tx}/fold/${id}/${name}`
         await durableWrite(await locate(pending), stored.bytes)
-        await rename(await locate(pending), await locate(live))
+        await swap(await locate(pending), await locate(live))
         if (stored.moved) moved.add(id)
       } catch (error) {
         // A committed whole figure remains authoritative and can be folded again when the library comes back.
@@ -408,12 +412,12 @@ export function createPackStorage({assetRoot, limits, cardTransactions, mediaSto
       await durableWrite(await locate(tx + '/journal.json'), jsonBytes(journal))
       await fault('prepared')
       await mkdir(await locate('packs'), {recursive:true}); await mkdir(await locate('local'), {recursive:true})
-      if (journal.hadPack) await rename(await locate('packs/' + id), await locate(tx + '/old-pack'))
-      if (journal.hadLocal) await rename(await locate(`local/${id}.json`), await locate(tx + '/old-local.json'))
+      if (journal.hadPack) await swap(await locate('packs/' + id), await locate(tx + '/old-pack'))
+      if (journal.hadLocal) await swap(await locate(`local/${id}.json`), await locate(tx + '/old-local.json'))
       await fault('backed-up')
-      if (pack) await rename(await locate(tx + '/new-pack'), await locate('packs/' + id))
+      if (pack) await swap(await locate(tx + '/new-pack'), await locate('packs/' + id))
       await fault('pack-published')
-      await rename(await locate(tx + '/new-local.json'), await locate(`local/${id}.json`))
+      await swap(await locate(tx + '/new-local.json'), await locate(`local/${id}.json`))
       await fault('local-published')
       await durableWrite(await locate(tx + '/committed'), Buffer.from('1'))
     } catch (error) {
@@ -454,18 +458,18 @@ export function createPackStorage({assetRoot, limits, cardTransactions, mediaSto
         await copyFile(await locate(live), backup + '.part')
         const handle = await open(backup + '.part', 'r+')
         try { await handle.sync() } finally { await handle.close() }
-        await rename(backup + '.part', backup)
+        await swap(backup + '.part', backup)
       }
     }
     await fault('backed-up')
     for (const name of journal.files) if (files.get(name) !== null && name !== 'manifest.json') {
       const destination = await locate(`packs/${id}/${name}`)
       await mkdir(path.dirname(destination), {recursive:true})
-      await rename(await locate(`${tx}/new/${name}`), destination)
+      await swap(await locate(`${tx}/new/${name}`), destination)
     }
-    await rename(await locate(`${tx}/new/manifest.json`), await locate(`packs/${id}/manifest.json`))
+    await swap(await locate(`${tx}/new/manifest.json`), await locate(`packs/${id}/manifest.json`))
     await fault('pack-published')
-    await rename(await locate(tx + '/new/@local'), await locate(`local/${id}.json`))
+    await swap(await locate(tx + '/new/@local'), await locate(`local/${id}.json`))
     for (const name of journal.files) if (files.get(name) === null) await erase(`packs/${id}/${name}`)
     await fault('local-published')
   }
@@ -544,12 +548,12 @@ export function createPackStorage({assetRoot, limits, cardTransactions, mediaSto
       await mkdir(await locate('packs'), {recursive:true}); await mkdir(await locate('local'), {recursive:true})
       for (const item of packs) {
         const base = `${tx}/${item.id}`
-        if (item.hadPack) await rename(await locate('packs/' + item.id), await locate(base + '/old-pack'))
-        if (item.hadLocal) await rename(await locate(`local/${item.id}.json`), await locate(base + '/old-local.json'))
+        if (item.hadPack) await swap(await locate('packs/' + item.id), await locate(base + '/old-pack'))
+        if (item.hadLocal) await swap(await locate(`local/${item.id}.json`), await locate(base + '/old-local.json'))
         await fault('batch-backed-up', item.id)
-        if (await exists(base + '/new-pack')) await rename(await locate(base + '/new-pack'), await locate('packs/' + item.id))
+        if (await exists(base + '/new-pack')) await swap(await locate(base + '/new-pack'), await locate('packs/' + item.id))
         await fault('batch-pack-published', item.id)
-        await rename(await locate(base + '/new-local.json'), await locate(`local/${item.id}.json`))
+        await swap(await locate(base + '/new-local.json'), await locate(`local/${item.id}.json`))
         await fault('batch-local-published', item.id)
       }
       await fault('batch-before-card')
