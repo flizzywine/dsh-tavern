@@ -1,27 +1,5 @@
-import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME } from './story-tool-submission.js'
 import { isPluginSource } from './message-source.js'
 import { isTurnInput } from './session-turn-input.js'
-
-// 正文协议载体工具本身承载历史正文或信封上下文，不能当作辅助工具痕迹清除。
-const PRESERVED_STORY_PROTOCOL_TOOLS = Object.freeze(new Set([
-  STORY_SUBMIT_TOOL_NAME,
-  STORY_CONTEXT_TOOL_NAME,
-  STORY_GENERATE_TOOL_NAME
-]))
-
-const SYNTHETIC_HISTORY_PREFIXES = Object.freeze(['tvh_', 'tvc_'])
-
-function isSyntheticHistoryCallId(callId) {
-  if (typeof callId !== 'string' || !callId) return false
-  return SYNTHETIC_HISTORY_PREFIXES.some(prefix => callId.startsWith(prefix))
-}
-
-function shouldStripToolCall(block) {
-  if (block?.type !== 'tool-call') return false
-  if (isSyntheticHistoryCallId(toolCallIdOf(block))) return false
-  if (typeof block.name === 'string' && PRESERVED_STORY_PROTOCOL_TOOLS.has(block.name)) return false
-  return true
-}
 
 function toolCallIdOf(block) {
   if (!block || typeof block !== 'object') return ''
@@ -93,8 +71,8 @@ function hasRemainingAssistantPayload(content) {
 
 /**
  * 清理已完成历史轮次中所有前台工具调用（tool-call / tool-result）及历史 Skill 注入痕迹。
- * - 不修改当前正在执行的轮次（index >= currentTurnStart）
- * - 不触碰 tvh_/tvc_ 合成历史调用与 submit_story / read_story_context / tavern_generate_body 正文协议工具
+ * - 仅作用于当前轮次之前的历史（index < currentTurnStart），不修改当前正在执行的轮次
+ * - 位于 projectHistoryAsToolCalls / projectEnvelopeRequest 之前，不会影响后续生成的合成工具回放
  * - 严格按 callId 成对剥离，并在修改 assistant 内容时移除失效的 replayState
  * - 非破坏式：无改动时直接返回原 messages 引用
  */
@@ -115,7 +93,7 @@ export function projectCleanHistoryToolTraces(messages) {
     if (msg.role === 'assistant' && Array.isArray(msg.content)) {
       for (let b = 0; b < msg.content.length; b += 1) {
         const block = msg.content[b]
-        if (!shouldStripToolCall(block)) continue
+        if (block?.type !== 'tool-call') continue
         const callId = toolCallIdOf(block)
         strippedBlockKeys.add(`${i}:${b}`)
         if (callId) strippedCallIds.add(callId)

@@ -23,25 +23,13 @@ test('cleanHistoryToolTraces 设置默认关闭，支持开关校验与备份白
   )
 })
 
-test('projectCleanHistoryToolTraces 清除已完成历史轮次中的所有前台工具调用（含插件工具与 Skill），保留当前轮次、正文协议工具与合成历史', () => {
+test('projectCleanHistoryToolTraces 无差别清除已完成历史轮次中的全部工具调用，只保留已折叠正文与当前轮次', () => {
   const messages = [
-    {
-      id: 'h1',
-      role: 'assistant',
-      content: [{ type: 'tool-call', id: 'tvh_abc123', name: 'tavern_recall_history', arguments: '{"content":"旧剧情"}' }]
-    },
-    {
-      id: 'h1:receipt',
-      role: 'tool',
-      toolCallId: 'tvh_abc123',
-      source: { kind: 'tool', callId: 'tvh_abc123' },
-      content: [{ type: 'text', text: '已收到。' }]
-    },
     { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '推开门看看里面有什么。' }] },
     {
       id: 'a1-tools-with-text',
       role: 'assistant',
-      source: { kind: 'model', provider: 'openai', model: 'gpt', replayState: { version: 2, blocks: [1, 2, 3, 4, 5] } },
+      source: { kind: 'model', provider: 'openai', model: 'gpt', replayState: { version: 2, blocks: [1, 2, 3, 4, 5, 6] } },
       content: [
         { type: 'tool-call', id: 'c_var', name: 'tavern_read_variables', arguments: '{"action":"list"}' },
         { type: 'tool-call', id: 'c_wb', name: 'query_lorebook', arguments: '{"action":"search","query":"古堡"}' },
@@ -70,11 +58,12 @@ test('projectCleanHistoryToolTraces 清除已完成历史轮次中的所有前�
       content: [{ type: 'tool-result', toolCallId: 'c_web', content: '搜索结果' }]
     },
     {
-      id: 'a1-submit',
+      id: 'a1-stale-submit',
       role: 'assistant',
-      content: [{ type: 'tool-call', id: 'c_submit', name: 'submit_story', arguments: '{"content":"门轴发出低沉的吱呀声。"}' }]
+      content: [{ type: 'tool-call', id: 'c_submit', name: 'submit_story', arguments: '{"content":"未折叠残片"}' }]
     },
-    { id: 'r_submit', role: 'tool', toolCallId: 'c_submit', content: [{ type: 'text', text: '已提交。' }] },
+    { id: 'r_stale_submit', role: 'tool', toolCallId: 'c_submit', content: [{ type: 'text', text: '已失败' }] },
+    { id: 'a1-body', role: 'assistant', content: [{ type: 'text', text: '门轴发出低沉的吱呀声。' }] },
     { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '检查壁炉。' }] },
     { id: 'u2-frame', role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' }, content: [{ type: 'text', text: '<frame/>' }] },
     {
@@ -89,7 +78,7 @@ test('projectCleanHistoryToolTraces 清除已完成历史轮次中的所有前�
   assert.notEqual(cleaned, messages)
   assert.deepEqual(
     cleaned.map(m => m.id),
-    ['h1', 'h1:receipt', 'u1', 'a1-tools-with-text', 'a1-submit', 'r_submit', 'u2', 'u2-frame', 'a2-tools', 'r_custom_now']
+    ['u1', 'a1-tools-with-text', 'a1-body', 'u2', 'u2-frame', 'a2-tools', 'r_custom_now']
   )
 
   const retainedTextMsg = cleaned.find(m => m.id === 'a1-tools-with-text')
@@ -114,8 +103,8 @@ test('projectCleanHistoryToolTraces 清除所有历史 Skill 调用与 <skill_co
   assert.deepEqual(cleaned.map(m => m.id), ['u1', 'a1', 'u2', 'a2-sk', 'r_sk2', 'inj_2'])
 })
 
-test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决定是否清除历史工具调用', async () => {
-  const makeStrategies = cleanHistoryToolTraces => {
+test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决定是否清除历史工具调用，且不干扰后续输入走工具调用回放', async () => {
+  const makeStrategies = (cleanHistoryToolTraces, historyToolCall = false) => {
     const stagedRequests = new Map()
     const strategies = createForegroundOrchestrationStrategies({
       nativePlay: {
@@ -126,8 +115,9 @@ test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决�
         prepareTurn: async () => ({ frame: { frameId: 'f1', branchId: 'b1', basedOnRevision: 1, source: {} } }),
         appendFrame: ({ messages }) => ({ messages, receipt: { appended: false } }),
         recordFrame: () => {},
-        visibleTools: async () => ['tavern_read_variables', 'custom_tool'],
-        controlledToolNames: new Set(['tavern_read_variables']),
+        visibleTools: async () => ['submit_story', 'tavern_read_variables', 'custom_tool'],
+        controlledToolNames: new Set(['submit_story', 'tavern_read_variables']),
+        historyToolCall: async () => historyToolCall,
         cleanHistoryToolTraces: async () => cleanHistoryToolTraces
       }
     })
@@ -166,4 +156,19 @@ test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决�
   const onProjected = on.strategies.projectRequest({ sessionId: 's-on', messages: baseMessages, provider: 'openai', model: 'gpt-4o' })
   assert.ok(onProjected)
   assert.deepEqual(onProjected.messages.map(m => m.id), ['u1', 'a1-body', 'u2'])
+
+  // 与「输入走工具调用」同时开启：先清除历史工具痕迹，再将干净的历史正文回放为 submit_story
+  const both = makeStrategies(true, true)
+  await both.strategies.prepareStep({
+    sessionId: 's-both',
+    payload: { turn: 2, step: 1, messages: [baseMessages[4]], signal: new AbortController().signal, agent: { session: { id: 's-both' } } },
+    decision: { kind: 'enter', messages: baseMessages },
+    chat: { mode: 'story' },
+    requestId: 'req-3'
+  })
+  const bothProjected = both.strategies.projectRequest({ sessionId: 's-both', messages: baseMessages, provider: 'openai', model: 'gpt-4o' })
+  assert.ok(bothProjected)
+  const toolNames = bothProjected.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(b => b?.type === 'tool-call').map(b => b.name) : [])
+  assert.ok(toolNames.length > 0 && toolNames.every(name => name === 'submit_story'))
+  assert.equal(toolNames.includes('custom_tool'), false)
 })
