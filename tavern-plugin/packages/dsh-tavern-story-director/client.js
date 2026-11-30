@@ -140,6 +140,10 @@ window.__ModuleLoader__.load({
         messages.push({ id: sending.requestId + ':user', role: 'user', text: sending.question })
       }
       if (!sidebar.renderSideChat) return h('p', null, '更新 DSH Tavern 后可以打开导演对话。')
+      const labeledMessages = messages.map(message => ({
+        ...message,
+        text: '###### ' + (message.role === 'user' ? '你' : '剧情导演') + '\n\n' + message.text
+      }))
 
       const guideButton = h('button', {
         type: 'button', className: 'tavern-director-shortcut', 'aria-expanded': guideOpen,
@@ -177,8 +181,8 @@ window.__ModuleLoader__.load({
           catch (failure) { setError(failure.message || String(failure)) }
         }
       }, '查看子代理轨迹')
-      return sidebar.renderSideChat({
-        label: '剧情导演', visible, messages,
+      const chat = sidebar.renderSideChat({
+        label: '剧情导演', visible, messages: labeledMessages,
         value: question, onChange: setQuestion, onSend: send, busy, maxLength: questionLimit,
         inputLabel: '给剧情导演的想法',
         placeholder: '和导演聊走向、伏笔或推进尺度…',
@@ -196,6 +200,7 @@ window.__ModuleLoader__.load({
         },
         feedback: h(React.Fragment, null, guidePanel, shortcuts)
       })
+      return h('div', { className: 'tavern-director-chat' }, chat)
     }
 
     return {
@@ -211,6 +216,15 @@ window.__ModuleLoader__.load({
         ctx.effect(() => {
           const style = document.createElement('style')
           style.textContent = `
+            .tavern-director-chat {
+              display:contents;
+              --dsw-specific-bubble:color-mix(in srgb, var(--dsh-tavern-accent) 20%, var(--dsh-tavern-accent-cream));
+            }
+            .tavern-director-chat h6:first-child {
+              margin:0 0 4px;
+              color:var(--dsh-tavern-accent-muted);
+              font:650 12px/16px var(--dsh-tavern-font-sans);
+            }
             .tavern-director-guide { flex:none; max-height:32vh; overflow:auto; margin:0 8px; padding:8px; border:1px solid var(--dsw-alias-border-2); border-radius:10px; color:var(--dsw-alias-label-primary); font:var(--dsw-font-xxs-12); }
             .tavern-director-guide p { margin:0 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
             .tavern-director-shortcuts { display:flex; flex:none; flex-wrap:wrap; gap:6px; margin:0 8px; }
