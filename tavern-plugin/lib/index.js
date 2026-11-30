@@ -1152,11 +1152,15 @@ export async function apply(ctx) {
   saveMaintenance.catchUp()
   const historyRecall = createHistoryRecall()
   const foregroundRecallScopes = new WeakMap()
-  async function recallHistoryForSession(sessionId, args, scope, audience, binding) {
+  async function historyRecallChat(sessionId) {
     const chat = await chatForSession(sessionId)
     if (chat === undefined) throw new Error('当前 Session 没有对应的 Tavern Chat')
     const mode = chat.mode || 'story'
     if (mode !== 'story' && mode !== 'script') throw new Error('历史正文只能在游玩模式中检索')
+    return chat
+  }
+  async function recallHistoryForSession(sessionId, args, scope, audience, binding) {
+    const chat = await historyRecallChat(sessionId)
     if (binding) {
       const display = binding.anchor.para === undefined ? null : await replyDisplayForChat(chat, await readChatCard(chat), true)
       return historyRecall.recall({ ...args, chat: projectContextHistory(chat, binding, display), scope, audience })
@@ -2792,6 +2796,10 @@ export async function apply(ctx) {
       return view?.aborted ? { aborted: true } : view.pluginRegeneration
     },
     runTask: runPluginTask,
+    async recallTaskHistory(sessionId, args, scope, throughTurn) {
+      const chat = await historyRecallChat(sessionId)
+      return historyRecall.recall({ ...args, chat, scope, audience: 'background', throughTurn })
+    },
     startManualTask: ({ gameId, key, input }) => startPluginTask(gameId, key, input),
     publish: sessionId => sessionSignals.publish(sessionId, { kind: 'plugin-media', version: String(Date.now()) + ':' + Math.random().toString(36).slice(2) })
   })

@@ -1463,6 +1463,44 @@ test('插件成员可以有自己的前缀：系统提示词和工具固定在�
   assert.throws(() => tavern.member({ name: 'z', system: 's', tools: [{ name: 'note_add', description: 'd', parameters: { type: 'object', properties: { 记事: { type: 'string' } } }, execute() {} }] }), /note_add 的参数名「记事」/)
 })
 
+test('独立插件任务的原生历史召回只读本局已完成正文，版本变化时拒绝返回', { skip: !cordis }, async t => {
+  const { createHistoryRecall } = await import('../tavern-plugin/lib/domain/history-recall.js')
+  const recall = createHistoryRecall()
+  const chat = { id: 'chat-1', messages: [
+    { role: 'assistant', turn: 1, text: '开场。' },
+    { role: 'assistant', turn: 2, text: '在桥下发现匕首。' },
+    { role: 'assistant', turn: 3, text: '结算中的珊瑚剧情。' }
+  ] }
+  let summary = { sessionId: 'game-1', turn: 3, key: 'key-3', settled: false }
+  const h = await harness(t, {
+    readTurnState: async () => summary,
+    async recallTaskHistory(sessionId, args, scope, throughTurn) {
+      assert.equal(sessionId, 'game-1')
+      assert.equal(throughTurn, 2)
+      if (args.query === '触发回退') summary = { ...summary, key: 'rewritten' }
+      return recall.recall({ chat, ...args, scope, throughTurn })
+    },
+    async runTask({ tools, call }) {
+      if (!tools.length) return { text: '普通任务' }
+      assert.deepEqual(tools.map(tool => tool.name), ['tavern_recall_history'])
+      const lookup = args => call('tavern_recall_history', args)
+      assert.match(await lookup({ turn: 3, radius: 0 }), /目前可查阅第 1 至第 2 轮/)
+      assert.match(await lookup({ query: '珊瑚' }), /没有找到相关历史正文/)
+      assert.match(await lookup({ turn: 2, radius: 1 }), /发现匕首。\n<\/round>\n<\/history_recall>$/)
+      assert.match(await lookup({ turn: 1, gameId: 'another-game' }), /只接受 query、turn、radius、limit/)
+      return { text: await lookup({ query: '触发回退' }) }
+    }
+  })
+  let tavern
+  await h.root.plugin({ name: 'history-plugin', inject: ['tavern'], apply(ctx) { tavern = ctx.tavern } })
+  const task = { gameId: 'game-1', prompt: '核对上一轮', system: '只读剧情资料' }
+  const historyRecall = { turn: 3, textVersion: 'key-3' }
+  assert.equal(tavern.capabilities.taskHistoryRecall, 1)
+  assert.equal((await tavern.runTask(task)).text, '普通任务')
+  assert.match((await tavern.runTask({ ...task, historyRecall })).text, /正文版本已不是当前显示的版本/)
+  await assert.rejects(tavern.runTask({ ...task, historyRecall }), /正文版本已不是当前显示的版本/)
+})
+
 test('地图 → 手机：地图插件发布产出并发出自己的事件，手机插件挂上去、读到产出；内置的任务完成事件也能挂', { skip: !cordis }, async t => {
   const { createStoryEvents } = await import('../tavern-plugin/lib/domain/story-events.js')
   const storyEvents = createStoryEvents({ logger: { warn() {} } })

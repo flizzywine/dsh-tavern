@@ -1,5 +1,4 @@
 const excerptLength = 6000
-const pageLength = 3000
 const clean = value => typeof value === 'string' ? value.trim() : ''
 const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const section = (name, text) => `<${name}>\n${text}\n</${name}>`
@@ -13,7 +12,8 @@ function describeTurn(turn, text, note) {
 export function formatDirectorContext({ turn, latest, guide, discussions, changedPast }) {
   const prose = clean(latest?.text)
   const excerpt = prose.length > excerptLength
-    ? describeTurn(latest, prose.slice(0, 2000) + '\n\n（中段略）\n\n' + prose.slice(-4000), '需要完整正文时，可以调用 read_story 查阅这一轮。')
+    ? describeTurn(latest, prose.slice(0, 2000) + '\n\n（中段略）\n\n' + prose.slice(-4000),
+      '需要完整正文时，可以用 tavern_recall_history 查阅这一轮。')
     : latest ? describeTurn(latest, prose) : '还没有已完成的正文。'
   const discussion = discussions.map(({ question, reply }) => {
     const questionText = clean(question).slice(0, 350)
@@ -28,12 +28,4 @@ export function formatDirectorContext({ turn, latest, guide, discussions, change
     section('当前Guide', guide ? escape(guide) : '目前没有生效的剧情引导。'),
     discussion && section('近期导演对话', discussion)
   ].filter(Boolean).join('\n\n'))
-}
-
-export function formatStoryPage(turn, offset) {
-  const text = Array.from(clean(turn.text))
-  if (offset > 0 && offset >= text.length) return { ok: false, error: '起始位置已经超出这一轮正文。' }
-  const next = offset + pageLength
-  const note = next < text.length ? `还有后续正文。再次查阅同一轮时，把 offset 设为 ${next}。` : ''
-  return section('查阅正文', describeTurn(turn, text.slice(offset, next).join(''), note))
 }

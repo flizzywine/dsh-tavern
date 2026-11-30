@@ -225,6 +225,7 @@ export function createTavernPluginApi(deps) {
   const capabilities = Object.freeze({ turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
+    ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
     ...(deps.writingSources ? { writingPreparation: 8 } : {}),
     ...(deps.readTavernSettings && deps.updateTavernSettings ? { bodyGenerationDefaults: 1 } : {}),
     ...(deps.generationPresets ? { generationPresets: 1 } : {}),
@@ -334,6 +335,7 @@ export function createTavernPluginApi(deps) {
 
   const taskExecution = createPluginTaskExecution({
     runTask: deps.runTask, currentKey: deps.currentKey, data: deps.data,
+    turnState, recallTaskHistory: deps.recallTaskHistory,
     readLatestSettledTurn: deps.readLatestSettledTurn, readPendingTurn: deps.readPendingTurn,
     requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks,
   })

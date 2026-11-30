@@ -223,6 +223,8 @@ const { text } = await ctx.tavern.runTask({
 - 这局没有后台模型，或插件不在这一局生效时，直接抛错。花的是玩家后台模型的额度，请只在需要时调用。
 - 只需要一次普通的模型调用、不需要游戏背景时，直接用 DSH 的 `llm` 服务更省。
 
+具有独立系统提示词的任务可在 `capabilities.taskHistoryRecall === 1` 时传入 `historyRecall: { turn, textVersion }`。这两个值来自 `getTurnState({ gameId })`。宿主将原生只读工具 `tavern_recall_history` 加入该任务。`{ turn: 12, radius: 0 }` 只查第 12 轮，`{ query: '桥下的钥匙' }` 按关键词检索。工具读取任务开始时本局已完成的正文，正文版本变化后需要重新取锚点。重复召回只在本次任务内去重。
+
 ## `handle(name, handler)`（第 2 版）
 
 注册一个处理函数，供插件自己的浏览器侧用 `tavernUi.callHost(name, args)` 调用，例如浏览器侧的「重画」按钮让宿主侧去生成。

@@ -9,7 +9,7 @@ import { pluginMemberId } from '../../../lib/domain/background-members.js'
 import { createTavernPluginApi } from '../../../lib/plugin-api.js'
 import { apply, name } from '../lib/index.js'
 
-test('侧边导演在同一子代理发出的请求采用所选供应商和模型', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+test('侧边导演使用所选模型、流式回复和宿主原生正文召回', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), 'tavern-director-model-'))
   const previousHome = process.env.DSH_HOME
   const originalFetch = globalThis.fetch
@@ -32,10 +32,20 @@ test('侧边导演在同一子代理发出的请求采用所选供应商和模�
   let runtime
   const requests = []
   const finishStream = Promise.withResolvers()
+  let nextRecall
   native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
     setupHost(ctx) { runtime = ctx },
     beforeModelRequest({ provider, model }) { requests.push({ provider, model }) },
     async *modelResponse(_input, count) {
+      if (nextRecall) {
+        const args = nextRecall
+        nextRecall = undefined
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'recall-' + count,
+          name: 'tavern_recall_history', arguments: JSON.stringify(args) } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
       yield { type: 'block-start', index: 0, blockType: 'reasoning' }
       yield { type: 'reasoning-delta', index: 0, text: '分析前情。' }
       yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: '分析前情。' } }
@@ -58,7 +68,11 @@ test('侧边导演在同一子代理发出的请求采用所选供应商和模�
   await data.writeJson('sessions.json', { [gameId]: 'director-game' })
   await data.writeJson('chats/director-game.json', {
     id: 'director-game', sessionId: gameId, mode: 'story', backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
-    backgroundModelSelection: background, messages: [{ role: 'assistant', turn: 1, text: '旅人来到钟楼。' }]
+    backgroundModelSelection: background, settleStatus: 'done', messages: [
+      { role: 'assistant', turn: 1, text: '旅人在旧桥下拾起青铜钥匙。' },
+      { role: 'assistant', turn: 2, text: '守门人合上了茶馆的窗。' },
+      { role: 'assistant', turn: 3, text: '旅人来到钟楼。' }
+    ]
   })
   releaseIdentity = registerRunningUserPlugin(name, { folder: name, runtimeName: name, origin: 'global', bound: false, cardIds: [] })
   app = await createPluginHost({ config: { stage: false }, provide: {
@@ -106,15 +120,31 @@ test('侧边导演在同一子代理发出的请求采用所选供应商和模�
   assert.ok(first.traceSessionId)
   assert.equal(first.traceSessionId, live.traceSessionId)
   assert.deepEqual(requests.at(-1), background)
+  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['set_guide', 'tavern_recall_history'])
   await call('set-model', { selection: selected })
-  assert.equal((await ask('override')).traceSessionId, first.traceSessionId)
+  nextRecall = { turn: 1, radius: 0 }
+  const lookedUp = await ask('override')
+  assert.equal(lookedUp.traceSessionId, first.traceSessionId)
+  assert.equal(lookedUp.turns.at(-1).applied, false)
   assert.deepEqual(requests.at(-1), selected)
+  const recallMessages = JSON.stringify(native.requests.at(-1).messages)
+  assert.match(recallMessages, /<history_recall>.*<round turn=\\"1\\">.*青铜钥匙.*<\/round>.*<\/history_recall>/)
+  assert.doesNotMatch(recallMessages, /守门人合上了茶馆的窗|<round turn=\\"[23]\\">/)
+
+  nextRecall = { query: '青铜钥匙' }
+  await ask('search')
+  assert.match(JSON.stringify(native.requests.at(-1).messages), /按相关度命中的轮次.*青铜钥匙.*<\/history_recall>/)
+
+  const reset = await call('reset')
+  nextRecall = { turn: 1, radius: 0 }
+  const reopened = await call('send', { requestId: 'after-reset', conversationId: reset.conversationId, question: '再查第一轮。' })
+  assert.notEqual(reopened.traceSessionId, first.traceSessionId)
+  assert.match(JSON.stringify(native.requests.at(-1).messages), /<round turn=\\"1\\">.*青铜钥匙/)
   await assert.rejects(call('set-model', { selection: null }), /独立模型/)
 })
 
 test('导演跨轮复用原生子代理，模型请求使用当前正文，改写和重开切换会话', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   let nextGuide = '接着调查失踪案。\n让同伴根据证据逐步放下戒备。'
-  let nextRead = false
   let reply = '可以从信件来源切入。'
   let registerMember
   const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
@@ -127,10 +157,6 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
       } })
     },
     modelResponse(_input, count) {
-      if (nextRead) {
-        nextRead = false
-        return [{ type: 'tool-call', id: 'read-' + count, name: 'read_story', arguments: JSON.stringify({ turn: 1 }) }]
-      }
       if (nextGuide === undefined) return [{ type: 'text', text: reply }]
       const text = nextGuide
       nextGuide = undefined
@@ -147,7 +173,7 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   apply({
     effect: setup => t.after(setup()),
     tavern: {
-      capabilities: { guideSource: 1 },
+      capabilities: { guideSource: 1, taskHistoryRecall: 1 },
       member(input) {
         const unregister = registerMember(input)
         assert.equal(typeof unregister, 'function')
@@ -170,6 +196,7 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
         assert.equal(member.title, '侧边导演')
         assert.match(input.system, /你是互动小说的侧边导演/)
         assert.equal(input.history, 'current-task')
+        assert.deepEqual(input.historyRecall, { turn, textVersion: `version-${turn}` })
         const tools = input.tools.map(({ execute, ...tool }) => tool)
         return native.runBackground({
           sessionId: input.gameId, task: 'plugin', pluginName: name,
@@ -194,18 +221,16 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   assert.equal(first.turns[0].traceSessionId, first.traceSessionId)
   assert.equal(first.turns[0].applied, true)
   assert.match(JSON.stringify(native.requests[0].system), /set_guide/)
-  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['read_story', 'set_guide'])
+  assert.deepEqual(native.requests[0].tools.map(tool => tool.name), ['set_guide'])
   assert.match(JSON.stringify(native.requests[0].messages), /<本局资料>/)
   assert.equal(await guide({ gameId }), '【侧边导演 Guide】\n' + firstGuide)
 
   reply = '我们还可以聊聊失踪者最后一次露面。'
-  nextRead = true
   const following = await ask('following', '脑暴一下其他方向，先不应用。')
   assert.equal(following.traceSessionId, first.traceSessionId)
   assert.equal(following.turns.at(-1).reply, reply)
   assert.equal(following.turns.at(-1).applied, false)
   assert.equal(following.guideText, firstGuide)
-  assert.match(JSON.stringify(native.requests.at(-1).messages), /<查阅正文>.*旅人读到密信。.*<\/查阅正文>/)
 
   turn = 2
   scene = '旅人发现了旧地图。'

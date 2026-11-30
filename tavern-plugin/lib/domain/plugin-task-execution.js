@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { bounded, untilAborted } from './plugin-callback.js'
 import { pluginMember, pluginMemberId, pluginMemberPrefix } from './background-members.js'
 import { assertToolParameterKeys } from './tool-schema-keys.js'
+import { HISTORY_RECALL_TOOL, renderHistoryRecall } from './history-recall.js'
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{2,47}$/
 export const MAX_PLUGIN_TASK_TOOL_RESULT = 20000
@@ -13,10 +14,14 @@ const SETTLEMENT_TASK_TIMEOUT_MS = 300000
 const MANUAL_TASK_TIMEOUT_MS = 600000
 const MAX_TASK_INPUT = 4000
 const MAX_VERSION_WATCHES = 2000
+const TASK_HISTORY_TOOL = {
+  ...HISTORY_RECALL_TOOL,
+  description: '查阅本局已完成的正文。知道轮次时用 turn，radius 设为 0 只读这一轮。只记得线索时用 query 搜索人物、地点或事件。turn 和 query 二选一。'
+}
 function taskKey(owner, name) { return owner + ':' + name }
 
 /** Own task runs, cancellation, version watches and write authority. Registrations stay with the plugin API. */
-export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data,
+export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory,
   requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks }) {
   const taskRuns = new Map(), phasesRan = new Set(), versionWatches = new Set()
   const taskContext = new AsyncLocalStorage()
@@ -63,7 +68,40 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     return byName
   }
 
-  async function runTaskAs(owner, { gameId, prompt, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history } = {}, { writingPreparation, onToolResult } = {}) {
+  async function taskHistoryTool(sessionId, anchor, signal) {
+    if (typeof recallTaskHistory !== 'function') throw new Error('当前 Tavern 不支持任务历史召回')
+    if (!Number.isSafeInteger(anchor?.turn) || anchor.turn < 0 ||
+        (anchor.turn === 0 ? anchor.textVersion !== null : typeof anchor.textVersion !== 'string' || !anchor.textVersion)) {
+      throw new TypeError('historyRecall 需要 getTurnState 返回的 turn 和 textVersion')
+    }
+    const { turn, textVersion } = anchor
+    async function checkAnchor() {
+      const current = await turnState(sessionId)
+      signal?.throwIfAborted()
+      if (current.turn !== turn || current.textVersion !== textVersion) throw staleVersion()
+      return current
+    }
+    const current = await checkAnchor()
+    const throughTurn = current.settled ? turn : Math.max(0, turn - 1)
+    const scope = {}
+    return {
+      ...TASK_HISTORY_TOOL,
+      async execute(args) {
+        if (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(TASK_HISTORY_TOOL.parameters.properties, key))) {
+          throw new TypeError('历史召回只接受 query、turn、radius、limit')
+        }
+        if (args.turn !== undefined && (!Number.isSafeInteger(args.turn) || args.turn < 1 || args.turn > throughTurn)) {
+          return renderHistoryRecall({ notice: throughTurn ? `目前可查阅第 1 至第 ${throughTurn} 轮。` : '还没有已完成的正文。' }, { referenceOnly: true })
+        }
+        await checkAnchor()
+        const result = await recallTaskHistory(sessionId, args, scope, throughTurn)
+        await checkAnchor()
+        return renderHistoryRecall(result, { referenceOnly: true })
+      }
+    }
+  }
+
+  async function runTaskAs(owner, { gameId, prompt, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, historyRecall } = {}, { writingPreparation, onToolResult } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -81,7 +119,15 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }
     if (prefix && tools.length) throw new Error('成员 ' + member + ' 有自己的系统提示词和工具，任务里不能再传 tools')
     if (prefix && system !== undefined) throw new Error('成员 ' + member + ' 已有自己的系统提示词，任务里不能覆盖 system')
-    const byName = prefix ? prefix.tools : checkTools(tools)
+    const systemPrompt = prefix ? prefix.system : system
+    const byName = prefix ? new Map(prefix.tools) : checkTools(tools)
+    let recallTool
+    if (historyRecall !== undefined) {
+      if (systemPrompt === undefined || writingPreparation) throw new Error('historyRecall 需要独立系统提示词的插件任务')
+      recallTool = await taskHistoryTool(game.sessionId, historyRecall, signal)
+      if (byName.has(recallTool.name)) throw new Error('工具名 ' + recallTool.name + ' 已被占用')
+      byName.set(recallTool.name, recallTool)
+    }
     const callLimit = Number.isSafeInteger(Number(maxToolCalls)) ? Math.max(1, Math.min(32, Number(maxToolCalls))) : MAX_TOOL_CALLS_PER_TASK
     let calls = 0
     const executeTool = async (name, args) => {
@@ -90,7 +136,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       if (++calls > callLimit) return { text: JSON.stringify({ ok: false, error: '工具调用次数已达上限，请直接给出结果' }) }
       try {
         const value = await bounded(tool.execute(structuredClone(args ?? {})), '插件工具 ' + name)
-        return { ok: true, text: (typeof value === 'string' ? value : JSON.stringify(value ?? { ok: true })).slice(0, MAX_PLUGIN_TASK_TOOL_RESULT) }
+        const text = typeof value === 'string' ? value : JSON.stringify(value ?? { ok: true })
+        return { ok: true, text: tool === recallTool ? text : text.slice(0, MAX_PLUGIN_TASK_TOOL_RESULT) }
       } catch (error) {
         recordError(game.sessionId, owner, '后台任务工具 ' + name, error)
         return { text: JSON.stringify({ ok: false, error: String(error?.message || error).slice(0, 500) }) }
@@ -102,7 +149,6 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       return result.then(({ text }) => text)
     }
     try {
-      const systemPrompt = prefix ? prefix.system : system
       const modelOverride = selection && typeof selection === 'object' && selection.provider && selection.model
         ? {
             provider: String(selection.provider),

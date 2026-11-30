@@ -50,7 +50,9 @@ export function createRunStream(initial, publish) {
     if (frame?.type !== 'chunk' || frame.attemptId !== attempt || !frame.chunk) return
     const { type, index, text, block, name } = frame.chunk
     if (type === 'tool-call-delta' || (type === 'block-end' && block?.type === 'tool-call')) {
-      if ((name || block?.name) === 'set_guide' && !state.toolStatus) update({ toolStatus: '调用 set_guide' })
+      const tool = name || block?.name
+      if (tool === 'tavern_recall_history' && state.toolStatus !== '查阅剧情正文') update({ toolStatus: '查阅剧情正文' })
+      if (tool === 'set_guide' && !state.toolStatus) update({ toolStatus: '调用 set_guide' })
       return
     }
     const kind = type === 'block-end' ? block?.type
