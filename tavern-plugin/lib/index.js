@@ -3850,8 +3850,9 @@ export async function apply(ctx) {
     createWorldbookInspectorHandlers({ agentRegistry, chatForSession, worldbookSkillProvider: playWorldbooks.files, sessionDebugEvidence }),
     createRegexHandlers({ regexManager, str }),
     createMediaHandlers({
-      backgroundConfigForSession, castAssets, castEdit, castStage, pluginGalleryItems, pluginMediaForTurn,
-      pluginMediaTurns, removePluginGalleryItems, removePluginMediaVersion, speakLine, str, speechRecognition,
+      backgroundConfigForSession, castAssets, castEdit, castStage, chatHeaderForSession, getAssetLibrary: () => ctx.get('assetLibrary'),
+      pluginGalleryItems, pluginMediaForTurn, pluginMediaTurns, readSharedCardWorkspace, removePluginGalleryItems,
+      removePluginMediaVersion, speakLine, str, speechRecognition,
     }),
     createSettingsHandlers({
       agentRegistry, autoChoices, chatForSession, chatHeaderForSession, conversationBackgroundSettings, groupOfMode,

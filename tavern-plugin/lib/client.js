@@ -38639,10 +38639,10 @@ function gameFaceUrl(sessionId, name) {
     });
 }
 // A chat card frame's media (its window.DshCardAssets.asset, frame-document.js), as a stage card page's DshCardPage.asset:
-// {kind, id, variant?, file?, size?} → an image of the card's own bound packs, located by the stage's one lookup
+// {kind, id, variant?, file?, size?} → an image of the card's own bound packs, located by the shared lookup
 // (locateCardPageAsset, in binding order). The frame shows it at size CSS px (default 256) and cannot resample, so the
-// stage picks the thumbnail for size x devicePixelRatio; it is fetched here and handed over as a Blob (a sandboxed frame
-// cannot load the host's URLs). No such image in the card's packs (or no stage) rejects, and the page shows its own placeholder.
+// host picks the thumbnail for size x devicePixelRatio; it is fetched here and handed over as a Blob (a sandboxed frame
+// cannot load the host's URLs). If the image is unavailable, the call rejects and the frame can show its own placeholder.
 function cardFrameAssetRef(args) {
     const text = value => typeof value === "string" && value.length > 0 && value.length <= 200;
     const optional = value => value === undefined || value === null || text(value);

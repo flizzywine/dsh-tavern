@@ -1,7 +1,6 @@
-// A card page's pack media by asset id (DshCardPage.asset / assets / preload): only the card's own bound packs, in binding
-// order (the first pack holding an id wins). The one lookup: the stage service answers both the page's later calls and its
-// declared preload with it, so the client never reads pack manifests for a page.
-import { selectPackFigure } from './asset-pack-presentation.js'
+// Card pages and message frames use the same media lookup: only the card's own bound packs,
+// in binding order (the first pack holding an id wins). Callers never read pack manifests in the browser.
+import { selectPackFigure } from './pack-figure-presentation.js'
 export const CARD_PAGE_THUMB_SIZES = Object.freeze([256, 512, 1024])
 
 // kind 'figures': id is a figure id or name, variant an outfit key, file 'avatar' (default), 'sprite', or an emotion id (its sprite).
