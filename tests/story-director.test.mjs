@@ -75,7 +75,7 @@ test('长线、短期和阻尼可以自然讨论，只有调用工具才注入�
   const applied = await f.ask('apply', '用第一条，关系慢热一点。')
   assert.equal(applied.turns.at(-1).reply, '已更新 Guide。')
   assert.equal(applied.turns.at(-1).applied, true)
-  assert.equal(await f.guide(), '【剧情导演 Guide】\n' + combined)
+  assert.equal(await f.guide(), '【侧边导演 Guide】\n' + combined)
   assert.equal(await f.guide('another'), '')
   await f.ask('apply', '用第一条，关系慢热一点。')
   assert.equal(f.requests.length, 2)

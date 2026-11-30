@@ -1,5 +1,6 @@
 {
   "name": "dsh-tavern-story-director",
+  "displayName": "侧边导演",
   "version": "1.4.0",
   "description": "在侧栏和玩家拟定剧情方向，按正文进展更新一句剧情 Guide。",
   "type": "module",

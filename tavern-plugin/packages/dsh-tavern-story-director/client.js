@@ -142,7 +142,7 @@ window.__ModuleLoader__.load({
       if (!sidebar.renderSideChat) return h('p', null, '更新 DSH Tavern 后可以打开导演对话。')
       const labeledMessages = messages.map(message => ({
         ...message,
-        text: '###### ' + (message.role === 'user' ? '你' : '剧情导演') + '\n\n' + message.text
+        text: '###### ' + (message.role === 'user' ? '你' : '侧边导演') + '\n\n' + message.text
       }))
 
       const guideButton = h('button', {
@@ -182,16 +182,16 @@ window.__ModuleLoader__.load({
         }
       }, '查看子代理轨迹')
       const chat = sidebar.renderSideChat({
-        label: '剧情导演', visible, messages: labeledMessages,
+        label: '侧边导演', visible, messages: labeledMessages,
         value: question, onChange: setQuestion, onSend: send, busy, maxLength: questionLimit,
-        inputLabel: '给剧情导演的想法',
+        inputLabel: '给侧边导演的想法',
         placeholder: '和导演聊走向、伏笔或推进尺度…',
         status: waiting ? '导演正在回复…' : review ? '正在复盘剧情…' : !state && !error ? '正在读取导演对话…' : undefined,
         error,
         onRetry: !state ? () => { setError(''); reload(value => value + 1) } : undefined,
         tools: traceButton,
         model: {
-          label: modelLabel, title: '剧情导演模型', disabled: busy || review,
+          label: modelLabel, title: '侧边导演模型', disabled: busy || review,
           items: modelItems, selectedIds: [selectedModel],
           onSelect: id => {
             if (id === '$retry') reloadModels(value => value + 1)
@@ -253,13 +253,13 @@ window.__ModuleLoader__.load({
           return () => style.remove()
         })
         ui.registerPanel({
-          id: 'director', title: '剧情导演',
+          id: 'director', title: '侧边导演',
           render: ({ gameId, visible }) => h(DirectorPanel, { key: gameId, ui, sidebar, gameId, visible, openTrace })
         })
         if (typeof ui.registerComposerTool === 'function' && typeof ui.openPanel === 'function') ui.registerComposerTool({
           id: 'director', modes: ['play'], render: ({ sessionId }) => h('button', {
             type: 'button', className: 'tavern-director-guide-button',
-            title: '打开剧情导演', 'aria-label': '打开剧情导演', onClick: () => { void ui.openPanel('director', sessionId) }
+            title: '打开侧边导演', 'aria-label': '打开侧边导演', onClick: () => { void ui.openPanel('director', sessionId) }
           }, '◇')
         })
       }

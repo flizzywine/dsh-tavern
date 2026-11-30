@@ -35,7 +35,8 @@ test('常驻导演用同一个原生子代理聊天、调用 Guide 工具和复�
       async runTask(input) {
         assert.equal(input.member, member.name)
         assert.equal(member.system, undefined)
-        assert.match(input.system, /你是互动小说的剧情导演/)
+        assert.equal(member.title, '侧边导演')
+        assert.match(input.system, /你是互动小说的侧边导演/)
         const [{ execute, ...tool }] = input.tools
         return native.runBackground({
           sessionId: input.gameId, task: 'plugin', pluginName: name,
@@ -59,7 +60,7 @@ test('常驻导演用同一个原生子代理聊天、调用 Guide 工具和复�
   assert.equal(first.turns[0].applied, true)
   assert.match(JSON.stringify(native.requests[0].system), /set_guide/)
   assert.deepEqual(native.requests[0].tools.map(tool => tool.name), ['set_guide'])
-  assert.equal(await guide({ gameId }), '【剧情导演 Guide】\n' + firstGuide)
+  assert.equal(await guide({ gameId }), '【侧边导演 Guide】\n' + firstGuide)
 
   reply = '我们还可以聊聊失踪者最后一次露面。'
   const following = await ask('following', '脑暴一下其他方向，先不应用。')
