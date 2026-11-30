@@ -393,7 +393,10 @@ async function ensureRuntimePatches(dsh, host) {
           if (vertexProject !== null) console.log(`已从 Vertex API key 解析出 project ${vertexProject}。`)
         }
         if (vertexProject !== null) ensureVertexRoute(profileText, vertexProject)
-        if (patchPiAiVertexStream({ sdkDirectory, project: vertexProject })) {
+        const vertexPatched = patchPiAiVertexStream({ sdkDirectory, project: vertexProject })
+        if (vertexPatched === null) {
+          console.log('当前 DSH 的 pi-ai Vertex 适配器与流式工具调用补丁不符，已跳过。')
+        } else if (vertexPatched) {
           console.log(vertexProject === null
             ? '已为 pi-ai Vertex 渠道启用工具调用流式参数与最新 Gemini 模型目录。'
             : `已为 pi-ai Vertex 渠道启用工具调用流式参数与最新 Gemini 模型目录（global 端点，project ${vertexProject}）。`)

@@ -627,8 +627,8 @@ export function patchPiAiGoogleVertexSource(source) {
 
   const replacements = [
     [
-      '\n            let currentBlock = null;\n            const blocks = output.content;\n            const blockIndex = () => blocks.length - 1;',
-      '\n            let currentBlock = null;\n            const blocks = output.content;\n            const blockIndex = () => blocks.length - 1;\n            const toolCallStreamer = createVertexToolCallStreamer({\n                output,\n                stream,\n                nextToolCallId: (name) => `${name}_${Date.now()}_${++toolCallCounter}`,\n                retainThoughtSignature,\n            });',
+      '\n            const blocks = output.content;\n            const blockIndex = () => blocks.length - 1;',
+      '\n            const blocks = output.content;\n            const blockIndex = () => blocks.length - 1;\n            const toolCallStreamer = createVertexToolCallStreamer({\n                output,\n                stream,\n                nextToolCallId: (name) => `${name}_${Date.now()}_${++toolCallCounter}`,\n                retainThoughtSignature,\n            });',
     ],
     [
       '\n                        if (part.text !== undefined) {',
