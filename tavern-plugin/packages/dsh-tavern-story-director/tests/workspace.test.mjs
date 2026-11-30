@@ -26,6 +26,7 @@ test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理�
   const calls = []
   const director = 'dsh-tavern-story-director'
   const direction = '让钟楼的异动引起两人的留意。\n按现有关系推进。'
+  let pendingSend
   let state = { enabled: false, turns: [{ id: 'prior-director-notes', reply: '此前商定的剧情方向' }] }
   const ui = {
     registerPanel(value) { panel = value },
@@ -37,6 +38,8 @@ test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理�
       if (name === director + '/state') return state
       if (name === director + '/models') return { catalog: [] }
       if (name === director + '/send') {
+        pendingSend = Promise.withResolvers()
+        await pendingSend.promise
         state = { enabled: true, guideText: direction, guide: { direction }, traceSessionId: 'director-trace',
           turns: [...state.turns, { id: args.requestId, question: args.question, reply: '先从钟楼的异动展开。', applied: true }] }
         return state
@@ -51,7 +54,7 @@ test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理�
       return h('div', { 'data-side-chat': true },
         options.messages.map(message => h('p', { key: message.id }, message.text)), options.feedback,
         h('textarea', { 'aria-label': options.inputLabel, value: options.value, readOnly: true }),
-        h('button', { onClick: options.onSend }, '发送'), options.tools)
+        h('button', { onClick: options.onSend, disabled: options.busy || !options.value.trim() }, '发送'), options.tools)
     }
   }
   module.apply({ tavernUi: ui, betterSidebar: sidebar, effect: create => t.after(create()),
@@ -88,10 +91,16 @@ test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理�
     await click('调整节奏')
     assert.match(input.value, /^帮我看看哪些发展适合加快.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
     assert.equal(calls.length, callsBeforeDrafting)
-    await act(async () => { chat.onChange(input.value + '这次先讨论两人的关系。') })
+    const submitted = input.value + '这次先讨论两人的关系。'
+    await act(async () => { chat.onChange(submitted) })
     await click('发送')
     assert.match(calls.at(-1)[1].question, /^帮我看看哪些发展适合加快.*\n\n.*这次先讨论两人的关系。$/)
     assert.equal(input.value, '')
+    assert.equal(chat.status, '导演正在回复…')
+    assert.equal(chat.messages.at(-1).text, submitted)
+    await act(async () => { chat.onChange(submitted) })
+    await act(async () => { pendingSend.resolve() })
+    assert.equal(input.value, submitted)
     assert.match(host.textContent, /先从钟楼的异动展开/)
     await click('查看 Guide')
     assert.equal(host.querySelector('.tavern-director-guide p').textContent, direction)
@@ -99,6 +108,18 @@ test('导演侧栏快捷按钮只填充草稿，并可查看 Guide 和子代理�
     assert.match(host.textContent, /Guide 已暂停/)
     await click('查看子代理轨迹')
     assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
+    const draft = '  再说一下钟楼的伏笔。'
+    await act(async () => { chat.onChange(draft) })
+    await click('发送')
+    const requestId = calls.at(-1)[1].requestId
+    await act(async () => { pendingSend.reject(new Error('请求失败')) })
+    assert.equal(chat.error, '请求失败')
+    assert.equal(input.value, draft)
+    await click('发送')
+    assert.equal(calls.at(-1)[1].requestId, requestId)
+    await act(async () => { chat.onChange('下一条新问题') })
+    await act(async () => { pendingSend.reject(new Error('请求失败')) })
+    assert.equal(input.value, '下一条新问题')
   } finally {
     await act(async () => { root.unmount() })
   }

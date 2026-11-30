@@ -67,13 +67,14 @@ window.__ModuleLoader__.load({
         setError('')
         const request = retry.current
         submitting.current = true
+        setQuestion('')
         setSending(request)
         try {
           const next = await ui.callHost(plugin + '/send', { gameId, ...request })
           setState(next)
-          setQuestion(draft => draft.trim() === value ? '' : draft)
           retry.current = null
         } catch (failure) {
+          setQuestion(draft => draft === '' ? question : draft)
           setError(failure.message || String(failure))
         } finally {
           submitting.current = false
