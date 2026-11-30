@@ -2,7 +2,7 @@ import {validateSceneSelection, validateShortId, assetEntryEnabled} from '../../
 import figureResolution from '../../../dsh-presentation-protocol/src/figure-resolution.cjs'
 import {packsFigureRows, figureVoiceKey, figureVoiceLanguage} from '../card-stage.js'
 import {standInKey} from './stage-stand-in.js'
-import packAvatar from '../../../../lib/domain/pack-avatar.cjs'
+import {selectFigureAvatar} from './asset-pack-presentation.js'
 
 const figureRefKey = ref => ref.packId + '/' + ref.figureId
 
@@ -65,7 +65,7 @@ export function searchLeaseFigures(rows, query, limit = LEASE_SEARCH_LIMIT) {
   }
   found.sort((a, b) => a.rank - b.rank || (a.row.name < b.row.name ? -1 : a.row.name > b.row.name ? 1 : 0))
   return found.slice(0, limit).map(({row, label}) => {
-    const avatar = packAvatar.selectFigureAvatar(row.figure, row.pack?.sprites)
+    const avatar = selectFigureAvatar(row.figure, row.pack?.sprites)
     return {figure:{packId:row.ref.packId, figureId:row.ref.figureId}, name:row.name, alias:label === row.name ? null : label, pack:row.packName,
       face:avatar?.hash ? {src:'/api/dsh-asset-library/v2/thumbnail?v=2&size=512&packId=' + encodeURIComponent(row.ref.packId) + '&hash=' + encodeURIComponent(avatar.hash), crop:avatar.crop || null} : null}
   })
