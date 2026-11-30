@@ -30,11 +30,22 @@ export function selectPackFigure(figure, sprites, {outfitKey, emotion, imageSele
   if (!spine && outfit.spine && missing.includes('spine')) diagnostics.push('spine-runtime-missing')
   const manifest = outfit.sprite ? sprites[outfit.sprite.manifestKey] : null
   // a missing calm never drops the figure; the display fallback is reported, never written.
-  const imageId = outfit.sprite?.imagePools ? imageContract.stateImageId(outfit,emotion,imageSelection) : null
+  const order = figureEmotionOrder(figure,outfit), pools = outfit.sprite?.imagePools
+  const imageId = pools ? imageContract.stateImageId(outfit,emotion,imageSelection) : null
   const image = imageId ? spriteEmotions.spriteEmotionState(manifest,imageId) : null
-  const resolved = outfit.sprite?.imagePools
+  const resolved = pools
     ? {requestedEmotion:emotion,resolvedEmotion:image ? emotion : null,state:image,missing:!image,intentionalFallback:false,reason:image ? 'own' : 'missing-sprite',fallback:image ? null : 'avatar'}
-    : spriteEmotions.resolveSpriteDisplay(manifest, emotion, figureEmotionOrder(figure,outfit),outfit.fallbackEmotions,outfit.fallbackTo)
+    : spriteEmotions.resolveSpriteDisplay(manifest, emotion, order,outfit.fallbackEmotions,outfit.fallbackTo)
+  // The default and calm may both be missing. Use another image from this outfit, but never replace a recorded image ID.
+  if (!resolved.state && !(pools && imageSelection?.imageId)) {
+    const available = pools ? Object.keys(pools) : spriteEmotions.spriteEmotionEntries(manifest).map(([id]) => id)
+    for (const id of [...new Set([...order, ...available])]) {
+      const state = spriteEmotions.spriteEmotionState(manifest, pools ? pools[id]?.defaultImageId : id)
+      if (!state) continue
+      Object.assign(resolved, {state, resolvedEmotion:id, reason:'missing-emotion', fallback:'first-emotion'})
+      break
+    }
+  }
   // 缺图时用 — a model without this 差分 shows its stand-in before the default.
   const standIn = outfit.fallbackTo?.[emotion]
   // The stage's missing-image notice names what was asked for and what stood in (only when that happened).
