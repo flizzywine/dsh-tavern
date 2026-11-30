@@ -901,8 +901,8 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-viewer-neighbor:is(:hover, :focus-visible) img { opacity: .58; }
 .dti-viewer-neighbor span { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgb(19 26 22 / .88); }
 .dti-viewer-neighbor svg { width: 16px; height: 16px; }
-.dti-viewer-layout:is([data-tight-neighbors], [data-zoomed]) .dti-viewer-neighbor { display: none; }
-.dti-viewer-layout:not([data-tight-neighbors], [data-zoomed]) .dti-viewer-pagination { display: none; }
+.dti-viewer-layout:is(:not([data-neighbors=side]), [data-zoomed]) .dti-viewer-neighbor { display: none; }
+.dti-viewer-layout:not([data-neighbors=bottom], [data-zoomed]) .dti-viewer-pagination { display: none; }
 @media (prefers-reduced-motion: no-preference) { .dti-viewer-neighbor img { transition: opacity .18s ease; } }
 .dti-viewer-toolbar { justify-content: center; gap: 6px 11px; flex-wrap: wrap; }
 .dti-viewer-group { gap: 4px; }
@@ -1122,19 +1122,17 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         const content = stage.parentElement
         const layout = content.parentElement
         const alignNeighbors = () => {
+          // 图片还没有尺寸时沿用上一张的摆法（首张载入前两处都不显示），切换按钮不在底栏和两侧之间来回跳。
+          if (photo && !photo.offsetWidth) return
           const width = photo?.offsetWidth || stage.clientWidth
           content.style.setProperty('--dti-picture-half', width / 2 + 'px')
-          layout.toggleAttribute('data-tight-neighbors', stage.clientWidth - width < 104)
+          layout.setAttribute('data-neighbors', stage.clientWidth - width < 104 ? 'bottom' : 'side')
         }
         alignNeighbors()
         const observer = new ResizeObserver(alignNeighbors)
         observer.observe(stage)
         if (photo) observer.observe(photo)
-        return () => {
-          observer.disconnect()
-          content.style.removeProperty('--dti-picture-half')
-          layout.removeAttribute('data-tight-neighbors')
-        }
+        return () => observer.disconnect()
       }, [view.open, total, src, loadFailed])
 
       React.useLayoutEffect(() => {
