@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {mkdir,open,rename} from 'node:fs/promises'
 import path from 'node:path'
 import {checkedPath} from './storage.js'
+import replacement from '../shared/replace-file.cjs'
 import {check,validateUuid,validateShortId} from '../asset-packs/common.js'
 import {validateVoiceBinding,voiceReferences} from '../shared/voice-schema.js'
 import {jsonBytes,readDocument} from './validation.js'
@@ -41,7 +42,7 @@ export function createVoiceAuthoring({assetRoot,storage,run,load,edit,cas,limits
     await mkdir(path.dirname(target),{recursive:true})
     const file = await open(temp,'wx')
     try { await file.writeFile(bytes); await file.sync() } finally { await file.close() }
-    await rename(temp,target)
+    await replacement.replaceFile(temp,target,{rename})
   }
   async function index() { const bytes = await storage.read('voice-templates/index.json'); return bytes ? readDocument(bytes) : {version:1,templates:{}} }
   async function publish(value) {
