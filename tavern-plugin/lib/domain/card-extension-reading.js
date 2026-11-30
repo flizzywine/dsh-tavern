@@ -155,6 +155,19 @@ export function cardOpeningSetup(extensions) {
   return typeof setup?.form === 'string' && setup.form.trim() ? { form: setup.form } : null
 }
 
+// The game mode a new game of this card starts at once (dsh_tavern.gameMode, the mode key `<plugin>:<name>`), instead of
+// the mode's lobby; on the stage when the card's stage is on. The one reading of the declaration; '' when the card has none.
+export function cardGameMode(extensions) {
+  const key = extensions?.dsh_tavern?.gameMode
+  return typeof key === 'string' ? key : ''
+}
+const GAME_MODE_KEY = /^[^\s:]{1,128}:[a-z][a-z0-9._-]{0,63}$/
+export function validateCardGameMode(value) {
+  if (typeof value !== 'string' || !GAME_MODE_KEY.test(value)) {
+    throw Object.assign(new Error('人物卡 gameMode：须是玩法的键「插件名:玩法名」，如 my-game-plugin:classic'), { code: 'CARD_GAME_MODE_INVALID', path: 'gameMode' })
+  }
+}
+
 export function inspectCardExtensions(value) {
   const data = dataOf(value)
   const extensions = object(data.extensions) ? data.extensions : {}
