@@ -65,7 +65,7 @@ test('plugins write as plugin: refused the rule-owned paths and checked against 
   assert.deepEqual(row.variables[0].stat_data, { 好感: 0, 体力: '3/3', 资质: 1 })
 })
 
-test('card update migration: meter joins current and cap into one value, and the result passes the gate as migration', () => {
+test('card update migration: meter joins current and cap into one value; the gate clamps it as migration and does not fail the update', () => {
   const defaults = { 资质保证: '0/9', $meta: { limits: { 资质保证: { meter: true, max: 9 } } } }
   const chat = { messages: [{ variables: [{ stat_data: { 当前资质保证: 3, 资质保证上限: 5 }, schema: { properties: { 当前资质保证: {}, 资质保证上限: {} } } }] }] }
   const plan = { id: 'qa-meter', operations: [{ op: 'meter', current: '/当前资质保证', cap: '/资质保证上限', path: '/资质保证' }] }
@@ -74,6 +74,8 @@ test('card update migration: meter joins current and cap into one value, and the
   assert.equal(chat.messages[0].variables[0].schema.properties.当前资质保证, undefined)
 
   const broken = { messages: [{ variables: [{ stat_data: { 当前资质保证: 3, 资质保证上限: 12 }, schema: {} }] }] }
-  assert.throws(() => migrateCardSnapshots(broken, defaults, [plan]), /变量没有保存：.*资质保证/)
+  // The card's own steps leave a value outside its rule: the save keeps it rather than the update failing.
+  assert.equal(migrateCardSnapshots(broken, defaults, [plan]), 1)
+  assert.deepEqual(broken.messages[0].variables[0].stat_data, { 资质保证: '3/12' })
 })
 

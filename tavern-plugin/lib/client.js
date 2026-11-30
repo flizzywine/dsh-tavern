@@ -69047,11 +69047,12 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 		    const settle = view.settleStatus || "done";
 		    const guides = view.guides || [];
 		    // Card and world book edits enter an idle game by themselves (upstream auto-reload): the alert says what happened;
-		    // only a legacy copy or a failed reload offers a button.
+		    // only a legacy copy offers a button. A card whose update cannot be read leaves the game on the card it has, with
+		    // nothing for the player to do: no line (the next edit of the card is tried again).
 		    const cardUpdate = ["story", "script"].includes(view.mode || "story") && view.requestMode !== "sillytavern" && view.cardUpdate ? view.cardUpdate : null;
 		    const update = !cardUpdate ? null : cardUpdate.error ? { kind: "error", text: "检查人物卡更新失败：" + cardUpdate.error }
 		        : cardUpdate.worldbookSyncRequired || cardUpdate.legacy ? { kind: "info", text: "旧存档的世界书副本需要同步一次", action: "同步" }
-		        : cardUpdate.autoReloadError ? { kind: "error", text: "自动重新加载人物卡失败：" + cardUpdate.autoReloadError, action: "重试" }
+		        : cardUpdate.autoReloadError ? null
 		        : cardUpdate.autoReloading ? { kind: "info", text: "人物卡或世界书有变化，正在重新加载…" }
 		        : cardUpdate.available && (cardUpdate.cardChanged || cardUpdate.worldbookChanged) ? { kind: "info", text: "人物卡或世界书有变化，空闲时自动重新加载" }
 		        : view.cardAutoReload ? { kind: "info", text: "已自动重新加载人物卡（" + new Date(view.cardAutoReload.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + "）" }
