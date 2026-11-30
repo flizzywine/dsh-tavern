@@ -899,7 +899,7 @@ function versionsOf(jobId) {
       .dti-remake .dti-remake-sub { display: grid; gap: 8px; padding: 7px 0; }
       .dti-remake .dti-remake-sub button { justify-self: start; }
       .dti-remake .dti-remake-field { display: grid; gap: 5px; min-inline-size: 0; font-weight: 550; }
-      .dti-remake .dti-remake-quick { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 7px; }
+      .dti-remake .dti-remake-quick { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); align-items: center; gap: 7px; }
       .dti-remake :is(.dti-remake-field textarea, .dti-remake-field input, .dti-remake-field select) {
         box-sizing: border-box; inline-size: 100%; min-inline-size: 0; padding: 7px 9px;
         color: var(--remake-ink); background: var(--remake-input); border: 1px solid var(--remake-line); border-radius: 7px; font: inherit; font-weight: 400;
@@ -910,7 +910,7 @@ function versionsOf(jobId) {
         field-sizing: content; padding: 9px 11px; font-size: 14px; line-height: 1.55;
         white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
       }
-      .dti-remake .dti-remake-quick button[data-primary] { grid-column: 2; }
+      .dti-remake .dti-remake-quick button.dti-remake-dismiss { grid-column: 2; }
       .dti-remake :is(.dti-remake-footer button, .dti-remake-header button, .dti-remake-quick button) {
         min-block-size: 34px; border: 1px solid var(--remake-line); border-radius: 7px; padding: 4px 10px;
         background: transparent; color: inherit; font: inherit; cursor: pointer;
@@ -1138,7 +1138,9 @@ function versionsOf(jobId) {
         ...(!compact && canEditImage && { role: 'tabpanel', 'aria-labelledby': panelId + '-redraw' }),
       },
         compact ? h('form', { className: 'dti-remake-quick dti-remake-field', onSubmit: event => { event.preventDefault(); void redraw() } },
-          promptInput, btn(view.busy === 'redraw' ? '提交中…' : '重画', undefined, true, 'submit'),
+          promptInput,
+          h('button', { type: 'button', className: 'dti-remake-dismiss', 'aria-label': '收起图片编辑', onClick: close }, '收起'),
+          btn(view.busy === 'redraw' ? '提交中…' : '重画', undefined, true, 'submit'),
           h('button', { type: 'button', className: 'dti-remake-more', 'aria-label': '更多选项', title: '更多选项',
             onClick: () => update({ expanded: true }) }, '⋯')) : h(React.Fragment, null,
         h('label', { className: 'dti-remake-field' }, '提示词', promptInput),

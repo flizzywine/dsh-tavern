@@ -106,6 +106,17 @@ try {
   assert.equal(await page.getByRole('tablist').count(), 0)
   assert.equal(await page.getByText(/实际提交输入/).count(), 0)
   assert.equal(await page.locator('.dti-remake-quick').getByRole('button', { name: '重画', exact: true }).count(), 1)
+  const editTrigger = page.getByRole('button', { name: '改提示词', exact: true })
+  const compactClose = page.locator('.dti-remake-quick').getByRole('button', { name: '收起图片编辑' })
+  const unsaved = 'Unsaved draft in the inline editor'
+  await prompt.fill(unsaved)
+  await compactClose.click()
+  await inlineEditor.waitFor({ state: 'detached' })
+  assert.equal(await editTrigger.evaluate(el => document.activeElement === el), true)
+  assert.equal(await page.evaluate(() => window.__requests.length), 0)
+  await editTrigger.click()
+  await page.waitForFunction(() => document.querySelector('textarea')?.value.includes('<character_2>'))
+  assert.notEqual(await prompt.inputValue(), unsaved)
   await prompt.fill('<scene_composition>two people in a garden, clear role list</scene_composition>')
   await page.evaluate(() => {
     const figure = document.querySelector('article > figure')
@@ -118,8 +129,8 @@ try {
   assert.match(await prompt.inputValue(), /clear role list/)
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await page.locator('.dti-remake-quick').evaluate(el => {
-    const [field, redraw, more] = [...el.children].map(child => child.getBoundingClientRect())
-    return el.scrollWidth <= el.clientWidth && field.width >= el.clientWidth - 1 && field.bottom < redraw.top && field.bottom < more.top
+    const [field, ...buttons] = [...el.children].map(child => child.getBoundingClientRect())
+    return el.scrollWidth <= el.clientWidth && field.width >= el.clientWidth - 1 && buttons.every(button => field.bottom < button.top)
   }), true)
   const shortHeight = (await prompt.boundingBox()).height
   const longPrompt = 'A wide shot of an evening room with a warm lamp and folded paper on a wooden table. '.repeat(7).trim()
