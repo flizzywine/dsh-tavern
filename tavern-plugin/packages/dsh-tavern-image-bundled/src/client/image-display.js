@@ -780,7 +780,7 @@ button.dti-inline-resize {
         event.stopPropagation()
         const current = ++request
         if (currentPanel?.image === image && currentPanel.url === url.href && currentPanel.target.isConnected) {
-          openPromptEditor({ forInlineTarget: currentPanel.target, mode })
+          openPromptEditor({ forInlineTarget: currentPanel.target, mode, toggleInline: mode === 'redraw' ? button : null })
           currentPanel.target.scrollIntoView({ block: 'nearest' })
           return
         }

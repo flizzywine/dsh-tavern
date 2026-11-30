@@ -102,9 +102,10 @@ try {
   assert.equal(await inlineEditor.count(), 1)
   assert.equal(await page.getByRole('dialog', { name: '图片编辑' }).count(), 0)
   assert.match(await prompt.inputValue(), /"name":"Gao Qin"/)
-  await page.locator('summary').filter({ hasText: '实际提交输入' }).click()
-  await page.getByLabel('实际提交提示词', { exact: true }).waitFor()
-  assert.equal(await page.getByLabel('规划原文', { exact: true }).textContent(), 'recorded tool input')
+  assert.equal(await prompt.getAttribute('rows'), '1')
+  assert.equal(await page.getByRole('tablist').count(), 0)
+  assert.equal(await page.getByText(/实际提交输入/).count(), 0)
+  assert.equal(await page.locator('.dti-remake-quick').getByRole('button', { name: '重画', exact: true }).count(), 1)
   await prompt.fill('<scene_composition>two people in a garden, clear role list</scene_composition>')
   await page.evaluate(() => {
     const figure = document.querySelector('article > figure')
@@ -116,7 +117,11 @@ try {
   await page.locator('[data-dsh-script-media] + .dti-remake-mount').waitFor()
   assert.match(await prompt.inputValue(), /clear role list/)
   await page.setViewportSize({ width: 390, height: 844 })
-  assert.equal(await page.locator('.dti-remake-mount').evaluate(el => el.scrollWidth <= el.clientWidth), true)
+  assert.equal(await page.locator('.dti-remake-quick').evaluate(el =>
+    el.scrollWidth <= el.clientWidth && [...el.children].every(child => Math.abs(child.offsetTop - el.firstElementChild.offsetTop) <= 2)), true)
+  await page.getByRole('button', { name: '更多选项' }).click()
+  assert.equal(await page.getByText(/实际提交输入/).count(), 0)
+  assert.match(await prompt.inputValue(), /clear role list/)
   await page.locator('button[data-dsh-illustration-action="image-edit"]').click()
   await page.getByRole('tab', { name: '改图', selected: true }).waitFor()
   const editInstruction = page.getByLabel('想改哪里？')
@@ -139,29 +144,32 @@ try {
   assert.equal(request.refreshReferences, false)
   await page.getByRole('button', { name: '收起图片编辑' }).click()
   await page.locator('.dti-remake-mount').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '改提示词', exact: true }).click()
+  await prompt.waitFor()
+  await page.getByRole('button', { name: '改提示词', exact: true }).click()
+  await page.locator('.dti-remake-mount').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '改提示词', exact: true }).click()
+  await page.locator('.dti-remake-quick button[type="submit"]:enabled').waitFor()
+  await prompt.press('Enter')
+  await page.waitForFunction(() => window.__requests.length === 2)
+  assert.equal(await page.evaluate(() => window.__requests[1].prompt), promptText, 'compact editor submits the complete multiline prompt and macros')
+  await prompt.press('Escape')
+  await page.locator('.dti-remake-mount').waitFor({ state: 'detached' })
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.evaluate(() => {
     window.__jobOverrides['job-reference'] = {
-      generationMode: 'reference', requestedGenerationMode: 'auto', generationModeReason: 'references', submittedPrompt: '人物：林月，参照图片1\n环境：窗边', error: 'fixture platform warning',
-      references: [{ image: { id: 'a'.repeat(64), name: 'face.png' }, kind: 'character', characterId: 'person-a', index: 1, label: '林月', consistencyText: '保持脸型' }],
+      generationMode: 'reference', requestedGenerationMode: 'auto', generationModeReason: 'references', submittedPrompt: 'fixture private record',
     }
     window.__openEditor('job-reference', { gameId: 'game', turn: 3, textVersion: 'v3', mediaId: 'media-reference', jobId: 'job-reference' })
   })
   await page.waitForFunction(() => document.querySelector('[aria-label="本次生图模式"]')?.value === 'reference' && !document.querySelector('[aria-label="本次生图模式"]').disabled)
-  assert.equal(await page.getByLabel('使用最新人物库参考图快照').isChecked(), false, 'old reference snapshot is the default')
-  const editableBeforeInspection = await prompt.inputValue()
-  await page.locator('summary').filter({ hasText: '实际提交输入' }).click()
-  assert.equal(await page.getByLabel('实际提交提示词', { exact: true }).textContent(), '人物：林月，参照图片1\n环境：窗边')
-  assert.match(await page.getByLabel('原任务生图模式').textContent(), /参考图生图（自动：本张有参考图）/)
-  assert.equal(await prompt.inputValue(), editableBeforeInspection, 'inspecting actual inputs must not replace editable raw prompt')
-  assert.ok((await page.getByRole('img', { name: '参考图 1 林月' }).getAttribute('src')).endsWith('/reference-image?id=' + 'a'.repeat(64)))
-  assert.match(await page.getByLabel('原任务参考图').textContent(), /保持脸型/)
-  assert.match(await page.getByLabel('平台错误').textContent(), /fixture platform warning/)
   await page.getByText('重画设置', { exact: true }).click()
+  assert.equal(await page.getByLabel('使用最新人物库参考图快照').isChecked(), false, 'old reference snapshot is the default')
+  assert.equal(await page.getByText('fixture private record').count(), 0)
   await page.getByLabel('使用最新人物库参考图快照').check()
   await page.getByRole('button', { name: /用这段重画/ }).click()
-  await page.waitForFunction(() => window.__requests.length === 2)
-  assert.deepEqual(await page.evaluate(() => ({ generationMode: window.__requests[1].generationMode, refreshReferences: window.__requests[1].refreshReferences })), { generationMode: 'reference', refreshReferences: true })
+  await page.waitForFunction(() => window.__requests.length === 3)
+  assert.deepEqual(await page.evaluate(() => ({ generationMode: window.__requests[2].generationMode, refreshReferences: window.__requests[2].refreshReferences })), { generationMode: 'reference', refreshReferences: true })
 
   await page.evaluate(() => window.__openEditor('job-reference', { gameId: 'game', turn: 3, textVersion: 'v3', mediaId: 'media-other', jobId: 'job-reference' }))
   await page.waitForFunction(() => document.querySelector('[aria-label="本次生图模式"]')?.value === 'reference' && !document.querySelector('[aria-label="本次生图模式"]').disabled)
@@ -171,23 +179,10 @@ try {
   assert.match(await page.locator('[role="alert"]').first().textContent(), /当前渠道不支持参考图输入/)
   await page.getByLabel('本次生图模式').selectOption('text')
   await page.getByRole('button', { name: /用这段重画/ }).click()
-  await page.waitForFunction(() => window.__requests.length === 3)
-  assert.equal(await page.evaluate(() => window.__requests[2].channelId), 'other')
-  assert.equal(await page.evaluate(() => window.__requests[2].generationMode), 'text')
-  assert.equal(await page.evaluate(() => window.__requests[2].refreshReferences), false)
-
-  for (const [reason, note] of [['no-references', '本张没有可用参考图'], ['unsupported-input', '当前渠道或工作流不支持参考图']]) {
-    await page.evaluate(reason => {
-      window.__jobOverrides['job-auto-text'] = { generationMode: 'text', requestedGenerationMode: 'auto', generationModeReason: reason }
-      window.__openEditor('job-auto-text', null)
-    }, reason)
-    await page.waitForFunction(reason => document.querySelector('[aria-label="本次生图模式"]')?.value === 'text' && document.querySelector('[aria-label="本次生图模式"]')?.disabled === false, reason)
-    await page.locator('summary').filter({ hasText: '实际提交输入' }).click()
-    await page.getByText('重画设置', { exact: true }).click()
-    assert.equal(await page.getByLabel('原任务生图模式').textContent(), '实际生图模式：文生图（自动：' + note + '）')
-    await page.getByLabel('本次生图模式').selectOption('reference')
-    assert.equal(await page.getByLabel('原任务生图模式').textContent(), '实际生图模式：文生图（自动：' + note + '）', 'editing the next job does not rewrite original inputs')
-  }
+  await page.waitForFunction(() => window.__requests.length === 4)
+  assert.equal(await page.evaluate(() => window.__requests[3].channelId), 'other')
+  assert.equal(await page.evaluate(() => window.__requests[3].generationMode), 'text')
+  assert.equal(await page.evaluate(() => window.__requests[3].refreshReferences), false)
 
   await page.evaluate(() => window.__openEditor('job-legacy', null))
   await page.waitForFunction(() => document.querySelector('[aria-label="本次生图模式"]') && !document.querySelector('[aria-label="本次生图模式"]').disabled)
@@ -215,7 +210,7 @@ try {
   }
   assert.deepEqual(dialogs, [], 'redraw errors stay inline without opening a popup')
   assert.deepEqual(pageErrors, [], 'browser runtime reports no uncaught errors')
-  console.log('PASS: inline prompt with macros, script-layer move, mobile width, edit from original, keyboard tabs, preserved drafts, redraw, source inputs and inline errors')
+  console.log('PASS: one-line prompt with macros, collapsed options, no submission details, script-layer move, mobile width, edit, redraw and inline errors')
 } finally {
   await browser.close()
 }

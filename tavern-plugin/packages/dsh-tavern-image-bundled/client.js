@@ -683,8 +683,11 @@ let openImageOverlay = null
       try {
         if (!jobId || typeof openPromptEditor !== 'function') return
         const requestId = openEditorFor.requestId = (openEditorFor.requestId || 0) + 1
-        openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', rawPrompt: '', originalPrompt: '', rawPromptSource: '', submittedPromptSource: '', promptAssembly: null, finalPrompt: '', instruction: '', note: '', busy: '', loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null, channelId: '', generationMode: 'text', sourceGenerationMode: '', sourceRequestedGenerationMode: '', sourceGenerationModeReason: '', refreshReferences: false, references: [], submittedPrompt: '', actualPositive: '', actualNegative: '', sourceBackend: '', providerError: '', inputsLoading: true, inputsError: '', inputsReload: 0, showInputs: false, channels: [], channelLoadFailed: false,
-          inlineTarget, trigger, mode, editOpened: mode === 'edit', imageUrl, title, inputReady: false, editorConfig: null })
+        openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', instruction: '', note: '', busy: '',
+          loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null,
+          channelId: '', generationMode: 'text', refreshReferences: false, sourceBackend: '', inputsLoading: true, inputsError: '', inputsReload: 0,
+          channels: [], channelLoadFailed: false, inlineTarget, trigger, mode, expanded: false, editOpened: mode === 'edit',
+          imageUrl, title, inputReady: false, editorConfig: null })
         jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(String(jobId)), { cache: 'no-store' })
           .then(r => {
             if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读不到提示词：' + (r?.error || '') }); return }
@@ -696,12 +699,6 @@ let openImageOverlay = null
               prompt: blocksText || sceneText,
               negative: String(r.job.inputNegative ?? r.job.negative ?? ''),
               note: '',
-              rawPrompt: String(r.job.rawPrompt || ''),
-               originalPrompt: String(r.job.plannerInput || r.job.promptText || r.job.rawPrompt || ''),
-               rawPromptSource: String(r.job.rawPromptSource || ''),
-               submittedPromptSource: String(r.job.submittedPromptSource || ''),
-               promptAssembly: r.job.promptAssembly?.version === 2 ? r.job.promptAssembly : null,
-              finalPrompt: String(r.job.prompt || ''),
             })
           })
           .catch(error => openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读取失败：' + (error?.message ?? error) }))
@@ -889,6 +886,7 @@ function versionsOf(jobId) {
         font: inherit; font-size: 13px; text-align: start; line-height: 1.45; pointer-events: auto;
       }
       section.dti-remake { margin-block: 8px 14px; }
+      section.dti-remake[data-compact] { padding: 0; border: 0; background: transparent; }
       dialog.dti-remake { inline-size: min(92vw, 680px); max-block-size: 86dvh; margin: auto; overflow: auto; }
       .dti-remake::backdrop { background: rgb(15 23 42 / .42); backdrop-filter: blur(4px); }
       .dti-remake [hidden] { display: none !important; }
@@ -901,26 +899,32 @@ function versionsOf(jobId) {
       .dti-remake .dti-remake-sub { display: grid; gap: 8px; padding: 7px 0; }
       .dti-remake .dti-remake-sub button { justify-self: start; }
       .dti-remake .dti-remake-field { display: grid; gap: 5px; min-inline-size: 0; font-weight: 550; }
+      .dti-remake .dti-remake-quick { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 5px; }
       .dti-remake :is(.dti-remake-field textarea, .dti-remake-field input, .dti-remake-field select) {
         box-sizing: border-box; inline-size: 100%; min-inline-size: 0; padding: 7px 9px;
         color: var(--remake-ink); background: var(--remake-input); border: 1px solid var(--remake-line); border-radius: 7px; font: inherit; font-weight: 400;
       }
       .dti-remake textarea { resize: vertical; }
-      .dti-remake :is(.dti-remake-footer button, .dti-remake-header button) {
+      .dti-remake .dti-remake-quick textarea { block-size: 36px; min-block-size: 0; padding-block: 7px; overflow: auto; scrollbar-width: none; white-space: pre; resize: none; }
+      .dti-remake :is(.dti-remake-footer button, .dti-remake-header button, .dti-remake-quick button) {
         min-block-size: 34px; border: 1px solid var(--remake-line); border-radius: 7px; padding: 4px 10px;
         background: transparent; color: inherit; font: inherit; cursor: pointer;
       }
       .dti-remake .dti-remake-tabs button, .dti-remake button.dti-remake-close { border-color: transparent; color: var(--remake-muted); }
       .dti-remake .dti-remake-tabs button[aria-selected=true] { color: var(--remake-ink); background: var(--remake-surface); box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
       .dti-remake .dti-remake-close { min-inline-size: 34px; font-size: 19px; padding-inline: 4px; }
-      .dti-remake .dti-remake-footer button[data-primary] { background: var(--remake-accent); color: var(--dsw-alias-brand-text, HighlightText); border-color: transparent; font-weight: 600; margin-inline-start: auto; }
+      .dti-remake :is(.dti-remake-footer, .dti-remake-quick) button[data-primary] { background: var(--remake-accent); color: var(--dsw-alias-brand-text, HighlightText); border-color: transparent; font-weight: 600; margin-inline-start: auto; white-space: nowrap; }
+      .dti-remake .dti-remake-quick button.dti-remake-more { border-color: transparent; color: var(--remake-muted); font-size: 17px; padding-inline: 6px; }
       .dti-remake button:disabled { opacity: .55; cursor: default; }
       .dti-remake :is(button, summary, textarea, input, select):focus-visible { outline: 2px solid var(--remake-accent); outline-offset: 2px; }
       .dti-remake summary { cursor: pointer; color: var(--remake-muted); padding-block: 5px; }
       .dti-remake :is(.dti-remake-error, .dti-remake-status) { font-size: 12px; overflow-wrap: anywhere; margin: 8px 0 0; color: var(--remake-muted); }
       .dti-remake .dti-remake-error { color: var(--dsw-alias-state-error-primary, CanvasText); }
-      .dti-remake .dti-remake-record { margin-top: 7px; }
-      @media (pointer: coarse) { .dti-remake :is(.dti-remake-header button, .dti-remake-footer button, summary) { min-block-size: 44px; } }
+      @media (pointer: coarse) {
+        .dti-remake :is(.dti-remake-header button, .dti-remake-footer button, .dti-remake-quick button, summary) { min-block-size: 44px; }
+        .dti-remake .dti-remake-quick textarea { block-size: 44px; padding-block: 11px; }
+        .dti-remake .dti-remake-quick button.dti-remake-more { min-inline-size: 44px; }
+      }
     `
 
     /**
@@ -937,7 +941,8 @@ function versionsOf(jobId) {
         if (next.forJobId && (!cur.open || cur.jobId !== next.forJobId)) return cur
         if (next.forRequestId && cur.openRequestId !== next.forRequestId) return cur
         if (next.forInlineTarget && (!cur.open || cur.inlineTarget !== next.forInlineTarget)) return cur
-        const { forJobId, forRequestId, forInlineTarget, ...patch } = next
+        const { forJobId, forRequestId, forInlineTarget, toggleInline, ...patch } = next
+        if (toggleInline && cur.mode === 'redraw' && !cur.expanded && cur.trigger === toggleInline) return { ...cur, open: false }
         if (patch.mode === 'edit') patch.editOpened = true
         return Object.assign({}, cur, patch)
       })
@@ -951,15 +956,10 @@ function versionsOf(jobId) {
           const job = result.job
           openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '',
             generationMode: job.generationMode === 'reference' ? 'reference' : 'text',
-            sourceGenerationMode: job.generationMode === 'reference' ? 'reference' : 'text', sourceRequestedGenerationMode: String(job.requestedGenerationMode || ''), sourceGenerationModeReason: String(job.generationModeReason || ''),
             sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''), sourceWorkflowId: String(job.workflow || ''),
             inputReady: job.state === 'done' || job.state === 'ready',
-            references: Array.isArray(job.references) ? job.references : [],
-            submittedPrompt: typeof job.submittedPrompt === 'string' ? job.submittedPrompt : '',
-            submittedCharacters: Array.isArray(job.submittedCharacters) ? job.submittedCharacters : [],
-            actualPositive: String(job.positive || ''), actualNegative: String(job.submittedNegative ?? job.negative ?? ''), providerError: String(job.error || ''),
           })
-        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '读取实际输入失败：' + (error?.message || error) }) })
+        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '原图设置读取失败：' + (error?.message || error) }) })
         return () => { live = false }
       }, [view.open, view.jobId, view.openRequestId, view.inputsReload])
       useEffect(() => {
@@ -1015,7 +1015,7 @@ function versionsOf(jobId) {
         const element = promptField.current
         element?.focus({ preventScroll: true })
         if (view.inlineTarget) element?.scrollIntoView({ block: 'nearest' })
-      }, [view.open, view.mode, view.loading, view.inlineTarget, view.openRequestId])
+      }, [view.open, view.mode, view.expanded, view.loading, view.inlineTarget, view.openRequestId])
       if (!view.open) return null
 
       const update = patch => openPromptEditor({ ...patch, forJobId: view.jobId, forRequestId: view.openRequestId })
@@ -1025,7 +1025,8 @@ function versionsOf(jobId) {
       }
       const say = text => update({ note: text })
       const canEditImage = Boolean(view.imageUrl || view.inputReady || view.editOpened)
-      const switchMode = mode => update({ mode })
+      const compact = Boolean(view.inlineTarget && view.mode === 'redraw' && !view.expanded)
+      const switchMode = mode => update({ mode, expanded: true })
       const backend = view.channelId === 'comfyui' ? 'comfyui' : view.channelId ? (view.channels || []).find(channel => channel.id === view.channelId)?.provider : view.sourceBackend
       const selectedReferenceChannel = backend === 'comfyui' ? null : (view.channels || []).find(channel => channel.id === (view.channelId || view.sourceChannelId))
       const selectedWorkflow = view.channelId === 'comfyui' ? view.currentWorkflow : view.workflows?.find(item => item.id === view.sourceWorkflowId)
@@ -1033,15 +1034,6 @@ function versionsOf(jobId) {
         : selectedReferenceChannel ? selectedReferenceChannel.referenceSupported === true : IMAGE_API_PROTOCOLS.includes(backend) && supportsImageReferences(backend)
       const referenceUnavailable = view.generationMode === 'reference' && !referenceAvailable
       const controlsDisabled = Boolean(view.loading || view.inputsLoading || view.busy || view.submitted || view.uncertain)
-      // Strip only known legacy metadata decorations from captions, never alter recorded prompts.
-      const referenceLabel = reference => String(reference.label || '').replace(/\s*\[(?:characterId|outfitId)=[^\]]*\]/g, '').trim() || '未记录名称（详见调试信息）'
-      const referenceOwner = reference => {
-        const label = referenceLabel(reference)
-        if (reference.kind === 'character') return '所属人物：' + label
-        if (!reference.characterId) return '所属：公共服装；' + (label.includes('本图穿着者：') ? label : '原记录未标明穿着者')
-        const slash = label.indexOf('／')
-        return slash > 0 ? '所属人物：' + label.slice(0, slash) : '所属人物：原记录未提供可读姓名（详见调试信息）'
-      }
 
       async function improve() {
         update({ busy: 'improve', note: '正在改写提示词…' })
@@ -1060,7 +1052,7 @@ function versionsOf(jobId) {
       }
 
       async function redraw(sameSeed = false) {
-        if (controlsDisabled || view.inputsError) return
+        if (controlsDisabled || view.inputsError || !view.prompt.trim()) return
         if (referenceUnavailable) { say('当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。'); return }
         const lock = String(view.mediaContext && view.mediaContext.mediaId || '')
         if (view.mediaContext && (mediaPostLocks.has(lock) || mediaUncertainActions.has(lock) || !validMediaContext(view.mediaContext))) return
@@ -1106,8 +1098,8 @@ function versionsOf(jobId) {
       }
 
       const area = { minHeight: 142 }
-      const btn = (label, onClick, primary = false) => h('button', {
-        type: 'button', onClick, 'data-primary': primary || undefined,
+      const btn = (label, onClick, primary = false, type = 'button') => h('button', {
+        type, onClick, 'data-primary': primary || undefined,
         disabled: controlsDisabled || Boolean(primary && (!view.prompt.trim() || referenceUnavailable || view.inputsError))
           || Boolean(view.mediaContext && mediaUncertainActions.has(String(view.mediaContext.mediaId || ''))),
       }, label)
@@ -1126,18 +1118,26 @@ function versionsOf(jobId) {
           nextTab.current?.focus()
         },
       }, tab('redraw', '重画', redrawTab), tab('edit', '改图', editTab)) : h('strong', null, '改提示词')
+      const promptInput = h('textarea', {
+        ref: promptField, value: view.prompt, 'aria-label': '本次重画草稿', rows: compact ? 1 : undefined,
+        style: compact ? undefined : area, spellCheck: false,
+        placeholder: view.loading ? '正在读取提示词…' : '提示词', readOnly: view.loading || Boolean(view.busy || view.submitted),
+        onChange: event => update({ prompt: event.target.value }),
+        onKeyDown(event) {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || (compact ? event.shiftKey : !event.ctrlKey && !event.metaKey)) return
+          event.preventDefault()
+          void redraw()
+        },
+      })
       const redrawPanel = h('div', {
         key: view.openRequestId, id: panelId + '-redraw-panel', hidden: view.mode !== 'redraw',
-        ...(canEditImage && { role: 'tabpanel', 'aria-labelledby': panelId + '-redraw' }),
+        ...(!compact && canEditImage && { role: 'tabpanel', 'aria-labelledby': panelId + '-redraw' }),
       },
-        h('label', { className: 'dti-remake-field' }, '提示词',
-          h('textarea', { ref: promptField, value: view.prompt, 'aria-label': '本次重画草稿', style: area,
-            placeholder: view.loading ? '正在读取原提示词…' : '输入画面描述', readOnly: view.loading || Boolean(view.busy || view.submitted),
-            onChange: event => update({ prompt: event.target.value }),
-            onKeyDown: event => {
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void redraw() }
-            },
-          })),
+        compact ? h('form', { className: 'dti-remake-quick dti-remake-field', onSubmit: event => { event.preventDefault(); void redraw() } },
+          promptInput, btn(view.busy === 'redraw' ? '提交中…' : '重画', undefined, true, 'submit'),
+          h('button', { type: 'button', className: 'dti-remake-more', 'aria-label': '更多选项', title: '更多选项',
+            onClick: () => update({ expanded: true }) }, '⋯')) : h(React.Fragment, null,
+        h('label', { className: 'dti-remake-field' }, '提示词', promptInput),
         h('div', { className: 'dti-remake-footer' },
           h('div', { className: 'dti-remake-options' },
             h('details', null, h('summary', null, '让 AI 改写'),
@@ -1167,53 +1167,15 @@ function versionsOf(jobId) {
                     checked: view.refreshReferences === true, disabled: controlsDisabled || Boolean(view.inputsError),
                     onChange: event => update({ refreshReferences: event.target.checked }) }), '使用最新人物库参考图') : null,
                 view.canCompareOriginal && !view.loading && !view.channelId && view.generationMode === 'text' ? btn('按原参数对照', () => redraw(true)) : null))),
-          btn(view.busy === 'redraw' ? '提交中…' : '用这段重画', () => redraw(false), true)),
+          btn(view.busy === 'redraw' ? '提交中…' : '用这段重画', () => redraw(false), true))),
         referenceUnavailable ? h('p', { className: 'dti-remake-error', role: 'alert' }, '当前渠道不支持参考图输入。请在重画设置里换渠道或选择文生图。') : null,
         view.note ? h('p', { className: 'dti-remake-status', role: 'status' }, view.note) : null,
-        React.createElement('details', { open: Boolean(view.showInputs), onToggle: event => { const open = event.currentTarget.open; if (open !== Boolean(view.showInputs)) openPromptEditor({ showInputs: open }) }, className: 'dti-remake-record' },
-          React.createElement('summary', { style: { cursor: 'pointer', fontSize: '13px' } }, '实际提交输入（原任务，只读）'),
-          view.inputsLoading ? React.createElement('div', { role: 'status' }, '正在读取实际输入…') : null,
-          view.inputsError ? React.createElement('div', { role: 'alert', style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary, CanvasText)' } }, view.inputsError,
-            React.createElement('button', { type: 'button', disabled: Boolean(view.inputsLoading || view.busy), onClick: () => openPromptEditor({ inputsReload: (view.inputsReload || 0) + 1 }) }, '重新读取输入')) : null,
-          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginTop: '8px' } }, '下列为原任务记录，不会随上方编辑或模式切换而改写。'),
-          view.sourceGenerationMode ? React.createElement('div', { 'aria-label': '原任务生图模式', style: { fontSize: '12px', marginTop: '8px' } },
-            '实际生图模式：' + (view.sourceGenerationMode === 'reference' ? '参考图生图' : '文生图')
-              + (view.sourceRequestedGenerationMode === 'auto' ? (view.sourceGenerationMode === 'reference' ? '（自动：本张有参考图）' : view.sourceGenerationModeReason === 'unsupported-input' ? '（自动：当前渠道或工作流不支持参考图）' : '（自动：本张没有可用参考图）') : '')) : null,
-          React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.rawPromptSource && view.rawPromptSource !== 'rawTag' ? '原始输入回退记录（原文缺失）' : '规划原文／原始输入（原任务）'),
-          React.createElement('pre', { 'aria-label': '规划原文', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto', fontSize: '12px' } }, view.loading ? '正在读取原文…' : view.originalPrompt || view.rawPrompt || '未记录原始输入'),
-          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '这里展示本张图记录的分镜、场景与角色输入。'),
-          view.promptAssembly?.version === 2 ? React.createElement('div', { 'aria-label': '提示词组装来源' },
-            React.createElement('details', null, React.createElement('summary', null, '人物／服装／场景库自动补充'),
-              React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto' } }, Array.isArray(view.promptAssembly.definitionAdditions) && view.promptAssembly.definitionAdditions.length ? view.promptAssembly.definitionAdditions.join('\n\n') : '本张没有自动补充')),
-            React.createElement('details', null, React.createElement('summary', null, '插件生成的参考图绑定文本'),
-              React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto' } }, String(view.promptAssembly.referenceText || '本张没有参考图绑定文本'))))
-            : React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '原任务未记录分层组装来源；不从最终文本反推资料补充或参考图绑定。'),
-          React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.submittedPrompt && view.submittedPromptSource !== 'positive' ? '最终提交文本（原任务记录）' : '记录的最终正向提示词（旧任务可能没有完整提交文本）'),
-          React.createElement('pre', { 'aria-label': '实际提交提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '260px', overflowY: 'auto', fontSize: '12px' } }, view.submittedPrompt || view.actualPositive || view.finalPrompt || '暂无记录'),
-          !view.inputsLoading && view.submittedCharacters?.length ? React.createElement('ol', { 'aria-label': '实际提交角色提示词' },
-            view.submittedCharacters.map((character, index) => React.createElement('li', { key: index, style: { fontSize: '12px', marginBlock: '6px', overflowWrap: 'anywhere' } },
-              [character.prompt, character.centers && '位置：' + character.centers, character.uc && '负向：' + character.uc].filter(Boolean).join(' / ')))) : null,
-          view.actualNegative ? React.createElement('pre', { 'aria-label': '实际负向提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px' } }, '负向：' + view.actualNegative) : null,
-          React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', margin: '8px 0' } }, '参考图按原任务上传顺序展示，不按图库顺序；用途与归属取自原任务快照。旧任务的最终文本可能只有正向记录；此处不推测或重建。'),
-          (view.references || []).length ? React.createElement('div', { 'aria-label': '原任务参考图', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' } },
-            view.references.map((reference, position) => React.createElement('figure', { key: String(position), style: { margin: 0, padding: '8px', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '7px' } },
-              /^[a-f0-9]{64}$/i.test(String(reference.image?.id || '')) ? React.createElement('img', { src: BASE + '/reference-image?id=' + encodeURIComponent(reference.image.id), alt: '参考图 ' + (reference.index ?? position + 1) + ' ' + referenceLabel(reference), style: { maxWidth: '100%', height: '120px', objectFit: 'contain' } }) : null,
-              React.createElement('figcaption', { style: { fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } },
-                '上传顺序 ' + (position + 1) + ' · 参考图 ' + (reference.index ?? position + 1) + ' · ' + referenceLabel(reference),
-                '\n用途：' + (reference.kind === 'character' ? '身份参考（面部、发型、固有体型比例；不继承服装和姿势）' : reference.kind === 'outfit' ? '服装参考（服饰设计；不继承模特身份）' : reference.kind === 'character-outfit' ? '角色×服装设定图（同时约束身份与这套服饰；不继承姿势和背景）' : '未记录'),
-                '\n' + referenceOwner(reference),
-                reference.consistencyText ? '\n一致性补充：' + String(reference.consistencyText) : ''),
-              React.createElement('details', { 'aria-label': '参考图调试信息' },
-                React.createElement('summary', { style: { fontSize: '11px', cursor: 'pointer' } }, '调试信息（内部 ID）'),
-                React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '11px' } }, JSON.stringify({ characterId: reference.characterId, outfitId: reference.outfitId, imageId: reference.image?.id, originalLabel: reference.label }, null, 2))))))
-            : React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, GrayText)' } }, '原任务未记录参考图。'),
-          view.providerError ? React.createElement('div', { role: 'alert', 'aria-label': '平台错误', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px', color: 'var(--dsw-alias-state-error-primary, CanvasText)', marginTop: '8px' } }, '平台／任务错误：' + view.providerError) : null),
-
-        view.inputsError && !view.showInputs ? h('p', { role: 'alert', className: 'dti-remake-error' }, view.inputsError + '，请展开实际提交输入重试。') : null)
+        view.inputsError ? h('p', { role: 'alert', className: 'dti-remake-error' }, view.inputsError, ' ',
+          h('button', { type: 'button', disabled: view.inputsLoading, onClick: () => update({ inputsReload: view.inputsReload + 1 }) }, '重试')) : null)
       const source = { url: view.imageUrl || BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', name: view.title || '当前插图' }
       const body = h(React.Fragment, null,
         h('style', null, REMAKE_CSS),
-        h('header', { className: 'dti-remake-header' }, tabs,
+        compact ? null : h('header', { className: 'dti-remake-header' }, tabs,
           h('button', { type: 'button', className: 'dti-remake-close', 'aria-label': view.inlineTarget ? '收起图片编辑' : '关闭图片编辑',
             onClick: close }, '×')),
         redrawPanel,
@@ -1222,7 +1184,7 @@ function versionsOf(jobId) {
             workflows: view.workflows, config: view.editorConfig, source, compact: true }) :
             view.editOpened ? h('p', { role: 'status', className: 'dti-remake-status' }, view.channelLoadFailed ? '读取改图渠道失败，请收起后重试。' : '正在读取改图渠道…') : null) : null)
       if (view.inlineTarget) {
-        return require('react-dom').createPortal(h('section', { className: 'dti-remake', 'aria-label': '图片编辑',
+        return require('react-dom').createPortal(h('section', { className: 'dti-remake', 'aria-label': '图片编辑', 'data-compact': compact || undefined,
           onKeyDown: event => {
             if (event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); close() }
           },
@@ -2495,7 +2457,7 @@ button.dti-inline-resize {
         event.stopPropagation()
         const current = ++request
         if (currentPanel?.image === image && currentPanel.url === url.href && currentPanel.target.isConnected) {
-          openPromptEditor({ forInlineTarget: currentPanel.target, mode })
+          openPromptEditor({ forInlineTarget: currentPanel.target, mode, toggleInline: mode === 'redraw' ? button : null })
           currentPanel.target.scrollIntoView({ block: 'nearest' })
           return
         }
