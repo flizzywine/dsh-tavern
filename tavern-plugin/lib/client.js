@@ -67733,7 +67733,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         const currentTab = tabs.hasTabs ? (tabs.tabs.find(function (tab) { return tab.key === activeTab; }) || tabs.tabs[0]) : tabs.current;
         const visibleItems = currentTab.items;
         // 默认点击选项追加到输入框，再点一次移除；开启「直发」模式时直接入队发送。
-        function pick(index) {
+        function pick(index, event) {
             const item = items[index];
             const isAdded = added.includes(index);
             const marked = formatCandidateDraftText(item);
@@ -67757,6 +67757,11 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             if (!isAdded) tavernPlayEvents.emit("choice", props.sessionId, { choiceIndex: index });
             if (!isAdded && candidateDismissMode === "after-fill") setCandidatePanel(null);
             else setAdded(list => isAdded ? list.filter(value => value !== index) : list.concat(index));
+            // 鼠标点选后将焦点还给正文输入器，否则回车会再次激活候选按钮并取消选中。
+            // 触屏不主动唤起键盘；键盘选择保留按钮焦点，便于继续浏览候选。
+            if (event?.detail > 0 && !window.matchMedia("(pointer: coarse)").matches) {
+                document.querySelector(inputSelector)?.focus({ preventScroll: true });
+            }
         }
         function onTabKeyDown(event) {
             if (!tabs.hasTabs || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
@@ -67784,7 +67789,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                         const isAdded = added.includes(item.index);
                         const badges = candidateItemBadges(item, currentTab.kind);
                         const actorAttr = item.actor || (Array.isArray(item.actors) && item.actors.length > 0 ? item.actors.join(",") : undefined);
-                        return h("button", { key: item.index, className: "dsh-tavern-question-option" + (isAdded ? " selected" : ""), "data-type": item.type, "data-actor": actorAttr, "aria-pressed": isAdded, title: directMode ? "立即发送此行动" : (isAdded ? "从输入框移除" : "追加到输入框"), onClick: function () { pick(item.index); } },
+                        return h("button", { key: item.index, className: "dsh-tavern-question-option" + (isAdded ? " selected" : ""), "data-type": item.type, "data-actor": actorAttr, "aria-pressed": isAdded, title: directMode ? "立即发送此行动" : (isAdded ? "从输入框移除" : "追加到输入框"), onClick: function (event) { pick(item.index, event); } },
                             h("span", { className: "dsh-tavern-question-index", "aria-hidden": true }, isAdded ? "✓" : String(visibleIndex + 1)),
                             h("span", { className: "dsh-tavern-question-text" },
                                 badges.length > 0 ? h("span", { className: "dsh-tavern-question-tags" }, badges.map(function (badge, badgeIndex) {

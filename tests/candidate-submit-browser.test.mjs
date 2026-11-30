@@ -31,7 +31,7 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
     if (!route.request().url().includes('/api/dsh-tavern/')) {
       // As on a phone, the sidebar is out of the way while the player uses the composer.
       const sidebar = settings ? '<main id="sidebar" style="display:none"></main>' : '<main id="sidebar"></main>'
-      return route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width,initial-scale=1">' + sidebar + '<div id="dock"></div>' })
+      return route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width,initial-scale=1">' + sidebar + '<div id="dock"></div><div data-composer-card><textarea aria-label="下一步行动"></textarea></div>' })
     }
     const args = route.request().postDataJSON() || {}
     calls.push({ method, args })
@@ -120,12 +120,20 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
     }))
     // A top-level play session shows its round actions in the composer (input.left).
     let draft = ''
+    const composer = document.querySelector('[data-composer-card] textarea')
+    window.submittedCandidateDrafts = []
+    composer.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        window.submittedCandidateDrafts.push(draft)
+      }
+    })
     const root = modules['react-dom/client'].createRoot(document.querySelector('#dock'))
     window.renderCandidateRound = (running, messageId) => {
       const props = {
         sessionId: 'game', useSession: select => select({ running }), useInput: select => select({ draft }),
         useChat: select => select({ legacy: { nodes: [{ kind: 'assistant', messageId }] } }),
-        inputActions: { setDraft(value) { draft = value } }
+        inputActions: { setDraft(value) { draft = value; composer.value = value } }
       }
       root.render(React.createElement(React.Fragment, null,
         React.createElement(slots['dsh-tavern-candidate-actions'], props), React.createElement(slots['dsh-tavern-candidate-guide'], props),
@@ -235,6 +243,24 @@ test('手动生成和重新生成完成后，自动展开分组候选项', async
   await page.getByRole('button', { name: '重新生成候选项', exact: true }).click()
   await page.getByRole('button', { name: '重新生成', exact: true }).click()
   await featured.waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test('鼠标点选候选后回车交给正文输入器，不再次激活候选按钮', async t => {
+  const { page, errors } = await mount(t, 'success', {
+    completedChoices: [{ type: 'action', actor: '甲', text: '甲打开门' }]
+  })
+  await page.getByRole('button', { name: '生成候选项', exact: true }).click()
+  const option = page.locator('.dsh-tavern-question-option').first()
+  await option.click()
+  const composer = page.locator('[data-composer-card] textarea')
+  const draft = await composer.inputValue()
+  assert.match(draft, /甲打开门/)
+  assert.equal(await composer.evaluate(el => el.ownerDocument.activeElement === el), true)
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await page.evaluate(() => window.submittedCandidateDrafts), [draft])
+  assert.equal(await option.getAttribute('aria-pressed'), 'true')
+  assert.equal(await composer.inputValue(), draft)
   assert.deepEqual(errors, [])
 })
 
