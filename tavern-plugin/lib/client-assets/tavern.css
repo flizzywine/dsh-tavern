@@ -1592,7 +1592,8 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 
 /* The card lists' toolbar is the stage library's (.ap-pack-toolbar: rounded search, quiet icon buttons). */
 .ap-ui.ap-pack-toolbar.dsh-tavern-card-organization { flex: none; width: auto; max-width: none; min-height: 0; margin: 8px 12px; padding: 0; background: none; }
-.dsh-tavern-script-buttons { display: flex; justify-content: flex-start; }
+/* 脚本按钮复用了 .ap-ui 的 token，但不能继承它的整页容器属性（min-height: 100%、flex-shrink: 0、内边距、背景），否则会撑满输入座位，把对话框挤出视口。 */
+.ap-ui.dsh-tavern-script-buttons { flex: none; display: flex; justify-content: flex-start; width: 100%; max-width: var(--dsh-composer-card-max-width, 780px); min-height: 0; margin: 0 auto; padding: 0; background: none; container-type: normal; }
 .ap-ui.dsh-tavern-script-buttons button { min-height: 30px; }
 .dsh-tavern-script-menu .ap-menu-item { overflow-wrap: anywhere; }
 @media (max-width: 720px) {
@@ -4093,7 +4094,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     max-height: var(--dsh-sheet-max, calc(var(--dsh-vv-height, 100dvh) * .6)); overflow-y: auto; overscroll-behavior: contain;
   }
   /* 展开候选时操作集中在候选卡底部；收起即恢复生成与历史入口，减少重复工具条占位。 */
-  html.dsh-tavern-viewport-pinned [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row) { display: none; }
+  html.dsh-tavern-viewport-pinned [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons) { display: none; }
   /* 候选面板已经占据输入区上方，已展开的运行状态也先让位。 */
   html.dsh-tavern-viewport-pinned [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) [data-composer-dock] { display: none !important; }
   .dsh-tavern-choice-trigger { min-height: 36px; padding: 5px 10px; font-size: 13px; }
@@ -5131,7 +5132,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   html.dsh-tavern-short-viewport body.dsh-tavern-shell-active [data-composer-card][data-mobile-multiline="true"] [contenteditable="true"] {
     min-height: 28px !important; padding: 2px 6px 4px 6px !important;
   }
-  html.dsh-tavern-short-viewport [data-composer-seat]:has([data-composer-card] :is(textarea, [contenteditable="true"]):focus) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-candidate-question.collapsed) { display: none; }
+  html.dsh-tavern-short-viewport [data-composer-seat]:has([data-composer-card] :is(textarea, [contenteditable="true"]):focus) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-candidate-question.collapsed, .dsh-tavern-script-buttons) { display: none; }
   /* 键盘弹出时状态栏也不继续占用正文高度。 */
   html.dsh-tavern-short-viewport body.dsh-tavern-shell-active [data-composer-seat]:has([data-composer-card] :is(textarea, [contenteditable="true"]):focus) [data-composer-dock] { display: none !important; }
   html.dsh-tavern-short-viewport body.dsh-tavern-shell-active [data-composer-card] :is(textarea, [contenteditable="true"]) { min-height: 24px; }
