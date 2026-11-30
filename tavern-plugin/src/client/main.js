@@ -1476,7 +1476,7 @@ function clipReplayCore() {
 			if (slots === undefined) return;
 			if (ctx.betterSidebar) {
 				ctx.effect(() => registerTab(ctx.betterSidebar, {
-					id: "dsh-tavern:stage-config", title: "舞台配置", order: 9.75, single: true,
+					id: "dsh-tavern:stage-config", title: "舞台引擎", order: 9.75, single: true,
 					component: TavernStageConfigTab
 				}), "dsh-tavern: stage config tab");
 				tavernUiExtensions.service.registerStartGroup({ title: "舞台装置", tabs: ["dsh-tavern:stage-config"] });

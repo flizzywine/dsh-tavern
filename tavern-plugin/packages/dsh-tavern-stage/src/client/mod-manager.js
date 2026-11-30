@@ -1,4 +1,4 @@
-// 舞台配置 › 舞台模组
+// 舞台引擎 › 模组
 // and the managed mods' text switches. Host RPCs: managedModsList / managedModDetail /
 // managedModPlan / managedModSwitchPlan / managedModApply.
 // Included in the asset-pack UI factory (mod-library.js): it uses the panel's one Modal / SubpageHead / StageSection /
@@ -215,7 +215,7 @@ function useManagedModControls({ rpc, cardId, cardName, modId, name }) {
   return { toggle, notices, dialog: plans.dialog };
 }
 
-// 舞台配置 › 舞台模组: a row with the installed count and ›; it opens the manager.
+// 舞台引擎 › 模组: a row with the installed count and ›; it opens the manager.
 function ModManagerEntry({ rpc, Row }) {
   const [open, setOpen] = React.useState(false), mods = useManagedMods(rpc), count = mods.data?.mods.filter(row => row.installed && !row.internal).length;
   return h(React.Fragment, null,

@@ -2125,6 +2125,16 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .dsh-session-profile-text { max-height: 240px; margin: 0 0 10px; padding: 10px 12px; overflow-y: auto; border-radius: var(--fork-radius); background: var(--fork-hover); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ap-notice.dsh-session-profile-update { padding: 2px 0 10px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 @media (max-width: 720px) { .ap-ui.dsh-session-settings { padding: 4px 16px 24px; } .dsh-session-rows > .fork-inline-field { min-height: 44px; } }
+/* 舞台引擎 (the sidebar tab, global-settings.js of the stage): the same rows; a stage mod's slots under its name as a group label
+   (section > group > row), the runtimes one entry each with the dashed line between them. */
+.dsh-stage-models-sub { margin: 10px 0 0; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; }
+.dsh-stage-models .fork-runtime-list { gap: 0; }
+.dsh-stage-models .fork-runtime { padding: 6px 0; }
+.dsh-stage-models .fork-runtime + .fork-runtime { border-top: 1px dashed var(--ap-border); }
+.dsh-stage-models .fork-runtime-head strong { font-weight: 500; }
+/* the runtime's action stays the quiet accent link it is elsewhere, not the panel's outlined button. */
+.ap-ui.dsh-stage-models button.fork-runtime-import { min-height: 30px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fork-accent); }
+.ap-ui.dsh-stage-models button.fork-runtime-import:disabled { color: var(--fork-ink-2); }
 .ap-loading { display: flex; align-items: center; gap: 8px; margin: 14px 0; color: var(--ap-ink-3); }
 /* 导出: 「正在导出「名」… 43%」 — the percent keeps its width while it counts. */
 .ap-export-state { margin: 8px 0; color: var(--fork-ink-2); }

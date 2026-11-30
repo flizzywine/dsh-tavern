@@ -120,23 +120,30 @@
             const initial = props.initialEffort && efforts.some(item => item.id === props.initialEffort) ? props.initialEffort : "";
             const effort = isModelObject && Object.hasOwn(selection, "reasoningEffort") ? selection.reasoningEffort || "" : initial;
             const idleEffortLabel = modeOptions ? (modeOptions.find(item => item.value === key)?.label || modeOptions[0].label) : "模型默认";
-            return h(TavernSettingRow, { title: props.title || props.label, help: props.description, className: "dsh-tavern-model-row",
-                    note: modelKey && reasoning.key === modelKey && reasoning.error ? "⚠ " + reasoning.error : "", noteRole: "alert" },
-                h(InlineField, { kind: "menu", label: props.label, hideLabel: true, value: key, disabled: props.disabled, options: models, className: "dsh-tavern-model-pick",
+            const note = modelKey && reasoning.key === modelKey && reasoning.error ? "⚠ " + reasoning.error : "";
+            const title = props.title || props.label;
+            const picks = [
+                h(InlineField, { key: "model", kind: "menu", label: props.label, hideLabel: true, value: key, disabled: props.disabled, options: models, className: "dsh-tavern-model-pick",
                     onCommit: value => {
                         if (modeOptions && modeOptions.some(item => item.value === value)) return props.onChange(value);
                         return props.onChange(value ? JSON.parse(value) : null);
                     } }),
-                props.kind === "scoring" ? null : h(InlineField, { kind: "menu", label: props.label + "推理强度", hideLabel: true, value: effort, disabled: props.disabled || !modelKey || !efforts.length, className: "dsh-tavern-effort-pick",
+                props.kind === "scoring" ? null : h(InlineField, { key: "effort", kind: "menu", label: props.label + "推理强度", hideLabel: true, value: effort, disabled: props.disabled || !modelKey || !efforts.length, className: "dsh-tavern-effort-pick",
                     options: [{ value: "", label: isModelObject ? "模型默认" : idleEffortLabel }].concat(effort && !efforts.some(item => item.id === effort) ? [{ value: effort, label: effort }] : [], efforts.map(item => ({ value: item.id, label: item.name || item.id }))),
-                    onCommit: value => props.onChange({ ...selection, reasoningEffort: value || null }) }));
+                    onCommit: value => props.onChange({ ...selection, reasoningEffort: value || null }) })];
+            // `inline`: the stage panel's row (舞台引擎) — name and 「?」 left, model · effort on the right edge (InlineRow).
+            if (props.inline) return h(React.Fragment, null,
+                h(InlineRow, { label: title, className: "dsh-session-model", help: props.description && typeof HelpTip === "function" ? h(HelpTip, { label: title + "说明" }, props.description) : null },
+                    h("span", { className: "dsh-session-model-picks" }, ...picks)),
+                note ? h("p", { className: "ap-alert", role: "alert" }, note) : null);
+            return h(TavernSettingRow, { title, help: props.description, className: "dsh-tavern-model-row", note, noteRole: "alert" }, ...picks);
         }
 
-        function TavernModelSlotGroups({slots = [], values = {}, catalog = [], scoringCatalog = [], disabled, local = false, rowsOnly = false, onChange}) {
+        function TavernModelSlotGroups({slots = [], values = {}, catalog = [], scoringCatalog = [], disabled, local = false, rowsOnly = false, inline = false, onChange}) {
             const h = React.createElement;
             const groups = Map.groupBy(slots, slot => slot.modId);
             return Array.from(groups, ([modId, rows]) => h(rowsOnly ? React.Fragment : packUi.StageSection, rowsOnly ? {key:modId} : {key:modId,title:rows[0].modName,foldKey:"model-slots/"+(local?"chat":"global")+"/"+modId,className:"dsh-local-section"},
-                rows.map(slot => h(TavernDefaultModelSetting, {key:slot.id,label:slot.label,title:slot.label,description:slot.purpose,kind:slot.kind,initialEffort:slot.reasoning,
+                rows.map(slot => h(TavernDefaultModelSetting, {key:slot.id,inline,label:slot.label,title:slot.label,description:slot.purpose,kind:slot.kind,initialEffort:slot.reasoning,
                     fallback:local ? "跟随全局" : slot.kind === "scoring" ? "使用判断接口默认模型" : slot.fallback === "background" ? "跟随后台" : "跟随前台",
                     selection:values[modId]?.[slot.id] || null,disabled,
                     catalog:slot.kind === "scoring" ? scoringCatalog.map(row=>({provider:row.provider,models:[{id:row.model}]})) : catalog,
@@ -545,8 +552,8 @@
             React, rpc, notifySettingsChanged: () => { window.dispatchEvent(new CustomEvent("dsh-tavern-settings-changed")); notifyTavernDataChanged(["sessions"], "global-settings"); },
             TavernDefaultModelSetting, TavernModelSlotGroups, HeaderItemsSettings,
             PromptTemplateSettingsEntry, ContextCompactionSettings, TavernUserPluginsSettings, DebugSetting, SpineRuntimeEntry,
-            // 舞台配置 › 舞台模组 (mod-manager.js), drawn once the stage client binds it.
-            ForkModManagerEntry: () => React.createElement(StagePackView, { view: ui => ui.ModManagerEntry, rpc, Row: TavernSettingRow }),
+            // 舞台引擎 › 模组 (mod-manager.js), drawn once the stage client binds it, in the row its page passes.
+            ForkModManagerEntry: props => React.createElement(StagePackView, { view: ui => ui.ModManagerEntry, rpc, Row: props && props.Row || TavernSettingRow }),
             // the shared row and controls of the page.
             TavernSettingRow, InlineField, Switch, HelpTip: typeof HelpTip === "function" ? HelpTip : null
         });
