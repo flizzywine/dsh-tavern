@@ -98,6 +98,19 @@ function collectCharacterBlocks(chunk) {
 const stripSubjectBlocks = text => String(text).replace(/<subjects\b[^>]*>[\s\S]*?<\/subjects\s*>/gi, '')
 const promptBody = text => stripSubjectBlocks(text).replace(/<\/?[a-z][\w-]*[^>]*>/gi, ' ').trim()
 
+// A planner can echo its routing fields inside a caption. Keep the fields on the plan.
+const stripImagePlacementTags = text => text.replace(/<(image_layout|imageLayout|regex|regex_mount|挂载文本)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+
+export function stripImagePlacement(text) {
+  return stripImagePlacementTags(String(text ?? ''))
+    .replace(/^[ \t]*(?:【(?:正文排版|插图排版|挂载位置)】[ \t]*[:：]?|(?:正文排版|插图排版|挂载位置)[ \t]*[:：])[^\r\n]*(?:\r?\n|$)/gmu, '')
+    .replace(/(?:["']?(?:image_layout|imageLayout)["']?\s*[:：]\s*)?\{([^{}]*)\}/g, (match, inner) => {
+      const keys = [...inner.matchAll(/"([^"]+)"\s*:/g)].map(item => item[1])
+      return keys.length === 3 && ['align', 'width', 'wrap'].every(key => keys.includes(key)) ? '' : match
+    })
+    .trim()
+}
+
 function splitPromptsBlock(rawPrompts, wholeBlock = rawPrompts) {
   // Remove routing metadata before every path, including explicit scene and
   // character captions. The fallback may preserve opaque LoRA tokens, never
@@ -252,8 +265,11 @@ export function parseImagePlan(text, { agentLayout = false } = {}) {
     const pick = (...tags) => tags.map(tag => tagInner(body, tag)).find(Boolean) || ''
     const rawPrompts = pick('prompts', 'prompt') || pick('scene_composition')
     if (!rawPrompts) continue
-    const { scene: rawScene, characters } = splitPromptsBlock(rawPrompts, body)
-    const { scene, ...embeddedSubjects } = splitSceneSubjects(rawScene)
+    const parsed = splitPromptsBlock(stripImagePlacementTags(rawPrompts), stripImagePlacementTags(body))
+    const { scene, ...embeddedSubjects } = splitSceneSubjects(stripImagePlacement(parsed.scene))
+    const characters = parsed.characters.map(character => ({
+      ...character, prompt: stripImagePlacement(character.prompt), uc: stripImagePlacement(character.uc),
+    })).filter(character => character.prompt)
     const taggedSubjects = parseImageSubjects(body)
     const imageLayout = agentLayout && parsePlannedImageLayout(body)
     if (!scene.trim() && !characters.length) continue
@@ -263,7 +279,7 @@ export function parseImagePlan(text, { agentLayout = false } = {}) {
       think: pick('Tag_think', 'think'),
       size: pick('size'),
       prompts: scene,
-      ...(pick('negative_prompt', 'negative') ? { negative: pick('negative_prompt', 'negative') } : {}),
+      ...(pick('negative_prompt', 'negative') ? { negative: stripImagePlacement(pick('negative_prompt', 'negative')) } : {}),
       characters,
       ...(imageLayout && { imageLayout }),
       ...(taggedSubjects.subjects || taggedSubjects.subjectsError ? taggedSubjects : embeddedSubjects),
@@ -453,7 +469,7 @@ export const agentImageLayoutGuidance = [
   '先看整轮，再给每张图安排阅读作用。揭示新地点、关键转折或需要停下来看的画面适合主图；人物反应、道具和局部动作通常是补图。多图先找视觉重心，再逐张判断补图怎么随正文读。遇到两个独立场景时，按各自的叙事分量选择。结尾有新的视觉信息才在末段配图。',
   '把图挂在对应画面首次完整出现的自然段末，再看紧接的文字。连续旁白接着描述同一幕时，用左或右的 auto（约 30–42%）；漫长且连续的纯旁白也可以用较窄的 center + both（约 27–32%）。左右看主体朝向、同段文字起势和邻近插图。渲染器会按正文栏宽、实际图高和文字量适配。',
   '紧接舞台对白、只有短句或画面读完就换话题时，补图可以独立靠左、靠右或小幅居中（约 34–48%，wrap=none），让气泡和短句独占一行。把较宽的独立居中预留给确实需要驻足的主画面：主横图约 74–88%，主竖图约 52–62%。单张也按实际分量决定。',
-  '例：发现怀表后继续描写修理动作，用 {"align":"right","width":36,"wrap":"auto"}；对话之间的一瞥，用 {"align":"left","width":39,"wrap":"none"}；雾散后第一次看到整座山谷，用 {"align":"center","width":82,"wrap":"none"}。返回 {align,width,wrap}，width 为正文栏的 18–100 整数百分比，wrap 为 auto、none、side 或 both。布局写在结构化字段，画面构图与生成分辨率另外填写。结合用户排版偏好，保持正文顺序。',
+  '例：发现怀表后继续描写修理动作，用 {"align":"right","width":36,"wrap":"auto"}；对话之间的一瞥，用 {"align":"left","width":39,"wrap":"none"}；雾散后第一次看到整座山谷，用 {"align":"center","width":82,"wrap":"none"}。返回 {align,width,wrap}，width 为正文栏的 18–100 整数百分比，wrap 为 auto、none、side 或 both。挂载段落、正文中的对齐、显示宽度和文字环绕只填各自的结构化字段。画面提示词只描述镜头里看得见的内容，画面构图与生成分辨率另外填写。结合用户排版偏好，保持正文顺序。',
 ].join('\n')
 
 export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '', roster, rosterIndex = '', count, extra, context, smartSelection = false, characterUpdates = false, force = false, promptMode = '', compactWorldbook = false, identityReferences = false, referenceSubjects = false, agentLayout = false, agentLayoutFormat = '', agentLayoutNotes = '' }) {

@@ -212,12 +212,13 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
           assert.ok(request.tools[0].parameters.required.includes('imageLayout'))
           assert.ok(request.tools[0].parameters.properties.imageLayout.properties.wrap.enum.includes('auto'))
         }
-        const shot = { after: 1, scene: 'station lights through a train window', ...(enabled && { imageLayout }) }
+        const scene = 'station lights through a train window, signal on the left'
+        const shot = { after: 1, scene: enabled ? scene + '\n正文排版：靠右，文字环绕\nimageLayout: ' + JSON.stringify({ align: 'right', width: 42, wrap: 'auto' }) : scene, ...(enabled && { imageLayout }) }
         yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify(shot) } }
       } else {
         assert.match(request.system, /<image_layout>/)
-        yield { type: 'text-delta', text: '<image><regex>' + text + '</regex><image_layout>' + JSON.stringify(imageLayout)
-          + '</image_layout><prompts>station lights through a train window</prompts></image>' }
+        yield { type: 'text-delta', text: '<image><regex>' + text + '</regex><prompts><scene_composition>station lights through a train window, signal on the left\n挂载位置：第 1 段之后\n<image_layout>' + JSON.stringify(imageLayout)
+          + '</image_layout></scene_composition></prompts><negative_prompt>blurry<regex>anchor only</regex></negative_prompt></image>' }
       }
     } },
   })
@@ -258,7 +259,11 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
   assert.equal(payloads.length, 4)
   assert.ok(payloads.slice(0,3).every(body => body.width === payloads[0].width && body.height === payloads[0].height))
   assert.deepEqual([payloads.at(-1).width,payloads.at(-1).height],[832,1216])
-  assert.ok(payloads.every(body=>!Object.hasOwn(body,'imageLayout') && !body.prompt.includes('保留宽阔')))
+  for (const body of payloads) {
+    assert.match(body.prompt, /station lights through a train window, signal on the left/)
+    assert.doesNotMatch(JSON.stringify(body), /image[_-]?layout|保留宽阔|正文排版|文字环绕|挂载位置|第 1 段之后|anchor only/i)
+  }
+  assert.match(payloads.at(-1).negative_prompt, /blurry/)
 })
 
 test('点击配图等待正文后仍重新规划，成功时替换旧锚点的图', async t => {

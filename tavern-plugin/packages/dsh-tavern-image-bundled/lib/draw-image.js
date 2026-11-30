@@ -1,5 +1,6 @@
 import { drawImageTool, drawImageToolWithLayout } from './draw-image-tool.js'
 import { normalizePlannedImageLayout } from './job-limits.js'
+import { stripImagePlacement } from './planner.js'
 
 const spec = drawImageTool.parameters.properties
 const member = spec.characters.items.properties
@@ -26,13 +27,18 @@ export function readDrawImage(raw, paragraphs, definitions, { agentLayout = fals
   const imageLayout = agentLayout && normalizePlannedImageLayout(rawLayout)
   const paragraph = paragraphs.find(p => p.para === call.after)
   if (!Number.isInteger(call.after) || !paragraph) throw Error('after 应是 1 到 ' + paragraphs.length + ' 的正文段号')
-  if (!call.scene?.trim()) throw Error('scene 需要填写地点或环境')
+  call.scene = stripImagePlacement(call.scene)
+  if (!call.scene) throw Error('scene 需要填写地点或环境')
   const cast = call.characters === undefined ? [] : call.characters
   if (!Array.isArray(cast) || cast.length > spec.characters.maxItems) throw Error('characters 必须是数组，最多 6 人')
   const available = (definitions.characters || []).filter(p => p.enabled !== false)
   const used = new Set()
-  const people = cast.map((c, i) => {
-    fields(c, member, '第 ' + (i + 1) + ' 人')
+  const people = cast.map((memberInput, i) => {
+    fields(memberInput, member, '第 ' + (i + 1) + ' 人')
+    const c = { ...memberInput, action: stripImagePlacement(memberInput.action) }
+    for (const key of ['appearance', 'outfit']) {
+      if (c[key]) c[key] = stripImagePlacement(c[key])
+    }
     if (!c.who?.trim() || !c.action?.trim()) throw Error('每个人都需要 who 和 action')
     const matches = available.filter(p => names(p).includes(label(c.who)))
     if (matches.length > 1) throw Error('人物「' + c.who + '」对应多条人物记录，请用当前卡中唯一的名字或别名。')
