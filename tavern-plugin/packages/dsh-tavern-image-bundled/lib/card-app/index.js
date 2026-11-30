@@ -335,32 +335,52 @@ export function apply(ctx, { ready, data, gallery }) {
   }
   const materialThemes = async () => (await worldbook.load()).buckets.flatMap(bucket => bucket.entries
     .filter(entry => entry.enabled && entry.mode === 'lookup')
-    .map(entry => ({ table: bucket.label, category: entry.title, items: materialEntries(entry.content) })))
+    .map(entry => ({ table: bucket.label, tableId: bucket.id, category: entry.title, items: materialEntries(entry.content) })))
+  async function lookupLegacy(args) {
+    const query = text(args.query, 200).trim().toLowerCase()
+    const category = text(args.category, 200).toLowerCase()
+    const table = text(args.table, 100).toLowerCase()
+    const themes = (await materialThemes()).filter(row =>
+      (!table || [row.table, row.tableId].some(value => value.toLowerCase().includes(table))) &&
+      (!category || row.category.toLowerCase().includes(category)))
+    if (!query) return { categories: themes.map(({ table, category }) => ({ table, category })) }
+    const hits = themes.flatMap(row => row.items
+      .filter(item => [item.name, item.tags, row.category].some(value => value.toLowerCase().includes(query)))
+      .map(item => ({ table: row.table, category: row.category, ...item })))
+    const limit = Math.max(1, Math.min(20, Math.trunc(Number(args.limit) || 8)))
+    return { matched: hits.length, hits: hits.slice(0, limit) }
+  }
   const lookup = {
     name: 'find_prompt',
     description:
       '查询卡片世界书的 lookup 素材：按关键词查候选、随机抽一条，或列出有哪些题材。' +
-      'mode 必填：search 按 text 查候选；random 从候选里不放回地抽；list 列出题材清单。' +
+      '新调用请指定 mode：search 按 text 查候选；random 从候选里不放回地抽；list 列出题材清单。' +
       'text 是关键词，名字、标签串、题材名命中即可；空格或逗号分开多个词表示要同时命中。' +
       'search 必须给 text；random 可以不给（不给就是从全部素材里抽）；list 时 text 只用来筛题材名。' +
       'count 三个模式通用，1–20：search 默认 8，random 默认 1，list 不传就全列题材。' +
       '返回 { mode, count, matched, truncated, items, note }：matched 是候选总数，items 只给前 count 条，' +
       'truncated 为真时照 note 缩小范围。list 的 items 只有 table/category/count，另两种带 name/tags。' +
       '抽到的素材把标签串整段嵌进提示词对应位置，不要改写、不要拆词；只抽需要的数量，不要为了凑数连续调用。' +
-      '素材表改完下一次调用立即生效。',
+      '素材表改完下一次调用立即生效。省略 mode 时保留旧参数及返回格式。',
     parameters: schema({
-      mode: { type: 'string', enum: ['search', 'random', 'list'], description: 'search 查候选 / random 抽素材 / list 列题材。必填。' },
+      mode: { type: 'string', enum: ['search', 'random', 'list'], description: 'search 查候选 / random 抽素材 / list 列题材。省略时使用旧接口。' },
       text: { type: 'string', description: '关键词，中文英文均可；空格或逗号分开多个词表示同时命中。search 必填，random 可省略（省略时从全部素材里抽），list 只用来筛题材名。' },
       count: { type: 'integer', minimum: 1, maximum: 20, description: '返回或抽取的条数，1–20。search 默认 8，random 默认 1，list 不传就全列题材。' },
-    }, ['mode']),
+      query: { type: 'string', description: '旧接口搜索词。' },
+      category: { type: 'string', description: '旧接口题材筛选。' },
+      table: { type: 'string', description: '旧接口分册名称或标识。' },
+      limit: { type: 'integer', description: '旧接口结果上限。' },
+    }),
     output: output(),
-    async execute(args) {
+    async execute(args = {}) {
       await assertOpen()
+      if (args.mode === undefined) return lookupLegacy(args)
       const mode = text(args.mode, 20).trim()
       if (!['search', 'random', 'list'].includes(mode)) throw fail('INVALID_ARGUMENT', 'mode 必须是 search / random / list 之一')
       const rawText = typeof args.text === 'string' ? args.text : ''
       const keyword = text(args.text, 200).trim()
       const needles = keyword.toLowerCase().split(/[\s,，]+/).filter(Boolean)
+      if (mode === 'search' && !needles.length) throw fail('INVALID_ARGUMENT', 'search 需要 text；要看有哪些素材用 mode:"list"')
       const asked = args.count === undefined || args.count === null ? null : Number(args.count)
       const count = asked === null ? (mode === 'search' ? 8 : mode === 'random' ? 1 : Infinity) : Math.max(1, Math.min(20, Math.trunc(asked) || 1))
       const notes = []
@@ -368,15 +388,15 @@ export function apply(ctx, { ready, data, gallery }) {
       if (rawText.length > 200) notes.push('text 只取前 200 字。')
       const themes = await materialThemes()
       const total = themes.reduce((sum, row) => sum + row.items.length, 0)
-      if (!total) return { mode, count: count === Infinity ? 0 : count, matched: 0, items: [], note: '素材表还是空的：在控制台「素材表」里添条目后再查。' }
       if (mode === 'list') {
         const matched = needles.length ? themes.filter(row => needles.every(needle => row.category.toLowerCase().includes(needle))) : themes
         const items = (count === Infinity ? matched : matched.slice(0, count)).map(row => ({ table: row.table, category: row.category, count: row.items.length }))
-        if (!items.length) notes.push('没有题材名含「' + keyword + '」。去掉 text 看全部题材。')
+        if (!themes.length) notes.push('素材表还没有题材。')
+        else if (!items.length) notes.push('没有题材名含「' + keyword + '」。去掉 text 看全部题材。')
         else if (items.length < matched.length) notes.push('还有 ' + (matched.length - items.length) + ' 个题材没列出，调大 count 可看全。')
         return { mode, count: count === Infinity ? items.length : count, matched: matched.length, ...(items.length < matched.length ? { truncated: true } : {}), items, ...(notes.length ? { note: notes.join(' ') } : {}) }
       }
-      if (mode === 'search' && !needles.length) throw fail('INVALID_ARGUMENT', 'search 需要 text；要看有哪些素材用 mode:"list"')
+      if (!total) return { mode, count, matched: 0, items: [], note: [...notes, '素材表还是空的：在控制台「素材表」里添条目后再查。'].join(' ') }
       const hits = []
       for (const row of themes) for (const item of row.items) {
         const name = item.name.toLowerCase(), tags = item.tags.toLowerCase(), category = row.category.toLowerCase()

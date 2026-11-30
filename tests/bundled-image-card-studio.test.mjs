@@ -88,8 +88,14 @@ test('find_prompt lists themes, searches candidates and samples materials withou
   ] }
   const f = await studio(t, { files: { 'card-worldbook.json': book } })
   const tool = f.tools.get('find_prompt')
-  assert.deepEqual(Object.keys(tool.parameters.properties), ['mode', 'text', 'count'])
-  assert.deepEqual(tool.parameters.required, ['mode'])
+  assert.deepEqual(Object.keys(tool.parameters.properties), ['mode', 'text', 'count', 'query', 'category', 'table', 'limit'])
+  assert.ok(!tool.parameters.required?.includes('mode'))
+  assert.deepEqual(await tool.execute({}), {
+    categories: [{ table: '素材表', category: '示例甲' }, { table: '素材表', category: '示例乙' }],
+  })
+  assert.deepEqual(await tool.execute({ query: 'sample', table: 'library', category: '甲', limit: 1 }), {
+    matched: 2, hits: [{ table: '素材表', category: '示例甲', name: '第一条素材', tags: 'sample,alpha' }],
+  })
 
   const list = await tool.execute({ mode: 'list' })
   assert.equal(list.matched, 2, '只列 lookup 档的条目')
