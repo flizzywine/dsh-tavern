@@ -379,14 +379,14 @@
     /**
      * 长按 / 右键图片：打开编辑器，并把这张图的提示词读出来。
      */
-    function openEditorFor(jobId, title, mediaContext, { inlineTarget = null, trigger = null, mode = 'redraw', imageUrl = '' } = {}) {
+    function openEditorFor(jobId, title, mediaContext, { inlineTarget = null, trigger = null, mode = 'redraw', imageUrl = '', expanded = false } = {}) {
       try {
         if (!jobId || typeof openPromptEditor !== 'function') return
         const requestId = openEditorFor.requestId = (openEditorFor.requestId || 0) + 1
         openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', instruction: '', note: '', busy: '',
           loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null,
           channelId: '', generationMode: 'text', refreshReferences: false, sourceBackend: '', inputsLoading: true, inputsError: '', inputsReload: 0,
-          channels: [], channelLoadFailed: false, inlineTarget, trigger, mode, expanded: false, editOpened: mode === 'edit',
+          channels: [], channelLoadFailed: false, inlineTarget, inlineFigure: trigger?.closest(DISPLAY_FIGURES), trigger, mode, expanded, editOpened: mode === 'edit',
           imageUrl, title, inputReady: false, editorConfig: null })
         jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(String(jobId)), { cache: 'no-store' })
           .then(r => {
@@ -586,6 +586,9 @@ function versionsOf(jobId) {
         font: inherit; font-size: 13px; text-align: start; line-height: 1.45; pointer-events: auto;
       }
       section.dti-remake { margin-block: 8px 14px; }
+      section.dti-remake:not([data-compact]) {
+        inline-size: min(100%, 780px); margin-inline: auto; padding: 12px clamp(12px, 2vw, 16px);
+      }
       section.dti-remake[data-compact] { padding: 0; border: 0; background: transparent; }
       dialog.dti-remake { inline-size: min(92vw, 680px); max-block-size: 86dvh; margin: auto; overflow: auto; }
       .dti-remake::backdrop { background: rgb(15 23 42 / .42); backdrop-filter: blur(4px); }
@@ -593,7 +596,7 @@ function versionsOf(jobId) {
       .dti-remake :is(.dti-remake-header, .dti-remake-footer, .dti-remake-tabs, .dti-remake-options, .dti-remake-check) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
       .dti-remake .dti-remake-header { justify-content: space-between; margin-bottom: 10px; }
       .dti-remake .dti-remake-tabs { gap: 2px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--remake-ink) 6%, var(--remake-surface)); }
-      .dti-remake .dti-remake-footer { align-items: start; justify-content: space-between; margin-top: 9px; }
+      .dti-remake .dti-remake-footer { align-items: start; justify-content: space-between; margin-block-start: 10px; }
       .dti-remake .dti-remake-options { flex: 1 1 180px; min-width: 0; }
       .dti-remake .dti-remake-options > details[open] { flex: 1 0 100%; min-width: 0; }
       .dti-remake .dti-remake-sub { display: grid; gap: 8px; padding: 7px 0; }
@@ -605,11 +608,12 @@ function versionsOf(jobId) {
         color: var(--remake-ink); background: var(--remake-input); border: 1px solid var(--remake-line); border-radius: 7px; font: inherit; font-weight: 400;
       }
       .dti-remake textarea { resize: vertical; }
-      .dti-remake .dti-remake-quick textarea {
-        grid-column: 1 / -1; block-size: auto; min-block-size: 112px; max-block-size: min(42vh, 320px);
+      .dti-remake textarea.dti-remake-prompt {
+        block-size: auto; min-block-size: 112px; max-block-size: max(144px, min(42vh, 320px));
         field-sizing: content; padding: 9px 11px; font-size: 14px; line-height: 1.55;
         white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
       }
+      .dti-remake .dti-remake-quick textarea { grid-column: 1 / -1; }
       .dti-remake .dti-remake-quick button.dti-remake-dismiss { grid-column: 2; }
       .dti-remake :is(.dti-remake-footer button, .dti-remake-header button, .dti-remake-quick button) {
         min-block-size: 34px; border: 1px solid var(--remake-line); border-radius: 7px; padding: 4px 10px;
@@ -622,7 +626,8 @@ function versionsOf(jobId) {
       .dti-remake .dti-remake-quick button.dti-remake-more { border-color: transparent; color: var(--remake-muted); font-size: 17px; padding-inline: 6px; }
       .dti-remake button:disabled { opacity: .55; cursor: default; }
       .dti-remake :is(button, summary, textarea, input, select):focus-visible { outline: 2px solid var(--remake-accent); outline-offset: 2px; }
-      .dti-remake summary { cursor: pointer; color: var(--remake-muted); padding-block: 5px; }
+      .dti-remake summary { cursor: pointer; color: var(--remake-muted); padding: 7px 6px; }
+      .dti-remake summary:is(:hover, :focus-visible), .dti-remake details[open] > summary { color: var(--remake-ink); }
       .dti-remake :is(.dti-remake-error, .dti-remake-status) { font-size: 12px; overflow-wrap: anywhere; margin: 8px 0 0; color: var(--remake-muted); }
       .dti-remake .dti-remake-error { color: var(--dsw-alias-state-error-primary, CanvasText); }
       @media (pointer: coarse) {
@@ -646,7 +651,7 @@ function versionsOf(jobId) {
         if (next.forRequestId && cur.openRequestId !== next.forRequestId) return cur
         if (next.forInlineTarget && (!cur.open || cur.inlineTarget !== next.forInlineTarget)) return cur
         const { forJobId, forRequestId, forInlineTarget, toggleInline, ...patch } = next
-        if (toggleInline && cur.mode === 'redraw' && !cur.expanded && cur.trigger === toggleInline) return { ...cur, open: false }
+        if (toggleInline && cur.mode === patch.mode && cur.expanded === patch.expanded && cur.trigger === patch.trigger) return { ...cur, open: false }
         if (patch.mode === 'edit') patch.editOpened = true
         return Object.assign({}, cur, patch)
       })
@@ -684,11 +689,8 @@ function versionsOf(jobId) {
         if (!view.open) return
         if (view.inlineTarget) {
           const target = view.inlineTarget
-          const trigger = view.trigger
-          const previous = trigger?.getAttribute('aria-expanded')
-          trigger?.setAttribute('aria-expanded', 'true')
+          const figure = view.inlineFigure
           const observer = new MutationObserver(() => {
-            const figure = trigger?.closest(DISPLAY_FIGURES)
             if (!figure?.isConnected) {
               openPromptEditor({ forRequestId: view.openRequestId, open: false })
               return
@@ -703,14 +705,22 @@ function versionsOf(jobId) {
           return () => {
             observer.disconnect()
             target.remove()
-            if (previous === null) trigger?.removeAttribute('aria-expanded')
-            else if (previous !== undefined) trigger?.setAttribute('aria-expanded', previous)
           }
         }
         const element = dialog.current
         element?.showModal()
         return () => { if (element?.open) element.close() }
-      }, [view.open, view.inlineTarget, view.trigger, view.openRequestId])
+      }, [view.open, view.inlineTarget, view.inlineFigure, view.openRequestId])
+      React.useLayoutEffect(() => {
+        const trigger = view.trigger
+        if (!view.open || !view.inlineTarget || !trigger) return
+        const previous = trigger.getAttribute('aria-expanded')
+        trigger.setAttribute('aria-expanded', 'true')
+        return () => {
+          if (previous === null) trigger.removeAttribute('aria-expanded')
+          else trigger.setAttribute('aria-expanded', previous)
+        }
+      }, [view.open, view.inlineTarget, view.trigger])
       React.useLayoutEffect(() => {
         if (view.open && view.mode === 'edit' && view.inlineTarget && document.activeElement === view.trigger) {
           editTab.current?.focus({ preventScroll: true })
@@ -719,7 +729,7 @@ function versionsOf(jobId) {
         const element = promptField.current
         element?.focus({ preventScroll: true })
         if (view.inlineTarget) element?.scrollIntoView({ block: 'nearest' })
-      }, [view.open, view.mode, view.expanded, view.loading, view.inlineTarget, view.openRequestId])
+      }, [view.open, view.mode, view.expanded, view.loading, view.inlineTarget, view.trigger, view.openRequestId])
       if (!view.open) return null
 
       const update = patch => openPromptEditor({ ...patch, forJobId: view.jobId, forRequestId: view.openRequestId })
@@ -801,7 +811,6 @@ function versionsOf(jobId) {
         }
       }
 
-      const area = { minHeight: 142 }
       const btn = (label, onClick, primary = false, type = 'button') => h('button', {
         type, onClick, 'data-primary': primary || undefined,
         disabled: controlsDisabled || Boolean(primary && (!view.prompt.trim() || referenceUnavailable || view.inputsError))
@@ -823,8 +832,8 @@ function versionsOf(jobId) {
         },
       }, tab('redraw', '重画', redrawTab), tab('edit', '改图', editTab)) : h('strong', null, '改提示词')
       const promptInput = h('textarea', {
-        ref: promptField, value: view.prompt, 'aria-label': '本次重画草稿', rows: compact ? 5 : undefined,
-        style: compact ? undefined : area, spellCheck: false,
+        ref: promptField, className: 'dti-remake-prompt', value: view.prompt, 'aria-label': '本次重画草稿', rows: 5,
+        spellCheck: false,
         placeholder: view.loading ? '正在读取提示词…' : '提示词', readOnly: view.loading || Boolean(view.busy || view.submitted),
         onChange: event => update({ prompt: event.target.value }),
         onKeyDown(event) {

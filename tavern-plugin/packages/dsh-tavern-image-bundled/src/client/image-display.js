@@ -810,12 +810,14 @@ button.dti-inline-resize {
         const gameId = url.searchParams.get('sessionId')
         const mediaId = url.searchParams.get('id')
         if (!gameId || !mediaId) return
-        const mode = button.dataset.dshIllustrationAction === 'image-edit' ? 'edit' : 'redraw'
+        const action = button.dataset.dshIllustrationAction
+        const mode = action === 'image-edit' ? 'edit' : 'redraw'
+        const expanded = action === 'redraw' || mode === 'edit'
         event.preventDefault()
         event.stopPropagation()
         const current = ++request
         if (currentPanel?.image === image && currentPanel.url === url.href && currentPanel.target.isConnected) {
-          openPromptEditor({ forInlineTarget: currentPanel.target, mode, toggleInline: mode === 'redraw' ? button : null })
+          openPromptEditor({ forInlineTarget: currentPanel.target, trigger: button, mode, expanded, toggleInline: mode === 'redraw' })
           currentPanel.target.scrollIntoView({ block: 'nearest' })
           return
         }
@@ -837,7 +839,7 @@ button.dti-inline-resize {
           anchor.after(target)
           currentPanel = { image, target, url: url.href }
           openEditorFor(result.context.jobId, '插图', result.context, {
-            inlineTarget: target, trigger: button, imageUrl: url.href, mode,
+            inlineTarget: target, trigger: button, imageUrl: url.href, mode, expanded,
           })
           if (mode === 'edit') {
             requestAnimationFrame(() => { if (target.isConnected) target.scrollIntoView({ block: 'nearest' }) })
