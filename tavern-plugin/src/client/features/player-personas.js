@@ -1,4 +1,4 @@
-function PlayerPersonaBindings({ persona, library, busy, change, confirm }) {
+function PlayerPersonaBindings({ persona, library, busy, change, askConfirm }) {
     const h = React.createElement;
     const [cards, setCards] = React.useState(null);
     const [error, setError] = React.useState("");
@@ -17,7 +17,7 @@ function PlayerPersonaBindings({ persona, library, busy, change, confirm }) {
     });
     async function bind(cardPath) {
         const old = library.items.find(item => item.id === library.cardDefaults[cardPath]);
-        if (old && !await confirm("「" + names.get(cardPath) + "」当前使用「" + old.name + "」。换为「" + persona.name + "」？",
+        if (old && !await askConfirm("「" + names.get(cardPath) + "」当前使用「" + old.name + "」。换为「" + persona.name + "」？",
             { title: "更换人物卡的默认人设", confirmText: "更换" })) return;
         await change("bind", { cardPath, id: persona.id });
     }
@@ -36,7 +36,7 @@ function PlayerPersonaBindings({ persona, library, busy, change, confirm }) {
 
 function PlayerPersonaTab({ sessionId, invalidateView }) {
     const h = React.createElement;
-    const confirm = useTavernConfirm();
+    const askConfirm = useTavernConfirm();
     const [library, setLibrary] = React.useState(null);
     const [draft, setDraft] = React.useState(null);
     const [query, setQuery] = React.useState("");
@@ -71,11 +71,11 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
     async function back() {
         if (busy) return;
         if (dirty && (saved || draft.name.trim() || draft.description.trim()) &&
-            !await confirm("返回列表会丢弃这次修改。", { title: "放弃未保存的修改？", confirmText: "放弃修改" })) return;
+            !await askConfirm("返回列表会丢弃这次修改。", { title: "放弃未保存的修改？", confirmText: "放弃修改" })) return;
         edit(null);
     }
     async function remove() {
-        if (await confirm("删除后将解除全局默认和人物卡绑定。已有对局仍使用存档中的人设。",
+        if (await askConfirm("删除后将解除全局默认和人物卡绑定。已有对局仍使用存档中的人设。",
             { title: "删除「" + saved.name + "」？", confirmText: "删除", danger: true })) await change("delete", { id: saved.id });
     }
     const feedback = error ? h("div", { role: "alert" }, h(packUi.HintLine, { text: error, action: library ? undefined : "重新读取",
@@ -85,8 +85,8 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
             h(packUi.SubpageHead, { parent: "人设管理", title: saved?.name || "新建玩家设定", onBack: back }),
             feedback,
             h("form", { className: "dsh-tavern-player-persona-form", onSubmit: event => { event.preventDefault(); if (library && !busy && dirty && draft.name.trim()) void change("save", draft); } },
-                h("label", null, "名称", h("input", { className: "fork-textarea", value: draft.name, maxLength: 80, required: true, disabled: busy, autoFocus: !draft.id,
-                    onChange: event => setDraft({ ...draft, name: event.target.value }) })),
+                h(InlineField, { kind: "text", label: "名称", live: true, trim: false, value: draft.name, maxLength: 80, disabled: busy, autoEdit: !draft.id,
+                    onCommit: name => setDraft({ ...draft, name }) }),
                 h("label", null, "设定描述", h(TextArea, { value: draft.description, maxLength: 16000, rows: 4, disabled: busy,
                     placeholder: "例如：{{user}} 是一名旅行医师，曾在 {{char}} 的家乡行医。", onChange: description => setDraft({ ...draft, description }) })),
                 h("div", { className: "dsh-tavern-player-persona-actions" },
@@ -96,7 +96,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
                 h(packUi.SwitchRow, { icon: "globe", label: "设为全局默认", checked: library.defaultId === saved.id, disabled: busy,
                     help: "人物卡没有单独绑定时，对局会使用这套人设，并将人设名称填入玩家称呼。全局默认只能选一套。",
                     onChange: value => change("default", { id: value ? saved.id : "" }) })) : null,
-            saved ? h(PlayerPersonaBindings, { persona: saved, library, busy, change, confirm }) : null));
+            saved ? h(PlayerPersonaBindings, { persona: saved, library, busy, change, askConfirm }) : null));
     const items = library?.items || [];
     const needle = query.trim().toLocaleLowerCase();
     const shown = items.filter(item => item.name.toLocaleLowerCase().includes(needle));
