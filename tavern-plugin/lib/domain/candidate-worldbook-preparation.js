@@ -1,4 +1,5 @@
 import { copyJsonTree } from './copy-json-tree.js'
+import { mobileScaled } from './mobile-runtime.js'
 
 const versionFields = ['id', 'sessionId', 'mode', 'requestMode', '_storageRevision', 'settleStatus', 'regenInProgress',
   'cardDefinitionSnapshot.name', 'openingWorldbookSnapshot.version']
@@ -7,7 +8,7 @@ const versionFields = ['id', 'sessionId', 'mode', 'requestMode', '_storageRevisi
 // invalidates conservatively; an unobserved storage revision always misses.
 const commandOnly = source => /^candidate\.mailbox\.|^background\.candidate\.(begin|bind|commit)$/.test(source || '')
 export function createCandidateWorldbookPreparation({
-  readHeader, readCandidateChat, readCard, resourceVersion, projectPrefix, onError, capacity = 8, maxBytes = 16 * 1024 * 1024
+  readHeader, readCandidateChat, readCard, resourceVersion, projectPrefix, onError, capacity = mobileScaled(8, 2), maxBytes = mobileScaled(16, 8) * 1024 * 1024
 }) {
   async function version(sessionId) {
     const [chat, globals, settings] = await Promise.all([

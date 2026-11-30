@@ -1,9 +1,10 @@
 import { normalizeResourcePath, resourceKind } from './file-resources.js'
 import { scriptChunkLayout } from './script-chunks.js'
+import { mobileScaled } from './mobile-runtime.js'
 
 // Script contents are immutable inputs; per-game progress lives in scriptState.
 // Version checks use the durable store, including not-yet-promoted writes.
-export function createScriptReader({ resources, version, maxBytes = 16 * 1024 * 1024 }) {
+export function createScriptReader({ resources, version, maxBytes = mobileScaled(16, 8) * 1024 * 1024 }) {
   const cache = new Map(), pending = new Map()
   let bytes = 0
   return async function readScript(value) {

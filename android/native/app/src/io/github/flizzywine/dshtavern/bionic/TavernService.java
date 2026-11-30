@@ -1,5 +1,6 @@
 package io.github.flizzywine.dshtavern.bionic;
 
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -18,6 +19,7 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.system.Os;
+import android.system.OsConstants;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -977,6 +979,71 @@ public final class TavernService extends Service {
         return out;
     }
 
+    /** 按物理内存给 DSH 主进程分档：标称 12 GB 机型实际约 11.1–11.5 GiB，标称 8 GB 约 7.3–7.6 GiB。extra-env 的 DSH_TAVERN_MAX_OLD_SPACE_MB 优先。 */
+    static int chooseMaxOldSpaceMb(long totalMemBytes, String overrideValue) {
+        if (overrideValue != null) {
+            try {
+                int v = Integer.parseInt(overrideValue.trim());
+                if (v >= 256 && v <= 4096) return v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (totalMemBytes >= (11L << 30)) return 1536;
+        if (totalMemBytes >= (7L << 30)) return 1280;
+        return 1024;
+    }
+
+    private int maxOldSpaceMb() {
+        long total = 0;
+        try {
+            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+            getSystemService(ActivityManager.class).getMemoryInfo(info);
+            total = info.totalMem;
+        } catch (Exception ignored) {
+        }
+        return chooseMaxOldSpaceMb(total, extraEnv().get("DSH_TAVERN_MAX_OLD_SPACE_MB"));
+    }
+
+    /** 从 node 输出行提取致命错误的简短原因，用于启动页显示；不是致命错误时返回 null。 */
+    static String extractFatalHint(String line) {
+        if (line == null) return null;
+        if (line.contains("JavaScript heap out of memory") || line.contains("Reached heap limit")
+                || line.contains("Ineffective mark-compacts near heap limit")) return "内存不足（V8 堆达上限）";
+        int fatal = line.indexOf("FATAL ERROR:");
+        if (fatal >= 0) return truncateHint(line.substring(fatal + "FATAL ERROR:".length()).trim());
+        for (String marker : new String[]{"Scudo ERROR", "FORTIFY:", "Fatal error in", "Check failed:"}) {
+            int at = line.indexOf(marker);
+            if (at >= 0) return truncateHint(line.substring(at).trim());
+        }
+        return null;
+    }
+
+    private static String truncateHint(String text) {
+        return text.length() > 60 ? text.substring(0, 60) : text;
+    }
+
+    /** 清掉残留的酒馆服务端 libnode.so 进程（主进程与卡脚本/模板 worker）；不碰救援导出、源码更新等其他 node 进程。 */
+    private void killLingeringServerNodes() {
+        File[] procs = new File("/proc").listFiles();
+        if (procs == null) return;
+        int self = android.os.Process.myPid();
+        int killed = 0;
+        for (File proc : procs) {
+            if (!proc.getName().matches("\\d+")) continue;
+            int pid = Integer.parseInt(proc.getName());
+            if (pid == self) continue;
+            try {
+                String cmd = new String(Files.readAllBytes(new File(proc, "cmdline").toPath()), StandardCharsets.UTF_8).replace('\0', ' ');
+                if (!cmd.contains("libnode.so")) continue;
+                if (!(cmd.contains("@deepseek-ai/dsh/lib/bin.js") || cmd.contains("server-script-worker.js") || cmd.contains("server-template-worker.js"))) continue;
+                Os.kill(pid, OsConstants.SIGKILL);
+                killed++;
+            } catch (Exception ignored) {
+            }
+        }
+        if (killed > 0) log("已清理 " + killed + " 个残留的酒馆服务端进程");
+    }
+
     private void startServer() throws Exception {
         ensurePayload(false);
         File dsh = new File(root, "home/.dsh-tavern");
@@ -987,8 +1054,10 @@ public final class TavernService extends Service {
         trustedLanIps = Collections.emptyList();
 
         List<String> command = new ArrayList<>();
+        int heapMb = maxOldSpaceMb();
+        log("启动参数：V8 老生代上限 " + heapMb + " MB");
         command.add(node().getPath());
-        command.add("--max-old-space-size=1024");
+        command.add("--max-old-space-size=" + heapMb);
         command.add("--use-bundled-ca");
         command.add("--expose-internals");
         command.add("--require");
@@ -1040,6 +1109,7 @@ public final class TavernService extends Service {
     }
 
     private void pump(Process p, File logFile, long started) {
+        String fatalHint = null;
         try (OutputStream file = new FileOutputStream(logFile);
              BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -1047,6 +1117,9 @@ public final class TavernService extends Service {
                 file.write((line + "\n").getBytes(StandardCharsets.UTF_8));
                 file.flush();
                 log(line);
+                String hint = extractFatalHint(line);
+                // 只升级更明确的原因：堆内存不足优先于笼统的 FATAL ERROR。
+                if (hint != null && (fatalHint == null || hint.startsWith("内存不足"))) fatalHint = hint;
                 if (url == null && process == p) {
                     Matcher m = URL.matcher(line);
                     if (m.find()) {
@@ -1071,7 +1144,8 @@ public final class TavernService extends Service {
         stopLanProxy();
         trustedLanIps = Collections.emptyList();
         applyWakeLock();
-        lastExit = "退出码 " + code + (code > 128 ? "（信号 " + (code - 128) + "）" : "") + "，"
+        killLingeringServerNodes();
+        lastExit = (fatalHint != null ? fatalHint + "，" : "") + "退出码 " + code + (code > 128 ? "（信号 " + (code - 128) + "）" : "") + "，"
                 + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date());
         if (stopping || !wantRunning) return;
         // 意外退出：系统杀后台子进程（Android 12+ phantom process）、内存不足或程序崩溃。5 分钟内最多自动重启 3 次。
@@ -1182,6 +1256,7 @@ public final class TavernService extends Service {
         if (!p.waitFor(8, TimeUnit.SECONDS)) p.destroyForcibly().waitFor(3, TimeUnit.SECONDS);
         process = null;
         url = null;
+        killLingeringServerNodes();
         applyWakeLock();
     }
 

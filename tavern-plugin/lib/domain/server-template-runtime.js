@@ -5,16 +5,13 @@ import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { redactMvuLoadError } from './mvu-diagnostics.js'
+import { isMobileRuntime } from './mobile-runtime.js'
 
 const rpcMethods = new Set(['getFullPromptTemplateState', 'saveFullPromptTemplateState',
   'saveFullPromptTemplateSettings', 'saveFullPromptTemplateGlobals', 'countFullTemplateTokens',
   'getFullTemplateWorldbook', 'replaceFullTemplateWorldbook', 'executeTemplateHostCommand'])
 const require = createRequire(import.meta.url)
 const worker = fileURLToPath(new URL('./server-template-worker.js', import.meta.url))
-
-function isMobileRuntime() {
-  return process.platform === 'android' || Boolean(process.env.TERMUX_VERSION || process.env.ANDROID_ROOT || process.env.DSH_ANDROID_HOST)
-}
 
 /** Service-owned sessions. No browser leases, heartbeat, or replay of started work. */
 export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, idleMs = isMobileRuntime() ? 120000 : 600000, maxSessions = isMobileRuntime() ? 1 : 4, readOnly = false, maxOldSpaceMb, onDiagnostic }) {

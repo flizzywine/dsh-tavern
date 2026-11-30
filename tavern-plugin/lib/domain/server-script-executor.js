@@ -7,6 +7,7 @@ import { dirname } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { finished } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
+import { isMobileRuntime } from './mobile-runtime.js'
 
 const require = createRequire(import.meta.url)
 const worker = fileURLToPath(new URL('./server-script-worker.js', import.meta.url))
@@ -37,11 +38,11 @@ const ALLOWED_GET = /^\/api\/dsh-tavern\/(?:vendor\/|client-assets\/|remote-asse
 // after a minute, must find its runtime still warm. Thirty seconds reaped the
 // child in the middle of ordinary play, and every later card-script event then
 // paid a full cold boot before it could run.
-function isMobileRuntime() {
-  return process.platform === 'android' || Boolean(process.env.TERMUX_VERSION || process.env.ANDROID_ROOT || process.env.DSH_ANDROID_HOST)
-}
 
-export function createServerScriptExecutor({ handle, subscribeSignals, busy = () => false, lingerMs = isMobileRuntime() ? 2 * 60 * 1000 : 5 * 60 * 1000, reapIntervalMs = Math.max(1000, Math.floor(lingerMs / 3)), maxSessions = isMobileRuntime() ? 1 : 4, spawn = fork, logger = console, now = Date.now }) {
+export function createServerScriptExecutor({ handle, subscribeSignals, busy = () => false, lingerMs = isMobileRuntime() ? 2 * 60 * 1000 : 5 * 60 * 1000, reapIntervalMs = Math.max(1000, Math.floor(lingerMs / 3)), maxSessions = isMobileRuntime() ? 1 : 4, spawn = fork, logger = console, now = Date.now, maxOldSpaceMb }) {
+  const defaultHeapMb = isMobileRuntime() ? 384 : 1024
+  const heapMb = Number(maxOldSpaceMb ?? process.env.DSH_TAVERN_SCRIPT_HEAP_MB ?? defaultHeapMb)
+  if (!Number.isInteger(heapMb) || heapMb < 128 || heapMb > 4096) throw new RangeError('DSH_TAVERN_SCRIPT_HEAP_MB 必须是 128 到 4096 之间的整数（MB）')
   const records = new Map(), retryAfter = new Map()
   let failures = 0, disabled = false
   function failed(id) {
@@ -134,7 +135,7 @@ export function createServerScriptExecutor({ handle, subscribeSignals, busy = ()
     const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
     const child = spawn(worker, [], {
       env: { NODE_ENV: 'production', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: ['--experimental-vm-modules', '--no-warnings', permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--max-old-space-size=1024'],
+      execArgv: ['--experimental-vm-modules', '--no-warnings', permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--max-old-space-size=' + heapMb],
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced', windowsHide: true
     })
     const record = { sessionId: id, child, demandedAt: now(), stderr: '', stopSignals: () => {} }

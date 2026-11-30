@@ -2,6 +2,7 @@
 import {freezeJson} from './freeze-json.js'
 import {stageReadScope, markStageRead, stageReadOpsFields, stageRecordRounds} from './stage-read-projection.js'
 import {projectTavernHelperContext} from './tavern-helper-context.js'
+import {isMobileRuntime} from './mobile-runtime.js'
 
 const turnOf = row => Number(row.turn || (row.greeting ? 1 : 0))
 const asksLatest = options => !options.configOnly && !options.stateOnly && !options.sourceOnly && !options.rounds && !Number(options.turn)
@@ -11,7 +12,7 @@ const asksLatest = options => !options.configOnly && !options.stateOnly && !opti
 // paging stay warm (a 117-floor archive's turn view is ~19 MiB, so three rounds plus the small views fit).
 // A chain-only view naming earlier `rounds` is that view plus those floors, read by readFloors(chatId, indices,
 // {revision}) at the view's revision: the earlier floors it already read are shared, never read again.
-export function createStageChatCache({readHeader, readChat, readChanges, readView, readFloors, trace, maxEntries = 12, maxBytes = 96 * 1024 * 1024, projectHelper = projectTavernHelperContext}) {
+export function createStageChatCache({readHeader, readChat, readChanges, readView, readFloors, trace, maxEntries = isMobileRuntime() ? 4 : 12, maxBytes = (isMobileRuntime() ? 24 : 96) * 1024 * 1024, allowPinned = !isMobileRuntime(), projectHelper = projectTavernHelperContext}) {
   const phase = (name, operation) => trace ? trace.stage(name,operation) : operation()
   const cache = new Map(), pending = new Map()
   // The latest complete chat over the budget is kept as the one pinned entry: views are admitted against the budget
@@ -22,9 +23,9 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
   // The accounted size of each cached projection, so a view derived from it is accounted without measuring it again.
   const projected = new WeakMap()
   // Earlier rounds' beat ops (or their read in flight) by chat and record digest: a record never changes under its digest.
-  const beats = new Map(), maxBeats = 1024
+  const beats = new Map(), maxBeats = isMobileRuntime() ? 256 : 1024
   // Earlier floors read in full (or in flight) by chat, revision and index: views naming different rounds share them.
-  const floorRows = new Map(), maxFloorRows = 64
+  const floorRows = new Map(), maxFloorRows = isMobileRuntime() ? 16 : 64
   let bytes = 0
   const measure = value => JSON.stringify(value).length * 2
   const hit = key => {
@@ -47,6 +48,8 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
   const admit = (key, entry) => {
     if (cache.has(key)) forget(key, cache.get(key))
     if (entry.size > maxBytes) {
+      // 手机内存有限：超过预算的整局存档不再钉住，每次按需读取。
+      if (!allowPinned) return
       if (pinned) forget(pinned.key, pinned)
       entry.key = key; pinned = entry
       cache.set(key, entry)
@@ -200,7 +203,12 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
       const delta = size - (entry.helper?.size || 0)
       entry.helper = {context, sizes, size, revision:chat._storageRevision}
       entry.size += delta
-      if (entry !== pinned) {bytes += delta; evict(0, 0)}
+      if (entry !== pinned) {
+        bytes += delta
+        // 手机上带上 helper 投影后超过预算的条目直接移出缓存。
+        if (!allowPinned && entry.size > maxBytes) forget(chat.id, entry)
+        else evict(0, 0)
+      }
     }
     return {chat, helper:context}
   }

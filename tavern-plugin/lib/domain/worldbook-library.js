@@ -2,6 +2,7 @@ import { mergeWorldBooks } from './worldbook-merge.js'
 import { buildWorldBookPromptLayout } from './worldbook-prompt-layout.js'
 import { exportCharacterBook, exportSillyTavernWorldBook, inspectWorldBookDocument, prepareWorldBookImport, updateWorldBookDocument, worldBookDisplayName } from './worldbook-resource.js'
 import { freezeJsonProjection, createJsonProjectionCache } from './immutable-json-projection.js'
+import { isMobileRuntime } from './mobile-runtime.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -28,7 +29,7 @@ export function createWorldBookLibrary(options = {}) {
   const removeStandalone = options.removeStandalone
   // Catalog rows are pure functions of one file; the host may memoize them by file revision.
   const summaries = options.summaries || { standalone: (path, compute) => compute(path), card: (cardPath, compute) => compute(cardPath) }
-  const templateRecords = createJsonProjectionCache(), templateSnapshots = new WeakMap()
+  const templateRecords = createJsonProjectionCache(isMobileRuntime() ? { capacity: 4, maxBytes: 8 * 1024 * 1024 } : undefined), templateSnapshots = new WeakMap()
   const emptyTemplateSnapshot = freezeJsonProjection({ worldName: '', worldbooks: {} })
   if (!resources || !cards || typeof normalizePath !== 'function' || typeof removeStandalone !== 'function') {
     throw new Error('World Book Library 缺少资源、人物卡或路径 adapter')

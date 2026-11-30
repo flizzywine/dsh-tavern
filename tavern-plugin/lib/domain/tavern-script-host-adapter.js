@@ -8,6 +8,7 @@ import { commitChatFields, rebaseChatChanges, sameChatMessageIdentity, sameChatM
 import { applyOpeningVariables } from './opening-setup.js'
 import { createFullPromptTemplateSync } from './full-prompt-template-sync.js'
 import { createJsonValueProjectionCache } from './immutable-json-projection.js'
+import { mobileScaled } from './mobile-runtime.js'
 import { resourceSaveSummary, observeResourceSave } from './resource-save-summary.js'
 import { projectFullPromptTemplateState, applyFullPromptTemplateState, validateFullPromptTemplateSave, expandFullPromptTemplatePatch } from './full-prompt-template-state.js'
 import { mutateScriptPrompts } from './tavern-script-prompts.js'
@@ -141,7 +142,7 @@ function mergeWorldbookWrite(expected, current, desired) {
  */
 export function createTavernScriptHostAdapter(options = {}) {
   const syncTemplateState = createFullPromptTemplateSync()
-  const templateCharacters = createJsonValueProjectionCache({ capacity: 8, maxBytes: 64 * 1024 * 1024 })
+  const templateCharacters = createJsonValueProjectionCache({ capacity: mobileScaled(8, 2), maxBytes: mobileScaled(64, 16) * 1024 * 1024 })
   const mutationTails = new Map()
   const messageCreations = new Map()
   // A library book reaches the game's view of it a little after a write. Until the game's

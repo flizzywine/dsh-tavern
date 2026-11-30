@@ -7,6 +7,7 @@ import { exportConversationToFormat2, inspectConversationFormat, migrateConversa
 import { createSessionMessageIndex } from './session-message-index.js'
 import { copyLazyHistoryHeader } from './lazy-history-read.js'
 import { Worker } from 'node:worker_threads'
+import { mobileScaled } from './mobile-runtime.js'
 import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { createIndexedArrayApi } from './indexed-array.js'
 import { copyJsonTree, normalizeJsonCopy } from './copy-json-tree.js'
@@ -146,8 +147,8 @@ export function createChatJournalStore(options = {}) {
 
   // Approximate retained JS size, bounded independently of the number of games.
   const limit = (value, fallback) => Number.isSafeInteger(value) && value >= 0 ? value : fallback
-  const cacheMaxBytes = limit(options.cacheMaxBytes, 256 * 1024 * 1024)
-  const maxCachedChats = limit(options.maxCachedChats, 8)
+  const cacheMaxBytes = limit(options.cacheMaxBytes, mobileScaled(256, 48) * 1024 * 1024)
+  const maxCachedChats = limit(options.maxCachedChats, mobileScaled(8, 2))
   const readCache = new Map()
   const pendingReads = new Map()
   const sizes = new WeakMap()

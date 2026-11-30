@@ -8,6 +8,7 @@ import { applyTavernRegexText } from './tavern-regex-display.js'
 import { encodeOpeningIdentity, replaceOpeningIdentities } from './opening-identity.js'
 import { mvuStatusConfirmed } from './status-view-declaration.js'
 import { stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
+import { mobileScaled } from './mobile-runtime.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -136,7 +137,7 @@ function restoreMvuStatusDisplay(text, options) {
 }
 
 /** Bound retained projection data as well as entry count; oversized replies bypass caching. */
-export function createReplyHistoryProjector({ maxCacheBytes = 16 * 1024 * 1024, maxCacheEntries = 2048 } = {}) {
+export function createReplyHistoryProjector({ maxCacheBytes = mobileScaled(16, 8) * 1024 * 1024, maxCacheEntries = mobileScaled(2048, 512) } = {}) {
   const cache = new Map()
   let bytes = 0, hits = 0, misses = 0, copies = 0
   function digest(value) { return createHash('sha256').update(value).digest('hex') }

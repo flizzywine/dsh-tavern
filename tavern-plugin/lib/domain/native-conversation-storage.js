@@ -11,6 +11,7 @@ import {createConversationState} from './conversation-state.js'
 import {createIncrementalJsonState,createDecodedJsonCache} from './incremental-json-state.js'
 import {diffJson,applyJsonChangesShared} from './json-mutation.js'
 import {validMessageUid,legacyMessageUid,ensureMessageUid} from './message-uid.js'
+import {isMobileRuntime} from './mobile-runtime.js'
 
 const pointer=parts=>parts.length?'/'+parts.map(part=>String(part).replace(/~/g,'~0').replace(/\//g,'~1')).join('/'):''
 const failure=(code,message)=>Object.assign(new Error(message),{code})
@@ -52,7 +53,9 @@ export async function mapRead(values,read,newestFirst=false){
  * Full read/update remain explicit compatibility materializations. Migration
  * creates a verified head and retains pre-cutover revisions in legacy storage.
  */
-export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs}){
+export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs,decodedCacheBytes}){
+ const mobile=isMobileRuntime()
+ const summaryEntryMax=(mobile?4:8)*1024*1024,summaryCountMax=12,summaryBytesMax=(mobile?8:24)*1024*1024
  const pages=createConversationPageStore({root:path.join(dataRoot,'chats'),onIO,...(format!==undefined?{format}:{}),...(keepOpenMs!==undefined?{keepOpenMs}:{})})
  const domain=createConversationState({store:pages})
  const summaryCache=new Map(),summaryLoads=new Map()
@@ -91,8 +94,8 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    const value={messages,pending,bytes}
    // 手机在 12 个会话之间来回切：只留 4 份时刚切一圈就全部落空，每次都要重扫全历史
    // page。上限提到 12 份（与视图/故事窗口缓存同档），字节上限相应放宽。
-   if(bytes<=8*1024*1024){
-    while(summaryCache.size && (summaryCache.size>=12 || summaryBytes+bytes>24*1024*1024)){
+   if(bytes<=summaryEntryMax){
+    while(summaryCache.size && (summaryCache.size>=summaryCountMax || summaryBytes+bytes>summaryBytesMax)){
      const oldest=summaryCache.keys().next().value;summaryBytes-=summaryCache.get(oldest).bytes;summaryCache.delete(oldest)
     }
     summaryCache.set(key,value);summaryBytes+=bytes
@@ -106,7 +109,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  // Share one bounded decoded cache across conversations; sidebar/background
  // reads must not evict the active game's entire decoder. Public reads remain
  // detached and every request resolves the authoritative head from disk.
- const decodedCache=createDecodedJsonCache(128*1024*1024)
+ const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?32:128)*1024*1024)
  function tree(id,{shared=false}={}){
   // Tree operations never mutate stored nodes. Reuse the page store's bounded
   // immutable cache; public projections detach, while the journal's private
