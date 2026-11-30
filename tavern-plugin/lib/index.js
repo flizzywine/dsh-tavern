@@ -3671,7 +3671,8 @@ export async function apply(ctx) {
       const history = (Array.isArray(chat.messages) ? chat.messages : []).filter((_, index) => index !== targetAssistantIndex)
       const key = regenerationFrameKey({ chat, card, preset, worldBook, pluginSections, globals, settings, extensions, prompts,
         userText, target, turn, branchId: chat.timeline?.branchId, targetAssistantIndex })
-      if (key === null) return null
+      // Even without a reusable frame, pass the sections projected for the logical round.
+      // A fresh preview only sees the new native attempt number.
       const argumentsForPreview = {}
       if (preset !== undefined) argumentsForPreview.runtimePresetSnapshot = preset
       if (Array.isArray(pluginSections)) argumentsForPreview.pluginSections = pluginSections

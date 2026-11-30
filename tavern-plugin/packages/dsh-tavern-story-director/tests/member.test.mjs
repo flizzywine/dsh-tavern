@@ -150,7 +150,7 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   assert.equal(lookedUp.traceSessionId, first.traceSessionId)
   assert.equal(lookedUp.turns.at(-1).applied, false)
   assert.deepEqual(requests.at(-1), selected)
-  const recallMessages = JSON.stringify(native.requests.at(-1).messages)
+  const recallMessages = JSON.stringify(native.requests.at(-1).messages.filter(message => message.role === 'tool'))
   assert.equal(native.requests.at(-1).system.map(block => block.text).join('\n'), system)
   assert.equal(openingReads, 1)
   assert.match(recallMessages, /<history_recall>.*<round turn=\\"1\\">.*青铜钥匙.*<\/round>.*<\/history_recall>/)
@@ -196,7 +196,7 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   const members = new Map()
   const bindings = new Map()
   let state = { enabled: true, turns: [], model: { provider: 'scene-fixture', model: 'fixture-text' } }
-  let settled, guide, changeTimeline, turn = 1
+  let guide, changeTimeline, turn = 1
   let scene = '旅人读到密信。'
   const gameId = 'scene-parent'
   apply({
@@ -211,7 +211,8 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
       },
       handle(key, handler) { handlers.set(key, handler) },
       guideSource({ text }) { guide = text },
-      onTurnSettled(listener) { settled = listener },
+      turnSection() {},
+      onTurnSettled() { assert.fail('正文结算后导演应保持静默') },
       onTimelineChanged(listener) { changeTimeline = listener },
       async readGameData() { return structuredClone(state) },
       async saveGameData({ data }) { state = structuredClone(data) },
@@ -269,25 +270,25 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
 
   turn = 2
   scene = '旅人发现了旧地图。'
+  assert.equal(state.context.storyTurn, 1)
   nextGuide = '先追查信件来历，关系维持原有戒备。'
-  await settled({ gameId, turn })
+  await ask('catch-up', '读一下刚写的正文，按原来的方向更新 Guide。')
   const reviewTrace = state.traceSessionId
   assert.equal(reviewTrace, first.traceSessionId)
   const reviewMessages = native.requests.at(-1).messages
-  const autoInput = reviewMessages.findLast(message => message.content.some(block => block.text?.includes('</自动复盘指令>')))
+  const autoInput = reviewMessages.findLast(message => message.content.some(block => block.text?.includes('读一下刚写的正文')))
   assert.equal(autoInput?.role, 'user')
   const autoText = autoInput.content.map(block => block.text).join('\n')
   assert.match(autoText, /<本局资料>[\s\S]*旅人发现了旧地图[\s\S]*<\/本局资料>/)
-  assert.match(autoText, /<自动复盘指令>[\s\S]*玩家已确认的剧情方向和节奏[\s\S]*set_guide[\s\S]*<\/自动复盘指令>/)
-  assert.equal(state.reviews.at(-1).applied, true)
-  assert.match(state.reviews.at(-1).instruction, /自行完成复盘/)
+  assert.match(autoText, /玩家在侧栏说：[\s\S]*读一下刚写的正文/)
+  assert.equal(state.turns.at(-1).applied, true)
   assert.match(JSON.stringify(reviewMessages), /旅人读到密信/)
   assert.doesNotMatch(state.lastRequest.prompt, /旅人读到密信/)
   assert.match(await guide({ gameId }), /先追查信件来历/)
 
   scene = '改写后旅人先去客栈了。'
   await changeTimeline({ gameId, kind: 'edit', turn: 1, textVersion: 'edited-1' })
-  assert.equal(state.turns.length, 2)
+  assert.equal(state.turns.length, 3)
   assert.equal(await guide({ gameId }), '')
   const edited = await ask('edited', '这一版的情节如何推进？')
   assert.notEqual(edited.traceSessionId, reviewTrace)

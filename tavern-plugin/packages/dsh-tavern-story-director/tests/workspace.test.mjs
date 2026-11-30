@@ -67,6 +67,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
       if (name === director + '/reset') return state = { ...state, enabled: false, guideText: '', turns: [], reviews: [], traceSessionId: '', conversationId: 'new-conversation' }
       if (name === director + '/stop') return true
       if (name === director + '/set-enabled') return state = { ...state, enabled: args.enabled }
+      if (name === director + '/set-queue') return state = { ...state, injectionQueue: { items: [...args.items], used: args.used } }
       if (name === director + '/reapply-guide') {
         assert.equal(args.guideId, state.recoverableGuide.id)
         return state = { ...state, enabled: true, guideText: direction, guide: { direction }, recoverableGuide: null }
@@ -103,10 +104,20 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
       })
     }
     assert.deepEqual(Array.from(shortcuts.querySelectorAll('button'), button => button.textContent),
-      ['查看 Guide', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏'])
+      ['查看 Guide', '注入队列', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏'])
     const traceButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '查看轨迹')
     assert.equal(traceButton.disabled, true)
     assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
+    await click('注入队列')
+    const queueInput = host.querySelector('.tavern-director-queue textarea')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(queueInput, '找地图\n查码头')
+      queueInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    await click('保存队列')
+    assert.equal(calls.at(-1)[0], director + '/set-queue')
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['找地图', '查码头'])
+    assert.equal(host.querySelector('.tavern-director-queue'), null)
     const callsBeforeDrafting = calls.length
     await click('查看 Guide')
     assert.match(host.textContent, /当前没有 Guide/)
@@ -182,16 +193,13 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     const review = { id: 'review-four', turn: 4, instruction: '按已确认的剧情方向更新下一轮 Guide。', traceSessionId: 'review-trace' }
     const autoInput = () => host.querySelector('[data-role="user"][data-origin="auto-review"]')
     const callCount = calls.length
-    await act(async () => { watches.get('director-run')({ ...review, phase: 'review', text: '正在查看正文。' }) })
-    assert.match(autoInput().textContent, /正文自动发送 · 第 4 轮/)
-    assert.match(autoInput().querySelector('details').textContent, /本次输入.*按已确认的剧情方向/)
-    assert.match(autoInput().nextElementSibling.textContent, /侧边导演.*正在查看正文/)
     await act(async () => {
       state = { ...state, reviews: [{ ...review, applied: true, appliedGuide: direction, reply: '已更新下一轮 Guide。' }],
         lastRequest: { id: review.id, prompt: '<本局资料>钟楼响起了铃声。</本局资料>\n' + review.instruction } }
       watches.get('director')(state)
     })
     assert.equal(host.querySelectorAll('[data-origin="auto-review"]').length, 1)
+    assert.match(autoInput().textContent, /正文自动发送 · 第 4 轮/)
     assert.match(autoInput().querySelector('details').textContent, /钟楼响起了铃声/)
     assert.equal(autoInput().nextElementSibling.querySelector('header').textContent, '侧边导演')
     assert.match(autoInput().nextElementSibling.textContent, /已更新下一轮 Guide/)
