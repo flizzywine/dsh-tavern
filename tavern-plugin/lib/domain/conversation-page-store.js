@@ -741,11 +741,6 @@ export function createConversationPageStore({root,onIO=noopIO,linkFile=link,unli
  }
  async function readRecord(id,reference,{shared=false}={}){
   const dir=directory(id)
-  if(shared&&sqlite.getSessionBackend(dir)==='sqlite'){
-   const value=readSqliteBlockSync(dir,reference,'',0,id,false)
-   if(value.kind!=='record')throw Error('Invalid block type')
-   return value.value
-  }
   const remembered=cachedBlock(dir,reference)
   if(remembered){
    if(remembered.kind!=='record')throw Error('Invalid block type')
@@ -754,7 +749,7 @@ export function createConversationPageStore({root,onIO=noopIO,linkFile=link,unli
   if(sqlite.getSessionBackend(dir)==='sqlite'){
    const value=readSqliteBlockSync(dir,reference,'',0,id,true)
    if(value.kind!=='record')throw Error('Invalid block type')
-   return copy(value.value)
+   return shared?value.value:copy(value.value)
   }
   return sqlite.withSession(dir,async()=>{
    const value=(await reader(dir)(reference,'record')).value
