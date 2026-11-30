@@ -8,7 +8,9 @@
 // being the portraits pipeline's face ({identity, src, crop, avatar}) for a resolved figure, absent otherwise, and color
 // the figure's image colour (imageColor, else autoColor: the one every consumer reads), absent without a figure.
 // playSound(url): a sound effect of the card's own (an assetUrl), played as the stage's SE: its volume and mute.
-function createStageLeaseHud({React, Boundary, PackImage, playSound}) {
+// searchFigures(query) → [{figure, name, alias, pack, face}]: the library figures a lease can lend whose name or alias contains
+// the query (RPC searchStageFigures); FigureInput suggests them as the player types a name.
+function createStageLeaseHud({React, ReactDOM, Boundary, PackImage, playSound, searchFigures}) {
 let facesContext;
 // Created on first use: non-UI consumers load the bundle without React's component runtime.
 function faces() { return facesContext ||= React.createContext(null); }
@@ -40,7 +42,82 @@ function StageLeaseHud({lease, rows, device, read, displayed, standing}) {
     return h('div', {className: 'fork-gal-lease-hud', 'data-device': device, 'data-standing': standing ? '' : undefined},
         h(faces().Provider, {value: map},
             h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, '玩法面板出错了，舞台仍可继续')},
-                h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound}))));
+                h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound, FigureInput, FigureFace}))));
+}
+// A searched figure's face (searchFigures face {src, crop}), as Avatar draws one; without a face, the name's silhouette.
+function FigureFace({face, name, size}) {
+    const h = React.createElement, px = size || 32, style = {width: px + 'px', height: px + 'px'};
+    if (!face?.src) return h(Avatar, {name, size});
+    return h('span', {className: 'fork-gal-lease-avatar', style, 'aria-hidden': true},
+        h(PackImage, {identity: face.src, src: face.src, crop: face.crop, className: 'fork-gal-lease-avatar-img', alt: ''}));
+}
+// 人物联想: a name box that, as the player types, lists the library figures whose name or alias contains the text (face,
+// name, the alias that matched, pack). ↑↓ move, Enter or a click picks one: onPick({name, figure, face}) - the card binds
+// that figure to the name (scene.figures), no lookup by name. Typing (onChange(text)) is a plain name: one the library does
+// not have stays as typed. Esc closes the list. The list is drawn in the HUD layer, so the card's scrolling panel never clips it.
+// props: value, onChange, onPick, and the input's own className, placeholder, maxLength, aria-label, disabled.
+const FIGURE_SEARCH_DELAY = 120;
+function FigureInput({value, onChange, onPick, className, placeholder, maxLength, disabled, ...rest}) {
+    const h = React.createElement;
+    const field = React.useRef(null), listId = React.useId();
+    const [open, setOpen] = React.useState(false), [results, setResults] = React.useState([]), [active, setActive] = React.useState(0);
+    const [box, setBox] = React.useState(null);
+    const query = String(value || '').trim();
+    React.useEffect(() => {
+        if (!open || !query) { setResults([]); return; }
+        let live = true;
+        const timer = setTimeout(() => {
+            Promise.resolve(searchFigures(query)).then(found => { if (live) { setResults(found || []); setActive(0); } }, () => { if (live) setResults([]); });
+        }, FIGURE_SEARCH_DELAY);
+        return () => { live = false; clearTimeout(timer); };
+    }, [open, query]);
+    const shown = open && results.length > 0;
+    // where the list goes: under the box, in the HUD layer's own coordinates
+    React.useLayoutEffect(() => {
+        if (!shown || !field.current) { setBox(null); return; }
+        const layer = field.current.closest('.fork-gal-lease-hud');
+        if (!layer) { setBox(null); return; }
+        const place = () => {
+            const at = field.current.getBoundingClientRect(), base = layer.getBoundingClientRect();
+            const below = base.bottom - at.bottom, up = below < 220 && at.top - base.top > below;
+            setBox({layer, left: at.left - base.left, width: Math.max(at.width, 220), ...(up ? {bottom: base.bottom - at.top + 4} : {top: at.bottom - base.top + 4})});
+        };
+        place();
+        const scroller = field.current.closest('[class*="scroll"]') || window;
+        scroller.addEventListener('scroll', place, {passive: true});
+        window.addEventListener('resize', place);
+        return () => { scroller.removeEventListener('scroll', place); window.removeEventListener('resize', place); };
+    }, [shown, results]);
+    const pick = item => {
+        setOpen(false);
+        onPick?.({name: item.name, figure: item.figure, face: item.face});
+    };
+    const onKeyDown = event => {
+        if (!shown) { if (event.key === 'ArrowDown' && query) { setOpen(true); event.preventDefault(); event.stopPropagation(); } return; }
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            setActive(index => (index + step + results.length) % results.length);
+        } else if (event.key === 'Enter') pick(results[Math.min(active, results.length - 1)]);
+        else if (event.key === 'Escape') setOpen(false);
+        else return;
+        event.preventDefault(); event.stopPropagation();
+    };
+    const list = shown && box ? h('ul', {id: listId, role: 'listbox', className: 'fork-gal-figure-list', 'aria-label': '素材库里的人物',
+        style: {left: box.left + 'px', width: box.width + 'px', top: box.top != null ? box.top + 'px' : undefined, bottom: box.bottom != null ? box.bottom + 'px' : undefined},
+        onMouseDown: event => event.preventDefault()},
+        results.map((item, index) => h('li', {key: item.figure.packId + '/' + item.figure.figureId, id: listId + '-' + index, role: 'option',
+            'aria-selected': index === active, className: 'fork-gal-figure-option', onMouseEnter: () => setActive(index), onClick: () => pick(item)},
+            h(FigureFace, {face: item.face, name: item.name, size: 30}),
+            h('span', {className: 'fork-gal-figure-text'},
+                h('b', null, item.name, item.alias ? h('small', null, '（' + item.alias + '）') : null),
+                h('span', null, item.pack || ''))))) : null;
+    return h(React.Fragment, null,
+        h('input', {...rest, ref: field, type: 'text', className, placeholder, maxLength, disabled, value: value || '', autoComplete: 'off',
+            role: 'combobox', 'aria-expanded': shown, 'aria-controls': shown ? listId : undefined, 'aria-autocomplete': 'list',
+            'aria-activedescendant': shown ? listId + '-' + Math.min(active, results.length - 1) : undefined,
+            onChange: event => { setOpen(true); onChange?.(event.target.value); },
+            onFocus: () => setOpen(true), onBlur: () => setOpen(false), onKeyDown}),
+        list && ReactDOM?.createPortal ? ReactDOM.createPortal(list, box.layer) : null);
 }
 // The seats of a multi-player game (座位): one medallion per player - the avatar in a ring of the figure's image colour,
 // the seat number, the name - laid on an arc across the top (layout 'arc') or in rows (phones, layout 'rows'). The card
@@ -116,6 +193,6 @@ function StageLeaseInput({input}) {
                 onClick: () => void run(() => action.onSelect())}, action.label)),
             h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || '发送')));
 }
-return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor};
+return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor, FigureInput, FigureFace};
 }
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createStageLeaseHud};

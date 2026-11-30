@@ -324,8 +324,9 @@ const stageClientPlugin = (() => {
                         const leases=host.stageLeases,characters=options.sourceWidgets.characters;
                         const {leaseScene,leaseCursor}=createStageLeaseScene(options.sourceWidgets.figureResolution);
                         // a game's own sound effect plays as the stage's SE (its volume, mute and the one-shot cap: sfx.cjs)
-                        const hud=createStageLeaseHud({React:options.React,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,
-                            playSound:url=>sfx.play(url,undefined,undefined,undefined,1,{trace:{reason:'lease'}})});
+                        const hud=createStageLeaseHud({React:options.React,ReactDOM:options.ReactDOM,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,
+                            playSound:url=>sfx.play(url,undefined,undefined,undefined,1,{trace:{reason:'lease'}}),
+                            searchFigures:async query=>(await options.sourceWidgets.rpc('searchStageFigures',{query})).figures});
                         views.lease={subscribe:(sessionId,changed)=>leases.subscribe(sessionId,changed),get:sessionId=>leases.get(sessionId),
                             // emotions through the stage's one mood resolver (bubbleMood over the card's mood list); unknown: none
                             scene:(scene,{rows,config})=>leaseScene(scene,{rows,normalizeEmotion:raw=>characters.mood(raw,characters.moods(config))?.id}),

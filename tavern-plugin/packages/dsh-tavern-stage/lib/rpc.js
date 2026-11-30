@@ -1,7 +1,7 @@
 import { stageEntranceChoices } from './domain/stage-entrance.js'
 import { widgetSourceRounds } from './domain/widget-window-projection.js'
 import { transcriptOutfitSpans } from './domain/transcript-outfits.js'
-import {projectStageLease, resolveLeaseBackgrounds, leaseLibraryRows} from './domain/stage-lease-projection.js'
+import {projectStageLease, resolveLeaseBackgrounds, leaseLibraryRows, searchLeaseFigures} from './domain/stage-lease-projection.js'
 import {cardGreetings, messageOpeningId, resolveOpeningScene} from './domain/stage-opening-scene.js'
 import { NARRATOR_VOICE, GENERAL_VOICE, lentVoiceAlias } from '../../../lib/domain/asset-pack-speech.js'
 import figureResolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
@@ -9,6 +9,14 @@ import figureResolution from '../../dsh-presentation-protocol/src/figure-resolut
 // They run on the same authenticated dispatcher as every other area; core requests live in the other rpc/ files.
 // A source mod's mark (modService.sources, mod-source-views.js): the phone reads in full only the earlier rounds whose record
 // binds its view and marks one.
+// A lease scene's picked figures ({[name]: {packId, figureId}}), checked where they enter; anything else is no pick.
+function leaseFigures(value) {
+  if (value === undefined) return {}
+  const entries = value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : null
+  if (!entries || entries.length > 24 || entries.some(([name, ref]) => !name || name.length > 40 || !ref || typeof ref.packId !== 'string' || typeof ref.figureId !== 'string'))
+    throw new Error('Invalid stage lease figures')
+  return Object.fromEntries(entries.map(([name, ref]) => [name, {packId:ref.packId, figureId:ref.figureId}]))
+}
 export function createStageHandlers(deps) {
   const { ctx } = deps
   let resyncBubbles = Promise.resolve()
@@ -42,9 +50,15 @@ return widgetVariables.read({...args,origin:authority?.origin})
         }
       }
       const revision = assetRuntime.revision
-      const value = await projectStageLease({consumer, actors:args.actors, names:Array.isArray(args.names) ? args.names : [], libraryRows:leaseLibraryRowsNow, scene:args.scene, openingScene,
+      const value = await projectStageLease({consumer, actors:args.actors, names:Array.isArray(args.names) ? args.names : [], figures:leaseFigures(args.figures), libraryRows:leaseLibraryRowsNow, scene:args.scene, openingScene,
         live2d:await figureRuntimes.available('live2d'), spine:await figureRuntimes.available('spine')})
       return revision === assetRuntime.revision ? {status:'ready', value} : {status:'stale'}
+    },
+    // 人物联想 (a lease HUD's FigureInput): the library figures a lease can lend whose name or alias contains the query.
+    async searchStageFigures(args, method, serverTemplate, authority) {
+      if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+      if (typeof args.query !== 'string' || args.query.length > 40) throw new Error('搜索文字必须是 40 字以内的文字')
+      return {figures:searchLeaseFigures(await leaseLibraryRowsNow(), args.query)}
     },
     async resolveStageBorrowBackgrounds(args) {
       if (!Array.isArray(args.backgrounds) || args.backgrounds.length > 201) throw new Error('Invalid stage borrow backgrounds')

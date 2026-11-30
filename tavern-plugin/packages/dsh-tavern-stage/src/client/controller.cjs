@@ -171,7 +171,7 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
     let background = view.lease?.scene.background;
     for (let index = Math.min(view.page, sceneLines.length - 1); index >= 0; index -= 1) if (sceneLines[index].background !== undefined) { background = sceneLines[index].background; break; }
     // names: every name the lease shows; the ones the card's cast does not know come back lent from the library (lent).
-    const request = {sessionId, actors:present, names:view.scene?.hudNames || [], ...(background === undefined ? {} : {scene:background})};
+    const request = {sessionId, actors:present, names:view.scene?.hudNames || [], ...(view.scene?.figures ? {figures:view.scene.figures} : {}), ...(background === undefined ? {} : {scene:background})};
     const key = view.leasing && source ? JSON.stringify([view.key, source.authorityEpoch, assetRevision, request]) : '';
     const [loaded, setLoaded] = React.useState(null);
     React.useEffect(() => {

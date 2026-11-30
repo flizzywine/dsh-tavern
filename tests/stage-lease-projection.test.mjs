@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {projectStageLease, leaseLibraryRows, leaseLentFigures} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-lease-projection.js'
+import {projectStageLease, leaseLibraryRows, leaseLentFigures, searchLeaseFigures} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-lease-projection.js'
 import {standInKey} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-stand-in.js'
 import {resolution} from '../tavern-plugin/lib/domain/figure-catalogue.js'
 import {createAssetPackSpeech, lentVoiceAlias} from '../tavern-plugin/lib/domain/asset-pack-speech.js'
@@ -53,6 +53,29 @@ test('names the card does not know are lent from the library by the shared resol
   assert.equal(lent['比企谷八幡'], undefined)
   assert.equal(lent['星野'], undefined, 'the card\'s own figure is not lent')
   assert.equal(lent['同名'], undefined, 'a name the card\'s cast finds ambiguous stays unresolved')
+})
+
+test('a name the game picked a figure for is lent that figure, with no lookup by name; a pick the library lacks falls back to the name', () => {
+  const libraryRows = leaseLibraryRows(library)
+  const lent = Object.fromEntries(leaseLentFigures(rows, libraryRows, ['双生', '鹿目圆', '星野'], {
+    '双生': {packId:COPY, figureId:'copy-twin'}, '鹿目圆': {packId:LIB, figureId:'gone'}, '星野': {packId:LIB, figureId:'lib-mami'}}))
+  assert.deepEqual(lent['双生'], {packId:COPY, figureId:'copy-twin'}, 'an ambiguous name is the picked figure')
+  assert.deepEqual(lent['鹿目圆'], {packId:LIB, figureId:'lib-madoka'}, 'a pick no longer in the library: looked up by name')
+  assert.equal(lent['星野'], undefined, 'the card\'s own figure stays the card\'s')
+})
+
+test('the figure search finds names and aliases containing the text, best first, with the pack name; no automatic pack', () => {
+  const libraryRows = leaseLibraryRows(library)
+  const names = query => searchLeaseFigures(libraryRows, query).map(item => item.name + (item.alias ? '/' + item.alias : ''))
+  assert.deepEqual(names('鹿目'), ['鹿目圆'], 'a copy is its source')
+  assert.deepEqual(names('麻美'), ['巴麻美/麻美'], 'the whole alias before a name containing it')
+  assert.deepEqual(names('双生').length, 2, 'two figures of one name are both offered')
+  assert.deepEqual(names('八幡'), [], 'another card\'s automatic pack is never offered')
+  assert.deepEqual(names('  '), [])
+  const [mami] = searchLeaseFigures(libraryRows, '巴')
+  assert.deepEqual(mami.figure, {packId:LIB, figureId:'lib-mami'})
+  assert.equal(mami.pack, LIB)
+  assert.equal(mami.face, null, 'no outfit, no face')
 })
 
 test('a lent name stands in with its library figure and face, keyed by the name', async () => {

@@ -2,6 +2,7 @@ import {validateSceneSelection, validateShortId, assetEntryEnabled} from '../../
 import figureResolution from '../../../dsh-presentation-protocol/src/figure-resolution.cjs'
 import {packsFigureRows, figureVoiceKey, figureVoiceLanguage} from '../card-stage.js'
 import {standInKey} from './stage-stand-in.js'
+import packAvatar from '../../../../lib/domain/pack-avatar.cjs'
 
 const figureRefKey = ref => ref.packId + '/' + ref.figureId
 
@@ -27,28 +28,60 @@ export function leaseVoice(row, extension) {
 }
 
 // The names a lease shows that the card's own cast does not know (the shared resolver answers 'unknown'), each resolved over
-// the library rows by the same resolver: exact name or alias, one figure only. → [[name, ref]].
-export function leaseLentFigures(castRows, libraryRows, names) {
+// the library rows by the same resolver: exact name or alias, one figure only; a name the game picked a figure for
+// (figures: {[name]: {packId, figureId}}, the player's choice from searchLeaseFigures) is that figure, with no guess. → [[name, ref]].
+export function leaseLentFigures(castRows, libraryRows, names, figures = {}) {
   const lent = []
   for (const name of names) {
     if (figureResolution.resolveFigureName(castRows, {alias:name, name}).status !== 'unknown') continue
+    const picked = Object.hasOwn(figures, name) ? libraryRows.find(row => row.enabled !== false && figureRefKey(row.ref) === figureRefKey(figures[name])) : null
+    if (picked) { lent.push([name, picked.ref]); continue }
     const found = figureResolution.resolveFigureName(libraryRows, {alias:name, name})
     if (found.status === 'resolved') lent.push([name, found.ref])
   }
   return lent
 }
 
+const LEASE_SEARCH_LIMIT = 8
+const searchText = value => String(value ?? '').normalize('NFKC').toLowerCase().trim()
+// 人物联想: the library figures a lease can lend (leaseLibraryRows) whose name or an alias contains the query, best first
+// (the whole name, then its start, then anywhere; a name before an alias), at most limit. Each: {figure: its ref, name,
+// alias (the alias that matched, when not the name), pack (its pack's name), face: {src, crop} (its head shot as a library
+// thumbnail, crop in fractions of the image) or null}.
+export function searchLeaseFigures(rows, query, limit = LEASE_SEARCH_LIMIT) {
+  const needle = searchText(query)
+  if (!needle) return []
+  const found = []
+  for (const row of rows) {
+    if (row.enabled === false) continue
+    let best = null
+    for (const [index, label] of [row.name, ...(row.aliases || [])].entries()) {
+      const text = searchText(label)
+      const place = !text ? -1 : text === needle ? 0 : text.startsWith(needle) ? 1 : text.includes(needle) ? 2 : -1
+      const rank = place < 0 ? Infinity : place * 2 + (index ? 1 : 0)
+      if (rank < (best?.rank ?? Infinity)) best = {rank, label}
+    }
+    if (best) found.push({row, ...best})
+  }
+  found.sort((a, b) => a.rank - b.rank || (a.row.name < b.row.name ? -1 : a.row.name > b.row.name ? 1 : 0))
+  return found.slice(0, limit).map(({row, label}) => {
+    const avatar = packAvatar.selectFigureAvatar(row.figure, row.pack?.sprites)
+    return {figure:{packId:row.ref.packId, figureId:row.ref.figureId}, name:row.name, alias:label === row.name ? null : label, pack:row.packName,
+      face:avatar?.hash ? {src:'/api/dsh-asset-library/v2/thumbnail?v=2&size=512&packId=' + encodeURIComponent(row.ref.packId) + '&hash=' + encodeURIComponent(avatar.hash), crop:avatar.crop || null} : null}
+  })
+}
+
 // A borrowed stage is a read-only presentation, never a director record or a cast update.
 // names: every name the lease shows (seats, actors, speakers); a name the card's cast does not know is lent from the library
 // (libraryRows(): leaseLibraryRows of the installed packs), shown as a stand-in (stage-stand-in.js) keyed by the name: its
 // figure and face, and the voice its pack binds it to (leaseVoice, null when none). → {characters, avatars (a face for each name that has a figure), lent:[{name, alias, color, ref, voice}], scene}.
-export async function projectStageLease({consumer, actors = [], names = [], libraryRows = async () => [], scene, openingScene = null, live2d = true, spine = true}) {
+export async function projectStageLease({consumer, actors = [], names = [], figures = {}, libraryRows = async () => [], scene, openingScene = null, live2d = true, spine = true}) {
   const {presentation, allowedPackIds} = consumer
   const castRows = await presentation.figureRows()
   const wanted = [...new Set([...names, ...actors.map(actor => actor.name)].filter(name => typeof name === 'string' && name.trim()))].slice(0, LEASE_MAX_NAMES)
   const unknown = wanted.filter(name => figureResolution.resolveFigureName(castRows, {alias:name, name}).status === 'unknown')
   const library = unknown.length ? await libraryRows() : []
-  const lent = unknown.length ? leaseLentFigures(castRows, library, unknown) : []
+  const lent = unknown.length ? leaseLentFigures(castRows, library, unknown, figures) : []
   const roster = Object.fromEntries(lent.map(([name, ref]) => [standInKey(name), {figure:ref, standIn:name}]))
   const rows = lent.length ? await presentation.figureRows(roster) : castRows
   const lentAlias = new Map(lent.map(([name]) => [name, standInKey(name)]))

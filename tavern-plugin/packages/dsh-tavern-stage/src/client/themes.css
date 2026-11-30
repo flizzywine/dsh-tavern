@@ -8028,6 +8028,14 @@ div.fork-check-ledger-head:hover { background: none; }
 /* a name without a figure: a stand-in silhouette on the name's own colour (leaseNameColor) */
 .fork-gal-lease-avatar.is-placeholder { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--face-color) 72%, white), var(--face-color) 58%, color-mix(in srgb, var(--face-color) 62%, black)); }
 .fork-gal-lease-avatar-silhouette { width: 100%; height: 100%; fill: color-mix(in srgb, var(--face-color) 22%, black); }
+/* 人物联想 (lease-hud.cjs FigureInput): the library figures matching a name box, in the HUD layer under (or over) the box */
+.fork-gal-figure-list { position: absolute; z-index: 50; margin: 0; padding: 4px; list-style: none; box-sizing: border-box; max-height: min(320px, 50vh); overflow-y: auto; pointer-events: auto; border-radius: var(--gal-ui-radius, 6px); background: var(--gal-ui-surface); color: var(--gal-ui-ink); border: 1px solid var(--gal-ui-line); box-shadow: 0 8px 24px rgb(0 0 0 / .45); font-family: var(--gal-ui-font); font-size: 14px; line-height: 1.35; }
+.fork-gal-figure-option { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: calc(var(--gal-ui-radius, 6px) - 2px); cursor: pointer; }
+.fork-gal-figure-option[aria-selected="true"] { background: color-mix(in srgb, var(--gal-ui-accent) 22%, transparent); }
+.fork-gal-figure-text { display: flex; flex-direction: column; min-width: 0; }
+.fork-gal-figure-text b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fork-gal-figure-text b small { font-weight: 400; color: var(--gal-ui-muted); }
+.fork-gal-figure-text > span { font-size: 12px; color: var(--gal-ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Seats (lease-hud.cjs Seats): medallions on an arc across the top of the HUD (--seat-u 0..1 along it, --seat-lift the
    parabola's drop toward the ends), or two rows on a phone. Each ring is the figure's image colour (--seat-color); a card's
    ring art (frame.tint) is that shape filled with the colour, its grey shading multiplied in, frame.base drawn over it. */
