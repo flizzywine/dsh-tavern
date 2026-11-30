@@ -320,28 +320,88 @@ export function apply(ctx, { ready, data, gallery }) {
         ...(preReadRules.length ? { preReadRules } : {}) }
     },
   }
+  // lookup 素材的正文形如「**名字**」+ 一段反引号标签串。两者都不投影出去，只在查询时解析：
+  // 名字允许带行内说明，标签取名字之后的第一对反引号，段落顺序不影响。
+  const materialEntries = content => {
+    const items = []
+    for (const chunk of String(content || '').split(/^\s*\*\*/m).slice(1)) {
+      const close = chunk.indexOf('**')
+      if (close < 0) continue
+      const name = chunk.slice(0, close).replace(/\s+/g, ' ').trim()
+      const tick = /`([^`]+)`/.exec(chunk.slice(close + 2))
+      if (name && tick) items.push({ name, tags: tick[1].trim() })
+    }
+    return items
+  }
+  const materialThemes = async () => (await worldbook.load()).buckets.flatMap(bucket => bucket.entries
+    .filter(entry => entry.enabled && entry.mode === 'lookup')
+    .map(entry => ({ table: bucket.label, category: entry.title, items: materialEntries(entry.content) })))
   const lookup = {
-    name: 'find_prompt', description: '按关键词搜索卡片世界书的 lookup 条目。不传 query 返回分类，limit 默认 8、最多 20。规则从 image-prompt Skill 索引按需读取。',
-    parameters: schema({ query: { type: 'string' }, category: { type: 'string' }, table: { type: 'string' }, limit: { type: 'integer' } }), output: output(),
+    name: 'find_prompt',
+    description:
+      '查询卡片世界书的 lookup 素材：按关键词查候选、随机抽一条，或列出有哪些题材。' +
+      'mode 必填：search 按 text 查候选；random 从候选里不放回地抽；list 列出题材清单。' +
+      'text 是关键词，名字、标签串、题材名命中即可；空格或逗号分开多个词表示要同时命中。' +
+      'search 必须给 text；random 可以不给（不给就是从全部素材里抽）；list 时 text 只用来筛题材名。' +
+      'count 三个模式通用，1–20：search 默认 8，random 默认 1，list 不传就全列题材。' +
+      '返回 { mode, count, matched, truncated, items, note }：matched 是候选总数，items 只给前 count 条，' +
+      'truncated 为真时照 note 缩小范围。list 的 items 只有 table/category/count，另两种带 name/tags。' +
+      '抽到的素材把标签串整段嵌进提示词对应位置，不要改写、不要拆词；只抽需要的数量，不要为了凑数连续调用。' +
+      '素材表改完下一次调用立即生效。',
+    parameters: schema({
+      mode: { type: 'string', enum: ['search', 'random', 'list'], description: 'search 查候选 / random 抽素材 / list 列题材。必填。' },
+      text: { type: 'string', description: '关键词，中文英文均可；空格或逗号分开多个词表示同时命中。search 必填，random 可省略（省略时从全部素材里抽），list 只用来筛题材名。' },
+      count: { type: 'integer', minimum: 1, maximum: 20, description: '返回或抽取的条数，1–20。search 默认 8，random 默认 1，list 不传就全列题材。' },
+    }, ['mode']),
+    output: output(),
     async execute(args) {
       await assertOpen()
-      const book = await worldbook.load(), query = text(args.query, 200).trim().toLowerCase(), category = text(args.category, 200).toLowerCase(), table = text(args.table, 100).toLowerCase()
-      const rows = book.buckets.flatMap(bucket => bucket.entries.filter(entry => entry.enabled && entry.mode === 'lookup')
-        .map(entry => ({ table: bucket.label, tableId: bucket.id, category: entry.title, content: entry.content })))
-        .filter(row => !table || [row.table, row.tableId].some(value => value.toLowerCase().includes(table)))
-        .filter(row => !category || row.category.toLowerCase().includes(category))
-      if (!query) return { categories: rows.map(({ table, category }) => ({ table, category })) }
-      const hits = []
-      for (const row of rows) {
-        let name = ''
-        for (const line of row.content.split(/\r?\n/)) {
-          const heading = /^\*\*(.+?)\*\*$/.exec(line.trim()), tags = /^`(.+)`$/.exec(line.trim())
-          if (heading) name = heading[1]
-          if (tags && name && [name, tags[1], row.category].some(value => value.toLowerCase().includes(query))) hits.push({ table: row.table, category: row.category, name, tags: tags[1] })
-          if (tags) name = ''
-        }
+      const mode = text(args.mode, 20).trim()
+      if (!['search', 'random', 'list'].includes(mode)) throw fail('INVALID_ARGUMENT', 'mode 必须是 search / random / list 之一')
+      const rawText = typeof args.text === 'string' ? args.text : ''
+      const keyword = text(args.text, 200).trim()
+      const needles = keyword.toLowerCase().split(/[\s,，]+/).filter(Boolean)
+      const asked = args.count === undefined || args.count === null ? null : Number(args.count)
+      const count = asked === null ? (mode === 'search' ? 8 : mode === 'random' ? 1 : Infinity) : Math.max(1, Math.min(20, Math.trunc(asked) || 1))
+      const notes = []
+      if (asked !== null && Number.isFinite(asked) && Math.trunc(asked) !== count) notes.push(asked > 20 ? 'count 已按上限 20 生效。' : 'count 至少是 1，已按 1 生效。')
+      if (rawText.length > 200) notes.push('text 只取前 200 字。')
+      const themes = await materialThemes()
+      const total = themes.reduce((sum, row) => sum + row.items.length, 0)
+      if (!total) return { mode, count: count === Infinity ? 0 : count, matched: 0, items: [], note: '素材表还是空的：在控制台「素材表」里添条目后再查。' }
+      if (mode === 'list') {
+        const matched = needles.length ? themes.filter(row => needles.every(needle => row.category.toLowerCase().includes(needle))) : themes
+        const items = (count === Infinity ? matched : matched.slice(0, count)).map(row => ({ table: row.table, category: row.category, count: row.items.length }))
+        if (!items.length) notes.push('没有题材名含「' + keyword + '」。去掉 text 看全部题材。')
+        else if (items.length < matched.length) notes.push('还有 ' + (matched.length - items.length) + ' 个题材没列出，调大 count 可看全。')
+        return { mode, count: count === Infinity ? items.length : count, matched: matched.length, ...(items.length < matched.length ? { truncated: true } : {}), items, ...(notes.length ? { note: notes.join(' ') } : {}) }
       }
-      return { matched: hits.length, hits: hits.slice(0, Math.max(1, Math.min(20, Math.trunc(Number(args.limit) || 8)))) }
+      if (mode === 'search' && !needles.length) throw fail('INVALID_ARGUMENT', 'search 需要 text；要看有哪些素材用 mode:"list"')
+      const hits = []
+      for (const row of themes) for (const item of row.items) {
+        const name = item.name.toLowerCase(), tags = item.tags.toLowerCase(), category = row.category.toLowerCase()
+        if (!needles.every(needle => name.includes(needle) || tags.includes(needle) || category.includes(needle))) continue
+        // 名字命中排前面，其次标签命中，最后是只靠题材命中的条目。
+        const score = needles.every(needle => name.includes(needle)) ? 0 : needles.every(needle => tags.includes(needle)) ? 1 : 2
+        hits.push({ table: row.table, category: row.category, name: item.name, tags: item.tags, score })
+      }
+      hits.sort((a, b) => a.score - b.score)
+      if (!hits.length) return { mode, count, matched: 0, items: [], note: '没有含「' + keyword + '」的素材。换个词，或用 mode:"list" 看有哪些题材。' }
+      const strip = ({ score, ...rest }) => rest
+      if (mode === 'search') {
+        const items = hits.slice(0, count).map(strip)
+        if (items.length < hits.length) notes.push('还有 ' + (hits.length - items.length) + ' 条没列出，缩小 text 或调大 count。')
+        return { mode, count, matched: hits.length, ...(items.length < hits.length ? { truncated: true } : {}), items, ...(notes.length ? { note: notes.join(' ') } : {}) }
+      }
+      // 不放回地抽：部分洗牌，抽到的条数不超过候选总数。
+      const pool = hits.slice(), take = Math.min(count, pool.length)
+      for (let index = 0; index < take; index++) {
+        const swap = index + Math.floor(Math.random() * (pool.length - index))
+        ;[pool[index], pool[swap]] = [pool[swap], pool[index]]
+      }
+      if (take < count) notes.push('候选只有 ' + take + ' 条，已全部给出。')
+      notes.push('把标签串整段放进提示词的对应位置，按需调权重，不要改写标签。')
+      return { mode, count, matched: hits.length, items: pool.slice(0, take).map(strip), note: notes.join(' ') }
     },
   }
   const tools = [generate, submit, status, character, outfit, configuration, lookup]
