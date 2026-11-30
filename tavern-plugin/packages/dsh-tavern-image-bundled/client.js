@@ -4008,9 +4008,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-settings .dti-style-grid { --dti-masonry-min: 140px; }
 .dti-settings .dti-style-tile { position: relative; min-width: 0; background: var(--dti-surface-raised); box-shadow: 0 0 0 .5px var(--dti-border); }
 .dti-settings .dti-style-tile[data-active] { box-shadow: 0 0 0 1px var(--dti-accent); }
-.dti-settings button.dti-style-cover { display: block; position: relative; width: 100%; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); cursor: zoom-in; }
+.dti-settings button.dti-style-cover { display: block; position: relative; width: 100%; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); cursor: pointer; }
+.dti-settings button.dti-style-cover:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
 .dti-settings .dti-style-cover > img:not([hidden]) { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; }
-.dti-settings .dti-style-cover:not(:has(img:not([hidden]))) { cursor: pointer; }
 .dti-settings .dti-style-cover:has(img:not([hidden])) > .dti-style-placeholder { display: none; }
 .dti-settings .dti-style-placeholder { display: grid; place-items: center; aspect-ratio: 4 / 3; min-height: 62px; }
 .dti-settings .dti-style-placeholder svg { width: 24px; height: 24px; }
@@ -6784,11 +6784,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           return h('article', { key: presetId, 'data-preset-card': presetId, 'data-active': chosen || undefined, className: 'dti-style-tile' },
             h('button', {
               type: 'button', className: 'dti-gallery-preview dti-style-cover',
-              'aria-label': cover ? '查看 ' + name + ' 示例图' : '为 ' + name + ' 添加示例图',
-              onClick: event => cover ? previewPresetSamples(samples, name, 0, event.currentTarget) : editPreset(presetId, true),
+              'aria-label': '打开画风编辑 ' + name, 'aria-expanded': expanded,
+              onClick: () => editPreset(presetId),
             },
               h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
-              cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: cover.name || name,
+              cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: '',
                 loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
               samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
             h('div', { className: 'dti-style-caption' },
@@ -7383,7 +7383,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const [cardList, setCardList] = React.useState([])
       const [peopleSearch, setPeopleSearch] = React.useState('')
       const [peopleActiveId, setPeopleActiveId] = React.useState('')
-      const [peopleRevealedId, setPeopleRevealedId] = React.useState('')
       const peopleLaunch = React.useRef(null)
       const [wardrobeCharacter, setWardrobeCharacter] = React.useState('')
       const [peoplePicked, setPeoplePicked] = React.useState({})
@@ -8855,19 +8854,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               setPeopleActiveId(person.id)
               setDesignMode('')
             }
-            const revealed = peopleRevealedId === person.id
-            return h('article', { key: person.id, className: 'dti-roster-tile', 'data-revealed': revealed || undefined,
-              onBlur: event => { if (revealed && !event.currentTarget.contains(event.relatedTarget)) setPeopleRevealedId('') } },
+            return h('article', { key: person.id, className: 'dti-roster-tile' },
             h('button', { type: 'button', className: 'dti-roster-tile-preview',
-              'aria-label': '查看角色 ' + name,
-              onClick: event => {
-                const image = event.currentTarget.querySelector('img')
-                if (image?.naturalWidth && event.nativeEvent.pointerType === 'touch' && !revealed) {
-                  event.currentTarget.focus({ preventScroll: true })
-                  setPeopleRevealedId(person.id)
-                } else if (image?.naturalWidth) openRosterImage(person, image)
-                else edit(image)
-              }, disabled: designPanelBusy },
+              'aria-label': '打开角色编辑 ' + name,
+              onClick: event => edit(event.currentTarget.querySelector('img')), disabled: designPanelBusy },
               h('span', { className: 'dti-roster-image' },
                 portrait ? h('img', { key: portrait.url, src: portrait.url, alt: '', loading: 'lazy',
                   decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
@@ -9346,7 +9336,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 !activeCharacter ? h('small', null, characters.length + ' 位') : null),
               h('div', { className: 'dti-library-actions' },
                 activeCharacter ? h('button', { type: 'button', className: 'dti-secondary', disabled: designPanelBusy,
-                onClick: () => { peopleLaunch.current = null; setPeopleActiveId(''); setPeopleRevealedId(''); setDesignMode('') } }, '返回概览')
+                onClick: () => { peopleLaunch.current = null; setPeopleActiveId(''); setDesignMode('') } }, '返回概览')
                   : h('button', { type: 'button', className: 'dti-secondary', onClick: addCharacter }, '新增角色'),
                 !activeCharacter ? h('button', { type: 'button', className: 'dti-secondary dti-roster-batch', 'aria-expanded': peopleBatchOpen,
                   onClick: () => setPeopleBatchOpen(open => !open) }, peopleBatchOpen ? '收起批量编辑' : '批量编辑') : null,

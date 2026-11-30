@@ -127,7 +127,6 @@
       const [cardList, setCardList] = React.useState([])
       const [peopleSearch, setPeopleSearch] = React.useState('')
       const [peopleActiveId, setPeopleActiveId] = React.useState('')
-      const [peopleRevealedId, setPeopleRevealedId] = React.useState('')
       const peopleLaunch = React.useRef(null)
       const [wardrobeCharacter, setWardrobeCharacter] = React.useState('')
       const [peoplePicked, setPeoplePicked] = React.useState({})
@@ -1599,19 +1598,10 @@
               setPeopleActiveId(person.id)
               setDesignMode('')
             }
-            const revealed = peopleRevealedId === person.id
-            return h('article', { key: person.id, className: 'dti-roster-tile', 'data-revealed': revealed || undefined,
-              onBlur: event => { if (revealed && !event.currentTarget.contains(event.relatedTarget)) setPeopleRevealedId('') } },
+            return h('article', { key: person.id, className: 'dti-roster-tile' },
             h('button', { type: 'button', className: 'dti-roster-tile-preview',
-              'aria-label': '查看角色 ' + name,
-              onClick: event => {
-                const image = event.currentTarget.querySelector('img')
-                if (image?.naturalWidth && event.nativeEvent.pointerType === 'touch' && !revealed) {
-                  event.currentTarget.focus({ preventScroll: true })
-                  setPeopleRevealedId(person.id)
-                } else if (image?.naturalWidth) openRosterImage(person, image)
-                else edit(image)
-              }, disabled: designPanelBusy },
+              'aria-label': '打开角色编辑 ' + name,
+              onClick: event => edit(event.currentTarget.querySelector('img')), disabled: designPanelBusy },
               h('span', { className: 'dti-roster-image' },
                 portrait ? h('img', { key: portrait.url, src: portrait.url, alt: '', loading: 'lazy',
                   decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
@@ -2090,7 +2080,7 @@
                 !activeCharacter ? h('small', null, characters.length + ' 位') : null),
               h('div', { className: 'dti-library-actions' },
                 activeCharacter ? h('button', { type: 'button', className: 'dti-secondary', disabled: designPanelBusy,
-                onClick: () => { peopleLaunch.current = null; setPeopleActiveId(''); setPeopleRevealedId(''); setDesignMode('') } }, '返回概览')
+                onClick: () => { peopleLaunch.current = null; setPeopleActiveId(''); setDesignMode('') } }, '返回概览')
                   : h('button', { type: 'button', className: 'dti-secondary', onClick: addCharacter }, '新增角色'),
                 !activeCharacter ? h('button', { type: 'button', className: 'dti-secondary dti-roster-batch', 'aria-expanded': peopleBatchOpen,
                   onClick: () => setPeopleBatchOpen(open => !open) }, peopleBatchOpen ? '收起批量编辑' : '批量编辑') : null,

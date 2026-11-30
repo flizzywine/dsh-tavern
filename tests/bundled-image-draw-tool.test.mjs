@@ -349,7 +349,7 @@ test('主页指定的生图渠道同时用于正文和试用，模板仍参与�
   assert.match(urls.at(-1).prompt, /ink illustration/)
 })
 
-test('规划和 Agent 使用现有场景词条，原版规划保持原来的上下文', async t => {
+test('后台规划使用场景词条，前台不注册查询工具', async t => {
   const requests = [], tools = new Map()
   const disabled = { id: 'builtin-visual-2-3', title: '月光', group: '光线', enabled: false, content: 'unused', any: ['月光'] }
   const guidance = { id: 'custom-light', title: '雨夜灯光', group: '光线', content: 'amber lamp reflected in puddles',
@@ -365,11 +365,7 @@ test('规划和 Agent 使用现有场景词条，原版规划保持原来的上�
     } },
   })
   const runtime = await fixture.start()
-  const lookup = tools.get('find_image_scene_terms')
-  assert.ok(lookup, 'Agent 可读取已注册的只读查词工具')
-  const matched = await lookup.execute({ query: '雨夜的车站有月光', group: '光线' })
-  assert.ok(matched.entries.some(entry => entry.id === guidance.id))
-  assert.ok(!matched.entries.some(entry => entry.id === disabled.id))
+  assert.equal(tools.has('find_image_scene_terms'), false)
   const result = await runtime.request('prompt-plan', { text: '雨夜的车站。月光照在站台上。' })
   assert.equal(result.status, 200, JSON.stringify(result.body))
   assert.ok(result.body.sceneTerms.some(entry => entry.title === '车站'))

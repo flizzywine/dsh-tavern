@@ -60,7 +60,7 @@ test('workbench tools are scoped to card mode and do not install a global prompt
   globalThis.fetch = async () => { calls++; throw new Error('should stay local') }
   const config = await f.tools.get('read_image_config').execute({})
   assert.equal(f.scopes.filter(item => item.modes.join() === 'card').length, 7)
-  assert.deepEqual(f.scopes.filter(item => item.modes.join() !== 'card'), [{ name: 'find_image_scene_terms', modes: ['play', 'card'] }])
+  assert.deepEqual(f.scopes.filter(item => item.modes.join() !== 'card'), [])
   assert.ok(config.channels.some(item => item.id === 'atlas'))
   assert.doesNotMatch(JSON.stringify(config), /PRIVATE|TEST_SECRET/)
   assert.equal(calls, 0)
@@ -336,9 +336,9 @@ test('workbench saves share the live definitions store and reject stale versions
   const hostile = await f.runtime.request('/dsh-tavern-gen/api/gallery-clear', {}, 'POST', { origin: 'https://evil.invalid' })
   assert.equal(hostile.status, 403)
   assert.equal((await f.runtime.request('/dsh-tavern-gen/api/tools-enabled', { enabled: false })).body.enabled, false)
-  assert.deepEqual([...f.tools.keys()], ['find_image_scene_terms'])
+  assert.equal(f.tools.size, 0)
   assert.equal((await f.runtime.request('/dsh-tavern-gen/api/tools-enabled', { enabled: true })).body.enabled, true)
-  assert.equal(f.tools.size, 8)
+  assert.equal(f.tools.size, 7)
 })
 
 test('clearing migrated outfit fields survives a save and a restart', async t => {

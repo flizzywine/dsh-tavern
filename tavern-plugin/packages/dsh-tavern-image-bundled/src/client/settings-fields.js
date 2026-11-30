@@ -596,9 +596,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-settings .dti-style-grid { --dti-masonry-min: 140px; }
 .dti-settings .dti-style-tile { position: relative; min-width: 0; background: var(--dti-surface-raised); box-shadow: 0 0 0 .5px var(--dti-border); }
 .dti-settings .dti-style-tile[data-active] { box-shadow: 0 0 0 1px var(--dti-accent); }
-.dti-settings button.dti-style-cover { display: block; position: relative; width: 100%; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); cursor: zoom-in; }
+.dti-settings button.dti-style-cover { display: block; position: relative; width: 100%; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); cursor: pointer; }
+.dti-settings button.dti-style-cover:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
 .dti-settings .dti-style-cover > img:not([hidden]) { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; }
-.dti-settings .dti-style-cover:not(:has(img:not([hidden]))) { cursor: pointer; }
 .dti-settings .dti-style-cover:has(img:not([hidden])) > .dti-style-placeholder { display: none; }
 .dti-settings .dti-style-placeholder { display: grid; place-items: center; aspect-ratio: 4 / 3; min-height: 62px; }
 .dti-settings .dti-style-placeholder svg { width: 24px; height: 24px; }

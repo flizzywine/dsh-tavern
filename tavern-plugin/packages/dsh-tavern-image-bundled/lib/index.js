@@ -4,7 +4,7 @@ import { resolveTemplateScenario } from './prompt-scenarios.js'
 import { listTemplateModules, materializeTemplateModulesAsync, applyModuleWorkflowValues, applyModuleParameters } from './template-modules.js'
 import { applyWorkflowLora, loraBindingKey, loraOrderPairs, scanWorkflowLoras } from './comfy-lora.js'
 import { fillPromptInputs, bindPromptConfig, selectPromptMaterials } from './prompt-materials.js'
-import { PROMPT_ENTRY_LIMIT, normalizePromptEntries, matchPromptEntries, promptEntryGuidance, suggestPlannerSceneTerms, sceneTermTool } from './prompt-entries.js'
+import { PROMPT_ENTRY_LIMIT, normalizePromptEntries, matchPromptEntries, promptEntryGuidance, suggestPlannerSceneTerms } from './prompt-entries.js'
 import { activePromptBlocks, normalizePromptUsage } from './prompt-structure.js'
 import { registerImageRoutes } from './http/routes.js'
 import { resolveCharacterForms, hasPositiveChineseCue, sameCharacterForm } from './character-forms.js'
@@ -1351,22 +1351,6 @@ export function apply(ctx, config = {}) {
     ctx.inject(['attachments'], scoped => { deps.attachments = scoped.attachments })
     ctx.inject(['subagents'], scoped => { deps.subagents = scoped.subagents })
     ctx.inject(['sessions'], scoped => { deps.sessions = scoped.sessions })
-    ctx.inject(['tools', 'tavern'], scoped => {
-      if (typeof scoped.tavern.toolModes !== 'function' || typeof scoped.tools.register !== 'function') return
-      const tool = sceneTermTool(async () => (await ready()).currentConfig())
-      const install = () => {
-        const unScope = scoped.tavern.toolModes({ name: tool.name, modes: ['play', 'card'] })
-        try {
-          const unregister = scoped.tools.register(tool)
-          return () => { unregister?.(); unScope?.() }
-        } catch (error) {
-          unScope?.()
-          logger.warn?.('dsh-tavern-image: 场景词条查询注册失败 ' + error.message)
-        }
-      }
-      if (scoped.effect) scoped.effect(install, 'dsh-tavern-image: scene term lookup')
-      else install()
-    })
     // Tavern 官方插件接口（宿主侧）：轮次事件、读正文与设定、挂媒体、提示词段落。
     // 装桥放在这里 —— 服务一到就装。不能放进 createRuntime：runtime 是懒建且只建一次的，
     // 服务没就绪时创建过那一次，之后桥就永远装不上了（2026-10-07 就是这么坏的）。
