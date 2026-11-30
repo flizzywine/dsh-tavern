@@ -7,22 +7,26 @@ const direction = '让调查触及同伴之间的信任。'
 const selection = { provider: 'configured', model: 'director-model' }
 const writeGuide = (request, text = direction) => request.tools[0].execute({ text })
 
-function fixture() {
+function fixture({ model = selection } = {}) {
   const records = new Map(), handlers = new Map(), requests = []
-  let settled, guide, generate = () => '可以从信件来源切入。', latest = 1
+  let settled, guide, live, generate = () => '可以从信件来源切入。', latest = 1
   const tavern = {
     capabilities: { guideSource: 1 },
     handle(key, handler) { handlers.set(key, handler) },
     guideSource({ text }) { guide = text },
     onTurnSettled(listener) { settled = listener },
-    async readGameData({ gameId }) { return structuredClone(records.get(gameId)) },
+    async readGameData({ gameId }) {
+      return structuredClone(records.get(gameId) ?? (gameId === 'game' && model
+        ? { model, enabled: true, guideText: '', anchor: null, turns: [] } : null))
+    },
     async saveGameData({ gameId, data }) { records.set(gameId, structuredClone(data)) },
     async getTurnState() { return { turn: latest, textVersion: version(latest) } },
+    async getTurn({ turn }) { return turn <= latest ? { turn, textVersion: version(turn) } : null },
     async getHistory({ from, to }) {
       assert.ok(to - from <= 4)
       return [{ turn: to, input: '打开信', text: '旅人揭开信封。' }]
     },
-    async publishState() {},
+    async publishState({ name, data }) { if (name === 'director-run') live = data },
     async taskModels() { return { catalog: [{ provider: selection.provider, models: [{ id: selection.model }] }], background: null } },
     async runTask(request) {
       requests.push(request)
@@ -33,29 +37,30 @@ function fixture() {
   apply({ tavern, effect() {} })
   const call = (handler, args = {}) => handlers.get(name + '/' + handler)({ gameId: 'game', ...args })
   return {
-    call, requests,
+    call, requests, live: () => live,
     ask: (requestId, question) => call('send', { requestId, question }),
     restore(state) { records.set('game', structuredClone(state)) },
     model(handler) { generate = handler },
-    guide: (gameId = 'game') => guide({ gameId }),
+    guide: (gameId = 'game', options) => guide({ gameId, ...options }),
     move(turn) { latest = turn },
     settle(turn) { latest = turn; return settled({ gameId: 'game', turn, textVersion: version(turn) }) }
   }
 }
 
-test('导演按本局选择模型，普通对话和复盘使用同一设置', async () => {
-  const f = fixture()
+test('导演必须选择独立模型，普通对话和复盘使用同一设置', async () => {
+  const f = fixture({ model: null })
   assert.equal((await f.call('models')).catalog[0].models[0].id, selection.model)
+  await assert.rejects(f.ask('before-model', '从哪儿聊起？'), /请选择|请先/)
+  await f.settle(2)
+  assert.equal(f.requests.length, 0)
   await assert.rejects(f.call('set-model', { selection: { provider: 'other', model: 'missing' } }), /已不可用/)
   await f.call('set-model', { selection })
   f.model(request => { writeGuide(request); return '好。' })
   await f.ask('first', '应用悬疑走向')
-  await f.settle(2)
+  await f.settle(3)
   assert.deepEqual(f.requests.map(request => request.selection), [selection, selection])
   assert.equal((await f.call('state', { gameId: 'another' })).model, undefined)
-  await f.call('set-model', { selection: null })
-  await f.ask('second', '想留个小线索')
-  assert.equal(f.requests.at(-1).selection, undefined)
+  assert.throws(() => f.call('set-model', { selection: null }), /独立模型/)
 })
 
 test('长线、短期和阻尼可以自然讨论，只有调用工具才注入纯文本 Guide', async () => {
@@ -99,8 +104,9 @@ test('每轮复盘沿用或更新 Guide，工具可以清除引导', async () =>
   f.model(request => { writeGuide(request, ''); return '' })
   assert.equal((await f.ask('clear', '清除 Guide。')).turns.at(-1).reply, '已清除 Guide。')
   assert.equal(await f.guide(), '')
+  f.model(() => '')
   await f.settle(4)
-  assert.equal(f.requests.length, 4)
+  assert.equal(f.requests.length, 5)
 })
 
 test('非法工具参数、回复内容和版本变化都不会写入 Guide', async () => {
@@ -185,7 +191,7 @@ test('剧情连续推进时，过期更新失效，最新一轮会补做复盘',
 
 test('旧计划迁入导演对话，回退时不把旧进度和 Guide 当成现状', async () => {
   const f = fixture()
-  f.restore({ enabled: true, anchor: { turn: 2, textVersion: version(2) }, turns: [],
+  f.restore({ enabled: true, model: selection, anchor: { turn: 2, textVersion: version(2) }, turns: [],
     plan: { intent: '调查失踪案', framework: '最后揭晓失踪者出走的原因', progress: '已找到未保存的证据', direction } })
   assert.equal(await f.guide(), '')
   const before = await f.call('state')
@@ -200,4 +206,54 @@ test('旧计划迁入导演对话，回退时不把旧进度和 Guide 当成现�
   const after = await f.ask('rewound', '回退后重新聊聊。')
   assert.equal(after.plan, undefined)
   assert.equal(await f.guide(), '')
+})
+
+test('下一轮正文等本轮复盘写入，手动对话排在正在执行的复盘后面', async () => {
+  const f = fixture()
+  const started = Promise.withResolvers(), finish = Promise.withResolvers()
+  f.model(async request => {
+    if (!request.prompt.includes('复盘当前 Guide')) return '下一条手动对话。'
+    started.resolve()
+    await finish.promise
+    writeGuide(request, '下一轮先听清钟声。')
+    return ''
+  })
+  const review = f.settle(2)
+  await started.promise
+  const beforeBody = f.guide('game', { beforeBody: true })
+  const chat = f.ask('queued', '刚才看到什么了？')
+  assert.equal(f.requests.length, 1)
+  finish.resolve()
+  assert.match(await beforeBody, /下一轮先听清钟声/)
+  await review
+  assert.equal((await chat).turns.at(-1).reply, '下一条手动对话。')
+  assert.equal(f.requests.length, 2)
+})
+
+test('跳过复盘会释放下一轮，采用仍属于这条剧情线的上一份 Guide', async () => {
+  const f = fixture()
+  f.model(request => { writeGuide(request); return '好。' })
+  await f.ask('first', '采用这个走向。')
+  const started = Promise.withResolvers(), finish = Promise.withResolvers()
+  f.model(async request => {
+    writeGuide(request, '这次复盘应当作废。')
+    started.resolve(request.signal)
+    await finish.promise
+    return ''
+  })
+  const review = f.settle(2)
+  const signal = await started.promise
+  const preparation = f.guide('game', { beforeBody: true })
+  assert.match(await f.guide('game', { beforeBody: true, waitForGuide: false }), /同伴之间的信任/)
+  for (let tries = 0; !f.live(); tries++) {
+    assert.ok(tries < 30)
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.equal(f.call('stop', { runId: '别的请求' }), false)
+  assert.equal(f.call('stop', { runId: f.live().id }), true)
+  assert.equal(signal.aborted, true)
+  finish.resolve()
+  await review
+  assert.match(await preparation, /让调查触及同伴之间的信任/)
+  assert.equal((await f.call('state')).guideText, direction)
 })

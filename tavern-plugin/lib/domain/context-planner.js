@@ -59,7 +59,7 @@ export function createContextPlanner(options = {}) {
     const worldBookSection = projectedWorldBook === '' ? null : { kind: 'world-book', required: false, text: promptSection(input.stableFirst ? 'lorebook_constant' : 'lorebook_activated', projectedWorldBook), ...(entries ? { entries } : {}) }
     const guides = input.includeGuides === false ? [] : [
       ...(Array.isArray(input.chat.guides) ? input.chat.guides : []),
-      ...(await options.guideSections?.(input.chat.sessionId) || [])
+      ...(await options.guideSections?.(input.chat.sessionId, input.guideRequest) || [])
     ]
     const projectedGuides = guides.map(item => str(item?.text).trim()).filter(Boolean).map(projectText).filter(Boolean)
     const guideSection = projectedGuides.length === 0 ? null : { kind: 'guide', required: true, text: promptSection('user_guide', PROMPT_PROSE.p002 + projectedGuides.map(function (text, index) { return (index + 1) + '. ' + text }).join('\n')) }
@@ -144,6 +144,7 @@ export function createContextPlanner(options = {}) {
         worldBookContext: input.worldBookContext,
         worldBookEntries: input.worldBookEntries,
         worldBookTitleHints: input.worldBookTitleHints,
+        guideRequest: input.guideRequest,
         includeName: false,
         includeDetails: true,
         includeDescription: false,

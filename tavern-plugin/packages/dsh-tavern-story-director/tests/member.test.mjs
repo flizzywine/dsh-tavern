@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { createBackgroundNativeRuntime } from '../../../../tests/fixtures/background-native-runtime.mjs'
 import { pluginMemberId } from '../../../lib/domain/background-members.js'
@@ -30,9 +31,21 @@ test('侧边导演在同一子代理发出的请求采用所选供应商和模�
   })
   let runtime
   const requests = []
+  const finishStream = Promise.withResolvers()
   native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
     setupHost(ctx) { runtime = ctx },
-    beforeModelRequest({ provider, model }) { requests.push({ provider, model }) }
+    beforeModelRequest({ provider, model }) { requests.push({ provider, model }) },
+    async *modelResponse(_input, count) {
+      yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+      yield { type: 'reasoning-delta', index: 0, text: '分析前情。' }
+      yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: '分析前情。' } }
+      yield { type: 'block-start', index: 1, blockType: 'text' }
+      yield { type: 'text-delta', index: 1, text: '分段' }
+      if (count === 1) await finishStream.promise
+      yield { type: 'text-delta', index: 1, text: '到达。' }
+      yield { type: 'block-end', index: 1, block: { type: 'text', text: '分段到达。' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
   })
   const { createPluginHost } = await import('../../../../tests/fixtures/plugin-host.mjs')
   const { createProfileDataStore } = await import('../../../lib/profile-data-store.js')
@@ -69,18 +82,37 @@ test('侧边导演在同一子代理发出的请求采用所选供应商和模�
   apply({ tavern, effect })
   const call = async (endpoint, args) => (await app.rpc('callPluginHandler', { name: name + '/' + endpoint, args: { gameId, ...args } })).result
   const ask = requestId => call('send', { requestId, question: '从当前剧情继续聊。' })
-  const first = await ask('default')
+  await assert.rejects(ask('no-model'), /请先为侧边导演选择模型/)
+  assert.equal(requests.length, 0)
+  await call('set-model', { selection: background })
+  const pending = ask('first')
+  let live
+  try {
+    for (let tries = 0; tries < 50; tries++) {
+      live = (await app.rpc('pluginState', { sessionId: gameId, plugin: name, name: 'director-run' })).data
+      if (live?.text === '分段') break
+      await delay(30)
+    }
+    assert.equal(live?.text, '分段')
+    assert.equal(live.reasoning, '分析前情。')
+    assert.ok(live.traceSessionId)
+    assert.deepEqual(live.model, background)
+  } finally {
+    finishStream.resolve()
+  }
+  const first = await pending
+  assert.equal(first.turns.at(-1).reply, '分段到达。')
+  assert.equal(first.turns.at(-1).reasoning, '分析前情。')
   assert.ok(first.traceSessionId)
+  assert.equal(first.traceSessionId, live.traceSessionId)
   assert.deepEqual(requests.at(-1), background)
   await call('set-model', { selection: selected })
   assert.equal((await ask('override')).traceSessionId, first.traceSessionId)
   assert.deepEqual(requests.at(-1), selected)
-  await call('set-model', { selection: null })
-  assert.equal((await ask('default-again')).traceSessionId, first.traceSessionId)
-  assert.deepEqual(requests.at(-1), background)
+  await assert.rejects(call('set-model', { selection: null }), /独立模型/)
 })
 
-test('导演在同一版正文复用原生子代理，正文变化或重开时从干净会话开始', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+test('导演跨轮复用原生子代理，模型请求使用当前正文，改写和重开切换会话', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   let nextGuide = '接着调查失踪案。\n让同伴根据证据逐步放下戒备。'
   let reply = '可以从信件来源切入。'
   let registerMember
@@ -103,7 +135,8 @@ test('导演在同一版正文复用原生子代理，正文变化或重开时�
   t.after(() => native.dispose())
   const handlers = new Map()
   const members = new Map()
-  let state, settled, guide, changeTimeline, turn = 1
+  let state = { enabled: true, turns: [], model: { provider: 'scene-fixture', model: 'fixture-text' } }
+  let settled, guide, changeTimeline, turn = 1
   let scene = '旅人读到密信。'
   const gameId = 'scene-parent'
   apply({
@@ -131,11 +164,12 @@ test('导演在同一版正文复用原生子代理，正文变化或重开时�
         assert.equal(member.system, undefined)
         assert.equal(member.title, '侧边导演')
         assert.match(input.system, /你是互动小说的侧边导演/)
+        assert.equal(input.history, 'current-task')
         const [{ execute, ...tool }] = input.tools
         return native.runBackground({
           sessionId: input.gameId, task: 'plugin', pluginName: name,
           member: pluginMemberId(name, input.member), persistent: true, ownPrefix: true,
-          selection: { provider: 'scene-fixture', model: 'fixture-text' },
+          selection: input.selection, rewindTo: -1, rewindFormatVersion: 4, onProgress: input.onProgress,
           system: input.system, taskText: input.prompt, messages: [], tools: [tool],
           onToolCall: async ({ name, arguments: args }) => {
             assert.equal(name, 'set_guide')
@@ -168,7 +202,7 @@ test('导演在同一版正文复用原生子代理，正文变化或重开时�
   nextGuide = '先追查信件来历，关系维持原有戒备。'
   await settled({ gameId, turn })
   const reviewTrace = state.traceSessionId
-  assert.notEqual(reviewTrace, first.traceSessionId)
+  assert.equal(reviewTrace, first.traceSessionId)
   const reviewMessages = JSON.stringify(native.requests.at(-1).messages)
   assert.match(reviewMessages, /按最新正文复盘当前 Guide/)
   assert.match(reviewMessages, /旅人发现了旧地图/)

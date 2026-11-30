@@ -19,7 +19,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { createElement: h, act } = React
-  let definition, panel, composerTool, chat
+  let definition, panel, composerTool
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   let confirmReset = false
   vm.runInNewContext(source, {
@@ -29,39 +29,35 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
   const calls = []
   const director = 'dsh-tavern-story-director'
   const direction = '让钟楼的异动引起两人的留意。\n按现有关系推进。'
+  const model = { provider: 'fixture', model: 'director' }
+  const watches = new Map()
   let pendingSend
   let state = { enabled: false, turns: [{ id: 'prior-director-notes', reply: '此前商定的剧情方向' }] }
   const ui = {
     registerPanel(value) { panel = value },
     registerComposerTool(value) { composerTool = value },
-    watchState() { return () => {} },
+    watchState(_game, key, listener) { watches.set(key, listener); return () => watches.delete(key) },
     async openPanel(...args) { calls.push(['openPanel', ...args]); return true },
     async callHost(name, args) {
       calls.push([name, args])
       if (name === director + '/state') return state
-      if (name === director + '/models') return { catalog: [] }
+      if (name === director + '/models') return { catalog: [{ provider: model.provider, models: [{ id: model.model }] }] }
+      if (name === director + '/set-model') return state = { ...state, model: args.selection, enabled: true }
       if (name === director + '/send') {
         pendingSend = Promise.withResolvers()
         await pendingSend.promise
         state = { ...state, enabled: true, guideText: direction, guide: { direction }, traceSessionId: 'director-trace',
-          turns: [...state.turns, { id: args.requestId, question: args.question, reply: '先从钟楼的异动展开。', applied: true }] }
+          turns: [...state.turns, { id: args.requestId, question: args.question, reply: '先从钟楼的异动展开。', applied: true,
+            traceSessionId: 'director-trace' }] }
         return state
       }
-      if (name === director + '/reset') return state = { enabled: false, turns: [], conversationId: 'new-conversation' }
+      if (name === director + '/reset') return state = { ...state, enabled: false, guideText: '', turns: [], conversationId: 'new-conversation' }
+      if (name === director + '/stop') return true
       if (name === director + '/set-enabled') return { ...state, enabled: args.enabled }
       assert.fail('意外的宿主调用 ' + name)
     }
   }
-  const sidebar = {
-    renderSideChat(options) {
-      chat = options
-      return h('div', { 'data-side-chat': true },
-        options.messages.map(message => h('p', { key: message.id }, message.text)), options.feedback,
-        h('textarea', { 'aria-label': options.inputLabel, value: options.value, readOnly: true }),
-        h('button', { onClick: options.onSend, disabled: options.busy || !options.value.trim() }, '发送'), options.tools)
-    }
-  }
-  module.apply({ tavernUi: ui, betterSidebar: sidebar, effect: create => t.after(create()),
+  module.apply({ tavernUi: ui, effect: create => t.after(create()),
     get: name => name === 'uiWorkspace' ? { openSession(target) { calls.push(['openSession', { ...target }]) } } : undefined })
   const host = document.getElementById('root')
   const root = createRoot(host)
@@ -77,12 +73,17 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     assert.equal(panel.title, '侧边导演')
     await click('打开侧边导演')
     assert.deepEqual(calls.at(-1), ['openPanel', 'director', 'game'])
-    assert.equal(chat.messages.length, 1)
-    assert.equal(chat.messages[0].role, 'assistant')
-    assert.equal(chat.messages[0].text, '###### 侧边导演\n\n此前商定的剧情方向')
+    assert.equal(host.querySelectorAll('.tavern-director-message').length, 1)
+    assert.match(host.querySelector('[data-role="assistant"]').textContent, /侧边导演.*此前商定的剧情方向/)
     assert.doesNotMatch(host.textContent, /剧情计划|裁定设置/)
     const shortcuts = host.querySelector('[aria-label="导演对话快捷操作"]')
     const input = host.querySelector('textarea')
+    async function edit(value) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(input, value)
+        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+      })
+    }
     assert.deepEqual(Array.from(shortcuts.querySelectorAll('button'), button => button.textContent),
       ['查看 Guide', '重开对话', '讨论后续剧情', '调控剧情节奏'])
     assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
@@ -94,24 +95,37 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     assert.match(input.value, /可选走向.*冲突.*伏笔/)
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*铺垫、阻力和角色反应空间/)
-    await act(async () => { chat.onChange('让失踪案从钟楼开始。人物关系慢一点。') })
+    await edit('让失踪案从钟楼开始。人物关系慢一点。')
     await click('讨论后续剧情')
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
     assert.equal(calls.length, callsBeforeDrafting)
     const submitted = input.value + '这次先讨论两人的关系。'
-    await act(async () => { chat.onChange(submitted) })
+    await edit(submitted)
+    assert.ok(host.querySelector('button[aria-label="发送"]').disabled)
+    const select = host.querySelector('select')
+    await act(async () => {
+      select.value = JSON.stringify([model.provider, model.model])
+      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    })
+    assert.equal(calls.at(-1)[0], director + '/set-model')
     await click('发送')
     assert.match(calls.at(-1)[1].question, /^和我商量接下来几轮怎么调整节奏.*\n\n.*这次先讨论两人的关系。$/)
     assert.equal(input.value, '')
-    assert.equal(chat.status, '导演正在回复…')
-    assert.equal(chat.messages.at(-1).text, '###### 你\n\n' + submitted)
-    await act(async () => { chat.onChange(submitted) })
+    assert.equal(host.querySelector('[role="status"]').textContent, '导演正在回复…')
+    const activeId = calls.at(-1)[1].requestId
+    await act(async () => {
+      watches.get('director-run')({ id: 'live-id', requestId: activeId, phase: 'chat',
+        text: '流式回复前缀', reasoning: '提供方返回的推理', traceSessionId: 'director-trace' })
+    })
+    assert.match(host.querySelector('[data-role="user"]').textContent, /这次先讨论两人的关系/)
+    assert.match(host.querySelector('.tavern-director-transcript').textContent, /模型推理中.*流式回复前缀/)
+    await click('停止生成')
+    assert.equal(calls.at(-1)[1].runId, 'live-id')
+    await edit(submitted)
     await act(async () => { pendingSend.resolve() })
     assert.equal(input.value, submitted)
-    assert.equal(chat.messages.at(-2).text, '###### 你\n\n' + submitted)
-    assert.equal(chat.messages.at(-1).text, '###### 侧边导演\n\n先从钟楼的异动展开。')
-    assert.equal(chat.messages.at(-1).detail, '已更新 Guide')
+    assert.match(host.querySelector('.tavern-director-transcript').textContent, /已更新 Guide.*先从钟楼的异动展开/)
     await click('查看 Guide')
     assert.equal(host.querySelector('.tavern-director-guide p').textContent, direction)
     await click('暂停')
@@ -119,15 +133,15 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     await click('查看子代理轨迹')
     assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
     const draft = '  再说一下钟楼的伏笔。'
-    await act(async () => { chat.onChange(draft) })
+    await edit(draft)
     await click('发送')
     const requestId = calls.at(-1)[1].requestId
     await act(async () => { pendingSend.reject(new Error('请求失败')) })
-    assert.equal(chat.error, '请求失败')
+    assert.equal(host.querySelector('[role="alert"]').textContent, '请求失败')
     assert.equal(input.value, draft)
     await click('发送')
     assert.equal(calls.at(-1)[1].requestId, requestId)
-    await act(async () => { chat.onChange('下一条新问题') })
+    await edit('下一条新问题')
     await act(async () => { pendingSend.reject(new Error('请求失败')) })
     assert.equal(input.value, '下一条新问题')
     const callsBeforeCancel = calls.length
@@ -138,11 +152,11 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     await click('重开对话')
     assert.equal(calls.at(-1)[0], director + '/reset')
     await act(async () => { pendingSend.reject(new Error('旧请求已取消')) })
-    assert.equal(chat.error, '')
+    assert.equal(host.querySelector('[role="alert"]'), null)
     assert.equal(input.value, '')
-    assert.equal(chat.messages.length, 0)
+    assert.equal(host.querySelector('.tavern-director-message'), null)
     assert.doesNotMatch(host.textContent, /查看子代理轨迹/)
-    await act(async () => { chat.onChange('从头聊。') })
+    await edit('从头聊。')
     await click('发送')
     assert.equal(calls.at(-1)[1].conversationId, 'new-conversation')
     await act(async () => { pendingSend.resolve() })

@@ -1895,7 +1895,7 @@ export async function apply(ctx) {
   }
   let pluginApi = null
   const contextPlanner = createContextPlanner({ prompt: runtimePrompt, callModel: callModel, now: Date.now, logger: console,
-    guideSections: gameId => pluginApi?.guideSections(gameId) })
+    guideSections: (gameId, options) => pluginApi?.guideSections(gameId, options) })
   const foregroundCapabilities = createForegroundCapabilities({
     session: id => sessionStore.get(id) || agentRegistry.get(id)?.session,
     // The stage mods' rules while the stage runs. A card that declares one of a mod's tools stands for that mod: the
@@ -2448,7 +2448,7 @@ export async function apply(ctx) {
   // A plugin's one-off task: a fresh background Session, never the resident one settlement uses.
   // A member with a prefix of its own (`system`): that prefix, and the prompt as the task's one
   // message; the plugin hands it whatever story it needs.
-  async function runPluginTask({ gameId, owner, prompt, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation }) {
+  async function runPluginTask({ gameId, owner, prompt, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation }) {
     const selection = customSelection || (writingPreparation ? modelSelection(gameId) : backgroundModelSelection(await backgroundConfigForSession(gameId)))
     if (!selection) throw new Error(writingPreparation ? '这局没有可用的前台模型' : '这局没有可用的后台模型')
     const chat = await storyContext({ sessionId: gameId })
@@ -2482,6 +2482,7 @@ export async function apply(ctx) {
       rewindFormatVersion,
       resolvePersistentSessionId,
       onPersistentSessionReady,
+      onProgress,
       turn: Number(chat?.messages?.at(-1)?.turn) || 0,
       ...own,
       tools,

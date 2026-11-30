@@ -221,6 +221,7 @@ export function createBackgroundAgentTask(options) {
       const directionCalls = new Map()
       childCtx.on('agent/assistant-stream', ({frame}) => {
         state.progress?.frame(frame)
+        if (state.progress) state.input.onProgress?.({ type: 'frame', frame })
         if (!director || typeof state.input.onToolCallDelta !== 'function') return
         if (frame.type === 'start') { directionCalls.clear(); return }
         const chunk = frame.type === 'chunk' ? frame.chunk : null
@@ -542,6 +543,7 @@ export function createBackgroundAgentTask(options) {
 
     try {
       input.signal?.throwIfAborted()
+      input.onProgress?.({ type: 'session', traceSessionId, selection: input.selection })
       if (persistent && typeof input.onPersistentSessionReady === 'function') {
         // Persist the native session before publishing its identity, even if the first task fails.
         if (typeof options.flushSession === 'function') await options.flushSession(agent.session)

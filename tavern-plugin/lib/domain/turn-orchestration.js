@@ -826,15 +826,16 @@ export function createTurnOrchestrator(options) {
       chat.worldBookError = foregroundWorldBook.error
     }
     const plannedUserName = chat.macroState?.userName
-    const planBody = state => {
+    const planBody = (state, waitForGuide) => {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName
         ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
       return planner.plan({ purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText,
         sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
+        ...(!preview ? { guideRequest: { beforeBody: true, waitForGuide, signal: input.signal } } : {}),
         worldBookContext, worldBookTitleHints: foregroundWorldBook?.titleHints })
     }
-    const plan = await planBody(chat)
+    const plan = await planBody(chat, true)
     // Seam to the plugin layer; it never throws and drops a failing plugin's part.
     const pluginSections = Object.hasOwn(input, 'pluginSections') && Array.isArray(input.pluginSections)
       ? clone(input.pluginSections)
@@ -909,7 +910,9 @@ export function createTurnOrchestrator(options) {
         if (isDeepStrictEqual(current.regenerationMaterials.generationState, preparedState.regenerationMaterials.generationState)
           && isDeepStrictEqual(latest.macroState?.userName, plannedUserName)
           && isDeepStrictEqual(current.regenerationState.tavernHelperScriptVariables, preparedState.regenerationState.tavernHelperScriptVariables)) return undefined
-        const refreshed = await planBody(latest)
+        // Preparation holds the save transaction here. The first plan already
+        // gave Guide sources their wait window, outside the transaction.
+        const refreshed = await planBody(latest, false)
         return buildFrame(latest, refreshed, regeneration(latest, refreshed.systemPromptText))
       }) || frame
     }
