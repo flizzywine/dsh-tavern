@@ -19,6 +19,7 @@ import {
 import { NO_FOREGROUND_TOOLS_PROMPT, pluginToolModeAllows } from './foreground-tools.js'
 import { isPlayMode, selectPlayTools } from './play-request-policy.js'
 import { projectEnvelopeRequest, projectHistoryAsToolCalls } from './history-tool-call.js'
+import { projectCleanHistoryToolTraces } from './history-tool-trace-cleaner.js'
 import { isAutoToolOnlyModel } from './tool-protocol-enforcement.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
 import { inputKind } from './session-turn-input.js'
@@ -439,7 +440,8 @@ export function createNativePlayOrchestrationStrategy(options) {
       const writingSections = pureWritingSystemSections(fixed, frame, snapshot?.back?.entries)
       recordSystemSections(sessionId, writingSections)
       const system = writingSections.map(section => section.text).filter(Boolean).join('\n\n')
-      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: input.chat, session: payload.agent.session })
+      const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
+      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: input.chat, session: payload.agent.session, cleanHistoryToolTraces })
       return { kind: 'enter', messages: agentMessages, startsRequestSeries: true }
     }
     if (play) {
@@ -455,6 +457,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       const pluginGeneration = (await options.bodyGeneration?.(sessionId))?.mode?.startsWith('plugin-')
       const outputWanted = !pluginGeneration && typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall()) === true : false
       const thinkWanted = typeof options.storyToolThinking === 'function' ? (await options.storyToolThinking()) === true : false
+      const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
       const visibleList = typeof options.visibleTools === 'function' ? await options.visibleTools(sessionId) : null
       const submitVisible = visibleList === null || visibleList.includes(STORY_SUBMIT_TOOL_NAME)
       const contextToolVisible = visibleList === null || visibleList.includes(STORY_CONTEXT_TOOL_NAME)
@@ -471,6 +474,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         historyToolCall: submitOffered,
         storyOutputToolCall: outputWanted && submitVisible,
         storyToolThinking: thinkWanted,
+        cleanHistoryToolTraces,
         contextToolVisible,
         callableToolNames,
         historyLayout: typeof options.historyLayout === 'function' ? String(await options.historyLayout() || 'story') : 'story'
@@ -509,7 +513,8 @@ export function createNativePlayOrchestrationStrategy(options) {
     const staged = stagedRequests.get(sessionId)
     if (!staged?.pureWriter) throw new Error('本轮写作上下文已失效')
     const { frame } = staged
-    const messages = projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages)))
+    const rawMessages = projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages)))
+    const messages = staged.cleanHistoryToolTraces === true ? projectCleanHistoryToolTraces(rawMessages) : rawMessages
     const context = pureWritingContext(staged.system, projectWithoutStyleReference({ messages }).messages, staged.writingSections)
     if (!staged.preparation) {
       const { provider, model, reasoningEffort } = request
@@ -561,9 +566,15 @@ export function createNativePlayOrchestrationStrategy(options) {
     const nativeMessages = currentMessages.some(isNativeStablePrefix) ? currentMessages.filter(message => !isNativeStablePrefix(message)) : currentMessages
     const nativeRequest = nativeMessages === optionsValue.messages
       ? optionsValue : Object.assign({}, optionsValue, { messages: nativeMessages })
-    const baseRequest = staged.scope === 'foreground' ? projectWithoutStyleReference(nativeRequest, {
+    const baseWithoutStyle = staged.scope === 'foreground' ? projectWithoutStyleReference(nativeRequest, {
       keepCurrentTools: nativeRequest.tools?.some(tool => tool.name === STYLE_REFERENCE_TOOL_NAME)
     }) : nativeRequest
+    const cleanedHistoryMessages = staged.scope === 'foreground' && staged.cleanHistoryToolTraces === true
+      ? projectCleanHistoryToolTraces(baseWithoutStyle.messages)
+      : baseWithoutStyle.messages
+    const baseRequest = cleanedHistoryMessages === baseWithoutStyle.messages
+      ? baseWithoutStyle
+      : Object.assign({}, baseWithoutStyle, { messages: cleanedHistoryMessages })
     // 前台正文的 front 已由 assembleSystemPrompt 写入原生 system prompt；后台任务不走该钩子，须保留完整前／后段。
     const projectionSnapshot = staged.scope === 'background'
       ? staged.snapshot

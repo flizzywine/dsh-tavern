@@ -436,6 +436,11 @@ export function applyTavernSettingsPatch(current, patch) {
     if (typeof input.reasoningStreamOnly !== 'boolean') throw new Error('思维链显示设置必须是布尔值')
     next.reasoningStreamOnly = input.reasoningStreamOnly
   }
+  // 设置 › 高级 › 清除历史正文工具调用痕迹：默认关闭；开启后发给模型时非破坏式剥离已完成历史轮次中的前台辅助工具调用与结果。
+  if (Object.hasOwn(input, 'cleanHistoryToolTraces')) {
+    if (typeof input.cleanHistoryToolTraces !== 'boolean') throw new Error('清除历史正文工具调用痕迹设置必须是布尔值')
+    next.cleanHistoryToolTraces = input.cleanHistoryToolTraces
+  }
   if (Object.hasOwn(input, 'headerItems')) {
     // null restores the shipped top bar.
     if (input.headerItems === null) delete next.headerItems
@@ -583,6 +588,8 @@ export function presentTavernSettings(document, defaults) {
     recentReplyFirst: object(document).recentReplyFirst === true,
     // 设置 › 高级 › 只在流式输出时显示思维链：默认打开——思考内容在生成时铺开、写完即收起。
     reasoningStreamOnly: object(document).reasoningStreamOnly !== false,
+    // 设置 › 高级 › 清除历史正文工具调用痕迹：默认关闭。
+    cleanHistoryToolTraces: object(document).cleanHistoryToolTraces === true,
     // Library edits reach a running game on its next turn; only an explicit
     // reload still refreshes the card definition, initvars and MVU state.
     webSearchEnabled: object(document).webSearchEnabled === true,

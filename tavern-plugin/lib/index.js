@@ -4181,6 +4181,7 @@ export async function apply(ctx) {
       // Output side: whether a new body must be submitted through the tool.
       storyOutputToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
       storyToolThinking: async () => (await readTavernSettings()).storyToolThinking === true,
+      cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
       historyLayout: resolveActiveHistoryLayout,
       systemAppend: () => runtimePrompt('system-append'),
