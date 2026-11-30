@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { computeRequestCacheDiff } from './request-cache-diff.js'
 import { SIGNED_REASONING_RETRY } from './prefix-bound-reasoning.js'
-import { ENVELOPE_FOREGROUND_FRAME, foregroundFrameTrace, recordedStoryPrefix } from './history-tool-call.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -185,8 +184,6 @@ export function createModelRequestLog(options = {}) {
     // A resend after Claude rejected a replayed thinking signature: what it dropped and why.
     const retry = requestOptions && requestOptions[SIGNED_REASONING_RETRY]
     const signedReasoningRetry = retry ? { droppedBlocks: retry.droppedBlocks, droppedReplies: retry.droppedReplies, rejection: str(retry.rejection) } : null
-    const frameTrace = scope === 'foreground' && !coordinates?.frame
-      ? requestOptions?.[ENVELOPE_FOREGROUND_FRAME] ?? foregroundFrameTrace(requestOptions?.messages) : null
     const draft = {
       version: 2,
       id: requestId,
@@ -204,7 +201,6 @@ export function createModelRequestLog(options = {}) {
         ? chat.compatibilityTraces[String(turn)]
         : null,
       frame: coordinates && coordinates.frame ? JSON.parse(JSON.stringify(coordinates.frame)) : null,
-      ...(frameTrace ? { requestFrameTrace: frameTrace } : {}),
       ...(context && context.window ? { window: { first: context.window.first, through: context.window.through } } : {}),
       ...(systemSections.length ? { systemSections } : {}),
       ...(signedReasoningRetry ? { signedReasoningRetry } : {}),
@@ -240,8 +236,6 @@ export function createModelRequestLog(options = {}) {
           requests: retainRecentBodies(requests.concat([{
             id: requestId, scope, task: record.task, sessionId: record.sessionId,
             turn: record.turn, agentTurn: record.agentTurn, step: record.step,
-            ...(record.frame?.frameId || record.requestFrameTrace?.frameId
-              ? { frameId: record.frame?.frameId || record.requestFrameTrace.frameId } : {}),
             createdAt: record.createdAt, preset: record.preset, bytes, toolNames, ...(record.window ? { window: record.window } : {}),
             ...(signedReasoningRetry ? { signedReasoningRetry } : {})
           }]), Math.max(turn, record.agentTurn), pruned)
@@ -316,20 +310,6 @@ export function createModelRequestLog(options = {}) {
     await settled(chatId)
     const index = await readJson('model-requests/' + chatId + '/index.json')
     return Array.isArray(index?.requests) ? index.requests : []
-  }
-  async function foregroundPrefix(chatId, sessionId, frame) {
-    if (!frame?.frameId || !frame.branchId) return ''
-    const entries = await list(chatId)
-    for (const row of entries.toReversed()) {
-      if (row.pruned || row.scope !== 'foreground' || row.task !== 'reply' || row.sessionId !== sessionId) continue
-      if (row.frameId ? row.frameId !== frame.frameId : row.turn !== frame.turn && row.agentTurn !== frame.turn) continue
-      const record = await readJson('model-requests/' + chatId + '/' + row.id + '.json')
-      const trace = record?.frame ?? record?.requestFrameTrace ?? foregroundFrameTrace(record?.request?.messages)
-      if (trace?.frameId !== frame.frameId || (trace.branchId && trace.branchId !== frame.branchId)) continue
-      const system = recordedStoryPrefix(record.request)
-      if (system) return system
-    }
-    return ''
   }
   async function latestToolsByTask(chatId, sessionId) {
     const entries = await list(chatId)
@@ -440,5 +420,5 @@ export function createModelRequestLog(options = {}) {
     const chatId = owner?.chatId || fallbackChatId;
     return chatId ? latest(chatId, knownId, sessionId, options) : null;
   }
-  return Object.freeze({ record, complete, evidence, list, foregroundPrefix, detail, latest, latestToolsByTask, recentSeries, latestForSession, prune })
+  return Object.freeze({ record, complete, evidence, list, detail, latest, latestToolsByTask, recentSeries, latestForSession, prune })
 }

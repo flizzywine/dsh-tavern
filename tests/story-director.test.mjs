@@ -8,11 +8,12 @@ const selection = { provider: 'configured', model: 'director-model' }
 const writeGuide = (request, text = direction) => request.tools[0].execute({ text })
 
 function fixture({ model = selection, history, storySettings } = {}) {
-  const records = new Map(), handlers = new Map(), requests = []
+  const records = new Map(), handlers = new Map(), requests = [], openings = new Map()
   let settled, guide, live, generate = () => '可以从信件来源切入。', latest = 1
   const tavern = {
     capabilities: { guideSource: 1, taskHistoryRecall: 1 },
     handle(key, handler) { handlers.set(key, handler) },
+    member() { return () => {} },
     guideSource({ text }) { guide = text },
     onTurnSettled(listener) { settled = listener },
     async readGameData({ gameId }) {
@@ -24,12 +25,15 @@ function fixture({ model = selection, history, storySettings } = {}) {
     async getTurn({ turn }) { return turn <= latest ? { turn, textVersion: version(turn) } : null },
     async getStorySettingPrefix({ gameId }) { return storySettings?.(gameId, latest) ?? '' },
     async getHistory({ gameId, from, to }) {
-      assert.ok(to - from <= 1)
+      assert.ok(to - from < 12)
       return history ? history({ gameId, from, to }) : [{ turn: to, input: '打开信', text: '旅人揭开信封。' }]
     },
     async publishState({ name, data }) { if (name === 'director-run') live = data },
     async taskModels() { return { catalog: [{ provider: selection.provider, models: [{ id: selection.model }] }], background: null } },
     async runTask(request) {
+      assert.equal(request.history, 'conversation')
+      if (!openings.has(request.member)) openings.set(request.member, await request.opening())
+      request = { ...request, system: request.system + '\n\n' + openings.get(request.member).prefix }
       requests.push(request)
       assert.deepEqual(request.tools.map(tool => tool.name), ['set_guide'])
       assert.deepEqual(request.historyRecall, { turn: latest, textVersion: version(latest) })
@@ -70,11 +74,11 @@ test('长线、短期和阻尼可以自然讨论，只有调用工具才注入�
   const first = await f.ask('discuss', '先脑暴一下几个长期走向。')
   assert.equal(first.turns.at(-1).reply, '可以从信件来源切入。')
   assert.equal(first.turns.at(-1).applied, false)
+  assert.match(f.requests[0].prompt, /旅人揭开信封/)
   assert.equal(await f.guide(), '')
   const combined = '让调查触及同伴之间的信任。\n保持同伴的自主反应，关系随证据逐步松动。'
   f.model(request => {
-    assert.match(request.prompt, /先脑暴一下几个长期走向/)
-    assert.match(request.prompt, /旅人揭开信封/)
+    assert.doesNotMatch(request.prompt, /先脑暴一下几个长期走向|旅人揭开信封/)
     assert.deepEqual(writeGuide(request, combined), { ok: true })
     assert.equal(request.acceptWithoutText(), true)
     return ''
@@ -111,24 +115,28 @@ test('每轮复盘沿用或更新 Guide，工具可以清除引导', async () =>
   assert.equal(f.requests.length, 5)
 })
 
-test('聊天与每轮复盘读取本局最新设定，长前缀完整发给模型', async () => {
+test('导演开局读取一次完整设定，之后每轮复盘接收新正文', async () => {
   const rule = '<lorebook_constant>\n' + '灯'.repeat(6200) + '\n末尾的通行规则。\n</lorebook_constant>'
+  const reads = []
   const f = fixture({ storySettings: (gameId, turn) => {
     assert.equal(gameId, 'game')
-    return turn <= 1 ? '<character_description>\n早期身份。\n</character_description>' : rule
+    reads.push(turn)
+    return turn === 0 ? rule : '<character_description>\n正文后来换了设定。\n</character_description>'
   } })
   f.move(0)
   const first = await f.ask('setup', '角色是什么身份？')
-  assert.match(first.lastRequest.system, /<故事设定>\n<character_description>.*早期身份。.*<\/故事设定>/s)
-  assert.equal(first.lastRequest.systemTruncated, false)
+  assert.match(first.lastRequest.system, /<故事设定>\n<lorebook_constant>/)
+  assert.equal(first.lastRequest.system.length, 6000)
+  assert.equal(first.lastRequest.systemTruncated, true)
   await f.settle(2)
   const review = f.requests.at(-1)
   assert.match(review.prompt, /按最新正文复盘/)
+  assert.match(review.prompt, /<最近正文>\n第 2 轮/)
   assert.match(review.system, /末尾的通行规则。\n<\/lorebook_constant>\n<\/故事设定>$/)
-  assert.doesNotMatch(review.system, /早期身份/)
+  assert.doesNotMatch(review.system, /正文后来换了设定/)
   const current = await f.call('state')
-  assert.equal(current.lastRequest.system.length, 6000)
-  assert.equal(current.lastRequest.systemTruncated, true)
+  assert.doesNotMatch(current.lastRequest.system, /<故事设定>/)
+  assert.deepEqual(reads, [0])
 })
 
 test('本局资料注入最近已完成的正文，截略时提示使用原生正文召回', async () => {
@@ -164,6 +172,17 @@ test('本局资料注入最近已完成的正文，截略时提示使用原生�
     return '这版剧情先写到塔楼。'
   })
   await f.ask('rewound-lookup', '回到塔楼之后呢？')
+})
+
+test('复盘合并时按顺序补送中间完成的正文', async () => {
+  const story = ['旅人走出客栈。', '港口已经封锁。', '钟楼发出警报。']
+  const f = fixture({ history: ({ from, to }) => story.map((text, index) => ({ turn: index + 1, text }))
+    .filter(row => row.turn >= from && row.turn <= to) })
+  await f.ask('listen', '先说一下现在的情况。')
+  await f.settle(3)
+  const { prompt } = f.requests.at(-1)
+  assert.match(prompt, /第 2 轮.*港口已经封锁。.*第 3 轮.*钟楼发出警报。/s)
+  assert.doesNotMatch(prompt, /旅人走出客栈。/)
 })
 
 test('非法工具参数、回复内容和版本变化都不会写入 Guide', async () => {

@@ -101,7 +101,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }
   }
 
-  async function runTaskAs(owner, { gameId, prompt, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, historyRecall } = {}, { writingPreparation, onToolResult } = {}) {
+  async function runTaskAs(owner, { gameId, prompt, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall } = {}, { writingPreparation, onToolResult } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -114,8 +114,11 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     // A member with a prefix of its own answers with its own tools: they sit in that prefix, so
     // a task brings none (the prefix stays the same for every task, and cached).
     const prefix = memberId ? pluginMemberPrefix(memberId) : null
-    if (history !== undefined && (history !== 'current-task' || !memberId || (!prefix && system === undefined))) {
-      throw new Error('history: current-task 需要有独立系统提示词的插件成员')
+    if (history !== undefined && (!['current-task', 'conversation'].includes(history) || !memberId || (!prefix && system === undefined))) {
+      throw new Error('保留会话历史需要有独立系统提示词的插件成员')
+    }
+    if (opening !== undefined && (history !== 'conversation' || typeof opening !== 'function')) {
+      throw new TypeError('opening 需要使用 history: conversation 并提供读取开局背景的函数')
     }
     if (prefix && tools.length) throw new Error('成员 ' + member + ' 有自己的系统提示词和工具，任务里不能再传 tools')
     if (prefix && system !== undefined) throw new Error('成员 ' + member + ' 已有自己的系统提示词，任务里不能覆盖 system')
@@ -164,8 +167,19 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         call,
         signal,
         member: memberId,
-        ...(history === 'current-task' ? {
-          rewindTo: -1, rewindFormatVersion: 4,
+        ...(history !== undefined ? {
+          ...(history === 'current-task' ? { rewindTo: -1, rewindFormatVersion: 4 } : {
+            continueOwnConversation: true,
+            ...(opening ? { conversationOpening: async () => {
+              signal?.throwIfAborted()
+              const initial = await opening()
+              signal?.throwIfAborted()
+              if (typeof initial?.prefix !== 'string' || (initial.context !== undefined && typeof initial.context !== 'string')) {
+                throw new TypeError('opening 必须返回 prefix 文本和可选的 context 文本')
+              }
+              return { prefix: initial.prefix, context: initial.context }
+            } } : {})
+          }),
           resolvePersistentSessionId: () => data.readModeAgent(game.chatId, game.sessionId, memberId),
           onPersistentSessionReady: sessionId => data.writeModeAgent(game.chatId, game.sessionId, memberId, sessionId)
         } : {}),

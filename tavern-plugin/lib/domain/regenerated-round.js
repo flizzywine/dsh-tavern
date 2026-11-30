@@ -10,7 +10,6 @@ export function commitRegeneratedRound({ timeline, chat, turn, userText, baselin
   operation.beforeParticipants = structuredClone(baseline.participants)
   if (frame) {
     draft.foregroundFrames = { ...draft.foregroundFrames, [operation.id]: { ...frame,
-      ...(frame.frameId && frame.branchId ? { requestFrame: { frameId: frame.frameId, branchId: frame.branchId, turn: frame.turn } } : {}),
       frameId: 'foreground:' + draft.id + ':' + draft.timeline.branchId + ':' + operation.id,
       operationId: operation.id, branchId: draft.timeline.branchId, basedOnRevision: operation.basedOn.revision,
       ...(frameTurn === undefined ? {} : { turn: frameTurn }) } }

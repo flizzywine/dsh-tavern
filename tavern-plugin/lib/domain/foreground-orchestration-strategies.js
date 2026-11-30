@@ -18,7 +18,7 @@ import {
 } from './story-tool-submission.js'
 import { NO_FOREGROUND_TOOLS_PROMPT, pluginToolModeAllows } from './foreground-tools.js'
 import { isPlayMode, selectPlayTools } from './play-request-policy.js'
-import { ENVELOPE_FOREGROUND_FRAME, foregroundFrameTrace, projectEnvelopeRequest, projectHistoryAsToolCalls } from './history-tool-call.js'
+import { projectEnvelopeRequest, projectHistoryAsToolCalls } from './history-tool-call.js'
 import { projectCleanHistoryToolTraces } from './history-tool-trace-cleaner.js'
 import { isAutoToolOnlyModel } from './tool-protocol-enforcement.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
@@ -621,11 +621,9 @@ export function createNativePlayOrchestrationStrategy(options) {
         targetModel,
         signaturesByCallId
       })
-      const frameTrace = foregroundFrameTrace(source)
       request = Object.assign({}, request, {
         system: enveloped.system,
-        messages: enveloped.messages,
-        ...(frameTrace ? { [ENVELOPE_FOREGROUND_FRAME]: frameTrace } : {})
+        messages: enveloped.messages
       })
     } else {
       if (staged.historyToolCall === true) {

@@ -289,7 +289,7 @@ export function createBackgroundAgentTask(options) {
         // DSH restores complete sections after the assembly waterfall, so the
         // additional instruction must be part of this authoritative text.
         text: () => {
-          if (ownsPrefix(state.input)) return str(state.input.system)
+          if (ownsPrefix(state.input)) return [str(state.input.system), state.conversationOpening].filter(Boolean).join('\n\n')
           // Settlement and candidates share a Session: scope the fixed writing
           // instruction without changing its system prefix when the task switches.
           const fixed = sessionStablePrefixSections(state.session).flatMap(section => {
@@ -519,6 +519,7 @@ export function createBackgroundAgentTask(options) {
 
   async function execute({ agent, state, traceSessionId, persistent }, input) {
     state.session = agent.session
+    state.conversationOpening = ''
     state.sharedRequest = null
     state.sharedAnchor = null
     if (input.undoLastTask === true) return undoLastTask(agent.session, traceSessionId, agent)
@@ -540,6 +541,8 @@ export function createBackgroundAgentTask(options) {
     state.settlementCall = items ? items.calls(pluginContext, { stopped: () => typeof input.stopToolsWhen === 'function' && input.stopToolsWhen() }) : null
     const cancel = () => progress.cancel()
     input.signal?.addEventListener('abort', cancel, { once: true })
+    let conversationBoundary
+    let firstTaskContext = ''
 
     try {
       input.signal?.throwIfAborted()
@@ -565,6 +568,14 @@ export function createBackgroundAgentTask(options) {
       }
       else {
         if (input.task === 'polish' || input.ownPrefix === true) ensureSessionSystemHead(agent.session)
+        if (input.conversationOpening) {
+          const previous = readSessionStablePrefix(agent.session)
+          const opening = previous ? null : await input.conversationOpening()
+          const prefix = previous ?? await ensureSessionStablePrefix(agent.session, opening.prefix, options.stablePrefixStorage)
+          state.conversationOpening = prefix?.text ?? ''
+          firstTaskContext = opening?.context ?? ''
+          if (prefix && !previous) await options.flushSession?.(agent.session)
+        }
         releaseOpeningTurn(agent.session, agent)
       }
       const worldbook = sharedContext && typeof options.resolveCurrentWorldbook === 'function'
@@ -591,12 +602,13 @@ export function createBackgroundAgentTask(options) {
       const taskText = ownTaskText ? (typeof input.taskText === 'function' ? input.taskText() : input.taskText)
         : backgroundTaskPrompt({ input, turnContext: scriptContext?.turnContext ?? input.turnContext, worldbook: snapshot, worldbookUpdate, systemUpdate,
           pluginText: [settlementText, candidateText].filter(Boolean).join('\n\n') })
+      if (input.continueOwnConversation) conversationBoundary = completedBoundary(sessionEvents(agent.session)) ?? -1
       if (!sharedContext && !ownTaskText) {
         for (const message of input.messages || []) agent.followup({ ...message, id: randomUUID(), source: message.source || { kind: 'plugin:dsh-tavern' } })
       } else agent.followup({
         id: randomUUID(),
         role: 'user',
-        content: [{ type: 'text', text: taskText }],
+        content: [{ type: 'text', text: firstTaskContext ? `${firstTaskContext}\n\n${taskText}` : taskText }],
         source: { kind: 'plugin:dsh-tavern', ...(input.writingPreparation ? { form: 'writing-preparation-task' } : {}),
           ...(systemUpdate || worldbookRecord ? { trace: { ...cardSystemPromptSource(systemUpdate),
             ...(worldbookRecord ? { backgroundWorldbookSnapshot: worldbookRecord } : {}) } } : {}),
@@ -623,10 +635,16 @@ export function createBackgroundAgentTask(options) {
               : input.task === 'character-design' ? '人物设计任务没有返回结果' : '后台 Agent 没有返回候选文本')
         }
       }
-      if (input.task === 'polish') await options.flushSession?.(agent.session)
+      if (input.task === 'polish' || input.continueOwnConversation) await options.flushSession?.(agent.session)
       const text = rawResult === null ? '' : rawResult.text.trim()
       return { text, traceSessionId, persistent, traceBoundary: completedBoundary(sessionEvents(agent.session)) }
     } catch (error) {
+      if (conversationBoundary !== undefined && !state.abandoned) {
+        try {
+          rewindBackgroundSurface(agent.session, conversationBoundary, agent)
+          await options.flushSession?.(agent.session)
+        } catch { state.abandoned = true }
+      }
       throw traceError(error, traceSessionId, input.task)
     } finally {
       progress.dispose()

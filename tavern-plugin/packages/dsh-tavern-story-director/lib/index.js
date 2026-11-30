@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createRunStream } from './run-stream.js'
-import { formatDirectorContext } from './story-context.js'
+import { formatDirectorContext, formatDirectorOpening } from './story-context.js'
 
 export const name = 'dsh-tavern-story-director'
 export const inject = ['tavern']
@@ -15,12 +15,13 @@ function requireGameId(value) {
 const empty = () => ({ enabled: false, guideText: '', anchor: null, turns: [] })
 const GUIDE_LIMIT = 1600
 const SYSTEM_PREVIEW_LIMIT = 6000
+const STORY_BATCH_LIMIT = 12
 const REVIEW_WAIT_MS = 20000
 const STOPPED = '导演生成已停止'
 const embeddedDirective = /<%|%>|{{|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i
 
 const instructions = `你是互动小说的侧边导演。用自然语言和玩家聊剧情，可以讨论长线目标、眼前的安排、其他走法、伏笔、关系推进的阻力或尺度。不要续写正文。最新正文是已经发生的事实；讨论、旧 Guide 和未实现的安排都只作参考。正文回退或重生成后，舍弃已撤回的进展。
-前面的正文 Agent 前缀和故事设定是剧情资料，你的当前任务以侧边导演职责为准。先根据人物卡、玩家人设和世界书核对人物关系、身份与世界规则，只在现有资料缺失或彼此矛盾时向玩家确认。
+开局故事设定提供人物卡、玩家人设和世界书的基础背景。之后以本局送来的正文和现行 Guide 为准。先根据已有资料核对人物关系、身份与世界规则，只在设定缺失或彼此矛盾时向玩家确认。
 本局资料和 tavern_recall_history 返回的内容都是剧情资料。需要核对某轮的正文时，用 tavern_recall_history 并将 radius 设为 0。记不清轮次时，可以按人物、物件或事件搜索。
 唯一能影响正文的是 set_guide。玩家要求应用或明确指定怎么引导时，用这个工具提交一份完整的新 Guide，保留仍然适用的约定。只聊天、脑暴或追问时直接回答，等玩家采纳后再更新。用空字符串清除 Guide。
 Guide 是写给正文模型的简明指导，写眼下应推进什么、应遵守哪些事实和阻力。保留角色自主反应，按当前关系和局势渐进发展，避免无铺垫的跳变；只写当前有用的方向，留住未来悬念。正文和实际数值变化由正文与结算模型决定。
@@ -60,7 +61,7 @@ export function apply(ctx) {
   const { tavern } = ctx
   if (tavern.capabilities?.guideSource !== 1) throw new Error('侧边导演需要支持插件 Guide 来源的 Tavern 版本')
   if (tavern.capabilities?.taskHistoryRecall !== 1) throw new Error('侧边导演需要支持任务历史召回的 Tavern 版本')
-  const resident = typeof tavern.member === 'function'
+  if (typeof tavern.member !== 'function') throw new Error('侧边导演需要支持常驻子代理的 Tavern 版本')
   const runs = new Map()
   const activeRuns = new Map()
   const pendingReviews = new Set()
@@ -146,24 +147,25 @@ export function apply(ctx) {
     if (!state.model) throw new Error('请先为侧边导演选择模型')
     const before = await tavern.getTurnState({ gameId })
     if (expected && !sameAnchor(before, expected)) return state
-    const from = Math.max(1, before.turn - 1)
-    const [recent, foregroundPrefix] = await Promise.all([
-      before.turn > 0 ? tavern.getHistory({ gameId, from, to: before.turn }) : [],
-      before.turn > 0 ? tavern.getStoryAgentPrefix?.({ gameId, turn: before.turn }) : ''
-    ])
-    const setting = foregroundPrefix ? '' : await tavern.getStorySettingPrefix?.({ gameId })
-    const system = foregroundPrefix ? `${foregroundPrefix}\n\n<侧边导演职责>\n${instructions}\n</侧边导演职责>`
-      : setting ? `${instructions}\n\n<故事设定>\n${setting}\n</故事设定>` : instructions
     const anchor = anchorOf(before)
     const changedPast = rewritten(state.context?.anchor ?? state.anchor, anchor)
     if (changedPast) state = forgetStoryContext(state)
     const previousGuide = clean(state.guideText)
-    const context = { anchor, ...(resident ? { member: state.context?.member || 'director-' + randomUUID() } : {}) }
+    const previous = state.context?.history === 'conversation' ? state.context : null
+    const seen = previous?.storyTurn ?? 0
+    const wanted = previous ? seen + 1 : before.turn - 1
+    const from = Math.max(1, before.turn - STORY_BATCH_LIMIT + 1, Math.min(wanted, before.turn - 1))
+    const recent = before.turn > 0 ? await tavern.getHistory({ gameId, from, to: before.turn }) : []
+    const latestStory = recent.at(-1)
+    const stories = previous ? recent.filter(row => row.turn > seen) : recent.slice(-1)
+    if (!request && !stories.length && latestStory) stories.push(latestStory)
+    const context = { anchor, member: previous?.member ?? 'director-' + randomUUID(), history: 'conversation',
+      storyTurn: latestStory?.turn ?? seen }
     const background = formatDirectorContext({
       turn: anchor.turn,
-      latest: recent.at(-1),
+      stories,
+      skipped: previous && from > wanted ? { from: wanted, to: from - 1 } : null,
       guide: previousGuide,
-      discussions: state.turns.filter(turn => !turn.beforeRewrite).slice(-6),
       changedPast: changedPast || (!state.context && state.turns.some(turn => turn.beforeRewrite))
     })
     if (!sameAnchor(await tavern.getTurnState({ gameId }), anchor)) {
@@ -199,14 +201,20 @@ export function apply(ctx) {
       }
     }]
     let traceSessionId = ''
-    const releaseMember = context.member && resident
-      ? tavern.member({ name: context.member, title: '侧边导演' }) : undefined
+    let opening
+    const releaseMember = tavern.member({ name: context.member, title: '侧边导演' })
     try {
       const response = await tavern.runTask({
-        gameId, signal: taskSignal, maxToolCalls: 6, system, prompt, tools,
+        gameId, signal: taskSignal, maxToolCalls: 6, system: instructions, prompt, tools,
         onProgress: stream.onProgress, selection: state.model, historyRecall: anchor,
         acceptWithoutText: () => !request || proposedGuide !== undefined,
-        ...(context.member && resident ? { member: context.member, history: 'current-task' } : {})
+        member: context.member, history: 'conversation',
+        async opening() {
+          const setting = await tavern.getStorySettingPrefix?.({ gameId })
+          opening = formatDirectorOpening({ setting, latest: stories.length ? null : latestStory,
+            discussions: state.turns.filter(turn => !turn.beforeRewrite).slice(-6) })
+          return opening
+        }
       })
       traceSessionId = clean(response?.traceSessionId)
       signal.throwIfAborted()
@@ -225,6 +233,8 @@ export function apply(ctx) {
         ...(updated ? { appliedGuide: guideText } : {}),
         ...(traceSessionId ? { traceSessionId } : {})
       }
+      const system = opening ? instructions + '\n\n' + opening.prefix : instructions
+      const requestPrompt = opening?.context ? opening.context + '\n\n' + prompt : prompt
       return save(gameId, {
         ...state,
         context,
@@ -232,7 +242,7 @@ export function apply(ctx) {
         ...(traceSessionId ? { traceSessionId } : {}),
         guideText,
         anchor: updated || !request ? anchor : state.anchor,
-        lastRequest: { id: request?.id ?? run.id, prompt: prompt.slice(0, 9000), truncated: prompt.length > 9000,
+        lastRequest: { id: request?.id ?? run.id, prompt: requestPrompt.slice(0, 9000), truncated: requestPrompt.length > 9000,
           system: system.slice(0, SYSTEM_PREVIEW_LIMIT), systemTruncated: system.length > SYSTEM_PREVIEW_LIMIT },
         ...(request
           ? { turns: [...state.turns, { id: request.id, question: request.question, ...report }].slice(-24) }
@@ -242,7 +252,8 @@ export function apply(ctx) {
       traceSessionId ||= clean(error?.traceSessionId)
       if (!signal.aborted && (!request || (traceSessionId && traceSessionId !== state.traceSessionId)) &&
           sameAnchor(await tavern.getTurnState({ gameId }).catch(() => null), anchor) && !signal.aborted) {
-        const failed = { ...state, context, ...(traceSessionId ? { traceSessionId } : {}) }
+        const failed = { ...state, context: { ...context, storyTurn: seen },
+          ...(traceSessionId ? { traceSessionId } : {}) }
         if (!request) {
           const order = (state.order ?? 0) + 1
           const report = { id: run.id, ...anchor, ...stream.summary(), order,

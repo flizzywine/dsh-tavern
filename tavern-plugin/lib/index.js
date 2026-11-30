@@ -2452,7 +2452,7 @@ export async function apply(ctx) {
   // A plugin's one-off task: a fresh background Session, never the resident one settlement uses.
   // A member with a prefix of its own (`system`): that prefix, and the prompt as the task's one
   // message; the plugin hands it whatever story it needs.
-  async function runPluginTask({ gameId, owner, prompt, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation }) {
+  async function runPluginTask({ gameId, owner, prompt, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation, continueOwnConversation, conversationOpening }) {
     const selection = customSelection || (writingPreparation ? modelSelection(gameId) : backgroundModelSelection(await backgroundConfigForSession(gameId)))
     if (!selection) throw new Error(writingPreparation ? '这局没有可用的前台模型' : '这局没有可用的后台模型')
     const chat = await storyContext({ sessionId: gameId })
@@ -2486,6 +2486,8 @@ export async function apply(ctx) {
       rewindFormatVersion,
       resolvePersistentSessionId,
       onPersistentSessionReady,
+      continueOwnConversation,
+      conversationOpening,
       onProgress,
       turn: Number(chat?.messages?.at(-1)?.turn) || 0,
       ...own,
@@ -2761,13 +2763,6 @@ export async function apply(ctx) {
     readHistory: readPluginHistory,
     readCast,
     readRequestContext: async (sessionId, turn) => foregroundRequestContext(await chatHeaderForSession(sessionId, ['foregroundFrames', 'timeline']), turn),
-    async readStoryAgentPrefix(sessionId, turn) {
-      const header = await chatHeaderForSession(sessionId, ['foregroundFrames', 'timeline.branchId', 'timeline.checkpoints'])
-      const checkpoint = header?.timeline?.checkpoints?.findLast(item => item.turn === turn)
-      const frame = header?.foregroundFrames?.[checkpoint?.operationId]
-      if (!frame || frame.branchId !== header.timeline?.branchId) return ''
-      return await modelRequestLog.foregroundPrefix(header.id, sessionId, frame.requestFrame ?? frame)
-    },
     async readStorySettingPrefix(sessionId) {
       const window = await boundedHistory.forSession(sessionId, { lastAssistant: true, messageFields: ['role', 'turn'] })
       const chat = window ? normalizeChat(window.chat) : await chatForSession(sessionId)
