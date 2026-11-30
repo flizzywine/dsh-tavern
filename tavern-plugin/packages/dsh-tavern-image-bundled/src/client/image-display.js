@@ -762,8 +762,10 @@ button.dti-inline-resize {
     function installHostPromptEditor() {
       const fallback = new WeakSet()
       let request = 0
+      let currentPanel
+      try { if (typeof require('react-dom').createPortal !== 'function') return } catch { return }
       const edit = event => {
-        const button = event.target.closest?.('button[title^="自己改这张图"]:not(:disabled)')
+        const button = event.target.closest?.('button:is([title^="自己改这张图"], [data-dsh-illustration-action="redraw"], [data-dsh-illustration-action="image-edit"]):not(:disabled)')
         if (!button || event.defaultPrevented || fallback.has(button) || typeof openPromptEditor !== 'function') return
         const figure = button.closest(DISPLAY_FIGURES)
         const image = figure?.querySelector('.dsh-tavern-image-preview img[src]')
@@ -773,12 +775,18 @@ button.dti-inline-resize {
         const gameId = url.searchParams.get('sessionId')
         const mediaId = url.searchParams.get('id')
         if (!gameId || !mediaId) return
-        const params = new URLSearchParams({ gameId, mediaId })
-        const turn = figure.closest('[data-chat-turn]')?.dataset.chatTurn
-        if (turn) params.set('turn', turn)
+        const mode = button.dataset.dshIllustrationAction === 'image-edit' ? 'edit' : 'redraw'
         event.preventDefault()
         event.stopPropagation()
         const current = ++request
+        if (currentPanel?.image === image && currentPanel.url === url.href && currentPanel.target.isConnected) {
+          openPromptEditor({ forInlineTarget: currentPanel.target, mode })
+          currentPanel.target.scrollIntoView({ block: 'nearest' })
+          return
+        }
+        const params = new URLSearchParams({ gameId, mediaId })
+        const turn = figure.closest('[data-chat-turn]')?.dataset.chatTurn
+        if (turn) params.set('turn', turn)
         const recover = () => {
           if (current !== request || !button.isConnected || image.src !== url.href) return
           fallback.add(button)
@@ -788,7 +796,17 @@ button.dti-inline-resize {
         jsonFetch(BASE + '/media-prompt?' + params, { cache: 'no-store' }).then(result => {
           if (!result?.ok || !validMediaContext(result.context)) { recover(); return }
           if (current !== request || !button.isConnected || image.src !== url.href) return
-          openEditorFor(result.context.jobId, '插图', result.context, { showInputs: true })
+          const anchor = figure.closest('[data-dsh-script-media]') || figure
+          const target = document.createElement('div')
+          target.className = 'dti-remake-mount'
+          anchor.after(target)
+          currentPanel = { image, target, url: url.href }
+          openEditorFor(result.context.jobId, '插图', result.context, {
+            inlineTarget: target, trigger: button, imageUrl: url.href, mode,
+          })
+          if (mode === 'edit') {
+            requestAnimationFrame(() => { if (target.isConnected) target.scrollIntoView({ block: 'nearest' }) })
+          }
         }).catch(recover)
       }
       document.addEventListener('click', edit, true)

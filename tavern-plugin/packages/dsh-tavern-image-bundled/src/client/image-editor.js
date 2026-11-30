@@ -12,6 +12,14 @@
         font: inherit; font-size: 13px;
       }
       .dti-image-edit::backdrop { background: rgb(15 23 42 / .43); backdrop-filter: blur(4px); }
+      .dti-remake .dti-image-edit[data-embedded] { width: 100%; max-height: none; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .dti-remake .dti-image-edit[data-embedded] :is(.dti-edit-visual, .dti-edit-controls) { padding: 4px 5px; gap: 8px; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-visual { background: transparent; border: 0; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-stage { height: clamp(115px, 23vh, 220px); }
+      @media (max-width: 640px) {
+        .dti-remake .dti-image-edit[data-embedded] .dti-edit-layout { grid-template-columns: minmax(0, 1fr); }
+      }
       .dti-image-edit .dti-edit-header {
         display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 55px;
         position: sticky; top: 0; z-index: 2; padding: 0 16px; border-bottom: 1px solid var(--edit-line);
@@ -211,7 +219,7 @@
       }, 'image/png'))
     }
 
-    function ImageEditWorkbench({ workflows = [], config = {}, source, onClose }) {
+    function ImageEditWorkbench({ workflows = [], config = {}, source, onClose, compact = false }) {
       const [images, setImages] = React.useState([])
       const [target, setTarget] = React.useState('')
       const [prompt, setPrompt] = React.useState('')
@@ -375,11 +383,12 @@
         h('path', { d: path, stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
       const button = (label, props, content) => h('button', { type: 'button', ...props,
         className: 'dti-edit-button' + (props.className ? ' ' + props.className : ''), ...(content ? { 'aria-label': label, title: label } : {}) }, content || label)
-      return h(onClose ? 'dialog' : 'section', { ref: onClose ? dialog : undefined, 'aria-label': '图片编辑', className: 'dti-image-edit',
+      return h(onClose ? 'dialog' : 'section', { ref: onClose ? dialog : undefined, 'aria-label': compact ? '基于原图改图' : '图片编辑', className: 'dti-image-edit',
+        'data-embedded': compact || undefined,
         onCancel: onClose ? event => { event.preventDefault(); if (marking) endMarking(); else onClose() } : undefined,
         onClick: onClose ? event => { if (event.target === event.currentTarget) onClose() } : undefined },
         h('style', null, IMAGE_EDIT_CSS),
-        h('header', { className: 'dti-edit-header' }, h('h2', null, '图片编辑'),
+        compact ? null : h('header', { className: 'dti-edit-header' }, h('h2', null, '图片编辑'),
           onClose ? button('返回画廊', { className: 'dti-edit-icon', onClick: onClose }, icon('m4 4 8 8m0-8-8 8')) : null),
         h('div', { className: 'dti-edit-layout' },
           h('div', { className: 'dti-edit-visual' },
@@ -430,8 +439,8 @@
                 groups.length ? groups.map(([kind, label, items]) => h('optgroup', { key: kind, label },
                   items.map(item => h('option', { key: item.id, value: kind + ':' + item.id }, item.name || item.label || item.id))))
                   : h('option', { value: '' }, '请先配置支持改图的渠道或工作流'))),
-            h('label', { className: 'dti-edit-field' }, '图片编辑指令',
-              h('textarea', { value: prompt, maxLength: 16000, placeholder: '例如：扩展 <image1> 的背景，或把 <image2> 的服装用到 <image1>。', disabled: locked, onChange: event => setPrompt(event.target.value) })),
+            h('label', { className: 'dti-edit-field' }, compact ? '想改哪里？' : '图片编辑指令',
+              h('textarea', { value: prompt, maxLength: 16000, placeholder: compact ? '例如：保留人物，把背景换成雨夜' : '例如：扩展 <image1> 的背景，或把 <image2> 的服装用到 <image1>。', disabled: locked, onChange: event => setPrompt(event.target.value) })),
             options.length > 1 ? h('details', { className: 'dti-edit-options' }, h('summary', null, second ? '对比方案 · ' + targetName(second.item) : '对比方案'),
               h('div', null, h('select', { 'aria-label': '对比方案', value: second?.value || '', disabled: locked,
                 onChange: event => setCompare(event.target.value) },
@@ -441,7 +450,7 @@
             h('details', { className: 'dti-edit-options' }, h('summary', null, '高级选项'),
               h(PromptUsageField, { label: '图片用途', value: usage, allowAll: false, editable: !locked, onChange: setUsage })),
             h('div', { className: 'dti-edit-actions' },
-              button(locked ? '处理中…' : second ? '对比生成 2 张' : '生成编辑图片',
+              button(locked ? '处理中…' : second ? '对比生成 2 张' : compact ? '生成改图' : '生成编辑图片',
                 { className: 'dti-edit-primary', disabled: locked || marking || !chosen || !images.length || excess, onClick: generate })),
             note || excess ? h('p', { role: 'alert', className: 'dti-edit-error' }, note || '所选方案最多接收 ' + capacity + ' 张图片') : null)))
     }
