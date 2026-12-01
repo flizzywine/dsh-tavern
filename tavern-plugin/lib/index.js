@@ -161,7 +161,7 @@ import { createPluginVariableWriter } from './domain/plugin-variables.js'
 import { createTavernPluginApi } from './plugin-api.js'
 import { createWritingPreparationSources } from './domain/writing-preparation-sources.js'
 import { createSceneWorldbooks } from './domain/scene-worldbook.js'
-import { createSessionStablePrefixStorage, ensureSessionStablePrefix, readSessionStablePrefix } from './domain/session-stable-prefix.js'
+import { createSessionStablePrefixStorage, ensureSessionStablePrefix, readSessionStablePrefix, sessionStablePrefixSections, withCurrentWorldbook } from './domain/session-stable-prefix.js'
 import { waitForWritableSession } from './domain/agent-readiness.js'
 import { createCardDeletion } from './domain/card-deletion.js'
 import { createCardOrganization, createScriptOrganization } from './domain/card-organization.js'
@@ -201,6 +201,7 @@ import { createDisplayRuntimeCoalescer } from './domain/display-runtime-coalesce
 import { MVU_SUBMIT_UPDATE_TOOL, createMvuSettlementModule } from './domain/mvu-background-settlement.js'
 import { createMvuSettlementEngine } from './domain/mvu-settlement-engine.js'
 import { createSettlementRun } from './domain/settlement-run.js'
+import { checkBackgroundTaskMinChars, latestAssistantReply } from './domain/background-task-min-chars.js'
 import { createSettlementParticipants } from './domain/settlement-participants.js'
 import { createSettlementControls, installSettlementSubagentStop } from './domain/settlement-controls.js'
 import { createMvuSettlementResume } from './domain/mvu-settlement-resume.js'
@@ -249,6 +250,7 @@ import { paragraphSpeech } from './domain/paragraph-speech.js'
 import { createDisplayRuntimeCapture } from './domain/display-runtime-capture.js'
 import { createPluginBodyGeneration } from './domain/plugin-body-generation.js'
 import { regenerationFrameKey } from './domain/regeneration-frame-cache.js'
+import { resolveTurnGuides } from './domain/turn-guides.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, createStoryContextTool, createStorySubmissionTool, foldStorySubmission, STORY_SUBMIT_TOOL_NAME } from './domain/story-tool-submission.js'
 import { readHistoryLayoutOverrideFile } from './domain/history-tool-call.js'
 import { installLlmAdapterPatches, installToolProtocolFetchPatch } from './domain/tool-protocol-enforcement.js'
@@ -1151,11 +1153,15 @@ export async function apply(ctx) {
   saveMaintenance.catchUp()
   const historyRecall = createHistoryRecall()
   const foregroundRecallScopes = new WeakMap()
-  async function recallHistoryForSession(sessionId, args, scope, audience, binding) {
+  async function historyRecallChat(sessionId) {
     const chat = await chatForSession(sessionId)
     if (chat === undefined) throw new Error('当前 Session 没有对应的 Tavern Chat')
     const mode = chat.mode || 'story'
     if (mode !== 'story' && mode !== 'script') throw new Error('历史正文只能在游玩模式中检索')
+    return chat
+  }
+  async function recallHistoryForSession(sessionId, args, scope, audience, binding) {
+    const chat = await historyRecallChat(sessionId)
     if (binding) {
       const display = binding.anchor.para === undefined ? null : await replyDisplayForChat(chat, await readChatCard(chat), true)
       return historyRecall.recall({ ...args, chat: projectContextHistory(chat, binding, display), scope, audience })
@@ -1894,7 +1900,7 @@ export async function apply(ctx) {
   }
   let pluginApi = null
   const contextPlanner = createContextPlanner({ prompt: runtimePrompt, callModel: callModel, now: Date.now, logger: console,
-    guideSections: gameId => pluginApi?.guideSections(gameId) })
+    guideSections: (gameId, options) => pluginApi?.guideSections(gameId, options) })
   const foregroundCapabilities = createForegroundCapabilities({
     session: id => sessionStore.get(id) || agentRegistry.get(id)?.session,
     // The stage mods' rules while the stage runs. A card that declares one of a mod's tools stands for that mod: the
@@ -2152,7 +2158,10 @@ export async function apply(ctx) {
     // Nor does it learn of a new one; the same signal reloads the list so the header counts it.
     onCreated: (_id, parentId) => sessionSignals.publish(parentId, { kind: 'subagents', version: String(Date.now()) + ':' + Math.random().toString(36).slice(2) }),
     systemAppend: () => runtimePrompt('system-append'),
-    resolveModelSelection: async input => taskPolicy(input).ownModel ? input.selection : backgroundModelSelection(await backgroundConfigForSession(input.sessionId)) || input.selection,
+    resolveModelSelection: async input => {
+      if (input.ownModel || taskPolicy(input).ownModel) return input.selection
+      return backgroundModelSelection(await backgroundConfigForSession(input.sessionId)) || input.selection
+    },
     resolveWebSearch: async input => taskPolicy(input).webSearch !== false && (await backgroundConfigForSession(input.sessionId))?.webSearchEnabled === true,
     resolveWorldbookSkills: async () => true,
     backgroundTools: BACKGROUND_TOOLS,
@@ -2217,13 +2226,30 @@ export async function apply(ctx) {
       const parentSessionId = str(input && input.sessionId)
       const agentSessionId = str(input && input.agentSessionId) || parentSessionId
       if (!parentSessionId) return null
-      const config = await backgroundConfigForSession(parentSessionId)
-      if (config?.backgroundTasks?.preset !== true) {
+      const presetOpt = input && input.preset
+      if (presetOpt === 'off' || presetOpt === false) {
         backgroundPresetSeeds.delete(agentSessionId)
         return null
       }
+      if (presetOpt === undefined) {
+        const config = await backgroundConfigForSession(parentSessionId)
+        if (config?.backgroundTasks?.preset !== true) {
+          backgroundPresetSeeds.delete(agentSessionId)
+          return null
+        }
+      }
       const chat = await chatForSession(parentSessionId)
-      const rawSnapshot = chat ? await resolveChatRuntimePreset(chat) : null
+      if (!chat) return null
+      let rawSnapshot = null
+      if (presetOpt && typeof presetOpt === 'object' && typeof presetOpt.path === 'string' && presetOpt.path.trim()) {
+        try {
+          rawSnapshot = await runtimePresets.fullSnapshot(presetOpt.path.trim())
+        } catch {
+          rawSnapshot = null
+        }
+      } else {
+        rawSnapshot = await resolveChatRuntimePreset(chat)
+      }
       if (!rawSnapshot) return null
       const turn = Math.max(0, Number(input && input.turn) || 0)
       const step = Math.max(1, Number(input && input.step) || 1)
@@ -2444,7 +2470,7 @@ export async function apply(ctx) {
   // A plugin's one-off task: a fresh background Session, never the resident one settlement uses.
   // A member with a prefix of its own (`system`): that prefix, and the prompt as the task's one
   // message; the plugin hands it whatever story it needs.
-  async function runPluginTask({ gameId, owner, prompt, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation }) {
+  async function runPluginTask({ gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation, continueOwnConversation, conversationOpening, preset }) {
     const selection = customSelection || (writingPreparation ? modelSelection(gameId) : backgroundModelSelection(await backgroundConfigForSession(gameId)))
     if (!selection) throw new Error(writingPreparation ? '这局没有可用的前台模型' : '这局没有可用的后台模型')
     const chat = await storyContext({ sessionId: gameId })
@@ -2452,7 +2478,7 @@ export async function apply(ctx) {
       .map(message => ({ role: message.role, content: [{ type: 'text', text: pluginSource(message).slice(-2400) }] }))
     // With a plugin member, its resident Session (one per game) instead of a fresh one.
     const ownSystem = writingPreparation?.system ?? system
-    const own = ownSystem !== undefined ? { ownPrefix: true, system: ownSystem, taskText: prompt, messages: [] } : { system: prompt, messages: recent }
+    const own = ownSystem !== undefined ? { ownPrefix: true, system: ownSystem, taskText: prompt, ...(taskContext ? { taskContext } : {}), ...(fromUser ? { fromUser: true } : {}), messages: [] } : { system: prompt, messages: recent }
     if (writingPreparation) {
       const file = writingPreparationBindingPath(gameId)
       let boundId = ''
@@ -2472,11 +2498,15 @@ export async function apply(ctx) {
       persistent: Boolean(member || writingPreparation),
       sessionId: gameId,
       selection,
+      ownModel: Boolean(customSelection),
       signal,
       rewindTo,
       rewindFormatVersion,
       resolvePersistentSessionId,
       onPersistentSessionReady,
+      continueOwnConversation,
+      conversationOpening,
+      onProgress,
       turn: Number(chat?.messages?.at(-1)?.turn) || 0,
       ...own,
       tools,
@@ -2484,6 +2514,7 @@ export async function apply(ctx) {
       ...(typeof temperature === 'number' && Number.isFinite(temperature) ? { temperature } : {}),
       ...(typeof stopToolsWhen === 'function' ? { stopToolsWhen } : {}),
       ...(typeof acceptWithoutText === 'function' ? { acceptWithoutText } : acceptWithoutText === true ? { acceptWithoutText: () => true } : {}),
+      ...(preset !== undefined ? { preset } : {}),
       onToolCall: request => call(request.name, typeof request.arguments === 'string' ? JSON.parse(request.arguments || '{}') : request.arguments)
     })
   }
@@ -2632,9 +2663,12 @@ export async function apply(ctx) {
           }
         } catch {}
       }
+      const playGuides = await resolveTurnGuides({
+        stage: 'read-material', chat, guideSections: pluginApi?.guideSections
+      }).catch(() => ({ texts: Array.isArray(chat.guides) ? chat.guides.map(g => str(g?.text ?? g).trim()).filter(Boolean) : [] }))
       return {
           posture: '',
-        guides: Array.isArray(chat.guides) ? chat.guides.map(g => str(g?.text ?? g).trim()).filter(Boolean) : [],
+        guides: playGuides.texts,
         ledger: playFeatures.storyLedger && chat.ledger && typeof chat.ledger === 'object' ? chat.ledger : null,
         constantWorldbookText,
         worldbookEntries,
@@ -2659,6 +2693,35 @@ export async function apply(ctx) {
     },
     readTavernSettings,
     updateTavernSettings,
+    async presetCatalog(sessionId) {
+      const cat = await presetLibrary.catalog()
+      const presets = (Array.isArray(cat?.presets) ? cat.presets : [])
+        .filter(item => item && item.valid === true && item.recognized === true)
+        .map(item => ({
+          path: str(item.path),
+          title: str(item.title || item.path),
+          phaseCounts: item.phaseCounts && typeof item.phaseCounts === 'object'
+            ? {
+                front: Number(item.phaseCounts.front) || 0,
+                middle: Number(item.phaseCounts.middle) || 0,
+                back: Number(item.phaseCounts.back) || 0
+              }
+            : { front: 0, middle: 0, back: 0 }
+        }))
+      let gamePresetPath = ''
+      let gamePresetTitle = ''
+      if (sessionId) {
+        const chat = await chatForSession(str(sessionId))
+        const snap = chat ? await resolveChatRuntimePreset(chat).catch(() => null) : null
+        gamePresetPath = str(snap?.presetPath || chat?.runtimePresetPath)
+        gamePresetTitle = str(snap?.presetTitle || '')
+        if (gamePresetPath && !gamePresetTitle) {
+          const found = presets.find(item => item.path === gamePresetPath)
+          if (found) gamePresetTitle = found.title
+        }
+      }
+      return { presets, gamePresetPath, gamePresetTitle }
+    },
     readDefaultPlayerName: async () => (await readTavernSettings()).defaultPlaySettings.playerName,
     readPlayerName: async sessionId => (await chatHeaderForSession(sessionId, ['macroState']))?.macroState?.userName,
     writeDefaultPlayerName: async playerName => (await updateTavernSettings({ defaultPlaySettings: { playerName } })).defaultPlaySettings.playerName,
@@ -2751,6 +2814,18 @@ export async function apply(ctx) {
     readHistory: readPluginHistory,
     readCast,
     readRequestContext: async (sessionId, turn) => foregroundRequestContext(await chatHeaderForSession(sessionId, ['foregroundFrames', 'timeline']), turn),
+    async readStorySettingPrefix(sessionId) {
+      const window = await boundedHistory.forSession(sessionId, { lastAssistant: true, messageFields: ['role', 'turn'] })
+      const chat = window ? normalizeChat(window.chat) : await chatForSession(sessionId)
+      if (!chat || !['story', 'script'].includes(chat.mode || 'story')) return ''
+      const card = chat.cardPath || chat.cardDefinitionSnapshot ? await readChatCard(chat).catch(() => null) : null
+      const saved = playCardSnapshots.settled(chat)
+      const prefix = saved ?? (card ? (await contextPlanner.plan({ purpose: 'play-card-snapshot', chat, card })).text : '')
+      const fixed = sessionStablePrefixSections(null, prefix).filter(section =>
+        ['tavern:character-card', 'tavern:player-persona', 'tavern:card-system-prompt'].includes(section.name))
+      const worldbook = card || chat.openingWorldbookSnapshot ? await playWorldbooks.projectPrefix(chat, card, { restore: false }) : null
+      return withCurrentWorldbook(fixed, worldbook?.prefixContext).map(section => section.text).join('\n\n')
+    },
     listCardPacks: sessionId => cardPacksOf(sessionId),
     runningUserPlugins,
     loaderOrigin: fiber => loaderOrigin(ctx.get('loader'), fiber),
@@ -2786,6 +2861,10 @@ export async function apply(ctx) {
       return view?.aborted ? { aborted: true } : view.pluginRegeneration
     },
     runTask: runPluginTask,
+    async recallTaskHistory(sessionId, args, scope, throughTurn) {
+      const chat = await historyRecallChat(sessionId)
+      return historyRecall.recall({ ...args, chat, scope, audience: 'background', throughTurn })
+    },
     startManualTask: ({ gameId, key, input }) => startPluginTask(gameId, key, input),
     publish: sessionId => sessionSignals.publish(sessionId, { kind: 'plugin-media', version: String(Date.now()) + ':' + Math.random().toString(36).slice(2) })
   })
@@ -3098,7 +3177,13 @@ export async function apply(ctx) {
   // 自动生成候选项: fed by live turn ends only, submitting through candidateTasks like the button.
   const autoChoices = createAutoChoices({
     canRun: async () => (await readTavernSettings()).candidateAutoGenerate === true,
-    enabled: async chat => !!chat && (await pluginApi.hostBehavior.forGame(chat.sessionId)).backgroundAgents && (await readTavernSettings()).candidateAutoGenerate === true,
+    enabled: async chat => {
+      if (!chat) return false
+      const settings = await readTavernSettings()
+      if (settings.candidateAutoGenerate !== true) return false
+      if (!(await pluginApi.hostBehavior.forGame(chat.sessionId)).backgroundAgents) return false
+      return checkBackgroundTaskMinChars(settings, latestAssistantReply(chat)).allowed
+    },
     async read(sessionId) {
       const chat = await chatForSession(sessionId)
       const agent = agentRegistry.get(sessionId)
@@ -3210,7 +3295,7 @@ export async function apply(ctx) {
   const settlementRun = createSettlementRun({
     backgroundAgentRunner,
     backgroundTasks, chatPersistence, readChat, writeChat, readChatCard, taskStateReader, worldBookScanDepth: playWorldbooks.scanDepth,
-    mvuSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants
+    mvuSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants, readTavernSettings
   })
   const { startPluginTask } = settlementRun
   function queueSettlement(chatId) {
@@ -3464,13 +3549,24 @@ export async function apply(ctx) {
   // hands it the services its tasks run on.
   registerBackgroundTasks(workflow, { readTavernSettings, polishPrereview, announceCast,
     gameTitles, saveMaintenance, pluginApi, candidateWorldbookPreparation, backgroundTasks, queueSettlement, settlementJobs, settlementRun })
+  async function shouldEmitReplyCommitted(sessionId) {
+    const settings = await readTavernSettings()
+    if (settings?.backgroundTaskMinCharsEnabled !== true) return true
+    const recent = await chatHeaderWithLatestFloors(sessionId, 4).catch(() => null)
+    const reply = latestAssistantReply(recent)
+    if (!reply) return true
+    return checkBackgroundTaskMinChars(settings, reply).allowed
+  }
   const foregroundHandoff = createForegroundHandoff({
     turns: turnOrchestrator,
     scriptDispatch: tavernScriptDispatch,
     store: { chatForSession, readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, openingStateForSession },
     tasks: backgroundTasks,
     queueBackground: queueSettlement,
-    replyCommitted: sessionId => { clearLiveDamperState(sessionId); storyEvents.emit('reply-committed', { sessionId }) },
+    replyCommitted: async sessionId => {
+      clearLiveDamperState(sessionId)
+      if (await shouldEmitReplyCommitted(sessionId)) storyEvents.emit('reply-committed', { sessionId })
+    },
     turnDiscarded: (sessionId, turn) => { clearLiveDamperState(sessionId); storyEvents.emit('turn-discarded', { sessionId, turn }) },
     cancelPresentation: sessionId => {void presentationObservers.cancelled(sessionId)},
     beforeNextTurn: chat => workflow.beforeNextTurn(chat),
@@ -3590,10 +3686,10 @@ export async function apply(ctx) {
       dispatchEvent: function (event) { return tavernScriptHostAdapter.dispatchEvent(event) } },
     timeline: storyTimeline,
     queueSettlement,
-    replyCommitted: (sessionId, revision) => {
+    replyCommitted: async (sessionId, revision) => {
       // The native agent and the HTTP request can both finish before the new story is readable.
       sessionSignals.publish(sessionId, { kind: 'story-regenerated', version: String(revision) })
-      storyEvents.emit('reply-committed', { sessionId })
+      if (await shouldEmitReplyCommitted(sessionId)) storyEvents.emit('reply-committed', { sessionId })
     },
     cancelSettlement,
     readRegenerationMaterials: buildBodyRegenerationMaterials,
@@ -3620,16 +3716,22 @@ export async function apply(ctx) {
         input: userText,
         excludeAssistantIndex: targetAssistantIndex
       })
+      const pluginGuides = (await resolveTurnGuides({
+        stage: 'regeneration-cache', chat, turn, storyTurn: targetStoryTurn,
+        includeManual: false, guideSections: pluginApi?.guideSections
+      })).plugin
       const globals = await readPromptTemplateGlobalVariables()
       const extensions = await readCardExtensions(chat.cardPath || chat.cardId, chat)
       const prompts = ['story', 'script-story'].map(name => runtimePrompt(name))
       const history = (Array.isArray(chat.messages) ? chat.messages : []).filter((_, index) => index !== targetAssistantIndex)
-      const key = regenerationFrameKey({ chat, card, preset, worldBook, pluginSections, globals, settings, extensions, prompts,
+      const key = regenerationFrameKey({ chat, card, preset, worldBook, pluginSections, pluginGuides, globals, settings, extensions, prompts,
         userText, target, turn, branchId: chat.timeline?.branchId, targetAssistantIndex })
-      if (key === null) return null
+      // Even without a reusable frame, pass the sections projected for the logical round.
+      // A fresh preview only sees the new native attempt number.
       const argumentsForPreview = {}
       if (preset !== undefined) argumentsForPreview.runtimePresetSnapshot = preset
       if (Array.isArray(pluginSections)) argumentsForPreview.pluginSections = pluginSections
+      if (Number.isSafeInteger(targetStoryTurn)) argumentsForPreview.storyTurn = targetStoryTurn
       if (extensions !== undefined) argumentsForPreview.cardExtensions = extensions
       return { key, arguments: argumentsForPreview }
     },

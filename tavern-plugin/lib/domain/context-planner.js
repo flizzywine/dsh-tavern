@@ -4,6 +4,7 @@ import { cardSystemPromptText } from './card-system-prompt.js'
 import { variableUpdateText } from './variable-update.js'
 import { scriptPassagesText } from './script-read-text.js'
 import { playerPersonaDescription } from './player-personas.js'
+import { formatGuideSection, resolveTurnGuides } from './turn-guides.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -57,12 +58,16 @@ export function createContextPlanner(options = {}) {
     const entries = input.worldBookEntries?.filter(entry => entry.location === 'foreground')
     const projectedWorldBook = entries ? entries.map(entry => entry.text).join('\n\n') : projectText(input.worldBookContext)
     const worldBookSection = projectedWorldBook === '' ? null : { kind: 'world-book', required: false, text: promptSection(input.stableFirst ? 'lorebook_constant' : 'lorebook_activated', projectedWorldBook), ...(entries ? { entries } : {}) }
-    const guides = input.includeGuides === false ? [] : [
-      ...(Array.isArray(input.chat.guides) ? input.chat.guides : []),
-      ...(await options.guideSections?.(input.chat.sessionId) || [])
-    ]
-    const projectedGuides = guides.map(item => str(item?.text).trim()).filter(Boolean).map(projectText).filter(Boolean)
-    const guideSection = projectedGuides.length === 0 ? null : { kind: 'guide', required: true, text: promptSection('user_guide', PROMPT_PROSE.p002 + projectedGuides.map(function (text, index) { return (index + 1) + '. ' + text }).join('\n')) }
+    const guideSection = input.includeGuides === false ? null : formatGuideSection(
+      (await resolveTurnGuides({
+        stage: input.guideStage || 'body',
+        chat: input.chat,
+        turn: input.nativeTurn,
+        guideRequest: input.guideRequest,
+        guideSections: options.guideSections
+      })).items,
+      projectText
+    )
     const cardInfoSections = []
     const instructionSections = []
     if (input.includeName !== false) cardInfoSections.push({ kind: 'card', required: true, text: promptSection('character_card_name', str(input.card.name)) })
@@ -141,9 +146,12 @@ export function createContextPlanner(options = {}) {
       sections.push.apply(sections, await cardSections({
         card: input.card,
         chat: input.chat,
+        nativeTurn: input.nativeTurn,
         worldBookContext: input.worldBookContext,
         worldBookEntries: input.worldBookEntries,
         worldBookTitleHints: input.worldBookTitleHints,
+        guideStage: 'body',
+        guideRequest: input.guideRequest,
         includeName: false,
         includeDetails: true,
         includeDescription: false,
@@ -178,6 +186,8 @@ export function createContextPlanner(options = {}) {
         card: input.card,
         chat: input.chat,
         worldBookContext: input.constantWorldBookContext,
+        guideStage: director ? 'stage-director' : 'candidate',
+        guideRequest: input.guideRequest,
         includeName: true,
         includeDetails: true,
         includeStyleExample: director || input.scriptWindow === null || input.scriptWindow === undefined,

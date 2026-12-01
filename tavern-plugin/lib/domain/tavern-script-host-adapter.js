@@ -913,7 +913,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     const next=applyFullPromptTemplateState(latest,baseline,expanded,await replyProjection(latest))
     // No body rewrites on this path: native message history needs no resynchronization.
     const changes=diffJson(latest,next).map(c=>c.path[0]==='messages'?{...c,path:['messages',storedIndices[c.path[1]],...c.path.slice(2)]}:c)
-    const saved=await options.patchChat(latest.id,revision,changes,{source:'prompt-template.state',assertCurrent:()=>{if(settlement.has(str(sessionId)))throw new Error('MVU 结算进行中，模板存档不能覆盖结算事务')}})
+    const saved=await options.patchChat(latest.id,revision,changes,{source:'prompt-template.state',returnProjection:['id','_storageRevision'],assertCurrent:()=>{if(settlement.has(str(sessionId)))throw new Error('MVU 结算进行中，模板存档不能覆盖结算事务')}})
     if(!saved)return TEMPLATE_PATCH_CONFLICT
     const receipt=diffJson(expanded,{...projectFullPromptTemplateState(next),stateRevision:saved._storageRevision})
     return {updated:true,statePatch:receipt.map(c=>c.path[0]==='chat'?{...c,path:['chat',projectedIndices[c.path[1]],...c.path.slice(2)]}:c)}
@@ -929,20 +929,27 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
     const patch = Array.isArray(request?.changes)
     if (!patch) validateFullPromptTemplateSave(request)
-    const chat = await resolveChat(sessionId)
+    let chat = await resourcePermissionChat(sessionId)
     assertTemplateChat(chat)
     if (!options.readChatRevision || !options.updateChat) throw new Error('模板原生存储未连接')
     if (settlement.has(str(sessionId))) throw new Error('MVU 结算进行中，模板存档不能覆盖结算事务')
-    const baseline = await options.readChatRevision(chat.id, request.stateRevision)
-    if (patch) request = expandFullPromptTemplatePatch(baseline, request)
+    const chatId = chat.id
     const projection = await replyProjection(chat)
-    const saved = await options.updateChat(chat.id, async latest => {
+    // 尽早释放整档引用（旧存储回退时 chat 可能带完整 messages），避免与 baseline/latest/next 同时驻留堆上。
+    chat = null
+    let baseline = await options.readChatRevision(chatId, request.stateRevision)
+    let baseState = baseline ? projectFullPromptTemplateState(baseline) : null
+    const baselineMeta = baseline ? { id: baseline.id, sessionId: baseline.sessionId, tavernHelperLifecycleRevision: baseline.tavernHelperLifecycleRevision || 0 } : null
+    baseline = null
+    if (patch) request = expandFullPromptTemplatePatch(baselineMeta, request, baseState)
+    const saved = await options.updateChat(chatId, async latest => {
       assertTemplateChat(latest)
       if (settlement.has(str(sessionId))) throw new Error('MVU 结算进行中，模板存档不能覆盖结算事务')
       if (str(latest.sessionId) !== str(sessionId)) throw new Error('模板聊天已切换')
-      const next = applyFullPromptTemplateState(latest, baseline, request, projection)
+      const next = applyFullPromptTemplateState(latest, baselineMeta, request, projection, { baseState })
       return options.prepareTemplateHistory ? await options.prepareTemplateHistory(latest, next) : next
     }, { source: 'prompt-template.state' })
+    baseState = null
     if (!saved) throw new Error('模板聊天已不存在')
     await options.synchronizeTemplateHistory?.(saved)
     const state = projectFullPromptTemplateState(saved)

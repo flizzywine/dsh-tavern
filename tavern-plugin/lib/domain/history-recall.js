@@ -195,7 +195,8 @@ export function createHistoryRecall() {
     const hasQuery = query !== ''
     const hasTurn = input.turn !== undefined && input.turn !== null
     if (Number(hasQuery) + Number(hasTurn) !== 1) throw new Error('历史正文检索必须且只能提供 query 或 turn')
-    const rounds = committedRounds(chat)
+    const committed = committedRounds(chat)
+    const rounds = input.throughTurn === undefined ? committed : committed.filter(round => round.turn <= input.throughTurn)
     const currentTurn = rounds.reduce((maximum, round) => Math.max(maximum, round.turn), 0)
     const branch = str(chat.timeline?.branchId)
     const signature = round => createHash('sha256').update(JSON.stringify(round.messages)).digest('hex')
@@ -274,12 +275,13 @@ export function createHistoryRecall() {
 
 const recalledRound = (turn, text) => `<round turn="${turn}">\n${text}\n</round>`
 
-export function renderHistoryRecall(value) {
-  return promptSection('history_recall', historyRecallText(value))
+export function renderHistoryRecall(value, { referenceOnly = false } = {}) {
+  return promptSection('history_recall', historyRecallText(value, referenceOnly))
 }
 
-function historyRecallText(value) {
-  let warning = '以下是已经发生的历史，用来确认和回忆细节；正文从当前场景接着写，不重演这一段。'
+function historyRecallText(value, referenceOnly) {
+  let warning = referenceOnly ? '以下是本局已经发生的剧情，供核对细节。'
+    : '以下是已经发生的历史，用来确认和回忆细节；正文从当前场景接着写，不重演这一段。'
   if (value?.notice) warning += '\n\n' + value.notice
   if (value?.notice && !value.rounds?.length && !value.matches?.length) return warning
   if (!value || value.found !== true) return warning + '\n\n没有找到相关历史正文。'

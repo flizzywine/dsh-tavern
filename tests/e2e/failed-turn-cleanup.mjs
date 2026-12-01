@@ -8,18 +8,25 @@ export async function failedTurnCleanupChecks({ page, step, savedChat, output, r
   const composer = () => page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first()
   const withdraw = () => page.locator('.dsh-tavern-withdraw-failed').filter({ visible: true }).last()
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+  async function rpc(method, args) {
+    const url = new URL('/api/dsh-tavern/' + method, page.url()).href
+    const response = await page.request.post(url, { data: args })
+    assert.ok(response.ok(), await response.text())
+    return response.json()
+  }
   const story = async () => {
     const chat = await savedChat()
-    const assistants = chat.messages.filter(message => message.role === 'assistant')
+    const assistants = chat.messages.filter(message => message.role === 'assistant' && !message.placeholder)
     const last = assistants.at(-1)
     const variables = Array.isArray(last.variables) ? last.variables[last.swipeId || 0] : last.variables
     return { replies: assistants.length, last: String(last.sourceText ?? last.text ?? ''), gold: variables?.stat_data?.gold }
   }
-  async function clearAndCheck(name, input, start) {
+  async function clearAndCheck(name, input, start, beforeWithdraw) {
     const before = await story()
     await composer().fill(input); await composer().press('Enter')
     await start()
     await withdraw().waitFor({ timeout: 30000 })
+    await beforeWithdraw?.()
     await page.screenshot({ path: join(output, name + '-failed.png') })
     await withdraw().click()
     await page.waitForFunction(text => [...document.querySelectorAll('textarea, [contenteditable="true"]')].some(box => (box.value ?? box.textContent) === text), input, { timeout: 15000 })
@@ -31,7 +38,6 @@ export async function failedTurnCleanupChecks({ page, step, savedChat, output, r
     await page.screenshot({ path: join(output, name + '-cleared.png') })
     assert.deepEqual(await story(), before, '清除后正文、变量与此前回合保持原样')
     assert.equal(await withdraw().count(), 0, '清除后不再有待处理的失败轮')
-    await composer().fill('')
   }
   await step('普通接口失败的一轮可以清除并撤回输入', async () => {
     await clearAndCheck('provider-error', 'E2E_PROVIDER_ERROR 推门', async () => {})
@@ -52,17 +58,29 @@ export async function failedTurnCleanupChecks({ page, step, savedChat, output, r
     assert.equal(await bubbles.count(), 1, '刷新后仍然只有一条新输入气泡')
     report.failedTurnRetryRefresh = true
   })
-  await step('手动停止的一轮可以清除并撤回输入', async () => {
-    await clearAndCheck('stopped', 'E2E_SLOW 继续', async () => {
+  const stoppedInput = 'E2E_SLOW 继续'
+  let scriptState
+  await step('停止剧本正文并解除绑定后可以撤回输入', async () => {
+    const { cardPath, sessionId } = await savedChat()
+    const { script } = await rpc('importScript', { cardPath, payload: { name: '路线.txt', text: '钟楼传来第三声铃响。' } })
+    assert.equal((await rpc('joinBoundScript', { sessionId, cardPath, scriptPath: script.path })).mode, 'script')
+    scriptState = (await savedChat()).scriptState
+    await clearAndCheck('stopped', stoppedInput, async () => {
       await page.getByText('雨一直下', { exact: false }).first().waitFor({ timeout: 15000 })
       await page.locator('button[aria-label*="Stop" i], button[aria-label*="停止"], button[aria-label*="Interrupt" i], button[aria-label*="中断"]').filter({ visible: true }).last().click()
+    }, async () => {
+      assert.equal((await rpc('deleteScript', { cardPath })).unbound, true)
     })
   })
-  await step('清除后照常继续游玩', async () => {
+  await step('剧本解绑后原样重发，按自由剧情继续游玩', async () => {
     const before = await story()
-    await composer().fill('领取任务奖励'); await composer().press('Enter')
+    await composer().press('Enter')
     for (let i = 0; i < 120 && (await story()).replies === before.replies; i++) await pause(500)
     assert.equal((await story()).replies, before.replies + 1, '清除后可以正常写出下一轮')
+    const saved = await savedChat()
+    assert.equal(saved.mode, 'story')
+    assert.deepEqual(saved.scriptState, scriptState)
+    assert.equal(saved.messages.filter(message => message.role === 'user' && message.text === stoppedInput).length, 1)
     report.failedTurnCleanup = true
   })
 }

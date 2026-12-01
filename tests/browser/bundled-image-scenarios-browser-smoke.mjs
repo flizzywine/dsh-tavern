@@ -303,7 +303,7 @@ try{
   document.body.append(row)
  })
  await page.waitForFunction(()=>document.querySelector('#right-independent-portrait').hasAttribute('data-dti-agent-independent'))
- const readingLayout=await page.locator('#agent-reading-layout-fixture').evaluate(row=>{
+ const measureReadingLayout=()=>page.locator('#agent-reading-layout-fixture').evaluate(row=>{
   const rect=id=>row.querySelector('#'+id).querySelector('img').getBoundingClientRect()
   const alongside=(id, image, side)=>{
    const range=document.createRange()
@@ -322,7 +322,14 @@ try{
    }),
   }
  })
- assert.deepEqual(readingLayout,{rightWraps:true,leftWraps:true,toolbarsAligned:true})
+ // Layout passes keep running after the pairing attributes appear (image sizes, paddings), so poll until it settles.
+ const expectedReadingLayout={rightWraps:true,leftWraps:true,toolbarsAligned:true}
+ let readingLayout=await measureReadingLayout()
+ for(let attempt=0;attempt<60&&JSON.stringify(readingLayout)!==JSON.stringify(expectedReadingLayout);attempt++){
+  await page.waitForTimeout(100)
+  readingLayout=await measureReadingLayout()
+ }
+ assert.deepEqual(readingLayout,expectedReadingLayout)
  await page.locator('#agent-reading-layout-fixture').evaluate(row=>row.remove())
  const crowded=page.locator('#crowded-agent-turn')
  await page.evaluate(()=>{

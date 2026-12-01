@@ -1,4 +1,5 @@
 import {roundBody, streamTailClosed} from '../../../lib/domain/round-body.js'
+import {normalizeBackgroundTaskMinChars, replyCharCount} from '../../../lib/domain/background-task-min-chars.js'
 
 // Only the existing commit event admits automatic writes. Reads and saved projections
 // (including opening recovery) deliberately have no path to this writer.
@@ -24,7 +25,7 @@ export function registerAutoFigureObserver({storyEvents, chatHeaderForSession, d
 
 // Stage-owned adapter. Core saves and streams know only optional observers.
 export function createStageStoryObserver({settlementQueued, modService, stageDirector, chatPersistence,
-  chatHeaderForSession, dialogueBubbles, readStageChat, readReplyPrefix, activeRoundBodies, streamed = () => {}}) {
+  chatHeaderForSession, dialogueBubbles, readStageChat, readReplyPrefix, activeRoundBodies, readTavernSettings, streamed = () => {}}) {
   return {
     activity:chat => ({director:stageDirector.activity(chat)}),
     modelChanged:() => modService.invalidate(),
@@ -51,19 +52,26 @@ export function createStageStoryObserver({settlementQueued, modService, stageDir
       if (signal?.aborted || !config?.enabled) return null
       const chat = await readStageChat(sessionId)
       if (signal?.aborted || !chat) return null
+      const settings = typeof readTavernSettings === 'function' ? await readTavernSettings().catch(() => null) : null
+      if (signal?.aborted) return null
+      const minCharsEnabled = settings?.backgroundTaskMinCharsEnabled === true
+      const minChars = normalizeBackgroundTaskMinChars(settings?.backgroundTaskMinChars)
       const director = config?.enabled && config.stage?.director === true ? await stageDirector.beginStream(chat,turn) : null
       if (signal?.aborted) { await director?.cancel(); return null }
       const prefix = readReplyPrefix(sessionId,turn)
       const active = {turn, branchId:chat.timeline?.branchId, body:roundBody([{kind:'markdown',text:prefix}], {chatId:chat.id,branchId:chat.timeline?.branchId,turn,streaming:true})}
       activeRoundBodies.set(sessionId,active)
       const isCurrent = () => !signal?.aborted && activeRoundBodies.get(sessionId) === active
+      let admitted = !minCharsEnabled || replyCharCount(prefix) > minChars
       return {update(text) {
         const full = [prefix,text].filter(Boolean).join('\n\n')
         active.body = roundBody([{kind:'markdown',text:full}],{chatId:chat.id,branchId:chat.timeline?.branchId,turn,streaming:true})
+        if (!admitted && replyCharCount(full) > minChars) admitted = true
+        if (!admitted) return undefined
         // 自动素材 casts a new speaker as soon as their line is finished (it never holds up the stream)
         void Promise.resolve().then(() => streamed(chat, active.body, turn, isCurrent)).catch(() => {})
         return director?.update(active.body.displayUnits,streamTailClosed(full,active.body.displayUnits))
-      }, finish() {return director?.finish(active.body.displayUnits)},
+      }, finish() {return admitted ? director?.finish(active.body.displayUnits) : director?.cancel()},
       cancel() {if (activeRoundBodies.get(sessionId) === active) activeRoundBodies.delete(sessionId);return director?.cancel()}}
     },
   }

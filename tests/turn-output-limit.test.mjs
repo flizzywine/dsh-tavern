@@ -68,3 +68,40 @@ test('a provider that stops mid-stream still keeps the body it already streamed'
   assert.equal(h.finalized[0].assistantText, '门扇无声滑开的刹那，璀璨夺目的暖黄水晶灯光倾泻而出，瞬间将我们母子二人笼罩在一片奢靡温热的空气里。')
   assert.equal(h.finalized[0].incomplete, true)
 })
+
+test('未提交正文或空回的 turn/end 不触发自动候选项', async () => {
+  const handlers = new Map()
+  const autoChoiceCalls = []
+  const session = {
+    id: 'session',
+    events: [
+      { type: 'turn/start', data: { turn: 2 } },
+      { type: 'assistant/message', seq: 1, data: { turn: 2, message: { id: 'm-2', source: { kind: 'model' }, content: [] } } }
+    ]
+  }
+  registerTurnLifecycleHooks({
+    ctx: { on: (name, fn) => handlers.set(name, fn) },
+    autoChoices: { cancel() {}, completed: async value => autoChoiceCalls.push(value) },
+    pluginBodyGeneration: { validateResult: async () => {} },
+    reconcileWhenIdle() {},
+    backgroundAgentRunner: { owns: () => false },
+    hookChatForSession: async () => undefined,
+    clearRuntimePresetRequestState() {},
+    contentText: () => '',
+    ensureNativeSystemPrefix: async () => {},
+    foregroundStrategies: {},
+    nativeWorldBookTemplateContext: async () => ({}),
+    publishResourceWorkspace: async () => null,
+    readChatCard: async () => undefined,
+    requestPerformance: { run: async (_method, _id, operation) => operation() },
+    userMessageForTurn: () => ({ role: 'user', content: [] }),
+    requestIdForTurn: () => 'req',
+    runtimePrompt: () => '',
+    sessionStore: { flush() {} },
+    turnOrchestrator: { recordFailure: async () => {}, modeFor: async () => 'story' },
+    foregroundHandoff: { finalize: async () => ({ saved: true }), end: () => false },
+    replaceAssistantReply() {},
+  })
+  handlers.get('session/event')(session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+  assert.equal(autoChoiceCalls.length, 0)
+})

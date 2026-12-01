@@ -23,6 +23,7 @@ import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NA
 import { normalizeDisabledForegroundTools, WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_RUNTIME_TOOLS, WORKBENCH_UPDATE_LOREBOOK_TOOL } from './foreground-tools.js'
 import { playToolNames } from './play-request-policy.js'
 import { variableUpdateFor } from './variable-update.js'
+import { buildGuideRequest } from './turn-guides.js'
 import { replyProse } from './reply-prose.js'
 import { captureBodyRegenerationSource } from './body-regeneration-materials.js'
 import { frameUserInput } from './agent-input-frame.js'
@@ -826,15 +827,20 @@ export function createTurnOrchestrator(options) {
       chat.worldBookError = foregroundWorldBook.error
     }
     const plannedUserName = chat.macroState?.userName
-    const planBody = state => {
+    const storyTurn = Number.isSafeInteger(input.storyTurn) ? input.storyTurn : turn
+    const planBody = (state, waitForGuide) => {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName
         ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
+      const guideRequest = buildGuideRequest({
+        stage: 'body', turn, storyTurn, beforeBody: !preview, waitForGuide, signal: input.signal
+      })
       return planner.plan({ purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText,
         sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
+        guideRequest,
         worldBookContext, worldBookTitleHints: foregroundWorldBook?.titleHints })
     }
-    const plan = await planBody(chat)
+    const plan = await planBody(chat, true)
     // Seam to the plugin layer; it never throws and drops a failing plugin's part.
     const pluginSections = Object.hasOwn(input, 'pluginSections') && Array.isArray(input.pluginSections)
       ? clone(input.pluginSections)
@@ -909,7 +915,9 @@ export function createTurnOrchestrator(options) {
         if (isDeepStrictEqual(current.regenerationMaterials.generationState, preparedState.regenerationMaterials.generationState)
           && isDeepStrictEqual(latest.macroState?.userName, plannedUserName)
           && isDeepStrictEqual(current.regenerationState.tavernHelperScriptVariables, preparedState.regenerationState.tavernHelperScriptVariables)) return undefined
-        const refreshed = await planBody(latest)
+        // Preparation holds the save transaction here. The first plan already
+        // gave Guide sources their wait window, outside the transaction.
+        const refreshed = await planBody(latest, false)
         return buildFrame(latest, refreshed, regeneration(latest, refreshed.systemPromptText))
       }) || frame
     }
@@ -1087,7 +1095,7 @@ export function createTurnOrchestrator(options) {
         }
         if (items.length) changes.push({ op: 'splice', path: ['messages'], index: count, deleteCount: 0, items })
       }
-      if (await store.patchChat(before.id, revision, changes, metadata)) return result
+      if (await store.patchChat(before.id, revision, changes, { ...metadata, returnProjection: ['id', '_storageRevision'] })) return result
     }
     return null
   }

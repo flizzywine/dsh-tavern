@@ -488,14 +488,16 @@ export function registerModelStreamHooks({
         // A hung iterator must not hold the foreground/settlement release path.
         if (!exhausted && iterator?.return) void Promise.resolve().then(() => iterator.return()).catch(() => {})
         progress('end')
+        const finalText = (rewriter ? replyBlocks.map(block => block.text).join('') : responseText) || toolStreamedText
         const completed = !failure && !options.signal?.aborted && finish && finish.kind !== 'error' && finish.kind !== 'aborted'
-        replyObserver?.finish(completed, completed && finish.kind === 'stop')
+        const emptyStop = finish?.kind === 'stop' && finalText.trim() === ''
+        replyObserver?.finish(completed && !emptyStop, completed && !emptyStop && finish.kind === 'stop')
         foregroundStrategies.completeRequest(options, completed)
         const owner = child ? child.chat : chat
         if (owner && requestRecord) {
           // complete() 内部同步进入 chatId 写盘队列，evidence()/settled() 会自动等待落盘，
           // 无需在流结束 finally 阻塞主回合提交。
-          void Promise.resolve(modelRequestLog.complete({ chatId: owner.id, id: requestRecord.id, sessionId, text: (rewriter ? replyBlocks.map(block => block.text).join('') : responseText) || toolStreamedText, finish, usage, error: failure,
+          void Promise.resolve(modelRequestLog.complete({ chatId: owner.id, id: requestRecord.id, sessionId, text: finalText, finish, usage, error: failure,
             interrupted: interrupted || (!failure && !finish) || finish?.kind === 'aborted' || options.signal?.aborted || Boolean(timing.interruption), timing }))
             .catch(error => { console.error('dsh-tavern: 模型结果日志写入失败', str(error && error.message || error)) })
         }

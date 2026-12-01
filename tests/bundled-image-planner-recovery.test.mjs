@@ -41,7 +41,9 @@ function legacyImage(anchor = paragraphs[1].text) {
     + '</prompts><negative>test watermark</negative></image>'
 }
 
-test('36 end-to-end planning rounds retain prompt contents through six channel protocols', async t => {
+// The six ComfyUI rounds each wait for the plugin's fixed 3 s job poll, so the whole
+// test takes ~35 s on its own: longer than the workflow's --test-timeout=30000.
+test('36 end-to-end planning rounds retain prompt contents through six channel protocols', { timeout: 120_000 }, async t => {
   let scenario, sent, attached, updates, plannerRequests, settleTurn
   const fixture = await imagePluginFixture(t, {
     config: { imageChannels: channels.slice(1), imageBackend: 'sdwebui', activeImageChannel: 'sdwebui', comfyMode: 'workflow',
