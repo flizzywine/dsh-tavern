@@ -259,7 +259,7 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   assert.match(JSON.stringify(native.requests[0].system), /set_guide/)
   assert.deepEqual(native.requests[0].tools.map(tool => tool.name), ['set_guide'])
   assert.match(JSON.stringify(native.requests[0].messages), /<本局资料>/)
-  assert.equal(await guide({ gameId }), '【侧边导演 Guide】\n' + firstGuide)
+  assert.equal(await guide({ gameId }), '【侧边导演方向参考（仅作本轮大致走向参考；具体场景衔接、节奏、台词、角色反应与细节请结合当前剧情和人物性格自由发挥，不必机械照搬）】\n' + firstGuide)
 
   reply = '我们还可以聊聊失踪者最后一次露面。'
   const following = await ask('following', '脑暴一下其他方向，先不应用。')

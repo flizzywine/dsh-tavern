@@ -4,6 +4,8 @@ import { apply, name } from '../tavern-plugin/packages/dsh-tavern-story-director
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 import { buildGuideRequest, resolveTurnGuides } from '../tavern-plugin/lib/domain/turn-guides.js'
 
+const GUIDE_PREFIX = '【侧边导演方向参考（仅作本轮大致走向参考；具体场景衔接、节奏、台词、角色反应与细节请结合当前剧情和人物性格自由发挥，不必机械照搬）】\n'
+
 test('统一 Guide 注入模块：同一轮正文、结算、演出导演对齐，候选项与下一轮正文对齐', async () => {
   const records = new Map()
   const handlers = new Map()
@@ -50,7 +52,7 @@ test('统一 Guide 注入模块：同一轮正文、结算、演出导演对齐�
     guideRequest: buildGuideRequest({ stage: 'body', turn: 2, storyTurn: 2, beforeBody: true })
   })
   assert.match(candForTurn2.guideText, /保持克制叙事[\s\S]*第一轮：雨夜敲门/)
-  assert.deepEqual(materialForTurn2.texts, ['保持克制叙事', '【侧边导演 Guide】\n第一轮：雨夜敲门'])
+  assert.deepEqual(materialForTurn2.texts, ['保持克制叙事', GUIDE_PREFIX + '第一轮：雨夜敲门'])
   assert.match(bodyTurn2.text, /保持克制叙事[\s\S]*第一轮：雨夜敲门/)
 
   // 第 2 轮正文落盘后：结算、演出导演和第 2 轮重生成仍对齐第 2 轮；候选项与第 3 轮正文对齐第 3 轮
@@ -65,10 +67,10 @@ test('统一 Guide 注入模块：同一轮正文、结算、演出导演对齐�
   const regenTurn2 = await resolveTurnGuides({
     stage: 'regeneration-cache', chat: chat2, turn: 3, storyTurn: 2, includeManual: false, guideSections
   })
-  assert.deepEqual(settlementTurn2.texts, ['保持克制叙事', '【侧边导演 Guide】\n第一轮：雨夜敲门'])
+  assert.deepEqual(settlementTurn2.texts, ['保持克制叙事', GUIDE_PREFIX + '第一轮：雨夜敲门'])
   assert.match(stageTurn2.dynamicText, /保持克制叙事[\s\S]*第一轮：雨夜敲门/)
   assert.doesNotMatch(stageTurn2.dynamicText, /第二轮：递出密信/)
-  assert.deepEqual(regenTurn2.texts, ['【侧边导演 Guide】\n第一轮：雨夜敲门'])
+  assert.deepEqual(regenTurn2.texts, [GUIDE_PREFIX + '第一轮：雨夜敲门'])
 
   const candForTurn3 = await planner.plan({
     purpose: 'candidate', card, chat: chat2, task: '生成候选',
@@ -92,7 +94,7 @@ test('统一 Guide 注入模块：同一轮正文、结算、演出导演对齐�
     purpose: 'candidate', card, chat: chat2, task: '生成候选',
     guideRequest: buildGuideRequest({ stage: 'candidate', chat: chat2 })
   })
-  assert.deepEqual(settlementTurn2AfterClear.texts, ['保持克制叙事', '【侧边导演 Guide】\n第一轮：雨夜敲门'])
+  assert.deepEqual(settlementTurn2AfterClear.texts, ['保持克制叙事', GUIDE_PREFIX + '第一轮：雨夜敲门'])
   assert.match(stageTurn2AfterClear.dynamicText, /第一轮：雨夜敲门/)
-  assert.doesNotMatch(candForTurn3AfterClear.guideText, /侧边导演 Guide/)
+  assert.doesNotMatch(candForTurn3AfterClear.guideText, /侧边导演方向参考/)
 })

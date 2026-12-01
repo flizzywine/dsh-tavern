@@ -5,6 +5,7 @@ import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planne
 
 const version = turn => 'version-' + turn
 const direction = '让调查触及同伴之间的信任。'
+const GUIDE_PREFIX = '【侧边导演方向参考（仅作本轮大致走向参考；具体场景衔接、节奏、台词、角色反应与细节请结合当前剧情和人物性格自由发挥，不必机械照搬）】\n'
 const selection = { provider: 'configured', model: 'director-model' }
 const writeQueue = (request, queue = [direction]) => request.tools[0].execute({ queue })
 
@@ -104,8 +105,8 @@ test('长线、短期和阻尼可以自然讨论，只有调用 set_guide 才写
   assert.equal(applied.turns.at(-1).reply, '已更新 Guide 队列（待用 1 条）。')
   assert.equal(applied.turns.at(-1).applied, true)
   assert.deepEqual(applied.turns.at(-1).appliedQueue, [combined])
-  assert.equal(await f.guide(), '【侧边导演 Guide】\n' + combined)
-  assert.equal(await f.guideAt(2), '【侧边导演 Guide】\n' + combined)
+  assert.equal(await f.guide(), GUIDE_PREFIX + combined)
+  assert.equal(await f.guideAt(2), GUIDE_PREFIX + combined)
   assert.equal(await f.guide('another'), '')
   await f.ask('apply', '用第一条，关系慢热一点。')
   assert.equal(f.requests.length, 2)
@@ -130,7 +131,7 @@ test('set_guide 可以更新、替换和清空 Guide 队列，且进入正文 us
   } })
   const body = await planner.plan({ purpose: 'body', chat: { sessionId: 'game', mode: 'story' }, card: { name: '角色' },
     guideRequest: { beforeBody: true, turn: 2, storyTurn: 2 } })
-  assert.match(body.text, /<user_guide>[\s\S]*【侧边导演 Guide】\s*让调查触及同伴之间的信任。[\s\S]*<\/user_guide>/)
+  assert.match(body.text, /<user_guide>[\s\S]*【侧边导演方向参考[\s\S]*让调查触及同伴之间的信任。[\s\S]*<\/user_guide>/)
 
   f.model(async request => { await writeQueue(request, []); return '' })
   assert.equal((await f.ask('clear', '清空 Guide。')).turns.at(-1).reply, '已清空待用 Guide。')
@@ -319,8 +320,8 @@ test('Guide 队列按保存的正文推进，失败、同轮重生成、回退�
   const f = fixture({ model: null, history: ({ from, to }) => story.filter(row => row.turn >= from && row.turn <= to) })
   const [first, second, third] = ['发现旧地图\n保留细节', '确认地图标记', '去码头调查']
   await f.call('set-queue', { items: [first, second, third] })
-  assert.equal(await f.guideAt(2), '【侧边导演 Guide】\n' + first)
-  assert.equal(await f.guideAt(5), '【侧边导演 Guide】\n' + first)
+  assert.equal(await f.guideAt(2), GUIDE_PREFIX + first)
+  assert.equal(await f.guideAt(5), GUIDE_PREFIX + first)
   assert.equal((await f.call('state')).guideQueue.usedCount, 0)
   f.move(5)
   f.savedOnly(true)
