@@ -89,3 +89,27 @@ test('user stop aborts a streaming window without cancelling the foreground or r
   assert.equal(f.calls.length,1,'body commit cannot start a post-stop fallback')
   assert.equal(f.read().messages.at(-1).text,text(13))
 })
+
+test('a failed request is cancelled by its observer and the resend of the same body starts its own director', async t => {
+  const started = deferred()
+  const f = await fixture(async request => {
+    const tail = directorPromptData(request)
+    await request.onToolCall({name:'stage_update',arguments:{sequence:1,through:tail.reply.length,done:false,beats:answer.beats.slice(0,1)}})
+    started.resolve()
+    await waitForAbort(request)
+  })
+  t.after(() => f.dispose())
+  f.beginReply(2)
+  // First attempt (e.g. the 400 of a refused thinking signature): its observer opens, streams nothing, and is cancelled.
+  const first = await f.director.beginStream(f.read(),2)
+  first.cancel()
+  assert.equal(f.calls.length,0)
+  // The resend of the same body operation: a new observer whose text reaches a live director.
+  const second = await f.director.beginStream(f.read(),2)
+  second.update(text(7)); await started.promise
+  assert.equal(f.calls.length,1,'the resent request has its director')
+  assert.equal(f.tasks.activity(f.read()).director?.busy,true)
+  // A late cancel from the first attempt cannot stop the new one.
+  first.cancel()
+  assert.equal(f.calls[0].signal.aborted,false)
+})
