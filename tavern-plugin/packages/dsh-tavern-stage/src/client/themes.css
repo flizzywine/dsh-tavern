@@ -7771,6 +7771,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-lease-hud-error { margin: 0; padding: 6px 12px; border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: var(--gal-ui-muted); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
 .fork-gal-lease-avatar { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; overflow: hidden; border-radius: 50%; background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--gal-ui-line); font-weight: 700; line-height: 1; }
 .fork-gal-lease-avatar-img { width: 100%; height: 100%; object-fit: cover; }
+/* FigurePortrait: the figure's whole picture in the card's box, placed by its head (lease-hud.cjs) */
+.fork-gal-lease-portrait { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.fork-gal-lease-portrait > img { position: absolute; left: 50%; width: auto; max-width: none; user-select: none; }
 /* a name without a figure: a stand-in silhouette on the name's own colour (leaseNameColor) */
 .fork-gal-lease-avatar.is-placeholder { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--face-color) 72%, white), var(--face-color) 58%, color-mix(in srgb, var(--face-color) 62%, black)); }
 .fork-gal-lease-avatar-silhouette { width: 100%; height: 100%; fill: color-mix(in srgb, var(--face-color) 22%, black); }
