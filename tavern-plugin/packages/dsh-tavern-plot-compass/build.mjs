@@ -22,6 +22,7 @@ function wrapSource(bodies) {
     '    const module = { exports: {} }',
     '    const exports = module.exports',
     '    let React = null',
+    '    let ReactDOM = null',
     '    try {',
     "      React = require('react')",
     '    } catch (error) {',
@@ -30,6 +31,7 @@ function wrapSource(bodies) {
     '      exports.inject = []',
     '      return module.exports',
     '    }',
+    "    try { ReactDOM = require('react-dom') } catch {}",
     '    const h = React.createElement',
     '    const { Fragment, useEffect, useState } = React',
     ''

@@ -62,6 +62,7 @@ exports.inject = ['tavernUi']
 exports.apply = apply
 exports.PlotCompassPanel = PlotCompassPanel
 exports.PlotCompassComposerDock = PlotCompassComposerDock
+exports.PlotCompassComposerTool = PlotCompassComposerTool
 exports.PlotCompassStatusSection = PlotCompassStatusSection
 exports.__test = {
   PC_PANEL_ID,

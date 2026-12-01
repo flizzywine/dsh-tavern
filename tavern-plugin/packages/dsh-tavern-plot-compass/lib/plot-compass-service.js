@@ -66,6 +66,14 @@ function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
+function formatTaskFailure(error, fallback, abortedFallback = fallback) {
+  const raw = str(error?.message || (typeof error === 'string' ? error : '')).trim()
+  const isGenericAbort = error?.name === 'AbortError'
+    && (!raw || /^(?:this operation was aborted|the operation was aborted|aborted|aborterror)\.?$/i.test(raw))
+  if (isGenericAbort) return abortedFallback || fallback
+  return raw || fallback
+}
+
 export function normalizePlotCompassModel(value) {
   if (value === 'background' || value === 'foreground') return value
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -559,14 +567,14 @@ export function createPlotCompassService({
       })
       onStatus(str(gameId))
     } catch (error) {
-      if (controller.signal.aborted || error?.name === 'AbortError') {
+      if (controller.signal.aborted) {
         await setTaskState(gameId, { status: 'idle', scope, error: '' }).catch(onError)
         return
       }
       await setTaskState(gameId, {
         status: 'failed',
         scope,
-        error: str(error?.message || error) || '剧情罗盘推演失败',
+        error: formatTaskFailure(error, '剧情罗盘推演失败', '剧情罗盘推演请求被中断或超时，请重试'),
         ...(runResult?.traceSessionId ? { traceSessionId: str(runResult.traceSessionId) } : {})
       }).catch(onError)
     }
@@ -726,14 +734,14 @@ export function createPlotCompassService({
       onStatus(str(gameId))
     } catch (error) {
       streamTracker.close()
-      if (controller.signal.aborted || error?.name === 'AbortError') {
+      if (controller.signal.aborted) {
         await setTaskState(gameId, { status: 'idle', scope: 'chat', error: '' }).catch(onError)
         return
       }
       await setTaskState(gameId, {
         status: 'failed',
         scope: 'chat',
-        error: str(error?.message || error) || '剧情罗盘对话失败',
+        error: formatTaskFailure(error, '剧情罗盘对话失败', '剧情罗盘脑暴请求被中断或超时，请重试'),
         ...(runResult?.traceSessionId ? { traceSessionId: str(runResult.traceSessionId) } : {})
       }).catch(onError)
     } finally {
@@ -887,11 +895,11 @@ export function createPlotCompassService({
     abortSuggestionJob(id, force ? '玩家主动刷新脑暴建议' : '脑暴上下文已变化')
 
     if (typeof callModel !== 'function') {
-      return { status: 'unavailable', suggestions: null }
+      return { status: 'unavailable', error: '当前宿主环境不支持实时建议生成', suggestions: null }
     }
     const model = await resolveModel(id, record)
     if (!model) {
-      return { status: 'unavailable', suggestions: null }
+      return { status: 'unavailable', error: '请先配置可用的剧情罗盘模型（或前台/后台模型）', suggestions: null }
     }
 
     const previousItems = force
@@ -933,7 +941,7 @@ export function createPlotCompassService({
           playerName: ctxData.playerName
         })
         if (items.length === 0) {
-          return { status: 'empty', suggestions: null }
+          return { status: 'empty', error: '模型未返回有效的快捷灵感建议，请重试', suggestions: null }
         }
         const suggestionState = { items, contextKey, updatedAt: now() }
         rememberSuggestions(id, suggestionState)
@@ -954,10 +962,14 @@ export function createPlotCompassService({
         if (persistedUpdated) onStatus(id)
         return { status: 'done', suggestions: suggestionState }
       } catch (err) {
-        if (controller.signal.aborted || err?.name === 'AbortError') {
+        if (controller.signal.aborted) {
           return { status: 'aborted', suggestions: null }
         }
-        return { status: 'failed', error: str(err?.message || err) || '脑暴建议预测失败', suggestions: null }
+        return {
+          status: 'failed',
+          error: formatTaskFailure(err, '脑暴建议预测失败', '脑暴建议预测请求被中断或超时，请重试'),
+          suggestions: null
+        }
       } finally {
         if (suggestionJobs.get(id) === entry) suggestionJobs.delete(id)
       }
@@ -992,6 +1004,29 @@ export function createPlotCompassService({
     clearChatStream(id)
     await setTaskState(id, { status: 'idle', error: '' })
     return { status: 'idle' }
+  }
+
+  async function dismissError({ gameId, kind = 'all' } = {}) {
+    const id = str(gameId)
+    const target = kind === 'task' || kind === 'novel' ? kind : 'all'
+    if ((target === 'task' || target === 'all') && id && !jobs.has(id)) {
+      const current = await store.readGame(id).catch(() => null)
+      const projected = current ? projectTask(current, id) : null
+      if (projected?.status === 'failed' || current?.task?.status === 'failed' || current?.task?.error) {
+        await setTaskState(id, { status: 'idle', error: '' })
+      }
+    }
+    if ((target === 'novel' || target === 'all') && !blueprintJob) {
+      const projectedNovel = projectBlueprintTask()
+      if (projectedNovel.status === 'failed' || blueprintTaskState.status === 'failed' || blueprintTaskState.error) {
+        setBlueprintTask({ status: 'idle', progressText: '', error: '' })
+      }
+    }
+    const updated = id ? await store.readGame(id).catch(() => null) : null
+    return {
+      plotCompassTask: updated ? projectTask(updated, id) : { status: 'idle', scope: 'all', error: '', updatedAt: 0 },
+      novelBlueprintTask: projectBlueprintTask()
+    }
   }
 
   async function setEnabled({ gameId, enabled } = {}) {
@@ -1129,9 +1164,21 @@ export function createPlotCompassService({
     return `同时必须严格保持目标导向收束：所有生成或演进的路线均须导向达成玩家设定的${label}目标结果「${activeGoal.text}」。`
   }
 
+  async function recordAutoGenerationFailure(gameId, scope, error, fallback) {
+    const id = str(gameId)
+    if (!id || jobs.has(id)) return
+    const current = await store.readGame(id).catch(() => null)
+    if (!isPlotCompassEnabled(current)) return
+    await setTaskState(id, {
+      status: 'failed',
+      scope: PLOT_COMPASS_SCOPES.includes(scope) ? scope : 'all',
+      error: formatTaskFailure(error, fallback || '剧情罗盘自动推演失败')
+    }).catch(onError)
+  }
+
   async function autoEvolveAfterCompaction(gameId) {
+    const id = str(gameId)
     try {
-      const id = str(gameId)
       if (!id || jobs.has(id)) return null
       const record = await store.readGame(id)
       if (!isPlotCompassEnabled(record)) return null
@@ -1146,7 +1193,9 @@ export function createPlotCompassService({
         scope: 'all',
         guidance: '本次为上下文归卷后的增量演进：请对照最新剧情勾选已完成节拍/里程碑，延续玩家已点亮路线并补充新分支。' + goalGuidanceSuffix(compass)
       })
-    } catch {
+    } catch (error) {
+      onError(error)
+      await recordAutoGenerationFailure(id, 'all', error, '归卷后自动演进失败')
       return null
     }
   }
@@ -1168,7 +1217,15 @@ export function createPlotCompassService({
     const latestTurn = Math.max(Number(turn) || 0, await contextReader.latestTurn(id).catch(() => 0))
     if (!isAutoUpdateDue(record, latestTurn)) return null
     const model = await resolveModel(id, record)
-    if (!model) return null
+    if (!model) {
+      await recordAutoGenerationFailure(
+        id,
+        'all',
+        new Error('定时自动更新失败：请先配置可用的剧情罗盘模型（或前台/后台模型）'),
+        '定时自动更新失败：缺少可用模型'
+      )
+      return null
+    }
 
     const compass = readPlotCompass(record.compass)
     const interval = compass.autoUpdateInterval || 0
@@ -1182,8 +1239,9 @@ export function createPlotCompassService({
       scope: 'all',
       guidance,
       wait
-    }).catch(err => {
+    }).catch(async err => {
       onError(err)
+      await recordAutoGenerationFailure(id, 'all', err, '定时自动演进失败')
       return null
     })
   }
@@ -1254,7 +1312,19 @@ export function createPlotCompassService({
             novelCtx.blueprint.indexedChunks < novelCtx.blueprint.totalChunks &&
             !blueprintJob
           ) {
-            await continueNovel({ gameId: id, blueprintId: novelCtx.blueprint.id, wait: true }).catch(() => null)
+            await continueNovel({ gameId: id, blueprintId: novelCtx.blueprint.id, wait: true }).catch(err => {
+              onError(err)
+              if (!blueprintJob) {
+                setBlueprintTask({
+                  status: 'failed',
+                  blueprintId: novelCtx.blueprint.id,
+                  title: novelCtx.blueprint.title,
+                  progressText: '',
+                  error: formatTaskFailure(err, '自动续拆参考小说失败')
+                })
+              }
+              return null
+            })
           }
           trackGuidance = `同时参考小说处于顺轨改编模式，游标已顺延至第 ${advancedRef.cursorUnit + 1} 单元，请自然嫁接当前局势并继续向下推演。`
         }
@@ -1262,7 +1332,10 @@ export function createPlotCompassService({
           gameId: id,
           scope: 'shortTerm',
           guidance: `上一幕点亮的近期路线「${outcome.completedPinnedShortTitle}」全部节拍已在剧情中达成，请紧承最新回合结尾与已点亮的中长期方向，推演下一幕新的今期（2-5轮）多路线节拍。` + trackGuidance + goalGuidanceSuffix(outcome.compass)
-        }).catch(() => {})
+        }).catch(async err => {
+          onError(err)
+          await recordAutoGenerationFailure(id, 'shortTerm', err, '今期路线达成后自动续推失败')
+        })
       } else if (outcome?.pinnedShortLapsed && !jobs.has(id)) {
         let trackGuidance = ''
         const novelCtx = await resolveActiveNovelContext(outcome.compass)
@@ -1273,7 +1346,10 @@ export function createPlotCompassService({
           gameId: id,
           scope: 'shortTerm',
           guidance: `原定近期路线「${outcome.lapsedPinnedShortTitle}」因玩家行动或局势变化已不再成立（${outcome.lapsedPinnedShortReason}），请严格依据最新场面定格与已有中长期基调，重新推演符合当前因果与处境的今期（2-5轮）新分支。` + trackGuidance + goalGuidanceSuffix(outcome.compass)
-        }).catch(() => {})
+        }).catch(async err => {
+          onError(err)
+          await recordAutoGenerationFailure(id, 'shortTerm', err, '今期路线偏离后自动重推失败')
+        })
       }
       return outcome
     } catch (err) {
@@ -1441,7 +1517,7 @@ export function createPlotCompassService({
       return savedBp
     } catch (error) {
       if (blueprintJob?.controller === controller) blueprintJob = null
-      if (controller.signal.aborted || error?.name === 'AbortError') {
+      if (controller.signal.aborted) {
         setBlueprintTask({ status: 'idle', progressText: '', error: '' })
         return null
       }
@@ -1450,7 +1526,7 @@ export function createPlotCompassService({
         blueprintId: targetId,
         title,
         progressText: '',
-        error: str(error?.message || error) || '小说叙事骨架拆解失败'
+        error: formatTaskFailure(error, '小说叙事骨架拆解失败', '小说拆书请求被中断或超时，请重试')
       })
       return null
     }
@@ -1796,6 +1872,7 @@ export function createPlotCompassService({
     predictBrainstormSuggestions,
     clearChat,
     cancel,
+    dismissError,
     setEnabled,
     setModel,
     pin,

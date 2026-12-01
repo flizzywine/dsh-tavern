@@ -455,6 +455,48 @@ const PC_CSS_TEXT = `
   background: color-mix(in oklab, var(--pc-bad) 12%, transparent);
   color: var(--pc-bad);
 }
+.pc-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  word-break: break-word;
+}
+.pc-alert-title {
+  font-weight: 700;
+  font-size: 12px;
+}
+.pc-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.pc-alert-close {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0.78;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pc-alert-close:hover {
+  opacity: 1;
+  background: color-mix(in oklab, currentColor 12%, transparent);
+}
 .pc-alert-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pc-toast {
   position: absolute;
@@ -1233,6 +1275,12 @@ const PC_CSS_TEXT = `
   border-color: rgba(38, 130, 101, 0.28);
   background: rgba(38, 130, 101, 0.08);
 }
+.dsh-tavern-compass-dock-btn.is-error,
+.dsh-tavern-compass-dock-btn.is-pinned.is-error {
+  color: var(--dsw-static-red-500, #c64545);
+  border-color: rgba(198, 69, 69, 0.42);
+  background: rgba(198, 69, 69, 0.12);
+}
 .pc-compass-icon {
   display: block;
   flex: none;
@@ -1285,6 +1333,12 @@ const PC_CSS_TEXT = `
   border-color: rgba(38, 130, 101, 0.24);
   background: rgba(38, 130, 101, 0.1);
 }
+.dsh-tavern-compass-tool-btn.is-error,
+.dsh-tavern-compass-tool-btn.is-pinned.is-error {
+  color: var(--dsw-static-red-500, #c64545);
+  border-color: rgba(198, 69, 69, 0.42);
+  background: rgba(198, 69, 69, 0.12);
+}
 .dsh-tavern-compass-tool-glyph {
   display: inline-flex;
   align-items: center;
@@ -1295,6 +1349,95 @@ const PC_CSS_TEXT = `
 .dsh-tavern-compass-tool-dot {
   position: absolute; top: 3px; right: 3px; width: 5px; height: 5px;
   border-radius: 50%; background: currentColor;
+}
+.dsh-tavern-compass-tool-dot.is-error {
+  width: 7px; height: 7px; top: 2px; right: 2px;
+  background: var(--dsw-static-red-500, #c64545);
+  box-shadow: 0 0 0 1.5px var(--dsw-alias-bg-base, #fff);
+}
+.dsh-tavern-compass-status-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(198, 69, 69, 0.42);
+  background: rgba(198, 69, 69, 0.1);
+  color: var(--dsw-static-red-500, #c64545);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.pc-floating-alert {
+  position: fixed;
+  right: 16px;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  z-index: 9800;
+  width: min(360px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(198, 69, 69, 0.55);
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base, #ffffff));
+  color: var(--dsw-alias-label-primary, #1f2328);
+  box-shadow: 0 10px 28px rgba(18, 18, 28, 0.22);
+  font-size: 12.5px;
+  line-height: 1.5;
+  animation: pc-rise 0.18s ease-out both;
+}
+.pc-floating-alert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pc-floating-alert-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--dsw-static-red-500, #c64545);
+}
+.pc-floating-alert-msg {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  word-break: break-word;
+  opacity: 0.92;
+}
+.pc-floating-alert-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pc-floating-alert-btn {
+  appearance: none;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(128, 128, 142, 0.28);
+  background: rgba(128, 128, 142, 0.12);
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pc-floating-alert-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.pc-floating-alert-btn.is-primary {
+  border-color: rgba(198, 69, 69, 0.55);
+  background: rgba(198, 69, 69, 0.16);
+  color: var(--dsw-static-red-500, #c64545);
+}
+.pc-floating-alert-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .dsh-tavern-compass-tool-btn .dsh-tavern-compass-spinner { width: 13px; height: 13px; }
 .dsh-tavern-compass-spinner {

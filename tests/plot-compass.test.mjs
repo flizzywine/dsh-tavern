@@ -3008,3 +3008,275 @@ test('剧情罗盘面板脑暴实时预测 UI：自动拉取、流式/回复无�
 
   await act(async () => { root.unmount() })
 })
+
+test('剧情罗盘生成失败不静默：非主动 AbortError、自动更新缺模型、实时建议失败原因与 dismissError', async () => {
+  const { createPlotCompassService, normalizeGameRecord } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass-service.js')
+
+  const records = new Map()
+  const statusHistory = []
+  let tick = 1000
+  let modelAvailable = true
+  let agentMode = 'upstream-abort'
+
+  const store = {
+    async readGame(gameId) {
+      return structuredClone(records.get(gameId) || normalizeGameRecord({ enabled: true }))
+    },
+    async updateGame(gameId, mutator) {
+      const current = await store.readGame(gameId)
+      const next = await mutator(current)
+      if (next !== undefined) {
+        const normalized = normalizeGameRecord(next)
+        records.set(gameId, normalized)
+        return structuredClone(normalized)
+      }
+      return current
+    }
+  }
+
+  let releaseCancelable = null
+  const service = createPlotCompassService({
+    store,
+    contextReader: {
+      latestTurn: async () => 6,
+      recentMessages: async () => [],
+      load: async () => ({
+        card: { name: '林疏' },
+        playerName: '你',
+        messages: [{ role: 'assistant', turn: 6, text: '茶馆门外雨声渐急。' }],
+        basedOnTurn: 6
+      })
+    },
+    promptText: () => 'planner prompt',
+    resolveModel: async () => (modelAvailable ? { provider: 'mock', model: 'bg-1' } : null),
+    runAgent: async ({ signal }) => {
+      if (agentMode === 'upstream-abort') {
+        const err = new Error('This operation was aborted')
+        err.name = 'AbortError'
+        throw err
+      }
+      if (agentMode === 'hang-until-cancel') {
+        return await new Promise((_, reject) => {
+          releaseCancelable = () => {
+            const err = new Error('aborted by player')
+            err.name = 'AbortError'
+            reject(err)
+          }
+          signal?.addEventListener('abort', releaseCancelable, { once: true })
+        })
+      }
+      return { text: '' }
+    },
+    callModel: async () => '',
+    onStatus: gameId => {
+      statusHistory.push(structuredClone(records.get(gameId)?.task))
+    },
+    onError: () => {},
+    now: () => ++tick
+  })
+
+  await service.setEnabled({ gameId: 'g-err', enabled: true })
+
+  // 1. 上游/超时抛出 AbortError（非玩家主动取消）：必须记为 failed 并给明确报错，不得静默归回 idle
+  const abortRes = await service.generate({ gameId: 'g-err', scope: 'shortTerm', wait: true })
+  assert.equal(abortRes.status, 'failed')
+  assert.equal(abortRes.plotCompassTask.status, 'failed')
+  assert.match(abortRes.plotCompassTask.error, /中断或超时/)
+
+  // 2. 脑暴对话收到非主动 AbortError 同样记为 failed
+  const chatAbortRes = await service.chat({ gameId: 'g-err', message: '帮我想一个反转', wait: true })
+  assert.equal(chatAbortRes.status, 'failed')
+  assert.equal(chatAbortRes.plotCompassTask.scope, 'chat')
+  assert.match(chatAbortRes.plotCompassTask.error, /中断或超时/)
+
+  // 3. dismissError 安全清除失败状态
+  const dismissed = await service.dismissError({ gameId: 'g-err', kind: 'task' })
+  assert.equal(dismissed.plotCompassTask.status, 'idle')
+  assert.equal(dismissed.plotCompassTask.error, '')
+
+  // 4. 玩家主动取消仍正确复位为 idle，不报失败
+  agentMode = 'hang-until-cancel'
+  const runningPromise = service.generate({ gameId: 'g-err', scope: 'all', wait: false })
+  await runningPromise
+  await service.cancel({ gameId: 'g-err' })
+  await service.wait('g-err')
+  const afterCancel = await store.readGame('g-err')
+  assert.equal(afterCancel.task.status, 'idle')
+  assert.equal(afterCancel.task.error, '')
+
+  // 5. 定时自动更新到达间隔但缺少可用模型时，必须写入 failed 并推送，而不是静默 return null
+  await service.setPreferences({ gameId: 'g-err', autoUpdateInterval: 3 })
+  modelAvailable = false
+  await service.autoUpdateOnTurn({ gameId: 'g-err', turn: 6, wait: true })
+  const afterAutoFail = await store.readGame('g-err')
+  assert.equal(afterAutoFail.task.status, 'failed')
+  assert.match(afterAutoFail.task.error, /定时自动更新失败.*模型/)
+  assert.ok(statusHistory.some(item => item?.status === 'failed' && /定时自动更新失败/.test(item?.error || '')))
+
+  // 6. 脑暴实时建议预测：缺模型与空结果均返回明确 error 字段
+  const unavailSug = await service.predictBrainstormSuggestions({ gameId: 'g-err', force: true })
+  assert.equal(unavailSug.status, 'unavailable')
+  assert.match(unavailSug.error || '', /模型/)
+
+  modelAvailable = true
+  const emptySug = await service.predictBrainstormSuggestions({ gameId: 'g-err', force: true })
+  assert.equal(emptySug.status, 'empty')
+  assert.match(emptySug.error || '', /未返回有效/)
+})
+
+test('剧情罗盘前端失败明确告知 UI：顶栏跨页签固定告警、脑暴手动刷新报错、输入栏浮层与状态页提示', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    document: dom.window.document,
+    setTimeout,
+    clearTimeout,
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const watchers = new Set()
+  const rpcCalls = []
+  const openedPanels = []
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 5,
+    plotCompassTask: { status: 'running', scope: 'shortTerm', error: '', updatedAt: 100 },
+    novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '', updatedAt: 0 },
+    plotCompass: {
+      ...emptyPlotCompass(),
+      basedOnTurn: 4
+    }
+  }
+  const emitState = () => {
+    for (const cb of [...watchers]) cb(structuredClone(statePayload))
+  }
+
+  const ui = {
+    openPanel(panelId, gid) {
+      openedPanels.push([panelId, gid])
+      return true
+    },
+    watchState(_gid, name, cb) {
+      if (name === 'compass') watchers.add(cb)
+      return () => watchers.delete(cb)
+    },
+    async callHost(name, args) {
+      rpcCalls.push([name, args])
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:generate') {
+        statePayload.plotCompassTask = { status: 'running', scope: args.scope || 'all', error: '', updatedAt: 300 }
+        return { ok: true, status: 'running', scope: args.scope || 'all' }
+      }
+      if (name === 'plot-compass:dismiss-error') {
+        statePayload.plotCompassTask = { status: 'idle', scope: 'all', error: '', updatedAt: 400 }
+        return { ok: true, plotCompassTask: structuredClone(statePayload.plotCompassTask), novelBlueprintTask: structuredClone(statePayload.novelBlueprintTask) }
+      }
+      if (name === 'plot-compass:suggest-brainstorm') {
+        return { ok: true, status: 'failed', error: '模型配额不足（429）', suggestions: null }
+      }
+      return { ok: true }
+    }
+  }
+
+  // 1. 面板未打开时，仅挂载输入栏按钮 PlotCompassComposerTool
+  const toolHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(toolHost)
+  const toolRoot = createRoot(toolHost)
+  await act(async () => { toolRoot.render(React.createElement(mod.PlotCompassComposerTool, { ui, sessionId: 'g-ui-err', busy: false })) })
+
+  // 后台推演从 running -> failed
+  statePayload.plotCompassTask = { status: 'failed', scope: 'shortTerm', error: '上游模型 503 服务不可用', updatedAt: 200 }
+  await act(async () => { emitState() })
+
+  const toolBtn = toolHost.querySelector('button.dsh-tavern-compass-tool-btn')
+  assert.ok(toolBtn.classList.contains('is-error'), '输入栏罗盘按钮应进入失败红态')
+  assert.ok(toolHost.querySelector('.dsh-tavern-compass-tool-dot.is-error'), '输入栏罗盘按钮应展示错误红点')
+  assert.match(toolBtn.getAttribute('aria-label') || '', /上游模型 503 服务不可用/)
+
+  const floatingAlert = dom.window.document.querySelector('.pc-floating-alert[role="alert"]')
+  assert.ok(floatingAlert, '面板未打开时应在主界面弹出全局失败浮层')
+  assert.match(floatingAlert.textContent, /今期路线生成失败/)
+  assert.match(floatingAlert.textContent, /上游模型 503 服务不可用/)
+
+  // 点击浮层「重试」直接发起 plot-compass:generate，并收起浮层
+  const floatingRetry = [...floatingAlert.querySelectorAll('button')].find(b => b.textContent === '重试')
+  assert.ok(floatingRetry)
+  await act(async () => { floatingRetry.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(rpcCalls.some(([name, args]) => name === 'plot-compass:generate' && args.scope === 'shortTerm'))
+  assert.equal(dom.window.document.querySelector('.pc-floating-alert'), null)
+
+  // 2. 再次失败，同时挂载可见的 PlotCompassPanel：外部浮层不重复弹出，面板顶栏固定区跨页签始终可见
+  const panelHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(panelHost)
+  const panelRoot = createRoot(panelHost)
+  await act(async () => { panelRoot.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-err', visible: true })) })
+
+  statePayload.plotCompassTask = { status: 'failed', scope: 'all', error: 'API Key 无效（401）', updatedAt: 500 }
+  await act(async () => { emitState() })
+  assert.equal(dom.window.document.querySelector('.pc-floating-alert'), null, '面板已打开可见时不应重复弹出外部浮层')
+
+  // 切到「设置」页签：顶栏固定区的红色告警条依然可见
+  const settingsTab = [...panelHost.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('设置'))
+  await act(async () => { settingsTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const topAlert = panelHost.querySelector('.pc-wb-top .pc-alert.is-error[role="alert"]')
+  assert.ok(topAlert, '切到设置页时顶栏固定区仍应显示失败告警')
+  assert.match(topAlert.textContent, /API Key 无效（401）/)
+  assert.ok(panelHost.querySelector('.pc-toast.is-alert'), '新失败时面板底部应弹出红色警示 toast')
+
+  // 点击关闭 × 调用 dismiss-error
+  const closeErrBtn = topAlert.querySelector('button.pc-alert-close')
+  assert.ok(closeErrBtn)
+  await act(async () => { closeErrBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(rpcCalls.some(([name, args]) => name === 'plot-compass:dismiss-error' && args.kind === 'task'))
+  assert.equal(panelHost.querySelector('.pc-wb-top .pc-alert.is-error'), null)
+
+  // 3. 脑暴页主动点「↻」刷新实时建议失败时明确报错，不再静默
+  const brainstormTab = [...panelHost.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('脑爆'))
+  await act(async () => { brainstormTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const refreshSugBtn = panelHost.querySelector('button.pc-quick-refresh')
+  assert.ok(refreshSugBtn)
+  await act(async () => { refreshSugBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const sugErrAlert = panelHost.querySelector('.pc-wb-top .pc-alert.is-error[role="alert"]')
+  assert.ok(sugErrAlert, '手动刷新实时建议失败时必须明确告知')
+  assert.match(sugErrAlert.textContent, /模型配额不足（429）/)
+
+  // 4. 酒馆状态页 PlotCompassStatusSection 明确展示失败原因和重试按钮
+  statePayload.plotCompassTask = { status: 'failed', scope: 'all', error: '后台模型连接超时', updatedAt: 600 }
+  const statusHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(statusHost)
+  const statusRoot = createRoot(statusHost)
+  await act(async () => { statusRoot.render(React.createElement(mod.PlotCompassStatusSection, { ui, gameId: 'g-ui-err' })) })
+  const statusErr = statusHost.querySelector('.dsh-tavern-compass-status-error[role="alert"]')
+  assert.ok(statusErr)
+  assert.match(statusErr.textContent, /后台模型连接超时/)
+  assert.ok([...statusErr.querySelectorAll('button')].some(b => b.textContent === '重试推演'))
+
+  await act(async () => {
+    statusRoot.unmount()
+    panelRoot.unmount()
+    toolRoot.unmount()
+  })
+})

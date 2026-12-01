@@ -83,6 +83,8 @@ export function apply(ctx, options = {}) {
   const gameLocks = new Map()
   const gameCache = new Map()
   const knownGameIds = new Set()
+  const publishSeqByGame = new Map()
+  const publishLockByGame = new Map()
   let globalCache = null
   let globalReadInflight = null
   let globalWriteLock = Promise.resolve()
@@ -286,17 +288,50 @@ export function apply(ctx, options = {}) {
   async function publishCompassState(gameId) {
     const id = str(gameId)
     if (!id || typeof tavern.publishState !== 'function') return
-    try {
+    const seq = (publishSeqByGame.get(id) || 0) + 1
+    publishSeqByGame.set(id, seq)
+    const run = (publishLockByGame.get(id) || Promise.resolve()).then(async () => {
+      if (publishSeqByGame.get(id) !== seq) return
       const [record, turn] = await Promise.all([readGame(id), latestTurnOf(id)])
+      if (publishSeqByGame.get(id) !== seq) return
       const defaults = await readDefaults()
-      await tavern.publishState({
-        gameId: id,
-        name: 'compass',
-        data: service.viewState(record, id, turn, defaults.modelSelection, {
-          novelBlueprints: defaults.novelBlueprints
-        })
+      if (publishSeqByGame.get(id) !== seq) return
+      const fullData = service.viewState(record, id, turn, defaults.modelSelection, {
+        novelBlueprints: defaults.novelBlueprints
       })
-    } catch {}
+      try {
+        await tavern.publishState({
+          gameId: id,
+          name: 'compass',
+          data: fullData
+        })
+      } catch (error) {
+        // 状态载荷过大（例如参考小说骨架较多）时，回退发送不含骨架详情的精简状态，确保失败原因与任务态必达前端。
+        try { console.warn('dsh-tavern-plot-compass: 推送状态失败，尝试精简回退:', str(error?.message || error)) } catch {}
+        try {
+          if (publishSeqByGame.get(id) !== seq) return
+          const compactData = {
+            enabled: fullData.enabled,
+            modelSelection: fullData.modelSelection,
+            plotCompassTask: fullData.plotCompassTask,
+            novelBlueprintTask: fullData.novelBlueprintTask,
+            latestAssistantTurn: fullData.latestAssistantTurn,
+            scriptLibraryAvailable: fullData.scriptLibraryAvailable
+          }
+          await tavern.publishState({
+            gameId: id,
+            name: 'compass',
+            data: compactData
+          })
+        } catch (fallbackError) {
+          try { console.warn('dsh-tavern-plot-compass: 精简状态推送仍失败:', str(fallbackError?.message || fallbackError)) } catch {}
+        }
+      }
+    }).catch(error => {
+      try { console.warn('dsh-tavern-plot-compass: 状态广播异常:', str(error?.message || error)) } catch {}
+    })
+    publishLockByGame.set(id, run)
+    return run
   }
 
   const hasScriptRead = typeof tavern.listScriptSources === 'function'
@@ -468,8 +503,13 @@ export function apply(ctx, options = {}) {
       let out = ''
       if (streamed && typeof streamed[Symbol.asyncIterator] === 'function') {
         for await (const chunk of streamed) {
+          signal?.throwIfAborted()
           if (typeof chunk === 'string') out += chunk
-          else if (typeof chunk?.text === 'string') out += chunk.text
+          else if (chunk?.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
+            throw new Error(chunk.reason?.failure?.message || '模型调用失败')
+          } else if (chunk?.type === 'error') {
+            throw new Error(str(chunk?.error?.message || chunk?.message || chunk?.error) || '模型调用失败')
+          } else if (typeof chunk?.text === 'string') out += chunk.text
           else if (typeof chunk?.delta === 'string') out += chunk.delta
         }
       } else if (typeof streamed?.text === 'string') {
@@ -622,6 +662,8 @@ export function apply(ctx, options = {}) {
       gameCache.delete(id)
       gameLocks.delete(id)
       knownGameIds.delete(id)
+      publishSeqByGame.delete(id)
+      publishLockByGame.delete(id)
     }))
   }
 
@@ -659,6 +701,11 @@ export function apply(ctx, options = {}) {
 
   handle('plot-compass:cancel', async ({ gameId } = {}) => {
     const result = await service.cancel({ gameId })
+    return { ok: true, ...result }
+  })
+
+  handle('plot-compass:dismiss-error', async ({ gameId, kind } = {}) => {
+    const result = await service.dismissError({ gameId, kind })
     return { ok: true, ...result }
   })
 

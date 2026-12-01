@@ -906,14 +906,204 @@ function usePlotCompassState(ui, gameId) {
   return { state, setState, refresh }
 }
 
+const pcVisiblePanelCounts = new Map()
+const pcPanelVisibilityListeners = new Set()
+
+function pcMarkPanelVisible(gameId, isVisible) {
+  const id = String(gameId || '')
+  if (!id) return
+  const prev = pcVisiblePanelCounts.get(id) || 0
+  const next = isVisible ? prev + 1 : Math.max(0, prev - 1)
+  if (next > 0) pcVisiblePanelCounts.set(id, next)
+  else pcVisiblePanelCounts.delete(id)
+  if ((prev > 0) !== (next > 0)) {
+    pcPanelVisibilityListeners.forEach(fn => {
+      try { fn(id) } catch {}
+    })
+  }
+}
+
+function pcIsPanelVisible(gameId) {
+  const id = String(gameId || '')
+  return Boolean(id && (pcVisiblePanelCounts.get(id) || 0) > 0)
+}
+
+function usePcPanelVisible(gameId) {
+  const id = String(gameId || '')
+  const [open, setOpen] = useState(() => pcIsPanelVisible(id))
+  useEffect(() => {
+    setOpen(pcIsPanelVisible(id))
+    const onChange = changedId => {
+      if (changedId === id) setOpen(pcIsPanelVisible(id))
+    }
+    pcPanelVisibilityListeners.add(onChange)
+    return () => { pcPanelVisibilityListeners.delete(onChange) }
+  }, [id])
+  return open
+}
+
+function pcTaskFailureTitle(scope) {
+  if (scope === 'chat') return '剧情罗盘脑暴失败'
+  if (scope === 'shortTerm') return '今期路线生成失败'
+  if (scope === 'midTerm') return '中期路线生成失败'
+  if (scope === 'longTerm') return '长期路线生成失败'
+  return '剧情罗盘生成失败'
+}
+
+function pcTaskFailureDetail(task) {
+  const raw = String(task && task.error || '').trim()
+  return raw || '推演未能完成，请检查模型配置或网络后重试。'
+}
+
+function pcNovelFailureDetail(novelTask) {
+  const raw = String(novelTask && novelTask.error || '').trim()
+  return raw || '小说叙事骨架拆解失败，请检查模型配置或网络后重试。'
+}
+
+function pcTaskFailureSig(task) {
+  if (!task || task.status !== 'failed') return ''
+  return 'task:' + String(task.scope || 'all') + ':' + String(Number(task.updatedAt) || 0) + ':' + pcTaskFailureDetail(task)
+}
+
+function pcNovelFailureSig(novelTask) {
+  if (!novelTask || novelTask.status !== 'failed') return ''
+  return 'novel:' + String(novelTask.blueprintId || '') + ':' + String(Number(novelTask.updatedAt) || 0) + ':' + pcNovelFailureDetail(novelTask)
+}
+
+function PlotCompassFailureBanner({ ui, gameId, state, refresh }) {
+  const id = String(gameId || '')
+  const panelVisible = usePcPanelVisible(id)
+  const task = state.plotCompassTask || {}
+  const novelTask = state.novelBlueprintTask || {}
+  const taskSig = pcTaskFailureSig(task)
+  const novelSig = pcNovelFailureSig(novelTask)
+  const [activeAlert, setActiveAlert] = useState(null)
+  const [retrying, setRetrying] = useState(false)
+  const trackerRef = pcUseRef({ gameId: '', ready: false, taskSig: '', novelSig: '' })
+
+  useEffect(() => {
+    if (!id) {
+      trackerRef.current = { gameId: '', ready: false, taskSig: '', novelSig: '' }
+      setActiveAlert(null)
+      return
+    }
+    if (trackerRef.current.gameId !== id) {
+      trackerRef.current = { gameId: id, ready: false, taskSig: '', novelSig: '' }
+      setActiveAlert(null)
+    }
+    if (!state.loaded) return
+    const prev = trackerRef.current
+    if (!prev.ready) {
+      trackerRef.current = { gameId: id, ready: true, taskSig, novelSig }
+      return
+    }
+    let nextAlert = null
+    if (taskSig && taskSig !== prev.taskSig) {
+      nextAlert = {
+        kind: 'task',
+        scope: task.scope || 'all',
+        title: pcTaskFailureTitle(task.scope),
+        message: pcTaskFailureDetail(task),
+        sig: taskSig
+      }
+    } else if (novelSig && novelSig !== prev.novelSig) {
+      nextAlert = {
+        kind: 'novel',
+        scope: 'novel',
+        title: '小说拆书失败',
+        message: pcNovelFailureDetail(novelTask),
+        sig: novelSig
+      }
+    }
+    trackerRef.current = { gameId: id, ready: true, taskSig, novelSig }
+    if (nextAlert && !panelVisible) {
+      setActiveAlert(nextAlert)
+    } else if (!taskSig && activeAlert && activeAlert.kind === 'task') {
+      setActiveAlert(null)
+    } else if (!novelSig && activeAlert && activeAlert.kind === 'novel') {
+      setActiveAlert(null)
+    }
+  }, [id, state.loaded, taskSig, novelSig, panelVisible])
+
+  useEffect(() => {
+    if (panelVisible && activeAlert) setActiveAlert(null)
+  }, [panelVisible, activeAlert])
+
+  if (!activeAlert || panelVisible) return null
+
+  const canRetry = activeAlert.kind === 'task' && activeAlert.scope !== 'chat'
+  const handleRetry = async () => {
+    if (retrying || !ui || !id) return
+    setRetrying(true)
+    try {
+      await pcCall(ui, 'plot-compass:generate', {
+        gameId: id,
+        scope: activeAlert.scope || 'all',
+        guidance: ''
+      })
+      setActiveAlert(null)
+      if (typeof refresh === 'function') await refresh()
+    } catch (err) {
+      setActiveAlert(prev => prev ? {
+        ...prev,
+        message: String(err && err.message || err) || prev.message
+      } : prev)
+    } finally {
+      setRetrying(false)
+    }
+  }
+
+  const node = h('div', {
+    className: 'pc-floating-alert',
+    role: 'alert',
+    'aria-live': 'assertive'
+  },
+    h('div', { className: 'pc-floating-alert-head' },
+      h('span', { className: 'pc-floating-alert-title' },
+        h(PcCompassIcon, { size: 14 }),
+        activeAlert.title),
+      h('button', {
+        type: 'button',
+        className: 'pc-alert-close',
+        'aria-label': '关闭失败提示',
+        onClick: () => setActiveAlert(null)
+      }, '×')),
+    h('p', { className: 'pc-floating-alert-msg' }, activeAlert.message),
+    h('div', { className: 'pc-floating-alert-actions' },
+      canRetry ? h('button', {
+        type: 'button',
+        className: 'pc-floating-alert-btn is-primary',
+        disabled: retrying,
+        onClick: handleRetry
+      }, retrying ? '重试中…' : '重试') : null,
+      ui && typeof ui.openPanel === 'function' ? h('button', {
+        type: 'button',
+        className: 'pc-floating-alert-btn',
+        onClick: () => {
+          setActiveAlert(null)
+          ui.openPanel(PC_PANEL_ID, id)
+        }
+      }, '打开罗盘') : null))
+
+  return ReactDOM && typeof ReactDOM.createPortal === 'function' && typeof document !== 'undefined' && document.body
+    ? ReactDOM.createPortal(node, document.body)
+    : node
+}
+
 function PlotCompassComposerDock({ ui, gameId, sessionId }) {
   const id = String(sessionId || gameId || '')
-  const { state } = usePlotCompassState(ui, id)
+  const { state, refresh } = usePlotCompassState(ui, id)
   if (!id || state.enabled !== true) return null
 
   const compass = state.plotCompass || pcEmptyCompass()
   const task = state.plotCompassTask || {}
+  const novelTask = state.novelBlueprintTask || {}
   const isRunning = task.status === 'running'
+  const isTaskFailed = !isRunning && task.status === 'failed'
+  const isNovelFailed = !isRunning && novelTask.status === 'failed'
+  const isFailed = isTaskFailed || isNovelFailed
+  const failureDetail = isTaskFailed ? pcTaskFailureDetail(task) : (isNovelFailed ? pcNovelFailureDetail(novelTask) : '')
+  const failureTitle = isTaskFailed ? pcTaskFailureTitle(task.scope) : '小说拆书失败'
   const active = pcActiveCompassSummary(compass)
   const activeGoal = pcActiveGoal(compass)
   const hasActiveAnchor = Boolean(active.any || activeGoal)
@@ -927,24 +1117,28 @@ function PlotCompassComposerDock({ ui, gameId, sessionId }) {
 
   const title = isRunning
     ? '正在推演今期/中期/长期多路线剧情规划…'
-    : titleParts.length > 0
-      ? '当前剧情罗盘导向 — ' + titleParts.join(' ｜ ') + '（点击打开剧情罗盘）'
-      : '打开剧情罗盘：查看或推演今期、中期、长期多路线剧情灵感'
+    : isFailed
+      ? failureTitle + '：' + failureDetail + '（点击打开剧情罗盘查看或重试）'
+      : titleParts.length > 0
+        ? '当前剧情罗盘导向 — ' + titleParts.join(' ｜ ') + '（点击打开剧情罗盘）'
+        : '打开剧情罗盘：查看或推演今期、中期、长期多路线剧情灵感'
 
   const label = isRunning
     ? '罗盘推演中…'
-    : active.any
-      ? '罗盘 · ' + (active.any.tag || active.any.title)
-      : activeGoal
-        ? '罗盘 · 🎯' + activeGoal.horizonLabel
-        : totalRoutes > 0
-          ? '剧情罗盘 (' + totalRoutes + ')'
-          : '剧情罗盘'
+    : isFailed
+      ? '罗盘生成失败'
+      : active.any
+        ? '罗盘 · ' + (active.any.tag || active.any.title)
+        : activeGoal
+          ? '罗盘 · 🎯' + activeGoal.horizonLabel
+          : totalRoutes > 0
+            ? '剧情罗盘 (' + totalRoutes + ')'
+            : '剧情罗盘'
 
   return h('div', { className: 'dsh-tavern-compass-composer-wrap' },
     h('button', {
       type: 'button',
-      className: 'dsh-tavern-btn dsh-tavern-compass-dock-btn' + (hasActiveAnchor ? ' is-pinned' : '') + (isRunning ? ' is-running' : ''),
+      className: 'dsh-tavern-btn dsh-tavern-compass-dock-btn' + (hasActiveAnchor ? ' is-pinned' : '') + (isRunning ? ' is-running' : '') + (isFailed ? ' is-error' : ''),
       title,
       'aria-label': title,
       onClick: () => {
@@ -955,62 +1149,122 @@ function PlotCompassComposerDock({ ui, gameId, sessionId }) {
     },
       isRunning ? h(PcSpinner) : h('span', { 'aria-hidden': 'true', className: 'dsh-tavern-compass-dock-glyph' }, h(PcCompassIcon, { size: 14 })),
       h('span', { className: 'dsh-tavern-compass-dock-label' }, label)
-    )
+    ),
+    h(PlotCompassFailureBanner, { ui, gameId: id, state, refresh })
   )
 }
 
 function PlotCompassComposerTool({ ui, sessionId, busy }) {
   const id = String(sessionId || '')
-  const { state } = usePlotCompassState(ui, id)
+  const { state, refresh } = usePlotCompassState(ui, id)
   if (!id || state.enabled !== true) return null
 
   const compass = state.plotCompass || pcEmptyCompass()
   const task = state.plotCompassTask || {}
+  const novelTask = state.novelBlueprintTask || {}
   const isRunning = task.status === 'running'
+  const isTaskFailed = !isRunning && task.status === 'failed'
+  const isNovelFailed = !isRunning && novelTask.status === 'failed'
+  const isFailed = isTaskFailed || isNovelFailed
+  const failureDetail = isTaskFailed ? pcTaskFailureDetail(task) : (isNovelFailed ? pcNovelFailureDetail(novelTask) : '')
+  const failureTitle = isTaskFailed ? pcTaskFailureTitle(task.scope) : '小说拆书失败'
   const active = pcActiveCompassSummary(compass)
   const activeGoal = pcActiveGoal(compass)
   const hasActiveAnchor = Boolean(active.any || activeGoal)
   const totalRoutes = (compass.shortTerm?.length || 0) + (compass.midTerm?.length || 0) + (compass.longTerm?.length || 0)
   const routes = totalRoutes > 0 ? ' · ' + totalRoutes + ' 条路线' : ''
   const goalHint = activeGoal ? ' · 目标〔' + activeGoal.horizonLabel + '〕：' + activeGoal.text : ''
-  const label = active.any
-    ? '剧情罗盘 · 已锚定' + (active.any.tag || active.any.title) + goalHint + routes
-    : activeGoal
-      ? '剧情罗盘' + goalHint + routes
-      : '剧情罗盘' + routes
+  const label = isRunning
+    ? '剧情罗盘 · 正在推演中…'
+    : isFailed
+      ? failureTitle + '：' + failureDetail + '（点击打开查看并重试）'
+      : active.any
+        ? '剧情罗盘 · 已锚定' + (active.any.tag || active.any.title) + goalHint + routes
+        : activeGoal
+          ? '剧情罗盘' + goalHint + routes
+          : '剧情罗盘' + routes
 
-  return h('button', {
-    type: 'button',
-    className: 'dsh-tavern-compass-tool-btn' + (hasActiveAnchor ? ' is-pinned' : '') + (isRunning ? ' is-running' : ''),
-    title: label,
-    'aria-label': label,
-    'data-busy': busy === true ? 'true' : undefined,
-    onClick: () => {
-      if (ui && typeof ui.openPanel === 'function') {
-        ui.openPanel(PC_PANEL_ID, id)
+  return h(Fragment, null,
+    h('button', {
+      type: 'button',
+      className: 'dsh-tavern-compass-tool-btn' + (hasActiveAnchor ? ' is-pinned' : '') + (isRunning ? ' is-running' : '') + (isFailed ? ' is-error' : ''),
+      title: label,
+      'aria-label': label,
+      'data-busy': busy === true ? 'true' : undefined,
+      'data-status': isRunning ? 'running' : (isFailed ? 'failed' : 'idle'),
+      onClick: () => {
+        if (ui && typeof ui.openPanel === 'function') {
+          ui.openPanel(PC_PANEL_ID, id)
+        }
       }
-    }
-  },
-    isRunning ? h(PcSpinner) : h('span', { 'aria-hidden': 'true', className: 'dsh-tavern-compass-tool-glyph' }, h(PcCompassIcon, { size: 16 })),
-    hasActiveAnchor && !isRunning ? h('span', { className: 'dsh-tavern-compass-tool-dot', 'aria-hidden': 'true' }) : null
+    },
+      isRunning ? h(PcSpinner) : h('span', { 'aria-hidden': 'true', className: 'dsh-tavern-compass-tool-glyph' }, h(PcCompassIcon, { size: 16 })),
+      isFailed
+        ? h('span', { className: 'dsh-tavern-compass-tool-dot is-error', 'aria-hidden': 'true' })
+        : (hasActiveAnchor && !isRunning ? h('span', { className: 'dsh-tavern-compass-tool-dot', 'aria-hidden': 'true' }) : null)
+    ),
+    h(PlotCompassFailureBanner, { ui, gameId: id, state, refresh })
   )
 }
 
 function PlotCompassStatusSection({ ui, gameId }) {
   const id = String(gameId || '')
-  const { state } = usePlotCompassState(ui, id)
+  const { state, refresh } = usePlotCompassState(ui, id)
+  const [retrying, setRetrying] = useState(false)
+  const [retryErr, setRetryErr] = useState('')
   if (!id || state.enabled !== true) return null
   const compass = state.plotCompass || pcEmptyCompass()
   const active = pcActiveCompassSummary(compass)
   const activeGoal = pcActiveGoal(compass)
   const task = state.plotCompassTask || {}
+  const novelTask = state.novelBlueprintTask || {}
+  const isRunning = task.status === 'running'
+  const isFailed = task.status === 'failed'
+  const isNovelFailed = novelTask.status === 'failed'
+
+  const handleRetry = async () => {
+    if (retrying || isRunning || !ui || !id) return
+    setRetrying(true)
+    setRetryErr('')
+    try {
+      await pcCall(ui, 'plot-compass:generate', {
+        gameId: id,
+        scope: task.scope && task.scope !== 'chat' ? task.scope : 'all',
+        guidance: ''
+      })
+      await refresh()
+    } catch (err) {
+      setRetryErr(String(err && err.message || err))
+    } finally {
+      setRetrying(false)
+    }
+  }
 
   return h('div', { className: 'dsh-tavern-compass-status-box' },
     h('p', { className: 'dsh-tavern-compass-desc' },
-      task.status === 'running'
+      isRunning
         ? '状态：后台推演中…'
-        : (compass.basedOnTurn > 0 ? '状态：已开启（基于第 ' + compass.basedOnTurn + ' 轮）' : '状态：已开启，尚未推演')
+        : isFailed
+          ? '状态：' + pcTaskFailureTitle(task.scope)
+          : (compass.basedOnTurn > 0 ? '状态：已开启（基于第 ' + compass.basedOnTurn + ' 轮）' : '状态：已开启，尚未推演')
     ),
+    isFailed ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
+      h('span', null, pcTaskFailureTitle(task.scope) + '：' + pcTaskFailureDetail(task)),
+      task.scope !== 'chat' ? h('div', null,
+        h('button', {
+          type: 'button',
+          className: 'dsh-tavern-btn',
+          disabled: retrying || isRunning,
+          onClick: handleRetry
+        }, retrying ? '重试中…' : '重试推演')
+      ) : null
+    ) : null,
+    isNovelFailed ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
+      h('span', null, '小说拆书失败：' + pcNovelFailureDetail(novelTask))
+    ) : null,
+    retryErr ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
+      h('span', null, retryErr)
+    ) : null,
     active.count > 0 || activeGoal
       ? h('div', { className: 'dsh-tavern-compass-funnel-items' },
           activeGoal ? h('span', { className: 'dsh-tavern-compass-funnel-chip is-goal' }, '🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text) : null,
@@ -1064,6 +1318,10 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   const [busyAction, setBusyAction] = useState('')
   const [localError, setLocalError] = useState('')
   const [localNotice, setLocalNotice] = useState('')
+  const [localNoticeTone, setLocalNoticeTone] = useState('info')
+  const [dismissedTaskErrorSig, setDismissedTaskErrorSig] = useState('')
+  const [dismissedNovelErrorSig, setDismissedNovelErrorSig] = useState('')
+  const [lastSuggestionError, setLastSuggestionError] = useState({ contextKey: '', message: '' })
   const [pickingIndependentModel, setPickingIndependentModel] = useState(false)
   const [modelCatalog, setModelCatalog] = useState([])
   const [catalogLoading, setCatalogLoading] = useState(false)
@@ -1090,18 +1348,20 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
 
   useEffect(() => { pcRevealHelp(overviewHelpOpen, overviewHelpRef.current) }, [overviewHelpOpen])
 
-  function notify(message) {
-    setLocalNotice(String(message || ''))
-    if (toastTimer.current) clearTimeout(toastTimer.current)
-    if (message) {
+  function notify(message, tone = 'info') {
+    const text = String(message || '')
+    setLocalNotice(text)
+    setLocalNoticeTone(tone === 'alert' ? 'alert' : 'info')
+    if (toastTimer.current && typeof clearTimeout === 'function') clearTimeout(toastTimer.current)
+    if (text && typeof setTimeout === 'function') {
       toastTimer.current = setTimeout(() => {
-        setLocalNotice(prev => (prev === message ? '' : prev))
-      }, 4200)
+        setLocalNotice(prev => (prev === text ? '' : prev))
+      }, tone === 'alert' ? 6000 : 4200)
     }
   }
 
   useEffect(() => () => {
-    if (toastTimer.current) clearTimeout(toastTimer.current)
+    if (toastTimer.current && typeof clearTimeout === 'function') clearTimeout(toastTimer.current)
   }, [])
 
   const compass = state.plotCompass || pcEmptyCompass()
@@ -1281,13 +1541,71 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
 
   const isVisible = visible !== false
   const prevVisibleRef = pcUseRef(isVisible)
+  const panelFailureTrackerRef = pcUseRef({ gameId: '', ready: false, taskSig: '', novelSig: '' })
+  const taskFailureSig = pcTaskFailureSig(task)
+  const novelFailureSig = pcNovelFailureSig(novelTask)
+
+  useEffect(() => {
+    if (!sessionId || !isVisible) return
+    pcMarkPanelVisible(sessionId, true)
+    return () => { pcMarkPanelVisible(sessionId, false) }
+  }, [sessionId, isVisible])
+
   useEffect(() => {
     const wasVisible = prevVisibleRef.current
     prevVisibleRef.current = isVisible
-    if (!wasVisible && isVisible && novelAddMode === 'script' && scriptLibraryAvailable) {
-      loadScriptSources()
+    if (!wasVisible && isVisible) {
+      refresh()
+      if (novelAddMode === 'script' && scriptLibraryAvailable) {
+        loadScriptSources()
+      }
     }
   }, [isVisible, novelAddMode, scriptLibraryAvailable])
+
+  useEffect(() => {
+    if (!sessionId) {
+      panelFailureTrackerRef.current = { gameId: '', ready: false, taskSig: '', novelSig: '' }
+      return
+    }
+    if (panelFailureTrackerRef.current.gameId !== sessionId) {
+      panelFailureTrackerRef.current = { gameId: sessionId, ready: false, taskSig: '', novelSig: '' }
+      setDismissedTaskErrorSig('')
+      setDismissedNovelErrorSig('')
+      setLastSuggestionError({ contextKey: '', message: '' })
+    }
+    if (!state.loaded) return
+    const prev = panelFailureTrackerRef.current
+    if (!prev.ready) {
+      panelFailureTrackerRef.current = { gameId: sessionId, ready: true, taskSig: taskFailureSig, novelSig: novelFailureSig }
+      return
+    }
+    if (taskFailureSig && taskFailureSig !== prev.taskSig) {
+      setDismissedTaskErrorSig('')
+      notify(pcTaskFailureTitle(task.scope) + '：' + pcTaskFailureDetail(task), 'alert')
+    } else if (novelFailureSig && novelFailureSig !== prev.novelSig) {
+      setDismissedNovelErrorSig('')
+      notify('小说拆书失败：' + pcNovelFailureDetail(novelTask), 'alert')
+    }
+    panelFailureTrackerRef.current = { gameId: sessionId, ready: true, taskSig: taskFailureSig, novelSig: novelFailureSig }
+  }, [sessionId, state.loaded, taskFailureSig, novelFailureSig])
+
+  async function dismissFailure(kind) {
+    if (kind === 'task' && taskFailureSig) setDismissedTaskErrorSig(taskFailureSig)
+    if (kind === 'novel' && novelFailureSig) setDismissedNovelErrorSig(novelFailureSig)
+    if (!ui || !sessionId) return
+    try {
+      const res = await pcCall(ui, 'plot-compass:dismiss-error', { gameId: sessionId, kind })
+      if (res && typeof res === 'object') {
+        setState(prev => ({
+          ...prev,
+          plotCompassTask: res.plotCompassTask || prev.plotCompassTask,
+          novelBlueprintTask: res.novelBlueprintTask || prev.novelBlueprintTask
+        }))
+      }
+    } catch {
+      // 旧宿主无 dismiss-error 接口时保留本地隐藏态即可
+    }
+  }
 
   useEffect(() => {
     if (!ui || !sessionId || !isVisible) return
@@ -1581,9 +1899,23 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
       const respTs = Number(res && res.suggestions && res.suggestions.updatedAt) || Date.now()
       if (items.length > 0) {
         failedSuggestionKeysRef.current.delete(targetKey)
+        setLastSuggestionError(prev => (prev.contextKey === targetKey ? { contextKey: '', message: '' } : prev))
         setPredictedSuggestions({ contextKey: respKey, items, updatedAt: respTs, loading: false })
       } else {
         if (!res || res.status !== 'aborted') failedSuggestionKeysRef.current.add(targetKey)
+        const reason = String((res && res.error) || '').trim()
+          || (res && res.status === 'unavailable'
+            ? '请先配置可用的剧情罗盘模型（或前台/后台模型）'
+            : res && res.status === 'empty'
+              ? '模型未返回有效的快捷灵感建议，请重试'
+              : '实时建议生成失败，请重试')
+        if (!res || res.status !== 'aborted') {
+          setLastSuggestionError({ contextKey: targetKey, message: reason })
+          if (force) {
+            setLocalError('脑暴实时建议生成失败：' + reason)
+            notify('脑暴实时建议生成失败：' + reason, 'alert')
+          }
+        }
         setPredictedSuggestions(prev => ({
           contextKey: targetKey,
           items: prev.contextKey === targetKey ? prev.items : [],
@@ -1591,9 +1923,15 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
           loading: false
         }))
       }
-    } catch {
+    } catch (err) {
       if (suggestionReqSeqRef.current !== reqSeq) return
       failedSuggestionKeysRef.current.add(targetKey)
+      const reason = String(err && err.message || err || '').trim() || '实时建议生成失败，请重试'
+      setLastSuggestionError({ contextKey: targetKey, message: reason })
+      if (force) {
+        setLocalError('脑暴实时建议生成失败：' + reason)
+        notify('脑暴实时建议生成失败：' + reason, 'alert')
+      }
       setPredictedSuggestions(prev => ({
         contextKey: targetKey,
         items: prev.contextKey === targetKey ? prev.items : [],
@@ -2299,12 +2637,6 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
           ? '脑暴灵感助手正在结合人设、现场定格' + (activeGoal ? '与' + activeGoal.horizonLabel + '目标导向' : '与世界书暗线') + '构思回复…'
           : '后台正在' + (activeGoal ? '围绕「' + activeGoal.horizonLabel + '目标导向」' : '结合人物卡、变量状态与世界书暗线') + '推演' + (task.scope === 'shortTerm' ? '今期' : task.scope === 'midTerm' ? '中期' : task.scope === 'longTerm' ? '长期' : '今期 / 中期 / 长期') + '路线…（不影响继续对话）'))) : null,
 
-    task.status === 'failed' && task.error ? h('div', { className: 'pc-alert is-error', role: 'alert' },
-      h('span', null, task.error),
-      task.scope !== 'chat' ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => runGenerate(task.scope || 'all') }, '重试') : null) : null,
-
-    localError ? h('div', { className: 'pc-alert is-error', role: 'alert' }, h('span', null, localError)) : null,
-
     /* 头部：游玩类型标签 + 目标导向 + 小说参考 */
     h('section', { className: 'pc-section', 'aria-label': '游玩类型与目标导向' },
       h(PcField, {
@@ -2487,8 +2819,6 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
         '【第 ' + (item.turn || '?') + ' 轮 · ' + item.title + '】' + (item.reason || '剧情已走向新分支')))) : null)
 
   const settingsTabBody = h(Fragment, null,
-    localError ? h('div', { className: 'pc-alert is-error', role: 'alert' }, h('span', null, localError)) : null,
-
     h(PcSection, {
       title: '⚙️ 推演与引导设置',
       helpTitle: '推演与引导设置',
@@ -2807,11 +3137,6 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
         h(PcSpinner),
         h('span', null, novelTask.progressText || '后台正在拆解参考小说叙事骨架…')),
       h(PcBtn, { small: true, danger: true, disabled: busyAction === 'cancelNovel', onClick: cancelNovelAnalyze }, '取消拆书')) : null,
-
-    novelTask.status === 'failed' && novelTask.error ? h('div', { className: 'pc-alert is-error', role: 'alert' },
-      h('span', null, novelTask.error)) : null,
-
-    localError ? h('div', { className: 'pc-alert is-error', role: 'alert' }, h('span', null, localError)) : null,
 
     /* 区块 1：本局小说参考 */
     h(PcSection, {
@@ -3169,11 +3494,6 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
             ? '脑暴灵感助手正在结合人设、现场定格' + (activeFocusedRoute ? '与聚焦路线「' + activeFocusedRoute.route.title + '」' : (activeGoal ? '与' + activeGoal.horizonLabel + '目标导向' : '与世界书暗线')) + '构思回复…'
             : '后台正在推演路线…（不影响继续脑暴）'))) : null,
 
-      task.status === 'failed' && task.error ? h('div', { className: 'pc-alert is-error', role: 'alert' },
-        h('span', null, task.error)) : null,
-
-      localError ? h('div', { className: 'pc-alert is-error', role: 'alert' }, h('span', null, localError)) : null,
-
       activeFocusedRoute
         ? h(Fragment, null,
             h('section', { className: 'pc-focus-banner', 'aria-label': '当前聚焦讨论路线' },
@@ -3342,7 +3662,9 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                 type: 'button',
                 className: 'pc-chip pc-quick-chip pc-quick-refresh' + (isPredictingSuggestions ? ' is-spinning' : ''),
                 disabled: isRunning || Boolean(busyAction) || isPredictingSuggestions,
-                title: isUsingPredictedPrompts ? '换一批模型实时预测建议' : '生成模型实时预测建议',
+                title: (lastSuggestionError.contextKey === currentSuggestionKey && lastSuggestionError.message)
+                  ? '上次实时建议预测失败：' + lastSuggestionError.message + '（点击重试）'
+                  : (isUsingPredictedPrompts ? '换一批模型实时预测建议' : '生成模型实时预测建议'),
                 'aria-label': isUsingPredictedPrompts ? '换一批实时预测建议' : '生成实时预测建议',
                 onClick: () => requestBrainstormSuggestions({ force: true })
               }, isPredictingSuggestions ? h(PcSpinner) : '↻'))),
@@ -3407,6 +3729,11 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     ['settings', '设置', '']
   ]
 
+  const showTaskFailure = compassEnabled && task.status === 'failed' && Boolean(taskFailureSig) && taskFailureSig !== dismissedTaskErrorSig
+  const showNovelFailure = compassEnabled && novelTask.status === 'failed' && Boolean(novelFailureSig) && novelFailureSig !== dismissedNovelErrorSig
+  const lastChatMsg = chatHistory.length > 0 ? chatHistory[chatHistory.length - 1] : null
+  const retryableChatPrompt = task.scope === 'chat' && lastChatMsg && lastChatMsg.role === 'user' ? String(lastChatMsg.text || '').trim() : ''
+
   return h('aside', { className: 'pc-root pc-workbench' },
     h('div', { className: 'pc-wb-top' },
       h('div', { className: 'pc-wb-head' },
@@ -3445,14 +3772,54 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
           h('span', { className: 'pc-tab-label' }, label),
           indicator === 'dot'
             ? h('span', { className: 'pc-tab-dot', 'aria-hidden': 'true' })
-            : (indicator ? h('span', { className: 'pc-tab-count' }, indicator) : null)))) : null),
+            : (indicator ? h('span', { className: 'pc-tab-count' }, indicator) : null)))) : null,
+      showTaskFailure ? h('div', { className: 'pc-alert is-error', role: 'alert' },
+        h('div', { className: 'pc-alert-body' },
+          h('strong', { className: 'pc-alert-title' }, pcTaskFailureTitle(task.scope)),
+          h('span', null, pcTaskFailureDetail(task))),
+        h('div', { className: 'pc-alert-actions' },
+          task.scope !== 'chat'
+            ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => runGenerate(task.scope || 'all') }, '重试')
+            : (retryableChatPrompt
+              ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => { setPanelTab('brainstorm'); sendCompassChat(retryableChatPrompt) } }, '重试')
+              : (panelTab !== 'brainstorm' ? h(PcBtn, { small: true, onClick: () => setPanelTab('brainstorm') }, '查看脑爆') : null)),
+          h('button', {
+            type: 'button',
+            className: 'pc-alert-close',
+            'aria-label': '关闭失败提示',
+            title: '关闭失败提示',
+            onClick: () => dismissFailure('task')
+          }, '×'))) : null,
+      showNovelFailure ? h('div', { className: 'pc-alert is-error', role: 'alert' },
+        h('div', { className: 'pc-alert-body' },
+          h('strong', { className: 'pc-alert-title' }, '小说拆书失败'),
+          h('span', null, pcNovelFailureDetail(novelTask))),
+        h('div', { className: 'pc-alert-actions' },
+          panelTab !== 'novel' ? h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, '查看') : null,
+          h('button', {
+            type: 'button',
+            className: 'pc-alert-close',
+            'aria-label': '关闭拆书失败提示',
+            title: '关闭拆书失败提示',
+            onClick: () => dismissFailure('novel')
+          }, '×'))) : null,
+      localError ? h('div', { className: 'pc-alert is-error', role: 'alert' },
+        h('div', { className: 'pc-alert-body' },
+          h('span', null, localError)),
+        h('div', { className: 'pc-alert-actions' },
+          h('button', {
+            type: 'button',
+            className: 'pc-alert-close',
+            'aria-label': '关闭错误提示',
+            title: '关闭错误提示',
+            onClick: () => setLocalError('')
+          }, '×'))) : null),
 
     compassEnabled && panelTab === 'brainstorm'
       ? brainstormTabBody
       : h('div', { className: 'pc-wb-scroll' },
           !compassEnabled
             ? h(Fragment, null,
-                localError ? h('div', { className: 'pc-alert is-error', role: 'alert' }, h('span', null, localError)) : null,
                 h('div', { className: 'pc-empty' },
                   h('strong', null, '剧情罗盘已关闭'),
                   h('p', { className: 'pc-hint' },
@@ -3467,5 +3834,8 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                   }, busyAction === 'toggleEnabled' ? '正在开启…' : '开启剧情罗盘')))
             : (panelTab === 'settings' ? settingsTabBody : (panelTab === 'novel' ? novelTabBody : routesTabBody))),
 
-    localNotice ? h('div', { className: 'pc-toast', role: 'status' }, localNotice) : null)
+    localNotice ? h('div', {
+      className: 'pc-toast' + (localNoticeTone === 'alert' ? ' is-alert' : ''),
+      role: localNoticeTone === 'alert' ? 'alert' : 'status'
+    }, localNotice) : null)
 }
