@@ -774,6 +774,35 @@ index 545b1c9..0698fb8 100644
  			ctx.provide("betterSidebar", service);
  			ctx.effect(() => () => {
  				disposeSidechatSurfaces(service);
+diff --git a/lib/index.js b/lib/index.js
+index ae74d99..264cde7 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -10051,7 +10051,23 @@ async function importLegacyPrefs(ctx, settings, ns) {
+ */
+ function apply(ctx, config) {
+ 	const resolved = resolveSidebarConfig(config);
+-	const fence = (req) => ctx.connection.requestRejection(req) === void 0;
++	const admitted = (verdict) => !(verdict !== null && typeof verdict === "object" && "rejection" in verdict);
++	let admitThroughProvider;
++	ctx.inject?.(["connection.authentication"], (providerCtx) => {
++		const connection = providerCtx.connection;
++		const admit = connection?.admit;
++		if (typeof admit !== "function") return;
++		admitThroughProvider = (req) => admitted(admit.call(connection, req));
++	});
++	const fence = (req) => {
++		const connection = ctx.connection;
++		const requestRejection = connection?.requestRejection;
++		if (typeof requestRejection === "function") return requestRejection.call(connection, req) === void 0;
++		if (admitThroughProvider !== void 0) return admitThroughProvider(req);
++		const admit = connection?.admit;
++		if (typeof admit === "function") return admitted(admit.call(connection, req));
++		return false;
++	};
+ 	const agentOpenRegistry = new AgentOpenRegistry();
+ 	let settingsFace;
+ 	let openToolsDisposers = null;
 diff --git a/lib/types/client/service.d.ts b/lib/types/client/service.d.ts
 index bea9d8e..e2033a1 100644
 --- a/lib/types/client/service.d.ts
@@ -1374,3 +1403,33 @@ index 02a9e38..1d0b1e1 100644
    /** Proposed opt-in bridge for settled assistant Markdown in sidechat only. */
    registerSidechatSurfaceAdapter(adapter: SidechatSurfaceAdapter): () => void
    registerTab(descriptor: TabDescriptor): () => void
+diff --git a/src/index.ts b/src/index.ts
+index a6e26f3..3094fc5 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -1439,7 +1439,24 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
+   const resolved = resolveSidebarConfig(config)
+   // Connection owns both deployment trust and authentication; never infer or
+   // bypass its policy from invocation flags or a copied trust list.
+-  const fence = (req: SidebarHttpRequest): boolean => ctx.connection.requestRejection(req) === undefined
++  const admitted = (verdict: unknown): boolean =>
++    !(verdict !== null && typeof verdict === 'object' && 'rejection' in verdict)
++  let admitThroughProvider: ((req: SidebarHttpRequest) => boolean) | undefined
++  ctx.inject?.(['connection.authentication'], (providerCtx) => {
++    const connection = (providerCtx as Context).connection
++    const admit = connection?.admit
++    if (typeof admit !== 'function') return
++    admitThroughProvider = (req) => admitted(admit.call(connection, req))
++  })
++  const fence = (req: SidebarHttpRequest): boolean => {
++    const connection = ctx.connection as Record<string, unknown> | undefined
++    const requestRejection = connection?.requestRejection
++    if (typeof requestRejection === 'function') return requestRejection.call(connection, req) === undefined
++    if (admitThroughProvider !== undefined) return admitThroughProvider(req)
++    const admit = connection?.admit
++    if (typeof admit === 'function') return admitted(admit.call(connection, req))
++    return false
++  }
+   // The model-facing open-request registry: queues `sidebar_open` requests
+   // per session and pushes them to connected sidebar views over the
+   // `/sidebar/ws/agent-opens` socket.

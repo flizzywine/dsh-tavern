@@ -260,7 +260,11 @@ export function registerTavernHttpRoutes({
             const rejection = typeof connection?.requestRejection === 'function'
               ? connection.requestRejection(req)
               : (peer !== undefined ? (peer.signal?.aborted ? 401 : undefined) : 503)
-            if (rejection) { res.writeHead(rejection); res.end('forbidden'); return }
+            if (rejection) {
+              res.writeHead(rejection)
+              res.end(rejection === 401 ? 'unauthorized' : rejection === 503 ? 'service unavailable' : 'forbidden')
+              return
+            }
           }
         }
         const origin = req.headers.origin

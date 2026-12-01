@@ -182,7 +182,7 @@ async function handleCall(ctx, endpoint, payload) {
  * profile surgery a local operation.
  * @param {import('@deepseek-ai/cordis').Context} ctx - host context.
  * @param {import('node:http').IncomingMessage} req - incoming request.
- * @returns {401 | 403 | undefined} rejection status, or undefined to proceed.
+ * @returns {401 | 403 | 503 | undefined} rejection status, or undefined to proceed.
  */
 function rejectRequest(ctx, req, peer) {
   let connection
@@ -301,7 +301,7 @@ export function apply(ctx) {
         const rejection = rejectRequest(ctx, req, peer)
         if (rejection !== undefined) {
           res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8' })
-          res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
+          res.end(rejection === 401 ? 'unauthorized' : rejection === 503 ? 'service unavailable' : 'forbidden')
           return
         }
         if (req.method !== 'POST') {

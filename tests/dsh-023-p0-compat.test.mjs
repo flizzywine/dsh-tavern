@@ -168,6 +168,7 @@ test('routes.js: 0.2.3 WebServer auth declarations, peer admission, and sandboxe
       const res = mockRes()
       await apiRoute.handler(fakeReq({ method: 'GET', url: '/api/dsh-tavern/runtime-generation' }), res, undefined)
       assert.equal(res.status, 503)
+      assert.equal(res.body.toString('utf8'), 'service unavailable')
     }
     const peerCtrl = new AbortController()
     {
@@ -189,6 +190,7 @@ test('routes.js: 0.2.3 WebServer auth declarations, peer admission, and sandboxe
         { principal: { kind: 'owner' }, signal: peerCtrl.signal },
       )
       assert.equal(res.status, 401)
+      assert.equal(res.body.toString('utf8'), 'unauthorized')
     }
 
     // Sandboxed iframe (Origin: null, Sec-Fetch-Site: cross-site) is handled before Connection's webserver/authorize.
@@ -440,6 +442,7 @@ test('clip-export-stage.js & dsh-tavern/index.js: support 0.2.3 peer admission a
     const res = mockRes()
     await clipRoute.handler(fakeReq({ method: 'GET', url: CLIP_FILE_ROUTE + '?sessionId=s&jobId=j&file=a.mp4' }), res, undefined)
     assert.equal(res.status, 503)
+    assert.equal(res.body.toString('utf8'), 'service unavailable')
   }
   const abortCtrl = new AbortController()
   {
@@ -452,6 +455,7 @@ test('clip-export-stage.js & dsh-tavern/index.js: support 0.2.3 peer admission a
     const res = mockRes()
     await clipRoute.handler(fakeReq({ method: 'GET', url: CLIP_FILE_ROUTE + '?sessionId=s&jobId=j&file=a.mp4' }), res, { principal: { kind: 'owner' }, signal: abortCtrl.signal })
     assert.equal(res.status, 401)
+    assert.equal(res.body.toString('utf8'), 'unauthorized')
   }
 
   routes.clear()
@@ -487,8 +491,15 @@ test('clip-export-stage.js & dsh-tavern/index.js: support 0.2.3 peer admission a
   assert.equal(pbRoute.auth, 'required')
   {
     const res = mockRes()
+    await pbRoute.handler(fakeReq({ method: 'POST', url: '/profile-bridge/status', body: '{}' }), res, undefined)
+    assert.equal(res.status, 503)
+    assert.equal(res.body.toString('utf8'), 'service unavailable')
+  }
+  {
+    const res = mockRes()
     await pbRoute.handler(fakeReq({ method: 'POST', url: '/profile-bridge/status', body: '{}' }), res, { principal: { kind: 'guest' }, signal: new AbortController().signal })
     assert.equal(res.status, 403)
+    assert.equal(res.body.toString('utf8'), 'forbidden')
   }
   {
     const res = mockRes()
@@ -1449,4 +1460,71 @@ test('DSH 0.2.3-alpha.3 client icons resolve *Regular exports and fall back to l
   assert.ok(pluginExtSource.includes('DshUi.IconCordisPluginOutlineRegular || DshUi.IconCordisPluginOutline14'))
   assert.ok(clientJs.includes('IconGaugeOutlineRegular'))
   assert.ok(clientJs.includes('IconCordisPluginOutlineRegular'))
+})
+
+test('patches/dsh-better-sidebar@0.32.1.patch: patches lib/index.js and src/index.ts fence for DSH 0.2.3 connection.authentication + admit', () => {
+  const patchText = readFileSync(new URL('../patches/dsh-better-sidebar@0.32.1.patch', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  assert.ok(patchText.includes('diff --git a/lib/index.js b/lib/index.js'))
+  assert.ok(patchText.includes('diff --git a/src/index.ts b/src/index.ts'))
+
+  const libHunkStart = patchText.indexOf('diff --git a/lib/index.js b/lib/index.js')
+  const libHunkEnd = patchText.indexOf('diff --git a/', libHunkStart + 1)
+  const libHunk = patchText.slice(libHunkStart, libHunkEnd > 0 ? libHunkEnd : undefined)
+  const addedLines = libHunk
+    .split('\n')
+    .filter(line => line.startsWith('+') && !line.startsWith('+++'))
+    .map(line => line.slice(1))
+    .join('\n')
+
+  function buildFence(ctx) {
+    const sandbox = { ctx }
+    vm.runInNewContext(`${addedLines}\nglobalThis.__fence = fence;`, sandbox)
+    return sandbox.__fence
+  }
+
+  // 1. Legacy 0.2.2 host with connection.requestRejection
+  {
+    const fence = buildFence({
+      connection: { requestRejection: req => req.allow ? undefined : 401 },
+    })
+    assert.equal(fence({ allow: true }), true)
+    assert.equal(fence({ allow: false }), false)
+  }
+
+  // 2. DSH 0.2.3 host with nested connection.authentication dependency required by Cordis 4.1.0
+  {
+    let injectedDeps
+    const fence = buildFence({
+      connection: {
+        admit() { throw new Error('direct connection.admit without connection.authentication should not be called when provider is injected') },
+      },
+      inject(deps, cb) {
+        injectedDeps = deps
+        cb({
+          connection: {
+            admit: req => req.cookie === 'ok' ? { principal: { kind: 'owner' } } : { rejection: 401 },
+          },
+        })
+      },
+    })
+    assert.deepEqual(Array.from(injectedDeps), ['connection.authentication'])
+    assert.equal(fence({ cookie: 'ok' }), true)
+    assert.equal(fence({ cookie: 'bad' }), false)
+  }
+
+  // 3. Direct connection.admit fallback (when connection.authentication fiber has not activated)
+  {
+    const fence = buildFence({
+      connection: { admit: req => req.ok ? {} : { rejection: 403 } },
+      inject() {},
+    })
+    assert.equal(fence({ ok: true }), true)
+    assert.equal(fence({ ok: false }), false)
+  }
+
+  // 4. Missing admission methods fail closed without throwing TypeError
+  {
+    const fence = buildFence({ connection: {}, inject() {} })
+    assert.equal(fence({}), false)
+  }
 })
