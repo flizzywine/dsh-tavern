@@ -16,7 +16,7 @@ const {matchBubbleMood}=require('../tavern-plugin/packages/dsh-asset-library/src
 
 // Fixture actor keys differ from names and aliases; two characters share 葛城 (ambiguous: no figure, no voice).
 const character=(alias,name,latin,figureId)=>({alias,name,aliases:[latin],ref:{packId:'pk-'+figureId,figureId},voiceKey:'v-'+figureId})
-const config={characters:[character('c-81q','辉夜','Kaguya','f-1'),character('c-2zx','包豪斯','Bauhaus','f-2'),character('c-k1','葛城','katsuragi-a','f-3'),character('c-k2','葛城','katsuragi-b','f-4')]}
+const config={characters:[character('c-81q','小夜','Kaguya','f-1'),character('c-2zx','包豪斯','Bauhaus','f-2'),character('c-k1','葛城','katsuragi-a','f-3'),character('c-k2','葛城','katsuragi-b','f-4')]}
 const moods=[{id:'angry',label:'生气',words:'愤怒'},{id:'calm',label:'平静',words:''}]
 
 // The host's in-memory stageLeases as the stage sees it (plugin-api: publish / release / get / subscribe).
@@ -54,7 +54,7 @@ async function harness(run,{lent}={}){
     Object.assign(globalThis,{window:before.window,document:before.document,IS_REACT_ACT_ENVIRONMENT:before.act})}
 }
 const lease=(owner,lines,actors=[])=>({owner,scene:{actors,lines},hud:null,props:{}})
-const LINES=[{id:'L1',speaker:'辉夜',text:'我先说。',emotion:'生气'},{id:'L2',speaker:'葛城',text:'谁在说话？'},{id:'L3',text:'夜色渐深。'}]
+const LINES=[{id:'L1',speaker:'小夜',text:'我先说。',emotion:'生气'},{id:'L2',speaker:'葛城',text:'谁在说话？'},{id:'L3',text:'夜色渐深。'}]
 
 test('two cards resume their own lease reading position after leaving and re-entering the stage',async()=>{
   await harness(async({registry,view,step,remount})=>{
@@ -128,10 +128,10 @@ test('a story borrow reads each scene from its first line and keeps no bookmark 
   })
 })
 test('a lent figure speaks with the voice its own pack binds, and a lent figure without one stays silent',async()=>{
-  const lent=Object.freeze([{name:'綾小路清隆',alias:'s_a',color:'',ref:{packId:'pk-cote',figureId:'f-ayano'},voice:{voiceKey:'k1',language:'ja',voiceId:'v1'}},
+  const lent=Object.freeze([{name:'甲零',alias:'s_a',color:'',ref:{packId:'pk-cote',figureId:'f-ayano'},voice:{voiceKey:'k1',language:'ja',voiceId:'v1'}},
     {name:'路人甲',alias:'s_b',color:'',ref:{packId:'pk-cote',figureId:'f-mob'},voice:null}])
   await harness(async({registry,view,step,opened})=>{
-    await step(()=>registry.publish('s1',lease('werewolf',[{id:'L1',speaker:'綾小路清隆',text:'……'},{id:'L2',speaker:'路人甲',text:'嗯。'},{id:'L3',speaker:'辉夜',text:'我先说。'}])))
+    await step(()=>registry.publish('s1',lease('werewolf',[{id:'L1',speaker:'甲零',text:'……'},{id:'L2',speaker:'路人甲',text:'嗯。'},{id:'L3',speaker:'小夜',text:'我先说。'}])))
     const pages=view().pages
     assert.equal(typeof pages[0].voice?.click,'function','the lent figure with a binding has a voice handle')
     assert.equal(pages[1].voice,null,'a lent figure without a binding is silent (not the general voice)')

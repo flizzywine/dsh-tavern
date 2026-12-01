@@ -16,8 +16,8 @@ test.after(() => window.close())
 
 const PackImage = props => React.createElement('img', {src: props.src, alt: ''})
 const Boundary = props => props.children
-const found = [{figure: {packId: 'p', figureId: 'madoka'}, name: '鹿目圆', alias: null, pack: '魔法少女小圆', face: {src: 'madoka.png', crop: null}},
-  {figure: {packId: 'p', figureId: 'tomohisa'}, name: '鹿目知久', alias: null, pack: '魔法少女小圆', face: null}]
+const found = [{figure: {packId: 'p', figureId: 'mika'}, name: '三木', alias: null, pack: '示例包', face: {src: 'mika.png', crop: null}},
+  {figure: {packId: 'p', figureId: 'tomohisa'}, name: '鹿目知久', alias: null, pack: '示例包', face: null}]
 
 test('FigureInput suggests the library figures as the player types; arrows and Enter pick one, typing stays a plain name', async () => {
   const asked = [], changes = [], picks = []
@@ -41,8 +41,8 @@ test('FigureInput suggests the library figures as the player types; arrows and E
     await type('鹿目')
     assert.deepEqual(asked, ['鹿目'])
     const options = [...document.querySelectorAll('[role=option]')]
-    assert.deepEqual(options.map(option => option.querySelector('b').textContent), ['鹿目圆', '鹿目知久'])
-    assert.equal(options[0].querySelector('img').getAttribute('src'), 'madoka.png', 'a face from the library')
+    assert.deepEqual(options.map(option => option.querySelector('b').textContent), ['三木', '鹿目知久'])
+    assert.equal(options[0].querySelector('img').getAttribute('src'), 'mika.png', 'a face from the library')
     assert.ok(options[1].querySelector('.is-placeholder'), 'no face: the name\'s silhouette')
     assert.ok(options[0].closest('.fork-gal-lease-hud'), 'the list is drawn in the HUD layer')
     assert.equal(input.getAttribute('aria-expanded'), 'true')

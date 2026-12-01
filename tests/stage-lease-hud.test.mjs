@@ -22,12 +22,12 @@ async function mount(element,run){
   finally{act(()=>root.unmount());window.close();Object.assign(globalThis,{window:before.window,document:before.document,IS_REACT_ACT_ENVIRONMENT:before.act})}
 }
 const stage=(...children)=>React.createElement('div',{className:'fork-gal-stage','data-theme':'aero'},React.createElement('div',{'data-stage-scene':true},'scene'),...children)
-const seats=[{name:'辉夜',face:{identity:'pack:kaguya',src:'kaguya.png'}},{name:'Emma'}]
+const seats=[{name:'小夜',face:{identity:'pack:sayo',src:'sayo.png'}},{name:'Emma'}]
 
 test('lease HUD renders the card hud inside the stage theme scope with read, device and Avatar',async()=>{
   let received
   const hud=props=>{received=props;return React.createElement('div',{className:'card-strip'},props.seats.map(name=>React.createElement(props.Avatar,{key:name,name,size:40})))}
-  const lease={owner:'werewolf',hud,props:{seats:['辉夜','Emma','某人']}},read={lineId:'l3',unread:0}
+  const lease={owner:'werewolf',hud,props:{seats:['小夜','Emma','某人']}},read={lineId:'l3',unread:0}
   const displayed={lineId:'l1',speaker:'Emma'}
   await mount(stage(React.createElement(views.StageLeaseHud,{lease,rows:seats,device:'mobile-portrait',read,displayed})),async document=>{
     const region=document.querySelector('.fork-gal-lease-hud')
@@ -37,7 +37,7 @@ test('lease HUD renders the card hud inside the stage theme scope with read, dev
     assert.deepEqual([received.read,received.device,received.Avatar,received.seats.length],[read,'mobile-portrait',views.Avatar,3])
     assert.deepEqual(received.displayed,displayed,'displayed line is independent of the read high-water mark')
     const avatars=[...region.querySelectorAll('.fork-gal-lease-avatar')]
-    assert.equal(avatars[0].querySelector('img').dataset.pack,'pack:kaguya')
+    assert.equal(avatars[0].querySelector('img').dataset.pack,'pack:sayo')
     assert.equal(avatars[0].style.width,'40px')
     assert.ok(avatars[1].classList.contains('is-placeholder')&&avatars[1].querySelector('svg'),'no figure: a silhouette, not a letter')
     assert.equal(avatars[1].textContent,'')
@@ -50,8 +50,8 @@ test('lease Seats draws a medallion per seat in the figure colour, with the card
   const picked=[]
   const hud=props=>React.createElement(props.Seats,{layout:'arc',size:60,frame:{tint:'tint.png',base:'base.png',width:1.5,height:1.8},
     decorate:seat=>seat.key===2?React.createElement('i',{className:'card-mark'},'狼'):null,onPick:key=>picked.push(key),
-    seats:[{key:1,name:'辉夜',number:1,speaking:true,tally:2},{key:2,name:'Emma',number:2,pickable:true,picked:true},{key:3,name:'某人',number:3,out:true,next:false}]})
-  const rows=[{name:'辉夜',face:{identity:'pack:kaguya',src:'kaguya.png'},color:'#d04060'},{name:'Emma'}]
+    seats:[{key:1,name:'小夜',number:1,speaking:true,tally:2},{key:2,name:'Emma',number:2,pickable:true,picked:true},{key:3,name:'某人',number:3,out:true,next:false}]})
+  const rows=[{name:'小夜',face:{identity:'pack:sayo',src:'sayo.png'},color:'#d04060'},{name:'Emma'}]
   await mount(stage(React.createElement(views.StageLeaseHud,{lease:{owner:'werewolf',hud,props:{}},rows,device:'desktop'})),async document=>{
     const seats=[...document.querySelectorAll('.fork-gal-seat')]
     assert.equal(seats.length,3)

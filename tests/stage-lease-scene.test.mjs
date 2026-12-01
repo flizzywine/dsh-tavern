@@ -7,7 +7,7 @@ const {leaseScene,leaseCursor}=require('../tavern-plugin/packages/dsh-tavern-sta
 // Fixture ids (actorKey) differ from names and aliases on purpose.
 const row=(actorKey,name,alias,figureId)=>({actorKey,name,aliases:[alias],alias:actorKey,ref:{packId:'pk-'+figureId,figureId},enabled:true})
 const rows=[
- row('a-1k7','辉夜','Kaguya','f-1'),
+ row('a-1k7','小夜','Kaguya','f-1'),
  row('a-2b9','包豪斯','Bauhaus','f-2'),
  row('a-3x','葛城','katsuragi-a','f-3'),
  row('a-4y','葛城','katsuragi-b','f-4'),
@@ -21,28 +21,28 @@ const normalizeEmotion=value=>emotions.get(value) ?? value
 const lease=scene=>leaseScene(scene,{rows,normalizeEmotion})
 
 test('a focus actor dims the others and the phone standing actor is the focus actor, else the speaker',()=>{
- const focused=lease({actors:[{name:'辉夜'},{name:'包豪斯',focus:true}],lines:[{id:'L1',speaker:'辉夜',text:'x'}]})
+ const focused=lease({actors:[{name:'小夜'},{name:'包豪斯',focus:true}],lines:[{id:'L1',speaker:'小夜',text:'x'}]})
  assert.deepEqual(focused.actors,[
   {alias:'a-1k7',emotion:undefined,focus:false,dim:true},
   {alias:'a-2b9',emotion:undefined,focus:true,dim:false}])
  assert.equal(focused.standing,'a-2b9')
- const spoken=lease({actors:[{name:'辉夜'},{name:'包豪斯'}],lines:[{id:'L1',speaker:'包豪斯',text:'x'}]})
+ const spoken=lease({actors:[{name:'小夜'},{name:'包豪斯'}],lines:[{id:'L1',speaker:'包豪斯',text:'x'}]})
  assert.equal(spoken.actors.some(actor=>actor.dim),false)
  assert.equal(spoken.standing,'a-2b9')
- assert.equal(lease({actors:[{name:'辉夜'}],lines:[{id:'L1',text:'旁白'}]}).standing,null)
+ assert.equal(lease({actors:[{name:'小夜'}],lines:[{id:'L1',text:'旁白'}]}).standing,null)
  assert.equal(lease(null),null)
 })
 
 test('hudNames lists seats for the HUD in the card order without adding stage actors',()=>{
- const scene=lease({hudNames:['甲一','辉夜','甲二','甲一'],actors:[{name:'包豪斯'},{name:'辉夜'}],lines:[{id:'L1',speaker:'甲三',text:'x'},{id:'L2',text:'旁白'}]})
- assert.deepEqual(scene.hudNames,['甲一','辉夜','甲二','包豪斯','甲三'],'seat order first, then actors and speakers not listed, no repeats')
+ const scene=lease({hudNames:['甲一','小夜','甲二','甲一'],actors:[{name:'包豪斯'},{name:'小夜'}],lines:[{id:'L1',speaker:'甲三',text:'x'},{id:'L2',text:'旁白'}]})
+ assert.deepEqual(scene.hudNames,['甲一','小夜','甲二','包豪斯','甲三'],'seat order first, then actors and speakers not listed, no repeats')
  assert.deepEqual(scene.actors.map(actor=>actor.alias),['a-2b9','a-1k7'],'hudNames never stands on the stage')
  assert.deepEqual(lease({lines:[{id:'L1',text:'x'}]}).hudNames,[])
 })
 
 test('lines carry their tag, and the scene its choices (with onChoice) and the player input',()=>{
  const onChoice=()=>{},input={key:'k',onSubmit:()=>{}}
- const scene=lease({lines:[{id:'L1',speaker:'辉夜',text:'x',tag:' 狼队密谈 '},{id:'L2',text:'旁白'}],choices:[{id:'go',label:'继续'},{id:'',label:'x'},{id:'n'}],onChoice,input})
+ const scene=lease({lines:[{id:'L1',speaker:'小夜',text:'x',tag:' 狼队密谈 '},{id:'L2',text:'旁白'}],choices:[{id:'go',label:'继续'},{id:'',label:'x'},{id:'n'}],onChoice,input})
  assert.deepEqual(scene.pages.map(page=>page.tag),['狼队密谈',undefined])
  assert.deepEqual(scene.choices,[{id:'go',label:'继续'}],'a choice needs an id and a label')
  assert.equal(scene.onChoice,onChoice)

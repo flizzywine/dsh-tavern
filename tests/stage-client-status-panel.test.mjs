@@ -5,7 +5,7 @@ const {createStageStatusPanel} = createRequire(import.meta.url)('../tavern-plugi
 
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)) }
 const HTML = '<div id="hp">体力</div><script>DshCardPage.onData(d=>document.getElementById("hp").textContent=d.ledger.hp)</script>'
-const PAGE = {id: 'status', label: '辉夜的状态', size: 'window', html: HTML, figures: [{name: '辉夜', emotion: '开心'}], card: {name: '辉夜大小姐'}, preload: [], data: {ledger: {hp: 3}}}
+const PAGE = {id: 'status', label: '小夜的状态', size: 'window', html: HTML, figures: [{name: '小夜', emotion: '开心'}], card: {name: '小夜大小姐'}, preload: [], data: {ledger: {hp: 3}}}
 
 function harness({page = PAGE, pages = {pages: [], fresh: false}, failRead = false, options = {}, place, windowExtra} = {}) {
   const calls = [], frames = [], lifecycles = [], fills = []
