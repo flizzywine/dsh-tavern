@@ -250,6 +250,7 @@ import { paragraphSpeech } from './domain/paragraph-speech.js'
 import { createDisplayRuntimeCapture } from './domain/display-runtime-capture.js'
 import { createPluginBodyGeneration } from './domain/plugin-body-generation.js'
 import { regenerationFrameKey } from './domain/regeneration-frame-cache.js'
+import { resolveTurnGuides } from './domain/turn-guides.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, createStoryContextTool, createStorySubmissionTool, foldStorySubmission, STORY_SUBMIT_TOOL_NAME } from './domain/story-tool-submission.js'
 import { readHistoryLayoutOverrideFile } from './domain/history-tool-call.js'
 import { installLlmAdapterPatches, installToolProtocolFetchPatch } from './domain/tool-protocol-enforcement.js'
@@ -2644,9 +2645,12 @@ export async function apply(ctx) {
           }
         } catch {}
       }
+      const playGuides = await resolveTurnGuides({
+        stage: 'read-material', chat, guideSections: pluginApi?.guideSections
+      }).catch(() => ({ texts: Array.isArray(chat.guides) ? chat.guides.map(g => str(g?.text ?? g).trim()).filter(Boolean) : [] }))
       return {
           posture: '',
-        guides: Array.isArray(chat.guides) ? chat.guides.map(g => str(g?.text ?? g).trim()).filter(Boolean) : [],
+        guides: playGuides.texts,
         ledger: playFeatures.storyLedger && chat.ledger && typeof chat.ledger === 'object' ? chat.ledger : null,
         constantWorldbookText,
         worldbookEntries,
@@ -3665,10 +3669,10 @@ export async function apply(ctx) {
         input: userText,
         excludeAssistantIndex: targetAssistantIndex
       })
-      const pluginGuides = await pluginApi?.guideSections?.(chat.sessionId, {
-        ...(Number.isSafeInteger(turn) ? { turn } : {}),
-        ...(Number.isSafeInteger(targetStoryTurn) ? { storyTurn: targetStoryTurn } : {})
-      }) || []
+      const pluginGuides = (await resolveTurnGuides({
+        stage: 'regeneration-cache', chat, turn, storyTurn: targetStoryTurn,
+        includeManual: false, guideSections: pluginApi?.guideSections
+      })).plugin
       const globals = await readPromptTemplateGlobalVariables()
       const extensions = await readCardExtensions(chat.cardPath || chat.cardId, chat)
       const prompts = ['story', 'script-story'].map(name => runtimePrompt(name))

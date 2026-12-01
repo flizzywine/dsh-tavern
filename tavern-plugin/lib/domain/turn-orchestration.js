@@ -23,6 +23,7 @@ import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NA
 import { normalizeDisabledForegroundTools, WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_RUNTIME_TOOLS, WORKBENCH_UPDATE_LOREBOOK_TOOL } from './foreground-tools.js'
 import { playToolNames } from './play-request-policy.js'
 import { variableUpdateFor } from './variable-update.js'
+import { buildGuideRequest } from './turn-guides.js'
 import { replyProse } from './reply-prose.js'
 import { captureBodyRegenerationSource } from './body-regeneration-materials.js'
 import { frameUserInput } from './agent-input-frame.js'
@@ -831,11 +832,9 @@ export function createTurnOrchestrator(options) {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName
         ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
-      const guideRequest = {
-        ...(!preview ? { beforeBody: true, waitForGuide, signal: input.signal } : {}),
-        ...(Number.isSafeInteger(turn) ? { turn } : {}),
-        ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {})
-      }
+      const guideRequest = buildGuideRequest({
+        stage: 'body', turn, storyTurn, beforeBody: !preview, waitForGuide, signal: input.signal
+      })
       return planner.plan({ purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText,
         sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
         guideRequest,

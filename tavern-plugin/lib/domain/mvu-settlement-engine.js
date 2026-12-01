@@ -7,6 +7,7 @@ import { pendingMvuTarget } from './settlement-turn.js'
 import { settledVariables } from './read-variables.js'
 import { normalizeBackgroundTasks } from './tavern-settings.js'
 import { settlementBudgetRuleText } from './narrative-damper.js'
+import { resolveTurnGuides } from './turn-guides.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -90,8 +91,9 @@ export function createMvuSettlementEngine(deps) {
       toolResults: await deps.turnToolResults?.(snapshot, toolTurns) || [],
       // The tools the background may use to record what the story shows but the reply did not submit (lib/mod-tools.js).
       backfillTools: await deps.turnBackfillTools?.(snapshot, { ...toolTurns, variables: baseline }) || [],
-      guides: [...(Array.isArray(snapshot.guides) ? snapshot.guides : []),
-        ...(await deps.pluginApi?.guideSections?.(snapshot.sessionId, { turn: turnNumber, storyTurn: turnNumber }) || [])],
+      guides: (await resolveTurnGuides({
+        stage: 'settlement', chat: snapshot, turn: turnNumber, guideSections: deps.pluginApi?.guideSections
+      })).items,
       variableSchema: mvuTarget.variables.schema,
       variableLimits: cardMvuLimits(card) || [],
       variableConstraints: deps.variableConstraints?.(card) || null,

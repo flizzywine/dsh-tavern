@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { projectAgentMessageText } from './runtime-content-projection.js'
 import { withoutLongTermPreference } from './session-stable-prefix.js'
+import { buildGuideRequest } from './turn-guides.js'
 
 const clone = value => structuredClone(value)
 const text = value => typeof value === 'string' ? value : ''
@@ -80,7 +81,8 @@ export function createStageSharedContext({ planner, readCard, ensureStablePrefix
     const skippedEntries = (worldbook.diagnostics || []).map(item => ({ ref: String(item.ref), code: String(item.code || '') }))
     const reads = await foregroundReads(snapshot)
     const planned = await planner.plan({ purpose: 'stage-director', card, chat: snapshot,
-      task: '', constantWorldBookContext: worldbook.context || '' })
+      task: '', constantWorldBookContext: worldbook.context || '',
+      guideRequest: buildGuideRequest({ stage: 'stage-director', turn: target.turn }) })
     const targetIndex = snapshot.messages.findIndex(message => message?.role === 'assistant' && Number(message.turn || (message.greeting ? 1 : 0)) === target.turn)
     // whole latest exchange includes the player's input before
     // this reply. The reply itself is the numbered paragraphs; the previous turn's performance is the
