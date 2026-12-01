@@ -81,6 +81,10 @@ function activeCommittedIndexedSections(session) {
     const message = event.data?.message
     const source = message?.source
     const sections = source?.sections
+    if (sections === undefined) {
+      if (indexed) committed.clear()
+      continue
+    }
     if (!Array.isArray(sections)) continue
     const messageIndexed = sections.some(section =>
       typeof section?.contentIndex === 'number'
@@ -344,7 +348,10 @@ export function registerTurnLifecycleHooks({
     // The final reminder goes after those sections, so their length cannot bury
     // the one contract that must be the last thing the model reads.
     const pluginContract = assembled.sections?.find(section => section.name === 'tavern:plugin-body-generation')
-    if (pluginContract) assembled.sections = [...assembled.sections, { ...pluginContract, name: 'tavern:plugin-body-generation-reminder' }]
+    if (pluginContract) {
+      const { order: _order, ...reminderBase } = pluginContract
+      assembled.sections = [...assembled.sections, { ...reminderBase, name: 'tavern:plugin-body-generation-reminder' }]
+    }
     const hasSubmission = (assembled.sections || []).some(section => section.name === 'tavern:story-tool-submission')
     const outputToolCall = hasSubmission && typeof storyOutputToolCall === 'function' ? (await storyOutputToolCall()) === true : false
     const result = appendWithdrawnCommittedSections(

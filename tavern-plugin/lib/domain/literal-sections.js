@@ -44,7 +44,7 @@ export function markTavernSectionsLiteral(assembly) {
   assembly.sections = (assembly.sections || []).map(section => {
     if (!section || typeof section !== 'object') return section
     const order = stableTavernSectionOrder(section)
-    const isTavern = typeof section.name === 'string' && section.name.startsWith('tavern:')
+    const isTavern = typeof section.name === 'string' && (section.name.startsWith('tavern:') || section.name.startsWith('tavern-plugin:'))
     if (section.order === order && (!isTavern || section.interpolate === false)) return section
     return { ...section, order, ...(isTavern ? { interpolate: false } : {}) }
   })

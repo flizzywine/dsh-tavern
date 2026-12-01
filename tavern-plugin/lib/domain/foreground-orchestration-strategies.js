@@ -1,6 +1,6 @@
 import { promptSection } from './prompt-section.js'
 import { sessionStablePrefixSections, stableCardName, stableSectionBody } from './session-stable-prefix.js'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { projectPlayerContent } from './player-input-content.js'
 import { resolveRuntimePresetMacros } from './runtime-presets.js'
 import { projectRuntimePresetRequest } from './runtime-preset-lifecycle.js'
@@ -25,7 +25,7 @@ import { markTavernSectionsLiteral, stableTavernSectionOrder } from './literal-s
 import { VIRTUAL_WORLDBOOK_SECTION, virtualWorldbookPromptText } from './worldbook-virtual-surface.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
-import { appendSessionEvent } from './session-events.js'
+import { appendSessionEvent, openTurnStep, sessionEvents } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
 import { foregroundStyleReferenceEnabled } from './style-reference.js'
 import { projectWithoutStyleReference } from './style-reference-request.js'
@@ -51,10 +51,89 @@ function isIndexedPromptSource(source) {
     || section?.state === 'retired')
 }
 
+function committedIndexedWorldbookState(session) {
+  const events = sessionEvents(session)
+  let indexed = false
+  let needsRebuild = false
+  let text
+  for (const event of events) {
+    if (event?.type === 'compaction/summary') {
+      if (indexed) needsRebuild = true
+      continue
+    }
+    if (event?.type !== 'system/message') continue
+    const message = event.data?.message
+    const source = message?.source
+    if (!isSystemPromptSource(source)) continue
+    if (source.sections === undefined) {
+      text = undefined
+      needsRebuild = true
+      continue
+    }
+    if (!Array.isArray(source.sections) || !isIndexedPromptSource(source)) continue
+    indexed = true
+    if (!source.reset && source.sections.length === 0) continue
+    if (source.reset) {
+      text = undefined
+      needsRebuild = false
+    }
+    for (const entry of source.sections) {
+      if (entry?.name !== VIRTUAL_WORLDBOOK_SECTION) continue
+      if (entry.state === 'retired') text = undefined
+      else if (Number.isInteger(entry.contentIndex)) {
+        text = String(message.content?.[entry.contentIndex]?.text ?? '')
+      }
+    }
+  }
+  return { indexed, needsRebuild, hasCommitted: text !== undefined, text: text ?? '' }
+}
+
+function dropIndexedWorldbookSection(message) {
+  const source = message?.source
+  const sections = Array.isArray(source?.sections) ? source.sections : []
+  const rawContent = Array.isArray(message?.content) ? message.content : []
+  const dropped = new Set()
+  for (const entry of sections) {
+    if (entry?.name !== VIRTUAL_WORLDBOOK_SECTION) continue
+    if (Number.isInteger(entry.contentIndex)) dropped.add(entry.contentIndex)
+    if (Array.isArray(entry.noticeIndex)) {
+      for (const idx of entry.noticeIndex) {
+        if (Number.isInteger(idx)) dropped.add(idx)
+      }
+    }
+  }
+  const content = []
+  const indexMap = new Map()
+  for (let idx = 0; idx < rawContent.length; idx++) {
+    if (dropped.has(idx)) continue
+    indexMap.set(idx, content.length)
+    content.push(rawContent[idx])
+  }
+  const nextSections = sections
+    .filter(entry => entry?.name !== VIRTUAL_WORLDBOOK_SECTION)
+    .map(entry => {
+      const next = { ...entry }
+      if (Number.isInteger(next.contentIndex)) {
+        const mapped = indexMap.get(next.contentIndex)
+        if (mapped !== undefined) next.contentIndex = mapped
+        else delete next.contentIndex
+      }
+      if (Array.isArray(next.noticeIndex)) {
+        const mapped = next.noticeIndex.map(idx => indexMap.get(idx)).filter(idx => idx !== undefined)
+        if (mapped.length > 0) next.noticeIndex = mapped
+        else delete next.noticeIndex
+      }
+      return next
+    })
+  if (nextSections.length === 0) return null
+  return { ...message, content, source: { ...source, sections: nextSections } }
+}
+
 function installDeferredWorldbookAppend(session, signal, section, resolvedText) {
   deferredWorldbookRestores.get(session)?.()
   const body = String(resolvedText ?? '').trim()
   if (!session || typeof session.append !== 'function' || body === '') return
+  const targetOrder = typeof section?.order === 'number' && Number.isFinite(section.order) ? section.order : 30
   const hadOwn = Object.prototype.hasOwnProperty.call(session, 'append')
   const ownDescriptor = hadOwn ? Object.getOwnPropertyDescriptor(session, 'append') : null
   const originalAppend = session.append
@@ -77,6 +156,41 @@ function installDeferredWorldbookAppend(session, signal, section, resolvedText) 
       restore()
       return originalAppend.call(this, type, data, ...rest)
     }
+    if (type === 'user/message') {
+      const prior = committedIndexedWorldbookState(this)
+      restore()
+      if (prior.indexed && !prior.needsRebuild && (!prior.hasCommitted || prior.text !== body)) {
+        const content = []
+        let noticeIndex
+        if (prior.hasCommitted) {
+          noticeIndex = [content.length]
+          content.push({ type: 'text', text: `The following replaces the earlier instructions from ${VIRTUAL_WORLDBOOK_SECTION}.` })
+        }
+        const contentIndex = content.length
+        content.push({ type: 'text', text: body })
+        const { turn, step } = openTurnStep(sessionEvents(this))
+        originalAppend.call(this, 'system/message', {
+          turn: turn ?? 1,
+          step: step ?? 1,
+          message: {
+            id: 'tavern-worldbook:' + randomUUID(),
+            role: 'system',
+            content,
+            source: {
+              kind: 'system-prompt',
+              sections: [{
+                name: VIRTUAL_WORLDBOOK_SECTION,
+                order: targetOrder,
+                state: 'active',
+                contentIndex,
+                ...(noticeIndex ? { noticeIndex } : {}),
+              }],
+            },
+          },
+        }, { surfaceOp: 'append' })
+      }
+      return originalAppend.call(this, type, data, ...rest)
+    }
     if (type !== 'system/message') return originalAppend.call(this, type, data, ...rest)
     const intent = rest[0]
     const message = data?.message
@@ -89,12 +203,17 @@ function installDeferredWorldbookAppend(session, signal, section, resolvedText) 
       && Array.isArray(source?.sections) && source.sections.length === 0
       && (!Array.isArray(message?.content) || message.content.length === 0)
     if (isAdditionClear) return originalAppend.call(this, type, data, ...rest)
+    const prior = committedIndexedWorldbookState(this)
     restore()
     let nextData = data
     if (isIndexedPromptSource(source)) {
+      if (!source?.reset && !prior.needsRebuild && prior.hasCommitted && prior.text === body) {
+        const stripped = dropIndexedWorldbookSection(message)
+        if (!stripped) return undefined
+        return originalAppend.call(this, type, { ...data, message: stripped }, ...rest)
+      }
       const content = Array.isArray(message.content) ? message.content.slice() : []
       const sections = source.sections.slice()
-      const targetOrder = typeof section?.order === 'number' && Number.isFinite(section.order) ? section.order : 30
       const existingIndex = sections.findIndex(entry => entry?.name === VIRTUAL_WORLDBOOK_SECTION)
       const existing = existingIndex >= 0 ? sections[existingIndex] : null
       const rewriteRetiredNotice = entry => {
@@ -124,6 +243,11 @@ function installDeferredWorldbookAppend(session, signal, section, resolvedText) 
         }
         nextData = { ...data, message: { ...message, content, source: { ...source, sections } } }
       } else {
+        let noticeIndex
+        if (!source?.reset && prior.hasCommitted) {
+          noticeIndex = [content.length]
+          content.push({ type: 'text', text: `The following replaces the earlier instructions from ${VIRTUAL_WORLDBOOK_SECTION}.` })
+        }
         const idx = content.length
         content.push({ type: 'text', text: body })
         sections.push({
@@ -131,6 +255,7 @@ function installDeferredWorldbookAppend(session, signal, section, resolvedText) 
           order: targetOrder,
           state: 'active',
           contentIndex: idx,
+          ...(noticeIndex ? { noticeIndex } : {}),
         })
         nextData = { ...data, message: { ...message, content, source: { ...source, sections } } }
       }

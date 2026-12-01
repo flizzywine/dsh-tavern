@@ -630,7 +630,10 @@ test('foreground-orchestration-strategies & turn-lifecycle: 0.2.3 deduplicates f
     'tavern-plugin:demo:last',
     'tavern:story-tool-submission-reminder',
   ])
-  for (const s of sortedPlay) assert.equal(typeof s.order, 'number')
+  for (const s of sortedPlay) {
+    assert.equal(typeof s.order, 'number')
+    assert.equal(s.interpolate, false, `${s.name} must set interpolate: false`)
+  }
 
   // Toggling an optional section (removing variable-directory) preserves every other section's order number.
   const toggledOrder = new Map(sortedPlay.filter(s => s.name !== 'tavern:variable-directory').map(s => [s.name, s.order]))
@@ -950,6 +953,263 @@ test('foreground-orchestration-strategies & turn-lifecycle: 0.2.3 deduplicates f
   assert.deepEqual(strategy.systemSectionsFor('span-withdraw-test', '卡片正文'), [
     { name: 'tavern:character-card', start: 0, end: 4 },
   ])
+
+  // Turn 2+ unchanged deferred worldbook suppresses single-section retired system/message and strips worldbook from multi-section updates.
+  const committedBody = '<lorebook_constant>\n已准备好的常驻世界书\n</lorebook_constant>'
+  const makeCommittedWorldbookHistory = text => ([
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'step/start', data: { turn: 1, step: 1 } },
+    {
+      type: 'system/message',
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          role: 'system',
+          content: [{ type: 'text', text: '卡片' }, { type: 'text', text }],
+          source: {
+            kind: 'system-prompt',
+            sections: [
+              { name: 'tavern:character-card', order: 60, state: 'active', contentIndex: 0 },
+              { name: VIRTUAL_WORLDBOOK_SECTION, order: 30, state: 'active', contentIndex: 1 },
+            ],
+          },
+        },
+      },
+    },
+    { type: 'step/end', data: { turn: 1, step: 1 } },
+    { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'turn/start', data: { turn: 2 } },
+    { type: 'step/start', data: { turn: 2, step: 1 } },
+  ])
+
+  {
+    const sameEvents = makeCommittedWorldbookHistory(committedBody)
+    const sameAppended = []
+    const sameSession = {
+      id: 'deferred-unchanged-single',
+      header: { version: 4 },
+      surface: { nodes: [] },
+      snapshotEvents: () => sameEvents,
+      append(type, data, intent) { sameAppended.push({ type, data, intent }) },
+    }
+    const sameOrigAppend = sameSession.append
+    const sameAgent = { session: sameSession }
+    strategy.stageWorldbookSection({ agent: sameAgent, signal: ac.signal }, { name: VIRTUAL_WORLDBOOK_SECTION, order: 30, text: '', interpolate: false })
+    await strategy.prepareStep({
+      sessionId: 'play-1',
+      payload: { agent: sameAgent, signal: ac.signal, turn: 2, step: 1, messages: [{ role: 'user', content: [{ type: 'text', text: 'same' }], source: { kind: 'user' } }] },
+      decision: { kind: 'enter', messages: [] },
+      chat: { mode: 'story' },
+    })
+    sameSession.append('system/message', {
+      turn: 2,
+      step: 1,
+      message: {
+        role: 'system',
+        content: [{ type: 'text', text: `The earlier instructions from ${VIRTUAL_WORLDBOOK_SECTION} no longer apply.` }],
+        source: { kind: 'system-prompt', sections: [{ name: VIRTUAL_WORLDBOOK_SECTION, order: 30, state: 'retired', noticeIndex: [0] }] },
+      },
+    }, { surfaceOp: 'append' })
+    assert.equal(sameSession.append, sameOrigAppend)
+    assert.equal(sameAppended.length, 0, 'unchanged single-section worldbook retirement must be suppressed')
+  }
+
+  {
+    const mixedEvents = makeCommittedWorldbookHistory(committedBody)
+    const mixedAppended = []
+    const mixedSession = {
+      id: 'deferred-unchanged-mixed',
+      header: { version: 4 },
+      surface: { nodes: [] },
+      snapshotEvents: () => mixedEvents,
+      append(type, data, intent) { mixedAppended.push({ type, data, intent }) },
+    }
+    const mixedAgent = { session: mixedSession }
+    strategy.stageWorldbookSection({ agent: mixedAgent, signal: ac.signal }, { name: VIRTUAL_WORLDBOOK_SECTION, order: 30, text: '', interpolate: false })
+    await strategy.prepareStep({
+      sessionId: 'play-1',
+      payload: { agent: mixedAgent, signal: ac.signal, turn: 2, step: 1, messages: [{ role: 'user', content: [{ type: 'text', text: 'mixed' }], source: { kind: 'user' } }] },
+      decision: { kind: 'enter', messages: [] },
+      chat: { mode: 'story' },
+    })
+    mixedSession.append('system/message', {
+      turn: 2,
+      step: 1,
+      message: {
+        role: 'system',
+        content: [
+          { type: 'text', text: 'The following replaces the earlier instructions from tavern:system-append.' },
+          { type: 'text', text: '新追加指令' },
+          { type: 'text', text: `The earlier instructions from ${VIRTUAL_WORLDBOOK_SECTION} no longer apply.` },
+          { type: 'text', text: '候选规则' },
+        ],
+        source: {
+          kind: 'system-prompt',
+          sections: [
+            { name: 'tavern:system-append', order: 10, state: 'active', noticeIndex: [0], contentIndex: 1 },
+            { name: VIRTUAL_WORLDBOOK_SECTION, order: 30, state: 'retired', noticeIndex: [2] },
+            { name: 'tavern:foreground-candidates', order: 180, state: 'active', contentIndex: 3 },
+          ],
+        },
+      },
+    }, { surfaceOp: 'append' })
+    assert.equal(mixedAppended.length, 1)
+    assert.deepEqual(mixedAppended[0].data.message.content, [
+      { type: 'text', text: 'The following replaces the earlier instructions from tavern:system-append.' },
+      { type: 'text', text: '新追加指令' },
+      { type: 'text', text: '候选规则' },
+    ])
+    assert.deepEqual(mixedAppended[0].data.message.source.sections, [
+      { name: 'tavern:system-append', order: 10, state: 'active', noticeIndex: [0], contentIndex: 1 },
+      { name: 'tavern:foreground-candidates', order: 180, state: 'active', contentIndex: 2 },
+    ])
+  }
+
+  // Turn 2+ empty/uncommitted -> non-empty worldbook synthesizes incremental system/message before user/message when host emitted none,
+  // while legacy non-indexed (0.2.2) sessions do not synthesize indexed system/message writes.
+  {
+    const uncommittedEvents = [
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'step/start', data: { turn: 1, step: 1 } },
+      {
+        type: 'system/message',
+        data: {
+          turn: 1,
+          step: 1,
+          message: {
+            role: 'system',
+            content: [{ type: 'text', text: '卡片' }],
+            source: { kind: 'system-prompt', sections: [{ name: 'tavern:character-card', order: 60, state: 'active', contentIndex: 0 }] },
+          },
+        },
+      },
+      { type: 'step/end', data: { turn: 1, step: 1 } },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+      { type: 'turn/start', data: { turn: 2 } },
+      { type: 'step/start', data: { turn: 2, step: 1 } },
+    ]
+    const synthAppended = []
+    const synthSession = {
+      id: 'deferred-synth-user',
+      header: { version: 4 },
+      surface: { nodes: [] },
+      snapshotEvents: () => uncommittedEvents,
+      append(type, data, intent) { synthAppended.push({ type, data, intent }) },
+    }
+    const synthOrigAppend = synthSession.append
+    const synthAgent = { session: synthSession }
+    strategy.stageWorldbookSection({ agent: synthAgent, signal: ac.signal }, { name: VIRTUAL_WORLDBOOK_SECTION, order: 30, text: '', interpolate: false })
+    await strategy.prepareStep({
+      sessionId: 'play-1',
+      payload: { agent: synthAgent, signal: ac.signal, turn: 2, step: 1, messages: [{ role: 'user', content: [{ type: 'text', text: 'turn2' }], source: { kind: 'user' } }] },
+      decision: { kind: 'enter', messages: [] },
+      chat: { mode: 'story' },
+    })
+    synthSession.append('user/message', { turn: 2, step: 1, message: { role: 'user', content: [{ type: 'text', text: 'turn2' }] } }, { surfaceOp: 'append' })
+    assert.equal(synthSession.append, synthOrigAppend)
+    assert.deepEqual(synthAppended.map(item => item.type), ['system/message', 'user/message'])
+    assert.equal(synthAppended[0].data.turn, 2)
+    assert.equal(synthAppended[0].data.step, 1)
+    assert.deepEqual(synthAppended[0].data.message.content, [{ type: 'text', text: committedBody }])
+    assert.deepEqual(synthAppended[0].data.message.source, {
+      kind: 'system-prompt',
+      sections: [{ name: VIRTUAL_WORLDBOOK_SECTION, order: 30, state: 'active', contentIndex: 0 }],
+    })
+
+    const legacyAppended = []
+    const legacySession = {
+      id: 'deferred-legacy-022',
+      header: { version: 4 },
+      surface: { nodes: [] },
+      snapshotEvents: () => [
+        {
+          type: 'system/message',
+          data: {
+            turn: 1,
+            step: 1,
+            message: {
+              role: 'system',
+              content: [{ type: 'text', text: '卡片' }],
+              source: { kind: 'system-prompt', sections: [{ name: 'tavern:character-card', text: '卡片' }] },
+            },
+          },
+        },
+      ],
+      append(type, data, intent) { legacyAppended.push({ type, data, intent }) },
+    }
+    const legacyAgent = { session: legacySession }
+    strategy.stageWorldbookSection({ agent: legacyAgent, signal: ac.signal }, { name: VIRTUAL_WORLDBOOK_SECTION, order: 30, text: '', interpolate: false })
+    await strategy.prepareStep({
+      sessionId: 'play-1',
+      payload: { agent: legacyAgent, signal: ac.signal, turn: 2, step: 1, messages: [{ role: 'user', content: [{ type: 'text', text: 'turn2' }], source: { kind: 'user' } }] },
+      decision: { kind: 'enter', messages: [] },
+      chat: { mode: 'story' },
+    })
+    legacySession.append('user/message', { turn: 2, step: 1, message: { role: 'user', content: [{ type: 'text', text: 'turn2' }] } })
+    assert.deepEqual(legacyAppended.map(item => item.type), ['user/message'])
+  }
+
+  // Turn lifecycle clears prior committed indexed sections if an unindexed system/message (source.sections === undefined) is logged,
+  // and assigns order: 300 + interpolate: false to tavern:plugin-body-generation-reminder after tavern-plugin:* sections.
+  {
+    const sessionAfterPlaceholder = {
+      id: 'placeholder-reset-session',
+      snapshotEvents: () => [
+        ...sessionWithHistory.snapshotEvents(),
+        { type: 'system/message', data: { message: { role: 'system', content: [], source: { kind: 'system-prompt' } } } },
+      ],
+    }
+    const placeholderAssembly = await assembleListener(null, { agent: { session: sessionAfterPlaceholder } }, async () => ({ sections: [], tools: [] }))
+    assert.equal(placeholderAssembly.sections.find(s => s.name === VIRTUAL_WORLDBOOK_SECTION), undefined)
+
+    const pluginBodyListeners = new Map()
+    registerTurnLifecycleHooks({
+      ctx: { on(name, fn) { pluginBodyListeners.set(name, fn) } },
+      foregroundStrategies: {
+        async assembleSystemPrompt(assembly) {
+          return {
+            ...assembly,
+            sections: [
+              { name: 'tavern:character-card', order: 60, text: '卡片' },
+              { name: 'tavern:plugin-body-generation', order: 140, text: '正文生成契约' },
+              { name: 'tavern:foreground-candidates', order: 180, text: '候选规则' },
+            ],
+          }
+        },
+        stageWorldbookSection() {},
+      },
+      pluginPromptSections: async () => [
+        { name: 'tavern-plugin:ext:mid', text: '插件 {{user}}' },
+        { name: 'tavern-plugin:ext:last', position: 'last', text: '末尾插件 {{char}}' },
+      ],
+      backgroundAgentRunner: { owns: () => false },
+      hookChatForSession: async () => ({ mode: 'story', worldbookStrategy: 'native-skills', messages: [] }),
+      foregroundHandoff: { awaitOpening: async () => {} },
+      readChatCard: async () => ({}),
+      turnOrchestrator: { modeFor: async () => 'story' },
+      ensureNativeSystemPrefix: async () => {},
+      publishResourceWorkspace: async () => null,
+      runtimePrompt: () => '',
+      sessionStore: {},
+      nativeWorldBookTemplateContext: async () => ({ prefixContext: '' }),
+      storyOutputToolCall: async () => false,
+    })
+    const pluginResult = await pluginBodyListeners.get('system-prompt/assemble')(
+      null,
+      { agent: { session: { id: 'plugin-order-session', snapshotEvents: () => [] } } },
+      async () => ({ sections: [], tools: [] }),
+    )
+    const sortedPluginResult = [...pluginResult.sections].sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    assert.deepEqual(sortedPluginResult.map(s => [s.name, s.order, s.interpolate]), [
+      ['tavern:character-card', 60, false],
+      ['tavern:plugin-body-generation', 140, false],
+      ['tavern:foreground-candidates', 180, false],
+      ['tavern-plugin:ext:mid', 200, false],
+      ['tavern-plugin:ext:last', 210, false],
+      ['tavern:plugin-body-generation-reminder', 300, false],
+    ])
+  }
 })
 
 test('turn-lifecycle.js: writingPreparation (pureWriter) early return withdraws previously committed indexed tavern sections', async () => {
