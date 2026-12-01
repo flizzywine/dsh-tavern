@@ -78,6 +78,14 @@ test('font catalog and file routes require the skin plugin host session',async()
   assert.equal(catalog.status,200)
   assert.ok(catalog.json.value.fonts.length>=5)
   assert.ok(catalog.json.value.fonts.every(font=>font.files.every(face=>face.url.startsWith('/dream-skin/fonts/'))))
-  assert.equal((await call(mount(()=>401,'/dream-skin/fonts/'),{},{})).status,401)
-  assert.equal((await call(mount(()=>undefined,'/dream-skin/fonts/'),{origin:'https://evil.test'},{})).status,403)
+  assert.equal((await call(mount(()=>401,'/dream-skin/fonts'),{},{})).status,401)
+  assert.equal((await call(mount(()=>undefined,'/dream-skin/fonts'),{origin:'https://evil.test'},{})).status,403)
 })
+
+test('font file route is registered on a segment-boundary prefix that covers every catalog URL',async()=>{
+  const paths=[]
+  skin.apply({effect:fn=>fn(),get:()=>({trustedHosts:[],requestRejection:()=>undefined}),webServer:{register:row=>paths.push(row.path)}})
+  assert.ok(paths.every(route=>!route.endsWith('/')),'a trailing slash never matches on the host: '+paths)
+  const catalog=await call(mount(()=>undefined),{}, {method:'listFonts'})
+  for(const font of catalog.json.value.fonts)for(const face of font.files)assert.ok(paths.some(route=>face.url.startsWith(route+'/')),face.url)
+})
