@@ -40,6 +40,7 @@ render: ({ gameId, stage }) => {
 玩家看到的：面板关上，舞台换成这段的背景和人物，像平常读剧情一样一句一句读，AUTO、跳过、履历照常用；最后一句读完，在平常出选项的地方出作者的分支；选了接着演 `onChoice` 返回的下一段；演完回到刚才的那一页，背景和人物恢复原样。
 
 - `scene.lines`：1–200 句，每句 `{ speaker?, text, emotion?, background?, id? }`。没有 `speaker` 是旁白；说话人认不出时照样显示文字，不配音。`background` 从这一句起换背景（本卡背景的 id），之后的句子保持；`id` 可省，要写就每句不同。
+- `scene.background` 和每句的 `background` 也可用 `{background: {packId, kind: 'backgrounds', assetId}, timeOfDay: null}` 指定卡绑定的素材包；`timeOfDay` 可填 `day`、`dusk` 或 `night`。短 id 仍按本卡的绑定顺序找第一个启用的条目。
 - `scene.choices`：最多 6 个 `{ id, label }`（`label` 最多 40 字）。有选项时必须给 `onChoice`；没有选项的一段读完最后一句就归还舞台。
 - `stage.borrow` 返回的 Promise 在舞台归还时完成（`{ returned: true }`）。开不了时 Promise 拒绝，`message` 是能直接给玩家或作者看的话：这一轮正文还在生成（「等这一轮写完再开始」）、舞台正在演别的、素材包里没有这个背景、`scene` 的哪一项写错了。`onChoice` 抛错时舞台归还，Promise 以那个错误拒绝。
 - 一局同一时间只有一个借用。玩家离开舞台（返回主页面、关舞台）也会归还。
