@@ -105,9 +105,11 @@ window.__ModuleLoader__.load({
       const used = queue?.used ?? []
       const [draft, setDraft] = React.useState('')
       const [editing, setEditing] = React.useState(null)
+      const [inserting, setInserting] = React.useState(null)
 
       React.useEffect(() => {
         setEditing(current => current && current.index < pending.length ? current : null)
+        setInserting(current => current && current.index <= pending.length ? current : null)
       }, [pending.length])
 
       async function addEntry(event) {
@@ -115,6 +117,16 @@ window.__ModuleLoader__.load({
         const text = draft.trim()
         if (!text || disabled || pending.length >= queueLimit) return
         if (await onSave([...pending, text])) setDraft('')
+      }
+
+      async function saveInsert(event) {
+        event?.preventDefault()
+        if (!inserting || disabled || pending.length >= queueLimit) return
+        const text = inserting.text.trim()
+        if (!text) return
+        const next = pending.slice()
+        next.splice(inserting.index, 0, text)
+        if (await onSave(next)) setInserting(null)
       }
 
       async function saveEdit(event) {
@@ -131,18 +143,18 @@ window.__ModuleLoader__.load({
         if (disabled || target < 0 || target >= pending.length) return
         const next = pending.slice()
         ;[next[index], next[target]] = [next[target], next[index]]
-        if (await onSave(next)) setEditing(null)
+        if (await onSave(next)) { setEditing(null); setInserting(null) }
       }
 
       async function removeEntry(index) {
         if (disabled) return
         const next = pending.filter((_, idx) => idx !== index)
-        if (await onSave(next)) setEditing(null)
+        if (await onSave(next)) { setEditing(null); setInserting(null) }
       }
 
       async function clearPending() {
         if (disabled || !pending.length) return
-        if (await onSave([])) setEditing(null)
+        if (await onSave([])) { setEditing(null); setInserting(null) }
       }
 
       return h('div', { id, className: 'tavern-director-guide tavern-director-queue', role: 'region', 'aria-label': 'Guide 队列' },
@@ -165,52 +177,80 @@ window.__ModuleLoader__.load({
           : h('ol', { className: 'tavern-director-queue-list' },
             pending.map((item, index) => {
               const isEditing = editing?.index === index
-              return h('li', {
-                key: `${index}-${item.slice(0, 24)}`,
-                className: 'tavern-director-queue-item',
-                'data-next': index === 0 ? 'true' : undefined
-              },
-                h('div', { className: 'tavern-director-queue-item-head' },
-                  h('span', { className: 'tavern-director-queue-badge', 'data-next': index === 0 ? 'true' : undefined },
-                    index === 0 ? '下一轮' : `#${index + 1}`),
-                  !isEditing && h('div', { className: 'tavern-director-queue-actions' },
-                    h('button', {
-                      type: 'button', className: 'tavern-director-queue-icon',
-                      'aria-label': '上移', title: '上移', disabled: disabled || index === 0,
-                      onClick: () => void moveEntry(index, -1)
-                    }, '↑'),
-                    h('button', {
-                      type: 'button', className: 'tavern-director-queue-icon',
-                      'aria-label': '下移', title: '下移', disabled: disabled || index === pending.length - 1,
-                      onClick: () => void moveEntry(index, 1)
-                    }, '↓'),
-                    h('button', {
-                      type: 'button', className: 'tavern-director-guide-button',
-                      disabled, onClick: () => setEditing({ index, text: item })
-                    }, '编辑'),
-                    h('button', {
-                      type: 'button', className: 'tavern-director-guide-button',
-                      'data-danger': 'true', disabled,
-                      onClick: () => void removeEntry(index)
-                    }, '删除'))),
-                isEditing
-                  ? h('form', { className: 'tavern-director-queue-edit', onSubmit: saveEdit },
+              const isInserting = inserting?.index === index
+              return h(React.Fragment, { key: `${index}-${item.slice(0, 24)}` },
+                isInserting && h('li', { className: 'tavern-director-queue-item', 'data-inserting': 'true' },
+                  h('div', { className: 'tavern-director-queue-item-head' },
+                    h('span', { className: 'tavern-director-queue-badge', 'data-next': index === 0 ? 'true' : undefined },
+                      index === 0 ? '插入到队头（下一轮）' : `插入到第 ${index + 1} 条之前`)),
+                  h('form', { className: 'tavern-director-queue-edit', onSubmit: saveInsert },
                     h('textarea', {
-                      value: editing.text, rows: 3, maxLength: guideLimit, disabled,
-                      'aria-label': `编辑第 ${index + 1} 条 Guide`,
-                      onChange: event => setEditing({ ...editing, text: event.currentTarget.value }),
+                      value: inserting.text, rows: 2, maxLength: guideLimit, disabled,
+                      'aria-label': `在第 ${index + 1} 条之前插入 Guide`,
+                      placeholder: '输入要插入的 Guide…',
+                      onChange: event => setInserting({ ...inserting, text: event.currentTarget.value }),
                       onKeyDown: event => {
-                        if (event.key === 'Escape') { event.preventDefault(); setEditing(null) }
+                        if (event.key === 'Escape') { event.preventDefault(); setInserting(null) }
                         else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
                           event.preventDefault()
-                          void saveEdit()
+                          void saveInsert()
                         }
                       }
                     }),
                     h('div', { className: 'tavern-director-queue-edit-actions' },
-                      h('button', { type: 'submit', className: 'tavern-director-queue-primary', disabled: disabled || !editing.text.trim() }, '保存'),
-                      h('button', { type: 'button', className: 'tavern-director-guide-button', disabled, onClick: () => setEditing(null) }, '取消')))
-                  : h('p', { className: 'tavern-director-queue-text' }, item))
+                      h('button', { type: 'submit', className: 'tavern-director-queue-primary', disabled: disabled || !inserting.text.trim() }, '插入'),
+                      h('button', { type: 'button', className: 'tavern-director-guide-button', disabled, onClick: () => setInserting(null) }, '取消')))),
+                h('li', {
+                  className: 'tavern-director-queue-item',
+                  'data-next': index === 0 ? 'true' : undefined
+                },
+                  h('div', { className: 'tavern-director-queue-item-head' },
+                    h('span', { className: 'tavern-director-queue-badge', 'data-next': index === 0 ? 'true' : undefined },
+                      index === 0 ? '下一轮' : `#${index + 1}`),
+                    !isEditing && h('div', { className: 'tavern-director-queue-actions' },
+                      h('button', {
+                        type: 'button', className: 'tavern-director-queue-icon',
+                        'aria-label': '上移', title: '上移', disabled: disabled || index === 0,
+                        onClick: () => void moveEntry(index, -1)
+                      }, '↑'),
+                      h('button', {
+                        type: 'button', className: 'tavern-director-queue-icon',
+                        'aria-label': '下移', title: '下移', disabled: disabled || index === pending.length - 1,
+                        onClick: () => void moveEntry(index, 1)
+                      }, '↓'),
+                      h('button', {
+                        type: 'button', className: 'tavern-director-guide-button',
+                        title: index === 0 ? '插入到队头' : `插入到第 ${index + 1} 条之前`,
+                        disabled: disabled || pending.length >= queueLimit,
+                        onClick: () => { setEditing(null); setInserting({ index, text: '' }) }
+                      }, '前插'),
+                      h('button', {
+                        type: 'button', className: 'tavern-director-guide-button',
+                        disabled, onClick: () => { setInserting(null); setEditing({ index, text: item }) }
+                      }, '编辑'),
+                      h('button', {
+                        type: 'button', className: 'tavern-director-guide-button',
+                        'data-danger': 'true', disabled,
+                        onClick: () => void removeEntry(index)
+                      }, '删除'))),
+                  isEditing
+                    ? h('form', { className: 'tavern-director-queue-edit', onSubmit: saveEdit },
+                      h('textarea', {
+                        value: editing.text, rows: 3, maxLength: guideLimit, disabled,
+                        'aria-label': `编辑第 ${index + 1} 条 Guide`,
+                        onChange: event => setEditing({ ...editing, text: event.currentTarget.value }),
+                        onKeyDown: event => {
+                          if (event.key === 'Escape') { event.preventDefault(); setEditing(null) }
+                          else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                            event.preventDefault()
+                            void saveEdit()
+                          }
+                        }
+                      }),
+                      h('div', { className: 'tavern-director-queue-edit-actions' },
+                        h('button', { type: 'submit', className: 'tavern-director-queue-primary', disabled: disabled || !editing.text.trim() }, '保存'),
+                        h('button', { type: 'button', className: 'tavern-director-guide-button', disabled, onClick: () => setEditing(null) }, '取消')))
+                    : h('p', { className: 'tavern-director-queue-text' }, item)))
             })),
         h('form', { className: 'tavern-director-queue-add', onSubmit: addEntry },
           h('textarea', {
@@ -692,7 +732,11 @@ window.__ModuleLoader__.load({
               border-left:3px solid var(--dsh-tavern-accent);
               background:color-mix(in srgb, var(--dsh-tavern-accent-soft) 55%, var(--dsw-specific-input-major, var(--dsw-alias-bg-base)));
             }
-            .tavern-director-queue-item-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+            .tavern-director-queue-item[data-inserting="true"] {
+              border-style:dashed;
+              border-color:var(--dsh-tavern-accent-border);
+            }
+            .tavern-director-queue-item-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
             .tavern-director-queue-badge {
               display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px;
               background:color-mix(in srgb, var(--dsh-tavern-accent-hairline) 55%, transparent);

@@ -163,12 +163,22 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     await click('保存')
     assert.deepEqual(Array.from(calls.at(-1)[1].items), ['夜探码头\n避开巡逻', '找地图\n注意细节'])
 
-    // 删除第二条，再清空待用
+    // 在第 2 条之前插入一条中间 Guide
+    items = [...host.querySelectorAll('.tavern-director-queue-item')]
+    await act(async () => {
+      ;[...items[1].querySelectorAll('button')].find(button => button.textContent === '前插').click()
+    })
+    const insertBox = host.querySelector('textarea[aria-label="在第 2 条之前插入 Guide"]')
+    await setFieldValue(insertBox, '巷口接头')
+    await click('插入')
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['夜探码头\n避开巡逻', '巷口接头', '找地图\n注意细节'])
+
+    // 删除中间项，再清空待用
     items = [...host.querySelectorAll('.tavern-director-queue-item')]
     await act(async () => {
       ;[...items[1].querySelectorAll('button')].find(button => button.textContent === '删除').click()
     })
-    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['夜探码头\n避开巡逻'])
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['夜探码头\n避开巡逻', '找地图\n注意细节'])
     await click('清空待用')
     assert.deepEqual(Array.from(calls.at(-1)[1].items), [])
     assert.equal(shortcuts.querySelector('button').textContent, 'Guide')

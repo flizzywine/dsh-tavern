@@ -192,7 +192,7 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
       if (nextGuide === undefined) return [{ type: 'text', text: reply }]
       const text = nextGuide
       nextGuide = undefined
-      return [{ type: 'tool-call', id: 'guide-' + count, name: 'set_guide', arguments: JSON.stringify({ mode: 'replace', queue: [text] }) }]
+      return [{ type: 'tool-call', id: 'guide-' + count, name: 'set_guide', arguments: JSON.stringify({ action: 'replace', items: [text] }) }]
     }
   })
   t.after(() => native.dispose())
