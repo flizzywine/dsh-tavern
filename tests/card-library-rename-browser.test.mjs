@@ -154,26 +154,28 @@ test('人物卡文风参考在剧本下方，可选小说、沿用全局或关�
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
   const writes = []
-  let pluginEnabled = true
   let source = ''
+  const global = { source: script.path, enabled: true }
   await page.route('http://tavern.test/**', async route => {
     const method = new URL(route.request().url()).pathname.split('/').at(-1)
     if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
     if (method === 'getCard') return route.fulfill({ json: { ok: true, card } })
     if (method === 'listCards') return route.fulfill({ json: { ok: true, cards: [card] } })
     if (method === 'getScriptInfo') return route.fulfill({ json: { ok: true, script } })
-    if (method === 'listResources') return route.fulfill({ json: { ok: true, resources: [script, novel] } })
-    if (method === 'callPluginHandler') {
-      const { name, args } = route.request().postDataJSON()
-      assert.equal(args.cardId, card.path)
-      if (!pluginEnabled) return route.fulfill({ json: { ok: false, error: '插件未加载', errorCode: 'TAVERN_PLUGIN_NOT_FOUND' } })
-      if (name === 'dsh-tavern-style-recall/save-card') {
-        writes.push(args)
-        source = args.source
-      } else assert.equal(name, 'dsh-tavern-style-recall/card-source')
-      return route.fulfill({ json: { ok: true, result: { cardId: card.path, source } } })
+    if (method === 'listResources') return route.fulfill({ json: { ok: true, resources: [script, novel], globalStyleReference: global } })
+    if (method === 'getCardStyleReference') {
+      const args = route.request().postDataJSON()
+      assert.equal(args.cardPath, card.path)
+      return route.fulfill({ json: { ok: true, cardPath: card.path, source, global } })
     }
-    assert.ok(!['bindScript', 'deleteScript', 'updateCard'].includes(method), method)
+    if (method === 'setCardStyleReference') {
+      const args = route.request().postDataJSON()
+      assert.equal(args.cardPath, card.path)
+      writes.push({ cardPath: args.cardPath, source: args.source })
+      source = args.source
+      return route.fulfill({ json: { ok: true, cardPath: card.path, source } })
+    }
+    assert.ok(!['bindScript', 'deleteScript', 'updateCard', 'callPluginHandler'].includes(method), method)
     return route.fulfill({ json: { ok: true } })
   })
 
@@ -189,27 +191,19 @@ test('人物卡文风参考在剧本下方，可选小说、沿用全局或关�
   await menu.getByRole('menuitemradio', { name: '小说.txt', exact: true }).click()
   const boundMenu = page.getByRole('button', { name: '文风参考：小说.txt', exact: true })
   await boundMenu.waitFor()
-  assert.deepEqual(writes, [{ cardId: card.path, source: novel.path }])
+  assert.deepEqual(writes, [{ cardPath: card.path, source: novel.path }])
   await boundMenu.click()
   await menu.getByRole('menuitemradio', { name: '关闭文风参考', exact: true }).click()
   const offMenu = page.getByRole('button', { name: '文风参考：关闭文风参考', exact: true })
   await offMenu.waitFor()
-  assert.deepEqual(writes.at(-1), { cardId: card.path, source: null })
+  assert.deepEqual(writes.at(-1), { cardPath: card.path, source: null })
 
-  const reload = page.waitForResponse(response => response.url().endsWith('/callPluginHandler'))
+  const reload = page.waitForResponse(response => response.url().endsWith('/getCardStyleReference'))
   await page.evaluate(() => window.reopenCardLibrary())
   await reload
   await offMenu.click()
-  await menu.getByRole('menuitemradio', { name: '沿用全局默认', exact: true }).click()
+  await menu.getByRole('menuitemradio', { name: /沿用全局默认/ }).click()
   await defaultMenu.waitFor()
-  assert.deepEqual(writes.at(-1), { cardId: card.path, source: '' })
+  assert.deepEqual(writes.at(-1), { cardPath: card.path, source: '' })
   assert.equal(await scriptMenu.count(), 1)
-
-  pluginEnabled = false
-  const disabledRead = page.waitForResponse(response => response.url().endsWith('/callPluginHandler'))
-  await openCardDetail(page, card.path)
-  await disabledRead
-  await scriptMenu.waitFor()
-  assert.equal(await page.getByRole('button', { name: /^文风参考：/ }).count(), 0)
-  assert.equal(await page.getByText('插件未加载').count(), 0)
 })

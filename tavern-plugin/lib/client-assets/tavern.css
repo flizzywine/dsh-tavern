@@ -6619,3 +6619,28 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 /* The game page's player face (reply-observer.js Avatar): the chat's face, or a silhouette for a name with none. */
 .dsh-tavern-game-face { display: inline-grid; place-items: center; width: var(--face-size); height: var(--face-size); border-radius: 50%; overflow: hidden; background: var(--fork-surface-2); color: var(--fork-ink-3); }
 .dsh-tavern-game-face img, .dsh-tavern-game-face svg { width: 100%; height: 100%; object-fit: cover; fill: currentColor; }
+/* 剧本库 (resources-library.js): 3-level library -> detail -> full reader, aligned with 世界书库. */
+.dsh-tavern-script-lib .dsh-tavern-card-organization { padding: 0; margin: 0 0 8px; }
+.dsh-tavern-script-row > .ap-pack-title { gap: 6px; }
+.dsh-tavern-script-badge { flex: 0 2 auto; max-width: 12em; overflow: hidden; padding: 1px 6px; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-2); font-size: 11px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-tavern-script-badge.is-global { flex: none; background: var(--fork-accent-soft); color: var(--fork-accent); font-weight: 500; }
+.dsh-tavern-script-badge.is-script { background: var(--fork-surface-2); color: var(--fork-ink-2); }
+.dsh-tavern-script-badge.is-style { background: var(--fork-hover); color: var(--fork-ink-2); }
+.dsh-script-row-more { flex: none; }
+.dsh-script-detail-tags { margin: 0 0 2px 32px; }
+.dsh-script-detail .dsh-tavern-card-detail-tags { padding: 0; }
+.dsh-script-detail .dsh-tavern-card-tagline { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; margin-left: -6px; padding: 2px 6px; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-ink-2); font: inherit; font-size: var(--fork-fs-meta); cursor: pointer; }
+.dsh-script-detail .dsh-tavern-card-tagline:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
+.dsh-script-excerpt-card { display: flex; flex-direction: column; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius); background: var(--fork-surface-2); overflow: hidden; }
+.dsh-script-excerpt-body { padding: 12px 14px; cursor: pointer; transition: background 120ms ease; }
+.dsh-script-excerpt-body:hover { background: var(--fork-hover); }
+.dsh-script-excerpt-text { margin: 0; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; color: var(--fork-ink-2); font-size: var(--fork-fs-body); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dsh-script-excerpt-status { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
+.dsh-script-excerpt-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--fork-hairline); background: var(--fork-surface); }
+.dsh-script-excerpt-meta { min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); text-overflow: ellipsis; white-space: nowrap; }
+.ap-ui.dsh-script-reader-head { flex: none; min-height: 0; width: auto; max-width: none; margin: 0; padding: 8px 12px 6px; background: none; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.dsh-script-reader-count { flex: none; margin-left: auto; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ap-ui.dsh-script-reader-error { flex: none; min-height: 0; width: auto; max-width: none; margin: 0; padding: 8px 12px 0; background: none; }
+@container (max-width: 560px) {
+  .dsh-tavern-script-row > .ap-pack-title { flex-wrap: wrap; row-gap: 3px; }
+}

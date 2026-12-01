@@ -322,9 +322,6 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const worldBookCatalogRequestRef = React.useRef(null);
 			const cardPath = props.view.card.path;
 			function call(method, args) { return rpc(method, args); }
-			function callStyleReference(action, args) {
-				return call("callPluginHandler", { name: "dsh-tavern-style-recall/" + action, args: args }).then(result => result.result);
-			}
 			function worldBookChoiceValue(item) {
 				if (!item) return "";
 				return item.kind === "card" ? "card:" + item.cardPath : "standalone:" + item.path;
@@ -389,21 +386,34 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			}, [cardPath]);
 			// the 剧本 menu lists the library's scripts as soon as the page shows.
 			React.useEffect(function () { if (!scriptCatalogLoaded) loadScriptCatalog(); }, [cardPath, scriptCatalogLoaded]);
+			const loadStyleReference = React.useCallback(function () {
+				if (!cardPath) return;
+				setStyleReferenceError("");
+				call("getCardStyleReference", { cardPath: cardPath }).then(function (result) {
+					if (result && result.cardPath === cardPath) setStyleReference(result);
+				}, function (err) {
+					setStyleReferenceError(err);
+				});
+			}, [cardPath]);
 			React.useEffect(function () {
 				if (!cardPath) return;
 				let active = true;
 				setStyleReference(null);
 				setStyleReferenceError("");
-				callStyleReference("card-source", { cardId: cardPath }).then(function (result) {
-					if (active && result?.cardId === cardPath) setStyleReference(result);
+				call("getCardStyleReference", { cardPath: cardPath }).then(function (result) {
+					if (active && result && result.cardPath === cardPath) setStyleReference(result);
 				}, function (err) {
-					if (active && err.code !== "TAVERN_PLUGIN_NOT_FOUND") setStyleReferenceError(err);
+					if (active) setStyleReferenceError(err);
 				});
 				return function () { active = false; };
 			}, [cardPath]);
 			React.useEffect(function () {
 				function onResourceDataChanged(event) {
-					if (tavernDataChangeAffects(event, ["scripts"])) setScriptCatalogLoaded(false);
+					if (tavernDataChangeAffects(event, ["scripts"])) {
+						setScriptCatalogLoaded(false);
+						loadScript();
+						loadStyleReference();
+					}
 					if (!tavernDataChangeAffects(event, ["worldbooks", "cards"])) return;
 					loadWorldBookBinding();
 					setAvailableWorldBooks([]);
@@ -411,7 +421,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				}
 				window.addEventListener("dsh-tavern-data-changed", onResourceDataChanged);
 				return function () { window.removeEventListener("dsh-tavern-data-changed", onResourceDataChanged); };
-			}, [cardPath]);
+			}, [cardPath, loadStyleReference]);
 			// every field saves itself when it is left (R17): one key per write, the card read back from the reply.
 			async function commitField(key, value) {
 				setError("");
@@ -456,12 +466,13 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			}
 			async function bindStyleReference(source) {
 				setStyleReferenceError("");
-				setStyleReference(current => current?.cardId === cardPath ? { ...current, saving: true } : current);
+				setStyleReference(current => current?.cardPath === cardPath ? { ...current, saving: true } : current);
 				try {
-					const result = await callStyleReference("save-card", { cardId: cardPath, source: source });
-					setStyleReference(current => current?.cardId === cardPath ? result : current);
+					const result = await call("setCardStyleReference", { cardPath: cardPath, source: source });
+					setStyleReference(current => current?.cardPath === cardPath ? { ...current, ...result, saving: false } : result);
+					notifyTavernDataChanged(["scripts", "cards"], "cards");
 				} catch (err) {
-					setStyleReference(current => current?.cardId === cardPath ? { ...current, saving: false } : current);
+					setStyleReference(current => current?.cardPath === cardPath ? { ...current, saving: false } : current);
 					setStyleReferenceError(err);
 				}
 			}
@@ -604,13 +615,15 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				},
 				trail: h("input", { ref: scriptFileRef, type: "file", hidden: true, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importScriptFile(f); e.target.value = ""; } }) });
 			const styleSource = styleReference ? styleReference.source : "";
-			const styleOptions = [{ value: "", label: "沿用全局默认" }, { value: null, label: "关闭文风参考" }]
+			const globalStyle = styleReference && styleReference.global && styleReference.global.enabled && styleReference.global.source ? styleReference.global.source : "";
+			const globalStyleTitle = globalStyle ? ((availableResources.find(item => item.path === globalStyle) || {}).title || globalStyle.split("/").pop()) : "";
+			const styleOptions = [{ value: "", label: "沿用全局默认", note: globalStyleTitle ? "当前：" + globalStyleTitle : undefined }, { value: null, label: "关闭文风参考" }]
 				.concat(availableResources.map(item => ({ value: item.path, label: item.title })));
 			if (styleSource && !availableResources.some(item => item.path === styleSource)) {
 				styleOptions.push({ value: styleSource, label: styleSource.split("/").pop(), note: scriptCatalogLoaded ? "剧本库中找不到" : undefined, disabled: true });
 			}
 			if (scriptCatalogLoaded && !availableResources.length) styleOptions.push({ value: "\u0000empty", label: "请先在剧本库导入小说", disabled: true });
-			const styleField = styleReference?.cardId === cardPath ? h(InlineField, { key: "style-reference", kind: "menu", label: "文风参考", value: styleSource,
+			const styleField = styleReference?.cardPath === cardPath ? h(InlineField, { key: "style-reference", kind: "menu", label: "文风参考", value: styleSource,
 				options: styleOptions, disabled: styleReference.saving || scriptCatalogLoading, wide: true, error: styleReferenceError,
 				help: h(HelpTip, { label: "文风参考说明" }, "为此卡选一本小说、沿用全局默认，或关闭文风参考。"),
 				onCommit: bindStyleReference }) : null;

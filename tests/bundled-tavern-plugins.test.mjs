@@ -70,6 +70,38 @@ test('已整合进侧边导演的旧人物设计内置副本在同步时自动�
   assert.equal(existsSync(legacyDir), true)
 })
 
+test('已整合进剧本库的旧文风参考内置副本在同步时自动清理，保留非内置目录', t => {
+  const name = 'dsh-tavern-style-recall'
+  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-style-recall-retired-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
+  const profileDir = path.join(dshHome, 'profiles', 'tavern')
+  const legacyDir = path.join(dataRoot, 'plugins', name)
+  mkdirSync(profileDir, { recursive: true })
+  writeFileSync(path.join(profileDir, 'package.json'), '{}')
+  mkdirSync(legacyDir, { recursive: true })
+  writeFileSync(path.join(legacyDir, 'package.json'), JSON.stringify({ name, version: '1.7.0' }))
+  writeFileSync(path.join(legacyDir, SOURCE_FILE), JSON.stringify({ kind: 'builtin', bundled: true, version: '1.7.0' }))
+
+  const retired = installBundledTavernPlugins({
+    sourceRoot: fileURLToPath(new URL('../', import.meta.url)),
+    dataRoot, profileDir, packageName: name, logger: quiet
+  })
+  assert.equal(retired.length, 1)
+  assert.equal(retired[0].action, 'retired')
+  assert.match(retired[0].reason, /剧本库/)
+  assert.equal(existsSync(legacyDir), false)
+
+  mkdirSync(legacyDir, { recursive: true })
+  writeFileSync(path.join(legacyDir, 'package.json'), JSON.stringify({ name, version: '2.0.0' }))
+  const kept = installBundledTavernPlugins({
+    sourceRoot: fileURLToPath(new URL('../', import.meta.url)),
+    dataRoot, profileDir, packageName: name, logger: quiet
+  })
+  assert.equal(kept.length, 0)
+  assert.equal(existsSync(legacyDir), true)
+})
+
 test('服务启动同步函数会更新数据目录下的内置插件并在无改动时安静跳过', t => {
   const source = makeSource(t, { version: '1.0.0' })
   const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-service-home-'))

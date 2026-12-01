@@ -1,5 +1,4 @@
 import { safeResourceName } from './file-resources.js'
-import { cardSource, name as stylePlugin } from '../../packages/dsh-tavern-style-recall/lib/index.js'
 
 const ASSETS = {
   script: { path: 'assets/x_dsh_text/script.txt', label: '剧本' },
@@ -37,12 +36,13 @@ export async function readCardTextAssets(zip, value, { readText }) {
   return result
 }
 
-export function createCardTextAssets({ fileResources, pluginData }) {
+export function createCardTextAssets({ fileResources }) {
   async function collect(cardPath, { roles = Object.keys(ASSETS), backup = false } = {}) {
     const manifest = {}, entries = []
     for (const key of roles) {
-      const source = key === 'script' ? await fileResources.scriptForCard(cardPath)
-        : cardSource(await pluginData?.read(stylePlugin), cardPath)
+      const source = key === 'script'
+        ? await fileResources.scriptForCard(cardPath)
+        : await fileResources.styleReferenceForCard(cardPath)
       if (source === null && key === 'styleReference') { manifest[key] = false; continue }
       if (!source) { if (backup) manifest[key] = null; continue }
       const { path, label } = ASSETS[key]
@@ -58,19 +58,12 @@ export function createCardTextAssets({ fileResources, pluginData }) {
 
   async function install(cardPath, assets) {
     const { script, styleReference } = assets || {}
-    // Check this before attaching any script, even if the style plugin is not running.
-    if (styleReference !== undefined && !pluginData) throw new Error('当前酒馆无法保存人物卡文风参考绑定')
     if (script === null) await fileResources.unbindMaterial(cardPath)
     else if (script) await fileResources.importBoundScript(cardPath, script)
     if (styleReference === undefined) return
     const source = styleReference === false ? null : styleReference === null ? ''
       : await fileResources.importText('source', styleReference, undefined, { unique: true, reuse: true })
-    await pluginData.update(stylePlugin, data => {
-      const cardSources = { ...data?.cardSources }
-      if (source === '') delete cardSources[cardPath]
-      else cardSources[cardPath] = source
-      return { ...data, cardSources }
-    })
+    await fileResources.setCardStyleReference(cardPath, source)
   }
 
   return { collect, install }

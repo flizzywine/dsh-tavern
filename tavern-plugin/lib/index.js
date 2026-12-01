@@ -113,6 +113,7 @@ import { prepareTemplateHistory, synchronizeTemplateHistory } from './domain/tem
 import { createServerTemplateSync, serverTemplateSyncState } from './domain/server-template-sync.js'
 import { createServerTemplateRuntime } from './domain/server-template-runtime.js'
 import { STYLE_REFERENCE_TOOL_NAME } from './domain/style-reference-protocol.cjs'
+import { createStyleReferenceRecall } from './domain/style-reference-recall.js'
 import { adoptConversationFeatures, adoptConversationBackground } from './domain/conversation-background.js'
 import { clearLegacyTavernDefault } from './domain/legacy-agent-default.js'
 import { createGameplayApi } from './gameplay-api.js'
@@ -1356,12 +1357,34 @@ export async function apply(ctx) {
     }
   }
   async function listTavernResources() {
-    const [cards, sources] = await Promise.all([listCards(), listSources()])
+    const [cards, sources, styleBindings] = await Promise.all([
+      listCards(),
+      listSources(),
+      fileResources.styleReferenceBindings()
+    ])
+    const styleCards = styleBindings.cards || {}
+    const globalStyle = styleBindings.global || { source: '', enabled: false }
     return {
-      cards,
+      cards: cards.map(function (card) {
+        return {
+          ...card,
+          styleReference: Object.prototype.hasOwnProperty.call(styleCards, card.path) ? styleCards[card.path] : ''
+        }
+      }),
+      globalStyleReference: globalStyle,
       resources: await scriptOrganization.project(sources.map(function (source) {
         const boundCards = cards.filter(function (card) { return card.script !== null && card.script.path === source.path }).map(function (card) { return { path: card.path, name: card.name } })
-        return { path: source.path, previewPath: fileResources.absolute(source.path), title: source.title, sourceChars: Number(source.sourceChars) || 0, chunkCount: Number(source.chunkCount) || 0, boundCards }
+        const styleReferenceCards = cards.filter(function (card) { return styleCards[card.path] === source.path }).map(function (card) { return { path: card.path, name: card.name } })
+        return {
+          path: source.path,
+          previewPath: fileResources.absolute(source.path),
+          title: source.title,
+          sourceChars: Number(source.sourceChars) || 0,
+          chunkCount: Number(source.chunkCount) || 0,
+          boundCards,
+          styleReferenceCards,
+          styleReferenceGlobal: globalStyle.enabled === true && globalStyle.source === source.path
+        }
       }))
     }
   }
@@ -3392,6 +3415,12 @@ export async function apply(ctx) {
   function clearLiveDamperState(sessionId) {
     publishLiveDamperState(sessionId, { active: false })
   }
+  const styleReferenceRecall = createStyleReferenceRecall({
+    readBindings: () => fileResources.styleReferenceBindings(),
+    cardPathOf: async sessionId => str((await chatHeaderForSession(str(sessionId), ['cardPath']))?.cardPath) || null,
+    readHistory: (sessionId, from, to) => pluginTurns.readHistory(sessionId, from, to),
+    searchSource: args => scriptLibrary.searchSource(args)
+  })
   async function projectPluginTurnContext(input) {
     const header = await chatHeaderForSession(str(input.gameId), ['mode', 'backgroundTasks', 'disabledForegroundTools']).catch(() => null)
     const mode = header?.mode || 'story'
@@ -3433,7 +3462,13 @@ export async function apply(ctx) {
       clearLiveDamperState(input.gameId)
     }
     // 插件 turnSection 在这里才跑：它们可以零延迟读取合并后的附加题答案，并把真骰结果回灌配额
-    const sections = [...(await Promise.resolve(pluginApi.turnContext(input)).catch(() => []) || [])]
+    const [pluginSections, styleSection] = await Promise.all([
+      Promise.resolve(pluginApi.turnContext(input)).catch(() => []),
+      !input.target || input.target === 'story'
+        ? styleReferenceRecall.resolveTurnSection(input).catch(() => null)
+        : null
+    ])
+    const sections = [...(pluginSections || []), ...(styleSection ? [styleSection] : [])]
     if (mode !== 'story' && mode !== 'script') return sections
     if (damperRan) {
       // 取真骰联动修正后的最新裁定（可能已被插件 applyDamperDiceShift 改写）

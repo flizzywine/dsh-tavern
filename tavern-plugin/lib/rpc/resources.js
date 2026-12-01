@@ -265,6 +265,27 @@ export function createResourceHandlers(deps) {
     async deleteScript(args) {
       return await deleteScript(args && (args.cardPath || args.path))
     },
+    async getStyleReferenceSettings() {
+      return await fileResources.styleReferenceBindings()
+    },
+    async getCardStyleReference(args) {
+      const cardPath = str(args?.cardPath)
+      if (!cardPath) throw new TypeError('请选择人物卡')
+      const [source, bindings] = await Promise.all([
+        fileResources.styleReferenceForCard(cardPath),
+        fileResources.styleReferenceBindings()
+      ])
+      return { cardPath, source, global: bindings.global }
+    },
+    async setGlobalStyleReference(args) {
+      return { global: await fileResources.setGlobalStyleReference(args || {}) }
+    },
+    async setCardStyleReference(args) {
+      return await fileResources.setCardStyleReference(args?.cardPath, args?.source)
+    },
+    async setBookStyleReferenceCards(args) {
+      return await fileResources.setBookStyleReferenceCards(args || {})
+    },
     async importSource(args) {
       return { source: await importSource(args && args.payload) }
     },
