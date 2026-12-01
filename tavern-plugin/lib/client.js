@@ -54409,6 +54409,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
             }
 
             function TavernSettingsSection({ renderSlot }) {
+                const askConfirm = useTavernConfirm();
                 const [state, setState] = React.useState({ loading: true, busy: false, notice: "", settings: null, modelCatalog: [], modModelSlots: [], error: "" });
                 React.useEffect(function () {
                     let active = true;
@@ -54461,6 +54462,16 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
                 const candidateDefaults = state.settings?.defaultPlaySettings;
                 const candidatePickMode = state.settings?.candidatePickMode || "fill";
                 const saveCandidate = (name, selection) => saveDefault(name, selection, "候选项");
+                async function saveCleanHistoryToolTraces(_name, value) {
+                    if (value === true) {
+                        const ok = await askConfirm(
+                            "开启后会改写发给模型的历史消息前缀：已完成轮次的前台工具调用与结果将被清除，Claude 等带签名思考的模型也会因此丢弃更早轮次的思考过程（仅保留当前轮思考），可能降低跨轮连贯性及过往检定的复述准确度。\n\n关闭后下一轮可能触发一次签名重发以恢复完整历史。确定开启吗？",
+                            { title: "开启「清除历史正文工具调用痕迹」？", confirmText: "仍然开启" }
+                        );
+                        if (!ok) return;
+                    }
+                    return saveDefault("cleanHistoryToolTraces", value);
+                }
                 const settingsStatus = state.error ? h("span", { className: "dsh-tavern-gs-notice is-alert", role: "alert" }, "⚠ 保存失败：" + state.error)
                     : state.notice ? h("span", { className: "dsh-tavern-gs-notice", role: "status" }, state.notice) : null;
                 return h("div", { className: "dsh-tavern-settings-section dsh-tavern-global-settings", "aria-busy": state.loading || undefined },
@@ -54519,7 +54530,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
                                     onCommit: value => saveDefault("storyToolHistoryMode", value) })))),
                     group("高级", "",
                         card(sw("reasoningStreamOnly", "流式显示思维链", "思考内容在生成过程中自动铺开，本次思考写完立即收起；不改变宿主「工作步骤展示」的档位。关闭后宿主怎么显示就怎么显示。", true),
-                            sw("cleanHistoryToolTraces", "清除历史正文工具调用痕迹", "开启后，发给模型时会非破坏式清除已完成历史轮次中的所有前台工具调用、结果与 Skill 注入痕迹（保留当前轮次，不影响存档、界面显示与「输入走工具调用」回放）。默认关闭。", false),
+                            sw("cleanHistoryToolTraces", "清除历史正文工具调用痕迹", "开启后，发给模型时会非破坏式清除已完成历史轮次中的所有前台工具调用、结果与 Skill 注入痕迹（保留当前轮次，不影响存档、界面显示与「输入走工具调用」回放）。注意：改写历史前缀会连带丢弃 Claude 等带签名思考模型更早轮次的思考过程，可能降低连贯性或过往检定复述准确度。默认关闭。", false, saveCleanHistoryToolTraces),
                             sw("longPressSendRegenerate", "长按 1 秒发送键重新生成", "按住输入框右侧的发送键 1 秒，直接重新生成本轮正文，不打开「重新生成正文」的意见面板；触发前松开或移开即取消。默认关闭。", false),
                             sw("disableEnterSend", "关闭回车键发送消息", "开启后，在输入框按回车键只换行不发送，需要点击发送按钮（或按 Ctrl/Cmd + 回车）发送消息。默认关闭。", false),
                             sw("recentReplyFirst", "对话按最新回复排序", "关闭时左侧对话按创建时间固定排列（默认），打开或继续一个对话都不改变它的位置。打开后改成最近回复优先：只有生成出新回复的对话才会排到最前，单纯切换/打开对话不会把它顶上去，一行右侧的时间也换成最近回复时间。只改变列表顺序，不改动存档。", false),

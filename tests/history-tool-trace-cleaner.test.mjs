@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import vm from './fixtures/client-vm.mjs'
 
 import { projectCleanHistoryToolTraces } from '../tavern-plugin/lib/domain/history-tool-trace-cleaner.js'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
@@ -171,4 +173,236 @@ test('foregroundStrategies.projectRequest 按 cleanHistoryToolTraces 开关决�
   const toolNames = bothProjected.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(b => b?.type === 'tool-call').map(b => b.name) : [])
   assert.ok(toolNames.length > 0 && toolNames.every(name => name === 'submit_story'))
   assert.equal(toolNames.includes('custom_tool'), false)
+})
+
+const signedRelayReply = (id, text, { api = 'openai-responses', redacted = false, extraBlocks = [] } = {}) => ({
+  id,
+  role: 'assistant',
+  content: [
+    redacted ? { type: 'reasoning', text: '', redacted: true } : { type: 'reasoning', text: id + ' 的思考' },
+    ...extraBlocks,
+    ...(text === null ? [] : [{ type: 'text', text }])
+  ],
+  source: {
+    kind: 'model',
+    provider: 'relay',
+    model: 'claude',
+    replayState: {
+      response: { kind: 'pi-ai', version: 2, api, provider: 'relay', model: 'claude', stopReason: extraBlocks.length ? 'toolUse' : 'stop' },
+      blocks: [
+        redacted ? { type: 'reasoning', redacted: true } : { type: 'reasoning', thinkingSignature: '{"encrypted_content":"sig-' + id + '"}' },
+        ...extraBlocks.map(block => ({ type: block.type })),
+        ...(text === null ? [] : [{ type: 'text', textSignature: '{"id":"msg_' + id + '"}' }])
+      ]
+    }
+  }
+})
+
+test('projectCleanHistoryToolTraces 清理前缀后，剥离其后更早轮次的签名推理并保留未改动前缀、无签名推理与当前轮思考', () => {
+  const messages = [
+    // 第 1 轮：无工具调用，前缀未被清理改动，签名推理应保留
+    { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第一轮' }] },
+    signedRelayReply('a1-before-edit', '第一轮正文'),
+
+    // 第 2 轮：含工具调用，清理器从这里开始改写前缀
+    { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第二轮' }] },
+    signedRelayReply('a2-tool-with-text', '工具附带过渡句', {
+      extraBlocks: [{ type: 'tool-call', id: 'c2', name: 'tavern_roll', arguments: '{"expr":"1d20"}' }]
+    }),
+    { id: 'r2', role: 'tool', toolCallId: 'c2', source: { kind: 'tool', callId: 'c2' }, content: [{ type: 'text', text: '17' }] },
+    signedRelayReply('a2-body', '第二轮正文'),
+
+    // 第 3 轮：无工具调用，但前缀已在第 2 轮被改动，其签名推理和 redacted 推理必须一并剥离
+    { id: 'u3', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第三轮' }] },
+    signedRelayReply('a3-only-signed-reasoning', null),
+    signedRelayReply('a3-redacted-body', '第三轮正文', { redacted: true }),
+    {
+      id: 'a3-unsigned-deepseek',
+      role: 'assistant',
+      source: { kind: 'model', provider: 'deepseek', model: 'deepseek-reasoner' },
+      content: [{ type: 'reasoning', text: '无签名思考' }, { type: 'text', text: '无签名正文' }]
+    },
+
+    // 当前轮（第 4 轮）：工具循环中的签名推理必须原样保留
+    { id: 'u4', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第四轮' }] },
+    signedRelayReply('a4-current-tool', null, {
+      extraBlocks: [{ type: 'tool-call', id: 'c4', name: 'tavern_roll', arguments: '{"expr":"1d20"}' }]
+    }),
+    { id: 'r4', role: 'tool', toolCallId: 'c4', source: { kind: 'tool', callId: 'c4' }, content: [{ type: 'text', text: '12' }] }
+  ]
+
+  const cleaned = projectCleanHistoryToolTraces(messages)
+  assert.deepEqual(
+    cleaned.map(m => m.id),
+    ['u1', 'a1-before-edit', 'u2', 'a2-tool-with-text', 'a2-body', 'u3', 'a3-redacted-body', 'a3-unsigned-deepseek', 'u4', 'a4-current-tool', 'r4']
+  )
+
+  // 前缀未受影响的第 1 轮回复保留原签名推理
+  assert.equal(cleaned.find(m => m.id === 'a1-before-edit'), messages[1])
+
+  // 直接被剥离工具调用且带签名思考的消息：同时去掉签名思考与 replayState
+  const touched = cleaned.find(m => m.id === 'a2-tool-with-text')
+  assert.deepEqual(touched.content, [{ type: 'text', text: '工具附带过渡句' }])
+  assert.equal(touched.source.replayState, undefined)
+
+  // 位于清理位置之后的历史正文回复：去掉签名思考与 replayState，避免 Claude 报 400
+  const a2Body = cleaned.find(m => m.id === 'a2-body')
+  assert.deepEqual(a2Body.content, [{ type: 'text', text: '第二轮正文' }])
+  assert.equal(a2Body.source.replayState, undefined)
+
+  const a3Redacted = cleaned.find(m => m.id === 'a3-redacted-body')
+  assert.deepEqual(a3Redacted.content, [{ type: 'text', text: '第三轮正文' }])
+  assert.equal(a3Redacted.source.replayState, undefined)
+
+  // 无签名推理（如 DeepSeek）不受影响
+  assert.equal(cleaned.find(m => m.id === 'a3-unsigned-deepseek'), messages[9])
+
+  // 当前轮工具循环中的签名推理原样保留
+  assert.equal(cleaned.find(m => m.id === 'a4-current-tool'), messages[11])
+})
+
+test('foregroundStrategies.projectRequest 在 openai-responses 中转 Claude 开启历史清理时提前剥离失效签名思考，不遗留给 400 兜底', async () => {
+  const stagedRequests = new Map()
+  const strategies = createForegroundOrchestrationStrategies({
+    nativePlay: {
+      stagedRequests,
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async () => ({ frame: { frameId: 'f2', branchId: 'b1', basedOnRevision: 1, source: {} } }),
+      appendFrame: ({ messages }) => ({ messages, receipt: { appended: false } }),
+      recordFrame: () => {},
+      visibleTools: async () => ['tavern_roll'],
+      controlledToolNames: new Set(['tavern_roll']),
+      cleanHistoryToolTraces: async () => true
+    }
+  })
+
+  const messages = [
+    { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '检定一下' }] },
+    signedRelayReply('a1-tool', null, {
+      extraBlocks: [{ type: 'tool-call', id: 'c1', name: 'tavern_roll', arguments: '{"expr":"1d20"}' }]
+    }),
+    { id: 'r1', role: 'tool', toolCallId: 'c1', source: { kind: 'tool', callId: 'c1' }, content: [{ type: 'text', text: '19' }] },
+    signedRelayReply('a1-body', '你稳稳接住了长剑。'),
+    { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续追击' }] },
+    signedRelayReply('a2-tool', null, {
+      extraBlocks: [{ type: 'tool-call', id: 'c2', name: 'tavern_roll', arguments: '{"expr":"1d20"}' }]
+    }),
+    { id: 'r2', role: 'tool', toolCallId: 'c2', source: { kind: 'tool', callId: 'c2' }, content: [{ type: 'text', text: '14' }] }
+  ]
+
+  await strategies.prepareStep({
+    sessionId: 's-claude-relay',
+    payload: { turn: 2, step: 1, messages: [messages[4]], signal: new AbortController().signal, agent: { session: { id: 's-claude-relay' } } },
+    decision: { kind: 'enter', messages },
+    chat: { mode: 'story' },
+    requestId: 'req-claude-1'
+  })
+
+  const projected = strategies.projectRequest({ sessionId: 's-claude-relay', messages, provider: 'relay', model: 'claude' })
+  assert.ok(projected)
+  assert.deepEqual(projected.messages.map(m => m.id), ['u1', 'a1-body', 'u2', 'a2-tool', 'r2'])
+  assert.deepEqual(projected.messages[1].content, [{ type: 'text', text: '你稳稳接住了长剑。' }])
+  assert.equal(projected.messages[1].source.replayState, undefined)
+  assert.equal(projected.messages[3], messages[5], '当前轮工具循环的签名思考必须保留')
+})
+
+test('设置页开启 cleanHistoryToolTraces 时弹出确认警告，取消不保存，关闭直接保存', async () => {
+  const source = await readFile(new URL('../tavern-plugin/src/client/modules/global-settings.js', import.meta.url), 'utf8')
+  const confirmCalls = []
+  let confirmResult = false
+  const rpcCalls = []
+  let currentSettings = { cleanHistoryToolTraces: false }
+  const stateSlots = []
+  let cursor = 0
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState(initial) {
+      const idx = cursor++
+      if (!(idx in stateSlots)) stateSlots[idx] = typeof initial === 'function' ? initial() : initial
+      return [stateSlots[idx], next => { stateSlots[idx] = typeof next === 'function' ? next(stateSlots[idx]) : next }]
+    },
+    useEffect() {},
+    useSyncExternalStore: (_, get) => get()
+  }
+  const Switch = () => null
+  const TavernSettingRow = () => null
+  const HelpTip = () => null
+  const ctx = vm.createContext({
+    useTavernConfirm: () => async (message, options) => {
+      confirmCalls.push({ message, options })
+      return confirmResult
+    },
+    InlineRow: () => null,
+    window: { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
+    CustomEvent: function (name, detail) { return { name, detail } },
+    galStageHold: () => () => {},
+    galStageAvailable: { subscribe: () => () => {}, get: () => false },
+    packUi: { StageSection: () => null }
+  })
+  vm.runInContext(source, ctx)
+  const mod = ctx.createGlobalSettingsModule({
+    React,
+    rpc: async (method, args) => {
+      rpcCalls.push({ method, args })
+      if (method === 'updateTavernSettings') {
+        currentSettings = { ...currentSettings, ...args.patch }
+        return { settings: currentSettings }
+      }
+      return { settings: currentSettings }
+    },
+    notifySettingsChanged() {},
+    TavernDefaultModelSetting: () => null,
+    TavernModelSlotGroups: () => null,
+    PromptTemplateSettingsEntry: () => null,
+    ContextCompactionSettings: () => null,
+    HeaderItemsSettings: () => null,
+    TavernUserPluginsSettings: () => null,
+    DebugSetting: () => null,
+    SpineRuntimeEntry: () => null,
+    ForkModManagerEntry: () => null,
+    TavernSettingRow,
+    InlineField: () => null,
+    Switch,
+    HelpTip
+  })
+
+  // 预设已加载完成的组件状态
+  stateSlots[0] = { loading: false, busy: false, notice: '', settings: currentSettings, modelCatalog: [], modModelSlots: [], error: '' }
+  const renderSection = () => { cursor = 0; return mod.TavernSettingsSection({ renderSlot: () => null }) }
+  const findNode = (node, pred) => {
+    if (!node || typeof node !== 'object') return null
+    if (pred(node)) return node
+    for (const child of Array.isArray(node.children) ? node.children : []) {
+      const hit = findNode(child, pred)
+      if (hit) return hit
+    }
+    return null
+  }
+
+  const tree = renderSection()
+  const row = findNode(tree, n => n.type === TavernSettingRow && n.props.title === '清除历史正文工具调用痕迹')
+  assert.ok(row, '设置行存在')
+  assert.match(row.props.help, /Claude.*思考/)
+  const swNode = findNode(row, n => n.type === Switch)
+  assert.ok(swNode, '开关控件存在')
+
+  // 点击开启但取消弹窗：不调用保存 RPC
+  confirmResult = false
+  await swNode.props.onChange(true)
+  assert.equal(confirmCalls.length, 1)
+  assert.match(confirmCalls[0].message, /Claude/)
+  assert.equal(rpcCalls.length, 0)
+
+  // 点击开启并确认：保存为 true
+  confirmResult = true
+  await swNode.props.onChange(true)
+  assert.equal(confirmCalls.length, 2)
+  assert.deepEqual(JSON.parse(JSON.stringify(rpcCalls)), [{ method: 'updateTavernSettings', args: { patch: { cleanHistoryToolTraces: true } } }])
+
+  // 点击关闭：不再弹确认框，直接保存为 false
+  await swNode.props.onChange(false)
+  assert.equal(confirmCalls.length, 2)
+  assert.deepEqual(JSON.parse(JSON.stringify(rpcCalls.at(-1))), { method: 'updateTavernSettings', args: { patch: { cleanHistoryToolTraces: false } } })
 })
