@@ -91,7 +91,7 @@ export function createMvuSettlementEngine(deps) {
       // The tools the background may use to record what the story shows but the reply did not submit (lib/mod-tools.js).
       backfillTools: await deps.turnBackfillTools?.(snapshot, { ...toolTurns, variables: baseline }) || [],
       guides: [...(Array.isArray(snapshot.guides) ? snapshot.guides : []),
-        ...(await deps.pluginApi?.guideSections?.(snapshot.sessionId) || [])],
+        ...(await deps.pluginApi?.guideSections?.(snapshot.sessionId, { turn: turnNumber, storyTurn: turnNumber }) || [])],
       variableSchema: mvuTarget.variables.schema,
       variableLimits: cardMvuLimits(card) || [],
       variableConstraints: deps.variableConstraints?.(card) || null,

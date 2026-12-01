@@ -30,13 +30,14 @@ export function formatDirectorOpening({ setting, discussions }) {
   }
 }
 
-export function formatDirectorContext({ turn, stories, guide, queue, changedPast }) {
+export function formatDirectorContext({ turn, stories, queue, changedPast }) {
   const limit = Math.min(excerptLength, Math.floor(12000 / Math.max(1, stories.length)))
   return section('本局资料', [
     turn > 0 ? `剧情目前到第 ${turn} 轮。` : '剧情刚开始。',
     changedPast && '正文经历了回退或改写，请以当前版本为准。',
     stories.length && section('最近正文', stories.map(row => excerptOf(row, limit)).join('\n\n')),
-    queue?.length && section('预定注入队列', queue.map((item, index) => `${index + 1}. ${escape(item)}`).join('\n')),
-    section('当前Guide', guide ? escape(guide) : '目前没有生效的剧情引导。')
+    section('Guide队列', queue?.length
+      ? queue.map((item, index) => `${index + 1}. ${escape(item)}`).join('\n')
+      : '目前没有待用的 Guide。')
   ].filter(Boolean).join('\n\n'))
 }

@@ -4,7 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { JSDOM } from 'jsdom'
 
-test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async t => {
+test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和重开确认', async t => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>')
   const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true }
   const saved = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
@@ -39,7 +39,10 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
   const watches = new Map()
   let pendingSend
   let modelFetches = 0
-  let state = { enabled: false, turns: [{ id: 'prior-director-notes', reply: '此前商定的剧情方向' }] }
+  let state = {
+    turns: [{ id: 'prior-director-notes', reply: '此前商定的剧情方向' }],
+    guideQueue: { used: [{ turn: 1, text: '先在酒馆打听风声' }], pending: [], usedCount: 1 }
+  }
   const ui = {
     registerPanel(value) { panel = value },
     registerComposerTool(value) { composerTool = value },
@@ -55,22 +58,32 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
           { provider: model.provider, providerName: '测试提供方', models: [{ id: model.model, name: '剧情模型' }] }
         ] }
       }
-      if (name === director + '/set-model') return state = { ...state, model: args.selection, enabled: true }
+      if (name === director + '/set-model') return state = { ...state, model: args.selection }
       if (name === director + '/send') {
         pendingSend = Promise.withResolvers()
         await pendingSend.promise
-        state = { ...state, enabled: true, guideText: direction, guide: { direction }, traceSessionId: 'director-trace',
+        state = {
+          ...state,
+          guideQueue: { used: state.guideQueue.used, pending: [direction], usedCount: state.guideQueue.used.length },
+          traceSessionId: 'director-trace',
           turns: [...state.turns, { id: args.requestId, question: args.question, reply: '先从钟楼的异动展开。', applied: true,
-            traceSessionId: 'director-trace' }] }
+            appliedQueue: [direction], traceSessionId: 'director-trace' }]
+        }
         return state
       }
-      if (name === director + '/reset') return state = { ...state, enabled: false, guideText: '', turns: [], reviews: [], traceSessionId: '', conversationId: 'new-conversation' }
+      if (name === director + '/reset') {
+        return state = {
+          ...state,
+          turns: [], reviews: [], traceSessionId: '', conversationId: 'new-conversation',
+          guideQueue: { used: [], pending: [], usedCount: 0 }
+        }
+      }
       if (name === director + '/stop') return true
-      if (name === director + '/set-enabled') return state = { ...state, enabled: args.enabled }
-      if (name === director + '/set-queue') return state = { ...state, injectionQueue: { items: [...args.items], used: args.used } }
-      if (name === director + '/reapply-guide') {
-        assert.equal(args.guideId, state.recoverableGuide.id)
-        return state = { ...state, enabled: true, guideText: direction, guide: { direction }, recoverableGuide: null }
+      if (name === director + '/set-queue') {
+        return state = {
+          ...state,
+          guideQueue: { used: state.guideQueue.used, pending: [...args.items], usedCount: state.guideQueue.used.length }
+        }
       }
       assert.fail('意外的宿主调用 ' + name)
     }
@@ -88,40 +101,83 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
       assert.ok(button && !button.disabled, label)
       await act(async () => { button.click() })
     }
+    async function setFieldValue(field, value) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(field, value)
+        field.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+      })
+    }
     assert.equal(panel.title, '侧边导演')
     await click('打开侧边导演')
     assert.deepEqual(calls.at(-1), ['openPanel', 'director', 'game'])
     assert.equal(host.querySelectorAll('.tavern-director-message').length, 1)
     assert.match(host.querySelector('[data-role="assistant"]').textContent, /侧边导演.*此前商定的剧情方向/)
-    assert.doesNotMatch(host.textContent, /剧情计划|裁定设置/)
+    assert.doesNotMatch(host.textContent, /剧情计划|裁定设置|注入队列|查看 Guide/)
     const shortcuts = host.querySelector('[aria-label="导演对话快捷操作"]')
-    const input = host.querySelector('textarea')
+    const input = host.querySelector('textarea[aria-label="给侧边导演的想法"]')
     assert.equal(input.rows, 1)
-    async function edit(value) {
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(input, value)
-        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-      })
-    }
+    const edit = value => setFieldValue(input, value)
     assert.deepEqual(Array.from(shortcuts.querySelectorAll('button'), button => button.textContent),
-      ['查看 Guide', '注入队列', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏'])
+      ['Guide', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏'])
     const traceButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '查看轨迹')
     assert.equal(traceButton.disabled, true)
     assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
-    await click('注入队列')
-    const queueInput = host.querySelector('.tavern-director-queue textarea')
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(queueInput, '找地图\n查码头')
-      queueInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    })
-    await click('保存队列')
+
+    // 打开合并后的 Guide 队列面板并测试队列操作：新增、多行编辑、上下移动、删除、清空、已用回看
+    await click('Guide')
+    assert.match(host.querySelector('.tavern-director-queue').textContent, /待用 0 · 已用 1/)
+    assert.match(host.querySelector('.tavern-director-queue-empty').textContent, /队列为空，下一轮不会注入 Guide/)
+    const usedDetails = host.querySelector('.tavern-director-queue-used')
+    assert.match(usedDetails.textContent, /已用 1 条.*第 1 轮.*先在酒馆打听风声/)
+
+    const addInput = host.querySelector('textarea[aria-label="添加 Guide 条目"]')
+    await setFieldValue(addInput, '找地图\n注意细节')
+    await click('加入队尾')
     assert.equal(calls.at(-1)[0], director + '/set-queue')
-    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['找地图', '查码头'])
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['找地图\n注意细节'])
+    assert.equal(addInput.value, '')
+    assert.equal(shortcuts.querySelector('button').textContent, 'Guide (1)')
+
+    await setFieldValue(addInput, '查码头')
+    await click('加入队尾')
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['找地图\n注意细节', '查码头'])
+    assert.equal(shortcuts.querySelector('button').textContent, 'Guide (2)')
+    let items = [...host.querySelectorAll('.tavern-director-queue-item')]
+    assert.equal(items.length, 2)
+    assert.equal(items[0].getAttribute('data-next'), 'true')
+    assert.match(items[0].textContent, /下一轮.*找地图\n注意细节/)
+    assert.match(items[1].textContent, /#2.*查码头/)
+
+    // 将第二条上移到队头
+    await act(async () => { items[1].querySelector('button[aria-label="上移"]').click() })
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['查码头', '找地图\n注意细节'])
+    items = [...host.querySelectorAll('.tavern-director-queue-item')]
+    assert.match(items[0].textContent, /下一轮.*查码头/)
+
+    // 行内编辑第一条
+    await act(async () => {
+      ;[...items[0].querySelectorAll('button')].find(button => button.textContent === '编辑').click()
+    })
+    const editBox = host.querySelector('textarea[aria-label="编辑第 1 条 Guide"]')
+    await setFieldValue(editBox, '夜探码头\n避开巡逻')
+    await click('保存')
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['夜探码头\n避开巡逻', '找地图\n注意细节'])
+
+    // 删除第二条，再清空待用
+    items = [...host.querySelectorAll('.tavern-director-queue-item')]
+    await act(async () => {
+      ;[...items[1].querySelectorAll('button')].find(button => button.textContent === '删除').click()
+    })
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), ['夜探码头\n避开巡逻'])
+    await click('清空待用')
+    assert.deepEqual(Array.from(calls.at(-1)[1].items), [])
+    assert.equal(shortcuts.querySelector('button').textContent, 'Guide')
+
+    // 收起 Guide 队列面板
+    await click('Guide')
     assert.equal(host.querySelector('.tavern-director-queue'), null)
+
     const callsBeforeDrafting = calls.length
-    await click('查看 Guide')
-    assert.match(host.textContent, /当前没有 Guide/)
-    await click('查看 Guide')
     await click('讨论后续剧情')
     assert.match(input.value, /可选走向.*冲突.*伏笔/)
     assert.equal(document.activeElement, input)
@@ -170,22 +226,11 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     await edit(submitted)
     await act(async () => { pendingSend.resolve() })
     assert.equal(input.value, submitted)
-    assert.match(host.querySelector('.tavern-director-transcript').textContent, /已更新 Guide.*先从钟楼的异动展开/)
-    await click('查看 Guide')
-    assert.equal(host.querySelector('.tavern-director-guide p').textContent, direction)
-    await click('暂停')
-    assert.match(host.textContent, /Guide 已暂停/)
-    await act(async () => {
-      state = { ...state, guideText: '', guide: null, traceSessionId: '', recoverableGuide: { id: activeId, direction } }
-      watches.get('director')(state)
-    })
-    const previousGuide = host.querySelector('.tavern-director-guide details')
-    assert.equal(previousGuide.querySelector('summary').textContent, '上次在对话里设置的 Guide')
-    previousGuide.open = true
-    await click('重新应用')
-    assert.equal(calls.at(-1)[0], director + '/reapply-guide')
-    assert.equal(host.querySelector('.tavern-director-guide p').textContent, direction)
-    assert.equal(host.querySelector('.tavern-director-guide details'), null)
+    assert.match(host.querySelector('.tavern-director-transcript').textContent, /已更新 Guide 队列（1 条）[\s\S]*先从钟楼的异动展开/)
+    assert.equal(shortcuts.querySelector('button').textContent, 'Guide (1)')
+    await click('Guide (1)')
+    assert.equal(host.querySelector('.tavern-director-queue-item .tavern-director-queue-text').textContent, direction)
+    await click('Guide (1)')
     await click('查看轨迹')
     assert.deepEqual(calls.at(-1), ['openSession', { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown' }])
     await click('查看子代理轨迹')
@@ -194,7 +239,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     const autoInput = () => host.querySelector('[data-role="user"][data-origin="auto-review"]')
     const callCount = calls.length
     await act(async () => {
-      state = { ...state, reviews: [{ ...review, applied: true, appliedGuide: direction, reply: '已更新下一轮 Guide。' }],
+      state = { ...state, reviews: [{ ...review, applied: true, appliedQueue: [direction], reply: '已更新下一轮 Guide。' }],
         lastRequest: { id: review.id, prompt: '<本局资料>钟楼响起了铃声。</本局资料>\n' + review.instruction } }
       watches.get('director')(state)
     })
@@ -230,6 +275,7 @@ test('导演侧栏支持模板、Guide、子代理轨迹和重开确认', async 
     assert.equal(input.value, '')
     assert.equal(host.querySelector('.tavern-director-message'), null)
     assert.equal(traceButton.disabled, true)
+    assert.equal(shortcuts.querySelector('button').textContent, 'Guide')
     assert.doesNotMatch(host.textContent, /查看子代理轨迹/)
     await edit('从头聊。')
     await click('发送')

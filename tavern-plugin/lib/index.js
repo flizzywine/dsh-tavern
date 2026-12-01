@@ -3665,17 +3665,22 @@ export async function apply(ctx) {
         input: userText,
         excludeAssistantIndex: targetAssistantIndex
       })
+      const pluginGuides = await pluginApi?.guideSections?.(chat.sessionId, {
+        ...(Number.isSafeInteger(turn) ? { turn } : {}),
+        ...(Number.isSafeInteger(targetStoryTurn) ? { storyTurn: targetStoryTurn } : {})
+      }) || []
       const globals = await readPromptTemplateGlobalVariables()
       const extensions = await readCardExtensions(chat.cardPath || chat.cardId, chat)
       const prompts = ['story', 'script-story'].map(name => runtimePrompt(name))
       const history = (Array.isArray(chat.messages) ? chat.messages : []).filter((_, index) => index !== targetAssistantIndex)
-      const key = regenerationFrameKey({ chat, card, preset, worldBook, pluginSections, globals, settings, extensions, prompts,
+      const key = regenerationFrameKey({ chat, card, preset, worldBook, pluginSections, pluginGuides, globals, settings, extensions, prompts,
         userText, target, turn, branchId: chat.timeline?.branchId, targetAssistantIndex })
       // Even without a reusable frame, pass the sections projected for the logical round.
       // A fresh preview only sees the new native attempt number.
       const argumentsForPreview = {}
       if (preset !== undefined) argumentsForPreview.runtimePresetSnapshot = preset
       if (Array.isArray(pluginSections)) argumentsForPreview.pluginSections = pluginSections
+      if (Number.isSafeInteger(targetStoryTurn)) argumentsForPreview.storyTurn = targetStoryTurn
       if (extensions !== undefined) argumentsForPreview.cardExtensions = extensions
       return { key, arguments: argumentsForPreview }
     },

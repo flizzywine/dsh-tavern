@@ -1,8 +1,8 @@
 {
   "name": "dsh-tavern-story-director",
   "displayName": "侧边导演",
-  "version": "1.6.0",
-  "description": "在侧栏讨论剧情，并为后续正文设置按轮推进的 Guide 队列。",
+  "version": "1.7.0",
+  "description": "在侧栏讨论剧情，并以按轮推进的 Guide 队列指导后续正文。",
   "type": "module",
   "exports": { ".": "./lib/index.js", "./client": "./client.js" },
   "dsh": { "client": { "platform": "web", "inject": ["dsh-tavern-plugin"] } }

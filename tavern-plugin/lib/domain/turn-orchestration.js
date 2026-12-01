@@ -826,13 +826,19 @@ export function createTurnOrchestrator(options) {
       chat.worldBookError = foregroundWorldBook.error
     }
     const plannedUserName = chat.macroState?.userName
+    const storyTurn = Number.isSafeInteger(input.storyTurn) ? input.storyTurn : turn
     const planBody = (state, waitForGuide) => {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName
         ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
+      const guideRequest = {
+        ...(!preview ? { beforeBody: true, waitForGuide, signal: input.signal } : {}),
+        ...(Number.isSafeInteger(turn) ? { turn } : {}),
+        ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {})
+      }
       return planner.plan({ purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText,
         sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
-        ...(!preview ? { guideRequest: { beforeBody: true, waitForGuide, signal: input.signal } } : {}),
+        guideRequest,
         worldBookContext, worldBookTitleHints: foregroundWorldBook?.titleHints })
     }
     const plan = await planBody(chat, true)

@@ -390,7 +390,8 @@ test('插件 Guide 与本局手动 Guide 一起进入正文、候选和舞台；
   const h = await harness(t, { cardScope: async () => new Map([['other-card', { cards: ['/cards/other.json'] }]]),
     cardPathOf: async () => '/cards/a.json' })
   const director = await h.root.plugin({ name: 'story-director', inject: ['tavern'], apply({ tavern }) {
-    tavern.guideSource({ name: 'direction', text: ({ gameId }) => '导演指引 ' + gameId })
+    tavern.guideSource({ name: 'direction', text: ({ gameId, turn, storyTurn }) =>
+      '导演指引 ' + gameId + (storyTurn ? ` #${storyTurn}` : turn ? ` #${turn}` : '') })
     tavern.guideSource({ name: 'invalid', text: '<% 不执行模板 %>' })
   } })
   await h.root.plugin({ name: 'other-card', inject: ['tavern'], apply({ tavern }) {
@@ -404,6 +405,9 @@ test('插件 Guide 与本局手动 Guide 一起进入正文、候选和舞台；
     assert.match(guide.text, /<user_guide>[\s\S]*手动 Guide[\s\S]*导演指引 game-1/)
     assert.doesNotMatch(guide.text, /另一张卡|不执行模板/)
   }
+  const bodyWithTurn = await planner.plan({ purpose: 'body', chat, card: { name: 'A' },
+    guideRequest: { beforeBody: true, turn: 7, storyTurn: 5 } })
+  assert.match(bodyWithTurn.sections.find(section => section.kind === 'guide').text, /导演指引 game-1 #5/)
   assert.deepEqual(await h.api.guideSections('missing-game'), [])
   const snapshot = await planner.plan({ purpose: 'play-card-snapshot', chat, card: { name: 'A' } })
   assert.ok(snapshot.sections.every(section => section.kind !== 'guide'))

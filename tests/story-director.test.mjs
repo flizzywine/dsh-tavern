@@ -6,23 +6,23 @@ import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planne
 const version = turn => 'version-' + turn
 const direction = '让调查触及同伴之间的信任。'
 const selection = { provider: 'configured', model: 'director-model' }
-const writeGuide = (request, text = direction) => request.tools[0].execute({ text })
+const writeQueue = (request, queue = [direction]) => request.tools[0].execute({ queue })
 
 function fixture({ model = selection, history, storySettings } = {}) {
   const records = new Map(), handlers = new Map(), requests = [], openings = new Map()
-  let timelineChanged, guide, injection, generating = false, savedOnly = false, live
+  let timelineChanged, guide, generating = false, savedOnly = false, live
   let generate = () => '可以从信件来源切入。', latest = 1
   const tavern = {
     capabilities: { guideSource: 1, taskHistoryRecall: 1 },
     handle(key, handler) { handlers.set(key, handler) },
     member() { return () => {} },
     guideSource({ text }) { guide = text },
-    turnSection({ text }) { injection = text },
+    turnSection() { assert.fail('Guide 队列应统一走 guideSource，不再注册独立 turnSection') },
     onTurnSettled() { assert.fail('正文结算后导演应保持静默') },
     onTimelineChanged(listener) { timelineChanged = listener },
     async readGameData({ gameId }) {
       return structuredClone(records.get(gameId) ?? (gameId === 'game' && model
-        ? { model, enabled: true, guideText: '', anchor: null, turns: [] } : null))
+        ? { model, turns: [] } : null))
     },
     async saveGameData({ gameId, data }) { records.set(gameId, structuredClone(data)) },
     async getTurnState() { return { turn: latest, textVersion: version(latest), generating, settled: !savedOnly } },
@@ -52,8 +52,8 @@ function fixture({ model = selection, history, storySettings } = {}) {
     ask: (requestId, question) => call('send', { requestId, question }),
     restore(state) { records.set('game', structuredClone(state)) },
     model(handler) { generate = handler },
-    guide: (gameId = 'game', options) => guide({ gameId, ...options }),
-    inject: (turn, storyTurn) => injection({ gameId: 'game', turn, storyTurn }),
+    guide: (gameId = 'game', options = {}) => guide({ gameId, ...options }),
+    guideAt: (turn, storyTurn) => guide({ gameId: 'game', turn, ...(storyTurn === undefined ? {} : { storyTurn }) }),
     generating(value) { generating = value },
     savedOnly(value) { savedOnly = value },
     move(turn) { latest = turn },
@@ -70,7 +70,7 @@ test('只有玩家发消息才运行导演，使用独立模型', async () => {
   assert.equal(f.requests.length, 0)
   await assert.rejects(f.call('set-model', { selection: { provider: 'other', model: 'missing' } }), /已不可用/)
   await f.call('set-model', { selection })
-  f.model(request => { writeGuide(request); return '好。' })
+  f.model(request => { writeQueue(request); return '好。' })
   await f.ask('first', '应用悬疑走向')
   await f.settle(3)
   assert.deepEqual(f.requests.map(request => request.selection), [selection])
@@ -78,7 +78,7 @@ test('只有玩家发消息才运行导演，使用独立模型', async () => {
   assert.throws(() => f.call('set-model', { selection: null }), /独立模型/)
 })
 
-test('长线、短期和阻尼可以自然讨论，只有调用工具才注入纯文本 Guide', async () => {
+test('长线、短期和阻尼可以自然讨论，只有调用 set_guide 才写入 Guide 队列并保留多行', async () => {
   const f = fixture()
   const first = await f.ask('discuss', '先脑暴一下几个长期走向。')
   assert.equal(first.turns.at(-1).reply, '可以从信件来源切入。')
@@ -88,77 +88,45 @@ test('长线、短期和阻尼可以自然讨论，只有调用工具才注入�
   const combined = '让调查触及同伴之间的信任。\n保持同伴的自主反应，关系随证据逐步松动。'
   f.model(request => {
     assert.doesNotMatch(request.prompt, /先脑暴一下几个长期走向|旅人揭开信封/)
-    assert.deepEqual(writeGuide(request, combined), { ok: true })
+    assert.deepEqual(writeQueue(request, [combined]), { ok: true })
     assert.equal(request.acceptWithoutText(), true)
     return ''
   })
   const applied = await f.ask('apply', '用第一条，关系慢热一点。')
-  assert.equal(applied.turns.at(-1).reply, '已更新 Guide。')
+  assert.equal(applied.turns.at(-1).reply, '已更新 Guide 队列（待用 1 条）。')
   assert.equal(applied.turns.at(-1).applied, true)
+  assert.deepEqual(applied.turns.at(-1).appliedQueue, [combined])
   assert.equal(await f.guide(), '【侧边导演 Guide】\n' + combined)
+  assert.equal(await f.guideAt(2), '【侧边导演 Guide】\n' + combined)
   assert.equal(await f.guide('another'), '')
   await f.ask('apply', '用第一条，关系慢热一点。')
   assert.equal(f.requests.length, 2)
 })
 
-test('手动 Guide 在同一剧情线保留，手动对话可以更新和清除', async () => {
+test('set_guide 可以更新、替换和清空 Guide 队列，且进入正文 user_guide 通道', async () => {
   const f = fixture()
-  f.model(request => { writeGuide(request); return '选这个方向。' })
+  f.model(request => { writeQueue(request, [direction, '让同伴交换信件线索。']); return '选这个方向。' })
   await f.ask('apply', '开始引导调查。')
   f.model(request => {
-    assert.match(request.prompt, /让调查触及同伴之间的信任/)
+    assert.match(request.prompt, /<Guide队列>\n1\. 让调查触及同伴之间的信任。\n2\. 让同伴交换信件线索。\n<\/Guide队列>/)
     assert.equal(request.acceptWithoutText(), false)
     return '可以继续聊。'
   })
-  await f.settle(2)
-  assert.match(await f.guide(), /同伴之间的信任/)
-  assert.equal(f.requests.length, 1)
   await f.ask('discuss-guide', '现在的安排是什么？')
-  f.model(request => { writeGuide(request, '让同伴交换信件线索。'); return '' })
-  await f.ask('update-guide', '应用交换线索的安排。')
-  assert.match(await f.guide(), /交换信件线索/)
-  f.model(request => { writeGuide(request, ''); return '' })
-  assert.equal((await f.ask('clear', '清除 Guide。')).turns.at(-1).reply, '已清除 Guide。')
-  assert.equal(await f.guide(), '')
-  f.model(() => '')
-  await f.settle(4)
-  assert.equal(f.requests.length, 4)
-})
 
-test('暂停后明确应用 Guide 会恢复注入，撤回未完成输入仍将同一份 Guide 送入正文', async () => {
-  const f = fixture()
-  await f.call('set-enabled', { enabled: false })
-  assert.equal((await f.ask('discussion', '先聊聊剧情。')).enabled, false)
-  f.model(request => { writeGuide(request); return '' })
-  const applied = await f.ask('apply', '应用这个走向。')
-  assert.equal(applied.enabled, true)
   await f.rollback()
   assert.equal((await f.call('state')).turns.at(-1).beforeRewrite, undefined)
-
   const planner = createContextPlanner({ prompt: () => '', async guideSections(gameId, settings) {
     const text = await f.guide(gameId, settings)
     return text ? [{ text }] : []
   } })
   const body = await planner.plan({ purpose: 'body', chat: { sessionId: 'game', mode: 'story' }, card: { name: '角色' },
-    guideRequest: { beforeBody: true } })
+    guideRequest: { beforeBody: true, turn: 2, storyTurn: 2 } })
   assert.match(body.text, /<user_guide>[\s\S]*【侧边导演 Guide】\s*让调查触及同伴之间的信任。[\s\S]*<\/user_guide>/)
-})
 
-test('已写正文回退后，玩家可以将历史 Guide 直接应用到当前剧情', async () => {
-  const f = fixture()
-  f.move(2)
-  f.model(request => { writeGuide(request); return '' })
-  await f.ask('applied-in-old-story', '应用这个走向。')
-  await f.rollback(1)
-  const rewound = await f.call('state')
-  assert.equal(rewound.guide, null)
-  assert.deepEqual(rewound.recoverableGuide, { id: 'applied-in-old-story', direction })
-  await assert.rejects(f.call('reapply-guide', { guideId: 'stale-id' }), /可重新应用的 Guide 已变化/)
-  const applied = await f.call('reapply-guide', { guideId: rewound.recoverableGuide.id })
-  assert.deepEqual(applied.anchor, { turn: 1, textVersion: version(1) })
-  assert.equal(applied.recoverableGuide, null)
-  assert.equal(await f.guide(), '【侧边导演 Guide】\n' + direction)
-  assert.equal(f.requests.length, 1)
+  f.model(request => { writeQueue(request, []); return '' })
+  assert.equal((await f.ask('clear', '清空 Guide。')).turns.at(-1).reply, '已清空待用 Guide。')
+  assert.equal(await f.guideAt(2), '')
 })
 
 test('导演开局读取一次完整设定，之后聊天补读新正文', async () => {
@@ -205,7 +173,7 @@ test('本局资料注入最近已完成的正文，截略时提示使用原生�
     assert.match(request.prompt, /中段略/)
     assert.match(request.prompt, /终于到了海边。\n<\/正文>/)
     assert.match(request.prompt, /用 tavern_recall_history 查阅这一轮/)
-    assert.match(request.prompt, /<当前Guide>\n目前没有生效的剧情引导。\n<\/当前Guide>\n<\/本局资料>/)
+    assert.match(request.prompt, /<Guide队列>\n目前没有待用的 Guide。\n<\/Guide队列>\n<\/本局资料>/)
     assert.doesNotMatch(request.prompt, /version-4/)
     return '可以回头核对钥匙的下落。'
   })
@@ -248,44 +216,29 @@ test('隔了超过一页正文后，聊天仍按轮补齐', async () => {
   assert.match(f.requests.at(-1).prompt, /事件 2 已发生。.*事件 55 已发生。/s)
 })
 
-test('非法工具参数、回复内容和版本变化都不会写入 Guide', async () => {
+test('非法工具参数、回复内容和版本变化都不会写入 Guide 队列', async () => {
   const f = fixture()
   f.model(request => {
-    assert.equal(writeGuide(request, '<% 写入状态 %>').ok, false)
-    assert.equal(writeGuide(request, '长'.repeat(1601)).ok, false)
+    assert.equal(writeQueue(request, ['<% 写入状态 %>']).ok, false)
+    assert.equal(writeQueue(request, ['长'.repeat(1601)]).ok, false)
+    assert.equal(request.tools[0].execute({ queue: 'not-an-array' }).ok, false)
     return '{"plan":{"direction":"伪造方向"}}'
   })
   const discussion = await f.ask('discuss', '想试一个想法。')
   assert.equal(discussion.turns.at(-1).reply, '{"plan":{"direction":"伪造方向"}}')
   assert.equal(await f.guide(), '')
-  f.model(request => { writeGuide(request); f.move(2); return '已提交。' })
+  f.model(request => { writeQueue(request); f.move(2); return '已提交。' })
   await assert.rejects(f.ask('stale', '用这个想法。'), /剧情已推进/)
   assert.equal(await f.guide(), '')
 })
 
-test('暂停能取消正在进行的 Guide 更新', async () => {
-  const f = fixture()
-  f.model(request => { writeGuide(request); return '好。' })
-  await f.ask('first', '开始引导调查。')
-  const started = Promise.withResolvers(), finish = Promise.withResolvers()
-  f.model(request => { writeGuide(request, '这条安排已被取消。'); started.resolve(request.signal); return finish.promise })
-  const reviewing = assert.rejects(f.ask('pending', '应用下一条。'), { name: 'AbortError' })
-  const signal = await started.promise
-  const pause = f.call('set-enabled', { enabled: false })
-  assert.equal(signal.aborted, true)
-  finish.resolve('已更新。')
-  await Promise.all([reviewing, pause])
-  assert.equal(await f.guide(), '')
-  assert.equal((await f.call('set-enabled', { enabled: true })).guideText, direction)
-})
-
-test('重开会取消旧请求，清空本局对话和 Guide，并保留模型选择', async () => {
+test('重开会取消旧请求，清空本局对话和 Guide 队列，并保留模型选择', async () => {
   const f = fixture()
   await f.call('set-model', { selection })
-  f.model(request => { writeGuide(request); return '好。' })
+  f.model(request => { writeQueue(request); return '好。' })
   await f.ask('first', '开始引导调查。')
   const started = Promise.withResolvers(), finish = Promise.withResolvers()
-  f.model(request => { writeGuide(request, '重开后不应写回这条 Guide。'); started.resolve(request.signal); return finish.promise })
+  f.model(request => { writeQueue(request, ['重开后不应写回这条 Guide。']); started.resolve(request.signal); return finish.promise })
   const oldSend = assert.rejects(f.ask('old', '试一个旧分支。'), { name: 'AbortError' })
   const signal = await started.promise
   const reopening = f.call('reset')
@@ -295,7 +248,7 @@ test('重开会取消旧请求，清空本局对话和 Guide，并保留模型�
   const reset = await reopening
   await oldSend
   assert.deepEqual(reset.turns, [])
-  assert.equal(reset.guideText, '')
+  assert.deepEqual(reset.guideQueue, { used: [], pending: [], usedCount: 0 })
   assert.deepEqual(reset.model, selection)
   assert.equal(await f.guide(), '')
   await assert.rejects(f.ask('late', '旧页面上的发送。'), /对话已重开/)
@@ -310,35 +263,32 @@ test('重开会取消旧请求，清空本局对话和 Guide，并保留模型�
 
 test('导演聊天时正文继续推进，放弃过期的更新并在下次聊天补读', async () => {
   const f = fixture()
-  f.model(request => { writeGuide(request); return '好。' })
+  f.model(request => { writeQueue(request, [direction, '继续查线索。']); return '好。' })
   await f.ask('first', '开始引导调查。')
   const started = Promise.withResolvers(), finish = Promise.withResolvers()
-  f.model(request => { writeGuide(request, '暂时走旧方向。'); started.resolve(); return finish.promise })
+  f.model(request => { writeQueue(request, ['暂时走旧方向。']); started.resolve(); return finish.promise })
   await f.settle(2)
   const oldReview = assert.rejects(f.ask('pending', '继续这个安排。'), /剧情已推进/)
   await started.promise
   await f.settle(3)
-  assert.match(await f.guide(), /同伴之间的信任/)
-  f.model(request => { writeGuide(request, '让调查转向失踪者的去向。'); return '' })
+  f.model(request => { writeQueue(request, ['让调查转向失踪者的去向。']); return '' })
   finish.resolve('收到。')
   await oldReview
   assert.equal(f.requests.length, 2)
   await f.ask('fresh', '改走失踪者的方向。')
-  assert.match(await f.guide(), /失踪者的去向/)
+  assert.match(await f.guideAt(4), /失踪者的去向/)
   assert.equal(f.requests.length, 3)
 })
 
-test('旧计划迁入导演对话，回退时不把旧进度和 Guide 当成现状', async () => {
+test('旧计划迁入导演对话，不再残留旧的 Guide 文本', async () => {
   const f = fixture()
   f.restore({ enabled: true, model: selection, anchor: { turn: 2, textVersion: version(2) }, turns: [],
     plan: { intent: '调查失踪案', framework: '最后揭晓失踪者出走的原因', progress: '已找到未保存的证据', direction } })
   assert.equal(await f.guide(), '')
   const before = await f.call('state')
-  assert.equal(before.guideText, direction)
   assert.match(before.turns.at(-1).reply, /最后揭晓失踪者出走的原因/)
   f.model(request => {
-    assert.match(request.prompt, /正文经历了回退或改写/)
-    assert.match(request.prompt, /<当前Guide>\n目前没有生效的剧情引导。/)
+    assert.match(request.prompt, /<Guide队列>\n目前没有待用的 Guide。/)
     assert.doesNotMatch(request.prompt, /未保存的证据/)
     return '可以聊新的走法。'
   })
@@ -347,43 +297,62 @@ test('旧计划迁入导演对话，回退时不把旧进度和 Guide 当成现�
   assert.equal(await f.guide(), '')
 })
 
-test('队列按保存的正文推进，失败、同轮重生成与回退复用对应条目', async () => {
+test('Guide 队列按保存的正文推进，失败、同轮重生成、回退与空轮后再追加都准确命中', async () => {
   const story = [{ turn: 1, text: '开场。' }]
   const f = fixture({ model: null, history: ({ from, to }) => story.filter(row => row.turn >= from && row.turn <= to) })
-  const [first, second, third] = ['发现旧地图', '确认地图标记', '去码头调查']
+  const [first, second, third] = ['发现旧地图\n保留细节', '确认地图标记', '去码头调查']
   await f.call('set-queue', { items: [first, second, third] })
-  assert.match(await f.inject(2), /发现旧地图/)
-  assert.match(await f.inject(5), /发现旧地图/)
-  assert.equal((await f.call('state')).injectionQueue.used, 0)
+  assert.equal(await f.guideAt(2), '【侧边导演 Guide】\n' + first)
+  assert.equal(await f.guideAt(5), '【侧边导演 Guide】\n' + first)
+  assert.equal((await f.call('state')).guideQueue.usedCount, 0)
   f.move(5)
   f.savedOnly(true)
-  assert.equal((await f.call('state')).injectionQueue.used, 1)
-  assert.match(await f.inject(6), /确认地图标记/)
-  assert.match(await f.inject(7, 5), /发现旧地图/)
+  const savedState = await f.call('state')
+  assert.deepEqual(savedState.guideQueue.used, [{ turn: 5, text: first }])
+  assert.deepEqual(savedState.guideQueue.pending, [second, third])
+  assert.match(await f.guideAt(6), /确认地图标记/)
+  assert.match(await f.guideAt(7, 5), /发现旧地图\n保留细节/)
   f.savedOnly(false)
   story.push({ turn: 5, text: '找到地图。' }, { turn: 7, text: '确认标记。' })
   f.move(7)
-  assert.match(await f.inject(8), /去码头调查/)
+  assert.match(await f.guideAt(8), /去码头调查/)
   await assert.rejects(f.call('set-queue', { items: ['旧草稿'], used: 1 }), /正文已推进/)
   f.generating(true)
   await assert.rejects(f.call('set-queue', { items: ['旧草稿'], used: 2 }), /等当前正文保存/)
+  f.generating(false)
   await f.rollback(5)
-  assert.match(await f.inject(9), /确认地图标记/)
+  assert.match(await f.guideAt(9), /确认地图标记/)
+
+  // 队列消耗完并空跑几轮后，再追加新条目不应被立即计为已用
+  story.splice(2)
+  await f.call('set-queue', { items: ['先查门锁'], used: 1 })
+  story.push({ turn: 6, text: '查了门锁。' }, { turn: 7, text: '空轮一。' }, { turn: 8, text: '空轮二。' })
+  f.move(8)
+  const exhausted = await f.call('state')
+  assert.deepEqual(exhausted.guideQueue.used, [{ turn: 5, text: first }, { turn: 6, text: '先查门锁' }])
+  assert.deepEqual(exhausted.guideQueue.pending, [])
+  assert.equal(await f.guideAt(9), '')
+  const refilled = await f.call('set-queue', { items: ['夜间潜入码头'], used: 2 })
+  assert.deepEqual(refilled.guideQueue.pending, ['夜间潜入码头'])
+  assert.match(await f.guideAt(9), /夜间潜入码头/)
+  assert.match(await f.guideAt(10, 6), /先查门锁/)
+  assert.equal(await f.guideAt(10, 7), '')
   assert.equal(f.requests.length, 0)
 })
 
 test('导演可在玩家要求时设置队列，清空剩余项保留已用条目', async () => {
-  const f = fixture()
+  const story = [{ turn: 1, text: '开场。' }, { turn: 2, text: '打开了信封。' }]
+  const f = fixture({ history: ({ from, to }) => story.filter(row => row.turn >= from && row.turn <= to) })
   f.model(request => {
     assert.equal(request.tools[0].execute({ queue: ['<% 无效模板 %>'] }).ok, false)
     assert.deepEqual(request.tools[0].execute({ queue: ['打开信封', '记录地址'] }), { ok: true })
     return ''
   })
-  const scheduled = await f.ask('schedule', '按刚才的安排设置注入队列。')
-  assert.equal(scheduled.turns.at(-1).reply, '已设置注入队列。')
-  assert.match(await f.inject(2), /打开信封/)
+  const scheduled = await f.ask('schedule', '按刚才的安排设置 Guide 队列。')
+  assert.equal(scheduled.turns.at(-1).reply, '已更新 Guide 队列（待用 2 条）。')
+  assert.match(await f.guideAt(2), /打开信封/)
   f.move(2)
   await f.call('set-queue', { items: [], used: 1 })
-  assert.equal(await f.inject(3), '')
-  assert.match(await f.inject(4, 2), /打开信封/)
+  assert.equal(await f.guideAt(3), '')
+  assert.match(await f.guideAt(4, 2), /打开信封/)
 })

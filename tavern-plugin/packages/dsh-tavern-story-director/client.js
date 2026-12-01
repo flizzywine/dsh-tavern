@@ -12,6 +12,8 @@ window.__ModuleLoader__.load({
       ['chat', '对话'], ['trajectory', '轨迹'], ['dsh-tavern:gallery', '画廊'], ['dsh-tavern:full-context', '完整上下文']
     ]
     const questionLimit = 2000
+    const guideLimit = 1600
+    const queueLimit = 24
     const promptTemplates = [
       ['讨论后续剧情', '结合当前局势和已有目标，和我讨论接下来几轮的剧情。给我几个可选走向，说说各自的切入点、可能的冲突，以及可以回收的伏笔。'],
       ['调控剧情节奏', '和我商量接下来几轮怎么调整节奏。看看哪些发展该加快，哪些该放慢，以及需要留多少铺垫、阻力和角色反应空间。']
@@ -77,7 +79,11 @@ window.__ModuleLoader__.load({
 
     function Process({ item, request, trace }) {
       if (!(item.reasoning || item.error || item.toolStatus || item.applied || item.traceSessionId || item.model?.model || request)) return null
-      const guideUpdated = item.applied ? (item.appliedGuide === '' ? '已清除 Guide' : '已更新 Guide') : ''
+      const guideUpdated = item.applied
+        ? (Array.isArray(item.appliedQueue)
+          ? (item.appliedQueue.length ? `已更新 Guide 队列（${item.appliedQueue.length} 条）` : '已清空待用 Guide')
+          : (item.appliedGuide === '' ? '已清除 Guide' : '已更新 Guide'))
+        : ''
       return h('div', { className: 'tavern-director-process' },
         item.reasoning && h('details', { className: 'tavern-director-reasoning' },
           h('summary', null, item.live ? '模型推理中' : '模型推理'), h('pre', null, item.reasoning)),
@@ -85,11 +91,147 @@ window.__ModuleLoader__.load({
           h('summary', null, item.toolStatus || guideUpdated || '工作过程'),
           item.error && h('p', { role: 'alert' }, item.error),
           item.model?.model && h('p', null, [item.model.provider, item.model.model].filter(Boolean).join(' · ')),
-          item.applied && item.appliedGuide !== undefined && h('pre', null, item.appliedGuide || 'Guide 已清空。'),
+          item.applied && Array.isArray(item.appliedQueue) && h('pre', null,
+            item.appliedQueue.length ? item.appliedQueue.map((entry, idx) => `${idx + 1}. ${entry}`).join('\n') : '待用 Guide 已清空。'),
+          item.applied && !Array.isArray(item.appliedQueue) && item.appliedGuide !== undefined && h('pre', null, item.appliedGuide || 'Guide 已清空。'),
           h(RequestDetails, { request }),
           item.traceSessionId && h('button', {
             type: 'button', className: 'tavern-director-guide-button', onClick: () => trace(item.traceSessionId)
           }, '查看子代理轨迹')))
+    }
+
+    function GuideQueuePanel({ id, queue, disabled, onSave }) {
+      const pending = queue?.pending ?? []
+      const used = queue?.used ?? []
+      const [draft, setDraft] = React.useState('')
+      const [editing, setEditing] = React.useState(null)
+
+      React.useEffect(() => {
+        setEditing(current => current && current.index < pending.length ? current : null)
+      }, [pending.length])
+
+      async function addEntry(event) {
+        event?.preventDefault()
+        const text = draft.trim()
+        if (!text || disabled || pending.length >= queueLimit) return
+        if (await onSave([...pending, text])) setDraft('')
+      }
+
+      async function saveEdit(event) {
+        event?.preventDefault()
+        if (!editing || disabled) return
+        const text = editing.text.trim()
+        if (!text) return
+        const next = pending.map((item, idx) => idx === editing.index ? text : item)
+        if (await onSave(next)) setEditing(null)
+      }
+
+      async function moveEntry(index, delta) {
+        const target = index + delta
+        if (disabled || target < 0 || target >= pending.length) return
+        const next = pending.slice()
+        ;[next[index], next[target]] = [next[target], next[index]]
+        if (await onSave(next)) setEditing(null)
+      }
+
+      async function removeEntry(index) {
+        if (disabled) return
+        const next = pending.filter((_, idx) => idx !== index)
+        if (await onSave(next)) setEditing(null)
+      }
+
+      async function clearPending() {
+        if (disabled || !pending.length) return
+        if (await onSave([])) setEditing(null)
+      }
+
+      return h('div', { id, className: 'tavern-director-guide tavern-director-queue', role: 'region', 'aria-label': 'Guide 队列' },
+        h('div', { className: 'tavern-director-queue-head' },
+          h('div', { className: 'tavern-director-queue-title' },
+            h('strong', null, 'Guide 队列'),
+            h('span', { className: 'tavern-director-queue-summary' }, `待用 ${pending.length} · 已用 ${used.length}`)),
+          pending.length > 0 && h('button', {
+            type: 'button', className: 'tavern-director-guide-button', disabled,
+            onClick: clearPending
+          }, '清空待用')),
+        used.length > 0 && h('details', { className: 'tavern-director-queue-used' },
+          h('summary', null, `已用 ${used.length} 条`),
+          h('ol', { className: 'tavern-director-queue-used-list' },
+            used.map((entry, idx) => h('li', { key: `${entry.turn}-${idx}`, className: 'tavern-director-queue-used-item' },
+              h('span', { className: 'tavern-director-queue-turn' }, `第 ${entry.turn} 轮`),
+              h('p', { className: 'tavern-director-queue-text' }, entry.text))))),
+        pending.length === 0
+          ? h('p', { className: 'tavern-director-queue-empty' }, '队列为空，下一轮不会注入 Guide。')
+          : h('ol', { className: 'tavern-director-queue-list' },
+            pending.map((item, index) => {
+              const isEditing = editing?.index === index
+              return h('li', {
+                key: `${index}-${item.slice(0, 24)}`,
+                className: 'tavern-director-queue-item',
+                'data-next': index === 0 ? 'true' : undefined
+              },
+                h('div', { className: 'tavern-director-queue-item-head' },
+                  h('span', { className: 'tavern-director-queue-badge', 'data-next': index === 0 ? 'true' : undefined },
+                    index === 0 ? '下一轮' : `#${index + 1}`),
+                  !isEditing && h('div', { className: 'tavern-director-queue-actions' },
+                    h('button', {
+                      type: 'button', className: 'tavern-director-queue-icon',
+                      'aria-label': '上移', title: '上移', disabled: disabled || index === 0,
+                      onClick: () => void moveEntry(index, -1)
+                    }, '↑'),
+                    h('button', {
+                      type: 'button', className: 'tavern-director-queue-icon',
+                      'aria-label': '下移', title: '下移', disabled: disabled || index === pending.length - 1,
+                      onClick: () => void moveEntry(index, 1)
+                    }, '↓'),
+                    h('button', {
+                      type: 'button', className: 'tavern-director-guide-button',
+                      disabled, onClick: () => setEditing({ index, text: item })
+                    }, '编辑'),
+                    h('button', {
+                      type: 'button', className: 'tavern-director-guide-button',
+                      'data-danger': 'true', disabled,
+                      onClick: () => void removeEntry(index)
+                    }, '删除'))),
+                isEditing
+                  ? h('form', { className: 'tavern-director-queue-edit', onSubmit: saveEdit },
+                    h('textarea', {
+                      value: editing.text, rows: 3, maxLength: guideLimit, disabled,
+                      'aria-label': `编辑第 ${index + 1} 条 Guide`,
+                      onChange: event => setEditing({ ...editing, text: event.currentTarget.value }),
+                      onKeyDown: event => {
+                        if (event.key === 'Escape') { event.preventDefault(); setEditing(null) }
+                        else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                          event.preventDefault()
+                          void saveEdit()
+                        }
+                      }
+                    }),
+                    h('div', { className: 'tavern-director-queue-edit-actions' },
+                      h('button', { type: 'submit', className: 'tavern-director-queue-primary', disabled: disabled || !editing.text.trim() }, '保存'),
+                      h('button', { type: 'button', className: 'tavern-director-guide-button', disabled, onClick: () => setEditing(null) }, '取消')))
+                  : h('p', { className: 'tavern-director-queue-text' }, item))
+            })),
+        h('form', { className: 'tavern-director-queue-add', onSubmit: addEntry },
+          h('textarea', {
+            id: id + '-new', value: draft, rows: 2, maxLength: guideLimit,
+            disabled: disabled || pending.length >= queueLimit,
+            'aria-label': '添加 Guide 条目',
+            placeholder: pending.length >= queueLimit ? `已达到上限（${queueLimit} 条）` : '输入一条 Guide，按顺序加入队尾…',
+            onChange: event => setDraft(event.currentTarget.value),
+            onKeyDown: event => {
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                event.preventDefault()
+                void addEntry()
+              }
+            }
+          }),
+          h('div', { className: 'tavern-director-queue-add-bar' },
+            h('span', { className: 'tavern-director-queue-hint' }, '每轮注入队头一条，留空即不注入'),
+            h('button', {
+              type: 'submit', className: 'tavern-director-queue-primary',
+              disabled: disabled || !draft.trim() || pending.length >= queueLimit
+            }, '加入队尾'))))
     }
 
     function NativeConversation({ gameId, traceId, native, fallback }) {
@@ -145,7 +287,6 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [loadAttempt, reload] = React.useState(0)
       const [guideOpen, setGuideOpen] = React.useState(false)
-      const [queueEditor, setQueueEditor] = React.useState(null)
       const [models, setModels] = React.useState(null)
       const [modelLoadFailed, setModelLoadFailed] = React.useState(false)
       const [modelLoadAttempt, reloadModels] = React.useState(0)
@@ -155,7 +296,6 @@ window.__ModuleLoader__.load({
       const composerInput = React.useRef(null)
       const pinned = React.useRef(true)
       const guidePanelId = React.useId()
-      const queuePanelId = React.useId()
 
       React.useEffect(() => {
         if (visible === false) return
@@ -176,9 +316,11 @@ window.__ModuleLoader__.load({
         return () => { disposed = true; unwatch(); unwatchRun() }
       }, [ui, gameId, visible, loadAttempt])
 
-      const hasQueue = Boolean(state?.injectionQueue?.items.length)
+      const queue = state?.guideQueue ?? { used: [], pending: [], usedCount: 0 }
+      const pendingQueue = queue.pending ?? []
+      const watchQueue = guideOpen || pendingQueue.length > 0
       React.useEffect(() => {
-        if (!hasQueue || visible === false || typeof ui.watchTurnState !== 'function') return
+        if (!watchQueue || visible === false || typeof ui.watchTurnState !== 'function') return
         let disposed = false, version, request = 0
         const stop = ui.watchTurnState(gameId, current => {
           const id = `${current.turn}:${current.textVersion}`
@@ -186,11 +328,20 @@ window.__ModuleLoader__.load({
           version = id
           const ordinal = ++request
           void ui.callHost(plugin + '/state', { gameId }).then(value => {
-            if (!disposed && ordinal === request) setState(current => current ? { ...current, injectionQueue: value.injectionQueue } : current)
+            if (!disposed && ordinal === request) setState(current => current ? { ...current, guideQueue: value.guideQueue } : current)
           }, () => {})
         })
         return () => { disposed = true; stop() }
-      }, [ui, gameId, visible, hasQueue])
+      }, [ui, gameId, visible, watchQueue])
+
+      React.useEffect(() => {
+        if (!guideOpen || visible === false) return
+        let disposed = false
+        void ui.callHost(plugin + '/state', { gameId }).then(value => {
+          if (!disposed) setState(current => current ? { ...current, guideQueue: value.guideQueue } : value)
+        }, () => {})
+        return () => { disposed = true }
+      }, [ui, gameId, visible, guideOpen])
 
       React.useEffect(() => {
         if (visible === false) return
@@ -255,7 +406,7 @@ window.__ModuleLoader__.load({
       }
 
       async function resetConversation() {
-        if (!window.confirm('重开会清空本局的导演对话和 Guide。已写的正文会保留。确定重开？')) return
+        if (!window.confirm('重开会清空本局的导演对话和 Guide 队列。已写的正文会保留。确定重开？')) return
         setError('')
         setResetting(true)
         submitting.current = null
@@ -265,7 +416,6 @@ window.__ModuleLoader__.load({
           setActivity(null)
           setQuestion('')
           setGuideOpen(false)
-          setQueueEditor(null)
           retry.current = null
         } catch (failure) {
           if (sending) setQuestion(draft => draft || sending.question)
@@ -276,14 +426,19 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function updateGuide(action, args) {
+      async function saveQueue(items) {
         setError('')
         setSwitching(true)
         try {
-          applyResponse(await ui.callHost(plugin + '/' + action, { gameId, ...args }))
-          if (action === 'set-queue') setQueueEditor(null)
+          const next = await ui.callHost(plugin + '/set-queue', { gameId, items, used: queue.usedCount ?? queue.used.length })
+          applyResponse(next)
+          return true
         } catch (failure) {
           setError(failure.message || String(failure))
+          void ui.callHost(plugin + '/state', { gameId }).then(value => {
+            setState(current => current ? { ...current, guideQueue: value.guideQueue } : value)
+          }, () => {})
+          return false
         } finally {
           setSwitching(false)
         }
@@ -315,7 +470,6 @@ window.__ModuleLoader__.load({
         } catch (failure) { setError(failure.message || String(failure)) }
       }
 
-      const direction = state?.enabled ? state.guide?.direction : state?.guideText
       const waiting = Boolean(sending) || state?.phase === 'chat'
       const reopening = resetting || state?.phase === 'reset'
       const syncing = state?.phase === 'timeline'
@@ -334,46 +488,22 @@ window.__ModuleLoader__.load({
       const traceId = live?.traceSessionId || state?.traceSessionId || completed.findLast(({ item }) => item.traceSessionId)?.item.traceSessionId
 
       const guideButton = h('button', {
-        type: 'button', className: 'tavern-director-shortcut', 'aria-expanded': guideOpen,
+        type: 'button', className: 'tavern-director-shortcut',
+        'data-active': guideOpen ? 'true' : undefined,
+        'aria-expanded': guideOpen,
         'aria-controls': guideOpen ? guidePanelId : undefined,
-        disabled: !state,
+        disabled: !state || reopening,
         onClick: () => setGuideOpen(open => !open)
-      }, '查看 Guide')
-      const guidePanel = state && guideOpen && h('div', { id: guidePanelId, className: 'tavern-director-guide' },
-        h('p', null, direction || '当前没有 Guide。'),
-        !state.enabled && state.guideText && h('p', null, 'Guide 已暂停'),
-        state.recoverableGuide && h('details', null,
-          h('summary', null, '上次在对话里设置的 Guide'),
-          h('p', null, state.recoverableGuide.direction),
-          h('button', { type: 'button', className: 'tavern-director-guide-button', disabled: busy,
-            onClick: () => updateGuide('reapply-guide', { guideId: state.recoverableGuide.id, conversationId: state.conversationId }) }, '重新应用')),
-        state.guideText && h('button', {
-          type: 'button', className: 'tavern-director-guide-button', disabled: changingGuide,
-          onClick: () => updateGuide('set-enabled', { enabled: !state.enabled })
-        },
-          state.enabled ? '暂停' : '恢复'))
-      const queue = state?.injectionQueue ?? { items: [], used: 0 }
-      const remaining = queue.items.slice(queue.used)
-      const queuePanel = queueEditor && h('form', { id: queuePanelId, className: 'tavern-director-guide tavern-director-queue',
-        onSubmit(event) {
-          event.preventDefault()
-          const items = queueEditor.text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-          void updateGuide('set-queue', { items, used: queueEditor.used })
-        } },
-      h('p', null, `已用 ${queue.used} 条 · 待用 ${remaining.length} 条`),
-      h('label', { htmlFor: queuePanelId + '-entries' }, '每行一条，按顺序用于后续正文。'),
-      h('textarea', { id: queuePanelId + '-entries', value: queueEditor.text, rows: 4, disabled: changingGuide,
-        onChange: event => setQueueEditor({ ...queueEditor, text: event.currentTarget.value }) }),
-      h('button', { type: 'submit', className: 'tavern-director-guide-button', disabled: changingGuide || waiting }, '保存队列'))
+      }, pendingQueue.length ? `Guide (${pendingQueue.length})` : 'Guide')
+      const guidePanel = state && guideOpen && h(GuideQueuePanel, {
+        id: guidePanelId, queue, disabled: changingGuide || waiting, onSave: saveQueue
+      })
       const firstParagraph = question.split('\n\n', 1)[0]
       const notes = promptTemplates.some(([, prompt]) => prompt === firstParagraph)
         ? question.slice(firstParagraph.length + 2)
         : question
       const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': '导演对话快捷操作' },
         guideButton,
-        h('button', { type: 'button', className: 'tavern-director-shortcut', disabled: !state || reopening,
-          'aria-expanded': Boolean(queueEditor), 'aria-controls': queueEditor ? queuePanelId : undefined,
-          onClick: () => setQueueEditor(editor => editor ? null : { used: queue.used, text: remaining.join('\n') }) }, '注入队列'),
         h('button', {
           type: 'button', className: 'tavern-director-shortcut', disabled: !traceId || reopening,
           title: traceId ? '查看当前或最近一次导演轨迹' : '导演运行后可以查看轨迹',
@@ -422,7 +552,7 @@ window.__ModuleLoader__.load({
         status && h('div', { className: 'tavern-director-feedback', role: 'status' }, status),
         error && h('div', { className: 'tavern-director-feedback', role: 'alert' }, error,
           !state && h('button', { type: 'button', onClick: () => { setError(''); reload(value => value + 1) } }, '重试')),
-        guidePanel, queuePanel, shortcuts,
+        guidePanel, shortcuts,
         h('form', { className: 'tavern-director-composer', onSubmit: event => { event.preventDefault(); void send() } },
           h('textarea', {
             ref: composerInput, value: question, maxLength: questionLimit, disabled: reopening, rows: 1,
@@ -531,10 +661,78 @@ window.__ModuleLoader__.load({
             .tavern-director-action:hover:not(:disabled) { opacity:.88; }
             .tavern-director-model-button:focus-visible, .tavern-director-action:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
             .tavern-director-model-button:disabled, .tavern-director-action:disabled { opacity:.35; cursor:default; }
-            .tavern-director-guide { flex:none; max-height:32vh; overflow:auto; margin:0 8px; padding:8px; border:1px solid var(--dsw-alias-border-2); border-radius:10px; color:var(--dsw-alias-label-primary); font:var(--dsw-font-xxs-12); }
-            .tavern-director-guide p { margin:0 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
-            .tavern-director-queue textarea { box-sizing:border-box; display:block; width:100%; margin:4px 0 6px; resize:vertical;
-              background:transparent; color:inherit; border:1px solid var(--dsh-tavern-accent-hairline); border-radius:6px; font:inherit; padding:6px; }
+            .tavern-director-guide {
+              flex:none; max-height:42vh; overflow:auto; margin:0 8px 6px; padding:10px;
+              border:1px solid var(--dsh-tavern-accent-hairline); border-radius:12px;
+              background:var(--dsh-tavern-accent-cream); color:var(--dsw-alias-label-primary);
+              font:var(--dsw-font-xxs-12);
+            }
+            .tavern-director-queue { display:flex; flex-direction:column; gap:8px; }
+            .tavern-director-queue-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+            .tavern-director-queue-title { display:flex; align-items:baseline; gap:8px; min-width:0; }
+            .tavern-director-queue-title strong { font:650 13px/18px var(--dsh-tavern-font-sans); color:var(--dsh-tavern-accent-ink); }
+            .tavern-director-queue-summary { color:var(--dsh-tavern-accent-muted); font:var(--dsw-font-xxs-12); }
+            .tavern-director-queue-used {
+              padding:6px 8px; border-radius:8px;
+              background:color-mix(in srgb, var(--dsh-tavern-accent-hairline) 35%, transparent);
+              color:var(--dsh-tavern-accent-muted);
+            }
+            .tavern-director-queue-used-list { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:6px; }
+            .tavern-director-queue-used-item { display:flex; flex-direction:column; gap:2px; padding-top:6px; border-top:1px solid var(--dsh-tavern-accent-hairline); }
+            .tavern-director-queue-turn { font:600 11px/14px var(--dsh-tavern-font-sans); color:var(--dsh-tavern-accent-muted); }
+            .tavern-director-queue-empty { margin:2px 0; color:var(--dsh-tavern-accent-muted); }
+            .tavern-director-queue-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+            .tavern-director-queue-item {
+              display:flex; flex-direction:column; gap:6px; padding:8px;
+              border:1px solid var(--dsh-tavern-accent-hairline); border-radius:8px;
+              background:var(--dsw-specific-input-major, var(--dsw-alias-bg-base));
+            }
+            .tavern-director-queue-item[data-next="true"] {
+              border-color:var(--dsh-tavern-accent-border);
+              border-left:3px solid var(--dsh-tavern-accent);
+              background:color-mix(in srgb, var(--dsh-tavern-accent-soft) 55%, var(--dsw-specific-input-major, var(--dsw-alias-bg-base)));
+            }
+            .tavern-director-queue-item-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+            .tavern-director-queue-badge {
+              display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px;
+              background:color-mix(in srgb, var(--dsh-tavern-accent-hairline) 55%, transparent);
+              color:var(--dsh-tavern-accent-muted); font:650 11px/16px var(--dsh-tavern-font-sans);
+            }
+            .tavern-director-queue-badge[data-next="true"] {
+              background:var(--dsh-tavern-accent-soft); color:var(--dsh-tavern-accent);
+            }
+            .tavern-director-queue-actions { display:flex; align-items:center; gap:2px; }
+            .tavern-director-queue-icon {
+              min-width:22px; height:22px; padding:0 4px; border:0; border-radius:6px;
+              background:transparent; color:var(--dsw-alias-label-secondary); font:var(--dsw-font-xxs-12); cursor:pointer;
+            }
+            .tavern-director-queue-icon:hover:not(:disabled) { background:var(--dsw-alias-fill-2); color:var(--dsw-alias-label-primary); }
+            .tavern-director-queue-icon:disabled { opacity:.35; cursor:default; }
+            .tavern-director-queue-text { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; }
+            .tavern-director-queue-edit, .tavern-director-queue-add { display:flex; flex-direction:column; gap:6px; }
+            .tavern-director-queue-edit textarea, .tavern-director-queue-add textarea {
+              box-sizing:border-box; display:block; width:100%; resize:vertical;
+              background:var(--dsw-specific-input-major, var(--dsw-alias-bg-base)); color:inherit;
+              border:1px solid var(--dsh-tavern-accent-hairline); border-radius:8px;
+              font:inherit; line-height:1.5; padding:6px 8px; outline:none;
+            }
+            .tavern-director-queue-edit textarea:focus, .tavern-director-queue-add textarea:focus {
+              border-color:var(--dsh-tavern-accent);
+            }
+            .tavern-director-queue-edit-actions, .tavern-director-queue-add-bar {
+              display:flex; align-items:center; justify-content:space-between; gap:8px;
+            }
+            .tavern-director-queue-edit-actions { justify-content:flex-end; }
+            .tavern-director-queue-hint { color:var(--dsh-tavern-accent-muted); font:var(--dsw-font-xxs-12); }
+            .tavern-director-queue-primary {
+              padding:4px 10px; border:1px solid var(--dsh-tavern-accent-border); border-radius:8px;
+              background:var(--dsh-tavern-accent-soft); color:var(--dsh-tavern-accent);
+              font:650 12px/16px var(--dsh-tavern-font-sans); cursor:pointer; white-space:nowrap;
+            }
+            .tavern-director-queue-primary:hover:not(:disabled) {
+              background:var(--dsh-tavern-accent); color:var(--dsh-tavern-accent-cream);
+            }
+            .tavern-director-queue-primary:disabled { opacity:.4; cursor:default; }
             .tavern-director-shortcuts { display:flex; flex:none; flex-wrap:wrap; gap:6px; margin:0 8px; }
             .tavern-director-shortcut {
               min-height:32px;
@@ -547,7 +745,7 @@ window.__ModuleLoader__.load({
               white-space:nowrap;
               cursor:pointer;
             }
-            .tavern-director-shortcut:hover:not(:disabled) {
+            .tavern-director-shortcut:hover:not(:disabled), .tavern-director-shortcut[data-active="true"] {
               border-color:var(--dsh-tavern-accent-border);
               background:var(--dsh-tavern-accent-soft);
               color:var(--dsh-tavern-accent);
@@ -555,6 +753,7 @@ window.__ModuleLoader__.load({
             .tavern-director-shortcut:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
             .tavern-director-guide-button { padding:4px 7px; border:0; border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary); font:var(--dsw-font-xxs-12); cursor:pointer; }
             .tavern-director-guide-button:hover:not(:disabled) { background:var(--dsw-alias-fill-2); color:var(--dsw-alias-label-primary); }
+            .tavern-director-guide-button[data-danger="true"]:hover:not(:disabled) { color:var(--dsh-tavern-accent-error); }
             .tavern-director-shortcut:disabled, .tavern-director-guide-button:disabled { opacity:.45; cursor:default; }
           `
           document.head.append(style)

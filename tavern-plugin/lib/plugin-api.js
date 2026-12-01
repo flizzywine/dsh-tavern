@@ -2463,11 +2463,17 @@ export function createTavernPluginApi(deps) {
     return (await collectSections(sections, context, '提示词段落', disabled)).map(({ name, text }) => ({ name, text }))
   }
 
-  async function guideSections(gameId, { beforeBody, waitForGuide = beforeBody, signal } = {}) {
+  async function guideSections(gameId, { beforeBody, waitForGuide = beforeBody, signal, turn, storyTurn } = {}) {
     if (!guideSources.size || !gameId) return []
     const { game, disabled } = await choicesFor(gameId)
     if (!game) return []
-    const guides = await collectSections(guideSources, { gameId, ...(beforeBody ? { beforeBody: true, waitForGuide } : {}) }, 'Guide 来源', disabled, signal)
+    const context = {
+      gameId,
+      ...(beforeBody ? { beforeBody: true, waitForGuide } : {}),
+      ...(Number.isSafeInteger(turn) ? { turn } : {}),
+      ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {})
+    }
+    const guides = await collectSections(guideSources, context, 'Guide 来源', disabled, signal)
     return guides.filter(guide => !/<%|%>|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i.test(guide.text))
       .map(guide => ({ ...guide, text: guide.text.slice(0, 2000) }))
   }

@@ -188,14 +188,14 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
       if (nextGuide === undefined) return [{ type: 'text', text: reply }]
       const text = nextGuide
       nextGuide = undefined
-      return [{ type: 'tool-call', id: 'guide-' + count, name: 'set_guide', arguments: JSON.stringify({ text }) }]
+      return [{ type: 'tool-call', id: 'guide-' + count, name: 'set_guide', arguments: JSON.stringify({ queue: [text] }) }]
     }
   })
   t.after(() => native.dispose())
   const handlers = new Map()
   const members = new Map()
   const bindings = new Map()
-  let state = { enabled: true, turns: [], model: { provider: 'scene-fixture', model: 'fixture-text' } }
+  let state = { turns: [], model: { provider: 'scene-fixture', model: 'fixture-text' } }
   let guide, changeTimeline, turn = 1
   let scene = '旅人读到密信。'
   const gameId = 'scene-parent'
@@ -211,7 +211,6 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
       },
       handle(key, handler) { handlers.set(key, handler) },
       guideSource({ text }) { guide = text },
-      turnSection() {},
       onTurnSettled() { assert.fail('正文结算后导演应保持静默') },
       onTimelineChanged(listener) { changeTimeline = listener },
       async readGameData() { return structuredClone(state) },
@@ -263,7 +262,7 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   assert.equal(following.traceSessionId, first.traceSessionId)
   assert.equal(following.turns.at(-1).reply, reply)
   assert.equal(following.turns.at(-1).applied, false)
-  assert.equal(following.guideText, firstGuide)
+  assert.deepEqual(following.guideQueue.pending, [firstGuide])
   assert.match(JSON.stringify(native.requests.at(-1).messages), /让密信牵出失踪案/)
   assert.doesNotMatch(following.lastRequest.prompt, /旅人读到密信|让密信牵出失踪案/)
   await native.restart()
@@ -284,12 +283,12 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   assert.equal(state.turns.at(-1).applied, true)
   assert.match(JSON.stringify(reviewMessages), /旅人读到密信/)
   assert.doesNotMatch(state.lastRequest.prompt, /旅人读到密信/)
-  assert.match(await guide({ gameId }), /先追查信件来历/)
+  assert.match(await guide({ gameId, turn: 3, storyTurn: 3 }), /先追查信件来历/)
 
   scene = '改写后旅人先去客栈了。'
   await changeTimeline({ gameId, kind: 'edit', turn: 1, textVersion: 'edited-1' })
   assert.equal(state.turns.length, 3)
-  assert.equal(await guide({ gameId }), '')
+  assert.match(await guide({ gameId, turn: 3, storyTurn: 3 }), /先追查信件来历/)
   const edited = await ask('edited', '这一版的情节如何推进？')
   assert.notEqual(edited.traceSessionId, reviewTrace)
   const editedMessages = JSON.stringify(native.requests.at(-1).messages)
