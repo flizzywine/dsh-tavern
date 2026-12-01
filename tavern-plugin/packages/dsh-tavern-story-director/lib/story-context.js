@@ -37,7 +37,8 @@ export function formatDirectorContext({ turn, stories, queue, changedPast }) {
     changedPast && '正文经历了回退或改写，请以当前版本为准。',
     stories.length && section('最近正文', stories.map(row => excerptOf(row, limit)).join('\n\n')),
     section('Guide队列', queue?.length
-      ? queue.map((item, index) => `${index + 1}. ${escape(item)}`).join('\n')
+      ? `当前待用 ${queue.length} 条（按顺序注入后续轮次；追加后续轮次请用 mode: "append"）：\n` +
+        queue.map((item, index) => `${index + 1}. [预计第 ${turn + index + 1} 轮] ${escape(item)}`).join('\n')
       : '目前没有待用的 Guide。')
   ].filter(Boolean).join('\n\n'))
 }

@@ -7,7 +7,7 @@ const version = turn => 'version-' + turn
 const direction = '让调查触及同伴之间的信任。'
 const GUIDE_PREFIX = '【侧边导演方向参考（仅作本轮大致走向参考；具体场景衔接、节奏、台词、角色反应与细节请结合当前剧情和人物性格自由发挥，不必机械照搬）】\n'
 const selection = { provider: 'configured', model: 'director-model' }
-const writeQueue = (request, queue = [direction]) => request.tools[0].execute({ queue })
+const writeQueue = (request, queue = [direction], mode = 'replace') => request.tools[0].execute({ mode, queue })
 
 function fixture({ model = selection, history, storySettings } = {}) {
   const records = new Map(), handlers = new Map(), requests = [], openings = new Map()
@@ -97,7 +97,7 @@ test('长线、短期和阻尼可以自然讨论，只有调用 set_guide 才写
   const combined = '让调查触及同伴之间的信任。\n保持同伴的自主反应，关系随证据逐步松动。'
   f.model(async request => {
     assert.doesNotMatch(request.prompt, /先脑暴一下几个长期走向|旅人揭开信封/)
-    assert.deepEqual(await writeQueue(request, [combined]), { ok: true })
+    assert.deepEqual(await writeQueue(request, [combined]), { ok: true, pendingCount: 1, queue: [combined] })
     assert.equal(request.acceptWithoutText(), true)
     return ''
   })
@@ -112,12 +112,24 @@ test('长线、短期和阻尼可以自然讨论，只有调用 set_guide 才写
   assert.equal(f.requests.length, 2)
 })
 
-test('set_guide 可以更新、替换和清空 Guide 队列，且进入正文 user_guide 通道', async () => {
+test('set_guide 支持 append 追加与 replace 替换/清空，不覆盖已有待用 Guide，且进入正文 user_guide 通道', async () => {
   const f = fixture()
-  f.model(async request => { await writeQueue(request, [direction, '让同伴交换信件线索。']); return '选这个方向。' })
-  await f.ask('apply', '开始引导调查。')
+  f.model(async request => { await writeQueue(request, [direction], 'append'); return '先排下一轮。' })
+  await f.ask('apply-1', '先安排下一轮调查。')
+  f.model(async request => {
+    assert.match(request.prompt, /<Guide队列>[\s\S]*1\. \[预计第 2 轮\] 让调查触及同伴之间的信任。[\s\S]*<\/Guide队列>/)
+    assert.equal((await request.tools[0].execute({ queue: ['漏了 mode'] })).ok, false)
+    assert.equal((await request.tools[0].execute({ mode: 'append', queue: [] })).ok, false)
+    assert.deepEqual(await writeQueue(request, ['让同伴交换信件线索。'], 'append'), {
+      ok: true, pendingCount: 2, queue: [direction, '让同伴交换信件线索。']
+    })
+    return ''
+  })
+  const appended = await f.ask('append-2', '再把下下轮追加到队尾。')
+  assert.equal(appended.turns.at(-1).reply, '已追加到 Guide 队列（当前待用 2 条）。')
+  assert.deepEqual(appended.guideQueue.pending, [direction, '让同伴交换信件线索。'])
   f.model(request => {
-    assert.match(request.prompt, /<Guide队列>\n1\. 让调查触及同伴之间的信任。\n2\. 让同伴交换信件线索。\n<\/Guide队列>/)
+    assert.match(request.prompt, /1\. \[预计第 2 轮\] 让调查触及同伴之间的信任。\n2\. \[预计第 3 轮\] 让同伴交换信件线索。/)
     assert.equal(request.acceptWithoutText(), false)
     return '可以继续聊。'
   })
@@ -133,7 +145,7 @@ test('set_guide 可以更新、替换和清空 Guide 队列，且进入正文 us
     guideRequest: { beforeBody: true, turn: 2, storyTurn: 2 } })
   assert.match(body.text, /<user_guide>[\s\S]*【侧边导演方向参考[\s\S]*让调查触及同伴之间的信任。[\s\S]*<\/user_guide>/)
 
-  f.model(async request => { await writeQueue(request, []); return '' })
+  f.model(async request => { await writeQueue(request, [], 'replace'); return '' })
   assert.equal((await f.ask('clear', '清空 Guide。')).turns.at(-1).reply, '已清空待用 Guide。')
   assert.equal(await f.guideAt(2), '')
 })
@@ -363,8 +375,10 @@ test('导演可在玩家要求时设置队列，清空剩余项保留已用条�
   const f = fixture({ history: ({ from, to }) => story.filter(row => row.turn >= from && row.turn <= to) })
   const toolDone = Promise.withResolvers(), finishReply = Promise.withResolvers()
   f.model(async request => {
-    assert.equal((await request.tools[0].execute({ queue: ['<% 无效模板 %>'] })).ok, false)
-    assert.deepEqual(await request.tools[0].execute({ queue: ['打开信封', '记录地址'] }), { ok: true })
+    assert.equal((await request.tools[0].execute({ mode: 'replace', queue: ['<% 无效模板 %>'] })).ok, false)
+    assert.deepEqual(await request.tools[0].execute({ mode: 'replace', queue: ['打开信封', '记录地址'] }), {
+      ok: true, pendingCount: 2, queue: ['打开信封', '记录地址']
+    })
     toolDone.resolve()
     return finishReply.promise
   })
