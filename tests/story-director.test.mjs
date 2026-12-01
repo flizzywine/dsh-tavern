@@ -25,6 +25,10 @@ function fixture({ model = selection, history, storySettings, characterDesign = 
     onTurnSettled() { assert.fail('正文结算后导演应保持静默') },
     onTimelineChanged(listener) { timelineChanged = listener },
     ...(characterDesign ? {
+      async getCharacterDesigns() {
+        characterCalls.push(['list'])
+        return { revision: 1, updatedAt: 100, characters: [{ name: '沈砚舟', aliases: ['青灯客'], identity: '渡口守灯人', narrativeRole: '引路人', updatedAt: 100, sections: [] }] }
+      },
       async readCharacterDesign(args) {
         characterCalls.push(['read', args])
         return { ok: true, worldbook: [{ ref: 'entry:1', title: '城镇', keys: ['城镇'], generated: false }], characters: [] }
@@ -513,7 +517,20 @@ test('侧边导演集成人物设计工具：支持查询、保存、删除，�
   const created = await f.ask('design-1', '请设计守灯人沈砚舟。')
   assert.equal(created.turns.at(-1).reply, '已保存人物档案并写入本局世界书：沈砚舟。')
   assert.deepEqual(created.turns.at(-1).savedCharacters, ['沈砚舟'])
-  assert.deepEqual(f.characterCalls.map(([kind]) => kind), ['read', 'read', 'save'])
+  assert.equal(created.characterCount, 1)
+  assert.deepEqual(f.characterCalls.filter(([kind]) => kind !== 'list').map(([kind]) => kind), ['read', 'read', 'save'])
+
+  const listed = await f.call('characters')
+  assert.equal(listed.characters[0].name, '沈砚舟')
+  const edited = await f.call('save-character', { ...profile, appearance: '改换银羽徽章' })
+  assert.equal(edited.saved.name, '沈砚舟')
+  assert.equal(edited.archive.characters.length, 1)
+  const deletedByPanel = await f.call('remove-character', { name: '沈砚舟' })
+  assert.equal(deletedByPanel.removed.name, '沈砚舟')
+  f.generating(true)
+  await assert.rejects(f.call('save-character', profile), /生成完成后/)
+  await assert.rejects(f.call('remove-character', { name: '沈砚舟' }), /生成完成后/)
+  f.generating(false)
 
   f.model(async request => {
     const removed = await toolOf(request, 'remove_character_design').execute({ name: '沈砚舟' })

@@ -14,6 +14,14 @@ window.__ModuleLoader__.load({
     const questionLimit = 4000
     const guideLimit = 1600
     const queueLimit = 24
+    const characterFieldLimit = 4000
+    const characterFields = [
+      ['identity', '身份'],
+      ['personality', '性格'],
+      ['appearance', '外貌'],
+      ['speechStyle', '说话方式'],
+      ['narrativeRole', '剧情作用']
+    ]
     const promptTemplates = [
       ['讨论后续剧情', '结合当前局势和已有目标，和我讨论接下来几轮的剧情。给我几个可选走向，说说各自的切入点、可能的冲突，以及可以回收的伏笔。'],
       ['调控剧情节奏', '和我商量接下来几轮怎么调整节奏。看看哪些发展该加快，哪些该放慢，以及需要留多少铺垫、阻力和角色反应空间。'],
@@ -282,6 +290,136 @@ window.__ModuleLoader__.load({
             }, '加入队尾'))))
     }
 
+    function characterDraftOf(character) {
+      const byKey = Object.fromEntries((character.sections ?? []).map(section => [section.key, section.text]))
+      return {
+        name: character.name,
+        aliases: (character.aliases ?? []).join('、'),
+        identity: byKey.identity ?? character.identity ?? '',
+        personality: byKey.personality ?? '',
+        appearance: byKey.appearance ?? '',
+        speechStyle: byKey.speechStyle ?? '',
+        narrativeRole: byKey.narrativeRole ?? character.narrativeRole ?? ''
+      }
+    }
+
+    function CharacterArchivePanel({ id, archive, loading, disabled, error, notice, onRefresh, onSave, onRemove }) {
+      const characters = archive?.characters ?? []
+      const [editing, setEditing] = React.useState(null)
+      const [confirming, setConfirming] = React.useState('')
+
+      React.useEffect(() => {
+        setEditing(current => current && characters.some(item => item.name === current.name) ? current : null)
+        setConfirming(current => current && characters.some(item => item.name === current) ? current : '')
+      }, [characters])
+
+      async function saveEdit(event) {
+        event?.preventDefault()
+        if (!editing || disabled) return
+        if (characterFields.some(([key]) => !editing[key].trim())) return
+        const aliases = editing.aliases.split(/[、,，\n]+/).map(item => item.trim()).filter(Boolean)
+        const ok = await onSave({
+          name: editing.name,
+          aliases,
+          identity: editing.identity.trim(),
+          personality: editing.personality.trim(),
+          appearance: editing.appearance.trim(),
+          speechStyle: editing.speechStyle.trim(),
+          narrativeRole: editing.narrativeRole.trim()
+        })
+        if (ok) setEditing(null)
+      }
+
+      async function removeEntry(targetName) {
+        if (disabled) return
+        if (await onRemove(targetName)) {
+          setConfirming('')
+          setEditing(current => current?.name === targetName ? null : current)
+        }
+      }
+
+      const editReady = Boolean(editing && characterFields.every(([key]) => editing[key].trim()))
+
+      return h('div', { id, className: 'tavern-director-guide tavern-director-queue tavern-director-characters', role: 'region', 'aria-label': '人物档案' },
+        h('div', { className: 'tavern-director-queue-head' },
+          h('div', { className: 'tavern-director-queue-title' },
+            h('strong', null, '人物档案'),
+            h('span', { className: 'tavern-director-queue-summary' }, archive ? `${characters.length} 份` : '读取中…')),
+          h('button', {
+            type: 'button', className: 'tavern-director-guide-button', disabled: disabled || loading,
+            onClick: onRefresh
+          }, '刷新')),
+        error && h('p', { className: 'tavern-director-character-alert', role: 'alert' }, error),
+        notice && h('p', { className: 'tavern-director-queue-hint', role: 'status' }, notice),
+        !archive && loading
+          ? h('p', { className: 'tavern-director-queue-empty' }, '正在读取人物档案…')
+          : characters.length === 0
+            ? h('p', { className: 'tavern-director-queue-empty' }, '本局还没有人物档案。点击下方「人物设计」让导演生成。')
+            : h('div', { className: 'tavern-director-character-list' },
+              characters.map(character => {
+                const isEditing = editing?.name === character.name
+                const isConfirming = confirming === character.name
+                return h('details', {
+                  key: character.name,
+                  className: 'tavern-director-queue-item tavern-director-character-item',
+                  open: isEditing || isConfirming ? true : undefined
+                },
+                  h('summary', { className: 'tavern-director-character-summary' },
+                    h('span', { className: 'tavern-director-character-heading' },
+                      h('strong', null, character.name),
+                      character.identity && h('span', { className: 'tavern-director-character-sub' }, character.identity))),
+                  h('div', { className: 'tavern-director-character-body' },
+                    isEditing
+                      ? h('form', { className: 'tavern-director-queue-edit', onSubmit: saveEdit },
+                        h('label', { className: 'tavern-director-character-field' },
+                          h('span', null, '别名（选填，用顿号或逗号分隔）'),
+                          h('input', {
+                            type: 'text', value: editing.aliases, disabled,
+                            'aria-label': `${character.name}的别名`,
+                            placeholder: '例如：青灯客、老沈',
+                            onChange: event => setEditing({ ...editing, aliases: event.currentTarget.value }),
+                            onKeyDown: event => { if (event.key === 'Escape') { event.preventDefault(); setEditing(null) } }
+                          })),
+                        characterFields.map(([key, label]) => h('label', { key, className: 'tavern-director-character-field' },
+                          h('span', null, label),
+                          h('textarea', {
+                            value: editing[key], rows: 2, maxLength: characterFieldLimit, disabled,
+                            'aria-label': `${character.name}的${label}`,
+                            onChange: event => setEditing({ ...editing, [key]: event.currentTarget.value }),
+                            onKeyDown: event => {
+                              if (event.key === 'Escape') { event.preventDefault(); setEditing(null) }
+                              else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                                event.preventDefault()
+                                void saveEdit()
+                              }
+                            }
+                          }))),
+                        h('div', { className: 'tavern-director-queue-edit-actions' },
+                          h('button', { type: 'submit', className: 'tavern-director-queue-primary', disabled: disabled || !editReady }, '保存修改'),
+                          h('button', { type: 'button', className: 'tavern-director-guide-button', disabled, onClick: () => setEditing(null) }, '取消')))
+                      : h(React.Fragment, null,
+                        (character.aliases?.length > 0 || character.sections?.length > 0) && h('dl', { className: 'tavern-director-character-dl' },
+                          character.aliases?.length > 0 && h('div', null, h('dt', null, '别名'), h('dd', null, character.aliases.join('、'))),
+                          (character.sections ?? []).map(section => h('div', { key: section.key },
+                            h('dt', null, section.label), h('dd', null, section.text)))),
+                        isConfirming
+                          ? h('div', { className: 'tavern-director-character-confirm', role: 'group', 'aria-label': '确认删除人物档案' },
+                            h('p', { className: 'tavern-director-queue-hint' }, '删除档案会移除本局自动生成且未被手动修改的世界书条目。'),
+                            h('div', { className: 'tavern-director-queue-edit-actions' },
+                              h('button', { type: 'button', className: 'tavern-director-guide-button', disabled, onClick: () => setConfirming('') }, '取消'),
+                              h('button', { type: 'button', className: 'tavern-director-guide-button', 'data-danger': 'true', disabled, onClick: () => void removeEntry(character.name) }, '确认删除')))
+                          : h('div', { className: 'tavern-director-queue-edit-actions' },
+                            h('button', {
+                              type: 'button', className: 'tavern-director-guide-button', disabled,
+                              onClick: () => { setConfirming(''); setEditing(characterDraftOf(character)) }
+                            }, '编辑'),
+                            h('button', {
+                              type: 'button', className: 'tavern-director-guide-button', 'data-danger': 'true', disabled,
+                              onClick: () => { setEditing(null); setConfirming(character.name) }
+                            }, '删除')))))
+              })))
+    }
+
     function NativeConversation({ gameId, traceId, native, fallback }) {
       const { sessions, SessionProvider, renderSlot } = native
       const [reference, setReference] = React.useState(null)
@@ -335,6 +473,12 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [loadAttempt, reload] = React.useState(0)
       const [guideOpen, setGuideOpen] = React.useState(false)
+      const [charactersOpen, setCharactersOpen] = React.useState(false)
+      const [charactersArchive, setCharactersArchive] = React.useState(null)
+      const [charactersLoading, setCharactersLoading] = React.useState(false)
+      const [charactersWorking, setCharactersWorking] = React.useState(false)
+      const [charactersError, setCharactersError] = React.useState('')
+      const [charactersNotice, setCharactersNotice] = React.useState('')
       const [models, setModels] = React.useState(null)
       const [modelLoadFailed, setModelLoadFailed] = React.useState(false)
       const [modelLoadAttempt, reloadModels] = React.useState(0)
@@ -343,7 +487,9 @@ window.__ModuleLoader__.load({
       const transcript = React.useRef(null)
       const composerInput = React.useRef(null)
       const pinned = React.useRef(true)
+      const characterRequest = React.useRef(0)
       const guidePanelId = React.useId()
+      const charactersPanelId = React.useId()
 
       React.useEffect(() => {
         if (visible === false) return
@@ -390,6 +536,29 @@ window.__ModuleLoader__.load({
         }, () => {})
         return () => { disposed = true }
       }, [ui, gameId, visible, guideOpen])
+
+      const refreshCharacters = React.useCallback(async () => {
+        const ordinal = ++characterRequest.current
+        setCharactersLoading(true)
+        setCharactersError('')
+        try {
+          const result = await ui.callHost(plugin + '/characters', { gameId })
+          if (ordinal === characterRequest.current) {
+            setCharactersArchive(result ?? { revision: 0, updatedAt: 0, characters: [] })
+            setState(current => current ? { ...current, characterCount: result?.characters?.length ?? 0 } : current)
+          }
+        } catch (failure) {
+          if (ordinal === characterRequest.current) setCharactersError(failure.message || String(failure))
+        } finally {
+          if (ordinal === characterRequest.current) setCharactersLoading(false)
+        }
+      }, [ui, gameId])
+
+      React.useEffect(() => {
+        if (!charactersOpen || visible === false) return
+        void refreshCharacters()
+        return () => { ++characterRequest.current }
+      }, [charactersOpen, visible, refreshCharacters])
 
       React.useEffect(() => {
         if (visible === false) return
@@ -442,6 +611,7 @@ window.__ModuleLoader__.load({
           const doneTurn = next?.turns?.find(turn => turn.id === request.requestId)
           if (doneTurn?.savedCharacters?.length || doneTurn?.removedCharacters?.length) {
             ui.notifyResourceChanges?.(['cards', 'worldbooks'])
+            if (charactersOpen) void refreshCharacters()
           }
           setActivity(current => current?.requestId === request.requestId ? null : current)
           retry.current = null
@@ -468,6 +638,7 @@ window.__ModuleLoader__.load({
           setActivity(null)
           setQuestion('')
           setGuideOpen(false)
+          setCharactersOpen(false)
           retry.current = null
         } catch (failure) {
           if (sending) setQuestion(draft => draft || sending.question)
@@ -493,6 +664,46 @@ window.__ModuleLoader__.load({
           return false
         } finally {
           setSwitching(false)
+        }
+      }
+
+      async function saveCharacter(entry) {
+        setCharactersError('')
+        setCharactersNotice('')
+        setCharactersWorking(true)
+        try {
+          const result = await ui.callHost(plugin + '/save-character', { gameId, ...entry })
+          const nextArchive = result?.archive ?? { revision: 0, updatedAt: 0, characters: [] }
+          setCharactersArchive(nextArchive)
+          setState(current => current ? { ...current, characterCount: nextArchive.characters.length } : current)
+          setCharactersNotice(`已保存「${result?.saved?.name || entry.name}」并同步本局世界书。`)
+          ui.notifyResourceChanges?.(['cards', 'worldbooks'])
+          return true
+        } catch (failure) {
+          setCharactersError(failure.message || String(failure))
+          return false
+        } finally {
+          setCharactersWorking(false)
+        }
+      }
+
+      async function removeCharacter(targetName) {
+        setCharactersError('')
+        setCharactersNotice('')
+        setCharactersWorking(true)
+        try {
+          const result = await ui.callHost(plugin + '/remove-character', { gameId, name: targetName })
+          const nextArchive = result?.archive ?? { revision: 0, updatedAt: 0, characters: [] }
+          setCharactersArchive(nextArchive)
+          setState(current => current ? { ...current, characterCount: nextArchive.characters.length } : current)
+          setCharactersNotice(result?.removed?.worldbookEdited ? '档案已删除。手动编辑过的世界书条目已保留。' : '档案已删除。')
+          ui.notifyResourceChanges?.(['cards', 'worldbooks'])
+          return true
+        } catch (failure) {
+          setCharactersError(failure.message || String(failure))
+          return false
+        } finally {
+          setCharactersWorking(false)
         }
       }
 
@@ -545,10 +756,43 @@ window.__ModuleLoader__.load({
         'aria-expanded': guideOpen,
         'aria-controls': guideOpen ? guidePanelId : undefined,
         disabled: !state || reopening,
-        onClick: () => setGuideOpen(open => !open)
+        onClick: () => {
+          setGuideOpen(open => {
+            if (!open) setCharactersOpen(false)
+            return !open
+          })
+        }
       }, pendingQueue.length ? `Guide (${pendingQueue.length})` : 'Guide')
       const guidePanel = state && guideOpen && h(GuideQueuePanel, {
         id: guidePanelId, queue, disabled: changingGuide || waiting, onSave: saveQueue
+      })
+      const characterCount = charactersArchive ? charactersArchive.characters.length : (state?.characterCount ?? 0)
+      const charactersButton = h('button', {
+        type: 'button', className: 'tavern-director-shortcut',
+        'data-active': charactersOpen ? 'true' : undefined,
+        'aria-expanded': charactersOpen,
+        'aria-controls': charactersOpen ? charactersPanelId : undefined,
+        disabled: !state || reopening,
+        onClick: () => {
+          setCharactersOpen(open => {
+            if (!open) {
+              setGuideOpen(false)
+              setCharactersNotice('')
+            }
+            return !open
+          })
+        }
+      }, characterCount ? `人物档案 (${characterCount})` : '人物档案')
+      const charactersPanel = state && charactersOpen && h(CharacterArchivePanel, {
+        id: charactersPanelId,
+        archive: charactersArchive,
+        loading: charactersLoading,
+        disabled: changingGuide || waiting || charactersWorking,
+        error: charactersError,
+        notice: charactersNotice,
+        onRefresh: () => { setCharactersNotice(''); void refreshCharacters() },
+        onSave: saveCharacter,
+        onRemove: removeCharacter
       })
       const firstParagraph = question.split('\n\n', 1)[0]
       const notes = promptTemplates.some(([, prompt]) => prompt === firstParagraph)
@@ -556,6 +800,7 @@ window.__ModuleLoader__.load({
         : question
       const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': '导演对话快捷操作' },
         guideButton,
+        charactersButton,
         h('button', {
           type: 'button', className: 'tavern-director-shortcut', disabled: !traceId || reopening,
           title: traceId ? '查看当前或最近一次导演轨迹' : '导演运行后可以查看轨迹',
@@ -604,7 +849,7 @@ window.__ModuleLoader__.load({
         status && h('div', { className: 'tavern-director-feedback', role: 'status' }, status),
         error && h('div', { className: 'tavern-director-feedback', role: 'alert' }, error,
           !state && h('button', { type: 'button', onClick: () => { setError(''); reload(value => value + 1) } }, '重试')),
-        guidePanel, shortcuts,
+        guidePanel, charactersPanel, shortcuts,
         h('form', { className: 'tavern-director-composer', onSubmit: event => { event.preventDefault(); void send() } },
           h('textarea', {
             ref: composerInput, value: question, maxLength: questionLimit, disabled: reopening, rows: 1,
@@ -811,6 +1056,42 @@ window.__ModuleLoader__.load({
             .tavern-director-guide-button:hover:not(:disabled) { background:var(--dsw-alias-fill-2); color:var(--dsw-alias-label-primary); }
             .tavern-director-guide-button[data-danger="true"]:hover:not(:disabled) { color:var(--dsh-tavern-accent-error); }
             .tavern-director-shortcut:disabled, .tavern-director-guide-button:disabled { opacity:.45; cursor:default; }
+            .tavern-director-character-alert { margin:0; color:var(--dsh-tavern-accent-error); font:var(--dsw-font-xxs-12); }
+            .tavern-director-character-list { display:flex; flex-direction:column; gap:6px; }
+            .tavern-director-character-item { gap:0; padding:0; overflow:hidden; }
+            .tavern-director-character-summary {
+              display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px;
+              list-style:none;
+            }
+            .tavern-director-character-summary::-webkit-details-marker { display:none; }
+            .tavern-director-character-summary::after {
+              content:""; flex:none; width:6px; height:6px; margin-right:2px;
+              border:solid var(--dsh-tavern-accent-muted); border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+            }
+            .tavern-director-character-item[open] > .tavern-director-character-summary {
+              border-bottom:1px solid var(--dsh-tavern-accent-hairline);
+            }
+            .tavern-director-character-item[open] > .tavern-director-character-summary::after { transform:rotate(225deg); }
+            .tavern-director-character-heading { display:flex; flex-direction:column; gap:2px; min-width:0; }
+            .tavern-director-character-heading strong { font:650 13px/18px var(--dsh-tavern-font-sans); color:var(--dsh-tavern-accent-ink); }
+            .tavern-director-character-sub {
+              color:var(--dsh-tavern-accent-muted); font:var(--dsw-font-xxs-12);
+              overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+            }
+            .tavern-director-character-body { display:flex; flex-direction:column; gap:8px; padding:8px 10px; }
+            .tavern-director-character-dl { display:flex; flex-direction:column; gap:6px; margin:0; }
+            .tavern-director-character-dl dt { font:650 11px/15px var(--dsh-tavern-font-sans); color:var(--dsh-tavern-accent-muted); margin-bottom:1px; }
+            .tavern-director-character-dl dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; }
+            .tavern-director-character-field { display:flex; flex-direction:column; gap:3px; }
+            .tavern-director-character-field > span { font:650 11px/15px var(--dsh-tavern-font-sans); color:var(--dsh-tavern-accent-muted); }
+            .tavern-director-character-field > input {
+              box-sizing:border-box; width:100%; padding:5px 8px;
+              border:1px solid var(--dsh-tavern-accent-hairline); border-radius:8px;
+              background:var(--dsw-specific-input-major, var(--dsw-alias-bg-base)); color:inherit; font:inherit; outline:none;
+            }
+            .tavern-director-character-field > input:focus { border-color:var(--dsh-tavern-accent); }
+            .tavern-director-character-confirm { display:flex; flex-direction:column; gap:6px; }
+            .tavern-director-character-confirm > p { margin:0; }
           `
           document.head.append(style)
           return () => style.remove()

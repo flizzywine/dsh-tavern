@@ -87,12 +87,22 @@ export function apply(ctx) {
     run?.controller.abort()
   }
 
+  async function readCharacterArchive(gameId) {
+    if (typeof tavern.getCharacterDesigns !== 'function') return { revision: 0, updatedAt: 0, characters: [] }
+    const archive = await tavern.getCharacterDesigns({ gameId }).catch(() => null)
+    return archive && Array.isArray(archive.characters) ? archive : { revision: 0, updatedAt: 0, characters: [] }
+  }
+
   async function present(gameId, state, phase = '', anchor) {
     const latest = anchor ?? await tavern.getTurnState({ gameId })
-    const resolved = await inspectQueue(tavern, gameId, state.queue, latest)
+    const [resolved, archive] = await Promise.all([
+      inspectQueue(tavern, gameId, state.queue, latest),
+      typeof tavern.getCharacterDesigns === 'function' ? readCharacterArchive(gameId) : null
+    ])
     return {
       ...state,
       phase,
+      ...(archive ? { characterCount: archive.characters.length } : {}),
       guideQueue: {
         used: resolved.used,
         pending: resolved.pending,
@@ -539,6 +549,43 @@ export function apply(ctx) {
   tavern.handle(name + '/models', async ({ gameId }) => {
     const { catalog } = await tavern.taskModels({ gameId })
     return { catalog }
+  })
+
+  tavern.handle(name + '/characters', async ({ gameId }) => {
+    return readCharacterArchive(requireGameId(gameId))
+  })
+
+  tavern.handle(name + '/save-character', async ({ gameId, name: characterName, aliases, identity, personality, appearance, speechStyle, narrativeRole } = {}) => {
+    gameId = requireGameId(gameId)
+    if (runs.has(gameId)) throw new Error('导演正在处理上一条操作')
+    if (typeof tavern.saveCharacterDesign !== 'function') throw new Error('当前版本不支持修改人物档案')
+    const latest = await tavern.getTurnState({ gameId })
+    if (latest.generating) throw new Error('请等当前正文生成完成后再修改人物档案')
+    const saved = await tavern.saveCharacterDesign({
+      gameId,
+      name: clean(characterName),
+      ...(aliases !== undefined ? { aliases } : {}),
+      identity,
+      personality,
+      appearance,
+      speechStyle,
+      narrativeRole
+    })
+    const [archive, state] = await Promise.all([readCharacterArchive(gameId), read(gameId)])
+    await publish(gameId, state, '', latest)
+    return { saved, archive }
+  })
+
+  tavern.handle(name + '/remove-character', async ({ gameId, name: characterName } = {}) => {
+    gameId = requireGameId(gameId)
+    if (runs.has(gameId)) throw new Error('导演正在处理上一条操作')
+    if (typeof tavern.removeCharacterDesign !== 'function') throw new Error('当前版本不支持删除人物档案')
+    const latest = await tavern.getTurnState({ gameId })
+    if (latest.generating) throw new Error('请等当前正文生成完成后再删除人物档案')
+    const removed = await tavern.removeCharacterDesign({ gameId, name: clean(characterName) })
+    const [archive, state] = await Promise.all([readCharacterArchive(gameId), read(gameId)])
+    await publish(gameId, state, '', latest)
+    return { removed, archive }
   })
 
   tavern.handle(name + '/set-queue', ({ gameId, items, used }) => {
