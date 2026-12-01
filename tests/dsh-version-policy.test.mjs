@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { adaptedDshVersion, minDshVersion, assertCompatibleDshVersion, desktopReleasesUrl, dshaReleasesUrl, assertCompatibleNodeVersion, hostNodeVersion, hostLinePackages } from '../bin/dsh-compatibility.mjs'
+import { adaptedDshVersion, minDshVersion, assertCompatibleDshVersion, desktopReleasesUrl, dshaReleasesUrl, assertCompatibleNodeVersion, hostNodeVersion, hostLinePackages, minimumNodeVersion } from '../bin/dsh-compatibility.mjs'
 import { classifyDshVersion, compareDshVersions } from '../tavern-plugin/lib/domain/host-compatibility.js'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -106,12 +106,17 @@ test('Node 门禁覆盖 0.2.2 预发布与 24.9 边界，保留旧 DSH / 独立 
       assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, 'desktop', node))
     }
   }
-  for (const dsh of ['0.2.3-alpha.3', '0.2.3']) {
-    for (const node of ['24.9.0', '24.21.0']) {
-      assert.throws(() => assertCompatibleDshVersion(dsh, 'desktop', node), /需要 Node.js 24\.22\.3[^]*当前宿主 Node.js/)
+  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3']) {
+    assert.equal(minimumNodeVersion(dsh), '24.22.3')
+    for (const node of ['24.9.0', '24.21.0', '24.22.2', '25.0.0', '25.9.0', '26.0.0', '26.13.0']) {
+      assert.throws(
+        () => assertCompatibleDshVersion(dsh, 'desktop', node),
+        /需要 Node\.js 24\.22\.3 ≤ 版本 < 25\.0\.0 或 ≥ 26\.13\.1（\^24\.22\.3 \|\| >=26\.13\.1）[^]*当前宿主 Node\.js/,
+        `${dsh} must reject Node ${node}`,
+      )
     }
-    for (const node of ['24.22.3', '26.13.1']) {
-      assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, 'desktop', node))
+    for (const node of ['24.22.3', '24.99.0', '26.13.1', '26.99.0', '27.0.0']) {
+      assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, 'desktop', node), `${dsh} must allow Node ${node}`)
     }
     assert.deepEqual(hostLinePackages(dsh)['dsh-better-sidebar'], {
       version: '0.32.1',

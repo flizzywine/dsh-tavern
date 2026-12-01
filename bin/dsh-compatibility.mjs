@@ -50,12 +50,16 @@ export function dshCompatibilityNotice(currentVersion = '', host = 'desktop') {
   return `${classifyDshVersion(currentVersion, compatibility).reason}；已停止安装，不会修改宿主版本。支持的版本：${allowed}；${hostGuidance(host)}`
 }
 
-export function minimumNodeVersion(dshVersion) {
-  let minimum = compatibility.minNodeVersion
+function activeNodeRequirement(dshVersion) {
+  let active = { minNodeVersion: compatibility.minNodeVersion }
   for (const rule of compatibility.nodeRequirements || []) {
-    if (compareDshVersions(dshVersion, rule.fromDshVersion) >= 0) minimum = rule.minNodeVersion
+    if (compareDshVersions(dshVersion, rule.fromDshVersion) >= 0) active = rule
   }
-  return minimum
+  return active
+}
+
+export function minimumNodeVersion(dshVersion) {
+  return activeNodeRequirement(dshVersion).minNodeVersion
 }
 
 // Desktop wrappers and Electron own their Node; the shell's Node may be older.
@@ -74,10 +78,20 @@ export function hostNodeVersion(host, { env = process.env, run = spawnSync } = {
 }
 
 export function assertCompatibleNodeVersion(dshVersion, nodeVersion) {
-  const minimum = minimumNodeVersion(dshVersion)
+  const rule = activeNodeRequirement(dshVersion)
+  const minimum = rule.minNodeVersion
   const version = String(nodeVersion || '').replace(/^v/, '')
-  if (!/^\d+\.\d+\.\d+$/.test(version) || compareDshVersions(version, minimum) < 0) {
-    throw new Error(`已停止安装：DSH ${dshVersion} 需要 Node.js ${minimum} 或更高版本，当前宿主 Node.js ${nodeVersion || '未知'}。请升级该宿主使用的 Node.js 后重试；官方桌面端请升级 DeepSeek Harness，命令行/Android 请升级 node。`)
+  const ranges = Array.isArray(rule.allowedRanges) && rule.allowedRanges.length > 0 ? rule.allowedRanges : null
+  const valid = /^\d+\.\d+\.\d+$/.test(version) && (
+    ranges
+      ? ranges.some(range => compareDshVersions(version, range.min) >= 0 && (!range.below || compareDshVersions(version, range.below) < 0))
+      : compareDshVersions(version, minimum) >= 0
+  )
+  if (!valid) {
+    const requirement = ranges
+      ? `${ranges.map(range => range.below ? `${range.min} ≤ 版本 < ${range.below}` : `≥ ${range.min}`).join(' 或 ')}${rule.requirementLabel ? `（${rule.requirementLabel}）` : ''}`
+      : `${minimum} 或更高版本`
+    throw new Error(`已停止安装：DSH ${dshVersion} 需要 Node.js ${requirement}，当前宿主 Node.js ${nodeVersion || '未知'}。请升级该宿主使用的 Node.js 后重试；官方桌面端请升级 DeepSeek Harness，命令行/Android 请升级 node。`)
   }
 }
 
