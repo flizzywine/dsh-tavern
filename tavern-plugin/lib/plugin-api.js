@@ -17,7 +17,6 @@ import { normalizeGameSettings, coerceSetting, settingValues } from './domain/pl
 import { TAVERN_PLUGIN_API_VERSION } from './domain/plugin-manifest.js'
 import { createWritingPreparation } from './domain/writing-preparation.js'
 import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
-import { CHARACTER_DESIGN_PLUGIN } from './host/character-design.js'
 
 // The public `tavern` service for third-party DSH plugins (docs/plugin-api.md).
 // Only additive changes are allowed here: published plugins depend on every
@@ -232,7 +231,7 @@ export function createTavernPluginApi(deps) {
     ...(deps.regenerateLatest ? { regenerateTurn: 1 } : {}),
     ...(deps.decisionJudge ? { decisionJudge: 1 } : {}),
     ...(deps.damperSettings ? { damperSettings: 1 } : {}),
-    ...(deps.characterDesignRuntime ? { characterDesignRuntime: 1 } : {}),
+    ...(deps.readCharacterDesign && deps.saveCharacterDesign && deps.removeCharacterDesign ? { characterDesignTools: 1 } : {}),
     ...(deps.narrativeDamper ? { narrativeDamper: 1 } : {}) })
   // 叙事阻尼器设置的宿主实现（lib/domain/damper-settings.js）；缺失时如实报「不支持」，不假装成功。
   function requireDamperSettings() {
@@ -1297,13 +1296,15 @@ export function createTavernPluginApi(deps) {
       return (await deps.readCardImage?.(game.sessionId)) ?? null
     },
 
-    // The bundled authoring plugin needs the same coordinator and transactions as other save writers.
-    async characterDesignRuntime() {
-      const owner = ownerOf(this)
-      if (owner !== CHARACTER_DESIGN_PLUGIN || await accessScope(owner) || !deps.characterDesignRuntime) {
-        throw new Error('人物设计运行接口仅供全局内置人物设计插件使用')
-      }
-      return deps.characterDesignRuntime
+    // Read this game's character design archive and matching worldbook entries (index when name is omitted).
+    async readCharacterDesign({ gameId, name } = {}) {
+      const game = await requireGame(gameId)
+      if (name !== undefined && (typeof name !== 'string' || name.length > 200)) throw new TypeError('name 必须是不超过 200 字的文本')
+      if (typeof deps.readCharacterDesign !== 'function') throw Object.assign(new Error('当前版本不支持人物档案与世界书查询接口'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+      const query = typeof name === 'string' && name.trim() ? { name: name.trim() } : {}
+      const result = await deps.readCharacterDesign(game.sessionId, query)
+      if (result?.ok !== true) throw new Error(String(result?.error || '人物档案读取失败'))
+      return structuredClone(result)
     },
 
     // This game's character design archive (人物设计档案): the one text and pictures share.
@@ -1312,7 +1313,7 @@ export function createTavernPluginApi(deps) {
       return structuredClone(await deps.readCharacterDesigns(game.sessionId))
     },
 
-    // Create or update one person in the archive, as the settlement's own design tool does:
+    // Create or update one person in the archive:
     // all five fields are required, and the game's worldbook entry for them follows.
     async saveCharacterDesign({ gameId, name, aliases, identity, personality, appearance, speechStyle, narrativeRole } = {}) {
       const owner = ownerOf(this)
@@ -1321,7 +1322,18 @@ export function createTavernPluginApi(deps) {
       if (aliases !== undefined && (!Array.isArray(aliases) || aliases.some(alias => typeof alias !== 'string'))) throw new TypeError('aliases 必须是文本数组')
       const result = await deps.saveCharacterDesign(game.sessionId, { name, ...(aliases ? { aliases } : {}), identity, personality, appearance, speechStyle, narrativeRole })
       if (result?.ok !== true) throw new Error(String(result?.error || '人物设计保存失败'))
-      return { name: result.name }
+      return { name: result.name, created: Boolean(result.created), ...(result.worldbook ? { worldbook: structuredClone(result.worldbook) } : {}) }
+    },
+
+    // Remove one archived character and its untouched generated worldbook entry for this game.
+    async removeCharacterDesign({ gameId, name } = {}) {
+      const owner = ownerOf(this)
+      const game = await requireGame(gameId)
+      if ((await choicesFor(game.sessionId)).disabled.has(owner)) throw new Error('玩家在本局关闭了插件 ' + owner)
+      if (typeof name !== 'string' || !name.trim() || name.length > 200) throw new TypeError('name 必须是非空且不超过 200 字的文本')
+      if (typeof deps.removeCharacterDesign !== 'function') throw Object.assign(new Error('当前版本不支持人物档案删除接口'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+      const result = await deps.removeCharacterDesign(game.sessionId, name.trim())
+      return { name: String(result?.name || name.trim()), worldbookRemoved: Boolean(result?.worldbookRemoved), worldbookEdited: Boolean(result?.worldbookEdited) }
     },
 
     // Every character card in the library, read-only. `id` is what card-taking methods accept.
@@ -2835,7 +2847,6 @@ export function createTavernPluginApi(deps) {
   }
 
   return Object.freeze({ resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service, mvuProvider, mvuProviderActive, mvuProviderRegistered, capabilities, toolModesFor, playPluginToolNames, toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability, callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources, gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
-    characterDesignAvailable: () => handlers.get(CHARACTER_DESIGN_PLUGIN + '/read')?.owner === CHARACTER_DESIGN_PLUGIN,
     listGalleryProviderItems, readGalleryProviderImage, removeGalleryProviderItems,
     // The asset library's access to the 配图 人物库 records (registerImageLibrary schema 4); outside any card.
     imageCharacters: (op, input) => imageCatalog.record(op, {}, input),

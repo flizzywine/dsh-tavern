@@ -143,7 +143,9 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   assert.match(system, /<player_persona>.*阿遥是港口的信使。.*<\/故事设定>/s)
   assert.doesNotMatch(system, /已禁用的旧灯塔规则|需要检索的暗门|{{char}}|{{user}}/)
   assert.equal(openingReads, 1)
-  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['get_guide', 'set_guide', 'tavern_recall_history'])
+  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), [
+    'get_character_design', 'get_guide', 'remove_character_design', 'save_character_design', 'set_guide', 'tavern_recall_history'
+  ])
   const userEvents = native.traceEvents(first.traceSessionId).filter(event => event.type === 'user/message')
   assert.ok(userEvents.some(event => event.data?.source?.kind === 'user' && event.data?.content?.[0]?.text === '从当前剧情继续聊。'))
   assert.ok(userEvents.some(event => event.data?.source?.kind === 'plugin:dsh-tavern' && event.data?.source?.form === 'task-context'

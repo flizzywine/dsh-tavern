@@ -1,8 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createManualLedger} from '../tavern-plugin/lib/domain/manual-ledger.js'
-import {createManualCharacterDesign} from '../tavern-plugin/packages/dsh-tavern-character-design/lib/task.js'
-import {characterDesignArchive} from '../tavern-plugin/lib/host/character-design.js'
 import { withHostAgent } from '../tavern-plugin/lib/host/sessions.js'
 
 function chatRow(){
@@ -14,8 +12,7 @@ function taskRunStub(){
 }
 
 for (const [createTask, statusField] of [
-  [createManualLedger, 'ledgerTask'],
-  [createManualCharacterDesign, 'characterDesignTask']
+  [createManualLedger, 'ledgerTask']
 ]) test(`${statusField} retains a borrowed foreground Agent until its background task fails`, async () => {
   const session = { id: 's1' }, agent = { session }
   let live = false, resumes = 0, disposals = 0, chat = chatRow()
@@ -31,7 +28,6 @@ for (const [createTask, statusField] of [
   } }
   const withForegroundAgent = (id, work) => withHostAgent(host, id, work)
   const api = createTask({
-    archive: characterDesignArchive,
     store: {
       chatForSession: async () => structuredClone(chat), readCard: async () => ({ name: '人物卡' }),
       updateChat: async (_id, mutate) => { chat = mutate(structuredClone(chat)); return chat }

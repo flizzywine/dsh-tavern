@@ -14,8 +14,6 @@ import { createScriptLibrary } from '../tavern-plugin/lib/domain/script-library.
 import { projectPureWritingRequest } from '../tavern-plugin/lib/domain/pure-writing-request.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from '../tavern-plugin/lib/domain/style-reference-request.js'
 import { createPluginBodyGeneration } from '../tavern-plugin/lib/domain/plugin-body-generation.js'
-import { characterDesignArchive } from '../tavern-plugin/lib/host/character-design.js'
-import * as characterDesign from '../tavern-plugin/packages/dsh-tavern-character-design/lib/index.js'
 import * as stcontext from '../tavern-plugin/packages/dsh-tavern-STcontext/index.mjs'
 import * as styleRecall from '../tavern-plugin/packages/dsh-tavern-style-recall/lib/index.js'
 
@@ -461,36 +459,41 @@ test('正文生成默认值在插件与宿主设置间共用，且仅全局插�
   assert.equal(settings.storyGenerationMode, 'host')
 })
 
-test('人物设计插件可读旧档案，卸载后撤销面板接口与后台 Skill', { skip: !cordis }, async t => {
-  let chat = { id: 'chat-1', sessionId: 'game-1', mode: 'story',
-    characterDesignDocument: { characters: [{ name: '守灯人', design: { identity: '渡口向导' } }] } }
-  const skills = new Set()
+test('插件 API 提供人物档案与世界书的查询、保存和删除接口', { skip: !cordis }, async t => {
+  const archive = new Map([['守灯人', { name: '守灯人', aliases: ['老李'], identity: '渡口向导' }]])
   const h = await harness(t, {
-    characterDesignRuntime: { archive: characterDesignArchive, foregroundRunning: () => false,
-      store: {
-        chatForSession: async () => structuredClone(chat),
-        async updateChat(id, mutate) { chat = mutate(structuredClone(chat)); return chat },
-      },
+    readCharacterDesign: async (_sessionId, { name } = {}) => name
+      ? { ok: true, found: archive.has(name), character: archive.get(name) ?? null, worldbook: [] }
+      : { ok: true, worldbook: [{ ref: 'entry:1', title: '渡口', keys: ['渡口'], generated: false }], characters: [...archive.values()] },
+    saveCharacterDesign: async (_sessionId, input) => {
+      const created = !archive.has(input.name)
+      archive.set(input.name, input)
+      return { ok: true, name: input.name, created, worldbook: { scope: 'worldbook-and-current-chat', name: input.name, created } }
     },
-    addSkillRoot({ owner, role }) {
-      assert.equal(role, 'background')
-      skills.add(owner)
-      return () => skills.delete(owner)
+    removeCharacterDesign: async (_sessionId, name) => {
+      if (!archive.has(name)) throw new Error('找不到人物档案：' + name)
+      archive.delete(name)
+      return { name, worldbookRemoved: true, worldbookEdited: false }
     },
   })
-  const call = (method, args = {}) => h.api.callHandler(characterDesign.name + '/' + method, { gameId: 'game-1', ...args })
-  assert.equal(h.api.characterDesignAvailable(), false)
-  await assert.rejects(call('read'), /插件未加载/)
-  const installed = h.root.plugin(characterDesign)
-  await installed.await()
-  assert.equal(h.api.characterDesignAvailable(), true)
-  assert.equal(skills.has(characterDesign.name), true)
-  assert.deepEqual((await call('read')).characters.map(({ name, identity }) => ({ name, identity })), [{ name: '守灯人', identity: '渡口向导' }])
-  await installed.dispose()
-  assert.equal(h.api.characterDesignAvailable(), false)
-  assert.equal(skills.has(characterDesign.name), false)
-  await assert.rejects(call('remove', { name: '守灯人' }), /插件未加载/)
-  assert.equal(chat.characterDesignDocument.characters[0].name, '守灯人')
+  let director
+  await h.root.plugin({ name: 'dsh-tavern-story-director', inject: ['tavern'], apply(ctx) { director = ctx.tavern } })
+  assert.equal(director.capabilities.characterDesignTools, 1)
+  const index = await director.readCharacterDesign({ gameId: 'game-1' })
+  assert.equal(index.characters[0].name, '守灯人')
+  assert.equal(index.worldbook[0].title, '渡口')
+  const saved = await director.saveCharacterDesign({
+    gameId: 'game-1', name: '沈砚舟', aliases: ['青灯客'],
+    identity: '渡口守灯人', personality: '沉稳克制', appearance: '灰麻长衣',
+    speechStyle: '简短直接', narrativeRole: '夜间引路人'
+  })
+  assert.deepEqual(saved, {
+    name: '沈砚舟', created: true,
+    worldbook: { scope: 'worldbook-and-current-chat', name: '沈砚舟', created: true }
+  })
+  const removed = await director.removeCharacterDesign({ gameId: 'game-1', name: '沈砚舟' })
+  assert.deepEqual(removed, { name: '沈砚舟', worldbookRemoved: true, worldbookEdited: false })
+  await assert.rejects(director.removeCharacterDesign({ gameId: 'game-1', name: '不存在' }), /找不到人物档案/)
 })
 
 test('STcontext 配置就绪后接管发送和重生成，停用后回退宿主并保留偏好', { skip: !cordis }, async t => {

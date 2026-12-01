@@ -47,6 +47,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     registerPanel(value) { panel = value },
     registerComposerTool(value) { composerTool = value },
     watchState(_game, key, listener) { watches.set(key, listener); return () => watches.delete(key) },
+    notifyResourceChanges(kinds) { calls.push(['notifyResourceChanges', kinds]) },
     async openPanel(...args) { calls.push(['openPanel', ...args]); return true },
     async callHost(name, args) {
       calls.push([name, args])
@@ -62,12 +63,13 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
       if (name === director + '/send') {
         pendingSend = Promise.withResolvers()
         await pendingSend.promise
+        const savedCharacters = args.question.includes('人物设计') ? ['沈砚舟'] : undefined
         state = {
           ...state,
           guideQueue: { used: state.guideQueue.used, pending: [direction], usedCount: state.guideQueue.used.length },
           traceSessionId: 'director-trace',
           turns: [...state.turns, { id: args.requestId, question: args.question, reply: '先从钟楼的异动展开。', applied: true,
-            appliedQueue: [direction], traceSessionId: 'director-trace' }]
+            appliedQueue: [direction], ...(savedCharacters ? { savedCharacters } : {}), traceSessionId: 'director-trace' }]
         }
         return state
       }
@@ -118,7 +120,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(input.rows, 1)
     const edit = value => setFieldValue(input, value)
     assert.deepEqual(Array.from(shortcuts.querySelectorAll('button'), button => button.textContent),
-      ['Guide', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏'])
+      ['Guide', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏', '人物设计'])
     const traceButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '查看轨迹')
     assert.equal(traceButton.disabled, true)
     assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
@@ -191,10 +193,16 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     await click('讨论后续剧情')
     assert.match(input.value, /可选走向.*冲突.*伏笔/)
     assert.equal(document.activeElement, input)
+    await click('人物设计')
+    assert.match(input.value, /^根据当前剧情和已有设定.*本局世界书.*五项/)
+    assert.equal(document.activeElement, input)
+    assert.equal(calls.length, callsBeforeDrafting, '点击人物设计只填入提示词，不自动发送')
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*铺垫、阻力和角色反应空间/)
     await edit('让失踪案从钟楼开始。人物关系慢一点。')
     await click('讨论后续剧情')
+    await click('人物设计')
+    assert.match(input.value, /^根据当前剧情和已有设定.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
     assert.equal(calls.length, callsBeforeDrafting)
@@ -287,10 +295,13 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(traceButton.disabled, true)
     assert.equal(shortcuts.querySelector('button').textContent, 'Guide')
     assert.doesNotMatch(host.textContent, /查看子代理轨迹/)
-    await edit('从头聊。')
+    await edit('人物设计：补充守灯人沈砚舟。')
     await click('发送')
     assert.equal(calls.at(-1)[1].conversationId, 'new-conversation')
     await act(async () => { pendingSend.resolve() })
+    assert.equal(calls.at(-1)[0], 'notifyResourceChanges')
+    assert.deepEqual(Array.from(calls.at(-1)[1]), ['cards', 'worldbooks'])
+    assert.match(host.querySelector('.tavern-director-transcript').textContent, /已保存人物档案：沈砚舟[\s\S]*已写入世界书：沈砚舟/)
 
     const slots = new Map(), tabs = new Map()
     let retained, released = 0

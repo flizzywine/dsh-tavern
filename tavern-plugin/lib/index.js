@@ -108,8 +108,7 @@ import { createScriptNavigation } from './domain/script-navigation.js'
 import { createBoundScriptActivation } from './domain/bound-script-activation.js'
 import { createSessionInventory } from './domain/session-inventory.js'
 import { createSessionViewSync } from './domain/session-view-sync.js'
-import { createCharacterDesignPublisher } from './domain/character-design-worldbook.js'
-import { CHARACTER_DESIGN_SKILL, characterDesignArchive } from './host/character-design.js'
+import { createCharacterDesignPublisher, removeCharacterDesignWorldbook } from './domain/character-design-worldbook.js'
 import { prepareTemplateHistory, synchronizeTemplateHistory } from './domain/template-history.js'
 import { createServerTemplateSync, serverTemplateSyncState } from './domain/server-template-sync.js'
 import { createServerTemplateRuntime } from './domain/server-template-runtime.js'
@@ -651,7 +650,6 @@ export async function apply(ctx) {
     return null
   }
   async function skillEnabledFor(skill, agent) {
-    if (skill.name === CHARACTER_DESIGN_SKILL) return false
     if (await skillRoleFor(agent) !== 'foreground') return true
     const chat = await chatHeaderForSession(agent?.session?.id, ['disabledWritingSkills'])
     return !(chat?.disabledWritingSkills || []).map(canonicalTavernSkillName).includes(skill.name)
@@ -661,7 +659,7 @@ export async function apply(ctx) {
     const chat = state || await chatHeaderForSession(sessionId, ['mode', 'disabledWritingSkills'])
     if (!chat || groupOfMode(chat.mode) !== 'play') return null
     const disabled = new Set((chat.disabledWritingSkills || []).map(canonicalTavernSkillName))
-    return (await tavernSkills.list()).filter(skill => skill.name !== CHARACTER_DESIGN_SKILL && skill.agents.includes(role) && !disabled.has(skill.name))
+    return (await tavernSkills.list()).filter(skill => skill.agents.includes(role) && !disabled.has(skill.name))
   }
   let invalidateTavernSkills = () => {}
   ctx.inject(['sessionSkillCatalog'], scope => {
@@ -2289,6 +2287,30 @@ export async function apply(ctx) {
     readWorldBook: async chat => worldBooks.bound(chat.cardPath, await readChatCard(chat), chat),
     now: Date.now
   })
+  async function removeCharacterDesignEntry(sessionId, name) {
+    const target = String(name || '').trim()
+    if (!target) throw new Error('缺少要删除的人物')
+    const chat = await chatForSession(sessionId)
+    if (!chat) throw Object.assign(new Error('这一局不存在'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+    if (agentRegistry.get(chat.sessionId)?.phase?.kind === 'running' || chat.regenInProgress === true) {
+      throw new Error('前台正在生成，请完成后再删除人物档案。')
+    }
+    let result
+    await updateChat(chat.id, current => {
+      const document = current.characterDesignDocument
+      const characters = Array.isArray(document?.characters) ? document.characters : []
+      if (!characters.some(character => character?.name === target)) throw new Error('找不到人物档案：' + target)
+      current.characterDesignDocument = {
+        ...document,
+        characters: characters.filter(character => character?.name !== target),
+        revision: Math.max(0, Number(document.revision) || 0) + 1,
+        updatedAt: Date.now()
+      }
+      result = removeCharacterDesignWorldbook(current, target)
+      return current
+    })
+    return { name: target, worldbookRemoved: result.removed, worldbookEdited: result.edited }
+  }
   const manualLedger = createManualLedger({
     store: { chatForSession, updateChat },
     runAgent: input => backgroundAgentRunner.run(input), selection: backgroundModelSelection,
@@ -2727,38 +2749,18 @@ export async function apply(ctx) {
     writeDefaultPlayerName: async playerName => (await updateTavernSettings({ defaultPlaySettings: { playerName } })).defaultPlaySettings.playerName,
     writePlayerName: setPlayerName,
     readCard: readPluginCard,
-    characterDesignRuntime: Object.freeze({
-      archive: characterDesignArchive,
-      readInstructions: async () => {
-        const skill = await tavernSkills.read(CHARACTER_DESIGN_SKILL)
-        return skill?.content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').trim() || ''
-      },
-      publishWorldbook: publishCharacterDesign,
-      store: Object.freeze({
-        chatForSession: async gameId => {
-          if (typeof gameId !== 'string' || !gameId) return null
-          const chat = await chatForSession(gameId)
-          return chat && ['story', 'script'].includes(chat.mode || 'story') ? chat : null
-        },
-        updateChat,
-        readCard: readChatCard,
-        readWorldBook: (chat, card) => worldBooks.bound(chat.cardPath, card, chat)
-      }),
-      runAgent: input => backgroundAgentRunner.run(input), selection: backgroundModelSelection,
-      foregroundRunning: chat => agentRegistry.get(chat.sessionId)?.phase?.kind === 'running' || chat.regenInProgress === true,
-      beginTask: async (chat, sessionId, onQueued, signal) => {
-        if (agentRegistry.get(sessionId)?.phase?.kind === 'running' || chat.regenInProgress) throw new Error('前台正在生成，请完成后再设计人物。')
-        return await backgroundTasks.begin(chat, 'character-design', { queue: true, onQueued, signal })
-      },
-      withForegroundAgent: withForegroundTaskAgent,
-      onStatus: sessionId => sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'manual-task:' + Date.now() }),
-    }),
+    readCharacterDesign: async (sessionId, input) => {
+      const chat = await chatForSession(sessionId)
+      if (!chat) throw Object.assign(new Error('这一局不存在'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+      return JSON.parse(await characterDesignDocuments.execute(chat.id, { name: CHARACTER_DESIGN_READ_TOOL.name, arguments: input || {} }))
+    },
     readCharacterDesigns: async sessionId => projectCharacterDesignDocument((await chatForSession(sessionId))?.characterDesignDocument),
     saveCharacterDesign: async (sessionId, input) => {
       const chat = await chatForSession(sessionId)
       if (!chat) throw Object.assign(new Error('这一局不存在'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
       return JSON.parse(await characterDesignDocuments.execute(chat.id, { name: CHARACTER_DESIGN_SAVE_TOOL.name, arguments: input }))
     },
+    removeCharacterDesign: removeCharacterDesignEntry,
     listCards,
     readCardRaw: async card => {
       const cardPath = normalizeResourcePath(card, 'card')
@@ -3993,6 +3995,7 @@ export async function apply(ctx) {
       sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, syncBoundPlayerPersona, templateHistoryFrom,
       turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent,
       get autoCompaction() { return autoCompaction }, pluginBodyGeneration, interruptTurn, backgroundTasks,
+      removeCharacterDesign: removeCharacterDesignEntry,
     }),
     createTransferHandlers({
       ctx, dataRoot, uploads, fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile,

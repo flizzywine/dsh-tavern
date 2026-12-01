@@ -11,12 +11,13 @@ window.__ModuleLoader__.load({
     const nativeViews = [
       ['chat', '对话'], ['trajectory', '轨迹'], ['dsh-tavern:gallery', '画廊'], ['dsh-tavern:full-context', '完整上下文']
     ]
-    const questionLimit = 2000
+    const questionLimit = 4000
     const guideLimit = 1600
     const queueLimit = 24
     const promptTemplates = [
       ['讨论后续剧情', '结合当前局势和已有目标，和我讨论接下来几轮的剧情。给我几个可选走向，说说各自的切入点、可能的冲突，以及可以回收的伏笔。'],
-      ['调控剧情节奏', '和我商量接下来几轮怎么调整节奏。看看哪些发展该加快，哪些该放慢，以及需要留多少铺垫、阻力和角色反应空间。']
+      ['调控剧情节奏', '和我商量接下来几轮怎么调整节奏。看看哪些发展该加快，哪些该放慢，以及需要留多少铺垫、阻力和角色反应空间。'],
+      ['人物设计', '根据当前剧情和已有设定，为本局需要补充或新登场的重要人物设计完整档案，并保存到本局世界书。先查阅本局世界书和已有人物档案，已有完整设定的直接复用；新设计或修订的人物补全身份、性格、外貌（含日常穿着）、说话方式和剧情作用五项。']
     ]
 
     const markdownLabels = { code: { copyLabel: '复制', copiedLabel: '已复制',
@@ -78,22 +79,29 @@ window.__ModuleLoader__.load({
     }
 
     function Process({ item, request, trace }) {
-      if (!(item.reasoning || item.error || item.toolStatus || item.applied || item.traceSessionId || item.model?.model || request)) return null
+      const hasCharacters = Boolean(item.savedCharacters?.length || item.removedCharacters?.length)
+      if (!(item.reasoning || item.error || item.toolStatus || item.applied || hasCharacters || item.traceSessionId || item.model?.model || request)) return null
       const guideUpdated = item.applied
         ? (Array.isArray(item.appliedQueue)
           ? (item.appliedQueue.length ? `已更新 Guide 队列（${item.appliedQueue.length} 条）` : '已清空待用 Guide')
           : (item.appliedGuide === '' ? '已清除 Guide' : '已更新 Guide'))
         : ''
+      const characterUpdated = [
+        item.savedCharacters?.length ? `已保存人物档案：${item.savedCharacters.join('、')}` : '',
+        item.removedCharacters?.length ? `已删除人物档案：${item.removedCharacters.join('、')}` : ''
+      ].filter(Boolean).join('；')
       return h('div', { className: 'tavern-director-process' },
         item.reasoning && h('details', { className: 'tavern-director-reasoning' },
           h('summary', null, item.live ? '模型推理中' : '模型推理'), h('pre', null, item.reasoning)),
         h('details', null,
-          h('summary', null, item.toolStatus || guideUpdated || '工作过程'),
+          h('summary', null, item.toolStatus || [guideUpdated, characterUpdated].filter(Boolean).join('；') || '工作过程'),
           item.error && h('p', { role: 'alert' }, item.error),
           item.model?.model && h('p', null, [item.model.provider, item.model.model].filter(Boolean).join(' · ')),
           item.applied && Array.isArray(item.appliedQueue) && h('pre', null,
             item.appliedQueue.length ? item.appliedQueue.map((entry, idx) => `${idx + 1}. ${entry}`).join('\n') : '待用 Guide 已清空。'),
           item.applied && !Array.isArray(item.appliedQueue) && item.appliedGuide !== undefined && h('pre', null, item.appliedGuide || 'Guide 已清空。'),
+          item.savedCharacters?.length > 0 && h('p', null, '已写入世界书：' + item.savedCharacters.join('、')),
+          item.removedCharacters?.length > 0 && h('p', null, '已删除人物档案：' + item.removedCharacters.join('、')),
           h(RequestDetails, { request }),
           item.traceSessionId && h('button', {
             type: 'button', className: 'tavern-director-guide-button', onClick: () => trace(item.traceSessionId)
@@ -431,6 +439,10 @@ window.__ModuleLoader__.load({
           const next = await ui.callHost(plugin + '/send', { gameId, ...request })
           if (submitting.current !== request) return
           applyResponse(next)
+          const doneTurn = next?.turns?.find(turn => turn.id === request.requestId)
+          if (doneTurn?.savedCharacters?.length || doneTurn?.removedCharacters?.length) {
+            ui.notifyResourceChanges?.(['cards', 'worldbooks'])
+          }
           setActivity(current => current?.requestId === request.requestId ? null : current)
           retry.current = null
         } catch (failure) {

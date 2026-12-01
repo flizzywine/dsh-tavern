@@ -467,6 +467,8 @@ export function syncBundledTavernPlugins({
         ? `从 ${bundled.installedVersion} 更新到 ${bundled.version}`
         : `已同步最新副本（${bundled.version}）`
       logger.log?.(`已同步内置插件 ${bundled.packageName}：${detail}`)
+    } else if (bundled.action === 'retired') {
+      logger.log?.(`已清理废弃内置插件 ${bundled.packageName}：${bundled.reason}`)
     }
   }
   return results

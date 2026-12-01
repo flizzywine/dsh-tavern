@@ -53,6 +53,9 @@ export function createRunStream(initial, publish) {
       const tool = name || block?.name
       if (tool === 'tavern_recall_history' && state.toolStatus !== '查阅剧情正文') update({ toolStatus: '查阅剧情正文' })
       if (tool === 'set_guide' && !state.toolStatus) update({ toolStatus: '调用 set_guide' })
+      if (tool === 'get_character_design') update({ toolStatus: '查阅人物档案与世界书' })
+      if (tool === 'save_character_design') update({ toolStatus: '保存人物档案' })
+      if (tool === 'remove_character_design') update({ toolStatus: '删除人物档案' })
       return
     }
     const kind = type === 'block-end' ? block?.type

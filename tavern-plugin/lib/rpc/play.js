@@ -8,7 +8,6 @@ import { rollbackAvailability } from '../domain/rollback-surface.js'
 import { applyPolishEdits, composePolishEdits } from '../domain/polish-review.js'
 import { randomUUID } from 'node:crypto'
 import playFeatures from '../../shared/play-features.cjs'
-import { CHARACTER_DESIGN_PLUGIN } from '../host/character-design.js'
 
 export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
 
@@ -19,7 +18,7 @@ export function createPlayHandlers(deps) {
     candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings, conversationGuides, ctx,
     ledgerEditor, manualLedger, messageDeletion, notifyPluginTimeline,
     pluginSettlementProgress, readBackgroundSuppression, readTavernSettings,
-    reconcileStory, reconcileWhenIdle, regenBody, requestPerformance, retrySettlement,
+    reconcileStory, reconcileWhenIdle, regenBody, removeCharacterDesign, requestPerformance, retrySettlement,
     rollbackTurn, rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals,
     sessionStateForSession, sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, syncBoundPlayerPersona,
     templateHistoryFrom, turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent } = deps
@@ -105,13 +104,12 @@ export function createPlayHandlers(deps) {
     async getStoryTranscript(args) {
       return sessionViews.response({ ...(args || {}), storyTranscript: 1 })
     },
-    async designCharacter(args) {
-      if (!pluginApi.characterDesignAvailable()) throw new Error('请先启用人物设计插件')
-      return await pluginApi.callHandler(CHARACTER_DESIGN_PLUGIN + '/start', { gameId: args?.sessionId, guidance: args?.guidance })
+    async designCharacter() {
+      throw new Error('人物设计已整合进侧边导演，请在侧边导演中使用「人物设计」。')
     },
     async removeCharacterDesign(args) {
-      if (!pluginApi.characterDesignAvailable()) throw new Error('请先启用人物设计插件')
-      return await pluginApi.callHandler(CHARACTER_DESIGN_PLUGIN + '/remove', { gameId: args?.sessionId, name: args?.name })
+      if (typeof removeCharacterDesign !== 'function') throw new Error('当前版本不支持删除人物档案')
+      return await removeCharacterDesign(args?.sessionId, args?.name)
     },
     async consolidateLedger(args) {
       if (!playFeatures.storyLedger) throw new Error('游玩台账已停用')
@@ -389,8 +387,7 @@ export function createPlayHandlers(deps) {
       const runs = backgroundAgentRunner.runs(args && args.sessionId)
         .filter(run => playFeatures.storyLedger || run.task !== 'ledger')
         .map(run => ({ ...run, name: names[run.task] || run.task }))
-      const available = registered.filter(item => item.task !== 'character-design' || pluginApi?.characterDesignAvailable?.())
-      const catalog = describeTasks([...available, ...(pluginApi?.taskCatalog?.() || [])], workflow?.table() || [], event => STORY_EVENTS[event] || event)
+      const catalog = describeTasks([...registered, ...(pluginApi?.taskCatalog?.() || [])], workflow?.table() || [], event => STORY_EVENTS[event] || event)
       const moments = storyEvents?.history(args && args.sessionId) || []
       const turns = buildRunTree({ moments, jobRuns: workflow?.runs(args && args.sessionId) || [], runs, catalog })
       return { runs, turns, catalog, members: listMembers(), moments, locks: backgroundAgentRunner.locks(args && args.sessionId) }

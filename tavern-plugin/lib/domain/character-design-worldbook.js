@@ -34,7 +34,7 @@ export function applyCharacterDesignWorldbook(chat, character, fallbackSnapshot)
   const existing = matches[0]
   const originals = characterWorldbookEntries(document, [character.name, ...(character.aliases || [])])
     .filter(entry => !entry.generated && entry.identityMatch)
-  if (originals.length) throw new Error('本局世界书已有该人物条目（' + originals.map(entry => entry.ref).join('、') + '），请先读取并用 character_design_reuse 复用；不另建人物档案或同名条目')
+  if (originals.length) throw new Error('本局世界书已有该人物条目（' + originals.map(entry => entry.ref).join('、') + '），请先读取并直接复用已有设定；不另建人物档案或同名条目')
   const extra = existing?.rawEntry?.extensions?.dsh_tavern_helper_extra || {}
   const previous = extra[MARKER]
   const content = ['人物：' + character.name, ...SECTIONS.map(([key, label]) => label + '：' + character.design[key])].join('\n\n')
