@@ -119,3 +119,80 @@ test('正文准备冲突在 DSH 转为 UNKNOWN 前保存原始错误码和请求
     message: '这一轮没有生成正文：' + error.message })
   assert.deepEqual(logs, ['dsh-tavern: 正文准备冲突 ' + JSON.stringify({ sessionId: 's', turn: 4, code: error.code, ...conflict })])
 })
+
+test('未提交正文的 completed 回合不触发 replyCommitted 或后台结算，并取消呈现与清理回合', async () => {
+  const events = []
+  const handoff = createForegroundHandoff({
+    store: { async chatForSession() { return { id: 'chat-1' } } },
+    tasks: { activity() { return { role: 'settlement', phase: 'pending', busy: false } } },
+    defer: work => work(),
+    replyCommitted: id => events.push(['replyCommitted', id]),
+    turnDiscarded: (id, turn) => events.push(['turnDiscarded', id, turn]),
+    cancelPresentation: id => events.push(['cancelPresentation', id]),
+    queueBackground: async id => { events.push(['queueBackground', id]) },
+    turns: {
+      async finalize(input) { return input.detached ? { saved: false, detached: true } : { saved: true } },
+      async prepare() {},
+      async discard(target) { events.push(['discard', target]) }
+    }
+  })
+
+  // 未经过 finalize 提交的 completed 回合（例如空回/无输入回合）：不得触发后台任务
+  assert.equal(handoff.end({ sessionId: 's', turn: 2, reason: 'completed' }), false)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(events, [
+    ['cancelPresentation', 's'],
+    ['turnDiscarded', 's', 2],
+    ['discard', { sessionId: 's', turn: 2 }]
+  ])
+
+  // 表面编辑回合（edit: true）静默跳过，既不发 replyCommitted 也不作废
+  events.length = 0
+  assert.equal(handoff.end({ sessionId: 's', turn: 3, reason: 'completed', edit: true }), false)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(events, [])
+
+  // 离线重生成临时回合（detached: true）不发 replyCommitted 也不发 turnDiscarded
+  events.length = 0
+  await handoff.finalize({ sessionId: 's', turn: 4, detached: true })
+  assert.equal(handoff.end({ sessionId: 's', turn: 4, reason: 'completed' }), false)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(events, [])
+
+  // 正常提交的回合照常触发 replyCommitted 与后台结算
+  events.length = 0
+  await handoff.finalize({ sessionId: 's', turn: 5 })
+  assert.equal(handoff.end({ sessionId: 's', turn: 5, reason: 'completed' }), true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(events, [
+    ['replyCommitted', 's'],
+    ['queueBackground', 'chat-1']
+  ])
+})
+
+test('空回/报错结束的回合立即取消流式呈现且不触发后台任务', async () => {
+  const events = []
+  const handoff = createForegroundHandoff({
+    store: { async chatForSession() { return { id: 'chat-2' } } },
+    tasks: { activity() { return { role: 'settlement', phase: 'pending', busy: false } } },
+    defer: work => work(),
+    replyCommitted: id => events.push(['replyCommitted', id]),
+    turnDiscarded: (id, turn) => events.push(['turnDiscarded', id, turn]),
+    cancelPresentation: id => events.push(['cancelPresentation', id]),
+    queueBackground: async id => { events.push(['queueBackground', id]) },
+    turns: {
+      async finalize() { return { saved: true } },
+      async prepare() {},
+      async recordFailure(input) { events.push(['recordFailure', input.code]) },
+      async discard(target) { events.push(['discard', target.turn]) }
+    }
+  })
+  handoff.end({ sessionId: 's', turn: 7, reason: 'error', error: { code: 'UNKNOWN', message: '模型本轮没有返回正文；请重新生成本轮正文。' } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(events, [
+    ['cancelPresentation', 's'],
+    ['turnDiscarded', 's', 7],
+    ['recordFailure', 'UNKNOWN'],
+    ['discard', 7]
+  ])
+})
