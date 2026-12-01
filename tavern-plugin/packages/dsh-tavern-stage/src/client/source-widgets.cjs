@@ -1314,6 +1314,8 @@ function useWidgetStage(props) {
     useWidgetSettingImages(projected);
     useWidgetSettingsFeedback(props,projected,context);
     const phoneBeat=projected.some(item=>isPhoneRef(item.ref) && item.source?.current);
+    // the current phone beat is a voice message whose line has a voice: the stage's replay key (V) plays it as the voice bar does.
+    const phoneVoice=projected.some(item=>isPhoneRef(item.ref) && item.source?.current && item.source.messages.some(row=>row.id===item.source.current.id && row.form==='voice' && row.voice));
     // phone lines are read in the phone (or its banner) while the dialogue box stays up with
     // the last line from outside the phone; only a failed phone gives its line back to the box.
     const phoneLine=projected.some(item=>isPhoneRef(item.ref) && item.source?.current && !item.failed);
@@ -1362,7 +1364,7 @@ function useWidgetStage(props) {
         }
         if (changed) redraw(n=>n+1);
     });
-    return {items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
+    return {items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneVoice,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
         scroll:event=>{if (scrollOwner && !closed) sandbox.scroll(scrollOwner.identity,event.deltaY,event.deltaMode);},viewport:geometry?.viewport,narrow:geometry?.viewport.width<700,portrait,action,place,clampPlace,adjust,resize,openKey:projected.find(item=>item.requestedState==='open')?.key,
         // The typed text reaches the widgets only while one of them shows this page's line: every typing step re-renders
         // the whole stage, which on other pages only cost a phone's main thread.
