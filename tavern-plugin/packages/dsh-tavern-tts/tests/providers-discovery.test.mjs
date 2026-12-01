@@ -564,6 +564,17 @@ test('a self-hosted server that is loading (503) reads 连不上 with its reason
   const seen = await row()
   assert.deepEqual([seen.status,seen.state],['error','offline'])
 })
+test('two Fish services on the official address: the catalog marks the one that speaks portable voices, and the resolver picks that one',async t => {
+  let settings = {enabled:true,providers:[],voices:[],cacheMaxGB:1,cacheMaxAgeDays:30}
+  const tts = createTts(), services = createServiceSettings({tts,fetch:async () => new Response('{}',{status:200}),get:() => settings,replace:async v => {settings=v},credentials:() => ({resolve:async ref => ref.endsWith('_KEY') ? {value:'key'} : undefined,describe:async () => ({configured:true})})})
+  t.after(async () => {services.dispose();await tts.dispose()})
+  await services.save({id:'fish',kind:'fish-audio',label:'Fish Audio',config:{url:'https://api.fish.audio'},secrets:{}})
+  await services.save({id:'fish-local',kind:'fish-audio',label:'本地 Drama3',config:{url:'https://api.fish.audio',defaultModel:'drama-3'},secrets:{}})
+  const marked = (await services.voiceServices()).services.filter(s => s.portable).map(s => s.id)
+  const voice = {defaultSource:'cloud',sources:{cloud:{provider:'fish-audio',kind:'voice-id',voiceId:'akane'}}}
+  const resolved = (await tts.resolveVoiceService({voice,binding:{voice:'akane'}},{readOnly:true})).effective?.serviceId
+  assert.deepEqual([marked,resolved],[['fish'],'fish'])
+})
 test('the Fish cloud refusing a key is still an API Key problem',async t => {
   let settings = {enabled:true,providers:[],voices:[],cacheMaxGB:1,cacheMaxAgeDays:30}
   const tts = createTts(), services = createServiceSettings({tts,fetch:async () => new Response('{}',{status:401}),get:() => settings,replace:async v => {settings=v},credentials:() => ({resolve:async ref => ref.endsWith('_KEY') ? {value:'bad'} : undefined,describe:async () => ({configured:true})})})
