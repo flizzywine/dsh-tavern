@@ -2226,13 +2226,30 @@ export async function apply(ctx) {
       const parentSessionId = str(input && input.sessionId)
       const agentSessionId = str(input && input.agentSessionId) || parentSessionId
       if (!parentSessionId) return null
-      const config = await backgroundConfigForSession(parentSessionId)
-      if (config?.backgroundTasks?.preset !== true) {
+      const presetOpt = input && input.preset
+      if (presetOpt === 'off' || presetOpt === false) {
         backgroundPresetSeeds.delete(agentSessionId)
         return null
       }
+      if (presetOpt === undefined) {
+        const config = await backgroundConfigForSession(parentSessionId)
+        if (config?.backgroundTasks?.preset !== true) {
+          backgroundPresetSeeds.delete(agentSessionId)
+          return null
+        }
+      }
       const chat = await chatForSession(parentSessionId)
-      const rawSnapshot = chat ? await resolveChatRuntimePreset(chat) : null
+      if (!chat) return null
+      let rawSnapshot = null
+      if (presetOpt && typeof presetOpt === 'object' && typeof presetOpt.path === 'string' && presetOpt.path.trim()) {
+        try {
+          rawSnapshot = await runtimePresets.fullSnapshot(presetOpt.path.trim())
+        } catch {
+          rawSnapshot = null
+        }
+      } else {
+        rawSnapshot = await resolveChatRuntimePreset(chat)
+      }
       if (!rawSnapshot) return null
       const turn = Math.max(0, Number(input && input.turn) || 0)
       const step = Math.max(1, Number(input && input.step) || 1)
@@ -2453,7 +2470,7 @@ export async function apply(ctx) {
   // A plugin's one-off task: a fresh background Session, never the resident one settlement uses.
   // A member with a prefix of its own (`system`): that prefix, and the prompt as the task's one
   // message; the plugin hands it whatever story it needs.
-  async function runPluginTask({ gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation, continueOwnConversation, conversationOpening }) {
+  async function runPluginTask({ gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation, continueOwnConversation, conversationOpening, preset }) {
     const selection = customSelection || (writingPreparation ? modelSelection(gameId) : backgroundModelSelection(await backgroundConfigForSession(gameId)))
     if (!selection) throw new Error(writingPreparation ? '这局没有可用的前台模型' : '这局没有可用的后台模型')
     const chat = await storyContext({ sessionId: gameId })
@@ -2497,6 +2514,7 @@ export async function apply(ctx) {
       ...(typeof temperature === 'number' && Number.isFinite(temperature) ? { temperature } : {}),
       ...(typeof stopToolsWhen === 'function' ? { stopToolsWhen } : {}),
       ...(typeof acceptWithoutText === 'function' ? { acceptWithoutText } : acceptWithoutText === true ? { acceptWithoutText: () => true } : {}),
+      ...(preset !== undefined ? { preset } : {}),
       onToolCall: request => call(request.name, typeof request.arguments === 'string' ? JSON.parse(request.arguments || '{}') : request.arguments)
     })
   }
@@ -2675,6 +2693,35 @@ export async function apply(ctx) {
     },
     readTavernSettings,
     updateTavernSettings,
+    async presetCatalog(sessionId) {
+      const cat = await presetLibrary.catalog()
+      const presets = (Array.isArray(cat?.presets) ? cat.presets : [])
+        .filter(item => item && item.valid === true && item.recognized === true)
+        .map(item => ({
+          path: str(item.path),
+          title: str(item.title || item.path),
+          phaseCounts: item.phaseCounts && typeof item.phaseCounts === 'object'
+            ? {
+                front: Number(item.phaseCounts.front) || 0,
+                middle: Number(item.phaseCounts.middle) || 0,
+                back: Number(item.phaseCounts.back) || 0
+              }
+            : { front: 0, middle: 0, back: 0 }
+        }))
+      let gamePresetPath = ''
+      let gamePresetTitle = ''
+      if (sessionId) {
+        const chat = await chatForSession(str(sessionId))
+        const snap = chat ? await resolveChatRuntimePreset(chat).catch(() => null) : null
+        gamePresetPath = str(snap?.presetPath || chat?.runtimePresetPath)
+        gamePresetTitle = str(snap?.presetTitle || '')
+        if (gamePresetPath && !gamePresetTitle) {
+          const found = presets.find(item => item.path === gamePresetPath)
+          if (found) gamePresetTitle = found.title
+        }
+      }
+      return { presets, gamePresetPath, gamePresetTitle }
+    },
     readDefaultPlayerName: async () => (await readTavernSettings()).defaultPlaySettings.playerName,
     readPlayerName: async sessionId => (await chatHeaderForSession(sessionId, ['macroState']))?.macroState?.userName,
     writeDefaultPlayerName: async playerName => (await updateTavernSettings({ defaultPlaySettings: { playerName } })).defaultPlaySettings.playerName,

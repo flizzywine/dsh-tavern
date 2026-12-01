@@ -78,5 +78,7 @@ exports.__test = {
   pcEmptyCompass,
   pcActiveGoal,
   pcMidPhaseLabel,
-  pcActiveCompassSummary
+  pcActiveCompassSummary,
+  pcNormalizeBrainstormMarkdown,
+  PcMarkdownText
 }

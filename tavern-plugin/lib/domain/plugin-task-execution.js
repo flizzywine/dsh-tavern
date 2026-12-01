@@ -101,7 +101,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }
   }
 
-  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall } = {}, { writingPreparation, onToolResult } = {}) {
+  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall, preset } = {}, { writingPreparation, onToolResult } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -114,6 +114,16 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     if (fromUser !== undefined && typeof fromUser !== 'boolean') throw new TypeError('fromUser 必须是布尔值')
     if (system !== undefined && typeof system !== 'string') throw new TypeError('system 必须是字符串')
     if (onProgress !== undefined && typeof onProgress !== 'function') throw new TypeError('onProgress 必须是函数')
+    let normalizedPreset
+    if (preset !== undefined) {
+      if (preset === 'off' || preset === false) normalizedPreset = 'off'
+      else if (preset === 'game' || preset === true) normalizedPreset = 'game'
+      else if (preset && typeof preset === 'object' && !Array.isArray(preset) && typeof preset.path === 'string' && preset.path.trim()) {
+        normalizedPreset = { path: preset.path.trim() }
+      } else {
+        throw new TypeError('preset 必须是 "off"、"game" 或 { path }')
+      }
+    }
     // A member with a prefix of its own answers with its own tools: they sit in that prefix, so
     // a task brings none (the prefix stays the same for every task, and cached).
     const prefix = memberId ? pluginMemberPrefix(memberId) : null
@@ -200,7 +210,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         ...(typeof temperature === 'number' && Number.isFinite(temperature) ? { temperature } : {}),
         ...(Number.isSafeInteger(Number(maxToolCalls)) ? { maxToolCalls: callLimit } : {}),
         ...(typeof stopToolsWhen === 'function' ? { stopToolsWhen } : {}),
-        ...(typeof acceptWithoutText === 'function' ? { acceptWithoutText } : acceptWithoutText === true ? { acceptWithoutText: () => true } : {})
+        ...(typeof acceptWithoutText === 'function' ? { acceptWithoutText } : acceptWithoutText === true ? { acceptWithoutText: () => true } : {}),
+        ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {})
       }), '后台任务', TASK_TIMEOUT_MS)
       return {
         text: String(result?.text || ''),

@@ -1340,6 +1340,16 @@ export function createTavernPluginApi(deps) {
       return await deps.scriptLibrary.listSourceTitles()
     },
 
+    // 读取预设库中可用预设及当前对局正在使用的预设摘要（只读，仅向全局插件开放）。
+    async listPresets({ gameId } = {}) {
+      if (await accessScope(ownerOf(this))) throw Object.assign(new Error('预设库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
+      if (typeof deps.presetCatalog !== 'function') {
+        return { presets: [], gamePresetPath: '', gamePresetTitle: '' }
+      }
+      const sessionId = gameId !== undefined && gameId !== '' ? (await requireGame(gameId)).sessionId : ''
+      return structuredClone(await deps.presetCatalog(sessionId))
+    },
+
     async searchScriptSource({ path, query = '', limit = 8, selection = 'candidates' } = {}) {
       if (await accessScope(ownerOf(this))) throw Object.assign(new Error('剧本库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
       if (typeof path !== 'string' || !path) throw new TypeError('path 需要使用 listScriptSources 返回的路径')

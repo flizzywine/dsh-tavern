@@ -280,7 +280,8 @@ export function createBackgroundAgentTask(options) {
             agentSessionId: agent.session.id,
             turn,
             step,
-            operation: input.task || 'background'
+            operation: input.task || 'background',
+            ...(input.preset !== undefined ? { preset: input.preset } : {})
           })
           : null
         const messageOptions = { scope: 'background', turn, step }

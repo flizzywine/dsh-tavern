@@ -19,14 +19,15 @@ import {
   buildPlotCompassMaterial,
   buildPlotCompassProgressPrompt,
   buildPlotCompassSubmitTool,
+  cleanBrainstormReplyText,
   clearPlotCompassChat,
   collectAssistantProseForGrounding,
   collectPendingCompassSteps,
   collectTrackableCompassRoutes,
   emptyPlotCompass,
-  extractStoryProseForGrounding,
   isPlotCompassEnabled,
   mergePlotCompassUpdate,
+  normalizePlotCompassAttachPreset,
   normalizePlotCompassMaxRoutes,
   parsePlotCompassProgressOutcome,
   parsePlotCompassSubmission,
@@ -81,6 +82,10 @@ export function defaultGameRecord(defaults = {}) {
   baseCompass.maxRoutes = maxRoutes
   if (typeof defaults.strength === 'string' && ['soft', 'guided', 'strict'].includes(defaults.strength)) {
     baseCompass.strength = defaults.strength
+  }
+  const defaultPreset = normalizePlotCompassAttachPreset(defaults.attachPreset)
+  if (defaultPreset) {
+    baseCompass.attachPreset = defaultPreset
   }
   return {
     version: 1,
@@ -148,6 +153,17 @@ function extractSectionsFallback(requestContext) {
   return { posture, guides, scriptText }
 }
 
+const CHAT_STREAM_PUBLISH_INTERVAL_MS = 60
+const CHAT_STREAM_TEXT_LIMIT = 4000
+const CLOSED_INTERNAL_TAG_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)>|<!--[\s\S]*?-->/gi
+const UNCLOSED_INTERNAL_TAG_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>[\s\S]*$/i
+
+function sanitizeBrainstormStreamText(raw) {
+  const withoutClosed = str(raw).replace(CLOSED_INTERNAL_TAG_RE, '\n')
+  const withoutUnclosed = withoutClosed.replace(UNCLOSED_INTERNAL_TAG_RE, '')
+  return cleanBrainstormReplyText(withoutUnclosed).slice(0, CHAT_STREAM_TEXT_LIMIT)
+}
+
 export function createPlotCompassService({
   store,
   contextReader,
@@ -159,10 +175,12 @@ export function createPlotCompassService({
   scriptLibrary = null,
   onGlobalChange = () => {},
   onStatus = () => {},
+  onChatStream = () => {},
   onError = error => console.error('dsh-tavern-plot-compass: 后台任务异常', error),
   now = Date.now
 }) {
   const jobs = new Map()
+  const chatStreams = new Map()
   const progressJobs = new Set()
   let fallbackModelSelection = 'background'
   let blueprintJob = null
@@ -202,6 +220,114 @@ export function createPlotCompassService({
     const found = (Array.isArray(list) ? list : []).find(item => item && item.id === ref.blueprintId)
     const blueprint = found ? normalizeNovelBlueprint(found) : null
     return blueprint ? { blueprint, novelRef: ref } : null
+  }
+
+  function projectChatStream(gameId) {
+    const id = str(gameId)
+    if (!id || !jobs.has(id)) return null
+    const snapshot = chatStreams.get(id)
+    return snapshot ? { ...snapshot } : null
+  }
+
+  function clearChatStream(gameId) {
+    const id = str(gameId)
+    if (!id) return
+    chatStreams.delete(id)
+    onChatStream(id, null)
+  }
+
+  function createChatStreamTracker(gameId, signal) {
+    const id = str(gameId)
+    const state = { text: '', toolStatus: '', updatedAt: now() }
+    const blocks = new Map()
+    let attempt
+    let timer = null
+    let closed = false
+    let dirty = false
+    let lastEmitAt = 0
+
+    function emitNow() {
+      if (closed || signal?.aborted) return
+      dirty = false
+      lastEmitAt = now()
+      const snapshot = { text: state.text, toolStatus: state.toolStatus, updatedAt: lastEmitAt }
+      chatStreams.set(id, snapshot)
+      onChatStream(id, snapshot)
+    }
+
+    function schedule() {
+      if (closed || signal?.aborted || !dirty) return
+      const elapsed = now() - lastEmitAt
+      if (lastEmitAt === 0 || elapsed >= CHAT_STREAM_PUBLISH_INTERVAL_MS) {
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        emitNow()
+        return
+      }
+      if (timer) return
+      timer = setTimeout(() => {
+        timer = null
+        if (dirty) emitNow()
+      }, Math.max(10, CHAT_STREAM_PUBLISH_INTERVAL_MS - elapsed))
+      timer.unref?.()
+    }
+
+    function onProgress(event) {
+      if (closed || signal?.aborted || !event || event.type !== 'frame') return
+      const { frame } = event
+      if (!frame || typeof frame !== 'object') return
+      if (frame.type === 'start') {
+        attempt = frame.attemptId
+        blocks.clear()
+        return
+      }
+      if (frame.type !== 'chunk' || frame.attemptId !== attempt || !frame.chunk) return
+      const { type, index, text, block, name } = frame.chunk
+      if (type === 'tool-call-delta' || (type === 'block-end' && block?.type === 'tool-call')) {
+        const toolName = str(name || block?.name)
+        const nextStatus = toolName === PLOT_COMPASS_SUBMIT_TOOL_NAME
+          ? '正在更新路线卡片…'
+          : (toolName === NOVEL_INSPECT_TOOL_NAME || toolName === NOVEL_EXCERPT_TOOL_NAME)
+              ? '正在查阅参考小说…'
+              : ''
+        if (nextStatus && state.toolStatus !== nextStatus) {
+          state.toolStatus = nextStatus
+          dirty = true
+          schedule()
+        }
+        return
+      }
+      const isTextDelta = type === 'text-delta'
+      const isTextEnd = type === 'block-end' && block?.type === 'text'
+      if (!isTextDelta && !isTextEnd) return
+      const key = String(index ?? 0)
+      const prev = blocks.get(key) || ''
+      const nextBlock = isTextEnd ? str(block?.text) : prev + str(text)
+      blocks.set(key, nextBlock)
+      const mergedRaw = [...blocks.values()].join('\n\n')
+      const cleaned = sanitizeBrainstormStreamText(mergedRaw)
+      if (cleaned !== state.text || (cleaned && state.toolStatus)) {
+        state.text = cleaned
+        if (cleaned) state.toolStatus = ''
+        dirty = true
+        schedule()
+      }
+    }
+
+    function close() {
+      if (closed) return
+      closed = true
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+      dirty = false
+      clearChatStream(id)
+    }
+
+    return { onProgress, close }
   }
 
   function projectTask(record, gameId) {
@@ -286,10 +412,15 @@ export function createPlotCompassService({
           : [])
       ]
 
+      const taskPreset = compassConfig.attachPreset && compassConfig.attachPreset !== 'off'
+        ? compassConfig.attachPreset
+        : undefined
+
       controller.signal.throwIfAborted()
       runResult = await runAgent({
         gameId: str(gameId),
         selection: model,
+        ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
         temperature: 0.85,
         signal: controller.signal,
         system: typeof promptText === 'function' ? promptText() : str(promptText),
@@ -375,6 +506,7 @@ export function createPlotCompassService({
     let submitted = null
     let submissionError = null
     let runResult = null
+    const streamTracker = createChatStreamTracker(gameId, controller.signal)
     try {
       const freshRecord = await store.readGame(gameId)
       if (!isPlotCompassEnabled(freshRecord)) throw new Error('剧情罗盘已关闭')
@@ -407,10 +539,15 @@ export function createPlotCompassService({
         buildPlotCompassChatSubmitTool(maxRoutes, { includeNovelCursorUpdate: trackArc }),
         ...(novelCtx ? [buildNovelInspectTool(novelCtx.blueprint)] : [])
       ]
+      const taskPreset = compassNow.attachPreset && compassNow.attachPreset !== 'off'
+        ? compassNow.attachPreset
+        : undefined
+
       controller.signal.throwIfAborted()
       runResult = await runAgent({
         gameId: str(gameId),
         selection: model,
+        ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
         temperature: 0.85,
         signal: controller.signal,
         system: PLOT_COMPASS_BRAINSTORM_SYSTEM,
@@ -418,6 +555,7 @@ export function createPlotCompassService({
         tools,
         maxToolCalls: novelCtx ? 4 : 2,
         acceptWithoutText: () => submitted !== null,
+        onProgress: streamTracker.onProgress,
         onToolCall: async call => {
           if (call && (call.name === NOVEL_INSPECT_TOOL_NAME || call.name === NOVEL_EXCERPT_TOOL_NAME) && novelCtx) {
             return await executeNovelToolCall({
@@ -453,7 +591,7 @@ export function createPlotCompassService({
       })
 
       controller.signal.throwIfAborted()
-      const rawReplyText = extractStoryProseForGrounding(runResult?.text || '').trim()
+      const rawReplyText = cleanBrainstormReplyText(runResult?.text || '')
       const scopeApplied = submitted ? submitted.targetScope : ''
       const scopeLabel = scopeApplied === 'shortTerm' ? '今期' : scopeApplied === 'midTerm' ? '中期' : scopeApplied === 'longTerm' ? '长期' : '全部层级'
       const assistantText = rawReplyText || (submitted
@@ -493,8 +631,10 @@ export function createPlotCompassService({
         }
         return current
       })
+      streamTracker.close()
       onStatus(str(gameId))
     } catch (error) {
+      streamTracker.close()
       if (controller.signal.aborted || error?.name === 'AbortError') {
         await setTaskState(gameId, { status: 'idle', scope: 'chat', error: '' }).catch(onError)
         return
@@ -505,6 +645,8 @@ export function createPlotCompassService({
         error: str(error?.message || error) || '剧情罗盘对话失败',
         ...(runResult?.traceSessionId ? { traceSessionId: str(runResult.traceSessionId) } : {})
       }).catch(onError)
+    } finally {
+      streamTracker.close()
     }
   }
 
@@ -637,6 +779,7 @@ export function createPlotCompassService({
       active.controller.abort(new Error('玩家已取消剧情罗盘推演'))
       jobs.delete(id)
     }
+    clearChatStream(id)
     await setTaskState(id, { status: 'idle', error: '' })
     return { status: 'idle' }
   }
@@ -651,6 +794,7 @@ export function createPlotCompassService({
         active.controller.abort(new Error('玩家已关闭剧情罗盘'))
         jobs.delete(id)
       }
+      clearChatStream(id)
     }
     const saved = await store.updateGame(id, current => {
       current.enabled = enabled
@@ -743,7 +887,7 @@ export function createPlotCompassService({
     return readPlotCompass(saved?.compass)
   }
 
-  async function setPreferences({ gameId, strength, pace, blindBox, customDirective, autoUpdateInterval, maxRoutes, goal } = {}) {
+  async function setPreferences({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal } = {}) {
     const id = str(gameId)
     if (!id) throw new Error('请先打开游玩会话')
     const record = await store.readGame(id)
@@ -754,6 +898,7 @@ export function createPlotCompassService({
         strength,
         pace,
         blindBox,
+        attachPreset,
         customDirective,
         autoUpdateInterval,
         maxRoutes,
@@ -1004,10 +1149,17 @@ export function createPlotCompassService({
         sampledChunks
       })
 
+      const recForPreset = await store.readGame(gameId).catch(() => null)
+      const bpCompass = readPlotCompass(recForPreset?.compass)
+      const taskPreset = bpCompass.attachPreset && bpCompass.attachPreset !== 'off'
+        ? bpCompass.attachPreset
+        : undefined
+
       controller.signal.throwIfAborted()
       await runAgent({
         gameId: str(gameId),
         selection: model,
+        ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
         temperature: 0.35,
         signal: controller.signal,
         system: NOVEL_BLUEPRINT_ANALYZE_SYSTEM,
@@ -1417,6 +1569,7 @@ export function createPlotCompassService({
         || 'background',
       plotCompass: readPlotCompass(record?.compass),
       plotCompassTask: projectTask(record, gameId),
+      chatStream: projectChatStream(gameId),
       latestAssistantTurn: Math.max(0, Number(latestTurn) || 0),
       novelBlueprints: rawList.map(projectBlueprintForClient).filter(Boolean),
       novelBlueprintTask: projectBlueprintTask(),
@@ -1458,6 +1611,7 @@ export function createPlotCompassService({
         active.controller.abort(new Error('会话已移除'))
         jobs.delete(id)
       }
+      chatStreams.delete(id)
       progressJobs.delete(id)
     }
   })
