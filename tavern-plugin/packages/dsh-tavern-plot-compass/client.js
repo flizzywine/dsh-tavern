@@ -52,7 +52,7 @@ const PC_CSS_TEXT = `
   flex-direction: column;
   gap: 10px;
 }
-.pc-root *, .pc-root *::before, .pc-root *::after { box-sizing: border-box; }
+.pc-root, .pc-root *, .pc-root *::before, .pc-root *::after { box-sizing: border-box; }
 
 /* ---------- 右侧栏工作台：双层弹性滚动架构 ---------- */
 .pc-root.pc-workbench {

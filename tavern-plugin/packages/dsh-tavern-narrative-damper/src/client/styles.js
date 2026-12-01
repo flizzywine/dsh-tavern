@@ -31,7 +31,7 @@ const TND_CSS = `
   flex-direction: column;
   gap: 10px;
 }
-.tnd-root *, .tnd-root *::before, .tnd-root *::after { box-sizing: border-box; }
+.tnd-root, .tnd-root *, .tnd-root *::before, .tnd-root *::after { box-sizing: border-box; }
 
 /* ---------- 右侧栏工作台：双层弹性滚动架构（与命运之骰一致） ---------- */
 .tnd-root.tnd-workbench {
