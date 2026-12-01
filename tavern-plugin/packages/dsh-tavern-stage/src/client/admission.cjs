@@ -86,7 +86,8 @@ function useGalEntry(store, rootRef, heldRef = null) {
             const images = root ? [...root.querySelectorAll('.fork-gal-box img, .fork-gal-standins img')] : [];
             const revision = state.accepted.presentationRevision;
             // Audio may wait indefinitely for an autoplay gesture; only visual resources gate entry. A broken image has finished loading and degrades to its alt/placeholder rather than holding the entry.
-            const drawn = !!root?.querySelector('.fork-gal-box') && document.fonts.status !== 'loading' && images.every(image => image.complete);
+            // A whole-stage lease screen (scene textbox: false) draws its HUD instead of the text box.
+            const drawn = !!root?.querySelector('.fork-gal-box, .fork-gal-stage.is-lease-full > .fork-gal-lease-hud') && document.fonts.status !== 'loading' && images.every(image => image.complete);
             const accepted = !!state.source && galEntryBackdropAccepted(state);
             const base = accepted && galEntryBackdropSettled(state) && drawn;
             const ready = base && (presented.current === revision || backdrop.current === revision) || galEntryNothingToShow(state) && drawn;
