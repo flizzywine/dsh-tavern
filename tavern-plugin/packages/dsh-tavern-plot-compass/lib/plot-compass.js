@@ -31,6 +31,7 @@ const MAX_ARCHIVED = 8
 const MAX_CUSTOM_DIRECTIVE_LENGTH = 240
 const MAX_GOAL_TEXT_LENGTH = PLOT_COMPASS_MAX_GOAL_LENGTH
 const MAX_COMPASS_CHAT_MESSAGES = 16
+const MAX_BRAINSTORM_SUGGESTIONS = 4
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -281,6 +282,61 @@ export function activePlotCompassGoal(compassRaw) {
   return goal?.enabled && goal?.text ? goal : null
 }
 
+export function emptyBrainstormSuggestions() {
+  return { items: [], contextKey: '', updatedAt: 0 }
+}
+
+export function normalizeBrainstormSuggestions(rawItems, options = {}) {
+  const list = Array.isArray(rawItems)
+    ? rawItems
+    : (Array.isArray(rawItems?.suggestions) ? rawItems.suggestions
+      : (Array.isArray(rawItems?.items) ? rawItems.items : []))
+  const out = []
+  const seenLabels = new Set()
+  const seenTexts = new Set()
+  for (const raw of list) {
+    if (out.length >= MAX_BRAINSTORM_SUGGESTIONS) break
+    let label = ''
+    let text = ''
+    if (typeof raw === 'string') {
+      text = cleanText(raw, { ...options, maxLength: 200 })
+      label = text.length > 16 ? text.slice(0, 15).trim() + '…' : text
+    } else {
+      const item = object(raw)
+      if (!item) continue
+      label = cleanText(item.label || item.title || item.short || '', { ...options, maxLength: 28 })
+      text = cleanText(item.text || item.prompt || item.message || item.content || '', { ...options, maxLength: 200 })
+      if (!label && text) {
+        label = text.length > 16 ? text.slice(0, 15).trim() + '…' : text
+      }
+      if (!text && label) {
+        text = label
+      }
+    }
+    if (!label || !text) continue
+    const labelKey = label.toLowerCase()
+    const textKey = text.toLowerCase()
+    if (seenLabels.has(labelKey) || seenTexts.has(textKey)) continue
+    seenLabels.add(labelKey)
+    seenTexts.add(textKey)
+    out.push({ label, text })
+  }
+  return out
+}
+
+export function normalizeBrainstormSuggestionsState(raw, options = {}) {
+  const src = object(raw)
+  if (!src) return emptyBrainstormSuggestions()
+  const items = normalizeBrainstormSuggestions(src.items ?? src.suggestions, options)
+  const contextKey = str(src.contextKey).trim().slice(0, 260)
+  const updatedAt = Math.max(0, Number(src.updatedAt) || 0)
+  return {
+    items,
+    contextKey: items.length > 0 ? contextKey : '',
+    updatedAt: items.length > 0 ? updatedAt : 0
+  }
+}
+
 export function emptyPlotCompass() {
   return {
     version: 1,
@@ -305,7 +361,8 @@ export function emptyPlotCompass() {
     longTerm: [],
     pinned: { shortTerm: null, midTerm: null, longTerm: null },
     archived: [],
-    chatHistory: []
+    chatHistory: [],
+    brainstormSuggestions: emptyBrainstormSuggestions()
   }
 }
 
@@ -389,7 +446,8 @@ export function readPlotCompass(value) {
       longTerm: resolvePin(longTerm, rawPinned.longTerm)
     },
     archived,
-    chatHistory
+    chatHistory,
+    brainstormSuggestions: normalizeBrainstormSuggestionsState(src.brainstormSuggestions)
   }
 }
 
@@ -961,13 +1019,32 @@ export function appendPlotCompassChat(previousRaw, entry = {}, { now = Date.now(
 }
 
 /**
- * 清空剧情罗盘脑暴聊天历史。
+ * 清空剧情罗盘脑暴聊天历史（同时清空已缓存的实时预测建议）。
  */
 export function clearPlotCompassChat(previousRaw, { now = Date.now() } = {}) {
   const next = readPlotCompass(previousRaw)
   next.chatHistory = []
+  next.brainstormSuggestions = emptyBrainstormSuggestions()
   next.updatedAt = now
   return next
+}
+
+/**
+ * 计算脑暴实时预测建议的上下文指纹，用于判断已缓存建议是否仍与当前回合、对话、聚焦路线及目标一致。
+ */
+export function buildBrainstormSuggestionContextKey(compassRaw, { latestTurn = 0, focusedRoute = null } = {}) {
+  const compass = readPlotCompass(compassRaw)
+  const turn = Math.max(0, Number(latestTurn) || 0, Number(compass.basedOnTurn) || 0)
+  const lastMsg = compass.chatHistory.length > 0 ? compass.chatHistory[compass.chatHistory.length - 1] : null
+  const lastMsgId = lastMsg ? str(lastMsg.id) : ''
+  const focusHorizon = PLOT_COMPASS_HORIZONS.includes(focusedRoute?.horizon) ? focusedRoute.horizon : ''
+  const focusRouteId = focusHorizon ? str(focusedRoute?.routeId).trim() : ''
+  const focusKey = focusHorizon && focusRouteId ? `${focusHorizon}:${focusRouteId}` : ''
+  const goal = activePlotCompassGoal(compass)
+  const goalKey = goal ? `${goal.horizon}:${goal.text.slice(0, 32)}` : ''
+  const pinnedKey = `${compass.pinned.shortTerm || ''},${compass.pinned.midTerm || ''},${compass.pinned.longTerm || ''}`
+  const digestKey = str(compass.situationDigest).slice(0, 32)
+  return `t:${turn}|m:${lastMsgId}|f:${focusKey}|g:${goalKey}|p:${pinnedKey}|d:${digestKey}`
 }
 
 export function activePlotCompassRoutes(compassRaw) {
@@ -1671,8 +1748,149 @@ export const PLOT_COMPASS_BRAINSTORM_SYSTEM = [
   '3) SCOPED UPDATES & OPEN-INTENT BEATS: When calling `plot_compass_submit`, set `targetScope` accurately (`shortTerm`, `midTerm`, `longTerm`, or `all`) so unmentioned horizons stay untouched, and respect the configured per-horizon route count limit (default up to 4). Write each `shortTerm` beat as a multi-turn stage (`text` = the state shift it reaches, `turns` 1–3, `friction` = the live resistance that keeps it from resolving in one turn, `doneWhen` = the verifiable sign it is complete) and `milestones` as concise chapter turns, never as rigid micro-actions, so per-turn choices retain creative freedom. Never fabricate deus ex machina teleportation or break passive constraints.',
   '4) GOAL-ORIENTED CONVERGENCE: Whenever `<player_goal>` is active, both your brainstorming angles and any routes submitted via `plot_compass_submit` MUST steer toward and achieve the player\'s locked target outcome (differentiating by tactics and paths rather than opposing endings), unless the player explicitly asks to change the goal.',
   '5) AFTER TOOL CALL: After `plot_compass_submit` succeeds, still reply with a brief natural-language confirmation summarizing what changed so the player can review it right in the chat.',
-  '6) NOVEL REFERENCE ADAPTATION (When `<novel_reference_blueprint>` is present): Borrow the blueprint\'s conflict craft and `frictionDesign` to enrich this game\'s characters and worldbook hooks while strictly obeying `<latest_scene_snapshot>` and `<player_goal>`, NEVER leaking source proper nouns. You may call `novel_blueprint_inspect` to examine units before replying or calling `plot_compass_submit`.'
+  '6) NOVEL REFERENCE ADAPTATION (When `<novel_reference_blueprint>` is present): Borrow the blueprint\'s conflict craft and `frictionDesign` to enrich this game\'s characters and worldbook hooks while strictly obeying `<latest_scene_snapshot>` and `<player_goal>`, NEVER leaking source proper nouns. You may call `novel_blueprint_inspect` to examine units before replying or calling `plot_compass_submit`.',
+  '7) REAL-TIME FOLLOW-UP SUGGESTIONS: At the very end of every reply (after your visible response), append a `<brainstorm_suggestions>` block containing strictly valid JSON with 4 concrete, story-specific next-step prompts the player might click next: `<brainstorm_suggestions>{"suggestions":[{"label":"<1 emoji + 4–10字具体短签>","text":"<18–75字可直接发给你的下一句具体追问或落盘指令>"}]}</brainstorm_suggestions>`. Ground every suggestion in concrete characters, clues, options, or twists from this conversation and `<latest_scene_snapshot>` (never generic filler). Mix deepening/combining discussed ideas, probing counter-moves/consequences, and turning a chosen direction into routes.'
 ].join('\n')
+
+export const PLOT_COMPASS_SUGGESTIONS_SYSTEM = [
+  'You are the real-time follow-up prompt predictor for the Plot Compass Brainstorm Co-pilot in an interactive story game.',
+  'Predict 4 crisp, high-value, immediately clickable brainstorm prompts that the player is most likely to ask NEXT, strictly grounded in the concrete characters, places, props, clues, active routes, and latest brainstorm messages.',
+  'Write in the story\'s language (default Simplified Chinese).',
+  'Diversity rules:',
+  '- When `<brainstorm_conversation>` has a recent assistant reply: directly follow up on what the assistant just proposed — (1) deepen or combine the most promising angle/options, (2) probe a specific character\'s counter-move, hidden motive, or emotional fallout, (3) escalate tension / add a causal twist building on the discussion, (4) an actionable convergence prompt (e.g. turning a concrete discussed direction into shortTerm/midTerm routes).',
+  '- When `<focused_route>` is present (and no/early conversation): tailor all 4 prompts directly to THAT route — (1) opponent counterplay / friction upgrade on its current stage, (2) a route-specific twist, dilemma, or price, (3) weaving in a dormant worldbook hook or mid-term payoff, (4) an alternate pacing or resolution angle (bluff, trade, or 1-turn eruption) using concrete details.',
+  '- When starting fresh global brainstorm: (1) pull in a specific unresolved clue or dormant worldbook hook (tease without spoiling secrets outright), (2) a causal twist or third-party move rooted in `<latest_scene_snapshot>`, (3) a present character\'s hidden agenda or imminent reaction, (4) a clever breakout/turning point leveraging the live scene or `<player_goal>`.',
+  'Strict formatting rules:',
+  '- Every `label` MUST start with 1 fitting emoji + space + 4–10 concise characters naming a concrete character, clue, option, or angle (FORBID generic clichés like "挖掘未触发暗线", "加一个冲突反转", "探讨角色真实动机", "设计破局契机").',
+  '- Every `text` MUST be a concrete, natural first-person player message (18–75 characters) ready to send directly to the brainstorm co-pilot.',
+  '- If `<avoid_previous_suggestions>` is provided, generate fresh, non-repeating angles.',
+  '- Output ONLY a single valid JSON object with no extra commentary: {"suggestions":[{"label":"...","text":"..."}]}'
+].join('\n')
+
+function formatFocusedRouteForSuggestions(compass, focusedRoute) {
+  const horizon = PLOT_COMPASS_HORIZONS.includes(focusedRoute?.horizon) ? focusedRoute.horizon : ''
+  const routeId = horizon ? str(focusedRoute?.routeId).trim() : ''
+  if (!horizon || !routeId) return ''
+  const route = (compass[horizon] || []).find(item => item && item.id === routeId)
+  if (!route) return ''
+  const horizonLabel = PLOT_COMPASS_GOAL_HORIZON_LABELS[horizon] || horizon
+  const lines = [
+    `Focused Horizon: ${horizon} (${horizonLabel})`,
+    `Route: ${route.tag ? `〔${route.tag}〕` : ''}${route.title}`,
+    route.direction ? `Direction: ${route.direction}` : '',
+    route.summary ? `Summary: ${route.summary}` : '',
+    route.vision ? `Vision: ${route.vision}` : '',
+    route.causalBasis ? `Causal Basis: ${route.causalBasis}` : ''
+  ].filter(Boolean)
+  const steps = horizon === 'shortTerm' ? route.beats : (horizon === 'midTerm' ? route.milestones : [])
+  if (Array.isArray(steps) && steps.length > 0) {
+    lines.push('Steps:')
+    steps.forEach((step, idx) => {
+      const mark = step.done ? '✓' : '○'
+      const friction = step.friction ? ` | 阻力: ${step.friction}` : ''
+      const doneWhen = step.doneWhen ? ` | 达成标志: ${step.doneWhen}` : ''
+      lines.push(`  ${idx + 1}. [${mark}] ${step.text}${friction}${doneWhen}`)
+    })
+  }
+  return lines.join('\n')
+}
+
+/**
+ * 组装紧凑的高信噪比上下文，供轻量模型实时预测脑暴下一句快捷建议。
+ */
+export function buildPlotCompassSuggestionsPrompt({
+  card,
+  messages = [],
+  posture = '',
+  ledger = null,
+  compass: explicitCompass,
+  worldbookEntries = [],
+  activatedWorldbookTitles = [],
+  focusedRoute = null,
+  previousLabels = []
+} = {}) {
+  const compass = readPlotCompass(explicitCompass)
+  const blocks = []
+
+  const cardLines = [
+    card?.name ? `Card: ${str(card.name)}` : '',
+    card?.description ? str(card.description).slice(0, 700) : ''
+  ].filter(Boolean).join('\n')
+  if (cardLines) blocks.push(promptSection('card_profile', cardLines))
+
+  const freezeSnapshot = extractSceneFreezeSnapshot({ messages, posture, ledger })
+  if (freezeSnapshot.text) {
+    blocks.push(promptSection('latest_scene_snapshot', freezeSnapshot.text))
+  }
+
+  const recentLines = []
+  let charUsed = 0
+  for (let i = messages.length - 1; i >= 0 && recentLines.length < 6; i--) {
+    const msg = messages[i]
+    if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) continue
+    const raw = msg.role === 'assistant'
+      ? extractStoryProseForGrounding(msg.sourceText ?? msg.text)
+      : str(msg.sourceText ?? msg.text).trim()
+    if (!raw) continue
+    const clipped = raw.length > 650 ? raw.slice(0, 260) + '…' + raw.slice(-360) : raw
+    if (recentLines.length >= 2 && charUsed + clipped.length > 2400) break
+    charUsed += clipped.length
+    recentLines.unshift(`[${msg.role === 'user' ? '玩家' : '正文'} · 第${msg.turn || '?'}轮]\n${clipped}`)
+  }
+  if (recentLines.length > 0) {
+    blocks.push(promptSection('recent_story_tail', recentLines.join('\n\n')))
+  }
+
+  const dormantHooks = extractDormantWorldbookHooks(worldbookEntries, { activatedWorldbookTitles }, { limit: 4 })
+  if (dormantHooks.length > 0) {
+    const hookLines = dormantHooks.map((hook, idx) => `${idx + 1}. [${hook.title}]: ${hook.snippet}`).join('\n')
+    blocks.push(promptSection('dormant_worldbook_hooks', hookLines))
+  }
+
+  const activeGoal = activePlotCompassGoal(compass)
+  if (activeGoal) {
+    const label = PLOT_COMPASS_GOAL_HORIZON_LABELS[activeGoal.horizon] || '短期'
+    blocks.push(promptSection('player_goal', `[${label}] ${activeGoal.text}`))
+  }
+
+  const boardLines = []
+  if (compass.situationDigest) boardLines.push(`Situation Digest: ${compass.situationDigest}`)
+  const { shortTerm: pinnedShort, midTerm: pinnedMid, longTerm: pinnedLong } = activePlotCompassRoutes(compass)
+  if (pinnedShort) {
+    const nextBeat = (pinnedShort.beats || []).find(s => !s.done)
+    boardLines.push(`Pinned Short-Term: 〔${pinnedShort.tag}〕${pinnedShort.title}${nextBeat ? ` -> 当前阶段：${nextBeat.text}` : ''}`)
+  }
+  if (pinnedMid) boardLines.push(`Pinned Mid-Term: 〔${pinnedMid.tag}〕${pinnedMid.title}`)
+  if (pinnedLong) boardLines.push(`Pinned Long-Term: 〔${pinnedLong.tag}〕${pinnedLong.title}`)
+  if (!pinnedShort && compass.shortTerm.length > 0) {
+    boardLines.push('Available Short-Term Routes: ' + compass.shortTerm.slice(0, 4).map(r => `〔${r.tag}〕${r.title}`).join('；'))
+  }
+  if (boardLines.length > 0) blocks.push(promptSection('compass_board', boardLines.join('\n')))
+
+  const focusedText = formatFocusedRouteForSuggestions(compass, focusedRoute)
+  if (focusedText) {
+    blocks.push(promptSection('focused_route', focusedText))
+  }
+
+  const recentChat = compass.chatHistory.slice(-6)
+  if (recentChat.length > 0) {
+    const chatLines = recentChat.map((item, idx) => {
+      const isLast = idx === recentChat.length - 1
+      const limit = isLast ? 1600 : 420
+      const clipped = item.text.length > limit ? item.text.slice(0, limit) + '…' : item.text
+      return `[${item.role === 'user' ? '玩家' : '罗盘助手'}${item.scopeApplied ? ` · 已更新${item.scopeApplied}` : ''}]\n${clipped}`
+    })
+    blocks.push(promptSection('brainstorm_conversation', chatLines.join('\n\n')))
+  }
+
+  const avoid = (Array.isArray(previousLabels) ? previousLabels : []).map(v => str(v).trim()).filter(Boolean).slice(0, 8)
+  if (avoid.length > 0) {
+    blocks.push(promptSection('avoid_previous_suggestions', 'Generate fresh angles different from: ' + avoid.join(' / ')))
+  }
+
+  blocks.push('Return strictly JSON: {"suggestions":[{"label":"<emoji + 4-10字>","text":"<18-75字具体提问>"}]}')
+  return blocks.filter(Boolean).join('\n\n')
+}
 
 export function buildPlotCompassBrainstormPrompt(params) {
   const { compass: explicitCompass, chat, message = '' } = params
@@ -1715,9 +1933,72 @@ export const PLOT_COMPASS_PROGRESS_SYSTEM = [
   '- Output ONLY a single valid JSON object with no extra commentary: {"completed":[{"key":"<key>","evidence":"<verbatim prose excerpt>"}],"lapsed":[{"horizon":"shortTerm"|"midTerm","routeId":"<id>","reason":"<brief reason>"}]} (use [] when empty).'
 ].join('\n')
 
-const GROUNDING_STRIP_BLOCK_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)>|<!--[\s\S]*?-->/gi
-const BRAINSTORM_STRIP_TAG_RE = /<\/?(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>/gi
+const GROUNDING_STRIP_BLOCK_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)>|<!--[\s\S]*?-->/gi
+const BRAINSTORM_SUGGESTIONS_BLOCK_RE = /<brainstorm_suggestions\b[^>]*>([\s\S]*?)<\/brainstorm_suggestions>/gi
+const BRAINSTORM_SUGGESTIONS_UNCLOSED_RE = /<brainstorm_suggestions\b[^>]*>[\s\S]*$/i
+const BRAINSTORM_STRIP_TAG_RE = /<\/?(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)\b[^>]*>/gi
 const GROUNDING_NOISE_RE = /[\s\p{P}\p{S}]+/gu
+
+function parseJsonValueLenient(raw) {
+  if (raw && typeof raw === 'object') return raw
+  let source = str(raw).trim()
+  if (!source) return null
+  if (source.startsWith('```')) {
+    const nl = source.indexOf('\n')
+    if (nl >= 0) source = source.slice(nl + 1)
+    if (source.endsWith('```')) source = source.slice(0, -3)
+    source = source.trim()
+  }
+  try {
+    return JSON.parse(source)
+  } catch {}
+  const objStart = source.indexOf('{')
+  const objEnd = source.lastIndexOf('}')
+  const arrStart = source.indexOf('[')
+  const arrEnd = source.lastIndexOf(']')
+  const candidates = []
+  if (objStart >= 0 && objEnd > objStart) candidates.push({ start: objStart, slice: source.slice(objStart, objEnd + 1) })
+  if (arrStart >= 0 && arrEnd > arrStart) candidates.push({ start: arrStart, slice: source.slice(arrStart, arrEnd + 1) })
+  candidates.sort((a, b) => a.start - b.start)
+  for (const cand of candidates) {
+    try {
+      return JSON.parse(cand.slice)
+    } catch {}
+  }
+  return null
+}
+
+/**
+ * 从脑暴助手原始回复末尾的 `<brainstorm_suggestions>` 区块中提取实时预测建议。
+ */
+export function extractBrainstormSuggestionsFromReply(rawText, options = {}) {
+  const source = str(rawText)
+  if (!source) return []
+  let lastInner = ''
+  BRAINSTORM_SUGGESTIONS_BLOCK_RE.lastIndex = 0
+  let match
+  while ((match = BRAINSTORM_SUGGESTIONS_BLOCK_RE.exec(source)) !== null) {
+    lastInner = match[1]
+  }
+  if (!lastInner) return []
+  const parsed = parseJsonValueLenient(lastInner)
+  return normalizeBrainstormSuggestions(parsed, options)
+}
+
+/**
+ * 解析轻量实时建议预测模型返回的 JSON 建议列表（兼容思考标签、代码块与数组/对象结构）。
+ */
+export function parseBrainstormSuggestionsResponse(rawText, options = {}) {
+  const source = str(rawText).trim()
+  if (!source) return []
+  const fromTag = extractBrainstormSuggestionsFromReply(source, options)
+  if (fromTag.length > 0) return fromTag
+  const stripped = source
+    .replace(/<(?:thinking|thought|analysis)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|analysis)>/gi, '\n')
+    .trim()
+  const parsed = parseJsonValueLenient(stripped)
+  return normalizeBrainstormSuggestions(parsed, options)
+}
 
 export function extractStoryProseForGrounding(text) {
   return str(text)
@@ -1728,12 +2009,13 @@ export function extractStoryProseForGrounding(text) {
 }
 
 /**
- * 清理脑暴助手回复中的思维链与内部控制标签，同时保留 Markdown 段落、列表与换行结构。
+ * 清理脑暴助手回复中的思维链、实时建议块与内部控制标签，同时保留 Markdown 段落、列表与换行结构。
  */
 export function cleanBrainstormReplyText(text) {
   return str(text)
     .replace(/\r\n?/g, '\n')
     .replace(GROUNDING_STRIP_BLOCK_RE, '\n')
+    .replace(BRAINSTORM_SUGGESTIONS_UNCLOSED_RE, '')
     .replace(BRAINSTORM_STRIP_TAG_RE, '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')

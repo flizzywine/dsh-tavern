@@ -2,9 +2,11 @@ import {
   PLOT_COMPASS_BRAINSTORM_SYSTEM,
   PLOT_COMPASS_DEFAULT_MAX_ROUTES,
   PLOT_COMPASS_GOAL_HORIZON_LABELS,
+  PLOT_COMPASS_HORIZONS,
   PLOT_COMPASS_PROGRESS_SYSTEM,
   PLOT_COMPASS_SCOPES,
   PLOT_COMPASS_SUBMIT_TOOL_NAME,
+  PLOT_COMPASS_SUGGESTIONS_SYSTEM,
   activePlotCompassGoal,
   appendPlotCompassChat,
   applyPlotCompassAutoProgress,
@@ -14,21 +16,25 @@ import {
   applyPlotCompassPin,
   applyPlotCompassPreferences,
   applyPlotCompassStepToggle,
+  buildBrainstormSuggestionContextKey,
   buildPlotCompassBrainstormPrompt,
   buildPlotCompassChatSubmitTool,
   buildPlotCompassMaterial,
   buildPlotCompassProgressPrompt,
   buildPlotCompassSubmitTool,
+  buildPlotCompassSuggestionsPrompt,
   cleanBrainstormReplyText,
   clearPlotCompassChat,
   collectAssistantProseForGrounding,
   collectPendingCompassSteps,
   collectTrackableCompassRoutes,
   emptyPlotCompass,
+  extractBrainstormSuggestionsFromReply,
   isPlotCompassEnabled,
   mergePlotCompassUpdate,
   normalizePlotCompassAttachPreset,
   normalizePlotCompassMaxRoutes,
+  parseBrainstormSuggestionsResponse,
   parsePlotCompassProgressOutcome,
   parsePlotCompassSubmission,
   readPlotCompass,
@@ -155,13 +161,42 @@ function extractSectionsFallback(requestContext) {
 
 const CHAT_STREAM_PUBLISH_INTERVAL_MS = 60
 const CHAT_STREAM_TEXT_LIMIT = 4000
-const CLOSED_INTERNAL_TAG_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)>|<!--[\s\S]*?-->/gi
-const UNCLOSED_INTERNAL_TAG_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>[\s\S]*$/i
+const MAX_SUGGESTION_CACHE_PER_GAME = 8
+const CLOSED_INTERNAL_TAG_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)>|<!--[\s\S]*?-->/gi
+const UNCLOSED_INTERNAL_TAG_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)\b[^>]*>[\s\S]*$/i
+const STREAM_INTERNAL_TAG_NAMES = Object.freeze([
+  'thinking', 'thought', 'konatan_planning', 'draft_notes', 'logic_check',
+  'updatevariable', 'jsonpatch', 'mvu_update', 'analysis', 'brainstorm_suggestions'
+])
+
+function trimTrailingPartialInternalTag(text) {
+  const lt = text.lastIndexOf('<')
+  if (lt < 0) return text
+  const tail = text.slice(lt)
+  if (tail.includes('>')) return text
+  const lower = tail.slice(1).toLowerCase()
+  if (!lower) return text
+  if (STREAM_INTERNAL_TAG_NAMES.some(name => name.startsWith(lower))) {
+    return text.slice(0, lt)
+  }
+  return text
+}
 
 function sanitizeBrainstormStreamText(raw) {
   const withoutClosed = str(raw).replace(CLOSED_INTERNAL_TAG_RE, '\n')
   const withoutUnclosed = withoutClosed.replace(UNCLOSED_INTERNAL_TAG_RE, '')
-  return cleanBrainstormReplyText(withoutUnclosed).slice(0, CHAT_STREAM_TEXT_LIMIT)
+  const withoutPartial = trimTrailingPartialInternalTag(withoutUnclosed)
+  return cleanBrainstormReplyText(withoutPartial).slice(0, CHAT_STREAM_TEXT_LIMIT)
+}
+
+function resolveFocusedRouteForCompass(compass, focusedRoute) {
+  if (!focusedRoute || typeof focusedRoute !== 'object') return null
+  const horizon = PLOT_COMPASS_HORIZONS.includes(focusedRoute.horizon) ? focusedRoute.horizon : ''
+  const routeId = horizon ? str(focusedRoute.routeId).trim() : ''
+  if (!horizon || !routeId) return null
+  const list = Array.isArray(compass?.[horizon]) ? compass[horizon] : []
+  if (!list.some(item => item && item.id === routeId)) return null
+  return { horizon, routeId }
 }
 
 export function createPlotCompassService({
@@ -182,7 +217,42 @@ export function createPlotCompassService({
   const jobs = new Map()
   const chatStreams = new Map()
   const progressJobs = new Set()
+  const suggestionJobs = new Map()
+  const suggestionCache = new Map()
   let fallbackModelSelection = 'background'
+
+  function getCachedSuggestions(gameId, contextKey) {
+    const id = str(gameId)
+    const bucket = suggestionCache.get(id)
+    if (!bucket || !contextKey) return null
+    const hit = bucket.get(contextKey)
+    return hit && Array.isArray(hit.items) && hit.items.length > 0 ? structuredClone(hit) : null
+  }
+
+  function rememberSuggestions(gameId, payload) {
+    const id = str(gameId)
+    if (!id || !payload || !payload.contextKey || !Array.isArray(payload.items) || payload.items.length === 0) return
+    let bucket = suggestionCache.get(id)
+    if (!bucket) {
+      bucket = new Map()
+      suggestionCache.set(id, bucket)
+    }
+    bucket.delete(payload.contextKey)
+    bucket.set(payload.contextKey, structuredClone(payload))
+    while (bucket.size > MAX_SUGGESTION_CACHE_PER_GAME) {
+      const oldestKey = bucket.keys().next().value
+      bucket.delete(oldestKey)
+    }
+  }
+
+  function abortSuggestionJob(gameId, reason = '脑暴建议预测已取消') {
+    const id = str(gameId)
+    const active = suggestionJobs.get(id)
+    if (active) {
+      active.controller.abort(new Error(reason))
+      suggestionJobs.delete(id)
+    }
+  }
   let blueprintJob = null
   let blueprintTaskState = {
     status: 'idle',
@@ -502,7 +572,7 @@ export function createPlotCompassService({
     }
   }
 
-  async function executeBrainstormChat({ gameId, userMsgId, message, model, controller }) {
+  async function executeBrainstormChat({ gameId, userMsgId, message, focusedRoute = null, model, controller }) {
     let submitted = null
     let submissionError = null
     let runResult = null
@@ -591,7 +661,12 @@ export function createPlotCompassService({
       })
 
       controller.signal.throwIfAborted()
-      const rawReplyText = cleanBrainstormReplyText(runResult?.text || '')
+      const rawModelText = str(runResult?.text || '')
+      const extractedSuggestions = extractBrainstormSuggestionsFromReply(rawModelText, {
+        card: ctxData.card,
+        playerName: ctxData.playerName
+      })
+      const rawReplyText = cleanBrainstormReplyText(rawModelText)
       const scopeApplied = submitted ? submitted.targetScope : ''
       const scopeLabel = scopeApplied === 'shortTerm' ? '今期' : scopeApplied === 'midTerm' ? '中期' : scopeApplied === 'longTerm' ? '长期' : '全部层级'
       const assistantText = rawReplyText || (submitted
@@ -603,6 +678,7 @@ export function createPlotCompassService({
 
       const traceSessionId = str(runResult?.traceSessionId)
       const latestTurn = await contextReader.latestTurn(gameId).catch(() => basedOnTurn)
+      const assistantMsgId = `compass-a-${now()}-${Math.random().toString(36).slice(2, 6)}`
       await store.updateGame(gameId, current => {
         if (!isPlotCompassEnabled(current)) return undefined
         let nextCompass = readPlotCompass(current.compass)
@@ -615,12 +691,27 @@ export function createPlotCompassService({
           })
         }
         nextCompass = appendPlotCompassChat(nextCompass, {
+          id: assistantMsgId,
           role: 'assistant',
           text: assistantText,
           scopeApplied,
           turn: latestTurn || basedOnTurn,
           createdAt: now()
         }, { now: now() })
+        if (extractedSuggestions.length > 0) {
+          const resolvedFocus = resolveFocusedRouteForCompass(nextCompass, focusedRoute)
+          const suggestionKey = buildBrainstormSuggestionContextKey(nextCompass, {
+            latestTurn: latestTurn || basedOnTurn,
+            focusedRoute: resolvedFocus
+          })
+          const suggestionState = {
+            items: extractedSuggestions,
+            contextKey: suggestionKey,
+            updatedAt: now()
+          }
+          nextCompass.brainstormSuggestions = suggestionState
+          rememberSuggestions(gameId, suggestionState)
+        }
         current.compass = nextCompass
         current.task = {
           status: 'done',
@@ -695,7 +786,7 @@ export function createPlotCompassService({
     return { status: 'running', scope: normalizedScope }
   }
 
-  async function chat({ gameId, message, wait = false } = {}) {
+  async function chat({ gameId, message, focusedRoute = null, wait = false } = {}) {
     const id = str(gameId)
     if (!id) throw new Error('请先打开游玩会话')
     const trimmed = str(message).trim().slice(0, 800)
@@ -706,6 +797,7 @@ export function createPlotCompassService({
     const model = await resolveModel(id, record)
     if (!model) throw new Error('请先配置可用的剧情罗盘模型（或前台/后台模型）')
 
+    abortSuggestionJob(id, '已发起新脑暴对话')
     const userMsgId = `compass-u-${now()}-${Math.random().toString(36).slice(2, 6)}`
     const turn = await contextReader.latestTurn(id).catch(() => 0)
     const controller = new AbortController()
@@ -740,6 +832,7 @@ export function createPlotCompassService({
       gameId: id,
       userMsgId,
       message: trimmed,
+      focusedRoute,
       model,
       controller
     }).catch(onError).finally(() => {
@@ -760,9 +853,126 @@ export function createPlotCompassService({
     return { status: 'running', scope: 'chat' }
   }
 
+  async function predictBrainstormSuggestions({ gameId, focusedRoute = null, force = false } = {}) {
+    const id = str(gameId)
+    if (!id) throw new Error('请先打开游玩会话')
+    const record = await store.readGame(id)
+    if (!isPlotCompassEnabled(record)) {
+      return { status: 'disabled', suggestions: null }
+    }
+    const compass = readPlotCompass(record.compass)
+    const resolvedFocus = resolveFocusedRouteForCompass(compass, focusedRoute)
+    const latestTurn = await contextReader.latestTurn(id).catch(() => 0)
+    const contextKey = buildBrainstormSuggestionContextKey(compass, {
+      latestTurn,
+      focusedRoute: resolvedFocus
+    })
+
+    if (!force) {
+      const persisted = compass.brainstormSuggestions
+      if (persisted?.items?.length > 0 && persisted.contextKey === contextKey) {
+        rememberSuggestions(id, persisted)
+        return { status: 'cached', suggestions: persisted }
+      }
+      const cached = getCachedSuggestions(id, contextKey)
+      if (cached) {
+        return { status: 'cached', suggestions: cached }
+      }
+      const existing = suggestionJobs.get(id)
+      if (existing && existing.contextKey === contextKey) {
+        return await existing.promise
+      }
+    }
+
+    abortSuggestionJob(id, force ? '玩家主动刷新脑暴建议' : '脑暴上下文已变化')
+
+    if (typeof callModel !== 'function') {
+      return { status: 'unavailable', suggestions: null }
+    }
+    const model = await resolveModel(id, record)
+    if (!model) {
+      return { status: 'unavailable', suggestions: null }
+    }
+
+    const previousItems = force
+      ? (getCachedSuggestions(id, contextKey)?.items
+        || (compass.brainstormSuggestions?.contextKey === contextKey ? compass.brainstormSuggestions.items : []))
+      : []
+    const previousLabels = previousItems.map(item => item.label)
+
+    const controller = new AbortController()
+    const entry = { controller, contextKey, promise: null }
+    const promise = (async () => {
+      try {
+        const ctxData = await loadGenerationContext(id, record)
+        controller.signal.throwIfAborted()
+        const prompt = buildPlotCompassSuggestionsPrompt({
+          card: ctxData.card,
+          messages: ctxData.messages,
+          posture: ctxData.posture,
+          ledger: ctxData.ledger,
+          compass,
+          worldbookEntries: ctxData.worldbookEntries,
+          activatedWorldbookTitles: ctxData.activatedWorldbookTitles,
+          focusedRoute: resolvedFocus,
+          previousLabels
+        })
+        const rawReply = await callModel({
+          gameId: id,
+          selection: model,
+          temperature: force ? 0.85 : 0.7,
+          maxTokens: 1024,
+          system: PLOT_COMPASS_SUGGESTIONS_SYSTEM,
+          messages: [{ role: 'user', content: prompt }],
+          signal: controller.signal
+        })
+        controller.signal.throwIfAborted()
+        const outputText = typeof rawReply === 'string' ? rawReply : str(rawReply?.output ?? rawReply?.text)
+        const items = parseBrainstormSuggestionsResponse(outputText, {
+          card: ctxData.card,
+          playerName: ctxData.playerName
+        })
+        if (items.length === 0) {
+          return { status: 'empty', suggestions: null }
+        }
+        const suggestionState = { items, contextKey, updatedAt: now() }
+        rememberSuggestions(id, suggestionState)
+        let persistedUpdated = false
+        await store.updateGame(id, current => {
+          if (!isPlotCompassEnabled(current)) return undefined
+          const currentCompass = readPlotCompass(current.compass)
+          const currentKey = buildBrainstormSuggestionContextKey(currentCompass, {
+            latestTurn,
+            focusedRoute: resolveFocusedRouteForCompass(currentCompass, resolvedFocus)
+          })
+          if (currentKey !== contextKey) return undefined
+          currentCompass.brainstormSuggestions = suggestionState
+          current.compass = currentCompass
+          persistedUpdated = true
+          return current
+        }).catch(() => {})
+        if (persistedUpdated) onStatus(id)
+        return { status: 'done', suggestions: suggestionState }
+      } catch (err) {
+        if (controller.signal.aborted || err?.name === 'AbortError') {
+          return { status: 'aborted', suggestions: null }
+        }
+        return { status: 'failed', error: str(err?.message || err) || '脑暴建议预测失败', suggestions: null }
+      } finally {
+        if (suggestionJobs.get(id) === entry) suggestionJobs.delete(id)
+      }
+    })()
+
+    entry.promise = promise
+    suggestionJobs.set(id, entry)
+    return await promise
+  }
+
   async function clearChat({ gameId } = {}) {
     const id = str(gameId)
     if (!id) throw new Error('请先打开游玩会话')
+    abortSuggestionJob(id, '已清空脑暴记录')
+    suggestionCache.delete(id)
     const saved = await store.updateGame(id, current => {
       current.compass = clearPlotCompassChat(current.compass, { now: now() })
       return current
@@ -794,6 +1004,7 @@ export function createPlotCompassService({
         active.controller.abort(new Error('玩家已关闭剧情罗盘'))
         jobs.delete(id)
       }
+      abortSuggestionJob(id, '玩家已关闭剧情罗盘')
       clearChatStream(id)
     }
     const saved = await store.updateGame(id, current => {
@@ -1582,6 +1793,7 @@ export function createPlotCompassService({
     viewState,
     generate,
     chat,
+    predictBrainstormSuggestions,
     clearChat,
     cancel,
     setEnabled,
@@ -1613,6 +1825,8 @@ export function createPlotCompassService({
       }
       chatStreams.delete(id)
       progressJobs.delete(id)
+      abortSuggestionJob(id, '会话已移除')
+      suggestionCache.delete(id)
     }
   })
 }

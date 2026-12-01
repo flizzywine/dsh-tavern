@@ -150,6 +150,7 @@ const PC_HELP = Object.freeze({
 
   brainstorm: [
     '独立「脑爆」页签是你的编剧搭档对话台：你可以自由讨论灵感、追问伏笔或试探转折，AI 会结合人设、现场定格与世界书暗线给出方案，不会直接覆盖当前已生成的路线卡片。',
+    '输入框上方的建议胶囊会由模型结合最新剧情、当前讨论与聚焦路线实时预测生成，点击即可直接发送，也可点右侧「↻」随时换一批。',
     '你也可以在「路线」页点击任意卡片的「💬 带此路线去脑爆」，将指定路线的节拍与阻力上下文带入本页进行聚焦细化。',
     '聊出满意思路后，点回复下方的「✨ 应用为今期」「✦ 应用为全局」或「设为微调引导」即可落盘生效；若不想聊天只想直接重推，点输入栏的「✨ 直接重推」即可按当前方向刷新路线。'
   ].join('\n'),
@@ -491,8 +492,28 @@ function pcEmptyCompass() {
     pinned: { shortTerm: null, midTerm: null, longTerm: null },
     archived: [],
     chatHistory: [],
+    brainstormSuggestions: { items: [], contextKey: '', updatedAt: 0 },
     basedOnTurn: 0
   }
+}
+
+function pcBrainstormSuggestionContextKey(compass, latestTurn, focusedRoute) {
+  const src = compass && typeof compass === 'object' ? compass : {}
+  const turn = Math.max(0, Number(latestTurn) || 0, Number(src.basedOnTurn) || 0)
+  const list = Array.isArray(src.chatHistory) ? src.chatHistory : []
+  const lastMsg = list.length > 0 ? list[list.length - 1] : null
+  const lastMsgId = lastMsg && lastMsg.id ? String(lastMsg.id) : ''
+  const focusHorizon = focusedRoute && ['shortTerm', 'midTerm', 'longTerm'].includes(focusedRoute.horizon)
+    ? focusedRoute.horizon
+    : ''
+  const focusRouteId = focusHorizon && focusedRoute.routeId ? String(focusedRoute.routeId).trim() : ''
+  const focusKey = focusHorizon && focusRouteId ? (focusHorizon + ':' + focusRouteId) : ''
+  const goal = pcActiveGoal(src)
+  const goalKey = goal ? (goal.horizon + ':' + goal.text.slice(0, 32)) : ''
+  const pinned = (src.pinned && typeof src.pinned === 'object') ? src.pinned : {}
+  const pinnedKey = (pinned.shortTerm || '') + ',' + (pinned.midTerm || '') + ',' + (pinned.longTerm || '')
+  const digestKey = String(src.situationDigest || '').slice(0, 32)
+  return 't:' + turn + '|m:' + lastMsgId + '|f:' + focusKey + '|g:' + goalKey + '|p:' + pinnedKey + '|d:' + digestKey
 }
 
 function pcActiveGoal(compass) {
@@ -1035,6 +1056,10 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   const [brainstormHelpOpen, setBrainstormHelpOpen] = useState(false)
   const brainstormHelpRef = pcUseRef(null)
   const chatFeedRef = pcUseRef(null)
+  const [predictedSuggestions, setPredictedSuggestions] = useState({ contextKey: '', items: [], updatedAt: 0, loading: false })
+  const suggestionReqSeqRef = pcUseRef(0)
+  const suggestionInflightKeyRef = pcUseRef('')
+  const failedSuggestionKeysRef = pcUseRef(new Set())
   const [confirmingFresh, setConfirmingFresh] = useState(false)
   const [busyAction, setBusyAction] = useState('')
   const [localError, setLocalError] = useState('')
@@ -1187,6 +1212,10 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     setDigestExpanded(true)
     setFocusedDigestOpen(false)
     setBrainstormHelpOpen(false)
+    setPredictedSuggestions({ contextKey: '', items: [], updatedAt: 0, loading: false })
+    suggestionReqSeqRef.current += 1
+    suggestionInflightKeyRef.current = ''
+    failedSuggestionKeysRef.current = new Set()
     setPickingIndependentModel(false)
     setPickingCustomPreset(false)
     setCustomIntervalOpen(false)
@@ -1506,6 +1535,97 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     return parts.join('\n')
   }
 
+  const focusedRouteRef = activeFocusedRoute
+    ? { horizon: activeFocusedRoute.horizon, routeId: activeFocusedRoute.route.id }
+    : null
+  const currentSuggestionKey = pcBrainstormSuggestionContextKey(compass, latestTurn, focusedRouteRef)
+  const savedSuggestions = compass.brainstormSuggestions && typeof compass.brainstormSuggestions === 'object'
+    ? compass.brainstormSuggestions
+    : null
+  const savedSuggestionItems = savedSuggestions && savedSuggestions.contextKey === currentSuggestionKey && Array.isArray(savedSuggestions.items) && savedSuggestions.items.length > 0
+    ? savedSuggestions.items
+    : null
+  const localSuggestionItems = predictedSuggestions.contextKey === currentSuggestionKey && Array.isArray(predictedSuggestions.items) && predictedSuggestions.items.length > 0
+    ? predictedSuggestions.items
+    : null
+  const localSuggestionTs = Number(predictedSuggestions.updatedAt) || 0
+  const savedSuggestionTs = Number(savedSuggestions && savedSuggestions.updatedAt) || 0
+  const liveSuggestionItems = (localSuggestionItems && (!savedSuggestionItems || localSuggestionTs >= savedSuggestionTs))
+    ? localSuggestionItems
+    : savedSuggestionItems
+  const isPredictingSuggestions = predictedSuggestions.loading && predictedSuggestions.contextKey === currentSuggestionKey
+
+  async function requestBrainstormSuggestions(options) {
+    const force = Boolean(options && options.force)
+    if (!ui || !sessionId || !compassEnabled) return
+    const targetKey = currentSuggestionKey
+    if (!force && suggestionInflightKeyRef.current === targetKey) return
+    const reqSeq = ++suggestionReqSeqRef.current
+    suggestionInflightKeyRef.current = targetKey
+    if (force) failedSuggestionKeysRef.current.delete(targetKey)
+    setPredictedSuggestions(prev => ({
+      contextKey: targetKey,
+      items: prev.contextKey === targetKey ? prev.items : [],
+      updatedAt: prev.contextKey === targetKey ? prev.updatedAt : 0,
+      loading: true
+    }))
+    try {
+      const res = await pcCall(ui, 'plot-compass:suggest-brainstorm', {
+        gameId: sessionId,
+        focusedRoute: focusedRouteRef,
+        force
+      })
+      if (suggestionReqSeqRef.current !== reqSeq) return
+      const items = Array.isArray(res && res.suggestions && res.suggestions.items) ? res.suggestions.items : []
+      const respKey = String((res && res.suggestions && res.suggestions.contextKey) || targetKey)
+      const respTs = Number(res && res.suggestions && res.suggestions.updatedAt) || Date.now()
+      if (items.length > 0) {
+        failedSuggestionKeysRef.current.delete(targetKey)
+        setPredictedSuggestions({ contextKey: respKey, items, updatedAt: respTs, loading: false })
+      } else {
+        if (!res || res.status !== 'aborted') failedSuggestionKeysRef.current.add(targetKey)
+        setPredictedSuggestions(prev => ({
+          contextKey: targetKey,
+          items: prev.contextKey === targetKey ? prev.items : [],
+          updatedAt: prev.contextKey === targetKey ? prev.updatedAt : 0,
+          loading: false
+        }))
+      }
+    } catch {
+      if (suggestionReqSeqRef.current !== reqSeq) return
+      failedSuggestionKeysRef.current.add(targetKey)
+      setPredictedSuggestions(prev => ({
+        contextKey: targetKey,
+        items: prev.contextKey === targetKey ? prev.items : [],
+        updatedAt: prev.contextKey === targetKey ? prev.updatedAt : 0,
+        loading: false
+      }))
+    } finally {
+      if (suggestionReqSeqRef.current === reqSeq && suggestionInflightKeyRef.current === targetKey) {
+        suggestionInflightKeyRef.current = ''
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!ui || !sessionId || !state.loaded || !compassEnabled || !isVisible || panelTab !== 'brainstorm') return
+    if (isRunning) return
+    if (savedSuggestionItems || localSuggestionItems) return
+    if (failedSuggestionKeysRef.current.has(currentSuggestionKey)) return
+    requestBrainstormSuggestions({ force: false })
+  }, [
+    ui,
+    sessionId,
+    state.loaded,
+    compassEnabled,
+    isVisible,
+    panelTab,
+    isRunning,
+    currentSuggestionKey,
+    Boolean(savedSuggestionItems),
+    Boolean(localSuggestionItems)
+  ])
+
   async function sendCompassChat(overrideText) {
     const rawText = String(overrideText !== undefined ? overrideText : guidance).trim()
     if (!rawText || !sessionId || isRunning || busyAction) return
@@ -1516,7 +1636,11 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     setLocalNotice('')
     if (overrideText === undefined) setGuidance('')
     try {
-      await pcCall(ui, 'plot-compass:chat', { gameId: sessionId, message: payloadText })
+      await pcCall(ui, 'plot-compass:chat', {
+        gameId: sessionId,
+        message: payloadText,
+        focusedRoute: focusedRouteRef
+      })
       await refresh()
     } catch (err) {
       setLocalError(String(err && err.message || err))
@@ -1531,6 +1655,10 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     setLocalError('')
     try {
       const res = await pcCall(ui, 'plot-compass:clear-chat', { gameId: sessionId })
+      suggestionReqSeqRef.current += 1
+      suggestionInflightKeyRef.current = ''
+      failedSuggestionKeysRef.current = new Set()
+      setPredictedSuggestions({ contextKey: '', items: [], updatedAt: 0, loading: false })
       if (res.plotCompass) setState(prev => ({ ...prev, plotCompass: res.plotCompass }))
       await refresh()
       notify('已清空脑暴对话记录。')
@@ -3023,7 +3151,14 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                     }, '删除')))
           }))))
 
-  const activeQuickPrompts = activeFocusedRoute ? PC_FOCUSED_QUICK_PROMPTS : PC_BRAINSTORM_QUICK_PROMPTS
+  const fallbackQuickPrompts = activeFocusedRoute ? PC_FOCUSED_QUICK_PROMPTS : PC_BRAINSTORM_QUICK_PROMPTS
+  const stalePredictedItems = (savedSuggestions && Array.isArray(savedSuggestions.items) && savedSuggestions.items.length > 0)
+    ? savedSuggestions.items
+    : (Array.isArray(predictedSuggestions.items) && predictedSuggestions.items.length > 0 ? predictedSuggestions.items : null)
+  const activeQuickPrompts = liveSuggestionItems
+    || (isChatRunning && stalePredictedItems ? stalePredictedItems : null)
+    || (isPredictingSuggestions ? [] : fallbackQuickPrompts)
+  const isUsingPredictedPrompts = Boolean(liveSuggestionItems || (isChatRunning && stalePredictedItems))
 
   const brainstormTabBody = h('div', { className: 'pc-brainstorm-layout', 'aria-label': '剧情罗盘脑暴工作台' },
     h('div', { className: 'pc-brainstorm-top' },
@@ -3185,15 +3320,32 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                       activeChatStreamToolStatus || '正在结合人物卡、当前定格与世界书构思回复…'))) : null)),
 
     h('div', { className: 'pc-brainstorm-composer' },
-      h('div', { className: 'pc-quick-chips', role: 'group', 'aria-label': '快捷灵感提示' },
-        activeQuickPrompts.map(item => h('button', {
-          key: item.label,
-          type: 'button',
-          className: 'pc-chip pc-quick-chip',
-          disabled: isRunning || Boolean(busyAction),
-          title: item.text,
-          onClick: () => sendCompassChat(item.text)
-        }, item.label))),
+      h('div', {
+        className: 'pc-quick-chips' + (isPredictingSuggestions ? ' is-loading' : ''),
+        role: 'group',
+        'aria-label': isUsingPredictedPrompts ? '模型实时预测建议' : '快捷灵感提示'
+      },
+        isPredictingSuggestions && activeQuickPrompts.length === 0
+          ? h('span', { className: 'pc-quick-status', role: 'status' },
+              h(PcSpinner),
+              h('span', null, activeFocusedRoute ? '正在结合该路线实时预测建议…' : '正在结合当前局势实时预测建议…'))
+          : h(Fragment, null,
+              activeQuickPrompts.map(item => h('button', {
+                key: item.label + '|' + item.text,
+                type: 'button',
+                className: 'pc-chip pc-quick-chip' + (isUsingPredictedPrompts ? ' is-predicted' : ''),
+                disabled: isRunning || Boolean(busyAction) || isPredictingSuggestions,
+                title: item.text,
+                onClick: () => sendCompassChat(item.text)
+              }, item.label)),
+              h('button', {
+                type: 'button',
+                className: 'pc-chip pc-quick-chip pc-quick-refresh' + (isPredictingSuggestions ? ' is-spinning' : ''),
+                disabled: isRunning || Boolean(busyAction) || isPredictingSuggestions,
+                title: isUsingPredictedPrompts ? '换一批模型实时预测建议' : '生成模型实时预测建议',
+                'aria-label': isUsingPredictedPrompts ? '换一批实时预测建议' : '生成实时预测建议',
+                onClick: () => requestBrainstormSuggestions({ force: true })
+              }, isPredictingSuggestions ? h(PcSpinner) : '↻'))),
       h('div', { className: 'pc-composer-box' },
         activeFocusedRoute ? h('div', { className: 'pc-composer-ref-row' },
           h('span', { className: 'pc-badge is-ok' },

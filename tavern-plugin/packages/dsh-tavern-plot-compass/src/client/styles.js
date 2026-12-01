@@ -1014,6 +1014,7 @@ const PC_CSS_TEXT = `
   gap: 5px;
   overflow-x: auto;
   padding: 2px 1px;
+  min-height: 30px;
   scrollbar-width: none;
 }
 .pc-quick-chips::-webkit-scrollbar { display: none; }
@@ -1025,9 +1026,34 @@ const PC_CSS_TEXT = `
   min-height: 26px;
   padding: 2px 9px;
 }
+.pc-quick-chip.is-predicted {
+  border-color: color-mix(in oklab, var(--pc-accent) 28%, var(--pc-line-soft));
+}
 .pc-quick-chip:hover:not(:disabled) {
   background: var(--pc-accent-soft);
   border-color: color-mix(in oklab, var(--pc-accent) 45%, transparent);
+}
+.pc-quick-refresh {
+  min-width: 26px;
+  padding: 2px 7px;
+  opacity: 0.72;
+  justify-content: center;
+}
+.pc-quick-refresh:hover:not(:disabled) {
+  opacity: 1;
+}
+.pc-quick-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--pc-line-soft);
+  background: var(--pc-fill);
+  font-size: 11px;
+  opacity: 0.78;
+  white-space: nowrap;
 }
 .pc-composer-box {
   display: flex;

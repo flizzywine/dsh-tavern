@@ -2638,3 +2638,373 @@ test('设置页 UI：附加预设支持关闭 / 跟随本局 / 指定预设切�
 
   await act(async () => { root.unmount() })
 })
+
+test('脑暴实时预测建议域逻辑：标签提取、流式清洗、宽松 JSON 解析与上下文指纹', async () => {
+  const {
+    buildBrainstormSuggestionContextKey,
+    buildPlotCompassSuggestionsPrompt,
+    cleanBrainstormReplyText,
+    emptyPlotCompass,
+    extractBrainstormSuggestionsFromReply,
+    parseBrainstormSuggestionsResponse
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  const rawReply = [
+    '### 反转提案',
+    '* **反转二**：窗台撬痕来自第三方密探。',
+    '* **反转三**：书吏咬出安雅的印签。',
+    '',
+    '<brainstorm_suggestions>',
+    JSON.stringify({
+      suggestions: [
+        { label: '⚡ 反转二+三揉合', text: '把第三方密探和安雅印签被盗揉合进{{char}}的调查里' },
+        { label: '⚖️ 强保安雅的代价', text: '如果{{user}}坚持保下安雅，维斯佩拉会如何反制？' },
+        { label: '⚡ 反转二+三揉合', text: '重复项应被去重' },
+        { label: '🔍 深挖湿青苔真凶', text: '顺着湿青苔锁定究竟是德拉科尼斯还是索尔梅林密探' },
+        { label: '✨ 按反转三落盘今期', text: '就按反转三方向把今期路线重做成贴合当前寝殿局势的新版本' },
+        { label: '多余第5条', text: '超过4条应被截断' }
+      ]
+    }),
+    '</brainstorm_suggestions>'
+  ].join('\n')
+
+  const extracted = extractBrainstormSuggestionsFromReply(rawReply, {
+    card: { name: '卡米拉' },
+    playerName: '主角'
+  })
+  assert.equal(extracted.length, 4)
+  assert.equal(extracted[0].label, '⚡ 反转二+三揉合')
+  assert.equal(extracted[0].text, '把第三方密探和安雅印签被盗揉合进卡米拉的调查里')
+  assert.equal(extracted[1].text, '如果主角坚持保下安雅，维斯佩拉会如何反制？')
+  assert.equal(extracted[3].label, '✨ 按反转三落盘今期')
+
+  const cleaned = cleanBrainstormReplyText(rawReply)
+  assert.doesNotMatch(cleaned, /brainstorm_suggestions|反转二\+三揉合/)
+  assert.match(cleaned, /### 反转提案\n\* \*\*反转二\*\*/)
+
+  const unclosedCleaned = cleanBrainstormReplyText('可见内容。\n<brainstorm_suggestions>{"suggestions":[')
+  assert.equal(unclosedCleaned, '可见内容。')
+
+  const parsedStandalone = parseBrainstormSuggestionsResponse([
+    '<thinking>先分析当前寝殿局势</thinking>',
+    '```json',
+    '[{"label":"🗝️ 借熏香反查书吏","text":"让安雅当场指出熏香异常，反咬矮胖书吏栽赃"}]',
+    '```'
+  ].join('\n'))
+  assert.equal(parsedStandalone.length, 1)
+  assert.equal(parsedStandalone[0].label, '🗝️ 借熏香反查书吏')
+
+  const compass = {
+    ...emptyPlotCompass(),
+    basedOnTurn: 59,
+    situationDigest: '窄巷中灰枭头目被剑压门框。',
+    shortTerm: [{ id: 'st-1', tag: '查内鬼', title: '查封内廷熏香账', summary: '顺藤摸瓜查印签', beats: [{ text: '逼问书吏', done: false }] }],
+    chatHistory: [{ id: 'm-1', role: 'assistant', text: '给出三条反转方向。', turn: 59, createdAt: 1 }]
+  }
+  const keyBase = buildBrainstormSuggestionContextKey(compass, { latestTurn: 59, focusedRoute: null })
+  const keyTurn60 = buildBrainstormSuggestionContextKey(compass, { latestTurn: 60, focusedRoute: null })
+  const keyFocused = buildBrainstormSuggestionContextKey(compass, { latestTurn: 59, focusedRoute: { horizon: 'shortTerm', routeId: 'st-1' } })
+  assert.notEqual(keyBase, keyTurn60)
+  assert.notEqual(keyBase, keyFocused)
+
+  const prompt = buildPlotCompassSuggestionsPrompt({
+    card: { name: '卡米拉', description: '宫廷谋士' },
+    messages: [{ role: 'assistant', turn: 59, text: '书吏颤抖着供出了安雅的印签。' }],
+    compass,
+    focusedRoute: { horizon: 'shortTerm', routeId: 'st-1' },
+    previousLabels: ['⚖️ 强保安雅的代价']
+  })
+  assert.match(prompt, /<focused_route>[\s\S]*查封内廷熏香账/)
+  assert.match(prompt, /<brainstorm_conversation>[\s\S]*给出三条反转方向/)
+  assert.match(prompt, /<avoid_previous_suggestions>[\s\S]*强保安雅的代价/)
+})
+
+test('脑暴实时预测建议全链路 RPC：流式隐匿建议块、随回复落盘、命中缓存、聚焦路线预测与换一批', async () => {
+  const storyEvents = createStoryEvents()
+  const gameDataMap = new Map()
+  const pluginDataMap = new Map()
+  const settings = { disabled: [], replacements: {}, values: {} }
+  const chatStreamEvents = []
+  const llmCalls = []
+  let suggestRound = 0
+
+  const pluginApi = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    storyEvents,
+    workflow: { register() { return () => {} } },
+    resolveGame: async gid => gid === 'g-sug' ? { chatId: 'c-sug', sessionId: 'g-sug', cardPath: 'cards/a.json' } : null,
+    readLatestSettledTurn: async () => ({ chatId: 'c-sug', sessionId: 'g-sug', turn: 59, key: '59:0', text: '书吏颤抖着交出了安雅的印签。' }),
+    readPendingTurn: async () => ({ chatId: 'c-sug', sessionId: 'g-sug', turn: 59, key: '59:0', text: '书吏颤抖着交出了安雅的印签。' }),
+    currentKey: async () => '59:0',
+    readTurn: async () => ({ chatId: 'c-sug', sessionId: 'g-sug', key: '59:0', turn: 59, rawText: '书吏颤抖着交出了安雅的印签。', text: '书吏颤抖着交出了安雅的印签。', variables: {} }),
+    readHistory: async () => [{ turn: 59, input: '审问书吏', rawText: '书吏颤抖着交出了安雅的印签。', text: '书吏颤抖着交出了安雅的印签。' }],
+    readCard: async () => ({ name: '卡米拉', description: '宫廷谋士' }),
+    readPlayerName: async () => '主角',
+    backgroundModel: async () => ({ provider: 'bg', model: 'bg-m' }),
+    foregroundModel: async () => ({ provider: 'fg', model: 'fg-m' }),
+    readPlayMaterial: async () => ({
+      posture: '寝殿内气氛紧绷',
+      guides: [],
+      ledger: { location: '君主寝殿', npcs: [{ name: '安雅', condition: '紧张' }], items: [{ name: '内廷印签', desc: '' }] },
+      constantWorldbookText: '',
+      worldbookEntries: [{ title: '德拉科尼斯密探网', keys: ['密探'], constant: false, content: '潜伏于王都外城的暗桩网络，擅长借窗台青苔传信。' }],
+      activatedWorldbookTitles: [],
+      scriptWindow: null
+    }),
+    data: {
+      readGame: async ({ chatId, owner }) => gameDataMap.get(`${chatId}:${owner}`) || null,
+      saveGame: async ({ chatId, owner, data }) => { gameDataMap.set(`${chatId}:${owner}`, structuredClone(data)) },
+      readSettings: async () => structuredClone(settings),
+      updateSettings: async (_chatId, update) => { update(settings) }
+    },
+    pluginData: {
+      read: async owner => pluginDataMap.get(owner) ?? null,
+      save: async (owner, data) => { pluginDataMap.set(owner, structuredClone(data)) }
+    },
+    media: { issue: async () => {}, list: async () => [] },
+    publishState: (sessionId, owner, stateName) => {
+      if (stateName === 'chat-stream') {
+        void pluginApi.pluginState(sessionId, owner, stateName).then(snap => {
+          if (snap) chatStreamEvents.push(structuredClone(snap))
+        })
+      }
+    },
+    runTask: async input => {
+      // 区分脑暴主对话（带 tools）与轻量 callModel 回退（无 tools）
+      if (Array.isArray(input.tools) && input.tools.length > 0) {
+        const chunks = [
+          '### 反转三：矛头指向安雅\n书吏攀咬安雅印签。\n\n<brain',
+          'storm_suggestions>{"suggestions":[',
+          '{"label":"⚖️ 强保安雅的代价","text":"如果主角当场护下安雅，维斯佩拉和塔洛斯会怎么反制？"},',
+          '{"label":"✨ 按反转三落盘今期","text":"就定反转三方向，直接把今期路线重做成寝殿审讯新版本"}',
+          ']}</brainstorm_suggestions>'
+        ]
+        input.onProgress?.({ type: 'frame', frame: { type: 'start', attemptId: 'att-sug-1' } })
+        for (const chunk of chunks) {
+          input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-sug-1', chunk: { type: 'text-delta', index: 0, text: chunk } } })
+          await new Promise(resolve => setTimeout(resolve, 65))
+        }
+        return { text: chunks.join(''), traceSessionId: 'trace-sug-1' }
+      }
+      llmCalls.push(input)
+      suggestRound += 1
+      if (suggestRound === 1) {
+        return {
+          text: JSON.stringify({
+            suggestions: [
+              { label: '🔍 查德拉科尼斯密探', text: '把窗台湿青苔和德拉科尼斯密探网连起来做成反转' },
+              { label: '🎭 试探卡米拉立场', text: '分析卡米拉此刻隐瞒了什么关于内廷印签的真相' }
+            ]
+          })
+        }
+      }
+      return {
+        text: JSON.stringify({
+          suggestions: [
+            { label: '🔥 假意扣押安雅钓内鬼', text: '顺水推舟假装扣押安雅，引真正偷印签的内鬼露出马脚' }
+          ]
+        })
+      }
+    }
+  })
+
+  const mounted = createPluginFiber('dsh-tavern-plot-compass', pluginApi.service)
+  applyPlotCompass(mounted.ctx)
+
+  await pluginApi.callHandler('plot-compass:set-enabled', { gameId: 'g-sug', enabled: true })
+
+  // 1) 无对话时直接请求实时预测建议
+  const firstPred = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-sug' })
+  assert.equal(firstPred.status, 'done')
+  assert.equal(firstPred.suggestions.items.length, 2)
+  assert.equal(firstPred.suggestions.items[0].label, '🔍 查德拉科尼斯密探')
+  assert.equal(llmCalls.length, 1)
+
+  // 2) 同一上下文再次请求直接命中缓存，不重复调用模型
+  const cachedPred = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-sug' })
+  assert.equal(cachedPred.status, 'cached')
+  assert.equal(llmCalls.length, 1)
+
+  // 3) force: true 换一批：携带历史标签避免重复
+  const refreshedPred = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-sug', force: true })
+  assert.equal(refreshedPred.status, 'done')
+  assert.equal(refreshedPred.suggestions.items[0].label, '🔥 假意扣押安雅钓内鬼')
+  assert.equal(llmCalls.length, 2)
+  assert.match(llmCalls[1].prompt, /<avoid_previous_suggestions>[\s\S]*查德拉科尼斯密探/)
+
+  // 4) 发起脑暴对话：流式输出绝不泄露 <brain 或 <brainstorm_suggestions>，结束后随回复同步落盘最新建议
+  await pluginApi.callHandler('plot-compass:chat', { gameId: 'g-sug', message: '帮我加一个反转', wait: true })
+  assert.ok(chatStreamEvents.length > 0)
+  for (const ev of chatStreamEvents) {
+    assert.doesNotMatch(ev.text, /<brain|brainstorm_suggestions|强保安雅的代价/, '流式输出不得泄露内部建议标签或 JSON')
+  }
+  const stateAfterChat = await pluginApi.callHandler('plot-compass:state', { gameId: 'g-sug' })
+  const lastAssistant = stateAfterChat.plotCompass.chatHistory.at(-1)
+  assert.equal(lastAssistant.role, 'assistant')
+  assert.doesNotMatch(lastAssistant.text, /brainstorm_suggestions/)
+  assert.equal(stateAfterChat.plotCompass.brainstormSuggestions.items.length, 2)
+  assert.equal(stateAfterChat.plotCompass.brainstormSuggestions.items[0].label, '⚖️ 强保安雅的代价')
+
+  // 5) 紧接再查 suggest-brainstorm 直接命中随回复落盘的建议，零额外模型调用
+  const afterChatPred = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-sug' })
+  assert.equal(afterChatPred.status, 'cached')
+  assert.equal(afterChatPred.suggestions.items[0].label, '⚖️ 强保安雅的代价')
+  assert.equal(llmCalls.length, 2)
+
+  // 6) 清空对话同时清空已缓存建议
+  const cleared = await pluginApi.callHandler('plot-compass:clear-chat', { gameId: 'g-sug' })
+  assert.equal(cleared.plotCompass.brainstormSuggestions.items.length, 0)
+
+  mounted.dispose()
+})
+
+test('剧情罗盘面板脑暴实时预测 UI：自动拉取、流式/回复无缝同步、手动换一批与失败降级', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { buildBrainstormSuggestionContextKey, emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const watchers = new Map()
+  const suggestCalls = []
+  const chatCalls = []
+  let resolveFirstSuggest = null
+  let suggestCount = 0
+
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 59,
+    plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+    plotCompass: {
+      ...emptyPlotCompass(),
+      basedOnTurn: 59,
+      situationDigest: '窄巷中灰枭头目被剑压门框。',
+      shortTerm: [
+        { id: 'st-1', tag: '查内鬼', title: '查封内廷熏香账', summary: '顺藤摸瓜查印签', beats: [{ text: '逼问书吏', done: false }] }
+      ]
+    }
+  }
+
+  const ui = {
+    watchState(_gid, name, cb) {
+      watchers.set(name, cb)
+      return () => watchers.delete(name)
+    },
+    async callHost(name, args) {
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:suggest-brainstorm') {
+        suggestCalls.push(args)
+        suggestCount += 1
+        const key = buildBrainstormSuggestionContextKey(statePayload.plotCompass, {
+          latestTurn: statePayload.latestAssistantTurn,
+          focusedRoute: args.focusedRoute || null
+        })
+        if (suggestCount === 1) {
+          return await new Promise(resolve => { resolveFirstSuggest = () => resolve({
+            ok: true,
+            status: 'done',
+            suggestions: {
+              contextKey: key,
+              updatedAt: 1000,
+              items: [
+                { label: '⚖️ 强保安雅的代价', text: '如果主角当场护下安雅，维斯佩拉会如何反制？' },
+                { label: '🔍 深挖湿青苔真凶', text: '追查窗台湿青苔究竟属于哪方密探' }
+              ]
+            }
+          }) })
+        }
+        return {
+          ok: true,
+          status: 'done',
+          suggestions: {
+            contextKey: key,
+            updatedAt: 2000,
+            items: [
+              { label: '🔥 假意扣押钓内鬼', text: '顺水推舟假意扣押安雅引出真正偷印签之人' }
+            ]
+          }
+        }
+      }
+      if (name === 'plot-compass:chat') {
+        chatCalls.push(args)
+        return { ok: true, status: 'running', scope: 'chat' }
+      }
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-sug' })) })
+  assert.equal(suggestCalls.length, 0, '停留在路线页时不应提前触发脑暴预测')
+
+  // 切到脑爆页签：立即自动请求预测并展示加载态
+  const brainstormTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('脑爆'))
+  await act(async () => { brainstormTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(suggestCalls.length, 1)
+  assert.equal(suggestCalls[0].force, false)
+  assert.match(host.querySelector('.pc-quick-status')?.textContent || '', /正在结合当前局势实时预测建议/)
+
+  // 预测返回后渲染实时预测芯片
+  await act(async () => { resolveFirstSuggest() })
+  const chips1 = [...host.querySelectorAll('button.pc-quick-chip.is-predicted')]
+  assert.deepEqual(chips1.map(b => b.textContent), ['⚖️ 强保安雅的代价', '🔍 深挖湿青苔真凶'])
+  assert.equal(chips1[0].getAttribute('title'), '如果主角当场护下安雅，维斯佩拉会如何反制？')
+
+  // 点击芯片直接发送其预测的完整提问文本
+  await act(async () => { chips1[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(chatCalls.length, 1)
+  assert.equal(chatCalls[0].message, '如果主角当场护下安雅，维斯佩拉会如何反制？')
+
+  // 点击「↻」换一批：force: true 并立即替换芯片
+  const refreshBtn = host.querySelector('button.pc-quick-refresh')
+  assert.ok(refreshBtn)
+  await act(async () => { refreshBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(suggestCalls.length, 2)
+  assert.equal(suggestCalls[1].force, true)
+  const chips2 = [...host.querySelectorAll('button.pc-quick-chip.is-predicted')]
+  assert.deepEqual(chips2.map(b => b.textContent), ['🔥 假意扣押钓内鬼'])
+
+  // 收到带随回复落盘建议的新消息时直接展示新建议，零额外 suggest-brainstorm 调用
+  statePayload.plotCompass.chatHistory.push({ id: 'a-live-1', role: 'assistant', text: '这是新的脑暴方案。', turn: 59, createdAt: 3000 })
+  const piggyKey = buildBrainstormSuggestionContextKey(statePayload.plotCompass, { latestTurn: 59, focusedRoute: null })
+  statePayload.plotCompass.brainstormSuggestions = {
+    contextKey: piggyKey,
+    updatedAt: 3000,
+    items: [
+      { label: '✨ 立刻落盘今期路线', text: '按刚才这套新方案直接更新今期路线' }
+    ]
+  }
+  await act(async () => { watchers.get('compass')(structuredClone(statePayload)) })
+  assert.equal(suggestCalls.length, 2, '回复已附带匹配上下文的实时建议时不应重复发预测 RPC')
+  const chips3 = [...host.querySelectorAll('button.pc-quick-chip.is-predicted')]
+  assert.deepEqual(chips3.map(b => b.textContent), ['✨ 立刻落盘今期路线'])
+
+  await act(async () => { root.unmount() })
+})

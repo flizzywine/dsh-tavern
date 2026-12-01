@@ -662,8 +662,17 @@ export function apply(ctx, options = {}) {
     return { ok: true, ...result }
   })
 
-  handle('plot-compass:chat', async ({ gameId, message, wait } = {}) => {
-    const result = await service.chat({ gameId, message, wait: wait === true })
+  handle('plot-compass:chat', async ({ gameId, message, focusedRoute, wait } = {}) => {
+    const result = await service.chat({ gameId, message, focusedRoute: focusedRoute || null, wait: wait === true })
+    return { ok: true, ...result }
+  })
+
+  handle('plot-compass:suggest-brainstorm', async ({ gameId, focusedRoute, force } = {}) => {
+    const result = await service.predictBrainstormSuggestions({
+      gameId,
+      focusedRoute: focusedRoute || null,
+      force: force === true
+    })
     return { ok: true, ...result }
   })
 
