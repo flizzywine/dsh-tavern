@@ -1,11 +1,11 @@
 {
-  "versionCode": 11,
-  "versionName": "1.0.0-beta.6",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.5/dsh-tavern-beta-1.0.0-beta.6.apk",
-  "sha256": "c9888c41b6e85504e2ada110d84f3e829e01fcd88da81c6b5cde9d2efe89b405",
-  "size": 472485295,
+  "versionCode": 12,
+  "versionName": "1.0.0-beta.7",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.5/dsh-tavern-beta-1.0.0-beta.7.apk",
+  "sha256": "0513fbe41648a3f63967951fbd96901e81b40f8af313102c79e9448676d4ff9f",
+  "size": 472976815,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "适配 DSH 0.2.2 移动端抽屉、顶栏、设置弹窗、输入区与候选面板布局；原生源码更新支持增量下载，同步文风联想、STcontext 正文生成及最新世界书、舞台与素材库修复",
+  "notes": "补齐旧版 WebView 的 Map.groupBy/Object.groupBy 兼容；按设备内存动态收紧移动端主进程与脚本 worker 堆上限；修复更新清单读取，同步移动端输入框与侧栏排版、配图/舞台/语音/MVU 及多项功能与稳定性更新",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.5"
 }
