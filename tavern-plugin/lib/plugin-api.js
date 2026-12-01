@@ -225,6 +225,7 @@ export function createTavernPluginApi(deps) {
   const capabilities = Object.freeze({ turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
+    ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
     ...(deps.writingSources ? { writingPreparation: 8 } : {}),
     ...(deps.readTavernSettings && deps.updateTavernSettings ? { bodyGenerationDefaults: 1 } : {}),
     ...(deps.generationPresets ? { generationPresets: 1 } : {}),
@@ -333,7 +334,8 @@ export function createTavernPluginApi(deps) {
   })
 
   const taskExecution = createPluginTaskExecution({
-    runTask: deps.runTask, currentKey: deps.currentKey,
+    runTask: deps.runTask, currentKey: deps.currentKey, data: deps.data,
+    turnState, recallTaskHistory: deps.recallTaskHistory,
     readLatestSettledTurn: deps.readLatestSettledTurn, readPendingTurn: deps.readPendingTurn,
     requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks,
   })
@@ -1263,6 +1265,12 @@ export function createTavernPluginApi(deps) {
       return await deps.readCardContext(await requireTurn(gameId, turn))
     },
 
+    // Reuse the play-card and current constant worldbook projection as reference material.
+    async getStorySettingPrefix({ gameId } = {}) {
+      const game = await requireGame(gameId)
+      return (await deps.readStorySettingPrefix?.(game.sessionId)) ?? ''
+    },
+
     // The context Tavern's own story request used for this turn: the player input and each section, read-only.
     async getRequestContext({ gameId, turn } = {}) {
       const game = await requireGame(gameId)
@@ -1330,6 +1338,16 @@ export function createTavernPluginApi(deps) {
     async listScriptSources() {
       if (await accessScope(ownerOf(this))) throw Object.assign(new Error('剧本库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
       return await deps.scriptLibrary.listSourceTitles()
+    },
+
+    // 读取预设库中可用预设及当前对局正在使用的预设摘要（只读，仅向全局插件开放）。
+    async listPresets({ gameId } = {}) {
+      if (await accessScope(ownerOf(this))) throw Object.assign(new Error('预设库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
+      if (typeof deps.presetCatalog !== 'function') {
+        return { presets: [], gamePresetPath: '', gamePresetTitle: '' }
+      }
+      const sessionId = gameId !== undefined && gameId !== '' ? (await requireGame(gameId)).sessionId : ''
+      return structuredClone(await deps.presetCatalog(sessionId))
     },
 
     async searchScriptSource({ path, query = '', limit = 8, selection = 'candidates' } = {}) {
@@ -2455,11 +2473,17 @@ export function createTavernPluginApi(deps) {
     return (await collectSections(sections, context, '提示词段落', disabled)).map(({ name, text }) => ({ name, text }))
   }
 
-  async function guideSections(gameId) {
+  async function guideSections(gameId, { beforeBody, waitForGuide = beforeBody, signal, turn, storyTurn } = {}) {
     if (!guideSources.size || !gameId) return []
     const { game, disabled } = await choicesFor(gameId)
     if (!game) return []
-    const guides = await collectSections(guideSources, { gameId }, 'Guide 来源', disabled)
+    const context = {
+      gameId,
+      ...(beforeBody ? { beforeBody: true, waitForGuide } : {}),
+      ...(Number.isSafeInteger(turn) ? { turn } : {}),
+      ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {})
+    }
+    const guides = await collectSections(guideSources, context, 'Guide 来源', disabled, signal)
     return guides.filter(guide => !/<%|%>|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i.test(guide.text))
       .map(guide => ({ ...guide, text: guide.text.slice(0, 2000) }))
   }

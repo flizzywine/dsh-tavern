@@ -2,6 +2,7 @@ import path from 'node:path'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { lstat } from 'node:fs/promises'
 import { freezeJson } from './domain/freeze-json.js'
+import { mobileScaled } from './domain/mobile-runtime.js'
 
 export const CARD_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const SEGMENT = /^[A-Za-z0-9_@.-]{1,160}$/
@@ -26,7 +27,7 @@ export async function checkedAssetPath(root, relative, inspect = lstat) {
 // Shared card-write queue used by Card Preparation and pack/card transactions.
 // readWorkspace: a card file is read and parsed once per file version (profileData.version, the durable promotion stamp)
 // and that one frozen copy is shared by every reader; a hit costs the version check. A writer edits a copy of its own.
-export function createCardStorage({dataRoot, profileData, sharedCards = 8}) {
+export function createCardStorage({dataRoot, profileData, sharedCards = mobileScaled(8, 2)}) {
   const held = new AsyncLocalStorage(), queues = new Map(), shared = new Map()
   async function readWorkspace(cardPath) {
     if (typeof cardPath !== 'string' || !cardPath.startsWith('cards/') || cardPath.includes('\\') || cardPath.split('/').some(s => !s || s === '.' || s === '..' || /[:\x00-\x1f]/.test(s))) throw new Error('Invalid card path')

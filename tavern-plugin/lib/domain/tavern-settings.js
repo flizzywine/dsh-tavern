@@ -5,6 +5,11 @@ import { applyPlayerPersonaChange, playerPersonas } from './player-personas.js'
 import { patchCandidateGuidanceShortcuts, readCandidateGuidanceShortcuts } from './candidate-guidance.js'
 import { normalizeDisabledForegroundTools } from './foreground-tools.js'
 import { normalizeNarrativeDamperConfig, validateNarrativeDamperConfig } from './narrative-damper.js'
+import {
+  MAX_BACKGROUND_TASK_MIN_CHARS,
+  MIN_BACKGROUND_TASK_MIN_CHARS,
+  normalizeBackgroundTaskMinChars
+} from './background-task-min-chars.js'
 
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -441,6 +446,17 @@ export function applyTavernSettingsPatch(current, patch) {
     if (typeof input.cleanHistoryToolTraces !== 'boolean') throw new Error('清除历史正文工具调用痕迹设置必须是布尔值')
     next.cleanHistoryToolTraces = input.cleanHistoryToolTraces
   }
+  // 设置 › 高级 › 后台任务最小字数限制：默认关闭；开启后正文字数须大于设定值（默认 50）才继续自动后台任务。
+  if (Object.hasOwn(input, 'backgroundTaskMinCharsEnabled')) {
+    if (typeof input.backgroundTaskMinCharsEnabled !== 'boolean') throw new Error('后台任务最小字数限制设置必须是布尔值')
+    next.backgroundTaskMinCharsEnabled = input.backgroundTaskMinCharsEnabled
+  }
+  if (Object.hasOwn(input, 'backgroundTaskMinChars')) {
+    if (!Number.isSafeInteger(input.backgroundTaskMinChars) || input.backgroundTaskMinChars < MIN_BACKGROUND_TASK_MIN_CHARS || input.backgroundTaskMinChars > MAX_BACKGROUND_TASK_MIN_CHARS) {
+      throw new Error(`后台任务触发最小字数须为 ${MIN_BACKGROUND_TASK_MIN_CHARS}–${MAX_BACKGROUND_TASK_MIN_CHARS} 的整数`)
+    }
+    next.backgroundTaskMinChars = input.backgroundTaskMinChars
+  }
   if (Object.hasOwn(input, 'headerItems')) {
     // null restores the shipped top bar.
     if (input.headerItems === null) delete next.headerItems
@@ -590,6 +606,9 @@ export function presentTavernSettings(document, defaults) {
     reasoningStreamOnly: object(document).reasoningStreamOnly !== false,
     // 设置 › 高级 › 清除历史正文工具调用痕迹：默认关闭。
     cleanHistoryToolTraces: object(document).cleanHistoryToolTraces === true,
+    // 设置 › 高级 › 后台任务最小字数限制：默认关闭，默认字数阈值 50。
+    backgroundTaskMinCharsEnabled: object(document).backgroundTaskMinCharsEnabled === true,
+    backgroundTaskMinChars: normalizeBackgroundTaskMinChars(object(document).backgroundTaskMinChars),
     // Library edits reach a running game on its next turn; only an explicit
     // reload still refreshes the card definition, initvars and MVU state.
     webSearchEnabled: object(document).webSearchEnabled === true,

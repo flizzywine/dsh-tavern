@@ -1,6 +1,7 @@
 import { runPipelineStages } from './background-pipeline.js'
 import { createSettlementProgressGuard } from './settlement-progress-guard.js'
 import { readSettlementInput } from './settlement-input.js'
+import { checkBackgroundTaskMinChars, latestAssistantReply } from './background-task-min-chars.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -16,6 +17,33 @@ const SETTLEMENT_HEADER_FIELDS = Object.freeze(['settleStatus', 'settleError', '
 // a stale commit runs again, a failure is recorded. Manual plugin tasks run here too.
 // `deps` is read on each call, so a test may swap a service after creation.
 export function createSettlementRun(deps) {
+  const skippedMinCharsChats = new Set()
+
+  async function readLatestAssistant(chatId) {
+    const { chatPersistence, readChat } = deps
+    if (typeof chatPersistence?.readSlice === 'function') {
+      const head = await chatPersistence.readSlice(chatId, [], ['id']).catch(() => null)
+      const count = Number(head?.messageCount)
+      if (Number.isSafeInteger(count) && count > 0) {
+        const from = Math.max(0, count - 4)
+        const indices = []
+        for (let index = from; index < count; index++) indices.push(index)
+        const slice = await chatPersistence.readSlice(chatId, indices, ['id']).catch(() => null)
+        return latestAssistantReply(slice?.chat)
+      }
+      if (head) return null
+    }
+    if (typeof readChat === 'function') return latestAssistantReply(await readChat(chatId).catch(() => null))
+    return null
+  }
+
+  async function minCharsGateForReply(reply) {
+    if (typeof deps.readTavernSettings !== 'function' || !reply) return { allowed: true }
+    if (reply.greeting === true || reply.mvu?.variableRetry === true) return { allowed: true }
+    const settings = await deps.readTavernSettings()
+    return checkBackgroundTaskMinChars(settings, reply)
+  }
+
   async function runSettlement(chatId, signal, setOperation) {
     const { backgroundTasks, chatPersistence, mvuSettlementEngine, readChat, readChatCard, worldBookScanDepth } = deps
     const retryStale = createSettlementProgressGuard({ backgroundTasks, onStopped: ({ operationId, error }) => {
@@ -39,6 +67,32 @@ export function createSettlementRun(deps) {
               draft.lastSettle = { ts: Date.now(), raw: '', skipped: 'plugin-host-behavior' }
             } })
           if (completed.status === 'stale') continue
+          return
+        }
+        const mvuTargetForGate = mvuSettlementEngine.target(snapshot)
+        const gateReply = mvuTargetForGate?.message || latestAssistantReply(snapshot)
+        const minCharsGate = await minCharsGateForReply(gateReply)
+        signal?.throwIfAborted()
+        if (!minCharsGate.allowed) {
+          const reason = `本轮正文字数（${minCharsGate.chars}）未超过后台任务最小字数限制（${minCharsGate.minChars}），已跳过后台任务`
+          const completed = await taskRun.commit({
+            ...(mvuTargetForGate ? { messageIndices: [mvuTargetForGate.messageId] } : { headerFields: SETTLEMENT_HEADER_FIELDS }),
+            stateChanged: false,
+            apply(draft) {
+              if (mvuTargetForGate) {
+                const target = draft.messages[mvuTargetForGate.messageId]
+                if (target && target.role === 'assistant' && Math.max(0, Number(target.swipeId) || 0) === mvuTargetForGate.swipeId) {
+                  target.mvu = { pending: false, modified: false, diagnostics: [{ message: reason }], events: [] }
+                }
+              }
+              draft.settleStatus = 'done'
+              draft.settleError = null
+              draft.lastSettle = { ts: Date.now(), raw: '', skipped: 'min-chars', chars: minCharsGate.chars, minChars: minCharsGate.minChars }
+            }
+          })
+          if (completed.status === 'stale') continue
+          skippedMinCharsChats.add(chatId)
+          console.log('dsh-tavern:', reason, chatId)
           return
         }
         const card = await readChatCard(snapshot)
@@ -121,6 +175,7 @@ export function createSettlementRun(deps) {
     return { text: '', mvuResult: null, mvuTarget }
   }
   async function runSettlementCycle(chatId, signal, setOperation) {
+    skippedMinCharsChats.delete(chatId)
     const { backgroundTasks, pluginApi, pluginSettlementProgress, taskStateReader } = deps
     const state = await taskStateReader.read(chatId).catch(() => null)
     const gameId = str(state?.sessionId)
@@ -129,6 +184,19 @@ export function createSettlementRun(deps) {
       await deps.backgroundAgentRunner?.releaseFor(gameId)
       await runSettlement(chatId, signal, setOperation)
       return
+    }
+    if (typeof deps.readTavernSettings === 'function') {
+      const settings = await deps.readTavernSettings()
+      if (settings?.backgroundTaskMinCharsEnabled === true) {
+        const latestReply = await readLatestAssistant(chatId)
+        if (latestReply && latestReply.greeting !== true && latestReply.mvu?.variableRetry !== true) {
+          const gate = checkBackgroundTaskMinChars(settings, latestReply)
+          if (!gate.allowed) {
+            await runSettlement(chatId, signal, setOperation)
+            return
+          }
+        }
+      }
     }
     const onStart = label => pluginSettlementProgress.begin(gameId, label)
     const activity = state ? backgroundTasks.activity(state) : null
@@ -152,9 +220,9 @@ export function createSettlementRun(deps) {
   }
   async function inPluginTaskOperation(chatId, work) {
     const { backgroundTasks, taskStateReader } = deps
-    const taskRun = await backgroundTasks.begin(await taskStateReader.read(chatId), 'plugin-task', { queue: true })
+    const taskRun = await backgroundTasks.begin(await taskStateReader.read(chatId), 'plugin-task', { queue: true, reuseSnapshot: true })
     try { await work(taskRun.operationId) }
-    finally { await taskRun.commit({ stateChanged: false }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error))) }
+    finally { await taskRun.commit({ stateChanged: false, headerFields: [] }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error))) }
   }
 
   const pluginTaskJobs = new Map()
@@ -167,18 +235,19 @@ export function createSettlementRun(deps) {
     if (agentRegistry.get(chat.sessionId)?.phase?.kind === 'running' || chat.regenInProgress) throw new Error('请等待正文生成完成后再运行插件任务')
     if (pluginTaskJobs.has(chat.id)) throw new Error('已有插件任务在运行，请等它完成')
     await pluginApi.manualTaskFor(chat.sessionId, key, input)
-    const taskRun = await backgroundTasks.begin(chat, 'plugin-task')
+    const taskRun = await backgroundTasks.begin(chat, 'plugin-task', { reuseSnapshot: true })
     const job = pluginApi.runManualTask({ gameId: chat.sessionId, key, input, operationId: taskRun.operationId, signal: new AbortController().signal,
       onStart: label => pluginSettlementProgress.begin(chat.sessionId, label) })
       .catch(error => console.warn('dsh-tavern: 插件任务失败:', str(error?.message || error)))
       .finally(async () => {
         pluginTaskJobs.delete(chat.id)
-        await taskRun.commit({ stateChanged: false }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error)))
+        await taskRun.commit({ stateChanged: false, headerFields: [] }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error)))
       })
     pluginTaskJobs.set(chat.id, job)
     return { started: true }
   }
   async function onSettlementSettled(chatId, signal) {
+    if (skippedMinCharsChats.delete(chatId)) return
     const { chatPersistence, storyEvents } = deps
     let latest, turn
     try {

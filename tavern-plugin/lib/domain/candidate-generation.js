@@ -5,6 +5,7 @@ import { createBackgroundTaskCoordinator } from './background-task-coordinator.j
 import { sessionEvents } from './session-events.js'
 import { storyEventTurn } from './session-upgrade-references.js'
 import { isDeepStrictEqual } from 'node:util'
+import { buildGuideRequest } from './turn-guides.js'
 
 // Prompt prose source: task-specific additions, unchanged in phase 1.
 const TASK_PROMPT_PROSE = Object.freeze({
@@ -570,7 +571,10 @@ export function createCandidateGenerator(options) {
     const preparedWorldbook = typeof options.worldBookContext === 'function' ? await options.worldBookContext(chat, card) : undefined
     const constantWorldBookContext = preparedWorldbook !== undefined ? preparedWorldbook.context : typeof options.stableWorldBookContext === 'function'
       ? await options.stableWorldBookContext(chat, card) : ''
-    const context = await planner.plan({ purpose: 'candidate', card, chat, task, scriptWindow, constantWorldBookContext })
+    const context = await planner.plan({
+      purpose: 'candidate', card, chat, task, scriptWindow, constantWorldBookContext,
+      guideRequest: buildGuideRequest({ stage: 'candidate', chat })
+    })
     taskRun = await tasks.begin(chat, 'candidate', { requestId, bindExistingSession: true, prepareCommit: input.prepareCommit, expectedTimeline })
     const duplicate = preparedValue()
     if (duplicate !== null) return duplicate

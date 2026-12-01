@@ -20,6 +20,9 @@
   "bin/desktop-host-paths.mjs": [
     "@deepseek-ai/dsh-agent"
   ],
+  "bin/hide-continue-patch.mjs": [
+    "@deepseek-ai/dsh-client-ui-conversation"
+  ],
   "bin/official-desktop-runtime.cjs": [
     "@deepseek-ai/dsh-desktop"
   ],
@@ -42,6 +45,7 @@
   ],
   "bin/profile-installation.mjs": [
     "@deepseek-ai/dsh-client-ui-chat",
+    "@deepseek-ai/dsh-client-ui-conversation",
     "@deepseek-ai/dsh-client-ui-settings-models",
     "@deepseek-ai/dsh-client-ui-theme",
     "@deepseek-ai/dsh-llm-deepseek",
@@ -49,6 +53,7 @@
   ],
   "bin/service-lifecycle.mjs": [
     "@deepseek-ai/dsh-client-ui-chat",
+    "@deepseek-ai/dsh-client-ui-conversation",
     "@deepseek-ai/dsh-client-ui-settings-models"
   ],
   "bin/settings-models-endpoints-patch.mjs": [
@@ -298,6 +303,9 @@
   ],
   "tavern-plugin/packages/dsh-tavern-stage/lib/workbench/tools.js": [
     "@deepseek-ai/dsh-tools"
+  ],
+  "tavern-plugin/packages/dsh-tavern-story-director/client.js": [
+    "@deepseek-ai/dsh-client-ui-primitives"
   ],
   "tavern-plugin/packages/dsh-tavern-tts/lib/settings-config.js": [
     "@deepseek-ai/schemastery"

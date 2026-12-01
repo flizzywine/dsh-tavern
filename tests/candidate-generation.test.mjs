@@ -142,6 +142,7 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
     candidates, continuity, plannerCalls, modelRequests, warnings, modelCalls: () => modelCalls,
     chat: () => structuredClone(chat),
     bindScript() { hasBinding = true },
+    unbindScript() { hasBinding = false },
     setMessages(next) {
       chat.messages = structuredClone(next)
       if (chat.timeline) chat.timeline.revision++
@@ -172,6 +173,13 @@ test('generating candidates after binding a script switches the same conversatio
   assert.equal(run.chat().mode, 'script')
   assert.deepEqual(run.chat().messages, before)
   assert.ok(run.chat().candidates.script)
+
+  const state = run.chat().scriptState
+  run.unbindScript()
+  const unbound = await run.candidates.generate({ ...target, requestId: 'after-unbinding' })
+  assert.equal(unbound.choices.length, 5)
+  assert.equal(run.chat().mode, 'story')
+  assert.deepEqual(run.chat().scriptState, state)
 })
 
 test('generating candidates keeps an explicit free story opening after binding', async () => {

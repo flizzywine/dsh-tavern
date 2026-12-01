@@ -11,6 +11,7 @@ import { createServerScriptExecutor } from '../tavern-plugin/lib/domain/server-s
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createNativeConversationStorage } from '../tavern-plugin/lib/domain/native-conversation-storage.js'
 import { createIncrementalReplyView } from '../tavern-plugin/lib/domain/incremental-reply-view.js'
+import { createSessionViewReader } from '../tavern-plugin/lib/domain/session-view-reader.js'
 import { defaultAndroidMaxOldSpaceMb, resolveDshInvocation } from '../bin/launcher-environment.mjs'
 
 const MARKERS = ['TERMUX_VERSION', 'ANDROID_ROOT', 'DSH_ANDROID_HOST']
@@ -127,13 +128,76 @@ test('手机上各存储与投影模块在收紧预算下仍可创建并读写',
 test('Android 主进程堆上限按物理内存分档，环境变量优先', () => {
   const gib = 1024 ** 3
   assert.equal(defaultAndroidMaxOldSpaceMb(16 * gib), 1536)
+  assert.equal(defaultAndroidMaxOldSpaceMb(10.5 * gib), 1536)
   assert.equal(defaultAndroidMaxOldSpaceMb(11.3 * gib), 1536)
   assert.equal(defaultAndroidMaxOldSpaceMb(7.5 * gib), 1280)
   assert.equal(defaultAndroidMaxOldSpaceMb(5.5 * gib), 1024)
   const heap = (env, total) => resolveDshInvocation('/dsh/bin.js', ['--profile', 'tavern'], 'android', '/node', env, 'android', total).args[0]
-  assert.equal(heap({}, 11.3 * gib), '--max-old-space-size=1536')
+  assert.equal(heap({}, 10.5 * gib), '--max-old-space-size=1536')
   assert.equal(heap({}, 7.5 * gib), '--max-old-space-size=1280')
   assert.equal(heap({}, 6 * gib), '--max-old-space-size=1024')
   assert.equal(heap({ DSH_TAVERN_MAX_OLD_SPACE_MB: '2048' }, 6 * gib), '--max-old-space-size=2048')
   assert.equal(resolveDshInvocation('/dsh/bin.js', [], 'android', '/node', { NODE_OPTIONS: '--max-old-space-size=900' }, 'android', 16 * gib).args[0], '--expose-internals')
+})
+
+test('会话视图缓存淘汰同局旧 revision，超字节预算时不再钉住大视图', async t => {
+  withEnvironment(t, true)
+  let revision = 1
+  let storyProjections = 0
+  let openingProjections = 0
+  const reader = createSessionViewReader({
+    readStoryWindow: async () => ({
+      revision, from: 0, to: 1, messageCount: 2, stamp: 'native:' + revision,
+      chat: { id: 'c1', sessionId: 's1', mode: 'story', cardPath: 'cards/a.json', messages: [{ role: 'assistant', text: 'x' }] },
+      storyTranscript: { messages: [] }
+    }),
+    readStoryVersion: async () => 'native:' + revision,
+    readOpeningWindow: async () => ({
+      revision, from: 0, to: 1, messageCount: 2,
+      chat: { id: 'c1', sessionId: 's1', mode: 'story', cardPath: 'cards/a.json', messages: [{ role: 'assistant', text: 'x' }] }
+    }),
+    project: {
+      story: async () => { storyProjections++; return { chatId: 'c1', payload: 's'.repeat(400) } },
+      opening: async () => { openingProjections++; return { chatId: 'c1', payload: 'o'.repeat(400) } }
+    },
+    trace: { stage: (_name, fn) => fn(), state() {} },
+    synchronize: (_id, view) => ({ view }),
+    maxStoryBytes: 4096,
+    maxOpeningBytes: 4096
+  })
+  // 同一局推进 revision：旧 revision 立即被替换，不会在 storyCache/openingCache 里累积 12 份。
+  const firstStory = await reader.response({ sessionId: 's1', storyTranscript: 1 })
+  await reader.response({ sessionId: 's1', openingWindow: 1, viewSync: 1 })
+  assert.equal(storyProjections, 1)
+  assert.equal(openingProjections, 1)
+  revision = 2
+  await reader.response({ sessionId: 's1', storyTranscript: 1 })
+  await reader.response({ sessionId: 's1', openingWindow: 1, viewSync: 1 })
+  assert.equal(storyProjections, 2)
+  assert.equal(openingProjections, 2)
+  // 回退查旧 revision 时不会再命中已被清理的旧缓存（未带 knownStorySignature 必须重算）。
+  revision = 1
+  await reader.response({ sessionId: 's1', storyTranscript: 1 })
+  await reader.response({ sessionId: 's1', openingWindow: 1, viewSync: 1 })
+  assert.equal(storyProjections, 3)
+  assert.equal(openingProjections, 3)
+
+  // 单条超字节预算的视图不留存缓存，再读时按需重算。
+  let fullProjections = 0
+  const oversized = createSessionViewReader({
+    readState: async () => ({ id: 'big', sessionId: 's-big', mode: 'story', cardPath: 'cards/big.json', _storageRevision: 1, messages: [] }),
+    readChat: async () => ({ id: 'big', sessionId: 's-big', mode: 'story', cardPath: 'cards/big.json', _storageRevision: 1, messages: [{ role: 'assistant', text: 'big' }] }),
+    project: {
+      full: async () => { fullProjections++; return { chatId: 'big', huge: 'h'.repeat(5000) } },
+      cached: async (_chat, prev) => prev
+    },
+    activity: () => ({ busy: false }),
+    foregroundRunning: () => false,
+    trace: { stage: (_name, fn) => fn(), state() {} },
+    synchronize: (_id, view) => ({ view }),
+    maxViewBytes: 2048
+  })
+  await oversized.read('s-big')
+  await oversized.read('s-big')
+  assert.equal(fullProjections, 2)
 })

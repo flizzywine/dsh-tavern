@@ -2012,3 +2012,629 @@ test('剧情罗盘面板小说参考 UI：三页签保留原有问号、小说�
 
   await act(async () => { root.unmount() })
 })
+
+test('脑暴灵感助手流式输出：透传 onProgress、过滤未闭合思维链、推送工具调用状态并在结束后清空 chat-stream', async () => {
+  const saved = new Map()
+  const streamSnapshots = []
+  let resolveRun = null
+
+  const { createPlotCompassService } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass-service.js')
+  const { PLOT_COMPASS_SUBMIT_TOOL_NAME } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  const service = createPlotCompassService({
+    store: {
+      async readGame(id) {
+        return structuredClone(saved.get(id) || { enabled: true, compass: null, task: { status: 'idle', scope: 'all', error: '' } })
+      },
+      async updateGame(id, mutator) {
+        const cur = structuredClone(saved.get(id) || { enabled: true, compass: null, task: { status: 'idle', scope: 'all', error: '' } })
+        const next = await mutator(cur)
+        if (next !== undefined) saved.set(id, structuredClone(next))
+        return structuredClone(saved.get(id))
+      }
+    },
+    contextReader: {
+      async latestTurn() { return 3 },
+      async load() {
+        return {
+          card: { name: '林照', description: '旧城守灯人' },
+          playerName: '旅人',
+          messages: [{ role: 'assistant', turn: 3, text: '雨夜钟声响起。' }],
+          variables: {},
+          posture: '',
+          ledger: [],
+          guides: [],
+          worldbookEntries: [],
+          constantWorldbookText: '',
+          activatedWorldbookTitles: [],
+          scriptWindow: null,
+          basedOnTurn: 3
+        }
+      }
+    },
+    promptText: () => '',
+    resolveModel: async () => ({ provider: 'mock', model: 'mock-1' }),
+    onChatStream: (_gameId, snapshot) => {
+      streamSnapshots.push(snapshot ? structuredClone(snapshot) : null)
+    },
+    async runAgent({ onProgress }) {
+      assert.equal(typeof onProgress, 'function', '脑暴任务应向 runAgent 透传 onProgress')
+      onProgress({ type: 'frame', frame: { type: 'start', attemptId: 'a1' } })
+      // 先吐一段未闭合思考标签，再闭合并输出正文
+      onProgress({ type: 'frame', frame: { type: 'chunk', attemptId: 'a1', chunk: { type: 'text-delta', index: 0, text: '<thought>先理顺人物动机' } } })
+      onProgress({ type: 'frame', frame: { type: 'chunk', attemptId: 'a1', chunk: { type: 'text-delta', index: 0, text: '</thought>### 方向一\n- **雨夜设局**' } } })
+      await new Promise(resolve => setTimeout(resolve, 75))
+      onProgress({ type: 'frame', frame: { type: 'chunk', attemptId: 'a1', chunk: { type: 'tool-call-delta', index: 1, name: PLOT_COMPASS_SUBMIT_TOOL_NAME } } })
+      await new Promise(resolve => { resolveRun = resolve })
+      return { text: '### 方向一\n- **雨夜设局**' }
+    }
+  })
+
+  const chatRes = await service.chat({ gameId: 'g-stream', message: '给一个雨夜反转思路' })
+  assert.equal(chatRes.status, 'running')
+
+  // 等一轮节流窗口，确认中途已经收到流式快照和工具状态
+  await new Promise(resolve => setTimeout(resolve, 140))
+  const nonNull = streamSnapshots.filter(Boolean)
+  assert.ok(nonNull.length >= 1, '运行中应推送至少一次流式文本快照')
+  assert.ok(nonNull.every(item => !/<thought>|先理顺人物动机/.test(item.text)), '流式快照不得泄露未闭合或已闭合的思维链')
+  assert.ok(nonNull.some(item => item.text.includes('雨夜设局')), '流式快照应包含已生成的正文')
+  assert.ok(nonNull.some(item => item.toolStatus === '正在更新路线卡片…'), '调用提交工具时应推送工具状态')
+
+  const midState = service.viewState(saved.get('g-stream'), 'g-stream', 3, 'background')
+  assert.ok(midState.chatStream && midState.chatStream.text.includes('雨夜设局'), 'viewState 应投影当前流式进度')
+
+  // 结束任务后应清空 chat-stream 并写入正式历史
+  resolveRun()
+  await service.wait('g-stream')
+
+  assert.equal(streamSnapshots.at(-1), null, '脑暴结束后应推送 null 清空流式态')
+  const finalState = service.viewState(saved.get('g-stream'), 'g-stream', 3, 'background')
+  assert.equal(finalState.chatStream, null)
+  assert.equal(finalState.plotCompassTask.status, 'done')
+  assert.equal(finalState.plotCompass.chatHistory.at(-1)?.role, 'assistant')
+})
+
+test('剧情罗盘面板脑暴流式 UI：通过 watchState(chat-stream) 实时渲染流式气泡，完成后平滑切换为正式消息', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const watchers = new Map()
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 2,
+    plotCompassTask: { status: 'running', scope: 'chat', error: '' },
+    chatStream: null,
+    plotCompass: {
+      strength: 'guided',
+      pace: 'natural',
+      stalledTurns: 0,
+      blindBox: false,
+      customDirective: '',
+      goal: { enabled: false, horizon: 'shortTerm', text: '' },
+      autoUpdateInterval: 0,
+      maxRoutes: 4,
+      playArchetypes: [],
+      customArchetypes: [],
+      situationDigest: '雨夜对峙。',
+      shortTerm: [],
+      midTerm: [],
+      longTerm: [],
+      pinned: { shortTerm: '', midTerm: '', longTerm: '' },
+      chatHistory: [
+        { id: 'u-1', role: 'user', text: '来个反转点子', turn: 2, createdAt: 1000 }
+      ],
+      archived: [],
+      basedOnTurn: 2,
+      updatedAt: 1000
+    }
+  }
+
+  const ui = {
+    async callHost(name) {
+      if (name === 'plot-compass:state') return { ok: true, ...structuredClone(statePayload) }
+      return { ok: true }
+    },
+    watchState(_gameId, name, cb) {
+      watchers.set(name, cb)
+      return () => watchers.delete(name)
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-stream' })) })
+  const brainstormTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('脑爆'))
+  assert.ok(brainstormTab)
+  await act(async () => { brainstormTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+
+  // 刚发起但尚未收到首字时，应显示流式占位气泡
+  assert.ok(host.querySelector('.pc-chat-msg.is-streaming'), '脑暴运行中应显示流式气泡')
+  assert.match(host.querySelector('.pc-chat-msg.is-streaming')?.textContent || '', /正在构思回复/)
+
+  // 推送流式增量文本
+  assert.equal(typeof watchers.get('chat-stream'), 'function', '面板应订阅 chat-stream 状态')
+  await act(async () => {
+    watchers.get('chat-stream')({ text: '### 反转提案\n- **借假传真**', toolStatus: '', updatedAt: 1100 })
+  })
+  const streamBubble = host.querySelector('.pc-chat-msg.is-streaming .pc-chat-bubble')
+  assert.ok(streamBubble)
+  assert.equal(streamBubble.querySelector('h4.pc-md-h3')?.textContent, '反转提案')
+  assert.ok(streamBubble.querySelector('.pc-stream-cursor'), '流式输出中应显示光标指示')
+
+  // 完成后推送 null 清空流式态，并推送正式消息
+  statePayload.plotCompassTask = { status: 'done', scope: 'chat', error: '' }
+  statePayload.plotCompass.chatHistory.push({
+    id: 'a-1',
+    role: 'assistant',
+    text: '### 反转提案\n- **借假传真**',
+    turn: 2,
+    createdAt: 1200
+  })
+  await act(async () => {
+    watchers.get('chat-stream')(null)
+    watchers.get('compass')(structuredClone(statePayload))
+  })
+  assert.equal(host.querySelector('.pc-chat-msg.is-streaming'), null, '完成后流式气泡应消失')
+  const finalAssistant = host.querySelector('.pc-chat-msg.is-assistant .pc-chat-bubble')
+  assert.ok(finalAssistant)
+  assert.equal(finalAssistant.querySelector('h4.pc-md-h3')?.textContent, '反转提案')
+
+  await act(async () => { root.unmount() })
+})
+
+test('脑暴助手回复清洗与入库：剥离思维链但保留 Markdown 段落、标题与列表换行', async () => {
+  const { cleanBrainstormReplyText } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const raw = [
+    '<thinking>先分析当前僵局</thinking>',
+    '结合当前**君主寝殿**的僵局，有两条切入线：',
+    '',
+    '---',
+    '',
+    '### 1. 缺席的“第四柱”',
+    '* **切入依据**：账册里刚冒出异常款项。',
+    '* **戏剧效果**：把 `shortTerm` 压力推向台面。',
+    '<!-- 内部备注 -->',
+    '',
+    '> 提醒：注意 `<player_goal>` 约束。'
+  ].join('\r\n')
+
+  const cleaned = cleanBrainstormReplyText(raw)
+  assert.doesNotMatch(cleaned, /先分析当前僵局|内部备注|<thinking>/)
+  assert.match(cleaned, /结合当前\*\*君主寝殿\*\*的僵局，有两条切入线：\n\n---\n\n### 1\. 缺席的“第四柱”\n\* \*\*切入依据\*\*：/)
+  assert.match(cleaned, /`shortTerm`/)
+  assert.match(cleaned, /<player_goal>/)
+
+  // 验证真实 plot-compass:chat RPC 入库保留多行 Markdown
+  const storyEvents = createStoryEvents()
+  const gameDataMap = new Map()
+  const pluginDataMap = new Map()
+  const settings = { disabled: [], replacements: {}, values: {} }
+
+  const pluginApi = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    storyEvents,
+    workflow: { register() { return () => {} } },
+    resolveGame: async gid => gid === 'g-md' ? { chatId: 'c-md', sessionId: 'g-md', cardPath: 'cards/a.json' } : null,
+    readLatestSettledTurn: async () => ({ chatId: 'c-md', sessionId: 'g-md', turn: 5, key: '5:0', text: '寝殿烛火摇曳。' }),
+    readPendingTurn: async () => ({ chatId: 'c-md', sessionId: 'g-md', turn: 5, key: '5:0', text: '寝殿烛火摇曳。' }),
+    currentKey: async () => '5:0',
+    readTurn: async () => ({ chatId: 'c-md', sessionId: 'g-md', key: '5:0', turn: 5, rawText: '寝殿烛火摇曳。', text: '寝殿烛火摇曳。', variables: {} }),
+    readHistory: async () => [{ turn: 5, input: '查账', rawText: '寝殿烛火摇曳。', text: '寝殿烛火摇曳。' }],
+    readCard: async () => ({ name: '卡米拉', description: '谋士' }),
+    readPlayerName: async () => '主角',
+    backgroundModel: async () => ({ provider: 'bg', model: 'bg-m' }),
+    foregroundModel: async () => ({ provider: 'fg', model: 'fg-m' }),
+    readPlayMaterial: async () => ({
+      posture: '',
+      guides: [],
+      ledger: {},
+      constantWorldbookText: '',
+      worldbookEntries: [],
+      activatedWorldbookTitles: [],
+      scriptWindow: null
+    }),
+    data: {
+      readGame: async ({ chatId, owner }) => gameDataMap.get(`${chatId}:${owner}`) || null,
+      saveGame: async ({ chatId, owner, data }) => { gameDataMap.set(`${chatId}:${owner}`, structuredClone(data)) },
+      readSettings: async () => structuredClone(settings),
+      updateSettings: async (_chatId, update) => { update(settings) }
+    },
+    pluginData: {
+      read: async owner => pluginDataMap.get(owner) ?? null,
+      save: async (owner, data) => { pluginDataMap.set(owner, structuredClone(data)) }
+    },
+    media: { issue: async () => {}, list: async () => [] },
+    publishState: () => {},
+    runTask: async () => ({ text: raw, traceSessionId: 'trace-md-1' })
+  })
+
+  const mounted = createPluginFiber('dsh-tavern-plot-compass', pluginApi.service)
+  applyPlotCompass(mounted.ctx)
+
+  await pluginApi.callHandler('plot-compass:set-enabled', { gameId: 'g-md', enabled: true })
+  await pluginApi.callHandler('plot-compass:chat', { gameId: 'g-md', message: '挖掘未触发暗线', wait: true })
+  const state = await pluginApi.callHandler('plot-compass:state', { gameId: 'g-md' })
+  const assistantMsg = (state.plotCompass.chatHistory || []).find(m => m.role === 'assistant')
+  assert.ok(assistantMsg, '应写入助手脑暴消息')
+  assert.equal(assistantMsg.text.includes('\n### 1. 缺席的“第四柱”\n'), true, '助手脑暴回复必须保留标题与列表换行')
+  assert.equal(assistantMsg.text.includes('\n* **切入依据**：'), true)
+  assert.doesNotMatch(assistantMsg.text, /先分析当前僵局/)
+
+  mounted.dispose()
+})
+
+test('剧情罗盘脑暴页签 Markdown 排版：多行结构渲染、旧版单行历史消息兼容还原与用户纯文本保真', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const normalMarkdown = [
+    '结合当前**君主寝殿**的僵局，给出两条切口：',
+    '',
+    '---',
+    '',
+    '### 1. 缺席的“第四柱”',
+    '* **切入依据**：暗账里出现异常垫付。',
+    '  * **安雅**：负责寝殿熏香，容易想起细节。',
+    '* **戏剧效果**：把 `shortTerm` 压力拉满。',
+    '',
+    '> 旁注：保持克制节奏。',
+    '',
+    '```',
+    'stage: 1 -> 2',
+    '```'
+  ].join('\n')
+
+  const legacyFlattened = '结合当前**君主寝殿**僵局，有两条暗线： --- ### 1. 缺席的“第四柱” * **切入依据**：世界书里“四柱”议事。 * **戏剧效果**：自然引出**黑曜石厅**的转场。 ### 2. 结构盲区 * **隐蔽伏笔**：借旧通道摸到窗台。 --- 另外提一嘴：现有 `shortTerm` 停留在上一场。'
+
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 59,
+    plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+    plotCompass: {
+      strength: 'guided',
+      pace: 'natural',
+      stalledTurns: 0,
+      blindBox: false,
+      customDirective: '',
+      goal: { enabled: false, horizon: 'shortTerm', text: '' },
+      novelRef: { enabled: false, blueprintId: '', mode: 'craft', weight: 'balanced', cursorUnit: 0, adaptedUnits: [], skippedUnits: [], graftNote: '' },
+      autoUpdateInterval: 0,
+      maxRoutes: 4,
+      playArchetypes: [],
+      customArchetypes: [],
+      situationDigest: '窄巷中灰枭头目被剑压门框。',
+      shortTerm: [],
+      midTerm: [],
+      longTerm: [],
+      pinned: { shortTerm: null, midTerm: null, longTerm: null },
+      archived: [],
+      chatHistory: [
+        { id: 'u1', role: 'user', text: '帮我查 **未触发暗线**\n不要自动解析 # 标记', turn: 59, createdAt: 1 },
+        { id: 'a1', role: 'assistant', text: normalMarkdown, turn: 59, createdAt: 2 },
+        { id: 'a2', role: 'assistant', text: legacyFlattened, turn: 59, createdAt: 3 }
+      ]
+    }
+  }
+
+  const ui = {
+    async callHost(name) {
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-md' })) })
+  const brainstormTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('脑爆'))
+  assert.ok(brainstormTab)
+  await act(async () => { brainstormTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+
+  const userBubble = host.querySelector('.pc-chat-msg.is-user .pc-chat-bubble')
+  assert.ok(userBubble)
+  assert.equal(userBubble.querySelector('.pc-chat-md'), null, '用户气泡应保持纯文本不解析 Markdown')
+  assert.equal(userBubble.textContent, '帮我查 **未触发暗线**\n不要自动解析 # 标记')
+
+  const assistantBubbles = [...host.querySelectorAll('.pc-chat-msg.is-assistant .pc-chat-bubble')]
+  assert.equal(assistantBubbles.length, 2)
+
+  // 1) 标准多行 Markdown 渲染检查
+  const b1 = assistantBubbles[0]
+  assert.ok(b1.classList.contains('is-markdown'))
+  assert.equal(b1.querySelectorAll('h4.pc-md-h3').length, 1)
+  assert.equal(b1.querySelector('h4.pc-md-h3').textContent, '1. 缺席的“第四柱”')
+  assert.equal(b1.querySelectorAll('hr.pc-md-hr').length, 1)
+  assert.equal(b1.querySelectorAll('ul.pc-md-list > li').length, 3)
+  assert.equal(b1.querySelectorAll('li.is-sub').length, 1)
+  assert.equal(b1.querySelector('code.pc-md-code').textContent, 'shortTerm')
+  assert.equal(b1.querySelector('blockquote.pc-md-quote').textContent, '旁注：保持克制节奏。')
+  assert.equal(b1.querySelector('pre.pc-md-pre code').textContent, 'stage: 1 -> 2')
+  assert.doesNotMatch(b1.textContent, /\*\*|###|```/)
+
+  // 2) 旧版被压扁的单行历史消息也能自动恢复分段、标题、列表与粗体
+  const b2 = assistantBubbles[1]
+  assert.equal(b2.querySelectorAll('hr.pc-md-hr').length, 2)
+  assert.equal(b2.querySelectorAll('h4.pc-md-h3').length, 2)
+  assert.equal(b2.querySelectorAll('ul.pc-md-list > li').length, 3)
+  assert.ok([...b2.querySelectorAll('strong')].some(el => el.textContent === '黑曜石厅'))
+  assert.equal(b2.querySelector('code.pc-md-code').textContent, 'shortTerm')
+  assert.doesNotMatch(b2.textContent, /\*\*|###|---/)
+
+  await act(async () => { root.unmount() })
+})
+
+test('附加预设选项：规范化、偏好校验、RPC 预设目录与发送构建透传（关闭 / 跟随本局 / 指定预设）', async () => {
+  const {
+    emptyPlotCompass,
+    applyPlotCompassPreferences,
+    normalizePlotCompassAttachPreset
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  assert.equal(normalizePlotCompassAttachPreset(undefined), 'off')
+  assert.equal(normalizePlotCompassAttachPreset(false), 'off')
+  assert.equal(normalizePlotCompassAttachPreset('off'), 'off')
+  assert.equal(normalizePlotCompassAttachPreset(true), 'game')
+  assert.equal(normalizePlotCompassAttachPreset('game'), 'game')
+  assert.deepEqual(normalizePlotCompassAttachPreset({ path: ' presets/director.json ' }), { path: 'presets/director.json' })
+  assert.equal(normalizePlotCompassAttachPreset({ path: '   ' }), null)
+  assert.equal(normalizePlotCompassAttachPreset('invalid-mode'), null)
+
+  const base = emptyPlotCompass()
+  assert.equal(base.attachPreset, 'off')
+  const withGame = applyPlotCompassPreferences(base, { attachPreset: 'game' })
+  assert.equal(withGame.attachPreset, 'game')
+  const withCustom = applyPlotCompassPreferences(withGame, { attachPreset: { path: 'presets/custom.json' } })
+  assert.deepEqual(withCustom.attachPreset, { path: 'presets/custom.json' })
+  assert.throws(() => applyPlotCompassPreferences(withCustom, { attachPreset: 'bogus' }), /无效的附加预设配置/)
+
+  const storyEvents = createStoryEvents()
+  const gameDataMap = new Map()
+  const pluginDataMap = new Map()
+  const runTaskCalls = []
+
+  const pluginApi = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    storyEvents,
+    workflow: { register() { return () => {} } },
+    resolveGame: async gid => gid === 'g-preset' ? { chatId: 'c-preset', sessionId: 'g-preset', cardPath: 'cards/a.json' } : null,
+    readLatestSettledTurn: async () => ({ chatId: 'c-preset', sessionId: 'g-preset', turn: 1, key: '1:0', text: '暮色降临，茶馆灯火渐明。' }),
+    readPendingTurn: async () => ({ chatId: 'c-preset', sessionId: 'g-preset', turn: 1, key: '1:0', text: '暮色降临，茶馆灯火渐明。' }),
+    currentKey: async () => '1:0',
+    readTurn: async () => ({ chatId: 'c-preset', sessionId: 'g-preset', key: '1:0', turn: 1, rawText: '暮色降临，茶馆灯火渐明。', text: '暮色降临，茶馆灯火渐明。' }),
+    readHistory: async () => [{ turn: 1, input: '落座点茶', rawText: '暮色降临，茶馆灯火渐明。', text: '暮色降临，茶馆灯火渐明。' }],
+    readCard: async () => ({ name: '苏晚', description: '剑客' }),
+    readPlayerName: async () => '你',
+    backgroundModel: async () => ({ provider: 'bg', model: 'bg-m' }),
+    foregroundModel: async () => ({ provider: 'fg', model: 'fg-m' }),
+    presetCatalog: async () => ({
+      presets: [
+        { path: 'presets/default.json', title: '默认写作预设', phaseCounts: { front: 2, middle: 1, back: 1 } },
+        { path: 'presets/director.json', title: '导演编剧预设', phaseCounts: { front: 3, middle: 0, back: 2 } }
+      ],
+      gamePresetPath: 'presets/default.json',
+      gamePresetTitle: '默认写作预设'
+    }),
+    data: {
+      readGame: async ({ chatId, owner }) => gameDataMap.get(`${chatId}:${owner}`) || null,
+      saveGame: async ({ chatId, owner, data }) => { gameDataMap.set(`${chatId}:${owner}`, structuredClone(data)) },
+      readSettings: async () => ({ disabled: [], replacements: {}, values: {} }),
+      updateSettings: async () => {}
+    },
+    pluginData: {
+      read: async owner => pluginDataMap.get(owner) ?? null,
+      save: async (owner, data) => { pluginDataMap.set(owner, structuredClone(data)) }
+    },
+    media: { issue: async () => {}, list: async () => [] },
+    publishState: () => {},
+    runTask: async input => {
+      runTaskCalls.push(input)
+      if (input.tools.some(t => t.name === 'plot_compass_submit') && input.system.includes('Plot Compass & Narrative Architect')) {
+        await input.call('plot_compass_submit', {
+          playArchetypes: ['悬疑调查'],
+          situationDigest: '茶馆暗流涌动。',
+          shortTerm: [
+            { id: 'st-1', tag: '试探', title: '试探茶客来意', summary: '以言语试探。', beats: [{ text: '套出对方身份', turns: 2, friction: '对方守口如瓶', doneWhen: '对方露出口风' }] },
+            { id: 'st-2', tag: '旁观', title: '按兵不动观察', summary: '留意四周动静。', beats: [{ text: '发现暗哨位置', turns: 2, friction: '视线受阻', doneWhen: '锁定二楼暗哨' }] }
+          ],
+          midTerm: [
+            { id: 'mt-1', tag: '追查', title: '顺线追查幕后', summary: '查明幕后指使。', milestones: ['追踪暗号', '揭穿主谋'] },
+            { id: 'mt-2', tag: '脱身', title: '借机脱身北上', summary: '避开锋芒。', milestones: ['摆脱盯梢', '安全离城'] }
+          ],
+          longTerm: [
+            { id: 'lt-1', tag: '破局', title: '彻底掀翻棋局', vision: '掌控局面。' },
+            { id: 'lt-2', tag: '隐退', title: '功成身退归隐', vision: '远离纷争。' }
+          ]
+        })
+        return { text: '', traceSessionId: 'trace-p-gen' }
+      }
+      return { text: '可以借茶客袖口徽记作为切入点。', traceSessionId: 'trace-p-chat' }
+    }
+  })
+
+  const mounted = createPluginFiber('dsh-tavern-plot-compass', pluginApi.service)
+  applyPlotCompass(mounted.ctx)
+
+  await pluginApi.callHandler('plot-compass:set-enabled', { gameId: 'g-preset', enabled: true })
+
+  // 1) 读取预设目录 RPC
+  const catalogRes = await pluginApi.callHandler('plot-compass:preset-catalog', { gameId: 'g-preset' })
+  assert.equal(catalogRes.ok, true)
+  assert.equal(catalogRes.presets.length, 2)
+  assert.equal(catalogRes.gamePresetPath, 'presets/default.json')
+  assert.equal(catalogRes.gamePresetTitle, '默认写作预设')
+
+  // 2) 默认关闭时不传 preset（保持 undefined 兼容宿主默认设置）
+  await pluginApi.callHandler('plot-compass:generate', { gameId: 'g-preset', scope: 'all', wait: true })
+  assert.equal(runTaskCalls.at(-1).preset, undefined)
+
+  // 3) 切换为跟随本局预设 -> 推演与脑暴均传 preset: 'game'
+  const prefGame = await pluginApi.callHandler('plot-compass:set-preferences', { gameId: 'g-preset', attachPreset: 'game' })
+  assert.equal(prefGame.plotCompass.attachPreset, 'game')
+  await pluginApi.callHandler('plot-compass:generate', { gameId: 'g-preset', scope: 'all', wait: true })
+  assert.equal(runTaskCalls.at(-1).preset, 'game')
+  await pluginApi.callHandler('plot-compass:chat', { gameId: 'g-preset', message: '给个反转思路', wait: true })
+  assert.equal(runTaskCalls.at(-1).preset, 'game')
+
+  // 4) 切换为指定预设 -> 传 preset: { path }
+  const prefCustom = await pluginApi.callHandler('plot-compass:set-preferences', {
+    gameId: 'g-preset',
+    attachPreset: { path: 'presets/director.json' }
+  })
+  assert.deepEqual(prefCustom.plotCompass.attachPreset, { path: 'presets/director.json' })
+  await pluginApi.callHandler('plot-compass:generate', { gameId: 'g-preset', scope: 'all', wait: true })
+  assert.deepEqual(runTaskCalls.at(-1).preset, { path: 'presets/director.json' })
+
+  // 5) 切回关闭
+  const prefOff = await pluginApi.callHandler('plot-compass:set-preferences', { gameId: 'g-preset', attachPreset: 'off' })
+  assert.equal(prefOff.plotCompass.attachPreset, 'off')
+  await pluginApi.callHandler('plot-compass:generate', { gameId: 'g-preset', scope: 'all', wait: true })
+  assert.equal(runTaskCalls.at(-1).preset, undefined)
+
+  mounted.dispose()
+})
+
+test('设置页 UI：附加预设支持关闭 / 跟随本局 / 指定预设切换与下拉选择', async () => {
+  const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const { JSDOM } = await import('jsdom')
+  const React = (await import('react')).default
+  const { createRoot } = await import('react-dom/client')
+  const { act } = await import('react')
+  const fs = await import('node:fs/promises')
+  const vm = await import('node:vm')
+
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+  let captured = null
+  dom.window.__ModuleLoader__ = {
+    load(def) { captured = def }
+  }
+  const source = await fs.readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  vm.runInNewContext(source, { window: dom.window, document: dom.window.document, console })
+  const mod = captured.factory(id => id === 'react' ? React : null)
+
+  let currentAttachPreset = 'off'
+  const prefCalls = []
+  const ui = {
+    async callHost(name, args) {
+      if (name === 'plot-compass:state') {
+        return {
+          ok: true,
+          enabled: true,
+          modelSelection: 'background',
+          latestAssistantTurn: 1,
+          plotCompass: { ...emptyPlotCompass(), attachPreset: currentAttachPreset },
+          plotCompassTask: { status: 'idle', scope: 'all', error: '' }
+        }
+      }
+      if (name === 'plot-compass:preset-catalog') {
+        return {
+          ok: true,
+          presets: [
+            { path: 'presets/default.json', title: '默认预设', phaseCounts: { front: 1, middle: 1, back: 1 } },
+            { path: 'presets/director.json', title: '导演预设', phaseCounts: { front: 2, middle: 0, back: 1 } }
+          ],
+          gamePresetPath: 'presets/default.json',
+          gamePresetTitle: '默认预设'
+        }
+      }
+      if (name === 'plot-compass:set-preferences') {
+        prefCalls.push(args)
+        if (args.attachPreset !== undefined) currentAttachPreset = args.attachPreset
+        return { ok: true, plotCompass: { ...emptyPlotCompass(), attachPreset: currentAttachPreset } }
+      }
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-preset' })) })
+  const settingsTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('设置'))
+  assert.ok(settingsTab)
+  await act(async () => { settingsTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+
+  const presetGroup = host.querySelector('[aria-label="剧情罗盘附加预设"]')
+  assert.ok(presetGroup, '设置页应渲染「附加预设」选项组')
+  const presetBtns = [...presetGroup.querySelectorAll('button')]
+  assert.deepEqual(presetBtns.map(b => b.textContent), ['关闭', '跟随本局', '指定预设'])
+
+  // 切换到「跟随本局」
+  await act(async () => { presetBtns[1].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(prefCalls.at(-1).attachPreset, 'game')
+  assert.match(host.textContent, /当前对局预设：默认预设/)
+
+  // 切换到「指定预设」并选择「导演预设」
+  await act(async () => { presetBtns[2].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const select = host.querySelector('select[aria-label="选择剧情罗盘附加预设"]')
+  assert.ok(select, '点击「指定预设」后应显示预设下拉选择器')
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
+    setter.call(select, 'presets/director.json')
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+  assert.equal(prefCalls.at(-1).attachPreset?.path, 'presets/director.json')
+
+  await act(async () => { root.unmount() })
+})

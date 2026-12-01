@@ -202,7 +202,7 @@ export function registerTurnLifecycleHooks({
     if (!event || event.type !== 'turn/end') return
     if (backgroundAgentRunner.owns(session.id)) return
     const reason = event.data && event.data.reason ? event.data.reason.kind : ''
-    foregroundHandoff.end({ sessionId: session.id, turn: event.data && event.data.turn, reason, error: event.data?.reason?.error, edit })
+    const committed = foregroundHandoff.end({ sessionId: session.id, turn: event.data && event.data.turn, reason, error: event.data?.reason?.error, edit })
     // Edits submitted while this turn ran are replayed now that the round cannot
     // move any more; a target that changed in between drops its text instead.
     if (typeof flushQueuedBodyEdits === 'function') void flushQueuedBodyEdits(session.id)
@@ -210,7 +210,9 @@ export function registerTurnLifecycleHooks({
       synchronizeTemplateHistoryWhenIdle(session).catch(error => console.warn('dsh-tavern: 模板改写同步失败', session.id, error?.message || error))
     }, 0)
     const reply = assistantResultForTurn(session, event.data && event.data.turn)
-    void autoChoices.completed({ sessionId: session.id, turn: event.data && event.data.turn, messageId: String(reply?.event?.data?.message?.id || ''), reason })
+    if (committed && reply?.text) {
+      void autoChoices.completed({ sessionId: session.id, turn: event.data && event.data.turn, messageId: String(reply?.event?.data?.message?.id || ''), reason })
+    }
     // A turn whose record went missing (#196) is adopted before the player's next
     // message, once the agent has gone idle; reconcile never blocks this hook. Only after
     // a model's reply: Tavern's own turns (rollback, undo, edit, repair) end between their

@@ -28,7 +28,7 @@ const CSS_TEXT = `
   flex-direction: column;
   gap: 10px;
 }
-.fd-root *, .fd-root *::before, .fd-root *::after { box-sizing: border-box; }
+.fd-root, .fd-root *, .fd-root *::before, .fd-root *::after { box-sizing: border-box; }
 
 /* ---------- 右侧栏工作台：双层弹性滚动架构 ----------
  * 宿主 betterSidebar 的页签容器是固定高度 + overflow:hidden 的弹性盒，

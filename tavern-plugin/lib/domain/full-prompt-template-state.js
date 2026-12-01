@@ -9,10 +9,10 @@ const fixedMessageFields = ['mes', 'is_user', 'is_system', 'name', 'swipe_id', '
 const templateFields = ['variables_initialized', 'is_ejs_processed', 'template_display', 'template_rendered']
 
 /** Detached upstream-shaped state, not a second authoritative chat history. */
-export function projectFullPromptTemplateState(chat, helper = projectTavernHelperContext(chat)) {
+export function projectFullPromptTemplateState(chat, helper = projectTavernHelperContext(chat, { omitActiveVariables: true })) {
   if (chat.promptTemplateInput?.message) helper = projectTavernHelperContext(
     {...chat, messages:[...chat.messages, chat.promptTemplateInput.message]},
-    {indexed:true, previousContext:helper, previousMessages:helper.messages,
+    {indexed:true, omitActiveVariables:true, previousContext:helper, previousMessages:helper.messages,
       dirtyIndices:new Set([chat.messages.length]), layoutFrom:chat.messages.length})
   return {
     chatId: chat.id, sessionId: chat.sessionId,
@@ -58,7 +58,7 @@ export function validateFullPromptTemplateSave(request) {
 }
 
 /** Merge only changed template state against an authoritative persisted baseline. */
-export function applyFullPromptTemplateState(current, baseline, request, projection = {}) {
+export function applyFullPromptTemplateState(current, baseline, request, projection = {}, options = {}) {
   validateFullPromptTemplateSave(request)
   // The storage revision is not the editing baseline: background work (settlement,
   // candidates, captures) advances it without changing any template field, and the
@@ -69,7 +69,7 @@ export function applyFullPromptTemplateState(current, baseline, request, project
     || request.sessionId !== current.sessionId
     || (current.tavernHelperLifecycleRevision || 0) !== request.lifecycleRevision
     || (baseline.tavernHelperLifecycleRevision || 0) !== request.lifecycleRevision) conflict('模板读取版本已过期或聊天已切换')
-  const base = projectFullPromptTemplateState(baseline), latest = projectFullPromptTemplateState(current)
+  const base = options.baseState || projectFullPromptTemplateState(baseline), latest = projectFullPromptTemplateState(current)
   // Floors appended behind the panel are not part of this save: merge the shared
   // ones and keep the rest. A shorter story means the floors moved under us.
   if (request.chat.length !== base.chat.length || latest.chat.length < base.chat.length) conflict('聊天楼层已变化，模板存档未保存')
@@ -88,13 +88,22 @@ export function applyFullPromptTemplateState(current, baseline, request, project
     }
     const count=Math.max(before.variables.length,now.variables.length,1)
     if (desired.variables.length > Math.max(count,before.swipes.length)) conflict('模板变量指向不存在的 swipe')
-    const variables=structuredClone(now.variables)
-    for(let swipe=0;swipe<Math.max(before.variables.length,desired.variables.length);swipe++) {
-      const b=before.variables[swipe] || {}, d=desired.variables[swipe] || {}, n=now.variables[swipe] || {}
-      if (!isDeepStrictEqual(b,d)) variables[swipe]=merge(b,n,d,'消息变量')
+    const truncatedSwipes = desired.swipes.length < before.swipes.length
+    if (before.variables !== desired.variables || truncatedSwipes) {
+      let variables = null
+      for(let swipe=0;swipe<Math.max(before.variables.length,desired.variables.length);swipe++) {
+        const b=before.variables[swipe] || {}, d=desired.variables[swipe] || {}, n=now.variables[swipe] || {}
+        if (b !== d && !isDeepStrictEqual(b,d)) {
+          variables ??= structuredClone(now.variables)
+          variables[swipe]=merge(b,n,d,'消息变量')
+        }
+      }
+      if (truncatedSwipes) {
+        variables ??= structuredClone(now.variables)
+        variables.length = desired.variables.length
+      }
+      if (variables && !isDeepStrictEqual(variables,now.variables)) next.messages[index].variables=variables
     }
-    if (desired.swipes.length < before.swipes.length) variables.length = desired.variables.length
-    if (!isDeepStrictEqual(variables,now.variables)) next.messages[index].variables=variables
     const fields = row=>Object.fromEntries(templateFields.filter(key=>own(row,key)).map(key=>[key,row[key]]))
     const merged=merge(fields(before),fields(now),fields(desired),'模板消息标记')
     if (!isDeepStrictEqual(merged,fields(now))) {
@@ -114,12 +123,12 @@ export function applyFullPromptTemplateState(current, baseline, request, project
 }
 
 
-export function expandFullPromptTemplatePatch(baseline, request) {
+export function expandFullPromptTemplatePatch(baseline, request, baseState = undefined) {
   if (!Array.isArray(request?.changes) || Object.keys(request).some(key=>!['chatId','sessionId','stateRevision','lifecycleRevision','changes'].includes(key))) throw new Error('模板增量存档字段无效')
   assertPluginJson(request,'模板增量存档')
   if (request.changes.some(change=>!Array.isArray(change.path) || !['chat','chat_metadata'].includes(change.path[0]))) throw new Error('模板增量不能修改读取版本或聊天身份')
   const {changes,...header}=request
-  const expanded={...applyTemplateStateChanges(projectFullPromptTemplateState(baseline),changes),...header}
+  const expanded={...applyTemplateStateChanges(baseState || projectFullPromptTemplateState(baseline),changes),...header}
   validateFullPromptTemplateSave(expanded)
   return expanded
 }

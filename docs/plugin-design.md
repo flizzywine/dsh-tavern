@@ -136,7 +136,7 @@ const data = await ctx.tavern.readGameData({ gameId })
 | `settlementSection`、`settlementTool` | 结算 | 添加；工具（含 `member`、`runTask` 的 `tools`）的参数名只能用英文字母、数字和 `_ . -`（1–64 个字符），中文名写进参数的 `description`，否则注册时就报错（Claude 会拒绝带这种参数名的整轮请求） |
 | `replaceSettlement` | 结算 | 替换 |
 | `settlementTask`、`manualTask`、`startTask` | 结算、手动任务 | 添加；带 `member` 时在该成员的常驻会话里按顺序跑 |
-| `runTask` | 后台任务 | 默认开一次性临时 Agent；带 `member` 时进该成员的常驻会话排队。示例见 examples/tavern-plugin-diarist |
+| `runTask` | 后台任务 | 默认开一次性临时 Agent。带 `member` 时进该成员的常驻会话排队。带 `onProgress` 时收到本次任务的 `session` 和原生助手 `frame` 事件，可用于流式界面。拥有独立系统提示词的常驻成员可使用 `history: 'current-task'`，每次由插件提供当前快照，会话身份仍按局持久化。 |
 | `candidateSection` | 候选 | 添加 |
 | `speechProvider`、`imageProvider` | 配音、生图渠道 | 添加：插件提供渠道，Tavern 自己不保存渠道 |
 | `synthesizeSpeech`、`generateImage` | 配音、生图 | 借用：任何插件用玩家配好的渠道合成一句或画一张图；`generateImage` 与素材库生图共用同时至多四张的限制 |
