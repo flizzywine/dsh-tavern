@@ -440,7 +440,14 @@ export function createStageDirector(deps) {
     return {update(body, closed = false) {if (job.serial === serial) job.pack.update(units(body), closed)},
       finish(body) {if (job.serial === serial) job.pack.end(units(body))},
       discard() {if (job.serial === serial) job.pack.kernel.update([])},
-      cancel() {if (job.serial === serial) stop(job)}}
+      // The request this observer watched failed (or was aborted): that attempt's director leaves the registry, so a resend of the
+      // same body operation starts its own. A user stop (cancel above) leaves the stopped job registered: the turn stays stopped.
+      cancel() {
+        if (job.serial !== serial) return
+        const live = !job.stopped
+        stop(job)
+        if (live && !job.finishing && streams.get(id) === job) dropStream(job)
+      }}
   }
   function streamEnvelope(chat, turn, job) {
     const snapshot = job.pack.kernel.snapshot(), displayUnits = snapshot.paragraphs.slice(0,snapshot.through).map(item => item.unit)
