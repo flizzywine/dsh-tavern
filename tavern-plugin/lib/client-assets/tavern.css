@@ -4974,7 +4974,7 @@ body.dsh-tavern-shell-active :is([data-sidebar-drawer], :root[data-dsh-app-layou
 .dsh-tavern-wbsw-error { margin: 4px; padding: 7px 9px; border-radius: 6px; background: color-mix(in srgb, #c45f5f 12%, transparent); color: #b34646; font-size: 12px; line-height: 1.5; }
 /* 外观 → 正文排版：只在调过行距或字距时接管酒馆正文；DSH 的 markdown 用 font 简写定行高，需逐层压过。 */
 html[data-dsh-text-layout] :is(.dsh-tavern-assistant, .dsh-tavern-user-bubble) { line-height: var(--dsh-tavern-line-height, calc(24px + var(--dsh-content-font-delta, 0px))) !important; letter-spacing: var(--dsh-tavern-letter-spacing, normal) !important; }
-html[data-dsh-text-layout] :is(.dsh-tavern-assistant, .dsh-tavern-user-bubble) :is([class*="_markdown_"], [class*="_markdown_"] :not(pre, code, pre *)) { line-height: inherit !important; letter-spacing: inherit !important; }
+html[data-dsh-text-layout] :is(.dsh-tavern-assistant, .dsh-tavern-user-bubble) :is([class*="_markdown"], [class*="_markdown"] :not(pre, code, pre *)) { line-height: inherit !important; letter-spacing: inherit !important; }
 .dsh-tavern-text-layout { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; }
 .dsh-tavern-text-layout-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .dsh-tavern-text-layout-head strong { font-size: 14px; }
@@ -4994,7 +4994,7 @@ html[data-dsh-text-layout] :is(.dsh-tavern-assistant, .dsh-tavern-user-bubble) :
 .dsh-tavern-text-layout-switch input[role="switch"]:checked::after { transform: translateX(16px); }
 .dsh-tavern-text-layout-switch input[role="switch"]:focus-visible { outline: 2px solid #16766b; outline-offset: 3px; }
 /* 段首缩进只缩正文段落：气泡、舞台文本和卡片自带界面不缩。 */
-html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored-markdown, [class*="_markdown_"]) p { text-indent: 2em; }
+html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored-markdown, [class*="_markdown"]) p { text-indent: 2em; }
 .dsh-tavern-text-layout-preview { white-space: pre-wrap; }
 
 /* 手机顶栏：快捷入口最多 3 个，其余进 ⋮。留给它们的宽度由 JS 读下面这个变量折算

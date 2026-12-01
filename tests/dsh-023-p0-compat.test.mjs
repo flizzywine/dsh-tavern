@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
+import vm from 'node:vm'
 
 // Allow importing routes.js / clip-export-stage.js / settings-migration.js / foreground-orchestration-strategies.js /
 // turn-lifecycle.js in pure Node checkouts without node_modules installed, while preferring real packages when present.
@@ -1386,4 +1387,66 @@ test('DSH 0.2.3-alpha.3 dual-compat CSS rules support [data-slot-item] wrappers 
   assert.ok(themeCss.includes('[data-slot="conversation.session.header.actions"] > [data-slot-item] > .dsh-tavern-play-fullscreen,'))
   assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),'))
   assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > [data-slot-item] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),'))
+
+  // DSH 0.2.3-alpha.3 compiles CSS Modules as `<hash>_markdown` (no trailing underscore): ensure `[class*="_markdown"]` is used everywhere.
+  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
+  const clientJs = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+  assert.equal(tavernCss.includes('_markdown_'), false, 'tavern.css must not depend on trailing underscore _markdown_')
+  assert.equal(paperCss.includes('_markdown_'), false, 'paper.css must not depend on trailing underscore _markdown_')
+  assert.equal(clientJs.includes('_markdown_'), false, 'built client.js must not embed stale _markdown_ selector')
+  assert.ok(tavernCss.includes('[class*="_markdown"]'))
+  assert.ok(paperCss.includes('.dsh-tavern-assistant [class*="_markdown"]'))
+})
+
+test('DSH 0.2.3-alpha.3 client icons resolve *Regular exports and fall back to legacy *16/*14 icons', () => {
+  const tabIconsSource = readFileSync(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
+  const statusPanelSource = readFileSync(new URL('../tavern-plugin/src/client/status-panel.js', import.meta.url), 'utf8')
+  const pluginExtSource = readFileSync(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
+  const clientJs = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+
+  const regularNames = [
+    'IconGaugeOutlineRegular',
+    'IconSettingsOutlineRegular',
+    'IconPersonalizationOutlineRegular',
+    'IconUserOutlineRegular',
+    'IconAgentPresetOutlineRegular',
+    'IconCodeOutlineRegular',
+    'IconFolderOpenOutlineRegular',
+    'IconSkillOutlineRegular',
+  ]
+  const legacy16Names = regularNames.map(n => n.replace(/Regular$/, '16'))
+  const tabIds = [
+    'dsh-tavern:status',
+    'dsh-tavern:conversation-settings',
+    'dsh-tavern:stage-config',
+    'dsh-tavern:user-profile',
+    'dsh-tavern:cards',
+    'dsh-tavern:presets',
+    'dsh-tavern:system-prompts',
+    'dsh-tavern:resources',
+    'dsh-tavern:skills',
+    'dsh-tavern:card-scripts',
+  ]
+
+  for (const [label, iconNames] of [['0.2.3 Regular', regularNames], ['0.2.2 Legacy16', legacy16Names]]) {
+    const DshUi = Object.fromEntries(iconNames.map(name => [name, function IconComp(props) { return { name, props } }]))
+    const sandbox = {
+      DshUi,
+      React: { createElement: (type, props, ...children) => ({ type, props, children }) },
+    }
+    vm.runInNewContext(tabIconsSource + '\nglobalThis.__registerTab = registerTab;', sandbox)
+    for (const id of tabIds) {
+      let registered
+      sandbox.__registerTab({ registerTab: d => { registered = d } }, { id, title: id })
+      assert.equal(typeof registered.icon, 'function', `${label} must supply icon(size) for ${id}`)
+      const rendered = registered.icon(18)
+      assert.equal(typeof rendered.type, 'function')
+      assert.equal(rendered.props.size, 18)
+    }
+  }
+
+  assert.ok(statusPanelSource.includes('DshUi.IconGaugeOutlineRegular || DshUi.IconGaugeOutline16'))
+  assert.ok(pluginExtSource.includes('DshUi.IconCordisPluginOutlineRegular || DshUi.IconCordisPluginOutline14'))
+  assert.ok(clientJs.includes('IconGaugeOutlineRegular'))
+  assert.ok(clientJs.includes('IconCordisPluginOutlineRegular'))
 })

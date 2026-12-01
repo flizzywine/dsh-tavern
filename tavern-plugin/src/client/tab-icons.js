@@ -1,16 +1,16 @@
 // give every Tavern sidebar tab a meaningful host icon
 // (better-sidebar falls back to a generic cube otherwise).
 const TAB_ICONS = {
-    "dsh-tavern:status": "IconGaugeOutline16",
-    "dsh-tavern:conversation-settings": "IconSettingsOutline16",
-    "dsh-tavern:stage-config": "IconSettingsOutline16",
-    "dsh-tavern:user-profile": "IconPersonalizationOutline16",
-    "dsh-tavern:cards": "IconUserOutline16",
-    "dsh-tavern:presets": "IconAgentPresetOutline16",
-    "dsh-tavern:system-prompts": "IconCodeOutline16",
-    "dsh-tavern:resources": "IconFolderOpenOutline16",
-    "dsh-tavern:skills": "IconSkillOutline16",
-    "dsh-tavern:card-scripts": "IconCodeOutline16"
+    "dsh-tavern:status": ["IconGaugeOutlineRegular", "IconGaugeOutline16"],
+    "dsh-tavern:conversation-settings": ["IconSettingsOutlineRegular", "IconSettingsOutline16"],
+    "dsh-tavern:stage-config": ["IconSettingsOutlineRegular", "IconSettingsOutline16"],
+    "dsh-tavern:user-profile": ["IconPersonalizationOutlineRegular", "IconPersonalizationOutline16"],
+    "dsh-tavern:cards": ["IconUserOutlineRegular", "IconUserOutline16"],
+    "dsh-tavern:presets": ["IconAgentPresetOutlineRegular", "IconAgentPresetOutline16"],
+    "dsh-tavern:system-prompts": ["IconCodeOutlineRegular", "IconCodeOutline16"],
+    "dsh-tavern:resources": ["IconFolderOpenOutlineRegular", "IconFolderOpenOutline16"],
+    "dsh-tavern:skills": ["IconSkillOutlineRegular", "IconSkillOutline16"],
+    "dsh-tavern:card-scripts": ["IconCodeOutlineRegular", "IconCodeOutline16"]
 };
 // A tab glyph drawn here rather than borrowed from the host's set: the world book
 // is an open book (the same path as the start page card in modules/sidebar-start.js),
@@ -36,8 +36,8 @@ function registerTab(service, descriptor) {
     }
     const ownPath = descriptor && !descriptor.icon && TAB_ICON_PATHS[descriptor.id];
     if (ownPath) return service.registerTab(Object.assign({}, descriptor, { icon: function (size) { return tabPathIcon(ownPath, size); } }));
-    const name = descriptor && !descriptor.icon && TAB_ICONS[descriptor.id];
-    const Icon = name && DshUi && DshUi[name];
+    const names = descriptor && !descriptor.icon && TAB_ICONS[descriptor.id];
+    const Icon = names && DshUi && names.map(function (n) { return DshUi[n]; }).find(function (fn) { return typeof fn === "function"; });
     // better-sidebar takes `icon(size)`; a plain element only reaches the chip, and the
     // right sidebar's start page then falls back to a placeholder cube.
     return service.registerTab(Icon ? Object.assign({}, descriptor, { icon: function (size) { return React.createElement(Icon, { size: size || 16, width: size || 16, height: size || 16 }); } }) : descriptor);

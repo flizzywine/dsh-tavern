@@ -8,10 +8,11 @@ function StatusTabIcon(props) {
     const state = useLiveTavernView(sessionId);
     const settle = state && state.view && state.view.settleStatus;
     const label = settle === "running" ? "正在更新状态" : settle === "error" ? "状态更新失败，请打开酒馆状态重试" : "酒馆状态";
+    const GaugeIcon = DshUi && (DshUi.IconGaugeOutlineRegular || DshUi.IconGaugeOutline16);
     return h("span", { className: "fork-status-tab-icon", "data-state": settle || "done", role: "img", "aria-label": label, title: label, style: { width: props.size, height: props.size } },
         settle === "running" ? h(Spinner, { className: "fork-status-tab-spinner" })
             : settle === "error" ? h("span", { className: "fork-status-tab-error", "aria-hidden": true }, "!")
-            : DshUi.IconGaugeOutline16 ? h(DshUi.IconGaugeOutline16, { size: props.size, width: props.size, height: props.size }) : null);
+            : GaugeIcon ? h(GaugeIcon, { size: props.size, width: props.size, height: props.size }) : null);
 }
 
 function StatusPanelView(p) {
