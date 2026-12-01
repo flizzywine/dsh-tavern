@@ -53,6 +53,7 @@ const pinScenario = process.argv.includes('--pin-panel')
 const displayScenario = pinScenario || process.argv.includes('--display-regression')
 const recoveryScenario = process.argv.includes('--surface-recovery')
 const helperApiScenario = process.argv.includes('--helper-api')
+const startupSmokeScenario = process.argv.includes('--startup-smoke')
 // Story body submitted through the submit_story tool (global input/output switches, off by default).
 const storyToolScenario = process.argv.includes('--story-tool')
 const storyWriteScenario = process.argv.includes('--story-write-ops')
@@ -97,6 +98,7 @@ const root = process.env.TAVERN_E2E_HOME
   : await mkdtemp(join(tmpdir(), 'tavern-e2e-'))
 const restoredSave = process.env.TAVERN_E2E_RESTORE_DATA || ''
 const profile = join(root, 'profiles/tavern'), data = join(root, 'profile-data/tavern/data')
+const directoryLink = process.platform === 'win32' ? 'junction' : 'dir'
 const timeout = Number(process.env.TAVERN_E2E_TIMEOUT_MS) || 30000
 const report = { status: 'running', scope: 'real isolated DSH + Tavern + Chromium; fixed model only', steps: [] }
 const started = Date.now(), errors = []
@@ -148,7 +150,7 @@ function inspectSaved(chat) {
   const variables = Array.isArray(reply.variables) ? reply.variables[reply.swipeId || 0] : reply.variables
   assert.equal(variables.stat_data.gold, 10, '落盘金币必须为 10')
   assert.equal(reply.mvu.receipt.status, 'updated')
-  assert.equal(chat.posture, '站在柜台前，收下奖励。')
+  assert.equal(chat.posture || '', '')
   return { chatId: chat.id, sessionId: chat.sessionId, userMessages: 1, replies: 1,
     gold: variables.stat_data.gold, receipt: reply.mvu.receipt.status, posture: chat.posture }
 }
@@ -212,22 +214,23 @@ try {
       'dsh-tavern-stage': join(applicationSource, 'tavern-plugin/packages/dsh-tavern-stage'),
       'dsh-tavern-remote': join(applicationSource, 'tavern-plugin/packages/dsh-tavern-remote'),
       'dsh-web-mobile': join(source, 'node_modules/dsh-web-mobile')
-    })) if (!(stageIsolation === 'absent' && name === 'dsh-tavern-stage')) await symlink(target, join(profile, 'node_modules', name))
-    // This package resolves DSH imports relative to its directory, so give it
-    // the isolated profile's runtime scope rather than the development scope.
+    })) if (!(stageIsolation === 'absent' && name === 'dsh-tavern-stage')) await symlink(target, join(profile, 'node_modules', name), directoryLink)
     const sidebar = process.env.TAVERN_E2E_SIDEBAR || join(source, 'node_modules/dsh-better-sidebar')
     const sidebarVersion = JSON.parse(await readFile(join(sidebar, 'package.json'), 'utf8')).version
     const expectedSidebar = JSON.parse(await readFile(join(applicationSource, 'package.json'), 'utf8')).devDependencies['dsh-better-sidebar']
     if (!process.env.TAVERN_E2E_SIDEBAR) assert.equal(sidebarVersion, expectedSidebar, '侧栏依赖与仓库锁定版本不一致；安装锁定依赖或用 TAVERN_E2E_SIDEBAR 指向独立测试包')
     report.sidebarVersion = sidebarVersion
-    await cp(sidebar, join(profile, 'node_modules/dsh-better-sidebar'), { recursive: true, dereference: true })
-    await symlink(join(modules, '@deepseek-ai'), join(profile, 'node_modules/@deepseek-ai'))
+    const profileSidebar = join(profile, 'node_modules/dsh-better-sidebar')
+    // A sidebar installed alongside DSH already resolves against the isolated host.
+    if (resolve(sidebar) === join(modules, 'dsh-better-sidebar')) await symlink(sidebar, profileSidebar, directoryLink)
+    else await cp(sidebar, profileSidebar, { recursive: true, dereference: true })
+    await symlink(join(modules, '@deepseek-ai'), join(profile, 'node_modules/@deepseek-ai'), directoryLink)
     const applicationPackage=JSON.parse(await readFile(join(applicationSource,'package.json'),'utf8'))
     for (const name of await readdir(join(source, 'node_modules'))) {
       if (name.startsWith('.') || ['@deepseek-ai', 'dsh-tavern-plugin', 'dsh-tavern-stage', 'dsh-tavern-remote', 'dsh-web-mobile', 'dsh-better-sidebar'].includes(name)) continue
       const local=applicationPackage.devDependencies?.[name]
       const target=typeof local==='string'&&local.startsWith('link:') ? resolve(applicationSource,local.slice(5)) : join(source,'node_modules',name)
-      await symlink(target, join(profile, 'node_modules', name))
+      await symlink(target, join(profile, 'node_modules', name), directoryLink)
     }
     if(applicationSource!==source) {
       report.packagedBundles={}
@@ -279,7 +282,7 @@ try {
   if (process.argv.includes('--real-gameplay')) { const config = await setupRealGameplay({root,profile,data,runtimeHome:join(homedir(),'.dsh-tavern')}); report.scope='real isolated DSH + Chromium + configured live model'; report.model=config.model; report.card=config.card }
   if(process.argv.includes('--real-variables')) {report.scope='real isolated DSH + Chromium + configured live model';report.model=await setupRealVariables({root,profile,data,runtimeHome:join(homedir(),'.dsh-tavern')})}
   if(process.argv.includes('--real-card-edit')) {report.scope='real isolated DSH + Chromium + configured live model';report.model=await setupRealCardEdit({root,profile,data,runtimeHome:join(homedir(),'.dsh-tavern')})}
-  if(process.argv.includes('--real-character-design')) {report.scope='real isolated DSH + Chromium + configured live model';report.model=await setupRealCharacterDesign({root,profile,data,runtimeHome:join(homedir(),'.dsh-tavern')})}
+  if(process.argv.includes('--real-character-design')) {report.scope='real isolated DSH + Chromium + configured live model';report.model=await setupRealCharacterDesign({root,profile,data,sourceRoot:applicationSource,runtimeHome:join(homedir(),'.dsh-tavern')})}
   if (restoredSave) await step('放入保存的存档快照', async () => {
     await rm(join(root, 'profile-data'), { recursive: true, force: true })
     const { execFileSync } = await import('node:child_process')
@@ -401,6 +404,26 @@ try {
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
   })
+  if (startupSmokeScenario) {
+    await step('在真实 DSH 中打开发布包的酒馆界面', async () => {
+      assert.notEqual(applicationSource, source, '启动验收必须使用解压后的发布包')
+      const rpc = async method => {
+        const response = await page.request.post(new URL('/api/dsh-tavern/' + method, page.url()).href, { data: {} })
+        assert.ok(response.ok(), `${method} 返回 HTTP ${response.status()}`)
+        return response.json()
+      }
+      assert.deepEqual((await rpc('listSessions')).sessions, [])
+      await page.getByRole('button', { name: /选择人物卡.*新开游玩/ }).click()
+      const picker = page.getByRole('dialog', { name: '选择人物卡开始游玩' })
+      await picker.getByText('E2E 奖励验收', { exact: true }).waitFor()
+      const stage = await rpc('prepareStageWorkbench')
+      assert.equal(stage.status, 'ready', stage.error || '发布包舞台未就绪')
+    })
+    assert.deepEqual(errors, [])
+    report.status = 'passed'
+    delete report.currentStep
+    break scenario
+  }
   if (workbenchForkScenario) {
     await step('从工作台的历史回复分支，两边分别继续', async () => {
       await page.getByRole('button', { name: '卡片', exact: true }).click()
@@ -825,7 +848,7 @@ try {
     await page.goto(chatUrl)
     await page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).waitFor()
   })
-  await step('玩一轮，确认正文、金币与人物姿势', async () => {
+  await step('玩一轮，确认正文与金币结算状态', async () => {
     const composer = page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ })
     await composer.fill('领取任务奖励')
     await composer.press('Enter')
@@ -1511,7 +1534,7 @@ try {
     if(captured?.profile)await writeFile(join(output,'browser.cpuprofile'),JSON.stringify(captured.profile))
   }
   // Read-only evidence, independent of the status iframe and its UI assertions.
-  const chat = process.argv.includes('--settlement-performance') || storyWriteScenario || workbenchForkScenario || batchImportScenario ? null : await savedChat().catch(error => { report.savedStateError = String(error.message || error); return null })
+  const chat = process.argv.includes('--settlement-performance') || startupSmokeScenario || storyWriteScenario || workbenchForkScenario || batchImportScenario ? null : await savedChat().catch(error => { report.savedStateError = String(error.message || error); return null })
   if (chat) await writeFile(join(output, 'saved-state.json'), JSON.stringify({ id: chat.id, posture: chat.posture, contextCompaction: chat.contextCompaction, timeline: chat.timeline,
     messages: chat.messages.map(message => ({ role: message.role, text: message.sourceText ?? message.text, turn: message.turn, variables: message.variables, mvu: message.mvu, ...(displayScenario ? {tavernPluginData:message.tavernPluginData} : {}) })) }, null, 2))
   await context?.tracing.stop({ path: join(output, 'trace.zip') }).catch(() => {})

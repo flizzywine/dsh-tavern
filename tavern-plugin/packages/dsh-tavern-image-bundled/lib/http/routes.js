@@ -2,6 +2,7 @@
 const CONSOLE_ROUTES = [
   ["state","state"],
   ["runtime","runtime"],
+  ["task-log","task-log"],
   ["plugin-update","plugin-update"],
   ["plugin-update/check","plugin-update-check"],
   ["plugin-update/apply","plugin-update-apply"],
@@ -40,6 +41,7 @@ const CONSOLE_ROUTES = [
   ["generate-characters-minor","generate-characters-minor"],
   ["plugin-download","plugin-download"],
   ["media-action","media-action"],
+  ["media-prompt","media-prompt"],
   ["prompt-preview","prompt-preview"],
   ["prompt-plan","prompt-plan"],
   ["prompt-tryout","prompt-tryout"],

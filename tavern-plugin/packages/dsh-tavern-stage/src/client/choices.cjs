@@ -46,12 +46,21 @@ function galChoiceUntouched(editing) {
 }
 // the draft key of 「自由输入」; a suggestion's key is the text it sends.
 const GAL_FREE = "\u0000free";
-// A card page's fillInput(text) (status-panel.cjs): the text waits per session until the 自由输入 field of the end panel
-// takes it as its draft, open and focused. Only filled - the player still sends it.
-const galFills = new Map(), galFillListeners = new Set();
-function galFill(sessionId, text) {
-    galFills.set(String(sessionId), String(text));
+// A card page's fillInput(text, key) (status-panel.cjs): the text waits per session until the 自由输入 field of the end panel
+// takes it as its draft, open and focused. Only filled - the player still sends it. It goes after what the draft already
+// holds, on its own line, so the player's own words stay. A fill with a key replaces the piece that key put in last time
+// (the same plan filled twice stays once) while that piece is still in the draft.
+const galFills = new Map(), galFillListeners = new Set(), galPieces = new Map();
+function galFill(sessionId, text, key) {
+    const id = String(sessionId);
+    galFills.set(id, [...(galFills.get(id) || []), {text: String(text), key: key ? id + "\u0000" + String(key) : ""}]);
     for (const fn of [...galFillListeners]) fn();
+}
+function galFillInto(draft, text, replaced) {
+    const at = replaced ? draft.indexOf(replaced) : -1;
+    if (at >= 0) return draft.slice(0, at) + text + draft.slice(at + replaced.length);
+    const kept = draft.replace(/\s+$/, "");
+    return kept ? kept + "\n" + text : text;
 }
 // The stage lists the options flat, as a visual novel does: the featured list (the AI's combined options, or the
 // per-actor picks when there are none) with each option's actor shown on it. The chat view keeps its tabs.
@@ -83,10 +92,11 @@ function GalChoices(props) {
     const requestRef = React.useRef(false);
     React.useEffect(() => {
         const take = () => {
-            if (!galFills.has(String(sessionId))) return;
-            const text = galFills.get(String(sessionId));
+            const queued = galFills.get(String(sessionId));
+            if (!queued) return;
             galFills.delete(String(sessionId));
-            setDrafts(current => ({...current, [GAL_FREE]: text}));
+            const steps = queued.map(({text, key}) => { const step = {text, replaced: key ? galPieces.get(key) : undefined}; if (key) galPieces.set(key, text); return step; });
+            setDrafts(current => ({...current, [GAL_FREE]: steps.reduce((draft, step) => galFillInto(draft, step.text, step.replaced), String(current[GAL_FREE] || ""))}));
             setEditingAt(GAL_FREE);
         };
         take();
@@ -406,6 +416,6 @@ function GalChoices(props) {
                 h(Icon, { name: "pencil", size: 15 }), h("span", { className: "fork-gal-choice-text" }, freeDraft || "自由输入")), tool, layout.galChoiceArt()),
         error ? h("p", { className: "fork-gal-choice-error", role: "alert" }, error) : null);
 }
-return {Choices:GalChoices,fill:galFill,pendingFill:sessionId=>galFills.get(String(sessionId)),dispose(){if(disposed)return;disposed=true;galFills.clear();galFillListeners.clear();const errors=[];for(const fn of [...cleanups]){try{fn();}catch(error){errors.push(error);}}for(const [map,cancel] of [[timers,hostClearTimeout],[frames,hostCancelFrame]]){for(const id of map.keys()){try{cancel(id);}catch(error){errors.push(error);}}map.clear();}if(errors.length)throw new AggregateError(errors,'Choices cleanup failed');}};
+return {Choices:GalChoices,fill:galFill,pendingFill:sessionId=>galFills.get(String(sessionId)),dispose(){if(disposed)return;disposed=true;galFills.clear();galPieces.clear();galFillListeners.clear();const errors=[];for(const fn of [...cleanups]){try{fn();}catch(error){errors.push(error);}}for(const [map,cancel] of [[timers,hostClearTimeout],[frames,hostCancelFrame]]){for(const id of map.keys()){try{cancel(id);}catch(error){errors.push(error);}}map.clear();}if(errors.length)throw new AggregateError(errors,'Choices cleanup failed');}};
 }
 if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={createStageChoices};

@@ -1,7 +1,7 @@
 import { worldbookContextDelta } from './worldbook-context-delta.js'
 import { foregroundFrameText } from './agent-input-frame.js'
 import { worldbookSnapshot } from './worldbook-snapshot.js'
-import { promptSection, promptSectionBody } from './prompt-section.js'
+import { promptSectionBody } from './prompt-section.js'
 import { liveContextUpdate, cardSystemPromptSnapshot, cardSystemPromptSource } from './card-system-prompt.js'
 import playFeatures from '../../shared/play-features.cjs'
 
@@ -41,7 +41,7 @@ export function createForegroundFrameSessionAdapter(options = {}) {
     const rulesChanged = fixedRules !== (previousRules?.text || '')
     const contributions = frame.contributions.filter(item => item.slot !== 'activeWorldbook' && !isFixedRule(item)
       && (playFeatures.storyLedger || item.source?.stage !== 'ledger')
-      && (playFeatures.postureSummary || item.source?.stage !== 'context-plan' || item.source?.sectionKind !== 'posture'))
+      && (item.source?.stage !== 'context-plan' || item.source?.sectionKind !== 'posture'))
     const snapshots = snapshot ? [{
       id: makeId() + ':worldbook', role: 'user',
       content: [{ type: 'text', text: snapshot.rendered }],
@@ -49,7 +49,7 @@ export function createForegroundFrameSessionAdapter(options = {}) {
         worldbookSnapshot: snapshot, ...(delta ? { worldbookEntrySnapshots: delta.records } : {}), ...(frame.source?.worldBook?.virtualWorldbook ? { virtualWorldbook: frame.source.worldBook.virtualWorldbook } : {}), trace: { frameId: frame.frameId, turn: frame.turn, operationId: frame.operationId } }
     }] : []
     if (rulesChanged) {
-      const rendered = '【正文固定规则】\n以下规则持续有效，替代此前同名规则；直到另行更新。\n' + (fixedRules || '此前正文固定规则已撤回。')
+      const rendered = '【正文固定规则】\n' + (fixedRules || '此前正文固定规则已撤回。')
       snapshots.push({ id: makeId() + ':writing-rules', role: 'user', content: [{ type: 'text', text: rendered }],
         source: { kind: 'plugin:dsh-tavern', form: 'writing-rules', trace: { frameId: frame.frameId,
           writingRulesSnapshot: { schemaVersion: 1, text: fixedRules, rendered } } } })
@@ -72,15 +72,6 @@ export function createForegroundFrameSessionAdapter(options = {}) {
       source: { kind: 'plugin:dsh-tavern', form: 'foreground-capability-update',
         trace: { frameId: frame.frameId, turn: frame.turn, operationId: frame.operationId, foregroundCapabilityUpdate: capabilityUpdate } }
     })
-    const playerName = frame.source?.playerName
-    if (playerName && playerName !== liveContextUpdate(input.session, 'playerIdentity', input.historyMessages || messages)?.name) {
-      const rendered = promptSection('player_identity', 'The current player is ' + JSON.stringify(playerName) + '. Use this name for the player’s actions and dialogue from this turn onward. This updates all earlier statements of the player’s name.')
-      snapshots.push({
-        id: makeId() + ':player-identity', role: 'user', content: [{ type: 'text', text: rendered }],
-        source: { kind: 'plugin:dsh-tavern', form: 'player-identity', trace: { frameId: frame.frameId,
-          playerIdentity: { schemaVersion: 1, name: playerName, rendered } } }
-      })
-    }
     const text = foregroundFrameText({ contributions })
     if (text === '') return { messages: messages.concat(snapshots), receipt: { appended: snapshots.length > 0, reason: snapshots.length ? 'appended' : 'empty', frameId: frame.frameId } }
     const sections = contributions.map(function (item, index) {

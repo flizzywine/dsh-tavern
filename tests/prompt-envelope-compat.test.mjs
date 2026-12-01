@@ -21,6 +21,9 @@ for (const [period, text] of Object.entries(PREFIXES)) {
     assert.equal(stableSectionBody('tavern:constant-worldbook', byName['tavern:constant-worldbook']).trim(), '港口规则')
     // The same system prompt is not announced again as an update.
     assert.equal(cardSystemPromptSnapshot({ id: 'compat', events: [] }, '叙述雨夜的故事', [], text), null)
-    assert.match(cardSystemPromptSnapshot({ id: 'compat', events: [] }, '新的叙述', [], text).rendered, /^<card_system_update>\nCard system prompt update · /)
+    const update = cardSystemPromptSnapshot({ id: 'compat', events: [] }, '新的叙述', [], text)
+    assert.match(update.rendered, /^<card_system_update>\nUse this card system prompt in place of earlier versions when writing story or choices\.\n新的叙述\n<\/card_system_update>$/)
+    assert.match(update.version, /^[a-f0-9]{16}$/)
+    assert.ok(!update.rendered.includes(update.version))
   })
 }

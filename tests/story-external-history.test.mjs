@@ -107,6 +107,22 @@ test('旧占位对话退出轨迹，用户发送的同样文字仍然显示', ()
 	h.handle.dispose()
 })
 
+test('后台轨迹只省略空 Skill 目录提醒', async () => {
+	const h = harness({ activeTargets: new Set(['trajectory']),
+		trajectoryPolicy: async () => ({ hideSystemReminders: true, hideEmptySkillCatalog: true }) })
+	h.instance.binding('s1')
+	await new Promise(resolve => setImmediate(resolve))
+	const empty = '<system-reminder>目录更新\n<available_skills>\n</available_skills>\n没有可用 Skill。</system-reminder>'
+	const node = (source, text) => at(3, { state: { kind: 'context', source, content: [{ type: 'text', text }] } })
+	assert.equal(h.assembler.buildNode(node({ kind: 'skill-catalog', update: true, entries: [] }, empty), 'trajectory'), null)
+	assert.equal(h.assembler.buildNode(node({ kind: 'plugin:@deepseek-ai/dsh-tool-skill' }, empty), 'trajectory'), null)
+	assert.equal(h.assembler.buildNode(node({ kind: 'skill-catalog', entries: [{ name: 'play-support' }] }, '有效目录'), 'trajectory').native, true)
+	assert.equal(h.assembler.buildNode(node({ kind: 'skill-invocation', name: 'play-support' }, empty), 'trajectory').native, true)
+	const player = at(3, { state: { kind: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: empty }] } })
+	assert.equal(h.assembler.buildNode(player, 'trajectory').native, true)
+	h.handle.dispose()
+})
+
 test('白手套的前台轨迹隐藏 Skill 和旧变量回执，保留剧情事实', async () => {
 	const h = harness({ activeTargets: new Set(['trajectory']),
 		trajectoryPolicy: async () => ({ hideSystemReminders: true, hideSkillContext: true }) })

@@ -123,12 +123,9 @@ function GalConfigSkinSelect(props) {
     }
     // Presses on the list's padding keep focus on an option (Esc then still reaches the select).
     function keepFocus(event) { if (!(event.target && event.target.closest && event.target.closest('[role="option"]'))) event.preventDefault(); }
-    // The list is portaled outside the stage: it re-derives the stage tokens (theme scope) and keeps the current skin's.
-    const stageTokens = {};
-    if (open && trigger.current && typeof getComputedStyle === "function") {
-        const style = getComputedStyle(trigger.current);
-        for (const prop of style) if (prop.startsWith("--gal-")) stageTokens[prop] = style.getPropertyValue(prop);
-    }
+    // The list is portaled outside the stage: it re-derives the stage tokens (theme scope), the surface's list art and the
+    // current skin's font declaration (fields.popoverScope).
+    const scope = open ? fields.popoverScope(trigger.current, getComputedStyle) : null;
     const list = h("div", { className: "fork-gal-skin-list", role: "listbox", "aria-label": props.label, onKeyDown: onListKey },
         choices.map(choice => {
             const selected = galSkinKey(choice.value) === key;
@@ -137,11 +134,9 @@ function GalConfigSkinSelect(props) {
                 "data-value": typeof choice.value === "string" ? choice.value : choice.value.assetId, onPointerEnter: warm, onFocus: warm, onPointerDown: warm, onClick: () => choose(choice) },
                 h(GalConfigSkinThumb, { choice, stage: props.stage }),
                 h("b", { className: "fork-gal-skin-option-name" }, choice.label),
-                selected ? h("span", { className: "fork-gal-skin-option-check", "aria-hidden": true }, h(Icon, { name: "check", size: 16 })) : null);
+                h("span", { className: "fork-gal-skin-option-check", "aria-hidden": true }, selected ? h(Icon, { name: "check", size: 16 }) : null));
         }));
-    // The portaled list carries the stage's skin font declaration so fonts.js resolves the same faces there.
-    const skinFonts = open && trigger.current && trigger.current.closest && trigger.current.closest("[data-fk-fonts]");
-    const popover = open ? h(FloatingPanel, { anchor: trigger, popRef: pop, className: "fork-gal-skin-pop fork-gal-theme-scope", style: stageTokens, "data-theme": props.theme || "", "data-fk-fonts": skinFonts ? skinFonts.getAttribute("data-fk-fonts") : undefined, "data-reduced-motion": props.reducedMotion || undefined,
+    const popover = open ? h(FloatingPanel, { anchor: trigger, popRef: pop, className: "fork-gal-skin-pop fork-gal-theme-scope", style: scope.style, "data-theme": props.theme || "", ...scope.attrs, "data-reduced-motion": props.reducedMotion || undefined,
         gap: 8, minWidth: trigger.current ? trigger.current.offsetWidth : 0, onMouseDown: keepFocus }, list) : null;
     return h("div", { ref: wrap, className: "fork-gal-skin-pick" + (open ? " is-open" : "") },
         h("button", { ref: trigger, type: "button", className: "fork-gal-skin-trigger", "aria-haspopup": "listbox", "aria-expanded": open, "aria-label": props.label + "：" + name,
@@ -196,7 +191,7 @@ function GalConfigScreenTab(props) {
         galConfigGroup("效果", null,
             galConfigRow("画质", galConfigSegmented({ label: "画质", value: qualitySetting, options: [["auto", "自动"], ["high", "高"], ["medium", "中"], ["saver", "省电"]], onChange: value => stageQuality.set(value) }),
                 h(React.Fragment, null, h("span", null, "自动：电脑用「高」，手机和平板用「中」，电量低或性能弱时用「省电」。这台设备现在是「" + GAL_QUALITY_NAMES[quality] + "」。"),
-                    h("span", null, "中：人物和背景的分辨率降低，逐字出现的文字不再淡入，画面静止时每秒 15 帧。省电：分辨率再降，去掉颗粒、泛光、景深等重滤镜，粒子减少，静止时每秒 10 帧。只记在这台设备上。"))),
+                    h("span", null, "高：画面静止时每秒 30 帧。中：人物和背景的分辨率降低，逐字出现的文字不再淡入，画面静止时每秒 15 帧。省电：分辨率再降，去掉颗粒、泛光、景深等重滤镜，粒子减少，静止时每秒 10 帧。只记在这台设备上。"))),
             galConfigRow("帧率上限", galConfigSegmented({ label: "帧率上限", value: String(galFrameRate(quality, true, Infinity, reading.frameCap, galDeviceHandheld())), options: [["30", "30"], ["60", "60"], ["120", "120"], ["0", "跟随屏幕"]], onChange: value => stageReading.set({ frameCap: Number(value) }) }),
                 "上限越高越流畅，但会增加 GPU 负载和耗电。跟随屏幕不额外限帧；静止场景自动降帧。画质为「省电」时仍限制为 30 帧。"),
             galConfigRow("减少动态", h(GalConfigSwitch, { label: "减少动态", checked: reading.reducedMotion === true, onChange: on => stageReading.set({ reducedMotion: on }) }), "演出装饰保持静态并关闭震动；系统的减少动态设置同样生效。"),

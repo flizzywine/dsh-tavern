@@ -77,14 +77,16 @@ function createRetainedTavernFrames(options) {
         }
         if (retiring.parentNode !== document.body) document.body.insertBefore(retiring, document.body.firstChild);
         retiring.moveBefore(node, null);
-        let timer = null;
+        let timer = null, forget;
         const finish = function () {
             if (retirements.get(record.key) === finish) retirements.delete(record.key);
             host.clearTimeout(timer);
+            forget();
             node.remove();
             if (retiring && !retiring.firstChild) { retiring.remove(); retiring = null; }
         };
         timer = host.setTimeout(finish, 5000);
+        forget = retention.hold(record.sessionId, finish, finish);
         const previous = retirements.get(record.key);
         retirements.set(record.key, finish);
         if (previous) previous();
@@ -181,7 +183,7 @@ function createRetainedTavernFrames(options) {
         if (measuring) return;
         const job = measurements.pop();
         if (!job) return;
-        if (job.cancelled || records.has(job.key) || !job.node.isConnected) { job.resolve(0); measureNext(); return; }
+        if (job.cancelled || retention.isDiscarded(job.sessionId) || records.has(job.key) || !job.node.isConnected) { job.resolve(0); measureNext(); return; }
         measuring = true;
         // Read layout and Helper state only now, at idle, once per measured card: mounting a
         // "load earlier" batch must not force a page layout per slot.
@@ -201,9 +203,10 @@ function createRetainedTavernFrames(options) {
             const now = host.performance ? host.performance.now() : Date.now();
             const height = record.lifecycle.snapshot().height;
             if (height !== last) { last = height; stableSince = now; }
-            if (!job.cancelled && now - stableSince < 500 && now - started < 6000) return;
+            const cancelled = job.cancelled || retention.isDiscarded(job.sessionId);
+            if (!cancelled && now - stableSince < 500 && now - started < 6000) return;
             host.clearInterval(timer);
-            const measured = job.cancelled ? 0 : tavernStoredFrameHeight(host, tavernFrameHeightKey(job.props));
+            const measured = cancelled ? 0 : tavernStoredFrameHeight(host, tavernFrameHeightKey(job.props));
             // The reader may have scrolled to it meanwhile; a mounted frame stays.
             if (!record.unmount) release(record);
             stage.remove();
@@ -217,12 +220,13 @@ function createRetainedTavernFrames(options) {
         has: function (props) { return records.has(key(props)); },
         measure: function (props, node, readProps) {
             let job;
-            const result = new Promise(function (resolve) { job = { key: key(props), props: readProps, node: node, resolve: resolve, cancelled: false }; });
+            const result = new Promise(function (resolve) { job = { key: key(props), sessionId: props.sessionId, props: readProps, node: node, resolve: resolve, cancelled: false }; });
             measurements.push(job);
             nextMeasurement();
             return { result: result, cancel: function () { job.cancelled = true; } };
         },
         mount: function (props, home) {
+            if (retention.isDiscarded(props.sessionId)) return { expand() {}, update() {}, detach() {} };
             let record = get(props), unmount;
             function attach(props) {
                 move(record.node, home);

@@ -41,3 +41,16 @@ test('a figure without a voice still refuses a saved-voice preview',async t=>{
   const f=await fixture(t)
   await assert.rejects(f.api.open({packId:f.pack.manifest.id,figureId:f.figureId,expectedRevision:f.pack.revision},'http://localhost'),{code:'VOICE_NOT_FOUND'})
 })
+
+test('an audition can use the default source of a muted voice without saving the change',async t=>{
+  const f=await fixture(t)
+  await f.assign()
+  const packId=f.pack.manifest.id, figureId=f.figureId
+  const binding={...f.pack.figures[figureId].voice,source:null}
+  const {snapshot}=await f.library.saveFigureVoiceBinding({packId,figureId,expectedRevision:f.pack.revision,binding})
+  const voice=snapshot.manifest.voiceLibrary.voices[binding.voice]
+  const preview=await f.api.preview({packId,figureId,expectedRevision:snapshot.revision,binding:{...binding,source:voice.defaultSource}},'http://localhost')
+  assert.equal(preview.status,'submitted')
+  f.api.close(preview.scope)
+  assert.equal((await f.library.getPackSnapshot({packId})).figures[figureId].voice.source,null)
+})

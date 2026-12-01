@@ -1,5 +1,5 @@
 // Common background request assembly. Keep this production seam independent of DSH.
-import { promptSection } from './prompt-section.js'
+import { promptSection, promptSectionBody } from './prompt-section.js'
 import { prependSystemInstruction } from './system-append.js'
 import { managedPromptText } from './mod-system-prompt-adapter.js'
 import { liveContextUpdate } from './card-system-prompt.js'
@@ -7,7 +7,7 @@ import { liveContextUpdate } from './card-system-prompt.js'
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
   p001: "Card system prompt:\n",
-  p002: "This is the latest state. Where it conflicts with older cursors, postures or guidance in the background session, this section wins.\n",
+  p002: "This is the latest state. Where it conflicts with older cursors or guidance in the background session, this section wins.\n",
   p003: "",
   p006: "Story",
   p007: "User",
@@ -21,12 +21,10 @@ export const PROMPT_PROSE = Object.freeze({
   p018: "DSH background task protocol (final instructions):\n",
   p019: "",
   p020: "Card instructions:\n",
-  p021: "Use the current Guide and any regeneration guidance below to shape the directions, pacing and wording of the next-turn choices. Where they conflict, follow the current regeneration guidance within the story, script and choice-format rules. Earlier candidate requests, Guides and submitted choices do not carry forward.",
-  p022: "There is no active Guide for this request.",
-  p023: "Start from the end of the latest story. The Guide, regeneration guidance and upcoming script describe possible future developments. If they ask for a reveal, arrival or scene change, offer it as something that can happen next, starting from the current scene. Do not assume it already happened, change the starting state, or narrate the requested outcome as story history.",
-  p024: "This replaces all earlier dynamic lorebook snapshots in this session. Use only the latest snapshot.",
-  p025: "There is no current dynamic lorebook snapshot.",
-  p026: "The last full lorebook_current_snapshot above remains in effect for this task. Use its contents as the current dynamic lorebook snapshot."
+  p021: "Use only this request's Guide and regeneration guidance. Prefer regeneration guidance within the story, script and choice rules.",
+  p023: "Offer requested future events as next steps from the current scene.",
+  p024: "Use only the latest dynamic lorebook snapshot.",
+  p025: "There is no current dynamic lorebook snapshot."
 })
 
 function str(value) {
@@ -45,6 +43,15 @@ function messageText(message) {
 }
 
 export function backgroundPrompt(messages, turnContext, task, taskProtocol, input = {}) {
+  const candidate = task === 'candidate' ? input.candidateRequest : undefined
+  if (candidate?.scriptMode) {
+    const recentStory = (messages || []).map(messageText).filter(Boolean).join('\n\n')
+    return [str(turnContext).trim(), recentStory && '【最近的正文】\n' + recentStory,
+      taskProtocol, candidate.text,
+      str(input.postHistoryText).trim() && '【人物卡补充】\n' + input.postHistoryText.trim(),
+      candidate.guideText && '【本轮创作指引】\n' + promptSectionBody('user_guide', candidate.guideText).replace(/^High priority:\n/, ''),
+      candidate.guidance && '【这次重写的提示】\n' + candidate.guidance].filter(Boolean).join('\n\n')
+  }
   const sections = []
   const sharedDirector = task === 'stage-director' && input.contextPolicy === 'shared-background'
   if (sharedDirector && str(input.systemPromptText).trim()) {
@@ -55,14 +62,15 @@ export function backgroundPrompt(messages, turnContext, task, taskProtocol, inpu
     sections.push(promptSection('authoritative_state', (task === 'stage-director' ? PROMPT_PROSE.p002 : PROMPT_PROSE.p003) + authoritative))
   }
   const recent = (messages || []).map(function (message) {
+    const text = messageText(message)
+    if (!text.trim()) return ''
     const role = message && message.role === 'assistant' ? PROMPT_PROSE.p006 : PROMPT_PROSE.p007
-    return '[' + role + ']\n' + messageText(message)
-  }).filter(function (text) { return text.trim() !== '' }).join('\n\n')
+    return '[' + role + ']\n' + text
+  }).filter(Boolean).join('\n\n')
   const taskName = task === 'settlement' ? PROMPT_PROSE.p010 : task === 'character-design' ? PROMPT_PROSE.p012 : task === 'stage-director' ? PROMPT_PROSE.p013 : task === 'ledger' ? PROMPT_PROSE.p014 : task === 'plugin' ? PROMPT_PROSE.p015 : PROMPT_PROSE.p016
-  sections.push(promptSection('recent_task', PROMPT_PROSE.p017 + taskName + '\n' + recent))
+  sections.push(promptSection('recent_task', [PROMPT_PROSE.p017 + taskName, recent].filter(Boolean).join('\n')))
   const protocol = str(taskProtocol).trim()
   if (protocol !== '') sections.push(promptSection('task_requirements', (task === 'stage-director' ? PROMPT_PROSE.p018 : PROMPT_PROSE.p019) + protocol))
-  const candidate = task === 'candidate' ? input.candidateRequest : undefined
   if (candidate) sections.push(promptSection('candidate_request', candidate.text))
   if ((task === 'candidate' || sharedDirector) && str(input.postHistoryText).trim()) {
     sections.push(promptSection('post_history', PROMPT_PROSE.p020 + str(input.postHistoryText).trim()))
@@ -70,7 +78,7 @@ export function backgroundPrompt(messages, turnContext, task, taskProtocol, inpu
   if (candidate) {
     sections.push(promptSection('candidate_directions', [
       PROMPT_PROSE.p021,
-      candidate.guideText || PROMPT_PROSE.p022,
+      candidate.guideText,
       promptSection('regeneration_guidance', candidate.guidance || ''),
       PROMPT_PROSE.p023
     ].filter(Boolean).join('\n\n')))
@@ -87,9 +95,7 @@ export function backgroundSystemPrompt({ input, sections, persona, systemAppend 
 export function backgroundWorldbookUpdate(session, snapshots) {
   const text = str(snapshots).trim()
   const previous = liveContextUpdate(session, 'backgroundWorldbookSnapshot')
-  if (text === (previous?.text ?? '')) {
-    return previous ? { rendered: promptSection('lorebook_snapshot_reference', text ? PROMPT_PROSE.p026 : PROMPT_PROSE.p025) } : null
-  }
+  if (text === (previous?.text ?? '')) return null
   const rendered = promptSection('lorebook_current_snapshot', PROMPT_PROSE.p024 + '\n' + (text || PROMPT_PROSE.p025))
   return { rendered, snapshot: { schemaVersion: 1, text, rendered } }
 }

@@ -46,11 +46,12 @@ function installTavernStoryExternalHistory(options) {
 		const originalDispose = typeof binding.dispose === 'function' ? binding.dispose : null
 		const record = { binding: binding, assembler: assembler, sessionId: sessionId, originalBuild: originalBuild,
 			originalDispose: originalDispose, lastEnabled: assembler.activeTargets && assembler.activeTargets.has('chat') ? undefined : controller.isEnabled(sessionId),
-			hideSystemReminders: false, hideSkillContext: false }
+			hideSystemReminders: false, hideSkillContext: false, hideEmptySkillCatalog: false }
 		function filteredBuild(context, target) {
 			if (controller.alive && target === 'trajectory' && context.state?.kind === 'context') {
 				if (tavernIsLegacySeedTrajectory(context.state)) return null
 				if (record.hideSystemReminders && tavernIsHostSystemReminder(context.state)) return null
+				if (record.hideEmptySkillCatalog && tavernIsEmptySkillCatalog(context.state)) return null
 				if (record.hideSkillContext) {
 					if (tavernIsSkillReminder(context.state.source)) return null
 					const state = tavernWithoutPrivateWritingReceipts(context.state)
@@ -89,6 +90,7 @@ function installTavernStoryExternalHistory(options) {
 				if (!controller.alive || !active.has(record) || policy?.hideSystemReminders !== true) return
 				record.hideSystemReminders = true
 				record.hideSkillContext = policy.hideSkillContext === true
+				record.hideEmptySkillCatalog = policy.hideEmptySkillCatalog === true
 				if (assembler.activeTargets?.has('trajectory')) binding.rebuild()
 			}).catch(function () {})
 		}

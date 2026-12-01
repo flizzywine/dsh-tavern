@@ -2,6 +2,28 @@
 
 宿主侧 `ctx.tavern` 中读写人物卡库与 Skill、台词标注与角色素材的接口。
 
+## `workbenchTask({ id, label, description?, order?, intro?, inherit?, system?, tools? })`
+
+全局插件可以在「新建卡片工作台对话」里加入自己的起始任务。用 `ctx.tavern.capabilities?.workbenchTask === 1` 检查支持。注册随插件卸载自动撤销。
+
+```js
+ctx.tavern.workbenchTask({
+  id: 'image',
+  label: '生图模式',
+  description: '用独立会话整理素材和生成图片',
+  intro: '我想制作一张图。',
+  inherit: { persona: true, cardReference: false, workspace: false, memory: false },
+  system: () => readImageModeSettings().system,
+  tools: () => readImageModeSettings().tools
+})
+```
+
+- `id` 使用小写字母、数字、点、下划线或连字符。宿主把 `插件名/id` 保存在 `chat.task`，以后打开该对话继续按这个任务装配。插件停用期间可以查看会话，重新启用插件后即可继续发送。
+- `order` 越小越靠前，内置入口依次使用 10 到 80，插件入口默认 100。点击入口会创建一条空白工作台会话。
+- `intro` 是首次打开时预填到输入框的文字，留空可以直接等待玩家输入。 `system` 在模型请求装配时追加系统段。两者可传字符串或异步函数，函数收到 `{ gameId, chat: { mode, cardPath, task }, card, resources }`，其中 `card` 是 `{ path, name }` 或 `null`，`resources` 是本会话已关联的资源。
+- `inherit` 的四项默认都为 `true`，分别控制工作台性格、人物卡与常驻世界书引用、资源工作区说明和自动改卡记忆。
+- `tools` 接受工具名称数组或返回数组的异步函数。省略时沿用工作台工具，空数组隐藏所有工具。白名单从已通过宿主检查的工具中筛选，仍遵循 Skill 解锁、插件可见范围和联网规则。 `tools` 回调的 `tools` 字段是筛选前可用的工具 schema，`system` 回调收到筛选后的 schema。
+
 ## 人物卡库、改卡与 Skill（第 2 版）
 
 不进游戏也能用：卡片工作台类插件（调卡、批量装脚本、整理经验）靠这几个接口读写人物卡和 Skill，不用直接读写 Tavern 的数据目录。
@@ -9,6 +31,10 @@
 ### `listCards()`
 
 人物卡库里的全部卡片：`[{ id, name, fileName, imageUrl, script, group, starred, error }]`。`id` 是其他人物卡接口要的参数；`imageUrl` 没有封面时为空字符串；`script` 是绑定的剧本 `{ title }` 或 `null`；`group` 未分组时为空字符串；`error` 是读取失败的原因。
+
+### `getGameCardId({ gameId })`
+
+返回游玩对话绑定的人物卡 ID，与 `listCards()` 的 `id` 一致，未绑定时返回 `null`。卡内插件仅能查询所属人物卡的对话。用 `capabilities.scriptLibrary === 1` 检查支持。
 
 ### `readCardRaw({ card })`
 
@@ -79,9 +105,11 @@ ctx.tavern.toolNetwork({ name: 'reference_lookup', capability: 'search' })
 
 此接口只声明插件自己的工具，不能覆盖 `web_search`、`web_fetch` 等内置工具。返回注销函数，卸载插件时也会自动清理。无需读取 Tavern 的存储文件。`toolModes` 与联网声明独立，可同时使用。
 
-### `toolModes({ name, modes })`
+### `toolModes({ name, modes, instruction? })`
 
-插件用 DSH 的 `tools` 服务注册的工具，默认在游玩和卡片工作台的对话里都会出现。用这个接口限定它出现在哪：`modes` 取 `play`（游玩时写正文的请求）、`card`（卡片工作台），一项或两项。
+插件用 DSH 的 `tools` 服务注册工具。游玩前台要求通过 `toolModes` 明确声明：`play` 用于两种游玩模式，`story` 和 `script` 分别用于自由游玩和剧本游玩。`card` 用于卡片工作台，未声明范围的工具仍可在工作台使用。
+
+`instruction` 可为字符串或接收 `{ gameId }` 的函数。宿主仅在该工具出现在原生正文请求中时加入这段系统说明，空字符串会跳过。此选项也用 `capabilities.toolInstructions === 1` 检查支持。
 
 ```js
 ctx.tavern.toolModes({ name: 'wrongbook_lookup', modes: ['card'] })  // 只给卡片工作台用
@@ -91,7 +119,7 @@ ctx.tavern.toolModes({ name: 'wrongbook_lookup', modes: ['card'] })  // 只给�
 
 ### `toolSkills({ name, skills })`
 
-只在某些任务里用到的工具，可以等对应 Skill 加载后再出现，平时不占每一步请求的工具清单。`skills` 列出能解锁它的 Skill 名称（加载其中任一个即可，内置 Skill 与插件自己的 Skill 都行）；没声明的插件工具始终提供。
+只在某些任务里用到的工具，可以等对应 Skill 加载后再出现，平时不占每一步请求的工具清单。`skills` 列出能解锁它的 Skill 名称（加载其中任一个即可，内置 Skill 与插件自己的 Skill 都行）。已通过 `toolModes` 获准使用的工具，省略 `toolSkills` 时无需先加载 Skill。
 
 ```js
 ctx.tavern.toolModes({ name: 'wrongbook_edit', modes: ['card'] })

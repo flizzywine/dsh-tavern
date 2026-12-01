@@ -33,9 +33,12 @@ const OUTLOOK = Object.freeze({comeBack:{extra:0.1, recurring:0.6, core:1}, roun
 // 节省 draws the story's own people (their default 立绘, an emotion once it is asked for often); 平衡 also those who come back;
 // 激进 everyone who spoke and every emotion the story uses.
 export const AUTO_CAST_LEVELS = Object.freeze({
-  saving:Object.freeze({from:'core', bar:10, face:0.15}),
-  balanced:Object.freeze({from:'recurring', bar:4, face:0.15}),
-  aggressive:Object.freeze({from:'extra', bar:0.4, face:1}),
+  saving:Object.freeze({from:'core', bar:10, face:0.15,
+    music:Object.freeze({stale:null, signatureTarget:0, when:'需要配乐且没有合适的曲子时才申请 missing；播得多不算理由。'})}),
+  balanced:Object.freeze({from:'recurring', bar:4, face:0.15,
+    music:Object.freeze({stale:3, signatureTarget:2, when:'需要配乐时，没有合适曲就申请 missing；合适曲都在近期播得太多的名单里就申请 overused。'})}),
+  aggressive:Object.freeze({from:'extra', bar:0.4, face:1,
+    music:Object.freeze({stale:2, signatureTarget:3, when:'需要配乐时，曲库只有勉强凑合的曲或无合适曲就申请 missing；合适曲全都过用就申请 overused。'})}),
 })
 // The levels stored before (用到才生成 / 常用预备 / 整卡补全) read as the new ones.
 const OLD_LEVELS = {late:'balanced', eager:'balanced', all:'aggressive'}

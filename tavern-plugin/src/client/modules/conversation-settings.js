@@ -4,8 +4,7 @@
 // sibling pieces are supplied explicitly rather than read from play-controls.
 function createConversationSettingsModule({
     React, rpc, useLiveTavernView, useTavernSessionMode, isPlayMode,
-    invalidateView, notifyTavernDataChanged, openTab, packUi,
-    UserPreferenceProfileTab, backgroundModelLabel
+    invalidateView, notifyTavernDataChanged, openTab, packUi, backgroundModelLabel
 }) {
     const h = React.createElement;
     const errorText = err => String(err && err.message || err);
@@ -64,26 +63,27 @@ function createConversationSettingsModule({
     const problemLine = (text, retry) => text ? h("div", { role: "alert", className: "dsh-session-problem" }, h(packUi.HintLine, { text, action: retry ? "重试" : undefined, onAction: retry })) : null;
 
     // ---------- 玩法 ----------
-    function SessionPlayerName({ sessionId }) {
-        const [name, setName] = React.useState(null), [error, setError] = React.useState("");
-        React.useEffect(() => {
-            let active = true;
-            readTavernSettingsSession(sessionId).then(result => { if (active) setName(result.view?.playerName || "你"); }, err => { if (active) setError("读取失败：" + errorText(err)); });
-            return () => { active = false; };
-        }, [sessionId]);
-        async function save(value) {
-            if (value === name) return;
+    function SessionPlayerSettings({ sessionId }) {
+        const player = useLiveTavernView(sessionId, undefined, [["playerName"]]);
+        const [error, setError] = React.useState("");
+        const [busy, setBusy] = React.useState(false);
+        const name = player?.view ? player.view.playerName || "你" : "";
+        async function save(userName) {
+            if (userName === name) return;
+            setBusy(true);
             setError("");
             try {
-                const result = await trackTavernSettingsWrite(sessionId, rpc("setPlayerName", { userName: value }, sessionId));
-                setName(result.playerName || "你");
+                await trackTavernSettingsWrite(sessionId, rpc("setPlayerName", { userName }, sessionId));
                 invalidateView(sessionId);
                 notifyTavernDataChanged(["sessions"], "play-controls");
             } catch (err) { setError("保存失败：" + errorText(err)); }
+            finally { setBusy(false); }
         }
-        return h(InlineField, { kind: "text", label: "玩家称呼", value: name || "", placeholder: name === null ? "正在读取…" : "你", maxLength: 80,
-            help: help("玩家称呼", "设置本局故事中使用的玩家称呼。留空时使用「你」。"),
-            disabled: name === null, error, onCommit: save });
+        return h(InlineField, { kind: "text", label: "玩家称呼", value: name, maxLength: 80,
+            placeholder: name ? "你" : "正在读取…", disabled: busy || !name,
+            error: error || (player?.error ? "读取失败：" + player.error : ""),
+            help: help("玩家称呼", "本局故事使用的称呼。人设管理中的绑定会填入人设名称。留空时使用「你」。"),
+            onCommit: save });
     }
     function SessionPreset({ sessionId }) {
         const [data, setData] = React.useState(null), [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);
@@ -116,7 +116,7 @@ function createConversationSettingsModule({
     // One read of a settings record, read again when a Tavern module (the stage, a plugin) turns on or off so its rows come
     // and go; a write holds those re-reads until it settles, then reconciles with one more read.
     const settingsEvents = ["dsh-tavern-mods-changed", "dsh-tavern-settings-changed"];
-    function useSessionSettings(sessionId, { readMethod, writeMethod, signalId, signalKinds }) {
+    function useSessionSettings(sessionId, { readMethod, writeMethod, signalId, signalKinds, trackRequestTools = false }) {
         const [data, setData] = React.useState(null), [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);
         const active = React.useRef(null);
         React.useEffect(() => {
@@ -131,6 +131,7 @@ function createConversationSettingsModule({
             const refresh = () => { if (!state.writing) reader.request(); };
             reader.start();
             const stops = signalKinds.map(kind => tavernSessionSignals?.subscribe(signalId, kind, refresh));
+            if (trackRequestTools) stops.push(tavernSessionSignals?.subscribe(sessionId, "request-tools", refresh));
             for (const event of settingsEvents) window.addEventListener(event, refresh);
             refresh();
             return () => {
@@ -139,7 +140,7 @@ function createConversationSettingsModule({
                 for (const stop of stops) stop?.();
                 for (const event of settingsEvents) window.removeEventListener(event, refresh);
             };
-        }, [sessionId, readMethod, signalId]);
+        }, [sessionId, readMethod, signalId, trackRequestTools]);
         // `preview` is shown at once and put back if the write fails (a switch that flips back); the write's result is merged.
         async function save(patch, preview) {
             const state = active.current;
@@ -163,7 +164,7 @@ function createConversationSettingsModule({
         return { data, error, busy, load, save };
     }
     const useSessionConfig = sessionId => useSessionSettings(sessionId, { readMethod: "getConversationBackgroundConfig", writeMethod: "setConversationBackgroundConfig",
-        signalId: "plugin:dsh-tavern-stage", signalKinds: ["plugin-lifecycle", "stage-settings"] });
+        signalId: "plugin:dsh-tavern-stage", signalKinds: ["plugin-lifecycle", "stage-settings"], trackRequestTools: true });
     function useSectionWriter(config) {
         const [problem, setProblem] = React.useState("");
         return [problem, async (patch, preview) => { setProblem(""); const failed = await config.save(patch, preview); setProblem(failed); return !failed; }];
@@ -201,7 +202,7 @@ function createConversationSettingsModule({
         const [reasonProblem, setReasonProblem] = React.useState("");
         const data = config.data, disabled = !data || config.busy, catalog = data?.modelCatalog || [];
         const selection = data?.backgroundModel || null;
-        // the core's own slots stay per game here; stage and mod slots live in 舞台配置 › 舞台模型.
+        // the core's own slots stay per game here; stage and mod slots live in the 舞台引擎 tab.
         const slots = (data?.modModelSlots || []).filter(slot => slot.owner === "core");
         const slotCatalog = slot => slot.kind === "scoring" ? (data.scoringCatalog || []).map(row => ({ provider: row.provider, models: [{ id: row.model }] })) : catalog;
         return h(packUi.StageSection, { title: "模型", foldKey: FOLD("模型"),
@@ -224,30 +225,18 @@ function createConversationSettingsModule({
     }
 
     // ---------- 舞台: one row into 舞台设置 ----------
-    // Opening 舞台设置 holds the stage client until this page closes, including first-time setup for ordinary cards.
-    function waitStageClient() {
-        if (galStageAvailable.get()) return Promise.resolve();
-        return new Promise((resolve, reject) => {
-            const off = galStageAvailable.subscribe(() => { if (galStageAvailable.get()) { clearTimeout(timer); off(); resolve(); } });
-            const timer = setTimeout(() => { off(); reject(new Error("舞台暂时无法加载，请稍后重试")); }, 15000);
-        });
-    }
+    // The 舞台设置 tab is always registered and loads the stage client itself (or says why it cannot), so the row only opens it.
     function SessionStageSection({ sessionId, config, stage }) {
         const [opening, setOpening] = React.useState(false), [problem, setProblem] = React.useState("");
         const [writeProblem, write] = useSectionWriter(config);
-        const hold = React.useRef(null);
-        React.useEffect(() => () => { if (hold.current) hold.current(); }, []);
         async function open() {
             if (opening) return;
             setOpening(true); setProblem("");
-            try {
-                if (!hold.current) hold.current = galStageHold();
-                await waitStageClient();
-                await openTab("dsh-tavern:bubbles", sessionId);
-            } catch (err) { setProblem(errorText(err)); }
+            try { await openTab("dsh-tavern:bubbles", sessionId); }
+            catch (err) { setProblem(errorText(err)); }
             finally { setOpening(false); }
         }
-        const word = stage.stage ? "舞台模式已开启" : stage.dialogue ? "仅对话气泡" : "未开启";
+        const word = stage?.stage ? "舞台模式已开启" : stage?.dialogue ? "仅对话气泡" : "未开启";
         // A model this game chose for a stage slot before the stage kept them: still used, so it is named here, with the way back.
         const data = config.data;
         const chosen = (data?.modModelSlots || []).filter(slot => slot.owner !== "core" && data.modModels?.[slot.modId]?.[slot.id]);
@@ -255,7 +244,7 @@ function createConversationSettingsModule({
             for (const slot of chosen) if (!await write({ modModelSelection: { modId: slot.modId, slotId: slot.id, selection: null } })) return;
         }
         return h(packUi.StageSection, { title: "舞台", foldKey: FOLD("舞台"),
-                help: "可在「舞台设置」为这张卡启用舞台，或调整对话气泡、配音等功能。舞台模型在侧栏首页的「舞台装置 → 舞台配置」里。" },
+                help: "可在「舞台设置」为这张卡启用舞台，或调整对话气泡、配音等功能。舞台引擎在侧栏首页的「舞台装置 → 舞台引擎」里（全局引擎设置）；舞台设置管这张卡怎么用舞台。" },
             rows(h(packUi.SwitchRow, { label: "舞台设置", icon: "stage", onOpen: () => void open(),
                 tag: h("span", { className: "dsh-session-stage-state" }, opening ? h(Spinner, { label: "正在打开舞台设置" }) : word),
                 status: h("button", { type: "button", className: "ap-kind-jump", "aria-label": "打开舞台设置", title: "打开舞台设置", onClick: () => void open() }, h(packUi.Glyph, { name: "chevRight" })) })),
@@ -278,8 +267,6 @@ function createConversationSettingsModule({
 
     // ---------- 功能 ----------
     const FEATURES = [
-        ["posture", "人物姿势", "每轮总结人物的位置、动作和姿势，供前台保持一致。"],
-        ["styleReference", "文风联想", "仅自由模式。前台写正文前，结合本轮场景联想一段笔调参考；与写作共享上下文，不另开后台任务。"],
         ["foregroundCandidates", "前台生成候选项", "仅自由模式。让主模型在正文结尾后直接生成本轮候选项，写完即显示，不等待后台任务。"],
         ["preset", "后台任务附加预设", "开启后，全部后台 Agent 任务（结算、候选、精修、导演等）生成时也附加本局的三段预设提示词，不执行预设正则。"]
     ];
@@ -290,10 +277,10 @@ function createConversationSettingsModule({
         return h(packUi.StageSection, { title: "功能", foldKey: FOLD("功能") },
             !data && !config.error ? h(PanelLoading, { shape: "fields", count: 5 }) : null,
             data ? rows(
-                ...FEATURES.filter(([key]) => key !== "posture" || TAVERN_PLAY_FEATURES.postureSummary).map(([key, label, text]) => h(packUi.SwitchRow, { key, label, help: text, disabled,
+                ...FEATURES.map(([key, label, text]) => h(packUi.SwitchRow, { key, label, help: text, disabled,
                     checked: tasks[key] === true, onChange: checked => void task(key, checked) })),
                 h(packUi.SwitchRow, { key: "webSearch", label: "联网搜索", help: "前台和后台可按需搜索。", disabled, checked: data.webSearchEnabled === true,
-                    onChange: checked => void write({ webSearchEnabled: checked }, { webSearchEnabled: checked }) })) : null,
+                    onChange: checked => void write({ webSearchEnabled: checked }) })) : null,
             problemLine(problem));
     }
 
@@ -322,8 +309,21 @@ function createConversationSettingsModule({
             onCommit: next => { if (next !== value) onChange(next); } });
     }
 
-    // ---------- 前台工具: one switch per tool, stored as the disabled names so a newly added tool starts enabled ----------
-    // Background settlement keeps its own tools and is not part of this list.
+    const REQUEST_TOOL_TASKS = { reply: "正文", settlement: "结算", candidate: "候选生成", "character-design": "人物设计",
+        "stage-director": "舞台导演", polish: "精修", plugin: "插件任务", subagent: "插件子 Agent", compaction: "上下文压缩" };
+    function LatestRequestTools({ entries, scope }) {
+        const requests = (entries || []).filter(entry => entry.scope === scope);
+        if (!requests.length) return h(EmptyState, { compact: true, text: "暂无模型请求记录。" });
+        return requests.map(entry => h("div", { key: entry.task, className: "dsh-session-request-tools" },
+            h("div", { className: "dsh-session-request-tools-head" },
+                h("strong", null, Object.hasOwn(REQUEST_TOOL_TASKS, entry.task) ? REQUEST_TOOL_TASKS[entry.task] : entry.task),
+                entry.createdAt ? h("time", { dateTime: new Date(entry.createdAt).toISOString() },
+                    new Date(entry.createdAt).toLocaleString(), entry.turn > 0 ? " · 第 " + entry.turn + " 轮" : "") : null),
+            entry.names.length ? h("ul", null, ...entry.names.map(name => h("li", { key: name }, h("code", null, name))))
+                : h("p", { className: "dsh-session-request-tools-empty" }, "这次请求没有工具。")));
+    }
+
+    // ---------- 前台工具 ----------
     function SessionToolsSection({ config }) {
         const [problem, write] = useSectionWriter(config);
         const data = config.data, catalog = data?.foregroundTools || [], disabled = data?.disabledForegroundTools || [];
@@ -333,19 +333,31 @@ function createConversationSettingsModule({
         }
         const toggle = (name, enabled) => void save(enabled ? disabled.filter(value => value !== name) : [...new Set([...disabled, name])]);
         const on = names.filter(name => !disabled.includes(name)).length;
+        const hiddenDisabled = disabled.filter(name => !names.includes(name));
         const menu = h(packUi.Popover, { label: "前台工具", trigger: ({ open, toggle: flip }) => h(packUi.IconButton, { icon: "more", label: "前台工具操作", "aria-haspopup": "menu", "aria-expanded": open, onClick: flip }),
             content: close => [
-                h(packUi.MenuItem, { key: "on", disabled: off || disabled.length === 0, onClick: () => { close(); void save([]); } }, "全部开启"),
-                h(packUi.MenuItem, { key: "off", disabled: off || on === 0, onClick: () => { close(); void save(names); } }, "全部关闭"),
+                h(packUi.MenuItem, { key: "on", disabled: off || on === names.length, onClick: () => { close(); void save(hiddenDisabled); } }, "全部开启"),
+                h(packUi.MenuItem, { key: "off", disabled: off || on === 0, onClick: () => { close(); void save([...hiddenDisabled, ...names]); } }, "全部关闭"),
                 h(packUi.MenuItem, { key: "reload", disabled: config.busy, onClick: () => { close(); void config.load(); } }, "刷新")] });
         return h(packUi.StageSection, { title: "前台工具", meta: data ? on + " / " + names.length : undefined, foldKey: FOLD("前台工具"), defaultFolded: true, action: menu,
-                help: "逐项决定正文能用哪些工具，关闭后下一轮生效；后台结算的工具不在这里。标「插件」的来自宿主工具目录，本局生成一次后会按实际请求校正。" },
+                help: "逐项决定正文能用哪些工具，关闭后下一轮生效。插件工具须声明可用于游玩，本局生成后按实际可用范围更新。" },
             !data && !config.error ? h(PanelLoading, { shape: "fields", count: 4 }) : null,
             data && !catalog.length ? h(EmptyState, { compact: true, noun: "前台工具" }) : null,
-            catalog.length ? rows(...catalog.map(tool => h(packUi.SwitchRow, { key: tool.name, label: tool.label, help: tool.description || undefined, disabled: off,
+            catalog.length ? rows(...catalog.map(tool => h(packUi.SwitchRow, { key: tool.name, label: tool.label,
+                help: [tool.name, tool.description].filter(Boolean).join("\n"), disabled: off,
                 status: tool.source === "plugin" ? h("span", { className: "ap-section-meta dsh-session-tool-source" }, "插件") : null,
                 checked: !disabled.includes(tool.name), onChange: checked => toggle(tool.name, checked) }))) : null,
+            data ? h("div", { className: "dsh-session-request-tools-group" },
+                h("h4", null, "最近请求实际携带的工具"), h(LatestRequestTools, { entries: data.requestTools, scope: "foreground" })) : null,
             problemLine(problem));
+    }
+
+    function SessionBackgroundToolsSection({ config }) {
+        return h(packUi.StageSection, { title: "后台工具", foldKey: FOLD("后台工具"), defaultFolded: true,
+                help: "按任务显示本局最近一次模型请求携带的工具。时间对应请求发送时的配置。",
+                action: h("button", { type: "button", className: "ap-inline-link", onClick: config.load }, "刷新") },
+            config.data ? h(LatestRequestTools, { entries: config.data.requestTools, scope: "background" }) : null,
+            !config.data && !config.error ? h(PanelLoading, { shape: "fields", count: 3 }) : null);
     }
 
     // ---------- 写作 Skill ----------
@@ -367,7 +379,7 @@ function createConversationSettingsModule({
         }
         const meta = skills && skills.length ? skills.filter(skill => skill.enabled).length + " / " + skills.length : undefined;
         return h(packUi.StageSection, { title: "写作 Skill", meta, foldKey: FOLD("写作 Skill"), defaultFolded: true,
-                help: "开局沿用全局默认，可以逐项调整这一局，前台按场景选用。开关从后续请求生效，已发出的请求不受影响；关闭后历史内容保留。" },
+                help: "开局沿用 Skill 库里的默认开关，可以逐项调整这一局，前台按场景选用。开关从后续请求生效，历史内容保留。" },
             !skills && !error ? h(PanelLoading, { shape: "fields", count: 3 }) : null,
             skills && !skills.length ? h(EmptyState, { compact: true, noun: "写作 Skill" }) : null,
             skills && skills.length ? rows(...skills.map(skill => h(packUi.SwitchRow, { key: skill.name, label: skill.name, help: skill.description || undefined,
@@ -382,16 +394,15 @@ function createConversationSettingsModule({
         return h(React.Fragment, null,
             h(packUi.StageSection, { title: "玩法", foldKey: FOLD("玩法") },
                 rows(
-                    h(SessionPlayerName, { sessionId }),
+                    h(SessionPlayerSettings, { sessionId }),
                     h(SessionPreset, { sessionId }),
-                    h(UserPreferenceProfileTab, { scope: { sessionId }, conversationOnly: true, Field: InlineField,
-                        track: promise => trackTavernSettingsWrite(sessionId, promise) }),
                     h(SessionCandidateCount, { sessionId, config }))),
-            stage ? h(SessionStageSection, { sessionId, config, stage }) : null,
+            h(SessionStageSection, { sessionId, config, stage }),
             h(SessionModelSection, { sessionId, config }),
             h(SessionFeatureSection, { config }),
             h(SessionPluginSettings, { sessionId }),
             h(SessionToolsSection, { config }),
+            h(SessionBackgroundToolsSection, { config }),
             h(SessionWritingSkills, { sessionId }));
     }
 
@@ -418,7 +429,7 @@ function createConversationSettingsModule({
                 const result = await rpc("saveConversationSettingsAsDefaultTemplate", { sessionId: owner }, owner);
                 setTemplateNotice("已保存目前设置为默认模板" + warningsOf(result));
                 if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsh-tavern-settings-changed"));
-                notifyTavernDataChanged(["presets", "user-profile", "sessions"], "conversation-settings");
+                notifyTavernDataChanged(["presets", "sessions"], "conversation-settings");
             } catch (err) { setTemplateError(errorText(err)); }
             finally { setTemplateAction(""); }
         }
@@ -431,7 +442,7 @@ function createConversationSettingsModule({
                 tavernSettingsSessionReads.delete(owner);
                 setReloadKey(value => value + 1);
                 invalidateView(owner);
-                notifyTavernDataChanged(["presets", "user-profile", "sessions"], "conversation-settings");
+                notifyTavernDataChanged(["presets", "sessions"], "conversation-settings");
                 setTemplateNotice("已恢复默认模板" + warningsOf(result));
             } catch (err) { setTemplateError(errorText(err)); }
             finally { setTemplateAction(""); }
@@ -448,7 +459,7 @@ function createConversationSettingsModule({
         return page(h(React.Fragment, null,
             h("div", { className: "dsh-session-bar" },
                 h("span", { className: "dsh-session-scope" }, "只影响这一局，改动自动保存",
-                    help("本局设置", "已有对话和变量都会保留。切换预设、长期偏好、模型、结算或联网搜索后，下一次请求要重建缓存，耗时和费用会增加。")),
+                    help("本局设置", "已有对话和变量都会保留。切换预设、模型、结算或联网搜索后，下一次请求要重建缓存，耗时和费用会增加。")),
                 h("span", { className: "ap-save-state", role: "status", "data-state": saveState }, saveState === "saving" ? "正在保存…" : saveState === "saved" ? "已保存" : ""),
                 template),
             templateError ? problemLine("操作失败：" + templateError)

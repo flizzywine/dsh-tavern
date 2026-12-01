@@ -8,7 +8,7 @@
 [
   { "id": "title", "label": "标题", "showOn": { "event": "stage-enter" }, "size": "full", "html": "…" },
   { "id": "status", "label": "状态", "shortcut": "s", "menu": true,
-    "ledger": ["items"], "figures": [{ "name": "辉夜", "emotion": "平静" }], "html": "…" }
+    "ledger": ["items"], "figures": [{ "name": "林小雨", "emotion": "平静" }], "html": "…" }
 ]
 ```
 
@@ -23,7 +23,7 @@
 | `showOn` | 否 | 只能是 `{"event": "stage-enter"}`：进入舞台时打开，见「入口」。 |
 | `initial` | 否 | 只能是 `true`，且必须同时有 `showOn`：只在新聊天里出现的开场页。 |
 | `opening` | 否 | 只能是 `true`，需要 `size:"full"`、不能有 `showOn`，一张卡最多一页，且本卡要有 v2 开局设置（`openingSetup`）：本卡的**开局页**。玩家开新游戏时舞台直接打开这一页，不再出现通用的「游戏准备」；页面用 `opening()` 读开场白、用 `startGame(choice)` 开局，见「开局页」。 |
-| `size` | 否 | `window`（默认，舞台中央最大 1080×860 的窗口，带标题栏）或 `full`（铺满整个舞台，没有标题栏，只在右上角浮一个关闭按钮；内容自己适配视口）。手机宽度下两者都铺满。 |
+| `size` | 否 | `window`（默认，舞台中央最大 1080×860 的窗口，带标题栏）或 `full`（铺满整个舞台，没有标题栏，只在右上角浮一个关闭按钮；内容自己适配视口；页面开着时舞台停住不再重画，透出来的是它最后一帧）。手机宽度下两者都铺满。 |
 | `closeControl` | 否 | 只能是 `"page"`，且需要 `size:"full"`：页面自己负责关闭和返回。页面显示出来后舞台不画关闭按钮；Esc、本页快捷键、右键交给页面的 `onCloseRequest`，页面决定是先返回自己的上一层（比如从详情回到地图）还是 `close()`。没有登记 `onCloseRequest` 时照常关闭；页面读取中、读取失败时舞台仍画关闭按钮。页面要自己画一个关闭按钮。 |
 | `ledger` | 否 | 要读的台账分区名，最多 8 个、不重复：`location`、`locationPath`、`items`、`npcs`、`scenes`、`itemLog`、`updatedTurn`。 |
 | `figures` | 否 | 要显示头像的人物，最多 8 个、名字不重复：`name` 是本卡人物名（最多 40 字）；写 `{{user}}` 就是这个聊天里玩家的名字，用来显示玩家自己的头像；`emotion` 是可选的表情名（最多 24 字）。 |
@@ -45,6 +45,8 @@
 3. 否则：打开第一个不带 `initial` 的 showOn 页。
 
 本卡有开局页（`opening:true`）时还有一条：聊天还没开局（新游戏开出的空档）、上面也没有打开任何页（没有标题页，或「跳过标题页」开着）时，打开开局页。
+
+所以 `initial` 页就是新游戏的开场演出：每开一局新游戏（从人物卡开始游戏、标题页的 `newGame()` 另开一局），第一次进入舞台先打开它，玩家在里面看完（看片、签收、读手册），页面调 `continueGame()` 进入第一幕。它也能同时 `menu:true`，游戏中从 Esc 菜单再打开；这时 `saved` 为 true，页面据此显示「重看」的样子。
 
 本卡有 `initial` 页、没有开局设置（`openingSetup`）和开局页、只有一段开场白时，通用的「游戏准备」没有可填的东西，开始游戏就不再打开它：宿主直接用这段开场白开一局，舞台开着时进入舞台（于是先打开 `initial` 页），舞台关着时在文字模式里打开这一局。称呼、入职登记这类开局信息由 `initial` 页自己收集，写进开场楼层的变量（`replaceVariables(…, {type:'message', message_id:0})`），需要时用 `setChatMessages` 换掉开场白正文。
 
@@ -100,11 +102,11 @@ tavern_update_card({ rawOperations: [
 | `open(id)` | 关闭本页，打开另一页。 |
 | `openSettings()` | 在本页上面打开舞台 CONFIG，本页保持打开。 |
 | `openPluginPanel({plugin, panelId})` | 打开本卡已启用插件通过 `registerPanel({stage: true, …})` 开放的面板。`plugin` 为插件浏览器端的 `name`，`panelId` 为注册的 ID。宿主将本页 ID 作为 `stagePageId` 传给插件面板。成功返回 `{opened: true}`。插件或面板不可用、参数无效、页面已有覆盖窗口时会拒绝。手机上面板铺满，关闭后返回本页并保留页面状态。旧宿主可先检查方法是否存在。 |
-| `fillInput(text)` | 把文字填进舞台「自由输入」：关闭本页、跳到最新一轮末尾并显示草稿，不发送。 |
+| `fillInput(text, {key})` | 把文字追加到舞台「自由输入」已有内容之后（另起一行，玩家自己写的保留）：关闭本页、跳到最新一轮末尾并显示草稿，不发送。带 `key` 时，若上次这个 key 填入的那段还在草稿里，就原地替换它，同一份安排重复填入不会重复。 |
 | `asset(ref)` | 本卡绑定素材包里的媒体，返回 `Promise<blob: URL>`。`ref` 是 `{kind, id, variant?, file?, size?}`：图片按 `variant`（默认该条目的默认差分），视频包按 `file`（默认入口文件，`'poster'` 是封面）；`size` 取缩略图。不在本卡绑定包里时 Promise 拒绝，报「本卡的素材包里没有」。 |
 | `assets(kind)` | 本卡绑定包里某类已启用条目的列表，返回 `Promise<[{id, name, description?, variants?, files?}]>`，同一 id 以绑定顺序靠前的包为准。`assets('figures')` 的 `variants` 是可用服装的键。 |
 | `asset({kind:'figures', id, variant, file})` | `id` 是已启用人物的 ID 或准确名称，`variant` 是服装键；`file` 省略或传 `'avatar'` 取头像，`'sprite'` 取默认差分立绘，传差分 ID 取对应立绘。没有静态立绘时尝试头像，不加载 Live2D/Spine 运行时。 |
-| `opening(userName)` | 只用于开局页：本卡的开局，返回 `Promise<{userName, setup, openings}>`。`userName` 是名字框里的名字（空时用玩家默认名，返回的 `userName` 就是它）；`setup` 是本卡的 v2 开局设置（字段、消息）；`openings` 是每段开场白 `{id, text, state?, scene?}`：`text` 是按这个名字投影好的正文，`state` 是它 `<initvar>` 里的起点变量，`scene` 是作者给它配的画面 `{title?, background?, music?, timeOfDay?}`（素材 id，名称用 `assets(kind)` 查）。 |
+| `opening(userName)` | 只用于开局页：本卡的开局，返回 `Promise<{userName, setup, openings}>`。返回的 `userName` 是实际用于预览的称呼，开局应用的人设名称优先，其次是传入的名字和玩家默认名；`setup` 是本卡的 v2 开局设置（字段、消息）；`openings` 是每段开场白 `{id, text, state?, scene?}`：`text` 是按这个名字投影好的正文，`state` 是它 `<initvar>` 里的起点变量，`scene` 是作者给它配的画面 `{title?, background?, music?, timeOfDay?}`（素材 id，名称用 `assets(kind)` 查）。 |
 | `startGame(choice)` | 只用于开局页：开局。`choice` 是 `{openingId, values, withoutGreeting?}`：`openingId` 是 `openings` 里的一段，`values` 是开局设置字段的值（键是字段的 `key`，和「游戏准备」表单交的一样），`withoutGreeting:true` 时不用这段开场白，由 AI 按开局消息写第一幕。宿主用和「游戏准备」同一份开局设置结算（字段校验、变量路由、开局消息），开出的一局取代这个没玩过的空档，舞台从第一幕开始；值不合格时 Promise 拒绝，报错写明哪个字段，页面显示给玩家。 |
 | `newGame()` | 本卡有开局页时打开开局页（本局已存档时先确认、另开一局，舞台直接进那一局的开局页）。其余：本局还没存档（`saved` 不为 true，玩家还没说过话）时，这一局就是新游戏，不另开一局：本卡有开局设置（`openingSetup`）时离开舞台、打开「游戏准备」，在那里开始的一局取代这个没玩过的空档；没有开局设置时和 `continueGame()` 一样关闭本页、从开场进入舞台。本局已存档时先弹确认框，确认后与人物卡列表的开始游戏相同地开一局新的（离开舞台、打开本卡的「游戏准备」；没有可填内容的卡见「入口」，直接开局并进入舞台；旧的一局留在游玩记录里）；玩家取消时得到 `{started: false}`，页面保持打开。 |
 | `continueGame()` | 关闭本页，从当前读到的那一句继续（showOn 页由此进入舞台）。 |
@@ -161,12 +163,12 @@ tavern_update_card({ rawOperations: [
 ```js
 {
   ledger: { items: [{ name: '钥匙', qty: 1, carried: true }] },
-  figures: [{ name: '辉夜', emotion: '平静', avatar: 'data:image/webp;base64,…' }],
+  figures: [{ name: '林小雨', emotion: '平静', avatar: 'data:image/webp;base64,…' }],
   theme: { accent: '#c79060', accentText: '#171717', surface: '#242321', surfaceText: '#faf7f2',
            muted: '#c6c0b8', border: '#70685f', radius: 12, fontFamily: '…', headingFont: '…' },
   saved: true,
   entry: false,
-  card: { name: '辉夜大小姐' }
+  card: { name: '雨巷咖啡馆' }
 }
 ```
 

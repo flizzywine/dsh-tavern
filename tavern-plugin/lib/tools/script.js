@@ -1,5 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { preserveRuntimeSource, projectAgentContent } from '../domain/runtime-content-projection.js'
+import { scriptExcerptText, scriptPassagesText } from '../domain/script-read-text.js'
 
 export function registerScriptTool({
   chatForSession,
@@ -33,20 +34,16 @@ export function registerScriptTool({
   }
   tools.register(defineTool({
     name: 'tavern_read_script',
-    description: '按需读取已绑定剧本。剧本游玩中优先读取当前游标附近；卡片设定中可检索整本剧本。',
+    description: '按段号读取剧本原文。',
     parameters: {
-      path: { type: 'string', description: '卡片工作台中可指定剧本相对路径；游玩模式省略并读取当前人物卡绑定剧本' },
-      query: { type: 'string', description: '可选关键词；剧本游玩只检索当前游标前后 10 块' },
-      offset: { type: 'integer', description: '可选的 1 起始块号' },
-      limit: { type: 'integer', description: '连续读取块数；游玩最多 21，卡片设定最多 6' }
+      path: { type: 'string', description: '工作台可指定剧本相对路径' },
+      position: { type: 'integer', description: '从第几段开始，从 1 编号。例如第 3 段填 3。' },
+      limit: { type: 'integer', description: '连续读几段，游玩最多 21 段，工作台最多 6 段' }
     },
     output: {
       schema: scriptOutput,
-      render: function (_args, value) {
-        if (!value.found) return [{ type: 'text', text: value.message }]
-        const body = value.chunks.map(function (chunk) { return '[' + chunk.id + ' · 第 ' + chunk.number + ' 块]\n' + chunk.text }).join('\n\n')
-        return [{ type: 'text', text: '剧本《' + value.title + '》第 ' + value.from + '~' + value.to + ' 块 / 共 ' + value.totalChunks + ' 块\n\n' + body }]
-      }
+      render: (_args, value) => [{ type: 'text', text: !value.found ? value.message
+        : value.cursor ? scriptPassagesText(value.chunks) : scriptExcerptText(value) }]
     },
     isConcurrencySafe: function () { return true },
     async execute(args, exec) {
@@ -55,6 +52,10 @@ export function registerScriptTool({
       if (chat === undefined) return { found: false, message: '尚未选择人物卡。', title: '', totalChunks: 0, from: 0, to: 0, cursor: 0, chunks: [] }
       const mode = chat.mode || 'story'
       if (mode !== 'script' && mode !== 'card') throw new Error('当前模式不能读取剧本')
+      if (Object.hasOwn(args, 'query') || Object.hasOwn(args, 'offset') ||
+          (args.position !== undefined && (!Number.isSafeInteger(args.position) || args.position < 1))) {
+        throw new Error('请用 position 指定从 1 开始的段号，例如第 3 段填 3。')
+      }
       const requestedPath = str(args.path).trim()
       const resourcePath = mode === 'card' && requestedPath !== '' ? requestedPath : str(chat.cardPath)
       if (resourcePath === '') return { found: false, message: '当前工作台尚未指定人物卡或剧本。', title: '', totalChunks: 0, from: 0, to: 0, cursor: 0, chunks: [] }
@@ -63,25 +64,25 @@ export function registerScriptTool({
       const windowResult = scriptContinuity.inspect({
         script,
         state: chat.scriptState,
-        request: { kind: mode === 'script' ? 'play' : 'read', query: args.query, offset: args.offset, limit: args.limit }
+        request: { kind: mode === 'script' ? 'play' : 'read', offset: args.position, limit: args.limit }
       })
-      if (windowResult.notFound === true || windowResult.chunks.length === 0) {
+      if (windowResult.chunks.length === 0) {
         return {
           found: false,
-          message: windowResult.notFound === true ? '没有找到包含该关键词的剧本分块。' : '剧本分块为空。',
+          message: windowResult.pastEnd === true ? '剧本到这里结束。' : '这份剧本没有可读的正文。',
           title: str(windowResult.title), totalChunks: Number(windowResult.total) || 0,
           from: 0, to: 0, cursor: Number(windowResult.cursor) || 0, chunks: []
         }
       }
-          return {
-            found: true, message: '', title: str(windowResult.title), totalChunks: Number(windowResult.total) || 0,
-            from: Number(windowResult.from) || 0, to: Number(windowResult.to) || 0, cursor: Number(windowResult.cursor) || 0,
-            chunks: windowResult.chunks.map(function (chunk) {
-              const project = mode === 'card' ? preserveRuntimeSource : projectAgentContent
-              const projected = project(chunk.text, { charName: str(chat.cardName), macroState: chat.macroState })
-              return { id: str(chunk.id), number: Number(chunk.order) + 1, text: projected.agentText }
-            })
-          }
+      const project = mode === 'card' ? preserveRuntimeSource : projectAgentContent
+      return {
+        found: true, message: '', title: str(windowResult.title), totalChunks: Number(windowResult.total) || 0,
+        from: Number(windowResult.from) || 0, to: Number(windowResult.to) || 0, cursor: Number(windowResult.cursor) || 0,
+        chunks: windowResult.chunks.map(function (chunk) {
+          const projected = project(chunk.text, { charName: str(chat.cardName), macroState: chat.macroState })
+          return { id: str(chunk.id), number: Number(chunk.order) + 1, text: projected.agentText }
+        })
+      }
     }
   }))
 }

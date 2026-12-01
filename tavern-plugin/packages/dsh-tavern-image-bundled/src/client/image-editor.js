@@ -1,24 +1,287 @@
-    function ImageEditWorkbench({ workflows = [], config = {}, source, onClose }) {
+    const IMAGE_EDIT_CSS = `
+      .dti-image-edit {
+        --edit-surface: var(--dsw-specific-input-major, Canvas);
+        --edit-ink: var(--dsw-alias-label-primary, CanvasText);
+        --edit-muted: var(--dsw-alias-label-secondary, GrayText);
+        --edit-line: var(--dsw-alias-border-l2, ButtonBorder);
+        --edit-subtle: color-mix(in srgb, var(--edit-ink) 4%, var(--edit-surface));
+        --edit-accent: var(--dsw-alias-brand-primary, Highlight);
+        box-sizing: border-box; inset: 0; width: min(92vw, 960px); max-width: none; max-height: min(88vh, 760px);
+        margin: auto; padding: 0; border: 1px solid var(--edit-line); border-radius: 14px; overflow: auto;
+        background: var(--edit-surface); color: var(--edit-ink); box-shadow: 0 20px 62px rgb(0 0 0 / .22);
+        font: inherit; font-size: 13px;
+      }
+      .dti-image-edit::backdrop { background: rgb(15 23 42 / .43); backdrop-filter: blur(4px); }
+      .dti-remake .dti-image-edit[data-embedded] { width: 100%; max-height: none; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .dti-remake .dti-image-edit[data-embedded] :is(.dti-edit-visual, .dti-edit-controls) { padding: 4px 5px; gap: 8px; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-visual { background: transparent; border: 0; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-stage { height: clamp(115px, 23vh, 220px); }
+      @media (max-width: 640px) {
+        .dti-remake .dti-image-edit[data-embedded] .dti-edit-layout { grid-template-columns: minmax(0, 1fr); }
+      }
+      .dti-image-edit .dti-edit-header {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 55px;
+        position: sticky; top: 0; z-index: 2; padding: 0 16px; border-bottom: 1px solid var(--edit-line);
+        background: color-mix(in srgb, var(--edit-surface) 90%, transparent); backdrop-filter: blur(12px);
+      }
+      .dti-image-edit .dti-edit-header h2 { margin: 0; font-size: 16px; font-weight: 650; }
+      .dti-image-edit .dti-edit-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); }
+      .dti-image-edit :is(.dti-edit-visual, .dti-edit-controls) { display: flex; flex-direction: column; min-width: 0; padding: 16px; gap: 13px; }
+      .dti-image-edit .dti-edit-visual { background: var(--edit-subtle); border-inline-end: 1px solid var(--edit-line); }
+      .dti-image-edit .dti-edit-frames { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .dti-image-edit .dti-edit-frames:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+      .dti-image-edit .dti-edit-frames[data-comparison] > :first-child { grid-column: 1 / -1; }
+      .dti-image-edit .dti-edit-frames[data-comparison] > :first-child .dti-edit-stage { height: clamp(130px, 23vh, 220px); }
+      .dti-image-edit .dti-edit-result-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+      .dti-image-edit .dti-edit-frame { min-width: 0; margin: 0; }
+      .dti-image-edit .dti-edit-frame figcaption { margin-bottom: 6px; font-weight: 600; }
+      .dti-image-edit .dti-edit-stage {
+        position: relative; display: grid; place-items: center; min-height: 0; height: clamp(156px, 34vh, 350px);
+        box-sizing: border-box; border: 1px solid var(--edit-line); border-radius: 8px; overflow: hidden; background: var(--edit-surface);
+      }
+      .dti-image-edit .dti-edit-stage img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+      .dti-image-edit .dti-edit-stage > span { color: var(--edit-muted); }
+      .dti-image-edit .dti-edit-markup { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      .dti-image-edit .dti-edit-markup[data-drawing] { pointer-events: auto; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
+      .dti-image-edit .dti-edit-markup:focus-visible { outline: 2px solid var(--edit-accent); outline-offset: -3px; }
+      .dti-image-edit .dti-edit-mark-outline { fill: rgb(255 73 145 / .12); stroke: #17121b; stroke-width: 4; vector-effect: non-scaling-stroke; }
+      .dti-image-edit .dti-edit-mark-line { fill: none; stroke: #ff7bb0; stroke-width: 2; vector-effect: non-scaling-stroke; }
+      .dti-image-edit .dti-edit-mark-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+      .dti-image-edit .dti-edit-mark-tools .dti-edit-button[aria-pressed=true] {
+        background: var(--edit-subtle); border-color: var(--edit-accent);
+      }
+      .dti-image-edit .dti-edit-strip { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
+      .dti-image-edit .dti-edit-reference { display: grid; gap: 4px; width: 84px; }
+      .dti-image-edit .dti-edit-reference img { display: block; width: 100%; aspect-ratio: 1.25; object-fit: contain; border-radius: 6px; background: var(--edit-surface); }
+      .dti-image-edit .dti-edit-reference:first-child img { box-shadow: 0 0 0 1px var(--edit-line); }
+      .dti-image-edit :is(.dti-edit-image-actions, .dti-edit-actions) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+      .dti-image-edit .dti-edit-actions { gap: 8px; }
+      .dti-image-edit .dti-edit-field { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
+      .dti-image-edit :is(textarea, select, input:not([type=file])) {
+        box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--edit-line);
+        border-radius: 7px; background: var(--edit-surface); color: var(--edit-ink); font: inherit;
+      }
+      .dti-image-edit textarea { min-height: 114px; resize: vertical; font-weight: 400; }
+      .dti-image-edit :is(.dti-edit-button, .dti-edit-upload) {
+        display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 33px; padding: 4px 9px;
+        border: 1px solid var(--edit-line); border-radius: 7px; background: var(--edit-surface); color: var(--edit-ink); font: inherit; cursor: pointer;
+      }
+      .dti-image-edit .dti-edit-icon { width: 28px; min-height: 28px; padding: 0; }
+      .dti-image-edit .dti-edit-image-actions .dti-edit-button { min-height: 24px; padding: 0 4px; font-size: 11px; }
+      .dti-image-edit .dti-edit-image-actions .dti-edit-icon { width: 18px; }
+      .dti-image-edit :is(.dti-edit-button, .dti-edit-upload):hover:not(:disabled, :has(:disabled)) { background: var(--edit-subtle); }
+      .dti-image-edit :is(button, select, textarea):focus-visible, .dti-image-edit .dti-edit-upload:has(:focus-visible) { outline: 2px solid var(--edit-accent); outline-offset: 2px; }
+      .dti-image-edit .dti-edit-primary.dti-edit-button { background: var(--edit-accent); color: var(--dsw-alias-brand-text, HighlightText); border-color: transparent; font-weight: 600; }
+      .dti-image-edit .dti-edit-primary.dti-edit-button:hover:not(:disabled) { background: color-mix(in srgb, var(--edit-accent) 90%, var(--edit-ink)); }
+      .dti-image-edit :is(button:disabled, .dti-edit-upload:has(:disabled)) { opacity: .5; cursor: default; }
+      .dti-image-edit .dti-edit-upload { position: relative; min-height: 60px; padding: 4px 8px; border-style: dashed; }
+      .dti-image-edit .dti-edit-upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: inherit; }
+      .dti-image-edit .dti-edit-options > summary { cursor: pointer; color: var(--edit-muted); }
+      .dti-image-edit .dti-edit-options > summary + div { margin-top: 8px; }
+      .dti-image-edit :is(.dti-edit-progress, .dti-edit-error) { margin: 0; color: var(--edit-muted); overflow-wrap: anywhere; }
+      .dti-image-edit .dti-edit-error { color: var(--dsw-alias-state-error-primary, var(--edit-ink)); }
+      @media (max-width: 640px) {
+        .dti-image-edit { width: 94vw; max-height: 92dvh; }
+        .dti-image-edit .dti-edit-layout { grid-template-columns: minmax(0, 1fr); }
+        .dti-image-edit .dti-edit-visual { border-inline-end: 0; border-bottom: 1px solid var(--edit-line); }
+        .dti-image-edit .dti-edit-stage { height: clamp(120px, 23vh, 220px); }
+      }
+    `
+
+    const clampEditPosition = value => Math.min(1, Math.max(0, value))
+    function editRegionFromPoints(first, last) {
+      return { x: Math.min(first.x, last.x), y: Math.min(first.y, last.y),
+        width: Math.abs(last.x - first.x), height: Math.abs(last.y - first.y) }
+    }
+
+    function ImageEditRegion({ image, imageRef, marking, region, onRegion, onEnd }) {
+      const svg = React.useRef(null)
+      const pointer = React.useRef(null)
+      const [size, setSize] = React.useState(null)
+      const [draft, setDraft] = React.useState(null)
+      const [cursor, setCursor] = React.useState(null)
+      const [anchor, setAnchor] = React.useState(null)
+      React.useLayoutEffect(() => {
+        if (marking && size) svg.current?.focus({ preventScroll: true })
+        if (!marking) { pointer.current = null; setDraft(null); setCursor(null); setAnchor(null) }
+      }, [marking, size])
+
+      function point(event, bounded = true) {
+        const matrix = svg.current?.getScreenCTM()
+        if (!matrix) return null
+        const mapped = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+        const x = mapped.x / size.width, y = mapped.y / size.height
+        if (!bounded && (x < 0 || x > 1 || y < 0 || y > 1)) return null
+        return { x: clampEditPosition(x), y: clampEditPosition(y) }
+      }
+      function clearPointer() {
+        pointer.current = null
+        setDraft(null)
+      }
+      function cancelPointer(event) {
+        if (pointer.current?.id === event.pointerId) clearPointer()
+      }
+      function finish(selection) {
+        onRegion(selection)
+        onEnd()
+      }
+      function keyboard(event) {
+        if (!marking) return
+        const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+        const at = cursor || { x: .5, y: .5 }
+        const direction = directions[event.key]
+        if (direction) {
+          event.preventDefault()
+          const step = event.shiftKey ? .01 : .05
+          setCursor({ x: clampEditPosition(at.x + direction[0] * step), y: clampEditPosition(at.y + direction[1] * step) })
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          if (!anchor) { setAnchor(at); setCursor(at); return }
+          const selection = editRegionFromPoints(anchor, at)
+          if (selection.width && selection.height) finish(selection)
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          onEnd()
+        }
+      }
+      const selected = draft || (anchor && cursor ? editRegionFromPoints(anchor, cursor) : region)
+      const marks = size && selected ? {
+        x: size.width * selected.x, y: size.height * selected.y,
+        width: size.width * selected.width, height: size.height * selected.height,
+      } : null
+      const crosshair = size && cursor ? { x: size.width * cursor.x, y: size.height * cursor.y } : null
+      return h(React.Fragment, null,
+        h('img', { src: image, alt: '输入原图', ref: imageRef, draggable: false, onLoad: event => {
+          const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+          if (width && height) setSize({ width, height })
+        } }),
+        size && (marking || selected) ? h('svg', { ref: svg, className: 'dti-edit-markup', viewBox: '0 0 ' + size.width + ' ' + size.height,
+          'data-drawing': marking || undefined, 'aria-hidden': !marking || undefined,
+          ...(marking ? { role: 'group', tabIndex: 0, 'aria-label': '框选区域，用方向键移动，按两次回车确定对角位置，按 Esc 退出', onKeyDown: keyboard,
+            onPointerDown: event => {
+              if (event.button !== 0 || !event.isPrimary || pointer.current) return
+              const at = point(event, false)
+              if (!at) return
+              event.preventDefault()
+              pointer.current = { first: at, id: event.pointerId, x: event.clientX, y: event.clientY }
+              event.currentTarget.setPointerCapture(event.pointerId)
+              setAnchor(null)
+              setCursor(null)
+              setDraft(editRegionFromPoints(at, at))
+            },
+            onPointerMove: event => {
+              const start = pointer.current
+              if (start?.id !== event.pointerId) return
+              const at = point(event)
+              if (at) setDraft(editRegionFromPoints(start.first, at))
+            },
+            onPointerUp: event => {
+              const start = pointer.current
+              if (start?.id !== event.pointerId) return
+              const at = point(event)
+              clearPointer()
+              if (!at) return
+              const smallOffset = Math.abs(event.clientX - start.x) < 4 && Math.abs(event.clientY - start.y) < 4
+              const selection = smallOffset ? editRegionFromPoints(
+                { x: clampEditPosition(at.x - .12), y: clampEditPosition(at.y - .12) },
+                { x: clampEditPosition(at.x + .12), y: clampEditPosition(at.y + .12) }
+              ) : editRegionFromPoints(start.first, at)
+              if (selection.width >= .01 && selection.height >= .01) finish(selection)
+            },
+            onPointerCancel: cancelPointer, onLostPointerCapture: cancelPointer,
+          } : {}) },
+          marks ? h('rect', { ...marks, className: 'dti-edit-mark-outline' }) : null,
+          marks ? h('rect', { ...marks, className: 'dti-edit-mark-line' }) : null,
+          crosshair ? h('circle', { cx: crosshair.x, cy: crosshair.y, r: Math.min(size.width, size.height) / 100, className: 'dti-edit-mark-line' }) : null) : null)
+    }
+
+    function makeEditRegionGuide(image, region) {
+      const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('无法制作框选参考图')
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const box = [region.x * canvas.width, region.y * canvas.height, region.width * canvas.width, region.height * canvas.height]
+      const line = Math.max(1, Math.min(canvas.width, canvas.height) / 135)
+      ctx.lineWidth = line * 1.7
+      ctx.strokeStyle = '#17121b'
+      ctx.strokeRect(...box)
+      ctx.lineWidth = line
+      ctx.strokeStyle = '#ff7bb0'
+      ctx.strokeRect(...box)
+      return new Promise((resolve, reject) => canvas.toBlob(blob => {
+        if (blob) resolve(blob)
+        else reject(new Error('无法导出框选参考图'))
+      }, 'image/png'))
+    }
+
+    function ImageEditWorkbench({ workflows = [], config = {}, source, onClose, compact = false }) {
       const [images, setImages] = React.useState([])
-      const [workflowId, setWorkflowId] = React.useState('')
+      const [target, setTarget] = React.useState('')
       const [prompt, setPrompt] = React.useState('')
       const [usage, setUsage] = React.useState('plugin')
       const [busy, setBusy] = React.useState(false)
-      const [job, setJob] = React.useState(null)
+      const [runs, setRuns] = React.useState([])
+      const [compare, setCompare] = React.useState('')
       const [note, setNote] = React.useState('')
+      const [marking, setMarking] = React.useState(false)
+      const [marked, setMarked] = React.useState(null)
+      const original = React.useRef(null)
+      const markToggle = React.useRef(null)
       const pending = React.useRef(false)
       const lifetime = React.useRef(null)
+      const dialog = React.useRef(null)
+      React.useLayoutEffect(() => {
+        const element = dialog.current
+        if (!element) return
+        element.showModal()
+        return () => { if (element.open) element.close() }
+      }, [])
       React.useEffect(() => {
         const controller = new AbortController(); lifetime.current = controller
         return () => controller.abort()
       }, [])
       const worldbook = config.promptSystem === 'worldbook'
-      const templates = [...(config.promptDefault?.structure ? [{ ...config.promptDefault, id: '__default__' }] : []), ...(config.promptPresets || [])]
+      const templates = (worldbook ? [] : [...(config.promptDefault?.structure ? [{ ...config.promptDefault, id: '__default__' }] : []), ...(config.promptPresets || [])])
         .filter(item => item.enabled !== false && item.structure && item.structure.purpose !== 'generate')
       const imageWorkflows = workflows.filter(item => !item.error && item.enabled !== false && item.referenceCapacity !== 0)
-      const available = !worldbook && templates.length ? templates : imageWorkflows
-      const chosen = available.find(item => item.id === workflowId) || available.find(item => item.current) || available[0]
-      const choosingTemplate = !worldbook && templates.length > 0
+      const channels = (config.imageChannels || []).filter(supportsImageReferences)
+      const groups = [
+        ['template', '改图模板', templates],
+        ['workflow', 'ComfyUI 工作流', imageWorkflows],
+        ['channel', '在线渠道', channels],
+      ].filter(([, , items]) => items.length)
+      const options = groups.flatMap(([kind, , items]) => items.map(item => ({ kind, item, value: kind + ':' + item.id })))
+      const chosen = options.find(option => option.value === target)
+        || options.find(option => option.value === 'template:' + config.activePromptPreset)
+        || options.find(option => option.kind === 'template')
+        || options.find(option => option.value === (config.imageBackend === 'comfyui' ? 'workflow:' + config.defaultWorkflow : 'channel:' + config.activeImageChannel))
+        || options.find(option => option.item.current) || options[0]
+      const defaultTarget = config.imageBackend === 'comfyui' ? 'workflow:' + config.defaultWorkflow : 'channel:' + config.activeImageChannel
+      function referenceLimit(option) {
+        const targets = option?.item.structure?.targets || []
+        const templateTarget = targets.find(item => item.kind + ':' + item.id === defaultTarget) || targets[0]
+        const effective = option?.kind === 'template'
+          ? options.find(item => item.value === (templateTarget ? templateTarget.kind + ':' + templateTarget.id : defaultTarget)) : option
+        return effective?.kind === 'channel' ? imageReferenceLimit(effective.item) : effective?.item.referenceCapacity
+      }
+      const second = options.find(option => option.value === compare && option.value !== chosen?.value)
+      const selections = [chosen, second].filter(Boolean)
+      const limits = selections.map(referenceLimit)
+      const capacity = Math.min(16, ...limits.map(limit => limit ?? 16))
+      const excess = images.length > capacity
+      const originalId = images[0]?.id
+      const region = marked?.id === originalId ? marked?.region : null
+      const useGuide = region && limits.length > 0 && limits.every(limit => limit > images.length) && images.length < 16
+      React.useLayoutEffect(() => { setMarked(null); setMarking(false) }, [originalId])
+      function endMarking() {
+        setMarking(false)
+        markToggle.current?.focus({ preventScroll: true })
+      }
       async function putBlob(blob, name) {
         const data = await new Promise((resolve, reject) => {
           const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('无法读取图片')); reader.readAsDataURL(blob)
@@ -40,65 +303,156 @@
       async function upload(event) {
         const files = Array.from(event.target.files || []); event.target.value = ''
         if (busy || pending.current) return
-        if (files.length + images.length > 16) { setNote('一次最多 16 张图片'); return }
+        if (files.length + images.length > capacity) { setNote('所选方案最多接收 ' + capacity + ' 张图片'); return }
         setBusy(true); setNote('')
         try {
           const added = []
           for (const file of files) added.push(await putBlob(file, file.name))
-          setImages(current => [...current, ...added]); setJob(null)
+          setImages(current => [...current, ...added]); setRuns([])
         } catch (error) { setNote(error.message) }
         finally { setBusy(false) }
       }
+      const isRunning = job => job && ['pending', 'running'].includes(job.state)
+      const running = runs.some(run => isRunning(run.job))
+      const jobState = job => ({ done: '编辑完成', failed: '编辑失败', cancelled: '已取消', pending: '排队中', running: '生成中', uncertain: '结果待确认' })[job?.state] || job?.state
+      const targetName = item => item.name || item.label || item.id
+      function updateRun(index, update) {
+        setRuns(current => current.map((run, at) => index === at ? { ...run, ...update } : run))
+      }
       async function generate() {
-        if (busy || pending.current || !chosen  || !images.length) return
-        pending.current = true; setBusy(true); setNote(''); setJob(null)
+        if (busy || pending.current || marking || !chosen || !images.length || excess) return
+        pending.current = true; setBusy(true); setNote(''); setRuns([])
         try {
-          const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
-          const result = await jsonFetch(BASE + '/image-edit', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...(choosingTemplate ? { templateId: chosen.id } : { workflowId: chosen.id }), prompt, sourceImages: images, requestId, usage }), signal: lifetime.current?.signal })
-          setJob(result.job)
+          let editPrompt = prompt
+          let sourceImages = images
+          if (region) {
+            const percent = value => Math.round(value * 100)
+            const coords = [region.x, region.y, region.x + region.width, region.y + region.height].map(percent)
+            const location = '以 <image1> 左上角为原点，只修改横向 ' + coords[0] + '%–' + coords[2] + '%、纵向 ' + coords[1] + '%–' + coords[3] + '% 的区域，尽量保持其他画面元素。'
+            const guideNote = useGuide ? '<image' + (images.length + 1) + '> 仅为 <image1> 的位置标注，粉色方框只用于指示范围，成图不要出现标注。' : ''
+            editPrompt = [prompt.trim(), location, guideNote].filter(Boolean).join('\n\n')
+            if (editPrompt.length > 16000) throw new Error('编辑指令太长，请为框选说明留出一些空间')
+            if (useGuide) sourceImages = [...images, await putBlob(await makeEditRegionGuide(original.current, region), '框选区域参考图.png')]
+          }
+          setRuns(selections.map(option => ({ key: option.value, label: targetName(option.item) })))
+          await Promise.all(selections.map(async (option, index) => {
+            try {
+              const result = await jsonFetch(BASE + '/image-edit', { method: 'POST', headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ [option.kind + 'Id']: option.item.id, prompt: editPrompt, sourceImages, requestId: newPromptTryoutId(), usage }), signal: lifetime.current?.signal })
+              if (!result.job?.id) throw new Error('未收到图片任务')
+              updateRun(index, { job: result.job })
+            } catch (error) { if (!lifetime.current?.signal.aborted) updateRun(index, { error: error.message }) }
+          }))
         } catch (error) { setNote(error.message) }
         finally { pending.current = false; setBusy(false) }
       }
-      const running = job && ['pending', 'running'].includes(job.state)
       React.useEffect(() => {
         if (!running) return
         const controller = new AbortController()
         const timer = setTimeout(async () => {
-          try { const result = await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(job.id), { signal: controller.signal }); setJob(result.job) }
-          catch (error) { if (!controller.signal.aborted) { setNote(error.message); setJob(current => ({ ...current })) } }
+          const updates = await Promise.all(runs.map(async ({ job }) => {
+            if (!isRunning(job)) return null
+            try {
+              const result = await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(job.id), { signal: controller.signal })
+              return { job: result.job || job, error: '' }
+            } catch (error) { return { error: error.message } }
+          }))
+          if (!controller.signal.aborted) setRuns(current => current.map((run, index) =>
+            updates[index] && isRunning(run.job) && run.job.id === runs[index].job?.id ? { ...run, ...updates[index] } : run))
         }, 1500)
         return () => { clearTimeout(timer); controller.abort() }
-      }, [job, running])
+      }, [runs, running])
       const locked = busy || running
-      const resultUrl = job?.state === 'done' ? BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1' : ''
+      const resultUrl = job => job?.state === 'done' ? BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1' : ''
+      async function continueFrom(url, target) {
+        setBusy(true)
+        setNote('')
+        try {
+          const response = await fetch(url, { signal: lifetime.current?.signal })
+          if (!response.ok) throw new Error('无法读取结果')
+          const image = await putBlob(await response.blob(), '上次编辑结果')
+          setImages([image]); setRuns([]); setTarget(target); setCompare('')
+        } catch (error) { setNote(error.message) }
+        finally { setBusy(false) }
+      }
       function move(index, offset) { setImages(current => { const next = current.slice(); [next[index], next[index + offset]] = [next[index + offset], next[index]]; return next }) }
-      return h('div', { role: onClose ? 'dialog' : undefined, 'aria-label': '图片编辑', style: onClose ? {
-        position: 'fixed', inset: '56px max(16px, 8vw) 24px', zIndex: 2147483250, background: 'var(--dsw-specific-input-major, Canvas)',
-        color: 'var(--dsw-alias-label-primary, CanvasText)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: 12, padding: 16, overflow: 'auto', boxShadow: '0 12px 60px #0005'
-      } : S.card },
-        h('div', { style: S.row }, onClose ? h('button', { type: 'button', style: buttonStyle, onClick: onClose }, '返回画廊') : null, h('strong', null, '图片编辑')),
-        h('select', { 'aria-label': choosingTemplate ? '改图模板' : '图片编辑工作流', style: { ...S.input, margin: '10px 0', maxWidth: '100%' }, value: chosen?.id || '', disabled: locked,
-          onChange: event => setWorkflowId(event.target.value) }, available.length ? available.map(item => h('option', { key: item.id, value: item.id }, item.name || item.label || item.id)) : h('option', { value: '' }, '先导入图生图工作流')),
-        h(PromptUsageField, { label: '图片用途', value: usage, allowAll: false, editable: !locked, onChange: setUsage }),
-        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } }, images.map((image, index) => h('div', { key: image.id + ':' + index, style: { width: 112 } },
-          h('img', { src: BASE + '/reference-image?id=' + image.id, alt: 'image' + (index + 1), style: { width: 112, height: 96, objectFit: 'contain', borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } }),
-          h('button', { type: 'button', style: { ...buttonStyle, padding: '3px 5px' }, disabled: locked, title: '插入图片引用', onClick: () => setPrompt(current => current + '<image' + (index + 1) + '>') }, 'image' + (index + 1)),
-          index ? h('button', { type: 'button', style: buttonStyle, disabled: locked, onClick: () => move(index, -1), 'aria-label': '前移图片 ' + (index + 1) }, '前移') : null,
-          h('button', { type: 'button', style: { ...buttonStyle, padding: '3px 5px' }, disabled: locked, onClick: () => setImages(current => current.filter((_, at) => at !== index)) }, '移除')))),
-        h('label', { style: { display: 'block', margin: '10px 0', fontSize: 12 } }, '添加输入图片', h('input', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/webp', disabled: locked, onChange: upload })),
-        h('textarea', { 'aria-label': '图片编辑指令', style: { ...S.input, width: '100%', boxSizing: 'border-box', minHeight: 100 }, value: prompt,
-          placeholder: '可直接使用所选模板；也可以写：扩展 <image1> 背景，或让 <image1> 换上 <image2> 的衣服。', disabled: locked, onChange: event => setPrompt(event.target.value) }),
-        h('div', { style: { ...S.row, marginTop: 10 } }, h('button', { type: 'button', style: buttonStyle, disabled: locked || !chosen || !images.length, onClick: generate }, locked ? '处理中…' : '生成编辑图片'),
-          running ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await jsonFetch(BASE + '/cancel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: job.id }) }); setJob(current => ({ ...current, state: 'cancelled' })) } }, '取消任务') : null),
-        note || job?.error ? h('p', { role: 'alert', style: STRUCTURE_MUTED }, note || job.error) : null,
-        job ? h('p', { role: 'status', style: STRUCTURE_MUTED }, ({ done: '编辑完成', failed: '编辑失败', cancelled: '已取消', pending: '排队中', running: '生成中' })[job.state] || job.state) : null,
-        resultUrl ? h('div', null, h('img', { src: resultUrl, alt: '编辑结果', style: { maxWidth: '100%', maxHeight: 350, objectFit: 'contain', marginTop: 10 } }),
-          h('button', { type: 'button', style: buttonStyle, onClick: async () => {
-            setBusy(true)
-            try { const response = await fetch(resultUrl); if (!response.ok) throw new Error('无法读取结果'); const image = await putBlob(await response.blob(), '上次编辑结果'); setImages([image]); setJob(null) }
-            catch (error) { setNote(error.message) } finally { setBusy(false) }
-          } }, '用结果继续图生图')) : null)
+      const referenceUrl = image => BASE + '/reference-image?id=' + encodeURIComponent(image.id)
+      const frame = (label, content) => h('figure', { className: 'dti-edit-frame' }, h('figcaption', null, label),
+        h('div', { className: 'dti-edit-stage' }, content || h('span', null, busy ? '正在载入…' : '添加一张图片')))
+      const icon = path => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+        h('path', { d: path, stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+      const button = (label, props, content) => h('button', { type: 'button', ...props,
+        className: 'dti-edit-button' + (props.className ? ' ' + props.className : ''), ...(content ? { 'aria-label': label, title: label } : {}) }, content || label)
+      return h(onClose ? 'dialog' : 'section', { ref: onClose ? dialog : undefined, 'aria-label': compact ? '基于原图改图' : '图片编辑', className: 'dti-image-edit',
+        'data-embedded': compact || undefined,
+        onCancel: onClose ? event => { event.preventDefault(); if (marking) endMarking(); else onClose() } : undefined,
+        onClick: onClose ? event => { if (event.target === event.currentTarget) onClose() } : undefined },
+        h('style', null, IMAGE_EDIT_CSS),
+        compact ? null : h('header', { className: 'dti-edit-header' }, h('h2', null, '图片编辑'),
+          onClose ? button('返回画廊', { className: 'dti-edit-icon', onClick: onClose }, icon('m4 4 8 8m0-8-8 8')) : null),
+        h('div', { className: 'dti-edit-layout' },
+          h('div', { className: 'dti-edit-visual' },
+            h('div', { className: 'dti-edit-frames', 'data-comparison': runs.length > 1 || undefined }, frame('输入原图', originalId ? h(ImageEditRegion, {
+              key: originalId, image: referenceUrl(images[0]), imageRef: original, marking: marking && !locked, region,
+              onRegion: selection => setMarked({ id: originalId, region: selection }), onEnd: endMarking,
+            }) : busy && source?.url ? h('img', { src: source.url, alt: '输入原图' }) : null),
+              runs.map((run, index) => {
+                const url = resultUrl(run.job)
+                const title = runs.length > 1 ? run.label : '编辑结果'
+                return h('figure', { key: run.key, className: 'dti-edit-frame' },
+                  h('figcaption', null, title),
+                  h('div', { className: 'dti-edit-stage' }, url ? h('img', { src: url, alt: title }) :
+                    h('span', { role: run.error || run.job?.error ? 'alert' : 'status' }, run.error || run.job?.error || jobState(run.job) || '正在提交…')),
+                  h('div', { className: 'dti-edit-result-actions' },
+                    url ? button(runs.length > 1 ? '用此结果继续' : '用结果继续图生图', {
+                      'aria-label': runs.length > 1 ? '用 ' + run.label + ' 的结果继续图生图' : undefined,
+                      disabled: locked, onClick: () => continueFrom(url, run.key),
+                    }) : null,
+                    isRunning(run.job) ? button('取消任务', { onClick: async () => {
+                      try {
+                        const result = await jsonFetch(BASE + '/cancel', { method: 'POST', headers: { 'content-type': 'application/json' },
+                          body: JSON.stringify({ id: run.job.id }), signal: lifetime.current?.signal })
+                        if (result.job) updateRun(index, { job: result.job, error: '' })
+                      } catch (error) { setNote(error.message) }
+                    } }) : null,
+                    url ? h('span', { role: 'status', className: 'dti-edit-progress' }, jobState(run.job)) : null))
+              })),
+            originalId ? h('div', { className: 'dti-edit-mark-tools' },
+              button(marking ? '结束框选' : '框选区域', { ref: markToggle, 'aria-pressed': marking, disabled: locked,
+                onClick: () => setMarking(value => !value) }),
+              region ? button('清除框选', { disabled: locked, onClick: () => { setMarked(null); endMarking() } }) : null,
+              h('span', { role: 'status', className: 'dti-edit-progress' }, marking ? '在原图上拖动或点按' :
+                region ? useGuide ? '已框选 · 附标注参考图' : '已框选 · 随指令发送范围' : '')) : null,
+            h('div', { className: 'dti-edit-strip', 'aria-label': '输入图片' }, images.map((image, index) => {
+              const tag = 'image' + (index + 1)
+              return h('div', { key: image.id + ':' + index, className: 'dti-edit-reference' },
+                h('img', { src: referenceUrl(image), alt: tag }),
+                h('div', { className: 'dti-edit-image-actions' },
+                  button(tag, { disabled: locked, title: '插入图片引用', onClick: () => setPrompt(current => current + '<' + tag + '>') }),
+                  index ? button('前移图片 ' + (index + 1), { className: 'dti-edit-icon', disabled: locked, onClick: () => move(index, -1) }, icon('M12 8H4m3-3L4 8l3 3')) : null,
+                  button('移除 ' + tag, { className: 'dti-edit-icon', disabled: locked, onClick: () => setImages(current => current.filter((_, at) => at !== index)) }, icon('m5 5 6 6m0-6-6 6'))))
+            }), h('label', { className: 'dti-edit-upload' }, icon('M8 4v8m-4-4h8'), '添加图片',
+              h('input', { type: 'file', 'aria-label': '添加输入图片', multiple: true, accept: 'image/png,image/jpeg,image/webp', disabled: locked, onChange: upload })))),
+          h('div', { className: 'dti-edit-controls' },
+            h('label', { className: 'dti-edit-field' }, '编辑方案',
+              h('select', { 'aria-label': '编辑方案', value: chosen?.value || '', disabled: locked, onChange: event => { setTarget(event.target.value); setNote('') } },
+                groups.length ? groups.map(([kind, label, items]) => h('optgroup', { key: kind, label },
+                  items.map(item => h('option', { key: item.id, value: kind + ':' + item.id }, item.name || item.label || item.id))))
+                  : h('option', { value: '' }, '请先配置支持改图的渠道或工作流'))),
+            h('label', { className: 'dti-edit-field' }, compact ? '想改哪里？' : '图片编辑指令',
+              h('textarea', { value: prompt, maxLength: 16000, placeholder: compact ? '例如：保留人物，把背景换成雨夜' : '例如：扩展 <image1> 的背景，或把 <image2> 的服装用到 <image1>。', disabled: locked, onChange: event => setPrompt(event.target.value) })),
+            options.length > 1 ? h('details', { className: 'dti-edit-options' }, h('summary', null, second ? '对比方案 · ' + targetName(second.item) : '对比方案'),
+              h('div', null, h('select', { 'aria-label': '对比方案', value: second?.value || '', disabled: locked,
+                onChange: event => setCompare(event.target.value) },
+                h('option', { value: '' }, '只生成一张'),
+                options.filter(option => option.value !== chosen?.value).map(option =>
+                  h('option', { key: option.value, value: option.value }, targetName(option.item)))))) : null,
+            h('details', { className: 'dti-edit-options' }, h('summary', null, '高级选项'),
+              h(PromptUsageField, { label: '图片用途', value: usage, allowAll: false, editable: !locked, onChange: setUsage })),
+            h('div', { className: 'dti-edit-actions' },
+              button(locked ? '处理中…' : second ? '对比生成 2 张' : compact ? '生成改图' : '生成编辑图片',
+                { className: 'dti-edit-primary', disabled: locked || marking || !chosen || !images.length || excess, onClick: generate })),
+            note || excess ? h('p', { role: 'alert', className: 'dti-edit-error' }, note || '所选方案最多接收 ' + capacity + ' 张图片') : null)))
     }
 
     let showImageEdit = null

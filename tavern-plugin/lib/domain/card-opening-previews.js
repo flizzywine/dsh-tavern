@@ -17,12 +17,16 @@ function isOpeningChooser(source) {
 
 // What the prep page shows for a v2 spec: display text with {{user}}/{{char}} resolved, the compiled
 // template and the theme tokens. Values, variables and the message stay with the host (resolveOpeningSetup).
-function projectOpeningSetup(spec, { userName, charName }) {
+function projectOpeningSetup(spec, { userName, charName, personaName }) {
   const macros = { charName, macroState: { userName } }
   const show = value => typeof value === 'string' ? resolveDisplayIdentityMacros(value, macros) : value
   const fields = spec.fields.map(function (field) {
     const shown = { ...field, label: show(field.label), help: show(field.help), text: show(field.text), placeholder: show(field.placeholder), fold: show(field.fold),
       default: show(field.type === 'name' ? (field.default ?? '{{user}}') : field.default) }
+    if (field.type === 'name' && personaName) {
+      shown.default = personaName
+      shown.locked = true
+    }
     if (Array.isArray(field.options)) shown.options = field.options.map(option => typeof option === 'string' ? option : { ...option, label: show(option.label), desc: show(option.desc), text: show(option.text) })
     return JSON.parse(JSON.stringify(shown))
   })
@@ -40,7 +44,7 @@ export async function projectCardOpeningPreviews(input = {}) {
   const regexScripts = composeTavernRegexScripts(extensions, presetRegexScripts)
   const { swipes, openingIds } = cardOpeningSwipes(card)
   // the card's opening form replaces every greeting preview.
-  const setup = extensions.openingSetup?.spec ? projectOpeningSetup(extensions.openingSetup.spec, { userName, charName: str(card.name) }) : null
+  const setup = extensions.openingSetup?.spec ? projectOpeningSetup(extensions.openingSetup.spec, { userName, charName: str(card.name), personaName: input.personaName }) : null
   const setupParts = extensions.openingSetup?.form
     ? projectDisplayParts(resolveDisplayIdentityMacros(extensions.openingSetup.form, { charName: str(card.name), macroState: { userName } })).parts
     : []

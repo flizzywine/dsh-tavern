@@ -126,11 +126,14 @@ export function registerTavernHttpRoutes({
     const readsClientAsset = method === 'GET' && pathname.startsWith(TAVERN_CLIENT_ASSET_PREFIX)
     const readsPluginAsset = (method === 'GET' || method === 'HEAD') && pathname.startsWith(PLUGIN_ASSET_PREFIX)
     const readsCachedAsset = method === 'GET' && Boolean(cachedAssetMatch)
-    const readsCapability = method === 'GET' && ['/api/dsh-tavern/session-resource', '/api/dsh-tavern/helper-history'].includes(pathname)
+    const castImage = method === 'GET' && pathname === '/api/dsh-tavern/cast-asset'
+      ? new URL(String(req?.url ?? '/'), 'http://x').searchParams : null
+    const embeddedImage = castImage?.has('access')
+    const readsCapability = method === 'GET' && (embeddedImage || ['/api/dsh-tavern/session-resource', '/api/dsh-tavern/helper-history'].includes(pathname))
     const cookieFree = readsCapability || readsCachedAsset || readsStaticAsset || readsOfficialMvu || readsFullTemplate || readsRuntimeAsset || readsClientAsset || readsPluginAsset
     return {
       pathname, cachedAssetMatch, readsStaticAsset, readsFullTemplate, readsOfficialMvu,
-      readsRuntimeAsset, readsClientAsset, readsPluginAsset, readsCachedAsset, readsCapability, cookieFree,
+      readsRuntimeAsset, readsClientAsset, readsPluginAsset, readsCachedAsset, readsCapability, castImage, embeddedImage, cookieFree,
     }
   }
 
@@ -248,7 +251,7 @@ export function registerTavernHttpRoutes({
         if (!info) { res.writeHead(400); res.end('invalid URL'); return }
         const {
           pathname, cachedAssetMatch, readsStaticAsset, readsFullTemplate, readsOfficialMvu,
-          readsRuntimeAsset, readsClientAsset, readsPluginAsset, readsCachedAsset, cookieFree,
+          readsRuntimeAsset, readsClientAsset, readsPluginAsset, readsCachedAsset, castImage, embeddedImage, cookieFree,
         } = info
         if (external) {
           if (cookieFree) {
@@ -371,12 +374,14 @@ export function registerTavernHttpRoutes({
           const readiness = await runtimeReadiness
           if (!readiness.ok) throw readiness.error
           
-          if (req.method === 'GET' && pathname === '/api/dsh-tavern/cast-asset') {
-            const query = new URL(req.url, 'http://x').searchParams
-            const image = castAssets ? await castAssets.readImage(query.get('card'), query.get('file')) : undefined
+          if (castImage) {
+            const card = castImage.get('card'), file = castImage.get('file')
+            const permitted = castAssets && (!embeddedImage || castAssets.hasImageAccess(card, file, castImage.get('access')))
+            const image = permitted ? await castAssets.readImage(card, file, { embedded: embeddedImage }) : undefined
             if (image === undefined) { res.writeHead(404, { 'X-Content-Type-Options': 'nosniff' }); res.end('not found'); return }
             // Content-addressed file names: a URL never changes what it serves.
-            res.writeHead(200, { 'Content-Type': image.mediaType, 'Content-Length': image.bytes.byteLength, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' })
+            res.writeHead(200, { 'Content-Type': image.mediaType, 'Content-Length': image.bytes.byteLength, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff',
+              ...(embeddedImage ? { 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Referrer-Policy': 'no-referrer' } : {}) })
             res.end(image.bytes)
             return
           }

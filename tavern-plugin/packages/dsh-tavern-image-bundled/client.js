@@ -29,27 +29,42 @@ window.__ModuleLoader__.load({
     // Tavern 的浏览器接口（tavernUi），注入后填上；设置页的画廊用它读 Tavern 原生生图的旧图。
     let tavernUiService = null
 
-    // 插件接口前缀。正文渲染跑在 Tavern 的渲染上下文里（不一定等于插件页面的 base），
-// 用相对路径会被解析到错误地址、图片直接加载失败，所以这里必须拼成绝对地址。
-const absoluteBase = (() => {
+// 有 HTTP 宿主时跨渲染上下文使用绝对地址。桌面端也可能只有协议内的根路径。
+const HOST_ORIGIN = (() => {
   const candidates = []
   try { if (window.top && window.top.location && window.top.location.origin) candidates.push(window.top.location.origin) } catch {}
   try { if (location.origin) candidates.push(location.origin) } catch {}
   try { if (document.baseURI) candidates.push(new URL(document.baseURI).origin) } catch {}
-  const origin = candidates.find(o => o && o !== 'null' && /^https?:/i.test(o))
-  return (origin || '') + '/plugins/dsh-tavern-image'
+  return candidates.find(o => o && /^https?:/i.test(o)) || ''
 })()
-const BASE = absoluteBase
+const BASE = HOST_ORIGIN + '/plugins/dsh-tavern-image'
     // Custom endpoints use one explicitly selected wire protocol. Keep this list
     // closed: channel settings never contain executable request templates.
     const IMAGE_API_PROTOCOLS = Object.freeze([
-      'openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'sdwebui', 'novelai',
+      'openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'zhipu', 'sdwebui', 'novelai', 'anima',
     ])
+
+    const openaiEditFormats = new Set(['multipart', 'jsonImageUrlArray', 'formReferenceImages', 'siliconflowJson', 'modelscopeAsync'])
+
+    function openaiCompatibleFormat(channel) {
+      const selected = channel?.options?.editFormat
+      if (openaiEditFormats.has(selected)) return selected
+      try {
+        const url = new URL(channel?.baseUrl)
+        if (url.protocol === 'https:' && !url.port && url.pathname.replace(/\/$/, '') === '/v1') {
+          if (['api.siliconflow.cn', 'api.siliconflow.com'].includes(url.hostname)) return 'siliconflowJson'
+          if (url.hostname === 'api-inference.modelscope.cn') return 'modelscopeAsync'
+        }
+      } catch {}
+      return 'multipart'
+    }
 
     const referenceProtocols = new Set([
       'openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'sdwebui',
     ])
-    const resumableProtocols = new Set(['atlascloud', 'qwen'])
+    // Anima (latent.moe) job ids are resumable: the adapter stores the platform job id in the
+    // job record, so a timeout is re-queried with the same id instead of resubmitting.
+    const resumableProtocols = new Set(['atlascloud', 'qwen', 'anima'])
 
     function effectiveImageProvider(channel) {
       const provider = typeof channel === 'string' ? channel : channel?.provider
@@ -64,6 +79,9 @@ const BASE = absoluteBase
     function supportsImageReferences(channel) {
       const provider = effectiveImageProvider(channel)
       if (provider === 'qwen' && typeof channel === 'object' && channel?.options?.apiMode === 'async') return false
+      if (provider === 'openai' && openaiCompatibleFormat(channel) === 'siliconflowJson') {
+        return String(channel.options?.editModel || channel.model || '').trim() !== 'Qwen/Qwen-Image'
+      }
       return referenceProtocols.has(provider)
     }
 
@@ -71,11 +89,15 @@ const BASE = absoluteBase
     function imageReferenceLimit(channel) {
       if (!supportsImageReferences(channel)) return 0
       const provider = effectiveImageProvider(channel)
+      if (provider === 'openai' && openaiCompatibleFormat(channel) === 'siliconflowJson') {
+        return String(channel.options?.editModel || channel.model || '').trim() === 'Qwen/Qwen-Image-Edit-2509' ? 3 : 1
+      }
       return provider === 'grok' || provider === 'sdwebui' ? 1 : 4
     }
 
     function supportsImageTaskResume(channel) {
-      return resumableProtocols.has(effectiveImageProvider(channel))
+      const provider = effectiveImageProvider(channel)
+      return resumableProtocols.has(provider) || (provider === 'openai' && openaiCompatibleFormat(channel) === 'modelscopeAsync')
     }
 
     /** Only advertise alpha support when the endpoint and model are known. */
@@ -87,9 +109,38 @@ const BASE = absoluteBase
     const DEFAULT_IMAGE_CONCURRENCY = 2
     const MAX_IMAGE_CONCURRENCY = 100
     const MAX_CARD_IMAGE_BATCH = 100
+    const MAX_PLANNER_IMAGE_COUNT = 100
 
     function normalizeImageConcurrency(value) {
       return Math.max(1, Math.min(MAX_IMAGE_CONCURRENCY, Math.trunc(Number(value)) || DEFAULT_IMAGE_CONCURRENCY))
+    }
+
+    function normalizePlannerImageCount(value) {
+      return Math.max(1, Math.min(MAX_PLANNER_IMAGE_COUNT, Math.trunc(Number(value) || 3)))
+    }
+
+    function normalizePlannedImageLayout(value) {
+      if (!value || typeof value !== 'object' || Object.keys(value).some(key => !['align', 'width', 'wrap'].includes(key))) return null
+      const { align, width, wrap } = value
+      if (!['left', 'center', 'right'].includes(align) || !Number.isInteger(width) || width < 18 || width > 100) return null
+      if (wrap === undefined) return { align, width }
+      if (wrap === 'auto' || wrap === 'none' || wrap === (align === 'center' ? 'both' : 'side')) return { align, width, wrap }
+      return { align, width, wrap: 'none' }
+    }
+
+    function normalizeStoryResolution(value) {
+      const match = /^(\d{2,4})\s*[x×]\s*(\d{2,4})$/i.exec(String(value ?? '').trim())
+      if (!match) return ''
+      const width = Number(match[1]), height = Number(match[2])
+      return width >= 64 && width <= 8192 && height >= 64 && height <= 8192 ? width + 'x' + height : ''
+    }
+
+    function normalizeWrapTextScale(value) {
+      return Math.min(130, Math.max(80, Math.round(Number(value) || 100)))
+    }
+
+    function normalizeInlineImageOffset(value) {
+      return Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 50
     }
 function uiSupportsImageReferences(channel, state) {
   if (!channel) return state?.referenceSupported === true
@@ -183,8 +234,8 @@ let openImageOverlay = null
       } catch { /* 报告本身绝不能影响功能 */ }
     }
     // 客户端版本戳：重启 DSH 后可以在 /state 的 clientReports 里确认加载的是哪一版
-    const CLIENT_BUILD = 'client-2026-10-09-multi-provider-graph'
-    reportHost('bundle-evaluated', { at: Date.now(), href: String(location?.href ?? '').slice(0, 120), build: CLIENT_BUILD, features: 'character-picker,batch-select,safe-design-save,single-caption,plugin-update,system-option-colors,readable-panel,multi-provider-channels,workflow-graph' })
+    const CLIENT_BUILD = 'client-2026-11-29-story-image-controls'
+    reportHost('bundle-evaluated', { at: Date.now(), href: String(location?.href ?? '').slice(0, 120), build: CLIENT_BUILD, features: 'character-picker,batch-select,safe-design-save,single-caption,plugin-update,system-option-colors,readable-panel,multi-provider-channels,workflow-graph,story-image-layout' })
 
     try {
       window.addEventListener('error', event => {
@@ -448,7 +499,7 @@ let openImageOverlay = null
      *  官方内置的 image 类型做不到这些（尺寸和交互由 Tavern 固定，插件插不进手）。 */
     function OfficialImage(props) {
       const { item } = props
-      const displayWidth = useImageWidth()
+
       const jobId = String(item && item.data && item.data.jobId || '')
       const replacement = item && item.data && item.data.replacement && typeof item.data.replacement === 'object' ? item.data.replacement : null
       const activeJobId = String(replacement && replacement.jobId || jobId)
@@ -457,70 +508,6 @@ let openImageOverlay = null
         textVersion: String(item && item.textVersion || ''), mediaId: String(item && item.id || ''), jobId,
       }
       const title = String(item && item.caption || '')
-      // 双击插图 → 底部弹出「显示大小」控制条：拖滑块时这张图立刻变，看准了再保存。
-      // 草稿只作用于本地显示（applyImageWidth 不发请求），点保存才写 /config。
-      const [widthBarOpen, setWidthBarOpen] = React.useState(false)
-      const [widthDraft, setWidthDraft] = React.useState(0)
-      const [widthBarNote, setWidthBarNote] = React.useState('')
-      // 图片当前实际显示宽度：直接读元素自身，不推断容器，也就不存在「测不准」。
-      const imgRef = React.useRef(null)
-      const forcedWidthRef = useForcedImageWidth(displayWidth, { width: 'auto', 'max-width': 'min(660px, 96vw)', height: 'auto', 'max-height': 'none' })
-      // ref 回调必须稳定：每次渲染换新函数会让 React 先传 null 再传元素，反复触发 setState。
-      const setImgElBox = React.useRef(null)
-      if (!setImgElBox.current) setImgElBox.current = el => { imgRef.current = el; forcedWidthRef(el) }
-      const setImgEl = setImgElBox.current
-      const [actualWidth, setActualWidth] = React.useState(0)
-      const widthBarStart = React.useRef(0)
-      // 手机适配：触屏上 dblclick 不可靠，自己认「两次快速轻点」；并短暂屏蔽随后合成的 click。
-      const lastTapAt = React.useRef(0)
-      const suppressTapUntil = React.useRef(0)
-
-      const openWidthBar = () => {
-        widthBarStart.current = normalizeImageWidth(displayWidth || 0)
-        setWidthDraft(displayWidth || IMAGE_WIDTH_LIMIT.fallback)
-        setWidthBarNote('')
-        setWidthBarOpen(true)
-      }
-      const closeWidthBar = () => {
-        applyImageWidth(normalizeImageWidth(widthBarStart.current))
-        setWidthBarOpen(false)
-        setWidthBarNote('')
-      }
-      const saveWidthBar = async (value) => {
-        setWidthBarNote('保存中…')
-        try {
-          await jsonFetch(BASE + '/config', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ config: { imageDisplayWidth: value } }),
-          })
-          applyImageWidth(value)
-          setWidthBarNote(value ? ('已保存：正文插图统一按 ' + value + ' px') : '已恢复默认大小')
-          setTimeout(() => setWidthBarOpen(false), 800)
-        } catch (error) {
-          setWidthBarNote('保存失败：' + String((error && error.message) || error))
-        }
-      }
-      React.useEffect(() => {
-        if (!widthBarOpen) return undefined
-        const read = () => {
-          const el = imgRef.current
-          if (el && el.getBoundingClientRect) setActualWidth(Math.round(el.getBoundingClientRect().width || 0))
-        }
-        read()
-        const timer = setTimeout(read, 180)   // 等宽度的过渡动画走完再读一次
-        return () => clearTimeout(timer)
-      }, [widthBarOpen, widthDraft, displayWidth])
-      React.useEffect(() => {
-        if (!widthBarOpen) return undefined
-        const onKey = (event) => {
-          if (event.key !== 'Escape') return
-          applyImageWidth(normalizeImageWidth(widthBarStart.current))
-          setWidthBarOpen(false)
-          setWidthBarNote('')
-        }
-        window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
-      }, [widthBarOpen])
       const [imgError, setImgError] = useState('')
       const [imgNonce, setImgNonce] = useState(0)
       const [imgRetry, setImgRetry] = useState(0)
@@ -644,38 +631,14 @@ let openImageOverlay = null
         onTouchEnd: cancelPress, onTouchMove: cancelPress,
       }, placeholderText)
       // TavernPluginMediaItem 会统一追加 figcaption；这里保留 alt 和预览标题即可。
-      // 手机上手指出得准才行：按钮给足触控高度（38px 起），滑块在小屏上占更多宽度。
-      const barBtn = { padding: '8px 14px', minHeight: '38px', fontSize: '12px', borderRadius: '8px', border: '1px solid rgba(160,180,210,.5)', background: 'transparent', color: '#dbe3ee', cursor: 'pointer' }
-      return h('div', { style: wrapStyle, 'data-dti-inline-picture': '' },
-        widthBarOpen ? h('div', {
-          style: { position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: '12px', zIndex: 2147483002, display: 'flex', gap: '8px', alignItems: 'center', padding: '10px 12px', paddingBottom: 'calc(10px + env(safe-area-inset-bottom, 0px))', borderRadius: '12px', background: 'rgba(23,26,33,.97)', border: '1px solid rgba(120,140,170,.4)', boxShadow: '0 12px 32px rgba(0,0,0,.5)', color: '#dbe3ee', fontSize: '12px', maxWidth: '96vw', flexWrap: 'wrap', boxSizing: 'border-box' },
-        },
-          h('span', { style: { opacity: .75 } }, '显示大小'),
-          h('input', {
-            type: 'range', 'aria-label': '正文图片显示大小',
-            min: String(IMAGE_WIDTH_LIMIT.min), max: String(IMAGE_WIDTH_LIMIT.max), step: '10',
-            value: String(widthDraft),
-            style: { width: 'min(220px, 52vw)', accentColor: '#8fb4ff', cursor: 'pointer' },
-            onChange: event => { const next = Number(event.target.value); setWidthDraft(next); setWidthBarNote(''); applyImageWidth(next) },
-          }),
-          h('span', { style: { minWidth: '56px' } }, widthDraft + ' px'),
-          h('span', { style: { opacity: .7 } }, '实际 ' + (actualWidth || widthDraft) + ' px'),
-          h('button', { type: 'button', style: barBtn, onClick: () => { void saveWidthBar(widthDraft) } }, '保存'),
-          h('button', { type: 'button', style: barBtn, onClick: closeWidthBar }, '取消'),
-          h('button', { type: 'button', style: barBtn, onClick: () => { void saveWidthBar(0) } }, '恢复默认'),
-          widthBarNote ? h('span', { role: 'status', 'aria-live': 'polite', style: { color: /失败/.test(widthBarNote) ? '#f2686b' : '#8bd48b' } }, widthBarNote) : null,
-          h('span', { style: { opacity: .5 } }, 'Esc 取消'),
-        ) : null,
-        showImage ? h('img', {
-          ref: setImgEl,
+      return h('div', { style: wrapStyle, 'data-dti-inline-picture': '', 'data-dti-plan-align': item?.data?.imageLayout?.align,
+        'data-dti-plan-width': item?.data?.imageLayout?.width, 'data-dti-plan-wrap': item?.data?.imageLayout?.wrap },
+        showImage ? h('div', { className: 'dti-inline-picture-frame' }, h('img', {
           key: 'official-img-' + imgNonce, src, loading: 'lazy', decoding: 'async', alt: title || '插图',
           onError: () => setImgError('加载失败'),
-          title: '点一下看大图 · 右键或长按改提示词 / 重画 · 双击调显示大小',
-          // 覆盖 tavern.css 的 .dsh-tavern-illustration img 限制（320x240）：
-          // 行内 style 优先级高于 CSS 类，所以这里写死 width/maxWidth/maxHeight 三件套。
-          style: { display: 'block', ...imageWidthStyle({ width: 'auto', maxWidth: 'min(660px, 96vw)' }, displayWidth), height: 'auto', maxHeight: 'none', borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px 0', touchAction: 'manipulation' },
-          onClick: () => { if (Date.now() < suppressTapUntil.current) return; viewImage(displayJobId, title) },
-          onDoubleClick: () => { cancelPress(); openWidthBar() },
+          title: '点一下看大图 · 右键或长按改提示词 / 重画',
+          style: { display: 'block', width: 'auto', maxWidth: 'min(660px, 100%)', height: 'auto', maxHeight: 'none', borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px auto', touchAction: 'manipulation' },
+          onClick: () => viewImage(displayJobId, title),
           onContextMenu: event => {
             cancelPress()
             event.preventDefault()
@@ -685,23 +648,9 @@ let openImageOverlay = null
           onMouseDown: event => { if (event.button === 0) beginPress(displayJobId, title, displayMediaContext) },
           onMouseUp: cancelPress, onMouseLeave: cancelPress,
           onTouchStart: () => beginPress(displayJobId, title, displayMediaContext),
-          // 手机上 dblclick 不可靠：认两次快速轻点（≤320ms）打开宽度控制条，
-          // 并短暂屏蔽随后合成的 click，免得同时又弹出全屏大图。
-          onTouchEnd: event => {
-            cancelPress()
-            const now = Date.now()
-            if (now - lastTapAt.current <= 320) {
-              lastTapAt.current = 0
-              suppressTapUntil.current = now + 600
-              if (event.cancelable) event.preventDefault()
-              openWidthBar()
-              return
-            }
-            lastTapAt.current = now
-          },
-          onTouchMove: cancelPress,
-        }) : placeholder,
-        quietStatus && showImage ? h('div', { style: { display: 'flex', gap: 8, marginTop: 4 } },
+          onTouchEnd: cancelPress, onTouchMove: cancelPress,
+        })) : placeholder,
+        quietStatus && showImage ? h('div', { className: 'dti-inline-actions' },
           h('button', { type: 'button', onClick: () => openEditorFor(displayJobId, title, displayMediaContext) }, '查看提示词'),
           h('button', { type: 'button', onClick: () => openImageEditFor(displayJobId, title) }, '改图')) : null,
         imgError ? h('div', { style: noteStyle }, imgRetry >= 20 ? '图取不到（' + imgError + '）　' : '正在取回…（第 ' + imgRetry + ' 次）', imgRetry >= 20 ? h('button', { type: 'button', onClick: () => { setImgError(''); setImgRetry(0); setImgNonce(x => x + 1) } }, '重新读取') : null) : null,
@@ -730,11 +679,15 @@ let openImageOverlay = null
     /**
      * 长按 / 右键图片：打开编辑器，并把这张图的提示词读出来。
      */
-    function openEditorFor(jobId, title, mediaContext) {
+    function openEditorFor(jobId, title, mediaContext, { inlineTarget = null, trigger = null, mode = 'redraw', imageUrl = '', expanded = false } = {}) {
       try {
         if (!jobId || typeof openPromptEditor !== 'function') return
         const requestId = openEditorFor.requestId = (openEditorFor.requestId || 0) + 1
-        openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', rawPrompt: '', originalPrompt: '', rawPromptSource: '', submittedPromptSource: '', promptAssembly: null, finalPrompt: '', instruction: '', note: '正在读取提示词…', busy: '', loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null, channelId: '', generationMode: 'text', sourceGenerationMode: '', sourceRequestedGenerationMode: '', sourceGenerationModeReason: '', refreshReferences: false, references: [], submittedPrompt: '', actualPositive: '', actualNegative: '', sourceBackend: '', providerError: '', inputsLoading: true, inputsError: '', inputsReload: 0, showInputs: false, channels: [], channelLoadFailed: false })
+        openPromptEditor({ open: true, openRequestId: requestId, jobId: String(jobId), prompt: '', negative: '', instruction: '', note: '', busy: '',
+          loading: true, submitted: false, uncertain: false, mediaContext: validMediaContext(mediaContext) ? mediaContext : null,
+          channelId: '', generationMode: 'text', refreshReferences: false, sourceBackend: '', inputsLoading: true, inputsError: '', inputsReload: 0,
+          channels: [], channelLoadFailed: false, inlineTarget, inlineFigure: trigger?.closest(DISPLAY_FIGURES), trigger, mode, expanded, editOpened: mode === 'edit',
+          imageUrl, title, inputReady: false, editorConfig: null })
         jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(String(jobId)), { cache: 'no-store' })
           .then(r => {
             if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读不到提示词：' + (r?.error || '') }); return }
@@ -744,14 +697,8 @@ let openImageOverlay = null
               forJobId: String(jobId), forRequestId: requestId, loading: false,
               canCompareOriginal: r.job.canCompareOriginal === true,
               prompt: blocksText || sceneText,
-              negative: String(r.job.negative || ''),
-              note: blocksText ? '场景与角色块一起显示；改完重画会按角色分区重新发送' : '',
-              rawPrompt: String(r.job.rawPrompt || ''),
-               originalPrompt: String(r.job.promptText || r.job.rawPrompt || ''),
-               rawPromptSource: String(r.job.rawPromptSource || ''),
-               submittedPromptSource: String(r.job.submittedPromptSource || ''),
-               promptAssembly: r.job.promptAssembly?.version === 2 ? r.job.promptAssembly : null,
-              finalPrompt: String(r.job.prompt || ''),
+              negative: String(r.job.inputNegative ?? r.job.negative ?? ''),
+              note: '',
             })
           })
           .catch(error => openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读取失败：' + (error?.message ?? error) }))
@@ -925,16 +872,87 @@ function versionsOf(jobId) {
 }
     /** 打开提示词编辑器（由长按触发） */
     let openPromptEditor = null
+    const REMAKE_CSS = `
+      .dti-remake-mount { clear: both; min-inline-size: 0; inline-size: 100%; }
+      .dti-remake {
+        --remake-ink: var(--dsw-alias-label-primary, CanvasText);
+        --remake-muted: var(--dsw-alias-label-secondary, GrayText);
+        --remake-line: var(--dsw-alias-border-l2, ButtonBorder);
+        --remake-surface: var(--dsw-alias-bg-layer-1, Canvas);
+        --remake-input: var(--dsw-specific-input-major, Canvas);
+        --remake-accent: var(--dsw-alias-brand-primary, Highlight);
+        box-sizing: border-box; color: var(--remake-ink); background: var(--remake-surface);
+        border: 1px solid var(--remake-line); border-radius: 10px; padding: 12px clamp(10px, 2vw, 16px);
+        font: inherit; font-size: 13px; text-align: start; line-height: 1.45; pointer-events: auto;
+      }
+      section.dti-remake { margin-block: 8px 14px; }
+      section.dti-remake:not([data-compact]) {
+        inline-size: min(100%, 780px); margin-inline: auto; padding: 12px clamp(12px, 2vw, 16px);
+      }
+      section.dti-remake[data-compact] { padding: 0; border: 0; background: transparent; }
+      dialog.dti-remake { inline-size: min(92vw, 680px); max-block-size: 86dvh; margin: auto; overflow: auto; }
+      .dti-remake::backdrop { background: rgb(15 23 42 / .42); backdrop-filter: blur(4px); }
+      .dti-remake [hidden] { display: none !important; }
+      .dti-remake :is(.dti-remake-header, .dti-remake-footer, .dti-remake-tabs, .dti-remake-options, .dti-remake-check) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+      .dti-remake .dti-remake-header { justify-content: space-between; margin-bottom: 10px; }
+      .dti-remake .dti-remake-tabs { gap: 2px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--remake-ink) 6%, var(--remake-surface)); }
+      .dti-remake .dti-remake-footer { align-items: start; justify-content: space-between; margin-block-start: 10px; }
+      .dti-remake .dti-remake-options { flex: 1 1 180px; min-width: 0; }
+      .dti-remake .dti-remake-options > details[open] { flex: 1 0 100%; min-width: 0; }
+      .dti-remake .dti-remake-sub { display: grid; gap: 8px; padding: 7px 0; }
+      .dti-remake .dti-remake-sub button { justify-self: start; }
+      .dti-remake .dti-remake-field { display: grid; gap: 5px; min-inline-size: 0; font-weight: 550; }
+      .dti-remake .dti-remake-quick { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); align-items: center; gap: 7px; }
+      .dti-remake :is(.dti-remake-field textarea, .dti-remake-field input, .dti-remake-field select) {
+        box-sizing: border-box; inline-size: 100%; min-inline-size: 0; padding: 7px 9px;
+        color: var(--remake-ink); background: var(--remake-input); border: 1px solid var(--remake-line); border-radius: 7px; font: inherit; font-weight: 400;
+      }
+      .dti-remake textarea { resize: vertical; }
+      .dti-remake textarea.dti-remake-prompt {
+        block-size: auto; min-block-size: 112px; max-block-size: max(144px, min(42vh, 320px));
+        field-sizing: content; padding: 9px 11px; font-size: 14px; line-height: 1.55;
+        white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
+      }
+      .dti-remake .dti-remake-quick textarea { grid-column: 1 / -1; }
+      .dti-remake .dti-remake-quick button.dti-remake-dismiss { grid-column: 2; }
+      .dti-remake :is(.dti-remake-footer button, .dti-remake-header button, .dti-remake-quick button) {
+        min-block-size: 34px; border: 1px solid var(--remake-line); border-radius: 7px; padding: 4px 10px;
+        background: transparent; color: inherit; font: inherit; cursor: pointer;
+      }
+      .dti-remake .dti-remake-tabs button, .dti-remake button.dti-remake-close { border-color: transparent; color: var(--remake-muted); }
+      .dti-remake .dti-remake-tabs button[aria-selected=true] { color: var(--remake-ink); background: var(--remake-surface); box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
+      .dti-remake .dti-remake-close { min-inline-size: 34px; font-size: 19px; padding-inline: 4px; }
+      .dti-remake :is(.dti-remake-footer, .dti-remake-quick) button[data-primary] { background: var(--remake-accent); color: var(--dsw-alias-brand-text, HighlightText); border-color: transparent; font-weight: 600; margin-inline-start: auto; white-space: nowrap; }
+      .dti-remake .dti-remake-quick button.dti-remake-more { border-color: transparent; color: var(--remake-muted); font-size: 17px; padding-inline: 6px; }
+      .dti-remake button:disabled { opacity: .55; cursor: default; }
+      .dti-remake :is(button, summary, textarea, input, select):focus-visible { outline: 2px solid var(--remake-accent); outline-offset: 2px; }
+      .dti-remake summary { cursor: pointer; color: var(--remake-muted); padding: 7px 6px; }
+      .dti-remake summary:is(:hover, :focus-visible), .dti-remake details[open] > summary { color: var(--remake-ink); }
+      .dti-remake :is(.dti-remake-error, .dti-remake-status) { font-size: 12px; overflow-wrap: anywhere; margin: 8px 0 0; color: var(--remake-muted); }
+      .dti-remake .dti-remake-error { color: var(--dsw-alias-state-error-primary, CanvasText); }
+      @media (pointer: coarse) {
+        .dti-remake :is(.dti-remake-header button, .dti-remake-footer button, .dti-remake-quick button, summary) { min-block-size: 44px; }
+        .dti-remake .dti-remake-quick button.dti-remake-more { min-inline-size: 44px; }
+      }
+    `
 
     /**
      * 长按 / 右键图片 → 打开编辑器：看提示词、改、让后台改、用新提示词重画。
      */
     function PromptEditor() {
       const [view, setView] = React.useState({ open: false, jobId: '', prompt: '', negative: '', instruction: '', note: '', busy: '', loading: false })
+      const dialog = React.useRef(null)
+      const promptField = React.useRef(null)
+      const editTab = React.useRef(null)
+      const redrawTab = React.useRef(null)
+      const panelId = React.useId()
       openPromptEditor = (next) => setView(cur => {
         if (next.forJobId && (!cur.open || cur.jobId !== next.forJobId)) return cur
         if (next.forRequestId && cur.openRequestId !== next.forRequestId) return cur
-        const { forJobId, forRequestId, ...patch } = next
+        if (next.forInlineTarget && (!cur.open || cur.inlineTarget !== next.forInlineTarget)) return cur
+        const { forJobId, forRequestId, forInlineTarget, toggleInline, ...patch } = next
+        if (toggleInline && cur.mode === patch.mode && cur.expanded === patch.expanded && cur.trigger === patch.trigger) return { ...cur, open: false }
+        if (patch.mode === 'edit') patch.editOpened = true
         return Object.assign({}, cur, patch)
       })
       useEffect(() => {
@@ -945,15 +963,12 @@ function versionsOf(jobId) {
           if (!live) return
           if (!result?.ok || !result.job) throw new Error(result?.error || '无法读取作业输入')
           const job = result.job
-          openPromptEditor({ forJobId: view.jobId, inputsLoading: false, inputsError: '',
+          openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '',
             generationMode: job.generationMode === 'reference' ? 'reference' : 'text',
-            sourceGenerationMode: job.generationMode === 'reference' ? 'reference' : 'text', sourceRequestedGenerationMode: String(job.requestedGenerationMode || ''), sourceGenerationModeReason: String(job.generationModeReason || ''),
-            sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''),
-            references: Array.isArray(job.references) ? job.references : [],
-            submittedPrompt: typeof job.submittedPrompt === 'string' ? job.submittedPrompt : '',
-            actualPositive: String(job.positive || ''), actualNegative: String(job.negative || ''), providerError: String(job.error || ''),
+            sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''), sourceWorkflowId: String(job.workflow || ''),
+            inputReady: job.state === 'done' || job.state === 'ready',
           })
-        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, inputsLoading: false, inputsError: '读取实际输入失败：' + (error?.message || error) }) })
+        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '原图设置读取失败：' + (error?.message || error) }) })
         return () => { live = false }
       }, [view.open, view.jobId, view.openRequestId, view.inputsReload])
       useEffect(() => {
@@ -963,53 +978,100 @@ function versionsOf(jobId) {
           if (!live) return
           const config = result?.config || {}
           const channels = (Array.isArray(config.imageChannels) ? config.imageChannels : []).map(channel => ({ id: String(channel.id || ''), name: String(channel.name || channel.id || ''), provider: String(channel.provider || ''), options: channel.options || {}, referenceSupported: uiSupportsImageReferences(channel, result) })).filter(channel => channel.id)
-          const sourceChannel = channels.find(channel => channel.id === view.sourceChannelId)
-          openPromptEditor({ channels, referenceSupported: sourceChannel?.referenceSupported ?? (result?.referenceSupported === true), comfyAvailable: Boolean(config.comfyUrl || config.comfyHost || config.comfyEnabled) })
-        }).catch(() => { if (live) openPromptEditor({ channels: [], channelLoadFailed: true }) })
+          const workflows = (result?.workflows || []).filter(item => !item.error && item.enabled !== false)
+          const currentWorkflow = workflows.find(item => item.id === config.defaultWorkflow) || workflows.find(item => item.current) || workflows[0]
+          openPromptEditor({ forRequestId: view.openRequestId, channels, workflows, currentWorkflow, editorConfig: config, referenceSupported: result?.referenceSupported === true,
+            comfyAvailable: Boolean(currentWorkflow || config.comfyUrl || config.comfyHost || config.comfyEnabled) })
+        }).catch(() => { if (live) openPromptEditor({ forRequestId: view.openRequestId, channels: [], channelLoadFailed: true }) })
         return () => { live = false }
-      }, [view.open, view.mediaContext])
+      }, [view.open, view.openRequestId])
+      React.useLayoutEffect(() => {
+        if (!view.open) return
+        if (view.inlineTarget) {
+          const target = view.inlineTarget
+          const figure = view.inlineFigure
+          const observer = new MutationObserver(() => {
+            if (!figure?.isConnected) {
+              openPromptEditor({ forRequestId: view.openRequestId, open: false })
+              return
+            }
+            const anchor = figure.closest('[data-dsh-script-media]') || figure
+            if (anchor.nextElementSibling === target) return
+            // A card script can move the host's live image portal.
+            if (target.isConnected && anchor.parentNode.moveBefore) anchor.parentNode.moveBefore(target, anchor.nextSibling)
+            else anchor.after(target)
+          })
+          observer.observe(document.body, { childList: true, subtree: true })
+          return () => {
+            observer.disconnect()
+            target.remove()
+          }
+        }
+        const element = dialog.current
+        element?.showModal()
+        return () => { if (element?.open) element.close() }
+      }, [view.open, view.inlineTarget, view.inlineFigure, view.openRequestId])
+      React.useLayoutEffect(() => {
+        const trigger = view.trigger
+        if (!view.open || !view.inlineTarget || !trigger) return
+        const previous = trigger.getAttribute('aria-expanded')
+        trigger.setAttribute('aria-expanded', 'true')
+        return () => {
+          if (previous === null) trigger.removeAttribute('aria-expanded')
+          else trigger.setAttribute('aria-expanded', previous)
+        }
+      }, [view.open, view.inlineTarget, view.trigger])
+      React.useLayoutEffect(() => {
+        if (view.open && view.mode === 'edit' && view.inlineTarget && document.activeElement === view.trigger) {
+          editTab.current?.focus({ preventScroll: true })
+        }
+        if (!view.open || view.mode !== 'redraw' || view.loading || document.activeElement === editTab.current || document.activeElement === redrawTab.current) return
+        const element = promptField.current
+        element?.focus({ preventScroll: true })
+        if (view.inlineTarget) element?.scrollIntoView({ block: 'nearest' })
+      }, [view.open, view.mode, view.expanded, view.loading, view.inlineTarget, view.trigger, view.openRequestId])
       if (!view.open) return null
 
-      const close = () => openPromptEditor({ open: false, busy: '', note: '', instruction: '' })
-      const say = (text) => openPromptEditor({ forJobId: view.jobId, note: text })
+      const update = patch => openPromptEditor({ ...patch, forJobId: view.jobId, forRequestId: view.openRequestId })
+      const close = () => {
+        view.trigger?.focus({ preventScroll: true })
+        update({ open: false, busy: '', note: '', instruction: '' })
+      }
+      const say = text => update({ note: text })
+      const canEditImage = Boolean(view.imageUrl || view.inputReady || view.editOpened)
+      const compact = Boolean(view.inlineTarget && view.mode === 'redraw' && !view.expanded)
+      const switchMode = mode => update({ mode, expanded: true })
       const backend = view.channelId === 'comfyui' ? 'comfyui' : view.channelId ? (view.channels || []).find(channel => channel.id === view.channelId)?.provider : view.sourceBackend
-      const selectedReferenceChannel = (view.channels || []).find(channel => channel.id === (view.channelId || view.sourceChannelId))
-      const referenceAvailable = selectedReferenceChannel ? selectedReferenceChannel.referenceSupported === true : (backend === 'comfyui' ? view.referenceSupported === true : IMAGE_API_PROTOCOLS.includes(backend) && supportsImageReferences(backend))
+      const selectedReferenceChannel = backend === 'comfyui' ? null : (view.channels || []).find(channel => channel.id === (view.channelId || view.sourceChannelId))
+      const selectedWorkflow = view.channelId === 'comfyui' ? view.currentWorkflow : view.workflows?.find(item => item.id === view.sourceWorkflowId)
+      const referenceAvailable = backend === 'comfyui' ? (selectedWorkflow?.referenceCapacity ?? Number(view.referenceSupported === true)) > 0
+        : selectedReferenceChannel ? selectedReferenceChannel.referenceSupported === true : IMAGE_API_PROTOCOLS.includes(backend) && supportsImageReferences(backend)
       const referenceUnavailable = view.generationMode === 'reference' && !referenceAvailable
       const controlsDisabled = Boolean(view.loading || view.inputsLoading || view.busy || view.submitted || view.uncertain)
-      // Strip only known legacy metadata decorations from captions, never alter recorded prompts.
-      const referenceLabel = reference => String(reference.label || '').replace(/\s*\[(?:characterId|outfitId)=[^\]]*\]/g, '').trim() || '未记录名称（详见调试信息）'
-      const referenceOwner = reference => {
-        const label = referenceLabel(reference)
-        if (reference.kind === 'character') return '所属人物：' + label
-        if (!reference.characterId) return '所属：公共服装；' + (label.includes('本图穿着者：') ? label : '原记录未标明穿着者')
-        const slash = label.indexOf('／')
-        return slash > 0 ? '所属人物：' + label.slice(0, slash) : '所属人物：原记录未提供可读姓名（详见调试信息）'
-      }
 
       async function improve() {
-        openPromptEditor({ busy: 'improve', note: '后台正在改…' })
+        update({ busy: 'improve', note: '正在改写提示词…' })
         try {
           const r = await jsonFetch(BASE + '/improve-prompt', {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ jobId: view.jobId, prompt: view.prompt, instruction: view.instruction }),
           })
           if (!r?.ok || !r.prompt) { say('没改成：' + (r?.error || '模型没返回')); return }
-          openPromptEditor({ prompt: r.prompt, note: '已按你的要求改写，可以直接重画', busy: '' })
+          update({ prompt: r.prompt, note: '已改写提示词', busy: '' })
         } catch (error) {
           say('失败：' + (error?.message ?? error))
         } finally {
-          openPromptEditor({ busy: '' })
+          update({ busy: '' })
         }
       }
 
       async function redraw(sameSeed = false) {
-        if (controlsDisabled || view.inputsError) return
+        if (controlsDisabled || view.inputsError || !view.prompt.trim()) return
         if (referenceUnavailable) { say('当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。'); return }
         const lock = String(view.mediaContext && view.mediaContext.mediaId || '')
         if (view.mediaContext && (mediaPostLocks.has(lock) || mediaUncertainActions.has(lock) || !validMediaContext(view.mediaContext))) return
         if (view.mediaContext) mediaPostLocks.add(lock)
-        openPromptEditor({ busy: 'redraw', note: '正在重画…' })
+        update({ busy: 'redraw', note: '正在提交重画…' })
         try {
           if (view.mediaContext) {
             if (!validMediaContext(view.mediaContext)) { say('当前图片上下文不完整，无法提交单图重画'); return }
@@ -1021,13 +1083,13 @@ function versionsOf(jobId) {
             })
             if (!result?.ok || !result.jobId) { say('重画状态待确认：' + (result?.error || '请检查生图平台，暂不自动重试')); return }
             mediaUncertainActions.delete(lock)
-            openPromptEditor({ busy: '', submitted: true, note: '已提交重画，任务号 ' + String(result.jobId) + '；完成后会替换这张图。' })
+            update({ busy: '', submitted: true, note: '已提交重画，完成后会更新这张插图。' })
             return
           }
           const r = await jsonFetch(BASE + '/redraw', {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ jobId: view.jobId, prompt: view.prompt, negative: view.negative,
-              generationMode: view.generationMode === 'reference' ? 'reference' : 'text', refreshReferences: view.generationMode === 'reference' && view.refreshReferences === true, sameSeed: sameSeed === true }),
+              channelId: view.channelId || undefined, generationMode: view.generationMode === 'reference' ? 'reference' : 'text', refreshReferences: view.generationMode === 'reference' && view.refreshReferences === true, sameSeed: sameSeed === true }),
           })
           if (!r?.ok || !r.jobId) { say('重画失败：' + (r?.error || '没拿到新作业')); return }
           redrawnJobs.set(view.jobId, r.jobId)
@@ -1041,137 +1103,120 @@ function versionsOf(jobId) {
         } catch (error) {
           const uncertain = Boolean(view.mediaContext) && error?.submissionNotStarted !== true
           if (uncertain) mediaUncertainActions.add(lock)
-          openPromptEditor({ forJobId: view.jobId, uncertain })
+          update({ uncertain })
           say(uncertain ? '状态待确认（来源任务 ' + view.mediaContext.jobId + '）；请求可能已提交，请检查生图平台，暂不自动重试。原因：' + (error?.message ?? error) : '失败：' + (error?.message ?? error))
         } finally {
           if (view.mediaContext) mediaPostLocks.delete(lock)
-          openPromptEditor({ forJobId: view.jobId, busy: '' })
+          update({ busy: '' })
         }
       }
 
-      const area = {
-        width: '100%', minHeight: '110px', boxSizing: 'border-box',
-        background: '#12151b', color: '#dbe3ee', border: '1px solid rgba(120,140,170,.4)',
-        borderRadius: '10px', padding: '10px 12px', fontSize: '13px', lineHeight: '1.5',
-        fontFamily: 'inherit', resize: 'vertical',
-      }
-      const btn = (label, onClick, primary) => React.createElement('button', {
-        type: 'button', onClick, disabled: controlsDisabled || Boolean(primary && (referenceUnavailable || view.inputsError)) || Boolean(view.mediaContext && mediaUncertainActions.has(String(view.mediaContext.mediaId || ''))),
-        style: {
-          padding: '6px 16px', fontSize: '13px', borderRadius: '9px', cursor: view.busy ? 'default' : 'pointer',
-          border: '1px solid ' + (primary ? 'rgba(106,168,255,.6)' : 'rgba(120,140,170,.45)'),
-          background: primary ? 'rgba(106,168,255,.18)' : 'transparent',
-          color: '#dbe3ee',
-        },
+      const btn = (label, onClick, primary = false, type = 'button') => h('button', {
+        type, onClick, 'data-primary': primary || undefined,
+        disabled: controlsDisabled || Boolean(primary && (!view.prompt.trim() || referenceUnavailable || view.inputsError))
+          || Boolean(view.mediaContext && mediaUncertainActions.has(String(view.mediaContext.mediaId || ''))),
       }, label)
-
-      return React.createElement('div', {
-        style: { position: 'fixed', inset: '0', zIndex: 2147483001, background: 'rgba(0,0,0,.78)', overflowY: 'auto', padding: '48px 24px', backdropFilter: 'blur(3px)' },
-        onClick: close,
-      }, React.createElement('div', {
-        style: { maxWidth: '760px', margin: '0 auto', background: '#171a21', border: '1px solid rgba(120,140,170,.25)', borderRadius: '14px', padding: '20px 22px' },
-        onClick: (event) => event.stopPropagation(),
+      const tab = (mode, name, ref) => h('button', {
+        type: 'button', role: 'tab', ref, id: panelId + '-' + mode,
+        'aria-selected': view.mode === mode, 'aria-controls': panelId + '-' + mode + '-panel',
+        tabIndex: view.mode === mode ? 0 : -1, onClick: () => switchMode(mode),
+      }, name)
+      const tabs = canEditImage ? h('div', { className: 'dti-remake-tabs', role: 'tablist', 'aria-label': '图片处理方式',
+        onKeyDown(event) {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          const toEdit = event.key === 'End' || (event.key !== 'Home' && view.mode === 'redraw')
+          switchMode(toEdit ? 'edit' : 'redraw')
+          const nextTab = toEdit ? editTab : redrawTab
+          nextTab.current?.focus()
+        },
+      }, tab('redraw', '重画', redrawTab), tab('edit', '改图', editTab)) : h('strong', null, '改提示词')
+      const promptInput = h('textarea', {
+        ref: promptField, className: 'dti-remake-prompt', value: view.prompt, 'aria-label': '本次重画草稿', rows: 5,
+        spellCheck: false,
+        placeholder: view.loading ? '正在读取提示词…' : '提示词', readOnly: view.loading || Boolean(view.busy || view.submitted),
+        onChange: event => update({ prompt: event.target.value }),
+        onKeyDown(event) {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || (!event.ctrlKey && !event.metaKey)) return
+          event.preventDefault()
+          void redraw()
+        },
+      })
+      const redrawPanel = h('div', {
+        key: view.openRequestId, id: panelId + '-redraw-panel', hidden: view.mode !== 'redraw',
+        ...(!compact && canEditImage && { role: 'tabpanel', 'aria-labelledby': panelId + '-redraw' }),
       },
-        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' } },
-          React.createElement('div', { style: { color: '#e6ecf5', fontSize: '15px' } }, '🖼 这张图的提示词'),
-          React.createElement('button', { type: 'button', onClick: close, style: { padding: '5px 14px', fontSize: '13px', borderRadius: '8px', border: '1px solid rgba(160,180,210,.5)', background: 'transparent', color: '#dbe3ee', cursor: 'pointer' } }, '关闭'),
-        ),
-        React.createElement('img', { src: BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', style: { display: 'block', maxWidth: '260px', borderRadius: '10px', margin: '0 auto 16px', background: '#1a1d24' } }),
-        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '6px' } }, '本次重画草稿（可编辑；不会改动下方原任务记录）'),
-        React.createElement('textarea', {
-          value: view.prompt,
-          style: area,
-          onChange: (e) => openPromptEditor({ prompt: e.target.value }),
-        }),
-        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', margin: '12px 0 6px' } }, '反向提示词'),
-        React.createElement('textarea', {
-          value: view.negative,
-          style: Object.assign({}, area, { minHeight: '54px' }),
-          onChange: (e) => openPromptEditor({ negative: e.target.value }),
-        }),
-        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', margin: '12px 0 6px' } }, '让后台帮你改（说要求，例如「她自己头发」/「改成白天」/「多加细节」）'),
-        React.createElement('input', {
-          value: view.instruction,
-          placeholder: '想怎么改？',
-          style: Object.assign({}, area, { minHeight: '0', height: '36px' }),
-          onChange: (e) => openPromptEditor({ instruction: e.target.value }),
-        }),
-        view.mediaContext ? React.createElement('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', color: '#9aa3b2', marginTop: '12px' } },
-          '本次渠道', React.createElement('select', {
-            'aria-label': '本次生图渠道', value: view.channelId || '', disabled: Boolean(view.busy),
-            onChange: event => openPromptEditor({ channelId: event.target.value }),
-            style: { background: '#12151b', color: '#dbe3ee', border: '1px solid rgba(120,140,170,.4)', borderRadius: '7px', padding: '5px' },
+        compact ? h('form', { className: 'dti-remake-quick dti-remake-field', onSubmit: event => { event.preventDefault(); void redraw() } },
+          promptInput,
+          h('button', { type: 'button', className: 'dti-remake-dismiss', 'aria-label': '收起图片编辑', onClick: close }, '收起'),
+          btn(view.busy === 'redraw' ? '提交中…' : '重画', undefined, true, 'submit'),
+          h('button', { type: 'button', className: 'dti-remake-more', 'aria-label': '更多选项', title: '更多选项',
+            onClick: () => update({ expanded: true }) }, '⋯')) : h(React.Fragment, null,
+        h('label', { className: 'dti-remake-field' }, '提示词', promptInput),
+        h('div', { className: 'dti-remake-footer' },
+          h('div', { className: 'dti-remake-options' },
+            h('details', null, h('summary', null, '让 AI 改写'),
+              h('div', { className: 'dti-remake-sub' },
+                h('label', { className: 'dti-remake-field' }, '改写要求', h('input', { value: view.instruction, placeholder: '例如：把镜头拉近',
+                  onChange: event => update({ instruction: event.target.value }), disabled: controlsDisabled })),
+                btn('让后台改', improve))),
+            h('details', null, h('summary', null, '重画设置'),
+              h('div', { className: 'dti-remake-sub' },
+                h('label', { className: 'dti-remake-field' }, '反向提示词', h('textarea', {
+                  value: view.negative, 'aria-label': '本次重画反向提示词', rows: 2, disabled: controlsDisabled,
+                  onChange: event => update({ negative: event.target.value }),
+                })),
+                h('label', { className: 'dti-remake-field' }, '渠道', h('select', {
+                  'aria-label': '本次生图渠道', value: view.channelId || '', disabled: controlsDisabled,
+                  onChange: event => update({ channelId: event.target.value }),
+                }, h('option', { value: '' }, '沿用原渠道'),
+                  (view.channels || []).map(channel => h('option', { key: channel.id, value: channel.id }, channel.name)),
+                  view.comfyAvailable ? h('option', { value: 'comfyui' }, '当前 ComfyUI 工作流') : null)),
+                h('label', { className: 'dti-remake-field' }, '生图模式', h('select', {
+                  'aria-label': '本次生图模式', value: view.generationMode || 'text', disabled: controlsDisabled || Boolean(view.inputsError),
+                  onChange: event => update({ generationMode: event.target.value, refreshReferences: false }),
+                }, h('option', { value: 'text' }, '文生图'),
+                  h('option', { value: 'reference', disabled: !referenceAvailable }, '参考图生图'))),
+                view.generationMode === 'reference' ? h('label', { className: 'dti-remake-check' },
+                  h('input', { type: 'checkbox', 'aria-label': '使用最新人物库参考图快照',
+                    checked: view.refreshReferences === true, disabled: controlsDisabled || Boolean(view.inputsError),
+                    onChange: event => update({ refreshReferences: event.target.checked }) }), '使用最新人物库参考图') : null,
+                view.canCompareOriginal && !view.loading && !view.channelId && view.generationMode === 'text' ? btn('按原参数对照', () => redraw(true)) : null))),
+          btn(view.busy === 'redraw' ? '提交中…' : '用这段重画', () => redraw(false), true))),
+        referenceUnavailable ? h('p', { className: 'dti-remake-error', role: 'alert' }, '当前渠道不支持参考图输入。请在重画设置里换渠道或选择文生图。') : null,
+        view.note ? h('p', { className: 'dti-remake-status', role: 'status' }, view.note) : null,
+        view.inputsError ? h('p', { role: 'alert', className: 'dti-remake-error' }, view.inputsError, ' ',
+          h('button', { type: 'button', disabled: view.inputsLoading, onClick: () => update({ inputsReload: view.inputsReload + 1 }) }, '重试')) : null)
+      const source = { url: view.imageUrl || BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', name: view.title || '当前插图' }
+      const body = h(React.Fragment, null,
+        h('style', null, REMAKE_CSS),
+        compact ? null : h('header', { className: 'dti-remake-header' }, tabs,
+          h('button', { type: 'button', className: 'dti-remake-close', 'aria-label': view.inlineTarget ? '收起图片编辑' : '关闭图片编辑',
+            onClick: close }, '×')),
+        redrawPanel,
+        canEditImage ? h('div', { id: panelId + '-edit-panel', role: 'tabpanel', 'aria-labelledby': panelId + '-edit', hidden: view.mode !== 'edit' },
+          view.editOpened && view.editorConfig ? h(ImageEditWorkbench, { key: view.openRequestId,
+            workflows: view.workflows, config: view.editorConfig, source, compact: true }) :
+            view.editOpened ? h('p', { role: 'status', className: 'dti-remake-status' }, view.channelLoadFailed ? '读取改图渠道失败，请收起后重试。' : '正在读取改图渠道…') : null) : null)
+      if (view.inlineTarget) {
+        return require('react-dom').createPortal(h('section', { className: 'dti-remake', 'aria-label': '图片编辑', 'data-compact': compact || undefined,
+          onKeyDown: event => {
+            if (event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); close() }
           },
-            React.createElement('option', { value: '' }, '沿用原渠道'),
-            ...(view.channels || []).map(channel => React.createElement('option', { key: channel.id, value: channel.id }, channel.name)),
-            view.comfyAvailable ? React.createElement('option', { value: 'comfyui' }, '当前 ComfyUI 设置') : null)) : null,
-        React.createElement('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', color: '#9aa3b2', marginTop: '12px' } },
-          '本次生图模式', React.createElement('select', { 'aria-label': '本次生图模式', value: view.generationMode || 'text', disabled: controlsDisabled || Boolean(view.inputsError),
-            onChange: event => openPromptEditor({ generationMode: event.target.value, refreshReferences: false }), style: { background: '#12151b', color: '#dbe3ee', padding: '5px', borderRadius: '7px' } },
-          React.createElement('option', { value: 'text' }, '文生图'),
-          React.createElement('option', { value: 'reference', disabled: !referenceAvailable }, '参考图生图'))),
-        referenceUnavailable ? React.createElement('div', { role: 'alert', style: { color: '#f0bf76', fontSize: '12px', marginTop: '6px' } }, '当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。') : null,
-        React.createElement('label', { style: { display: 'flex', gap: '8px', color: '#9aa3b2', fontSize: '12px', marginTop: '10px' } },
-          React.createElement('input', { type: 'checkbox', 'aria-label': '使用最新人物库参考图快照', checked: view.refreshReferences === true,
-            disabled: controlsDisabled || Boolean(view.inputsError) || view.generationMode !== 'reference', onChange: event => openPromptEditor({ refreshReferences: event.target.checked }) }),
-          '明确改用最新人物库的参考图与一致性文本（不勾选则保留原任务快照）'),
-        React.createElement('div', { style: { color: '#9aa3b2', fontSize: '11px', marginTop: '5px' } }, '切换模式不更换模型 ID。参考图在人物库中管理，本张不能临时换图；参考图仅本机保存，不随导出迁移。'),
-        React.createElement('details', { open: Boolean(view.showInputs), onToggle: event => { const open = event.currentTarget.open; if (open !== Boolean(view.showInputs)) openPromptEditor({ showInputs: open }) }, style: { marginTop: '14px', color: '#dbe3ee', borderTop: '1px solid #3a4150', paddingTop: '10px' } },
-          React.createElement('summary', { style: { cursor: 'pointer', fontSize: '13px' } }, '实际提交输入（原任务，只读）'),
-          view.inputsLoading ? React.createElement('div', { role: 'status' }, '正在读取实际输入…') : null,
-          view.inputsError ? React.createElement('div', { role: 'alert', style: { fontSize: '12px', color: '#f0bf76' } }, view.inputsError,
-            React.createElement('button', { type: 'button', disabled: Boolean(view.inputsLoading || view.busy), onClick: () => openPromptEditor({ inputsReload: (view.inputsReload || 0) + 1 }) }, '重新读取输入')) : null,
-          React.createElement('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '8px' } }, '下列为原任务记录，不会随上方编辑或模式切换而改写。'),
-          view.sourceGenerationMode ? React.createElement('div', { 'aria-label': '原任务生图模式', style: { fontSize: '12px', marginTop: '8px' } },
-            '实际生图模式：' + (view.sourceGenerationMode === 'reference' ? '参考图生图' : '文生图')
-              + (view.sourceRequestedGenerationMode === 'auto' ? (view.sourceGenerationMode === 'reference' ? '（自动：本张有参考图）' : view.sourceGenerationModeReason === 'unsupported-input' ? '（自动：当前渠道或工作流不支持参考图）' : '（自动：本张没有可用参考图）') : '')) : null,
-          React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.rawPromptSource && view.rawPromptSource !== 'rawTag' ? '原始输入回退记录（原文缺失）' : '规划原文／原始输入（原任务）'),
-          React.createElement('pre', { 'aria-label': '规划原文', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto', fontSize: '12px' } }, view.loading ? '正在读取原文…' : view.originalPrompt || view.rawPrompt || '未记录原始输入'),
-          React.createElement('div', { style: { fontSize: '11px', color: '#9aa3b2' } }, '这里展示原任务保存的场景与角色块，不是完整规划会话；手动任务可能是用户输入，旧任务可能由后端回退为已处理文本。'),
-          view.promptAssembly?.version === 2 ? React.createElement('div', { 'aria-label': '提示词组装来源' },
-            React.createElement('details', null, React.createElement('summary', null, '人物／服装／场景库自动补充'),
-              React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto' } }, Array.isArray(view.promptAssembly.definitionAdditions) && view.promptAssembly.definitionAdditions.length ? view.promptAssembly.definitionAdditions.join('\n\n') : '本张没有自动补充')),
-            React.createElement('details', null, React.createElement('summary', null, '插件生成的参考图绑定文本'),
-              React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '220px', overflowY: 'auto' } }, String(view.promptAssembly.referenceText || '本张没有参考图绑定文本'))))
-            : React.createElement('div', { style: { fontSize: '11px', color: '#9aa3b2' } }, '原任务未记录分层组装来源；不从最终文本反推资料补充或参考图绑定。'),
-          React.createElement('div', { style: { fontSize: '12px', marginTop: '8px' } }, view.submittedPrompt && view.submittedPromptSource !== 'positive' ? '最终提交文本（原任务记录）' : '记录的最终正向提示词（旧任务可能没有完整提交文本）'),
-          React.createElement('pre', { 'aria-label': '实际提交提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '260px', overflowY: 'auto', fontSize: '12px' } }, view.submittedPrompt || view.actualPositive || view.finalPrompt || '暂无记录'),
-          view.actualNegative ? React.createElement('pre', { 'aria-label': '实际负向提示词', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px' } }, '负向：' + view.actualNegative) : null,
-          React.createElement('div', { style: { fontSize: '11px', color: '#9aa3b2', margin: '8px 0' } }, '参考图按原任务上传顺序展示，不按图库顺序；用途与归属取自原任务快照。旧任务的最终文本可能只有正向记录；此处不推测或重建。'),
-          (view.references || []).length ? React.createElement('div', { 'aria-label': '原任务参考图', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' } },
-            view.references.map((reference, position) => React.createElement('figure', { key: String(position), style: { margin: 0, padding: '8px', border: '1px solid #3a4150', borderRadius: '7px' } },
-              /^[a-f0-9]{64}$/i.test(String(reference.image?.id || '')) ? React.createElement('img', { src: BASE + '/reference-image?id=' + encodeURIComponent(reference.image.id), alt: '参考图 ' + (reference.index ?? position + 1) + ' ' + referenceLabel(reference), style: { maxWidth: '100%', height: '120px', objectFit: 'contain' } }) : null,
-              React.createElement('figcaption', { style: { fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } },
-                '上传顺序 ' + (position + 1) + ' · 参考图 ' + (reference.index ?? position + 1) + ' · ' + referenceLabel(reference),
-                '\n用途：' + (reference.kind === 'character' ? '身份参考（面部、发型、固有体型比例；不继承服装和姿势）' : reference.kind === 'outfit' ? '服装参考（服饰设计；不继承模特身份）' : reference.kind === 'character-outfit' ? '角色×服装设定图（同时约束身份与这套服饰；不继承姿势和背景）' : '未记录'),
-                '\n' + referenceOwner(reference),
-                reference.consistencyText ? '\n一致性补充：' + String(reference.consistencyText) : ''),
-              React.createElement('details', { 'aria-label': '参考图调试信息' },
-                React.createElement('summary', { style: { fontSize: '11px', cursor: 'pointer' } }, '调试信息（内部 ID）'),
-                React.createElement('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '11px' } }, JSON.stringify({ characterId: reference.characterId, outfitId: reference.outfitId, imageId: reference.image?.id, originalLabel: reference.label }, null, 2))))))
-            : React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2' } }, '原任务未记录参考图。'),
-          view.providerError ? React.createElement('div', { role: 'alert', 'aria-label': '平台错误', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px', color: '#f0bf76', marginTop: '8px' } }, '平台／任务错误：' + view.providerError) : null),
-        view.inputsError && !view.showInputs ? React.createElement('div', { role: 'alert', style: { color: '#f0bf76', fontSize: '12px', marginTop: '8px' } }, view.inputsError + '，请展开实际提交输入重试。') : null,
-        React.createElement('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', marginTop: '16px', flexWrap: 'wrap' } },
-          btn('🤖 让后台改', improve),
-          btn('👁 看展开结果', () => openPromptEditor({ showInputs: true })),
-          btn(view.busy === 'redraw' ? '🎨 提交中…' : '🎨 用这段重画', () => redraw(false), true),
-          view.canCompareOriginal && !view.loading && !view.channelId && view.generationMode === 'text' ? btn('按原参数对照', () => redraw(true)) : null,
-          view.note ? React.createElement('span', { style: { fontSize: '12px', color: '#9aa3b2' } }, view.note) : null,
-        ),
-        React.createElement('div', { style: { fontSize: '11px', color: '#6b7480', marginTop: '14px' } }, '提示：改完提示词点「用这段重画」，会在同一条消息里换成新图。'),
-      ))
+        }, body), view.inlineTarget)
+      }
+      return h('dialog', { ref: dialog, className: 'dti-remake', 'aria-label': '图片编辑',
+        onCancel: event => { event.preventDefault(); close() } }, body)
     }
 
     /**
      * 在 DSH 内部的全屏浮层里看某张图（不开浏览器标签）。
      */
-    async function viewImage(jobId, title) {
+    async function viewImage(jobId) {
       try {
         if (!jobId) return
         if (typeof openImageOverlay !== 'function') return
         const id = String(jobId)
-        const label = String(title || '插图')
         // 这张图自己的重画版本链（独立于整场翻页）
         const chain = versionsOf(id)
 
@@ -1196,74 +1241,241 @@ function versionsOf(jobId) {
           versions: chain,
           versionAt: versionAt,
           working: false,
-          note: label
-            + (list.length > 1 ? '　第 ' + (at + 1) + ' / ' + list.length + ' 张' : '')
-            + (chain.length > 1 ? '　（这张有 ' + chain.length + ' 个重画版本）' : ''),
+          note: '历史图片',
         })
       } catch { /* 看图失败不影响正文 */ }
     }
 
+    function animateMediaFrom(element, box, reverse = false) {
+      if (!element?.animate || !box?.width || !box.height || matchMedia('(prefers-reduced-motion: reduce)').matches) return null
+      const target = element.getBoundingClientRect()
+      if (!target.width || !target.height) return null
+      const thumb = { transformOrigin: 'top left', transform: 'translate(' + (box.x - target.x) + 'px,' + (box.y - target.y) + 'px) scale(' +
+        (box.width / target.width) + ',' + (box.height / target.height) + ')', opacity: .72 }
+      const full = { transformOrigin: 'top left', transform: 'none', opacity: 1 }
+      return element.animate(reverse ? [full, thumb] : [thumb, full], {
+        duration: reverse ? 220 : 320, easing: 'cubic-bezier(.22,.78,.22,1)', fill: reverse ? 'forwards' : 'none',
+      })
+    }
+
+    const IMAGE_VIEWER_CSS = `
+.dti-image-viewer { position: fixed; transition: opacity .2s ease, overlay .2s ease, display .2s ease; transition-behavior: allow-discrete; opacity: 0; inset: 0 !important; box-sizing: border-box; width: 100dvw; height: 100dvh; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0; border: 0; border-radius: 0; transform: none !important; translate: none !important; overflow: hidden; background: #171a19; color: #f1f2f4; color-scheme: dark; overscroll-behavior: contain; }
+html:has(.dti-image-viewer[open]) { overflow: hidden; }
+.dti-image-viewer[open] { opacity: 1; }
+.dti-image-viewer[data-returning] .dti-viewer-picture { z-index: 2; }
+@starting-style { .dti-image-viewer[open] { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dti-image-viewer { transition-duration: .1s; } }
+.dti-viewer-layout { box-sizing: border-box; width: 100%; height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px; padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.dti-viewer-header, .dti-viewer-toolbar, .dti-viewer-group { display: flex; align-items: center; }
+.dti-viewer-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding-inline-start: 8px; }
+.dti-viewer-heading { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.dti-viewer-heading h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.dti-viewer-heading output, .dti-viewer-toolbar output { color: #b9bdc5; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dti-viewer-content { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; min-height: 0; min-width: 0; }
+.dti-viewer-stage { position: relative; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; min-width: 0; min-height: 0; overscroll-behavior: contain; }
+.dti-viewer-picture { grid-area: 1 / 1; display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 5px; user-select: none; touch-action: none; }
+.dti-viewer-picture[data-zoomed] { cursor: grab; }
+.dti-viewer-picture[data-dragging] { cursor: grabbing; }
+.dti-viewer-button { display: inline-grid; place-items: center; box-sizing: border-box; flex: none; min-width: 40px; height: 40px; border: .5px solid #43464d; border-radius: 9px; padding: 0 8px; background: #24262b; color: inherit; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dti-viewer-button:not(:disabled):hover { background: #34373d; border-color: #777b84; }
+.dti-viewer-button:focus-visible { outline: 2px solid #f1f2f4; outline-offset: 2px; }
+.dti-viewer-button:disabled { opacity: .48; cursor: default; }
+.dti-viewer-button svg { display: block; width: 19px; height: 19px; }
+.dti-viewer-button.dti-viewer-close { display: inline-flex; justify-content: center; gap: 10px; padding-inline: 14px; min-height: 44px; border-radius: 24px; background: #303833; color: #f3f5f3; }
+.dti-viewer-button.dti-viewer-neighbor { --dti-neighbor-width: 44px; --dti-neighbor-gap: 8px; position: absolute; isolation: isolate; z-index: 2; top: 50%; translate: 0 -50%; width: var(--dti-neighbor-width); min-width: var(--dti-neighbor-width); height: clamp(48px, 15%, 110px); overflow: hidden; padding: 0; border: 0; border-radius: 8px; background: transparent; }
+.dti-viewer-neighbor[data-direction=previous] { right: calc(50% + var(--dti-picture-half) + var(--dti-neighbor-gap)); }
+.dti-viewer-neighbor[data-direction=next] { left: calc(50% + var(--dti-picture-half) + var(--dti-neighbor-gap)); }
+.dti-viewer-neighbor img { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .32; }
+.dti-viewer-neighbor[data-direction=previous] img { object-position: right center; }
+.dti-viewer-neighbor[data-direction=next] img { object-position: left center; }
+.dti-viewer-neighbor:is(:hover, :focus-visible) img { opacity: .58; }
+.dti-viewer-neighbor span { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgb(19 26 22 / .88); }
+.dti-viewer-neighbor svg { width: 16px; height: 16px; }
+.dti-viewer-layout:is(:not([data-neighbors=side]), [data-zoomed]) .dti-viewer-neighbor { display: none; }
+.dti-viewer-layout:not([data-neighbors=bottom], [data-zoomed]) .dti-viewer-pagination { display: none; }
+@media (prefers-reduced-motion: no-preference) { .dti-viewer-neighbor img { transition: opacity .18s ease; } }
+.dti-viewer-toolbar { justify-content: center; gap: 6px 11px; flex-wrap: wrap; }
+.dti-viewer-group { gap: 4px; }
+.dti-viewer-group + .dti-viewer-group { border-inline-start: .5px solid #43464d; padding-inline-start: 11px; }
+.dti-viewer-group output { padding-inline: 4px; }
+.dti-viewer-notice { position: absolute; inset: 8px 8px auto; justify-self: center; max-width: min(85%, 28rem); margin: 0; padding: 5px 9px; border: .5px solid #7b6a44; border-radius: 7px; background: #312b20; color: #f1e5ce; font-size: 12px; overflow-wrap: anywhere; }
+.dti-viewer-message { grid-area: 1 / 1; margin: 0; color: #b9bdc5; font-size: 13px; }
+@media (pointer: coarse) {
+  .dti-viewer-button { min-width: 44px; height: 44px; }
+}
+`
+
     function ImageOverlay() {
-      const [view, setView] = React.useState({ open: false, jobIds: [], note: '', working: false, index: 0 })
-      // 缩放与平移：滚轮缩放、按住拖动（触摸同样支持）
-      const [zoom, setZoom] = React.useState(1)
-      const [pos, setPos] = React.useState({ x: 0, y: 0 })
+      const [view, setView] = React.useState({ open: false, jobIds: [], note: '', working: false, index: 0, source: null, launchBox: null, key: null })
+      const [transform, setTransform] = React.useState({ zoom: 1, x: 0, y: 0 })
       const [dragging, setDragging] = React.useState(false)
       const [imageWarning, setImageWarning] = React.useState('')
-      const dragRef = React.useRef(null)
+      const [imageLoad, setImageLoad] = React.useState(null)
       const dialogRef = React.useRef(null)
-      const onWheel = React.useCallback(event => {
-        setZoom(z => Math.max(0.2, Math.min(8, z * (event.deltaY > 0 ? 0.9 : 1.1))))
-      }, [])
-      const onDragStart = React.useCallback(event => {
-        event.preventDefault()
-        dragRef.current = { x: event.clientX - pos.x, y: event.clientY - pos.y }
-        setDragging(true)
-      }, [pos.x, pos.y])
-      const onDragMove = React.useCallback(event => {
-        if (!dragRef.current) return
-        setPos({ x: event.clientX - dragRef.current.x, y: event.clientY - dragRef.current.y })
-      }, [])
-      const onDragEnd = React.useCallback(() => { dragRef.current = null; setDragging(false) }, [])
-      const onTouchStart = React.useCallback(event => {
-        const touch = event.touches && event.touches[0]
-        if (!touch) return
-        dragRef.current = { x: touch.clientX - pos.x, y: touch.clientY - pos.y }
-        setDragging(true)
-      }, [pos.x, pos.y])
-      const onTouchMove = React.useCallback(event => {
-        const touch = event.touches && event.touches[0]
-        if (!dragRef.current || !touch) return
-        event.preventDefault()
-        setPos({ x: touch.clientX - dragRef.current.x, y: touch.clientY - dragRef.current.y })
-      }, [])
-      openImageOverlay = (next) => setView(current => Object.assign({}, current, next && next.open ? Object.assign({ index: 0, versionAt: 0, versions: [], images: null, jobIds: [] }, next) : next))
-      const close = () => openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0 })
+      const stageRef = React.useRef(null)
+      const imageRef = React.useRef(null)
+      const pointers = React.useRef(new Map())
+      const swipe = React.useRef(null)
+      const entrance = React.useRef(null)
+      const closing = React.useRef(false)
+      const { zoom, x, y } = transform
+
+      openImageOverlay = next => setView(current => ({
+        ...current,
+        ...(next?.open ? { index: 0, versionAt: 0, versions: [], images: null, jobIds: [], source: null, key: null, launchBox: null, gallery: false, ...next } : next),
+      }))
       const total = (view.images ?? view.jobIds).length
       const at = total ? Math.max(0, Math.min(total - 1, Number(view.index) || 0)) : 0
-      // 当前这张图自己的重画版本链（与整场翻页互不影响）
       const versions = Array.isArray(view.versions) ? view.versions : []
       const vTotal = versions.length
       const vAt = vTotal ? Math.max(0, Math.min(vTotal - 1, Number(view.versionAt) || 0)) : 0
-      // 真正显示的那张：有版本链就用版本链的当前版，否则用主列表的当前张
       const shownImage = view.images?.[at]
+      const shownId = vTotal ? versions[vAt] : (shownImage?.jobId || view.jobIds[at])
+      const jobImage = id => id ? BASE + '/jobs?id=' + encodeURIComponent(id) + '&image=1' : ''
+      const sourceUrl = (!vTotal && shownImage?.url) || jobImage(shownId)
+      const fallbackUrl = !vTotal && shownImage?.fallbackUrl
+      const load = imageLoad?.sourceUrl === sourceUrl ? imageLoad : null
+      const src = load?.fallback ? fallbackUrl : sourceUrl || fallbackUrl
+      const loadFailed = load?.status === 'failed'
+      const imageReady = load?.status === 'ready'
+      const title = shownImage?.alt || view.note || '插图'
+      const heading = view.gallery ? '历史图片' : view.note || '图片预览'
+
+      function animateEntrance(element) {
+        if (view.key !== shownImage?.key || !view.launchBox || entrance.current?.element === element || !element.complete || !element.naturalWidth) return
+        entrance.current = { element, motion: animateMediaFrom(element, view.launchBox) }
+      }
+
+      function close(animate = true) {
+        const dialog = dialogRef.current
+        if (!dialog?.open || closing.current) return
+        const source = view.source
+        const box = source?.isConnected ? source.getBoundingClientRect() : null
+        const visible = box && box.bottom > 0 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth
+        const entering = entrance.current?.element === imageRef.current && entrance.current.motion?.playState === 'running'
+        const motion = animate && !entering && zoom === 1 && visible && view.key === shownImage?.key
+          ? animateMediaFrom(imageRef.current, box, true) : null
+        if (!motion) { dialog.close(); return }
+        closing.current = true
+        dialog.dataset.returning = ''
+        void motion.finished.catch(() => {}).then(() => {
+          closing.current = false
+          if (dialog.open) dialog.close()
+          motion.cancel()
+        })
+      }
+
+      const closeFromKeyboard = React.useRef(null)
+      closeFromKeyboard.current = event => {
+        if (event.key !== 'Escape' || !dialogRef.current?.open ||
+          [...document.querySelectorAll('dialog:modal')].at(-1) !== dialogRef.current) return
+        event.preventDefault()
+        event.stopPropagation()
+        close(false)
+      }
+      React.useEffect(() => {
+        if (!view.open) return
+        const escape = event => closeFromKeyboard.current(event)
+        window.addEventListener('keydown', escape, true)
+        return () => window.removeEventListener('keydown', escape, true)
+      }, [view.open])
+
       function illustrationAction(id) {
         const element = shownImage?.element
         if (!element?.isConnected || element.querySelector('img')?.getAttribute('src') !== shownImage.url) return null
-        return element.querySelector(`button[data-dsh-illustration-action="${id}"]:not(:disabled)`)
+        if (id === 'prompt') return element.querySelector('.dsh-tavern-image-actions button[title^="自己改这张图"]:not(:disabled)')
+        return element.querySelector('button[data-dsh-illustration-action="' + id + '"]:not(:disabled)')
       }
+
       function runIllustrationAction(id) {
-        if (!illustrationAction(id)) return
-        close()
+        const button = illustrationAction(id)
+        if (!button) return
+        close(false)
         requestAnimationFrame(() => {
-          const button = illustrationAction(id)
-          if (!button) return
+          if (!button.isConnected) return
           if (id === 'redraw') button.scrollIntoView({ block: 'nearest' })
           button.click()
         })
       }
-      const shownId = vTotal ? versions[vAt] : (shownImage?.jobId || view.jobIds[at])
-      const src = shownImage?.url || (shownId ? BASE + '/jobs?id=' + encodeURIComponent(shownId) + '&image=1' : '')
+
+      function go(delta) {
+        if (total > 1) openImageOverlay({ index: (at + delta + total) % total, versions: [], versionAt: 0 })
+      }
+
+      function goVersion(delta) {
+        if (vTotal > 1) openImageOverlay({ versionAt: (vAt + delta + vTotal) % vTotal })
+      }
+
+      function withinStage(nextZoom, offsetX, offsetY) {
+        const stage = stageRef.current
+        const img = imageRef.current
+        if (!stage || !img || nextZoom <= 1) return { zoom: nextZoom, x: 0, y: 0 }
+        const limitX = Math.max(0, (img.offsetWidth * nextZoom - stage.clientWidth) / 2)
+        const limitY = Math.max(0, (img.offsetHeight * nextZoom - stage.clientHeight) / 2)
+        return { zoom: nextZoom, x: Math.max(-limitX, Math.min(limitX, offsetX)), y: Math.max(-limitY, Math.min(limitY, offsetY)) }
+      }
+
+      function changeZoom(factor, point, movement = { x: 0, y: 0 }) {
+        const bounds = stageRef.current?.getBoundingClientRect()
+        const anchorX = point && bounds ? point.x - (bounds.left + bounds.width / 2) : 0
+        const anchorY = point && bounds ? point.y - (bounds.top + bounds.height / 2) : 0
+        setTransform(current => {
+          const nextZoom = Math.max(1, Math.min(8, current.zoom * factor))
+          const scale = nextZoom / current.zoom
+          return withinStage(nextZoom, anchorX + (current.x - anchorX) * scale + movement.x,
+            anchorY + (current.y - anchorY) * scale + movement.y)
+        })
+      }
+
+      const reset = () => setTransform({ zoom: 1, x: 0, y: 0 })
+      const wheel = React.useRef(null)
+      wheel.current = event => {
+        if (!imageReady || !event.deltaY || event.ctrlKey || event.metaKey) return
+        if (event.cancelable) event.preventDefault()
+        changeZoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, { x: event.clientX, y: event.clientY })
+      }
+
+      function down(event) {
+        if (event.button !== 0) return
+        const point = { x: event.clientX, y: event.clientY }
+        pointers.current.set(event.pointerId, point)
+        swipe.current = event.pointerType === 'touch' && pointers.current.size === 1 && zoom === 1 ? point : null
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setDragging(zoom > 1 || pointers.current.size === 2)
+      }
+
+      function move(event) {
+        const previous = pointers.current.get(event.pointerId)
+        if (!previous) return
+        const next = { x: event.clientX, y: event.clientY }
+        pointers.current.set(event.pointerId, next)
+        if (pointers.current.size === 2) {
+          const other = Array.from(pointers.current.entries()).find(([id]) => id !== event.pointerId)[1]
+          const before = Math.hypot(previous.x - other.x, previous.y - other.y)
+          const after = Math.hypot(next.x - other.x, next.y - other.y)
+          if (before > 0 && after > 0) changeZoom(after / before, {
+            x: (previous.x + other.x) / 2, y: (previous.y + other.y) / 2,
+          }, { x: (next.x - previous.x) / 2, y: (next.y - previous.y) / 2 })
+        } else if (pointers.current.size === 1) {
+          changeZoom(1, null, { x: next.x - previous.x, y: next.y - previous.y })
+        }
+      }
+
+      function end(event) {
+        if (!pointers.current.delete(event.pointerId)) return
+        const start = swipe.current
+        swipe.current = null
+        if (start && event.type === 'pointerup') {
+          const dx = event.clientX - start.x
+          const dy = event.clientY - start.y
+          if (Math.abs(dx) > Math.max(45, Math.abs(dy) * 1.5)) {
+            if (vTotal > 1) goVersion(dx < 0 ? 1 : -1)
+            else go(dx < 0 ? 1 : -1)
+          }
+        }
+        if (!pointers.current.size) setDragging(false)
+      }
+
       React.useEffect(() => {
         let alive = true
         setImageWarning('')
@@ -1272,106 +1484,144 @@ function versionsOf(jobId) {
         }).catch(() => {})
         return () => { alive = false }
       }, [view.open, shownId])
-      const go = (delta) => {
-        if (total < 2) return
-        // 翻整场的时候把版本链清掉，免得两张图的版本串在一起
-        openImageOverlay({ index: (at + delta + total) % total, versions: [], versionAt: 0 })
-      }
-      const goVersion = (delta) => {
-        if (vTotal < 2) return
-        openImageOverlay({ versionAt: (vAt + delta + vTotal) % vTotal })
-      }
+
       React.useLayoutEffect(() => {
         const dialog = dialogRef.current
-        if (!dialog) return
-        dialog.showModal()
-        return () => dialog.close()
+        const stage = stageRef.current
+        if (!dialog || !stage) return
+        if (!dialog.open) dialog.showModal()
+        const scroll = event => wheel.current(event)
+        const resize = new ResizeObserver(() => setTransform(current =>
+          current.zoom === 1 ? current : withinStage(current.zoom, current.x, current.y)))
+        stage.addEventListener('wheel', scroll, { passive: false })
+        resize.observe(stage)
+        return () => {
+          stage.removeEventListener('wheel', scroll)
+          resize.disconnect()
+          if (dialog.open) dialog.close()
+        }
       }, [view.open])
-      const onKey = event => {
-        if (event.key === 'ArrowLeft') { event.preventDefault(); go(-1) }
-        else if (event.key === 'ArrowRight') { event.preventDefault(); go(1) }
-      }
-      React.useEffect(() => { setZoom(1); setPos({ x: 0, y: 0 }); onDragEnd() }, [view.open, src, onDragEnd])
+
+      React.useLayoutEffect(() => {
+        if (view.open && imageRef.current) animateEntrance(imageRef.current)
+      }, [view.open, src])
+
+      React.useLayoutEffect(() => {
+        const stage = stageRef.current
+        const photo = imageRef.current
+        if (!view.open || total < 2 || !stage) return
+        const content = stage.parentElement
+        const layout = content.parentElement
+        const alignNeighbors = () => {
+          // 图片还没有尺寸时沿用上一张的摆法（首张载入前两处都不显示），切换按钮不在底栏和两侧之间来回跳。
+          if (photo && !photo.offsetWidth) return
+          const width = photo?.offsetWidth || stage.clientWidth
+          content.style.setProperty('--dti-picture-half', width / 2 + 'px')
+          layout.setAttribute('data-neighbors', stage.clientWidth - width < 104 ? 'bottom' : 'side')
+        }
+        alignNeighbors()
+        const observer = new ResizeObserver(alignNeighbors)
+        observer.observe(stage)
+        if (photo) observer.observe(photo)
+        return () => observer.disconnect()
+      }, [view.open, total, src, loadFailed])
+
+      React.useLayoutEffect(() => {
+        reset()
+        pointers.current.clear()
+        swipe.current = null
+        setDragging(false)
+      }, [view.open, src])
+
       if (!view.open) return null
-      const controls = {
-        ...buttonStyle, padding: '6px 9px', minWidth: 32, minHeight: 34, color: '#e6ecf5',
-        borderColor: 'rgba(160,180,210,.45)', background: 'rgba(255,255,255,.08)',
+
+      const button = (label, icon, click, props = {}) => h('button', {
+        type: 'button', className: 'dti-viewer-button', title: label, 'aria-label': label, onClick: click, ...props,
+      }, icon)
+      function neighbor(delta, side = true) {
+        const label = delta < 0 ? '上一张' : '下一张'
+        const icon = delta < 0 ? galleryIcon('previous', 'm15 5-7 7 7 7') : galleryIcon('next', 'm9 5 7 7-7 7')
+        if (!side) return button(label, icon, () => go(delta))
+        const index = (at + delta + total) % total
+        const item = view.images?.[index]
+        const url = item?.url || jobImage(item?.jobId || view.jobIds[index])
+        return button(label, h(React.Fragment, null,
+          url ? h('img', { key: url, src: url, alt: '', decoding: 'async', fetchPriority: 'low',
+            onError: event => { event.currentTarget.hidden = true } }) : null,
+          h('span', null, icon)),
+          () => go(delta), { className: 'dti-viewer-button dti-viewer-neighbor', 'data-direction': delta < 0 ? 'previous' : 'next' })
       }
-      return React.createElement('dialog', {
-        ref: dialogRef, 'aria-label': view.note || '图片预览', onKeyDown: onKey,
+      const canZoom = imageReady
+      const redraw = Boolean(illustrationAction('redraw'))
+      const imageEdit = Boolean(illustrationAction('image-edit'))
+      const editPrompt = Boolean(illustrationAction('prompt'))
+
+      return h('dialog', {
+        ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || '图片预览',
+        onClose: () => {
+          setImageLoad(null)
+          openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null })
+        },
         onCancel: event => { event.preventDefault(); close() },
-        style: {
-          position: 'fixed', inset: 0, margin: 0, border: 0, width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none',
-          background: '#14171c', overflow: 'hidden', padding: '12px clamp(8px, 2vw, 20px)', boxSizing: 'border-box',
+        onKeyDown: event => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault()
+            const delta = event.key === 'ArrowLeft' ? -1 : 1
+            if (vTotal > 1 && (event.shiftKey || total < 2)) goVersion(delta)
+            else go(delta)
+          } else if (canZoom && ['+', '=', '-', '0'].includes(event.key) && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault()
+            if (event.key === '0') reset()
+            else changeZoom(event.key === '-' ? .8 : 1.25)
+          }
         },
-        onClick: close,
-      }, React.createElement('div', {
-        style: { maxWidth: '1440px', height: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 8 },
-        onClick: event => event.stopPropagation(),
       },
-        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-          React.createElement('div', { style: { color: '#e6ecf5', fontSize: '15px', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-            view.working ? '正在生成…' : (view.note || '插图')),
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' } },
-            total > 1 ? React.createElement('button', {
-              type: 'button', onClick: () => go(-1), title: '上一张（←）',
-              style: controls,
-            }, '◀') : null,
-            total > 1 ? React.createElement('span', { style: { fontSize: '12px', color: '#9aa3b2', minWidth: '44px', textAlign: 'center' } }, (at + 1) + ' / ' + total) : null,
-            total > 1 ? React.createElement('button', {
-              type: 'button', onClick: () => go(1), title: '下一张（→）',
-              style: controls,
-            }, '▶') : null,
-            src ? React.createElement('button', { type: 'button', title: '缩小', style: controls, onClick: () => setZoom(z => Math.max(0.2, z / 1.25)) }, '−') : null,
-            src ? React.createElement('button', { type: 'button', title: '重置缩放', style: controls,
-              onClick: () => { setZoom(1); setPos({ x: 0, y: 0 }) } }, Math.round(zoom * 100) + '%') : null,
-            src ? React.createElement('button', { type: 'button', title: '放大', style: controls, onClick: () => setZoom(z => Math.min(8, z * 1.25)) }, '+') : null,
-            illustrationAction('redraw') ? React.createElement('button', { type: 'button', style: controls, onClick: () => runIllustrationAction('redraw') }, '重画') : null,
-            illustrationAction('image-edit') ? React.createElement('button', { type: 'button', style: controls, onClick: () => runIllustrationAction('image-edit') }, '改图') : null,
-            React.createElement('button', {
-              type: 'button', onClick: close,
-              style: controls,
-            }, '关闭'),
-          ),
-        ),
-        view.working ? React.createElement('div', { style: { color: '#9aa3b2', fontSize: '14px', padding: '30px 0', textAlign: 'center' } }, '规划中，通常十几秒…') : null,
-        imageWarning ? React.createElement('div', { role: 'status', style: { color: '#e2b93b', fontSize: '12px', textAlign: 'center', padding: '8px 10px', marginBottom: '8px', background: 'rgba(226,185,59,.1)', borderRadius: '8px' } }, imageWarning) : null,
-        React.createElement('div', {
-          style: { flex: 1, minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', placeItems: 'center', overflow: 'hidden' },
-          onClick: event => { if (event.target === event.currentTarget) close() },
-        },
-          src ? React.createElement('img', {
-            key: src, src, alt: shownImage?.alt || view.note || '插图',
-            draggable: false,
-            onWheel: onWheel, onMouseDown: onDragStart, onMouseMove: onDragMove, onMouseUp: onDragEnd,
-            onMouseLeave: onDragEnd, onTouchStart: onTouchStart, onTouchMove: onTouchMove, onTouchEnd: onDragEnd,
-            style: {
-              display: 'block', maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto',
-              objectFit: 'contain', borderRadius: '12px', background: '#1a1d24',
-              cursor: zoom > 1 ? 'grab' : 'default', userSelect: 'none', touchAction: 'none',
-              transform: 'translate(' + pos.x + 'px,' + pos.y + 'px) scale(' + zoom + ')',
-              transition: dragging ? 'none' : 'transform .12s',
-            },
-          }) : null,
-        ),
-          // 这张图自己的重画版本（跟上面"整场翻页"是两回事），只有多于 1 版才显示
-          vTotal > 1 ? React.createElement('div', {
-            style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' },
-            onClick: event => event.stopPropagation(),
-          },
-            React.createElement('span', { style: { fontSize: '12px', color: '#9aa3b2' } }, '重画版本'),
-            React.createElement('button', {
-              type: 'button', onClick: () => goVersion(-1), title: '上一个版本',
-              style: { padding: '3px 12px', fontSize: '13px', borderRadius: '8px', border: '1px solid rgba(160,180,210,.5)', background: 'rgba(255,255,255,.06)', color: '#dbe3ee', cursor: 'pointer' },
-            }, '◀'),
-            React.createElement('span', { style: { fontSize: '12px', color: '#c8d2e0', minWidth: '40px', textAlign: 'center' } }, (vAt + 1) + ' / ' + vTotal),
-            React.createElement('button', {
-              type: 'button', onClick: () => goVersion(1), title: '下一个版本',
-              style: { padding: '3px 12px', fontSize: '13px', borderRadius: '8px', border: '1px solid rgba(160,180,210,.5)', background: 'rgba(255,255,255,.06)', color: '#dbe3ee', cursor: 'pointer' },
-            }, '▶'),
-          ) : null,
-        total ? React.createElement('div', { style: { color: '#8b95a5', fontSize: '12px', textAlign: 'center', paddingBottom: 2 } }, '点空白处关闭' + (total > 1 ? '　也可以点上方箭头或按 ← → 切换' : '')) : null,
-      ))
+        h('style', null, IMAGE_VIEWER_CSS),
+        h('div', { className: 'dti-viewer-layout', 'data-zoomed': zoom > 1 || undefined },
+          h('header', { className: 'dti-viewer-header' },
+            h('div', { className: 'dti-viewer-heading' },
+              h('h2', null, view.working ? '正在生成…' : heading),
+              total > 0 ? h('output', { 'aria-label': '当前图片' }, (at + 1) + ' / ' + total) : null),
+            button('关闭', h(React.Fragment, null, h('span', null, '退出预览'), GALLERY_ICONS.exit), () => close(false),
+              { autoFocus: true, className: 'dti-viewer-button dti-viewer-close' })),
+          h('div', { className: 'dti-viewer-content',
+            onClick: event => { if (event.target === event.currentTarget) close() } },
+          total > 1 ? neighbor(-1) : null,
+          h('div', { ref: stageRef, className: 'dti-viewer-stage',
+            onClick: event => { if (event.target === event.currentTarget) close() } },
+            src && !loadFailed ? h('img', { ref: imageRef, key: src, src, alt: title, className: 'dti-viewer-picture', draggable: false,
+              'data-zoomed': zoom > 1 ? '' : undefined, 'data-dragging': dragging ? '' : undefined,
+              onPointerDown: down, onPointerMove: move, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end,
+              onDoubleClick: () => zoom > 1 ? reset() : changeZoom(2),
+              onError: () => {
+                const fallback = Boolean(fallbackUrl && fallbackUrl !== src)
+                setImageLoad({ sourceUrl, fallback: fallback || load?.fallback, status: fallback ? 'loading' : 'failed' })
+              },
+              onLoad: event => {
+                setImageLoad({ sourceUrl, fallback: load?.fallback, status: 'ready' })
+                animateEntrance(event.currentTarget)
+              },
+              style: { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')' },
+            }) : null,
+            !imageReady ? h('p', { role: 'status', className: 'dti-viewer-message' },
+              view.working ? '正在生成图片' : loadFailed || !src ? '图片无法显示' : '正在加载图片…') : null,
+            imageWarning ? h('p', { role: 'status', className: 'dti-viewer-notice' }, imageWarning) : null),
+          total > 1 ? neighbor(1) : null),
+          h('footer', { className: 'dti-viewer-toolbar' },
+            total > 1 ? h('div', { className: 'dti-viewer-group dti-viewer-pagination', role: 'group', 'aria-label': '切换图片' },
+              neighbor(-1, false), neighbor(1, false)) : null,
+            canZoom ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '缩放' },
+              button('缩小', galleryIcon('minus', 'M5 12h14'), () => changeZoom(.8), { disabled: zoom <= 1 }),
+              button('重置缩放', Math.round(zoom * 100) + '%', reset),
+              button('放大', galleryIcon('plus', 'M5 12h14m-7-7v14'), () => changeZoom(1.25), { disabled: zoom >= 8 })) : null,
+            vTotal > 1 ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '重画版本' },
+              button('上一个版本', galleryIcon('previous', 'm15 5-7 7 7 7'), () => goVersion(-1)),
+              h('output', null, '版本 ' + (vAt + 1) + '/' + vTotal),
+              button('下一个版本', galleryIcon('next', 'm9 5 7 7-7 7'), () => goVersion(1))) : null,
+            redraw || imageEdit || editPrompt ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '图片操作' },
+              redraw ? button('重画', GALLERY_ICONS.redraw, () => runIllustrationAction('redraw')) : null,
+              editPrompt ? button('改提示词重画', GALLERY_ICONS.prompt, () => runIllustrationAction('prompt')) : null,
+              imageEdit ? button('改图', GALLERY_ICONS.imageEdit, () => runIllustrationAction('image-edit')) : null) : null)))
     }
 
     // 生图按钮兼容没有 registerIllustrator 的宿主。
@@ -1443,18 +1693,870 @@ function versionsOf(jobId) {
     const IMAGE_POSITIONS = [['inline', '正文'], ['left', '左侧栏'], ['right', '右侧栏'], ['floating', '悬浮窗']]
     const IMAGE_FOLLOW_MODES = [['scroll', '随正文滚动'], ['pointer', '随光标位置'], ['off', '手动切换']]
     const DISPLAY_FIGURES = '.dsh-tavern-illustration:is([data-kind="dsh-tavern-image/image"],[data-kind="dsh-tavern-comfy/image"]),[data-dti-inline-picture]'
-    let imagePlacement = { position: 'inline', follow: 'scroll', width: 0 }
+    const INLINE_ALIGNMENTS = [['left', '靠左'], ['center', '居中'], ['right', '靠右'], ['custom', '自定']]
+    const INLINE_IMAGE_CSS = `
+:is(${DISPLAY_FIGURES}) { box-sizing: border-box; max-inline-size: 100%; margin: 14px 0 18px; }
+:is(${DISPLAY_FIGURES}) > .dsh-tavern-image-preview { display: block; width: fit-content; max-inline-size: 100%; margin-inline: auto; padding: 0; border: 0; border-radius: 10px; overflow: hidden; }
+:is(${DISPLAY_FIGURES}) > img, :is(${DISPLAY_FIGURES}) > .dsh-tavern-image-preview > img { display: block; max-inline-size: 100% !important; height: auto; margin-inline: auto !important; border-radius: 10px; background: transparent; }
+:is(${DISPLAY_FIGURES}) > figcaption { margin: 6px auto 2px; padding-inline: 6px; text-align: center; color: var(--dsw-alias-label-secondary, CanvasText); font-size: 12px; }
+:is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) { display: flex !important; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px; margin: 7px auto 2px; padding: 3px; }
+:is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button { min-inline-size: 0; min-block-size: 29px; padding: 3px clamp(5px, 1vw, 10px); border: 1px solid var(--dsw-alias-border-l2, #d5d5cb); border-radius: 7px; background: var(--dsw-alias-bg-layer-1, Canvas); color: var(--dsw-alias-label-primary, CanvasText); font: inherit; font-size: 11px; line-height: 1.25; white-space: nowrap; }
+:is(${DISPLAY_FIGURES}) > .dsh-tavern-image-actions > button[data-dsh-illustration-action=redraw] { color: light-dark(#285f5a, #a4d6cf); background: light-dark(#e1eeea, #263d39); border-color: transparent; }
+:is(${DISPLAY_FIGURES}):has(> .dsh-tavern-image-preview) > .dsh-tavern-image-actions > button:first-child { order: 2; color: light-dark(#a44739, #f0a79b); background: transparent; border-color: transparent; }
+:is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button:hover:not(:disabled) { border-color: currentColor; }
+:is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; }
+@media (pointer: coarse) { :is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button { min-block-size: 36px; } }
+[data-dti-layout-flow] { container: dti-layout-flow / inline-size; min-inline-size: 0; max-inline-size: 100%; }
+[data-dti-inline-layout] { clear: both; }
+[data-dti-inline-separation]:not([data-dti-inline-wrap], [data-dti-picture-pair]) { padding-block-start: min(1.5rem, 24px); }
+[data-dti-inline-layout] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
+[data-dti-inline-layout] > [data-dti-inline-picture] > .dti-inline-picture-frame { margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto) !important; }
+[data-dti-inline-layout=left] { --dti-inline-start: 0; }
+[data-dti-inline-layout=right] { --dti-inline-end: 0; }
+[data-dti-inline-layout=custom] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
+[data-dti-inline-layout=custom] > [data-dti-inline-picture] > .dti-inline-picture-frame {
+  position: relative; left: var(--dti-inline-offset); translate: calc(-1 * var(--dti-inline-offset)) 0; margin-inline: 0 !important;
+}
+[data-dti-inline-layout] > figcaption { text-align: var(--dti-inline-text, center); }
+[data-dti-inline-layout=left] { --dti-inline-text: left; }
+[data-dti-inline-layout=right] { --dti-inline-text: right; }
+[data-dti-inline-layout][data-dti-ready-controls] { row-gap: 4px; }
+[data-dti-inline-layout][data-dti-ready-controls] > :is(.dsh-tavern-image-actions, .dti-inline-actions),
+[data-dti-inline-layout][data-dti-ready-controls] > [data-dti-inline-picture] > .dti-inline-actions {
+  position: static; box-sizing: border-box; inline-size: var(--dti-control-width); max-inline-size: 100%;
+  margin-block: 3px 0; margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto);
+  flex-wrap: wrap; background: transparent; border-radius: 0;
+}
+[data-dti-inline-layout=custom][data-dti-ready-controls]:not([data-dti-custom-side]) > :is(.dsh-tavern-image-actions, .dti-inline-actions),
+[data-dti-inline-layout=custom][data-dti-ready-controls]:not([data-dti-custom-side]) > [data-dti-inline-picture] > .dti-inline-actions {
+  position: relative; left: var(--dti-inline-offset); translate: calc(-1 * var(--dti-inline-offset)) 0; margin-inline: 0;
+}
+[data-dti-inline-layout] .dti-inline-picture-frame { position: relative; width: fit-content; max-inline-size: 100%; }
+[data-dti-inline-layout] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img,
+[data-dti-inline-layout] > img { width: var(--dti-inline-width, auto) !important; max-width: min(100%, 660px); height: auto !important; }
+[data-dti-inline-layout][data-dti-width-active] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img,
+[data-dti-inline-layout][data-dti-width-active] > img { max-width: 100% !important; max-height: none !important; }
+[data-dti-inline-layout][data-dti-width-active] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame),
+[data-dti-inline-layout][data-dti-width-active] [data-dti-inline-picture] > .dti-inline-picture-frame { width: var(--dti-inline-width); max-inline-size: 100%; }
+[data-dti-inline-layout][data-dti-width-active] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; }
+[data-dti-agent-independent] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
+[data-dti-agent-independent] [data-dti-inline-picture] > .dti-inline-picture-frame { max-inline-size: min(100%, var(--dti-agent-limit, 780px)) !important; }
+[data-dti-agent-independent=portrait] { --dti-agent-limit: 490px; }
+[data-dti-hide-caption] > figcaption { display: none !important; }
+[data-dti-hide-actions]:not([data-running], :has(.dsh-tavern-plugin-media-pending)):has(img[src]) :is(.dsh-tavern-image-actions, .dti-inline-actions) { display: none !important; }
+[data-dti-hide-caption][data-dti-hide-actions] { gap: 0 !important; margin-block: 4px !important; }
+[data-dti-hide-caption][data-dti-hide-actions] [data-dti-inline-picture],
+[data-dti-hide-caption][data-dti-hide-actions] img { margin-block: 0 !important; }
+[data-dti-compact-prose], [data-dti-compact-prose] > :first-child { margin-block-start: 0 !important; }
+@container dti-layout-flow (min-width: 500px) {
+  [data-dti-inline-wrap=side] { display: block !important; width: min(var(--dti-side-width, var(--dti-inline-width, 42%)), 100% - 13rem, 64%); clear: both; margin-block: 4px 8px !important; }
+  [data-dti-inline-wrap=side][data-dti-inline-layout=left] { float: left; margin-inline: 0 14px !important; }
+  [data-dti-inline-wrap=side][data-dti-inline-layout=right] { float: right; margin-inline: 14px 0 !important; }
+  [data-dti-inline-wrap=side][data-dti-custom-side=left] { float: left; margin-inline: var(--dti-custom-inset) 14px !important; }
+  [data-dti-inline-wrap=side][data-dti-custom-side=right] { float: right; margin-inline: 14px var(--dti-custom-inset) !important; }
+  [data-dti-inline-wrap=side][data-dti-custom-side] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview),
+  [data-dti-inline-wrap=side][data-dti-custom-side] > img { left: auto; translate: none; }
+  [data-dti-inline-wrap=side] > :is(.dsh-tavern-image-preview, img), [data-dti-inline-wrap=side] .dti-inline-picture-frame { width: 100% !important; }
+  [data-dti-inline-wrap=side] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; max-height: none !important; }
+  [data-dti-before-picture] { display: flow-root !important; clear: both; box-sizing: border-box; margin-block-end: 0 !important; min-block-size: var(--dti-pair-height); }
+  [data-dti-before-picture=right] { padding-inline-end: calc(var(--dti-pair-width) + 16px); }
+  [data-dti-before-picture=left] { padding-inline-start: calc(var(--dti-pair-width) + 16px); }
+  [data-dti-inline-layout][data-dti-picture-pair] { width: var(--dti-inline-width); margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto) !important; margin-block-start: calc(-1 * var(--dti-pair-height)) !important; }
+  [data-dti-wrap-prose][data-dti-text-scaled] { font-size: calc(var(--dsh-content-font-size, var(--fork-reading-size, 1rem)) * var(--dti-text-scale)) !important; }
+}
+@container dti-layout-flow (min-width: 650px) {
+  [data-dti-inline-wrap=both][data-dti-inline-layout] { position: relative; z-index: 1; pointer-events: none; margin-block: 4px calc(-1 * var(--dti-center-overlap, 0px)) !important; }
+  [data-dti-inline-wrap=both] > * { pointer-events: auto; }
+  [data-dti-inline-wrap=both] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) { width: var(--dti-center-width); }
+  [data-dti-inline-wrap=both] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; }
+  [data-dti-inline-wrap=both] > :is(figcaption, .dsh-tavern-image-actions, .dti-inline-actions),
+  [data-dti-inline-wrap=both] [data-dti-inline-picture] > .dti-inline-actions { max-inline-size: var(--dti-center-width); }
+  [data-dti-wrap-prose=both] { display: block !important; columns: 2; column-gap: calc(var(--dti-center-width, 0px) + 28px); min-block-size: var(--dti-center-overlap, 0px); margin-block-start: 0 !important; }
+  [data-dti-wrap-prose=both] :is([data-dti-center-resume], [data-dti-center-resume] ~ *, :has([data-dti-center-resume]) ~ *) { column-span: all; }
+  [data-dti-wrap-prose=both] [data-dti-center-resume] { padding-block-start: var(--dti-resume-padding, 0px); }
+}
+[data-dti-layout-flow]:has(> :is([data-dti-inline-wrap], [data-dti-picture-pair]), > [data-dsh-script-media] :is([data-dti-inline-wrap], [data-dti-picture-pair]), > .dsh-tavern-plugin-media-list > [data-dti-picture-pair]) { display: flow-root; }
+[data-dti-layout-flow] > [data-dsh-script-media]:has(:is([data-dti-inline-wrap], [data-dti-picture-pair])),
+[data-dti-layout-flow] > [data-dsh-script-media]:has(:is([data-dti-inline-wrap], [data-dti-picture-pair])) > div { display: contents; }
+[data-dti-layout-flow] > [data-dti-wrap-prose] { display: block; }
+/* Stage narration must share the float context. Keep lazy layout for the other blocks. */
+[data-dti-layout-flow] > [data-dti-wrap-prose],
+[data-dti-layout-flow] > [data-dti-wrap-prose] > *,
+[data-dti-layout-flow] .fork-bubbles > [data-dti-wrap-prose],
+[data-dti-layout-flow] .fork-bubbles > :is([data-dti-before-picture], :has([data-dti-before-picture])) { content-visibility: visible !important; }
+[data-dti-layout-flow] > .fork-bubbles:has(> [data-dti-wrap-prose]) { display: block; }
+[data-dti-layout-flow] > .fork-bubbles:is([data-dti-wrap-prose], :has(> [data-dti-wrap-prose])) > * + * { margin-block-start: .8em; }
+[data-dti-layout-flow] > .fork-bubbles > [data-dti-wrap-prose=side] ~ :not([data-dti-wrap-prose=side]),
+[data-dti-layout-flow] > :is([data-dti-wrap-prose=side], .fork-bubbles:has(> [data-dti-wrap-prose=side])) + :not([data-dti-wrap-prose=side], .fork-bubbles:has(> [data-dti-wrap-prose=side])) { clear: both; }
+[data-dti-layout-flow] .fork-bubbles > [data-dti-wrap-prose=side]:has(.fork-bubble) { display: flow-root; }
+[data-dti-inline-editing] { cursor: pointer; }
+[data-dti-inline-editing] > :is(img, .dsh-tavern-image-preview) { cursor: pointer; }
+[data-dti-inline-selected] { position: relative; }
+[data-dti-inline-selected] > :is(img, .dsh-tavern-image-preview),
+[data-dti-inline-selected] .dti-inline-picture-frame { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; border-radius: 8px; }
+.dti-inline-layout-controls { position: fixed; z-index: 40; inset-inline: 12px; inset-block-end: max(16px, env(safe-area-inset-bottom, 0px)); margin-inline: auto;
+  display: grid; gap: 8px; box-sizing: border-box; width: min(calc(100% - 24px), 520px); padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2, ButtonBorder); box-shadow: 0 8px 28px rgb(0 0 0 / .14);
+  background: var(--dsw-alias-bg-layer-1, Canvas); color: var(--dsw-alias-label-primary, CanvasText); font-size: 13px; }
+.dti-inline-adjustments, .dti-inline-alignment { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.dti-inline-adjustments > .dti-inline-reset { margin-inline-start: auto; }
+.dti-inline-layout-controls button, button.dti-inline-resize { min-height: 30px; padding: 3px 8px; border: 1px solid var(--dsw-alias-border-l2, ButtonBorder); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.dti-inline-layout-controls button[aria-pressed=true] { background: var(--dsw-alias-interactive-bg-hover, ButtonFace); border-color: var(--dsw-alias-brand-primary, Highlight); }
+.dti-inline-layout-controls .dti-inline-done { background: var(--dsw-alias-brand-primary, Highlight); color: var(--dsw-alias-brand-text, HighlightText); border-color: transparent; }
+.dti-inline-width { display: grid; grid-template-columns: auto minmax(36px, 1fr) 6ch; align-items: center; gap: 10px; }
+.dti-inline-width input[type=range] { display: block; inline-size: 100%; min-block-size: 28px; margin: 0; padding: 0; cursor: ew-resize; accent-color: var(--dsw-alias-brand-primary, Highlight); }
+.dti-inline-width > span:last-child { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dti-inline-text-size { display: inline-flex; gap: 4px; align-items: center; }
+.dti-inline-text-size input { width: 4em; min-height: 30px; font: inherit; font-variant-numeric: tabular-nums; }
+.dti-inline-layout-controls > [role=status]:not([data-error]) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+button.dti-inline-resize {
+  position: absolute; left: var(--dti-inline-handle-x, 50%); top: var(--dti-inline-handle-y, 10px);
+  z-index: 1; min-width: 34px; cursor: ew-resize; touch-action: none; user-select: none; background: var(--dsw-specific-input-major, Canvas);
+}
+.dti-inline-layout-controls :is(button, input):focus-visible, button.dti-inline-resize:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .dti-inline-layout-controls :is(button, input), button.dti-inline-resize { min-height: 44px; }
+  button.dti-inline-resize { min-width: 44px; }
+}
+`
+    let imagePlacement = { position: 'inline', follow: 'scroll', width: 0, layout: 'manual', wrap: false, align: 'center', offset: 50, textScale: 100, caption: false, actions: true }
     const placementListeners = new Set()
+    let openInlineLayout = null
+
+    function inlinePictureRoots() {
+      return Array.from(document.querySelectorAll(DISPLAY_FIGURES)).filter(element =>
+        !element.parentElement?.closest(DISPLAY_FIGURES) && element.querySelector('img[src]'))
+    }
+
+    function storyConversationTab() {
+      return Array.from(document.querySelectorAll('[data-conversation-tabs] button[role=tab]'))
+        .find(tab => tab.getClientRects().length && (tab.dataset.tavernViewTab === 'chat' || tab.textContent.trim() === '对话'))
+    }
+
+    function hasInlineLayoutPicture() {
+      const chat = storyConversationTab()
+      return inlinePictureRoots().length > 0 || Boolean(chat && chat.getAttribute('aria-selected') !== 'true')
+    }
+
+    function startInlineLayoutEdit(button) {
+      const dialog = button?.closest('dialog, [role=dialog]')
+      const dismiss = dialog?.querySelector('button[aria-label="关闭设置"], button[aria-label="关闭"], button[title="关闭设置"], button[title="关闭"], button[aria-label="Close"]')
+      if (dismiss) dismiss.click()
+      else if (dialog?.tagName === 'DIALOG' && dialog.open) dialog.close()
+      const until = Date.now() + 2000
+      function openWhenReady() {
+        if (openInlineLayout?.()) return
+        if (Date.now() < until) setTimeout(openWhenReady, 50)
+        else if (typeof showToast === 'function') showToast('这段正文还没有可以调整的配图', 'fail')
+      }
+      requestAnimationFrame(() => {
+        const chat = storyConversationTab()
+        if (chat && chat.getAttribute('aria-selected') !== 'true') chat.click()
+        requestAnimationFrame(openWhenReady)
+      })
+    }
+
+    function publishInlineConfig(config) {
+      if (!config) return
+      applyImageWidth(config.imageDisplayWidth)
+      applyImagePlacement(config)
+      window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: config }))
+    }
+
+    function agentRoundLayouts(items) {
+      const layouts = new Map()
+      const wideByTurn = new Map()
+      for (const item of items) {
+        const { dtiPlanAlign: align, dtiPlanWidth: width, dtiPlanWrap: wrap } = item.dataset
+        const layout = normalizePlannedImageLayout({ align, width: Number(width), ...(wrap && { wrap }) })
+        if (!layout) continue
+        layouts.set(item, layout)
+        if (layout.align !== 'center' || layout.wrap !== 'none' || layout.width < 60) continue
+        const turn = item.closest('.dsh-tavern-assistant')
+        if (!turn) continue
+        if (!wideByTurn.has(turn)) wideByTurn.set(turn, [])
+        wideByTurn.get(turn).push(item)
+      }
+      for (const figures of wideByTurn.values()) {
+        if (figures.length < 2) continue
+        // When a turn repeats wide standalone layouts, retain its strongest major illustration.
+        const main = figures.reduce((best, item) => layouts.get(item).width > layouts.get(best).width ? item : best)
+        let side = 'right'
+        for (const item of figures) {
+          if (item === main) continue
+          const image = item.querySelector('img[src]')
+          const portrait = image.naturalHeight > image.naturalWidth * 1.18
+          layouts.set(item, { align: side, width: portrait ? 36 : 42, wrap: 'auto' })
+          side = side === 'right' ? 'left' : 'right'
+        }
+      }
+      return layouts
+    }
+
+    function paintInlineLayout(item, settings, adjustment, planned) {
+      const agent = settings.layout === 'agent'
+      const align = agent ? planned?.align || 'center' : adjustment?.align || settings.align
+      const width = agent ? (planned ? planned.width + '%' : '48%') : adjustment?.width ?? settings.width
+      const wrap = agent ? planned?.wrap ?? (planned ? (align !== 'center' ? 'side' : 'none') : 'auto')
+        : settings.wrap ? (align === 'center' ? 'both' : 'side') : 'none'
+      const offset = align === 'custom' ? adjustment?.offset ?? settings.offset : null
+      item.dataset.dtiInlineLayout = align
+      if (offset !== null) item.style.setProperty('--dti-inline-offset', offset + '%')
+      else item.style.removeProperty('--dti-inline-offset')
+      item.toggleAttribute('data-dti-hide-caption', !settings.caption)
+      item.toggleAttribute('data-dti-hide-actions', !settings.actions)
+      item.toggleAttribute('data-dti-width-active', Boolean(width))
+      if (width) item.style.setProperty('--dti-inline-width', typeof width === 'number' ? width + 'px' : width)
+      else item.style.removeProperty('--dti-inline-width')
+      return { width, wrap, agent, offset, textScale: agent ? 100 : adjustment?.textScale ?? settings.textScale }
+    }
+
+    function inlineLayoutSlot(item) {
+      return item.closest('[data-dsh-script-media]') || item
+    }
+
+    function followingPictureProse(slot) {
+      let prose = slot.nextElementSibling
+      // Dialogue starts a new reading beat. Only the leading narration may flow around an image.
+      if (prose?.matches('.fork-bubbles') && prose.querySelector('.fork-bubble')) prose = prose.firstElementChild
+      return pictureProse(prose)
+    }
+
+    function followingSideProse(prose, slot) {
+      if (!prose) return []
+      const blocks = [prose]
+      let current = prose
+      while (true) {
+        const next = current.nextElementSibling || (current.parentElement !== slot.parentElement ? current.parentElement.nextElementSibling : null)
+        const block = next?.matches('.fork-bubbles') && next.querySelector('.fork-bubble') ? next.firstElementChild : next
+        if (pictureProse(block)) {
+          const afterBlock = block.nextElementSibling || block.parentElement.closest('.dsh-tavern-story-body')?.nextElementSibling
+          const nextPicture = afterBlock?.matches(DISPLAY_FIGURES) ? afterBlock
+            : afterBlock?.matches('[data-dsh-script-media], .dsh-tavern-plugin-media-list') ? afterBlock.querySelector(DISPLAY_FIGURES) : null
+          if (nextPicture && ['auto', 'side'].includes(nextPicture.dataset.dtiPlanWrap)
+            && !followingPictureProse(inlineLayoutSlot(nextPicture))) break
+          blocks.push(block)
+          current = block
+        } else if (block?.matches('.fork-stage-paragraph, .fork-bubble')
+          && pictureProse(block.nextElementSibling)) {
+          // Let a dialogue row follow the float when there is narration beyond it.
+          blocks.push(block, block.nextElementSibling)
+          current = block.nextElementSibling
+        } else break
+      }
+      return blocks
+    }
+
+    function pictureProse(prose) {
+      if (!prose?.matches('.fork-bubbles, .fork-stage-markdown, .dsh-tavern-colored-markdown, .markdown, p, [data-dti-prose]')) return null
+      if (prose.matches('.fork-bubble') || prose.querySelector('.fork-bubble, figure, img, h1, h2, h3, h4, pre, table, ol, ul, iframe')) return null
+      return prose.textContent.trim() ? prose : null
+    }
+
+    function agentNarration(prose) {
+      if (!prose) return null
+      const paragraphs = [...prose.querySelectorAll('p')]
+      return (paragraphs.length ? paragraphs : [prose]).some(paragraph => !pictureDialogue(paragraph)) ? prose : null
+    }
+
+    function pictureDialogue(node, text = node.textContent.trim()) {
+      return Boolean(node.closest('blockquote')) || /^[「『“\u0022]/u.test(text)
+    }
+
+    function precedingPictureProse(slot) {
+      let prose = slot.previousElementSibling
+      if (prose?.matches('.dsh-tavern-story-body')) prose = prose.lastElementChild
+      if (prose?.matches('.fork-bubbles') && prose.querySelector('.fork-bubble')) prose = prose.lastElementChild
+      prose = pictureProse(prose)
+      if (!prose) return null
+      const paragraphs = prose.querySelectorAll('p')
+      const last = paragraphs[paragraphs.length - 1] || prose
+      if (pictureDialogue(last)) return null
+      return Array.from(paragraphs).some(paragraph => pictureDialogue(paragraph)) ? last : prose
+    }
+
+    function agentSideWidth(item, width, available) {
+      const preferred = available * parseFloat(width) / 100
+      return Math.round(Math.min(Math.max(184, preferred), inlineWrapWidth(item, 'side'), 520))
+    }
+
+    function isInlinePictureSlot(slot) {
+      return slot?.matches(DISPLAY_FIGURES) || (slot?.matches('[data-dsh-script-media]') && slot.querySelector(DISPLAY_FIGURES))
+    }
+
+    function agentSideWrapProse(item, blocks, slot, width, settings, requestedWrap) {
+      if (isInlinePictureSlot(slot.previousElementSibling)) return null
+      const paragraphs = blocks.filter(pictureProse).flatMap(block => {
+        const children = [...block.querySelectorAll('p')]
+        return children.length ? children : [block]
+      })
+      const first = paragraphs[0]
+      const texts = paragraphs.map(node => node.textContent.trim())
+      if (paragraphs.every((node, index) => pictureDialogue(node, texts[index]))) return null
+
+      const { fontSize, lineHeight } = getComputedStyle(first)
+      const em = parseFloat(fontSize) || 16
+      const line = parseFloat(lineHeight) || em * 1.6
+      const advances = texts.map(text => {
+        const cjk = text.match(/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/gu)?.length ?? 0
+        return em * (cjk + (text.length - cjk) * .54)
+      })
+      // Size the image against a stable reading column. The real column still
+      // sets the maximum and can fall back to stacked layout when it is too narrow.
+      const referenceWidth = 600
+      const image = item.querySelector('img[src]')
+      const aspect = image.naturalWidth ? image.naturalHeight / image.naturalWidth : 1
+      const readableWidth = 220
+      const shortPortrait = aspect > 1.18 && advances.reduce((total, advance) => total + advance, 0) < em * 190
+      const preferred = Math.min(shortPortrait ? 210 : Math.max(readableWidth, referenceWidth * Math.min(parseFloat(width) / 100, .39)),
+        inlineWrapWidth(item, 'side'))
+      const minWidth = Math.min(preferred, aspect > 1.18 ? 184 : readableWidth)
+      const chrome = (settings.caption && item.querySelector('figcaption') ? 24 : 0) +
+        (settings.actions && item.querySelector('.dsh-tavern-image-actions, .dti-inline-actions') ? 36 : 0)
+      const minimumCoverage = requestedWrap === 'side' ? .51 : .58
+      let fallback = null
+      // Favor a smaller picture if it fills the margin with more of the same passage.
+      for (const candidate of [preferred, preferred * .94, preferred * .86, preferred * .76, minWidth]) {
+        if (candidate < minWidth) continue
+        const column = referenceWidth - candidate - 14
+        const lines = advances.reduce((sum, advance) => sum + Math.ceil(advance / column), 0)
+        const proseHeight = (lines + Math.max(0, advances.length - 1) * .5) * line
+        const coverage = proseHeight / (candidate * aspect + chrome)
+        if (lines < 3 || coverage < minimumCoverage) continue
+        const fit = { width: candidate }
+        if (coverage >= .73) return fit
+        fallback ??= fit
+      }
+      return fallback
+    }
+
+    function agentIndependentWidth(item, width, requestedWrap) {
+      const image = item.querySelector('img[src]')
+      const portrait = image?.naturalWidth && image.naturalHeight / image.naturalWidth > 1.18
+      const wasSide = requestedWrap === 'auto' || requestedWrap === 'side'
+      if (wasSide && (inlineLayoutSlot(item).parentElement?.clientWidth ?? 500) < 500) {
+        return Math.max(54, Math.min(68, parseFloat(width))) + '%'
+      }
+      const percent = Math.min(parseFloat(width), wasSide ? 48 : portrait ? 67 : 100) + '%'
+      return wasSide ? `min(${percent}, ${portrait ? 280 : 320}px)` : percent
+    }
+
+    function inlineWrapWidth(item, mode) {
+      const available = inlineLayoutSlot(item).parentElement?.clientWidth || IMAGE_WIDTH_LIMIT.max
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      if (mode === 'both') return Math.floor(Math.min(available * .44, available - 22 * rem - 28))
+      if (mode === 'side' && available >= 500) return Math.floor(Math.min(available * .64, available - 13 * rem))
+      return available
+    }
+
+    function setCustomWrap(item, available, width, offset) {
+      if (offset === null || !available) {
+        delete item.dataset.dtiCustomSide
+        item.style.removeProperty('--dti-custom-inset')
+        return
+      }
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      const pictureWidth = Math.min(width || available * .42, inlineWrapWidth(item, 'side'))
+      const free = available - pictureWidth
+      const desired = free * Math.min(offset, 100 - offset) / 100
+      item.dataset.dtiCustomSide = offset < 50 ? 'left' : 'right'
+      item.style.setProperty('--dti-custom-inset', Math.min(desired, Math.max(0, free - 13 * rem - 14)) + 'px')
+    }
+
+    function clearCenteredResume(prose) {
+      const resume = prose.querySelector('[data-dti-center-resume]')
+      if (!resume) return
+      delete resume.dataset.dtiCenterResume
+      resume.style.removeProperty('--dti-resume-padding')
+    }
+
+    function fitCenteredProse(prose, pictureBox) {
+      clearCenteredResume(prose)
+      const proseBox = prose.getBoundingClientRect()
+      const columnLimit = pictureBox.bottom - proseBox.top + 28
+      if (proseBox.height <= columnLimit) return true
+      const paragraphs = Array.from(prose.querySelectorAll('p')).filter(node => !node.closest('blockquote'))
+      let first = 1, last = paragraphs.length - 1, resume = null
+      while (first <= last) {
+        const mid = (first + last) >> 1
+        const paragraph = paragraphs[mid]
+        paragraph.dataset.dtiCenterResume = ''
+        const box = paragraph.getBoundingClientRect()
+        delete paragraph.dataset.dtiCenterResume
+        // Inspect only paragraph boundaries so the original selection, order and markup stay intact.
+        if (box.width < proseBox.width * .9) return false
+        if (box.top - proseBox.top <= columnLimit) { resume = paragraph; first = mid + 1 }
+        else last = mid - 1
+      }
+      if (!resume) return false
+      resume.dataset.dtiCenterResume = ''
+      const padding = Math.max(0, Math.ceil(pictureBox.bottom + 6 - resume.getBoundingClientRect().top))
+      if (padding) resume.style.setProperty('--dti-resume-padding', padding + 'px')
+      return true
+    }
 
     function applyImagePlacement(config) {
+      const layout = config.imageDisplayLayout === 'agent' ? 'agent' : 'manual'
       const next = {
-        position: IMAGE_POSITIONS.some(([key]) => key === config.imageDisplayPosition) ? config.imageDisplayPosition : 'inline',
+        position: layout !== 'agent' && IMAGE_POSITIONS.some(([key]) => key === config.imageDisplayPosition) ? config.imageDisplayPosition : 'inline',
         follow: IMAGE_FOLLOW_MODES.some(([key]) => key === config.imageDisplayFollow) ? config.imageDisplayFollow : 'scroll',
         width: normalizeImageWidth(config.imageDisplayWidth),
+        layout,
+        wrap: config.imageDisplayWrap === true,
+        align: INLINE_ALIGNMENTS.some(([key]) => key === config.imageDisplayAlign) ? config.imageDisplayAlign : 'center',
+        offset: normalizeInlineImageOffset(config.imageDisplayOffset),
+        textScale: normalizeWrapTextScale(config.imageDisplayTextScale),
+        caption: config.imageDisplayCaption === true,
+        actions: config.imageDisplayActions !== false,
       }
-      if (next.position === imagePlacement.position && next.follow === imagePlacement.follow && next.width === imagePlacement.width) return
+      if (Object.keys(next).every(key => next[key] === imagePlacement[key])) return
       imagePlacement = next
       for (const listener of placementListeners) listener(next)
+    }
+
+    function InlineImageLayout({ settings }) {
+      const [figure, setFigure] = React.useState(null)
+      const [draft, setDraft] = React.useState(null)
+      const [note, setNote] = React.useState('')
+      const [saving, setSaving] = React.useState(false)
+      const drag = React.useRef(null)
+      const sliderEdit = React.useRef(null)
+      const widthSlider = React.useRef(null)
+      const handle = React.useRef(null)
+      const [widthMetrics, setWidthMetrics] = React.useState(null)
+      const frame = React.useRef(0)
+      const syncRef = React.useRef(null)
+      const draftRef = React.useRef(draft)
+      draftRef.current = draft
+      let createPortal
+      try { createPortal = require('react-dom').createPortal } catch { return null }
+      const active = settings.position === 'inline' && settings.layout === 'manual' && figure
+      React.useLayoutEffect(() => {
+        openInlineLayout = () => {
+          const pictures = inlinePictureRoots().filter(item => item.getClientRects().length)
+          const center = window.innerHeight * .53
+          const visible = pictures.filter(item => {
+            const rect = item.getBoundingClientRect()
+            return rect.width && rect.height && rect.bottom > 0 && rect.top < window.innerHeight
+          })
+          const candidates = visible.length ? visible : pictures
+          const distance = item => {
+            const rect = item.getBoundingClientRect()
+            return Math.abs(rect.top + rect.height / 2 - center)
+          }
+          const selected = candidates.reduce((best, item) => !best || distance(item) < distance(best) ? item : best, null)
+          if (!selected) return false
+          setFigure(selected)
+          setNote('')
+          requestAnimationFrame(() => {
+            selected.scrollIntoView({ block: 'center', inline: 'nearest' })
+            widthSlider.current?.focus({ preventScroll: true })
+          })
+          return true
+        }
+        return () => { openInlineLayout = null }
+      }, [])
+
+      React.useLayoutEffect(() => {
+        if (settings.position !== 'inline') return
+        let scheduled = 0
+        let previous = new Set()
+        let contexts = new Set()
+        let markedProse = new Set()
+        let observed = new Set()
+        const centerFits = new WeakMap()
+        const sync = () => {
+          scheduled = 0
+          const next = new Set(inlinePictureRoots())
+          const nextContexts = new Set()
+          const nextProse = new Set()
+          const nextObserved = new Set()
+          const controlImages = new Map()
+          const picturedTurns = new Set()
+          const agentLayouts = settings.layout === 'agent' ? agentRoundLayouts(next) : null
+          for (const item of next) {
+            const turn = item.closest('.dsh-tavern-assistant')
+            item.toggleAttribute('data-dti-inline-separation', picturedTurns.has(turn))
+            if (turn) picturedTurns.add(turn)
+            const selected = active === item
+            const { width, wrap, agent, offset, textScale } = paintInlineLayout(item, settings, selected ? draftRef.current : null, agentLayouts?.get(item))
+            const photo = item.querySelector('img[src]')
+            if (settings.actions && item.querySelector('.dsh-tavern-image-actions, .dti-inline-actions')) {
+              controlImages.set(item, photo)
+              nextObserved.add(photo)
+            } else {
+              delete item.dataset.dtiReadyControls
+              item.style.removeProperty('--dti-control-width')
+            }
+            delete item.dataset.dtiPicturePair
+            item.style.removeProperty('--dti-pair-height')
+            item.toggleAttribute('data-dti-inline-editing', Boolean(active))
+            item.toggleAttribute('data-dti-inline-selected', selected)
+            const slot = inlineLayoutSlot(item)
+            const container = slot.parentElement
+            const pairAnchor = container?.matches('.dsh-tavern-plugin-media-list') && container.firstElementChild === slot ? container : slot
+            const prose = followingPictureProse(slot)
+            let effectiveWrap = wrap === 'auto' ? 'side' : wrap
+            if (container && (wrap !== 'none' || agent)) nextObserved.add(container)
+            if (!container || !prose) effectiveWrap = 'none'
+            const wideAgentSide = agent && (wrap === 'side' || wrap === 'auto') && container?.clientWidth >= 500
+            const sideBlocks = effectiveWrap === 'side' ? followingSideProse(prose, slot) : []
+            const sideProse = wideAgentSide && prose
+              ? agentSideWrapProse(item, sideBlocks, slot, width, settings, wrap) : null
+            const shortProse = wideAgentSide && !sideProse && agentNarration(prose)
+            const preceding = wideAgentSide && !sideProse ? precedingPictureProse(pairAnchor) : null
+            const usedProse = preceding && (nextProse.has(preceding) || nextProse.has(preceding.closest('[data-dti-wrap-prose]')))
+            const pair = preceding && !usedProse && (!shortProse || preceding.textContent.trim().length > shortProse.textContent.trim().length) ? preceding : null
+            if (effectiveWrap === 'side' && (container.clientWidth < 500 || (agent && (!sideProse && !shortProse || pair)))) effectiveWrap = 'none'
+            if (effectiveWrap === 'both') {
+              const text = prose.textContent.trim()
+              if (container.clientWidth < 650 || inlineWrapWidth(item, 'both') < 160 || text.length < (/[\u3400-\u9fff]/u.test(text) ? 72 : 128))
+                effectiveWrap = 'none'
+            }
+            if (sideProse) {
+              const room = Math.max(0, container.clientWidth - 573)
+              const growBy = Math.min(sideProse.width * .18, room * .1)
+              const wideGrowth = Math.max(0, container.clientWidth - 1080) * .4
+              const expanded = Math.min(sideProse.width + growBy + wideGrowth,
+                Math.max(sideProse.width + growBy, agentSideWidth(item, width, container.clientWidth)))
+              item.style.setProperty('--dti-side-width', Math.round(expanded) + 'px')
+            } else if (shortProse && !pair) {
+              const sideWidth = agentSideWidth(item, width, container.clientWidth)
+              const tall = photo.naturalHeight > photo.naturalWidth * 1.18
+              item.style.setProperty('--dti-side-width', (tall ? Math.min(sideWidth, 220) : sideWidth) + 'px')
+            } else item.style.removeProperty('--dti-side-width')
+            item.removeAttribute('data-dti-agent-independent')
+            setCustomWrap(item, effectiveWrap === 'side' ? container.clientWidth : 0, width, offset)
+            if (effectiveWrap === 'none') {
+              if (agent) {
+                if (!container || container.clientWidth < 500) item.dataset.dtiInlineLayout = 'center'
+                else if (wideAgentSide && item.dataset.dtiInlineLayout === 'center') item.dataset.dtiInlineLayout = 'right'
+                const sideWidth = wideAgentSide ? agentSideWidth(item, width, container.clientWidth) + 'px' : null
+                item.style.setProperty('--dti-inline-width', sideWidth || agentIndependentWidth(item, width, wrap))
+                if (!pair) item.dataset.dtiAgentIndependent = photo.naturalHeight > photo.naturalWidth * 1.18 ? 'portrait' : ''
+                if (pair) {
+                  // Reserve room in the previous passage and keep both nodes in their original reading order.
+                  clearProse(pair)
+                  delete item.dataset.dtiInlineWrap
+                  item.dataset.dtiPicturePair = ''
+                  const pairContext = pairAnchor.parentElement
+                  pairContext.dataset.dtiLayoutFlow = ''
+                  const height = Math.ceil(item.getBoundingClientRect().height) + 'px'
+                  item.style.setProperty('--dti-pair-height', height)
+                  pair.style.setProperty('--dti-pair-height', height)
+                  pair.style.setProperty('--dti-pair-width', sideWidth)
+                  pair.dataset.dtiBeforePicture = item.dataset.dtiInlineLayout
+                  nextContexts.add(pairContext)
+                  nextProse.add(pair)
+                  nextObserved.add(item)
+                }
+              }
+              delete item.dataset.dtiInlineWrap
+              item.style.removeProperty('--dti-center-width')
+              item.style.removeProperty('--dti-center-overlap')
+              if (prose && markedProse.has(prose)) clearProse(prose)
+              if (prose && !settings.caption && !settings.actions) {
+                prose.dataset.dtiCompactProse = ''
+                nextProse.add(prose)
+              }
+              continue
+            }
+            if (effectiveWrap === 'side' && item.dataset.dtiInlineLayout === 'center') item.dataset.dtiInlineLayout = 'right'
+            item.dataset.dtiInlineWrap = effectiveWrap
+            container.dataset.dtiLayoutFlow = ''
+            for (const block of effectiveWrap === 'side' ? sideBlocks : [prose]) {
+              if (block.hasAttribute('data-dti-before-picture')) clearProse(block)
+              block.dataset.dtiWrapProse = effectiveWrap
+              block.toggleAttribute('data-dti-compact-prose', block === prose && !settings.caption && !settings.actions)
+              block.toggleAttribute('data-dti-text-scaled', textScale !== 100)
+              if (textScale === 100) block.style.removeProperty('--dti-text-scale')
+              else block.style.setProperty('--dti-text-scale', textScale / 100)
+              nextProse.add(block)
+            }
+            nextContexts.add(container)
+            if (effectiveWrap === 'both') {
+              const requested = typeof width === 'string' ? container.clientWidth * parseFloat(width) / 100 : width || container.clientWidth * .38
+              const centerWidth = Math.min(requested, inlineWrapWidth(item, 'both')) + 'px'
+              item.style.setProperty('--dti-center-width', centerWidth)
+              prose.style.setProperty('--dti-center-width', centerWidth)
+              const overlap = Math.ceil(item.getBoundingClientRect().height) + 'px'
+              item.style.setProperty('--dti-center-overlap', overlap)
+              prose.style.setProperty('--dti-center-overlap', overlap)
+              const fitKey = [container.clientWidth, centerWidth, overlap, textScale, prose.textContent.length].join(':')
+              let fit = centerFits.get(prose)
+              if (fit?.key !== fitKey || fit.resume && (!prose.contains(fit.resume) || !fit.resume.hasAttribute('data-dti-center-resume'))) {
+                const okay = fitCenteredProse(prose, item.getBoundingClientRect())
+                fit = { key: fitKey, okay, resume: prose.querySelector('[data-dti-center-resume]') }
+                centerFits.set(prose, fit)
+              }
+              if (!fit.okay) {
+                delete item.dataset.dtiInlineWrap
+                clearProse(prose)
+                prose.toggleAttribute('data-dti-compact-prose', !settings.caption && !settings.actions)
+              }
+              nextObserved.add(item)
+            }
+          }
+          for (const item of previous) if (!next.has(item)) clear(item)
+          for (const el of contexts) if (!nextContexts.has(el)) delete el.dataset.dtiLayoutFlow
+          for (const el of markedProse) if (!nextProse.has(el)) clearProse(el)
+          const controlWidths = [...controlImages].map(([item, image]) => [item, image.getBoundingClientRect().width])
+          for (const [item, width] of controlWidths) {
+            item.toggleAttribute('data-dti-ready-controls', width > 0)
+            if (width > 0) item.style.setProperty('--dti-control-width', width + 'px')
+          }
+          for (const el of observed) if (!nextObserved.has(el)) resize.unobserve(el)
+          for (const el of nextObserved) if (!observed.has(el)) resize.observe(el)
+          previous = next
+          contexts = nextContexts
+          markedProse = nextProse
+          observed = nextObserved
+          if (active && !next.has(active)) setFigure(null)
+        }
+        function clear(item) {
+          for (const attr of ['dtiInlineLayout', 'dtiInlineSeparation', 'dtiInlineWrap', 'dtiInlineEditing', 'dtiInlineSelected', 'dtiWidthActive', 'dtiHideCaption', 'dtiHideActions', 'dtiCustomSide', 'dtiAgentIndependent', 'dtiPicturePair', 'dtiReadyControls']) delete item.dataset[attr]
+          for (const name of ['--dti-inline-width', '--dti-inline-offset', '--dti-side-width', '--dti-center-width', '--dti-center-overlap', '--dti-custom-inset', '--dti-pair-height', '--dti-control-width']) item.style.removeProperty(name)
+        }
+        function clearProse(prose) {
+          clearCenteredResume(prose)
+          delete prose.dataset.dtiWrapProse
+          delete prose.dataset.dtiCompactProse
+          delete prose.dataset.dtiTextScaled
+          delete prose.dataset.dtiBeforePicture
+          for (const name of ['--dti-text-scale', '--dti-center-width', '--dti-center-overlap', '--dti-pair-width', '--dti-pair-height']) prose.style.removeProperty(name)
+        }
+        const resize = new ResizeObserver(() => { if (!scheduled) scheduled = requestAnimationFrame(sync) })
+        const loaded = event => {
+          if (!scheduled && event.target.matches?.('img') && event.target.closest(DISPLAY_FIGURES)) scheduled = requestAnimationFrame(sync)
+        }
+        const observer = new MutationObserver(changes => {
+          if (scheduled || !changes.some(change => change.target.closest?.(DISPLAY_FIGURES) ||
+            [...change.addedNodes, ...change.removedNodes].some(node => node.nodeType === 1 &&
+              (node.matches(DISPLAY_FIGURES) || node.querySelector(DISPLAY_FIGURES))))) return
+          scheduled = requestAnimationFrame(sync)
+        })
+        syncRef.current = () => { cancelAnimationFrame(scheduled); sync() }
+        sync()
+        document.body.addEventListener('load', loaded, true)
+        observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'data-dti-plan-align', 'data-dti-plan-width', 'data-dti-plan-wrap'] })
+        return () => {
+          cancelAnimationFrame(scheduled); observer.disconnect(); resize.disconnect(); syncRef.current = null
+          document.body.removeEventListener('load', loaded, true)
+          for (const item of previous) clear(item)
+          for (const el of contexts) delete el.dataset.dtiLayoutFlow
+          for (const el of markedProse) clearProse(el)
+        }
+      }, [settings, active])
+      React.useLayoutEffect(() => { if (active) syncRef.current?.() }, [active, draft])
+      React.useLayoutEffect(() => {
+        if (!active) return
+        const image = active.querySelector('img')
+        const grip = handle.current
+        if (!image || !grip) return
+        const positionHandle = () => {
+          const outer = active.getBoundingClientRect()
+          const picture = image.getBoundingClientRect()
+          grip.style.setProperty('--dti-inline-handle-x', Math.max(2, (settings.align === 'right' ? picture.left : picture.right - grip.offsetWidth) - outer.left) + 'px')
+          grip.style.setProperty('--dti-inline-handle-y', Math.max(2, picture.bottom - outer.top - grip.offsetHeight) + 'px')
+          const value = Math.round(picture.width)
+          const max = Math.max(IMAGE_WIDTH_LIMIT.min, Math.min(IMAGE_WIDTH_LIMIT.max, inlineWrapWidth(active, active.dataset.dtiInlineWrap)))
+          setWidthMetrics(previous => previous?.item === active && previous.value === value && previous.max === max ? previous : { item: active, value, max })
+        }
+        const ro = new ResizeObserver(positionHandle)
+        ro.observe(active)
+        ro.observe(image)
+        positionHandle()
+        return () => ro.disconnect()
+      }, [active, settings.align, settings.offset, draft?.offset])
+
+      React.useEffect(() => {
+        if (!active) return
+        const select = event => {
+          if (event.target.closest?.('.dti-inline-layout-controls')) return
+          const item = event.target.closest?.('[data-dti-inline-layout]')
+          if (!item || !event.target.closest?.('img, .dsh-tavern-image-preview')) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (!saving && item !== active) { setFigure(item); setNote('') }
+        }
+        const escape = event => {
+          if (event.key !== 'Escape' || document.querySelector('dialog:modal')) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (drag.current || sliderEdit.current) { drag.current = null; sliderEdit.current = null; cancelAnimationFrame(frame.current); setDraft(null) }
+          else { setFigure(null); setDraft(null) }
+        }
+        document.addEventListener('click', select, true)
+        document.addEventListener('keydown', escape, true)
+        return () => {
+          document.removeEventListener('click', select, true)
+          document.removeEventListener('keydown', escape, true)
+          cancelAnimationFrame(frame.current)
+        }
+      }, [active, saving])
+
+      async function saveInline(next) {
+        if (saving) return
+        setDraft(next)
+        setSaving(true)
+        setNote('')
+        try {
+          const payload = {}
+          if (next.width !== undefined) payload.imageDisplayWidth = next.width
+          if (next.align) payload.imageDisplayAlign = next.align
+          if (next.offset !== undefined) payload.imageDisplayOffset = next.offset
+          if (next.textScale !== undefined) payload.imageDisplayTextScale = next.textScale
+          const response = await jsonFetch(BASE + '/config', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ config: payload }) })
+          publishInlineConfig(response.state?.config)
+          setNote('图片显示默认设置已保存')
+        } catch (error) { setNote('保存失败：' + error.message) }
+        finally { setDraft(null); setSaving(false) }
+      }
+
+      if (!active || !createPortal) return null
+      const actualWidth = () => Math.round(active.querySelector('img')?.getBoundingClientRect().width || settings.width || IMAGE_WIDTH_LIMIT.fallback)
+      const limitWidth = value => normalizeImageWidth(Math.min(value, inlineWrapWidth(active, active.dataset.dtiInlineWrap)))
+      const startResize = event => {
+        if (event.button !== 0 || event.isPrimary === false || saving) return
+        event.preventDefault()
+        event.currentTarget.focus({ preventScroll: true })
+        const width = actualWidth()
+        drag.current = { x: event.clientX, width, next: width, id: event.pointerId }
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }
+      const moveResize = event => {
+        const current = drag.current
+        if (current?.id !== event.pointerId) return
+        current.next = limitWidth(current.width + (event.clientX - current.x) * (settings.align === 'right' ? -1 : settings.align === 'center' ? 2 : 1))
+        cancelAnimationFrame(frame.current)
+        frame.current = requestAnimationFrame(() => setDraft({ width: current.next }))
+      }
+      const finishResize = (event, save) => {
+        const current = drag.current
+        if (current?.id !== event.pointerId) return
+        cancelAnimationFrame(frame.current)
+        drag.current = null
+        if (save && current.next !== current.width) void saveInline({ width: current.next })
+        else setDraft(null)
+      }
+      const keyResize = event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || saving || drag.current) return
+        event.preventDefault()
+        const delta = event.shiftKey ? 40 : 12
+        const next = event.key === 'Home' ? IMAGE_WIDTH_LIMIT.min : event.key === 'End' ? IMAGE_WIDTH_LIMIT.max
+          : actualWidth() + (event.key === 'ArrowRight' ? delta : -delta)
+        void saveInline({ width: limitWidth(next) })
+      }
+      function finishSlider(key, commit = true) {
+        const edit = sliderEdit.current
+        if (edit?.key !== key) return
+        sliderEdit.current = null
+        if (commit && edit.value !== edit.start) void saveInline({ [key]: edit.value })
+        else setDraft(null)
+      }
+      function inlineSlider({ key, label, unit, min, max, saved, ref }) {
+        const value = Math.min(max, Math.max(min, draft?.[key] ?? saved))
+        const display = value + unit
+        return h('label', { className: 'dti-inline-width' }, h('span', null, label),
+          h('input', { ref, type: 'range', min, max, value, 'aria-label': label, 'aria-valuetext': display, disabled: saving,
+            onChange: event => {
+              const next = event.target.valueAsNumber
+              if (sliderEdit.current?.key !== key) sliderEdit.current = { key, start: saved }
+              sliderEdit.current.value = next
+              setNote('')
+              setDraft({ [key]: next })
+            },
+            onPointerUp: () => finishSlider(key),
+            onPointerCancel: () => finishSlider(key, false),
+            onBlur: () => finishSlider(key),
+            onKeyUp: event => {
+              if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter'].includes(event.key)) finishSlider(key)
+            } }),
+          h('span', { 'aria-hidden': true }, display))
+      }
+      const widthMax = widthMetrics?.item === active ? widthMetrics.max : IMAGE_WIDTH_LIMIT.max
+      const widthValue = widthMetrics?.item === active && widthMetrics.value ? widthMetrics.value : actualWidth()
+      const alignment = draft?.align || settings.align
+      return h(React.Fragment, null,
+        createPortal(h('button', { type: 'button', ref: handle, className: 'dti-inline-resize', 'aria-label': '拖动调整图片大小，可用方向键',
+          disabled: saving, onPointerDown: startResize, onPointerMove: moveResize, onPointerUp: event => finishResize(event, true),
+          onPointerCancel: event => finishResize(event, false), onLostPointerCapture: event => finishResize(event, false), onKeyDown: keyResize }, '↔'), active),
+        createPortal(h('div', { className: 'dti-inline-layout-controls', role: 'group', 'aria-label': '正文图片显示编辑' },
+          inlineSlider({ key: 'width', label: '显示宽度', unit: ' px', min: IMAGE_WIDTH_LIMIT.min, max: widthMax, saved: widthValue, ref: widthSlider }),
+          alignment === 'custom' ? inlineSlider({ key: 'offset', label: '水平位置', unit: '%', min: 0, max: 100, saved: settings.offset }) : null,
+          h('div', { className: 'dti-inline-adjustments' },
+            h('div', { className: 'dti-inline-alignment', role: 'group', 'aria-label': '位置' },
+              INLINE_ALIGNMENTS.map(([key, label]) => h('button', { key, type: 'button', 'aria-pressed': alignment === key,
+                disabled: saving, onClick: () => void saveInline({ align: key }) }, label))),
+            settings.wrap ? h('label', { className: 'dti-inline-text-size' }, '文字大小',
+              h('input', { key: settings.textScale, type: 'number', min: 80, max: 130, defaultValue: settings.textScale,
+                onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur() },
+                onBlur: event => {
+                  const next = normalizeWrapTextScale(event.target.value)
+                  event.target.value = next
+                  if (next !== settings.textScale) void saveInline({ textScale: next })
+                } }), '%') : null,
+            h('button', { type: 'button', className: 'dti-inline-reset', disabled: saving || !settings.width && settings.align === 'center' && settings.offset === 50,
+              onClick: () => void saveInline({ width: 0, align: 'center', offset: 50 }) }, '恢复默认'),
+            h('button', { type: 'button', className: 'dti-inline-done', disabled: saving, onClick: () => { setFigure(null); setDraft(null) } }, '完成')),
+          h('span', { role: 'status', 'data-error': note.startsWith('保存失败') || undefined }, note)), document.body))
+    }
+
+    function installHostPromptEditor() {
+      const fallback = new WeakSet()
+      let request = 0
+      let currentPanel
+      try { if (typeof require('react-dom').createPortal !== 'function') return } catch { return }
+      const edit = event => {
+        const button = event.target.closest?.('button:is([title^="自己改这张图"], [data-dsh-illustration-action="redraw"], [data-dsh-illustration-action="image-edit"]):not(:disabled)')
+        if (!button || event.defaultPrevented || fallback.has(button) || typeof openPromptEditor !== 'function') return
+        const figure = button.closest(DISPLAY_FIGURES)
+        const image = figure?.querySelector('.dsh-tavern-image-preview img[src]')
+        if (!image) return
+        const url = new URL(image.src)
+        if (url.pathname !== '/api/dsh-tavern/plugin-media' || url.searchParams.has('version')) return
+        const gameId = url.searchParams.get('sessionId')
+        const mediaId = url.searchParams.get('id')
+        if (!gameId || !mediaId) return
+        const action = button.dataset.dshIllustrationAction
+        const mode = action === 'image-edit' ? 'edit' : 'redraw'
+        const expanded = action === 'redraw' || mode === 'edit'
+        event.preventDefault()
+        event.stopPropagation()
+        const current = ++request
+        if (currentPanel?.image === image && currentPanel.url === url.href && currentPanel.target.isConnected) {
+          openPromptEditor({ forInlineTarget: currentPanel.target, trigger: button, mode, expanded, toggleInline: mode === 'redraw' })
+          currentPanel.target.scrollIntoView({ block: 'nearest' })
+          return
+        }
+        const params = new URLSearchParams({ gameId, mediaId })
+        const turn = figure.closest('[data-chat-turn]')?.dataset.chatTurn
+        if (turn) params.set('turn', turn)
+        const recover = () => {
+          if (current !== request || !button.isConnected || image.src !== url.href) return
+          fallback.add(button)
+          button.click()
+          fallback.delete(button)
+        }
+        jsonFetch(BASE + '/media-prompt?' + params, { cache: 'no-store' }).then(result => {
+          if (!result?.ok || !validMediaContext(result.context)) { recover(); return }
+          if (current !== request || !button.isConnected || image.src !== url.href) return
+          const anchor = figure.closest('[data-dsh-script-media]') || figure
+          const target = document.createElement('div')
+          target.className = 'dti-remake-mount'
+          anchor.after(target)
+          currentPanel = { image, target, url: url.href }
+          openEditorFor(result.context.jobId, '插图', result.context, {
+            inlineTarget: target, trigger: button, imageUrl: url.href, mode, expanded,
+          })
+          if (mode === 'edit') {
+            requestAnimationFrame(() => { if (target.isConnected) target.scrollIntoView({ block: 'nearest' }) })
+          }
+        }).catch(recover)
+      }
+      document.addEventListener('click', edit, true)
+      return () => { request++; document.removeEventListener('click', edit, true) }
     }
 
     function ImagePlacementPanel() {
@@ -1510,6 +2612,44 @@ function versionsOf(jobId) {
       }, [])
       React.useEffect(() => { setCollapsed(false); setOffset(null) }, [settings.position])
 
+      function collectPictures() {
+        return [...document.querySelectorAll(DISPLAY_FIGURES)].flatMap(element => {
+          if (element.parentElement?.closest(DISPLAY_FIGURES)) return []
+          const img = element.querySelector('img')
+          const src = img?.getAttribute('src')
+          if (!src) return []
+          return [{ src, title: img.alt || '正文插图', element, anchor: element.closest('[data-chat-turn]') || element }]
+        })
+      }
+
+      function viewPictures(records, index, source, note) {
+        const item = records[index]
+        if (!item) return
+        const images = records.map(({ src, title, element }, key) => ({ url: src, alt: title, element, key }))
+        openImageOverlay?.({ open: true, images, index, note, source, key: index, launchBox: source?.getBoundingClientRect() })
+      }
+
+      React.useEffect(installHostPromptEditor, [])
+
+      React.useEffect(() => {
+        if (settings.position !== 'inline') return
+        const open = event => {
+          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || typeof openImageOverlay !== 'function') return
+          const button = event.target.closest?.('.dsh-tavern-image-preview')
+          const figure = button?.closest(DISPLAY_FIGURES)
+          if (!figure) return
+          if (figure.closest('[data-dti-inline-editing]')) return
+          const records = collectPictures().filter(record => record.element.getClientRects().length)
+          const index = records.findIndex(record => record.element === figure)
+          if (index < 0) return
+          event.preventDefault()
+          event.stopPropagation()
+          viewPictures(records, index, button.querySelector('img'), '场景插画')
+        }
+        document.addEventListener('click', open, true)
+        return () => document.removeEventListener('click', open, true)
+      }, [settings.position])
+
       React.useEffect(() => {
         if (settings.position === 'inline') { setPictures([]); return }
         let records = []
@@ -1521,14 +2661,7 @@ function versionsOf(jobId) {
           if (document.hidden) return
           if (needsScan) {
             needsScan = false
-            records = [...document.querySelectorAll(DISPLAY_FIGURES)].flatMap(element => {
-              if (element.parentElement?.closest(DISPLAY_FIGURES)) return []
-              const img = element.querySelector('img')
-              const src = img?.getAttribute('src')
-              if (!src) return []
-              const anchor = element.closest('[data-chat-turn]') || element
-              return [{ src, title: img.alt || '正文插图', element, anchor }]
-            })
+            records = collectPictures()
             setPictures(previous => previous.length === records.length && previous.every((item, index) =>
               item.src === records[index].src && item.title === records[index].title && item.element === records[index].element) ? previous : records)
           }
@@ -1601,8 +2734,8 @@ function versionsOf(jobId) {
         }
       }, [settings.position, settings.follow])
 
-      const widthRule = settings.width && settings.position === 'inline' ? `:is(${DISPLAY_FIGURES}) img { width: min(${settings.width}px, 100%, 96vw) !important; max-height: none !important; height: auto !important; }` : ''
-      if (settings.position === 'inline') return widthRule ? h('style', null, widthRule) : null
+      if (settings.position === 'inline') return h(React.Fragment, null,
+        h(InlineImageLayout, { settings }), h('style', null, INLINE_IMAGE_CSS))
       const index = Math.max(0, pictures.findIndex(item => item.src === selected))
       const picture = pictures[index]
       const btn = { ...buttonStyle, padding: '3px 7px', fontSize: 12 }
@@ -1617,7 +2750,8 @@ function versionsOf(jobId) {
         event.currentTarget.setPointerCapture(event.pointerId)
       }
       return h(React.Fragment, null,
-        h('style', null, widthRule, `:is(${DISPLAY_FIGURES}) { min-height: 1px; min-width: 1px; } :is(${DISPLAY_FIGURES}) img { display: none !important; }`),
+        h(InlineImageLayout, { settings }),
+        h('style', null, INLINE_IMAGE_CSS, `:is(${DISPLAY_FIGURES}) { min-height: 1px; min-width: 1px; } :is(${DISPLAY_FIGURES}) > :is(img, .dsh-tavern-image-preview, .dti-inline-picture-frame) { display: none !important; }`),
         picture ? h('aside', { 'data-dti-placement': settings.position, 'aria-label': '正文图片查看器',
           style: { position: 'fixed', ...position, zIndex: 110, width, maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box',
             border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 10, padding: 8, boxShadow: '0 8px 24px #0003',
@@ -1635,7 +2769,7 @@ function versionsOf(jobId) {
             collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': '下一张正文图片', disabled: index + 1 >= pictures.length, onClick: () => select(pictures[index + 1].src) }, '›'),
             h('button', { type: 'button', style: btn, onClick: () => setCollapsed(value => !value) }, collapsed ? '展开' : '收起')),
           collapsed ? null : h('button', { type: 'button', style: { display: 'flex', flex: '0 1 auto', minHeight: 0, width: '100%', overflow: 'hidden', border: 0, background: 'transparent', padding: 0, marginTop: 6, cursor: 'zoom-in' },
-            onClick: () => openImageOverlay?.({ open: true, images: pictures.map(item => ({ url: item.src, alt: item.title, element: item.element })), index, note: '正文插图' }) },
+            onClick: event => viewPictures(pictures, index, event.currentTarget.querySelector('img'), '正文插图') },
             h('img', { src: picture.src, alt: picture.title, style: { display: 'block', width: '100%', minHeight: 0, objectFit: 'contain', borderRadius: 6 } })),
           collapsed ? null : h('div', { style: { display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8, marginTop: 8 } },
             h('input', { type: 'range', min: IMAGE_WIDTH_LIMIT.min, max: IMAGE_WIDTH_LIMIT.max, step: 1,
@@ -1677,127 +2811,290 @@ function versionsOf(jobId) {
         },
         onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur() } }))
     }
-    const workflowFieldKey = ({ node, input }) => JSON.stringify([String(node), String(input)])
-    const workflowFieldLabel = field => '#' + field.node + ' ' + field.title + ' · ' + field.input
-    const workflowInputMatches = (field, query) => [field.node, field.title, field.classType, field.input, field.type]
-      .some(value => String(value).toLowerCase().includes(query))
+    const IMAGE_EDIT_CSS = `
+      .dti-image-edit {
+        --edit-surface: var(--dsw-specific-input-major, Canvas);
+        --edit-ink: var(--dsw-alias-label-primary, CanvasText);
+        --edit-muted: var(--dsw-alias-label-secondary, GrayText);
+        --edit-line: var(--dsw-alias-border-l2, ButtonBorder);
+        --edit-subtle: color-mix(in srgb, var(--edit-ink) 4%, var(--edit-surface));
+        --edit-accent: var(--dsw-alias-brand-primary, Highlight);
+        box-sizing: border-box; inset: 0; width: min(92vw, 960px); max-width: none; max-height: min(88vh, 760px);
+        margin: auto; padding: 0; border: 1px solid var(--edit-line); border-radius: 14px; overflow: auto;
+        background: var(--edit-surface); color: var(--edit-ink); box-shadow: 0 20px 62px rgb(0 0 0 / .22);
+        font: inherit; font-size: 13px;
+      }
+      .dti-image-edit::backdrop { background: rgb(15 23 42 / .43); backdrop-filter: blur(4px); }
+      .dti-remake .dti-image-edit[data-embedded] { width: 100%; max-height: none; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .dti-remake .dti-image-edit[data-embedded] :is(.dti-edit-visual, .dti-edit-controls) { padding: 4px 5px; gap: 8px; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-visual { background: transparent; border: 0; }
+      .dti-remake .dti-image-edit[data-embedded] .dti-edit-stage { height: clamp(115px, 23vh, 220px); }
+      @media (max-width: 640px) {
+        .dti-remake .dti-image-edit[data-embedded] .dti-edit-layout { grid-template-columns: minmax(0, 1fr); }
+      }
+      .dti-image-edit .dti-edit-header {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 55px;
+        position: sticky; top: 0; z-index: 2; padding: 0 16px; border-bottom: 1px solid var(--edit-line);
+        background: color-mix(in srgb, var(--edit-surface) 90%, transparent); backdrop-filter: blur(12px);
+      }
+      .dti-image-edit .dti-edit-header h2 { margin: 0; font-size: 16px; font-weight: 650; }
+      .dti-image-edit .dti-edit-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); }
+      .dti-image-edit :is(.dti-edit-visual, .dti-edit-controls) { display: flex; flex-direction: column; min-width: 0; padding: 16px; gap: 13px; }
+      .dti-image-edit .dti-edit-visual { background: var(--edit-subtle); border-inline-end: 1px solid var(--edit-line); }
+      .dti-image-edit .dti-edit-frames { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .dti-image-edit .dti-edit-frames:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+      .dti-image-edit .dti-edit-frames[data-comparison] > :first-child { grid-column: 1 / -1; }
+      .dti-image-edit .dti-edit-frames[data-comparison] > :first-child .dti-edit-stage { height: clamp(130px, 23vh, 220px); }
+      .dti-image-edit .dti-edit-result-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+      .dti-image-edit .dti-edit-frame { min-width: 0; margin: 0; }
+      .dti-image-edit .dti-edit-frame figcaption { margin-bottom: 6px; font-weight: 600; }
+      .dti-image-edit .dti-edit-stage {
+        position: relative; display: grid; place-items: center; min-height: 0; height: clamp(156px, 34vh, 350px);
+        box-sizing: border-box; border: 1px solid var(--edit-line); border-radius: 8px; overflow: hidden; background: var(--edit-surface);
+      }
+      .dti-image-edit .dti-edit-stage img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+      .dti-image-edit .dti-edit-stage > span { color: var(--edit-muted); }
+      .dti-image-edit .dti-edit-markup { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      .dti-image-edit .dti-edit-markup[data-drawing] { pointer-events: auto; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
+      .dti-image-edit .dti-edit-markup:focus-visible { outline: 2px solid var(--edit-accent); outline-offset: -3px; }
+      .dti-image-edit .dti-edit-mark-outline { fill: rgb(255 73 145 / .12); stroke: #17121b; stroke-width: 4; vector-effect: non-scaling-stroke; }
+      .dti-image-edit .dti-edit-mark-line { fill: none; stroke: #ff7bb0; stroke-width: 2; vector-effect: non-scaling-stroke; }
+      .dti-image-edit .dti-edit-mark-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+      .dti-image-edit .dti-edit-mark-tools .dti-edit-button[aria-pressed=true] {
+        background: var(--edit-subtle); border-color: var(--edit-accent);
+      }
+      .dti-image-edit .dti-edit-strip { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
+      .dti-image-edit .dti-edit-reference { display: grid; gap: 4px; width: 84px; }
+      .dti-image-edit .dti-edit-reference img { display: block; width: 100%; aspect-ratio: 1.25; object-fit: contain; border-radius: 6px; background: var(--edit-surface); }
+      .dti-image-edit .dti-edit-reference:first-child img { box-shadow: 0 0 0 1px var(--edit-line); }
+      .dti-image-edit :is(.dti-edit-image-actions, .dti-edit-actions) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+      .dti-image-edit .dti-edit-actions { gap: 8px; }
+      .dti-image-edit .dti-edit-field { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
+      .dti-image-edit :is(textarea, select, input:not([type=file])) {
+        box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--edit-line);
+        border-radius: 7px; background: var(--edit-surface); color: var(--edit-ink); font: inherit;
+      }
+      .dti-image-edit textarea { min-height: 114px; resize: vertical; font-weight: 400; }
+      .dti-image-edit :is(.dti-edit-button, .dti-edit-upload) {
+        display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 33px; padding: 4px 9px;
+        border: 1px solid var(--edit-line); border-radius: 7px; background: var(--edit-surface); color: var(--edit-ink); font: inherit; cursor: pointer;
+      }
+      .dti-image-edit .dti-edit-icon { width: 28px; min-height: 28px; padding: 0; }
+      .dti-image-edit .dti-edit-image-actions .dti-edit-button { min-height: 24px; padding: 0 4px; font-size: 11px; }
+      .dti-image-edit .dti-edit-image-actions .dti-edit-icon { width: 18px; }
+      .dti-image-edit :is(.dti-edit-button, .dti-edit-upload):hover:not(:disabled, :has(:disabled)) { background: var(--edit-subtle); }
+      .dti-image-edit :is(button, select, textarea):focus-visible, .dti-image-edit .dti-edit-upload:has(:focus-visible) { outline: 2px solid var(--edit-accent); outline-offset: 2px; }
+      .dti-image-edit .dti-edit-primary.dti-edit-button { background: var(--edit-accent); color: var(--dsw-alias-brand-text, HighlightText); border-color: transparent; font-weight: 600; }
+      .dti-image-edit .dti-edit-primary.dti-edit-button:hover:not(:disabled) { background: color-mix(in srgb, var(--edit-accent) 90%, var(--edit-ink)); }
+      .dti-image-edit :is(button:disabled, .dti-edit-upload:has(:disabled)) { opacity: .5; cursor: default; }
+      .dti-image-edit .dti-edit-upload { position: relative; min-height: 60px; padding: 4px 8px; border-style: dashed; }
+      .dti-image-edit .dti-edit-upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: inherit; }
+      .dti-image-edit .dti-edit-options > summary { cursor: pointer; color: var(--edit-muted); }
+      .dti-image-edit .dti-edit-options > summary + div { margin-top: 8px; }
+      .dti-image-edit :is(.dti-edit-progress, .dti-edit-error) { margin: 0; color: var(--edit-muted); overflow-wrap: anywhere; }
+      .dti-image-edit .dti-edit-error { color: var(--dsw-alias-state-error-primary, var(--edit-ink)); }
+      @media (max-width: 640px) {
+        .dti-image-edit { width: 94vw; max-height: 92dvh; }
+        .dti-image-edit .dti-edit-layout { grid-template-columns: minmax(0, 1fr); }
+        .dti-image-edit .dti-edit-visual { border-inline-end: 0; border-bottom: 1px solid var(--edit-line); }
+        .dti-image-edit .dti-edit-stage { height: clamp(120px, 23vh, 220px); }
+      }
+    `
 
-    function WorkflowInputPanel({ workflow, fields = [], onSave, onOpenGraph }) {
-      const [query, setQuery] = React.useState('')
-      const [selected, select] = React.useState('')
-      const [text, setText] = React.useState('')
-      const [manual, setManual] = React.useState(false)
-      const [adding, setAdding] = React.useState(false)
-      const [busy, setBusy] = React.useState(false)
-      const [note, setNote] = React.useState('')
-      const search = query.trim().toLowerCase()
-      const strings = fields.filter(field => field.editable && typeof workflow.prompt[field.node]?.inputs?.[field.input] === 'string')
-      const images = strings.filter(field => field.image)
-      const textFields = strings.filter(field => field.text && !field.image)
-      const current = strings.find(field => workflowFieldKey(field) === selected)
-      const configured = workflow.bindings?.referenceImages || []
-      const rows = configured.length ? configured : images.length === 1 ? [images[0]] : []
-      const imageCandidates = strings.filter(field => manual || field.image || rows.some(item => workflowFieldKey(item) === workflowFieldKey(field)))
-      const matches = fields.filter(field => workflowInputMatches(field, search))
-      async function save(patch) {
-        if (busy) return
-        setBusy(true)
-        setNote('')
-        try {
-          const result = await onSave(patch)
-          if (!patch) setNote(result.discovery?.recognized
-            ? '识别 ' + result.discovery.recognized + ' 种节点' + (result.discovery.unavailable.length ? '，' + result.discovery.unavailable.length + ' 种未返回定义' : '')
-            : 'ComfyUI 未返回节点定义，可按工作流里的字段手动设置。')
-          else setNote('已保存')
-          return true
-        } catch (error) {
-          setNote(String(error?.message ?? error))
-          return false
-        } finally { setBusy(false) }
-      }
-      function addToken(token) {
-        setText(currentText => currentText.includes(token) ? currentText : [currentText, token].filter(Boolean).join('\n'))
-      }
-      const available = imageCandidates.filter(field => !rows.some(item => workflowFieldKey(item) === workflowFieldKey(field)))
-      async function changeReference(value, index) {
-        const field = imageCandidates.find(item => workflowFieldKey(item) === value)
-        if (!field) return
-        const bindings = rows.map(({ node, input }) => ({ node, input }))
-        bindings[index] = { node: field.node, input: field.input }
-        if (await save({ bindings: { referenceImages: bindings } })) setAdding(false)
-      }
-      return h('section', { style: { ...PROMPT_FIELDS, marginBlock: 12 }, 'aria-label': '工作流节点输入' },
-        h('div', { style: S.row },
-          h('strong', null, '节点输入'),
-          h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: () => save() }, busy ? '处理中…' : '自动识别'),
-          h('button', { type: 'button', 'aria-label': '打开节点图', style: buttonStyle, onClick: onOpenGraph }, '可视化编辑')),
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 12 } },
-          h('span', null, '提示词：' + (workflow.bindings?.positive?.length ? '已接入' : '待识别')),
-          h('span', null, '输入图片：' + (rows.length ? rows.length + ' 个入口' : '无')),
-          h('span', null, 'LoRA：' + (workflow.bindings?.loras?.filter(item => item.enabled !== false).length || 0) + ' 个启用')),
-        h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '手动调整接入'),
-        h('input', { 'aria-label': '搜索节点或字段', placeholder: '搜索节点名称、编号或字段', style: S.input, value: query, onChange: event => setQuery(event.target.value) }),
-        h('details', null,
-          h('summary', { style: PROMPT_DISCLOSURE }, '提示词输入'),
-          h('div', { style: PROMPT_FIELDS },
-            promptField('提示词节点字段', h('select', { 'aria-label': '提示词节点字段', style: S.input, value: selected, disabled: busy, onChange: event => {
-              const field = textFields.find(item => workflowFieldKey(item) === event.target.value)
-              select(event.target.value)
-              setText(field ? workflow.prompt[field.node].inputs[field.input] : '')
-            } }, h('option', { value: '' }, '选择文字字段'),
-            textFields.filter(field => workflowFieldKey(field) === selected || workflowInputMatches(field, search)).map(field =>
-              h('option', { key: workflowFieldKey(field), value: workflowFieldKey(field) }, workflowFieldLabel(field))))),
-            current ? h(React.Fragment, null,
-              promptField('节点文字', h('textarea', { 'aria-label': '节点文字', style: promptArea(72), value: text, disabled: busy,
-                maxLength: 100000, onChange: event => setText(event.target.value) })),
-              h('div', { style: S.row },
-                ['%prompt', '%negative'].map(token => h('button', { key: token, type: 'button', style: buttonStyle, disabled: busy, onClick: () => addToken(token) }, '插入 ' + token)),
-                h('button', { type: 'button', style: S.tab(true), disabled: busy, onClick: () => save({ textFields: [{ node: current.node, input: current.input, text }] }) }, '保存节点文字'))) : null)),
-        h('details', null,
-          h('summary', { style: PROMPT_DISCLOSURE }, '参考图接入顺序'),
-          h('div', { style: PROMPT_FIELDS },
-            !configured.length && images.length > 1 ? h('div', { style: STRUCTURE_MUTED }, '尚未保存明确映射；多个接图节点时不会猜测参考图用途。') : null,
-            [...rows, ...(adding ? [null] : [])].map((binding, index) => h('div', { key: index, style: S.row },
-              promptField('参考图 ' + (index + 1), h('select', { 'aria-label': '参考图 ' + (index + 1) + ' 接入节点', style: S.input,
-                value: binding ? workflowFieldKey(binding) : '', disabled: busy, onChange: event => changeReference(event.target.value, index) },
-                !binding ? h('option', { value: '' }, '选择接图字段') : null,
-                imageCandidates.filter(field => workflowInputMatches(field, search) || rows.some(item => workflowFieldKey(item) === workflowFieldKey(field)))
-                  .map(field => h('option', { key: workflowFieldKey(field), value: workflowFieldKey(field),
-                    disabled: rows.some((item, at) => at !== index && workflowFieldKey(item) === workflowFieldKey(field)) }, workflowFieldLabel(field))))),
-              binding && configured.length ? h('button', { type: 'button', style: buttonStyle, disabled: busy,
-                onClick: () => save({ bindings: { referenceImages: rows.filter((_, at) => at !== index).map(({ node, input }) => ({ node, input })) } }) }, '移除') : null)),
-            h('div', { style: S.row },
-              available.length ? h('button', { type: 'button', style: buttonStyle, disabled: busy || adding, onClick: () => setAdding(true) }, '＋ 添加接入节点') : null,
-              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: manual, onChange: event => setManual(event.target.checked) }), '显示手动接图字段')))),
-        h('details', null,
-          h('summary', { style: PROMPT_DISCLOSURE }, '输入清单 · ' + matches.length),
-          h('ul', { style: { maxHeight: 240, overflow: 'auto', paddingInlineStart: 20 } }, matches.map(field =>
-            h('li', { key: workflowFieldKey(field) }, workflowFieldLabel(field) + ' · ' + field.type
-              + (field.linked ? ' ← #' + field.source + ' 输出 ' + field.output : field.image ? ' · 图片加载' : ''))))),
-        ),
-        note ? h('div', { role: 'status', style: STRUCTURE_MUTED }, note) : null)
+    const clampEditPosition = value => Math.min(1, Math.max(0, value))
+    function editRegionFromPoints(first, last) {
+      return { x: Math.min(first.x, last.x), y: Math.min(first.y, last.y),
+        width: Math.abs(last.x - first.x), height: Math.abs(last.y - first.y) }
     }
-    function ImageEditWorkbench({ workflows = [], config = {}, source, onClose }) {
+
+    function ImageEditRegion({ image, imageRef, marking, region, onRegion, onEnd }) {
+      const svg = React.useRef(null)
+      const pointer = React.useRef(null)
+      const [size, setSize] = React.useState(null)
+      const [draft, setDraft] = React.useState(null)
+      const [cursor, setCursor] = React.useState(null)
+      const [anchor, setAnchor] = React.useState(null)
+      React.useLayoutEffect(() => {
+        if (marking && size) svg.current?.focus({ preventScroll: true })
+        if (!marking) { pointer.current = null; setDraft(null); setCursor(null); setAnchor(null) }
+      }, [marking, size])
+
+      function point(event, bounded = true) {
+        const matrix = svg.current?.getScreenCTM()
+        if (!matrix) return null
+        const mapped = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+        const x = mapped.x / size.width, y = mapped.y / size.height
+        if (!bounded && (x < 0 || x > 1 || y < 0 || y > 1)) return null
+        return { x: clampEditPosition(x), y: clampEditPosition(y) }
+      }
+      function clearPointer() {
+        pointer.current = null
+        setDraft(null)
+      }
+      function cancelPointer(event) {
+        if (pointer.current?.id === event.pointerId) clearPointer()
+      }
+      function finish(selection) {
+        onRegion(selection)
+        onEnd()
+      }
+      function keyboard(event) {
+        if (!marking) return
+        const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+        const at = cursor || { x: .5, y: .5 }
+        const direction = directions[event.key]
+        if (direction) {
+          event.preventDefault()
+          const step = event.shiftKey ? .01 : .05
+          setCursor({ x: clampEditPosition(at.x + direction[0] * step), y: clampEditPosition(at.y + direction[1] * step) })
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          if (!anchor) { setAnchor(at); setCursor(at); return }
+          const selection = editRegionFromPoints(anchor, at)
+          if (selection.width && selection.height) finish(selection)
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          onEnd()
+        }
+      }
+      const selected = draft || (anchor && cursor ? editRegionFromPoints(anchor, cursor) : region)
+      const marks = size && selected ? {
+        x: size.width * selected.x, y: size.height * selected.y,
+        width: size.width * selected.width, height: size.height * selected.height,
+      } : null
+      const crosshair = size && cursor ? { x: size.width * cursor.x, y: size.height * cursor.y } : null
+      return h(React.Fragment, null,
+        h('img', { src: image, alt: '输入原图', ref: imageRef, draggable: false, onLoad: event => {
+          const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+          if (width && height) setSize({ width, height })
+        } }),
+        size && (marking || selected) ? h('svg', { ref: svg, className: 'dti-edit-markup', viewBox: '0 0 ' + size.width + ' ' + size.height,
+          'data-drawing': marking || undefined, 'aria-hidden': !marking || undefined,
+          ...(marking ? { role: 'group', tabIndex: 0, 'aria-label': '框选区域，用方向键移动，按两次回车确定对角位置，按 Esc 退出', onKeyDown: keyboard,
+            onPointerDown: event => {
+              if (event.button !== 0 || !event.isPrimary || pointer.current) return
+              const at = point(event, false)
+              if (!at) return
+              event.preventDefault()
+              pointer.current = { first: at, id: event.pointerId, x: event.clientX, y: event.clientY }
+              event.currentTarget.setPointerCapture(event.pointerId)
+              setAnchor(null)
+              setCursor(null)
+              setDraft(editRegionFromPoints(at, at))
+            },
+            onPointerMove: event => {
+              const start = pointer.current
+              if (start?.id !== event.pointerId) return
+              const at = point(event)
+              if (at) setDraft(editRegionFromPoints(start.first, at))
+            },
+            onPointerUp: event => {
+              const start = pointer.current
+              if (start?.id !== event.pointerId) return
+              const at = point(event)
+              clearPointer()
+              if (!at) return
+              const smallOffset = Math.abs(event.clientX - start.x) < 4 && Math.abs(event.clientY - start.y) < 4
+              const selection = smallOffset ? editRegionFromPoints(
+                { x: clampEditPosition(at.x - .12), y: clampEditPosition(at.y - .12) },
+                { x: clampEditPosition(at.x + .12), y: clampEditPosition(at.y + .12) }
+              ) : editRegionFromPoints(start.first, at)
+              if (selection.width >= .01 && selection.height >= .01) finish(selection)
+            },
+            onPointerCancel: cancelPointer, onLostPointerCapture: cancelPointer,
+          } : {}) },
+          marks ? h('rect', { ...marks, className: 'dti-edit-mark-outline' }) : null,
+          marks ? h('rect', { ...marks, className: 'dti-edit-mark-line' }) : null,
+          crosshair ? h('circle', { cx: crosshair.x, cy: crosshair.y, r: Math.min(size.width, size.height) / 100, className: 'dti-edit-mark-line' }) : null) : null)
+    }
+
+    function makeEditRegionGuide(image, region) {
+      const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('无法制作框选参考图')
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const box = [region.x * canvas.width, region.y * canvas.height, region.width * canvas.width, region.height * canvas.height]
+      const line = Math.max(1, Math.min(canvas.width, canvas.height) / 135)
+      ctx.lineWidth = line * 1.7
+      ctx.strokeStyle = '#17121b'
+      ctx.strokeRect(...box)
+      ctx.lineWidth = line
+      ctx.strokeStyle = '#ff7bb0'
+      ctx.strokeRect(...box)
+      return new Promise((resolve, reject) => canvas.toBlob(blob => {
+        if (blob) resolve(blob)
+        else reject(new Error('无法导出框选参考图'))
+      }, 'image/png'))
+    }
+
+    function ImageEditWorkbench({ workflows = [], config = {}, source, onClose, compact = false }) {
       const [images, setImages] = React.useState([])
-      const [workflowId, setWorkflowId] = React.useState('')
+      const [target, setTarget] = React.useState('')
       const [prompt, setPrompt] = React.useState('')
       const [usage, setUsage] = React.useState('plugin')
       const [busy, setBusy] = React.useState(false)
-      const [job, setJob] = React.useState(null)
+      const [runs, setRuns] = React.useState([])
+      const [compare, setCompare] = React.useState('')
       const [note, setNote] = React.useState('')
+      const [marking, setMarking] = React.useState(false)
+      const [marked, setMarked] = React.useState(null)
+      const original = React.useRef(null)
+      const markToggle = React.useRef(null)
       const pending = React.useRef(false)
       const lifetime = React.useRef(null)
+      const dialog = React.useRef(null)
+      React.useLayoutEffect(() => {
+        const element = dialog.current
+        if (!element) return
+        element.showModal()
+        return () => { if (element.open) element.close() }
+      }, [])
       React.useEffect(() => {
         const controller = new AbortController(); lifetime.current = controller
         return () => controller.abort()
       }, [])
       const worldbook = config.promptSystem === 'worldbook'
-      const templates = [...(config.promptDefault?.structure ? [{ ...config.promptDefault, id: '__default__' }] : []), ...(config.promptPresets || [])]
+      const templates = (worldbook ? [] : [...(config.promptDefault?.structure ? [{ ...config.promptDefault, id: '__default__' }] : []), ...(config.promptPresets || [])])
         .filter(item => item.enabled !== false && item.structure && item.structure.purpose !== 'generate')
       const imageWorkflows = workflows.filter(item => !item.error && item.enabled !== false && item.referenceCapacity !== 0)
-      const available = !worldbook && templates.length ? templates : imageWorkflows
-      const chosen = available.find(item => item.id === workflowId) || available.find(item => item.current) || available[0]
-      const choosingTemplate = !worldbook && templates.length > 0
+      const channels = (config.imageChannels || []).filter(supportsImageReferences)
+      const groups = [
+        ['template', '改图模板', templates],
+        ['workflow', 'ComfyUI 工作流', imageWorkflows],
+        ['channel', '在线渠道', channels],
+      ].filter(([, , items]) => items.length)
+      const options = groups.flatMap(([kind, , items]) => items.map(item => ({ kind, item, value: kind + ':' + item.id })))
+      const chosen = options.find(option => option.value === target)
+        || options.find(option => option.value === 'template:' + config.activePromptPreset)
+        || options.find(option => option.kind === 'template')
+        || options.find(option => option.value === (config.imageBackend === 'comfyui' ? 'workflow:' + config.defaultWorkflow : 'channel:' + config.activeImageChannel))
+        || options.find(option => option.item.current) || options[0]
+      const defaultTarget = config.imageBackend === 'comfyui' ? 'workflow:' + config.defaultWorkflow : 'channel:' + config.activeImageChannel
+      function referenceLimit(option) {
+        const targets = option?.item.structure?.targets || []
+        const templateTarget = targets.find(item => item.kind + ':' + item.id === defaultTarget) || targets[0]
+        const effective = option?.kind === 'template'
+          ? options.find(item => item.value === (templateTarget ? templateTarget.kind + ':' + templateTarget.id : defaultTarget)) : option
+        return effective?.kind === 'channel' ? imageReferenceLimit(effective.item) : effective?.item.referenceCapacity
+      }
+      const second = options.find(option => option.value === compare && option.value !== chosen?.value)
+      const selections = [chosen, second].filter(Boolean)
+      const limits = selections.map(referenceLimit)
+      const capacity = Math.min(16, ...limits.map(limit => limit ?? 16))
+      const excess = images.length > capacity
+      const originalId = images[0]?.id
+      const region = marked?.id === originalId ? marked?.region : null
+      const useGuide = region && limits.length > 0 && limits.every(limit => limit > images.length) && images.length < 16
+      React.useLayoutEffect(() => { setMarked(null); setMarking(false) }, [originalId])
+      function endMarking() {
+        setMarking(false)
+        markToggle.current?.focus({ preventScroll: true })
+      }
       async function putBlob(blob, name) {
         const data = await new Promise((resolve, reject) => {
           const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('无法读取图片')); reader.readAsDataURL(blob)
@@ -1819,65 +3116,156 @@ function versionsOf(jobId) {
       async function upload(event) {
         const files = Array.from(event.target.files || []); event.target.value = ''
         if (busy || pending.current) return
-        if (files.length + images.length > 16) { setNote('一次最多 16 张图片'); return }
+        if (files.length + images.length > capacity) { setNote('所选方案最多接收 ' + capacity + ' 张图片'); return }
         setBusy(true); setNote('')
         try {
           const added = []
           for (const file of files) added.push(await putBlob(file, file.name))
-          setImages(current => [...current, ...added]); setJob(null)
+          setImages(current => [...current, ...added]); setRuns([])
         } catch (error) { setNote(error.message) }
         finally { setBusy(false) }
       }
+      const isRunning = job => job && ['pending', 'running'].includes(job.state)
+      const running = runs.some(run => isRunning(run.job))
+      const jobState = job => ({ done: '编辑完成', failed: '编辑失败', cancelled: '已取消', pending: '排队中', running: '生成中', uncertain: '结果待确认' })[job?.state] || job?.state
+      const targetName = item => item.name || item.label || item.id
+      function updateRun(index, update) {
+        setRuns(current => current.map((run, at) => index === at ? { ...run, ...update } : run))
+      }
       async function generate() {
-        if (busy || pending.current || !chosen  || !images.length) return
-        pending.current = true; setBusy(true); setNote(''); setJob(null)
+        if (busy || pending.current || marking || !chosen || !images.length || excess) return
+        pending.current = true; setBusy(true); setNote(''); setRuns([])
         try {
-          const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
-          const result = await jsonFetch(BASE + '/image-edit', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...(choosingTemplate ? { templateId: chosen.id } : { workflowId: chosen.id }), prompt, sourceImages: images, requestId, usage }), signal: lifetime.current?.signal })
-          setJob(result.job)
+          let editPrompt = prompt
+          let sourceImages = images
+          if (region) {
+            const percent = value => Math.round(value * 100)
+            const coords = [region.x, region.y, region.x + region.width, region.y + region.height].map(percent)
+            const location = '以 <image1> 左上角为原点，只修改横向 ' + coords[0] + '%–' + coords[2] + '%、纵向 ' + coords[1] + '%–' + coords[3] + '% 的区域，尽量保持其他画面元素。'
+            const guideNote = useGuide ? '<image' + (images.length + 1) + '> 仅为 <image1> 的位置标注，粉色方框只用于指示范围，成图不要出现标注。' : ''
+            editPrompt = [prompt.trim(), location, guideNote].filter(Boolean).join('\n\n')
+            if (editPrompt.length > 16000) throw new Error('编辑指令太长，请为框选说明留出一些空间')
+            if (useGuide) sourceImages = [...images, await putBlob(await makeEditRegionGuide(original.current, region), '框选区域参考图.png')]
+          }
+          setRuns(selections.map(option => ({ key: option.value, label: targetName(option.item) })))
+          await Promise.all(selections.map(async (option, index) => {
+            try {
+              const result = await jsonFetch(BASE + '/image-edit', { method: 'POST', headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ [option.kind + 'Id']: option.item.id, prompt: editPrompt, sourceImages, requestId: newPromptTryoutId(), usage }), signal: lifetime.current?.signal })
+              if (!result.job?.id) throw new Error('未收到图片任务')
+              updateRun(index, { job: result.job })
+            } catch (error) { if (!lifetime.current?.signal.aborted) updateRun(index, { error: error.message }) }
+          }))
         } catch (error) { setNote(error.message) }
         finally { pending.current = false; setBusy(false) }
       }
-      const running = job && ['pending', 'running'].includes(job.state)
       React.useEffect(() => {
         if (!running) return
         const controller = new AbortController()
         const timer = setTimeout(async () => {
-          try { const result = await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(job.id), { signal: controller.signal }); setJob(result.job) }
-          catch (error) { if (!controller.signal.aborted) { setNote(error.message); setJob(current => ({ ...current })) } }
+          const updates = await Promise.all(runs.map(async ({ job }) => {
+            if (!isRunning(job)) return null
+            try {
+              const result = await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(job.id), { signal: controller.signal })
+              return { job: result.job || job, error: '' }
+            } catch (error) { return { error: error.message } }
+          }))
+          if (!controller.signal.aborted) setRuns(current => current.map((run, index) =>
+            updates[index] && isRunning(run.job) && run.job.id === runs[index].job?.id ? { ...run, ...updates[index] } : run))
         }, 1500)
         return () => { clearTimeout(timer); controller.abort() }
-      }, [job, running])
+      }, [runs, running])
       const locked = busy || running
-      const resultUrl = job?.state === 'done' ? BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1' : ''
+      const resultUrl = job => job?.state === 'done' ? BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1' : ''
+      async function continueFrom(url, target) {
+        setBusy(true)
+        setNote('')
+        try {
+          const response = await fetch(url, { signal: lifetime.current?.signal })
+          if (!response.ok) throw new Error('无法读取结果')
+          const image = await putBlob(await response.blob(), '上次编辑结果')
+          setImages([image]); setRuns([]); setTarget(target); setCompare('')
+        } catch (error) { setNote(error.message) }
+        finally { setBusy(false) }
+      }
       function move(index, offset) { setImages(current => { const next = current.slice(); [next[index], next[index + offset]] = [next[index + offset], next[index]]; return next }) }
-      return h('div', { role: onClose ? 'dialog' : undefined, 'aria-label': '图片编辑', style: onClose ? {
-        position: 'fixed', inset: '56px max(16px, 8vw) 24px', zIndex: 2147483250, background: 'var(--dsw-specific-input-major, Canvas)',
-        color: 'var(--dsw-alias-label-primary, CanvasText)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: 12, padding: 16, overflow: 'auto', boxShadow: '0 12px 60px #0005'
-      } : S.card },
-        h('div', { style: S.row }, onClose ? h('button', { type: 'button', style: buttonStyle, onClick: onClose }, '返回画廊') : null, h('strong', null, '图片编辑')),
-        h('select', { 'aria-label': choosingTemplate ? '改图模板' : '图片编辑工作流', style: { ...S.input, margin: '10px 0', maxWidth: '100%' }, value: chosen?.id || '', disabled: locked,
-          onChange: event => setWorkflowId(event.target.value) }, available.length ? available.map(item => h('option', { key: item.id, value: item.id }, item.name || item.label || item.id)) : h('option', { value: '' }, '先导入图生图工作流')),
-        h(PromptUsageField, { label: '图片用途', value: usage, allowAll: false, editable: !locked, onChange: setUsage }),
-        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } }, images.map((image, index) => h('div', { key: image.id + ':' + index, style: { width: 112 } },
-          h('img', { src: BASE + '/reference-image?id=' + image.id, alt: 'image' + (index + 1), style: { width: 112, height: 96, objectFit: 'contain', borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } }),
-          h('button', { type: 'button', style: { ...buttonStyle, padding: '3px 5px' }, disabled: locked, title: '插入图片引用', onClick: () => setPrompt(current => current + '<image' + (index + 1) + '>') }, 'image' + (index + 1)),
-          index ? h('button', { type: 'button', style: buttonStyle, disabled: locked, onClick: () => move(index, -1), 'aria-label': '前移图片 ' + (index + 1) }, '前移') : null,
-          h('button', { type: 'button', style: { ...buttonStyle, padding: '3px 5px' }, disabled: locked, onClick: () => setImages(current => current.filter((_, at) => at !== index)) }, '移除')))),
-        h('label', { style: { display: 'block', margin: '10px 0', fontSize: 12 } }, '添加输入图片', h('input', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/webp', disabled: locked, onChange: upload })),
-        h('textarea', { 'aria-label': '图片编辑指令', style: { ...S.input, width: '100%', boxSizing: 'border-box', minHeight: 100 }, value: prompt,
-          placeholder: '可直接使用所选模板；也可以写：扩展 <image1> 背景，或让 <image1> 换上 <image2> 的衣服。', disabled: locked, onChange: event => setPrompt(event.target.value) }),
-        h('div', { style: { ...S.row, marginTop: 10 } }, h('button', { type: 'button', style: buttonStyle, disabled: locked || !chosen || !images.length, onClick: generate }, locked ? '处理中…' : '生成编辑图片'),
-          running ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await jsonFetch(BASE + '/cancel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: job.id }) }); setJob(current => ({ ...current, state: 'cancelled' })) } }, '取消任务') : null),
-        note || job?.error ? h('p', { role: 'alert', style: STRUCTURE_MUTED }, note || job.error) : null,
-        job ? h('p', { role: 'status', style: STRUCTURE_MUTED }, ({ done: '编辑完成', failed: '编辑失败', cancelled: '已取消', pending: '排队中', running: '生成中' })[job.state] || job.state) : null,
-        resultUrl ? h('div', null, h('img', { src: resultUrl, alt: '编辑结果', style: { maxWidth: '100%', maxHeight: 350, objectFit: 'contain', marginTop: 10 } }),
-          h('button', { type: 'button', style: buttonStyle, onClick: async () => {
-            setBusy(true)
-            try { const response = await fetch(resultUrl); if (!response.ok) throw new Error('无法读取结果'); const image = await putBlob(await response.blob(), '上次编辑结果'); setImages([image]); setJob(null) }
-            catch (error) { setNote(error.message) } finally { setBusy(false) }
-          } }, '用结果继续图生图')) : null)
+      const referenceUrl = image => BASE + '/reference-image?id=' + encodeURIComponent(image.id)
+      const frame = (label, content) => h('figure', { className: 'dti-edit-frame' }, h('figcaption', null, label),
+        h('div', { className: 'dti-edit-stage' }, content || h('span', null, busy ? '正在载入…' : '添加一张图片')))
+      const icon = path => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+        h('path', { d: path, stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+      const button = (label, props, content) => h('button', { type: 'button', ...props,
+        className: 'dti-edit-button' + (props.className ? ' ' + props.className : ''), ...(content ? { 'aria-label': label, title: label } : {}) }, content || label)
+      return h(onClose ? 'dialog' : 'section', { ref: onClose ? dialog : undefined, 'aria-label': compact ? '基于原图改图' : '图片编辑', className: 'dti-image-edit',
+        'data-embedded': compact || undefined,
+        onCancel: onClose ? event => { event.preventDefault(); if (marking) endMarking(); else onClose() } : undefined,
+        onClick: onClose ? event => { if (event.target === event.currentTarget) onClose() } : undefined },
+        h('style', null, IMAGE_EDIT_CSS),
+        compact ? null : h('header', { className: 'dti-edit-header' }, h('h2', null, '图片编辑'),
+          onClose ? button('返回画廊', { className: 'dti-edit-icon', onClick: onClose }, icon('m4 4 8 8m0-8-8 8')) : null),
+        h('div', { className: 'dti-edit-layout' },
+          h('div', { className: 'dti-edit-visual' },
+            h('div', { className: 'dti-edit-frames', 'data-comparison': runs.length > 1 || undefined }, frame('输入原图', originalId ? h(ImageEditRegion, {
+              key: originalId, image: referenceUrl(images[0]), imageRef: original, marking: marking && !locked, region,
+              onRegion: selection => setMarked({ id: originalId, region: selection }), onEnd: endMarking,
+            }) : busy && source?.url ? h('img', { src: source.url, alt: '输入原图' }) : null),
+              runs.map((run, index) => {
+                const url = resultUrl(run.job)
+                const title = runs.length > 1 ? run.label : '编辑结果'
+                return h('figure', { key: run.key, className: 'dti-edit-frame' },
+                  h('figcaption', null, title),
+                  h('div', { className: 'dti-edit-stage' }, url ? h('img', { src: url, alt: title }) :
+                    h('span', { role: run.error || run.job?.error ? 'alert' : 'status' }, run.error || run.job?.error || jobState(run.job) || '正在提交…')),
+                  h('div', { className: 'dti-edit-result-actions' },
+                    url ? button(runs.length > 1 ? '用此结果继续' : '用结果继续图生图', {
+                      'aria-label': runs.length > 1 ? '用 ' + run.label + ' 的结果继续图生图' : undefined,
+                      disabled: locked, onClick: () => continueFrom(url, run.key),
+                    }) : null,
+                    isRunning(run.job) ? button('取消任务', { onClick: async () => {
+                      try {
+                        const result = await jsonFetch(BASE + '/cancel', { method: 'POST', headers: { 'content-type': 'application/json' },
+                          body: JSON.stringify({ id: run.job.id }), signal: lifetime.current?.signal })
+                        if (result.job) updateRun(index, { job: result.job, error: '' })
+                      } catch (error) { setNote(error.message) }
+                    } }) : null,
+                    url ? h('span', { role: 'status', className: 'dti-edit-progress' }, jobState(run.job)) : null))
+              })),
+            originalId ? h('div', { className: 'dti-edit-mark-tools' },
+              button(marking ? '结束框选' : '框选区域', { ref: markToggle, 'aria-pressed': marking, disabled: locked,
+                onClick: () => setMarking(value => !value) }),
+              region ? button('清除框选', { disabled: locked, onClick: () => { setMarked(null); endMarking() } }) : null,
+              h('span', { role: 'status', className: 'dti-edit-progress' }, marking ? '在原图上拖动或点按' :
+                region ? useGuide ? '已框选 · 附标注参考图' : '已框选 · 随指令发送范围' : '')) : null,
+            h('div', { className: 'dti-edit-strip', 'aria-label': '输入图片' }, images.map((image, index) => {
+              const tag = 'image' + (index + 1)
+              return h('div', { key: image.id + ':' + index, className: 'dti-edit-reference' },
+                h('img', { src: referenceUrl(image), alt: tag }),
+                h('div', { className: 'dti-edit-image-actions' },
+                  button(tag, { disabled: locked, title: '插入图片引用', onClick: () => setPrompt(current => current + '<' + tag + '>') }),
+                  index ? button('前移图片 ' + (index + 1), { className: 'dti-edit-icon', disabled: locked, onClick: () => move(index, -1) }, icon('M12 8H4m3-3L4 8l3 3')) : null,
+                  button('移除 ' + tag, { className: 'dti-edit-icon', disabled: locked, onClick: () => setImages(current => current.filter((_, at) => at !== index)) }, icon('m5 5 6 6m0-6-6 6'))))
+            }), h('label', { className: 'dti-edit-upload' }, icon('M8 4v8m-4-4h8'), '添加图片',
+              h('input', { type: 'file', 'aria-label': '添加输入图片', multiple: true, accept: 'image/png,image/jpeg,image/webp', disabled: locked, onChange: upload })))),
+          h('div', { className: 'dti-edit-controls' },
+            h('label', { className: 'dti-edit-field' }, '编辑方案',
+              h('select', { 'aria-label': '编辑方案', value: chosen?.value || '', disabled: locked, onChange: event => { setTarget(event.target.value); setNote('') } },
+                groups.length ? groups.map(([kind, label, items]) => h('optgroup', { key: kind, label },
+                  items.map(item => h('option', { key: item.id, value: kind + ':' + item.id }, item.name || item.label || item.id))))
+                  : h('option', { value: '' }, '请先配置支持改图的渠道或工作流'))),
+            h('label', { className: 'dti-edit-field' }, compact ? '想改哪里？' : '图片编辑指令',
+              h('textarea', { value: prompt, maxLength: 16000, placeholder: compact ? '例如：保留人物，把背景换成雨夜' : '例如：扩展 <image1> 的背景，或把 <image2> 的服装用到 <image1>。', disabled: locked, onChange: event => setPrompt(event.target.value) })),
+            options.length > 1 ? h('details', { className: 'dti-edit-options' }, h('summary', null, second ? '对比方案 · ' + targetName(second.item) : '对比方案'),
+              h('div', null, h('select', { 'aria-label': '对比方案', value: second?.value || '', disabled: locked,
+                onChange: event => setCompare(event.target.value) },
+                h('option', { value: '' }, '只生成一张'),
+                options.filter(option => option.value !== chosen?.value).map(option =>
+                  h('option', { key: option.value, value: option.value }, targetName(option.item)))))) : null,
+            h('details', { className: 'dti-edit-options' }, h('summary', null, '高级选项'),
+              h(PromptUsageField, { label: '图片用途', value: usage, allowAll: false, editable: !locked, onChange: setUsage })),
+            h('div', { className: 'dti-edit-actions' },
+              button(locked ? '处理中…' : second ? '对比生成 2 张' : compact ? '生成改图' : '生成编辑图片',
+                { className: 'dti-edit-primary', disabled: locked || marking || !chosen || !images.length || excess, onClick: generate })),
+            note || excess ? h('p', { role: 'alert', className: 'dti-edit-error' }, note || '所选方案最多接收 ' + capacity + ' 张图片') : null)))
     }
 
     let showImageEdit = null
@@ -1904,7 +3292,7 @@ function versionsOf(jobId) {
      * 服装字段与展开规则的唯一一份实现。
      *
      * 角色自带的服装、通用服装库都使用同一套分部位字段：
-     *   upper / lower / shoes / accessory / full / back / negative
+     *   upper / upperBack / lower / lowerBack / shoes / negative
      * 旧的通用库字段 body / bodyBack / fullBack 只作为读入兼容，
      * 分别映射到 upper 和 back；保存时保留原值，便于旧版本回滚。
      *
@@ -1916,7 +3304,7 @@ function versionsOf(jobId) {
     /** 逐字段写进提示词的部位，顺序即输出顺序。 */
     const OUTFIT_PART_KEYS = ['upper', 'lower', 'shoes', 'accessory', 'full']
     /** 会落盘的服装字段：新字段在前，旧字段仅兼容读入。 */
-    const OUTFIT_FIELDS = [...OUTFIT_PART_KEYS, 'back', 'negative', 'body', 'bodyBack', 'fullBack']
+    const OUTFIT_FIELDS = [...OUTFIT_PART_KEYS, 'upperBack', 'lowerBack', 'back', 'negative', 'body', 'bodyBack', 'fullBack']
     /** 旧版通用服装库的字段。 */
     const LEGACY_OUTFIT_FIELDS = ['body', 'bodyBack', 'fullBack']
 
@@ -1950,7 +3338,7 @@ function versionsOf(jobId) {
 
     /**
      * 按部位状态取这套衣服这一刻该写的字段。
-     * upper / lower 取 'sfw' | 'nsfw' | 'hidden'；back 为真时追加背面字段。
+     * upper / lower 取 'sfw' | 'nsfw' | 'hidden'；back 为真时逐部位替换，旧整套背面仍按旧规则追加。
      * dropFootwear 由调用方注入（鞋袜词表在宿主侧），默认不过滤。
      */
     function collectOutfitParts(outfit, options = {}) {
@@ -1970,6 +3358,9 @@ function versionsOf(jobId) {
         const next = text(value)
         return next && !PLACEHOLDER.test(next) ? next : ''
       }
+      const rear = options.back === true
+      const upperBack = rear && accept(item.upperBack)
+      const lowerBack = rear && accept(item.lowerBack)
       const parts = []
       for (const field of OUTFIT_PART_KEYS) {
         // 标了 hidden 的部位出了画框、标了 nsfw 的部位露着，对应衣服都不能写。
@@ -1983,10 +3374,11 @@ function versionsOf(jobId) {
         if (barefoot && !keepSocks && field === 'shoes') continue
         const hasOutfitParts = tags ? text(item.upper) || text(item.lower) : options.conciseOutfit && text(item.upper) && text(item.lower)
         if (field === 'full' && hasOutfitParts) continue
-        const value = accept(barefoot ? dropFootwear(item[field], keepSocks) : item[field])
-        if (value) parts.push({ field, text: value })
+        const key = field === 'upper' && upperBack ? 'upperBack' : field === 'lower' && lowerBack ? 'lowerBack' : field
+        const value = accept(barefoot ? dropFootwear(item[key], keepSocks) : item[key])
+        if (value) parts.push({ field: key, text: value })
       }
-      if (!cropped && options.back === true) {
+      if (!cropped && rear && !upperBack && !lowerBack) {
         const back = accept(item.back)
         if (back) parts.push({ field: 'back', text: back })
       }
@@ -2026,8 +3418,8 @@ function versionsOf(jobId) {
     function characterLibraryPrompt(record, { mode = 'tags', traitMode = 'auto', back = false } = {}) {
       const traits = record?.traits ?? {}
       const body = traitMode === 'all' ? 'NSFW' : 'SFW'
-      return libraryPromptOverride(record) ?? [traits[back ? 'faceBack' : 'face'], traits['body' + body + (back ? 'Back' : '')], traits['lower' + body + (back ? 'Back' : '')]]
-        .map(libraryPromptPart).filter(Boolean).join(mode === 'tags' ? ', ' : '\n')
+      return libraryPromptOverride(record) ?? ['face', 'body' + body, 'lower' + body]
+        .map(key => (back && libraryPromptPart(traits[key + 'Back'])) || libraryPromptPart(traits[key])).filter(Boolean).join(mode === 'tags' ? ', ' : '\n')
     }
 
     // 角色自带服装与通用服装库走同一套字段和部位规则（见 outfit-parts.js）。
@@ -2045,12 +3437,496 @@ function versionsOf(jobId) {
       badge: (ok) => ({ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)', marginRight: '6px' }),
     }
 
+    function settingSummary(caption, value) {
+      return h('summary', null, h('span', { className: 'dti-setting-caption' }, caption),
+        value ? h('span', { className: 'dti-setting-value dti-pill', 'data-muted': /^(未|已关闭|暂无|0(?:\s|项|条|个))/.test(value) || undefined, title: value }, value) : null,
+        settingChevron())
+    }
+
+    function settingChevron() {
+      return h('svg', { className: 'dti-chevron', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+        h('path', { d: 'm6 4 4 4-4 4', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+    }
+
+    function PlannerImageCount({ count, save }) {
+      const [draft, setDraft] = React.useState(null)
+      const [invalid, setInvalid] = React.useState(false)
+      const input = React.useRef(null)
+      const pending = React.useRef(null)
+      const timer = React.useRef(0)
+      const wheel = React.useRef(null)
+      const motion = React.useRef(null)
+
+      function edit(value) {
+        const entry = { value }
+        pending.current = entry
+        setDraft(entry)
+        setInvalid(false)
+        return entry
+      }
+
+      function persist(entry) {
+        const value = Number(entry.value)
+        if (entry.value === '' || !Number.isInteger(value) || value < 1 || value > MAX_PLANNER_IMAGE_COUNT) {
+          setInvalid(true)
+          if (pending.current === entry) { pending.current = null; setDraft(null) }
+          return
+        }
+        void save(current => (current.plannerCount || 3) === value ? null : { plannerCount: value }).then(() => {
+          if (pending.current === entry) { pending.current = null; setDraft(null) }
+        })
+      }
+
+      wheel.current = event => {
+        if (!event.deltaY || event.ctrlKey || event.metaKey || !event.cancelable) return
+        event.preventDefault()
+        const direction = event.deltaY < 0 ? 1 : -1
+        const previous = Number(pending.current?.value) || count
+        const next = Math.max(1, Math.min(MAX_PLANNER_IMAGE_COUNT, previous + direction))
+        if (next === previous) return
+        const entry = edit(String(next))
+        clearTimeout(timer.current)
+        timer.current = setTimeout(() => { timer.current = 0; persist(entry) }, 180)
+        if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+          motion.current?.cancel()
+          motion.current = event.currentTarget.animate([
+            { transform: 'translateY(' + -direction * 2 + 'px)' },
+            { transform: 'translateY(' + direction + 'px)' },
+            { transform: 'translateY(0)' },
+          ], { duration: 165, easing: 'ease-out' })
+        }
+      }
+
+      React.useEffect(() => {
+        const element = input.current
+        const change = event => wheel.current(event)
+        element.addEventListener('wheel', change, { passive: false })
+        return () => {
+          element.removeEventListener('wheel', change)
+          motion.current?.cancel()
+        }
+      }, [])
+
+      return h('label', { className: 'dti-overview-row' },
+        h('span', { className: 'dti-overview-label' }, '每轮张数'),
+        h('span', { className: 'dti-count-control' },
+          h('input', {
+            ref: input, 'aria-label': '每轮张数', type: 'number', inputMode: 'numeric', min: 1, max: MAX_PLANNER_IMAGE_COUNT, step: 1, required: true,
+            title: '滚动或输入 1–' + MAX_PLANNER_IMAGE_COUNT + ' 张', className: 'dti-control',
+            value: draft?.value ?? count,
+            onChange: event => { clearTimeout(timer.current); timer.current = 0; edit(event.currentTarget.value) },
+            onKeyDown: event => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              event.currentTarget.blur()
+            },
+            onBlur: () => {
+              clearTimeout(timer.current)
+              timer.current = 0
+              if (pending.current) persist(pending.current)
+            },
+          }),
+          h('span', { 'aria-hidden': true }, '张')),
+        invalid ? h('span', { className: 'dti-count-note', role: 'status' }, '请输入 1–' + MAX_PLANNER_IMAGE_COUNT + ' 的整数。') : null)
+    }
+
+    function ImagePowerSwitch({ checked, disabled, onChange }) {
+      const gesture = React.useRef(null)
+      const swallowClick = React.useRef(false)
+      function start(event) {
+        if (disabled || !event.isPrimary || event.button !== 0) return
+        const button = event.currentTarget
+        const travel = Number.parseFloat(getComputedStyle(button).getPropertyValue('--dti-power-travel'))
+        swallowClick.current = false
+        gesture.current = { id: event.pointerId, x: event.clientX, travel, start: checked ? travel : 0, moved: false }
+        button.setPointerCapture(event.pointerId)
+        button.dataset.pressing = ''
+      }
+      function move(event) {
+        const drag = gesture.current
+        if (drag?.id !== event.pointerId) return
+        const delta = event.clientX - drag.x
+        if (Math.abs(delta) > 3) drag.moved = true
+        if (!drag.moved) return
+        const button = event.currentTarget
+        const position = Math.max(0, Math.min(drag.travel, drag.start + delta))
+        button.dataset.dragging = ''
+        button.style.setProperty('--dti-power-x', position + 'px')
+        button.style.setProperty('--dti-power-fill', String(position / drag.travel))
+      }
+      function end(event, commit) {
+        const drag = gesture.current
+        if (drag?.id !== event.pointerId) return
+        const button = event.currentTarget
+        gesture.current = null
+        delete button.dataset.pressing
+        delete button.dataset.dragging
+        button.style.removeProperty('--dti-power-x')
+        button.style.removeProperty('--dti-power-fill')
+        swallowClick.current = drag.moved || !commit
+        if (commit && drag.moved) {
+          const next = drag.start + event.clientX - drag.x >= drag.travel / 2
+          if (next !== checked) onChange(next)
+        }
+      }
+      return h('button', { type: 'button', role: 'switch', 'aria-label': '生图插件总开关', 'aria-checked': checked,
+        disabled, className: 'dti-power', onPointerDown: start, onPointerMove: move,
+        onPointerUp: event => end(event, true), onPointerCancel: event => end(event, false), onLostPointerCapture: event => end(event, false),
+        onClick: event => { if (event.detail === 0 || !swallowClick.current) onChange(!checked); swallowClick.current = false },
+        onKeyDown: event => {
+          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+          event.preventDefault()
+          const next = event.key === 'ArrowRight'
+          if (checked !== next) onChange(next)
+        },
+      }, h('span', { className: 'dti-power-track', 'aria-hidden': true }),
+      h('span', { className: 'dti-power-thumb', 'aria-hidden': true }))
+    }
+
+    function AdvancedBranch({ title, children, ...props }) {
+      return h('details', { ...props, className: 'dti-advanced-branch' },
+        h('summary', null, settingChevron(), h('span', null, title)),
+        h('div', { className: 'dti-advanced-children' }, children))
+    }
+
+    function AdvancedNumberField({ label, value, min, max, step, onCommit }) {
+      return h('input', { key: value, 'aria-label': label, type: 'number', className: 'dti-control',
+        defaultValue: value, min, max, step,
+        onKeyDown: event => {
+          if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
+        },
+        onBlur: async event => {
+          const input = event.currentTarget
+          const next = input.valueAsNumber
+          if (!input.validity.valid || !Number.isFinite(next)) { input.value = value; return }
+          if (next === value) return
+          const saved = await onCommit(next)
+          if (!saved && input.valueAsNumber === next) input.value = value
+        } })
+    }
+
+    function SettingsHeader({ tabs, active, onSelect }) {
+      return h('header', { className: 'dti-settings-header' }, h(SettingsNavigation, { tabs, active, onSelect }))
+    }
+
+    function SettingsNavigation({ tabs, active, onSelect }) {
+      const nav = React.useRef(null)
+      const [preview, setPreview] = React.useState('')
+      const visible = tabs.some(([key]) => key === preview) ? preview : active
+      React.useLayoutEffect(() => {
+        const container = nav.current
+        const buttons = Array.from(container.querySelectorAll('button[data-page]'))
+        const option = buttons.find(button => button.dataset.page === visible)
+        if (!option) { delete container.dataset.indicator; return }
+        const placeIndicator = () => {
+          container.style.setProperty('--dti-nav-x', option.offsetLeft + 'px')
+          container.style.setProperty('--dti-nav-y', option.offsetTop + 'px')
+          container.style.setProperty('--dti-nav-width', option.offsetWidth + 'px')
+          container.style.setProperty('--dti-nav-height', option.offsetHeight + 'px')
+          container.dataset.indicator = visible
+        }
+        placeIndicator()
+        const observer = new ResizeObserver(placeIndicator)
+        observer.observe(container)
+        buttons.forEach(button => observer.observe(button))
+        return () => observer.disconnect()
+      }, [active, visible, tabs.length])
+      return h('nav', { ref: nav, 'aria-label': '配图页面', className: 'dti-settings-nav', onPointerLeave: () => setPreview('') },
+        tabs.map(([key, label]) => h('button', {
+          key, type: 'button', 'data-page': key, 'data-highlighted': visible === key || undefined,
+          'aria-current': active === key ? 'page' : undefined,
+          onPointerEnter: event => { if (event.pointerType === 'mouse' || event.pointerType === 'pen') setPreview(key) },
+          onClick: () => { setPreview(''); onSelect(key) },
+        }, label)))
+    }
+
+    function ProgressiveMasonry({ items, render }) {
+      const batchSize = 48
+      const [limit, setLimit] = React.useState(batchSize)
+      const sentinel = React.useRef(null)
+      const hasMore = limit < items.length
+      const loadMore = () => setLimit(limit + batchSize)
+      React.useEffect(() => {
+        if (!hasMore || !sentinel.current || typeof IntersectionObserver === 'undefined') return
+        const observer = new IntersectionObserver(entries => {
+          if (!entries.some(entry => entry.isIntersecting)) return
+          observer.disconnect()
+          loadMore()
+        }, { rootMargin: '320px' })
+        observer.observe(sentinel.current)
+        return () => observer.disconnect()
+      }, [hasMore, limit])
+      return h(React.Fragment, null,
+        render(items.slice(0, limit)),
+        hasMore ? h('div', { className: 'dti-masonry-more', ref: sentinel },
+          h('button', { type: 'button', className: 'dti-secondary', onClick: loadMore }, '加载更多')) : null)
+    }
+
     // 设置页的原生控件统一外观：自画下拉箭头、焦点用强调色描边（行内样式管不到伪类和 appearance）。
+    function LibraryFilter({ label, children }) {
+      return h('label', { className: 'dti-library-filter' }, h('span', null, label), children)
+    }
+
     const SETTINGS_CSS = `
-.dti-workflow-editor { container: dti-workflow / inline-size; }
+.dti-settings {
+  --dti-canvas: var(--dsw-alias-bg-base, Canvas);
+  --dti-surface: var(--dsw-specific-input-major, Canvas);
+  --dti-surface-raised: var(--dsw-alias-bg-layer-1, Canvas);
+  --dti-ink: var(--dsw-alias-label-primary, CanvasText);
+  --dti-muted: var(--dsw-alias-label-secondary, GrayText);
+  --dti-border: var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 13%, Canvas));
+  --dti-line: color-mix(in srgb, var(--dti-ink) 7%, var(--dti-canvas));
+  --dti-subtle: color-mix(in srgb, var(--dti-ink) 4%, var(--dti-canvas));
+  --dti-control-line: var(--dsw-alias-border-l1, color-mix(in srgb, CanvasText 21%, Canvas));
+  --dti-accent-hover: color-mix(in srgb, var(--dti-accent) 88%, CanvasText);
+  --dti-accent: var(--dsw-alias-brand-primary, #a7573f);
+  --dti-accent-soft: color-mix(in srgb, var(--dti-accent) 10%, var(--dti-surface));
+  --dti-positive: #3d7555; --dti-success: #32654a;
+  --dti-warning: #a16207;
+  --dti-danger: #dc2626;
+  color: var(--dti-ink);
+  background: var(--dti-canvas);
+  --dti-segment: color-mix(in srgb, var(--dti-ink) 6%, var(--dti-canvas));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  box-sizing: border-box;
+  width: min(100%, 880px);
+  height: 100%;
+  max-height: min(86dvh, 720px);
+  min-width: 0;
+  font-size: 13px;
+  container: dti-shell / inline-size;
+}
+.dti-settings > .dti-settings-header { min-width: 0; padding: 8px clamp(10px, 3cqi, 22px); border-bottom: 1px solid var(--dti-border); background: var(--dti-canvas); }
+.dti-settings > .dti-settings-viewport { container: dti-settings / inline-size; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 16px clamp(10px, 3cqi, 22px) 24px; }
+.dti-settings > .dti-settings-viewport[data-gallery-page] { padding-bottom: 76px; }
+
+.dti-settings :is(input[type=checkbox], input[type=radio]) { accent-color: var(--dti-accent); }
+.dti-settings .dti-sortable { position: relative; }
+.dti-sortable-slot { position: relative; min-width: 0; border-radius: 8px; }
+.dti-sortable-row { position: relative; min-width: 0; border-radius: inherit; transition: opacity 150ms ease, scale 160ms ease, box-shadow 160ms ease; }
+.dti-sortable-slot[data-reorder-source] { outline: 1px dashed var(--dti-control-line); outline-offset: -1px; background: var(--dti-line); }
+.dti-sortable[data-reordering] > .dti-sortable-slot:not([data-reorder-source]) > .dti-sortable-row { opacity: .66; }
+.dti-sortable-slot[data-reorder-source] > .dti-sortable-row { z-index: 5; translate: 0 var(--dti-reorder-y, 0px); scale: 1.02; background: var(--dti-surface-raised); box-shadow: 0 2px 4px #0001, 0 10px 22px #0003, 0 1px 0 1px var(--dti-border); }
+.dti-sortable-slot[data-reorder-drop]::after { content: ''; position: absolute; z-index: 4; inset-inline: 5px; height: 2px; border-radius: 2px; background: var(--dti-accent); pointer-events: none; }
+.dti-sortable-slot[data-reorder-drop=before]::after { top: -1px; }
+.dti-sortable-slot[data-reorder-drop=after]::after { bottom: -1px; }
+.dti-settings button.dti-reorder-handle { display: inline-grid; place-items: center; width: 28px; min-height: 30px; padding: 0; flex: 0 0 auto; border: 0; border-radius: 6px; background: transparent; color: var(--dti-muted); cursor: grab; touch-action: none; user-select: none; }
+.dti-settings button.dti-reorder-handle:is(:hover, :focus-visible) { color: var(--dti-ink); background: var(--dti-line); }
+.dti-settings button.dti-reorder-handle:disabled { visibility: hidden; }
+.dti-sortable[data-reordering] .dti-reorder-handle { cursor: grabbing; }
+.dti-settings .dti-lora-sort { display: grid; gap: 4px; }
+.dti-lora-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--dti-border); border-radius: 7px; background: var(--dti-surface-raised); }
+.dti-lora-row[data-disabled] { background: var(--dti-subtle); }
+.dti-settings .dti-workflow-manage { padding-block: 7px; border-bottom: 1px solid var(--dti-border); }
+.dti-reorder-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (prefers-reduced-motion: reduce) { .dti-sortable-row { transition: none; } .dti-sortable-slot[data-reorder-source] > .dti-sortable-row { scale: none; } }
+.dti-settings .dti-ui-card { min-width: 0; box-sizing: border-box; border: 1px solid var(--dti-border); border-radius: 10px; background: var(--dti-surface-raised); box-shadow: 0 1px 2px rgb(0 0 0 / .03); }
+.dti-settings .dti-primary, .dti-settings .dti-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; box-sizing: border-box; padding: 5px 12px; border: 1px solid var(--dti-control-line); border-radius: 8px; background: var(--dti-surface-raised); color: var(--dti-ink); font: inherit; cursor: pointer; }
+.dti-settings .dti-primary { border-color: transparent; background: var(--dti-accent); color: var(--dsw-alias-brand-text); font-weight: 600; }
+.dti-settings .dti-primary:hover:not(:disabled) { background: var(--dti-accent-hover); }
+.dti-settings .dti-secondary:hover:not(:disabled) { background: var(--dti-subtle); }
+.dti-settings :is(.dti-primary, .dti-secondary):disabled { color: var(--dti-muted); background: var(--dti-line); border-color: var(--dti-border); cursor: default; }
+.dti-settings .dti-pill { display: inline-block; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 2px 8px; border-radius: 6px; background: var(--dti-accent-soft); color: var(--dti-accent); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.dti-settings .dti-pill[data-muted] { background: var(--dti-line); color: var(--dti-muted); }
+.dti-chevron { width: 15px; height: 15px; flex: none; color: var(--dti-muted, currentColor); margin-inline-start: auto; }
+.dti-setting-section > summary > .dti-chevron { grid-column: 3; grid-row: 1; }
+details[open] > summary > .dti-chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) { .dti-chevron { transition: transform .2s ease; } }
+.dti-settings :is(input[type=number], output) { font-variant-numeric: tabular-nums; }
+.dti-settings select { min-height: 36px; border-radius: 8px !important; border-color: var(--dti-control-line) !important; }
+.dti-settings select:focus-visible { border-color: var(--dti-accent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--dti-accent) 15%, transparent); }
+.dti-settings .dti-settings-nav { position: relative; display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; min-width: 0; gap: 3px; padding: 3px; border-radius: 8px; background: var(--dti-segment); }
+.dti-settings-nav::before { content: ''; position: absolute; inset: 0 auto auto 0; width: var(--dti-nav-width, 0px); height: var(--dti-nav-height, 0px); transform: translate(var(--dti-nav-x, 0px), var(--dti-nav-y, 0px)); border-radius: 6px; background: var(--dti-surface-raised); box-shadow: 0 1px 3px rgb(0 0 0 / .06); pointer-events: none; }
+.dti-settings-nav button { position: relative; min-height: 32px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--dti-muted); padding: 3px 9px; font: inherit; text-align: center; white-space: nowrap; cursor: pointer; }
+.dti-settings-nav button[aria-current=page] { color: var(--dti-accent); font-weight: 650; }
+.dti-settings-nav button[data-highlighted]:not([aria-current=page]) { color: var(--dti-ink); }
+.dti-settings-nav:not([data-indicator]) button[aria-current=page] { background: var(--dti-surface-raised); }
+.dti-settings :is(.dti-settings-nav button, .dti-mode button, .dti-setting-section > summary, .dti-power, .dti-home-actions > *):focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dti-content-card { min-width: 0; box-sizing: border-box; padding: clamp(16px, 3cqi, 24px); border: 1px solid var(--dti-border); border-radius: 10px; background: var(--dti-surface-raised); box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+@media (prefers-reduced-motion: no-preference) {
+  .dti-settings-nav[data-indicator]::before { transition: transform .4s cubic-bezier(.2, .9, .3, 1.1), width .4s cubic-bezier(.2, .9, .3, 1.1), height .4s cubic-bezier(.2, .9, .3, 1.1); }
+}
+@media (pointer: coarse) {
+  .dti-settings-nav button { min-height: 38px; }
+}
+.dti-settings-feedback { margin: 0 0 10px; font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dti-settings-feedback:empty { margin: 0; }
+.dti-settings-feedback[data-save=true] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dti-settings-feedback[data-error=true] { color: var(--dsw-alias-state-error-primary); }
+.dti-settings-home { display: grid; gap: 16px; max-width: 920px; --dti-settings-inset: clamp(10px, 2.5cqi, 18px); --dti-divider: .5px solid var(--dsw-alias-border-l2); }
+.dti-settings-home :is(select, input) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.dti-power-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px var(--dti-settings-inset) 6px; }
+.dti-power-header h2 { margin: 0; color: var(--dsw-alias-label-primary, CanvasText); font-size: 22px; font-weight: 680; }
+.dti-power { --dti-power-travel: 22px; --dti-power-position: 0px; appearance: none; direction: ltr; position: relative; display: block; flex: none; box-sizing: border-box; width: 52px; height: 38px; min-width: 52px; min-height: 38px; padding: 0; border: 0; background: transparent; cursor: grab; touch-action: none; user-select: none; }
+.dti-power[aria-checked=true] { --dti-power-position: var(--dti-power-travel); --dti-power-fill: 1; }
+.dti-power-track { position: absolute; inset: 6px 0; box-sizing: border-box; border: 1px solid var(--dti-control-line); border-radius: 20px; background: var(--dti-line); pointer-events: none; }
+.dti-power-track::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; background: var(--dti-accent); opacity: var(--dti-power-fill, 0); }
+.dti-power-thumb { position: absolute; z-index: 1; top: 9px; left: 4px; width: 22px; height: 20px; box-sizing: border-box; border: 1px solid var(--dti-control-line); border-radius: 12px; background: #fff; box-shadow: 0 1px 4px #141b183d; translate: var(--dti-power-x, var(--dti-power-position)) 0; pointer-events: none; }
+.dti-power[aria-checked=true] .dti-power-thumb { border-color: transparent; }
+.dti-power[aria-checked=false] .dti-power-thumb { transform-origin: left center; }
+.dti-power[aria-checked=true] .dti-power-thumb { transform-origin: right center; }
+.dti-power[data-pressing] { cursor: grabbing; }
+.dti-power[data-pressing] .dti-power-thumb { scale: 1.22 1; }
+.dti-power[data-dragging] .dti-power-thumb { scale: 1.14 1; }
+.dti-power:disabled { opacity: .65; cursor: wait; }
+@media (prefers-reduced-motion: no-preference) {
+  .dti-power-thumb { transition: translate .29s cubic-bezier(.22,.84,.3,1.13), scale .21s cubic-bezier(.22,.84,.3,1.13); }
+  .dti-power-track::after { transition: opacity .2s ease; }
+  .dti-power[data-dragging] .dti-power-thumb, .dti-power[data-dragging] .dti-power-track::after { transition: none; }
+}
+.dti-settings-home { --dti-control-height: 34px; --dti-surface: var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major, Canvas)); --dti-tint: var(--dsw-alias-brand-primary); }
+.dti-settings .dti-control { box-sizing: border-box; min-width: 0; width: 100%; height: var(--dti-control-height); padding: 0 9px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 7px; background-color: var(--dti-surface); color: var(--dsw-alias-label-primary); font: inherit; }
+.dti-overview .dti-control { background-color: var(--dti-surface-raised); border-color: var(--dti-control-line); }
+.dti-model-select { --dti-tint: var(--dti-accent); }
+.dti-effort-select, .dti-strategy-select { --dti-tint: var(--dti-accent); }
+.dti-source-select { --dti-tint: var(--dti-accent); }
+.dti-count-control { --dti-tint: var(--dti-accent); }
+.dti-settings .dti-mode { display: inline-grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: max-content; max-width: 100%; gap: 2px; padding: 3px; border: 0; border-radius: 8px; background: var(--dti-segment); }
+.dti-mode button { min-height: 0; border: .5px solid transparent; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-secondary); padding: 0 9px; font: inherit; white-space: nowrap; cursor: pointer; }
+.dti-mode button[aria-pressed=true] { color: var(--dti-ink); background: var(--dti-surface-raised); box-shadow: 0 1px 3px rgb(0 0 0 / .08); font-weight: 650; }
+.dti-mode button:hover:not([aria-pressed=true]) { background: color-mix(in oklab, var(--dsw-alias-label-primary) 5%, transparent); }
+.dti-overview { padding-block: 5px; }
+.dti-overview-row { min-height: 50px; box-sizing: border-box; padding: 6px var(--dti-settings-inset); display: grid; grid-template-columns: minmax(7.5rem, 1fr) minmax(0, 22rem); align-items: center; justify-items: stretch; gap: 5px 12px; }
+.dti-overview-row ~ .dti-overview-row { border-top: var(--dti-divider); }
+.dti-overview-label { font-weight: 550; }
+.dti-overview-row > :is(.dti-mode, .dti-count-control) { justify-self: end; }
+.dti-count-control { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); }
+.dti-count-control > input { width: 76px !important; font-variant-numeric: tabular-nums !important; }
+.dti-count-note { grid-column: 2; color: var(--dsw-alias-label-primary); font-size: 12px; }
+.dti-model-feedback { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }
+.dti-home-actions { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 10px var(--dti-settings-inset) 14px; border-top: 1px solid var(--dti-line); }
+.dti-home-primary { min-height: 42px; padding: 6px 18px; border: 0; border-radius: 9px; background: var(--dti-accent); color: var(--dsw-alias-brand-text, white); font: inherit; font-weight: 650; cursor: pointer; }
+.dti-home-primary:disabled { background: var(--dti-line); color: var(--dti-muted); cursor: default; }
+.dti-home-primary:hover:not(:disabled) { background: var(--dti-accent-hover); }
+.dti-home-actions a { color: var(--dsw-alias-label-secondary, CanvasText); text-underline-offset: .2em; }
+.dti-home-actions a:hover { color: var(--dsw-alias-label-primary, CanvasText); }
+.dti-home-trial-status { margin-inline-end: auto; min-width: 0; font-size: 12px; color: var(--dti-muted); overflow-wrap: anywhere; }
+.dti-home-trial-status[data-error] { color: var(--dsw-alias-state-error-primary); }
+.dti-home-actions > :is(button, a) { flex-shrink: 0; }
+.dti-home-demo { margin: 0 var(--dti-settings-inset) 18px; }
+.dti-home-demo { color: var(--dsw-alias-label-secondary); }
+.dti-advanced-branch { min-width: 0; margin: 0; }
+.dti-settings-home > .dti-advanced-branch { padding: 0 var(--dti-settings-inset) 4px; }
+.dti-advanced-branch > summary, .dti-advanced-branch .dti-setting-section > summary { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 3px 7px; border: 0; border-radius: 6px; color: var(--dti-muted); list-style: none; cursor: pointer; }
+.dti-advanced-branch summary::-webkit-details-marker { display: none; }
+.dti-advanced-branch > summary > .dti-chevron, .dti-advanced-branch .dti-setting-section > summary > .dti-chevron { grid-column: 1; grid-row: 1; margin: 0; }
+.dti-advanced-branch .dti-setting-caption { grid-column: 2; grid-row: 1; font-weight: 500; }
+.dti-advanced-branch .dti-setting-value { grid-column: 3; grid-row: 1; font-size: 11px; }
+.dti-advanced-branch > summary:hover, .dti-advanced-branch summary:focus-visible { background: var(--dti-subtle); }
+.dti-settings-home > .dti-advanced-branch > summary { color: var(--dti-ink); font-weight: 650; min-height: 40px; }
+.dti-advanced-branch .dti-setting-section { margin: 0; border: 0; padding: 0; }
+.dti-advanced-branch .dti-setting-section[open] > summary { background: transparent; color: var(--dti-ink); }
+.dti-advanced-children, .dti-advanced-branch .dti-setting-body { padding-inline-start: clamp(12px, 3cqi, 22px); }
+.dti-advanced-branch .dti-setting-body { padding-block: 5px 10px; }
+.dti-settings .dti-selected-row { border-radius: 6px; background: var(--dti-line); color: var(--dti-ink); }
+.dti-advanced-branch .dti-switch-row { padding-inline: 8px; }
+.dti-advanced-runtime { display: grid; gap: 2px; }
+.dti-advanced-runtime .dti-setting-section { border-bottom: 1px solid color-mix(in srgb, var(--dti-border) 72%, transparent); }
+.dti-advanced-runtime .dti-setting-section:last-child { border-bottom: 0; }
+.dti-advanced-runtime .dti-switch-row > span { display: grid; gap: 2px; min-width: 0; }
+.dti-advanced-runtime .dti-switch-row small, .dti-advanced-hint { color: var(--dti-muted); font-size: 11px; font-weight: 400; line-height: 1.35; }
+.dti-advanced-hint { display: block; margin-top: 6px; }
+.dti-advanced-field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 154px), 1fr)); gap: 10px 12px; }
+.dti-advanced-field-grid > * { min-width: 0; }
+.dti-advanced-field-grid .dti-control { box-sizing: border-box; width: 100%; max-width: 9rem; }
+.dti-status-chip { --dti-status-tint: var(--dsw-alias-brand-primary); display: inline-block; max-width: 100%; box-sizing: border-box; padding: 2px 7px; border: .5px solid color-mix(in oklab, var(--dti-status-tint) 32%, transparent); border-radius: 6px; background: color-mix(in oklab, var(--dti-status-tint) 8%, var(--dti-surface, var(--dsw-specific-input-major))); color: var(--dsw-alias-label-primary); font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
+.dti-status-chip[data-tone=warning] { --dti-status-tint: var(--dsw-alias-state-warning-primary); }
+.dti-status-chip[data-tone=error] { --dti-status-tint: var(--dsw-alias-state-error-primary); }
+.dti-status-chip[data-tone=success] { --dti-status-tint: var(--dsw-alias-state-success-primary); }
+.dti-workflow-toolbar, .dti-workflow-row, .dti-workflow-row-actions { display: flex; align-items: center; gap: 5px 8px; flex-wrap: wrap; }
+.dti-workflow-toolbar { margin-block: 0 10px; }
+.dti-workflow-toolbar button, .dti-workflow-row-actions button:not(.dti-primary) { min-height: 34px; font: inherit; color: inherit; border: .5px solid var(--dti-control-line); border-radius: 8px; background: var(--dti-surface-raised); padding-inline: 9px; cursor: pointer; }
+.dti-workflow-toolbar button:hover, .dti-workflow-row-actions button:not(.dti-primary):hover { background: var(--dti-subtle); }
+.dti-workflow-list { display: grid; gap: 8px; margin-block: 10px; }
+.dti-workflow-list > div { min-width: 0; overflow: hidden; border: 1px solid var(--dti-border); border-radius: 10px; background: var(--dti-surface-raised); }
+.dti-workflow-row { min-height: 48px; width: 100%; box-sizing: border-box; padding: 8px 12px; flex-wrap: nowrap; text-align: start; font: inherit; font-weight: 600; color: var(--dsw-alias-label-primary); cursor: pointer; border: 0; border-radius: 0; background: transparent; }
+.dti-workflow-row:hover { background-color: var(--dti-subtle); }
+.dti-workflow-row.dti-selected-row { background: var(--dti-accent-soft); color: var(--dti-accent); }
+.dti-workflow-row[aria-expanded=true] .dti-chevron { transform: rotate(90deg); }
+.dti-connection-status { margin-inline-start: 8px; }
+.dti-workflow-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dti-workflow-row + .dti-setting-body { padding: 12px 14px 16px; border-top: 1px solid var(--dti-border); }
+.dti-workflow-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-block: 10px; color: var(--dti-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dti-workflow-list .dti-setting-section { margin: 0; border-top: .5px solid var(--dti-border); border-bottom: 0; }
+.dti-workflow-list .dti-setting-section > summary { min-height: 36px; padding: 4px 0; font-weight: 550; }
+.dti-workflow-list .dti-setting-section[open] { padding-bottom: 10px; }
+.dti-workflow-options { display: grid; gap: 8px; padding-block: 8px; }
+.dti-workflow-row .dti-status-chip { flex-shrink: 0; }
+.dti-switch-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; }
+.dti-setting-sections { border-bottom: .5px solid var(--dsw-alias-border-l2); }
+.dti-setting-section { min-width: 0; border-top: .5px solid var(--dsw-alias-border-l2); }
+.dti-setting-section > summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 15px; align-items: center; gap: 10px; min-height: 46px; padding-inline: var(--dti-settings-inset); list-style: none; cursor: pointer; }
+.dti-setting-section > summary::-webkit-details-marker { display: none; }
+.dti-setting-section > summary:hover { background: color-mix(in oklab, var(--dsw-alias-brand-primary) 6%, transparent); }
+.dti-setting-caption { font-weight: 600; }
+.dti-setting-value { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dsw-alias-label-secondary); }
+.dti-setting-body { min-width: 0; padding: 2px var(--dti-settings-inset) 16px; }
+.dti-setting-body > :first-child { margin-top: 0; }
+.dti-setting-body > :last-child { margin-bottom: 0; }
+.dti-setting-body :is(p, pre) { overflow-wrap: anywhere; }
+.dti-generation-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; }
+.dti-settings-subsection { border-top: 1px solid var(--dsw-alias-border-l2); margin-top: 16px; padding-top: 12px; }
+.dti-settings-subsection h3 { font-size: 13px; margin: 0 0 6px; font-weight: 650; }
+.dti-task-list { list-style: none; padding: 0; margin: 0; }
+.dti-task-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-block: 4px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dti-task-list li + li { border-top: 1px solid var(--dsw-alias-border-l2); }
+.dti-task-list li > span { flex: 1 1 190px; min-width: 0; }
+.dti-task-list .dti-task-log { display: inline-grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.dti-task-list .dti-task-log:is(:hover, :focus-visible) { background: var(--dsw-alias-interactive-bg-hover, ButtonFace); color: var(--dsw-alias-label-primary); }
+.dti-task-list .dti-task-log svg { width: 16px; height: 16px; }
+@media (pointer: coarse) { .dti-task-list .dti-task-log { flex-basis: 44px; width: 44px; height: 44px; } }
+.dti-channel-page { max-width: 1040px; }
+.dti-channel-page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 14px 0 18px; border-bottom: 1px solid var(--dti-border); }
+.dti-channel-page-header h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+.dti-channel-page-header p { margin: 5px 0 0; color: var(--dti-muted); font-size: 12px; }
+.dti-page-status { margin-top: 3px; }
+.dti-channel-page-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.35fr); gap: 18px; margin-top: 18px; align-items: start; }
+.dti-channel-panel { padding: 16px 18px 18px; }
+.dti-channel-panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-bottom: 11px; margin-bottom: 12px; border-bottom: 1px solid var(--dti-border); }
+.dti-channel-panel-heading h3 { margin: 0; font-size: 14px; }
+.dti-channel-panel-heading span { color: var(--dti-muted); font-size: 11px; }
+.dti-channel-panel .dti-settings-subsection { margin-top: 0; padding-top: 0; border-top: 0; }
+.dti-channel-panel .dti-workflow-toolbar { margin-top: 0; }
+.dti-channel-panel .dti-setting-section { border-top: 1px solid var(--dti-border); }
+@container dti-settings (max-width: 670px) {
+  .dti-channel-page-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.dti-channel-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; margin-bottom: 14px; }
+.dti-channel-picker:has(> details[open]) { grid-template-columns: minmax(0, 1fr); }
+.dti-channel-actions > summary { min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 9px; padding-inline: 8px; border-radius: 7px; }
+.dti-channel-actions[open] { border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 4px 8px 8px; }
+.dti-channel-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin: 4px 0 8px; }
+.dti-channel-parameters { border-top: 1px solid var(--dsw-alias-border-l2); padding-block: 6px; }
+.dti-channel-parameters > summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dti-channel-parameters[open] > summary { margin-bottom: 8px; }
+.dti-settings .dti-llm-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr)); gap: 5px 6px; }
+@container dti-settings (max-width: 400px) {
+  .dti-overview-row { grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 1.65fr); }
+  .dti-settings .dti-llm-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .dti-mode button[aria-pressed=true] { outline: 1px solid Highlight; outline-offset: -2px; }
+  .dti-power-thumb { background: ButtonText; }
+  .dti-power[aria-checked=true] .dti-power-track { border-color: Highlight; background: Highlight; }
+  .dti-settings-nav::before { display: none; }
+  .dti-settings-nav button[aria-current=page] { border-color: Highlight; }
+  .dti-settings select { appearance: auto; background-image: none; }
+  .dti-settings :is(select, input, textarea):focus-visible { outline: 2px solid Highlight; }
+}
+.dti-workflow-editor { container: dti-workflow / inline-size; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--dti-border); border-radius: 12px; background: var(--dti-surface); color: var(--dti-ink); box-shadow: 0 16px 54px rgb(15 23 42 / .24); }
+.dti-workflow-editor-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 58px; box-sizing: border-box; padding: 9px 14px; border-bottom: .5px solid var(--dti-border); background: var(--dti-surface-raised); }
+.dti-workflow-editor-title { flex: 1; min-width: min(145px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.dti-workflow-editor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dti-workflow-canvas { position: relative; overflow: hidden; background: radial-gradient(var(--dti-border) 1px, transparent 1px) 0 0 / 22px 22px var(--dti-surface); cursor: grab; }
+.dti-workflow-canvas[data-panning] { cursor: grabbing; }
+.dti-workflow-inspector { overflow: auto; padding: 14px; border-inline-start: .5px solid var(--dti-border); background: var(--dti-surface-raised); }
+.dti-workflow-inspector > h3 { margin: 0 0 10px; font-size: 13px; }
 .dti-workflow-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 32vw, 400px); }
 @container dti-workflow (max-width: 650px) {
   .dti-workflow-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(250px, 1fr) minmax(180px, .8fr); }
+  .dti-workflow-inspector { border-inline-start: 0; border-top: .5px solid var(--dti-border); }
 }
 .dti-settings select { appearance: none; -webkit-appearance: none; padding-right: 30px !important; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%238a8f98' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -2068,13 +3944,15 @@ function versionsOf(jobId) {
 .dti-field-label small { font-size: 11px; color: var(--dsw-alias-label-tertiary); }
 .dti-template-library, .dti-structure-editor, .dti-structure-inspector { min-width: 0; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-specific-input-major); border-radius: 8px; overflow: hidden; }
 .dti-template-library { margin: 12px 0; }
-.dti-inline-blocks { list-style: none; display: grid; gap: 10px; margin: 0; padding: 10px 0; }
-.dti-inline-block { min-width: 0; border-top: 1px solid var(--dsw-alias-border-l2); padding: 12px 0 0; display: grid; gap: 8px; }
-.dti-module-summary { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 10px 4px; }
-.dti-module-summary::before { content: ''; width: 6px; height: 6px; border-right: 1px solid currentColor; border-top: 1px solid currentColor; transform: rotate(45deg); flex-shrink: 0; margin-right: 3px; }
-.dti-module-disclosure[open] > .dti-module-summary::before { transform: rotate(135deg); }
-.dti-module-summary > strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-.dti-module-summary > span:last-child { flex-shrink: 0; }
+.dti-inline-blocks { list-style: none; display: grid; gap: 2px; margin: 0; padding: 4px 0; }
+.dti-inline-block { min-width: 0; border-top: 1px solid var(--dsw-alias-border-l2); }
+.dti-module-summary { display: flex; align-items: center; gap: 8px; min-height: 36px; box-sizing: border-box; cursor: pointer; padding: 6px 8px; border-radius: 5px; }
+.dti-module-summary:hover { background: var(--dti-subtle); }
+.dti-module-summary[data-reorderable] { cursor: grab; touch-action: none; user-select: none; }
+.dti-sortable[data-reordering] .dti-module-summary { cursor: grabbing; }
+.dti-module-summary > strong, .dti-module-summary > .dti-pill { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dti-module-summary > strong { flex: 1; font-size: 13px; }
+.dti-module-summary > .dti-pill { max-inline-size: 44%; }
 .dti-module-summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; border-radius: 6px; }
 .dti-module-body { display: grid; gap: 8px; padding: 4px 4px 12px; }
 .dti-inline-block-title { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
@@ -2097,6 +3975,14 @@ function versionsOf(jobId) {
 .dti-tryout-inputs { display: grid; align-content: start; gap: 8px; padding: 12px; min-width: 0; }
 .dti-tryout-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
 .dti-tryout-controls :is(label, select) { max-width: 100%; }
+.dti-prompt-tryout .dti-tryout-terms > :not(summary) { margin-block: 6px 0; }
+.dti-prompt-tryout .dti-tryout-term-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.dti-prompt-tryout .dti-tryout-term-filters input { flex: 1 1 12ch; min-width: 0; }
+.dti-prompt-tryout .dti-tryout-terms ul { list-style: none; padding: 0; }
+.dti-prompt-tryout .dti-tryout-terms li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; border-bottom: 1px solid var(--dsw-alias-border-l2); padding: 5px 0; }
+.dti-prompt-tryout .dti-tryout-terms li small { margin-inline-start: 6px; color: var(--dsw-alias-label-secondary); }
+.dti-prompt-tryout .dti-tryout-terms li p { margin: 1px 0; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dti-prompt-tryout .dti-tryout-terms li button { min-height: 28px; padding: 2px 8px; }
 .dti-tryout-fixed { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 8px; }
 .dti-tryout-fixed > span { grid-column: 1 / -1; }
 .dti-tryout-results { min-width: 0; min-height: 150px; border-inline-start: 1px solid var(--dsw-alias-border-l2); background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, var(--dsw-specific-input-major)); }
@@ -2126,32 +4012,148 @@ function versionsOf(jobId) {
 .dti-structure-kind { grid-column: 2; color: var(--dsw-alias-label-secondary); font-size: 10px; }
 .dti-structure-excerpt { grid-column: 1 / -1; font-size: 11px; color: var(--dsw-alias-label-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .dti-prompt-source-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; }
-.dti-roster-panel { padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; }
+.dti-people-card, .dti-materials-page { --dti-settings-inset: 6px; max-width: 920px; margin-inline: auto; }
+.dti-people-card, .dti-materials-page, .dti-people, .dti-roster-panel, .dti-roster-detail { display: grid; gap: 14px; min-width: 0; }
+.dti-library-card.dti-content-card { margin: 0; padding-block: 2px; }
+.dti-library-card > summary { min-height: 50px; }
+.dti-library-card > .dti-setting-body { padding-bottom: 14px; }
+.dti-settings .dti-style-library { container: dti-style-library / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 2px 14px; min-width: 0; }
+.dti-settings .dti-style-library :is(.dti-style-toolbar, .dti-style-editor-header, .dti-style-actions) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.dti-settings .dti-style-library :is(.dti-style-toolbar, .dti-style-editor-header) { justify-content: space-between; gap: 8px; }
+.dti-settings .dti-style-library :is(.dti-pill, h3) { overflow-wrap: anywhere; }
+.dti-settings .dti-style-actions [aria-pressed=true] { background: var(--dti-accent-soft); border-color: var(--dti-accent); color: var(--dti-accent); }
+.dti-settings .dti-style-grid { --dti-masonry-min: 140px; }
+.dti-settings .dti-style-tile { position: relative; min-width: 0; background: var(--dti-surface-raised); box-shadow: 0 0 0 .5px var(--dti-border); }
+.dti-settings .dti-style-tile[data-active] { box-shadow: 0 0 0 1px var(--dti-accent); }
+.dti-settings button.dti-style-card-button { display: block; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; color: var(--dti-ink); font: inherit; text-align: start; cursor: pointer; }
+.dti-settings button.dti-style-card-button:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
+.dti-settings .dti-style-cover { display: block; position: relative; overflow: hidden; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); }
+.dti-settings .dti-style-cover > img:not([hidden]) { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; }
+.dti-settings .dti-style-cover:has(img:not([hidden])) > .dti-style-placeholder { display: none; }
+.dti-settings .dti-style-placeholder { display: grid; place-items: center; aspect-ratio: 4 / 3; min-height: 62px; }
+.dti-settings .dti-style-placeholder svg { width: 24px; height: 24px; }
+.dti-settings .dti-style-image-count { position: absolute; inset: auto 6px 6px auto; padding: 2px 6px; border-radius: 5px; background: var(--dti-surface-raised); color: var(--dti-ink); font-size: 11px; }
+.dti-settings .dti-style-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; min-height: 34px; padding: 3px 8px; }
+.dti-settings .dti-style-caption > .dti-style-title { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.dti-settings button.dti-style-title { min-width: 0; min-height: 32px; padding: 3px 2px; border: 0; background: transparent; color: var(--dti-ink); font: inherit; font-weight: 600; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.dti-settings button.dti-style-title:hover, .dti-settings .dti-style-card-button:is(:hover, [aria-expanded=true]) .dti-style-title { color: var(--dti-accent); }
+.dti-settings .dti-style-library button.dti-gallery-action { display: inline-grid; place-items: center; width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dti-muted); cursor: pointer; }
+.dti-settings .dti-style-library button.dti-gallery-action svg { width: 16px; height: 16px; }
+.dti-settings .dti-style-library button.dti-gallery-action:hover:not(:disabled) { background: var(--dti-subtle); color: var(--dti-ink); }
+.dti-settings .dti-style-library button.dti-gallery-action.dti-gallery-danger:hover { color: var(--dsw-alias-state-error-primary); }
+.dti-settings .dti-style-library button.dti-gallery-action:disabled { opacity: .55; cursor: default; }
+.dti-settings .dti-style-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; padding: 12px 0 2px; border-block: .5px solid var(--dti-border); }
+.dti-settings .dti-style-editor-header h3 { margin: 0; font-size: 15px; }
+.dti-settings .dti-style-metadata, .dti-settings .dti-style-fields { display: grid; gap: 10px; min-width: 0; }
+.dti-settings .dti-style-library label { display: grid; gap: 4px; min-width: 0; color: var(--dti-muted); font-size: 12px; }
+.dti-settings .dti-style-library label > :is(input, select, textarea) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.dti-settings .dti-style-disclosure { min-width: 0; border-top: .5px solid var(--dti-border); }
+.dti-settings .dti-style-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 2px; font-weight: 500; list-style: none; cursor: pointer; }
+.dti-settings .dti-style-disclosure > summary::-webkit-details-marker { display: none; }
+.dti-settings .dti-style-disclosure-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 2px 10px; min-width: 0; }
+.dti-settings .dti-style-sample-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 84px), 104px)); gap: 8px; margin-block-end: 10px; }
+.dti-settings .dti-style-sample-strip > div { display: grid; justify-items: end; align-content: start; }
+.dti-settings button.dti-style-sample-image { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 7px; overflow: hidden; background: var(--dti-subtle); cursor: zoom-in; }
+.dti-settings .dti-style-sample-image > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dti-settings .dti-style-sort [data-preset-sort] { display: flex; align-items: center; gap: 6px; padding: 4px; border-bottom: .5px solid var(--dti-border); }
+.dti-settings .dti-style-empty { margin: 0; padding-block: 12px; color: var(--dti-muted); }
+@container dti-style-library (min-width: 460px) {
+  .dti-settings .dti-style-metadata { grid-template-columns: minmax(0, 1fr) auto; }
+  .dti-settings .dti-style-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (hover: none), (pointer: coarse) {
+  .dti-settings .dti-style-library :is(button.dti-style-title, button.dti-gallery-action, .dti-style-disclosure > summary) { min-height: 44px; }
+  .dti-settings .dti-style-library button.dti-gallery-action { width: 44px; }
+}
+.dti-shared-outfits { scroll-margin-top: 112px; }
+.dti-library-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dti-library-save-state:empty { display: none; }
+.dti-outfit-toolbar { margin-bottom: 12px; }
+.dti-wardrobe { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--dti-border); }
+.dti-content-card.dti-wardrobe-card { padding: 12px 14px; }
+.dti-card-toolbar { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dti-card-toolbar h3 { margin: 0; font-size: 14px; }
+.dti-card-toolbar .dti-library-actions { margin: 0; }
+.dti-wardrobe-collection { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 5px 10px; padding: 0; margin: 8px 0 0; list-style: none; }
+.dti-settings button.dti-wardrobe-item { width: 100%; display: flex; align-items: center; text-align: start; gap: 7px; min-height: 38px; padding: 5px 8px; border: 1px solid transparent; border-radius: 7px; color: var(--dti-ink); background: var(--dti-subtle); }
+.dti-settings button.dti-wardrobe-item:is(:hover, [aria-expanded=true]) { border-color: var(--dti-control-line); }
+.dti-settings button.dti-wardrobe-item[aria-expanded=true] { background: var(--dti-accent-soft); }
+.dti-wardrobe-item > svg { width: 16px; height: 16px; color: var(--dti-muted); flex-shrink: 0; }
+.dti-wardrobe-item > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dti-wardrobe-item > small { color: var(--dti-muted); white-space: nowrap; }
+.dti-shared-editor { border-top: 1px solid var(--dti-border); margin-top: 12px; padding-top: 12px; }
+.dti-outfit-edit-head { align-items: end; }
+.dti-outfit-edit-head > label:first-child { flex: 1 1 180px; }
+.dti-outfit-edit-head > label:not(:first-child) { align-self: center; }
+.dti-outfit-editor { display: grid; min-width: 0; gap: 10px; }
+.dti-outfit-editor > details { border-top: 1px solid var(--dti-line); }
+.dti-outfit-identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); align-items: end; gap: 12px; padding: 12px; background: var(--dti-subtle); border-radius: 8px; }
+.dti-outfit-status { display: flex; align-items: center; align-self: end; gap: 12px; min-height: 36px; }
+.dti-outfit-status label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.dti-library-prompt { display: grid; gap: 6px; min-width: 0; }
+.dti-library-prompt-switch { display: flex; justify-self: start; gap: 3px; padding: 3px; background: var(--dti-subtle); border-radius: 8px; }
+.dti-library-prompt-switch button { min-height: 30px; padding: 3px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--dti-muted); cursor: pointer; font: inherit; font-size: 12px; }
+.dti-library-prompt-switch button[aria-pressed=true] { border-color: var(--dti-border); background: var(--dti-surface-raised); color: var(--dti-ink); font-weight: 600; }
+.dti-people-card :is(select, input, textarea) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.dti-people-card > .dti-setting-section:last-child { margin-top: 0; }
+.dti-people-subsection { min-width: 0; margin: 12px 0; padding: 12px 0 0; border: 0; border-top: .5px solid var(--dsw-alias-border-l2); }
+.dti-people-subsection legend { padding-inline: 0 8px; color: var(--dsw-alias-label-secondary); }
 .dti-roster-bar, .dti-roster-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.dti-roster-bar h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.dti-roster-bar h2 small { margin-inline-start: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 400; }
 .dti-roster-bar > div:last-child { margin: 0; gap: 5px; }
-.dti-roster-bar button { min-height: 30px; padding: 4px 9px; font-size: 12px; }
-.dti-roster-filters { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 6px; margin: 8px 0; }
-.dti-roster-filters > *, .dti-roster-identity > input { min-width: 0; width: 100%; box-sizing: border-box; padding-block: 5px; font-size: 12px; }
-.dti-roster { display: grid; gap: 10px; margin: 8px 0 10px; }
-.dti-roster-group { border-bottom: 1px solid var(--dsw-alias-border-l2); padding-bottom: 4px; margin-bottom: 6px; font-size: 12px; }
-.dti-roster-group span { color: var(--dsw-alias-label-secondary); }
-.dti-roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 72px), 92px)); gap: 6px; }
-.dti-roster-tile { position: relative; display: grid; place-items: center; min-width: 0; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: color-mix(in srgb, var(--dsw-alias-brand-primary) 9%, var(--dsw-specific-input-major)); padding: 5px; color: inherit; font: inherit; cursor: pointer; }
-.dti-roster-tile:hover { border-color: var(--dsw-alias-brand-primary); }
-.dti-roster-tile:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-.dti-roster-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 28%; }
-.dti-roster-caption { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12px; line-height: 1.3; font-weight: 600; }
-.dti-roster-tile:has(img:not([hidden])) .dti-roster-caption { position: absolute; inset: auto 0 0; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 9px 5px 4px; color: white; background: linear-gradient(transparent, rgba(0,0,0,.84)); }
-.dti-roster-disabled { position: absolute; top: 3px; right: 3px; border-radius: 4px; padding: 1px 3px; font-size: 10px; background: var(--dsw-specific-input-major); }
-.dti-roster-detail { margin: 8px 0; }
-.dti-roster-settings { padding: 8px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; }
+.dti-settings .dti-roster-bar .dti-library-actions > button { min-height: 34px; padding-inline: 10px; white-space: nowrap; }
+.dti-settings .dti-roster-bar .dti-library-utility:not([aria-expanded=true]) { border-color: transparent; background: transparent; color: var(--dti-muted); }
+.dti-settings .dti-roster-bar .dti-library-utility:hover { background: var(--dti-subtle); color: var(--dti-ink); }
+.dti-settings .dti-roster-batch { font-weight: 600; }
+.dti-settings .dti-roster-batch[aria-expanded=true] { background: var(--dti-line); border-color: var(--dti-control-line); }
+.dti-roster-panel .dti-roster-batch-panel { margin: 0; padding: 12px 14px; border: 1px solid var(--dti-border); border-radius: 8px; background: var(--dti-surface-raised); }
+.dti-settings .dti-library-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); align-items: end; gap: 8px 12px; margin-block: 0 14px; }
+.dti-settings .dti-library-filter { display: grid; gap: 4px; min-width: 0; color: var(--dti-muted); font-size: 12px; font-weight: 550; }
+.dti-settings .dti-library-filter > :is(input, select) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 6px 10px; border: 1px solid var(--dti-control-line); border-radius: 8px; background: var(--dti-surface); color: var(--dti-ink); font: inherit; font-weight: 450; }
+.dti-settings .dti-library-filter > :is(input, select):focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 1px; }
+.dti-settings .dti-library-filter > select:disabled { color: var(--dti-muted); }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .dti-settings .dti-library-filter > select,
+  .dti-settings .dti-library-filter > select::picker(select) { appearance: base-select; }
+  .dti-settings .dti-library-filter > select::picker(select) { box-sizing: border-box; max-width: calc(100dvw - 24px); max-height: min(280px, 45dvh); margin-block: 4px; padding: 4px; border: 1px solid var(--dti-border); border-radius: 9px; background: var(--dti-surface-raised); color: var(--dti-ink); box-shadow: 0 8px 20px rgb(0 0 0 / .11); }
+  .dti-settings .dti-library-filter > select::picker-icon { color: var(--dti-muted); }
+  .dti-settings .dti-library-filter option { min-height: 32px; padding: 5px 8px; border-radius: 5px; overflow-wrap: anywhere; }
+  .dti-settings .dti-library-filter option:checked { background: var(--dti-accent-soft); color: var(--dti-ink); }
+  .dti-settings .dti-library-filter option:is(:hover, :focus-visible) { background: var(--dti-line); }
+}
+.dti-settings .dti-masonry-more { display: flex; justify-content: center; margin-block-start: 16px; }
+.dti-roster-identity > input { min-width: 0; width: 100%; box-sizing: border-box; padding-block: 5px; font-size: 12px; }
+.dti-roster { display: grid; gap: 16px; --dti-masonry-min: 116px; }
+.dti-roster-group { padding-bottom: 8px; font-size: 12px; }
+.dti-library-header { padding: 2px 0 11px; border-bottom: 1px solid var(--dti-border); }
+.dti-roster-browser { padding-top: 2px; }
+.dti-roster-tile { position: relative; min-width: 0; border-radius: 10px; background: var(--dti-subtle); }
+.dti-roster-tile-preview { position: relative; display: block; width: 100%; min-width: 0; padding: 0; border: 1px solid var(--dti-border); border-radius: inherit; background: transparent; color: var(--dti-ink); cursor: pointer; }
+.dti-roster-tile-preview:focus-visible, .dti-roster-portrait:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
+.dti-roster-image { display: grid; place-items: center; width: 100%; min-height: 64px; overflow: hidden; border-radius: 9px 9px 0 0; }
+.dti-roster-image img { display: block; width: 100%; height: auto; max-height: 55vh; object-fit: contain; }
+.dti-roster-image img[hidden], .dti-roster-image:has(img:not([hidden])) .dti-roster-initials { display: none; }
+.dti-roster-initials { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 8px; color: var(--dti-muted); font-size: 14px; font-weight: 550; white-space: nowrap; }
+.dti-roster-tile-caption { display: block; overflow: hidden; padding: 7px 8px; font-size: 12px; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.dti-roster-disabled { position: absolute; top: 5px; }
+.dti-roster-disabled { inset-inline-end: 5px; }
+.dti-outfit-assign { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; font-size: 12px; }
+.dti-roster-profile { display: flex; align-items: flex-start; gap: 14px; margin-top: 10px; }
+.dti-roster-profile-fields { min-width: 0; flex: 1; }
+.dti-roster-portrait { position: relative; flex: 0 0 clamp(64px, 20cqi, 126px); min-width: 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: var(--dti-subtle); color: var(--dti-ink); cursor: zoom-in; }
+.dti-roster-portrait img { display: block; width: 100%; max-height: 208px; object-fit: contain; border-radius: inherit; }
+.dti-roster-portrait-action { position: absolute; inset: auto 5px 5px auto; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 6px; background: var(--dti-surface-raised); border: 1px solid var(--dti-border); }
+.dti-roster-portrait:hover .dti-roster-portrait-action { background: var(--dti-accent-soft); color: var(--dti-accent); }
+@container dti-settings (max-width: 410px) { .dti-roster-profile { flex-wrap: wrap; } .dti-roster-profile-fields { flex-basis: 100%; } }
 .dti-roster-identity { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; gap: 6px; margin: 6px 0; }
 .dti-roster-identity > label { margin: 0 !important; gap: 4px !important; font-size: 12px; }
-.dti-roster-reference { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 186px), 1fr)); align-items: start; gap: 8px; margin: 8px 0; padding-block: 7px; border-block: 1px solid var(--dsw-alias-border-l2); }
+.dti-roster-reference { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 186px), 1fr)); align-items: start; gap: 8px; margin: 8px 0; padding-block: 8px; border-top: 1px solid var(--dsw-alias-border-l2); }
 .dti-roster-reference-media { display: flex; gap: 7px; align-items: start; min-width: 0; }
 .dti-roster-reference-media img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; }
 .dti-roster-reference-media > div { flex: 1; min-width: 0; }
-@media (max-width: 500px) { .dti-roster-identity { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.dti-reference-fields { min-width: 0; padding-top: 10px; margin-block: 10px; border-top: 1px solid var(--dsw-alias-border-l2); }
+@container dti-settings (max-width: 500px) { .dti-roster-identity { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .dti-library-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 6px; padding: 2px; max-height: min(38vh, 280px); overflow: auto; }
 .dti-library-parts button { text-align: left; min-width: 0; overflow-wrap: anywhere; }
 .dti-library-parts strong { display: block; margin-bottom: 4px; }
@@ -2405,8 +4407,7 @@ function versionsOf(jobId) {
         return [id, node.class_type, node._meta?.title, ...Object.keys(node.inputs || {})].some(value => String(value || '').toLowerCase().includes(query))
       })
       function referenceBinding(field) {
-        const key = workflowFieldKey({ node: selected, input: field })
-        const index = referenceFields.findIndex(item => workflowFieldKey(item) === key)
+        const index = referenceFields.findIndex(item => String(item.node) === selected && item.input === field)
         setReferenceDraft(index >= 0 ? referenceFields.filter((_, at) => index !== at) : [...referenceFields, { node: selected, input: field }])
       }
       function insertPromptToken(field, value, token) {
@@ -2415,19 +4416,25 @@ function versionsOf(jobId) {
       }
       const typeStyle = type => ({ borderLeft: '4px solid ' + nodeColor(type) })
       const button = { background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '7px', padding: '6px 10px', cursor: 'pointer', fontSize: '12px' }
-      return h('div', { ref: editorRef, tabIndex: -1, 'data-workflow-editor': true, className: 'dti-workflow-editor', role: embedded ? 'region' : 'dialog', 'aria-modal': embedded ? undefined : 'true', 'aria-label': '工作流可视化编辑器', style: { ...(embedded ? { position: 'relative', height: 'min(80vh, 900px)', minHeight: 560 } : { position: 'fixed', inset: '48px 12px 12px', zIndex: 2147483200 }), display: 'flex', flexDirection: 'column', background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)', fontFamily: 'system-ui, sans-serif', borderRadius: 12, border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', overflow: 'hidden', boxShadow: '0 12px 60px #0005' } },
-        h('header', { style: { minHeight: '58px', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 16px', flexWrap: 'wrap', borderBottom: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', background: 'var(--dsw-specific-input-major, Canvas)' } },
-          h('button', { type: 'button', 'aria-label': '关闭工作流图', disabled: busy, style: button, onClick: close }, embedded ? '收起节点图' : '返回设置'),
-          h('strong', { style: { fontSize: '15px', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, '节点工作流 · ' + file.split(/[\\/]/).pop()),
-          h('span', { role: 'status', style: { color: isDirty() ? 'var(--dsw-alias-state-warning-primary)' : 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '12px' } }, isDirty() ? '● 有未保存修改' : (raw ? ids.length + ' 节点 · ' + links.length + ' 连线' : '读取中…')),
-          h('button', { type: 'button', 'aria-label': '缩小', disabled: busy, style: button, onClick: () => changeZoom(-0.15) }, '−'),
-          h('button', { type: 'button', 'aria-label': '放大', disabled: busy, style: button, onClick: () => changeZoom(0.15) }, '+'),
-          h('button', { type: 'button', 'aria-label': '适配画布', disabled: busy, style: button, onClick: fitView }, '适配'),
-          h('button', { type: 'button', 'aria-label': '重置视图', disabled: busy, style: button, onClick: resetView }, '重置'),
-          h('button', { type: 'button', 'aria-label': '保存工作流图', disabled: !raw || !isDirty() || busy, style: Object.assign({}, button, { background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent)', borderColor: 'var(--dsw-alias-state-success-primary)', opacity: !raw || !isDirty() || busy ? 0.55 : 1 }), onClick: save }, busy ? '保存中…' : '保存'),
+      return h('div', { ref: editorRef, tabIndex: -1, 'data-workflow-editor': true, className: 'dti-workflow-editor', role: embedded ? 'region' : 'dialog', 'aria-modal': embedded ? undefined : 'true', 'aria-label': '工作流可视化编辑器', style: embedded ? { position: 'relative', height: 'min(80vh, 900px)', minHeight: 560 } : { position: 'fixed', inset: '48px 12px 12px', zIndex: 2147483200 } },
+        h('header', { className: 'dti-workflow-editor-header' },
+          h('button', { type: 'button', 'aria-label': '关闭工作流图', disabled: busy, className: 'dti-secondary', onClick: close }, embedded ? '收起节点图' : '返回设置'),
+          h('strong', { className: 'dti-workflow-editor-title' }, file.split(/[\\/]/).pop()),
+          h('span', { role: 'status', className: 'dti-status-chip', 'data-tone': isDirty() ? 'warning' : 'neutral' },
+            isDirty() ? '有未保存修改' : (raw ? ids.length + ' 节点 · ' + links.length + ' 连线' : '读取中…')),
+          h('div', { className: 'dti-workflow-editor-tools', role: 'group', 'aria-label': '画布视图' },
+            h('button', { type: 'button', 'aria-label': '缩小', disabled: busy, className: 'dti-secondary', onClick: () => changeZoom(-0.15) }, '−'),
+            h('button', { type: 'button', 'aria-label': '放大', disabled: busy, className: 'dti-secondary', onClick: () => changeZoom(0.15) }, '+'),
+            h('button', { type: 'button', 'aria-label': '适配画布', disabled: busy, className: 'dti-secondary', onClick: fitView }, '适配'),
+            h('button', { type: 'button', 'aria-label': '重置视图', disabled: busy, className: 'dti-secondary', onClick: resetView }, '重置')),
+          h('button', { type: 'button', 'aria-label': '保存工作流图', disabled: !raw || !isDirty() || busy, className: 'dti-primary', onClick: save }, busy ? '保存中…' : '保存'),
         ),
           h('div', { className: 'dti-workflow-body' },
-          h('div', { ref: canvasRef, role: 'application', 'aria-label': '工作流节点画布', onMouseDown: event => { if (!busy) beginPan(event) }, onMouseMove: movePointer, onMouseUp: () => setDrag(null), onMouseLeave: () => setDrag(null), onWheel: event => { event.preventDefault?.(); if (!busy) changeZoom(event.deltaY < 0 ? 0.08 : -0.08) }, style: { position: 'relative', overflow: 'hidden', cursor: drag?.kind === 'pan' ? 'grabbing' : 'grab', backgroundColor: 'var(--dsw-specific-input-major, Canvas)', backgroundImage: 'radial-gradient(color-mix(in srgb, var(--dsw-alias-label-tertiary, GrayText) 20%, transparent) 1px, transparent 1px)', backgroundSize: '22px 22px' } },
+          h('div', { ref: canvasRef, role: 'application', 'aria-label': '工作流节点画布', className: 'dti-workflow-canvas',
+            'data-panning': drag?.kind === 'pan' || undefined, onMouseDown: event => { if (!busy) beginPan(event) }, onMouseMove: movePointer,
+            onMouseUp: () => setDrag(null), onMouseLeave: () => setDrag(null), onWheel: event => {
+              event.preventDefault?.(); if (!busy) changeZoom(event.deltaY < 0 ? 0.08 : -0.08)
+            } },
             error ? h('div', { role: 'alert', style: { position: 'absolute', zIndex: 4, top: '12px', left: '12px', color: 'var(--dsw-alias-state-error-primary)', background: 'var(--dsw-specific-input-major, Canvas)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '7px', padding: '8px 12px', fontSize: '12px' } }, error) : null,
             raw ? h('div', { style: { position: 'absolute', left: 0, top: 0, transform: 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')', transformOrigin: '0 0' } },
               h('svg', { 'aria-hidden': 'true', width: 1, height: 1, style: { position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' } },
@@ -2449,7 +4456,8 @@ function versionsOf(jobId) {
               }),
             ) : h('div', { style: { padding: '24px', color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '13px' } }, error || '正在读取工作流…'),
           ),
-          h('aside', { style: { overflowY: 'auto', borderLeft: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', background: 'var(--dsw-specific-input-major, Canvas)', padding: '16px', color: 'var(--dsw-alias-label-primary, CanvasText)' } },
+          h('aside', { className: 'dti-workflow-inspector', 'aria-label': '节点属性' },
+            h('h3', null, '节点属性'),
             h('input', { 'aria-label': '查找工作流节点', placeholder: '查找节点或字段', value: nodeSearch, style: { ...S.input, width: '100%', boxSizing: 'border-box' },
               onChange: event => setNodeSearch(event.target.value) }),
             nodeSearch.trim() ? h('div', { style: { ...PROMPT_FIELDS, maxHeight: 160, overflow: 'auto' } }, results.length
@@ -2544,7 +4552,7 @@ function versionsOf(jobId) {
      *  field='characterOutfitImage' edits a character's own outfit sheet (角色×服装设定图), sharing the outfit's 一致性补充.
      *  lent {picture, borrowed}: the picture Tavern's asset library lends a linked figure here (state.figurePictures). A 设定图
      *  is what pictures use, changed in the asset library; a borrowed 立绘 stands in until a picture is uploaded here. */
-    function ReferenceImageEditor({ value = {}, label, onChange, field = 'referenceImage', noun = '参考图', heading = '（每个对象一张）', consistency = true, compact = false, lent = null }) {
+    function ReferenceImageEditor({ value = {}, label, onChange, field = 'referenceImage', noun = '参考图', heading = '（每个对象一张）', consistency = true, compact = false, hidePreview = false, lent = null }) {
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
       const epoch = React.useRef(0)
@@ -2585,7 +4593,7 @@ function versionsOf(jobId) {
         } finally { if (request === epoch.current) setBusy(false) }
       }
       const previewId = shown ? shown.id : imageId
-      const preview = previewId ? h('img', { src: BASE + '/reference-image?id=' + encodeURIComponent(previewId), alt: label + noun,
+      const preview = previewId && !hidePreview ? h('img', { src: BASE + '/reference-image?id=' + encodeURIComponent(previewId), alt: label + noun,
         style: compact ? undefined : { display: 'block', maxWidth: '180px', maxHeight: '160px', objectFit: 'contain', borderRadius: '7px', marginBottom: '7px' } }) : null
       const caption = shown ? (settei ? '素材库设定图，在素材库人物页更换' : '借用素材库立绘，上传后改用上传的图') : imageId ? image.name || '已上传参考图' : ''
       const controls = h('div', null,
@@ -2603,8 +4611,7 @@ function versionsOf(jobId) {
           setNote('已从草稿解绑，保存后生效；历史参考图不会删除')
         } }, '移除') : null,
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null)
-      return h('section', { 'aria-label': label + noun + '设置', className: compact ? 'dti-roster-reference' : undefined,
-        style: compact ? undefined : { padding: '10px', margin: '10px 0', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '9px' } },
+      return h('section', { 'aria-label': label + noun + '设置', className: compact ? 'dti-roster-reference' : 'dti-reference-fields' },
         compact ? h('div', { className: 'dti-roster-reference-media' }, preview, controls) : controls,
         consistency ? h('label', { style: { display: 'block', fontSize: '12px', marginTop: compact ? 0 : '8px' } }, '一致性补充（可选）',
           h('textarea', { 'aria-label': label + '一致性补充', value: value.consistencyText || '', rows: 2,
@@ -2615,7 +4622,7 @@ function versionsOf(jobId) {
 
     }
 
-    const OUTFIT_PROMPT_PARTS = [['upper', '上衣'], ['lower', '下装'], ['shoes', '鞋袜'], ['accessory', '配饰'], ['full', '整套'], ['back', '背面']]
+    const OUTFIT_PROMPT_PARTS = [['upper', '上衣'], ['upperBack', '上衣背面'], ['lower', '下装'], ['lowerBack', '下装背面'], ['shoes', '鞋袜'], ['accessory', '配饰'], ['full', '整套'], ['back', '背面']]
     const LIBRARY_PROMPT_PARTS = {
       '角色': [['face', '外貌正面'], ['faceBack', '外貌背面'], ['bodySFW', '穿衣上身正面'], ['bodySFWBack', '穿衣上身背面'],
         ['lowerSFW', '穿衣下身正面'], ['lowerSFWBack', '穿衣下身背面'], ['bodyNSFW', '裸露上身正面'], ['bodyNSFWBack', '裸露上身背面'],
@@ -2630,7 +4637,7 @@ function versionsOf(jobId) {
       const character = kind === '角色'
       // 通用服装与角色服装同字段；旧 body/fullBack 数据在这里先归一，编辑面板不会显示成空。
       const parts = character ? record.traits || {} : normalizeOutfitParts(record)
-      const fields = LIBRARY_PROMPT_PARTS[kind]
+      const fields = LIBRARY_PROMPT_PARTS[kind].filter(([key]) => !['accessory', 'full', 'back'].includes(key) || parts[key])
       const filled = fields.filter(([key]) => String(parts[key] || '').trim())
       const [view, setView] = React.useState(() => !custom && filled.length > 1 ? 'all' : 'prompt')
       const [selected, select] = React.useState('')
@@ -2643,10 +4650,11 @@ function versionsOf(jobId) {
         h('textarea', { 'aria-label': kind + label, value, rows, maxLength: 8000, readOnly,
           onChange: event => onEdit(event.target.value),
           style: { ...S.input, width: '100%', boxSizing: 'border-box', resize: 'vertical', maxHeight: 'min(42vh, 300px)', fontFamily: 'inherit' } }))
-      return h('div', { 'aria-label': kind + '提示词' },
-        h('div', { style: S.row },
+      return h('div', { className: 'dti-library-prompt', 'aria-label': kind + '提示词' },
+        h('div', { style: STRUCTURE_MUTED }, character ? '人物栏只写长相和体型。衣服填在服装里。' : !custom && !filled.length ? '这套服装还没有描述。打开「全部资料」填写上衣、下装和鞋袜，否则生图模型会自行决定穿着。' : '背影按部位使用背面描述，空白部位沿用正面。'),
+        h('div', { className: 'dti-library-prompt-switch' },
           [['prompt', '生图原文'], ['all', '全部资料']].map(([key, label]) => h('button', { key, type: 'button',
-            style: S.tab(view === key), 'aria-pressed': view === key, onClick: () => setView(key) }, label))),
+            'aria-pressed': view === key, onClick: () => setView(key) }, label))),
         view === 'prompt' ? h(React.Fragment, null,
           editor('正面提示词', custom ? record.imagePrompt : fallback, imagePrompt => onChange({ imagePrompt }), 4, !editable),
           h('div', { style: { ...S.row, justifyContent: 'space-between', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
@@ -2680,7 +4688,7 @@ function versionsOf(jobId) {
         write([...details, { name: '新资料', text: '', useForImage: false }])
         select(details.length)
       }
-      return h('section', { 'aria-label': '自定义资料', style: { ...S.card, marginTop: 10 } },
+      return h('section', { 'aria-label': '自定义资料', className: 'dti-settings-subsection' },
         h('div', { style: { ...S.row, justifyContent: 'space-between', marginTop: 0 } },
           h('strong', null, '自定义资料'),
           h('button', { type: 'button', style: buttonStyle, disabled: !editable || details.length >= 24, onClick: add }, '添加资料')),
@@ -2705,8 +4713,9 @@ function versionsOf(jobId) {
       const [note, setNote] = React.useState('')
       const listId = React.useId()
       const update = (index, patch) => onChange(value.map((item, at) => at === index ? { ...item, ...patch } : item))
-      return h('details', { style: { ...S.card, padding: 8 } }, h('summary', { style: PROMPT_DISCLOSURE }, 'ComfyUI 人物 LoRA' + (value.length ? ' · ' + value.length : '')),
-        value.map((item, index) => h('div', { key: index, style: S.card },
+      return h('details', { className: 'dti-setting-section' },
+        settingSummary('ComfyUI 人物 LoRA', value.length ? value.length + ' 项' : ''),
+        value.map((item, index) => h('div', { key: index, className: 'dti-people-subsection' },
           h('div', { style: S.row },
             h('select', { 'aria-label': '人物 LoRA 工作流', style: S.input, value: item.workflowId || '', onChange: event => update(index, { workflowId: event.target.value, node: '' }) },
               h('option', { value: '' }, '选择工作流'), workflows.filter(workflow => !workflow.error).map(workflow => h('option', { key: workflow.id, value: workflow.id }, workflow.label || workflow.id))),
@@ -2724,51 +4733,161 @@ function versionsOf(jobId) {
         h('datalist', { id: listId }, names.map(name => h('option', { key: name, value: name }))),
         note ? h('small', { role: 'status' }, note) : null)
     }
+    const drawStrategyOptions = Object.freeze([
+      { id: 'state', label: '均衡 · 全文状态追踪' },
+      { id: 'candidates', label: '构图 · 候选镜头精选' },
+      { id: 'verified', label: '精校 · 双轮分镜复核' },
+      { id: 'direct', label: '极速 · 正文直接定格' },
+      { id: 'original', label: '原版 DSHT · 文本规划' },
+    ])
+    function moveListItem(items, from, to) {
+      const next = items.slice()
+      next.splice(to, 0, next.splice(from, 1)[0])
+      return next
+    }
+
+    function SortableRows({ items, itemKey, itemLabel, renderRow, onMove, canMove, disabled, label, ordered, dragOnTitle, className = '', style }) {
+      const list = React.useRef(null)
+      const drag = React.useRef(null)
+      const blockedClick = React.useRef(null)
+      const pending = React.useRef(false)
+      const [saving, setSaving] = React.useState(false)
+      const [announcement, setAnnouncement] = React.useState('')
+      const allowed = (from, to) => from !== to && (!canMove || canMove(from, to))
+
+      async function commit(from, to) {
+        if (pending.current || !allowed(from, to)) return
+        pending.current = true
+        setSaving(true)
+        try {
+          if (await onMove(from, to) === false) return
+          setAnnouncement(itemLabel(items[from], from) + '，已移至第 ' + (to + 1) + ' 项')
+          requestAnimationFrame(() => {
+            const slot = list.current?.children[to]
+            slot?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+            slot?.querySelector('[data-reorder-title], .dti-reorder-handle')?.focus({ preventScroll: true })
+          })
+        } finally {
+          pending.current = false
+          setSaving(false)
+        }
+      }
+
+      function update(current) {
+        const { node, viewport, slot, row, from, y, startY, top } = current
+        const old = current.target
+        const relativeY = y - node.getBoundingClientRect().top - node.clientTop + node.scrollTop
+        const siblings = [...node.children].filter(item => item !== slot)
+        const at = siblings.findIndex(item => relativeY < item.offsetTop + item.offsetHeight / 2)
+        const to = at < 0 ? siblings.length : at
+        current.target = allowed(from, to) ? to : null
+        if (old !== current.target) {
+          node.querySelector('[data-reorder-drop]')?.removeAttribute('data-reorder-drop')
+          if (current.target !== null) {
+            const next = siblings[to]
+            const marker = next || siblings.at(-1)
+            marker?.setAttribute('data-reorder-drop', next ? 'before' : 'after')
+          }
+        }
+        row.style.setProperty('--dti-reorder-y', (y - startY + viewport.scrollTop - top) + 'px')
+      }
+
+      function scroll(current) {
+        if (drag.current !== current) return
+        const box = current.viewport.getBoundingClientRect()
+        const edge = Math.min(44, box.height / 4)
+        const dy = current.y < box.top + edge ? current.y - box.top - edge : Math.max(0, current.y - box.bottom + edge)
+        if (dy) current.viewport.scrollTop += Math.sign(dy) * Math.min(14, (Math.abs(dy) / 7))
+        update(current)
+        current.frame = requestAnimationFrame(() => scroll(current))
+      }
+
+      function finish(drop) {
+        const current = drag.current
+        if (!current) return
+        drag.current = null
+        cancelAnimationFrame(current.frame)
+        current.node.removeAttribute('data-reordering')
+        current.slot.removeAttribute('data-reorder-source')
+        current.node.querySelector('[data-reorder-drop]')?.removeAttribute('data-reorder-drop')
+        current.row.style.removeProperty('--dti-reorder-y')
+        if (current.handle.hasPointerCapture(current.id)) current.handle.releasePointerCapture(current.id)
+        if (drop && current.target !== null) void commit(current.from, current.target)
+        if (!drop && current.started) setAnnouncement('已取消排序')
+      }
+
+      React.useEffect(() => () => finish(false), [])
+
+      const List = ordered ? 'ol' : 'div'
+      const Item = ordered ? 'li' : 'div'
+      return h(React.Fragment, null,
+        h(List, { ref: list, className: 'dti-sortable ' + className, style, 'aria-label': label }, items.map((item, index) => {
+          const name = itemLabel(item, index)
+          const usable = !disabled && !saving && items.length > 1 && (!canMove || items.some((_, to) => allowed(index, to)))
+          const dragProps = {
+            title: '拖动排序，或按 Alt + ↑ / ↓',
+            'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
+            onPointerDown: event => {
+              if (drag.current || event.button !== 0 || event.isPrimary === false) return
+              blockedClick.current = null
+              if (!usable || pending.current) return
+              const handle = event.currentTarget
+              const node = list.current
+              const row = handle.closest('.dti-sortable-row')
+              let viewport = node
+              while (viewport.parentElement && !/auto|scroll/.test(getComputedStyle(viewport).overflowY)) viewport = viewport.parentElement
+              handle.setPointerCapture(event.pointerId)
+              drag.current = { node, viewport, row, slot: row.parentElement, from: index, handle,
+                id: event.pointerId, y: event.clientY, startY: event.clientY, top: viewport.scrollTop, target: null }
+            },
+            onPointerMove: event => {
+              const current = drag.current
+              if (current?.id !== event.pointerId) return
+              current.y = event.clientY
+              if (!current.started && Math.abs(current.y - current.startY) >= 4) {
+                current.started = true
+                if (dragOnTitle) blockedClick.current = current.handle
+                current.node.setAttribute('data-reordering', '')
+                current.slot.setAttribute('data-reorder-source', '')
+                scroll(current)
+              }
+            },
+            onPointerUp: event => {
+              const current = drag.current
+              if (current?.id !== event.pointerId) return
+              if (current.started) { current.y = event.clientY; update(current) }
+              finish(true)
+            },
+            onPointerCancel: event => { if (drag.current?.id === event.pointerId) finish(false) },
+            onLostPointerCapture: event => { if (drag.current?.id === event.pointerId) finish(false) },
+            onKeyDown: event => {
+              if (event.key === 'Escape' && drag.current) { event.stopPropagation(); finish(false) }
+              if (!usable || drag.current || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
+              event.preventDefault()
+              const to = index + (event.key === 'ArrowUp' ? -1 : 1)
+              if (to >= 0 && to < items.length) void commit(index, to)
+            },
+          }
+          const handle = dragOnTitle ? {
+            ...dragProps, 'data-reorder-title': '', 'data-reorderable': usable || undefined,
+            title: usable ? dragProps.title : undefined, 'aria-keyshortcuts': usable ? dragProps['aria-keyshortcuts'] : undefined,
+            onClickCapture: event => {
+              if (event.detail === 0 || blockedClick.current !== event.currentTarget) return
+              blockedClick.current = null
+              event.preventDefault()
+              event.stopPropagation()
+            },
+          } : h('button', {
+            ...dragProps, type: 'button', className: 'dti-reorder-handle', disabled: !usable,
+            'aria-label': '拖动排序 ' + name, onClick: event => event.stopPropagation(),
+          }, h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'currentColor', 'aria-hidden': true },
+            [4, 8, 12].flatMap(y => [6, 10].map(x => h('circle', { key: x + ':' + y, cx: x, cy: y, r: 1 })))))
+          return h(Item, { key: itemKey(item, index), className: 'dti-sortable-slot' },
+            h('div', { className: 'dti-sortable-row' }, renderRow(item, index, handle)))
+        })),
+        h('span', { className: 'dti-reorder-announcement', role: 'status' }, announcement))
+    }
     function CardWorldbookPanel() {
-      // 与游玩世界书使用相同的布局尺寸和颜色变量。
-      const WB_ROW = {
-        borderRadius: '10px',
-        border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 28%, transparent)',
-        background: 'var(--dsw-specific-input-major)',
-        color: 'var(--dsw-alias-label-primary)',
-        padding: '9px 11px',
-      }
-      const WB_PREVIEW = {
-        marginTop: '8px',
-        padding: '10px 12px',
-        borderRadius: '8px',
-        background: 'var(--dsw-specific-input-major)',
-        color: 'var(--dsw-alias-label-primary)',
-        fontSize: '12px',
-        lineHeight: '1.75',
-        whiteSpace: 'pre-wrap',
-        maxHeight: '340px',
-        overflow: 'auto',
-        border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)',
-      }
-      const WB_BOX = {
-        marginTop: '10px',
-        padding: '9px',
-        borderRadius: '8px',
-        background: 'var(--dsw-specific-input-major)',
-        color: 'var(--dsw-alias-label-primary)',
-        border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 24%, transparent)',
-      }
-      const WB_TEXTAREA = Object.assign({}, S.input, { width: '100%', minHeight: '130px', fontFamily: 'inherit', lineHeight: '1.6', resize: 'vertical', boxSizing: 'border-box' })
-      const WB_EDIT_BUTTON = Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 10px' })
-      const WB_DANGER_BUTTON = Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 10px', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, transparent)', color: 'var(--dsw-alias-state-error-primary)' })
-      const wbPillStyle = on => Object.assign({}, buttonStyle, {
-        fontSize: '12px',
-        padding: '5px 12px',
-        borderColor: on ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 85%, transparent)' : 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 35%, transparent)',
-        background: on ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent)' : 'transparent',
-        color: on ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-tertiary)',
-      })
-      const wbNoteStyle = text => ({ fontSize: '12px', color: /失败/.test(String(text || '')) ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-success-primary)' })
-      // 卡片模式的世界书（原 dsh-tavern-gen）：分册 + 档位，数据在 /dsh-tavern-gen/api。
-      // 和游玩模式的世界书是两份独立文件（card-worldbook.json），同一页里切换入口，互不覆盖。
-      // 布局与交互和游玩那套对齐：分册 pill + 工具行 + 行式条目（预览 / 编辑两态），逐条即时保存；
-      // 字段差异只在编辑态里体现——这里用档位（mode）替代触发方式和适用渠道。
       const CARD_WB_API = '/dsh-tavern-gen/api'
       const CARD_WB_MODES = [['always', 'always · 任何题材都读'], ['nsfw', 'nsfw · 性场景加读'], ['gore', 'gore · 猎奇加读'], ['lookup', 'lookup · 按词检索'], ['manual', 'manual · 改库时读'], ['prescan', 'prescan · 提交前扫']]
       const CARD_WB_HINT = {
@@ -2779,15 +4898,21 @@ function versionsOf(jobId) {
         manual: '改人物库、服装库之前读。',
         prescan: '提交生成前扫一遍。',
       }
+      const CARD_WB_CUSTOM_HINT = '档位名就是读它的时机：写「用NAI生图前读」，就在改用 NAI 出图之前读它。'
 
       const [book, setBook] = React.useState(null)
       const [bucketId, setBucketId] = React.useState('')
       const [editing, setEditing] = React.useState('')
+      const [customMode, setCustomMode] = React.useState({})
+      const [newBucket, setNewBucket] = React.useState('')
+      const [addingBucket, setAddingBucket] = React.useState(false)
       const [open, setOpen] = React.useState({})
       const [drafts, setDrafts] = React.useState({})
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
       const [error, setError] = React.useState('')
+      const [toolsOpen, setToolsOpen] = React.useState(false)
+      const toolsId = React.useId()
       const pending = React.useRef({})
       const timer = React.useRef(null)
       const flushing = React.useRef(null)
@@ -2880,8 +5005,15 @@ function versionsOf(jobId) {
       /** 打字：先显示再排队，停 700ms 合并提交一次。空标题不提交，留在草稿里等补齐。 */
       function patchSoon(bucket, id, patch) {
         mergeDraft(bucket, id, patch)
-        if (typeof patch.title === 'string' && !patch.title.trim()) { setNote('标题不能为空，先不保存'); return }
         const key = keyOf(bucket, id)
+        if (typeof patch.title === 'string' && !patch.title.trim()) {
+          if (pending.current[key]) {
+            delete pending.current[key].title
+            if (!Object.keys(pending.current[key]).length) delete pending.current[key]
+          }
+          setNote('标题不能为空，先不保存')
+          return
+        }
         pending.current[key] = Object.assign({}, pending.current[key] || {}, patch)
         setNote('输入中…')
         setError('')
@@ -2889,25 +5021,20 @@ function versionsOf(jobId) {
         timer.current = setTimeout(() => { timer.current = null; flush().catch(() => {}) }, 700)
       }
 
-      /** 勾选、档位这类点一下就落盘的动作：先打完排队，再单独提交这一次。 */
-      async function patchNow(bucket, id, patch, tip) {
+      /** 即时操作也进同一条队列，避免快速连续修改时旧请求覆盖新草稿。 */
+      function patchNow(bucket, id, patch) {
         mergeDraft(bucket, id, patch)
-        try {
-          if (!await flush()) return
-          await sendPatch(bucket, id, patch)
-          dropDraft(bucket, id, patch)
-          setError('')
-          setNote((tip || '改') + '已保存')
-        } catch (reason) {
-          setError((tip || '改') + '失败：' + (reason?.message || reason))
-        }
+        const key = keyOf(bucket, id)
+        pending.current[key] = { ...pending.current[key], ...patch }
+        setError('')
+        return flush()
       }
 
       async function addEntry() {
         if (!current || busy) return
-        if (!await flush()) return
         setBusy(true); setError(''); setNote('')
         try {
+          if (!await flush()) return
           const value = await jsonFetch(CARD_WB_API + '/worldbook-add', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -2925,10 +5052,10 @@ function versionsOf(jobId) {
 
       async function removeEntry(id, label) {
         if (!current || busy) return
-        if (!await flush()) return
         if (!window.confirm('删除「' + (label || '这条') + '」？删了找不回来。')) return
         setBusy(true); setError(''); setNote('')
         try {
+          if (!await flush()) return
           await sendPatch(current.id, id, null, true)
           if (editing === id) setEditing('')
           setNote('已删除')
@@ -2936,10 +5063,54 @@ function versionsOf(jobId) {
         finally { setBusy(false) }
       }
 
-      async function reloadBook() {
-        if (!await flush()) return
+      function cancelBucket() {
+        setAddingBucket(false); setNewBucket(''); setNote(''); setError('')
+      }
+
+      async function addBucket() {
+        const label = newBucket.trim()
+        if (!current || busy || !label) return
         setBusy(true); setError(''); setNote('')
         try {
+          if (!await flush()) return
+          const value = await jsonFetch(CARD_WB_API + '/worldbook-bucket', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ label }),
+          })
+          if (value?.book) setBook(value.book)
+          if (value?.bucketId) setBucketId(value.bucketId)
+          setNewBucket(''); setEditing(''); setOpen({}); setAddingBucket(false)
+          setNote('已新增分册「' + label + '」')
+        } catch (reason) { setError('新增分册失败：' + (reason?.message || reason)) }
+        finally { setBusy(false) }
+      }
+
+      async function removeBucket() {
+        if (!current || busy) return
+        const count = entries.length
+        if (!window.confirm('删除分册「' + (current.label || current.id) + '」' + (count ? '和里面 ' + count + ' 条' : '') + '？删了找不回来。')) return
+        setBusy(true); setError(''); setNote('')
+        try {
+          if (!await flush()) return
+          const value = await jsonFetch(CARD_WB_API + '/worldbook-bucket', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ bucket: current.id, remove: true, force: true }),
+          })
+          if (value?.book) setBook(value.book)
+          setBucketId(value?.bucketId || value?.book?.buckets?.[0]?.id || '')
+          setEditing(''); setOpen({})
+          setNote('已删除分册')
+        } catch (reason) { setError('删除分册失败：' + (reason?.message || reason)) }
+        finally { setBusy(false) }
+      }
+
+      async function reloadBook() {
+        if (busy) return
+        setBusy(true); setError(''); setNote('')
+        try {
+          if (!await flush()) return
           setBook(await readBook())
           setDrafts({}); pending.current = {}; setEditing(''); setOpen({})
           setNote('已重新读取')
@@ -2950,7 +5121,7 @@ function versionsOf(jobId) {
       async function selectBucket(id) {
         if (!current || id === current.id) return
         if (!await flush()) return
-        setBucketId(id); setEditing(''); setOpen({}); setNote(''); setError('')
+        setBucketId(id); setEditing(''); setOpen({}); setNote(''); setError(''); setAddingBucket(false); setNewBucket('')
       }
 
       /** 导出整本（不只当前分册）：复制到剪贴板；剪贴板不可用就下载成文件。 */
@@ -2978,94 +5149,191 @@ function versionsOf(jobId) {
         } catch (reason) { setError('导出失败：' + (reason?.message || reason)) }
       }
 
-      if (!book) {
-        return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '12px' } },
-          error || '正在读取卡片世界书…',
-          error ? h('button', { type: 'button', style: Object.assign({}, S.tab(false), { marginLeft: '10px' }), onClick: reloadBook }, '重试') : null)
-      }
-      if (!current) {
-        return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '12px' } },
-          '这份世界书还没有分册。',
-          error ? h('div', { role: 'alert', style: { marginTop: '8px', color: 'var(--dsw-alias-state-error-primary)' } }, error) : null)
+      if (!book || !current) {
+        return h('div', { className: 'dti-worldbook' },
+          h('p', { role: error ? 'alert' : 'status', className: 'dti-worldbook-status' },
+            error || (book ? '这份世界书还没有分册。' : '正在读取卡片世界书…')),
+          error ? h('button', { type: 'button', className: 'dti-secondary', disabled: busy, onClick: reloadBook }, '重试') : null)
       }
 
-      return h('fieldset', { disabled: busy, 'aria-busy': busy, style: Object.assign({}, S.card, { minWidth: 0 }) },
-        h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } },
-          '卡片工作台里的规则：always 写提示词前读，prescan 提交前扫，manual 改库前读，lookup 由工具按关键词查。'),
-        h('div', { style: { fontSize: '13px', marginBottom: '8px' } },
-          '卡片世界书（' + onCount + ' / ' + entries.length + ' 条启用）'),
-        h('div', { style: { display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' } },
-          buckets.map(bucket => h('button', {
-            key: bucket.id,
-            type: 'button',
-            title: '分册 ' + bucket.id + '；点一下切到这一册',
-            style: wbPillStyle(current.id === bucket.id),
-            onClick: () => selectBucket(bucket.id),
-          }, '📖 ' + (bucket.label || bucket.id) + '（' + (Array.isArray(bucket.entries) ? bucket.entries.length : 0) + ' 条）'))),
-        h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px' } },
-          '启用的条目会写进卡片工作台的规则索引；停用的留在文件里但不生效。改一处存一处，不用记着点保存。'),
-        h('div', { style: S.row },
-          h('button', { style: buttonStyle, onClick: addEntry, disabled: busy }, '➕ 新条目'),
-          h('button', { style: buttonStyle, onClick: exportBook }, '📤 导出（复制 JSON）'),
-          h('button', { style: buttonStyle, onClick: reloadBook, disabled: busy }, '🔄 刷新'),
-          busy ? h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '处理中…') : null,
-          note && !busy ? h('span', { style: wbNoteStyle(note) }, note) : null),
-        error ? h('div', { role: 'alert', style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', margin: '6px 0' } }, error) : null,
-        h('div', { style: { marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' } },
-          entries.length ? entries.map((entry, index) => {
+      return h('fieldset', { disabled: busy, 'aria-busy': busy, className: 'dti-worldbook dti-card-worldbook' },
+        h('style', null, WORLDBOOK_CSS),
+        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': '分册设置' },
+          h('div', { className: 'dti-worldbook-group' },
+            promptField('分册',
+              h('select', { className: 'dti-control', 'aria-label': '分册', value: current.id, onChange: event => selectBucket(event.target.value) },
+                buckets.map(bucket => h('option', { key: bucket.id, value: bucket.id },
+                  (bucket.label || bucket.id) + '（' + (bucket.entries?.length || 0) + ' 条）')))),
+            h(WorldbookManageButton, { label: '分册工具', disabled: busy, panelId: toolsId,
+              expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
+          toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
+            h('div', { className: 'dti-worldbook-actions' },
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: exportBook }, '导出（复制 JSON）'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: reloadBook }, '刷新'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: () => { setAddingBucket(value => !value); setNewBucket('') } }, '新建分册'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action dti-card-worldbook-bucket-remove', 'data-danger': true,
+                disabled: buckets.length <= 1, onClick: removeBucket }, '删除分册')),
+            addingBucket ? h('div', { className: 'dti-card-worldbook-bucket-row' },
+              h('input', { className: 'dti-control dti-card-worldbook-bucket-name', type: 'text', maxLength: 100, value: newBucket,
+                placeholder: '新分册名称', 'aria-label': '新分册名称', autoFocus: true,
+                onChange: event => setNewBucket(event.target.value),
+                onKeyDown: event => {
+                  if (event.key === 'Enter') { event.preventDefault(); void addBucket() }
+                  if (event.key === 'Escape') { event.preventDefault(); cancelBucket() }
+                } }),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', disabled: !newBucket.trim(), onClick: addBucket }, '确认'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: cancelBucket }, '取消')) : null) : null),
+        h(WorldbookRuleList, { label: '卡片规则条目', count: onCount === entries.length ? entries.length + ' 条' : onCount + ' / ' + entries.length + ' 条启用',
+          add: addEntry, disabled: busy, note, error },
+          entries.length ? entries.map(entry => {
             const draft = draftOf(entry)
             const key = keyOf(current.id, entry.id)
             const isEditing = editing === entry.id
-            return h('div', { key, style: WB_ROW },
-              h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
-                h('input', {
-                  type: 'checkbox', checked: draft.enabled, title: '启用 / 停用这条', disabled: busy,
-                  onChange: event => patchNow(current.id, entry.id, { enabled: event.target.checked }, '启用状态'),
-                }),
-                h('span', {
-                  style: {
-                    flex: 1, minWidth: 0, fontSize: '13px',
-                    color: draft.enabled ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  },
-                }, String(index + 1) + '. ' + (draft.title || '（未命名）')),
-                h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', flexShrink: 0 } }, draft.mode),
-                h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', flexShrink: 0 } }, String(draft.content).length + ' 字'),
-                h('button', {
-                  style: Object.assign({}, buttonStyle, { fontSize: '11px', padding: '2px 8px' }),
-                  title: '只读预览这条内容，不影响编辑',
-                  onClick: () => setOpen(all => Object.assign({}, all, { [key]: !all[key] })),
-                }, open[key] ? '▾ 收起' : '▸ 内容'),
-                h('button', { style: WB_EDIT_BUTTON, onClick: () => setEditing(isEditing ? '' : entry.id) }, isEditing ? '收起' : '编辑'),
-                h('button', { style: WB_DANGER_BUTTON, onClick: () => removeEntry(entry.id, draft.title) }, '删'),
-              ),
-              open[key] && !isEditing ? h('div', { style: WB_PREVIEW }, String(draft.content).trim() || '（这条还没有内容）') : null,
-              isEditing ? h('div', { style: { marginTop: '8px' } },
-                h('input', {
-                  type: 'text', value: draft.title, placeholder: '条目标题', disabled: busy, 'aria-label': '卡片条目标题 ' + entry.id,
-                  style: Object.assign({}, S.input, { width: '100%', marginBottom: '6px' }),
-                  onChange: event => patchSoon(current.id, entry.id, { title: event.target.value }),
-                }),
-                h('textarea', {
-                  value: draft.content, placeholder: '条目内容（作为画图规则发给模型）', disabled: busy, 'aria-label': '卡片条目内容 ' + entry.id, style: WB_TEXTAREA,
-                  onChange: event => patchSoon(current.id, entry.id, { content: event.target.value }),
-                }),
-                h('div', { style: WB_BOX },
-                  h('div', { style: { fontSize: '12px', marginBottom: '6px' } }, '档位'),
-                  h('select', {
-                    value: draft.mode, 'aria-label': '卡片条目档位 ' + entry.id, disabled: busy,
-                    style: Object.assign({}, S.input, { width: '100%', maxWidth: '320px' }),
-                    onChange: event => patchNow(current.id, entry.id, { mode: event.target.value }, '档位'),
-                  }, CARD_WB_MODES.map(([mode, label]) => h('option', { key: mode, value: mode }, label))),
-                  h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '6px' } }, CARD_WB_HINT[draft.mode] || ''),
-                ),
-                h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '4px' } }, '改动即时保存。'),
-              ) : null,
-            )
-          }) : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '12px' } }, '这一册还没有条目。点「➕ 新条目」自己写一条。'),
-        ),
-      )
+            const modeOpen = Boolean(customMode[key])
+            const modeIsCustom = !CARD_WB_MODES.some(([mode]) => mode === draft.mode)
+            return h('details', { key, open: Boolean(open[key]), className: 'dti-worldbook-entry',
+              onToggle: event => {
+                const expanded = event.currentTarget.open
+                setOpen(all => Boolean(all[key]) === expanded ? all : { ...all, [key]: expanded })
+              } },
+              worldbookRuleSummary(draft.title, { badge: !draft.enabled ? '已停用' : draft.mode === 'always' ? '' : draft.mode,
+                sensitive: draft.mode === 'nsfw' || /nsfw|露骨/i.test(draft.title) }),
+              h('div', { className: 'dti-worldbook-entry-body' },
+                isEditing ? h(React.Fragment, null,
+                  h('label', { className: 'dti-card-worldbook-field' }, '条目名称',
+                    h('input', { className: 'dti-control', type: 'text', value: draft.title, maxLength: 200,
+                      'aria-label': '卡片条目标题 ' + entry.id,
+                      onChange: event => patchSoon(current.id, entry.id, { title: event.target.value }) })),
+                  h('label', { className: 'dti-card-worldbook-field' }, '内容',
+                    h('textarea', { className: 'dti-control dti-card-worldbook-content', value: draft.content, maxLength: 100000,
+                      'aria-label': '卡片条目内容 ' + entry.id,
+                      onChange: event => patchSoon(current.id, entry.id, { content: event.target.value }) })))
+                  : h('div', { className: 'dti-card-worldbook-preview' }, String(draft.content).trim() || '（这条还没有内容）'),
+                h('div', { className: 'dti-worldbook-entry-options' },
+                  isEditing ? h('label', { className: 'dti-card-worldbook-field' }, '档位',
+                    h('select', { className: 'dti-control', value: modeOpen ? '__custom__' : draft.mode, 'aria-label': '卡片条目档位 ' + entry.id,
+                      onChange: event => {
+                        const value = event.target.value
+                        if (value === '__custom__') { setCustomMode(all => ({ ...all, [key]: true })); return }
+                        setCustomMode(all => ({ ...all, [key]: false }))
+                        void patchNow(current.id, entry.id, { mode: value })
+                      } },
+                      CARD_WB_MODES.map(([mode, label]) => h('option', { key: mode, value: mode }, label)),
+                      modeIsCustom && !modeOpen ? h('option', { key: '__current__', value: draft.mode }, draft.mode) : null,
+                      h('option', { key: '__custom__', value: '__custom__' }, '自定义档位…')),
+                    modeOpen || modeIsCustom ? h('input', { className: 'dti-control', type: 'text', maxLength: 24,
+                      value: modeIsCustom ? draft.mode : '', placeholder: '用NAI生图前读', 'aria-label': '自定义档位 ' + entry.id,
+                      onChange: event => {
+                        const value = event.target.value
+                        if (!value.trim()) { mergeDraft(current.id, entry.id, { mode: value }); setNote('输入中…'); setError(''); return }
+                        if (!/[\r\n\t]/.test(value) && value.trim().length <= 24) patchSoon(current.id, entry.id, { mode: value })
+                      } }) : null) : null,
+                  h('label', null, h('input', { type: 'checkbox', checked: draft.enabled,
+                    onChange: event => patchNow(current.id, entry.id, { enabled: event.target.checked }) }), '启用')),
+                isEditing ? h('small', { className: 'dti-card-worldbook-hint' }, CARD_WB_HINT[draft.mode] || CARD_WB_CUSTOM_HINT, ' 改动自动保存。') : null,
+                h('div', { className: 'dti-worldbook-actions' },
+                  h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action',
+                    onClick: () => { if (isEditing) void flush(); setEditing(isEditing ? '' : entry.id) } }, isEditing ? '完成编辑' : '编辑'),
+                  h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', 'data-danger': true,
+                    onClick: () => removeEntry(entry.id, draft.title) }, '删除条目'))))
+          }) : h('p', { className: 'dti-worldbook-status' }, '这一册还没有条目。')))
     }
+    const WORLDBOOK_CSS = `
+.dti-worldbook { --dti-worldbook-inset: 16px; min-width: 0; max-width: 920px; container: dti-worldbook / inline-size; display: grid; gap: 16px; }
+.dti-worldbook :is(select, input, textarea) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.dti-worldbook-config { padding: var(--dti-worldbook-inset); }
+.dti-worldbook-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.dti-worldbook-config select { width: 100%; }
+.dti-worldbook-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.dti-worldbook-heading { position: relative; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 14px var(--dti-worldbook-inset); }
+.dti-worldbook-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--dti-ink); font-size: 16px; font-weight: 650; }
+.dti-worldbook-heading svg, .dti-worldbook-manage svg { width: 16px; height: 16px; }
+.dti-worldbook .dti-worldbook-manage { min-width: 36px; padding-inline: 0; }
+.dti-worldbook-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dti-worldbook-action { text-decoration: none; }
+.dti-worldbook-action[data-danger] { color: var(--dti-danger); }
+.dti-worldbook-file { position: relative; overflow: hidden; }
+.dti-worldbook-file input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: inherit; }
+.dti-worldbook :is(button, a, summary):focus-visible, .dti-worldbook-file:focus-within { outline: 2px solid var(--dti-accent); outline-offset: -2px; }
+.dti-card-worldbook { margin: 0; padding: 0; border: 0; }
+.dti-card-worldbook-field { display: grid; min-width: 0; gap: 4px; font-size: 13px; }
+.dti-card-worldbook-field > :is(select, input, textarea) { width: 100%; }
+.dti-card-worldbook-field > input[type=text] { min-height: 36px; }
+.dti-card-worldbook-preview, .dti-card-worldbook-hint { color: var(--dti-muted); overflow-wrap: anywhere; }
+.dti-card-worldbook-preview { white-space: pre-wrap; }
+.dti-card-worldbook-content { min-height: 130px; resize: vertical; line-height: 1.6; }
+.dti-card-worldbook-bucket-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.dti-card-worldbook-bucket-row > .dti-card-worldbook-bucket-name { flex: 1 1 220px; min-width: 0; }
+.dti-card-worldbook .dti-worldbook-tool-panel .dti-card-worldbook-bucket-name { height: auto; min-height: 44px; padding: 0 12px; font-size: 14px; }
+.dti-card-worldbook .dti-worldbook-action[data-danger]:not(:disabled) { border-color: color-mix(in srgb, var(--dti-danger) 45%, var(--dti-line)); }
+.dti-worldbook .dti-worldbook-status[data-error] { color: var(--dti-danger); }
+.dti-worldbook-tool-panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--dti-line); }
+.dti-worldbook-entry { border-top: 1px solid var(--dti-line); }
+.dti-worldbook-sort { position: relative; }
+.dti-worldbook-sort > .dti-reorder-handle { position: absolute; z-index: 1; inset-block-start: 9px; inset-inline-end: calc(var(--dti-worldbook-inset) + 22px); }
+.dti-worldbook-sort .dti-worldbook-row-summary { column-gap: 36px; }
+.dti-worldbook-disclosure { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 12px var(--dti-worldbook-inset); box-sizing: border-box; list-style: none; cursor: pointer; }
+.dti-worldbook-row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.dti-worldbook-disclosure::-webkit-details-marker { display: none; }
+.dti-worldbook-disclosure strong { min-width: 0; overflow-wrap: anywhere; color: var(--dti-ink); font-weight: 550; }
+.dti-worldbook-disclosure .dti-chevron { flex: 0 0 15px; margin-inline-start: auto; }
+.dti-worldbook-status { margin: 0; color: var(--dti-muted); font-size: 12px; padding: 0 var(--dti-worldbook-inset) 10px; overflow-wrap: anywhere; }
+.dti-worldbook-status:empty { display: none; }
+.dti-worldbook-status[data-quiet] { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.dti-worldbook-disclosure:hover, .dti-worldbook-entry[open] > summary { background: var(--dti-subtle); }
+.dti-worldbook-entry-body { display: grid; gap: 12px; padding: 12px var(--dti-worldbook-inset) 16px; min-width: 0; }
+.dti-worldbook-entry-options { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 16px; }
+.dti-worldbook-entry-options label:has(input[type=checkbox]) { display: inline-flex; align-items: center; min-height: 36px; gap: 6px; }
+.dti-worldbook-upgrade { margin-top: 8px; }
+.dti-worldbook-upgrade p { margin: 2px 0 6px; color: var(--dti-muted); }
+.dti-worldbook-upgrade pre { padding: 8px; background: var(--dti-subtle); }
+.dti-worldbook-sensitive { flex: none; padding: 2px 7px; border-radius: 6px; background: #fef2f2; color: #dc2626; font-size: 11px; font-weight: 600; }
+@media (prefers-color-scheme: dark) {
+  .dti-worldbook-sensitive { background: color-mix(in srgb, var(--dti-danger) 13%, var(--dti-surface)); color: var(--dti-danger); }
+}
+@container dti-worldbook (min-width: 451px) {
+  .dti-worldbook-fields { grid-template-columns: minmax(0, 1fr) minmax(0, .46fr); }
+}
+@container dti-worldbook (max-width: 450px) {
+  .dti-card-worldbook .dti-worldbook-entry-options .dti-card-worldbook-field { flex: 1 1 100%; }
+}
+@media (pointer: coarse) {
+  .dti-worldbook :is(select, .dti-worldbook-heading button, .dti-worldbook-action, .dti-worldbook-manage, .dti-worldbook-entry-options label:has(input[type=checkbox])) { min-height: 44px; }
+  .dti-worldbook .dti-worldbook-manage { min-width: 44px; }
+  .dti-worldbook .dti-worldbook-sort > .dti-reorder-handle { inset-block-start: 2px; width: 44px; min-height: 44px; }
+  .dti-worldbook-sort .dti-worldbook-row-summary { column-gap: 52px; }
+}
+@media (forced-colors: active) {
+  .dti-worldbook-action[data-primary] { border-color: ButtonText; }
+}
+`
+
+    function WorldbookManageButton({ label, disabled, panelId, expanded, onClick }) {
+      return h('button', { type: 'button', className: 'dti-secondary dti-worldbook-manage', disabled,
+        'aria-label': label, title: label, 'aria-controls': panelId, 'aria-expanded': expanded, onClick },
+        galleryIcon('settings', 'M4 7h16M4 17h16M9 4v6m6 4v6'))
+    }
+
+    function WorldbookRuleList({ label, count, add, disabled, note, error, children }) {
+      return h('section', { className: 'dti-ui-card dti-worldbook-list', 'aria-label': label },
+        h('div', { className: 'dti-worldbook-heading' },
+          h('h2', null, '规则条目', count ? h('small', { className: 'dti-pill', 'data-muted': true }, count) : null),
+          h('button', { type: 'button', className: 'dti-primary', disabled, onClick: add },
+            galleryIcon('plus', 'M5 12h14m-7-7v14'), '新增条目')),
+        h('p', { role: error ? 'alert' : 'status', className: 'dti-worldbook-status',
+          'data-error': error ? true : undefined, 'data-quiet': !error && note === '已保存' || undefined }, error || note),
+        children)
+    }
+
+    function worldbookRuleSummary(title, { badge, muted = true, sensitive = false } = {}) {
+      return h('summary', { className: 'dti-worldbook-disclosure dti-worldbook-row-summary' },
+        h('span', { className: 'dti-worldbook-row-title' },
+          h('strong', null, title || '未命名条目'),
+          sensitive ? h('span', { className: 'dti-worldbook-sensitive' }, '敏感') : null,
+          badge ? h('small', { className: 'dti-pill', 'data-muted': muted || undefined }, badge) : null),
+        settingChevron())
+    }
+
     function WorldbookUpgradePanel({ book, request, onApplied }) {
       const [status, setStatus] = React.useState(null)
       const [selected, setSelected] = React.useState([])
@@ -3092,35 +5360,47 @@ function versionsOf(jobId) {
         } catch (error) { if (live.current) { setNote('未完成：' + (error?.message || error) + '。请重新读取预览后再试。'); setSelected([]); setStatus(null) } }
         finally { running.current = false; if (live.current) setBusy(false) }
       }
-      return h('details', { 'aria-label': '结构化默认规则升级', style: { margin: '12px 0', padding: '8px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '7px' } },
-        h('summary', { style: { cursor: 'pointer' } }, '检查结构化默认规则更新（保留用户选择）'),
-        h('p', { style: { fontSize: '12px' } }, '先保存当前编辑并读取差异，再显式选择要更新的条目。禁用条目不启用；删除过的条目不会自动恢复。'),
-        h('button', { type: 'button', disabled: busy, onClick: () => load() }, busy ? '处理中…' : '读取／刷新升级预览'),
+      return h('details', { 'aria-label': '结构化默认规则升级', className: 'dti-worldbook-upgrade' },
+        h('summary', { className: 'dti-worldbook-disclosure' }, '更新内置规则', settingChevron()),
+        h('p', null, '先保存当前编辑，再比较并勾选需要更新的条目。'),
+        h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', disabled: busy, onClick: () => load() }, busy ? '处理中…' : '读取／刷新升级预览'),
         status ? h('div', null,
           status.entries.map(entry => h('details', { key: entry.id, style: { marginTop: '8px' } },
-            h('summary', null, (entry.proposed?.comment || entry.current?.comment || '未命名条目') + ' · ' + (labels[entry.state] || '未知状态')),
+            h('summary', { className: 'dti-worldbook-disclosure' }, (entry.proposed?.comment || entry.current?.comment || '未命名条目') + ' · ' + (labels[entry.state] || '未知状态'), settingChevron()),
             h('label', null, h('input', { type: 'checkbox', 'aria-label': '更新规则 ' + entry.id, disabled: busy || !selectable(entry), checked: selected.includes(entry.id), onChange: event => setSelected(old => event.target.checked ? [...new Set([...old, entry.id])] : old.filter(id => id !== entry.id)) }), '应用此条新版规则'),
             h('div', null, '当前内容'), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.current?.content ?? '（当前不存在）'),
             h('div', null, '新版内容'), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.proposed?.content ?? '（没有新版内容）'))),
-          h('button', { type: 'button', disabled: busy || !selected.length, onClick: () => load(true) }, '确认更新所选 ' + selected.length + ' 条')) : null,
+          h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy || !selected.length, onClick: () => load(true) }, '确认更新所选 ' + selected.length + ' 条')) : null,
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '8px' } }, note) : null)
     }
 
     function LegacyWorldbookPanel({ initialFormat = 'tags', save, providers = [] }) {
       const [format, setFormat] = React.useState(initialFormat)
       const [book, setBook] = React.useState('main')
-      const [books, setBooks] = React.useState([])
+      const [catalog, setCatalog] = React.useState(null)
       const [drafts, setDrafts] = React.useState({})
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
-      const current = books.find(item => item.key === book)
-      const keyOf = index => format + ':' + book + ':' + index
-      const dropBookDrafts = () => setDrafts(all => Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(format + ':' + book + ':'))))
+      const loading = catalog?.format !== format
+      const books = loading ? [] : catalog.books
+      const current = books.find(item => item.key === book) || books[0]
+      const activeBook = current?.key
+      const entries = current?.entries || []
+      const draftPrefix = format + ':' + activeBook + ':'
+      const dropBookDrafts = () => setDrafts(all => Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(draftPrefix))))
       async function refresh() {
         const result = await jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format))
-        setBooks(result.worldbookBooks || [])
+        setCatalog({ format, books: result.worldbookBooks || [] })
       }
-      React.useEffect(() => { let alive = true; jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format)).then(result => { if (alive) setBooks(result.worldbookBooks || []) }).catch(error => { if (alive) setNote(error.message) }); return () => { alive = false } }, [format])
+      React.useEffect(() => {
+        let alive = true
+        jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format)).then(result => {
+          if (alive) setCatalog({ format, books: result.worldbookBooks || [] })
+        }).catch(error => {
+          if (alive) { setCatalog({ format, books: [] }); setNote(error.message) }
+        })
+        return () => { alive = false }
+      }, [format])
       async function changeFormat(next) {
         const previous = format
         setFormat(next); setBusy(true); setNote('')
@@ -3129,42 +5409,81 @@ function versionsOf(jobId) {
         setBusy(false)
       }
       async function write(action, body) {
-        if (busy) return
+        if (busy || !activeBook) return
         setBusy(true); setNote('')
         try {
-          const result = await jsonFetch(BASE + '/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format, book, ...body }) })
+          const result = await jsonFetch(BASE + '/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format, book: activeBook, ...body }) })
           await refresh(); setNote('已保存'); return result
         } catch (error) { setNote(error.message) } finally { setBusy(false) }
       }
-      return h('section', { 'aria-label': '生图世界书', style: S.card },
-        h('div', { style: S.row }, promptField('世界书格式', h('select', { 'aria-label': '世界书格式', style: S.input, value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
-          PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, label)))),
-          h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: () => write('worldbook-add', {}) }, '新增条目'),
-          h('a', { style: buttonStyle, href: BASE + '/worldbook-export?format=' + encodeURIComponent(format) + '&book=' + book, download: 'image-worldbook.json' }, '导出世界书'),
-          h('label', { style: buttonStyle }, '导入世界书', h('input', { type: 'file', accept: '.json,.txt', disabled: busy, style: { maxWidth: 180 }, onChange: async event => {
-            const file = event.target.files?.[0]; event.target.value = ''; if (file && await write('worldbook-import', { worldbook: await file.text() })) dropBookDrafts()
-          } }))),
-        h('div', { style: S.row }, books.map(item => h('button', { key: item.key, type: 'button', style: S.tab(item.key === book), onClick: () => setBook(item.key) }, item.name + ' · ' + (item.entries?.length ?? item.count ?? 0)))),
-        h('details', { style: S.card }, h('summary', { style: PROMPT_DISCLOSURE }, '更新内置规则'),
-          h(WorldbookUpgradePanel, { key: format + ':' + book, book, onApplied: refresh, request: (path, body) => jsonFetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, format }) }) })),
-        (current?.entries || []).map((entry, at) => {
-          const index = entry.index ?? at, key = keyOf(index), value = drafts[key] || entry
+      const [toolsOpen, setToolsOpen] = React.useState(false)
+      const toolsId = React.useId()
+      return h('section', { 'aria-label': '生图世界书', className: 'dti-worldbook' },
+        h('style', null, WORLDBOOK_CSS),
+        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': '规则组设置' },
+          h('div', { className: 'dti-worldbook-fields' },
+            h('div', { className: 'dti-worldbook-group' },
+              promptField('规则组', h('select', { 'aria-label': '规则组', className: 'dti-control', title: current?.name, value: activeBook || '', disabled: busy || !current, onChange: event => { setBook(event.target.value); setNote('') } },
+                current ? books.map(item => h('option', { key: item.key, value: item.key }, item.name))
+                  : h('option', { value: '' }, loading ? '读取中…' : '暂无规则组'))),
+              h(WorldbookManageButton, { label: '管理规则组', disabled: !current || busy,
+                panelId: toolsId, expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
+            promptField('世界书格式', h('select', { 'aria-label': '世界书格式', className: 'dti-control', value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
+              PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, label))))),
+          current && toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
+            h('div', { className: 'dti-worldbook-actions' },
+            h('label', { className: 'dti-worldbook-action dti-secondary dti-worldbook-file' }, '导入世界书', h('input', { type: 'file', accept: '.json,.txt', disabled: busy, onChange: async event => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) {
+                try { if (await write('worldbook-import', { worldbook: await file.text() })) dropBookDrafts() }
+                catch (error) { setNote(error.message) }
+              }
+            } })),
+            h('a', { className: 'dti-worldbook-action dti-secondary', href: BASE + '/worldbook-export?format=' + encodeURIComponent(format) + '&book=' + encodeURIComponent(activeBook), download: 'image-worldbook.json' }, '导出世界书')),
+            format === 'structured' ? h(WorldbookUpgradePanel, { key: activeBook, book: activeBook, onApplied: refresh,
+              request: (path, body) => jsonFetch(BASE + path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, format }) }) }) : null) : null),
+        h(WorldbookRuleList, { label: '规则条目', count: current ? entries.length + ' 条' : '',
+          add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? '正在读取世界书…' : note },
+        entries.length ? h(SortableRows, {
+          items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => entry.comment || '未命名条目',
+          disabled: busy, label: '规则条目顺序',
+          async onMove(from, to) {
+            const result = await write('worldbook-entry', {
+              index: entries[from].index ?? from, moveTo: entries[to].index ?? to,
+              orderSnapshot: entries.map(entry => [entry.comment, entry.content]),
+            })
+            if (!result) return false
+            setDrafts(all => {
+              const order = entries.map((entry, i) => all[draftPrefix + (entry.index ?? i)])
+              const next = Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(draftPrefix)))
+              moveListItem(order, from, to).forEach((draft, i) => {
+                if (draft) next[draftPrefix + (entries[i].index ?? i)] = draft
+              })
+              return next
+            })
+          },
+          renderRow(entry, at, handle) {
+          const index = entry.index ?? at, key = draftPrefix + index, value = drafts[key] || entry
           const change = patch => setDrafts(all => ({ ...all, [key]: { ...(all[key] || entry), ...patch } }))
-          return h('details', { key, style: S.card }, h('summary', { style: PROMPT_DISCLOSURE }, value.comment || '未命名条目'),
-            h('div', { style: PROMPT_FIELDS },
+          const state = drafts[key] ? '未保存' : value.enabled === false ? '已停用' : value.activation === 'keywords' ? '关键词' : ''
+          return h('div', { className: 'dti-worldbook-sort' }, handle, h('details', { className: 'dti-worldbook-entry' },
+            worldbookRuleSummary(value.comment, { badge: state, muted: state !== '未保存', sensitive: /nsfw|露骨/i.test(value.comment || '') }),
+            h('div', { className: 'dti-worldbook-entry-body' },
               promptField('条目名称', h('input', { style: S.input, value: value.comment, onChange: event => change({ comment: event.target.value }) })),
               promptField('内容', h('textarea', { 'aria-label': '世界书条目内容', style: promptArea(100), value: value.content || '', onChange: event => change({ content: event.target.value }) })),
-              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), '启用'),
-              promptField('触发方式', h('select', { style: S.input, value: value.activation || 'always', onChange: event => change({ activation: event.target.value }) }, h('option', { value: 'always' }, '常驻'), h('option', { value: 'keywords' }, '关键词'))),
+              h('div', { className: 'dti-worldbook-entry-options' },
+                promptField('触发方式', h('select', { style: S.input, value: value.activation || 'always', onChange: event => change({ activation: event.target.value }) }, h('option', { value: 'always' }, '常驻'), h('option', { value: 'keywords' }, '关键词'))),
+                h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), '启用')),
               value.activation === 'keywords' ? h(React.Fragment, null,
                 promptField('关键词', h('input', { style: S.input, value: (value.keywords || []).join(', '), onChange: event => change({ keywords: event.target.value.split(/[,，]/) }) })),
                 promptField('附加关键词', h('input', { style: S.input, value: (value.andKeywords || []).join(', '), onChange: event => change({ andKeywords: event.target.value.split(/[,，]/) }) }))) : null,
-              h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '适用渠道'),
-                h('div', { style: S.row }, [{ id: 'comfyui', label: 'ComfyUI' }, ...providers.filter(item => item.id !== 'comfyui')].map(provider =>
-                  h('label', { key: provider.id, style: S.row }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? 'Atlas兼容（自定义）' : provider.label || provider.id)))),
-              h('div', { style: S.row }, h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, '保存条目'),
-                h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, '删除条目'))))
-        }), note ? h('div', { role: 'status', style: STRUCTURE_MUTED }, note) : null)
+              h('details', null, h('summary', { className: 'dti-worldbook-disclosure' }, '适用渠道', settingChevron()),
+                h('div', { className: 'dti-worldbook-entry-options' }, [{ id: 'comfyui', label: 'ComfyUI' }, ...providers.filter(item => item.id !== 'comfyui')].map(provider =>
+                  h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? 'Atlas兼容（自定义）' : provider.label || provider.id)))),
+              h('div', { className: 'dti-worldbook-actions' }, h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, '保存条目'),
+                h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, '删除条目')))))
+        } }) : !loading && current ? h('p', { className: 'dti-worldbook-status' }, '该规则组还没有条目。') : null))
     }
     function useImageDraft(name, initial, revision = '', recover, revisionFollowsSource = false) {
       const key = 'dsh-image-draft-v2:' + name
@@ -3258,9 +5577,9 @@ function versionsOf(jobId) {
 
     function PromptInputEditor({ inputs = [], onChange, editable }) {
       const patch = (index, change) => onChange(inputs.map((input, at) => at === index ? { ...input, ...change } : input))
-      return h('details', { className: 'dti-template-library' },
-        h('summary', { className: 'dti-structure-heading' }, h('strong', null, '模板输入'), h('span', { style: STRUCTURE_MUTED }, inputs.length + ' 项')),
-        h('div', { className: 'dti-entry-library' },
+      return h('details', { className: 'dti-setting-section' },
+        settingSummary('模板输入', inputs.length + ' 项'),
+        h('div', { className: 'dti-setting-body' }, h('div', { className: 'dti-entry-library' },
           h('p', { style: STRUCTURE_MUTED }, '在模块内容中使用 {{标识}}，试写时填入本次的地点、动作等内容。'),
           inputs.map((input, index) => h('div', { key: index, className: 'dti-entry-editor' },
             h('div', { className: 'dti-inline-block-title' },
@@ -3278,7 +5597,7 @@ function versionsOf(jobId) {
             let suffix = inputs.length + 1
             while (inputs.some(input => input.key === 'input' + suffix)) suffix++
             onChange([...inputs, { key: 'input' + suffix, label: '新输入', default: '', required: false }])
-          } }, '添加模板输入') : null))
+          } }, '添加模板输入') : null)))
     }
 
     function PromptAssemblyTrace({ result }) {
@@ -3372,6 +5691,49 @@ function versionsOf(jobId) {
       {"id":"builtin-visual-8-7","group":"画面表现","title":"素描","content":"pencil drawing, graphite strokes","format":"tags","injection":"guidance","any":["素描","铅笔画","pencil drawing"],"all":[],"exclude":[],"always":false,"enabled":true,"priority":0},
       {"id":"builtin-visual-8-8","group":"画面表现","title":"赛璐璐","content":"cel shading, clean linework, flat colors","format":"tags","injection":"guidance","any":["赛璐璐","cel shading"],"all":[],"exclude":[],"always":false,"enabled":true,"priority":0}
     ]
+
+    // Saved edits (including disabled entries) take precedence over their starter copies.
+    function promptEntryShelf(saved = []) {
+      const ids = new Set(saved.map(entry => entry.id))
+      return [...saved, ...BUILTIN_PROMPT_ENTRIES.filter(entry => !ids.has(entry.id))]
+    }
+
+    const promptSearchText = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+    const containsPromptPhrase = (text, phrase) => Boolean(phrase) && (/[^\x00-\x7F]/.test(phrase)
+      ? text.includes(phrase)
+      : (' ' + text + ' ').includes(' ' + phrase + ' '))
+    const promptSearchStop = new Set(['and', 'the', 'with', 'for', 'from', 'not', 'into', 'shot', 'image', 'light', 'colors', 'background'])
+
+    function searchPromptEntries(entries, value, { group = '', limit = 8, scene = false } = {}) {
+      const query = promptSearchText(String(value ?? '').slice(0, 8000))
+      const groupKey = promptSearchText(group)
+      if (!query && !groupKey) return []
+      const words = query.split(' ').filter(word => word.length > 1 && !promptSearchStop.has(word))
+      return entries.flatMap(entry => {
+        if (entry.enabled === false || (groupKey && promptSearchText(entry.group) !== groupKey)) return []
+        const title = promptSearchText(entry.title), category = promptSearchText(entry.group)
+        const any = (entry.any || []).map(promptSearchText).filter(Boolean)
+        const all = (entry.all || []).map(promptSearchText).filter(Boolean)
+        const excludes = (entry.exclude || []).map(promptSearchText).filter(Boolean)
+        if (scene && (excludes.some(term => containsPromptPhrase(query, term)) || !all.every(term => containsPromptPhrase(query, term)))) return []
+        const content = String(entry.content || '').split(/[,，。;；\n]/).map(promptSearchText).filter(term => term.length > 2)
+        const titleHit = containsPromptPhrase(query, title)
+        const triggerHits = [...new Set([...any, ...all])].filter(term => containsPromptPhrase(query, term))
+        // Let the built-in English scene fragments match phrases such as "platform".
+        // Saved entries in automatic use always go through the configured trigger matcher.
+        const contentHits = content.filter(term => !promptSearchStop.has(term) && containsPromptPhrase(query, term))
+        let score = (titleHit ? 8 : 0) + (triggerHits.length ? 7 + triggerHits.length : 0) + Math.min(contentHits.length, 3) * 4
+        if (!scene) {
+          if (query === title) score += 16
+          const searchable = [title, category, ...any, ...all, ...content].join(' ')
+          if (query && searchable.includes(query)) score += 7
+          score += Math.min(words.filter(word => searchable.includes(word)).length, 4) * 2
+        }
+        return score || (!query && groupKey) ? [{ entry, score }] : []
+      }).sort((a, b) => b.score - a.score || (b.entry.priority || 0) - (a.entry.priority || 0))
+        .slice(0, Math.max(1, Math.min(20, Math.trunc(Number(limit) || 8))))
+        .map(({ entry }) => entry)
+    }
     function PromptEntryLibrary({ entries, limit, revision, save, compact = false, group = '' }) {
       const editor = useImageDraft('entry-editor', null, revision)
       const draft = editor.value
@@ -3409,14 +5771,13 @@ function versionsOf(jobId) {
       }
       const field = (key, label, maxLength, placeholder) => promptField(label, h('input', { style: S.input,
         value: draft[key], maxLength, placeholder, onChange: event => patch({ [key]: event.target.value }) }))
-      return h(compact ? 'div' : 'details', { className: 'dti-template-library', 'aria-label': compact ? '引用词条编辑' : '生图词条库' },
-        !compact ? h('summary', { className: 'dti-structure-heading' }, h('strong', null, '生图词条库'),
-          h('span', { style: STRUCTURE_MUTED }, entries.length + ' / ' + limit)) : null,
+      return h(compact ? 'div' : 'details', { className: compact ? 'dti-template-library' : 'dti-content-card dti-setting-section dti-library-card', 'aria-label': compact ? '引用词条编辑' : '生图词条库' },
+        !compact ? settingSummary('生图词条库', entries.length + ' / ' + limit) : null,
         h('fieldset', { className: 'dti-entry-library', disabled: busy },
           !compact ? h('p', { style: STRUCTURE_MUTED }, '支持自然语言、标签串和混合内容。用模板里的「词条库」模块引用分组；可交给模型参考，也可命中后原样加入提示词。最多保存 1000 条，每轮匹配 32 条。') : null,
           !compact ? h('div', { style: S.row },
             h('input', { style: S.input, 'aria-label': '搜索词条', placeholder: '搜索名称或分组', value: query, onChange: event => setQuery(event.target.value) }),
-            h('button', { type: 'button', style: buttonStyle, disabled: entries.length >= limit, onClick: () => edit({
+            h('button', { type: 'button', className: 'dti-primary', disabled: entries.length >= limit, onClick: () => edit({
               id: 'entry-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''), title: '', group: '', content: '', any: '', all: '', exclude: '', priority: 0, enabled: true, always: false,
             }) }, '新建词条')) : null,
           !compact ? h('div', { style: S.row },
@@ -3473,13 +5834,41 @@ function versionsOf(jobId) {
           note ? h('p', { role: 'status', style: STRUCTURE_MUTED }, note) : null))
     }
 
-    function PromptEntryMatches({ matches }) {
+    function TryoutSceneTerms({ entries, scene, onInsert }) {
+      const [query, setQuery] = React.useState('')
+      const [group, setGroup] = React.useState('')
+      const [message, setMessage] = React.useState('')
+      const shelf = React.useMemo(() => promptEntryShelf(entries), [entries])
+      const groups = [...new Set(shelf.filter(entry => entry.enabled !== false).map(entry => entry.group).filter(Boolean))]
+      const searched = Boolean(query.trim())
+      const source = searched ? query : group ? '' : scene
+      const matches = searchPromptEntries(shelf, source, { group, limit: 6, scene: !searched })
+      const remaining = 8000 - scene.trimEnd().length - Number(Boolean(scene.trimEnd()))
+      return h('details', { className: 'dti-tryout-terms' },
+        h('summary', { style: PROMPT_DISCLOSURE }, '查找场景词条'),
+        h('div', { className: 'dti-tryout-term-filters' },
+          h('input', { type: 'search', 'aria-label': '搜索场景词条', style: S.input, value: query, maxLength: 240,
+            placeholder: '例如：逆光、车站、浅景深', onChange: event => { setQuery(event.target.value); setMessage('') } }),
+          h('select', { 'aria-label': '词条分组', style: S.input, value: group, onChange: event => { setGroup(event.target.value); setMessage('') } },
+            h('option', { value: '' }, '全部分组'), groups.map(name => h('option', { key: name, value: name }, name)))),
+        matches.length ? h('ul', null, matches.map(entry => {
+          const text = entry.injection === 'negative' ? '排除：' + entry.content : entry.content
+          return h('li', { key: entry.id },
+            h('div', null, h('strong', null, entry.title), entry.group ? h('small', null, entry.group) : null,
+              h('p', null, entry.content)),
+            h('button', { type: 'button', className: 'dti-secondary', 'aria-label': '插入词条 ' + entry.title,
+              disabled: text.length > remaining, onClick: () => { onInsert(text); setMessage('已插入「' + entry.title + '」') } }, '插入'))
+        })) : h('small', { style: STRUCTURE_MUTED }, source.trim() || group ? '没有匹配的词条' : '输入场景后自动推荐，也可以直接搜索或选分组。'),
+        h('small', { role: 'status', style: STRUCTURE_MUTED }, message))
+    }
+
+    function PromptEntryMatches({ matches, label = '规划词条命中' }) {
       if (!matches?.length) return null
       return h('details', { className: 'dti-tryout-meta' },
-        h('summary', null, '规划词条命中 ' + matches.length + ' 条'),
+        h('summary', null, label + ' ' + matches.length + ' 条'),
         matches.map(entry => h('div', { key: entry.id, className: 'dti-tryout-text' },
           h('strong', null, [entry.group, entry.title].filter(Boolean).join(' / ')),
-          h('div', null, entry.terms.length ? '命中：' + entry.terms.join('、') : '始终候选'),
+          entry.terms ? h('div', null, entry.terms.length ? '命中：' + entry.terms.join('、') : '始终候选') : null,
           h('pre', null, entry.content))))
     }
     const PROMPT_MODES_UI = [
@@ -3488,6 +5877,50 @@ function versionsOf(jobId) {
     ]
     const PROMPT_FIELDS = { display: 'grid', gap: 10, marginTop: 10, minWidth: 0 }
     const PROMPT_DISCLOSURE = { cursor: 'pointer', fontSize: 13, fontWeight: 600 }
+    const PROMPT_WORKSPACE_CSS = `
+.dti-workbench { --dti-settings-inset: 16px; min-width: 0; max-width: 900px; margin-inline: auto; }
+.dti-workbench > fieldset { display: grid; gap: 16px; }
+.dti-workbench fieldset { min-width: 0; }
+.dti-workbench :is(input:not([type=checkbox]), select, textarea) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.dti-workbench-current { margin: 0 0 10px; color: var(--dti-muted); overflow-wrap: anywhere; font-size: 12px; }
+.dti-workbench-current strong { color: var(--dti-ink); }
+.dti-workbench-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px 14px; }
+.dti-workbench-toolbar > label { max-width: 350px; }
+.dti-workbench-actions, .dti-workbench-add { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; }
+.dti-workbench-actions > button { white-space: nowrap; }
+.dti-workbench-status { margin-block: 8px 0; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dti-workbench-status:empty { display: none; }
+.dti-workbench-control > details { margin-top: 12px; border-top: 1px solid var(--dti-line); }
+.dti-workbench .dti-setting-sections, .dti-workbench .dti-workbench-modules { padding: 0; }
+.dti-workbench .dti-setting-sections > .dti-setting-section + .dti-setting-section { border-top: 1px solid var(--dti-line); }
+.dti-workbench .dti-module-heading { display: flex; align-items: center; gap: 8px; padding: 15px 16px; }
+.dti-workbench .dti-module-heading h2 { margin: 0; color: var(--dti-ink); font-size: 15px; font-weight: 650; }
+.dti-workbench .dti-inline-blocks { display: block; padding: 0; border-top: 1px solid var(--dti-line); }
+.dti-workbench .dti-inline-block { display: block; padding: 0; }
+.dti-workbench .dti-inline-block + .dti-inline-block { border-top: 1px solid var(--dti-line); }
+.dti-workbench .dti-module-summary { box-sizing: border-box; min-height: 48px; padding: 12px 16px; list-style: none; }
+.dti-workbench .dti-module-summary::-webkit-details-marker { display: none; }
+.dti-workbench .dti-module-summary:hover, .dti-workbench .dti-module-disclosure[open] > summary { background: var(--dti-subtle); }
+.dti-workbench .dti-module-summary > span { max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
+.dti-workbench .dti-module-summary > svg { margin: 0; }
+.dti-workbench .dti-module-body { gap: 10px; padding: 10px 16px 16px; }
+.dti-workbench .dti-module-actions { padding-top: 8px; border-top: 1px solid var(--dti-line); }
+.dti-workbench-add { padding: 12px 16px; border-top: 1px solid var(--dti-line); border-radius: 0 0 9px 9px; background: var(--dti-subtle); }
+.dti-workbench .dti-workbench-modules > p { padding-inline: 16px; }
+.dti-workbench .dti-workbench-add > select { flex: 1 1 130px; max-width: min(100%, 250px); }
+.dti-workbench-file { position: relative; white-space: nowrap; }
+.dti-workbench-file > input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.dti-workbench-file:focus-within { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dti-workbench .dti-entry-library { padding-inline: 0; }
+.dti-workbench .dti-entry-library > button { justify-self: start; }
+.dti-workbench .dti-structure-targets, .dti-workbench .dti-prompt-tryout { padding-top: 0; border: 0; }
+.dti-workbench .dti-prompt-tryout { border-radius: 0; background: transparent; }
+.dti-workbench .dti-tryout-header { padding-inline: 0; }
+@container dti-settings (max-width: 460px) {
+  .dti-workbench-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .dti-workbench .dti-inline-block-title label { flex-basis: 120px; }
+}
+`
     const promptArea = height => ({ ...S.input, display: 'block', width: '100%', minHeight: height,
       maxHeight: 'min(42vh, 360px)', boxSizing: 'border-box', resize: 'vertical', lineHeight: 1.55 })
     const promptField = (label, control) => h('label', { style: { display: 'grid', gap: 4, fontSize: 12, minWidth: 0 } }, label, control)
@@ -3713,36 +6146,58 @@ function versionsOf(jobId) {
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 0)
       }
-      return h('div', { style: S.card },
-        h('div', { style: { fontWeight: 600, fontSize: 16 } }, '生图工作台'),
-        h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } },
-          '当前渠道使用：' + (config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || '模块化模板') + ' · '
-          + (PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1] || '自动')),
+      const effectiveName = config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || '模块化模板'
+      const effectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1] || '自动'
+      const purpose = structure.purpose || 'both'
+      const purposeLabel = { both: '生成与改图', generate: '生成图片', edit: '编辑已有图片' }[purpose]
+      const targets = structure.targets || []
+      return h('section', { className: 'dti-workbench', 'aria-label': '生图工作台' },
+        h('style', null, PROMPT_WORKSPACE_CSS),
         !structureSupported ? h('p', { role: 'status', style: STRUCTURE_MUTED }, '请重启 DSH NEXT 载入结构编辑器。') : null,
         structureSupported ? h('fieldset', { disabled: busy, style: { border: 0, padding: 0, margin: 0, minWidth: 0 } },
-          h('div', { className: 'dti-template-toolbar', style: S.row },
+          h('section', { className: 'dti-content-card dti-workbench-control' },
+          h('p', { className: 'dti-workbench-current' }, '当前渠道使用 ', h('strong', null, effectiveName), ' · ' + effectiveFormat),
+          h('div', { className: 'dti-workbench-toolbar' },
             promptField('正在编辑的模板', h('select', { 'aria-label': '正在编辑的模板', style: S.input, value: selected, onChange: event => { select(event.target.value); setMessage('') } },
               h('option', { value: '' }, fallback?.name || '模块化模板'),
               [...library.filter(item => item.id !== 'structured-template'), ...draft].map(item => h('option', { key: item.id, value: item.id }, item.project ? item.project + ' / ' + item.name : item.name || '未命名')))),
-            editable ? h('button', { type: 'button', style: S.tab(true), onClick: () => persist(draft, activeId) }, '保存工作台') : null,
-            profile && selected !== activeId ? h('button', { type: 'button', style: buttonStyle, onClick: () => persist(draft, selected) },
-              selected ? '保存并设为默认' : '使用默认模板') : null,
-            h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(null, true) }, '新建模板'),
-            editable && profile ? h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(profile) }, '复制模板') : null,
-            profile && !editable ? h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(profile) }, '复制并编辑') : null,
-            h('button', { type: 'button', style: buttonStyle, disabled: !workspace.canUndo, onClick: () => { workspace.undo(); setMessage('') } }, '撤销模板修改'),
-            workspace.dirty ? h('button', { type: 'button', style: buttonStyle, onClick: () => {
-              if (window.confirm('放弃本地模板草稿，恢复已保存内容？')) {
-                workspace.reset()
-                clearLegacyDrafts()
-                setMessage('')
-              }
-            } }, '放弃模板草稿') : null,
-            h('span', { role: 'status', style: STRUCTURE_MUTED }, workspace.conflict ? '模板已在别处更新，请先保留或放弃本地草稿。'
-              : message || (workspace.dirty ? '本地草稿已保留' : ''))),
-          h('div', { style: S.row }, promptField('模板用途', h('select', { 'aria-label': '模板用途', style: S.input, value: structure.purpose || 'both', onChange: event => editStructure({ purpose: event.target.value }) },
-            h('option', { value: 'both' }, '生成与改图'), h('option', { value: 'generate' }, '生成图片'), h('option', { value: 'edit' }, '编辑已有图片')))),
-          h('details', { style: S.card }, h('summary', { style: PROMPT_DISCLOSURE }, '随机模板'),
+            h('div', { className: 'dti-workbench-actions' },
+              editable ? h('button', { type: 'button', className: 'dti-primary', onClick: () => persist(draft, activeId) }, '保存工作台') : null,
+              profile && !editable ? h('button', { type: 'button', className: 'dti-primary', disabled: draft.length >= limit, onClick: () => append(profile) }, '复制并编辑') : null,
+              h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit, onClick: () => append(null, true) }, '新建模板'))),
+          h('p', { role: 'status', className: 'dti-workbench-status' }, workspace.conflict ? '模板已在别处更新，请先保留或放弃本地草稿。'
+            : message || (workspace.dirty ? '本地草稿已保留' : '')),
+          h('details', { className: 'dti-setting-section' }, settingSummary('模板操作'),
+            h('div', { className: 'dti-setting-body dti-workbench-actions' },
+              profile && selected !== activeId ? h('button', { type: 'button', style: buttonStyle, onClick: () => persist(draft, selected) },
+                selected ? '保存并设为默认' : '使用默认模板') : null,
+              editable && profile ? h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(profile) }, '复制模板') : null,
+              workspace.conflict && workspace.dirty ? h('button', { type: 'button', style: buttonStyle, onClick: () => {
+                if (window.confirm('放弃本地模板草稿，恢复已保存内容？')) {
+                  workspace.reset()
+                  clearLegacyDrafts()
+                  setMessage('')
+                }
+              } }, '放弃模板草稿') : null))),
+          h('section', { className: 'dti-content-card dti-workbench-modules', 'aria-label': '提示词模块' },
+            profile ? h(PromptStructureEditor, { key: 'blocks-' + selected, structure: { ...structure, format }, editable, workflows, moduleTypes: config.promptModuleTypes || [], styles: config.stylePresets || [], entries: config.promptEntries || [], definitions, renderResource, onChange: editStructure })
+              : h('p', { style: STRUCTURE_MUTED }, '选择模板后可编辑模块。')),
+          h('section', { className: 'dti-content-card dti-setting-sections', 'aria-label': '模板属性' },
+          h('details', { className: 'dti-setting-section', onToggle: event => setTryoutOpen(event.currentTarget.open) },
+            settingSummary('试写台'),
+            h('div', { className: 'dti-setting-body' }, h(PromptTryout, { open: tryoutOpen, config, options, definitions, profile, format }))),
+          profile ? h(PromptInputEditor, { inputs: structure.inputs || [], editable, onChange: inputs => editStructure({ inputs }) }) : null,
+          h('details', { className: 'dti-setting-section' }, settingSummary('模板用途', purposeLabel),
+            h('div', { className: 'dti-setting-body' }, promptField('模板用途', h('select', { 'aria-label': '模板用途', style: S.input, disabled: !editable, value: purpose, onChange: event => editStructure({ purpose: event.target.value }) },
+              h('option', { value: 'both' }, '生成与改图'), h('option', { value: 'generate' }, '生成图片'), h('option', { value: 'edit' }, '编辑已有图片'))))),
+          profile ? h(PromptScenarioEditor, { structure, editable, onChange: editStructure }) : null,
+          h('details', { className: 'dti-setting-section' }, settingSummary('渠道与工作流', targets.length ? targets.length + ' 项绑定' : '未指定'),
+            h('div', { className: 'dti-setting-body' },
+              editable ? h(PromptStructureTargets, { key: 'targets-' + selected, targets, options, claimed,
+                onChange: targets => editStructure({ targets }) })
+                : h('p', { style: STRUCTURE_MUTED }, '复制此模板后可编辑生成接口。'))),
+          h('details', { className: 'dti-setting-section' }, settingSummary('随机模板', config.randomPromptTemplates ? '已启用' : '未启用'),
+            h('div', { className: 'dti-setting-body' },
             h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.randomPromptTemplates === true, onChange: event => save({ randomPromptTemplates: event.target.checked }) }), '每次生图随机选择模板'),
             config.randomPromptTemplates ? h('div', { style: PROMPT_FIELDS },
               [{ id: '__default__', name: fallback.name }, ...draft.filter(item => item.enabled !== false)].map(item => h('label', { key: item.id, style: S.row },
@@ -3752,17 +6207,10 @@ function versionsOf(jobId) {
                   const next = event.target.checked ? [...new Set([...current, item.id])] : current.filter(id => id !== item.id)
                   if (!next.length) return
                   save({ randomTemplateIds: next })
-                } }), item.name || '未命名模板'))) : null),
-          h('section', { style: S.card, 'aria-label': '提示词模块' },
-            !profile ? h('div', { style: STRUCTURE_MUTED }, '选择模板后可编辑模块。') : h(React.Fragment, null,
-                h(PromptStructureEditor, { key: 'blocks-' + selected, structure: { ...structure, format }, editable, workflows, moduleTypes: config.promptModuleTypes || [], styles: config.stylePresets || [], entries: config.promptEntries || [], definitions, renderResource, onChange: editStructure })),
-            profile ? h(PromptInputEditor, { inputs: structure.inputs || [], editable, onChange: inputs => editStructure({ inputs }) }) : null,
-            h('div', { style: PROMPT_FIELDS }, h('strong', null, '渠道与工作流'),
-              editable ? h(PromptStructureTargets, { key: 'targets-' + selected, targets: structure.targets, options, claimed,
-                onChange: targets => editStructure({ targets }) })
-                : h('p', { style: STRUCTURE_MUTED }, '复制此模板后可编辑生成接口。'))),
-          h('details', { className: 'dti-template-library', 'aria-label': '模板库' },
-            h('summary', { className: 'dti-structure-heading' }, h('strong', null, '管理模板'), h('span', { style: STRUCTURE_MUTED }, saved.length + ' 套已保存')),
+                } }), item.name || '未命名模板'))) : null)),
+          h('details', { className: 'dti-setting-section', 'aria-label': '模板库' },
+            settingSummary('管理模板', saved.length + ' 套已保存'),
+            h('div', { className: 'dti-setting-body' },
             h('div', { style: S.row, className: 'dti-template-filters' },
               h('input', { 'aria-label': '搜索模板', placeholder: '搜索模板名或项目', style: S.input, value: query, onChange: event => setQuery(event.target.value) }),
               h('select', { 'aria-label': '筛选项目', style: S.input, value: projectFilter, onChange: event => setProjectFilter(event.target.value) },
@@ -3793,14 +6241,21 @@ function versionsOf(jobId) {
             h('textarea', { 'aria-label': '导入预设 JSON', value: importText, style: promptArea(64), onChange: event => setImportText(event.target.value) }),
             h('div', { style: S.row },
               h('button', { type: 'button', style: buttonStyle, disabled: !importText.trim(), onClick: () => importPresets() }, '导入 JSON'),
-              h('label', { style: buttonStyle }, '导入文件', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模板文件', style: { maxWidth: 170 }, onChange: async event => {
+              h('label', { className: 'dti-workbench-file', style: buttonStyle }, '导入文件', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模板文件', onChange: async event => {
                 const file = event.target.files?.[0]; event.target.value = ''; if (file) { try { importPresets(await file.text()) } catch (error) { setMessage('导入失败：' + error.message) } }
               } })),
               profile ? h('button', { type: 'button', style: buttonStyle, onClick: () => exportPresets([profile]) }, '导出当前模板') : null,
-              h('button', { type: 'button', style: buttonStyle, disabled: !draft.length, onClick: () => exportPresets() }, '导出 JSON'))))) : null,
-        structureSupported ? h('details', { style: S.card, onToggle: event => setTryoutOpen(event.currentTarget.open) },
-          h('summary', { style: PROMPT_DISCLOSURE }, '试写台'),
-          h(PromptTryout, { open: tryoutOpen, config, options, definitions, profile, format })) : null)
+              h('button', { type: 'button', style: buttonStyle, disabled: !draft.length, onClick: () => exportPresets() }, '导出 JSON'))))))) : null)
+    }
+
+    const PROMPT_TRIAL_SCENE = 'A traveler in a rust-colored coat waits on a rain-soaked train platform at dusk.'
+
+    function plannedPromptFields(plan) {
+      return { drawImage: plan.drawImage, referenceSubjects: plan.subjects, negative: plan.negative || '', characters: plan.characters, size: plan.size }
+    }
+
+    function newPromptTryoutId() {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
     }
 
     function PromptTryout({ open, config, options, definitions, profile, format }) {
@@ -3829,7 +6284,7 @@ function versionsOf(jobId) {
       const adopted = scenePlan?.sourceKey === sourceKey ? scenePlan : null
       const payload = open && config.promptWorkbench && scene.trim() ? JSON.stringify({ text: adopted?.prompts || scene, target, generationMode: generationMode || config.generationMode || 'text',
         template: profile ?? null, usage, compare, inputs, ...(useSubject ? { subjects: [subject] } : {}),
-        ...(adopted ? { referenceSubjects: adopted.subjects, negative: adopted.negative || '', characters: adopted.characters, size: adopted.size } : {}) }) : ''
+        ...(adopted ? plannedPromptFields(adopted) : {}) }) : ''
       React.useEffect(() => {
         if (!payload) return
         const controller = new AbortController()
@@ -3855,7 +6310,7 @@ function versionsOf(jobId) {
           const result = await jsonFetch(BASE + '/prompt-plan', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ ...JSON.parse(payload), text: scene, sessionId: String(lastSessionId || ''), forceFresh }), signal: controller.signal })
           if (!controller.signal.aborted) {
-            setPlan({ sourceKey, plans: result.plans, entryMatches: result.entryMatches, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
+            setPlan({ sourceKey, plans: result.plans, entryMatches: result.entryMatches, sceneTerms: result.sceneTerms, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
             const first = result.plans?.find(item => item.prompts && !item.subjectsError)
             if (first) setScenePlan({ ...first, sourceKey })
           }
@@ -3885,8 +6340,7 @@ function versionsOf(jobId) {
       const shown = payload && (ready || (preview?.result ? preview : null))
       async function drawOne(runMechanism = false) {
         if (submitting.current || running || !ready?.result?.token) return
-        const requestId = draw?.error && !draw.job && draw.token === ready.result.token ? draw.requestId
-          : Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
+        const requestId = draw?.error && !draw.job && draw.token === ready.result.token ? draw.requestId : newPromptTryoutId()
         const token = ready.result.token
         submitting.current = true
         setDraw({ busy: true, token, requestId })
@@ -3943,12 +6397,13 @@ function versionsOf(jobId) {
 
             promptField('测试场景', h('textarea', { 'aria-label': '测试场景', style: promptArea(112), value: scene, maxLength: 8000,
               placeholder: '贴一段正文试规划，或输入场景预览提示词', onChange: event => { setScene(event.target.value); setCopied('') } })),
+            h(TryoutSceneTerms, { entries: config.promptEntries || [], scene, onInsert: append }),
             h('div', { className: 'dti-tryout-controls' },
               h('button', { type: 'button', style: S.tab(true), disabled: !payload || planning, onClick: () => tryPlan() }, planning ? '生成中…' : '生成提示词'),
               plan?.sourceKey === sourceKey && !plan.error ? h('small', { role: 'status' }, (plan.elapsedMs / 1000).toFixed(2) + ' 秒' + (plan.cached ? ' · 已复用结果' : '')) : null,
               !scene.trim() ? h('select', { 'aria-label': '填入试写案例', style: S.input, value: '', onChange: event => setScene(event.target.value) },
                 h('option', { value: '', disabled: true }, '填入试写案例'),
-                h('option', { value: 'A traveler in a rust-colored coat waits on a rain-soaked train platform at dusk.' }, '剧情插画 · 雨夜站台'),
+                h('option', { value: PROMPT_TRIAL_SCENE }, '剧情插画 · 雨夜站台'),
                 h('option', { value: 'A head-and-shoulders portrait with side lighting, a plain slate backdrop, and a clearly visible silhouette.' }, '人物立绘 · 侧光半身像'),
                 h('option', { value: 'A quiet teahouse interior, warm window light across empty wooden tables, wide shot.' }, '舞台背景 · 午后茶馆')) : null,
               people.length ? h('select', { 'aria-label': '插入人物', style: S.input, value: '',
@@ -3987,6 +6442,7 @@ function versionsOf(jobId) {
         plan?.sourceKey === sourceKey ? h('details', { className: 'dti-tryout-output', 'aria-label': '模型原稿' },
           h('summary', { style: PROMPT_DISCLOSURE }, '模型原稿'),
           h(PromptEntryMatches, { matches: plan.entryMatches }),
+          h(PromptEntryMatches, { matches: plan.sceneTerms, label: '场景参考词条' }),
           h(PromptAssemblyTrace, { result: plan }),
           plan.cached ? h('div', { style: S.row },
             h('span', { style: STRUCTURE_MUTED }, '已复用相同输入的规划结果'),
@@ -4013,32 +6469,22 @@ function versionsOf(jobId) {
     function ImageOutputSettings({ config, save }) {
       const [quality, setQuality] = React.useState(null)
       const [background, setBackground] = React.useState(null)
-      return h('details', { style: S.card },
-        h('summary', { style: PROMPT_DISCLOSURE }, '图片输出'),
-        h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.jpegOutput === true,
-          onChange: event => save({ jpegOutput: event.target.checked }) }), '将 PNG 转为 JPEG'),
-        config.jpegOutput ? h('div', { style: S.row },
-          promptField('JPEG 质量', h('input', { type: 'number', min: 50, max: 100, style: { ...S.input, width: 85 },
-            value: quality ?? config.jpegQuality ?? 88, onChange: event => setQuality(event.target.value) })),
-          promptField('透明底色', h('input', { type: 'color', value: background ?? config.jpegBackground ?? '#ffffff',
-            onChange: event => setBackground(event.target.value) })),
-          h('button', { type: 'button', style: buttonStyle, onClick: () => save({ jpegQuality: quality ?? config.jpegQuality, jpegBackground: background ?? config.jpegBackground }) }, '保存输出设置')) : null)
+      return h('details', { className: 'dti-setting-section' },
+        settingSummary('图片输出', config.jpegOutput ? 'PNG 转 JPEG' : '保留原格式'),
+        h('div', { className: 'dti-setting-body' },
+          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.jpegOutput === true,
+            onChange: event => save({ jpegOutput: event.target.checked }) }), '将 PNG 转为 JPEG'),
+          config.jpegOutput ? h('div', { style: S.row },
+            promptField('JPEG 质量', h('input', { type: 'number', min: 50, max: 100, style: { ...S.input, width: 85 },
+              value: quality ?? config.jpegQuality ?? 88, onChange: event => setQuality(event.target.value) })),
+            promptField('透明底色', h('input', { type: 'color', value: background ?? config.jpegBackground ?? '#ffffff',
+              onChange: event => setBackground(event.target.value) })),
+            h('button', { type: 'button', style: buttonStyle, onClick: () => save({ jpegQuality: quality ?? config.jpegQuality, jpegBackground: background ?? config.jpegBackground }) }, '保存输出设置')) : null))
     }
 
-    function PromptIntegrationPanel({ config, cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }) {
-      const access = config.imageIntegration || {}
+    function CardStudioSettings({ cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }) {
       return h('div', { style: PROMPT_FIELDS },
-        h('div', { style: S.card },
-          h('div', { style: { fontSize: 14, fontWeight: 600 } }, '舞台与第三方插件'),
-          h('div', { style: { fontSize: 12, marginTop: 6 } }, access.ready ? '可用渠道：' + access.channelName : access.reason || '当前宿主未提供生图接口'),
-          access.ready ? h('div', { style: { ...STRUCTURE_MUTED, marginTop: 4 } }, '舞台使用的模板：' + (access.templateName || '无模板')) : null,
-          h('details', { style: { marginTop: 10 } },
-            h('summary', { style: PROMPT_DISCLOSURE }, '接入方式'),
-            h('p', null, '舞台和素材工具使用 stage 用途。插件可通过服务端接口传入自定义 usage，调用时按用途和渠道选择模块。'),
-            h('pre', { style: { overflow: 'auto', whiteSpace: 'pre-wrap' } }, 'await tavern.listImageModels()\nawait tavern.generateImage({ prompt, width, height })'),
-            h('p', null, '服务端插件可从 dsh-tavern-image/prompts 读取模板，从 dsh-tavern-image/generation 调用 composePluginImagePrompt 预览拼接结果。'),
-            h('pre', { style: { overflow: 'auto', whiteSpace: 'pre-wrap' } }, "import { composePluginImagePrompt } from 'dsh-tavern-image/generation'\ncomposePluginImagePrompt(config, { channel, prompt, usage: 'my-plugin' })"))),
-        h('label', { style: { ...S.card, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 } },
+        h('label', { className: 'dti-switch-row' },
           '启用卡片生图', h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', 'aria-label': '启用卡片生图',
             disabled: cardToggleBusy || cardEnabled === null, checked: cardEnabled === true, onChange: event => toggleCardStudio(event.target.checked) })),
         cardToggleNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, cardToggleNote) : null)
@@ -4048,14 +6494,18 @@ function versionsOf(jobId) {
       const templates = (config.promptPresets || []).filter(item => item.enabled !== false && item.structure?.blocks?.length && item.structure.purpose !== 'edit')
         .concat((config.promptPresetLibrary || []).filter(item => item.registered || item.id?.startsWith('galgame-')))
       const selected = templates.some(item => item.id === config.activePromptPreset) ? config.activePromptPreset : ''
-      return h('section', { style: S.card, 'aria-label': '生图模板绑定' },
-        h('div', { style: S.row }, promptField('生图使用的模板', h('select', { 'aria-label': '生图使用的模板', style: S.input,
+      return h('section', { 'aria-label': '生图模板绑定', style: { marginBottom: 14 } },
+        h('div', { style: { ...S.row, alignItems: 'end' } }, promptField('生图使用的模板', h('select', { 'aria-label': '生图使用的模板', style: S.input,
           value: config.randomPromptTemplates ? '__random__' : selected,
           onChange: event => event.target.value === '__random__' ? save({ randomPromptTemplates: true }) : save({ activePromptPreset: event.target.value, randomPromptTemplates: false }) },
           h('option', { value: '' }, config.promptDefault?.name || '模块化模板'),
           templates.map(item => h('option', { key: item.id, value: item.id }, (item.name || '未命名模板') + (item.registered ? ' · ' + item.source : '') + (item.status === 'experimental' ? ' · 实验' : ''))),
           h('option', { value: '__random__' }, '随机模板'))),
-          h('button', { type: 'button', style: buttonStyle, onClick: () => onEdit(selected) }, '编辑模板')))
+          h('button', { type: 'button', style: buttonStyle, onClick: () => onEdit(selected) }, '编辑模板')),
+        // The current card paints its pictures in its own 画风 (set on the card or its 自动素材 pack): only the style part of
+        // the template above changes for it; 「跟随配图插件」 on the card gives this choice back.
+        config.cardImageStyle ? h('div', { role: 'note', style: STRUCTURE_MUTED, title: '这张卡配的插图用它自己的画风，只替换模板里的画风段；在人物卡详情里把画风改成「跟随配图插件」就用这里的选择。' },
+          '本卡：' + config.cardImageStyle.name + '（来自' + (config.cardImageStyle.from === 'pack' ? '素材包' : '卡') + '）') : null)
     }
     function PresetTextField({ value, multiline, placeholder, style, ariaLabel, onCommit }) {
       const ref = React.useRef(null)
@@ -4083,17 +6533,31 @@ function versionsOf(jobId) {
 
     const PRESET_SAMPLE_LIMIT = 8
     const PRESET_SAMPLE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+    const presetSamples = samples => (Array.isArray(samples) ? samples : [])
+      .filter(item => item && /^[a-f0-9]{64}$/i.test(String(item.id || '')))
+      .slice(0, PRESET_SAMPLE_LIMIT)
+    const presetSampleUrl = id => BASE + '/reference-image?id=' + encodeURIComponent(id)
+
+    function previewPresetSamples(samples, label, index = 0, trigger) {
+      if (!samples[index]) return
+      if (typeof openImageOverlay !== 'function') {
+        window.open(presetSampleUrl(samples[index].id), '_blank', 'noopener')
+        return
+      }
+      const source = trigger?.querySelector('img:not([hidden])')
+      openImageOverlay({ open: true, index, note: label + ' · 画风示例图', source,
+        key: samples[index].id, launchBox: source?.getBoundingClientRect(),
+        images: samples.map(item => ({ key: item.id, url: presetSampleUrl(item.id), alt: item.name || '画风示例图' })) })
+    }
 
     /** 画风示例图：字节存在本机 reference-images/，画风预设里只记 descriptor（id / mediaType / name / byteLength）。 */
     function PresetSampleEditor({ samples, label, onChange }) {
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
+      const filesInput = React.useRef(null)
       const epoch = React.useRef(0)
       React.useEffect(() => () => { epoch.current += 1 }, [])
-      const list = (Array.isArray(samples) ? samples : [])
-        .filter(item => item && /^[a-f0-9]{64}$/i.test(String(item.id || '')))
-        .slice(0, PRESET_SAMPLE_LIMIT)
-      const imageUrl = id => BASE + '/reference-image?id=' + encodeURIComponent(id)
+      const list = presetSamples(samples)
       const readAsDataUrl = file => new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result || ''))
@@ -4146,76 +6610,69 @@ function versionsOf(jobId) {
         setBusy(false)
         setNote(saved ? '已移除这张示例图；图片文件仍留在本机' : '移除示例图失败')
       }
-      // 复用插件自带的全屏看图浮层（游玩画廊点开大图用的同一个）：自带 ←→ 翻页、滚轮缩放、Esc 关闭。
-      const previewAt = at => {
-        const open = typeof openImageOverlay === 'function' ? openImageOverlay : null
-        if (!open) { window.open(imageUrl(list[at].id), '_blank', 'noopener'); return }
-        open({
-          open: true,
-          images: list.map(item => ({ url: imageUrl(item.id), alt: item.name || '画风示例图' })),
-          index: at,
-          note: (label || '画风') + ' · 画风示例图',
-          working: false,
-        })
-      }
-      return h('div', { 'aria-label': (label || '画风') + '示例图' },
-        list.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' } },
-          list.map((item, at) => h('div', { key: item.id, style: { position: 'relative', width: '104px' } },
+      return h('div', { className: 'dti-style-sample-editor', 'aria-label': (label || '画风') + '示例图' },
+        list.length ? h('div', { className: 'dti-style-sample-strip' },
+          list.map((item, at) => h('div', { key: item.id },
             h('button', {
-              type: 'button', onClick: () => previewAt(at),
+              type: 'button', className: 'dti-style-sample-image', onClick: event => previewPresetSamples(list, label, at, event.currentTarget),
               title: '点开看大图（← → 翻页，滚轮缩放）', 'aria-label': '查看示例图 ' + (item.name || (at + 1)),
-              style: { display: 'block', width: '104px', height: '104px', padding: 0, border: 0, borderRadius: '7px', background: 'transparent', cursor: 'zoom-in' },
             },
               h('img', {
-                src: imageUrl(item.id), alt: item.name || '画风示例图', loading: 'lazy',
-                style: { display: 'block', width: '100%', height: '100%', objectFit: 'cover', borderRadius: '7px', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)' },
+                src: presetSampleUrl(item.id), alt: item.name || '画风示例图', loading: 'lazy', decoding: 'async',
               })),
-            h('button', {
-              type: 'button', disabled: busy, 'aria-label': '移除示例图 ' + (item.name || ''), title: '移除这张',
-              style: Object.assign({}, buttonStyle, { position: 'absolute', top: '3px', right: '3px', padding: '0 5px', fontSize: '11px', lineHeight: '18px' }),
-              onClick: () => remove(item.id),
-            }, '×'))))
-          : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '还没有示例图。'),
-        h('label', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', fontSize: '12px', cursor: busy ? 'default' : 'pointer' } },
-          busy ? '上传中…' : '上传示例图（可多选）',
-          h('input', {
-            type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, disabled: busy,
-            'aria-label': (label || '画风') + '上传示例图', onChange: upload, style: { maxWidth: '100%', fontSize: 12 },
-          })),
+            galleryButton('移除示例图 ' + (item.name || (at + 1)), { danger: true, disabled: busy,
+              onClick: () => remove(item.id) }, GALLERY_ICONS.delete)))) : null,
+        h('button', { type: 'button', className: 'dti-secondary', disabled: busy || list.length >= PRESET_SAMPLE_LIMIT,
+          onClick: () => filesInput.current.click() }, busy ? '上传中…' : '上传示例图（可多选）'),
+        h('input', { ref: filesInput, hidden: true, type: 'file', accept: PRESET_SAMPLE_TYPES.join(','), multiple: true,
+          'aria-label': (label || '画风') + '上传示例图', onChange: upload, disabled: busy }),
         h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '5px' } },
           '示例图只在本机保存，用来辨认这套画风；图片文件不随配置导出或迁移，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张。'),
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null,
       )
     }
 
-    /** 折叠时完全不挂载缩略图：img 一进 DOM 就会发请求，折叠只是视觉隐藏，指望浏览器懒加载兜不住。 */
     function PresetSampleDetails({ samples, label, onChange }) {
       const [open, setOpen] = React.useState(false)
-      const count = (Array.isArray(samples) ? samples : []).length
+      const count = presetSamples(samples).length
       return h('details', {
-        style: { marginTop: '8px' },
-        // 不用受控 open，只跟随原生开合；state 只决定要不要渲染内容。
+        className: 'dti-style-disclosure', open: open || undefined,
         onToggle: event => setOpen(event.currentTarget.open === true),
       },
-        h('summary', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', padding: '2px 0' } },
-          '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）')),
-        open ? h('div', { style: { marginTop: '8px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsw-specific-input-major)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 18%, transparent)' } },
+        h('summary', null, '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）'), settingChevron()),
+        open ? h('div', { className: 'dti-style-disclosure-body' },
           h(PresetSampleEditor, { samples, label, onChange })) : null,
       )
     }
 
+    function ImageStyleLibrary({ config, save }) {
+      const [opened, setOpened] = React.useState(false)
+      return h('details', { className: 'dti-content-card dti-setting-section dti-library-card',
+        onToggle: event => { if (event.currentTarget.open) setOpened(true) } },
+        settingSummary('画风库', config.stylePresets?.length ? config.stylePresets.length + ' 套' : ''),
+        opened ? h(ImageStylePanel, { config, save }) : null)
+    }
+
     function ImageStylePanel({ config, save }) {
-        const [editing, setEditing] = React.useState(null)
+        const [editing, editPreset] = React.useState(null)
+        const [sorting, setSorting] = React.useState(false)
         const [importNote, setImportNote] = React.useState('')
         const [importing, setImporting] = React.useState(false)
         const latest = React.useRef(config)
+        const editor = React.useRef(null)
+        const importInput = React.useRef(null)
         latest.current = config
-        const [dragState, setDragState] = React.useState(null)
         const presets = Array.isArray(config.stylePresets) ? config.stylePresets : []
         const active = String(config.activePreset ?? '')
         const activeName = (presets.find(p => String(p.id) === active) || {}).name
         const presetKey = (item, index) => String(item.id || index)
-        const expandPreset = id => setEditing(current => current === id ? null : id)
+        const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing)
+        React.useLayoutEffect(() => {
+          if (!editing || !editor.current) return
+          const target = editor.current.querySelector('h3')
+          target?.focus({ preventScroll: true })
+          target?.scrollIntoView({ block: 'nearest' })
+        }, [editing])
 
         const savePresets = update => save(({ stylePresets = [] }) => {
           const next = update(stylePresets)
@@ -4234,7 +6691,7 @@ function versionsOf(jobId) {
             id: 'p' + Date.now(), name: '画风 ' + (presets.length + 1),
             artist: '', negative: '', position: 'prefix', enabled: true,
           }
-          if (await savePresets(current => current.length < 60 ? [...current, created] : null)) setEditing(created.id)
+          if (await savePresets(current => current.length < 60 ? [...current, created] : null)) editPreset(created.id)
         }
         async function importStyles(event) {
           const file = event.target.files?.[0]
@@ -4283,103 +6740,15 @@ function versionsOf(jobId) {
             ...(id === String(activePreset) ? { activePreset: '' } : {}),
           }))
         }
-        // ——— 拖拽排序：拖到某条的上半 / 下半，松手就插到那一格，其余条目相对顺序不动 ———
-        const listRef = React.useRef(null)
-        const pointerRef = React.useRef(null)
-        const scrollRef = React.useRef({ raf: 0, speed: 0 })
-        const movePresetTo = (fromKey, toKey, edge) => savePresets(current => {
-          const from = current.findIndex((item, index) => presetKey(item, index) === fromKey)
-          const to = current.findIndex((item, index) => presetKey(item, index) === toKey)
-          if (from < 0 || to < 0 || from === to) return null
-          const next = current.slice()
-          const [moved] = next.splice(from, 1)
-          const at = to - (from < to ? 1 : 0) + (edge === 'after' ? 1 : 0)
-          if (at === from) return null
-          next.splice(at, 0, moved)
-          return next
-        })
-        // 指针落在哪张卡片、落在它的上半还是下半；离开列表本体就算没有落点。
-        const resolveDrop = clientY => {
-          const list = listRef.current
-          if (!list) return null
-          const rect = list.getBoundingClientRect()
-          if (clientY < rect.top - 12 || clientY > rect.bottom + 12) return null
-          const cards = Array.from(list.querySelectorAll('[data-preset-card]')).filter(card => {
-            const box = card.getBoundingClientRect()
-            return box.bottom > rect.top - 12 && box.top < rect.bottom + 12
-          })
-          if (!cards.length) return null
-          for (const card of cards) {
-            const box = card.getBoundingClientRect()
-            const key = card.getAttribute('data-preset-card')
-            if (clientY < box.top) return { over: key, edge: 'before' }
-            if (clientY <= box.bottom) return { over: key, edge: clientY < box.top + box.height / 2 ? 'before' : 'after' }
-          }
-          return { over: cards[cards.length - 1].getAttribute('data-preset-card'), edge: 'after' }
+        const reorder = (from, to) => {
+          const source = presetKey(presets[from], from)
+          const target = presetKey(presets[to], to)
+          return savePresets(current => {
+            const start = current.findIndex((item, i) => presetKey(item, i) === source)
+            const end = current.findIndex((item, i) => presetKey(item, i) === target)
+            return start < 0 || end < 0 || start === end ? null : moveListItem(current, start, end)
+          }).then(Boolean)
         }
-        const updateDrop = clientY => {
-          const found = resolveDrop(clientY)
-          // 只有落点真的换了才改 state，否则每个 pointermove 都要重渲染整份列表。
-          setDragState(state => {
-            if (!state) return state
-            const over = found ? found.over : null
-            const edge = found ? found.edge : 'after'
-            return state.over === over && state.edge === edge ? state : Object.assign({}, state, { over, edge })
-          })
-        }
-        const stopAutoScroll = () => {
-          const scroll = scrollRef.current
-          if (scroll.raf) { cancelAnimationFrame(scroll.raf); scroll.raf = 0 }
-          scroll.speed = 0
-        }
-        const tickAutoScroll = () => {
-          const scroll = scrollRef.current
-          const list = listRef.current
-          const pointer = pointerRef.current
-          scroll.raf = 0
-          if (!list || !pointer || !scroll.speed) return
-          const before = list.scrollTop
-          list.scrollTop = before + scroll.speed
-          // 滚到头就停，指针回到中间区域再重新起转。
-          if (list.scrollTop === before) { scroll.speed = 0; return }
-          updateDrop(pointer.lastY)
-          scroll.raf = requestAnimationFrame(tickAutoScroll)
-        }
-        const setAutoScroll = speed => {
-          const scroll = scrollRef.current
-          scroll.speed = speed
-          if (!speed) { stopAutoScroll(); return }
-          if (!scroll.raf) scroll.raf = requestAnimationFrame(tickAutoScroll)
-        }
-        const DROP_EDGE_ZONE = 46
-        const edgeSpeed = distance => Math.min(10, Math.max(2, Math.round(distance / 6)))
-        const updateAutoScroll = clientY => {
-          const list = listRef.current
-          if (!list) return
-          const rect = list.getBoundingClientRect()
-          const fromTop = clientY - rect.top
-          const fromBottom = rect.bottom - clientY
-          if (fromTop < DROP_EDGE_ZONE) setAutoScroll(-edgeSpeed(DROP_EDGE_ZONE - fromTop))
-          else if (fromBottom < DROP_EDGE_ZONE) setAutoScroll(edgeSpeed(DROP_EDGE_ZONE - fromBottom))
-          else setAutoScroll(0)
-        }
-        const finishDrag = (commit, clientY) => {
-          const pointer = pointerRef.current
-          pointerRef.current = null
-          stopAutoScroll()
-          setDragState(null)
-          if (!commit || !pointer || !pointer.started) return
-          const list = listRef.current
-          if (list) {
-            const rect = list.getBoundingClientRect()
-            if (clientY < rect.top - 12 || clientY > rect.bottom + 12) return
-          }
-          // 松手位置现算一次，不沿用上一帧的 state，免得拖太快落在旧目标上。
-          const found = resolveDrop(clientY)
-          if (!found || !found.over || found.over === pointer.from) return
-          movePresetTo(pointer.from, found.over, found.edge)
-        }
-        React.useEffect(() => () => stopAutoScroll(), [])
         const ta = (hgt) => Object.assign({}, S.input, {
           width: '100%', minHeight: hgt, fontFamily: 'ui-monospace, Consolas, monospace',
           lineHeight: '1.6', resize: 'vertical', boxSizing: 'border-box', fontSize: '12px',
@@ -4396,7 +6765,7 @@ function versionsOf(jobId) {
           else next[key] = value
           return { params: next }
         })
-        const PARAM_ROW = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '10px 12px' }
+        const PARAM_ROW = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 150px),1fr))', gap: '10px 12px' }
         const paramGroupTitle = (text, first) => h('div', {
           style: { fontSize: '11px', letterSpacing: '.02em', color: 'var(--dsw-alias-label-tertiary)', margin: first ? '0 0 6px' : '12px 0 6px', paddingTop: first ? '0' : '10px', borderTop: first ? 'none' : '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent)' },
         }, text)
@@ -4414,184 +6783,136 @@ function versionsOf(jobId) {
             h('option', { value: 'true', style: optStyle }, '开'),
             h('option', { value: 'false', style: optStyle }, '关')))
 
-        return h('div', { style: S.card },
-          h('div', { style: { fontSize: '13px', marginBottom: '4px' } },
-            '画风预设（' + presets.length + ' 套）' + (activeName ? '　当前：' + activeName : '　当前：默认')),
-          h('div', { style: S.row },
-            h('button', { type: 'button', style: buttonStyle, onClick: add, disabled: presets.length >= 60 }, '新增一套'),
-            h('button', { type: 'button', style: buttonStyle, onClick: () => save({ activePreset: '' }), disabled: !active }, '使用默认画风'),
-            h('label', { style: { ...buttonStyle, cursor: 'pointer' } }, '导入旧画风',
-              h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入旧画风', disabled: importing,
-                style: { position: 'absolute', width: 1, height: 1, opacity: 0 }, onChange: importStyles })),
-          ),
-          importNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, importNote) : null,
-          h('p', { style: STRUCTURE_MUTED }, '在画风模块的「画风来源」选用库里的预设。'),
-          presets.length ? h('div', {
-            ref: listRef,
-            'data-preset-list': '',
-            // 拖拽中滚轮照常滚；滚动会改变卡片位置，落点跟着重算（平滑滚动要多等一拍）。
-            onWheel: () => {
-              const pointer = pointerRef.current
-              if (!pointer || !pointer.started) return
-              const refresh = () => { if (pointerRef.current) updateDrop(pointer.lastY) }
-              requestAnimationFrame(refresh)
-              setTimeout(refresh, 90)
+        function tile(p, i) {
+          const presetId = presetKey(p, i)
+          const name = p.name || '画风 ' + (i + 1)
+          const samples = presetSamples(p.samples)
+          const cover = samples[0]
+          const chosen = String(p.id) === active
+          const expanded = editingIndex === i
+          return h('article', { key: presetId, 'data-preset-card': presetId, 'data-active': chosen || undefined, className: 'dti-style-tile' },
+            h('button', {
+              type: 'button', className: 'dti-gallery-preview dti-style-card-button',
+              'aria-label': '打开画风编辑 ' + name, 'aria-expanded': expanded,
+              onClick: () => editPreset(presetId),
             },
-            style: { marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: 'min(56vh, 520px)', overflowY: 'auto', padding: '2px 4px 2px 2px' },
-          },
-            presets.map((p, i) => {
-              const presetId = presetKey(p, i)
-              const expanded = editing === presetId
-              const isDragging = Boolean(dragState && dragState.from === presetId)
-              const isDropTarget = Boolean(dragState && dragState.over === presetId && dragState.from !== presetId)
-              const dropEdge = isDropTarget ? (dragState.edge === 'before' ? 'before' : 'after') : null
-              return h('div', {
-                key: p.id || i,
-                'data-preset-card': presetId,
-                style: {
-                  position: 'relative', borderRadius: '10px', padding: '10px 12px',
-                  border: String(p.id) === active ? '1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 75%, transparent)' : '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)',
-                  background: String(p.id) === active ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent)' : 'var(--dsw-specific-input-major)', color: 'var(--dsw-alias-label-primary)',
-                  // 拖起来的那张淡掉；落点只用一条插入位置横线提示，边框保持原样免得晃眼。
-                  opacity: isDragging ? 0.45 : 1,
-                  boxShadow: 'none',
-                  transition: 'opacity .12s',
-                },
-              },
-                // 插入位置提示：目标上半 = 插到它前面，下半 = 插到它后面。
-                dropEdge ? h('div', {
-                  key: 'drop-edge', 'data-drop-edge': dropEdge, 'aria-hidden': 'true',
-                  style: {
-                    position: 'absolute', left: '6px', right: '6px', height: '3px', borderRadius: '2px',
-                    background: 'var(--dsw-alias-brand-primary)', opacity: 0.9, pointerEvents: 'none', zIndex: 2,
-                    ...(dropEdge === 'before' ? { top: '-2px' } : { bottom: '-2px' }),
-                  },
-                }) : null,
+              h('span', { className: 'dti-style-cover' },
+                h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
+                cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: '',
+                  loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
+                samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
+              h('span', { className: 'dti-style-caption' },
+                h('span', { className: 'dti-style-title' }, name),
+                chosen ? h('span', { className: 'dti-pill' }, '使用中') : null)))
+        }
 
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: expanded ? '8px' : '0' } },
-                  h('input', { type: 'radio', name: 'rphub-preset', checked: String(p.id) === active, title: '用这一套', onChange: () => save({ activePreset: String(p.id) }) }),
-                  h(PresetTextField, {
-                    value: p.name || '', placeholder: '这套叫什么（古风写实 / 二次元厚涂…）',
-                    style: Object.assign({}, S.input, { flex: 1, minWidth: '100px' }),
-                    ariaLabel: '这套画风的名字',
-                    onCommit: value => patch(i, { name: value }),
-                  }),
-                  h('select', {
-                    value: p.position === 'suffix' ? 'suffix' : 'prefix',
-                    style: Object.assign({}, S.input, { width: '78px', padding: '3px 4px' }),
-                    onChange: e => patch(i, { position: e.target.value }),
-                    title: '这套词放在提示词的最前还是最后',
-                  },
-                    h('option', { value: 'prefix', style: optStyle }, '最前'),
-                    h('option', { value: 'suffix', style: optStyle }, '最后'),
-                  ),
-                  h('button', {
-                    style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 6px' }),
-                    title: expanded ? '收起这套的详细内容' : '展开这套的详细内容',
-                    'aria-expanded': expanded, 'aria-label': (expanded ? '收起 ' : '编辑 ') + (p.name || (i + 1)),
-                    onClick: () => expandPreset(presetId),
-                  }, expanded ? '▾' : '▸'),
-                  h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 8px', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, transparent)', color: 'var(--dsw-alias-state-error-primary)' }), onClick: () => remove(i) }, '删'),
-                  h('button', {
-                    type: 'button', title: '上移预设', 'aria-label': '上移 ' + (p.name || (i + 1)),
-                    disabled: i === 0, style: Object.assign({}, buttonStyle, { padding: '3px 6px' }),
-                    onClick: () => movePresetTo(presetId, presetKey(presets[i - 1], i - 1), 'before'),
-                  }, '上移'),
-                  h('button', {
-                    type: 'button', title: '下移预设', 'aria-label': '下移 ' + (p.name || (i + 1)),
-                    disabled: i === presets.length - 1, style: Object.assign({}, buttonStyle, { padding: '3px 6px' }),
-                    onClick: () => movePresetTo(presetId, presetKey(presets[i + 1], i + 1), 'after'),
-                  }, '下移'),
-                  h('div', {
-                    title: '按住拖动，放到目标条目的上方或下方',
-                    'aria-label': '拖动排序 ' + (p.name || (i + 1)),
-                    // 用指针事件而非 HTML5 拖拽：原生拖拽会把滚轮吞掉，也画不出插入位置。
-                    style: { cursor: isDragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', padding: '2px 6px', fontSize: '15px', lineHeight: '1', letterSpacing: '-1px', color: isDragging ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-tertiary)', borderRadius: '6px' },
-                    onPointerDown: event => {
-                      if (event.button > 0) return
-                      event.preventDefault()
-                      try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
-                      pointerRef.current = { pointerId: event.pointerId, from: presetId, startY: event.clientY, lastY: event.clientY, started: false }
-                    },
-                    onPointerMove: event => {
-                      const pointer = pointerRef.current
-                      if (!pointer || pointer.pointerId !== event.pointerId) return
-                      pointer.lastY = event.clientY
-                      if (!pointer.started) {
-                        // 先动够 4px 才算拖拽，免得点一下手柄就把整列点亮。
-                        if (Math.abs(event.clientY - pointer.startY) < 4) return
-                        pointer.started = true
-                        setDragState({ from: pointer.from, over: null, edge: 'after' })
-                      }
-                      updateDrop(event.clientY)
-                      updateAutoScroll(event.clientY)
-                    },
-                    onPointerUp: event => {
-                      const pointer = pointerRef.current
-                      if (!pointer || pointer.pointerId !== event.pointerId) return
-                      finishDrag(true, event.clientY)
-                    },
-                    onPointerCancel: () => finishDrag(false),
-                    onLostPointerCapture: () => { if (pointerRef.current) finishDrag(false) },
-                  }, '⠿'),
-                ),
-                expanded ? h('div', null,
-                  h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '4px' } }, '正面：画师串 / 风格词'),
-                  h(PresetTextField, {
-                    multiline: true, value: p.artist || '', placeholder: '(@artist_a:1.1), (@artist_b:1.0), masterpiece, best quality',
-                    style: ta('72px'),
-                    ariaLabel: '这套画风的正面词',
-                    onCommit: value => patch(i, { artist: value }),
-                  }),
-                  h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', margin: '6px 0 4px' } }, '这套的负面固定词（会并进负面）'),
-                  h(PresetTextField, {
-                    multiline: true, value: p.negative || '', placeholder: 'worst quality, low quality, bad hands',
-                    style: ta('46px'),
-                    ariaLabel: '这套画风的负面词',
-                    onCommit: value => patch(i, { negative: value }),
-                  }),
-                  h('details', { style: { marginTop: '10px' } },
-                    h('summary', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', padding: '2px 0' } }, '这套自己的生成参数（采样 / 步数 / CFG / NovelAI 高级…；留空 = 跟随渠道）'),
-                    h('div', { style: { marginTop: '8px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsw-specific-input-major)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 18%, transparent)' } },
-                      paramGroupTitle('采样', true),
-                      h('div', { style: PARAM_ROW },
-                        paramSelect(i, p, 'sampler', '采样器', PRESET_SAMPLERS),
-                        paramSelect(i, p, 'noiseSchedule', '噪点表', PRESET_NOISE)),
-                      paramGroupTitle('步数与 CFG'),
-                      h('div', { style: PARAM_ROW },
-                        paramNumber(i, p, 'steps', '步数', '1'),
-                        paramNumber(i, p, 'cfg', 'CFG', '0.1'),
-                        paramNumber(i, p, 'cfgRescale', 'CFG Rescale', '0.01')),
-                      paramGroupTitle('NovelAI 高级'),
-                      h('div', { style: PARAM_ROW },
-                        paramNumber(i, p, 'uncondScale', 'Uncond Scale', '0.1'),
-                        paramNumber(i, p, 'skipCfgAboveSigma', 'Skip CFG Sigma', '0.1')),
-                      paramGroupTitle('官方预设（NovelAI）'),
-                      h('div', { style: PARAM_ROW },
-                        paramSelect(i, p, 'ucPreset', '负面预设（ucPreset）', PRESET_UC),
-                        paramBool(i, p, 'qualityToggle', '质量词（qualityToggle）'),
-                        paramBool(i, p, 'varietyBoost', '多样性（variety_boost）'))),
-                  ),
-                  h(PresetSampleDetails, {
-                    samples: p.samples || [], label: p.name || (i + 1),
-                    onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
-                  }),
-                ) : null,
-              )
-            }),
-          ) : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '10px 0' } }, '还没有画风预设。点「新增一套」开始。'),
-
-          h('details', { style: { marginTop: 12 } },
-            h('summary', { style: PROMPT_DISCLOSURE }, '默认画风'),
-            h('div', { style: PROMPT_FIELDS },
-              h('label', null, '默认画师串', h(PresetTextField, {
-                value: config.styleArtists || '', multiline: true, ariaLabel: '默认画师串',
-                style: promptArea(64), onCommit: value => save({ styleArtists: value }),
+        function renderEditor(p, i) {
+          const presetId = presetKey(p, i)
+          const name = p.name || '画风 ' + (i + 1)
+          return h('section', { key: presetId, ref: editor, className: 'dti-style-editor', 'data-preset-editor': presetId, 'aria-label': '编辑画风' },
+            h('header', { className: 'dti-style-editor-header' },
+              h('h3', { tabIndex: -1 }, name),
+              h('div', { className: 'dti-style-actions' },
+                h('button', { type: 'button', className: 'dti-secondary', disabled: String(p.id) === active,
+                  onClick: () => save({ activePreset: String(p.id) }) }, String(p.id) === active ? '使用中' : '使用这套'),
+                galleryButton('删除 ' + name, { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
+                galleryButton('收起 ' + name, { onClick: event => {
+                  const panel = event.currentTarget.closest('.dti-style-library')
+                  editPreset(null)
+                  const title = [...panel.querySelectorAll('[data-preset-card]')].find(card => card.dataset.presetCard === presetId)?.querySelector('.dti-style-card-button')
+                  const fallback = panel.querySelector('[data-style-manage]') || panel.querySelector('.dti-primary')
+                  const target = title || fallback
+                  target?.focus()
+                } }, GALLERY_ICONS.exit))),
+            h('div', { className: 'dti-style-metadata' },
+              h('label', null, '画风名称', h(PresetTextField, {
+                value: p.name || '', placeholder: '这套叫什么（古风写实 / 二次元厚涂…）',
+                style: { ...S.input, width: '100%', minWidth: 0 }, ariaLabel: '这套画风的名字',
+                onCommit: value => patch(i, { name: value }),
               })),
-              h('label', null, '默认负面', h(PresetTextField, {
-                value: config.styleNegative || '', multiline: true, ariaLabel: '默认负面',
-                style: promptArea(64), onCommit: value => save({ styleNegative: value }),
-              })))),
+              h('label', null, '提示词位置', h('select', {
+                value: p.position === 'suffix' ? 'suffix' : 'prefix', style: S.input,
+                onChange: e => patch(i, { position: e.target.value }), title: '这套词放在提示词的最前还是最后',
+              }, h('option', { value: 'prefix' }, '最前'), h('option', { value: 'suffix' }, '最后')))),
+            h('div', { className: 'dti-style-fields' },
+              h('label', null, '正面：画师串 / 风格词', h(PresetTextField, {
+                multiline: true, value: p.artist || '', placeholder: '(@artist_a:1.1), (@artist_b:1.0), masterpiece, best quality',
+                style: ta('80px'), ariaLabel: '这套画风的正面词', onCommit: value => patch(i, { artist: value }),
+              })),
+              h('label', null, '这套的负面固定词（会并进负面）', h(PresetTextField, {
+                multiline: true, value: p.negative || '', placeholder: 'worst quality, low quality, bad hands',
+                style: ta('80px'), ariaLabel: '这套画风的负面词', onCommit: value => patch(i, { negative: value }),
+              }))),
+            h('div', { className: 'dti-style-samples' },
+              h(PresetSampleDetails, {
+                samples: p.samples, label: name,
+                onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
+              })),
+            h('details', { className: 'dti-style-disclosure' },
+              h('summary', null, '这套自己的生成参数', settingChevron()),
+              h('div', { className: 'dti-style-disclosure-body' },
+                paramGroupTitle('采样', true),
+                h('div', { style: PARAM_ROW },
+                  paramSelect(i, p, 'sampler', '采样器', PRESET_SAMPLERS),
+                  paramSelect(i, p, 'noiseSchedule', '噪点表', PRESET_NOISE)),
+                paramGroupTitle('步数与 CFG'),
+                h('div', { style: PARAM_ROW },
+                  paramNumber(i, p, 'steps', '步数', '1'),
+                  paramNumber(i, p, 'cfg', 'CFG', '0.1'),
+                  paramNumber(i, p, 'cfgRescale', 'CFG Rescale', '0.01')),
+                paramGroupTitle('NovelAI 高级'),
+                h('div', { style: PARAM_ROW },
+                  paramNumber(i, p, 'uncondScale', 'Uncond Scale', '0.1'),
+                  paramNumber(i, p, 'skipCfgAboveSigma', 'Skip CFG Sigma', '0.1')),
+                paramGroupTitle('官方预设（NovelAI）'),
+                h('div', { style: PARAM_ROW },
+                  paramSelect(i, p, 'ucPreset', '负面预设（ucPreset）', PRESET_UC),
+                  paramBool(i, p, 'qualityToggle', '质量词（qualityToggle）'),
+                  paramBool(i, p, 'varietyBoost', '多样性（variety_boost）'))),
+            ),
+          )
+        }
+
+        return h('div', { className: 'dti-style-library' },
+          h('div', { className: 'dti-style-toolbar' },
+            h('span', { className: 'dti-pill', 'data-muted': !activeName || undefined }, activeName ? '当前：' + activeName : '使用默认画风'),
+            h('div', { className: 'dti-style-actions' },
+              h('button', { type: 'button', className: 'dti-primary', onClick: add, disabled: presets.length >= 60 }, '新增一套'),
+              presets.length > 1 ? h('button', { type: 'button', className: 'dti-secondary', 'data-style-manage': '',
+                'aria-pressed': sorting, onClick: () => setSorting(value => !value) }, '管理顺序') : null,
+              h('button', { type: 'button', className: 'dti-secondary', disabled: importing,
+                onClick: () => importInput.current.click() }, '导入旧画风'),
+              h('input', { ref: importInput, hidden: true, type: 'file', accept: '.json,application/json',
+                'aria-label': '导入旧画风', disabled: importing, onChange: importStyles }))),
+          importNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, importNote) : null,
+          editingIndex >= 0 ? renderEditor(presets[editingIndex], editingIndex) : null,
+          sorting && presets.length > 1 ? h(SortableRows, {
+            items: presets, itemKey: presetKey, itemLabel: (p, i) => p.name || String(i + 1),
+            onMove: reorder, label: '画风预设顺序', className: 'dti-style-sort',
+            renderRow(p, i, handle) {
+              const name = p.name || '画风 ' + (i + 1)
+              return h('div', { 'data-preset-sort': presetKey(p, i) }, handle,
+                h('button', { type: 'button', className: 'dti-style-title', 'aria-label': '编辑 ' + name,
+                  onClick: () => editPreset(presetKey(p, i)) }, name),
+                String(p.id) === active ? h('span', { className: 'dti-pill' }, '使用中') : null)
+            },
+          }) : presets.length ? h(ProgressiveMasonry, { items: presets,
+            render: entries => h(MasonryGrid, { pressure: true, className: 'dti-style-grid' }, entries.map(tile)) })
+            : h('p', { className: 'dti-style-empty' }, '还没有画风预设。点「新增一套」开始。'),
+          h('details', { className: 'dti-style-disclosure' },
+            h('summary', null, '默认画风', settingChevron()),
+            h('div', { className: 'dti-style-disclosure-body' },
+              h('div', { className: 'dti-style-fields' },
+                h('label', null, '默认画师串', h(PresetTextField, {
+                  value: config.styleArtists || '', multiline: true, ariaLabel: '默认画师串',
+                  style: ta('72px'), onCommit: value => save({ styleArtists: value }),
+                })),
+                h('label', null, '默认负面', h(PresetTextField, {
+                  value: config.styleNegative || '', multiline: true, ariaLabel: '默认负面',
+                  style: ta('72px'), onCommit: value => save({ styleNegative: value }),
+                }))),
+              h('button', { type: 'button', className: 'dti-secondary', onClick: () => save({ activePreset: '' }),
+                disabled: !active }, '使用默认画风'))),
         )
     }
 
@@ -4655,7 +6976,6 @@ function versionsOf(jobId) {
       const [openBlock, setOpenBlock] = React.useState(null)
       const [resourceOpen, setResourceOpen] = React.useState(null)
       const [moduleNote, setModuleNote] = React.useState('')
-      const drag = React.useRef(null)
       const blocks = structure.blocks
       const writeBlocks = next => {
         const output = next.find(block => block.kind === 'output')
@@ -4664,9 +6984,7 @@ function versionsOf(jobId) {
       const patchBlock = (index, patch) => writeBlocks(blocks.map((block, at) => at === index ? { ...block, ...patch } : block))
       const move = (index, destination) => {
         if (index === null || index === destination) return
-        const next = [...blocks]
-        const [block] = next.splice(index, 1)
-        next.splice(destination, 0, block)
+        const next = moveListItem(blocks, index, destination)
         writeBlocks(next)
         setOpenBlock(current => current === null ? null : next.indexOf(blocks[current]))
         setResourceOpen(null)
@@ -4702,25 +7020,21 @@ function versionsOf(jobId) {
         setOpenBlock(blocks.length)
       }
       return h('div', { className: 'dti-inline-structure' },
-        h(PromptScenarioEditor, { structure, editable, onChange }),
-        h('div', { className: 'dti-structure-heading' }, h('strong', null, '模块清单'),
-          h('span', { style: STRUCTURE_MUTED }, blocks.length + ' 个模块')),
-        h('ol', { className: 'dti-inline-blocks', 'aria-label': '提示词分节顺序' },
-          blocks.map((block, index) => {
+        h('div', { className: 'dti-module-heading' }, h('h2', null, '提示词模块'),
+          h('span', { className: 'dti-pill', 'data-muted': true }, blocks.length + ' 个')),
+        h(SortableRows, { className: 'dti-inline-blocks', ordered: true, label: '提示词分节顺序', dragOnTitle: true,
+          items: blocks, itemKey: (block, i) => block.kind + ':' + i, itemLabel: block => block.title,
+          disabled: !editable, onMove: move, renderRow(block, index, titleDragProps) {
             const textLabel = block.kind === 'section' ? '给模型的填写要求' : ['rule', 'output'].includes(block.kind) ? '生成规则' : '固定内容'
-            return h('li', { key: index, 'data-prompt-block': block.title, className: 'dti-inline-block',
-            draggable: editable, onDragStart: event => {
-              if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) { event.preventDefault(); return }
-              drag.current = index
-              event.dataTransfer.setData('text/plain', block.title)
-            }, onDragEnd: () => { drag.current = null },
-            onDragOver: event => { if (drag.current !== null) event.preventDefault() },
-            onDrop: event => { if (drag.current !== null) { event.preventDefault(); move(drag.current, index); drag.current = null } } },
+            const title = block.title || '未命名模块'
+            const kindLabel = promptBlockLabel(block.kind)
+            const summary = [title !== kindLabel ? kindLabel : '', block.enabled === false ? '已停用' : ''].filter(Boolean).join(' · ')
+            return h('div', { 'data-prompt-block': block.title, className: 'dti-inline-block' },
             h('details', { className: 'dti-module-disclosure', open: openBlock === index },
-            h('summary', { className: 'dti-module-summary', onClick: event => { event.preventDefault(); setOpenBlock(current => current === index ? null : index); setResourceOpen(null) } },
-              h('span', { className: 'dti-structure-number' }, String(index + 1).padStart(2, '0')),
-              h('strong', null, block.title || '未命名模块'),
-              h('span', { style: STRUCTURE_MUTED }, promptBlockLabel(block.kind) + (block.enabled === false ? ' · 已停用' : ''))),
+            h('summary', { ...titleDragProps, className: 'dti-module-summary', onClick: event => { event.preventDefault(); setOpenBlock(current => current === index ? null : index); setResourceOpen(null) } },
+              h('strong', { title }, title),
+              summary ? h('span', { className: 'dti-pill', 'data-muted': block.enabled === false || undefined }, summary) : null,
+              settingChevron()),
             h('div', { className: 'dti-module-body' },
             renderResource && ['style', 'entries', 'library', 'lora', 'mechanism'].includes(block.kind)
               ? h('div', null,
@@ -4783,9 +7097,7 @@ function versionsOf(jobId) {
               h('label', { style: S.row }, h('input', { type: 'checkbox', checked: block.enabled !== false, disabled: !editable,
                 onChange: event => patchBlock(index, { enabled: event.target.checked }) }), '启用'),
               block.kind !== 'output' ? h(PromptUsageField, { key: block.title, label: '限定用途', value: block.usage, editable, onChange: usage => patchBlock(index, { usage }) }) : null),
-            editable ? h('div', { style: S.row },
-              h('button', { type: 'button', style: buttonStyle, disabled: index === 0, onClick: () => move(index, index - 1) }, '上移分节'),
-              h('button', { type: 'button', style: buttonStyle, disabled: index === blocks.length - 1, onClick: () => move(index, index + 1) }, '下移分节'),
+            editable ? h('div', { className: 'dti-module-actions', style: S.row },
               h('button', { type: 'button', style: buttonStyle, onClick: () => { writeBlocks(blocks.filter((_, at) => at !== index)); setOpenBlock(null) } }, '删除分节'),
               h('button', { type: 'button', style: buttonStyle, disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ['scene', 'output'].includes(block.kind), onClick: () => {
                 const copy = JSON.parse(JSON.stringify(block)); copy.title = block.title.slice(0, 45) + ' 副本'; let count = 2
@@ -4793,12 +7105,12 @@ function versionsOf(jobId) {
                 const next = [...blocks]; next.splice(index + 1, 0, copy); writeBlocks(next); setOpenBlock(index + 1)
               } }, '复制模块'),
               h('button', { type: 'button', style: buttonStyle, onClick: () => exportBlock(block) }, '导出模块')) : null)))
-          })),
-        editable ? h('div', { style: S.row },
+          } }),
+        editable ? h('footer', { className: 'dti-workbench-add' },
           h('select', { 'aria-label': '新增分节类型', style: S.input, value: kind, onChange: event => setKind(event.target.value) },
             PROMPT_BLOCK_KINDS.map(([value, label]) => h('option', { key: value, value, disabled: (value === 'scene' && hasScene) || (value === 'output' && hasOutput) }, label))),
-          h('button', { type: 'button', style: buttonStyle, disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ((kind === 'scene' && hasScene) || (kind === 'output' && hasOutput)), onClick: () => add(kind) }, '添加分节'),
-          h('label', { style: buttonStyle }, '导入模块', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模块文件', style: { maxWidth: 160 }, onChange: importBlock })),
+          h('button', { type: 'button', className: 'dti-secondary', disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ((kind === 'scene' && hasScene) || (kind === 'output' && hasOutput)), onClick: () => add(kind) }, '添加分节'),
+          h('label', { className: 'dti-workbench-file dti-secondary' }, '导入模块', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模块文件', onChange: importBlock })),
           moduleNote ? h('span', { role: 'status', style: STRUCTURE_MUTED }, moduleNote) : null) : null)
     }
 
@@ -4871,7 +7183,6 @@ function versionsOf(jobId) {
       const option = options.find(item => keyOf(item) === choice)
       const available = option && !current.has(choice) && !claimed.has(choice) && targets.length < 60
       return h('div', { className: 'dti-structure-targets' },
-        h('strong', null, '绑定渠道或工作流'),
         targets.length ? h('ul', { className: 'dti-structure-target-list' }, targets.map(target => {
           const key = keyOf(target)
           const item = options.find(value => keyOf(value) === key)
@@ -4923,8 +7234,9 @@ function versionsOf(jobId) {
       const settings = structure.scenarios
       const update = patch => onChange({ scenarios: { ...settings, ...patch } })
       const setMode = (id, patch) => update({ modes: settings.modes.map(mode => mode.id === id ? { ...mode, ...patch } : mode) })
-      return h('details', { style: S.card, 'aria-label': '场景模式设置' },
-        h('summary', { style: PROMPT_DISCLOSURE }, '场景模式', settings ? ' · ' + ({ model: '模型判断', keywords: '关键词判断', fixed: '固定模式' }[settings.policy]) : ' · 未启用'),
+      return h('details', { className: 'dti-setting-section', 'aria-label': '场景模式设置' },
+        settingSummary('场景模式', settings ? { model: '模型判断', keywords: '关键词判断', fixed: '固定模式' }[settings.policy] : '未启用'),
+        h('div', { className: 'dti-setting-body' },
         h('p', { style: STRUCTURE_MUTED }, '先判断本次场景，再启用对应模块。画风、词条、角色引用、排除词与插件模块均可限定模式。'),
         h('label', { style: S.row }, h('input', { type: 'checkbox', 'aria-label': '启用场景模式', disabled: !editable, checked: !!settings,
           onChange: event => onChange({ scenarios: event.target.checked ? { policy: 'keywords', fallback: 'normal', fixed: 'normal', modes: [
@@ -4946,27 +7258,8 @@ function versionsOf(jobId) {
               onChange({ scenarios: { ...settings, modes, fallback: settings.fallback === mode.id ? modes[0].id : settings.fallback, fixed: settings.fixed === mode.id ? modes[0].id : settings.fixed },
                 blocks: structure.blocks.map(block => ({ ...block, modes: block.modes?.filter(id => id !== mode.id) })) })
             } }, '删除模式'))),
-          h('button', { type: 'button', style: buttonStyle, disabled: !editable || settings.modes.length >= 20, onClick: () => update({ modes: [...settings.modes, { id: 'mode-' + crypto.randomUUID().slice(0, 8), name: '自定义模式', description: '', keywords: [] }] }) }, '添加场景模式')) : null)
+          h('button', { type: 'button', style: buttonStyle, disabled: !editable || settings.modes.length >= 20, onClick: () => update({ modes: [...settings.modes, { id: 'mode-' + crypto.randomUUID().slice(0, 8), name: '自定义模式', description: '', keywords: [] }] }) }, '添加场景模式')) : null))
     }
-    function CharacterDesignSettings({ config, save }) {
-      const [draft, setDraft] = React.useState({})
-      const textField = (key, label) => promptField(label, h('textarea', { 'aria-label': label,
-        value: draft[key] ?? config[key] ?? '', maxLength: 4000, style: promptArea(62),
-        onChange: event => setDraft(current => ({ ...current, [key]: event.target.value })) }))
-      const saveRequirements = () => save({
-        characterDesignRequirements: draft.characterDesignRequirements ?? config.characterDesignRequirements ?? '',
-        outfitDesignRequirements: draft.outfitDesignRequirements ?? config.outfitDesignRequirements ?? '',
-      })
-      return h('details', { style: S.card },
-        h('summary', { style: PROMPT_DISCLOSURE }, '角色与服装生成规则'),
-        h('div', { style: PROMPT_FIELDS },
-          promptField('角色与服装生成写法', h('select', { 'aria-label': '角色与服装生成写法', value: config.designPromptMode || 'auto', style: S.input,
-            onChange: event => save({ designPromptMode: event.target.value }) },
-            h('option', { value: 'auto' }, '自动'), h('option', { value: 'chinese' }, '中文整句'), h('option', { value: 'tags' }, '英文 Tag'))),
-          textField('characterDesignRequirements', '角色生成要求'), textField('outfitDesignRequirements', '服装生成要求'),
-          h('div', null, h('button', { type: 'button', style: buttonStyle, onClick: saveRequirements }, '保存角色与服装要求'))))
-    }
-
     const GALLERY_IMAGE_EXTENSIONS = new Map([
       ['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/gif', 'gif'],
     ])
@@ -5035,7 +7328,6 @@ function versionsOf(jobId) {
       const dataRef = React.useRef(null)
       dataRef.current = data
       const libraryDraft = useImageDraft('people', null)
-      const librarySaved = React.useRef(null)
       const libraryDirty = React.useRef(false)
       const libraryRevision = React.useRef(0)
       const librarySaveQueue = React.useRef(Promise.resolve())
@@ -5047,7 +7339,6 @@ function versionsOf(jobId) {
       }
       function receiveState(next, requestRevision, savedRevision) {
         if (!next) return
-        librarySaved.current = { definitions: next.definitions, outfits: next.outfits }
         const current = dataRef.current
         if (!current && libraryDraft.value) {
           libraryDirty.current = true
@@ -5066,39 +7357,40 @@ function versionsOf(jobId) {
         setData(next)
         setSaveState('')
       }
-      function undoLibraryEdit() {
-        const previous = libraryDraft.undo()
-        if (previous === undefined) return
-        libraryDirty.current = Boolean(previous)
-        libraryRevision.current += 1
-        setData(current => ({ ...current, ...(previous ?? librarySaved.current) }))
-        setSaveState('')
-      }
       const [tab, setTab] = React.useState('plan')
-      const [editingTemplate, selectEditingTemplate] = React.useState(null)
-      const [rulesOpen, setRulesOpen] = React.useState(false)
-      const [note, setNote] = React.useState('')
-      // 正文图片显示大小：输入过程只改草稿（绝不边输边发请求），点「保存」才发一次 /config。
-      // null = 跟随已保存的配置；保存成功后回到 null，输入框显示服务端确认过的值。
-      const [displayWidthDraft, setDisplayWidthDraft] = React.useState(null)
-      const [displayWidthNote, setDisplayWidthNote] = React.useState('')
-      // 宽度预览用的样例图：最近一张出好的插图。抓不到就退回示意图。
-      const [widthSampleJob, setWidthSampleJob] = React.useState(null)
+      const [cardWorldbookVisited, setCardWorldbookVisited] = React.useState(false)
       React.useEffect(() => {
-        let alive = true
-        jsonFetch(BASE + '/history?source=play').then(r => {
-          if (!alive) return
-          const jobs = Array.isArray(r && r.jobs) ? r.jobs : []
-          const hit = jobs.find(j => j && j.hasImage && ['done', 'ready'].includes(String(j.state)))
-          if (hit) setWidthSampleJob({ id: String(hit.id), title: String(hit.tag || hit.label || '插图') })
-        }).catch(() => {})
-        return () => { alive = false }
-      }, [])
+        if (tab === 'card-worldbook') setCardWorldbookVisited(true)
+      }, [tab])
+      const settingsViewport = React.useRef(null)
+      React.useLayoutEffect(() => {
+        if (settingsViewport.current) settingsViewport.current.scrollTop = 0
+      }, [tab])
+      const [powerBusy, setPowerBusy] = React.useState(false)
+      const [powerPreview, setPowerPreview] = React.useState(null)
+      const [trial, setTrial] = React.useState(null)
+      const [storyChannelBusy, setStoryChannelBusy] = React.useState(false)
+      const trialRequest = React.useRef(null)
+      const trialRetry = React.useRef(null)
+      React.useEffect(() => () => trialRequest.current?.abort(), [])
+      const [demoOpen, setDemoOpen] = React.useState(false)
+      const demoId = React.useId()
+      const [advancedOpen, setAdvancedOpen] = React.useState(false)
+      const [displayAction, setDisplayAction] = React.useState('')
+      const [editingTemplate, selectEditingTemplate] = React.useState(null)
+      const [note, setNote] = React.useState('')
+      React.useEffect(() => {
+        if (note !== '已保存') return
+        const timer = setTimeout(() => setNote(current => current === '已保存' ? '' : current), 2000)
+        return () => clearTimeout(timer)
+      }, [note])
       // 哪一行正在展开"选择绑定卡片"（-1 = 都没展开）；内联展开，不用浮层
       const [cardPickerFor, setCardPickerFor] = React.useState(-1)
       const [cardList, setCardList] = React.useState([])
       const [peopleSearch, setPeopleSearch] = React.useState('')
       const [peopleActiveId, setPeopleActiveId] = React.useState('')
+      const peopleLaunch = React.useRef(null)
+      const [wardrobeCharacter, setWardrobeCharacter] = React.useState('')
       const [peoplePicked, setPeoplePicked] = React.useState({})
       // 从卡导入：卡列表 + 当前选中的卡
       const [importCards, setImportCards] = React.useState([])
@@ -5110,18 +7402,27 @@ function versionsOf(jobId) {
       // 导入预览：{ card, cardName, items: [{ action, person, pick }] }
       const [importPreview, setImportPreview] = React.useState(null)
       const [peopleTidyOpen, setPeopleTidyOpen] = React.useState(false)
+      const showPeople = tab === 'people' || tab === 'style'
       React.useEffect(() => {
+        if (!showPeople) return
         let alive = true
         ;(async () => {
           try {
-            const r = await post('/cards', { sessionId: String(lastSessionId || '') })
+            const ui = galleryTavernUi()
+            const sessionId = ui?.getCurrentGameId?.() || ''
+            const [r, game] = await Promise.all([
+              post('/cards', { sessionId: sessionId || String(lastSessionId || '') }),
+              sessionId ? ui.getGames([sessionId]).then(games => games?.[sessionId], () => null) : null,
+            ])
             if (!alive) return
             const list = (r?.cards || []).map(item => ({
               path: item.path,
               label: item.title || item.name,
             }))
             setImportCards(list)
-            const current = typeof r?.current === 'string' && list.some(item => item.path === r.current) ? r.current : ''
+            const activePath = String(game?.cardPath || '').replace(/^\/+/, '')
+            const currentPath = activePath || r?.current
+            const current = list.find(item => item.path === currentPath)?.path || ''
             setCurrentCardPath(current)
             setImportCard(existing => existing || current || (list[0]?.path ?? ''))
             const games = Array.isArray(r?.games) ? r.games : []
@@ -5130,7 +7431,7 @@ function versionsOf(jobId) {
           } catch {}
         })()
         return () => { alive = false }
-      }, [])
+      }, [showPeople])
       const [peopleBatchOpen, setPeopleBatchOpen] = React.useState(false)
       // 参考图是内容寻址存储，解绑只清描述符；这里让用户手动回收没人引用的文件。
       const [referenceGcNote, setReferenceGcNote] = React.useState('')
@@ -5184,7 +7485,7 @@ function versionsOf(jobId) {
       // 保存状态：'' 空闲 / 'saving' / 'saved' / 'failed:原因'
       const [saveState, setSaveState] = React.useState('')
       const [libraryConflict, setLibraryConflict] = React.useState(false)
-      // 画廊整块（四个视图、批量选择、导出、提示词详情）都在 GalleryPanel 里，
+      // 画廊的视图、批量操作和提示词详情都在 GalleryPanel 里。
       // 这里只留一个重载信号：图片编辑工作台关掉时让画廊重新拉一次。
       const [historyTick, setHistoryTick] = React.useState(0)
 
@@ -5231,9 +7532,11 @@ function versionsOf(jobId) {
       const [wfImportBusy, setWfImportBusy] = React.useState(false)
       const loraWrites = React.useRef(Promise.resolve())
       const [wfNote, setWfNote] = React.useState('')
+      const [wfReading, setWfReading] = React.useState(false)
       const [loraList, setLoraList] = React.useState([])
       // 可选的 provider / model（从 DSH 的 llm 服务拉）
       const [llmProviders, setLlmProviders] = React.useState([])
+      const [llmBackground, setLlmBackground] = React.useState(null)
       const [llmModels, setLlmModels] = React.useState({})     // provider → [{id,name,vision}]
       const [llmReasoning, setLlmReasoning] = React.useState({}) // provider/model → {efforts,defaultEffort}
       const [llmNote, setLlmNote] = React.useState('')
@@ -5262,51 +7565,61 @@ function versionsOf(jobId) {
         }).finally(() => { refreshInFlight.current = false })
       }
       React.useEffect(() => { refresh() }, [])
-      React.useEffect(() => { loadProviders() }, [])
+      const showModels = tab === 'plan' && Boolean(data)
+      const plannerProvider = data?.config?.plannerProvider
+      const plannerEffective = data?.config?.plannerEffective
+      const plannerModel = data?.config?.plannerModel
+      const backgroundFallback = !plannerProvider && !plannerEffective?.model
+      const reasoningProvider = plannerProvider || plannerEffective?.provider || llmBackground?.provider
+      const reasoningModel = plannerModel || plannerEffective?.model || (!plannerProvider ? llmBackground?.model : '')
+      React.useEffect(() => { if (showModels) loadProviders(backgroundFallback) }, [showModels, backgroundFallback])
       React.useEffect(() => {
-        const current = data?.config
-        if (!current) return
-        void loadReasoning(current.plannerProvider, current.plannerModel)
-        void loadReasoning(current.visionProvider, current.visionModel)
-      }, [data?.config?.plannerProvider, data?.config?.plannerModel, data?.config?.visionProvider, data?.config?.visionModel])
+        if (showModels && plannerProvider && !llmModels[plannerProvider]) void loadModels(plannerProvider)
+      }, [showModels, plannerProvider])
+      React.useEffect(() => {
+        if (showModels) void loadReasoning(reasoningProvider, reasoningModel)
+      }, [showModels, reasoningProvider, reasoningModel])
       // 等 /state 到位再测 ComfyUI：那时才拿得到 comfyUrl，也避开首次渲染的 config TDZ
-      React.useEffect(() => { if (data?.config?.imageBackend === 'comfyui') loadComfyStatus() }, [data?.config?.imageBackend])
-      const channelTestsInFlight = React.useRef({})
-      // Poll only progress while a task runs. Load libraries/worldbooks/diagnostics
-      // once on completion; slow requests never overlap and hidden pages stay idle.
       React.useEffect(() => {
+        if (tab === 'channels' && data?.config?.imageBackend === 'comfyui') loadComfyStatus()
+      }, [tab, data?.config?.imageBackend])
+      const channelTestsInFlight = React.useRef({})
+      // Read lightweight progress on the homepage so newly started tasks also appear.
+      React.useEffect(() => {
+        if (tab !== 'plan') return
         let alive = true
         let inFlight = false
         const poll = async () => {
-          if (inFlight || document.hidden || !(dataRef.current?.tasks || []).some(t => t.state === 'running')) return
+          if (inFlight || document.hidden || !dataRef.current) return
           inFlight = true
           try {
             const next = await jsonFetch(BASE + '/runtime', { cache: 'no-store' })
             if (!alive || !Array.isArray(next?.tasks)) return
-            if (!next.tasks.some(t => t.state === 'running')) await refresh()
-            else setData(current => current ? Object.assign({}, current, { tasks: next.tasks }) : current)
+            const previous = dataRef.current?.tasks || []
+            if (previous.some(task => task.state === 'running') && !next.tasks.some(task => task.state === 'running')) await refresh()
+            else if (JSON.stringify(next.tasks) !== JSON.stringify(previous)) {
+              setData(current => ({ ...current, tasks: next.tasks }))
+            }
           } catch (error) {
-            if (alive) setNote('读取任务进度失败：' + (error?.message ?? error))
+            if (alive && dataRef.current?.tasks?.some(task => task.state === 'running')) setNote('读取任务进度失败：' + (error?.message ?? error))
           } finally { inFlight = false }
         }
         const timer = setInterval(poll, 3000)
         document.addEventListener('visibilitychange', poll)
         return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', poll) }
-      }, [])
+      }, [tab])
 
       React.useEffect(() => {
         const receive = event => {
           if (!event.detail) return
-          setDisplayWidthDraft(null)
-          setDisplayWidthNote('')
           setData(current => current ? { ...current, config: { ...current.config, ...event.detail } } : current)
         }
         window.addEventListener('dsh-tavern-image:config', receive)
         return () => window.removeEventListener('dsh-tavern-image:config', receive)
       }, [])
 
-      function post(pathname, body) {
-        return jsonFetch(BASE + pathname, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      function post(pathname, body, signal) {
+        return jsonFetch(BASE + pathname, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
       }
       async function save(patch) {
         const operation = configSaveQueue.current.catch(() => {}).then(async () => {
@@ -5333,53 +7646,76 @@ function versionsOf(jobId) {
         return operation
       }
 
-      /**
-       * 保存「正文图片显示大小」。草稿是输入框里的原始文本：留空 = 恢复默认（0），
-       * 超出范围按 160–1200 收窄后再提交，非法输入在前端就被挡住。
-       * 保存成功后立刻作用于本会话的正文插图（不用等刷新）；失败时保留草稿，方便重试。
-       */
-      async function saveDisplayWidth(override) {
-        const value = normalizeImageWidth(override === undefined ? displayWidthDraft : override)
-        setDisplayWidthNote('保存中…')
-        const saved = await save({ imageDisplayWidth: value })
-        if (!saved) { setDisplayWidthNote('保存失败，请重试'); return }
-        applyImageWidth(value)
-        setDisplayWidthDraft(null)
-        setDisplayWidthNote(value ? ('已保存：图片统一按 ' + value + ' px 显示') : '已恢复默认大小')
-      }
-
       if (!data) return h('div', { style: Object.assign({}, S.surface, { padding: '18px', fontSize: '13px' }) }, note || '正在读取…')
       const config = data.config || {}
       const workflows = data.workflows || []
-      const effective = config.plannerEffective || {}
 
       // ---- 当前渠道 ----
       const imageBackend = String(config.imageBackend || 'comfyui')
       const providers = Array.isArray(data.imageProviders) ? data.imageProviders : []
-      const selectedChannel = (Array.isArray(config.imageChannels) ? config.imageChannels : []).find(channel => channel.id === config.activeImageChannel && channel.provider === imageBackend)
+      const imageChannels = Array.isArray(config.imageChannels) ? config.imageChannels : []
+      const selectedChannel = imageChannels.find(channel => channel.id === config.activeImageChannel && channel.provider === imageBackend)
+      const availableWorkflows = workflows.filter(item => !item.error && item.enabled !== false)
+      const selectedWorkflow = availableWorkflows.find(item => item.id === config.defaultWorkflow) || availableWorkflows[0]
+      const storyImageTarget = imageBackend === 'comfyui' && selectedWorkflow ? { kind: 'workflow', id: selectedWorkflow.id }
+        : selectedChannel ? { kind: 'channel', id: selectedChannel.id } : null
+      const imageTargetValue = target => target ? target.kind + '/' + target.id : ''
+
+      function storyChannelRow() {
+        const followsTemplate = config.promptSystem !== 'worldbook' && !config.storyImageTargetOverride
+        const currentName = imageBackend === 'comfyui' ? selectedWorkflow?.label || selectedWorkflow?.id : selectedChannel?.name
+        async function chooseStoryChannel(event) {
+          const value = event.target.value
+          if (value === 'manage') { setTab('channels'); return }
+          const workflow = availableWorkflows.find(item => 'workflow/' + item.id === value)
+          const channel = imageChannels.find(item => 'channel/' + item.id === value)
+          if (!workflow && !channel && value !== 'template') return
+          setStoryChannelBusy(true)
+          try {
+            if (workflow) await save({ imageBackend: 'comfyui', comfyMode: 'workflow', defaultWorkflow: workflow.id, lockWorkflow: true, storyImageTargetOverride: true })
+            else if (channel) await save({ imageBackend: channel.provider, activeImageChannel: channel.id, storyImageTargetOverride: true })
+            else await save({ storyImageTargetOverride: false })
+          } finally { setStoryChannelBusy(false) }
+        }
+        return h('label', { className: 'dti-overview-row' },
+          h('span', { className: 'dti-overview-label' }, '生图渠道'),
+          h('select', { className: 'dti-control', 'aria-label': '生图渠道', value: followsTemplate ? 'template' : imageTargetValue(storyImageTarget),
+            disabled: storyChannelBusy, onChange: chooseStoryChannel },
+          config.promptSystem !== 'worldbook' ? h('option', { value: 'template' }, '跟随模板' + (currentName ? '（默认：' + currentName + '）' : '')) : null,
+          !storyImageTarget && !followsTemplate ? h('option', { value: '', disabled: true }, '尚未配置渠道') : null,
+          availableWorkflows.length ? h('optgroup', { label: 'ComfyUI 工作流' }, availableWorkflows.map(item =>
+            h('option', { key: item.id, value: imageTargetValue({ kind: 'workflow', id: item.id }) }, item.label || item.id))) : null,
+          imageChannels.length ? h('optgroup', { label: '已配置渠道' }, imageChannels.map(item =>
+            h('option', { key: item.id, value: imageTargetValue({ kind: 'channel', id: item.id }) }, item.name || item.provider))) : null,
+          h('option', { value: 'manage' }, '管理渠道与工作流…')))
+      }
 
       // ---- 后台任务（正在跑什么、能不能取消）----
-      function taskPanel() {
-        const list = data.tasks || []
-        const running = list.filter(t => t.state === 'running')
-        if (!list.length) return null
+      function taskPanel(list) {
+        if (!list.length) return h('p', { className: 'dti-setting-value' }, '暂无后台任务')
+        const latest = list[0]
+        async function exportTaskLog(id) {
+          try {
+            const result = await jsonFetch(BASE + '/task-log?id=' + encodeURIComponent(id), { cache: 'no-store' })
+            if (!result?.log) throw new Error(result?.error || '无法读取任务日志')
+            const url = URL.createObjectURL(new Blob([JSON.stringify(result.log, null, 2)], { type: 'application/json' }))
+            const link = document.createElement('a')
+            link.href = url
+            link.download = 'dsh-image-task-' + id + '.json'
+            link.click()
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+          } catch (error) { setNote('导出任务日志失败：' + (error?.message ?? error)) }
+        }
         const rows = list.slice(0, 6).map(t => {
           const seconds = Math.round(((t.finishedAt || Date.now()) - t.startedAt) / 1000)
-          const label = t.kind + '：' + t.label
-          if (t.state === 'running') {
-            return h('div', { key: t.id, style: { fontSize: '12px', margin: '3px 0' } },
-              h('span', { style: { color: 'var(--dsw-alias-brand-primary)' } }, '● ' + label + '（后台进行中，' + seconds + 's）'),
-              h('button', { style: Object.assign({}, buttonStyle, { marginLeft: '8px', padding: '1px 9px', fontSize: '11px' }), onClick: async () => { await post('/cancel', { id: t.id }); refresh() } }, '取消'),
-            )
-          }
-          return h('div', { key: t.id, style: { fontSize: '12px', margin: '3px 0', color: 'var(--dsw-alias-label-tertiary)' } },
-            (t.state === 'done' ? '✓ ' : t.state === 'cancelled' ? '⊗ ' : '✗ ') + label + '　' + seconds + 's' + (t.error ? '　' + t.error : ''))
+          const status = { running: '进行中', done: '已完成', cancelled: '已取消' }[t.state] || '失败'
+          return h('li', { key: t.id },
+            h('span', null, t.kind + '：' + t.label + ' · ' + status + ' · ' + seconds + ' 秒' + (t.error ? ' · ' + t.error : '')),
+            t.state === 'running' ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await post('/cancel', { id: t.id }); refresh() } }, '取消') : null,
+            t.id === latest.id ? h('button', { type: 'button', className: 'dti-task-log', title: '导出任务日志',
+              'aria-label': '导出任务日志', onClick: () => void exportTaskLog(t.id) }, GALLERY_ICONS.download) : null)
         })
-        return h('div', { style: S.card },
-          h('div', { style: { fontSize: '13px', marginBottom: '4px' } }, '后台任务' + (running.length ? '（' + running.length + ' 个在跑）' : '')),
-          h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '6px' } }, '规划、设计、看图都在后台跑，不占用前台写作；这里能看到进度，卡住可以取消。'),
-          rows,
-        )
+        return h('ul', { className: 'dti-task-list' }, rows)
       }
 
       // ---- 规划页 ----
@@ -5388,8 +7724,18 @@ function versionsOf(jobId) {
         const optStyle = {}
         const providerOptions = (providers.length ? providers : [
           ['novelai', 'NovelAI'], ['openai', 'OpenAI 兼容'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'],
-          ['grok', 'Grok'], ['seedream', 'Seedream'], ['qwen', 'Qwen'], ['custom', '自定义 API'], ['sdwebui', 'Stable Diffusion WebUI'],
-        ].map(([id, label]) => ({ id, label }))).filter(item => item.id !== 'atlascloud')
+          ['grok', 'Grok'], ['seedream', 'Seedream'], ['qwen', 'Qwen'], ['zhipu', '智谱 GLM-Image', 'https://open.bigmodel.cn/api/paas/v4', 'glm-image'],
+          ['anima', 'Anima / latent.moe', 'https://latent.moe', 'anima'],
+          ['custom', '自定义 API'], ['sdwebui', 'Stable Diffusion WebUI'],
+        ].map(([id, label, baseUrl, model]) => ({ id, label, baseUrl, model }))).filter(item => item.id !== 'atlascloud')
+        const channelPresets = [
+          { id: 'gemini-interactions', provider: 'gemini', label: 'Google Gemini · Interactions', baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+            model: 'gemini-3.1-flash-image', options: { googleApiMode: 'interactions' } },
+          { id: 'siliconflow', provider: 'custom', label: '硅基流动 SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1',
+            model: 'Qwen/Qwen-Image', options: { apiProtocol: 'openai', editFormat: 'siliconflowJson', editModel: 'Qwen/Qwen-Image-Edit-2509' } },
+          { id: 'modelscope', provider: 'custom', label: '魔搭 ModelScope', baseUrl: 'https://api-inference.modelscope.cn/v1',
+            model: 'MiniMax/MiniMax-H3-Image', options: { apiProtocol: 'openai', editFormat: 'modelscopeAsync' } },
+        ]
         const backend = imageBackend
         const channels = Array.isArray(config.imageChannels) ? config.imageChannels : []
         const channel = selectedChannel
@@ -5400,13 +7746,11 @@ function versionsOf(jobId) {
           text, hint ? h('span', { style: { color: 'var(--dsw-alias-label-tertiary)', marginLeft: '6px' } }, hint) : null)
         const setCfg = (patch) => setData(current => Object.assign({}, current, { config: Object.assign({}, current?.config || {}, patch) }))
         const nextId = (provider) => provider + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7)
-        const defaultChannel = provider => {
-          const preset = providerOptions.find(item => item.id === provider) || {}
-          return { id: nextId(provider), name: (preset.label || provider) + ' 渠道', provider, baseUrl: preset.baseUrl || '', model: preset.model || '', authMode: 'bearer', username: '', options: provider === 'custom' ? { apiProtocol: 'openai' } : {}, hasApiKey: false, hasPassword: false }
-        }
-        const persistChannelSelection = (nextChannels, provider, activeId) => {
-          setCfg({ imageChannels: nextChannels, imageBackend: provider, activeImageChannel: activeId })
-          save({ imageChannels: nextChannels, imageBackend: provider, activeImageChannel: activeId })
+        const defaultChannel = type => {
+          const preset = [...providerOptions, ...channelPresets].find(item => item.id === type) || {}
+          const provider = preset.provider || type
+          return { id: nextId(type), name: (preset.label || provider) + ' 渠道', provider, baseUrl: preset.baseUrl || '', model: preset.model || '',
+            authMode: 'bearer', username: '', options: preset.options || (provider === 'custom' ? { apiProtocol: 'openai' } : {}), hasApiKey: false, hasPassword: false }
         }
         const editChannel = patch => {
           if (!channel) return
@@ -5512,7 +7856,11 @@ function versionsOf(jobId) {
         const apiProtocol = String((localFields.options || {}).apiProtocol || 'openai').toLowerCase()
         const protocolBackend = backend === 'custom' ? (apiProtocol === 'nai' ? 'novelai' : apiProtocol) : backend
         const naiChat = protocolBackend === 'novelai' && storedOption('protocol') === 'chat'
-        const generatePathPlaceholder = ({ novelai: naiChat ? '/v1/chat/completions' : '/ai/generate-image', openai: '/images/generations', 'gemini-chat': '/chat/completions', grok: '/images/generations', seedream: '/images/generations', qwen: '/services/aigc/multimodal-generation/generation', atlascloud: '/model/generateImage', sdwebui: '/sdapi/v1/txt2img' })[protocolBackend]
+        const generatePathPlaceholder = ({ novelai: naiChat ? '/v1/chat/completions' : '/ai/generate-image', openai: '/images/generations',
+          gemini: storedOption('googleApiMode') === 'interactions' ? '/interactions' : '', 'gemini-chat': '/chat/completions',
+          grok: '/images/generations', zhipu: '/images/generations', seedream: '/images/generations',
+          qwen: '/services/aigc/multimodal-generation/generation', atlascloud: '/model/generateImage', sdwebui: '/sdapi/v1/txt2img',
+          anima: '/api/generate' })[protocolBackend]
         const authMode = String(config.comfyAuthMode ?? 'none')
         const saveComfy = async () => {
           const patch = {
@@ -5525,37 +7873,52 @@ function versionsOf(jobId) {
           if (saved) setComfySecretDrafts({ token: '', pass: '' })
           return saved
         }
-        // 先分「在线服务 / 本地部署」，再选具体服务商：本地程序要自己开着，在线服务要 Key，填的东西不一样。
-        const LOCAL_PROVIDERS = ['comfyui', 'sdwebui']
-        const isLocal = LOCAL_PROVIDERS.includes(backend)
-        const onlineOptions = providerOptions.filter(item => !LOCAL_PROVIDERS.includes(item.id))
-        const localOptions = [{ id: 'comfyui', label: 'ComfyUI' }].concat(providerOptions.filter(item => item.id === 'sdwebui'))
-        const chooseProvider = provider => {
-          if (provider === 'comfyui') { save({ imageBackend: provider }); setCfg({ imageBackend: provider }); return }
-          let selected = channels.find(item => item.provider === provider)
-          let next = channels
-          if (!selected) { selected = defaultChannel(provider); next = channels.concat(selected) }
-          persistChannelSelection(next, provider, selected.id)
+        const channelOptions = items => items.map(item => h('option', { key: item.id, value: 'channel/' + item.id }, item.name || item.provider))
+        const local = channels.filter(item => item.provider === 'sdwebui')
+        const online = channels.filter(item => item.provider !== 'sdwebui' && item.provider !== 'comfyui')
+        const chooseChannel = event => {
+          if (event.target.value === 'comfy') { save({ imageBackend: 'comfyui' }); return }
+          const selected = channels.find(item => 'channel/' + item.id === event.target.value)
+          if (selected) save({ imageBackend: selected.provider, activeImageChannel: selected.id })
         }
-        const chooseKind = local => {
-          if (local === isLocal) return
-          if (local) { chooseProvider('comfyui'); return }
-          const used = onlineOptions.find(item => channels.some(channel => channel.provider === item.id))
-          if (used || onlineOptions[0]) chooseProvider((used || onlineOptions[0]).id)
+        const addChannel = async event => {
+          event.preventDefault()
+          const type = new FormData(event.currentTarget).get('provider')
+          if (!type) return
+          const details = event.currentTarget.closest('details')
+          const created = defaultChannel(type)
+          if (await save(current => ({
+            imageChannels: [...(current.imageChannels || []), created], imageBackend: created.provider, activeImageChannel: created.id,
+          }))) details.open = false
         }
-        const kindOptions = isLocal ? localOptions : onlineOptions
-        return h('div', { style: S.card },
-          h('div', { style: Object.assign({}, S.row, { margin: '0 0 12px' }) },
-            h('button', { type: 'button', 'aria-pressed': !isLocal, style: S.tab(!isLocal), onClick: () => chooseKind(false) }, '在线服务'),
-            h('button', { type: 'button', 'aria-pressed': isLocal, style: S.tab(isLocal), onClick: () => chooseKind(true) }, '本地部署'),
-            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, isLocal ? '在自己电脑上运行的出图程序，需要先把它开起来' : '填服务商的 API Key 即可，按张计费'),
-          ),
-          h('div', { style: { marginBottom: '12px' } },
-            label(isLocal ? '本地程序' : '服务商'),
-            h('select', { 'aria-label': '生图提供商', value: backend, style: full(), onChange: e => chooseProvider(e.target.value) },
-              kindOptions.map(item => h('option', { key: item.id, value: item.id, style: optStyle }, item.label)),
-            ),
-          ),
+        const removeChannel = async () => {
+          if (!confirm('删除渠道「' + channel.name + '」？该渠道的密钥也会删除。')) return
+          const saved = await save(current => {
+            const remaining = (current.imageChannels || []).filter(item => item.id !== channel.id)
+            if (current.activeImageChannel !== channel.id) return { imageChannels: remaining }
+            const fallback = remaining.find(item => item.provider === backend)
+            return { imageChannels: remaining, imageBackend: fallback ? backend : 'comfyui', activeImageChannel: fallback?.id || '' }
+          })
+          if (saved) setChannelSecretDrafts(current => {
+            const drafts = { ...current }
+            delete drafts[channel.id]
+            return drafts
+          })
+        }
+        return h('div', null,
+          h('div', { className: 'dti-channel-picker' },
+            h('select', { 'aria-label': '生图渠道', value: backend === 'comfyui' ? 'comfy' : channel ? 'channel/' + channel.id : '', style: full(), onChange: chooseChannel },
+              backend !== 'comfyui' && !channel ? h('option', { value: '', disabled: true }, '请选择渠道') : null,
+              h('optgroup', { label: '本地部署' }, h('option', { value: 'comfy' }, 'ComfyUI'), channelOptions(local)),
+              online.length ? h('optgroup', { label: '在线服务' }, channelOptions(online)) : null),
+            h('details', { className: 'dti-channel-actions' },
+              h('summary', { style: PROMPT_DISCLOSURE }, '管理渠道'),
+              h('form', { className: 'dti-channel-add', onSubmit: addChannel },
+                h('select', { name: 'provider', 'aria-label': '新增渠道的服务商', defaultValue: '', required: true, style: full() },
+                  h('option', { value: '', disabled: true }, '选择服务商…'),
+                  [...providerOptions, ...channelPresets].filter(item => item.id !== 'comfyui').map(item => h('option', { key: item.id, value: item.id }, item.label))),
+                h('button', { type: 'submit', style: buttonStyle }, '新增渠道')),
+              channel ? h('button', { type: 'button', style: { ...buttonStyle, color: 'var(--dsw-alias-state-error-primary)' }, onClick: removeChannel }, '删除当前渠道') : null)),
           backend === 'comfyui' ? h('div', null,
             h('div', { style: { marginBottom: '12px' } },
               label('API 根地址'),
@@ -5588,26 +7951,17 @@ function versionsOf(jobId) {
               const r = await post('/comfy-test', { url: saved.state?.config?.comfyUrl || config.comfyUrl || '' }).catch(e => ({ ok: false, error: String(e?.message ?? e) }))
               setComfyStatus(r)
             } }, comfyStatus?.checking ? '测试中…' : '测试连接与鉴权'),
-            comfyStatus?.checking ? h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginLeft: '10px' } }, '正在连接…') : null,
-            comfyStatus && !comfyStatus.checking ? h('span', { style: { fontSize: '12px', color: comfyStatus.ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)', marginLeft: '10px' } }, comfyStatus.ok ? ('● 在线' + (comfyStatus.version ? ' ' + comfyStatus.version : '') + (comfyStatus.device ? '　' + comfyStatus.device : '') + (comfyStatus.vram ? '　' + comfyStatus.vram : '') + '　✓ ' + (comfyStatus.ms || 0) + 'ms') : ('● 离线：' + String(comfyStatus.error || '未知原因'))) : null,
+            comfyStatus && !comfyStatus.checking ? h('span', { role: 'status', className: 'dti-status-chip dti-connection-status',
+              'data-tone': comfyStatus.ok ? 'success' : 'error' }, comfyStatus.ok ? '连接成功' : '未连接',
+              comfyStatus.ok ? null : h('span', { title: String(comfyStatus.error || '') }, ' · ComfyUI')) : null,
           ) : channel ? h('div', null,
-            h('div', { style: S.row },
-              h('select', { 'aria-label': '生图渠道', value: channel.id, style: Object.assign({}, full(), { flex: 1, minWidth: '180px' }), onChange: e => { setCfg({ activeImageChannel: e.target.value }); save({ activeImageChannel: e.target.value }) } },
-                channels.filter(item => item.provider === backend).map(item => h('option', { key: item.id, value: item.id, style: optStyle }, item.name))),
-              h('button', { style: buttonStyle, onClick: () => { const created = defaultChannel(backend); persistChannelSelection(channels.concat(created), backend, created.id) } }, '新增渠道'),
-              h('button', { style: buttonStyle, onClick: () => { const created = Object.assign({}, channel, localFields, { id: nextId(backend), name: localFields.name + ' 副本', hasApiKey: false, hasPassword: false }); delete created.apiKey; delete created.password; persistChannelSelection(channels.concat(created), backend, created.id) } }, '复制渠道'),
-              h('button', { style: Object.assign({}, buttonStyle, { color: 'var(--dsw-alias-state-error-primary)' }), onClick: () => {
-                if (!confirm('删除渠道「' + channel.name + '」？已保存的密钥也会删除。')) return
-                const next = channels.filter(item => item.id !== channel.id)
-                const fallback = next.find(item => item.provider === backend)
-                if (fallback) persistChannelSelection(next, backend, fallback.id)
-                else { setChannelSecretDrafts(current => { const drafts = Object.assign({}, current); delete drafts[channel.id]; return drafts }); persistChannelSelection(next, 'comfyui', '') }
-              } }, '删除渠道'),
-            ),
             field('name', '渠道名称', '例如：个人 API / 公司中转'),
             field('baseUrl', 'API 根地址', 'https://api.example.com/v1'),
-            backend === 'custom' ? selectOptionField('apiProtocol', 'API 协议', [['openai', 'OpenAI 图片 API'], ['atlascloud', 'AtlasCloud'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'], ['sdwebui', 'Stable Diffusion WebUI'], ['seedream', 'Seedream'], ['grok', 'Grok'], ['qwen', 'Qwen'], ['novelai', 'NovelAI（NAI）']], 'openai') : null,
+            backend === 'custom' ? selectOptionField('apiProtocol', 'API 协议', [['openai', 'OpenAI 图片 API'], ['atlascloud', 'AtlasCloud'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'], ['sdwebui', 'Stable Diffusion WebUI'], ['seedream', 'Seedream'], ['grok', 'Grok'], ['qwen', 'Qwen'], ['zhipu', '智谱 GLM-Image'], ['anima', 'Anima（latent.moe，走本机 curl）'], ['novelai', 'NovelAI（NAI）']], 'openai') : null,
             protocolBackend === 'novelai' ? selectOptionField('protocol', '接口格式', [['native', '官方格式（NovelAI 官方或同协议中转）'], ['chat', '对话格式（chat/completions 中转站）']], 'native') : null,
+            protocolBackend === 'gemini' ? selectOptionField('googleApiMode', 'Gemini 接口', [
+              ['generateContent', 'generateContent'], ['interactions', 'Interactions'],
+            ], 'generateContent') : null,
             protocolBackend === 'novelai' ? naiModelField : modelInput,
             h('div', { style: { marginBottom: '10px' } }, label('鉴权方式'), h('select', { 'aria-label': '鉴权方式', value: localFields.authMode || 'bearer', style: full(), onChange: e => editChannel({ authMode: e.target.value }) },
               h('option', { value: 'bearer', style: optStyle }, 'Bearer API Key'), h('option', { value: 'none', style: optStyle }, '无需鉴权'), h('option', { value: 'basic', style: optStyle }, 'Basic 用户名 / 密码'))),
@@ -5620,8 +7974,21 @@ function versionsOf(jobId) {
               label('API Key', channel.hasApiKey ? '已保存；留空保留原 Key' : ''),
               h('input', { 'aria-label': '渠道 API Key', type: 'password', value: channelDraft.apiKey || '', placeholder: channel.hasApiKey ? '已保存，留空可保留' : '粘贴 API Key', style: full(), onChange: e => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { apiKey: e.target.value, clearApiKey: false }) })); markSecretEdited(channel.id) } }),
               channel.hasApiKey ? h('button', { style: buttonStyle, onClick: () => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { clearApiKey: true, apiKey: '' }) })); markSecretEdited(channel.id) } }, '清除已保存 Key') : null) : null,
-            protocolBackend === 'sdwebui' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: '8px' } },
+            h('details', { key: channel.id, className: 'dti-channel-parameters' },
+              h('summary', { style: PROMPT_DISCLOSURE }, '出图参数'),
+              protocolBackend === 'sdwebui' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: '8px' } },
               optionField('steps', '步数', '20', 'number'), optionField('cfg', 'CFG', '7', 'number'), optionField('sampler', '采样器', 'Euler a')) : null,
+            protocolBackend === 'anima' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '10px 12px' } },
+              selectOptionField('resolution', '画幅', [['auto', '自动（跟随画面比例）'], ['portrait', '竖图 920×1536'], ['square', '方图 1024×1024'], ['landscape', '横图 1536×920']], 'auto'),
+              optionField('steps', '步数（1–12）', '8', 'number'),
+              selectOptionField('sampler', '采样器', [['euler', 'euler（默认）'], ['res_multistep', 'res_multistep'], ['er_sde', 'er_sde']], 'euler'),
+              selectOptionField('scheduler', '调度器', [['sgm_uniform', 'sgm_uniform（默认）'], ['beta', 'beta'], ['beta57', 'beta57'], ['linear_quadratic', 'linear_quadratic']], 'sgm_uniform'),
+              optionField('pollTimeoutMs', '排队上限（毫秒）', '240000', 'number'),
+              optionField('pollIntervalMs', '轮询间隔（毫秒）', '4000', 'number')) : null,
+            protocolBackend === 'anima' ? h('div', { style: { marginBottom: '10px' } },
+              label('默认负面提示词（可空）'),
+              h('input', { 'aria-label': 'anima 默认负面提示词', type: 'text', value: storedOption('negative'),
+                placeholder: '只在请求没有负面词时使用；插件规则的负面优先', style: full(), onChange: e => updateOption('negative', e.target.value) })) : null,
             protocolBackend === 'novelai' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: '10px 12px' } },
               selectOptionField('sampler', '采样器', NAI_SAMPLER_OPTIONS, 'k_euler_ancestral'),
               selectOptionField('noiseSchedule', '噪点表（Noise Schedule）', NAI_NOISE_OPTIONS, 'karras')) : null,
@@ -5665,11 +8032,22 @@ function versionsOf(jobId) {
               selectOptionField('sizeMode', '尺寸参数格式', [['size', 'size（宽×高，Flux / Seedream）'], ['aspect_ratio', 'aspect_ratio（比例，Nano Banana）'], ['none', '不发送尺寸参数（使用模型默认值）']], 'size'),
               !storedOption('sizeMode') || storedOption('sizeMode') === 'size' ? optionField('size', '尺寸覆盖（可选）', '例如：1024x1536；留空跟随规划') : null,
               storedOption('sizeMode') === 'aspect_ratio' ? optionField('aspectRatio', '画面比例覆盖（可选）', '例如：2:3；留空跟随规划') : null) : null,
-            ['openai', 'sdwebui', 'qwen'].includes(protocolBackend) ? optionField('size', '尺寸覆盖（可选）', '例如：1024x1536') : null,
+            protocolBackend === 'openai' ? h(React.Fragment, null,
+              optionField('editModel', '图生图模型', '留空沿用生图模型'),
+              selectOptionField('editFormat', '图生图接口格式', [
+                ['auto', '自动识别'], ['multipart', '文件表单（OpenAI 默认）'], ['jsonImageUrlArray', 'JSON 图片数组'],
+                ['formReferenceImages', '表单 reference_images'], ['siliconflowJson', '硅基流动'], ['modelscopeAsync', '魔搭异步任务'],
+              ], 'auto'),
+              storedOption('editFormat') === 'jsonImageUrlArray' ? selectOptionField('editSizeMode', '图生图尺寸', [
+                ['auto', '由平台决定'], ['selected', '使用当前选择'],
+              ], 'auto') : null,
+              !['siliconflowJson', 'modelscopeAsync'].includes(storedOption('editFormat'))
+                ? optionField('editPath', '编辑接口路径（高级）', '/images/edits') : null) : null,
+            ['openai', 'sdwebui', 'qwen', 'zhipu'].includes(protocolBackend) ? optionField('size', '尺寸覆盖（可选）', '例如：1024x1536') : null,
             protocolBackend === 'seedream' ? optionField('size', '输出尺寸（可选）', '1K、1.5K、2K 或 2048x2048') : null,
             protocolBackend === 'gemini' ? optionField('imageSize', '输出分辨率（可选）', '1K、2K 或 4K') : null,
-            ['gemini', 'novelai', 'sdwebui', 'qwen'].includes(protocolBackend) ? optionField('aspectRatio', '画面比例覆盖（可选）', '例如：2:3') : null,
-            generatePathPlaceholder ? optionField('generatePath', '生成接口路径（高级）', generatePathPlaceholder) : null,
+            ['gemini', 'novelai', 'sdwebui', 'qwen', 'zhipu'].includes(protocolBackend) ? optionField('aspectRatio', '画面比例覆盖（可选）', '例如：2:3') : null,
+            generatePathPlaceholder ? optionField('generatePath', '生成接口路径（高级）', generatePathPlaceholder) : null),
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '12px' } },
               h('button', { style: Object.assign({}, buttonStyle, { fontWeight: 600 }), disabled: Boolean(channelTestsInFlight.current[channel.id]), onClick: async () => {
                 if (channelTestsInFlight.current[channel.id]) return
@@ -5701,102 +8079,73 @@ function versionsOf(jobId) {
               h('span', { role: 'status', 'aria-live': 'polite', style: { fontSize: '12px', color: channelTestStatuses[channel.id]?.status === 'reachable' && channelTestStatuses[channel.id]?.ok ? 'var(--dsw-alias-state-success-primary)' : channelTestStatuses[channel.id]?.status === 'configured' ? 'var(--dsw-alias-label-tertiary)' : channelTestStatuses[channel.id] ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-tertiary)' } },
                 channelTestStatuses[channel.id]?.checking ? '正在探测渠道…' : channelTestStatuses[channel.id]?.status === 'reachable' && channelTestStatuses[channel.id]?.ok ? ('连接可用' + (channelTestStatuses[channel.id].message ? '：' + channelTestStatuses[channel.id].message : '')) : channelTestStatuses[channel.id]?.status === 'configured' ? ('已配置，尚未验证：' + (channelTestStatuses[channel.id].message || '此服务没有可安全探测的接口。')) : channelTestStatuses[channel.id] ? ('无法连接：' + (channelTestStatuses[channel.id].message || channelTestStatuses[channel.id].error || '检查地址与鉴权')) : (channel.hasApiKey || channel.hasPassword ? '已配置，尚未验证' : '填写地址和鉴权后保存并测试')),
             ),
-            h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '8px', lineHeight: 1.55 } },
-              protocolBackend === 'novelai' ? (naiChat ? '对话格式用于把 NovelAI 包成 chat/completions 的中转站：地址填中转站根地址，模型选 NovelAI 模型，采样器会自动拼进模型名。' : 'NovelAI 使用 API Key，不需要账户 OAuth 登录；密钥可从官方账户获取。') : protocolBackend === 'openai' ? '支持 OpenAI 图片 API 和兼容中转；建议模型 ID 来自服务端模型列表，兼容中转可修改生成路径。' : protocolBackend === 'grok' ? 'Grok 当前由服务端模型决定尺寸和比例；插件不会发送尺寸覆盖参数。' : protocolBackend === 'qwen' ? '百炼 API 根地址必须匹配账号所在地域和控制台提供的工作空间地址；请从平台控制台复制完整区域端点。' : protocolBackend === 'atlascloud' ? 'atlas cloud 使用原生异步接口，不需要安装 MCP。默认 Flux Schnell；更换文生图模型时请按模型文档选择尺寸参数格式和有效尺寸，或使用模型默认值。负面词以 Avoid 描述合入提示词，不发送原生 negative_prompt。测试只读取任务历史和模型目录，不会生成图片。' : '可填写服务商或自建中转的完整 API 根地址；测试只检查连接与模型信息，不会付费生成图片。复制渠道会复制参数，但需要重新填写密钥。'),
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px', flexWrap: 'wrap' } },
-              h('label', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, '同时生成', h('input', { 'aria-label': '同时生成', type: 'number', min: 1, max: MAX_IMAGE_CONCURRENCY, step: 1, value: config.imageConcurrency ?? DEFAULT_IMAGE_CONCURRENCY, style: Object.assign({}, S.input, { width: '70px', marginLeft: '8px' }), onChange: e => setCfg({ imageConcurrency: e.target.value }) })),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => save({ imageConcurrency: normalizeImageConcurrency(config.imageConcurrency) }) }, '保存并发设置'),
-              h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, `1–${MAX_IMAGE_CONCURRENCY} 个任务，在线渠道共用。实际速度受渠道限流影响。`),
-            ),
           ) : h('div', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '12px' } }, '此提供商还没有渠道。'),
         )
       }
 
 
-      /**
-       * 正文图片显示大小（全局）：设一个宽度，正文里所有插件插图 —— 已有的和新生成的 ——
-       * 都按它显示。只改显示宽度：不重采样原图、不改生成分辨率，点开后的全屏大图也不受影响。
-       */
       function imageDisplayCard() {
-        const saved = normalizeImageWidth(config.imageDisplayWidth)
-        const draftText = displayWidthDraft === null ? (saved ? String(saved) : '') : displayWidthDraft
-        // 只收数字（空 = 默认）：数字输入框里手打的内容也走这里，非法值不给保存，
-        // 免得把 NaN 发到服务端。
-        const valid = /^\s*\d*\s*$/.test(draftText)
-        const draftValue = normalizeImageWidth(draftText)
-        const busy = displayWidthNote === '保存中…'
-        const defaultWidth = config.imageDisplayPosition === 'floating' ? 420 : ['left', 'right'].includes(config.imageDisplayPosition) ? 300 : IMAGE_WIDTH_LIMIT.fallback
-        const previewWidth = draftValue || defaultWidth
-        // 有没保存的改动 = 正在预览：此时正文插图已经按草稿宽度显示了，只是还没写盘。
-        const dirty = displayWidthDraft !== null && draftValue !== saved
-        const sampleSrc = widthSampleJob ? BASE + '/jobs?id=' + encodeURIComponent(widthSampleJob.id) + '&image=1' : ''
-        /**
-         * 宽度对比：每条横条的长度 = 该数值的真实像素（1 : 1），共用同一把刻度尺，超宽横向滚动。
-         * 不看图内容，只看长短 —— 这样一眼能看出「你设的宽度」「默认」「正文栏」谁宽谁窄。
-         */
-        // 只列两个**确定**的值：设置值和默认值。聊天区宽度因面板不同而变，放进来只会让人怀疑数字。
-        const compareRows = [
-          { key: 'mine', label: '你设的宽度', width: previewWidth, color: 'var(--dsw-alias-brand-primary)', image: sampleSrc },
-          { key: 'default', label: '默认', width: defaultWidth, color: 'var(--dsw-alias-label-tertiary)', dashed: true },
-        ]
-        const rulerBg = 'repeating-linear-gradient(to right, color-mix(in srgb, var(--dsw-alias-label-tertiary) 18%, transparent) 0 1px, transparent 1px 100px)'
-        const compareBar = row => h('div', { key: row.key, style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '6px' } },
-          h('div', { style: { flex: '0 0 auto', width: '74px', fontSize: '10px', color: row.color, lineHeight: 1.3 } }, row.label),
-          h('div', { style: { position: 'relative', flex: '1 1 auto', height: '42px', overflowX: 'auto', overflowY: 'hidden', borderRadius: '6px', background: 'var(--dsw-specific-input-major)', border: '1px solid var(--dsw-alias-border-l2)', backgroundImage: rulerBg } },
-            h('div', {
-              title: row.width + ' px',
-              style: Object.assign({
-                height: '100%', width: row.width + 'px', minWidth: '10px', borderRadius: '5px', overflow: 'hidden',
-                transition: 'width .12s ease-out', boxSizing: 'border-box',
-              }, row.image
-                ? { border: '1px solid ' + row.color }
-                : (row.dashed ? { border: '1px dashed ' + row.color, background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 12%, transparent)' } : { border: '1px solid ' + row.color, background: 'color-mix(in srgb, var(--dsw-alias-state-warning-primary) 14%, transparent)' })),
-            },
-              row.image ? h('img', { key: 'shot', src: row.image, alt: '插图', loading: 'lazy', decoding: 'async', style: { display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center' } }) : null,
-            ),
-          ),
-          h('div', { style: { flex: '0 0 auto', width: '58px', fontSize: '10px', color: row.color, textAlign: 'right' } }, row.width + ' px'),
-        )
-        return h('details', { style: S.card },
-          h('summary', { style: PROMPT_DISCLOSURE }, '生图位置和大小', ' · ', IMAGE_POSITIONS.find(([key]) => key === config.imageDisplayPosition)?.[1] || '正文', saved ? ' · ' + saved + ' px' : ''),
-          h('div', { style: S.row },
-            promptField('显示位置', h('select', { style: S.input, 'aria-label': '生图显示位置', value: config.imageDisplayPosition || 'inline',
-              onChange: event => save({ imageDisplayPosition: event.target.value }) },
-              IMAGE_POSITIONS.map(([key, label]) => h('option', { key, value: key }, label)))),
-            config.imageDisplayPosition && config.imageDisplayPosition !== 'inline' ? promptField('切换图片', h('select', { style: S.input,
-              'aria-label': '正文跟图方式', value: config.imageDisplayFollow || 'scroll',
-              onChange: event => save({ imageDisplayFollow: event.target.value }) },
-              IMAGE_FOLLOW_MODES.map(([key, label]) => h('option', { key, value: key }, label)))) : null),
-          h('div', { style: { marginTop: '10px' } },
-            compareRows.map(compareBar),
-          ),
-          h('div', { style: Object.assign({}, S.row, { marginTop: '10px' }) },
-            h('input', {
-              'aria-label': '正文图片显示宽度', type: 'range',
-              min: String(IMAGE_WIDTH_LIMIT.min), max: String(IMAGE_WIDTH_LIMIT.max), step: '10',
-              value: String(draftValue || defaultWidth), disabled: busy,
-              style: { width: 'min(240px, 52vw)', accentColor: 'var(--dsw-alias-brand-primary)', cursor: 'pointer' },
-              onChange: e => { setDisplayWidthNote(''); setDisplayWidthDraft(String(e.target.value)); applyImageWidth(e.target.value) },
-            }),
-            h('input', {
-              'aria-label': '正文图片显示宽度（像素）', type: 'number',
-              min: String(IMAGE_WIDTH_LIMIT.min), max: String(IMAGE_WIDTH_LIMIT.max),
-              value: draftText, placeholder: '默认', disabled: busy,
-              style: Object.assign({}, S.input, { width: '92px' }),
-              onChange: e => { setDisplayWidthNote(''); setDisplayWidthDraft(e.target.value); applyImageWidth(e.target.value) },
-            }),
-            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, draftValue ? draftValue + ' px' : '默认'),
-            h('button', { style: buttonStyle, disabled: busy || !valid || draftValue === saved, onClick: () => { void saveDisplayWidth() } }, busy ? '保存中…' : '保存'),
-            dirty ? h('button', { style: buttonStyle, disabled: busy, onClick: () => { setDisplayWidthDraft(null); setDisplayWidthNote(''); applyImageWidth(saved) } }, '取消预览') : null,
-            h('button', { style: buttonStyle, disabled: busy || !saved, onClick: () => { void saveDisplayWidth('') } }, '恢复默认'),
-            !valid ? h('span', { role: 'alert', style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' } }, '宽度只能是数字') : null,
-            dirty
-              ? h('span', { role: 'status', 'aria-live': 'polite', style: { fontSize: '12px', color: 'var(--dsw-alias-state-warning-primary)' } }, '预览中（未保存）：图片已临时按 ' + (draftValue ? draftValue + ' px' : '默认') + ' 显示')
-              : (displayWidthNote ? h('span', { role: 'status', 'aria-live': 'polite', style: { fontSize: '12px', color: /失败/.test(displayWidthNote) ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-success-primary)' } }, displayWidthNote) : null),
-          ),
-          h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '6px' } },
-            '宽度只影响显示。留空恢复该位置的默认宽度。'),
-        )
+        const layout = config.imageDisplayLayout === 'agent' ? 'agent' : 'manual'
+        const position = layout === 'agent' ? 'inline' : config.imageDisplayPosition || 'inline'
+        async function editInStory(event) {
+          const button = event.currentTarget
+          if (!hasInlineLayoutPicture()) { setDisplayAction('当前正文还没有可以调整的配图。'); return }
+          setDisplayAction('')
+          if (position !== 'inline') {
+            const result = await save({ imageDisplayPosition: 'inline' })
+            if (!result) { setDisplayAction('切换正文显示失败，请重试。'); return }
+          }
+          startInlineLayoutEdit(button)
+        }
+        function displaySwitch(label, key, checked) {
+          return h('label', { className: 'dti-switch-row' }, label,
+            h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked,
+              onChange: event => save({ [key]: event.target.checked }) }))
+        }
+        function saveResolution(event) {
+          const input = event.currentTarget
+          const raw = input.value.trim()
+          const resolution = normalizeStoryResolution(raw)
+          if (raw && !resolution) {
+            setDisplayAction('分辨率请填写宽 × 高，每边 64–8192 px。')
+            input.setAttribute('aria-invalid', 'true')
+            return
+          }
+          input.removeAttribute('aria-invalid')
+          input.value = resolution
+          setDisplayAction('')
+          if (resolution !== (config.imageStoryResolution || '')) save({ imageStoryResolution: resolution })
+        }
+        return h('div', { className: 'dti-setting-body' },
+            h('div', { style: S.row },
+              layout === 'manual' ? promptField('显示位置', h('select', { style: S.input, 'aria-label': '生图显示位置', value: position,
+                onChange: event => save({ imageDisplayPosition: event.target.value }) },
+                IMAGE_POSITIONS.map(([key, label]) => h('option', { key, value: key }, label)))) : null,
+              promptField('正文布局', h('select', { style: S.input, 'aria-label': '正文图片布局', value: layout,
+                onChange: event => save({ imageDisplayLayout: event.target.value }) },
+                h('option', { value: 'manual' }, '手动布局'), h('option', { value: 'agent' }, '由 Agent 决定'))),
+              position !== 'inline' ? promptField('切换图片', h('select', { style: S.input, 'aria-label': '正文跟图方式', value: config.imageDisplayFollow || 'scroll',
+                  onChange: event => save({ imageDisplayFollow: event.target.value }) },
+                  IMAGE_FOLLOW_MODES.map(([key, label]) => h('option', { key, value: key }, label)))) : null),
+            h('div', { style: S.row },
+              position === 'inline' ? displaySwitch('显示图注', 'imageDisplayCaption', config.imageDisplayCaption === true) : null,
+              position === 'inline' ? displaySwitch('显示图下操作', 'imageDisplayActions', config.imageDisplayActions !== false) : null,
+              layout === 'manual' && position === 'inline' ? displaySwitch('文字环绕图片', 'imageDisplayWrap', config.imageDisplayWrap === true) : null,
+              layout === 'manual' ? h('button', { type: 'button', className: 'dti-secondary', onClick: editInStory }, '在正文调整') : null),
+            promptField('生成分辨率', h('input', { key: config.imageStoryResolution || '', type: 'text', style: { ...S.input, width: '12em' },
+              maxLength: 18, placeholder: '自动 · 例如 1024×768', defaultValue: config.imageStoryResolution || '',
+              onKeyDown: event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) event.currentTarget.blur() },
+              onBlur: saveResolution })),
+            layout === 'agent' ? h('details', { className: 'dti-setting-section' },
+              settingSummary('Agent 布局提示词', config.imageDisplayAgentNotes ? '已补充' : '内置'),
+              h('div', { className: 'dti-setting-body' },
+                promptField('附加版式偏好', h('textarea', { key: config.imageDisplayAgentNotes || '', rows: 3, maxLength: 2000, style: S.input,
+                  placeholder: '例如：章节转折用宽插图，角色特写多用侧排。',
+                  defaultValue: config.imageDisplayAgentNotes || '', onBlur: event => {
+                    const notes = event.target.value.trim()
+                    if (notes !== (config.imageDisplayAgentNotes || '')) save({ imageDisplayAgentNotes: notes })
+                  } })))) : null,
+            displayAction ? h('span', { role: 'status', style: STRUCTURE_MUTED }, displayAction) : null)
       }
 
       function generationModeCard() {
@@ -5805,50 +8154,88 @@ function versionsOf(jobId) {
         const activeDraft = activeChannel ? channelSecretDrafts[activeChannel.id]?.fields : null
         const effectiveChannel = activeChannel ? Object.assign({}, activeChannel, activeDraft || {}, { options: activeDraft?.options || activeChannel.options || {} }) : null
         const available = uiSupportsImageReferences(effectiveChannel || (imageBackend === 'comfyui' ? { provider: 'comfyui' } : { provider: imageBackend }), data)
-        return h('div', { style: S.card },
-          h('label', { style: S.row }, h('span', { style: S.label }, '默认生图模式'),
-            h('select', { 'aria-label': '默认生图模式', value: mode, style: S.input, onChange: event => save({ generationMode: event.target.value }) },
-              h('option', { value: 'text' }, '文生图'),
-              h('option', { value: 'auto' }, '自动（有参考图就用）'),
-              h('option', { value: 'reference', disabled: !available }, '参考图生图'))),
+        return h('div', null,
+          promptField('默认生图模式', h('select', { 'aria-label': '默认生图模式', value: mode, style: S.input, onChange: event => save({ generationMode: event.target.value }) },
+            h('option', { value: 'text' }, '文生图'),
+            h('option', { value: 'auto' }, '自动（有参考图就用）'),
+            h('option', { value: 'reference', disabled: !available }, '参考图生图'))),
           !available ? h('div', { role: mode === 'reference' ? 'alert' : 'status', style: { fontSize: '12px', color: mode === 'reference' ? 'var(--dsw-alias-state-warning-primary)' : 'var(--dsw-alias-label-tertiary)' } },
             mode === 'reference' ? '当前渠道不支持参考图输入；请明确切换到支持参考图的渠道或改为文生图，不会自动降级。'
               : mode === 'auto' ? '当前渠道不支持参考图输入；自动模式下每张都按文生图提交。' : '当前渠道不支持参考图输入；可在支持参考图的渠道中启用此模式。') : null)
       }
 
-      function planTab() {
-        return h('div', null,
-          h('details', { style: S.card, open: rulesOpen, onToggle: event => setRulesOpen(event.currentTarget.open) },
-            h('summary', { style: PROMPT_DISCLOSURE }, '生成设置'),
-            generationModeCard(),
-            config.promptSystem === 'worldbook' ? h('div', { style: PROMPT_FIELDS },
-              [['plannerEnabled', '每轮自动规划配图', config.plannerEnabled !== false],
-                ['smartImageSelection', '智能决定是否配图', config.smartImageSelection !== false],
-                ['autoImageGen', '自动生图规则', config.autoImageGen === true],
-                ['wardrobeHints', '换装时参考服装库', config.wardrobeHints === true]].map(([key, label, checked]) =>
-                h('label', { key, style: S.row }, h('input', { type: 'checkbox', checked, onChange: event => save({ [key]: event.target.checked }) }), label))) : null,
-            h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)', gap: '8px 12px', marginTop: '14px' } },
-              h('div', null,
-                h('div', { className: 'dti-field-label' }, '一轮几张', ['comfyui', 'sdwebui'].includes(imageBackend) ? h('small', null, '本地出图慢，建议 2–3') : null),
-                h('input', { 'aria-label': '一轮几张', type: 'number', min: 1, max: 8, value: config.plannerCount || 3, style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => save({ plannerCount: Number(e.target.value) || 3 }) })),
-              h('div', null,
-                h('div', { className: 'dti-field-label' }, '人物块'),
-                h('select', { 'aria-label': '人物块', value: config.traitMode || 'auto', style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => save({ traitMode: e.target.value }) },
-                  h('option', { value: 'auto' }, '自动（画面露才带露出版本）'),
-                  h('option', { value: 'sfw' }, '只带常规版本'),
-                  h('option', { value: 'all' }, '全都带上'),
-                ))),
-            h(ModelPicker, {
-              label: '规划模型', providerKey: 'plannerProvider', modelKey: 'plannerModel', effortKey: 'plannerEffort',
-              hint: '写每张图的画面和提示词；不选就跟随 Tavern 后台模型',
-            }),
-            h(ModelPicker, {
-              label: '看图模型', providerKey: 'visionProvider', modelKey: 'visionModel', effortKey: 'visionEffort',
-              onlyVision: true, hint: '设计角色时读参考图用，只列支持看图的模型',
-            }),
-          ),
-          imageDisplayCard(),
-        )
+      function strategyField() {
+        const choices = drawStrategyOptions
+        return h('label', { className: 'dti-overview-row' },
+          h('span', { className: 'dti-overview-label' }, '提示词生成方案'), h('select', {
+          className: 'dti-control dti-strategy-select', 'aria-label': '提示词生成方案',
+          value: config.plannerStrategy || 'state', onChange: async event => {
+            const plannerStrategy = event.target.value
+            const result = await save({ plannerStrategy })
+            if (result && result.state?.config?.plannerStrategy !== plannerStrategy) setNote('方案未保存，请重启 DSH 后再试')
+          },
+        }, ...choices.map(choice => h('option', { key: choice.id, value: choice.id }, choice.label))))
+      }
+
+      function generationSettings() {
+        return h('details', { className: 'dti-setting-section' },
+          settingSummary('生成设置'),
+          h('div', { className: 'dti-setting-body' },
+            config.promptSystem === 'workbench' ? h(GenerationTemplateSettings, { config, save,
+              onEdit: id => { selectEditingTemplate(id); setTab('style') } }) : null,
+            h('div', { className: 'dti-generation-fields' },
+              generationModeCard(),
+              h('div', null, h('div', { className: 'dti-field-label' }, '人物块'), '自动')),
+          ))
+      }
+
+      function advancedRuntimeSettings() {
+        const concurrency = config.imageConcurrency ?? DEFAULT_IMAGE_CONCURRENCY
+        const temperature = config.plannerTemperature ?? 1
+        const performance = h('details', { className: 'dti-setting-section' },
+          settingSummary('出图并发', concurrency + ' 路'),
+          h('div', { className: 'dti-setting-body' },
+            h('div', { className: 'dti-advanced-field-grid' },
+              promptField('同时生成', h(AdvancedNumberField, { label: '同时生成', value: concurrency, min: 1, max: MAX_IMAGE_CONCURRENCY, step: 1,
+                onCommit: value => save({ imageConcurrency: normalizeImageConcurrency(value) }) }))),
+            h('small', { className: 'dti-advanced-hint' }, '适用于渠道出图队列。ComfyUI 使用自己的队列。')))
+        const behavior = h('details', { className: 'dti-setting-section' },
+          settingSummary('正文联动'),
+          h('div', { className: 'dti-setting-body' },
+            Number(config.tavernApi?.apiVersion) >= 2 ? h('label', { className: 'dti-switch-row' },
+              h('span', null, '根据正文自动更新人物状态', h('small', null, '关闭后仍可在人物库手动编辑')),
+              h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.characterAutoUpdate === true,
+                onChange: event => save({ characterAutoUpdate: event.target.checked }) })) : null,
+            h('label', { className: 'dti-switch-row' },
+              h('span', null, '正文插图定位容错', h('small', null, '定位句只差一字且能唯一匹配时，使用正文中的对应句')),
+              h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.closestMountTolerance === true,
+                onChange: event => save({ closestMountTolerance: event.target.checked }) }))))
+        const prompt = h('details', { className: 'dti-setting-section' },
+          settingSummary('提示词采样与注入'),
+          h('div', { className: 'dti-setting-body' },
+            h('div', { className: 'dti-advanced-field-grid' },
+              promptField('配图模型温度', h(AdvancedNumberField, { label: '配图模型温度', value: temperature, min: 0, max: 2, step: 'any',
+                onCommit: value => save({ plannerTemperature: value }) })),
+              promptField('权重处理', h('select', { 'aria-label': '权重处理', value: config.weightMode || 'auto', style: S.input,
+                onChange: event => save({ weightMode: event.target.value }) },
+                h('option', { value: 'auto' }, '跟随后端'), h('option', { value: 'keep' }, '保留原权重'), h('option', { value: 'strip' }, '移除权重'))),
+              promptField('人物注入权重', h(AdvancedNumberField, { label: '人物注入权重', value: config.injectWeight ?? 1.1, min: 0, step: 'any',
+                onCommit: value => save({ injectWeight: value }) }))),
+            h('label', { className: 'dti-switch-row' },
+              h('span', null, '保留中文提示词', h('small', null, '适用于支持中文的生图模型')),
+              h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.allowChinesePrompt === true,
+                onChange: event => save({ allowChinesePrompt: event.target.checked }) }))))
+        const comfy = h('details', { className: 'dti-setting-section' },
+          settingSummary('ComfyUI 参数覆盖'),
+          h('div', { className: 'dti-setting-body' },
+            promptField('负面词来源', h('select', { 'aria-label': '负面词来源', value: config.negativeMode || 'plugin', style: S.input,
+              onChange: event => save({ negativeMode: event.target.value }) },
+              h('option', { value: 'plugin' }, '插件负面词'), h('option', { value: 'workflow' }, '工作流负面词'), h('option', { value: 'merge' }, '合并两者'))),
+            h('label', { className: 'dti-switch-row' },
+              h('span', null, '允许生成参数覆盖步数与 CFG', h('small', null, '应用到工作流里已绑定的对应参数')),
+              h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.overrideSteps === true,
+                onChange: event => save({ overrideSteps: event.target.checked }) }))))
+        return h('div', { className: 'dti-advanced-runtime' }, performance, behavior, prompt, comfy)
       }
 
       // ---- 人物库（人物设计）----
@@ -5860,7 +8247,16 @@ function versionsOf(jobId) {
         const search = peopleSearch.trim().toLocaleLowerCase()
         // —— 按卡归类 ——
         const bareCard = value => String(value || '').replace(/^.*[\\/]/, '').replace(/\.json$/i, '')
-        const cardTitle = path => (importCards.find(item => bareCard(item.path) === bareCard(path))?.label) || bareCard(path)
+        const titles = new Map()
+        for (const item of importCards) {
+          const key = bareCard(item.path)
+          if (!titles.has(key)) titles.set(key, item.label)
+        }
+        const cardTitle = path => {
+          const key = bareCard(path)
+          const label = titles.get(key)
+          return label && label !== key ? label : /^[a-f0-9]{12,}$/i.test(key) ? '未命名卡片' : label || key
+        }
         const boundTo = (person, path) => (person.cards || []).some(entry => bareCard(entry) === bareCard(path))
         const cardFilter = peopleCardFilter || (currentCardPath ? currentCardPath : 'all')
         const onFilter = person => cardFilter === 'all' ? true
@@ -5874,11 +8270,18 @@ function versionsOf(jobId) {
         }
         // 「绑定到当前卡」用的目标：筛选选中的卡，其次正在玩的卡
         const bindTarget = cardFilter !== 'all' && cardFilter !== '__unbound' ? cardFilter : currentCardPath
-        const filteredCharacters = characters.filter(onFilter).filter(character => !search || [character.name, character.match, character.group].some(value => String(value || '').toLocaleLowerCase().includes(search)))
-          .slice().sort((a, b) => {
-            const sa = sectionOf(a), sb = sectionOf(b)
+        const sections = new Map()
+        const sectionCounts = new Map()
+        const rank = name => name.startsWith('未绑定') ? 2 : name === '多张卡共用' ? 1 : 0
+        const filteredCharacters = characters.filter(character => {
+          if (!onFilter(character) || search && ![character.name, character.match, character.group].some(value => String(value || '').toLocaleLowerCase().includes(search))) return false
+          const name = sectionOf(character)
+          sections.set(character, name)
+          sectionCounts.set(name, (sectionCounts.get(name) || 0) + 1)
+          return true
+        }).sort((a, b) => {
+            const sa = sections.get(a), sb = sections.get(b)
             if (sa !== sb) {
-              const rank = name => name.startsWith('未绑定') ? 2 : name === '多张卡共用' ? 1 : 0
               return (rank(sa) - rank(sb)) || sa.localeCompare(sb, 'zh-CN')
             }
             const ga = String(a.group || '').trim()
@@ -5923,17 +8326,18 @@ function versionsOf(jobId) {
 
         function batchPanel() {
           if (!peopleBatchOpen) return null
-          return h('div', { style: Object.assign({}, S.card, { margin: '8px 0 12px', background: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 4%, transparent)' }) },
+          return h('section', { className: 'dti-people-subsection dti-roster-batch-panel', 'aria-label': '批量编辑' },
             h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '6px' } }, '选择要批量修改的角色（列表按上方搜索筛选；已选 ' + picked.length + ' 位，包含隐藏角色）'),
             h('div', { style: S.row },
               h('button', { style: buttonStyle, disabled: !filteredCharacters.length, onClick: () => setPeoplePicked(current => Object.assign({}, current, Object.fromEntries(filteredCharacters.map(character => [character.id, true])))) }, '全选当前筛选'),
               h('button', { style: buttonStyle, onClick: () => setPeoplePicked({}) }, '清除选择'),
             ),
             h('div', { style: { maxHeight: '150px', overflowY: 'auto', display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginBottom: '10px' } },
-              filteredCharacters.length ? filteredCharacters.map(character => h('label', { key: character.id, style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' } },
+              filteredCharacters.length ? h(ProgressiveMasonry, { key: JSON.stringify([cardFilter, search]), items: filteredCharacters,
+                render: visible => visible.map(character => h('label', { key: character.id, style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' } },
                 h('input', { type: 'checkbox', 'aria-label': '批量选择角色 ' + (character.name || '未命名'), checked: Boolean(peoplePicked[character.id]), onChange: event => { const checked = event.target.checked; setPeoplePicked(current => Object.assign({}, current, { [character.id]: checked })) } }),
                 character.name || '（未命名角色）',
-              )) : h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '没有匹配的角色')),
+              )) }) : h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '没有匹配的角色')),
             h('div', { style: S.row },
               h('span', { style: S.label }, '批量编辑'),
               h('select', { 'aria-label': '批量编辑字段', value: peopleBatchField, style: S.input, onChange: async event => {
@@ -6123,7 +8527,6 @@ function versionsOf(jobId) {
             if (!next?.definitions) throw new Error('读取人物库失败')
             libraryDirty.current = false
             libraryDraft.reset(null)
-            librarySaved.current = { definitions: next.definitions, outfits: next.outfits }
             libraryRevision.current += 1
             setData(current => Object.assign({}, current, { definitions: next.definitions, outfits: next.outfits }))
             setLibraryConflict(false)
@@ -6185,9 +8588,8 @@ function versionsOf(jobId) {
         }
 
         /** 内联的设计面板：需求 + 参考图 + 确定生成 */
-        function designPanel() {
-          if (!designMode) return null
-          const target = activeCharacter
+        function designPanel(target = activeCharacter, outfitTools = false) {
+          if (!designMode || (designMode === 'outfit') !== outfitTools) return null
           const isNew = designMode === 'new'
           const isPhoto = designMode === 'photo'
           const isImport = designMode === 'import'
@@ -6262,7 +8664,7 @@ function versionsOf(jobId) {
                 const names = new Set(existing.map(outfit => String(outfit.name || '').trim().toLocaleLowerCase()))
                 const generated = (person.outfits || []).filter(outfit => {
                   const name = String(outfit.name || '').trim()
-                  if (!name || names.has(name.toLocaleLowerCase()) || !['upper', 'lower', 'shoes', 'accessory', 'full', 'back'].some(key => String(outfit[key] || '').trim())) return false
+                  if (!name || names.has(name.toLocaleLowerCase()) || !['upper', 'upperBack', 'lower', 'lowerBack', 'shoes', 'accessory', 'full', 'back'].some(key => String(outfit[key] || '').trim())) return false
                   names.add(name.toLocaleLowerCase())
                   return true
                 }).map(outfit => Object.assign({}, outfit, { id: 'o' + Date.now() + Math.random().toString(36).slice(2, 8), enabled: true, default: false }))
@@ -6323,12 +8725,11 @@ function versionsOf(jobId) {
               setDesignPanelBusy(false)
             }
           }
-          return h('section', { 'aria-label': 'Agent 角色工具', style: { ...S.card, margin: '10px 0' } },
-            h('div', { style: S.row }, [
-              ['new', '设计新角色'], ['outfit', '生成新服装'], ['edit', '改这个角色'], ['photo', '从照片识别'], ['import', '世界书导入'],
-            ].map(([mode, label]) => h('button', { key: mode, type: 'button', style: S.tab(designMode === mode),
+          return h('section', { 'aria-label': 'Agent 角色工具', className: 'dti-people-subsection' },
+            !outfitTools ? h('div', { style: S.row }, [['new', '设计新角色'], ['edit', '改这个角色'], ['photo', '从照片识别'], ['import', '世界书导入']]
+              .map(([mode, label]) => h('button', { key: mode, type: 'button', style: S.tab(designMode === mode),
               'aria-pressed': designMode === mode, disabled: designPanelBusy || (['photo', 'edit', 'outfit'].includes(mode) && !target),
-              onClick: () => { setDesignMode(mode); setDesignBrief(''); setDesignNote(''); setImportPreview(null) } }, label))),
+              onClick: () => { setDesignMode(mode); setDesignBrief(''); setDesignNote(''); setImportPreview(null) } }, label))) : null,
             isImport ? h(React.Fragment, null,
               promptField('选择要导入的卡', h('select', { 'aria-label': '选择要导入的卡', value: importCard, style: S.input,
                 onChange: event => setImportCard(event.target.value) },
@@ -6336,7 +8737,7 @@ function versionsOf(jobId) {
               h('button', { type: 'button', style: buttonStyle, disabled: !importCard || designPanelBusy, onClick: importFromCard }, '读取世界书并生成'),
               importPreviewPanel()) : h(React.Fragment, null,
             !isNew && target ? h('p', { style: STRUCTURE_MUTED }, '当前角色：' + (target.name || '未命名角色')) : null,
-            !isPhoto ? h('fieldset', { style: { ...S.card, margin: '10px 0' } },
+            !isPhoto ? h('fieldset', { className: 'dti-people-subsection' },
               h('legend', null, '参考资料'),
               h('div', { style: S.row },
                 h('label', { style: S.row }, h('input', { type: 'checkbox', checked: designUseWorldbook, disabled: designPanelBusy,
@@ -6401,7 +8802,7 @@ function versionsOf(jobId) {
           const label = { add: '新增', update: '补全空白项', same: '已有，无变化' }
           const toggle = (index, pick) => setImportPreview(current => current && Object.assign({}, current, { items: current.items.map((item, k) => k === index ? Object.assign({}, item, { pick }) : item) }))
           const count = preview.items.filter(item => item.pick).length
-          return h('div', { 'aria-label': '导入预览', style: Object.assign({}, S.card, { margin: '8px 0 12px', background: 'rgba(106,168,255,.05)' }) },
+          return h('div', { 'aria-label': '导入预览', className: 'dti-people-subsection' },
             h('div', { style: { fontSize: '13px', fontWeight: 600, marginBottom: '6px' } }, '从「' + preview.cardName + '」导入：先确认要哪些人'),
             h('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '6px' } }, '新增的人会自动绑定到这张卡；「补全」只填人物库里空着的项，不覆盖你改过的内容。'),
             preview.items.length ? preview.items.map((item, index) => h('label', { key: index, style: { display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px', padding: '4px 0', borderTop: index ? '1px solid #2c3240' : 'none' } },
@@ -6417,28 +8818,91 @@ function versionsOf(jobId) {
           )
         }
 
-        function overviewPanel() {
-          const groups = new Map()
-          for (const person of filteredCharacters) {
-            const key = sectionOf(person)
-            if (!groups.has(key)) groups.set(key, [])
-            groups.get(key).push(person)
+        function portraitOf(person) {
+          const id = (lent[person.id]?.identity || person.referenceImage)?.id
+          if (!/^[a-f0-9]{64}$/i.test(id || '')) return null
+          return { key: person.id, url: BASE + '/reference-image?id=' + encodeURIComponent(id), alt: person.name || '未命名角色' }
+        }
+
+        function openRosterImage(person, source) {
+          const images = filteredCharacters.map(portraitOf).filter(Boolean)
+          const index = images.findIndex(image => image.key === person.id)
+          if (index >= 0 && source?.naturalWidth && typeof openImageOverlay === 'function') {
+            openImageOverlay({ open: true, images, index, key: person.id, source, launchBox: source.getBoundingClientRect() })
           }
-          return h('div', { 'aria-label': '人物概览', className: 'dti-roster' },
-            groups.size ? [...groups].map(([name, people]) => h('section', { key: name },
-              h('div', { className: 'dti-roster-group' }, h('strong', null, name), h('span', null, people.length + ' 位')),
-              h('div', { className: 'dti-roster-grid' }, people.map(person => {
-                const name = person.name || '未命名角色'
-                const id = (lent[person.id]?.identity || person.referenceImage)?.id
-                const hasImage = /^[a-f0-9]{64}$/i.test(id || '')
-                return h('button', { key: person.id, type: 'button', className: 'dti-roster-tile',
-                  'aria-label': '查看角色 ' + name, onClick: () => setPeopleActiveId(person.id) },
-                  hasImage ? h('img', { src: BASE + '/reference-image?id=' + encodeURIComponent(id), alt: '', loading: 'lazy',
-                    decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
-                  h('span', { className: 'dti-roster-caption', title: name }, name),
-                  person.enabled === false ? h('small', { className: 'dti-roster-disabled' }, '停用') : null)
-              }))))
-              : h('p', { style: STRUCTURE_MUTED }, characters.length ? '当前筛选没有角色。' : '还没有角色。'))
+        }
+
+        function rosterPortrait(person) {
+          const portrait = portraitOf(person)
+          const name = person.name || '未命名角色'
+          if (!portrait) return null
+          function onReady(element) {
+            const launch = peopleLaunch.current
+            if (!element?.complete || !element.naturalWidth || launch?.key !== person.id) return
+            peopleLaunch.current = null
+            animateMediaFrom(element, launch.box)
+          }
+          return h('button', { type: 'button', className: 'dti-roster-portrait', 'aria-label': '放大角色参考图 ' + name,
+            onClick: event => openRosterImage(person, event.currentTarget.querySelector('img')) },
+            h('img', { src: portrait.url, alt: '角色「' + name + '」参考图', ref: onReady, onLoad: event => onReady(event.currentTarget) }),
+            h('span', { className: 'dti-roster-portrait-action', 'aria-hidden': true },
+              h('svg', { viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5 },
+                h('path', { d: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4', strokeLinecap: 'round', strokeLinejoin: 'round' }))))
+        }
+
+        function overviewPanel() {
+          function tile(person) {
+            const name = person.name || '未命名角色'
+            const portrait = portraitOf(person)
+            const edit = source => {
+              if (designPanelBusy) return
+              peopleLaunch.current = source?.naturalWidth ? { key: person.id, box: source.getBoundingClientRect() } : null
+              setPeopleActiveId(person.id)
+              setDesignMode('')
+            }
+            return h('article', { key: person.id, className: 'dti-roster-tile' },
+            h('button', { type: 'button', className: 'dti-roster-tile-preview',
+              'aria-label': '打开角色编辑 ' + name,
+              onClick: event => edit(event.currentTarget.querySelector('img')), disabled: designPanelBusy },
+              h('span', { className: 'dti-roster-image' },
+                portrait ? h('img', { key: portrait.url, src: portrait.url, alt: '', loading: 'lazy',
+                  decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
+                h('span', { className: 'dti-roster-initials', 'aria-hidden': true }, name)),
+              person.enabled === false ? h('small', { className: 'dti-roster-disabled dti-status-chip', 'data-tone': 'warning' }, '停用') : null,
+              h('span', { className: 'dti-roster-tile-caption', title: name }, name)))
+          }
+
+          return h(ProgressiveMasonry, {
+            key: JSON.stringify([cardFilter, search]), items: filteredCharacters,
+            render: visible => {
+              const groups = new Map()
+              for (const person of visible) {
+                const name = sections.get(person)
+                if (!groups.has(name)) groups.set(name, [])
+                groups.get(name).push(person)
+              }
+              return h('div', { 'aria-label': '人物概览', className: 'dti-roster' },
+                groups.size ? [...groups].map(([name, people]) => h('section', { key: name },
+                  h('div', { className: 'dti-roster-group' }, h('strong', null, name), h('span', { className: 'dti-pill', 'data-muted': true }, sectionCounts.get(name) + ' 位')),
+                  h(MasonryGrid, null, people.map(tile))))
+                  : h('p', { style: STRUCTURE_MUTED }, characters.length ? '当前筛选没有角色。' : '还没有角色。'))
+            },
+          })
+        }
+
+        function peoplePicker() {
+          return h(React.Fragment, null,
+            h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': '人物筛选' },
+              h(LibraryFilter, { label: '卡片' },
+                h('select', { 'aria-label': '按卡筛选人物', value: cardFilter, onChange: event => setPeopleCardFilter(event.target.value) },
+                  h('option', { value: 'all' }, '全部卡片'),
+                  currentCardPath ? h('option', { value: currentCardPath }, '当前卡 · ' + cardTitle(currentCardPath)) : null,
+                  importCards.filter(item => item.path !== currentCardPath).map(item => h('option', { key: item.path, value: item.path }, cardTitle(item.path))),
+                  h('option', { value: '__unbound' }, '只看未绑定的'))),
+              h(LibraryFilter, { label: '搜索角色' },
+                h('input', { type: 'search', value: peopleSearch, placeholder: '名称或别名',
+                  onChange: event => setPeopleSearch(event.target.value) }))),
+            overviewPanel())
         }
 
         /** 整理：列出可能出问题的人物，可直接跳过去改或一键处理 */
@@ -6461,7 +8925,7 @@ function versionsOf(jobId) {
             if (typeof confirm === 'function' && !confirm('删掉「' + (person.name || '未命名') + '」？')) return
             setCharacters(current => current.filter(item => item.id !== person.id))
           }
-          return h('div', { 'aria-label': '整理人物库', style: Object.assign({}, S.card, { margin: '8px 0 12px' }) },
+          return h('div', { 'aria-label': '整理人物库', className: 'dti-people-subsection' },
             h('div', { style: { fontSize: '13px', fontWeight: 600, marginBottom: '6px' } }, issues.length ? '发现 ' + issues.length + ' 处可以整理的地方（看全部卡）' : '人物库很整齐，没有发现问题'),
             issues.map((issue, index) => h('div', { key: issue.person.id + issue.kind, style: Object.assign({}, S.row, { borderTop: index ? '1px solid #2c3240' : 'none', paddingTop: '4px' }) },
               h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', minWidth: '90px' }), onClick: () => jumpTo(issue.person) }, issue.person.name || '（未命名角色）'),
@@ -6473,12 +8937,32 @@ function versionsOf(jobId) {
           )
         }
 
+        function outfitIdentity({ list, activeId, onPick, name, onRename, shared, children }) {
+          return h('div', { className: 'dti-outfit-identity' },
+            promptField(shared ? '选择套装' : '选择服装', h('select', { value: activeId, style: S.input, onChange: event => onPick(event.target.value) },
+              list.map((item, index) => h('option', { key: item.id || index, value: String(item.id || index) },
+                (item.name || (shared ? '（未命名套装）' : '（未命名服装）')) +
+                (!shared && item.default === true ? '（常穿）' : '') + (item.enabled === false ? '（已停用）' : ''))))),
+            promptField(shared ? '套装名' : '服装名', h('input', { type: 'text', value: name, style: S.input,
+              placeholder: shared ? '套装名（办公室职业装 / 居家睡衣…）' : '服装名（常服 / 居家 / 内衣…）',
+              onChange: event => onRename(event.target.value) })),
+            h('div', { className: 'dti-outfit-status' }, children))
+        }
+
         function characterBlock(c, i) {
-          const outfits = c.outfits || []
           const mode = config.promptEffectiveFormat
           return h('section', { key: c.id, 'aria-label': '角色详情', className: 'dti-roster-detail' },
-            h('section', { 'aria-label': '角色与参考图设置', className: 'dti-roster-settings' },
-              h('strong', null, '角色与参考图设置'),
+            h('section', { 'aria-label': '角色管理', className: 'dti-content-card dti-roster-settings' },
+              h('div', { className: 'dti-card-toolbar' }, h('strong', null, '角色管理'),
+                h('div', { className: 'dti-library-actions' },
+                  h('button', { type: 'button', className: 'dti-secondary', onClick: () => copyCharacter(c) }, '复制角色'),
+                  h('button', { type: 'button', className: 'dti-secondary', 'data-danger': true, onClick: () => {
+                    if (!confirm(c.figureId ? '「' + (c.name || '未命名') + '」关联着素材库人物。删掉后它的生图外貌、服装文字和参考图一起删除；人物本身留在素材库，可在那里重新建记录。确定删掉？' : '删掉「' + (c.name || '未命名') + '」？')) return
+                    setCharacters(current => current.filter(character => character.id !== c.id))
+                    setPeopleActiveId('')
+                  } }, '删除角色'))),
+              h('div', { className: 'dti-roster-profile' }, rosterPortrait(c),
+              h('div', { className: 'dti-roster-profile-fields' },
               h('div', { className: 'dti-roster-identity' },
                 h('input', { type: 'text', 'aria-label': '角色名', placeholder: '角色名', title: c.figureId ? '关联着素材库人物：这就是素材库里人物的名字' : undefined, value: c.name || '',
                   style: S.input, onChange: event => patchIdentity(i, { name: event.target.value }) }),
@@ -6486,8 +8970,10 @@ function versionsOf(jobId) {
                   onChange: event => patch(i, { enabled: event.target.checked }) }), '启用'),
                 h('input', { type: 'text', placeholder: '分组', 'aria-label': '分组', value: c.group || '', style: S.input, onChange: e => patchIdentity(i, { group: e.target.value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 40) }) }),
                 h('input', { type: 'text', placeholder: '触发词', 'aria-label': '触发词', title: c.figureId ? '关联着素材库人物：这就是素材库里人物的触发词' : undefined, value: c.match || '', style: S.input, onChange: e => patchIdentity(i, { match: e.target.value }) }),
-              ),
-              h(ReferenceImageEditor, { key: 'character-reference-' + c.id, value: c, compact: true, lent: lent[c.id]?.identity ? { picture: lent[c.id].identity, borrowed: false } : null, label: '角色「' + (c.name || '未命名') + '」', onChange: changes => patch(i, changes) }),
+              ))),
+              h('details', { className: 'dti-setting-section' }, settingSummary('角色高级选项'),
+                h('div', { className: 'dti-setting-body' },
+              h(ReferenceImageEditor, { key: 'character-reference-' + c.id, value: c, compact: true, hidePreview: Boolean(portraitOf(c)), lent: lent[c.id]?.identity ? { picture: lent[c.id].identity, borrowed: false } : null, label: '角色「' + (c.name || '未命名') + '」', onChange: changes => patch(i, changes) }),
               h(CharacterComfyLoras, { value: c.comfyLoras || [], workflows: data.workflows || [], onChange: comfyLoras => patch(i, { comfyLoras }) }),
               h('div', { style: S.row },
                 h('span', { style: S.label }, '绑定卡片'),
@@ -6504,7 +8990,7 @@ function versionsOf(jobId) {
                   },
                 }, (c.cards || []).length ? ('已绑定 ' + (c.cards || []).length + ' 张：' + (c.cards || []).map(p => String(p).replace(/^cards\//, '').replace(/\.json$/, '')).join('、').slice(0, 26) + '（点击修改）') : '点这里选择要绑定的卡片（不选 = 所有卡都能用）'),
               ),
-              cardPickerFor === c.id ? h('div', { style: { marginTop: '8px', padding: '10px 12px', borderRadius: '10px', background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 3%, transparent)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 20%, transparent)' } },
+              cardPickerFor === c.id ? h('div', { className: 'dti-people-subsection' },
                 h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } }, '勾选要绑定的卡片（可多选）'),
                 h('div', { style: { maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' } },
                   cardList.length
@@ -6530,7 +9016,47 @@ function versionsOf(jobId) {
                   h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px' }), onClick: () => setCardPickerFor(-1) }, '收起'),
                 ),
               ) : null,
-              (data.outfits || []).length ? h('div', { style: S.row },
+              h('details', { className: 'dti-setting-section' },
+                settingSummary('状态与形态'),
+                h('div', { className: 'dti-setting-body' },
+                  area('状态与变化', '', c.continuity, v => patch(i, { continuity: v }), 2),
+                  area('形态线索', '', c.formCues || '', v => patch(i, { formCues: v }), 1))),
+              )),
+            ),
+            h('details', { open: true, className: 'dti-content-card dti-setting-section dti-library-card' },
+              settingSummary('角色生图提示词'),
+              h('div', { className: 'dti-setting-body' },
+                h(LibraryPromptEditor, { key: c.id, record: c, kind: '角色', mode, traitMode: config.traitMode, editable: config.libraryPromptEditing === true,
+                  detailsEditable: config.libraryDetailsEditing === true, onChange: changes => patch(i, changes) }))),
+            h('details', { className: 'dti-content-card dti-setting-section dti-library-card' },
+              settingSummary('角色服装', (c.outfits || []).length + ' 套'),
+              personalOutfits(c, i))
+          )
+        }
+
+        function personalOutfits(c, i) {
+          const outfits = c.outfits || []
+          const mode = config.promptEffectiveFormat
+          return h('div', { className: 'dti-setting-body' },
+              h('div', { className: 'dti-library-actions dti-outfit-toolbar' },
+                h('button', { type: 'button', className: 'dti-secondary', onClick: () => {
+                  const outfit = { id: 'o' + Date.now(), name: '新服装', upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true, default: outfits.length === 0 }
+                  patch(i, { outfits: [...outfits, outfit] })
+                  setOutfitPick(current => ({ ...current, [c.id]: outfit.id }))
+                } }, '新增服装'),
+                h('button', { type: 'button', className: 'dti-secondary', 'aria-expanded': designMode === 'outfit', disabled: designPanelBusy,
+                  onClick: () => {
+                    setDesignMode(designMode === 'outfit' ? '' : 'outfit')
+                    setDesignBrief('')
+                    setDesignNote('')
+                    setDesignPreview('')
+                    setDesignMediaType('')
+                    setDesignName('')
+                  } }, '生成新服装'),
+                h('button', { type: 'button', className: 'dti-secondary', onClick: () => setOutfitCopy(current => current.target === c.id ? { target: '', source: '', picked: [] } : { target: c.id, source: '', picked: [], mode: 'whole', parts: {} }) }, outfitCopy.target === c.id ? '收起复制' : '从其他角色复制服装')),
+              designPanel(c, true),
+              outfitCopy.target === c.id ? outfitCopyPanel(c, i) : null,
+              (data.outfits || []).length ? h('div', { className: 'dti-outfit-assign' },
                 h('span', { style: S.label }, '可穿通用'),
                 (data.outfits || []).map(o => h('label', { key: o.id, style: { fontSize: '12px', marginRight: '10px' } },
                   h('input', { type: 'checkbox', checked: (c.outfitRefs || []).includes(o.id), onChange: e => {
@@ -6541,65 +9067,33 @@ function versionsOf(jobId) {
                   ' ' + (o.name || o.id),
                 )),
               ) : null,
-              h('details', { style: { marginTop: 6 } },
-                h('summary', { style: PROMPT_DISCLOSURE }, '状态与形态'),
-                area('状态与变化', '', c.continuity, v => patch(i, { continuity: v }), 2),
-                area('形态线索', '', c.formCues || '', v => patch(i, { formCues: v }), 1)),
-              h('div', { style: S.row },
-                h('button', { type: 'button', style: buttonStyle, onClick: () => copyCharacter(c) }, '复制角色'),
-                h('button', { type: 'button', style: buttonStyle, onClick: () => {
-                  if (!confirm(c.figureId ? '「' + (c.name || '未命名') + '」关联着素材库人物。删掉后它的生图外貌、服装文字和参考图一起删除；人物本身留在素材库，可在那里重新建记录。确定删掉？' : '删掉「' + (c.name || '未命名') + '」？')) return
-                  setCharacters(current => current.filter(character => character.id !== c.id))
-                  setPeopleActiveId('')
-                } }, '删除角色')),
-            ),
-            h('details', { style: { margin: '8px 0' } },
-              h('summary', { style: PROMPT_DISCLOSURE }, '角色生图提示词'),
-              h(LibraryPromptEditor, { key: c.id, record: c, kind: '角色', mode, traitMode: config.traitMode, editable: config.libraryPromptEditing === true,
-                detailsEditable: config.libraryDetailsEditing === true, onChange: changes => patch(i, changes) })),
-            h('details', { style: { margin: '8px 0' } },
-              h('summary', { style: PROMPT_DISCLOSURE }, '角色服装（' + outfits.length + '）'),
-              // 下拉选一套来编辑：服装多时不再每套铺一张卡
               (() => {
                 if (!outfits.length) return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', margin: '8px 0' } }, '还没添加服装，点下面「新增服装」。')
                 const activeId = outfitPick[c.id] && outfits.some((o, j) => String(o.id || j) === outfitPick[c.id]) ? outfitPick[c.id] : String(outfits[0].id || 0)
                 const j = outfits.findIndex((o, k) => String(o.id || k) === activeId)
                 const o = outfits[j] || outfits[0]
-                return h('div', null,
-                  h('div', { style: Object.assign({}, S.row, { marginTop: '6px' }) },
-                    h('select', {
-                      'aria-label': '选择服装',
-                      title: '选一套来编辑；字段只在下面显示',
-                      value: activeId,
-                      style: Object.assign({}, S.input, { maxWidth: '220px' }),
-                      onChange: e => setOutfitPick(cur => Object.assign({}, cur, { [c.id]: e.target.value })),
-                    }, outfits.map((item, k) => h('option', { key: item.id || k, value: String(item.id || k), style: { color: 'CanvasText', backgroundColor: 'Canvas' } },
-                      (item.name || '（未命名服装）') + (item.default === true ? '（常穿）' : '') + (item.enabled === false ? '（已停用）' : '')))),
-                    h('label', { style: S.row }, h('input', { type: 'radio', name: 'default-outfit-' + i, checked: o.default === true, onChange: () => patch(i, { outfits: outfits.map((x, k) => Object.assign({}, x, { default: k === j })) }) }), h('span', { style: { fontSize: '12px' } }, '常穿')),
-                    h('label', { style: S.row }, h('input', { type: 'checkbox', checked: o.enabled !== false, onChange: e => patchOutfit(i, j, { enabled: e.target.checked }) }), h('span', { style: { fontSize: '12px' } }, '启用')),
-                    h('button', { style: buttonStyle, onClick: () => { const next = outfits.slice(); next.splice(j, 1); setOutfitPick(cur => Object.assign({}, cur, { [c.id]: '' })); patch(i, { outfits: next }) } }, '删除这一套'),
-                  ),
-                  h('div', { style: { marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-l2)' } },
-                    h('input', { type: 'text', placeholder: '服装名（常服 / 居家 / 内衣…）', value: o.name || '', style: Object.assign({}, S.input, { width: '220px' }), onChange: e => patchOutfit(i, j, { name: e.target.value }) }),
+                return h('div', { className: 'dti-outfit-editor' },
+                  outfitIdentity({ list: outfits, activeId, onPick: id => setOutfitPick(current => ({ ...current, [c.id]: id })),
+                    name: o.name || '', onRename: name => patchOutfit(i, j, { name }),
+                    children: [
+                      h('label', { key: 'default' }, h('input', { type: 'radio', name: 'default-outfit-' + i, checked: o.default === true, onChange: () => patch(i, { outfits: outfits.map((x, k) => ({ ...x, default: k === j })) }) }), '常穿'),
+                      h('label', { key: 'enabled' }, h('input', { type: 'checkbox', checked: o.enabled !== false, onChange: event => patchOutfit(i, j, { enabled: event.target.checked }) }), '启用'),
+                      h('button', { key: 'remove', type: 'button', className: 'dti-secondary', 'data-danger': true, onClick: () => {
+                        setOutfitPick(current => ({ ...current, [c.id]: '' }))
+                        patch(i, { outfits: outfits.filter((_, index) => index !== j) })
+                      } }, '删除这一套'),
+                    ] }),
                     h(LibraryPromptEditor, { key: o.id, record: o, kind: '服装', mode, editable: config.libraryPromptEditing === true,
                       detailsEditable: config.libraryDetailsEditing === true,
                       onChange: changes => patchOutfit(i, j, changes) }),
-                    h('details', { key: 'outfit-extra-' + o.id },
-                      h('summary', { style: PROMPT_DISCLOSURE }, '服装参考图'),
+                    h('details', { key: 'outfit-extra-' + o.id, className: 'dti-setting-section' },
+                      settingSummary('服装参考图'),
+                      h('div', { className: 'dti-setting-body' },
                       h(ReferenceImageEditor, { key: 'outfit-sheet-' + c.id + '-' + o.id, value: o, field: 'characterOutfitImage', consistency: false, noun: '角色×服装设定图', lent: lent[c.id]?.outfits?.[o.id] || null,
                         heading: '（可选：这个角色穿这套衣服的图；有它时只用它，不再叠加角色图和服装图）', label: '服装「' + (o.name || '未命名') + '」', onChange: changes => patchOutfit(i, j, changes) }),
-                      h(ReferenceImageEditor, { key: 'outfit-reference-' + c.id + '-' + o.id, value: o, label: '服装「' + (o.name || '未命名') + '」', onChange: changes => patchOutfit(i, j, changes) }),
-                    ),
-                  ),
+                      h(ReferenceImageEditor, { key: 'outfit-reference-' + c.id + '-' + o.id, value: o, label: '服装「' + (o.name || '未命名') + '」', onChange: changes => patchOutfit(i, j, changes) }))),
                 )
-              })(),
-              h('div', { style: S.row },
-                h('button', { style: buttonStyle, onClick: () => patch(i, { outfits: outfits.concat([{ id: 'o' + Date.now(), name: '新服装', upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true, default: outfits.length === 0 }]) }) }, '新增服装'),
-                h('button', { style: buttonStyle, onClick: () => setOutfitCopy(current => current.target === c.id ? { target: '', source: '', picked: [] } : { target: c.id, source: '', picked: [], mode: 'whole', parts: {} }) }, outfitCopy.target === c.id ? '收起复制' : '从其他角色复制服装'),
-              ),
-              outfitCopy.target === c.id ? outfitCopyPanel(c, i) : null,
-            ),
-          )
+              })())
         }
         /**
          * 从另一位角色复制服装到当前角色，两种方式：
@@ -6608,7 +9102,7 @@ function versionsOf(jobId) {
          * 复制品都是独立的一份；改完要点「保存人物库」。
          */
         function outfitCopyPanel(c, i) {
-          const PARTS = [['upper', '上衣'], ['lower', '下装'], ['shoes', '鞋袜'], ['accessory', '配饰'], ['full', '整体'], ['back', '背面'], ['negative', '负面']]
+          const PARTS = [['upper', '上衣'], ['upperBack', '上衣背面'], ['lower', '下装'], ['lowerBack', '下装背面'], ['shoes', '鞋袜'], ['accessory', '配饰'], ['full', '整体'], ['back', '背面'], ['negative', '负面']]
           const cp = outfitCopy
           const sources = characters.filter(person => person.id !== c.id && (person.outfits || []).length)
           const source = sources.find(person => person.id === cp.source) || null
@@ -6682,7 +9176,7 @@ function versionsOf(jobId) {
           }
 
           const tab = (value, label) => h('button', { style: Object.assign({}, small, mode === value ? { borderColor: '#6aa8ff', color: '#cfe1ff' } : {}), 'aria-pressed': mode === value, onClick: () => set({ mode: value }) }, label)
-          return h('div', { 'aria-label': '复制服装', style: { marginTop: '8px', padding: '10px 12px', borderRadius: '10px', background: 'rgba(255,255,255,.03)', border: '1px solid rgba(120,140,170,.2)' } },
+          return h('div', { 'aria-label': '复制服装', className: 'dti-people-subsection' },
             h('div', { style: S.row },
               h('span', { style: S.label }, '从谁那里复制'),
               h('select', {
@@ -6779,16 +9273,79 @@ function versionsOf(jobId) {
               h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving', onClick: () => commit(false) }, '保存人物资料'),
               h('span', { role: 'status', style: STRUCTURE_MUTED }, libraryDirty.current ? '有未保存修改' : saveState === 'saved' ? '人物资料已保存' : '')) : null)
         }
+        function wardrobeSection() {
+          const person = characters.find(item => item.id === wardrobeCharacter)
+            || characters.find(item => item.outfits?.length) || characters[0]
+          return h('section', { className: 'dti-wardrobe', 'aria-label': '服装库' },
+            h('header', { className: 'dti-roster-bar dti-library-header' },
+              h('h2', null, '服装库', h('small', null, (data.outfits || []).length + ' 套通用'))),
+            h('section', { className: 'dti-content-card dti-wardrobe-card dti-shared-outfits', 'aria-label': '通用服装库' },
+            h('div', { className: 'dti-card-toolbar' }, h('h3', null, '通用服装库'),
+              h('button', { type: 'button', className: 'dti-secondary', onClick: () => {
+                const current = dataRef.current
+                const outfit = { id: 'of' + Date.now(), name: '新套装', upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true }
+                setLibraryData({ ...current, outfits: [...(current.outfits || []), outfit] })
+                setLibraryActive(outfit.id)
+              } }, '新增套装')),
+            (() => {
+              const list = data.outfits || []
+              if (!list.length) return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', margin: '8px 0' } }, '还没有套装，点下面「新增套装」。')
+              const idx = list.findIndex(item => item.id === libraryActive)
+              const o = list[idx]
+              const browser = h('ul', { className: 'dti-wardrobe-collection' }, list.map(item =>
+                h('li', { key: item.id }, h('button', { type: 'button', className: 'dti-wardrobe-item',
+                  'aria-expanded': item.id === libraryActive, onClick: () => setLibraryActive(item.id === libraryActive ? '' : item.id) },
+                  galleryIcon('shirt', 'M8 4 4 6l-2 5 4 2 1-2v9h10v-9l1 2 4-2-2-5-4-2a4 4 0 0 1-8 0Z'),
+                  h('span', null, item.name || '未命名套装'),
+                  item.enabled === false ? h('small', null, '已停用') : null, settingChevron()))))
+              if (!o) return browser
+              const patchLib = (changes) => {
+                const current = dataRef.current
+                const next = (current.outfits || []).map(item => item.id === o.id ? Object.assign({}, item, changes) : item)
+                setLibraryData(Object.assign({}, current, { outfits: next }))
+              }
+              return h(React.Fragment, null, browser, h('div', { className: 'dti-outfit-editor dti-shared-editor' },
+                h('div', { className: 'dti-card-toolbar dti-outfit-edit-head' },
+                  promptField('套装名', h('input', { style: S.input, value: o.name || '', onChange: event => patchLib({ name: event.target.value }) })),
+                  h('label', null, h('input', { type: 'checkbox', checked: o.enabled !== false, onChange: event => patchLib({ enabled: event.target.checked }) }), '启用'),
+                  h('button', { type: 'button', className: 'dti-secondary', 'data-danger': true, onClick: () => {
+                    setLibraryActive('')
+                    setLibraryData(current => ({ ...current, outfits: current.outfits.filter(item => item.id !== o.id) }))
+                  } }, '删除这一套')),
+                  h(LibraryPromptEditor, { key: o.id, record: o, kind: '通用服装', mode: config.promptEffectiveFormat, editable: config.libraryPromptEditing === true,
+                    detailsEditable: config.libraryDetailsEditing === true,
+                    onChange: patchLib }),
+                  h('details', { key: 'shared-extra-' + o.id, className: 'dti-setting-section' },
+                    settingSummary('通用服装参考图'),
+                    h('div', { className: 'dti-setting-body' },
+                      h(ReferenceImageEditor, { value: o, label: '通用服装「' + (o.name || '未命名') + '」', onChange: patchLib })))))
+            })()),
+            h('details', { className: 'dti-content-card dti-setting-section dti-library-card' },
+              settingSummary('角色服装', person ? (person.outfits || []).length + ' 套' : '0 套'),
+              h('div', { className: 'dti-setting-body' },
+                characters.length ? promptField('所属角色', h('select', { value: person.id, style: S.input, disabled: designPanelBusy, onChange: event => {
+                  setWardrobeCharacter(event.target.value)
+                  setDesignMode('')
+                } },
+                  characters.map(item => h('option', { key: item.id, value: item.id }, item.name || '未命名角色')))) : null,
+                person ? personalOutfits(person, characters.indexOf(person)) : h('p', { style: STRUCTURE_MUTED }, '人物库还没有角色。'))),
+          )
+        }
+
         return h('div', { className: 'dti-people' },
           h('div', { className: 'dti-roster-panel' },
-            h('div', { className: 'dti-roster-bar' },
-              h('div', null, h('strong', null, activeCharacter ? activeCharacter.name || '未命名角色' : '角色库'),
-                !activeCharacter ? h('small', null, ' · ' + characters.length + ' 位') : null),
-              h('div', { style: S.row },
-                activeCharacter ? h('button', { type: 'button', style: buttonStyle, disabled: designPanelBusy,
-                  onClick: () => { setPeopleActiveId(''); setDesignMode('') } }, '返回概览')
-                  : h('button', { type: 'button', style: buttonStyle, onClick: addCharacter }, '新增角色'),
-                h('button', { type: 'button', style: buttonStyle, 'aria-expanded': Boolean(designMode), disabled: designPanelBusy,
+            h('header', { className: 'dti-roster-bar dti-library-header' },
+              h('h2', null, activeCharacter ? activeCharacter.name || '未命名角色' : '人物与服装',
+                !activeCharacter ? h('small', null, characters.length + ' 位') : null),
+              h('div', { className: 'dti-library-actions' },
+                activeCharacter ? h('button', { type: 'button', className: 'dti-secondary', disabled: designPanelBusy,
+                onClick: () => { peopleLaunch.current = null; setPeopleActiveId(''); setDesignMode('') } }, '返回概览')
+                  : h('button', { type: 'button', className: 'dti-secondary', onClick: addCharacter }, '新增角色'),
+                !activeCharacter ? h('button', { type: 'button', className: 'dti-secondary dti-roster-batch', 'aria-expanded': peopleBatchOpen,
+                  onClick: () => setPeopleBatchOpen(open => !open) }, peopleBatchOpen ? '收起批量编辑' : '批量编辑') : null,
+                !activeCharacter ? h('button', { type: 'button', className: 'dti-secondary dti-library-utility', 'aria-expanded': peopleTidyOpen,
+                  onClick: () => setPeopleTidyOpen(open => !open) }, '整理人物') : null,
+                h('button', { type: 'button', className: 'dti-secondary dti-library-utility', 'aria-expanded': Boolean(designMode), disabled: designPanelBusy,
                   onClick: () => {
                     setDesignMode(designMode ? '' : activeCharacter ? 'edit' : 'new')
                     setDesignBrief('')
@@ -6799,79 +9356,16 @@ function versionsOf(jobId) {
                   } }, 'Agent 角色工具'),
                 libraryConflict ? h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving',
                   onClick: reloadLibrary }, '重新载入最新人物库') : null,
-                h('button', { type: 'button', style: S.tab(true), disabled: saveState === 'saving',
+                h('button', { type: 'button', className: 'dti-primary', disabled: saveState === 'saving',
                   onClick: () => commit(false) }, saveState === 'saving' ? '正在保存…' : '保存人物库'))),
-            libraryDraft.value ? h('div', { style: S.row },
-              h('span', { style: STRUCTURE_MUTED }, '本地草稿已保留'),
-              h('button', { type: 'button', style: buttonStyle, disabled: !libraryDraft.canUndo, onClick: undoLibraryEdit }, '撤销人物修改'),
-              h('button', { type: 'button', style: buttonStyle, onClick: reloadLibrary }, '放弃人物草稿')) : null,
             designPanel(),
             activeCharacter ? characterBlock(activeCharacter, activeIndex) : h(React.Fragment, null,
-              h('div', { className: 'dti-roster-filters' },
-                h('input', { type: 'search', 'aria-label': '搜索角色', value: peopleSearch, placeholder: '搜索角色或别名',
-                  style: S.input, onChange: event => setPeopleSearch(event.target.value) }),
-                h('select', { 'aria-label': '按卡筛选人物', value: cardFilter, style: S.input, onChange: event => setPeopleCardFilter(event.target.value) },
-                  h('option', { value: 'all' }, '全部卡片'),
-                  currentCardPath ? h('option', { value: currentCardPath }, '当前卡：' + cardTitle(currentCardPath)) : null,
-                  importCards.filter(item => item.path !== currentCardPath).map(item => h('option', { key: item.path, value: item.path }, item.label)),
-                  h('option', { value: '__unbound' }, '只看未绑定的'))),
-              overviewPanel(),
-              h('details', null,
-                h('summary', { style: PROMPT_DISCLOSURE }, '库管理'),
-                h('div', { style: S.row },
-                  h('button', { style: buttonStyle, onClick: () => setPeopleTidyOpen(open => !open) }, peopleTidyOpen ? '收起整理' : '整理'),
-                  h('button', { style: buttonStyle, onClick: () => setPeopleBatchOpen(open => !open) }, peopleBatchOpen ? '收起批量编辑' : '批量编辑'),
-                  h('button', { style: buttonStyle, disabled: referenceGcBusy, title: '删除没有任何引用的参考图文件；人物库、画风示例图和旧作业还用着的会保留', onClick: cleanReferenceImages }, referenceGcBusy ? '清理中…' : '清理参考图')),
-                referenceGcNote ? h('div', { role: 'status', style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', margin: '6px 0' } }, referenceGcNote) : null,
-                peopleTidyOpen ? tidyPanel() : null, batchPanel())),
-            h('div', { role: 'status', style: STRUCTURE_MUTED }, saveState.startsWith('failed') ? '保存失败，请重试'
+              batchPanel(),
+              h('section', { className: 'dti-roster-browser', 'aria-label': '浏览人物' }, peoplePicker()),
+              peopleTidyOpen ? h('div', { className: 'dti-content-card dti-wardrobe-card' }, tidyPanel()) : null,
+              wardrobeSection()),
+            h('div', { role: 'status', className: 'dti-library-save-state', style: STRUCTURE_MUTED }, saveState.startsWith('failed') ? '保存失败，请重试'
               : libraryDirty.current ? '有未保存修改' : saveState === 'saved' ? '人物库已保存' : '')),
-          h('details', { style: S.card },
-            h('summary', { style: PROMPT_DISCLOSURE }, '通用服装库'),
-            // 下拉选一套来编辑：套装多时不再每套铺一张卡
-            (() => {
-              const list = data.outfits || []
-              if (!list.length) return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', margin: '8px 0' } }, '还没有套装，点下面「新增套装」。')
-              const activeId = libraryActive && list.some((o, j) => String(o.id || j) === libraryActive) ? libraryActive : String(list[0].id || 0)
-              const idx = list.findIndex((o, j) => String(o.id || j) === activeId)
-              const o = list[idx] || list[0]
-              const patchLib = (changes) => {
-                const current = dataRef.current
-                const next = (current.outfits || []).map(item => item.id === o.id ? Object.assign({}, item, changes) : item)
-                setLibraryData(Object.assign({}, current, { outfits: next }))
-              }
-              return h('div', null,
-                h('div', { style: Object.assign({}, S.row, { marginTop: '8px' }) },
-                  h('select', {
-                    'aria-label': '选择套装',
-                    title: '选一套来编辑；字段只在下面这一块显示',
-                    value: activeId,
-                    style: Object.assign({}, S.input, { maxWidth: '240px' }),
-                    onChange: e => setLibraryActive(e.target.value),
-                  }, list.map((item, k) => h('option', { key: item.id || k, value: String(item.id || k), style: { color: 'CanvasText', backgroundColor: 'Canvas' } },
-                    (item.name || '（未命名套装）') + (item.enabled === false ? '（已停用）' : '')))),
-                  h('label', { style: S.row }, h('input', { type: 'checkbox', checked: o.enabled !== false, onChange: e => patchLib({ enabled: e.target.checked }) }), h('span', { style: { fontSize: '12px' } }, '启用')),
-                  h('button', { style: buttonStyle, onClick: () => { const next = list.slice(); next.splice(idx, 1); setLibraryActive(''); setLibraryData(Object.assign({}, dataRef.current, { outfits: next })) } }, '删除这一套'),
-                ),
-                h('div', { style: { marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-l2)' } },
-                  h('input', { type: 'text', placeholder: '套装名（办公室职业装 / 居家睡衣…）', value: o.name || '', style: Object.assign({}, S.input, { width: '240px' }), onChange: e => patchLib({ name: e.target.value }) }),
-                  h(LibraryPromptEditor, { key: o.id, record: o, kind: '通用服装', mode: config.promptEffectiveFormat, editable: config.libraryPromptEditing === true,
-                    detailsEditable: config.libraryDetailsEditing === true,
-                    onChange: patchLib }),
-                  h('details', { key: 'shared-extra-' + o.id },
-                    h('summary', { style: PROMPT_DISCLOSURE }, '通用服装参考图'),
-                    h(ReferenceImageEditor, { key: 'shared-reference-' + o.id, value: o, label: '通用服装「' + (o.name || '未命名') + '」', onChange: patchLib }),
-                  ),
-                ),
-              )
-            })(),
-            h('div', { style: S.row },
-              h('button', { style: buttonStyle, onClick: () => setLibraryData(Object.assign({}, dataRef.current, { outfits: (data.outfits || []).concat([{ id: 'of' + Date.now(), name: '新套装', upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true }]) })) }, '新增套装'),
-              h('button', { style: buttonStyle, onClick: () => commit() }, '保存服装库'),
-              h('button', { style: buttonStyle, title: '把角色库、两本世界书、渠道配置、历史记录打包成一个 JSON', onClick: exportAllData }, '导出全部数据'),
-              h('button', { style: buttonStyle, title: '从备份 JSON 恢复；会先自动备份当前数据', onClick: importAllData }, '导入全部数据'),
-            ),
-          ),
         )
       }
       /** 把全部数据导出成一个 JSON 文件（六份数据，含渠道配置） */
@@ -6980,16 +9474,21 @@ function versionsOf(jobId) {
           loraWrites.current.catch(() => {})
         }
 
-        function swapLoras(first, second) {
+        function moveLora(from, to) {
           const file = detail.file
+          const keys = detail.bindings.loras.map(imageLoraKey)
+          const swaps = []
+          const step = Math.sign(to - from)
+          for (let index = from; index !== to; index += step) swaps.push([keys[index], keys[index + step]])
           const write = async () => {
             try {
-              const result = await post('/workflow-bindings', { file, patch: { loraSwap: [imageLoraKey(first), imageLoraKey(second)] } })
+              const result = await post('/workflow-bindings', { file, patch: { loraSwaps: swaps } })
               setWfDetail(current => current?.file !== file ? current : { ...result.workflow, file, loraOrderPairs: result.loraOrderPairs })
               setWfNote('已调整 LoRA 顺序')
-            } catch (error) { setWfNote('排序失败：' + (error?.message ?? error)) }
+            } catch (error) { setWfNote('排序失败：' + (error?.message ?? error)); return false }
           }
           loraWrites.current = loraWrites.current.then(write, write)
+          return loraWrites.current
         }
 
         /** 保存简单编辑的参数值。 */
@@ -7000,14 +9499,15 @@ function versionsOf(jobId) {
           if (v.positive !== undefined) payload.positive = String(v.positive)
           if (v.negative !== undefined) payload.negative = String(v.negative)
           const w = Number(v.width), hgt = Number(v.height), st = Number(v.steps), cf = Number(v.cfg)
-          if (Number.isFinite(w)) payload.width = w
-          if (Number.isFinite(hgt)) payload.height = hgt
+          if (v.widthEdited && Number.isFinite(w) && w > 0) payload.width = w
+          if (v.heightEdited && Number.isFinite(hgt) && hgt > 0) payload.height = hgt
           if (Number.isFinite(st)) payload.steps = st
           if (Number.isFinite(cf)) payload.cfg = cf
           if (v.model !== undefined) payload.model = String(v.model)
           try {
             const r = await post('/workflow-values', { file: v.__file, values: payload })
             if (!r?.ok) { setWfNote('保存失败：' + (r?.error || '')); return }
+            setWfValues(current => current === v ? { ...current, widthEdited: false, heightEdited: false } : current)
             setWfNote('✓ 已保存（' + (r.changed || []).join('、') + '）')
             if (typeof showToast === 'function') showToast('工作流参数已保存')
             const st2 = await jsonFetch(BASE + '/state', { cache: 'no-store' }).catch(() => null)
@@ -7042,24 +9542,16 @@ function versionsOf(jobId) {
           } catch (e) { setWfTestNote('✗ 出错：' + (e?.message ?? e)) }
         }
 
-        async function saveWorkflowInputs(patch) {
-          const file = detail.file
+        async function readComfyWorkflows() {
+          setWfReading(true)
           try {
-            const result = await post('/workflow-bindings', { file, ...(patch ? { patch } : { refreshNodes: true }) })
-            setWfDetail(current => current?.file !== file ? current : {
-              ...result.workflow, file, fields: result.fields || [], loraOrderPairs: result.loraOrderPairs || [],
-            })
-            setWfNote(patch ? '节点输入已保存' : '已读取 ' + (result.discovery?.recognized || 0) + ' 种节点定义')
-            return result
-          } catch (error) {
-            setWfNote(String(error?.message ?? error))
-            throw error
-          }
-        }
-
-        async function loadLoraNames() {
-          const r = await jsonFetch(BASE + '/loras-available', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null)
-          if (r?.ok) { setLoraList(r.loras ?? []); setWfNote(r.loras?.length ? ('读到 ' + r.loras.length + ' 个已安装的 LoRA') : '没读到 LoRA 列表（ComfyUI 开了吗）') }
+            const [scan, loras] = await Promise.allSettled([post('/reload', {}), post('/loras-available', {})])
+            if (scan.status === 'fulfilled' && scan.value?.state) receiveState(scan.value.state)
+            if (loras.status === 'fulfilled' && loras.value?.ok) setLoraList(loras.value.loras || [])
+            const loaded = scan.status === 'fulfilled' && Boolean(scan.value?.state)
+            const connected = loras.status === 'fulfilled' && loras.value?.ok
+            setWfNote(loaded ? (connected ? '已读取工作流及 LoRA' : '已读取本地工作流，ComfyUI 未连接') : '读取工作流失败')
+          } finally { setWfReading(false) }
         }
 
         async function previewImport(text, filename) {
@@ -7097,33 +9589,21 @@ function versionsOf(jobId) {
 
         const ta = Object.assign({}, S.input, { width: '100%', minHeight: '110px', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '11px', lineHeight: '1.5', resize: 'vertical', boxSizing: 'border-box' })
 
-        return h('div', { style: S.card },
-          (config.comfyMode === 'simple' || data.configurationWarning) ? h('div', { role: 'status', style: { padding: '10px 12px', marginBottom: '12px', borderRadius: '9px', border: '1px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary) 45%, transparent)', color: 'var(--dsw-alias-state-warning-primary)' } },
-            h('div', { style: { fontWeight: 600, marginBottom: '4px' } }, data.configurationWarning || '旧版简易模式已停止；原设置数据仍保留。'),
-            h('div', { style: { fontSize: '12px', marginBottom: '8px' } }, '导入完整 ComfyUI API 工作流或先选择一张可用工作流，再启用工作流模式。旧的简易模式参数不会删除。'),
+        const currentWorkflow = legacySelection
+          ? list.find(wf => wf.current) || list.find(wf => !wf.error && wf.enabled !== false)
+          : null
+
+        return h('section', { 'aria-label': 'ComfyUI 工作流' },
+          h('div', { className: 'dti-workflow-toolbar' },
+            h('button', { type: 'button', 'aria-expanded': wfImportOpen, onClick: () => setWfImportOpen(value => !value) }, '导入工作流'),
+            h('button', { type: 'button', disabled: wfReading, onClick: readComfyWorkflows }, wfReading ? '读取中…' : '读取 ComfyUI')),
+          wfNote ? h('div', { role: 'status', className: 'dti-status-chip', 'data-tone': /失败|未连接/.test(wfNote) ? 'warning' : 'success' }, wfNote) : null,
+          (config.comfyMode === 'simple' || data.configurationWarning) ? h('div', { className: 'dti-workflow-toolbar' },
+            h('span', { role: 'status', className: 'dti-status-chip', 'data-tone': 'warning' }, data.configurationWarning || '请选择完整工作流'),
             h('button', { type: 'button', disabled: !list.some(wf => !wf.error && wf.enabled !== false), onClick: async () => {
-              const chosen = list.find(wf => wf.id === config.defaultWorkflow && !wf.error && wf.enabled !== false) || list.find(wf => !wf.error && wf.enabled !== false)
-              if (!chosen) return
-              await save({ comfyMode: 'workflow', defaultWorkflow: chosen.id })
-            } }, '启用选定的完整工作流')) : null,
-          h('div', { style: { fontSize: '13px', marginBottom: '4px' } }, '工作流（' + list.length + ' 张）'),
-          h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px' } },
-            '从 ComfyUI 导出「API 格式」的 JSON 就能导进来，插件会自动认出正负面提示词、尺寸、步数、底模和 LoRA。',
-            h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-brand-primary)', marginBottom: '10px' } },
-              legacySelection ? '导入后点它右边的「设为默认」，之后生成就用这张了。当前：' + (function () {
-                const cur = (data.workflows || []).find(w => w.current)
-                return cur ? '《' + (cur.label || cur.id) + '》' : '（没选，用第一张可用的）'
-              })() : '工作流是模板使用的生图接口，请在模板里绑定。')),
-          h('div', { style: S.row },
-            h('button', { style: buttonStyle, onClick: () => setWfImportOpen(v => !v) }, wfImportOpen ? '✖ 收起导入' : '📥 导入工作流'),
-            h('button', { style: buttonStyle, onClick: async () => { const r = await post('/reload', {}); if (r?.state) receiveState(r.state); setWfNote('已重新扫描') } }, '🔄 重新扫描'),
-            h('button', { type: 'button', style: buttonStyle, onClick: () => setImageEditSource({}) }, '图片编辑'),
-            h('button', { style: buttonStyle, onClick: loadLoraNames }, '🧩 读 ComfyUI 的 LoRA 列表'),
-            legacySelection ? h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } },
-              h('input', { type: 'checkbox', checked: Boolean(config.lockWorkflow), onChange: e => save({ lockWorkflow: e.target.checked }) }),
-              '锁定（不管别处选什么都用这张）') : null,
-            wfNote ? h('span', { style: { fontSize: '12px', color: /失败|不是/.test(wfNote) ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-tertiary)' } }, wfNote) : null,
-          ),
+              const chosen = list.find(wf => wf.current && !wf.error && wf.enabled !== false) || list.find(wf => !wf.error && wf.enabled !== false)
+              if (chosen) await save({ comfyMode: 'workflow', defaultWorkflow: chosen.id })
+            } }, '启用工作流')) : null,
 
           wfImportOpen ? h('div', { style: { marginTop: '10px', padding: '12px', borderRadius: '10px', background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 3%, transparent)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)' } },
             h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } },
@@ -7154,172 +9634,143 @@ function versionsOf(jobId) {
                 (!wfImportPreview.bindings?.positive?.length && !wfImportPreview.hasImageInput), onClick: doImport }, '确认导入')) : null,
           ) : null,
 
-          h('div', { style: { marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' } },
+          h('div', { className: 'dti-workflow-list' },
             list.length ? list.map(wf => {
               const isOpen = String(wf.file ?? '') === String(wfOpen)
-              const sum = wf.summary || {}
-              return h('div', { key: wf.id, style: { borderRadius: '10px', border: isOpen ? '1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 70%, transparent)' : '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)', background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 3%, transparent)', padding: '10px 12px' } },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
-                  h('span', { style: { fontSize: '13px', fontWeight: 600, flex: 1, minWidth: '140px' } },
-                    wf.label || wf.id || '(无名)',
-                    legacySelection && wf.current ? h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-state-success-primary)', marginLeft: '8px' } }, '← 正在使用') : null,
-                    wf.error ? h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)', marginLeft: '8px' } }, '（不可用）') : null),
-                  legacySelection ? (wf.current
-                    ? h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-state-success-primary)', padding: '3px 8px', borderRadius: '7px', background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)' } }, '✓ 正在用这张')
-                    : h('button', {
-                        style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 12px', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, transparent)', color: 'var(--dsw-alias-state-success-primary)' }),
-                        title: '之后的生成都用这张工作流',
-                        onClick: async () => {
-                          if (wf.error) { if (typeof showToast === 'function') showToast('这张工作流不可用：' + wf.error, 'fail'); return }
-                          await save({ defaultWorkflow: wf.id, lockWorkflow: true })
-                          if (typeof showToast === 'function') showToast('已切换：之后的生成用《' + (wf.label || wf.id) + '》')
-                        },
-                      }, '设为默认')) : null,
-                  h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 12px' }), onClick: () => openWorkflow(wf.file) }, isOpen ? '△ 收起' : '✏️ 编辑 / LoRA'),
-                  h('button', { type: 'button', 'aria-label': '可视化编辑 ' + (wf.label || wf.id), style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 12px', borderColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 70%, transparent)', color: 'var(--dsw-alias-brand-primary)' }), onClick: () => setWfGraphFile(wf.file) }, '可视化编辑'),
-                  h('button', {
-                    style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 12px' }),
-                    title: '重命名这张',
-                    onClick: async () => {
-                      const name = prompt('这张工作流叫什么？', wf.label || wf.id)
-                      if (name === null) return
-                      try {
-                        const r = await post('/workflow', { id: wf.id, label: String(name).slice(0, 80) })
-                        if (r?.state) receiveState(r.state)
-                        if (typeof showToast === 'function') showToast('已改名')
-                      } catch (e) { if (typeof showToast === 'function') showToast('改名失败：' + (e?.message ?? e), 'fail') }
-                    },
-                  }, '改名'),
-                  h('button', {
-                    style: Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 12px', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, transparent)', color: 'var(--dsw-alias-state-error-primary)' }),
-                    title: '删除工作流及磁盘文件',
-                    onClick: async () => {
-                      if (!confirm('删除《' + (wf.label || wf.id) + '》？这会同时删除工作流列表项和 workflows/ 中的 JSON 文件。')) return
-                      try {
-                        const r = await post('/workflow', { id: wf.id, remove: true })
-                        if (r?.state) receiveState(r.state)
-                        if (typeof showToast === 'function') showToast('已删除')
-                      } catch (e) { if (typeof showToast === 'function') showToast('删除失败：' + (e?.message ?? e), 'fail') }
-                    },
-                  }, '移除'),
-                ),
-                h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '4px' } },
-                  (sum.model ? '底模 ' + sum.model + '　' : '') +
-                  (sum.base ? '尺寸 ' + sum.base + '　' : '') +
-                  (sum.nodeCount ? sum.nodeCount + ' 节点　' : '') +
-                  ((sum.loras || []).length ? (sum.loras || []).length + ' 个 LoRA' : '')),
-                (sum.positivePeek || sum.negativePeek) ? h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '3px', fontFamily: 'ui-monospace, Consolas, monospace', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
-                  (sum.positivePeek ? '＋ ' + sum.positivePeek : '') + (sum.negativePeek ? '　－ ' + sum.negativePeek : '')) : null,
-                h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '3px' } },
-                  '提示词和生成机制在模板中编辑，节点图用于调整工作流。'),
-                wf.error ? h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', marginTop: '4px' } }, wf.error) : null,
+              const isCurrent = currentWorkflow?.id === wf.id
+              const name = wf.label || wf.id || '未命名工作流'
+              return h('div', { key: wf.id },
+                h('button', { type: 'button', className: 'dti-workflow-row' + (isCurrent ? ' dti-selected-row' : ''),
+                  'aria-expanded': isOpen, onClick: () => openWorkflow(wf.file) },
+                  h('span', { className: 'dti-workflow-name' }, name),
+                  wf.error ? h('span', { className: 'dti-status-chip', 'data-tone': 'error' }, '不可用') : null,
+                  isCurrent ? h('span', { className: 'dti-status-chip', 'data-tone': 'success' }, '当前工作流') : null,
+                  settingChevron()),
+                isOpen ? h('div', { className: 'dti-setting-body' },
+                  h('div', { className: 'dti-workflow-row-actions' },
+                    h('button', { type: 'button', className: 'dti-primary', onClick: () => setWfGraphFile(wf.file) }, '打开节点图'),
+                    detail ? h('button', { type: 'button', onClick: () => testWorkflow(wf) }, '试跑一张') : null,
+                    wfTestNote ? h('span', { role: 'status', className: 'dti-status-chip',
+                      'data-tone': /✗/.test(wfTestNote) ? 'error' : /✓/.test(wfTestNote) ? 'success' : 'neutral' }, wfTestNote) : null),
+                  h('div', { className: 'dti-workflow-row-actions dti-workflow-manage', 'aria-label': '管理工作流' },
+                      legacySelection && !wf.current ? h('button', { type: 'button', disabled: Boolean(wf.error) || wf.enabled === false,
+                        onClick: () => save({ defaultWorkflow: wf.id, lockWorkflow: true }) }, '设为默认') : null,
+                      h('button', { type: 'button', onClick: async () => {
+                        const label = prompt('工作流名称', name)
+                        if (label === null) return
+                        try {
+                          const r = await post('/workflow', { id: wf.id, label: String(label).slice(0, 80) })
+                          if (r?.state) receiveState(r.state)
+                        } catch (error) { setWfNote('改名失败：' + (error?.message ?? error)) }
+                      } }, '改名'),
+                      h('button', { type: 'button', onClick: async () => {
+                        if (!confirm('删除「' + name + '」及其工作流文件？')) return
+                        try {
+                          const r = await post('/workflow', { id: wf.id, remove: true })
+                          if (r?.state) receiveState(r.state)
+                          setWfOpen('')
+                        } catch (error) { setWfNote('删除失败：' + (error?.message ?? error)) }
+                      } }, '移除'),
+                      legacySelection && isCurrent ? h('label', { style: S.row },
+                        h('input', { type: 'checkbox', checked: Boolean(config.lockWorkflow), onChange: event => save({ lockWorkflow: event.target.checked }) }),
+                        '锁定工作流') : null),
+                  wf.error ? h('p', { role: 'status', className: 'dti-status-chip', 'data-tone': 'error' }, wf.error) : null,
+                  !detail ? h('p', { style: STRUCTURE_MUTED }, '读取中…') : h(React.Fragment, null,
+                    h('div', { className: 'dti-workflow-meta' },
+                      h('span', null, '输出节点 ' + (detail.outputNode || '未指定')),
+                      h('span', null, '正面 ' + (detail.bindings?.positive?.length ?? 0)),
+                      h('span', null, '负面 ' + (detail.bindings?.negative?.length ?? 0)),
+                      h('span', null, '尺寸 ' + (detail.bindings?.size?.length ?? 0)),
+                      h('span', null, '步数 ' + (detail.bindings?.steps?.length ?? 0))),
+                    workflowParameters(detail)),
 
-                isOpen ? h('div', { style: { marginTop: '10px', borderTop: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 25%, transparent)', paddingTop: '10px' } },
-                  !detail
-                    ? h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '读取中…')
-                    : h('div', null,
-                        h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } },
-                          '输出节点 ' + (detail.outputNode || '?') +
-                          '　正面 ' + (detail.bindings?.positive?.length ?? 0) +
-                          '　负面 ' + (detail.bindings?.negative?.length ?? 0) +
-                          '　尺寸 ' + (detail.bindings?.size?.length ?? 0) +
-                          '　步数 ' + (detail.bindings?.steps?.length ?? 0)),
-
-                        // 试跑 + 编辑绑定
-                        h('div', { style: Object.assign({}, S.row, { marginBottom: '10px' }) },
-                          h('button', {
-                            style: Object.assign({}, buttonStyle, { borderColor: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, transparent)', color: 'var(--dsw-alias-state-success-primary)', fontWeight: 600 }),
-                            onClick: () => testWorkflow(wf),
-                            title: '用这张工作流真的画一张，验证它能不能跑通',
-                          }, '⚡ 试跑一张'),
-
-                          wfTestNote ? h('span', { style: { fontSize: '12px', color: /✗/.test(wfTestNote) ? 'var(--dsw-alias-state-error-primary)' : (/✓/.test(wfTestNote) ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-label-tertiary)') } }, wfTestNote) : null,
-                        ),
-
-                        h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '快捷参数'),
-                        // 简单编辑：直接改参数值（不用理解节点）
-                        wfValues && !wfValues.__error ? h('div', { style: { marginBottom: '12px', padding: '10px 12px', borderRadius: '10px', background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 3%, transparent)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)' } },
-                          h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } },
-                            '这张工作流的参数。改完点「💾 保存参数」立刻生效，之后生成就用这些值。'),
-                          h('div', { style: Object.assign({}, S.row, { alignItems: 'flex-start' }) },
-                            h('span', { style: Object.assign({}, S.label, { minWidth: '74px', paddingTop: '6px' }) }, '正面提示词'),
-                            h('textarea', {
-                              value: wfValues.positive ?? '', style: Object.assign({}, S.input, { flex: 1, minWidth: '200px', minHeight: '54px', fontSize: '12px', fontFamily: 'ui-monospace, Consolas, monospace', resize: 'vertical', boxSizing: 'border-box' }),
-                              onChange: e => setWfValues(Object.assign({}, wfValues, { positive: e.target.value })),
-                            }),
-                          ),
-                          h('div', { style: Object.assign({}, S.row, { alignItems: 'flex-start' }) },
-                            h('span', { style: Object.assign({}, S.label, { minWidth: '74px', paddingTop: '6px' }) }, '负面提示词'),
-                            h('textarea', {
-                              value: wfValues.negative ?? '', style: Object.assign({}, S.input, { flex: 1, minWidth: '200px', minHeight: '54px', fontSize: '12px', fontFamily: 'ui-monospace, Consolas, monospace', resize: 'vertical', boxSizing: 'border-box' }),
-                              onChange: e => setWfValues(Object.assign({}, wfValues, { negative: e.target.value })),
-                            }),
-                          ),
-                          h('div', { style: S.row },
-                            h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '尺寸'),
-                            h('input', { type: 'number', value: wfValues.width ?? '', placeholder: '宽', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { width: e.target.value })) }),
-                            h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '×'),
-                            h('input', { type: 'number', value: wfValues.height ?? '', placeholder: '高', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { height: e.target.value })) }),
-                            h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginLeft: '8px' } }, '这里只是这张工作流的上限参考，实际尺寸由生成时的画幅决定'),
-                          ),
-                          h('div', { style: S.row },
-                            h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '步数'),
-                            h('input', { type: 'number', value: wfValues.steps ?? '', placeholder: '步数', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { steps: e.target.value })) }),
-                            h('span', { style: Object.assign({}, S.label, { minWidth: '46px', marginLeft: '12px' }) }, 'CFG'),
-                            h('input', { type: 'number', step: '0.1', value: wfValues.cfg ?? '', placeholder: 'CFG', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { cfg: e.target.value })) }),
-                          ),
-                          h('div', { style: S.row },
-                            h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '底模'),
-                            h('input', {
-                              type: 'text', value: wfValues.model ?? '', placeholder: '比如 anima-turbo-v1.safetensors',
-                              style: Object.assign({}, S.input, { flex: 1, minWidth: '200px' }),
-                              onChange: e => setWfValues(Object.assign({}, wfValues, { model: e.target.value })),
-                            }),
-                          ),
-                          h('div', { style: S.row },
-                            h('button', { style: Object.assign({}, buttonStyle, { borderColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 60%, transparent)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }), onClick: saveWfValues }, '💾 保存参数'),
-                            h('button', { style: buttonStyle, onClick: async () => {
-                              const v = await post('/workflow-values', { file: wfValues.__file }).catch(() => null)
-                              if (v?.ok) setWfValues(Object.assign({}, v.values, { __file: wfValues.__file }))
-                              setWfNote('已重新读取')
-                            } }, '↻ 重新读取'),
-                          ),
-                        ) : wfValues && wfValues.__error
-                          ? h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', marginBottom: '10px' } },
-                              '读参数失败：' + wfValues.__error + '　（多半是宿主没重启，重启 DSH 后再试）')
-                          : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px' } }, '读取参数中…')),
-
-                        h(WorkflowInputPanel, { key: detail.file, workflow: detail, fields: detail.fields,
-                          onSave: saveWorkflowInputs, onOpenGraph: () => setWfGraphFile(detail.file) }),
-                        h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '工作流基础 LoRA'),
-                        h('div', { style: { fontSize: '12px', fontWeight: 600, marginBottom: '6px' } },
-                          'LoRA（' + (detail.bindings?.loras?.length ?? 0) + ' 个）'),
-                        (detail.bindings?.loras ?? []).length
-                          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
-                              (detail.bindings.loras).map((lora, index, entries) => h('div', { key: imageLoraKey(lora), style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', padding: '6px 8px', borderRadius: '8px', background: lora.enabled === false ? 'rgba(0,0,0,.2)' : 'color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent)' } },
-                                h('input', { type: 'checkbox', checked: lora.enabled !== false, title: '启用 / 停用这个 LoRA', onChange: e => patchLora(lora, { enabled: e.target.checked }) }),
-                                loraList.length
-                                  ? h('select', { value: lora.name || '', style: Object.assign({}, S.input, { flex: 1, minWidth: '170px', fontSize: '12px' }), onChange: e => patchLora(lora, { name: e.target.value }) },
-                                      h('option', { value: lora.name || '' }, lora.name || '（未选）'),
-                                      loraList.filter(n => n !== lora.name).map(n => h('option', { key: n, value: n }, n)))
-                                  : h(PresetTextField, { value: lora.name || '', placeholder: 'lora 文件名', style: Object.assign({}, S.input, { flex: 1, minWidth: '170px', fontSize: '12px' }), onCommit: value => patchLora(lora, { name: value }) }),
-                                h(WorkflowLoraWeight, { label: '模型权重', value: lora.strengthModel, onSave: value => patchLora(lora, { strengthModel: value }) }),
-                                lora.strengthClip !== undefined ? h(WorkflowLoraWeight, { label: 'CLIP 权重', value: lora.strengthClip, onSave: value => patchLora(lora, { strengthClip: value }) }) : null,
-                                h('span', { style: STRUCTURE_MUTED }, '槽位 ' + imageLoraKey(lora)),
-                                [-1, 1].map(direction => {
-                                  const other = entries[index + direction]
-                                  if (!other || !detail.loraOrderPairs?.some(pair => pair.includes(imageLoraKey(lora)) && pair.includes(imageLoraKey(other)))) return null
-                                  return h('button', { key: direction, type: 'button', style: buttonStyle, onClick: () => swapLoras(lora, other) }, direction < 0 ? '上移' : '下移')
-                                }),
-                              )))
-                          : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '这张工作流里没有 LoRA 节点（没有 LoraLoader）')),
-                        h('button', { type: 'button', style: buttonStyle, onClick: () => setImageEditSource({}) }, '打开图片编辑'),
-                      ),
                 ) : null,
               )
-            }) : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '12px' } }, '还没有工作流。点「📥 导入工作流」或往插件目录的 workflows/ 里丢 JSON 再点重新扫描。'),
+            }) : h('p', { style: STRUCTURE_MUTED }, '暂无工作流'),
           ),
         )
+
+        function workflowParameters(detail) {
+          const loras = detail.bindings?.loras || []
+          function compatibleRange(from, to) {
+            const start = Math.min(from, to), end = Math.max(from, to)
+            return loras.slice(start, end).every((lora, offset) => {
+              const first = imageLoraKey(lora), next = imageLoraKey(loras[start + offset + 1])
+              return detail.loraOrderPairs?.some(([a, b]) => a === first && b === next)
+            })
+          }
+          return h(React.Fragment, null,
+            h('details', { className: 'dti-setting-section' }, settingSummary('快捷参数'),
+            // 简单编辑：直接改参数值（不用理解节点）
+            wfValues && !wfValues.__error ? h('div', { className: 'dti-workflow-options' },
+              h('div', { style: Object.assign({}, S.row, { alignItems: 'flex-start' }) },
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px', paddingTop: '6px' }) }, '正面提示词'),
+                h('textarea', {
+                  value: wfValues.positive ?? '', style: Object.assign({}, S.input, { flex: 1, minWidth: '200px', minHeight: '54px', fontSize: '12px', fontFamily: 'ui-monospace, Consolas, monospace', resize: 'vertical', boxSizing: 'border-box' }),
+                  onChange: e => setWfValues(Object.assign({}, wfValues, { positive: e.target.value })),
+                }),
+              ),
+              h('div', { style: Object.assign({}, S.row, { alignItems: 'flex-start' }) },
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px', paddingTop: '6px' }) }, '负面提示词'),
+                h('textarea', {
+                  value: wfValues.negative ?? '', style: Object.assign({}, S.input, { flex: 1, minWidth: '200px', minHeight: '54px', fontSize: '12px', fontFamily: 'ui-monospace, Consolas, monospace', resize: 'vertical', boxSizing: 'border-box' }),
+                  onChange: e => setWfValues(Object.assign({}, wfValues, { negative: e.target.value })),
+                }),
+              ),
+              h('div', { style: S.row },
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '尺寸'),
+                h('input', { type: 'number', value: wfValues.width ?? '', placeholder: '宽', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues({ ...wfValues, width: e.target.value, widthEdited: true }) }),
+                h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '×'),
+                h('input', { type: 'number', value: wfValues.height ?? '', placeholder: '高', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues({ ...wfValues, height: e.target.value, heightEdited: true }) }),
+                h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginLeft: '8px' } }, '应用到绑定的尺寸节点。生成时指定的像素尺寸或工作流画幅预设优先。'),
+              ),
+              h('div', { style: S.row },
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '步数'),
+                h('input', { type: 'number', value: wfValues.steps ?? '', placeholder: '步数', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { steps: e.target.value })) }),
+                h('span', { style: Object.assign({}, S.label, { minWidth: '46px', marginLeft: '12px' }) }, 'CFG'),
+                h('input', { type: 'number', step: '0.1', value: wfValues.cfg ?? '', placeholder: 'CFG', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { cfg: e.target.value })) }),
+              ),
+              h('div', { style: S.row },
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '底模'),
+                h('input', {
+                  type: 'text', value: wfValues.model ?? '', placeholder: '比如 anima-turbo-v1.safetensors',
+                  style: Object.assign({}, S.input, { flex: 1, minWidth: '200px' }),
+                  onChange: e => setWfValues(Object.assign({}, wfValues, { model: e.target.value })),
+                }),
+              ),
+              h('div', { style: S.row },
+                h('button', { style: Object.assign({}, buttonStyle, { borderColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 60%, transparent)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }), onClick: saveWfValues }, '💾 保存参数'),
+                h('button', { style: buttonStyle, onClick: async () => {
+                  const v = await post('/workflow-values', { file: wfValues.__file }).catch(() => null)
+                  if (v?.ok) setWfValues(Object.assign({}, v.values, { __file: wfValues.__file }))
+                  setWfNote('已重新读取')
+                } }, '↻ 重新读取'),
+              ),
+            ) : wfValues && wfValues.__error
+              ? h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', marginBottom: '10px' } },
+                  '读参数失败：' + wfValues.__error + '　（多半是宿主没重启，重启 DSH 后再试）')
+              : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px' } }, '读取参数中…')),
+
+            h('details', { className: 'dti-setting-section' },
+              settingSummary('工作流基础 LoRA', (detail.bindings?.loras?.length ?? 0) + ' 个'),
+            (detail.bindings?.loras ?? []).length
+              ? h(SortableRows, { items: loras, itemKey: imageLoraKey, itemLabel: lora => lora.name || imageLoraKey(lora),
+                  label: '工作流 LoRA 顺序', className: 'dti-lora-sort', onMove: moveLora, canMove: compatibleRange,
+                  renderRow: (lora, index, handle) => h('div', { className: 'dti-lora-row', 'data-disabled': lora.enabled === false || undefined },
+                    handle,
+                    h('input', { type: 'checkbox', checked: lora.enabled !== false, title: '启用 / 停用这个 LoRA', onChange: e => patchLora(lora, { enabled: e.target.checked }) }),
+                    loraList.length
+                      ? h('select', { value: lora.name || '', style: Object.assign({}, S.input, { flex: 1, minWidth: '170px', fontSize: '12px' }), onChange: e => patchLora(lora, { name: e.target.value }) },
+                          h('option', { value: lora.name || '' }, lora.name || '（未选）'),
+                          loraList.filter(n => n !== lora.name).map(n => h('option', { key: n, value: n }, n)))
+                      : h(PresetTextField, { value: lora.name || '', placeholder: 'lora 文件名', style: Object.assign({}, S.input, { flex: 1, minWidth: '170px', fontSize: '12px' }), onCommit: value => patchLora(lora, { name: value }) }),
+                    h(WorkflowLoraWeight, { label: '模型权重', value: lora.strengthModel, onSave: value => patchLora(lora, { strengthModel: value }) }),
+                    lora.strengthClip !== undefined ? h(WorkflowLoraWeight, { label: 'CLIP 权重', value: lora.strengthClip, onSave: value => patchLora(lora, { strengthClip: value }) }) : null,
+                    h('span', { style: STRUCTURE_MUTED }, '槽位 ' + imageLoraKey(lora)),
+                  ), })
+              : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '这张工作流里没有 LoRA 节点（没有 LoraLoader）')),
+          )
+        }
       }
 
       /**
@@ -7340,10 +9791,11 @@ function versionsOf(jobId) {
       }
 
       /** 拉 provider 列表（和某个 provider 的模型列表）。 */
-      async function loadProviders() {
-        const r = await post('/llm-models', {}).catch(() => null)
+      async function loadProviders(followBackground) {
+        const r = await post('/llm-models', followBackground ? { followBackground: true } : {}).catch(() => null)
+        if (followBackground) setLlmBackground(r?.background || null)
         if (r?.providers?.length) { setLlmProviders(r.providers); setLlmNote('') }
-        else setLlmNote('读不到 provider 列表（DSH 的 llm 服务不可用？可以先手动填）')
+        else setLlmNote('暂时无法读取模型服务商')
       }
       async function loadModels(provider) {
         if (!provider) return
@@ -7357,62 +9809,51 @@ function versionsOf(jobId) {
       async function loadReasoning(provider, model) {
         if (!provider || !model) return
         const key = provider + '/' + model
-        if (llmReasoning[key]) return
+        if (Object.hasOwn(llmReasoning, key)) return
         const r = await post('/llm-models', { provider, model }).catch(() => null)
-        if (r?.reasoning) setLlmReasoning(m => Object.assign({}, m, { [key]: r.reasoning }))
+        if (r && !r.error) setLlmReasoning(m => ({ ...m, [key]: r.reasoning ?? null }))
       }
-      /**
-       * 模型选择器：provider 下拉 → model 下拉 → 推理等级下拉。
-       * onlyVision=true 时只列能看图的模型（看图模型用）。
-       */
-      function ModelPicker(props) {
-        const { label, providerKey, modelKey, effortKey, onlyVision, hint } = props
-        const pv = String(config[providerKey] || '')
-        const md = String(config[modelKey] || '')
-        const ef = String(config[effortKey] || '')
-        const allModels = llmModels[pv] || []
-        const visionModels = allModels.filter(m => m.vision)
-        // 看图模型只列能看图的；但如果这个服务商一个都没标记（比如 opencode 渠道没有
-        // inputModalities 里的 image），不能因此变成空下拉 —— 退回全部并提示。
-        const noVisionMarked = Boolean(onlyVision) && Boolean(pv) && allModels.length > 0 && visionModels.length === 0
-        const models = !onlyVision ? allModels : (visionModels.length ? visionModels : allModels)
-        const reason = llmReasoning[pv + '/' + md]
-        const optStyle = {}
-        const set = (patch) => setData(current => Object.assign({}, current, { config: Object.assign({}, current?.config || {}, patch) }))
-        const select = extra => Object.assign({}, S.input, { width: '100%', minWidth: 0, boxSizing: 'border-box' }, extra || {})
-        return h('div', { style: { marginTop: '14px' } },
-          h('div', { className: 'dti-field-label' }, label, hint ? h('small', null, hint) : null),
-          h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr) minmax(88px, .6fr)', gap: '8px' } },
+      function modelRow() {
+        const provider = config.plannerProvider || ''
+        const model = config.plannerModel || ''
+        const models = llmModels[provider] || []
+        const key = reasoningProvider + '/' + reasoningModel
+        const reasoning = llmReasoning[key]
+        const efforts = reasoning?.efforts || []
+        const effort = config.plannerEffort || ''
+        const known = Object.hasOwn(llmReasoning, key)
+        const nonDefault = efforts.some(item => item.id === effort)
+        const defaultLabel = !model ? '跟随后台强度' : '默认强度'
+        const backgroundName = !provider ? reasoningModel : ''
+        return h('div', { className: 'dti-overview-row', role: 'group', 'aria-label': '配图模型' },
+          h('span', { className: 'dti-overview-label' }, '配图模型'),
+          h('div', { className: 'dti-llm-fields' },
             h('select', {
-              'aria-label': label + ' 服务商', value: pv, style: select(),
-              onChange: e => { const v = e.target.value; set({ [providerKey]: v, [modelKey]: '' }); save({ [providerKey]: v, [modelKey]: '' }); loadModels(v) },
+              'aria-label': '配图模型 服务商', value: provider, className: 'dti-control dti-model-select',
+              title: backgroundName || undefined,
+              onChange: event => save({ plannerProvider: event.target.value, plannerModel: '', plannerEffort: '' }),
             },
-              h('option', { value: '', style: optStyle }, '跟随 Tavern'),
-              llmProviders.map(p => h('option', { key: p.id, value: p.id, style: optStyle }, p.name)),
-              pv && !llmProviders.some(p => p.id === pv) ? h('option', { value: pv, style: optStyle }, pv + '（当前值）') : null,
+              h('option', { value: '' }, '跟随后台模型'),
+              llmProviders.map(item => h('option', { key: item.id, value: item.id }, item.name)),
+              provider && !llmProviders.some(item => item.id === provider) ? h('option', { value: provider }, provider) : null,
             ),
+            provider ? h('select', {
+              'aria-label': '配图模型 型号', value: model, className: 'dti-control dti-model-select',
+              onChange: event => save({ plannerModel: event.target.value, plannerEffort: '' }),
+            },
+              h('option', { value: '' }, '选择模型'),
+              models.map(item => h('option', { key: item.id, value: item.id }, item.name)),
+              model && !models.some(item => item.id === model) ? h('option', { value: model }, model) : null,
+            ) : null,
             h('select', {
-              'aria-label': label + ' 模型', value: md, style: select(),
-              onChange: e => { const v = e.target.value; set({ [modelKey]: v }); save({ [modelKey]: v }); if (v) loadReasoning(pv, v) },
-              disabled: !pv,
+              'aria-label': '配图模型 推理强度', className: 'dti-control dti-effort-select', value: effort,
+              disabled: !efforts.length && !effort,
+              onChange: event => save({ plannerEffort: event.target.value }),
             },
-              h('option', { value: '', style: optStyle }, pv ? '选择模型' : '跟随 Tavern 后台模型'),
-              models.map(m => h('option', { key: m.id, value: m.id, style: optStyle }, m.name + (onlyVision && m.vision ? '　👁' : ''))),
-              md && !models.some(m => m.id === md) ? h('option', { value: md, style: optStyle }, md + '（当前值）') : null,
-            ),
-              noVisionMarked ? h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '4px' } },
-                '「' + pv + '」没有标记支持看图的模型，这里列出它的全部模型；能不能读图取决于该服务商是否真的支持图像输入。'
-              ) : null,
-            h('select', {
-              'aria-label': label + ' 推理等级', title: '推理等级', value: ef, style: select(),
-              onChange: e => { set({ [effortKey]: e.target.value }); save({ [effortKey]: e.target.value }) },
-              disabled: !reason,
-            },
-              h('option', { value: '', style: optStyle }, '默认推理'),
-              (reason?.efforts || []).map(x => h('option', { key: x.id, value: x.id, style: optStyle }, x.name)),
-            ),
-          ),
-        )
+              h('option', { value: '' }, efforts.length || effort ? defaultLabel : !reasoningModel ? '推理强度' : known ? '模型未提供强度' : '读取推理强度'),
+              efforts.map(item => h('option', { key: item.id, value: item.id }, '强度 · ' + item.name)),
+              effort && !nonDefault ? h('option', { value: effort }, effort) : null),
+            llmNote && provider ? h('small', { role: 'status', className: 'dti-model-feedback' }, llmNote) : null))
       }
 
       // ---- 工作流 ----
@@ -7426,111 +9867,711 @@ function versionsOf(jobId) {
           : h('p', { style: STRUCTURE_MUTED }, '先选择此模块使用的工作流。')
       }
       const worldbookMode = config.promptSystem !== 'workbench'
-      const tabs = [['plan', '设置'], ...(!worldbookMode ? [['style', '生图工作台']] : [['worldbook', '世界书']]), ...(cardEnabled === true ? [['card-worldbook', '卡片世界书']] : []), ['library', '资料库'], ['people', '人物库'], ['gallery', '画廊']]
-      const section = text => h('div', { style: { fontSize: '14px', fontWeight: 600, margin: '18px 0 2px', color: 'var(--dsw-alias-label-primary)' } }, text)
-      return h('div', { className: 'dti-settings', style: Object.assign({}, S.surface, { padding: '4px 2px 20px', fontSize: '13px' }) },
+      const tabs = [
+        ['plan', '设置'], ['channels', '渠道'], worldbookMode ? ['worldbook', '世界书'] : ['style', '生图工作台'],
+        ['library', '资料库'], ['people', '人物与服装'], ['gallery', '画廊'],
+        ...(cardEnabled === true ? [['card-worldbook', '卡片世界书']] : []),
+      ]
+      const visibleNote = note === '已恢复人物与服装的本地草稿。' && !showPeople ? '' : note
+      const feedback = h('div', { role: 'status', className: 'dti-settings-feedback', 'data-error': /失败|读不到/.test(visibleNote) || undefined,
+        'data-save': tab === 'plan' && ['已保存', '保存中…'].includes(visibleNote) || undefined }, visibleNote)
+      const gallery = () => h(GalleryPanel, { revision: historyTick, onEditImage: entry => setImageEditSource({ url: entry.url, name: entry.label || '已有图片' }) })
+      const editor = imageEditSource ? h(ImageEditWorkbench, { workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
+      const graphEditor = wfGraphFile ? h(WorkflowGraphEditor, { key: wfGraphFile, file: wfGraphFile, post,
+        onClose: () => setWfGraphFile(''),
+        onSaved: () => { setWfGraphFile(''); setWfOpen(''); setWfDetail(null); setWfNote('工作流已保存') },
+      }) : null
+
+      const enabled = config.imageEnabled === true
+      const automatic = config.plannerEnabled !== false
+      const modes = [[true, '自动配图'], [false, '仅手动']]
+      const channelName = imageBackend === 'comfyui' ? 'ComfyUI' : selectedChannel?.name || providers.find(item => item.id === imageBackend)?.label || imageBackend
+      const tasks = data.tasks || []
+      const runningTasks = tasks.filter(task => task.state === 'running')
+      const taskSummary = runningTasks.length ? runningTasks.length + ' 个进行中' : tasks.length ? tasks.length + ' 条' : '暂无任务'
+      async function togglePower(next) {
+        if (powerBusy || next === enabled) return
+        setPowerBusy(true)
+        setPowerPreview(next)
+        await save({ imageEnabled: next })
+        setPowerPreview(null)
+        setPowerBusy(false)
+      }
+
+      async function startImageTrial() {
+        if (!enabled || powerBusy || storyChannelBusy || trialRequest.current) return
+        const controller = new AbortController()
+        const { signal } = controller
+        trialRequest.current = controller
+        const getJob = async id => (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(id), { signal })).job
+        try {
+          let job
+          const retry = trialRetry.current
+          if (retry?.jobId) {
+            setTrial({ busy: true, text: '正在读取试用进度…' })
+            job = await getJob(retry.jobId)
+          } else {
+            let submission = retry?.submission
+            if (!submission) {
+              setTrial({ busy: true, text: '正在生成提示词…' })
+              const generation = { generationMode: config.generationMode || 'text', usage: 'story',
+                ...(config.storyImageTargetOverride && storyImageTarget && { storyTarget: true, target: storyImageTarget }) }
+              const result = await post('/prompt-plan', { ...generation, text: PROMPT_TRIAL_SCENE, sessionId: String(lastSessionId || '') }, signal)
+              const plan = result.plans?.find(item => item.prompts && !item.subjectsError)
+              if (!plan) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || '模型没有返回可用的提示词')
+              const payload = { ...generation, ...plannedPromptFields(plan), text: plan.prompts }
+              const preview = await post('/prompt-preview', payload, signal)
+              if (!preview.result?.token) throw new Error('未取得生图预览，请重试')
+              submission = { ...payload, token: preview.result.token, requestId: newPromptTryoutId() }
+            }
+            setTrial({ busy: true, text: '正在生成图片…' })
+            trialRetry.current = { submission }
+            try {
+              job = (await post('/prompt-tryout', submission, signal)).job
+            } catch (error) {
+              if (!(error instanceof TypeError)) trialRetry.current = null
+              throw error
+            }
+            trialRetry.current = job?.id ? { jobId: job.id } : null
+          }
+          setTrial({ busy: true, text: '正在生成图片…' })
+          while (job?.id && ['pending', 'running'].includes(job.state)) {
+            await new Promise(resolve => setTimeout(resolve, 1500))
+            job = await getJob(job.id)
+          }
+          signal.throwIfAborted()
+          trialRetry.current = null
+          if (job?.state !== 'done' || !job.id) throw new Error(job?.error || '图片任务未完成，请查看任务记录')
+          setHistoryTick(value => value + 1)
+          setTrial({ text: '试用图片已生成' })
+          openImageOverlay?.({ open: true, jobIds: [job.id], note: '试用 · 雨夜站台', working: false })
+        } catch (error) {
+          if (!signal.aborted) setTrial({ error: true, text: '试用失败：' + (error?.message ?? error) })
+        } finally {
+          trialRequest.current = null
+        }
+      }
+
+      return h('section', { 'aria-label': '配图设置', className: 'dti-settings' },
         h('style', null, SETTINGS_CSS),
-        // 连接状态就在「渠道」里的测试按钮旁边，顶部不再单放一个状态框；这里只留保存等操作的提示。
-        note ? h('div', { role: 'status', style: { fontSize: '12px', margin: '0 0 8px', color: 'var(--dsw-alias-brand-primary)' } }, note) : null,
-        // 总开关放在最上面：关掉后不再自动或手动配图，正文里不显示配图按钮，已有插图照常显示。
-        h('label', { style: Object.assign({}, S.card, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', marginTop: 0, cursor: 'pointer' }) },
-          h('span', null,
-            h('span', { style: { display: 'block', fontSize: '14px', fontWeight: 600 } }, '启用配图'),
-            h('span', { style: { display: 'block', fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '2px' } },
-              config.imageEnabled === false ? '已关闭配图和对话顶部的画廊。已有插图照常显示。' : '为剧情自动或手动配图，并在对话顶部显示画廊。')),
-          h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', 'aria-label': '启用配图', checked: config.imageEnabled !== false, onChange: e => save({ imageEnabled: e.target.checked }) })),
-        h('div', { style: S.row }, promptField('生图模式', h('select', { 'aria-label': '生图系统模式', style: S.input, value: config.promptSystem || 'worldbook', onChange: async event => { const mode = event.target.value; if (await save({ promptSystem: mode })) setTab(mode === 'worldbook' ? 'worldbook' : 'style') } },
-          h('option', { value: 'worldbook' }, '世界书模式（默认）'), h('option', { value: 'workbench' }, '生图工作台（高级模式）')))),
-        taskPanel(),
-        h('div', { style: S.row }, tabs.map(([key, label]) => h('button', { key, style: S.tab(tab === key), onClick: () => setTab(key) }, label))),
-        tab === 'plan' ? h('div', null,
-          !worldbookMode ? h(GenerationTemplateSettings, { config, save, onEdit: id => { selectEditingTemplate(id); setTab('style') } }) : null,
-          h('details', { open: worldbookMode }, h('summary', { style: PROMPT_DISCLOSURE }, worldbookMode ? '渠道与工作流' : '管理生图接口'),
-            ComfyBackendCard(), imageBackend === 'comfyui' ? workflowCard() : null),
-          planTab(),
-          h(ImageOutputSettings, { config, save }),
-          h(PromptIntegrationPanel, { config, cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }),
+        h(SettingsHeader, { tabs, active: tab, onSelect: next => {
+          if (next !== tab && !designPanelBusy) setDesignMode('')
+          setTab(next)
+        } }),
+        h('div', { ref: settingsViewport, className: 'dti-settings-viewport', 'data-gallery-page': tab === 'gallery' || undefined },
+        feedback,
+        tab === 'plan' ? h('div', { className: 'dti-settings-home' },
+          h('section', { className: 'dti-ui-card dti-main-settings' },
+          h('header', { className: 'dti-power-header' },
+            h('h2', null, '生图插件'),
+            h(ImagePowerSwitch, { checked: powerPreview ?? enabled, disabled: powerBusy, onChange: togglePower })),
+          h('div', { className: 'dti-overview' },
+            h('div', { className: 'dti-overview-row' },
+              h('span', { className: 'dti-overview-label' }, '配图时机'),
+              h('div', { className: 'dti-mode dti-control', role: 'group', 'aria-label': '配图时机' },
+                modes.map(([auto, label]) => h('button', { key: label, type: 'button', 'aria-pressed': automatic === auto,
+                  onClick: () => { if (automatic !== auto || config.autoImageGen !== auto) void save({ plannerEnabled: auto, autoImageGen: auto }) },
+                }, label)))),
+            modelRow(),
+            storyChannelRow(),
+            h(PlannerImageCount, { count: config.plannerCount || 3, save }),
+            h('label', { className: 'dti-overview-row' },
+              h('span', { className: 'dti-overview-label' }, '提示词来源'),
+              h('select', { 'aria-label': '生图系统模式', className: 'dti-control dti-source-select', value: worldbookMode ? 'worldbook' : 'workbench',
+                onChange: event => save({ promptSystem: event.target.value }),
+              }, h('option', { value: 'worldbook' }, '世界书'), h('option', { value: 'workbench' }, '生图工作台'))),
+            strategyField()),
+          h('div', { className: 'dti-home-actions' },
+            h('span', { role: 'status', className: 'dti-home-trial-status', 'data-error': trial?.error || undefined }, trial?.text),
+            h('button', { type: 'button', className: 'dti-home-primary', disabled: !enabled || powerBusy || storyChannelBusy || trial?.busy,
+              onClick: startImageTrial,
+            }, trial?.busy ? '试用中…' : '开始试用'),
+            h('a', { href: '#' + demoId, 'aria-expanded': demoOpen, 'aria-controls': demoId, onClick: event => {
+              event.preventDefault()
+              setDemoOpen(value => !value)
+            } }, '预约演示'))),
+          h('div', { className: 'dti-setting-sections dti-ui-card' },
+            h('details', { className: 'dti-setting-section' },
+              settingSummary('任务记录', taskSummary),
+              h('div', { className: 'dti-setting-body' }, taskPanel(tasks)))),
+          h('div', { id: demoId, hidden: !demoOpen, className: 'dti-home-demo' },
+            '开启插件后点「开始试用」，即可用当前配置生成一张「雨夜站台」。'),
+          h(AdvancedBranch, { title: '高级选项', open: advancedOpen,
+            onToggle: event => setAdvancedOpen(event.currentTarget.open) },
+              h(AdvancedBranch, { title: '生成与换装' }, generationSettings(),
+              h('details', { className: 'dti-setting-section' },
+                settingSummary('换装参考服装库', config.wardrobeHints === true ? '已开启' : '已关闭'),
+                h('div', { className: 'dti-setting-body' },
+                  h('label', { className: 'dti-switch-row' }, '换装时参考服装库',
+                    h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch',
+                      checked: config.wardrobeHints === true, onChange: event => save({ wardrobeHints: event.target.checked }),
+                    })))),
+              null),
+              h(AdvancedBranch, { title: '运行与提示词' }, advancedRuntimeSettings()),
+              h(AdvancedBranch, { title: '图片显示' }, imageDisplayCard()),
+              h(ImageOutputSettings, { config, save }),
+              h(AdvancedBranch, { title: '数据备份' },
+                h('div', { className: 'dti-setting-body dti-library-actions' },
+                  h('button', { type: 'button', className: 'dti-secondary', onClick: exportAllData }, '导出全部数据'),
+                  h('button', { type: 'button', className: 'dti-secondary', onClick: importAllData }, '导入全部数据'),
+                  h('button', { type: 'button', className: 'dti-secondary', disabled: referenceGcBusy, onClick: cleanReferenceImages }, referenceGcBusy ? '清理中…' : '清理参考图')),
+                referenceGcNote ? h('p', { role: 'status', style: STRUCTURE_MUTED }, referenceGcNote) : null),
+              h(AdvancedBranch, { title: '兼容选项' },
+              h('details', { className: 'dti-setting-section' },
+                settingSummary('卡片生图', cardEnabled === null ? '' : cardEnabled ? '已开启' : '已关闭'),
+                h('div', { className: 'dti-setting-body' },
+                  h(CardStudioSettings, { cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }))))),
         ) : null,
+        tab === 'channels' ? h('section', { className: 'dti-channel-page', 'aria-label': '渠道与工作流' },
+          h('header', { className: 'dti-channel-page-header' },
+            h('h2', null, '渠道与工作流'),
+            h('span', { className: 'dti-status-chip dti-page-status', 'data-tone': imageBackend === 'comfyui' ? 'success' : 'neutral' },
+              imageBackend === 'comfyui' ? 'ComfyUI' : (selectedChannel?.name || channelName))),
+          h('div', { className: 'dti-channel-page-grid' },
+            h('section', { className: 'dti-channel-panel dti-ui-card', 'aria-label': '出图渠道' },
+              h('div', { className: 'dti-channel-panel-heading' }, h('h3', null, '出图渠道')),
+              ComfyBackendCard()),
+            imageBackend === 'comfyui' ? h('section', { className: 'dti-channel-panel dti-ui-card', 'aria-label': '工作流' },
+              h('div', { className: 'dti-channel-panel-heading' }, h('h3', null, '工作流'), h('span', null, (data.workflows || []).length + ' 个')),
+              workflowCard()) : null)) : null,
         !worldbookMode && tab === 'style' ? h(PromptWorkspace, { config, workflows: data.workflows, definitions: data.definitions, save,
           editingTemplate, select: selectEditingTemplate, renderResource: renderPromptResource }) : null,
-        tab === 'library' ? h('section', { 'aria-label': '生图资料库' },
-          h('details', { style: S.card },
-            h('summary', { style: PROMPT_DISCLOSURE }, '画风库' + (config.stylePresets?.length ? ' · ' + config.stylePresets.length + ' 套' : '')),
-            h(ImageStylePanel, { config, save })),
+        tab === 'library' ? h('section', { className: 'dti-materials-page', 'aria-label': '生图资料库' },
+          h(ImageStyleLibrary, { config, save }),
           !worldbookMode && config.promptEntryLimit ? h(PromptEntryLibrary, { entries: config.promptEntries || [], limit: config.promptEntryLimit, revision: config.promptRevision, save }) : null) : null,
-        tab === 'people' ? h(React.Fragment, null, peopleTab(), h(CharacterDesignSettings, { config, save })) : null,
-        // 画廊：游玩画廊 / 卡片画廊 / 收藏 / 回收站四条平级，图块与操作位置完全一致。
-        tab === 'gallery' ? h(GalleryPanel, { revision: historyTick,
-          onEditImage: entry => setImageEditSource({ url: entry.url, name: entry.label || '已有图片' }) }) : null,
+        tab === 'people' ? h('section', { className: 'dti-people-card', 'aria-label': '人物库' },
+          peopleTab()) : null,
+        tab === 'gallery' ? gallery() : null,
         worldbookMode && tab === 'worldbook' ? h(LegacyWorldbookPanel, { initialFormat: config.worldbookEditorFormat || data.worldbookFormat || 'tags', save, providers: data.imageProviders || [] }) : null,
-        cardEnabled === true && tab === 'card-worldbook' ? h('section', { 'aria-label': '卡片模式世界书' }, h(CardWorldbookPanel)) : null,
-        wfGraphFile ? h(WorkflowGraphEditor, { key: wfGraphFile, file: wfGraphFile, post,
-          onClose: () => setWfGraphFile(''),
-          onSaved: () => { setWfGraphFile(''); setWfOpen(''); setWfDetail(null); setWfNote('工作流已保存') },
-        }) : null,
-        imageEditSource ? h(ImageEditWorkbench, { workflows: data.workflows || [], config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null,
+        cardWorldbookVisited || cardEnabled === true && tab === 'card-worldbook' ? h('section', {
+          'aria-label': '卡片模式世界书', hidden: cardEnabled !== true || tab !== 'card-worldbook',
+        }, h(CardWorldbookPanel)) : null,
+        ),
+        graphEditor, editor,
       )
     }
-    // ── 画廊（游玩画廊 / 卡片画廊 / 收藏 / 回收站）──────────────────────
-    // 两档来源、四个视图，图块只有一套：右上角是移入回收站（回收站里是恢复），
-    // 说明行右侧是收藏，底部是提示词 / 负面 / 图生图。
-    // 游玩来源走本插件的 /history，卡片来源走工作台的 /dsh-tavern-gen/api/gallery。
-    const CARD_GALLERY_API = '/dsh-tavern-gen/api'
-    let cardGalleryCtx = null
-    // 每行固定三张：面板宽度变化时列数不再跟着 3/4 来回跳。
-    const GALLERY_GRID = {
-      display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-      gap: 10, marginTop: 10,
-    }
-    const GALLERY_TILE = {
-      position: 'relative', minWidth: 0, borderRadius: 10, overflow: 'hidden',
-      border: '1px solid var(--dsw-alias-border-l2)',
-      background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 3%, transparent)',
-    }
-    const GALLERY_THUMB = {
-      display: 'block', width: '100%', aspectRatio: '3 / 4', objectFit: 'cover',
-      background: 'var(--dsw-specific-input-major)',
-    }
-    const GALLERY_CAPTION = {
-      padding: '6px 8px', fontSize: 11, color: 'var(--dsw-alias-label-tertiary)',
-      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-    }
-    const GALLERY_VIEWS = [['play', '游玩画廊'], ['card', '卡片画廊'], ['favorite', '收藏'], ['trash', '回收站']]
-    const GALLERY_HINT = '点缩略图查看原图，按页面顺序切图。右键可查看操作，点组标题收起或展开。'
-    // 标题行那排按钮沿用卡片工作台原来的尺寸（刷新 / 清空全部那一套），紧跟标题，不推到右端。
-    const GALLERY_BUTTON = { ...buttonStyle, padding: '5px 10px', fontSize: 12 }
-    const GALLERY_ROW = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0' }
-    // 移入回收站的图标自己画：字体里的垃圾桶太细，各端字形还不一样，SVG 才能把描边定死。
-    // 16px 显示 / 24 视框 = 0.667 缩放，strokeWidth 2.4 正好落成 1.6px 实际描边。
-    const GALLERY_TRASH_ICON = h('svg', {
-      viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none',
-      stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round',
-      'aria-hidden': 'true', focusable: 'false', style: { display: 'block' },
-    },
-      h('path', { d: 'M4.6 7.2h14.8' }),
-      h('path', { d: 'M9.4 4.6h5.2' }),
-      h('path', { d: 'M6.7 7.2l.8 12h9l.8-12' }),
-      h('path', { d: 'M10.1 10.9v5.4M13.9 10.9v5.4' }))
+    const MASONRY_CSS = `
+.dti-masonry { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--dti-masonry-min, 132px), calc((100% - 36px) / 4))), 1fr)); grid-auto-rows: 1px; column-gap: 12px; align-items: start; }
+.dti-masonry > div { min-width: 0; }
+.dti-masonry > div > article { scale: 1; transform-origin: var(--dti-tile-origin, center top); border-radius: 10px; }
+.dti-masonry > div > article > footer { position: absolute; z-index: 2; inset: 100% 0 auto; border: .5px solid var(--dti-border); border-radius: 0 0 9px 9px; background: var(--dti-surface-raised, Canvas); opacity: 0; visibility: hidden; pointer-events: none; }
+.dti-masonry > div > article:is(:has(:focus-visible, :popover-open, details[open]), [data-revealed]) { z-index: 3; }
+.dti-masonry > div > article:is(:has(:focus-visible, :popover-open, details[open]), [data-revealed]) > footer { opacity: 1; visibility: visible; pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .dti-masonry > div > article:hover { z-index: 4; }
+  .dti-masonry > div > article:hover:not([data-selecting]) { outline: 1px solid var(--dti-surface-raised, Canvas); }
+  .dti-masonry > div > article:hover > footer { opacity: 1; visibility: visible; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dti-masonry > div > article { transition: scale .44s cubic-bezier(.2,.75,.22,1); }
+  .dti-masonry > div > article > footer { transition: opacity .18s ease, visibility .18s; }
+  .dti-masonry > div > article:is(:has(:focus-visible), [data-revealed]):not([data-selecting]) { scale: 1.09; }
+  @media (hover: hover) and (pointer: fine) {
+    .dti-masonry:not([data-pressure]) > div > article:is(:hover, :has(:popover-open, details[open])):not([data-selecting]) { scale: 1.18; }
+    .dti-masonry > div > article:hover > footer { transition-delay: .08s; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .dti-masonry[data-pressure] > div > article { transform-origin: left top; transition: scale .48s cubic-bezier(.2,.78,.26,1.045), translate .48s cubic-bezier(.2,.78,.26,1.045); }
+  .dti-masonry[data-pressure] > div > article[data-pressure-shifted] {
+    scale: var(--dti-pressure-x-scale) var(--dti-pressure-y-scale);
+    translate: var(--dti-pressure-x) var(--dti-pressure-y);
+  }
+  .dti-masonry[data-pressure] > div > article[data-pressure-active] {
+    z-index: 5;
+    transition-timing-function: cubic-bezier(.18,.8,.22,1);
+  }
+  .dti-masonry[data-pressure] > div > article[data-pressure-active] > :is(.dti-gallery-preview, .dsh-tavern-image-preview) {
+    box-shadow: 0 8px 24px rgb(15 23 42 / .16);
+  }
+  .dti-masonry[data-pressure] > div > article[data-pressure-active] > footer { opacity: 1; visibility: visible; pointer-events: auto; }
+}
+`
 
-    /** 收藏与回收站跨两个来源，游玩和卡片两个视图只看自己那档。 */
-    function galleryMode(view) { return view === 'favorite' || view === 'trash' ? view : '' }
+    function MasonryGrid({ children, pressure = false, reserveFooter = false, className = '' }) {
+      const h = React.createElement
+      const grid = React.useRef(null)
+      const hoverTile = React.useRef(null)
+      const affected = React.useRef(new Set())
+      const motionAllowed = React.useRef(null)
+      React.useEffect(() => {
+        if (!pressure) return
+        const query = matchMedia('(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)')
+        motionAllowed.current = query
+        const change = () => { if (!query.matches) releasePressure() }
+        query.addEventListener('change', change)
+        return () => query.removeEventListener('change', change)
+      }, [pressure])
+
+      function releasePressure() {
+        for (const tile of affected.current) {
+          for (const key of ['x', 'y', 'x-scale', 'y-scale']) tile.style.removeProperty('--dti-pressure-' + key)
+          tile.removeAttribute('data-pressure-active')
+          tile.removeAttribute('data-pressure-shifted')
+        }
+        affected.current.clear()
+        hoverTile.current = null
+      }
+
+      function applyPressure(tile) {
+        const container = grid.current
+        const width = container.clientWidth
+        const cell = tile.parentElement
+        const x = cell.offsetLeft, y = cell.offsetTop, w = cell.offsetWidth, height = tile.offsetHeight
+        if (!w || !height) return
+        const footerHeight = reserveFooter ? (tile.querySelector(':scope > footer')?.offsetHeight || 0) : 0
+        const scale = Math.min(1.32, width / w, reserveFooter ? container.clientHeight / (height + footerHeight) : Infinity)
+        if (scale < 1.03) { releasePressure(); return }
+        const photoWidth = w * scale
+        const left = Math.max(0, Math.min(x - (photoWidth - w) / 2, width - photoWidth))
+        const right = left + photoWidth
+        const photoHeight = height * scale
+        const top = Math.max(0, Math.min(y - (photoHeight - height) / 2, container.clientHeight - photoHeight - footerHeight * scale))
+        const bottom = top + photoHeight
+        const before = x, after = x + w
+        const leftRatio = before ? left / before : 1
+        const rightRatio = after < width ? (width - right) / (width - after) : 1
+
+        // Read stable grid coordinates before updating transformed paint positions.
+        const neighbors = [...container.children].filter(node => node !== cell && node.firstElementChild?.tagName === 'ARTICLE')
+          .map(node => ({ tile: node.firstElementChild, x: node.offsetLeft, y: node.offsetTop, w: node.offsetWidth, h: node.firstElementChild.offsetHeight }))
+        releasePressure()
+        hoverTile.current = tile
+        const transformTile = (item, dx, dy, sx, sy) => {
+          item.style.setProperty('--dti-pressure-x', dx + 'px')
+          item.style.setProperty('--dti-pressure-y', dy + 'px')
+          item.style.setProperty('--dti-pressure-x-scale', String(sx))
+          item.style.setProperty('--dti-pressure-y-scale', String(sy))
+          item.dataset.pressureShifted = ''
+          affected.current.add(item)
+        }
+        transformTile(tile, left - x, top - y, scale, scale)
+        tile.dataset.pressureActive = ''
+        for (const neighbor of neighbors) {
+          const end = neighbor.y + neighbor.h
+          if (end < top - 8 || neighbor.y > bottom + 44) continue
+          if (neighbor.x + neighbor.w <= before + 1) {
+            transformTile(neighbor.tile, neighbor.x * (leftRatio - 1), 0, leftRatio, 1)
+          } else if (neighbor.x >= after - 1) {
+            transformTile(neighbor.tile, right + (neighbor.x - after) * rightRatio - neighbor.x, 0, rightRatio, 1)
+          } else {
+            const dy = end <= y ? Math.min(0, top - 9 - end) : Math.max(0, bottom + 44 - neighbor.y)
+            if (dy) transformTile(neighbor.tile, 0, Math.max(-64, Math.min(64, dy)), 1, 1)
+          }
+        }
+      }
+
+      function movePressure(event) {
+        if (!motionAllowed.current?.matches || event.pointerType === 'touch') return
+        const tile = event.target.closest('article:not([data-selecting])')
+        if (hoverTile.current?.querySelector(':is(:popover-open, details[open])')) return
+        if (tile === hoverTile.current) return
+        if (tile?.parentElement?.parentElement === grid.current) applyPressure(tile)
+        else releasePressure()
+      }
+      React.useLayoutEffect(() => {
+        const container = grid.current
+        const place = content => {
+          const height = content.offsetHeight
+          content.parentElement.style.gridRowEnd = 'span ' + Math.ceil(height + 10)
+        }
+        const cells = [...container.querySelectorAll(':scope > div')]
+        const alignTiles = () => {
+          const width = container.clientWidth
+          const height = container.clientHeight
+          for (const cell of cells) {
+            const before = cell.offsetLeft
+            const after = width - before - cell.offsetWidth
+            const origin = before < 2 ? 'left' : after < 2 ? 'right' : 'center'
+            const bottomGap = height - cell.offsetTop - cell.offsetHeight
+            const vertical = cell.offsetTop < 12 ? 'top' : bottomGap < 12 ? 'bottom' : 'center'
+            cell.style.setProperty('--dti-tile-origin', origin + ' ' + vertical)
+          }
+        }
+        const observer = new ResizeObserver(entries => {
+          for (const entry of entries) if (entry.target !== container) place(entry.target)
+          alignTiles()
+          if (hoverTile.current && container.contains(hoverTile.current)) applyPressure(hoverTile.current)
+        })
+        for (const cell of cells) {
+          place(cell.firstElementChild)
+          observer.observe(cell.firstElementChild)
+        }
+        alignTiles()
+        observer.observe(container)
+        return () => {
+          observer.disconnect()
+          if (!container.contains(hoverTile.current)) releasePressure()
+        }
+      }, [children])
+      return h('div', { ref: grid, className: 'dti-masonry ' + className, 'data-pressure': pressure || undefined,
+        onPointerMove: pressure ? movePressure : undefined,
+        onPointerLeave: pressure ? () => { if (!hoverTile.current?.querySelector(':is(:popover-open, details[open])')) releasePressure() } : undefined },
+        h('style', null, MASONRY_CSS),
+        React.Children.map(children, child => h('div', null, child)))
+    }
+    // ── 画廊（游玩画廊 / 卡片画廊 / 收藏）──────────────────────
+    // 游玩来源走本插件的 /history，卡片来源走工作台的 /dsh-tavern-gen/api/gallery。
+    const CARD_GALLERY_API = HOST_ORIGIN + '/dsh-tavern-gen/api'
+    function cardGalleryImageSource(value) {
+      if (typeof value !== 'string' || !value) return ''
+      if (!HOST_ORIGIN) return value
+      try { return new URL(value, CARD_GALLERY_API).href } catch { return '' }
+    }
+    let cardGalleryCtx = null
+    const GALLERY_CSS = `
+.dti-gallery { min-width: 0; container: dti-gallery / inline-size; }
+.dti-gallery :is(button, summary):focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.dti-gallery-header, .dti-gallery-filters, .dti-gallery-actions { display: flex; align-items: center; flex-wrap: wrap; }
+.dti-gallery-header { justify-content: space-between; gap: 8px 12px; }
+.dti-gallery-filters, .dti-gallery-actions { gap: 2px 5px; }
+.dti-gallery button.dti-gallery-action, .dti-gallery summary.dti-gallery-action { min-height: 38px; box-sizing: border-box; border: 0; border-radius: 7px; background: transparent; color: inherit; padding: 5px 8px; font: inherit; cursor: pointer; }
+.dti-gallery :is(.dti-gallery-actions, .dti-gallery-batch) .dti-gallery-action { display: grid; place-items: center; width: 44px; min-width: 0; min-height: 44px; padding: 0; }
+.dti-gallery :is(.dti-gallery-views, .dti-gallery-actions, .dti-gallery-batch) svg { display: block; width: 18px; height: 18px; }
+.dti-gallery button.dti-gallery-action:disabled { opacity: .55; cursor: default; }
+.dti-gallery .dti-gallery-hold-delete { position: relative; user-select: none; touch-action: manipulation; }
+.dti-gallery .dti-gallery-hold-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dti-gallery .dti-gallery-hold-delete:is([data-holding], [data-armed]) { color: var(--dsw-alias-danger, currentColor); }
+.dti-gallery .dti-gallery-hold-delete::after { content: ""; position: absolute; inset: auto 5px 4px; height: 2px; border-radius: 2px; background: currentColor; transform: scaleX(0); transform-origin: left; pointer-events: none; }
+.dti-gallery .dti-gallery-hold-delete[data-holding]::after { animation: dti-gallery-delete-progress .5s linear forwards; }
+.dti-gallery .dti-gallery-hold-delete[data-armed]::after { transform: scaleX(1); }
+.dti-gallery .dti-gallery-tile:has(.dti-gallery-hold-delete[data-holding]) .dti-gallery-card-actions { opacity: 1; }
+@keyframes dti-gallery-delete-progress { to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .dti-gallery .dti-gallery-hold-delete[data-holding]::after { animation: none; transform: scaleX(1); }
+}
+.dti-gallery .dti-gallery-action:is(:hover, [aria-expanded=true], [aria-pressed=true]):not(:disabled), .dti-gallery-action-set:has(> :popover-open) > button { background: color-mix(in oklab, var(--dsw-alias-brand-primary) 10%, transparent); }
+.dti-gallery :is(.dti-gallery-actions, .dti-gallery-filters) button.dti-gallery-action { border: .5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major)); }
+.dti-gallery :is(.dti-gallery-actions, .dti-gallery-filters) button.dti-gallery-action:hover:not(:disabled) { background: color-mix(in oklab, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major))); }
+.dti-gallery :is(.dti-gallery-actions, .dti-gallery-filters) button.dti-gallery-action[aria-pressed=true] { color: var(--dsw-alias-label-primary); border-color: color-mix(in oklab, var(--dsw-alias-brand-primary) 32%, var(--dsw-alias-border-l2)); background: color-mix(in oklab, var(--dsw-alias-brand-primary) 9%, var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major))); }
+.dti-gallery-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.dti-gallery-views { position: relative; isolation: isolate; display: flex; width: fit-content; max-width: 100%; overflow-x: auto; padding: 3px; box-sizing: border-box; border-radius: 999px; background: color-mix(in oklab, var(--dsw-alias-label-primary) 5%, transparent); scrollbar-width: none; }
+.dti-gallery-views::-webkit-scrollbar { display: none; }
+.dti-gallery-views::before { content: ''; position: absolute; z-index: -1; inset: var(--dti-gallery-y, 3px) auto auto 0; width: var(--dti-gallery-width, 0px); height: var(--dti-gallery-height, 0px); border-radius: inherit; background: color-mix(in oklab, var(--dsw-alias-brand-primary) 9%, var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major))); transform: translateX(var(--dti-gallery-x, 3px)); pointer-events: none; }
+.dti-gallery-views:dir(rtl)::before { inset-inline-start: auto; inset-inline-end: 0; transform: translateX(calc(var(--dti-gallery-x, 3px) * -1)); }
+.dti-gallery .dti-gallery-views > button.dti-gallery-action { flex: 0 0 auto; display: grid; place-items: center; min-width: 44px; padding-inline: 10px; border-radius: 999px; background: transparent; color: var(--dsw-alias-label-secondary, currentColor); }
+.dti-gallery .dti-gallery-views > button:is(:hover, [aria-pressed=true]) { color: var(--dsw-alias-label-primary, CanvasText); }
+.dti-gallery .dti-gallery-danger:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
+.dti-gallery .dti-library-filters { margin-block: 12px 0; }
+.dti-gallery-summary { color: var(--dti-muted); margin: 12px 0 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dti-gallery-summary:empty { display: none; }
+.dti-gallery-batch { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 5px; margin-top: 8px; }
+.dti-gallery-batch > output { margin-inline-start: 6px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.dti-gallery-status { margin: 8px 0; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dti-gallery-tile { position: relative; min-width: 0; }
+.dti-gallery button.dti-gallery-preview { position: relative; display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; max-width: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--dti-subtle, Canvas); cursor: zoom-in; }
+.dti-gallery button.dti-gallery-preview[aria-pressed] { cursor: pointer; }
+.dti-gallery-preview[aria-pressed=true] { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dti-gallery-preview img { display: block; width: 100%; height: auto; max-height: 440px; object-fit: contain; }
+.dti-gallery-preview img:not([src]) { display: none; }
+.dti-gallery-preview .dti-gallery-missing { display: block; padding: 10px; color: var(--dti-muted); }
+@media (hover: none), (pointer: coarse) {
+  .dti-gallery .dti-masonry > div > article[data-card-image] > footer { position: static; opacity: 1; visibility: visible; pointer-events: auto; border: 0; }
+}
+.dti-gallery-check { position: absolute; display: grid; place-items: center; inset: 8px auto auto 8px; width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--dsw-alias-label-secondary); background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); }
+.dti-gallery-tile-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 6px; min-height: 36px; padding: 0 5px; color: var(--dti-ink, CanvasText); }
+.dti-gallery-title { flex: 1 1 42px; min-width: 0; }
+.dti-gallery-caption { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.dti-gallery-caption-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 10px; }
+.dti-gallery-card-actions { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.dti-gallery .dti-gallery-card-actions .dti-gallery-action { display: grid; place-items: center; flex: 0 1 34px; width: 34px; min-width: 0; min-height: 44px; padding-inline: 0; font-size: 18px; line-height: 1; }
+.dti-gallery-card-actions .dti-gallery-action[aria-pressed=true] { color: var(--dsw-alias-brand-primary); }
+.dti-gallery-card-actions .dti-gallery-action:is(:hover, :focus-visible, [aria-pressed=true]) .dti-gallery-heart { fill: currentColor; }
+.dti-gallery .dti-gallery-card-actions .dti-gallery-danger:not(:hover, :focus-visible) { color: inherit; }
+.dti-gallery-card-actions .dti-gallery-action svg { width: 16px; height: 16px; }
+.dti-gallery-card-actions summary { list-style: none; }
+.dti-gallery-card-actions summary::-webkit-details-marker { display: none; }
+.dti-gallery-action-set { position: relative; min-width: 0; }
+.dti-gallery-menu { display: flex; gap: 3px; box-sizing: border-box; width: max-content; max-width: min(240px, calc(100dvw - 24px)); padding: 4px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major)); color: var(--dsw-alias-label-primary); z-index: 20; }
+.dti-gallery-menu[popover] { position: fixed; visibility: visible; pointer-events: auto; box-shadow: 0 5px 18px rgb(0 0 0 / .12); }
+.dti-gallery-menu[popover]:not(:popover-open) { display: none; }
+.dti-gallery-menu[popover][data-fallback] { inset: var(--dti-menu-top, auto) auto auto var(--dti-menu-left, auto); margin: 0; }
+.dti-gallery-menu[popover][data-fallback]:not([data-positioned]) { visibility: hidden; }
+@supports (position-area: block-end span-inline-start) and (position-try-fallbacks: flip-block) {
+  .dti-gallery-menu[popover]:not([data-fallback]) {
+    inset: auto; margin: 4px 0; position-area: block-end span-inline-start;
+    align-self: start; justify-self: end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    position-visibility: anchors-visible;
+  }
+}
+.dti-gallery-menu:not([popover]) { position: absolute; inset: auto 0 auto auto; top: calc(100% + 4px); }
+.dti-gallery .dti-gallery-menu > button.dti-gallery-action { flex: 0 0 44px; width: 44px; min-height: 44px; }
+.dti-gallery-prompt { box-sizing: border-box; width: min(540px, calc(100% - 32px)); padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major)); color: var(--dsw-alias-label-primary); }
+.dti-gallery-prompt::backdrop { background: rgb(0 0 0 / .35); }
+.dti-gallery-prompt-bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+@container dti-gallery (max-width: 420px) {
+  .dti-gallery button.dti-gallery-action, .dti-gallery summary.dti-gallery-action { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .dti-gallery :is(.dti-gallery-views, .dti-gallery-filters) button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dti-gallery-views::before { transition: transform .4s cubic-bezier(.2, .9, .3, 1.1), width .4s cubic-bezier(.2, .9, .3, 1.1), height .4s cubic-bezier(.2, .9, .3, 1.1); }
+  .dti-gallery-trash-lid { transform-box: fill-box; transform-origin: left bottom; transition: transform .28s cubic-bezier(.2, .9, .3, 1.1); }
+  .dti-gallery-action:is(:hover, :focus-visible) .dti-gallery-trash-lid { transform: rotate(-23deg); }
+  .dti-gallery-card-actions button:is(:hover, :focus-visible) > .dti-gallery-heart { animation: dti-gallery-heart-pop .34s cubic-bezier(.2, .9, .3, 1.1) both; }
+}
+@keyframes dti-gallery-heart-pop {
+  45% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+`
+    const GALLERY_VIEWS = [['play', '游玩画廊', 'play'], ['card', '卡片画廊', 'cards'], ['favorite', '收藏', 'heart']]
+    function galleryIcon(name, ...paths) {
+      return h('svg', {
+        className: 'dti-gallery-' + name, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8,
+        strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: 'false',
+      }, ...paths.map(path => h('path', typeof path === 'string' ? { d: path } : path)))
+    }
+    const GALLERY_ICONS = { ...Object.fromEntries(Object.entries({
+      panels: 'M3 5h4v14H3zm7 0h4v14h-4zm7 0h4v14h-4z',
+      masonry: 'M3 4h5v10H3zm0 13h5v3H3zm8-13h5v5h-5zm0 8h5v8h-5zm8-8h2v16h-2z',
+      play: 'M4 5h16v14H4zm6 4 5 3-5 3z',
+      cards: 'M7 7h13v13H7zm-3 9V4h12m-6 13 3-4 4 4m-6-6h.1',
+      heart: 'M12 20 5 13c-4-4 2-9 7-4 5-5 11 0 7 4z',
+      refresh: 'M20 7v5h-5m4.5 0a7.5 7.5 0 1 0-1.6 4.6',
+      preview: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',
+      select: 'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6m4-2 3 3 5-6',
+      exit: 'M6 6l12 12M18 6 6 18',
+      deselect: 'M4 4h16v16H4zm4 8h8',
+      download: 'M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4',
+      prompt: 'M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4',
+      redraw: 'm6 15 10-10 3 3L9 18l-4 1zm8-8 3 3',
+      imageEdit: 'M4 18V5h16v6m-16 7h7m-7-3 4-4 3 3m-1-5h.1m7 3v8m-4-4h8',
+    }).map(([key, d]) => [key, galleryIcon(key, d)])),
+      delete: galleryIcon('delete', 'M6 7l1 13h10l1-13M10 10.5v6m4-6v6',
+        { className: 'dti-gallery-trash-lid', d: 'M4 7h16M9 7V4h6v3' }),
+    }
+
+    function galleryButton(label, props = {}, content = label) {
+      const { danger, ...attributes } = props
+      return h('button', { type: 'button', 'aria-label': label, title: content === label ? undefined : label,
+        className: 'dti-gallery-action' + (danger ? ' dti-gallery-danger' : ''), ...attributes }, content)
+    }
+
+    function GalleryHoldDelete({ label, disabled, onDelete }) {
+      const [holding, setHolding] = useState(false)
+      const [armed, setArmed] = useState(false)
+      const active = React.useRef(null)
+      const armTimer = React.useRef(0)
+      const keyboard = React.useRef(false)
+      const hintId = React.useId()
+      function reset() {
+        clearTimeout(active.current?.timer)
+        active.current = null
+        setHolding(false)
+      }
+      function disarm() {
+        clearTimeout(armTimer.current)
+        setArmed(false)
+      }
+      React.useEffect(() => () => {
+        clearTimeout(active.current?.timer)
+        clearTimeout(armTimer.current)
+      }, [])
+      React.useEffect(() => {
+        if (disabled) { reset(); disarm() }
+      }, [disabled])
+      function start(press) {
+        if (disabled || active.current) return
+        disarm()
+        press.timer = setTimeout(() => { reset(); void onDelete() }, 500)
+        active.current = press
+        setHolding(true)
+      }
+      function endPointer(event) {
+        if (active.current?.pointer === event.pointerId) reset()
+      }
+      return h(React.Fragment, null, galleryButton(label, {
+        className: 'dti-gallery-action dti-gallery-danger dti-gallery-hold-delete', disabled,
+        title: '按住半秒删除', 'aria-describedby': hintId,
+        'data-holding': holding ? '' : undefined, 'data-armed': armed ? '' : undefined,
+        onPointerDown(event) {
+          if (!event.isPrimary || event.button !== 0 || active.current) return
+          keyboard.current = false
+          event.currentTarget.setPointerCapture(event.pointerId)
+          start({ pointer: event.pointerId, x: event.clientX, y: event.clientY })
+        },
+        onPointerMove(event) {
+          const press = active.current
+          if (press?.pointer === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) reset()
+        },
+        onPointerUp: endPointer, onPointerCancel: endPointer, onLostPointerCapture: endPointer,
+        onContextMenu(event) { event.preventDefault() },
+        onBlur() { reset(); disarm() },
+        onKeyDown(event) {
+          if (event.key === 'Escape') { reset(); disarm(); return }
+          if (event.key !== ' ' && event.key !== 'Enter') return
+          event.preventDefault()
+          keyboard.current = true
+          if (!event.repeat) start({ key: event.key })
+        },
+        onKeyUp(event) {
+          if (event.key !== ' ' && event.key !== 'Enter') return
+          event.preventDefault()
+          if (active.current?.key === event.key) reset()
+          keyboard.current = false
+        },
+        onClick(event) {
+          event.stopPropagation()
+          // Assistive technology can activate the button without a pointer or a held key.
+          if (event.detail || keyboard.current) return
+          if (armed) { disarm(); void onDelete(); return }
+          setArmed(true)
+          armTimer.current = setTimeout(disarm, 2500)
+        },
+      }, GALLERY_ICONS.delete),
+      h('span', { id: hintId, role: 'status', className: 'dti-gallery-hold-hint' },
+        armed ? '再次激活确认删除' : '按住半秒删除'))
+    }
+
+    function GalleryViewNavigation({ view, deleting, switchView }) {
+      const nav = React.useRef(null)
+      const [preview, setPreview] = React.useState('')
+      const visible = GALLERY_VIEWS.some(([key]) => key === preview) ? preview : view
+      React.useLayoutEffect(() => {
+        const container = nav.current
+        const buttons = Array.from(container.querySelectorAll('button[data-gallery-view]'))
+        const option = buttons.find(button => button.dataset.galleryView === visible)
+        if (!option) return
+        container.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([key]) => key === visible)))
+        const placeIndicator = () => {
+          container.style.setProperty('--dti-gallery-x', option.offsetLeft + 'px')
+          container.style.setProperty('--dti-gallery-y', option.offsetTop + 'px')
+          container.style.setProperty('--dti-gallery-width', option.offsetWidth + 'px')
+          container.style.setProperty('--dti-gallery-height', option.offsetHeight + 'px')
+        }
+        placeIndicator()
+        const observer = new ResizeObserver(placeIndicator)
+        observer.observe(container)
+        buttons.forEach(button => observer.observe(button))
+        return () => observer.disconnect()
+      }, [view, visible])
+      return h('div', {
+        ref: nav, className: 'dti-gallery-views', role: 'group', 'aria-label': '画廊视图',
+        onPointerLeave: () => { setPreview(''); nav.current?.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([key]) => key === view))) },
+      }, GALLERY_VIEWS.map(([key, label, icon]) => galleryButton(label, {
+        key, 'data-gallery-view': key, 'aria-pressed': view === key, disabled: deleting,
+        onPointerEnter: event => {
+          if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
+          setPreview(key)
+          nav.current?.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([item]) => item === key)))
+        },
+        onClick: () => { setPreview(''); switchView(key) },
+      }, GALLERY_ICONS[icon])))
+    }
+
+    function positionGalleryMenu(menu, trigger) {
+      const button = trigger.getBoundingClientRect()
+      const width = menu.offsetWidth
+      const height = menu.offsetHeight
+      const gap = 4
+      const safe = 8
+      const preferredLeft = getComputedStyle(trigger).direction === 'rtl' ? button.left : button.right - width
+      const preferredTop = button.bottom + gap + height + safe <= window.innerHeight ? button.bottom + gap : button.top - gap - height
+      const left = Math.max(safe, Math.min(preferredLeft, window.innerWidth - width - safe))
+      const top = Math.max(safe, Math.min(preferredTop, window.innerHeight - height - safe))
+      menu.style.setProperty('--dti-menu-left', left + 'px')
+      menu.style.setProperty('--dti-menu-top', top + 'px')
+      menu.dataset.positioned = ''
+    }
+
+    function GalleryTile({ entry, selecting, selected, onPreview, quickActions, actions }) {
+      const id = React.useId()
+      const trigger = React.useRef(null)
+      const menuRef = React.useRef(null)
+      const [revealed, reveal] = React.useState(false)
+      const [failedImage, setFailedImage] = React.useState(null)
+      const fallbackUsed = failedImage?.url === entry.url
+      const thumbnail = fallbackUsed ? failedImage.fallback : entry.url || entry.fallbackUrl
+      const popover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype
+      const fallback = popover && !(CSS.supports('position-area: block-end span-inline-start') && CSS.supports('position-try-fallbacks: flip-block'))
+      const hasActions = actions.length > 0
+      React.useLayoutEffect(() => {
+        const menu = menuRef.current
+        const toggle = trigger.current
+        if (!popover || !menu || !toggle) return
+        const tile = toggle.closest('article')
+        const place = () => { if (menu.matches(':popover-open')) positionGalleryMenu(menu, toggle) }
+        const stop = () => {
+          if (!fallback) return
+          window.removeEventListener('resize', place)
+          window.removeEventListener('scroll', place, true)
+          tile?.removeEventListener('transitionend', place)
+          delete menu.dataset.positioned
+        }
+        const onToggle = () => {
+          if (!menu.matches(':popover-open')) { stop(); return }
+          if (fallback) {
+            place()
+            window.addEventListener('resize', place)
+            window.addEventListener('scroll', place, true)
+            tile?.addEventListener('transitionend', place)
+          }
+          menu.querySelector('button:not([disabled])')?.focus({ preventScroll: true })
+        }
+        menu.addEventListener('toggle', onToggle)
+        return () => { stop(); menu.removeEventListener('toggle', onToggle) }
+      }, [fallback, hasActions, popover])
+      const menuLabel = '图片操作 ' + entry.label
+      const more = h('span', { 'aria-hidden': true }, '⋯')
+      const menu = h('div', {
+        className: 'dti-gallery-menu', role: 'group', 'aria-label': menuLabel,
+        ...(popover ? { ref: menuRef, id, popover: 'auto', 'data-fallback': fallback || undefined } : {}),
+      }, actions.map(action => galleryButton(action.label, {
+        key: action.label,
+        onClick: event => {
+          const menu = event.currentTarget.parentElement
+          if (popover) menu.hidePopover()
+          else menu.parentElement.open = false
+          trigger.current?.focus({ preventScroll: true })
+          action.run()
+        },
+      }, GALLERY_ICONS[action.icon])))
+      return h('article', {
+        className: 'dti-gallery-tile', 'data-gallery-key': entry.readOnly ? undefined : entry.key,
+        'data-play-job-id': entry.source === 'play' ? entry.id : undefined,
+        'data-card-image': entry.source === 'card' || undefined,
+        'data-selecting': selecting || undefined,
+        'data-revealed': revealed || undefined,
+        onBlur: event => { if (!event.currentTarget.contains(event.relatedTarget)) reveal(false) },
+      },
+        h('button', {
+          type: 'button', className: 'dti-gallery-preview', onClick: event => {
+            if (entry.source !== 'card' && event.nativeEvent.pointerType === 'touch' && actions.length && !revealed) {
+              event.currentTarget.focus({ preventScroll: true })
+              reveal(true)
+            } else onPreview(event)
+          },
+          'aria-label': (selecting ? '选择 ' : '查看大图 ') + entry.label,
+          'aria-pressed': selecting ? selected : undefined,
+          onContextMenu: actions.length ? event => { event.preventDefault(); trigger.current?.click() } : undefined,
+        },
+          thumbnail ? h('img', { key: thumbnail, src: thumbnail, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async',
+            onError: () => setFailedImage({ url: entry.url, fallback: thumbnail === entry.fallbackUrl ? '' : entry.fallbackUrl }) })
+            : h('span', { className: 'dti-gallery-missing' }, '图片暂不可用'),
+          selecting ? h('span', { className: 'dti-gallery-check', 'aria-hidden': true }, selected ? '✓' : '') : null),
+        selecting ? null : h('footer', { className: 'dti-gallery-tile-footer' },
+          h('div', { className: 'dti-gallery-title' },
+            h('span', { className: 'dti-gallery-caption', title: entry.captionTitle || entry.caption }, entry.caption),
+            entry.meta ? h('span', { className: 'dti-gallery-caption-meta' }, entry.meta) : null),
+          actions.length ? h('div', { className: 'dti-gallery-card-actions' },
+            quickActions,
+            h('div', { className: 'dti-gallery-action-set' }, popover
+              ? h(React.Fragment, null, galleryButton(menuLabel, { ref: trigger, popoverTarget: id, title: '图片操作' }, more), menu)
+              : h('details', null, h('summary', { ref: trigger, className: 'dti-gallery-action', 'aria-label': menuLabel, title: '图片操作' }, more), menu))) : null),
+      )
+    }
+
+    /** 收藏跨两个来源，旧记录仍按既有的回收标记过滤。 */
     function galleryVisible(view) {
-      const mode = galleryMode(view)
-      return item => Boolean(item) && (mode === 'trash'
-        ? Boolean(item.trashedAt)
-        : !item.trashedAt && (mode !== 'favorite' || item.favorite === true))
+      return item => Boolean(item) && !item.trashedAt && (view !== 'favorite' || item.favorite === true)
     }
     /** 画廊要用的 tavernUi：取不到就退化成会话短码，不能让整页白屏。 */
     function galleryTavernUi() {
       try { const ui = cardGalleryCtx?.get?.('tavernUi'); if (ui) return ui } catch { /* 没声明依赖的服务会当场抛 */ }
       return typeof tavernUiService === 'object' && tavernUiService ? tavernUiService : null
     }
-    const galleryPad = value => String(value).padStart(2, '0')
-    function galleryStamp(at) {
-      const date = new Date(at)
-      return galleryPad(date.getMonth() + 1) + '-' + galleryPad(date.getDate()) + ' ' + galleryPad(date.getHours()) + ':' + galleryPad(date.getMinutes())
-    }
-
     function GalleryPanel({ revision = 0, onEditImage } = {}) {
       const [view, setView] = useState('play')
       // null = 这份来源还没拉到；空数组 = 拉到了但没有图。
@@ -7538,27 +10579,34 @@ function versionsOf(jobId) {
       const [cards, setCards] = useState(null)
       const [legacy, setLegacy] = useState([])
       const [games, setGames] = useState({})
+      const [cardScope, setCardScope] = useState('')
+      const [conversationScope, setConversationScope] = useState('')
       const [note, setNote] = useState('读取中…')
       const [tick, setTick] = useState(0)
       const [select, setSelect] = useState(false)
       const [picked, setPicked] = useState({})
       const [prompt, setPrompt] = useState(null)
-      const [deletion, setDeletion] = useState(null)
       const [deleting, setDeleting] = useState(false)
       const [deleteNote, setDeleteNote] = useState('')
       const [exporting, setExporting] = useState(null)
-      const [closedGroups, setClosedGroups] = useState({})
       const deleteBusy = React.useRef(false)
+      const promptDialog = React.useRef(null)
+      const promptOpen = prompt !== null
+      React.useLayoutEffect(() => {
+        const dialog = promptDialog.current
+        if (!dialog) return
+        dialog.showModal()
+        return () => dialog.close()
+      }, [promptOpen])
 
-      const mode = galleryMode(view)
       const visible = galleryVisible(view)
 
-      // 游玩来源：服务端按收藏 / 回收站筛过一遍，前端再按同一套规则兜底。
+      // 游玩来源由服务端先筛收藏，前端同样应用筛选规则。
       React.useEffect(() => {
         if (view === 'card') return undefined
         let alive = true
         setNote('读取中…')
-        jsonFetch(BASE + '/history?source=play&gallery=' + galleryMode(view)).then(result => {
+        jsonFetch(BASE + '/history?source=play&gallery=' + (view === 'favorite' ? 'favorite' : '')).then(result => {
           if (!alive) return
           const list = Array.isArray(result?.jobs) ? result.jobs : []
           setJobs(list)
@@ -7578,7 +10626,7 @@ function versionsOf(jobId) {
         return () => { alive = false }
       }, [view, tick, revision])
 
-      // 卡片来源：工作台自己记的画廊，收藏和回收站标记跟着记录走。
+      // 卡片来源由工作台的画廊接口提供。
       React.useEffect(() => {
         if (view === 'play') return undefined
         let alive = true
@@ -7606,17 +10654,24 @@ function versionsOf(jobId) {
       }, [view, tick, revision])
 
       // 按局 / 按会话查标题，两个来源共用同一个查询。
-      const gameIds = [...new Set([
+      const gameIds = JSON.stringify([...new Set([
         ...(jobs ?? []).map(job => job.gameId),
         ...(cards ?? []).map(item => item.session),
         ...legacy.map(item => item.gameId),
-      ].filter(Boolean))].sort().join(',')
+      ].filter(Boolean))].sort())
       React.useEffect(() => {
-        if (!gameIds) return undefined
+        const ids = JSON.parse(gameIds)
+        if (!ids.length) return undefined
         const service = galleryTavernUi()
         if (!service || typeof service.getGames !== 'function') return undefined
         let alive = true
-        service.getGames(gameIds.split(',')).then(value => { if (alive) setGames(value || {}) }, () => {})
+        const requests = []
+        for (let start = 0; start < ids.length; start += 500) requests.push(service.getGames(ids.slice(start, start + 500)))
+        Promise.allSettled(requests).then(results => {
+          if (!alive) return
+          const found = results.filter(result => result.status === 'fulfilled').map(result => result.value || {})
+          setGames(previous => Object.assign({}, previous, ...found))
+        })
         return () => { alive = false }
       }, [gameIds])
 
@@ -7628,27 +10683,28 @@ function versionsOf(jobId) {
           url: galleryImageUrl(job.id),
           label: job.label || '未命名',
           alt: job.label || '图',
-          caption: (job.label || '未命名') + ' · ' + (job.size || ''),
+          caption: job.label || '未命名',
+          meta: job.size,
           captionTitle: '',
-          favorite: job.favorite === true, trashedAt: job.trashedAt || null,
+          favorite: job.favorite === true,
           at: Number(job.completedAt || job.createdAt) || 0,
-          group: 'play:' + (job.gameId || ''),
+          scopeKey: 'play:' + (job.gameId || ''),
           readOnly: false,
         }))
       const cardEntries = (view === 'play' ? [] : (cards ?? []).filter(item => item && item.id && visible(item))).map(item => {
-        // 说明行和游玩画廊一样是「名字 · 尺寸」，渠道和 Seed 放进悬浮提示，别把这一行挤爆。
         const label = [item.preset || '默认画风', item.size].filter(Boolean).join(' · ')
         return {
           key: 'card:' + item.id, source: 'card', id: item.id, item,
-          url: item.url,
+          url: cardGalleryImageSource(item.url),
+          fallbackUrl: item.jobId || /^card-[a-f0-9-]{36}$/i.test(item.id) ? galleryImageUrl(item.jobId || item.id) : '',
           label,
-          // 图片的可读描述用提示词（和卡片工作台原来一致），按钮说明用「画风 · 尺寸」。
-          alt: String(item.prompt || item.file || label),
-          caption: label,
+          alt: label,
+          caption: item.preset || '默认画风',
+          meta: item.size,
           captionTitle: [item.preset || '默认画风', item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
-          favorite: item.favorite === true, trashedAt: item.trashedAt || null,
+          favorite: item.favorite === true,
           at: Number(item.at) || 0,
-          group: 'card:' + (item.session || ''),
+          scopeKey: 'card:' + (item.session || ''),
           readOnly: false,
         }
       })
@@ -7659,64 +10715,79 @@ function versionsOf(jobId) {
         alt: item.description || '插图',
         caption: '第 ' + item.turn + ' 轮 · 早期插图',
         captionTitle: item.description || '',
-        favorite: false, trashedAt: null,
+        favorite: false,
         at: Number(item.createdAt) || 0,
-        group: item.gameId ? 'play:' + item.gameId : 'legacy:' + (item.gameTitle || ''),
+        scopeKey: item.gameId ? 'play:' + item.gameId : 'legacy:' + (item.gameTitle || ''),
         legacyTitle: item.gameTitle || '',
         gameDeleted: item.gameDeleted === true,
         readOnly: true,
       }))
-      const entries = [...playEntries, ...legacyEntries, ...cardEntries]
+      const entries = [...playEntries, ...legacyEntries, ...cardEntries].sort((a, b) => b.at - a.at)
 
-      // 分组：游玩按局、卡片按会话；组内与组间都是新的在前。
-      const groups = new Map()
+      // 筛选项按最近图片排序，同一对话可以横跨多个来源。
+      const scopes = new Map()
       for (const entry of entries) {
-        if (!groups.has(entry.group)) {
-          groups.set(entry.group, { key: entry.group, source: entry.group.startsWith('card:') ? 'card' : 'play', items: [] })
+        if (!scopes.has(entry.scopeKey)) {
+          const separator = entry.scopeKey.indexOf(':')
+          const source = entry.scopeKey.slice(0, separator)
+          const session = source === 'legacy' ? '' : entry.scopeKey.slice(separator + 1)
+          const metadata = games[session]
+          const cardName = typeof metadata === 'object' ? metadata?.cardName : ''
+          const cardPath = typeof metadata === 'object' ? metadata?.cardPath : ''
+          const cardKey = cardPath ? 'path:' + cardPath : cardName ? 'name:' + cardName : 'unbound'
+          scopes.set(entry.scopeKey, {
+            cardKey,
+            cardName: cardName || (cardPath ? '未命名卡片' : '未归属卡片'),
+            conversationKey: session ? 'session:' + session : entry.scopeKey,
+            title: (typeof metadata === 'string' ? metadata : metadata?.title || metadata?.name) || '',
+            fallbackTitle: source === 'card'
+              ? (session ? '未命名工作台会话' : '未归属会话')
+              : session ? '未找到对话' : source === 'legacy' ? '早期插图' : '未归属对话',
+          })
         }
-        const group = groups.get(entry.group)
-        if (entry.legacyTitle) group.legacyTitle = group.legacyTitle || entry.legacyTitle
-        if (entry.gameDeleted) group.deleted = true
-        group.items.push(entry)
+        const scope = scopes.get(entry.scopeKey)
+        if (entry.legacyTitle && !scope.title) scope.title = entry.legacyTitle
+        if (entry.gameDeleted) scope.deleted = true
       }
-      for (const group of groups.values()) group.items.sort((a, b) => b.at - a.at)
-      const ordered = [...groups.values()].sort((a, b) => (b.items[0]?.at || 0) - (a.items[0]?.at || 0))
-      const flat = ordered.flatMap(group => group.items)
-      // 收藏 / 回收站里两档来源混在一起，组标题要带上来源，否则分不清是哪个画廊的图。
-      const mixed = view === 'favorite' || view === 'trash'
+      const cardOptions = new Map(Array.from(scopes.values(), scope => [scope.cardKey, scope.cardName]))
+      const selectedCard = cardOptions.has(cardScope) ? cardScope : ''
+      const cardScopes = [...scopes.values()].filter(scope => !selectedCard || scope.cardKey === selectedCard)
+      const conversationOptions = new Map(cardScopes.map(scope => [
+        scope.conversationKey, (scope.title || scope.fallbackTitle) + (scope.deleted ? '（已删除）' : ''),
+      ]))
+      const selectedConversation = conversationOptions.has(conversationScope) ? conversationScope : ''
+      const flat = entries.filter(entry => {
+        const scope = scopes.get(entry.scopeKey)
+        return (!selectedCard || scope.cardKey === selectedCard) &&
+          (!selectedConversation || scope.conversationKey === selectedConversation)
+      })
 
-      function groupLabel(group) {
-        const latest = group.items[0]?.at || 0
-        const tail = latest ? ' · ' + galleryStamp(latest) : ''
-        const head = group.key.slice(group.key.indexOf(':') + 1)
-        if (group.source === 'card') {
-          const raw = games[head]
-          const text = typeof raw === 'string' ? raw : String(raw?.title || raw?.cardName || raw?.name || '')
-          return (mixed ? '卡片 · ' : '') + (text || '会话 ' + head.replace(/^session-/, '').slice(0, 8)) + tail
-        }
-        const prefix = mixed ? '游玩 · ' : ''
-        if (group.key.startsWith('legacy:')) return prefix + (group.legacyTitle || '早期插图') + tail
-        if (!head) return prefix + '未归属对局（在设置里试画的图）' + tail
-        const raw = games[head]
-        const text = typeof raw === 'string' ? raw : String(raw?.title || raw?.cardName || raw?.name || '')
-        return prefix + (text || group.legacyTitle || '已删除的对局') + (group.deleted ? '（已删除）' : '') + tail
+      function resetResultSelection() {
+        setSelect(false); setPicked({}); setDeleteNote('')
+        setPrompt(null)
       }
-
       const switchView = next => {
         if (next === view) return
         setView(next)
-        setSelect(false); setPicked({}); setDeletion(null); setDeleteNote('')
-        setPrompt(null); setClosedGroups({}); setExporting(null)
+        setCardScope(''); setConversationScope('')
+        resetResultSelection()
+        setExporting(null)
         setNote('读取中…')
       }
-      const toggleGroup = key => setClosedGroups(current => Object.assign({}, current, { [key]: !current[key] }))
 
-      function preview(entry) {
+      function preview(entry, trigger) {
         if (!flat.length) return
-        const images = flat.map(item => ({ url: item.url, alt: item.alt || item.label }))
+        const images = flat.map(item => ({ url: item.url || item.fallbackUrl, alt: item.alt || item.label,
+          key: item.key, fallbackUrl: item.url ? item.fallbackUrl : undefined }))
         const index = entry ? Math.max(0, flat.findIndex(item => item.key === entry.key)) : 0
-        const title = view === 'card' ? '卡片画廊' : view === 'favorite' ? '收藏' : view === 'trash' ? '回收站' : '游玩画廊'
-        openImageOverlay?.({ open: true, images, note: title, index })
+        const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || '图片预览'
+        const source = trigger?.querySelector('img')
+        const fallback = images[index]?.fallbackUrl
+        if (source?.naturalWidth && fallback && (fallback === source.currentSrc || fallback === source.getAttribute('src'))) {
+          images[index] = { ...images[index], url: source.currentSrc, fallbackUrl: undefined }
+        }
+        openImageOverlay?.({ open: true, images, note: title, gallery: true, index, source,
+          key: entry?.key, launchBox: source?.getBoundingClientRect() })
       }
 
       function openInEditor(entry) {
@@ -7725,14 +10796,30 @@ function versionsOf(jobId) {
       }
 
       async function readPrompt(entry, field) {
-        if (entry.source === 'card') return String((field === 'negative' ? entry.item?.negative : entry.item?.prompt) || '')
         if (entry.source === 'legacy') return ''
-        const keys = field === 'negative' ? ['negative'] : ['positive', 'prompt', 'submittedPrompt', 'rawPrompt']
-        const job = entry.job || {}
-        const detail = keys.some(key => typeof job[key] === 'string' && job[key]) ? job
-          : (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(entry.id), { cache: 'no-store' })).job
-        if (!detail) throw new Error('没有找到这张图的记录')
-        return String(keys.map(key => detail[key]).find(value => typeof value === 'string' && value) || '')
+        const negative = field === 'negative'
+        const keys = negative ? ['submittedNegative', 'negative'] : ['submittedPrompt', 'positive', 'prompt', 'rawPrompt']
+        const readJob = async id => (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(id), { cache: 'no-store' })).job
+        let detail = entry.job
+        let base
+        if (entry.source === 'card') {
+          base = entry.item?.[negative ? 'negative' : 'prompt']
+          const jobId = entry.item?.jobId
+          if (jobId) {
+            try { detail = await readJob(jobId) } catch { /* 底图仍可读取画廊保存的提示词。 */ }
+          }
+        } else if (!keys.some(key => typeof detail?.[key] === 'string')) {
+          detail = await readJob(entry.id)
+          if (!detail) throw new Error('没有找到这张图的记录')
+        }
+        base ??= keys.map(key => detail?.[key]).find(value => typeof value === 'string')
+        const characters = Array.isArray(detail?.submittedCharacters) ? detail.submittedCharacters : []
+        const roles = characters.map((character, index) => {
+          const text = character?.[negative ? 'uc' : 'prompt']
+          if (!text) return ''
+          return '角色 ' + (index + 1) + (character.centers ? '（位置 ' + character.centers + '）' : '') + '\n' + text
+        }).filter(Boolean)
+        return [base, ...roles].filter(Boolean).join('\n\n')
       }
 
       async function showPrompt(entry, field) {
@@ -7808,61 +10895,34 @@ function versionsOf(jobId) {
         }
       }
 
-      async function trashPicked() {
-        const targets = pickedEntries()
-        if (!targets.length) return
-        const ask = typeof window !== 'undefined' && typeof window.confirm === 'function'
-        if (ask && !window.confirm('将 ' + targets.length + ' 张图移到回收站？')) return
-        for (const entry of targets) await updateEntry(entry, 'trash')
-        setPicked({})
-      }
-
-      function requestDeletion(keys, all = false) {
-        if (deleteBusy.current || !all && !keys.length) return
-        setDeleteNote('')
-        setDeletion({ keys, all })
-      }
-
-      // 彻底删除：按来源分两批走，各自只认自己回收站里的图。
-      async function confirmDeletion() {
-        if (!deletion || deleteBusy.current) return
+      async function deleteEntries(targets) {
+        if (!targets.length || deleteBusy.current) return
         deleteBusy.current = true
         setDeleting(true)
         setDeleteNote('')
-        const playIds = [], cardIds = []
-        for (const entry of flat) {
-          if (entry.source === 'legacy') continue
-          if (!deletion.all && !deletion.keys.includes(entry.key)) continue
-          ;(entry.source === 'card' ? cardIds : playIds).push(entry.id)
-        }
         let removed = 0
         const failures = []
         try {
-          if (playIds.length) {
-            const response = await jsonFetch(BASE + '/gallery-delete', {
-              method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify(deletion.all ? { all: true } : { ids: playIds, all: false }),
-            })
-            const deleted = new Set(response?.deleted || [])
-            removed += deleted.size
-            setJobs(list => list && list.filter(job => !deleted.has(job.id)))
-            for (const failure of response?.failed || []) failures.push(String(failure?.error || '删除失败'))
-          }
-          if (cardIds.length) {
-            const response = await jsonFetch(CARD_GALLERY_API + '/gallery-delete', {
-              method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify(deletion.all ? { all: true } : { ids: cardIds, all: false }),
-            })
-            const deleted = new Set(response?.deleted || [])
-            removed += deleted.size
-            setCards(list => list && list.filter(item => !deleted.has(item.id)))
-            for (const failure of response?.failed || []) failures.push(String(failure?.error || '删除失败'))
+          const sources = [['play', BASE, setJobs], ['card', CARD_GALLERY_API, setCards]]
+          for (const [source, base, setEntries] of sources) {
+            const ids = targets.filter(entry => entry.source === source).map(entry => entry.id)
+            if (!ids.length) continue
+            try {
+              const response = await jsonFetch(base + '/gallery-delete', {
+                method: 'POST', headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ ids, direct: true }),
+              })
+              if (!Array.isArray(response?.deleted)) throw new Error('未收到删除结果')
+              const deleted = new Set(response.deleted)
+              removed += deleted.size
+              setEntries(list => list && list.filter(entry => !deleted.has(entry.id)))
+              for (const failure of response.failed || []) failures.push(String(failure?.error || '删除失败'))
+            } catch (error) {
+              for (let i = 0; i < ids.length; i++) failures.push(String(error?.message ?? error))
+            }
           }
           setPicked({})
-          setDeletion(null)
-          setDeleteNote('已彻底删除 ' + removed + ' 张图' + (failures.length ? '，' + failures.length + ' 张删除失败：' + failures[0] : ''))
-        } catch (error) {
-          setDeleteNote('删除失败：' + (error?.message ?? error))
+          setDeleteNote('已删除 ' + removed + ' 张图' + (failures.length ? '，' + failures.length + ' 张删除失败：' + failures[0] : ''))
         } finally {
           setTick(n => n + 1)
           deleteBusy.current = false
@@ -7870,165 +10930,112 @@ function versionsOf(jobId) {
         }
       }
 
-      function openMenu(event, entry) {
-        if (typeof openContextMenu !== 'function' || entry.readOnly) return
-        const items = [
-          { icon: '🖼', label: '查看大图', onClick: () => preview(entry) },
-          entry.source === 'play' ? { icon: '✏️', label: '改提示词重画', onClick: () => { if (typeof openEditorFor === 'function') openEditorFor(entry.id, entry.label) } } : null,
-          { icon: '📋', label: '查看完整提示词', onClick: () => showPrompt(entry, 'positive') },
-          { label: '查看负面提示词', onClick: () => showPrompt(entry, 'negative') },
-        ]
-        if (mode === 'trash') items.push(
-          { label: '恢复到画廊', onClick: () => updateEntry(entry, 'restore') },
-          { label: '彻底删除', onClick: () => requestDeletion([entry.key]) },
-        )
-        else items.push(
-          { label: '用这张图编辑', onClick: () => openInEditor(entry) },
-          { label: entry.favorite ? '取消收藏' : '收藏', onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite') },
-          { label: '移到回收站', onClick: () => updateEntry(entry, 'trash') },
-        )
-        openContextMenu({ x: event.clientX, y: event.clientY, items: items.filter(Boolean) })
-      }
 
       function tile(entry) {
-        // 早期插图是 Tavern 原生画的，只读，不给任何操作按钮。
-        if (entry.readOnly) {
-          return h('div', { key: entry.key, style: GALLERY_TILE },
-            h('button', { type: 'button', onClick: () => preview(entry), title: entry.captionTitle || '查看大图',
-              style: { display: 'block', width: '100%', padding: 0, border: 0, background: 'none', cursor: 'zoom-in' } },
-              h('img', { src: entry.url, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async', style: GALLERY_THUMB })),
-            h('div', { style: GALLERY_CAPTION }, entry.caption),
-          )
+        const selected = Boolean(picked[entry.key])
+        const selecting = select && !entry.readOnly
+        const actions = []
+        const action = (label, icon, run) => actions.push({ label: label + ' ' + entry.label, icon, run })
+        const quickActions = []
+        if (!select && !entry.readOnly) {
+          action('查看提示词', 'prompt', () => showPrompt(entry, 'positive'))
+          if (entry.source === 'play' && typeof openEditorFor === 'function') {
+            action('改提示词重画', 'redraw', () => openEditorFor(entry.id, entry.label))
+          }
+          if (typeof onEditImage === 'function') action('图生图', 'imageEdit', () => openInEditor(entry))
+          const favoriteLabel = entry.favorite ? '取消收藏' : '收藏'
+          quickActions.push(galleryButton(favoriteLabel + ' ' + entry.label, {
+            key: 'favorite', title: favoriteLabel, 'aria-pressed': entry.favorite,
+            onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite'),
+          }, GALLERY_ICONS.heart))
+          quickActions.push(h(GalleryHoldDelete, { key: 'delete', label: '删除 ' + entry.label,
+            disabled: deleting, onDelete: () => deleteEntries([entry]) }))
         }
-        const on = Boolean(picked[entry.key])
-        return h('div', {
-          key: entry.key,
-          'data-gallery-key': entry.key,
-          // 游玩图保留原来的作业锚点，宿主/脚本按它定位单张图。
-          'data-play-job-id': entry.source === 'play' ? entry.id : undefined,
-          style: {
-            ...GALLERY_TILE,
-            border: select && on ? '2px solid var(--dsw-alias-brand-primary)' : GALLERY_TILE.border,
-            boxShadow: select && on ? '0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 25%, transparent)' : 'none',
-          },
-        },
-          h('img', {
-            src: entry.url, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async',
-            title: '左键看大图　右键出菜单',
-            style: { ...GALLERY_THUMB, cursor: 'zoom-in' },
-            onClick: () => {
-              if (select) { setPicked(current => Object.assign({}, current, { [entry.key]: !current[entry.key] })); return }
-              preview(entry)
-            },
-            onContextMenu: event => { event.preventDefault(); openMenu(event, entry) },
-          }),
-          select ? h('div', {
-            style: { position: 'absolute', top: '6px', left: '6px', width: '24px', height: '24px', borderRadius: '6px', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 50%, transparent)', background: on ? 'var(--dsw-alias-brand-primary)' : 'rgba(0,0,0,.5)', color: 'var(--dsw-alias-label-primary)', fontSize: '15px', lineHeight: '22px', textAlign: 'center' },
-          }, on ? '✓' : '') : null,
-          !select ? h('button', {
-            type: 'button',
-            title: mode === 'trash' ? '恢复到画廊' : '移到回收站',
-            disabled: deleting,
-            'aria-label': (mode === 'trash' ? '恢复 ' : '回收 ') + entry.label,
-            onClick: event => { event.stopPropagation(); updateEntry(entry, mode === 'trash' ? 'restore' : 'trash') },
-            style: {
-              position: 'absolute', top: '6px', right: '6px', width: '26px', height: '26px',
-              borderRadius: '7px', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 25%, transparent)',
-              background: 'rgba(0,0,0,.55)', color: 'var(--dsw-alias-state-error-primary)', cursor: 'pointer',
-              fontSize: '14px', lineHeight: 1, padding: 0,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-            },
-          }, mode === 'trash' ? '↩' : GALLERY_TRASH_ICON) : null,
-          h('div', { style: { ...GALLERY_CAPTION, display: 'flex', alignItems: 'center', gap: 6 } },
-            h('span', { title: entry.captionTitle || entry.caption, style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, entry.caption),
-            !select && mode !== 'trash' ? h('button', {
-              type: 'button',
-              'aria-label': (entry.favorite ? '取消收藏 ' : '收藏 ') + entry.label,
-              style: { ...S.tab(entry.favorite), padding: '2px 5px', fontSize: 11, flex: '0 0 auto' },
-              onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite'),
-            }, entry.favorite ? '已收藏' : '收藏') : null),
-          !select ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4, padding: '0 6px 6px' } },
-            h('button', { type: 'button', style: { ...buttonStyle, padding: '3px 5px', flex: '1 0 auto' }, 'aria-label': '查看提示词 ' + entry.label, onClick: () => showPrompt(entry, 'positive') }, '提示词'),
-            h('button', { type: 'button', style: { ...buttonStyle, padding: '3px 5px', flex: '1 0 auto' }, 'aria-label': '查看负面词 ' + entry.label, onClick: () => showPrompt(entry, 'negative') }, '负面'),
-            mode === 'trash'
-              ? h('button', { type: 'button', disabled: deleting, style: { ...buttonStyle, padding: '3px 5px', color: 'var(--dsw-alias-state-error-primary)' }, 'aria-label': '彻底删除 ' + entry.label, onClick: () => requestDeletion([entry.key]) }, '彻底删除')
-              : h('button', { type: 'button', style: { ...buttonStyle, padding: '3px 5px' }, 'aria-label': '图生图 ' + entry.label, onClick: () => openInEditor(entry) }, '图生图')) : null,
-          !select && prompt?.key === entry.key ? h('section', { 'aria-label': '图片提示词详情', style: { padding: 6, minWidth: 0 } },
-            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
-              h('strong', { style: { fontSize: 12 } }, prompt.field === 'negative' ? '完整负面提示词' : '完整正面提示词'),
-              h('button', { type: 'button', style: { ...buttonStyle, padding: '2px 5px' }, onClick: () => setPrompt(null) }, '收起提示词')),
-            prompt.loading ? h('p', { role: 'status', style: STRUCTURE_MUTED }, '正在读取提示词…')
-              : prompt.text ? h(React.Fragment, null,
-                h('textarea', { 'aria-label': prompt.field === 'negative' ? '完整负面提示词' : '完整正面提示词', readOnly: true, value: prompt.text, style: promptArea(100) }),
-                h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, onClick: copyPrompt }, '复制完整内容'))
-                : !prompt.note ? h('p', { role: 'status', style: STRUCTURE_MUTED }, prompt.field === 'negative' ? '这张图没有记录负面提示词' : '这张图没有记录正面提示词') : null,
-            prompt.note ? h('p', { role: 'status', style: STRUCTURE_MUTED }, prompt.note) : null) : null,
-        )
+        return h(GalleryTile, {
+          key: entry.key, entry, selecting, selected, quickActions, actions,
+          onPreview: event => selecting
+            ? setPicked(current => ({ ...current, [entry.key]: !current[entry.key] }))
+            : preview(entry, event.currentTarget),
+        })
       }
 
-      const title = view === 'play'
-        ? '画廊（插件 ' + playEntries.length + ' 张' + (legacyEntries.length ? ' · 早期 ' + legacyEntries.length + ' 张' : '') + '）'
-        : (view === 'card' ? '卡片画廊（' : view === 'favorite' ? '收藏（' : '回收站（') + flat.length + ' 张）'
+      const title = flat.length + ' 张图片' + (legacyEntries.length ? ' · 早期插图 ' + legacyEntries.length + ' 张' : '')
       const pickedCount = pickedEntries().length
-      // 只有当前视图真正用到的来源才算「还没拉到」，否则另一个来源的 null 会让按钮一直卡在读取中。
+      // 只有当前视图的来源会影响加载状态。
       const loading = view === 'card' ? cards === null : view === 'play' ? jobs === null : jobs === null || cards === null
+      const promptEntry = prompt ? flat.find(entry => entry.key === prompt.key) : null
 
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 } },
-        // 一级切换：两个来源 + 收藏 + 回收站，四条平级。
-        h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
-          GALLERY_VIEWS.map(([key, label]) =>
-            h('button', { key, type: 'button', style: S.tab(view === key), 'aria-pressed': view === key, disabled: deleting, onClick: () => switchView(key) }, label)),
-        ),
-        // 标题 + 刷新 / 浏览全部 / 批量选择：尺寸和排布沿用卡片工作台原来的「刷新 / 清空全部」那一排。
-        h('div', { style: GALLERY_ROW },
-          h('span', { 'data-gallery-title': '', style: { fontSize: 13, fontWeight: 600, marginRight: 6 } }, title),
-          h('button', { type: 'button', 'data-gallery-action': 'refresh', style: GALLERY_BUTTON, disabled: loading && !flat.length, onClick: () => { setNote('读取中…'); setTick(n => n + 1) } }, loading && !flat.length ? '读取中…' : '刷新'),
-          h('button', { type: 'button', 'data-gallery-action': 'preview-all', style: GALLERY_BUTTON, onClick: () => preview(), disabled: !flat.length }, '浏览全部'),
-          h('button', { type: 'button', 'data-gallery-action': 'select', style: GALLERY_BUTTON, disabled: deleting, onClick: () => { setSelect(value => !value); setPicked({}); setDeletion(null) } }, select ? '退出批量' : '批量选择'),
-          mode === 'trash' ? h('button', { type: 'button', style: { ...GALLERY_BUTTON, color: 'var(--dsw-alias-state-error-primary)' }, disabled: deleting || !flat.length, onClick: () => requestDeletion([], true) }, '清空回收站') : null,
-          select ? h('button', { type: 'button', style: GALLERY_BUTTON, onClick: () => setPicked(Object.fromEntries(flat.filter(entry => !entry.readOnly).map(entry => [entry.key, true]))) }, '全选') : null,
-          select ? h('button', { type: 'button', style: GALLERY_BUTTON, onClick: () => setPicked({}) }, '取消全选') : null,
-          select ? h('button', { type: 'button', style: GALLERY_BUTTON, disabled: deleting || Boolean(exporting?.busy) || !pickedCount, onClick: () => void exportEntries(pickedEntries()) }, '导出选中图片（' + pickedCount + '）') : null,
-          select ? h('button', {
-            type: 'button',
-            style: { ...GALLERY_BUTTON, borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 70%, transparent)', color: 'var(--dsw-alias-state-error-primary)' },
-            disabled: deleting || !pickedCount,
-            onClick: () => { const keys = pickedEntries().map(entry => entry.key); if (mode === 'trash') requestDeletion(keys); else void trashPicked() },
-          }, (mode === 'trash' ? '彻底删除（' : '移到回收站（') + pickedCount + '）') : null,
-          note ? h('span', { role: 'status', style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } }, note) : null,
-        ),
-        h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } }, GALLERY_HINT),
+      return h('section', {
+        'aria-label': '图片画廊', className: 'dti-gallery',
+      },
+        h('style', null, GALLERY_CSS),
+        h('div', { className: 'dti-gallery-header' },
+          h(GalleryViewNavigation, { view, deleting, switchView }),
+          h('div', { className: 'dti-gallery-tools' },
+            h('div', { className: 'dti-gallery-actions', role: 'group', 'aria-label': '画廊操作' },
+            galleryButton('刷新', {
+              'data-gallery-action': 'refresh', disabled: loading && !flat.length,
+              onClick: () => { setNote('读取中…'); setTick(n => n + 1) },
+            }, GALLERY_ICONS.refresh),
+            galleryButton('浏览全部', { 'data-gallery-action': 'preview-all', onClick: () => preview(), disabled: !flat.length }, GALLERY_ICONS.preview),
+            galleryButton(select ? '退出批量' : '批量选择', {
+              'data-gallery-action': 'select', disabled: deleting, 'aria-pressed': select,
+              onClick: () => { setSelect(value => !value); setPicked({}); setPrompt(null) },
+            }, select ? GALLERY_ICONS.exit : GALLERY_ICONS.select)))),
+        h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': '画廊筛选' },
+          h(LibraryFilter, { label: '卡片' },
+            h('select', { value: selectedCard, disabled: deleting || !cardOptions.size, onChange: event => {
+              setCardScope(event.target.value)
+              setConversationScope('')
+              resetResultSelection()
+            } },
+              h('option', { value: '' }, '全部卡片'),
+              [...cardOptions].sort((a, b) => (a[0] === 'unbound') - (b[0] === 'unbound') || a[1].localeCompare(b[1], 'zh'))
+                .map(([key, label]) => h('option', { key, value: key }, label)))),
+          h(LibraryFilter, { label: '对话' },
+            h('select', { value: selectedConversation, disabled: deleting || !conversationOptions.size, onChange: event => {
+              setConversationScope(event.target.value)
+              resetResultSelection()
+            } },
+              h('option', { value: '' }, '全部对话'),
+              [...conversationOptions].map(([key, label]) => h('option', { key, value: key }, label))))),
+        select ? h('div', { className: 'dti-gallery-batch', role: 'group', 'aria-label': '批量操作' },
+          galleryButton('全选', { onClick: () => setPicked(Object.fromEntries(flat.filter(entry => !entry.readOnly).map(entry => [entry.key, true]))) }, GALLERY_ICONS.select),
+          galleryButton('取消全选', { onClick: () => setPicked({}) }, GALLERY_ICONS.deselect),
+          galleryButton('导出选中图片（' + pickedCount + '）', {
+            disabled: deleting || Boolean(exporting?.busy) || !pickedCount, onClick: () => void exportEntries(pickedEntries()),
+          }, GALLERY_ICONS.download),
+          h(GalleryHoldDelete, { label: '删除（' + pickedCount + '）', disabled: deleting || !pickedCount,
+            onDelete: () => deleteEntries(pickedEntries()) }),
+          h('output', { 'aria-label': '已选图片数' }, pickedCount)) : null,
+        h('p', { className: 'dti-gallery-summary', 'data-gallery-title': '' }, loading && !flat.length ? '' : title),
+        note ? h('p', { role: 'status', className: 'dti-gallery-status' }, note) : null,
+        prompt ? h('dialog', {
+          ref: promptDialog, className: 'dti-gallery-prompt', 'aria-label': '图片提示词详情',
+          onCancel: event => { event.preventDefault(); setPrompt(null) },
+        },
+          h('h3', { style: { fontSize: 14, margin: '0 0 6px' } }, '图片提示词'),
+          h('div', { className: 'dti-gallery-prompt-bar' },
+            h('div', { className: 'dti-gallery-filters', role: 'group', 'aria-label': '提示词类型' },
+              galleryButton('正面提示词', { 'aria-pressed': prompt.field === 'positive', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'positive') }),
+              galleryButton('负面提示词', { 'aria-pressed': prompt.field === 'negative', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'negative') })),
+            galleryButton('关闭提示词', { onClick: () => setPrompt(null) }, '关闭')),
+          prompt.loading ? h('p', { role: 'status', className: 'dti-gallery-status' }, '正在读取提示词…')
+            : prompt.text ? h(React.Fragment, null,
+              h('textarea', { 'aria-label': prompt.field === 'negative' ? '完整负面提示词' : '完整正面提示词', readOnly: true, value: prompt.text, style: promptArea(140) }),
+              galleryButton('复制完整内容', { style: { marginTop: 4 }, onClick: copyPrompt }))
+              : !prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.field === 'negative' ? '这张图没有记录负面提示词' : '这张图没有记录正面提示词') : null,
+          prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.note) : null) : null,
         exporting ? h('div', { style: { fontSize: 12 } },
           h('p', { role: 'status', style: { margin: 0 } }, exporting.note),
           exporting.failed?.length ? h(React.Fragment, null,
             h('ul', { style: { margin: '4px 0 0 18px', padding: 0 } }, exporting.failed.map(item => h('li', { key: item.entry.key }, (item.entry.label || item.entry.id) + '：' + item.reason))),
             h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, disabled: Boolean(exporting.busy) || deleting, onClick: () => void exportEntries(exporting.failed.map(item => item.entry)) }, '重试失败项')) : null) : null,
-        mode === 'trash' && deletion ? h('div', { role: 'group', 'aria-label': '确认彻底删除图片', style: S.card },
-          h('p', { style: { margin: '0 0 8px', fontSize: 13 } }, deletion.all ? '清空回收站中的全部图片？删除后无法恢复。' : '彻底删除这 ' + deletion.keys.length + ' 张图片？删除后无法恢复。'),
-          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-            h('button', { type: 'button', style: buttonStyle, disabled: deleting, onClick: () => setDeletion(null) }, '取消'),
-            h('button', { type: 'button', style: { ...buttonStyle, color: 'var(--dsw-alias-state-error-primary)' }, disabled: deleting, onClick: confirmDeletion }, deleting ? '正在删除…' : '确认彻底删除'))) : null,
         deleteNote ? h('p', { role: 'status', style: { fontSize: 12, margin: 0 } }, deleteNote) : null,
-        flat.length
-          ? ordered.map(group => {
-            const open = !closedGroups[group.key]
-            return h('div', { key: group.key, style: { minWidth: 0 } },
-              h('button', {
-                type: 'button',
-                onClick: () => toggleGroup(group.key),
-                'aria-expanded': open,
-                title: open ? '收起这一组' : '展开这一组',
-                style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', cursor: 'pointer', background: 'transparent', border: 'none', padding: '2px 0', color: 'inherit', textAlign: 'left' },
-              },
-                h('span', { style: { fontSize: 11, opacity: 0.6, width: 12 } }, open ? '▾' : '▸'),
-                h('span', { 'data-gallery-group': '', style: { fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, groupLabel(group)),
-                h('span', { style: { fontSize: 11, opacity: 0.55, flex: '0 0 auto' } }, group.items.length + ' 张'),
-              ),
-              open ? h('div', { style: GALLERY_GRID }, group.items.map(tile)) : null,
-            )
-          })
-          : note ? null : h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', padding: '14px 0 0' } },
-            mode === 'trash' ? '回收站是空的' : mode === 'favorite' ? '还没有收藏的图片' : '还没有图片。让 Agent 出一张就会出现在这里。'),
+        flat.length ? h(ProgressiveMasonry, { key: JSON.stringify([view, selectedCard, selectedConversation]), items: flat,
+          render: entries => h(MasonryGrid, { pressure: true }, entries.map(tile)) })
+          : note ? null : h('p', { className: 'dti-gallery-status' },
+            view === 'favorite' ? '还没有收藏的图片' : '还没有图片。让 Agent 出一张就会出现在这里。'),
       )
     }
 
@@ -8395,7 +11402,7 @@ function versionsOf(jobId) {
 
     exports.name = 'dsh-tavern-image'
     exports.inject = ['slots']
-    exports.apply = apply; exports.__test = Object.assign(exports.__test || {}, { OfficialImage, PromptEditor, validMediaContext, createMessageDrawRunner, setToastForTest: fn => { showToast = fn }, hasUncertainMediaAction: mediaId => mediaUncertainActions.has(String(mediaId)) })
+    exports.apply = apply
     return module.exports
   },
 })

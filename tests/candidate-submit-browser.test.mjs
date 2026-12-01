@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
+import { createCandidateGenerator } from '../tavern-plugin/lib/domain/candidate-generation.js'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
@@ -13,21 +14,24 @@ const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', im
 
 // Mount the shipped sidebar and dock. listSessions populates mode through the
 // real sidebar, so this exercises the registered click handler and HTTP client.
-async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrowser, viewport, hasTouch, completedChoices, savedChoices } = {}) {
+async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrowser, viewport, hasTouch, completedChoices, savedChoices, choiceSession, trackSubmission } = {}) {
   const browser = sharedBrowser || await chromium.launch({ headless: true })
   if (!sharedBrowser) t.after(() => browser.close())
   const page = await browser.newPage({ viewport, hasTouch })
   page.setDefaultTimeout(5000)
   const errors = [], calls = [], unexpected = []
   page.on('pageerror', error => errors.push(error.message))
-  let attempts = 0, task = null
-  const sync = () => ({ activity: { busy: false, phase: 'idle' }, task, tasks: { candidate: task, background: null } })
+  let attempts = 0, task = null, storageRevision = 0, failedTailTurn = null
+  const sync = () => ({ activity: { busy: false, phase: 'idle' }, task, tasks: { candidate: task, background: null }, storageRevision })
+  const generator = choiceSession && createCandidateGenerator({
+    prompt() {}, tasks: {}, store: { chatForSession: async () => ({ mode, candidates: savedChoices }) }, sessionFor: () => choiceSession,
+  })
   await page.route('http://tavern.test/**', async route => {
     const method = new URL(route.request().url()).pathname.split('/').at(-1)
     if (!route.request().url().includes('/api/dsh-tavern/')) {
       // As on a phone, the sidebar is out of the way while the player uses the composer.
       const sidebar = settings ? '<main id="sidebar" style="display:none"></main>' : '<main id="sidebar"></main>'
-      return route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width,initial-scale=1">' + sidebar + '<div id="dock"></div>' })
+      return route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width,initial-scale=1">' + sidebar + '<div id="dock"></div><div data-composer-card><textarea aria-label="下一步行动"></textarea></div>' })
     }
     const args = route.request().postDataJSON() || {}
     calls.push({ method, args })
@@ -57,12 +61,15 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
         confirmSessionPatch: {},
         gameMode: args.op === 'list' ? { modes: [] } : { mode: null },
         syncSession: { sync: sync() },
-        getSession: { view: { mode, latestAssistantTurn: 1, activity: { busy: false }, tavernHelper: { messages: [] } } },
+        getSession: { view: { mode, latestAssistantTurn: 1, activity: { busy: false }, tavernHelper: { messages: [] },
+          ...(trackSubmission ? { canRegenerate: true, failedTailTurn } : {}) } },
+        appendPlayerInput: { saved: true },
         getActiveInterfaceSkin: { css: '' },
         getTavernSettings: { settings: {} }, // composer and sidebar preferences
         getCandidatePreferences: { candidateDismissMode: 'after-send' },
         getCandidateGuidanceShortcuts: { shortcuts: { story: [] } },
-        getChoices: { candidates: savedChoices ?? (settings ? { choices: ['继续走近'] } : null) },
+        getChoices: method === 'getChoices' && generator ? { candidates: await generator.find(args) }
+          : { candidates: savedChoices ?? (settings ? { choices: ['继续走近'] } : null) },
         loadSessionPreviews: { previews: {} },
         cardPluginScopes: { scopes: {} }, // plugin composer actions wait for which plugins belong to which cards
       }
@@ -75,8 +82,9 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};` })
   await page.addScriptTag({ content: clientSource })
-  await page.evaluate(showResults => {
-    const slots = {}, noop = () => () => {}
+  await page.evaluate(({ showResults, trackSubmission }) => {
+    const slots = {}, coordinationListeners = new Set()
+    window.publishCandidateCoordination = snapshot => coordinationListeners.forEach(listener => listener({ snapshot }))
     const sessionState = { current: '', byId: {} }
     const ctx = {
       inject() { return { dispose() {} } },
@@ -88,34 +96,107 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
       slots: { inject(_name, run) { return run() }, register(spec, component) { slots[spec.id || spec.name] = component; return () => {} } },
       sessions: { subagentAddress: () => null, refresh: async () => {}, list: { getSnapshot: () => sessionState }, binding: () => null },
       workspaces: {}, betterSidebar: {},
-      tavernSessionSignals: { subscribe: noop },
+      tavernSessionSignals: { subscribe(_sessionId, kind, listener) {
+        if (kind === 'tavern-state') coordinationListeners.add(listener)
+        return () => coordinationListeners.delete(listener)
+      } },
     }
     window.client.apply(ctx)
+    if (trackSubmission) {
+      let retire, sequence = 0
+      const session = { beginSubmission(input) {
+        retire = input.onRetire
+        return { requestId: 'player-' + (++sequence) }
+      } }
+      window.client.installTavernPlayerInputPersistence({ sessions: {
+        binding: () => ({ session }), list: { getSnapshot: () => ({ byId: { game: {} } }), subscribe: () => () => {} }
+      } }, window)
+      window.beginComposerSubmission = () => session.beginSubmission({ text: '我走进房间' })
+      window.retireComposerSubmission = reason => retire?.({ reason })
+    }
     const React = modules.react
     modules['react-dom/client'].createRoot(document.querySelector('#sidebar')).render(React.createElement(slots['sidebar.workspaces'], {
       wide: true, useSessions: select => select(sessionState), useWorkspaces: select => select({ items: [] }), renderSlot: () => null,
     }))
     // A top-level play session shows its round actions in the composer (input.left).
     let draft = ''
+    const composer = document.querySelector('[data-composer-card] textarea')
+    window.submittedCandidateDrafts = []
+    composer.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        window.submittedCandidateDrafts.push(draft)
+      }
+    })
     const root = modules['react-dom/client'].createRoot(document.querySelector('#dock'))
     window.renderCandidateRound = (running, messageId) => {
       const props = {
         sessionId: 'game', useSession: select => select({ running }), useInput: select => select({ draft }),
         useChat: select => select({ legacy: { nodes: [{ kind: 'assistant', messageId }] } }),
-        inputActions: { setDraft(value) { draft = value } }
+        inputActions: { setDraft(value) { draft = value; composer.value = value } }
       }
       root.render(React.createElement(React.Fragment, null,
         React.createElement(slots['dsh-tavern-candidate-actions'], props), React.createElement(slots['dsh-tavern-candidate-guide'], props),
         showResults ? React.createElement(slots['dsh-tavern-question'], props) : null))
     }
     window.renderCandidateRound(false, 'reply-1')
-  }, Boolean(completedChoices || savedChoices))
+  }, { showResults: Boolean(completedChoices || savedChoices), trackSubmission })
   await page.getByRole('button', { name: settings || savedChoices ? '重新生成候选项' : '生成候选项', exact: true }).waitFor()
-  return { page, calls, errors, unexpected, setSavedChoices: value => { savedChoices = value } }
+  async function publish() {
+    storageRevision++
+    await page.evaluate(snapshot => window.publishCandidateCoordination(snapshot), sync())
+  }
+  return { page, calls, errors, unexpected,
+    async setSavedChoices(value) { savedChoices = value; await publish() },
+    async setFailedTail(value) {
+      failedTailTurn = value
+      const read = page.waitForResponse(async response => response.url().endsWith('/getSession') &&
+        (await response.json()).view?.failedTailTurn === value)
+      await publish()
+      await read
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    },
+  }
 }
 
+test('发送和正文生成期间操作栏不闪出失败恢复按钮，提交失败后才显示', async t => {
+  const { page, errors, setFailedTail } = await mount(t, 'success', { trackSubmission: true })
+  const dock = page.locator('.dsh-tavern-dock-actions')
+  const buttons = dock.getByRole('button')
+  await dock.getByRole('button', { name: '重新生成正文', exact: true }).and(page.locator(':enabled')).waitFor()
+  assert.deepEqual(await buttons.allTextContents(), ['生成候选项', '重新生成正文', '更多 ▾'])
+
+  async function start() {
+    const appended = page.waitForResponse(response => response.url().endsWith('/appendPlayerInput'))
+    await page.evaluate(() => window.beginComposerSubmission())
+    await appended
+    // Persistence arrives before DSH recognizes the submission or marks the turn running.
+    await setFailedTail(0)
+    assert.equal(await buttons.count(), 3)
+  }
+  await start()
+  await page.evaluate(() => window.renderCandidateRound(true, 'reply-1'))
+  await dock.getByRole('button', { name: '重新生成正文', exact: true }).and(page.locator(':disabled')).waitFor()
+  await page.evaluate(() => window.retireComposerSubmission('observed'))
+  assert.equal(await buttons.count(), 3)
+  await setFailedTail(null)
+  await page.evaluate(() => window.renderCandidateRound(false, 'reply-2'))
+  await dock.getByRole('button', { name: '重新生成正文', exact: true }).and(page.locator(':enabled')).waitFor()
+  assert.equal(await buttons.count(), 3)
+
+  await start()
+  await page.evaluate(() => window.retireComposerSubmission('failed'))
+  await dock.getByRole('button', { name: '撤回这条输入' }).waitFor()
+  await dock.getByRole('button', { name: '交给调试 Agent', exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+})
+
 test('填入候选并发送后移除上一轮面板，新候选只在正文落盘后显示', async t => {
-  const { page, calls, errors, setSavedChoices } = await mount(t, 'success', { savedChoices: { choices: ['走到门前'] } })
+  const choiceSession = { events: [['reply-1', 2], ['reply-2', 3], ['reply-3', 4], ['tavern-regen:reply-3', 4]].map(([id, turn]) =>
+    ({ type: 'assistant/message', data: { turn, message: { id } } })) }
+  const { page, errors, setSavedChoices } = await mount(t, 'success', {
+    choiceSession, savedChoices: { messageId: 'reply-1', choices: [{ text: '走到门前' }] },
+  })
   const panel = page.locator('.dsh-tavern-candidate-question')
   await page.getByRole('button', { name: '展开行动列表', exact: true }).click()
   await panel.getByRole('button', { name: '走到门前' }).click()
@@ -123,19 +204,21 @@ test('填入候选并发送后移除上一轮面板，新候选只在正文落�
   // DSH publishes the new reply id while the previous candidates are still saved.
   await page.evaluate(() => window.renderCandidateRound(true, 'reply-2'))
   await panel.waitFor({ state: 'detached' })
-  setSavedChoices(null)
-  const postCommit = page.waitForResponse(response => response.url().endsWith('/getChoices')
+  const beforeCommit = page.waitForResponse(response => response.url().endsWith('/getChoices')
     && response.request().postDataJSON().messageId === 'reply-2')
   await page.evaluate(() => window.renderCandidateRound(false, 'reply-2'))
-  await postCommit
+  assert.equal((await (await beforeCommit).json()).candidates, null, '上一轮存档尚未清除时也不返回旧候选')
+  await setSavedChoices(null)
   await page.getByRole('button', { name: '生成候选项', exact: true }).waitFor()
   assert.equal(await panel.count(), 0)
-  assert.equal(calls.filter(call => call.method === 'getChoices' && call.args.messageId === 'reply-2').length, 1)
 
-  // Foreground-generated candidates for a later reply still appear normally.
+  // The save can land after both the host's message and idle notifications.
   await page.evaluate(() => window.renderCandidateRound(true, 'reply-3'))
-  setSavedChoices({ choices: ['查看信件'] })
+  const earlyRead = page.waitForResponse(response => response.url().endsWith('/getChoices')
+    && response.request().postDataJSON().messageId === 'reply-3')
   await page.evaluate(() => window.renderCandidateRound(false, 'reply-3'))
+  assert.equal((await (await earlyRead).json()).candidates, null)
+  await setSavedChoices({ messageId: 'tavern-regen:reply-3', choices: [{ text: '查看信件' }] })
   await panel.waitFor()
   await page.getByRole('button', { name: '展开行动列表', exact: true }).click()
   await panel.getByRole('button', { name: '查看信件' }).waitFor()
@@ -160,6 +243,24 @@ test('手动生成和重新生成完成后，自动展开分组候选项', async
   await page.getByRole('button', { name: '重新生成候选项', exact: true }).click()
   await page.getByRole('button', { name: '重新生成', exact: true }).click()
   await featured.waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test('鼠标点选候选后回车交给正文输入器，不再次激活候选按钮', async t => {
+  const { page, errors } = await mount(t, 'success', {
+    completedChoices: [{ type: 'action', actor: '甲', text: '甲打开门' }]
+  })
+  await page.getByRole('button', { name: '生成候选项', exact: true }).click()
+  const option = page.locator('.dsh-tavern-question-option').first()
+  await option.click()
+  const composer = page.locator('[data-composer-card] textarea')
+  const draft = await composer.inputValue()
+  assert.match(draft, /甲打开门/)
+  assert.equal(await composer.evaluate(el => el.ownerDocument.activeElement === el), true)
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await page.evaluate(() => window.submittedCandidateDrafts), [draft])
+  assert.equal(await option.getAttribute('aria-pressed'), 'true')
+  assert.equal(await composer.inputValue(), draft)
   assert.deepEqual(errors, [])
 })
 

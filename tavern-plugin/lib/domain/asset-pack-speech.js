@@ -1,6 +1,7 @@
 // each figure registers its own immutable, pack-scoped portable preset.
 import { effectiveCardStage, effectiveNarrator } from './card-stage-settings.js'
 import { assetPackDigest } from '../../packages/dsh-presentation-protocol/src/asset-pack-digest.js'
+import { activeSourceId } from '../../packages/dsh-presentation-protocol/src/voice-schema.js'
 import { figureTtsVoice, assetVoiceBinding, browserSpeechSource, browserSpeechRate } from './figure-voice.js'
 const failure = code => Object.assign(new Error(code), {code})
 // The key the narrator's voice opens under (旁白配音); never a figure name, so it cannot resolve to a cast member.
@@ -9,7 +10,18 @@ export const NARRATOR_VOICE = '\u0000narrator'
 // every enabled figure without a voice binding, and the reader of 全文朗读.
 export const GENERAL_VOICE = '\u0000general'
 
-export function createAssetPackSpeech({presentation, getEngine, getTts, getBinding, getLibrary, scope, principal = 'dsh-browser', readOnly: onlyCached = false}) {
+// The key a figure lent by a game lease (stage-lease-projection.js) opens under: its own pack's voice, whether or not the card uses that pack.
+export const lentVoiceAlias = ref => '\u0000lent:' + JSON.stringify([ref.packId, ref.figureId])
+const lentVoiceRef = alias => alias.startsWith('\u0000lent:') ? (([packId, figureId]) => ({packId, figureId}))(JSON.parse(alias.slice(6))) : null
+
+// The order a card's figures are likely to speak in: the later a figure's name (or alias) last appears in the recent
+// story text, the sooner; figures never named keep the catalogue's order (the card's packs in binding order) after them.
+export function likelyCastOrder(rows, text = '') {
+  const lastNamed = row => Math.max(-1, ...[row.name, ...(row.aliases || [])].filter(name => typeof name === 'string' && name.trim()).map(name => text.lastIndexOf(name)))
+  return rows.map((row, index) => ({row, index, at:lastNamed(row)})).sort((a, b) => b.at - a.at || a.index - b.index).map(item => item.row)
+}
+
+export function createAssetPackSpeech({presentation, getEngine, getTts, getBinding, getLibrary, scope, principal = 'dsh-browser', readOnly: onlyCached = false, recentText = () => ''}) {
   if (!presentation) return null
   const entries = new Map(), pending = new Map(), listeners = new Set()
   // Prewarms go out one at a time (each reads a voice's reference audio); the local worker queues them behind lines.
@@ -53,6 +65,11 @@ export function createAssetPackSpeech({presentation, getEngine, getTts, getBindi
       return pointed(alias === GENERAL_VOICE ? reading?.general.figure : reading?.narrator.figure)
     }
     if (!stage.voice) return null
+    const lent = typeof alias === 'string' && lentVoiceRef(alias)
+    if (lent) {
+      const found = await pointed(lent), figure = found?.resolved.value
+      return found && figure.enabled !== false && figure.voice.source !== null ? found : null
+    }
     const resolvedName = await presentation.resolveName(alias), ref = resolvedName.ref
     if (resolvedName.status !== 'resolved' || !ref) return null
     const resolved = await presentation.resolveFigure(ref)
@@ -136,23 +153,41 @@ export function createAssetPackSpeech({presentation, getEngine, getTts, getBindi
         // local worker in the background; never awaited by a line.
         if (!readOnly && descriptor.available && entry && !entry.prewarmed && service.prewarm) {
           entry.prewarmed = true
-          warming = warming.then(() => service.prewarm({voice:entry.voice,language:descriptor.language}, {scope,grant:entry.grant.grant})).catch(() => {})
+          // A warm the service could not take (stopped, starting) is sent again with her next open.
+          warming = warming.then(() => service.prewarm({voice:entry.voice,language:descriptor.language}, {scope,grant:entry.grant.grant})).catch(() => { entry.prewarmed = false })
         }
         return structuredClone(descriptor)
       } catch (error) { return {available:false,diagnostics:[error.code || 'TTS_UNAVAILABLE']} }
     },
     // Opens (and so warms) every enabled reference-voice figure of the card's bound packs when the session's speech
-    // starts, so a changed or new voice is encoded before its first line rather than while that line waits. Only
+    // starts, so a changed or new voice is encoded before its first line rather than while that line waits; `again`
+    // sends them once more (the player is back after a pause: the worker also takes it as the stage opening). Only
     // reference voices can be warmed, so no other service is probed. Resolves when every prewarm has been sent.
-    prewarmCast() {
+    prewarmCast({again = false} = {}) {
       casting = casting.then(async () => {
         if (disposed || !presentation.figureRows) return
         const bound = new Set(presentation.extension.assetBindings?.boundPackIds || [])
-        for (const row of await presentation.figureRows()) {
+        const cast = []
+        for (const row of likelyCastOrder(await presentation.figureRows(), recentText())) {
           if (disposed) return
           if (!bound.has(row.ref.packId) || row.enabled === false || !row.figure?.voice) continue
           const spec = (await presentation.resolveFigure(row.ref)).voiceSpec
-          if (spec?.sources?.[row.figure.voice.source ?? spec.defaultSource]?.kind === 'reference-list') await api.open(row.actorKey)
+          if (!spec || spec.sources[activeSourceId(spec, row.figure.voice)]?.kind !== 'reference-list') continue
+          const opened = await api.open(row.actorKey, {readOnly:true})
+          if (opened.available) cast.push({alias:row.actorKey, language:opened.language})
+        }
+        // A local worker warms the newest request first, so the likeliest voice goes last. Every pool is read before
+        // any request goes out, so the requests arrive together and the worker does not start encoding an unlikely voice
+        // while the likely ones are still being read.
+        const service = tts()
+        for (const {alias, language} of cast) {
+          const entry = entries.get(alias)
+          if (entry && service.prewarm) await service.prewarm({voice:entry.voice,language}, {scope,grant:entry.grant.grant,prepareOnly:true}).catch(() => {})
+        }
+        for (const {alias} of cast.reverse()) {
+          if (disposed) return
+          if (again && entries.get(alias)) entries.get(alias).prewarmed = false
+          await api.open(alias)
         }
       }).catch(() => {})
       return casting.then(() => warming)

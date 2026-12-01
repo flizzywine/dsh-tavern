@@ -318,6 +318,17 @@ function buildParams(model, context, options = {}) {
   assert.equal(globalThis.__capturedVertexParams[1].config.toolConfig, undefined)
   assert.equal(globalThis.__capturedVertexParams[1].config.automaticFunctionCalling, undefined)
 
+  // 兼容 pi-ai 1.6.1：currentBlock 与 blocks 之间新增了 receivedChunkCount / promptBlockError
+  const v161Source = vertexFixture.replace(
+    '            let currentBlock = null;\n            const blocks = output.content;',
+    '            let currentBlock = null;\n            let receivedChunkCount = 0;\n            let promptBlockError;\n            const blocks = output.content;',
+  )
+  const v161Patched = patchPiAiGoogleVertexSource(v161Source)
+  assert.equal(v161Patched.status, 'applied')
+  assert.ok(v161Patched.text.includes('streamFunctionCallArguments: true'))
+  assert.ok(v161Patched.text.includes('const toolCallStreamer = createVertexToolCallStreamer('))
+  assert.equal(patchPiAiGoogleVertexSource(v161Patched.text).status, 'patched')
+
   // 漂移保护：锚点不匹配时不改写任何文件
   const drifted = vertexFixture.replace('toolConfig: { functionCallingConfig: { mode: functionCallingMode } }', 'toolConfig: changed')
   await writeFile(vertexFile, drifted)

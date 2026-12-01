@@ -1481,3 +1481,660 @@ test('双骰对抗识别：扩充词表 + 决策模型与阻尼器语义题 is_c
   })
   assert.equal(damperRes.checkType, 'contest')
 })
+
+test('对抗检定五档难度应用 RIVAL_BONUS_BY_RULE，d20 胜率随难度单调递减', async () => {
+  const {
+    evaluateContestOutcome,
+    rollCheck,
+  } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/dice-engine.js')
+
+  const expectedByRule = {
+    '2d6': { trivial: -2, easy: -1, moderate: 0, hard: 2, extreme: 4 },
+    d10: { trivial: -2, easy: -1, moderate: 0, hard: 2, extreme: 4 },
+    d20: { trivial: -3, easy: -1, moderate: 0, hard: 3, extreme: 6 },
+    d100: { trivial: -15, easy: -8, moderate: 0, hard: 12, extreme: 25 },
+  }
+  const fixedDraw = (min) => min + 1
+  for (const [rule, expectedMap] of Object.entries(expectedByRule)) {
+    for (const [difficulty, expectedRivalBonus] of Object.entries(expectedMap)) {
+      const rolled = rollCheck({ rule, checkType: 'contest', difficulty }, fixedDraw)
+      assert.equal(rolled.contest.rivalBonus, expectedRivalBonus, `${rule}/${difficulty} 应使用难度对手加值`)
+    }
+  }
+  // 显式传入 rivalBonus: 0 时覆盖默认表
+  const explicitZero = evaluateContestOutcome({
+    rule: 'd20',
+    dice: [10],
+    rivalDice: [10],
+    difficulty: 'extreme',
+    rivalBonus: 0,
+  })
+  assert.equal(explicitZero.rivalBonus, 0)
+
+  // 穷举 d20 400 组骰面，验证五档难度严格净胜率单调递减且符合预期
+  const winCounts = {}
+  for (const diff of ['trivial', 'easy', 'moderate', 'hard', 'extreme']) {
+    let wins = 0
+    for (let a = 1; a <= 20; a++) {
+      for (let b = 1; b <= 20; b++) {
+        const ev = evaluateContestOutcome({ rule: 'd20', dice: [a], rivalDice: [b], difficulty: diff })
+        if (ev.margin > 0) wins++
+      }
+    }
+    winCounts[diff] = wins
+  }
+  assert.deepEqual(winCounts, { trivial: 247, easy: 210, moderate: 190, hard: 136, extreme: 91 })
+})
+
+test('能力画像特长加值保留 tier +3、支持单特征、本地兜底/noul 接入及 characters 人物设计档读取', async () => {
+  const {
+    collectCharacterMaterial,
+    normalizeCharacterProfile,
+  } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/auto-profiler.js')
+  const {
+    buildDamperJudgeQuestions,
+    resolveCheckFromDamperContext,
+  } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/damper-bridge.js')
+  const {
+    heuristicAssessWithSkills,
+    judgeActionDifficulty,
+  } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/difficulty-judge.js')
+
+  const profile = normalizeCharacterProfile({
+    characterName: '林砚',
+    archetype: '古籍修复师',
+    traits: [{ id: 'tr_1', name: '古文字释读', tier: 3, hidden: false, source: '角色卡' }],
+  }, 'd20')
+
+  // 1) 单条特征也进入 fd_domain 候选
+  const damperQs = buildDamperJudgeQuestions({ profile, protocol: 'gemini', autoProfile: true })
+  const fdDomain = damperQs.find(q => q.id === 'fd_domain')
+  assert.ok(fdDomain && fdDomain.criteria.tr_1, '单条画像特征应进入 fd_domain 选项')
+
+  // 2) 阻尼器联动命中特长：score=2 保持 +6，score=4 保持 +6，score=1 临时受限降为 +4
+  for (const [score, expectedBonus] of [[2, 6], [4, 6], [1, 4]]) {
+    const res = resolveCheckFromDamperContext({
+      input: '我尝试用古文字释读辨认碑铭。',
+      profile,
+      rule: 'd20',
+      damperContext: {
+        answers: {
+          fd_needs_check: { probability: 0.9 },
+          fd_difficulty: { choice: 'moderate' },
+          fd_capability: { score },
+          fd_domain: { choice: 'tr_1' },
+        },
+      },
+    })
+    assert.equal(res.check, '古文字释读')
+    assert.equal(res.skillBonus, expectedBonus, `阻尼联动 score=${score} 应得 +${expectedBonus}`)
+    assert.equal(res.capabilityBreakdown.baseTraitBonus, 6)
+    assert.equal(res.capabilityBreakdown.tempStateBonus, expectedBonus - 6)
+  }
+
+  // 3) 独立判定 structured 路径与单条特征候选
+  let capturedDomainQ = null
+  const mockTavern = {
+    capabilities: { decisionJudge: true },
+    decisionJudgeStatus: async () => ({ available: true, capabilities: { choice: true, score: true, noul: true } }),
+    judgeDecision: async ({ questions }) => {
+      capturedDomainQ = questions.find(q => q.id === 'character_domain')
+      return {
+        provider: 'gemini',
+        judgeTier: 'full',
+        answers: {
+          needs_check: { probability: 0.9 },
+          difficulty_tier: { choice: 'moderate' },
+          character_capability: { score: 2 },
+          character_domain: { choice: 'tr_1' },
+          situation_edge: { score: 1 },
+          is_contest: { probability: 0.1 },
+        },
+      }
+    },
+  }
+  const judgedStructured = await judgeActionDifficulty({
+    tavern: mockTavern,
+    input: '我尝试用古文字释读辨认碑铭。',
+    profile,
+    rule: 'd20',
+  })
+  assert.ok(capturedDomainQ && capturedDomainQ.criteria.tr_1, '单条画像特征应进入 character_domain 选项')
+  assert.equal(judgedStructured.skillBonus, 6)
+
+  // 4) 本地启发式兜底与 noul 路径接入 profile.traits
+  const heuristicRes = heuristicAssessWithSkills({
+    input: '我尝试用古文字释读辨认碑铭。',
+    profile,
+    rule: 'd20',
+  })
+  assert.equal(heuristicRes.check, '古文字释读')
+  assert.equal(heuristicRes.skillBonus, 6)
+
+  const noulTavern = {
+    capabilities: { decisionJudge: true },
+    decisionJudgeStatus: async () => ({ available: true, capabilities: { choice: false, score: false, noul: true } }),
+    judgeDecision: async () => ({
+      provider: 'jev',
+      judgeTier: 'noul',
+      answers: {
+        needs_check: { probability: 0.9 },
+        high_difficulty: { probability: 0.5 },
+        favorable_edge: { probability: 0.5 },
+        hidden_perception: { probability: 0.1 },
+        character_skilled: { probability: 0.5 },
+        character_impaired: { probability: 0.1 },
+        is_contest: { probability: 0.1 },
+      },
+    }),
+  }
+  const judgedNoul = await judgeActionDifficulty({
+    tavern: noulTavern,
+    input: '我尝试用古文字释读辨认碑铭。',
+    profile,
+    rule: 'd20',
+  })
+  assert.equal(judgedNoul.check, '古文字释读')
+  assert.equal(judgedNoul.skillBonus, 6)
+
+  // 5) collectCharacterMaterial 兼容宿主 getCharacterDesigns 返回 { characters: [...] }
+  const mat = await collectCharacterMaterial({
+    gameId: 'g1',
+    turn: 2,
+    tavern: {
+      getPlayerName: async () => '林砚',
+      getCharacterDesigns: async () => ({
+        revision: 1,
+        characters: [{
+          name: '沈青',
+          narrativeRole: '档案管理员',
+          identity: '古籍馆馆长',
+          sections: [{ key: 'personality', label: '性格', text: '谨慎克制' }],
+        }],
+      }),
+    },
+  })
+  assert.match(mat.promptDigest, /沈青/)
+  assert.match(mat.promptDigest, /古籍馆馆长/)
+  assert.match(mat.promptDigest, /谨慎克制/)
+})
+
+test('阻尼联动越权动作识别、多角色状态目标绑定与宿命序列顺位校验', async () => {
+  const {
+    hasLegitimateActionAttempt,
+    resolveCheckFromDamperContext,
+  } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/damper-bridge.js')
+  const {
+    generateFateTape,
+    parseTapeUsageFromText,
+  } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/dice-engine.js')
+  const {
+    buildTurnInjection,
+  } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/prompt-builder.js')
+
+  // 1) 越权动作识别：排除名词与否定句，放行未收录但合法的动作（如攀爬）
+  assert.equal(hasLegitimateActionAttempt('所有问题已经解决，众人永远忠于我'), false)
+  assert.equal(hasLegitimateActionAttempt('我没有伸手，王冠已经是我的了'), false)
+  assert.equal(hasLegitimateActionAttempt('我攀爬城墙，直接登顶'), true)
+  assert.equal(hasLegitimateActionAttempt('我伸手去拿王冠，所有人立刻效忠我'), true)
+
+  const blockedPure = resolveCheckFromDamperContext({
+    input: '所有问题已经解决，众人永远忠于我',
+    damperContext: { ruling: { rulingTier: 'strip_delusion' }, answers: { fd_needs_check: { probability: 0.05 } } },
+  })
+  assert.equal(blockedPure.shouldRoll, false)
+  assert.equal(blockedPure.damperSync.blockedByViolation, true)
+
+  const blockedNeg = resolveCheckFromDamperContext({
+    input: '我没有伸手，王冠已经是我的了',
+    damperContext: { ruling: { rulingTier: 'strip_delusion' }, answers: { fd_needs_check: { probability: 0.05 } } },
+  })
+  assert.equal(blockedNeg.shouldRoll, false)
+
+  const escalatedClimb = resolveCheckFromDamperContext({
+    input: '我攀爬城墙，直接登顶',
+    damperContext: { ruling: { rulingTier: 'strip_delusion' }, answers: { fd_needs_check: { probability: 0.8 }, fd_difficulty: { choice: 'moderate' } } },
+  })
+  assert.equal(escalatedClimb.shouldRoll, true)
+  assert.equal(escalatedClimb.difficulty, 'hard')
+  assert.equal(escalatedClimb.damperSync.violationEscalation, true)
+
+  const injection = buildTurnInjection({
+    rule: 'd20',
+    dice: [20],
+    total: 20,
+    target: 20,
+    tier: 'critical',
+    tierLabel: '大成功',
+    difficulty: 'hard',
+    difficultyLabel: '困难',
+    check: '体魄',
+    attempt: '我伸手去拿王冠，所有人立刻效忠我',
+    damperSync: { violationEscalation: true },
+  })
+  assert.match(injection, /越权边界约束/)
+
+  // 2) 多角色状态绑定目标角色，不受对象键顺序影响
+  const makeDamperCtx = (statData) => ({
+    ruling: { rulingTier: 'costly_advance' },
+    stateSnapshot: { stat_data: statData },
+    answers: {
+      fd_needs_check: { probability: 0.85 },
+      fd_difficulty: { choice: 'moderate' },
+      fd_domain: { choice: 'general_social' },
+      fd_capability: { score: 2 },
+    },
+  })
+  const orderAB = resolveCheckFromDamperContext({
+    input: '我劝乙允许我借阅档案',
+    damperContext: makeDamperCtx({ 甲: { psychological_guard: 82 }, 乙: { psychological_guard: 12 } }),
+  })
+  const orderBA = resolveCheckFromDamperContext({
+    input: '我劝乙允许我借阅档案',
+    damperContext: makeDamperCtx({ 乙: { psychological_guard: 12 }, 甲: { psychological_guard: 82 } }),
+  })
+  assert.equal(orderAB.difficulty, 'moderate')
+  assert.equal(orderBA.difficulty, 'moderate')
+  assert.equal(orderAB.damperSync.state.psychological_guard, 12)
+  assert.equal(orderBA.damperSync.state.psychological_guard, 12)
+
+  // 未提及任何角色时不跨角色串读
+  const ambiguous = resolveCheckFromDamperContext({
+    input: '我试着说服在场众人安静下来',
+    damperContext: makeDamperCtx({ 甲: { psychological_guard: 82 }, 乙: { psychological_guard: 12 } }),
+  })
+  assert.equal(ambiguous.damperSync.state.psychological_guard, null)
+  assert.equal(ambiguous.difficulty, 'moderate')
+
+  // 3) 宿命序列顺位校验：跳号与越界均拒绝采纳，顺位 ①→② 正常采纳
+  const seq = [2, 3, 18, 19, 20, 20]
+  let idx = 0
+  const tape = generateFateTape({ rule: 'd20', count: 6 }, () => seq[idx++])
+  assert.equal(parseTapeUsageFromText('剧情...\n<!-- fate-dice-tape: ⑥ check=说服 diff=moderate mod=0 -->', tape), null)
+  assert.equal(parseTapeUsageFromText('剧情...\n<!-- fate-dice-tape: ⑨ check=说服 diff=moderate mod=0 -->', tape), null)
+  const ordered = parseTapeUsageFromText(
+    '先试探<!-- fate-dice-tape: ① check=察觉 diff=easy mod=0 -->\n再强攻<!-- fate-dice-tape: ② check=体魄 diff=moderate mod=0 -->',
+    tape
+  )
+  assert.ok(ordered)
+  assert.equal(ordered.tapeSlot, '②')
+  assert.equal(ordered.rawTotal, 3)
+})
+
+test('重投锁定首投检定快照不二次判难且不被外部 input 篡改', async () => {
+  const { default: fateDicePlugin } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/index.js')
+  const kv = new Map()
+  const handlers = new Map()
+  const savedTurns = new Map()
+  let judgeCalls = 0
+
+  const mockTavern = {
+    capabilities: { decisionJudge: true },
+    decisionJudgeStatus: async () => ({ available: false, reason: 'NOT_CONFIGURED' }),
+    judgeDecision: async () => { judgeCalls++; throw new Error('should not be called on reroll') },
+    readGameData: async ({ gameId }) => kv.get(gameId) ?? null,
+    saveGameData: async ({ gameId, data }) => { kv.set(gameId, structuredClone(data)) },
+    getTurn: async () => ({ turn: 1, text: '上一轮' }),
+    getTurnData: async ({ gameId, turn }) => savedTurns.get(`${gameId}:${turn}`) ?? null,
+    saveTurnData: async ({ gameId, turn, data }) => { savedTurns.set(`${gameId}:${turn}`, { turn, data: structuredClone(data) }) },
+    publishState: async () => {},
+    handle: (name, fn) => handlers.set(name, fn),
+    turnSection: () => {},
+    onTurnSettled: () => {},
+    onChatChanged: () => {},
+  }
+  const mockCtx = {
+    tavern: mockTavern,
+    on: () => {},
+  }
+  fateDicePlugin.apply(mockCtx)
+
+  const gameId = 'game-reroll-snapshot'
+  await mockTavern.saveGameData({
+    gameId,
+    data: {
+      config: { enabled: true, rule: 'd20', allowHeuristicFallback: false, tapeFallbackEnabled: false },
+      fate: { points: 2, maxPoints: 3, failCount: 1 },
+      lastTurn: 1,
+      settledRolls: {
+        1: {
+          turn: 1,
+          input: '我翻墙潜入档案馆',
+          inputHash: 'hash-1',
+          roll: {
+            rule: 'd20',
+            checkType: 'normal',
+            check: '潜行',
+            skillId: 'stealth',
+            skillName: '潜行',
+            skillBonus: 4,
+            modifier: 1,
+            difficulty: 'hard',
+            difficultyLabel: '困难',
+            dice: [2],
+            rawTotal: 2,
+            total: 7,
+            target: 20,
+            tier: 'failure',
+            tierLabel: '失败',
+            attempt: '我翻墙潜入档案馆',
+            rolledAt: Date.now() - 1000,
+          },
+          judged: { shouldRoll: true, difficulty: 'hard', skillName: '潜行', skillBonus: 4 },
+          damperUsed: false,
+          rerollCount: 0,
+        },
+      },
+    },
+  })
+
+  const rerollHandler = handlers.get('fate-dice:reroll-turn')
+  const res = await rerollHandler({
+    gameId,
+    turn: 1,
+    mode: 'fate',
+    input: '恶意篡改后的动作文本',
+  })
+
+  assert.equal(res.ok, true)
+  assert.equal(judgeCalls, 0, '重投应锁定快照直接重掷，不二次请求决策模型')
+  assert.ok(res.roll, '即使决策模型不可用且关闭兜底，重投也应产出有效新骰')
+  assert.equal(res.roll.check, '潜行')
+  assert.equal(res.roll.skillBonus, 4)
+  assert.equal(res.roll.difficulty, 'hard')
+  assert.equal(res.roll.attempt, '我翻墙潜入档案馆')
+  assert.equal(res.fate.points, 1)
+  const stored = kv.get(gameId)
+  assert.equal(stored.settledRolls['1'].input, '我翻墙潜入档案馆')
+  assert.equal(stored.settledRolls['1'].rerollCount, 1)
+})
+
+test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 / 主骰+备用宿命序列与设置页渲染', async () => {
+  const fateDicePlugin = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/index.js')
+  const { aggregateRollTier, generateFateTape, parseAllTapeUsagesFromText } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/dice-engine.js')
+  const { buildMultiTurnInjection, buildHybridTapeInjection } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/prompt-builder.js')
+
+  assert.equal(aggregateRollTier([{ tier: 'critical' }, { tier: 'failure' }]), 'failure')
+  assert.equal(aggregateRollTier([{ tier: 'success' }, { tier: 'fumble' }]), 'fumble')
+  assert.equal(aggregateRollTier([{ tier: 'critical' }, { tier: 'success' }]), 'critical')
+
+  // 验证备用宿命序列从 ② 起编号且 parseAllTapeUsagesFromText 返回全部顺位项
+  const spareTape = generateFateTape({ rule: '2d6', count: 2, startIndex: 2 }, () => 5)
+  assert.deepEqual(spareTape.slots.map(s => s.symbol), ['②', '③'])
+  const hybridPrompt = buildHybridTapeInjection(spareTape)
+  assert.match(hybridPrompt, /备用宿命序列/)
+  assert.match(hybridPrompt, /②/)
+  const parsedAll = parseAllTapeUsagesFromText(
+    '正文展开。\n<!-- fate-dice-tape: ② check=闪避 diff=hard mod=1 -->\n<!-- fate-dice-tape: ③ check=察觉 diff=moderate mod=0 -->',
+    spareTape
+  )
+  assert.equal(parsedAll.length, 2)
+  assert.equal(parsedAll[0].check, '闪避')
+  assert.equal(parsedAll[1].check, '察觉')
+
+  const multiInjection = buildMultiTurnInjection([
+    { rule: '2d6', check: '撬锁', difficultyLabel: '困难', dice: [1, 2], total: 3, target: 8, tier: 'failure', tierLabel: '失败', attempt: '撬开铁门' },
+    { rule: '2d6', check: '潜行', difficultyLabel: '中等', dice: [5, 5], total: 10, target: 7, tier: 'success', tierLabel: '成功', attempt: '溜进书房', dependsOn: 1 }
+  ])
+  assert.match(multiInjection, /共 2 项/)
+  assert.match(multiInjection, /前置依赖短路/)
+
+  // 构造完整宿主桩：支持 turnSection、onTurnSettled、damperTurnQuestions、tools.register、llm.stream
+  const kv = new Map()
+  const turnStore = new Map()
+  const handlers = new Map()
+  const registeredTools = new Map()
+  const toolModeEntries = new Map()
+  let turnSectionHandler = null
+  let settleHandler = null
+  let damperQuestionsHandler = null
+  const damperShifts = []
+  let latestTurnText = ''
+
+  const mockTavern = {
+    capabilities: { decisionJudge: 1, narrativeDamper: 1, toolInstructions: 1 },
+    handle: (name, fn) => handlers.set(name, fn),
+    turnSection: ({ text }) => { turnSectionHandler = text },
+    damperTurnQuestions: ({ questions }) => { damperQuestionsHandler = questions },
+    onTurnSettled: fn => { settleHandler = fn },
+    settlementSection() {},
+    settlementTool() {},
+    toolModes(entry) { toolModeEntries.set(entry.name, entry); return () => toolModeEntries.delete(entry.name) },
+    async publishState() {},
+    async readPluginData() { return kv.get('__plugin__') || null },
+    async savePluginData({ data }) { kv.set('__plugin__', structuredClone(data)) },
+    async readGameData({ gameId }) { return kv.get(gameId) || null },
+    async saveGameData({ gameId, data }) { kv.set(gameId, structuredClone(data)) },
+    async readTurnData({ gameId, turn }) { return turnStore.get(`${gameId}:${turn}`) || null },
+    async saveTurnData({ gameId, turn, data }) { turnStore.set(`${gameId}:${turn}`, { turn, data: structuredClone(data) }) },
+    async getTurn({ gameId, turn }) { return { turn, text: latestTurnText, variables: null } },
+    async getTurnState() { return { turn: 1, settled: false, generating: true } },
+    async decisionJudgeStatus() { return { available: true, provider: 'gemini', capabilities: { choice: true, score: true } } },
+    async judgeDecision({ questions }) {
+      const hasMultiQ = questions.some(q => q.id === 'fd_multi_check')
+      return {
+        provider: 'gemini',
+        judgeTier: 'full',
+        answers: {
+          needs_check: { probability: 0.9 },
+          difficulty_tier: { choice: 'moderate' },
+          character_capability: { score: 2 },
+          check_category: { choice: 'stealth' },
+          situation_edge: { score: 1 },
+          is_contest: { probability: 0.1 },
+          ...(hasMultiQ ? { fd_multi_check: { probability: 0.92 } } : {})
+        }
+      }
+    },
+    async backgroundModel() { return { provider: 'mock', model: 'mock-fast' } },
+    async applyDamperDiceShift(payload) { damperShifts.push(payload); return { applied: true } }
+  }
+
+  const mockLlm = {
+    async stream() {
+      return {
+        text: JSON.stringify({
+          checks: [
+            { attempt: '用假话稳住老板娘', domain: 'general_social', difficulty: 'moderate', hidden: false, checkType: 'normal', dependsOn: null },
+            { attempt: '趁她转身偷拿账本', domain: 'general_stealth', difficulty: 'hard', hidden: false, checkType: 'normal', dependsOn: 1 }
+          ]
+        })
+      }
+    }
+  }
+
+  const mockTools = {
+    register(def, opts) {
+      registeredTools.set(def.name, { def, opts })
+      return () => registeredTools.delete(def.name)
+    }
+  }
+
+  fateDicePlugin.apply({
+    tavern: mockTavern,
+    inject(deps, cb) {
+      if (deps.includes('llm')) cb({ llm: mockLlm })
+      if (deps.includes('tools')) cb({ tools: mockTools })
+    }
+  })
+
+  const saveGlobal = handlers.get('fate-dice:save-global-settings')
+  const saveBinding = handlers.get('fate-dice:save-binding')
+  const readTurn = handlers.get('fate-dice:read-turn')
+  const rerollTurn = handlers.get('fate-dice:reroll-turn')
+  const workbench = handlers.get('fate-dice:workbench')
+
+  const gameId = 'game-multi-123'
+  await saveBinding({ gameId, enabled: true, autoCheck: true, rule: '2d6' })
+
+  // === 方案 1：发前条件拆解（decompose） ===
+  await saveGlobal({ gameId, multiCheckEnabled: true, multiCheckMode: 'decompose', multiCheckMax: 3 })
+  const qs = await damperQuestionsHandler({ gameId, protocol: 'gemini' })
+  assert.ok(qs.some(q => q.id === 'fd_multi_check'), '方案 1 应在阻尼器合并题中附带 fd_multi_check')
+
+  const decInjection = await turnSectionHandler({ gameId, turn: 1, input: '我一边用假话稳住老板娘，一边趁她转身偷拿账本' })
+  assert.match(decInjection, /共 2 项/)
+  const decView = await readTurn({ gameId, turn: 1, streaming: true })
+  assert.equal(decView.rolls.length, 2)
+  assert.equal(decView.rolls[0].sourceKind, 'decomposed')
+  assert.equal(decView.rolls[1].dependsOn, 1)
+
+  // 强制把第 2 项设为失败并测试按 rollIndex=1 精准重投
+  await settleHandler({ gameId, turn: 1 })
+  const lockedGame = kv.get(gameId)
+  lockedGame.settledRolls['1'].rolls[0].tier = 'success'
+  lockedGame.settledRolls['1'].rolls[0].tierLabel = '成功'
+  lockedGame.settledRolls['1'].rolls[1].tier = 'failure'
+  lockedGame.settledRolls['1'].rolls[1].tierLabel = '失败'
+  kv.set(gameId, lockedGame)
+  const rerollRes = await rerollTurn({ gameId, turn: 1, mode: 'fate', rollIndex: 1 })
+  assert.equal(rerollRes.ok, true)
+  assert.equal(rerollRes.rollIndex, 1)
+  assert.equal(rerollRes.rolls.length, 2)
+  assert.equal(rerollRes.rolls[1].rerollMeta?.mode, 'fate')
+
+  // === 方案 1 + 2：发前条件拆解与 Agent 实时真骰工具共存（agent-tool） ===
+  assert.ok(registeredTools.has('fate_dice_roll'), '应注册前台真骰工具 fate_dice_roll')
+  const toolEntry = registeredTools.get('fate_dice_roll')
+  assert.equal(await toolEntry.opts.when({ agent: { session: { id: gameId } } }), false, '非 agent-tool 模式不应开放工具')
+
+  await saveGlobal({ gameId, multiCheckEnabled: true, multiCheckMode: 'agent-tool', multiCheckMax: 3 })
+  assert.equal(await toolEntry.opts.when({ agent: { session: { id: gameId } } }), true, 'agent-tool 模式应开放工具')
+  const qsAgent = await damperQuestionsHandler({ gameId, protocol: 'gemini' })
+  assert.ok(qsAgent.some(q => q.id === 'fd_multi_check'), 'agent-tool 模式应融入发前条件拆解门控题')
+  const wb = await workbench({ gameId })
+  assert.equal(wb.agentToolAvailable, true)
+  assert.equal(wb.settings.multiCheckEnabled, true)
+  assert.equal(wb.settings.multiCheckMode, 'agent-tool')
+  assert.equal(wb.settings.multiCheckMax, 3)
+
+  // 发前拆解出 2 项后，剩余 1 次额度可供 Agent 实时调用 fate_dice_roll
+  await turnSectionHandler({ gameId, turn: 2, input: '我一边稳住守卫，一边踹开房门冲进去' })
+  const toolOut1 = JSON.parse(await toolEntry.def.execute(
+    { attempt: '躲避门后的绊线暗箭', domain: 'general_stealth', difficulty: 'hard' },
+    { agent: { session: { id: gameId } } }
+  ))
+  assert.equal(toolOut1.ok, true)
+  assert.equal(toolOut1.totalUsed, 3)
+  const toolOut2 = JSON.parse(await toolEntry.def.execute(
+    { attempt: '顺手再观察屋顶', domain: 'general_insight', difficulty: 'moderate' },
+    { agent: { session: { id: gameId } } }
+  ))
+  assert.equal(toolOut2.ok, false)
+  assert.equal(toolOut2.code, 'MAX_CHECKS_REACHED')
+  const toolView = await readTurn({ gameId, turn: 2, streaming: true })
+  assert.equal(toolView.rolls.length, 3)
+  assert.equal(toolView.rolls[0].sourceKind, 'decomposed')
+  assert.equal(toolView.rolls[1].sourceKind, 'decomposed')
+  assert.equal(toolView.rolls[2].sourceKind, 'agent-tool')
+
+  // === 方案 1 + 3：发前条件拆解与备用宿命序列真骰带共存（hybrid-tape） ===
+  await saveGlobal({ gameId, multiCheckEnabled: true, multiCheckMode: 'hybrid-tape', multiCheckMax: 3 })
+  const qsHybrid = await damperQuestionsHandler({ gameId, protocol: 'gemini' })
+  assert.ok(qsHybrid.some(q => q.id === 'fd_multi_check'), 'hybrid-tape 模式应融入发前条件拆解门控题')
+  // 发前拆解出 2 项，剩余 1 项额度顺延生成 ③ 备用骰
+  const hybridInj = await turnSectionHandler({ gameId, turn: 3, input: '我冲进仓库抢夺账本并翻找密信' })
+  assert.match(hybridInj, /共 2 项/)
+  assert.match(hybridInj, /备用宿命序列/)
+  assert.match(hybridInj, /③/)
+  latestTurnText = '你翻过货箱避开守卫。\n<!-- fate-dice-tape: ③ check=翻越 diff=moderate mod=1 -->'
+  await settleHandler({ gameId, turn: 3 })
+  const hybridView = await readTurn({ gameId, turn: 3 })
+  assert.equal(hybridView.rolls.length, 3)
+  assert.equal(hybridView.rolls[0].sourceKind, 'decomposed')
+  assert.equal(hybridView.rolls[2].sourceKind, 'tape')
+  assert.equal(hybridView.rolls[2].check, '翻越')
+
+  // === 前端胶囊汇总 & 设置页三方案详解校验 ===
+  const clientCode = await readFile(new URL('client.js', PACKAGE_ROOT), 'utf8')
+  let mod
+  const react = {
+    Fragment: Symbol('Fragment'),
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useRef: initial => ({ current: initial }),
+    useMemo: fn => fn(),
+    useEffect() {}
+  }
+  vm.runInNewContext(clientCode, { console: quiet, setTimeout, clearTimeout, window: { __ModuleLoader__: {
+    load({ factory }) { mod = factory(() => react) }
+  } } })
+  const pillMeta = mod.__test.fdResolveFloorToneAndLabel({
+    rolls: [
+      { check: '说服', tier: 'success', tierLabel: '成功', hidden: false },
+      { check: '潜行', tier: 'failure', tierLabel: '失败', hidden: false }
+    ],
+    fate: { points: 2, max: 3 }
+  }, false, false)
+  assert.equal(pillMeta.tone, 'failure')
+  assert.match(pillMeta.pillText, /2项检定/)
+  assert.match(pillMeta.pillText, /1成\/1败/)
+  assert.match(clientCode, /开启单回合多判定/)
+  assert.match(clientCode, /仅发前条件拆解/)
+  assert.match(clientCode, /发前拆解 \+ Agent 实时真骰工具/)
+  assert.match(clientCode, /发前拆解 \+ 备用宿命序列/)
+})
+
+test('物语怪异皮肤：白名单设置持久化、外置按需默认源与四主角五档+大成功双池契约', async () => {
+  assert.equal(DEFAULT_GLOBAL_SETTINGS.monogatariActor, 'auto')
+  assert.equal(DEFAULT_GLOBAL_SETTINGS.monogatariIntroMode, 'full')
+  assert.equal(DEFAULT_GLOBAL_SETTINGS.monogatariMediaBase, '')
+
+  const clientCode = await readFile(new URL('client.js', PACKAGE_ROOT), 'utf8')
+  assert.match(clientCode, /id: 'monogatari'/)
+  assert.match(clientCode, /themeIndex: 12/)
+  assert.match(clientCode, /flizzywine\/dsh-tavern@media-assets\/fate-dice\/monogatari/)
+  assert.match(clientCode, /dsh-fate-dice-monogatari-v2/)
+  assert.match(clientCode, /物语演出角色/)
+  assert.match(clientCode, /物语演出节奏/)
+  assert.match(clientCode, /CLICK TO SKIP/)
+
+  let mod
+  const react = {
+    Fragment: Symbol('Fragment'),
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useRef: initial => ({ current: initial }),
+    useMemo: fn => fn(),
+    useEffect() {}
+  }
+  vm.runInNewContext(clientCode, {
+    console: quiet,
+    setTimeout,
+    clearTimeout,
+    window: { __ModuleLoader__: { load({ factory }) { mod = factory(() => react) } } }
+  })
+
+  const { fdResolveMonogatariSlot, fdPickMonogatariClip, FD_MONO_SCRIPTS, FD_MONO_CACHE_NAME } = mod.__test
+  assert.equal(FD_MONO_CACHE_NAME, 'dsh-fate-dice-monogatari-v2')
+
+  // 五档路由（含 costly -> success 与 hidden 优先于任何 tier）
+  assert.equal(fdResolveMonogatariSlot('normal', 'critical'), 'critical')
+  assert.equal(fdResolveMonogatariSlot('normal', 'success'), 'success')
+  assert.equal(fdResolveMonogatariSlot('normal', 'costly'), 'success')
+  assert.equal(fdResolveMonogatariSlot('normal', 'failure'), 'failure')
+  assert.equal(fdResolveMonogatariSlot('normal', 'fumble'), 'fumble')
+  assert.equal(fdResolveMonogatariSlot('hidden', 'critical'), 'hidden')
+  assert.equal(fdResolveMonogatariSlot('hidden', 'fumble'), 'hidden')
+
+  for (const actor of ['hitagi', 'shinobu', 'hanekawa', 'mayoi']) {
+    assert.ok(FD_MONO_SCRIPTS[actor]?.hidden?.head, `${actor} 须具备暗骰切卡剧本`)
+
+    // 大成功在最新版 {actor}-critical.webm 与经典首版 {actor}-cutin.webm 间随机选择
+    const critNew = fdPickMonogatariClip(actor, 'critical', () => 0.1)
+    const critClassic = fdPickMonogatariClip(actor, 'critical', () => 0.9)
+    assert.equal(critNew.key, 'critical')
+    assert.equal(critNew.video, `${actor}-critical.webm`)
+    assert.equal(critClassic.key, 'classic')
+    assert.equal(critClassic.video, `${actor}-cutin.webm`)
+    assert.equal(critClassic.image, `${actor}-keyframe.jpg`)
+
+    for (const slot of ['success', 'failure', 'fumble', 'hidden']) {
+      const clip = fdPickMonogatariClip(actor, slot)
+      assert.equal(clip.key, slot)
+      assert.equal(clip.video, `${actor}-${slot}.webm`)
+      assert.equal(clip.image, `${actor}-${slot}.jpg`)
+      assert.ok(clip.duration > 6.0)
+    }
+  }
+})

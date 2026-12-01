@@ -1,7 +1,7 @@
 import { readTextPage } from './text-page.js'
 import {migrateFigureNameCopies} from '../../packages/dsh-asset-library/lib/asset-packs/figure-names.js'
 import { withTavernCredit } from './card-credit.js'
-import { cardOpeningSetup, inspectCardExtensions } from './card-extension-reading.js'
+import { cardGameMode, cardOpeningSetup, inspectCardExtensions, validateCardGameMode } from './card-extension-reading.js'
 import { validateCardAssetExtension } from './card-asset-bindings.js'
 import { validateModSystem } from './mod-system-contract.js'
 import { validateOpeningSetupSpec } from './opening-setup.js'
@@ -19,6 +19,7 @@ function validateOptInAssets(raw, previousRaw) {
   // checked only when this write changes it: an unchanged panel is never re-validated.
   const panel = extension?.pages
   if (panel !== undefined && JSON.stringify(panel) !== JSON.stringify(previous?.pages)) validateCardPages(panel)
+  if (extension?.gameMode !== undefined && extension.gameMode !== previous?.gameMode) validateCardGameMode(extension.gameMode)
   // an opening page completes the card's version 2 openingSetup (its fields and message): one without it could not start
   const changed = JSON.stringify([panel, setup]) !== JSON.stringify([previous?.pages, previous?.openingSetup])
   if (changed && cardOpeningPage(panel) && setup?.version !== 2) {
@@ -249,14 +250,16 @@ export function projectCardSummary(value) {
   const data = rawData(rawOf(value))
   const pages = data.extensions?.dsh_tavern?.pages
   const hasOpeningForm = Boolean(cardOpeningSetup(data.extensions))
-  const openingPage = cardOpeningPage(pages)?.id || ''
+  const openingPage = cardOpeningPage(pages)?.id || '', gameMode = cardGameMode(data.extensions)
   return { name: str(data.name).trim() || '未命名角色', importedAt: Number(value?.meta?.importedAt) || 0,
     hasOpeningForm,
     // the card's own opening page on the stage (card page opening:true): with the stage on, its new game starts there
     openingPage,
     // nothing for the 游戏准备 to ask: no opening setup or opening page, one greeting, and an initial entry page that opens
     // each new game on the stage (page-contract「入口」). 开始游戏 starts the game at that greeting at once.
-    entryStart: !hasOpeningForm && !openingPage && cardOpeningChoices(data).length === 1 && cardInitialPage(pages) !== null }
+    entryStart: !hasOpeningForm && !openingPage && cardOpeningChoices(data).length === 1 && cardInitialPage(pages) !== null,
+    // the game mode its new game starts at once (dsh_tavern.gameMode), on the stage when the card's stage is on
+    ...(gameMode ? { gameMode } : {}) }
 }
 
 function projectedCard(value) {

@@ -26,6 +26,7 @@ export async function imagePluginFixture(t, { config = {}, definitions, files = 
     await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 20 })
   })
   const defaults = {
+    imageEnabled: true,
     imageBackend: 'atlascloud', activeImageChannel: 'atlas', plannerProvider: 'mock', plannerModel: 'planner',
     characterAutoUpdate: false,
     imageChannels: [{ id: 'atlas', provider: 'atlascloud', name: 'atlas cloud', baseUrl: 'https://atlas.example.test/api/v1', model: 'test-edit', apiKey: 'TEST_SECRET', options: { sizeMode: 'none', pollIntervalMs: 1 } }],

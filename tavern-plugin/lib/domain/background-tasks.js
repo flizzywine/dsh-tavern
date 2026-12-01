@@ -14,15 +14,14 @@
 // `key` is the runner's `task` name (backgroundAgentRunner.run({ task })); entries without an
 // Agent use it as their id only.
 
-import playFeatures from '../../shared/play-features.cjs'
 
 const settingOn = (deps, name) => async () => (await deps.readTavernSettings())[name] === true
 
 function definitions(deps) {
   return [
     { key: 'settlement', name: '变量结算', member: 'background',
-      does: `按本轮正文更新变量（MVU 状态栏）${playFeatures.postureSummary ? '和人物姿势' : ''}；开启后台人物设计时，顺带为新出场的人物写档案。`,
-      reads: '本轮正文、上一轮变量', writes: `本轮回复上的变量（MVU）${playFeatures.postureSummary ? '、人物姿势' : ''}、结算状态`,
+      does: '按本轮正文更新变量（MVU 状态栏）。',
+      reads: '本轮正文、上一轮变量', writes: '本轮回复上的变量（MVU）、结算状态',
       // The reply and regeneration flows queue it themselves, since they wait for its outcome
       // (and skip it while a regeneration's temporary turn is open): declared, not run here.
       on: 'reply-committed', flow: true, condition: '有待结算的回复时',
@@ -52,10 +51,10 @@ function definitions(deps) {
       does: '按玩家要求整理变量台账，修正结算遗漏或错误的数值。',
       reads: '变量与剧情历史', writes: '台账；下一轮正文读一次',
       manual: ['在酒馆状态里发起'], idleForeground: true, lock: true },
-    { key: 'character-design', name: '人物设计', member: 'background',
+    { key: 'character-design', name: '人物设计',
       does: '为指定人物写人物档案，发布到这局的人物世界书。',
       reads: '人物世界书、最近剧情', writes: '人物档案、人物世界书；下一轮开始前同步进前台',
-      manual: ['点「设计人物」'], idleForeground: true, lock: true },
+      manual: ['点「开始设计」'], idleForeground: true, lock: true },
     { key: 'plugin', name: '插件任务',
       does: '插件发起的一次性后台任务，提示词和工具由插件提供。',
       reads: '插件给的提示词与工具', writes: '插件数据（按回合）、插件变量',

@@ -5,6 +5,7 @@ import { createIndexedArrayApi } from './indexed-array.js'
 import { freezeJson, createImmutableOrderedJsonIndex } from './freeze-json.js'
 import { projectReplyHistory } from './reply-presentation.js'
 import { projectPersistentStatusView } from './persistent-status-view.js'
+import { mobileScaled } from './mobile-runtime.js'
 import { confirmedMvuStatusRules, mvuStatusConfirmed } from './status-view-declaration.js'
 
 // Display projection resolves identity macros only. Gameplay variables must not
@@ -32,7 +33,7 @@ function depthBound(options) {
 // Derived, disposable state only. The journal remains the authority for changed indices.
 // maxBytes is the JSON estimate of the cached rows; a long story's history (dozens of rounds of dialogue) runs to tens of
 // megabytes of it, and a history over the bound is projected again on every read.
-export function createIncrementalReplyView({ readChanges, maxBytes = 96 * 1024 * 1024, maxEntries = 12, onIndexVisit = () => {}, onStatusMatch = () => {}, onStatusFilter = () => {}, onStatusFallback = () => {} } = {}) {
+export function createIncrementalReplyView({ readChanges, maxBytes = mobileScaled(96, 24) * 1024 * 1024, maxEntries = mobileScaled(12, 4), onIndexVisit = () => {}, onStatusMatch = () => {}, onStatusFilter = () => {}, onStatusFallback = () => {} } = {}) {
   const cache = new Map(), pending = new Map()
   const sourceIndex = createIndexedArrayApi({measure:value=>48+String(value).length*2})
   const rowIndex = createIndexedArrayApi({eligible:value=>Boolean(value),measure:value=>JSON.stringify(value).length*2,visit:onIndexVisit})

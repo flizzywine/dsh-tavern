@@ -2,6 +2,17 @@
 
 宿主侧 `ctx.tavern` 中挂图片等媒体、保存插件数据、声明本局配置项的接口。
 
+## 剧本库（`scriptLibrary: 1`、`scriptLibraryRead: 1`）
+
+全局插件可以用下面的只读接口选取剧本库中的原文。用 `ctx.tavern.capabilities.scriptLibrary === 1` 检查检索能力，用 `ctx.tavern.capabilities.scriptLibraryRead === 1` 检查顺序分页读取能力。
+
+- `listScriptSources()` 返回 `[{ path, title }]`，可用于构建剧本选择器。
+- `searchScriptSource({ path, query?, limit?, selection? })` 返回 `{ path, title, chunks: [{ id, text }] }`。`path` 取自列表，`query` 最长 2000 字，`limit` 为 1–12，默认 8。每段最多 1000 字，来源已移除时返回 `null`。
+  - `selection: 'candidates'` 是默认值，结合关键词匹配和全书抽样返回候选。
+  - `selection: 'best-match'` 只返回 BM25 分数最高的一段非空原文，并列时随机取一段。没有关键词命中时，所有非空片段同为零分。
+- `getScriptSourceInfo({ path })`（需 `scriptLibraryRead === 1`）返回 `{ path, title, sourceChars, chunkCount, chunkSize, contentHash }`，来源不存在时返回 `null`。
+- `readScriptRange({ path, start?, count? })`（需 `scriptLibraryRead === 1`）顺序分页读取剧本块。`start` 为起始块下标（默认 0，须为非负整数），`count` 为 1–20 的整数（默认 8）。返回 `{ path, title, sourceChars, totalChunks, start, nextStart, hasMore, chunks: [{ id, order, text }] }`（每段最多 1600 字），来源不存在时返回 `null`。
+
 ## 生图模型与人物、服装库（`imageModels: 1`、`imageLibrary: 1`）
 
 通过能力版本探测后调用；宿主 API 版本不因新增可选能力递增。资源由来源插件保存，Tavern 提供发现、筛选和隔离，插件之间不读取对方的 JSON 或内部路由。
@@ -236,6 +247,7 @@ const settings = (await ctx.tavern.readPluginData()) || {}
 - 存在 Tavern 的数据目录里，不在插件文件夹里：用户更新插件不会丢；删除插件时随插件文件夹一起移进 `plugin-backups`。
 - 存在服务端：电脑、手机打开同一个酒馆，读到的是同一份。
 - 浏览器侧用 `tavernUi.readPluginData()`、`tavernUi.savePluginData(data)` 读写同一份，适合插件自己的设置页。
+- 宿主提供 `updatePluginData` 时，可用 `await ctx.tavern.updatePluginData(current => ({ ...current, value: nextValue }))` 原子读取并更新本插件的数据。宿主将它和其他写入顺序执行。回调返回要保存的文档或 `null`，回调内避免再次写入本插件的数据。
 - 密钥不要放这里，用 DSH 的 `credentials` 服务。
 
 ### `gameSettings({ title?, fields, present? })`、`getGameSettings({ gameId })`、`onGameSettingsChanged(handler)`（第 2 版）

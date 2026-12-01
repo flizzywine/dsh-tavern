@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildCharx, cardImport, pngWithCard } from '../tavern-plugin/lib/domain/card-assets.js'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { buildEmbeddedCardContents, cardImportFromCard, pngWithCard } from '../tavern-plugin/lib/domain/card-assets.js'
+import { readCardArchive } from '../tavern-plugin/lib/domain/card-archive.js'
 import { createCastAssets } from '../tavern-plugin/lib/domain/cast-assets.js'
-import { readZipEntries, writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
+import { writeDshCard } from '../tavern-plugin/lib/domain/dsh-card-export.js'
+import { openZipFile } from '../tavern-plugin/lib/domain/zip-file.js'
+import { readZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
+import { syntheticFixture } from './helpers/synthetic-link-fixture.mjs'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000049454e44ae426082', 'hex')
-const zip = pairs => writeZipEntries(pairs.map(([path, content]) => ({ path, content })))
 const textChunk = (key, value) => {
   const body = Buffer.concat([Buffer.from('tEXt'), Buffer.from(key + '\0' + value, 'latin1')])
   const chunk = Buffer.alloc(body.length + 8)
@@ -25,7 +30,7 @@ function store() {
   }
 }
 
-test('导入角色素材再导出 CHARX：主角立绘在标准位置，其他人物和声音在扩展里，未识别的原样写回；重新导入完整还原', async () => {
+test('导入角色素材再导出 DSHCARD：主角立绘、其他人物和未知素材能重新导入', async t => {
   const cast = createCastAssets({ store: store() })
   const collected = {
     emotions: [{ name: 'happy', ext: 'png', bytes: png('joy') }, { name: '开心', ext: 'png', bytes: png('joy2') }, { name: 'thinking', ext: 'png', bytes: png('think') }],
@@ -42,8 +47,10 @@ test('导入角色素材再导出 CHARX：主角立绘在标准位置，其他�
 
   const files = new Map()
   for (const file of [...manifest.characters.flatMap(item => [item.avatar, ...Object.values(item.sprites)]), ...manifest.backgrounds.map(item => item.file), ...manifest.extras.map(item => item.file)].filter(Boolean)) files.set(file, await cast.readFile('cards/a.json', file))
-  const charx = buildCharx({ document: { spec: 'chara_card_v2', data: { name: '林曦', description: 'd', extensions: { other: 1 } } }, cover: png('cover'), manifest, characterName: '林曦', readFile: file => files.get(file) })
-  const entries = readZipEntries(charx)
+  const contents = buildEmbeddedCardContents({ document: { spec: 'chara_card_v2', data: { name: '林曦', description: 'd', extensions: { other: 1 } } }, manifest, characterName: '林曦', readFile: file => files.get(file) })
+  const file = join(syntheticFixture(t, 'card-assets-'), 'card.dshcard')
+  await writeDshCard({ file, card: contents.card, cover: png('cover'), entries: contents.files.map(({ path, content }) => ({ path, data: content })) })
+  const entries = readZipEntries(await readFile(file))
   const exported = JSON.parse(entries.get('card.json').toString('utf8'))
   assert.equal(exported.spec, 'chara_card_v3')
   assert.deepEqual(exported.data.group_only_greetings, [])
@@ -52,7 +59,10 @@ test('导入角色素材再导出 CHARX：主角立绘在标准位置，其他�
   for (const asset of exported.data.assets) assert.ok(entries.has(asset.uri.replace('embeded://', '')), asset.uri)
   assert.deepEqual(exported.data.extensions.dsh_tavern.cast.characters.map(item => [item.name, Object.keys(item.sprites), item.voices]), [['林曦', ['joy'], {}], ['老周', ['anger'], { openai: 'onyx' }]])
 
-  const again = cardImport({ kind: 'charx', name: '林曦.charx', fileB64: charx.toString('base64') })
+  const zip = await openZipFile(file)
+  t.after(() => zip.close())
+  const { card, resolve } = await readCardArchive(zip)
+  const again = cardImportFromCard({ card, resolve, name: '林曦.dshcard' })
   const copy = createCastAssets({ store: store() })
   await copy.importCardAssets({ cardPath: 'cards/b.json', name: '林曦', collected: again.collected })
   const restored = await copy.read('cards/b.json')

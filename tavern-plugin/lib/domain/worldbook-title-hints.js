@@ -1,12 +1,14 @@
-import { activateWorldBook, promptOrder } from './worldbook-activation.js'
+import { activateWorldBook, estimateWorldBookTokens, promptOrder } from './worldbook-activation.js'
 import { isStaticWorldbookSkillEntry } from './worldbook-entry-classification.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
 import { promptSection } from './prompt-section.js'
 import { toolResultsOf } from './tool-result-message.js'
-import { GREP_LOREBOOK_TOOL, READ_LOREBOOK_TOOL, lorebookToolName } from './foreground-tools.js'
+import { lorebookQueryAction } from './foreground-tools.js'
 import { readLorebookReceipt } from './worldbook-files.js'
 
 const RECENT_STORY_ROUNDS = 10
+const TITLE_HINT_TOKEN_BUDGET = 256
+const TITLE_HINT_LABEL = '可能用到的世界书条目：'
 
 function parseJson(value) {
   if (typeof value !== 'string') return value
@@ -42,16 +44,16 @@ export function recentWorldbookLookups(session, messages) {
     if (event.type !== 'assistant/message' || message?.source?.kind !== 'model') continue
     for (const call of message.content || []) {
       if (call?.type !== 'tool-call') continue
-      const name = lorebookToolName(call.name)
-      if (!['read', GREP_LOREBOOK_TOOL, READ_LOREBOOK_TOOL].includes(name)) continue
+      const action = lorebookQueryAction(call.name, parseJson(call.arguments))
+      if (call.name !== 'read' && action !== 'read' && action !== 'search') continue
       const result = results.get(turn + ':' + call.id)
       if (!result) continue
       const body = result.content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n')
       if (!body.trim()) continue
-      if (name === 'read') {
+      if (call.name === 'read') {
         const file = parseJson(call.arguments)?.file_path
         if (typeof file === 'string' && file) paths.add(file)
-      } else if (name === READ_LOREBOOK_TOOL) {
+      } else if (action === 'read') {
         const receipt = readLorebookReceipt(body, result.meta)
         if (receipt) ids.add(receipt.id)
       } else if (Array.isArray(result.meta?.lorebookGrepIds)) {
@@ -76,8 +78,22 @@ export function worldbookTitleHints(input) {
   const entries = (input.worldBook?.view?.entries || []).filter(isStaticWorldbookSkillEntry)
   const recentRefs = new Set(input.recentlyReadRefs)
   const matched = activateWorldBook({ ...input, entries, isCoolingDown: entry => recentRefs.has(entry.ref), ignoreBudget: true })
-  const titles = [...new Set(promptOrder(matched.entries).map(worldbookEntryTitle))]
-  if (!titles.length) return ''
-  const shown = titles.slice(0, 3).map(title => title.slice(0, 80))
-  return promptSection('lorebook_title_hints', '可能用到的世界书条目：' + shown.join('、'))
+  return formatWorldbookTitleHints(promptOrder(matched.entries))
+}
+
+export function formatWorldbookTitleHints(entries) {
+  const seen = new Set()
+  const shown = []
+  let remaining = TITLE_HINT_TOKEN_BUDGET - estimateWorldBookTokens(promptSection('lorebook_title_hints', TITLE_HINT_LABEL))
+  for (const entry of entries) {
+    const title = [...worldbookEntryTitle(entry)].slice(0, 80).join('')
+    if (seen.has(title)) continue
+    const cost = estimateWorldBookTokens((shown.length ? '、' : '') + title)
+    if (cost > remaining) continue
+    shown.push(title)
+    seen.add(title)
+    remaining -= cost
+    if (remaining === 0) break
+  }
+  return shown.length ? promptSection('lorebook_title_hints', TITLE_HINT_LABEL + shown.join('、')) : ''
 }

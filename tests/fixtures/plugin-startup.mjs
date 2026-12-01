@@ -32,7 +32,10 @@ try {
   assert.equal(typeof host.services.get('tavernSessionSignals')?.control, 'function')
   assert.ok(host.events.has('system-prompt/assemble'), 'apply must reach final registrations')
   assert.equal(host.registeredTools.has('worldbook_search'), false, 'upstream native worldbook skills do not restore the retired search tool')
-  for (const name of ['tavern_recall_history', 'tavern_user_profile_read',
+  for (const name of ['tavern_user_profile_read', 'tavern_user_profile_save', 'tavern_user_profile_save_draft', 'tavern_user_profile_confirm']) {
+    assert.equal(host.registeredTools.has(name), false, name + ' is retired')
+  }
+  for (const name of ['tavern_recall_history',
     'tavern_read_skill', 'tavern_read_skill_reference', 'tavern_read_variables',
     'tavern_copy_card', 'tavern_set_card_cover', 'tavern_export_card_png', 'tavern_memory_search', 'tavern_validate_card', 'tavern_read_play_chat',
     'tavern_read_script', 'tavern_read_lorebook', 'tavern_update_preset', 'tavern_read_regex_library', 'tavern_restore_card',
@@ -139,9 +142,9 @@ try {
   // the five first-party mods (dice, phone, redaction, textcard, timer)
   assert.equal(mods.mods.length, 5)
   assert.ok(mods.mods.every(mod => mod.switches.global === false && mod.switches.effective === false))
-  const plan = await modRpc('managedModSwitchPlan', { revision: mods.revision, kind: 'mod', scope: 'global', id: 'dsh.dice', value: true })
+  const plan = await modRpc('managedModSwitchPlan', { revision: mods.revision, kind: 'mod', scope: 'global', id: 'dsh.phone', value: true })
   await modRpc('managedModApply', { token: plan.token, revision: plan.revision, answers: {} })
   const enabled = await modRpc('managedModsList', {})
-  assert.deepEqual(enabled.mods.filter(mod => mod.switches.effective).map(mod => mod.id), ['dsh.dice'])
+  assert.deepEqual(enabled.mods.filter(mod => mod.switches.effective).map(mod => mod.id), ['dsh.phone'])
   console.log('plugin apply completed')
 } finally { releaseIdentities.forEach(release => release()); await host.dispose() }

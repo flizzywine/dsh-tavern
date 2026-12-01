@@ -101,17 +101,31 @@ const forkStageAudio = (function () {
     // which stay as they are; auditions are not stage sound. When it ends the others glide back in (BGM fades in).
     let solo = null;
     const held = record => solo !== null && solo !== record && !record.preview;
+    // While the app is behind, the mixer's context runs only for a background element (reading aloud, foreground.js):
+    // every other source is silent as if its context were suspended.
+    const behind = record => typeof forkForeground !== 'undefined' && !forkForeground.heard(record.node);
     // A running AudioContext keeps the device's audio hardware awake even in silence (a phone's battery). With nothing on the
     // mixer - no bound element playing, no buffer/stream source, no call, no recorder tap - it is suspended after a short
     // quiet; every source start resumes it first (ensure, or a bound element's play), so nothing is cut.
     // Playback that is about to sound again on its own (the stage's AUTO, a streaming round with voice) holds it awake too
     // (keepAwake): iOS Safari may refuse to resume a suspended context without a user gesture, which a timer-led next line lacks.
-    let idleTimer = null, tapped = false;
+    let idleTimer = null, tapped = false, unlocked = false;
     const awake = new Set();
-    const busy = () => tapped || triggers.call || active.size > 0 || awake.size > 0;
+    const playing = () => triggers.call || active.size > 0;
+    const busy = () => tapped || playing() || awake.size > 0;
     function settle() {
         clearTimeout(idleTimer); idleTimer = null;
-        if (!context || busy() || context.state !== "running") return;
+        if (!context) return;
+        // On iOS, even an idle context can interrupt other apps under a playback session.
+        // Leave the browser in charge until the mixer has a source or an active call.
+        try {
+            const session = typeof navigator !== "undefined" && navigator.audioSession;
+            const type = playing() ? "playback" : "auto";
+            if (session && session.type !== type) session.type = type;
+        } catch (_) {}
+        if (context.state !== "running") return;
+        unlocked = true;
+        if (busy()) return;
         idleTimer = setTimeout(() => { idleTimer = null; if (!busy() && context.state === "running") context.suspend().catch(() => {}); }, AUDIO_IDLE_SUSPEND_MS);
     }
     active.add = function (record) { Set.prototype.add.call(this, record); settle(); return this; };
@@ -121,29 +135,27 @@ const forkStageAudio = (function () {
         const Constructor = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
         if (!Constructor) return null;
         try {
-            if (typeof navigator !== "undefined" && navigator.audioSession) navigator.audioSession.type = "playback";
             context = new Constructor(); master = context.createGain(); master.gain.value = volume("master"); const foregroundGain = context.createGain(); master.connect(foregroundGain); foregroundGain.connect(context.destination);
             output = foregroundGain;
-            if (typeof forkForeground !== "undefined") forkForeground.context(context, foregroundGain);
+            if (typeof forkForeground !== "undefined") { forkForeground.context(context, foregroundGain, busy); forkForeground.subscribeAudio(() => active.forEach(record => update(record))); }
             for (const layer of Object.keys(AUDIO_TARGETS)) {
                 const gain = context.createGain(), duck = context.createGain(), dip = dipOf(layer);
                 gain.gain.value = volume(layer); duck.gain.value = Math.pow(10, dip.db / 20);
                 gain.connect(duck); duck.connect(master); buses[layer] = { gain, duck, db: dip.db, by: dip.by, to: duck.gain.value };
             }
             previewBus = context.createGain(); previewBus.gain.value = 1; previewBus.connect(master);
-            if (context.state === "suspended") context.resume().catch(() => {});
             context.addEventListener("statechange", settle);
+            settle();
+            if (context.state === "suspended") context.resume().catch(() => {});
         } catch (_) { context = null; }
         return context;
     }
     const installedHosts = new WeakSet();
     function install(host) {
         if (!host || !host.addEventListener || installedHosts.has(host)) return;
-        // The mixer's context is made, or woken, inside the user's own gesture: a phone browser (iOS Safari, Android Chrome) only
-        // lets a context start running there, and a context first made later (when a voice's audio arrives from the network)
-        // stays suspended, so every voice routed through it is silent while system speech (no mixer) still sounds. pointerdown
-        // is not an activation on these browsers; touchend, click and keydown are.
-        const unlock = () => { ensure(); };
+        // Unlock inside a gesture so audio arriving later (such as a synthesized voice) can play.
+        // Once unlocked, leave the idle mixer asleep until a source needs it.
+        const unlock = () => { if (!unlocked || busy()) ensure(); };
         const events = ["pointerdown", "touchend", "click", "keydown"];
         installedHosts.add(host);
         for (const event of events) host.addEventListener(event, unlock, { passive: true, capture: true });
@@ -187,7 +199,7 @@ const forkStageAudio = (function () {
             lufs: audioMeasurement(loudness) ? loudness.lufs : undefined, trackDb: trackGain > 0 ? 20 * Math.log10(trackGain) : undefined,
             trim: record.trim, duck: buses[record.layer] ? buses[record.layer].to : undefined, duration, position, error: extra.error });
     }
-    const sourceLevel = record => held(record) ? 0 : (voiceGains.get(record.node) ?? audioGain(record.layer, measured(record), record.gainDb)) * record.trim;
+    const sourceLevel = record => held(record) || behind(record) ? 0 : (voiceGains.get(record.node) ?? audioGain(record.layer, measured(record), record.gainDb)) * record.trim;
     const level = record => sourceLevel(record) * (record.covered ? COVER_GAIN : 1);
     // ---- covered words (a stage line's text marks: speech.cjs covered, pack-playback.cjs maskAudio) ----
     // While a bound voice plays inside a span of a cover still shut (shares of its length, COVER_PAD s either side) it is
@@ -309,10 +321,17 @@ const forkStageAudio = (function () {
             const ctx = ensure(), input = ctx.createGain(), envelope = ctx.createGain(), gain = ctx.createGain(), key = audioContentKey(identity);
             const record = {node:input,layer:'music',url,content:key,envelope:0,gain,gainDb:0,trim:trimOf(volume),loudness:audioMeasurement(loudness) ? loudness : known(url)?.loudness,released:false,trace:meta};
             input.connect(envelope); envelope.connect(gain); gain.connect(buses.music.gain);
-            envelope.gain.value = 0; active.add(record); update(record); trace('start', record, { duration });
+            envelope.gain.value = 0; update(record); trace('start', record, { duration });
             let analyser = null;
             return {
                 input,
+                setPlaying(on) {
+                    if (record.released) return;
+                    if (!on) { active.delete(record); return; }
+                    gain.gain.cancelScheduledValues(ctx.currentTime);
+                    gain.gain.setValueAtTime(level(record), ctx.currentTime);
+                    active.add(record);
+                },
                 // The player's own pause / resume of this track.
                 mark(event) { if (!record.released) trace(event, record, { duration }); },
                 level(value) { if (value === undefined) return record.envelope; record.envelope = value; envelope.gain.setValueAtTime(value,ctx.currentTime); },
@@ -373,7 +392,7 @@ const forkStageAudio = (function () {
                 const loudness = record.loudness || catalogue.get(record.url)?.loudness || (record.layer === "voice" ? AUDIO_VOICE : undefined);
                 // trackGain = loudness normalization x the entry's authored volume; effective adds envelope, layer, duck and master.
                 const trackGain = (voiceGains.get(record.node) ?? audioGain(record.layer, loudness, record.gainDb)) * record.trim;
-                const effective = held(record) ? 0 : trackGain * record.envelope * volume(record.layer) * duck(record.layer) * volume("master");
+                const effective = held(record) || behind(record) ? 0 : trackGain * record.envelope * volume(record.layer) * duck(record.layer) * volume("master");
                 const known = audioMeasurement(loudness);
                 return { layer: record.layer, content: record.content ? record.content.slice(0, 12) : null, measured: known ? { lufs: loudness.lufs, peak: loudness.peak } : null, trim: record.trim,
                     envelope: round(record.envelope, 4), trackGain: round(trackGain, 4), trackGainDb: trackGain > 0 ? round(20 * Math.log10(trackGain), 2) : null,

@@ -136,7 +136,7 @@ const data = await ctx.tavern.readGameData({ gameId })
 | `settlementSection`、`settlementTool` | 结算 | 添加；工具（含 `member`、`runTask` 的 `tools`）的参数名只能用英文字母、数字和 `_ . -`（1–64 个字符），中文名写进参数的 `description`，否则注册时就报错（Claude 会拒绝带这种参数名的整轮请求） |
 | `replaceSettlement` | 结算 | 替换 |
 | `settlementTask`、`manualTask`、`startTask` | 结算、手动任务 | 添加；带 `member` 时在该成员的常驻会话里按顺序跑 |
-| `runTask` | 后台任务 | 默认开一次性临时 Agent；带 `member` 时进该成员的常驻会话排队。示例见 examples/tavern-plugin-diarist |
+| `runTask` | 后台任务 | 默认开一次性临时 Agent。带 `member` 时进该成员的常驻会话排队。带 `onProgress` 时收到本次任务的 `session` 和原生助手 `frame` 事件，可用于流式界面。拥有独立系统提示词的常驻成员可使用 `history: 'current-task'`，每次由插件提供当前快照，会话身份仍按局持久化。 |
 | `candidateSection` | 候选 | 添加 |
 | `speechProvider`、`imageProvider` | 配音、生图渠道 | 添加：插件提供渠道，Tavern 自己不保存渠道 |
 | `synthesizeSpeech`、`generateImage` | 配音、生图 | 借用：任何插件用玩家配好的渠道合成一句或画一张图；`generateImage` 与素材库生图共用同时至多四张的限制 |
@@ -159,7 +159,7 @@ const data = await ctx.tavern.readGameData({ gameId })
 | 1 ✅ | 插件存档数据（按轮、整局）；分叉时带上按轮数据和媒体项；生命周期观察 `onTimelineChanged`（回退、撤销回退、重新生成、编辑、分叉）；编辑正文后重新发 `onTurnSettled` | — |
 | 2 ✅ | 插件出错时退回 Tavern 自己的做法并记进日志（本局插件面板与按局开关已于 2026-10 去掉） | — |
 | 3 ✅ | 第一个替换类接口：结算替换 `replaceSettlement`。第一版只替换普通卡的姿势结算，交回 `posture`；官方 MVU 卡的变量结算仍由 Tavern 负责，变量更新的交回格式等有实际需求再定 | 批次 2 |
-| 4 部分 ✅ | 已开放：候选与压缩的「添加」（`candidateSection`、`compactionSection`）、浏览器侧插件面板 `registerPanel`。其余（输入、生成、宿主侧回复处理、世界书召回替换、候选与压缩的替换、MVU 变量结算替换）按实际需求开放 | 各自的需求 |
+| 4 部分 ✅ | 已开放：候选与压缩的「添加」（`candidateSection`、`compactionSection`）、浏览器侧插件面板 `registerPanel`、静态非常驻世界书的自动注入策略 `worldbookStrategy`。其余按实际需求开放 | 各自的需求 |
 
 每一批都附带：文档、内置 Skill 里的副本、示例插件中相关的部分，以及「插件出错时游戏照常」的测试。
 

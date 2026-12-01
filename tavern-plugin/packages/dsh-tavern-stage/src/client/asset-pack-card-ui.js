@@ -118,7 +118,7 @@ function useStageWriter(binding,path,state,sessionId) {
   // `rows` are the list summaries (every installed pack); `packs` the full documents
   // of the packs this page reads entries of (lit for this card, or holding 模组: stageDetailRows), read per pack by revision.
   if(state.value&&store.current?.loadedFrom!==state.value)store.current={loadedFrom:state.value,server:state.value.card,engine:state.value.engine,reading:state.value.reading,autoCast:state.value.autoCast,pending:[],layers:[],rows:state.value.packs.filter(p=>!p.error),
-    packs:new Map((state.value.details||[]).map(p=>[p.manifest.id,p])),asked:new Map((state.value.details||[]).map(p=>[p.manifest.id,p.revision]))};
+    packs:new Map(),asked:new Map()};
   const s=store.current,render=()=>bump(n=>n+1);
   const conflict=e=>e?.code==='REVISION_CONFLICT'||/REVISION_CONFLICT|Card changed/i.test(String(e?.message||''));
   const apply=(base,fn)=>({...base,...fn(base)});
@@ -134,7 +134,7 @@ function useStageWriter(binding,path,state,sessionId) {
     const done=enqueue(job).finally(()=>{s.layers=s.layers.filter(item=>item!==layer);render();});
     done.catch(()=>{});return done;
   }
-  async function refetchCard(){const fresh=await binding.rpc('getCardAssetBindings',{path});s.server={...s.server,...fresh};render();return fresh;}
+  async function refetchCard(){const fresh=await binding.rpc('getCardAssetBindings',{path,metadataOnly:true});s.server={...s.server,...fresh};render();return fresh;}
   async function refetchRows(){const list=await loadPackRows(binding);s.rows=list.filter(p=>!p.error);render();return list;}
   // Mark revisions before awaiting so re-renders share the same bounded read.
   async function ensureDetails(){
@@ -218,14 +218,16 @@ function useStageWriter(binding,path,state,sessionId) {
 }
 
 function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,takeEngineFocus,onJudge,onCommands}) {
+  // One round of small reads draws the page: the card's binding state (metadataOnly: the page reads its cardId, extension
+  // and revision, never the bound figures' documents), the pack list summaries and the settings layers. The full
+  // documents of the packs it reads entries of come after the first draw (writer.ensureDetails below); the sections that
+  // need them wait on their own (人物's placeholders).
   const state=useLoad(binding,async()=>{
-    const card=await binding.rpc('getCardAssetBindings',{path});
-    if(!ready)return {card,packs:[],details:[],engine:null,reading:null,autoCast:null};
-    await binding.loadSettings?.();
+    const card=binding.rpc('getCardAssetBindings',{path,metadataOnly:true});
+    if(!ready)return {card:await card,packs:[],engine:null,reading:null,autoCast:null};
     // reading: the tts plugin's tts.reading (旁白配音's global layer); null while the plugin is off.
-    const [packs,engine,reading,autoCast]=await Promise.all([loadPackRows(binding),binding.rpc('getAssetEngineSettings').catch(()=>null),binding.tts?binding.tts.call('reading').catch(()=>null):null,binding.rpc('getAutoCastSettings').catch(()=>null)]);
-    const details=await stageReadDetails(binding,stageDetailRows(packs,binding.globalEnabledPackIds||[],card.extension?.assetBindings?.boundPackIds||[]));
-    return {card,packs,details,engine,reading,autoCast};
+    const [loaded,packs,engine,reading,autoCast]=await Promise.all([card,loadPackRows(binding),binding.rpc('getAssetEngineSettings').catch(()=>null),binding.tts?binding.tts.call('reading').catch(()=>null):null,binding.rpc('getAutoCastSettings').catch(()=>null),binding.loadSettings?.()]);
+    return {card:loaded,packs,engine,reading,autoCast};
   },[path,ready]);
   const writer=useStageWriter(binding,path,state,sessionId);
   // A pack lit after the load (or a changed revision) is read in full; the page renders again when it arrives.
@@ -502,7 +504,7 @@ function narratorWrite(ctx,scope,changes) {
 // 通用声音 / 旁白 speak with the figure tts.reading() points at (any installed pack, lit or not; set in the 素材库, that
 // figure's voice page ⋯ › 用作…). rows: [{id, label, ref|null, pack, figure|null}] once read (null before); a figure
 // gone has ref but no figure. A pack of the card is the session's copy; another is read once per pointer.
-const STAGE_POINTERS=[['general','通用声音'],['narrator','旁白']];
+const STAGE_POINTERS=[['general','默认声音'],['narrator','默认旁白']];
 function useStagePointed(ctx) {
   const pointers=useReadingPointers(ctx.binding),reading=pointers.value,refs=STAGE_POINTERS.map(([id])=>reading?.[id]?.figure||null);
   const state=useVoiceLoad(async()=>!reading?null:Promise.all(refs.map(async ref=>{
@@ -514,9 +516,9 @@ function useStagePointed(ctx) {
   return {rows,revisions:rows?.map(row=>row.pack?.revision??null),reload:state.reload};
 }
 const VOICE_HELP={
-  page:'通用声音和旁白声音对所有卡生效，各用素材库里一个人物的声音；旁白的开关可以只对这张卡设置。',
-  general:'没有单独配声音的角色和临时 NPC 都用这个声音。点声音名换一个；› 打开它所在的人物。',
-  narr:'读出气泡外的叙述。点声音名换一个；› 打开它所在的人物。',
+  page:'默认人物和默认旁白都在素材库里，可以像其他人物一样设置音色。旁白配音也可以按卡开关。',
+  general:'默认人物的声音用于没有专属音色的角色和临时 NPC。点声音名换音色，点右侧箭头打开对应人物。',
+  narr:'默认旁白的声音用于读出气泡外的叙述。点声音名换音色，点右侧箭头打开对应人物。',
   cast:'本卡用到的人物；点一行在素材库里改它的声音。',
   needBubble:'角色配音和旁白配音在对话气泡里播放，要先打开对话气泡。'};
 // 通用声音 / 旁白's one row: ▶ · its voice's name ⌄ — the same 选择声音 list (no 「通用声音」 row), which
@@ -562,13 +564,11 @@ function StageVoicePage({ctx,onBack}) {
   return h('article',{ref:root,className:'ap-mod-detail ap-voice-page',onKeyDown:subpageKeys(onBack)},
     h(SubpageHead,{parent:'舞台设置',title:'配音',help:h(Help,{text:VOICE_HELP.page,label:'配音 说明'}),onBack}),
     h(StageVoiceProblems,{ctx}),
-    // 通用声音 · 旁白声音 · 角色声音: three sections side by side, each row a figure and its voice. A voice is edited where it is
-    // used (its row ›, the figure's 声音 page) and deleted from its row's ⋯; there is no separate 声音库.
-    h(StageSection,{title:'通用声音',foldKey:'voice/general',help:VOICE_HELP.general,action:stageVoiceBackendLink(ctx)},
+    h(StageSection,{title:'默认声音',foldKey:'voice/general',help:VOICE_HELP.general,action:stageVoiceBackendLink(ctx)},
       h(StagePointedVoice,{ctx,row:pointed.rows?.[0],onChanged:pointed.reload})),
-    // 旁白's four-state switch sits in its section head; its figure under it while it speaks.
-    h(StageSection,{title:'旁白声音',foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
-      narrator.effective.enabled?h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload}):null),
+    // The switch controls narration in play. Its voice can be edited at any time.
+    h(StageSection,{title:'默认旁白',foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
+      h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload})),
     h(StageCastVoices,{ctx}));
 }
 // 「语音后端 ›」 at the right of a section head (the TTS plugin's tab), like the 素材库 voice page's.
@@ -621,7 +621,7 @@ const AUTO_CAST_HELP='正文出现未准备素材的人物时，后台自动搜�
 const AUTO_CAST_NEED='自动素材给对话气泡里的人物配图和声音，要先打开对话气泡。';
 const AUTO_CAST_LEVELS=[['saving','节省'],['balanced','平衡'],['aggressive','激进']];
 const AUTO_CAST_LEVEL_HELP='没有素材的新人物先借素材库里通用角色的立绘登场，后台再按这里的策略给他画自己的立绘和表情，重要的人先画。节省：只画故事的主要人物，表情多用一张平和顶替，最省额度。平衡：也画会再出场的人物，常用的表情补齐，一次性的路人一直借着通用角色。激进：说过话的人都画，用到的表情都补齐。';
-const AUTO_CAST_DEFAULT={enabled:false,level:'balanced',sprites:true,voices:true};
+const AUTO_CAST_DEFAULT={enabled:false,level:'balanced',sprites:true,voices:true,music:false};
 // The levels before (用到才生成 / 常用预备 / 整卡补全) show as the ones they now read as.
 const autoCastLevel=level=>({late:'balanced',eager:'balanced',all:'aggressive'})[level]||level;
 function autoCastLayers(ctx) { const global={...AUTO_CAST_DEFAULT,...ctx.writer.autoCast?.values}; return {global:{...global,level:autoCastLevel(global.level)},card:ctx.ext?.stage||{}}; }
@@ -644,7 +644,10 @@ const AUTO_CAST_PARTS=[
     open:ctx=>ctx.nav?.openSettings?()=>ctx.nav.openSettings('配图'):null},
   {key:'voices',label:'自动配音',service:'语音后端',
     help:'新人物登场时，从下面的可选声音里挑一个贴合的配给他；只是挑声音，不另外花钱，合成时按这个声音的语音服务计费。关掉后新人物没有声音。',
-    open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,null):null}];
+    open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,null):null},
+  {key:'music',label:'自动 BGM',service:'音乐生成设置',
+    help:'后台按剧情为缺少合适配乐的段落申请新曲，按音乐服务计费，完成后写入本卡曲库供后续回合选用。默认关闭。',
+    open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,'music'):null}];
 function AutoCastPart({ctx,part,scope,global,card,services,loading}) {
   const own=scope==='card'?card.autoCast?.[part.key]!==undefined:global[part.key]!==AUTO_CAST_DEFAULT[part.key];
   const checked=(scope==='card'?card.autoCast?.[part.key]??global[part.key]:global[part.key])===true;
@@ -854,6 +857,9 @@ const dshCardClock=ms=>{const s=Math.max(0,Math.round(ms/1000));return Math.floo
 // 版本 is the card's character_version; after a release it suggests the next one (1.0 → 1.1), saved when exporting.
 const DSHCARD_BASE_FILE='#file';
 const DSHCARD_BASE_HELP='更新包只带这张卡和对方还没有的素材文件。对方要已经装过所选的那一版，在人物卡库用它更新这张卡。';
+// 清空记录: forget every release of the card (no update package can then be made on an earlier version).
+const dshCardReleaseName=release=>(release.version?'v'+release.version:'未标版本')+'　'+dshCardStamp(release.exportedAt)+(release.source==='file'?'（来自文件）':'');
+const dshCardStamp=ms=>{const at=new Date(ms),two=n=>String(n).padStart(2,'0');return (at.getMonth()+1)+'-'+at.getDate()+' '+two(at.getHours())+':'+two(at.getMinutes());};
 const dshCardNextVersion=version=>{const match=/^(.*?)(\d+)(\D*)$/.exec(version);return match?match[1]+(Number(match[2])+1)+match[3]:version;};
 const dshCardReleaseLabel=release=>{const at=new Date(release.exportedAt);return '更新包，相对 '+(release.version?'v'+release.version:'上一版')+'（'+(at.getMonth()+1)+'-'+at.getDate()+(release.source==='file'?'，来自文件':'')+'）';};
 // an earlier export read back as a base: uploaded in pieces (the card-archive upload, any size), then only its lists read.
@@ -906,7 +912,7 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
   const {work,problem,saved}=useDshCardJob(path);
   const say=view=>dshCardStart(path,{view:{...DSHCARD_IDLE,...view}});
   const [format,setFormat]=React.useState('dshcard'),[password,setPassword]=React.useState(''),[compress,setCompress]=React.useState(true);
-  const [base,setBase]=React.useState(''),[typedVersion,setVersion]=React.useState(null),[adding,setAdding]=React.useState(false),[estimate,setEstimate]=React.useState(null);
+  const [base,setBase]=React.useState(''),[typedVersion,setVersion]=React.useState(null),[adding,setAdding]=React.useState(false),[estimate,setEstimate]=React.useState(null),[asking,setAsking]=React.useState(false);
   const baseFile=React.useRef(null);
   // a password typed is the encryption (主人 11-24): none, no encryption.
   const dsh=format==='dshcard',encrypt=dsh&&password.length>0,file=DSHCARD_FORMATS[format];
@@ -922,6 +928,10 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
   const releases=value?.releases||[],release=releases.find(r=>r.id===base)||null,updating=dsh&&!!release&&picked.length>0;
   const savedVersion=value?.version||'',version=typedVersion??(releases[0]&&releases[0].version===savedVersion?dshCardNextVersion(savedVersion):savedVersion);
   const pickedIds=picked.map(p=>p.manifest.id).join(',');
+  async function clearReleases(){
+    await binding.rpc('clearCardReleases',{path});
+    setBase('');await state.reload();
+  }
   React.useEffect(()=>{
     setEstimate(null);if(!updating)return;let live=true;
     binding.rpc('estimateCardUpdate',{path,releaseId:base,packIds:pickedIds.split(',')}).then(next=>{if(live)setEstimate(next);},()=>{});
@@ -1016,6 +1026,14 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
       h('ul',{className:'ap-dshcard-list','aria-label':'随卡世界书'},books.map((book,index)=>h('li',{key:book.key,className:'ap-pack-row ap-dshcard-row'},
         check(!leftBooks.has(book.key),book.name,()=>flipBook(book.key)),h('span',{className:'ap-dshcard-name',title:book.name},book.name),
         index===0&&books.length>1&&h('span',{className:'ap-pack-size'},'主书'))))),
+    dsh&&releases.length>0&&group('releases','发布记录',releases.length,String(releases.length)+' 条',
+      '每次导出人物卡都会记一条，更新包要以其中一条为基线；清空后只能导出完整包。',
+      h(Button,{className:'ap-manage',disabled:!!work,onClick:()=>setAsking(true)},'清空记录'),
+      h(React.Fragment,null,
+        h('ul',{className:'ap-dshcard-list ap-dshcard-releases','aria-label':'发布记录'},releases.map((r,index)=>h('li',{key:r.id,className:'ap-pack-row ap-dshcard-row'},
+          h('span',{className:'ap-dshcard-name',title:dshCardReleaseName(r)},dshCardReleaseName(r)),
+          index===0&&h('span',{className:'ap-pack-size'},'最新'),
+          typeof r.size==='number'&&h('span',{className:'ap-pack-size'},stageBytesText(r.size))))))),
     (!dsh||!packs.length)&&!books.length&&h(EmptyState,{compact:true,text:dsh?'这张卡没有素材包和世界书':'这张卡没有世界书'}),
     problem&&h(CatBand,{role:'alert'},problem));
   const verb=encrypt?'加密导出':'导出';
@@ -1036,7 +1054,10 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
       foot:h(React.Fragment,null,progress,saved&&h('p',{className:'ap-notice ap-dshcard-saved',role:'status'},h('span',null,saved.said)),
         saved&&!saved.cancelled?h(Button,{primary:true,onClick:close},'完成'):work?h(Button,{onClick:stop},'取消导出'):h(React.Fragment,null,h(Button,{onClick:close},'取消'),
           h(Button,{primary:true,disabled:!value||encrypt&&!password,onClick:run},verb)))},
-    options,body);
+    options,body,
+    asking&&h(ConfirmDialog,{title:'清理发布记录',danger:true,confirmLabel:'清空',
+      body:'清空发布记录以后，无法以更旧版本为基准导出增量更新版。导出任务卡时仅支持完整版导出，可能导致卡的体积过大，确定要这么做吗？',
+      onConfirm:clearReleases,onClose:()=>setAsking(false)}));
 }
 // Legacy widget entries remain asset/export data, not registry mod switches.
 function stageWidgetOnlyPack(pack) {
@@ -2201,7 +2222,7 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
     h(PromptStage,{title:'正文模型',tokens:storyTokens,help:'这里只列正文实际使用的舞台能力快照，会话开始和压缩后首轮更新，其余回合保持不变。'},
       !story?h(Loading,{shape:'fields',count:4}):!storyRows.length?h(EmptyState,{compact:true,text:'对话气泡关闭，不加入内容',icon:'off'}):
       h('ul',{className:'ap-prompt-rows','aria-label':'正文模型提示词'},storyRows.map(row=>h(PromptRow,{key:row.id,row,
-        note:row.leftover?'旧条目':row.voice?'含双语台词规则':null,help:row.figure&&row.recalled&&!row.leftover?FIGURE_RECALL_HELP:undefined,actions:storyActions(row)})))),
+        note:row.leftover?'旧条目':null,help:row.figure&&row.recalled&&!row.leftover?FIGURE_RECALL_HELP:undefined,actions:storyActions(row)})))),
     h(PromptStage,{title:'导演模型',tokens:ctx.active.stage?directorTokens:null,help:'正文写完后发给导演的全部内容，导演按它安排背景、人物、BGM 和演出。'},body),
     // the judge request in three rows (剧情 / 待判断素材 / 拼接与封装), its
     // pencil on the stage head.

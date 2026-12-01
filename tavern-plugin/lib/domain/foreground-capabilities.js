@@ -1,25 +1,18 @@
 import {createHash} from 'node:crypto'
-import {bubbleInjection,bubbleInstructionPreview,bubbleRosterAddendum,bubbleRosterLines,importedBubbleFormat} from './dialogue-bubbles.js'
+import {bubbleInjection,bubbleInstructionPreview,bubbleRosterAddendum,bubbleRosterLines} from './dialogue-bubbles.js'
 import {judgeEnabled} from './engine-judge.js'
 import {recallFigures} from './figure-recall.js'
-import {figureJudgeId,selectJudgeRecall} from '../../packages/dsh-tavern-stage/lib/domain/stage-judge-recall.js'
-import {sessionEvents} from './session-events.js'
+import {figureJudgeId,selectJudgeRecall} from './stage-judge-recall.js'
+import {completedCompactionEpoch,sessionEvents} from './session-events.js'
 import {estimateDirectorTokens} from './stage-director-tokens.js'
 import {managedForegroundEntries,managedPromptSections} from './mod-system-prompt-adapter.js'
 import {promptSection} from './prompt-section.js'
 import {liveContextUpdate} from './card-system-prompt.js'
 
-const managed = entry => !!entry.rawEntry?.extensions?.dsh_tavern_helper_extra?.forkDialogueBubbles || entry.foregroundCapability === true
-const replace = (book, entries) => ({...book,view:{...book?.view,entries:[...(book?.view?.entries || []).filter(entry=>!managed(entry)),...structuredClone(entries)]}})
+// The game's book (play-world-book.js: this card's bubble entry, a settings mirror, is not in it) plus the generated entries.
+const replace = (book, entries) => ({...book,view:{...book?.view,entries:[...(book?.view?.entries || []),...structuredClone(entries)]}})
 
-// Only a completed native replacement before this turn can change its prefix.
-export function foregroundCapabilityEpoch(session) {
-  const events=sessionEvents(session),start=events.findLastIndex(event=>event.type==='turn/start')
-  const prior=start<0?events:events.slice(0,start)
-  const completed=new Set(prior.filter(event=>event.type==='compaction/end' && !event.data?.error).map(event=>event.data.compactionId))
-  const replaced=new Set(prior.filter(event=>event.type==='user/message' && event.surfaceOp?.op==='replace').map(event=>event.data?.source?.compactionId))
-  return prior.findLast(event=>event.type==='compaction/summary' && completed.has(event.data.compactionId) && replaced.has(event.data.compactionId))?.data.compactionId || ''
-}
+export const foregroundCapabilityEpoch = session => completedCompactionEpoch(session, { beforeTurn: true })
 
 // The one recall for the foreground roster: the latest reply, this turn's input and the saved judge.
 export function foregroundRecalledFigures(config,chat,{userText='',judge}={}) {
@@ -35,7 +28,7 @@ export function foregroundRecalledFigures(config,chat,{userText='',judge}={}) {
 export function foregroundCapabilityEntries(config,chat,{userText='',judge,aliases=foregroundRecalledFigures(config,chat,{userText,judge})}={}) {
   // The built-in dialogue grammar needs no recalled material; only the figure roster does.
   const current={...config,characters:config.characters.filter(row=>aliases.has(row.alias))}
-  return bubbleInjection(current,{userName:chat.macroState?.userName,includePlayerName:false,speakerRows:config.characters}).map(part=>({
+  return bubbleInjection(current,{userName:chat.macroState?.userName,speakerRows:config.characters}).map(part=>({
     ref:'foreground-capabilities:'+part.key,enabled:true,constant:true,
     primaryKeys:[],secondaryKeys:[],position:0,...config.injection?.placement,
     order:Number(config.injection?.placement?.order ?? 100),
@@ -97,14 +90,14 @@ function capabilityUpdate({base,units,config}) {
   const kept=new Set(stateFigures(base).filter(alias=>units.has('figure:'+alias) && !figures.has(alias)))
   const tools=of('tool').map(([,unit])=>'`'+unit.name+'`')
   const template=[
-    'The foreground capabilities described in the system prompt changed. Where this update and the system prompt differ, follow this update.',
+    'Use these updates in place of earlier capability instructions with the same name.',
     removed.length ? 'No longer in effect:\n'+[...new Set(removed.map(unit=>REMOVED[unit.kind](unit)))].join('\n') : '',
-    of('format').length ? promptSection('dialogue_format_update','These dialogue format parts are new or replace the earlier part of the same name.\n'+of('format').map(([,unit])=>unit.text).join('\n')) : '',
+    of('format').length ? promptSection('dialogue_format_update',of('format').map(([,unit])=>unit.text).join('\n')) : '',
     figures.size ? bubbleRosterAddendum(config,{speakerRows:config.characters,aliases:figures,frozenAliases:kept}) : '',
     tools.length ? 'Tools now available: '+tools.join(', ')+'.' : '',
   ].filter(Boolean).join('\n')
   const mods=of('mod').map(([,unit])=>unit.text)
-  return {template,literal:mods.length ? promptSection('mod_rules_update','These mod rules are new or replace the earlier rules of the same name.\n'+mods.join('\n')) : ''}
+  return {template,literal:promptSection('mod_rules_update',mods.join('\n'))}
 }
 
 // Persist only capability text and its authored configuration identity; never rewrite history.
@@ -182,8 +175,8 @@ export function createForegroundCapabilities({session,readConfig,render,save,mod
     const native=session(chat.sessionId),old=chat.foregroundCapabilities
     const epoch=native ? foregroundCapabilityEpoch(native) : old?.epoch || ''
     const key=roundKey(chat,epoch,native)
-    const matches=old?.sessionId===chat.sessionId && old.epoch===epoch && !!old.state
-    const saved=matches ? old : accepted.get(key) || (pending.has(key) ? await pending.get(key) : undefined)
+    const matches=old?.sessionId===chat.sessionId && old.epoch===epoch && !!old.state && !old.stale
+    const saved=matches ? old : (!old?.stale && accepted.get(key)) || (pending.has(key) ? await pending.get(key) : undefined)
     let snapshot=saved
     if(!snapshot) {const config=await previewConfig(chat.cardPath);snapshot=await capture(chat,epoch,userText,config,carried(chat,old,config))}
     // Preview never accepts/persists a new epoch. Frozen entries render in the actual body order.
@@ -199,29 +192,16 @@ export function createForegroundCapabilities({session,readConfig,render,save,mod
     assertCurrent()
     return text ? [...parts,{key:'capability-update',name:'前台能力追加说明',owners:'全局',text,tokens:estimateDirectorTokens(text)}] : parts
   }
-  async function projectBook(chat,book,entries) {
-    const projected=replace(book,entries)
-    if(entries.some(entry=>entry.ref==='foreground-capabilities:format'))return projected
-    // A worldbook imported on its own can carry the format but not the source card's bubble settings.
-    const imported=(book?.view?.entries || []).filter(entry=>importedBubbleFormat(entry,chat.cardPath))
-    if(!imported.length)return projected
-    const rendered=await render(chat,{view:{entries:imported}})
-    assertCurrent()
-    const texts=new Map(rendered.renderedEntries.map(entry=>[entry.ref,entry.text]))
-    projected.view.entries.push(...imported.filter(entry=>texts.has(entry.ref)).map(entry=>({
-      ...entry,content:texts.get(entry.ref),foregroundCapability:true
-    })))
-    return projected
-  }
+  const projectBook=(chat,book,entries)=>replace(book,entries)
   async function projectActive(chat,book,{persist=true,userText=''}={}) {
     if(!chat.sessionId || !['story','script'].includes(chat.mode || 'story'))return book
     const native=session(chat.sessionId),old=chat.foregroundCapabilities
     const epoch=native ? foregroundCapabilityEpoch(native) : old?.epoch || ''
     const key=roundKey(chat,epoch,native)
-    if(accepted.has(key)) {chat.foregroundCapabilities=structuredClone(accepted.get(key));return await projectBook(chat,book,accepted.get(key).entries)}
+    if(!old?.stale && accepted.has(key)) {chat.foregroundCapabilities=structuredClone(accepted.get(key));return await projectBook(chat,book,accepted.get(key).entries)}
     if(!pending.has(key))pending.set(key,(async()=>{
       // A snapshot from before the unit state (version 1) is captured again once, without rewriting old rounds.
-      const unchanged=old?.sessionId===chat.sessionId && old.epoch===epoch && !!old.state
+      const unchanged=old?.sessionId===chat.sessionId && old.epoch===epoch && !!old.state && !old.stale
       let snapshot=old
       if(!unchanged) {const config=await readConfig(chat.cardPath);assertCurrent();snapshot=await capture(chat,epoch,userText,config,carried(chat,old,config))}
       assertCurrent()
@@ -239,8 +219,8 @@ export function createForegroundCapabilities({session,readConfig,render,save,mod
     } finally {pending.delete(key)}
   }
   async function project(chat,book,options) {
-    if(!active)return replace(book,[])
-    try {return await projectActive(chat,book,options)} catch(error) {if(!active)return replace(book,[]);throw error}
+    if(!active)return book
+    try {return await projectActive(chat,book,options)} catch(error) {if(!active)return book;throw error}
   }
   async function refresh(chat, expectedInjection) {
     assertCurrent()

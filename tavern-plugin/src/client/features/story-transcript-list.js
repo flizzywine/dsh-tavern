@@ -30,6 +30,30 @@ function storyRowAnchorSeq(row, nativeTurns) {
 	return loc.start && Number.isSafeInteger(loc.start.seq) ? loc.start.seq : null
 }
 
+function storyRowProjectionTurn(row) {
+	return row.role === 'assistant'
+		? (Number.isInteger(row.message?.turn) ? row.message.turn : (row.greeting ? 1 : 0)) : 0
+}
+
+function storyRowProjection(row, turn, view, storyView) {
+	if (!row.streaming && row.key === 'turn:' + String(turn) && typeof tavernProjectionForTurn === 'function') {
+		return tavernProjectionForTurn(view, turn) || tavernProjectionForTurn(storyView, turn) || row.projection
+	}
+	return row.projection
+}
+
+function storyRowTextLength(projection, text) {
+	// HTML can carry megabytes of assets without taking up many lines on screen.
+	if (Array.isArray(projection?.parts)) {
+		return projection.parts.reduce(function (count, part) {
+			if (part?.kind === 'markdown') return count + String(part.text || '').length
+			return count + (part?.kind === 'html' ? 200 : 0)
+		}, 0)
+	}
+	if (projection?.mode === 'html' || projection?.mode === 'rich') return 200
+	return String(projection?.text ?? text ?? '').length
+}
+
 function placeStoryNativeNodes(rows, nativeFlowNodes, nativeTurns, transcriptFrom) {
 	const before = [], after = new Map(), tail = []
 	if (!Array.isArray(nativeFlowNodes) || !nativeFlowNodes.length) return { before, after, tail }
@@ -165,17 +189,21 @@ function createTavernStoryRowWindow(notify) {
 		near(key) { return near.has(key) },
 		// 收起的楼层的高度：量过的用量到的；没量过的按已量楼层每字多高来估（一层都没量过时每字 1.5px），
 		// 估过一次就不再随别的楼层变，免得每次重绘都挪动读者上方的内容。
-		height(key, text) {
+		height(key, textLength) {
 			if (measured.has(key)) return measured.get(key)
-			if (!estimated.has(key)) {
+			let estimate = estimated.get(key)
+			if (!estimate || estimate.textLength !== textLength) {
+				if (estimate) capture()
 				let height = 0, count = 0
 				for (const [row, value] of measured) if (chars.has(row)) { height += value; count += chars.get(row) }
-				estimated.set(key, Math.max(120, Math.round(text.length * (count > 0 ? height / count : 1.5))))
+				const pixels = Math.round(textLength * (count > 0 ? height / count : 1.5))
+				estimate = { textLength, height: Math.max(120, Math.min(32000, pixels)) }
+				estimated.set(key, estimate)
 			}
-			chars.set(key, text.length)
-			return estimated.get(key)
+			chars.set(key, textLength)
+			return estimate.height
 		},
-		remember(key, text) { chars.set(key, text.length) },
+		remember(key, textLength) { chars.set(key, textLength) },
 		// 提交之后、绘制之前：把读者眼前那一行挪回原来的位置。
 		restore() {
 			const held = anchor
@@ -447,8 +475,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			? function () { setRenderRound(true) } : null
 		const markdown = props.markdown || renderText
 		const attributes = rowAttributes(row, props.transcript)
-		const projectionTurn = row.role === 'assistant'
-			? (Number.isInteger(row.message && row.message.turn) ? Number(row.message.turn) : (row.greeting ? 1 : 0)) : 0
+		const projectionTurn = storyRowProjectionTurn(row)
 		const playView = projectionTurn > 0 && (typeof isPlayMode !== 'function' || isPlayMode(props.view && props.view.mode))
 		// 原生 assistant-renderer 的插件媒体也必须出现在故事楼层里。媒体仍由
 		// pluginMediaForTurn 按当前正文版本读取，不把附件复制进 transcript 快照。
@@ -475,9 +502,7 @@ function createTavernStoryTranscriptFeature(deps) {
 						: h('div', { className: 'dsh-tavern-story-body', style: { whiteSpace: 'pre-wrap' } }, userText)),
 				h(StoryTranscriptActions, { row: row, transcript: props.transcript, sessionId: props.sessionId, running: props.running }))
 		}
-		const sharedProjection = !row.streaming && row.key === 'turn:' + String(projectionTurn) && typeof tavernProjectionForTurn === 'function'
-			? (tavernProjectionForTurn(props.view, projectionTurn) || tavernProjectionForTurn(props.storyView, projectionTurn)) : null
-		const projection = sharedProjection || row.projection
+		const projection = storyRowProjection(row, projectionTurn, props.view, props.storyView)
 		const trustedCardMode = Boolean(props.helperView && props.helperView.tavernRuntimePolicy && props.helperView.tavernRuntimePolicy.trustedCardMode)
 		const helper = props.helperView && props.helperView.tavernHelper
 		const helperMessageId = Number.isSafeInteger(row.absoluteIndex) && row.absoluteIndex >= 0
@@ -868,17 +893,22 @@ function createTavernStoryTranscriptFeature(deps) {
 		for (let index = 0; index < rows.length; index++) {
 			const row = rows[index]
 			const renderKey = row.requestId ? 'request:' + row.requestId : row.key
-			const text = String(row.text || '')
-			if (windowed(row) && (rowWindow.covered || !rowWindow.window.near(row.key))) {
+			const deferred = windowed(row)
+			let textLength = 0
+			if (deferred) {
+				const projection = storyRowProjection(row, storyRowProjectionTurn(row), projectionView, props.view)
+				textLength = storyRowTextLength(projection, row.text)
+			}
+			if (deferred && (rowWindow.covered || !rowWindow.window.near(row.key))) {
 				items.push(h('article', Object.assign({}, rowAttributes(row, transcript), {
 					key: renderKey, ref: rowWindow.window.refFor(row.key), 'data-story-held': '',
 					className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor dsh-tavern-story-held',
-					style: { height: rowWindow.window.height(row.key, text) + 'px' }
+					style: { height: rowWindow.window.height(row.key, textLength) + 'px' }
 				}), h('div', { className: 'dsh-tavern-story-floor-head' },
 					h('span', { className: 'dsh-tavern-story-floor-no' }, '第 ' + String(row.floorNo) + ' 楼'))))
 			} else {
-				if (windowed(row)) rowWindow.window.remember(row.key, text)
-				items.push(h(StoryTranscriptRow, { windowRef: windowed(row) ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transcript: transcript, markdown: renderText, running: storyBusy,
+				if (deferred) rowWindow.window.remember(row.key, textLength)
+				items.push(h(StoryTranscriptRow, { windowRef: deferred ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transcript: transcript, markdown: renderText, running: storyBusy,
 					sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
 					showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,
 					latest: row === latest, latestTurn: latest?.legacyTurn,

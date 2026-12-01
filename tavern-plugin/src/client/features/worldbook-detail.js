@@ -2,7 +2,7 @@
 		// The book's page in the 舞台素材 language, like the card detail page: ‹ name ✎ … ⋯ (导出 · 重命名文件… · 在对话中引用 ·
 		// 删除世界书…), then StageSection headings — 设置 (全局生效, 说明), 人物卡 (the cards bound to it: a name opens that card's page in
 		// 人物卡库, ✕ unbinds, ＋ binds another), 条目 (search,
-		// the lamp filter and ＋ on one row; groups 常驻 · 非常驻 · 禁用 · 仅后台变量更新, each a windowed list). An entry's lamp is its
+		// the lamp filter, the sort (书中顺序 · 注入顺序 · 标题) and ＋ on one row; groups 常驻 · 非常驻 · 禁用 · 仅后台变量更新, each a windowed list). An entry's lamp is its
 		// state (蓝 常驻, 绿 非常驻, 灰 禁用). Every change saves itself when it is left (R17): one entry update per change, the book
 		// itself only when an entry is added or deleted; the head says 正在保存… / 已保存.
 		const WORLD_BOOK_SELECTIVE_LOGIC = ["至少一个命中", "不全部命中", "全部不命中", "全部命中"];
@@ -14,7 +14,7 @@
 		const WORLD_BOOK_CHANNEL_LABELS = { auto: "自动", prefix: "稳定前缀", tail: "每轮尾部" };
 		const WORLD_BOOK_CHANNEL_INHERIT = "";
 		const WORLD_BOOK_CHANNEL_HINTS = {
-			auto: "自动：常驻且内容不变的进稳定前缀；会变、带模板或随机、或非常驻的进每轮尾部。",
+			auto: "静态常驻条目进入稳定前缀。静态非常驻条目按触发词和相关性选择注入，动态条目按运行时规则处理。",
 			prefix: "稳定前缀：固定设定放这里最省 token，改一次才重建一次；含模板或随机的条目仍走每轮尾部。",
 			tail: "每轮尾部：每轮都贴着最新消息出现，注意力最高；不看触发词、不吃冷却，但同样计入 Token 预算。"
 		};
@@ -86,11 +86,11 @@
 								: set({ channel: value, channelInherited: false });
 						}
 					}) : null,
-					words ? h(InlineField, { key: "primaryKeys", kind: "chips", label: "触发词", value: entry.primaryKeys || [], help: help("触发词", "对话里出现这些词时提示这个条目。也可以写 /正则/。"), onCommit: function (value) { return set({ primaryKeys: value }); } }) : null,
+					words ? h(InlineField, { key: "primaryKeys", kind: "chips", label: "触发词", value: entry.primaryKeys || [], help: help("触发词", "在本轮输入和近期对话中匹配，默认忽略大小写。可以写 /正则/，也可在触发规则中开启整词匹配。"), onCommit: function (value) { return set({ primaryKeys: value }); } }) : null,
 					words ? h(InlineField, { key: "secondaryKeys", kind: "chips", label: "二级触发词", hideEmpty: true, value: entry.secondaryKeys || [], onCommit: function (value) { return set({ secondaryKeys: value }); } }) : null),
 				h(WorldBookEntryText, { value: entry.content || "", onCommit: function (value) { return set({ content: value }); } }),
 				h(packUi.StageSection, { level: 2, title: "触发规则", foldKey: "worldbook-detail:entry-rules", defaultFolded: true,
-					help: "扫描本轮输入和最近消息；非常驻条目共用一份软预算，排序大的先入选。" },
+					help: "默认扫描 2 条消息，通常是本轮输入和上一条剧情正文。自动注入的静态条目优先按 BM25 相关性挑选，同分时沿用原有激活顺序。" },
 					h(InlineGrid, { label: "触发规则", columns: 2, className: "dsh-wbd-fields" },
 						number("order", "排序", 100),
 						number("displayIndex", "展示顺序", props.index),
@@ -131,7 +131,20 @@
 			const [error, setError] = usePersistentError("世界书编辑");
 			const [query, setQuery] = React.useState(""), deferredQuery = React.useDeferredValue(query);
 			const [filter, setFilter] = React.useState("all");
-			const [openRefs, setOpenRefs] = React.useState(function () { return new Set(); });
+			const [entrySort, setEntrySort] = React.useState(function () {
+				try { return normalizeWorldBookEntrySort(window.localStorage.getItem(WORLD_BOOK_ENTRY_SORT_STORAGE_KEY)); }
+				catch (_) { return "book"; }
+			});
+			function changeEntrySort(value) {
+				const next = normalizeWorldBookEntrySort(value);
+				setEntrySort(next);
+				try { window.localStorage.setItem(WORLD_BOOK_ENTRY_SORT_STORAGE_KEY, next); } catch (_) {}
+			}
+			const [openRefs, setOpenRefs] = React.useState(function () { return props.initialOpenRef ? new Set([props.initialOpenRef]) : new Set(); });
+			React.useEffect(function () {
+				if (!props.initialOpenRef) return;
+				setOpenRefs(function (current) { return current.has(props.initialOpenRef) ? current : new Set(current).add(props.initialOpenRef); });
+			}, [props.initialOpenRef]);
 			const [renaming, setRenaming] = React.useState(false);
 			// Writes run one after another. `nextView` (an entry or the name / 说明) is a lean write: the server answers with the
 			// revision and the page keeps its own copy; without it (add, delete) the whole book comes back.
@@ -316,7 +329,7 @@
 					h(WorldBookAddMenu, { label: "绑定人物卡", noun: "人物卡", choices: unbound.map(function (card) { return { value: card.path, name: card.name || card.path, note: "" }; }),
 						loading: false, disabled: props.bindingBusy, onOpen: function () {}, onPick: props.onBindCard })));
 			// ---- 条目
-			const groups = groupWorldBookEditorEntries(entries, deferredQuery, filter);
+			const groups = sortWorldBookEditorGroups(groupWorldBookEditorEntries(entries, deferredQuery, filter), entries, entrySort);
 			const narrowing = !!deferredQuery.trim() || filter !== "all";
 			const filterName = WORLD_BOOK_ENTRY_FILTERS.find(function (item) { return item[0] === filter; })[1];
 			const filterMenu = h(ui.Popover, { label: "筛选条目", className: "ap-filter-anchor",
@@ -330,6 +343,7 @@
 			const tools = h("div", { className: "dsh-wbd-tools" },
 				h(ui.PackSearchBox, { label: "搜索条目", placeholder: "搜索标题、内容或触发词", value: query, onChange: setQuery }),
 				filterMenu,
+				h(ui.SortMenu, { sort: entrySort, onSort: changeEntrySort, sorts: WORLD_BOOK_ENTRY_SORTS }),
 				h(ui.IconButton, { icon: "plus", label: "新增条目", disabled: pending > 0, onClick: addEntry }));
 			const row = function (item) {
 				const entry = item.entry, open = openRefs.has(entry.ref);

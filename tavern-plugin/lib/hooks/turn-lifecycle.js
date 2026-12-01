@@ -139,12 +139,14 @@ export function registerTurnLifecycleHooks({
   contentText,
   ctx,
   ensureNativeSystemPrefix,
+  followScriptBinding,
   foregroundHandoff,
   foregroundStrategies,
   flushQueuedBodyEdits,
   nativeWorldBookTemplateContext,
   persistClearedBodyEdits,
   pluginPromptSections,
+  workbenchTaskForChat,
   publishResourceWorkspace,
   readChatCard,
   replaceAssistantReply,
@@ -263,7 +265,7 @@ export function registerTurnLifecycleHooks({
     if (!event || event.type !== 'turn/end') return
     if (backgroundAgentRunner.owns(session.id)) return
     const reason = event.data && event.data.reason ? event.data.reason.kind : ''
-    foregroundHandoff.end({ sessionId: session.id, turn: event.data && event.data.turn, reason, error: event.data?.reason?.error, edit })
+    const committed = foregroundHandoff.end({ sessionId: session.id, turn: event.data && event.data.turn, reason, error: event.data?.reason?.error, edit })
     // Edits submitted while this turn ran are replayed now that the round cannot
     // move any more; a target that changed in between drops its text instead.
     if (typeof flushQueuedBodyEdits === 'function') void flushQueuedBodyEdits(session.id)
@@ -271,7 +273,9 @@ export function registerTurnLifecycleHooks({
       synchronizeTemplateHistoryWhenIdle(session).catch(error => console.warn('dsh-tavern: 模板改写同步失败', session.id, error?.message || error))
     }, 0)
     const reply = assistantResultForTurn(session, event.data && event.data.turn)
-    void autoChoices.completed({ sessionId: session.id, turn: event.data && event.data.turn, messageId: String(reply?.event?.data?.message?.id || ''), reason })
+    if (committed && reply?.text) {
+      void autoChoices.completed({ sessionId: session.id, turn: event.data && event.data.turn, messageId: String(reply?.event?.data?.message?.id || ''), reason })
+    }
     // A turn whose record went missing (#196) is adopted before the player's next
     // message, once the agent has gone idle; reconcile never blocks this hook. Only after
     // a model's reply: Tavern's own turns (rollback, undo, edit, repair) end between their
@@ -294,12 +298,18 @@ export function registerTurnLifecycleHooks({
     // DSH assembles the system prompt before agent/pre-step. The first request freezes the
     // variable directory into it, so the opening's MVU variables must be saved before that.
     if (variableDirectoryOpen(agent.session)) await timed('opening', () => foregroundHandoff.awaitOpening(agent.session.id))
-    const chat = await hookChatForSession(agent.session.id)
+    let chat = await hookChatForSession(agent.session.id)
     await timed('sync', async () => {
       if (chat) await synchronizeTemplateHistory(agent.session, chat, session => sessionStore.flush(session))
       if (chat) await synchronizeBodyEdits(agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits)
     })
+    // Before the first request, so its tools, frame and settlement all use the same mode.
+    if (context.signal && agent.phase?.kind === 'running') {
+      const activated = await followScriptBinding?.(chat, Number(agent.phase.turn))
+      if (activated) chat = { ...chat, ...activated }
+    }
     const mode = chat && chat.requestMode !== 'sillytavern' ? await turnOrchestrator.modeFor(agent.session.id) : ''
+    const workbenchTask = mode === 'card' ? await workbenchTaskForChat?.(chat) : null
     if (chat && chat.requestMode !== 'sillytavern' && ['story', 'script', 'card'].includes(mode)) {
       await timed('prefix', () => ensureNativeSystemPrefix(agent.session, chat))
     }
@@ -311,7 +321,7 @@ export function registerTurnLifecycleHooks({
       return appendWithdrawnCommittedSections(pureAssembled, agent.session)
     }
     const needWorldbook = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
-    const nativeWorldbook = needWorldbook && chat.worldbookStrategy === 'native-skills'
+    const nativeWorldbook = needWorldbook && chat.requestMode !== 'sillytavern'
     const needPlugins = Boolean(pluginPromptSections && chat && chat.requestMode !== 'sillytavern' && ['story', 'script'].includes(mode))
     const [workspaceProjection, projectedWorldbook, extraPluginSections] = await Promise.all([
       timed('workspace', async () => {
@@ -337,6 +347,7 @@ export function registerTurnLifecycleHooks({
       sessionId: agent.session.id,
       toolDefinitions: tools,
       chat,
+      workbenchTask,
       cwd: agent.session.header && agent.session.header.cwd,
       workspaceProjection,
       fixedSystemSections

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createModelRequestLog } from '../tavern-plugin/lib/domain/model-request-log.js'
+import { SIGNED_REASONING_RETRY } from '../tavern-plugin/lib/domain/prefix-bound-reasoning.js'
 
 function presetMessage(phase, text) {
   return {
@@ -44,6 +45,35 @@ test('请求记录和完成状态落盘后通知对应会话', async () => {
   await log.complete({ chatId: 'chat', id: request.id, sessionId: 'session', text: '正文', finish: { kind: 'stop' } })
   assert.equal((await log.latestForSession('session')).status, 'completed')
   assert.deepEqual(changes, [['session', request.id + ':running'], ['session', request.id + ':completed']])
+})
+
+test('本局工具按前后台和任务取最近请求，旧记录只读对应请求原文', async () => {
+  const fixture = storageFixture()
+  const log = createModelRequestLog(fixture.adapters)
+  const chat = { id: 'chat', sessionId: 'play' }
+  const record = async (context, names, sessionId = 'play') => {
+    fixture.advance()
+    return log.record({ chat, context, options: { sessionId, tools: names.map(name => ({ name })) } })
+  }
+  await record({}, ['old_reply'])
+  const candidate = { scope: 'background', task: 'candidate', turn: 2 }
+  await record(candidate, ['old_choice'], 'worker')
+  const latestCandidate = await record(candidate, ['candidate_submit_choices', 'query_lorebook', 'query_lorebook'], 'worker')
+  const reply = await record({}, ['submit_story'])
+  await record({}, ['another_foreground'], 'elsewhere')
+  const backgroundRecords = await log.list(chat.id)
+  const latestEntry = backgroundRecords.find(row => row.id === latestCandidate.id)
+  const legacy = fixture.files.get('model-requests/chat/index.json')
+  delete legacy.requests.find(row => row.id === reply.id).toolNames
+  const start = fixture.operations.length
+  assert.deepEqual((await log.latestToolsByTask(chat.id, chat.sessionId)).map(row => [row.scope, row.task, row.names]), [
+    ['foreground', 'reply', ['submit_story']],
+    ['background', 'candidate', ['candidate_submit_choices', 'query_lorebook']]
+  ])
+  assert.deepEqual(latestEntry.toolNames, ['candidate_submit_choices', 'query_lorebook'])
+  assert.deepEqual(fixture.operations.slice(start).map(([, path]) => path), [
+    'model-requests/chat/index.json', 'model-requests/chat/' + reply.id + '.json'
+  ])
 })
 
 test('并发请求的完成结果互不串写，缺少状态文件仍可查看正文', async () => {
@@ -332,4 +362,14 @@ test('record 轻量保存合法 systemSections 偏移，不改动 request 正文
   const latest = await log.latestForSession('s-sys')
   assert.deepEqual(latest.systemSections, created.systemSections)
   assert.equal(latest.request.system, system)
+})
+
+test('a resend after Claude refused a replayed signature records what it dropped, also once its body is pruned', async () => {
+  const fixture = storageFixture()
+  const log = createModelRequestLog(fixture.adapters)
+  const trace = { droppedBlocks: 3, droppedReplies: 2, rejection: 'Invalid `signature` in `thinking` block' }
+  const request = await log.record({ chat: { id: 'chat' }, options: { sessionId: 'session', messages: [], [SIGNED_REASONING_RETRY]: trace } })
+  assert.deepEqual(request.signedReasoningRetry, trace)
+  assert.deepEqual((await log.list('chat'))[0].signedReasoningRetry, trace)
+  assert.equal('signedReasoningRetry' in (await log.record({ chat: { id: 'chat' }, options: { sessionId: 'session', messages: [] } })), false)
 })

@@ -1,18 +1,15 @@
 import { runPipelineStages } from './background-pipeline.js'
 import { createSettlementProgressGuard } from './settlement-progress-guard.js'
 import { readSettlementInput } from './settlement-input.js'
-import { applySettlement } from './settlement-turn.js'
+import { checkBackgroundTaskMinChars, latestAssistantReply } from './background-task-min-chars.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
-// A settlement that commits no floor (the plain engine, a plugin-replaced posture)
-// writes header fields only: the posture, the settlement status and its last run.
-// Naming them lets the commit read and patch the header instead of materializing
-// every floor to diff one posture — on a long save that read was the bulk of a
-// background settlement.
-const SETTLEMENT_HEADER_FIELDS = Object.freeze(['posture', 'settleStatus', 'settleError', 'lastSettle'])
+// A settlement without an MVU floor writes only the settlement status and last run.
+// Naming them lets the commit patch the header without materializing every floor.
+const SETTLEMENT_HEADER_FIELDS = Object.freeze(['settleStatus', 'settleError', 'lastSettle'])
 
 // One turn's background work (Wiki「设计：background-task-pipeline」): plugin tasks before,
 // the main settlement with plugin tasks alongside, plugin tasks after, then "turn settled".
@@ -20,6 +17,33 @@ const SETTLEMENT_HEADER_FIELDS = Object.freeze(['posture', 'settleStatus', 'sett
 // a stale commit runs again, a failure is recorded. Manual plugin tasks run here too.
 // `deps` is read on each call, so a test may swap a service after creation.
 export function createSettlementRun(deps) {
+  const skippedMinCharsChats = new Set()
+
+  async function readLatestAssistant(chatId) {
+    const { chatPersistence, readChat } = deps
+    if (typeof chatPersistence?.readSlice === 'function') {
+      const head = await chatPersistence.readSlice(chatId, [], ['id']).catch(() => null)
+      const count = Number(head?.messageCount)
+      if (Number.isSafeInteger(count) && count > 0) {
+        const from = Math.max(0, count - 4)
+        const indices = []
+        for (let index = from; index < count; index++) indices.push(index)
+        const slice = await chatPersistence.readSlice(chatId, indices, ['id']).catch(() => null)
+        return latestAssistantReply(slice?.chat)
+      }
+      if (head) return null
+    }
+    if (typeof readChat === 'function') return latestAssistantReply(await readChat(chatId).catch(() => null))
+    return null
+  }
+
+  async function minCharsGateForReply(reply) {
+    if (typeof deps.readTavernSettings !== 'function' || !reply) return { allowed: true }
+    if (reply.greeting === true || reply.mvu?.variableRetry === true) return { allowed: true }
+    const settings = await deps.readTavernSettings()
+    return checkBackgroundTaskMinChars(settings, reply)
+  }
+
   async function runSettlement(chatId, signal, setOperation) {
     const { backgroundTasks, chatPersistence, mvuSettlementEngine, readChat, readChatCard, worldBookScanDepth } = deps
     const retryStale = createSettlementProgressGuard({ backgroundTasks, onStopped: ({ operationId, error }) => {
@@ -40,29 +64,53 @@ export function createSettlementRun(deps) {
           const completed = await taskRun.commit({ stateChanged: false, headerFields: SETTLEMENT_HEADER_FIELDS,
             apply(draft) {
               draft.settleStatus = 'done'; draft.settleError = null
-              draft.lastSettle = { ts: Date.now(), posture: false, raw: '', skipped: 'plugin-host-behavior' }
+              draft.lastSettle = { ts: Date.now(), raw: '', skipped: 'plugin-host-behavior' }
             } })
           if (completed.status === 'stale') continue
+          return
+        }
+        const mvuTargetForGate = mvuSettlementEngine.target(snapshot)
+        const gateReply = mvuTargetForGate?.message || latestAssistantReply(snapshot)
+        const minCharsGate = await minCharsGateForReply(gateReply)
+        signal?.throwIfAborted()
+        if (!minCharsGate.allowed) {
+          const reason = `本轮正文字数（${minCharsGate.chars}）未超过后台任务最小字数限制（${minCharsGate.minChars}），已跳过后台任务`
+          const completed = await taskRun.commit({
+            ...(mvuTargetForGate ? { messageIndices: [mvuTargetForGate.messageId] } : { headerFields: SETTLEMENT_HEADER_FIELDS }),
+            stateChanged: false,
+            apply(draft) {
+              if (mvuTargetForGate) {
+                const target = draft.messages[mvuTargetForGate.messageId]
+                if (target && target.role === 'assistant' && Math.max(0, Number(target.swipeId) || 0) === mvuTargetForGate.swipeId) {
+                  target.mvu = { pending: false, modified: false, diagnostics: [{ message: reason }], events: [] }
+                }
+              }
+              draft.settleStatus = 'done'
+              draft.settleError = null
+              draft.lastSettle = { ts: Date.now(), raw: '', skipped: 'min-chars', chars: minCharsGate.chars, minChars: minCharsGate.minChars }
+            }
+          })
+          if (completed.status === 'stale') continue
+          skippedMinCharsChats.add(chatId)
+          console.log('dsh-tavern:', reason, chatId)
           return
         }
         const card = await readChatCard(snapshot)
         signal?.throwIfAborted()
         const engine = await runSettlementEngine({ snapshot, taskRun, card, signal, trace })
         if (engine.deferred) return
-        const { text, result, mvuResult, mvuTarget, backgroundTasksSettings } = engine
+        const { text, mvuResult, mvuTarget } = engine
         signal?.throwIfAborted()
-        let stat = { postureUpdated: false }
-        const mvuCompletion = mvuSettlementEngine.completion({ mvuTarget, mvuResult, backgroundTasksSettings })
+        const mvuCompletion = mvuSettlementEngine.completion({ mvuTarget, mvuResult })
         const completion = {
           ...(mvuCompletion.messageIndices ? { messageIndices: mvuCompletion.messageIndices } : { headerFields: SETTLEMENT_HEADER_FIELDS }),
-          stateChanged: mvuCompletion.stateChanged || str(result && result.posture).trim() !== '',
+          stateChanged: mvuCompletion.stateChanged,
           participant: taskRun.participant({ sessionId: trace.sessionId, boundary: trace.boundary }),
           apply(draft, scope) {
             mvuCompletion.apply(draft, scope)
-            stat = applySettlement(draft, result)
             draft.settleStatus = 'done'
             draft.settleError = null
-            draft.lastSettle = { ts: Date.now(), posture: stat.postureUpdated, raw: text.slice(0, 200) }
+            draft.lastSettle = { ts: Date.now(), raw: text.slice(0, 200) }
           }
         }
         if (deps.settlementParticipants) {
@@ -78,7 +126,7 @@ export function createSettlementRun(deps) {
           return
         }
         if (mvuTarget) deps.settlementParticipants?.settled(snapshot, completed.chat, mvuTarget, mvuResult)
-        console.log('dsh-tavern: 结算完成', chatId, '姿势', stat.postureUpdated ? '已更新' : '未更新')
+        console.log('dsh-tavern: 结算完成', chatId)
         return
       } catch (err) {
         if (signal?.aborted) return
@@ -114,22 +162,20 @@ export function createSettlementRun(deps) {
       } finally { setOperation?.(null) }
     }
   }
-  // The main settlement's engine: official MVU variables carry the posture in their
-  // own run; every other game settles the plain way.
   // `trace` carries the background session the run used, also when it throws.
   async function runSettlementEngine({ snapshot, taskRun, card, signal, trace }) {
-    const { mvuSettlementEngine, plainSettlementEngine } = deps
-    const backgroundTasksSettings = mvuSettlementEngine.settings(snapshot)
+    const { mvuSettlementEngine } = deps
     const mvuTarget = mvuSettlementEngine.target(snapshot)
-    if (mvuSettlementEngine.runs(mvuTarget, backgroundTasksSettings)) {
+    if (mvuTarget) {
+      const backgroundTasksSettings = mvuSettlementEngine.settings(snapshot)
       const settled = await mvuSettlementEngine.run({ snapshot, taskRun, card, signal, trace, backgroundTasksSettings, mvuTarget })
       if (settled.deferred) return settled
-      return { text: settled.text, result: { posture: settled.posture }, mvuResult: settled.mvuResult, mvuTarget, backgroundTasksSettings }
+      return { text: settled.text, mvuResult: settled.mvuResult, mvuTarget }
     }
-    const { text, result } = await plainSettlementEngine.run({ snapshot, taskRun, card, signal, trace, backgroundTasksSettings })
-    return { text, result, mvuResult: null, mvuTarget, backgroundTasksSettings }
+    return { text: '', mvuResult: null, mvuTarget }
   }
   async function runSettlementCycle(chatId, signal, setOperation) {
+    skippedMinCharsChats.delete(chatId)
     const { backgroundTasks, pluginApi, pluginSettlementProgress, taskStateReader } = deps
     const state = await taskStateReader.read(chatId).catch(() => null)
     const gameId = str(state?.sessionId)
@@ -138,6 +184,19 @@ export function createSettlementRun(deps) {
       await deps.backgroundAgentRunner?.releaseFor(gameId)
       await runSettlement(chatId, signal, setOperation)
       return
+    }
+    if (typeof deps.readTavernSettings === 'function') {
+      const settings = await deps.readTavernSettings()
+      if (settings?.backgroundTaskMinCharsEnabled === true) {
+        const latestReply = await readLatestAssistant(chatId)
+        if (latestReply && latestReply.greeting !== true && latestReply.mvu?.variableRetry !== true) {
+          const gate = checkBackgroundTaskMinChars(settings, latestReply)
+          if (!gate.allowed) {
+            await runSettlement(chatId, signal, setOperation)
+            return
+          }
+        }
+      }
     }
     const onStart = label => pluginSettlementProgress.begin(gameId, label)
     const activity = state ? backgroundTasks.activity(state) : null
@@ -161,9 +220,9 @@ export function createSettlementRun(deps) {
   }
   async function inPluginTaskOperation(chatId, work) {
     const { backgroundTasks, taskStateReader } = deps
-    const taskRun = await backgroundTasks.begin(await taskStateReader.read(chatId), 'plugin-task', { queue: true })
+    const taskRun = await backgroundTasks.begin(await taskStateReader.read(chatId), 'plugin-task', { queue: true, reuseSnapshot: true })
     try { await work(taskRun.operationId) }
-    finally { await taskRun.commit({ stateChanged: false }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error))) }
+    finally { await taskRun.commit({ stateChanged: false, headerFields: [] }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error))) }
   }
 
   const pluginTaskJobs = new Map()
@@ -176,18 +235,19 @@ export function createSettlementRun(deps) {
     if (agentRegistry.get(chat.sessionId)?.phase?.kind === 'running' || chat.regenInProgress) throw new Error('请等待正文生成完成后再运行插件任务')
     if (pluginTaskJobs.has(chat.id)) throw new Error('已有插件任务在运行，请等它完成')
     await pluginApi.manualTaskFor(chat.sessionId, key, input)
-    const taskRun = await backgroundTasks.begin(chat, 'plugin-task')
+    const taskRun = await backgroundTasks.begin(chat, 'plugin-task', { reuseSnapshot: true })
     const job = pluginApi.runManualTask({ gameId: chat.sessionId, key, input, operationId: taskRun.operationId, signal: new AbortController().signal,
       onStart: label => pluginSettlementProgress.begin(chat.sessionId, label) })
       .catch(error => console.warn('dsh-tavern: 插件任务失败:', str(error?.message || error)))
       .finally(async () => {
         pluginTaskJobs.delete(chat.id)
-        await taskRun.commit({ stateChanged: false }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error)))
+        await taskRun.commit({ stateChanged: false, headerFields: [] }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error)))
       })
     pluginTaskJobs.set(chat.id, job)
     return { started: true }
   }
   async function onSettlementSettled(chatId, signal) {
+    if (skippedMinCharsChats.delete(chatId)) return
     const { chatPersistence, storyEvents } = deps
     let latest, turn
     try {

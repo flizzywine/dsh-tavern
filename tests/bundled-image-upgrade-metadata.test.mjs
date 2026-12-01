@@ -36,6 +36,7 @@ test('transparency reports official capabilities and leaves proxy support unknow
 })
 test('legacy upgrade inherits worldbook mode, libraries, custom templates, channels and reference files',async t=>{
  const legacy={imageBackend:'openai',activeImageChannel:'user',imageChannels:[{...channel,id:'user',model:'user-model',apiKey:'UPGRADE_TEST_ONLY_SECRET',options:{quality:'high',customOption:'keep'}}],promptMode:'tags',plannerEnabled:false,lockWorkflow:true,promptPresets:[{id:'user-template',name:'用户模板',structure:{format:'natural',blocks:[{kind:'scene',title:'画面',text:''}],targets:[]}}]}
+ legacy.extensionSettings={extra:{value:['旧版扩展设置',0,false]}}
  const worldbook={name:'用户生图规则',customMetadata:{keep:true},entries:[{uid:7,comment:'用户词条',content:'USER_RULE_TO_KEEP',enabled:false,activation:'keywords',keywords:['茶室']}]}
  const referenceImage={id:createHash('sha256').update(IMAGE_PNG).digest('hex'),mediaType:'image/png',name:'旧角色参考.png',byteLength:IMAGE_PNG.length}
  const definitions={characters:[{id:'person',name:'林月',referenceImage,traits:{face:'short black hair'},outfits:[{id:'outfit',name:'红外套',upper:'red coat',characterOutfitImage:referenceImage}]}],outfits:[{id:'shared',name:'共用制服',body:'uniform',referenceImage}],scenes:[],props:[]}
@@ -55,6 +56,8 @@ test('legacy upgrade inherits worldbook mode, libraries, custom templates, chann
  await runtime.request('config',{config:{promptSystem:'workbench'}})
  await runtime.request('config',{config:{promptSystem:'worldbook'}})
  const stored=await fixture.read('config.json');assert.equal(stored.imageChannels[0].apiKey,legacy.imageChannels[0].apiKey);assert.equal(stored.imageChannels[0].options.customOption,'keep');assert.equal(stored.promptPresets[0].id,'user-template')
+ assert.deepEqual(stored.extensionSettings,legacy.extensionSettings)
+ assert.equal(Object.hasOwn(state.config,'extensionSettings'),false)
  const exported=await runtime.request('worldbook-export?format=tags&book=main');assert.match(exported.bytes.toString(),/USER_RULE_TO_KEEP/)
  assert.deepEqual(await readFile(file),before)
  assert.deepEqual((await runtime.request('reference-image?id='+referenceImage.id)).bytes,IMAGE_PNG)

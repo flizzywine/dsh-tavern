@@ -142,7 +142,8 @@ export interface Tts {
   /** Holds the voice's provider resident (an open call); resolves to the release, a no-op when it has nothing to hold. */
   hold(input: {voice: VoiceRef; language: string}, options: {grant: ConsumerGrant; scope: string}): Promise<() => void>
   /** Prepares a reference-list voice on an opted-in server; no audio is played or cached. */
-  prewarm(input: {voice: VoiceRef; language: string}, options: {grant: ConsumerGrant; scope: string}): Promise<{prewarmed: boolean}>
+  // prepareOnly: read the voice's references now (kept for the warm and its lines) without warming yet.
+  prewarm(input: {voice: VoiceRef; language: string}, options: {grant: ConsumerGrant; scope: string; prepareOnly?: boolean}): Promise<{prewarmed: boolean; prepared?: boolean}>
   readAudio(input: {key: string; grant: ConsumerGrant}): Promise<Uint8Array>
   createAudioTicket(input: {key: string; grant: ConsumerGrant; ttlMs?: number}): Promise<string>
   /** The same-origin browser address that redeems an audio ticket. */

@@ -8,6 +8,7 @@ import { appendTavernHelperMessages, projectTavernHelperContext, replaceTavernHe
 import { applyChatPluginData, validateChatPluginRequest } from './tavern-chat-plugin-data.js'
 import { OFFICIAL_MVU_VERSION } from './official-mvu-assets.js'
 import { randomUUID } from 'node:crypto'
+import { admitMvuWrite } from './mvu-write-gate.js'
 import { cardOpeningChoices } from './card-openings.js'
 import { inspectWorldBookDocument, updateWorldBookDocument, exportSillyTavernWorldBook } from './worldbook-resource.js'
 import { hasInitialVariablesEntry } from './worldbook-entry-classification.js'
@@ -16,6 +17,7 @@ import { createHelperGenerationTasks } from './helper-generation-tasks.js'
 import { helperGenerationHistory } from './helper-generation-prompts.js'
 
 const copy = value => structuredClone(value)
+const templateWorldName = draft => draft.card.name || 'opening'
 
 const untraced = { stage: (_name, run) => run() }
 
@@ -35,7 +37,8 @@ function bumpRevision(draft) {
 }
 
 /** Private pre-game state; explicit plugin-setting saves use the profile store. */
-export function createOpeningPreparation({ readCard, worldBooks, generate, generateRaw, readRuntimeExtensions, extensionSettings, now = Date.now, trace = untraced }) {
+// writeGate(card): the card's write gate (lib/mod-tools.js cardWriteGate); the page's variable writes pass it as opening.
+export function createOpeningPreparation({ readCard, worldBooks, generate, generateRaw, readRuntimeExtensions, extensionSettings, readCardImageProjection, writeGate = () => null, now = Date.now, trace = untraced }) {
   const drafts = new Map()
   const generations = createHelperGenerationTasks()
   const lifetime = 2 * 60 * 60 * 1000
@@ -50,8 +53,9 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
     return draft
   }
   function runtimeContext(draft) {
+    const character = copy(draft.projectCardImages ? draft.projectCardImages(draft.card) : draft.card)
     return { ...projectTavernHelperContext(draft.chat), worldbook: draft.document ? projectTavernHelperWorldbook(inspectWorldBookDocument(draft.document)) : null,
-      characterName: draft.card.name, playerName: draft.userName, character: copy(draft.card),
+      characterName: draft.card.name, playerName: draft.userName, character,
       globalVariables: copy(draft.globalVariables || {}), characterVariables: copy(draft.characterVariables || {}),
       extensionSettings: copy(draft.extensionSettings), regexScripts: copy(draft.regexScripts || { global: [], character: [] }) }
   }
@@ -59,7 +63,9 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
   // writes). Route switches edit this draft's snapshot only; the card and other chats keep their book.
   async function resolveSetup(draft, values, options) {
     if (!draft.openingSetup) throw new Error('这张卡没有开局设置')
-    const { worldbook, ...resolved } = resolveOpeningSetup(draft.openingSetup, values, { userName: draft.userName, charName: draft.card.name, ...options })
+    const { worldbook, ...resolved } = resolveOpeningSetup(draft.openingSetup, values, {
+      userName: draft.userName, charName: draft.card.name, personaName: draft.chat.playerPersona?.name, ...options
+    })
     if (worldbook && draft.document) {
       const before = projectTavernHelperWorldbook(inspectWorldBookDocument(draft.document)).entries
       const after = before.map(entry => {
@@ -96,6 +102,7 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
     draft.chat = { id: draft.id, cardPath, mode: 'story', mvu: { enabled: settings.runtime === true }, _storageRevision: 0,
       macroState: { userName: draft.userName, local: {}, global: {} },
       variables: {}, messages: [{ role: 'assistant', text: swipes[0], sourceText: swipes[0], greeting: true, turn: 1, swipeId: 0, swipes, variables: swipes.map(() => ({})) }] }
+    if (settings.playerPersona !== undefined) draft.chat.playerPersona = copy(settings.playerPersona)
     const extensions = settings.extensions || (readRuntimeExtensions ? await trace.stage('prepExtensions', () => readRuntimeExtensions(cardPath)) : {})
     draft.characterVariables = copy(extensions.variables || {})
     const projected = projectTavernHelperScripts(extensions.helperScripts)
@@ -109,6 +116,7 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
     // A v2 opening setup starts through the frame's dshOpening.start, which writes variables in this runtime.
     draft.openingSetup = extensions.openingSetup?.spec
     if (draft.openingSetup) draft.runtimeEnabled = true
+    if (draft.runtimeEnabled) draft.projectCardImages = settings.projectCardImages ?? await readCardImageProjection?.(card.path || cardPath)
     draft.chat.sessionId = 'opening:' + draft.id
     drafts.set(draft.id, draft)
     return draft
@@ -123,13 +131,22 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
       return present(await createDraft(cardPath, settings))
     },
     templateState(id) {
-      const draft = requireDraft(id), world = draft.card.name || 'opening'
+      const draft = requireDraft(id), world = templateWorldName(draft)
       const card = { ...copy(draft.card), data: { ...copy(draft.card), extensions: { ...draft.card.extensions, world } } }
       return { state: projectFullPromptTemplateState(draft.chat), environment: { characters: [card], this_chid: 0,
         name1: draft.userName, name2: draft.card.name, world_names: [world], selected_world_info: [],
         extension_settings: { ...copy(draft.extensionSettings), variables: { global: copy(draft.globalVariables || {}) } },
         worldbooks: { [world]: draft.document ? exportSillyTavernWorldBook(draft.document) : { entries: {} } },
         dsh: { cardPath: draft.cardPath, regexScripts: [], model: '' } } }
+    },
+    readTemplateWorldbook(id, name) {
+      const draft = requireDraft(id)
+      if (!draft.document) return { worldbook: null }
+      const view = inspectWorldBookDocument(draft.document)
+      if (name && name !== 'current' && name !== view.displayName && name !== templateWorldName(draft)) {
+        throw new Error('当前兼容层只能访问人物卡绑定的世界书: ' + name)
+      }
+      return { worldbook: projectTavernHelperWorldbook({ ...view, displayName: templateWorldName(draft) }) }
     },
     saveTemplateState(id, state) {
       const draft = requireDraft(id)
@@ -173,7 +190,8 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
         if (!callback) throw new Error('独立生成服务尚未就绪')
         return await generations.run(draft.chat.sessionId, args.config?.generation_id, async signal => ({ text: await callback(args.config, {
           sessionId: draft.sourceSessionId, signal, chat: { ...copy(draft.chat), macroState: { ...copy(draft.chat.macroState), global: copy(draft.globalVariables || {}) } }, card: copy(draft.card),
-          worldBook: draft.document ? { view: inspectWorldBookDocument(copy(draft.document)) } : null,
+          worldBook: draft.document ? { view: { ...inspectWorldBookDocument(copy(draft.document)), displayName: templateWorldName(draft) } } : null,
+          templateSettings: copy(draft.extensionSettings.EjsTemplate),
           presetSnapshot: copy(draft.presetSnapshot), characterVariables: copy(draft.characterVariables || {}),
           extensions: { globalRegexScripts: copy(draft.regexScripts.global), characterRegexScripts: copy(draft.regexScripts.character), regexScripts: copy([...draft.regexScripts.global, ...draft.regexScripts.character]) },
           history: helperGenerationHistory(draft.chat)
@@ -206,7 +224,8 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
         const command = applyPendingOpeningCommand(parseOpeningCommand(args.line), draft.pendingOpening, args.line)
         draft.pendingOpening = undefined
         const scriptStart = parseOpeningScriptStart(args.scriptStart)
-        draft.startCommand = { ...command, openingId, ...(typeof args.userName === 'string' ? { userName: args.userName } : {}), ...(scriptStart ? { scriptStart } : {}) }
+        const userName = draft.chat.playerPersona?.name ?? args.userName
+        draft.startCommand = { ...command, openingId, ...(typeof userName === 'string' ? { userName } : {}), ...(scriptStart ? { scriptStart } : {}) }
         // A v2 setup's variables belong to this start only (a later skip or v1 start carries none).
         draft.startVariables = draft.openingSetupVariables
         draft.openingSetupVariables = undefined
@@ -267,7 +286,14 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
         const type = args.option?.type
         if (type === 'global') draft.globalVariables = copy(args.variables)
         else if (type === 'character') draft.characterVariables = copy(args.variables)
-        else replaceTavernHelperVariables(draft.chat, args)
+        else {
+          // The preparation page writes the opening: through the card's write gate like any page script (mvu-write-gate.js).
+          const gate = writeGate(draft.card)
+          const before = type === 'chat' ? draft.chat.variables : draft.chat.messages?.at(-1)?.variables?.[Math.max(0, Number(draft.chat.messages?.at(-1)?.swipeId) || 0)]
+          const admitted = gate && args.option?.localMutation === undefined && (!type || type === 'chat' || type === 'message')
+            ? admitMvuWrite(gate, { source: 'opening', before, after: args.variables }).variables : args.variables
+          replaceTavernHelperVariables(draft.chat, { ...args, variables: admitted })
+        }
       } else if (method === 'createTavernHelperMessages') {
         const targets = appendTavernHelperMessages(draft.chat, args.messages, args.option)
         // Each floor is its own storage revision, so a later saveChat names the
@@ -340,6 +366,7 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
       const greeting = draft.chat.messages[0]
       const created = draft.chat.messages.filter(message => message && message.tavernHelperCreated === true)
       return { startCommand: draft.startCommand?.openingId === selected ? draft.startCommand : undefined,
+        playerPersona: draft.chat.playerPersona,
         // Chat data the wizard saved before the first turn travels with the game.
         openingPluginData: greeting && greeting.tavernPluginData ? copy(greeting.tavernPluginData) : undefined,
         chatPluginMetadata: draft.chat.tavernPluginMetadata ? copy(draft.chat.tavernPluginMetadata) : undefined,

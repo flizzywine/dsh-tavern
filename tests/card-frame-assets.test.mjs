@@ -1,13 +1,12 @@
 // A chat card frame's window.DshCardAssets.asset reads an image of the card's own bound packs, as a stage card page's
-// DshCardPage.asset does: the shim asks the host (getCardAsset), the host locates it through the stage's one lookup
+// DshCardPage.asset does: the shim asks the host (getCardAsset), the host locates it through the shared lookup
 // (locateCardFrameAsset → locateCardPageAsset) and hands the thumbnail over as a Blob.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import {readFile} from 'node:fs/promises'
 import clientVm from './fixtures/client-vm.mjs'
-import {createCardPagesService} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/status-panel-service.js'
-import {createStageHandlers} from '../tavern-plugin/packages/dsh-tavern-stage/lib/rpc.js'
+import {createMediaHandlers} from '../tavern-plugin/lib/rpc/media.js'
 
 const plain = value => JSON.parse(JSON.stringify(value)) // the frame code runs in its own realm
 const read = path => readFile(new URL(path, import.meta.url), 'utf8')
@@ -21,9 +20,9 @@ const PACKS = {
 const card = {spec: 'chara_card_v3', data: {name: '三角机构', extensions: {dsh_tavern: {assetBindings: {boundPackIds: ['bound']}}}}}
 
 function host({dpr = 2, status = 200} = {}) {
-  const cardPages = createCardPagesService({readWorkspace: async () => ({raw: card}), chatForSession: async () => ({cardPath: 'card'}),
-    index: async () => ({messages: []}), packSnapshot: async packId => PACKS[packId] || null})
-  const handlers = createStageHandlers({cardPages}), calls = [], fetched = []
+  const handlers = createMediaHandlers({chatHeaderForSession: async () => ({cardPath: 'card', mode: 'story'}),
+    readSharedCardWorkspace: async () => ({raw: card}), getAssetLibrary: () => ({getPackSnapshot: async ({packId}) => PACKS[packId] || null}), str: String})
+  const calls = [], fetched = []
   const context = {window: {devicePixelRatio: dpr},
     rpc: async (method, args) => { calls.push([method, args]); return handlers[method](args) },
     fetch: async (url, options) => { fetched.push([url, options]); return new Response(status === 200 ? 'image:' + url : 'no', {status}) }}

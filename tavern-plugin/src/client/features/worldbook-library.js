@@ -19,10 +19,31 @@
 			return groups;
 		}
 		// @include-domain worldbook-mvu-entry.js
+		// @include-domain worldbook-prompt-order.js
+		// 条目排序 (one choice for every book, like the library's sort): 书中顺序 is the book's own order; 注入顺序 is the order the
+		// entries are joined into the prompt (top first, the server's promptOrder); 标题 by the entry's name. Each group sorts on its own.
+		const WORLD_BOOK_ENTRY_SORT_STORAGE_KEY = "dsh-tavern-worldbook-entry-sort";
+		const WORLD_BOOK_ENTRY_SORTS = [["book", "书中顺序"], ["prompt", "注入顺序"], ["title", "标题"]];
+		function normalizeWorldBookEntrySort(value) { return WORLD_BOOK_ENTRY_SORTS.some(function (item) { return item[0] === value; }) ? value : "book"; }
+		function sortWorldBookEditorGroups(groups, entries, sort) {
+			if (sort === "book") return groups;
+			let compare;
+			if (sort === "prompt") {
+				const rank = new Map(promptOrder(entries || []).map(function (entry, position) { return [entry, position]; }));
+				compare = function (a, b) { return rank.get(a.entry) - rank.get(b.entry); };
+			} else {
+				const name = function (entry) { return String(entry.comment || entry.title || ""); };
+				compare = function (a, b) { return name(a.entry).localeCompare(name(b.entry), "zh-Hans-CN", { numeric: true }) || a.index - b.index; };
+			}
+			const sorted = {};
+			for (const key of Object.keys(groups)) sorted[key] = groups[key].slice().sort(compare);
+			return sorted;
+		}
+		// @include-domain worldbook-layout-reorder.js
 		const WORLD_BOOK_BACKGROUND_HELP = "只交给后台变量更新任务，不发给正文模型";
 		const WORLD_BOOK_ENTRY_GROUPS = [
 			{ key: "constant", title: "常驻", help: "每轮都进入上下文，不用匹配触发词。" },
-			{ key: "keyword", title: "非常驻", help: "对话提到触发词时提示给 AI，AI 按需读取正文。" },
+			{ key: "keyword", title: "非常驻", help: "自动通道的静态条目命中触发词后可参加自动注入，也可由 Agent 按需检索。" },
 			{ key: "off", title: "禁用", help: "不参与游玩。" },
 			{ key: "background", title: "仅后台变量更新", help: WORLD_BOOK_BACKGROUND_HELP }];
 		const WORLD_BOOK_ENTRY_FILTERS = [["all", "全部"], ["constant", "常驻"], ["keyword", "非常驻"], ["off", "禁用"]];
@@ -95,13 +116,15 @@
 		}
 
 		const WORLD_BOOK_RECALL_STEPS = [
-			{ title: "常驻条目直接加入上下文", body: "启用的静态常驻条目每轮都生效，正文放在上下文的稳定前缀，无需匹配关键词。" },
-			{ title: "非常驻条目按关键词提示名称", body: "系统用本轮输入和近期对话匹配条目配置的关键词，把命中的静态非常驻条目名称放进上下文，供 Agent 参考。" },
-			{ title: "Agent 按需检索正文", body: "Agent 自行决定要查哪些资料，可以用提示的条目名称，也可以用剧情里的其他线索搜索本局世界书。搜索返回文件路径和匹配片段，Agent 按路径读取需要的正文。" }
+			{ title: "常驻条目直接加入上下文", body: "自动通道的静态常驻条目每轮写入稳定前缀，无需匹配触发词。" },
+			{ title: "匹配触发词", body: "默认扫描本轮输入和上一条剧情正文，跳过开场白。非常驻条目按主触发词和启用的二级条件匹配，扫描消息数可以单独设置。" },
+			{ title: "按相关性自动注入正文", body: "用 BM25 比较对话与命中条目的标题、触发词和正文，在 Token 预算内每轮最多注入 5 条。注入后冷却 10 个已完成的剧情回合，成功压缩上下文后重置冷却。" },
+			{ title: "动态条目有变化时追加", body: "参与注入的 EJS 或提示词模板初次生效或结果变化时，只在本轮上下文追加一次，保留原有消息和缓存前缀。" },
+			{ title: "Agent 按需检索正文", body: "Agent 可按标题、别名或剧情线索检索，包括未注入和冷却中的条目。未入选的命中标题在单独的 Token 预算内提示。" }
 		];
 		const WORLD_BOOK_RECALL_NOTES = [
 			"人物卡绑定的世界书与全局世界书合并使用，同一本书只加载一次。",
-			"含模板或脚本的条目按运行时规则处理。可检索的动态条目使用最近一次渲染的快照。"
+			"可检索的动态条目使用最近一次渲染的快照。"
 		];
 		// The 「?」 right after the 世界书库 heading text, inside the h2 like the stage pages' section heads (owner 11-24).
 		function WorldBookRecallGuide() {
@@ -151,6 +174,7 @@
 
 		function createWorldBookLibraryFeatureModule() {
 		// @include features/worldbook-detail.js
+		// @include features/worldbook-layout.js
 		function WorldBookLibraryTab(props) {
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
 			// 世界书库列表（库文件 + 全局生效标记）与会话无关，只有「本卡」跟着本局的人物卡。把上一次结果放在 window 上跨面板实例复用：
@@ -166,6 +190,10 @@
 			const [catalogWarning, setCatalogWarning] = React.useState("");
 			const [record, setRecord] = React.useState(null);
 			const [associations, setAssociations] = React.useState(null);
+			const [layoutOpen, setLayoutOpen] = React.useState(false);
+			const [layoutSnapshot, setLayoutSnapshot] = React.useState(null);
+			const [initialEntryRef, setInitialEntryRef] = React.useState("");
+			const [returnToLayout, setReturnToLayout] = React.useState(false);
 			const [loading, setLoading] = React.useState(!initialCatalog);
 			const [recordLoading, setRecordLoading] = React.useState(false);
 			const [busy, setBusy] = React.useState(false);
@@ -209,9 +237,12 @@
 				refreshModule.current.request();
 				return refreshModule.current.whenIdle();
 			}
-			function load(source) {
+			function load(source, entryRef, fromLayout) {
 				setRecordStale(false);
-				if (!source) { setRecord(null); setAssociations(null); setSelectedCardPath(""); return Promise.resolve(); }
+				setInitialEntryRef(entryRef || "");
+				setReturnToLayout(Boolean(fromLayout));
+				if (source) setLayoutOpen(false);
+				if (!source) { setRecord(null); setAssociations(null); return Promise.resolve(); }
 				setRecordLoading(true); setError("");
 				// Entries paint as soon as the book is read: the association scan walks the whole
 				// card library for the binding panel below, so it must not hold the book open.
@@ -243,15 +274,23 @@
 					return relations;
 				});
 			}
+			function refreshLayoutSummary() {
+				const sessionId = sessionRef.current;
+				return rpcWithTimeout("getWorldBookPromptLayout", {}, sessionId).then(function (result) {
+					if (result && result.summary) setLayoutSnapshot(result);
+					return result;
+				}, function () { return null; });
+			}
 			// An open book must follow external edits too, not only the catalog.
 			function refreshAll() {
 				const listed = refresh();
-				if (!record) return listed;
-				if (draftDirty.current) { setRecordStale(true); return listed; }
+				const summaryTask = refreshLayoutSummary();
+				if (!record) return Promise.all([listed, summaryTask]);
+				if (draftDirty.current) { setRecordStale(true); return Promise.all([listed, summaryTask]); }
 				const source = record.source;
 				// 书没改就只回一个空壳：切会话、重开面板不再把整本文档取回来再解析一遍。
 				const ifRevision = record.revision === undefined ? null : record.revision;
-				return Promise.all([listed, rpcWithTimeout("getWorldBook", { source: source, ifRevision: ifRevision }, props.scope.sessionId).then(function (result) {
+				return Promise.all([listed, summaryTask, rpcWithTimeout("getWorldBook", { source: source, ifRevision: ifRevision }, props.scope.sessionId).then(function (result) {
 					if (result && result.unchanged === true) return;
 					setRecord(function (current) { return current && JSON.stringify(current.source) === JSON.stringify(source) && !draftDirty.current ? result : current; });
 				}, function () {})]);
@@ -259,7 +298,11 @@
 			useVisibleDataRefresh(props.visible, function (event) { return tavernDataChangeAffects(event, ["worldbooks", "cards"], "worldbooks"); }, refreshAll, props.scope.sessionId);
 			React.useEffect(function () { return function () { refreshModule.current.dispose(); }; }, []);
 			React.useEffect(function () { if (requestedSource) load(requestedSource); }, [JSON.stringify(requestedSource)]);
-			function clear() { setRecord(null); setAssociations(null); if (props.ctx && props.tab) props.ctx.betterSidebar.updateTab(props.tab.id, { meta: null }); }
+			function clear() {
+				setRecord(null); setAssociations(null); setInitialEntryRef("");
+				if (returnToLayout) { setReturnToLayout(false); setLayoutOpen(true); }
+				if (props.ctx && props.tab) props.ctx.betterSidebar.updateTab(props.tab.id, { meta: null });
+			}
 			function changeSortMode(value) {
 				const next = normalizeWorldBookSort(value);
 				setSortMode(next);
@@ -310,13 +353,23 @@
 			if (recordLoading) return h("div", { className: "fork-tab-scroll dsh-wbd-detail-scroll" }, h("div", { className: "ap-ui dsh-wbd-detail" }, h(PanelLoading, { shape: "fields", label: "正在读取世界书…" })));
 			if (record) {
 				const bookPath = record.source.kind === "card" ? record.source.cardPath : record.source.path;
-				return h(WorldBookDetail, { record: record, sessionId: props.scope.sessionId, onBack: clear, stale: recordStale, error: error, busy: busy || bindingBusy,
-					onReload: function () { draftDirty.current = false; return load(record.source); }, onDirty: function (value) { draftDirty.current = value; if (!value) setRecordStale(false); },
-					onSaved: function (result) { setRecord(result); refresh(); },
+				return h(WorldBookDetail, { record: record, sessionId: props.scope.sessionId, initialOpenRef: initialEntryRef, onBack: clear, stale: recordStale, error: error, busy: busy || bindingBusy,
+					onReload: function () { draftDirty.current = false; return load(record.source, initialEntryRef, returnToLayout); }, onDirty: function (value) { draftDirty.current = value; if (!value) setRecordStale(false); },
+					onSaved: function (result) { setRecord(result); refresh(); refreshLayoutSummary(); },
 					globalEnabled: record.globalEnabled === true, onToggleGlobal: toggleGlobal,
 					associations: associations, bindingBusy: bindingBusy, onBindCard: bindCard, onUnbindCard: unbindCard, onOpenCard: props.openCard,
 					onExport: exportFile, onRename: record.source.kind === "standalone" ? rename : null, onDelete: function () { remove(record.source, record.view.displayName); },
 					onMention: sessionMode === "card" ? function () { props.appendMention("worldbook", bookPath, record.view.displayName); } : null });
+			}
+			if (layoutOpen) {
+				return h(WorldBookPromptLayoutPage, {
+					sessionId: props.scope.sessionId,
+					visible: props.visible,
+					initialLayout: layoutSnapshot,
+					onLayoutLoaded: setLayoutSnapshot,
+					onBack: function () { setLayoutOpen(false); refresh(); refreshLayoutSummary(); },
+					onOpenBookEntry: function (bookSource, entryRef) { load(bookSource, entryRef, true); }
+				});
 			}
 			// One flat list like 舞台素材: 全局 → 本卡 → 关闭 bands, each row with the shared 全局 / 本卡 / 关闭 state tag.
 			async function setBookState(row, next) {
@@ -363,11 +416,17 @@
 				: h("ul", { className: "ap-pack-list dsh-tavern-wblib-list", "aria-label": "世界书" }, shown.map(function (row) {
 					return h(WorldBookLibraryRow, { key: row.id, row: row, scope: scope, busy: busy, mention: sessionMode === "card", onOpen: function () { load(row.source); }, onMention: function () { props.appendMention("worldbook", row.resourcePath, row.name); }, onCopy: function () { copyBook(row); }, onExport: function () { exportBook(row); }, onDelete: function () { remove(row.source, row.name); } });
 				}));
+			const layoutSum = layoutSnapshot && layoutSnapshot.summary ? layoutSnapshot.summary : null;
+			const layoutBtnLabel = layoutSum
+				? "常驻排布：当前启用的 " + layoutSum.totalCount + " 条 · " + wblFmtTokens(layoutSum.totalTokens)
+				: "常驻排布";
 			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib" }, h("div", { className: "ap-ui ap-library" },
-				h("header", { className: "ap-head" }, h("h2", null, "世界书库", h(WorldBookRecallGuide))),
+				h("header", { className: "ap-head" },
+					h("h2", null, "世界书库", h(WorldBookRecallGuide))),
 				h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } }),
 				h("div", { className: "ap-pack-toolbar" },
 					h(packUi.PackSearchBox, { label: "搜索世界书", placeholder: "搜索世界书或人物卡", value: searchQuery, onChange: setSearchQuery }),
+					h(packUi.IconButton, { icon: "layers", label: layoutBtnLabel, onClick: function () { setLayoutOpen(true); } }),
 					h(packUi.SortMenu, { sort: sortMode, onSort: changeSortMode, sorts: WORLD_BOOK_SORTS }),
 					h(packUi.IconButton, { icon: "download", label: "导入世界书", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } })),
 				error ? h(packUi.HintLine, { text: error, action: "重新读取", onAction: refresh }) : null,

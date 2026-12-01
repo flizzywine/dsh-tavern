@@ -1,10 +1,29 @@
 // Cast, stage, speech and illustration requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
+import { cardAssetExtensionView } from '../domain/card-asset-bindings.js'
+import { CARD_PAGE_THUMB_SIZES, locateCardPageAsset } from '../domain/card-page-assets.js'
+
 export function createMediaHandlers(deps) {
   const { backgroundConfigForSession, castAssets, castEdit, castStage,
-    pluginGalleryItems, pluginMediaForTurn, pluginMediaTurns, removePluginGalleryItems,
+    chatHeaderForSession, getAssetLibrary, pluginGalleryItems, pluginMediaForTurn, pluginMediaTurns,
+    readSharedCardWorkspace, removePluginGalleryItems,
     removePluginMediaVersion, speakLine, str } = deps
   return {
+    async locateCardFrameAsset(args) {
+      const { ref, px } = args || {}
+      const sessionId = str(args?.sessionId)
+      const library = getAssetLibrary()
+      if (!sessionId || !ref?.kind || !ref?.id || !library) return { place: null }
+      const chat = await chatHeaderForSession(sessionId, ['cardPath', 'mode'])
+      if (!chat?.cardPath || chat.mode === 'card') return { place: null }
+      const raw = (await readSharedCardWorkspace(chat.cardPath))?.raw
+      const packs = raw && cardAssetExtensionView(raw)?.assetBindings?.boundPackIds
+      if (!packs?.length) return { place: null }
+      // The browser supplies the displayed width in device pixels.
+      const size = CARD_PAGE_THUMB_SIZES.find(item => item >= px) || CARD_PAGE_THUMB_SIZES.at(-1)
+      const place = await locateCardPageAsset(packId => library.getPackSnapshot({ packId }).catch(() => null), packs, { ...ref, size })
+      return { place }
+    },
     async pluginMediaForTurn(args) {
       return await pluginMediaForTurn(args && args.sessionId, args && args.turn)
     },

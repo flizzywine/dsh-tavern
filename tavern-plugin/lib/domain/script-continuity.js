@@ -20,6 +20,11 @@ function chunksOf(script) {
   return script && Array.isArray(script.chunks) ? script.chunks : []
 }
 
+function shouldRecommendNext(state, chunks) {
+  return state.prepared === null && state.explicitPosition !== true && Boolean(state.lastReference?.chunkId)
+    && chunks[state.cursor]?.id === state.lastReference.chunkId
+}
+
 function normalizedMatchText(value) {
   return str(value).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 }
@@ -159,36 +164,20 @@ function readWindow(script, query, offset, limit) {
   return { title: str(script.title), total, from: start + 1, to: end, chunks: chunks.slice(start, end) }
 }
 
-function playWindow(script, state, query, offset, limit) {
+function playWindow(script, state, offset, limit) {
   const chunks = chunksOf(script)
   const total = chunks.length
   const cursor = Math.max(0, Math.min(Math.max(0, total - 1), Number(state.cursor) || 0))
   if (total === 0) return { title: str(script && script.title), total, from: 0, to: 0, chunks: [], cursor: 0 }
-  const radius = 10
-  const windowFrom = Math.max(0, cursor - radius)
-  const windowTo = Math.min(total - 1, cursor + radius)
-  const keyword = str(query).trim()
-  if (keyword !== '') {
-    for (let i = windowFrom; i <= windowTo; i++) {
-      if (str(chunks[i].text).includes(keyword)) {
-        const from = Math.max(windowFrom, i - 1)
-        const to = Math.min(windowTo, i + 1)
-        return {
-          title: str(script.title), total, from: from + 1, to: to + 1,
-          chunks: chunks.slice(from, to + 1), cursor: cursor + 1,
-          matchOrder: chunks[i].order, windowFrom: windowFrom + 1, windowTo: windowTo + 1
-        }
-      }
-    }
-    return { title: str(script.title), total, from: 0, to: 0, chunks: [], cursor: cursor + 1, windowFrom: windowFrom + 1, windowTo: windowTo + 1, notFound: true }
+  if (Number.isSafeInteger(offset) && offset > total) {
+    return { title: str(script.title), total, from: 0, to: 0, chunks: [], cursor: cursor + 1, pastEnd: true }
   }
   const start = Math.max(0, Math.min(total - 1, offset === undefined || offset === null ? cursor : clampInt(offset, 1, total, 1) - 1))
   const maxLimit = clampInt(limit, 1, 21, 1)
   const end = Math.min(total - 1, start + maxLimit - 1)
   return {
     title: str(script.title), total, from: start + 1, to: end + 1,
-    chunks: chunks.slice(start, end + 1), cursor: cursor + 1,
-    windowFrom: windowFrom + 1, windowTo: windowTo + 1
+    chunks: chunks.slice(start, end + 1), cursor: cursor + 1
   }
 }
 
@@ -222,8 +211,10 @@ export function createScriptContinuity() {
     if (event.kind === 'set-chunk-size') {
       if (state.prepared !== null) throw new Error('请等待本轮任务结束后再修改推进字数')
       if (!Number.isSafeInteger(event.chunkSize) || event.chunkSize < 100 || event.chunkSize > 10000) throw new Error('每轮推进字数须为 100–10000 的整数')
-      const next = normalizedState(script, { ...state, chunkSize: event.chunkSize })
-      return { state: next, changed: (state.chunkSize || 500) !== event.chunkSize }
+      const changed = (state.chunkSize || 500) !== event.chunkSize
+      // Block IDs are reused across layouts. Keep the player's current source offset.
+      const next = normalizedState(script, { ...state, chunkSize: event.chunkSize, ...(changed ? { explicitPosition: true } : {}) })
+      return { state: next, changed }
     }
 
     if (event.kind === 'prepare') {
@@ -259,34 +250,20 @@ export function createScriptContinuity() {
       return { state, reference: clone(reference), changed: true }
     }
 
-    if (event.kind === 'manual-focus') {
+    if (event.kind === 'manual-focus' || event.kind === 'candidate-position') {
       if (state.prepared !== null) throw new Error('这一轮还没写完，请稍后再更改起点')
-      if (!Number.isSafeInteger(event.cursor) || event.cursor < 1 || event.cursor > chunks.length) throw new Error('请选择有效的剧本块号')
-      const next = event.cursor - 1
-      const changed = next !== state.cursor || state.sourceOffset !== chunkOffsets(chunks)[next]
+      const manual = event.kind === 'manual-focus'
+      const hasTarget = manual || event.cursor !== undefined
+      if (hasTarget && (!Number.isSafeInteger(event.cursor) || event.cursor < 1 || event.cursor > chunks.length)) throw new Error('请选择有效的剧本块号')
+      const target = hasTarget ? event.cursor - 1 : state.cursor
+      const reposition = manual || target > state.cursor
+      const next = reposition ? target : state.cursor + Number(shouldRecommendNext(state, chunks))
+      if (!reposition && next === state.cursor) return { state, changed: false }
+      const offset = chunkOffsets(chunks)[next]
+      const changed = next !== state.cursor || state.sourceOffset !== offset
       state.cursor = next
-      state.sourceOffset = chunkOffsets(chunks)[next]
-      return { state, changed }
-    }
-
-    if (event.kind === 'focus') {
-      if (state.prepared !== null) throw new Error('这一轮还没写完，请稍后再更改起点')
-      if (chunks.length === 0) return { state, changed: false }
-      const raw = Number(event.cursor)
-      if (!Number.isFinite(raw) || raw < 1) return { state, changed: false }
-      const requested = Math.max(0, Math.min(chunks.length - 1, Math.round(raw) - 1))
-      const next = Math.max(state.cursor, requested)
-      const changed = next !== state.cursor
-      state.cursor = next
-      if (changed) state.sourceOffset = chunkOffsets(chunks)[next]
-      return { state, changed }
-    }
-
-    if (event.kind === 'end') {
-      if (state.prepared !== null) throw new Error('这一轮还没写完，请稍后再结束剧本')
-      const changed = state.cursor !== chunks.length
-      state.cursor = chunks.length
-      state.sourceOffset = chunkOffsets(chunks).at(-1)
+      state.sourceOffset = offset
+      if (reposition) state.explicitPosition = true
       return { state, changed }
     }
 
@@ -311,6 +288,7 @@ export function createScriptContinuity() {
         state.sourceOffset = Number.isSafeInteger(prepared.sourceOffsetAfter) ? prepared.sourceOffsetAfter : chunkOffsets(chunks)[state.cursor]
       }
       state.prepared = null
+      delete state.explicitPosition
       return { state, reference, revision, changed: true }
     }
 
@@ -329,6 +307,7 @@ export function createScriptContinuity() {
         state.cursor = cursorAt(chunkOffsets(chunks), state.sourceOffset)
         state.recalledChunkIds = state.recalledChunkIds.filter(function (id) { return id !== reference.chunkId })
         state.lastReference = null
+        delete state.explicitPosition
       }
       return { state, changed: true }
     }
@@ -355,11 +334,15 @@ export function createScriptContinuity() {
     }
     if (request.kind === 'info') return infoOf(script)
     if (request.kind === 'read') return readWindow(script, request.query, request.offset, request.limit)
-    if (request.kind === 'play') return playWindow(script, state, request.query, request.offset, request.limit)
+    if (request.kind === 'play') return playWindow(script, state, request.offset, request.limit)
     if (request.kind === 'choice') {
-      const cursor = Math.max(0, Number(state.cursor) || 0)
+      const advances = request.recommend === true && shouldRecommendNext(state, chunks)
+      const cursor = advances ? state.cursor + 1 : state.cursor
+      const sourceOffset = advances ? chunkOffsets(chunks)[cursor] : state.sourceOffset
       const ended = cursor >= chunks.length
-      return { cursor, sourceOffset: state.sourceOffset, chunkSize: state.chunkSize || 500, total: chunks.length, ended, title: str(script && script.title), chunks: ended ? [] : [{ ...chunks[cursor], text: chunks[cursor].text.slice(state.sourceOffset - chunkOffsets(chunks)[cursor]) }] }
+      return { cursor, sourceOffset, chunkSize: state.chunkSize || 500, total: chunks.length, ended, title: str(script && script.title),
+        ...(advances ? { advances: true } : {}),
+        chunks: ended ? [] : [{ ...chunks[cursor], text: chunks[cursor].text.slice(sourceOffset - chunkOffsets(chunks)[cursor]) }] }
     }
     if (request.kind === 'preview') {
       const cursor = Math.max(0, Math.min(chunks.length, Number(state.cursor) || 0))

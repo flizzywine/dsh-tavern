@@ -28,9 +28,9 @@ function binding(name) {
   return matches[0][0]
 }
 const fragments = [
-  ...['config', 'imageBackend', 'providers', 'selectedChannel'].map(binding),
+  ...['config', 'imageBackend', 'providers', 'imageChannels', 'selectedChannel'].map(binding),
   between(settings, '\n      function post(', '\n      async function save('),
-  between(settings, '\n      async function save(', '\n      async function saveDisplayWidth('),
+  between(settings, '\n      async function save(', '\n      if (!data) return '),
   between(settings, '\n      function ComfyBackendCard(', '\n      function imageDisplayCard('),
 ].join('\n')
 const clone = value => JSON.parse(JSON.stringify(value))
@@ -114,7 +114,8 @@ function harness({ providers = IMAGE_PROVIDERS, config = {}, worldbookBooks = []
   const context = vm.createContext({
     BASE, MAX_IMAGE_CONCURRENCY: 100, DEFAULT_IMAGE_CONCURRENCY: 2, ...refs, ...setters, WorldbookUpgradePanel: () => null,
     h(type, props, ...children) { return { type, props: props || {}, children } },
-    S: { card: {}, input: {}, row: {}, tab: () => ({}) }, buttonStyle: {},
+    S: { card: {}, input: {}, row: {}, tab: () => ({}) }, buttonStyle: {}, optStyle: {}, PROMPT_DISCLOSURE: {}, React: { Fragment: 'fragment' },
+    FormData: class { constructor(form) { this.form = form } get(name) { return this.form[name] } },
     window: { dispatchEvent() {} }, CustomEvent: function (type, init) { return { type, ...init } },
     confirm: () => true,
     receiveState(next) { if (next) state.data = next },
@@ -159,6 +160,7 @@ function harness({ providers = IMAGE_PROVIDERS, config = {}, worldbookBooks = []
   })
   const renderComponent = vm.runInContext(`(function render(snapshot, view) {
     const { ${Object.keys(state).join(', ')} } = snapshot
+    const dataRef = { current: data }
     ${fragments}
     return ComfyBackendCard()
   })`, context, { filename: 'bundled-image-atlascloud-ui.client-fragments.js' })
@@ -184,16 +186,23 @@ function harness({ providers = IMAGE_PROVIDERS, config = {}, worldbookBooks = []
     get savedConfig() { return clone(server.config) },
     click(label) { return act(() => button(label).props.onClick()) },
     change(type, label, value) { return act(() => control(type, label).props.onChange({ target: { value } })) },
-    async chooseProvider(id) {
-      const select = control('select', '生图提供商')
+    async addProvider(id) {
+      const select = control('select', '新增渠道的服务商')
       only(select, node => node.type === 'option' && node.props.value === id, `selectable provider ${id}`)
-      await act(() => select.props.onChange({ target: { value: id } }))
+      const form = only(tree, node => node.type === 'form', 'new channel form')
+      const details = { open: true }
+      await act(() => form.props.onSubmit({ preventDefault() {}, currentTarget: { provider: id, closest: () => details } }))
+    },
+    async chooseChannel(id) {
+      const select = control('select', '生图渠道')
+      only(select, node => node.type === 'option' && node.props.value === 'channel/' + id, `selectable channel ${id}`)
+      await act(() => select.props.onChange({ target: { value: 'channel/' + id } }))
     },
   }
 }
 
 function providerOptions(h) {
-  return walk(h.control('select', '生图提供商'), node => node.type === 'option')
+  return walk(h.control('select', '新增渠道的服务商'), node => node.type === 'option' && node.props.value)
     .map(node => ({ id: node.props.value, label: text(node) }))
 }
 
@@ -202,8 +211,7 @@ function assertSelected(h, id) {
   assert.equal(h.state.data.config.activeImageChannel, id)
   assert.equal(h.savedConfig.imageBackend, 'custom')
   assert.equal(h.savedConfig.activeImageChannel, id)
-  assert.equal(h.control('select', '生图提供商').props.value, 'custom')
-  assert.equal(h.control('select', '生图渠道').props.value, id)
+  assert.equal(h.control('select', '生图渠道').props.value, 'channel/' + id)
 }
 
 function assertNoSecret(h, secret) {
@@ -220,14 +228,11 @@ test('AtlasCloud is an explicit custom API protocol and is not a standalone prov
 for (const [name, providers] of [['server registry', IMAGE_PROVIDERS], ['client fallback', []]]) {
   test(`AtlasCloud protocol is offered through custom online API (${name})`, async () => {
     const h = harness({ providers })
-    assert.equal(h.button('本地部署').props['aria-pressed'], true)
-    assert.deepEqual(providerOptions(h).map(item => item.id).sort(), ['comfyui', 'sdwebui'])
-    await h.click('在线服务')
-    assert.equal(h.button('在线服务').props['aria-pressed'], true)
+    assert.equal(h.control('select', '生图渠道').props.value, 'comfy')
     assert.equal(providerOptions(h).some(item => item.id === 'atlascloud'), false)
     assert.ok(providerOptions(h).some(item => item.id === 'custom'))
-    assert.ok(providerOptions(h).every(item => !['comfyui', 'sdwebui'].includes(item.id)))
-    await h.chooseProvider('custom')
+    assert.ok(providerOptions(h).some(item => item.id === 'sdwebui'))
+    await h.addProvider('custom')
     assert.equal(h.control('select', 'API 协议').props.value, 'openai')
     await h.change('select', 'API 协议', 'atlascloud')
     assert.equal(h.control('select', '尺寸参数格式').props.value, 'size')
@@ -238,9 +243,7 @@ for (const [name, providers] of [['server registry', IMAGE_PROVIDERS], ['client 
 test('choosing custom creates one channel; AtlasCloud is selected as its API protocol', async () => {
   const other = channel('openai', { id: 'unrelated-channel', model: 'ui-test/keep-model' })
   const h = harness({ config: { imageChannels: [other] } })
-  await h.click('在线服务')
-  h.calls.length = 0
-  await h.chooseProvider('custom')
+  await h.addProvider('custom')
 
   assert.deepEqual(h.calls.map(call => call.pathname), ['/config'])
   const patch = h.calls[0].body.config
@@ -259,8 +262,8 @@ test('choosing custom creates one channel; AtlasCloud is selected as its API pro
   await h.change('select', 'API 协议', 'atlascloud')
   assert.equal(h.control('select', '尺寸参数格式').props.value, 'size')
 
-  await h.chooseProvider('openai')
-  await h.chooseProvider('custom')
+  await h.chooseChannel(other.id)
+  await h.chooseChannel(created.id)
   assertSelected(h, created.id)
   assert.equal(h.savedConfig.imageChannels.length, 2, 'switching away and back must not add duplicates')
   assert.equal(h.savedConfig.imageChannels.filter(item => item.provider === 'custom').length, 1)
@@ -274,14 +277,13 @@ test('an existing atlascloud channel is reused without resetting its custom para
     options: { apiProtocol: 'atlascloud', size: '1024*1024' } })
   const other = channel('openai')
   const h = harness({ config: { imageBackend: 'openai', activeImageChannel: other.id, imageChannels: [other, existing] } })
-  await h.chooseProvider('custom')
+  await h.chooseChannel(existing.id)
   assertSelected(h, existing.id)
   assert.equal(h.savedConfig.imageChannels.length, 2)
   assert.deepEqual(h.savedConfig.imageChannels.find(item => item.id === existing.id), {
-    ...existing, hasApiKey: true, hasPassword: false,
+    ...existing,
   })
-  const selected = h.calls[0].body.config.imageChannels.find(item => item.id === existing.id)
-  assert.equal(Object.hasOwn(selected, 'apiKey'), false, 'selection must not resend saved secrets')
+  assert.deepEqual(h.calls[0].body.config, { imageBackend: 'custom', activeImageChannel: existing.id }, 'selection must not resend saved secrets')
   assert.equal(h.control('input', '模型').props.value, existing.model)
   assert.equal(h.control('input', '渠道 API Key').props.value, '')
   assert.match(h.control('input', '渠道 API Key').props.placeholder, /已保存/)
@@ -297,7 +299,7 @@ for (const provider of ['openai', 'custom']) {
     const customModel = `ui-test/custom-model-${provider}`
     const existing = channel(provider, { apiKey: initialKey, ...(provider === 'custom' ? { options: { apiProtocol: 'atlascloud' } } : {}) })
     const h = harness({ config: { imageBackend: provider, activeImageChannel: existing.id, imageChannels: [existing] } })
-    for (const label of ['新增渠道', '复制渠道', '删除渠道', '保存并测试连接']) assert.ok(h.button(label))
+    for (const label of ['新增渠道', '删除当前渠道', '保存并测试连接']) assert.ok(h.button(label))
     assert.equal(h.control('input', '模型').props.type, 'text', 'custom IDs use the shared model input')
     assert.equal(h.control('input', '渠道 API Key').props.type, 'password')
     assert.equal(h.control('input', '渠道 API Key').props.value, '')

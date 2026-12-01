@@ -23,9 +23,9 @@
 
     function PromptInputEditor({ inputs = [], onChange, editable }) {
       const patch = (index, change) => onChange(inputs.map((input, at) => at === index ? { ...input, ...change } : input))
-      return h('details', { className: 'dti-template-library' },
-        h('summary', { className: 'dti-structure-heading' }, h('strong', null, '模板输入'), h('span', { style: STRUCTURE_MUTED }, inputs.length + ' 项')),
-        h('div', { className: 'dti-entry-library' },
+      return h('details', { className: 'dti-setting-section' },
+        settingSummary('模板输入', inputs.length + ' 项'),
+        h('div', { className: 'dti-setting-body' }, h('div', { className: 'dti-entry-library' },
           h('p', { style: STRUCTURE_MUTED }, '在模块内容中使用 {{标识}}，试写时填入本次的地点、动作等内容。'),
           inputs.map((input, index) => h('div', { key: index, className: 'dti-entry-editor' },
             h('div', { className: 'dti-inline-block-title' },
@@ -43,7 +43,7 @@
             let suffix = inputs.length + 1
             while (inputs.some(input => input.key === 'input' + suffix)) suffix++
             onChange([...inputs, { key: 'input' + suffix, label: '新输入', default: '', required: false }])
-          } }, '添加模板输入') : null))
+          } }, '添加模板输入') : null)))
     }
 
     function PromptAssemblyTrace({ result }) {

@@ -340,8 +340,9 @@ test('AI 融合精选条目独占 [精选] Tab，渲染多角色/事件/场景�
 })
 
 test('候选项面板展示 routeTag 角标，并按全局设置填入或直发', async t => {
-  const dom = new JSDOM('<main></main>', { pretendToBeVisual: true })
-  dom.window.matchMedia = () => ({ matches: false })
+  const dom = new JSDOM('<main></main><div data-composer-card><textarea></textarea></div>', { pretendToBeVisual: true })
+  let coarse = false
+  dom.window.matchMedia = () => ({ matches: coarse })
   const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
   t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
@@ -390,12 +391,29 @@ test('候选项面板展示 routeTag 角标，并按全局设置填入或直发'
 
   assert.equal(dom.window.document.querySelector('.dsh-tavern-question-head').textContent, '接下来的行动⌃')
   const option = dom.window.document.querySelector('.dsh-tavern-question-option')
-  await act(async () => option.click())
+  const composer = dom.window.document.querySelector('textarea')
+  const pointerClick = () => {
+    option.focus()
+    option.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, detail: 1 }))
+  }
+  await act(async () => pointerClick())
+  assert.equal(dom.window.document.activeElement, composer, 'desktop mouse selection returns focus to composer for Enter')
   assert.equal(draft, '顾青：把烤焦的一角推回灯下追问')
   assert.deepEqual(submits, [])
   assert.ok(interactions.candidates.getSnapshot())
   await act(async () => option.click())
   assert.equal(draft, '')
+
+  coarse = true
+  await act(async () => pointerClick())
+  assert.notEqual(dom.window.document.activeElement, composer, 'touch selection must not open the keyboard')
+  assert.equal(interactions.candidates.getSnapshot().expanded, true)
+  await act(async () => option.click())
+  coarse = false
+  option.focus()
+  await act(async () => option.click())
+  assert.equal(dom.window.document.activeElement, option, 'keyboard selection retains focus')
+  await act(async () => option.click())
 
   candidatePickMode = 'send'
   await act(async () => root.render(React.createElement(panels.CandidateQuestion, makeProps())))

@@ -75,6 +75,15 @@ test('the form renders the schema with the card theme and only shows fields whos
   assert.ok(find(tree, node => node.type === 'p' && node.children[0] === '丘比会忠实地实现你的愿望。'))
 })
 
+test('人设名称在开局表单中显示为固定值', async () => {
+  const f = await form()
+  const fields = [{ ...setup.fields[0], default: '山中药师', locked: true }, ...setup.fields.slice(1)]
+  const tree = f.render({ setup: { ...setup, fields } })
+  const name = find(tree, node => node.type === 'InlineField' && node.props.label === '你的称呼')
+  assert.equal(name.props.value, '山中药师')
+  assert.equal(name.props.disabled, true)
+})
+
 test('开始 posts exactly one start message with the shown schema keys and shows the error in one line', async () => {
   const f = await form()
   let tree = f.render({})

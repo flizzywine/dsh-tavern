@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { imagePluginFixture, imageJson, IMAGE_PNG } from './fixtures/image-plugin-runtime.mjs'
+import { drawStrategies } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy.js'
 
 const template = (id, text, purpose = 'both') => ({ id, name: id, enabled: true, independent: true,
   structure: { format: 'natural', purpose, targets: [{ kind: 'workflow', id: 'same-workflow' }], blocks: [{ kind: 'positive', title: '画风', text }] } })
@@ -8,21 +9,89 @@ const template = (id, text, purpose = 'both') => ({ id, name: id, enabled: true,
 test('worldbook mode actually injects saved legacy rules; switching to workbench uses template rules and preserves the book', async t => {
   const systems = []
   const fixture = await imagePluginFixture(t, { config: { promptSystem: 'worldbook', promptMode: 'structured', generationMode: 'text', promptDefault: null },
-    llm: { async *stream(request) { systems.push(request.system); assert.ok(request.sessionId); yield { type: 'text-delta', text: '<images><image><regex>旅人站在门前。</regex><prompts>【画面】\n成年旅人站在门前。</prompts><negative_prompt>extra people, watermark</negative_prompt></image></images>' } } } })
+    llm: { async *stream(request) {
+      systems.push(request.system)
+      assert.ok(request.sessionId)
+      if (request.tools?.length) yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: 1, scene: 'a traveler at the door' }) } }
+      else yield { type: 'text-delta', text: '<images><image><regex>旅人站在门前。</regex><prompts>【画面】\n成年旅人站在门前。</prompts><negative_prompt>extra people, watermark</negative_prompt></image></images>' }
+    } } })
   const runtime = await fixture.start()
-  const imported = await runtime.request('worldbook-import', { format: 'structured', book: 'main', worldbook: { name: '旧规则', entries: [{ comment: '旧画风', content: 'LEGACY_RULE_REAL_PATH', enabled: true, activation: 'always' }] } })
+  const imported = await runtime.request('worldbook-import', { format: 'structured', book: 'main', worldbook: { name: '旧规则', entries: [
+    { comment: '旧画风', content: 'LEGACY_RULE_REAL_PATH', enabled: true, activation: 'always' },
+    { comment: '门前场景', content: 'MATCHED_SCENE_RULE', enabled: true, activation: 'keywords', keywords: ['门前'] },
+    { comment: '站台场景', content: 'UNMATCHED_SCENE_RULE', enabled: true, activation: 'keywords', keywords: ['车站'] },
+    { comment: '停用规则', content: 'DISABLED_SCENE_RULE', enabled: false, activation: 'always' },
+  ] } })
   assert.equal(imported.status, 200)
-  const legacy = await runtime.request('prompt-plan', { text: '旅人站在门前。', generationMode: 'text', forceFresh: true })
-  assert.equal(legacy.status, 200, JSON.stringify(legacy.body)); assert.match(systems[0], /LEGACY_RULE_REAL_PATH/)
-  await runtime.request('config', { config: { promptSystem: 'workbench' } })
-  const modern = await runtime.request('prompt-plan', { text: '旅人站在门前。', generationMode: 'text', forceFresh: true,
-    template: { id: 'modern', name: '模板', independent: true, structure: { format: 'structured', blocks: [{ kind: 'output', title: '生成方式', format: 'structured', text: 'MODULAR_RULE_REAL_PATH' }] } } })
-  assert.equal(modern.status, 200, JSON.stringify(modern.body)); assert.match(systems[1], /MODULAR_RULE_REAL_PATH/); assert.doesNotMatch(systems[1], /LEGACY_RULE_REAL_PATH/)
+  const input = { text: '旅人站在门前。', generationMode: 'text', forceFresh: true }
+  const modernTemplate = { id: 'modern', name: '模板', independent: true, structure: { format: 'structured', blocks: [{ kind: 'output', title: '生成方式', format: 'structured', text: 'MODULAR_RULE_REAL_PATH' }] } }
+  let modern
+  for (const plannerStrategy of Object.keys(drawStrategies)) {
+    await runtime.request('config', { config: { promptSystem: 'worldbook', plannerStrategy } })
+    systems.length = 0
+    const legacy = await runtime.request('prompt-plan', input)
+    assert.equal(legacy.status, 200, JSON.stringify(legacy.body))
+    assert.ok(systems.length > 0)
+    for (const system of systems) {
+      assert.match(system, /LEGACY_RULE_REAL_PATH/, plannerStrategy)
+      assert.match(system, /MATCHED_SCENE_RULE/, plannerStrategy)
+      assert.doesNotMatch(system, /UNMATCHED_SCENE_RULE|DISABLED_SCENE_RULE/, plannerStrategy)
+    }
+    await runtime.request('config', { config: { promptSystem: 'workbench', plannerStrategy } })
+    systems.length = 0
+    modern = await runtime.request('prompt-plan', { ...input, template: modernTemplate })
+    assert.equal(modern.status, 200, JSON.stringify(modern.body))
+    assert.ok(systems.length > 0)
+    for (const system of systems) {
+      assert.match(system, /MODULAR_RULE_REAL_PATH/, plannerStrategy)
+      assert.doesNotMatch(system, /LEGACY_RULE_REAL_PATH|MATCHED_SCENE_RULE|DISABLED_SCENE_RULE/, plannerStrategy)
+    }
+  }
   assert.equal(modern.body.plans[0].negative, 'extra people, watermark')
   const preview = await runtime.request('prompt-preview', { text: modern.body.plans[0].prompts, negative: modern.body.plans[0].negative, generationMode: 'text' })
   assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.match(preview.body.result.negative, /extra people, watermark/)
   const exported = await runtime.request('worldbook-export?format=structured&book=main')
   assert.match(exported.bytes.toString(), /LEGACY_RULE_REAL_PATH/)
+})
+
+test('automatic image plan reuse follows edits to the active worldbook', async t => {
+  const text = 'A lantern hangs over the platform.'
+  const turn = { gameId: 'worldbook-cache', turn: 1, text, textVersion: 'v1' }
+  const prompts = [], systems = [], updates = []
+  let settleTurn
+  const runtime = await (await imagePluginFixture(t, {
+    config: { promptSystem: 'worldbook', promptMode: 'mixed', plannerStrategy: 'original', plannerCount: 1,
+      plannerEnabled: true, smartImageSelection: false, characterAutoUpdate: false,
+      imageBackend: 'sdwebui', activeImageChannel: 'sd', imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
+    tavern: { apiVersion: 5, list: async () => [], onTurnSettled(callback) { settleTurn = callback }, promptSection() {},
+      getTurn: async () => ({ ...turn, card: { id: 'worldbook-cache' } }),
+      attach: async () => ({ id: crypto.randomUUID() }), update: async (_id, patch) => updates.push(patch.status) },
+    llm: { async *stream({ system }) {
+      systems.push(system)
+      const lantern = system.includes('cobalt lantern') ? 'cobalt lantern' : 'amber lantern'
+      yield { type: 'text-delta', text: `<image><regex>${text}</regex><prompts>${lantern} over a platform</prompts></image>` }
+    } },
+  })).start()
+  globalThis.fetch = async (_url, init) => {
+    prompts.push(JSON.parse(init.body).prompt)
+    return imageJson({ images: [IMAGE_PNG.toString('base64')] })
+  }
+  const book = { format: 'mixed', book: 'main' }
+  assert.equal((await runtime.request('worldbook-import', { ...book, worldbook: { name: 'Station rules',
+    entries: [{ comment: 'Lantern color', content: 'Draw an amber lantern.', enabled: true, activation: 'always' }] } })).status, 200)
+  async function draw(nextReadyCount) {
+    settleTurn(turn)
+    await t.waitFor(() => assert.equal(updates.filter(status => status === 'ready').length, nextReadyCount), { timeout: 8000 })
+  }
+  await draw(1)
+  await draw(2)
+  assert.equal(systems.length, 1)
+  assert.equal((await runtime.request('worldbook-entry', { ...book, index: 0, patch: { content: 'Draw a cobalt lantern.' } })).status, 200)
+  await draw(3)
+  assert.equal(systems.length, 2)
+  assert.match(systems[1], /cobalt lantern/)
+  assert.doesNotMatch(systems[1], /amber lantern/)
+  assert.match(prompts.at(-1), /cobalt lantern/)
 })
 
 test('an image-only ComfyUI graph can be imported for upscale and editing templates', async t => {

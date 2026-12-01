@@ -191,7 +191,7 @@ function GalMenu(props) {
     // it the word stays plain text.
     const tiles = props.glyphTiles, jitter = tiles?.jitter;
     const word = (text, on) => on && tiles && ransom ? [h("bdi", { key: "t", className: "fork-gal-ransom-text" }, text),
-        h("bdi", { key: "r", className: "fork-gal-ransom", "aria-hidden": true, "data-shape": tiles.shape,
+        h("bdi", { key: "r", className: "fork-gal-ransom", "aria-hidden": true, "data-shape": tiles.shape, "data-fk-outline": "",
             style: { "--gt-rot": (jitter?.rotate || 0) + "deg", "--gt-scale": jitter?.scale || 0 } },
             ransom.ransomBlocks(h, ransom.ransomGlyphs(text, tiles.tiles), tiles.tiles))] : text;
     const children = [];

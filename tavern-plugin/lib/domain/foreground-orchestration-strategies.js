@@ -15,8 +15,10 @@ import {
   STORY_SUBMIT_TOOL_NAME,
   buildStorySubmitWireSchema
 } from './story-tool-submission.js'
-import { NO_FOREGROUND_TOOLS_PROMPT, normalizeDisabledForegroundTools } from './foreground-tools.js'
+import { NO_FOREGROUND_TOOLS_PROMPT, pluginToolModeAllows } from './foreground-tools.js'
+import { isPlayMode, selectPlayTools } from './play-request-policy.js'
 import { projectEnvelopeRequest, projectHistoryAsToolCalls } from './history-tool-call.js'
+import { projectCleanHistoryToolTraces } from './history-tool-trace-cleaner.js'
 import { isAutoToolOnlyModel } from './tool-protocol-enforcement.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
 import { inputKind } from './session-turn-input.js'
@@ -27,9 +29,9 @@ import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent, openTurnStep, sessionEvents } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
-import { foregroundStyleReferenceEnabled } from './style-reference.js'
-import { projectWithoutStyleReference } from './style-reference-request.js'
-import { STYLE_REFERENCE_SECTION, STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
+import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
+import { STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
+import { canonicalTavernSkillName } from './tavern-skills.js'
 import systemPromptSections from './system-prompt-sections.cjs'
 
 const { buildSystemSectionSpans } = systemPromptSections
@@ -265,6 +267,50 @@ function installDeferredWorldbookAppend(session, signal, section, resolvedText) 
   Object.defineProperty(session, 'append', { value: wrappedAppend, writable: true, configurable: true, enumerable: false })
   deferredWorldbookRestores.set(session, restore)
 }
+
+const RETIRED_PREFERENCE_TOOLS = new Set(['tavern_user_profile_read', 'tavern_user_profile_save', 'tavern_user_profile_save_draft', 'tavern_user_profile_confirm'])
+
+function isRetiredPreferenceCall(block) {
+  if (block?.type !== 'tool-call') return false
+  if (RETIRED_PREFERENCE_TOOLS.has(block.name)) return true
+  if (block.name !== 'skill') return false
+  let args = block.arguments
+  if (typeof args === 'string') {
+    try { args = JSON.parse(args) } catch { return false }
+  }
+  return canonicalTavernSkillName(args?.name) === 'user-profile'
+}
+
+export function projectRetiredPreferenceHistory(messages = []) {
+  const calls = new Set()
+  for (const message of messages) {
+    for (const block of Array.isArray(message.content) ? message.content : []) {
+      if (isRetiredPreferenceCall(block)) calls.add(block)
+    }
+  }
+  const callIds = new Set([...calls].map(block => block.id).filter(Boolean))
+  let changed = false
+  const projected = messages.flatMap(message => {
+    const { role, source, content } = message
+    if (source?.kind === 'dsh-user-profile' ||
+      (source?.kind === 'skill-invocation' && canonicalTavernSkillName(source.name) === 'user-profile') ||
+      (role === 'tool' && (callIds.has(message.toolCallId) || RETIRED_PREFERENCE_TOOLS.has(message.toolName)))) {
+      changed = true
+      return []
+    }
+    if (!Array.isArray(content)) return [message]
+    const hasCall = role === 'assistant' && content.some(block => calls.has(block))
+    const blocks = content.filter(block => !calls.has(block) &&
+      !(block?.type === 'tool-result' && (callIds.has(block.toolCallId) || RETIRED_PREFERENCE_TOOLS.has(block.toolName))) &&
+      !(hasCall && block?.type === 'reasoning'))
+    if (blocks.length === content.length) return [message]
+    changed = true
+    const { replayState, ...projectedSource } = source || {}
+    const next = { ...message, content: blocks, ...(source ? { source: projectedSource } : {}) }
+    return hasProviderContent(next) ? [next] : []
+  })
+  return changed ? projected : messages
+}
 const CARD_PERSONA_SCOPE = '起始任务和 Skill 规定任务步骤、交付物与必要格式。人物卡的设定与提示词用于理解和编辑目标。向用户提问、介绍选项和汇报时，始终沿用以下身份、称呼和语气。回复语言优先遵循用户明确要求，其次沿用以下性格的语言约定。'
 // The card Agent resends its system prompt on every tool step and reads live
 // files anyway; a large card's reference material would dominate each request.
@@ -375,16 +421,15 @@ export function projectRegenerationRequestMessages(messages) {
     const projectedPlayer = Object.assign({}, source[playerIndex], {
       content: Array.isArray(source[regenerationIndex].content) ? structuredClone(source[regenerationIndex].content) : []
     })
-    // Keep updates the frame adapter saw in the replaced turn if the new frame did not supersede them.
+    // Keep the writing rules the frame adapter saw if the new frame did not supersede them.
     const replaced = source.slice(playerIndex + 1, regenerationIndex)
     const tail = source.slice(regenerationIndex + 1, endIndex)
-    const retained = ['writingRulesSnapshot', 'playerIdentity'].flatMap(field => {
-      const isUpdate = message => message?.role === 'user' &&
-        isProducerSource(message.source, 'dsh-tavern') && message.source.trace?.[field]?.schemaVersion === 1
-      const last = tail.some(isUpdate) ? undefined : replaced.findLast(isUpdate)
-      return last ? [last] : []
-    })
-    result.push(projectedPlayer, ...retained, ...tail)
+    const isRulesUpdate = message => message?.role === 'user' &&
+      isProducerSource(message.source, 'dsh-tavern') && message.source.trace?.writingRulesSnapshot?.schemaVersion === 1
+    const retained = tail.some(isRulesUpdate) ? undefined : replaced.findLast(isRulesUpdate)
+    result.push(projectedPlayer)
+    if (retained) result.push(retained)
+    result.push(...tail)
     cursor = endIndex
   }
   if (cursor < source.length) result.push(...source.slice(cursor))
@@ -617,7 +662,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     const randomSeed = rawSnapshot ? presetSeed(sessionId, Math.max(0, Number(payload.turn) || 0), Math.max(1, Number(payload.step) || 1)) : undefined
     const snapshot = resolveRuntimePresetMacros(rawSnapshot, { charName: input.chat?.cardName, macroState: input.chat?.macroState, randomSeed }).snapshot
     const prepareTurn = () => options.prepareTurn({ sessionId, turn: payload.turn, requestId: input.requestId,
-      userText: userTextOf(payload.messages), userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot })
+      userText: userTextOf(payload.messages), userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, signal: payload.signal })
     if (pureWriter) {
       enteredSeriesPrompts.delete(sessionId)
       const prepared = await prepareTurn()
@@ -631,7 +676,8 @@ export function createNativePlayOrchestrationStrategy(options) {
       const writingSections = pureWritingSystemSections(fixed, frame, snapshot?.back?.entries)
       recordSystemSections(sessionId, writingSections)
       const system = writingSections.map(section => section.text).filter(Boolean).join('\n\n')
-      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: input.chat, session: payload.agent.session })
+      const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
+      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: input.chat, session: payload.agent.session, cleanHistoryToolTraces })
       return { kind: 'enter', messages: agentMessages, startsRequestSeries: true }
     }
     if (play) {
@@ -647,6 +693,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       const pluginGeneration = (await options.bodyGeneration?.(sessionId))?.mode?.startsWith('plugin-')
       const outputWanted = !pluginGeneration && typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall()) === true : false
       const thinkWanted = typeof options.storyToolThinking === 'function' ? (await options.storyToolThinking()) === true : false
+      const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
       const visibleList = typeof options.visibleTools === 'function' ? await options.visibleTools(sessionId) : null
       const submitVisible = visibleList === null || visibleList.includes(STORY_SUBMIT_TOOL_NAME)
       const contextToolVisible = visibleList === null || visibleList.includes(STORY_CONTEXT_TOOL_NAME)
@@ -659,11 +706,11 @@ export function createNativePlayOrchestrationStrategy(options) {
         step: Math.max(1, Number(payload.step) || 1),
         scope: 'foreground',
         snapshot: snapshot || null,
-        styleReferenceEnabled: foregroundStyleReferenceEnabled(input.chat),
         // Resolved here because the request projection below is synchronous.
         historyToolCall: submitOffered,
         storyOutputToolCall: outputWanted && submitVisible,
         storyToolThinking: thinkWanted,
+        cleanHistoryToolTraces,
         contextToolVisible,
         callableToolNames,
         historyLayout: typeof options.historyLayout === 'function' ? String(await options.historyLayout() || 'story') : 'story'
@@ -704,7 +751,8 @@ export function createNativePlayOrchestrationStrategy(options) {
     const staged = stagedRequests.get(sessionId)
     if (!staged?.pureWriter) throw new Error('本轮写作上下文已失效')
     const { frame } = staged
-    const messages = projectLegacyOpeningSources(projectRegenerationRequestMessages(request.messages))
+    const rawMessages = projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages)))
+    const messages = staged.cleanHistoryToolTraces === true ? projectCleanHistoryToolTraces(rawMessages) : rawMessages
     const context = pureWritingContext(staged.system, projectWithoutStyleReference({ messages }).messages, staged.writingSections)
     if (!staged.preparation) {
       const { provider, model, reasoningEffort } = request
@@ -713,7 +761,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         gameId: sessionId, frame, chat: staged.chat, signal: request.signal, context, foregroundSelection
       }).then(material => {
         request.signal?.throwIfAborted()
-        const injection = pureWritingInjection(frame, material)
+        const injection = pureWritingInjection(frame, [frame.source?.worldBook?.automaticContext, material].filter(Boolean).join('\n\n'))
         // The player input is already on the native surface. Append the
         // receipt before the reply so later requests and forks keep its place.
         if (injection) appendSessionEvent(staged.session, 'user/message', injection, { surfaceOp: 'append' })
@@ -729,7 +777,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       throw error
     }
     options.recordFrame(sessionId, frame, { appended: Boolean(injection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
-    const projected = projectPureWritingRequest(request, { context, injection })
+    const projected = projectPureWritingRequest(request, { context, injection, frame })
     return markRequestHandled(markRequestHandled(projected, PURE_WRITING_REQUEST), PROJECTED)
   }
 
@@ -740,21 +788,31 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (staged?.pureWriter) return null
     // Empty surface tombstones preserve append-only history, but are not messages
     // for the provider. Remove them before choosing a regeneration target.
-    const visibleMessages = (optionsValue.messages || []).filter(hasProviderContent)
+    const sourceMessages = optionsValue.messages || []
+    const priorMessages = projectRetiredPreferenceHistory(sourceMessages)
+    const visibleMessages = priorMessages.filter(hasProviderContent)
     if (staged === undefined) {
       // Card workbench turns are not staged, but they may still carry the empty
-      // stable-prefix placeholder (the user preference lives in the system prompt).
+      // stable-prefix placeholder.
       // Strict providers reject an empty user message with HTTP 400.
       const messages = visibleMessages.filter(message => !isNativeStablePrefix(message))
-      if (messages.length === (optionsValue.messages || []).length) return null
+      if (priorMessages === sourceMessages && messages.length === sourceMessages.length) return null
       return markRequestHandled(Object.assign({}, optionsValue, { messages }), PROJECTED)
     }
-    const regeneratedMessages = projectRegenerationRequestMessages(visibleMessages.length === optionsValue.messages?.length ? optionsValue.messages : visibleMessages)
-    const nativeMessages = regeneratedMessages.some(isNativeStablePrefix) ? regeneratedMessages.filter(message => !isNativeStablePrefix(message)) : regeneratedMessages
+    const regeneratedMessages = projectRegenerationRequestMessages(visibleMessages.length === priorMessages.length ? priorMessages : visibleMessages)
+    const currentMessages = staged.scope === 'foreground' ? projectPriorWritingReferences(regeneratedMessages) : regeneratedMessages
+    const nativeMessages = currentMessages.some(isNativeStablePrefix) ? currentMessages.filter(message => !isNativeStablePrefix(message)) : currentMessages
     const nativeRequest = nativeMessages === optionsValue.messages
       ? optionsValue : Object.assign({}, optionsValue, { messages: nativeMessages })
-    const baseRequest = staged.scope === 'foreground' && staged.styleReferenceEnabled === false
-      ? projectWithoutStyleReference(nativeRequest) : nativeRequest
+    const baseWithoutStyle = staged.scope === 'foreground' ? projectWithoutStyleReference(nativeRequest, {
+      keepCurrentTools: nativeRequest.tools?.some(tool => tool.name === STYLE_REFERENCE_TOOL_NAME)
+    }) : nativeRequest
+    const cleanedHistoryMessages = staged.scope === 'foreground' && staged.cleanHistoryToolTraces === true
+      ? projectCleanHistoryToolTraces(baseWithoutStyle.messages)
+      : baseWithoutStyle.messages
+    const baseRequest = cleanedHistoryMessages === baseWithoutStyle.messages
+      ? baseWithoutStyle
+      : Object.assign({}, baseWithoutStyle, { messages: cleanedHistoryMessages })
     // 前台正文的 front 已由 assembleSystemPrompt 写入原生 system prompt；后台任务不走该钩子，须保留完整前／后段。
     const projectionSnapshot = staged.scope === 'background'
       ? staged.snapshot
@@ -887,30 +945,35 @@ export function createNativePlayOrchestrationStrategy(options) {
     })
     const mode = await options.modeFor(input.sessionId)
     const visible = new Set(await options.visibleTools(input.sessionId))
-    const playMode = mode === 'story' || mode === 'script'
-    const disabled = new Set(playMode ? normalizeDisabledForegroundTools(input.chat?.disabledForegroundTools) : [])
+    const playMode = isPlayMode(mode)
     // Play rules arrive in the foreground frame. Still replace the inherited
     // sections explicitly so removing play-mode cannot restore DSH's persona.
     const cardEdit = mode === 'card' && input.chat?.cardEditContext?.version === 1
-    const fixed = input.fixedSystemSections || []
-    const sections = mode === 'card' && !cardEdit ? fixed.filter(section => section.name === 'tavern:user-preference') : fixed.slice()
-    if (mode === 'card') {
+    const workbenchTask = mode === 'card' ? input.workbenchTask : null
+    const inherit = workbenchTask?.inherit
+    const fixed = (input.fixedSystemSections || []).filter(section => section.name !== 'tavern:user-preference')
+    const sections = mode === 'card' && !cardEdit ? [] : fixed.slice()
+    if (mode === 'card' && inherit?.persona !== false) {
       const text = typeof options.cardPersonaText === 'function' ? options.cardPersonaText().trim() : ''
       if (text) sections.push({ name: 'tavern:card-system', text: promptSection('card_agent_persona', CARD_PERSONA_SCOPE + '\n\n' + text) })
     }
     if (mode === 'card' && !cardEdit) {
       // Card material is reference data for the card Agent, not its persona.
-      const reference = fixed.filter(section => CARD_REFERENCE_SECTIONS.has(section.name))
-      if (reference.length) {
-        const note = typeof options.cardReferencePrompt === 'function' ? options.cardReferencePrompt().trim() : ''
-        if (note) sections.push({ name: 'tavern:card-reference', text: note })
-        sections.push(...reference.map(section => {
-          const mapped = cardReferenceSection(section)
-          return { ...mapped, order: CARD_REFERENCE_ORDERS[mapped.name] ?? 118 }
-        }))
+      if (inherit?.cardReference !== false) {
+        const reference = fixed.filter(section => CARD_REFERENCE_SECTIONS.has(section.name))
+        if (reference.length) {
+          const note = typeof options.cardReferencePrompt === 'function' ? options.cardReferencePrompt().trim() : ''
+          if (note) sections.push({ name: 'tavern:card-reference', text: note })
+          sections.push(...reference.map(section => {
+            const mapped = cardReferenceSection(section)
+            return { ...mapped, order: CARD_REFERENCE_ORDERS[mapped.name] ?? 118 }
+          }))
+        }
       }
-      const workspace = options.workspaceContext(input.cwd, input.workspaceProjection)
-      if (workspace !== '') sections.push({ name: 'tavern:resource-workspace', text: workspace })
+      if (inherit?.workspace !== false) {
+        const workspace = options.workspaceContext(input.cwd, input.workspaceProjection)
+        if (workspace !== '') sections.push({ name: 'tavern:resource-workspace', text: workspace })
+      }
     }
     if (playMode) {
       const raw = await options.resolvePreset(input.chat)
@@ -918,37 +981,34 @@ export function createNativePlayOrchestrationStrategy(options) {
       sections.unshift(...front)
       frontTexts.set(input.sessionId, front.map(section => section.text))
     }
-    if (Array.isArray(assembly.contexts)) assembly.contexts = assembly.contexts.filter(section => section.name !== 'approval:policy')
-    // A plugin's own tool shows everywhere unless the plugin scoped it (tavern.toolModes).
-    const group = mode === 'card' ? 'card' : 'play'
+    if (playMode) assembly.contexts = []
+    else if (Array.isArray(assembly.contexts)) assembly.contexts = assembly.contexts.filter(section => section.name !== 'approval:policy')
     // Some hosts supply tool schemas separately from the waterfall assembly.
     // Missing metadata must not assert that the host offers no tools.
     const knownTools = Array.isArray(assembly.tools) || Array.isArray(input.toolDefinitions)
     const tools = Array.isArray(input.toolDefinitions) ? input.toolDefinitions : assembly.tools || []
-    // A plugin tool gated by tavern.toolSkills() waits for its Skill like Tavern's own.
-    const pluginNames = tools.map(schema => schema.name).filter(name => !options.controlledToolNames.has(name))
-    const unlocked = new Set(options.pluginToolsUnlocked ? await options.pluginToolsUnlocked(input.sessionId, pluginNames) : pluginNames)
-    const filteredTools = tools.filter(function (schema) {
-      if (options.controlledToolNames.has(schema.name)) return visible.has(schema.name)
-      if (!unlocked.has(schema.name)) return false
-      const modes = options.pluginToolModes ? options.pluginToolModes(schema.name) : null
-      return !modes || modes.includes(group)
-    })
-    // Record the plugin/extra tools before applying the per-game switches: the
-    // settings panel must keep listing a tool the player has switched off.
-    if (playMode && typeof options.recordTools === 'function') {
-      try {
-        options.recordTools(input.sessionId, filteredTools
-          .filter(schema => !options.controlledToolNames.has(schema.name))
-          .map(schema => ({ name: schema.name, description: String(schema.description || '') })))
-      } catch { /* the tool catalog must never fail the request */ }
+    const unlock = names => options.pluginToolsUnlocked ? options.pluginToolsUnlocked(input.sessionId, names) : names
+    let finalTools
+    if (playMode) {
+      const declared = await options.playPluginToolNames?.(input.sessionId, mode) || new Set()
+      const selection = await selectPlayTools({ tools, visible, declared, unlock, controlled: options.controlledToolNames,
+        disabled: input.chat?.disabledForegroundTools })
+      finalTools = selection.tools
+      // The settings panel also lists explicitly scoped tools that the player switched off.
+      try { options.recordTools?.(input.sessionId, selection.catalog) } catch { /* catalog failures leave the request intact */ }
+    } else {
+      const pluginNames = tools.map(schema => schema.name).filter(name => !options.controlledToolNames.has(name))
+      const unlocked = new Set(await unlock(pluginNames))
+      finalTools = tools.filter(schema => options.controlledToolNames.has(schema.name) ? visible.has(schema.name)
+        : unlocked.has(schema.name) && pluginToolModeAllows(options.pluginToolModes?.(schema.name), mode))
     }
-    const finalTools = playMode ? filteredTools.filter(schema => options.controlledToolNames.has(schema.name) || !disabled.has(schema.name)) : filteredTools
-    if (knownTools) {
+    const allowlist = await workbenchTask?.tools(finalTools)
+    if (allowlist) finalTools = finalTools.filter(schema => allowlist.has(schema.name))
+    if (knownTools || allowlist) {
       assembly.tools = finalTools
     }
     const mountedResources = input.chat?.workspace?.mountedResources
-    if (mode === 'card' && finalTools.some(tool => tool.name === 'tavern_read_play_chat') &&
+    if (mode === 'card' && inherit?.workspace !== false && finalTools.some(tool => tool.name === 'tavern_read_play_chat') &&
       Array.isArray(mountedResources) && mountedResources.some(resource => resource?.kind === 'play-chat')) {
       sections.push({ name: 'tavern:play-chat-diagnostics',
         text: '排查已关联的游玩记录时，先调用 tavern_read_play_chat，参数 layer 填 overview。存在多个引用时填对应的 ref。' })
@@ -980,16 +1040,17 @@ export function createNativePlayOrchestrationStrategy(options) {
       }
     }
     if (playMode) {
-      const styleReference = finalTools.some(tool => tool.name === STYLE_REFERENCE_TOOL_NAME)
-        ? options.styleReferencePrompt?.(input.chat) : ''
-      if (styleReference) sections.push({ name: STYLE_REFERENCE_SECTION, text: styleReference })
-      const seriesPrompt = JSON.stringify([frontTexts.get(input.sessionId), styleReference || ''])
+      const instructions = await options.pluginToolInstructions?.(input.sessionId, finalTools.map(tool => tool.name)) || []
+      sections.push(...instructions)
+      const seriesPrompt = JSON.stringify([frontTexts.get(input.sessionId), instructions])
       renderedSeriesPrompts.set(input.sessionId, createHash('sha256').update(seriesPrompt).digest('hex'))
     }
     if (mode === 'story' && options.foregroundCandidatePrompt) {
       const text = await options.foregroundCandidatePrompt(input.chat)
       if (text) sections.push({ name: 'tavern:foreground-candidates', text })
     }
+    const workbenchSection = await workbenchTask?.system(finalTools)
+    if (workbenchSection) sections.push(workbenchSection)
     assembly.sections = sections.map(section => section && typeof section === 'object'
       ? { ...section, order: stableTavernSectionOrder(section) }
       : section)

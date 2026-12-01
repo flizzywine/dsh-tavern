@@ -1,3 +1,99 @@
+    const WORLDBOOK_CSS = `
+.dti-worldbook { --dti-worldbook-inset: 16px; min-width: 0; max-width: 920px; container: dti-worldbook / inline-size; display: grid; gap: 16px; }
+.dti-worldbook :is(select, input, textarea) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.dti-worldbook-config { padding: var(--dti-worldbook-inset); }
+.dti-worldbook-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.dti-worldbook-config select { width: 100%; }
+.dti-worldbook-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.dti-worldbook-heading { position: relative; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 14px var(--dti-worldbook-inset); }
+.dti-worldbook-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--dti-ink); font-size: 16px; font-weight: 650; }
+.dti-worldbook-heading svg, .dti-worldbook-manage svg { width: 16px; height: 16px; }
+.dti-worldbook .dti-worldbook-manage { min-width: 36px; padding-inline: 0; }
+.dti-worldbook-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dti-worldbook-action { text-decoration: none; }
+.dti-worldbook-action[data-danger] { color: var(--dti-danger); }
+.dti-worldbook-file { position: relative; overflow: hidden; }
+.dti-worldbook-file input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: inherit; }
+.dti-worldbook :is(button, a, summary):focus-visible, .dti-worldbook-file:focus-within { outline: 2px solid var(--dti-accent); outline-offset: -2px; }
+.dti-card-worldbook { margin: 0; padding: 0; border: 0; }
+.dti-card-worldbook-field { display: grid; min-width: 0; gap: 4px; font-size: 13px; }
+.dti-card-worldbook-field > :is(select, input, textarea) { width: 100%; }
+.dti-card-worldbook-field > input[type=text] { min-height: 36px; }
+.dti-card-worldbook-preview, .dti-card-worldbook-hint { color: var(--dti-muted); overflow-wrap: anywhere; }
+.dti-card-worldbook-preview { white-space: pre-wrap; }
+.dti-card-worldbook-content { min-height: 130px; resize: vertical; line-height: 1.6; }
+.dti-card-worldbook-bucket-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.dti-card-worldbook-bucket-row > .dti-card-worldbook-bucket-name { flex: 1 1 220px; min-width: 0; }
+.dti-card-worldbook .dti-worldbook-tool-panel .dti-card-worldbook-bucket-name { height: auto; min-height: 44px; padding: 0 12px; font-size: 14px; }
+.dti-card-worldbook .dti-worldbook-action[data-danger]:not(:disabled) { border-color: color-mix(in srgb, var(--dti-danger) 45%, var(--dti-line)); }
+.dti-worldbook .dti-worldbook-status[data-error] { color: var(--dti-danger); }
+.dti-worldbook-tool-panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--dti-line); }
+.dti-worldbook-entry { border-top: 1px solid var(--dti-line); }
+.dti-worldbook-sort { position: relative; }
+.dti-worldbook-sort > .dti-reorder-handle { position: absolute; z-index: 1; inset-block-start: 9px; inset-inline-end: calc(var(--dti-worldbook-inset) + 22px); }
+.dti-worldbook-sort .dti-worldbook-row-summary { column-gap: 36px; }
+.dti-worldbook-disclosure { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 12px var(--dti-worldbook-inset); box-sizing: border-box; list-style: none; cursor: pointer; }
+.dti-worldbook-row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.dti-worldbook-disclosure::-webkit-details-marker { display: none; }
+.dti-worldbook-disclosure strong { min-width: 0; overflow-wrap: anywhere; color: var(--dti-ink); font-weight: 550; }
+.dti-worldbook-disclosure .dti-chevron { flex: 0 0 15px; margin-inline-start: auto; }
+.dti-worldbook-status { margin: 0; color: var(--dti-muted); font-size: 12px; padding: 0 var(--dti-worldbook-inset) 10px; overflow-wrap: anywhere; }
+.dti-worldbook-status:empty { display: none; }
+.dti-worldbook-status[data-quiet] { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.dti-worldbook-disclosure:hover, .dti-worldbook-entry[open] > summary { background: var(--dti-subtle); }
+.dti-worldbook-entry-body { display: grid; gap: 12px; padding: 12px var(--dti-worldbook-inset) 16px; min-width: 0; }
+.dti-worldbook-entry-options { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 16px; }
+.dti-worldbook-entry-options label:has(input[type=checkbox]) { display: inline-flex; align-items: center; min-height: 36px; gap: 6px; }
+.dti-worldbook-upgrade { margin-top: 8px; }
+.dti-worldbook-upgrade p { margin: 2px 0 6px; color: var(--dti-muted); }
+.dti-worldbook-upgrade pre { padding: 8px; background: var(--dti-subtle); }
+.dti-worldbook-sensitive { flex: none; padding: 2px 7px; border-radius: 6px; background: #fef2f2; color: #dc2626; font-size: 11px; font-weight: 600; }
+@media (prefers-color-scheme: dark) {
+  .dti-worldbook-sensitive { background: color-mix(in srgb, var(--dti-danger) 13%, var(--dti-surface)); color: var(--dti-danger); }
+}
+@container dti-worldbook (min-width: 451px) {
+  .dti-worldbook-fields { grid-template-columns: minmax(0, 1fr) minmax(0, .46fr); }
+}
+@container dti-worldbook (max-width: 450px) {
+  .dti-card-worldbook .dti-worldbook-entry-options .dti-card-worldbook-field { flex: 1 1 100%; }
+}
+@media (pointer: coarse) {
+  .dti-worldbook :is(select, .dti-worldbook-heading button, .dti-worldbook-action, .dti-worldbook-manage, .dti-worldbook-entry-options label:has(input[type=checkbox])) { min-height: 44px; }
+  .dti-worldbook .dti-worldbook-manage { min-width: 44px; }
+  .dti-worldbook .dti-worldbook-sort > .dti-reorder-handle { inset-block-start: 2px; width: 44px; min-height: 44px; }
+  .dti-worldbook-sort .dti-worldbook-row-summary { column-gap: 52px; }
+}
+@media (forced-colors: active) {
+  .dti-worldbook-action[data-primary] { border-color: ButtonText; }
+}
+`
+
+    function WorldbookManageButton({ label, disabled, panelId, expanded, onClick }) {
+      return h('button', { type: 'button', className: 'dti-secondary dti-worldbook-manage', disabled,
+        'aria-label': label, title: label, 'aria-controls': panelId, 'aria-expanded': expanded, onClick },
+        galleryIcon('settings', 'M4 7h16M4 17h16M9 4v6m6 4v6'))
+    }
+
+    function WorldbookRuleList({ label, count, add, disabled, note, error, children }) {
+      return h('section', { className: 'dti-ui-card dti-worldbook-list', 'aria-label': label },
+        h('div', { className: 'dti-worldbook-heading' },
+          h('h2', null, '规则条目', count ? h('small', { className: 'dti-pill', 'data-muted': true }, count) : null),
+          h('button', { type: 'button', className: 'dti-primary', disabled, onClick: add },
+            galleryIcon('plus', 'M5 12h14m-7-7v14'), '新增条目')),
+        h('p', { role: error ? 'alert' : 'status', className: 'dti-worldbook-status',
+          'data-error': error ? true : undefined, 'data-quiet': !error && note === '已保存' || undefined }, error || note),
+        children)
+    }
+
+    function worldbookRuleSummary(title, { badge, muted = true, sensitive = false } = {}) {
+      return h('summary', { className: 'dti-worldbook-disclosure dti-worldbook-row-summary' },
+        h('span', { className: 'dti-worldbook-row-title' },
+          h('strong', null, title || '未命名条目'),
+          sensitive ? h('span', { className: 'dti-worldbook-sensitive' }, '敏感') : null,
+          badge ? h('small', { className: 'dti-pill', 'data-muted': muted || undefined }, badge) : null),
+        settingChevron())
+    }
+
     function WorldbookUpgradePanel({ book, request, onApplied }) {
       const [status, setStatus] = React.useState(null)
       const [selected, setSelected] = React.useState([])
@@ -24,35 +120,47 @@
         } catch (error) { if (live.current) { setNote('未完成：' + (error?.message || error) + '。请重新读取预览后再试。'); setSelected([]); setStatus(null) } }
         finally { running.current = false; if (live.current) setBusy(false) }
       }
-      return h('details', { 'aria-label': '结构化默认规则升级', style: { margin: '12px 0', padding: '8px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '7px' } },
-        h('summary', { style: { cursor: 'pointer' } }, '检查结构化默认规则更新（保留用户选择）'),
-        h('p', { style: { fontSize: '12px' } }, '先保存当前编辑并读取差异，再显式选择要更新的条目。禁用条目不启用；删除过的条目不会自动恢复。'),
-        h('button', { type: 'button', disabled: busy, onClick: () => load() }, busy ? '处理中…' : '读取／刷新升级预览'),
+      return h('details', { 'aria-label': '结构化默认规则升级', className: 'dti-worldbook-upgrade' },
+        h('summary', { className: 'dti-worldbook-disclosure' }, '更新内置规则', settingChevron()),
+        h('p', null, '先保存当前编辑，再比较并勾选需要更新的条目。'),
+        h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', disabled: busy, onClick: () => load() }, busy ? '处理中…' : '读取／刷新升级预览'),
         status ? h('div', null,
           status.entries.map(entry => h('details', { key: entry.id, style: { marginTop: '8px' } },
-            h('summary', null, (entry.proposed?.comment || entry.current?.comment || '未命名条目') + ' · ' + (labels[entry.state] || '未知状态')),
+            h('summary', { className: 'dti-worldbook-disclosure' }, (entry.proposed?.comment || entry.current?.comment || '未命名条目') + ' · ' + (labels[entry.state] || '未知状态'), settingChevron()),
             h('label', null, h('input', { type: 'checkbox', 'aria-label': '更新规则 ' + entry.id, disabled: busy || !selectable(entry), checked: selected.includes(entry.id), onChange: event => setSelected(old => event.target.checked ? [...new Set([...old, entry.id])] : old.filter(id => id !== entry.id)) }), '应用此条新版规则'),
             h('div', null, '当前内容'), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.current?.content ?? '（当前不存在）'),
             h('div', null, '新版内容'), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.proposed?.content ?? '（没有新版内容）'))),
-          h('button', { type: 'button', disabled: busy || !selected.length, onClick: () => load(true) }, '确认更新所选 ' + selected.length + ' 条')) : null,
+          h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy || !selected.length, onClick: () => load(true) }, '确认更新所选 ' + selected.length + ' 条')) : null,
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '8px' } }, note) : null)
     }
 
     function LegacyWorldbookPanel({ initialFormat = 'tags', save, providers = [] }) {
       const [format, setFormat] = React.useState(initialFormat)
       const [book, setBook] = React.useState('main')
-      const [books, setBooks] = React.useState([])
+      const [catalog, setCatalog] = React.useState(null)
       const [drafts, setDrafts] = React.useState({})
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
-      const current = books.find(item => item.key === book)
-      const keyOf = index => format + ':' + book + ':' + index
-      const dropBookDrafts = () => setDrafts(all => Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(format + ':' + book + ':'))))
+      const loading = catalog?.format !== format
+      const books = loading ? [] : catalog.books
+      const current = books.find(item => item.key === book) || books[0]
+      const activeBook = current?.key
+      const entries = current?.entries || []
+      const draftPrefix = format + ':' + activeBook + ':'
+      const dropBookDrafts = () => setDrafts(all => Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(draftPrefix))))
       async function refresh() {
         const result = await jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format))
-        setBooks(result.worldbookBooks || [])
+        setCatalog({ format, books: result.worldbookBooks || [] })
       }
-      React.useEffect(() => { let alive = true; jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format)).then(result => { if (alive) setBooks(result.worldbookBooks || []) }).catch(error => { if (alive) setNote(error.message) }); return () => { alive = false } }, [format])
+      React.useEffect(() => {
+        let alive = true
+        jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format)).then(result => {
+          if (alive) setCatalog({ format, books: result.worldbookBooks || [] })
+        }).catch(error => {
+          if (alive) { setCatalog({ format, books: [] }); setNote(error.message) }
+        })
+        return () => { alive = false }
+      }, [format])
       async function changeFormat(next) {
         const previous = format
         setFormat(next); setBusy(true); setNote('')
@@ -61,40 +169,79 @@
         setBusy(false)
       }
       async function write(action, body) {
-        if (busy) return
+        if (busy || !activeBook) return
         setBusy(true); setNote('')
         try {
-          const result = await jsonFetch(BASE + '/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format, book, ...body }) })
+          const result = await jsonFetch(BASE + '/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format, book: activeBook, ...body }) })
           await refresh(); setNote('已保存'); return result
         } catch (error) { setNote(error.message) } finally { setBusy(false) }
       }
-      return h('section', { 'aria-label': '生图世界书', style: S.card },
-        h('div', { style: S.row }, promptField('世界书格式', h('select', { 'aria-label': '世界书格式', style: S.input, value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
-          PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, label)))),
-          h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: () => write('worldbook-add', {}) }, '新增条目'),
-          h('a', { style: buttonStyle, href: BASE + '/worldbook-export?format=' + encodeURIComponent(format) + '&book=' + book, download: 'image-worldbook.json' }, '导出世界书'),
-          h('label', { style: buttonStyle }, '导入世界书', h('input', { type: 'file', accept: '.json,.txt', disabled: busy, style: { maxWidth: 180 }, onChange: async event => {
-            const file = event.target.files?.[0]; event.target.value = ''; if (file && await write('worldbook-import', { worldbook: await file.text() })) dropBookDrafts()
-          } }))),
-        h('div', { style: S.row }, books.map(item => h('button', { key: item.key, type: 'button', style: S.tab(item.key === book), onClick: () => setBook(item.key) }, item.name + ' · ' + (item.entries?.length ?? item.count ?? 0)))),
-        h('details', { style: S.card }, h('summary', { style: PROMPT_DISCLOSURE }, '更新内置规则'),
-          h(WorldbookUpgradePanel, { key: format + ':' + book, book, onApplied: refresh, request: (path, body) => jsonFetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, format }) }) })),
-        (current?.entries || []).map((entry, at) => {
-          const index = entry.index ?? at, key = keyOf(index), value = drafts[key] || entry
+      const [toolsOpen, setToolsOpen] = React.useState(false)
+      const toolsId = React.useId()
+      return h('section', { 'aria-label': '生图世界书', className: 'dti-worldbook' },
+        h('style', null, WORLDBOOK_CSS),
+        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': '规则组设置' },
+          h('div', { className: 'dti-worldbook-fields' },
+            h('div', { className: 'dti-worldbook-group' },
+              promptField('规则组', h('select', { 'aria-label': '规则组', className: 'dti-control', title: current?.name, value: activeBook || '', disabled: busy || !current, onChange: event => { setBook(event.target.value); setNote('') } },
+                current ? books.map(item => h('option', { key: item.key, value: item.key }, item.name))
+                  : h('option', { value: '' }, loading ? '读取中…' : '暂无规则组'))),
+              h(WorldbookManageButton, { label: '管理规则组', disabled: !current || busy,
+                panelId: toolsId, expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
+            promptField('世界书格式', h('select', { 'aria-label': '世界书格式', className: 'dti-control', value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
+              PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, label))))),
+          current && toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
+            h('div', { className: 'dti-worldbook-actions' },
+            h('label', { className: 'dti-worldbook-action dti-secondary dti-worldbook-file' }, '导入世界书', h('input', { type: 'file', accept: '.json,.txt', disabled: busy, onChange: async event => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) {
+                try { if (await write('worldbook-import', { worldbook: await file.text() })) dropBookDrafts() }
+                catch (error) { setNote(error.message) }
+              }
+            } })),
+            h('a', { className: 'dti-worldbook-action dti-secondary', href: BASE + '/worldbook-export?format=' + encodeURIComponent(format) + '&book=' + encodeURIComponent(activeBook), download: 'image-worldbook.json' }, '导出世界书')),
+            format === 'structured' ? h(WorldbookUpgradePanel, { key: activeBook, book: activeBook, onApplied: refresh,
+              request: (path, body) => jsonFetch(BASE + path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, format }) }) }) : null) : null),
+        h(WorldbookRuleList, { label: '规则条目', count: current ? entries.length + ' 条' : '',
+          add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? '正在读取世界书…' : note },
+        entries.length ? h(SortableRows, {
+          items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => entry.comment || '未命名条目',
+          disabled: busy, label: '规则条目顺序',
+          async onMove(from, to) {
+            const result = await write('worldbook-entry', {
+              index: entries[from].index ?? from, moveTo: entries[to].index ?? to,
+              orderSnapshot: entries.map(entry => [entry.comment, entry.content]),
+            })
+            if (!result) return false
+            setDrafts(all => {
+              const order = entries.map((entry, i) => all[draftPrefix + (entry.index ?? i)])
+              const next = Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(draftPrefix)))
+              moveListItem(order, from, to).forEach((draft, i) => {
+                if (draft) next[draftPrefix + (entries[i].index ?? i)] = draft
+              })
+              return next
+            })
+          },
+          renderRow(entry, at, handle) {
+          const index = entry.index ?? at, key = draftPrefix + index, value = drafts[key] || entry
           const change = patch => setDrafts(all => ({ ...all, [key]: { ...(all[key] || entry), ...patch } }))
-          return h('details', { key, style: S.card }, h('summary', { style: PROMPT_DISCLOSURE }, value.comment || '未命名条目'),
-            h('div', { style: PROMPT_FIELDS },
+          const state = drafts[key] ? '未保存' : value.enabled === false ? '已停用' : value.activation === 'keywords' ? '关键词' : ''
+          return h('div', { className: 'dti-worldbook-sort' }, handle, h('details', { className: 'dti-worldbook-entry' },
+            worldbookRuleSummary(value.comment, { badge: state, muted: state !== '未保存', sensitive: /nsfw|露骨/i.test(value.comment || '') }),
+            h('div', { className: 'dti-worldbook-entry-body' },
               promptField('条目名称', h('input', { style: S.input, value: value.comment, onChange: event => change({ comment: event.target.value }) })),
               promptField('内容', h('textarea', { 'aria-label': '世界书条目内容', style: promptArea(100), value: value.content || '', onChange: event => change({ content: event.target.value }) })),
-              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), '启用'),
-              promptField('触发方式', h('select', { style: S.input, value: value.activation || 'always', onChange: event => change({ activation: event.target.value }) }, h('option', { value: 'always' }, '常驻'), h('option', { value: 'keywords' }, '关键词'))),
+              h('div', { className: 'dti-worldbook-entry-options' },
+                promptField('触发方式', h('select', { style: S.input, value: value.activation || 'always', onChange: event => change({ activation: event.target.value }) }, h('option', { value: 'always' }, '常驻'), h('option', { value: 'keywords' }, '关键词'))),
+                h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), '启用')),
               value.activation === 'keywords' ? h(React.Fragment, null,
                 promptField('关键词', h('input', { style: S.input, value: (value.keywords || []).join(', '), onChange: event => change({ keywords: event.target.value.split(/[,，]/) }) })),
                 promptField('附加关键词', h('input', { style: S.input, value: (value.andKeywords || []).join(', '), onChange: event => change({ andKeywords: event.target.value.split(/[,，]/) }) }))) : null,
-              h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '适用渠道'),
-                h('div', { style: S.row }, [{ id: 'comfyui', label: 'ComfyUI' }, ...providers.filter(item => item.id !== 'comfyui')].map(provider =>
-                  h('label', { key: provider.id, style: S.row }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? 'Atlas兼容（自定义）' : provider.label || provider.id)))),
-              h('div', { style: S.row }, h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, '保存条目'),
-                h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, '删除条目'))))
-        }), note ? h('div', { role: 'status', style: STRUCTURE_MUTED }, note) : null)
+              h('details', null, h('summary', { className: 'dti-worldbook-disclosure' }, '适用渠道', settingChevron()),
+                h('div', { className: 'dti-worldbook-entry-options' }, [{ id: 'comfyui', label: 'ComfyUI' }, ...providers.filter(item => item.id !== 'comfyui')].map(provider =>
+                  h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? 'Atlas兼容（自定义）' : provider.label || provider.id)))),
+              h('div', { className: 'dti-worldbook-actions' }, h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, '保存条目'),
+                h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, '删除条目')))))
+        } }) : !loading && current ? h('p', { className: 'dti-worldbook-status' }, '该规则组还没有条目。') : null))
     }

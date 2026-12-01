@@ -85,7 +85,7 @@ function tavernHelperRole(source) {
 }
 
 /** Project one Chat floor into the synchronous Tavern Helper message shape. */
-export function projectTavernHelperMessage(source, messageId) {
+export function projectTavernHelperMessage(source, messageId, options = {}) {
   const swipeId = selectedSwipe(source)
   const swipes = Array.isArray(source.swipes) && source.swipes.length > 0
     ? source.swipes.map(str)
@@ -99,7 +99,7 @@ export function projectTavernHelperMessage(source, messageId) {
     swipe_id: swipeId,
     swipes,
     swipes_data: variables,
-    variables: clone(variables[swipeId] || {})
+    variables: options.omitActiveVariables === true ? {} : clone(variables[swipeId] || {})
   }
   if (source.role === 'tavern-helper') {
     projected.is_hidden = source.tavernHidden === true
@@ -155,11 +155,12 @@ export function projectTavernHelperContext(chat, options = {}) {
     && helperIndex.info(previousMessages)?.complete && (previousMessages.length === sources.length || tailAppend)
     && options.previousContext.chatId === str(chat.id)
     && options.previousContext.lifecycleRevision === Math.max(0,Number(chat.tavernHelperLifecycleRevision)||0)
+  const omitActiveVariables = options.omitActiveVariables === true
   if (indexedReuse) {
     const turns = []
     messages = helperIndex.update(previousMessages,[...dirty].sort((a,b)=>a-b).map(id => {
       const source = sources[id]
-      const projected = freezeJson(projectTavernHelperMessage(source,id))
+      const projected = freezeJson(projectTavernHelperMessage(source,id,{omitActiveVariables}))
       if (id >= previousMessages.length) {
         const mapping = {}
         rememberAssistantTurn(mapping, source, id, projected.role)
@@ -176,7 +177,7 @@ export function projectTavernHelperContext(chat, options = {}) {
     const messageId = messages.length
     if (messageId !== index) {
       // Sparse/invalid floors break dirty reuse; finish with a full project.
-      return projectTavernHelperContext(chat, { skeletonUntil })
+      return projectTavernHelperContext(chat, { skeletonUntil, omitActiveVariables })
     }
     let projected
     if (dirty && previousMessages && !dirty.has(index) && previousMessages[index] && previousMessages[index].message_id === index && previousMessages[index].stub !== true) {
@@ -184,7 +185,7 @@ export function projectTavernHelperContext(chat, options = {}) {
     } else if (index < skeletonUntil) {
       projected = projectTavernHelperMessageSkeleton(source, messageId)
     } else {
-      projected = projectTavernHelperMessage(source, messageId)
+      projected = projectTavernHelperMessage(source, messageId, { omitActiveVariables })
     }
     messages.push(projected)
     rememberAssistantTurn(turnMessageIds, source, messageId, projected.role)

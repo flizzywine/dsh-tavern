@@ -47,7 +47,6 @@
       const [openBlock, setOpenBlock] = React.useState(null)
       const [resourceOpen, setResourceOpen] = React.useState(null)
       const [moduleNote, setModuleNote] = React.useState('')
-      const drag = React.useRef(null)
       const blocks = structure.blocks
       const writeBlocks = next => {
         const output = next.find(block => block.kind === 'output')
@@ -56,9 +55,7 @@
       const patchBlock = (index, patch) => writeBlocks(blocks.map((block, at) => at === index ? { ...block, ...patch } : block))
       const move = (index, destination) => {
         if (index === null || index === destination) return
-        const next = [...blocks]
-        const [block] = next.splice(index, 1)
-        next.splice(destination, 0, block)
+        const next = moveListItem(blocks, index, destination)
         writeBlocks(next)
         setOpenBlock(current => current === null ? null : next.indexOf(blocks[current]))
         setResourceOpen(null)
@@ -94,25 +91,21 @@
         setOpenBlock(blocks.length)
       }
       return h('div', { className: 'dti-inline-structure' },
-        h(PromptScenarioEditor, { structure, editable, onChange }),
-        h('div', { className: 'dti-structure-heading' }, h('strong', null, '模块清单'),
-          h('span', { style: STRUCTURE_MUTED }, blocks.length + ' 个模块')),
-        h('ol', { className: 'dti-inline-blocks', 'aria-label': '提示词分节顺序' },
-          blocks.map((block, index) => {
+        h('div', { className: 'dti-module-heading' }, h('h2', null, '提示词模块'),
+          h('span', { className: 'dti-pill', 'data-muted': true }, blocks.length + ' 个')),
+        h(SortableRows, { className: 'dti-inline-blocks', ordered: true, label: '提示词分节顺序', dragOnTitle: true,
+          items: blocks, itemKey: (block, i) => block.kind + ':' + i, itemLabel: block => block.title,
+          disabled: !editable, onMove: move, renderRow(block, index, titleDragProps) {
             const textLabel = block.kind === 'section' ? '给模型的填写要求' : ['rule', 'output'].includes(block.kind) ? '生成规则' : '固定内容'
-            return h('li', { key: index, 'data-prompt-block': block.title, className: 'dti-inline-block',
-            draggable: editable, onDragStart: event => {
-              if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) { event.preventDefault(); return }
-              drag.current = index
-              event.dataTransfer.setData('text/plain', block.title)
-            }, onDragEnd: () => { drag.current = null },
-            onDragOver: event => { if (drag.current !== null) event.preventDefault() },
-            onDrop: event => { if (drag.current !== null) { event.preventDefault(); move(drag.current, index); drag.current = null } } },
+            const title = block.title || '未命名模块'
+            const kindLabel = promptBlockLabel(block.kind)
+            const summary = [title !== kindLabel ? kindLabel : '', block.enabled === false ? '已停用' : ''].filter(Boolean).join(' · ')
+            return h('div', { 'data-prompt-block': block.title, className: 'dti-inline-block' },
             h('details', { className: 'dti-module-disclosure', open: openBlock === index },
-            h('summary', { className: 'dti-module-summary', onClick: event => { event.preventDefault(); setOpenBlock(current => current === index ? null : index); setResourceOpen(null) } },
-              h('span', { className: 'dti-structure-number' }, String(index + 1).padStart(2, '0')),
-              h('strong', null, block.title || '未命名模块'),
-              h('span', { style: STRUCTURE_MUTED }, promptBlockLabel(block.kind) + (block.enabled === false ? ' · 已停用' : ''))),
+            h('summary', { ...titleDragProps, className: 'dti-module-summary', onClick: event => { event.preventDefault(); setOpenBlock(current => current === index ? null : index); setResourceOpen(null) } },
+              h('strong', { title }, title),
+              summary ? h('span', { className: 'dti-pill', 'data-muted': block.enabled === false || undefined }, summary) : null,
+              settingChevron()),
             h('div', { className: 'dti-module-body' },
             renderResource && ['style', 'entries', 'library', 'lora', 'mechanism'].includes(block.kind)
               ? h('div', null,
@@ -175,9 +168,7 @@
               h('label', { style: S.row }, h('input', { type: 'checkbox', checked: block.enabled !== false, disabled: !editable,
                 onChange: event => patchBlock(index, { enabled: event.target.checked }) }), '启用'),
               block.kind !== 'output' ? h(PromptUsageField, { key: block.title, label: '限定用途', value: block.usage, editable, onChange: usage => patchBlock(index, { usage }) }) : null),
-            editable ? h('div', { style: S.row },
-              h('button', { type: 'button', style: buttonStyle, disabled: index === 0, onClick: () => move(index, index - 1) }, '上移分节'),
-              h('button', { type: 'button', style: buttonStyle, disabled: index === blocks.length - 1, onClick: () => move(index, index + 1) }, '下移分节'),
+            editable ? h('div', { className: 'dti-module-actions', style: S.row },
               h('button', { type: 'button', style: buttonStyle, onClick: () => { writeBlocks(blocks.filter((_, at) => at !== index)); setOpenBlock(null) } }, '删除分节'),
               h('button', { type: 'button', style: buttonStyle, disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ['scene', 'output'].includes(block.kind), onClick: () => {
                 const copy = JSON.parse(JSON.stringify(block)); copy.title = block.title.slice(0, 45) + ' 副本'; let count = 2
@@ -185,12 +176,12 @@
                 const next = [...blocks]; next.splice(index + 1, 0, copy); writeBlocks(next); setOpenBlock(index + 1)
               } }, '复制模块'),
               h('button', { type: 'button', style: buttonStyle, onClick: () => exportBlock(block) }, '导出模块')) : null)))
-          })),
-        editable ? h('div', { style: S.row },
+          } }),
+        editable ? h('footer', { className: 'dti-workbench-add' },
           h('select', { 'aria-label': '新增分节类型', style: S.input, value: kind, onChange: event => setKind(event.target.value) },
             PROMPT_BLOCK_KINDS.map(([value, label]) => h('option', { key: value, value, disabled: (value === 'scene' && hasScene) || (value === 'output' && hasOutput) }, label))),
-          h('button', { type: 'button', style: buttonStyle, disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ((kind === 'scene' && hasScene) || (kind === 'output' && hasOutput)), onClick: () => add(kind) }, '添加分节'),
-          h('label', { style: buttonStyle }, '导入模块', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模块文件', style: { maxWidth: 160 }, onChange: importBlock })),
+          h('button', { type: 'button', className: 'dti-secondary', disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ((kind === 'scene' && hasScene) || (kind === 'output' && hasOutput)), onClick: () => add(kind) }, '添加分节'),
+          h('label', { className: 'dti-workbench-file dti-secondary' }, '导入模块', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模块文件', onChange: importBlock })),
           moduleNote ? h('span', { role: 'status', style: STRUCTURE_MUTED }, moduleNote) : null) : null)
     }
 
@@ -263,7 +254,6 @@
       const option = options.find(item => keyOf(item) === choice)
       const available = option && !current.has(choice) && !claimed.has(choice) && targets.length < 60
       return h('div', { className: 'dti-structure-targets' },
-        h('strong', null, '绑定渠道或工作流'),
         targets.length ? h('ul', { className: 'dti-structure-target-list' }, targets.map(target => {
           const key = keyOf(target)
           const item = options.find(value => keyOf(value) === key)
@@ -315,8 +305,9 @@
       const settings = structure.scenarios
       const update = patch => onChange({ scenarios: { ...settings, ...patch } })
       const setMode = (id, patch) => update({ modes: settings.modes.map(mode => mode.id === id ? { ...mode, ...patch } : mode) })
-      return h('details', { style: S.card, 'aria-label': '场景模式设置' },
-        h('summary', { style: PROMPT_DISCLOSURE }, '场景模式', settings ? ' · ' + ({ model: '模型判断', keywords: '关键词判断', fixed: '固定模式' }[settings.policy]) : ' · 未启用'),
+      return h('details', { className: 'dti-setting-section', 'aria-label': '场景模式设置' },
+        settingSummary('场景模式', settings ? { model: '模型判断', keywords: '关键词判断', fixed: '固定模式' }[settings.policy] : '未启用'),
+        h('div', { className: 'dti-setting-body' },
         h('p', { style: STRUCTURE_MUTED }, '先判断本次场景，再启用对应模块。画风、词条、角色引用、排除词与插件模块均可限定模式。'),
         h('label', { style: S.row }, h('input', { type: 'checkbox', 'aria-label': '启用场景模式', disabled: !editable, checked: !!settings,
           onChange: event => onChange({ scenarios: event.target.checked ? { policy: 'keywords', fallback: 'normal', fixed: 'normal', modes: [
@@ -338,5 +329,5 @@
               onChange({ scenarios: { ...settings, modes, fallback: settings.fallback === mode.id ? modes[0].id : settings.fallback, fixed: settings.fixed === mode.id ? modes[0].id : settings.fixed },
                 blocks: structure.blocks.map(block => ({ ...block, modes: block.modes?.filter(id => id !== mode.id) })) })
             } }, '删除模式'))),
-          h('button', { type: 'button', style: buttonStyle, disabled: !editable || settings.modes.length >= 20, onClick: () => update({ modes: [...settings.modes, { id: 'mode-' + crypto.randomUUID().slice(0, 8), name: '自定义模式', description: '', keywords: [] }] }) }, '添加场景模式')) : null)
+          h('button', { type: 'button', style: buttonStyle, disabled: !editable || settings.modes.length >= 20, onClick: () => update({ modes: [...settings.modes, { id: 'mode-' + crypto.randomUUID().slice(0, 8), name: '自定义模式', description: '', keywords: [] }] }) }, '添加场景模式')) : null))
     }

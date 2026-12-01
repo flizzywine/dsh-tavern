@@ -8,6 +8,45 @@ async function toolMenu(page, item) { await page.getByRole('button', { name: '�
 const openTools = page => page.locator('.ap-section-toggle', { hasText: '前台工具' }).click()
 async function templateMenu(page, item) { await page.getByRole('button', { name: '模板', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click() }
 
+test('绑定人设后直接更新本局的玩家称呼', async t => {
+  const cardPath = 'cards/player-persona.json'
+  const poet = { id: 'poet', name: '诗人', description: '熟悉本地传说。' }
+  const library = { items: [poet], defaultId: '', cardDefaults: {} }
+  let playerName = '你'
+  const { page, calls } = await openTavernSettings(t, { sessionId: 'game', respond(method, args) {
+    if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
+    if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName, card: { path: cardPath } } }
+    if (method === 'getPlayerPersonas') return { playerPersonas: library }
+    if (method === 'getConversationBackgroundConfig') return { backgroundTasks: {}, modelCatalog: [] }
+    if (method === 'listGamePlugins') return { plugins: { settings: [] } }
+    if (method === 'getConversationWritingSkills') return { skills: [] }
+    if (method === 'listCards') return { cards: [{ path: cardPath, name: '测试人物卡' }] }
+    if (method === 'setPlayerName') return { playerName: playerName = args.userName }
+    if (method === 'managePlayerPersona') {
+      assert.deepEqual([args.action, args.cardPath, args.id, args.sessionId], ['bind', cardPath, poet.id, 'game'])
+      library.cardDefaults[cardPath] = poet.id
+      playerName = poet.name
+      return { playerPersonas: library }
+    }
+  } })
+  const name = page.getByRole('textbox', { name: '玩家称呼' })
+  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '你')
+  await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:player-personas'))
+  await page.getByRole('button', { name: '打开 诗人' }).click()
+  const bind = page.getByRole('button', { name: '绑定人物卡', exact: true })
+  if (!await bind.isVisible()) await page.locator('.ap-section-toggle', { hasText: '人物卡' }).click()
+  await bind.click()
+  await page.getByRole('menuitem', { name: '测试人物卡' }).click()
+  await page.getByRole('status').filter({ hasText: '已保存' }).waitFor()
+  await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:conversation-settings'))
+  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '诗人')
+  assert.equal(await page.getByText('本局人设', { exact: true }).count(), 0)
+  await name.fill('旅人')
+  await name.press('Enter')
+  await until(() => playerName === '旅人')
+  assert.ok(!calls.some(call => call.method === 'setPlayerPersona'))
+})
+
 test('普通卡和舞台卡都能从本局设置进入舞台设置', async t => {
   for (const [name, stage, status] of [
     ['普通卡默认关', { isStageCard: false, dialogue: false, stage: false }, '未开启'],
@@ -30,8 +69,80 @@ test('普通卡和舞台卡都能从本局设置进入舞台设置', async t => 
   }
 })
 
+test('会话没有舞台状态时，可以从本局设置按需打开舞台设置', async t => {
+  const path = 'cards/ordinary.json'
+  const { page, calls } = await openTavernSettings(t, { sessionId: 'game', stageClient: true, respond(method) {
+    if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
+    if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', card: { path } } }
+    if (method === 'getConversationBackgroundConfig') return { backgroundTasks: {}, modelCatalog: [] }
+    if (method === 'listGamePlugins') return { plugins: { settings: [] } }
+    if (method === 'getConversationWritingSkills') return { skills: [] }
+    if (method === 'prepareStageWorkbench') return { installed: true, status: 'ready' }
+    if (method === 'getCardAssetBindings') return { path, revision: 'card-1', extension: {} }
+  } })
+  const open = page.getByRole('button', { name: '打开舞台设置', exact: true })
+  await open.waitFor()
+  await page.getByText('未开启', { exact: true }).waitFor()
+  assert.equal(calls.some(call => call.method === 'prepareStageWorkbench'), false)
+  await open.click()
+  await page.getByRole('button', { name: '启用舞台（对话气泡）', exact: true }).waitFor()
+  assert.ok(calls.some(call => call.method === 'prepareStageWorkbench'))
+  assert.ok(calls.some(call => call.method === 'getCardAssetBindings' && call.args.path === path))
+})
+
+// A user report: 本局设置 › 舞台设置 on a card without the stage showed only the sidebar's 「这类内容还没有可用的查看方式。」 —
+// leaving 本局设置 let the stage client unload, and its tab registration went with it.
+function ordinaryCard(stageStatus) {
+  const path = 'cards/ordinary.json'
+  return method => {
+    if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
+    if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', card: { path } } }
+    if (method === 'getConversationBackgroundConfig') return { backgroundTasks: {}, modelCatalog: [] }
+    if (method === 'listGamePlugins') return { plugins: { settings: [] } }
+    if (method === 'getConversationWritingSkills') return { skills: [] }
+    if (method === 'prepareStageWorkbench' || method === 'getStageRuntimeStatus') return stageStatus()
+    if (method === 'getCardAssetBindings') return { path, revision: 'card-1', extension: {} }
+  }
+}
+const unavailable = page => page.locator('[data-sidebar-right-unavailable]')
+
+test('普通卡的舞台设置在切走再切回、重新打开后仍然可用', async t => {
+  const { page } = await openTavernSettings(t, { sessionId: 'game', stageClient: true, respond: ordinaryCard(() => ({ installed: true, status: 'ready' })) })
+  await page.getByRole('button', { name: '打开舞台设置', exact: true }).click()
+  const enable = page.getByRole('button', { name: '启用舞台（对话气泡）', exact: true })
+  await enable.waitFor()
+  for (let round = 0; round < 2; round++) {
+    await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:conversation-settings'))
+    await page.getByRole('button', { name: '打开舞台设置', exact: true }).waitFor()
+    await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:bubbles'))
+    await enable.waitFor()
+    assert.equal(await unavailable(page).count(), 0)
+  }
+})
+
+test('舞台插件没启用时，舞台设置说明原因', async t => {
+  const { page } = await openTavernSettings(t, { sessionId: 'game', stageClient: true, respond: ordinaryCard(() => ({ installed: false, status: 'disabled' })) })
+  await page.getByRole('button', { name: '打开舞台设置', exact: true }).click()
+  await page.getByRole('alert').filter({ hasText: '舞台插件没有启用' }).waitFor()
+  assert.equal(await unavailable(page).count(), 0)
+})
+
+test('舞台读不到状态时，舞台设置给出原因和重试', async t => {
+  let fail = true
+  const { page } = await openTavernSettings(t, { sessionId: 'game', stageClient: true, respond: ordinaryCard(() => {
+    if (fail) throw new Error('连接中断')
+    return { installed: true, status: 'ready' }
+  }) })
+  await page.getByRole('button', { name: '打开舞台设置', exact: true }).click()
+  await page.getByRole('alert').filter({ hasText: '舞台没能加载：' }).waitFor()
+  fail = false
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await page.getByRole('button', { name: '启用舞台（对话气泡）', exact: true }).waitFor()
+})
+
 test('注册的本局设置保存玩家称呼、预设、后台模型与前台工具，失败时保留已保存模型', async t => {
-  let playerName = '你', preset = null, model = null, disabledTools = [], strategy = 'legacy', screening = true, fail = false, candidateTabs = true
+  let playerName = '你', preset = null, model = null, disabledTools = [], fail = false, candidateTabs = true
+  let candidateTools = ['candidate_submit_choices', 'plugin_extra_lookup']
   const { page, calls } = await openTavernSettings(t, { sessionId: 'game', respond(method, args) {
     if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
     if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName, runtimePreset: preset, statusBarPlacement: 'sidebar' } }
@@ -39,44 +150,53 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
     if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
     if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
     if (method === 'getConversationWritingSkills') return { skills: [] }
-    if (method === 'setPlayerName') { playerName = args.userName; return { playerName } }
+    if (method === 'getPlayerPersonas') throw new Error('读取人设失败测试')
+    if (method === 'setPlayerName') return { playerName: playerName = args.userName }
     if (method === 'applyConversationPreset') { preset = { id: args.path, name: '测试预设' }; return {} }
     if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [{ id: 'high', name: 'High' }] } }
     if (method === 'setConversationBackgroundConfig' && fail) throw Error('保存失败测试')
     if (method === 'getConversationBackgroundConfig' || method === 'setConversationBackgroundConfig') {
       if (method === 'setConversationBackgroundConfig') {
         if (Object.hasOwn(args, 'backgroundModel')) model = args.backgroundModel
-        if (Object.hasOwn(args, 'worldbookStrategy')) strategy = args.worldbookStrategy
         if (Object.hasOwn(args, 'candidateTabs')) candidateTabs = args.candidateTabs
         if (Array.isArray(args.disabledForegroundTools)) disabledTools = args.disabledForegroundTools
       }
       return {
-        backgroundModel: model, worldbookStrategy: strategy, worldbookStrategies: [{ id: 'legacy', label: '外部注入（旧机制）' }, { id: 'native-skills', label: '主动检索（推荐）' }], backgroundTasks: { variables: true, posture: true },
+        backgroundModel: model, worldbookStrategy: 'plugin-demo', worldbookStrategies: [{ id: 'plugin-demo', label: '旧版策略' }],
+        backgroundTasks: { variables: true, posture: true },
         disabledForegroundTools: disabledTools, candidateTabs,
         foregroundTools: [
           { name: 'tavern_recall_history', label: '召回历史', description: '查阅历史正文。' },
           { name: 'tavern_read_variables', label: '读取变量', description: '只读查询当前变量。' },
           { name: 'plugin_lookup', label: '插件查询', description: '插件注册的工具。', source: 'plugin' }
         ],
+        requestTools: [
+          { scope: 'foreground', task: 'reply', names: ['submit_story'], createdAt: 1795935177283, turn: 2 },
+          { scope: 'background', task: 'candidate', names: candidateTools, createdAt: 1795935177283, turn: 2 },
+          { scope: 'background', task: 'settlement', names: [], createdAt: 1795935187283, turn: 2 }
+        ],
         modelCatalog: [{ provider: 'p', models: [{ id: 'm', name: '测试模型' }] }]
       }
     }
   } })
-  const name = page.getByLabel('玩家称呼', { exact: true })
+  const name = page.getByRole('textbox', { name: '玩家称呼', exact: true })
   await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '你')
+  assert.equal(await page.getByText('长期偏好', { exact: true }).count(), 0)
+  assert.ok(!calls.some(({ method }) => method === 'getUserPreferenceProfile'))
   for (const [label, text] of [
     ['玩家称呼', '留空时使用「你」'],
     ['预设', '提示词和正则'],
-    ['长期偏好', '游玩和写作偏好'],
     ['候选项数量', '4 条行动和 1 条场景切换'],
   ]) {
     await page.getByRole('button', { name: label + '说明', exact: true }).hover()
     await page.locator('.fork-help-tip-body').filter({ hasText: text }).waitFor({ state: 'visible' })
   }
   await name.fill('旅人')
-  await name.press('Tab')
+  await name.press('Enter')
   await until(() => playerName === '旅人')
   await page.getByRole('status').filter({ hasText: '已保存' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: /^本局人设：/ }).count(), 0)
+  assert.ok(!calls.some(call => call.method === 'setPlayerPersona'))
   const presetField = page.getByRole('button', { name: /^本局预设：/ })
   await presetField.click()
   await page.getByRole('menuitemradio', { name: '测试预设', exact: true }).click()
@@ -99,6 +219,14 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
   assert.equal(candidateTabs, false)
 
   await openTools(page)
+  await page.getByText('submit_story', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByRole('button', { name: '后台工具', exact: true }).click()
+  await page.getByText('candidate_submit_choices', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByText('plugin_extra_lookup', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByText('这次请求没有工具。', { exact: true }).waitFor({ state: 'visible' })
+  candidateTools = ['candidate_submit_choices', 'plugin_new_lookup']
+  await page.evaluate(() => window.__tavernTestSignal('game', 'request-tools'))
+  await page.getByText('plugin_new_lookup', { exact: true }).waitFor({ state: 'visible' })
   const worldbook = page.getByLabel('召回历史', { exact: true })
   await worldbook.waitFor()
   assert.equal(await worldbook.isChecked(), true)
@@ -120,6 +248,7 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
   assert.equal(await page.getByLabel('状态栏位置', { exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: /^读取方式：/ }).count(), 0)
   assert.equal(await page.getByLabel('世界书模型筛选', { exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: /^世界书策略(?:：|说明)/ }).count(), 0)
   assert.equal(calls.some(call => Object.hasOwn(call.args || {}, 'worldbookStrategy')), false)
   fail = true
   await modelField.click()
@@ -137,7 +266,7 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
     playerName: '阿良',
     preset: { id: 'presets/reborn.json', name: 'Reborn2.4.2' },
     model: { provider: 'reapi', model: 'deepseek/deepseek-v4.1-flash-thinking-max' },
-    backgroundTasks: { variables: true, posture: false, styleReference: false },
+    backgroundTasks: { variables: true, posture: false },
     webSearchEnabled: false,
     disabledTools: ['web_fetch']
   }
@@ -153,9 +282,12 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
       if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
       if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
       if (method === 'getConversationWritingSkills') return { skills: [] }
-      if (method === 'setPlayerName') { state = { ...state, playerName: args.userName }; return { playerName: state.playerName } }
       if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [{ id: 'high', name: 'High' }] } }
-      if (method === 'getConversationBackgroundConfig') {
+      if (method === 'getConversationBackgroundConfig' || method === 'setConversationBackgroundConfig') {
+        if (method === 'setConversationBackgroundConfig') {
+          if (Object.hasOwn(args, 'webSearchEnabled')) state.webSearchEnabled = args.webSearchEnabled
+          if (Array.isArray(args.disabledForegroundTools)) state.disabledTools = args.disabledForegroundTools
+        }
         return {
           backgroundModel: state.model,
           worldbookStrategy: 'native-skills',
@@ -165,7 +297,7 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
           disabledForegroundTools: state.disabledTools,
           foregroundTools: [
             { name: 'tavern_recall_history', label: '召回历史', description: '查阅历史正文。' },
-            { name: 'web_fetch', label: '读取网页', description: '读取网页正文。' }
+            ...(state.webSearchEnabled ? [{ name: 'web_fetch', label: '读取网页', description: '读取网页正文。' }] : [])
           ],
           modelCatalog: [{ provider: 'reapi', models: [{ id: 'deepseek/deepseek-v4.1-flash-thinking-max', name: 'deepseek/deepseek-v4.1-flash-thinking-max' }] }]
         }
@@ -177,10 +309,10 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
       if (method === 'restoreConversationSettingsFromDefaultTemplate') {
         if (failRestore) throw new Error('正在生成中，无法恢复')
         state = {
-          playerName: '默认旅人',
+          playerName: state.playerName,
           preset: null,
           model: null,
-          backgroundTasks: { variables: true, posture: true, styleReference: true },
+          backgroundTasks: { variables: true, posture: true },
           webSearchEnabled: true,
           disabledTools: []
         }
@@ -191,31 +323,43 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
 
   await page.getByRole('button', { name: '模板', exact: true }).waitFor()
 
-  // Type a new player name without pressing Tab first, then click Save Default Template directly
-  const nameInput = page.getByLabel('玩家称呼', { exact: true })
+  const player = page.getByRole('textbox', { name: '玩家称呼', exact: true })
   await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '阿良')
-  await nameInput.fill('云游者')
   await templateMenu(page, '保存目前设置为默认模板')
   await page.getByRole('status').filter({ hasText: '已保存目前设置为默认模板' }).waitFor()
-  assert.equal(savedTemplate.playerName, '云游者')
+  assert.equal(savedTemplate.playerName, '阿良')
   assert.equal(calls.find(c => c.method === 'saveConversationSettingsAsDefaultTemplate').args.sessionId, 'game')
 
   // Failure path shows alert without wiping current controls
   failRestore = true
   await templateMenu(page, '恢复默认模板')
   await page.getByRole('alert').filter({ hasText: '正在生成中，无法恢复' }).waitFor()
-  assert.equal(await nameInput.inputValue(), '云游者')
+  assert.equal(await player.inputValue(), '阿良')
 
   // Success path restores default template and refreshes all child panels
   failRestore = false
   await openTools(page)
-  await page.waitForFunction(() => document.querySelector('input[aria-label="读取网页"]')?.checked === false)
+  const webTool = page.getByLabel('读取网页', { exact: true })
+  const history = page.getByLabel('召回历史', { exact: true })
+  await history.waitFor()
+  assert.equal(await webTool.count(), 0)
+  await toolMenu(page, '全部关闭')
+  await until(() => state.disabledTools.includes('tavern_recall_history'))
+  await toolMenu(page, '全部开启')
+  await until(() => !state.disabledTools.includes('tavern_recall_history'))
+  const online = page.getByLabel('联网搜索', { exact: true })
+  await online.click()
+  await webTool.waitFor()
+  assert.equal(await webTool.isChecked(), false)
+  await online.click()
+  await webTool.waitFor({ state: 'detached' })
   await templateMenu(page, '恢复默认模板')
   await page.getByRole('status').filter({ hasText: '已恢复默认模板' }).waitFor()
-  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '默认旅人')
+  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '阿良')
   await page.getByRole('button', { name: /^本局预设：.*不使用酒馆预设/ }).waitFor()
   await page.getByRole('button', { name: /^本局后台模型：.*跟随前台/ }).waitFor()
-  await page.waitForFunction(() => document.querySelector('input[aria-label="读取网页"]')?.checked === true)
+  await webTool.waitFor()
+  assert.equal(await webTool.isChecked(), true)
 })
 
 test('本局设置功能区包含“后台任务附加预设”开关，默认关闭且可保存并从默认模板恢复', async t => {

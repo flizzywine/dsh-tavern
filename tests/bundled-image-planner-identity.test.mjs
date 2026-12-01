@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { selectPlannerContext } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/planner-context.js'
 import { buildPlannerSystem, characterRoster } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/planner.js'
 import { structuredWorldbookDefaults } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/format-worldbooks.js'
@@ -133,4 +135,71 @@ test('draw-turn hands the planner the end of the previous reply', async t => {
   assert.match(calls[0].messages[0].content[0].text, /上一轮正文摘录.*裴婉宁在水池前挽起袖子/)
   assert.doesNotMatch(calls[0].system, /裴婉宁在水池前挽起袖子/)
   assert.match(calls[0].system, /认人按这个顺序/)
+})
+
+test('automatic planning reuses the previous reply read during writing and drops it on a timeline change', { timeout: 30000 }, async t => {
+  const events = new Map(), reads = [], calls = []
+  let oldText = '裴婉宁在水池前挽起袖子。'
+  const current = { gameId: 'g', turn: 5, textVersion: 'v5', text: reply, card: { id: 'card-1' } }
+  const tavern = {
+    apiVersion: 5, attach: async () => ({}), list: async () => [], promptSection: () => () => {},
+    on(name, handler) { events.set(name, handler); return () => events.delete(name) },
+    onTurnSettled(handler) { return this.on('settled', handler) },
+    onTimelineChanged(handler) { return this.on('timeline', handler) },
+    async getTurn({ turn }) { reads.push(turn); return turn === 4 ? { text: oldText } : current },
+  }
+  let signalPlan
+  const fixture = await imagePluginFixture(t, { tavern, definitions: { characters: people() },
+    llm: { stream(args) {
+      calls.push(args); signalPlan()
+      return (async function* () { yield { type: 'text-delta', text: '<reason>x</reason>\n<images></images>' } })()
+    } },
+  })
+  const runtime = await fixture.start()
+  await runtime.request('state')
+
+  for (const rewind of [false, true]) {
+    const planned = new Promise(resolve => { signalPlan = resolve })
+    reads.length = 0
+    events.get('reply-started')({ gameId: 'g', turn: 5 })
+    events.get('reply-started')({ gameId: 'g', turn: 5 })
+    await new Promise(setImmediate)
+    assert.equal(reads.filter(turn => turn === 4).length, 1)
+    assert.equal(calls.length, rewind ? 1 : 0)
+    if (rewind) {
+      oldText = '回退后的苏小雨正在书房。'
+      current.textVersion = 'v5-edited'
+      events.get('timeline')({ gameId: 'g', kind: 'edit', turn: 4 })
+    }
+    events.get('settled')(current)
+    events.get('settled')(current)
+    await planned
+    assert.equal(calls.length, rewind ? 2 : 1)
+    assert.ok(calls.at(-1).messages[0].content[0].text.includes(oldText))
+    assert.equal(reads.filter(turn => turn === 4).length, rewind ? 2 : 1)
+  }
+})
+
+test('the first settings visit can discover the background model and its supported efforts', async t => {
+  const fixture = await imagePluginFixture(t, {
+    config: { plannerProvider: '', plannerModel: '' },
+    tavern: { async backgroundModel({ gameId }) {
+      return gameId === 'latest-game' ? { provider: 'mock', model: 'background', reasoningEffort: 'low' } : null
+    } },
+    llm: {
+      listProviders: () => [{ id: 'mock' }],
+      listModels: async () => [{ id: 'background' }],
+      resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low' }, { id: 'high' }], defaultEffort: 'low' } }),
+    },
+  })
+  await writeFile(join(fixture.root, 'data', 'index.json'), JSON.stringify({ chats: [
+    { id: 'story-a', sessionId: 'older-game', updatedAt: 1 },
+    { id: 'story-b', sessionId: 'latest-game', updatedAt: 2 },
+  ] }))
+  const runtime = await fixture.start()
+  const catalog = await runtime.request('llm-models', { followBackground: true })
+  assert.deepEqual(catalog.body.background, { provider: 'mock', model: 'background', reasoningEffort: 'low', source: 'tavern' })
+  const { provider, model } = catalog.body.background
+  const details = await runtime.request('llm-models', { provider, model })
+  assert.deepEqual(details.body.reasoning.efforts.map(effort => effort.id), ['low', 'high'])
 })

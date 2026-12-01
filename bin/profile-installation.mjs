@@ -14,12 +14,13 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { stopService } from './service-lifecycle.mjs'
 import { installCliRuntime, migrateCliHome } from './cli-runtime.mjs'
-import { extractDshVersion, assertCompatibleDshVersion, dshCompatibilityNotice } from './dsh-compatibility.mjs'
+import { adaptedDshVersion, minNodeVersion, extractDshVersion, assertCompatibleDshVersion, dshCompatibilityNotice } from './dsh-compatibility.mjs'
 import { patchThemeFontLimit } from './theme-font-limit.mjs'
 import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
 import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from './settings-models-endpoints-patch.mjs'
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
+import { patchHideContinue } from './hide-continue-patch.mjs'
 import { patchDeepSeekStreamOption } from './deepseek-stream-option-patch.mjs'
 import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore } from './pi-ai-nonstream-patch.mjs'
 import { patchPiAiVertexStream, resolveVertexProject } from './pi-ai-vertex-stream-patch.mjs'
@@ -320,7 +321,8 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
   const installInactive = Boolean(publishGate && process.env.DSH_TAVERN_INSTALL_INACTIVE === '1')
   const preparingForPid = publishGate ? Number(process.env.DSH_TAVERN_PREPARING_DESKTOP_PID) : undefined
   if (publishGate && (!Number.isInteger(preparingForPid) || preparingForPid <= 1)) throw Error('缺少正在准备安装的桌面进程。')
-  requireCommand('node', '请安装 Node.js 22.19 或更高版本（DSH 0.2.2 起需要 24.9 或更高版本）')
+  requireCommand('node', `请安装 Node.js ${minNodeVersion} 或更高版本`)
+  if (host === 'cli') assertCompatibleDshVersion(adaptedDshVersion, host)
   requireCommand('pnpm', '请运行 npm install -g pnpm')
   verifySource()
   if (host === 'cli' && existsSync(path.join(LOG_DIR, 'tavern.pid.json'))) await stopService()
@@ -415,7 +417,7 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
       }
       // This generated profile changes dependencies and patch settings on upgrade.
       // Its previous lockfile is not the source repository's frozen lockfile.
-      await runInstall('pnpm', ['install', '--no-frozen-lockfile'], { cwd: profileDir })
+      await runInstall('pnpm', ['install', '--no-frozen-lockfile', '--prefer-offline'], { cwd: profileDir })
       if (host === 'desktop') await runInstall('node', [path.join(SOURCE_ROOT, 'bin', 'validate-desktop-profile.mjs')], { label: '验证桌面版配置', timeoutMs: 60_000 })
       else {
         await runDsh(dsh, ['--profile', PROFILE, '--dump-config'], { host, timeoutMs: 60_000,
@@ -425,6 +427,11 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
       }
       // --dump-config never imports the plugin; a partial node_modules would only fail after restart.
       assertRuntimeDependencies(SOURCE_ROOT)
+      if (host === 'desktop' || host === 'next') {
+        await runInstall('node', [path.join(SOURCE_ROOT, 'bin', 'validate-desktop-startup.mjs'), profileDir, host], {
+          label: '验证桌面酒馆启动', timeoutMs: 120_000,
+        })
+      }
       ensureSidebarDefaults()
       const [theme] = resolveHostDependencies({ dsh, host, requiredExports: { '@deepseek-ai/dsh-client-ui-theme': null } })
       // 0.2.0-rc.2 适配：桌面把 dsh-client-ui-theme 打进 app.asar（只读归档），纯 Node 既读不到
@@ -450,6 +457,16 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
         if (toolStreamed === null) console.log('当前 DSH 的对话界面与工具流式预览补丁不符，已跳过。')
         else if (toolStreamed) console.log('已启用 submit_story 工具调用期间的思维链与正文实时流式显示。')
       }
+      // 「继续生成」是 dsh 0.2.2-rc.5 起的主按钮：上一轮以 429/超时等可续错误收尾、输入框
+      // 又为空时它顶替发送键，点它会提交一条空的 retry 消息、重跑上一轮。酒馆不需要这个入口。
+      try {
+        const [conversation] = resolveHostDependencies({ dsh, host, requiredExports: { '@deepseek-ai/dsh-client-ui-conversation': null } })
+        if (conversation && !isAsarPath(conversation.directory)) {
+          const hidden = patchHideContinue(conversation.directory)
+          if (hidden === null) console.log('当前 DSH 的输入框与「继续生成」补丁不符，已跳过；报错后仍可能显示该按钮。')
+          else if (hidden) console.log('已隐藏 DSH 输入框报错后的「继续生成」按钮，发送键保持普通发送。')
+        }
+      } catch (error) { console.log(`「继续生成」补丁没有打上：${error?.message ?? error}`) }
       // An optional page addition: a host without this card (or with another shape) installs as before, and says so.
       try {
         const [models] = resolveHostDependencies({ dsh, host, requiredExports: { '@deepseek-ai/dsh-client-ui-settings-models': null } })

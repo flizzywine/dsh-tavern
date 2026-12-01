@@ -5,6 +5,20 @@ function tavernIsSkillReminder(source) {
         || producer === '@deepseek-ai/dsh-tool-skill' || producer === 'dsh-tool-skill'
 }
 
+const tavernSkillCatalogBlock = /<available_skills>\s*([\s\S]*?)\s*<\/available_skills>/i
+
+function tavernIsSkillCatalog({ source, content }) {
+    return source?.kind === 'skill-catalog' || (tavernIsSkillReminder(source)
+        && source?.kind !== 'skill-invocation'
+        && content?.some(block => block?.type === 'text' && tavernSkillCatalogBlock.test(block.text)) === true)
+}
+
+function tavernIsEmptySkillCatalog(message) {
+    if (!tavernIsSkillCatalog(message)) return false
+    if (Array.isArray(message.source.entries)) return message.source.entries.length === 0
+    return message.content?.some(block => block?.type === 'text' && tavernSkillCatalogBlock.exec(block.text)?.[1] === '') === true
+}
+
 function tavernIsRuntimeReminder(source) {
     return source?.kind === 'runtime-context' || source?.kind === 'agent-instructions'
         || source?.kind === 'plugin:@deepseek-ai/dsh-system-prompt'
@@ -21,5 +35,5 @@ function tavernIsHostSystemReminder({ source, content }) {
 }
 
 if (typeof window === 'undefined') {
-    module.exports = { tavernIsSkillReminder, tavernIsRuntimeReminder, tavernStripSystemReminders, tavernIsHostSystemReminder }
+    module.exports = { tavernIsSkillReminder, tavernIsSkillCatalog, tavernIsEmptySkillCatalog, tavernIsRuntimeReminder, tavernStripSystemReminders, tavernIsHostSystemReminder }
 }

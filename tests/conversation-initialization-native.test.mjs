@@ -10,10 +10,136 @@ import { registerRequestHooks } from '../tavern-plugin/lib/hooks/request.js'
 import { createForegroundFrameBuilder } from '../tavern-plugin/lib/domain/agent-input-frame.js'
 import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain/foreground-frame-session-adapter.js'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
+import { installPlayContextPolicy } from '../tavern-plugin/lib/domain/play-request-policy.js'
+import { sessionStablePrefixSections } from '../tavern-plugin/lib/domain/session-stable-prefix.js'
+import systemPromptSections from '../tavern-plugin/lib/domain/system-prompt-sections.cjs'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { projectVirtualWorldbookPrefix } from '../tavern-plugin/lib/domain/worldbook-virtual-state.js'
+import { createBoundScriptActivation } from '../tavern-plugin/lib/domain/bound-script-activation.js'
+import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
+import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
+
+for (const recover of [false, true]) test(recover ? 'an old empty save recovers its opening chooser before selecting a scene' : 'a display-only greeting starts with an opening chooser and can select a scene', native, async t => {
+  const marker = '<ScenePicker/>'
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
+    cardOverrides: { first_mes: marker, alternate_greetings: ['SCENE_SOURCE'] }
+  })
+  t.after(() => h.dispose())
+  const promptRule = { findRegex: marker, replaceString: '', placement: [2], promptOnly: true }
+  const globalRule = { findRegex: marker, replaceString: 'PICKER_SOURCE', placement: [2], markdownOnly: true }
+  h.state.openingPreset = { regexScripts: [
+    { regexKey: 'picker', findRegex: 'PICKER_SOURCE', replaceString: 'PICKER_PRESET', placement: [2], markdownOnly: true },
+    { findRegex: 'SCENE_SOURCE', replaceString: 'SCENE_PRESET', placement: [2] }
+  ] }
+  const displayRule = { findRegex: 'PICKER_PRESET', replaceString: '<button>Choose a scene</button>', placement: [2], markdownOnly: true }
+  const sceneRule = { findRegex: 'SCENE_PRESET', replaceString: 'The story begins.', placement: [2] }
+  const rules = [globalRule, promptRule, displayRule, sceneRule]
+  h.state.extensions = { globalRegexScripts: [globalRule], regexScripts: recover ? [globalRule, promptRule] : rules }
+  let initialization = h.open()
+  const before = await initialization.start(h.input)
+  if (recover) assert.equal(before.messages.length, 0)
+  else assert.match(before.messages[0].displayText, /Choose a scene/)
+  h.state.extensions.regexScripts = rules
+  await h.restoreDetached()
+  initialization = h.open()
+  if (recover) {
+    const togglePicker = enabled => h.persistence.update(before.id, chat => ({
+      ...chat, regexOverrides: { preset: { picker: enabled } }
+    }), { source: 'test.preset-override' })
+    await togglePicker(false)
+    assert.equal((await initialization.ensureOpening(before.sessionId)).messages.length, 0)
+    await togglePicker(true)
+  }
+  const restored = await initialization.ensureOpening(before.sessionId)
+  assert.equal(restored.id, before.id)
+  assert.equal(restored.messages.length, 1)
+  assert.equal(restored.messages[0].sourceText, marker)
+  assert.equal(restored.messages[0].text, '')
+  assert.match(restored.messages[0].displayText, /Choose a scene/)
+  await initialization.ensureOpening(before.sessionId)
+  const anchors = sessionEvents(h.target.session).filter(e => e.type === 'assistant/message' && e.data?.message?.source?.model === 'character-card')
+  assert.equal(anchors.length, 1)
+  assert.equal(anchors[0].data.message.content[0].text.trim(), '')
+  await h.persistence.update(before.id, chat => ({ ...chat, variables: { chosenMode: 'quiet' } }), { source: 'test.chooser-settings' })
+  await initialization.switchOpening(before.sessionId, { swipeId: 1, expectedLifecycleRevision: 0 })
+  await h.restoreDetached()
+  const selected = await h.open().ensureOpening(before.sessionId)
+  assert.equal(selected.messages[0].text, 'The story begins.')
+  assert.equal(selected.messages[0].openingChoiceId, 'alternate:0')
+  assert.equal(selected.messages[0].openingId, 'alternate:0')
+  assert.deepEqual(selected.variables, { chosenMode: 'quiet' })
+})
+
+test('the native clock cannot append a timestamp during play', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
+  const clock = await import(new URL('../../dsh-time-context/lib/index.js', bootUrl))
+  await h.ctx.plugin(clock, { refreshIntervalMs: 0 }).await()
+  const chat = await h.open().start(h.input)
+  let mode = chat.mode
+  registerRequestHooks({
+    ctx: h.ctx, chatForSession: async () => ({ ...chat, mode }),
+    foregroundStrategies: { prepareStep: ({ decision }) => decision },
+    backgroundAgentRunner: { owns: () => false }, sessionStore: h.ctx.sessions,
+    cardMemory: { appendRecall: ({ decision }) => decision }, requestCoordinates: new Map(),
+    requestIdForMessages: () => '', tavernRetryLimiter: { handle() {} }
+  })
+
+  const hasClockMessage = request => request.messages.some(message => message.source?.kind === 'time-context')
+  for (const playMode of ['story', 'script']) {
+    mode = playMode
+    const input = { id: `${mode}-clock-input`, role: 'user', source: { kind: 'user' },
+      content: [{ type: 'text', text: '<tp>5 月 3 日</tp>' }] }
+    h.target.agent.followup(input)
+    await h.target.agent.whenIdle()
+    const request = h.requests.at(-1)
+    assert.ok(request.messages.some(message => message.id === input.id && message.content[0].text === input.content[0].text))
+    assert.equal(hasClockMessage(request), false)
+  }
+  assert.equal(h.requests.length, 2)
+  assert.ok(!sessionEvents(h.target.session).some(event => event.type === 'user/message' && event.data.source?.kind === 'time-context'))
+
+  mode = 'card'
+  await h.continueInPlace()
+  assert.equal(h.requests.length, 3)
+  assert.equal(hasClockMessage(h.requests[2]), true)
+})
+
+test('a script bound after opening reaches the next native request and preserves earlier floors', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false })
+  t.after(() => h.dispose())
+  const original = await h.open().start(h.input)
+  const readChat = () => h.persistence.read(original.id)
+  const { updateHeader } = createChatWrites({ persistence: h.persistence, isDeleted: () => false,
+    candidatesChanged() {}, syncSummary() {}, publish() {}, syncTemplates() {}, queueCompaction() {} })
+  let script
+  const activation = createBoundScriptActivation({ readHeader: readChat, updateHeader,
+    readScript: async () => script, readCard: async () => ({ script_start: 1 }), readSettings: async () => ({ scriptChunkSize: 750 }),
+    scripts: createScriptContinuity(), isBusy: () => false })
+  const ctx = { on(name, listener, options) {
+    if (name === 'system-prompt/assemble') return h.ctx.on(name, listener, options)
+  } }
+  registerTurnLifecycleHooks({ ctx, backgroundAgentRunner: { owns: () => false }, hookChatForSession: readChat,
+    followScriptBinding: activation.follow, foregroundHandoff: { awaitOpening: async () => {} },
+    foregroundStrategies: { assembleSystemPrompt: async (assembly, { chat }) => ({ ...assembly,
+      sections: [...assembly.sections, { owner: 'dsh-tavern', name: 'tavern:test-mode', text: 'Mode: ' + chat.mode }] }) },
+    readChatCard: async () => ({}), turnOrchestrator: { modeFor: async () => (await readChat()).mode },
+    ensureNativeSystemPrefix: async () => {}, publishResourceWorkspace: async () => null, runtimePrompt: () => '', sessionStore: h.ctx.sessions,
+    nativeWorldBookTemplateContext: async () => null })
+
+  await h.continueInPlace()
+  assert.match(h.requests[0].system, /Mode: story/)
+  script = { title: '路线', chunks: [{ id: 'first', text: '第一幕', order: 0 }, { id: 'second', text: '第二幕', order: 1 }] }
+  await h.continueInPlace()
+  assert.match(h.requests[1].system, /Mode: script/)
+  const attached = await readChat()
+  assert.deepEqual(attached.messages, original.messages)
+  assert.equal(attached.scriptState.sourceOffset, script.chunks[0].text.length)
+  assert.equal(attached.scriptState.chunkSize, 750)
+})
 
 test('原地切换开场可从保存中恢复，第一条模型请求只看到最终选择', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
@@ -59,10 +185,10 @@ test('原地切换开场可从保存中恢复，第一条模型请求只看到�
   await assert.rejects(initialization.switchOpening(original.sessionId, { swipeId: 0, expectedLifecycleRevision: 2 }), /首轮已开始/)
 })
 
-test('修改玩家称呼更新已经生成的开场和后续模型请求，保留骰点与存档变量', native, async t => {
+test('修改玩家称呼同步更新开场和固定前缀里的 {{user}}，保留骰点与存档变量', native, async t => {
   const source = '{{setvar::gold::30}}玩家站在门外。{{user}}，你好。骰点 {{roll::1d6}}。'
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
-    cardOverrides: { first_mes: source, description: '玩家 is the player.' }
+    cardOverrides: { first_mes: source, description: '{{user}} 是主角。' }
   })
   t.after(() => h.dispose())
   const initialization = h.open()
@@ -72,6 +198,12 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
   const frames = createForegroundFrameBuilder()
   const adapter = createForegroundFrameSessionAdapter()
   const chatForSession = () => h.persistence.read(original.id)
+  const legacyIdentity = { id: 'old-player-identity', role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'player-identity' },
+    content: [{ type: 'text', text: '<player_identity>\nThe current player is "玩家".\n</player_identity>' }] }
+  h.target.session.append('user/message', legacyIdentity, { surfaceOp: 'append' })
+  await h.checkpoint()
+  installPlayContextPolicy(h.ctx, { stateFor: chatForSession,
+    systemSectionsFor: (_id, text) => systemPromptSections.buildSystemSectionSpans(text, sessionStablePrefixSections(h.target.session)) })
   const foregroundStrategies = createForegroundOrchestrationStrategies({ nativePlay: {
     modeFor: async () => 'story', filterMessages: messages => messages, resolvePreset: async () => null,
     visibleTools: async () => [], controlledToolNames: new Set(),
@@ -79,8 +211,7 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
       const chat = await chatForSession()
       return { frame: frames.build({
         chatId: chat.id, branchId: 'native', operationId: 'turn-' + turn, turn, basedOnRevision: 0,
-        inputs: [{ kind: 'foreground.user-input', sourceText: userText, projectedText: userText }],
-        source: { playerName: chat.macroState.userName }
+        inputs: [{ kind: 'foreground.user-input', sourceText: userText, projectedText: userText }]
       }) }
     },
     appendFrame: adapter.append, recordFrame() {}
@@ -91,11 +222,8 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
     cardMemory: { appendRecall: ({ decision }) => decision }, requestCoordinates: new Map(),
     requestIdForMessages: () => '', tavernRetryLimiter: { handle() {} }
   })
-  const playerNames = request => request.messages.filter(message => message.source?.form === 'player-identity')
-    .map(message => message.source.trace.playerIdentity.name)
   await h.continueWithAgent()
-  assert.deepEqual(playerNames(h.requests[0]), ['玩家'])
-  assert.match(h.requests[0].system, /玩家 is the player\./)
+  assert.match(h.requests[0].system, /玩家 是主角。/)
   await h.persistence.update(original.id, chat => {
     chat.macroState.local.gold = '50'
     return chat
@@ -116,10 +244,13 @@ test('修改玩家称呼更新已经生成的开场和后续模型请求，保�
     .map(message => message.content.map(part => part.text || '').join(''))
   assert.equal(replies.filter(text => text === renamed).length, 1)
   assert.ok(!replies.includes(firstText))
-  assert.equal(h.requests[1].system, h.requests[0].system)
-  assert.deepEqual(playerNames(h.requests[1]), ['玩家', '旅人'])
+  assert.match(h.requests[1].system, /旅人 是主角。/)
+  assert.doesNotMatch(h.requests[1].system, /玩家 是主角。/)
   await h.continueInPlace()
-  assert.deepEqual(playerNames(h.requests[2]), ['玩家', '旅人'])
+  assert.equal(h.requests.length, 3)
+  assert.equal(h.requests[2].system, h.requests[1].system, '不改名时系统前缀字节保持稳定')
+  assert.doesNotMatch(JSON.stringify(h.requests), /player-identity|player_identity/)
+  assert.ok(h.target.session.deriveMessages().some(message => message.id === legacyIdentity.id))
 })
 
 test('a rich opening starts and renames safely in a native session', native, async t => {
@@ -141,6 +272,64 @@ test('a rich opening starts and renames safely in a native session', native, asy
   const sandbox = {}
   vm.runInNewContext(saved.displayText.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox)
   assert.equal(sandbox.player, playerName)
+})
+
+test('player persona is sent once, and switching or clearing it replaces the native request context', native, async t => {
+  const medic = { id: 'medic', name: '药师', description: '{{user}} 曾救过 {{char}}。' }
+  const courier = { id: 'courier', name: '药师', description: '{{user}} 带着绝密信件。' }
+  const settings = { playerPersonas: { items: [medic, courier], defaultId: medic.id } }
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { settings })
+  t.after(() => h.dispose())
+  const initialization = h.open()
+  const chat = await initialization.start({ ...h.input, userName: '' })
+  assert.equal(chat.macroState.userName, medic.name)
+  assert.ok(chat.openingText.includes(medic.name))
+  await h.continueWithAgent()
+  assert.equal(h.requests[0].system.split(`药师 曾救过 ${chat.cardName}。`).length - 1, 1)
+  await initialization.setPlayerPersona(chat.sessionId, courier)
+  await h.restoreDetached()
+  const reopened = await h.open().ensureOpening(chat.sessionId)
+  assert.deepEqual(reopened.playerPersona, courier)
+  await h.continueWithAgent()
+  assert.match(h.requests[1].system, /药师 带着绝密信件。/)
+  assert.doesNotMatch(h.requests[1].system, /曾救过/)
+  await h.open().setPlayerName(chat.sessionId, '旅人')
+  await h.continueInPlace()
+  assert.match(h.requests[2].system, /旅人 带着绝密信件。/)
+  assert.deepEqual((await h.persistence.read(chat.id)).playerPersona, courier)
+  await h.open().setPlayerPersona(chat.sessionId, null)
+  await h.continueInPlace()
+  assert.doesNotMatch(h.requests[3].system, /player_persona|绝密信件/)
+  const saved = await h.persistence.read(chat.id)
+  assert.equal(saved.playerPersona, undefined)
+  assert.equal(saved.macroState.userName, '旅人')
+})
+
+test('已有对局应用全局或人物卡绑定的人设，并保留后来手改的称呼', native, async t => {
+  const host = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => host.dispose())
+  const game = host.open()
+  const chat = await game.start({ ...host.input, userName: '' })
+  assert.equal(chat.macroState.userName, '你')
+  const global = { id: 'poet', name: '诗人', description: '四处写诗。' }
+  const bound = { id: 'medic', name: '药师', description: '{{user}} 熟悉药草。' }
+  const library = { items: [global, bound], defaultId: global.id, cardDefaults: {} }
+  const sync = () => game.syncPlayerPersona(chat.sessionId, () => library)
+  assert.equal(await sync(), global.name)
+  library.cardDefaults[chat.cardPath] = bound.id
+  const results = await Promise.all([sync(), sync()])
+  assert.deepEqual(results, [bound.name, undefined])
+  assert.deepEqual((await host.persistence.read(chat.id)).playerPersona, bound)
+  await game.setPlayerName(chat.sessionId, '旅人')
+  assert.equal(await sync(), undefined)
+  const saved = await host.persistence.read(chat.id)
+  assert.equal(saved.macroState.userName, '旅人')
+  assert.equal(saved.openingText, '旅人，你好。')
+  await host.continueWithAgent()
+  assert.match(host.requests[0].system, /旅人 熟悉药草。/)
+  await game.setPlayerPersona(chat.sessionId, null)
+  assert.equal(await sync(), undefined)
+  assert.equal((await host.persistence.read(chat.id)).playerPersona, undefined)
 })
 
 test('first native reply uses the prepared static worldbook in the actual system prompt', native, async t => {
@@ -333,6 +522,7 @@ test('failed native flush restores only durable events and finishes the publishe
  // Fixed writing rules are sent once and stay in force until they change (foreground-frame-session-adapter.js).
  assert.equal(h.requests[0].messages.filter(m=>m.content.some(b=>b.type==='text' && b.text.includes('Native fixture writing rules'))).length,1)
  const actual=h.requests[0].messages.map(m=>m.content.filter(b=>b.type==='text').map(b=>b.text).join('\n'))
+ assert.doesNotMatch(JSON.stringify(actual),/以下规则持续有效|直到另行更新/)
  for(const phrase of ['导入开场','走到花店','抵达花店','返回邮局','已回邮局','继续。']) assert.equal(actual.filter(t=>t===phrase).length,1)
  assert.doesNotMatch(JSON.stringify(actual),/玩家，你好。/)
  for (const phrase of ['不可丢失的固定背景', 'Fixture constant worldbook', 'Fixture recalled worldbook',

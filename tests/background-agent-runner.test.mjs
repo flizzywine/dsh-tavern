@@ -157,7 +157,7 @@ test('后台固定背景只保存一次，连续候选、结算和恢复均进�
   assert.equal(packets.at(-1).system, stableSystem, '结算与候选切换不得改写 system 前缀')
   assert.equal(packets.at(-1).text.split('结算规则').length - 1, 1)
   assert.doesNotMatch(packets.at(-1).system, /不应带入/)
-  assert.match(packets.at(-1).system, /<card_system_scope>\nThe card system prompt below only governs choice text;[^\n]*\n<\/card_system_scope>\n\n<card_system>\n/)
+  assert.match(packets.at(-1).system, /<card_system_scope>\nThe card system prompt below applies only to choice text\.\n<\/card_system_scope>\n\n<card_system>\n/)
   assert.match(packets.at(-1).system, /固定背景A/)
   assert.equal(events.filter(event => event.type === 'dsh-tavern/stable-prefix').length, 0)
   assert.equal(events.filter(event => event.type === 'user/message' && event.data.id === 'tavern-session-prefix:background').length, 1)
@@ -444,7 +444,7 @@ test('stage-director isolates native tools/persona and preserves correction hist
         assert.match(system, /GLOBAL APPEND/)
         assert.notEqual(system, 'DIRECTOR COMPLETE PERSONA')
         assert.deepEqual(modes, [])
-        assert.deepEqual(restrictions, [['skill', 'read', 'list_lorebook', 'grep_lorebook', 'read_lorebook', 'tavern_read_skill_reference', 'web_search']])
+        assert.deepEqual(restrictions, [['query_lorebook', 'web_search']])
         assert.match(followed[0].content[0].text, /DIRECTOR COMPLETE PERSONA/)
       }
     } finally { await runner.dispose() }

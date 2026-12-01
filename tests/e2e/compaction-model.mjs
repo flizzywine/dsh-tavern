@@ -20,7 +20,7 @@ export async function* compactionStream(input) {
   const capacity = control.providerLimit || control.window || 32768
   const text = JSON.stringify(input.messages)
   const tools = new Set((input.tools || []).map(tool => tool.name))
-  const background = tools.has('mvu_submit_update') || tools.has('posture_submit')
+  const background = tools.has('mvu_submit_update')
   const side = background ? 'background' : 'foreground'
   const summary = input.purpose === 'compaction'
   const numbers = [...text.matchAll(/E2E_(?:C|MEMORY|RAW)_ROUND_(\d+)/g)].map(match => Number(match[1]))
@@ -55,11 +55,10 @@ export async function* compactionStream(input) {
     if (control.backgroundPadding && stage < 4) {
       backgroundSteps.set(key, stage + 1)
       blocks.push({ type: 'reasoning', text: '后台核对资料。'.repeat(control.backgroundPadding) })
-      blocks.push({ type: 'tool-call', id: `compact-review-${round}-${stage}`, name: 'posture_submit', arguments: JSON.stringify({ posture: '站在柜台前，收下奖励。' }) })
+      blocks.push({ type: 'tool-call', id: `compact-review-${round}-${stage}`, name: 'query_lorebook', arguments: '{"action":"list"}' })
     } else {
       if (tools.has('mvu_submit_update') && !done.has(`compact-gold-${round}`)) blocks.push({ type: 'tool-call', id: `compact-gold-${round}`, name: 'mvu_submit_update',
         arguments: JSON.stringify({ operations: [{ op: 'delta', path: '/stat_data/gold', valueJson: '10' }] }) })
-      if (tools.has('posture_submit') && !done.has(`compact-posture-${round}`)) blocks.push({ type: 'tool-call', id: `compact-posture-${round}`, name: 'posture_submit', arguments: JSON.stringify({ posture: '站在柜台前，收下奖励。' }) })
       if (!blocks.length) blocks.push({ type: 'text', text: `E2E_C_ROUND_${round} 结算完成。` + '后台核对资料。'.repeat(control.backgroundPadding || 0) })
     }
   } else blocks.push({ type: 'text', text: (round === 1 ? '你获得了十枚金币。' : `压缩验收第 ${round} 轮，金币 ${gold}。`) + `\nE2E_RAW_ROUND_${round}\n` + '旅人在酒馆记录沿途的山川和见闻。'.repeat(control.foregroundPadding || 0) + '\n\n<StatusPlaceHolderImpl/>' })

@@ -31,7 +31,7 @@ description: "创建或迁移 DSH 原生人物卡、制作 .dshcard 卡包，配
 
 ## 工作流程
 
-1. 已有卡用 `tavern_read_card` 读取原始格式和扩展；新卡整理已确定的设定与模式。需要参考长期偏好时可用 `tavern_user_profile_read`，本次指令优先。
+1. 用 `tavern_read_card` 读取已有卡的原始格式和扩展。新卡先整理已经确定的设定与模式。
 2. 用 `tavern_read_skill_reference`（name 为 `create-dsh-card`）读取 [references/format-and-stage.md](references/format-and-stage.md)，确认目标格式版本、字段位置和舞台前置条件。
 3. 用 `tavern_update_card.fields` 保存角色设定、玩家身份（新建同时提供 name 与 player）、场景、完整开场及必要的示例对话；需要世界书时用 `tavern_update_lorebook` 写入独立主题条目，写法照 `create-card` 的 `references/worldbook-entries.md`（用 `tavern_read_skill_reference` 读取）。扩展用 `rawOperations` 做最小修改。沿用已有素材包的真实 ID 和版本，保留其他扩展。人物与开场引用只能指向真实存在的素材。用户仅要求导出卡包时，保留原卡模式。
 4. 缺少素材时明确缺项。可以先完成文字卡并报告舞台尚未就绪；生成收费素材、启用模型或运行额外插件须遵循用户当前授权。需要独立插件行为时，加载 `tavern-plugin` 查公开接口；舞台展示由内置舞台承担。
@@ -40,6 +40,8 @@ description: "创建或迁移 DSH 原生人物卡、制作 .dshcard 卡包，配
 ## 交付
 
 统一交付 `.dshcard` ZIP 卡包。封面作为包内 `icon/main` 素材保存，导入后在人物卡库展示；卡片、素材与插件均位于包内。用宿主支持的卡包导出流程生成，并重新导入检查封面和资源。
+
+交付含剧本或专属文风的卡时，按[随卡文本素材](references/format-and-stage.md#随卡文本素材)从人物卡库导出，并在导入预览及新卡详情中核对绑定。要配置绑定时使用 `script-play`。
 
 列出卡路径、作品版本、格式版本、选择的模式、素材缺项、校验结果和实际导出文件。完整舞台卡还须报告 `stage.enabled` 的实际值、绑定的素材包 ID 与安装结果。如需检查正文、头像或舞台进出效果，请用户在游玩区打开交付的卡。
 

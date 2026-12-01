@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readVariables,registerVariableReadTool,settledVariables} from '../tavern-plugin/lib/domain/read-variables.js'
+import {defineTool} from '@deepseek-ai/dsh-tools'
+import {readVariables,registerVariableReadTool,renderVariableRead,settledVariables} from '../tavern-plugin/lib/domain/read-variables.js'
 import {captureBodyRegenerationSource} from '../tavern-plugin/lib/domain/body-regeneration-materials.js'
+import {toolResultsOf} from '../tavern-plugin/lib/domain/tool-result-message.js'
+import {createBackgroundNativeRuntime} from './fixtures/background-native-runtime.mjs'
 const chat=state=>({id:'game',mode:'story',_storageRevision:1,messages:[{turn:1,variables:[{stat_data:state}]}]})
 test('默认目录分页且不泄露值，层级读取、null与缺失分开',()=>{
  const c=chat({角色:{体力:73,备注:null},...Object.fromEntries(Array.from({length:80},(_,i)=>['字段'+i,i])),$meta:{secret:true}})
@@ -31,6 +34,54 @@ test('工具只定位调用会话，无快照不退回初值，卡片模式拒�
  registerVariableReadTool({tools:{register:value=>tool=value},defineTool:x=>x,chatForSession:async id=>{session=id;return chat({值:3})}})
  const result=await tool.execute({action:'read',path:'/值'},{agent:{session:{id:'current'}}})
  assert.equal(session,'current');assert.equal(result.report.value,3)
+ assert.deepEqual(tool.output.render({},result),[{type:'text',text:'/值 为 3。'}])
+ assert.deepEqual(tool.output.presentationMeta({},result),{variableRead:result.report})
+})
+
+test('变量查询只显示本页信息，保留续读和结算提示', () => {
+  assert.equal(renderVariableRead(readVariables({ ...chat({}), messages: [] })), '本局还没有保存变量。')
+  const saved = { ...chat({ 体力: 73, 档案: { 备注: '甲'.repeat(1050) }, 完成: false }), settleStatus: 'waiting-runtime' }
+  const page = readVariables(saved, { limit: 2 })
+  assert.equal(renderVariableRead(page), [
+    '本轮结算尚未完成。以下是第 1 轮保存的变量。',
+    '/体力（数字）', '/档案（分组）',
+    `续读时将「${page.nextCursor}」填入 cursor。`
+  ].join('\n'))
+  assert.equal(renderVariableRead(readVariables(saved, { action: 'read', path: '/不存在' })).split('\n').at(-1), '找不到变量 /不存在。')
+  assert.match(renderVariableRead(readVariables(saved, { action: 'read', path: '/完成' })), /为假。$/)
+  assert.match(renderVariableRead(readVariables(saved, { action: 'read', path: '/档案' })), /节选，可单独读取/)
+  const first = readVariables(saved, { action: 'read', path: '/档案/备注' })
+  assert.match(renderVariableRead(first), /续读时/)
+  const last = readVariables(saved, { action: 'read', path: '/档案/备注', cursor: first.nextCursor })
+  assert.match(renderVariableRead(last), /为「甲{50}」。$/)
+  const emptyPage = readVariables(chat(Object.fromEntries(Array.from({ length: 2001 }, (_, index) => ['字段' + index, 1]))), { action: 'search', query: '2000' })
+  assert.match(renderVariableRead(emptyPage), /^这一页没有匹配的变量。\n续读时/)
+})
+
+test('原生 DSH 将自然语言发给模型，结构化查询报告只进入轨迹元数据', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+  let host
+  const runtime = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
+    setupHost(ctx) {
+      host = ctx
+      registerVariableReadTool({ tools: ctx.tools, defineTool, chatForSession: async () => chat({ 体力: 73 }) })
+    },
+    modelResponse(_request, step) {
+      return step === 1
+        ? [{ type: 'tool-call', id: 'read-health', name: 'tavern_read_variables', arguments: '{"action":"read","path":"/体力"}' }]
+        : [{ type: 'text', text: '已完成。' }]
+    }
+  })
+  t.after(() => runtime.dispose())
+  const agent = host.agents.get('scene-parent')
+  agent.followup({ id: 'read-user', role: 'user', content: [{ type: 'text', text: '读取体力' }], source: { kind: 'user' } })
+  await agent.whenIdle()
+  assert.equal(runtime.requests.length, 2)
+  const messages = runtime.requests[1].messages
+  const result = messages.flatMap(toolResultsOf).find(result => result.toolCallId === 'read-health')
+  assert.deepEqual(result?.content, [{ type: 'text', text: '/体力 为 73。' }])
+  assert.doesNotMatch(JSON.stringify(messages), /variableRead|"revision"|"available"/)
+  const event = runtime.traceEvents('scene-parent').find(event => event.type === 'tool/result')
+  assert.equal(event?.data.meta.variableRead.value, 73)
 })
 
 test('当前查询和重生成读取开局楼层，历史结算继续使用已完成的正文',()=>{

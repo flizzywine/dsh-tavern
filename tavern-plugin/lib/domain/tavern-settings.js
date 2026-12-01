@@ -1,9 +1,15 @@
 import { compactionPolicy } from './auto-compaction.js'
 import { normalizeBackgroundModel } from './background-model-selection.js'
 import { applyCardPersonaChange, presentCardPersonas } from './card-personas.js'
+import { applyPlayerPersonaChange, playerPersonas } from './player-personas.js'
 import { patchCandidateGuidanceShortcuts, readCandidateGuidanceShortcuts } from './candidate-guidance.js'
 import { normalizeDisabledForegroundTools } from './foreground-tools.js'
 import { normalizeNarrativeDamperConfig, validateNarrativeDamperConfig } from './narrative-damper.js'
+import {
+  MAX_BACKGROUND_TASK_MIN_CHARS,
+  MIN_BACKGROUND_TASK_MIN_CHARS,
+  normalizeBackgroundTaskMinChars
+} from './background-task-min-chars.js'
 
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -221,7 +227,7 @@ export function presentPromptSets(document) {
 
 export function normalizeBackgroundTasks(value) {
   const tasks = object(value)
-  return { posture: tasks.posture !== false, characterDesign: false, variables: tasks.variables !== false, ledger: false, styleReference: tasks.styleReference === true, foregroundCandidates: tasks.foregroundCandidates === true, preset: tasks.preset === true, worldbookScreening: false }
+  return { variables: tasks.variables !== false, ledger: false, foregroundCandidates: tasks.foregroundCandidates === true, preset: tasks.preset === true, worldbookScreening: false }
 }
 
 
@@ -234,11 +240,19 @@ export function normalizeConfiguredBackgroundTasks(value) {
 export function normalizePlayDefaults(value, legacyCandidateTabs) {
   const input = object(value)
   return { playerName: typeof input.playerName === 'string' ? input.playerName.trim().slice(0, 80) || '你' : '你',
-    worldbookStrategy: 'native-skills',
     statusBarPlacement: input.statusBarPlacement === 'body' ? 'body' : 'sidebar',
     candidateTabs: typeof input.candidateTabs === 'boolean' ? input.candidateTabs : legacyCandidateTabs === true,
     backgroundTasks: normalizeConfiguredBackgroundTasks(input.backgroundTasks),
     webSearchEnabled: input.webSearchEnabled === true }
+}
+
+function readPlayDefaults(document) {
+  const defaults = object(document?.defaultPlaySettings)
+  // A previous build moved the old name into a persona with this migration ID.
+  const items = document?.playerPersonas?.items
+  const oldName = !Object.hasOwn(defaults, 'playerName') && Array.isArray(items)
+    ? items.find(item => item?.id === 'legacy:default-name' && item.description === '')?.name : undefined
+  return normalizePlayDefaults(oldName ? { ...defaults, playerName: oldName } : defaults, document?.candidateTabs)
 }
 
 export function conversationUsesExpandedCandidates(chat, legacyCandidateTabs) {
@@ -258,13 +272,12 @@ export function applyTavernSettingsPatch(current, patch) {
 
   if (Object.hasOwn(input, 'defaultPlaySettings')) {
     const patch = object(input.defaultPlaySettings)
-    if (Object.hasOwn(patch, 'worldbookStrategy') && !['legacy', 'native-skills'].includes(patch.worldbookStrategy)) throw new Error('默认世界书策略无效')
     if (Object.hasOwn(patch, 'webSearchEnabled') && typeof patch.webSearchEnabled !== 'boolean') throw new Error('默认开关必须为布尔值')
     if (Object.hasOwn(patch, 'playerName') && (typeof patch.playerName !== 'string' || patch.playerName.length > 80)) throw new Error('玩家称呼最多 80 字')
     if (Object.hasOwn(patch, 'statusBarPlacement') && !['body', 'sidebar'].includes(patch.statusBarPlacement)) throw new Error('状态栏位置无效')
-    for (const key of ['posture', 'styleReference', 'foregroundCandidates', 'preset']) if (Object.hasOwn(object(patch.backgroundTasks), key) && typeof patch.backgroundTasks[key] !== 'boolean') throw new Error('默认结算开关必须为布尔值')
+    for (const key of ['foregroundCandidates', 'preset']) if (Object.hasOwn(object(patch.backgroundTasks), key) && typeof patch.backgroundTasks[key] !== 'boolean') throw new Error('默认结算开关必须为布尔值')
     if (Object.hasOwn(patch, 'candidateTabs') && typeof patch.candidateTabs !== 'boolean') throw new Error('无效的候选项数量设置')
-    const current = normalizePlayDefaults(next.defaultPlaySettings, next.candidateTabs)
+    const current = readPlayDefaults(next)
     next.defaultPlaySettings = normalizePlayDefaults({ ...current, ...patch, backgroundTasks: { ...current.backgroundTasks, ...object(patch.backgroundTasks) } })
   }
   if (Object.hasOwn(input, 'defaultWritingSkill')) {
@@ -315,13 +328,12 @@ export function applyTavernSettingsPatch(current, patch) {
   if (Object.hasOwn(input, 'candidateGuidanceShortcuts')) {
     next.candidateGuidanceShortcuts = patchCandidateGuidanceShortcuts(object(next.candidateGuidanceShortcuts), input.candidateGuidanceShortcuts)
   }
-  if (Object.hasOwn(input, 'showPlayProcess')) {
-    if (typeof input.showPlayProcess !== 'boolean') throw new Error('无效的游玩过程显示设置')
-    next.showPlayProcess = input.showPlayProcess
-  }
-  if (Object.hasOwn(input, 'hideContextAndReasoning')) {
-    if (typeof input.hideContextAndReasoning !== 'boolean') throw new Error('无效的对话显示设置')
-    next.hideContextAndReasoning = input.hideContextAndReasoning
+  const debugKeys = ['debugViewEnabled', 'showPlayProcess', 'hideContextAndReasoning'].filter(key => Object.hasOwn(input, key))
+  if (debugKeys.length) {
+    if (debugKeys.some(key => typeof input[key] !== 'boolean')) throw new Error('无效的调试视图设置')
+    next.debugViewEnabled = readDebugViewEnabled(input)
+    delete next.showPlayProcess
+    delete next.hideContextAndReasoning
   }
   if (Object.hasOwn(input, 'polishEnabled')) {
     if (typeof input.polishEnabled !== 'boolean') throw new Error('无效的精修设置')
@@ -404,13 +416,19 @@ export function applyTavernSettingsPatch(current, patch) {
     if (typeof input.longPressSendRegenerate !== 'boolean') throw new Error('长按发送键重新生成设置必须是布尔值')
     next.longPressSendRegenerate = input.longPressSendRegenerate
   }
+  // 设置 › 高级 › 关闭回车键发送消息：默认关闭（按回车发送）；打开后按回车只换行，点击发送键或 Ctrl/Cmd+Enter 发送。
+  if (Object.hasOwn(input, 'disableEnterSend')) {
+    if (typeof input.disableEnterSend !== 'boolean') throw new Error('关闭回车键发送消息设置必须是布尔值')
+    next.disableEnterSend = input.disableEnterSend
+  }
+  // 设置 › 高级 › 新存档使用单文件格式：只决定新存档用 Format 3（SQLite）还是 Format 2。
+  if (Object.hasOwn(input, 'experimentalSqliteStorage')) {
+    if (typeof input.experimentalSqliteStorage !== 'boolean') throw new Error('单文件存档设置必须是布尔值')
+    next.experimentalSqliteStorage = input.experimentalSqliteStorage
+  }
   if (Object.hasOwn(input, 'autoOpenStatusPanel')) {
     if (typeof input.autoOpenStatusPanel !== 'boolean') throw new Error('自动打开酒馆状态面板设置必须是布尔值')
     next.autoOpenStatusPanel = input.autoOpenStatusPanel
-  }
-  if (Object.hasOwn(input, 'showCharacterDesignPanel')) {
-    if (typeof input.showCharacterDesignPanel !== 'boolean') throw new Error('人物设计面板显示设置必须是布尔值')
-    next.showCharacterDesignPanel = input.showCharacterDesignPanel
   }
   // 设置 › 高级 › 对话按最新回复排序：默认按创建时间固定排列，打开后最近活动的对话排到最前。
   if (Object.hasOwn(input, 'recentReplyFirst')) {
@@ -422,6 +440,22 @@ export function applyTavernSettingsPatch(current, patch) {
   if (Object.hasOwn(input, 'reasoningStreamOnly')) {
     if (typeof input.reasoningStreamOnly !== 'boolean') throw new Error('思维链显示设置必须是布尔值')
     next.reasoningStreamOnly = input.reasoningStreamOnly
+  }
+  // 设置 › 高级 › 清除历史正文工具调用痕迹：默认关闭；开启后发给模型时非破坏式剥离已完成历史轮次中的前台辅助工具调用与结果。
+  if (Object.hasOwn(input, 'cleanHistoryToolTraces')) {
+    if (typeof input.cleanHistoryToolTraces !== 'boolean') throw new Error('清除历史正文工具调用痕迹设置必须是布尔值')
+    next.cleanHistoryToolTraces = input.cleanHistoryToolTraces
+  }
+  // 设置 › 高级 › 后台任务最小字数限制：默认关闭；开启后正文字数须大于设定值（默认 50）才继续自动后台任务。
+  if (Object.hasOwn(input, 'backgroundTaskMinCharsEnabled')) {
+    if (typeof input.backgroundTaskMinCharsEnabled !== 'boolean') throw new Error('后台任务最小字数限制设置必须是布尔值')
+    next.backgroundTaskMinCharsEnabled = input.backgroundTaskMinCharsEnabled
+  }
+  if (Object.hasOwn(input, 'backgroundTaskMinChars')) {
+    if (!Number.isSafeInteger(input.backgroundTaskMinChars) || input.backgroundTaskMinChars < MIN_BACKGROUND_TASK_MIN_CHARS || input.backgroundTaskMinChars > MAX_BACKGROUND_TASK_MIN_CHARS) {
+      throw new Error(`后台任务触发最小字数须为 ${MIN_BACKGROUND_TASK_MIN_CHARS}–${MAX_BACKGROUND_TASK_MIN_CHARS} 的整数`)
+    }
+    next.backgroundTaskMinChars = input.backgroundTaskMinChars
   }
   if (Object.hasOwn(input, 'headerItems')) {
     // null restores the shipped top bar.
@@ -442,6 +476,13 @@ export function applyTavernSettingsPatch(current, patch) {
   delete next.compatibilityMode
   if (Object.hasOwn(input, 'promptSet')) applyPromptSetChange(next, object(input.promptSet))
   if (Object.hasOwn(input, 'cardPersona')) applyCardPersonaChange(next, object(input.cardPersona))
+  if (Object.hasOwn(input, 'playerPersona')) {
+    if (!Object.hasOwn(object(next.defaultPlaySettings), 'playerName')) {
+      const { playerName } = readPlayDefaults(next)
+      if (playerName !== '你') next.defaultPlaySettings = { ...next.defaultPlaySettings, playerName }
+    }
+    applyPlayerPersonaChange(next, object(input.playerPersona))
+  }
   if (Object.hasOwn(input, 'systemAppendEnabled')) next.systemAppendEnabled = input.systemAppendEnabled === true
   if (Object.prototype.hasOwnProperty.call(input, 'webSearchEnabled')) next.webSearchEnabled = input.webSearchEnabled === true
   if (Object.prototype.hasOwnProperty.call(input, 'backgroundModel')) {
@@ -496,6 +537,14 @@ export function applyTavernSettingsPatch(current, patch) {
   return next
 }
 
+function readDebugViewEnabled(document) {
+  const { debugViewEnabled, showPlayProcess, hideContextAndReasoning } = object(document)
+  if (typeof debugViewEnabled === 'boolean') return debugViewEnabled
+  if (showPlayProcess === true || hideContextAndReasoning === false) return true
+  // Honor an explicit legacy opt-out, and keep the default debug view for profiles without a display preference.
+  return showPlayProcess !== false && hideContextAndReasoning !== true
+}
+
 export function presentTavernSettings(document, defaults) {
   const prompts = Object.keys(object(defaults)).map(function (name) {
     const custom = promptOverride(object(document), name)
@@ -503,8 +552,10 @@ export function presentTavernSettings(document, defaults) {
   })
   const story = prompts.find(function (item) { return item.name === 'story' }) || { text: '', customized: false }
   const storyToolCalls = storyToolCallSettings(document)
+  const debugViewEnabled = readDebugViewEnabled(document)
+  const personas = playerPersonas(document)
   return {
-    defaultPlaySettings: normalizePlayDefaults(object(document).defaultPlaySettings, document?.candidateTabs),
+    defaultPlaySettings: readPlayDefaults(document),
     scriptChunkSize: Number.isSafeInteger(object(document).scriptChunkSize) && document.scriptChunkSize >= 100 && document.scriptChunkSize <= 10000 ? document.scriptChunkSize : 500,
     defaultDisabledWritingSkills: Array.isArray(object(document).defaultDisabledWritingSkills) ? object(document).defaultDisabledWritingSkills.filter(name => typeof name === 'string') : [],
     defaultDisabledForegroundTools: normalizeDisabledForegroundTools(object(document).defaultDisabledForegroundTools),
@@ -516,8 +567,9 @@ export function presentTavernSettings(document, defaults) {
     defaultWorkbenchModel: normalizeBackgroundModel(object(document).defaultWorkbenchModel),
     defaultCompactionModel: normalizeBackgroundModel(object(document).defaultCompactionModel),
     contextCompaction: compactionPolicy(object(document).contextCompaction),
-    showPlayProcess: object(document).showPlayProcess === true,
-    hideContextAndReasoning: object(document).hideContextAndReasoning === true,
+    debugViewEnabled,
+    showPlayProcess: debugViewEnabled,
+    hideContextAndReasoning: !debugViewEnabled,
     headerItems: readHeaderItems(object(document).headerItems),
     viewTabs: readViewTabs(object(document).viewTabs),
     candidatePickMode: document?.candidatePickMode === 'send' ? 'send' : 'fill',
@@ -543,13 +595,20 @@ export function presentTavernSettings(document, defaults) {
     allowCdnFakeIp: object(document).allowCdnFakeIp !== false,
     // 长按 1 秒发送键直接重新生成正文；默认关闭。
     longPressSendRegenerate: object(document).longPressSendRegenerate === true,
+    // 设置 › 高级 › 关闭回车键发送消息：默认关闭。
+    disableEnterSend: object(document).disableEnterSend === true,
+    experimentalSqliteStorage: object(document).experimentalSqliteStorage !== false,
     // Only the latest floors run a card's HTML interface; 0 renders every floor.
     autoOpenStatusPanel: object(document).autoOpenStatusPanel !== false,
-    showCharacterDesignPanel: document?.showCharacterDesignPanel === true,
     // 设置 › 高级 › 对话按最新回复排序：默认关闭，左侧对话按创建时间固定排列。
     recentReplyFirst: object(document).recentReplyFirst === true,
     // 设置 › 高级 › 只在流式输出时显示思维链：默认打开——思考内容在生成时铺开、写完即收起。
     reasoningStreamOnly: object(document).reasoningStreamOnly !== false,
+    // 设置 › 高级 › 清除历史正文工具调用痕迹：默认关闭。
+    cleanHistoryToolTraces: object(document).cleanHistoryToolTraces === true,
+    // 设置 › 高级 › 后台任务最小字数限制：默认关闭，默认字数阈值 50。
+    backgroundTaskMinCharsEnabled: object(document).backgroundTaskMinCharsEnabled === true,
+    backgroundTaskMinChars: normalizeBackgroundTaskMinChars(object(document).backgroundTaskMinChars),
     // Library edits reach a running game on its next turn; only an explicit
     // reload still refreshes the card definition, initvars and MVU state.
     webSearchEnabled: object(document).webSearchEnabled === true,
@@ -561,6 +620,7 @@ export function presentTavernSettings(document, defaults) {
     systemPrompts: prompts,
     promptSets: presentPromptSets(object(document)),
     cardPersonas: presentCardPersonas(object(document)),
+    playerPersonas: personas,
     narrativeDamper: normalizeNarrativeDamperConfig(object(document).narrativeDamper),
     storyPrompt: story.text,
     storyPromptCustomized: story.customized

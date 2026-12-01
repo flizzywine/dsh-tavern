@@ -1,48 +1,4 @@
     function CardWorldbookPanel() {
-      // 与游玩世界书使用相同的布局尺寸和颜色变量。
-      const WB_ROW = {
-        borderRadius: '10px',
-        border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 28%, transparent)',
-        background: 'var(--dsw-specific-input-major)',
-        color: 'var(--dsw-alias-label-primary)',
-        padding: '9px 11px',
-      }
-      const WB_PREVIEW = {
-        marginTop: '8px',
-        padding: '10px 12px',
-        borderRadius: '8px',
-        background: 'var(--dsw-specific-input-major)',
-        color: 'var(--dsw-alias-label-primary)',
-        fontSize: '12px',
-        lineHeight: '1.75',
-        whiteSpace: 'pre-wrap',
-        maxHeight: '340px',
-        overflow: 'auto',
-        border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)',
-      }
-      const WB_BOX = {
-        marginTop: '10px',
-        padding: '9px',
-        borderRadius: '8px',
-        background: 'var(--dsw-specific-input-major)',
-        color: 'var(--dsw-alias-label-primary)',
-        border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 24%, transparent)',
-      }
-      const WB_TEXTAREA = Object.assign({}, S.input, { width: '100%', minHeight: '130px', fontFamily: 'inherit', lineHeight: '1.6', resize: 'vertical', boxSizing: 'border-box' })
-      const WB_EDIT_BUTTON = Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 10px' })
-      const WB_DANGER_BUTTON = Object.assign({}, buttonStyle, { fontSize: '12px', padding: '3px 10px', borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, transparent)', color: 'var(--dsw-alias-state-error-primary)' })
-      const wbPillStyle = on => Object.assign({}, buttonStyle, {
-        fontSize: '12px',
-        padding: '5px 12px',
-        borderColor: on ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 85%, transparent)' : 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 35%, transparent)',
-        background: on ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent)' : 'transparent',
-        color: on ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-tertiary)',
-      })
-      const wbNoteStyle = text => ({ fontSize: '12px', color: /失败/.test(String(text || '')) ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-success-primary)' })
-      // 卡片模式的世界书（原 dsh-tavern-gen）：分册 + 档位，数据在 /dsh-tavern-gen/api。
-      // 和游玩模式的世界书是两份独立文件（card-worldbook.json），同一页里切换入口，互不覆盖。
-      // 布局与交互和游玩那套对齐：分册 pill + 工具行 + 行式条目（预览 / 编辑两态），逐条即时保存；
-      // 字段差异只在编辑态里体现——这里用档位（mode）替代触发方式和适用渠道。
       const CARD_WB_API = '/dsh-tavern-gen/api'
       const CARD_WB_MODES = [['always', 'always · 任何题材都读'], ['nsfw', 'nsfw · 性场景加读'], ['gore', 'gore · 猎奇加读'], ['lookup', 'lookup · 按词检索'], ['manual', 'manual · 改库时读'], ['prescan', 'prescan · 提交前扫']]
       const CARD_WB_HINT = {
@@ -53,15 +9,21 @@
         manual: '改人物库、服装库之前读。',
         prescan: '提交生成前扫一遍。',
       }
+      const CARD_WB_CUSTOM_HINT = '档位名就是读它的时机：写「用NAI生图前读」，就在改用 NAI 出图之前读它。'
 
       const [book, setBook] = React.useState(null)
       const [bucketId, setBucketId] = React.useState('')
       const [editing, setEditing] = React.useState('')
+      const [customMode, setCustomMode] = React.useState({})
+      const [newBucket, setNewBucket] = React.useState('')
+      const [addingBucket, setAddingBucket] = React.useState(false)
       const [open, setOpen] = React.useState({})
       const [drafts, setDrafts] = React.useState({})
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
       const [error, setError] = React.useState('')
+      const [toolsOpen, setToolsOpen] = React.useState(false)
+      const toolsId = React.useId()
       const pending = React.useRef({})
       const timer = React.useRef(null)
       const flushing = React.useRef(null)
@@ -154,8 +116,15 @@
       /** 打字：先显示再排队，停 700ms 合并提交一次。空标题不提交，留在草稿里等补齐。 */
       function patchSoon(bucket, id, patch) {
         mergeDraft(bucket, id, patch)
-        if (typeof patch.title === 'string' && !patch.title.trim()) { setNote('标题不能为空，先不保存'); return }
         const key = keyOf(bucket, id)
+        if (typeof patch.title === 'string' && !patch.title.trim()) {
+          if (pending.current[key]) {
+            delete pending.current[key].title
+            if (!Object.keys(pending.current[key]).length) delete pending.current[key]
+          }
+          setNote('标题不能为空，先不保存')
+          return
+        }
         pending.current[key] = Object.assign({}, pending.current[key] || {}, patch)
         setNote('输入中…')
         setError('')
@@ -163,25 +132,20 @@
         timer.current = setTimeout(() => { timer.current = null; flush().catch(() => {}) }, 700)
       }
 
-      /** 勾选、档位这类点一下就落盘的动作：先打完排队，再单独提交这一次。 */
-      async function patchNow(bucket, id, patch, tip) {
+      /** 即时操作也进同一条队列，避免快速连续修改时旧请求覆盖新草稿。 */
+      function patchNow(bucket, id, patch) {
         mergeDraft(bucket, id, patch)
-        try {
-          if (!await flush()) return
-          await sendPatch(bucket, id, patch)
-          dropDraft(bucket, id, patch)
-          setError('')
-          setNote((tip || '改') + '已保存')
-        } catch (reason) {
-          setError((tip || '改') + '失败：' + (reason?.message || reason))
-        }
+        const key = keyOf(bucket, id)
+        pending.current[key] = { ...pending.current[key], ...patch }
+        setError('')
+        return flush()
       }
 
       async function addEntry() {
         if (!current || busy) return
-        if (!await flush()) return
         setBusy(true); setError(''); setNote('')
         try {
+          if (!await flush()) return
           const value = await jsonFetch(CARD_WB_API + '/worldbook-add', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -199,10 +163,10 @@
 
       async function removeEntry(id, label) {
         if (!current || busy) return
-        if (!await flush()) return
         if (!window.confirm('删除「' + (label || '这条') + '」？删了找不回来。')) return
         setBusy(true); setError(''); setNote('')
         try {
+          if (!await flush()) return
           await sendPatch(current.id, id, null, true)
           if (editing === id) setEditing('')
           setNote('已删除')
@@ -210,10 +174,54 @@
         finally { setBusy(false) }
       }
 
-      async function reloadBook() {
-        if (!await flush()) return
+      function cancelBucket() {
+        setAddingBucket(false); setNewBucket(''); setNote(''); setError('')
+      }
+
+      async function addBucket() {
+        const label = newBucket.trim()
+        if (!current || busy || !label) return
         setBusy(true); setError(''); setNote('')
         try {
+          if (!await flush()) return
+          const value = await jsonFetch(CARD_WB_API + '/worldbook-bucket', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ label }),
+          })
+          if (value?.book) setBook(value.book)
+          if (value?.bucketId) setBucketId(value.bucketId)
+          setNewBucket(''); setEditing(''); setOpen({}); setAddingBucket(false)
+          setNote('已新增分册「' + label + '」')
+        } catch (reason) { setError('新增分册失败：' + (reason?.message || reason)) }
+        finally { setBusy(false) }
+      }
+
+      async function removeBucket() {
+        if (!current || busy) return
+        const count = entries.length
+        if (!window.confirm('删除分册「' + (current.label || current.id) + '」' + (count ? '和里面 ' + count + ' 条' : '') + '？删了找不回来。')) return
+        setBusy(true); setError(''); setNote('')
+        try {
+          if (!await flush()) return
+          const value = await jsonFetch(CARD_WB_API + '/worldbook-bucket', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ bucket: current.id, remove: true, force: true }),
+          })
+          if (value?.book) setBook(value.book)
+          setBucketId(value?.bucketId || value?.book?.buckets?.[0]?.id || '')
+          setEditing(''); setOpen({})
+          setNote('已删除分册')
+        } catch (reason) { setError('删除分册失败：' + (reason?.message || reason)) }
+        finally { setBusy(false) }
+      }
+
+      async function reloadBook() {
+        if (busy) return
+        setBusy(true); setError(''); setNote('')
+        try {
+          if (!await flush()) return
           setBook(await readBook())
           setDrafts({}); pending.current = {}; setEditing(''); setOpen({})
           setNote('已重新读取')
@@ -224,7 +232,7 @@
       async function selectBucket(id) {
         if (!current || id === current.id) return
         if (!await flush()) return
-        setBucketId(id); setEditing(''); setOpen({}); setNote(''); setError('')
+        setBucketId(id); setEditing(''); setOpen({}); setNote(''); setError(''); setAddingBucket(false); setNewBucket('')
       }
 
       /** 导出整本（不只当前分册）：复制到剪贴板；剪贴板不可用就下载成文件。 */
@@ -252,91 +260,92 @@
         } catch (reason) { setError('导出失败：' + (reason?.message || reason)) }
       }
 
-      if (!book) {
-        return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '12px' } },
-          error || '正在读取卡片世界书…',
-          error ? h('button', { type: 'button', style: Object.assign({}, S.tab(false), { marginLeft: '10px' }), onClick: reloadBook }, '重试') : null)
-      }
-      if (!current) {
-        return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '12px' } },
-          '这份世界书还没有分册。',
-          error ? h('div', { role: 'alert', style: { marginTop: '8px', color: 'var(--dsw-alias-state-error-primary)' } }, error) : null)
+      if (!book || !current) {
+        return h('div', { className: 'dti-worldbook' },
+          h('p', { role: error ? 'alert' : 'status', className: 'dti-worldbook-status' },
+            error || (book ? '这份世界书还没有分册。' : '正在读取卡片世界书…')),
+          error ? h('button', { type: 'button', className: 'dti-secondary', disabled: busy, onClick: reloadBook }, '重试') : null)
       }
 
-      return h('fieldset', { disabled: busy, 'aria-busy': busy, style: Object.assign({}, S.card, { minWidth: 0 }) },
-        h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } },
-          '卡片工作台里的规则：always 写提示词前读，prescan 提交前扫，manual 改库前读，lookup 由工具按关键词查。'),
-        h('div', { style: { fontSize: '13px', marginBottom: '8px' } },
-          '卡片世界书（' + onCount + ' / ' + entries.length + ' 条启用）'),
-        h('div', { style: { display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' } },
-          buckets.map(bucket => h('button', {
-            key: bucket.id,
-            type: 'button',
-            title: '分册 ' + bucket.id + '；点一下切到这一册',
-            style: wbPillStyle(current.id === bucket.id),
-            onClick: () => selectBucket(bucket.id),
-          }, '📖 ' + (bucket.label || bucket.id) + '（' + (Array.isArray(bucket.entries) ? bucket.entries.length : 0) + ' 条）'))),
-        h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px' } },
-          '启用的条目会写进卡片工作台的规则索引；停用的留在文件里但不生效。改一处存一处，不用记着点保存。'),
-        h('div', { style: S.row },
-          h('button', { style: buttonStyle, onClick: addEntry, disabled: busy }, '➕ 新条目'),
-          h('button', { style: buttonStyle, onClick: exportBook }, '📤 导出（复制 JSON）'),
-          h('button', { style: buttonStyle, onClick: reloadBook, disabled: busy }, '🔄 刷新'),
-          busy ? h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '处理中…') : null,
-          note && !busy ? h('span', { style: wbNoteStyle(note) }, note) : null),
-        error ? h('div', { role: 'alert', style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', margin: '6px 0' } }, error) : null,
-        h('div', { style: { marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' } },
-          entries.length ? entries.map((entry, index) => {
+      return h('fieldset', { disabled: busy, 'aria-busy': busy, className: 'dti-worldbook dti-card-worldbook' },
+        h('style', null, WORLDBOOK_CSS),
+        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': '分册设置' },
+          h('div', { className: 'dti-worldbook-group' },
+            promptField('分册',
+              h('select', { className: 'dti-control', 'aria-label': '分册', value: current.id, onChange: event => selectBucket(event.target.value) },
+                buckets.map(bucket => h('option', { key: bucket.id, value: bucket.id },
+                  (bucket.label || bucket.id) + '（' + (bucket.entries?.length || 0) + ' 条）')))),
+            h(WorldbookManageButton, { label: '分册工具', disabled: busy, panelId: toolsId,
+              expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
+          toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
+            h('div', { className: 'dti-worldbook-actions' },
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: exportBook }, '导出（复制 JSON）'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: reloadBook }, '刷新'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: () => { setAddingBucket(value => !value); setNewBucket('') } }, '新建分册'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action dti-card-worldbook-bucket-remove', 'data-danger': true,
+                disabled: buckets.length <= 1, onClick: removeBucket }, '删除分册')),
+            addingBucket ? h('div', { className: 'dti-card-worldbook-bucket-row' },
+              h('input', { className: 'dti-control dti-card-worldbook-bucket-name', type: 'text', maxLength: 100, value: newBucket,
+                placeholder: '新分册名称', 'aria-label': '新分册名称', autoFocus: true,
+                onChange: event => setNewBucket(event.target.value),
+                onKeyDown: event => {
+                  if (event.key === 'Enter') { event.preventDefault(); void addBucket() }
+                  if (event.key === 'Escape') { event.preventDefault(); cancelBucket() }
+                } }),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', disabled: !newBucket.trim(), onClick: addBucket }, '确认'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: cancelBucket }, '取消')) : null) : null),
+        h(WorldbookRuleList, { label: '卡片规则条目', count: onCount === entries.length ? entries.length + ' 条' : onCount + ' / ' + entries.length + ' 条启用',
+          add: addEntry, disabled: busy, note, error },
+          entries.length ? entries.map(entry => {
             const draft = draftOf(entry)
             const key = keyOf(current.id, entry.id)
             const isEditing = editing === entry.id
-            return h('div', { key, style: WB_ROW },
-              h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
-                h('input', {
-                  type: 'checkbox', checked: draft.enabled, title: '启用 / 停用这条', disabled: busy,
-                  onChange: event => patchNow(current.id, entry.id, { enabled: event.target.checked }, '启用状态'),
-                }),
-                h('span', {
-                  style: {
-                    flex: 1, minWidth: 0, fontSize: '13px',
-                    color: draft.enabled ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  },
-                }, String(index + 1) + '. ' + (draft.title || '（未命名）')),
-                h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', flexShrink: 0 } }, draft.mode),
-                h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', flexShrink: 0 } }, String(draft.content).length + ' 字'),
-                h('button', {
-                  style: Object.assign({}, buttonStyle, { fontSize: '11px', padding: '2px 8px' }),
-                  title: '只读预览这条内容，不影响编辑',
-                  onClick: () => setOpen(all => Object.assign({}, all, { [key]: !all[key] })),
-                }, open[key] ? '▾ 收起' : '▸ 内容'),
-                h('button', { style: WB_EDIT_BUTTON, onClick: () => setEditing(isEditing ? '' : entry.id) }, isEditing ? '收起' : '编辑'),
-                h('button', { style: WB_DANGER_BUTTON, onClick: () => removeEntry(entry.id, draft.title) }, '删'),
-              ),
-              open[key] && !isEditing ? h('div', { style: WB_PREVIEW }, String(draft.content).trim() || '（这条还没有内容）') : null,
-              isEditing ? h('div', { style: { marginTop: '8px' } },
-                h('input', {
-                  type: 'text', value: draft.title, placeholder: '条目标题', disabled: busy, 'aria-label': '卡片条目标题 ' + entry.id,
-                  style: Object.assign({}, S.input, { width: '100%', marginBottom: '6px' }),
-                  onChange: event => patchSoon(current.id, entry.id, { title: event.target.value }),
-                }),
-                h('textarea', {
-                  value: draft.content, placeholder: '条目内容（作为画图规则发给模型）', disabled: busy, 'aria-label': '卡片条目内容 ' + entry.id, style: WB_TEXTAREA,
-                  onChange: event => patchSoon(current.id, entry.id, { content: event.target.value }),
-                }),
-                h('div', { style: WB_BOX },
-                  h('div', { style: { fontSize: '12px', marginBottom: '6px' } }, '档位'),
-                  h('select', {
-                    value: draft.mode, 'aria-label': '卡片条目档位 ' + entry.id, disabled: busy,
-                    style: Object.assign({}, S.input, { width: '100%', maxWidth: '320px' }),
-                    onChange: event => patchNow(current.id, entry.id, { mode: event.target.value }, '档位'),
-                  }, CARD_WB_MODES.map(([mode, label]) => h('option', { key: mode, value: mode }, label))),
-                  h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '6px' } }, CARD_WB_HINT[draft.mode] || ''),
-                ),
-                h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '4px' } }, '改动即时保存。'),
-              ) : null,
-            )
-          }) : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '12px' } }, '这一册还没有条目。点「➕ 新条目」自己写一条。'),
-        ),
-      )
+            const modeOpen = Boolean(customMode[key])
+            const modeIsCustom = !CARD_WB_MODES.some(([mode]) => mode === draft.mode)
+            return h('details', { key, open: Boolean(open[key]), className: 'dti-worldbook-entry',
+              onToggle: event => {
+                const expanded = event.currentTarget.open
+                setOpen(all => Boolean(all[key]) === expanded ? all : { ...all, [key]: expanded })
+              } },
+              worldbookRuleSummary(draft.title, { badge: !draft.enabled ? '已停用' : draft.mode === 'always' ? '' : draft.mode,
+                sensitive: draft.mode === 'nsfw' || /nsfw|露骨/i.test(draft.title) }),
+              h('div', { className: 'dti-worldbook-entry-body' },
+                isEditing ? h(React.Fragment, null,
+                  h('label', { className: 'dti-card-worldbook-field' }, '条目名称',
+                    h('input', { className: 'dti-control', type: 'text', value: draft.title, maxLength: 200,
+                      'aria-label': '卡片条目标题 ' + entry.id,
+                      onChange: event => patchSoon(current.id, entry.id, { title: event.target.value }) })),
+                  h('label', { className: 'dti-card-worldbook-field' }, '内容',
+                    h('textarea', { className: 'dti-control dti-card-worldbook-content', value: draft.content, maxLength: 100000,
+                      'aria-label': '卡片条目内容 ' + entry.id,
+                      onChange: event => patchSoon(current.id, entry.id, { content: event.target.value }) })))
+                  : h('div', { className: 'dti-card-worldbook-preview' }, String(draft.content).trim() || '（这条还没有内容）'),
+                h('div', { className: 'dti-worldbook-entry-options' },
+                  isEditing ? h('label', { className: 'dti-card-worldbook-field' }, '档位',
+                    h('select', { className: 'dti-control', value: modeOpen ? '__custom__' : draft.mode, 'aria-label': '卡片条目档位 ' + entry.id,
+                      onChange: event => {
+                        const value = event.target.value
+                        if (value === '__custom__') { setCustomMode(all => ({ ...all, [key]: true })); return }
+                        setCustomMode(all => ({ ...all, [key]: false }))
+                        void patchNow(current.id, entry.id, { mode: value })
+                      } },
+                      CARD_WB_MODES.map(([mode, label]) => h('option', { key: mode, value: mode }, label)),
+                      modeIsCustom && !modeOpen ? h('option', { key: '__current__', value: draft.mode }, draft.mode) : null,
+                      h('option', { key: '__custom__', value: '__custom__' }, '自定义档位…')),
+                    modeOpen || modeIsCustom ? h('input', { className: 'dti-control', type: 'text', maxLength: 24,
+                      value: modeIsCustom ? draft.mode : '', placeholder: '用NAI生图前读', 'aria-label': '自定义档位 ' + entry.id,
+                      onChange: event => {
+                        const value = event.target.value
+                        if (!value.trim()) { mergeDraft(current.id, entry.id, { mode: value }); setNote('输入中…'); setError(''); return }
+                        if (!/[\r\n\t]/.test(value) && value.trim().length <= 24) patchSoon(current.id, entry.id, { mode: value })
+                      } }) : null) : null,
+                  h('label', null, h('input', { type: 'checkbox', checked: draft.enabled,
+                    onChange: event => patchNow(current.id, entry.id, { enabled: event.target.checked }) }), '启用')),
+                isEditing ? h('small', { className: 'dti-card-worldbook-hint' }, CARD_WB_HINT[draft.mode] || CARD_WB_CUSTOM_HINT, ' 改动自动保存。') : null,
+                h('div', { className: 'dti-worldbook-actions' },
+                  h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action',
+                    onClick: () => { if (isEditing) void flush(); setEditing(isEditing ? '' : entry.id) } }, isEditing ? '完成编辑' : '编辑'),
+                  h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', 'data-danger': true,
+                    onClick: () => removeEntry(entry.id, draft.title) }, '删除条目'))))
+          }) : h('p', { className: 'dti-worldbook-status' }, '这一册还没有条目。')))
     }

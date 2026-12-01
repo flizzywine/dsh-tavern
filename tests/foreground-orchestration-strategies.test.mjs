@@ -3,12 +3,12 @@ import test from 'node:test'
 
 import { Session } from './fixtures/dsh-session-host.mjs'
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
-import { dshFileToolNames } from '../tavern-plugin/lib/domain/turn-orchestration.js'
+import { createTurnOrchestrator, dshFileToolNames } from '../tavern-plugin/lib/domain/turn-orchestration.js'
+import { WORKBENCH_RUNTIME_TOOLS } from '../tavern-plugin/lib/domain/foreground-tools.js'
 import { createForegroundOrchestrationStrategies, createNativePlayOrchestrationStrategy } from "../tavern-plugin/lib/domain/foreground-orchestration-strategies.js"
 import { ensureSessionStablePrefix, sessionStablePrefixSections } from '../tavern-plugin/lib/domain/session-stable-prefix.js'
 import { pureWritingSystem } from '../tavern-plugin/lib/domain/pure-writing-request.js'
 import { createSkillGatedTools } from '../tavern-plugin/lib/domain/skill-gated-tools.js'
-import { foregroundStyleReferenceEnabled, foregroundStyleReferencePrompt, foregroundStyleReferenceTurnSection } from '../tavern-plugin/lib/domain/style-reference.js'
 import { STYLE_REFERENCE_TOOL_NAME } from '../tavern-plugin/lib/domain/style-reference-protocol.cjs'
 
 function userMessage(text) {
@@ -45,19 +45,20 @@ function strategies(overrides = {}) {
   return { value: createForegroundOrchestrationStrategies(options), calls, chats }
 }
 
-test('关闭文风联想后，发送与重复重写都清理历史提示和工具记录', async () => {
+test('文风插件接手前台工具后，保留本轮调用并清理旧提示和旧调用', async () => {
   const style = { name: STYLE_REFERENCE_TOOL_NAME }
   const other = { name: 'tavern_read_variables' }
   const chat = { mode: 'story', backgroundTasks: { styleReference: true } }
   const strategy = createNativePlayOrchestrationStrategy({
     modeFor: async () => 'story', filterMessages: messages => messages, resolvePreset: async () => null,
-    visibleTools: async () => [other.name, ...(foregroundStyleReferenceEnabled(chat) ? [style.name] : [])],
-    controlledToolNames: new Set([style.name, other.name]),
-    styleReferencePrompt: value => foregroundStyleReferencePrompt(value, '选择范文', '借鉴笔调'),
+    visibleTools: async () => [other.name],
+    controlledToolNames: new Set([other.name]),
+    playPluginToolNames: async () => new Set([style.name]),
+    pluginToolInstructions: (_gameId, names) => names.includes(style.name) ? [{ name: 'tavern-plugin:style:instruction', text: '插件范文说明' }] : [],
     prepareTurn: async ({ userText }) => ({ frame: { userInput: { projectedText: userText } } }),
     appendFrame: ({ messages }) => ({ messages, receipt: {} }), recordFrame() {}
   })
-  const reminder = foregroundStyleReferenceTurnSection(chat).text
+  const reminder = '<style_reference_reminder>旧功能要求</style_reference_reminder>'
   const call = (id, name) => ({ type: 'tool-call', id, name, arguments: '{}' })
   const result = (toolCallId, text) => ({ role: 'tool', toolCallId, content: [{ type: 'text', text }] })
   const priorInput = userMessage('上一轮玩家输入')
@@ -80,7 +81,7 @@ test('关闭文风联想后，发送与重复重写都清理历史提示和工�
   ]
   const saved = structuredClone(history)
   const current = userMessage('继续')
-  const oldSystem = foregroundStyleReferencePrompt(chat, '选择范文', '借鉴笔调')
+  const oldSystem = '<foreground_style_reference>旧功能要求</foreground_style_reference>'
   const assembly = () => strategy.assembleSystemPrompt({ tools: [style, other] }, { chat, sessionId: 'game' })
   async function prepare(turn, incoming) {
     const assembled = await assembly()
@@ -89,31 +90,33 @@ test('关闭文风联想后，发送与重复重写都清理历史提示和工�
   }
   const { assembled, step } = await prepare(2, current)
   assert.deepEqual(assembled.tools, [style, other])
-  assert.ok(assembled.sections.some(section => section.text === oldSystem))
+  assert.ok(assembled.sections.some(section => section.text === '插件范文说明'))
   assert.equal(step.startsRequestSeries, true)
 
   const oldRequest = {
     sessionId: 'game', messages: history, system: oldSystem + '\n\n人物卡',
     tools: [style, other], toolHistory: { tools: [style, other], updates: [] }
   }
-  assert.equal(strategy.projectRequest(oldRequest), null, '开启时允许回放文风工具')
+  const currentCall = { role: 'assistant', content: [call('current', style.name)] }
+  const currentResult = result('current', '本轮范文')
+  const activeProjection = strategy.projectRequest({ ...oldRequest, messages: [...history, current, currentCall, currentResult] })
+  assert.doesNotMatch(JSON.stringify(activeProjection.messages), /旧范文|旧功能要求/)
+  assert.deepEqual(activeProjection.messages.slice(-2), [currentCall, currentResult])
+  assert.ok(activeProjection.tools.includes(style))
   for (const turn of [3, 4, 5, 6]) {
-    // Either of the two controls can remove the tool.
-    chat.backgroundTasks.styleReference = turn === 3
-    chat.disabledForegroundTools = turn === 3 ? [style.name] : []
+    chat.disabledForegroundTools = [style.name]
     const reroll = turn > 3
     const incoming = reroll ? pluginMessage('user', '改写这一轮', 'dsh-tavern-regen') : current
     const off = await prepare(turn, incoming)
     assert.deepEqual(off.assembled.tools, [other])
-    assert.equal(off.assembled.sections.some(section => section.name === 'tavern:foreground-style-reference'), false)
-    assert.equal(foregroundStyleReferenceTurnSection(chat), null)
+    assert.equal(off.assembled.sections.some(section => section.text === '插件范文说明'), false)
     assert.equal(off.step.startsRequestSeries, turn === 3 ? true : undefined)
     const messages = [...history, current]
     if (reroll) {
       messages.push({ role: 'assistant', content: [{ type: 'text', text: '上一次尝试' }] }, ...off.step.messages,
         { ...pluginMessage('user', reminder, 'dsh-tavern', 'foreground-frame'), id: 'cached-frame' })
     }
-    const projected = strategy.projectRequest({ ...oldRequest, messages })
+    const projected = strategy.projectRequest({ ...oldRequest, tools: off.assembled.tools, messages })
     const wire = JSON.stringify(projected)
     assert.doesNotMatch(wire, /style_reference|旧范文|先用文风工具|上一次尝试/)
     assert.match(wire, /保留设定/)
@@ -238,27 +241,27 @@ test('新版 DSH 文件工具只向卡片 Agent 开放，不泄漏给正文 Agen
 })
 
 test('工作台诊断工具在无 Skill 记录时可用，关联游玩记录后提示先读概览', async () => {
-  const names = ['tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_save_skill']
+  const names = ['tavern_read_play_chat', 'tavern_read_runtime_health', 'working_directory', 'tavern_save_skill']
   const visible = createSkillGatedTools()
   let mode = 'card'
+  const turns = createTurnOrchestrator({ store: { chatForSession: async () => ({ mode }) }, frameBuilder: { build() {} } })
   const run = createNativePlayOrchestrationStrategy({
-    modeFor: async () => mode,
+    modeFor: turns.modeFor,
     resolvePreset: async () => null,
     workspaceContext: () => '',
-    controlledToolNames: new Set(names),
-    visibleTools: async () => mode === 'card' ? visible(names, { id: 'new-session', events: [] }) : []
+    controlledToolNames: new Set(['tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, 'tavern_save_skill']),
+    visibleTools: async sessionId => visible(await turns.visibleTools(sessionId), { id: 'new-session', events: [] })
   })
   const assemble = mountedResources => run.assembleSystemPrompt(
     { sections: [], tools: names.map(name => ({ name })) },
     { sessionId: 'new-session', chat: { mode, workspace: { mountedResources } } }
   )
   const empty = await assemble([])
-  assert.deepEqual(empty.tools.map(tool => tool.name), names.slice(0, 2))
+  assert.deepEqual(empty.tools.map(tool => tool.name), names.slice(0, 3))
   assert.ok(!empty.sections.some(section => section.name === 'tavern:play-chat-diagnostics'))
   const linked = await assemble([{ kind: 'play-chat' }])
   assert.match(linked.sections.find(section => section.name === 'tavern:play-chat-diagnostics').text, /tavern_read_play_chat.*overview/)
-  mode = 'story'
-  assert.deepEqual((await assemble([{ kind: 'play-chat' }])).tools, [])
+  for (mode of ['story', 'script']) assert.deepEqual((await assemble([{ kind: 'play-chat' }])).tools, [])
 })
 
 for (const sessionId of ['native']) test('regeneration gates ordinary and stale inputs before preparation: '+sessionId,async()=>{
@@ -397,6 +400,7 @@ test('提交提示词按最终工具列表选择，插件工具关闭后仍留�
     appendFrame(input) { return { messages: input.messages, receipt: {} } },
     recordFrame() {},
     async visibleTools() { return visibleNames },
+    async playPluginToolNames() { return new Set(['plugin_tool']) },
     recordTools(_sessionId, tools) { recorded = tools },
     async storyOutputToolCall() { return outputToolCall },
     modePrompt() { return 'story' },
@@ -413,7 +417,7 @@ test('提交提示词按最终工具列表选择，插件工具关闭后仍留�
   assert.match(strict.sections.find(section => section.name === 'tavern:story-tool-submission').text, /写给玩家的全部内容/)
   assert.match(strict.sections.find(section => section.name === 'tavern:story-tool-submission').text, /content 之外的文字会被丢弃/)
 
-  const normal = await assemble([{ name: 'submit_story' }, { name: 'plugin_tool' }])
+  const normal = await assemble([{ name: 'submit_story' }, { name: 'plugin_tool' }, { name: 'future_dsh_tool' }])
   assert.deepEqual(normal.tools.map(tool => tool.name), ['submit_story', 'plugin_tool'])
   assert.deepEqual(recorded.map(tool => tool.name), ['plugin_tool'])
   assert.match(normal.sections.find(section => section.name === 'tavern:story-tool-submission').text, /可以先调用已开放的其他工具/)
@@ -442,7 +446,7 @@ test('提交提示词按最终工具列表选择，插件工具关闭后仍留�
 })
 
 test('插件正文生成提示要求按需补齐本轮世界书原文再交接', async () => {
-  const names = ['read_lorebook', 'grep_lorebook', 'tavern_generate_body']
+  const names = ['query_lorebook', 'tavern_generate_body']
   const strategy = createNativePlayOrchestrationStrategy({
     modeFor: async () => 'story', resolvePreset: async () => null,
     visibleTools: async () => names, controlledToolNames: new Set(names)

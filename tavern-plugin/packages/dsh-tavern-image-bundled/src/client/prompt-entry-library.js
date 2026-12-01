@@ -35,14 +35,13 @@
       }
       const field = (key, label, maxLength, placeholder) => promptField(label, h('input', { style: S.input,
         value: draft[key], maxLength, placeholder, onChange: event => patch({ [key]: event.target.value }) }))
-      return h(compact ? 'div' : 'details', { className: 'dti-template-library', 'aria-label': compact ? '引用词条编辑' : '生图词条库' },
-        !compact ? h('summary', { className: 'dti-structure-heading' }, h('strong', null, '生图词条库'),
-          h('span', { style: STRUCTURE_MUTED }, entries.length + ' / ' + limit)) : null,
+      return h(compact ? 'div' : 'details', { className: compact ? 'dti-template-library' : 'dti-content-card dti-setting-section dti-library-card', 'aria-label': compact ? '引用词条编辑' : '生图词条库' },
+        !compact ? settingSummary('生图词条库', entries.length + ' / ' + limit) : null,
         h('fieldset', { className: 'dti-entry-library', disabled: busy },
           !compact ? h('p', { style: STRUCTURE_MUTED }, '支持自然语言、标签串和混合内容。用模板里的「词条库」模块引用分组；可交给模型参考，也可命中后原样加入提示词。最多保存 1000 条，每轮匹配 32 条。') : null,
           !compact ? h('div', { style: S.row },
             h('input', { style: S.input, 'aria-label': '搜索词条', placeholder: '搜索名称或分组', value: query, onChange: event => setQuery(event.target.value) }),
-            h('button', { type: 'button', style: buttonStyle, disabled: entries.length >= limit, onClick: () => edit({
+            h('button', { type: 'button', className: 'dti-primary', disabled: entries.length >= limit, onClick: () => edit({
               id: 'entry-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''), title: '', group: '', content: '', any: '', all: '', exclude: '', priority: 0, enabled: true, always: false,
             }) }, '新建词条')) : null,
           !compact ? h('div', { style: S.row },
@@ -99,12 +98,40 @@
           note ? h('p', { role: 'status', style: STRUCTURE_MUTED }, note) : null))
     }
 
-    function PromptEntryMatches({ matches }) {
+    function TryoutSceneTerms({ entries, scene, onInsert }) {
+      const [query, setQuery] = React.useState('')
+      const [group, setGroup] = React.useState('')
+      const [message, setMessage] = React.useState('')
+      const shelf = React.useMemo(() => promptEntryShelf(entries), [entries])
+      const groups = [...new Set(shelf.filter(entry => entry.enabled !== false).map(entry => entry.group).filter(Boolean))]
+      const searched = Boolean(query.trim())
+      const source = searched ? query : group ? '' : scene
+      const matches = searchPromptEntries(shelf, source, { group, limit: 6, scene: !searched })
+      const remaining = 8000 - scene.trimEnd().length - Number(Boolean(scene.trimEnd()))
+      return h('details', { className: 'dti-tryout-terms' },
+        h('summary', { style: PROMPT_DISCLOSURE }, '查找场景词条'),
+        h('div', { className: 'dti-tryout-term-filters' },
+          h('input', { type: 'search', 'aria-label': '搜索场景词条', style: S.input, value: query, maxLength: 240,
+            placeholder: '例如：逆光、车站、浅景深', onChange: event => { setQuery(event.target.value); setMessage('') } }),
+          h('select', { 'aria-label': '词条分组', style: S.input, value: group, onChange: event => { setGroup(event.target.value); setMessage('') } },
+            h('option', { value: '' }, '全部分组'), groups.map(name => h('option', { key: name, value: name }, name)))),
+        matches.length ? h('ul', null, matches.map(entry => {
+          const text = entry.injection === 'negative' ? '排除：' + entry.content : entry.content
+          return h('li', { key: entry.id },
+            h('div', null, h('strong', null, entry.title), entry.group ? h('small', null, entry.group) : null,
+              h('p', null, entry.content)),
+            h('button', { type: 'button', className: 'dti-secondary', 'aria-label': '插入词条 ' + entry.title,
+              disabled: text.length > remaining, onClick: () => { onInsert(text); setMessage('已插入「' + entry.title + '」') } }, '插入'))
+        })) : h('small', { style: STRUCTURE_MUTED }, source.trim() || group ? '没有匹配的词条' : '输入场景后自动推荐，也可以直接搜索或选分组。'),
+        h('small', { role: 'status', style: STRUCTURE_MUTED }, message))
+    }
+
+    function PromptEntryMatches({ matches, label = '规划词条命中' }) {
       if (!matches?.length) return null
       return h('details', { className: 'dti-tryout-meta' },
-        h('summary', null, '规划词条命中 ' + matches.length + ' 条'),
+        h('summary', null, label + ' ' + matches.length + ' 条'),
         matches.map(entry => h('div', { key: entry.id, className: 'dti-tryout-text' },
           h('strong', null, [entry.group, entry.title].filter(Boolean).join(' / ')),
-          h('div', null, entry.terms.length ? '命中：' + entry.terms.join('、') : '始终候选'),
+          entry.terms ? h('div', null, entry.terms.length ? '命中：' + entry.terms.join('、') : '始终候选') : null,
           h('pre', null, entry.content))))
     }

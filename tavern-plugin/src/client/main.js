@@ -1173,9 +1173,14 @@ window.__ModuleLoader__.load({
 			return state;
 		}
 
-// @include runtime/conversation-lifecycle.js
+// @include-esm runtime/conversation-lifecycle.js as conversationLifecycleClient
+        const { createPlayWorkspaceResolver, createSessionListRecoveryModule, createConversationHostAdapter,
+            createConversationAttemptStore, createConversationLifecycleModule, createConversationPrewarmModule,
+            createStartChatRequest } = conversationLifecycleClient;
 
 // @include features/reasoning-stream.js
+
+// @include features/disable-enter-send.js
 
 // @include features/play-events.js
 
@@ -1201,6 +1206,7 @@ window.__ModuleLoader__.load({
 // @include-domain response-classification.js
 // @include-domain chat-import-batch.js
 // @include refusal-notice.js
+// @include runtime/embedded-card-images.js
 // @include runtime/frame-document.js
 
 // @include modules/host-theme.js
@@ -1260,6 +1266,7 @@ window.__ModuleLoader__.load({
 // @include modules/script-card-update.js
 // @include features/sidebar.js
 
+// @include-image-source masonry-grid.js
 // @include features/scene-images.js
 // @include modules/view-tabs.js
 // @include features/settings.js
@@ -1269,6 +1276,7 @@ window.__ModuleLoader__.load({
 // @include features/text-layout.js
 
 // @include features/user-profile.js
+// @include features/player-personas.js
 
 // @include features/guide-library.js
 // @include features/regex-library.js
@@ -1281,7 +1289,6 @@ window.__ModuleLoader__.load({
         // @include card-memory.js
 
 // @include features/skills.js
-// @include features/worldbook-inspector.js
 
 
 // @include features/preset-library.js
@@ -1469,12 +1476,14 @@ function clipReplayCore() {
 			if (slots === undefined) return;
 			if (ctx.betterSidebar) {
 				ctx.effect(() => registerTab(ctx.betterSidebar, {
-					id: "dsh-tavern:stage-config", title: "舞台配置", order: 9.75, single: true,
+					id: "dsh-tavern:stage-config", title: "舞台引擎", order: 9.75, single: true,
 					component: TavernStageConfigTab
 				}), "dsh-tavern: stage config tab");
-				tavernUiExtensions.service.registerStartGroup({ title: "舞台装置", tabs: ["dsh-tavern:stage-config"] });
+				tavernUiExtensions.service.registerStartGroup({ title: "舞台装置", tabs: ["dsh-tavern:bubbles", "dsh-tavern:stage-config"] });
 			}
-			if (ctx.betterSidebar) stageEffect(() => registerTab(ctx.betterSidebar, {
+			// Registered with the core, not with the optional stage client: its page holds and waits for the client itself
+			// (StageClientWait), so a tab left open while the client is unloaded keeps its view.
+			if (ctx.betterSidebar) ctx.effect(() => registerTab(ctx.betterSidebar, {
 				// the tab reads 「舞台设置」 (「Tavern 舞台」 was cut off).
 				id: "dsh-tavern:bubbles", title: "舞台设置", order: 9, single: true,
 				icon: function (size) { const s = size || 16; return React.createElement("svg", { width: s, height: s, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
@@ -1494,6 +1503,7 @@ function clipReplayCore() {
                 name: "conversation.view", id: "dsh-tavern:gallery", order: 12,
                 label: "画廊", inject: sessionId => ({ gallerySessionId: sessionId })
             }, SceneImageGallery)), "dsh-tavern: picture gallery");
+            registerTavernCardImageMenu(ctx);
             ctx.effect(() => slots.inject("conversation.view", () => slots.register({
                 name: "conversation.view", id: "dsh-tavern:polish", order: 13,
                 label: "精修", inject: sessionId => ({ polishSessionId: sessionId })
@@ -1516,20 +1526,7 @@ function clipReplayCore() {
             // Host shortcuts and exit registration; the plugin starts its own session runtime.
             stageEffect(() => galStageShortcut(ctx), "dsh-tavern: stage keyboard shortcut");
             stageEffect(() => galStageLifetime(), "dsh-tavern: stage visibility lifetime");
-            // The stage client is downloaded and started only for a session whose card has the stage on
-            // (view.stage, host-decided); availability = server stage ready and such a session is open.
-            const stageClientLoader = createStageClientLoader({
-                sessions: ctx.sessions, views: liveTavernView,
-                runtime: {read: ({workbench}) => rpc(workbench ? 'prepareStageWorkbench' : 'getStageRuntimeStatus', {}), subscribe: (changed, wake) => signals.subscribe('plugin:dsh-tavern-stage', 'plugin-lifecycle', changed, wake, wake)},
-                load: () => import('/api/dsh-tavern/client-assets/stage-client.mjs'),
-                install: plugin => ctx.plugin(plugin),
-                report: error => tavernErrorHub.report("舞台", error)
-            });
-            // registrations: what the stage client runs, as one owned lifetime, each time it mounts (dsh-tavern-stage entry.js).
-            // stageLeases: a gameMode view with presentation 'stage' borrowing the stage (attach/get/subscribe).
-            ctx.provide("tavernStageFrontend", Object.freeze({availability: stageClientLoader.availability, registrations: stageRegistrations, report: error => tavernErrorHub.report("舞台", error), sessionInputs: () => stageSessionInputs(ctx), stageLeases: tavernStageLeases}));
-            ctx.effect(() => { stageClientHold = stageClientLoader.hold; return () => { if (stageClientHold === stageClientLoader.hold) stageClientHold = null; }; }, "dsh-tavern: stage client hold");
-            ctx.effect(() => stageClientLoader.start(), "dsh-tavern: stage client loader");
+            installStageFrontend(ctx, signals, stageRegistrations);
 			function reconcileLibraryTabTitles() {
 				if (!ctx.betterSidebar || typeof ctx.betterSidebar.getSnapshot !== "function" || typeof ctx.betterSidebar.updateTab !== "function") return;
 				const snapshot = ctx.betterSidebar.getSnapshot();
@@ -1636,12 +1633,11 @@ function clipReplayCore() {
 					appendMentions();
 					return;
 				}
-				if (task === "user-profile") {
-					input.setDraft("/user-profile\n\n请帮我梳理长期游玩与写作偏好。");
-					appendMentions();
+				const result = await rpc("getCardTaskPrompt", { task: task }, sessionId);
+				if (result?.workbench) {
+					if (result.text) input.setDraft(result.text);
 					return;
 				}
-				const result = await rpc("getCardTaskPrompt", { task: task }, sessionId);
 				const taskPrompt = String(result && result.text || "").trim();
 				const draft = String(input.state.getSnapshot().draft || "");
 				const supplement = [draft, taskSupplement].filter(Boolean).join("\n\n");
@@ -1696,6 +1692,8 @@ function clipReplayCore() {
 			// 系统提示词与长期偏好在「预设」标签页（preset-hub.js）。
 
 			presetLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
+			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: "人设管理", order: 5, single: true,
+				component: props => React.createElement(PlayerPersonaTab, { sessionId: props.scope.sessionId, invalidateView: liveTavernView.invalidate }) }), "dsh-tavern: player personas tab");
 			resourcesLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
             ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:guide-library", title: "Guide 库", order: 9, single: true, component: GuideLibraryTab }), "dsh-tavern: guide library");
 			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:skills", title: "Skill 库", order: 8, single: true, component: props => React.createElement(TavernSkillsTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: Skill library");
@@ -1846,7 +1844,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		// @include modules/host-session-patch.js
 		// The page's session history only: the server's headless card runtime and the clip-export page have none, and
 		// would report the missing patch for the whole profile.
-		if (!window.__dshTavernHeadless && window.location?.hostname !== 'clip-export.invalid') installTavernSessionHistoryPatch(require, rpc);
+		if (!window.__dshTavernHeadless && window.location?.hostname !== 'clip-export.invalid') installTavernSessionHistoryPatch(require, rpc, liveTavernView.invalidate);
 		return module.exports;
 	})
 });

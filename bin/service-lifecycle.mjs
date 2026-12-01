@@ -11,6 +11,7 @@ import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
 import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from './settings-models-endpoints-patch.mjs'
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
+import { patchHideContinue } from './hide-continue-patch.mjs'
 import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies } from './plugin-dependencies.mjs'
 import path from 'node:path'
 import { installBundledTavernPlugins } from './bundled-tavern-plugins.mjs'
@@ -393,7 +394,10 @@ async function ensureRuntimePatches(dsh, host) {
           if (vertexProject !== null) console.log(`已从 Vertex API key 解析出 project ${vertexProject}。`)
         }
         if (vertexProject !== null) ensureVertexRoute(profileText, vertexProject)
-        if (patchPiAiVertexStream({ sdkDirectory, project: vertexProject })) {
+        const vertexPatched = patchPiAiVertexStream({ sdkDirectory, project: vertexProject })
+        if (vertexPatched === null) {
+          console.log('当前 DSH 的 pi-ai Vertex 适配器与流式工具调用补丁不符，已跳过。')
+        } else if (vertexPatched) {
           console.log(vertexProject === null
             ? '已为 pi-ai Vertex 渠道启用工具调用流式参数与最新 Gemini 模型目录。'
             : `已为 pi-ai Vertex 渠道启用工具调用流式参数与最新 Gemini 模型目录（global 端点，project ${vertexProject}）。`)
@@ -417,6 +421,14 @@ async function ensureRuntimePatches(dsh, host) {
           console.log('已让 pi-ai 对 Gemini 3 以上的工具调用默认按定义约束生成。')
         }
       }
+    }
+  } catch {}
+  // 「继续生成」补丁放在对话界面那段之前：上面那段的 return 会跳过它后面的补丁。
+  try {
+    const [conversation] = resolveHostDependencies({ dsh, host, requiredExports: { '@deepseek-ai/dsh-client-ui-conversation': null } })
+    if (conversation && !isAsarPath(conversation.directory)) {
+      const hidden = patchHideContinue(conversation.directory)
+      if (hidden === true) console.log('已隐藏 DSH 输入框报错后的「继续生成」按钮，发送键保持普通发送。')
     }
   } catch {}
   try {

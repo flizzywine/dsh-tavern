@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {createFigureRuntimes} from './figure-runtimes.js'
 import {spineRuntimeAvailable, spineRuntimeStatus, importSpineRuntime} from '../../../lib/domain/tavern-runtime-assets.js'
-import {createCardStage, watchFigureBubbleBooks, cardLorePieces} from './card-stage.js'
+import {watchFigureBubbleBooks, cardLorePieces} from './card-stage.js'
 import {modelSlotRows} from '../../../lib/domain/model-slots.js'
 import {createStageWorkflow} from './workflow.js'
 import {createVoiceBackfill} from './voice-backfill.js'
@@ -44,6 +44,8 @@ import {hasCardAssetBindings} from '../../../lib/card-asset-bindings.js'
 import {createStageClipExport} from './clip/clip-export-stage.js'
 import {createAutoCast} from './auto-cast.js'
 import {createAutoCastLibrary} from './auto-cast-library.js'
+import {createAutomaticMusic} from './auto-music-library.js'
+import {createMusicSettlement} from './auto-music-settlement.js'
 import {runCastingAssistant, runLookLender, roundStory} from './auto-cast-assistant.js'
 
 // cardsActive(): false once the plugin is disposed; card writes are refused from then on.
@@ -260,6 +262,7 @@ export async function createStageModule(core) {
     settlementQueued:stageWorkflow.settlementQueued, modService, stageDirector, chatPersistence, readStageChat,
     chatHeaderForSession:core.chatHeaderForSession, dialogueBubbles:core.dialogueBubbles,
     readReplyPrefix:core.readReplyPrefix, activeRoundBodies:core.activeRoundBodies,
+    readTavernSettings:core.readTavernSettings,
     streamed:(chat, body, turn, isCurrent) => autoCast?.streamed(chat.cardPath, body, chat, turn, isCurrent)
   })), 'dsh-tavern: stage story observations')
   // Keep the opening hook independent of the shared story observer's commit/stream hooks.
@@ -303,13 +306,35 @@ export async function createStageModule(core) {
         const raw = (await deps.readCardWorkspace(cardPath))?.raw, extension = raw && hasCardAssetBindings(raw) ? readCardAssetExtension(raw) : null
         return effectiveAutoCast(extension, autoCastSettings.read().values, effectiveCardStage(extension, core.assetEngineSettings.read().values).dialogue)
       }
-      // Whether each part's service is set up, for 自动素材's page (「⚠ 未配置」 beside its switch): 配图's image channel, a voice
-      // service other than the browser's own (a key filled in).
+      const musicGeneration = () => ctx.get('musicGeneration')
+      // Report service readiness independently of the card's switches.
       const autoCastServices = async () => {
-        const [image, voices] = await Promise.all([deps.pluginApi.imageProviders()[0]?.status(), ctx.get('tts')?.listVoiceServices()])
-        return {sprites:image?.ready === true, voices:!!voices?.services.some(row => row.kind !== 'browser' && row.state !== 'needs-key')}
+        const [image, voices, music] = await Promise.all([
+          deps.pluginApi.imageProviders()[0]?.status(), ctx.get('tts')?.listVoiceServices(), musicGeneration()?.available(),
+        ])
+        return {sprites:image?.ready === true, voices:!!voices?.services.some(row => row.kind !== 'browser' && row.state !== 'needs-key'), music:music === true}
       }
-      const autoCastLibrary = createAutoCastLibrary({getLibrary:() => ctx.get('assetLibrary'), getReading:() => ctx.get('tts')?.reading?.() ?? null})
+      const assetLibrary = () => ctx.get('assetLibrary')
+      ctx.effect(() => ctx.get('tavern').settlementTask(createMusicSettlement({
+        request:createAutomaticMusic({library:assetLibrary, generation:musicGeneration, store:deps.profileData,
+          warn:message => ctx.logger.warn('AUTO_MUSIC_FAILED %s', message)}),
+        async view(gameId) {
+          const library = assetLibrary()
+          if (!library) return null
+          const head = await core.chatHeaderForSession(gameId, ['mode', 'cardPath', 'contextCompaction.operation.status'])
+          if (!head?.cardPath || !['story','script'].includes(head.mode) || core.backgroundBlocked(head)) return null
+          const {cardPath} = head
+          const {music, level} = await castSettings(cardPath)
+          if (!music || !await musicGeneration()?.available()) return null
+          const chat = await readStageChat.view(gameId, {chainOnly:true})
+          if (!chat || chat.cardPath !== cardPath) return null
+          const stage = await stageDirector.musicView(chat)
+          if (!stage) return null
+          const automaticPack = await library.cardAutomaticPack({path:cardPath, create:false})
+          return {...stage, cardPath, level, automaticPackId:automaticPack?.packId}
+        },
+      })), 'dsh-tavern: automatic music after settlement')
+      const autoCastLibrary = createAutoCastLibrary({getLibrary:assetLibrary, getReading:() => ctx.get('tts')?.reading?.() ?? null})
       autoCast = createAutoCast({store:deps.profileData, settings:castSettings,
         library:autoCastLibrary,
 
@@ -336,10 +361,10 @@ export async function createStageModule(core) {
         async beforePlan({gameId, turn, signal}) { const cardPath = await castCard(gameId); if (cardPath) await autoCast.awaitCast(cardPath, gameId, turn, signal) },
         async awaitReferences({gameId, figures, signal}) { const cardPath = await castCard(gameId); return cardPath ? autoCast.awaitSettei(cardPath, figures, signal) : {unavailable:[]} },
         // Dress each picture at its anchor paragraph, using the recorded stage, running preview or carried baseline.
-        async wearing({gameId, turn, anchor}) {
+        async wearing({gameId, turn, anchor, para}) {
           const chat = await deps.chatForSession(gameId)
           if (!chat || chat.mode === 'card') return []
-          return stageImageOutfits(await stageDirector.get(chat, turn, null, {readOnly:true}), anchor)
+          return stageImageOutfits(await stageDirector.get(chat, turn, null, {readOnly:true}), anchor, para)
         }
       }), 'dsh-tavern: CG waits for 自动素材, dressed as the stage')
       const requests = createStageRequests(Object.create(deps, {sceneCg:{value:sceneCg}}), {managedModManagement,modConfigHost,modService,clipExport,autoCastSettings,
@@ -382,9 +407,8 @@ export function createStageAssets(core) {
     const raw = (await readCardWorkspace(cardPath))?.raw
     return effectiveCardStage(raw && hasCardAssetBindings(raw) ? cardAssetExtensionView(raw) : null, assetEngineSettings.read().values)[key] === true
   }
-  const cardStage = createCardStage({cardStorage:core.cardStorage,measure:core.measure,
-    getTts,getEngine:() => assetEngineSettings.read().values,
-    getAssetLibrary:() => ctx.get('assetLibrary'),getGlobalEnabledPackIds:() => ctx.get('assetPackSettings')?.read().values.globalEnabledPackIds || []})
+  // 对话气泡 and the card's skin: the core's (createCardStage), so bubbles work without the stage.
+  const {cardStage} = core
   ctx.effect(() => core.modelSlots.register('dsh-tavern-stage',{
     async rows(context) {
       if (context?.sessionId && (!context.cardPath || !await cardStageSwitch(context.cardPath, 'stage'))) return []

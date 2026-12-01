@@ -11,7 +11,7 @@
 //   (entry: the page stands in for this stage entry - a showOn page opened by entering the stage - not one opened in play);
 //   onCloseRequest(fn) → its unsubscribe (closeControl 'page': Esc, the page's shortcut and the backdrop ask the page,
 //   which goes back inside itself or calls close(); with no listener the request closes, as without the declaration);
-//   close(); open(id) another page; openSettings() the stage's 设置; fillInput(text) fills the stage's 自由输入 (never sends);
+//   close(); open(id) another page; openSettings() the stage's 设置; fillInput(text, {key}) adds to the stage's 自由输入 after what is there (never sends; the same key replaces its earlier piece);
 //   asset({kind, id, variant?, file?, size?}) → Promise<blob: URL> of a file of the card's own bound packs; assets(kind);
 //   the title-screen actions, each the stage's or core's existing way: newGame() on a saved chat (it has a player message)
 //   the card's 游戏准备 for another chat after the core confirm, on an unsaved one the card's
@@ -33,6 +33,9 @@ function createStageStatusPanel({React, window, document, rpc, signals, themeTok
 const FACE_PX = 96;
 let disposed = false;
 const open = new Set(), faceData = new Map(), readers = new Map();
+// Bounds for what a long session keeps: face data: URLs by count, page asset blobs by total bytes (oldest read first).
+const FACE_CACHE_MAX = 128, BLOB_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const blobCache = new Map(); let blobBytes = 0;
 const readPage = (sessionId, page, withHtml) => rpc('readCardPage', {sessionId, page, withHtml}, sessionId).then(result => result?.page || null);
 const copy = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 const pageToken = () => 'card-page:' + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -78,12 +81,14 @@ const latestTurn = helper => Math.max(1, ...Object.keys(helper?.turnMessageIds |
 // A face URL from the avatar cache (blob:) as a data: URL the page can keep and an untrusted frame could load.
 function faceDataUrl(url) {
     if (/^data:/i.test(url)) return Promise.resolve(url);
+    if (faceData.has(url)) { const kept = faceData.get(url); faceData.delete(url); faceData.set(url, kept); return kept; }
     if (!faceData.has(url)) faceData.set(url, window.fetch(url).then(response => response.blob()).then(blob => new Promise((resolve, reject) => {
         const reader = new window.FileReader();
         reader.onload = () => resolve(String(reader.result));
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(blob);
     })).catch(error => { faceData.delete(url); throw error; }));
+    while (faceData.size > FACE_CACHE_MAX) faceData.delete(faceData.keys().next().value);
     return faceData.get(url);
 }
 
@@ -118,7 +123,7 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + 'window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!=="function")throw new TypeError("onData 需要一个函数");listeners.add(fn);return function(){listeners.delete(fn);};},'
         + 'onCloseRequest:function(fn){if(typeof fn!=="function")throw new TypeError("onCloseRequest 需要一个函数");closers.add(fn);return function(){closers.delete(fn);};},'
         + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
-        + 'fillInput:function(text){return call("fillInput",{text:String(text==null?"":text)});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
+        + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
         + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},'
         + 'opening:function(userName){return call("opening",{userName:String(userName==null?"":userName)});},startGame:function(choice){return call("startGame",choice||{});},'
         + 'newGame:function(){return call("newGame");},continueGame:function(){return call("continue");},openGallery:function(){return call("gallery");},openBacklog:function(){return call("backlog");},exit:function(){return call("exit");},'
@@ -133,7 +138,11 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
 // One reader per session page for the client's lifetime: the page's preload and its later asset() calls share the blobs.
 function assetReader(sessionId, page) {
     const key = sessionId + '\n' + page;
-    if (!readers.has(key)) readers.set(key, createAssetReader(sessionId, page));
+    if (!readers.has(key)) {
+        // another session's readers (and their blobs) are not needed once this one reads
+        for (const [other, reader] of readers) if (reader.sessionId !== sessionId) { readers.delete(other); reader.release(); }
+        readers.set(key, createAssetReader(sessionId, page));
+    }
     return readers.get(key);
 }
 const refKey = ref => JSON.stringify([ref?.kind, ref?.id, ref?.variant, ref?.file, ref?.size]);
@@ -165,10 +174,26 @@ function createAssetReader(sessionId, page) {
             return await response.blob();
         } finally { try { service().releaseLease(lease.ticket); } catch (_) {} }
     }
-    const remember = (ref, task) => { const key = refKey(ref); blobs.set(key, task.catch(error => { blobs.delete(key); throw error; })); return blobs.get(key); };
+    // Each settled blob counts against the shared byte budget; past it the oldest blobs of any reader are dropped (a dropped
+    // ref is simply fetched again on its next read).
+    const remember = (ref, task) => {
+        const key = refKey(ref), kept = task.catch(error => { if (blobs.get(key) === kept) blobs.delete(key); throw error; });
+        blobs.set(key, kept);
+        kept.then(blob => {
+            if (blobs.get(key) !== kept) return;
+            blobCache.set(kept, {size: blob?.size || 0, drop: () => blobs.delete(key)}); blobBytes += blob?.size || 0;
+            while (blobBytes > BLOB_CACHE_MAX_BYTES && blobCache.size > 1) {
+                const [oldest, entry] = blobCache.entries().next().value;
+                blobCache.delete(oldest); blobBytes -= entry.size; entry.drop();
+            }
+        }, () => {});
+        return kept;
+    };
     const read = ref => blobs.get(refKey(ref)) || remember(ref, locate(ref).then(fetchBlob));
     // a preload row the page read already located: fetched now
     read.preload = ({ref, place}) => blobs.get(refKey(ref)) || remember(ref, fetchBlob(place));
+    read.sessionId = sessionId;
+    read.release = () => { for (const task of blobs.values()) { const entry = blobCache.get(task); if (entry) { blobCache.delete(task); blobBytes -= entry.size; } } blobs.clear(); };
     read.list = async kind => (await rpc('listCardPageAssets', {sessionId, page, kind}, sessionId))?.assets || [];
     return read;
 }
@@ -244,7 +269,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         }
         if (method === 'fillInput') {
             if (typeof fillInput !== 'function') throw new Error('舞台输入框不可用');
-            fillInput(sessionId, String(args?.text ?? ''));
+            fillInput(sessionId, String(args?.text ?? ''), String(args?.key ?? ''));
             onAction('fill');
             return {filled: true};
         }
@@ -629,7 +654,7 @@ return {usePages, Overlay, Performance, PluginPanel, open: openCardPage, dispose
         try { current.dispose(); } catch (error) { errors.push(error); }
     }
     faceData.clear();
-    readers.clear();
+    readers.clear(); blobCache.clear(); blobBytes = 0;
     if (errors.length) throw new AggregateError(errors, 'Stage card page cleanup failed');
 }};
 }

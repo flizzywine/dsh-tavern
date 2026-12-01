@@ -4,6 +4,50 @@
     ]
     const PROMPT_FIELDS = { display: 'grid', gap: 10, marginTop: 10, minWidth: 0 }
     const PROMPT_DISCLOSURE = { cursor: 'pointer', fontSize: 13, fontWeight: 600 }
+    const PROMPT_WORKSPACE_CSS = `
+.dti-workbench { --dti-settings-inset: 16px; min-width: 0; max-width: 900px; margin-inline: auto; }
+.dti-workbench > fieldset { display: grid; gap: 16px; }
+.dti-workbench fieldset { min-width: 0; }
+.dti-workbench :is(input:not([type=checkbox]), select, textarea) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.dti-workbench-current { margin: 0 0 10px; color: var(--dti-muted); overflow-wrap: anywhere; font-size: 12px; }
+.dti-workbench-current strong { color: var(--dti-ink); }
+.dti-workbench-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px 14px; }
+.dti-workbench-toolbar > label { max-width: 350px; }
+.dti-workbench-actions, .dti-workbench-add { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; }
+.dti-workbench-actions > button { white-space: nowrap; }
+.dti-workbench-status { margin-block: 8px 0; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dti-workbench-status:empty { display: none; }
+.dti-workbench-control > details { margin-top: 12px; border-top: 1px solid var(--dti-line); }
+.dti-workbench .dti-setting-sections, .dti-workbench .dti-workbench-modules { padding: 0; }
+.dti-workbench .dti-setting-sections > .dti-setting-section + .dti-setting-section { border-top: 1px solid var(--dti-line); }
+.dti-workbench .dti-module-heading { display: flex; align-items: center; gap: 8px; padding: 15px 16px; }
+.dti-workbench .dti-module-heading h2 { margin: 0; color: var(--dti-ink); font-size: 15px; font-weight: 650; }
+.dti-workbench .dti-inline-blocks { display: block; padding: 0; border-top: 1px solid var(--dti-line); }
+.dti-workbench .dti-inline-block { display: block; padding: 0; }
+.dti-workbench .dti-inline-block + .dti-inline-block { border-top: 1px solid var(--dti-line); }
+.dti-workbench .dti-module-summary { box-sizing: border-box; min-height: 48px; padding: 12px 16px; list-style: none; }
+.dti-workbench .dti-module-summary::-webkit-details-marker { display: none; }
+.dti-workbench .dti-module-summary:hover, .dti-workbench .dti-module-disclosure[open] > summary { background: var(--dti-subtle); }
+.dti-workbench .dti-module-summary > span { max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
+.dti-workbench .dti-module-summary > svg { margin: 0; }
+.dti-workbench .dti-module-body { gap: 10px; padding: 10px 16px 16px; }
+.dti-workbench .dti-module-actions { padding-top: 8px; border-top: 1px solid var(--dti-line); }
+.dti-workbench-add { padding: 12px 16px; border-top: 1px solid var(--dti-line); border-radius: 0 0 9px 9px; background: var(--dti-subtle); }
+.dti-workbench .dti-workbench-modules > p { padding-inline: 16px; }
+.dti-workbench .dti-workbench-add > select { flex: 1 1 130px; max-width: min(100%, 250px); }
+.dti-workbench-file { position: relative; white-space: nowrap; }
+.dti-workbench-file > input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.dti-workbench-file:focus-within { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dti-workbench .dti-entry-library { padding-inline: 0; }
+.dti-workbench .dti-entry-library > button { justify-self: start; }
+.dti-workbench .dti-structure-targets, .dti-workbench .dti-prompt-tryout { padding-top: 0; border: 0; }
+.dti-workbench .dti-prompt-tryout { border-radius: 0; background: transparent; }
+.dti-workbench .dti-tryout-header { padding-inline: 0; }
+@container dti-settings (max-width: 460px) {
+  .dti-workbench-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .dti-workbench .dti-inline-block-title label { flex-basis: 120px; }
+}
+`
     const promptArea = height => ({ ...S.input, display: 'block', width: '100%', minHeight: height,
       maxHeight: 'min(42vh, 360px)', boxSizing: 'border-box', resize: 'vertical', lineHeight: 1.55 })
     const promptField = (label, control) => h('label', { style: { display: 'grid', gap: 4, fontSize: 12, minWidth: 0 } }, label, control)
@@ -229,36 +273,58 @@
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 0)
       }
-      return h('div', { style: S.card },
-        h('div', { style: { fontWeight: 600, fontSize: 16 } }, '生图工作台'),
-        h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } },
-          '当前渠道使用：' + (config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || '模块化模板') + ' · '
-          + (PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1] || '自动')),
+      const effectiveName = config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || '模块化模板'
+      const effectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1] || '自动'
+      const purpose = structure.purpose || 'both'
+      const purposeLabel = { both: '生成与改图', generate: '生成图片', edit: '编辑已有图片' }[purpose]
+      const targets = structure.targets || []
+      return h('section', { className: 'dti-workbench', 'aria-label': '生图工作台' },
+        h('style', null, PROMPT_WORKSPACE_CSS),
         !structureSupported ? h('p', { role: 'status', style: STRUCTURE_MUTED }, '请重启 DSH NEXT 载入结构编辑器。') : null,
         structureSupported ? h('fieldset', { disabled: busy, style: { border: 0, padding: 0, margin: 0, minWidth: 0 } },
-          h('div', { className: 'dti-template-toolbar', style: S.row },
+          h('section', { className: 'dti-content-card dti-workbench-control' },
+          h('p', { className: 'dti-workbench-current' }, '当前渠道使用 ', h('strong', null, effectiveName), ' · ' + effectiveFormat),
+          h('div', { className: 'dti-workbench-toolbar' },
             promptField('正在编辑的模板', h('select', { 'aria-label': '正在编辑的模板', style: S.input, value: selected, onChange: event => { select(event.target.value); setMessage('') } },
               h('option', { value: '' }, fallback?.name || '模块化模板'),
               [...library.filter(item => item.id !== 'structured-template'), ...draft].map(item => h('option', { key: item.id, value: item.id }, item.project ? item.project + ' / ' + item.name : item.name || '未命名')))),
-            editable ? h('button', { type: 'button', style: S.tab(true), onClick: () => persist(draft, activeId) }, '保存工作台') : null,
-            profile && selected !== activeId ? h('button', { type: 'button', style: buttonStyle, onClick: () => persist(draft, selected) },
-              selected ? '保存并设为默认' : '使用默认模板') : null,
-            h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(null, true) }, '新建模板'),
-            editable && profile ? h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(profile) }, '复制模板') : null,
-            profile && !editable ? h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(profile) }, '复制并编辑') : null,
-            h('button', { type: 'button', style: buttonStyle, disabled: !workspace.canUndo, onClick: () => { workspace.undo(); setMessage('') } }, '撤销模板修改'),
-            workspace.dirty ? h('button', { type: 'button', style: buttonStyle, onClick: () => {
-              if (window.confirm('放弃本地模板草稿，恢复已保存内容？')) {
-                workspace.reset()
-                clearLegacyDrafts()
-                setMessage('')
-              }
-            } }, '放弃模板草稿') : null,
-            h('span', { role: 'status', style: STRUCTURE_MUTED }, workspace.conflict ? '模板已在别处更新，请先保留或放弃本地草稿。'
-              : message || (workspace.dirty ? '本地草稿已保留' : ''))),
-          h('div', { style: S.row }, promptField('模板用途', h('select', { 'aria-label': '模板用途', style: S.input, value: structure.purpose || 'both', onChange: event => editStructure({ purpose: event.target.value }) },
-            h('option', { value: 'both' }, '生成与改图'), h('option', { value: 'generate' }, '生成图片'), h('option', { value: 'edit' }, '编辑已有图片')))),
-          h('details', { style: S.card }, h('summary', { style: PROMPT_DISCLOSURE }, '随机模板'),
+            h('div', { className: 'dti-workbench-actions' },
+              editable ? h('button', { type: 'button', className: 'dti-primary', onClick: () => persist(draft, activeId) }, '保存工作台') : null,
+              profile && !editable ? h('button', { type: 'button', className: 'dti-primary', disabled: draft.length >= limit, onClick: () => append(profile) }, '复制并编辑') : null,
+              h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit, onClick: () => append(null, true) }, '新建模板'))),
+          h('p', { role: 'status', className: 'dti-workbench-status' }, workspace.conflict ? '模板已在别处更新，请先保留或放弃本地草稿。'
+            : message || (workspace.dirty ? '本地草稿已保留' : '')),
+          h('details', { className: 'dti-setting-section' }, settingSummary('模板操作'),
+            h('div', { className: 'dti-setting-body dti-workbench-actions' },
+              profile && selected !== activeId ? h('button', { type: 'button', style: buttonStyle, onClick: () => persist(draft, selected) },
+                selected ? '保存并设为默认' : '使用默认模板') : null,
+              editable && profile ? h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(profile) }, '复制模板') : null,
+              workspace.conflict && workspace.dirty ? h('button', { type: 'button', style: buttonStyle, onClick: () => {
+                if (window.confirm('放弃本地模板草稿，恢复已保存内容？')) {
+                  workspace.reset()
+                  clearLegacyDrafts()
+                  setMessage('')
+                }
+              } }, '放弃模板草稿') : null))),
+          h('section', { className: 'dti-content-card dti-workbench-modules', 'aria-label': '提示词模块' },
+            profile ? h(PromptStructureEditor, { key: 'blocks-' + selected, structure: { ...structure, format }, editable, workflows, moduleTypes: config.promptModuleTypes || [], styles: config.stylePresets || [], entries: config.promptEntries || [], definitions, renderResource, onChange: editStructure })
+              : h('p', { style: STRUCTURE_MUTED }, '选择模板后可编辑模块。')),
+          h('section', { className: 'dti-content-card dti-setting-sections', 'aria-label': '模板属性' },
+          h('details', { className: 'dti-setting-section', onToggle: event => setTryoutOpen(event.currentTarget.open) },
+            settingSummary('试写台'),
+            h('div', { className: 'dti-setting-body' }, h(PromptTryout, { open: tryoutOpen, config, options, definitions, profile, format }))),
+          profile ? h(PromptInputEditor, { inputs: structure.inputs || [], editable, onChange: inputs => editStructure({ inputs }) }) : null,
+          h('details', { className: 'dti-setting-section' }, settingSummary('模板用途', purposeLabel),
+            h('div', { className: 'dti-setting-body' }, promptField('模板用途', h('select', { 'aria-label': '模板用途', style: S.input, disabled: !editable, value: purpose, onChange: event => editStructure({ purpose: event.target.value }) },
+              h('option', { value: 'both' }, '生成与改图'), h('option', { value: 'generate' }, '生成图片'), h('option', { value: 'edit' }, '编辑已有图片'))))),
+          profile ? h(PromptScenarioEditor, { structure, editable, onChange: editStructure }) : null,
+          h('details', { className: 'dti-setting-section' }, settingSummary('渠道与工作流', targets.length ? targets.length + ' 项绑定' : '未指定'),
+            h('div', { className: 'dti-setting-body' },
+              editable ? h(PromptStructureTargets, { key: 'targets-' + selected, targets, options, claimed,
+                onChange: targets => editStructure({ targets }) })
+                : h('p', { style: STRUCTURE_MUTED }, '复制此模板后可编辑生成接口。'))),
+          h('details', { className: 'dti-setting-section' }, settingSummary('随机模板', config.randomPromptTemplates ? '已启用' : '未启用'),
+            h('div', { className: 'dti-setting-body' },
             h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.randomPromptTemplates === true, onChange: event => save({ randomPromptTemplates: event.target.checked }) }), '每次生图随机选择模板'),
             config.randomPromptTemplates ? h('div', { style: PROMPT_FIELDS },
               [{ id: '__default__', name: fallback.name }, ...draft.filter(item => item.enabled !== false)].map(item => h('label', { key: item.id, style: S.row },
@@ -268,17 +334,10 @@
                   const next = event.target.checked ? [...new Set([...current, item.id])] : current.filter(id => id !== item.id)
                   if (!next.length) return
                   save({ randomTemplateIds: next })
-                } }), item.name || '未命名模板'))) : null),
-          h('section', { style: S.card, 'aria-label': '提示词模块' },
-            !profile ? h('div', { style: STRUCTURE_MUTED }, '选择模板后可编辑模块。') : h(React.Fragment, null,
-                h(PromptStructureEditor, { key: 'blocks-' + selected, structure: { ...structure, format }, editable, workflows, moduleTypes: config.promptModuleTypes || [], styles: config.stylePresets || [], entries: config.promptEntries || [], definitions, renderResource, onChange: editStructure })),
-            profile ? h(PromptInputEditor, { inputs: structure.inputs || [], editable, onChange: inputs => editStructure({ inputs }) }) : null,
-            h('div', { style: PROMPT_FIELDS }, h('strong', null, '渠道与工作流'),
-              editable ? h(PromptStructureTargets, { key: 'targets-' + selected, targets: structure.targets, options, claimed,
-                onChange: targets => editStructure({ targets }) })
-                : h('p', { style: STRUCTURE_MUTED }, '复制此模板后可编辑生成接口。'))),
-          h('details', { className: 'dti-template-library', 'aria-label': '模板库' },
-            h('summary', { className: 'dti-structure-heading' }, h('strong', null, '管理模板'), h('span', { style: STRUCTURE_MUTED }, saved.length + ' 套已保存')),
+                } }), item.name || '未命名模板'))) : null)),
+          h('details', { className: 'dti-setting-section', 'aria-label': '模板库' },
+            settingSummary('管理模板', saved.length + ' 套已保存'),
+            h('div', { className: 'dti-setting-body' },
             h('div', { style: S.row, className: 'dti-template-filters' },
               h('input', { 'aria-label': '搜索模板', placeholder: '搜索模板名或项目', style: S.input, value: query, onChange: event => setQuery(event.target.value) }),
               h('select', { 'aria-label': '筛选项目', style: S.input, value: projectFilter, onChange: event => setProjectFilter(event.target.value) },
@@ -309,14 +368,21 @@
             h('textarea', { 'aria-label': '导入预设 JSON', value: importText, style: promptArea(64), onChange: event => setImportText(event.target.value) }),
             h('div', { style: S.row },
               h('button', { type: 'button', style: buttonStyle, disabled: !importText.trim(), onClick: () => importPresets() }, '导入 JSON'),
-              h('label', { style: buttonStyle }, '导入文件', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模板文件', style: { maxWidth: 170 }, onChange: async event => {
+              h('label', { className: 'dti-workbench-file', style: buttonStyle }, '导入文件', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模板文件', onChange: async event => {
                 const file = event.target.files?.[0]; event.target.value = ''; if (file) { try { importPresets(await file.text()) } catch (error) { setMessage('导入失败：' + error.message) } }
               } })),
               profile ? h('button', { type: 'button', style: buttonStyle, onClick: () => exportPresets([profile]) }, '导出当前模板') : null,
-              h('button', { type: 'button', style: buttonStyle, disabled: !draft.length, onClick: () => exportPresets() }, '导出 JSON'))))) : null,
-        structureSupported ? h('details', { style: S.card, onToggle: event => setTryoutOpen(event.currentTarget.open) },
-          h('summary', { style: PROMPT_DISCLOSURE }, '试写台'),
-          h(PromptTryout, { open: tryoutOpen, config, options, definitions, profile, format })) : null)
+              h('button', { type: 'button', style: buttonStyle, disabled: !draft.length, onClick: () => exportPresets() }, '导出 JSON'))))))) : null)
+    }
+
+    const PROMPT_TRIAL_SCENE = 'A traveler in a rust-colored coat waits on a rain-soaked train platform at dusk.'
+
+    function plannedPromptFields(plan) {
+      return { drawImage: plan.drawImage, referenceSubjects: plan.subjects, negative: plan.negative || '', characters: plan.characters, size: plan.size }
+    }
+
+    function newPromptTryoutId() {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
     }
 
     function PromptTryout({ open, config, options, definitions, profile, format }) {
@@ -345,7 +411,7 @@
       const adopted = scenePlan?.sourceKey === sourceKey ? scenePlan : null
       const payload = open && config.promptWorkbench && scene.trim() ? JSON.stringify({ text: adopted?.prompts || scene, target, generationMode: generationMode || config.generationMode || 'text',
         template: profile ?? null, usage, compare, inputs, ...(useSubject ? { subjects: [subject] } : {}),
-        ...(adopted ? { referenceSubjects: adopted.subjects, negative: adopted.negative || '', characters: adopted.characters, size: adopted.size } : {}) }) : ''
+        ...(adopted ? plannedPromptFields(adopted) : {}) }) : ''
       React.useEffect(() => {
         if (!payload) return
         const controller = new AbortController()
@@ -371,7 +437,7 @@
           const result = await jsonFetch(BASE + '/prompt-plan', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ ...JSON.parse(payload), text: scene, sessionId: String(lastSessionId || ''), forceFresh }), signal: controller.signal })
           if (!controller.signal.aborted) {
-            setPlan({ sourceKey, plans: result.plans, entryMatches: result.entryMatches, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
+            setPlan({ sourceKey, plans: result.plans, entryMatches: result.entryMatches, sceneTerms: result.sceneTerms, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
             const first = result.plans?.find(item => item.prompts && !item.subjectsError)
             if (first) setScenePlan({ ...first, sourceKey })
           }
@@ -401,8 +467,7 @@
       const shown = payload && (ready || (preview?.result ? preview : null))
       async function drawOne(runMechanism = false) {
         if (submitting.current || running || !ready?.result?.token) return
-        const requestId = draw?.error && !draw.job && draw.token === ready.result.token ? draw.requestId
-          : Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
+        const requestId = draw?.error && !draw.job && draw.token === ready.result.token ? draw.requestId : newPromptTryoutId()
         const token = ready.result.token
         submitting.current = true
         setDraw({ busy: true, token, requestId })
@@ -459,12 +524,13 @@
 
             promptField('测试场景', h('textarea', { 'aria-label': '测试场景', style: promptArea(112), value: scene, maxLength: 8000,
               placeholder: '贴一段正文试规划，或输入场景预览提示词', onChange: event => { setScene(event.target.value); setCopied('') } })),
+            h(TryoutSceneTerms, { entries: config.promptEntries || [], scene, onInsert: append }),
             h('div', { className: 'dti-tryout-controls' },
               h('button', { type: 'button', style: S.tab(true), disabled: !payload || planning, onClick: () => tryPlan() }, planning ? '生成中…' : '生成提示词'),
               plan?.sourceKey === sourceKey && !plan.error ? h('small', { role: 'status' }, (plan.elapsedMs / 1000).toFixed(2) + ' 秒' + (plan.cached ? ' · 已复用结果' : '')) : null,
               !scene.trim() ? h('select', { 'aria-label': '填入试写案例', style: S.input, value: '', onChange: event => setScene(event.target.value) },
                 h('option', { value: '', disabled: true }, '填入试写案例'),
-                h('option', { value: 'A traveler in a rust-colored coat waits on a rain-soaked train platform at dusk.' }, '剧情插画 · 雨夜站台'),
+                h('option', { value: PROMPT_TRIAL_SCENE }, '剧情插画 · 雨夜站台'),
                 h('option', { value: 'A head-and-shoulders portrait with side lighting, a plain slate backdrop, and a clearly visible silhouette.' }, '人物立绘 · 侧光半身像'),
                 h('option', { value: 'A quiet teahouse interior, warm window light across empty wooden tables, wide shot.' }, '舞台背景 · 午后茶馆')) : null,
               people.length ? h('select', { 'aria-label': '插入人物', style: S.input, value: '',
@@ -503,6 +569,7 @@
         plan?.sourceKey === sourceKey ? h('details', { className: 'dti-tryout-output', 'aria-label': '模型原稿' },
           h('summary', { style: PROMPT_DISCLOSURE }, '模型原稿'),
           h(PromptEntryMatches, { matches: plan.entryMatches }),
+          h(PromptEntryMatches, { matches: plan.sceneTerms, label: '场景参考词条' }),
           h(PromptAssemblyTrace, { result: plan }),
           plan.cached ? h('div', { style: S.row },
             h('span', { style: STRUCTURE_MUTED }, '已复用相同输入的规划结果'),
@@ -529,32 +596,22 @@
     function ImageOutputSettings({ config, save }) {
       const [quality, setQuality] = React.useState(null)
       const [background, setBackground] = React.useState(null)
-      return h('details', { style: S.card },
-        h('summary', { style: PROMPT_DISCLOSURE }, '图片输出'),
-        h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.jpegOutput === true,
-          onChange: event => save({ jpegOutput: event.target.checked }) }), '将 PNG 转为 JPEG'),
-        config.jpegOutput ? h('div', { style: S.row },
-          promptField('JPEG 质量', h('input', { type: 'number', min: 50, max: 100, style: { ...S.input, width: 85 },
-            value: quality ?? config.jpegQuality ?? 88, onChange: event => setQuality(event.target.value) })),
-          promptField('透明底色', h('input', { type: 'color', value: background ?? config.jpegBackground ?? '#ffffff',
-            onChange: event => setBackground(event.target.value) })),
-          h('button', { type: 'button', style: buttonStyle, onClick: () => save({ jpegQuality: quality ?? config.jpegQuality, jpegBackground: background ?? config.jpegBackground }) }, '保存输出设置')) : null)
+      return h('details', { className: 'dti-setting-section' },
+        settingSummary('图片输出', config.jpegOutput ? 'PNG 转 JPEG' : '保留原格式'),
+        h('div', { className: 'dti-setting-body' },
+          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.jpegOutput === true,
+            onChange: event => save({ jpegOutput: event.target.checked }) }), '将 PNG 转为 JPEG'),
+          config.jpegOutput ? h('div', { style: S.row },
+            promptField('JPEG 质量', h('input', { type: 'number', min: 50, max: 100, style: { ...S.input, width: 85 },
+              value: quality ?? config.jpegQuality ?? 88, onChange: event => setQuality(event.target.value) })),
+            promptField('透明底色', h('input', { type: 'color', value: background ?? config.jpegBackground ?? '#ffffff',
+              onChange: event => setBackground(event.target.value) })),
+            h('button', { type: 'button', style: buttonStyle, onClick: () => save({ jpegQuality: quality ?? config.jpegQuality, jpegBackground: background ?? config.jpegBackground }) }, '保存输出设置')) : null))
     }
 
-    function PromptIntegrationPanel({ config, cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }) {
-      const access = config.imageIntegration || {}
+    function CardStudioSettings({ cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }) {
       return h('div', { style: PROMPT_FIELDS },
-        h('div', { style: S.card },
-          h('div', { style: { fontSize: 14, fontWeight: 600 } }, '舞台与第三方插件'),
-          h('div', { style: { fontSize: 12, marginTop: 6 } }, access.ready ? '可用渠道：' + access.channelName : access.reason || '当前宿主未提供生图接口'),
-          access.ready ? h('div', { style: { ...STRUCTURE_MUTED, marginTop: 4 } }, '舞台使用的模板：' + (access.templateName || '无模板')) : null,
-          h('details', { style: { marginTop: 10 } },
-            h('summary', { style: PROMPT_DISCLOSURE }, '接入方式'),
-            h('p', null, '舞台和素材工具使用 stage 用途。插件可通过服务端接口传入自定义 usage，调用时按用途和渠道选择模块。'),
-            h('pre', { style: { overflow: 'auto', whiteSpace: 'pre-wrap' } }, 'await tavern.listImageModels()\nawait tavern.generateImage({ prompt, width, height })'),
-            h('p', null, '服务端插件可从 dsh-tavern-image/prompts 读取模板，从 dsh-tavern-image/generation 调用 composePluginImagePrompt 预览拼接结果。'),
-            h('pre', { style: { overflow: 'auto', whiteSpace: 'pre-wrap' } }, "import { composePluginImagePrompt } from 'dsh-tavern-image/generation'\ncomposePluginImagePrompt(config, { channel, prompt, usage: 'my-plugin' })"))),
-        h('label', { style: { ...S.card, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 } },
+        h('label', { className: 'dti-switch-row' },
           '启用卡片生图', h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', 'aria-label': '启用卡片生图',
             disabled: cardToggleBusy || cardEnabled === null, checked: cardEnabled === true, onChange: event => toggleCardStudio(event.target.checked) })),
         cardToggleNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, cardToggleNote) : null)
@@ -564,12 +621,16 @@
       const templates = (config.promptPresets || []).filter(item => item.enabled !== false && item.structure?.blocks?.length && item.structure.purpose !== 'edit')
         .concat((config.promptPresetLibrary || []).filter(item => item.registered || item.id?.startsWith('galgame-')))
       const selected = templates.some(item => item.id === config.activePromptPreset) ? config.activePromptPreset : ''
-      return h('section', { style: S.card, 'aria-label': '生图模板绑定' },
-        h('div', { style: S.row }, promptField('生图使用的模板', h('select', { 'aria-label': '生图使用的模板', style: S.input,
+      return h('section', { 'aria-label': '生图模板绑定', style: { marginBottom: 14 } },
+        h('div', { style: { ...S.row, alignItems: 'end' } }, promptField('生图使用的模板', h('select', { 'aria-label': '生图使用的模板', style: S.input,
           value: config.randomPromptTemplates ? '__random__' : selected,
           onChange: event => event.target.value === '__random__' ? save({ randomPromptTemplates: true }) : save({ activePromptPreset: event.target.value, randomPromptTemplates: false }) },
           h('option', { value: '' }, config.promptDefault?.name || '模块化模板'),
           templates.map(item => h('option', { key: item.id, value: item.id }, (item.name || '未命名模板') + (item.registered ? ' · ' + item.source : '') + (item.status === 'experimental' ? ' · 实验' : ''))),
           h('option', { value: '__random__' }, '随机模板'))),
-          h('button', { type: 'button', style: buttonStyle, onClick: () => onEdit(selected) }, '编辑模板')))
+          h('button', { type: 'button', style: buttonStyle, onClick: () => onEdit(selected) }, '编辑模板')),
+        // The current card paints its pictures in its own 画风 (set on the card or its 自动素材 pack): only the style part of
+        // the template above changes for it; 「跟随配图插件」 on the card gives this choice back.
+        config.cardImageStyle ? h('div', { role: 'note', style: STRUCTURE_MUTED, title: '这张卡配的插图用它自己的画风，只替换模板里的画风段；在人物卡详情里把画风改成「跟随配图插件」就用这里的选择。' },
+          '本卡：' + config.cardImageStyle.name + '（来自' + (config.cardImageStyle.from === 'pack' ? '素材包' : '卡') + '）') : null)
     }

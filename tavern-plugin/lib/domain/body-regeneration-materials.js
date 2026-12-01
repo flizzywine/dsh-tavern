@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { freezeJson } from './freeze-json.js'
 import { computeSceneTarget } from './scene-illustration.js'
-import { sessionStablePrefixSections } from './session-stable-prefix.js'
+import { sessionStablePrefixSections, withoutLongTermPreference } from './session-stable-prefix.js'
 import { cardSystemPromptText } from './card-system-prompt.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { isWithdrawnEntryText } from './worldbook-virtual-state.js'
 import { promptSection } from './prompt-section.js'
 import { lastTavernHelperVariables, tavernPromptMessageVariables } from './tavern-helper-context.js'
+import { playerPersonaDescription } from './player-personas.js'
 
 const CARD_FIELDS = ['name', 'description', 'personality', 'scenario', 'mes_example', 'system_prompt', 'post_history_instructions']
 const STATE_FIELDS = ['macroState', 'variables', 'tavernHelperScriptVariables', 'tavernScriptPrompts', 'promptTemplateInput',
@@ -20,7 +21,7 @@ const fail = message => { throw Object.assign(new Error(message), { code: 'TAVER
 const cardFields = card => Object.fromEntries(CARD_FIELDS.map(key => [key, text(card?.[key])]))
 
 function effectiveCardContext(value, { worldbookPrefix, systemPromptText } = {}) {
-  if (typeof worldbookPrefix !== 'string' && typeof systemPromptText !== 'string') return text(value)
+  if (typeof worldbookPrefix !== 'string' && typeof systemPromptText !== 'string') return withoutLongTermPreference(value)
   // Use the host's own section boundaries. The opening card snapshot contains
   // old constants/system instructions; request assembly replaces those with
   // the prepared current values, which must be frozen here too.
@@ -52,7 +53,8 @@ export function captureBodyRegenerationSource({ chat, card, worldbookPrefix, sys
       card: cardFields(card),
       cardContext: effectiveCardContext(chat.cardContextSnapshot, { worldbookPrefix, systemPromptText }),
       ...(typeof worldbookPrefix === 'string' ? { worldbookPrefix } : {}),
-      persona: { name: text(chat.macroState?.userName) || '你', description: text(chat.userProfileContextSnapshot) },
+      persona: { name: text(chat.macroState?.userName) || '你', description: playerPersonaDescription(chat, card?.name),
+        ...(chat.playerPersona?.id ? { id: chat.playerPersona.id } : {}) },
       worldbookEntries: virtualEntries(chat.worldBookVirtualState),
       generationState: { posture: text(chat.posture), variables: clone(chat.variables ?? null), messageVariables: tavernPromptMessageVariables(chat) ?? null }
     }
@@ -207,8 +209,10 @@ export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCa
   const worldText = [...new Set([text(captured?.worldbookPrefix), ...entries.map(entry => entry.text), ...worldSections, lookupText].filter(Boolean))].join('\n\n')
   const refs = [...new Set([...entries.map(entry => entry.ref), ...(frame.source?.worldBook?.refs || []).map(ref =>
     typeof ref === 'string' ? ref : text(ref?.ref)).filter(Boolean)])]
-  const requirements = frame.contributions.filter(item => ['writingRules', 'guide', 'scriptReference'].includes(item?.slot))
-    .map(item => ({ kind: item.slot, text: text(item.text) })).filter(item => item.text)
+  const requirements = frame.contributions
+    .filter(item => item?.source?.writingReference === true || ['writingRules', 'guide', 'scriptReference'].includes(item?.slot))
+    .map(item => ({ kind: item.source?.writingReference === true ? 'writingRules' : item.slot, text: text(item.text) }))
+    .filter(item => item.text)
   const dto = {
     schemaVersion: 1,
     trigger: kind === 'generate' ? 'normal' : 'regenerate',
@@ -217,9 +221,11 @@ export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCa
       ? hash([chat.id, chat.timeline?.branchId, chat.timeline?.revision, turn, input.raw]) : computeSceneTarget(chat, turn).key, branchId: text(chat.timeline?.branchId),
       revision: Number(chat.timeline?.revision) || 0, operationId: text(operationId) },
     card: cardFields(originalCard),
-    cardContext: text(captured?.cardContext ?? beforeChat.cardContextSnapshot),
+    cardContext: withoutLongTermPreference(captured?.cardContext ?? beforeChat.cardContextSnapshot),
     persona: { name: text(captured?.persona?.name ?? beforeChat.macroState?.userName) || '你',
-      description: text(captured?.persona?.description ?? beforeChat.userProfileContextSnapshot) },
+      // Older frames used this field for retired long-term preferences.
+      description: captured?.persona ? (captured.persona.id ? text(captured.persona.description) : '')
+        : playerPersonaDescription(beforeChat, originalCard.name) },
     worldbook: { context: worldText, refs, entries, ...(toolResults.length ? { toolResults } : {}) },
     writingRequirements: requirements,
     history,

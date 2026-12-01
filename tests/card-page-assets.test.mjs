@@ -1,7 +1,7 @@
 import {syntheticPack,FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {locateCardPageAsset,listCardPageAssets} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/card-page-assets.js'
+import {locateCardPageAsset,listCardPageAssets} from '../tavern-plugin/lib/domain/card-page-assets.js'
 
 test('figures resolve by id or name, outfit and emotion from the bound packs',async()=>{
   const pack=await syntheticPack(),figure=pack.figures[FIGURE_ID]

@@ -45,7 +45,7 @@ async function studio(t, options = {}) {
   let registered
   const complete = new Promise(resolve => { registered = resolve })
   const fixture = await imagePluginFixture(t, { definitions: { characters: [], outfits: [] }, ...options,
-    tools: { register(tool) { tools.set(tool.name, tool); if (tools.size === 7) registered(); return () => tools.delete(tool.name) } },
+    tools: { register(tool) { tools.set(tool.name, tool); if (tool.name === 'gen_image_status') registered(); return () => tools.delete(tool.name) } },
     tavern: { toolModes(value) { scopes.push(value); return () => {} }, skillSource(value) { skills.push(value); return () => {} },
       registerGalleryProvider(value) { galleries.push(value); return () => {} }, ...options.tavern },
   })
@@ -59,9 +59,9 @@ test('workbench tools are scoped to card mode and do not install a global prompt
   const f = await studio(t)
   globalThis.fetch = async () => { calls++; throw new Error('should stay local') }
   const config = await f.tools.get('read_image_config').execute({})
-  assert.equal(f.scopes.length, 7)
-  assert.ok(f.scopes.every(item => item.modes.join() === 'card'))
-  assert.ok(config.channels.some(item => item.provider === 'atlascloud'))
+  assert.equal(f.scopes.filter(item => item.modes.join() === 'card').length, 7)
+  assert.deepEqual(f.scopes.filter(item => item.modes.join() !== 'card'), [])
+  assert.ok(config.channels.some(item => item.id === 'atlas'))
   assert.doesNotMatch(JSON.stringify(config), /PRIVATE|TEST_SECRET/)
   assert.equal(calls, 0)
   const state = await f.runtime.request('/dsh-tavern-gen/api/state')
@@ -71,6 +71,80 @@ test('workbench tools are scoped to card mode and do not install a global prompt
   assert.doesNotMatch(JSON.stringify(state.body), /TEST_SECRET/)
   const referenceRoot = join(f.pluginRoot, 'skills/image-prompt/references')
   assert.match(await readFile(join(referenceRoot, 'INDEX.md'), 'utf8'), /generated\/rule-/)
+  assert.equal((await f.runtime.request('config', { imageEnabled: false })).status, 200)
+  await assert.rejects(f.tools.get('gen_image_submit').execute({ prompt: 'a station' }, own), /生图插件已关闭/)
+  assert.equal(calls, 0, '关闭总开关后，卡片任务也不会提交到渠道')
+  f.runtime.close()
+  assert.equal(f.tools.size, 0)
+})
+
+test('find_prompt lists themes, searches candidates and samples materials without replacement', async t => {
+  const book = { version: 3, buckets: [
+    { id: 'library', label: '素材表', intro: '按需查询的素材', entries: [
+      { id: 'alpha', title: '示例甲', mode: 'lookup', content: '# 示例甲\n\n**第一条素材**（行内说明）\n`sample,alpha`\n\n**第二条素材**\n`sample,beta`\n' },
+      { id: 'gamma', title: '示例乙', mode: 'lookup', content: '**第三条素材**\n`other,gamma`\n' },
+    ] },
+    { id: 'notes', label: '写法', entries: [{ id: 'rule', title: '规则', content: '**不该被查到**\n`never,hit`\n' }] },
+  ] }
+  const f = await studio(t, { files: { 'card-worldbook.json': book } })
+  const tool = f.tools.get('find_prompt')
+  assert.deepEqual(Object.keys(tool.parameters.properties), ['mode', 'text', 'count', 'query', 'category', 'table', 'limit'])
+  assert.ok(!tool.parameters.required?.includes('mode'))
+  assert.deepEqual(await tool.execute({}), {
+    categories: [{ table: '素材表', category: '示例甲' }, { table: '素材表', category: '示例乙' }],
+  })
+  assert.deepEqual(await tool.execute({ query: 'sample', table: 'library', category: '甲', limit: 1 }), {
+    matched: 2, hits: [{ table: '素材表', category: '示例甲', name: '第一条素材', tags: 'sample,alpha' }],
+  })
+
+  const list = await tool.execute({ mode: 'list' })
+  assert.equal(list.matched, 2, '只列 lookup 档的条目')
+  assert.deepEqual(list.items, [{ table: '素材表', category: '示例甲', count: 2 }, { table: '素材表', category: '示例乙', count: 1 }])
+  assert.equal(list.count, 2)
+  assert.equal(list.truncated, undefined)
+
+  const one = await tool.execute({ mode: 'list', count: 1 })
+  assert.equal(one.items.length, 1)
+  assert.equal(one.truncated, true)
+  assert.match(one.note, /还有 1 个题材没列出/)
+
+  const byTheme = await tool.execute({ mode: 'list', text: '乙' })
+  assert.deepEqual(byTheme.items.map(item => item.category), ['示例乙'])
+
+  const search = await tool.execute({ mode: 'search', text: 'alpha' })
+  assert.equal(search.matched, 1)
+  assert.deepEqual(search.items, [{ table: '素材表', category: '示例甲', name: '第一条素材', tags: 'sample,alpha' }], '行内说明不影响解析')
+
+  const byCategory = await tool.execute({ mode: 'search', text: '示例乙' })
+  assert.deepEqual(byCategory.items.map(item => item.name), ['第三条素材'])
+
+  assert.equal((await tool.execute({ mode: 'search', text: '示例 alpha' })).matched, 1, '多个词可以分别落在名字与题材上')
+  const none = await tool.execute({ mode: 'search', text: 'sample other' })
+  assert.equal(none.matched, 0)
+  assert.match(none.note, /没有含「sample other」的素材/)
+
+  const paged = await tool.execute({ mode: 'search', text: '素材', count: 1 })
+  assert.equal(paged.matched, 3)
+  assert.equal(paged.items.length, 1)
+  assert.equal(paged.truncated, true)
+  assert.match(paged.note, /还有 2 条没列出/)
+
+  const picked = await tool.execute({ mode: 'random', count: 2 })
+  assert.equal(picked.matched, 3)
+  assert.equal(picked.items.length, 2)
+  assert.equal(new Set(picked.items.map(item => item.name)).size, 2, '不放回地抽')
+  assert.match(picked.note, /不要改写标签/)
+
+  const overflow = await tool.execute({ mode: 'random', count: 9 })
+  assert.equal(overflow.items.length, 3, '候选不足时全部给出')
+  assert.match(overflow.note, /候选只有 3 条/)
+
+  const clamped = await tool.execute({ mode: 'random', count: 50 })
+  assert.equal(clamped.count, 20)
+  assert.match(clamped.note, /上限 20/)
+
+  await assert.rejects(tool.execute({ mode: 'search' }), { code: 'INVALID_ARGUMENT' })
+  await assert.rejects(tool.execute({ mode: 'nope' }), { code: 'INVALID_ARGUMENT' })
   f.runtime.close()
   assert.equal(f.tools.size, 0)
 })
@@ -810,6 +884,12 @@ test('card gallery exposes favorite and trash routes so both gallery views share
 
   const again = await f.runtime.request('/dsh-tavern-gen/api/gallery-item', { id: keepId, operation: 'trash' })
   assert.ok(again.body.item.trashedAt > 0)
+  assert.equal((await f.runtime.request('/dsh-tavern-gen/api/gallery-delete', { ids: [keepId], direct: true })).status, 400)
+  const direct = await draw(f, { prompt: 'direct deletion portrait' }, own)
+  const directId = direct.images[0].jobId
+  assert.deepEqual((await f.runtime.request('/dsh-tavern-gen/api/gallery-delete', { ids: [directId], direct: true })).body,
+    { ok: true, deleted: [directId], failed: [] })
+  assert.deepEqual((await gallery()).body.items.map(item => item.id), [keepId])
   const restored = await f.runtime.request('/dsh-tavern-gen/api/gallery-item', { id: keepId, operation: 'restore' })
   assert.equal(restored.body.item.trashedAt, null)
   assert.equal(restored.body.item.favorite, true, '恢复回收站不动收藏标记')
@@ -850,6 +930,9 @@ test('worldbook projections preserve Unicode identities, reject stale saves and 
   const edited = structuredClone(book); edited.buckets[0].entries[0].content = '新规则'
   await store.save(edited)
   await assert.rejects(store.save(book), { code: 'REVISION_CONFLICT' })
+  const lookup = await store.updateEntry('rules', '角色甲', { mode: 'lookup' })
+  assert.equal(lookup.entry.content, '新规则')
+  assert.equal((await readdir(join(root, 'skills/image-prompt/references/generated'))).filter(file => file.endsWith('.md')).length, 1)
   const invalid = await store.load(); invalid.buckets[0].id = '../outside'
   await assert.rejects(store.save(invalid), /分册 ID/)
   await writeFile(join(root, 'card-worldbook.json'), '{ broken JSON')
@@ -872,4 +955,29 @@ test('card worldbook entry routes add, edit and remove a rule without changing o
   const removed = await f.runtime.request('/dsh-tavern-gen/api/worldbook-entry', { bucket, id, remove: true })
   assert.equal(removed.status, 200)
   assert.deepEqual(removed.body.book.buckets, before.buckets)
+})
+
+test('card worldbook buckets can be added and removed, and custom tiers survive the round trip', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'card-worldbook-buckets-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'card-worldbook.default.json'), JSON.stringify({ buckets: [{ id: 'common', label: '常规', entries: [{ id: 'a', title: '甲', content: '甲规则', mode: 'always' }] }] }))
+  const store = createCardWorldbook(root)
+  const before = await store.load()
+  const added = await store.addBucket({ label: '用NAI生图前读' })
+  assert.equal(added.book.buckets.length, 2)
+  const bucket = added.book.buckets.at(-1)
+  assert.match(bucket.id, /^bucket-[a-z0-9]+$/)
+  assert.equal(bucket.label, '用NAI生图前读')
+  // 自定义档位原样保存，并按名字出现在投影索引里：没有代码语义，名字就是读它的时机。
+  const { entry } = await store.addEntry(bucket.id, { title: 'NAI 写法', content: '先标签后一句自然语言', mode: '用NAI生图前读' })
+  assert.equal(entry.mode, '用NAI生图前读')
+  assert.match(await readFile(join(root, 'skills/image-prompt/references/INDEX.md'), 'utf8'), /- 用NAI生图前读 · 用NAI生图前读 · NAI 写法/)
+  // 写入非法档位直接报错，不静默退回 always 吞掉意图。
+  await assert.rejects(store.updateEntry(bucket.id, entry.id, { mode: 'x'.repeat(30) }), /档位名/)
+  await assert.rejects(store.updateEntry(bucket.id, entry.id, { mode: '   ' }), /档位名/)
+  // 有条目时删册必须显式确认；最后一册不能删。
+  await assert.rejects(store.removeBucket(bucket.id), /还有 1 条/)
+  const removed = await store.removeBucket(bucket.id, { force: true })
+  assert.deepEqual(removed.book.buckets, before.buckets)
+  await assert.rejects(store.removeBucket('common'), /至少要留一个分册/)
 })

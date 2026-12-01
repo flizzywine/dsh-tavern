@@ -59,3 +59,20 @@ test('story preparation projects the fields it needs without reading unrelated p
   const body = index.slice(index.indexOf('async function storyContext('), index.indexOf('async function storyContext(') + 600)
   assert.match(body, /messageFields: storyContextMessageFields/)
 })
+
+test('worldbook files can read the latest assistant turn without reading archived prose or variables', async t => {
+  const h = await store(t, {
+    cardPath: 'cards/example.json',
+    worldBookVirtualState: { scope: 's' },
+    messages: [...history(20), { role: 'user', text: '下一轮' }]
+  })
+  const { chat } = await h.bounded.forSession('s', {
+    lastAssistant: true, headerFields: ['cardPath', 'worldBookVirtualState'], messageFields: ['role', 'turn']
+  })
+  assert.equal(chat.cardPath, 'cards/example.json')
+  assert.deepEqual(chat.worldBookVirtualState, { scope: 's' })
+  assert.equal(chat.timeline.checkpoints, undefined)
+  assert.deepEqual(chat.messages.findLast(row => row?.role === 'assistant'), { role: 'assistant', turn: 21 })
+  assert.equal(h.windows.length, 1)
+  assert.equal(h.windows[0].limit, 10)
+})

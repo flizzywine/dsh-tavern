@@ -2,7 +2,7 @@
  * 服装字段与展开规则的唯一一份实现。
  *
  * 角色自带的服装、通用服装库都使用同一套分部位字段：
- *   upper / lower / shoes / accessory / full / back / negative
+ *   upper / upperBack / lower / lowerBack / shoes / negative
  * 旧的通用库字段 body / bodyBack / fullBack 只作为读入兼容，
  * 分别映射到 upper 和 back；保存时保留原值，便于旧版本回滚。
  *
@@ -14,7 +14,7 @@
 /** 逐字段写进提示词的部位，顺序即输出顺序。 */
 export const OUTFIT_PART_KEYS = ['upper', 'lower', 'shoes', 'accessory', 'full']
 /** 会落盘的服装字段：新字段在前，旧字段仅兼容读入。 */
-export const OUTFIT_FIELDS = [...OUTFIT_PART_KEYS, 'back', 'negative', 'body', 'bodyBack', 'fullBack']
+export const OUTFIT_FIELDS = [...OUTFIT_PART_KEYS, 'upperBack', 'lowerBack', 'back', 'negative', 'body', 'bodyBack', 'fullBack']
 /** 旧版通用服装库的字段。 */
 export const LEGACY_OUTFIT_FIELDS = ['body', 'bodyBack', 'fullBack']
 
@@ -48,7 +48,7 @@ export function needsOutfitMigration(outfit, { shared = false } = {}) {
 
 /**
  * 按部位状态取这套衣服这一刻该写的字段。
- * upper / lower 取 'sfw' | 'nsfw' | 'hidden'；back 为真时追加背面字段。
+ * upper / lower 取 'sfw' | 'nsfw' | 'hidden'；back 为真时逐部位替换，旧整套背面仍按旧规则追加。
  * dropFootwear 由调用方注入（鞋袜词表在宿主侧），默认不过滤。
  */
 export function collectOutfitParts(outfit, options = {}) {
@@ -68,6 +68,9 @@ export function collectOutfitParts(outfit, options = {}) {
     const next = text(value)
     return next && !PLACEHOLDER.test(next) ? next : ''
   }
+  const rear = options.back === true
+  const upperBack = rear && accept(item.upperBack)
+  const lowerBack = rear && accept(item.lowerBack)
   const parts = []
   for (const field of OUTFIT_PART_KEYS) {
     // 标了 hidden 的部位出了画框、标了 nsfw 的部位露着，对应衣服都不能写。
@@ -81,10 +84,11 @@ export function collectOutfitParts(outfit, options = {}) {
     if (barefoot && !keepSocks && field === 'shoes') continue
     const hasOutfitParts = tags ? text(item.upper) || text(item.lower) : options.conciseOutfit && text(item.upper) && text(item.lower)
     if (field === 'full' && hasOutfitParts) continue
-    const value = accept(barefoot ? dropFootwear(item[field], keepSocks) : item[field])
-    if (value) parts.push({ field, text: value })
+    const key = field === 'upper' && upperBack ? 'upperBack' : field === 'lower' && lowerBack ? 'lowerBack' : field
+    const value = accept(barefoot ? dropFootwear(item[key], keepSocks) : item[key])
+    if (value) parts.push({ field: key, text: value })
   }
-  if (!cropped && options.back === true) {
+  if (!cropped && rear && !upperBack && !lowerBack) {
     const back = accept(item.back)
     if (back) parts.push({ field: 'back', text: back })
   }

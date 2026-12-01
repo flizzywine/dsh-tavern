@@ -52,7 +52,7 @@ function fixture({ worldbookSkillsEnabled, webSearchEnabled, enabled = true, sha
         return { agent: { session,
           followup(message) {
             pending = (async () => {
-              const toolNames = ['read', 'list_lorebook', 'grep_lorebook', 'read_lorebook', 'web_search', 'web_fetch', ...registered.keys()]
+              const toolNames = ['query_lorebook', 'read', 'list_lorebook', 'grep_lorebook', 'read_lorebook', 'web_search', 'web_fetch', ...registered.keys()]
               let assembly = { sections: [], tools: toolNames.map(name => {
                 const tool = registered.get(name)
                 return { name, ...(tool?.description ? { description: tool.description } : {}), parameters: tool?.parameters || { type: 'object' } }
@@ -98,7 +98,8 @@ for (const worldbookSkillsEnabled of [false, true]) for (const webSearchEnabled 
       assert.equal(JSON.stringify({ ...appended, messages: original.messages }), JSON.stringify(original))
       assert.equal(JSON.stringify(appended.messages.slice(0, -1)), JSON.stringify(original.messages))
       assert.equal(appended.messages.at(-1).content[0].text, 'Return JSON text only.')
-      assert.equal(original.tools.some(tool => tool.name === 'read'), worldbookSkillsEnabled)
+      assert.equal(original.tools.some(tool => tool.name === 'query_lorebook'), worldbookSkillsEnabled)
+      assert.ok(!original.tools.some(tool => tool.name === 'read'))
       assert.equal(original.tools.some(tool => tool.name === 'web_search'), webSearchEnabled)
       assert.equal(f.creates(), 1)
       assert.equal(result.output, 'not JSON: boundary owns validation')

@@ -23,7 +23,10 @@ export function apply(ctx, config = {}) {
   const cacheLimits = value => ({maxBytes:value.cacheMaxGB * 1024 ** 3, maxAgeDays:value.cacheMaxAgeDays})
   const cache = createCache({dataDir:config.dataDir,...cacheLimits(entry),onBoot:row => ctx.logger.info('TAVERN_BOOT %s',JSON.stringify(row))})
   const tts = createTts({ profileId:config.profileId, dataDir:config.dataDir,
-    cache, reading:() => readingOf(source()), globalReadings:() => readings.activeEntries() })
+    cache, reading:() => readingOf(source()), globalReadings:() => readings.activeEntries(),
+    // One line per spoken line in the host log (stdout, like [dsh-tavern.phone-directory]; ctx.logger info is not kept
+    // there): where its wait went, step by step (ms from the request to each step; see service.js synthesize).
+    onTiming:row => console.info('[dsh-tts.timing]',JSON.stringify(row)) })
   // 'readingChanged' fires once per real change, whether written through setReading or edited in the settings document.
   let lastReading = canonical(readingOf(source()))
   function syncReading() {

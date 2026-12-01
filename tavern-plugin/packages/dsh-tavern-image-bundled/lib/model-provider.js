@@ -4,13 +4,14 @@ import { normalizePromptUsage } from './prompt-structure.js'
 import { activeChannel } from './image-channels.js'
 import { imageReferenceLimit, imageTransparency } from './image-provider-capabilities.js'
 import { composePluginImagePrompt, composePluginImagePromptAsync } from './prompt-assembly.js'
-import { effectivePromptPreset, listPromptPresets, promptConfigForTarget, withPromptPreset } from './prompt-presets.js'
+import { effectivePromptPreset, listPromptPresets, promptConfigForTarget, registerPromptPreset, withPromptPreset } from './prompt-presets.js'
 export { composePluginImagePrompt, composePluginImagePromptAsync } from './prompt-assembly.js'
 
 /** The same adapter serves Tavern assets and public model discovery. Model IDs are template:<id>, saved channel IDs or comfyui:<workflowId>. */
 export function createImageGenerator(getConfig, generate, defaultUsage = 'plugin', library = {}) {
   const current = (modelId, promptPreset) => {
     const config = withPromptPreset(getConfig(), promptPreset)
+    if (config.imageEnabled === false) return { config, reason: '生图插件已关闭' }
     const preset = effectivePromptPreset(config)
     // An explicit style preset replaces the default workbench template; named templates still win.
     if (library.generateTemplate && (typeof modelId === 'string' && modelId.startsWith('template:') || modelId === undefined && promptPreset === undefined && config.promptSystem === 'workbench' && (!preset?.registered || preset?.structure))) {
@@ -45,16 +46,23 @@ export function createImageGenerator(getConfig, generate, defaultUsage = 'plugin
     models() {
       // One consistent snapshot and one pass; discovery never clones credentials or loads a transport.
       const snapshot = getConfig()
+      if (snapshot.imageEnabled === false) return []
       const templates = library.templates?.() || []
       if (snapshot.promptSystem === 'workbench' && templates.length) return templates.map(({ templateId, ...item }) => item)
       return [...(snapshot.imageChannels || []).map(channel => ({ id: channel.id, label: channel.name || channel.model || channel.id, ...status({ channel }) })),
         ...(library.workflows?.() || []).map(({ workflowId, ...item }) => item)]
     },
     status({ modelId } = {}) { return status(current(modelId)) },
-    /** Read-only list of the style presets `generate({ promptPreset })` accepts. */
-    presets() { return listPromptPresets(getConfig()) },
+    /** Read-only list of the style presets `generate({ promptPreset })` accepts; the one selected in the settings is `active`. */
+    presets() {
+      const config = getConfig()
+      return listPromptPresets(config).map(preset => preset.id === config.activePromptPreset && !config.randomPromptTemplates ? { ...preset, active: true } : preset)
+    },
+    /** A read-only style a host registers for what it carries (a card's or a pack's own style); returns the undo. */
+    registerPreset: definition => registerPromptPreset(definition),
     async generate({ prompt, negative, references = [], width, height, background, quality, signal, modelId, templateId, promptPreset, usage, inputs, subjects, definitions, chooseScenario } = {}) {
       const { config, channel: selected, workflow, template: templateModel, reason } = current(templateId ? 'template:' + templateId : modelId, promptPreset)
+      if (config.imageEnabled === false) throw Object.assign(new Error(reason), { requestMayHaveSucceeded: false })
       if (templateModel) {
         if (!templateModel.ready) throw new Error(templateModel.reason || '模板还没有可用的生图接口')
         signal?.throwIfAborted()
@@ -97,6 +105,7 @@ export function createImageGenerator(getConfig, generate, defaultUsage = 'plugin
         }
       }
       const draw = generate || (await import('./image-providers.js')).generateImage
+      if (getConfig().imageEnabled === false) throw Object.assign(new Error('生图插件已关闭'), { requestMayHaveSucceeded: false })
       const result = await draw(channel, { ...prepared.parameters, ...prepared, references, width: width ?? prepared.parameters?.width, height: height ?? prepared.parameters?.height, exactSize: true, background, quality },
         { signal, maxImageBytes })
       return { data: result.bytes, mediaType: result.mediaType, provider: channel.provider, model: channel.model, ...(result.seed !== undefined ? { seed: result.seed } : {}), ...(result.usage ? { usage: result.usage } : {}) }

@@ -72,11 +72,13 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
     if (!model) fail('INVALID_PARAMS')
     return {model,capabilities:metadata.capabilities}
   }
-  async function request(p, key, route, init, signal, onChunk, model, activity) {
+  async function request(p, key, route, init, signal, onChunk, model, activity, timing = () => {}) {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted()
       const options = {...init, headers:{...(key ? {Authorization:'Bearer ' + key} : {}),...init.headers},redirect:'error',signal}
+      timing('sent')
       const response = await (activity ? activity.send(fetch,p.config.url + route,options) : fetch(p.config.url + route,options))
+      timing('headers')
       await activity?.headers(response)
       if (response.status === 429 && isFishCloud(p.config) && model?.billing === 'free' && attempt < 2) {
         const wait = fishRetryDelay(response.headers.get('retry-after'), attempt)
@@ -113,8 +115,9 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
     async probe(provider, secret) {
       const p = {...provider,config:providerConfig('fish-audio',provider.config)}
       if (!isFishCloud(p.config)) { await info(p, secret, true); return }
-      // /model is public (any key, even a wrong one, answers 200); the account's credit is the free read that checks the key itself.
-      try { await request(p,secret.key,'/wallet/self/api-credit',{method:'GET'},AbortSignal.timeout(10000)) }
+      // /model is public (any key, even a wrong one, answers 200); the account's own models (self=true) need the key and are a
+      // free read. Not the wallet: billing has its own outages (503 billing_maintenance) while speech works.
+      try { await request(p,secret.key,'/model?self=true&page_size=1',{method:'GET'},AbortSignal.timeout(10000)) }
       catch (error) { if (error instanceof TtsError) throw error; fail('SERVICE_OFFLINE') }
     },
     synthesize(provider, secret, spec) {
@@ -127,7 +130,9 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
       // The cloud takes several lines at once; the service's synthesis queue bounds how many (capabilities.concurrency).
       const cloud = isFishCloud(p.config)
       const previous = !cloud && lanes.get(p.config.url) || Promise.resolve()
+      const timing = spec.timing || (() => {})
       const work = previous.catch(() => {}).then(async () => {
+        timing('adapterLane')
         signal?.throwIfAborted()
         const references = spec.references || (spec.reference ? [spec.reference] : undefined)
         // The figure's model is params.model (its source's choice); portable voice metadata (spec.model) is never sent upstream.
@@ -135,6 +140,7 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
         if (references && spec.params?.referenceId !== undefined) fail('INVALID_PARAMS')
         const voice = references ? {references:inlineReferences(references)} : {reference_id:params.referenceId}
         const {model,capabilities} = await speakingModel(p, secret, params.model)
+        timing('model')
         // The service prepares text before cache identity; direct adapter callers use the same projection.
         const text = spec.textPrepared ? spec.text : fishSpeechText(spec.text, params, model.voiceDirections ?? capabilities.voiceDirections)
         const body = {text,...voice,format:'pcm',sample_rate:44100,latency:params.latency,prosody:{speed:params.speed,volume:params.volume},normalize:params.normalize}
@@ -149,7 +155,7 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
             signal.throwIfAborted()
             await spend?.check({category:'other', purpose:'Fish 云端朗读', estimatedUsd:Math.ceil(Buffer.byteLength(text) * price) / 1e6})
           }
-          return request(p,secret.key,'/v1/tts',init,signal,spec.onPcm,model,activity)
+          return request(p,secret.key,'/v1/tts',init,signal,spec.onPcm,model,activity,timing)
         })
         return wav(pcmWav(pcm,44100))
       }).catch(error => { if (error instanceof TtsError || (typeof error?.code === 'string' && error.code.startsWith('API_SPEND_'))) throw error; fail(signal?.aborted ? signal.reason?.name === 'TimeoutError' ? 'TIMEOUT' : 'ABORTED' : error?.name === 'AbortError' ? 'ABORTED' : 'SERVICE_OFFLINE') }).finally(() => snapshot?.dispose())

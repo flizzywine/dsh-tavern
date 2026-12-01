@@ -1,6 +1,7 @@
 import { isCompactionCheckpointMessage } from './compaction-checkpoint.js'
 import { isProducerSource } from './message-source.js'
 import { hasProviderContent } from './provider-message-content.js'
+import { isTurnInput } from './session-turn-input.js'
 import { STYLE_REFERENCE_SECTION, STYLE_REFERENCE_TOOL_NAME, stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
 
 function isStyleReferenceSection(section) {
@@ -126,24 +127,26 @@ function isStyleDeclaration(tool) {
   return tool?.name === STYLE_REFERENCE_TOOL_NAME
 }
 
-/** Remove inactive style instructions and tool exchanges from a request copy. */
-export function projectWithoutStyleReference(request) {
+/** Retire the legacy system instructions and exchanges from earlier turns. */
+export function projectWithoutStyleReference(request, { keepCurrentTools = false } = {}) {
   const source = request.messages ?? []
+  const input = keepCurrentTools ? source.findLastIndex(isTurnInput) : -1
   const styleCallIds = new Set()
-  for (const message of source) {
+  for (const [index, message] of source.entries()) {
+    if (input >= 0 && index >= input) break
     if (message.role !== 'assistant') continue
     for (const block of message.content ?? []) {
       if (isStyleCall(block)) styleCallIds.add(block.id)
     }
   }
-  const messages = source.map(message => projectMessage(message, styleCallIds))
+  const messages = source.map((message, index) => input >= 0 && index >= input ? message : projectMessage(message, styleCallIds))
   const messagesChanged = messages.some((message, index) => message !== source[index])
   const system = typeof request.system === 'string' ? stripStyleReferenceMarkup(request.system) : request.system
-  const tools = request.tools?.some(isStyleDeclaration)
+  const tools = !keepCurrentTools && request.tools?.some(isStyleDeclaration)
     ? request.tools.filter(tool => !isStyleDeclaration(tool)) : request.tools
   const history = request.toolHistory
-  const staleHistory = history?.tools?.some(isStyleDeclaration) ||
-    history?.updates?.some(update => update.additions?.some(isStyleDeclaration))
+  const staleHistory = !keepCurrentTools && (history?.tools?.some(isStyleDeclaration) ||
+    history?.updates?.some(update => update.additions?.some(isStyleDeclaration)))
   if (!messagesChanged && system === request.system && tools === request.tools && !staleHistory) return request
 
   const projected = { ...request }
@@ -152,4 +155,27 @@ export function projectWithoutStyleReference(request) {
   if (system !== request.system) projected.system = system
   if (staleHistory) delete projected.toolHistory
   return projected
+}
+
+/** Writing references belong to the request that selected them. Keep the saved frame for inspection. */
+export function projectPriorWritingReferences(messages) {
+  const input = messages.findLastIndex(isTurnInput)
+  if (input <= 0) return messages
+  let changed = false
+  const projected = messages.flatMap((message, index) => {
+    const source = message?.source
+    if (index >= input || message?.role !== 'user' || !isProducerSource(source, 'dsh-tavern') || source.form !== 'foreground-frame') return [message]
+    const sections = Array.isArray(source.sections) ? source.sections : []
+    const references = sections.filter(section => section?.source?.writingReference === true)
+    if (!references.length) return [message]
+    changed = true
+    const content = (message.content || []).flatMap(block => {
+      if (block?.type !== 'text' || typeof block.text !== 'string') return [block]
+      const text = references.reduce((value, section) => value.replace(section.text, ''), block.text).trim()
+      return text ? [{ ...block, text }] : []
+    })
+    if (!content.length) return []
+    return [{ ...message, content, source: { ...source, sections: sections.filter(section => !references.includes(section)) } }]
+  })
+  return changed ? projected : messages
 }

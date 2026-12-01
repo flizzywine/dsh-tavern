@@ -42,6 +42,59 @@ test('插件面板：注册为当前游戏的侧栏页，卸载时移除；没�
   assert.equal(tabs.size, 0)
 })
 
+test('插件面板：订阅卡插件作用域与当前卡路径，作用域未加载时不误报另一张人物卡', () => {
+  let scopes = null
+  let currentCardPath = ''
+  const subscribed = []
+  const ui = load({
+    React: {
+      createElement: (type, props, ...children) => ({ type, props, children }),
+      useCallback: fn => fn,
+      useSyncExternalStore: (subscribe, getSnapshot) => {
+        const stop = subscribe(() => {})
+        subscribed.push({ stop, value: getSnapshot() })
+        return getSnapshot()
+      }
+    },
+    useTavernCardPluginScopes: () => scopes,
+    tavernPluginAllowed: (owner, gameId) => {
+      if (!scopes) return false
+      const cards = scopes[owner]
+      if (!Array.isArray(cards)) return true
+      return Boolean(gameId && currentCardPath && cards.includes(currentCardPath))
+    },
+    liveTavernView: {
+      subscribe(sessionId, _listener, paths, options) {
+        subscribed.push({ sessionId, paths, options })
+        return () => {}
+      },
+      getSnapshot() {
+        return { view: currentCardPath ? { card: { path: currentCardPath } } : null }
+      }
+    }
+  })
+  const tabs = new Map()
+  ui.attachHost({ betterSidebar: { registerTab(tab) { tabs.set(tab.id, tab); return () => tabs.delete(tab.id) } } })
+  const plugin = Object.assign(Object.create(ui.service), { ctx: { fiber: { name: 'story-compass' } } })
+  plugin.registerPanel({ id: 'compass', title: '剧情罗盘', render: ({ gameId }) => 'compass:' + gameId })
+  const tab = tabs.get('tavern-plugin:story-compass:compass')
+
+  assert.equal(tab.component({ scope: { sessionId: 'game-1' } }), null, '作用域未加载完时不应误报另一张人物卡')
+  assert.deepEqual(JSON.parse(JSON.stringify(subscribed[0])), { sessionId: 'game-1', paths: [['card']], options: { deferLoad: true } })
+
+  scopes = {}
+  const globalRendered = tab.component({ scope: { sessionId: 'game-1' } })
+  assert.equal(globalRendered.type, 'Boundary', '作用域加载完成后全局插件应正常渲染')
+
+  scopes = { 'story-compass': ['cards/hero.json'] }
+  const wrongCard = tab.component({ scope: { sessionId: 'game-1' } })
+  assert.match(wrongCard.children[0], /这是另一张人物卡的插件面板/)
+
+  currentCardPath = 'cards/hero.json'
+  const rightCard = tab.component({ scope: { sessionId: 'game-1' } })
+  assert.equal(rightCard.type, 'Boundary', '当前卡路径匹配后卡内插件应正常渲染')
+})
+
 test('舞台专用面板无需侧栏，保留全屏尺寸并在卸载时移除', () => {
   const ui = load({tavernCardPluginScopes:{get:()=>({'table-plugin':['card-1']})}})
   const plugin = Object.assign(Object.create(ui.service), {ctx:{fiber:{name:'table-plugin'}}})

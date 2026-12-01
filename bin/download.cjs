@@ -2,13 +2,14 @@
 // Shared network downloads for the installers and Windows Desktop package management.
 // install.ps1 and install.sh embed this file verbatim because they run before any
 // code is downloaded: edit it here, then run `node bin/build-installer-scripts.mjs`.
-// Keep it dependency-free CommonJS for Node >= 22.19 (Desktop runs it under Electron).
+// Keep it dependency-free CommonJS for the standalone installers and Electron.
 //
 // Timeouts follow one rule: a transfer fails when no bytes arrive for `stallMs`
 // (slow but moving downloads keep going); `deadlineMs` is only a generous upper bound.
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
+const { execFileSync, spawn } = require('node:child_process')
 const { setTimeout: delay } = require('node:timers/promises')
 const { inflateRawSync } = require('node:zlib')
 
@@ -63,9 +64,17 @@ async function fetchBytes(url, { stallMs = 30000, signal, headers, onData, fetch
   let stalled = false, timer
   const arm = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; controller.abort() }, stallMs) }
   const combined = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
-  arm()
-  try {
+  let abort
+  const canceled = new Promise((_, reject) => {
+    abort = () => reject(combined.reason)
+    combined.addEventListener('abort', abort, { once: true })
+  })
+  async function receive() {
     const response = await request(url, { signal: combined, headers, redirect: 'follow' })
+    if (combined.aborted) {
+      void response.body?.cancel().catch(() => {})
+      combined.throwIfAborted()
+    }
     if (!response.ok) {
       try { await response.body?.cancel() } catch {}
       throw failure('HTTP', `HTTP ${response.status}`, { status: response.status })
@@ -74,16 +83,25 @@ async function fetchBytes(url, { stallMs = 30000, signal, headers, onData, fetch
     const chunks = []
     let received = 0
     if (response.body) for await (const chunk of response.body) {
+      combined.throwIfAborted()
       arm()
       const bytes = Buffer.from(chunk)
       chunks.push(bytes); received += bytes.length
       onData?.(received, total)
     }
     return Buffer.concat(chunks)
+  }
+  try {
+    combined.throwIfAborted()
+    arm()
+    return await Promise.race([receive(), canceled])
   } catch (error) {
     if (stalled) throw failure('STALLED', `${duration(stallMs)}没有收到数据`, { cause: error })
     throw error
-  } finally { clearTimeout(timer) }
+  } finally {
+    clearTimeout(timer)
+    combined.removeEventListener('abort', abort)
+  }
 }
 
 // Try `urls` in turn (cycling) until one returns bytes matching `sha256`/`size`.
@@ -163,7 +181,7 @@ const RAW_HOST = 'raw.githubusercontent.com'
 const RAW_ORIGIN = `https://${RAW_HOST}`
 
 // <cdn.jsdelivr.net/gh/OWNER/REPO@ref/PATH> -> <raw.githubusercontent.com/OWNER/REPO/ref/PATH>.
-// The CDN distribution branch carries the source branch name with a `runtime-archive-` prefix.
+// Keep `runtime-archive-<branch>` intact so raw reads the distribution branch manifest published atomically with runtime.zip.
 function rawMirror(url) {
   let parsed
   try { parsed = new URL(url) } catch { return null }
@@ -174,7 +192,7 @@ function rawMirror(url) {
   const at = repoRef.lastIndexOf('@')
   if (!owner || at <= 0) return null
   const repo = repoRef.slice(0, at)
-  const ref = repoRef.slice(at + 1).replace(/^runtime-archive-/, '')
+  const ref = repoRef.slice(at + 1)
   const rest = parts.slice(2).join('/')
   if (!repo || !ref || !rest) return null
   return `${RAW_ORIGIN}/${owner}/${repo}/${ref}/${rest}`
@@ -193,27 +211,62 @@ function compareVersions(left, right) {
   for (let index = 0; index < 3; index++) if ((a[index] || 0) !== (b[index] || 0)) return (a[index] || 0) - (b[index] || 0)
   return 0
 }
-async function readManifest({ metadataUrl, exact, minVersion, stallMs, attempts, fetch: request, status = () => {} }) {
+async function readManifest({ metadataUrl, exact, minVersion, targetCommit = '', stallMs = 30000, attempts = 2, fetch: request, status = () => {} }) {
   const urls = manifestCandidates(metadataUrl, exact)
-  const results = await Promise.allSettled(urls.map(async url => {
+  const controller = new AbortController()
+  const requests = urls.map(async url => {
     // raw 在受限网络里可能完全不通：给它更短的等待，别让主源拖慢整次安装。
     const rawHost = hostOf(url) === RAW_HOST
     const { bytes } = await download([url], { label: '运行清单', stallMs: Math.min(stallMs, rawHost ? 4000 : 15000),
-      attempts: rawHost ? 1 : attempts, fetch: request })
+      attempts: rawHost ? 1 : attempts, signal: controller.signal, fetch: request,
+      headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } })
     const metadata = JSON.parse(bytes.toString('utf8'))
     runtimeFiles(metadata)
     return { url, metadata }
-  }))
+  })
+  if (targetCommit) {
+    // The requested revision already fixes the result. A stalled mirror cannot
+    // offer a newer eligible manifest, so release the others as soon as it arrives.
+    try {
+      const metadata = await Promise.any(requests.map(async pending => {
+        const { metadata } = await pending
+        if (metadata.revision.toLowerCase() !== targetCommit.toLowerCase()) throw new Error('运行清单版本不同')
+        assertManifestVersion(metadata, minVersion)
+        return metadata
+      }))
+      controller.abort()
+      return metadata
+    } catch (error) {
+      const stale = error.errors.find(reason => reason.code === 'DSH_TAVERN_CDN_STALE')
+      if (stale) throw stale
+    }
+  }
+  const results = await Promise.allSettled(requests)
   const found = results.filter(result => result.status === 'fulfilled').map(result => result.value)
   if (!found.length) throw results[0].reason
+  if (targetCommit) throw new Error(`运行清单不再提供目标提交 ${targetCommit.slice(0, 12)}，请重新检查更新。`)
   const sequence = item => Number(item.metadata.releaseSequence) || 0
   const best = found.reduce((newest, item) => sequence(item) > sequence(newest) ? item : newest)
   if (found.length > 1 && found.some(item => item.metadata.revision !== best.metadata.revision)) status(`下载源各节点版本不一，使用最新的 ${hostOf(best.url)}（v${best.metadata.version || '?'}）`)
-  // Never install code older than this installer: a stale CDN would hand back a release built for another host.
-  if (minVersion && compareVersions(best.metadata.version, minVersion) < 0) {
-    throw Object.assign(new Error(`下载源（jsDelivr）还没更新到 v${minVersion}，当前只有 v${best.metadata.version || '未知'}。请过半小时左右重试；或安装 git 后重试（会直接从 GitHub 下载）。`), { code: 'DSH_TAVERN_CDN_STALE' })
-  }
+  assertManifestVersion(best.metadata, minVersion)
   return best.metadata
+}
+
+function assertManifestVersion(metadata, minVersion) {
+  // Never install code older than this installer: a stale CDN would hand back a release built for another host.
+  if (minVersion && compareVersions(metadata.version, minVersion) < 0) {
+    throw Object.assign(new Error(`运行清单还没更新到 v${minVersion}，当前只有 v${metadata.version || '未知'}。请稍后重试。`), { code: 'DSH_TAVERN_CDN_STALE' })
+  }
+}
+
+async function verifyPublishedRuntime(directory, metadata) {
+  for (const file of runtimeFiles(metadata)) {
+    const content = await fs.readFile(path.join(directory, ...file.path.split('/')))
+    if (content.length !== file.size || createHash('sha256').update(content).digest('hex') !== file.sha256.toLowerCase()) {
+      throw new Error(`安装文件与发布清单不一致：${file.path}`)
+    }
+  }
+  await fs.writeFile(path.join(directory, 'dsh-tavern-runtime.json'), `${JSON.stringify(metadata, null, 2)}\n`)
 }
 
 // The files of a zip (stored or deflated, no ZIP64): the runtime archive CI publishes holds well
@@ -261,12 +314,84 @@ function archiveUrls(rootUrl, archive) {
   return urls
 }
 
-// Download the runtime files listed by a jsDelivr manifest into `destination`.
-// Files whose bytes already match in `installed` are reused instead of downloaded.
+async function probeArchives(metadata, rootUrl, githubUrl, { fetch: request = fetch, timeoutMs = 5000 } = {}) {
+  const controller = new AbortController()
+  const zipMagic = Buffer.from([0x50, 0x4b, 0x03, 0x04])
+  async function transfersBytes(url, magic) {
+    const response = await request(url, { signal: controller.signal, headers: { Range: 'bytes=0-4095' } })
+    let reader
+    try {
+      if (!response.ok || !response.body) throw failure('HTTP', `HTTP ${response.status}`)
+      reader = response.body.getReader()
+      let prefix = Buffer.alloc(0)
+      while (prefix.length < magic.length) {
+        const { done, value } = await reader.read()
+        if (done) throw failure('ARCHIVE', '压缩包响应不完整')
+        prefix = Buffer.concat([prefix, value.subarray(0, magic.length - prefix.length)])
+      }
+      if (!prefix.equals(magic)) throw failure('ARCHIVE', '响应不是预期的压缩包')
+      return url
+    } finally {
+      void (reader ? reader.cancel() : response.body?.cancel())?.catch(() => {})
+    }
+  }
+  const githubMagic = /\/zip\/|\.zip$/i.test(new URL(githubUrl).pathname) ? zipMagic : Buffer.from([0x1f, 0x8b])
+  let fallback = 'git'
+  const github = transfersBytes(githubUrl, githubMagic).then(() => { fallback = 'github' }, () => {})
+  const archive = runtimeArchive(metadata)
+  const cdn = archive && Promise.any(archiveUrls(rootUrl, archive).map(url => transfersBytes(url, zipMagic))).catch(() => undefined)
+  let timer
+  const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(fallback), timeoutMs) })
+  try {
+    const selected = Promise.resolve(cdn).then(url => url || github.then(() => fallback))
+    return await Promise.race([selected, deadline])
+  } finally {
+    clearTimeout(timer)
+    controller.abort()
+  }
+}
+
+// Git's lazy blob fetch can outlive its parent subprocess and does not always
+// honor the outer Git command's HTTP timeout. Stop the whole tree before fallback.
+async function runGit(command, args, timeoutMs) {
+  const windows = process.platform === 'win32'
+  if (windows && /\.(?:bat|cmd)$/i.test(command)) {
+    const quote = value => "'" + value.replaceAll("'", "''") + "'"
+    const script = `& ${[command, ...args].map(quote).join(' ')}\nexit $LASTEXITCODE`
+    command = 'powershell.exe'
+    args = ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]
+  }
+  const child = spawn(command, args, { detached: !windows, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } })
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    if (!child.pid) return
+    if (windows) {
+      try { execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5000 }) }
+      catch { child.kill() }
+    } else {
+      try { process.kill(-child.pid, 'SIGKILL') } catch (error) { if (error.code !== 'ESRCH') child.kill() }
+    }
+  }, timeoutMs)
+  try {
+    const status = await new Promise((resolve, reject) => {
+      child.once('error', reject)
+      child.once('exit', code => resolve(code))
+    })
+    if (!timedOut) return status ?? 1
+    console.error(`Git 步骤超过 ${duration(timeoutMs)}，正在切换下载方式。`)
+    return 124
+  } finally { clearTimeout(timer) }
+}
+
+// Desktop bootstraps try incremental first, then retain their own source fallbacks.
+// Other installers can use auto to let this module also handle those fallbacks.
 async function downloadRuntime({ manifest: preloadedManifest, metadataUrl, rootUrl, destination, installed, concurrency = 16, stallMs = 30000,
-  budgetMs = 300000, attempts = 2, status = () => {}, fetch: request, targetCommit = '', minVersion = '', exactManifest = false } = {}) {
-  const source = hostOf(rootUrl)
-  const metadata = preloadedManifest || await readManifest({ metadataUrl, exact: exactManifest, minVersion, stallMs, attempts, fetch: request, status })
+  budgetMs = 300000, attempts = 2, status = () => {}, fetch: request, targetCommit = '', minVersion = '', exactManifest = false,
+  mode = 'full', archiveUrl } = {}) {
+  if (!['full', 'incremental', 'auto', 'archive'].includes(mode)) throw new Error(`未知的运行文件下载模式：${mode}`)
+  const metadata = preloadedManifest || await readManifest({ metadataUrl, exact: exactManifest, minVersion, targetCommit, stallMs, attempts, fetch: request, status })
   const files = runtimeFiles(metadata)
   // The @main manifest can lag (CDN cache, or CI not yet published). When the app
   // asked for a specific commit, refuse a different one rather than silently
@@ -275,28 +400,97 @@ async function downloadRuntime({ manifest: preloadedManifest, metadataUrl, rootU
   if (/^[0-9a-f]{40}$/.test(target) && String(metadata.revision).toLowerCase() !== target) {
     throw new Error(`jsDelivr 运行清单（${String(metadata.revision).slice(0, 12)}）与目标版本（${target.slice(0, 12)}）不一致，可能尚未同步`)
   }
-  const controller = new AbortController()
   const budget = AbortSignal.timeout(budgetMs)
-  const signal = AbortSignal.any([controller.signal, budget])
+  const write = runtimeWriter(destination, metadata.executables)
+  const options = { files, revision: metadata.revision, rootUrl, installed, concurrency, stallMs, attempts, status, fetch: request, write }
+  try {
+    if (mode === 'archive') {
+      const archive = runtimeArchive(metadata)
+      if (!archive || !archiveUrls(rootUrl, archive).includes(archiveUrl)) throw new Error('缺少可用的发布压缩包地址。')
+      await extractRuntimeArchive({ ...options, archive, archiveUrl, signal: budget })
+    } else {
+      await retrieveRuntimeFiles(options, { metadata, mode, budget })
+    }
+    budget.throwIfAborted()
+  } catch (error) {
+    if (budget.aborted) throw new Error(`下载超过 ${duration(budgetMs)}，将切换备用方案`, { cause: error })
+    throw error
+  }
+  await fs.writeFile(path.join(destination, 'dsh-tavern-runtime.json'), `${JSON.stringify(metadata, null, 2)}\n`)
+  return metadata
+}
+
+function runtimeWriter(destination, executableFiles) {
+  const executables = new Set(Array.isArray(executableFiles) ? executableFiles : [])
+  const directories = new Map()
+  return async (file, content) => {
+    const target = path.join(destination, ...file.split('/'))
+    const directory = path.dirname(target)
+    if (!directories.has(directory)) directories.set(directory, fs.mkdir(directory, { recursive: true }))
+    await directories.get(directory)
+    await fs.writeFile(target, content, { mode: executables.has(file) ? 0o755 : 0o644 })
+  }
+}
+
+function assertIncrementalSize(count, bytes) {
+  if (count > 64 || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > 4 * 1024 * 1024) {
+    throw new Error('需要下载的运行文件较多，改用完整下载。')
+  }
+}
+
+async function checkInstalledManifest(installed, files) {
+  let previous
+  try { previous = JSON.parse(await fs.readFile(path.join(installed, 'dsh-tavern-runtime.json'), 'utf8')) } catch { return }
+  if (!Array.isArray(previous?.files)) return
+  const hashes = new Map(previous.files.map(file => [file?.path, file?.sha256]))
+  const changed = files.filter(file => hashes.get(file.path) !== file.sha256)
+  // A hint to skip large upgrades. Reused bytes are always hashed before writing.
+  assertIncrementalSize(changed.length, changed.reduce((total, file) => total + file.size, 0))
+}
+
+async function retrieveRuntimeFiles(options, { metadata, mode, budget }) {
+  const { installed, files, stallMs, status } = options
+  // Legacy manifests never recorded executable bits. Git/tar preserves them.
+  const incrementalSupported = installed && (process.platform === 'win32' || Array.isArray(metadata.executables))
+  if (mode === 'incremental' && !incrementalSupported) throw new Error('缺少本地安装或发布清单未记录执行权限，改用完整下载。')
+  if (mode !== 'full' && incrementalSupported) {
+    try {
+      const signal = AbortSignal.any([budget, AbortSignal.timeout(16000)])
+      await checkInstalledManifest(installed, files)
+      await downloadRuntimeFiles({ ...options, stallMs: Math.min(stallMs, 6500), signal, incremental: true })
+      signal.throwIfAborted()
+      return
+    } catch (error) {
+      if (mode === 'incremental' || budget.aborted) throw error
+      status(`增量取源未完成（${describeFailure(error)}），改用完整下载…`)
+    }
+  }
   const archive = runtimeArchive(metadata)
   if (archive) {
     try {
-      await extractRuntimeArchive({ archive, files, rootUrl, destination, stallMs, signal, fetch: request, status })
-      await fs.writeFile(path.join(destination, 'dsh-tavern-runtime.json'), `${JSON.stringify(metadata, null, 2)}\n`)
-      return metadata
+      await extractRuntimeArchive({ ...options, archive, signal: budget })
+      return
     } catch (error) {
-      if (budget.aborted) throw new Error(`备用源下载超过 ${duration(budgetMs)}，将切换备用方案`, { cause: error })
+      if (budget.aborted) throw error
       status(`代码压缩包不可用（${describeFailure(error)}），改为逐个文件下载…`)
     }
   }
+  await downloadRuntimeFiles({ ...options, signal: budget })
+}
+
+async function downloadRuntimeFiles({ files, revision, rootUrl, installed, concurrency, stallMs, attempts, status, fetch: request, write, signal: budget, incremental = false }) {
+  const source = hostOf(rootUrl)
+  const controller = new AbortController()
+  const signal = AbortSignal.any([controller.signal, budget])
   let next = 0, done = 0, reused = 0, received = 0, reportedAt = 0
+  let requestedFiles = 0, requestedBytes = 0
   // A progress line every five seconds at most: the Windows installer appends each line to its log
   // and echoes it, and a pipe it reads slower than we write stalls this process (and the download).
   const report = (force = false) => {
     const now = Date.now()
     if (!force && now - reportedAt < 5000) return
     reportedAt = now
-    status(`下载代码（${source}）：${done}/${files.length} 文件，复用 ${reused}，已下载 ${(received / 1048576).toFixed(1)} MB`)
+    status(`下载代码（${incremental ? '增量' : source}）：${done}/${files.length} 文件，复用 ${reused}，已下载 ${(received / 1048576).toFixed(1)} MB`)
   }
   report(true)
   const worker = async () => {
@@ -312,40 +506,43 @@ async function downloadRuntime({ manifest: preloadedManifest, metadataUrl, rootU
         } catch {}
       }
       if (!content) {
-        const url = `${rootUrl}@${metadata.revision}/${parts.map(encodeURIComponent).join('/')}`
-        const mirrors = [url, rawMirror(url)].filter(Boolean)
-        content = (await download(mirrors, { label: file.path, sha256: file.sha256, stallMs, attempts, signal, fetch: request,
-          onRetry: ({ attempt, attempts: total, reason, willRetry }) => status(`下载失败（${source}）：${file.path}，${reason}；尝试 ${attempt}/${total}${willRetry ? '，正在重试' : '，将切换备用方案'}。`),
+        if (incremental) {
+          requestedFiles++
+          requestedBytes += Number.isSafeInteger(file.size) && file.size >= 0 ? file.size : NaN
+          assertIncrementalSize(requestedFiles, requestedBytes)
+        }
+        const url = `${rootUrl}@${revision}/${parts.map(encodeURIComponent).join('/')}`
+        const mirrors = (incremental ? [rawMirror(url), url] : [url, rawMirror(url)]).filter(Boolean)
+        content = (await download(mirrors, { label: file.path, sha256: file.sha256, size: incremental ? file.size : undefined, stallMs, attempts, signal, fetch: request,
+          onRetry: ({ host, attempt, attempts: total, reason, willRetry }) => status(`下载失败（${host}）：${file.path}，${reason}；尝试 ${attempt}/${total}${willRetry ? '，正在重试' : '，将切换备用方案'}。`),
         })).bytes
         received += content.length
       }
       signal.throwIfAborted()
-      const target = path.join(destination, ...parts)
-      await fs.mkdir(path.dirname(target), { recursive: true })
-      await fs.writeFile(target, content)
+      await write(file.path, content)
       done++
       report()
     }
   }
+  const workers = Array.from({ length: Math.min(concurrency, files.length) }, worker)
   try {
-    await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, worker))
+    await Promise.all(workers)
     report(true)
   } catch (error) {
     controller.abort()
-    if (budget.aborted) throw new Error(`备用源下载超过 ${duration(budgetMs)}，将切换备用方案`, { cause: error })
+    await Promise.allSettled(workers)
     throw error
   }
-  await fs.writeFile(path.join(destination, 'dsh-tavern-runtime.json'), `${JSON.stringify(metadata, null, 2)}\n`)
-  return metadata
 }
 
 // One zip, verified as a whole and then file by file against the manifest, before anything is written.
-async function extractRuntimeArchive({ archive, files, rootUrl, destination, stallMs, signal, fetch: request, status }) {
-  const urls = archiveUrls(rootUrl, archive)
+async function extractRuntimeArchive({ archive, files, rootUrl, archiveUrl, stallMs, signal, fetch: request, status, write }) {
+  const urls = archiveUrl ? [archiveUrl] : archiveUrls(rootUrl, archive)
   let reportedAt = 0
   const megabytes = bytes => (bytes / 1048576).toFixed(1)
   status(`下载代码压缩包（${hostOf(urls[0])}）：0/${megabytes(archive.size)} MB`)
   const { bytes, url } = await download(urls, { label: '代码压缩包', sha256: archive.sha256, size: archive.size, stallMs, signal, fetch: request,
+    ...(archiveUrl && { attempts: 1 }),
     onProgress: ({ host, received }) => {
       const now = Date.now()
       if (now - reportedAt < 5000) return
@@ -361,9 +558,7 @@ async function extractRuntimeArchive({ archive, files, rootUrl, destination, sta
   })
   for (const { file, content } of verified) {
     signal.throwIfAborted()
-    const target = path.join(destination, ...file.path.split('/'))
-    await fs.mkdir(path.dirname(target), { recursive: true })
-    await fs.writeFile(target, content)
+    await write(file.path, content)
   }
   status(`代码已就绪：${files.length} 个文件`)
 }
@@ -373,7 +568,7 @@ const INTERNET_SETTINGS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\I
 const envValue = (env, name) => Object.entries(env).find(([key]) => key.toUpperCase() === name)?.[1]
 
 function readInternetSettings() {
-  const output = require('node:child_process').execFileSync('reg', ['query', INTERNET_SETTINGS], { encoding: 'utf8', windowsHide: true, timeout: 10000 })
+  const output = execFileSync('reg', ['query', INTERNET_SETTINGS], { encoding: 'utf8', windowsHide: true, timeout: 10000 })
   const values = {}
   for (const line of output.split(/\r?\n/)) {
     const match = /^\s+(\S+)\s+REG_\w+\s+(.*?)\s*$/.exec(line)
@@ -450,11 +645,21 @@ const seconds = (value, fallback) => (value === undefined ? fallback : Number(va
 
 // CLI used by the installer scripts:
 //   node download.cjs file <destination> [--sha256 H] [--stall S] [--deadline S] [--attempts N] <url>...
-//   node download.cjs runtime <metadata-url> <root-url> <destination> [<installed-dir>] [--stall S] [--budget S] [--min-version V]
+//   node download.cjs manifest <metadata-url> <destination> [--min-version V]
+//   node download.cjs verify-runtime <manifest-file> <source-directory>
+//   node download.cjs restore-executables <manifest-file> <installed-directory>
+//   node download.cjs probe-archives <manifest-file> <root-url> <github-archive-url>
+//   node download.cjs run-git <timeout-ms> <git-command> [arguments...]
+//   node download.cjs runtime <metadata-url> <root-url> <destination> [<installed-dir>] [--stall S] [--budget S] [--min-version V] [--mode full|incremental|auto|archive] [--archive-url URL]
 //     (DSH_TAVERN_CDN_METADATA_URL set: that manifest only, no other jsDelivr nodes)
 //   node download.cjs proxy-env   prints KEY=VALUE lines to add (Windows system proxy)
 async function main(argv) {
   const [command, ...args] = argv
+  if (command === 'run-git') {
+    const [timeout, executable, ...gitArgs] = args
+    process.exitCode = await runGit(executable, gitArgs, Number(timeout))
+    return
+  }
   const { options, rest } = parseOptions(args)
   const status = message => console.log(`DSH_STATUS ${message}`)
   if (command === 'file') {
@@ -464,13 +669,53 @@ async function main(argv) {
       deadlineMs: seconds(options.deadline, undefined), attempts: options.attempts ? Number(options.attempts) : undefined })
     return
   }
+  if (command === 'manifest') {
+    const [metadataUrl, destination] = rest
+    if (!metadataUrl || !destination) throw new Error('用法：download.cjs manifest <清单 URL> <目标文件>')
+    const targetCommit = process.env.DSH_TAVERN_TARGET_COMMIT || ''
+    const checkedFile = targetCommit && process.env.DSH_TAVERN_INSTALL_MANIFEST
+    const manifest = checkedFile ? JSON.parse(await fs.readFile(checkedFile, 'utf8')) : await readManifest({ metadataUrl, targetCommit,
+      minVersion: options['min-version'], exact: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL) })
+    if (checkedFile) {
+      runtimeFiles(manifest)
+      if (manifest.revision.toLowerCase() !== targetCommit.toLowerCase()) throw new Error('已检查的运行清单与目标提交不符，请重新检查更新。')
+      assertManifestVersion(manifest, options['min-version'])
+    }
+    await fs.writeFile(destination, JSON.stringify(manifest))
+    return
+  }
+  if (command === 'verify-runtime') {
+    const [manifestFile, directory] = rest
+    await verifyPublishedRuntime(directory, JSON.parse(await fs.readFile(manifestFile, 'utf8')))
+    return
+  }
+  if (command === 'restore-executables') {
+    const [manifestFile, directory] = rest
+    const metadata = JSON.parse(await fs.readFile(manifestFile, 'utf8'))
+    if (!Array.isArray(metadata.executables)) return
+    const executables = new Set(metadata.executables)
+    for (const { path: file } of runtimeFiles(metadata)) {
+      if (!executables.has(file)) continue
+      const target = path.join(directory, ...file.split('/'))
+      const info = await fs.lstat(target)
+      if (info.isFile() && !(info.mode & 0o100)) await fs.chmod(target, info.mode | 0o100)
+    }
+    return
+  }
+  if (command === 'probe-archives') {
+    const [manifestFile, rootUrl, githubUrl] = rest
+    const metadata = JSON.parse(await fs.readFile(manifestFile, 'utf8'))
+    console.log(await probeArchives(metadata, rootUrl.replace(/\/+$/, ''), githubUrl))
+    return
+  }
   if (command === 'runtime') {
     const [metadataUrl, rootUrl, destination, installed] = rest
     if (!metadataUrl || !rootUrl || !destination) throw new Error('用法：download.cjs runtime <清单 URL> <CDN 根 URL> <目标目录> [已安装目录]')
-    const metadata = await downloadRuntime({ metadataUrl, rootUrl: rootUrl.replace(/\/+$/, ''), destination, installed,
+    const manifest = options['manifest-file'] ? JSON.parse(await fs.readFile(options['manifest-file'], 'utf8')) : undefined
+    const metadata = await downloadRuntime({ manifest, metadataUrl, rootUrl: rootUrl.replace(/\/+$/, ''), destination, installed,
       stallMs: seconds(options.stall, 30000), budgetMs: seconds(options.budget, 300000), status,
       targetCommit: process.env.DSH_TAVERN_TARGET_COMMIT, minVersion: options['min-version'] || '',
-      exactManifest: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL) })
+      exactManifest: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL), mode: options.mode, archiveUrl: options['archive-url'] })
     status(`下载代码完成：${metadata.revision.slice(0, 12)}`)
     return
   }
@@ -483,8 +728,13 @@ async function main(argv) {
   throw new Error(`未知命令：${command || '(空)'}`)
 }
 
-module.exports = { download, downloadFile, downloadRuntime, unzipEntries, readManifest, manifestCandidates, archiveUrls, rawMirror, compareVersions, describeFailure, runtimeFiles, proxyEnvironment, applyProxyEnvironment, DownloadError, RUNTIME_PATH }
+module.exports = { download, downloadFile, downloadRuntime, unzipEntries, readManifest, manifestCandidates, archiveUrls, probeArchives, rawMirror, compareVersions, describeFailure, runtimeFiles, proxyEnvironment, applyProxyEnvironment, DownloadError, RUNTIME_PATH }
 
 if (require.main === module) {
-  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1 })
+  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1 }).then(async () => {
+    // Allow normal socket shutdown, but do not wait indefinitely for an
+    // abandoned proxy tunnel after the standalone downloader has finished.
+    await Promise.all([process.stdout, process.stderr].map(stream => new Promise(resolve => stream.write('', resolve))))
+    setTimeout(() => process.exit(process.exitCode ?? 0), 1000).unref()
+  })
 }

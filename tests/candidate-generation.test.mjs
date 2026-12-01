@@ -6,6 +6,7 @@ import { createCandidateGenerator, extractForegroundStoryChoices, foregroundCand
 import { backgroundTaskPrompt } from '../tavern-plugin/lib/domain/background-task-prompt.js'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
+import { createBoundScriptActivation } from '../tavern-plugin/lib/domain/bound-script-activation.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { createBackgroundTaskCoordinator } from '../tavern-plugin/lib/domain/background-task-coordinator.js'
 import { prompt } from '../tavern-plugin/lib/prompt-catalog.js'
@@ -29,17 +30,18 @@ function script() {
   }
 }
 
-function harness({ mode = 'story', taskProjection = false, outputs, initialCandidates, initialCandidateAgent, initialSettleStatus, messages, initialScriptCursor = 0, initialScriptEnded = false, scriptData, cardData, macroState, waitUntilSettled, writeChatHook, modelSelection, planHook, worldBookContext, expandedCandidates, guideSections }) {
+function harness({ mode = 'story', taskProjection = false, outputs, initialCandidates, initialCandidateAgent, initialSettleStatus, messages, initialScriptCursor = 0, scriptData, cardData, macroState, waitUntilSettled, writeChatHook, modelSelection, planHook, worldBookContext, expandedCandidates, guideSections, allowLateBinding = false }) {
   const continuity = createScriptContinuity()
   const activeScript = scriptData || script()
-  let scriptState = mode === 'script' ? continuity.start(activeScript, initialScriptCursor) : null
-  if (initialScriptEnded) scriptState = continuity.transition({ script: activeScript, state: scriptState, event: { kind: 'end' } }).state
+  let hasBinding = mode === 'script'
+  const scriptState = mode === 'script' ? continuity.start(activeScript, initialScriptCursor) : null
   let chat = {
     id: 'chat-1', sessionId: 'session-1', cardId: 'card-1', mode, messages: messages || [{ role: 'assistant', text: '雨水敲着窗。' }],
     scriptState,
     settleStatus: initialSettleStatus || 'idle',
     macroState: macroState || { userName: 'User', local: {}, global: {} }
   }
+  if (allowLateBinding) chat.cardPath = 'cards/test.json'
   if (initialCandidates !== undefined) chat.candidates = structuredClone(initialCandidates)
   if (initialCandidateAgent !== undefined) chat.candidateAgent = structuredClone(initialCandidateAgent)
   const card = cardData || { id: 'card-1', name: '阿芙拉', description: '银发佣兵', tags: [] }
@@ -86,7 +88,7 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
     async chatForSession() { return structuredClone(chat) },
     async readChat() { return structuredClone(chat) },
     async readCard(_path, snapshot) { assert.equal(snapshot.id, chat.id, 'candidate preparation reuses the current chat resource snapshot'); return structuredClone(card) },
-    async readScript() { return mode === 'script' ? structuredClone(activeScript) : undefined },
+    async readScript() { return hasBinding ? structuredClone(activeScript) : undefined },
     async writeChat(next) {
       if (typeof writeChatHook === 'function') await writeChatHook(next, chat)
       chat = structuredClone(next)
@@ -120,9 +122,13 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
     const task = await coordinator.begin(...args)
     return {...task,chat:{...task.chat,messages:[],macroState:{userName:'你'}}}
   }} : coordinator
+  const activation = allowLateBinding ? createBoundScriptActivation({ readHeader: store.chatForSession,
+    updateHeader: (id, _fields, mutate) => store.updateChat(id, mutate), readScript: store.readScript,
+    readCard: current => store.readCard(current.cardPath, current), readSettings: async () => ({}),
+    scripts: continuity, isBusy: () => false }) : null
   const candidates = createCandidateGenerator({
     store, model, planner, prompt, scripts: continuity, worldBookContext, tasks, expandedCandidates,
-    characterDesign: { async execute() { return JSON.stringify({ ok: true }) } },
+    followScriptBinding: activation?.followForCandidates,
     async stableWorldBookContext(currentChat, currentCard) {
       assert.equal(currentChat.id, chat.id)
       assert.equal(currentCard.name, card.name)
@@ -135,6 +141,8 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
   return {
     candidates, continuity, plannerCalls, modelRequests, warnings, modelCalls: () => modelCalls,
     chat: () => structuredClone(chat),
+    bindScript() { hasBinding = true },
+    unbindScript() { hasBinding = false },
     setMessages(next) {
       chat.messages = structuredClone(next)
       if (chat.timeline) chat.timeline.revision++
@@ -143,11 +151,130 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
   }
 }
 
-test('script candidate commits retain the continuity revision fence', async () => {
-  const run = harness({mode:'script', outputs:[JSON.stringify({choices:storyChoices})]})
+test('generating candidates after binding a script switches the same conversation to script mode', async () => {
+  const run = harness({ allowLateBinding: true, outputs: [JSON.stringify({ choices: storyChoices })] })
+  const target = { sessionId: 'session-1', messageId: 'reply-1' }
+  const before = run.chat().messages
+  const free = await run.candidates.generate({ ...target, requestId: 'before-binding' })
+  assert.equal(free.choices.length, 5)
+  assert.deepEqual(run.modelRequests[0].tools.map(tool => tool.name), ['candidate_submit_choices'])
+
+  run.bindScript()
+  const bound = await run.candidates.generate({ ...target, requestId: 'after-binding' })
+  assert.equal(bound.choices.length, 1)
+  assert.equal(run.plannerCalls[1].task, prompt('candidate-script'))
+  assert.match(run.modelRequests[1].requestText, /exactly 1 change that follows the script/)
+  assert.match(run.modelRequests[1].requestText, /follows naturally from the last passage and steers toward the script's next events/)
+  assert.match(run.plannerCalls[1].scriptWindow.chunks[0].text, /旅店相遇/)
+  assert.deepEqual(run.modelRequests[1].tools.map(tool => tool.name), ['tavern_read_script', 'tavern_point_script', 'candidate_submit_choices'])
+  assert.deepEqual(Object.keys(run.modelRequests[1].tools[0].parameters.properties), ['position'])
+  assert.match(run.modelRequests[1].requestText, /^<script_reference>\n共 \d+ 段\n第 1 段\n旅店相遇。[\s\S]*?\n<\/script_reference>/)
+  assert.doesNotMatch(run.modelRequests[1].requestText, /revision|latest story turn|<script_window>|chunk-00001|character-design/)
+  assert.equal(run.chat().mode, 'script')
+  assert.deepEqual(run.chat().messages, before)
+  assert.ok(run.chat().candidates.script)
+
+  const state = run.chat().scriptState
+  run.unbindScript()
+  const unbound = await run.candidates.generate({ ...target, requestId: 'after-unbinding' })
+  assert.equal(unbound.choices.length, 5)
+  assert.equal(run.chat().mode, 'story')
+  assert.deepEqual(run.chat().scriptState, state)
+})
+
+test('generating candidates keeps an explicit free story opening after binding', async () => {
+  const run = harness({ allowLateBinding: true, outputs: [JSON.stringify({ choices: storyChoices })] })
+  run.mutateChat(chat => { chat.scriptOptOut = true })
+  run.bindScript()
+  const result = await run.candidates.generate({ sessionId: 'session-1', messageId: 'reply-1', requestId: 'stay-story' })
+  assert.equal(result.choices.length, 5)
+  assert.equal(run.chat().mode, 'story')
+})
+
+test('剧本定位随有效候选一起生效，按段号查阅不会覆盖定位', async () => {
+  const run = harness({ mode: 'script', outputs: [async options => {
+    const read = args => options.onToolCall({ name: 'tavern_read_script', arguments: args })
+    const point = position => options.onToolCall({ name: 'tavern_point_script', arguments: { position } })
+    assert.equal(await read({ position: 1 }), '第 1 段\n旅店相遇。')
+    assert.equal(await read({ position: 3 }), '第 3 段\n钟楼对峙。')
+    assert.equal(await point(1), '请选择第 2 至 3 段。')
+    assert.equal(await point(3), '候选提交后从第 3 段续写。')
+    assert.equal(await point(4), '请选择第 2 至 3 段。')
+    assert.equal(await read({ position: 2 }), '第 2 段\n雨夜追踪。')
+    await assert.rejects(read({ query: '第 3 段' }), /请用 position/)
+    assert.equal(await read({ position: 4 }), '剧本到这里结束。')
+    assert.equal(run.chat().scriptState.cursor, 0)
+    return JSON.stringify({ choices: storyChoices })
+  }, JSON.stringify({ choices: storyChoices })] })
+  run.mutateChat(chat => { chat.scriptState.lastReference = { chunkId: 'chunk-00001', order: 0 } })
   let started
-  await run.candidates.generate({sessionId:'session-1', messageId:'script-choice', onStarted(value) {started = value}})
-  assert.equal(run.chat().timeline.revision,started.basedOn.revision + 1)
+  await run.candidates.generate({ sessionId: 'session-1', messageId: 'script-choice', onStarted(value) { started = value } })
+  assert.equal(run.chat().scriptState.cursor, 2)
+  assert.equal(run.chat().scriptState.sourceOffset, script().chunks.slice(0, 2).map(chunk => chunk.text).join('').length)
+  assert.deepEqual(run.chat().candidates.script, { cursor: 2, ended: false })
+  assert.equal(run.chat().timeline.revision, started.basedOn.revision + 1)
+
+  const located = run.chat()
+  await run.candidates.generate({ sessionId: 'session-1', messageId: 'script-choice' })
+  assert.deepEqual(run.chat().scriptState, located.scriptState)
+  assert.equal(run.chat().timeline.revision, located.timeline.revision)
+})
+
+test('无论是否查阅，只为本轮仍停在正文用过的位置补推一块', async () => {
+  for (const [initialScriptCursor, previous, readPosition, positionEvent, want] of [
+    [0, 0, undefined, null, 1], [0, 0, 1, null, 1], [0, 0, 3, null, 1], [1, 1, 1, null, 2],
+    [1, 0, undefined, null, 1], [1, 0, 1, null, 1], [1, 0, 3, null, 1],
+    [0, 0, 1, { kind: 'manual-focus', cursor: 1 }, 0],
+    [0, 0, 1, { kind: 'set-chunk-size', chunkSize: 600 }, 0], [2, 2, 3, null, 3]
+  ]) {
+    const run = harness({ mode: 'script', initialScriptCursor, outputs: [async options => {
+      if (readPosition !== undefined) await options.onToolCall({ name: 'tavern_read_script', arguments: { position: readPosition } })
+      return JSON.stringify({ choices: storyChoices })
+    }] })
+    run.mutateChat(chat => {
+      chat.scriptState.lastReference = { chunkId: script().chunks[previous].id, order: previous }
+      if (positionEvent) chat.scriptState = run.continuity.transition({ script: script(), state: chat.scriptState, event: positionEvent }).state
+    })
+    let started
+    await run.candidates.generate({ sessionId: 'session-1', messageId: 'script-choice', onStarted(value) { started = value } })
+    assert.equal(run.plannerCalls[0].scriptWindow.cursor, want)
+    assert.equal(run.chat().scriptState.cursor, want)
+    assert.deepEqual(run.chat().candidates.script, { cursor: want, ended: want === 3 })
+    assert.equal(run.chat().timeline.revision, started.basedOn.revision + Number(want !== initialScriptCursor))
+  }
+})
+
+test('候选生成期间游标变化时保留新位置并拒绝旧定位', async () => {
+  const run = harness({ mode: 'script', outputs: [async options => {
+    await options.onToolCall({ name: 'tavern_point_script', arguments: { position: 3 } })
+    run.mutateChat(chat => {
+      chat.scriptState = run.continuity.transition({ script: script(), state: chat.scriptState, event: { kind: 'manual-focus', cursor: 2 } }).state
+    })
+    return JSON.stringify({ choices: storyChoices })
+  }] })
+  await assert.rejects(run.candidates.generate({ sessionId: 'session-1', messageId: 'script-choice' }), /剧本游标已变化/)
+  assert.equal(run.chat().scriptState.cursor, 1)
+  assert.equal(run.chat().candidates ?? null, null)
+})
+
+test('切换剧情分支后拒绝上一分支的剧本候选', async () => {
+  const run = harness({ mode: 'script', outputs: [async () => {
+    run.mutateChat(chat => { chat.timeline.branchId = 'replacement-branch' })
+    return JSON.stringify({ choices: storyChoices })
+  }] })
+  await assert.rejects(run.candidates.generate({ sessionId: 'session-1', messageId: 'script-choice' }), /剧情状态已变化/)
+  assert.equal(run.chat().candidates ?? null, null)
+})
+
+test('正文替换期间，即使宿主仍使用原消息 ID，也不补回旧候选', async () => {
+  const run = harness({ initialCandidates: { messageId: 'old', choices: [{ type: 'action', text: '上一轮候选' }] } })
+  const request = { sessionId: 'session-1', messageId: 'old', latest: true }
+  assert.equal((await run.candidates.find(request)).messageId, 'old')
+  run.mutateChat(chat => { chat.regenInProgress = true })
+  assert.equal(await run.candidates.find(request), null)
+  assert.equal(await run.candidates.find({ ...request, messageId: '' }), null)
+  run.mutateChat(chat => { chat.regenInProgress = false; chat.candidates = null })
+  assert.equal(await run.candidates.find(request), null)
 })
 
 test('regenerating choices replaces only candidates, preserving body, MVU and stage bytes', async () => {
@@ -192,12 +319,12 @@ test('初次与重复候选请求使用当时生效的 Guide；重生成意见�
   const [initial, regenerated, cleared] = run.modelRequests.map(request => request.requestText)
   assert.match(initial, /<candidate_directions>[\s\S]*对白克制，尽量留白[\s\S]*让访客在开门前先敲三次/)
   assert.match(regenerated, /<candidate_directions>[\s\S]*缩短对白，加快节奏[\s\S]*让访客先留下一封信[\s\S]*<regeneration_guidance>\n弟弟已进来/)
-  assert.match(regenerated, /offer it as something that can happen next/)
+  assert.match(regenerated, /Offer requested future events as next steps from the current scene/)
   assert.doesNotMatch(regenerated, /对白克制|先敲三次/)
   assert.doesNotMatch(regenerated, /门仍关着/, '暂停姿势总结后，重生成候选应忽略存档中的旧姿势')
   assert.match(regenerated, /<recent_task>\nTask type: choice generation\n\[Story\]\n午夜，旅人在钟楼里听见风声。\n<\/recent_task>/)
-  assert.match(cleared, /There is no active Guide for this request/)
-  assert.doesNotMatch(cleared, /regeneration_guidance|弟弟已进来|让访客|缩短对白/)
+  assert.match(cleared, /Use only this request's Guide and regeneration guidance/)
+  assert.doesNotMatch(cleared, /There is no active Guide|regeneration_guidance|弟弟已进来|让访客|缩短对白/)
   assert.deepEqual(run.chat().messages, [{ role: 'assistant', turn: 2, text: '午夜，旅人在钟楼里听见风声。' }])
 })
 
@@ -239,11 +366,10 @@ test('自由故事只保存完整的 4 action + 1 scene', async () => {
 test('单次输出无效时不覆盖旧候选，也不改变剧本游标', async () => {
   const invalid = '{"choices":[{"type":"unknown","text":"有文本但类型无效"}]}'
   const oldCandidates = { messageId: 'old', choices: [{ type: 'action', text: '保留这一份旧的有效候选内容' }], generatedAt: 1 }
-  const stageThenFail = async function (options) {
-    await options.onToolCall({ name: 'tavern_read_script', arguments: { position: 2 } })
+  const run = harness({ mode: 'script', outputs: [async options => {
+    await options.onToolCall({ name: 'tavern_point_script', arguments: { position: 3 } })
     return invalid
-  }
-  const run = harness({ mode: 'script', outputs: [stageThenFail], initialCandidates: oldCandidates })
+  }], initialCandidates: oldCandidates })
 
   await assert.rejects(() => run.candidates.generate({ sessionId: 'session-1', messageId: 'message-3' }), /有效候选项/)
   assert.equal(run.modelCalls(), 1)
@@ -265,6 +391,7 @@ test('a synced background session still receives the latest story, renamed playe
   assert.equal(bodies.at(-1).content[0].text, messages.at(-1).text)
   assert.match(request.requestText, /latest story turn 20/)
   assert.match(request.requestText, /Player.s name in this session: 阿舟/)
+  assert.doesNotMatch(request.requestText, /Choice point: story revision|For this request, submit only/)
   const taskText = request.requestText
   console.log('B3 candidate prompt bytes', JSON.stringify({before:{recentBodyBytes:2,taskBytes:Buffer.byteLength(taskText.split('\n\n【候选时间点】')[0])},after:{recentBodyBytes:Buffer.byteLength(JSON.stringify(bodies)),taskBytes:Buffer.byteLength(taskText)},toolSchemaBytes:Buffer.byteLength(JSON.stringify(request.tools))}))
 })

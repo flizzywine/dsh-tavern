@@ -127,12 +127,15 @@ async function saveExportFile(result, {target = null, name, onProgress, signal} 
 // the failed step (error.step, error.code). Aborting `signal` cancels the job.
 async function runCardExport(rpc, args, {onProgress, signal} = {}) {
     const progressId = 'card-export-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-    await rpc('exportLibraryCard', {...args, progressId});
+    signal?.throwIfAborted();
+    const started = await rpc('exportLibraryCard', {...args, progressId, waitForCompletion:true});
+    const waitForCompletion = started?.waitForCompletion === true;
     try {
         for (;;) {
-            await new Promise(resolve => setTimeout(resolve, 500));
+            if (!waitForCompletion) await new Promise(resolve => setTimeout(resolve, 500));
             signal?.throwIfAborted();
-            const {progress} = await rpc('cardExportProgress', {progressId});
+            const {progress} = await rpc('cardExportProgress', {progressId, ...(waitForCompletion ? {waitForCompletion} : {})}, undefined, {signal});
+            signal?.throwIfAborted();
             if (!progress) throw new Error('这次导出已经结束或过期，请重新导出。');
             if (progress.stage === 'done') return progress.result;
             if (progress.stage === 'failed') throw Object.assign(new Error(progress.error.message), {step:progress.error.step, ...(progress.error.code ? {code:progress.error.code} : {})});
@@ -148,6 +151,10 @@ function createPackTransport({fetch: request = fetch, interval = 2000, subscribe
     const root = PACK_ROOT, listeners = new Set(), unavailable = new Set(), jobs = new Set();
     let active = true, ready = false, sequence = 0, timer, events, stopWs;
     const failure = code => Object.assign(new Error(code), {code});
+    // a refused request: the host's plain reason (download failures: the HTTP status) rides along as detail; `reason` is
+    // the sentence a check wrote for the player (playerErrorText shows it instead of the code's).
+    const refusal = result => Object.assign(failure(result?.error || 'ASSET_UNAVAILABLE'), {revision:result?.revision,
+        ...(typeof result?.message === 'string' ? {detail:result.message} : {}), ...(typeof result?.reason === 'string' ? {reason:result.reason} : {})});
     async function send(path, options = {}, binary = false, timeoutMs = 30000) {
         if (!active) throw failure('ASSET_UNAVAILABLE');
         const controller = new AbortController(); jobs.add(controller);
@@ -155,8 +162,7 @@ function createPackTransport({fetch: request = fetch, interval = 2000, subscribe
         try {
             const response = await request(root + path, {credentials:'same-origin', ...options, signal:controller.signal});
             const result = binary && response.ok ? new Uint8Array(await response.arrayBuffer()) : await response.json();
-            // the host's plain reason (download failures: the HTTP status) rides along as detail.
-            if (!response.ok) throw Object.assign(failure(result.error || 'ASSET_UNAVAILABLE'), {revision:result.revision, ...(typeof result.message === 'string' ? {detail:result.message} : {})});
+            if (!response.ok) throw refusal(result);
             if (!active) throw failure('ASSET_UNAVAILABLE');
             return result;
         } finally { clearTimeout(timeout); jobs.delete(controller); }
@@ -168,7 +174,7 @@ function createPackTransport({fetch: request = fetch, interval = 2000, subscribe
     // list views read listPackSummaries (a few KB); a pack's full document is read per pack
     // and kept by revision, so reopening 舞台设置 / 素材库 asks only for packs that changed. Every snapshot that passes through
     // (reads and mutation results) refreshes its entry; the change feed drops an entry whose revision moved. Bounded LRU.
-    const details = new Map(), DETAILS_MAX = 16;
+    const details = new Map(), reading = new Map(), DETAILS_MAX = 16;
     function remember(snapshot) {
         const id = snapshot?.manifest?.id;
         if (typeof id !== 'string' || typeof snapshot.revision !== 'string') return snapshot;
@@ -201,7 +207,7 @@ function createPackTransport({fetch: request = fetch, interval = 2000, subscribe
                 done();
                 let result = null;
                 try { result = JSON.parse(xhr.responseText); } catch (_) {}
-                if (xhr.status < 200 || xhr.status >= 300 || !result) { reject(Object.assign(failure(result?.error || 'ASSET_UNAVAILABLE'), {revision:result?.revision, ...(typeof result?.message === 'string' ? {detail:result.message} : {})})); return; }
+                if (xhr.status < 200 || xhr.status >= 300 || !result) { reject(refusal(result)); return; }
                 if (!active) { reject(failure('ASSET_UNAVAILABLE')); return; }
                 resolve(result);
             };
@@ -255,8 +261,13 @@ function createPackTransport({fetch: request = fetch, interval = 2000, subscribe
         'getStageSetupStatus','mergeStageSetupPack'];
     const service = {apiVersion:2, capabilities:['packs'], subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
         releaseLease(ticket) { return control('releaseLease',{ticket}).catch(() => {}); },
-        // The pack's full document at `revision` (a summary's): the kept copy when it is that revision, else one read.
-        async packDetail({packId, revision}) { const known = details.get(packId); if (known && known.revision === revision) { remember(known); return known; } return call('getPackSnapshot',{packId}); }};
+        // The pack's full document at `revision` (a summary's): the kept copy when it is that revision, else one read, which
+        // every reader asking meanwhile shares (舞台设置's sections ask for the same packs as it draws).
+        async packDetail({packId, revision}) {
+            const known = details.get(packId); if (known && known.revision === revision) { remember(known); return known; }
+            const key = packId + '@' + revision, pending = reading.get(key); if (pending) return pending;
+            const read = call('getPackSnapshot',{packId}).finally(() => reading.delete(key)); reading.set(key, read); return read;
+        }};
     for (const method of methods) service[method] = args => call(method,args);
     function acceptFeed(feed) {
         sequence = feed.sequence;

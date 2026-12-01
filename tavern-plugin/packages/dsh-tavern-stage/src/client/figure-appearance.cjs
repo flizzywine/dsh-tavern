@@ -40,7 +40,10 @@ function createStageFigureAppearance({graphics,spring,springValue,light}) {
                     rim.innerStrength = warm ? glow * 0.7 : shadow * 0.25;
                 }
             }
-            const blur = graphics.useFilter(state.slots, filters, "dof", () => hasFilters ? Object.assign(new PIXI.filters.KawaseBlurFilter(0, 3, false), { forkLowRes: true }) : null, state.blur.v > 0.05, now, tune);
+            // At the screen's resolution, not 1: Pixi rounds a figure's filter frame to device pixels, and a resolution-1
+            // filter texture then stretched the figure by up to a CSS pixel, by an amount that changed with every breath,
+            // so defocused figures shook on hi-DPI screens (tests/stage-defocus-steady-browser.test.mjs).
+            const blur = graphics.useFilter(state.slots, filters, "dof", () => hasFilters ? new PIXI.filters.KawaseBlurFilter(0, 3, false) : null, state.blur.v > 0.05, now, tune);
             if (blur) blur.blur = state.blur.v;
             return { glow, shadow };
 

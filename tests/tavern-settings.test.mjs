@@ -4,12 +4,9 @@ import { readFile } from "node:fs/promises"
 import test from 'node:test'
 
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
+import { createTavernSettingsRuntime } from '../tavern-plugin/lib/domain/tavern-settings-runtime.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
 import { createConversationInitialization } from '../tavern-plugin/lib/domain/conversation-initialization.js'
-
-const serverSource = await readFile(new URL('../tavern-plugin/lib/index.js', import.meta.url), 'utf8')
-
-// Exercise the real save/read call sites with durable storage, not a copied implementation.
 
 const settingsModuleSource = await readFile(new URL('../tavern-plugin/src/client/modules/global-settings.js', import.meta.url), 'utf8')
 
@@ -33,11 +30,11 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
     storyPluginOutputRegex: false,
     defaultBodyGeneration: { mode: 'plugin-direct', provider: 'legacy:body', hostRegex: true }
   }
-  assert.equal(presentTavernSettings(settingsDoc, {}).defaultPlaySettings.backgroundTasks.styleReference, false)
+  assert.equal(presentTavernSettings(settingsDoc, {}).defaultPlaySettings.backgroundTasks.styleReference, undefined)
   const optedIn = applyTavernSettingsPatch(settingsDoc, { defaultPlaySettings: { backgroundTasks: { styleReference: true } } })
-  assert.equal(presentTavernSettings(optedIn, {}).defaultPlaySettings.backgroundTasks.styleReference, true)
+  assert.equal(presentTavernSettings(optedIn, {}).defaultPlaySettings.backgroundTasks.styleReference, undefined)
   let activePresetPath = ''
-  let defaultProfileId = ''
+  let defaultProfileId = 'previous-default'
   let pluginResetCalls = []
   let skillsInvalidated = 0
   const presets = new Map([
@@ -60,7 +57,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
       cardContextSnapshot: '[偏好正文]\n\n[人物卡正文]',
       cardContextRevision: 1,
       backgroundModelSelection: { provider: 'reapi', model: 'deepseek/deepseek-v4.1', reasoningEffort: 'high' },
-      backgroundTasks: { variables: true, posture: false, styleReference: false, foregroundCandidates: true, preset: true },
+      backgroundTasks: { variables: true, posture: false, foregroundCandidates: true, preset: true },
       candidateTabs: false,
       webSearchEnabled: true,
       storyGenerationMode: 'plugin-direct',
@@ -94,11 +91,14 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
     }]
   ])
 
-  const readTavernSettings = async () => presentTavernSettings(settingsDoc, {})
-  const updateTavernSettings = async patch => {
-    settingsDoc = applyTavernSettingsPatch(settingsDoc, patch)
-    return presentTavernSettings(settingsDoc, {})
-  }
+  const llm = { resolveCallConfig: async cfg => cfg }
+  const { readTavernSettings, updateTavernSettings } = await createTavernSettingsRuntime({ llm, profileData: {
+    readJson: async () => structuredClone(settingsDoc),
+    async updateJson(_path, update) {
+      settingsDoc = await update(structuredClone(settingsDoc))
+      return structuredClone(settingsDoc)
+    }
+  } })
   const handlers = createSettingsHandlers({
     str: v => v == null ? '' : String(v),
     groupOfMode: mode => mode === 'card' ? 'card' : 'play',
@@ -114,15 +114,9 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
       }
       throw new Error('missing chat')
     },
-    setPlayerName: async (sid, userName) => {
-      const chat = chatsBySession.get(sid)
-      const name = String(userName || '').trim() || '你'
-      chat.macroState = { ...chat.macroState, userName: name }
-      return name
-    },
     readTavernSettings,
     updateTavernSettings,
-    llm: { resolveCallConfig: async cfg => cfg },
+    llm,
     sessionActivity: async () => ({ busy: false }),
     agentRegistry: { get: () => ({ phase: { kind: 'idle' } }) },
     presetLibrary: {
@@ -149,17 +143,6 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
       },
       stableContext: async id => id === 'p1' ? { profileId: 'p1', revision: 2, text: '[偏好正文]' } : null
     },
-    playCardSnapshots: {
-      ensure: async () => {},
-      preferenceReplacement: async (chat, enabled, profileId) => ({
-        userProfileEnabled: enabled,
-        userProfileId: enabled ? profileId : 'default',
-        userProfileRevision: enabled ? 2 : 0,
-        userProfileContextSnapshot: enabled ? '[偏好正文]' : '',
-        cardContextSnapshot: enabled ? '[偏好正文]\n\n[人物卡正文]' : '[人物卡正文]',
-        cardContextRevision: (chat.cardContextRevision || 0) + 1
-      })
-    },
     pluginApi: {
       gamePlugins: async () => ({
         settings: [
@@ -176,11 +159,12 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(saveRes.saved, true)
   assert.deepEqual(saveRes.warnings, [])
   assert.equal(activePresetPath, 'presets/reborn.json')
-  assert.equal(defaultProfileId, 'p1')
+  assert.equal(defaultProfileId, 'previous-default')
+  assert.equal(chatsBySession.get('s1').userProfileContextSnapshot, '[偏好正文]')
   const savedSettings = await readTavernSettings()
-  assert.equal(savedSettings.defaultPlaySettings.playerName, '旅人')
-  assert.equal(savedSettings.defaultPlaySettings.backgroundTasks.posture, false)
-  assert.equal(savedSettings.defaultPlaySettings.backgroundTasks.styleReference, false)
+  assert.equal(savedSettings.defaultPlaySettings.playerName, '你')
+  assert.equal(Object.hasOwn(savedSettings.defaultPlaySettings.backgroundTasks, 'posture'), false)
+  assert.equal(savedSettings.defaultPlaySettings.backgroundTasks.styleReference, undefined)
   assert.equal(savedSettings.defaultPlaySettings.backgroundTasks.foregroundCandidates, true)
   assert.equal(savedSettings.defaultPlaySettings.backgroundTasks.preset, true)
   assert.equal(savedSettings.defaultPlaySettings.candidateTabs, false)
@@ -198,13 +182,17 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(restoreRes.restored, true)
   assert.deepEqual(restoreRes.warnings, [])
   const restored = chatsBySession.get('s2')
-  assert.equal(restored.macroState.userName, '旅人')
+  assert.equal(restored.macroState.userName, '你')
   assert.equal(restored.runtimePresetPath, 'presets/reborn.json')
-  assert.equal(restored.userProfileEnabled, true)
-  assert.equal(restored.userProfileId, 'p1')
+  assert.equal(restored.userProfileEnabled, false)
+  assert.equal(restored.userProfileId, 'default')
+  assert.equal(restored.userProfileContextSnapshot, '')
+  await assert.rejects(handlers.setConversationUserProfileEnabled({ sessionId: 's2', enabled: true }), /已废弃/)
+  await assert.rejects(handlers.manageUserPreferenceProfile({ action: 'default', profileId: 'p1' }), /已废弃/)
+  assert.equal(defaultProfileId, 'previous-default')
   assert.deepEqual(restored.backgroundModelSelection, { provider: 'reapi', model: 'deepseek/deepseek-v4.1', reasoningEffort: 'high' })
-  assert.equal(restored.backgroundTasks.posture, false)
-  assert.equal(restored.backgroundTasks.styleReference, false)
+  assert.equal(Object.hasOwn(restored.backgroundTasks, 'posture'), false)
+  assert.equal(restored.backgroundTasks.styleReference, undefined)
   assert.equal(restored.backgroundTasks.foregroundCandidates, true)
   assert.equal(restored.backgroundTasks.preset, true)
   assert.equal(restored.candidateTabs, false)
@@ -243,11 +231,11 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
     present: async chat => chat
   })
   await init.start({ cardPath: 'cards/a.json', mode: 'story' })
-  assert.equal(publishedChat.macroState.userName, '旅人')
+  assert.equal(publishedChat.macroState.userName, '你')
   assert.equal(publishedChat.runtimePresetPath, 'presets/reborn.json')
   assert.deepEqual(publishedChat.backgroundModelSelection, { provider: 'reapi', model: 'deepseek/deepseek-v4.1', reasoningEffort: 'high' })
-  assert.equal(publishedChat.backgroundTasks.posture, false)
-  assert.equal(publishedChat.backgroundTasks.styleReference, false)
+  assert.equal(Object.hasOwn(publishedChat.backgroundTasks, 'posture'), false)
+  assert.equal(publishedChat.backgroundTasks.styleReference, undefined)
   assert.equal(publishedChat.backgroundTasks.foregroundCandidates, true)
   assert.equal(publishedChat.backgroundTasks.preset, true)
   assert.equal(publishedChat.candidateTabs, false)

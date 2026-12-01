@@ -7,7 +7,7 @@ export interface LibraryCharacter {
 }
 export interface LibraryOutfit {
   id: string; name: string; characterId: string | null;
-  parts: Record<'upper' | 'lower' | 'shoes' | 'accessory' | 'full' | 'back', string>;
+  parts: Record<'upper' | 'upperBack' | 'lowerBack' | 'lower' | 'shoes' | 'accessory' | 'full' | 'back', string>;
   negative: string; isDefault: boolean; imagePrompt?: string; imageDetails?: LibraryDetail[];
 }
 export interface ImageLibrary {

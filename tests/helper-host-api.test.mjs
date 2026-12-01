@@ -1,9 +1,77 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import vm from 'node:vm'
 
 import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
+
+test('结算上下文重读使用新事件，延时写入仍归属原结算事件', async () => {
+  const initial = { chatId: 'chat', stateRevision: 1, lifecycleRevision: 1, messages: [], chatVariables: { count: 1 } }
+  const h = helperHostHarness(initial), w = h.window
+  const counts = []
+  const oldEvent = 'mvu-work:old', newEvent = 'mvu-work:new'
+  const deliver = eventId => h.receive({ type: 'dsh-tavern-helper-event', eventId, name: 'MESSAGE_RECEIVED' })
+  w.eventOn('MESSAGE_RECEIVED', () => { counts.push(w.getVariables({ type: 'chat' }).count) })
+
+  deliver(oldEvent)
+  await tick()
+  assert.deepEqual(counts, [1])
+  h.receive({ type: 'dsh-tavern-helper-context', contextDelta: {
+    version: 2, kind: 'dispatch', chatId: initial.chatId, lifecycleRevision: 1, baseRevision: 2, stateRevision: 3,
+    eventId: newEvent, messageCount: 0, messages: []
+  } })
+  deliver(newEvent)
+  const read = h.calls().at(-1)
+  assert.equal(read.method, 'getTavernHelperContext')
+  assert.equal(read.args.eventId, newEvent)
+  assert.equal(read.eventId, newEvent)
+  await tick()
+  assert.deepEqual(counts, [1], '新事件等待自己的上下文')
+
+  h.reply(read, { context: { ...initial, stateRevision: 3, chatVariables: { count: 2 }, transaction: { eventId: newEvent, sequence: 0 } } })
+  await tick()
+  assert.deepEqual(counts, [1, 2])
+
+  h.receive({ type: 'dsh-tavern-helper-context', contextDelta: {
+    version: 2, kind: 'committed', chatId: initial.chatId, lifecycleRevision: 1, baseRevision: 4, stateRevision: 5
+  } })
+  const committed = h.calls().at(-1)
+  assert.equal(committed.method, 'getTavernHelperContext')
+  assert.equal(committed.eventId, '', '已提交上下文读取不沿用上个结算事件')
+  h.reply(committed, { context: { ...initial, stateRevision: 5, chatVariables: { count: 2 } } })
+  await tick()
+
+  const lateWrite = w.insertVariables({ count: 3 }, { type: 'chat' })
+  const write = h.calls().at(-1)
+  assert.equal(write.method, 'updateTavernHelperVariables')
+  assert.equal(write.eventId, newEvent, '迟到写入仍携带已完成事件，留给宿主拒绝')
+  h.reply(write, '事件已经结束', false)
+  await assert.rejects(lateWrite, /事件已经结束/)
+})
+
+test('a detached callback updates and binds only its own visible buttons', async () => {
+  const { window: w, sent } = helperHostHarness({}, { scripts: [
+    { id: 'a', buttons: [{ name: 'Hidden', visible: false }] },
+    { id: 'b', buttons: [{ name: 'Story', visible: true }] },
+    { id: 'off', buttonsEnabled: false, buttons: [{ name: 'Off', visible: true }] }
+  ] })
+  w.__dshTavernHelperSetCurrentScript('a')
+  const bind = vm.runInNewContext(`() => {
+    appendInexistentScriptButtons([{ name: 'Story', visible: true }]);
+    const name = getButtonEvent('Story');
+    eventOn(name, () => { window.pressed = true; });
+    return name;
+  }`, w, { filename: 'dsh-tavern-script:b' })
+  const name = bind()
+  const receipt = sent.at(-1)
+  assert.deepEqual(Object.keys(receipt.buttons), ['b'])
+  assert.equal(receipt.buttons.b[0].button_id, name)
+  assert.equal(receipt.buttons.b.length, 1)
+  assert.equal(receipt.scripts.find(script => script.id === 'b').names[0], name)
+  await w.eventEmit(name)
+  assert.equal(w.pressed, true)
+})
 
 test('变量合并写入等待宿主保存，拒绝及过期结果均向插件报错', async () => {
   for (const method of ['insertVariables', 'insertOrAssignVariables']) {

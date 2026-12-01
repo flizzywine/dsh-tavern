@@ -10,7 +10,7 @@ import {scannedStoryRows} from './bounded-history.js'
 // A game without official MVU variables has no pending floor to settle and no
 // receipt to write: its settlement reads the last reply and the row before it.
 // Asking for the complete Chat there made every plain settlement of a long save
-// read the whole history to produce one posture.
+// read the whole history to process one round.
 export async function readSettlementInput(chatId, {readWindow, readChat, scanDepth}) {
   const window = await readWindow(chatId, {limit:200})
   const chat = window?.chat

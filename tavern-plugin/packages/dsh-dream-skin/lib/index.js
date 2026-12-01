@@ -315,7 +315,8 @@ export function apply(ctx) {
     const fonts = createFontLibrary({dataRoot:join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'profile-data/tavern/data')});
 	for (const route of [API_PREFIX, FONT_ROUTE]) ctx.effect(() => ctx.webServer.register({
 		kind: "prefix",
-		path: route,
+		// The host matches a prefix on a path-segment boundary: a trailing slash would never match.
+		path: route.replace(/\/$/, ""),
 		auth: "required",
 		handler: async (req, res, peer) => {
 			if (!isTrustedApiRequest(req, trustedHosts(ctx))) {

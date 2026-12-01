@@ -93,6 +93,12 @@ test('workflow preflight does not write files; LoRA ordering and series compile 
   assert.equal(swap.status, 200, JSON.stringify(swap.body))
   assert.equal(swap.body.workflow.bindings.loras[0].name, 'second.safetensors')
   assert.deepEqual(swap.body.workflow.prompt, graph.prompt)
+  const invalidMove = await runtime.request('workflow-bindings', { file: 'series.json', patch: { loraSwaps: [['2', '9']] } })
+  assert.equal(invalidMove.status, 400)
+  const move = await runtime.request('workflow-bindings', { file: 'series.json', patch: { loraSwaps: [['2', '3']] } })
+  assert.equal(move.status, 200, JSON.stringify(move.body))
+  assert.equal(move.body.workflow.bindings.loras[0].name, 'first.safetensors')
+  assert.equal((await runtime.request('workflow-bindings', { file: 'series.json', patch: { loraSwaps: [['2', '3']] } })).status, 200)
   const input = { workflowId: 'series', lora: '2', tag: 'portrait of a traveler', seed: 456,
     weights: [[0.2, 0.3], [0.9, 0.8]], requestId: 'c'.repeat(32) }
   const series = await runtime.request('workflow-series', input)
@@ -106,6 +112,61 @@ test('workflow preflight does not write files; LoRA ordering and series compile 
   assert.equal(again.status, 200, JSON.stringify(again.body))
   assert.deepEqual(again.body.jobs.map(job => job.id), series.body.jobs.map(job => job.id))
   assert.equal(sent.length, 2)
+})
+
+test('saved workflow dimensions reach ComfyUI across every bound node', async t => {
+  const file = 'workflows/sizes.json'
+  const boundNodes = ['frame', '50', '210']
+  const dimensions = (prompt, node) => [prompt[node].inputs.width, prompt[node].inputs.height]
+  const canvas = (width, height) => ({ class_type: 'EmptyLatentImage', inputs: { width, height } })
+  const workflow = {
+    ...graph,
+    prompt: { ...graph.prompt, frame: canvas(2048, 2048), '50': canvas(1024, 1024), '210': canvas(2048, 2048), draft: canvas(512, 512) },
+    bindings: { ...graph.bindings, size: boundNodes.map(node => ({ node, input: 'width' })) },
+  }
+  const fixture = await imagePluginFixture(t, {
+    config: { imageBackend: 'comfyui', comfyMode: 'workflow', generationMode: 'text', imageSize: '竖图',
+      sizes: { 竖图: { width: 512, height: 768 } }, defaultWorkflow: 'sizes', workflows: [{ id: 'sizes', file }] },
+    files: { [file]: workflow },
+  })
+  const runtime = await fixture.start()
+  let submitted
+  globalThis.fetch = async (input, init = {}) => {
+    const path = new URL(input).pathname
+    if (path === '/prompt') {
+      const request = JSON.parse(init.body)
+      submitted = request.prompt
+      return imageJson({ prompt_id: request.prompt_id })
+    }
+    if (path.startsWith('/history/')) {
+      const id = decodeURIComponent(path.split('/').pop())
+      return imageJson({ [id]: { status: { completed: true }, outputs: { 9: { images: [{ filename: 'out.png', type: 'output' }] } } } })
+    }
+    if (path === '/view') return new Response(IMAGE_PNG, { headers: { 'content-type': 'image/png' } })
+    return imageJson({ queue_running: [], queue_pending: [] })
+  }
+  async function generate(params = {}) {
+    submitted = null
+    const result = await runtime.request('jobs', { tag: 'a traveler', ...params })
+    assert.equal(result.status, 200, JSON.stringify(result.body))
+    const job = await runtime.terminal(result.body.id)
+    assert.equal(job.state, 'done', JSON.stringify(job))
+    assert.ok(submitted)
+    assert.deepEqual(dimensions(submitted, 'draft'), [512, 512])
+    return boundNodes.map(node => dimensions(submitted, node))
+  }
+  const initial = await generate()
+  const saved = await runtime.request('workflow-values', { file: 'sizes.json', values: { width: 4096, height: 3072 } })
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+  assert.deepEqual(saved.body.changed, ['尺寸'])
+  const stored = await fixture.read(file)
+  assert.deepEqual(boundNodes.map(node => dimensions(stored.prompt, node)), [[4096, 3072], [4096, 3072], [4096, 3072]])
+  assert.deepEqual(initial, [[2048, 2048], [1024, 1024], [2048, 2048]])
+  assert.deepEqual(await generate(), [[4096, 3072], [4096, 3072], [4096, 3072]])
+  const configured = await runtime.request('workflow', { id: 'sizes', sizes: { 竖图: { width: 1536, height: 2048 } } })
+  assert.equal(configured.status, 200, JSON.stringify(configured.body))
+  assert.deepEqual(await generate(), [[1536, 2048], [1536, 2048], [1536, 2048]])
+  assert.deepEqual(await generate({ size: '832x1216' }), [[832, 1216], [832, 1216], [832, 1216]])
 })
 
 test('gallery trash and favorites persist and restore without deleting the image', async t => {
@@ -167,6 +228,12 @@ test('gallery permanently deletes single, selected and all trash beyond the hist
   const restarted = await fixture.start()
   assert.equal((await restarted.request('history?source=play&gallery=trash')).body.jobs.length, 0)
   assert.equal((await restarted.request('history?source=play&gallery=favorite')).body.jobs[0].id, ids[65])
+  assert.equal((await restarted.request('jobs?id=' + ids[66] + '&image=1')).status, 200)
+  assert.equal((await restarted.request('gallery-delete', { all: true, direct: true })).status, 400)
+  assert.equal((await restarted.request('gallery-delete', { ids: [ids[65], ids[66]], direct: true })).status, 409)
+  assert.deepEqual((await restarted.request('gallery-delete', { ids: [ids[65]], direct: true })).body,
+    { ok: true, deleted: [ids[65]], failed: [] })
+  await assert.rejects(access(stored[ids[65]].file), { code: 'ENOENT' })
   assert.equal((await restarted.request('jobs?id=' + ids[66] + '&image=1')).status, 200)
 })
 

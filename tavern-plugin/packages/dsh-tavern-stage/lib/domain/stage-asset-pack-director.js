@@ -38,6 +38,7 @@ import {modError} from '../../../../lib/domain/mod-system-contract.js'
 import { modStagePromptState } from '../../../../lib/domain/mods/stage-state.js'
 import { modStageContribution } from '../../../../lib/domain/mods/stage-contributions.js'
 import {directorSchemaDefinitions} from './stage-director-schema.js'
+import {automaticMusicOrigin, automaticMusicCue} from './auto-music.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -79,7 +80,7 @@ export function frozenActors(extension, snapshots, state, globalEnabledPackIds =
       const spriteAnatomy = Object.fromEntries(Object.entries(outfit.sprite?.anatomy || {}).map(([id, a]) => [id, derive(a)]))
       const anatomy = form === 'sprite' ? Object.values(spriteAnatomy) : [outfit[form]?.anatomy].filter(Boolean).map(derive)
       // the outfit's 使用情景 travels with it; empty adds nothing.
-      return [{key:outfit.key, label:outfit.label, ...(outfit.sprite?.imagePools ? {sprite:{manifestKey:outfit.sprite.manifestKey,imagePools:outfit.sprite.imagePools,anatomy:spriteAnatomy},defaultEmotion:figureDefaultEmotion(figure,outfit),fallbackTo:outfit.fallbackTo || {}} : {}), ...(outfit.guidance ? {guidance:outfit.guidance} : {}), ...(outfit.recall ? {recall:outfit.recall} : {}), enabled:outfit.enabled, ruler:{heightCm:figure.heightCm ?? 150,
+      return [{key:outfit.key, label:outfit.label, ...(outfit.sprite?.imagePools ? {sprite:{manifestKey:outfit.sprite.manifestKey,imagePools:outfit.sprite.imagePools,anatomy:spriteAnatomy},defaultEmotion:figureDefaultEmotion(figure,outfit),fallbackTo:outfit.fallbackTo || {}} : {}), ...(outfit.guidance ? {guidance:outfit.guidance} : {}), ...(outfit.recall ? {recall:outfit.recall} : {}), enabled:outfit.enabled, ruler:{heightCm:figure.heightCm ?? figureScale.FIGURE_DISPLAY.DEFAULT_HEIGHT_CM,
         headRatio:Math.max(0, ...anatomy.map(a => a.headRatio)) || 1, elevationCm:figure.elevationCm ?? 0}}]
     })
     // figure order initializes outfits; carry keeps valid story state.
@@ -323,8 +324,15 @@ export function buildAssetPackRequest(prepared, incremental = true, progress, gu
   const enabled = kind => ({ backgrounds: d.scene, music: d.music, sfx: d.events && d.sfx, looks: d.lighting, widgets: d.widgets, props: !!context.items?.enabled, performances:d.performance, cg: d.cg, ambience: d.sound })[kind]
   // constants never inherit recall rank, carried state or per-turn metadata.
   const fixedRow = row => row.ref.kind !== 'props' && row.reasons.includes('constant')
+  const candidateNote = (kind, row) => {
+    if (kind === 'performances') return row.performanceNote
+    const {directorNote, extensions} = row.asset
+    return kind === 'music' && extensions?.[automaticMusicOrigin]?.generated === true
+      ? [directorNote, automaticMusicCue].filter(Boolean).join(' ') : directorNote
+  }
   const cataloguePart = fixed => Object.fromEntries(Object.entries(context.catalogue.candidates).filter(([kind]) => enabled(kind)).map(([kind, rows]) => [kind,
-    rows.filter(row => fixedRow(row) === fixed).slice().sort((a, b) => codepointCompare(assetRefKey(a.ref), assetRefKey(b.ref))).map(row => kind === 'cg' ? {...cgPromptRow(row, context.actors),label:row.asset.name} : ({ ref: row.ref, label: row.asset.name, directorNote: kind === 'performances' ? row.performanceNote : row.asset.directorNote,
+    rows.filter(row => fixedRow(row) === fixed).slice().sort((a, b) => codepointCompare(assetRefKey(a.ref), assetRefKey(b.ref))).map(row => kind === 'cg' ? {...cgPromptRow(row, context.actors),label:row.asset.name} : ({ ref: row.ref, label: row.asset.name, directorNote: kind === 'performances' ? row.performanceNote : kind === 'music' && row.asset.extensions?.[automaticMusicOrigin]?.generated
+      ? `${row.asset.directorNote} ${automaticMusicCue}` : row.asset.directorNote,
       ...(kind === 'performances' ? {levels:row.performanceLevels,default:row.performanceDefault,...(row.performanceTopicBudget?{topic:true}:{})} : {}),
       ...(assetVariantCandidate(row.asset)?{variants:kind === 'props' ? row.asset.variants.entries.map(({id,name})=>id===name?id:id+'='+name) : assetVariantCandidate(row.asset)}:{}),
       ...(kind === 'widgets' ? {namespace:row.widget.namespace,commands:row.widget.commands.map(({name,summary,params,bindings}) => ({name,summary,params,...(bindings ? {bindings} : {})})),...(row.widget.stateSchema && canonicalJson(row.widget.stateSchema) !== canonicalJson(row.widget.commands.find(command => command.effect === 'state.set')?.params || null) ? {stateSchema:row.widget.stateSchema} : {}),...(row.widget.lifetime ? {lifetime:row.widget.lifetime} : {}),caps:row.widget.caps} : {}),

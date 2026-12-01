@@ -3,6 +3,7 @@ import test from 'node:test'
 import { createComfyProgress } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/comfy-progress.js'
 import { installTavernBridge } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/tavern-bridge.js'
 import { createMediaActions } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/media-actions.js'
+import { imagePluginFixture, IMAGE_PNG, imageJson } from './fixtures/image-plugin-runtime.mjs'
 
 test('ComfyUI progress shares a lazy connection, isolates prompt IDs, and discards terminal jobs', () => {
   const connections = []
@@ -40,6 +41,75 @@ test('ComfyUI progress shares a lazy connection, isolates prompt IDs, and discar
   assert.equal(socket.closed, true)
   tracker.dispose()
   assert.equal(tracker.watch(endpoint, {}, first), undefined)
+})
+
+test('a matching ComfyUI completion reads history immediately and an early hint falls back to polling', async t => {
+  const workflow = { format: 'dsh-tavern-comfy-v1', name: 'progress fixture', outputNode: '5',
+    prompt: { '1': { class_type: 'CLIPTextEncode', inputs: { text: 'a scene' } },
+      '5': { class_type: 'SaveImage', inputs: { images: ['1', 0] } } },
+    bindings: { positive: [{ node: '1', input: 'text' }] } }
+  const fixture = await imagePluginFixture(t, { config: { imageBackend: 'comfyui', comfyMode: 'workflow',
+    defaultWorkflow: 'ws', workflows: [{ id: 'ws', file: 'workflows/ws.json', label: workflow.name }] },
+    files: { 'workflows/ws.json': workflow } })
+  let socket
+  const originalSocket = globalThis.WebSocket
+  globalThis.WebSocket = class extends EventTarget { constructor() { super(); socket = this } close() {} }
+  t.after(() => { globalThis.WebSocket = originalSocket })
+  const message = (type, promptId, node) => socket.dispatchEvent(new MessageEvent('message', {
+    data: JSON.stringify({ type, data: { prompt_id: promptId, node } }),
+  }))
+  let promptId, ready = false, hintDuringPost = false
+  const calls = []
+  globalThis.fetch = async (input, init) => {
+    const { pathname } = new URL(input)
+    calls.push(pathname)
+    if (pathname === '/prompt') {
+      promptId = JSON.parse(init.body).prompt_id
+      if (hintDuringPost) message('execution_success', promptId)
+      return imageJson({ prompt_id: promptId })
+    }
+    if (pathname === '/history/' + promptId) return imageJson(ready ? {
+      [promptId]: { status: { completed: true }, outputs: { 5: { images: [{ filename: 'out.png' }] } } },
+    } : {})
+    if (pathname === '/queue') {
+      // The running item disappears just as the outstanding poll reads the queue.
+      ready = true
+      message('executing', promptId, null)
+      message('execution_success', promptId)
+      return imageJson({ queue_running: [], queue_pending: [] })
+    }
+    if (pathname === '/view') return new Response(IMAGE_PNG, { headers: { 'content-type': 'image/png' } })
+    throw new Error('unexpected request ' + pathname)
+  }
+  const runtime = await fixture.start()
+  const submit = async turn => {
+    const result = await runtime.request('jobs', { tag: 'a tree', sessionId: 'g', turn, textVersion: 'v1' })
+    assert.equal(result.status, 200, JSON.stringify(result.body))
+    return result.body.id
+  }
+  const first = await submit(1)
+  const before = calls.length
+  message('execution_success', 'unrelated')
+  message('executing', promptId, '5')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls.length, before)
+  assert.notEqual((await runtime.request('jobs?id=' + first)).body.job.state, 'uncertain')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls.slice(before), ['/history/' + promptId, '/queue', '/history/' + promptId, '/view'])
+  assert.equal((await runtime.terminal(first)).state, 'done')
+
+  hintDuringPost = true
+  ready = false
+  const secondStart = calls.length
+  const second = await submit(2)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls.slice(secondStart), ['/prompt', '/history/' + promptId])
+  const { jobs } = (await runtime.request('history')).body
+  assert.equal(jobs.find(job => job.id === second).state, 'pending')
+  ready = true
+  assert.equal((await runtime.terminal(second)).state, 'done')
+  assert.equal(calls.filter(path => path === '/prompt').length, 2)
+  assert.equal(calls.filter(path => path === '/view').length, 2)
 })
 
 test('the bridge writes progress only for the pending image and keeps the ready transition', { timeout: 5000 }, async t => {

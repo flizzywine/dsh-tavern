@@ -1,7 +1,8 @@
 import * as zlib from 'node:zlib'
 import { readFile, stat } from 'node:fs/promises'
 import { CAST_EMOTIONS } from './cast-annotation.js'
-import { readZipEntries, writeZipEntries } from './zip-entries.js'
+import { readZipEntries } from './zip-entries.js'
+import { zipEntryPath } from './zip-file.js'
 import figureResolution from '../../packages/dsh-presentation-protocol/src/figure-resolution.cjs'
 
 // The card's main character among its cast characters, by the shared figure resolver (its exact name, else an alias only
@@ -15,8 +16,9 @@ function mainCharacter(characters, mainName) {
 // `data.assets` in CHARX (`embeded://`), RisuAI PNG chunks (`chara-ext-asset_:N` → `__asset:N`),
 // `data:` URIs in JSON, RisuAI's own `extensions.risuai.emotions`, and Tavern's `extensions.dsh_tavern.cast`.
 
-export const MAX_CARD_ASSETS = 300
+export const MAX_CARD_ASSETS = 4096
 export const MAX_CARD_ASSET_BYTES = 64 * 1024 * 1024
+export const MAX_CARD_ASSETS_BYTES = 512 * 1024 * 1024
 export const MAX_CARD_JSON_BYTES = 128 * 1024 * 1024
 export const MAX_CARD_PNG_BYTES = 128 * 1024 * 1024
 
@@ -218,6 +220,11 @@ function dataUri(uri) {
   return match ? Buffer.from(match[1], 'base64') : undefined
 }
 
+export function cardCoverAsset(assets) {
+  const icons = (Array.isArray(assets) ? assets : []).filter(asset => asset?.type === 'icon' && typeof asset.uri === 'string' && asset.uri !== 'ccdefault:')
+  return icons.find(asset => asset.name === 'main') || icons[0]
+}
+
 /**
  * What a card brings along: the main character's expressions, backgrounds, a non-PNG cover,
  * Tavern's own cast entry, and everything else kept as-is so it can be exported again.
@@ -226,25 +233,29 @@ export function collectCardAssets(card, resolve) {
   const data = card && typeof card.data === 'object' && card.data ? card.data : card || {}
   const result = { emotions: [], backgrounds: [], cover: null, extras: [], cast: [], skipped: 0 }
   const resolved = new Map()
+  let totalBytes = 0
   const read = uri => {
     if (typeof uri !== 'string') return undefined
     if (resolved.has(uri)) return resolved.get(uri)
     const bytes = resolve(uri)
     if (!bytes?.length || bytes.length > MAX_CARD_ASSET_BYTES) return undefined
     if (resolved.size >= MAX_CARD_ASSETS) throw new Error('人物卡素材超过 ' + MAX_CARD_ASSETS + ' 个，导入已停止，请减少素材后重试')
-    const copy = Buffer.from(bytes)
-    resolved.set(uri, copy)
-    return copy
+    totalBytes += bytes.length
+    if (totalBytes > MAX_CARD_ASSETS_BYTES) throw new Error('人物卡内嵌素材超过 512 MiB')
+    const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes)
+    resolved.set(uri, buffer)
+    return buffer
   }
+  const cover = cardCoverAsset(data.assets)
   for (const asset of Array.isArray(data.assets) ? data.assets : []) {
     if (!asset || typeof asset.uri !== 'string' || asset.uri === 'ccdefault:') continue
     const type = String(asset.type || 'other'), name = String(asset.name || '').slice(0, 100), ext = extOf(asset.ext)
     const bytes = read(asset.uri)
     if (!bytes) { if (!/^https?:/i.test(asset.uri)) result.skipped += 1; continue }
-    if (type === 'emotion') result.emotions.push({ name, ext, bytes })
+    if (type === 'emotion' || type === 'expression') result.emotions.push({ name, ext, bytes })
     else if (type === 'background') result.backgrounds.push({ name, ext, bytes })
-    else if (type === 'icon' && name === 'main') result.cover = { ext, bytes }
-    else result.extras.push({ type, name, ext, bytes })
+    else if (asset === cover) result.cover = { ext, bytes }
+    else result.extras.push({ type, name, ext, bytes, ...(asset.uri.startsWith('embeded://') ? { uri: asset.uri } : {}) })
   }
   // RisuAI writes expressions here when exporting v2 cards.
   const risu = data.extensions && data.extensions.risuai
@@ -306,7 +317,7 @@ export function cardLibraryMaterial(collected, mainName) {
     labels[slot] ??= emotion.name
   }
   const used = characters.filter(character => Object.keys(character.sprites).length || character.avatar || character.voiceReferences?.length || character.voiceSource?.provider)
-  // kept as they came, so a CHARX export writes them back as they were
+  // Keep assets that do not have a place in the library for native card export.
   const rest = { emotions: [], backgrounds: [], cover: collected.cover, extras: [...collected.extras, ...emotions.map(({ name, ext, bytes }) => ({ type: 'emotion', name, ext, bytes }))], cast: [], skipped: collected.skipped }
   if (!used.length && !collected.backgrounds.length) return { material: null, rest: collected }
   return { rest, material: { characters: used.map(character => ({ ...character, sprites: emotionRows(character.sprites, character === main ? labels : {}) })), backgrounds: collected.backgrounds.map(({ name, bytes }) => ({ name, bytes })) } }
@@ -315,29 +326,23 @@ export function cardLibraryMaterial(collected, mainName) {
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'])
 
 /**
- * A CHARX file: the card as Character Card V3 with the card's character material.
- * Standard places for what CCv3 has (cover, the main character's expressions, backgrounds,
- * kept extras); the rest of the cast in `extensions.dsh_tavern.cast`.
+ * Embedded material for DSHCARD, using the CCv3 asset list and Tavern's cast extension.
+ * `resolveFileUri` can point to a file the native archive already carries in a pack.
  */
-export function buildCharx(options) {
-  const { card, files } = buildCharxContents(options)
-  return writeZipEntries([{ path: 'card.json', content: JSON.stringify(card, null, 2) }, ...files], { readable: true, label: 'CHARX' })
-}
-
-/** buildCharx's card and files, for an archive writer of its own (the DSH card export); `resolveFileUri` points a file
- * another part of that archive already holds at its embeded:// URI instead of copying it. */
-export function buildCharxContents({ document, cover, manifest, characterName, readFile, resolveFileUri = () => null }) {
+export function buildEmbeddedCardContents({ document, manifest, characterName, readFile, resolveFileUri = () => null }) {
   const card = structuredClone(document)
   const data = card.data = card.data && typeof card.data === 'object' ? card.data : {}
   card.spec = 'chara_card_v3'
   card.spec_version = '3.0'
   if (!Array.isArray(data.group_only_greetings)) data.group_only_greetings = []
   const files = [], paths = new Map(), used = new Set()
-  function place(type, file, name) {
+  function place(type, file, name, originalUri) {
     if (!file) return null
     const existing = resolveFileUri(file)
-    if (existing) return existing
-    const key = type + '\u0000' + file
+    const originalPath = originalUri?.startsWith('embeded://') ? originalUri.slice('embeded://'.length) : ''
+    const preferred = originalPath.startsWith('assets/') && zipEntryPath(originalPath) === originalPath ? originalPath : ''
+    if (existing && !preferred) return existing
+    const key = type + '\u0000' + file + '\u0000' + preferred
     if (paths.has(key)) return paths.get(key)
     const bytes = readFile(file)
     if (!bytes) return null
@@ -345,6 +350,7 @@ export function buildCharxContents({ document, cover, manifest, characterName, r
     const kind = IMAGE_EXTENSIONS.has(ext) ? 'image' : /^(mp3|wav|ogg|flac|aac|m4a)$/.test(ext) ? 'audio' : 'other'
     const safeType = String(type).replace(/[^a-z0-9_-]/gi, '_') || 'other'
     let base = String(name || 'asset').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 60) || 'asset', path = 'assets/' + safeType + '/' + kind + '/' + base + '.' + ext
+    if (preferred && !used.has(preferred)) path = preferred
     for (let index = 1; used.has(path); index++) path = 'assets/' + safeType + '/' + kind + '/' + base + '_' + index + '.' + ext
     used.add(path)
     files.push({ path, content: Buffer.from(bytes) })
@@ -355,11 +361,7 @@ export function buildCharxContents({ document, cover, manifest, characterName, r
   const assets = (Array.isArray(data.assets) ? data.assets : []).filter(asset => asset && /^https?:/i.test(String(asset.uri)))
   const characters = manifest.characters || []
   const main = mainCharacter(characters, characterName)
-  if (cover) {
-    used.add('assets/icon/image/main.png')
-    files.push({ path: 'assets/icon/image/main.png', content: Buffer.from(cover) })
-    assets.push({ type: 'icon', uri: 'embeded://assets/icon/image/main.png', name: 'main', ext: 'png' })
-  } else if (main && main.avatar) {
+  if (main && main.avatar) {
     assets.push({ type: 'icon', uri: place('icon', main.avatar, 'main'), name: 'main', ext: extOf(main.avatar.split('.').pop()) })
   } else assets.push({ type: 'icon', uri: 'ccdefault:', name: 'main', ext: 'png' })
   for (const [slot, file] of Object.entries(main ? main.sprites || {} : {})) {
@@ -371,7 +373,7 @@ export function buildCharxContents({ document, cover, manifest, characterName, r
     if (uri) assets.push({ type: 'background', uri, name: index === 0 ? 'main' : background.name || 'background_' + index, ext: extOf(background.file.split('.').pop()) })
   })
   for (const extra of manifest.extras || []) {
-    const uri = place(extra.type, extra.file, extra.name)
+    const uri = place(extra.type, extra.file, extra.name, extra.uri)
     if (uri) assets.push({ type: extra.type, uri, name: extra.name, ext: extra.ext })
   }
   data.assets = assets
@@ -390,7 +392,7 @@ export function buildCharxContents({ document, cover, manifest, characterName, r
   if (cast.length) data.extensions.dsh_tavern.cast = { version: 1, characters: cast }
   else delete data.extensions.dsh_tavern.cast
   if (!Object.keys(data.extensions.dsh_tavern).length) delete data.extensions.dsh_tavern
-  if (files.length > MAX_CARD_ASSETS) throw new Error('人物卡素材超过 ' + MAX_CARD_ASSETS + ' 个，无法生成可完整导入的 CHARX')
+  if (files.length > MAX_CARD_ASSETS) throw new Error('人物卡素材超过 ' + MAX_CARD_ASSETS + ' 个，无法完整导出')
   return { card, files }
 }
 

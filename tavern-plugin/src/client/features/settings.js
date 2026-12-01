@@ -91,29 +91,6 @@
 			}, React.createElement("span", null, label));
 		}
 
-        function TavernConversationWritingSkills(props) {
-            const h = React.createElement;
-            const [skills, setSkills] = React.useState(null), [busy, setBusy] = React.useState(false), [error, setError] = React.useState(""), [notice, setNotice] = React.useState("");
-            async function load() { try { const result = await rpc(props.globalDefaults ? "getDefaultWritingSkills" : "getConversationWritingSkills", { sessionId: props.sessionId }, props.sessionId); setSkills(result.skills); setError(""); } catch (err) { setError(String(err.message || err)); } }
-            React.useEffect(() => { void load(); }, []);
-            async function change(name, enabled) {
-                if (busy) return;
-                setBusy(true); setError(""); setNotice("");
-                try { await rpc(props.globalDefaults ? "setDefaultWritingSkill" : "setConversationWritingSkill", { sessionId: props.sessionId, name, enabled }, props.sessionId); setSkills(skills.map(skill => skill.name === name ? { ...skill, enabled } : skill)); setNotice(props.globalDefaults ? "已保存，下次新游戏生效" : "已生效，后续请求采用新设置"); }
-                catch (err) { setError(String(err.message || err)); } finally { setBusy(false); }
-            }
-            // on 设置 › DSH Tavern the defaults are a card of switch rows, each skill's
-            // description behind its 「?」. 本局设置 draws its own section (conversation-settings.js SessionWritingSkills).
-            return h("section", { className: "dsh-local-section dsh-tavern-default-skills", "aria-label": "默认写作 Skill" },
-                h("h3", null, "默认写作 Skill", typeof HelpTip === "function" ? h(HelpTip, { label: "默认写作 Skill 说明" }, "新游戏默认启用哪些写作 Skill；已有游戏不变，可在本局设置里逐项调整。") : null),
-                (skills || []).map(skill => h(TavernSettingRow, { key: skill.name, title: skill.name, help: skill.description, className: "dsh-tavern-writing-skill" },
-                    h(Switch, { label: skill.name, checked: skill.enabled, disabled: busy, onChange: enabled => change(skill.name, enabled) }))),
-                skills && !skills.length ? h(EmptyState, { compact: true, noun: "写作 Skill" }) : null,
-                !skills && !error ? h("div", { className: "dsh-tavern-settings-loading" }, h(Spinner)) : null,
-                error ? h("p", { role: "alert", className: "dsh-tavern-settings-alert" }, "⚠ " + error, " ", h("button", { type: "button", className: "dsh-tavern-text-btn", onClick: load }, "重新加载")) : null,
-                !error && (busy || notice) ? h("p", { role: "status", className: "dsh-tavern-gs-notice" }, busy ? "保存中…" : "已保存") : null);
-        }
-
         function TavernDefaultModelSetting(props) {
             const h = React.createElement;
             const selection = props.selection;
@@ -143,23 +120,30 @@
             const initial = props.initialEffort && efforts.some(item => item.id === props.initialEffort) ? props.initialEffort : "";
             const effort = isModelObject && Object.hasOwn(selection, "reasoningEffort") ? selection.reasoningEffort || "" : initial;
             const idleEffortLabel = modeOptions ? (modeOptions.find(item => item.value === key)?.label || modeOptions[0].label) : "模型默认";
-            return h(TavernSettingRow, { title: props.title || props.label, help: props.description, className: "dsh-tavern-model-row",
-                    note: modelKey && reasoning.key === modelKey && reasoning.error ? "⚠ " + reasoning.error : "", noteRole: "alert" },
-                h(InlineField, { kind: "menu", label: props.label, hideLabel: true, value: key, disabled: props.disabled, options: models, className: "dsh-tavern-model-pick",
+            const note = modelKey && reasoning.key === modelKey && reasoning.error ? "⚠ " + reasoning.error : "";
+            const title = props.title || props.label;
+            const picks = [
+                h(InlineField, { key: "model", kind: "menu", label: props.label, hideLabel: true, value: key, disabled: props.disabled, options: models, className: "dsh-tavern-model-pick",
                     onCommit: value => {
                         if (modeOptions && modeOptions.some(item => item.value === value)) return props.onChange(value);
                         return props.onChange(value ? JSON.parse(value) : null);
                     } }),
-                props.kind === "scoring" ? null : h(InlineField, { kind: "menu", label: props.label + "推理强度", hideLabel: true, value: effort, disabled: props.disabled || !modelKey || !efforts.length, className: "dsh-tavern-effort-pick",
+                props.kind === "scoring" ? null : h(InlineField, { key: "effort", kind: "menu", label: props.label + "推理强度", hideLabel: true, value: effort, disabled: props.disabled || !modelKey || !efforts.length, className: "dsh-tavern-effort-pick",
                     options: [{ value: "", label: isModelObject ? "模型默认" : idleEffortLabel }].concat(effort && !efforts.some(item => item.id === effort) ? [{ value: effort, label: effort }] : [], efforts.map(item => ({ value: item.id, label: item.name || item.id }))),
-                    onCommit: value => props.onChange({ ...selection, reasoningEffort: value || null }) }));
+                    onCommit: value => props.onChange({ ...selection, reasoningEffort: value || null }) })];
+            // `inline`: the stage panel's row (舞台引擎) — name and 「?」 left, model · effort on the right edge (InlineRow).
+            if (props.inline) return h(React.Fragment, null,
+                h(InlineRow, { label: title, className: "dsh-session-model", help: props.description && typeof HelpTip === "function" ? h(HelpTip, { label: title + "说明" }, props.description) : null },
+                    h("span", { className: "dsh-session-model-picks" }, ...picks)),
+                note ? h("p", { className: "ap-alert", role: "alert" }, note) : null);
+            return h(TavernSettingRow, { title, help: props.description, className: "dsh-tavern-model-row", note, noteRole: "alert" }, ...picks);
         }
 
-        function TavernModelSlotGroups({slots = [], values = {}, catalog = [], scoringCatalog = [], disabled, local = false, rowsOnly = false, onChange}) {
+        function TavernModelSlotGroups({slots = [], values = {}, catalog = [], scoringCatalog = [], disabled, local = false, rowsOnly = false, inline = false, onChange}) {
             const h = React.createElement;
             const groups = Map.groupBy(slots, slot => slot.modId);
             return Array.from(groups, ([modId, rows]) => h(rowsOnly ? React.Fragment : packUi.StageSection, rowsOnly ? {key:modId} : {key:modId,title:rows[0].modName,foldKey:"model-slots/"+(local?"chat":"global")+"/"+modId,className:"dsh-local-section"},
-                rows.map(slot => h(TavernDefaultModelSetting, {key:slot.id,label:slot.label,title:slot.label,description:slot.purpose,kind:slot.kind,initialEffort:slot.reasoning,
+                rows.map(slot => h(TavernDefaultModelSetting, {key:slot.id,inline,label:slot.label,title:slot.label,description:slot.purpose,kind:slot.kind,initialEffort:slot.reasoning,
                     fallback:local ? "跟随全局" : slot.kind === "scoring" ? "使用判断接口默认模型" : slot.fallback === "background" ? "跟随后台" : "跟随前台",
                     selection:values[modId]?.[slot.id] || null,disabled,
                     catalog:slot.kind === "scoring" ? scoringCatalog.map(row=>({provider:row.provider,models:[{id:row.model}]})) : catalog,
@@ -218,16 +202,16 @@
                         ? settings.showDamperStatus !== false
                         : settings.narrativeDamper?.showTurnStatus !== false)
                     : true;
-                value = { showPlayProcess: settings.showPlayProcess === true, showDamperStatus: showDamper, hideContextAndReasoning: settings.hideContextAndReasoning === true, polishEnabled: settings.polishEnabled === true, headerItems: headerItemsOf(settings), viewTabs: viewTabsOf(settings) };
-                document.documentElement.classList.toggle("dsh-tavern-hide-process", !value.showPlayProcess);
+                value = { debugViewEnabled: settings.debugViewEnabled === true, showDamperStatus: showDamper, polishEnabled: settings.polishEnabled === true, headerItems: headerItemsOf(settings), viewTabs: viewTabsOf(settings) };
+                document.documentElement.classList.toggle("dsh-tavern-hide-process", !value.debugViewEnabled);
                 document.documentElement.classList.toggle("dsh-tavern-polish-enabled", value.polishEnabled);
-                applyDebug(document, !value.hideContextAndReasoning); // derive developer chrome from the same setting
+                applyDebug(document, value.debugViewEnabled);
                 listeners.forEach(listener => listener());
             }
             async function refresh() {
                 const request = ++revision;
                 // retry a failed migration on focus; never discard an unsaved legacy opt-in.
-                try { await migrateDebug(hidden => displayPreferences.save({ hideContextAndReasoning: hidden })); } catch (_) {}
+                try { await migrateDebug(enabled => displayPreferences.save({ debugViewEnabled: enabled })); } catch (_) {}
                 try { const result = await rpc("getDisplayPreferences"); if (request === revision) apply(result); } catch (_) {}
             }
             return {
@@ -241,9 +225,9 @@
                 },
                 start() {
                     // hide developer/process content before the first server response.
-                    const hidden = value ? !value.showPlayProcess : true;
-                    document.documentElement.classList.toggle("dsh-tavern-hide-process", hidden);
-                    applyDebug(document, value ? !value.hideContextAndReasoning : false);
+                    const enabled = value?.debugViewEnabled === true;
+                    document.documentElement.classList.toggle("dsh-tavern-hide-process", !enabled);
+                    applyDebug(document, enabled);
                     refresh();
                     const onStorage = event => { if (event.key === key) refresh(); };
                     window.addEventListener("focus", refresh);
@@ -253,20 +237,18 @@
                 }
             };
         })();
-        // Play process visibility is independent of developer chrome; card workbenches always keep native process controls.
-        function DisplayPreferencesSettings() {
+        function DebugSetting() {
             const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
             const [busy, setBusy] = React.useState(false), [notice, setNotice] = React.useState("");
-            async function save(patch) {
+            async function change(enabled) {
                 setBusy(true); setNotice("");
-                try { await displayPreferences.save(patch); setNotice("已保存"); }
+                try { await displayPreferences.save({ debugViewEnabled: enabled }); setNotice("已保存"); }
                 catch (error) { setNotice("保存失败：" + String(error.message || error)); }
                 finally { setBusy(false); }
             }
             const h = React.createElement;
-            return h(TavernSettingRow, { title: "游玩显示工作过程", help: "开启后恢复 DSH 原生的思考、工具调用和执行记录入口，可点击展开。卡片工作台始终显示，不受此开关影响。正文、模型请求和存档内容不变。", note: notice, className: "dsh-tavern-display-preferences" },
-                h(Switch, { label: "游玩显示工作过程", checked: preferences?.showPlayProcess === true, disabled: preferences === null || busy,
-                    onChange: value => save({ showPlayProcess: value }) }));
+            return h(TavernSettingRow, { title: "调试视图", help: "显示游玩中的思考、工具调用和执行记录，以及轨迹、Token 统计、子代理入口和版本信息。卡片工作台始终显示工作过程。", note: notice },
+                h(Switch, { label: "调试视图", checked: preferences?.debugViewEnabled === true, disabled: preferences === null || busy, onChange: change }));
         }
         function HeaderItemsSettings(props) {
             const h = React.createElement;
@@ -568,11 +550,10 @@
         // @include modules/global-settings.js
         const { TavernSettingsSection, TavernPluginsSettingsSection, TavernStageConfigTab, stageGlobalSettingsOptions } = createGlobalSettingsModule({
             React, rpc, notifySettingsChanged: () => { window.dispatchEvent(new CustomEvent("dsh-tavern-settings-changed")); notifyTavernDataChanged(["sessions"], "global-settings"); },
-            // Process visibility and developer chrome have separate rows; 配音 has its own settings page.
-            TavernDefaultModelSetting, TavernModelSlotGroups, TavernConversationWritingSkills, DisplayPreferencesSettings, HeaderItemsSettings,
+            TavernDefaultModelSetting, TavernModelSlotGroups, HeaderItemsSettings,
             PromptTemplateSettingsEntry, ContextCompactionSettings, TavernUserPluginsSettings, DebugSetting, SpineRuntimeEntry,
-            // 舞台配置 › 舞台模组 (mod-manager.js), drawn once the stage client binds it.
-            ForkModManagerEntry: () => React.createElement(StagePackView, { view: ui => ui.ModManagerEntry, rpc, Row: TavernSettingRow }),
+            // 舞台引擎 › 模组 (mod-manager.js), drawn once the stage client binds it, in the row its page passes.
+            ForkModManagerEntry: props => React.createElement(StagePackView, { view: ui => ui.ModManagerEntry, rpc, Row: props && props.Row || TavernSettingRow }),
             // the shared row and controls of the page.
             TavernSettingRow, InlineField, Switch, HelpTip: typeof HelpTip === "function" ? HelpTip : null
         });

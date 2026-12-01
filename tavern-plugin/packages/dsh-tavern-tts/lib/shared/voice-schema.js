@@ -34,6 +34,9 @@ export function voiceReferences(voice) {
   return Object.values(voice.sources).flatMap(s => s.kind === 'reference-list' ? s.references : [])
 }
 export const usesOfficialFish = source => source.kind === 'voice-id' && source.provider === 'fish-audio' && !source.serviceId
+// The source a figure speaks with: its binding's own choice, else the voice's (the one last saved in 编辑声音, each service
+// and way keeping a source of its own); null: 不配音. Every reader that synthesises or describes a figure's voice asks here.
+export const activeSourceId = (voice, binding) => binding?.source === null ? null : binding?.source ?? voice.defaultSource
 
 export function normalizeVoiceServices(library) {
   const changes = []

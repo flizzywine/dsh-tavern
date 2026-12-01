@@ -1,0 +1,9 @@
+{
+  "name": "dsh-tavern-style-recall",
+  "version": "1.7.0",
+  "description": "文风参考：从剧本库选取小说原文，供正文写作参考。",
+  "type": "module",
+  "exports": { ".": "./lib/index.js", "./client": "./client.js" },
+  "dsh": { "client": { "platform": "web", "inject": ["dsh-tavern-plugin"] } },
+  "license": "AGPL-3.0-only"
+}

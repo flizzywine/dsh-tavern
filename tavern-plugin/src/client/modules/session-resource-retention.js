@@ -10,7 +10,7 @@ function createTavernSessionRetention(options) {
     const deviceMemory = Number(host && host.navigator && host.navigator.deviceMemory) || 0;
     const defaultRetained = deviceMemory > 0 && deviceMemory <= 4 ? 3 : 4;
     const maxRetained = options.maxRetained === undefined ? defaultRetained : Math.max(0, Math.floor(Number(options.maxRetained) || 0));
-    const records = new Map(), leaveListeners = new Set(), selectListeners = new Set();
+    const records = new Map(), discarded = new Set(), leaveListeners = new Set(), selectListeners = new Set();
     let selected = "", managed = false;
     function record(id) {
         if (!records.has(id)) records.set(id, { id: id, resources: new Map(), mounts: 0, busy: false, leftAt: now(), timer: null });
@@ -26,7 +26,10 @@ function createTavernSessionRetention(options) {
         const item = records.get(id);
         if (!item) return;
         records.delete(id); cancel(item);
-        for (const dispose of item.resources.values()) dispose();
+        for (const dispose of item.resources.values()) {
+            try { dispose(); }
+            catch (error) { console.warn("dsh-tavern: session resource cleanup failed", error); }
+        }
         item.resources.clear();
     }
     // Only background sessions are candidates: anything mounted or selected is in use.
@@ -51,8 +54,10 @@ function createTavernSessionRetention(options) {
         }, remaining);
     }
     return {
-        isSelected: id => !managed || selected === id,
+        isSelected: id => !discarded.has(id) && (!managed || selected === id),
+        isDiscarded: id => discarded.has(id),
         hold: function (id, key, dispose) {
+            if (discarded.has(id)) return function () {};
             const item = record(id);
             item.resources.set(key, dispose); schedule(item);
             return function () {
@@ -62,6 +67,7 @@ function createTavernSessionRetention(options) {
             };
         },
         mount: function (id) {
+            if (discarded.has(id)) return function () {};
             const item = record(id);
             item.mounts++; cancel(item);
             return function () {
@@ -88,6 +94,8 @@ function createTavernSessionRetention(options) {
         onLeave: function (listener) { leaveListeners.add(listener); return function () { leaveListeners.delete(listener); }; },
         busy: function (id, value) { const item = records.get(id); if (item) { item.busy = value; schedule(item); } },
         release: release,
+        // Permanent deletion also blocks stale React placements and host snapshots from reopening it.
+        discard: function (id) { if (id) { discarded.add(id); release(id); } },
         clear: function () { for (const id of Array.from(records.keys())) release(id); },
         inspect: function () { return Array.from(records.values()).map(item => ({ sessionId: item.id, active: active(item), busy: Boolean(busy(item)), resources: item.resources.size })); }
     };

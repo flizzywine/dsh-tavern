@@ -7,7 +7,7 @@ const outfit = (item, characterId = null) => {
   const parts = normalizeOutfitParts(item)
   return {
     id: localOutfitId(characterId, item.id), name: item.name, characterId,
-    parts: Object.fromEntries(['upper', 'lower', 'shoes', 'accessory', 'full', 'back'].map(key => [key, String(parts[key] || '')])),
+    parts: Object.fromEntries(['upper', 'upperBack', 'lower', 'lowerBack', 'shoes', 'accessory', 'full', 'back'].map(key => [key, String(parts[key] || '')])),
     negative: item.negative || '', isDefault: item.default === true,
     ...libraryPromptFields(item),
   }

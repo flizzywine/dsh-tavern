@@ -256,6 +256,7 @@ window.__ModuleLoader__.load({
 		 * own entries here and they appear in the Settings picker automatically.
 		 */
 		const SKINS = [
+// BEGIN TAVERN COLOR THEMES
 {
   "id": "tavern-terracotta",
   "colorScheme": "light",
@@ -287,7 +288,8 @@ window.__ModuleLoader__.load({
     "--dsw-alias-markdown-code-block": "#f5f0e8",
     "--dsw-alias-markdown-inline-code": "#eee8e0"
   },
-  "label": "酒馆 · 暖陶土"
+  "label": "酒馆 · 暖陶土",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(204,120,92,.16), transparent 65%), linear-gradient(160deg, #faf9f5, #f5f0e8)"
 },
 {
   "id": "tavern-terracotta-dark",
@@ -320,8 +322,1210 @@ window.__ModuleLoader__.load({
     "--dsw-alias-markdown-code-block": "#252320",
     "--dsw-alias-markdown-inline-code": "#302c28"
   },
-  "label": "暖陶土 · 深色"
+  "label": "暖陶土 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(212,137,108,.14), transparent 65%), linear-gradient(160deg, #181715, #252320)"
 },
+{
+  "id": "tavern-bloom-cinnabar",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-cinnabar",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(55% 0.18 25)",
+    "--dsw-alias-brand-primary-invert": "oklch(97% 0.005 25)",
+    "--dsw-alias-brand-text": "oklch(97% 0.005 25)",
+    "--dsw-alias-bg-base": "oklch(97% 0.005 25)",
+    "--dsw-alias-bg-layer-1": "oklch(95% 0.005 25)",
+    "--dsw-alias-bg-layer-2": "oklch(92% 0.005 25)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(92% 0.005 25), oklch(25% 0.02 25) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97% 0.005 25)",
+    "--dsw-alias-bg-overlay": "oklch(95% 0.005 25)",
+    "--dsw-alias-label-primary": "oklch(25% 0.02 25)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(25% 0.02 25), oklch(97% 0.005 25) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(25% 0.02 25), oklch(97% 0.005 25) 32%)",
+    "--dsw-alias-border-l1": "rgba(215, 75, 75, 0.16)",
+    "--dsw-alias-border-l2": "rgba(215, 75, 75, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97% 0.005 25), rgb(215, 75, 75) 13%)",
+    "--dsw-specific-input-major": "oklch(95% 0.005 25)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97% 0.005 25), oklch(25% 0.02 25) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(55% 0.18 25), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(55% 0.18 25)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(55% 0.18 25), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97% 0.005 25)",
+    "--dsw-alias-button-info-fill": "oklch(55% 0.18 25)",
+    "--dsw-alias-state-business-primary": "oklch(55% 0.18 25)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(55% 0.18 25), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(55% 0.18 25), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(55% 0.18 25), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95% 0.005 25)",
+    "--dsw-alias-markdown-inline-code": "oklch(92% 0.005 25)",
+    "--dsw-alias-label-primary-foreground": "oklch(97% 0.005 25)",
+    "--dsw-specific-menu": "oklch(92% 0.005 25)"
+  },
+  "label": "朱砂",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(215, 75, 75, .18), transparent 65%), linear-gradient(160deg, oklch(97% 0.005 25), oklch(95% 0.005 25))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(215, 75, 75) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(215, 75, 75) 52%, white) 0%, color-mix(in oklch, oklch(55% 0.15 350) 27%, white) 24%, color-mix(in oklch, oklch(55% 0.16 65) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-cinnabar-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-cinnabar",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(72% 0.12 25)",
+    "--dsw-alias-brand-primary-invert": "oklch(28% 0.02 25)",
+    "--dsw-alias-brand-text": "oklch(28% 0.02 25)",
+    "--dsw-alias-bg-base": "oklch(28% 0.02 25)",
+    "--dsw-alias-bg-layer-1": "oklch(34% 0.02 25)",
+    "--dsw-alias-bg-layer-2": "oklch(40% 0.02 25)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(40% 0.02 25), oklch(96% 0.01 25) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(28% 0.02 25)",
+    "--dsw-alias-bg-overlay": "oklch(34% 0.02 25)",
+    "--dsw-alias-label-primary": "oklch(96% 0.01 25)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.01 25), oklch(28% 0.02 25) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.01 25), oklch(28% 0.02 25) 32%)",
+    "--dsw-alias-border-l1": "rgba(215, 75, 75, 0.18)",
+    "--dsw-alias-border-l2": "rgba(215, 75, 75, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(28% 0.02 25), rgb(215, 75, 75) 10%)",
+    "--dsw-specific-input-major": "oklch(34% 0.02 25)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(28% 0.02 25), oklch(96% 0.01 25) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(72% 0.12 25), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(72% 0.12 25)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(72% 0.12 25), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(28% 0.02 25)",
+    "--dsw-alias-button-info-fill": "oklch(72% 0.12 25)",
+    "--dsw-alias-state-business-primary": "oklch(72% 0.12 25)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(72% 0.12 25), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(72% 0.12 25), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(72% 0.12 25), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(34% 0.02 25)",
+    "--dsw-alias-markdown-inline-code": "oklch(40% 0.02 25)",
+    "--dsw-alias-label-primary-foreground": "oklch(28% 0.02 25)",
+    "--dsw-specific-menu": "oklch(40% 0.02 25)"
+  },
+  "label": "朱砂 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(215, 75, 75, .20), transparent 65%), linear-gradient(160deg, oklch(28% 0.02 25), oklch(34% 0.02 25))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(72% 0.12 25) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(73% 0.13 350) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(34% 0.02 25) 0%, oklch(28% 0.02 25) 76%)"
+},
+{
+  "id": "tavern-bloom-osmanthus",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-osmanthus",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(50% 0.12 98)",
+    "--dsw-alias-brand-primary-invert": "oklch(97.8% 0.006 95)",
+    "--dsw-alias-brand-text": "oklch(97.8% 0.006 95)",
+    "--dsw-alias-bg-base": "oklch(97.8% 0.006 95)",
+    "--dsw-alias-bg-layer-1": "oklch(95.8% 0.008 95)",
+    "--dsw-alias-bg-layer-2": "oklch(93% 0.01 95)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(93% 0.01 95), oklch(24% 0.014 95) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97.8% 0.006 95)",
+    "--dsw-alias-bg-overlay": "oklch(95.8% 0.008 95)",
+    "--dsw-alias-label-primary": "oklch(24% 0.014 95)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(24% 0.014 95), oklch(97.8% 0.006 95) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(24% 0.014 95), oklch(97.8% 0.006 95) 32%)",
+    "--dsw-alias-border-l1": "rgba(214, 186, 92, 0.16)",
+    "--dsw-alias-border-l2": "rgba(214, 186, 92, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97.8% 0.006 95), rgb(214, 186, 92) 13%)",
+    "--dsw-specific-input-major": "oklch(95.8% 0.008 95)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97.8% 0.006 95), oklch(24% 0.014 95) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(50% 0.12 98), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(50% 0.12 98)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(50% 0.12 98), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97.8% 0.006 95)",
+    "--dsw-alias-button-info-fill": "oklch(50% 0.12 98)",
+    "--dsw-alias-state-business-primary": "oklch(50% 0.12 98)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(50% 0.12 98), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(50% 0.12 98), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(50% 0.12 98), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95.8% 0.008 95)",
+    "--dsw-alias-markdown-inline-code": "oklch(93% 0.01 95)",
+    "--dsw-alias-label-primary-foreground": "oklch(97.8% 0.006 95)",
+    "--dsw-specific-menu": "oklch(93% 0.01 95)"
+  },
+  "label": "轻黄",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(214, 186, 92, .18), transparent 65%), linear-gradient(160deg, oklch(97.8% 0.006 95), oklch(95.8% 0.008 95))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(214, 186, 92) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(214, 186, 92) 52%, white) 0%, color-mix(in oklch, oklch(51% 0.10 120) 27%, white) 24%, color-mix(in oklch, oklch(52% 0.11 80) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-osmanthus-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-osmanthus",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(86% 0.14 98)",
+    "--dsw-alias-brand-primary-invert": "oklch(24% 0.008 95)",
+    "--dsw-alias-brand-text": "oklch(24% 0.008 95)",
+    "--dsw-alias-bg-base": "oklch(24% 0.008 95)",
+    "--dsw-alias-bg-layer-1": "oklch(30% 0.012 95)",
+    "--dsw-alias-bg-layer-2": "oklch(36% 0.015 95)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(36% 0.015 95), oklch(96% 0.008 95) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(24% 0.008 95)",
+    "--dsw-alias-bg-overlay": "oklch(30% 0.012 95)",
+    "--dsw-alias-label-primary": "oklch(96% 0.008 95)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.008 95), oklch(24% 0.008 95) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.008 95), oklch(24% 0.008 95) 32%)",
+    "--dsw-alias-border-l1": "rgba(214, 186, 92, 0.18)",
+    "--dsw-alias-border-l2": "rgba(214, 186, 92, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(24% 0.008 95), rgb(214, 186, 92) 10%)",
+    "--dsw-specific-input-major": "oklch(30% 0.012 95)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(24% 0.008 95), oklch(96% 0.008 95) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(86% 0.14 98), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(86% 0.14 98)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(86% 0.14 98), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(24% 0.008 95)",
+    "--dsw-alias-button-info-fill": "oklch(86% 0.14 98)",
+    "--dsw-alias-state-business-primary": "oklch(86% 0.14 98)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(86% 0.14 98), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(86% 0.14 98), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(86% 0.14 98), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(30% 0.012 95)",
+    "--dsw-alias-markdown-inline-code": "oklch(36% 0.015 95)",
+    "--dsw-alias-label-primary-foreground": "oklch(24% 0.008 95)",
+    "--dsw-specific-menu": "oklch(36% 0.015 95)"
+  },
+  "label": "轻黄 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(214, 186, 92, .20), transparent 65%), linear-gradient(160deg, oklch(24% 0.008 95), oklch(30% 0.012 95))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(86% 0.14 98) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(84% 0.12 120) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(30% 0.012 95) 0%, oklch(24% 0.008 95) 76%)"
+},
+{
+  "id": "tavern-bloom-sage",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-sage",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(54.1% 0.111 115)",
+    "--dsw-alias-brand-primary-invert": "oklch(97% 0.011 112)",
+    "--dsw-alias-brand-text": "oklch(97% 0.011 112)",
+    "--dsw-alias-bg-base": "oklch(97% 0.011 112)",
+    "--dsw-alias-bg-layer-1": "oklch(94.9% 0.009 113)",
+    "--dsw-alias-bg-layer-2": "oklch(91.9% 0.009 113)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(91.9% 0.009 113), oklch(25% 0.02 116) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97% 0.011 112)",
+    "--dsw-alias-bg-overlay": "oklch(94.9% 0.009 113)",
+    "--dsw-alias-label-primary": "oklch(25% 0.02 116)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(25% 0.02 116), oklch(97% 0.011 112) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(25% 0.02 116), oklch(97% 0.011 112) 32%)",
+    "--dsw-alias-border-l1": "rgba(138, 154, 91, 0.16)",
+    "--dsw-alias-border-l2": "rgba(138, 154, 91, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97% 0.011 112), rgb(138, 154, 91) 13%)",
+    "--dsw-specific-input-major": "oklch(94.9% 0.009 113)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97% 0.011 112), oklch(25% 0.02 116) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(54.1% 0.111 115), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(54.1% 0.111 115)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(54.1% 0.111 115), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97% 0.011 112)",
+    "--dsw-alias-button-info-fill": "oklch(54.1% 0.111 115)",
+    "--dsw-alias-state-business-primary": "oklch(54.1% 0.111 115)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(54.1% 0.111 115), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(54.1% 0.111 115), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(54.1% 0.111 115), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(94.9% 0.009 113)",
+    "--dsw-alias-markdown-inline-code": "oklch(91.9% 0.009 113)",
+    "--dsw-alias-label-primary-foreground": "oklch(97% 0.011 112)",
+    "--dsw-specific-menu": "oklch(91.9% 0.009 113)"
+  },
+  "label": "竹青",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(138, 154, 91, .18), transparent 65%), linear-gradient(160deg, oklch(97% 0.011 112), oklch(94.9% 0.009 113))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(138, 154, 91) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(138, 154, 91) 52%, white) 0%, color-mix(in oklch, oklch(53.1% 0.10 152) 27%, white) 24%, color-mix(in oklch, oklch(54.1% 0.12 83) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-sage-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-sage",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(71.9% 0.120 115)",
+    "--dsw-alias-brand-primary-invert": "oklch(20% 0.019 113)",
+    "--dsw-alias-brand-text": "oklch(20% 0.019 113)",
+    "--dsw-alias-bg-base": "oklch(20% 0.019 113)",
+    "--dsw-alias-bg-layer-1": "oklch(27.9% 0.02 116)",
+    "--dsw-alias-bg-layer-2": "oklch(34% 0.03 116)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(34% 0.03 116), oklch(96% 0.011 118) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(20% 0.019 113)",
+    "--dsw-alias-bg-overlay": "oklch(27.9% 0.02 116)",
+    "--dsw-alias-label-primary": "oklch(96% 0.011 118)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.011 118), oklch(20% 0.019 113) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.011 118), oklch(20% 0.019 113) 32%)",
+    "--dsw-alias-border-l1": "rgba(138, 154, 91, 0.18)",
+    "--dsw-alias-border-l2": "rgba(138, 154, 91, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(20% 0.019 113), rgb(138, 154, 91) 10%)",
+    "--dsw-specific-input-major": "oklch(27.9% 0.02 116)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(20% 0.019 113), oklch(96% 0.011 118) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(71.9% 0.120 115), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(71.9% 0.120 115)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(71.9% 0.120 115), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(20% 0.019 113)",
+    "--dsw-alias-button-info-fill": "oklch(71.9% 0.120 115)",
+    "--dsw-alias-state-business-primary": "oklch(71.9% 0.120 115)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(71.9% 0.120 115), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(71.9% 0.120 115), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(71.9% 0.120 115), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(27.9% 0.02 116)",
+    "--dsw-alias-markdown-inline-code": "oklch(34% 0.03 116)",
+    "--dsw-alias-label-primary-foreground": "oklch(20% 0.019 113)",
+    "--dsw-specific-menu": "oklch(34% 0.03 116)"
+  },
+  "label": "竹青 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(138, 154, 91, .20), transparent 65%), linear-gradient(160deg, oklch(20% 0.019 113), oklch(27.9% 0.02 116))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(71.9% 0.120 115) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(71.9% 0.11 152) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(27.9% 0.02 116) 0%, oklch(20% 0.019 113) 76%)"
+},
+{
+  "id": "tavern-bloom-ripple",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-ripple",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(51% 0.12 195)",
+    "--dsw-alias-brand-primary-invert": "oklch(96% 0.01 195)",
+    "--dsw-alias-brand-text": "oklch(96% 0.01 195)",
+    "--dsw-alias-bg-base": "oklch(96% 0.01 195)",
+    "--dsw-alias-bg-layer-1": "oklch(94% 0.01 195)",
+    "--dsw-alias-bg-layer-2": "oklch(92% 0.01 195)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(92% 0.01 195), oklch(25% 0.02 195) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(96% 0.01 195)",
+    "--dsw-alias-bg-overlay": "oklch(94% 0.01 195)",
+    "--dsw-alias-label-primary": "oklch(25% 0.02 195)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(25% 0.02 195), oklch(96% 0.01 195) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(25% 0.02 195), oklch(96% 0.01 195) 32%)",
+    "--dsw-alias-border-l1": "rgba(95, 168, 178, 0.16)",
+    "--dsw-alias-border-l2": "rgba(95, 168, 178, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(96% 0.01 195), rgb(95, 168, 178) 13%)",
+    "--dsw-specific-input-major": "oklch(94% 0.01 195)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(96% 0.01 195), oklch(25% 0.02 195) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(51% 0.12 195), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(51% 0.12 195)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(51% 0.12 195), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(96% 0.01 195)",
+    "--dsw-alias-button-info-fill": "oklch(51% 0.12 195)",
+    "--dsw-alias-state-business-primary": "oklch(51% 0.12 195)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(51% 0.12 195), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(51% 0.12 195), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(51% 0.12 195), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(94% 0.01 195)",
+    "--dsw-alias-markdown-inline-code": "oklch(92% 0.01 195)",
+    "--dsw-alias-label-primary-foreground": "oklch(96% 0.01 195)",
+    "--dsw-specific-menu": "oklch(92% 0.01 195)"
+  },
+  "label": "天青",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(95, 168, 178, .18), transparent 65%), linear-gradient(160deg, oklch(96% 0.01 195), oklch(94% 0.01 195))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(95, 168, 178) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(95, 168, 178) 52%, white) 0%, color-mix(in oklch, oklch(51% 0.11 165) 27%, white) 24%, color-mix(in oklch, oklch(51% 0.13 225) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-ripple-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-ripple",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(75% 0.12 195)",
+    "--dsw-alias-brand-primary-invert": "oklch(20% 0.02 195)",
+    "--dsw-alias-brand-text": "oklch(20% 0.02 195)",
+    "--dsw-alias-bg-base": "oklch(20% 0.02 195)",
+    "--dsw-alias-bg-layer-1": "oklch(28% 0.02 195)",
+    "--dsw-alias-bg-layer-2": "oklch(38% 0.02 195)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(38% 0.02 195), oklch(96% 0.01 195) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(20% 0.02 195)",
+    "--dsw-alias-bg-overlay": "oklch(28% 0.02 195)",
+    "--dsw-alias-label-primary": "oklch(96% 0.01 195)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.01 195), oklch(20% 0.02 195) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.01 195), oklch(20% 0.02 195) 32%)",
+    "--dsw-alias-border-l1": "rgba(95, 168, 178, 0.18)",
+    "--dsw-alias-border-l2": "rgba(95, 168, 178, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(20% 0.02 195), rgb(95, 168, 178) 10%)",
+    "--dsw-specific-input-major": "oklch(28% 0.02 195)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(20% 0.02 195), oklch(96% 0.01 195) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(75% 0.12 195), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(75% 0.12 195)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(75% 0.12 195), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(20% 0.02 195)",
+    "--dsw-alias-button-info-fill": "oklch(75% 0.12 195)",
+    "--dsw-alias-state-business-primary": "oklch(75% 0.12 195)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(75% 0.12 195), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(75% 0.12 195), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(75% 0.12 195), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(28% 0.02 195)",
+    "--dsw-alias-markdown-inline-code": "oklch(38% 0.02 195)",
+    "--dsw-alias-label-primary-foreground": "oklch(20% 0.02 195)",
+    "--dsw-specific-menu": "oklch(38% 0.02 195)"
+  },
+  "label": "天青 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(95, 168, 178, .20), transparent 65%), linear-gradient(160deg, oklch(20% 0.02 195), oklch(28% 0.02 195))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(75% 0.12 195) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(77% 0.12 165) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(28% 0.02 195) 0%, oklch(20% 0.02 195) 76%)"
+},
+{
+  "id": "tavern-bloom-mist",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-mist",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(50% 0.08 240)",
+    "--dsw-alias-brand-primary-invert": "oklch(96% 0.01 240)",
+    "--dsw-alias-brand-text": "oklch(96% 0.01 240)",
+    "--dsw-alias-bg-base": "oklch(96% 0.01 240)",
+    "--dsw-alias-bg-layer-1": "oklch(94% 0.01 240)",
+    "--dsw-alias-bg-layer-2": "oklch(91% 0.01 240)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(91% 0.01 240), oklch(25% 0.02 240) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(96% 0.01 240)",
+    "--dsw-alias-bg-overlay": "oklch(94% 0.01 240)",
+    "--dsw-alias-label-primary": "oklch(25% 0.02 240)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(25% 0.02 240), oklch(96% 0.01 240) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(25% 0.02 240), oklch(96% 0.01 240) 32%)",
+    "--dsw-alias-border-l1": "rgba(146, 168, 179, 0.16)",
+    "--dsw-alias-border-l2": "rgba(146, 168, 179, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(96% 0.01 240), rgb(146, 168, 179) 13%)",
+    "--dsw-specific-input-major": "oklch(94% 0.01 240)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(96% 0.01 240), oklch(25% 0.02 240) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(50% 0.08 240), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(50% 0.08 240)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(50% 0.08 240), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(96% 0.01 240)",
+    "--dsw-alias-button-info-fill": "oklch(50% 0.08 240)",
+    "--dsw-alias-state-business-primary": "oklch(50% 0.08 240)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(50% 0.08 240), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(50% 0.08 240), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(50% 0.08 240), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(94% 0.01 240)",
+    "--dsw-alias-markdown-inline-code": "oklch(91% 0.01 240)",
+    "--dsw-alias-label-primary-foreground": "oklch(96% 0.01 240)",
+    "--dsw-specific-menu": "oklch(91% 0.01 240)"
+  },
+  "label": "黛蓝",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(146, 168, 179, .18), transparent 65%), linear-gradient(160deg, oklch(96% 0.01 240), oklch(94% 0.01 240))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(146, 168, 179) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(146, 168, 179) 52%, white) 0%, color-mix(in oklch, oklch(50% 0.09 275) 27%, white) 24%, color-mix(in oklch, oklch(50% 0.10 210) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-mist-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-mist",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(72% 0.12 240)",
+    "--dsw-alias-brand-primary-invert": "oklch(28% 0.02 240)",
+    "--dsw-alias-brand-text": "oklch(28% 0.02 240)",
+    "--dsw-alias-bg-base": "oklch(28% 0.02 240)",
+    "--dsw-alias-bg-layer-1": "oklch(34% 0.02 240)",
+    "--dsw-alias-bg-layer-2": "oklch(40% 0.02 240)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(40% 0.02 240), oklch(96% 0.01 240) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(28% 0.02 240)",
+    "--dsw-alias-bg-overlay": "oklch(34% 0.02 240)",
+    "--dsw-alias-label-primary": "oklch(96% 0.01 240)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.01 240), oklch(28% 0.02 240) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.01 240), oklch(28% 0.02 240) 32%)",
+    "--dsw-alias-border-l1": "rgba(146, 168, 179, 0.18)",
+    "--dsw-alias-border-l2": "rgba(146, 168, 179, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(28% 0.02 240), rgb(146, 168, 179) 10%)",
+    "--dsw-specific-input-major": "oklch(34% 0.02 240)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(28% 0.02 240), oklch(96% 0.01 240) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(72% 0.12 240), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(72% 0.12 240)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(72% 0.12 240), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(28% 0.02 240)",
+    "--dsw-alias-button-info-fill": "oklch(72% 0.12 240)",
+    "--dsw-alias-state-business-primary": "oklch(72% 0.12 240)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(72% 0.12 240), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(72% 0.12 240), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(72% 0.12 240), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(34% 0.02 240)",
+    "--dsw-alias-markdown-inline-code": "oklch(40% 0.02 240)",
+    "--dsw-alias-label-primary-foreground": "oklch(28% 0.02 240)",
+    "--dsw-specific-menu": "oklch(40% 0.02 240)"
+  },
+  "label": "黛蓝 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(146, 168, 179, .20), transparent 65%), linear-gradient(160deg, oklch(28% 0.02 240), oklch(34% 0.02 240))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(72% 0.12 240) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(74% 0.11 275) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(34% 0.02 240) 0%, oklch(28% 0.02 240) 76%)"
+},
+{
+  "id": "tavern-bloom-lavender",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-lavender",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(52% 0.11 295)",
+    "--dsw-alias-brand-primary-invert": "oklch(97% 0.012 295)",
+    "--dsw-alias-brand-text": "oklch(97% 0.012 295)",
+    "--dsw-alias-bg-base": "oklch(97% 0.012 295)",
+    "--dsw-alias-bg-layer-1": "oklch(95% 0.014 295)",
+    "--dsw-alias-bg-layer-2": "oklch(92.5% 0.016 295)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(92.5% 0.016 295), oklch(25% 0.02 295) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97% 0.012 295)",
+    "--dsw-alias-bg-overlay": "oklch(95% 0.014 295)",
+    "--dsw-alias-label-primary": "oklch(25% 0.02 295)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(25% 0.02 295), oklch(97% 0.012 295) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(25% 0.02 295), oklch(97% 0.012 295) 32%)",
+    "--dsw-alias-border-l1": "rgba(164, 148, 190, 0.16)",
+    "--dsw-alias-border-l2": "rgba(164, 148, 190, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97% 0.012 295), rgb(164, 148, 190) 13%)",
+    "--dsw-specific-input-major": "oklch(95% 0.014 295)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97% 0.012 295), oklch(25% 0.02 295) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(52% 0.11 295), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(52% 0.11 295)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(52% 0.11 295), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97% 0.012 295)",
+    "--dsw-alias-button-info-fill": "oklch(52% 0.11 295)",
+    "--dsw-alias-state-business-primary": "oklch(52% 0.11 295)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(52% 0.11 295), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(52% 0.11 295), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(52% 0.11 295), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95% 0.014 295)",
+    "--dsw-alias-markdown-inline-code": "oklch(92.5% 0.016 295)",
+    "--dsw-alias-label-primary-foreground": "oklch(97% 0.012 295)",
+    "--dsw-specific-menu": "oklch(92.5% 0.016 295)"
+  },
+  "label": "青莲",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(164, 148, 190, .18), transparent 65%), linear-gradient(160deg, oklch(97% 0.012 295), oklch(95% 0.014 295))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(164, 148, 190) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(164, 148, 190) 52%, white) 0%, color-mix(in oklch, oklch(53% 0.12 325) 27%, white) 24%, color-mix(in oklch, oklch(52% 0.10 265) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-lavender-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-lavender",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(75% 0.11 295)",
+    "--dsw-alias-brand-primary-invert": "oklch(26% 0.02 295)",
+    "--dsw-alias-brand-text": "oklch(26% 0.02 295)",
+    "--dsw-alias-bg-base": "oklch(26% 0.02 295)",
+    "--dsw-alias-bg-layer-1": "oklch(32% 0.022 295)",
+    "--dsw-alias-bg-layer-2": "oklch(38% 0.024 295)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(38% 0.024 295), oklch(96% 0.012 295) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(26% 0.02 295)",
+    "--dsw-alias-bg-overlay": "oklch(32% 0.022 295)",
+    "--dsw-alias-label-primary": "oklch(96% 0.012 295)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.012 295), oklch(26% 0.02 295) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.012 295), oklch(26% 0.02 295) 32%)",
+    "--dsw-alias-border-l1": "rgba(164, 148, 190, 0.18)",
+    "--dsw-alias-border-l2": "rgba(164, 148, 190, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(26% 0.02 295), rgb(164, 148, 190) 10%)",
+    "--dsw-specific-input-major": "oklch(32% 0.022 295)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(26% 0.02 295), oklch(96% 0.012 295) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(75% 0.11 295), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(75% 0.11 295)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(75% 0.11 295), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(26% 0.02 295)",
+    "--dsw-alias-button-info-fill": "oklch(75% 0.11 295)",
+    "--dsw-alias-state-business-primary": "oklch(75% 0.11 295)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(75% 0.11 295), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(75% 0.11 295), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(75% 0.11 295), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(32% 0.022 295)",
+    "--dsw-alias-markdown-inline-code": "oklch(38% 0.024 295)",
+    "--dsw-alias-label-primary-foreground": "oklch(26% 0.02 295)",
+    "--dsw-specific-menu": "oklch(38% 0.024 295)"
+  },
+  "label": "青莲 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(164, 148, 190, .20), transparent 65%), linear-gradient(160deg, oklch(26% 0.02 295), oklch(32% 0.022 295))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(75% 0.11 295) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(76% 0.12 325) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(32% 0.022 295) 0%, oklch(26% 0.02 295) 76%)"
+},
+{
+  "id": "tavern-bloom-dawn",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-dawn",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(51% 0.15 8)",
+    "--dsw-alias-brand-primary-invert": "oklch(98% 0.006 8)",
+    "--dsw-alias-brand-text": "oklch(98% 0.006 8)",
+    "--dsw-alias-bg-base": "oklch(98% 0.006 8)",
+    "--dsw-alias-bg-layer-1": "oklch(95.8% 0.009 8)",
+    "--dsw-alias-bg-layer-2": "oklch(93% 0.011 8)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(93% 0.011 8), oklch(24% 0.013 8) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(98% 0.006 8)",
+    "--dsw-alias-bg-overlay": "oklch(95.8% 0.009 8)",
+    "--dsw-alias-label-primary": "oklch(24% 0.013 8)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(24% 0.013 8), oklch(98% 0.006 8) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(24% 0.013 8), oklch(98% 0.006 8) 32%)",
+    "--dsw-alias-border-l1": "rgba(219, 147, 151, 0.16)",
+    "--dsw-alias-border-l2": "rgba(219, 147, 151, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(98% 0.006 8), rgb(219, 147, 151) 13%)",
+    "--dsw-specific-input-major": "oklch(95.8% 0.009 8)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(98% 0.006 8), oklch(24% 0.013 8) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(51% 0.15 8), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(51% 0.15 8)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(51% 0.15 8), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(98% 0.006 8)",
+    "--dsw-alias-button-info-fill": "oklch(51% 0.15 8)",
+    "--dsw-alias-state-business-primary": "oklch(51% 0.15 8)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(51% 0.15 8), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(51% 0.15 8), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(51% 0.15 8), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95.8% 0.009 8)",
+    "--dsw-alias-markdown-inline-code": "oklch(93% 0.011 8)",
+    "--dsw-alias-label-primary-foreground": "oklch(98% 0.006 8)",
+    "--dsw-specific-menu": "oklch(93% 0.011 8)"
+  },
+  "label": "粉霞",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(219, 147, 151, .18), transparent 65%), linear-gradient(160deg, oklch(98% 0.006 8), oklch(95.8% 0.009 8))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(219, 147, 151) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(219, 147, 151) 52%, white) 0%, color-mix(in oklch, oklch(52% 0.11 50) 27%, white) 24%, color-mix(in oklch, oklch(52% 0.12 8) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-dawn-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-dawn",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(78% 0.13 8)",
+    "--dsw-alias-brand-primary-invert": "oklch(24% 0.012 8)",
+    "--dsw-alias-brand-text": "oklch(24% 0.012 8)",
+    "--dsw-alias-bg-base": "oklch(24% 0.012 8)",
+    "--dsw-alias-bg-layer-1": "oklch(30% 0.017 8)",
+    "--dsw-alias-bg-layer-2": "oklch(36% 0.021 8)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(36% 0.021 8), oklch(96% 0.007 8) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(24% 0.012 8)",
+    "--dsw-alias-bg-overlay": "oklch(30% 0.017 8)",
+    "--dsw-alias-label-primary": "oklch(96% 0.007 8)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.007 8), oklch(24% 0.012 8) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.007 8), oklch(24% 0.012 8) 32%)",
+    "--dsw-alias-border-l1": "rgba(219, 147, 151, 0.18)",
+    "--dsw-alias-border-l2": "rgba(219, 147, 151, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(24% 0.012 8), rgb(219, 147, 151) 10%)",
+    "--dsw-specific-input-major": "oklch(30% 0.017 8)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(24% 0.012 8), oklch(96% 0.007 8) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(78% 0.13 8), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(78% 0.13 8)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(78% 0.13 8), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(24% 0.012 8)",
+    "--dsw-alias-button-info-fill": "oklch(78% 0.13 8)",
+    "--dsw-alias-state-business-primary": "oklch(78% 0.13 8)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(78% 0.13 8), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(78% 0.13 8), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(78% 0.13 8), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(30% 0.017 8)",
+    "--dsw-alias-markdown-inline-code": "oklch(36% 0.021 8)",
+    "--dsw-alias-label-primary-foreground": "oklch(24% 0.012 8)",
+    "--dsw-specific-menu": "oklch(36% 0.021 8)"
+  },
+  "label": "粉霞 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(219, 147, 151, .20), transparent 65%), linear-gradient(160deg, oklch(24% 0.012 8), oklch(30% 0.017 8))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(78% 0.13 8) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(79% 0.11 50) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(30% 0.017 8) 0%, oklch(24% 0.012 8) 76%)"
+},
+{
+  "id": "tavern-bloom-tangerine",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-tangerine",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(55% 0.16 47)",
+    "--dsw-alias-brand-primary-invert": "oklch(97.8% 0.005 60)",
+    "--dsw-alias-brand-text": "oklch(97.8% 0.005 60)",
+    "--dsw-alias-bg-base": "oklch(97.8% 0.005 60)",
+    "--dsw-alias-bg-layer-1": "oklch(95.8% 0.006 60)",
+    "--dsw-alias-bg-layer-2": "oklch(93% 0.008 58)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(93% 0.008 58), oklch(24% 0.014 50) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97.8% 0.005 60)",
+    "--dsw-alias-bg-overlay": "oklch(95.8% 0.006 60)",
+    "--dsw-alias-label-primary": "oklch(24% 0.014 50)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(24% 0.014 50), oklch(97.8% 0.005 60) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(24% 0.014 50), oklch(97.8% 0.005 60) 32%)",
+    "--dsw-alias-border-l1": "rgba(226, 128, 64, 0.16)",
+    "--dsw-alias-border-l2": "rgba(226, 128, 64, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97.8% 0.005 60), rgb(226, 128, 64) 13%)",
+    "--dsw-specific-input-major": "oklch(95.8% 0.006 60)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97.8% 0.005 60), oklch(24% 0.014 50) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(55% 0.16 47), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(55% 0.16 47)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(55% 0.16 47), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97.8% 0.005 60)",
+    "--dsw-alias-button-info-fill": "oklch(55% 0.16 47)",
+    "--dsw-alias-state-business-primary": "oklch(55% 0.16 47)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(55% 0.16 47), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(55% 0.16 47), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(55% 0.16 47), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95.8% 0.006 60)",
+    "--dsw-alias-markdown-inline-code": "oklch(93% 0.008 58)",
+    "--dsw-alias-label-primary-foreground": "oklch(97.8% 0.005 60)",
+    "--dsw-specific-menu": "oklch(93% 0.008 58)"
+  },
+  "label": "橙黄",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(226, 128, 64, .18), transparent 65%), linear-gradient(160deg, oklch(97.8% 0.005 60), oklch(95.8% 0.006 60))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(226, 128, 64) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(226, 128, 64) 52%, white) 0%, color-mix(in oklch, oklch(57% 0.13 65) 27%, white) 24%, color-mix(in oklch, oklch(56% 0.15 30) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-tangerine-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-tangerine",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(73% 0.17 50)",
+    "--dsw-alias-brand-primary-invert": "oklch(24% 0.01 50)",
+    "--dsw-alias-brand-text": "oklch(24% 0.01 50)",
+    "--dsw-alias-bg-base": "oklch(24% 0.01 50)",
+    "--dsw-alias-bg-layer-1": "oklch(30% 0.012 50)",
+    "--dsw-alias-bg-layer-2": "oklch(36% 0.015 50)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(36% 0.015 50), oklch(96% 0.006 60) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(24% 0.01 50)",
+    "--dsw-alias-bg-overlay": "oklch(30% 0.012 50)",
+    "--dsw-alias-label-primary": "oklch(96% 0.006 60)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.006 60), oklch(24% 0.01 50) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.006 60), oklch(24% 0.01 50) 32%)",
+    "--dsw-alias-border-l1": "rgba(226, 128, 64, 0.18)",
+    "--dsw-alias-border-l2": "rgba(226, 128, 64, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(24% 0.01 50), rgb(226, 128, 64) 10%)",
+    "--dsw-specific-input-major": "oklch(30% 0.012 50)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(24% 0.01 50), oklch(96% 0.006 60) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(73% 0.17 50), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(73% 0.17 50)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(73% 0.17 50), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(24% 0.01 50)",
+    "--dsw-alias-button-info-fill": "oklch(73% 0.17 50)",
+    "--dsw-alias-state-business-primary": "oklch(73% 0.17 50)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(73% 0.17 50), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(73% 0.17 50), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(73% 0.17 50), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(30% 0.012 50)",
+    "--dsw-alias-markdown-inline-code": "oklch(36% 0.015 50)",
+    "--dsw-alias-label-primary-foreground": "oklch(24% 0.01 50)",
+    "--dsw-specific-menu": "oklch(36% 0.015 50)"
+  },
+  "label": "橙黄 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(226, 128, 64, .20), transparent 65%), linear-gradient(160deg, oklch(24% 0.01 50), oklch(30% 0.012 50))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(73% 0.17 50) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(78% 0.14 66) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(30% 0.012 50) 0%, oklch(24% 0.01 50) 76%)"
+},
+{
+  "id": "tavern-bloom-aurora",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-aurora",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(55% 0.145 72)",
+    "--dsw-alias-brand-primary-invert": "oklch(98% 0.004 72)",
+    "--dsw-alias-brand-text": "oklch(98% 0.004 72)",
+    "--dsw-alias-bg-base": "oklch(98% 0.004 72)",
+    "--dsw-alias-bg-layer-1": "oklch(96.2% 0.005 72)",
+    "--dsw-alias-bg-layer-2": "oklch(93.4% 0.007 72)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(93.4% 0.007 72), oklch(24% 0.012 72) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(98% 0.004 72)",
+    "--dsw-alias-bg-overlay": "oklch(96.2% 0.005 72)",
+    "--dsw-alias-label-primary": "oklch(24% 0.012 72)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(24% 0.012 72), oklch(98% 0.004 72) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(24% 0.012 72), oklch(98% 0.004 72) 32%)",
+    "--dsw-alias-border-l1": "rgba(218, 158, 72, 0.16)",
+    "--dsw-alias-border-l2": "rgba(218, 158, 72, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(98% 0.004 72), rgb(218, 158, 72) 13%)",
+    "--dsw-specific-input-major": "oklch(96.2% 0.005 72)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(98% 0.004 72), oklch(24% 0.012 72) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(55% 0.145 72), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(55% 0.145 72)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(55% 0.145 72), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(98% 0.004 72)",
+    "--dsw-alias-button-info-fill": "oklch(55% 0.145 72)",
+    "--dsw-alias-state-business-primary": "oklch(55% 0.145 72)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(55% 0.145 72), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(55% 0.145 72), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(55% 0.145 72), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(96.2% 0.005 72)",
+    "--dsw-alias-markdown-inline-code": "oklch(93.4% 0.007 72)",
+    "--dsw-alias-label-primary-foreground": "oklch(98% 0.004 72)",
+    "--dsw-specific-menu": "oklch(93.4% 0.007 72)"
+  },
+  "label": "落霞",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(218, 158, 72, .18), transparent 65%), linear-gradient(160deg, oklch(98% 0.004 72), oklch(96.2% 0.005 72))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(218, 158, 72) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(218, 158, 72) 52%, white) 0%, color-mix(in oklch, oklch(56% 0.13 32) 27%, white) 24%, color-mix(in oklch, oklch(56% 0.15 50) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-aurora-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-aurora",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(80% 0.13 72)",
+    "--dsw-alias-brand-primary-invert": "oklch(24.5% 0.008 70)",
+    "--dsw-alias-brand-text": "oklch(24.5% 0.008 70)",
+    "--dsw-alias-bg-base": "oklch(24.5% 0.008 70)",
+    "--dsw-alias-bg-layer-1": "oklch(30.5% 0.01 70)",
+    "--dsw-alias-bg-layer-2": "oklch(36.5% 0.012 70)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(36.5% 0.012 70), oklch(95% 0.005 72) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(24.5% 0.008 70)",
+    "--dsw-alias-bg-overlay": "oklch(30.5% 0.01 70)",
+    "--dsw-alias-label-primary": "oklch(95% 0.005 72)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(95% 0.005 72), oklch(24.5% 0.008 70) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(95% 0.005 72), oklch(24.5% 0.008 70) 32%)",
+    "--dsw-alias-border-l1": "rgba(218, 158, 72, 0.18)",
+    "--dsw-alias-border-l2": "rgba(218, 158, 72, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(24.5% 0.008 70), rgb(218, 158, 72) 10%)",
+    "--dsw-specific-input-major": "oklch(30.5% 0.01 70)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(24.5% 0.008 70), oklch(95% 0.005 72) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(80% 0.13 72), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(80% 0.13 72)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(80% 0.13 72), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(24.5% 0.008 70)",
+    "--dsw-alias-button-info-fill": "oklch(80% 0.13 72)",
+    "--dsw-alias-state-business-primary": "oklch(80% 0.13 72)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(80% 0.13 72), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(80% 0.13 72), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(80% 0.13 72), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(30.5% 0.01 70)",
+    "--dsw-alias-markdown-inline-code": "oklch(36.5% 0.012 70)",
+    "--dsw-alias-label-primary-foreground": "oklch(24.5% 0.008 70)",
+    "--dsw-specific-menu": "oklch(36.5% 0.012 70)"
+  },
+  "label": "落霞 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(218, 158, 72, .20), transparent 65%), linear-gradient(160deg, oklch(24.5% 0.008 70), oklch(30.5% 0.01 70))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(80% 0.13 72) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(80% 0.12 32) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(30.5% 0.01 70) 0%, oklch(24.5% 0.008 70) 76%)"
+},
+{
+  "id": "tavern-bloom-stone",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-stone",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(49.9% 0.06 29)",
+    "--dsw-alias-brand-primary-invert": "oklch(95.9% 0.01 25)",
+    "--dsw-alias-brand-text": "oklch(95.9% 0.01 25)",
+    "--dsw-alias-bg-base": "oklch(95.9% 0.01 25)",
+    "--dsw-alias-bg-layer-1": "oklch(94.1% 0.01 33)",
+    "--dsw-alias-bg-layer-2": "oklch(91% 0.01 33)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(91% 0.01 33), oklch(25% 0.02 29) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(95.9% 0.01 25)",
+    "--dsw-alias-bg-overlay": "oklch(94.1% 0.01 33)",
+    "--dsw-alias-label-primary": "oklch(25% 0.02 29)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(25% 0.02 29), oklch(95.9% 0.01 25) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(25% 0.02 29), oklch(95.9% 0.01 25) 32%)",
+    "--dsw-alias-border-l1": "rgba(180, 160, 155, 0.16)",
+    "--dsw-alias-border-l2": "rgba(180, 160, 155, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(95.9% 0.01 25), rgb(180, 160, 155) 13%)",
+    "--dsw-specific-input-major": "oklch(94.1% 0.01 33)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(95.9% 0.01 25), oklch(25% 0.02 29) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(49.9% 0.06 29), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(49.9% 0.06 29)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(49.9% 0.06 29), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(95.9% 0.01 25)",
+    "--dsw-alias-button-info-fill": "oklch(49.9% 0.06 29)",
+    "--dsw-alias-state-business-primary": "oklch(49.9% 0.06 29)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(49.9% 0.06 29), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(49.9% 0.06 29), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(49.9% 0.06 29), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(94.1% 0.01 33)",
+    "--dsw-alias-markdown-inline-code": "oklch(91% 0.01 33)",
+    "--dsw-alias-label-primary-foreground": "oklch(95.9% 0.01 25)",
+    "--dsw-specific-menu": "oklch(91% 0.01 33)"
+  },
+  "label": "赭石",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(180, 160, 155, .18), transparent 65%), linear-gradient(160deg, oklch(95.9% 0.01 25), oklch(94.1% 0.01 33))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(180, 160, 155) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(180, 160, 155) 52%, white) 0%, color-mix(in oklch, oklch(49.9% 0.07 60) 27%, white) 24%, color-mix(in oklch, oklch(49.9% 0.075 0) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-stone-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-stone",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(75% 0.12 30)",
+    "--dsw-alias-brand-primary-invert": "oklch(20.1% 0.019 30)",
+    "--dsw-alias-brand-text": "oklch(20.1% 0.019 30)",
+    "--dsw-alias-bg-base": "oklch(20.1% 0.019 30)",
+    "--dsw-alias-bg-layer-1": "oklch(27.9% 0.02 28)",
+    "--dsw-alias-bg-layer-2": "oklch(33.9% 0.03 28)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(33.9% 0.03 28), oklch(95.9% 0.01 25) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(20.1% 0.019 30)",
+    "--dsw-alias-bg-overlay": "oklch(27.9% 0.02 28)",
+    "--dsw-alias-label-primary": "oklch(95.9% 0.01 25)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(95.9% 0.01 25), oklch(20.1% 0.019 30) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(95.9% 0.01 25), oklch(20.1% 0.019 30) 32%)",
+    "--dsw-alias-border-l1": "rgba(180, 160, 155, 0.18)",
+    "--dsw-alias-border-l2": "rgba(180, 160, 155, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(20.1% 0.019 30), rgb(180, 160, 155) 10%)",
+    "--dsw-specific-input-major": "oklch(27.9% 0.02 28)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(20.1% 0.019 30), oklch(95.9% 0.01 25) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(75% 0.12 30), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(75% 0.12 30)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(75% 0.12 30), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(20.1% 0.019 30)",
+    "--dsw-alias-button-info-fill": "oklch(75% 0.12 30)",
+    "--dsw-alias-state-business-primary": "oklch(75% 0.12 30)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(75% 0.12 30), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(75% 0.12 30), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(75% 0.12 30), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(27.9% 0.02 28)",
+    "--dsw-alias-markdown-inline-code": "oklch(33.9% 0.03 28)",
+    "--dsw-alias-label-primary-foreground": "oklch(20.1% 0.019 30)",
+    "--dsw-specific-menu": "oklch(33.9% 0.03 28)"
+  },
+  "label": "赭石 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(180, 160, 155, .20), transparent 65%), linear-gradient(160deg, oklch(20.1% 0.019 30), oklch(27.9% 0.02 28))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(75% 0.12 30) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(75% 0.11 62) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(27.9% 0.02 28) 0%, oklch(20.1% 0.019 30) 76%)"
+},
+{
+  "id": "tavern-bloom-amber",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-amber",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(55.5% 0.12 70)",
+    "--dsw-alias-brand-primary-invert": "oklch(97.5% 0.008 74)",
+    "--dsw-alias-brand-text": "oklch(97.5% 0.008 74)",
+    "--dsw-alias-bg-base": "oklch(97.5% 0.008 74)",
+    "--dsw-alias-bg-layer-1": "oklch(95.6% 0.01 82)",
+    "--dsw-alias-bg-layer-2": "oklch(93% 0.014 78)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(93% 0.014 78), oklch(24% 0.02 74) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97.5% 0.008 74)",
+    "--dsw-alias-bg-overlay": "oklch(95.6% 0.01 82)",
+    "--dsw-alias-label-primary": "oklch(24% 0.02 74)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(24% 0.02 74), oklch(97.5% 0.008 74) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(24% 0.02 74), oklch(97.5% 0.008 74) 32%)",
+    "--dsw-alias-border-l1": "rgba(159, 100, 1, 0.16)",
+    "--dsw-alias-border-l2": "rgba(159, 100, 1, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97.5% 0.008 74), rgb(159, 100, 1) 13%)",
+    "--dsw-specific-input-major": "oklch(95.6% 0.01 82)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97.5% 0.008 74), oklch(24% 0.02 74) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(55.5% 0.12 70), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(55.5% 0.12 70)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(55.5% 0.12 70), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97.5% 0.008 74)",
+    "--dsw-alias-button-info-fill": "oklch(55.5% 0.12 70)",
+    "--dsw-alias-state-business-primary": "oklch(55.5% 0.12 70)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(55.5% 0.12 70), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(55.5% 0.12 70), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(55.5% 0.12 70), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95.6% 0.01 82)",
+    "--dsw-alias-markdown-inline-code": "oklch(93% 0.014 78)",
+    "--dsw-alias-label-primary-foreground": "oklch(97.5% 0.008 74)",
+    "--dsw-specific-menu": "oklch(93% 0.014 78)"
+  },
+  "label": "琥珀",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(159, 100, 1, .18), transparent 65%), linear-gradient(160deg, oklch(97.5% 0.008 74), oklch(95.6% 0.01 82))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(159, 100, 1) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(159, 100, 1) 52%, white) 0%, color-mix(in oklch, oklch(54.1% 0.12 100) 27%, white) 24%, color-mix(in oklch, oklch(55.5% 0.11 38) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-amber-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-amber",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(78% 0.11 70)",
+    "--dsw-alias-brand-primary-invert": "oklch(26% 0.018 60)",
+    "--dsw-alias-brand-text": "oklch(26% 0.018 60)",
+    "--dsw-alias-bg-base": "oklch(26% 0.018 60)",
+    "--dsw-alias-bg-layer-1": "oklch(32% 0.020 60)",
+    "--dsw-alias-bg-layer-2": "oklch(38% 0.022 60)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(38% 0.022 60), oklch(95% 0.008 70) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(26% 0.018 60)",
+    "--dsw-alias-bg-overlay": "oklch(32% 0.020 60)",
+    "--dsw-alias-label-primary": "oklch(95% 0.008 70)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(95% 0.008 70), oklch(26% 0.018 60) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(95% 0.008 70), oklch(26% 0.018 60) 32%)",
+    "--dsw-alias-border-l1": "rgba(159, 100, 1, 0.18)",
+    "--dsw-alias-border-l2": "rgba(159, 100, 1, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(26% 0.018 60), rgb(159, 100, 1) 10%)",
+    "--dsw-specific-input-major": "oklch(32% 0.020 60)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(26% 0.018 60), oklch(95% 0.008 70) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(78% 0.11 70), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(78% 0.11 70)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(78% 0.11 70), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(26% 0.018 60)",
+    "--dsw-alias-button-info-fill": "oklch(78% 0.11 70)",
+    "--dsw-alias-state-business-primary": "oklch(78% 0.11 70)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(78% 0.11 70), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(78% 0.11 70), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(78% 0.11 70), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(32% 0.020 60)",
+    "--dsw-alias-markdown-inline-code": "oklch(38% 0.022 60)",
+    "--dsw-alias-label-primary-foreground": "oklch(26% 0.018 60)",
+    "--dsw-specific-menu": "oklch(38% 0.022 60)"
+  },
+  "label": "琥珀 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(159, 100, 1, .20), transparent 65%), linear-gradient(160deg, oklch(26% 0.018 60), oklch(32% 0.020 60))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(78% 0.11 70) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(78% 0.11 100) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(32% 0.020 60) 0%, oklch(26% 0.018 60) 76%)"
+},
+{
+  "id": "tavern-bloom-mint",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-mint",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(51% 0.10 160)",
+    "--dsw-alias-brand-primary-invert": "oklch(97.6% 0.006 160)",
+    "--dsw-alias-brand-text": "oklch(97.6% 0.006 160)",
+    "--dsw-alias-bg-base": "oklch(97.6% 0.006 160)",
+    "--dsw-alias-bg-layer-1": "oklch(95.6% 0.008 160)",
+    "--dsw-alias-bg-layer-2": "oklch(92.8% 0.01 160)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(92.8% 0.01 160), oklch(24% 0.015 165) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97.6% 0.006 160)",
+    "--dsw-alias-bg-overlay": "oklch(95.6% 0.008 160)",
+    "--dsw-alias-label-primary": "oklch(24% 0.015 165)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(24% 0.015 165), oklch(97.6% 0.006 160) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(24% 0.015 165), oklch(97.6% 0.006 160) 32%)",
+    "--dsw-alias-border-l1": "rgba(128, 196, 166, 0.16)",
+    "--dsw-alias-border-l2": "rgba(128, 196, 166, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97.6% 0.006 160), rgb(128, 196, 166) 13%)",
+    "--dsw-specific-input-major": "oklch(95.6% 0.008 160)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97.6% 0.006 160), oklch(24% 0.015 165) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(51% 0.10 160), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(51% 0.10 160)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(51% 0.10 160), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97.6% 0.006 160)",
+    "--dsw-alias-button-info-fill": "oklch(51% 0.10 160)",
+    "--dsw-alias-state-business-primary": "oklch(51% 0.10 160)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(51% 0.10 160), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(51% 0.10 160), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(51% 0.10 160), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95.6% 0.008 160)",
+    "--dsw-alias-markdown-inline-code": "oklch(92.8% 0.01 160)",
+    "--dsw-alias-label-primary-foreground": "oklch(97.6% 0.006 160)",
+    "--dsw-specific-menu": "oklch(92.8% 0.01 160)"
+  },
+  "label": "草色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(128, 196, 166, .18), transparent 65%), linear-gradient(160deg, oklch(97.6% 0.006 160), oklch(95.6% 0.008 160))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(128, 196, 166) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(128, 196, 166) 52%, white) 0%, color-mix(in oklch, oklch(51% 0.09 185) 27%, white) 24%, color-mix(in oklch, oklch(52% 0.10 135) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-mint-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-mint",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(82% 0.12 160)",
+    "--dsw-alias-brand-primary-invert": "oklch(24% 0.012 165)",
+    "--dsw-alias-brand-text": "oklch(24% 0.012 165)",
+    "--dsw-alias-bg-base": "oklch(24% 0.012 165)",
+    "--dsw-alias-bg-layer-1": "oklch(30% 0.015 165)",
+    "--dsw-alias-bg-layer-2": "oklch(36% 0.018 165)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(36% 0.018 165), oklch(96% 0.008 160) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(24% 0.012 165)",
+    "--dsw-alias-bg-overlay": "oklch(30% 0.015 165)",
+    "--dsw-alias-label-primary": "oklch(96% 0.008 160)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.008 160), oklch(24% 0.012 165) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.008 160), oklch(24% 0.012 165) 32%)",
+    "--dsw-alias-border-l1": "rgba(128, 196, 166, 0.18)",
+    "--dsw-alias-border-l2": "rgba(128, 196, 166, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(24% 0.012 165), rgb(128, 196, 166) 10%)",
+    "--dsw-specific-input-major": "oklch(30% 0.015 165)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(24% 0.012 165), oklch(96% 0.008 160) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(82% 0.12 160), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(82% 0.12 160)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(82% 0.12 160), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(24% 0.012 165)",
+    "--dsw-alias-button-info-fill": "oklch(82% 0.12 160)",
+    "--dsw-alias-state-business-primary": "oklch(82% 0.12 160)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(82% 0.12 160), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(82% 0.12 160), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(82% 0.12 160), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(30% 0.015 165)",
+    "--dsw-alias-markdown-inline-code": "oklch(36% 0.018 165)",
+    "--dsw-alias-label-primary-foreground": "oklch(24% 0.012 165)",
+    "--dsw-specific-menu": "oklch(36% 0.018 165)"
+  },
+  "label": "草色 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(128, 196, 166, .20), transparent 65%), linear-gradient(160deg, oklch(24% 0.012 165), oklch(30% 0.015 165))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(82% 0.12 160) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(80% 0.10 185) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(30% 0.015 165) 0%, oklch(24% 0.012 165) 76%)"
+},
+{
+  "id": "tavern-bloom-lapis",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-lapis",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(50% 0.13 258)",
+    "--dsw-alias-brand-primary-invert": "oklch(97.4% 0.006 240)",
+    "--dsw-alias-brand-text": "oklch(97.4% 0.006 240)",
+    "--dsw-alias-bg-base": "oklch(97.4% 0.006 240)",
+    "--dsw-alias-bg-layer-1": "oklch(95.6% 0.008 242)",
+    "--dsw-alias-bg-layer-2": "oklch(92.4% 0.013 244)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(92.4% 0.013 244), oklch(23% 0.02 249) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97.4% 0.006 240)",
+    "--dsw-alias-bg-overlay": "oklch(95.6% 0.008 242)",
+    "--dsw-alias-label-primary": "oklch(23% 0.02 249)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(23% 0.02 249), oklch(97.4% 0.006 240) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(23% 0.02 249), oklch(97.4% 0.006 240) 32%)",
+    "--dsw-alias-border-l1": "rgba(47, 98, 172, 0.16)",
+    "--dsw-alias-border-l2": "rgba(47, 98, 172, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97.4% 0.006 240), rgb(47, 98, 172) 13%)",
+    "--dsw-specific-input-major": "oklch(95.6% 0.008 242)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97.4% 0.006 240), oklch(23% 0.02 249) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(50% 0.13 258), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(50% 0.13 258)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(50% 0.13 258), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97.4% 0.006 240)",
+    "--dsw-alias-button-info-fill": "oklch(50% 0.13 258)",
+    "--dsw-alias-state-business-primary": "oklch(50% 0.13 258)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(50% 0.13 258), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(50% 0.13 258), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(50% 0.13 258), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95.6% 0.008 242)",
+    "--dsw-alias-markdown-inline-code": "oklch(92.4% 0.013 244)",
+    "--dsw-alias-label-primary-foreground": "oklch(97.4% 0.006 240)",
+    "--dsw-specific-menu": "oklch(92.4% 0.013 244)"
+  },
+  "label": "青金",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(47, 98, 172, .18), transparent 65%), linear-gradient(160deg, oklch(97.4% 0.006 240), oklch(95.6% 0.008 242))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(47, 98, 172) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(47, 98, 172) 52%, white) 0%, color-mix(in oklch, oklch(50% 0.11 295) 27%, white) 24%, color-mix(in oklch, oklch(50% 0.12 226) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-lapis-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-lapis",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(74% 0.10 255)",
+    "--dsw-alias-brand-primary-invert": "oklch(23.1% 0.019 249)",
+    "--dsw-alias-brand-text": "oklch(23.1% 0.019 249)",
+    "--dsw-alias-bg-base": "oklch(23.1% 0.019 249)",
+    "--dsw-alias-bg-layer-1": "oklch(30.1% 0.022 251)",
+    "--dsw-alias-bg-layer-2": "oklch(35.9% 0.025 251)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(35.9% 0.025 251), oklch(96.1% 0.008 237) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(23.1% 0.019 249)",
+    "--dsw-alias-bg-overlay": "oklch(30.1% 0.022 251)",
+    "--dsw-alias-label-primary": "oklch(96.1% 0.008 237)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96.1% 0.008 237), oklch(23.1% 0.019 249) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96.1% 0.008 237), oklch(23.1% 0.019 249) 32%)",
+    "--dsw-alias-border-l1": "rgba(47, 98, 172, 0.18)",
+    "--dsw-alias-border-l2": "rgba(47, 98, 172, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(23.1% 0.019 249), rgb(47, 98, 172) 10%)",
+    "--dsw-specific-input-major": "oklch(30.1% 0.022 251)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(23.1% 0.019 249), oklch(96.1% 0.008 237) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(74% 0.10 255), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(74% 0.10 255)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(74% 0.10 255), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(23.1% 0.019 249)",
+    "--dsw-alias-button-info-fill": "oklch(74% 0.10 255)",
+    "--dsw-alias-state-business-primary": "oklch(74% 0.10 255)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(74% 0.10 255), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(74% 0.10 255), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(74% 0.10 255), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(30.1% 0.022 251)",
+    "--dsw-alias-markdown-inline-code": "oklch(35.9% 0.025 251)",
+    "--dsw-alias-label-primary-foreground": "oklch(23.1% 0.019 249)",
+    "--dsw-specific-menu": "oklch(35.9% 0.025 251)"
+  },
+  "label": "青金 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(47, 98, 172, .20), transparent 65%), linear-gradient(160deg, oklch(23.1% 0.019 249), oklch(30.1% 0.022 251))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(74% 0.10 255) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(74% 0.10 292) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(30.1% 0.022 251) 0%, oklch(23.1% 0.019 249) 76%)"
+},
+{
+  "id": "tavern-bloom-silverrose",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-silverrose",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(50% 0.10 320)",
+    "--dsw-alias-brand-primary-invert": "oklch(97.5% 0.004 320)",
+    "--dsw-alias-brand-text": "oklch(97.5% 0.004 320)",
+    "--dsw-alias-bg-base": "oklch(97.5% 0.004 320)",
+    "--dsw-alias-bg-layer-1": "oklch(95.3% 0.006 320)",
+    "--dsw-alias-bg-layer-2": "oklch(92% 0.008 320)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(92% 0.008 320), oklch(24% 0.012 320) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(97.5% 0.004 320)",
+    "--dsw-alias-bg-overlay": "oklch(95.3% 0.006 320)",
+    "--dsw-alias-label-primary": "oklch(24% 0.012 320)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(24% 0.012 320), oklch(97.5% 0.004 320) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(24% 0.012 320), oklch(97.5% 0.004 320) 32%)",
+    "--dsw-alias-border-l1": "rgba(168, 145, 170, 0.16)",
+    "--dsw-alias-border-l2": "rgba(168, 145, 170, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(97.5% 0.004 320), rgb(168, 145, 170) 13%)",
+    "--dsw-specific-input-major": "oklch(95.3% 0.006 320)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(97.5% 0.004 320), oklch(24% 0.012 320) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(50% 0.10 320), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(50% 0.10 320)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(50% 0.10 320), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(97.5% 0.004 320)",
+    "--dsw-alias-button-info-fill": "oklch(50% 0.10 320)",
+    "--dsw-alias-state-business-primary": "oklch(50% 0.10 320)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(50% 0.10 320), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(50% 0.10 320), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(50% 0.10 320), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(95.3% 0.006 320)",
+    "--dsw-alias-markdown-inline-code": "oklch(92% 0.008 320)",
+    "--dsw-alias-label-primary-foreground": "oklch(97.5% 0.004 320)",
+    "--dsw-specific-menu": "oklch(92% 0.008 320)"
+  },
+  "label": "银红",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(168, 145, 170, .18), transparent 65%), linear-gradient(160deg, oklch(97.5% 0.004 320), oklch(95.3% 0.006 320))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(168, 145, 170) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(168, 145, 170) 52%, white) 0%, color-mix(in oklch, oklch(50% 0.07 24) 27%, white) 24%, color-mix(in oklch, oklch(51% 0.07 340) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-silverrose-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-silverrose",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(78% 0.10 320)",
+    "--dsw-alias-brand-primary-invert": "oklch(23% 0.010 320)",
+    "--dsw-alias-brand-text": "oklch(23% 0.010 320)",
+    "--dsw-alias-bg-base": "oklch(23% 0.010 320)",
+    "--dsw-alias-bg-layer-1": "oklch(30% 0.015 320)",
+    "--dsw-alias-bg-layer-2": "oklch(36% 0.018 320)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(36% 0.018 320), oklch(96% 0.006 320) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(23% 0.010 320)",
+    "--dsw-alias-bg-overlay": "oklch(30% 0.015 320)",
+    "--dsw-alias-label-primary": "oklch(96% 0.006 320)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(96% 0.006 320), oklch(23% 0.010 320) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(96% 0.006 320), oklch(23% 0.010 320) 32%)",
+    "--dsw-alias-border-l1": "rgba(168, 145, 170, 0.18)",
+    "--dsw-alias-border-l2": "rgba(168, 145, 170, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(23% 0.010 320), rgb(168, 145, 170) 10%)",
+    "--dsw-specific-input-major": "oklch(30% 0.015 320)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(23% 0.010 320), oklch(96% 0.006 320) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(78% 0.10 320), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(78% 0.10 320)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(78% 0.10 320), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(23% 0.010 320)",
+    "--dsw-alias-button-info-fill": "oklch(78% 0.10 320)",
+    "--dsw-alias-state-business-primary": "oklch(78% 0.10 320)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(78% 0.10 320), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(78% 0.10 320), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(78% 0.10 320), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(30% 0.015 320)",
+    "--dsw-alias-markdown-inline-code": "oklch(36% 0.018 320)",
+    "--dsw-alias-label-primary-foreground": "oklch(23% 0.010 320)",
+    "--dsw-specific-menu": "oklch(36% 0.018 320)"
+  },
+  "label": "银红 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(168, 145, 170, .20), transparent 65%), linear-gradient(160deg, oklch(23% 0.010 320), oklch(30% 0.015 320))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(78% 0.10 320) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(78% 0.08 24) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(30% 0.015 320) 0%, oklch(23% 0.010 320) 76%)"
+},
+{
+  "id": "tavern-bloom-petal",
+  "colorScheme": "light",
+  "schemeFamily": "tavern-bloom-petal",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(58% 0.22 350)",
+    "--dsw-alias-brand-primary-invert": "oklch(98% 0.01 350)",
+    "--dsw-alias-brand-text": "oklch(98% 0.01 350)",
+    "--dsw-alias-bg-base": "oklch(98% 0.01 350)",
+    "--dsw-alias-bg-layer-1": "oklch(96% 0.015 350)",
+    "--dsw-alias-bg-layer-2": "oklch(94% 0.015 350)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(94% 0.015 350), oklch(25% 0.02 354) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(98% 0.01 350)",
+    "--dsw-alias-bg-overlay": "oklch(96% 0.015 350)",
+    "--dsw-alias-label-primary": "oklch(25% 0.02 354)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(25% 0.02 354), oklch(98% 0.01 350) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(25% 0.02 354), oklch(98% 0.01 350) 32%)",
+    "--dsw-alias-border-l1": "rgba(232, 133, 155, 0.16)",
+    "--dsw-alias-border-l2": "rgba(232, 133, 155, 0.28)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(98% 0.01 350), rgb(232, 133, 155) 13%)",
+    "--dsw-specific-input-major": "oklch(96% 0.015 350)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(98% 0.01 350), oklch(25% 0.02 354) 3%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(58% 0.22 350), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(58% 0.22 350)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(58% 0.22 350), black 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(98% 0.01 350)",
+    "--dsw-alias-button-info-fill": "oklch(58% 0.22 350)",
+    "--dsw-alias-state-business-primary": "oklch(58% 0.22 350)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(58% 0.22 350), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(58% 0.22 350), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(58% 0.22 350), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(96% 0.015 350)",
+    "--dsw-alias-markdown-inline-code": "oklch(94% 0.015 350)",
+    "--dsw-alias-label-primary-foreground": "oklch(98% 0.01 350)",
+    "--dsw-specific-menu": "oklch(94% 0.015 350)"
+  },
+  "label": "桃夭",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(232, 133, 155, .18), transparent 65%), linear-gradient(160deg, oklch(98% 0.01 350), oklch(96% 0.015 350))",
+  "bloomBackdrop": "radial-gradient(86% 59% at 15% -10%, color-mix(in oklch, rgb(232, 133, 155) 31%, transparent), transparent 76%), linear-gradient(180deg, color-mix(in oklch, rgb(232, 133, 155) 52%, white) 0%, color-mix(in oklch, oklch(56.7% 0.17 20) 27%, white) 24%, color-mix(in oklch, oklch(56.7% 0.17 310) 13%, white) 52%, white 91%)"
+},
+{
+  "id": "tavern-bloom-petal-dark",
+  "colorScheme": "dark",
+  "schemeFamily": "tavern-bloom-petal",
+  "tokens": {
+    "--dsw-alias-brand-primary": "oklch(75% 0.18 350)",
+    "--dsw-alias-brand-primary-invert": "oklch(28% 0.02 350)",
+    "--dsw-alias-brand-text": "oklch(28% 0.02 350)",
+    "--dsw-alias-bg-base": "oklch(28% 0.02 350)",
+    "--dsw-alias-bg-layer-1": "oklch(34% 0.02 350)",
+    "--dsw-alias-bg-layer-2": "oklch(40% 0.02 350)",
+    "--dsw-alias-bg-layer-3": "color-mix(in oklch, oklch(40% 0.02 350), oklch(98% 0.01 350) 5%)",
+    "--dsw-alias-bg-module-platform": "oklch(28% 0.02 350)",
+    "--dsw-alias-bg-overlay": "oklch(34% 0.02 350)",
+    "--dsw-alias-label-primary": "oklch(98% 0.01 350)",
+    "--dsw-alias-label-secondary": "color-mix(in oklch, oklch(98% 0.01 350), oklch(28% 0.02 350) 25%)",
+    "--dsw-alias-label-tertiary": "color-mix(in oklch, oklch(98% 0.01 350), oklch(28% 0.02 350) 32%)",
+    "--dsw-alias-border-l1": "rgba(232, 133, 155, 0.18)",
+    "--dsw-alias-border-l2": "rgba(232, 133, 155, 0.3)",
+    "--dsw-specific-sidebar-fill": "color-mix(in oklch, oklch(28% 0.02 350), rgb(232, 133, 155) 10%)",
+    "--dsw-specific-input-major": "oklch(34% 0.02 350)",
+    "--dsw-specific-bubble": "color-mix(in oklch, oklch(28% 0.02 350), oklch(98% 0.01 350) 6%)",
+    "--dsw-specific-bubble-highlight": "color-mix(in oklch, oklch(75% 0.18 350), transparent 84%)",
+    "--dsw-alias-button-primary-fill": "oklch(75% 0.18 350)",
+    "--dsw-alias-button-primary-hover": "color-mix(in oklch, oklch(75% 0.18 350), white 8%)",
+    "--dsw-alias-button-primary-dimmed": "oklch(28% 0.02 350)",
+    "--dsw-alias-button-info-fill": "oklch(75% 0.18 350)",
+    "--dsw-alias-state-business-primary": "oklch(75% 0.18 350)",
+    "--dsw-alias-state-business-tertiary": "color-mix(in oklch, oklch(75% 0.18 350), transparent 84%)",
+    "--dsw-alias-interactive-bg-hover": "color-mix(in oklch, oklch(75% 0.18 350), transparent 88%)",
+    "--dsw-alias-interactive-bg-active": "color-mix(in oklch, oklch(75% 0.18 350), transparent 76%)",
+    "--dsw-alias-markdown-code-block": "oklch(34% 0.02 350)",
+    "--dsw-alias-markdown-inline-code": "oklch(40% 0.02 350)",
+    "--dsw-alias-label-primary-foreground": "oklch(28% 0.02 350)",
+    "--dsw-specific-menu": "oklch(40% 0.02 350)"
+  },
+  "label": "桃夭 · 深色",
+  "wallpaperGradient": "radial-gradient(ellipse at top right, rgba(232, 133, 155, .20), transparent 65%), linear-gradient(160deg, oklch(28% 0.02 350), oklch(34% 0.02 350))",
+  "bloomBackdrop": "radial-gradient(90% 80% at 12% -9%, color-mix(in oklch, oklch(75% 0.18 350) 44%, transparent), transparent 76%), radial-gradient(88% 75% at 96% 13%, color-mix(in oklch, oklch(76% 0.14 20) 30%, transparent), transparent 79%), linear-gradient(180deg, oklch(34% 0.02 350) 0%, oklch(28% 0.02 350) 76%)"
+},
+// END TAVERN COLOR THEMES
 			{
 				id: "abyss",
 				colorScheme: "dark",
@@ -1852,7 +3056,7 @@ window.__ModuleLoader__.load({
 		/** The injected liquid-glass <style> node (leaf-card backdrop blur). */
 		let materialStyleEl = null;
 
-		/** Parse a hex or rgb()/rgba() color into rgba() with the given alpha. */
+		/** Apply wallpaper opacity to a skin color. */
 		function toRgba(color, alpha) {
 			const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
 			if (hex !== null) {
@@ -1863,7 +3067,8 @@ window.__ModuleLoader__.load({
 			}
 			const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(color.trim());
 			if (rgb !== null) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
-			return color.trim();
+			const wash = `color-mix(in srgb, ${color.trim()} ${alpha * 100}%, transparent)`;
+			return alpha < 1 && typeof CSS !== "undefined" && CSS.supports("color", wash) ? wash : color.trim();
 		}
 
 		/**
@@ -1886,6 +3091,7 @@ window.__ModuleLoader__.load({
 
 		/** Remove the wallpaper layer and its token contribution. */
 		function teardownWallpaper(ctx = null) {
+			setBloomBackdrop(null);
 			wallpaperEl?.remove();
 			wallpaperEl = null;
 			wallpaperTokenOverrides = {};
@@ -2358,7 +3564,7 @@ window.__ModuleLoader__.load({
 			const el = document.createElement("style");
 			el.dataset.plugin = "dsh-dream-skin";
 			el.id = MATERIAL_CSS_SOURCE;
-			el.textContent = parts.join("\n");
+			el.textContent = [...parts, BLOOM_APPEARANCE_CSS].join("\n");
 			(document.head || document.body).appendChild(el);
 			materialStyleEl = el;
 			warnOnMaterialSelectorDrift();
@@ -3970,8 +5176,8 @@ window.__ModuleLoader__.load({
 
 		/** Suggested wallpaper gradient for a theme (P0-3 per-skin recommendation). */
 		function wallpapersSuggestionsFor(activeId) {
-            if (activeId === "tavern-terracotta") return "radial-gradient(ellipse at top right, rgba(204,120,92,.16), transparent 65%), linear-gradient(160deg, #faf9f5, #f5f0e8)";
-            if (activeId === "tavern-terracotta-dark") return "radial-gradient(ellipse at top right, rgba(212,137,108,.14), transparent 65%), linear-gradient(160deg, #181715, #252320)";
+			const bundledGradient = SKINS.find((skin) => skin.id === activeId)?.wallpaperGradient;
+			if (bundledGradient) return bundledGradient;
 			// iOS 弥散光高级感：多层 radial-gradient 表达柔和光斑 + 同色系暗部分层。
 			// 每套皮肤对应一套与配色呼应的弥散光背景（而非生硬的 3 段线性渐变）。
 			const suggestions = {
@@ -4428,12 +5634,15 @@ window.__ModuleLoader__.load({
 					document.body.prepend(wallpaperEl);
 				}
 				const blur = readWallpaperBlur();
-				wallpaperEl.style.backgroundImage = bg;
+				const current = snapshot || ctx.theme.getTheme();
+				const bloomBackdrop = bloomBackdropFor(current, bg);
+				setBloomBackdrop(bloomBackdrop);
+				wallpaperEl.style.backgroundImage = bloomBackdrop || bg;
 				wallpaperEl.style.filter = blur > 0 ? `blur(${blur}px)` : "none";
 				// Auto-dim lowers the wash opacity when enabled.
 				const baseFill = readWallpaperOpacity();
 				const wash = readWallpaperAutodim() ? Math.min(baseFill, 0.45) : baseFill;
-				shadeTokens2(ctx, wash, snapshot);
+				shadeTokens2(ctx, wash, current);
 			} finally {
 				_applyingWallpaper = false;
 			}
@@ -5186,11 +6395,28 @@ window.__ModuleLoader__.load({
 		 */
 // BEGIN TAVERN INTERFACE SKIN
 const SKIN_FONT_PICKER_CSS = "/* ==== font picker (font-picker.js: CONFIG 文字 → 舞台字体 / 字幕字体, 外观 → 正文字体) ==== */\n/* Options are drawn in their own face (inline font-family); everything else here is chrome. Both lists are opaque.\n   Stage variant: the trigger lives in the CONFIG sheet, the list is portaled to <body> as a .fork-gal-theme-scope\n   of the stage's theme, so it uses only --gal-ui-* tokens (no theme selectors). */\n.fork-font-pick { position: relative; min-width: 0; }\n.fork-font-trigger .fork-icon { flex: none; transition: transform .15s; }\n.fork-font-pick.is-open .fork-font-trigger .fork-icon { transform: rotate(180deg); }\n.fork-font-trigger-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.fork-font-list { display: grid; gap: 10px; }\n/* The popover itself is the opaque layer; the inner listbox must not get the generic floating-layer Canvas fill. */\n.fork-font-pop .fork-font-list[role=\"listbox\"] { background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }\n.fork-font-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }\n.fork-font-group-label { grid-column: 1 / -1; padding: 4px 4px 0; }\n.fork-font-pop .fork-font-option { position: relative; display: grid; gap: 3px; box-sizing: border-box; min-width: 0; margin: 0; padding: 10px 34px 10px 14px; border: 0; text-align: left; cursor: pointer; transition: background .15s, box-shadow .15s; }\n.fork-font-pop .fork-font-option.is-follow { grid-column: 1 / -1; }\n.fork-font-option-sample { overflow: hidden; font-size: 19px; line-height: 1.45; letter-spacing: .04em; white-space: nowrap; text-overflow: ellipsis; }\n.fork-font-option-name { overflow: hidden; font-size: var(--fork-fs-body); line-height: 1.3; letter-spacing: .06em; white-space: nowrap; text-overflow: ellipsis; }\n.fork-font-option-check { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; }\n/* Stage: the CONFIG row trigger and the themed list. */\n.fork-gal-stage .fork-font-pick.is-stage .fork-font-trigger { display: inline-flex; align-items: center; gap: 12px; box-sizing: border-box; width: min(100%, 420px); height: 52px; margin: 0; padding: 0 16px 0 20px; border: 0;\n  border-radius: calc(var(--gal-ui-radius) * .8 + 4px); background: var(--gal-ui-surface); box-shadow: inset 0 0 0 1px var(--gal-ui-line); color: var(--gal-ui-ink); font: 400 19px/1.2 var(--gal-ui-font); letter-spacing: .06em; text-align: left; cursor: pointer; transition: background .15s, box-shadow .15s; }\n.fork-gal-stage .fork-font-pick.is-stage .fork-font-trigger:hover { background: var(--gal-ui-hover); }\n.fork-gal-stage .fork-font-pick.is-stage.is-open .fork-font-trigger { box-shadow: inset 0 0 0 2px var(--gal-ui-accent); }\n.fork-gal-stage .fork-font-pick.is-stage .fork-font-trigger:focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }\n.fork-font-pick.is-stage .fork-font-trigger .fork-icon { color: var(--gal-ui-accent); }\n.fork-font-pick.is-stage .fork-font-trigger-tag { flex: none; padding: 4px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--gal-ui-line); color: var(--gal-ui-accent); font: 600 12px/1 var(--gal-ui-font); letter-spacing: .12em; }\n[data-fork-gal-stage] .fork-popover.fork-font-pop { z-index: 2147483002; }\n.fork-popover.fork-font-pop.is-stage { width: min(620px, calc(100vw - 16px)); max-width: none; padding: 12px; border-radius: min(var(--gal-ui-radius), 18px); background: var(--gal-ui-surface-2);\n  box-shadow: var(--gal-ui-shadow), inset 0 0 0 1px var(--gal-ui-line); color: var(--gal-ui-ink); font: 400 14px/1.4 var(--gal-ui-font); animation: fork-gal-mixer-in .16s ease-out; }\n.fork-font-pop.is-stage .fork-font-group-label { color: var(--gal-ui-accent); font: 600 12.5px/1.2 var(--gal-ui-title-font); letter-spacing: .3em; }\n.fork-font-pop.is-stage .fork-font-option { border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); box-shadow: inset 0 0 0 1px var(--gal-ui-line); color: var(--gal-ui-ink); }\n.fork-font-pop.is-stage .fork-font-option:hover { background: var(--gal-ui-hover); }\n.fork-font-pop.is-stage .fork-font-option.is-on { background: var(--gal-ui-active); box-shadow: inset 0 0 0 2px var(--gal-ui-accent); }\n.fork-font-pop.is-stage .fork-font-option:focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }\n.fork-font-pop.is-stage .fork-font-option-check { color: var(--gal-ui-accent); }\n/* CONFIG preview: the typed line is in the stage font; the subtitle line in the film font on a letterbox strip. */\n.fork-gal-config-preview-text { font-family: var(--gal-ui-font); }\n.fork-gal-config-preview-film { display: grid; gap: 6px; justify-items: center; margin: 12px 0 0; padding: 10px 16px 12px; border-radius: max(4px, calc(var(--gal-ui-radius) * .6)); background: var(--film-bar-color); }\n.fork-gal-config-preview-film .fork-gal-config-preview-name { justify-self: start; }\n/* Text look: the film subtitle tokens (Stage direction v2), the same ones the in-stage subtitle reads. */\n.fork-gal-config-preview-film > p { margin: 0; text-align: center; color: var(--film-text-ink); font: var(--film-text); letter-spacing: var(--film-text-spacing); text-shadow: var(--film-text-shadow); }\n/* Settings (外观 → 正文字体): the regular settings row, an inline opaque list (Canvas under the skin's menu colour). */\n.fork-font-pick.is-settings .fork-font-trigger { display: inline-flex; align-items: center; gap: 10px; box-sizing: border-box; width: min(100%, 420px); min-height: 44px; margin: 0; padding: 6px 12px 6px 14px; border: 1px solid var(--fork-hairline); border-radius: 10px;\n  background: transparent; color: var(--fork-ink); font: 400 16px/1.3 var(--fork-font-ui); text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }\n.fork-font-pick.is-settings .fork-font-trigger:hover { background: var(--fork-hover); }\n.fork-font-pick.is-settings.is-open .fork-font-trigger { border-color: var(--fork-accent); }\n.fork-font-pick.is-settings .fork-font-trigger:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }\n.fork-font-pick.is-settings .fork-font-trigger-tag { flex: none; padding: 3px 8px; border-radius: 999px; background: var(--fork-accent-soft); color: var(--fork-accent); font: 500 12px/1.2 var(--fork-font-ui); }\n.fork-font-pick.is-settings .fork-font-trigger .fork-icon { color: var(--fork-ink); }\n.fork-font-pop.is-inline { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; box-sizing: border-box; width: min(560px, calc(100vw - 48px)); max-height: min(62vh, 480px); overflow: auto; overscroll-behavior: contain; padding: 8px;\n  border: 1px solid var(--fork-hairline); border-radius: 12px; background: linear-gradient(var(--dsw-specific-menu, var(--fork-surface-2)), var(--dsw-specific-menu, var(--fork-surface-2))), Canvas;\n  box-shadow: 0 12px 32px rgb(0 0 0 / .18), 0 2px 6px rgb(0 0 0 / .06); color: var(--fork-ink); font: 400 13px/1.4 var(--fork-font-ui); animation: fork-voice-menu-in .14s ease-out; }\n.fork-font-pop.is-inline .fork-font-group-label { color: var(--fork-accent); font: 600 12px/1.2 var(--fork-font-ui); letter-spacing: .08em; }\n.fork-font-pop.is-inline .fork-font-option { border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 1px var(--fork-hairline); color: var(--fork-ink); }\n.fork-font-pop.is-inline .fork-font-option:hover { background: var(--fork-hover); }\n.fork-font-pop.is-inline .fork-font-option.is-on { background: var(--fork-accent-soft); box-shadow: inset 0 0 0 2px var(--fork-accent); }\n.fork-font-pop.is-inline .fork-font-option:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }\n.fork-font-pop.is-inline .fork-font-option-check { color: var(--fork-accent); }\n@media (max-width: 560px) { .fork-font-group { grid-template-columns: minmax(0, 1fr); } }\n@media (prefers-reduced-motion: reduce) and (update: none) { .fork-popover.fork-font-pop.is-stage, .fork-font-pop.is-inline { animation: none; } }\n/* ==== end font picker ==== */\n";
+const BLOOM_APPEARANCE_CSS = "/* Paint the theme on the conversation surface, above the shell's stacked fills. */\nbody[data-dsh-bloom-backdrop] :is([data-slot=\"main.conversation\"], [data-slot=\"conversation\"]) > [data-phase] {\n    background-image: linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)), var(--dsh-bloom-backdrop);\n    background-position: center;\n    background-repeat: no-repeat;\n    background-size: cover;\n}\n\n/* The existing composer pseudo-element receives the sheen, keeping its controls above it. */\nhtml[data-dsh-material=\"none\"] body[data-dsh-bloom-backdrop] :is(.uV2eYG_card, [data-dsh-dream-skin-composer])::before {\n    --dsh-bloom-composer-fill: var(--dsh-dream-skin-composer-fill, 100%);\n    background-color: color-mix(in oklch, var(--dsw-specific-input-major) calc(var(--dsh-bloom-composer-fill) * .76), transparent);\n    background-image: linear-gradient(155deg,\n        color-mix(in oklch, var(--dsw-alias-label-primary-foreground) calc(var(--dsh-bloom-composer-fill) * .24), transparent),\n        transparent 64%,\n        color-mix(in oklch, var(--dsw-alias-brand-primary) calc(var(--dsh-bloom-composer-fill) * .13), transparent));\n    box-shadow: inset 0 1px 0 color-mix(in srgb, white calc(var(--dsh-bloom-composer-fill) * .23), transparent);\n}\n\n@supports (color: oklch(from white l c h / alpha)) {\n    body[data-dsh-bloom-backdrop] {\n        --dsh-bloom-side-top-lightness: -.012;\n        --dsh-bloom-side-mid-lightness: .027;\n        --dsh-bloom-side-bottom-lightness: .061;\n        --dsh-bloom-side-card-lightness: .027;\n        --dsh-bloom-side-fill: var(--dsw-specific-sidebar-fill);\n        --dsh-bloom-side-top: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-top-lightness)) calc(c * .78) h / alpha);\n        --dsh-bloom-side-mid: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-mid-lightness)) calc(c * .51) h / alpha);\n        --dsh-bloom-side-bottom: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-bottom-lightness)) calc(c * .23) h / alpha);\n        --dsh-bloom-side-card: oklch(from var(--dsw-alias-bg-layer-1) calc(l + var(--dsh-bloom-side-card-lightness)) calc(c * .42) h);\n        --dsh-bloom-side-outline: inset 0 0 0 1px var(--dsw-alias-border-l2);\n        --dsh-bloom-side-indicator: inset 2px 0 var(--dsw-alias-brand-primary);\n    }\n\n    body[data-dsh-bloom-backdrop][data-ds-dark-theme] {\n        --dsh-bloom-side-top-lightness: .037;\n        --dsh-bloom-side-mid-lightness: -.014;\n        --dsh-bloom-side-bottom-lightness: -.057;\n        --dsh-bloom-side-card-lightness: .047;\n    }\n\n    /* The full sidebar owns the paint so the header, list and footer share one gradient. */\n    body[data-dsh-bloom-backdrop] [data-slot=\"sidebar\"] > :has(.dsh-tavern-sidebar),\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar:not([data-slot=\"sidebar\"] *) {\n        background: linear-gradient(158deg, var(--dsh-bloom-side-top), var(--dsh-bloom-side-mid) 46%, var(--dsh-bloom-side-bottom));\n    }\n\n    body[data-dsh-bloom-backdrop] [data-slot=\"sidebar\"] .dsh-tavern-sidebar,\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] :is([data-dockkit-pane], [data-dockkit-strip], .fork-status) {\n        background: transparent;\n    }\n\n    /* The closed panel keeps its width so the dock can slide in. Only paint it when open. */\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel][data-sidebar-right-open],\n    body.dsh-tavern-shell-active[data-dsh-bloom-backdrop] [data-sidebar-right-panel=\"fullscreen\"][data-sidebar-right-open] {\n        background: linear-gradient(202deg, var(--dsh-bloom-side-top), var(--dsh-bloom-side-mid) 46%, var(--dsh-bloom-side-bottom));\n    }\n\n    body.dsh-tavern-shell-active[data-dsh-bloom-backdrop] [data-sidebar-right-panel=\"fullscreen\"][data-sidebar-right-open] {\n        background-color: var(--fk-s-base-bgSolid, Canvas);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar .dsh-tavern-mode-switch {\n        background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar :is(.dsh-tavern-side-new:not(:hover), .dsh-tavern-mode-switch button.active),\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] :is([data-dockkit-strip] [role=\"tab\"][aria-selected=\"true\"], .fork-status-guides > li, textarea.fork-status-guide-input) {\n        background-color: var(--dsh-bloom-side-card);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar .dsh-tavern-side-row.active,\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] .fork-status-alert[data-kind=\"info\"] {\n        background: var(--dsh-bloom-side-card);\n        box-shadow: var(--dsh-bloom-side-indicator), var(--dsh-bloom-side-outline);\n    }\n}\n";
 // 界面皮肤: the active imported skin is one <style> appended after Tavern's own
 // stylesheet, so its rules win at equal specificity. Every browser of this profile
 // reads it on load; a change in settings re-applies it here at once.
 const TAVERN_INTERFACE_SKIN_ID = "dsh-dream-skin/interface-skin";
 const TAVERN_INTERFACE_SKIN_EVENT = "dsh-tavern-interface-skin-changed";
+
+function bloomBackdropFor(snapshot, wallpaper) {
+    const activeId = rawActiveTheme(snapshot)?.id;
+    const backdrop = SKINS.find(skin => skin.id === activeId)?.bloomBackdrop;
+    if (!backdrop || !followsSkin()) return null;
+    return SKINS.some(skin => skin.wallpaperGradient === wallpaper) ? backdrop : null;
+}
+
+function setBloomBackdrop(gradient) {
+    const body = document.body;
+    if (!body) return;
+    body.toggleAttribute("data-dsh-bloom-backdrop", Boolean(gradient));
+    if (gradient) body.style.setProperty("--dsh-bloom-backdrop", gradient);
+    else body.style.removeProperty("--dsh-bloom-backdrop");
+}
+
 function installTavernInterfaceSkin(doc, css) {
     let style = doc.querySelector('style[data-plugin-css="' + TAVERN_INTERFACE_SKIN_ID + '"]');
     if (!css) { if (style) style.remove(); return; }
@@ -5589,7 +6815,7 @@ return FontPicker;
 			// callback reads it, so nothing is restored after an explicit reset.
 			let skinRestoreCount = 0;
 			const MAX_SKIN_RESTORES = 8;
-			let restoreTimer = null;
+			let restoreGeneration = 0;
 			const restoreSavedSkin = () => {
 				if (skinRestoreCount >= MAX_SKIN_RESTORES) return;
 				const savedSkin = readSavedSkin();
@@ -5613,8 +6839,12 @@ return FontPicker;
 				}
 			};
 			const scheduleSkinRestore = () => {
-				if (restoreTimer !== null) clearTimeout(restoreTimer);
-				restoreTimer = setTimeout(restoreSavedSkin, 0);
+				// Restore after all theme presenters, but before paint.
+				// A timer lets settings adoption (including font size) flash the built-in theme.
+				const generation = ++restoreGeneration;
+				queueMicrotask(() => {
+					if (generation === restoreGeneration) restoreSavedSkin();
+				});
 			};
 			restoreSavedSkin();
 			// Built-in preference durability (issue #11): DSH persists the built-in
@@ -5706,7 +6936,7 @@ return FontPicker;
 			disarmReset();
 			scheduleSkinRestore();
 			ctx.effect(() => () => {
-				if (restoreTimer !== null) clearTimeout(restoreTimer);
+				restoreGeneration += 1;
 				if (builtinSettleTimer !== null) clearTimeout(builtinSettleTimer);
 				if (resetTimer !== null) clearTimeout(resetTimer);
 				// Adversarial-review F4: stop the composer marker's poll timer and
@@ -5740,6 +6970,7 @@ return FontPicker;
 			// revision doesn't bump as expected — so the selected card follows instantly.
 			let skinRevision = 0;
 			let wallpaperReshadeTimer = null;
+			let popupPreference = ctx.theme.getTheme().preference;
 			const syncSkinWith = (id) => {
 				skinBound?.sync(id, ++skinRevision);
 				// Do NOT re-shade the wallpaper here (issue #29): right after
@@ -5760,11 +6991,22 @@ return FontPicker;
 				// Run after the current event stack instead. Events emitted by our own
 				// override happen while _applyingWallpaper is true and must not enqueue a
 				// second pass.
-				if (wallpaperBackgroundCss() !== null && !_applyingWallpaper) {
+				if (!_applyingWallpaper && !combinedOverrideApplying && (wallpaperBackgroundCss() !== null || snapshot.preference !== popupPreference)) {
 					if (wallpaperReshadeTimer !== null) clearTimeout(wallpaperReshadeTimer);
 					wallpaperReshadeTimer = setTimeout(() => {
 						wallpaperReshadeTimer = null;
-						applyWallpaper2(ctx, ctx.theme.getTheme());
+						const current = ctx.theme.getTheme();
+						if (popupPreference !== current.preference) {
+							popupPreference = current.preference;
+							applyModalOverlay(ctx);
+						}
+						if (wallpaperBackgroundCss() === null) return;
+						const gradient = wallpapersSuggestionsFor(current.preference);
+						if (gradient && followsSkin() && gradient !== readWallpaperGradient()) {
+							setWallpaperKind(ctx, "gradient", gradient);
+						} else {
+							applyWallpaper2(ctx, current);
+						}
 					}, 0);
 				}
 			};

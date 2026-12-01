@@ -25,7 +25,7 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
     tools() { return [...own().flatMap(item => item.tools()), ...(plugins()?.tools() || [])] },
     async pluginToolNames(context) { return await plugins()?.toolNames(context) ?? { available: [], unavailable: [] } },
     has(name) { return own().some(item => item.has(name)) || Boolean(plugins()?.has(name)) },
-    /** Whether an item needs the settlement to run although posture and variables are off. */
+    /** Whether a standalone item needs the settlement to run. */
     async wanted(context = {}) {
       for (const item of own()) if (typeof item.wanted === 'function' && await item.wanted(context)) return true
       return false
@@ -55,28 +55,6 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
   })
 }
 
-// Tavern's posture item. Its text is two parts: the requirement (replaceable later) and the
-// protocol (which tool submits, and that it ends the run), so a new requirement cannot break it.
-export const NO_POSTURE_REQUIREMENT = '本轮不生成或提交姿势。完成启用的后台任务后简短回复完成。'
-
-export function createPostureItem({ prompt, tool }) {
-  return Object.freeze({
-    id: 'tavern.posture',
-    trigger: 'auto',
-    tool,
-    requirement: () => prompt(),
-    protocol: tool.name + ' 是本任务最后一步。'
-  })
-}
-
-/** What the plain settlement engine sends: posture, when on, is its only terminal item. */
-export function plainSettlementPlan({ posture }) {
-  return {
-    system: [posture ? posture.requirement() : NO_POSTURE_REQUIREMENT, posture ? posture.protocol : ''].join('\n\n'),
-    tools: posture ? [posture.tool] : []
-  }
-}
-
 /**
  * One turn's pipeline: stages run in order, each only when its condition holds.
  * The settlement job runs the closing stage (onSettled) once these are done and not stopped.
@@ -88,23 +66,13 @@ export async function runPipelineStages(stages) {
   }
 }
 
-// Manual settlement items: the player starts them; each runs as its own background task in the
-// shared background session (the 'character-design' and 'ledger' roles), not inside a turn's settlement.
-export const CHARACTER_DESIGN_ITEM = Object.freeze({
-  id: 'tavern.character-design',
-  trigger: 'manual',
-  requirement: 'Character design task started manually by the user. With empty design notes, pick the important characters needing a new or fuller design from the current story and existing files; with notes, follow them first. ',
-  protocol: "Load character-design with skill, then check this game's lorebook and existing files by name or alias with character_design_read. If the lorebook already defines a character, character_design_reuse completes it with no new file; call character_design_save only for new characters without a definition or to revise an existing design file. Leave variables, postures and story text untouched.",
-  system() { return this.requirement + this.protocol }
-})
-
 export function createLedgerItem({ rules }) {
   return Object.freeze({
     id: 'tavern.ledger',
     trigger: 'manual',
     requirement: 'This is a ledger update the player started manually. The ledger is a memo for the player, and the next story turn reads it once after the update. ',
     rules,
-    protocol: ({ from, through }) => 'Read the given story (turns ' + from + '–' + through + '), compare it with the current ledger, and call ledger_submit once with the changes that story brings; submit {} if nothing changed. Leave story text, variables and postures untouched.',
+    protocol: ({ from, through }) => 'Read the given story (turns ' + from + '–' + through + '), compare it with the current ledger, and call ledger_submit once with the changes that story brings; submit {} if nothing changed. Leave story text and variables untouched.',
     system(range) { return this.requirement + this.protocol(range) + '\n\n' + this.rules }
   })
 }

@@ -204,8 +204,9 @@ function createSoundscapePlayer(deps) {
         dispose() { if (!disposed) { disposed = true; stop(); } },
         resume() {
             if (!disposed) {
-                if (typeof mixer.wake === 'function') mixer.wake();
-                for (const slot of Object.values(slots)) if (slot.current) play(slot.current);
+                const tracks = Object.values(slots).map(slot => slot.current).filter(track => track && track.status !== 'playing');
+                if (tracks.length && typeof mixer.wake === 'function') mixer.wake();
+                tracks.forEach(play);
             }
             return snapshot();
         }

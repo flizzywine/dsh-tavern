@@ -10,6 +10,9 @@ export const FISH_MODELS = Object.freeze([
 // shared key and still let the stage's lookahead outpace reading.
 export const FISH_CLOUD_CONCURRENCY = 3
 export const isFishCloud = config => (config?.url || 'https://api.fish.audio').replace(/\/+$/, '') === 'https://api.fish.audio'
+// The saved Fish service that stands for the local Drama 3 worker (语音后端「本地 Drama3」). Its Base URL can be switched to the
+// cloud and back (ops tts drama3), so a copy that has its own worker finds it by this id, not by the address it holds now.
+export const DRAMA3_LOCAL_SERVICE_ID = 'fish-local'
 export const fishModel = id => FISH_MODELS.find(model => model.id === id) || {id,label:id,billing:'unknown'}
 const pricesPerMillionBytes = { 's2.1-pro':15, 's2-pro':15, s1:15, 's2.1-pro-free':0, 'drama-3':50 }
 export const fishPricePerMillionBytes = (id, now = Date.now()) => id === 'drama-3' && now < Date.parse('2026-12-01T08:00:00Z') ? 10 : pricesPerMillionBytes[id]

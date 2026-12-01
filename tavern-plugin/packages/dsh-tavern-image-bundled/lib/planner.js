@@ -1,3 +1,5 @@
+import { drawImageTool, drawImageToolWithLayout } from './draw-image-tool.js'
+import { normalizePlannedImageLayout } from './job-limits.js'
 import { STRUCTURED_PROMPT_GUIDANCE } from './prompt-presets.js'
 import { characterLibraryPrompt, libraryImageDetails, libraryPromptOverride } from './library-prompts.js'
 
@@ -96,6 +98,19 @@ function collectCharacterBlocks(chunk) {
 const stripSubjectBlocks = text => String(text).replace(/<subjects\b[^>]*>[\s\S]*?<\/subjects\s*>/gi, '')
 const promptBody = text => stripSubjectBlocks(text).replace(/<\/?[a-z][\w-]*[^>]*>/gi, ' ').trim()
 
+// A planner can echo its routing fields inside a caption. Keep the fields on the plan.
+const stripImagePlacementTags = text => text.replace(/<(image_layout|imageLayout|regex|regex_mount|挂载文本)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+
+export function stripImagePlacement(text) {
+  return stripImagePlacementTags(String(text ?? ''))
+    .replace(/^[ \t]*(?:【(?:正文排版|插图排版|挂载位置)】[ \t]*[:：]?|(?:正文排版|插图排版|挂载位置)[ \t]*[:：])[^\r\n]*(?:\r?\n|$)/gmu, '')
+    .replace(/(?:["']?(?:image_layout|imageLayout)["']?\s*[:：]\s*)?\{([^{}]*)\}/g, (match, inner) => {
+      const keys = [...inner.matchAll(/"([^"]+)"\s*:/g)].map(item => item[1])
+      return keys.length === 3 && ['align', 'width', 'wrap'].every(key => keys.includes(key)) ? '' : match
+    })
+    .trim()
+}
+
 function splitPromptsBlock(rawPrompts, wholeBlock = rawPrompts) {
   // Remove routing metadata before every path, including explicit scene and
   // character captions. The fallback may preserve opaque LoRA tokens, never
@@ -137,6 +152,13 @@ export function formatPromptsBlock(scene, characters) {
     lines.push('</character_' + n + '>')
   })
   return lines.join('\n')
+}
+
+export function editableJobPrompt(job) {
+  const scene = String(job?.params?.rawTag || job?.params?.tag || job?.positive || '')
+  const characters = job?.params?.characters
+  return Array.isArray(characters) && characters.some(item => item?.prompt) && !/<scene_composition|<character_\d/i.test(scene)
+    ? formatPromptsBlock(scene, characters) : scene
 }
 
 /** Merge a model's edited structure with original per-character metadata. */
@@ -226,8 +248,15 @@ function splitSceneSubjects(scene) {
   return { scene }
 }
 
+function parsePlannedImageLayout(body) {
+  const raw = tagInner(body, 'image_layout')
+  if (!raw || raw.length > 200) return null
+  try { return normalizePlannedImageLayout(JSON.parse(raw)) }
+  catch { return null }
+}
+
 /** Parse complete image blocks only; partial streamed blocks must not be submitted. */
-export function parseImagePlan(text) {
+export function parseImagePlan(text, { agentLayout = false } = {}) {
   const source = String(text ?? '')
   const images = []
   const blockRe = /<image\b[^>]*>([\s\S]*?)<\/image>/gi
@@ -236,9 +265,13 @@ export function parseImagePlan(text) {
     const pick = (...tags) => tags.map(tag => tagInner(body, tag)).find(Boolean) || ''
     const rawPrompts = pick('prompts', 'prompt') || pick('scene_composition')
     if (!rawPrompts) continue
-    const { scene: rawScene, characters } = splitPromptsBlock(rawPrompts, body)
-    const { scene, ...embeddedSubjects } = splitSceneSubjects(rawScene)
+    const parsed = splitPromptsBlock(stripImagePlacementTags(rawPrompts), stripImagePlacementTags(body))
+    const { scene, ...embeddedSubjects } = splitSceneSubjects(stripImagePlacement(parsed.scene))
+    const characters = parsed.characters.map(character => ({
+      ...character, prompt: stripImagePlacement(character.prompt), uc: stripImagePlacement(character.uc),
+    })).filter(character => character.prompt)
     const taggedSubjects = parseImageSubjects(body)
+    const imageLayout = agentLayout && parsePlannedImageLayout(body)
     if (!scene.trim() && !characters.length) continue
     images.push({
       mount: pick('regex', '挂载文本', 'regex_mount'),
@@ -246,8 +279,9 @@ export function parseImagePlan(text) {
       think: pick('Tag_think', 'think'),
       size: pick('size'),
       prompts: scene,
-      ...(pick('negative_prompt', 'negative') ? { negative: pick('negative_prompt', 'negative') } : {}),
+      ...(pick('negative_prompt', 'negative') ? { negative: stripImagePlacement(pick('negative_prompt', 'negative')) } : {}),
       characters,
+      ...(imageLayout && { imageLayout }),
       ...(taggedSubjects.subjects || taggedSubjects.subjectsError ? taggedSubjects : embeddedSubjects),
     })
   }
@@ -345,7 +379,7 @@ export function outfitsMentioned(outfits, text) {
   })
 }
 
-export function characterRoster(definitions, { fullTraits = false, text = '', identityReferences = false, strictWardrobe = false, hasIdentityReference = character => Boolean(character.referenceImage?.id) } = {}) {
+export function characterRoster(definitions, { fullTraits = false, text = '', identityReferences = false, strictWardrobe = false, includeOutfitBack = true, hasIdentityReference = character => Boolean(character.referenceImage?.id) } = {}) {
   const blocks = []
   const printedOutfits = []
   for (const character of definitions?.characters ?? []) {
@@ -390,7 +424,8 @@ export function characterRoster(definitions, { fullTraits = false, text = '', id
       printedOutfits.push({ name, signature })
       const describe = o => {
         const raw = libraryPromptOverride(o)
-        const bits = [o.upper, o.lower, o.shoes, o.accessory, o.full, o.back].map(v => clip(v, 55)).filter(v => v && !/^(?:none|n\/a|null)$/i.test(v))
+        const layers = includeOutfitBack ? [o.upper, o.upperBack, o.lower, o.lowerBack] : [o.upper, o.lower]
+        const bits = [...layers, o.shoes, o.accessory, o.full, o.back].map(v => clip(v, 55)).filter(v => v && !/^(?:none|n\/a|null)$/i.test(v))
         const details = clip(libraryImageDetails(o).join('\n'), 100)
         return (o.name || '未命名') + ' = ' + ([raw === null ? bits.join(' / ') : clip(raw, 180), details].filter(Boolean).join(' / ') || '（未填）')
       }
@@ -430,7 +465,16 @@ export function characterRoster(definitions, { fullTraits = false, text = '', id
 }
 
 /** 拼规划用的 system：世界书规则 + 角色清单 + 张数 + 额外叮嘱。 */
-export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '', roster, rosterIndex = '', count, extra, context, smartSelection = false, characterUpdates = false, force = false, promptMode = '', compactWorldbook = false, identityReferences = false, referenceSubjects = false }) {
+export const storyImageSpacingGuidance = '多图优先选由至少一段有内容的正文隔开的分镜。若正文很短或关键画面本来就相邻，可以就近配图；保持真实的分镜锚点。'
+
+export const agentImageLayoutGuidance = [
+  '先看整轮，再给每张图安排阅读作用。揭示新地点、关键转折或需要停下来看的画面适合主图；人物反应、道具和局部动作通常是补图。多图先找视觉重心，再逐张判断补图怎么随正文读。遇到两个独立场景时，按各自的叙事分量选择。结尾有新的视觉信息才在末段配图。',
+  '把图挂在对应画面首次完整出现的自然段末，再看紧接的文字。连续旁白接着描述同一幕时，用左或右的 auto（约 30–42%）；漫长且连续的纯旁白也可以用较窄的 center + both（约 27–32%）。左右看主体朝向、同段文字起势和邻近插图。渲染器会按正文栏宽、实际图高和文字量适配。',
+  '紧接舞台对白、只有短句或画面读完就换话题时，补图可以独立靠左、靠右或小幅居中（约 34–48%，wrap=none），让气泡和短句独占一行。把较宽的独立居中预留给确实需要驻足的主画面：主横图约 74–88%，主竖图约 52–62%。单张也按实际分量决定。',
+  '例：发现怀表后继续描写修理动作，用 {"align":"right","width":36,"wrap":"auto"}；对话之间的一瞥，用 {"align":"left","width":39,"wrap":"none"}；雾散后第一次看到整座山谷，用 {"align":"center","width":82,"wrap":"none"}。返回 {align,width,wrap}，width 为正文栏的 18–100 整数百分比，wrap 为 auto、none、side 或 both。挂载段落、正文中的对齐、显示宽度和文字环绕只填各自的结构化字段。画面提示词只描述镜头里看得见的内容，画面构图与生成分辨率另外填写。结合用户排版偏好，保持正文顺序。',
+].join('\n')
+
+export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '', roster, rosterIndex = '', count, extra, context, smartSelection = false, characterUpdates = false, force = false, promptMode = '', compactWorldbook = false, identityReferences = false, referenceSubjects = false, agentLayout = false, agentLayoutFormat = '', agentLayoutNotes = '' }) {
   const parts = []
   const structured = promptMode === 'structured'
   const natural = promptMode === 'natural'
@@ -453,9 +497,14 @@ export function buildPlannerSystem({ rules, dynamicRules = '', visualEntries = '
     // Reference planning picks each picture's references from <subjects>; the template must carry it, or planners copy the template and drop it.
     '<images><image><regex>正文中逐字一致的一句话</regex><title_styled>一句简短标题</title_styled><size>...</size>'
       + (referenceSubjects ? '<subjects>[{"characterId":"本张出镜人物的精确角色ID"}]</subjects>' : '')
+      + (agentLayout ? '<image_layout>{"align":"right","width":36,"wrap":"auto"}</image_layout>' : '')
       + '<prompts>完整画面提示词</prompts></image></images>',
     '若输出分角色 XML，必须保留输入角色块的 character_N 编号；不能按输出顺序重新编号。',
     '每张图承担不同叙事功能、景别或动作，并先呈现最重要的瞬间。每张按正文对应时点写服装、地点和外貌；若正文没有写出变化，才沿用此前已确立的状态。只根据正文，不编造。',
+    storyImageSpacingGuidance,
+    ...(agentLayout ? [agentImageLayoutGuidance + ' 把 JSON 放进每张图的 <image_layout>。'] : []),
+    ...(agentLayout && agentLayoutFormat ? [agentLayoutFormat] : []),
+    ...(agentLayout && agentLayoutNotes ? ['用户排版偏好：' + JSON.stringify(agentLayoutNotes)] : []),
     '</固定输出协议>',
   ].join('\n'))
   if (structured) parts.push('结构化分节写在每个 <image> 的 <prompts> 内，保持中文自然段与换行；分节可由世界书调整，但必须保留完整闭合的 image/regex/prompts 外层 XML 协议，以便逐图流式提交。不要将分节正文改成 JSON，也不要输出 Markdown 代码围栏。')
@@ -639,7 +688,7 @@ function plannerSessionId(sessionId) {
 }
 
 /** 真正调一次模型，把流式文本收完。 */
-export async function runPlanner(llm, { provider, model, system, text, maxTokens = 12000, temperature = 1, signal, onDelta, images, reasoningEffort, sessionId }) {
+export async function runPlanner(llm, { onDrawImage, provider, model, system, text, maxTokens = 12000, temperature = 1, signal, onDelta, images, reasoningEffort, sessionId, agentLayout = false }) {
   signal?.throwIfAborted()
   if (!llm || typeof llm.stream !== 'function') throw new Error('当前 DSH 没有可用的 llm 服务')
   if (!provider || !model) throw new Error('还没在控制台里选规划用的模型')
@@ -688,6 +737,7 @@ export async function runPlanner(llm, { provider, model, system, text, maxTokens
     temperature,
     maxTokens,
     signal,
+    ...(onDrawImage ? { tools: [agentLayout ? drawImageToolWithLayout : drawImageTool], toolChoice: 'auto' } : {}),
     messages: [{ role: 'user', content }],
   })
   let output = ''
@@ -699,6 +749,8 @@ export async function runPlanner(llm, { provider, model, system, text, maxTokens
     if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
       output += chunk.text
       onDelta?.(chunk.text)
+    } else if (onDrawImage && chunk.type === 'block-end' && chunk.block?.type === 'tool-call' && chunk.block.name === drawImageTool.name) {
+      onDrawImage(chunk.block.arguments)
     } else if (chunk.type === 'usage') {
       usage = chunk.usage ?? null
     } else if (chunk.type === 'finish') {
@@ -752,7 +804,7 @@ export function parseDesign(text) {
       const inner = fit[1]
       person.outfits.push({
         name: fieldOf(inner, '服装名称') || '服装',
-        upper: fieldOf(inner, '上衣'),
+        upper: fieldOf(inner, '上衣'), upperBack: fieldOf(inner, '上衣背面'), lowerBack: fieldOf(inner, '下装背面'),
         lower: fieldOf(inner, '下装'),
         shoes: fieldOf(inner, '鞋袜'),
         accessory: fieldOf(inner, '配饰'),
@@ -772,7 +824,7 @@ export function parseDesign(text) {
       const inner = fit[1]
       const item = {
         name: fieldOf(inner, '服装名称') || fieldOf(inner, '名称') || '服装',
-        upper: fieldOf(inner, '上衣'),
+        upper: fieldOf(inner, '上衣'), upperBack: fieldOf(inner, '上衣背面'), lowerBack: fieldOf(inner, '下装背面'),
         lower: fieldOf(inner, '下装'),
         shoes: fieldOf(inner, '鞋袜'),
         accessory: fieldOf(inner, '配饰'),

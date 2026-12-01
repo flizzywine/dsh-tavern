@@ -56,7 +56,7 @@ test('真实 /redraw handler 接受显式空角色 DSL，并只对原始角色�
     on(event, callback) { if (event === 'dispose') disposeHandlers.push(callback) },
   }
   isolatedApply(ctx, {
-    imageBackend: 'novelai', activeImageChannel: 'test-nai',
+    imageEnabled: true, imageBackend: 'novelai', activeImageChannel: 'test-nai',
     imageChannels: [{ id: 'test-nai', name: 'test', provider: 'novelai', enabled: true, baseUrl: 'https://image.test', apiKey: 'test-key', options: {} }],
     promptMode: 'tags', traitMode: 'default',
   })

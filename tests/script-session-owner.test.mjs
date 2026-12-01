@@ -79,6 +79,26 @@ function harness({ holdReleases = false, dropSignals = false, claimTimeoutMs, re
     async poll() { await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)) } }
 }
 
+test('永久删除当前对话后释放执行器，过期的主会话快照无法重开', async t => {
+  const h = harness()
+  const retention = h.client.createTavernSessionRetention({ window: h.options.window })
+  const owner = h.client.createTavernScriptSessionOwner({ ...h.options, retention })
+  t.after(() => owner.dispose())
+  owner.start()
+  await h.poll()
+  assert.equal(owner.getSnapshot().sessionId, 'A')
+  retention.discard('A')
+  assert.equal(h.runtimes[0].disposed, 1)
+  assert.equal(owner.getSnapshot().sessionId, '')
+  h.list.set({ current: 'A' })
+  await h.poll()
+  assert.equal(h.runtimes.length, 1)
+  h.list.set({ current: 'B' })
+  await h.poll()
+  assert.equal(owner.getSnapshot().sessionId, 'B')
+  assert.equal(h.runtimes.length, 2)
+})
+
 test('丢失全部工作通知时，存活页面通过心跳领取同一任务，执行一次且不需要刷新', async t => {
   const h = harness({ dropSignals: true, claimTimeoutMs: 100 })
   const owner = h.client.createTavernScriptSessionOwner(h.options)

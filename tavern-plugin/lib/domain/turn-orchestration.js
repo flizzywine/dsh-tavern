@@ -1,7 +1,6 @@
 import { bodyGenerationFailure } from './body-generation-failure.js'
 import { extractForegroundStoryChoices } from './candidate-generation.js'
-import { foregroundStyleReferenceEnabled } from './style-reference.js'
-import { stripStyleReferenceMarkup, STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
+import { stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
 import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { promptSection } from './prompt-section.js'
 import { captureChatHeader, chatStampPath } from './chat-persistence.js'
@@ -21,8 +20,10 @@ import { applyJsonChangesShared, diffJson } from './json-mutation.js'
 import { hasTavernCredit, withTavernCredit } from './card-credit.js'
 import { projectPluginBody } from './st-contract-service.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME, storyToolCallEnabled } from './story-tool-submission.js'
-import { normalizeDisabledForegroundTools, WORLDBOOK_ACCESS_TOOLS, WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_UPDATE_LOREBOOK_TOOL } from './foreground-tools.js'
+import { normalizeDisabledForegroundTools, WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_RUNTIME_TOOLS, WORKBENCH_UPDATE_LOREBOOK_TOOL } from './foreground-tools.js'
+import { playToolNames } from './play-request-policy.js'
 import { variableUpdateFor } from './variable-update.js'
+import { buildGuideRequest } from './turn-guides.js'
 import { replyProse } from './reply-prose.js'
 import { captureBodyRegenerationSource } from './body-regeneration-materials.js'
 import { frameUserInput } from './agent-input-frame.js'
@@ -251,13 +252,11 @@ const FRAME_INSTRUCTION_KIND = Object.freeze({
   base: 'foreground.writing-rules',
   'world-book': 'foreground.active-worldbook',
   'world-book-title-hints': 'foreground.worldbook-title-hints',
-  posture: 'foreground.current-state',
   'variable-update': 'foreground.current-state',
   guide: 'foreground.guide',
   card: 'foreground.card-context',
   'card-instruction': 'foreground.writing-rules',
-  script: 'foreground.script-reference',
-  'style-reference': 'foreground.script-reference'
+  script: 'foreground.script-reference'
 })
 
 function presetMiddleInstructions(snapshot) {
@@ -295,7 +294,8 @@ export function foregroundFrameInputs(plan, sourceText, projectedText, presetSna
     kind: section.worldbook ? 'foreground.active-worldbook' : 'foreground.current-state',
     text: str(section.text),
     required: false,
-    source: { stage: 'plugin', plugin: str(section.owner), name: str(section.name) }
+    source: { stage: 'plugin', plugin: str(section.owner), name: str(section.name),
+      ...(section.writingReference ? { writingReference: true } : {}) }
   })
   // Plugin contributions sit before or after Tavern's own context: worldbook entries beside
   // the recalled worldbook, other sections as current-turn state.
@@ -799,7 +799,7 @@ export function createTurnOrchestrator(options) {
     // input first, then continue from its latest timeline instead of overwriting it.
     if (typeof options.projectForegroundWorldbook === 'function') await savePreparation({ source: 'foreground.prepare-worldbook' })
     const foregroundWorldBook = typeof options.projectForegroundWorldbook === 'function'
-      ? await options.projectForegroundWorldbook({ chat, card, turn, userText: runtimeUserText, requestKey: foregroundOperation.operationId }) : null
+      ? await options.projectForegroundWorldbook({ chat, card, turn, userText: runtimeUserText, requestKey: foregroundOperation.operationId, signal: input.signal }) : null
     if (typeof options.projectForegroundWorldbook === 'function') {
       const screenedFrom = Number(preparationBase?._storageRevision)
       if (!preview) {
@@ -828,20 +828,25 @@ export function createTurnOrchestrator(options) {
       chat.worldBookError = foregroundWorldBook.error
     }
     const plannedUserName = chat.macroState?.userName
-    const planBody = state => {
+    const storyTurn = Number.isSafeInteger(input.storyTurn) ? input.storyTurn : turn
+    const planBody = (state, waitForGuide) => {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName
         ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
+      const guideRequest = buildGuideRequest({
+        stage: 'body', turn, storyTurn, beforeBody: !preview, waitForGuide, signal: input.signal
+      })
       return planner.plan({ purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText,
-        sessionId: input.sessionId, nativeTurn: turn, scriptReference, styleReference: null, variableUpdate: variableUpdateFor(state),
+        sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
+        guideRequest,
         worldBookContext, worldBookTitleHints: foregroundWorldBook?.titleHints })
     }
-    const plan = await planBody(chat)
+    const plan = await planBody(chat, true)
     // Seam to the plugin layer; it never throws and drops a failing plugin's part.
     const pluginSections = Object.hasOwn(input, 'pluginSections') && Array.isArray(input.pluginSections)
       ? clone(input.pluginSections)
       : typeof options.pluginTurnContext === 'function'
-        ? await options.pluginTurnContext({ gameId: input.sessionId, turn, input: userText }).catch(() => []) : []
+        ? await options.pluginTurnContext({ gameId: input.sessionId, turn, input: userText, signal: input.signal }).catch(() => []) : []
     // What changed in the foreground capabilities since the live context told the model; the session adapter appends it.
     const capabilityUpdate = foregroundWorldBook && typeof options.foregroundCapabilityUpdate === 'function'
       ? await options.foregroundCapabilityUpdate({ chat, userText: runtimeUserText }) : null
@@ -860,6 +865,7 @@ export function createTurnOrchestrator(options) {
     source.worldBook.scriptPromptRefs = Array.isArray(scriptWorldBook && scriptWorldBook.refs) ? clone(scriptWorldBook.refs) : []
     if (scriptWorldBook && typeof scriptWorldBook.recordReads === 'function') chat.worldBookReads = scriptWorldBook.recordReads(chat.worldBookReads)
     source.worldBook.templateRefs = Array.isArray(templateWorldBook && templateWorldBook.refs) ? clone(templateWorldBook.refs) : []
+    if (foregroundWorldBook?.automaticContext) source.worldBook.automaticContext = foregroundWorldBook.automaticContext
     if (foregroundWorldBook?.virtualState) source.worldBook.virtualWorldbook = {
       scope: foregroundWorldBook.virtualState.scope,
       texts: Object.fromEntries((foregroundWorldBook.changedVirtualRefs || []).map(ref => [ref, foregroundWorldBook.virtualState.entries[ref]?.contextText ?? foregroundWorldBook.virtualState.entries[ref]?.text])),
@@ -881,8 +887,7 @@ export function createTurnOrchestrator(options) {
       inputs: foregroundFrameInputs(contextPlan, userText, runtimeUserText,
         Object.hasOwn(input, 'runtimePresetSnapshot') ? input.runtimePresetSnapshot
           : resolveRuntimePresetMacros(state.runtimePresetSnapshot, { charName: card.name, macroState: state.macroState }).snapshot, state, pluginSections),
-      source: { ...source, card: { ...source.card, systemPromptText: contextPlan.systemPromptText },
-        playerName: str(state.macroState?.userName).trim() || '你', ...regenerationState }
+      source: { ...source, card: { ...source.card, systemPromptText: contextPlan.systemPromptText }, ...regenerationState }
     })
     let frame = buildFrame(chat, plan, preparedState)
     if (!preview && foregroundWorldBook?.log && typeof options.recordWorldbookRecall === 'function') {
@@ -911,7 +916,9 @@ export function createTurnOrchestrator(options) {
         if (isDeepStrictEqual(current.regenerationMaterials.generationState, preparedState.regenerationMaterials.generationState)
           && isDeepStrictEqual(latest.macroState?.userName, plannedUserName)
           && isDeepStrictEqual(current.regenerationState.tavernHelperScriptVariables, preparedState.regenerationState.tavernHelperScriptVariables)) return undefined
-        const refreshed = await planBody(latest)
+        // Preparation holds the save transaction here. The first plan already
+        // gave Guide sources their wait window, outside the transaction.
+        const refreshed = await planBody(latest, false)
         return buildFrame(latest, refreshed, regeneration(latest, refreshed.systemPromptText))
       }) || frame
     }
@@ -1089,7 +1096,7 @@ export function createTurnOrchestrator(options) {
         }
         if (items.length) changes.push({ op: 'splice', path: ['messages'], index: count, deleteCount: 0, items })
       }
-      if (await store.patchChat(before.id, revision, changes, metadata)) return result
+      if (await store.patchChat(before.id, revision, changes, { ...metadata, returnProjection: ['id', '_storageRevision'] })) return result
     }
     return null
   }
@@ -1258,7 +1265,6 @@ export function createTurnOrchestrator(options) {
     const placeholder = liveOperation?.placeholder || null
     if (liveOperation) delete liveOperation.placeholder
     const before = {
-      posture: playFeatures.postureSummary ? chat.posture || '' : '',
       ledger: playFeatures.storyLedger && chat.ledger ? structuredClone(chat.ledger) : null,
       preparedWorldBookContext: str(chat.preparedWorldBookContext),
       preparedWorldBook: clone(chat.preparedWorldBook === undefined ? null : chat.preparedWorldBook)
@@ -1498,14 +1504,14 @@ export function createTurnOrchestrator(options) {
   // game's history calls it refuses its calls (the mod's own authorize), so it is not callable.
   async function foregroundTools(sessionId) {
     // Every model call asks: mode, the web-search switch and the disabled tools live in the header.
-    const chat = store.headerForSession ? await store.headerForSession(sessionId, ['mode', 'cardPath', 'usedModTools', 'webSearchEnabled', 'disabledForegroundTools', 'worldbookStrategy', 'backgroundTasks'])
+    const chat = store.headerForSession ? await store.headerForSession(sessionId, ['mode', 'cardPath', 'usedModTools', 'webSearchEnabled', 'disabledForegroundTools', 'backgroundTasks'])
       : await (store.stateForSession || store.chatForSession)(sessionId)
     if (chat === undefined || chat === null) return { visible: [], callable: [] }
     const mode = chat.mode || 'story'
-    const webTools = chat.webSearchEnabled === true ? ['web_search', 'web_fetch'] : []
     // Input replay names the submission tool in history, so either direction
     // requires it to be declared in this request.
-    const pluginGeneration = (await options.bodyGeneration?.(sessionId))?.mode?.startsWith('plugin-')
+    const bodyMode = (await options.bodyGeneration?.(sessionId))?.mode
+    const pluginGeneration = bodyMode?.startsWith('plugin-')
     const outputToolCall = !pluginGeneration && (await options.storyToolCall?.()) === true
     const inputToolCall = (await options.storyInputToolCall?.()) === true
     const storyTools = storyToolCallEnabled(chat, outputToolCall || inputToolCall) ? [STORY_SUBMIT_TOOL_NAME] : []
@@ -1514,7 +1520,7 @@ export function createTurnOrchestrator(options) {
     }
     if (pluginGeneration && ['story', 'script'].includes(mode)) storyTools.push(STORY_GENERATE_TOOL_NAME)
     // Card workbenches keep their fixed editing tools; the per-game switches are play-only.
-    if (mode === 'card') return both([...CARD_MEMORY_TOOLS, 'web_search', 'web_fetch', shellToolName, ...dshFileToolNames, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'tavern_save_skill', ...cordisToolNames, 'tavern_user_profile_read', 'tavern_user_profile_save', 'tavern_read_card', 'tavern_read_card_raw', 'tavern_search_card', 'tavern_replace_card_text', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_read_play_chat', 'tavern_read_runtime_health', WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_UPDATE_LOREBOOK_TOOL, 'tavern_read_preset', 'tavern_update_preset', 'tavern_read_regex_library', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_export_card_png', 'tavern_update_card', 'tavern_restore_card', 'tavern_validate_card'])
+    if (mode === 'card') return both([...CARD_MEMORY_TOOLS, 'web_search', 'web_fetch', shellToolName, ...dshFileToolNames, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_read_card_raw', 'tavern_search_card', 'tavern_replace_card_text', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_UPDATE_LOREBOOK_TOOL, 'tavern_read_preset', 'tavern_update_preset', 'tavern_read_regex_library', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_export_card_png', 'tavern_update_card', 'tavern_restore_card', 'tavern_validate_card'])
     // A mod's foreground tool (options.modTools: [{modId, name}]) is offered where this game's history already calls it (a
     // replayed call needs its tool declared), where the card offers it (cardOffer, lib/mod-tools.js: 'card'), or where the card
     // leaves it to the mod switch (null) and the card has the mod on.
@@ -1526,12 +1532,10 @@ export function createTurnOrchestrator(options) {
       if (offered || (chat.usedModTools || []).includes(tool.name)) modTools.push(tool.name)
       if (!offered) replayOnly.add(tool.name)
     }
-    const names = mode === 'script'
-      ? [...modTools, 'tavern_read_variables', 'skill', 'tavern_read_skill_reference', 'tavern_read_script', 'tavern_recall_history', ...WORLDBOOK_ACCESS_TOOLS, ...webTools, ...storyTools]
-      : [...modTools, 'tavern_read_variables', 'skill', 'tavern_read_skill_reference', 'tavern_recall_history', ...WORLDBOOK_ACCESS_TOOLS, ...webTools, ...storyTools]
-    if (foregroundStyleReferenceEnabled(chat)) names.push(STYLE_REFERENCE_TOOL_NAME)
+    const names = playToolNames({ mode, webSearchEnabled: chat.webSearchEnabled, modTools, storyTools })
     const disabled = new Set(normalizeDisabledForegroundTools(chat.disabledForegroundTools))
-    if (pluginGeneration && disabled.has(STORY_GENERATE_TOOL_NAME)) throw new Error('已选择插件生成正文，但本局禁用了正文生成工具')
+    if (bodyMode === 'plugin-direct') disabled.delete(STORY_GENERATE_TOOL_NAME)
+    if (bodyMode === 'plugin-tool-call' && disabled.has(STORY_GENERATE_TOOL_NAME)) throw new Error('已选择插件生成正文，但本局禁用了正文生成工具')
     const visible = names.filter(name => !disabled.has(name))
     return { visible, callable: visible.filter(name => !replayOnly.has(name)) }
   }

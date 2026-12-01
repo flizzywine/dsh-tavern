@@ -8,7 +8,7 @@ import {createStageRequests} from '../tavern-plugin/packages/dsh-tavern-stage/li
 const card = stage => ({schemaVersion:1, assetBindings:{boundPackIds:[]}, stage})
 
 test('each part is on or off, the card layer over the global one, and only while 自动素材 is', () => {
-  assert.deepEqual(AUTO_CAST_DEFAULTS, {enabled:false, level:'balanced', sprites:true, voices:true})
+  assert.deepEqual(AUTO_CAST_DEFAULTS, {enabled:false, level:'balanced', sprites:true, voices:true, music:false})
   const parts = (stage, global, dialogue = true) => {const {sprites, voices} = effectiveAutoCast(card(stage), global, dialogue); return {sprites, voices}}
   assert.deepEqual(parts({}, {enabled:true}), {sprites:true, voices:true}, 'the defaults: both on')
   assert.deepEqual(parts({}, {enabled:true, sprites:false, voices:false}), {sprites:false, voices:false}, 'the global layer')
@@ -22,7 +22,18 @@ test('each part is on or off, the card layer over the global one, and only while
 test('the card layer of the parts is validated where the stage is written', () => {
   validateCardStage({autoCast:{level:'balanced', sprites:false, voices:true}})
   assert.throws(() => validateCardStage({autoCast:{sprites:'on'}}))
-  assert.throws(() => validateCardStage({autoCast:{music:true}}), 'no other parts')
+  validateCardStage({autoCast:{music:true}})
+  assert.throws(() => validateCardStage({autoCast:{music:'on'}}))
+})
+
+test('automatic music defaults off and a card can override the global setting', () => {
+  const music = (stage, global, dialogue = true) => effectiveAutoCast(card(stage), global, dialogue).music
+  assert.equal(music({}, {enabled:true}), false)
+  assert.equal(music({}, {enabled:true, music:true}), true)
+  assert.equal(music({autoCast:{music:false}}, {enabled:true, music:true}), false)
+  assert.equal(music({autoCast:{music:true}}, {enabled:true, music:false}), true)
+  assert.equal(music({autoCast:{music:true}}, {enabled:false}), false)
+  assert.equal(music({autoCast:{music:true}}, {enabled:true}, false), false)
 })
 
 test('the 自动素材 status names the latest problem; the host adds whether each service is set up', async () => {

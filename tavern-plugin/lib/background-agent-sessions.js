@@ -195,6 +195,7 @@ export function createBackgroundAgentSessions(options, task) {
     if (member) return subagentDescriptor({ mode: 'continuable', provider: 'dsh-tavern-plugin-member-v1', label: '插件成员：' + member.name })
     if (input.task === 'polish') return subagentDescriptor({ mode: 'continuable', provider: 'dsh-tavern-polish', label: '正文精修', agentProvider: input.selection.provider, agentModel: input.selection.model, persona: '只审读正文，通过精修工具逐处提交修改。' })
     if (input.task === 'stage-director') return STAGE_DIRECTOR_DESCRIPTOR
+    if (input.task === 'character-design') return subagentDescriptor({ mode: 'one-shot', provider: LEGACY_BACKGROUND_PROVIDER, label: '人物设计' })
     if (input.task === 'plugin') return subagentDescriptor({ mode: 'one-shot', provider: LEGACY_BACKGROUND_PROVIDER, label: '插件任务' + (input.pluginName ? '：' + String(input.pluginName).slice(0, 60) : '') })
     if (!persistent) return subagentDescriptor({ mode: 'one-shot', provider: LEGACY_BACKGROUND_PROVIDER, label: '候选研究' })
     return subagentDescriptor({
@@ -203,7 +204,7 @@ export function createBackgroundAgentSessions(options, task) {
       label: '酒馆后台 Agent',
       agentProvider: input.selection.provider,
       agentModel: input.selection.model,
-      persona: '共享剧情背景，承担世界书召回、状态结算与候选生成，并在当前任务需要时加载人物设计 Skill。'
+      persona: '共享剧情背景，承担世界书召回、状态结算与候选生成。'
     })
   }
 
@@ -365,6 +366,7 @@ export function createBackgroundAgentSessions(options, task) {
     requestSessions.set(traceSessionId, handle.agent.session)
     requestContexts.set(traceSessionId, {
       scope: 'background',
+      worldbookSkillsEnabled: runtimeInput.worldbookSkillsEnabled,
       webSearchEnabled: !['stage-director', 'polish'].includes(input.task) && input.ownPrefix !== true && runtimeInput.webSearchEnabled === true,
       parentSessionId: str(input.sessionId),
       selection: { ...input.selection },

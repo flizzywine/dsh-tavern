@@ -3,6 +3,7 @@ import {readFile,writeFile,readdir,copyFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {parse,stringify} from 'yaml'
 import {parseSessionLog} from '../../tavern-plugin/lib/domain/session-log-codec.js'
+import {toolResultsOf} from '../../tavern-plugin/lib/domain/tool-result-message.js'
 import {currentSessionLogs} from './session-files.mjs'
 export async function setupRealVariables({root,profile,data,runtimeHome}){
  const settings=parse(await readFile(join(runtimeHome,'settings.yaml'),'utf8'))
@@ -43,7 +44,7 @@ export async function realVariableLookupChecks({page,step,savedChat,root,output,
   await send('请使用 tavern_read_variables 浏览顶层目录第一页和第二页，每页20项；再搜索核验编号并读取准确路径的当前值。必须实际调用工具，不根据上下文猜测，不推进剧情。最后报告页数、路径和编号。','734219')
  })
  await step('真实模型续读长文本并查询不存在字段',async()=>{
-  await send('请用变量工具 read /记录/备注，并使用 nextCursor 续读至末尾，给出终点验证码；再查询 /记录/不存在 并说明是否存在。不推进剧情。','59283')
+  await send('请用变量工具 read /记录/备注，并使用返回的 cursor 续读至末尾，给出终点验证码；再查询 /记录/不存在 并说明是否存在。不推进剧情。','59283')
  })
  const all=await events(),calls=all.filter(e=>e.type==='tool/call'&&e.data.name==='tavern_read_variables')
  const args=calls.map(e=>typeof e.data.arguments==='string'?JSON.parse(e.data.arguments):e.data.arguments)
@@ -56,7 +57,8 @@ export async function realVariableLookupChecks({page,step,savedChat,root,output,
  const ids=new Set(calls.map(e=>e.data.callId))
  const results=all.filter(e=>e.type==='tool/result'&&ids.has(e.data.message?.source?.callId))
  await writeFile(join(output,'variable-tool-evidence.json'),JSON.stringify({calls:calls.map(e=>e.data),results:results.map(e=>e.data)},null,2))
- const rows=results.map(result=>JSON.parse(result.data.message.content[0].content[0].text))
+ const rows=results.map(result=>result.data.meta.variableRead)
+ assert.ok(results.some(result=>toolResultsOf(result.data.message).some(block=>block.content.some(item=>item.text==='/仓库64/核验编号 为 734219。'))))
  const pages=rows.filter(row=>row.action==='list')
  assert.deepEqual(pages.map(row=>row.entries.length),[20,20])
  assert.equal(new Set(pages.flatMap(row=>row.entries.map(entry=>entry.path))).size,40)

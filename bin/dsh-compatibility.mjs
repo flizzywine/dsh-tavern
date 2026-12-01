@@ -6,7 +6,7 @@ import { classifyDshVersion, compareDshVersions, dshRangeLabel } from '../tavern
 // One release-specific source for bootstrap installers, the launcher and documentation checks.
 const compatibility = JSON.parse(readFileSync(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
 export const { adaptedDshVersion, recommendedDesktopVersion, desktopReleasesUrl, recommendedDshaVersion, dshaReleasesUrl } = compatibility
-export const { minDshVersion, belowDshVersion } = compatibility
+export const { minDshVersion, belowDshVersion, minNodeVersion } = compatibility
 export const blockedDshVersions = compatibility.blockedDshVersions || []
 if (classifyDshVersion(adaptedDshVersion, compatibility).status !== 'allowed') throw new Error('DSH 适配版本配置无效：须在支持范围内')
 

@@ -39,22 +39,54 @@ function fakeTts(reading = {general:{figure:null}, narrator:{enabled:true, figur
 
 const roleFigure = async (library, tts, role) => { const ref = tts.reading()[role].figure, pack = await library.getPackSnapshot({packId:ref.packId}); return {pack, figure:pack.figures[ref.figureId]} }
 
-test('an own 通用声音 goes onto 「通用声音」 in a new 系统设置（请勿删除）pack, named after it; 旁白 follows its link; then the store is dropped', async t => {
+test('the default figures carry legacy voices and a custom narrator keeps its link', async t => {
   const f = await fixture(t), tts = fakeTts()
   await legacyStore(f, {general:'own', narrator:{link:{packId:PACK_ID, figureId:FIGURE_ID}, language:'ja'}})
   await migrateReadingVoices({library:f.library, tts})
   const {pack, figure} = await roleFigure(f.library, tts, 'general')
   assert.equal(pack.manifest.name, PACK_NAME)
-  assert.equal(figure.name, '通用声音')
+  assert.equal(figure.name, '默认人物')
   assert.equal(figure.voice.language, 'zh', 'spoken as before')
   const spec = pack.manifest.voiceLibrary.voices[figure.voice.voice], clips = Object.values(spec.sources).flatMap(s => s.references || [])
-  assert.equal(spec.name, '通用声音', 'the voice is named after its figure, not the voice it was copied from')
+  assert.equal(spec.name, '默认人物')
   assert.ok(clips.length > 0)
   for (const ref of clips) assert.ok(pack.manifest.blobs[ref.media], 'its clips are copied into the pack')
   assert.deepEqual(tts.reading().narrator.figure, {packId:PACK_ID, figureId:FIGURE_ID})
+  assert.ok(Object.values(pack.figures).some(item => item.name === '默认旁白'))
   assert.deepEqual(await f.library.legacyReadingVoices(), [])
   const index = JSON.parse(await readFile(path.join(f.assetRoot,'voice-templates','index.json'),'utf8'))
   assert.equal('readings' in index || 'readingMedia' in index, false)
   assert.equal(await migrateReadingVoices({library:f.library, tts}), null, 'nothing left: nothing written')
   assert.deepEqual(validateCardStage({narrator:{enabled:true, voice:{packId:PACK_ID, figureId:FIGURE_ID}}}).narrator, {enabled:true})
+})
+
+test('the two existing system figures keep their IDs and voices as the named defaults', async t => {
+  const {library} = await fixture(t)
+  let pack = (await library.createPack({name:PACK_NAME, description:'通用声音和旁白声音用的是这个包里的人物。', expectedRevision:null})).snapshot
+  const refs = {}, bindings = {}
+  for (const [role, name] of [['general', '女声'], ['narrator', '旁白声音']]) {
+    const packId = pack.manifest.id
+    const created = await library.createFigure({packId, expectedRevision:pack.revision, figure:{schemaVersion:1, name, outfits:[]}})
+    const figureId = created.figureId
+    const voiceSpec = {name, language:'ja', defaultSource:'browser', sources:{browser:{kind:'preset', provider:'browser'}}}
+    pack = (await library.createAndAssignPackVoice({packId, figureId, expectedRevision:created.snapshot.revision, voiceSpec})).snapshot
+    refs[role] = {packId, figureId}
+    bindings[role] = pack.figures[figureId].voice
+  }
+  const tts = fakeTts({general:{figure:refs.general}, narrator:{enabled:false, figure:refs.narrator}})
+  await Promise.all([migrateReadingVoices({library, tts}), migrateReadingVoices({library, tts})])
+  const current = await library.getPackSnapshot({packId:pack.manifest.id})
+  assert.deepEqual(current.manifest.figures, pack.manifest.figures)
+  assert.deepEqual(current.manifest.voiceLibrary, pack.manifest.voiceLibrary)
+  assert.equal(current.figures[refs.general.figureId].name, '默认人物')
+  assert.equal(current.figures[refs.narrator.figureId].name, '默认旁白')
+  assert.deepEqual(current.figures[refs.general.figureId].voice, bindings.general)
+  assert.deepEqual(current.figures[refs.narrator.figureId].voice, bindings.narrator)
+  assert.deepEqual(tts.writes, [])
+  assert.equal(await migrateReadingVoices({library, tts}), null)
+
+  await tts.setReading({narrator:{figure:null}})
+  await migrateReadingVoices({library, tts})
+  assert.deepEqual(tts.reading().narrator, {enabled:false, figure:refs.narrator})
+  assert.equal((await library.getPackSnapshot({packId:pack.manifest.id})).revision, current.revision)
 })

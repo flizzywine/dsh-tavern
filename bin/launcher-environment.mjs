@@ -194,7 +194,15 @@ export function pinnedDesktopDsh(host, env = process.env, platform = process.pla
   return { executable, bootstrap }
 }
 
-export function resolveDshInvocation(command, args, host = 'cli', nodePath = process.execPath, env = process.env, platform = process.platform) {
+// 按物理内存给 Android 上的 DSH 主进程分档：标称 12 GB 机型内核/GPU 预留后常见 10.5–11.5 GiB，标称 8 GB 约 7.3–7.6 GiB。
+export function defaultAndroidMaxOldSpaceMb(totalMemBytes = os.totalmem()) {
+  const gib = 1024 ** 3
+  if (totalMemBytes >= 10 * gib) return 1536
+  if (totalMemBytes >= 7 * gib) return 1280
+  return 1024
+}
+
+export function resolveDshInvocation(command, args, host = 'cli', nodePath = process.execPath, env = process.env, platform = process.platform, totalMemBytes = os.totalmem()) {
   const pinned = pinnedDesktopDsh(host, env, platform)
   if (pinned && command === pinned.bootstrap) {
     return { command: pinned.executable, args: ['--expose-internals', pinned.bootstrap, ...args], env: { ELECTRON_RUN_AS_NODE: '1' } }
@@ -202,7 +210,7 @@ export function resolveDshInvocation(command, args, host = 'cli', nodePath = pro
   if (host !== 'android') return { command, args }
   // 移动端限制 V8 老生代堆上限，避免 64 位 Android 上延迟触发 Full GC 导致 LMK 强杀。
   const hasHeapFlag = String(env.NODE_OPTIONS || '').includes('--max-old-space-size')
-  const parsedHeap = Number(env.DSH_TAVERN_MAX_OLD_SPACE_MB || 1024)
+  const parsedHeap = Number(env.DSH_TAVERN_MAX_OLD_SPACE_MB || defaultAndroidMaxOldSpaceMb(totalMemBytes))
   const heapFlag = !hasHeapFlag && Number.isInteger(parsedHeap) && parsedHeap >= 256 && parsedHeap <= 4096
     ? [`--max-old-space-size=${parsedHeap}`]
     : []

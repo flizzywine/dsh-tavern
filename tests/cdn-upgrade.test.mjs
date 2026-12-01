@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { copyFile, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, link, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -25,7 +25,7 @@ test('两平台安装脚本内嵌的下载模块与 bin/download.cjs 一致', as
   await execute(process.execPath, [fileURLToPath(new URL('../bin/build-installer-scripts.mjs', import.meta.url)), '--check'])
 })
 
-test('旧版 Desktop 经最新安装脚本走 CDN 覆盖升级：运行文件落盘、用户数据不变、失败不误报成功', async t => {
+test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main 推进时保护现有安装', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'tavern-cdn-upgrade-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const isWindows = process.platform === 'win32'
@@ -49,17 +49,25 @@ test('旧版 Desktop 经最新安装脚本走 CDN 覆盖升级：运行文件落
   for (const file of [...patches, 'bin/dsh-compatibility.mjs', 'tavern-plugin/lib/domain/host-compatibility.js', 'config/dsh-compatibility.json']) {
     files.set(file, await readFile(new URL('../' + file, import.meta.url)))
   }
-  const revision = 'b'.repeat(40)
-  const manifest = { schemaVersion: 2, revision, releaseSequence: 42, version: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, files: [...files].map(([file, bytes]) => ({ path: file, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })) }
+  let revision = 'b'.repeat(40)
+  const manifest = { schemaVersion: 2, revision, releaseSequence: 42, version: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, executables: ['bin/dsh-tavern.mjs'], files: [...files].map(([file, bytes]) => ({ path: file, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })) }
   manifest.files.push({ path: 'docs/do-not-download.txt', size: 0, sha256: 'a'.repeat(64) })
   manifest.files.push({ path: 'patches/../escape.txt', size: 0, sha256: 'a'.repeat(64) })
   const requests = []
   const integrityFile = 'config/dsh-compatibility.json'
+  const archiveCommit = 'e'.repeat(40)
+  const archivePath = `/source@${archiveCommit}/runtime.zip`
   let corruptFile = false
+  let publishedZip
   const server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url)
     requests.push(url)
     if (url === '/manifest') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(manifest)); return }
+    if (publishedZip && url === archivePath) {
+      if (req.headers.range) { res.writeHead(206); res.end(publishedZip.subarray(0, 4096)); return }
+      res.end(publishedZip)
+      return
+    }
     const file = url.startsWith(`/source@${revision}/`) ? url.slice(`/source@${revision}/`.length) : ''
     const bytes = files.get(file)
     if (bytes) { res.end(corruptFile && file === integrityFile ? 'corrupt runtime file' : bytes); return }
@@ -121,23 +129,31 @@ test('旧版 Desktop 经最新安装脚本走 CDN 覆盖升级：运行文件落
   // own builtin module search path instead of inheriting the incompatible one.
   if (isWindows) for (const key of Object.keys(env)) if (key.toLowerCase() === 'psmodulepath') delete env[key]
   env[isWindows ? 'Path' : 'PATH'] = mocks + path.delimiter + searchPath
+  // Windows launches the mock Desktop and PowerShell/Node helpers for every stage.
   const run = (extraEnv = {}) => execute(isWindows ? 'powershell.exe' : 'sh', isWindows
-    ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', bootstrap] : [bootstrap], { env: { ...env, ...extraEnv }, timeout: 45000, maxBuffer: 1024 * 1024 })
+    ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', bootstrap] : [bootstrap], { env: { ...env, ...extraEnv }, timeout: isWindows ? 90_000 : 45_000, maxBuffer: 1024 * 1024 })
   try { await run() } catch (error) { throw new Error(error.stdout + '\n' + error.stderr) }
   assert.equal(await readFile(path.join(app, 'installed.txt'), 'utf8'), 'install --host desktop')
   assert.deepEqual(JSON.parse(await readFile(path.join(app, 'dsh-tavern-runtime.json'), 'utf8')), manifest)
   assert.equal(await readFile(path.join(app, installerName), 'utf8'), downloaded)
+  if (!isWindows) assert.ok((await stat(path.join(app, 'bin/dsh-tavern.mjs'))).mode & 0o100)
   for (const file of [...patches, integrityFile]) assert.deepEqual(await readFile(path.join(app, file)), files.get(file))
   for (const [file, content] of protectedFiles) assert.equal(await readFile(file, 'utf8'), content)
-  // GitHub archive is tried before jsDelivr (5fa69fcd); a failed archive must fall through to the CDN.
-  assert.ok(requests.indexOf('/missing-archive') !== -1 && requests.indexOf('/missing-archive') < requests.indexOf('/manifest'), 'a failed archive download must fall back to CDN')
+  // All transports use the same manifest, including the CDN fallback after a failed archive.
+  assert.ok(requests.indexOf('/manifest') < requests.indexOf('/missing-archive'))
+  assert.equal(requests.filter(request => request === '/manifest').length, 1)
   assert.ok(!requests.some(url => /escape|do-not-download/.test(url)))
   // EXIT cleanup must preserve a dependency failure, including on macOS sh.
-  await assert.rejects(run({ DSH_TEST_DEPENDENCY_EXIT: '23' }), error => {
+  if (!isWindows) await chmod(path.join(app, 'bin/dsh-tavern.mjs'), 0o644)
+  requests.length = 0
+  await assert.rejects(run({ DSH_TAVERN_ARCHIVE_URL: '', DSH_TEST_DEPENDENCY_EXIT: '23' }), error => {
     assert.equal(error.code, isWindows ? 1 : 23)
+    assert.match(error.stdout, /下载代码（增量）/)
     assert.doesNotMatch(error.stdout, /DSH Tavern Desktop 版安装完成/)
     return true
   })
+  assert.deepEqual(requests, ['/manifest'])
+  if (!isWindows) assert.ok((await stat(path.join(app, 'bin/dsh-tavern.mjs'))).mode & 0o100)
   // Failed CDN verification must not overwrite installed resources or report success.
   // Advertise a new revision of this file so checksum-valid installed bytes cannot
   // satisfy the update through Windows' local reuse path.
@@ -149,4 +165,40 @@ test('旧版 Desktop 经最新安装脚本走 CDN 覆盖升级：运行文件落
   await assert.rejects(run())
   for (const file of [...patches, integrityFile]) assert.deepEqual(await readFile(path.join(app, file)), files.get(file))
   for (const [file, content] of protectedFiles) assert.equal(await readFile(file, 'utf8'), content)
+
+  const repo = path.join(root, 'source-repo')
+  await mkdir(repo)
+  const git = async (...args) => (await execute('git', ['-c', 'core.autocrlf=false', '-C', repo, ...args], { encoding: 'utf8' })).stdout.trim()
+  await git('init', '-b', 'main')
+  await git('config', 'uploadpack.allowFilter', 'true')
+  for (const [file, bytes] of [...files, ['android/fixture', 'fixture'], ['presets/fixture', 'fixture']]) {
+    await mkdir(path.dirname(path.join(repo, file)), { recursive: true })
+    await writeFile(path.join(repo, file), bytes)
+  }
+  await git('add', '.')
+  await git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'published')
+  revision = manifest.revision = await git('rev-parse', 'HEAD')
+  Object.assign(manifest.files.find(file => file.path === integrityFile), {
+    size: files.get(integrityFile).length, sha256: createHash('sha256').update(files.get(integrityFile)).digest('hex'),
+  })
+  await writeFile(path.join(repo, integrityFile), 'unpublished main')
+  await git('add', '.')
+  await git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'unpublished')
+  assert.notEqual(await git('rev-parse', 'HEAD'), revision)
+  requests.length = 0
+  await run({ [isWindows ? 'Path' : 'PATH']: searchPath, DSH_TAVERN_GIT_URL: repo, DSH_TAVERN_TARGET_COMMIT: revision })
+  assert.deepEqual(requests, ['/manifest'])
+  assert.deepEqual(await readFile(path.join(app, integrityFile)), files.get(integrityFile))
+  assert.equal(JSON.parse(await readFile(path.join(app, '.dsh-tavern-release.json'), 'utf8')).commit, revision)
+
+  publishedZip = (await execute('git', ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-C', repo, 'archive', '--format=zip', revision], { encoding: 'buffer' })).stdout
+  manifest.archive = { commit: archiveCommit, path: 'runtime.zip', size: publishedZip.length, sha256: createHash('sha256').update(publishedZip).digest('hex') }
+  const freshApp = path.join(root, 'new app')
+  requests.length = 0
+  // The concurrent GitHub probe is confined to the fixture too.
+  await run({ DSH_TAVERN_ARCHIVE_URL: '', DSH_TAVERN_GIT_URL: '', DSH_TAVERN_APP_DIR: freshApp, DSH_TAVERN_TARGET_COMMIT: revision,
+    NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: base, HTTP_PROXY: base, NO_PROXY: '127.0.0.1' })
+  assert.deepEqual(requests, ['/manifest', archivePath, archivePath])
+  assert.deepEqual(await readFile(path.join(freshApp, integrityFile)), files.get(integrityFile))
+  assert.equal(await readFile(path.join(freshApp, 'installed.txt'), 'utf8'), 'install --host desktop')
 })

@@ -50,6 +50,20 @@
 
 stage.defaultSkin 是这张卡唯一的皮肤值「使用皮肤」：随卡导出导入，玩家在舞台 CONFIG › 画面「本卡皮肤」里改的也是它。没有填写或皮肤不可用时依次用全局「默认皮肤」和「经典」；素材包不再声明默认皮肤，旧的 stage.skinChoice 不再读取。stage.defaultEntrance 是本卡的「入场演出」（`{packId, kind:'entrances', assetId}`，缺省即不播放），只在玩家进入舞台时代替「载入中」播放，不替代舞台声明。检定、数据删除、文字演出、计时器这类引擎接口由卡声明在 `extensions.dsh_tavern.modSystem.mods` 里（`stage` Skill 的 references/mod-card-declared.md）；模组的本卡设置值由模组工具管理（`stage` Skill 的 references/mods.md）。玩家密钥、静音和权限不能由卡包覆盖。
 
+## 新游戏直接开玩法
+
+随卡插件提供玩法（`gameMode`，如桌游、多人对局）时，卡可以声明新开一局就开这个玩法，不先显示玩法的大厅：
+
+```json
+{ "schemaVersion": 1, "stage": { "enabled": true }, "gameMode": "my-game-plugin:classic" }
+```
+
+- `gameMode` 是玩法的键「插件名:玩法名」：插件名是随卡插件 `package.json` 的 `name`，玩法名是它 `ctx.tavern.gameMode({ name })` 的 `name`。只在保存时校验一次，写错时保存失败，返回 `CARD_GAME_MODE_INVALID`。
+- 玩家从人物卡开始游戏时，宿主用和大厅「开始」同一个创建请求开出这一局。本卡舞台生效时新一局直接进入舞台，`presentation: 'stage'` 的玩法借用舞台，第一帧就是开局画面；舞台关着时打开玩法页面，同样没有大厅。规则说明、选板子这类开局前的事放进玩法的第一个状态里，由 `render` 和舞台 `scene` / `hud` 画。卡同时有开局设置（`openingSetup`）时，先照常填「游戏准备」，开出的一局再直接开玩法。
+- 开局失败（插件未启用、`create` 报错）时显示玩法的大厅和报错，玩家可以重试。已经开了玩法的局不受影响。
+- 不写 `gameMode`：和以前一样，新一局先显示大厅，玩家点开始才开局。旧卡不用改。
+- 它和卡页面一样只管怎么开局，不计入卡内容摘要：给已发布的卡加上它，进行中的游戏不会提示「卡已更新」。
+
 ## 素材与迁移
 
 绑定不等于安装成功。检查主包是否存在、角色是否可解析、头像是否存在、开场引用是否能解析。缺包时不要通过替换为不相关全局素材来宣称原卡已恢复。
@@ -63,6 +77,20 @@ stage.defaultSkin 是这张卡唯一的皮肤值「使用皮肤」：随卡导�
 统一交付 `.dshcard`，文件内容为 ZIP 卡包。封面保存在包内，由 `card.json` 的 `data.assets` 中 `type: "icon"`、`name: "main"` 的条目引用，素材 URI 使用 `embeded://` 包内路径。导入后在人物卡库展示封面；加密时封面与其他内容一起加密。
 
 使用宿主支持的导出流程，保持 `dsh.json.formatVersion`、清单和实际文件一致。交付前重新导入卡包，检查封面、素材和插件。
+
+## 随卡文本素材
+
+从「人物卡库 → 卡片详情 → ⋯ → 导出」选择 `.dshcard`。本卡绑定的剧本、专属文风小说与明确关闭文风参考的设置会自动随包。沿用全局默认的卡使用导入端自己的默认。工作台的 `tavern_assets_transfer` 生成素材库卡片 ZIP，交付绑定文本时使用人物卡库的导出入口。
+
+`dsh.json.textAssets` 为可选字段，继续使用 `formatVersion: 1`。文本条目用 `{ "path", "title" }` 声明，正文取自剧本库工作版，每个文件为非空 UTF-8 文本，上限 64 MiB。
+
+| 字段 | 包内路径或值 |
+| --- | --- |
+| `script` | `assets/x_dsh_text/script.txt` |
+| `styleReference` | `assets/x_dsh_text/style-reference.txt` |
+| `styleReference: false` | 本卡关闭文风参考 |
+
+缺省项在更新时保留接收端的既有绑定，新卡使用默认行为。导入预览会列出随卡文本，导入后在剧本库落地并恢复绑定。同名异文另存一份。核对专属文风时先启用文风参考插件。
 
 ## 卡包与验收
 

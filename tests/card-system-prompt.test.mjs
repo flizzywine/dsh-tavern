@@ -44,5 +44,5 @@ test('更新消息不随短期 Frame 清理；同一 Frame 重试和非首步不
   for (const message of first.messages) appendSessionEvent(session, 'user/message', message, { surfaceOp: 'append' })
   retireForegroundFrames(session)
   assert.equal(cardSystemPromptSnapshot(session, '雨'), null)
-  assert.match(JSON.stringify(session.deriveMessages()), /Card system prompt update/)
+  assert.match(JSON.stringify(session.deriveMessages()), /<card_system_update>/)
 })

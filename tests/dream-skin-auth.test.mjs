@@ -78,8 +78,8 @@ test('font catalog and file routes require the skin plugin host session',async()
   assert.equal(catalog.status,200)
   assert.ok(catalog.json.value.fonts.length>=5)
   assert.ok(catalog.json.value.fonts.every(font=>font.files.every(face=>face.url.startsWith('/dream-skin/fonts/'))))
-  assert.equal((await call(mount(()=>401,'/dream-skin/fonts/'),{},{})).status,401)
-  assert.equal((await call(mount(()=>undefined,'/dream-skin/fonts/'),{origin:'https://evil.test'},{})).status,403)
+  assert.equal((await call(mount(()=>401,'/dream-skin/fonts'),{},{})).status,401)
+  assert.equal((await call(mount(()=>undefined,'/dream-skin/fonts'),{origin:'https://evil.test'},{})).status,403)
 })
 
 test('dream-skin API and font routes support DSH 0.2.3 WebServer peer admission', async () => {
@@ -94,7 +94,7 @@ test('dream-skin API and font routes support DSH 0.2.3 WebServer peer admission'
       webServer: { register: row => routes.set(row.path, row) },
     })
     const apiRoute = routes.get('/dream-skin/api')
-    const fontRoute = routes.get('/dream-skin/fonts/')
+    const fontRoute = routes.get('/dream-skin/fonts')
     assert.equal(apiRoute.auth, 'required')
     assert.equal(fontRoute.auth, 'required')
     const callWithPeer = async (route, peer, body, { method = 'POST', url = route.path } = {}) => {
@@ -122,4 +122,12 @@ test('dream-skin API and font routes support DSH 0.2.3 WebServer peer admission'
     if (saved === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved
     fs.rmSync(home, { recursive: true, force: true })
   }
+})
+
+test('font file route is registered on a segment-boundary prefix that covers every catalog URL',async()=>{
+  const paths=[]
+  skin.apply({effect:fn=>fn(),get:()=>({trustedHosts:[],requestRejection:()=>undefined}),webServer:{register:row=>paths.push(row.path)}})
+  assert.ok(paths.every(route=>!route.endsWith('/')),'a trailing slash never matches on the host: '+paths)
+  const catalog=await call(mount(()=>undefined),{}, {method:'listFonts'})
+  for(const font of catalog.json.value.fonts)for(const face of font.files)assert.ok(paths.some(route=>face.url.startsWith(route+'/')),face.url)
 })

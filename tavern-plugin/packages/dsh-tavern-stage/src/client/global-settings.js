@@ -1,10 +1,16 @@
-function createStageSettingsModule({React, rpc, notifySettingsChanged, TavernModelSlotGroups, SettingsGroup, CubismCoreEntry, SpineRuntimeEntry, ForkModManagerEntry}) {
-    // 对话气泡 / 舞台模式 have no row here: their only switch is the four-state one of 舞台设置 › 基础设置 (its 全局 choices write
-    // the same engine stageToggles).
-    // 舞台模型: every slot the stage registered — its own (导演模型, 智能判断) first as plain rows, then each stage mod's
-    // (手机 › 通话模型) as plain rows in the same card under a plain subtitle with the mod's name (no card inside the card). The core's own slots stay on 设置 › DSH Tavern › 默认模型 (owner 'core').
-    function StageModelSettings() {
-        const h = React.createElement;
+function createStageSettingsModule({React, rpc, notifySettingsChanged, TavernModelSlotGroups, InlineRow, HelpTip, StageSection, CubismCoreEntry, SpineRuntimeEntry, ForkModManagerEntry}) {
+    // The 舞台引擎 tab (侧栏首页 › 舞台装置): what every game shares, in the stage panel's language like 舞台设置 and 本局设置 —
+    // caption sections, one row per setting with its name on the left and its value on the right edge, one dashed line
+    // between rows, explanations only in the 「?」. 对话气泡 / 舞台模式 have no row here: their only switch is the four-state one
+    // of 舞台设置 › 基础设置.
+    const h = React.createElement;
+    const help = (label, text) => HelpTip && text ? h(HelpTip, {label:label + "说明"}, text) : null;
+    const FOLD = title => "舞台引擎 › " + title;
+    const rows = (...children) => h("div", {className:"dsh-session-rows"}, ...children);
+    // 模型: every slot the stage registered — its own (导演模型, 智能判断) first, then each stage mod's (手机 › 通话模型) under a
+    // plain subtitle with the mod's name (no section inside the section), drawn by the core's slot rows as panel rows
+    // (inline). The core's own slots stay on 设置 › 默认模型.
+    function StageModelSection() {
         const [state, setState] = React.useState({loading:true, busy:false, slots:[], settings:{}, catalog:[], scoringCatalog:[], error:""});
         React.useEffect(() => {
             let active = true;
@@ -24,19 +30,21 @@ function createStageSettingsModule({React, rpc, notifySettingsChanged, TavernMod
             } catch(error) { setState(current=>({...current,busy:false,error:String(error.message || error)})); }
         }
         const common = {values:state.settings?.modModels, catalog:state.catalog, scoringCatalog:state.scoringCatalog, disabled:state.loading || state.busy, onChange:save};
-        return h(React.Fragment, null,
-            state.error ? h('p', {role:'alert'}, state.error) : null,
+        return h(StageSection, {title:"模型", foldKey:FOLD("模型"), help:"舞台引擎是全局设置，所有游戏共用；每张卡怎么用舞台，在「舞台设置」里改。"},
             Array.from(Map.groupBy(state.slots, slot=>slot.modId), ([modId, slots]) => h(React.Fragment, {key:modId},
-                modId === 'dsh.stage' ? null : h('p', {className:'dsh-tavern-gs-subtitle'}, slots[0].modName),
-                h(TavernModelSlotGroups, {...common, rowsOnly:true, slots}))));
+                modId === 'dsh.stage' ? null : h('p', {className:'dsh-stage-models-sub'}, slots[0].modName),
+                rows(h(TavernModelSlotGroups, {...common, rowsOnly:true, inline:true, slots})))),
+            state.error ? h('p', {className:'ap-alert', role:'alert'}, state.error) : null);
     }
+    // 模组 › 模组管理: the manager's entry as a panel row (name (?) …… 3 个 ›).
+    const ModRow = ({title, help: text, className, children}) => h(InlineRow, {label:title, help:help(title, text), className}, children);
     function TavernStageSettingsSection() {
-        const h = React.createElement;
         return h(React.Fragment, null,
-            h(SettingsGroup, {title:"舞台模型"}, h(StageModelSettings)),
+            h(StageModelSection),
             // the optional runtimes, the same entries as the model previews.
-            h(SettingsGroup, {title:"运行库"}, h("div", {className:"fork-runtime-list"}, CubismCoreEntry ? h(CubismCoreEntry, {request:rpc}) : null, SpineRuntimeEntry ? h(SpineRuntimeEntry, {request:rpc}) : null)),
-            h(SettingsGroup, {title:"舞台模组"}, ForkModManagerEntry ? h(ForkModManagerEntry) : null));
+            h(StageSection, {title:"运行库", foldKey:FOLD("运行库")}, h("div", {className:"fork-runtime-list"},
+                CubismCoreEntry ? h(CubismCoreEntry, {request:rpc}) : null, SpineRuntimeEntry ? h(SpineRuntimeEntry, {request:rpc}) : null)),
+            ForkModManagerEntry ? h(StageSection, {title:"模组", foldKey:FOLD("模组")}, rows(h(ForkModManagerEntry, {Row:ModRow}))) : null);
     }
     return {TavernStageSettingsSection};
 }

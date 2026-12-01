@@ -1,5 +1,6 @@
 import {createRequestObservers} from './request-observers.js'
 import {resolveVoiceSpec, chooseService, describeVoiceCapabilities, sourceUnsetIssue} from './voice-resolver.js'
+import {activeSourceId} from './shared/voice-schema.js'
 import { randomBytes } from 'node:crypto'
 import { createCache } from './cache.js'
 import { createJobs } from './jobs.js'
@@ -24,10 +25,13 @@ const loadWait = p => p?.capabilities?.loadTimeoutMs ?? 0
 // A self-hosted service's voice list changes with the service, so it is read afresh, not kept for a day.
 const selfHosted = p => p?.capabilities?.loadTimeoutMs !== undefined
 const modelFor = (provider, model) => model ?? provider.defaultModel?.()
+// Reference pools kept in memory: a cast of a dozen full pools (a few MiB each).
+const REFERENCE_CACHE_BYTES = 96 * 1024 ** 2
 
-export function createTts({ profileId = '', dataDir, cache = createCache({ dataDir }), voiceLoudness = createVoiceLoudness({ dataDir }), globalReadings = () => [], reading = () => ({narrator:{enabled:false}}), now = Date.now } = {}) {
+export function createTts({ profileId = '', dataDir, cache = createCache({ dataDir }), voiceLoudness = createVoiceLoudness({ dataDir }), globalReadings = () => [], reading = () => ({narrator:{enabled:false}}), now = Date.now, onTiming = () => {} } = {}) {
   const providers = new Map(), sources = new Map(), grants = new Map(), tickets = new Map(), flights = new Map(), lanes = new Map(), catalogs = new Map(), listeners = new Set(), usage = new Map()
-  let disposed = false, enabled = true, epoch = 0, waiters = 0, activeSyntheses = 0
+  const referenceReads = new Map()
+  let disposed = false, enabled = true, epoch = 0, waiters = 0, activeSyntheses = 0, referenceBytes = 0
   const requests = createRequestObservers()
   let activeProviders = 0, lastSynthesisAt = null
   async function providerWork(work, synthesis = true) {
@@ -47,6 +51,7 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
     return g
   }
   function revoke(source) {
+    for (const [key,entry] of referenceReads) if (entry.source === source) { referenceBytes -= entry.bytes; referenceReads.delete(key) }
     for (const [grant,g] of grants) if (g.source === source) { g.abort.abort(); grants.delete(grant) }
     for (const [ticket,t] of tickets) if (!grants.has(t.grant)) tickets.delete(ticket)
   }
@@ -134,8 +139,27 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
       const key = ttsCacheKey(identity)
       return {g,source,voice,entry,p,ref,params,readings,identity,key}
   }
-  // The reference audio a provider receives for a voice, read once per request; synthesis and prewarm send the same.
-  async function readReferences({source, voice, p, readings}, signal) {
+  // The reference audio a provider receives for a voice; synthesis and prewarm send the same. Read once per voice and kept
+  // (the most recently used, up to REFERENCE_CACHE_BYTES): every line of a reference voice sends its whole pool, and the
+  // asset library's reads wait behind any pack write, so reading it again for each line left the provider idle between
+  // lines (bug:drama3-voice-slow: 2-20 s per line on a local Drama 3 worker). A source's replacement or removal drops it.
+  function voiceReferences({source, voice, p, readings}) {
+    const key = JSON.stringify([source.sourceId, source.revision, p.id, readings.revision, voice.references.map(item => [item.sha256, item.transcript, item.language])])
+    let entry = referenceReads.get(key)
+    if (entry) { referenceReads.delete(key); referenceReads.set(key, entry); return entry.read }
+    entry = {source:source.sourceId, bytes:0, read:readReferences({source, voice, p, readings})}
+    referenceReads.set(key, entry)
+    entry.read.then(({reference, references}) => {
+      if (referenceReads.get(key) !== entry) return
+      entry.bytes = (references || [reference]).reduce((sum, item) => sum + item.bytes.length, 0); referenceBytes += entry.bytes
+      for (const [old, kept] of referenceReads) {
+        if (referenceBytes <= REFERENCE_CACHE_BYTES || old === key) break
+        referenceBytes -= kept.bytes; referenceReads.delete(old)
+      }
+    }, () => { if (referenceReads.get(key) === entry) referenceReads.delete(key) })
+    return entry.read
+  }
+  async function readReferences({source, voice, p, readings}) {
     if (!p.capabilities?.referenceInput?.some(kind => ['bytes-v1','bytes-list-v1'].includes(kind))) fail('REFERENCE_UNSUPPORTED')
     const multiple = p.capabilities.referenceInput.includes('bytes-list-v1')
     if (!multiple && voice.references.length !== 1) fail('REFERENCE_UNSUPPORTED')
@@ -143,7 +167,7 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
     let total = 0
     for (const item of voice.references) {
       // The asset owner validated stored audio at ingress; the reader owns authorization.
-      const bytes = Buffer.from(await interrupted(Promise.resolve().then(() => source.readReference(item.sha256)), signal))
+      const bytes = Buffer.from(await source.readReference(item.sha256))
       total += bytes.length
       const limits = p.capabilities.referenceLimits
       if (limits?.totalBytes && total > limits.totalBytes || limits?.count && voice.references.length > limits.count || limits?.bytes && bytes.length > limits.bytes) fail('REFERENCE_LIMIT_EXCEEDED')
@@ -162,8 +186,9 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
       return provider?.speaking ? {...selected,capabilities:{...selected.capabilities,...provider.speaking(modelFor(provider, source.model))}} : selected
     },
     async resolveVoiceService({voice,binding}, {readOnly = false} = {}) {
-      if (binding.source === null) return {effective:null,issues:[]}
-      const source = voice.sources[binding.source ?? voice.defaultSource]
+      const sourceId = activeSourceId(voice, binding)
+      if (sourceId === null) return {effective:null,issues:[]}
+      const source = voice.sources[sourceId]
       // a chosen source not set up yet stays chosen and says what it lacks.
       const unset = sourceUnsetIssue(source)
       if (unset) return unset
@@ -335,6 +360,10 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
     },
     async synthesize(input, options) {
       if (options?.priority !== undefined && !['call','story'].includes(options.priority)) fail('INVALID_INPUT')
+      // Where a line's wait goes (onTiming, one row per line the provider speaks): milliseconds from the request to each
+      // step, so a slow first sound can be split into this host's steps and the provider's.
+      const t0 = performance.now(), at = new Date(now()).toISOString(), marks = {}
+      const mark = name => { marks[name] ??= Math.round(performance.now() - t0) }
       const played = async ({g, source, voice, p, key}, cached, started) => {
         const voiceKey = hash([source.sourceId, voice.id, p.id]), loudness = await cache.loudness(key)
         if (!await voiceLoudness.estimate(voiceKey)) await voiceLoudness.record(voiceKey, loudness)
@@ -351,7 +380,9 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
         grantFor(options.grant); if (started !== epoch) fail('CACHE_CLEARED')
         if (cached) return played(known, cached, started)
       }
+      mark('cacheChecked')
       const {g,source,voice,entry,p,ref,params,readings,identity,key} = await resolveUtterance(input, options)
+      mark('resolved')
       const voiceKey = hash([source.sourceId, voice.id, p.id])
       const started = epoch
       const lane = p.endpoint || p.id
@@ -373,10 +404,18 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
           // and other engines retain one lane.
           const queue = lanes.get(lane) || createSynthesisQueue(p.capabilities?.concurrency || (['qwen','azure','volcengine','openai-compatible','minimax'].includes(p.kind) ? 2 : 1), () => { if (lanes.get(lane) === queue) lanes.delete(lane) })
           lanes.set(lane,queue)
+          // Read while the line waits for its lane, so the line ahead of it is still speaking meanwhile.
+          const pool = ref ? voiceReferences({source, voice, p, readings}) : null
+          pool?.then(() => mark('referencesRead'), () => {})
+          const firstPcm = onPcm && (chunk => { mark('firstAudio'); onPcm(chunk) })
+          const settle = outcome => onTiming({at, provider:p.id, key:key.slice(0, 12), chars:[...identity.text].length, outcome, ms:{...marks, settled:Math.round(performance.now() - t0)}})
           flight.promise = queue.run(async () => {
+            mark('lane')
             signal.throwIfAborted()
-            const {reference, references} = ref ? await readReferences({source, voice, p, readings}, signal) : {}
-            const audio = wav(await interrupted(providerWork(() => p.synthesize({ request:requestFor(p.id), ...identity, text: identity.text, textPrepared:true, voiceId:voice.voiceId, revision:voice.revision, reference, ...(references ? {references} : {}), readingsRevision: readings.revision, mood:input.mood, moodStyles:voice.moodStyles, identity:key }, { signal, ...(onPcm ? {onPcm} : {}) })), signal))
+            const {reference, references} = pool ? await interrupted(pool, signal) : {}
+            mark('references')
+            const audio = wav(await interrupted(providerWork(() => p.synthesize({ request:requestFor(p.id), ...identity, text: identity.text, textPrepared:true, voiceId:voice.voiceId, revision:voice.revision, reference, ...(references ? {references} : {}), readingsRevision: readings.revision, mood:input.mood, moodStyles:voice.moodStyles, identity:key, timing:mark }, { signal, ...(firstPcm ? {onPcm:firstPcm} : {}) })), signal))
+            mark('complete')
             live?.end()
             signal.throwIfAborted(); alive(); if (started !== epoch) fail('CACHE_CLEARED')
             flight.durationMs = durationMs(audio)
@@ -391,7 +430,8 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
             })
             if (started !== epoch) { await cache.clear(); fail('CACHE_CLEARED') }
             await voiceLoudness.record(voiceKey, await cache.loudness(key))
-          }, signal, () => flight.callUsers > 0).catch(error => { live?.fail(error); if (error instanceof TtsError) throw error; fail(signal.aborted ? 'ABORTED' : /^[A-Z][A-Z_]{0,79}$/.test(error.code || '') ? error.code : 'SERVICE_OFFLINE', error.status) }).finally(() => { if (flights.get(key) === flight) flights.delete(key) })
+            mark('cached')
+          }, signal, () => flight.callUsers > 0).then(() => settle('ok'), error => { settle(error?.code || 'FAILED'); throw error }).catch(error => { live?.fail(error); if (error instanceof TtsError) throw error; fail(signal.aborted ? 'ABORTED' : /^[A-Z][A-Z_]{0,79}$/.test(error.code || '') ? error.code : 'SERVICE_OFFLINE', error.status) }).finally(() => { if (flights.get(key) === flight) flights.delete(key) })
           flight.promise.catch(() => {})
         }
         flight.users++; if (options.priority === 'call') flight.callUsers++; flight.scopes.add(g.scope)
@@ -427,9 +467,11 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
     async prewarm(input, options) {
       const {g, source, voice, p, readings, params} = await resolveUtterance({...input, text:'prewarm'}, options, true)
       const pack = voiceFor(input.voice).voice.pack
-      if (!p.prewarm || !voice.references || pack?.voice.sources[pack.binding.source ?? pack.voice.defaultSource].kind !== 'reference-list') return {prewarmed:false}
+      if (!p.prewarm || !voice.references || pack?.voice.sources[activeSourceId(pack.voice, pack.binding)]?.kind !== 'reference-list') return {prewarmed:false}
       const signal = AbortSignal.any([g.abort.signal, AbortSignal.timeout(130000)])
-      const {references} = await readReferences({source, voice, p, readings}, signal)
+      const {references} = await interrupted(voiceReferences({source, voice, p, readings}), signal)
+      // prepareOnly: read the pool now (it is kept) and warm later, so a cast's warms go out together.
+      if (options.prepareOnly) return {prewarmed:false, prepared:true}
       const result = await providerWork(() => p.prewarm({references, ...(params.model ? {model:params.model} : {}), request:requestFor(p.id)}, {signal}), false)
       return {prewarmed:result !== false}
     },
@@ -478,7 +520,7 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
       return result
     },
     async clearCache({ scope, all } = {}) { alive(); if (!all && !scope) fail('INVALID_INPUT'); epoch++; for (const f of flights.values()) f.abort.abort(); tickets.clear(); for (const g of grants.values()) g.keys.clear(); const result = await cache.clear(all ? undefined : scope); emit({ type:'cacheInvalidated', epoch }); return { ...result, epoch } },
-    async dispose() { if (disposed) return; disposed = true; api.jobs.dispose(); for (const source of sources.keys()) revoke(source); for (const g of grants.values()) g.abort.abort(); grants.clear(); for (const e of providers.values()) e.abort.abort(); for (const f of flights.values()) f.abort.abort(); providers.clear(); sources.clear(); tickets.clear(); emit({ type:'disposed' }); listeners.clear(); await cache.flush(); await voiceLoudness.flush() },
+    async dispose() { if (disposed) return; disposed = true; api.jobs.dispose(); for (const source of sources.keys()) revoke(source); for (const g of grants.values()) g.abort.abort(); grants.clear(); for (const e of providers.values()) e.abort.abort(); for (const f of flights.values()) f.abort.abort(); providers.clear(); sources.clear(); tickets.clear(); referenceReads.clear(); emit({ type:'disposed' }); listeners.clear(); await cache.flush(); await voiceLoudness.flush() },
   }
   // Include preparation/cache awaits before a provider flight exists, not only network work.
   const synthesize = api.synthesize

@@ -1,24 +1,25 @@
 import { worldbookContentDigest } from './worldbook-version.js'
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { constantWorldBookContext } from './worldbook-recall.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
-import { defaultUserPreferenceProfile } from './user-preference-profile.js'
+import { withoutLongTermPreference } from './session-stable-prefix.js'
 
 export function cardContentDigest(card) { return createHash('sha256').update(JSON.stringify(withoutPresentationOnly(card ?? null))).digest('hex') }
 // the Card Stage (extensions.dsh_stage), the stage skin (dsh_tavern.stage defaultSkin 「使用皮肤」, CONFIG 本卡皮肤) and the
 // card's mod choices and settings (dsh_tavern.modSystem: 本卡开启/关闭, the phone's 仅此角色卡 settings) are read live from the
 // card on disk, never from the game's frozen card; editing them must not offer a save migration or auto-reload the game (a
 // reload restarts the card scripts and the stage: skin, background and phone dropped for seconds, the reader thrown back to
-// the round's first page). The card's status panel (dsh_tavern.pages) is read live from the library card the same way.
-// Cards without them hash unchanged.
+// the round's first page). The card's status panel (dsh_tavern.pages) is read live from the library card the same way, and so
+// is how its new games open (dsh_tavern.gameMode: a game already playing is past its start). Cards without them hash unchanged.
 function withoutPresentationOnly(card) {
   if (!card || typeof card !== 'object' || !card.extensions || typeof card.extensions !== 'object') return card
   const { dsh_stage: _stage, ...extensions } = card.extensions, tavern = extensions.dsh_tavern, stage = tavern?.stage
   const skin = stage && typeof stage === 'object' && 'defaultSkin' in stage, mods = !!tavern && typeof tavern === 'object' && 'modSystem' in tavern
-  const panel = !!tavern && typeof tavern === 'object' && 'pages' in tavern
+  const panel = !!tavern && typeof tavern === 'object' && ('pages' in tavern || 'gameMode' in tavern)
   if (!('dsh_stage' in card.extensions) && !skin && !mods && !panel) return card
   if (skin || mods || panel) {
-    const { modSystem: _mods, pages: _panel, ...rest } = tavern
+    const { modSystem: _mods, pages: _panel, gameMode: _start, ...rest } = tavern
     if (skin) { const { defaultSkin: _skin, ...stageRest } = stage; rest.stage = stageRest }
     extensions.dsh_tavern = rest
   }
@@ -32,12 +33,12 @@ const VERSION = 7
 function str(value) { return value === undefined || value === null ? '' : String(value) }
 function usesFixedContext(chat) { return chat && (!chat.mode || ['story', 'script', 'card'].includes(chat.mode)) }
 function cardAgent(chat) { return chat.mode === 'card' && chat.cardEditContext?.version !== 1 }
-function preferenceOnly(chat) { return cardAgent(chat) && chat.cardReferenceContext?.version !== 1 }
+function unboundCardAgent(chat) { return cardAgent(chat) && chat.cardReferenceContext?.version !== 1 }
 
 /** Owns snapshot preparation, migration, persistence and concurrent build sharing. */
 // `readCard(chat)` is the card the game plays with (frozen at opening, replaced by an explicit reload);
 // `readLatestCard(cardPath)` is the card on disk. Update detection and the reload digest compare the two.
-export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLatestCard, writeChat, updateChat, userPreferenceProfile, logger = console }) {
+export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLatestCard, writeChat, updateChat, logger = console }) {
   const pending = new Map()
   const syncing = new Set()
   const lastSyncWarning = new Map()
@@ -53,26 +54,16 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
   // (foreground-capabilities.js), which replaces this section in every real request.
   function prefixText(worldBook) { return constantWorldBookContext({ worldBook }).context }
 
-  async function build(chat, card, preservePreferences = false, resolvedWorldBook) {
+  async function build(chat, card, resolvedWorldBook) {
     let worldBook = resolvedWorldBook ?? null
-    try { if (!preferenceOnly(chat) && resolvedWorldBook === undefined) worldBook = await worldBooks.bound(chat.cardPath, card, chat) }
+    try { if (!unboundCardAgent(chat) && resolvedWorldBook === undefined) worldBook = await worldBooks.bound(chat.cardPath, card, chat) }
     catch (error) { logger.warn('dsh-tavern: 常驻世界书读取失败，已跳过:', str(error && error.message || error)) }
     const worldBookContext = prefixText(worldBook)
-    const planned = preferenceOnly(chat) ? '' : (await planner.plan({ purpose: 'play-card-snapshot', card, chat, worldBookContext })).text
-    let preference = null
-    if (preservePreferences) {
-      if (chat.userProfileContextSnapshot) preference = { text: chat.userProfileContextSnapshot, revision: chat.userProfileRevision, profileId: chat.userProfileId }
-    } else if (chat.userProfileEnabled === true && userPreferenceProfile) {
-      preference = await userPreferenceProfile.stableContext(chat.userProfileId || 'default')
-    }
-    const text = preference === null ? planned : [preference.text, planned].filter(Boolean).join('\n\n')
+    const planned = unboundCardAgent(chat) ? '' : (await planner.plan({ purpose: 'play-card-snapshot', card, chat, worldBookContext })).text
     const patch = {
-      cardContextSnapshot: text,
+      cardContextSnapshot: planned,
       cardContextSnapshotVersion: VERSION,
-      cardContextConstants: constantWorldbookDigest(worldBookContext),
-      userProfileId: preference?.profileId || chat.userProfileId || 'default',
-      userProfileRevision: preference === null ? 0 : preference.revision,
-      userProfileContextSnapshot: preference === null ? '' : preference.text
+      cardContextConstants: constantWorldbookDigest(worldBookContext)
     }
     // Card Agents edit the card itself: keep only the reference text, never a
     // definition snapshot that later reads would prefer over the live card.
@@ -90,26 +81,25 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
   // read and inspected that document, so it must not be resolved a second time.
   async function prepare(chat, card, preparedBook) {
     if (!usesFixedContext(chat)) return ''
-    const patch = await build(chat, preferenceOnly(chat) ? null : card === undefined ? await readCard(chat) : card, false, preparedBook)
+    const patch = await build(chat, unboundCardAgent(chat) ? null : card === undefined ? await readCard(chat) : card, preparedBook)
     Object.assign(chat, patch)
     return patch.cardContextSnapshot
   }
 
-  /** A game that follows the library has no world book to update or synchronize. */
+  /** A game that follows the library adopts embedded book edits without reloading its card. */
   function libraryBoundStatus(chat, card) {
     const base = cardStatusBase(chat, card)
-    // The card itself is still frozen: its explicit reload needs a digest, which
-    // guards the card alone because the game reads the live book every turn.
+    const cardChanged = base.cardChanged && !sameCardDefinition(chat, card)
     const digest = keepsCopy(chat) ? '' : cardOnlyDigest(card)
-    return { ...base, available: base.cardChanged, worldbookChanged: false, worldbookSyncRequired: false, digest }
+    return { ...base, cardChanged, available: cardChanged, worldbookChanged: false, worldbookSyncRequired: false, digest }
   }
 
   /** The stored snapshot when ensure() would neither rebuild nor rewrite it. */
   function settled(header) {
     if (!usesFixedContext(header)) return ''
     const existing = str(header.cardContextSnapshot)
-    if ((existing !== '' || preferenceOnly(header)) && Number(header.cardContextSnapshotVersion) >= VERSION
-      && !pending.has(header.id)) return existing
+    if ((existing !== '' || unboundCardAgent(header)) && Number(header.cardContextSnapshotVersion) >= VERSION
+      && !pending.has(header.id)) return withoutLongTermPreference(existing)
     return undefined
   }
 
@@ -120,23 +110,14 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
       const patch = await pending.get(key)
       // Other readers keep their own storage revision for optimistic merging.
       Object.assign(chat, patch)
-      return patch.cardContextSnapshot
+      return withoutLongTermPreference(patch.cardContextSnapshot)
     }
     const operation = (async function () {
       const existing = str(chat.cardContextSnapshot)
-      if ((existing !== '' || preferenceOnly(chat)) && Number(chat.cardContextSnapshotVersion) >= VERSION) {
+      if ((existing !== '' || unboundCardAgent(chat)) && Number(chat.cardContextSnapshotVersion) >= VERSION) {
         return { cardContextSnapshot: existing, cardContextSnapshotVersion: chat.cardContextSnapshotVersion }
       }
-      let preparation = chat
-      if (preferenceOnly(chat)) {
-        // Old card workspaces had no preference snapshot. Freeze the current
-        // default once, including disabled state, without changing their tool target.
-        const profile = await defaultUserPreferenceProfile(userPreferenceProfile)
-        preparation = { ...chat, userProfileEnabled: profile?.hasConfirmed === true && profile.defaultEnabled === true,
-          userProfileId: profile?.profileId || 'default', userProfileManagementId: chat.userProfileManagementId || chat.userProfileId || 'default' }
-      }
-      const patch = await build(preparation, preferenceOnly(chat) ? null : card === undefined ? await readCard(chat) : card)
-      if (preferenceOnly(chat)) Object.assign(patch, { userProfileEnabled: preparation.userProfileEnabled, userProfileManagementId: preparation.userProfileManagementId })
+      const patch = await build(chat, unboundCardAgent(chat) ? null : card === undefined ? await readCard(chat) : card)
       const draft = Object.assign({}, chat, patch)
       const saved = await writeChat(draft, { source: 'card-context.snapshot' })
       // Persistence may merge unrelated concurrent edits. The owner must adopt
@@ -147,7 +128,7 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
       return patch
     })()
     pending.set(key, operation)
-    try { return (await operation).cardContextSnapshot }
+    try { return withoutLongTermPreference((await operation).cardContextSnapshot) }
     finally { if (pending.get(key) === operation) pending.delete(key) }
   }
 
@@ -199,6 +180,13 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
     return { legacy: !chat.cardContentDigest, cardChanged, migrations }
   }
 
+  function sameCardDefinition(chat, card) {
+    if (!chat.cardContentDigest || !chat.cardDefinitionSnapshot || !card) return false
+    const { character_book: _frozenBook, ...frozen } = chat.cardDefinitionSnapshot
+    const { character_book: _libraryBook, ...library } = card
+    return isDeepStrictEqual(withoutPresentationOnly(frozen), withoutPresentationOnly(library))
+  }
+
   async function updateStatus(chat, card, observed) {
     const base = cardStatusBase(chat, card)
     try {
@@ -223,16 +211,24 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
   // Explicit reload still owns those, so a card edit keeps its own button.
   async function autoSync(chat, card, options = {}) {
     if (typeof updateChat !== 'function') return null
-    if (!usesFixedContext(chat) || cardAgent(chat) || preferenceOnly(chat)) return null
+    if (!usesFixedContext(chat) || cardAgent(chat)) return null
     if (chat.regenInProgress === true || options.busy === true) return null
     const key = chat.id || chat
     if (syncing.has(key)) return null
     syncing.add(key)
     try {
+      if (chat.openingWorldbookSnapshot?.version !== 1) {
+        if (keepsCopy(chat)) return await refreshConstantPrefix(chat, card ?? await readCard(chat))
+        const definition = chat.cardDefinitionSnapshot ?? await readCard(chat)
+        const latest = card ?? await readLatestCard?.(chat.cardPath)
+        // Only adopt the book here. Other card changes still go through the
+        // reload path, which owns script restarts and variable migrations.
+        const syncEmbeddedBook = latest && definition
+          && !isDeepStrictEqual(definition.character_book, latest.character_book) && sameCardDefinition(chat, latest)
+        return await refreshConstantPrefix(chat, syncEmbeddedBook
+          ? { ...definition, character_book: latest.character_book } : definition, syncEmbeddedBook)
+      }
       const definition = card ?? await readCard(chat)
-      // A game that keeps no copy already reads the library every turn; only its
-      // fixed prefix can be stale, and it is the same "next read" promise.
-      if (chat.openingWorldbookSnapshot?.version !== 1) return await refreshConstantPrefix(chat, definition)
       let observed
       try { observed = await observe(chat, definition) }
       catch (error) {
@@ -259,7 +255,7 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
         // definition into the game behind the explicit reload's back.
         try {
           Object.assign(patch, await build({ ...chat, openingWorldbookSnapshot: next },
-            chat.cardDefinitionSnapshot || definition, true))
+            chat.cardDefinitionSnapshot || definition))
           patch.openingWorldbookSnapshot = next
           patch.cardContextRevision = (Number(chat.cardContextRevision) || 0) + 1
         } catch (error) {
@@ -285,25 +281,30 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
     } finally { syncing.delete(key) }
   }
 
-  async function refreshConstantPrefix(chat, definition) {
-    if (!chat.cardContextConstants) return { applied: false }
+  async function refreshConstantPrefix(chat, definition, syncEmbeddedBook) {
+    if (!chat.cardContextConstants && !syncEmbeddedBook) return { applied: false }
     let record = null
     try { record = await worldBooks.bound(chat.cardPath, definition, chat) } catch { return { applied: false } }
     // Digest exactly what build() bakes in; a different projection rewrites the save on every read.
     const digest = constantWorldbookDigest(prefixText(record))
-    if (chat.cardContextConstants === digest) return { applied: false }
-    const patch = await build({ ...chat, cardContextConstants: digest }, chat.cardDefinitionSnapshot || definition, true, record)
-    patch.cardContextRevision = (Number(chat.cardContextRevision) || 0) + 1
+    const prefixChanged = chat.cardContextConstants !== digest
+    if (!prefixChanged && !syncEmbeddedBook) return { applied: false }
+    const patch = prefixChanged
+      ? { ...(await build(chat, syncEmbeddedBook ? definition : chat.cardDefinitionSnapshot || definition, record)),
+          cardContextRevision: (Number(chat.cardContextRevision) || 0) + 1 }
+      : { cardDefinitionSnapshot: structuredClone(definition), cardContentDigest: cardContentDigest(definition),
+          worldbookLibraryDigest: worldbookContentDigest(record) }
     // The recall prepared for the next turn was built against the old prefix.
     patch.preparedWorldBook = null
     patch.preparedWorldBookContext = ''
     let applied = false
     // Another read may already have refreshed the prefix while this one ran.
     const saved = await updateChat(chat.id, current => {
-      if (current.cardContextConstants !== chat.cardContextConstants || current.openingWorldbookSnapshot?.version === 1) return current
+      if (current.cardContextConstants !== chat.cardContextConstants || current.cardContentDigest !== chat.cardContentDigest
+        || current.cardContextRevision !== chat.cardContextRevision || current.openingWorldbookSnapshot?.version === 1) return undefined
       applied = true
       return Object.assign({}, current, patch)
-    }, { source: 'card-context.constants' })
+    }, { source: prefixChanged ? 'card-context.constants' : 'card-context.embedded-worldbook' })
     if (!applied || !saved) return { applied: false }
     try { Object.assign(chat, patch) } catch { /* a projection may be frozen; the save above is authoritative */ }
     return { applied: true, patch, saved }
@@ -318,41 +319,15 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
     // never start a copy behind its back.
     if (!keepsCopy(chat)) {
       if (expectedDigest !== undefined && expectedDigest !== cardOnlyDigest(card)) throw new Error('人物卡已再次修改，请刷新后确认')
-      const patch = await build(chat, card, true, worldBook)
+      const patch = await build(chat, card, worldBook)
       return { ...patch, cardName: card.name || chat.cardName, cardContextRevision: (Number(chat.cardContextRevision) || 0) + 1 }
     }
     const openingWorldbookSnapshot = bookSnapshot(worldBook)
     if (expectedDigest !== undefined && expectedDigest !== updateDigest(card, openingWorldbookSnapshot)) {
       throw new Error('人物卡或世界书已再次修改，请刷新后确认')
     }
-    const patch = await build({ ...chat, openingWorldbookSnapshot }, card, true, worldBook)
+    const patch = await build({ ...chat, openingWorldbookSnapshot }, card, worldBook)
     return { ...patch, cardName: card.name || chat.cardName, openingWorldbookSnapshot, cardContextRevision: (Number(chat.cardContextRevision) || 0) + 1 }
-  }
-
-  async function preferenceReplacement(chat, enabled, profileId) {
-    if (!usesFixedContext(chat) || chat.mode === 'card') throw new Error('仅支持游玩会话')
-    if (typeof enabled !== 'boolean') throw new Error('画像开关必须为布尔值')
-    if ((chat.userProfileEnabled === true) === enabled && !profileId) return {}
-    const preference = enabled ? await userPreferenceProfile?.stableContext(profileId || chat.userProfileId) : null
-    if (enabled && !preference) throw new Error('请先建立并确认用户画像')
-    let base = str(chat.cardContextSnapshot)
-    if (!base) throw new Error('当前游戏缺少人物卡快照，请先恢复会话后重试')
-    const previous = str(chat.userProfileContextSnapshot)
-    if (previous) {
-      // Older snapshots stripped braces from the assembled prefix.
-      const prefix = [previous, previous.replace(/\{\{([^{}]*)\}\}|\{\{/g, (_match, body) => body ?? ''),
-        previous.replaceAll('{{', '').replaceAll('}}', '')].find(text => base === text || base.startsWith(text + '\n\n'))
-      if (prefix === undefined) throw new Error('当前画像与提示词快照不一致，未修改游戏')
-      base = base.slice(prefix.length + 2)
-    }
-    return {
-      userProfileEnabled: enabled,
-      userProfileId: preference?.profileId || chat.userProfileId || 'default',
-      userProfileRevision: preference?.revision || 0,
-      userProfileContextSnapshot: preference?.text || '',
-      cardContextSnapshot: [preference?.text, base].filter(Boolean).join('\n\n'),
-      cardContextRevision: (Number(chat.cardContextRevision) || 0) + 1
-    }
   }
 
   /**
@@ -365,12 +340,31 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
   async function currentStatus(chat, { busy = false } = {}) {
     const latest = await readLatestCard(chat.cardPath)
     if (!keepsCopy(chat)) {
-      if (!busy) await autoSync(chat, undefined)
+      if (!busy) await autoSync(chat, latest)
       return libraryBoundStatus(chat, latest)
     }
     const synced = busy ? null : await autoSync(chat, latest)
     return await updateStatus(chat, latest, synced?.observed)
   }
 
-  return Object.freeze({ prepare, ensure, settled, constantContext, updateStatus, libraryBoundStatus, autoSync, currentStatus, replacement, preferenceReplacement })
+  /** Re-project the fixed prefix from the game's frozen card/worldbook (e.g. after renaming the player). */
+  async function rebuildPrefix(chat, card) {
+    if (!usesFixedContext(chat) || cardAgent(chat)) return null
+    const definition = chat.cardDefinitionSnapshot || (card === undefined ? await readCard(chat) : card)
+    if (!definition) return null
+    let worldBook = null
+    try { if (!unboundCardAgent(chat)) worldBook = await worldBooks.bound(chat.cardPath, definition, chat) }
+    catch (error) { logger.warn('dsh-tavern: 常驻世界书读取失败，已跳过:', str(error && error.message || error)) }
+    const worldBookContext = prefixText(worldBook)
+    const planned = (await planner.plan({ purpose: 'play-card-snapshot', card: definition, chat, worldBookContext })).text
+    if (planned === str(chat.cardContextSnapshot)) return null
+    return {
+      cardContextSnapshot: planned,
+      cardContextSnapshotVersion: VERSION,
+      cardContextConstants: constantWorldbookDigest(worldBookContext),
+      cardContextRevision: (Number(chat.cardContextRevision) || 0) + 1
+    }
+  }
+
+  return Object.freeze({ prepare, ensure, settled, constantContext, updateStatus, libraryBoundStatus, autoSync, currentStatus, replacement, rebuildPrefix })
 }

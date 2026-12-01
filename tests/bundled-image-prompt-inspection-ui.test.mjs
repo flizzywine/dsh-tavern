@@ -27,7 +27,7 @@ function mount(code, name, props = {}, initial, extra = {}) {
     useRef(value) { const at = cursor++; if (!(at in slots)) slots[at] = { current: value }; return slots[at] },
     useEffect(fn) { const at = cursor++; if (!(at in slots)) { slots[at] = true; cleanup.push(fn()) } },
   }
-  const ctx = vm.createContext({ React, h, useEffect() {}, BASE: '/plugins/dsh-tavern-image', confirm: () => true, ...extra })
+  const ctx = vm.createContext({ React, h, useEffect() {}, settingChevron: () => h('svg'), BASE: '/plugins/dsh-tavern-image', confirm: () => true, ...extra })
   const fn = vm.runInContext(`(()=>{${promptCapabilities};let openPromptEditor;${code};return ${name}})()`, ctx)
   let tree
   const render = () => { cursor = 0; tree = fn(props); return tree }

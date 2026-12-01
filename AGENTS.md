@@ -11,7 +11,7 @@ DSH Tavern 的长期目标是在现有酒馆内容生态上，发挥 Agent 能�
 
 ## 提交与测试
 
-- 改动验收后立即提交，按功能或修复拆分，除非用户明确要求跳过提交。
+- 有比较大的改动后自动提交。
 - 采纳他人的具体代码修改时，可用 `Co-authored-by: 姓名 <邮箱>` 署名，邮箱须可核实。
 - 研究、实验和临时笔记只留本地。有价值的结论写进提交说明或已有功能文档。
 - 跑相关测试用 `node bin/test-tavern.mjs tests/<相关>.test.mjs [更多文件…]`。全量测试仅用于版本发布。
@@ -19,8 +19,14 @@ DSH Tavern 的长期目标是在现有酒馆内容生态上，发挥 Agent 能�
 ## 分支与推送
 
 - 日常开发和修复进 `main`
+- 用户说“推送”时，推送 `main` 的全部待推送提交
 - 默认推送到 `origin`（`flizzywine/dsh-tavern`）。仅在用户点名时操作 `bigmalove/dsh-tavern` 的分叉。同步分叉用 merge，rebase 或强推须经用户明确同意。
-- 推送 `main` 前运行 `git fetch origin` 和 `git log --oneline HEAD..origin/main`。若远端仅多出运行清单提交，rebase 到 `origin/main` 再推送。出现其他远端提交时先告知用户。
+- 推送 `main` 前运行 `git fetch origin` 和 `git log --oneline HEAD..origin/main`。远端有本地尚未包含的提交时，直接运行 `git rebase origin/main`，解决冲突并验证后推送。
+
+## 本地同步
+
+- 测试开发中的新功能时，先同步到本机 CLI，再在 CLI 上验证功能。用户说“同步到 CLI”时也直接执行。
+- 在仓库根目录运行 `node bin/dev-sync-cli.mjs`，将本地运行时改动同步到已安装的 CLI 并启动服务。成功后核对服务端口，报错时按错误排查。
 
 ## 发布与 CDN
 

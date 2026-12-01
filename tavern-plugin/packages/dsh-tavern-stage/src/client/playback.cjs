@@ -21,7 +21,7 @@ function subscribeAudio(listener){
 function useEffect(setup,deps){React.useEffect(()=>disposed?undefined:setup(),deps);}
 function usePlayback(frame,{advance,finishSkip,finishTyping}){
     const {sessionId,runtime,reading,auto,skipping,hidden,overlay,typed,current,atEnd,awaiting,sceneHolding,line,performance}=frame;
-    const {turn,page,card,inputCard,transitioning,subtitles,inputSubtitles,lastCard,voice,audioBusy,heldMs,film,pageCount,rollPlace}=line;
+    const {turn,page,card,inputCard,transitioning,subtitles,inputSubtitles,lastCard,voice,audioBusy,voiceEnded,heldMs,film,pageCount,rollPlace}=line;
     const dialogueHeld=performance.dialogueHeld,presentationBusy=performance.busy;
     const pages={length:pageCount};
     // a history page the reader settles on plays its own
@@ -52,6 +52,8 @@ function usePlayback(frame,{advance,finishSkip,finishTyping}){
         (rollPlace || runtime.text.pages[0].anchor.paragraphId === runtime.cursor.anchor.paragraphId && runtime.cursor.anchor.offset === 0) ? 'history:' + dwellPageKey : null;
     // auto and skip wait for this paragraph's director prefix and say so; manual paging stays immediate.
     const awaitingDirection = runtime.indicators.awaitingDirection;
+    // a voiced page's voice still waits a moment for its direction: auto starts the page's dwell from its voice, not before.
+    const awaitingVoice = runtime.indicators.awaitingVoiceDirection;
     // Intermediate voiced cards follow the paragraph audio clock, not a new playback lease.
     const autoDeadline=React.useRef(null);
     // auto waits while DSH Tavern is not in front - a voiced line is held by its paused
@@ -60,6 +62,7 @@ function usePlayback(frame,{advance,finishSkip,finishTyping}){
     useEffect(function () {
         if (!auto || skipping || hidden || overlay || !typed || !current || current.pending) {autoDeadline.current=null;return;}
         if (atEnd || awaitingDirection) return;
+        if (awaitingVoice) {autoDeadline.current=null;return;}
         if (!audible) { if (autoDeadline.current && autoDeadline.current.left === undefined) autoDeadline.current.left = autoDeadline.current.at - now(); return; }
         if (autoDeadline.current?.left !== undefined) { autoDeadline.current.at = now() + autoDeadline.current.left; delete autoDeadline.current.left; }
         const holds=[...performance.holds,{pending:performance.blocking || dialogueHeld}];
@@ -73,12 +76,17 @@ function usePlayback(frame,{advance,finishSkip,finishTyping}){
             }, 80);
         }
         if (audioBusy) {autoDeadline.current=null;return;}
-        const key=JSON.stringify([sessionId,turn,page,card,inputCard,transitioning ? inputSubtitles.text : subtitles.text,Boolean(voice) && lastCard,reading.autoWait,reading.autoSpeed]);
-        if(autoDeadline.current?.key!==key)autoDeadline.current={key,at:now()+handoffDelay(timing.delay(reading.autoWait,reading.autoSpeed,Boolean(voice) && lastCard,!transitioning ? subtitles.text : inputSubtitles.text),heldMs)};
+        // Only a finished clip earns the post-voice wait. A binding or failed lease is not playback.
+        const voiced=voiceEnded && lastCard, text=transitioning ? inputSubtitles.text : subtitles.text;
+        const key=JSON.stringify([sessionId,turn,page,card,inputCard,text,voiced,reading.autoWait,reading.autoSpeed]);
+        if(autoDeadline.current?.key!==key){
+            const delay=timing.delay(reading.autoWait,reading.autoSpeed,voiced,text);
+            autoDeadline.current={key,at:now()+(voiced ? handoffDelay(delay,heldMs) : delay)};
+        }
         const remaining=timing.remaining(autoDeadline.current.at-now(),holds);
         if(remaining===Infinity)return;
         return timeout(() => advance(), remaining);
-    }, [sessionId, auto, skipping, hidden, overlay, typed, turn, transitioning, page, card, inputCard, inputSubtitles.text, film, subtitles.text, lastCard, audioBusy, current && current.text, current?.pending, awaiting, reading.autoWait, reading.autoSpeed, atEnd, sceneHolding, presentationBusy, dialogueHeld, awaitingDirection, audible, performance.holdKey]);
+    }, [sessionId, auto, skipping, hidden, overlay, typed, turn, transitioning, page, card, inputCard, inputSubtitles.text, film, subtitles.text, lastCard, audioBusy, voiceEnded, current && current.text, current?.pending, awaiting, reading.autoWait, reading.autoSpeed, atEnd, sceneHolding, presentationBusy, dialogueHeld, awaitingDirection, awaitingVoice, audible, performance.holdKey]);
     // skip turns a page every GAL_SKIP_PAGE_MS and never waits for a performance (a
     // text card, title or anything still sounding is cut by the next turn); staging snaps and nothing sounds. Only data
     // holds it: a streaming page's text and a paragraph's director prefix. Input, the round's end, its choices or

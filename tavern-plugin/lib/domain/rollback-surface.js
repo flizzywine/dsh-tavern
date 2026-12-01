@@ -579,7 +579,11 @@ export function unansweredTailIndex(chat) {
   // follows it. An imported row is history the save keeps loose on purpose, so
   // it must not turn into a round; a native flag is not required, because a turn
   // that failed before landing its body may never have been stamped.
-  if (message.role !== 'user' || message.placeholder === true || message.greeting === true) return -1
+  // appendUser also persists a placeholder before Session acceptance; a prepared
+  // running turn already appends an assistant placeholder after it, so a tail
+  // user row with placeholder=true is an unanswered input that failed before
+  // prepare/discard and must not be skipped by regeneration.
+  if (message.role !== 'user' || message.greeting === true) return -1
   if (typeof message.source?.kind === 'string' && message.source.kind === 'import') return -1
   return index
 }
@@ -916,16 +920,15 @@ function collapseAppendedRegenerationInput(session, projection) {
   const replyIdx = Number.isSafeInteger(replySeq) ? nodes.indexOf(replySeq) : -1
   const tailEvents = (replyIdx > rIdx ? nodes.slice(rIdx + 1, replyIdx) : nodes.slice(rIdx + 1))
     .map(seq => eventAt(events, seq))
-  const isRetainedUpdate = (ev, field) => ev?.type === 'user/message' &&
-    isProducerSource(ev.data?.source, 'dsh-tavern') && ev.data.source.trace?.[field]?.schemaVersion === 1
+  const isRulesUpdate = ev => ev?.type === 'user/message' &&
+    isProducerSource(ev.data?.source, 'dsh-tavern') && ev.data.source.trace?.writingRulesSnapshot?.schemaVersion === 1
   try {
     if (pIdx >= 0) {
       const playerEvent = eventAt(events, nodes[pIdx])
       const keepIndices = new Set()
-      for (const field of ['writingRulesSnapshot', 'playerIdentity']) {
-        if (tailEvents.some(ev => isRetainedUpdate(ev, field))) continue
+      if (!tailEvents.some(isRulesUpdate)) {
         for (let index = rIdx - 1; index > pIdx; index -= 1) {
-          if (isRetainedUpdate(eventAt(events, nodes[index]), field)) {
+          if (isRulesUpdate(eventAt(events, nodes[index]))) {
             keepIndices.add(index)
             break
           }

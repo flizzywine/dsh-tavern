@@ -85,7 +85,7 @@ function nodeFiles(nodes) {
 
 /**
  * input: { chat, world?: {position, swipe, messageUid, world}, revisions: [{revision, state}], session: {header, inheritedEventCount, events},
- *   card: {path, payload} (an importCard payload), script?: {path, text}, scene?: {files: [{path, content}], worldbooks: [{digest, content}],
+ *   card: {path, payload?, archive?} (a JSON/PNG import payload and optional native DSHCARD bytes), script?: {path, text}, scene?: {files: [{path, content}], worldbooks: [{digest, content}],
  *   attachments: [{attachmentId, mediaType, data}]}, plugins?: {data, media, attachments: [{attachmentId, mediaType?, name?, data}]},
  *   tavernVersion, exportedAt }
  */
@@ -101,6 +101,7 @@ export function buildGameSave(input, limits = GAME_SAVE_LIMITS) {
   for (const { revision, state } of input.revisions) entries.push({ path: 'chat/revisions/' + revision + '.json', content: packValue(state, nodes, true) })
   json('session/foreground.json', input.session)
   if (input.card?.payload) json('card/payload.json', input.card.payload)
+  if (input.card?.archive) entries.push({ path: 'card/card.dshcard', content: input.card.archive })
   if (input.script) json('script/script.json', input.script)
   const scene = input.scene
   if (scene) {
@@ -123,7 +124,7 @@ export function buildGameSave(input, limits = GAME_SAVE_LIMITS) {
   entries.unshift({ path: 'manifest.json', content: JSON.stringify({
     format: GAME_SAVE_FORMAT, formatVersion: GAME_SAVE_FORMAT_VERSION, tavernVersion: input.tavernVersion, exportedAt: input.exportedAt,
     source: { chatId: chat.id, sessionId: chat.sessionId, cardPath: chat.cardPath, cardName: chat.cardName, title: chat.title || '', mode: chat.mode || 'story', turns: assistantTurns },
-    contents: { revisions: input.revisions.map(item => item.revision), card: Boolean(input.card?.payload), script: Boolean(input.script), sceneImages: Boolean(scene), attachments: scene ? scene.attachments.length : 0, plugins: Boolean(plugins) }
+    contents: { revisions: input.revisions.map(item => item.revision), card: Boolean(input.card?.payload || input.card?.archive), script: Boolean(input.script), sceneImages: Boolean(scene), attachments: scene ? scene.attachments.length : 0, plugins: Boolean(plugins) }
   }, null, 2) })
   return writeZipEntries(entries, { readable: true, label: '存档包', ...limits, oversized: () => '（' + describeSize(entries) + '）' })
 }
@@ -174,7 +175,9 @@ export function readGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS 
     world: files.has('chat/world.json') ? state('chat/world.json') : null,
     revisions,
     session: parse(text('session/foreground.json'), 'session/foreground.json'),
-    card: files.has('card/payload.json') ? { path: manifest.source.cardPath, payload: JSON.parse(text('card/payload.json')) } : null,
+    card: files.has('card/payload.json') || files.has('card/card.dshcard') ? { path: manifest.source.cardPath,
+      ...(files.has('card/payload.json') ? { payload: JSON.parse(text('card/payload.json')) } : {}),
+      ...(files.has('card/card.dshcard') ? { archive: files.get('card/card.dshcard') } : {}) } : null,
     script: files.has('script/script.json') ? JSON.parse(text('script/script.json')) : null,
     scene
   }

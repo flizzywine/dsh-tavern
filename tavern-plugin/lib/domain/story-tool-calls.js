@@ -1,12 +1,26 @@
 import { toolResultsOf } from './tool-result-message.js'
+import { maskTavernReadVariablesReport } from './mvu-visibility.js'
+import { renderVariableRead } from './read-variables.js'
 
 const previewLimit = 2400
 const preview = text => text.length > previewLimit ? text.slice(0, previewLimit) + '…' : text
 
+async function variableResultText(meta, text, visibility) {
+  try {
+    const report = meta?.variableRead ?? JSON.parse(text)
+    if (typeof report?.available === 'boolean') {
+      return renderVariableRead(maskTavernReadVariablesReport(report, report.available ? await visibility() : null))
+    }
+  } catch { /* A native result without usable report data cannot be masked by path. */ }
+  return '已查询变量。'
+}
+
 /** Attach only calls made in the native turn that produced each visible reply. */
-export async function storyToolCalls(sessionId, turns, readEvents) {
+export async function storyToolCalls(sessionId, turns, readEvents, readVariableVisibility = () => null) {
   const calls = new Map(turns.filter(turn => turn !== null).map(turn => [turn, new Map()]))
   if (!calls.size) return []
+  let visibility
+  const variableVisibility = () => visibility ??= Promise.resolve().then(readVariableVisibility)
 
   for (const event of await readEvents(sessionId)) {
     if (event?.type !== 'tool/call' && event?.type !== 'tool/result') continue
@@ -28,7 +42,9 @@ export async function storyToolCalls(sessionId, turns, readEvents) {
         if (!call || call.status !== 'unresolved') continue
         call.status = result.isError || data.error ? 'error' : 'success'
         if (call.name !== 'tavern_roll') {
-          call.result = preview(result.content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n'))
+          const text = result.content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n')
+          call.result = preview(call.name === 'tavern_read_variables' && call.status === 'success'
+            ? await variableResultText(data.meta, text, variableVisibility) : text)
         }
       }
     }

@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 // Exercise the public plugin registration and real React effects/events. Only
 // the DSH host and HTTP boundary are fixtures; no component source extraction.
 // stageClient: the page loads the built stage client through the core's hold and loader, as in production.
-export async function openTavernSettings(t, { settings, respond, exposeModelSlotGroups = false, section: pageSection, provided, sessionId, beforeRender, stageClient = false, sidebarStart = false, browserExecutable, renderPropsCode, contextOptions } = {}) {
+export async function openTavernSettings(t, { settings, respond, exposeModelSlotGroups = false, section: pageSection, provided, sessionId, beforeRender, stageClient = false, sidebarStart = false, displayPreferences = false, browserExecutable, renderPropsCode, contextOptions } = {}) {
   const executablePath = browserExecutable || process.env.PLAYWRIGHT_EXECUTABLE_PATH
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(executablePath ? { executablePath } : {}) })
   t.after(() => browser.close())
@@ -18,7 +18,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     // the core's on-demand loader imports the built stage client (packages/dsh-tavern-stage/lib/client.js)
     if (stageClient && route.request().url().endsWith('/api/dsh-tavern/client-assets/stage-client.mjs'))
       return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client.js', import.meta.url), 'utf8') })
-    // the stage's Live2D module, imported by 舞台配置 › 运行库 (its Live2D entry)
+    // the stage's Live2D module, imported by 舞台引擎 › 运行库 (its Live2D entry)
     if (stageClient && route.request().url().endsWith('/api/dsh-tavern/client-assets/live2d-client.mjs'))
       return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client/live2d-client.mjs', import.meta.url), 'utf8') })
     if (!route.request().url().includes('/api/')) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
@@ -36,6 +36,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       else if (method === 'getSpineRuntimeStatus') result = { installed: false, runtime: '', importSupported: true }
       else if (method === 'getWebSearchStatus') result = { provider: 'tavern-search', attempts: [] }
       else if (method === 'listPresets') result = { presets: [], activePresetPath: '' }
+      else if (method === 'getPlayerPersonas') result = { playerPersonas: { items: [], defaultId: '', cardDefaults: {} } }
       else if (method === 'getUserPreferenceProfile') result = { userProfile: { profiles: [], defaultProfileId: '' } }
       else if (method === 'getCandidatePreferences') result = { candidateDismissMode: 'after-fill' }
       else if (method === 'confirmSessionPatch') result = {}
@@ -62,17 +63,22 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
   if (exposeModelSlotGroups) source = source.replace('function TavernModelSlotGroups({', 'window.__modelSlotGroups = TavernModelSlotGroups; function TavernModelSlotGroups({')
   await page.addScriptTag({ content: source })
   const section = provided || sidebarStart ? '' : pageSection || (sessionId ? 'dsh-tavern: conversation settings tab' : 'dsh-tavern: settings section')
-  await page.evaluate(async ({ section, provided, sessionId, stageClient, sidebarStart, renderPropsCode }) => {
-    let Settings
+  await page.evaluate(async ({ section, provided, sessionId, stageClient, sidebarStart, displayPreferences, renderPropsCode }) => {
+    let Settings, currentTab
     // stageClient: the core's stage client hold and loader run, and the loader's ctx.plugin applies the stage plugin
     // with the core's tavernStageFrontend.
-    const services = {}, stageEffects = ['dsh-tavern: stage client hold', 'dsh-tavern: stage client loader']
+    // The 舞台设置 tab is the core's (registered with it, not with the stage client) and comes with the loader.
+    const services = {}, stageEffects = ['dsh-tavern: stage client hold', 'dsh-tavern: stage client loader', 'dsh-tavern: dialogue bubbles tab']
     const stageCtx = { provide() {}, get: name => services[name], effect(run) { return run() } }
     const tabs = new Map()
-    const sidebarEffects = ['dsh-tavern: stage config tab', 'dsh-tavern: header item catalog', 'dsh-tavern: native start page', 'tavernUi.registerStartGroup()']
+    const sidebarEffects = ['dsh-tavern: stage config tab', 'dsh-tavern: player personas tab', 'dsh-tavern: header item catalog', 'dsh-tavern: native start page', 'tavernUi.registerStartGroup()']
     if (sidebarStart) tabs.set('dsh-asset-library:library', { id: 'dsh-asset-library:library', title: '舞台素材', order: 9.5 })
-    const registry = { guide: () => [...tabs.values()].sort((a, b) => a.order - b.order)
-      .map(tab => ({ kind: tab.id, title: () => tab.title, icon: tab.icon })) }
+    const registryListeners = new Set()
+    const registry = {
+      guide: () => [...tabs.values()].sort((a, b) => a.order - b.order)
+        .map(tab => ({ kind: tab.id, title: () => tab.title, icon: tab.icon })),
+      subscribe(listener) { registryListeners.add(listener); return () => registryListeners.delete(listener) }
+    }
     window.__tavernTestSlots = []
     const testSignals = new EventTarget()
     window.__tavernTestSignal = (id, kind) => testSignals.dispatchEvent(new Event(id + ':' + kind))
@@ -83,16 +89,31 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       plugin(plugin) { return plugin.apply(stageCtx) },
       get(name) { if (name === 'sidebarRightTabs') return registry },
       sessions: { subagentAddress() {}, list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} } },
-      betterSidebar: { registerTab(spec) {
-        tabs.set(spec.id, spec)
-        if (!sidebarStart) Settings = () => modules.react.createElement(spec.component, { scope: { sessionId } })
-      } },
+      betterSidebar: {
+        registerTab(spec) {
+          tabs.set(spec.id, spec)
+          registryListeners.forEach(listener => listener())
+          if (!sidebarStart && spec.id !== 'dsh-tavern:player-personas' && spec.id !== 'dsh-tavern:bubbles') Settings = () => modules.react.createElement(spec.component, { scope: { sessionId } })
+          return () => { if (tabs.get(spec.id) === spec) { tabs.delete(spec.id); registryListeners.forEach(listener => listener()) } }
+        },
+        // As the right sidebar does: the open tab's body is whatever is registered for its type now, else its fallback line.
+        openTab({ type, meta }, scope) {
+          currentTab = { id: type, meta, scope }
+          render(TabBody, { type, scope, tab: currentTab })
+        },
+        updateTab(id, patch) {
+          if (currentTab?.id !== id) return
+          currentTab = { ...currentTab, ...patch }
+          render(TabBody, { type: id, scope: currentTab.scope, tab: currentTab })
+        }
+      },
       tavernSessionSignals: { subscribe(id, kind, listener) {
         const key = id + ':' + kind
         testSignals.addEventListener(key, listener)
         return () => testSignals.removeEventListener(key, listener)
       } },
-      effect(run, label) { if (label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label))) return run() },
+      effect(run, label) { if (label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
+      (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run() },
       slots: { inject(name, run) { window.__tavernTestSlots.push(name); return run() }, register(_spec, Component) { Settings = Component } }
     }
     window.client.apply(host)
@@ -103,9 +124,14 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     const renderProps = renderPropsCode ? new Function('modules', 'return ' + renderPropsCode)(modules) : {};
     const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
     const render = (Component, props) => root.render(modules.react.createElement(Component, props))
-    const useTabInfo = () => ({ tab: { actions: { openTab: id => render(tabs.get(id).component, { scope: {} }) } } })
+    function TabBody({ type, ...props }) {
+      const spec = modules.react.useSyncExternalStore(registry.subscribe, () => tabs.get(type))
+      return spec ? modules.react.createElement(spec.component, props) : modules.react.createElement('p', { 'data-sidebar-right-unavailable': true }, '这类内容还没有可用的查看方式。')
+    }
+    window.__tavernTestOpenTab = type => host.betterSidebar.openTab({ type }, { sessionId })
+    const useTabInfo = () => ({ tab: { actions: { openTab: type => host.betterSidebar.openTab({ type }, {}) } } })
     render(Settings, { renderSlot: () => null, useTabInfo, ...renderProps })
-  }, { section, provided, sessionId, stageClient, sidebarStart, renderPropsCode })
+  }, { section, provided, sessionId, stageClient, sidebarStart, displayPreferences, renderPropsCode })
   t.after(() => { if (errors.length) throw Error(errors.join('\n')) })
   return { page, calls }
 }

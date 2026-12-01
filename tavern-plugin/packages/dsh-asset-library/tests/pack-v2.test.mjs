@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'
+import fsPromises from 'node:fs/promises'
 import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, lstat, utimes } from 'node:fs/promises'
 import { createAssetPackService } from '../src/pack-v2/service.js'
 import { createAssetPackService as createBuiltAssetPackService } from '../lib/pack-v2/service.js'
@@ -641,4 +642,37 @@ test('all native entry kinds accept optional free-text remarks, never variant co
     const variant={kind,id:identity.id,name:identity.name,...(kind==='skins'?{}:{enabled}),recall:identity.recall,directorNote:'',variants:{default:'main',entries:[{id:'main',name:'Main',content:{...variantContent,remark:'not content'}}]}}
     assert.throws(()=>validateAsset(variant))
   }
+})
+
+// Windows refuses a rename over a file another process holds open (EPERM). The block clears after a while.
+const isLiveManifest = file => path.basename(file) === 'manifest.json' && path.basename(path.dirname(path.dirname(file))) === 'packs'
+function blockedRename(blocked) {
+  const {rename} = fsPromises
+  const state = {calls:0, failures:0}
+  state.rename = async (from, to) => {
+    if (blocked(to, state)) { state.failures++; throw Object.assign(new Error('EPERM: operation not permitted, rename'), {code:'EPERM'}) }
+    state.calls++
+    return rename(from, to)
+  }
+  return state
+}
+test('a manifest held open by another process only delays the save', async t => {
+  const block = blockedRename((to, s) => isLiveManifest(to) && s.failures < 3)
+  const {service,root} = await fixture(t,{renameFile:block.rename,retrySleep:async () => {}})
+  const initial = snap(await install(service,root))
+  const saved = await service.patchPack({packId:PACK_ID,expectedRevision:initial.revision,patch:{name:'Renamed'}})
+  assert.equal(block.failures,3)
+  assert.equal((await service.getPackSnapshot({packId:PACK_ID})).manifest.name,'Renamed')
+  assert.ok(saved)
+})
+test('a rollback blocked by the same open file waits too and never needs recovery', async t => {
+  // 8 attempts per replace: the save gives up on the manifest, then the rollback is blocked twice more before it clears.
+  const block = blockedRename((to, s) => isLiveManifest(to) && s.failures < 10)
+  const {service,root,assetRoot} = await fixture(t,{renameFile:block.rename,retrySleep:async () => {}})
+  const initial = snap(await install(service,root))
+  const failure = await service.patchPack({packId:PACK_ID,expectedRevision:initial.revision,patch:{name:'Blocked'}}).then(() => null, error => error)
+  assert.equal(failure?.code,'EPERM')
+  assert.equal(block.failures,10)
+  assert.deepEqual(await service.getPackSnapshot({packId:PACK_ID}),initial)
+  assert.deepEqual(await readdir(path.join(assetRoot,'staging')),[])
 })

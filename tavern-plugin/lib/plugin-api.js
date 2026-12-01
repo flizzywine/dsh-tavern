@@ -1,11 +1,11 @@
+import { numberParagraphs } from './domain/stage-paragraphs.js'
 import { createHostBehaviorPolicies } from './domain/plugin-host-behavior.js'
 import { MAX_PLUGIN_DATA } from './domain/plugin-data-store.js'
 import { createHash } from 'node:crypto'
-import { isMvuUpdateEntry } from './domain/worldbook-mvu-entry.js'
 import { createPluginGameModes } from './domain/plugin-game-mode.js'
 import { createGameModeAgents } from './domain/game-mode-agents.js'
 import { createPluginTaskExecution } from './domain/plugin-task-execution.js'
-import { createBodyGenerationProviders } from './domain/body-generation-providers.js'
+import { createBodyGenerationProviders, STCONTEXT_BODY_PROVIDER, stcontextDefaultMode } from './domain/body-generation-providers.js'
 import { pluginMember, pluginMemberId, registerPluginMember } from './domain/background-members.js'
 import { CUSTOM_EVENT, STORY_EVENTS } from './domain/story-events.js'
 import { bounded, untilAborted } from './domain/plugin-callback.js'
@@ -17,6 +17,7 @@ import { normalizeGameSettings, coerceSetting, settingValues } from './domain/pl
 import { TAVERN_PLUGIN_API_VERSION } from './domain/plugin-manifest.js'
 import { createWritingPreparation } from './domain/writing-preparation.js'
 import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
+import { CHARACTER_DESIGN_PLUGIN } from './host/character-design.js'
 
 // The public `tavern` service for third-party DSH plugins (docs/plugin-api.md).
 // Only additive changes are allowed here: published plugins depend on every
@@ -54,7 +55,7 @@ const MAX_TASK_TITLE = 40
 const MAX_TASK_DESCRIPTION = 500
 const MAX_CARD_OPERATIONS = 200
 const MAX_CARD_VALUE = 2 * 1024 * 1024
-const TOOL_MODES = ['play', 'card']
+const TOOL_MODES = ['play', 'card', 'story', 'script']
 const TASK_PHASES = Object.freeze({ before: '结算前', parallel: '与结算同时', after: '结算后' })
 const MAX_PUBLISHED_STATE = 256 * 1024
 const MAX_PUBLISHED_ENTRIES = 2000
@@ -185,6 +186,7 @@ function linkedRecordChange({ packId, figureId, release, identity } = {}) {
 }
 
 export function createTavernPluginApi(deps) {
+  const workbenchTaskEntries = new Map()
   const guideSources = new Map()
   const settledHandlers = new Set()
   const removedHandlers = new Set()
@@ -220,13 +222,17 @@ export function createTavernPluginApi(deps) {
     }
     return name
   }
-  const capabilities = Object.freeze({ gameMode: 1, hostBehavior: 1, controlInput: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
+  const capabilities = Object.freeze({ turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
+    ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
+    ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
+    ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
     ...(deps.writingSources ? { writingPreparation: 8 } : {}),
     ...(deps.readTavernSettings && deps.updateTavernSettings ? { bodyGenerationDefaults: 1 } : {}),
     ...(deps.generationPresets ? { generationPresets: 1 } : {}),
     ...(deps.regenerateLatest ? { regenerateTurn: 1 } : {}),
     ...(deps.decisionJudge ? { decisionJudge: 1 } : {}),
     ...(deps.damperSettings ? { damperSettings: 1 } : {}),
+    ...(deps.characterDesignRuntime ? { characterDesignRuntime: 1 } : {}),
     ...(deps.narrativeDamper ? { narrativeDamper: 1 } : {}) })
   // 叙事阻尼器设置的宿主实现（lib/domain/damper-settings.js）；缺失时如实报「不支持」，不假装成功。
   function requireDamperSettings() {
@@ -328,7 +334,8 @@ export function createTavernPluginApi(deps) {
   })
 
   const taskExecution = createPluginTaskExecution({
-    runTask: deps.runTask, currentKey: deps.currentKey,
+    runTask: deps.runTask, currentKey: deps.currentKey, data: deps.data,
+    turnState, recallTaskHistory: deps.recallTaskHistory,
     readLatestSettledTurn: deps.readLatestSettledTurn, readPendingTurn: deps.readPendingTurn,
     requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks,
   })
@@ -435,6 +442,7 @@ export function createTavernPluginApi(deps) {
     return {
       gameId: material.sessionId, turn: material.turn, textVersion: material.key, greeting: material.greeting === true,
       text: material.text, rawText: material.source,
+      paragraphs: numberParagraphs(material.text),
       // assetPacks: the asset packs this card plays with, so a plugin can keep to the figures of this card's packs.
       card: { id: material.card.path, name: material.card.name, ...(deps.cardAssetPacks ? { assetPacks: await deps.cardAssetPacks(material.card.path) } : {}) },
       variables: variables ?? null
@@ -514,14 +522,76 @@ export function createTavernPluginApi(deps) {
     }, label)
   }
 
-  async function collectSections(registry, context, label, disabled) {
+  function workbenchToolNames(names) {
+    if (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim() || name.trim() !== name)) {
+      throw new TypeError('tools 必须是工具名称数组')
+    }
+    return new Set(names)
+  }
+
+  const workbenchTasks = {
+    async list() {
+      const entries = await Promise.all([...workbenchTaskEntries].map(async ([task, entry]) => {
+        const { owner, label, description, order } = entry
+        if (await accessScope(owner) || workbenchTaskEntries.get(task) !== entry) return null
+        return { task, label, description, order }
+      }))
+      return entries.filter(Boolean).sort((a, b) => a.order - b.order || a.task.localeCompare(b.task))
+    },
+    async forChat(chat) {
+      const task = chat?.task
+      if (chat?.mode !== 'card' || typeof task !== 'string' || !task.includes('/')) return null
+      const entry = workbenchTaskEntries.get(task)
+      if (!entry || await accessScope(entry.owner) || workbenchTaskEntries.get(task) !== entry) {
+        throw new Error('工作台任务不可用：' + task + '。请检查提供此任务的插件是否已加载。')
+      }
+      const cardPath = chat.cardPath || ''
+      const context = {
+        gameId: chat.sessionId,
+        chat: { mode: chat.mode, cardPath, task },
+        card: cardPath ? { path: cardPath, name: chat.cardName } : null,
+        resources: chat.workspace?.mountedResources || []
+      }
+      async function value(field, tools) {
+        try {
+          const source = entry[field]
+          const input = tools === undefined ? context : { ...context, tools }
+          const result = typeof source === 'function' ? await bounded(source(structuredClone(input)), '工作台任务 ' + field) : source
+          if (field === 'tools') return workbenchToolNames(result)
+          if (typeof result !== 'string') throw new TypeError(field + ' 必须返回字符串')
+          return result.slice(0, MAX_SECTION_TEXT)
+        } catch (error) {
+          recordError(chat.sessionId, entry.owner, '工作台任务 ' + field, error)
+          throw error
+        }
+      }
+      return {
+        inherit: entry.inherit,
+        intro: () => value('intro'),
+        tools: typeof entry.tools === 'function' ? schemas => value('tools', schemas) : () => entry.tools,
+        async system(schemas) {
+          const text = (await value('system', schemas)).trim()
+          return text ? { name: 'tavern-plugin:' + entry.owner + ':workbench-task:' + entry.id, text, interpolate: false } : null
+        }
+      }
+    }
+  }
+
+  async function collectSections(registry, context, label, disabled, signal) {
     const entries = Array.from(registry.values()).filter(entry => !disabled?.has(entry.owner) && (entry.target || 'story') === (context.target || 'story')).sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))
     const collected = await Promise.all(entries.map(async entry => {
       let text
-      try { text = typeof entry.text === 'function' ? await bounded(entry.text(structuredClone(context)), label) : entry.text }
+      try {
+        text = typeof entry.text === 'function'
+          ? await bounded(entry.text({ ...structuredClone(context), ...(signal ? { signal } : {}) }), label)
+          : entry.text
+      }
       catch (error) { recordError(context.gameId, entry.owner, label, error); return null }
       if (typeof text !== 'string' || !text.trim()) return null
-      return { name: 'tavern-plugin:' + entry.owner + ':' + entry.name, owner: entry.owner, ...(entry.position === 'before' || entry.position === 'last' ? { position: entry.position } : {}), text: entry.unbounded ? text.trim() : text.trim().slice(0, MAX_SECTION_TEXT) }
+      return { name: 'tavern-plugin:' + entry.owner + ':' + entry.name, owner: entry.owner,
+        ...(entry.position === 'before' || entry.position === 'last' ? { position: entry.position } : {}),
+        ...(entry.writingReference ? { writingReference: true } : {}),
+        text: entry.unbounded ? text.trim() : text.trim().slice(0, MAX_SECTION_TEXT) }
     }))
     return collected.filter(Boolean)
   }
@@ -693,12 +763,12 @@ export function createTavernPluginApi(deps) {
       if (!imageGateProvider) return
       await imageGateProvider.beforePlan({ gameId, turn, signal })
     },
-    async imagePackCharacters({ gameId, turn, anchor, subjects, includeReferences = true } = {}) {
+    async imagePackCharacters({ gameId, turn, anchor, para, subjects, includeReferences = true } = {}) {
       if (!deps.imagePackCharacters) return []
       await guardScope(ownerOf(this), { gameId })
       const material = await requireTurn(gameId, turn)
       const packIds = await deps.cardAssetPacks(material.card.path)
-      const worn = subjects && imageGateProvider ? await imageGateProvider.wearing({ gameId, turn, anchor }) : []
+      const worn = subjects && imageGateProvider ? await imageGateProvider.wearing({ gameId, turn, anchor, ...(para ? { para } : {}) }) : []
       return deps.imagePackCharacters(packIds, subjects?.map(subject => ({
         ...subject, outfitId: subject.outfitId || worn.find(row => subject.characterId === `pack:${row.packId}:${row.figureId}`)?.outfitKey,
       })), includeReferences === true)
@@ -717,7 +787,7 @@ export function createTavernPluginApi(deps) {
       if (!deps.readFigurePicture) throw Object.assign(new Error('素材库未启用'), { code: 'NOT_FOUND' })
       return deps.readFigurePicture({ packId, figureId, id })
     },
-    async beforeImageGenerate({ gameId, turn, anchor, subjects, signal } = {}) {
+    async beforeImageGenerate({ gameId, turn, anchor, para, subjects, signal } = {}) {
       if (typeof gameId !== 'string' || !gameId || !Array.isArray(subjects) || subjects.length > 16) throw new TypeError('beforeImageGenerate 需要 gameId 与最多 16 个 subjects')
       if (!imageGateProvider) return {}
       const ids = [...new Set(subjects.map(subject => subject?.characterId).filter(id => typeof id === 'string' && id))]
@@ -725,7 +795,7 @@ export function createTavernPluginApi(deps) {
       const records = (await Promise.all(ids.flatMap(characterId => libraries.map(({ providerId }) => imageCatalog.record('getCharacter', {}, { providerId, characterId })
         .then(found => found.character, error => { if (error.code === 'NOT_FOUND') return null; throw error }))))).filter(Boolean)
       const linked = records.filter(record => record.figureId && record.figurePackId)
-      const worn = linked.length && Number.isSafeInteger(turn) ? await imageGateProvider.wearing({ gameId, turn, anchor }) : []
+      const worn = linked.length && Number.isSafeInteger(turn) ? await imageGateProvider.wearing({ gameId, turn, anchor, ...(para ? { para } : {}) }) : []
       const outfits = Object.fromEntries(linked.flatMap(record => {
         const row = worn.find(item => item.packId === record.figurePackId && item.figureId === record.figureId)
         return row && record.outfits?.some(outfit => outfit.id === row.outfitKey) ? [[record.id, row.outfitKey]] : []
@@ -904,8 +974,9 @@ export function createTavernPluginApi(deps) {
     // status() → { ready, reason?, model?, maxReferences } describes the plugin's current channel;
     // generate({ prompt, references: [{ data, mediaType }], width, height, background, quality, signal })
     // → { data, mediaType }. A thrown error with requestMayHaveSucceeded === false says nothing was billed.
-    // presets(): optional read-only list of the style presets generate({ promptPreset }) accepts.
-    imageProvider({ id, label, status, generate, models, presets } = {}) {
+    // presets(): optional read-only list of the style presets generate({ promptPreset }) accepts (the selected one `active`).
+    // registerPreset(definition) → undo: optional; Tavern registers the styles a card or a pack carries (随卡 / 随包) with it.
+    imageProvider({ id, label, status, generate, models, presets, registerPreset } = {}) {
       const owner = ownerOf(this)
       sectionName(id)
       if (typeof label !== 'string' || !label.trim() || label.trim().length > 30) throw new Error('label 必须是 1–30 字')
@@ -913,8 +984,9 @@ export function createTavernPluginApi(deps) {
       if (typeof generate !== 'function') throw new TypeError('imageProvider 需要 generate 函数')
       if (models !== undefined && typeof models !== 'function') throw new TypeError('models 必须是函数')
       if (presets !== undefined && typeof presets !== 'function') throw new TypeError('presets 必须是函数')
+      if (registerPreset !== undefined && typeof registerPreset !== 'function') throw new TypeError('registerPreset 必须是函数')
       const key = owner + '/' + id
-      const entry = { id: key, owner, label: label.trim(), models, presets,
+      const entry = { id: key, owner, label: label.trim(), models, presets, registerPreset,
         status: async (input = {}) => {
           const value = await bounded(Promise.resolve().then(() => status({ ...input })), '生图渠道 ' + key, POOL_TIMEOUT_MS)
           const maxReferences = Number.isSafeInteger(value?.maxReferences) && value.maxReferences > 0 ? value.maxReferences : 0
@@ -1060,6 +1132,11 @@ export function createTavernPluginApi(deps) {
       if (!deps.pluginData) throw new Error('当前 Tavern 不支持插件数据')
       await deps.pluginData.save(owner, data)
     },
+    ...(deps.pluginData?.update ? { async updatePluginData(update) {
+      const owner = ownerOf(this)
+      if (typeof update !== 'function') throw new TypeError('updatePluginData 需要更新函数')
+      return await deps.pluginData.update(owner, update)
+    } } : {}),
 
     getPluginDataLimits() { return { maxBytes: MAX_PLUGIN_DATA } },
     async readPluginData() {
@@ -1115,6 +1192,8 @@ export function createTavernPluginApi(deps) {
       const entry = { owner: ownerOf(this), handler }
       return owned(this, () => { settingHandlers.add(entry); return () => settingHandlers.delete(entry) }, 'tavern.onGameSettingsChanged()')
     },
+
+    numberParagraphs,
 
     async getTurn({ gameId, turn } = {}) {
       const material = await deps.readTurn(gameIdOf(gameId), positiveTurn(turn))
@@ -1186,6 +1265,12 @@ export function createTavernPluginApi(deps) {
       return await deps.readCardContext(await requireTurn(gameId, turn))
     },
 
+    // Reuse the play-card and current constant worldbook projection as reference material.
+    async getStorySettingPrefix({ gameId } = {}) {
+      const game = await requireGame(gameId)
+      return (await deps.readStorySettingPrefix?.(game.sessionId)) ?? ''
+    },
+
     // The context Tavern's own story request used for this turn: the player input and each section, read-only.
     async getRequestContext({ gameId, turn } = {}) {
       const game = await requireGame(gameId)
@@ -1201,10 +1286,24 @@ export function createTavernPluginApi(deps) {
       return data
     },
 
+    async getGameCardId({ gameId } = {}) {
+      const game = await requireGame(gameId)
+      return (await deps.cardPathOf?.(game.sessionId)) ?? null
+    },
+
     // The picture of the game's character card, as a URL a page can show.
     async getCardImage({ gameId } = {}) {
       const game = await requireGame(gameId)
       return (await deps.readCardImage?.(game.sessionId)) ?? null
+    },
+
+    // The bundled authoring plugin needs the same coordinator and transactions as other save writers.
+    async characterDesignRuntime() {
+      const owner = ownerOf(this)
+      if (owner !== CHARACTER_DESIGN_PLUGIN || await accessScope(owner) || !deps.characterDesignRuntime) {
+        throw new Error('人物设计运行接口仅供全局内置人物设计插件使用')
+      }
+      return deps.characterDesignRuntime
     },
 
     // This game's character design archive (人物设计档案): the one text and pictures share.
@@ -1234,6 +1333,46 @@ export function createTavernPluginApi(deps) {
         script: card.script ? { title: card.script.title } : null,
         group: card.group || '', starred: Boolean(card.starred), error: card.readError || ''
       }))
+    },
+
+    async listScriptSources() {
+      if (await accessScope(ownerOf(this))) throw Object.assign(new Error('剧本库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
+      return await deps.scriptLibrary.listSourceTitles()
+    },
+
+    // 读取预设库中可用预设及当前对局正在使用的预设摘要（只读，仅向全局插件开放）。
+    async listPresets({ gameId } = {}) {
+      if (await accessScope(ownerOf(this))) throw Object.assign(new Error('预设库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
+      if (typeof deps.presetCatalog !== 'function') {
+        return { presets: [], gamePresetPath: '', gamePresetTitle: '' }
+      }
+      const sessionId = gameId !== undefined && gameId !== '' ? (await requireGame(gameId)).sessionId : ''
+      return structuredClone(await deps.presetCatalog(sessionId))
+    },
+
+    async searchScriptSource({ path, query = '', limit = 8, selection = 'candidates' } = {}) {
+      if (await accessScope(ownerOf(this))) throw Object.assign(new Error('剧本库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
+      if (typeof path !== 'string' || !path) throw new TypeError('path 需要使用 listScriptSources 返回的路径')
+      if (typeof query !== 'string' || query.length > 2000) throw new TypeError('query 需要是不超过 2000 字的文本')
+      if (!Number.isInteger(limit) || limit < 1 || limit > 12) throw new RangeError('limit 必须是 1–12 的整数')
+      if (selection !== 'candidates' && selection !== 'best-match') throw new TypeError('selection 必须是 candidates 或 best-match')
+      return await deps.scriptLibrary.searchSource({ path, query, limit, selection })
+    },
+
+    async getScriptSourceInfo({ path } = {}) {
+      if (await accessScope(ownerOf(this))) throw Object.assign(new Error('剧本库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
+      if (!deps.scriptLibrary?.inspectSource) throw Object.assign(new Error('当前版本不支持剧本库信息读取'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+      if (typeof path !== 'string' || !path) throw new TypeError('path 需要使用 listScriptSources 返回的路径')
+      return await deps.scriptLibrary.inspectSource({ path })
+    },
+
+    async readScriptRange({ path, start = 0, count = 8 } = {}) {
+      if (await accessScope(ownerOf(this))) throw Object.assign(new Error('剧本库仅向全局插件开放'), { code: 'TAVERN_PLUGIN_SCOPE' })
+      if (!deps.scriptLibrary?.readSourceRange) throw Object.assign(new Error('当前版本不支持剧本库顺序读取'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+      if (typeof path !== 'string' || !path) throw new TypeError('path 需要使用 listScriptSources 返回的路径')
+      if (!Number.isInteger(start) || start < 0) throw new RangeError('start 必须是不小于 0 的整数')
+      if (!Number.isInteger(count) || count < 1 || count > 20) throw new RangeError('count 必须是 1–20 的整数')
+      return await deps.scriptLibrary.readSourceRange({ path, start, count })
     },
 
     // A card's full JSON as Tavern plays it (its working copy), read-only.
@@ -1334,6 +1473,27 @@ export function createTavernPluginApi(deps) {
       return register.call(this, cardImporters, owner + '/' + id, entry, 'tavern.cardImporter()', '导入器 ' + id + ' 已注册')
     },
 
+    workbenchTask({ id, label, description = '', order = 100, intro = '', inherit = {}, system = '', tools } = {}) {
+      const owner = ownerOf(this)
+      sectionName(id)
+      if (typeof label !== 'string' || !label.trim()) throw new TypeError('label 必须是非空字符串')
+      if (typeof description !== 'string') throw new TypeError('description 必须是字符串')
+      if (!Number.isFinite(order)) throw new TypeError('order 必须是有限数值')
+      textOrFunction(intro); textOrFunction(system)
+      if (!inherit || typeof inherit !== 'object' || Array.isArray(inherit)) throw new TypeError('inherit 必须是对象')
+      const sources = { persona: true, cardReference: true, workspace: true, memory: true }
+      for (const [key, enabled] of Object.entries(inherit)) {
+        if (!Object.hasOwn(sources, key) || typeof enabled !== 'boolean') throw new TypeError('无效的 inherit 设置：' + key)
+        sources[key] = enabled
+      }
+      const names = tools === undefined || typeof tools === 'function' ? tools : workbenchToolNames(tools)
+      const key = owner + '/' + id
+      return register.call(this, workbenchTaskEntries, key, {
+        owner, id, label: label.trim(), description: description.trim(), order, intro,
+        inherit: Object.freeze(sources), system, tools: names
+      }, 'tavern.workbenchTask()', '工作台任务 ' + key + ' 已注册')
+    },
+
     // Where a tool this plugin registered with DSH shows: in play, in the card workbench, or both.
     // Tavern's own tools are not affected.
     toolNetwork({ name, capability = 'search' } = {}) {
@@ -1342,10 +1502,11 @@ export function createTavernPluginApi(deps) {
       return register.call(this, toolNetworks, name, { owner: ownerOf(this), capability }, 'tavern.toolNetwork()', '工具 ' + name + ' 的联网能力已被声明')
     },
 
-    toolModes({ name, modes } = {}) {
+    toolModes({ name, modes, instruction } = {}) {
       if (typeof name !== 'string' || !name || (deps.isControlledTool && deps.isControlledTool(name))) throw new TypeError('toolModes 只能设置插件自己注册的工具')
-      if (!Array.isArray(modes) || !modes.length || modes.some(mode => !TOOL_MODES.includes(mode))) throw new TypeError('modes 只能是 play、card 中的一项或两项')
-      return register.call(this, toolScopes, name, { owner: ownerOf(this), modes: [...new Set(modes)] }, 'tavern.toolModes()', '工具 ' + name + ' 的可见范围已被设置')
+      if (!Array.isArray(modes) || !modes.length || modes.some(mode => !TOOL_MODES.includes(mode))) throw new TypeError('modes 只能包含 play、card、story 或 script')
+      if (instruction !== undefined) textOrFunction(instruction)
+      return register.call(this, toolScopes, name, { owner: ownerOf(this), name, modes: [...new Set(modes)], text: instruction }, 'tavern.toolModes()', '工具 ' + name + ' 的可见范围已被设置')
     },
 
     // A task-only tool stays out of the request until one of these Skills is loaded in the
@@ -1477,8 +1638,11 @@ export function createTavernPluginApi(deps) {
       if (!(await bodyGenerators.list()).some(provider => provider.id === id)) throw new Error('请先注册正文生成器')
 
       const pluginModes = ['plugin-direct', 'plugin-tool-call']
-      const selectedMode = settings => settings?.storyGenerationProvider === id && pluginModes.includes(settings.storyGenerationMode)
-        ? settings.storyGenerationMode : 'host'
+      const isStcontext = id === STCONTEXT_BODY_PROVIDER
+      const selectedMode = settings => {
+        if (isStcontext) return stcontextDefaultMode(settings)
+        return settings?.storyGenerationProvider === id && pluginModes.includes(settings.storyGenerationMode) ? settings.storyGenerationMode : 'host'
+      }
       const present = settings => ({ mode: selectedMode(settings), hostRegex: settings?.storyPluginOutputRegex === true })
       if (mode === undefined && hostRegex === undefined) return present(await deps.readTavernSettings())
       if (mode !== undefined && mode !== 'host' && !pluginModes.includes(mode)) throw new Error('正文生成方式无效')
@@ -1487,7 +1651,7 @@ export function createTavernPluginApi(deps) {
       const patch = {}
       if (mode !== undefined) {
         patch.storyGenerationMode = mode
-        patch.storyGenerationProvider = mode === 'host' ? '' : id
+        patch.storyGenerationProvider = mode === 'host' && !isStcontext ? '' : id
       }
       if (hostRegex !== undefined) patch.storyPluginOutputRegex = hostRegex
       return present(await deps.updateTavernSettings(patch, { beforeWrite(current) {
@@ -1780,11 +1944,12 @@ export function createTavernPluginApi(deps) {
       return register.call(this, sections, owner + '\u0000' + target + '\u0000' + name, { owner, name, text, target }, 'tavern.promptSection()', '提示词段落 ' + name + ' 已注册')
     },
 
-    turnSection({ name, text, position = 'after', target = 'story' } = {}) {
+    turnSection({ name, text, position = 'after', target = 'story', writingReference = false } = {}) {
       const owner = ownerOf(this)
       sectionName(name); textOrFunction(text); contextTarget(target)
       if (!['before', 'after', 'last'].includes(position)) throw new Error("position 只能是 'before'、'after' 或 'last'")
-      return register.call(this, turnSections, owner + '\u0000' + target + '\u0000' + name, { owner, name, text, position, target }, 'tavern.turnSection()', '本轮上下文段落 ' + name + ' 已注册')
+      if (typeof writingReference !== 'boolean' || (writingReference && target !== 'story')) throw new Error('writingReference 只适用于正文段落')
+      return register.call(this, turnSections, owner + '\u0000' + target + '\u0000' + name, { owner, name, text, position, target, writingReference }, 'tavern.turnSection()', '本轮上下文段落 ' + name + ' 已注册')
     },
 
     guideSource({ name, text } = {}) {
@@ -1846,40 +2011,69 @@ export function createTavernPluginApi(deps) {
     },
 
     // Select references only; Tavern retains source ownership, rendering and mandatory entries.
-    worldbookStrategy({ name, label, description = '', select } = {}) {
+    worldbookStrategy({ name, label, description = '', enabled = false, select } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
       if (typeof select !== 'function') throw new TypeError('select 必须是函数')
-      if (!deps.worldbookStrategies || !deps.worldbookStrategyEntries || !deps.projectWorldbookSelection) throw new Error('世界书策略服务不可用')
+      if (typeof enabled !== 'boolean' && typeof enabled !== 'function') throw new TypeError('enabled 必须是布尔值或函数')
+      if (!deps.registerWorldbookStrategy) throw new Error('世界书策略服务不可用')
       const id = 'plugin-' + createHash('sha256').update(owner).digest('hex').slice(0, 16) + '-' + name
       return owned(this, () => {
         let active = true
-        const dispose = deps.worldbookStrategies.register({ id, label, description, project: async input => {
+        async function available(gameId) {
+          if (!active || !gameId) return false
+          const choices = await choicesFor(gameId)
+          return active && Boolean(choices.game) && !choices.disabled.has(owner)
+        }
+        async function shouldUse(input) {
           const gameId = input.chat?.sessionId
-          const fallback = () => deps.projectWorldbookSelection(input, null)
           try {
             input.signal?.throwIfAborted()
-            if (!active || !gameId || (await choicesFor(gameId)).disabled.has(owner)) return fallback()
+            if (enabled === false || !await available(gameId)) return false
             await guardScope(owner, { gameId })
-            const worldBook = await deps.worldbookStrategyEntries(input)
-            const entries = (worldBook?.view?.entries || []).filter(entry => entry.enabled !== false && !isMvuUpdateEntry(entry))
-              .map(({ ref, sourceUid, sourcePath, title, content, constant, primaryKeys, secondaryKeys, order, position, depth, role }) =>
-                ({ ref, sourceUid, sourcePath, title, content, constant, primaryKeys, secondaryKeys, order, position, depth, role }))
-            const request = select(structuredClone({ gameId, userText: input.userText || '', purpose: input.purpose || 'generation', entries }))
+            if (!active) return false
+            input.signal?.throwIfAborted()
+            if (enabled === true) return true
+            const request = enabled({ gameId })
+            const result = await bounded(input.signal ? untilAborted(request, input.signal) : request, '世界书策略启用条件 ' + name, POOL_TIMEOUT_MS)
+            input.signal?.throwIfAborted()
+            if (typeof result !== 'boolean') throw new TypeError('enabled 必须返回布尔值')
+            return active && result
+          } catch (error) {
+            input.signal?.throwIfAborted()
+            recordError(gameId, owner, '世界书策略启用条件 ' + name, error)
+            return false
+          }
+        }
+        async function selectForGame(input, { entries, history, scanText }) {
+          const gameId = input.chat?.sessionId
+          try {
+            input.signal?.throwIfAborted()
+            if (!await available(gameId)) return null
+            await guardScope(owner, { gameId })
+            if (!active) return null
+            input.signal?.throwIfAborted()
+            const candidates = entries.map(({ ref, sourceUid, sourcePath, title, content, constant, primaryKeys, secondaryKeys, order, position, depth, role, coolingDown }) =>
+              ({ ref, sourceUid, sourcePath, title, content, constant, primaryKeys, secondaryKeys, order, position, depth, role, coolingDown }))
+            const request = select(structuredClone({ gameId, userText: input.userText || '', purpose: 'generation', history, scanText, entries: candidates }))
             const result = await bounded(input.signal ? untilAborted(request, input.signal) : request, '世界书策略 ' + name, POOL_TIMEOUT_MS)
             input.signal?.throwIfAborted()
-            if (!active || (await choicesFor(gameId)).disabled.has(owner)) return fallback()
+            if (!await available(gameId)) return null
             await guardScope(owner, { gameId })
-            if (!Array.isArray(result) || result.some(ref => typeof ref !== 'string')) throw new Error('select 必须返回条目 ref 数组')
+            if (!active) return null
+            input.signal?.throwIfAborted()
+            const refs = Array.isArray(result) ? [...result] : null
+            if (!refs || refs.some(ref => typeof ref !== 'string')) throw new Error('select 必须返回条目 ref 数组')
             const allowed = new Set(entries.map(entry => entry.ref))
-            if (result.some(ref => !allowed.has(ref))) throw new Error('select 返回了不可用的条目 ref')
-            return deps.projectWorldbookSelection({ ...input, worldBook }, [...new Set(result)])
+            if (refs.some(ref => !allowed.has(ref))) throw new Error('select 返回了不可用的条目 ref')
+            return [...new Set(refs)]
           } catch (error) {
             input.signal?.throwIfAborted()
             recordError(gameId, owner, '世界书策略 ' + name, error)
-            return fallback()
+            return null
           }
-        } })
+        }
+        const dispose = deps.registerWorldbookStrategy({ id, label, description, shouldUse, select: selectForGame })
         return () => { active = false; dispose() }
       }, 'tavern.worldbookStrategy()')
     },
@@ -2279,20 +2473,27 @@ export function createTavernPluginApi(deps) {
     return (await collectSections(sections, context, '提示词段落', disabled)).map(({ name, text }) => ({ name, text }))
   }
 
-  async function guideSections(gameId) {
+  async function guideSections(gameId, { beforeBody, waitForGuide = beforeBody, signal, turn, storyTurn } = {}) {
     if (!guideSources.size || !gameId) return []
     const { game, disabled } = await choicesFor(gameId)
     if (!game) return []
-    const guides = await collectSections(guideSources, { gameId }, 'Guide 来源', disabled)
+    const context = {
+      gameId,
+      ...(beforeBody ? { beforeBody: true, waitForGuide } : {}),
+      ...(Number.isSafeInteger(turn) ? { turn } : {}),
+      ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {})
+    }
+    const guides = await collectSections(guideSources, context, 'Guide 来源', disabled, signal)
     return guides.filter(guide => !/<%|%>|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i.test(guide.text))
       .map(guide => ({ ...guide, text: guide.text.slice(0, 2000) }))
   }
 
   /** Seam: per-turn context for the story request, computed once while the turn is prepared. */
-  async function turnContext({ gameId, turn, input, target = 'story', subject }) {
+  async function turnContext({ gameId, turn, input, target = 'story', subject, signal, storyTurn }) {
     const context = { gameId, turn, input: String(input || ''), ...(target === 'story' ? {} : {target, subject}) }
     const { disabled } = await choicesFor(gameId)
-    const result = await collectSections(turnSections, context, '本轮上下文段落', disabled)
+    const result = await collectSections(turnSections, Number.isSafeInteger(storyTurn) ? { ...context, storyTurn } : context,
+      '本轮上下文段落', disabled, signal)
     const activeSources = Array.from(worldbookSources.values()).filter(entry => !disabled.has(entry.owner) && entry.target === target).sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))
     const sourceSections = await Promise.all(activeSources.map(async source => {
       let entries
@@ -2451,6 +2652,23 @@ export function createTavernPluginApi(deps) {
   function toolModesFor(name) {
     const entry = toolScopes.get(name)
     return entry ? entry.modes.slice() : null
+  }
+
+  async function playPluginToolNames(gameId, mode) {
+    const declared = [...toolScopes.values()].filter(entry => entry.modes.includes('play') || entry.modes.includes(mode))
+    if (!declared.length) return new Set()
+    const { game, disabled } = await choicesFor(gameId)
+    return new Set(game ? declared.filter(entry => !disabled.has(entry.owner)).map(entry => entry.name) : [])
+  }
+
+  async function toolInstructionSections(gameId, names) {
+    const entries = names.flatMap(name => {
+      const entry = toolScopes.get(name)
+      return entry?.text === undefined ? [] : [[name, entry]]
+    })
+    if (!entries.length) return []
+    const { disabled } = await choicesFor(gameId)
+    return (await collectSections(new Map(entries), { gameId }, '工具说明', disabled)).map(({ name, text }) => ({ name, text }))
   }
 
   /** Seam: the Skills that unlock a plugin-registered DSH tool; null when it is always offered. */
@@ -2616,7 +2834,8 @@ export function createTavernPluginApi(deps) {
     return results.sort((a, b) => (order.get(a.versionId) ?? 0) - (order.get(b.versionId) ?? 0))
   }
 
-  return Object.freeze({ resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, service, mvuProvider, mvuProviderActive, mvuProviderRegistered, capabilities, toolModesFor, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability, callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources, gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
+  return Object.freeze({ resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service, mvuProvider, mvuProviderActive, mvuProviderRegistered, capabilities, toolModesFor, playPluginToolNames, toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability, callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources, gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
+    characterDesignAvailable: () => handlers.get(CHARACTER_DESIGN_PLUGIN + '/read')?.owner === CHARACTER_DESIGN_PLUGIN,
     listGalleryProviderItems, readGalleryProviderImage, removeGalleryProviderItems,
     // The asset library's access to the 配图 人物库 records (registerImageLibrary schema 4); outside any card.
     imageCharacters: (op, input) => imageCatalog.record(op, {}, input),

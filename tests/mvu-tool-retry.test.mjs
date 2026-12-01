@@ -9,7 +9,6 @@ const input = { operationId: 'op', chatId: 'c', branchId: 'b', basedOnRevision: 
   sessionId: 's', messageId: 0, swipeId: 0, storyText: '测试正文',
   currentVariables: { stat_data: { hp: 10, location: 'door' } } }
 const call = operations => ({ name: 'mvu_submit_update', arguments: { operations } })
-const submitPosture = request => request.onToolCall({ name: 'posture_submit', arguments: { posture: '原地站立' } })
 const patch = [ { op: 'delta', path: '/hp', value: -1 }, { op: 'replace', path: '/location', value: 'hall' } ]
 
 function harness(model, { rejectAlways = false } = {}) {
@@ -38,7 +37,6 @@ function harness(model, { rejectAlways = false } = {}) {
 test('工具等待真实校验，失败回传错误后修正重试；整批回滚防止 delta 重复扣减', async () => {
   let completed = false
   const h = harness(async request => {
-    await submitPosture(request)
     const first = JSON.parse(await request.onToolCall(call(patch)))
     assert.equal(first.ok, false)
     assert.equal(first.retryable, true)

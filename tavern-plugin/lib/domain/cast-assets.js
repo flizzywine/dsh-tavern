@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { CAST_EMOTIONS } from './cast-annotation.js'
 import { readZipEntries } from './zip-entries.js'
 import { emotionRank, emotionSlot as emotionSlotOf, MAX_CARD_ASSET_BYTES } from './card-assets.js'
@@ -12,6 +12,8 @@ const MAX_IMAGE_BYTES = 16 * 1024 * 1024
 const MAX_CHARACTERS = 64
 const MAX_NAME = 24
 const IMAGE_TYPES = Object.freeze({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' })
+const IMAGE_FILE = /^[0-9a-f]{32}\.(png|jpe?g|webp|gif)$/
+const CARD_IMAGE_REFERENCE = /(^|[\s"'\x60(=])((?:embeded:\/\/|\/user\/images\/)[^\s"'\x60<>()\\]+)/g
 
 function invalid(message) { return Object.assign(new Error(message), { code: 'TAVERN_CAST_INVALID' }) }
 
@@ -40,6 +42,13 @@ export function createCastAssets({ store }) {
   const dirOf = cardPath => 'cast-assets/' + hash(String(cardPath))
   const empty = () => ({ version: 1, characters: [] })
   const valid = value => value && value.version === 1 && Array.isArray(value.characters)
+  const secret = randomBytes(32)
+  const imageToken = (key, file) => createHmac('sha256', secret).update(key + '/' + file).digest()
+
+  function hasImageAccess(key, file, access) {
+    if (!/^[0-9a-f]{64}$/.test(key) || !IMAGE_FILE.test(file) || !/^[A-Za-z0-9_-]{43}$/.test(access)) return false
+    return timingSafeEqual(Buffer.from(access, 'base64url'), imageToken(key, file))
+  }
 
   async function read(cardPath) {
     const value = cardPath ? await store.readJson(dirOf(cardPath) + '/cast.json') : null
@@ -180,13 +189,74 @@ export function createCastAssets({ store }) {
     return { cast: await read(cardPath), imported: written.length, skipped, characters: [...new Set(written.map(image => image.owner))] }
   }
 
-  /** A file kept only to be exported again (audio, models, unrecognized expressions). */
+  /** A file kept with the card (illustrations, audio, models, unrecognized expressions). */
   async function writeExtra(cardPath, bytes, ext) {
     if (!bytes?.length) throw invalid('文件为空')
     if (bytes.length > MAX_CARD_ASSET_BYTES) throw invalid('单个素材不能超过 ' + MAX_CARD_ASSET_BYTES / 1024 ** 2 + ' MiB')
     const file = hash(bytes).slice(0, 32) + '.' + (/^[a-z0-9]{1,10}$/.test(ext) ? ext : 'bin')
     await store.writeBytes(dirOf(cardPath) + '/files/' + file, bytes)
     return file
+  }
+
+  async function storeExtras(cardPath, items) {
+    const extras = []
+    for (const { type, name, ext, bytes, uri } of items) {
+      extras.push({ type: type.slice(0, 40), name, ext, file: await writeExtra(cardPath, bytes, ext), ...(uri ? { uri } : {}) })
+    }
+    return extras
+  }
+
+  function mergeExtras(manifest, extras) {
+    const identity = item => item.uri || [item.type, item.name, item.file].join('\0')
+    const next = new Map((manifest.extras || []).map(item => [identity(item), item]))
+    for (const item of extras) {
+      if (item.uri) next.delete(identity({ ...item, uri: undefined }))
+      next.set(identity(item), item)
+    }
+    manifest.extras = [...next.values()]
+  }
+
+  // Reimporting the same archive fills in embedded assets skipped by older importers.
+  async function restoreCardArchiveExtras(cardPath, items) {
+    const manifest = await read(cardPath)
+    const installed = new Set((manifest.extras || []).map(item => item.uri))
+    const extras = await storeExtras(cardPath, items.filter(item => item.uri && !installed.has(item.uri)))
+    if (extras.length) await update(cardPath, value => mergeExtras(value, extras))
+  }
+
+  async function cardImageProjection(cardPath) {
+    const key = hash(String(cardPath))
+    const manifest = await read(cardPath)
+    const exact = new Map(), byName = new Map()
+    for (const { uri, file } of manifest.extras || []) {
+      if (typeof uri !== 'string' || !uri.startsWith('embeded://') || !IMAGE_FILE.test(file)) continue
+      const url = '/api/dsh-tavern/cast-asset?' + new URLSearchParams({ card: key, file, access: imageToken(key, file).toString('base64url') })
+      exact.set(uri, url)
+      const name = path.posix.basename(uri)
+      byName.set(name, byName.has(name) && byName.get(name) !== url ? null : url)
+    }
+    if (!exact.size) return undefined
+    function rewrite(value) {
+      if (typeof value === 'string') return value.replace(CARD_IMAGE_REFERENCE, (match, before, reference) => {
+        if (exact.has(reference)) return before + exact.get(reference)
+        if (!reference.startsWith('/user/images/')) return match
+        let file
+        try { file = decodeURIComponent(path.posix.basename(reference.split(/[?#]/, 1)[0])) }
+        catch { return match }
+        const url = byName.get(file)
+        return url ? before + url : match
+      })
+      if (!value || typeof value !== 'object') return value
+      let projected = value
+      for (const name of Object.keys(value)) {
+        const next = rewrite(value[name])
+        if (next === value[name]) continue
+        if (projected === value) projected = Array.isArray(value) ? value.slice() : { ...value }
+        Object.defineProperty(projected, name, { value: next, writable: true, enumerable: true, configurable: true })
+      }
+      return projected
+    }
+    return rewrite
   }
 
   /**
@@ -218,7 +288,7 @@ export function createCastAssets({ store }) {
       avatar = await image(collected.cover.bytes)
       if (!avatar) extras.push({ type: 'icon', name: 'main', ext: collected.cover.ext, file: await writeExtra(cardPath, collected.cover.bytes, collected.cover.ext) })
     }
-    for (const extra of collected.extras) extras.push({ type: extra.type.slice(0, 40), name: extra.name, ext: extra.ext, file: await writeExtra(cardPath, extra.bytes, extra.ext) })
+    extras.push(...await storeExtras(cardPath, collected.extras))
     for (const character of collected.cast) {
       let person
       try { person = castName(character.name) } catch { continue }
@@ -241,7 +311,7 @@ export function createCastAssets({ store }) {
         if (Object.keys(entry.voices).length) target.voices = { ...(target.voices || {}), ...entry.voices }
       }
       manifest.backgrounds = [...(manifest.backgrounds || []), ...backgrounds.filter(item => !(manifest.backgrounds || []).some(existing => existing.file === item.file))]
-      manifest.extras = [...(manifest.extras || []), ...extras.filter(item => !(manifest.extras || []).some(existing => existing.file === item.file && existing.type === item.type))]
+      mergeExtras(manifest, extras)
     })
     summary.sprites = sprites.length + cast.reduce((total, entry) => total + Object.keys(entry.sprites).length, 0)
     summary.backgrounds = backgrounds.length
@@ -307,11 +377,13 @@ export function createCastAssets({ store }) {
   }
 
   /** One stored image by the card's key (see keyOf), as the asset route serves it. */
-  async function readImage(key, file) {
-    if (!/^[0-9a-f]{64}$/.test(String(key)) || !/^[0-9a-f]{32}\.(png|jpg|webp|gif)$/.test(String(file))) return undefined
+  async function readImage(key, file, { embedded = false } = {}) {
+    if (!/^[0-9a-f]{64}$/.test(String(key)) || !IMAGE_FILE.test(String(file))) return undefined
     const bytes = await store.readBytes('cast-assets/' + key + '/files/' + file)
-    return bytes ? { bytes, mediaType: IMAGE_TYPES[file.split('.').pop()] } : undefined
+    if (!bytes) return undefined
+    const ext = embedded ? imageExtension(bytes) : file.split('.').pop()
+    return ext ? { bytes, mediaType: IMAGE_TYPES[ext] } : undefined
   }
 
-  return Object.freeze({ replaceManifest: (cardPath, manifest) => store.writeJson(dirOf(cardPath) + "/cast.json", manifest || empty()), read, movePath, setImage, removeImage, setCharacter, setVoice, removeCharacter, importSpritePack, importCardAssets, bindPacks, setPlugins, updatePlugin, restorePlugin, setStartDefaults, setSource, readFile, readImage, keyOf: cardPath => hash(String(cardPath)) })
+  return Object.freeze({ replaceManifest: (cardPath, manifest) => store.writeJson(dirOf(cardPath) + "/cast.json", manifest || empty()), read, movePath, setImage, removeImage, setCharacter, setVoice, removeCharacter, importSpritePack, importCardAssets, restoreCardArchiveExtras, cardImageProjection, bindPacks, setPlugins, updatePlugin, restorePlugin, setStartDefaults, setSource, readFile, readImage, hasImageAccess, keyOf: cardPath => hash(String(cardPath)) })
 }

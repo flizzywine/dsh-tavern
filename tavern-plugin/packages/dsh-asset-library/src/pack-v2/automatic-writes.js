@@ -16,6 +16,8 @@ import {dropVoices} from './voice-authoring.js'
 // Ordinary editing and automatic deltas use the same optional-field semantics.
 export function patchFigureDocument(before, patch) {
   check(before && !Object.hasOwn(patch, 'id'), '$.figure', 'Missing figure or attempted identity change')
+  // the image schema is the library's storage form (every write stores image pools), not a patchable field
+  check(!Object.hasOwn(patch, 'schemaVersion') || patch.schemaVersion === before.schemaVersion, '$.patch.schemaVersion', 'The image schema is not editable')
   const figure = {...before, ...structuredClone(patch)}
   for (const key of ['aliases', 'description', 'guidance', 'identityAppearance', 'identitySettei', 'heightCm', 'heightBasis', 'elevationCm', 'imageColor', 'autoColor', 'emotions', 'voice', 'extensions']) {
     if (patch[key] === null) delete figure[key]

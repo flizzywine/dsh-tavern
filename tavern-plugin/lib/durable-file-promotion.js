@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
+import replacement from '../packages/dsh-asset-library/lib/shared/replace-file.cjs'
 
-const TRANSIENT_RENAME_ERRORS = new Set(['EACCES', 'EBUSY', 'EPERM'])
-const RENAME_RETRY_DELAYS_MS = [25, 75, 150]
-const WINDOWS_RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600, 2000]
+const { replaceFile, renameRetryDelays: retryDelaysFor } = replacement
 const PENDING_MARKER = '.pending-'
 const WRITE_LOCK_SUFFIX = '.write-lock'
 const WRITE_LOCK_STALE_MS = 60_000
@@ -21,7 +20,7 @@ export function createDurableFilePromotion(options = {}) {
   const removeFile = options.remove ?? rm
   const sleep = options.sleep ?? ((delay) => new Promise((resolve) => setTimeout(resolve, delay)))
   const platform = options.platform ?? process.platform
-  const renameRetryDelays = platform === 'win32' ? WINDOWS_RENAME_RETRY_DELAYS_MS : RENAME_RETRY_DELAYS_MS
+  const renameRetryDelays = retryDelaysFor(platform)
   const writerId = options.writerId ?? randomUUID()
   const writeLockStaleMs = Number.isFinite(options.writeLockStaleMs) ? Math.max(1, Number(options.writeLockStaleMs)) : WRITE_LOCK_STALE_MS
   const writeQueues = new Map()
@@ -35,7 +34,7 @@ export function createDurableFilePromotion(options = {}) {
     for (let attempt = 0; ; attempt += 1) {
       try { await removeFile(lockPath, { force: true }); return } catch (error) {
         const delay = renameRetryDelays[attempt]
-        if (!TRANSIENT_RENAME_ERRORS.has(error?.code) || delay === undefined) throw error
+        if (!replacement.TRANSIENT_RENAME_ERRORS.has(error?.code) || delay === undefined) throw error
         await sleep(delay)
       }
     }
@@ -137,16 +136,7 @@ export function createDurableFilePromotion(options = {}) {
   }
   const readTarget = target => inspectTarget(target, file => readFile(file))
 
-  async function replaceTarget(temporary, target) {
-    for (let attempt = 0; ; attempt += 1) {
-      try { await renameFile(temporary, target); return } catch (error) {
-        const delay = renameRetryDelays[attempt]
-        if (!TRANSIENT_RENAME_ERRORS.has(error?.code)) throw error
-        if (delay === undefined) { error.dshTavernRenameRetriesExhausted = true; throw error }
-        await sleep(delay)
-      }
-    }
-  }
+  const replaceTarget = (temporary, target) => replaceFile(temporary, target, { rename: renameFile, sleep, platform })
 
   async function cleanupPending(target, exceptPath) {
     let names

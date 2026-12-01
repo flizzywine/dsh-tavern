@@ -1,3 +1,5 @@
+import { editableJobPrompt } from './planner.js'
+
 const IMAGE_KINDS = new Set(['dsh-tavern-image/image', 'dsh-tavern-comfy/image'])
 const TERMINAL = new Set(['done', 'failed', 'cancelled'])
 const DEFAULT_TIMEOUT_MS = 8 * 60 * 1000
@@ -177,7 +179,7 @@ export function createMediaActions({
         ...(job.channelId || task.input.channelId ? { channelId: job.channelId || task.input.channelId } : {}),
         replacement: { ...(current.data?.replacement || {}), jobId: task.jobId, state: 'ready', error: '', finishedAt: Date.now() },
       }
-      await tavern.update(current.id, { status: 'ready', attachment, progress: 1, error: '', data, actions: [{ id: 'image-edit', label: '改图' }], prompt: String(job.params?.rawTag || job.params?.tag || job.positive || task.input.prompt || '').slice(0, 12000) })
+      await tavern.update(current.id, { status: 'ready', attachment, progress: 1, error: '', data, actions: [{ id: 'image-edit', label: '改图' }], prompt: String(editableJobPrompt(job) || task.input.prompt || '').slice(0, 12000) })
     } catch (error) {
       if (!task.controller.signal.aborted) await finishFailure(task, error?.uncertain ? 'uncertain' : 'failed', error)
       else await finishStopped(task)
@@ -448,7 +450,7 @@ export function createMediaActions({
     if (input.operation === 'revise') {
       if (typeof revisePrompt !== 'function') throw new Error('当前插件不支持重新整理提示词')
       const sourceJob = await readJob(String(item.data?.replacement?.jobId || item.data?.jobId || ''))
-      const prompt = String(item.prompt || sourceJob?.promptText || sourceJob?.params?.rawTag || sourceJob?.params?.tag || sourceJob?.positive || '')
+      const prompt = String(sourceJob?.params?.rawTag || sourceJob?.params?.tag || item.prompt || sourceJob?.positive || '')
       const characters = Array.isArray(sourceJob?.params?.characters) ? sourceJob.params.characters : []
       await tavern.update(item.id, { activity: { label: '整理提示词', progress: null, cancellable: false } })
       let revised

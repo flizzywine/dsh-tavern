@@ -120,10 +120,17 @@ function image(value) { return typeof value === 'string' && ((value.length <= MA
 function fullUrl(value) { return typeof value === 'string' && (FULL_URL.test(value) || ASSET_IMAGE.test(value)) ? value : '' }
 function cardKey(cardPath) { return createHash('sha256').update(String(cardPath || '')).digest('hex').slice(0, 24) }
 
-export function importedBubbleFormat(entry, cardPath) {
-  const owner = entry.rawEntry?.extensions?.dsh_tavern_helper_extra?.forkDialogueBubbles
-  return owner?.version === 1 && owner.cardKey && owner.cardKey !== cardKey(cardPath) && !owner.figure
-    && entry.enabled !== false && entry.constant === true
+/** The 对话气泡 entries of a game's worldbook that the game delivers as worldbook text. `bubbles` is this card's
+ * 对话气泡: 'on' in effect, 'off' switched off on the card, null neither. This card's own entry only mirrors its
+ * settings (the foreground capabilities generate the format and roster from them), so it is never delivered. A format
+ * another card left in a bound book (a worldbook imported on its own) speaks for bubbles like a card that turns them
+ * on: it is an ordinary constant while this card neither has its own format nor switched bubbles off. */
+export function deliveredBubbleEntries(entries, cardPath, bubbles) {
+  const own = cardKey(cardPath)
+  return entries.filter(entry => {
+    const owner = entry.rawEntry?.extensions?.dsh_tavern_helper_extra?.forkDialogueBubbles
+    return !owner || (bubbles === null && owner.version === 1 && !!owner.cardKey && owner.cardKey !== own && !owner.figure)
+  })
 }
 
 export function normalizeBubbleConfig(value) {
@@ -224,19 +231,15 @@ export function bubbleInstruction(config, options = {}) {
 // The worldbook sync and prompt view consume the same rendering.
 export function bubbleFigureEntries(config, options = {}) {
   const current = options.voices ? resolveBubbleVoiceConfig(config, options.voices) : normalizeBubbleConfig(config)
-  const playerName = options.includePlayerName === false ? null : str(options.userName, 80) || '你'
-  return figureEmotionEntries(current, options.speakerRows, undefined, playerName)
+  return figureEmotionEntries(current, options.speakerRows, undefined, str(options.userName, 80) || '你')
 }
 // userName: this chat's player name, or the {{user}} macro for a shared worldbook (the sync passes it).
 function figureEmotionEntries(current, speakerRows = current.characters, characters = current.characters, userName) {
   if (!current.enabled) return []
   const roster = rosterGroups(current, speakerRows, characters)
   if (!roster.lines.length) return []
-  const playerRule = userName === null
-    ? "Use the current player name for the player's own lines.\n"
-    : PROMPT_PROSE.p027.replaceAll('{{user}}', () => userName)
   return [{figure:'common-roster', packIds:roster.packIds, name:'说话人名单', comment:'说话人名单',
-    content:promptSection('speaker_roster', PROMPT_PROSE.p001 + playerRule + (roster.hasTranslation ? PROMPT_PROSE.p019 : '') + roster.lines.join('\n')), constant:true, primaryKeys:[]}]
+    content:promptSection('speaker_roster', PROMPT_PROSE.p001 + PROMPT_PROSE.p027.replaceAll('{{user}}', () => userName) + (roster.hasTranslation ? PROMPT_PROSE.p019 : '') + roster.lines.join('\n')), constant:true, primaryKeys:[]}]
 }
 // One roster entry per speaker, in the roster's own line format (its `Variants:` line, then the speaker line):
 // what a speaker means to the prompt, so an edit to it is a change of this text.

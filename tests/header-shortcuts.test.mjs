@@ -21,7 +21,7 @@ test('客户端顶栏默认值与服务端一致，设置在首次读取前就�
     document: dom.window.document,
     window: dom.window,
     tavernViewTabItems: value => value && Array.isArray(value.items) ? ['chat'].concat(value.items.filter(id => id !== 'chat')) : ['chat'],
-    rpc: async () => ({ showPlayProcess: true, hideContextAndReasoning: true, headerItems: { display: 'icon', items: ['dsh-tavern:cards'] }, viewTabs: { items: ['chat', 'dsh-tavern:gallery'] } }),
+    rpc: async () => ({ debugViewEnabled: true, headerItems: { display: 'icon', items: ['dsh-tavern:cards'] }, viewTabs: { items: ['chat', 'dsh-tavern:gallery'] } }),
     // the store also drives the 调试视图 classes (debug.js); the shipped default is read before the first load.
     createDebugMigration: () => async () => {}, applyDebug() {}, TAVERN_HEADER_DEFAULT: value
   })
@@ -30,8 +30,6 @@ test('客户端顶栏默认值与服务端一致，设置在首次读取前就�
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.deepEqual(JSON.parse(JSON.stringify(store.snapshot().headerItems)), { display: 'icon', items: ['dsh-tavern:cards'] })
   assert.deepEqual(JSON.parse(JSON.stringify(store.snapshot().viewTabs)), { items: ['chat', 'dsh-tavern:gallery'] })
-  assert.equal(store.snapshot().showPlayProcess, true)
-  assert.equal(dom.window.document.documentElement.classList.contains('dsh-tavern-hide-process'), false, '即使调试视图关闭，也可独立显示工作过程')
   stop()
   dom.window.close()
 })
@@ -85,7 +83,7 @@ test('手机上最多保留三个快捷入口，导出优先，其余进 ⋮', (
 test('开始页区分常用资料与其他资料，同名插件分组按侧栏顺序合并', () => {
   const source = client.match(/const TAVERN_START_GROUPS = [\s\S]*?\n\t*\]\);\n/)[0] + client.match(/function tavernStartGroups\(options, pluginGroups\) \{[\s\S]*?\n\t*return groups;\n\t*\}/)[0]
   const groupsOf = vm.runInNewContext(source + '; tavernStartGroups', { Object, Set, Map, String, Array })
-  const common = ['dsh-tavern:cards', 'dsh-tavern:worldbooks', 'dsh-tavern:presets']
+  const common = ['dsh-tavern:cards', 'dsh-tavern:worldbooks', 'dsh-tavern:presets', 'dsh-tavern:player-personas']
   const materials = ['dsh-tavern:guide-library', 'dsh-tavern:card-memory', 'dsh-tavern:regex-library', 'dsh-tavern:resources', 'dsh-tavern:skills']
   const options = [...materials, ...common, 'a:settings', 'b:library', 'c:voice', 'dsh-tavern:transfer'].map(id => ({ id }))
   const groups = groupsOf(options, [{ title: '舞台装置', tabs: ['b:library'] }, { title: '舞台装置', tabs: ['c:voice', 'a:settings'] }])

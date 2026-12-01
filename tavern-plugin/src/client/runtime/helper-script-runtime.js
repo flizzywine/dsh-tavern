@@ -10,6 +10,14 @@
 			const mutationCoalesceMs = Math.max(0, options && options.mutationCoalesceMs !== undefined && options.mutationCoalesceMs !== null ? Number(options.mutationCoalesceMs) : 400);
 			const onReady = options && typeof options.onReady === "function" ? options.onReady : function () {};
 			const onMvuLoadState = options && options.onMvuLoadState || function () {};
+			const onButtons = options && options.onButtons || function () {};
+			let buttonSignature = "[]";
+			function publishButtons(buttons) {
+				const signature = JSON.stringify(buttons);
+				if (signature === buttonSignature) return;
+				buttonSignature = signature;
+				onButtons(buttons);
+			}
 			const initializationTimeoutMs = Math.max(1000, Number(options && options.initializationTimeoutMs) || 15000);
 			const companionTimeoutMs = Math.max(1000, Number(options && options.companionTimeoutMs) || 30000);
 			const eventTimeoutMs = Math.max(10, Number(options && options.eventTimeoutMs) || 15000);
@@ -259,6 +267,7 @@
 				clearCompanionDeadline(record);
 				record.frameResources.dispose();
 				records.delete(id);
+				publishButtons([]);
 				announcedReadinessKey = "";
 			}
 			function closeRecordUi() {
@@ -339,7 +348,7 @@
                         post(record, { type: "dsh-tavern-helper-context", context: record.context });
                     }
 				}
-				if (name !== "DSH_VARIABLE_EDIT" && !record.subscriptions.has(String(name))) return Promise.resolve(args);
+				if (name !== "DSH_VARIABLE_EDIT" && name !== "DSH_MVU_PARSE_MESSAGE" && !record.subscriptions.has(String(name))) return Promise.resolve(args);
 				const eventId = String(hostEventId || "") || "host-event-" + (++eventSequence);
 				const startedAt = now();
 				return new Promise(function (resolve, reject) {
@@ -668,6 +677,10 @@
 					return;
 				}
 				if (record.token !== data.token || record.reloading) return;
+				if (data.type === "dsh-tavern-embedded-image") {
+					replyToTavernEmbeddedImage(event, () => records.get("shared") === record && record.token === data.token && !record.reloading, hostWindow);
+					return;
+				}
 				if (data.type === "dsh-tavern-mvu-load-diagnostic") { recordMvuLoadDiagnostic(record, data.diagnostic); return; }
 				if (data.type === "dsh-tavern-mvu-load-state") {
 					const core = record.scripts.get("__dsh_official_mvu__");
@@ -708,6 +721,7 @@
 				}
 				if (data.type === "dsh-tavern-helper-reloading") {
 					record.reloading = true;
+					publishButtons([]);
 					clearCompanionDeadline(record);
 					return;
 				}
@@ -749,6 +763,15 @@
 							onMvuLoadState(record.mvuLoadState);
 						}
 						if (record.subscriptionsReady) resolveError("人物卡共享脚本沙箱", record.startedAt);
+						const buttons = [];
+						if (record.subscriptionsReady) for (const script of record.scripts.values()) {
+							const entries = data.buttons?.[script.id];
+							if (!script.subscriptionsReady || script.initializationFailed || !Array.isArray(entries)) continue;
+							for (const entry of entries) if (typeof entry?.button_name === "string" && entry.button_name.trim()) {
+								buttons.push({ scriptId: script.id, name: entry.button_name });
+							}
+						}
+						publishButtons(buttons);
 						settleInitialization(record);
 					}
 					syncMvuDataReadiness(record);
@@ -1049,6 +1072,26 @@
 				sync: sync,
                 setForeground: function (value) { foreground = value; for (const record of records.values()) record.frameResources.setVisible(value); },
 				emit: emit,
+				async parseMvuMessage(message, baseline, lifecycleRevision) {
+					const record = records.get("shared");
+					const core = record?.scripts.get("__dsh_official_mvu__");
+					if (!core || !record.loaded || record.reloading || !record.subscriptionsReady || core.initializationFailed) {
+						throw new Error("MVU 解析器尚未就绪");
+					}
+					if (typeof message !== "string" || !baseline || typeof baseline !== "object" || Array.isArray(baseline)) {
+						throw new TypeError("MVU 需要消息文本和变量表");
+					}
+					const chatId = record.context.chatId;
+					function checkContext() {
+						if (records.get("shared") !== record || record.context.chatId !== chatId
+							|| Number(record.context.lifecycleRevision || 0) !== lifecycleRevision) throw new Error("会话已变化，请重新读取变量");
+						if (record.context.transaction) throw new Error("变量正在结算，请稍后重试");
+					}
+					checkContext();
+					const [parsed] = await emitToRecord(record, "DSH_MVU_PARSE_MESSAGE", [message, baseline]);
+					checkContext();
+					return parsed ?? undefined;
+				},
 				retryMvuLoad: function () {
 					const record = records.get("shared");
 					if (!record || !record.mvuLoadState || !record.mvuLoadState.canRetry) return false;

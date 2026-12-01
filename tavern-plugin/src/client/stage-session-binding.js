@@ -6,7 +6,7 @@
 // @include source-beat.cjs
 // @include stage-runtime.cjs
 // @include stage-page-index.cjs
-// @include-protocol stage-skin.cjs
+// @include-protocol stage-skin-read.cjs
 
 // Temporary read delegates for controls that have not yet moved into the plugin.
 function useStageSelector(...args) { return stageViews.runtimeUi.useSelector(...args); }
@@ -16,7 +16,7 @@ const stageSessions = {
     get resourceOwner(){return stageViews?.sessions.resourceOwner || null;},
     get:id=>stageViews?.sessions.get(id) || null
 };
-function stageSessionInputs(ctx){
+function stageSessionInputs(ctx, signals){
     return {
         native:{sessions:ctx.sessions,selectedSessionId:()=>tavernMainSessionId(ctx.sessions),
             resolveChat:binding=>resolveConversationChatBinding(ctx.get('uiConversation')||ctx.get('conversation'),binding),
@@ -26,7 +26,7 @@ function stageSessionInputs(ctx){
             probe:(method,args,signal)=>rpc(method,args,args.sessionId,{signal}),
             watch:(source,wake)=>{
                 const stops=[];
-                try{for(const kind of ['stage-direction','tavern-state'])stops.push(tavernSessionSignals.subscribe(source.sessionId,kind,wake,wake,wake));}
+                try{for(const kind of ['stage-direction','tavern-state'])stops.push(signals.subscribe(source.sessionId,kind,wake,wake,wake));}
                 catch(error){for(const stop of stops)try{stop();}catch(_){}throw error;}
                 return ()=>{const errors=[];for(const stop of stops)try{stop();}catch(error){errors.push(error);}if(errors.length)throw new AggregateError(errors,'Stage signals cleanup failed');};
             }},
@@ -38,4 +38,57 @@ function stageSessionInputs(ctx){
         text:{pageCards:stagePageCards,paginate:stageBlockPages},
         observation:{packs:{subscribe:listener=>{packListeners.add(listener);return ()=>packListeners.delete(listener);},runtimeChanged:listener=>vendorRuntimeChanged(listener)},portraits:avatarCache,media:{background:bgManual}}
     };
+}
+
+// Workbench pages can request the same optional client independently of any open card.
+let stageClientHold = null, stageClientLoader = null, stagePluginNavigation = null;
+const galStageHold = () => stageClientHold?.() || (() => {});
+const stageClientProblem = {
+    subscribe: listener => stageClientLoader ? stageClientLoader.status.subscribe(listener) : () => {},
+    get: () => stageClientLoader?.status.getSnapshot() ?? null
+};
+// What a page that needs the stage client shows until the client is bound (舞台设置, 舞台素材, 舞台引擎): the wait, or why the
+// client is not coming in plain words with the way to fix it. Every such page holds the client itself (galStageHold), so
+// switching tabs or restarting never leaves one without its view.
+function StageClientWait({shape = 'rows', count, label = '正在加载舞台…'}) {
+    const h = React.createElement;
+    const problem = React.useSyncExternalStore(stageClientProblem.subscribe, stageClientProblem.get, stageClientProblem.get);
+    if (!problem) return h(PanelLoading, {shape, count, label});
+    // The host's 插件 panel opens the stage package's page, where it is enabled (pluginNavigation, the plugin manager's).
+    const enable = stagePluginNavigation && (() => stagePluginNavigation.openBundle('dsh-tavern-stage'));
+    const [text, action, onAction] = problem.kind === 'off'
+        ? [enable ? '舞台插件没有启用' : '舞台插件没有启用，请在左侧「插件」里启用 dsh-tavern-stage', enable ? '去启用' : null, enable]
+        : problem.kind === 'failed'
+            ? ['舞台没能启动，重启酒馆后再试', null, null]
+            : ['舞台没能加载：' + problem.message, '重试', () => stageClientLoader?.retry()];
+    return h('div', {role: 'alert', className: 'ap-ui dsh-stage-client-problem'}, h(packUi.HintLine, {text, action: action || undefined, onAction: onAction || undefined}));
+}
+
+function installStageFrontend(ctx, signals, registrations) {
+    const report = error => tavernErrorHub.report('舞台', error);
+    const loader = createStageClientLoader({
+        sessions: ctx.sessions, views: liveTavernView,
+        runtime: {
+            read: ({workbench}) => rpc(workbench ? 'prepareStageWorkbench' : 'getStageRuntimeStatus', {}),
+            subscribe: (changed, wake) => signals.subscribe('plugin:dsh-tavern-stage', 'plugin-lifecycle', changed, wake, wake)
+        },
+        load: () => import('/api/dsh-tavern/client-assets/stage-client.mjs'),
+        install: plugin => ctx.plugin(plugin),
+        report
+    });
+    ctx.provide('tavernStageFrontend', Object.freeze({availability: loader.availability, registrations, report,
+        sessionInputs: () => stageSessionInputs(ctx, signals), stageLeases: tavernStageLeases}));
+    ctx.effect(() => {
+        stageClientHold = loader.hold;
+        stageClientLoader = loader;
+        return () => { if (stageClientLoader === loader) { stageClientHold = null; stageClientLoader = null; } };
+    }, 'dsh-tavern: stage client hold');
+    ctx.effect(loader.start, 'dsh-tavern: stage client loader');
+    ctx.inject(['pluginNavigation'], child => {
+        child.effect(() => {
+            const navigation = child.get('pluginNavigation');
+            stagePluginNavigation = navigation;
+            return () => { if (stagePluginNavigation === navigation) stagePluginNavigation = null; };
+        }, 'dsh-tavern: stage plugin navigation');
+    });
 }

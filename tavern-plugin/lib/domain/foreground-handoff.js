@@ -26,8 +26,30 @@ export function createForegroundHandoff(options = {}) {
     throw new Error('Foreground Handoff 缺少回合、存储或后台任务 adapter')
   }
 
+  const turnOutcomes = new Map()
+  function turnKey(sessionId, turn) {
+    return str(sessionId) + ':' + Number(turn)
+  }
+  function rememberTurnOutcome(sessionId, turn, outcome) {
+    if (!Number.isSafeInteger(Number(turn))) return
+    const key = turnKey(sessionId, turn)
+    turnOutcomes.delete(key)
+    turnOutcomes.set(key, outcome)
+    if (turnOutcomes.size > 200) turnOutcomes.delete(turnOutcomes.keys().next().value)
+  }
+  function consumeTurnOutcome(sessionId, turn) {
+    if (!Number.isSafeInteger(Number(turn))) return undefined
+    const key = turnKey(sessionId, turn)
+    const outcome = turnOutcomes.get(key)
+    turnOutcomes.delete(key)
+    return outcome
+  }
+
   async function finalize(input) {
-    return await turns.finalize(input)
+    const result = await turns.finalize(input)
+    if (result?.detached === true) rememberTurnOutcome(input?.sessionId, input?.turn, 'detached')
+    else if (result?.saved === true) rememberTurnOutcome(input?.sessionId, input?.turn, 'committed')
+    return result
   }
 
   async function syncCandidateMessageId(sessionId, requestId, messageId) {
@@ -100,7 +122,20 @@ export function createForegroundHandoff(options = {}) {
 
   function end(input = {}) {
     const reason = str(input.reason)
+    const outcome = consumeTurnOutcome(input.sessionId, input.turn)
     if (reason === 'completed' || reason === 'max-tokens') {
+      if (outcome === 'detached') return false
+      if (outcome !== 'committed') {
+        if (input.edit === true) return false
+        void options.cancelPresentation?.(input.sessionId)
+        options.turnDiscarded?.(input.sessionId, input.turn)
+        later(async function () {
+          const target = { sessionId: input.sessionId, turn: input.turn }
+          await turns.discard(target)
+          if (cleanupFailedTurn !== null) await cleanupFailedTurn(target)
+        }, '清理未提交前台回合')
+        return false
+      }
       later(async function () {
         const chat = await (store.stateForSession || store.chatForSession)(input.sessionId)
         if (chat === undefined) return
@@ -109,7 +144,10 @@ export function createForegroundHandoff(options = {}) {
         if (chat.regenInProgress === true) return
         // Independent session: start from the host's committed body, never await settlement.
         // A Tavern edit's own turn writes no reply: it is 剧情回退或改写, announced by the edit.
-        if (input.edit !== true) options.replyCommitted?.(input.sessionId)
+        if (input.edit !== true) {
+          const notified = options.replyCommitted?.(input.sessionId)
+          if (notified && typeof notified.then === 'function') await notified
+        }
         const activity = tasks.activity(chat)
         if (activity.role === 'settlement' && (activity.phase === 'pending' || activity.phase === 'running')) {
           await queueBackground(chat.id)
@@ -117,6 +155,7 @@ export function createForegroundHandoff(options = {}) {
       }, '启动后台结算')
       return true
     }
+    if (input.edit !== true) void options.cancelPresentation?.(input.sessionId)
     options.turnDiscarded?.(input.sessionId, input.turn)
     later(async function () {
       const target = { sessionId: input.sessionId, turn: input.turn }

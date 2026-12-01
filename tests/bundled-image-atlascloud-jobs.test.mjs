@@ -65,7 +65,7 @@ async function fixture(t, { jobs = {}, provider = 'atlascloud' } = {}) {
   const runtimes = []
   let serial = 0
   const config = {
-    imageBackend: provider, activeImageChannel: 'image-test', queryThrottleMs: 1,
+    imageEnabled: true, imageBackend: provider, activeImageChannel: 'image-test', queryThrottleMs: 1,
     imageChannels: [{ id: 'image-test', provider, name: provider, baseUrl: BASE, apiKey: 'test-secret', options: { pollIntervalMs: 1 } }],
   }
   t.after(async () => {
@@ -157,7 +157,7 @@ test('Atlas 渠道地址变化不向新端点发送旧任务号；明确取消�
       if (patch.state === 'cancelled') assert.equal(result.body.job.state, 'cancelled')
       else {
         assert.equal(result.body.job.state, 'uncertain')
-        assert.match(result.body.job.error, /atlas cloud 渠道地址已变化/)
+        assert.match(result.body.job.error, /AtlasCloud.*渠道地址已变化/)
       }
     })
   }
@@ -234,6 +234,7 @@ test('Atlas 用户主动取消不被卸载恢复逻辑覆盖，保留取消和�
   }
   const runtime = await f.start()
   const created = await runtime.request('jobs', { tag: 'mountain lake', size: '1024x1024' })
+  assert.equal(created.status, 200, JSON.stringify(created.body))
   await polling.promise
   const cancelled = await runtime.request('cancel', { id: created.body.id })
   assert.equal(cancelled.body.job.state, 'cancelled')

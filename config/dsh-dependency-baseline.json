@@ -20,6 +20,9 @@
   "bin/desktop-host-paths.mjs": [
     "@deepseek-ai/dsh-agent"
   ],
+  "bin/hide-continue-patch.mjs": [
+    "@deepseek-ai/dsh-client-ui-conversation"
+  ],
   "bin/official-desktop-runtime.cjs": [
     "@deepseek-ai/dsh-desktop"
   ],
@@ -42,6 +45,7 @@
   ],
   "bin/profile-installation.mjs": [
     "@deepseek-ai/dsh-client-ui-chat",
+    "@deepseek-ai/dsh-client-ui-conversation",
     "@deepseek-ai/dsh-client-ui-settings-models",
     "@deepseek-ai/dsh-client-ui-theme",
     "@deepseek-ai/dsh-llm-deepseek",
@@ -49,6 +53,7 @@
   ],
   "bin/service-lifecycle.mjs": [
     "@deepseek-ai/dsh-client-ui-chat",
+    "@deepseek-ai/dsh-client-ui-conversation",
     "@deepseek-ai/dsh-client-ui-settings-models"
   ],
   "bin/settings-models-endpoints-patch.mjs": [
@@ -64,6 +69,10 @@
   ],
   "bin/validate-desktop-profile.mjs": [
     "@deepseek-ai/dsh-app-boot"
+  ],
+  "bin/validate-desktop-startup.mjs": [
+    "@deepseek-ai/dsh-app-boot",
+    "@deepseek-ai/dsh/profile-boot"
   ],
   "tavern-plugin/lib/agent-compaction.js": [
     "@deepseek-ai/dsh-agent",
@@ -83,7 +92,8 @@
     "@deepseek-ai/schemastery"
   ],
   "tavern-plugin/lib/domain/chat-answer-boot-patch.js": [
-    "@deepseek-ai/dsh-client-ui-chat"
+    "@deepseek-ai/dsh-client-ui-chat",
+    "@deepseek-ai/dsh-client-ui-trajectory"
   ],
   "tavern-plugin/lib/domain/chat-tool-reply-stream.js": [
     "@deepseek-ai/dsh-client-ui-chat"
@@ -124,7 +134,8 @@
     "@deepseek-ai/dsh-web-frontend/package.json"
   ],
   "tavern-plugin/lib/domain/message-source.js": [
-    "@deepseek-ai/dsh-system-prompt"
+    "@deepseek-ai/dsh-system-prompt",
+    "@deepseek-ai/dsh-time-context"
   ],
   "tavern-plugin/lib/domain/native-surface-repair.js": [
     "@deepseek-ai/dsh-system-prompt"
@@ -247,14 +258,6 @@
   "tavern-plugin/packages/dsh-tavern/lib/state.mjs": [
     "@deepseek-ai/dsh-desktop"
   ],
-  "tavern-plugin/packages/dsh-tavern-dshgo/lib/hosts.js": [
-    "@deepseek-ai/dsh-agent",
-    "@deepseek-ai/dsh-settings",
-    "@deepseek-ai/dsh-skill-filesystem",
-    "@deepseek-ai/dsh-subagent",
-    "@deepseek-ai/dsh-tools",
-    "@deepseek-ai/dsh-typert-protocol"
-  ],
   "tavern-plugin/packages/dsh-tavern-remote/lib/client.js": [
     "@deepseek-ai/dsh-api-gateway/client"
   ],
@@ -302,6 +305,9 @@
   ],
   "tavern-plugin/packages/dsh-tavern-stage/lib/workbench/tools.js": [
     "@deepseek-ai/dsh-tools"
+  ],
+  "tavern-plugin/packages/dsh-tavern-story-director/client.js": [
+    "@deepseek-ai/dsh-client-ui-primitives"
   ],
   "tavern-plugin/packages/dsh-tavern-tts/lib/settings-config.js": [
     "@deepseek-ai/schemastery"

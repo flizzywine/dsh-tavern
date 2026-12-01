@@ -137,7 +137,7 @@ function GalBacklog(props) {
             if (at >= 0) { glyphs[at] = { ...glyphs[at], tile: list.length }; list = [...list, accent]; }
         }
         return [h("bdi", { key: "t", className: "fork-gal-ransom-text" }, text),
-            h("bdi", { key: "r", className: "fork-gal-ransom", "aria-hidden": true, "data-shape": tiles.shape,
+            h("bdi", { key: "r", className: "fork-gal-ransom", "aria-hidden": true, "data-shape": tiles.shape, "data-fk-outline": "",
                 style: { "--gt-rot": (tiles.jitter?.rotate || 0) + "deg", "--gt-scale": tiles.jitter?.scale || 0 } }, ransom.ransomBlocks(h, glyphs, list))];
     }
     // art.backlog.avatar (C3): the face column of a spoken row (and of the player's with avatar.player) - the resolver's face
@@ -165,7 +165,14 @@ function GalBacklog(props) {
     const pendingFocus = React.useRef(null);
     const pendingEnd = React.useRef(false);
     const anchorRow = React.useRef(null);
-    const [viewport, setViewport] = React.useState({ top: Infinity, height: 800 });
+    const drawn = React.useRef(null);
+    // Two numbers, not one {top, height} object: readViewport runs in every layout pass, and while a scroll or resize
+    // reading of a lower priority is still pending React rebases the state, so an object (even one the updater returns
+    // unchanged) comes back as a new one, the pass re-renders and reads again - a synchronous loop that ends the stage
+    // (React #185, 履历 open while its list resizes). Equal numbers compare equal and end the pass.
+    const [viewTop, setViewTop] = React.useState(Infinity);
+    const [viewHeight, setViewHeight] = React.useState(800);
+    const viewport = { top: viewTop, height: viewHeight };
     // 回到最新 at the sheet's bottom edge once the reader scrolls up (jump-latest.js).
     const [listBox, setListBox] = React.useState(null);
     const latest = useJumpLatest(listBox);
@@ -176,7 +183,9 @@ function GalBacklog(props) {
     // is drawn round where that row now is, so the row stays drawn and the browser's anchoring keeps it in place.
     const moved = anchorRow.current && anchorRow.current.entries !== entries && viewport.top !== Infinity
         ? entries.findIndex(entry => entry.key === anchorRow.current.key) : -1;
-    const range = stageViews.backlogRows.galBacklogWindow(offsets, moved >= 0 ? viewport.top + offsets[moved] - anchorRow.current.offset : viewport.top, viewport.height, 20);
+    // The window drawn last over these rows stays while it holds what is read (galBacklogWindow kept).
+    const kept = moved < 0 && drawn.current?.entries === entries ? drawn.current : null;
+    const range = stageViews.backlogRows.galBacklogWindow(offsets, moved >= 0 ? viewport.top + offsets[moved] - anchorRow.current.offset : viewport.top, viewport.height, 20, kept);
     // names in an image colour too dark/light for this panel get the nearest readable lightness.
     useFigureTextContrast(React, scroller, true, range.start, range.end, entries.length, props.page);
     const visibleTurns=JSON.stringify([...new Set(entries.slice(range.start,range.end).map(row=>row.turn))].filter(turn=>turn!==props.turn));
@@ -210,7 +219,7 @@ function GalBacklog(props) {
         const bar = barRef.current, room = box.scrollHeight - height;
         if (bar) { bar.style.setProperty("--bl-thumb", String(Math.min(1, height / Math.max(1, box.scrollHeight)))); bar.style.setProperty("--bl-pos", String(room > 0 ? top / room : 1)); }
         // Layout corrections, scroll events and ResizeObserver can report the same viewport.
-        setViewport(previous => previous.top === top && previous.height === height ? previous : { top, height });
+        setViewTop(top); setViewHeight(height);
     }
     // The list follows new rows only while the reader is at the end: where the last scroll left the list (the list opens
     // there), not where content that grew since puts it.
@@ -233,6 +242,7 @@ function GalBacklog(props) {
         }
         const first = stageViews.backlogRows.galBacklogWindow(offsets, box.scrollTop, box.clientHeight, 0).start;
         anchorRow.current = { entries, key: entries[first]?.key, offset: offsets[first] || 0, top: nodes.current.get(first)?.offsetTop };
+        drawn.current = { entries, start: range.start, end: range.end };
         readViewport();
     });
     React.useLayoutEffect(function () {
@@ -456,6 +466,12 @@ function GalBacklog(props) {
         onContextMenu: event => { event.preventDefault(); event.stopPropagation(); if (press.current.type === "touch" || press.current.type === "pen") return; if (clip.on) clip.close(); else props.onClose(); },
         // In export mode the wheel only scrolls (a drag to the end must not close the sheet).
         onWheel: clip.on ? event => event.stopPropagation() : onWheel },
+        // art.backlog.decor: the skin's still or looping pictures over the sheet (theme.css 「art backlog decor」 draws them wide only).
+        looks.decor ? h("div", { className: "fork-gal-backlog-decor", "data-fk-layer": "", "aria-hidden": true }, looks.decor.map((motion, index) => h("i", { key: index, "data-motion": motion || undefined,
+            style: Object.fromEntries(["img", "x", "y", "w", "h", "period", "delay"].map(key => ["--bd-" + key, "var(--art-bl-decor-" + index + "-" + key + ")"])) }))) : null,
+        // art.backlog.turn: the current turn's number on the sheet (a folio); the digits' count sizes a long number down (theme.css 「art backlog turn」).
+        props.turn && !props.lease ? h("p", { className: "fork-gal-backlog-folio", style: { "--bl-turn-digits": String(props.turn).length } },
+            h("span", null, "第 "), String(props.turn), h("span", null, " 轮")) : null,
         // How to use it lives in a ? tip next to the title, not in a permanent hint line.
         h("div", { className: "fork-gal-backlog-head" },
             // The overlay layout has no title row: the name stays the dialog's label, the ? tip goes with the row.

@@ -16,7 +16,7 @@ let cachedClient = null, cachedOptions = null
 const HOST_SOURCES = ['shared/color-math.cjs', 'packages/dsh-presentation-protocol/src/figure-scale.cjs',
   'packages/dsh-presentation-protocol/src/stage-light.cjs', 'shared/stage-look-math.cjs', 'src/client/gal-looks.js',
   'shared/canvas-empty.cjs', 'src/client/stage-effects.cjs', 'src/client/stage-auto-timing.cjs',
-  'src/client/stage-performance-kinds.cjs', 'packages/dsh-presentation-protocol/src/stage-skin.cjs',
+  'src/client/stage-performance-kinds.cjs', 'packages/dsh-presentation-protocol/src/stage-skin-read.cjs',
   'packages/dsh-presentation-protocol/src/director-commands.cjs', 'src/client/surfaces.cjs',
   'src/client/stage-page-index.cjs', 'src/client/gal-stage-helpers.cjs', 'src/client/stage-entries.js', 'src/client/foreground.js',
   // The core's pack figure/scene composition the controller reads (options.controller.figures, options.speaker.render),
@@ -69,7 +69,7 @@ export function stageHostScript() {
   const Nothing=()=>null,Spinner=Nothing,entries=stageEntries;
   // the core's (?) (settings-ui.js HelpTip) as its closed button; the explanation stays behind it.
   const HelpTip=props=>React.createElement('span',{className:'fork-help-tip'},React.createElement('button',{type:'button',className:'fork-help-tip-button','aria-label':props.label},'?'));
-  const player={cancelPrefetch:noop,play:async()=>{},prefetch:async()=>{},stopPlayback:noop,stop:noop,get:()=>null,getError:()=>null,prioritize:noop,subscribe:off,setEnabled:noop};
+  const player={cancelPrefetch:noop,play:async()=>{},prefetch:async()=>{},stopPlayback:noop,stop:noop,get:()=>null,getError:()=>null,hasEnded:()=>false,prioritize:noop,subscribe:off,setEnabled:noop};
   const options=(overrides={})=>({rpc,
     speech:{player,available:()=>false,speechInput:()=>null,character:()=>null,language:()=>'zh',open:async()=>null},
     sceneColorMath:{galMatrix,galClamp01},
@@ -132,7 +132,7 @@ export function stageHostScript() {
     configFields:{HelpTip,Segmented:Nothing,Slider:Nothing,ResetButton:Nothing,InlineField:Nothing,sounds,classify:()=>null},
     phoneLayout:{storage:null,width:()=>innerWidth,ResetButton:Nothing,sections:[]},
     sourceWidgets:{storage:null,foreground,rpc,sounds,fillInput:noop,signals:{subscribe:off},characters:{character:()=>null,mood:()=>null,moods:()=>[],actor:()=>null,face:()=>null},avatarCache:null,
-      phoneProtocol:{phoneModDirect:()=>null,phoneModOwnership:()=>null,run:async()=>null},figureResolution:{resolveFigureName:()=>null},playerErrorText:error=>String(error?.message||error||''),fetch,createImageBitmap,
+      phoneProtocol:{phoneModDirect:()=>null,phoneModOwnership:()=>null,run:async()=>null},figureResolution:{resolveFigureName:()=>null},playerErrorText:error=>String(error?.message||error||''),fetch,createImageBitmap,useModOptions:()=>null,
       sandbox:{stopSfx:noop,scroll:noop,theme:()=>null}},
     presentation:{foreground,titleTiming:STAGE_EFFECTS.title,matchMedia,getComputedStyle,ResizeObserver,MutationObserver},
     // the core's face picture (pack-playback.cjs PackImage, real); layered sprite faces stay inert offline
@@ -192,13 +192,13 @@ export function stageHostScript() {
 export function stageClientPageScript(seams = [], stageBuild) {
   // The module text as a strict function body (its top-level names stay out of the page), completing with the plugin.
   if (!cachedClient) {
-    const text = stageClientModuleAsScript(readFileSync(new URL('packages/dsh-tavern-stage/lib/client.js', tavern), 'utf8'))
+    const text = stageClientModuleAsScript(readFileSync(new URL('packages/dsh-tavern-stage/lib/client.js', tavern), 'utf8').replace(/\r\n/g, '\n'))
     const at = text.lastIndexOf('stageClientPlugin;')
     cachedClient = '(()=>{' + text.slice(0, at) + 'return stageClientPlugin;' + text.slice(at + 'stageClientPlugin;'.length) + '\n})()'
   }
   let client = cachedClient
   if (stageBuild) {
-    const text = stageClientModuleAsScript(readFileSync(stageBuild, 'utf8'))
+    const text = stageClientModuleAsScript(readFileSync(stageBuild, 'utf8').replace(/\r\n/g, '\n'))
     const at = text.lastIndexOf('stageClientPlugin;')
     client = '(()=>{' + text.slice(0, at) + 'return stageClientPlugin;' + text.slice(at + 'stageClientPlugin;'.length) + '\n})()'
   }

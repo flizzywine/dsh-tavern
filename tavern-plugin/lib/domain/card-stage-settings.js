@@ -94,9 +94,9 @@ export const CARD_STAGE_SWITCHES = Object.freeze([...STAGE_TOGGLES.filter(key =>
 export const AUTO_CAST_LEVELS = Object.freeze(['saving', 'balanced', 'aggressive'])
 const OLD_AUTO_CAST_LEVELS = Object.freeze({late:'balanced', eager:'balanced', all:'aggressive'})
 // Its parts, each a switch of its own under the main one (主人 11-22): sprites = 自动立绘 (a new person's 人设图 and 立绘),
-// voices = 自动配音 (a new person is given a library 通用声音). Both start on.
-export const AUTO_CAST_PARTS = Object.freeze(['sprites', 'voices'])
-export const AUTO_CAST_DEFAULTS = Object.freeze({enabled:false, level:'balanced', sprites:true, voices:true})
+// voices = 自动配音 (a new person is given a library 通用声音). Those start on; automatic music is opt-in.
+export const AUTO_CAST_PARTS = Object.freeze(['sprites', 'voices', 'music'])
+export const AUTO_CAST_DEFAULTS = Object.freeze({enabled:false, level:'balanced', sprites:true, voices:true, music:false})
 const autoCastLevelOf = level => OLD_AUTO_CAST_LEVELS[level] || level
 // The global layer's settings section in dsh-tavern's profile entry (settings-config.js declares it writable).
 export const AUTO_CAST_SECTION = 'tavern-auto-cast'
@@ -139,6 +139,13 @@ export function effectiveCardStage(extension, engine) {
   value.dialogue &&= !!extension
   value.stage &&= value.dialogue
   return value
+}
+
+// A card's 对话气泡 for its worldbook's bubble entries (dialogue-bubbles.js deliveredBubbleEntries): 'on' in effect, 'off'
+// switched off on the card (本卡关闭), null neither. extension: the card's dsh_tavern view, null for an ordinary card.
+export function cardBubbleChoice(extension, engine) {
+  if (effectiveCardStage(extension, engine).dialogue) return 'on'
+  return cardStageChoice(extension?.stage, 'dialogue') === 'off' ? 'off' : null
 }
 
 export function cardStageVoicing(extension, engine) {

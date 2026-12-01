@@ -12,6 +12,7 @@ test('active background lease inherits only its parent library; idle and isolate
     assert.deepEqual(await resolveWorldbookSkillChat(agent,deps),{chat,authorizedSessionId:'worker'})
   }
   request.task='stage-director'; assert.equal(await resolveWorldbookSkillChat(agent,deps),null)
+  request={parentSessionId:'parent',task:'candidate',worldbookSkillsEnabled:false}; assert.equal(await resolveWorldbookSkillChat(agent,deps),null)
   request={parentSessionId:'other',task:'candidate'}; assert.equal(await resolveWorldbookSkillChat(agent,deps),null)
   request=null; assert.equal(await resolveWorldbookSkillChat(agent,deps),null)
   assert.deepEqual(await resolveWorldbookSkillChat({session:{id:'parent'}},deps),{chat,authorizedSessionId:'parent'})

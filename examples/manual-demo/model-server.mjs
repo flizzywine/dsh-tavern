@@ -46,7 +46,6 @@ const server = createServer(async (req, res) => {
     const call = (name, args) => calls.push({ id: 'demo-' + randomUUID(), type: 'function', function: { name, arguments: JSON.stringify(args) } })
     const previousTools = messages.at(-2)?.tool_calls?.map(t => t.function?.name) || []
     const updates = [{ op: 'replace', path: '/当前位置', value: '旧花店门口' }, { op: 'replace', path: '/当前线索', value: '开放日照片中的周姨可能认识收件人。' }]
-    if (messages.some(m => m.tool_calls?.some(t => t.function?.name === 'character_design_save'))) updates.push({ op: 'replace', path: characterDesign.mvuPath, value: characterDesign.mvuFields })
     if (tools.includes('submit_scene_plan')) {
       if (last?.role === 'tool' && previousTools.includes('submit_scene_plan')) content = '本地示例图片已交给应用保存；这是原创示意图，不是真实模型生成效果。'
       else if (last?.role === 'tool' && previousTools.includes('submit_scene_layout')) call('submit_scene_plan', {})
@@ -58,9 +57,6 @@ const server = createServer(async (req, res) => {
     else if (tools.includes('submit_image_adjustment') && last?.role !== 'tool') call('submit_image_adjustment', { update: { description: '文档样例：调整为傍晚色调。', patches: [{ owner: 'scene', field: 'environment', text: '傍晚的海边小镇。', tags: 'seaside town at dusk' }] } })
     // Manual "设计人物" request: its user message is a JSON task with a guidance field.
     else if (/"guidance"/.test(recent) && tools.includes('character_design_save') && last?.role !== 'tool') call('character_design_save', designProfile)
-    else if (/"guidance"/.test(recent) && last?.role === 'tool' && previousTools.includes('character_design_save')) call('character_design_finish', {})
-    else if (mvu && tools.includes('character_design_save') && last?.role !== 'tool' && recent.includes('"人物":')) call('character_design_save', characterDesign)
-    else if (last?.role === 'tool' && previousTools.includes('character_design_save')) call('posture_submit', { posture: '林澄站在邮局柜台旁，手中拿着雨伞；玩家正在阅读旧地址簿。' })
     else if (!mvu && tools.includes('tavern_recall_history') && last?.role !== 'tool' && /帮我回忆/.test(recent)) call('tavern_recall_history', { query: '鸢尾', limit: 3 })
     else if (last?.role === 'tool' && previousTools.includes('tavern_recall_history')) content = '【本地模拟回复】开场时，林澄带来没有署名的信，蓝色鸢尾花印章指向旧花店。请以检索工具返回的原文为准。'
     else if (tools.includes('mvu_submit_update') && last?.role === 'tool' && previousTools.includes('posture_submit')) call('mvu_submit_update', { operations: settlementError ? [{ op: 'replace', path: '/不存在的样例字段', value: '模拟无效路径，展示错误恢复' }] : updates })

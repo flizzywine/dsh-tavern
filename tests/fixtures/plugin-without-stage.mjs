@@ -1,6 +1,33 @@
 import assert from 'node:assert/strict'
+import {mkdir, writeFile} from 'node:fs/promises'
+import {join} from 'node:path'
+import {createChatJournalStore} from '../../tavern-plugin/lib/domain/chat-journal-store.js'
+import {resolveTavernDataRoot} from '../../tavern-plugin/lib/domain/tavern-data.js'
 import {createPluginHost} from './plugin-host.mjs'
+
+const root = resolveTavernDataRoot()
+const sessionId = 'frame-session'
+const chatId = 'frame-chat'
+const packId = '11111111-1111-4111-8111-111111111111'
+const globalPackId = '22222222-2222-4222-8222-222222222222'
+const ref = {kind: 'props', id: 'badge'}
+await mkdir(root, {recursive: true})
+await writeFile(join(root, 'sessions.json'), JSON.stringify({[sessionId]: chatId}))
 const host=await createPluginHost({withTools:true,config:{stage:false}})
+async function checkFrameAsset() {
+  host.services.set('assetLibrary', {async getPackSnapshot({packId: requested}) {
+    return {manifest: {assets: [{kind: 'props', id: requested === packId ? 'badge' : 'global-only', media: 'image'}]}}
+  }})
+  host.services.set('assetPackSettings', {read: () => ({values: {globalEnabledPackIds: [globalPackId]}})})
+  try {
+    const args = {sessionId, ref, px: 257}
+    assert.deepEqual((await host.rpc('locateCardFrameAsset', args)).place, {packId, hash: 'image', size: 512})
+    assert.equal((await host.rpc('locateCardFrameAsset', {...args, ref: {...ref, id: 'global-only'}})).place, null)
+  } finally {
+    host.services.delete('assetLibrary')
+    host.services.delete('assetPackSettings')
+  }
+}
 try {
   assert.equal(host.registeredTools.has('tavern_test_response'), false, 'automated playtesting is not a workbench tool')
   assert.equal(typeof host.registeredTools.get('tavern_validate_card')?.execute, 'function')
@@ -12,6 +39,17 @@ try {
   assert.deepEqual(settings.scoringCatalog,[])
   const imported=await host.rpc('importCard',{payload:{name:'ordinary.json',text:JSON.stringify({spec:'chara_card_v2',spec_version:'2.0',data:{name:'Ordinary',first_mes:'Hello',extensions:{}}})}})
   assert.ok(imported.card.path)
+  const frameCard = {name: 'Frame', first_mes: 'Hello', extensions: {dsh_tavern: {
+    schemaVersion: 1, assetBindings: {boundPackIds: [packId]}, pages: [{id: 'status', label: 'Status', html: '<p>Status</p>'}]
+  }}}
+  const frameImport = await host.rpc('importCard', {payload: {name: 'frame.json', text: JSON.stringify({spec: 'chara_card_v2', spec_version: '2.0', data: frameCard})}})
+  await createChatJournalStore({dataRoot: root}).update(chatId, () => ({
+    id: chatId, sessionId, mode: 'story', cardPath: frameImport.card.path, _storageRevision: 1,
+    backgroundConfigVersion: 1, conversationFeaturesVersion: 1, cardDefinitionSnapshot: frameCard,
+    messages: [{role: 'assistant', turn: 1, text: 'Hello', sourceText: 'Hello'}]
+  }))
+  await checkFrameAsset()
+  assert.equal(host.services.get('tavernStageControl').status(), 'disabled')
   assert.ok(await host.rpc('listCards',{}))
   assert.equal(host.services.get('tavern').modHostApi,null)
   const background=await host.rpc('getBackgroundRuns',{sessionId:'ordinary'})
@@ -29,6 +67,8 @@ try {
     assert.ok(host.services.get('tavernManagedModules'))
     assert.equal((await host.rpc('getTavernSettings',{})).modModelSlots.some(row=>row.modId==='dsh.stage'),true)
     assert.ok((await host.rpc('managedModsList',{}, {origin:'http://localhost:3081'})).mods.length)
+    assert.deepEqual((await host.rpc('readCardPages', {sessionId})).pages.map(page => page.id), ['status'])
+    await checkFrameAsset()
     await control.disable()
     assert.equal(control.status(),'disabled')
     assert.equal(await clientAssets.read(overlay),undefined)

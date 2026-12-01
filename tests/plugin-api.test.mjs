@@ -10,6 +10,14 @@ import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planne
 import { createPluginData } from '../tavern-plugin/lib/domain/plugin-data.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
 import { applyTavernSettingsPatch } from '../tavern-plugin/lib/domain/tavern-settings.js'
+import { createScriptLibrary } from '../tavern-plugin/lib/domain/script-library.js'
+import { projectPureWritingRequest } from '../tavern-plugin/lib/domain/pure-writing-request.js'
+import { projectPriorWritingReferences, projectWithoutStyleReference } from '../tavern-plugin/lib/domain/style-reference-request.js'
+import { createPluginBodyGeneration } from '../tavern-plugin/lib/domain/plugin-body-generation.js'
+import { characterDesignArchive } from '../tavern-plugin/lib/host/character-design.js'
+import * as characterDesign from '../tavern-plugin/packages/dsh-tavern-character-design/lib/index.js'
+import * as stcontext from '../tavern-plugin/packages/dsh-tavern-STcontext/index.mjs'
+import * as styleRecall from '../tavern-plugin/packages/dsh-tavern-style-recall/lib/index.js'
 
 function memoryStore() {
   const files = new Map()
@@ -71,12 +79,278 @@ async function loadCordis() {
 const cordis = await loadCordis()
 const tick = () => new Promise(resolve => setTimeout(resolve, 20))
 
+test('剧本库单段检索在最高分并列时随机抽取，零分时覆盖全书', async t => {
+  const path = 'materials/夜雨.txt'
+  const chunks = ['薄雾漫过山谷。', '雨滴敲响窗台。', '夜雨落在长街。', '夜雨落在街角。', '  ']
+    .map((text, order) => ({ id: 'chunk-' + order, order, text }))
+  const book = { path, title: '夜雨.txt', chunks }
+  const library = createScriptLibrary({ fileResources: {}, readScript: async () => book })
+  let random = 0
+  t.mock.method(Math, 'random', () => random)
+  const pick = async query => (await library.searchSource({ path, query, limit: 8, selection: 'best-match' })).chunks.map(chunk => chunk.id)
+
+  assert.deepEqual(await pick('夜雨'), ['chunk-2'])
+  assert.deepEqual(await pick('海底珊瑚'), ['chunk-0'])
+  random = 0.99
+  assert.deepEqual(await pick('夜雨'), ['chunk-3'])
+  assert.deepEqual(await pick('夜雨长街'), ['chunk-2'])
+  assert.deepEqual(await pick('海底珊瑚'), ['chunk-3'])
+  assert.deepEqual(await pick(''), ['chunk-3'])
+  const candidates = await library.searchSource({ path, query: '', limit: 1 })
+  assert.deepEqual(candidates.chunks.map(chunk => chunk.id), ['chunk-2'])
+})
+
+test('剧本库顺序读取接口（scriptLibraryRead）：支持元信息哈希、分页读取与全局插件作用域隔离', { skip: !cordis }, async t => {
+  const source = 'materials/长街.txt'
+  let book = {
+    path: source,
+    title: '长街.txt',
+    sourceChars: 120,
+    chunkSize: 500,
+    chunks: Array.from({ length: 12 }, (_, order) => ({
+      id: 'chunk-' + String(order + 1).padStart(5, '0'),
+      order,
+      text: `第 ${order + 1} 段正文内容。`
+    }))
+  }
+  const scriptLibrary = createScriptLibrary({
+    fileResources: { list: async () => book ? [source] : [] },
+    readScript: async path => path === source ? book : undefined
+  })
+
+  const h = await harness(t, {
+    scriptLibrary,
+    data: createPluginData({ store: memoryStore() }),
+    resolveGame: async () => ({ chatId: 'chat-1', sessionId: 'game-1', cardPath: 'cards/a.json' }),
+    cardScope: async () => new Map([['card-plugin', { cards: ['cards/a.json'] }]])
+  })
+
+  let globalPlugin
+  let cardPlugin
+  await h.root.plugin({ name: 'global-plugin', inject: ['tavern'], apply(ctx) { globalPlugin = ctx.tavern } })
+  await h.root.plugin({ name: 'card-plugin', inject: ['tavern'], apply(ctx) { cardPlugin = ctx.tavern } })
+
+  assert.equal(globalPlugin.capabilities.scriptLibrary, 1)
+  assert.equal(globalPlugin.capabilities.scriptLibraryRead, 1)
+
+  const info1 = await globalPlugin.getScriptSourceInfo({ path: source })
+  assert.deepEqual(info1, {
+    path: source,
+    title: '长街.txt',
+    sourceChars: 120,
+    chunkCount: 12,
+    chunkSize: 500,
+    contentHash: info1.contentHash
+  })
+  assert.match(info1.contentHash, /^[0-9a-f]{16}$/)
+
+  // 文本修改后 contentHash 随之改变
+  book = {
+    ...book,
+    chunks: book.chunks.map((c, idx) => idx === 0 ? { ...c, text: '修改后的第 1 段内容。' } : c)
+  }
+  const info2 = await globalPlugin.getScriptSourceInfo({ path: source })
+  assert.notEqual(info2.contentHash, info1.contentHash)
+  assert.equal(await globalPlugin.getScriptSourceInfo({ path: 'materials/不存在.txt' }), null)
+
+  // 分页读取
+  const page1 = await globalPlugin.readScriptRange({ path: source, start: 0, count: 5 })
+  assert.equal(page1.totalChunks, 12)
+  assert.equal(page1.start, 0)
+  assert.equal(page1.nextStart, 5)
+  assert.equal(page1.hasMore, true)
+  assert.equal(page1.chunks.length, 5)
+  assert.equal(page1.chunks[0].order, 0)
+  assert.equal(page1.chunks[4].order, 4)
+
+  const page3 = await globalPlugin.readScriptRange({ path: source, start: 10, count: 5 })
+  assert.equal(page3.start, 10)
+  assert.equal(page3.nextStart, 12)
+  assert.equal(page3.hasMore, false)
+  assert.equal(page3.chunks.length, 2)
+
+  // 越界 start 返回空数组
+  const beyond = await globalPlugin.readScriptRange({ path: source, start: 99, count: 4 })
+  assert.equal(beyond.start, 12)
+  assert.equal(beyond.nextStart, 12)
+  assert.equal(beyond.hasMore, false)
+  assert.deepEqual(beyond.chunks, [])
+
+  // 参数校验
+  await assert.rejects(globalPlugin.getScriptSourceInfo({ path: '' }), TypeError)
+  await assert.rejects(globalPlugin.readScriptRange({ path: '', start: 0, count: 4 }), TypeError)
+  await assert.rejects(globalPlugin.readScriptRange({ path: source, start: -1, count: 4 }), RangeError)
+  await assert.rejects(globalPlugin.readScriptRange({ path: source, start: 0, count: 0 }), RangeError)
+  await assert.rejects(globalPlugin.readScriptRange({ path: source, start: 0, count: 21 }), RangeError)
+
+  // 卡内插件越权调用被拒绝
+  await assert.rejects(cardPlugin.getScriptSourceInfo({ path: source }), { code: 'TAVERN_PLUGIN_SCOPE' })
+  await assert.rejects(cardPlugin.readScriptRange({ path: source, start: 0, count: 4 }), { code: 'TAVERN_PLUGIN_SCOPE' })
+})
+
+test('文风参考优先使用人物卡绑定，旧自行联想设置升级后关闭', { skip: !cordis }, async t => {
+  const cards = { one: 'cards/a.json', another: 'cards/a.json', other: 'cards/b.json' }
+  const source = 'materials/夜雨.txt'
+  const cardSource = 'materials/旧城.txt'
+  const chunks = Array.from({ length: 20 }, (_, order) => ({ id: 'chunk-' + order, order,
+    text: order === 18 ? '雨水从长街尽头的挑檐滴落。\n\n　　“雨停了么？”' : '城里晨雾低低地浮着。' }))
+  let book = { path: source, title: '夜雨.txt', chunks }
+  let cardBook = { path: cardSource, title: '旧城.txt', chunks: [{ id: 'old-town', order: 0, text: '城墙把斜阳截成两半。' }] }
+  let beforeReadScript = async () => {}
+  const scriptLibrary = createScriptLibrary({ fileResources: { list: async () => [book, cardBook].filter(Boolean).map(item => item.path) },
+    readScript: async path => { await beforeReadScript(); return path === source ? book : path === cardSource ? cardBook : undefined } })
+  let stored = { bindings: { [cards.one]: { source, enabled: true } } }
+  const h = await harness(t, {
+    scriptLibrary,
+    tools: { register() { assert.fail('文风参考不注册前台工具') } },
+    data: createPluginData({ store: memoryStore() }),
+    resolveGame: async sessionId => cards[sessionId] ? { chatId: 'chat-' + sessionId, sessionId } : null,
+    cardPathOf: async gameId => cards[gameId],
+    listCards: async () => [{ path: cards.one, name: '甲' }, { path: cards.other, name: '乙' }],
+    cardScope: async () => new Map([['card-plugin', { cards: [cards.one] }]]),
+    pluginData: { read: async () => structuredClone(stored), save: async (_owner, data) => { stored = structuredClone(data) } },
+    readHistory: async (_game, from, to) => {
+      assert.deepEqual([from, to], [1, 2])
+      return [{ input: '走进长街', text: '他们在长街避雨。' }]
+    },
+    runTask() { assert.fail('文风参考不调用后台模型') }
+  })
+  const fiber = await h.root.plugin(styleRecall)
+  let otherPlugin
+  await h.root.plugin({ name: 'card-plugin', inject: ['tavern'], apply(ctx) { otherPlugin = ctx.tavern } })
+  await assert.rejects(otherPlugin.listScriptSources(), { code: 'TAVERN_PLUGIN_SCOPE' })
+  await assert.rejects(otherPlugin.searchScriptSource({ path: source }), { code: 'TAVERN_PLUGIN_SCOPE' })
+  await assert.rejects(otherPlugin.searchScriptSource({ path: source, selection: 'best-match' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+  await assert.rejects(otherPlugin.getGameCardId({ gameId: 'other' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+  const rpc = (action, args) => h.api.callHandler(styleRecall.name + '/' + action, args)
+  const readCardSource = async cardId => (await rpc('card-source', { cardId })).source
+  const turn = (gameId = 'one', options = {}) => h.api.turnContext({ gameId, turn: 8, storyTurn: 3, input: '继续', ...options })
+  const novel = (source, enabled) => ({ source, enabled })
+
+  assert.deepEqual(await rpc('settings', {}), {
+    sources: [{ path: source, title: book.title }, { path: cardSource, title: cardBook.title }],
+    cards: [{ id: cards.one, name: '甲', fileName: 'a.json', source: '' }, { id: cards.other, name: '乙', fileName: 'b.json', source: '' }],
+    settings: novel('', false)
+  })
+  assert.equal(await readCardSource(cards.one), '')
+  await assert.rejects(rpc('save', { source: 'materials/不存在.txt', enabled: true }), /找不到/)
+  assert.deepEqual(await turn(), [])
+  assert.deepEqual(await turn('other'), [])
+  stored.settings = { ...novel(source, true), mode: 'novel', guidance: '' }
+  assert.deepEqual((await rpc('settings', { gameId: 'other' })).settings, novel(source, true))
+  assert.deepEqual(await turn('one', { target: 'call' }), [])
+  const [section] = await turn()
+  assert.deepEqual(await turn('other'), [section], '另一张人物卡使用同一本全局小说')
+  assert.equal(section.writingReference, true)
+  assert.equal(section.text, '<文风参考>\n模仿以下文风。\n\n' + chunks[18].text + '\n</文风参考>')
+  const frame = { frameId: 'f', turn: 8, contributions: [
+    { text: section.text, source: { writingReference: true } }, { text: '其他插件内容', source: {} }
+  ] }
+  const request = projectPureWritingRequest({}, { context: { messages: [], system: '' }, frame })
+  assert.deepEqual(request.messages[0].content, [{ type: 'text', text: section.text }])
+  const nativeFrame = { role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame', sections: frame.contributions },
+    content: [{ type: 'text', text: section.text + '\n\n其他插件内容' }] }
+  const player = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续' }] }
+  const projected = projectPriorWritingReferences([nativeFrame, player, nativeFrame])
+  assert.equal(projected[0].content[0].text, '其他插件内容')
+  assert.equal(projected[2], nativeFrame)
+  assert.equal(projectWithoutStyleReference({ messages: projected }).messages.at(-1), nativeFrame)
+  assert.deepEqual(await rpc('save', { enabled: false }), novel(source, false))
+  assert.deepEqual(await turn('other'), [], '关闭后其他人物卡也不再收到参考小说')
+
+  for (const mode of ['background', 'foreground']) {
+    stored.settings = { ...novel(source, true), mode, guidance: '旧文风偏好' }
+    assert.deepEqual((await rpc('settings', { gameId: 'one' })).settings, novel(source, false))
+    assert.deepEqual(await turn(), [])
+    await assert.rejects(rpc('save', { enabled: true, mode }), /只支持从剧本库选段/)
+  }
+  assert.deepEqual(await rpc('save', { enabled: true }), novel(source, true))
+  assert.deepEqual(stored.settings, novel(source, true))
+  assert.deepEqual(await turn(), [section])
+
+  for (const stop of ['turn', 'setting']) {
+    const ready = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    const controller = new AbortController()
+    beforeReadScript = async () => { ready.resolve(); await release.promise }
+    const pending = turn('one', { signal: controller.signal })
+    await ready.promise
+    if (stop === 'turn') controller.abort()
+    else {
+      await rpc('save', { enabled: false })
+      beforeReadScript = async () => {}
+      await rpc('save', { enabled: true })
+    }
+    release.resolve()
+    assert.deepEqual(await pending, [])
+  }
+  beforeReadScript = async () => {}
+  book = undefined
+  assert.deepEqual(await turn(), [])
+  await rpc('save', { source, enabled: false })
+  assert.deepEqual((await rpc('settings', { gameId: 'another' })).settings, novel(source, false))
+
+  book = { path: source, title: '夜雨.txt', chunks }
+  const bindCard = (cardId, source) => rpc('save-card', { cardId, source })
+  const bindBook = (source, add, remove) => rpc('save-book-cards', { source, add, remove })
+  await assert.rejects(bindCard('cards/missing.json', cardSource), /找不到这张卡/)
+  await assert.rejects(bindCard(cards.one, 'materials/不存在.txt'), /找不到这本小说/)
+  assert.deepEqual(await bindCard(cards.one, cardSource), { cardId: cards.one, source: cardSource })
+  assert.equal(await readCardSource(cards.one), cardSource)
+  assert.equal(await readCardSource(cards.other), '')
+  const [cardSection] = await turn()
+  assert.equal(cardSection.text, '<文风参考>\n模仿以下文风。\n\n城墙把斜阳截成两半。\n</文风参考>')
+  assert.deepEqual(await turn('another'), [cardSection], '同一张卡的另一局共用绑定')
+  assert.deepEqual(await turn('other'), [])
+  await rpc('save', { enabled: true })
+  assert.deepEqual(await turn('one'), [cardSection], '专属绑定优先于启用的全局小说')
+  assert.deepEqual(await turn('other'), [section])
+
+  const ready = Promise.withResolvers(), release = Promise.withResolvers()
+  beforeReadScript = async () => { ready.resolve(); await release.promise }
+  const cardTurn = turn()
+  await ready.promise
+  await rpc('save', { enabled: false })
+  release.resolve()
+  assert.deepEqual(await cardTurn, [cardSection], '关闭全局默认不会取消人物卡正在准备的选段')
+  beforeReadScript = async () => {}
+
+  await rpc('save', { enabled: true })
+  cardBook = undefined
+  assert.deepEqual(await turn(), [], '专属小说缺失时不使用全局小说')
+  await bindBook(cardSource, [], [cards.one])
+  assert.deepEqual(await turn(), [section], '解除绑定后恢复全局默认')
+  assert.deepEqual(await bindCard(cards.one, null), { cardId: cards.one, source: null })
+  assert.equal(await readCardSource(cards.one), null)
+  assert.deepEqual(await turn(), [], '专属关闭时跳过已启用的全局小说')
+  assert.deepEqual(await turn('another'), [], '同卡的其他对话也跳过文风参考')
+  assert.deepEqual(await turn('other'), [section], '其他卡仍沿用全局默认')
+  await bindCard(cards.one, '')
+  assert.equal(await readCardSource(cards.one), '')
+  assert.deepEqual(await turn(), [section], '可从关闭切回全局默认')
+  await bindCard(cards.other, null)
+  await assert.rejects(bindBook(source, [cards.one, 'cards/missing.json'], []), /找不到部分所选人物卡/)
+  assert.deepEqual(await Promise.all([readCardSource(cards.one), readCardSource(cards.other)]), ['', null])
+  const [bulk] = await Promise.all([bindBook(source, [cards.one, cards.other], []), rpc('save', { source: '', enabled: false })])
+  assert.deepEqual(bulk.cards.map(card => card.source), [source, source])
+  assert.deepEqual(await Promise.all([readCardSource(cards.one), readCardSource(cards.other)]), [source, source])
+  assert.deepEqual(await turn(), [section])
+  await Promise.all([bindCard(cards.one, null), bindBook(source, [], [cards.one, cards.other])])
+  assert.deepEqual(await Promise.all([readCardSource(cards.one), readCardSource(cards.other)]), [null, ''])
+  await bindCard(cards.one, source)
+  assert.deepEqual(stored.bindings, { [cards.one]: { source, enabled: true } })
+  assert.deepEqual(h.errors(), [])
+  await fiber.dispose()
+  assert.deepEqual(await turn(), [])
+})
+
 function turnMaterial(overrides = {}) {
   return { chatId: 'chat-1', sessionId: 'game-1', turn: 3, index: 5, key: 'key-3', sourceDigest: 'd', source: '<b>她</b>推开门。', text: '她推开门。', card: { path: '/cards/a.json', name: 'A' }, ...overrides }
 }
 
 async function harness(t, overrides = {}) {
   const root = new cordis.Context()
+  if (overrides.tools) root.provide('tools', overrides.tools)
   // Test installation is the trusted source, independent of production API inference.
   const identities = new Map()
   const cardOwners = await overrides.cardScope?.() || new Map()
@@ -116,7 +390,8 @@ test('插件 Guide 与本局手动 Guide 一起进入正文、候选和舞台；
   const h = await harness(t, { cardScope: async () => new Map([['other-card', { cards: ['/cards/other.json'] }]]),
     cardPathOf: async () => '/cards/a.json' })
   const director = await h.root.plugin({ name: 'story-director', inject: ['tavern'], apply({ tavern }) {
-    tavern.guideSource({ name: 'direction', text: ({ gameId }) => '导演指引 ' + gameId })
+    tavern.guideSource({ name: 'direction', text: ({ gameId, turn, storyTurn }) =>
+      '导演指引 ' + gameId + (storyTurn ? ` #${storyTurn}` : turn ? ` #${turn}` : '') })
     tavern.guideSource({ name: 'invalid', text: '<% 不执行模板 %>' })
   } })
   await h.root.plugin({ name: 'other-card', inject: ['tavern'], apply({ tavern }) {
@@ -130,6 +405,9 @@ test('插件 Guide 与本局手动 Guide 一起进入正文、候选和舞台；
     assert.match(guide.text, /<user_guide>[\s\S]*手动 Guide[\s\S]*导演指引 game-1/)
     assert.doesNotMatch(guide.text, /另一张卡|不执行模板/)
   }
+  const bodyWithTurn = await planner.plan({ purpose: 'body', chat, card: { name: 'A' },
+    guideRequest: { beforeBody: true, turn: 7, storyTurn: 5 } })
+  assert.match(bodyWithTurn.sections.find(section => section.kind === 'guide').text, /导演指引 game-1 #5/)
   assert.deepEqual(await h.api.guideSections('missing-game'), [])
   const snapshot = await planner.plan({ purpose: 'play-card-snapshot', chat, card: { name: 'A' } })
   assert.ok(snapshot.sections.every(section => section.kind !== 'guide'))
@@ -183,6 +461,98 @@ test('正文生成默认值在插件与宿主设置间共用，且仅全局插�
   assert.equal(settings.storyGenerationMode, 'host')
 })
 
+test('人物设计插件可读旧档案，卸载后撤销面板接口与后台 Skill', { skip: !cordis }, async t => {
+  let chat = { id: 'chat-1', sessionId: 'game-1', mode: 'story',
+    characterDesignDocument: { characters: [{ name: '守灯人', design: { identity: '渡口向导' } }] } }
+  const skills = new Set()
+  const h = await harness(t, {
+    characterDesignRuntime: { archive: characterDesignArchive, foregroundRunning: () => false,
+      store: {
+        chatForSession: async () => structuredClone(chat),
+        async updateChat(id, mutate) { chat = mutate(structuredClone(chat)); return chat },
+      },
+    },
+    addSkillRoot({ owner, role }) {
+      assert.equal(role, 'background')
+      skills.add(owner)
+      return () => skills.delete(owner)
+    },
+  })
+  const call = (method, args = {}) => h.api.callHandler(characterDesign.name + '/' + method, { gameId: 'game-1', ...args })
+  assert.equal(h.api.characterDesignAvailable(), false)
+  await assert.rejects(call('read'), /插件未加载/)
+  const installed = h.root.plugin(characterDesign)
+  await installed.await()
+  assert.equal(h.api.characterDesignAvailable(), true)
+  assert.equal(skills.has(characterDesign.name), true)
+  assert.deepEqual((await call('read')).characters.map(({ name, identity }) => ({ name, identity })), [{ name: '守灯人', identity: '渡口向导' }])
+  await installed.dispose()
+  assert.equal(h.api.characterDesignAvailable(), false)
+  assert.equal(skills.has(characterDesign.name), false)
+  await assert.rejects(call('remove', { name: '守灯人' }), /插件未加载/)
+  assert.equal(chat.characterDesignDocument.characters[0].name, '守灯人')
+})
+
+test('STcontext 配置就绪后接管发送和重生成，停用后回退宿主并保留偏好', { skip: !cordis }, async t => {
+  let settings = {}
+  let config = { schemaVersion: 1, presets: [], settings: {} }
+  let preset = JSON.stringify({ prompts: [{ identifier: 'main', role: 'system', content: '写故事' }],
+    prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }] }] })
+  const readTavernSettings = async () => structuredClone(settings)
+  const h = await harness(t, {
+    readTavernSettings,
+    async updateTavernSettings(patch, { beforeWrite } = {}) {
+      await beforeWrite?.(settings)
+      settings = applyTavernSettingsPatch(settings, patch)
+      return readTavernSettings()
+    },
+    pluginData: { read: async () => structuredClone(config) },
+    generationPresets: { read: async () => ({ text: preset, name: '测试预设' }) },
+  })
+  h.root.provide('llm', {})
+  const gameId = 'game-1'
+  const controller = createPluginBodyGeneration({
+    settings: readTavernSettings, providers: h.api.bodyGenerators,
+    chatForSession: async () => ({ mode: 'story', messages: [{ role: 'assistant', text: '正文' }] }),
+    async regenerateWithProvider({ prepare, providerId, hostRegex, signal }) {
+      return { snapshot: await prepare({ gameId, signal, reason: 'regenerate' }), providerId, hostRegex }
+    },
+  })
+  const host = { mode: 'host', provider: '', hostRegex: false }
+  const panel = patch => h.api.callHandler('dsh-tavern-stcontext/body-generation-defaults', patch)
+  assert.deepEqual(await controller.prepare(gameId), host)
+  const plugin = await h.root.plugin(stcontext)
+  assert.deepEqual(await panel({}), { mode: 'plugin-direct', hostRegex: false })
+  assert.deepEqual(await controller.prepare(gameId), host)
+  config.hostPreset = 'fixture'
+  assert.deepEqual(await controller.prepare(gameId), host, '缺少模型时用宿主')
+  config.settings.model = { provider: 'fixture', model: 'writer' }
+  const initial = await controller.prepare(gameId)
+  assert.equal(initial.mode, 'plugin-direct')
+  assert.equal(initial.provider, 'dsh-tavern-STcontext:st-context')
+  assert.ok(initial.snapshot?.config)
+
+  assert.deepEqual(await panel({ hostRegex: true }), { mode: 'plugin-direct', hostRegex: true })
+  assert.deepEqual(await panel({ mode: 'plugin-tool-call' }), { mode: 'plugin-tool-call', hostRegex: true })
+  assert.equal((await controller.prepare(gameId)).mode, 'plugin-tool-call')
+  assert.deepEqual(await controller.regenerate(gameId), { snapshot: initial.snapshot, providerId: initial.provider, hostRegex: true })
+  assert.deepEqual(await panel({ mode: 'host' }), { mode: 'host', hostRegex: true })
+  assert.equal((await controller.prepare(gameId)).mode, 'host')
+  await panel({ mode: 'plugin-tool-call' })
+
+  const validPreset = preset
+  preset = '{bad-json'
+  assert.deepEqual(await controller.prepare(gameId), host)
+  assert.equal(await controller.regenerate(gameId), null)
+  preset = validPreset
+  plugin.dispose()
+  assert.deepEqual(await controller.prepare(gameId), host)
+  assert.equal(await controller.regenerate(gameId), null)
+  await h.root.plugin(stcontext)
+  assert.deepEqual(await panel({}), { mode: 'plugin-tool-call', hostRegex: true })
+  assert.equal((await controller.prepare(gameId)).mode, 'plugin-tool-call')
+})
+
 test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis 卸载撤销', { skip: !cordis }, async t => {
   let cardPath = '/cards/a.json'
   const h = await harness(t, {
@@ -202,7 +572,9 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
   } })
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
-  assert.deepEqual(tavern.capabilities, { gameMode: 1, hostBehavior: 1, controlInput: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1 })
+  assert.deepEqual(tavern.capabilities, { turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
+    worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1,
+    bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1 })
   assert.equal(Object.isFrozen(tavern.capabilities), true)
   assert.equal(tavern.mvuProviderRegistered, undefined, 'registration guard is internal, not a plugin service method')
   assert.equal(h.api.mvuProviderRegistered('card-provider'), true)
@@ -316,6 +688,8 @@ test('tavern 服务：按调用插件识别归属，插件卸载后自动撤销�
   assert.equal(seen[0].textVersion, 'key-3')
   assert.equal(seen[0].card.name, 'A')
   assert.equal(seen[0].rawText, '<b>她</b>推开门。')
+  assert.deepEqual(seen[0].paragraphs, [{ para: 1, kind: 'narration', text: seen[0].text, point: { part: 0, end: seen[0].text.trimEnd().length } }])
+  assert.deepEqual(tavern.numberParagraphs('门开了。\n\n她走进来。').map(p => [p.para, p.text]), [[1, '门开了。'], [2, '她走进来。']])
   assert.equal(seen[0].variables, null, '没有提供变量读取时为 null')
   assert.deepEqual(await h.api.promptSections({ gameId: 'game-1' }), [{ name: 'tavern-plugin:image-plugin:rules', text: '为 game-1 配图' }])
 
@@ -756,10 +1130,15 @@ test('人物卡库、改卡、工具可见范围与 Skill：插件不用读写 T
   await assert.rejects(tavern.updateCardRaw({ card: 'cards/a.json', operations: [{ op: 'set', path: 'data' , value: 1 }] }), /JSON Pointer/)
 
   tavern.toolModes({ name: 'wrongbook_lookup', modes: ['card'] })
+  tavern.toolModes({ name: 'script_lookup', modes: ['script'] })
+  tavern.toolModes({ name: 'play_lookup', modes: ['play'] })
   assert.deepEqual(h.api.toolModesFor('wrongbook_lookup'), ['card'])
-  assert.equal(h.api.toolModesFor('narrative_anchor_read'), null, '没声明的插件工具保持原样')
+  assert.equal(h.api.toolModesFor('narrative_anchor_read'), null)
+  assert.deepEqual(await h.api.playPluginToolNames('game-1', 'story'), new Set(['play_lookup']))
+  assert.deepEqual(await h.api.playPluginToolNames('game-1', 'script'), new Set(['script_lookup', 'play_lookup']))
+  assert.deepEqual(await h.api.playPluginToolNames('missing', 'story'), new Set())
   assert.throws(() => tavern.toolModes({ name: 'tavern_read_variables', modes: ['card'] }), /插件自己注册/)
-  assert.throws(() => tavern.toolModes({ name: 'x_tool', modes: ['story'] }), /play、card/)
+  assert.throws(() => tavern.toolModes({ name: 'x_tool', modes: ['background'] }), /play、card/)
   tavern.toolSkills({ name: 'wrongbook_lookup', skills: ['wrongbook', 'wrongbook'] })
   assert.deepEqual(h.api.toolSkillsFor('wrongbook_lookup'), ['wrongbook'])
   assert.equal(h.api.toolSkillsFor('narrative_anchor_read'), null, '没声明的插件工具始终提供')
@@ -776,6 +1155,7 @@ test('人物卡库、改卡、工具可见范围与 Skill：插件不用读写 T
   fiber.dispose()
   await tick()
   assert.equal(h.api.toolModesFor('wrongbook_lookup'), null, '插件卸载后可见范围撤销')
+  assert.deepEqual(await h.api.playPluginToolNames('game-1', 'story'), new Set())
   assert.equal(h.api.toolSkillsFor('wrongbook_lookup'), null, '插件卸载后解锁 Skill 撤销')
 })
 
@@ -943,7 +1323,6 @@ test('getRequestContext：读这一轮正文请求用到的各段上下文，标
   assert.equal(context.input, '你好')
   assert.deepEqual(context.sections, [
     { slot: 'activeWorldbook', origin: 'tavern:world-book', text: '钟楼：……' },
-    { slot: 'currentStateProjection', origin: 'tavern:posture', text: '在酒馆' },
     { slot: 'currentStateProjection', origin: 'plugin', plugin: 'memory', name: 'recent', text: '上次说到钟楼' }
   ])
   assert.equal(foregroundRequestContext(chat, 9), null)
@@ -1086,6 +1465,44 @@ test('插件成员可以有自己的前缀：系统提示词和工具固定在�
   assert.throws(() => tavern.member({ name: 'y', system: '' }), /system 必须是/)
   assert.throws(() => tavern.member({ name: 'z', system: 's', tools: [{ name: 'Bad', description: 'd', parameters: { type: 'object' }, execute() {} }] }), /工具名/)
   assert.throws(() => tavern.member({ name: 'z', system: 's', tools: [{ name: 'note_add', description: 'd', parameters: { type: 'object', properties: { 记事: { type: 'string' } } }, execute() {} }] }), /note_add 的参数名「记事」/)
+})
+
+test('独立插件任务的原生历史召回只读本局已完成正文，版本变化时拒绝返回', { skip: !cordis }, async t => {
+  const { createHistoryRecall } = await import('../tavern-plugin/lib/domain/history-recall.js')
+  const recall = createHistoryRecall()
+  const chat = { id: 'chat-1', messages: [
+    { role: 'assistant', turn: 1, text: '开场。' },
+    { role: 'assistant', turn: 2, text: '在桥下发现匕首。' },
+    { role: 'assistant', turn: 3, text: '结算中的珊瑚剧情。' }
+  ] }
+  let summary = { sessionId: 'game-1', turn: 3, key: 'key-3', settled: false }
+  const h = await harness(t, {
+    readTurnState: async () => summary,
+    async recallTaskHistory(sessionId, args, scope, throughTurn) {
+      assert.equal(sessionId, 'game-1')
+      assert.equal(throughTurn, 2)
+      if (args.query === '触发回退') summary = { ...summary, key: 'rewritten' }
+      return recall.recall({ chat, ...args, scope, throughTurn })
+    },
+    async runTask({ tools, call }) {
+      if (!tools.length) return { text: '普通任务' }
+      assert.deepEqual(tools.map(tool => tool.name), ['tavern_recall_history'])
+      const lookup = args => call('tavern_recall_history', args)
+      assert.match(await lookup({ turn: 3, radius: 0 }), /目前可查阅第 1 至第 2 轮/)
+      assert.match(await lookup({ query: '珊瑚' }), /没有找到相关历史正文/)
+      assert.match(await lookup({ turn: 2, radius: 1 }), /发现匕首。\n<\/round>\n<\/history_recall>$/)
+      assert.match(await lookup({ turn: 1, gameId: 'another-game' }), /只接受 query、turn、radius、limit/)
+      return { text: await lookup({ query: '触发回退' }) }
+    }
+  })
+  let tavern
+  await h.root.plugin({ name: 'history-plugin', inject: ['tavern'], apply(ctx) { tavern = ctx.tavern } })
+  const task = { gameId: 'game-1', prompt: '核对上一轮', system: '只读剧情资料' }
+  const historyRecall = { turn: 3, textVersion: 'key-3' }
+  assert.equal(tavern.capabilities.taskHistoryRecall, 1)
+  assert.equal((await tavern.runTask(task)).text, '普通任务')
+  assert.match((await tavern.runTask({ ...task, historyRecall })).text, /正文版本已不是当前显示的版本/)
+  await assert.rejects(tavern.runTask({ ...task, historyRecall }), /正文版本已不是当前显示的版本/)
 })
 
 test('地图 → 手机：地图插件发布产出并发出自己的事件，手机插件挂上去、读到产出；内置的任务完成事件也能挂', { skip: !cordis }, async t => {

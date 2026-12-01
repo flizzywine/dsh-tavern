@@ -105,7 +105,7 @@
                 notifyTavernDataChanged,
                 // the stage row opens 舞台设置, a tab of the same panel.
                 openTab: openSidebarTab,
-                packUi, UserPreferenceProfileTab, backgroundModelLabel
+                packUi, backgroundModelLabel
             });
 			function TavernConversationExportAction(props) {
                 // The header only needs session membership. Building a complete
@@ -221,11 +221,17 @@
 			// @include script-navigation.js
 
         function TavernSaveUpgrade(props) {
+            const askConfirm = useTavernConfirm(props.sessionId);
             const [state, setState] = React.useState(null);
             const [error, setError] = React.useState("");
             const [started, setStarted] = React.useState(false);
             const [requestBusy, setRequestBusy] = React.useState(false);
             const [refresh, setRefresh] = React.useState(0);
+            React.useEffect(function () {
+                const refreshStatus = () => setRefresh(value => value + 1);
+                window.addEventListener("dsh-tavern-settings-changed", refreshStatus);
+                return () => window.removeEventListener("dsh-tavern-settings-changed", refreshStatus);
+            }, []);
             React.useEffect(function () {
                 let disposed = false, timer;
                 async function read() {
@@ -249,8 +255,28 @@
                 } catch (err) { setError(String(err.message || err)); }
                 finally { setRequestBusy(false); }
             }
-            if (!state && !error || state?.storage === "current" && state?.sessions?.ready) return null;
             const h = React.createElement;
+            if (!state && !error) return null;
+            if (state?.phase === "completed") {
+                if (!state.suggestSingleFile) return null;
+                async function convert() {
+                    if (requestBusy || props.busy) return;
+                    const ok = await askConfirm("本局升级后，旧版本 DSH Tavern 将无法打开这局。可在「设置 → 高级」用「全部转回」恢复。", { title: "升级本局存档格式？", confirmText: "开始升级" });
+                    if (!ok) return;
+                    setRequestBusy(true); setError("");
+                    try {
+                        await rpc("convertSaveToSingleFile", {}, props.sessionId);
+                        setState(current => ({ ...current, suggestSingleFile: false }));
+                        setRefresh(value => value + 1);
+                        liveTavernView.invalidate(props.sessionId);
+                    } catch (err) { setError(String(err.message || err)); }
+                    finally { setRequestBusy(false); }
+                }
+                return h("div", { className: "fork-status-alert", "data-kind": error ? "error" : "info" },
+                    h("span", null, "升级存档格式（更快更省空间）"),
+                    h("button", { type: "button", disabled: requestBusy || props.busy, onClick: convert }, requestBusy ? "升级中…" : "升级"),
+                    error ? h("div", { className: "fork-status-alert-detail", role: "alert" }, error) : null);
+            }
             const busy = requestBusy || state?.phase === "running";
             const stage = {sessions:"正在检查会话日志迁移…",reading:"正在读取剧情与变量…",converting:"正在迁移存储并读回存档…",verifying:"正在校验剧情、变量和历史版本…"}[state?.stage] || "正在迁移…";
             return h("section", {className:"dsh-tavern-status-section", "aria-label":"存档迁移"},
@@ -268,19 +294,12 @@
         }
 
 			function TavernStatusPanel(props) {
-				const [designRemoving, setDesignRemoving] = React.useState("");
-            const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
 			const [error, setError] = usePersistentError("酒馆状态");
 			const [guideDraft, setGuideDraft] = React.useState("");
 			const guideInputRef = React.useRef(null);
 			const [guideBusy, setGuideBusy] = React.useState(false);
             const [guideNotice, setGuideNotice] = React.useState("");
 			const [guideError, setGuideError] = usePersistentError("Guide");
-            const [styleDraft, setStyleDraft] = React.useState("");
-            const [styleBusy, setStyleBusy] = React.useState(false);
-            const [styleError, setStyleError] = React.useState("");
-            const [styleEditing, setStyleEditing] = React.useState(false);
-            const [styleExpanded, setStyleExpanded] = React.useState(false);
 			const [settlementRetryBusy, setSettlementRetryBusy] = React.useState(false);
 			const [cardUpdateBusy, setCardUpdateBusy] = React.useState(false);
             const [cardUpdateError, setCardUpdateError] = React.useState("");
@@ -290,19 +309,17 @@
 			const liveState = useLiveTavernView(props.sessionId, stateKey);
 			const view = liveState.view;
 			const loadState = liveState.phase;
-            React.useEffect(function () {
-                if (view?.characterDesignTask?.status === "done" && view.characterDesignTask.published?.length) notifyTavernDataChanged(["worldbooks", "cards"], "character-design");
-            }, [props.sessionId, JSON.stringify(view?.characterDesignTask?.published || [])]);
 			const missingCard = isMissingTavernCardError(liveState.error);
+			const emptyView = ["no-session", "no-chat", "empty-view"].includes(liveState.error);
+			const readFailed = loadState === "unavailable" && !emptyView;
 			const debugTurns = view && Array.isArray(view.debugTurns) ? view.debugTurns : [];
 			const latestDebugTurn = Number(debugTurns[0] && debugTurns[0].turn) || 0;
 			React.useEffect(function () {
 				// no-session / no-chat / empty-view 是「这个对话还没有游戏」，不是读取失败：
 				// live view 重试耗尽后把原因留在 error 上，面板应显示空态提示，
 				// 不能把「出错了，请稍后再试」推进错误中心。
-				const emptyView = ["no-session", "no-chat", "empty-view"].includes(liveState.error);
 				setError(missingCard || emptyView ? "" : (liveState.error || ""));
-			}, [liveState.error, missingCard]);
+			}, [liveState.error, missingCard, emptyView]);
             const [resourceLinkBusy, setResourceLinkBusy] = React.useState(false);
             const [resourceLinkError, setResourceLinkError] = React.useState("");
             const [resourceBinding, setResourceBinding] = React.useState(null);
@@ -352,15 +369,6 @@
 				} catch (err) { setGuideError(String(err && err.message || err)); }
 				finally { setGuideBusy(false); }
 			}
-            async function retryStyleReference() {
-                setStyleBusy(true); setStyleError("");
-                try {
-                    await rpc("retryStyleReference", { guidance: styleDraft.trim() }, props.sessionId);
-                    liveTavernView.invalidate(props.sessionId);
-                    setStyleDraft(""); setStyleEditing(false); setStyleExpanded(false);
-                } catch (err) { setStyleError(String(err && err.message || err)); }
-                finally { setStyleBusy(false); }
-            }
             async function saveGuideLibrary() {
                 if (guideBusy || !(view.guides || []).length) return;
                 const name = await askTavernText({ title: "Guide 方案名称", initialValue: "本局 Guide", maxLength: 80 });
@@ -398,48 +406,20 @@
 				} catch (retryError) { tavernErrorHub.report("重试后台结算", retryError); }
 				finally { setSettlementRetryBusy(false); }
 			}
-			async function removeCharacterDesign(name) {
-				if (designRemoving || !await askConfirm("会同时移除本局世界书里为它生成的条目（手动改过的条目保留），人物卡的世界书库不变。", { title: "删除人物档案“" + name + "”？", confirmText: "删除", danger: true, hide: "character-design" })) return;
-				setDesignRemoving(name);
-				try {
-					const result = await rpc("removeCharacterDesign", { name: name }, props.sessionId);
-					if (result.worldbookEdited) tavernErrorHub.report("删除人物档案", new Error("档案已删除；本局世界书里“" + name + "”的条目被手动改过，已保留，如需移除请到世界书中处理。"));
-					liveTavernView.invalidate(props.sessionId);
-				} catch (error) { tavernErrorHub.report("删除人物档案", error); }
-				finally { setDesignRemoving(""); }
-			}
-			async function designCharacter(initialValue = "") {
-                await askTavernText({ title: "设计人物", description: "设计意见（选填）。留空则根据当前剧情和已有档案设计人物。", initialValue, allowEmpty: true, maxLength: 4000, confirmLabel: "开始设计",
-                    onSubmit: async guidance => { await rpc("designCharacter", { guidance }, props.sessionId); liveTavernView.invalidate(props.sessionId); }
-                });
-            }
-            React.useEffect(function () {
-                if (!["running", "queued"].includes(view?.characterDesignTask?.status)) return;
-                const refresh = () => liveTavernView.invalidate(props.sessionId);
-                const stopWatch = watchTavernState(props.sessionId, refresh);
-                const stopPoll = pollTaskWhile(refresh);
-                return () => { stopWatch(); stopPoll(); };
-            }, [props.sessionId, view?.characterDesignTask?.status]);
-			function characterDesignTime(ts) {
-				if (!ts) return "";
-				const date = new Date(ts);
-				return (date.getMonth() + 1) + "/" + date.getDate() + " " + String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
-			}
 			const h = React.createElement;
 			if (!view) return h("aside", { className: "dsh-tavern-status dsh-tavern-status-dashboard" },
 				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, "状态栏")),
 				h("div", { className: "dsh-tavern-status-body" },
-					h("div", { className: "dsh-tavern-status-empty" }, missingCard ? "人物卡已删除，酒馆状态不可用；已有对话仍可查看。" : (loadState === "retrying" ? "正在重新连接酒馆状态…" : (error || (loadState === "loading" ? "正在加载酒馆状态…" : "选择人物卡后，这里会显示持续状态。")))),
-					loadState === "retrying" || missingCard ? h("button", { className: "dsh-tavern-btn", onClick: function () { liveTavernView.invalidate(props.sessionId); } }, "重新加载") : null
+					h("div", { className: "dsh-tavern-status-empty" }, missingCard ? "人物卡已删除，酒馆状态不可用；已有对话仍可查看。" : (loadState === "retrying" ? "正在重新连接酒馆状态…" : (readFailed ? playerErrorText(liveState.error, { fallback: "酒馆状态读取失败，已停止自动重试。" }) : (error || (loadState === "loading" ? "正在加载酒馆状态…" : "选择人物卡后，这里会显示持续状态。"))))),
+					readFailed ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { liveTavernView.invalidate(props.sessionId); } }, "重新加载") : null
 				)
 			);
 			if (view.mode === "card") return null;
 			// rendering moved to status-panel.js (StatusPanelView).
 			return h(StatusPanelView, { view: view, running: running, props: props, guideDraft: guideDraft, setGuideDraft: setGuideDraft, guideBusy: guideBusy, guideError: guideError, guideInputRef: guideInputRef,
 				guideNotice, saveGuideLibrary, resourceLinkBusy, currentResourceBinding, noWorldBook, unavailableWorldBook, resourceLinkError, openWorldBookDetail,
-                styleDraft, setStyleDraft, styleBusy, styleError, retryStyleReference, styleEditing, setStyleEditing, styleExpanded, setStyleExpanded,
                 addGuide: addGuide, removeGuide: removeGuide, cardUpdateBusy: cardUpdateBusy, cardUpdateError: cardUpdateError, applyUpdatedCard: applyUpdatedCard,
-				settlementRetryBusy: settlementRetryBusy, retrySettlement: retrySettlement, latestDebugTurn: latestDebugTurn, designCharacter: designCharacter, designRemoving, removeCharacterDesign });
+				settlementRetryBusy: settlementRetryBusy, retrySettlement: retrySettlement, latestDebugTurn: latestDebugTurn });
 		}
 
 		// @include status-panel.js
@@ -548,14 +528,17 @@
         function useCandidatePanel() { return useInteractionPanel(interactions.candidates); }
         function useCandidateGuidePanel() { return useInteractionPanel(interactions.guide); }
         function useRegenPanel() { return useInteractionPanel(interactions.regeneration); }
-        function useCandidateRound(sessionId, messageId, running, task) {
+        function useCandidateRound(sessionId, messageId, running, coordinationView) {
+            const task = coordinationView?.task;
             const currentTask = task?.kind === "candidate" && task.input
                 && String(task.input.messageId || "") === String(messageId || "") ? task : null;
+            // Host message/status events can arrive before Tavern commits the reply and its choices.
+            const storageRevision = coordinationView?.storageRevision || 0;
             React.useEffect(function () {
                 const controller = new AbortController();
                 void interactions.syncCandidateRound({ sessionId, messageId, running, task: currentTask }, controller.signal);
                 return () => controller.abort();
-            }, [sessionId, messageId, running, currentTask]);
+            }, [sessionId, messageId, running, currentTask, storageRevision]);
             return currentTask;
         }
 		// a dismissed candidate failure stays dismissed
@@ -615,6 +598,7 @@
 			const regenPanelState = useRegenPanel();
 			const sessionMode = useTavernSessionMode(props.sessionId);
 			const frontRunning = props.useSession(function (snapshot) { return snapshot.running === true; });
+			const submittingInput = useTavernPlayerInputSubmitting(props);
 			const latestMessageId = props.useChat(latestTavernAssistantMessageId);
 			const rollbackViewState = useLiveTavernView(props.sessionId, String(frontRunning) + ":" + String(latestMessageId || ""));
 			const activityState = useTavernCoordination(props.sessionId, String(frontRunning) + ":" + String(latestMessageId || ""));
@@ -640,10 +624,8 @@
 			// 正文的 native 消息 id 只在真有那一轮时才有；轮次大于 1 的自然不是开场白。
 			const viewHasBody = viewReady && (Boolean(scrollbackView.latestAssistantMessageId) || Number(scrollbackView.latestAssistantTurn) > 1);
 			const canRollback = viewReady && (regenerable === true || (regenerable === undefined && viewHasBody));
-            const clearIncomplete = rollbackViewState.view && rollbackViewState.view.canClearIncompleteReply === true;
 			// A failure still owning the tail can be withdrawn or handed to the debugger.
-			const failedTailTurn = rollbackViewState.view && rollbackViewState.view.failedTailTurn !== null && rollbackViewState.view.failedTailTurn !== undefined
-				? Number(rollbackViewState.view.failedTailTurn) : null;
+			const canRecoverFailedInput = !frontRunning && !submittingInput && scrollbackView?.failedTailTurn != null;
 			// foreground and background compaction run in sequence; block generation until both finish.
 			const compacting = Boolean(rollbackViewState.view && rollbackViewState.view.contextCompaction && rollbackViewState.view.contextCompaction.operation && rollbackViewState.view.contextCompaction.operation.status === "running");
 			React.useEffect(function () {
@@ -657,7 +639,7 @@
 					if (panel && panel.sessionId === props.sessionId && panel.phase === "error" && /压缩/.test(String(panel.error || ""))) setCandidatePanel(null);
 				};
 			}, [compacting, props.sessionId]);
-			const taskForMessage = useCandidateRound(props.sessionId, props.messageId, frontRunning, activityState.view?.task);
+			const taskForMessage = useCandidateRound(props.sessionId, props.messageId, frontRunning, activityState.view);
 			const taskBusy = !!(taskForMessage && taskForMessage.busy);
 			const regenBusy = regenPanelState !== null && regenPanelState.sessionId === props.sessionId && regenPanelState.phase === "loading";
 			// 视图会整块丢掉：读取被替换、几轮中止之后记录被清空、错误里带着空视图回来。
@@ -712,7 +694,7 @@
 			// Learned from huajiao1998/dsh-tavern-sqlite-v2: a failed or stopped round can also be
 			// dropped entirely, not only replayed.
 			async function withdrawFailed() {
-				if (failedTailTurn === null || frontRunning || withdrawBusy) return;
+				if (!canRecoverFailedInput || withdrawBusy) return;
 				setWithdrawBusy(true);
 				try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, draft); }
 				catch (err) { tavernErrorHub.report("撤回这条输入", err); }
@@ -746,8 +728,8 @@
 					}
 				} }, settlementActive ? "后台结算中…" : (activity.busy ? activity.label : ((busy || taskBusy) ? "生成中…" : (hasReadyPanel ? "重新生成候选项" : "生成候选项")))),
 				props.only !== "choices" ? h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": "regen", "aria-label": props.only === "regen" ? "重新生成这一轮正文" : undefined, "data-busy": regenBusy || undefined, "aria-busy": regenBusy || undefined, disabled: !canRollback || frontRunning || compacting || (activity.busy && !settlementActive) || regenBusy, title: regenBusy ? "正在重新生成正文…" : compacting ? "正在压缩上下文，请稍候" : frontRunning ? "这一轮还在收尾，结束后才能重新生成" : !viewReady && (emptyReason === "no-session" || emptyReason === "no-chat") ? (emptyReason === "no-chat" ? "这一局的存档正在建立，稍候…" : "这一局还没有开始：先选一张人物卡，或从游玩历史打开一局") : !viewReady ? "正在读取这一局，稍候…" : !canRollback ? "还没有可重新生成的正文：先发送一条消息，或等这一轮写完" : (settlementActive ? "重新生成将取消当前正文的后台结算" : (activity.busy ? activity.blockReason : "可选择填写意见，再重新生成并替换当前正文")), onClick: openRegeneration }, regenBusy ? "重生成中…" : "重新生成正文") : null,
-				!props.only && failedTailTurn !== null ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-withdraw-failed", disabled: frontRunning || withdrawBusy, title: "清除这一轮：恢复到这一轮开始前，此前的剧情和变量不变，原输入放回输入框", onClick: withdrawFailed }, withdrawBusy ? "撤回中…" : "撤回这条输入") : null,
-				!props.only && failedTailTurn !== null ? h(TavernDebugButton, { sessionId: props.sessionId, className: "dsh-tavern-choice-trigger", label: "交给调试 Agent" }) : null
+				!props.only && canRecoverFailedInput ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-withdraw-failed", disabled: withdrawBusy, title: "清除这一轮：恢复到这一轮开始前，此前的剧情和变量不变，原输入放回输入框", onClick: withdrawFailed }, withdrawBusy ? "撤回中…" : "撤回这条输入") : null,
+				!props.only && canRecoverFailedInput ? h(TavernDebugButton, { sessionId: props.sessionId, className: "dsh-tavern-choice-trigger", label: "交给调试 Agent" }) : null
 			);
 		}
 
@@ -1312,7 +1294,7 @@
 			const state = useLiveTavernView(props.sessionId, "suppression:" + String(latestMessageId || "") + ":" + String(running));
 			const play = isPlayMode(state.view && state.view.mode);
 			const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
-			const hideProcess = play && !(preferences && preferences.showPlayProcess === true);
+			const hideProcess = play && preferences?.debugViewEnabled !== true;
 			const turns = state.view && state.view.suppressedDshErrorTurns || [];
 			const hiddenTurns = state.view && state.view.hiddenDshErrorTurns;
 			// The failure still owning the tail: its row offers withdraw and rewind.
@@ -1537,7 +1519,7 @@
                     const owner = ctx.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
                     const play = isPlayMode(useTavernSessionMode(owner));
                     const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
-                    const hide = play && !(preferences && preferences.hideContextAndReasoning === false);
+                    const hide = play && preferences?.debugViewEnabled !== true;
                     const phone = usePhoneWidth() && hide;
                     React.useEffect(() => hide ? holdPlayShadow() : undefined, [hide]);
                     React.useEffect(() => phone ? holdPhoneShadow() : undefined, [phone]);

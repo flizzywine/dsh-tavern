@@ -6,11 +6,12 @@ import {projectSessionMessage,projectChatSessionState,projectSceneImageState,pro
 import {createScopedMessages} from './scoped-messages.js'
 import {createBufferedJsonRecords} from './buffered-json-records.js'
 import path from 'node:path'
-import {createConversationPageStore} from './conversation-page-store.js'
+import {createConversationPageStore,recordBlock} from './conversation-page-store.js'
 import {createConversationState} from './conversation-state.js'
 import {createIncrementalJsonState,createDecodedJsonCache} from './incremental-json-state.js'
 import {diffJson,applyJsonChangesShared} from './json-mutation.js'
 import {validMessageUid,legacyMessageUid,ensureMessageUid} from './message-uid.js'
+import {isMobileRuntime} from './mobile-runtime.js'
 
 const pointer=parts=>parts.length?'/'+parts.map(part=>String(part).replace(/~/g,'~0').replace(/\//g,'~1')).join('/'):''
 const failure=(code,message)=>Object.assign(new Error(message),{code})
@@ -52,8 +53,10 @@ export async function mapRead(values,read,newestFirst=false){
  * Full read/update remain explicit compatibility materializations. Migration
  * creates a verified head and retains pre-cutover revisions in legacy storage.
  */
-export function createNativeConversationStorage({dataRoot,onIO}){
- const pages=createConversationPageStore({root:path.join(dataRoot,'chats'),onIO})
+export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs,decodedCacheBytes}){
+ const mobile=isMobileRuntime()
+ const summaryEntryMax=(mobile?4:8)*1024*1024,summaryCountMax=12,summaryBytesMax=(mobile?8:24)*1024*1024
+ const pages=createConversationPageStore({root:path.join(dataRoot,'chats'),onIO,...(format!==undefined?{format}:{}),...(keepOpenMs!==undefined?{keepOpenMs}:{})})
  const domain=createConversationState({store:pages})
  const summaryCache=new Map(),summaryLoads=new Map()
  let summaryBytes=0
@@ -91,8 +94,8 @@ export function createNativeConversationStorage({dataRoot,onIO}){
    const value={messages,pending,bytes}
    // 手机在 12 个会话之间来回切：只留 4 份时刚切一圈就全部落空，每次都要重扫全历史
    // page。上限提到 12 份（与视图/故事窗口缓存同档），字节上限相应放宽。
-   if(bytes<=8*1024*1024){
-    while(summaryCache.size && (summaryCache.size>=12 || summaryBytes+bytes>24*1024*1024)){
+   if(bytes<=summaryEntryMax){
+    while(summaryCache.size && (summaryCache.size>=summaryCountMax || summaryBytes+bytes>summaryBytesMax)){
      const oldest=summaryCache.keys().next().value;summaryBytes-=summaryCache.get(oldest).bytes;summaryCache.delete(oldest)
     }
     summaryCache.set(key,value);summaryBytes+=bytes
@@ -106,7 +109,7 @@ export function createNativeConversationStorage({dataRoot,onIO}){
  // Share one bounded decoded cache across conversations; sidebar/background
  // reads must not evict the active game's entire decoder. Public reads remain
  // detached and every request resolves the authoritative head from disk.
- const decodedCache=createDecodedJsonCache(128*1024*1024)
+ const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?32:128)*1024*1024)
  function tree(id,{shared=false}={}){
   // Tree operations never mutate stored nodes. Reuse the page store's bounded
   // immutable cache; public projections detach, while the journal's private
@@ -228,10 +231,10 @@ export function createNativeConversationStorage({dataRoot,onIO}){
   if(!view)return null
   const t=tree(id),paths=fields=>fields.map(field=>pointer(field.split('.')))
   return Object.freeze({
-   header:fields=>selectedHeader(id,view,fields),
-   summaries:async()=>(await sessionSummaries(id,view)).messages,
+   header:fields=>pages.withSession(id,()=>selectedHeader(id,view,fields)),
+   summaries:()=>pages.withSession(id,async()=>(await sessionSummaries(id,view)).messages),
    // Each floor's runtime record reference: one page-metadata read per 500 floors.
-   async refs(indices){
+   refs:indices=>pages.withSession(id,async()=>{
     const sorted=[...new Set(indices)].sort((a,b)=>a-b),references=new Map()
     for(let start=0;start<sorted.length;){
      let end=start
@@ -241,12 +244,12 @@ export function createNativeConversationStorage({dataRoot,onIO}){
      start=end+1
     }
     return references
-   },
-   get:(ref,field)=>t.get(ref,pointer(field.split('.'))),
-   fields:(ref,fields,omitted=[])=>t.getFields(ref,paths(fields),paths(omitted)),
-   selectedSwipe:(ref,swipe)=>selectedSceneSwipe(t,ref,swipe),
+   }),
+   get:(ref,field)=>pages.withSession(id,()=>t.get(ref,pointer(field.split('.')))),
+   fields:(ref,fields,omitted=[])=>pages.withSession(id,()=>t.getFields(ref,paths(fields),paths(omitted))),
+   selectedSwipe:(ref,swipe)=>pages.withSession(id,()=>selectedSceneSwipe(t,ref,swipe)),
    // Bounded parallel floor reads, results in input order.
-   map:(values,read,newestFirst)=>mapRead(values,read,newestFirst)
+   map:(values,read,newestFirst)=>pages.withSession(id,()=>mapRead(values,read,newestFirst))
   })
  }
  // Floor summaries (role, turn, greeting, MVU flags) of the latest `count` floors, from
@@ -369,7 +372,7 @@ export function createNativeConversationStorage({dataRoot,onIO}){
    }
    return -1
   }
-  return {chat,messageCount:count,denseMessages:true,ensure,previousMvu}
+  return {chat,messageCount:count,denseMessages:true,ensure:indices=>pages.withSession(id,()=>ensure(indices)),previousMvu:before=>pages.withSession(id,()=>previousMvu(before))}
  }
  // Helper owns a read projection, not an editable runtime Chat. Bind header
  // and every page to one immutable head, even while another writer appends.
@@ -629,26 +632,57 @@ export function createNativeConversationStorage({dataRoot,onIO}){
     ...(view.state.sceneIndexRevision===revision?{sceneIndexRevision:nextRevision}:{}),
     ...(view.state.displayIndexRevision===revision?{displayIndexRevision:nextRevision}:{})}
    assertCurrent?.()
-   await batch.flush([chatHeaderRef])
-   const changeRef=await pages.writeRecord(id,{baseRevision:revision,revision:nextRevision,indices:[],tail:null,layoutFrom:null})
-   await pages.commit(id,{expectedRevision:view.revision,state,edits:[],append:[],truncateTo:view.messageCount,
-    records:[['chat-revision:'+revision,view.snapshotCursor.snapshotId],['chat-change:'+nextRevision,changeRef]]},{assertCurrent})
+   const flushed=batch.collect([chatHeaderRef])
+   const changeFrame={baseRevision:revision,revision:nextRevision,indices:[],tail:null,layoutFrom:null}
+   const changeBlock=recordBlock(changeFrame)
+   const extraRecords=[...flushed.refs.map((ref,i)=>({ref,value:flushed.values[i]})),{ref:changeBlock.ref,value:changeFrame,bytes:changeBlock.bytes}]
+   await pages.commit(id,{expectedRevision:view.revision,state,edits:[],append:[],truncateTo:view.messageCount,extraRecords,
+    records:[['chat-revision:'+revision,view.snapshotCursor.snapshotId],['chat-change:'+nextRevision,changeBlock.ref]]},{assertCurrent})
    const saved=await head(id)
    return result({...await selectedHeader(id,saved,returnProjection),messages:[]},saved)
   }
-  if(changes.some(change=>!change.path?.length || change.path[0]==='messages' &&
-    (change.path.length<3 || !Number.isSafeInteger(change.path[1]) || change.path[1]<0 || change.path[1]>=view.messageCount)))return null
-  const t=tree(id),originalHeader=await selectedHeader(id,view),rows=new Map()
+  let messageCount=view.messageCount
   for(const change of changes){
-   if(change.path[0]!=='messages'||rows.has(change.path[1]))continue
+   if(!change.path?.length)return null
+   if(change.path[0]!=='messages')continue
+   if(change.path.length===1){
+    if(change.op!=='splice'||change.index!==messageCount||change.deleteCount!==0||!Array.isArray(change.items)
+     ||change.items.some(item=>!item||typeof item!=='object'||Array.isArray(item)))return null
+    messageCount+=change.items.length
+    continue
+   }
+   if(change.path.length===2){
+    if(change.op!=='set'||!Number.isSafeInteger(change.path[1])||change.path[1]<0||change.path[1]>=messageCount
+     ||!change.value||typeof change.value!=='object'||Array.isArray(change.value))return null
+    continue
+   }
+   if(!Number.isSafeInteger(change.path[1])||change.path[1]<0||change.path[1]>=messageCount)return null
+  }
+  const t=tree(id),originalHeader=await selectedHeader(id,view),rows=new Map(),replaced=new Set()
+  for(const change of changes){
+   if(change.path[0]!=='messages'||change.path.length===1)continue
    const position=change.path[1]
+   if(change.path.length===2){replaced.add(position);continue}
+   if(position>=view.messageCount||replaced.has(position)||rows.has(position))continue
    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:position+1},limit:1})
    rows.set(position,await t.get(page.messages[0].message.runtimeRef))
   }
-  let nextHeader=originalHeader
+  let nextHeader=originalHeader,nextCount=view.messageCount
   const normalized=[]
   for(const raw of changes){
+   if(raw.path[0]==='messages'&&raw.path.length===1&&raw.op==='splice'){
+    const change=JSON.parse(JSON.stringify(raw))
+    for(const item of change.items)rows.set(nextCount++,item)
+    normalized.push(change)
+    continue
+   }
    const isMessage=raw.path[0]==='messages',position=raw.path[1]
+   if(isMessage&&raw.path.length===2){
+    const change=JSON.parse(JSON.stringify(raw))
+    rows.set(position,change.value)
+    normalized.push(change)
+    continue
+   }
    const base=isMessage?rows.get(position):nextHeader,relative=isMessage?raw.path.slice(2):raw.path
    let change=JSON.parse(JSON.stringify(raw))
    if(raw.op==='set'&&raw.value===undefined){
@@ -671,7 +705,7 @@ export function createNativeConversationStorage({dataRoot,onIO}){
   const preserveDetachedWorld=worldSelection?.preserveDetachedWorld===true&&old.position===null&&validMessageUid(old.messageUid)
   const candidates=preserveDetachedWorld?[]:[...rows].filter(([position])=>old.position===null||position>=old.position).sort(([a],[b])=>b-a)
   for(const [position,row] of candidates){
-   const snapshotChanged=normalized.some(change=>change.path[0]==='messages'&&change.path[1]===position&&
+   const snapshotChanged=position>=view.messageCount||normalized.some(change=>change.path[0]==='messages'&&change.path[1]===position&&
     (change.path.length===2||WORLD_SOURCE_FIELDS.has(change.path[2])))
    // Body-only edits never choose another swipe for the current source. A
    // detached head likewise moves only for an explicit variable/swipe change.
@@ -683,7 +717,7 @@ export function createNativeConversationStorage({dataRoot,onIO}){
    }
    if(position===old.position)return null // needs an earlier world lookup
   }
-  const next={...nextHeader,messages:createScopedMessages(view.messageCount,rows)}
+  const next={...nextHeader,messages:createScopedMessages(nextCount,rows)}
   const saved=await write(id,result({...originalHeader,messages:[]},view),next,normalized,assertCurrent,{old,selected})
   return {...saved,chat:{...nextHeader,messages:[]}}
  }
@@ -822,13 +856,14 @@ export function createNativeConversationStorage({dataRoot,onIO}){
    storyRevision:view.state.storyRevision+(append.length||changedMessageIndices.length||retained<view.messageCount?1:0),
    worldRevision:view.state.worldRevision+(worldRef!==view.state.worldRef?1:0)}
   assertCurrent?.()
-  await batch.flush([sceneIndexRef,worldRef,chatHeaderRef,...edits.map(edit=>edit.message.runtimeRef),...append.map(row=>row.runtimeRef)])
+  const flushed=batch.collect([sceneIndexRef,worldRef,chatHeaderRef,...edits.map(edit=>edit.message.runtimeRef),...append.map(row=>row.runtimeRef)])
   let layoutFrom=Number.isFinite(from)?from:null
   for(const [position,mutations] of grouped)if(mutations.some(change=>!change.path.length||['turn','role','greeting','tavernRole','importSource'].includes(change.path[0])))layoutFrom=Math.min(layoutFrom??Infinity,position)
-  const changeRef=await pages.writeRecord(id,{baseRevision:stored.revision,revision:next._storageRevision,
-   indices:changedMessageIndices,tail:Number.isFinite(from)?from:null,layoutFrom})
-  await pages.commit(id,{expectedRevision:view.revision,state,edits,append,truncateTo:retained,
-   records:[['chat-revision:'+stored.revision,view.snapshotCursor.snapshotId],['chat-change:'+next._storageRevision,changeRef]]},{assertCurrent})
+  const changeFrame={baseRevision:stored.revision,revision:next._storageRevision,indices:changedMessageIndices,tail:Number.isFinite(from)?from:null,layoutFrom}
+  const changeBlock=recordBlock(changeFrame)
+  const extraRecords=[...flushed.refs.map((ref,i)=>({ref,value:flushed.values[i]})),{ref:changeBlock.ref,value:changeFrame,bytes:changeBlock.bytes}]
+  await pages.commit(id,{expectedRevision:view.revision,state,edits,append,truncateTo:retained,extraRecords,
+   records:[['chat-revision:'+stored.revision,view.snapshotCursor.snapshotId],['chat-change:'+next._storageRevision,changeBlock.ref]]},{assertCurrent})
   return result(next,await head(id))
  }
  // Physically drop revisions nothing can reach any more. `retain(revision)`
@@ -861,5 +896,6 @@ export function createNativeConversationStorage({dataRoot,onIO}){
  }
  // Contiguous packs in read order for a fragmented current head; no lock while reading.
  async function relayout(id,options){return pages.relayout(id,options)}
- return Object.freeze({compact,relayout,readRetentionHeader,patch,read,readShared,readWindow,readWorldSnapshot,openSnapshot,readRecentSummaries,readSettlementBase,readChangedSlice,readRevisionMetadata,readHelperContext,readSlice,readSessionState,readDisplayRuntimeState,readSceneImageState,version,create,write})
+ const scoped=fn=>(id,...args)=>pages.withSession(id,()=>fn(id,...args))
+ return Object.freeze({compact:scoped(compact),relayout:scoped(relayout),readRetentionHeader:scoped(readRetentionHeader),patch:scoped(patch),read:scoped(read),readShared:scoped(readShared),readWindow:scoped(readWindow),readWorldSnapshot:scoped(readWorldSnapshot),openSnapshot:scoped(openSnapshot),readRecentSummaries:scoped(readRecentSummaries),readSettlementBase:scoped(readSettlementBase),readChangedSlice:scoped(readChangedSlice),readRevisionMetadata:scoped(readRevisionMetadata),readHelperContext:scoped(readHelperContext),readSlice:scoped(readSlice),readSessionState:scoped(readSessionState),readDisplayRuntimeState:scoped(readDisplayRuntimeState),readSceneImageState:scoped(readSceneImageState),version:scoped(version),create:scoped(create),write:scoped(write),withSession:(id,work)=>pages.withSession(id,work),close:id=>pages.close(id),closeAll:()=>pages.closeAll()})
 }

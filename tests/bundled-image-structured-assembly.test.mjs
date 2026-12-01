@@ -37,6 +37,17 @@ test('世界书编辑格式自动保存并在重启后保留，生图格式不�
   assert.equal(state.body.worldbookFormat, 'natural')
 })
 
+test('规则组拖拽保存真实条目顺序，旧快照无法覆盖现有规则', async t => {
+  const runtime = await (await imagePluginFixture(t)).start()
+  const read = async () => (await runtime.request('worldbook?format=structured')).body.worldbookBooks.find(book => book.key === 'main').entries
+  const entries = await read()
+  const move = { format: 'structured', book: 'main', index: 0, moveTo: 2,
+    orderSnapshot: entries.map(entry => [entry.comment, entry.content]) }
+  assert.equal((await runtime.request('worldbook-entry', move)).status, 200)
+  assert.deepEqual((await read()).slice(0, 3).map(entry => entry.comment), [entries[1], entries[2], entries[0]].map(entry => entry.comment))
+  assert.equal((await runtime.request('worldbook-entry', move)).status, 400)
+})
+
 const image = { id: 'a'.repeat(64), mediaType: 'image/png', byteLength: IMAGE_PNG.length, name: '身份.png' }
 const defs = { characters: [{ id: 'jiang', name: '江铭', traits: { face: '旧外貌不应注入' }, referenceImage: image, outfits: [] }], outfits: [] }
 

@@ -1,9 +1,15 @@
 // Internal transaction facade. Array algorithms and JSON projections can read
 // it, but structuredClone must never receive it. Construction and point writes
 // allocate only owned rows, not an array backing store proportional to history.
-const scoped = new WeakSet()
+const scoped = new WeakMap()
 /** A partial history must never be persisted as a complete Chat. */
 export function isScopedMessages(value) { return scoped.has(value) }
+
+/** Visit only loaded rows in a sparse projection. Lazy dense histories still expose every row. */
+export function presentMessages(value) {
+  if (scoped.get(value) !== 'sparse') return value || []
+  return Object.keys(value).map(Number).sort((left, right) => left - right).map(index => value[index])
+}
 
 export function createScopedMessages(length, entries = [], readBase) {
   if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) throw new Error('Invalid message count')
@@ -34,6 +40,6 @@ export function createScopedMessages(length, entries = [], readBase) {
     },
     deleteProperty() { throw new Error('Scoped messages cannot delete history') }
   })
-  scoped.add(proxy)
+  scoped.set(proxy, readBase ? 'lazy' : 'sparse')
   return proxy
 }

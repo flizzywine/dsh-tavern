@@ -48,7 +48,7 @@ function pluginGlobalPattern(pattern) {
  * @returns {{ segments: Array, placed: string[] }} segments are
  *   { kind: 'text', text } | { kind: 'marker', marker, match } | { kind: 'media', ids }
  */
-function segmentPluginText(text, { markers = [], anchors = [] } = {}) {
+function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) {
   const source = String(text || '')
   const matches = []
   markers.forEach((pattern, marker) => {
@@ -67,7 +67,10 @@ function segmentPluginText(text, { markers = [], anchors = [] } = {}) {
   const placed = []
   const projection = anchors.length ? pluginAnchorProjection(source) : null
   for (const item of anchors) {
-    let at = pluginAnchorInsertion(source, item.anchor, projection)
+    const point = item.anchorPoint
+    if (point?.part !== undefined && point.part !== part) continue
+    let at = point?.part === part && point.end > 0 && point.end <= source.length
+      ? point.end : pluginAnchorInsertion(source, item.anchor, projection)
     if (at < 0) continue
     const inside = kept.find(match => match.start < at && at < match.end)
     if (inside) at = inside.end

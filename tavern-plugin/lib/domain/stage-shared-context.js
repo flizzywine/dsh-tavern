@@ -1,6 +1,8 @@
 // Frozen input preparation for the existing background runner. No task/session ownership.
 import { createHash } from 'node:crypto'
 import { projectAgentMessageText } from './runtime-content-projection.js'
+import { withoutLongTermPreference } from './session-stable-prefix.js'
+import { buildGuideRequest } from './turn-guides.js'
 
 const clone = value => structuredClone(value)
 const text = value => typeof value === 'string' ? value : ''
@@ -27,7 +29,7 @@ function assertPlainProjection(values) {
 }
 
 // The same historical source rule used by the scene-image adapter: the following
-// body's beforeRevision contains this target's settled card/Guide/posture state.
+// body's beforeRevision contains this target's settled card and Guide.
 export async function readStageStateAtTarget(chat, target, { readRevision, targetOf }) {
   const next = (chat.timeline?.checkpoints || []).find(item => Number(item.turn) > target.turn && Number.isSafeInteger(item.beforeRevision))
   if (!next) return undefined
@@ -58,11 +60,11 @@ export function createStageSharedContext({ planner, readCard, ensureStablePrefix
       fail('STAGE_FROZEN_TEMPLATE_UNAVAILABLE', '历史演出的完整提示词模板投影尚无快照接口；本次生成已停止，已有历史演出仍可只读回放。')
     }
     const branchId = snapshot.timeline?.branchId, revision = snapshot.timeline?.revision
-    const dynamicSource = value => digest({ messages: value.messages, guides: value.guides, posture: value.posture,
+    const dynamicSource = value => digest({ messages: value.messages, guides: value.guides,
       macroState: value.macroState, variables: value.variables, openingWorldbookSnapshot: value.openingWorldbookSnapshot })
     const capturedDynamicSource = dynamicSource(snapshot)
     if (readOnly && (!text(snapshot.cardContextSnapshot).trim() || Number(snapshot.cardContextSnapshotVersion) < 7)) fail('STAGE_CONTEXT_PREVIEW_NOT_READY', '先恢复本局固定上下文后再预览；本次只读预览未创建或迁移存档。')
-    const stablePrefix = readOnly ? snapshot.cardContextSnapshot : await ensureStablePrefix(snapshot)
+    const stablePrefix = withoutLongTermPreference(readOnly ? snapshot.cardContextSnapshot : await ensureStablePrefix(snapshot))
     if (snapshot.timeline?.branchId !== branchId || snapshot.timeline?.revision !== revision || targetOf(snapshot, target.turn).key !== target.key
       || dynamicSource(snapshot) !== capturedDynamicSource) {
       fail('STAGE_CONTEXT_TARGET_STALE', '准备导演固定上下文时剧情已经变化。')
@@ -79,9 +81,10 @@ export function createStageSharedContext({ planner, readCard, ensureStablePrefix
     const skippedEntries = (worldbook.diagnostics || []).map(item => ({ ref: String(item.ref), code: String(item.code || '') }))
     const reads = await foregroundReads(snapshot)
     const planned = await planner.plan({ purpose: 'stage-director', card, chat: snapshot,
-      task: '', constantWorldBookContext: worldbook.context || '' })
+      task: '', constantWorldBookContext: worldbook.context || '',
+      guideRequest: buildGuideRequest({ stage: 'stage-director', turn: target.turn }) })
     const targetIndex = snapshot.messages.findIndex(message => message?.role === 'assistant' && Number(message.turn || (message.greeting ? 1 : 0)) === target.turn)
-    // same window as posture settlement (settleUserText): the player's input before
+    // whole latest exchange includes the player's input before
     // this reply. The reply itself is the numbered paragraphs; the previous turn's performance is the
     // carried stage state. No story backlog: other background tasks never resend the whole history.
     const previous = snapshot.messages.slice(0, targetIndex).findLast(message => message?.role === 'user' || message?.role === 'assistant')

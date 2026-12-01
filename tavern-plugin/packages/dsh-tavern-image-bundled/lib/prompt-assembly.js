@@ -90,11 +90,11 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
     usage, subjects: params.promptSubjects, mode, traitMode: config.traitMode,
   })
   if (materials.warnings.length) throw new Error(materials.warnings.join('；'))
-  const materialText = materials.positive && mode === 'structured' ? '【角色与服装】\n' + materials.positive : materials.positive
+  const materialText = params.drawImage ? '' : materials.positive && mode === 'structured' ? '【角色与服装】\n' + materials.positive : materials.positive
   const tag = [inputs.render(params.tag).trim(), materialText].filter(Boolean).join('\n\n')
   const boundCharacters = new Set(materials.selected.map(item => item.characterId).filter(Boolean))
   const boundOutfits = new Set(materials.selected.map(item => item.outfitId).filter(Boolean))
-  const injectionDefinitions = materials.selected.length ? {
+  const injectionDefinitions = params.drawImage ? { ...definitions, characters: [], outfits: [] } : materials.selected.length ? {
     ...definitions,
     characters: (definitions?.characters || []).filter(item => !boundCharacters.has(item.id)),
     outfits: (definitions?.outfits || []).filter(item => !boundOutfits.has(item.id)),
@@ -134,7 +134,7 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
   const injected = injectDefinitions(base, injectionDefinitions, config, { style: mode === 'natural' ? 'natural' : 'tags', provenance, raw: params.rawTag })
   // 自然语言模型（LLM 文本编码器）不认 (tag:1.2) 这种权重，总是去掉；tag 模型按设置处理。
   // 画风词和按名字补上的外貌是在规划提示词清理之后才拼进来的，tag 写法再去一次重。
-  const injectedText = mode === 'tags' ? dedupeTags(injected.text) : injected.text
+  const injectedText = mode === 'tags' && !params.drawImage ? dedupeTags(injected.text) : injected.text
   let positive = formatPromptForBackend(applyWeights(injectedText, resolveWeightMode(config, backend, mode)), backend, mode)
   if (mode === 'natural' && params.referenceText) {
     const references = '【参考图对应与一致性】\n' + params.referenceText

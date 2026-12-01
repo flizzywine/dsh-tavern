@@ -1,6 +1,7 @@
 import { waitForWritableSession } from '../domain/agent-readiness.js'
 import { normalizeResourcePath } from '../domain/file-resources.js'
 import { readCardDocument } from '../domain/card-assets.js'
+import { cardArchiveExtension } from '../domain/card-archive.js'
 import { readFile, rm } from 'node:fs/promises'
 import { isCardArchiveUpload } from '../domain/uploads.js'
 import { encryptCardArchiveFile, isCardPasswordError } from '../domain/card-encryption.js'
@@ -53,6 +54,9 @@ export function createCardHandlers(deps) {
     async listCards(args) {
       return { cards: await listCards() }
     },
+    async listWorkbenchTasks() {
+      return { tasks: await pluginApi.workbenchTasks.list() }
+    },
     async getCard(args) {
       const cardPath = normalizeResourcePath(args && args.path, 'card')
       const workspace = await readCardWorkspace(cardPath)
@@ -61,6 +65,11 @@ export function createCardHandlers(deps) {
     },
     async getCardTaskPrompt(args) {
       const task = str(args && args.task)
+      if (task.includes('/')) {
+        const chat = await chatForSession(args?.sessionId)
+        const workbench = chat?.task === task ? await pluginApi.workbenchTasks.forChat(chat) : null
+        if (workbench) return { task, text: await workbench.intro(), workbench: true }
+      }
       const promptName = cardTaskPrompts[task]
       if (promptName === undefined) throw new Error('未知卡片任务: ' + task)
       const chat = await chatForSession(args && args.sessionId)
@@ -101,7 +110,7 @@ export function createCardHandlers(deps) {
     async importMobileCard(args) {
       const archive = await mobileCardImport.archive(args && args.id)
       if (!archive) return { card: await importCard(await mobileCardImport.read(args && args.id)) }
-      if (/\.zip$/i.test(archive.name)) return await importPackArchiveFile(archive.file)
+      if (/\.zip$/i.test(archive.name) && !await cardArchiveExtension(archive.file)) return await importPackArchiveFile(archive.file)
       if (args?.discard) { await discardCardArchivePreview(archive.file); return {} }
       if (args?.preview) return { preview: await previewCardArchiveFile(archive.file, archive.name, { password: args.password }) }
       return { card: await importCardArchiveFile(archive.file, archive.name, { password: args?.password, packDecisions: args?.packDecisions, acceptMissingPacks: args?.acceptMissingPacks === true, previewed: args?.previewed === true }) }
@@ -117,7 +126,7 @@ export function createCardHandlers(deps) {
     },
     // packDecisions: pack id → 'update' | 'merge', for the packs previewCardUpload listed.
     async importCardUpload(args) {
-      const name = str(args && args.name) || '人物卡.dshcard'
+      let name = str(args && args.name) || '人物卡.dshcard'
       if (isCardArchiveUpload(args?.uploadId) && !/\.(charx|dshcard)$/i.test(name)) throw new Error('分段上传仅支持 CHARX 和 DSHCARD 人物卡')
       const upload = await cardUploadFor(args?.uploadId).take(args?.uploadId)
       let keepForPasswordRetry = false
@@ -125,6 +134,12 @@ export function createCardHandlers(deps) {
         const packDecisions = args?.packDecisions ?? {}
         if (!packDecisions || typeof packDecisions !== 'object' || Array.isArray(packDecisions) || Object.values(packDecisions).some(value => typeof value !== 'string')) throw new Error('素材包的更新方式无效')
         if (/\.(dshcard|charx)\.png$/i.test(name)) throw new Error('卡包请使用 .dshcard 文件')
+        const nativeName = /\.(png|json|charx|dshcard)$/i.test(name)
+        const pluginImporter = !nativeName && await pluginApi?.cardImporterFor?.(name)
+        if (!nativeName && !pluginImporter) {
+          const extension = await cardArchiveExtension(upload.file)
+          if (extension) name = name.replace(/\.[^./\\]+$/, '') + extension
+        }
         if (/\.(png|json)$/i.test(name) || !/\.[^./\\]+$/.test(name)) {
           const payload = await readCardDocument(upload.file, name)
           return { card: args?.replacePath ? await replaceCard(args.replacePath, { payload }) : await importCard(payload) }
@@ -134,7 +149,7 @@ export function createCardHandlers(deps) {
           throw new Error('更新支持 PNG、JSON、CHARX 和 DSHCARD 人物卡')
         }
         if (/\.(charx|dshcard)$/i.test(name)) return { card: await importCardArchiveFile(upload.file, name, { password: args?.password, packDecisions, acceptMissingPacks: args?.acceptMissingPacks === true, previewed: args?.previewed === true }) }
-        if (await pluginApi.cardImporterFor(name)) return { card: await importPluginCardFile(upload.file, name) }
+        if (pluginImporter) return { card: await importPluginCardFile(upload.file, name) }
         throw new Error('无法识别的人物卡文件（需要 PNG、JSON、CHARX、DSH 人物卡 .dshcard，或装上能导入这种文件的插件）')
       }
       catch (error) { keepForPasswordRetry = isCardPasswordError(error); throw error }
@@ -170,6 +185,10 @@ export function createCardHandlers(deps) {
     async listCardReleases(args) {
       return await deps.listCardReleases(args?.path)
     },
+    // 清空记录 in the export sheet: forget all releases of the card.
+    async clearCardReleases(args) {
+      return await deps.clearCardReleases(args?.path)
+    },
     // A file sent before releases were recorded, uploaded (card-upload) to become one: only its pack file lists are read.
     async addCardReleaseUpload(args) {
       const upload = await cardUploadFor(args?.uploadId).take(args?.uploadId)
@@ -200,7 +219,7 @@ export function createCardHandlers(deps) {
       const encrypt = args?.password !== undefined
       if (encrypt && (typeof args.password !== 'string' || !args.password.length)) throw new Error('请设置人物卡密码')
       const cardPath = normalizeResourcePath(args?.path, 'card')
-      return cardExportJobs.run(args?.progressId, async report => {
+      const started = cardExportJobs.run(args?.progressId, async report => {
         let card, output
         try {
           // 压缩素材 (`compress`) reports its own stage first, its bar from 0 to 100; packing (and encrypting) follows.
@@ -221,8 +240,12 @@ export function createCardHandlers(deps) {
           await card?.dispose(); if (output) await rm(output, { force: true }).catch(() => {})
         }
       })
+      return args?.waitForCompletion === true ? { ...started, waitForCompletion: true } : started
     },
-    cardExportProgress(args) { return { progress: cardExportJobs.view(args?.progressId) } },
+    cardExportProgress(args) {
+      if (args?.waitForCompletion === true) return cardExportJobs.wait(args.progressId).then(progress => ({ progress }))
+      return { progress: cardExportJobs.view(args?.progressId) }
+    },
     cancelCardExport(args) { return cardExportJobs.cancel(args?.progressId) },
     // the page's word on how saving the file ended (saved / failed / cancelled, bytes written of the total, the reason):
     // one line in the host log, the only record of a save once the page is gone.

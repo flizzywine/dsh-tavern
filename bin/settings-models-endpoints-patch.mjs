@@ -6,19 +6,19 @@ import path from 'node:path'
 //    (dsh-tavern-tts endpoint-history.js, its page part published as globalThis[Symbol.for('dsh.endpointHistory')]).
 // 2. Google Vertex AI providers (`google-vertex` or `api === 'google-vertex'`) get a 地区 (Region) selector
 //    right under the API key field (published as globalThis[Symbol.for('dsh.vertexRegion')]).
-// Written against @deepseek-ai/dsh-client-ui-settings-models 0.2.1-rc.2 (DSH Desktop runtime 44.7.0). A host whose
-// card no longer has this shape answers `unmatched`: the start and install logs say so, and
-// tests/settings-models-endpoints-patch.test.mjs fails on the installed runtime, so an upgrade never drops it silently.
-export const SETTINGS_MODELS_PATCHED_VERSION = '0.2.1-rc.2'
+// Written against @deepseek-ai/dsh-client-ui-settings-models 0.2.1-rc.2 ~ 0.2.2-rc.5 (both unminified and
+// minified/template-literal builds). A host whose card no longer has this shape answers `unmatched`:
+// the start and install logs say so, so an upgrade never drops it silently.
+export const SETTINGS_MODELS_PATCHED_VERSION = '0.2.2-rc.5'
 const MARKER = '/* dsh-tavern:endpoint-history */'
 const VERTEX_REGION_MARKER = '/* dsh-tavern:vertex-region */'
 // the end of the card's Base URL input: its onChange writes the draft's baseURL, then the jsx call closes.
-const BASE_URL_INPUT_END = /setField\(["'`]baseURL["'`],\s*event\.target\.value\s*===\s*(?:""|''|``)\s*\?\s*(?:void 0|undefined)\s*:\s*event\.target\.value\);?\s*\}\s*\}\)/g
+const BASE_URL_INPUT_END = /setField\((["'`])baseURL\1,\s*event\.target\.value\s*===\s*(["'`])\2\s*\?\s*(?:void 0|undefined)\s*:\s*event\.target\.value\);?\s*\}\s*\}\)/g
 const PICKER = MARKER + ', globalThis[Symbol.for("dsh.endpointHistory")]?.ModelEndpoints ? (0, react_jsx_runtime.jsx)(globalThis[Symbol.for("dsh.endpointHistory")].ModelEndpoints, '
   + '{ provider: props.provider, label: props.displayName ?? props.provider, ns: namespace.ns, path: settingsPath, keyRef, '
   + 'url: stringAt(fallback, "baseURL") ?? props.defaultBaseURL, disabled, onSwitched: () => props.onClose(true) }) : null'
 // right before the collapsed 自定义设置 `<details>` section (<=0.2.2) or `<FoldSection title={t('customized')}>` (0.2.3-alpha.3+), directly beneath the API key / model list section.
-const DETAILS_START = /props\.credentialOnly === true \? null : \(0, react_jsx_runtime\.jsxs\)\("details", \{/g
+const DETAILS_START = /props\.credentialOnly\s*===\s*true\s*\?\s*null\s*:\s*\(0,\s*react_jsx_runtime\.jsxs\)\((["'`])details\1,\s*\{/g
 const FOLD_SECTION_START = /(?:\/\*\s*@__PURE__\s*\*\/\s*)?\(0,\s*react_jsx_runtime\.jsxs?\)\(FoldSection,\s*\{\s*title:\s*t\(["'`]customized["'`]\)/g
 const VERTEX_REGION = VERTEX_REGION_MARKER + 'globalThis[Symbol.for("dsh.vertexRegion")]?.VertexRegionField && props.credentialOnly !== true && (props.provider === "google-vertex" || probeApi === "google-vertex") ? (0, react_jsx_runtime.jsx)(globalThis[Symbol.for("dsh.vertexRegion")].VertexRegionField, '
   + '{ provider: props.provider, baseURL: stringAt(draft, "baseURL") ?? "", fallbackBaseURL: stringAt(fallback, "baseURL") ?? "", '

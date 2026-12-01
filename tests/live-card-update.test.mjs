@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createLiveCardUpdate} from '../tavern-plugin/lib/domain/live-card-update.js'
+import {createLiveCardUpdate, validateStateMigrations} from '../tavern-plugin/lib/domain/live-card-update.js'
 import {generateSchema} from '../tavern-plugin/lib/domain/mvu-schema.generated.js'
 import {captureStageTarget} from '../tavern-plugin/lib/domain/stage-incremental.js'
 import {assetPackDigest} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-asset-pack-catalogue.js'
@@ -15,7 +15,7 @@ function chat(definition, state) {
     timeline:[{variables:structuredClone(variables)}],rollbackUndo:{variables:structuredClone(variables)}}
 }
 
-test('card update aligns current and rollback states while preserving earned values and dynamic data', async () => {
+test('card update aligns current and rollback states: new fields come in, earned values and fields the card dropped stay', async () => {
   const runtime = createLiveCardUpdate()
   try {
     const old = {角色:{体力:100,旧字段:0},记录:[], 'a/b':{'~old':0}}
@@ -24,8 +24,8 @@ test('card update aligns current and rollback states while preserving earned val
     const before = structuredClone(original)
     const updated = await runtime.prepare(original,card(next),original)
     for (const value of [updated.messages[0].variables[0],updated.timeline[0].variables,updated.rollbackUndo.variables]) {
-      assert.deepEqual(value.stat_data,{角色:{体力:73,金币:5,动态:42},记录:['已完成'],'a/b':{新增:1}})
-      assert.equal(value.schema.properties.角色.properties.旧字段,undefined)
+      // Only the card's own steps say what goes: a field its new initial variables no longer list stays as played.
+      assert.deepEqual(value.stat_data,{角色:{体力:73,旧字段:9,动态:42,金币:5},记录:['已完成'],'a/b':{'~old':8,新增:1}})
       assert.equal(value.schema.properties.角色.properties.金币.type,'number')
       assert.deepEqual(value.initialized_lorebooks,{test:true})
       assert.deepEqual(value.display_data,value.stat_data)
@@ -34,6 +34,26 @@ test('card update aligns current and rollback states while preserving earned val
     assert.deepEqual(original,before)
     updated.cardDefinitionSnapshot=card(next)
     assert.deepEqual(await runtime.prepare(updated,card(next),updated),updated)
+  } finally {runtime.dispose()}
+})
+
+// 11-30: a game started on an opening with a character in the scene, who left in play; a later card or world book edit
+// brought her back with her opening clothes. A field the game's last initial variables had and the save lacks stays out.
+test('a card update fills only the fields this version added: one removed in play does not come back', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const opening = {在场人物:{美树沙耶香:{当前服装:'校服',外观描写:'待初始化'}},世界:{天数:1}}
+    const played = {在场人物:{鹿目圆:{当前服装:'私服',外观描写:'短发'}},世界:{天数:9}}
+    const game = {...chat(card(opening),played),cardStateDefaults:structuredClone(opening)}
+    // Only the world book or the text changed: the save stays as played.
+    const same = await runtime.prepare(game,card(opening))
+    for (const value of [same.messages[0].variables[0],same.timeline[0].variables,same.rollbackUndo.variables]) assert.deepEqual(value.stat_data,played)
+    // The next version adds a field: it comes in, the character who left stays out.
+    const next = await runtime.prepare(same,card({...opening,世界:{天数:1,天气:'晴'}}))
+    assert.deepEqual(next.timeline[0].variables.stat_data,{在场人物:{鹿目圆:{当前服装:'私服',外观描写:'短发'}},世界:{天数:9,天气:'晴'}})
+    // A new entry of a collection the card already had comes in too.
+    const more = await runtime.prepare(next,card({...opening,世界:{天数:1,天气:'晴'},在场人物:{...opening.在场人物,佐仓杏子:{当前服装:'私服'}}}))
+    assert.deepEqual(Object.keys(more.timeline[0].variables.stat_data.在场人物).sort(),['佐仓杏子','鹿目圆'].sort())
   } finally {runtime.dispose()}
 })
 
@@ -72,15 +92,125 @@ test('a value map renames exact values in every snapshot, so regenerating or swi
   } finally {runtime.dispose()}
 })
 
-test('a value map must name old and new strings, and a new value cannot be an old one', async () => {
+test('a value map must name old and new strings, and a new value cannot be an old one; an update leaves such a step undone', async () => {
   const runtime = createLiveCardUpdate()
   try {
     const state = {a:'x'}
     for (const [values, message] of [[{},/取值映射 values/],[{x:1},/取值映射 values/],[{x:'y',y:'z'},/新值不能同时是旧值：y/]]) {
-      const next = card(state)
-      next.extensions = {dsh_tavern:{stateMigrations:[{id:'m',operations:[{op:'map',path:'/a',values}]}]}}
-      await assert.rejects(runtime.prepare(chat(card(state),state),next,chat(card(state),state)),message)
+      const plans = [{id:'m',operations:[{op:'map',path:'/a',values}]}]
+      assert.throws(() => validateStateMigrations(plans), message)
+      const updated = await runtime.prepare(chat(card(state),state),{...card(state),extensions:{dsh_tavern:{stateMigrations:plans}}})
+      assert.deepEqual(updated.messages[0].variables[0].stat_data,{a:'x'})
+      assert.equal(updated.messages[0].variables[0].dshCardMigrations,undefined,'not recorded as run')
     }
+  } finally {runtime.dispose()}
+})
+
+// A card whose steps moved the player's sheet into a new field while its opening's <initvar> still had the old shape
+// lost the sheet to an inferred removal. An update now does only what the card's steps say.
+test('a move into a field the new initial variables lack keeps the moved data there; the fixed card ends where a right card would', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const old = {特工:{姓名:'',嘉奖:0},机构:{散逸端:0}}, played = {特工:{姓名:'高坂月',嘉奖:16},机构:{散逸端:9}}
+    const party = {id:'party-v1',operations:[{op:'move',from:'/特工',path:'/特工表/玩家'}]}
+    const fixedShape = {特工表:{玩家:{姓名:'',嘉奖:0}},机构:{散逸端:0}}
+    const game = chat(card(old),played)
+    const staleOnce = await runtime.prepare(game,withSteps(old,[party]))
+    for (const value of [staleOnce.messages[0].variables[0],staleOnce.timeline[0].variables,staleOnce.rollbackUndo.variables])
+      assert.deepEqual(value.stat_data,{特工:{姓名:'',嘉奖:0},机构:{散逸端:9},特工表:{玩家:{姓名:'高坂月',嘉奖:16}}},
+        'the sheet is where the step put it; the stale shape adds a blank one')
+    // The author fixes the opening and says the blank leftover goes; the save ends as one right update leaves it.
+    const fixed = withSteps(fixedShape,[party,{id:'drop-blank',operations:[{op:'remove',path:'/特工'}]}])
+    for (const updated of [await runtime.prepare(game,fixed),await runtime.prepare(staleOnce,fixed)])
+      assert.deepEqual(updated.messages[0].variables[0].stat_data,{特工表:{玩家:{姓名:'高坂月',嘉奖:16}},机构:{散逸端:9}})
+  } finally {runtime.dispose()}
+})
+
+// Every value a save holds is a token ("t" and a number, or a number) found once: after an update each token is still in
+// every snapshot, unless the card's steps removed it (a "drop" token) - the check is the outcome, not a list of causes.
+const leaves = (value, out = []) => {
+  if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) { if (key !== '$meta') leaves(child, out) }
+  else out.push(String(value))
+  return out
+}
+function assertKept(before, updated) {
+  const tokens = leaves(before.messages[0].variables[0].stat_data).filter(token => /^(t|drop)/.test(token))
+  for (const snapshot of [updated.messages[0].variables[0], updated.timeline[0].variables, updated.rollbackUndo.variables]) {
+    const now = leaves(snapshot.stat_data)
+    for (const token of tokens) assert.equal(now.includes(token), !token.startsWith('drop'), token + ' in ' + JSON.stringify(snapshot.stat_data))
+  }
+}
+function withSteps(shape, plans) { return {...card(shape), extensions: {dsh_tavern: {stateMigrations: plans}}} }
+
+test('an update keeps every value the card\'s steps do not remove, whatever shape the new card has', async () => {
+  const runtime = createLiveCardUpdate()
+  const cases = [
+    ['a field the card dropped without a step', {旧:0,留:0}, {旧:'t1',留:'t2'}, withSteps({留:0,新:0}, [])],
+    ['a renamed field without a step', {好感度:0}, {好感度:'t1'}, withSteps({好感:0}, [])],
+    ['a type the card changed without a step', {阶段:'', 档案:{}}, {阶段:'t1', 档案:{甲:'t2'}}, withSteps({阶段:0, 档案:[]}, [])],
+    ['a move into a target with progress', {a:0,b:0}, {a:'t1',b:'t2'}, withSteps({b:0}, [{id:'m',operations:[{op:'move',from:'/a',path:'/b'}]}])],
+    ['a convert the value does not fit', {n:''}, {n:'t1'}, withSteps({n:0}, [{id:'c',operations:[{op:'convert',path:'/n',type:'number'}]}])],
+    ['a meter with one half', {cur:0}, {cur:'t1'}, withSteps({hp:'0/0'}, [{id:'meter',operations:[{op:'meter',current:'/cur',cap:'/cap',path:'/hp'}]}])],
+    ['a meter whose target is taken', {cur:0,cap:0,hp:''}, {cur:7,cap:9,hp:'t1'}, withSteps({hp:''}, [{id:'meter',operations:[{op:'meter',current:'/cur',cap:'/cap',path:'/hp'}]}])],
+    ['a path through a list', {列表:[]}, {列表:[{x:'t1'}]}, withSteps({列表:[]}, [{id:'l',operations:[{op:'move',from:'/列表/0/x',path:'/x'}]}])],
+    ['a remove the card wrote', {旧:0,留:0}, {旧:'drop1',留:'t2'}, withSteps({留:0}, [{id:'r',operations:[{op:'remove',path:'/旧'}]}])]
+  ]
+  try {
+    for (const [name, old, played, next] of cases) {
+      const game = chat(card(old), played)
+      const updated = await runtime.prepare(game, next)
+      assert.doesNotThrow(() => assertKept(game, updated), name)
+    }
+  } finally {runtime.dispose()}
+})
+
+test('a move fills a target that still holds the card\'s initial value: a rename the card explains in a later version', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const renamed = await runtime.prepare(chat(card({好感度:0}), {好感度:57}), withSteps({好感:0}, []))
+    assert.deepEqual(renamed.messages[0].variables[0].stat_data, {好感度:57, 好感:0}, 'the card did not say, so the old value stays where it was')
+    const explained = await runtime.prepare(renamed, withSteps({好感:0}, [{id:'rename',operations:[{op:'move',from:'/好感度',path:'/好感'}]}]))
+    assert.deepEqual(explained.messages[0].variables[0].stat_data, {好感:57})
+  } finally {runtime.dispose()}
+})
+
+// A chain that moves a field out and later back: a stale update left a blank where the field was (the initial value it
+// filled in); the next update moves the field over it and ends as a direct update.
+test('a step moves over a blank the previous update filled in, so a stale card and then the fixed one end as the fixed one alone', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const old = {特工:{姓名:'',嘉奖:0}}, game = chat(card(old), {特工:{姓名:'高坂月',嘉奖:57}})
+    const party = {id:'party-v1',operations:[{op:'move',from:'/特工',path:'/特工表/玩家'}]}
+    const flatten = {id:'flatten-v1',operations:[{op:'move',from:'/特工表',path:'/特工'}]}
+    const fixed = withSteps({特工:{玩家:{姓名:'',嘉奖:0}}}, [party, flatten])
+    const staleOnce = await runtime.prepare(game, withSteps(old, [party]))
+    for (const updated of [await runtime.prepare(game, fixed), await runtime.prepare(staleOnce, fixed)])
+      assert.deepEqual(updated.messages[0].variables[0].stat_data, {特工:{玩家:{姓名:'高坂月',嘉奖:57}}})
+  } finally {runtime.dispose()}
+})
+
+test('the steps run in order up to the first one that cannot be read; a card that fixes it runs the rest; a step that ran is not run again', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const shape = {乙:0,丙:0}, game = chat(card({甲:0}), {甲:3})
+    const one = {id:'one',operations:[{op:'move',from:'/甲',path:'/乙'}]}, three = {id:'three',operations:[{op:'move',from:'/乙',path:'/丙'}]}
+    const broken = await runtime.prepare(game, withSteps(shape, [one, {id:'two',operations:[{op:'map',path:'/乙',values:{}}]}, three]))
+    assert.deepEqual(broken.messages[0].variables[0].stat_data, {乙:3,丙:0}, 'two cannot be read: three waits for it')
+    assert.deepEqual(broken.cardStateMigrationIds, ['one'])
+    const fixed = await runtime.prepare(broken, withSteps(shape, [one, {id:'two',operations:[]}, three]))
+    assert.deepEqual(fixed.messages[0].variables[0].stat_data, {乙:0,丙:3})
+    const edited = await runtime.prepare(fixed, withSteps(shape, [{...one, operations:[]}, {id:'two',operations:[]}, three]))
+    assert.deepEqual(edited.messages[0].variables[0].stat_data, {乙:0,丙:3}, 'an edit of a step that ran changes nothing')
+  } finally {runtime.dispose()}
+})
+
+test('a game without variable snapshots takes the update; a card whose initial variables cannot be read is not applied', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const game = {id:'test',mvu:{enabled:true},messages:[{greeting:true,swipeId:0,text:'开场'}]}
+    const updated = await runtime.prepare(game, withSteps({金币:0}, [{id:'m',operations:[{op:'remove',path:'/x'}]}]))
+    assert.deepEqual(updated.messages, game.messages)
+    await assert.rejects(runtime.prepare(chat(card({a:0}), {a:1}), {name:'测试',first_mes:'<initvar>[1, 2]</initvar>',extensions:{}}), /初始变量必须为对象/)
   } finally {runtime.dispose()}
 })
 

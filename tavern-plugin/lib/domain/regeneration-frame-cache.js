@@ -58,6 +58,7 @@ export function regenerationFrameKey(input = {}) {
     preset: input.preset ?? null,
     worldBook: input.worldBook ?? null,
     pluginSections: Array.isArray(input.pluginSections) ? input.pluginSections : [],
+    pluginGuides: Array.isArray(input.pluginGuides) ? input.pluginGuides : [],
     globals: input.globals ?? null,
     settings: input.settings ?? null,
     extensions: input.extensions ?? null,

@@ -69,7 +69,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         const currentTab = tabs.hasTabs ? (tabs.tabs.find(function (tab) { return tab.key === activeTab; }) || tabs.tabs[0]) : tabs.current;
         const visibleItems = currentTab.items;
         // 默认点击选项追加到输入框，再点一次移除；开启「直发」模式时直接入队发送。
-        function pick(index) {
+        function pick(index, event) {
             const item = items[index];
             const isAdded = added.includes(index);
             const marked = formatCandidateDraftText(item);
@@ -93,6 +93,11 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             if (!isAdded) tavernPlayEvents.emit("choice", props.sessionId, { choiceIndex: index });
             if (!isAdded && candidateDismissMode === "after-fill") setCandidatePanel(null);
             else setAdded(list => isAdded ? list.filter(value => value !== index) : list.concat(index));
+            // 鼠标点选后将焦点还给正文输入器，否则回车会再次激活候选按钮并取消选中。
+            // 触屏不主动唤起键盘；键盘选择保留按钮焦点，便于继续浏览候选。
+            if (event?.detail > 0 && !window.matchMedia("(pointer: coarse)").matches) {
+                document.querySelector(inputSelector)?.focus({ preventScroll: true });
+            }
         }
         function onTabKeyDown(event) {
             if (!tabs.hasTabs || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
@@ -120,7 +125,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                         const isAdded = added.includes(item.index);
                         const badges = candidateItemBadges(item, currentTab.kind);
                         const actorAttr = item.actor || (Array.isArray(item.actors) && item.actors.length > 0 ? item.actors.join(",") : undefined);
-                        return h("button", { key: item.index, className: "dsh-tavern-question-option" + (isAdded ? " selected" : ""), "data-type": item.type, "data-actor": actorAttr, "aria-pressed": isAdded, title: directMode ? "立即发送此行动" : (isAdded ? "从输入框移除" : "追加到输入框"), onClick: function () { pick(item.index); } },
+                        return h("button", { key: item.index, className: "dsh-tavern-question-option" + (isAdded ? " selected" : ""), "data-type": item.type, "data-actor": actorAttr, "aria-pressed": isAdded, title: directMode ? "立即发送此行动" : (isAdded ? "从输入框移除" : "追加到输入框"), onClick: function (event) { pick(item.index, event); } },
                             h("span", { className: "dsh-tavern-question-index", "aria-hidden": true }, isAdded ? "✓" : String(visibleIndex + 1)),
                             h("span", { className: "dsh-tavern-question-text" },
                                 badges.length > 0 ? h("span", { className: "dsh-tavern-question-tags" }, badges.map(function (badge, badgeIndex) {
@@ -258,7 +263,6 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             const timer = setInterval(() => setReviewSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
             return () => clearInterval(timer);
         }, [reviewing]);
-        const styleState = useLiveTavernView(props.sessionId, "regen-style");
         const statusView = useLiveTavernView(props.sessionId, "regen-status");
         const wasRegenerating = React.useRef(false);
         // rpc 的响应可能迟迟不回（结算拖住、连接断了），正文却已经写进存档。视图看得到
@@ -292,7 +296,6 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             }, 30000);
             return function () { clearTimeout(timer); };
         }, [panel, props.sessionId, statusView.view]);
-        const styleEnabled = styleState.view?.styleReferenceEnabled === true;
         const opened = panel && panel.sessionId === props.sessionId && panel.phase === "input";
         React.useEffect(function () { if (opened) setGuidance(interactions.guidance(props.sessionId)); }, [opened, props.sessionId]);
         const h = React.createElement;
@@ -301,7 +304,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         const loadingText = reviewing
             ? "正在精修正文… " + reviewSeconds + " 秒" + (reviewProgress?.edits?.length ? " · 已修 " + reviewProgress.edits.length + " 处" : "")
             : panel && panel.phase === "loading"
-                ? (panel.restyle ? "正在换文风联想并重新生成…" : panel.rewrite ? "正在按意见改写正文…" : "")
+                ? (panel.rewrite ? "正在按意见改写正文…" : "")
                 : "";
         // 重新生成一提交，宿主就把会话报成运行中（页面上的发送键要立刻换成停止）；
         // 这次还在等正文落盘的面板不能跟着消失，否则「正在重新生成正文…」只剩一瞬。
@@ -310,7 +313,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         // 正文区也在等新正文），表单留在原地只会让人再点一次「生成并替换正文」。
         if (panel.phase === "loading" && !loadingText) return null;
         function generate() {
-            return interactions.regenerateBody(panel, guidance, { restyle: styleEnabled && Boolean(guidance.trim()) });
+            return interactions.regenerateBody(panel, guidance);
         }
         // 精修: like a regeneration, the panel waits and closes once the polished reply is in;
         // the comparison and its undo live on the 精修 page.

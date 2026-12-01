@@ -88,5 +88,5 @@
 					state.notice ? h("div", { className: "dsh-tavern-system-prompt-status", role: "status" }, state.notice) : null,
 					state.error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, state.error) : null,
 					state.loading ? h(PanelLoading, { shape: "fields", label: "正在读取系统提示词…" })
-						: state.prompts.filter(item => item.name !== "posture-settlement" || TAVERN_PLAY_FEATURES.postureSummary).map(row)));
+						: state.prompts.map(row)));
 		}

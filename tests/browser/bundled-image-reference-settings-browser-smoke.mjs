@@ -12,6 +12,7 @@ import { STRUCTURED_PROMPT_TEMPLATE } from '../../tavern-plugin/packages/dsh-tav
 import { matchPromptEntries, normalizePromptEntries } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-entries.js'
 import { listTemplateModules, materializeTemplateModules } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/template-modules.js'
 import { browserReactScript } from '../fixtures/browser-react.mjs'
+import { drawStrategyOptions } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy.js'
 
 const executablePath = [process.env.DSH_BROWSER_EXECUTABLE, 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(path => path && existsSync(path)) || chromium.executablePath()
 const screenshotPath = join(tmpdir(), 'dsh-tavern-pr421-image-settings.png')
@@ -50,12 +51,12 @@ const books = format => [{ key: 'main', name: format + '规则', count: 1, entri
 const worldbooks = Object.fromEntries(['tags', 'natural', 'mixed', 'structured'].map(format => [format, books(format)]))
 const state = {
   referenceSupported: true, configurationWarning: '旧版 ComfyUI 简易模式已停用；原配置和数据已保留。', imageProvider: 'openai', config: { promptSystem: 'workbench', imageEnabled: true, imageBackend: 'openai', comfyMode: 'simple', comfySimple: { checkpoint: 'keep-legacy-checkpoint' }, generationMode: 'text', promptMode: 'tags', promptEffectiveFormat: 'tags', activeImageChannel: 'openai-channel',
-    designPromptMode: 'auto', characterDesignRequirements: '', outfitDesignRequirements: '', libraryPromptEditing: true, libraryDetailsEditing: true, promptDefaultEditable: true, promptWorkbench: true, promptWorkbenchDraw: true, promptEntries: [], promptModuleTypes: listTemplateModules(), promptPresetLibrary: [STRUCTURED_PROMPT_TEMPLATE], promptEntryLimit: 200, promptPresetLimit: 200, promptRevision: 'prompt-1', promptDefaultSections: ['人物与表情', '服装', '动作', '环境', '镜头与光线', '风格', '约束'],
+    designPromptMode: 'tags', characterDesignRequirements: 'Keep the established character details.', outfitDesignRequirements: 'Preserve garment colors.', tavernApi: { apiVersion: 2 }, libraryPromptEditing: true, libraryDetailsEditing: true, promptDefaultEditable: true, promptWorkbench: true, promptWorkbenchDraw: true, promptEntries: [], promptModuleTypes: listTemplateModules(), promptPresetLibrary: [STRUCTURED_PROMPT_TEMPLATE], promptEntryLimit: 200, promptPresetLimit: 200, promptRevision: 'prompt-1', promptDefaultSections: ['人物与表情', '服装', '动作', '环境', '镜头与光线', '风格', '约束'],
     imageChannels: [{ id: 'openai-channel', provider: 'openai', name: 'OpenAI 渠道', baseUrl: 'https://openai.mock.invalid/v1', model: 'keep-exact-model', options: {} }], stylePresets: [{ id: 'preset-fold', name: '折叠测试套', artist: 'artist:fold_test', negative: 'lowres', position: 'prefix', enabled: true }], promptPresets: [{ id: 'legacy-entry', name: '旧提示词条目', positive: 'legacy positive', negative: 'legacy negative', enabled: true,
       structure: { format: 'auto', blocks: [], targets: [], generationRules: '优先写当前画面的主体。' } }] },
   definitions: { revision: String(libraryRevision), characters: [{ id: 'person-a', name: '林月', match: 'Lin Yue', cards: ['cards/story.json'], traits: { face: 'keep original traits', faceBack: 'dark hair tied loosely' }, outfits: [{ id: 'outfit-a', name: '白衬衫', upper: 'white shirt', enabled: true }] }, { id: 'person-b', name: '另一张卡的角色', cards: ['cards/other.json'] }], scenes: [], props: [] },
   outfits: [{ id: 'shared-a', name: '通用外套', body: 'coat', enabled: true }],
-  worldbookFormat: 'tags', worldbookBooks: clone(worldbooks.tags), tasks: [], workflows: [{ id: 'workflow-a', label: 'Reference workflow', file: 'workflow-a.json', enabled: true, current: true, summary: { nodeCount: 5 } }], imageProviders: [{ id: 'openai', label: 'OpenAI 兼容' }, { id: 'custom', label: '自定义 API' }],
+  worldbookFormat: 'tags', worldbookBooks: clone(worldbooks.tags), tasks: [], workflows: [{ id: 'workflow-a', label: 'Reference workflow', file: 'workflow-a.json', enabled: true, current: true, referenceCapacity: 1, summary: { nodeCount: 5 } }], imageProviders: [{ id: 'openai', label: 'OpenAI 兼容' }, { id: 'custom', label: '自定义 API' }],
 }
 const preservedWorldbooks = clone(worldbooks)
 const preservedPromptPresets = clone(state.config.promptPresets)
@@ -76,7 +77,34 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', async route => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/plugins/dsh-tavern-image', ''), method = route.request().method()
-    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' })
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+      :root { --dsw-alias-brand-primary: #a04935; --dsw-alias-brand-text: #fff; --dsw-alias-label-primary: #231f1c;
+        --dsw-alias-label-secondary: #625b54; --dsw-alias-label-tertiary: #726a62; --dsw-alias-border-l2: #ded7ce;
+        --dsw-specific-input-major: #fffdfa; --dsw-alias-bg-layer-1: #fffdfa; --dsw-alias-state-success-primary: #41755a;
+        --dsw-alias-state-warning-primary: #8c632f; --dsw-alias-state-error-primary: #a03e3b; }
+      body { font-family: system-ui, sans-serif; background: #fbf9f5; }
+      .fixture-overlay { position: fixed; inset: 0; display: grid; place-items: center; }
+      .fixture_mask { position: absolute; inset: 0; }
+      .fixture_panel { --dsw-alias-bg-base: #f9f7f3; --dsw-alias-bg-layer-1: #fffdfa; --dsw-specific-input-major: #fffdfa; --dsw-alias-brand-primary: #ad5d45; --dsw-alias-brand-text: #fff; position: relative; display: grid; overflow: hidden; width: min(94vw, 960px); height: min(88vh, 750px); grid-template: "title header" 52px "nav options" minmax(0, 1fr) / 176px minmax(0, 1fr); }
+      .fixture_navTitle { grid-area: title; padding: 14px; }
+      .fixture_panel > nav { grid-area: nav; display: flex; flex-direction: column; padding: 6px 10px; }
+      .fixture_header { grid-area: header; }
+      .fixture_options { grid-area: options; min-height: 0; }
+      @media (max-width: 640px) {
+        .fixture_panel { grid-template: "title header" 44px "nav nav" auto "options options" minmax(0, 1fr) / minmax(0, 1fr) auto; }
+        .fixture_panel > nav { flex-direction: row; gap: 6px; }
+      }
+    </style><div class="fixture-overlay"><div class="fixture_mask"></div>
+      <div class="fixture_panel" data-shortcut-modal="settings" role="dialog" aria-label="DSH 设置宿主">
+        <div class="fixture_navTitle">设置</div>
+        <nav aria-label="DSH 设置导航"><button type="button" onclick="window.unmountImageSettings()">通用设置</button><button type="button" aria-current="true">配图</button></nav>
+        <div class="fixture_header"><div class="fixture_actions">
+          <button type="button">打开配置文件</button>
+          <button type="button" onclick="document.body.dataset.lastAction='diagnostics'">导出诊断信息</button>
+          <button type="button">打开 DSH 终端</button><button type="button">重启</button>
+        </div><button type="button" aria-label="关闭设置">×</button></div>
+        <div id="root" class="fixture_options"></div>
+      </div></div>` })
     if (path === '/reference-image' && method === 'GET') return route.fulfill({ contentType: 'image/png', body: png })
     if (path === '/jobs' && url.searchParams.has('image')) {
       const id = url.searchParams.get('id')
@@ -86,7 +114,8 @@ try {
       }
       return id === 'export-gif' ? route.fulfill({ contentType: 'image/gif', body: gif }) : route.fulfill({ contentType: 'image/png', body: png })
     }
-    if (url.pathname.startsWith('/dsh-tavern-gen/img/')) return route.fulfill({ contentType: 'image/png', body: png })
+    if (url.pathname.startsWith('/dsh-tavern-gen/img/')) return route.fulfill({ contentType: 'image/svg+xml', body:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1050" viewBox="0 0 140 105"><path fill="#c7b29c" d="M0 0h140v105H0z"/><path fill="#74685b" d="M0 105V87L40 62l40 21 60-50v72z"/><circle cx="107" cy="29" r="13" fill="#f0d5a7"/></svg>' })
     const body = method === 'POST' ? route.request().postDataJSON() : null
     calls.push({ path, method, query: Object.fromEntries(url.searchParams), body })
     let response = { ok: true }
@@ -118,9 +147,13 @@ try {
       response = { ok: true, book: clone(cardBook), entry: clone(entry) }
     }
     else if (path === '/state') response = publicState()
+    else if (path === '/runtime') response = { tasks: clone(state.tasks) }
     else if (path === '/worldbook-entry') {
       const book = worldbooks[body.format].find(item => item.key === body.book)
-      Object.assign(book.entries[body.index], body.patch)
+      if (Number.isInteger(body.moveTo)) {
+        book.entries.splice(body.moveTo, 0, book.entries.splice(body.index, 1)[0])
+        book.entries.forEach((entry, index) => { entry.index = index })
+      } else Object.assign(book.entries[body.index], body.patch)
       response = { ok: true }
     }
     else if (path === '/worldbook') response = { ok: true, worldbookBooks: clone(worldbooks[url.searchParams.get('format') || 'tags']) }
@@ -165,7 +198,10 @@ try {
       assert.equal(body.token, 'fixture-preview')
       response = { ok: true, job: { id: 'tryout-image', state: 'pending' } }
     }
-    else if (path === '/image-edit') response = { ok: true, jobId: 'edited-image', job: { id: 'edited-image', state: 'done' } }
+    else if (path === '/image-edit') {
+      const id = 'edited-image-' + calls.length
+      response = { ok: true, jobId: id, job: { id, state: 'done' } }
+    }
     else if (path === '/image-channel-test') response = { ok: true, status: 'reachable', message: 'mock connection' }
     else if (path === '/comfy-test') response = { ok: true, version: 'mock' }
     else if (path === '/reference-image') {
@@ -204,7 +240,7 @@ try {
       }
     }
     else if (path === '/workflow-series') response = { ok: true, jobs: body.weights.map((_, index) => ({ id: 'series-' + index, state: 'pending' })) }
-    else if (path === '/workflow-values') response = { ok: true, values: { positive: '', negative: '' } }
+    else if (path === '/workflow-values') response = { ok: true, changed: body.values?.width ? ['尺寸'] : [], values: { positive: '', negative: '', width: 2048, height: 1024 } }
     else if (path === '/loras-available') response = { ok: true, loras: [] }
     else if (path === '/history') {
       const mode = url.searchParams.get('gallery')
@@ -230,7 +266,12 @@ try {
         : { ok: true, added: [person.name], state: publicState() }
     }
     else if (path === '/design') response = { ok: true, people: [{ name: '林月', outfits: [{ name: '新雨衣', upper: '蓝色雨衣' }, { name: '新雨衣', upper: '蓝色雨衣' }] }] }
-    else if (path === '/providers' || path === '/llm-models') response = { ok: true, providers: [], models: [] }
+    else if (path === '/reload') response = { ok: true, state: publicState() }
+    else if (path === '/providers') response = { ok: true, providers: [] }
+    else if (path === '/llm-models') response = { ok: true, providers: [{ id: 'mock-llm', name: 'Mock LLM' }],
+      models: body.provider ? [{ id: 'background-reasoner', name: 'Background reasoner' }] : [],
+      background: body.followBackground ? { provider: 'mock-llm', model: 'background-reasoner' } : null,
+      reasoning: body.model === 'background-reasoner' ? { efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }] } : null }
     else if (path === '/report') response = { ok: true }
     else { errors.push('unexpected HTTP ' + method + ' ' + path); response = { ok: false, error: 'unexpected request' } }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(response) })
@@ -246,16 +287,144 @@ try {
     const root = modules['react-dom/client'].createRoot(document.querySelector('#root'))
     const h = modules.react.createElement
     root.render(h(modules.react.Fragment, null, h(Settings), h(Overlay), h(Placement)))
+    window.unmountImageSettings = () => root.render(h(Overlay))
   })
+  const settings = page.getByRole('region', { name: '配图设置' })
+  await settings.getByRole('button', { name: '人物与服装', exact: true }).waitFor()
+  const settingsNav = settings.getByRole('navigation', { name: '配图页面' })
+  await settingsNav.getByRole('button', { name: '人物与服装', exact: true }).hover()
+  assert.equal(await settingsNav.getAttribute('data-indicator'), 'people')
+  assert.equal(await settingsNav.getByRole('button', { name: '设置', exact: true }).getAttribute('aria-current'), 'page')
+  await page.mouse.move(1000, 700)
+  assert.equal(await settingsNav.getAttribute('data-indicator'), 'plan')
+  await page.emulateMedia({ colorScheme: 'light' })
+  const host = page.getByRole('dialog', { name: 'DSH 设置宿主' })
+  assert.equal(await host.getByText('工具 ▾', { exact: true }).count(), 0)
+  await host.getByRole('button', { name: '打开配置文件', exact: true }).waitFor()
+  await host.getByRole('button', { name: '导出诊断信息', exact: true }).click()
+  assert.equal(await page.locator('body').getAttribute('data-last-action'), 'diagnostics')
+  assert.equal(await host.getByRole('button', { name: '导出诊断信息', exact: true }).count(), 1)
+  await host.getByRole('button', { name: '重启', exact: true }).waitFor()
+  await host.getByRole('button', { name: '关闭设置', exact: true }).waitFor()
+  assert.equal(await settings.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(249, 247, 243)')
+  assert.equal(await settings.locator('.dti-settings-header').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(249, 247, 243)')
+  const nativeNav = host.getByRole('navigation', { name: 'DSH 设置导航' })
+  assert.equal(await settings.getByRole('button', { name: /切到(精简|完整)版/ }).count(), 0)
+  const homeChannel = settings.getByLabel('生图渠道', { exact: true })
+  assert.equal(await homeChannel.inputValue(), 'template')
+  assert.deepEqual(await homeChannel.locator('optgroup option').allTextContents(), ['Reference workflow', 'OpenAI 渠道'])
+  assert.equal(calls.some(call => ['/cards', '/history', '/comfy-test'].includes(call.path)), false)
+  for (const width of [320, 375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 760 })
+    assert.ok(await settings.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'settings fit a ' + width + 'px panel')
+    assert.ok(Math.abs((await host.boundingBox()).width - Math.min(width * .94, 960)) < 1, 'plugin preserves the host modal width')
+    assert.ok(await nativeNav.getByRole('button', { name: '通用设置', exact: true }).isVisible())
+    const [tabsBox, viewportBox] = await Promise.all([settingsNav.boundingBox(), settings.locator('.dti-settings-viewport').boundingBox()])
+    assert.ok(tabsBox.y + tabsBox.height <= viewportBox.y, 'plugin tabs stay above the content')
+    if (width > 640) assert.ok((await nativeNav.boundingBox()).x + (await nativeNav.boundingBox()).width <= tabsBox.x, 'native navigation stays beside the plugin')
+    if (process.env.DSH_SETTINGS_QA_DIR && width !== 320) {
+      await page.screenshot({ path: join(process.env.DSH_SETTINGS_QA_DIR, 'settings-' + width + '.png') })
+    }
+  }
+  const timing = settings.getByRole('group', { name: '配图时机' })
+  const strategy = settings.getByLabel('提示词生成方案', { exact: true })
+  assert.equal(state.config.plannerStrategies, undefined, 'exercise the older state response')
+  assert.deepEqual(await strategy.locator('option').allTextContents(), drawStrategyOptions.map(item => item.label))
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), strategy.selectOption('verified')])
+  assert.equal(state.config.plannerStrategy, 'verified')
+  const power = settings.getByRole('switch', { name: '生图插件总开关' })
+  const startTrial = settings.getByRole('button', { name: '开始试用', exact: true })
+  assert.equal(await startTrial.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(173, 93, 69)')
+  const setPower = async enabled => {
+    if (await power.getAttribute('aria-checked') === String(enabled)) return
+    await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), power.click()])
+    await settings.getByRole('switch', { name: '生图插件总开关', checked: enabled }).waitFor()
+  }
+  await setPower(false)
+  assert.equal(await startTrial.isDisabled(), true)
+  assert.equal(await settings.getByRole('link', { name: '预约演示' }).isVisible(), true)
+  for (const [label, plannerEnabled] of [['仅手动', false], ['自动配图', true]]) {
+    const button = timing.getByRole('button', { name: label, exact: true })
+    await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), button.click()])
+    await timing.getByRole('button', { name: label, exact: true, pressed: true }).waitFor()
+    assert.equal(state.config.imageEnabled, false)
+    assert.equal(state.config.plannerEnabled, plannerEnabled)
+    assert.equal(state.config.autoImageGen, plannerEnabled)
+  }
+  await setPower(true)
+  const switchBounds = await power.boundingBox()
+  const switchY = switchBounds.y + switchBounds.height / 2
+  await page.mouse.move(switchBounds.x + 38, switchY)
+  await page.mouse.down()
+  await page.mouse.move(switchBounds.x + 15, switchY, { steps: 5 })
+  assert.equal(await power.getAttribute('data-dragging'), '')
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), page.mouse.up()])
+  await settings.getByRole('switch', { name: '生图插件总开关', checked: false }).waitFor()
+  await setPower(true)
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), homeChannel.selectOption('channel/openai-channel')])
+  assert.equal(state.config.storyImageTargetOverride, true)
+  assert.equal(state.config.activeImageChannel, 'openai-channel')
+  const trialStart = calls.length
+  await startTrial.click()
+  const trialViewer = page.getByRole('dialog', { name: '试用 · 雨夜站台', exact: true })
+  await trialViewer.getByRole('img', { name: '试用 · 雨夜站台', exact: true }).waitFor()
+  const trialCalls = calls.slice(trialStart).filter(call => /^\/prompt-(plan|preview|tryout)$/.test(call.path))
+  assert.deepEqual(trialCalls.map(call => call.path), ['/prompt-plan', '/prompt-preview', '/prompt-tryout'])
+  assert.match(trialCalls[0].body.text, /rain-soaked train platform/)
+  assert.equal(Object.hasOwn(trialCalls[0].body, 'template'), false, '首页试用采用已保存的配置')
+  assert.ok(trialCalls.every(call => call.body.storyTarget && call.body.target.kind === 'channel' && call.body.target.id === 'openai-channel'))
+  assert.equal(trialCalls[2].body.text, '窗边站着一位旅人。')
+  assert.equal(await page.getByLabel('提示词试写台', { exact: true }).count(), 0)
+  await trialViewer.getByRole('button', { name: '关闭', exact: true }).click()
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), homeChannel.selectOption('template')])
+  assert.equal(state.config.storyImageTargetOverride, false)
+  assert.equal(await settings.getByRole('group', { name: '配图模型' }).count(), 1)
+  assert.equal(await settings.getByText('智能决定是否配图', { exact: true }).count(), 0)
+  assert.equal(await settings.getByLabel('配图模型 服务商').inputValue(), '')
+  const effort = settings.getByLabel('配图模型 推理强度')
+  await effort.selectOption('high')
+  await page.waitForFunction(() => document.querySelector('[aria-label="配图模型 推理强度"]')?.value === 'high')
+  assert.equal(state.config.plannerEffort, 'high')
+  assert.equal(state.config.plannerModel, undefined)
+  const plannerCount = settings.getByRole('spinbutton', { name: '每轮张数', exact: true })
+  await plannerCount.fill('100')
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), plannerCount.press('Enter')])
+  assert.equal(state.config.plannerCount, 100)
+  await plannerCount.fill('101')
+  await plannerCount.press('Tab')
+  await settings.getByText('请输入 1–100 的整数。', { exact: true }).waitFor()
+  assert.equal(await plannerCount.inputValue(), '100')
+  await plannerCount.fill('12')
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), plannerCount.press('Tab')])
+  assert.equal(state.config.plannerCount, 12)
+  await plannerCount.hover()
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), page.mouse.wheel(0, -50)])
+  assert.equal(await plannerCount.inputValue(), '13')
+  assert.equal(state.config.plannerCount, 13)
+  await page.setViewportSize({ width: 375, height: 760 })
+  await page.screenshot({ path: join(tmpdir(), 'dti-new-home-narrow.png') })
+  await page.setViewportSize({ width: 1280, height: 760 })
   // 设置页里的断言先做完：默认生图模式来回切
   for (const title of ['生图世界书', '试规划']) assert.equal(await page.locator('summary').filter({ hasText: title }).count(), 0)
-  for (const title of ['生成设置', '生图位置和大小', '图片输出']) {
+  for (const title of ['生成设置', '图片显示', '图片输出', '卡片生图', '任务记录', '高级选项']) {
+    assert.equal(await settings.getByText(title, { exact: true }).evaluate(node => node.closest('details').open), false, title + '默认折叠')
+  }
+  await settings.getByText('任务记录', { exact: true }).click()
+  await settings.getByText('高级选项', { exact: true }).click()
+  await page.screenshot({ path: join(tmpdir(), 'dti-new-home-wide.png') })
+  await settings.getByText('暂无后台任务', { exact: true }).waitFor()
+  await settings.getByText('任务记录', { exact: true }).click()
+  await settings.getByText('生成与换装', { exact: true }).click()
+  await settings.getByText('兼容选项', { exact: true }).click()
+  for (const title of ['生成设置', '图片显示', '图片输出']) {
     const summary = page.locator('summary').filter({ hasText: title })
     assert.equal(await summary.evaluate(node => node.parentElement.open), false, title + '默认折叠')
     await summary.click()
     assert.equal(await summary.evaluate(node => node.parentElement.open), true, title + '可以展开')
     await summary.click()
   }
+  await page.getByText('卡片生图', { exact: true }).click()
+  assert.equal(await settings.getByText('舞台与第三方插件', { exact: true }).count(), 0)
   await page.waitForFunction(() => document.querySelector('[aria-label="启用卡片生图"]')?.disabled === false)
   assert.equal(await page.getByLabel('启用卡片生图', { exact: true }).isChecked(), false)
   assert.equal(await page.getByRole('button', { name: '卡片世界书', exact: true }).count(), 0)
@@ -263,9 +432,12 @@ try {
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/dsh-tavern-gen/api/tools-enabled') && response.request().method() === 'POST'), page.getByLabel('启用卡片生图', { exact: true }).click()])
   await page.getByRole('button', { name: '卡片世界书', exact: true }).waitFor()
   assert.equal(calls.some(call => call.path === '/dsh-tavern-gen/api/worldbook'), false, '启用后进入独立页面才读取卡片世界书')
-  await page.locator('summary').filter({ hasText: '生图位置和大小' }).click()
+  await page.locator('summary').filter({ hasText: '图片显示' }).click()
   await page.getByLabel('生图显示位置').selectOption('right')
   await page.evaluate(() => {
+    const chat = document.createElement('div')
+    chat.dataset.fixtureChat = ''
+    chat.style.paddingTop = innerHeight / 2 + 'px'
     for (let index = 0; index < 2; index++) {
       const row = document.createElement('article')
       row.setAttribute('data-chat-turn', String(index + 1))
@@ -275,8 +447,9 @@ try {
       figure.setAttribute('data-kind', 'dsh-tavern-image/image')
       figure.innerHTML = '<img src="/dsh-tavern-gen/img/test-' + index + '.png" alt="正文测试图片 ' + index + '"><figcaption>图片位置 ' + index + '</figcaption>'
       row.append(figure)
-      document.body.append(row)
+      chat.append(row)
     }
+    document.body.append(chat)
   })
   const placement = page.getByLabel('正文图片查看器', { exact: true })
   await placement.waitFor()
@@ -286,6 +459,7 @@ try {
   await placement.getByLabel(next).click()
   assert.notEqual(await placement.locator('img').getAttribute('alt'), first)
   await page.getByLabel('正文跟图方式').selectOption('pointer')
+  await page.waitForFunction(() => document.querySelector('[aria-label="正文跟图方式"]')?.value === 'pointer')
   await page.evaluate(() => {
     const row = document.querySelector('article[data-chat-turn="2"]')
     row.scrollIntoView({ block: 'center' })
@@ -293,6 +467,7 @@ try {
   })
   await placement.locator('img[alt="正文测试图片 1"]').waitFor()
   await page.getByLabel('正文跟图方式').selectOption('scroll')
+  await page.waitForFunction(() => document.querySelector('[aria-label="正文跟图方式"]')?.value === 'scroll')
   await page.evaluate(() => {
     document.querySelector('article[data-chat-turn="1"] figure').scrollIntoView({ block: 'center' })
     window.dispatchEvent(new Event('scroll'))
@@ -303,17 +478,17 @@ try {
   await page.locator('[data-dti-placement="floating"]').waitFor()
   await page.getByLabel('生图显示位置').selectOption('inline')
   await placement.waitFor({ state: 'hidden' })
-  await page.evaluate(() => document.querySelectorAll('article[data-chat-turn]').forEach(element => element.remove()))
-  await page.locator('summary').filter({ hasText: '生图位置和大小' }).click()
+  await page.locator('[data-fixture-chat]').evaluate(element => element.remove())
+  await page.locator('summary').filter({ hasText: '图片显示' }).click()
   await page.locator('summary').filter({ hasText: '生成设置' }).click()
-  await page.getByLabel('一轮几张', { exact: true }).waitFor()
   await page.getByLabel('默认生图模式').selectOption('auto')
   await page.waitForFunction(() => document.querySelector('[aria-label="默认生图模式"]')?.value === 'auto')
   assert.equal(state.config.generationMode, 'auto')
   await page.getByLabel('默认生图模式').selectOption('reference')
   await page.waitForFunction(() => document.querySelector('[aria-label="默认生图模式"]')?.value === 'reference')
   const ensureDisclosure = async title => {
-    const summary = page.locator('summary').filter({ hasText: new RegExp('^' + title) })
+    const summary = page.locator('summary:visible').filter({ hasText: new RegExp('^' + title) }).first()
+    await summary.waitFor()
     if (!await summary.evaluate(node => node.parentElement.open)) await summary.click()
   }
   const openPromptModule = async title => {
@@ -326,32 +501,73 @@ try {
   }
   assert.equal(await page.getByLabel('生图资料库', { exact: true }).count(), 0)
   assert.equal(await page.getByLabel('人物概览', { exact: true }).count(), 0)
-  assert.equal(await page.getByRole('button', { name: '📥 导入工作流', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: '导入工作流', exact: true }).count(), 0)
   await page.getByRole('button', { name: '资料库', exact: true }).click()
   const styleLibrary = page.locator('summary').filter({ hasText: /^画风库/ })
   await styleLibrary.click()
-  await page.getByRole('button', { name: '编辑 折叠测试套', exact: true }).click()
+  const styleCard = page.locator('[data-preset-card="preset-fold"]')
+  assert.equal(await styleCard.getByRole('button').count(), 1)
+  await styleCard.getByText('折叠测试套', { exact: true }).click()
   assert.equal(await page.getByLabel('这套画风的正面词', { exact: true }).inputValue(), 'artist:fold_test')
   const oldBackup = { data: { config: { stylePresets: [{ id: 'backup-style', name: '备份画风', artist: 'soft light', negative: 'lowres' }] } } }
   await page.getByLabel('导入旧画风', { exact: true }).setInputFiles({ name: 'backup.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(oldBackup)) })
   await page.getByText('已导入 1 套画风', { exact: true }).waitFor()
   assert.deepEqual(state.config.stylePresets.map(item => item.id), ['preset-fold', 'backup-style'])
-  const styleCard = page.locator('[data-preset-card="preset-fold"]')
-  await styleCard.locator('summary').filter({ hasText: /^这套的画风示例图/ }).click()
+  const styleEditor = page.locator('[data-preset-editor="preset-fold"]')
+  const samples = styleEditor.locator('summary').filter({ hasText: '这套的画风示例图' })
+  await styleCard.getByRole('button', { name: '打开画风编辑 折叠测试套', exact: true }).click()
+  if (!await samples.evaluate(el => el.parentElement.open)) await samples.click()
+  const styleUpload = styleEditor.getByLabel(/上传示例图$/)
+  await styleUpload.waitFor({ state: 'attached' })
   const uploadStarted = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/reference-image'))
-  await styleCard.getByLabel(/上传示例图$/).setInputFiles({ name: 'slow-style-sample.png', mimeType: 'image/png', buffer: png })
+  await styleUpload.setInputFiles(['slow-style-sample.png', 'second-style-sample.png']
+    .map(name => ({ name, mimeType: 'image/png', buffer: png })))
   await uploadStarted
-  const styleName = styleCard.getByLabel('这套画风的名字', { exact: true })
+  const styleName = styleEditor.getByLabel('这套画风的名字', { exact: true })
   await styleName.fill('上传期间改名')
+  const styleSort = page.getByRole('button', { name: '管理顺序', exact: true })
+  await styleSort.click()
   const styleMoved = page.waitForResponse(response => response.url().endsWith('/config') && response.request().postDataJSON()?.config?.stylePresets?.[0]?.id === 'backup-style')
-  await styleCard.getByRole('button', { name: /^下移 / }).click()
+  await page.locator('[data-preset-sort="preset-fold"]').getByRole('button', { name: /^拖动排序 / }).press('Alt+ArrowDown')
   await styleMoved
   releaseSampleUpload()
-  await styleCard.getByRole('button', { name: '查看示例图 slow-style-sample.png', exact: true }).waitFor()
+  await styleEditor.getByRole('button', { name: '查看示例图 slow-style-sample.png', exact: true }).waitFor()
   assert.deepEqual(state.config.stylePresets.map(item => item.id), ['backup-style', 'preset-fold'])
   assert.equal(state.config.stylePresets[1].name, '上传期间改名')
-  assert.equal(state.config.stylePresets[1].samples[0].name, 'slow-style-sample.png')
+  assert.deepEqual(state.config.stylePresets[1].samples.map(sample => sample.name), ['slow-style-sample.png', 'second-style-sample.png'])
+  await styleSort.click()
+  const styleCover = styleCard.getByRole('button', { name: '打开画风编辑 上传期间改名', exact: true })
+  await styleCover.scrollIntoViewIfNeeded()
+  const styleCoverImage = styleCover.locator('img')
+  assert.equal(await styleCoverImage.getAttribute('loading'), 'lazy')
+  await styleCover.press('Enter')
+  const styleViewer = page.locator('dialog.dti-image-viewer[open]')
+  await styleEditor.waitFor()
+  assert.equal(await styleViewer.count(), 0)
+  if (!await samples.evaluate(el => el.parentElement.open)) await samples.click()
+  await styleEditor.getByRole('button', { name: '查看示例图 slow-style-sample.png', exact: true }).click()
+  await styleViewer.getByRole('img', { name: 'slow-style-sample.png', exact: true }).waitFor()
+  await styleViewer.getByRole('button', { name: '下一张', exact: true }).click()
+  await styleViewer.getByRole('img', { name: 'second-style-sample.png', exact: true }).waitFor()
+  await styleViewer.getByRole('button', { name: '关闭', exact: true }).click()
+  await styleViewer.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 320, height: 760 })
+  if (process.env.DSH_SETTINGS_QA_DIR) {
+    await styleEditor.screenshot({ path: join(process.env.DSH_SETTINGS_QA_DIR, 'style-library-mobile.png') })
+  }
+  const styleEditorWidths = await styleEditor.evaluate(node => {
+    const bounds = node.getBoundingClientRect()
+    return { shown: node.clientWidth, content: node.scrollWidth,
+      overflow: [...node.children].filter(child => child.getBoundingClientRect().right > bounds.right + 1).map(child => child.className) }
+  })
+  assert.ok(styleEditorWidths.shown > 0 && styleEditorWidths.content <= styleEditorWidths.shown + 1,
+    'the style editor fits a 320px panel: ' + JSON.stringify(styleEditorWidths))
+  await page.setViewportSize({ width: 1280, height: 760 })
+  if (process.env.DSH_SETTINGS_QA_DIR) {
+    await styleEditor.getByRole('button', { name: '收起 上传期间改名', exact: true }).click()
+    await styleCard.locator('xpath=ancestor::details[1]').screenshot({ path: join(process.env.DSH_SETTINGS_QA_DIR, 'style-library-desktop.png') })
+  }
   await styleLibrary.click()
 
   await ensureDisclosure('生图词条库')
@@ -381,85 +597,84 @@ try {
     const patch = response.request().postDataJSON()?.config
     return Object.entries(expected).every(([key, value]) => patch?.[key] === value)
   })
-  await page.getByRole('button', { name: '人物库', exact: true }).click()
-  await ensureDisclosure('角色与服装生成规则')
-  const selectDesignMode = async value => {
-    const response = waitForConfigPatch({ designPromptMode: value })
-    await page.getByLabel('角色与服装生成写法', { exact: true }).selectOption(value)
-    await response
-    assert.equal(state.config.designPromptMode, value)
-  }
-  const saveDesignRequirements = async (characterText, outfitText) => {
-    const expected = { characterDesignRequirements: characterText, outfitDesignRequirements: outfitText }
-    const response = waitForConfigPatch(expected)
-    await page.getByRole('button', { name: '保存角色与服装要求', exact: true }).click()
-    const saved = await response
-    assert.deepEqual(saved.request().postDataJSON().config, expected, 'the save button POSTs both requirement fields')
-    assert.deepEqual({
-      characterDesignRequirements: state.config.characterDesignRequirements,
-      outfitDesignRequirements: state.config.outfitDesignRequirements,
-    }, expected)
-  }
-  const chineseCharacterRequirements = '人物外貌使用完整中文短句，保留角色已有特征。'
-  const chineseOutfitRequirements = '服装名称简洁；颜色与款式使用中文描述。'
-  await selectDesignMode('chinese')
-  await page.getByLabel('角色生成要求', { exact: true }).fill(chineseCharacterRequirements)
-  await page.getByLabel('服装生成要求', { exact: true }).fill(chineseOutfitRequirements)
-  await saveDesignRequirements(chineseCharacterRequirements, chineseOutfitRequirements)
-  await page.getByRole('button', { name: '生图工作台', exact: true }).click()
-  await page.getByRole('button', { name: '人物库', exact: true }).click()
-  await ensureDisclosure('角色与服装生成规则')
-  assert.equal(await page.getByLabel('角色与服装生成写法', { exact: true }).inputValue(), 'chinese', 'the saved language mode survives leaving and reopening settings')
-  assert.equal(await page.getByLabel('角色生成要求', { exact: true }).inputValue(), chineseCharacterRequirements)
-  assert.equal(await page.getByLabel('服装生成要求', { exact: true }).inputValue(), chineseOutfitRequirements)
-
-  const englishCharacterRequirements = 'Use concise English prose; preserve established character traits.'
-  const englishOutfitRequirements = 'Use descriptive English tags with explicit colors and garment shapes.'
-  await selectDesignMode('tags')
-  await page.getByLabel('角色生成要求', { exact: true }).fill(englishCharacterRequirements)
-  await page.getByLabel('服装生成要求', { exact: true }).fill(englishOutfitRequirements)
-  await saveDesignRequirements(englishCharacterRequirements, englishOutfitRequirements)
-  await page.getByRole('button', { name: '生图工作台', exact: true }).click()
-  await page.getByRole('button', { name: '人物库', exact: true }).click()
-  await ensureDisclosure('角色与服装生成规则')
-  assert.equal(await page.getByLabel('角色与服装生成写法', { exact: true }).inputValue(), 'tags', 'the English Tag mode survives leaving and reopening settings')
-  assert.equal(await page.getByLabel('角色生成要求', { exact: true }).inputValue(), englishCharacterRequirements)
-  assert.equal(await page.getByLabel('服装生成要求', { exact: true }).inputValue(), englishOutfitRequirements)
-  assert.deepEqual(state.config.promptPresets, preservedPromptPresets, 'saving design instructions does not rewrite an existing prompt preset entry')
-  assert.deepEqual(state.definitions.characters[0], preservedCharacterEntry, 'saving design instructions does not rewrite existing character/outfit records')
-  assert.deepEqual(worldbooks, preservedWorldbooks, 'saving design instructions does not rewrite existing worldbook entries')
+  await settingsNav.getByRole('button', { name: '设置', exact: true }).click()
+  await ensureDisclosure('高级选项')
+  await ensureDisclosure('运行与提示词')
+  await ensureDisclosure('出图并发')
+  const concurrency = settings.getByLabel('同时生成', { exact: true })
+  await concurrency.fill('12')
+  await Promise.all([waitForConfigPatch({ imageConcurrency: 12 }), concurrency.press('Enter')])
+  await ensureDisclosure('正文联动')
+  const characterAutoUpdate = settings.getByRole('switch', { name: /根据正文自动更新人物状态/ })
+  assert.equal(await characterAutoUpdate.isChecked(), false)
+  await Promise.all([waitForConfigPatch({ characterAutoUpdate: true }), characterAutoUpdate.click()])
+  await Promise.all([waitForConfigPatch({ characterAutoUpdate: false }),
+    characterAutoUpdate.click()])
+  await Promise.all([waitForConfigPatch({ closestMountTolerance: true }),
+    settings.getByRole('switch', { name: /正文插图定位容错/ }).click()])
+  await ensureDisclosure('提示词采样与注入')
+  const temperature = settings.getByLabel('配图模型温度', { exact: true })
+  await temperature.fill('0')
+  await Promise.all([waitForConfigPatch({ plannerTemperature: 0 }), temperature.press('Enter')])
+  await page.screenshot({ path: join(tmpdir(), 'dti-advanced-runtime.png') })
+  await settingsNav.getByRole('button', { name: '生图工作台', exact: true }).click()
+  await settingsNav.getByRole('button', { name: '设置', exact: true }).click()
+  await ensureDisclosure('高级选项')
+  await ensureDisclosure('运行与提示词')
+  await ensureDisclosure('出图并发')
+  await ensureDisclosure('提示词采样与注入')
+  assert.equal(await concurrency.inputValue(), '12')
+  assert.equal(await temperature.inputValue(), '0')
+  assert.equal(await settings.getByText('角色与服装生成规则', { exact: true }).count(), 0)
+  assert.equal(state.config.designPromptMode, 'tags')
+  assert.equal(state.config.characterDesignRequirements, 'Keep the established character details.')
+  assert.equal(state.config.outfitDesignRequirements, 'Preserve garment colors.')
+  assert.deepEqual(state.config.promptPresets, preservedPromptPresets, 'runtime settings preserve prompt preset data')
+  assert.deepEqual(state.definitions.characters[0], preservedCharacterEntry, 'runtime settings preserve library data')
+  assert.deepEqual(worldbooks, preservedWorldbooks, 'runtime settings preserve worldbook data')
 
   await page.getByRole('button', { name: '生图工作台', exact: true }).click()
   await page.getByLabel('正在编辑的模板').selectOption('legacy-entry')
   await openPromptModule('生成方式')
   assert.equal(await page.getByLabel('生成规则', { exact: true }).inputValue(), '优先写当前画面的主体。')
+  await ensureDisclosure('模板操作')
   await page.getByRole('button', { name: '保存并设为默认', exact: true }).click()
-  await page.getByText('当前渠道使用：旧提示词条目', { exact: false }).waitFor()
+  await page.locator('.dti-workbench-current').getByText('旧提示词条目', { exact: true }).waitFor()
   assert.equal(state.config.activePromptPreset, 'legacy-entry')
   assert.equal(state.config.promptPresets[0].positive, 'legacy positive')
   assert.equal(state.config.promptPresets[0].negative, 'legacy negative')
   assert.equal(state.config.promptPresets[0].structure.blocks[0].kind, 'output')
   assert.equal(state.config.promptPresets[0].structure.generationRules, undefined)
 
-  await page.getByRole('button', { name: '人物库', exact: true }).click()
+  await page.getByRole('button', { name: '人物与服装', exact: true }).click()
   const openDisclosure = title => page.getByText(title, { exact: true }).click()
-  const characterTile = page.getByRole('button', { name: '查看角色 林月', exact: true })
+  const characterTile = page.getByRole('button', { name: '打开角色编辑 林月', exact: true })
   const cardFilter = page.getByLabel('按卡筛选人物')
   await cardFilter.selectOption('cards/story.json')
-  assert.equal(await page.getByRole('button', { name: '查看角色 另一张卡的角色', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: '打开角色编辑 另一张卡的角色', exact: true }).count(), 0)
   assert.equal(await characterTile.locator('img').count(), 0)
-  await characterTile.click()
-  await page.getByLabel('角色与参考图设置', { exact: true }).waitFor()
+  assert.equal(await characterTile.locator('xpath=..').getByRole('button').count(), 1)
+  await page.locator('.dti-roster .dti-masonry').waitFor()
+  const batch = page.getByRole('button', { name: '批量编辑', exact: true })
+  await batch.click()
+  await page.getByRole('region', { name: '批量编辑', exact: true }).waitFor()
+  await page.getByRole('checkbox', { name: '批量选择角色 林月', exact: true }).check()
+  await page.getByRole('button', { name: '收起批量编辑', exact: true }).click()
+  await characterTile.press('Space')
+  await page.getByLabel('角色管理', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '复制角色', exact: true }).isVisible(), true)
+  assert.equal(await page.getByLabel('角色「林月」一致性补充', { exact: true }).isVisible(), false)
+  assert.equal(await page.getByText('切换人物', { exact: true }).count(), 0)
+  assert.equal(await characterTile.count(), 0, 'character details show editing directly')
   await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).click()
   for (const name of ['从照片识别', '设计新角色', '改这个角色']) await page.getByRole('button', { name, exact: true }).waitFor()
   await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).click()
-  await openDisclosure('角色生图提示词')
   const role = page.getByLabel('角色提示词', { exact: true })
   await role.getByRole('button', { name: /^外貌背面/ }).click()
   assert.equal(await role.getByLabel('角色资料原文').inputValue(), 'dark hair tied loosely')
   await role.getByLabel('角色资料原文').fill('背影可见松挽的长发。')
-  await role.getByLabel('角色资料原文').fill('临时背影修改')
-  await page.getByRole('button', { name: '撤销人物修改', exact: true }).click()
+  assert.equal(await page.getByRole('button', { name: '撤销人物修改', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: '放弃人物草稿', exact: true }).count(), 0)
   assert.equal(await role.getByLabel('角色资料原文').inputValue(), '背影可见松挽的长发。')
   await role.getByRole('button', { name: '添加资料', exact: true }).click()
   await role.getByLabel('资料名称', { exact: true }).fill('辨识物')
@@ -471,7 +686,16 @@ try {
   const customRole = '林月的头发自然垂落。\n她看向窗外。'
   await rolePrompt.fill(customRole)
   await page.getByLabel('角色负面提示词', { exact: true }).fill('避免改变发色')
-  await openDisclosure('角色服装（1）')
+  const switchLibrary = name => settingsNav.getByRole('button', { name, exact: true }).click()
+  const upload = async (label, name) => {
+    await page.getByLabel(label, { exact: true }).setInputFiles({ name, mimeType: 'image/png', buffer: png })
+    const section = page.getByLabel(label.replace('上传参考图', '参考图设置'), { exact: true })
+    await (label.startsWith('角色') ? page.getByRole('button', { name: /^放大角色参考图/ }).getByRole('img') : section.getByRole('img')).waitFor()
+  }
+  await ensureDisclosure('角色高级选项')
+  await upload('角色「林月」上传参考图', 'person.png')
+  await page.getByLabel('角色「林月」一致性补充', { exact: true }).fill('保持脸型，动作由正文决定')
+  await ensureDisclosure('角色服装')
   const customOutfit = '白衬衫的领口敞开一颗纽扣。\n袖口整齐。'
   await page.getByLabel('服装正面提示词', { exact: true }).fill(customOutfit)
   const outfitEditor = page.getByLabel('服装提示词', { exact: true })
@@ -481,15 +705,8 @@ try {
   await openDisclosure('服装参考图')
   const saveLibrary = async label => {
     await Promise.all([page.waitForResponse(response => response.url().endsWith('/definitions') && response.request().method() === 'POST'), page.getByRole('button', { name: label, exact: true }).click()])
-    await page.getByText('人物库已保存', { exact: false }).first().waitFor()
+    await page.getByText(label.slice(2) + '已保存', { exact: false }).first().waitFor()
   }
-  const upload = async (label, name) => {
-    await page.getByLabel(label, { exact: true }).setInputFiles({ name, mimeType: 'image/png', buffer: png })
-    const section = page.getByLabel(label.replace('上传参考图', '参考图设置'), { exact: true })
-    await section.getByRole('img').waitFor()
-  }
-  await upload('角色「林月」上传参考图', 'person.png')
-  await page.getByLabel('角色「林月」一致性补充', { exact: true }).fill('保持脸型，动作由正文决定')
   await upload('服装「白衬衫」上传参考图', 'shirt.png')
   await page.getByLabel('服装「白衬衫」一致性补充', { exact: true }).fill('保持领口设计')
   assert.equal(state.definitions.characters[0].referenceImage, undefined, 'uploads remain drafts until library save')
@@ -506,6 +723,7 @@ try {
   assert.deepEqual(state.definitions.characters[0].imageDetails, [{ name: '辨识物', text: '左手戴一枚细银戒。', useForImage: true }])
   assert.deepEqual(state.definitions.characters[0].outfits[0].imageDetails, [{ name: '收藏来源', text: '常用衣橱', useForImage: false }])
 
+  await switchLibrary('人物与服装')
   await page.getByRole('button', { name: '返回概览', exact: true }).click()
   await characterTile.locator('img').waitFor()
   // The tile is loading=lazy: decode() on a lazy image whose load has not started rejects with EncodingError, so wait for it.
@@ -513,20 +731,32 @@ try {
     img.addEventListener('load', resolve, { once: true }); img.addEventListener('error', reject, { once: true })
   })).then(() => img.decode()).then(() => img.naturalWidth)))
   const bounds = await characterTile.boundingBox()
-  assert.ok(bounds && bounds.width <= 92 && Math.abs(bounds.width - bounds.height) <= 1, 'character thumbnail stays compact and square')
+  assert.ok(bounds && bounds.width > 70 && bounds.height > 70, 'character portrait remains large enough to choose')
+  assert.equal(await characterTile.locator('img').evaluate(img => getComputedStyle(img).objectFit), 'contain')
   await page.getByLabel('人物概览').screenshot({ path: join(tmpdir(), 'dsh-image-character-grid.png') })
   await characterTile.click()
-  await openDisclosure('通用服装库')
+  const portraitViewer = page.locator('dialog.dti-image-viewer[open]')
+  await page.getByLabel('角色管理', { exact: true }).waitFor()
+  assert.equal(await portraitViewer.count(), 0)
+  await page.getByRole('button', { name: '放大角色参考图 林月', exact: true }).click()
+  await portraitViewer.waitFor()
+  await page.keyboard.press('Escape')
+  await portraitViewer.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: '返回概览', exact: true }).click()
+  await page.getByRole('button', { name: '通用外套', exact: true }).click()
   const sharedPrompt = page.getByLabel('通用服装正面提示词', { exact: true })
   assert.equal(await sharedPrompt.inputValue(), 'coat')
   await sharedPrompt.fill('一件深灰外套，袖口缀有银色纽扣。')
   await openDisclosure('通用服装参考图')
   await upload('通用服装「通用外套」上传参考图', 'coat.png')
   await page.getByLabel('通用服装「通用外套」一致性补充', { exact: true }).fill('保持袖口')
-  await saveLibrary('保存服装库')
+  await saveLibrary('保存人物库')
   assert.equal(state.outfits[0].referenceImage.name, 'coat.png')
   assert.equal(state.outfits[0].consistencyText, '保持袖口')
   assert.equal(state.outfits[0].imagePrompt, '一件深灰外套，袖口缀有银色纽扣。')
+  await switchLibrary('人物与服装')
+  await characterTile.locator('.dti-roster-tile-caption').click()
+  await ensureDisclosure('角色高级选项')
   await page.getByLabel('角色「林月」移除参考图', { exact: true }).click()
   await saveLibrary('保存人物库')
   assert.equal(state.definitions.characters[0].referenceImage, null)
@@ -546,20 +776,34 @@ try {
   await saveLibrary('保存人物库')
   assert.equal(state.definitions.characters[0].consistencyText, '另一处已保存的文字')
 
-  await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.getByText('管理生图接口', { exact: true }).click()
-  await page.getByLabel('生图提供商').selectOption('custom')
+  const openChannelPage = () => page.getByRole('button', { name: '渠道', exact: true }).click()
+  const openGenerationSettings = async () => {
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await ensureDisclosure('高级选项')
+    await ensureDisclosure('生成与换装')
+    await ensureDisclosure('生成设置')
+  }
+  await openChannelPage()
+  await ensureDisclosure('管理渠道')
+  await page.getByLabel('新增渠道的服务商').selectOption('custom')
+  await page.getByRole('button', { name: '新增渠道', exact: true }).click()
   await page.getByLabel('API 协议', { exact: true }).selectOption('novelai')
-  await page.waitForFunction(() => document.querySelector('[aria-label="API 协议"]')?.value === 'novelai' && document.querySelector('[aria-label="默认生图模式"] option[value="reference"]')?.disabled === true)
+  await openGenerationSettings()
   assert.equal(await page.locator('[aria-label="默认生图模式"] option[value="reference"]').evaluate(option => option.disabled), true, 'NovelAI protocol cannot select reference mode')
   await page.getByLabel('默认生图模式').selectOption('auto')
   await page.getByText('当前渠道不支持参考图输入；自动模式下每张都按文生图提交。', { exact: true }).waitFor()
   assert.equal(state.config.generationMode, 'auto')
+  await openChannelPage()
   await page.getByLabel('API 协议', { exact: true }).selectOption('openai')
+  await openGenerationSettings()
   assert.equal(await page.locator('[aria-label="默认生图模式"] option[value="reference"]').evaluate(option => option.disabled), false, 'OpenAI protocol exposes reference mode')
+  await openChannelPage()
   await page.getByLabel('API 协议', { exact: true }).selectOption('atlascloud')
-  await page.getByLabel('尺寸参数格式', { exact: true }).waitFor()
+  await openGenerationSettings()
   assert.equal(await page.locator('[aria-label="默认生图模式"] option[value="reference"]').evaluate(option => option.disabled), false, 'AtlasCloud compatibility protocol exposes reference mode')
+  await openChannelPage()
+  await ensureDisclosure('出图参数')
+  await page.getByLabel('尺寸参数格式', { exact: true }).waitFor()
   await page.getByLabel('渠道名称', { exact: true }).fill('mock custom channel')
   await page.getByLabel('API 根地址', { exact: true }).fill('https://images.mock.invalid/v1')
   await page.getByLabel('模型', { exact: true }).fill('mock-image-model')
@@ -576,31 +820,33 @@ try {
   assert.equal(await page.getByLabel('渠道 API Key', { exact: true }).inputValue(), '', 'saved key is never rendered back into the UI')
   await page.screenshot({ path: screenshotPath, fullPage: true })
 
-  await page.getByRole('button', { name: '本地部署', exact: true }).click()
-  await page.getByRole('button', { name: '启用选定的完整工作流' }).waitFor()
+  await page.getByLabel('生图渠道', { exact: true }).selectOption('comfy')
+  await page.getByRole('button', { name: '启用工作流' }).waitFor()
   assert.match(await page.getByRole('status').filter({ hasText: '旧版 ComfyUI 简易模式' }).textContent(), /原配置和数据已保留/)
   assert.equal(await page.getByRole('button', { name: '设为默认', exact: true }).count(), 0, '工作台不再设置默认工作流')
   assert.equal(await page.getByText('锁定（不管别处选什么都用这张）', { exact: true }).count(), 0)
-  await page.getByRole('button', { name: /编辑 \/ LoRA/ }).click()
-  await page.getByLabel('参考图 1 接入节点').count().then(count => assert.equal(count, 0, 'multiple LoadImage nodes are never auto-selected'))
-  assert.match(await page.getByText(/尚未保存明确映射/).textContent(), /多个接图节点时不会猜测/)
-  await page.getByText('手动调整接入', { exact: true }).click()
-  await page.getByText('参考图接入顺序', { exact: true }).click()
-  await page.getByRole('button', { name: '＋ 添加接入节点' }).click()
-  assert.equal(await page.getByLabel('参考图 1 接入节点').inputValue(), '', 'new mappings require an explicit node choice')
-  await page.getByLabel('参考图 1 接入节点').selectOption(JSON.stringify(['15', 'image']))
-  await page.getByRole('button', { name: '＋ 添加接入节点' }).click()
-  await page.getByLabel('参考图 2 接入节点').selectOption(JSON.stringify(['23', 'file_b']))
-  await page.getByText('节点输入已保存', { exact: true }).waitFor()
-  assert.deepEqual(workflowDetail.bindings.referenceImages, [{ node: '15', input: 'image' }, { node: '23', input: 'file_b' }])
-  await page.getByRole('button', { name: '自动识别' }).click()
-  await page.getByText('识别 6 种节点', { exact: true }).waitFor()
-  await page.getByText('提示词输入', { exact: true }).click()
-  await page.getByLabel('提示词节点字段', { exact: true }).selectOption(JSON.stringify(['22', 'caption']))
-  await page.getByRole('button', { name: '插入 %prompt', exact: true }).click()
-  await page.getByRole('button', { name: '保存节点文字', exact: true }).click()
-  await page.getByText('节点输入已保存', { exact: true }).waitFor()
-  assert.equal(workflowDetail.prompt['22'].inputs.caption, 'Keep this line\n%prompt')
+  await page.getByRole('button', { name: 'Reference workflow', exact: true }).click()
+  assert.equal(await page.getByText('节点输入与接入', { exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: '改名', exact: true }).isVisible(), true)
+  assert.equal(await page.getByRole('button', { name: '打开节点图', exact: true }).count(), 1)
+  const quickParameters = page.getByText('快捷参数', { exact: true })
+  await quickParameters.click()
+  const saveQuickParameters = async () => {
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/workflow-values') && response.request().postDataJSON()?.values),
+      page.getByRole('button', { name: '💾 保存参数', exact: true }).click(),
+    ])
+    return calls.filter(call => call.path === '/workflow-values' && call.body.values).at(-1).body.values
+  }
+  const unchangedDimensions = await saveQuickParameters()
+  assert.equal(unchangedDimensions.width, undefined)
+  assert.equal(unchangedDimensions.height, undefined)
+  await page.getByPlaceholder('宽', { exact: true }).fill('3072')
+  const changedWidth = await saveQuickParameters()
+  assert.equal(changedWidth.width, 3072)
+  assert.equal(changedWidth.height, undefined)
+  await page.getByText('✓ 已保存（尺寸）', { exact: true }).waitFor()
+  await quickParameters.click()
   await page.getByRole('button', { name: '打开节点图' }).click()
   const graph = page.getByRole('dialog', { name: '工作流可视化编辑器' })
   assert.ok((await graph.boundingBox()).y >= 48)
@@ -614,7 +860,7 @@ try {
   await graph.getByRole('button', { name: '#24 ImageScale' }).click()
   await graph.getByLabel('mode', { exact: true }).selectOption('bilinear')
   await graph.getByRole('button', { name: /来自 #23.*IMAGE/ }).click()
-  await graph.getByRole('button', { name: '接入参考图 3', exact: true }).click()
+  await graph.getByLabel('file_a', { exact: true }).locator('../..').getByRole('button', { name: '接入参考图 1', exact: true }).click()
   await searchNode.fill('PreviewImage')
   await graph.getByRole('button', { name: '#26 PreviewImage' }).click()
   await graph.getByRole('button', { name: '设为图片输出', exact: true }).click()
@@ -623,22 +869,15 @@ try {
   await graph.waitFor({ state: 'hidden' })
   assert.equal(workflowDetail.prompt['24'].inputs.mode, 'bilinear')
   assert.equal(workflowDetail.outputNode, '26')
-  assert.deepEqual(workflowDetail.bindings.referenceImages[2], { node: '23', input: 'file_a' })
-  await page.getByRole('button', { name: /编辑 \/ LoRA/ }).click()
+  assert.deepEqual(workflowDetail.bindings.referenceImages[0], { node: '23', input: 'file_a' })
+  await page.getByRole('button', { name: 'Reference workflow', exact: true }).click()
   assert.equal(await page.locator('summary').filter({ hasText: /^LoRA 连续生图$/ }).count(), 0)
-  await page.getByRole('button', { name: '图片编辑', exact: true }).click()
-  const editImages = page.getByRole('dialog', { name: '图片编辑', exact: true })
-  await editImages.locator('input[type=file]').setInputFiles([{ name: 'stage.png', mimeType: 'image/png', buffer: png }, { name: 'palette.png', mimeType: 'image/png', buffer: png }])
-  await editImages.getByRole('button', { name: 'image2', exact: true }).waitFor()
-  await editImages.getByLabel('图片编辑指令').fill('让 image<1> 采用 <image2> 的配色')
-  await editImages.getByRole('button', { name: '生成编辑图片', exact: true }).click()
-  await editImages.getByText('编辑完成', { exact: true }).waitFor()
-  assert.equal(calls.find(call => call.path === '/image-edit').body.sourceImages.length, 2)
-  await editImages.getByRole('button', { name: '用结果继续图生图', exact: true }).click()
-  await editImages.getByRole('button', { name: 'image2', exact: true }).waitFor({ state: 'hidden' })
-  assert.equal(await editImages.getByRole('button', { name: 'image1', exact: true }).count(), 1)
-  await editImages.getByRole('button', { name: '返回画廊', exact: true }).click()
-  await page.getByRole('button', { name: '📥 导入工作流', exact: true }).click()
+  const workflowsPanel = page.getByRole('region', { name: 'ComfyUI 工作流' })
+  assert.equal(await workflowsPanel.getByRole('button', { name: /图片编辑/ }).count(), 0)
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/reload')), workflowsPanel.getByRole('button', { name: '读取 ComfyUI' }).click()])
+  await workflowsPanel.getByText('已读取工作流及 LoRA', { exact: true }).waitFor()
+  await page.screenshot({ path: join(tmpdir(), 'dti-new-workflows.png') })
+  await page.getByRole('button', { name: '导入工作流', exact: true }).click()
   const importGraph = { '1': { class_type: 'LoadImage', inputs: { image: 'test.png' } } }
   await page.getByLabel('选 JSON 文件').setInputFiles({ name: '放大用.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(importGraph)) })
   const preview = page.getByLabel('工作流导入预检', { exact: true })
@@ -651,9 +890,8 @@ try {
   await page.getByText('局部放大', { exact: true }).waitFor()
   await page.getByText('Reference workflow', { exact: true }).waitFor()
   assert.deepEqual(calls.filter(call => call.path === '/workflow-import').at(-1).body, { workflow: importGraph, name: '局部放大', outputNode: '10' })
-  await page.getByRole('button', { name: '启用选定的完整工作流' }).click()
-  await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.waitForFunction(() => document.querySelector('[aria-label="生图提供商"]')?.value === 'comfyui')
+  await page.getByRole('button', { name: '启用工作流' }).click()
+  await page.waitForFunction(() => document.querySelector('[aria-label="生图渠道"]')?.value === 'comfy')
   assert.equal(state.config.comfyMode, 'workflow')
   assert.equal(state.config.defaultWorkflow, 'workflow-a')
   assert.deepEqual(state.config.comfySimple, { checkpoint: 'keep-legacy-checkpoint' }, 'migration preserves the old settings as recovery data')
@@ -696,13 +934,43 @@ try {
   await page.getByLabel('分节名称', { exact: true }).last().fill('构图')
   await page.getByRole('button', { name: '添加分节', exact: true }).click()
   await page.getByLabel('分节名称', { exact: true }).last().fill('光线')
-  await page.getByRole('button', { name: '上移分节', exact: true }).last().click()
-  await page.locator('[data-prompt-block="光线"]').dragTo(page.locator('[data-prompt-block="构图"]'))
+  const lightingHandle = page.locator('[data-prompt-block="光线"] > details > summary')
+  const compositionHandle = page.locator('[data-prompt-block="构图"] > details > summary')
+  assert.equal(await modules.locator('.dti-reorder-handle').count(), 0)
+  assert.equal(await lightingHandle.evaluate(element => {
+    const [title, pill, chevron] = [...element.children].map(child => child.getBoundingClientRect())
+    return title.right <= pill.left && pill.right <= chevron.left &&
+      Math.abs((title.top + title.bottom) - (chevron.top + chevron.bottom)) < 2
+  }), true, '标题、状态和箭头在同一行')
+  await lightingHandle.click()
+  assert.equal(await lightingHandle.evaluate(element => element.parentElement.open), false)
+  await lightingHandle.press('Enter')
+  assert.equal(await lightingHandle.evaluate(element => element.parentElement.open), true)
+  await lightingHandle.click()
+  await lightingHandle.press('Alt+ArrowUp')
+  await page.waitForFunction(() => document.querySelectorAll('[data-prompt-block]')[2]?.dataset.promptBlock === '光线')
+  await lightingHandle.press('Alt+ArrowDown')
   await page.waitForFunction(() => document.querySelectorAll('[data-prompt-block]')[2]?.dataset.promptBlock === '构图')
-  await page.getByRole('button', { name: '上移分节', exact: true }).last().click()
+  await lightingHandle.scrollIntoViewIfNeeded()
+  await page.waitForFunction(() => {
+    const handle = document.querySelector('[data-prompt-block="光线"] summary[data-reorderable]')
+    if (!handle) return false
+    const rect = handle.getBoundingClientRect()
+    return handle.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+  })
+  const fromHandle = await lightingHandle.boundingBox()
+  const toHandle = await compositionHandle.boundingBox()
+  await page.mouse.move(fromHandle.x + 22, fromHandle.y + fromHandle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(toHandle.x + 10, toHandle.y + 6, { steps: 8 })
+  await page.locator('[data-reorder-source]').waitFor()
+  await page.mouse.up()
+  await page.waitForFunction(() => document.querySelectorAll('[data-prompt-block]')[2]?.dataset.promptBlock === '光线')
+  assert.equal(await lightingHandle.evaluate(element => element.parentElement.open), false, '拖动释放后应保持收起')
   await page.getByLabel('新增分节类型', { exact: true }).selectOption('negative')
   await page.getByRole('button', { name: '添加分节', exact: true }).click()
   await page.getByLabel('固定内容', { exact: true }).fill('避免水印')
+  await ensureDisclosure('渠道与工作流')
   await page.getByLabel('绑定目标', { exact: true }).selectOption('workflow:workflow-a')
   await page.getByRole('button', { name: '添加绑定', exact: true }).click()
   await page.getByLabel('新增分节类型', { exact: true }).selectOption('style')
@@ -762,6 +1030,7 @@ try {
   assert.equal(await inlinePerson.getByText('从世界书生成角色', { exact: true }).count(), 0)
   await peopleModule.getByRole('button', { name: '收起引用编辑', exact: true }).click()
   await peopleModule.getByLabel('指定角色', { exact: true }).selectOption('')
+  await ensureDisclosure('渠道与工作流')
   await page.getByLabel('绑定目标', { exact: true }).selectOption('channel:openai-channel')
   await page.getByRole('button', { name: '添加绑定', exact: true }).click()
   await Promise.all([
@@ -811,7 +1080,7 @@ try {
   await page.getByRole('button', { name: '生成提示词', exact: true }).click()
   await page.getByLabel('模型原稿', { exact: true }).locator('summary').first().click()
   await page.getByLabel('模型原稿', { exact: true }).getByText('窗边晨光', { exact: true }).waitFor()
-  assert.equal(calls.filter(call => call.path === '/prompt-tryout').length, 0)
+  assert.equal(calls.filter(call => call.path === '/prompt-tryout').length, 1)
   assert.equal(calls.filter(call => call.path === '/prompt-preview').at(-1).body.inputs.place, '雨后车站')
   const tryout = page.getByLabel('提示词试写台', { exact: true })
   await tryout.getByLabel('本次改选角色与服装', { exact: true }).check()
@@ -831,7 +1100,7 @@ try {
   await draftResult.getByText('未保存的金色背光', { exact: false }).waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: '试出图' }).click()
   await page.getByRole('img', { name: '试出图结果' }).waitFor()
-  assert.equal(calls.filter(call => call.path === '/prompt-tryout').length, 1)
+  assert.equal(calls.filter(call => call.path === '/prompt-tryout').length, 2)
   await page.setViewportSize({ width: 390, height: 760 })
   assert.equal(await draftResult.isVisible(), true)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'narrow prompt editor does not overflow horizontally')
@@ -847,6 +1116,7 @@ try {
     page.getByRole('button', { name: '保存工作台', exact: true }).click(),
   ])
   assert.equal(state.config.promptDefault.structure.blocks[0].text, '用一个定格镜头交代主体。')
+  await ensureDisclosure('渠道与工作流')
   await page.getByLabel('绑定目标', { exact: true }).selectOption('workflow:workflow-a')
   await page.getByRole('button', { name: '添加绑定', exact: true }).click()
   await Promise.all([
@@ -869,6 +1139,7 @@ try {
   const sharedDefault = await downloadJson(page.getByRole('button', { name: '导出当前模板', exact: true }))
   assert.equal(sharedDefault[0].name, '模块化模板')
   assert.deepEqual(sharedDefault[0].structure, state.config.promptDefault.structure)
+  await ensureDisclosure('模板操作')
   await page.getByRole('button', { name: '复制模板', exact: true }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('自制模块模板')
   const customTemplateId = await page.getByLabel('正在编辑的模板', { exact: true }).inputValue()
@@ -903,6 +1174,7 @@ try {
   await ensureDisclosure('试写台')
   await page.getByLabel('测试场景', { exact: true }).fill('窗外下雨')
   await page.getByLabel('最终提示词', { exact: true }).getByText('窗外下雨，电影雨光', { exact: false }).waitFor()
+  await ensureDisclosure('模板操作')
   await page.getByRole('button', { name: '复制模板', exact: true }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('自制模块模板副本')
   await openPromptModule('雨景增强')
@@ -923,6 +1195,7 @@ try {
   assert.deepEqual(importedTemplate.structure.targets, [{ kind: 'workflow', id: 'workflow-a' }])
   assert.deepEqual(importedTemplate.structure.blocks, sharedTemplate[0].structure.blocks)
   // Deletion is an explicit in-panel action: native dialogs may be disabled in the desktop host.
+  await ensureDisclosure('模板操作')
   await page.getByRole('button', { name: '保存并设为默认', exact: true }).click()
   await page.waitForFunction(id => window.document.querySelector('[aria-label="正在编辑的模板"]')?.value === id, importedTemplateId)
   assert.equal(state.config.activePromptPreset, importedTemplateId)
@@ -967,6 +1240,9 @@ try {
   assert.equal(await page.getByLabel('正在编辑的模板', { exact: true }).locator('option[value="' + importedTemplateId + '"]').count(), 0, 'deleted templates stay absent when reopening the editor')
   await page.getByLabel('正在编辑的模板', { exact: true }).selectOption('')
   await page.getByRole('button', { name: '设置', exact: true }).click()
+  await ensureDisclosure('高级选项')
+  await ensureDisclosure('生成与换装')
+  await ensureDisclosure('生成设置')
   await page.getByLabel('生图使用的模板', { exact: true }).selectOption('')
   await page.waitForFunction(() => document.querySelector('[aria-label="生图使用的模板"]')?.value === '')
   assert.equal(state.config.activePromptPreset, '')
@@ -977,7 +1253,9 @@ try {
   assert.equal(await page.getByText('旧版世界书条目', { exact: true }).count(), 0)
   assert.equal(await page.getByLabel('世界书格式', { exact: true }).count(), 0)
   const templatesBeforeModeSwitch = clone(state.config.promptPresets)
+  await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByLabel('生图系统模式', { exact: true }).selectOption('worldbook')
+  await page.getByRole('button', { name: '世界书', exact: true }).click()
   await page.getByLabel('世界书格式', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: '生图工作台', exact: true }).count(), 0)
   await page.getByLabel('世界书格式', { exact: true }).selectOption('structured')
@@ -988,8 +1266,28 @@ try {
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByRole('button', { name: '世界书', exact: true }).click()
   assert.equal(await page.getByLabel('世界书格式', { exact: true }).inputValue(), 'structured')
+  worldbooks.structured[0].entries.push({ index: 1, comment: '排序对照', content: '保留原文' })
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('button', { name: '世界书', exact: true }).click()
+  const ruleHandle = page.getByRole('button', { name: '拖动排序 排序对照', exact: true })
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/worldbook-entry')), ruleHandle.press('Alt+ArrowUp')])
+  await page.waitForFunction(() => document.querySelector('[aria-label="规则条目顺序"] summary strong')?.textContent === '排序对照')
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/worldbook-entry')), ruleHandle.press('Alt+ArrowDown')])
+  await page.waitForFunction(() => document.querySelector('[aria-label="规则条目顺序"] summary strong')?.textContent === 'structured条目')
   await page.getByText('structured条目', { exact: true }).waitFor()
-  const legacyEditor = page.getByRole('region', { name: '生图世界书', exact: true })
+  const ruleGeometry = row => row.evaluate(node => {
+    const bounds = node.getBoundingClientRect()
+    const title = node.querySelector('strong').getBoundingClientRect()
+    const chevron = node.querySelector('.dti-chevron').getBoundingClientRect()
+    return [title.left - bounds.left, bounds.right - chevron.right, bounds.height]
+  })
+  const storyRuleGeometry = await ruleGeometry(page.locator('.dti-worldbook-row-summary').first())
+  const storyWorldbook = page.getByRole('region', { name: '生图世界书', exact: true })
+  await storyWorldbook.getByRole('button', { name: '管理规则组', exact: true }).click()
+  await storyWorldbook.getByRole('link', { name: '导出世界书', exact: true }).waitFor()
+  await storyWorldbook.getByRole('button', { name: '管理规则组', exact: true }).click()
+  const legacyEditor = page.getByRole('region', { name: '生图世界书', exact: true }).locator('.dti-worldbook-entry')
+    .filter({ has: page.getByText('structured条目', { exact: true }) })
   await legacyEditor.getByText('structured条目', { exact: true }).click()
   await legacyEditor.getByLabel('世界书条目内容', { exact: true }).fill('用户自己的生图规则')
   await legacyEditor.getByText('适用渠道', { exact: true }).click()
@@ -1000,7 +1298,9 @@ try {
   await legacyEditor.getByLabel('世界书条目内容', { exact: true }).fill('structured content')
   await legacyEditor.getByLabel('OpenAI 兼容', { exact: true }).uncheck()
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/worldbook-entry')), legacyEditor.getByRole('button', { name: '保存条目', exact: true }).click()])
+  await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByLabel('生图系统模式', { exact: true }).selectOption('workbench')
+  await page.getByRole('button', { name: '生图工作台', exact: true }).click()
   await page.getByRole('button', { name: '保存工作台', exact: true }).waitFor()
   assert.deepEqual(state.config.promptPresets, templatesBeforeModeSwitch)
   assert.equal(await page.getByRole('button', { name: '世界书', exact: true }).count(), 0)
@@ -1011,21 +1311,31 @@ try {
     page.getByLabel('卡片条目内容 shared-entry', { exact: true }).fill(text),
   ])
   await page.getByRole('button', { name: '卡片世界书', exact: true }).click()
-  await page.getByText('1. rules title', { exact: true }).waitFor()
-  await page.getByRole('button', { name: '编辑', exact: true }).first().click()
+  const cardRules = page.getByRole('region', { name: '卡片规则条目' })
+  const cardBucket = page.getByLabel('分册', { exact: true })
+  const cardEntry = title => cardRules.locator('.dti-worldbook-entry').filter({ has: page.getByText(title, { exact: true }) })
+  assert.deepEqual(await ruleGeometry(cardEntry('rules title').locator('summary')), storyRuleGeometry)
+  const cardTools = page.getByRole('button', { name: '分册工具', exact: true })
+  await cardTools.click()
+  await page.getByRole('button', { name: '导出（复制 JSON）', exact: true }).waitFor()
+  await cardTools.click()
+  const editCardEntry = async title => {
+    const row = cardEntry(title)
+    if (!await row.evaluate(node => node.open)) await row.locator('summary').click()
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+  }
+  await editCardEntry('rules title')
   await fillCardEntry('rules draft')
   assert.equal(cardBook.buckets[0].entries[0].content, 'rules draft')
   assert.equal(cardBook.buckets[1].entries[0].content, 'examples original', '保存当前分册不动另一册')
-  await page.getByRole('button', { name: '📖 examples（1 条）', exact: true }).click()
-  await page.getByText('1. examples title', { exact: true }).waitFor()
-  await page.getByRole('button', { name: '编辑', exact: true }).first().click()
+  await cardBucket.selectOption({ label: 'examples（1 条）' })
+  await editCardEntry('examples title')
   assert.equal(await page.getByLabel('卡片条目内容 shared-entry', { exact: true }).inputValue(), 'examples original', '同名条目 ID 不串册')
   await fillCardEntry('examples draft')
   assert.equal(cardBook.buckets[1].entries[0].content, 'examples draft')
   assert.equal(cardBook.buckets[0].entries[0].content, 'rules draft', '写另一册不动当前册')
-  await page.getByRole('button', { name: '📖 rules（1 条）', exact: true }).click()
-  await page.getByText('1. rules title', { exact: true }).waitFor()
-  await page.getByRole('button', { name: '编辑', exact: true }).first().click()
+  await cardBucket.selectOption({ label: 'rules（1 条）' })
+  await editCardEntry('rules title')
   assert.equal(await page.getByLabel('卡片条目内容 shared-entry', { exact: true }).inputValue(), 'rules draft')
   failCardWrites = 1
   await fillCardEntry('conflicting draft')
@@ -1034,7 +1344,7 @@ try {
   assert.equal(cardBook.buckets[0].entries[0].content, 'rules draft', '失败不入库')
   await fillCardEntry('rules retry')
   assert.equal(cardBook.buckets[0].entries[0].content, 'rules retry')
-  await page.getByRole('button', { name: '➕ 新条目', exact: true }).click()
+  await cardRules.getByRole('button', { name: '新增条目', exact: true }).click()
   await page.getByLabel('卡片条目内容 added-entry', { exact: true }).waitFor()
   await page.getByLabel('卡片条目标题 added-entry', { exact: true }).fill('新增规则')
   await page.getByLabel('卡片条目内容 added-entry', { exact: true }).fill('新增规则正文')
@@ -1050,22 +1360,26 @@ try {
   // Two quick edits form one autosave batch. A failed first write must retain both edits.
   failCardWrites = 1
   await page.getByLabel('卡片条目内容 added-entry', { exact: true }).fill('新增规则第二版')
-  await page.getByRole('button', { name: '编辑', exact: true }).first().click()
+  await editCardEntry('rules title')
   await page.getByLabel('卡片条目内容 shared-entry', { exact: true }).fill('原规则第二版')
   await page.getByText('保存失败：fixture rejected card write', { exact: true }).waitFor()
-  await page.getByRole('button', { name: '📖 examples（1 条）', exact: true }).click()
-  await page.getByText('1. examples title', { exact: true }).waitFor()
+  await cardBucket.selectOption({ label: 'examples（1 条）' })
+  await cardEntry('examples title').waitFor()
   assert.equal(cardBook.buckets[0].entries[0].content, '原规则第二版')
   assert.equal(cardBook.buckets[0].entries[1].content, '新增规则第二版')
-  await page.getByRole('button', { name: '📖 rules（2 条）', exact: true }).click()
-  await page.getByText('2. 新增规则', { exact: true }).waitFor()
+  await cardBucket.selectOption({ label: 'rules（2 条）' })
+  await page.setViewportSize({ width: 320, height: 700 })
+  await cardEntry('新增规则').locator('summary').click()
+  const cardRuleBounds = await cardRules.boundingBox()
+  assert.ok(cardRuleBounds && cardRuleBounds.x >= 0 && cardRuleBounds.x + cardRuleBounds.width <= 321)
+  assert.equal(await cardRules.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true)
   page.once('dialog', dialog => dialog.accept())
-  await page.getByRole('button', { name: '删', exact: true }).nth(1).click()
-  await page.getByRole('button', { name: '📖 rules（1 条）', exact: true }).waitFor()
+  await cardEntry('新增规则').getByRole('button', { name: '删除条目', exact: true }).click()
+  await cardBucket.locator('option').filter({ hasText: 'rules（1 条）' }).waitFor({ state: 'attached' })
   assert.equal(cardBook.buckets[0].entries.length, 1)
-  await page.getByLabel('生图系统模式', { exact: true }).selectOption('workbench')
+  await page.setViewportSize({ width: 1280, height: 900 })
   await page.getByRole('button', { name: '生图工作台', exact: true }).click()
-  await page.getByRole('button', { name: '人物库', exact: true }).click()
+  await page.getByRole('button', { name: '人物与服装', exact: true }).click()
   if (await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).getAttribute('aria-expanded') !== 'true') await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).click()
   await page.getByRole('button', { name: '世界书导入', exact: true }).click()
   await page.getByLabel('选择要导入的卡').selectOption('cards/other.json')
@@ -1075,9 +1389,7 @@ try {
   assert.deepEqual(calls.filter(call => call.path === '/import-characters').map(call => [call.body.card, call.body.dryRun || call.body.apply[0].name]),
     [['cards/other.json', true], ['cards/other.json', '车站管理员']])
   if (await page.getByRole('button', { name: '返回概览', exact: true }).count()) await page.getByRole('button', { name: '返回概览', exact: true }).click()
-  await page.getByLabel('按卡筛选人物').selectOption('all')
-  await page.getByRole('button', { name: '查看角色 林月', exact: true }).click()
-  await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).click()
+  await ensureDisclosure('角色服装')
   await page.getByRole('button', { name: '生成新服装', exact: true }).click()
   await page.getByLabel('卡片世界书', { exact: true }).check()
   await page.getByLabel('最近正文', { exact: true }).check()
@@ -1094,6 +1406,9 @@ try {
   assert.equal(state.definitions.characters.find(person => person.id === 'person-a').outfits.filter(outfit => outfit.name === '新雨衣').length, 1)
   assert.ok(state.definitions.characters.find(person => person.id === 'person-a').outfits.some(outfit => outfit.id === 'outfit-a'))
   await page.getByRole('button', { name: '设置', exact: true }).click()
+  await ensureDisclosure('高级选项')
+  await ensureDisclosure('兼容选项')
+  await ensureDisclosure('卡片生图')
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/dsh-tavern-gen/api/tools-enabled') && response.request().method() === 'POST'), page.getByLabel('启用卡片生图', { exact: true }).click()])
   await page.waitForFunction(() => !document.querySelector('[aria-label="启用卡片生图"]').disabled)
   assert.equal(cardEnabled, false)
@@ -1102,23 +1417,93 @@ try {
   assert.equal(calls.some(call => call.path === '/dsh-tavern-gen/api/worldbook' && call.method === 'GET'), true)
   await page.getByRole('button', { name: '画廊', exact: true }).click()
   await page.getByRole('button', { name: '游玩画廊', exact: true }).click()
-  await page.getByRole('button', { name: '查看提示词 剧情配图', exact: true }).click()
+  const galleryImageAction = async action => {
+    await page.getByRole('img', { name: '剧情配图', exact: true }).hover()
+    await page.getByRole('button', { name: '图片操作 剧情配图', exact: true }).click()
+    await page.getByRole('button', { name: action + ' 剧情配图', exact: true }).click()
+  }
+  await galleryImageAction('查看提示词')
   await page.getByLabel('完整正面提示词', { exact: true }).waitFor()
   assert.equal(await page.getByLabel('完整正面提示词', { exact: true }).inputValue(), '完整测试正面提示词：茶室门口的成年旅人')
   assert.ok(calls.some(call => call.path === '/jobs' && call.query.id === 'play-only'))
-  await page.getByRole('button', { name: '查看负面词 剧情配图', exact: true }).click()
+  await page.getByRole('button', { name: '负面提示词', exact: true }).click()
   await page.getByText('这张图没有记录负面提示词', { exact: true }).waitFor()
-  await page.getByRole('button', { name: '图生图 剧情配图', exact: true }).click()
-  await page.getByRole('dialog', { name: '图片编辑', exact: true }).waitFor()
-  await page.getByRole('button', { name: '返回画廊', exact: true }).click()
+  await page.getByRole('button', { name: '关闭提示词', exact: true }).click()
+  await galleryImageAction('图生图')
+  const editImages = page.getByRole('dialog', { name: '图片编辑', exact: true })
+  await editImages.getByRole('button', { name: 'image1', exact: true, disabled: false }).waitFor()
+  await editImages.getByLabel('编辑方案', { exact: true }).selectOption('channel:openai-channel')
+  await editImages.locator('input[type=file]').setInputFiles({ name: 'palette.png', mimeType: 'image/png', buffer: png })
+  await editImages.getByRole('button', { name: 'image2', exact: true }).waitFor()
+  await editImages.getByLabel('图片编辑指令').fill('让 image<1> 采用 <image2> 的配色')
+  await editImages.getByRole('button', { name: '框选区域', exact: true }).click()
+  const markup = editImages.getByRole('group', { name: /^框选区域/ })
+  await markup.waitFor()
+  const [firstCorner, lastCorner] = await markup.evaluate(element => {
+    const matrix = element.getScreenCTM()
+    return [[.2, .3], [.7, .65]].map(([x, y]) => {
+      const point = new DOMPoint(element.viewBox.baseVal.width * x, element.viewBox.baseVal.height * y).matrixTransform(matrix)
+      return { x: point.x, y: point.y }
+    })
+  })
+  await page.mouse.move(firstCorner.x, firstCorner.y)
+  await page.mouse.down()
+  await page.mouse.move(lastCorner.x, lastCorner.y, { steps: 4 })
+  await page.mouse.up()
+  await editImages.getByText('已框选 · 附标注参考图', { exact: true }).waitFor()
+  await editImages.getByRole('button', { name: '生成编辑图片', exact: true }).click()
+  await editImages.getByText('编辑完成', { exact: true }).waitFor()
+  const regionEdit = calls.find(call => call.path === '/image-edit').body
+  assert.equal(regionEdit.channelId, 'openai-channel')
+  assert.equal(regionEdit.sourceImages.length, 3)
+  assert.equal(regionEdit.sourceImages[2].name, '框选区域参考图.png')
+  assert.match(regionEdit.prompt, /横向 20%–70%、纵向 30%–65%/)
+  assert.match(regionEdit.prompt, /<image3> 仅为 <image1> 的位置标注/)
+  assert.equal(calls.findLast(call => call.path === '/reference-image').body.mediaType, 'image/png')
+  await editImages.getByRole('button', { name: '用结果继续图生图', exact: true }).click()
+  await editImages.getByRole('button', { name: 'image2', exact: true }).waitFor({ state: 'hidden' })
+  assert.equal(await editImages.getByRole('button', { name: '清除框选' }).count(), 0)
+  assert.equal(await editImages.getByRole('button', { name: 'image1', exact: true }).count(), 1)
+  await editImages.getByLabel('编辑方案', { exact: true }).selectOption('workflow:workflow-a')
+  await editImages.getByLabel('图片编辑指令').fill('把选区内的颜色改成蓝色')
+  await editImages.getByRole('button', { name: '框选区域', exact: true }).click()
+  await markup.press('ArrowLeft')
+  await markup.press('ArrowUp')
+  await markup.press('Enter')
+  await markup.press('ArrowRight')
+  await markup.press('ArrowDown')
+  await markup.press('Enter')
+  await editImages.getByText('已框选 · 随指令发送范围', { exact: true }).waitFor()
+  await editImages.getByRole('button', { name: '生成编辑图片', exact: true }).click()
+  await editImages.getByText('编辑完成', { exact: true }).waitFor()
+  const singleReferenceEdit = calls.findLast(call => call.path === '/image-edit').body
+  assert.equal(singleReferenceEdit.workflowId, 'workflow-a')
+  assert.equal(singleReferenceEdit.sourceImages.length, 1)
+  assert.match(singleReferenceEdit.prompt, /横向 45%–50%、纵向 45%–50%/)
+  await editImages.getByRole('button', { name: '清除框选' }).click()
+  assert.equal(await editImages.locator('.dti-edit-markup').count(), 0)
+  await editImages.locator('summary').filter({ hasText: /^对比方案$/ }).click()
+  await editImages.getByLabel('对比方案', { exact: true }).selectOption('channel:openai-channel')
+  const compareStart = calls.length
+  await editImages.getByRole('button', { name: '对比生成 2 张', exact: true }).click()
+  await editImages.getByRole('img', { name: 'Reference workflow', exact: true }).waitFor()
+  const onlineLabel = state.config.imageChannels.find(item => item.id === 'openai-channel').name
+  await editImages.getByRole('img', { name: onlineLabel, exact: true }).waitFor()
+  const compared = calls.slice(compareStart).filter(call => call.path === '/image-edit').map(call => call.body)
+  assert.equal(compared.length, 2)
+  assert.ok(compared.some(body => body.workflowId === 'workflow-a'))
+  assert.ok(compared.some(body => body.channelId === 'openai-channel'))
+  assert.equal(compared[0].prompt, compared[1].prompt)
+  assert.deepEqual(compared[0].sourceImages, compared[1].sourceImages)
+  assert.notEqual(compared[0].requestId, compared[1].requestId)
+  if (process.env.DSH_SETTINGS_QA_DIR) await editImages.screenshot({ path: join(process.env.DSH_SETTINGS_QA_DIR, 'image-edit-compare.png') })
+  await editImages.getByRole('button', { name: '返回画廊', exact: true }).click()
+  await page.getByRole('img', { name: '剧情配图', exact: true }).hover()
   await page.getByLabel('收藏 剧情配图', { exact: true }).click()
   await page.getByLabel('取消收藏 剧情配图', { exact: true }).waitFor()
   await page.getByRole('button', { name: '收藏', exact: true }).click()
   await page.getByRole('img', { name: '剧情配图', exact: true }).waitFor()
-  await page.getByLabel('回收 剧情配图', { exact: true }).click()
-  await page.getByRole('img', { name: '剧情配图', exact: true }).waitFor({ state: 'hidden' })
-  await page.getByRole('button', { name: '回收站', exact: true }).click()
-  await page.getByLabel('恢复 剧情配图', { exact: true }).click()
+  assert.equal(await page.getByRole('button', { name: '回收站', exact: true }).count(), 0)
   await page.getByRole('button', { name: '游玩画廊', exact: true }).click()
   await page.getByRole('img', { name: '剧情配图', exact: true }).waitFor()
 
@@ -1195,45 +1580,32 @@ try {
 
   // Permanent deletion works even when the host disables native confirmation dialogs.
   await page.evaluate(() => { window.confirm = () => false })
-  await page.getByLabel('回收 剧情配图', { exact: true }).click()
-  await page.getByRole('button', { name: '回收站', exact: true }).click()
-  await page.getByLabel('彻底删除 剧情配图', { exact: true }).click()
-  const galleryDeletion = page.getByRole('group', { name: '确认彻底删除图片', exact: true })
-  await galleryDeletion.getByRole('button', { name: '取消', exact: true }).click()
+  const removePicture = page.getByRole('button', { name: '删除 剧情配图', exact: true })
+  await page.getByRole('img', { name: '剧情配图', exact: true }).hover()
+  await removePicture.click()
   assert.equal(calls.filter(call => call.path === '/gallery-delete').length, 0)
-  await page.getByLabel('恢复 剧情配图', { exact: true }).waitFor()
+  await page.getByRole('img', { name: '剧情配图', exact: true }).waitFor()
   failGalleryDelete = true
-  await page.getByLabel('彻底删除 剧情配图', { exact: true }).click()
-  await galleryDeletion.getByRole('button', { name: '确认彻底删除', exact: true }).click()
-  await page.getByText('已彻底删除 0 张图，1 张删除失败：测试文件被占用', { exact: true }).waitFor()
-  await page.getByLabel('恢复 剧情配图', { exact: true }).waitFor()
+  await page.getByRole('img', { name: '剧情配图', exact: true }).hover()
+  await removePicture.click({ delay: 550 })
+  await page.getByText('已删除 0 张图，1 张删除失败：测试文件被占用', { exact: true }).waitFor()
+  await page.getByRole('img', { name: '剧情配图', exact: true }).waitFor()
   failGalleryDelete = false
   await page.getByRole('button', { name: '批量选择', exact: true }).click()
   await page.getByRole('button', { name: '全选', exact: true }).click()
-  await page.getByRole('button', { name: '彻底删除（1）', exact: true }).click()
-  await galleryDeletion.getByRole('button', { name: '确认彻底删除', exact: true }).click()
-  await page.getByText('回收站是空的', { exact: true }).waitFor()
-  assert.deepEqual(calls.filter(call => call.path === '/gallery-delete').at(-1).body, { ids: ['play-only'], all: false })
-  // Refill only the stubbed gallery to exercise single delete and clearing all.
-  for (const clearAll of [false, true]) {
-    playDeleted = false
-    await page.getByRole('button', { name: '刷新', exact: true }).click()
-    await page.getByRole('img', { name: '剧情配图', exact: true }).waitFor()
-    if (await page.getByRole('button', { name: '退出批量', exact: true }).count()) await page.getByRole('button', { name: '退出批量', exact: true }).click()
-    if (clearAll) await page.getByRole('button', { name: '清空回收站', exact: true }).click()
-    else await page.getByLabel('彻底删除 剧情配图', { exact: true }).click()
-    await galleryDeletion.getByRole('button', { name: '确认彻底删除', exact: true }).click()
-    await page.getByText('回收站是空的', { exact: true }).waitFor()
-    assert.equal(calls.filter(call => call.path === '/gallery-delete').at(-1).body.all, clearAll)
-  }
+  await page.getByRole('button', { name: '删除（1）', exact: true }).focus()
+  await page.keyboard.down('Space')
+  await page.getByRole('img', { name: '剧情配图', exact: true }).waitFor({ state: 'hidden' })
+  await page.keyboard.up('Space')
+  assert.deepEqual(calls.filter(call => call.path === '/gallery-delete').at(-1).body, { ids: ['play-only'], direct: true })
   await page.getByRole('button', { name: '刷新', exact: true }).click()
-  await page.getByText('回收站是空的', { exact: true }).waitFor()
+  await page.getByText(/^还没有图片/).waitFor()
   await page.getByRole('button', { name: '卡片画廊', exact: true }).click()
-  await page.getByRole('img', { name: '卡片专用图片', exact: true }).waitFor()
+  const firstThumb = page.locator('[data-gallery-key="card:card-only"] img')
+  const nextThumb = page.locator('[data-gallery-key="card:card-next"] img')
+  await firstThumb.waitFor()
   assert.equal(await page.getByRole('img', { name: '剧情配图', exact: true }).count(), 0)
   await page.setViewportSize({ width: 375, height: 700 })
-  const firstThumb = page.getByRole('img', { name: '卡片专用图片', exact: true })
-  const nextThumb = page.getByRole('img', { name: '下一张卡片图', exact: true })
   // A resize can reflow the header and adjust scroll anchoring between separate
   // boundingBox calls. Compare both thumbnails in one layout snapshot.
   const thumbTops = await firstThumb.or(nextThumb).evaluateAll(images =>
@@ -1241,19 +1613,30 @@ try {
   assert.equal(thumbTops.length, 2)
   assert.equal(thumbTops[0], thumbTops[1], 'card thumbnails share a row on a narrow screen')
   await firstThumb.click()
-  await viewer.getByRole('img', { name: '卡片专用图片' }).waitFor()
+  const fullImage = viewer.locator('img.dti-viewer-picture[src$="/card-only.png"]')
+  await fullImage.waitFor()
+  await fullImage.evaluate(async img => {
+    await img.decode()
+    await Promise.all(img.getAnimations().map(animation => animation.finished))
+  })
+  const fitted = await fullImage.boundingBox()
+  assert.ok(fitted.width > 300 && fitted.width <= 375 && Math.abs(fitted.width / fitted.height - 4 / 3) < .02)
   await viewer.getByTitle('放大', { exact: true }).click()
-  assert.match(await viewer.getByRole('img').getAttribute('style'), /scale\(1\.25\)/)
+  assert.match(await fullImage.getAttribute('style'), /scale\(1\.25\)/)
   await viewer.getByTitle('重置缩放', { exact: true }).click()
   assert.equal(await viewer.getByTitle('重置缩放', { exact: true }).textContent(), '100%')
+  await page.screenshot({ path: join(tmpdir(), 'dti-new-viewer-narrow.png') })
   const closeBox = await viewer.getByRole('button', { name: '关闭', exact: true }).boundingBox()
   assert.ok(closeBox.x + closeBox.width <= 375, 'preview controls fit the narrow viewport')
   await page.keyboard.press('ArrowRight')
-  await viewer.getByRole('img', { name: '下一张卡片图' }).waitFor()
-  await viewer.getByTitle('上一张（←）').click()
-  await viewer.getByRole('img', { name: '卡片专用图片' }).waitFor()
+  await viewer.locator('img.dti-viewer-picture[src$="/card-next.png"]').waitFor()
+  await viewer.getByRole('button', { name: '上一张', exact: true }).click()
+  await fullImage.waitFor()
   await viewer.getByRole('button', { name: '关闭', exact: true }).click()
   await viewer.waitFor({ state: 'hidden' })
+  await nativeNav.getByRole('button', { name: '通用设置', exact: true }).click()
+  await host.getByRole('button', { name: '导出诊断信息', exact: true }).waitFor()
+  assert.equal(await host.getAttribute('data-dti-image-host'), null)
   assert.deepEqual(errors, [])
   console.log('PASS Chromium full settings: collapsible image rules, prompt template bindings, channel and reference settings, and independent card workbench worldbook')
   console.log('SCREENSHOT ' + screenshotPath)

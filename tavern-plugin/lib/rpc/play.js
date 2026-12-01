@@ -8,6 +8,7 @@ import { rollbackAvailability } from '../domain/rollback-surface.js'
 import { applyPolishEdits, composePolishEdits } from '../domain/polish-review.js'
 import { randomUUID } from 'node:crypto'
 import playFeatures from '../../shared/play-features.cjs'
+import { CHARACTER_DESIGN_PLUGIN } from '../host/character-design.js'
 
 export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
 
@@ -16,11 +17,11 @@ export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
 export function createPlayHandlers(deps) {
   const { agentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow, pluginApi, bodyEditor, branchOrigin, polishPrereview, polishRecords, polishReviewer, cardUpdates,
     candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings, conversationGuides, ctx,
-    ledgerEditor, manualCharacterDesign, manualLedger, messageDeletion, notifyPluginTimeline,
+    ledgerEditor, manualLedger, messageDeletion, notifyPluginTimeline,
     pluginSettlementProgress, readBackgroundSuppression, readTavernSettings,
     reconcileStory, reconcileWhenIdle, regenBody, requestPerformance, retrySettlement,
-    retryStyleReference, rollbackTurn, rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals,
-    sessionStateForSession, sessionStore, sessionView, sessionViews, setPlayerName, stopBackground, str,
+    rollbackTurn, rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals,
+    sessionStateForSession, sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, syncBoundPlayerPersona,
     templateHistoryFrom, turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent } = deps
   // 发送键只认宿主的运行状态。重新生成要先把存档读出来、挑出要替换的正文、拼好这一轮的
   // 提示词，模型请求才开始；那段准备时间里按键还是「发送」，看着像没点上，而面板上的
@@ -88,6 +89,7 @@ export function createPlayHandlers(deps) {
       // A branch forked by an older Tavern is a conversation, not a subagent: without the
       // repair the page's history read fails and the composer stays read-only.
       await branchOrigin?.ensure?.(sessionId)
+      await syncBoundPlayerPersona?.(sessionId)
       void backgroundCatalog(sessionId)
       if(args?.fullView === true)templateHistoryFrom.set(args.sessionId,0)
       else if(Number.isSafeInteger(args?.historyFrom) && args.historyFrom >= 0)templateHistoryFrom.set(args.sessionId,args.historyFrom)
@@ -96,18 +98,20 @@ export function createPlayHandlers(deps) {
         console.warn('dsh-tavern: 后台核对存档失败：' + str(error?.message || error))
       })
       // 空视图以前是无声的：页面以为读完了，玩家看到的是「没有可重新生成的正文」。
-      if (response && response.view == null) console.warn('[dsh-tavern.view] 空视图 sessionId=' + str(args && args.sessionId) + ' reason=' + (response.emptyReason || 'unknown'))
+      // 增量同步返回 { viewCursor, viewDelta }（无 view 字段），只有 view === null 才是真正的空视图。
+      if (response && response.view === null) console.warn('[dsh-tavern.view] 空视图 sessionId=' + str(args && args.sessionId) + ' reason=' + (response.emptyReason || 'unknown'))
       return response
     },
     async getStoryTranscript(args) {
       return sessionViews.response({ ...(args || {}), storyTranscript: 1 })
     },
     async designCharacter(args) {
-      return await manualCharacterDesign.start(args || {})
+      if (!pluginApi.characterDesignAvailable()) throw new Error('请先启用人物设计插件')
+      return await pluginApi.callHandler(CHARACTER_DESIGN_PLUGIN + '/start', { gameId: args?.sessionId, guidance: args?.guidance })
     },
     async removeCharacterDesign(args) {
-      if (agentRegistry.get(str(args?.sessionId))?.phase?.kind === 'running') throw new Error('前台正在生成，请完成后再删除人物档案。')
-      return await manualCharacterDesign.remove(args || {})
+      if (!pluginApi.characterDesignAvailable()) throw new Error('请先启用人物设计插件')
+      return await pluginApi.callHandler(CHARACTER_DESIGN_PLUGIN + '/remove', { gameId: args?.sessionId, name: args?.name })
     },
     async consolidateLedger(args) {
       if (!playFeatures.storyLedger) throw new Error('游玩台账已停用')
@@ -149,9 +153,10 @@ export function createPlayHandlers(deps) {
     async setPlayerName(args) {
       return { playerName: await setPlayerName(args && args.sessionId, args && args.userName) }
     },
+    async setPlayerPersona(args) {
+      return await setPlayerPersona(args?.sessionId, args?.id, args?.userName)
+    },
     async getChoices(args) {
-      // 页面手里只有宿主给的消息 id，前台候选项存的是这一局最近一轮的那一份，
-      // 所以页面要多带 latest；同样的消息 id 核对留给后台任务的读取方。
       return { candidates: await candidateGenerator.find({ sessionId: args && args.sessionId, messageId: args && args.messageId, latest: args && args.latest === true }) }
     },
     async startChoices(args) {
@@ -217,9 +222,6 @@ export function createPlayHandlers(deps) {
       notifyPluginTimeline(args && args.sessionId, 'edit', { settled: true })
       return { view }
     },
-    async retryStyleReference(args) {
-      return { styleReference: await retryStyleReference(args?.sessionId, { target: 'next', guidance: args?.guidance }) }
-    },
     // 精修: apply the review of the latest reply (the background pre-review when it read this
     // text, a review now otherwise); with guidance, a second edit then follows only the guidance.
     // Both land as one body edit; the record keeps the original for the comparison and its undo.
@@ -282,7 +284,6 @@ export function createPlayHandlers(deps) {
       try {
         if (await pluginApi?.gameModes?.active(args?.sessionId)) throw new Error('请使用玩法面板回退后重新行动')
         autoChoices.cancel(sessionId)
-        if (args?.restyle === true) await retryStyleReference(sessionId, { target: 'regenerate', guidance: args.styleGuidance })
         await requestPerformance.stage('regen.reconcile', () => reconcileStory(sessionId))
         polishPrereview.cancel(sessionId)
         // fresh：长按发送键 1 秒的直接重生成，跳过「正文被改过就带着它改写」的判断，
@@ -388,7 +389,8 @@ export function createPlayHandlers(deps) {
       const runs = backgroundAgentRunner.runs(args && args.sessionId)
         .filter(run => playFeatures.storyLedger || run.task !== 'ledger')
         .map(run => ({ ...run, name: names[run.task] || run.task }))
-      const catalog = describeTasks([...registered, ...(pluginApi?.taskCatalog?.() || [])], workflow?.table() || [], event => STORY_EVENTS[event] || event)
+      const available = registered.filter(item => item.task !== 'character-design' || pluginApi?.characterDesignAvailable?.())
+      const catalog = describeTasks([...available, ...(pluginApi?.taskCatalog?.() || [])], workflow?.table() || [], event => STORY_EVENTS[event] || event)
       const moments = storyEvents?.history(args && args.sessionId) || []
       const turns = buildRunTree({ moments, jobRuns: workflow?.runs(args && args.sessionId) || [], runs, catalog })
       return { runs, turns, catalog, members: listMembers(), moments, locks: backgroundAgentRunner.locks(args && args.sessionId) }

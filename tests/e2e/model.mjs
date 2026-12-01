@@ -13,6 +13,7 @@ export function apply(ctx) {
     async *stream(input) {
       if (process.env.TAVERN_E2E_COMPACTION_DIR) { yield* compactionStream(input); return }
       const tools = new Set((input.tools || []).map(tool => tool.name))
+      if (tools.has('posture_submit')) throw new Error('Retired posture tool was sent to the model')
       if(process.env.TAVERN_E2E_DIRECTOR_DIR && (tools.has('stage_update')||tools.has('submit_direction'))) {
         const directory=process.env.TAVERN_E2E_DIRECTOR_DIR
         const control=JSON.parse(await readFile(directory+'/director-control.json','utf8'))
@@ -35,7 +36,7 @@ export function apply(ctx) {
       if (process.env.TAVERN_E2E_SETTLEMENT_DUMP && JSON.stringify(input.messages || []).includes('Task type: state settlement')) {
         await appendFile(process.env.TAVERN_E2E_SETTLEMENT_DUMP, JSON.stringify({ system: input.system, tools: (input.tools || []).map(tool => tool.name), messages: input.messages }) + '\n')
       }
-      // Every background request (settlement, posture, candidates) verbatim.
+      // Every background request (settlement and candidates) verbatim.
       if (process.env.TAVERN_E2E_BACKGROUND_DUMP && (tools.has('posture_submit') || tools.has('mvu_submit_update') || tools.has('candidate_submit_choices'))) {
         await appendFile(process.env.TAVERN_E2E_BACKGROUND_DUMP, JSON.stringify({ at: Date.now(), system: input.system, tools: [...tools], messages: input.messages }) + '\n')
       }
@@ -72,14 +73,14 @@ export function apply(ctx) {
         return
       }
       // Native repair scenario: record what each foreground body request lets the model read.
-      if (process.env.TAVERN_E2E_CONTEXT_AUDIT && !tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices') && !tools.has('posture_submit')) {
+      if (process.env.TAVERN_E2E_CONTEXT_AUDIT && !tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')) {
         await appendFile(process.env.TAVERN_E2E_CONTEXT_AUDIT, JSON.stringify({ at: Date.now(), messages: input.messages.map(message => ({ role: message.role,
           text: (Array.isArray(message.content) ? message.content : []).filter(block => block.type === 'text').map(block => block.text).join('') })) }) + '\n')
       }
       // Truncation scenario: only the latest user input decides, so later turns answer normally.
       const latestUser = JSON.stringify(input.messages.slice(input.messages.findLastIndex(message => message.role === 'assistant') + 1))
       if (process.env.E2E_TRUNCATE_LOG) await appendFile(process.env.E2E_TRUNCATE_LOG, JSON.stringify({ at: Date.now(), tools: [...tools], tail: input.messages.slice(-4).map(m => ({ role: m.role, content: JSON.stringify(m.content).slice(0, 160) })) }) + '\n')
-      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices') && !tools.has('posture_submit')
+      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')
         && /E2E_TRUNCATE_(TEXT|THINK|LOOP)/.test(latestUser)) {
         yield { type: 'block-start', index: 0, blockType: 'reasoning' }
         yield { type: 'text-delta', index: 0, text: '构思正文。' }
@@ -95,7 +96,7 @@ export function apply(ctx) {
       }
       const latestInput = JSON.stringify(input.messages.slice(input.messages.findLastIndex(message => message.role === 'assistant') + 1))
       // Slow reply: streams for ~20 s so the player can press stop mid-reply.
-      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices') && !tools.has('posture_submit')
+      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')
         && latestInput.includes('E2E_SLOW')) {
         yield { type: 'block-start', index: 0, blockType: 'text' }
         for (let i = 0; i < 40; i++) {
@@ -126,13 +127,13 @@ export function apply(ctx) {
         }
       }
       // Ordinary provider failure (not moderation): the round fails before any text.
-      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices') && !tools.has('posture_submit')
+      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')
         && latestInput.includes('E2E_PROVIDER_ERROR')) {
         yield { type: 'finish', reason: { kind: 'error', failure: { message: '503 Service Unavailable', code: 'PI_AI_ERROR' } } }
         return
       }
       // Mid-stream filter: part of the body already streamed, then the provider cuts it off.
-      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices') && !tools.has('posture_submit')
+      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')
         && latestInput.includes('E2E_FILTER_MIDSTREAM')) {
         const text = '<content>\n你推开酒馆的门，她抬起头，'
         yield { type: 'block-start', index: 0, blockType: 'text' }
@@ -145,7 +146,7 @@ export function apply(ctx) {
         return
       }
       // Poisoned history: a committed round's content trips the filter on every later request.
-      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices') && !tools.has('posture_submit')
+      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')
         && JSON.stringify(input.messages).includes('E2E_POISON') && !latestInput.includes('E2E_POISON')) {
         yield { type: 'block-start', index: 0, blockType: 'text' }
         yield { type: 'text-delta', index: 0, text: '<content>\n她抬起头，' }
@@ -155,7 +156,7 @@ export function apply(ctx) {
       }
       // Refusal scenario: the latest marker decides; settlement and candidate tasks are unaffected.
       const marked = JSON.stringify(input.messages)
-      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices') && !tools.has('posture_submit')
+      if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')
         && (marked.includes('E2E_CONTENT_FILTER') || marked.includes('E2E_REFUSE_TEXT'))) {
         if (marked.lastIndexOf('E2E_CONTENT_FILTER') > marked.lastIndexOf('E2E_REFUSE_TEXT')) {
           yield { type: 'finish', reason: { kind: 'error', failure: { message: 'Provider finish_reason: content_filter', code: 'PI_AI_ERROR' } } }
@@ -197,7 +198,7 @@ export function apply(ctx) {
       const cardUpdate = (text.includes('E2E 更新后继续') || text.includes('更新后的世界中，你又获得十枚金币'))
       const perf = process.env.TAVERN_E2E_PERFORMANCE_DIR ? JSON.parse(await readFile(process.env.TAVERN_E2E_PERFORMANCE_DIR + '/performance-control.json', 'utf8').catch(() => 'null')) : null
       const gold = perf?.gold ?? (cardUpdate ? 20 : presetRound || (text.includes('E2E 修正金币为四十') ? 40 : (text.includes('雨夜重写') || text.includes('雨夜里')) ? 30 : (text.includes('再次领取奖励') || text.includes('金币累计二十枚')) ? 20 : 10))
-      const goldId = perf ? 'perf-gold-' + perf.id : 'e2e-gold-' + gold, postureId = 'e2e-posture-' + gold
+      const goldId = perf ? 'perf-gold-' + perf.id : 'e2e-gold-' + gold
       const blocks = []
       if (tools.has('candidate_submit_choices')) blocks.push({ type: 'tool-call', id: 'e2e-choices', name: 'candidate_submit_choices', arguments: JSON.stringify({ actions: ['再次领取奖励', '向店主道谢', '查看任务告示', '清点背包'], scene: '夜幕降临酒馆' }) })
       // The 大肥鱼 card plugin (examples/dafeiyu-card): direct the stage from the listed scenes and music.
@@ -211,16 +212,12 @@ export function apply(ctx) {
         arguments: JSON.stringify({ operations: [{ op: 'replace', path: cardUpdate ? '/stat_data/coins' : '/stat_data/gold',
           valueJson: process.env.TAVERN_E2E_WRONG_GOLD === '1' ? '9' : String(gold) }] })
       })
-      if (tools.has('posture_submit') && !done.has(postureId)) blocks.push({
-        type: 'tool-call', id: postureId, name: 'posture_submit',
-        arguments: JSON.stringify({ posture: '站在柜台前，收下奖励。' })
-      })
       if (!blocks.length) blocks.push({ type: 'text', text: (process.env.TAVERN_E2E_CAST === '1' ? (text.includes('<dialogue_format>') ? '店主笑着迎上来。\n@bubble:shopkeeper|店主|开心|[欢迎回来，这是你的奖励。]\n你接过钱袋。\n@bubble:ni|你|感激|[谢谢。]\n' : '店主笑着说：“欢迎回来，这是你的奖励。”\n你接过钱袋：「谢谢。」\n') : '') + (cardUpdate ? '更新后的世界中，你又获得十枚金币。' : presetRound ? `预设切换后继续游玩，金币 ${gold}。` : gold === 30 ? '雨夜里，你重新领取了奖励。' : gold === 20 ? '你再次领取了奖励，金币累计二十枚。' : '你获得了十枚金币。') + (process.env.TAVERN_E2E_PERFORMANCE_DIR && process.env.TAVERN_PERF_HISTORY_READY === '1' ? '\n' + '这是性能测试的合成剧情，不对应真实存档。'.repeat(Number(process.env.TAVERN_PERF_BODY_REPEATS || 60)) : '') + '\n\n<StatusPlaceHolderImpl/>' })
-      if (cardUpdate && process.env.TAVERN_E2E_REQUEST_AUDIT) await appendFile(process.env.TAVERN_E2E_REQUEST_AUDIT, JSON.stringify({cardUpdate:true,newWorldbook:text.includes(tools.has('mvu_submit_update') ? 'E2E_LIVE_MVU_RULES_V2' : 'E2E_LIVE_WORLDBOOK_V2'),settlement:tools.has('mvu_submit_update') || tools.has('posture_submit')})+'\n')
+      if (cardUpdate && process.env.TAVERN_E2E_REQUEST_AUDIT) await appendFile(process.env.TAVERN_E2E_REQUEST_AUDIT, JSON.stringify({cardUpdate:true,newWorldbook:text.includes(tools.has('mvu_submit_update') ? 'E2E_LIVE_MVU_RULES_V2' : 'E2E_LIVE_WORLDBOOK_V2'),settlement:tools.has('mvu_submit_update')})+'\n')
       if (presetRound && blocks.some(block => block.type === 'text') && process.env.TAVERN_E2E_REQUEST_AUDIT) {
         await appendFile(process.env.TAVERN_E2E_REQUEST_AUDIT, JSON.stringify({ gold,
           presetA: text.includes('E2E_PRESET_A_ACTIVE'), presetB: text.includes('E2E_PRESET_B_ACTIVE'),
-          settlement: tools.has('mvu_submit_update') || tools.has('posture_submit') }) + '\n')
+          settlement: tools.has('mvu_submit_update') }) + '\n')
       }
       // Story submitted through submit_story: the body travels as the tool argument.
       if (tools.has('submit_story') && blocks.length === 1 && blocks[0].type === 'text') {

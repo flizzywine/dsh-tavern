@@ -10,13 +10,13 @@ import { MAX_CARD_IMAGE_BATCH } from '../job-limits.js'
 import { resolvePromptMode } from '../prompt-presets.js'
 import { CARD_SIZES, SEED_CONTROLS, TERMINAL_STATES, cardImageResult, cardSelection } from './generation.js'
 import { atomicWrite, readJson, serialQueue } from './storage.js'
-import { createCardWorldbook } from './worldbook.js'
+import { WORLDBOOK_MODES, createCardWorldbook, generatedRuleName } from './worldbook.js'
 import { normalizeOutfitParts } from '../outfit-parts.js'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const BASE = '/dsh-tavern-gen'
 const SHARED_PARTS = ['body', 'full', 'bodyBack', 'fullBack', 'negative']
-const PARTS = ['upper', 'lower', 'shoes', 'accessory', 'full', 'back', 'negative']
+const PARTS = ['upper', 'upperBack', 'lower', 'lowerBack', 'shoes', 'accessory', 'full', 'back', 'negative']
 const text = (value, max = 8000) => typeof value === 'string' ? value.slice(0, max) : ''
 const fail = (code, message) => Object.assign(new Error(message), { code })
 // 工具返回值必须能无损序列化成 JSON：undefined 字段会让宿主判成非法输出，这里直接摘掉。
@@ -282,7 +282,7 @@ export function apply(ctx, { ready, data, gallery }) {
     },
   }
   const outfit = {
-    name: 'read_outfit', description: '查询共用通用服装库，返回精确 ID。通用服装与角色自带服装使用同一套字段：upper/lower/shoes/accessory/full/back/negative（上身、下身、鞋袜、配饰、整套、背面、负面词）；旧字段 body/bodyBack/fullBack 作为兼容值一并返回。保存时保留读取到的实际字段。', parameters: schema(named), output: output(),
+    name: 'read_outfit', description: '查询共用通用服装库，返回精确 ID。通用服装与角色自带服装使用同一套字段：upper/upperBack/lower/lowerBack/shoes/negative（上衣及背面、下装及背面、鞋袜、负面词）；旧字段 body/bodyBack/fullBack 作为兼容值一并返回。保存时保留读取到的实际字段。', parameters: schema(named), output: output(),
     async execute(args) {
       await assertOpen()
       const list = await outfits(), item = pick(list, args.name)
@@ -290,7 +290,7 @@ export function apply(ctx, { ready, data, gallery }) {
     },
   }
   const configuration = {
-    name: 'read_image_config', description: '读取渠道、提示词格式、参考图及种子能力、画风清单和 ComfyUI 工作流。只读本地配置，不联网探测或生成。不传 preset 只给画风的名字和 ID；要看某一套的正面词就传 preset（名称或精确 ID）。指定渠道时优先使用唯一名称，重名时使用 ID。', parameters: schema({ preset: { type: 'string', description: '画风名称或精确 ID。填了就只返回这一套的正面词，不填只列名字。' } }), output: output(),
+    name: 'read_image_config', description: '读取渠道、提示词格式、参考图及种子能力、画风清单和 ComfyUI 工作流。只读本地配置，不联网探测或生成。不传 preset 只给画风的名字和 ID；要看某一套的正面词就传 preset（名称或精确 ID）。指定渠道时优先使用唯一名称，重名时使用 ID。返回里的 preReadRules 非空时，这些条目的正文必须在写提示词之前用 tavern_read_skill_reference 读完，只看档位名不算读过。', parameters: schema({ preset: { type: 'string', description: '画风名称或精确 ID。填了就只返回这一套的正面词，不填只列名字。' } }), output: output(),
     async execute(args) {
       await assertOpen()
       const engine = await ready(), cfg = engine.currentConfig(), workflows = engine.cardWorkflows()
@@ -309,33 +309,119 @@ export function apply(ctx, { ready, data, gallery }) {
         const picked = cardSelection(cfg, workflows, { channel: 'comfyui', workflow: item.id })
         channels.push({ id: 'comfyui', workflowId: item.id, name: item.label, provider: 'comfyui', promptMode: picked.promptMode, maxReferences: picked.maxReferences, supportsSeed: picked.supportsSeed })
       }
+      // 自定义档位（例如「用NAI生图前读」）在这里露一次脸：模型挑渠道时就看得到该先读哪一条。
+      const book = await worldbook.load().catch(() => ({ buckets: [] }))
+      const preReadRules = book.buckets.flatMap(bucket => bucket.entries
+        .filter(entry => entry.enabled && !WORLDBOOK_MODES.includes(entry.mode) && String(entry.content || '').trim())
+        .map(entry => ({ mode: entry.mode, table: bucket.label, title: entry.title, path: 'references/generated/' + generatedRuleName(bucket.id, entry.id) })))
       // 画风只列名字和 ID：三十多套的正面词合起来过万字，模型挑的时候用不上，要哪套再单独取。
       return { promptSystem: cfg.promptSystem || 'workbench', templates: engine.templateModels?.() || [], randomTemplates: cfg.randomPromptTemplates === true, activeTemplateId: cfg.activePromptPreset || '__default__', activeChannelId: cfg.imageBackend === 'comfyui' ? 'comfyui' : cfg.activeImageChannel, channels, defaultWorkflow: cfg.defaultWorkflow,
-        presets: presets.map(item => ({ id: item.id, name: item.name, active: item.id === cfg.activePreset })), activePreset: cfg.activePreset, sizes: CARD_SIZES }
+        presets: presets.map(item => ({ id: item.id, name: item.name, active: item.id === cfg.activePreset })), activePreset: cfg.activePreset, sizes: CARD_SIZES,
+        ...(preReadRules.length ? { preReadRules } : {}) }
     },
   }
+  // lookup 素材的正文形如「**名字**」+ 一段反引号标签串。两者都不投影出去，只在查询时解析：
+  // 名字允许带行内说明，标签取名字之后的第一对反引号，段落顺序不影响。
+  const materialEntries = content => {
+    const items = []
+    for (const chunk of String(content || '').split(/^\s*\*\*/m).slice(1)) {
+      const close = chunk.indexOf('**')
+      if (close < 0) continue
+      const name = chunk.slice(0, close).replace(/\s+/g, ' ').trim()
+      const tick = /`([^`]+)`/.exec(chunk.slice(close + 2))
+      if (name && tick) items.push({ name, tags: tick[1].trim() })
+    }
+    return items
+  }
+  const materialThemes = async () => (await worldbook.load()).buckets.flatMap(bucket => bucket.entries
+    .filter(entry => entry.enabled && entry.mode === 'lookup')
+    .map(entry => ({ table: bucket.label, tableId: bucket.id, category: entry.title, items: materialEntries(entry.content) })))
+  async function lookupLegacy(args) {
+    const query = text(args.query, 200).trim().toLowerCase()
+    const category = text(args.category, 200).toLowerCase()
+    const table = text(args.table, 100).toLowerCase()
+    const themes = (await materialThemes()).filter(row =>
+      (!table || [row.table, row.tableId].some(value => value.toLowerCase().includes(table))) &&
+      (!category || row.category.toLowerCase().includes(category)))
+    if (!query) return { categories: themes.map(({ table, category }) => ({ table, category })) }
+    const hits = themes.flatMap(row => row.items
+      .filter(item => [item.name, item.tags, row.category].some(value => value.toLowerCase().includes(query)))
+      .map(item => ({ table: row.table, category: row.category, ...item })))
+    const limit = Math.max(1, Math.min(20, Math.trunc(Number(args.limit) || 8)))
+    return { matched: hits.length, hits: hits.slice(0, limit) }
+  }
   const lookup = {
-    name: 'find_prompt', description: '按关键词搜索卡片世界书的 lookup 条目。不传 query 返回分类，limit 默认 8、最多 20。规则从 image-prompt Skill 索引按需读取。',
-    parameters: schema({ query: { type: 'string' }, category: { type: 'string' }, table: { type: 'string' }, limit: { type: 'integer' } }), output: output(),
-    async execute(args) {
+    name: 'find_prompt',
+    description:
+      '查询卡片世界书的 lookup 素材：按关键词查候选、随机抽一条，或列出有哪些题材。' +
+      '新调用请指定 mode：search 按 text 查候选；random 从候选里不放回地抽；list 列出题材清单。' +
+      'text 是关键词，名字、标签串、题材名命中即可；空格或逗号分开多个词表示要同时命中。' +
+      'search 必须给 text；random 可以不给（不给就是从全部素材里抽）；list 时 text 只用来筛题材名。' +
+      'count 三个模式通用，1–20：search 默认 8，random 默认 1，list 不传就全列题材。' +
+      '返回 { mode, count, matched, truncated, items, note }：matched 是候选总数，items 只给前 count 条，' +
+      'truncated 为真时照 note 缩小范围。list 的 items 只有 table/category/count，另两种带 name/tags。' +
+      '抽到的素材把标签串整段嵌进提示词对应位置，不要改写、不要拆词；只抽需要的数量，不要为了凑数连续调用。' +
+      '素材表改完下一次调用立即生效。省略 mode 时保留旧参数及返回格式。',
+    parameters: schema({
+      mode: { type: 'string', enum: ['search', 'random', 'list'], description: 'search 查候选 / random 抽素材 / list 列题材。省略时使用旧接口。' },
+      text: { type: 'string', description: '关键词，中文英文均可；空格或逗号分开多个词表示同时命中。search 必填，random 可省略（省略时从全部素材里抽），list 只用来筛题材名。' },
+      count: { type: 'integer', minimum: 1, maximum: 20, description: '返回或抽取的条数，1–20。search 默认 8，random 默认 1，list 不传就全列题材。' },
+      query: { type: 'string', description: '旧接口搜索词。' },
+      category: { type: 'string', description: '旧接口题材筛选。' },
+      table: { type: 'string', description: '旧接口分册名称或标识。' },
+      limit: { type: 'integer', description: '旧接口结果上限。' },
+    }),
+    output: output(),
+    async execute(args = {}) {
       await assertOpen()
-      const book = await worldbook.load(), query = text(args.query, 200).trim().toLowerCase(), category = text(args.category, 200).toLowerCase(), table = text(args.table, 100).toLowerCase()
-      const rows = book.buckets.flatMap(bucket => bucket.entries.filter(entry => entry.enabled && entry.mode === 'lookup')
-        .map(entry => ({ table: bucket.label, tableId: bucket.id, category: entry.title, content: entry.content })))
-        .filter(row => !table || [row.table, row.tableId].some(value => value.toLowerCase().includes(table)))
-        .filter(row => !category || row.category.toLowerCase().includes(category))
-      if (!query) return { categories: rows.map(({ table, category }) => ({ table, category })) }
-      const hits = []
-      for (const row of rows) {
-        let name = ''
-        for (const line of row.content.split(/\r?\n/)) {
-          const heading = /^\*\*(.+?)\*\*$/.exec(line.trim()), tags = /^`(.+)`$/.exec(line.trim())
-          if (heading) name = heading[1]
-          if (tags && name && [name, tags[1], row.category].some(value => value.toLowerCase().includes(query))) hits.push({ table: row.table, category: row.category, name, tags: tags[1] })
-          if (tags) name = ''
-        }
+      if (args.mode === undefined) return lookupLegacy(args)
+      const mode = text(args.mode, 20).trim()
+      if (!['search', 'random', 'list'].includes(mode)) throw fail('INVALID_ARGUMENT', 'mode 必须是 search / random / list 之一')
+      const rawText = typeof args.text === 'string' ? args.text : ''
+      const keyword = text(args.text, 200).trim()
+      const needles = keyword.toLowerCase().split(/[\s,，]+/).filter(Boolean)
+      if (mode === 'search' && !needles.length) throw fail('INVALID_ARGUMENT', 'search 需要 text；要看有哪些素材用 mode:"list"')
+      const asked = args.count === undefined || args.count === null ? null : Number(args.count)
+      const count = asked === null ? (mode === 'search' ? 8 : mode === 'random' ? 1 : Infinity) : Math.max(1, Math.min(20, Math.trunc(asked) || 1))
+      const notes = []
+      if (asked !== null && Number.isFinite(asked) && Math.trunc(asked) !== count) notes.push(asked > 20 ? 'count 已按上限 20 生效。' : 'count 至少是 1，已按 1 生效。')
+      if (rawText.length > 200) notes.push('text 只取前 200 字。')
+      const themes = await materialThemes()
+      const total = themes.reduce((sum, row) => sum + row.items.length, 0)
+      if (mode === 'list') {
+        const matched = needles.length ? themes.filter(row => needles.every(needle => row.category.toLowerCase().includes(needle))) : themes
+        const items = (count === Infinity ? matched : matched.slice(0, count)).map(row => ({ table: row.table, category: row.category, count: row.items.length }))
+        if (!themes.length) notes.push('素材表还没有题材。')
+        else if (!items.length) notes.push('没有题材名含「' + keyword + '」。去掉 text 看全部题材。')
+        else if (items.length < matched.length) notes.push('还有 ' + (matched.length - items.length) + ' 个题材没列出，调大 count 可看全。')
+        return { mode, count: count === Infinity ? items.length : count, matched: matched.length, ...(items.length < matched.length ? { truncated: true } : {}), items, ...(notes.length ? { note: notes.join(' ') } : {}) }
       }
-      return { matched: hits.length, hits: hits.slice(0, Math.max(1, Math.min(20, Math.trunc(Number(args.limit) || 8)))) }
+      if (!total) return { mode, count, matched: 0, items: [], note: [...notes, '素材表还是空的：在控制台「素材表」里添条目后再查。'].join(' ') }
+      const hits = []
+      for (const row of themes) for (const item of row.items) {
+        const name = item.name.toLowerCase(), tags = item.tags.toLowerCase(), category = row.category.toLowerCase()
+        if (!needles.every(needle => name.includes(needle) || tags.includes(needle) || category.includes(needle))) continue
+        // 名字命中排前面，其次标签命中，最后是只靠题材命中的条目。
+        const score = needles.every(needle => name.includes(needle)) ? 0 : needles.every(needle => tags.includes(needle)) ? 1 : 2
+        hits.push({ table: row.table, category: row.category, name: item.name, tags: item.tags, score })
+      }
+      hits.sort((a, b) => a.score - b.score)
+      if (!hits.length) return { mode, count, matched: 0, items: [], note: '没有含「' + keyword + '」的素材。换个词，或用 mode:"list" 看有哪些题材。' }
+      const strip = ({ score, ...rest }) => rest
+      if (mode === 'search') {
+        const items = hits.slice(0, count).map(strip)
+        if (items.length < hits.length) notes.push('还有 ' + (hits.length - items.length) + ' 条没列出，缩小 text 或调大 count。')
+        return { mode, count, matched: hits.length, ...(items.length < hits.length ? { truncated: true } : {}), items, ...(notes.length ? { note: notes.join(' ') } : {}) }
+      }
+      // 不放回地抽：部分洗牌，抽到的条数不超过候选总数。
+      const pool = hits.slice(), take = Math.min(count, pool.length)
+      for (let index = 0; index < take; index++) {
+        const swap = index + Math.floor(Math.random() * (pool.length - index))
+        ;[pool[index], pool[swap]] = [pool[swap], pool[index]]
+      }
+      if (take < count) notes.push('候选只有 ' + take + ' 条，已全部给出。')
+      notes.push('把标签串整段放进提示词的对应位置，按需调权重，不要改写标签。')
+      return { mode, count, matched: hits.length, items: pool.slice(0, take).map(strip), note: notes.join(' ') }
     },
   }
   const tools = [generate, submit, status, character, outfit, configuration, lookup]
@@ -388,6 +474,12 @@ export function apply(ctx, { ready, data, gallery }) {
         const payload = await body(request)
         return send(response, 200, { ok: true, ...(await worldbook.addEntry(String(payload.bucket || ''), payload.entry && typeof payload.entry === 'object' ? payload.entry : {})) })
       }
+      // 分册级操作：新增只收名称，ID 由存储生成；删除要么空册，要么面板已经确认过（force）。
+      if (method === 'POST' && route === 'worldbook-bucket') {
+        const payload = await body(request)
+        if (payload.remove === true) return send(response, 200, { ok: true, ...(await worldbook.removeBucket(String(payload.bucket || ''), { force: payload.force === true })) })
+        return send(response, 200, { ok: true, ...(await worldbook.addBucket({ id: payload.id, label: payload.label, intro: payload.intro })) })
+      }
       if (method === 'GET' && route === 'gallery') return send(response, 200, { items: await gallery.list(url.searchParams.get('sessionId') || undefined) })
       // 画廊的收藏 / 回收站：和游玩画廊同一套 operation，卡片图只改标记、不删文件。
       if (method === 'POST' && route === 'gallery-item') {
@@ -402,6 +494,10 @@ export function apply(ctx, { ready, data, gallery }) {
       }
       if (method === 'POST' && route === 'gallery-delete') {
         const payload = await body(request)
+        if (payload.direct === true) {
+          if (payload.all === true || !Array.isArray(payload.ids) || !payload.ids.length) throw fail('INVALID_ARGUMENT', '请指定要删除的图片')
+          return send(response, 200, { ok: true, ...(await gallery.removeTrashed(payload.ids.map(String), { direct: true })) })
+        }
         // 批量 / 清空只认回收站里的图，和游玩画廊的 gallery-delete 同一条规则。
         if (payload.all === true || Array.isArray(payload.ids)) {
           const ids = payload.all === true ? undefined : payload.ids.map(String)

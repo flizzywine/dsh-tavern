@@ -101,6 +101,16 @@ function itemFields(input, base = {}) {
     actions: has('actions') ? actionsOf(input.actions) : base.actions || [],
     prompt: has('prompt') ? promptOf(input.prompt) : base.prompt || ''
   }
+  const point = has('anchorPoint') ? input.anchorPoint : has('anchor') && fields.anchor !== base.anchor ? null : base.anchorPoint
+  if (point == null && base.anchorPoint) fields.anchorPoint = null
+  if (point != null) {
+    if (!Number.isSafeInteger(point.para) || point.para < 1) throw invalid('anchorPoint 需要有效段号')
+    fields.anchorPoint = { para: point.para }
+    if (point.part !== undefined || point.end !== undefined) {
+      if (!Number.isSafeInteger(point.part) || point.part < 0 || !Number.isSafeInteger(point.end) || point.end < 1) throw invalid('anchorPoint 需要有效的正文位置')
+      Object.assign(fields.anchorPoint, { part: point.part, end: point.end })
+    }
+  }
   const data = has('data') ? pluginData(input.data) : base.data
   if (data !== undefined) fields.data = data
   return fields
@@ -120,7 +130,7 @@ export function pluginMediaSession(itemId) {
 export function publicPluginMedia(item, current) {
   return {
     id: item.id, owner: item.owner, turn: item.turn, textVersion: item.key, kind: item.kind, status: item.status,
-    progress: item.progress, anchor: item.anchor, caption: item.caption, error: item.error,
+    progress: item.progress, anchor: item.anchor, ...(item.anchorPoint && { anchorPoint: { ...item.anchorPoint } }), caption: item.caption, error: item.error,
     attachment: item.attachment ? { ...item.attachment } : null,
     activity: item.activity ? { ...item.activity } : null, actions: (item.actions || []).map(action => ({ ...action })), prompt: item.prompt || '',
     history: (item.history || []).map(entry => ({ caption: entry.caption, prompt: entry.prompt, createdAt: entry.createdAt, ...(entry.data !== undefined ? { data: structuredClone(entry.data) } : {}) })),
