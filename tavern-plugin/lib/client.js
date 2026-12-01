@@ -10798,11 +10798,11 @@ window.__ModuleLoader__.load({
 		  // can a provider speak now — read from the TTS voice services catalog (each set-up service's
 		  // state from its last check; no request). null = nothing wrong known; {warn,setup} = a problem fixed in 语音后端
 		  // (`missing`: no such service is set up there). `serviceId`: one service of several of that kind (a row of its own).
-		  function voiceReadiness(catalog,provider,serviceId){
+		  function voiceReadiness(catalog,provider,serviceId,portable){
 		    // Browser speech needs no service; a device without it says so.
 		    if(provider==='browser')return typeof window!=='undefined'&&window.speechSynthesis?null:{warn:true,text:'这台设备不支持浏览器朗读'};
 		    if(!catalog||!provider)return null;
-		    const name=providerName(provider),mine=catalog.services.filter(s=>s.kind===provider&&(!serviceId||s.id===serviceId));
+		    const name=providerName(provider),mine=catalog.services.filter(s=>s.kind===provider&&(!serviceId||s.id===serviceId)&&(!portable||s.portable));
 		    if(!mine.length)return {warn:true,setup:true,missing:true,text:'还没有在语音后端设置'+spacedName(name).trimEnd()};
 		    if(mine.some(s=>!SERVICE_STATE_WORDS[s.state]))return null;
 		    const label=spacedName(mine[0].label||name).trimStart();
@@ -10812,7 +10812,7 @@ window.__ModuleLoader__.load({
 		  function useVoiceReadiness(binding){
 		    const state=useVoiceLoad(()=>binding.tts?.call?binding.tts.call('voiceServices'):null,[binding]),value=state.value;
 		    useVoiceRefresh(binding,state.reload);
-		    return Object.assign((provider,serviceId)=>voiceReadiness(value,provider,serviceId),{services:value,loaded:!!value||!binding.tts?.call,error:state.error,reload:state.reload});
+		    return Object.assign((provider,serviceId,portable)=>voiceReadiness(value,provider,serviceId,portable),{services:value,loaded:!!value||!binding.tts?.call,error:state.error,reload:state.reload});
 		  }
 		  // 「去设置」: the 配音 page (right sidebar) opens with that service's row open (dsh-tts reads the same session key once);
 		  // `id` opens that saved service, `add` opens 添加语音服务 with the kind chosen.
@@ -11144,9 +11144,12 @@ window.__ModuleLoader__.load({
 		  function voiceServiceName(catalog,source){
 		    return source.provider==='browser'?'浏览器朗读':voiceSourceService(catalog,source)?.label||providerName(source.provider);
 		  }
-		  // The set-up service a source speaks through: the one it names, else the only one of its kind.
+		  // The set-up service a source speaks through: the one it names; a portable official Fish voice, the one the 语音后端 marks
+		  // for it (portable, the service the host synthesizes with); else the only one of its kind.
+		  const voicePortableFish=source=>source.kind==='voice-id'&&source.provider==='fish-audio'&&!source.serviceId;
 		  function voiceSourceService(catalog,source){
 		    const services=catalogServices(catalog).filter(s=>s.kind===source.provider);
+		    if(voicePortableFish(source))return services.find(s=>s.portable)||null;
 		    return services.find(s=>s.id===source.serviceId)||(services.length===1?services[0]:null);
 		  }
 		  // The parameters saved in a voice (variants.normal.tuning of its source), read-only: 「语速 +10% · 音高 +25%」.
@@ -11335,7 +11338,7 @@ window.__ModuleLoader__.load({
 		    const packId=pack.manifest.id,svc=binding.service,spec0=edit?.spec||null,source0=spec0?spec0.sources[edit.sourceId]:null;
 		    const setUp=catalogServices(readiness.services);
 		    // the voice's own service: the one its source speaks through; none of its kind set up → listed all the same, as not set up.
-		    const own=source0&&(source0.provider==='browser'?BROWSER_SERVICE:voiceSourceService(readiness.services,source0)||setUp.find(s=>s.kind===source0.provider)||
+		    const own=source0&&(source0.provider==='browser'?BROWSER_SERVICE:voiceSourceService(readiness.services,source0)||!voicePortableFish(source0)&&setUp.find(s=>s.kind===source0.provider)||
 		      (readiness.loaded?{id:'unset',kind:source0.provider,label:providerName(source0.provider),sources:[source0.kind],unset:true}:null));
 		    const services=[...setUp,...(own?.unset?[own]:[]),BROWSER_SERVICE];
 		    // what a service lacks now (浏览器朗读: only a device without speech; its voices are filtered by language below).
@@ -11466,6 +11469,8 @@ window.__ModuleLoader__.load({
 		    const failed=preview.state?.phase==='error'?preview.state:null;
 		    const issue=!muted&&!dirty&&!state?.warn&&status?.issues?.[0];
 		    const said=problem||error||(failed?'试听失败：'+failed.error:'')||(issue?voiceIssueText(issue.code,source0):speaker&&!state?.warn&&!voiceSpeaks(speaker,lang)?'这个声音不支持'+voiceLanguageName(primaryLanguage(lang)):'');
+		    // the issue shown is one the 语音后端 fixes: the button opens it at this voice's service (the page this window closes for comes back set up).
+		    const fixIssue=issue&&said===voiceIssueText(issue.code,source0)&&VOICE_SERVICE_CODES.has(issue.code)&&openSettings&&source0&&source0.provider!=='browser'?h(Button,{className:'ap-hint-chip',onClick:()=>guard(()=>openSettings(source0.provider,source0.serviceId?{id:source0.serviceId}:own&&!own.unset?{id:own.id}:undefined))},'去设置'+spacedName(providerName(source0.provider)).trimEnd()):null;
 		    const title=spec0?'当前声音':'新建声音',available=readiness.loaded||!!readiness.error;
 		    const controlsAboveVoices=inline&&available&&mode==='library'&&!state?.warn;
 		    const cannot=!ready||!!state?.warn||busy||kind!=='browser'&&(!binding.tts||!figure.id);
@@ -11496,7 +11501,7 @@ window.__ModuleLoader__.load({
 		              h(VoiceLanguagePick,{value:lang,defaultValue:spec0?effectiveVoiceLanguage('',spec0.language):undefined,label:'配音语言',icon:'language',title:VOICE_LANGUAGE_HELP,onPick:setLang})),
 		            defs.length>0&&h(VoiceParams,{binding,kind,defs,params,setParams:change=>patch({params:change(params)}),voiceName:picked?picked.spec.sources[picked.spec.defaultSource].voiceName:kept?.[1].voiceName}));
 		    const body=h('div',{className:'ap-vx-pane',inert:busy||undefined},
-		          said&&h('p',{className:'ap-vx-try-error',role:'alert'},h(VoiceWarn,{action:failed&&h(Button,{className:'ap-link',onClick:failed.key===sayKey?say:preview.stop},failed.key===sayKey?'重试':'关闭')},said)),
+		          said&&h('p',{className:'ap-vx-try-error',role:'alert'},h(VoiceWarn,{action:failed?h(Button,{className:'ap-link',onClick:failed.key===sayKey?say:preview.stop},failed.key===sayKey?'重试':'关闭'):fixIssue},said)),
 		          available&&h(React.Fragment,null,
 		          ways.length>1&&h('div',{className:'ap-vx-pane-tools'},h(Segmented,{label:'方式',className:'ap-vx-ways',value:mode,options:ways,onChange:id=>{preview.stop();setModes(m=>({...m,[service.id]:id}));}})),
 		          controlsAboveVoices&&settings,controlsAboveVoices&&foot,

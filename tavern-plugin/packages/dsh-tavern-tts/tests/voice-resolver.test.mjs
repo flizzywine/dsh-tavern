@@ -17,10 +17,10 @@ test('a source with no service set up for it is silent with SERVICE_REQUIRED, li
     assert.deepEqual(await tts.resolveVoiceService({voice,binding},{readOnly}),{effective:null,issues:[{code:'SERVICE_REQUIRED'}]})
   }
   assert.equal(tts.pendingCount(),0)
-  // Only a configured official Fish endpoint is selected by default for a portable ID.
+  // Only the service the settings name for portable IDs (portable) speaks one, never another by address.
   tts.registerProvider('test',{...fish('qwen'),kind:'qwen'})
   assert.deepEqual((await tts.resolveVoiceService({voice,binding})).issues,[{code:'SERVICE_REQUIRED'}])
-  tts.registerProvider('test',fish('cloud',{endpoint:'https://api.fish.audio'}))
+  tts.registerProvider('test',fish('cloud',{endpoint:'https://api.fish.audio',portable:() => true}))
   assert.equal((await tts.resolveVoiceService({voice,binding})).effective.serviceId,'cloud')
   // A source not set up yet still says what it lacks.
   assert.deepEqual(await tts.resolveVoiceService({voice:{defaultSource:'cloud',sources:{cloud:{provider:'fish-audio',kind:'voice-id'}}},binding}),{effective:null,issues:[{code:'VOICE_UNSET'}]})
@@ -65,7 +65,7 @@ test('portable Fish IDs default to the official endpoint and never use a local e
   tts.registerProvider('test',fish('local',{endpoint:'http://127.0.0.1:9884'}))
   const resolve = () => tts.resolveVoiceService({voice,binding},{readOnly:true})
   assert.deepEqual(await resolve(),{effective:null,issues:[{code:'SERVICE_REQUIRED'}]})
-  tts.registerProvider('test',fish('cloud',{endpoint:'https://api.fish.audio'}))
+  tts.registerProvider('test',fish('cloud',{endpoint:'https://api.fish.audio',portable:() => true}))
   assert.equal((await resolve()).effective.serviceId,'cloud')
   const services = await tts.listServices(), source = voice.sources.cloud
   assert.equal(tts.chooseService({...source,serviceType:'fish-official'},services).id,'cloud')
@@ -100,4 +100,23 @@ test('ttsClient is available with zero configured services', async () => {
   exports.apply({provide:(key,value) => { provided.set(key,value); return () => provided.delete(key) },effect:fn => fn(),inject:() => {},slots:{inject:() => {}}})
   events.onmessage({data:JSON.stringify({enabled:true})}); await Promise.resolve()
   assert.equal(provided.get('ttsClient').available(),true)
+})
+
+test('a portable official Fish ID speaks through the service marked for it; other services on the same address take no part', async t => {
+  const tts = createTts(); t.after(() => tts.dispose())
+  const official = {endpoint:'https://api.fish.audio'}
+  tts.registerProvider('test',fish('fish-local',official))
+  tts.registerProvider('test',fish('fish',{...official,portable:() => true}))
+  for (const readOnly of [false, true]) assert.equal((await tts.resolveVoiceService({voice,binding},{readOnly})).effective.serviceId,'fish')
+  const services = await tts.listServices()
+  assert.deepEqual(services.filter(s => s.portable).map(s => s.id),['fish'])
+  assert.equal(tts.chooseService(voice.sources.cloud,services).id,'fish')
+})
+
+test('the service marked for portable official Fish IDs lacking its key says so; a sibling on the same address does not stand in', async t => {
+  const tts = createTts(); t.after(() => tts.dispose())
+  const official = {endpoint:'https://api.fish.audio'}
+  tts.registerProvider('test',fish('fish',{...official,portable:() => true,health:async () => ({state:'credentials-required'})}))
+  tts.registerProvider('test',fish('fish-local',official))
+  assert.deepEqual(await tts.resolveVoiceService({voice,binding}),{effective:null,issues:[{code:'CREDENTIALS_REQUIRED'}]})
 })

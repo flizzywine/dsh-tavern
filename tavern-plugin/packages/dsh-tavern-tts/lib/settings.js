@@ -32,6 +32,10 @@ const MODEL_MOVED = ['fish-audio', 'minimax']
 // fallback first: the Fish cloud's free model, a server's first, Qwen's and MiniMax's default). An empty list (a server not
 // asked yet) takes the named default as is, or none (the adapter decides). Being part of a line's identity, it keeps lines
 // cached under an explicitly named model reachable once the source follows the default instead.
+// The one service that speaks a portable official Fish voice (a voice id with no serviceId): the first saved Fish service on the
+// official endpoint, as the 语音后端 lists them. The voice services catalog marks it (`portable`) and the resolver uses it, so the page
+// shows the service that synthesizes. Other services on the same address take no part.
+export const portableFishId = providers => providers.find(p => p.kind === 'fish-audio' && isFishCloud(p.config))?.id
 export function serviceDefaultModel(p, models) {
   const id = p.config?.defaultModel
   return id && (!models.length || models.some(m => m.id === id)) ? id : models[0]?.id
@@ -478,6 +482,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
           ...(p.kind === 'fish-audio' ? {speaking} : {}),
           // the model a source that names none speaks with (undefined: the adapter's own fallback); Fish asks its current list.
           defaultModel: () => serviceDefaultModel(p, p.kind === 'fish-audio' ? fishModels : listedModels(p)),
+          ...(p.kind === 'fish-audio' ? {portable: () => portableFishId(get().providers) === p.id} : {}),
           validateModel: (model, voiceName) => api.validateVoiceModel({serviceId:p.id,model,voiceName}),
           // A custom Fish server takes the server's own `/v1/hold` lease when it advertises one.
           ...(customFish ? {hold:async () => adapter.hold(p, await secrets(p))} : {}),
@@ -532,7 +537,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
         const state = keyless || check?.status === 'credentials-required' ? 'needs-key' : !check ? 'configured' : ['connected','reachable'].includes(check.status) ? 'ready' : check.status === 'invalid-key' ? 'invalid-key' : check.status === 'rejected' ? 'rejected' : check.status === 'offline' && selfHosted(p) ? 'stopped' : 'offline'
         const own = reported.get(p.id); reported.delete(p.id)
         return {id:p.id, kind:p.kind, label:p.label || kind.label, state, billing:custom ? 'unknown' : kind.paid ? 'paid' : 'free',
-          sources:own?.sources || [], voiceList:own?.voiceList || 'provider', voice:[...kind.voice], ...await serviceModels(p)}
+          sources:own?.sources || [], voiceList:own?.voiceList || 'provider', voice:[...kind.voice], ...(p.id === portableFishId(get().providers) ? {portable:true} : {}), ...await serviceModels(p)}
       }))
       // Another plugin's provider: listed with what it reports; one that reports no 配音来源 is not a voice service here.
       const plugins = [...reported.values()].filter(r => r.owner !== 'dsh-tavern-tts' && r.sources.length).map(r => ({id:r.id, kind:r.kind, label:r.label,

@@ -316,7 +316,7 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
       return { ...structuredClone(voice), state: !voice.enabled ? 'disabled' : !source.bindings[voice.id] ? 'service-required' : provider ? 'ready' : 'offline' }
     },
     async listServices() { alive(); return [...providers.values()].map(({provider:p}) => (
-      {id:p.id,kind:p.kind,revision:p.revision,capabilities:structuredClone(p.capabilities || {}), ...(p.kind === 'fish-audio' && p.endpoint ? {endpoint:p.endpoint} : {})}
+      {id:p.id,kind:p.kind,revision:p.revision,capabilities:structuredClone(p.capabilities || {}), ...(p.kind === 'fish-audio' && p.endpoint ? {endpoint:p.endpoint} : {}), ...(p.portable?.() ? {portable:true} : {})}
     )) },
     // What each registered provider reports it serves (the voice services catalog's `sources`): the provider is asked first
     // (discover, no wake; it caches its server's answer per service config), and a failed ask keeps its last answer.
