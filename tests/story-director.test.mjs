@@ -439,22 +439,28 @@ test('导演可在玩家要求时设置队列，清空剩余项保留已用条�
   const scheduled = await pending
   assert.equal(scheduled.turns.at(-1).reply, '已更新 Guide 队列（待用 2 条）。')
   f.move(2)
-  // 推进一轮后，导演可以用 get_guide 同时查看已用和待用 Guide（只读，不触发 applied）
+  // 推进一轮后，导演可以用 get_guide 查看全部待用项或指定 position 的单条（不含已用历史，且不触发 applied）
   f.model(async request => {
-    assert.match(request.prompt, /已用 1 条/)
-    const snapshot = await readQueue(request)
-    assert.deepEqual(snapshot, {
+    assert.doesNotMatch(request.prompt, /已用 1 条/)
+    const allPending = await readQueue(request)
+    assert.deepEqual(allPending, {
       ok: true,
       currentTurn: 2,
-      usedCount: 1,
-      used: [{ turn: 2, text: '打开信封' }],
       pendingCount: 1,
       pending: [{ position: 1, turn: 3, text: '记录地址' }]
     })
+    const single = await readQueue(request, { position: 1 })
+    assert.deepEqual(single, {
+      ok: true,
+      currentTurn: 2,
+      pendingCount: 1,
+      item: { position: 1, turn: 3, text: '记录地址' }
+    })
+    assert.equal((await readQueue(request, { position: 2 })).ok, false)
     assert.equal(request.acceptWithoutText(), false)
-    return '第 2 轮已用「打开信封」，下一轮待用「记录地址」。'
+    return '下一轮待用「记录地址」。'
   })
-  const inspected = await f.ask('inspect', '帮我核对一下已用和待用的 Guide。')
+  const inspected = await f.ask('inspect', '帮我核对一下第 1 条待用 Guide。')
   assert.equal(inspected.turns.at(-1).applied, false)
   await f.call('set-queue', { items: [], used: 1 })
   assert.equal(await f.guideAt(3), '')
