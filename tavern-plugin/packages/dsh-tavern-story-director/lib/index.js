@@ -194,7 +194,7 @@ export function apply(ctx) {
     }
     await publish(gameId, state, 'chat', before)
     signal.throwIfAborted()
-    const prompt = background + '\n\n玩家在侧栏说：\n' + request.question
+    const prompt = request.question
     const stream = createRunStream({
       id: run.id, phase: run.phase, requestId: run.requestId, question: request.question, turn: anchor.turn,
       model: state.model
@@ -240,7 +240,7 @@ export function apply(ctx) {
     const releaseMember = tavern.member({ name: context.member, title: '侧边导演' })
     try {
       const response = await tavern.runTask({
-        gameId, signal: taskSignal, maxToolCalls: 6, system: instructions, prompt, tools,
+        gameId, signal: taskSignal, maxToolCalls: 6, system: instructions, prompt, context: background, fromUser: true, tools,
         onProgress: stream.onProgress, selection: state.model, historyRecall: anchor,
         acceptWithoutText: () => proposedQueue !== undefined,
         member: context.member, history: 'conversation',
@@ -270,7 +270,7 @@ export function apply(ctx) {
         ...(traceSessionId ? { traceSessionId } : {})
       }
       const system = opening ? instructions + '\n\n' + opening.prefix : instructions
-      const requestPrompt = opening?.context ? opening.context + '\n\n' + prompt : prompt
+      const requestPrompt = [opening?.context, background, '玩家在侧栏说：\n' + request.question].filter(Boolean).join('\n\n')
       const queue = updated ? await updateQueue(gameId, state, latest, proposedQueue) : state.queue
       signal.throwIfAborted()
       return save(gameId, {

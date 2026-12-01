@@ -101,7 +101,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }
   }
 
-  async function runTaskAs(owner, { gameId, prompt, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall } = {}, { writingPreparation, onToolResult } = {}) {
+  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall } = {}, { writingPreparation, onToolResult } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -109,6 +109,9 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     if ((await choicesFor(game.sessionId)).disabled.has(owner)) throw new Error('玩家在本局关闭了插件 ' + owner)
     if (typeof prompt !== 'string' || !prompt.trim()) throw new TypeError('prompt 必须是非空字符串')
     if (prompt.length > MAX_TASK_PROMPT) throw new Error('prompt 不能超过 ' + MAX_TASK_PROMPT + ' 字')
+    if (context !== undefined && typeof context !== 'string') throw new TypeError('context 必须是字符串')
+    if (context && context.length > MAX_TASK_PROMPT) throw new Error('context 不能超过 ' + MAX_TASK_PROMPT + ' 字')
+    if (fromUser !== undefined && typeof fromUser !== 'boolean') throw new TypeError('fromUser 必须是布尔值')
     if (system !== undefined && typeof system !== 'string') throw new TypeError('system 必须是字符串')
     if (onProgress !== undefined && typeof onProgress !== 'function') throw new TypeError('onProgress 必须是函数')
     // A member with a prefix of its own answers with its own tools: they sit in that prefix, so
@@ -163,6 +166,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         gameId: game.sessionId,
         owner,
         prompt: prompt.trim(),
+        ...(context && context.trim() ? { taskContext: context.trim() } : {}),
+        ...(fromUser ? { fromUser: true } : {}),
         tools: Array.from(byName.values()).map(tool => ({ name: tool.name, description: tool.description.trim(), parameters: structuredClone(tool.parameters) })),
         call,
         signal,

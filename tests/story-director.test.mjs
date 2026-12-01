@@ -38,7 +38,12 @@ function fixture({ model = selection, history, storySettings } = {}) {
     async runTask(request) {
       assert.equal(request.history, 'conversation')
       if (!openings.has(request.member)) openings.set(request.member, await request.opening())
-      request = { ...request, system: request.system + '\n\n' + openings.get(request.member).prefix }
+      assert.equal(request.fromUser, true)
+      request = {
+        ...request,
+        system: request.system + '\n\n' + openings.get(request.member).prefix,
+        prompt: [request.context, request.prompt].filter(Boolean).join('\n\n')
+      }
       requests.push(request)
       assert.deepEqual(request.tools.map(tool => tool.name), ['set_guide'])
       assert.deepEqual(request.historyRecall, { turn: latest, textVersion: version(latest) })

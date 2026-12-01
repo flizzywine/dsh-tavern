@@ -144,6 +144,10 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   assert.doesNotMatch(system, /已禁用的旧灯塔规则|需要检索的暗门|{{char}}|{{user}}/)
   assert.equal(openingReads, 1)
   assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['set_guide', 'tavern_recall_history'])
+  const userEvents = native.traceEvents(first.traceSessionId).filter(event => event.type === 'user/message')
+  assert.ok(userEvents.some(event => event.data?.source?.kind === 'user' && event.data?.content?.[0]?.text === '从当前剧情继续聊。'))
+  assert.ok(userEvents.some(event => event.data?.source?.kind === 'plugin:dsh-tavern' && event.data?.source?.form === 'task-context'
+    && event.data?.content?.[0]?.text?.includes('<本局资料>')))
   await call('set-model', { selection: selected })
   nextRecall = { turn: 1, radius: 0 }
   const lookedUp = await ask('override')
@@ -234,7 +238,7 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
           continueOwnConversation: true, conversationOpening: input.opening,
           resolvePersistentSessionId: async () => bindings.get(input.member) || '',
           onPersistentSessionReady: async id => { bindings.set(input.member, id) },
-          system: input.system, taskText: input.prompt, messages: [], tools,
+          system: input.system, taskText: input.prompt, taskContext: input.context, fromUser: input.fromUser, messages: [], tools,
           onToolCall: async ({ name, arguments: args }) => {
             const tool = input.tools.find(tool => tool.name === name)
             assert.ok(tool)
@@ -275,11 +279,11 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   const reviewTrace = state.traceSessionId
   assert.equal(reviewTrace, first.traceSessionId)
   const reviewMessages = native.requests.at(-1).messages
-  const autoInput = reviewMessages.findLast(message => message.content.some(block => block.text?.includes('读一下刚写的正文')))
-  assert.equal(autoInput?.role, 'user')
-  const autoText = autoInput.content.map(block => block.text).join('\n')
-  assert.match(autoText, /<本局资料>[\s\S]*旅人发现了旧地图[\s\S]*<\/本局资料>/)
-  assert.match(autoText, /玩家在侧栏说：[\s\S]*读一下刚写的正文/)
+  const userMessage = reviewMessages.findLast(message => message.content.some(block => block.text === '读一下刚写的正文，按原来的方向更新 Guide。'))
+  assert.equal(userMessage?.role, 'user')
+  const contextMessage = reviewMessages.findLast(message => message.content.some(block => block.text?.includes('旅人发现了旧地图')))
+  assert.equal(contextMessage?.role, 'user')
+  assert.match(contextMessage.content.map(block => block.text).join('\n'), /<本局资料>[\s\S]*旅人发现了旧地图[\s\S]*<\/本局资料>/)
   assert.equal(state.turns.at(-1).applied, true)
   assert.match(JSON.stringify(reviewMessages), /旅人读到密信/)
   assert.doesNotMatch(state.lastRequest.prompt, /旅人读到密信/)

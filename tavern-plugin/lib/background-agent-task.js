@@ -242,13 +242,26 @@ export function createBackgroundAgentTask(options) {
         return { ...decision, messages: decision.messages.filter(message => !omitCatalog(message)) }
       }, { prepend: true })
       childCtx.on('agent/pre-step', async function ({ agent, turn, step }, next) {
-        const decision = await next()
+        let decision = await next()
         if (!descriptorAppended && decision.kind === 'enter') {
           descriptorAppended = true
           appendSessionEvent(agent.session, 'subagent/descriptor', descriptor)
         }
         if (decision.kind !== 'enter') return decision
         const input = state.input || {}
+        if (step === 1 && state.pendingTurnContext) {
+          const text = state.pendingTurnContext
+          state.pendingTurnContext = ''
+          decision = {
+            ...decision,
+            messages: decision.messages.concat({
+              id: randomUUID(),
+              role: 'user',
+              content: [{ type: 'text', text }],
+              source: { kind: 'plugin:dsh-tavern', form: 'task-context' }
+            })
+          }
+        }
         if (input.writingPreparation) {
           const hints = input.writingPreparation.worldbookTitleHints
           if (!hints || step !== 1) return decision
@@ -605,10 +618,18 @@ export function createBackgroundAgentTask(options) {
       if (input.continueOwnConversation) conversationBoundary = completedBoundary(sessionEvents(agent.session)) ?? -1
       if (!sharedContext && !ownTaskText) {
         for (const message of input.messages || []) agent.followup({ ...message, id: randomUUID(), source: message.source || { kind: 'plugin:dsh-tavern' } })
+      } else if (input.fromUser === true) {
+        state.pendingTurnContext = [firstTaskContext, typeof input.taskContext === 'string' ? input.taskContext.trim() : ''].filter(Boolean).join('\n\n')
+        agent.followup({
+          id: randomUUID(),
+          role: 'user',
+          content: [{ type: 'text', text: taskText }],
+          source: { kind: 'user' }
+        })
       } else agent.followup({
         id: randomUUID(),
         role: 'user',
-        content: [{ type: 'text', text: firstTaskContext ? `${firstTaskContext}\n\n${taskText}` : taskText }],
+        content: [{ type: 'text', text: [firstTaskContext, typeof input.taskContext === 'string' ? input.taskContext.trim() : '', taskText].filter(Boolean).join('\n\n') }],
         source: { kind: 'plugin:dsh-tavern', ...(input.writingPreparation ? { form: 'writing-preparation-task' } : {}),
           ...(systemUpdate || worldbookRecord ? { trace: { ...cardSystemPromptSource(systemUpdate),
             ...(worldbookRecord ? { backgroundWorldbookSnapshot: worldbookRecord } : {}) } } : {}),
@@ -652,6 +673,7 @@ export function createBackgroundAgentTask(options) {
       input.signal?.removeEventListener('abort', cancel)
       state.settlementCall = null
       state.taskToolNames = undefined
+      state.pendingTurnContext = ''
       await removeTaskTools()
     }
   }
