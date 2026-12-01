@@ -71,6 +71,9 @@ ctx.tavernUi.registerGameModeView({
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。
 - `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。
 - `emotion` 经舞台已有的情绪归一化（本卡情绪表），认不出就不带情绪。
+- `tag`（可选）：一句的小标签（如「狼队密谈」「遗言」），显示在名字牌旁和 LOG 里。
+- `choices` + `onChoice`：读完最后一句后给一排选项，玩家点了舞台调 `onChoice(id)`；`id` 为空或没有 `label` 的选项不显示。适合「天亮了」「进入夜晚」这类确认，或「确认目标 / 弃权」。
+- `input`：轮到玩家说话时，文本框换成输入框（名字牌显示 `name` 和 `tag`）。`value` 是草稿初值，`key` 或 `value` 变了草稿就重置（例如点座位后预填「本轮我投票给 3号 某某」）；`Ctrl+Enter` 或发送按钮调 `onSubmit(text)`，返回 Promise 时按钮显示发送中。`actions` 是发送按钮旁的附加按钮（如「弃票」）。
 - 手机上只站一个人物：有 `focus` 时是它，否则是最新一行的说话人。
 
 **`read`：阅读游标**
@@ -83,7 +86,7 @@ ctx.tavernUi.registerGameModeView({
 
 - `device`：`'desktop'`、`'mobile-landscape'` 或 `'mobile-portrait'`（舞台已有的设备档位）。
 - `Avatar({ name, size? })`：场景里出现的名字解析出的人物头像，`size` 默认 32（px）；认不出时是一个人形剪影，底色按名字固定取一种颜色，几个没素材的人也分得清。
-- `Seats({ seats, layout?, size?, frame?, decorate?, onPick?, label? })`：舞台画的一圈座位头像。`seats` 每项 `{ key, name, number?, caption?, self?, out?, speaking?, next?, picked?, pickable?, clickable?, dim?, tally? }`；头像外圈用人物的印象色（认不出时用按名字取的颜色，和 `Avatar` 的底色相同），状态（发言中、下一个、出局、选中、可选）由舞台统一画。`layout` 为 `'arc'`（顶部弧形，默认；画面中央站着人物时座位自动让到左右两侧，不挡脸）或 `'rows'`（手机用两行；有人物站着时缩成贴着左右边缘的两列小头像，不显示名字）；`frame: { tint, base, width, height }` 是卡给的徽章框（`tint` 是可染色的灰度层，舞台按印象色染，`base` 叠在上面不染色，宽高是相对头像的倍数）；`decorate(seat)` 返回叠在该座位上的卡专属标记（身份图标、印章）；可选（`pickable`）或可点（`clickable`）的座位是按钮，点了调 `onPick(key, element)`。
+- `Seats({ seats, layout?, size?, frame?, decorate?, onPick?, label? })`：舞台画的一圈座位头像。`seats` 每项 `{ key, name, number?, caption?, self?, out?, speaking?, next?, picked?, pickable?, clickable?, dim?, tally? }`；头像外圈用人物的印象色（认不出时用按名字取的颜色，和 `Avatar` 的底色相同），状态（发言中、下一个、出局、选中、可选）由舞台统一画。`layout` 为 `'arc'`（顶部弧形，默认；画面中央站着人物时座位自动让到左右两侧，不挡脸）或 `'rows'`，即窄屏上的两行座位，有人物站着时缩成贴着左右边缘的两列小头像，不显示名字；`frame: { tint, base, width, height }` 是卡给的徽章框（`tint` 是可染色的灰度层，舞台按印象色染，`base` 叠在上面不染色，宽高是相对头像的倍数）；`decorate(seat)` 返回叠在该座位上的卡专属标记（身份图标、印章）；可选（`pickable`）或可点（`clickable`）的座位是按钮，点了调 `onPick(key, element)`。
 - `playSound(url)`：按舞台音效音量播放一个卡自带的短音效（如翻牌声），静音和音效开关都照舞台设置。
 - `FigureInput({ value, onChange(text), onPick({ name, figure, face }), className?, placeholder?, maxLength?, disabled?, 'aria-label'? })`：会联想的名字输入框。玩家打字时从玩家装的全部素材包（不含别的卡的自动素材包）里找名字或别名包含这段字的人物，在框下列出头像、名字、命中的别名和素材包名（最多 8 个，完全相同的排前）；↑↓ 选、回车或点击确定，Esc 收起。选中调 `onPick`：`figure` 是人物引用（放进场景的 `figures`），`face` 是它的头像（交给 `FigureFace`）。打字只调 `onChange`，库里没有的名字照样可以手打。列表画在面板层里，不会被卡自己的滚动区裁掉。只在舞台上有；页面视图和没有它的旧版舞台里卡用普通输入框。
 - `FigureFace({ face, name, size? })`：画 `onPick` 给的头像，没有头像时同 `Avatar` 的剔影。
