@@ -331,7 +331,7 @@ export function createChatPersistence(options = {}) {
   async function readRevision(chatId, revision) {
     if (typeof records.readRevision !== 'function') throw new Error('当前 Chat Store 不支持按 revision 读取')
     const value = await records.readRevision(chatId, revision)
-    return value === undefined ? undefined : normalize(clone(value))
+    return value === undefined ? undefined : normalize(updateValue(value))
   }
 
   async function version(chatId) {

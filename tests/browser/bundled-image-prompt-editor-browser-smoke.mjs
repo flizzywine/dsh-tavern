@@ -142,7 +142,9 @@ try {
     return el.scrollWidth <= el.clientWidth && field.width >= el.clientWidth - 1 && buttons.every(button => field.bottom < button.top)
   }), true)
   const shortHeight = (await prompt.boundingBox()).height
-  const longPrompt = 'A wide shot of an evening room with a warm lamp and folded paper on a wooden table. '.repeat(7).trim()
+  // Long enough to wrap and grow the editor, short enough to stay under its max height with any fallback font
+  // (a longer prompt legitimately reaches the cap and scrolls, which is wider-font dependent).
+  const longPrompt = 'A wide shot of an evening room with a warm lamp and folded paper on a wooden table. '.repeat(4).trim()
   await prompt.fill(longPrompt)
   const visiblePrompt = await prompt.evaluate(el => ({
     width: el.clientWidth, height: el.clientHeight, contentWidth: el.scrollWidth, contentHeight: el.scrollHeight,
