@@ -23,7 +23,7 @@ import { isAutoToolOnlyModel } from './tool-protocol-enforcement.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
 import { inputKind } from './session-turn-input.js'
 import { isProducerSource, isSystemPromptSource } from './message-source.js'
-import { markTavernSectionsLiteral, stableTavernSectionOrder } from './literal-sections.js'
+import { markTavernSectionsLiteral } from './literal-sections.js'
 import { VIRTUAL_WORLDBOOK_SECTION, virtualWorldbookPromptText } from './worldbook-virtual-surface.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
@@ -1051,9 +1051,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     }
     const workbenchSection = await workbenchTask?.system(finalTools)
     if (workbenchSection) sections.push(workbenchSection)
-    assembly.sections = sections.map(section => section && typeof section === 'object'
-      ? { ...section, order: stableTavernSectionOrder(section) }
-      : section)
+    assembly.sections = sections
     return assembly
   }
 

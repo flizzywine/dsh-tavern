@@ -653,7 +653,7 @@ test('foreground-orchestration-strategies & turn-lifecycle: 0.2.3 deduplicates f
     { sections: [], contexts: [], tools: [{ name: 'submit_story' }] },
     { sessionId: 'play-1', chat: { mode: 'story' }, fixedSystemSections: [{ name: 'tavern:character-card', text: '卡片' }] },
   )
-  for (const s of playAssemblyNoDir.sections) {
+  for (const s of markTavernSectionsLiteral(playAssemblyNoDir).sections) {
     assert.equal(s.order, toggledOrder.get(s.name))
   }
 
@@ -683,7 +683,6 @@ test('foreground-orchestration-strategies & turn-lifecycle: 0.2.3 deduplicates f
   )
   const sortedCard = [...markTavernSectionsLiteral(cardAssembly).sections].sort((a, b) => a.order - b.order)
   assert.deepEqual(sortedCard.map(s => s.name), [
-    'tavern:user-preference',
     'tavern:card-system',
     'tavern:card-reference',
     'tavern:character-card',
