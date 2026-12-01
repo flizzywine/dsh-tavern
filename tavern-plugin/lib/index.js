@@ -201,6 +201,7 @@ import { createDisplayRuntimeCoalescer } from './domain/display-runtime-coalesce
 import { MVU_SUBMIT_UPDATE_TOOL, createMvuSettlementModule } from './domain/mvu-background-settlement.js'
 import { createMvuSettlementEngine } from './domain/mvu-settlement-engine.js'
 import { createSettlementRun } from './domain/settlement-run.js'
+import { checkBackgroundTaskMinChars, latestAssistantReply } from './domain/background-task-min-chars.js'
 import { createSettlementParticipants } from './domain/settlement-participants.js'
 import { createSettlementControls, installSettlementSubagentStop } from './domain/settlement-controls.js'
 import { createMvuSettlementResume } from './domain/mvu-settlement-resume.js'
@@ -3098,7 +3099,13 @@ export async function apply(ctx) {
   // 自动生成候选项: fed by live turn ends only, submitting through candidateTasks like the button.
   const autoChoices = createAutoChoices({
     canRun: async () => (await readTavernSettings()).candidateAutoGenerate === true,
-    enabled: async chat => !!chat && (await pluginApi.hostBehavior.forGame(chat.sessionId)).backgroundAgents && (await readTavernSettings()).candidateAutoGenerate === true,
+    enabled: async chat => {
+      if (!chat) return false
+      const settings = await readTavernSettings()
+      if (settings.candidateAutoGenerate !== true) return false
+      if (!(await pluginApi.hostBehavior.forGame(chat.sessionId)).backgroundAgents) return false
+      return checkBackgroundTaskMinChars(settings, latestAssistantReply(chat)).allowed
+    },
     async read(sessionId) {
       const chat = await chatForSession(sessionId)
       const agent = agentRegistry.get(sessionId)
@@ -3210,7 +3217,7 @@ export async function apply(ctx) {
   const settlementRun = createSettlementRun({
     backgroundAgentRunner,
     backgroundTasks, chatPersistence, readChat, writeChat, readChatCard, taskStateReader, worldBookScanDepth: playWorldbooks.scanDepth,
-    mvuSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants
+    mvuSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants, readTavernSettings
   })
   const { startPluginTask } = settlementRun
   function queueSettlement(chatId) {
@@ -3464,13 +3471,24 @@ export async function apply(ctx) {
   // hands it the services its tasks run on.
   registerBackgroundTasks(workflow, { readTavernSettings, polishPrereview, announceCast,
     gameTitles, saveMaintenance, pluginApi, candidateWorldbookPreparation, backgroundTasks, queueSettlement, settlementJobs, settlementRun })
+  async function shouldEmitReplyCommitted(sessionId) {
+    const settings = await readTavernSettings()
+    if (settings?.backgroundTaskMinCharsEnabled !== true) return true
+    const recent = await chatHeaderWithLatestFloors(sessionId, 4).catch(() => null)
+    const reply = latestAssistantReply(recent)
+    if (!reply) return true
+    return checkBackgroundTaskMinChars(settings, reply).allowed
+  }
   const foregroundHandoff = createForegroundHandoff({
     turns: turnOrchestrator,
     scriptDispatch: tavernScriptDispatch,
     store: { chatForSession, readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, openingStateForSession },
     tasks: backgroundTasks,
     queueBackground: queueSettlement,
-    replyCommitted: sessionId => { clearLiveDamperState(sessionId); storyEvents.emit('reply-committed', { sessionId }) },
+    replyCommitted: async sessionId => {
+      clearLiveDamperState(sessionId)
+      if (await shouldEmitReplyCommitted(sessionId)) storyEvents.emit('reply-committed', { sessionId })
+    },
     turnDiscarded: (sessionId, turn) => { clearLiveDamperState(sessionId); storyEvents.emit('turn-discarded', { sessionId, turn }) },
     cancelPresentation: sessionId => {void presentationObservers.cancelled(sessionId)},
     beforeNextTurn: chat => workflow.beforeNextTurn(chat),
@@ -3590,10 +3608,10 @@ export async function apply(ctx) {
       dispatchEvent: function (event) { return tavernScriptHostAdapter.dispatchEvent(event) } },
     timeline: storyTimeline,
     queueSettlement,
-    replyCommitted: (sessionId, revision) => {
+    replyCommitted: async (sessionId, revision) => {
       // The native agent and the HTTP request can both finish before the new story is readable.
       sessionSignals.publish(sessionId, { kind: 'story-regenerated', version: String(revision) })
-      storyEvents.emit('reply-committed', { sessionId })
+      if (await shouldEmitReplyCommitted(sessionId)) storyEvents.emit('reply-committed', { sessionId })
     },
     cancelSettlement,
     readRegenerationMaterials: buildBodyRegenerationMaterials,

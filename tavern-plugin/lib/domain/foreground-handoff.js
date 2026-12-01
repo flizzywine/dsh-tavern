@@ -144,7 +144,10 @@ export function createForegroundHandoff(options = {}) {
         if (chat.regenInProgress === true) return
         // Independent session: start from the host's committed body, never await settlement.
         // A Tavern edit's own turn writes no reply: it is 剧情回退或改写, announced by the edit.
-        if (input.edit !== true) options.replyCommitted?.(input.sessionId)
+        if (input.edit !== true) {
+          const notified = options.replyCommitted?.(input.sessionId)
+          if (notified && typeof notified.then === 'function') await notified
+        }
         const activity = tasks.activity(chat)
         if (activity.role === 'settlement' && (activity.phase === 'pending' || activity.phase === 'running')) {
           await queueBackground(chat.id)
