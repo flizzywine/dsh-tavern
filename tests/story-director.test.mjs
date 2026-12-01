@@ -10,7 +10,7 @@ const writeQueue = (request, queue = [direction]) => request.tools[0].execute({ 
 
 function fixture({ model = selection, history, storySettings } = {}) {
   const records = new Map(), handlers = new Map(), requests = [], openings = new Map()
-  let timelineChanged, guide, generating = false, savedOnly = false, live
+  let timelineChanged, guide, generating = false, savedOnly = false, live, publishedDirector
   let generate = () => '可以从信件来源切入。', latest = 1
   const tavern = {
     capabilities: { guideSource: 1, taskHistoryRecall: 1 },
@@ -33,7 +33,10 @@ function fixture({ model = selection, history, storySettings } = {}) {
       const rows = history ? history({ gameId, from, to }) : [{ turn: to, input: '打开信', text: '旅人揭开信封。' }]
       return rows.filter(row => !savedOnly || row.turn !== latest)
     },
-    async publishState({ name, data }) { if (name === 'director-run') live = data },
+    async publishState({ name, data }) {
+      if (name === 'director-run') live = data
+      if (name === 'director') publishedDirector = data
+    },
     async taskModels() { return { catalog: [{ provider: selection.provider, models: [{ id: selection.model }] }], background: null } },
     async runTask(request) {
       assert.equal(request.history, 'conversation')
@@ -53,7 +56,7 @@ function fixture({ model = selection, history, storySettings } = {}) {
   apply({ tavern, effect() {} })
   const call = (handler, args = {}) => handlers.get(name + '/' + handler)({ gameId: 'game', ...args })
   return {
-    call, requests, live: () => live,
+    call, requests, live: () => live, publishedDirector: () => publishedDirector,
     ask: (requestId, question) => call('send', { requestId, question }),
     restore(state) { records.set('game', structuredClone(state)) },
     model(handler) { generate = handler },
@@ -75,7 +78,7 @@ test('只有玩家发消息才运行导演，使用独立模型', async () => {
   assert.equal(f.requests.length, 0)
   await assert.rejects(f.call('set-model', { selection: { provider: 'other', model: 'missing' } }), /已不可用/)
   await f.call('set-model', { selection })
-  f.model(request => { writeQueue(request); return '好。' })
+  f.model(async request => { await writeQueue(request); return '好。' })
   await f.ask('first', '应用悬疑走向')
   await f.settle(3)
   assert.deepEqual(f.requests.map(request => request.selection), [selection])
@@ -91,9 +94,9 @@ test('长线、短期和阻尼可以自然讨论，只有调用 set_guide 才写
   assert.match(f.requests[0].prompt, /旅人揭开信封/)
   assert.equal(await f.guide(), '')
   const combined = '让调查触及同伴之间的信任。\n保持同伴的自主反应，关系随证据逐步松动。'
-  f.model(request => {
+  f.model(async request => {
     assert.doesNotMatch(request.prompt, /先脑暴一下几个长期走向|旅人揭开信封/)
-    assert.deepEqual(writeQueue(request, [combined]), { ok: true })
+    assert.deepEqual(await writeQueue(request, [combined]), { ok: true })
     assert.equal(request.acceptWithoutText(), true)
     return ''
   })
@@ -110,7 +113,7 @@ test('长线、短期和阻尼可以自然讨论，只有调用 set_guide 才写
 
 test('set_guide 可以更新、替换和清空 Guide 队列，且进入正文 user_guide 通道', async () => {
   const f = fixture()
-  f.model(request => { writeQueue(request, [direction, '让同伴交换信件线索。']); return '选这个方向。' })
+  f.model(async request => { await writeQueue(request, [direction, '让同伴交换信件线索。']); return '选这个方向。' })
   await f.ask('apply', '开始引导调查。')
   f.model(request => {
     assert.match(request.prompt, /<Guide队列>\n1\. 让调查触及同伴之间的信任。\n2\. 让同伴交换信件线索。\n<\/Guide队列>/)
@@ -129,7 +132,7 @@ test('set_guide 可以更新、替换和清空 Guide 队列，且进入正文 us
     guideRequest: { beforeBody: true, turn: 2, storyTurn: 2 } })
   assert.match(body.text, /<user_guide>[\s\S]*【侧边导演 Guide】\s*让调查触及同伴之间的信任。[\s\S]*<\/user_guide>/)
 
-  f.model(request => { writeQueue(request, []); return '' })
+  f.model(async request => { await writeQueue(request, []); return '' })
   assert.equal((await f.ask('clear', '清空 Guide。')).turns.at(-1).reply, '已清空待用 Guide。')
   assert.equal(await f.guideAt(2), '')
 })
@@ -223,16 +226,20 @@ test('隔了超过一页正文后，聊天仍按轮补齐', async () => {
 
 test('非法工具参数、回复内容和版本变化都不会写入 Guide 队列', async () => {
   const f = fixture()
-  f.model(request => {
-    assert.equal(writeQueue(request, ['<% 写入状态 %>']).ok, false)
-    assert.equal(writeQueue(request, ['长'.repeat(1601)]).ok, false)
-    assert.equal(request.tools[0].execute({ queue: 'not-an-array' }).ok, false)
+  f.model(async request => {
+    assert.equal((await writeQueue(request, ['<% 写入状态 %>'])).ok, false)
+    assert.equal((await writeQueue(request, ['长'.repeat(1601)])).ok, false)
+    assert.equal((await request.tools[0].execute({ queue: 'not-an-array' })).ok, false)
     return '{"plan":{"direction":"伪造方向"}}'
   })
   const discussion = await f.ask('discuss', '想试一个想法。')
   assert.equal(discussion.turns.at(-1).reply, '{"plan":{"direction":"伪造方向"}}')
   assert.equal(await f.guide(), '')
-  f.model(request => { writeQueue(request); f.move(2); return '已提交。' })
+  f.model(async request => {
+    f.move(2)
+    assert.equal((await writeQueue(request)).ok, false)
+    return '已提交。'
+  })
   await assert.rejects(f.ask('stale', '用这个想法。'), /剧情已推进/)
   assert.equal(await f.guide(), '')
 })
@@ -240,10 +247,10 @@ test('非法工具参数、回复内容和版本变化都不会写入 Guide 队�
 test('重开会取消旧请求，清空本局对话和 Guide 队列，并保留模型选择', async () => {
   const f = fixture()
   await f.call('set-model', { selection })
-  f.model(request => { writeQueue(request); return '好。' })
+  f.model(async request => { await writeQueue(request); return '好。' })
   await f.ask('first', '开始引导调查。')
   const started = Promise.withResolvers(), finish = Promise.withResolvers()
-  f.model(request => { writeQueue(request, ['重开后不应写回这条 Guide。']); started.resolve(request.signal); return finish.promise })
+  f.model(async request => { await writeQueue(request, ['重开后不应写回这条 Guide。']); started.resolve(request.signal); return finish.promise })
   const oldSend = assert.rejects(f.ask('old', '试一个旧分支。'), { name: 'AbortError' })
   const signal = await started.promise
   const reopening = f.call('reset')
@@ -268,18 +275,23 @@ test('重开会取消旧请求，清空本局对话和 Guide 队列，并保留�
 
 test('导演聊天时正文继续推进，放弃过期的更新并在下次聊天补读', async () => {
   const f = fixture()
-  f.model(request => { writeQueue(request, [direction, '继续查线索。']); return '好。' })
+  f.model(async request => { await writeQueue(request, [direction, '继续查线索。']); return '好。' })
   await f.ask('first', '开始引导调查。')
   const started = Promise.withResolvers(), finish = Promise.withResolvers()
-  f.model(request => { writeQueue(request, ['暂时走旧方向。']); started.resolve(); return finish.promise })
+  f.model(async request => {
+    started.resolve()
+    const reply = await finish.promise
+    assert.equal((await writeQueue(request, ['暂时走旧方向。'])).ok, false)
+    return reply
+  })
   await f.settle(2)
   const oldReview = assert.rejects(f.ask('pending', '继续这个安排。'), /剧情已推进/)
   await started.promise
   await f.settle(3)
-  f.model(request => { writeQueue(request, ['让调查转向失踪者的去向。']); return '' })
   finish.resolve('收到。')
   await oldReview
   assert.equal(f.requests.length, 2)
+  f.model(async request => { await writeQueue(request, ['让调查转向失踪者的去向。']); return '' })
   await f.ask('fresh', '改走失踪者的方向。')
   assert.match(await f.guideAt(4), /失踪者的去向/)
   assert.equal(f.requests.length, 3)
@@ -345,17 +357,24 @@ test('Guide 队列按保存的正文推进，失败、同轮重生成、回退�
   assert.equal(f.requests.length, 0)
 })
 
-test('导演可在玩家要求时设置队列，清空剩余项保留已用条目', async () => {
+test('导演可在玩家要求时设置队列，清空剩余项保留已用条目；set_guide 执行后立即落盘并推送到界面', async () => {
   const story = [{ turn: 1, text: '开场。' }, { turn: 2, text: '打开了信封。' }]
   const f = fixture({ history: ({ from, to }) => story.filter(row => row.turn >= from && row.turn <= to) })
-  f.model(request => {
-    assert.equal(request.tools[0].execute({ queue: ['<% 无效模板 %>'] }).ok, false)
-    assert.deepEqual(request.tools[0].execute({ queue: ['打开信封', '记录地址'] }), { ok: true })
-    return ''
+  const toolDone = Promise.withResolvers(), finishReply = Promise.withResolvers()
+  f.model(async request => {
+    assert.equal((await request.tools[0].execute({ queue: ['<% 无效模板 %>'] })).ok, false)
+    assert.deepEqual(await request.tools[0].execute({ queue: ['打开信封', '记录地址'] }), { ok: true })
+    toolDone.resolve()
+    return finishReply.promise
   })
-  const scheduled = await f.ask('schedule', '按刚才的安排设置 Guide 队列。')
-  assert.equal(scheduled.turns.at(-1).reply, '已更新 Guide 队列（待用 2 条）。')
+  const pending = f.ask('schedule', '按刚才的安排设置 Guide 队列。')
+  await toolDone.promise
+  // 导演还在继续流式回复时，Guide 队列就已经落盘并推送到侧栏状态
+  assert.deepEqual(f.publishedDirector().guideQueue.pending, ['打开信封', '记录地址'])
   assert.match(await f.guideAt(2), /打开信封/)
+  finishReply.resolve('')
+  const scheduled = await pending
+  assert.equal(scheduled.turns.at(-1).reply, '已更新 Guide 队列（待用 2 条）。')
   f.move(2)
   await f.call('set-queue', { items: [], used: 1 })
   assert.equal(await f.guideAt(3), '')

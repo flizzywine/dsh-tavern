@@ -203,6 +203,7 @@ export function apply(ctx) {
     run.stream = stream
     activeRuns.set(gameId, run)
     const taskSignal = AbortSignal.any([signal, AbortSignal.timeout(180_000)])
+    let currentState = state
     let proposedQueue
     const tools = [{
       name: 'set_guide',
@@ -218,7 +219,7 @@ export function apply(ctx) {
         },
         required: ['queue']
       },
-      execute({ queue } = {}) {
+      async execute({ queue } = {}) {
         taskSignal.throwIfAborted()
         let validated
         try { validated = queueItems(queue) }
@@ -226,12 +227,22 @@ export function apply(ctx) {
           stream.update({ toolStatus: 'Guide 队列校验失败' })
           return { ok: false, error: error.message }
         }
-        if (before.generating) {
+        const latest = await tavern.getTurnState({ gameId })
+        taskSignal.throwIfAborted()
+        if (latest.generating) {
           stream.update({ toolStatus: '正文生成中，暂无法修改队列' })
           return { ok: false, error: '请等当前正文保存后再修改 Guide 队列' }
         }
+        if (!sameAnchor(latest, anchor)) {
+          stream.update({ toolStatus: '剧情已推进，未写入队列' })
+          return { ok: false, error: '讨论期间剧情已推进，请按最新进度重新安排' }
+        }
+        const nextQueue = await updateQueue(gameId, currentState, latest, validated)
+        taskSignal.throwIfAborted()
+        currentState = await save(gameId, { ...currentState, queue: nextQueue })
         proposedQueue = validated
-        stream.update({ toolStatus: validated.length ? 'Guide 队列已提交，等待写入' : '清空待用 Guide 已提交，等待写入' })
+        stream.update({ toolStatus: validated.length ? `已更新 Guide 队列（待用 ${validated.length} 条）` : '已清空待用 Guide' })
+        await publish(gameId, currentState, 'chat', latest)
         return { ok: true }
       }
     }]
@@ -271,23 +282,21 @@ export function apply(ctx) {
       }
       const system = opening ? instructions + '\n\n' + opening.prefix : instructions
       const requestPrompt = [opening?.context, background, '玩家在侧栏说：\n' + request.question].filter(Boolean).join('\n\n')
-      const queue = updated ? await updateQueue(gameId, state, latest, proposedQueue) : state.queue
       signal.throwIfAborted()
       return save(gameId, {
-        ...state,
+        ...currentState,
         context,
         order: report.order,
         ...(traceSessionId ? { traceSessionId } : {}),
-        ...(queue ? { queue } : {}),
         lastRequest: { id: request.id, prompt: requestPrompt.slice(0, 9000), truncated: requestPrompt.length > 9000,
           system: system.slice(0, SYSTEM_PREVIEW_LIMIT), systemTruncated: system.length > SYSTEM_PREVIEW_LIMIT },
-        turns: [...state.turns, { id: request.id, question: request.question, ...report }].slice(-24)
+        turns: [...currentState.turns, { id: request.id, question: request.question, ...report }].slice(-24)
       })
     } catch (error) {
       traceSessionId ||= clean(error?.traceSessionId)
-      if (!signal.aborted && traceSessionId && traceSessionId !== state.traceSessionId &&
+      if (!signal.aborted && traceSessionId && traceSessionId !== currentState.traceSessionId &&
           sameAnchor(await tavern.getTurnState({ gameId }).catch(() => null), anchor) && !signal.aborted) {
-        const failed = { ...state, context: { ...context, storyTurn: seen },
+        const failed = { ...currentState, context: { ...context, storyTurn: seen },
           ...(traceSessionId ? { traceSessionId } : {}) }
         await save(gameId, failed).catch(() => {})
       }
