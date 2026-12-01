@@ -114,4 +114,38 @@
 			return { promise: promise, resolve: resolve, reject: reject }
 		}
 	}
+	// Map.groupBy / Object.groupBy 需 Chrome / Android WebView 117+；旧版 WebView 渲染设置页会抛 TypeError。
+	if (global.Map && typeof global.Map.groupBy !== 'function') {
+		Object.defineProperty(global.Map, 'groupBy', {
+			configurable: true, writable: true,
+			value: function groupBy(items, callbackFn) {
+				if (typeof callbackFn !== 'function') throw new TypeError('callbackFn must be a function')
+				const result = new global.Map()
+				let index = 0
+				for (const item of items) {
+					const key = callbackFn(item, index++)
+					const bucket = result.get(key)
+					if (bucket) bucket.push(item)
+					else result.set(key, [item])
+				}
+				return result
+			}
+		})
+	}
+	if (global.Object && typeof global.Object.groupBy !== 'function') {
+		Object.defineProperty(global.Object, 'groupBy', {
+			configurable: true, writable: true,
+			value: function groupBy(items, callbackFn) {
+				if (typeof callbackFn !== 'function') throw new TypeError('callbackFn must be a function')
+				const result = Object.create(null)
+				let index = 0
+				for (const item of items) {
+					const key = callbackFn(item, index++)
+					if (Object.prototype.hasOwnProperty.call(result, key)) result[key].push(item)
+					else result[key] = [item]
+				}
+				return result
+			}
+		})
+	}
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : undefined)

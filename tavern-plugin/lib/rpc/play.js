@@ -98,7 +98,8 @@ export function createPlayHandlers(deps) {
         console.warn('dsh-tavern: 后台核对存档失败：' + str(error?.message || error))
       })
       // 空视图以前是无声的：页面以为读完了，玩家看到的是「没有可重新生成的正文」。
-      if (response && response.view == null) console.warn('[dsh-tavern.view] 空视图 sessionId=' + str(args && args.sessionId) + ' reason=' + (response.emptyReason || 'unknown'))
+      // 增量同步返回 { viewCursor, viewDelta }（无 view 字段），只有 view === null 才是真正的空视图。
+      if (response && response.view === null) console.warn('[dsh-tavern.view] 空视图 sessionId=' + str(args && args.sessionId) + ' reason=' + (response.emptyReason || 'unknown'))
       return response
     },
     async getStoryTranscript(args) {
