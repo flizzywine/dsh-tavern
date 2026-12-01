@@ -48,6 +48,26 @@ function runtime(saved) {
   } }
 }
 
+test('a colleague the rules enlisted this reply gets the name and ARC the background writes; her rule-owned numbers stay the rules\'', async () => {
+  const page = { 姓名: '', 异常: '', 资质保证: { 专注: 0 } }
+  const stat = { 特工表: { 玩家: structuredClone(page) } }
+  const input = { ...frameInput, currentVariables: { stat_data: stat }, sessionId: 's', backgroundTasks: { posture: false },
+    toolResults: [{ tool: 'tavern_check', note: '同事建档。', operations: [{ op: 'insert', path: '/stat_data/特工表/林澈', value: page }] }],
+    backfillTools: [{ definition: CHECK_BACKFILL, owns: ['/stat_data/特工表/*/资质保证'], results: [], run: () => ({}), settle: () => ({ operations: [] }) }] }
+  const saved = []
+  const module = createMvuSettlementModule({ runtime: runtime(saved), diagnostics: { record: () => {} },
+    model: { async run(request) {
+      await request.onToolCall({ name: 'mvu_submit_update', arguments: { operations: [
+        { op: 'replace', path: '/stat_data/特工表/林澈/姓名', valueJson: '"林澈"' }, { op: 'replace', path: '/stat_data/特工表/林澈/异常', valueJson: '"缺失"' },
+        { op: 'replace', path: '/stat_data/特工表/林澈/资质保证/专注', valueJson: '3' }] } })
+      return { text: '' }
+    } } })
+  await module.settleVariables(input)
+  // (the fake runtime writes the inserted page object itself, so the operations are compared without its value)
+  assert.deepEqual(saved[0].map(({ op, path, value }) => op === 'insert' ? { op, path } : { op, path, value }), [{ op: 'insert', path: '/特工表/林澈' }, { op: 'replace', path: '/特工表/林澈/姓名', value: '林澈' }, { op: 'replace', path: '/特工表/林澈/异常', value: '缺失' }],
+    'the new page is written first, then the background\'s name and ARC; its assurance stays the rules\'')
+})
+
 test('settlement backfill: the background records what the story shows, the host writes it with the reply\'s own; rolls and refusals are not', async () => {
   const card = { extensions: { [RULES_KEY]: { format: 'dsh-rules', version: 2, name: 'b',
     state: { commend: { path: '/机构/嘉奖', label: '嘉奖' }, loose: { path: '/机构/目击者', label: '目击者', min: 0 }, phase: { path: '/阶段', label: '阶段', values: [0, 1] } },
