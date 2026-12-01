@@ -533,10 +533,9 @@ export function createApplicationUpdater(options) {
     }
     const installHost = await host()
     if (installHost === 'next') throw new Error('请打开当前酒馆的「设置 → 酒馆启动器」进行更新。')
-    // A self-contained APK ships Node, the runtime and every dependency in its package; the
-    // updater's npm/pnpm chain does not exist there. Checking still reports a newer version.
+    // 安卓安装包由启动页统一负责增量与整包更新；酒馆内置更新器只做检查，不直接执行更新。
     if ((options.updateChannel ?? process.env.DSH_TAVERN_UPDATE_CHANNEL) === 'apk') {
-      throw new Error('此版本由安卓安装包整体提供，应用内更新不可用。请下载新版安装包覆盖安装，存档和设置会保留。')
+      throw new Error('安卓版请在启动页更新：按返回键回到启动页后，点「检查更新」即可更新，存档和设置会保留。')
     }
     // A Git checkout is the developer's: the updater would install a separate copy (or replace this one
     // and drop its .git), never update what is running. Checking for updates still works.

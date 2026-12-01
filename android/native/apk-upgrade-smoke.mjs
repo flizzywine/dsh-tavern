@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 覆盖安装验收：装旧 APK 玩一局并留下用户改动 → 覆盖安装新 APK → 程序文件已换新、存档与设置原样保留、能继续玩；
-// 另查新版的两项修复：日志里没有 Invalid namespace，「开始更新」被拦下并提示覆盖安装。
+// 另查新版的两项修复：日志里没有 Invalid namespace，「开始更新」被拦下并提示在启动页更新。
 //   node android/native/apk-upgrade-smoke.mjs --from v1.apk [--to new.apk]
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
@@ -192,9 +192,9 @@ try {
     if (await floors() < before + 1) throw new Error('没有生成新的一轮')
     return { floorsBefore: before, floorsAfter: await floors() }
   })
-  await step('开始更新被拦下，提示覆盖安装；检查更新仍可用', async () => {
+  await step('开始更新被拦下，提示在启动页更新；检查更新仍可用', async () => {
     const start = await rpc('startUpdate')
-    if (!/覆盖安装/.test(start.body)) throw new Error('startUpdate 未被拦下：' + start.status + ' ' + start.body.slice(0, 300))
+    if (!/启动页/.test(start.body)) throw new Error('startUpdate 未被拦下：' + start.status + ' ' + start.body.slice(0, 300))
     const status = await rpc('getUpdateStatus')
     return { startUpdate: start.body.slice(0, 200), statusPhase: (status.body.match(/"phase":"([^"]+)"/) || [])[1] }
   })

@@ -52,7 +52,7 @@ node android/native/apk-smoke.mjs            # 卸载 → 安装 → 验收；�
   代价：`cordis.patch.yml` 里安装器管理的条目（侧栏页签、内置插件路径）在升级时不会更新。
 - ~~数据目录写死~~（v2 已解决）：打包时记录含设备路径的文件（`.payload-root-files`），实际目录不同时启动前改写。
   多用户 / 工作资料环境未实测。
-- 应用内更新：v2 起由 `DSH_TAVERN_UPDATE_CHANNEL=apk` 关闭（检查更新照常，开始更新提示覆盖安装新 APK）。
+- 应用内更新：v2 起由 `DSH_TAVERN_UPDATE_CHANNEL=apk` 关闭（检查更新照常，开始更新提示返回启动页更新）。
 - 系统代理：v2 起由 Java 读 `ConnectivityManager.getDefaultProxy()` 传入 `HTTP(S)_PROXY`；`settings get` 的传参错误已在
   `proxy-environment.mjs` 修复（应用进程能否执行 `settings` 因机型而异）。
 - 调试签名、`android:debuggable="true"`、包名 `io.github.flizzywine.dshtavern.bionic` 都是原型用的。
