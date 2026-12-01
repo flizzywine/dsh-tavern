@@ -1,4 +1,5 @@
 import { isPluginSource } from './message-source.js'
+import { hasSignedReasoning, withoutReplayReasoning } from './prefix-bound-reasoning.js'
 import { isTurnInput } from './session-turn-input.js'
 
 function toolCallIdOf(block) {
@@ -74,6 +75,7 @@ function hasRemainingAssistantPayload(content) {
  * - 仅作用于当前轮次之前的历史（index < currentTurnStart），不修改当前正在执行的轮次
  * - 位于 projectHistoryAsToolCalls / projectEnvelopeRequest 之前，不会影响后续生成的合成工具回放
  * - 严格按 callId 成对剥离，并在修改 assistant 内容时移除失效的 replayState
+ * - 前缀被清理改动后，顺带剥离其后更早轮次回复中受影响的签名推理块（保留当前轮次工具循环思考），避免 Claude 因签名绑定旧前缀每轮报 400
  * - 非破坏式：无改动时直接返回原 messages 引用
  */
 export function projectCleanHistoryToolTraces(messages) {
@@ -106,6 +108,7 @@ export function projectCleanHistoryToolTraces(messages) {
   if (strippedBlockKeys.size === 0 && strippedMessageIndices.size === 0) return messages
 
   const nextMessages = []
+  let prefixModified = false
   for (let i = 0; i < messages.length; i += 1) {
     const msg = messages[i]
     if (i >= cutoff) {
@@ -113,11 +116,17 @@ export function projectCleanHistoryToolTraces(messages) {
       continue
     }
 
-    if (strippedMessageIndices.has(i)) continue
+    if (strippedMessageIndices.has(i)) {
+      prefixModified = true
+      continue
+    }
 
     if (msg?.role === 'tool') {
       const resultCallId = toolResultCallIdOf(msg)
-      if (resultCallId && strippedCallIds.has(resultCallId)) continue
+      if (resultCallId && strippedCallIds.has(resultCallId)) {
+        prefixModified = true
+        continue
+      }
       nextMessages.push(msg)
       continue
     }
@@ -132,6 +141,7 @@ export function projectCleanHistoryToolTraces(messages) {
         return true
       })
       if (removedHere > 0) {
+        prefixModified = true
         if (filtered.length === 0) continue
         nextMessages.push({ ...msg, content: filtered })
         continue
@@ -148,13 +158,23 @@ export function projectCleanHistoryToolTraces(messages) {
         return true
       })
       if (touched) {
+        prefixModified = true
         if (!hasRemainingAssistantPayload(filtered)) continue
+        const content = hasSignedReasoning(msg)
+          ? filtered.filter(block => block?.type !== 'reasoning')
+          : filtered
+        if (!hasRemainingAssistantPayload(content)) continue
         const { replayState, ...projectedSource } = msg.source || {}
         nextMessages.push({
           ...msg,
-          content: filtered,
+          content,
           ...(msg.source ? { source: projectedSource } : {})
         })
+        continue
+      }
+      if (prefixModified && hasSignedReasoning(msg)) {
+        const stripped = withoutReplayReasoning(msg)
+        if (stripped) nextMessages.push(stripped)
         continue
       }
     }

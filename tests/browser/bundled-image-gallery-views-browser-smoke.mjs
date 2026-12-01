@@ -380,9 +380,10 @@ try {
   await portraitImage.evaluate(imageLoaded)
   await portraitImage.hover()
   await expectTileScale(portrait.locator('..'), 1.18)
-  await expectFooterBelowImage(portrait.locator('..'))
+  // The roster tile has no footer or separate edit button: its caption sits inside the one card button.
+  const [portraitPhoto, portraitCaption] = await Promise.all([portraitImage.boundingBox(), portrait.locator('.dti-roster-tile-caption').boundingBox()])
+  assert.ok(portraitPhoto && portraitCaption && portraitCaption.y >= portraitPhoto.y + portraitPhoto.height - 1, '角色名位于图片下方')
   assert.equal(await portrait.getAttribute('aria-pressed'), null)
-  await page.getByRole('button', { name: '编辑角色 测试角色甲' }).waitFor()
   await portrait.click()
   await page.getByLabel('角色管理', { exact: true }).waitFor()
   assert.equal(await viewer.count(), 0)

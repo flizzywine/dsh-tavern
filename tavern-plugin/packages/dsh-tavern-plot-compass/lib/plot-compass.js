@@ -85,6 +85,16 @@ export function normalizePlotCompassMaxRoutes(value) {
   return Math.min(PLOT_COMPASS_MAX_MAX_ROUTES, n)
 }
 
+export function normalizePlotCompassAttachPreset(value) {
+  if (value === undefined || value === null || value === '' || value === false || value === 'off') return 'off'
+  if (value === true || value === 'game') return 'game'
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const presetPath = str(value.path).trim()
+    if (presetPath) return { path: presetPath.slice(0, 300) }
+  }
+  return null
+}
+
 function cleanText(value, { card, chat, playerName, maxLength = 240 } = {}) {
   const userName = str(playerName || chat?.macroState?.userName).trim() || '你'
   const charName = str(card?.name).trim()
@@ -283,6 +293,7 @@ export function emptyPlotCompass() {
     strength: 'guided',
     pace: 'natural',
     blindBox: false,
+    attachPreset: 'off',
     customDirective: '',
     goal: { enabled: false, horizon: 'shortTerm', text: '' },
     novelRef: emptyNovelRef(),
@@ -305,7 +316,7 @@ function normalizeCompassChatEntry(raw, index = 0) {
   if (!role) return null
   const text = decodeLiteralUnicodeEscapes(str(row.text)).trim()
   if (!text) return null
-  const maxLength = role === 'assistant' ? 1800 : 800
+  const maxLength = role === 'assistant' ? 3200 : 800
   const scopeApplied = PLOT_COMPASS_SCOPES.includes(row.scopeApplied) ? row.scopeApplied : ''
   return {
     id: str(row.id).trim() || `compass-msg-${index + 1}`,
@@ -362,6 +373,7 @@ export function readPlotCompass(value) {
     strength: normalizePlotCompassStrength(src.strength),
     pace: normalizePlotCompassPace(src.pace),
     blindBox: src.blindBox === true,
+    attachPreset: normalizePlotCompassAttachPreset(src.attachPreset) || 'off',
     customDirective: cleanText(src.customDirective, { maxLength: MAX_CUSTOM_DIRECTIVE_LENGTH }),
     goal: normalizePlotCompassGoal(src.goal),
     novelRef: normalizeNovelRef(src.novelRef),
@@ -810,9 +822,9 @@ export function applyPlotCompassGoal(previousRaw, { text, horizon, enabled, now 
 }
 
 /**
- * 更新剧情罗盘的控制偏好（约束力度、推进节奏、盲盒防剧透开关、玩家自定义微调引导、定时自动更新间隔、每层规划条目上限、可选目标导向）。
+ * 更新剧情罗盘的控制偏好（约束力度、推进节奏、盲盒防剧透开关、附加预设、玩家自定义微调引导、定时自动更新间隔、每层规划条目上限、可选目标导向）。
  */
-export function applyPlotCompassPreferences(previousRaw, { strength, pace, blindBox, customDirective, autoUpdateInterval, maxRoutes, goal, now = Date.now() } = {}) {
+export function applyPlotCompassPreferences(previousRaw, { strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal, now = Date.now() } = {}) {
   let next = readPlotCompass(previousRaw)
   if (strength !== undefined) {
     if (!PLOT_COMPASS_STRENGTHS.includes(strength)) throw new Error('无效的约束力度选项：' + str(strength))
@@ -824,6 +836,11 @@ export function applyPlotCompassPreferences(previousRaw, { strength, pace, blind
   }
   if (blindBox !== undefined) {
     next.blindBox = Boolean(blindBox)
+  }
+  if (attachPreset !== undefined) {
+    const normalizedPreset = normalizePlotCompassAttachPreset(attachPreset)
+    if (!normalizedPreset) throw new Error('无效的附加预设配置')
+    next.attachPreset = normalizedPreset
   }
   if (customDirective !== undefined) {
     next.customDirective = cleanText(customDirective, { maxLength: MAX_CUSTOM_DIRECTIVE_LENGTH })
@@ -1699,6 +1716,7 @@ export const PLOT_COMPASS_PROGRESS_SYSTEM = [
 ].join('\n')
 
 const GROUNDING_STRIP_BLOCK_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)>|<!--[\s\S]*?-->/gi
+const BRAINSTORM_STRIP_TAG_RE = /<\/?(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>/gi
 const GROUNDING_NOISE_RE = /[\s\p{P}\p{S}]+/gu
 
 export function extractStoryProseForGrounding(text) {
@@ -1706,6 +1724,19 @@ export function extractStoryProseForGrounding(text) {
     .replace(GROUNDING_STRIP_BLOCK_RE, ' ')
     .replace(/<[^>]{1,40}>/g, ' ')
     .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * 清理脑暴助手回复中的思维链与内部控制标签，同时保留 Markdown 段落、列表与换行结构。
+ */
+export function cleanBrainstormReplyText(text) {
+  return str(text)
+    .replace(/\r\n?/g, '\n')
+    .replace(GROUNDING_STRIP_BLOCK_RE, '\n')
+    .replace(BRAINSTORM_STRIP_TAG_RE, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
 

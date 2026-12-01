@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import {
   PLOT_COMPASS_DEFAULT_MAX_ROUTES,
+  normalizePlotCompassAttachPreset,
   normalizePlotCompassMaxRoutes,
   normalizePlotCompassStrength,
   plotCompassBodyText,
@@ -50,6 +51,7 @@ function normalizeGlobalDefaults(raw) {
     strength: normalizePlotCompassStrength(src.strength),
     autoUpdateInterval: interval,
     maxRoutes,
+    attachPreset: normalizePlotCompassAttachPreset(src.attachPreset) || 'off',
     modelSelection: normalizePlotCompassModel(src.modelSelection) || 'background',
     novelBlueprints: normalizeNovelBlueprints(src.novelBlueprints)
   }
@@ -269,6 +271,18 @@ export function apply(ctx, options = {}) {
     }
   }
 
+  async function publishChatStream(gameId, stream) {
+    const id = str(gameId)
+    if (!id || typeof tavern.publishState !== 'function') return
+    try {
+      await tavern.publishState({
+        gameId: id,
+        name: 'chat-stream',
+        data: stream && typeof stream === 'object' ? stream : null
+      })
+    } catch {}
+  }
+
   async function publishCompassState(gameId) {
     const id = str(gameId)
     if (!id || typeof tavern.publishState !== 'function') return
@@ -383,7 +397,7 @@ export function apply(ctx, options = {}) {
     }
   }
 
-  async function runAgent({ gameId, selection, temperature, signal, system, prompt, tools, maxToolCalls, stopToolsWhen, acceptWithoutText, onToolCall }) {
+  async function runAgent({ gameId, selection, preset, temperature, signal, system, prompt, tools, maxToolCalls, stopToolsWhen, acceptWithoutText, onToolCall, onProgress }) {
     if (typeof tavern.runTask !== 'function') {
       throw new Error('当前宿主不支持插件后台任务 runTask')
     }
@@ -403,12 +417,14 @@ export function apply(ctx, options = {}) {
       prompt,
       system,
       selection,
+      ...(preset !== undefined ? { preset } : {}),
       temperature,
       maxToolCalls,
       stopToolsWhen,
       acceptWithoutText,
       tools: wrappedTools,
-      signal
+      signal,
+      ...(typeof onProgress === 'function' ? { onProgress } : {})
     })
   }
 
@@ -484,7 +500,8 @@ export function apply(ctx, options = {}) {
     blueprintStore,
     scriptLibrary,
     onGlobalChange: () => { broadcastAllKnown() },
-    onStatus: gameId => { void publishCompassState(gameId) }
+    onStatus: gameId => { void publishCompassState(gameId) },
+    onChatStream: (gameId, stream) => { void publishChatStream(gameId, stream) }
   })
 
   // ── 提示词与世界书扩展点 ──────────────────────────────────────────
@@ -675,9 +692,26 @@ export function apply(ctx, options = {}) {
     return { ok: true, plotCompass }
   })
 
-  handle('plot-compass:set-preferences', async ({ gameId, strength, pace, blindBox, customDirective, autoUpdateInterval, maxRoutes, goal } = {}) => {
-    const plotCompass = await service.setPreferences({ gameId, strength, pace, blindBox, customDirective, autoUpdateInterval, maxRoutes, goal })
+  handle('plot-compass:set-preferences', async ({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal } = {}) => {
+    const plotCompass = await service.setPreferences({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal })
     return { ok: true, plotCompass }
+  })
+
+  handle('plot-compass:preset-catalog', async ({ gameId } = {}) => {
+    if (typeof tavern.listPresets !== 'function') {
+      return { ok: true, presets: [], gamePresetPath: '', gamePresetTitle: '' }
+    }
+    try {
+      const cat = await tavern.listPresets({ gameId })
+      return {
+        ok: true,
+        presets: Array.isArray(cat?.presets) ? cat.presets : [],
+        gamePresetPath: str(cat?.gamePresetPath),
+        gamePresetTitle: str(cat?.gamePresetTitle)
+      }
+    } catch {
+      return { ok: true, presets: [], gamePresetPath: '', gamePresetTitle: '' }
+    }
   })
 
   handle('plot-compass:list-script-sources', async () => {

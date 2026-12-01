@@ -29,6 +29,7 @@ export async function createBackgroundNativeRuntime(bootPath, { systemAppend, re
       await beforeModelRequest?.(input)
       requests.push(structuredClone({ model: input.model, reasoningEffort: input.reasoningEffort, maxTokens: input.maxTokens, system: input.messages.filter(message => message.role === 'system').flatMap(message => message.content || []), messages: input.messages, tools: input.tools }))
       const blocks = modelResponse ? await modelResponse(input, requests.length) : [{ type: 'text', text: '已完成。' }]
+      if (blocks?.[Symbol.asyncIterator]) { yield* blocks; return }
       for (const [index, block] of blocks.entries()) {
         yield { type: 'block-start', index, blockType: block.type }
         yield { type: 'block-end', index, block }

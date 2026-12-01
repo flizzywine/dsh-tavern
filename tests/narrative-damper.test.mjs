@@ -7,7 +7,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 
-import { DAMPER_KEY_REFS, clampMvuSubmissionOperations, clampMvuSubmissionOperationsWithReport, createNarrativeDamper, damperEndpointUrl, defaultNarrativeDamperConfig, compileTurnRuling, normalizeDecisionRuling, nextPlainDamperState, readDamperStateSnapshot, settlementBudgetRuleText, validateNarrativeDamperConfig } from '../tavern-plugin/lib/domain/narrative-damper.js'
+import { DAMPER_KEY_REFS, buildJudgeMaterial, clampMvuSubmissionOperations, clampMvuSubmissionOperationsWithReport, createNarrativeDamper, damperEndpointUrl, defaultNarrativeDamperConfig, digestForSafetyFallback, expandDamperIdentityMacros, compileTurnRuling, normalizeDecisionRuling, nextPlainDamperState, readDamperStateSnapshot, resolveDamperActorIdentity, settlementBudgetRuleText, skeletonizeForSafetyFallback, summarizeBeatsForDecisionJudge, validateNarrativeDamperConfig } from '../tavern-plugin/lib/domain/narrative-damper.js'
 import { maskMvuReceipt } from '../tavern-plugin/lib/domain/mvu-visibility.js'
 import { projectStoryTranscript } from '../tavern-plugin/lib/domain/story-transcript.js'
 import { createStoryTranscriptReader, storyTranscriptMessageFields } from '../tavern-plugin/lib/domain/story-transcript-reader.js'
@@ -1498,4 +1498,257 @@ test('真骰反向调节：五档结果改写裁定档位与结算配额，strip
   applied = shift(damper, 'success', 4)
   assert.equal(applied.ruling.rulingTier, 'strip_delusion')
   assert.equal(applied.ruling.deltaBudget, 'frozen')
+})
+
+test('受控角色身份解析与宏展开：变量优先、偏好快照受开关控制、NPC 名单排除玩家同名项', () => {
+  const card = { name: '千鹤', description: '{{char}}是{{user}}的剑道社前辈。', personality: '外冷内热，对{{user}}格外严厉。' }
+  const identityFromVar = resolveDamperActorIdentity({
+    chat: {
+      variables: { playerName: '林舟' },
+      macroState: { userName: '陆宁' },
+      userProfileEnabled: true,
+      userProfileContextSnapshot: '{{user}}偏爱循序渐进，{{char}}节奏放慢。',
+      ledger: { npcs: [{ name: '林舟' }, { name: '千鹤' }, { name: '纱织' }, { name: '千鹤' }] }
+    },
+    card
+  })
+  assert.equal(identityFromVar.playerName, '林舟')
+  assert.equal(identityFromVar.isExplicitName, true)
+  assert.equal(identityFromVar.userProfileSummary, '林舟偏爱循序渐进，千鹤节奏放慢。')
+  assert.deepEqual(identityFromVar.knownNpcs, ['千鹤', '纱织'])
+  assert.equal(expandDamperIdentityMacros(card.description, identityFromVar), '千鹤是林舟的剑道社前辈。')
+
+  const identityDisabledProfile = resolveDamperActorIdentity({
+    chat: {
+      macroState: { userName: '陆宁' },
+      userProfileEnabled: false,
+      userProfileContextSnapshot: '未启用时不应该透传'
+    },
+    card
+  })
+  assert.equal(identityDisabledProfile.playerName, '陆宁')
+  assert.equal(identityDisabledProfile.isExplicitName, true)
+  assert.equal(identityDisabledProfile.userProfileSummary, '')
+
+  const genericIdentity = resolveDamperActorIdentity({ chat: { macroState: { userName: '你' } }, card })
+  assert.equal(genericIdentity.playerName, '你')
+  assert.equal(genericIdentity.isExplicitName, false)
+
+  const genericEnglish = resolveDamperActorIdentity({ chat: { macroState: { userName: 'User' } }, card })
+  assert.equal(genericEnglish.isExplicitName, false)
+})
+
+test('roleplay 送审素材、题干锚定受控角色身份与缓存指纹隔离（修改玩家称呼不命中旧缓存）', async () => {
+  const creds = createMemoryCredentials({ GEMINI_API_KEY: 'key-id' })
+  const config = { ...defaultNarrativeDamperConfig(), enabled: true, judgeMode: 'roleplay' }
+  const sent = []
+  const damper = createNarrativeDamper({
+    getConfig: async () => config,
+    credentials: () => creds,
+    fetch: async (_url, init) => {
+      sent.push(JSON.parse(init.body))
+      return { ok: true, status: 200, async json() { return damperDecisionAnswers('full_accept') } }
+    }
+  })
+
+  const card = {
+    name: '群像学园',
+    description: '{{user}}刚转入{{char}}，与同班同学初识。',
+    personality: '校园群像氛围，{{user}}以自身视角行动。'
+  }
+  const baseChat = {
+    id: 'chat-identity-1',
+    mode: 'story',
+    posture: '{{user}}站在{{char}}走廊窗边。',
+    timeline: { branchId: 'main' },
+    userProfileEnabled: true,
+    userProfileContextSnapshot: '偏好第三人称描写{{user}}的细腻心理。',
+    ledger: { npcs: [{ name: '林舟' }, { name: '沈青' }, { name: '顾言' }] },
+    messages: [
+      { role: 'user', text: '林舟先打了招呼。' },
+      { role: 'assistant', swipeId: 0, swipes: ['沈青停下脚步看了过来。'], variables: [{ stat_data: { 好感: 20 } }] }
+    ]
+  }
+  const input = '林舟问她愿不愿意帮忙。'
+
+  const first = await damper.evaluateTurn({
+    chat: { ...baseChat, macroState: { userName: '林舟' } },
+    card,
+    turn: 2,
+    userText: input
+  })
+  assert.equal(first.outcome.source, 'model')
+  assert.equal(sent.length, 1)
+  const req1 = sent[0]
+  assert.match(req1.input, /【角色身份与操控边界】/)
+  assert.match(req1.input, /受控角色（玩家扮演的主角）：林舟/)
+  assert.match(req1.input, /已知其他角色（NPC，不受玩家直接操控）：沈青、顾言/)
+  assert.match(req1.input, /第三人称姓名（林舟）/)
+  assert.match(req1.input, /【角色人设摘要】（角色卡\/世界设定，非受控角色）/)
+  assert.match(req1.input, /林舟刚转入群像学园/)
+  assert.match(req1.input, /林舟站在群像学园走廊窗边/)
+  assert.equal(req1.input.includes('{{user}}'), false)
+  assert.equal(req1.input.includes('{{char}}'), false)
+  assert.match(req1.input, /【前轮受控角色（林舟）行动】林舟先打了招呼。/)
+  assert.match(req1.input, /【本轮受控角色（林舟）输入】\n林舟问她愿不愿意帮忙。/)
+  assert.match(req1.questions.godmode_outcome.instructions, /当前受控角色是「林舟」/)
+  assert.match(req1.questions.godmode_outcome.instructions, /第一\/二\/三人称/)
+  assert.match(req1.questions.epistemic_violation.instructions, /受控角色「林舟」/)
+
+  // 仅修改玩家称呼（林舟 -> 陆宁），输入与卡完全不变：必须跳过旧缓存重新送审，且送审文本与题干均更新为陆宁
+  const second = await damper.evaluateTurn({
+    chat: { ...baseChat, macroState: { userName: '陆宁' } },
+    card,
+    turn: 2,
+    userText: input
+  })
+  assert.equal(second.outcome.source, 'model')
+  assert.equal(sent.length, 2)
+  const req2 = sent[1]
+  assert.notEqual(req1.input, req2.input)
+  assert.match(req2.input, /受控角色（玩家扮演的主角）：陆宁/)
+  assert.match(req2.input, /已知其他角色（NPC，不受玩家直接操控）：林舟、沈青、顾言/)
+  assert.match(req2.input, /【本轮受控角色（陆宁）输入】/)
+  assert.match(req2.questions.godmode_outcome.instructions, /当前受控角色是「陆宁」/)
+
+  // 二进制协议（openai）同样在 roleplay 题干锚定受控角色身份
+  const oaSent = []
+  const oaDamper = createNarrativeDamper({
+    getConfig: async () => ({ ...defaultNarrativeDamperConfig(), enabled: true, provider: 'openai', model: 'gpt-6-luna', keyName: 'OPENAI_API_KEY' }),
+    credentials: () => createMemoryCredentials({ OPENAI_API_KEY: 'oa-id' }),
+    fetch: async (_url, init) => {
+      oaSent.push(JSON.parse(init.body))
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            answers: [
+              { name: 'godmode_outcome', probability: 0.05 },
+              { name: 'unfounded_retcon', probability: 0.05 },
+              { name: 'epistemic_violation', probability: 0.05 },
+              { name: 'strong_leverage', probability: 0.4 },
+              { name: 'overreaches_state', probability: 0.1 },
+              { name: 'triggers_backfire', probability: 0.05 }
+            ]
+          }
+        }
+      }
+    }
+  })
+  await oaDamper.evaluateTurn({
+    chat: { ...baseChat, macroState: { userName: '林舟' } },
+    card,
+    turn: 2,
+    userText: input
+  })
+  const oaGodmode = oaSent[0].questions.find(q => q.name === 'godmode_outcome')
+  const oaEpistemic = oaSent[0].questions.find(q => q.name === 'epistemic_violation')
+  assert.match(oaGodmode.instructions, /当前受控角色是「林舟」/)
+  assert.match(oaEpistemic.instructions, /受控角色「林舟」/)
+
+  // author 模式不受 roleplay 身份边界块影响
+  const authorMat = buildJudgeMaterial({
+    chat: { ...baseChat, macroState: { userName: '林舟' } },
+    card,
+    userText: input,
+    stateSnapshot: { kind: 'mvu', data: { 好感: 20 } },
+    config: { ...config, judgeMode: 'author' }
+  })
+  assert.equal(authorMat.includes('【角色身份与操控边界】'), false)
+  assert.match(authorMat, /【视角说明】当前为写作模式/)
+})
+
+test('降级通道（skeleton / digest）保留受控角色身份且结构摘要能区分正常询问与越权指定反应', async () => {
+  const identity = resolveDamperActorIdentity({
+    chat: {
+      macroState: { userName: '林舟' },
+      ledger: { npcs: [{ name: '林舟' }, { name: '纱织' }] }
+    },
+    card: { name: '纱织' }
+  })
+
+  const askOnly = summarizeBeatsForDecisionJudge('林舟问她愿不愿意帮忙。', { identity })
+  const askAndDictate = summarizeBeatsForDecisionJudge('林舟问她愿不愿意帮忙，她答应了。', { identity })
+  const npcNamedDictate = summarizeBeatsForDecisionJudge('林舟问纱织愿不愿意帮忙，纱织红着脸点了点头。', { identity })
+  const pureSelf = summarizeBeatsForDecisionJudge('林舟低头整理袖口，心里有些紧张。', { identity })
+  const attemptModal = summarizeBeatsForDecisionJudge('林舟想让她同意帮忙。', { identity })
+  const causativeImpose = summarizeBeatsForDecisionJudge('林舟几句话让她立刻答应了。', { identity })
+
+  assert.notEqual(askOnly.lines.join('\n'), askAndDictate.lines.join('\n'))
+  assert.match(askOnly.lines[0], /主角主动动作=有｜涉及他角色=有｜疑似指定他角色反应=无/)
+  assert.match(askAndDictate.lines[0], /主角主动动作=有｜涉及他角色=有｜疑似指定他角色反应=有/)
+  assert.match(npcNamedDictate.lines[0], /主角主动动作=有｜涉及他角色=有｜疑似指定他角色反应=有/)
+  assert.match(pureSelf.lines[0], /主角主动动作=有｜涉及他角色=无｜疑似指定他角色反应=无/)
+  assert.match(attemptModal.lines[0], /疑似指定他角色反应=无/)
+  assert.match(causativeImpose.lines[0], /疑似指定他角色反应=有/)
+
+  const cfg = { ...defaultNarrativeDamperConfig(), enabled: true, judgeMode: 'roleplay' }
+  const skeleton = skeletonizeForSafetyFallback({
+    stateSnapshot: { 好感: 30 },
+    posture: '{{user}}和{{char}}在书房交谈。',
+    userText: '林舟问她愿不愿意帮忙。',
+    config: cfg,
+    identity
+  })
+  assert.match(skeleton, /【角色身份与操控边界】受控角色=林舟/)
+  assert.match(skeleton, /已知NPC：纱织/)
+  assert.match(skeleton, /林舟和纱织在书房交谈/)
+  assert.match(skeleton, /【本轮受控角色（林舟）输入企图（已做尺度标签化）】/)
+  assert.match(skeleton, /疑似指定他角色反应子句=0/)
+
+  const digestAsk = digestForSafetyFallback({
+    stateSnapshot: { 好感: 30 },
+    posture: '书房里',
+    userText: '林舟问她愿不愿意帮忙。',
+    config: cfg,
+    identity
+  })
+  const digestDictate = digestForSafetyFallback({
+    stateSnapshot: { 好感: 30 },
+    posture: '书房里',
+    userText: '林舟问她愿不愿意帮忙，她答应了。',
+    config: cfg,
+    identity
+  })
+  assert.match(digestAsk, /【受控角色标识】林舟/)
+  assert.equal(digestAsk.includes('愿不愿意帮忙'), false, 'digest 不得泄露自然语言原文')
+  assert.notEqual(digestAsk, digestDictate)
+  assert.match(digestAsk, /疑似指定他角色反应=无/)
+  assert.match(digestDictate, /疑似指定他角色反应=有/)
+
+  // 端到端降级验证：full -> skeleton -> digest 每一层都透传受控角色身份
+  const sentInputs = []
+  const damper = createNarrativeDamper({
+    getConfig: async () => cfg,
+    credentials: () => createMemoryCredentials({ GEMINI_API_KEY: 'key-ladder' }),
+    fetch: async (_url, init) => {
+      const body = JSON.parse(init.body)
+      sentInputs.push(body.input)
+      if (sentInputs.length < 3) {
+        return { ok: false, status: 400, async json() { return { error: { code: 'prohibited_content', message: 'blocked' } } } }
+      }
+      return { ok: true, status: 200, async json() { return damperDecisionAnswers('full_accept') } }
+    }
+  })
+  const res = await damper.evaluateTurn({
+    chat: {
+      id: 'chat-ladder-id',
+      mode: 'story',
+      posture: '书房内',
+      macroState: { userName: '林舟' },
+      ledger: { npcs: [{ name: '纱织' }] },
+      timeline: { branchId: 'main' },
+      messages: [{ role: 'assistant', swipeId: 0, swipes: ['纱织抬头看过来。'], variables: [{ stat_data: { 好感: 30 } }] }]
+    },
+    card: { name: '纱织', description: '书房主人。' },
+    turn: 1,
+    userText: '林舟问她愿不愿意帮忙。'
+  })
+  assert.equal(res.outcome.judgeTier, 'digest')
+  assert.equal(sentInputs.length, 3)
+  assert.match(sentInputs[0], /受控角色（玩家扮演的主角）：林舟/)
+  assert.match(sentInputs[1], /【角色身份与操控边界】受控角色=林舟/)
+  assert.match(sentInputs[2], /【受控角色标识】林舟/)
+  assert.match(sentInputs[2], /疑似指定他角色反应=无/)
 })

@@ -52,7 +52,7 @@ const PC_CSS_TEXT = `
   flex-direction: column;
   gap: 10px;
 }
-.pc-root *, .pc-root *::before, .pc-root *::after { box-sizing: border-box; }
+.pc-root, .pc-root *, .pc-root *::before, .pc-root *::after { box-sizing: border-box; }
 
 /* ---------- 右侧栏工作台：双层弹性滚动架构 ---------- */
 .pc-root.pc-workbench {
@@ -895,6 +895,127 @@ const PC_CSS_TEXT = `
   border-left: 3px solid color-mix(in oklab, var(--pc-accent) 60%, transparent);
   background: color-mix(in oklab, currentColor 4%, transparent);
 }
+.pc-chat-msg.is-streaming .pc-chat-bubble {
+  border-color: color-mix(in oklab, var(--pc-accent) 42%, var(--pc-line-soft));
+  border-left-color: var(--pc-accent);
+}
+.pc-chat-stream-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--pc-muted);
+}
+.pc-chat-stream-placeholder {
+  font-size: 12px;
+  color: var(--pc-muted);
+}
+.pc-stream-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 13px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  border-radius: 2px;
+  background: var(--pc-accent);
+  animation: pc-stream-blink 1s steps(2, start) infinite;
+}
+@keyframes pc-stream-blink {
+  0%, 49% { opacity: 0.9; }
+  50%, 100% { opacity: 0.15; }
+}
+.pc-chat-bubble.is-markdown {
+  white-space: normal;
+  padding: 11px 13px;
+}
+.pc-chat-md {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  word-break: break-word;
+}
+.pc-chat-md .pc-md-p {
+  margin: 0;
+}
+.pc-chat-md .pc-md-h {
+  margin: 4px 0 0;
+  font-weight: 700;
+  line-height: 1.45;
+  color: inherit;
+}
+.pc-chat-md .pc-md-h:first-child {
+  margin-top: 0;
+}
+.pc-chat-md .pc-md-h1,
+.pc-chat-md .pc-md-h2 {
+  font-size: 13.8px;
+}
+.pc-chat-md .pc-md-h3 {
+  font-size: 13.2px;
+}
+.pc-chat-md .pc-md-h4,
+.pc-chat-md .pc-md-h5,
+.pc-chat-md .pc-md-h6 {
+  font-size: 12.6px;
+}
+.pc-chat-md .pc-md-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pc-chat-md .pc-md-li {
+  margin: 0;
+}
+.pc-chat-md .pc-md-li::marker {
+  color: color-mix(in oklab, var(--pc-accent) 75%, currentColor);
+}
+.pc-chat-md .pc-md-li.is-sub {
+  margin-left: 14px;
+  list-style-type: circle;
+}
+.pc-chat-md strong {
+  font-weight: 650;
+}
+.pc-chat-md em {
+  font-style: italic;
+}
+.pc-chat-md .pc-md-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--pc-fill-strong);
+  border: 1px solid var(--pc-line-soft);
+}
+.pc-chat-md .pc-md-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--pc-fill-strong);
+  border: 1px solid var(--pc-line-soft);
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre;
+}
+.pc-chat-md .pc-md-hr {
+  border: 0;
+  border-top: 1px solid var(--pc-line-soft);
+  margin: 2px 0;
+}
+.pc-chat-md .pc-md-quote {
+  margin: 0;
+  padding: 4px 10px;
+  border-left: 2.5px solid color-mix(in oklab, var(--pc-accent) 55%, transparent);
+  background: color-mix(in oklab, currentColor 3%, transparent);
+  border-radius: 0 6px 6px 0;
+  opacity: 0.92;
+}
 .pc-chat-actions {
   padding-left: 2px;
 }
@@ -1327,6 +1448,12 @@ const PC_MODEL_OPTIONS = Object.freeze([
   { key: 'independent', label: '独立', title: '为剧情罗盘指定全局独立模型（所有对话共用）' }
 ])
 
+const PC_ATTACH_PRESET_OPTIONS = Object.freeze([
+  { key: 'off', label: '关闭', title: '不额外附加预设（默认；若本局开启了「后台任务附加预设」则仍随本局设置）' },
+  { key: 'game', label: '跟随本局', title: '将当前对局选用的酒馆预设加入到剧情罗盘发送构建中（不执行预设正则）' },
+  { key: 'custom', label: '指定预设', title: '从预设库选择一个预设加入到剧情罗盘发送构建中（不执行预设正则）' }
+])
+
 const PC_AUTO_UPDATE_PRESETS = Object.freeze([
   { value: 0, label: '关闭' },
   { value: 3, label: '每 3 楼' },
@@ -1465,6 +1592,13 @@ const PC_HELP = Object.freeze({
   blindBox: [
     '开启后，所有路线卡片的详细节拍、因果依据、收益风险与终局剧透都会被自动遮罩，仅保留路线标题、方向基调与世界内预兆风声，让你像玩未知剧本一样在正文中亲自探索。',
     '需要核对某张卡细节时，可随时点击该卡的「👀 临时查看此卡剧透」单独掀开，再点「🙈 收起剧透」恢复遮罩；关闭开关即全体切回明牌模式。'
+  ].join('\n'),
+
+  attachPreset: [
+    '控制剧情罗盘在推演路线、脑暴对话与拆书发送给模型时，是否将酒馆预设的前／中／后三段提示词加入到请求构建中（不执行预设正则）：',
+    '关闭（默认）：不额外附加预设，保持紧凑高信噪比的独立编剧上下文；若本局在「本局设置 → 功能」中开启了「后台任务附加预设」，仍会遵循本局设置。',
+    '跟随本局：自动将当前对局正在使用的酒馆预设加入到剧情罗盘发送构建中，无需开启全局后台任务预设。',
+    '指定预设：从预设库单独选择一个预设（例如破限预设或专用编剧预设），仅对剧情罗盘生效，不影响其他后台任务。'
   ].join('\n'),
 
   autoUpdate: [
@@ -1725,6 +1859,7 @@ function pcEmptyCompass() {
     pace: 'natural',
     stalledTurns: 0,
     blindBox: false,
+    attachPreset: 'off',
     customDirective: '',
     goal: { enabled: false, horizon: 'shortTerm', text: '' },
     novelRef: {
@@ -1796,6 +1931,200 @@ function pcActiveCompassSummary(compass) {
   return { shortTerm, midTerm, longTerm, any: shortTerm || midTerm || longTerm, count }
 }
 
+/**
+ * 兼容旧版被压平为单行的脑暴回复：仅当原文完全不含换行但包含明显块级 Markdown 标记时恢复分行。
+ */
+function pcNormalizeBrainstormMarkdown(text) {
+  let src = String(text || '').replace(/\r\n?/g, '\n').trim()
+  if (!src || src.includes('\n')) return src
+  if (!/(?:^|\s)(?:---|\*{3}|#{1,6}\s|[*-]\s+\*\*)/.test(src)) return src
+  src = src
+    .replace(/(?:^|\s)---(?=\s|$)/g, '\n\n---\n\n')
+    .replace(/([^\n])\s+(#{1,6}\s+)/g, '$1\n\n$2')
+    .replace(/([^\n])\s+([*-]\s+(?=\*\*))/g, '$1\n$2')
+    .replace(/([。！？；：”」）.!?:)])\s+([*-]\s+)/g, '$1\n$2')
+    .replace(/([。！？；：”」）.!?:)])\s+(\d+\.\s+(?=\*\*))/g, '$1\n$2')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return src
+}
+
+function pcRenderMarkdownInline(text, keyPrefix, depth = 0) {
+  const src = String(text || '')
+  if (!src) return []
+  if (depth > 3) return [src]
+  const out = []
+  const tokenRe = /`([^`\n]+)`|\*\*([^*\s\n](?:[^\n]*?[^*\s\n])?)\*\*|~~([^\s~\n](?:[^\n]*?[^\s~\n])?)~~|\*([^\s*\n](?:[^\n]*?[^\s*\n])?)\*/g
+  let pos = 0
+  let seq = 0
+  let match
+  while ((match = tokenRe.exec(src)) !== null) {
+    if (match.index > pos) out.push(src.slice(pos, match.index))
+    const key = keyPrefix + '-i' + (seq++)
+    if (match[1] !== undefined) {
+      out.push(h('code', { key, className: 'pc-md-code' }, match[1]))
+    } else if (match[2] !== undefined) {
+      out.push(h('strong', { key }, pcRenderMarkdownInline(match[2], key, depth + 1)))
+    } else if (match[3] !== undefined) {
+      out.push(h('del', { key }, pcRenderMarkdownInline(match[3], key, depth + 1)))
+    } else if (match[4] !== undefined) {
+      out.push(h('em', { key }, pcRenderMarkdownInline(match[4], key, depth + 1)))
+    }
+    pos = tokenRe.lastIndex
+  }
+  if (pos < src.length) out.push(src.slice(pos))
+  return out
+}
+
+function pcIsMarkdownBlockStart(line) {
+  return /^\s*(?:```|(?:---+|\*\*\*+|___+)\s*$|#{1,6}\s+|>\s?|[-*+•]\s+|\d+[.)]\s+)/.test(line)
+}
+
+function PcMarkdownText({ text }) {
+  const normalized = pcNormalizeBrainstormMarkdown(text)
+  if (!normalized) return null
+  const lines = normalized.split('\n')
+  const blocks = []
+  let i = 0
+  let seq = 0
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (!line.trim()) {
+      i += 1
+      continue
+    }
+
+    // 围栏代码块
+    const fenceMatch = line.match(/^\s*```(.*)$/)
+    if (fenceMatch) {
+      i += 1
+      const codeLines = []
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i])
+        i += 1
+      }
+      if (i < lines.length) i += 1
+      blocks.push(h('pre', { key: 'b' + (seq++), className: 'pc-md-pre' },
+        h('code', null, codeLines.join('\n'))))
+      continue
+    }
+
+    // 水平分隔线
+    if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+      blocks.push(h('hr', { key: 'b' + (seq++), className: 'pc-md-hr' }))
+      i += 1
+      continue
+    }
+
+    // 标题
+    const headingMatch = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*$/)
+    if (headingMatch) {
+      const level = Math.min(6, headingMatch[1].length)
+      const tag = level <= 2 ? 'h3' : (level === 3 ? 'h4' : 'h5')
+      const key = 'b' + (seq++)
+      blocks.push(h(tag, { key, className: 'pc-md-h pc-md-h' + level },
+        pcRenderMarkdownInline(headingMatch[2], key)))
+      i += 1
+      continue
+    }
+
+    // 引用块
+    if (/^\s*>\s?/.test(line)) {
+      const quoteLines = []
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^\s*>\s?/, ''))
+        i += 1
+      }
+      const key = 'b' + (seq++)
+      const children = []
+      quoteLines.forEach((ql, idx) => {
+        if (idx > 0) children.push(h('br', { key: key + '-br' + idx }))
+        children.push(...pcRenderMarkdownInline(ql, key + '-q' + idx))
+      })
+      blocks.push(h('blockquote', { key, className: 'pc-md-quote' }, children))
+      continue
+    }
+
+    // 无序列表
+    const ulFirst = line.match(/^(\s*)[-*+•]\s+(.+)$/)
+    if (ulFirst) {
+      const baseIndent = ulFirst[1].length
+      const items = []
+      const listKey = 'b' + (seq++)
+      while (i < lines.length) {
+        const m = lines[i].match(/^(\s*)[-*+•]\s+(.+)$/)
+        if (!m) break
+        const isSub = m[1].length >= baseIndent + 2
+        const itemLines = [m[2]]
+        i += 1
+        while (i < lines.length && lines[i].trim() && !pcIsMarkdownBlockStart(lines[i])) {
+          itemLines.push(lines[i].trim())
+          i += 1
+        }
+        const itemKey = listKey + '-li' + items.length
+        const content = []
+        itemLines.forEach((seg, idx) => {
+          if (idx > 0) content.push(h('br', { key: itemKey + '-br' + idx }))
+          content.push(...pcRenderMarkdownInline(seg, itemKey + '-s' + idx))
+        })
+        items.push(h('li', { key: itemKey, className: isSub ? 'pc-md-li is-sub' : 'pc-md-li' }, content))
+      }
+      blocks.push(h('ul', { key: listKey, className: 'pc-md-list' }, items))
+      continue
+    }
+
+    // 有序列表
+    const olFirst = line.match(/^(\s*)(\d+)[.)]\s+(.+)$/)
+    if (olFirst) {
+      const startNum = Number(olFirst[2]) || 1
+      const items = []
+      const listKey = 'b' + (seq++)
+      while (i < lines.length) {
+        const m = lines[i].match(/^(\s*)(\d+)[.)]\s+(.+)$/)
+        if (!m) break
+        const itemLines = [m[3]]
+        i += 1
+        while (i < lines.length && lines[i].trim() && !pcIsMarkdownBlockStart(lines[i])) {
+          itemLines.push(lines[i].trim())
+          i += 1
+        }
+        const itemKey = listKey + '-li' + items.length
+        const content = []
+        itemLines.forEach((seg, idx) => {
+          if (idx > 0) content.push(h('br', { key: itemKey + '-br' + idx }))
+          content.push(...pcRenderMarkdownInline(seg, itemKey + '-s' + idx))
+        })
+        items.push(h('li', { key: itemKey, className: 'pc-md-li' }, content))
+      }
+      blocks.push(h('ol', {
+        key: listKey,
+        className: 'pc-md-list is-ordered',
+        ...(startNum > 1 ? { start: startNum } : {})
+      }, items))
+      continue
+    }
+
+    // 普通段落
+    const paraLines = []
+    while (i < lines.length && lines[i].trim() && !pcIsMarkdownBlockStart(lines[i])) {
+      paraLines.push(lines[i].trimEnd())
+      i += 1
+    }
+    if (paraLines.length > 0) {
+      const key = 'b' + (seq++)
+      const children = []
+      paraLines.forEach((pl, idx) => {
+        if (idx > 0) children.push(h('br', { key: key + '-br' + idx }))
+        children.push(...pcRenderMarkdownInline(pl, key + '-p' + idx))
+      })
+      blocks.push(h('p', { key, className: 'pc-md-p' }, children))
+    }
+  }
+
+  return h('div', { className: 'pc-chat-md' }, blocks)
+}
+
 async function pcCall(ui, name, args) {
   if (!ui || typeof ui.callHost !== 'function') {
     throw new Error('当前宿主版本不支持插件后端调用')
@@ -1816,6 +2145,7 @@ function usePlotCompassState(ui, gameId) {
     modelSelection: 'background',
     plotCompass: pcEmptyCompass(),
     plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+    chatStream: null,
     latestAssistantTurn: 0,
     novelBlueprints: [],
     novelBlueprintTask: emptyTask,
@@ -1830,6 +2160,7 @@ function usePlotCompassState(ui, gameId) {
         modelSelection: 'background',
         plotCompass: pcEmptyCompass(),
         plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+        chatStream: null,
         latestAssistantTurn: 0,
         novelBlueprints: [],
         novelBlueprintTask: emptyTask,
@@ -1841,20 +2172,38 @@ function usePlotCompassState(ui, gameId) {
     let cancelled = false
     const applyPayload = data => {
       if (cancelled || !data || typeof data !== 'object') return
+      setState(prev => {
+        const nextTask = data.plotCompassTask ? data.plotCompassTask : prev.plotCompassTask
+        const taskStopped = nextTask && nextTask.status !== 'running'
+        const nextChatStream = taskStopped
+          ? null
+          : (Object.prototype.hasOwnProperty.call(data, 'chatStream')
+              ? (data.chatStream && typeof data.chatStream === 'object' ? data.chatStream : null)
+              : prev.chatStream)
+        return {
+          loaded: true,
+          enabled: typeof data.enabled === 'boolean' ? data.enabled : prev.enabled,
+          modelSelection: data.modelSelection || prev.modelSelection,
+          plotCompass: data.plotCompass ? data.plotCompass : prev.plotCompass,
+          plotCompassTask: nextTask,
+          chatStream: nextChatStream,
+          latestAssistantTurn: typeof data.latestAssistantTurn === 'number'
+            ? data.latestAssistantTurn
+            : prev.latestAssistantTurn,
+          novelBlueprints: Array.isArray(data.novelBlueprints) ? data.novelBlueprints : prev.novelBlueprints,
+          novelBlueprintTask: data.novelBlueprintTask ? data.novelBlueprintTask : prev.novelBlueprintTask,
+          scriptLibraryAvailable: typeof data.scriptLibraryAvailable === 'boolean'
+            ? data.scriptLibraryAvailable
+            : prev.scriptLibraryAvailable
+        }
+      })
+    }
+
+    const applyChatStream = streamData => {
+      if (cancelled) return
       setState(prev => ({
-        loaded: true,
-        enabled: typeof data.enabled === 'boolean' ? data.enabled : prev.enabled,
-        modelSelection: data.modelSelection || prev.modelSelection,
-        plotCompass: data.plotCompass ? data.plotCompass : prev.plotCompass,
-        plotCompassTask: data.plotCompassTask ? data.plotCompassTask : prev.plotCompassTask,
-        latestAssistantTurn: typeof data.latestAssistantTurn === 'number'
-          ? data.latestAssistantTurn
-          : prev.latestAssistantTurn,
-        novelBlueprints: Array.isArray(data.novelBlueprints) ? data.novelBlueprints : prev.novelBlueprints,
-        novelBlueprintTask: data.novelBlueprintTask ? data.novelBlueprintTask : prev.novelBlueprintTask,
-        scriptLibraryAvailable: typeof data.scriptLibraryAvailable === 'boolean'
-          ? data.scriptLibraryAvailable
-          : prev.scriptLibraryAvailable
+        ...prev,
+        chatStream: streamData && typeof streamData === 'object' ? streamData : null
       }))
     }
 
@@ -1864,6 +2213,9 @@ function usePlotCompassState(ui, gameId) {
 
     const unsubState = typeof ui.watchState === 'function'
       ? ui.watchState(id, 'compass', applyPayload)
+      : null
+    const unsubChatStream = typeof ui.watchState === 'function'
+      ? ui.watchState(id, 'chat-stream', applyChatStream)
       : null
     const unsubTurn = typeof ui.watchTurnState === 'function'
       ? ui.watchTurnState(id, turnState => {
@@ -1883,6 +2235,7 @@ function usePlotCompassState(ui, gameId) {
     return () => {
       cancelled = true
       if (typeof unsubState === 'function') unsubState()
+      if (typeof unsubChatStream === 'function') unsubChatStream()
       if (typeof unsubTurn === 'function') unsubTurn()
     }
   }, [ui, id])
@@ -1891,21 +2244,31 @@ function usePlotCompassState(ui, gameId) {
     if (!ui || !id) return Promise.resolve(null)
     return pcCall(ui, 'plot-compass:state', { gameId: id }).then(data => {
       if (data && typeof data === 'object') {
-        setState(prev => ({
-          loaded: true,
-          enabled: typeof data.enabled === 'boolean' ? data.enabled : prev.enabled,
-          modelSelection: data.modelSelection || prev.modelSelection,
-          plotCompass: data.plotCompass || prev.plotCompass,
-          plotCompassTask: data.plotCompassTask || prev.plotCompassTask,
-          latestAssistantTurn: typeof data.latestAssistantTurn === 'number'
-            ? data.latestAssistantTurn
-            : prev.latestAssistantTurn,
-          novelBlueprints: Array.isArray(data.novelBlueprints) ? data.novelBlueprints : prev.novelBlueprints,
-          novelBlueprintTask: data.novelBlueprintTask || prev.novelBlueprintTask,
-          scriptLibraryAvailable: typeof data.scriptLibraryAvailable === 'boolean'
-            ? data.scriptLibraryAvailable
-            : prev.scriptLibraryAvailable
-        }))
+        setState(prev => {
+          const nextTask = data.plotCompassTask || prev.plotCompassTask
+          const taskStopped = nextTask && nextTask.status !== 'running'
+          const nextChatStream = taskStopped
+            ? null
+            : (Object.prototype.hasOwnProperty.call(data, 'chatStream')
+                ? (data.chatStream && typeof data.chatStream === 'object' ? data.chatStream : null)
+                : prev.chatStream)
+          return {
+            loaded: true,
+            enabled: typeof data.enabled === 'boolean' ? data.enabled : prev.enabled,
+            modelSelection: data.modelSelection || prev.modelSelection,
+            plotCompass: data.plotCompass || prev.plotCompass,
+            plotCompassTask: nextTask,
+            chatStream: nextChatStream,
+            latestAssistantTurn: typeof data.latestAssistantTurn === 'number'
+              ? data.latestAssistantTurn
+              : prev.latestAssistantTurn,
+            novelBlueprints: Array.isArray(data.novelBlueprints) ? data.novelBlueprints : prev.novelBlueprints,
+            novelBlueprintTask: data.novelBlueprintTask || prev.novelBlueprintTask,
+            scriptLibraryAvailable: typeof data.scriptLibraryAvailable === 'boolean'
+              ? data.scriptLibraryAvailable
+              : prev.scriptLibraryAvailable
+          }
+        })
       }
       return data
     }).catch(() => null)
@@ -2072,6 +2435,9 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   const [modelCatalog, setModelCatalog] = useState([])
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [modelReasoning, setModelReasoning] = useState({ key: '', value: null, error: '' })
+  const [pickingCustomPreset, setPickingCustomPreset] = useState(false)
+  const [presetCatalog, setPresetCatalog] = useState({ presets: [], gamePresetPath: '', gamePresetTitle: '' })
+  const [presetCatalogLoading, setPresetCatalogLoading] = useState(false)
   const [customIntervalOpen, setCustomIntervalOpen] = useState(false)
   const [intervalDraft, setIntervalDraft] = useState('')
   const [customMaxRoutesOpen, setCustomMaxRoutesOpen] = useState(false)
@@ -2113,6 +2479,12 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   const compassModelKey = compassModelIsObject ? JSON.stringify({ provider: compassModel.provider, model: compassModel.model }) : ''
   const task = state.plotCompassTask || { status: 'idle', scope: 'all', error: '' }
   const isRunning = task.status === 'running'
+  const isChatRunning = isRunning && task.scope === 'chat'
+  const activeChatStream = isChatRunning && state.chatStream && typeof state.chatStream === 'object'
+    ? state.chatStream
+    : null
+  const activeChatStreamText = activeChatStream && typeof activeChatStream.text === 'string' ? activeChatStream.text : ''
+  const activeChatStreamToolStatus = activeChatStream && typeof activeChatStream.toolStatus === 'string' ? activeChatStream.toolStatus : ''
   const active = pcActiveCompassSummary(compass)
   const novelBlueprints = Array.isArray(state.novelBlueprints) ? state.novelBlueprints : []
   const novelTask = state.novelBlueprintTask || { status: 'idle', blueprintId: '', title: '', progressText: '', error: '' }
@@ -2153,6 +2525,10 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   // 与正文注入一致：超出预计轮数才加压，旧版节拍按连续 2 轮。
   const stallThreshold = Math.max(2, activeStageTurns)
   const blindBox = compass.blindBox === true
+  const rawAttachPreset = compass.attachPreset
+  const attachPresetIsObject = Boolean(rawAttachPreset && typeof rawAttachPreset === 'object' && rawAttachPreset.path)
+  const attachPresetMode = attachPresetIsObject ? 'custom' : (rawAttachPreset === 'game' ? 'game' : 'off')
+  const attachPresetPath = attachPresetIsObject ? String(rawAttachPreset.path) : ''
   const customDirective = String(compass.customDirective || '')
   const autoUpdateInterval = Number.isInteger(Number(compass.autoUpdateInterval)) && Number(compass.autoUpdateInterval) >= 0
     ? Math.min(100, Number(compass.autoUpdateInterval))
@@ -2204,6 +2580,7 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     setFocusedDigestOpen(false)
     setBrainstormHelpOpen(false)
     setPickingIndependentModel(false)
+    setPickingCustomPreset(false)
     setCustomIntervalOpen(false)
     setCustomMaxRoutesOpen(false)
     setNovelAddMode('')
@@ -2232,6 +2609,23 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     }
   }
 
+  async function loadPresetCatalog() {
+    if (!ui || !sessionId || presetCatalogLoading) return
+    setPresetCatalogLoading(true)
+    try {
+      const res = await pcCall(ui, 'plot-compass:preset-catalog', { gameId: sessionId })
+      setPresetCatalog({
+        presets: Array.isArray(res.presets) ? res.presets : [],
+        gamePresetPath: String(res.gamePresetPath || ''),
+        gamePresetTitle: String(res.gamePresetTitle || '')
+      })
+    } catch {
+      // 读取预设列表失败时保持当前列表，不打断面板交互
+    } finally {
+      setPresetCatalogLoading(false)
+    }
+  }
+
   async function openScriptLibrary() {
     if (!canOpenScriptLibrary) {
       setLocalError('当前宿主版本暂不支持直接跳转到剧本库，请从右侧栏手动切换「剧本库」。')
@@ -2257,6 +2651,13 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
       loadScriptSources()
     }
   }, [isVisible, novelAddMode, scriptLibraryAvailable])
+
+  useEffect(() => {
+    if (!ui || !sessionId || !isVisible) return
+    if (panelTab === 'settings' || pickingCustomPreset) {
+      loadPresetCatalog()
+    }
+  }, [ui, sessionId, isVisible, panelTab, pickingCustomPreset])
 
   async function updateNovelRef(patch, noticeText) {
     if (!sessionId || busyAction) return
@@ -2411,7 +2812,7 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     if (node && typeof node.scrollHeight === 'number') {
       node.scrollTop = node.scrollHeight
     }
-  }, [panelTab, chatHistory.length, isRunning])
+  }, [panelTab, chatHistory.length, isRunning, activeChatStreamText, activeChatStreamToolStatus])
 
   useEffect(() => {
     setDirectiveDraft(customDirective)
@@ -3413,6 +3814,87 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
           onChange: next => savePreferences({ blindBox: next }, next ? '已开启盲盒防剧透模式，卡片剧透详情已遮罩。' : '已切回明牌模式。')
         })),
 
+      (() => {
+        const activePresetTab = pickingCustomPreset ? 'custom' : attachPresetMode
+        const availablePresets = Array.isArray(presetCatalog.presets) ? presetCatalog.presets : []
+        const knownCustomPreset = !attachPresetIsObject || availablePresets.some(item => item && item.path === attachPresetPath)
+        const presetHint = activePresetTab === 'game'
+          ? (presetCatalog.gamePresetPath
+              ? '当前对局预设：' + (presetCatalog.gamePresetTitle || presetCatalog.gamePresetPath) + '（推演、脑暴与拆书时自动加入发送构建）'
+              : '当前对局尚未选用酒馆预设；本局选用预设后会自动加入发送构建')
+          : (activePresetTab === 'custom'
+              ? (attachPresetPath
+                  ? '推演、脑暴与拆书时将附加所选预设的前／中／后三段提示词（不执行预设正则）'
+                  : '请从下方预设库选择一个酒馆预设，选中后立即生效')
+              : '当前关闭：不额外附加预设（若本局开启了「后台任务附加预设」则仍按本局设置生效）')
+        return h(PcField, {
+          label: '附加预设',
+          help: PC_HELP.attachPreset,
+          hint: presetHint
+        },
+          h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': '剧情罗盘附加预设' },
+            PC_ATTACH_PRESET_OPTIONS.map(opt => {
+              const selected = activePresetTab === opt.key
+              return h('button', {
+                key: opt.key,
+                type: 'button',
+                className: 'pc-tab' + (selected ? ' is-active' : ''),
+                disabled: Boolean(busyAction),
+                'aria-pressed': selected ? 'true' : 'false',
+                title: opt.title,
+                onClick: () => {
+                  if (opt.key === 'custom') {
+                    setPickingCustomPreset(true)
+                    loadPresetCatalog()
+                    return
+                  }
+                  setPickingCustomPreset(false)
+                  if (attachPresetMode !== opt.key) {
+                    savePreferences(
+                      { attachPreset: opt.key },
+                      opt.key === 'game'
+                        ? '已开启附加预设（跟随本局预设），将加入到剧情罗盘发送构建中。'
+                        : '已关闭剧情罗盘附加预设。'
+                    )
+                  }
+                }
+              }, opt.label)
+            })),
+          activePresetTab === 'custom'
+            ? h('div', { className: 'pc-btn-row', style: { marginTop: '4px' } },
+                h('select', {
+                  className: 'pc-select',
+                  style: { flex: '1 1 160px', minWidth: 0 },
+                  'aria-label': '选择剧情罗盘附加预设',
+                  value: attachPresetPath,
+                  disabled: Boolean(busyAction) || presetCatalogLoading,
+                  onChange: e => {
+                    const val = e.target.value
+                    if (!val) return
+                    setPickingCustomPreset(false)
+                    const chosen = availablePresets.find(item => item && item.path === val)
+                    savePreferences(
+                      { attachPreset: { path: val } },
+                      '已附加预设「' + (chosen ? chosen.title : val) + '」到剧情罗盘发送构建中。'
+                    )
+                  }
+                },
+                  !attachPresetPath ? h('option', { value: '' }, presetCatalogLoading ? '正在加载预设库…' : (availablePresets.length > 0 ? '选择要附加的酒馆预设' : '预设库暂无可用预设')) : null,
+                  !knownCustomPreset && attachPresetPath ? h('option', { value: attachPresetPath }, attachPresetPath + '（当前不可用）') : null,
+                  availablePresets.map(item => {
+                    const pc = item.phaseCounts || {}
+                    const counts = '前' + (pc.front || 0) + '/中' + (pc.middle || 0) + '/后' + (pc.back || 0)
+                    return h('option', { key: item.path, value: item.path }, (item.title || item.path) + ' · ' + counts)
+                  })),
+                h(PcBtn, {
+                  small: true,
+                  disabled: presetCatalogLoading || Boolean(busyAction),
+                  title: '刷新预设库列表',
+                  onClick: loadPresetCatalog
+                }, presetCatalogLoading ? '…' : '↻'))
+            : null)
+      })(),
+
       h(PcField, {
         label: '自动更新间隔',
         help: PC_HELP.autoUpdate,
@@ -4028,52 +4510,71 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     h('div', { ref: chatFeedRef, className: 'pc-chat-feed', 'aria-label': '剧情罗盘脑暴对话记录' },
       activeFocusedRoute ? h('div', { className: 'pc-feed-divider' },
         h('span', null, '已载入「' + activeFocusedRoute.route.title + '」上下文')) : null,
-      chatHistory.length === 0
+      chatHistory.length === 0 && !isChatRunning
         ? h('div', { className: 'pc-empty pc-brainstorm-empty' },
             h('strong', null, activeFocusedRoute ? '围绕「' + activeFocusedRoute.route.title + '」开始细化' : '💬 编剧搭档脑暴台'),
             h('p', { className: 'pc-hint' },
               activeFocusedRoute
                 ? '你可以追问这条路线的阻力升级、人物反制或反转节奏；讨论满意后可一键更新对应路线卡片，或直接设为临时微调引导。'
                 : '在这里像和编剧搭档聊天一样自由试探剧情点子、挖掘世界书暗线或打磨人物动机。对话不会覆盖现有路线，满意后再一键落盘。'))
-        : chatHistory.map(msg => {
-            const isUser = msg.role === 'user'
-            const scopeBadge = msg.scopeApplied === 'shortTerm' ? '今期'
-              : msg.scopeApplied === 'midTerm' ? '中期'
-              : msg.scopeApplied === 'longTerm' ? '长期'
-              : msg.scopeApplied === 'all' ? '全部' : ''
-            const applyTargetHorizon = activeFocusedRoute ? activeFocusedRoute.horizon : 'shortTerm'
-            const applyTargetLabel = activeFocusedRoute ? '更新' + activeFocusedRoute.horizonMeta.label + '路线' : '应用为今期'
-            return h('div', { key: msg.id, className: 'pc-chat-msg ' + (isUser ? 'is-user' : 'is-assistant') },
-              !isUser ? h('div', { className: 'pc-chat-card-head' },
-                h('span', { className: 'pc-chat-role-tag' }, activeFocusedRoute ? '路线细化建议' : '导演策略建议')) : null,
-              h('div', { className: 'pc-chat-bubble' }, msg.text),
-              !isUser ? h('div', { className: 'pc-btn-row pc-chat-actions' },
-                scopeBadge
-                  ? h(PcChip, {
-                      tone: 'ok',
-                      onClick: () => {
-                        if (msg.scopeApplied && msg.scopeApplied !== 'all') setActiveHorizon(msg.scopeApplied)
-                        setPanelTab('routes')
-                      }
-                    }, '★ 已更新「' + scopeBadge + '」路线 · 查看 →')
-                  : h(Fragment, null,
-                      h(PcChip, {
-                        active: true,
-                        disabled: isRunning || Boolean(busyAction),
-                        title: '将上面讨论的方案立即生成并更新对应跨度路线卡片',
-                        onClick: () => applyBrainstormIdea(applyTargetHorizon, msg.text)
-                      }, '✨ ' + applyTargetLabel),
-                      h(PcChip, {
-                        disabled: isRunning || Boolean(busyAction),
-                        title: '将上面讨论的方案同步规划进今/中/长期全部路线',
-                        onClick: () => applyBrainstormIdea('all', msg.text)
-                      }, '✦ 应用为全局'),
-                      h(PcChip, {
-                        disabled: isRunning || Boolean(busyAction),
-                        title: '不重推路线，将此思路精炼写入「微调引导」，下轮正文立即生效',
-                        onClick: () => applyIdeaAsDirective(msg.text)
-                      }, '设为微调'))) : null)
-          })),
+        : h(Fragment, null,
+            chatHistory.map(msg => {
+              const isUser = msg.role === 'user'
+              const scopeBadge = msg.scopeApplied === 'shortTerm' ? '今期'
+                : msg.scopeApplied === 'midTerm' ? '中期'
+                : msg.scopeApplied === 'longTerm' ? '长期'
+                : msg.scopeApplied === 'all' ? '全部' : ''
+              const applyTargetHorizon = activeFocusedRoute ? activeFocusedRoute.horizon : 'shortTerm'
+              const applyTargetLabel = activeFocusedRoute ? '更新' + activeFocusedRoute.horizonMeta.label + '路线' : '应用为今期'
+              return h('div', { key: msg.id, className: 'pc-chat-msg ' + (isUser ? 'is-user' : 'is-assistant') },
+                !isUser ? h('div', { className: 'pc-chat-card-head' },
+                  h('span', { className: 'pc-chat-role-tag' }, activeFocusedRoute ? '路线细化建议' : '导演策略建议')) : null,
+                h('div', { className: 'pc-chat-bubble' + (!isUser ? ' is-markdown' : '') },
+                  isUser ? msg.text : h(PcMarkdownText, { text: msg.text })),
+                !isUser ? h('div', { className: 'pc-btn-row pc-chat-actions' },
+                  scopeBadge
+                    ? h(PcChip, {
+                        tone: 'ok',
+                        onClick: () => {
+                          if (msg.scopeApplied && msg.scopeApplied !== 'all') setActiveHorizon(msg.scopeApplied)
+                          setPanelTab('routes')
+                        }
+                      }, '★ 已更新「' + scopeBadge + '」路线 · 查看 →')
+                    : h(Fragment, null,
+                        h(PcChip, {
+                          active: true,
+                          disabled: isRunning || Boolean(busyAction),
+                          title: '将上面讨论的方案立即生成并更新对应跨度路线卡片',
+                          onClick: () => applyBrainstormIdea(applyTargetHorizon, msg.text)
+                        }, '✨ ' + applyTargetLabel),
+                        h(PcChip, {
+                          disabled: isRunning || Boolean(busyAction),
+                          title: '将上面讨论的方案同步规划进今/中/长期全部路线',
+                          onClick: () => applyBrainstormIdea('all', msg.text)
+                        }, '✦ 应用为全局'),
+                        h(PcChip, {
+                          disabled: isRunning || Boolean(busyAction),
+                          title: '不重推路线，将此思路精炼写入「微调引导」，下轮正文立即生效',
+                          onClick: () => applyIdeaAsDirective(msg.text)
+                        }, '设为微调'))) : null)
+            }),
+            isChatRunning ? h('div', {
+              key: '__streaming__',
+              className: 'pc-chat-msg is-assistant is-streaming',
+              'aria-live': 'polite'
+            },
+              h('div', { className: 'pc-chat-card-head' },
+                h('span', { className: 'pc-chat-role-tag' }, activeFocusedRoute ? '路线细化建议' : '导演策略建议'),
+                h('span', { className: 'pc-chat-stream-status' },
+                  h(PcSpinner),
+                  h('span', null, activeChatStreamToolStatus || (activeChatStreamText ? '正在输出…' : '正在构思回复…')))),
+              h('div', { className: 'pc-chat-bubble is-markdown is-streaming' },
+                activeChatStreamText
+                  ? h(Fragment, null,
+                      h(PcMarkdownText, { text: activeChatStreamText }),
+                      h('span', { className: 'pc-stream-cursor', 'aria-hidden': 'true' }))
+                  : h('span', { className: 'pc-chat-stream-placeholder' },
+                      activeChatStreamToolStatus || '正在结合人物卡、当前定格与世界书构思回复…'))) : null)),
 
     h('div', { className: 'pc-brainstorm-composer' },
       h('div', { className: 'pc-quick-chips', role: 'group', 'aria-label': '快捷灵感提示' },
@@ -4290,7 +4791,9 @@ exports.__test = {
   pcEmptyCompass,
   pcActiveGoal,
   pcMidPhaseLabel,
-  pcActiveCompassSummary
+  pcActiveCompassSummary,
+  pcNormalizeBrainstormMarkdown,
+  PcMarkdownText
 }
     return module.exports
   }

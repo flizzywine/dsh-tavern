@@ -212,3 +212,35 @@ test('后台多步工具循环中，middle 与 back 在第 1 步与第 2 步之�
     await offRun.runner.dispose()
   }
 })
+
+test('插件任务显式传入 preset 选项时透传给 resolveRuntimePresetSnapshot 并按需注入三段预设', async () => {
+  const received = []
+  const snapshot = presetSnapshotFixture()
+  const { runner, stepLogs } = mockRunner({
+    resolveRuntimePresetSnapshot: async input => {
+      received.push(input)
+      if (input.preset === 'game' || input.preset?.path === 'presets/director.json') return snapshot
+      return null
+    }
+  })
+  try {
+    await runner.run({
+      sessionId: 'parent', persistent: false, task: 'plugin', pluginName: 'dsh-tavern-plot-compass',
+      selection: { provider: 'p', model: 'm' }, ownPrefix: true, system: '罗盘系统', taskText: '推演路线',
+      preset: 'game'
+    })
+    await runner.run({
+      sessionId: 'parent', persistent: false, task: 'plugin', pluginName: 'dsh-tavern-plot-compass',
+      selection: { provider: 'p', model: 'm' }, ownPrefix: true, system: '罗盘系统', taskText: '推演路线',
+      preset: { path: 'presets/director.json' }
+    })
+    assert.equal(received[0].preset, 'game')
+    assert.deepEqual(received[1].preset, { path: 'presets/director.json' })
+    for (const log of stepLogs) {
+      const texts = log.decisionMessages.map(m => JSON.stringify(m.content)).join('\n')
+      assert.match(texts, /中段：.*规则/)
+    }
+  } finally {
+    await runner.dispose()
+  }
+})

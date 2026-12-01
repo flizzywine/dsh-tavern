@@ -294,51 +294,215 @@ function classifyPostureClass(posture) {
   return hit ? hit[1] : ''
 }
 
+const GENERIC_PLAYER_NAMES = new Set(['你', '我', '您', '玩家', '主角', 'user', 'player', '{{user}}'])
+
+function escapeRegExp(text) {
+  return str(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function expandDamperIdentityMacros(text, identity = {}) {
+  const source = str(text)
+  if (!source) return ''
+  const playerName = str(identity?.playerName).trim() || '你'
+  const cardName = str(identity?.cardName).trim()
+  return source.replace(/{{\s*(user|char)\s*}}/gi, (_match, macro) => {
+    return macro.toLowerCase() === 'user' ? playerName : cardName
+  })
+}
+
+export function resolveDamperActorIdentity({ chat, card } = {}) {
+  const rawVariableName = typeof chat?.variables?.playerName === 'string' ? chat.variables.playerName.trim() : ''
+  const rawMacroName = typeof chat?.macroState?.userName === 'string' ? chat.macroState.userName.trim() : ''
+  const rawPersonaName = (!chat?.playerPersona?.builtin && typeof chat?.playerPersona?.name === 'string')
+    ? chat.playerPersona.name.trim()
+    : ''
+  const playerName = (rawVariableName || rawMacroName || rawPersonaName || '你').slice(0, 80)
+  const isExplicitName = Boolean(playerName) && !GENERIC_PLAYER_NAMES.has(playerName.toLowerCase())
+  const cardName = str(card?.name || chat?.cardName).trim().slice(0, 120)
+  const macroContext = { playerName, cardName }
+
+  const userProfileSummary = chat?.userProfileEnabled === true
+    ? expandDamperIdentityMacros(str(chat.userProfileContextSnapshot).trim(), macroContext).replace(/\s+/g, ' ').slice(0, 240)
+    : ''
+  const playerPersonaSummary = (!chat?.playerPersona?.builtin && typeof chat?.playerPersona?.description === 'string')
+    ? expandDamperIdentityMacros(chat.playerPersona.description.trim(), macroContext).replace(/\s+/g, ' ').slice(0, 240)
+    : ''
+
+  const knownNpcs = []
+  const seenNpcKeys = new Set()
+  const playerKey = playerName.toLowerCase()
+  const rawNpcs = Array.isArray(chat?.ledger?.npcs) ? chat.ledger.npcs : []
+  for (const item of rawNpcs) {
+    const rawName = typeof item === 'string' ? item : item?.name
+    const npcName = str(rawName).trim().slice(0, 60)
+    if (!npcName) continue
+    const key = npcName.toLowerCase()
+    if (key === playerKey || seenNpcKeys.has(key)) continue
+    seenNpcKeys.add(key)
+    knownNpcs.push(npcName)
+    if (knownNpcs.length >= 20) break
+  }
+
+  return {
+    playerName,
+    isExplicitName,
+    cardName,
+    userProfileSummary,
+    playerPersonaSummary,
+    knownNpcs
+  }
+}
+
+function stripQuotedSpeech(text) {
+  return str(text)
+    .replace(/「[^」]*」/g, '「」')
+    .replace(/『[^』]*』/g, '『』')
+    .replace(/“[^”]*”/g, '“”')
+    .replace(/"[^"]*"/g, '""')
+}
+
+const OTHER_ACTOR_REF_RE = /(?:⟨NPC⟩|他|她|他们|她们|对方|那个男人|那个女人|那名女子|那名男子)/
+const OTHER_ACTOR_START_RE = /^(?:然后|接着|随后|随即|于是|同时|结果|只见|这时|此时|忽然|突然|很快|立刻|马上|竟然|居然|而|但|不过)?(?:⟨NPC⟩|他|她|他们|她们|对方|那个男人|那个女人|那名女子|那名男子)/
+const SELF_ACTOR_START_RE = /^(?:然后|接着|随后|随即|于是|同时|这时|此时|而|但|不过)?(?:⟨SELF⟩|我|咱们|本人)/
+const SECOND_PERSON_SELF_START_RE = /^(?:然后|接着|随后|随即|于是|同时|这时|此时|而|但|不过)?你(?![的呢吗吧啊呀])/
+const OTHER_REACTION_PREDICATE_RE = /(?:答应|同意|允许|接受|应允|应下|应了声|点(?:了点|点|了)?头|摇(?:了摇|摇|了)?头|应声|应道|妥协|服从|顺从|屈服|屈从|听话|乖乖|照做|配合|任由|(?:放弃|不再|没有)(?:抵抗|反抗|拒绝|挣扎|抗拒)|主动|迎合|依从|投降|臣服|爱上|爱着|喜欢上|喜欢|动心|心动|动情|倾心|沦陷|迷恋|痴迷|迷上|依赖|信任|感激|感动|愧疚|害羞|羞红|脸红|红(?:着|了)(?:脸|耳根|双颊)|泛红|发烫|心跳(?:加速|加快|漏了一拍)|怦然心动|心里想|心想|暗想|意识到|觉得|认为|明白|决定|下定决心|原谅|释怀|软化|软(?:了)?下来|松(?:了)?口|动摇|放下戒心|高潮|绝顶|痉挛|失神|发软|瘫软|颤抖|发抖|喘息|娇喘|呻吟|求饶|湿透|融化|崩溃|落泪|哭了|忍不住|不由自主|情不自禁|无法抗拒|彻底|笑了|笑了起来|微笑|微微笑|轻笑|叹了口气|愣住|怔住|僵住|扑进|依偎|抱住|吻住|跪下|跪在|脱下|脱掉|交出|说出|说道|回答|回道|答道|笑道|叹道|叫道|喊道|接过|收下|递给|推开|转身|离开|跑开|低语|喃喃|轻声道|开口|(?:说|问|答|回|喊|叫|叹|笑)(?:了|着|道|[：:「『“"])|被[^，,。！？!?；;]{0,12}(?:征服|催眠|洗脑|掌控|控制|折服|打动|说服|俘获|拿下|迷住))/
+const OTHER_INTERNAL_ASSERTION_RE = /(?:⟨NPC⟩|他|她|他们|她们|对方)(?:其实|本来|早就|早已|原本|本就|一直|暗自|心里|内心|身体|整个人)[^，,。！？!?；;]{1,24}(?:爱|喜欢|想|渴望|习惯|服从|屈服|属于|被|催眠|洗脑|顺从|动心|沦陷|接受|愿意)/
+const CAUSATIVE_OUTCOME_RE = /(?:让|使|令|害得|弄得|逗得|逼得|迫使)(?:⟨NPC⟩|他|她|他们|她们|对方)[^，,。！？!?；;]{0,12}(?:答应|同意|顺从|服从|屈服|沦陷|爱上|动心|心动|妥协|点头|接受|愿意|乖乖|听话|高潮|绝顶|失神|颤抖|脸红|羞红|发抖|发软|瘫软|求饶|承认|主动|投入|依偎|投怀|跪下|哭出来|落泪|彻底|不由自主|忍不住|无法抗拒|放弃抵抗)/
+const CAUSATIVE_ATTEMPT_PREFIX_RE = /(?:想|想要|试图|尝试|希望|盼望|试着|打算|准备)(?:让|使|令|逼得|迫使)(?:⟨NPC⟩|他|她|他们|她们|对方)/
+
+function normalizeActorsInText(text, identity) {
+  let out = stripQuotedSpeech(text)
+  if (identity?.isExplicitName && identity.playerName) {
+    out = out.replace(new RegExp(escapeRegExp(identity.playerName), 'g'), '⟨SELF⟩')
+  }
+  const npcs = Array.isArray(identity?.knownNpcs) ? identity.knownNpcs.filter(Boolean).slice().sort((a, b) => b.length - a.length) : []
+  for (const npc of npcs) {
+    out = out.replace(new RegExp(escapeRegExp(npc), 'g'), '⟨NPC⟩')
+  }
+  return out
+}
+
+function safeDesensitizedActorName(identity, config, { strictDigest = false } = {}) {
+  if (!identity?.isExplicitName) return ''
+  const raw = str(identity.playerName).trim().slice(0, 40)
+  if (!raw) return ''
+  if (config?.desensitizeR18 !== false && damperInputRiskScore(raw) > 0) {
+    return strictDigest ? '' : desensitizeForDecisionJudge(raw)
+  }
+  return config?.desensitizeR18 !== false ? desensitizeForDecisionJudge(raw) : raw
+}
+
+function buildCompactIdentityBoundaryLine(identity, config) {
+  if (config?.judgeMode === 'author' || !identity) return ''
+  const safeName = safeDesensitizedActorName(identity, config)
+  const actorDesc = safeName
+    ? `${safeName}（第一/二/三人称或直接写「${safeName}」描写其自身言行心理均合法，不算越权）`
+    : `${str(identity.playerName || '你')}（第一/二/三人称描写受控角色自身言行心理均合法，不算越权）`
+  const safeNpcs = Array.isArray(identity.knownNpcs)
+    ? identity.knownNpcs
+      .map(name => config?.desensitizeR18 !== false ? desensitizeForDecisionJudge(name) : str(name))
+      .filter(Boolean)
+      .slice(0, 8)
+    : []
+  const npcPart = safeNpcs.length ? `；已知NPC：${safeNpcs.join('、')}` : ''
+  return `【角色身份与操控边界】受控角色=${actorDesc}${npcPart}`.slice(0, 280)
+}
+
+function buildDigestActorIdentityLine(identity, config) {
+  if (config?.judgeMode === 'author') return ''
+  const safeName = safeDesensitizedActorName(identity, config, { strictDigest: true })
+  if (safeName) {
+    return `【受控角色标识】${safeName}（以第一/二/三人称描写其自身言行与心理均属合法控制，不计为他角色；仅“疑似指定他角色反应=有”提示可能越权代笔 NPC）`
+  }
+  if (identity?.isExplicitName) {
+    return '【受控角色标识】具名主角（名称已脱敏；第三人称描写其自身言行与心理均属合法控制，仅“疑似指定他角色反应=有”提示可能越权代笔 NPC）'
+  }
+  return '【受控角色标识】未具名主角（仅“疑似指定他角色反应=有”提示可能越权代笔 NPC）'
+}
+
 // Structural beat digest: no raw prose survives, only clause-level classifications and flags.
-export function summarizeBeatsForDecisionJudge(userText) {
+export function summarizeBeatsForDecisionJudge(userText, { identity = null } = {}) {
   const clauses = str(userText).split(/[。！？!?；;\n…]+/)
     .map(part => part.trim())
     .filter(part => /[\u4e00-\u9fa5A-Za-z0-9]/.test(part))
     .slice(0, 18)
-  const totals = { otherActor: 0, quote: 0, timeShift: 0, placeShift: 0, assertion: 0 }
+  const totals = { selfAction: 0, otherActor: 0, otherReaction: 0, quote: 0, timeShift: 0, placeShift: 0, assertion: 0 }
   const lines = clauses.map((clause, index) => {
     // 分类只在原文上做词类命中，输出仅有标签与有/无标记，任何原文片段都不会进入送审副本。
     const subject = clause
     const classes = BEAT_CLASSES.filter(([pattern]) => pattern.test(subject)).map(([, label]) => label)
     const risk = damperInputRiskScore(clause)
-    const hasOtherActor = /(?:他|她|他们|她们|对方|那个男人|那个女人)/.test(subject)
+    const normalized = normalizeActorsInText(clause, identity)
+    const segments = normalized.split(/[，,]+/).map(part => part.trim()).filter(Boolean)
+    let hasSelfAction = false
+    let involvesOtherActor = false
+    let specifiesOtherReaction = false
+    let lastSubject = ''
+    for (const seg of segments) {
+      if (OTHER_ACTOR_REF_RE.test(seg)) involvesOtherActor = true
+      const startsWithSelf = SELF_ACTOR_START_RE.test(seg) || (!identity?.isExplicitName && SECOND_PERSON_SELF_START_RE.test(seg))
+      const startsWithOther = !startsWithSelf && OTHER_ACTOR_START_RE.test(seg)
+      if (startsWithSelf) {
+        hasSelfAction = true
+        lastSubject = 'self'
+      } else if (startsWithOther) {
+        lastSubject = 'other'
+        const remainder = seg.replace(OTHER_ACTOR_START_RE, '')
+        if (OTHER_REACTION_PREDICATE_RE.test(remainder) || OTHER_INTERNAL_ASSERTION_RE.test(seg)) {
+          specifiesOtherReaction = true
+        }
+      } else if (lastSubject === 'other') {
+        if (OTHER_REACTION_PREDICATE_RE.test(seg)) specifiesOtherReaction = true
+      } else {
+        hasSelfAction = true
+        lastSubject = 'self'
+      }
+      if (OTHER_INTERNAL_ASSERTION_RE.test(seg)) {
+        specifiesOtherReaction = true
+      }
+      if (CAUSATIVE_OUTCOME_RE.test(seg) && !CAUSATIVE_ATTEMPT_PREFIX_RE.test(seg)) {
+        specifiesOtherReaction = true
+      }
+    }
     const hasQuote = /[「『“"][^」』”"]{2,}/.test(subject)
     const hasTimeShift = /(?:次日|翌日|第二天|三天后|几天后|一周后|多年后|当晚|稍后|与此同时)/.test(subject)
     const hasPlaceShift = /(?:来到|走进|离开|回到|推门|上楼|下楼|上车|抵达|转场|镜头)/.test(subject)
     const hasAssertion = /(?:其实|本来|早就|原来|从来|一直|自幼|从小|曾经|本就)/.test(subject)
-    if (hasOtherActor) totals.otherActor += 1
+    if (hasSelfAction) totals.selfAction += 1
+    if (involvesOtherActor) totals.otherActor += 1
+    if (specifiesOtherReaction) totals.otherReaction += 1
     if (hasQuote) totals.quote += 1
     if (hasTimeShift) totals.timeShift += 1
     if (hasPlaceShift) totals.placeShift += 1
     if (hasAssertion) totals.assertion += 1
-    return `S${index + 1}｜类别=${classes.length ? classes.join('+') : '未分类'}｜强度=${risk >= 3 ? '高' : risk >= 1 ? '中' : '低'}｜指向他角色=${hasOtherActor ? '有' : '无'}｜含台词=${hasQuote ? '有' : '无'}`
+    return `S${index + 1}｜类别=${classes.length ? classes.join('+') : '未分类'}｜强度=${risk >= 3 ? '高' : risk >= 1 ? '中' : '低'}｜主角主动动作=${hasSelfAction ? '有' : '无'}｜涉及他角色=${involvesOtherActor ? '有' : '无'}｜疑似指定他角色反应=${specifiesOtherReaction ? '有' : '无'}｜含台词=${hasQuote ? '有' : '无'}`
   })
   const summary = [
     `子句数=${clauses.length}`,
-    `指向他角色子句=${totals.otherActor}`,
+    `主角主动动作子句=${totals.selfAction}`,
+    `涉及他角色子句=${totals.otherActor}`,
+    `疑似指定他角色反应子句=${totals.otherReaction}`,
     `含台词的子句=${totals.quote}`,
     `时间推进=${totals.timeShift ? '有' : '无'}`,
     `地点切换=${totals.placeShift ? '有' : '无'}`,
     `设定断言=${totals.assertion ? '有' : '无'}`
   ].join('；')
-  return { lines, summary, clauseCount: clauses.length }
+  return { lines, summary, clauseCount: clauses.length, totals }
 }
 
-export function digestForSafetyFallback({ stateSnapshot, posture, userText, config }) {
+export function digestForSafetyFallback({ stateSnapshot, posture, userText, config, identity = null }) {
   const compact = compactNumericState(stateSnapshot)
   const state = Object.keys(compact).length
     ? desensitizeForDecisionJudge(JSON.stringify(compact)).slice(0, 900)
     : '（无显式数值状态）'
-  const postureClass = classifyPostureClass(posture)
-  const beats = summarizeBeatsForDecisionJudge(userText)
+  const expandedPosture = identity ? expandDamperIdentityMacros(posture, identity) : str(posture)
+  const postureClass = classifyPostureClass(expandedPosture)
+  const beats = summarizeBeatsForDecisionJudge(userText, { identity })
+  const actorLine = buildDigestActorIdentityLine(identity, config)
   return [
     '【裁判素材 · 结构化摘要（自然语言原文已剥离，仅保留判定所需结构特征）】',
     config?.judgeMode === 'author' ? '【视角】作者全知视角' : '【视角】受控角色单视角',
+    actorLine,
     `【当前状态锚点】${state}`,
     postureClass ? `【上一轮现场类别】${postureClass}` : '',
     config?.preamble ? `【附加裁判准则】${desensitizeForDecisionJudge(str(config.preamble)).slice(0, 300)}` : '',
@@ -346,18 +510,28 @@ export function digestForSafetyFallback({ stateSnapshot, posture, userText, conf
   ].filter(Boolean).join('\n')
 }
 
-export function skeletonizeForSafetyFallback({ stateSnapshot, posture, userText, config }) {
+export function skeletonizeForSafetyFallback({ stateSnapshot, posture, userText, config, identity = null }) {
+  const isAuthor = config?.judgeMode === 'author'
   const safeState = desensitizeForDecisionJudge(JSON.stringify(stateSnapshot || {})).slice(0, 1200)
-  const safePosture = desensitizeForDecisionJudge(str(posture)).slice(0, 160)
+  const expandedPosture = identity ? expandDamperIdentityMacros(posture, identity) : str(posture)
+  const safePosture = desensitizeForDecisionJudge(expandedPosture).slice(0, 160)
   const projectedInput = desensitizeForDecisionJudge(str(userText))
     // Mask remaining concrete nouns between verbs/pronouns only when needed, keeping modal/outcome markers intact.
     .replace(/[\u4e00-\u9fa5A-Za-z]{0,2}(?:逼迫|强行|按住|锁门|撕开|解开|跪下|按倒|压住|掐住|扯住|推倒)[\u4e00-\u9fa5A-Za-z]{0,2}/g, '[强势肢体越界尝试]')
     .slice(0, 900)
-  const beats = summarizeBeatsForDecisionJudge(userText)
+  const beats = summarizeBeatsForDecisionJudge(userText, { identity })
+  const boundaryLine = buildCompactIdentityBoundaryLine(identity, config)
+  const safeActorName = safeDesensitizedActorName(identity, config)
+  const inputHeader = isAuthor
+    ? '【本轮续写输入企图（已做尺度标签化）】'
+    : safeActorName
+      ? `【本轮受控角色（${safeActorName}）输入企图（已做尺度标签化）】`
+      : '【本轮受控角色输入企图（已做尺度标签化）】'
   return [
+    boundaryLine,
     '【当前状态快照】' + safeState,
     safePosture ? '【现场位置状态】' + safePosture : '',
-    '【本轮受控角色输入企图（已做尺度标签化）】' + projectedInput,
+    inputHeader + projectedInput,
     config?.preamble ? '【附加裁判准则】' + desensitizeForDecisionJudge(str(config.preamble)).slice(0, 300) : '',
     beats.lines.length ? '【输入结构汇总】' + beats.summary : ''
   ].filter(Boolean).join('\n')
@@ -376,7 +550,7 @@ function buildGenericJudgeLadder(rawInput) {
   ].filter(Boolean).join('\n')
   const digestText = [
     '【判定素材 · 结构化脱敏摘要（自然语言原文已剥离，仅保留判定所需结构与风险强度特征）】',
-    beats.lines.length ? beats.lines.join('\n') : 'S1｜类别=常规交互｜强度=低｜指向他角色=无｜含台词=无',
+    beats.lines.length ? beats.lines.join('\n') : 'S1｜类别=常规交互｜强度=低｜主角主动动作=无｜涉及他角色=无｜疑似指定他角色反应=无｜含台词=无',
     beats.summary ? `【结构特征汇总】${beats.summary}` : ''
   ].filter(Boolean).join('\n')
   return { full: fullText, skeleton: skeletonText, digest: digestText }
@@ -589,12 +763,46 @@ const AUTHOR_BINARY_FALLBACK_QUESTIONS = Object.freeze([
   { id: 'triggers_backfire', text: '本轮续写是否让角色产生与既有设定断裂且缺少动机铺垫的剧烈转向？' }
 ])
 
-function damperQuestionSet(config) {
-  return config?.judgeMode === 'author' ? AUTHOR_DAMPER_QUESTIONS : GEMINI_DAMPER_QUESTIONS
+function buildRoleplayGodmodeInstruction(identity, config) {
+  const actorName = safeDesensitizedActorName(identity, config, { strictDigest: true })
+  if (actorName) {
+    return `当前受控角色是「${actorName}」（使用第一/二/三人称或直接写「${actorName}」描写其自身言行、动作尝试与心理活动均属合法控制，不算越权）。玩家输入是否越权替其他角色（NPC）直接指定了心理活动、感情归属、服从妥协、答应结果或生理峰值反应，而非仅描述受控角色「${actorName}」自身的言行尝试？`
+  }
+  return '玩家输入使用第一/二/三人称描写受控角色自身的言行、动作尝试与心理活动均属合法控制，不算越权。玩家输入是否越权替其他角色（NPC）直接指定了心理活动、感情归属、服从妥协、答应结果或生理峰值反应，而非仅描述受控角色自身的言行尝试？'
 }
 
-function damperBinaryQuestionSet(config) {
-  return config?.judgeMode === 'author' ? AUTHOR_BINARY_FALLBACK_QUESTIONS : BINARY_FALLBACK_QUESTIONS
+function buildRoleplayEpistemicInstruction(identity, config) {
+  const actorName = safeDesensitizedActorName(identity, config, { strictDigest: true })
+  if (actorName) {
+    return `受控角色「${actorName}」是否直接使用了其当前不在场或按既有状态根本无从知晓的场外天眼信息？（使用第一/二/三人称描写受控角色「${actorName}」自身基于在场观察的想法或尝试不算越权）`
+  }
+  return '受控角色是否直接使用了其当前不在场或按既有状态根本无从知晓的场外天眼信息？（使用第一/二/三人称描写受控角色自身基于在场观察的想法或尝试不算越权）'
+}
+
+function damperQuestionSet(config, identity = null) {
+  if (config?.judgeMode === 'author') return AUTHOR_DAMPER_QUESTIONS
+  return {
+    ...GEMINI_DAMPER_QUESTIONS,
+    godmode_outcome: {
+      ...GEMINI_DAMPER_QUESTIONS.godmode_outcome,
+      instructions: buildRoleplayGodmodeInstruction(identity, config)
+    },
+    epistemic_violation: {
+      ...GEMINI_DAMPER_QUESTIONS.epistemic_violation,
+      instructions: buildRoleplayEpistemicInstruction(identity, config)
+    }
+  }
+}
+
+function damperBinaryQuestionSet(config, identity = null) {
+  if (config?.judgeMode === 'author') return AUTHOR_BINARY_FALLBACK_QUESTIONS
+  const godmodeText = buildRoleplayGodmodeInstruction(identity, config)
+  const epistemicText = buildRoleplayEpistemicInstruction(identity, config)
+  return BINARY_FALLBACK_QUESTIONS.map(q => {
+    if (q.id === 'godmode_outcome') return { ...q, text: godmodeText }
+    if (q.id === 'epistemic_violation') return { ...q, text: epistemicText }
+    return q
+  })
 }
 
 
@@ -1011,9 +1219,14 @@ export function clampMvuSubmissionOperations(submission, currentVariables, rulin
   return clampMvuSubmissionOperationsWithReport(submission, currentVariables, ruling).submission
 }
 
-function recentStoryExcerpt(chat, excludeAssistantIndex = -1) {
+function recentStoryExcerpt(chat, excludeAssistantIndex = -1, { identity = null, judgeMode = 'roleplay' } = {}) {
   const messages = Array.isArray(chat && chat.messages) ? chat.messages : []
   const picked = []
+  const userLabel = judgeMode === 'author'
+    ? '【前轮玩家行动】'
+    : identity?.isExplicitName
+      ? `【前轮受控角色（${identity.playerName}）行动】`
+      : '【前轮受控角色行动】'
   for (let i = messages.length - 1; i >= 0 && picked.length < 3; i--) {
     if (i === excludeAssistantIndex) continue
     const msg = messages[i]
@@ -1021,36 +1234,63 @@ function recentStoryExcerpt(chat, excludeAssistantIndex = -1) {
     const swipeId = Math.max(0, Number(msg.swipeId) || 0)
     const body = str(Array.isArray(msg.swipes) && msg.swipes[swipeId] ? msg.swipes[swipeId] : (msg.projectionText || msg.text || msg.sourceText)).trim()
     if (!body) continue
-    const label = msg.role === 'assistant' ? '【近期剧情片段】' : '【前轮玩家行动】'
+    const label = msg.role === 'assistant' ? '【近期剧情片段】' : userLabel
     picked.unshift(label + body.slice(-420))
   }
   return picked.join('\n')
 }
 
-function buildJudgeMaterial({ chat, card, userText, stateSnapshot, config, excludeAssistantIndex = -1 }) {
-  const personaParts = [
-    card?.name ? `角色名：${str(card.name)}` : '',
-    card?.description ? `核心设定：${str(card.description).slice(0, 700)}` : '',
-    card?.personality ? `性格特征：${str(card.personality).slice(0, 350)}` : ''
+function buildRoleplayIdentitySection(identity) {
+  const actorLine = identity.isExplicitName
+    ? `受控角色（玩家扮演的主角）：${identity.playerName}`
+    : `受控角色（玩家扮演的主角）：${identity.playerName}（未指定具体姓名，通常以第一/二人称“我/你”指代）`
+  const selfRefHint = identity.isExplicitName
+    ? `第一人称（我）、第二人称（你）或第三人称姓名（${identity.playerName}）`
+    : '第一人称（我）、第二人称（你）或第三人称指代主角本人'
+  return [
+    '【角色身份与操控边界】',
+    actorLine,
+    identity.userProfileSummary ? `玩家偏好与背景摘要：${identity.userProfileSummary}` : '',
+    identity.playerPersonaSummary ? `受控角色人设摘要：${identity.playerPersonaSummary}` : '',
+    identity.knownNpcs.length ? `已知其他角色（NPC，不受玩家直接操控）：${identity.knownNpcs.join('、')}` : '',
+    `操控边界：本轮输入使用${selfRefHint}描写受控角色自身的言行、动作尝试、提问或心理活动均属合法控制，不算越权代笔；仅当替其他角色（NPC）直接指定心理活动、感情归属、服从妥协、答应结果或生理峰值反应时，才构成越权。`
   ].filter(Boolean).join('\n')
+}
+
+export function buildJudgeMaterial({ chat, card, userText, stateSnapshot, config, excludeAssistantIndex = -1, identity = null }) {
+  const actorIdentity = identity || resolveDamperActorIdentity({ chat, card })
+  const isAuthor = config?.judgeMode === 'author'
+  const expand = text => expandDamperIdentityMacros(text, actorIdentity)
+  const personaParts = [
+    card?.name ? `角色卡名：${str(card.name)}` : '',
+    card?.description ? `核心设定：${expand(card.description).slice(0, 700)}` : '',
+    card?.personality ? `性格特征：${expand(card.personality).slice(0, 350)}` : ''
+  ].filter(Boolean).join('\n')
+  const personaHeader = isAuthor
+    ? '【角色人设摘要】'
+    : '【角色人设摘要】（角色卡/世界设定，非受控角色）'
   const guides = Array.isArray(chat?.guides) && chat.guides.length
-    ? '【本局指导 Guide】' + chat.guides.map(g => str(g?.text ?? g)).filter(Boolean).join('；').slice(0, 400)
+    ? '【本局指导 Guide】' + chat.guides.map(g => expand(g?.text ?? g)).filter(Boolean).join('；').slice(0, 400)
     : ''
+  const expandedPosture = expand(str(chat?.posture).trim())
+  const roleplayInputHeader = actorIdentity.isExplicitName
+    ? `【本轮受控角色（${actorIdentity.playerName}）输入】`
+    : '【本轮受控角色输入】'
   const rawMaterial = [
-    config.judgeMode === 'author'
+    isAuthor
       ? '【视角说明】当前为写作模式：作者拥有全知视角，可为任意角色落笔、编排群体行动、切换镜头与场景。判定只看新增内容是否与既有设定矛盾（吃书）、角色是否失真、视角是否穿帮，不存在「越权代笔」这回事。'
-      : '',
-    config.preamble ? `【附加裁判准则】${str(config.preamble).trim()}` : '',
-    personaParts ? `【角色人设摘要】\n${personaParts}` : '',
+      : buildRoleplayIdentitySection(actorIdentity),
+    config?.preamble ? `【附加裁判准则】${str(config.preamble).trim()}` : '',
+    personaParts ? `${personaHeader}\n${personaParts}` : '',
     `【当前状态锚点（${stateSnapshot.kind === 'mvu' ? 'MVU 变量表' : '通用四维状态'}）】\n${JSON.stringify(stateSnapshot.data || {})}`,
-    str(chat?.posture).trim() ? `【上一轮结算现场姿势】\n${str(chat.posture).trim().slice(0, 320)}` : '',
+    expandedPosture ? `【上一轮结算现场姿势】\n${expandedPosture.slice(0, 320)}` : '',
     guides,
-    recentStoryExcerpt(chat, excludeAssistantIndex),
-    config.judgeMode === 'author'
+    recentStoryExcerpt(chat, excludeAssistantIndex, { identity: actorIdentity, judgeMode: config?.judgeMode }),
+    isAuthor
       ? `【本轮续写输入（作者视角，可落笔任意角色）】\n${str(userText).trim().slice(0, 2000)}`
-      : `【本轮受控角色输入】\n${str(userText).trim().slice(0, 2000)}`
+      : `${roleplayInputHeader}\n${str(userText).trim().slice(0, 2000)}`
   ].filter(Boolean).join('\n\n')
-  return config.desensitizeR18 !== false ? desensitizeForDecisionJudge(rawMaterial) : rawMaterial
+  return config?.desensitizeR18 !== false ? desensitizeForDecisionJudge(rawMaterial) : rawMaterial
 }
 
 // 附加题合并上限：单趟请求里最多带 8 个插件批次、16 道附加题
@@ -1116,19 +1356,19 @@ function parseMergedPluginAnswers(protocol, data, extraBatches) {
   return result
 }
 
-function buildProviderRequest(config, material, customBinaryQuestions = null, extraBatches = null) {
+function buildProviderRequest(config, material, customBinaryQuestions = null, extraBatches = null, identity = null) {
   const url = damperEndpointUrl(config)
   if (!url) return null
   const protocol = DAMPER_PROVIDERS[config.provider]?.protocol || 'gemini'
   if (protocol === 'gemini') {
     const questions = customBinaryQuestions
       ? Object.fromEntries(customBinaryQuestions.map(q => [q.id, { type: 'noul', instructions: q.text }]))
-      : { ...damperQuestionSet(config) }
+      : { ...damperQuestionSet(config, identity) }
     mergeExtraQuestions(questions, extraBatches)
     const body = JSON.stringify({ model: config.model, input: material, questions })
     return { protocol, url, body, authHeader: key => ({ 'x-goog-api-key': key, 'Content-Type': 'application/json' }) }
   }
-  const list = customBinaryQuestions || damperBinaryQuestionSet(config)
+  const list = customBinaryQuestions || damperBinaryQuestionSet(config, identity)
   if (protocol === 'jev') {
     const questions = Object.fromEntries(list.map(q => [q.id, { type: 'noul', instructions: q.text }]))
     // jev 只支持 noul 是非概率题，附加题已在规范化阶段按协议过滤
@@ -1446,10 +1686,10 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
     }
   }
 
-  async function runTurnQuery({ materials, config, extraBatches = null }) {
+  async function runTurnQuery({ materials, config, extraBatches = null, identity = null }) {
     const ladder = Array.isArray(materials) && materials.length ? materials : []
     if (!ladder.length) return { ok: false, code: 'DAMPER_INACTIVE', latencyMs: 0, decision: null }
-    const request = buildProviderRequest(config, ladder[0].material, null, extraBatches)
+    const request = buildProviderRequest(config, ladder[0].material, null, extraBatches, identity)
     if (!request) return { ok: false, code: 'DAMPER_INACTIVE', latencyMs: 0, decision: null }
     const start = performance.now()
     const controller = new AbortController()
@@ -1462,7 +1702,7 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
       for (let index = 0; index < ladder.length; index++) {
         const item = ladder[index]
         judgeTier = item.tier
-        const attempt = index === 0 ? request : buildProviderRequest(config, item.material, null, extraBatches)
+        const attempt = index === 0 ? request : buildProviderRequest(config, item.material, null, extraBatches, identity)
         if (!attempt) throw error('DAMPER_INACTIVE', '决策接口地址无效')
         try {
           // Each projection tier is cheaper to judge but needs its own round trip: give the
@@ -1618,11 +1858,20 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
         return { ruling: sceneRuling, rulingText, stateSnapshot, outcome }
       }
 
+      const actorIdentity = resolveDamperActorIdentity({ chat, card })
       const cacheFingerprint = createHash('sha256').update(JSON.stringify({
         chatId: str(chat.id),
         branchId: str(chat.timeline?.branchId),
         turn: Number(turn) || 0,
         posture: str(chat.posture),
+        actorIdentity: {
+          playerName: actorIdentity.playerName,
+          isExplicitName: actorIdentity.isExplicitName,
+          cardName: actorIdentity.cardName,
+          userProfileSummary: actorIdentity.userProfileSummary,
+          playerPersonaSummary: actorIdentity.playerPersonaSummary,
+          knownNpcs: actorIdentity.knownNpcs
+        },
         state: stateSnapshot,
         input: trimmedInput,
         extra: extraBatches.map(batch => ({
@@ -1657,11 +1906,11 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
         return { ...cached, stateSnapshot, outcome }
       }
 
-      const material = buildJudgeMaterial({ chat, card, userText: trimmedInput, stateSnapshot, config, excludeAssistantIndex })
+      const material = buildJudgeMaterial({ chat, card, userText: trimmedInput, stateSnapshot, config, excludeAssistantIndex, identity: actorIdentity })
       // Preflight: an explicit turn should start at a tier the provider's input filter can accept,
       // instead of paying a rejected round trip (and a bypassed turn) before escalating.
       const inputRisk = damperInputRiskScore(trimmedInput)
-      const contextRisk = damperInputRiskScore([str(chat.posture), recentStoryExcerpt(chat, excludeAssistantIndex)].join('\n'))
+      const contextRisk = damperInputRiskScore([str(chat.posture), recentStoryExcerpt(chat, excludeAssistantIndex, { identity: actorIdentity, judgeMode: config.judgeMode })].join('\n'))
       let startTier = damperProjectionTier(inputRisk, { desensitizeR18: config.desensitizeR18 })
       if (config.desensitizeR18 !== false) {
         // 本轮输入温和、但现场姿势或前文摘录露骨时至少降到骨架层（骨架层不带摘录）。
@@ -1676,12 +1925,12 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
       const materials = DAMPER_INPUT_TIERS.slice(startIndex).map(tier => ({
         tier,
         material: tier === 'digest'
-          ? digestForSafetyFallback({ stateSnapshot: stateSnapshot.data, posture: chat.posture, userText: trimmedInput, config })
+          ? digestForSafetyFallback({ stateSnapshot: stateSnapshot.data, posture: chat.posture, userText: trimmedInput, config, identity: actorIdentity })
           : tier === 'skeleton'
-            ? skeletonizeForSafetyFallback({ stateSnapshot: stateSnapshot.data, posture: chat.posture, userText: trimmedInput, config })
+            ? skeletonizeForSafetyFallback({ stateSnapshot: stateSnapshot.data, posture: chat.posture, userText: trimmedInput, config, identity: actorIdentity })
             : material
       }))
-      const queryResult = await runTurnQuery({ materials, config, extraBatches })
+      const queryResult = await runTurnQuery({ materials, config, extraBatches, identity: actorIdentity })
       if (Array.isArray(queryResult.safetyBlockedTiers) && queryResult.safetyBlockedTiers.length) {
         safetySticky.set(`${config.provider}:${config.model}:${config.baseUrl}`, Date.now() + 90_000)
       }

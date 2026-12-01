@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { bounded, untilAborted } from './plugin-callback.js'
 import { pluginMember, pluginMemberId, pluginMemberPrefix } from './background-members.js'
 import { assertToolParameterKeys } from './tool-schema-keys.js'
+import { HISTORY_RECALL_TOOL, renderHistoryRecall } from './history-recall.js'
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{2,47}$/
 export const MAX_PLUGIN_TASK_TOOL_RESULT = 20000
@@ -13,10 +14,14 @@ const SETTLEMENT_TASK_TIMEOUT_MS = 300000
 const MANUAL_TASK_TIMEOUT_MS = 600000
 const MAX_TASK_INPUT = 4000
 const MAX_VERSION_WATCHES = 2000
+const TASK_HISTORY_TOOL = {
+  ...HISTORY_RECALL_TOOL,
+  description: '查阅本局已完成的正文。知道轮次时用 turn，radius 设为 0 只读这一轮。只记得线索时用 query 搜索人物、地点或事件。turn 和 query 二选一。'
+}
 function taskKey(owner, name) { return owner + ':' + name }
 
 /** Own task runs, cancellation, version watches and write authority. Registrations stay with the plugin API. */
-export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn,
+export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory,
   requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks }) {
   const taskRuns = new Map(), phasesRan = new Set(), versionWatches = new Set()
   const taskContext = new AsyncLocalStorage()
@@ -63,7 +68,40 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     return byName
   }
 
-  async function runTaskAs(owner, { gameId, prompt, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText } = {}, { writingPreparation, onToolResult } = {}) {
+  async function taskHistoryTool(sessionId, anchor, signal) {
+    if (typeof recallTaskHistory !== 'function') throw new Error('当前 Tavern 不支持任务历史召回')
+    if (!Number.isSafeInteger(anchor?.turn) || anchor.turn < 0 ||
+        (anchor.turn === 0 ? anchor.textVersion !== null : typeof anchor.textVersion !== 'string' || !anchor.textVersion)) {
+      throw new TypeError('historyRecall 需要 getTurnState 返回的 turn 和 textVersion')
+    }
+    const { turn, textVersion } = anchor
+    async function checkAnchor() {
+      const current = await turnState(sessionId)
+      signal?.throwIfAborted()
+      if (current.turn !== turn || current.textVersion !== textVersion) throw staleVersion()
+      return current
+    }
+    const current = await checkAnchor()
+    const throughTurn = current.settled ? turn : Math.max(0, turn - 1)
+    const scope = {}
+    return {
+      ...TASK_HISTORY_TOOL,
+      async execute(args) {
+        if (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(TASK_HISTORY_TOOL.parameters.properties, key))) {
+          throw new TypeError('历史召回只接受 query、turn、radius、limit')
+        }
+        if (args.turn !== undefined && (!Number.isSafeInteger(args.turn) || args.turn < 1 || args.turn > throughTurn)) {
+          return renderHistoryRecall({ notice: throughTurn ? `目前可查阅第 1 至第 ${throughTurn} 轮。` : '还没有已完成的正文。' }, { referenceOnly: true })
+        }
+        await checkAnchor()
+        const result = await recallTaskHistory(sessionId, args, scope, throughTurn)
+        await checkAnchor()
+        return renderHistoryRecall(result, { referenceOnly: true })
+      }
+    }
+  }
+
+  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall, preset } = {}, { writingPreparation, onToolResult } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -71,13 +109,41 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     if ((await choicesFor(game.sessionId)).disabled.has(owner)) throw new Error('玩家在本局关闭了插件 ' + owner)
     if (typeof prompt !== 'string' || !prompt.trim()) throw new TypeError('prompt 必须是非空字符串')
     if (prompt.length > MAX_TASK_PROMPT) throw new Error('prompt 不能超过 ' + MAX_TASK_PROMPT + ' 字')
+    if (context !== undefined && typeof context !== 'string') throw new TypeError('context 必须是字符串')
+    if (context && context.length > MAX_TASK_PROMPT) throw new Error('context 不能超过 ' + MAX_TASK_PROMPT + ' 字')
+    if (fromUser !== undefined && typeof fromUser !== 'boolean') throw new TypeError('fromUser 必须是布尔值')
     if (system !== undefined && typeof system !== 'string') throw new TypeError('system 必须是字符串')
+    if (onProgress !== undefined && typeof onProgress !== 'function') throw new TypeError('onProgress 必须是函数')
+    let normalizedPreset
+    if (preset !== undefined) {
+      if (preset === 'off' || preset === false) normalizedPreset = 'off'
+      else if (preset === 'game' || preset === true) normalizedPreset = 'game'
+      else if (preset && typeof preset === 'object' && !Array.isArray(preset) && typeof preset.path === 'string' && preset.path.trim()) {
+        normalizedPreset = { path: preset.path.trim() }
+      } else {
+        throw new TypeError('preset 必须是 "off"、"game" 或 { path }')
+      }
+    }
     // A member with a prefix of its own answers with its own tools: they sit in that prefix, so
     // a task brings none (the prefix stays the same for every task, and cached).
     const prefix = memberId ? pluginMemberPrefix(memberId) : null
+    if (history !== undefined && (!['current-task', 'conversation'].includes(history) || !memberId || (!prefix && system === undefined))) {
+      throw new Error('保留会话历史需要有独立系统提示词的插件成员')
+    }
+    if (opening !== undefined && (history !== 'conversation' || typeof opening !== 'function')) {
+      throw new TypeError('opening 需要使用 history: conversation 并提供读取开局背景的函数')
+    }
     if (prefix && tools.length) throw new Error('成员 ' + member + ' 有自己的系统提示词和工具，任务里不能再传 tools')
     if (prefix && system !== undefined) throw new Error('成员 ' + member + ' 已有自己的系统提示词，任务里不能覆盖 system')
-    const byName = prefix ? prefix.tools : checkTools(tools)
+    const systemPrompt = prefix ? prefix.system : system
+    const byName = prefix ? new Map(prefix.tools) : checkTools(tools)
+    let recallTool
+    if (historyRecall !== undefined) {
+      if (systemPrompt === undefined || writingPreparation) throw new Error('historyRecall 需要独立系统提示词的插件任务')
+      recallTool = await taskHistoryTool(game.sessionId, historyRecall, signal)
+      if (byName.has(recallTool.name)) throw new Error('工具名 ' + recallTool.name + ' 已被占用')
+      byName.set(recallTool.name, recallTool)
+    }
     const callLimit = Number.isSafeInteger(Number(maxToolCalls)) ? Math.max(1, Math.min(32, Number(maxToolCalls))) : MAX_TOOL_CALLS_PER_TASK
     let calls = 0
     const executeTool = async (name, args) => {
@@ -86,7 +152,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       if (++calls > callLimit) return { text: JSON.stringify({ ok: false, error: '工具调用次数已达上限，请直接给出结果' }) }
       try {
         const value = await bounded(tool.execute(structuredClone(args ?? {})), '插件工具 ' + name)
-        return { ok: true, text: (typeof value === 'string' ? value : JSON.stringify(value ?? { ok: true })).slice(0, MAX_PLUGIN_TASK_TOOL_RESULT) }
+        const text = typeof value === 'string' ? value : JSON.stringify(value ?? { ok: true })
+        return { ok: true, text: tool === recallTool ? text : text.slice(0, MAX_PLUGIN_TASK_TOOL_RESULT) }
       } catch (error) {
         recordError(game.sessionId, owner, '后台任务工具 ' + name, error)
         return { text: JSON.stringify({ ok: false, error: String(error?.message || error).slice(0, 500) }) }
@@ -98,7 +165,6 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       return result.then(({ text }) => text)
     }
     try {
-      const systemPrompt = prefix ? prefix.system : system
       const modelOverride = selection && typeof selection === 'object' && selection.provider && selection.model
         ? {
             provider: String(selection.provider),
@@ -110,17 +176,42 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         gameId: game.sessionId,
         owner,
         prompt: prompt.trim(),
+        ...(context && context.trim() ? { taskContext: context.trim() } : {}),
+        ...(fromUser ? { fromUser: true } : {}),
         tools: Array.from(byName.values()).map(tool => ({ name: tool.name, description: tool.description.trim(), parameters: structuredClone(tool.parameters) })),
         call,
         signal,
         member: memberId,
+        ...(history !== undefined ? {
+          ...(history === 'current-task' ? { rewindTo: -1, rewindFormatVersion: 4 } : {
+            continueOwnConversation: true,
+            ...(opening ? { conversationOpening: async () => {
+              signal?.throwIfAborted()
+              const initial = await opening()
+              signal?.throwIfAborted()
+              if (typeof initial?.prefix !== 'string' || (initial.context !== undefined && typeof initial.context !== 'string')) {
+                throw new TypeError('opening 必须返回 prefix 文本和可选的 context 文本')
+              }
+              return { prefix: initial.prefix, context: initial.context }
+            } } : {})
+          }),
+          resolvePersistentSessionId: () => data.readModeAgent(game.chatId, game.sessionId, memberId),
+          onPersistentSessionReady: sessionId => data.writeModeAgent(game.chatId, game.sessionId, memberId, sessionId)
+        } : {}),
+        ...(onProgress ? { onProgress(event) {
+          if (signal?.aborted) return
+          void Promise.resolve().then(() => {
+            if (!signal?.aborted) return onProgress(structuredClone(event))
+          }).catch(error => recordError(game.sessionId, owner, '后台任务进度', error))
+        } } : {}),
         ...(writingPreparation ? { writingPreparation } : {}),
         ...(systemPrompt !== undefined ? { system: systemPrompt } : {}),
         ...(modelOverride ? { selection: modelOverride } : {}),
         ...(typeof temperature === 'number' && Number.isFinite(temperature) ? { temperature } : {}),
         ...(Number.isSafeInteger(Number(maxToolCalls)) ? { maxToolCalls: callLimit } : {}),
         ...(typeof stopToolsWhen === 'function' ? { stopToolsWhen } : {}),
-        ...(typeof acceptWithoutText === 'function' ? { acceptWithoutText } : acceptWithoutText === true ? { acceptWithoutText: () => true } : {})
+        ...(typeof acceptWithoutText === 'function' ? { acceptWithoutText } : acceptWithoutText === true ? { acceptWithoutText: () => true } : {}),
+        ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {})
       }), '后台任务', TASK_TIMEOUT_MS)
       return {
         text: String(result?.text || ''),

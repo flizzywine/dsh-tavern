@@ -641,19 +641,48 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    const saved=await head(id)
    return result({...await selectedHeader(id,saved,returnProjection),messages:[]},saved)
   }
-  if(changes.some(change=>!change.path?.length || change.path[0]==='messages' &&
-    (change.path.length<3 || !Number.isSafeInteger(change.path[1]) || change.path[1]<0 || change.path[1]>=view.messageCount)))return null
-  const t=tree(id),originalHeader=await selectedHeader(id,view),rows=new Map()
+  let messageCount=view.messageCount
   for(const change of changes){
-   if(change.path[0]!=='messages'||rows.has(change.path[1]))continue
+   if(!change.path?.length)return null
+   if(change.path[0]!=='messages')continue
+   if(change.path.length===1){
+    if(change.op!=='splice'||change.index!==messageCount||change.deleteCount!==0||!Array.isArray(change.items)
+     ||change.items.some(item=>!item||typeof item!=='object'||Array.isArray(item)))return null
+    messageCount+=change.items.length
+    continue
+   }
+   if(change.path.length===2){
+    if(change.op!=='set'||!Number.isSafeInteger(change.path[1])||change.path[1]<0||change.path[1]>=messageCount
+     ||!change.value||typeof change.value!=='object'||Array.isArray(change.value))return null
+    continue
+   }
+   if(!Number.isSafeInteger(change.path[1])||change.path[1]<0||change.path[1]>=messageCount)return null
+  }
+  const t=tree(id),originalHeader=await selectedHeader(id,view),rows=new Map(),replaced=new Set()
+  for(const change of changes){
+   if(change.path[0]!=='messages'||change.path.length===1)continue
    const position=change.path[1]
+   if(change.path.length===2){replaced.add(position);continue}
+   if(position>=view.messageCount||replaced.has(position)||rows.has(position))continue
    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:position+1},limit:1})
    rows.set(position,await t.get(page.messages[0].message.runtimeRef))
   }
-  let nextHeader=originalHeader
+  let nextHeader=originalHeader,nextCount=view.messageCount
   const normalized=[]
   for(const raw of changes){
+   if(raw.path[0]==='messages'&&raw.path.length===1&&raw.op==='splice'){
+    const change=JSON.parse(JSON.stringify(raw))
+    for(const item of change.items)rows.set(nextCount++,item)
+    normalized.push(change)
+    continue
+   }
    const isMessage=raw.path[0]==='messages',position=raw.path[1]
+   if(isMessage&&raw.path.length===2){
+    const change=JSON.parse(JSON.stringify(raw))
+    rows.set(position,change.value)
+    normalized.push(change)
+    continue
+   }
    const base=isMessage?rows.get(position):nextHeader,relative=isMessage?raw.path.slice(2):raw.path
    let change=JSON.parse(JSON.stringify(raw))
    if(raw.op==='set'&&raw.value===undefined){
@@ -676,7 +705,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const preserveDetachedWorld=worldSelection?.preserveDetachedWorld===true&&old.position===null&&validMessageUid(old.messageUid)
   const candidates=preserveDetachedWorld?[]:[...rows].filter(([position])=>old.position===null||position>=old.position).sort(([a],[b])=>b-a)
   for(const [position,row] of candidates){
-   const snapshotChanged=normalized.some(change=>change.path[0]==='messages'&&change.path[1]===position&&
+   const snapshotChanged=position>=view.messageCount||normalized.some(change=>change.path[0]==='messages'&&change.path[1]===position&&
     (change.path.length===2||WORLD_SOURCE_FIELDS.has(change.path[2])))
    // Body-only edits never choose another swipe for the current source. A
    // detached head likewise moves only for an explicit variable/swipe change.
@@ -688,7 +717,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    }
    if(position===old.position)return null // needs an earlier world lookup
   }
-  const next={...nextHeader,messages:createScopedMessages(view.messageCount,rows)}
+  const next={...nextHeader,messages:createScopedMessages(nextCount,rows)}
   const saved=await write(id,result({...originalHeader,messages:[]},view),next,normalized,assertCurrent,{old,selected})
   return {...saved,chat:{...nextHeader,messages:[]}}
  }

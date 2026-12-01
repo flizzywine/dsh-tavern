@@ -1,6 +1,68 @@
 import { createHash } from 'node:crypto'
 import { helperMessagesComplete, completeTavernHelperContext } from './tavern-helper-context.js'
 import { projectSceneImageState, projectChatBackgroundConfig } from './chat-session-state.js'
+import { mobileScaled } from './mobile-runtime.js'
+
+function estimateViewBytes(value, seen = new Set()) {
+  if (typeof value === 'string') return 24 + value.length * 2
+  if (value === null || typeof value !== 'object') return 8
+  if (seen.has(value)) return 8
+  seen.add(value)
+  if (Array.isArray(value)) {
+    let total = 64 + value.length * 8
+    for (let i = 0; i < value.length; i++) total += estimateViewBytes(value[i], seen)
+    return total
+  }
+  let total = 64
+  for (const key of Object.keys(value)) total += 24 + key.length * 2 + estimateViewBytes(value[key], seen)
+  return total
+}
+
+function measureView(value) {
+  try { return estimateViewBytes(value) } catch { return Number.POSITIVE_INFINITY }
+}
+
+function createBoundedMap(maxEntries, maxBytes) {
+  const entries = new Map()
+  let bytes = 0
+  function remove(key) {
+    const existing = entries.get(key)
+    if (!existing) return
+    bytes -= existing.bytes || 0
+    entries.delete(key)
+  }
+  function touch(key) {
+    const existing = entries.get(key)
+    if (!existing) return undefined
+    entries.delete(key)
+    entries.set(key, existing)
+    return existing
+  }
+  function put(key, entry, size = measureView(entry?.view)) {
+    remove(key)
+    if (!(maxEntries > 0) || !(maxBytes > 0) || size > maxBytes) return false
+    while (entries.size && (entries.size >= maxEntries || bytes + size > maxBytes)) {
+      remove(entries.keys().next().value)
+    }
+    entries.set(key, { ...entry, bytes: size })
+    bytes += size
+    return true
+  }
+  function pruneWhere(predicate) {
+    for (const [key, entry] of [...entries]) {
+      if (predicate(entry, key)) remove(key)
+    }
+  }
+  return {
+    get: key => entries.get(key),
+    touch,
+    put,
+    delete: remove,
+    pruneWhere,
+    get size() { return entries.size },
+    get bytes() { return bytes }
+  }
+}
 function identity(chat) {
   const mode = chat.mode || 'story'
   return { revision: Number(chat._storageRevision) || 0, cardPath: String(chat.cardPath ?? ''),
@@ -35,18 +97,17 @@ function canProjectDirty(previous, chat, indices, changedHeaderFields) {
  * Projections consume detached inputs; callers never receive a partial Chat.
  */
 export function createSessionViewReader({ readState, readChat, readChanges, readViewDelta, readOpeningWindow, readStoryWindow, readStoryVersion, project, activity,
-  trace, foregroundRunning, synchronize, resourceVersion = async () => '', storyResourceVersion = project?.storyVersion ?? resourceVersion }) {
-  // 手机在 5~12 个对话之间来回切：缓存只留 8 条时，刚切一圈就会把最早那份视图踢掉，
-  // 再切回去又要整条重投影。上限与客户端故事窗口缓存、楼层摘要快照缓存保持同一档。
-  const VIEW_CACHE_LIMIT = 12
-  const STORY_CACHE_LIMIT = 12
-  const cache = new Map()
-  const openingCache = new Map()
+  trace, foregroundRunning, synchronize, resourceVersion = async () => '', storyResourceVersion = project?.storyVersion ?? resourceVersion,
+  maxViewEntries = mobileScaled(12, 2), maxStoryEntries = mobileScaled(12, 4), maxOpeningEntries = mobileScaled(12, 4),
+  maxViewBytes = mobileScaled(96, 16) * 1024 * 1024, maxStoryBytes = mobileScaled(96, 16) * 1024 * 1024, maxOpeningBytes = mobileScaled(64, 16) * 1024 * 1024 }) {
+  // 桌面端保留较宽的会话切页缓存；手机内存有限，限制条数与总字节预算，避免长存档视图长期钉住堆空间。
+  const cache = createBoundedMap(maxViewEntries, maxViewBytes)
+  const openingCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes)
   const openingPending = new Map()
   const openingNegative = new Map()
-  const helperWindows = new Map()
-  // 故事窗口的投影比视图投影更贵：同一份窗口快照被重复请求时直接复用。
-  const storyCache = new Map()
+  const helperWindows = createBoundedMap(maxViewEntries, maxViewBytes)
+  // 故事窗口的投影比视图投影更贵：同一份窗口快照被重复请求时直接复用，但同一局只保留当前 revision。
+  const storyCache = createBoundedMap(maxStoryEntries, maxStoryBytes)
   const storyPending = new Map()
   const pending = new Map()
   async function changes(chat, revision) {
@@ -113,14 +174,12 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
       }
       if (view?.tavernHelper?.messagesPending && options.windowHelperMessages) {
         const latest = helperWindows.get(chat.id)
-        if (!latest || latest.revision <= next.revision) helperWindows.set(chat.id, {...next, sessionId:String(sessionId), view})
-        while (helperWindows.size > VIEW_CACHE_LIMIT) helperWindows.delete(helperWindows.keys().next().value)
+        if (!latest || latest.revision <= next.revision) helperWindows.put(chat.id, { ...next, sessionId: String(sessionId), view })
       }
       if (!view?.tavernHelper?.messagesPending) {
         const latest = cache.get(chat.id)
         // A slower old projection cannot evict an already completed newer one.
-        if (!latest || latest === cached || latest.revision <= next.revision) cache.set(chat.id, { ...next, view })
-        while (cache.size > VIEW_CACHE_LIMIT) cache.delete(cache.keys().next().value)
+        if (!latest || latest === cached || latest.revision <= next.revision) cache.put(chat.id, { ...next, view })
       }
     }
     trace.state({ foregroundRunning: foregroundRunning(sessionId), backgroundBusy: currentActivity.busy,
@@ -150,7 +209,7 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
         && await readStoryVersion(sessionId, previous.chat.id) === previous.stamp
         && await storyResourceVersion(previous.chat) === previous.resources) {
         const cached = storyCache.get(knownSignature)
-        if (cached?.snapshot === previous) { storyCache.delete(knownSignature); storyCache.set(knownSignature, cached) }
+        if (cached?.snapshot === previous) storyCache.touch(knownSignature)
         trace.state({ viewRebuild: 'story-cache', helperMessageCount: previous.count })
         return { unchanged: true, revision: previous.revision, storySignature: knownSignature }
       }
@@ -189,9 +248,8 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
         revision: window.revision, count: window.chat.messages.length,
         chat: { id: window.chat.id, cardPath: window.chat.cardPath, mode: window.chat.mode },
       } : null
-      storyCache.delete(storySignature)
-      storyCache.set(storySignature, { view: cached.view, snapshot })
-      while (storyCache.size > STORY_CACHE_LIMIT) storyCache.delete(storyCache.keys().next().value)
+      storyCache.pruneWhere(entry => entry.chatId === window.chat.id && entry.revision !== window.revision)
+      storyCache.put(storySignature, { view: cached.view, snapshot, chatId: window.chat.id, revision: window.revision }, cached.bytes)
       trace.state({viewRebuild:rebuild,helperMessageCount:window.chat.messages.length})
       const {storyTranscript:_embedded,...storyView}=cached.view
       return {view:transportView(storyView),storyTranscript:window.storyTranscript,revision:window.revision,storySignature}
@@ -214,7 +272,7 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
           openingNegative.delete(openingKey)
           const resources = await resourceVersion(window.chat)
           const key = JSON.stringify([String(sessionId),window.chat.id,window.revision,window.from,window.to,window.messageCount,resources,args.resourceSync === 1])
-          let cached = openingCache.get(key), rebuild = 'window-cache'
+          let cached = openingCache.touch(key), rebuild = 'window-cache'
           if (!cached) {
             let work = openingPending.get(key), owner = work === undefined
             if (!work) {
@@ -223,8 +281,8 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
             }
             try {
               cached = { view: await work }
-              openingCache.set(key, cached)
-              while (openingCache.size > VIEW_CACHE_LIMIT) openingCache.delete(openingCache.keys().next().value)
+              openingCache.pruneWhere(entry => entry.chatId === window.chat.id && entry.revision !== window.revision)
+              openingCache.put(key, { view: cached.view, chatId: window.chat.id, revision: window.revision })
               rebuild = owner ? 'window' : 'window-cache'
             } finally { if (openingPending.get(key) === work) openingPending.delete(key) }
           }
@@ -255,9 +313,8 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
     if (!helper) return false
     const current = cache.get(chatId)
     if (current && current.revision >= revision) return false
-    cache.set(chatId,{...pending,view:{...pending.view,tavernHelper:helper}})
+    cache.put(chatId, { ...pending, view: { ...pending.view, tavernHelper: helper } })
     helperWindows.delete(chatId)
-    while (cache.size > VIEW_CACHE_LIMIT) cache.delete(cache.keys().next().value)
     return true
   }
   return Object.freeze({ read, response, acceptHelperMessages })
