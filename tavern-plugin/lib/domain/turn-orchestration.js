@@ -1095,7 +1095,7 @@ export function createTurnOrchestrator(options) {
         }
         if (items.length) changes.push({ op: 'splice', path: ['messages'], index: count, deleteCount: 0, items })
       }
-      if (await store.patchChat(before.id, revision, changes, metadata)) return result
+      if (await store.patchChat(before.id, revision, changes, { ...metadata, returnProjection: ['id', '_storageRevision'] })) return result
     }
     return null
   }

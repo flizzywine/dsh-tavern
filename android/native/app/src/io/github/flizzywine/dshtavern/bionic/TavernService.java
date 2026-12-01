@@ -979,7 +979,7 @@ public final class TavernService extends Service {
         return out;
     }
 
-    /** 按物理内存给 DSH 主进程分档：标称 12 GB 机型实际约 11.1–11.5 GiB，标称 8 GB 约 7.3–7.6 GiB。extra-env 的 DSH_TAVERN_MAX_OLD_SPACE_MB 优先。 */
+    /** 按物理内存给 DSH 主进程分档：标称 12 GB 机型内核/GPU 预留后常见 10.5–11.5 GiB，标称 8 GB 约 7.3–7.6 GiB。extra-env 的 DSH_TAVERN_MAX_OLD_SPACE_MB 优先。 */
     static int chooseMaxOldSpaceMb(long totalMemBytes, String overrideValue) {
         if (overrideValue != null) {
             try {
@@ -988,7 +988,7 @@ public final class TavernService extends Service {
             } catch (NumberFormatException ignored) {
             }
         }
-        if (totalMemBytes >= (11L << 30)) return 1536;
+        if (totalMemBytes >= (10L << 30)) return 1536;
         if (totalMemBytes >= (7L << 30)) return 1280;
         return 1024;
     }

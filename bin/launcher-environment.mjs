@@ -194,10 +194,10 @@ export function pinnedDesktopDsh(host, env = process.env, platform = process.pla
   return { executable, bootstrap }
 }
 
-// 按物理内存给 Android 上的 DSH 主进程分档：标称 12 GB 机型实际约 11.1–11.5 GiB，标称 8 GB 约 7.3–7.6 GiB。
+// 按物理内存给 Android 上的 DSH 主进程分档：标称 12 GB 机型内核/GPU 预留后常见 10.5–11.5 GiB，标称 8 GB 约 7.3–7.6 GiB。
 export function defaultAndroidMaxOldSpaceMb(totalMemBytes = os.totalmem()) {
   const gib = 1024 ** 3
-  if (totalMemBytes >= 11 * gib) return 1536
+  if (totalMemBytes >= 10 * gib) return 1536
   if (totalMemBytes >= 7 * gib) return 1280
   return 1024
 }

@@ -220,9 +220,9 @@ export function createSettlementRun(deps) {
   }
   async function inPluginTaskOperation(chatId, work) {
     const { backgroundTasks, taskStateReader } = deps
-    const taskRun = await backgroundTasks.begin(await taskStateReader.read(chatId), 'plugin-task', { queue: true })
+    const taskRun = await backgroundTasks.begin(await taskStateReader.read(chatId), 'plugin-task', { queue: true, reuseSnapshot: true })
     try { await work(taskRun.operationId) }
-    finally { await taskRun.commit({ stateChanged: false }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error))) }
+    finally { await taskRun.commit({ stateChanged: false, headerFields: [] }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error))) }
   }
 
   const pluginTaskJobs = new Map()
@@ -235,13 +235,13 @@ export function createSettlementRun(deps) {
     if (agentRegistry.get(chat.sessionId)?.phase?.kind === 'running' || chat.regenInProgress) throw new Error('请等待正文生成完成后再运行插件任务')
     if (pluginTaskJobs.has(chat.id)) throw new Error('已有插件任务在运行，请等它完成')
     await pluginApi.manualTaskFor(chat.sessionId, key, input)
-    const taskRun = await backgroundTasks.begin(chat, 'plugin-task')
+    const taskRun = await backgroundTasks.begin(chat, 'plugin-task', { reuseSnapshot: true })
     const job = pluginApi.runManualTask({ gameId: chat.sessionId, key, input, operationId: taskRun.operationId, signal: new AbortController().signal,
       onStart: label => pluginSettlementProgress.begin(chat.sessionId, label) })
       .catch(error => console.warn('dsh-tavern: 插件任务失败:', str(error?.message || error)))
       .finally(async () => {
         pluginTaskJobs.delete(chat.id)
-        await taskRun.commit({ stateChanged: false }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error)))
+        await taskRun.commit({ stateChanged: false, headerFields: [] }).catch(error => console.warn('dsh-tavern: 插件任务收尾失败:', str(error?.message || error)))
       })
     pluginTaskJobs.set(chat.id, job)
     return { started: true }
