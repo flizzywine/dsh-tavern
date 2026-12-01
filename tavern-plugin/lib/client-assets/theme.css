@@ -4246,7 +4246,8 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
   /* Only while the figure is actually shown: on the list page the editor pane is display:none, and the title + ✕ must stay. */
   .ap-pack-modal:has(.ap-pack-cols[data-detail] .ap-fe-topbar) > .ap-pack-head { display: none; }
   .ap-pack-right:has(> .ap-figure-editor) { scroll-padding-top: 60px; }
-  .ap-fe-topbar { position: sticky; top: 0; z-index: 3; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px; height: 56px; margin: 0 -16px 4px; padding: 0 6px; border-bottom: 1px solid var(--ap-border);
+  /* above the sticky tabs (z 3): the topbar's own menus (人物操作 …) open inside its stacking context */
+  .ap-fe-topbar { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px; height: 56px; margin: 0 -16px 4px; padding: 0 6px; border-bottom: 1px solid var(--ap-border);
     background: linear-gradient(var(--fork-surface, transparent), var(--fork-surface, transparent)), Canvas; }
   .ap-ui .ap-fe-topbar > .ap-icon-button { width: 36px; height: 36px; }
   .ap-fe-topbar > .ap-inline-switch { margin-right: 4px; }
