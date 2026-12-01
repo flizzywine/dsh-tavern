@@ -143,7 +143,7 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   assert.match(system, /<player_persona>.*阿遥是港口的信使。.*<\/故事设定>/s)
   assert.doesNotMatch(system, /已禁用的旧灯塔规则|需要检索的暗门|{{char}}|{{user}}/)
   assert.equal(openingReads, 1)
-  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['set_guide', 'tavern_recall_history'])
+  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['get_guide', 'set_guide', 'tavern_recall_history'])
   const userEvents = native.traceEvents(first.traceSessionId).filter(event => event.type === 'user/message')
   assert.ok(userEvents.some(event => event.data?.source?.kind === 'user' && event.data?.content?.[0]?.text === '从当前剧情继续聊。'))
   assert.ok(userEvents.some(event => event.data?.source?.kind === 'plugin:dsh-tavern' && event.data?.source?.form === 'task-context'
@@ -257,7 +257,7 @@ test('导演跨轮复用原生子代理，模型请求使用当前正文，改�
   assert.equal(first.turns[0].traceSessionId, first.traceSessionId)
   assert.equal(first.turns[0].applied, true)
   assert.match(JSON.stringify(native.requests[0].system), /set_guide/)
-  assert.deepEqual(native.requests[0].tools.map(tool => tool.name), ['set_guide'])
+  assert.deepEqual(native.requests[0].tools.map(tool => tool.name), ['get_guide', 'set_guide'])
   assert.match(JSON.stringify(native.requests[0].messages), /<本局资料>/)
   assert.equal(await guide({ gameId }), '【侧边导演方向参考（仅作本轮大致走向参考；具体场景衔接、节奏、台词、角色反应与细节请结合当前剧情和人物性格自由发挥，不必机械照搬）】\n' + firstGuide)
 

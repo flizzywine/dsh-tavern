@@ -7,7 +7,9 @@ const version = turn => 'version-' + turn
 const direction = '让调查触及同伴之间的信任。'
 const GUIDE_PREFIX = '【侧边导演方向参考（仅作本轮大致走向参考；具体场景衔接、节奏、台词、角色反应与细节请结合当前剧情和人物性格自由发挥，不必机械照搬）】\n'
 const selection = { provider: 'configured', model: 'director-model' }
-const writeQueue = (request, items = [direction], action = 'replace') => request.tools[0].execute({ action, items })
+const toolOf = (request, toolName) => request.tools.find(tool => tool.name === toolName)
+const readQueue = (request, args = {}) => toolOf(request, 'get_guide').execute(args)
+const writeQueue = (request, items = [direction], action = 'replace') => toolOf(request, 'set_guide').execute({ action, items })
 
 function fixture({ model = selection, history, storySettings } = {}) {
   const records = new Map(), handlers = new Map(), requests = [], openings = new Map()
@@ -49,7 +51,7 @@ function fixture({ model = selection, history, storySettings } = {}) {
         prompt: [request.context, request.prompt].filter(Boolean).join('\n\n')
       }
       requests.push(request)
-      assert.deepEqual(request.tools.map(tool => tool.name), ['set_guide'])
+      assert.deepEqual(request.tools.map(tool => tool.name), ['get_guide', 'set_guide'])
       assert.deepEqual(request.historyRecall, { turn: latest, textVersion: version(latest) })
       return { text: await generate(request) }
     }
@@ -120,11 +122,11 @@ test('set_guide 支持 append、insert、update、remove 与 replace，按任意
   await f.ask('apply-1', '先安排下一轮调查。')
   f.model(async request => {
     assert.match(request.prompt, /<Guide队列>[\s\S]*1\. \[预计第 2 轮\] 让调查触及同伴之间的信任。[\s\S]*<\/Guide队列>/)
-    assert.equal((await request.tools[0].execute({ items: ['漏了 action'] })).ok, false)
-    assert.equal((await request.tools[0].execute({ action: 'append', items: [] })).ok, false)
-    assert.equal((await request.tools[0].execute({ action: 'insert', position: 9, items: ['越界'] })).ok, false)
-    assert.equal((await request.tools[0].execute({ action: 'update', position: 3, text: '越界' })).ok, false)
-    assert.equal((await request.tools[0].execute({ action: 'remove', position: 3 })).ok, false)
+    assert.equal((await toolOf(request, 'set_guide').execute({ items: ['漏了 action'] })).ok, false)
+    assert.equal((await toolOf(request, 'set_guide').execute({ action: 'append', items: [] })).ok, false)
+    assert.equal((await toolOf(request, 'set_guide').execute({ action: 'insert', position: 9, items: ['越界'] })).ok, false)
+    assert.equal((await toolOf(request, 'set_guide').execute({ action: 'update', position: 3, text: '越界' })).ok, false)
+    assert.equal((await toolOf(request, 'set_guide').execute({ action: 'remove', position: 3 })).ok, false)
     assert.deepEqual(await writeQueue(request, ['让同伴交换信件线索。'], 'append'), {
       ok: true, pendingCount: 2,
       queue: [
@@ -140,7 +142,8 @@ test('set_guide 支持 append、insert、update、remove 与 replace，按任意
 
   // 在第 2 位插入中间过渡轮，并修改第 1 条内容，再删除第 3 条
   f.model(async request => {
-    assert.deepEqual(await request.tools[0].execute({ action: 'insert', position: 2, items: ['先在雨夜发现异动。'] }), {
+    const setGuide = toolOf(request, 'set_guide')
+    assert.deepEqual(await setGuide.execute({ action: 'insert', position: 2, items: ['先在雨夜发现异动。'] }), {
       ok: true, pendingCount: 3,
       queue: [
         { position: 1, turn: 2, text: direction },
@@ -148,7 +151,7 @@ test('set_guide 支持 append、insert、update、remove 与 replace，按任意
         { position: 3, turn: 4, text: '让同伴交换信件线索。' }
       ]
     })
-    assert.deepEqual(await request.tools[0].execute({ action: 'update', position: 1, text: '微调第 1 条方向。' }), {
+    assert.deepEqual(await setGuide.execute({ action: 'update', position: 1, text: '微调第 1 条方向。' }), {
       ok: true, pendingCount: 3,
       queue: [
         { position: 1, turn: 2, text: '微调第 1 条方向。' },
@@ -156,7 +159,7 @@ test('set_guide 支持 append、insert、update、remove 与 replace，按任意
         { position: 3, turn: 4, text: '让同伴交换信件线索。' }
       ]
     })
-    assert.deepEqual(await request.tools[0].execute({ action: 'remove', position: 3 }), {
+    assert.deepEqual(await setGuide.execute({ action: 'remove', position: 3 }), {
       ok: true, pendingCount: 2,
       queue: [
         { position: 1, turn: 2, text: '微调第 1 条方向。' },
@@ -282,7 +285,7 @@ test('非法工具参数、回复内容和版本变化都不会写入 Guide 队�
   f.model(async request => {
     assert.equal((await writeQueue(request, ['<% 写入状态 %>'])).ok, false)
     assert.equal((await writeQueue(request, ['长'.repeat(1601)])).ok, false)
-    assert.equal((await request.tools[0].execute({ queue: 'not-an-array' })).ok, false)
+    assert.equal((await toolOf(request, 'set_guide').execute({ action: 'replace', items: 'not-an-array' })).ok, false)
     return '{"plan":{"direction":"伪造方向"}}'
   })
   const discussion = await f.ask('discuss', '想试一个想法。')
@@ -415,8 +418,9 @@ test('导演可在玩家要求时设置队列，清空剩余项保留已用条�
   const f = fixture({ history: ({ from, to }) => story.filter(row => row.turn >= from && row.turn <= to) })
   const toolDone = Promise.withResolvers(), finishReply = Promise.withResolvers()
   f.model(async request => {
-    assert.equal((await request.tools[0].execute({ action: 'replace', items: ['<% 无效模板 %>'] })).ok, false)
-    assert.deepEqual(await request.tools[0].execute({ action: 'replace', items: ['打开信封', '记录地址'] }), {
+    const setGuide = toolOf(request, 'set_guide')
+    assert.equal((await setGuide.execute({ action: 'replace', items: ['<% 无效模板 %>'] })).ok, false)
+    assert.deepEqual(await setGuide.execute({ action: 'replace', items: ['打开信封', '记录地址'] }), {
       ok: true, pendingCount: 2,
       queue: [
         { position: 1, turn: 2, text: '打开信封' },
@@ -435,6 +439,23 @@ test('导演可在玩家要求时设置队列，清空剩余项保留已用条�
   const scheduled = await pending
   assert.equal(scheduled.turns.at(-1).reply, '已更新 Guide 队列（待用 2 条）。')
   f.move(2)
+  // 推进一轮后，导演可以用 get_guide 同时查看已用和待用 Guide（只读，不触发 applied）
+  f.model(async request => {
+    assert.match(request.prompt, /已用 1 条/)
+    const snapshot = await readQueue(request)
+    assert.deepEqual(snapshot, {
+      ok: true,
+      currentTurn: 2,
+      usedCount: 1,
+      used: [{ turn: 2, text: '打开信封' }],
+      pendingCount: 1,
+      pending: [{ position: 1, turn: 3, text: '记录地址' }]
+    })
+    assert.equal(request.acceptWithoutText(), false)
+    return '第 2 轮已用「打开信封」，下一轮待用「记录地址」。'
+  })
+  const inspected = await f.ask('inspect', '帮我核对一下已用和待用的 Guide。')
+  assert.equal(inspected.turns.at(-1).applied, false)
   await f.call('set-queue', { items: [], used: 1 })
   assert.equal(await f.guideAt(3), '')
   assert.match(await f.guideAt(4, 2), /打开信封/)

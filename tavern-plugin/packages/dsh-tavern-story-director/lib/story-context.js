@@ -30,15 +30,19 @@ export function formatDirectorOpening({ setting, discussions }) {
   }
 }
 
-export function formatDirectorContext({ turn, stories, queue, changedPast }) {
+export function formatDirectorContext({ turn, stories, queue, usedCount = 0, changedPast }) {
   const limit = Math.min(excerptLength, Math.floor(12000 / Math.max(1, stories.length)))
+  const usedHint = usedCount > 0 ? `已用 ${usedCount} 条（可调用 get_guide 查看完整已用与待用列表）。` : ''
   return section('本局资料', [
     turn > 0 ? `剧情目前到第 ${turn} 轮。` : '剧情刚开始。',
     changedPast && '正文经历了回退或改写，请以当前版本为准。',
     stories.length && section('最近正文', stories.map(row => excerptOf(row, limit)).join('\n\n')),
     section('Guide队列', queue?.length
-      ? `当前待用 ${queue.length} 条（按 1-based 序号依次注入后续轮次；可用 set_guide 按 position 执行 insert / update / remove，或用 append 追加、replace 整体替换）：\n` +
-        queue.map((item, index) => `${index + 1}. [预计第 ${turn + index + 1} 轮] ${escape(item)}`).join('\n')
-      : '目前没有待用的 Guide。')
+      ? [
+          `当前待用 ${queue.length} 条（按 1-based 序号依次注入后续轮次；可用 get_guide 查看已用与待用，用 set_guide 按 position 执行 insert / update / remove，或 append 追加、replace 整体替换）：`,
+          ...queue.map((item, index) => `${index + 1}. [预计第 ${turn + index + 1} 轮] ${escape(item)}`),
+          usedHint
+        ].filter(Boolean).join('\n')
+      : (usedHint ? `目前没有待用的 Guide。${usedHint}` : '目前没有待用的 Guide。'))
   ].filter(Boolean).join('\n\n'))
 }
