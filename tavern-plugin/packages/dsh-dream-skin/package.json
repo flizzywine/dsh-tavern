@@ -85,7 +85,7 @@
 		"@deepseek-ai/dsh-client-ui-settings": ">=0.1.0-rc.6 <0.3.0",
 		"@deepseek-ai/dsh-client-ui-settings-general": ">=0.1.0-rc.6 <0.3.0",
 		"@deepseek-ai/dsh-client-ui-theme": ">=0.1.0-rc.6 <0.3.0",
-		"react": "^18.2.0"
+		"react": ">=18.2.0 <20"
 	},
 	"peerDependenciesMeta": {
 		"@deepseek-ai/cordis": {

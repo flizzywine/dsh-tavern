@@ -5,6 +5,7 @@ import { projectRuntimePresetRequest } from '../../tavern-plugin/lib/domain/runt
 // Production initialization, Chat journal and installed DSH Session/Agent loop.
 // All files are temporary and the text model is scripted; no paid requests.
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -20,6 +21,22 @@ import { createSessionStablePrefixStorage, ensureSessionStablePrefix, sessionSta
 import { markTavernSectionsLiteral } from '../../tavern-plugin/lib/domain/literal-sections.js'
 import { createStoryTimeline } from '../../tavern-plugin/lib/domain/story-timeline.js'
 
+async function resolveNativeToolEntries(bootUrl) {
+  for (const name of ['dsh-tool-registry-native', 'dsh-tool-executor-native']) {
+    const url = new URL('../../' + name + '/lib/index.js', bootUrl)
+    if (await import(url).then(() => true, () => false)) return [{ id: name, url: url.href }]
+  }
+  for (const anchor of [bootUrl, new URL('../../dsh-base/lib/index.js', bootUrl)]) {
+    try {
+      const req = createRequire(anchor)
+      for (const pkg of ['@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-tool-executor-native']) {
+        try { return [{ id: pkg.slice('@deepseek-ai/'.length), url: pathToFileURL(req.resolve(pkg)).href }] } catch {}
+      }
+    } catch {}
+  }
+  return []
+}
+
 export async function createInitializationNative(bootPath, { preset, contextWindow = 2000, modelStream, cardOverrides, userPreferenceProfile, assembleStablePrefix = true, nativeTools = true } = {}) {
   const bootUrl = pathToFileURL(bootPath)
   const { boot } = await import(bootUrl.href)
@@ -27,9 +44,11 @@ export async function createInitializationNative(bootPath, { preset, contextWind
   const { Session } = await import(new URL('../../dsh-session/lib/index.js', bootUrl))
   const root = await mkdtemp(join(tmpdir(), 'tavern-initialization-native-'))
   const config = join(root, 'host.yml')
-  const toolExecutor = !nativeTools ? [] : await import(new URL('../../dsh-tool-executor-native/lib/index.js', bootUrl)).then(() => ['dsh-tool-executor-native'], () => [])
-  const packages = ['dsh-system-prompt', 'dsh-tools', ...toolExecutor, 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-token-meter', 'dsh-commands', 'dsh-agent-loop']
-  await writeFile(config, packages.map(name => '- id: ' + name + '\n  name: ' + new URL('../../' + name + '/lib/index.js', bootUrl).href + '\n').join(''))
+  const toolRuntime = !nativeTools ? [] : await resolveNativeToolEntries(bootUrl)
+  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-token-meter', 'dsh-commands', 'dsh-agent-loop']
+    .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
+  entries.splice(2, 0, ...toolRuntime)
+  await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url + '\n').join(''))
   const ctx = await boot('initialization-native-test', config)
   if (preset) {
     const projected = new WeakSet()

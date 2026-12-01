@@ -5,7 +5,8 @@
   "blockedDshVersions": [],
   "minNodeVersion": "22.19.0",
   "nodeRequirements": [
-    { "fromDshVersion": "0.2.2-0", "minNodeVersion": "24.9.0" }
+    { "fromDshVersion": "0.2.2-0", "minNodeVersion": "24.9.0" },
+    { "fromDshVersion": "0.2.3-0", "minNodeVersion": "24.22.3" }
   ],
   "hostLinePackages": {
     "0.2.0": {
@@ -17,6 +18,9 @@
         "minDshVersion": "0.2.2-rc.2",
         "patch": "patches/dsh-better-sidebar@0.32.1.patch"
       }
+    },
+    "0.2.3": {
+      "dsh-better-sidebar": { "version": "0.32.1", "patch": "patches/dsh-better-sidebar@0.32.1.patch" }
     }
   },
   "recommendedDesktopVersion": "0.2.1-rc.2",

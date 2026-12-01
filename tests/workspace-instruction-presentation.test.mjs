@@ -333,3 +333,11 @@ test('strips <system-reminder> blocks in unblocked indexed 0.2.3 system messages
     { name: 'tavern:story', order: 60, state: 'active', noticeIndex: 0, contentIndex: 1 },
   ])
 })
+
+test('strips todo-reminder and plugin-reference user host reminders while keeping real user turns', () => {
+  const realUser = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续前行' }] }
+  const todoReminder = message({ kind: 'todo-reminder' }, '<system-reminder>todo list</system-reminder>')
+  const pluginRef = message({ kind: 'plugin-reference', plugin: '@deepseek-ai/dsh-plugin-recommendations' }, '<system-reminder>plugin hint</system-reminder>')
+  const out = presentWorkspaceInstructions({ sessionId: 's', messages: [todoReminder, realUser, pluginRef] })
+  assert.deepEqual(out.messages, [realUser])
+})

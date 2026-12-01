@@ -298,7 +298,14 @@ export function createBackgroundAgentTask(options) {
         }
       })
       childCtx.systemPrompt.suppressRuntimeContext()
-      childCtx.tools.restrict({ allow: director || ownsPrefix(state.input) ? [] : ['skill', ...WORLDBOOK_ACCESS_TOOLS, 'tavern_read_skill_reference', 'web_search', ...(childCtx.tools.get?.('web_fetch') ? ['web_fetch'] : [])] })
+      const hasWebFetch = () => {
+        try {
+          return Boolean(childCtx.tools.get?.('web_fetch'))
+        } catch {
+          return false
+        }
+      }
+      childCtx.tools.restrict({ allow: director || ownsPrefix(state.input) ? [] : ['skill', ...WORLDBOOK_ACCESS_TOOLS, 'tavern_read_skill_reference', 'web_search', ...(hasWebFetch() ? ['web_fetch'] : [])] })
       const hostTools = createHostToolPolicy(childCtx)
       childCtx.on('system-prompt/assemble', async function (_assembly, context, next) {
         return hostTools.assemble(await next(), context, async (assembly, tools) => {

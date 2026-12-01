@@ -4743,7 +4743,7 @@ export async function apply(ctx) {
       // host registry: plugin tools that opted into play, plus any other
       // non-Tavern tool currently registered.
       try {
-        return (typeof ctx.tools?.schemas === 'function' ? ctx.tools.schemas() : [])
+        return (typeof ctx.tools?.schemas === 'function' ? ctx.tools.schemas() : typeof ctx.tools?.getAll === 'function' ? ctx.tools.getAll() : [])
           .filter(tool => tool && typeof tool.name === 'string' && !controlledToolNames.has(tool.name))
           .filter(tool => { const modes = pluginApi.toolModesFor(tool.name); return !modes || modes.includes('play') })
           .map(extraToolEntry)

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { registerHooks } from 'node:module'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
-import { createHostToolPolicy } from '../tavern-plugin/lib/host/tools.js'
-import { createBackgroundNativeRuntime } from './fixtures/background-native-runtime.mjs'
+import { nativeWorldbookReadAvailable } from '../tavern-plugin/lib/domain/worldbook-skill-read.js'
+import { createHostToolPolicy, useNativeTools } from '../tavern-plugin/lib/host/tools.js'
 
 // Model the host waterfall, including redispatch and unrelated scoped policies.
-function host() {
+function host(tools = { schemas: (_agent, set) => set?.schemas }) {
   const hooks = new Map(), received = []
   const run = (name, args, end) => {
     const chain = hooks.get(name) || []
@@ -13,26 +17,34 @@ function host() {
   }
   const ctx = {
     on(name, fn) { hooks.set(name, [...hooks.get(name) || [], fn]) },
-    tools: { schemas: (_agent, set) => set?.schemas },
+    tools,
     llm: { stream: request => run('llm/stream', [request], () => { received.push(request); return request }) }
   }
   return { ctx, received, run, emit: (name, ...args) => (hooks.get(name) || []).forEach(fn => fn(...args)) }
 }
 
-for (const version of ['0.2.1', '0.2.2']) test(`${version}: policies compose for declarations and execution, then refresh and release`, async () => {
-  const h = host()
+for (const version of ['0.2.1', '0.2.2', '0.2.3-alpha.3']) test(`${version}: policies compose for declarations and execution, then refresh and release`, async () => {
+  const tools = Object.freeze(['submit_story', 'apply_patch', 'web_search'].map(name => Object.freeze({ name })))
+  const guards = []
+  const h = host(version === '0.2.3-alpha.3'
+    ? { getAll: () => tools, guard: fn => guards.push(fn) }
+    : { schemas: (_agent, set) => set?.schemas })
   const first = createHostToolPolicy(h.ctx)
   const network = createHostToolPolicy(h.ctx, { denial: async name => name === 'web_search' ? '联网关闭' : undefined })
-  const tools = Object.freeze(['submit_story', 'apply_patch', 'web_search'].map(name => Object.freeze({ name })))
   const agent = { session: { id: 'game' } }
-  const context = { agent, ...(version === '0.2.2' ? { toolSet: { schemas: tools } } : {}) }
+  const context = {
+    agent,
+    ...(version === '0.2.2' ? { toolSet: { schemas: tools } } : {}),
+    ...(version === '0.2.3-alpha.3' ? { toolStep: { declarations: tools } } : {}),
+  }
   const assemble = async names => {
     const initial = { sections: [], ...(version === '0.2.1' ? { tools } : {}) }
     const scoped = await first.assemble(initial, context, async (assembly, definitions) => ({ ...assembly,
       tools: definitions.filter(tool => names.includes(tool.name)) }))
     const result = await network.assemble(scoped, context, async (assembly, definitions) => ({ ...assembly,
       tools: definitions.filter(tool => tool.name !== 'web_search') }))
-    return version === '0.2.2' ? { ...result, tools } : result
+    // In 0.2.2 and 0.2.3-alpha.3, SystemPrompt.assemble returns unfiltered tools.
+    return version === '0.2.1' ? result : { ...result, tools }
   }
   const result = await assemble(['submit_story', 'web_search'])
   const request = Object.freeze({ sessionId: 'game', tools: result.tools })
@@ -42,6 +54,11 @@ for (const version of ['0.2.1', '0.2.2']) test(`${version}: policies compose for
   assert.equal((await execute('apply_patch')).kind, 'deny')
   assert.equal((await execute('web_search')).kind, 'deny')
   assert.equal((await execute('submit_story')).kind, 'allow')
+  if (version === '0.2.3-alpha.3') {
+    assert.equal(guards.length, 2)
+    assert.ok(guards.some(guard => guard({ agent, name: 'apply_patch' })))
+    assert.ok(guards.every(guard => guard({ agent, name: 'submit_story' }) === undefined))
+  }
   assert.equal(h.ctx.llm.stream({ ...request, sessionId: 'other' }).tools, result.tools)
   assert.equal(h.ctx.llm.stream({ ...request, purpose: 'compaction' }).tools, result.tools)
   await assemble([])
@@ -52,7 +69,155 @@ for (const version of ['0.2.1', '0.2.2']) test(`${version}: policies compose for
   assert.equal(h.ctx.llm.stream(request), request)
 })
 
+test('createHostToolPolicy falls back to tools.getAll without toolStep and tolerates unavailable root', async () => {
+  const tools = Object.freeze(['submit_story', 'edit'].map(name => Object.freeze({ name })))
+  let unavailable = false
+  const h = host({
+    getAll: () => {
+      if (unavailable) throw Object.assign(new Error('The selected tool registry is unavailable.'), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
+      return tools
+    }
+  })
+  const policy = createHostToolPolicy(h.ctx)
+  const agent = { session: { id: 'fallback-game' } }
+  const assembled = await policy.assemble({ sections: [] }, { agent }, async (assembly, definitions) => ({
+    ...assembly,
+    tools: definitions.filter(tool => tool.name === 'submit_story')
+  }))
+  assert.deepEqual(assembled.tools.map(tool => tool.name), ['submit_story'])
+  assert.deepEqual(h.ctx.llm.stream({ sessionId: 'fallback-game', tools }).tools.map(tool => tool.name), ['submit_story'])
+
+  unavailable = true
+  let seenDefinitions = 'unset'
+  await policy.assemble({ sections: [] }, { agent }, async (assembly, definitions) => {
+    seenDefinitions = definitions
+    return assembly
+  })
+  assert.equal(seenDefinitions, undefined)
+  const unfiltered = Object.freeze({ sessionId: 'fallback-game', tools })
+  assert.equal(h.ctx.llm.stream(unfiltered), unfiltered)
+})
+
+test('useNativeTools installs NativeToolRegistry via setRoot with pipeline fallback and duplicate guard', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tavern-native-tools-test-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const bootPrimary = path.join(dir, 'primary', 'boot.mjs')
+  const primaryPkg = path.join(dir, 'primary', 'node_modules', '@deepseek-ai', 'dsh-tool-registry-native')
+  await mkdir(primaryPkg, { recursive: true })
+  await writeFile(bootPrimary, 'export {}\n')
+  await writeFile(path.join(primaryPkg, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-tool-registry-native', type: 'module', main: './index.js' }))
+  await writeFile(path.join(primaryPkg, 'index.js'), 'export class NativeToolRegistry { constructor() { this.source = "registry-native" } }\n')
+
+  const bootFallback = path.join(dir, 'fallback', 'boot.mjs')
+  const pipelinePkg = path.join(dir, 'fallback', 'node_modules', '@deepseek-ai', 'dsh-tools')
+  await mkdir(pipelinePkg, { recursive: true })
+  await writeFile(bootFallback, 'export {}\n')
+  await writeFile(path.join(pipelinePkg, 'package.json'), JSON.stringify({
+    name: '@deepseek-ai/dsh-tools', type: 'module', exports: { '.': './index.js', './pipeline': './pipeline.js' }
+  }))
+  await writeFile(path.join(pipelinePkg, 'index.js'), 'export {}\n')
+  await writeFile(path.join(pipelinePkg, 'pipeline.js'), 'export class NativeToolRegistry { constructor() { this.source = "tools-pipeline" } }\n')
+
+  const previousBoot = process.env.DSH_BOOT_MODULE
+  t.after(() => {
+    if (previousBoot === undefined) delete process.env.DSH_BOOT_MODULE
+    else process.env.DSH_BOOT_MODULE = previousBoot
+  })
+
+  // 1. Primary @deepseek-ai/dsh-tool-registry-native resolution + duplicate setRoot guard.
+  process.env.DSH_BOOT_MODULE = bootPrimary
+  const installed = []
+  let failMode = 'none'
+  const agentCtx = {
+    tools: {
+      setRoot(registry) {
+        if (failMode === 'duplicate') throw new Error('Only one root tool registry may be installed in each scope')
+        if (failMode === 'other') throw new Error('boom')
+        installed.push(registry)
+      }
+    }
+  }
+  await useNativeTools(agentCtx)
+  assert.equal(installed.length, 1)
+  assert.equal(installed[0].source, 'registry-native')
+
+  failMode = 'duplicate'
+  await useNativeTools(agentCtx)
+
+  failMode = 'other'
+  await assert.rejects(() => useNativeTools(agentCtx), /boom/)
+
+  // 2. Fallback to @deepseek-ai/dsh-tools/pipeline when dsh-tool-registry-native is absent.
+  process.env.DSH_BOOT_MODULE = bootFallback
+  failMode = 'none'
+  await useNativeTools(agentCtx)
+  assert.equal(installed.length, 2)
+  assert.equal(installed[1].source, 'tools-pipeline')
+
+  // 3. No-op when neither setRoot nor setExecutor is present (0.2.0..0.2.1).
+  await useNativeTools({ tools: {} })
+})
+
+test('nativeWorldbookReadAvailable catches ToolRegistryUnavailableError and validates schema', () => {
+  const unavailable = {
+    get() {
+      throw Object.assign(new Error('The selected tool registry is unavailable.'), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
+    }
+  }
+  assert.equal(nativeWorldbookReadAvailable(unavailable, {}), false)
+  assert.equal(nativeWorldbookReadAvailable({ get: () => undefined }, {}), false)
+  assert.equal(nativeWorldbookReadAvailable({
+    get: name => name === 'read'
+      ? {
+          parameters: { properties: { file_path: { type: 'string' } } },
+          output: { schema: { properties: { path: {}, lines: {}, totalLines: {} } } }
+        }
+      : undefined
+  }, {}), true)
+})
+
+test('cordisToolNames includes cordis_inspect alongside legacy Cordis tool names', async t => {
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      try {
+        return nextResolve(specifier, context)
+      } catch (error) {
+        if (['acorn', 'yaml', 'marked', 'chevrotain', 'dsh-mnemon-source-runtime', 'dsh-mnemon-source-documents'].includes(specifier)) {
+          return { shortCircuit: true, url: `dsh-host-tools-stub:${specifier}` }
+        }
+        throw error
+      }
+    },
+    load(url, context, nextLoad) {
+      if (!url.startsWith('dsh-host-tools-stub:')) return nextLoad(url, context)
+      return {
+        shortCircuit: true,
+        format: 'module',
+        source: `
+          const mk = () => new Proxy(function () {}, { construct: () => mk(), apply: () => mk(), get: (_, k) => k === 'then' ? undefined : k === 'default' ? z : mk() })
+          const z = mk()
+          export const parse = () => ({}), parseDocument = () => ({ toJS: () => ({}), toString: () => '' }), tokenizer = () => []
+          export class YAMLSeq {}
+          export const marked = Object.assign(s => String(s ?? ''), { parse: s => String(s ?? '') })
+          export const createToken = def => ({ ...def })
+          export class Lexer { tokenize() { return { tokens: [], groups: {}, errors: [] } } }
+          export class CstParser { constructor() { this.errors = [] } RULE() { return () => ({}) } performSelfAnalysis() {} }
+          export const createRuntimeMemorySource = z, createDocumentsMemorySource = z
+          export default z
+        `
+      }
+    }
+  })
+  t.after(() => hooks.deregister())
+  const { cordisToolNames } = await import('../tavern-plugin/lib/domain/turn-orchestration.js')
+  assert.ok(cordisToolNames.includes('cordis_inspect'))
+  for (const legacy of ['cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect_self', 'cordis_define', 'cordis_run', 'cordis_stop', 'cordis_undefine']) {
+    assert.ok(cordisToolNames.includes(legacy), `expected legacy tool ${legacy}`)
+  }
+})
+
 test('real resident background Agent refreshes worldbook and networking declarations between tasks', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+  const { createBackgroundNativeRuntime } = await import('./fixtures/background-native-runtime.mjs')
   const h = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
     residentOptions: { resolveWorldbookSkills: input => input.worldbookSkillsEnabled }
   })

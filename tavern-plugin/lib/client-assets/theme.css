@@ -132,8 +132,9 @@ body {
 /* ==== end fork UI standard tokens ==== */
 
 /* Latest-round actions under the reply, matching the host tail icons. */
-/* Upstream hides every non-fork child of the tail actions slot; exempt ours. */
-body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assistant-actions"] > .dsh-fork-turn-actions { display: inline-flex !important; }
+/* Upstream hides every non-fork child of the tail actions slot; exempt ours (direct or wrapped in [data-slot-item]). */
+body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assistant-actions"] > .dsh-fork-turn-actions,
+body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assistant-actions"] > [data-slot-item] > .dsh-fork-turn-actions { display: inline-flex !important; }
 .dsh-fork-turn-actions { display: inline-flex; align-items: center; gap: 2px; }
 .dsh-fork-turn-actions [data-fork-turn] { display: inline-flex; }
 .dsh-fork-turn-actions [data-fork-turn]:empty,
@@ -6840,7 +6841,9 @@ button.fork-mod-manager-open:focus-visible { outline: var(--fork-focus); }
    the corner seat [data-conversation-header-corner], the composer's [data-input-scroll] and its hashed _row / _tools /
    _trailing / _add classes, and the host file input in the composer card (＋ → 附件). */
 html.dsh-fork-phone-play:not(.dsh-tavern-play-fullscreen) [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] > .dsh-tavern-play-fullscreen,
+html.dsh-fork-phone-play:not(.dsh-tavern-play-fullscreen) [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] > [data-slot-item] > .dsh-tavern-play-fullscreen,
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-slot="conversation.session.header.utilities"] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-slot="conversation.session.header.utilities"] > [data-slot-item] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] .dsh-tavern-user-actions,
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] :is(button[class*="_add"], .fork-metrics, .fork-model-trigger) { display: none !important; }
 /* The composer's trailing column is send only (and the host's running activity): any other control the host or a plugin

@@ -39,6 +39,7 @@ export const PROMPT_PROSE = Object.freeze({
 })
 
 export const cordisToolNames = Object.freeze([
+  'cordis_inspect',
   'cordis_inspect_list',
   'cordis_inspect_query',
   'cordis_inspect_self',

@@ -2,11 +2,28 @@ import { createBackgroundSessionRetirement, installRetiredBackgroundFilter } fro
 // Real installed DSH Agent loop/tools/sessions with a scripted text model, for background agents.
 import { sessionEvents } from '../../tavern-plugin/lib/domain/session-events.js'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createBackgroundAgentRunner } from '../../tavern-plugin/lib/background-agent-runner.js'
 import { createProfileDataStore } from '../../tavern-plugin/lib/profile-data-store.js'
+
+async function resolveNativeToolEntries(bootUrl) {
+  for (const name of ['dsh-tool-registry-native', 'dsh-tool-executor-native']) {
+    const url = new URL('../../' + name + '/lib/index.js', bootUrl)
+    if (await import(url).then(() => true, () => false)) return [{ id: name, url: url.href }]
+  }
+  for (const anchor of [bootUrl, new URL('../../dsh-base/lib/index.js', bootUrl)]) {
+    try {
+      const req = createRequire(anchor)
+      for (const pkg of ['@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-tool-executor-native']) {
+        try { return [{ id: pkg.slice('@deepseek-ai/'.length), url: pathToFileURL(req.resolve(pkg)).href }] } catch {}
+      }
+    } catch {}
+  }
+  return []
+}
 
 export async function createBackgroundNativeRuntime(bootPath, { systemAppend, resolveModelSelection, beforeModelRequest, modelResponse, residentOptions = {}, setupHost } = {}) {
   const bootUrl = pathToFileURL(bootPath)
@@ -14,9 +31,11 @@ export async function createBackgroundNativeRuntime(bootPath, { systemAppend, re
   const { LlmAdapter } = await import(new URL('../../dsh-llm/lib/index.js', bootUrl))
   const root = await mkdtemp(join(tmpdir(), 'tavern-background-native-'))
   const config = join(root, 'host.yml')
-  const toolExecutor = await import(new URL('../../dsh-tool-executor-native/lib/index.js', bootUrl)).then(() => ['dsh-tool-executor-native'], () => [])
-  const packages = ['dsh-system-prompt', 'dsh-tools', ...toolExecutor, 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-session-query', 'dsh-subagent', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop', 'dsh-attachment-local', 'dsh-fs-local', 'dsh-working-directory']
-  await writeFile(config, packages.map(name => '- id: ' + name + '\n  name: ' + new URL('../../' + name + '/lib/index.js', bootUrl).href + (name === 'dsh-attachment-local' ? '\n  config:\n    dshHome: ' + root : name === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '') + '\n').join(''))
+  const toolRuntime = await resolveNativeToolEntries(bootUrl)
+  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-session-query', 'dsh-subagent', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop', 'dsh-attachment-local', 'dsh-fs-local', 'dsh-working-directory']
+    .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
+  entries.splice(2, 0, ...toolRuntime)
+  await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url + (id === 'dsh-attachment-local' ? '\n  config:\n    dshHome: ' + root : id === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '') + '\n').join(''))
   const ctx = await boot('background-native-test', config)
   ctx.baseUrl = bootUrl.href
   const disposeHost = await setupHost?.(ctx)

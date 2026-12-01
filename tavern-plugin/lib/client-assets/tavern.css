@@ -274,10 +274,12 @@ button.dsh-tavern-message-select:disabled { cursor: wait; }
 body.dsh-tavern-shell-active button[aria-label="新建会话"], body.dsh-tavern-shell-active button[aria-label="New session"] { display: none !important; }
 /* 酒馆在自己的分支入口登记新会话，宿主的「复制」留在插槽前面。 */
 body.dsh-tavern-shell-active [data-turn-tail] > [data-slot="conversation.chat.turnTail"] + div > [data-slot="conversation.chat.assistant-actions"] + button { display: none !important; }
-body.dsh-tavern-shell-active [data-turn-tail]:not([data-dsh-tavern-workbench-actions]) [data-slot="conversation.chat.assistant-actions"] > :not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions) { display: none !important; }
+body.dsh-tavern-shell-active [data-turn-tail]:where(:not([data-dsh-tavern-workbench-actions])) [data-slot="conversation.chat.assistant-actions"] > :where(:not([data-slot-item]):not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions)),
+body.dsh-tavern-shell-active [data-turn-tail]:where(:not([data-dsh-tavern-workbench-actions])) [data-slot="conversation.chat.assistant-actions"] > :where([data-slot-item]:not(:has(> :is(.dsh-tavern-message-fork, .dsh-tavern-illustration-instructions, .dsh-fork-turn-actions)))),
+body.dsh-tavern-shell-active [data-turn-tail]:where(:not([data-dsh-tavern-workbench-actions])) [data-slot="conversation.chat.assistant-actions"] > :where([data-slot-item]) > :where(:not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions)) { display: none !important; }
 .dsh-tavern-workbench-turn-actions { display: contents; }
-body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assistant-actions"]:has(> .dsh-tavern-illustration-instructions) { display: flex !important; flex: 0 0 100% !important; flex-wrap: wrap !important; width: 100% !important; }
-body.dsh-tavern-shell-active [data-turn-tail] [class*="_actions"]:has([data-slot="conversation.chat.assistant-actions"] > .dsh-tavern-illustration-instructions) { height: auto !important; min-height: calc(28px + var(--dsh-content-font-delta, 0px)) !important; }
+body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assistant-actions"]:has(> .dsh-tavern-illustration-instructions, > [data-slot-item] > .dsh-tavern-illustration-instructions) { display: flex !important; flex: 0 0 100% !important; flex-wrap: wrap !important; width: 100% !important; }
+body.dsh-tavern-shell-active [data-turn-tail] [class*="_actions"]:has([data-slot="conversation.chat.assistant-actions"] > .dsh-tavern-illustration-instructions, [data-slot="conversation.chat.assistant-actions"] > [data-slot-item] > .dsh-tavern-illustration-instructions) { height: auto !important; min-height: calc(28px + var(--dsh-content-font-delta, 0px)) !important; }
 body.dsh-tavern-shell-active [data-turn-tail] > div:has(.dsh-tavern-illustration-instructions) { flex-wrap: wrap !important; }
 .dsh-tavern-illustration-instructions { box-sizing: border-box; flex: 0 0 100%; width: 100%; max-width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--dsw-alias-border-l2, currentColor); border-radius: 10px; background: var(--dsw-specific-sidebar-fill, Canvas); color: var(--dsw-alias-label-primary, CanvasText); }
 /* 每一轮都能分叉：较早轮次的操作栏原本只在鼠标悬停时显示，这里只剩分叉按钮，常显。 */
@@ -4011,7 +4013,7 @@ button.dsh-tavern-play-fullscreen {
 .dsh-tavern-header-settings, .dsh-tavern-export-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 /* 顶栏快捷入口：一个容器按用户顺序渲染；放不下的页面从尾部收进「⋯」。
    宿主把 utilities 设为 flex:none，这里让它在窄窗口里可以收缩，容器才能量出可用宽度。 */
-body.dsh-tavern-shell-active [data-slot="conversation.session.header.utilities"]:has(> .dsh-tavern-header-items) { display: contents; }
+body.dsh-tavern-shell-active [data-slot="conversation.session.header.utilities"]:has(> .dsh-tavern-header-items, > [data-slot-item] > .dsh-tavern-header-items) { display: contents; }
 body.dsh-tavern-shell-active [class*="_headerUtilities"]:has(.dsh-tavern-header-items) { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 /* DSH 0.2.2 在 utilities 插槽后直接渲染「更多操作」；酒馆顶栏使用自己的菜单。 */
 body.dsh-tavern-shell-active [class*="_headerUtilities"]:has(.dsh-tavern-header-items) [data-context-menu-trigger][class*="_headerMenuButton"] { display: none; }
@@ -4292,7 +4294,10 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_headerUtilities"]:has(.dsh-tavern-export-menu) > :not(.dsh-tavern-header-settings):not(.dsh-tavern-export-menu):not(.dsh-tavern-header-items):not(.fork-gal-toggle) { display: none; }
   /* utilities 也有 display:contents 插槽；保留插槽本身，隐藏已在抽屉提供的日志入口。 */
   body.dsh-tavern-shell-active [data-slot="conversation.session.header.utilities"] { display: contents !important; }
-  body.dsh-tavern-shell-active [data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > :not(.dsh-tavern-header-settings):not(.dsh-tavern-export-menu):not(.dsh-tavern-header-items):not(.fork-gal-toggle) { display: none !important; }
+  body.dsh-tavern-shell-active [data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > [data-slot-item]:has(> :is(.dsh-tavern-header-settings, .dsh-tavern-export-menu, .dsh-tavern-header-items, .fork-gal-toggle)) { display: contents; }
+  body.dsh-tavern-shell-active [data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > :not([data-slot-item]):not(.dsh-tavern-header-settings):not(.dsh-tavern-export-menu):not(.dsh-tavern-header-items):not(.fork-gal-toggle),
+  body.dsh-tavern-shell-active [data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > [data-slot-item]:not(:has(> :is(.dsh-tavern-header-settings, .dsh-tavern-export-menu, .dsh-tavern-header-items, .fork-gal-toggle))),
+  body.dsh-tavern-shell-active [data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > [data-slot-item] > :not(.dsh-tavern-header-settings):not(.dsh-tavern-export-menu):not(.dsh-tavern-header-items):not(.fork-gal-toggle) { display: none !important; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_label"]:has(> svg) { display: none !important; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) .dsh-tavern-play-fullscreen {
     width: 40px; height: 40px; min-width: 40px; padding: 0; order: 2;

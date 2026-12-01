@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { adaptedDshVersion, minDshVersion, assertCompatibleDshVersion, desktopReleasesUrl, dshaReleasesUrl, assertCompatibleNodeVersion, hostNodeVersion } from '../bin/dsh-compatibility.mjs'
+import { adaptedDshVersion, minDshVersion, assertCompatibleDshVersion, desktopReleasesUrl, dshaReleasesUrl, assertCompatibleNodeVersion, hostNodeVersion, hostLinePackages } from '../bin/dsh-compatibility.mjs'
 import { classifyDshVersion, compareDshVersions } from '../tavern-plugin/lib/domain/host-compatibility.js'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -98,13 +98,25 @@ test('宿主没有补丁要改的字号代码时跳过（返回 null），不让
 
 
 test('Node 门禁覆盖 0.2.2 预发布与 24.9 边界，保留旧 DSH / 独立 CLI 的 Node 22', () => {
-  for (const dsh of ['0.2.2-alpha.3', '0.2.2-rc.1', '0.2.2', '0.2.3']) {
+  for (const dsh of ['0.2.2-alpha.3', '0.2.2-rc.1', '0.2.2']) {
     for (const node of ['22.22.2', '24.8.9']) {
       assert.throws(() => assertCompatibleDshVersion(dsh, 'desktop', node), /需要 Node.js 24\.9\.0[^]*当前宿主 Node.js/)
     }
     for (const node of ['24.9.0', '24.21.0', '25.0.0']) {
       assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, 'desktop', node))
     }
+  }
+  for (const dsh of ['0.2.3-alpha.3', '0.2.3']) {
+    for (const node of ['24.9.0', '24.21.0']) {
+      assert.throws(() => assertCompatibleDshVersion(dsh, 'desktop', node), /需要 Node.js 24\.22\.3[^]*当前宿主 Node.js/)
+    }
+    for (const node of ['24.22.3', '26.13.1']) {
+      assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, 'desktop', node))
+    }
+    assert.deepEqual(hostLinePackages(dsh)['dsh-better-sidebar'], {
+      version: '0.32.1',
+      patch: 'patches/dsh-better-sidebar@0.32.1.patch',
+    })
   }
   assert.doesNotThrow(() => assertCompatibleDshVersion(adaptedDshVersion, 'cli', '22.19.0'))
   assert.doesNotThrow(() => assertCompatibleDshVersion('0.2.1-rc.5', 'android', '22.22.2'))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createConnection } from 'node:net'
 import { registerHooks } from 'node:module'
@@ -1042,4 +1042,88 @@ test('turn-lifecycle.js: writingPreparation (pureWriter) early return withdraws 
   })
   assert.equal(result.sections.find(s => s.name === 'deployment:persona-prefix'), undefined)
   assert.equal(result.sections.find(s => s.name === 'tavern:foreground-candidates'), undefined)
+})
+
+function stripWhere(selector) {
+  let out = '', i = 0
+  while (i < selector.length) {
+    if (selector.startsWith(':where(', i)) {
+      let depth = 1
+      i += 7
+      while (i < selector.length && depth > 0) {
+        if (selector[i] === '(') depth++
+        else if (selector[i] === ')') depth--
+        i++
+      }
+      continue
+    }
+    out += selector[i++]
+  }
+  return out
+}
+
+function cssSpecificity(selector) {
+  // Count (id, class/attr/non-zero-pseudo, type) while honoring zero-specificity :where(...) and nested :not(...) / :is(...) / :has(...).
+  let s = stripWhere(selector.trim())
+  s = s.replace(/:(?:is|not|has)\(/g, ' ').replace(/[()]/g, ' ').replace(/::?[a-zA-Z-]+/g, ' ')
+  const ids = (s.match(/#[a-zA-Z_-][\w-]*/g) || []).length
+  s = s.replace(/#[a-zA-Z_-][\w-]*/g, ' ')
+  const attrsAndClasses = (s.match(/\[[^\]]+\]|\.[a-zA-Z_-][\w-]*/g) || []).length
+  s = s.replace(/\[[^\]]+\]|\.[a-zA-Z_-][\w-]*/g, ' ')
+  const types = (s.match(/\b[a-zA-Z][a-zA-Z0-9-]*\b/g) || []).length
+  return [ids, attrsAndClasses, types]
+}
+
+function compareSpecificity(a, b) {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]
+  return 0
+}
+
+test('DSH 0.2.3-alpha.3 dual-compat CSS rules support [data-slot-item] wrappers and preserve theme.css overrides', () => {
+  const tavernCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+  const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+
+  assert.equal(tavernCss.includes(':is(>'), false, 'tavern.css must not use invalid :is(> ...) combinator syntax')
+  assert.equal(themeCss.includes(':is(>'), false, 'theme.css must not use invalid :is(> ...) combinator syntax')
+
+  // conversation.chat.assistant-actions hide rule: matches direct children, non-approved [data-slot-item] wrappers, and unapproved Fragment siblings.
+  const assistantHideMatch = tavernCss.match(/([\s\S]*?)\{\s*display:\s*none\s*!important;\s*\}/g)
+    ?.find(block => block.includes('[data-slot="conversation.chat.assistant-actions"]') && block.includes('.dsh-tavern-message-fork'))
+  assert.ok(assistantHideMatch, 'assistant-actions hide rule exists in tavern.css')
+  assert.ok(assistantHideMatch.includes(':not([data-slot-item]):not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions)'))
+  assert.ok(assistantHideMatch.includes('[data-slot-item]:not(:has(> :is(.dsh-tavern-message-fork, .dsh-tavern-illustration-instructions, .dsh-fork-turn-actions)))'))
+  assert.ok(assistantHideMatch.includes('> :where([data-slot-item]) > :where(:not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions))'))
+
+  const hideSelectorList = assistantHideMatch.slice(0, assistantHideMatch.indexOf('{')).trim().split(/,\s*\n/)
+  assert.equal(hideSelectorList.length, 3, 'assistant-actions hide rule has all 3 dual-compat branches')
+
+  const themeForkMatch = themeCss.match(/([^{}\n]*\[data-slot="conversation\.chat\.assistant-actions"\][^{}]*)\{\s*display:\s*inline-flex\s*!important;\s*\}/)
+  assert.ok(themeForkMatch, 'theme.css preserves .dsh-fork-turn-actions inline-flex rule')
+  const themeSelectors = themeForkMatch[1].split(',').map(s => s.trim()).filter(Boolean)
+  assert.ok(themeSelectors.some(s => s.endsWith('[data-slot="conversation.chat.assistant-actions"] > .dsh-fork-turn-actions')))
+  assert.ok(themeSelectors.some(s => s.endsWith('[data-slot="conversation.chat.assistant-actions"] > [data-slot-item] > .dsh-fork-turn-actions')))
+
+  for (const hideSel of hideSelectorList) {
+    const hideSpec = cssSpecificity(hideSel)
+    for (const themeSel of themeSelectors) {
+      assert.ok(compareSpecificity(hideSpec, cssSpecificity(themeSel)) < 0, `${hideSel} (${hideSpec}) must stay below ${themeSel} (${cssSpecificity(themeSel)})`)
+    }
+  }
+
+  // illustration-instructions row expansion & header utilities dual-compat selectors.
+  assert.ok(tavernCss.includes('[data-slot="conversation.chat.assistant-actions"]:has(> .dsh-tavern-illustration-instructions, > [data-slot-item] > .dsh-tavern-illustration-instructions)'))
+  assert.ok(tavernCss.includes('[class*="_actions"]:has([data-slot="conversation.chat.assistant-actions"] > .dsh-tavern-illustration-instructions, [data-slot="conversation.chat.assistant-actions"] > [data-slot-item] > .dsh-tavern-illustration-instructions)'))
+  assert.ok(tavernCss.includes('[data-slot="conversation.session.header.utilities"]:has(> .dsh-tavern-header-items, > [data-slot-item] > .dsh-tavern-header-items)'))
+
+  // conversation.session.header.utilities mobile 3-branch hiding + display: contents wrapper rule.
+  assert.ok(tavernCss.includes('[data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > [data-slot-item]:has(> :is(.dsh-tavern-header-settings, .dsh-tavern-export-menu, .dsh-tavern-header-items, .fork-gal-toggle)) { display: contents; }'))
+  assert.ok(tavernCss.includes('[data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > :not([data-slot-item]):not(.dsh-tavern-header-settings):not(.dsh-tavern-export-menu):not(.dsh-tavern-header-items):not(.fork-gal-toggle),'))
+  assert.ok(tavernCss.includes('[data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > [data-slot-item]:not(:has(> :is(.dsh-tavern-header-settings, .dsh-tavern-export-menu, .dsh-tavern-header-items, .fork-gal-toggle))),'))
+  assert.ok(tavernCss.includes('[data-slot="conversation.session.header.utilities"]:has(.dsh-tavern-export-menu) > [data-slot-item] > :not(.dsh-tavern-header-settings):not(.dsh-tavern-export-menu):not(.dsh-tavern-header-items):not(.fork-gal-toggle) { display: none !important; }'))
+
+  // theme.css play-mode header controls allow direct children and [data-slot-item] wrappers.
+  assert.ok(themeCss.includes('[data-slot="conversation.session.header.actions"] > .dsh-tavern-play-fullscreen,'))
+  assert.ok(themeCss.includes('[data-slot="conversation.session.header.actions"] > [data-slot-item] > .dsh-tavern-play-fullscreen,'))
+  assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),'))
+  assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > [data-slot-item] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),'))
 })

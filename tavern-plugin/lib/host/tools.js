@@ -19,10 +19,12 @@ export function createHostToolPolicy(ctx, { denial } = {}) {
 
   async function assemble(assembly, context, transform) {
     const agent = context?.agent
-    const tools = assembly[ADMITTED] || (context?.toolSet && typeof ctx.tools?.schemas === 'function'
-      ? await ctx.tools.schemas(agent, context.toolSet)
-      : Array.isArray(assembly.tools) ? assembly.tools
-        : typeof ctx.tools?.schemas === 'function' ? await ctx.tools.schemas(agent) : undefined)
+    const tools = assembly[ADMITTED]
+      ?? (Array.isArray(context?.toolStep?.declarations) ? context.toolStep.declarations : undefined)
+      ?? (context?.toolSet && typeof ctx.tools?.schemas === 'function' ? await ctx.tools.schemas(agent, context.toolSet) : undefined)
+      ?? (Array.isArray(assembly.tools) ? assembly.tools : undefined)
+      ?? (typeof ctx.tools?.schemas === 'function' ? await ctx.tools.schemas(agent) : undefined)
+      ?? (typeof ctx.tools?.getAll === 'function' ? (() => { try { return ctx.tools.getAll(agent) } catch { return undefined } })() : undefined)
     const result = await transform(assembly, tools)
     if (Array.isArray(tools) && Array.isArray(result.tools)) {
       result[ADMITTED] = result.tools
@@ -53,15 +55,34 @@ export function createHostToolPolicy(ctx, { denial } = {}) {
 // Tavern's contracts use direct tool calls. Select native execution in the
 // Agent's own scope, leaving the deployment and other Agents untouched.
 export async function useNativeTools(agentCtx) {
-  if (typeof agentCtx.tools?.setExecutor !== 'function') return
+  const tools = agentCtx?.tools
+  const hasSetRoot = typeof tools?.setRoot === 'function'
+  const hasSetExecutor = typeof tools?.setExecutor === 'function'
+  if (!hasSetRoot && !hasSetExecutor) return
   // Resolve from the running Host entry, not Tavern's linked package directory.
   // The latter neither owns nor installs a second copy of this runtime package.
   const hostEntry = process.env.DSH_BOOT_MODULE || process.argv[1]
   if (!hostEntry) throw new Error('无法定位当前 DSH 宿主入口，不能选择原生工具执行器')
   const hostRequire = createRequire(hostEntry)
+  if (hasSetRoot) {
+    let entry
+    try {
+      entry = hostRequire.resolve('@deepseek-ai/dsh-tool-registry-native')
+    } catch {
+      entry = hostRequire.resolve('@deepseek-ai/dsh-tools/pipeline')
+    }
+    const { NativeToolRegistry } = await import(pathToFileURL(entry).href)
+    try {
+      tools.setRoot(new NativeToolRegistry())
+    } catch (error) {
+      // DSH 0.2.3-alpha.3 rejects duplicate setRoot() calls in the same scope.
+      if (!/only one root tool registry/i.test(String(error?.message || ''))) throw error
+    }
+    return
+  }
   const entry = hostRequire.resolve('@deepseek-ai/dsh-tool-executor-native')
   const { NativeToolExecutor } = await import(pathToFileURL(entry).href)
-  agentCtx.tools.setExecutor(new NativeToolExecutor(agentCtx))
+  tools.setExecutor(new NativeToolExecutor(agentCtx))
 }
 
 // 0.2.0-0.2.1 select the presentation per scope with tools.presentAs(); 0.2.2

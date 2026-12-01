@@ -46,7 +46,7 @@
     "@deepseek-ai/dsh-settings": ">=0.1.5-rc.2 <0.3.0",
     "@deepseek-ai/dsh-client-connection": ">=0.1.5-rc.2 <0.3.0",
     "@deepseek-ai/dsh-client-ui-slots": ">=0.1.5-rc.2 <0.3.0",
-    "react": "19.2.0"
+    "react": ">=18.2.0 <20"
   },
   "types": "lib/types/index.d.ts"
 }

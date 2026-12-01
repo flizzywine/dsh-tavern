@@ -34,6 +34,8 @@ const blockedUserKinds = new Set([
   'tool-jobs',
   'action-cards',
   'subagent-settled',
+  'todo-reminder',
+  'plugin-reference',
 ])
 const blockedUserPlugins = new Set([...blockedUserKinds].flatMap(name => [name, '@deepseek-ai/dsh-' + name]))
 
