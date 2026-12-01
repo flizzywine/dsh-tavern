@@ -2,8 +2,10 @@
 // and registers its parts here under its mod id, with a label for error reports. Core and stage render the parts by slot and never name a mod:
 //   floor:   component({useChat, nativeTurn, nodeKey, input}) before a round's story text on its chat floor
 //   page:    component({useChat, nativeTurn, pageKey, sessionId, input}) on the stage text box's top edge
-//            input = modClients.input(executeSlash, sessionId): {submit(text)} sends text as the player's next message,
-//            the way the stage's own choices do; floor and page parts get it, so a record can hand over an answer by a click
+//            input = modClients.input(executeSlash, sessionId, fill): {submit(text)} sends text as the player's next message,
+//            the way the stage's own choices do; {fill(text)} only puts it in the input box for the player to edit and send
+//            (the chat's composer by /setinput, or the caller's fill: the stage's 自由输入); floor and page parts get it, so a
+//            record can hand over an answer by a click
 //   overlay: component({sessionId, useChat, nativeTurn, running, following, device, rootRef, calm, safety, veiled,
 //            replay, live, input, screen}) over the stage, after the text box (input as for page parts: a result page answers by a click;
 //            screen(name) plays a core stage effect by its director name, stage-effects.cjs STAGE_EFFECT_BEATS;
@@ -31,8 +33,11 @@ const tavernModClients = (function () {
             const merged = Object.freeze(Object.assign({}, parts[at], part, { modId }));
             if (at < 0) parts.push(merged); else parts[at] = merged;
         },
-        input(executeSlash, sessionId) {
-            return typeof executeSlash === "function" ? { submit(text) { return executeSlash("/send " + String(text).replace(/\|/g, "｜") + "|/trigger", sessionId); } } : undefined;
+        input(executeSlash, sessionId, fill) {
+            return typeof executeSlash === "function" ? {
+                submit(text) { return executeSlash("/send " + String(text).replace(/\|/g, "｜") + "|/trigger", sessionId); },
+                fill(text) { return fill ? fill(String(text)) : executeSlash("/setinput " + String(text).replace(/\|/g, "｜"), sessionId); }
+            } : undefined;
         },
         slot(name) { return parts.filter(part => part[name]).map(part => ({ modId: part.modId, label: part.label, value: part[name] })); }
     };

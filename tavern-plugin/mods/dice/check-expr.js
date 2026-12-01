@@ -18,6 +18,8 @@ const FUNCTIONS = Object.freeze({
   get: (map, key, fallback) => map && typeof map === 'object' && !Array.isArray(map) && Object.hasOwn(map, key) ? map[key] : fallback,
   // join(a, b, ...) - the values as one text (an entry name made of parts)
   join: (...values) => values.map(value => String(value)).join(''),
+  // union(a, b, ...) - the entries of the lists in order, each once (a map's entry names: union(keys(m), keys(n)))
+  union: (...lists) => [...new Set(lists.flatMap(list => asList(list, 'union')))],
   // keys(map) - the entry names of a map, e.g. for each: over entries that are not fixed
   keys: map => map && typeof map === 'object' && !Array.isArray(map) ? Object.keys(map) : (() => { throw new Error('keys() needs a map') })(),
   // range(n) - 0, 1, ..., n-1: the positions of a list, e.g. each: "range(len(d))" reads d[key] die by die

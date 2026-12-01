@@ -20,8 +20,13 @@
 //   openGallery() 回想 and openBacklog() 履历 over the page (a jump from the 履历 enters the stage there), exit() 返回主页面;
 //   title(text) the sheet's title line while the page is open (a sheet about one figure
 //   names it in the title, not in a heading of its own under it); '' gives the declared label back; at most 60 characters;
+//   title(text, {menu, selected}) makes that line a switch among a few views (a sheet with one figure per view): menu is
+//   1-12 short texts, selected the index shown; with two or more the title gets a small arrow and opens the menu (mouse,
+//   touch, keys), one line with the × (owner 11-28); a pick reaches onTitleMenu(fn) as fn({index, text}) and the page
+//   calls title again with what it shows now; onTitleMenu(fn) → its unsubscribe;
 //   sound(name) the move / confirm / open / close cue: the shown skin's own, else the engine's (ui-sfx.js); sound({kind:'sfx', id})
-//   one of the card's own SE (its bound packs), played by the stage's SE player under the player's SE volume;
+//   one of the card's own SE (its bound packs), played by the stage's SE player under the player's SE volume; a skin's
+//   performance page sounds its skin's own instead: sound({skin: name}), one of the assets the skin lets it read;
 //   toast(text, {type, tag}) a short line floating up over the stage (toasts.cjs push; it outlives the page).
 //   store.get(scope, key) / store.set(scope, key, value) the page's own small memory (pageStore below): scope 'save'
 //   follows this chat (a game), 'card' this card across its games; set with null forgets the key.
@@ -107,11 +112,12 @@ function cardPageScrollbars(style) {
 // first), and the host's close request reaches the page's onCloseRequest listeners.
 function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
     const json = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    return '<style data-dsh-card-page>' + scrollbars + '</style><script data-dsh-card-page>(function(){var token=' + json(token) + ',page=' + json(page) + ',data=' + json(snapshot) + ',next=1,pending=Object.create(null),listeners=new Set(),closers=new Set(),assets=new Map();'
+    return '<style data-dsh-card-page>' + scrollbars + '</style><script data-dsh-card-page>(function(){var token=' + json(token) + ',page=' + json(page) + ',data=' + json(snapshot) + ',next=1,pending=Object.create(null),listeners=new Set(),closers=new Set(),pickers=new Set(),assets=new Map();'
         + 'function copy(v){return JSON.parse(JSON.stringify(v));}'
         + 'function call(method,args){return new Promise(function(resolve,reject){var id="p"+(next++);pending[id]={resolve:resolve,reject:reject};parent.postMessage({type:"dsh-card-page-call",token:token,requestId:id,method:method,args:args||{}},"*");});}'
         + 'addEventListener("message",function(event){var d=event.data;if(event.source!==parent||!d||d.token!==token)return;'
         + 'if(d.type==="dsh-card-page-data"){data=d.data;listeners.forEach(function(fn){try{fn(copy(data));}catch(error){console.error(error);}});return;}'
+        + 'if(d.type==="dsh-card-page-title-menu"){pickers.forEach(function(fn){try{fn({index:d.index,text:d.text});}catch(error){console.error(error);}});return;}'
         + 'if(d.type==="dsh-card-page-close-request"){if(!closers.size){call("close");return;}closers.forEach(function(fn){try{fn();}catch(error){console.error(error);}});return;}'
         + 'if(d.type!=="dsh-card-page-response")return;var task=pending[d.requestId];if(!task)return;delete pending[d.requestId];if(d.ok)task.resolve(d.result);else task.reject(new Error(String(d.error||"页面请求失败")));});'
         + 'addEventListener("keydown",function(event){if(event.isComposing||event.repeat)return;var own=' + json(shortcut || '') + ';var target=event.composedPath?event.composedPath()[0]:event.target,editing=target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));if(event.key!=="Escape"&&(!own||event.key.toLowerCase()!==own||editing||event.ctrlKey||event.altKey||event.metaKey))return;event.preventDefault();call(' + json(owned ? 'escape' : 'close') + ');});'
@@ -122,13 +128,14 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + 'addEventListener("mouseover",pointerOver);addEventListener("mousemove",pointerMoved,true);var keyAt=-1e9;addEventListener("keydown",function(){keyAt=performance.now();},true);addEventListener("focusin",function(event){if(performance.now()-keyAt<300)hover(event);});addEventListener("click",function(event){if(cue(event))call("sound",{name:"confirm"}).catch(function(){});},true);'
         + 'window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!=="function")throw new TypeError("onData 需要一个函数");listeners.add(fn);return function(){listeners.delete(fn);};},'
         + 'onCloseRequest:function(fn){if(typeof fn!=="function")throw new TypeError("onCloseRequest 需要一个函数");closers.add(fn);return function(){closers.delete(fn);};},'
+        + 'onTitleMenu:function(fn){if(typeof fn!=="function")throw new TypeError("onTitleMenu 需要一个函数");pickers.add(fn);return function(){pickers.delete(fn);};},'
         + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
         + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
         + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},setScene:function(scene){return call("setScene",{scene:scene});},'
         + 'opening:function(userName){return call("opening",{userName:String(userName==null?"":userName)});},startGame:function(choice){return call("startGame",choice||{});},'
         + 'newGame:function(){return call("newGame");},continueGame:function(){return call("continue");},openGallery:function(){return call("gallery");},openBacklog:function(){return call("backlog");},exit:function(){return call("exit");},'
         + 'store:Object.freeze({get:function(scope,key){return call("storeGet",{scope:scope,key:key});},set:function(scope,key,value){return call("storeSet",{scope:scope,key:key,value:value===undefined?null:value});}}),'
-        + 'sound:function(name){return call("sound",name&&typeof name==="object"?{ref:{kind:name.kind,id:name.id,variant:name.variant}}:{name:String(name||"")});},toast:function(text,options){var o=options||{};return call("toast",{text:String(text==null?"":text),type:o.type,tag:o.tag});},title:function(text){return call("title",{text:String(text==null?"":text)});},'
+        + 'sound:function(name){return call("sound",name&&typeof name==="object"?{ref:{kind:name.kind,id:name.id,variant:name.variant,skin:name.skin}}:{name:String(name||"")});},toast:function(text,options){var o=options||{};return call("toast",{text:String(text==null?"":text),type:o.type,tag:o.tag});},title:function(text,options){var o=options||{};return call("title",{text:String(text==null?"":text),menu:o.menu,selected:o.selected});},'
         + 'asset:function(ref){var key=JSON.stringify(ref||{});if(!assets.has(key)){var task=call("asset",ref||{}).then(function(blob){return URL.createObjectURL(blob);});task.catch(function(){assets.delete(key);});assets.set(key,task);}return assets.get(key);}});})();<\/script>';
 }
 
@@ -145,7 +152,7 @@ function assetReader(sessionId, page) {
     }
     return readers.get(key);
 }
-const refKey = ref => JSON.stringify([ref?.kind, ref?.id, ref?.variant, ref?.file, ref?.size]);
+const refKey = ref => JSON.stringify([ref?.kind, ref?.id, ref?.variant, ref?.file, ref?.size, ref?.skin]);
 function createAssetReader(sessionId, page) {
     const blobs = new Map();
     const service = () => { const value = packService?.(); if (!value) throw new Error('素材库尚未就绪'); return value; };
@@ -221,8 +228,17 @@ function skinAssetReader(media = {}) {
     read.list = () => Promise.resolve(Object.keys(media).map(name => ({skin: name})));
     return read;
 }
+// title(text, {menu, selected}): checked where the page's request enters; no menu is a plain title.
+const TITLE_MENU_TEXT = 'title 的 menu 要写 1 到 12 项不空的文字（每项最多 60 字），selected 是正在看的那一项的序号（从 0 起），如 title("特工档案·小林", {menu: ["小林", "阿美"], selected: 0})';
+function titleMenuOf(menu, selected) {
+    if (menu === undefined || menu === null) return null;
+    if (!Array.isArray(menu) || !menu.length || menu.length > 12) throw new Error(TITLE_MENU_TEXT);
+    const items = menu.map(item => typeof item === 'string' ? item.trim() : '');
+    if (items.some(item => !item || item.length > 60) || !Number.isInteger(selected) || selected < 0 || selected >= items.length) throw new Error(TITLE_MENU_TEXT);
+    return {items, selected};
+}
 function openCardPage({sessionId, page, label, size, shortcut, closeControl, saved, entry, openingPage, opening, perform, skinPage, trustedCardMode, helperContext, host, onClose, onEscape, onState, onAction, onPluginPanel, pluginPanelShowing}) {
-    let closed = false, raw = null, shown = false, avatars = new Map(), theme = {}, helper = skinPage ? null : helperContext || null, phaseNow = 'loading', title = '';
+    let closed = false, raw = null, shown = false, avatars = new Map(), theme = {}, helper = skinPage ? null : helperContext || null, phaseNow = 'loading', title = '', titleMenu = null;
     let inFlight = false, again = false, faceJob = 0, token = '', content = '', readAsset = null, heldFaces = null;
     let lifecycle = null, stopLifecycle = null, stopSignals = null, stopMessages = null;
     const frames = new Map(); // document token → {node, descriptor}
@@ -244,14 +260,18 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
     }
     function state(phase, extra) {
         phaseNow = phase;
-        if (!closed) onState({phase, label: raw?.label || label || '', title, size: raw?.size || size || 'window', figures: raw?.figures || [], shown, ...extra});
+        if (!closed) onState({phase, label: raw?.label || label || '', title, titleMenu, size: raw?.size || size || 'window', figures: raw?.figures || [], shown, ...extra});
     }
     async function answer(method, args) {
         if (perform !== undefined && !PERFORM_METHODS.has(method)) throw new Error('演出中的页面只能读取、播放声音和结束（close），不能 ' + String(method || ''));
         if (pluginPanelShowing?.() && !['asset', 'assets', 'title', 'sound', 'toast', 'opening', 'storeGet', 'storeSet'].includes(method)) throw new Error('请先关闭插件面板');
         if (method === 'storeGet') return store.get(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'storeSet') return store.set(args, {save: sessionId, card: raw?.card?.key});
-        if (method === 'title') { title = String(args?.text ?? '').trim().slice(0, 60); state(phaseNow); return {title}; }
+        if (method === 'title') {
+            const next = String(args?.text ?? '').trim().slice(0, 60);
+            titleMenu = titleMenuOf(args?.menu, args?.selected);
+            title = next; state(phaseNow); return {title};
+        }
         if (method === 'asset') return await readAsset(args);
         if (method === 'toast') {
             if (typeof toast !== 'function') throw new Error('舞台提示不可用');
@@ -308,15 +328,20 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
             return {started: true};
         }
         if (method === 'sound') {
-            // sound({kind:'sfx', id}): one of the card's own SE, played as the stage plays an SE (sfx.cjs: the SE slider,
-            // mute and foreground rule), so a page never sounds past the player's settings
+            // sound({kind:'sfx', id}): one of the card's own SE; on a skin's performance page sound({skin: name}): one of the
+            // skin's assets it may read (readAsset). Played as the stage plays an SE (sfx.cjs: the SE slider, mute and
+            // foreground rule), so a page never sounds past the player's settings.
             if (args?.ref) {
                 const ref = args.ref;
-                if (ref.kind !== 'sfx' || typeof ref.id !== 'string' || !ref.id) throw new Error('sound 播本卡音效要写 {kind: "sfx", id}');
+                const sound = skinPage
+                    ? typeof ref.skin === 'string' && ref.skin ? {skin: ref.skin} : null
+                    : ref.kind === 'sfx' && typeof ref.id === 'string' && ref.id ? {kind: 'sfx', id: ref.id, variant: typeof ref.variant === 'string' ? ref.variant : undefined} : null;
+                if (!sound) throw new Error(skinPage ? 'sound 播皮肤音效要写 {skin: "素材键"}' : 'sound 播本卡音效要写 {kind: "sfx", id}');
                 if (!sfx) throw new Error('舞台音效不可用');
-                const url = await soundUrl({kind: 'sfx', id: ref.id, variant: typeof ref.variant === 'string' ? ref.variant : undefined});
+                const url = await soundUrl(sound);
                 if (closed) return {played: false};
-                void sfx.play(url, 'card-page:sfx:' + ref.id, {kind: 'sfx', id: ref.id}, undefined, 1, {name: ref.id, trace: {reason: 'card-page'}});
+                const name = sound.skin || sound.id;
+                void sfx.play(url, 'card-page:sfx:' + name, sound.skin ? {skin: name} : {kind: 'sfx', id: name}, undefined, 1, {name, trace: {reason: 'card-page'}});
                 return {played: true};
             }
             const name = String(args?.name || '');
@@ -459,6 +484,12 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
             });
         },
         retry() { if (!closed && !raw) void load(); },
+        // the player picked a view in the title's menu: the shown document hears it (onTitleMenu) and retitles itself
+        chooseTitle(index) {
+            const item = frames.get(lifecycle?.snapshot().visibleDocument?.token);
+            if (closed || !titleMenu || !item?.loaded || !item.node.contentWindow || !Number.isInteger(index) || !titleMenu.items[index]) return;
+            item.node.contentWindow.postMessage({type: 'dsh-card-page-title-menu', token, index, text: titleMenu.items[index]}, '*');
+        },
         // closeControl 'page': asks the shown document; false when none has loaded (the caller closes instead).
         requestClose() {
             const item = frames.get(lifecycle?.snapshot().visibleDocument?.token);
@@ -525,9 +556,42 @@ function pluginStage(sessionId, owner, onStart) {
         setScene: scene => rpc('setStagePluginScene', {sessionId, scene}, sessionId)
     });
 }
+// The title as a switch (title(text, {menu, selected}) with two or more views): the title and a small arrow are one button
+// in the title line; it opens the views under it. Enter, Space or ↓ open it on the shown view, ↑ ↓ Home End move, Enter or
+// Space pick, Esc closes it back on the title (escape.current is how the sheet's Esc asks it first), Tab or a press
+// elsewhere closes it.
+function TitleMenu({title, menu, onChoose, escape}) {
+    const h = React.createElement, button = React.useRef(null), list = React.useRef(null);
+    const [opened, setOpened] = React.useState(false);
+    const items = () => [...(list.current?.querySelectorAll('[role="menuitemradio"]') || [])];
+    const shut = focus => { setOpened(false); if (focus) button.current?.focus(); };
+    escape.current = opened ? () => shut(true) : null;
+    React.useEffect(() => {
+        if (!opened) return;
+        items()[menu.selected]?.focus();
+        const away = event => { if (!button.current?.parentNode?.contains(event.target)) setOpened(false); };
+        document.addEventListener('pointerdown', away, true);
+        return () => document.removeEventListener('pointerdown', away, true);
+    }, [opened]);
+    const move = event => {
+        const all = items(), at = all.indexOf(document.activeElement);
+        const go = index => { event.preventDefault(); all[(index + all.length) % all.length]?.focus(); };
+        if (event.key === 'ArrowDown') go(at + 1); else if (event.key === 'ArrowUp') go(at - 1);
+        else if (event.key === 'Home') go(0); else if (event.key === 'End') go(all.length - 1);
+        else if (event.key === 'Tab') setOpened(false);
+    };
+    return h('span', {className: 'fork-gal-status-switch'},
+        h('button', {ref: button, type: 'button', className: 'fork-gal-status-title', 'aria-haspopup': 'menu', 'aria-expanded': String(opened),
+            onClick: () => setOpened(!opened),
+            onKeyDown: event => { if (!opened && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); setOpened(true); } }},
+            h('span', {className: 'fork-gal-status-title-text'}, title), h('i', {className: 'fork-gal-status-caret', 'aria-hidden': true})),
+        opened ? h('div', {ref: list, className: 'fork-gal-status-menu', role: 'menu', 'aria-label': title, onKeyDown: move},
+            ...menu.items.map((text, index) => h('button', {key: index, type: 'button', role: 'menuitemradio', tabIndex: -1, 'aria-checked': String(index === menu.selected),
+                onClick: () => { shut(true); if (index !== menu.selected) onChoose(index); }}, text))) : null);
+}
 function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, closeControl, covered, saved, entry, openingPage, opening, config, source, onClose, onAction, onStageReader}) {
     const h = React.createElement, root = React.useRef(null), body = React.useRef(null), panel = React.useRef(null);
-    const close = React.useRef(onClose), act = React.useRef(onAction), coveredNow = React.useRef(covered);
+    const close = React.useRef(onClose), act = React.useRef(onAction), coveredNow = React.useRef(covered), menuEscape = React.useRef(null);
     close.current = onClose; act.current = onAction; coveredNow.current = covered === true;
     const owned = closeControl === 'page';
     const [pluginPanel, setPluginPanel] = React.useState(null);
@@ -578,6 +642,8 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
             if (event.key !== 'Escape' && !letter) return;
             event.preventDefault();
             event.stopImmediatePropagation();
+            // an open title menu closes first
+            if (event.key === 'Escape' && menuEscape.current) { menuEscape.current(); return; }
             request();
         };
         window.addEventListener('keydown', key, true);
@@ -598,7 +664,9 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
             // settings dialog — the stopgap of Modal in src/client/asset-pack-ui.js (bug:asset-figure-dialog-phone), deleted with it.
             h('i', {hidden: true}),
             pageCloses ? null : h('header', {className: 'fork-gal-status-head'},
-                displaySize === 'full' ? null : h('b', {className: 'fork-gal-status-title'}, title),
+                displaySize === 'full' ? null : !pluginPanel && state.titleMenu?.items.length > 1
+                    ? h(TitleMenu, {title, menu: state.titleMenu, escape: menuEscape, onChoose: index => panel.current?.chooseTitle(index)})
+                    : h('b', {className: 'fork-gal-status-title'}, title),
                 h('button', {type: 'button', className: 'fork-gal-status-close', title: closeLabel, 'aria-label': closeLabel, onClick: request},
                     h('svg', {viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', 'aria-hidden': true, focusable: 'false'}, h('path', {d: 'M7 7l10 10M17 7L7 17'})))),
             pluginPanel ? h('div', {className: 'fork-gal-status-plugin', onContextMenu: event => event.stopPropagation()},
@@ -608,6 +676,66 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
                 state.phase === 'empty' ? h('p', {className: 'fork-gal-status-note'}, '本卡没有这个页面') : null,
                 state.phase === 'error' ? h('p', {className: 'fork-gal-status-note', role: 'alert'}, label + '读取失败',
                     h('button', {type: 'button', onClick: () => panel.current?.retry()}, '重试')) : null)));
+}
+
+// A card page performing a moment of the story (卡页面演出): a mod asks the stage (the overlay prop cardPage.perform,
+// controller.cjs) and the card's own page plays it in the middle of the stage, over the scene and above the text box -
+// no sheet, title or backdrop, and it takes no pointer, so the words stay readable. data().perform is {cue, calm}: the
+// cue the mod gave, calm the CONFIG 减少动态 (show the end state, no motion); the page draws the part of itself the cue is about, plays it and calls close() when it is over.
+// A click, Enter or Space anywhere on the stage asks the page (its onCloseRequest, as a page with closeControl 'page'):
+// a page that listens decides - a long one shows everything at once on the first ask and closes on the next, or waits
+// on its last frame until the player has read it; a page that does not listen closes at once (as a check's show). Esc
+// always ends it. While it performs the page may only read (data, onData, asset, assets), sound and close.
+// region: {bottom} px kept clear at the stage's bottom (the text box).
+// onEnd(result): {done: true} when the page closed, {skipped: true} on Esc (or an ask before the page has loaded), {failed: message} when the page
+// could not be read (the mod shows what it would have shown without it).
+function Performance({sessionId, pageId, skinPage, cue, calm, region, onEnd}) {
+    const h = React.createElement, body = React.useRef(null), end = React.useRef(onEnd);
+    end.current = onEnd;
+    const live = useLiveView ? useLiveView(sessionId, 'card-page', [['tavernRuntimePolicy'], ['tavernHelper']]) : null;
+    const ready = !!skinPage || !useLiveView || Boolean(live?.view);
+    const trusted = !skinPage && (!useLiveView || Boolean(live?.view?.tavernRuntimePolicy?.trustedCardMode));
+    const helper = live?.view?.tavernHelper || null, helperNow = React.useRef(helper), panel = React.useRef(null);
+    helperNow.current = helper;
+    const [shown, setShown] = React.useState(false);
+    React.useEffect(() => {
+        if (disposed || !ready) return;
+        let over = false;
+        const finish = result => { if (!over) { over = true; end.current?.(result); } };
+        const current = openCardPage({sessionId, page: pageId, skinPage, perform: {cue, calm: calm === true}, trustedCardMode: trusted, helperContext: helperNow.current, host: () => body.current,
+            onClose: () => finish({done: true}), onAction: () => {},
+            onState: next => {
+                if (next.phase === 'empty') finish({failed: (skinPage ? '皮肤没有演出页面「' : '本卡没有页面「') + pageId + '」'});
+                else if (next.phase === 'error') finish({failed: next.error || '页面读取失败'});
+                else if (next.shown) setShown(true);
+            }});
+        panel.current = current;
+        const skip = event => {
+            const key = event.type === 'keydown' ? event.key : '';
+            if (event.type === 'keydown' && key !== 'Escape' && key !== 'Enter' && key !== ' ') return;
+            // typing in the stage's input is not an ask
+            const target = event.target;
+            if (key !== 'Escape' && key && target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || ''))) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            // a held Enter or Space repeats: one press is one ask
+            if (event.repeat) return;
+            if (key === 'Escape' || !current.requestClose()) finish({skipped: true});
+        };
+        window.addEventListener('click', skip, true);
+        window.addEventListener('keydown', skip, true);
+        return () => {
+            over = true;
+            window.removeEventListener('click', skip, true);
+            window.removeEventListener('keydown', skip, true);
+            if (panel.current === current) panel.current = null;
+            current.dispose();
+        };
+    }, [sessionId, pageId, skinPage, ready, trusted]);
+    React.useEffect(() => { panel.current?.setHelper(helper); }, [helper]);
+    return h('div', {className: 'fork-gal-page-perform', 'data-page': pageId, 'data-shown': shown ? '' : undefined,
+        style: {bottom: Math.max(0, Math.round(region?.bottom || 0)) + 'px'}},
+        h('div', {ref: body, className: 'fork-gal-page-perform-body'}));
 }
 
 // A card plugin's round-end button (registerPanel roundAction): once the latest round has been read (ready), each of the
@@ -644,58 +772,7 @@ function useRoundAction(sessionId, turn, version, ready) {
             .catch(error => { console.warn('插件 ' + found.owner + ' 的按钮出错了', error); toast?.(sessionId, {text: String(error?.message || error).slice(0, 120), type: 'error'}); })}, [found, key, ready]);
 }
 
-// A card page performing a moment of the story (卡页面演出): a mod asks the stage (the overlay prop cardPage.perform,
-// controller.cjs) and the card's own page plays it in the middle of the stage, over the scene and above the text box -
-// no sheet, title or backdrop, and it takes no pointer, so the words stay readable. data().perform is {cue, calm}: the
-// cue the mod gave, calm the CONFIG 减少动态 (show the end state, no motion); the page draws the part of itself the cue is about, plays it and calls close() when it is over. A click or Esc
-// anywhere on the stage ends it early (as a check's show). While it performs the page may only read (data, onData,
-// asset, assets), sound and close. region: {bottom} px kept clear at the stage's bottom (the text box).
-// onEnd(result): {done: true} when the page closed, {skipped: true} on a click / Esc, {failed: message} when the page
-// could not be read (the mod shows what it would have shown without it).
-function Performance({sessionId, pageId, skinPage, cue, calm, region, onEnd}) {
-    const h = React.createElement, body = React.useRef(null), end = React.useRef(onEnd);
-    end.current = onEnd;
-    const live = useLiveView ? useLiveView(sessionId, 'card-page', [['tavernRuntimePolicy'], ['tavernHelper']]) : null;
-    const ready = !!skinPage || !useLiveView || Boolean(live?.view);
-    const trusted = !skinPage && (!useLiveView || Boolean(live?.view?.tavernRuntimePolicy?.trustedCardMode));
-    const helper = live?.view?.tavernHelper || null, helperNow = React.useRef(helper), panel = React.useRef(null);
-    helperNow.current = helper;
-    const [shown, setShown] = React.useState(false);
-    React.useEffect(() => {
-        if (disposed || !ready) return;
-        let over = false;
-        const finish = result => { if (!over) { over = true; end.current?.(result); } };
-        const current = openCardPage({sessionId, page: pageId, skinPage, perform: {cue, calm: calm === true}, trustedCardMode: trusted, helperContext: helperNow.current, host: () => body.current,
-            onClose: () => finish({done: true}), onAction: () => {},
-            onState: next => {
-                if (next.phase === 'empty') finish({failed: (skinPage ? '皮肤没有演出页面「' : '本卡没有页面「') + pageId + '」'});
-                else if (next.phase === 'error') finish({failed: next.error || '页面读取失败'});
-                else if (next.shown) setShown(true);
-            }});
-        panel.current = current;
-        const skip = event => {
-            if (event.type === 'keydown' && event.key !== 'Escape') return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            finish({skipped: true});
-        };
-        window.addEventListener('click', skip, true);
-        window.addEventListener('keydown', skip, true);
-        return () => {
-            over = true;
-            window.removeEventListener('click', skip, true);
-            window.removeEventListener('keydown', skip, true);
-            if (panel.current === current) panel.current = null;
-            current.dispose();
-        };
-    }, [sessionId, pageId, skinPage, ready, trusted]);
-    React.useEffect(() => { panel.current?.setHelper(helper); }, [helper]);
-    return h('div', {className: 'fork-gal-page-perform', 'data-page': pageId, 'data-shown': shown ? '' : undefined,
-        style: {bottom: Math.max(0, Math.round(region?.bottom || 0)) + 'px'}},
-        h('div', {ref: body, className: 'fork-gal-page-perform-body'}));
-}
-
-return {usePages, Overlay, useRoundAction, Performance, PluginPanel, open: openCardPage, dispose() {
+return {usePages, Overlay, TitleMenu, Performance, PluginPanel, useRoundAction, open: openCardPage, dispose() {
     if (disposed) return;
     disposed = true;
     const errors = [];
