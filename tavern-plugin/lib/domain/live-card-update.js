@@ -17,6 +17,12 @@ import { createMvuWriteGate } from './mvu-write-gate.js'
 const clone = value => structuredClone(value)
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+/**
+ * The card's save migrations as a game started on it already has them: its opening's variables are the card's current
+ * shape, so every migration the card carries is done for it (id -> the digest of the plan as it ran). Recorded when the
+ * game is made (play-card-snapshots.js); a later card update runs only the migrations added after.
+ */
+export const migrationsAtStart = card => Object.fromEntries((card?.extensions?.dsh_tavern?.stateMigrations || []).map(plan => [plan.id, hash(plan)]))
 const forbidden = new Set(['__proto__', 'prototype', 'constructor'])
 function pointer(value) {
   if (typeof value !== 'string' || !value.startsWith('/') || value === '/') throw Error('变量迁移路径必须是 /字段 形式')
@@ -177,7 +183,8 @@ export function migrateCardSnapshots(chat, defaults, cardPlans = [], gate = defa
       // Change check only: keep the serialized snapshot instead of hashing it before and after.
       const beforeData = JSON.stringify(value.stat_data)
       const original = gate ? clone(value.stat_data) : null
-      const done = value.dshCardMigrations || {}
+      // A snapshot that never ran a migration has those its game started with (a game made on the card's current shape).
+      const done = value.dshCardMigrations || { ...(chat.cardStateMigrationsAtStart || {}) }
       if (plans.length) value.dshCardMigrations = done
       // The initial variables the game took last, through the same steps: a field a step moves away is not one play removed.
       const last = object(chat.cardStateDefaults) ? clone(chat.cardStateDefaults) : undefined
