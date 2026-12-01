@@ -8022,6 +8022,10 @@ div.fork-check-ledger-head:hover { background: none; }
   .fork-gal-lease-hud { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), min(anchor(--fork-gal-box-frame top, 0px), anchor(--fork-gal-box top, 0px) + 15%)) + clamp(10px, 2vh, 22px))); }
 }
 @media (max-width: 640px) { .fork-gal-lease-hud { padding: 0 8px; } }
+/* A scene with textbox: false (lease-scene.cjs, a game's setup screen) takes the whole stage: the controller draws no text
+   box, skin box buttons or choices, and the HUD runs from under the title strip to the bottom (the card keeps the top bar's
+   corner clear). */
+.fork-gal-stage.is-lease-full > .fork-gal-lease-hud { top: var(--fk-area-t, 0px); bottom: 0; padding: 0; }
 .fork-gal-lease-hud-error { margin: 0; padding: 6px 12px; border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: var(--gal-ui-muted); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
 .fork-gal-lease-avatar { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; overflow: hidden; border-radius: 50%; background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--gal-ui-line); font-weight: 700; line-height: 1; }
 .fork-gal-lease-avatar-img { width: 100%; height: 100%; object-fit: cover; }

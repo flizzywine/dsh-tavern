@@ -565,8 +565,11 @@ function GalStage(props) {
     // A game lease's own turn (scene.choices, scene.input: lease-scene.cjs) once its lines are read past their end: the skin's
     // choice rows, and the text box turned into the player's line.
     const leaseTurn = leasing && !leaseView.borrow && !readerPanel && atEnd ? leaseView.scene : null;
-    const leaseChoices = leaseTurn?.choices?.length ? leaseTurn.choices : null;
-    const leaseInput = leaseTurn?.input && stageViews.lease?.Input ? leaseTurn.input : null;
+    // A game lease whose scene says textbox: false (a setup screen) takes the whole stage: no text box, choices or input, its HUD
+    // from the top bar down.
+    const leaseFull = leasing && !readerPanel && leaseView.scene?.textbox === false;
+    const leaseChoices = !leaseFull && leaseTurn?.choices?.length ? leaseTurn.choices : null;
+    const leaseInput = !leaseFull && leaseTurn?.input && stageViews.lease?.Input ? leaseTurn.input : null;
     const [leaseChoicePending, setLeaseChoicePending] = React.useState(false);
     const pickLeaseChoice = id => {
         if (leaseChoicePending) return;
@@ -1183,9 +1186,10 @@ function GalStage(props) {
     const leaseVoiced = React.useRef(leasing);
     React.useEffect(() => {
         if (leaseVoiced.current !== leasing) { leaseVoiced.current = leasing; voicePlayer.stopPlayback(); }
-        if (!leasing || !voice || skipping || !stageRevealed || leaseView.isRead(page)) return;
+        // a whole-stage screen (textbox: false) shows no line, so none is read aloud until the box is back
+        if (!leasing || leaseFull || !voice || skipping || !stageRevealed || leaseView.isRead(page)) return;
         void voice.click({handoff:true, automatic:true});
-    }, [leasing, leaseView.key, current?.lineId, Boolean(voice), stageRevealed]);
+    }, [leasing, leaseFull, leaseView.key, current?.lineId, Boolean(voice), stageRevealed]);
     // A scene presented under an entrance's cover (the renderer starts with the load) plays its one-shots once it is shown.
     const heldPresented = React.useRef(null);
     React.useEffect(() => {
@@ -1571,7 +1575,7 @@ function GalStage(props) {
         busy: regenerateBlocked, controls: homes.menu, auto, skipping: skipLatch, atEnd, touch: firstRun.touch,
         letter: activeSkin?.art?.menu?.rows?.letter, titleLetter: activeSkin?.art?.menu?.title?.letter, glyphTiles: activeSkin?.art?.menu?.glyphTiles,
         pages: readerPanel ? pageList.map(item => item.id === readerPanel.pageId ? {...item, label: '返回序章'} : item) : pageList }, menuActions);
-    return h("div", { ref: rootRef, tabIndex: -1, className: "fork-gal-stage" + (film ? " is-film" : "") + (backlog ? " is-backlog" : "") + (configOpen ? " is-config" : "") + (menuOpen ? " is-menu" : "") + (hidden ? " is-ui-hidden" : "") + (takeover.up ? " is-takeover" : "") + (insertPicture ? " is-picture" : ""), "data-theme": theme, "data-card-page-menu": pageList.filter(declared => declared.menu).map(declared => declared.id).join(" ") || undefined, "data-entry": entryGate.phase, "data-entrance": entrance.stageAttr, "data-skin-buttons": homes.declared.join(" ") || undefined, "data-reduced-motion": reading.reducedMotion === true || undefined, "data-cg-visible": !!accepted.cg || cg.visible || undefined, "data-narration-layout": narrationLayout, "data-fk-device": device, "data-fk-quality": quality, "data-phone-open": sourceWidget.phoneOpen || undefined, "data-covered": scene.covered || undefined, "data-fk-context": "stage-" + theme, "data-hud": hud.state || undefined, "data-speaking": speaker ? "true" : "false", "data-fk-portrait-bust": bustAlias ? "" : undefined,
+    return h("div", { ref: rootRef, tabIndex: -1, className: "fork-gal-stage" + (film ? " is-film" : "") + (backlog ? " is-backlog" : "") + (configOpen ? " is-config" : "") + (menuOpen ? " is-menu" : "") + (hidden ? " is-ui-hidden" : "") + (leaseFull ? " is-lease-full" : "") + (takeover.up ? " is-takeover" : "") + (insertPicture ? " is-picture" : ""), "data-theme": theme, "data-card-page-menu": pageList.filter(declared => declared.menu).map(declared => declared.id).join(" ") || undefined, "data-entry": entryGate.phase, "data-entrance": entrance.stageAttr, "data-skin-buttons": homes.declared.join(" ") || undefined, "data-reduced-motion": reading.reducedMotion === true || undefined, "data-cg-visible": !!accepted.cg || cg.visible || undefined, "data-narration-layout": narrationLayout, "data-fk-device": device, "data-fk-quality": quality, "data-phone-open": sourceWidget.phoneOpen || undefined, "data-covered": scene.covered || undefined, "data-fk-context": "stage-" + theme, "data-hud": hud.state || undefined, "data-speaking": speaker ? "true" : "false", "data-fk-portrait-bust": bustAlias ? "" : undefined,
         // a square skin (its --gal-ui-radius, stage-skin-adapter.cjs, is 0): its engine widgets drop their soft shadows (theme.css)
         "data-fk-skin-square": activeSkin && (activeSkin.ui?.radius ?? activeSkin.textbox?.shape?.radius ?? 10) === 0 ? "" : undefined, "data-fork-stage-turn": turn, "data-fork-stage-para": para,
         "data-stage-lease": gameLease.lease?.owner, "data-stage-reader": readerPanel?.id,
@@ -1632,7 +1636,7 @@ function GalStage(props) {
                 entryDock("scene")), // background (bg-manual.js), BGM (bgm-player.js), 声音 (gal-mixer.js)
             h("div", { className: "fork-gal-topright" },
                 entryDock("feature"), // mods (gal-widgets.js), 电影模式
-                menuFold ? menuFoldButton() : null,
+                menuFold || leaseFull ? menuFoldButton() : null,
                 // the stage's own ✕, last in the top bar, revealed with it in every skin.
                 h("button", { type: "button", className: "fork-gal-quit", title: "返回主页面", "aria-label": "返回主页面", onClick: props.onExit }, h(Icon, { name: "close", size: 16 }))),
             // the runtime notice is laid out from the top bar's own box
@@ -1644,10 +1648,11 @@ function GalStage(props) {
         // the skin's own LOG / AUTO / SKIP on the stage;
         // with them the top bar's chips wait behind Esc and the folded menu control (theme.css「stage skin: art」).
         // A skin mode's own buttons (modes.<id>.buttons: the debate's fast-forward) while the mode is on and no title holds the box.
-        skinButtons.length || activeSkin?.resolvedArt?.decor?.length ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen,
+        !leaseFull && (skinButtons.length || activeSkin?.resolvedArt?.decor?.length) ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen,
             onBacklog: openBacklog, onAuto: () => { setSkipping(false); setAuto(!auto); }, onSkip: toggleSkip, onMenu: () => openMenu(false), onKeys: firstRun.toggleKeys }) : null,
 
-        awaiting ? h("div", { className: "fork-gal-box is-awaiting", role: "status", "aria-label": awaitingText },
+        // a whole-stage lease screen (textbox: false) has no text box at all
+        leaseFull ? null : awaiting ? h("div", { className: "fork-gal-box is-awaiting", role: "status", "aria-label": awaitingText },
             activeSkin ? h(StageSkinFrame,{skin:activeSkin,page:'awaiting'}) : h(GalBoxFrame),
             // the box does not echo the submitted text (it reads in the backlog); only the wait.
             // the wait is UI, not story text - the shared wait look (UI type, accent dots and
