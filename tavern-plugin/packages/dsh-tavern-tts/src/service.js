@@ -1,5 +1,6 @@
 import {createRequestObservers} from './request-observers.js'
 import {resolveVoiceSpec, chooseService, describeVoiceCapabilities, sourceUnsetIssue} from './voice-resolver.js'
+import {activeSourceId} from './shared/voice-schema.js'
 import { randomBytes } from 'node:crypto'
 import { createCache } from './cache.js'
 import { createJobs } from './jobs.js'
@@ -185,8 +186,9 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
       return provider?.speaking ? {...selected,capabilities:{...selected.capabilities,...provider.speaking(modelFor(provider, source.model))}} : selected
     },
     async resolveVoiceService({voice,binding}, {readOnly = false} = {}) {
-      if (binding.source === null) return {effective:null,issues:[]}
-      const source = voice.sources[binding.source ?? voice.defaultSource]
+      const sourceId = activeSourceId(voice, binding)
+      if (sourceId === null) return {effective:null,issues:[]}
+      const source = voice.sources[sourceId]
       // a chosen source not set up yet stays chosen and says what it lacks.
       const unset = sourceUnsetIssue(source)
       if (unset) return unset
@@ -465,7 +467,7 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
     async prewarm(input, options) {
       const {g, source, voice, p, readings, params} = await resolveUtterance({...input, text:'prewarm'}, options, true)
       const pack = voiceFor(input.voice).voice.pack
-      if (!p.prewarm || !voice.references || pack?.voice.sources[pack.binding.source ?? pack.voice.defaultSource].kind !== 'reference-list') return {prewarmed:false}
+      if (!p.prewarm || !voice.references || pack?.voice.sources[activeSourceId(pack.voice, pack.binding)]?.kind !== 'reference-list') return {prewarmed:false}
       const signal = AbortSignal.any([g.abort.signal, AbortSignal.timeout(130000)])
       const {references} = await interrupted(voiceReferences({source, voice, p, readings}), signal)
       // prepareOnly: read the pool now (it is kept) and warm later, so a cast's warms go out together.

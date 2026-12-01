@@ -1,8 +1,9 @@
-import {usesOfficialFish} from './shared/voice-schema.js'
+import {usesOfficialFish, activeSourceId} from './shared/voice-schema.js'
 import { isFishCloud } from './providers/fish-models.js'
 
 export function sourceProvider(voice, binding) {
-  return binding.source === null ? null : voice.sources[binding.source ?? voice.defaultSource].provider
+  const sourceId = activeSourceId(voice, binding)
+  return sourceId === null ? null : voice.sources[sourceId].provider
 }
 export function chooseService(source, services) {
   const compatible = services.filter(s => s.kind === source.provider)
@@ -23,8 +24,9 @@ export function sourceUnsetIssue(source) {
 }
 // Trusted, already validated pack data. This projection never mutates the binding.
 export function resolveVoiceSpec({voice, binding, mood = 'default', emotions = [], defaults = {}}) {
-  if (binding.source === null) return {effective:null,issues:[]}
-  const sourceId = binding.source ?? voice.defaultSource, source = voice.sources[sourceId]
+  const sourceId = activeSourceId(voice, binding)
+  if (sourceId === null) return {effective:null,issues:[]}
+  const source = voice.sources[sourceId]
   const unset = sourceUnsetIssue(source)
   if (unset) return unset
   const selectedEmotion=voice.emotions?.[emotions.find(row=>row.id===mood)?.voiceEmotion];

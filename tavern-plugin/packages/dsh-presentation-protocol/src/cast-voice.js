@@ -1,6 +1,7 @@
 // A card's cast voice fields (CHARX extensions.dsh_tavern.cast, Wiki「设计：cast-presentation」22/N) and a library
 // figure's voice (voice-schema.js). The one mapping, used by card import (castVoice) and card export (castVoiceFields).
 // Card channel names → voice service kinds; the same table read backwards on export.
+import {activeSourceId} from './voice-schema.js'
 export const CAST_VOICE_CHANNELS = Object.freeze({fish:'fish-audio', openai:'openai-compatible', volcengine:'volcengine', qwen:'qwen', azure:'azure'})
 const CHANNEL_OF = Object.fromEntries(Object.entries(CAST_VOICE_CHANNELS).map(([channel, kind]) => [kind, channel]))
 
@@ -27,7 +28,7 @@ export function castVoice({name, references = [], voiceSource, voiceLanguage, vo
 /** The cast voice fields of a figure's voice: its reference clips ([{media, text}]), language and chosen source. */
 export function castVoiceFields(voice, binding) {
   const references = Object.values(voice.sources).flatMap(source => source.kind === 'reference-list' ? source.references.map(clip => ({media:clip.media, text:clip.text})) : [])
-  const source = binding.source === null ? null : voice.sources[binding.source ?? voice.defaultSource]
+  const sourceId = activeSourceId(voice, binding), source = sourceId === null ? null : voice.sources[sourceId]
   const channel = source && CHANNEL_OF[source.provider]
   const fields = {references, voiceLanguage:binding.language || voice.language}
   if (!channel) return fields
