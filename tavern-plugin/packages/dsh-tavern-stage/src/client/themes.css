@@ -437,6 +437,11 @@
   .fork-gal-choices { --gal-choices-gap: clamp(10px, 2vh, 22px); top: 64px; align-self: end; max-height: stretch;
     bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap))); }
 }
+/* A game's choices (a lease's scene.choices) sit just above the text box in every skin: the middle of the stage is the game's. */
+.fork-gal-stage .fork-gal-choices.is-lease { top: auto !important; bottom: calc(25% + 18px) !important; max-height: 40%; }
+@supports (anchor-name: --a) {
+  .fork-gal-stage .fork-gal-choices.is-lease { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap, 14px))) !important; }
+}
 /* The list slides in; each row wipes in top-down. Nothing fades: a row is a text surface and is opaque on every frame.
    Once per reply: a remounted panel of the same reply ([data-settled], gal-choices.js) shows at once. The padding
    band above the rows (room for the wait chip's soft scrim, which the scrolling list would otherwise clip into a frame)
@@ -8017,9 +8022,78 @@ div.fork-check-ledger-head:hover { background: none; }
   .fork-gal-lease-hud { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), min(anchor(--fork-gal-box-frame top, 0px), anchor(--fork-gal-box top, 0px) + 15%)) + clamp(10px, 2vh, 22px))); }
 }
 @media (max-width: 640px) { .fork-gal-lease-hud { padding: 0 8px; } }
+/* A scene with textbox: false (lease-scene.cjs, a game's setup screen) takes the whole stage: the controller draws no text
+   box, skin box buttons or choices, and the HUD runs from under the title strip to the bottom (the card keeps the top bar's
+   corner clear). */
+.fork-gal-stage.is-lease-full > .fork-gal-lease-hud { top: var(--fk-area-t, 0px); bottom: 0; padding: 0; }
 .fork-gal-lease-hud-error { margin: 0; padding: 6px 12px; border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: var(--gal-ui-muted); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
 .fork-gal-lease-avatar { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; overflow: hidden; border-radius: 50%; background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--gal-ui-line); font-weight: 700; line-height: 1; }
 .fork-gal-lease-avatar-img { width: 100%; height: 100%; object-fit: cover; }
+/* a name without a figure: a stand-in silhouette on the name's own colour (leaseNameColor) */
+.fork-gal-lease-avatar.is-placeholder { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--face-color) 72%, white), var(--face-color) 58%, color-mix(in srgb, var(--face-color) 62%, black)); }
+.fork-gal-lease-avatar-silhouette { width: 100%; height: 100%; fill: color-mix(in srgb, var(--face-color) 22%, black); }
+/* 人物联想 (lease-hud.cjs FigureInput): the library figures matching a name box, in the HUD layer under (or over) the box */
+.fork-gal-figure-list { position: absolute; z-index: 50; margin: 0; padding: 4px; list-style: none; box-sizing: border-box; max-height: min(320px, 50vh); overflow-y: auto; pointer-events: auto; border-radius: var(--gal-ui-radius, 6px); background: var(--gal-ui-surface); color: var(--gal-ui-ink); border: 1px solid var(--gal-ui-line); box-shadow: 0 8px 24px rgb(0 0 0 / .45); font-family: var(--gal-ui-font); font-size: 14px; line-height: 1.35; }
+.fork-gal-figure-option { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: calc(var(--gal-ui-radius, 6px) - 2px); cursor: pointer; }
+.fork-gal-figure-option[aria-selected="true"] { background: var(--gal-ui-surface-2); box-shadow: inset 3px 0 0 var(--gal-ui-accent); }
+.fork-gal-figure-text { display: flex; flex-direction: column; min-width: 0; }
+.fork-gal-figure-text b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fork-gal-figure-text b small { font-weight: 400; color: var(--gal-ui-muted); }
+.fork-gal-figure-text > span { font-size: 12px; color: var(--gal-ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Seats (lease-hud.cjs Seats): medallions on an arc across the top of the HUD (--seat-u 0..1 along it, --seat-lift the
+   parabola's drop toward the ends), or two rows on a phone. Each ring is the figure's image colour (--seat-color); a card's
+   ring art (frame.tint) is that shape filled with the colour, its grey shading multiplied in, frame.base drawn over it. */
+.fork-gal-seats { position: relative; width: 100%; margin: 0; padding: 0; list-style: none; pointer-events: none; --seat-drop: clamp(70px, 18vh, 190px);
+  height: calc(var(--seat-px) * 1.9 + var(--seat-drop)); }
+.fork-gal-seats.is-rows { height: calc((var(--seat-px) * 1.25 + 34px) * 2); }
+.fork-gal-seat { position: absolute; left: calc(6% + var(--seat-u) * 88%); top: calc(var(--seat-lift) * var(--seat-drop)); translate: -50% 0; width: calc(var(--seat-px) * 1.7); display: flex; justify-content: center; }
+.fork-gal-seat { transition: left .45s ease, top .45s ease; }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-arc .fork-gal-seat { left: calc(6% + var(--seat-wing-u) * 88%); top: calc(var(--seat-wing-lift) * clamp(150px, 34vh, 360px)); }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows .fork-gal-seat { left: calc(22px + var(--seat-side) * (100% - 44px)); top: calc(var(--seat-j) * 46px); width: 44px; }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows .fork-gal-seat-button { zoom: .55; }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows :is(.fork-gal-seat-name, .fork-gal-seat-flag) { display: none; }
+@media (prefers-reduced-motion: reduce) { .fork-gal-seat { transition: none; } }
+.fork-gal-seats.is-rows .fork-gal-seat { left: calc((var(--seat-u) * (var(--seat-per-row) - 1) + .5) / var(--seat-per-row) * 100%); top: calc(var(--seat-row) * (var(--seat-px) * 1.25 + 34px)); width: calc(100% / var(--seat-per-row)); }
+.fork-gal-seat-button { all: unset; box-sizing: border-box; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; pointer-events: auto; color: var(--gal-ui-ink); font-family: var(--gal-ui-font); }
+button.fork-gal-seat-button { cursor: pointer; }
+button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px solid var(--gal-ui-focus, var(--gal-ui-accent)); outline-offset: 4px; }
+.fork-gal-seat-medal { position: relative; display: grid; place-items: center; width: var(--seat-px); height: var(--seat-px); border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--seat-color), 0 0 0 5px color-mix(in srgb, var(--seat-color) 35%, transparent), 0 4px 14px rgb(0 0 0 / .45); transition: box-shadow .2s, filter .2s, scale .2s; }
+.fork-gal-seat-medal > .fork-gal-lease-avatar { position: relative; z-index: 1; box-shadow: none; }
+.fork-gal-seat-tint, .fork-gal-seat-base { position: absolute; left: 50%; top: 50%; width: calc(var(--seat-frame-w) * 100%); height: calc(var(--seat-frame-h) * 100%); translate: -50% -50%; pointer-events: none; }
+.fork-gal-seat-tint { z-index: 2; background: var(--seat-color); -webkit-mask: var(--seat-tint) center / 100% 100% no-repeat; mask: var(--seat-tint) center / 100% 100% no-repeat; }
+.fork-gal-seat-tint::after { content: ""; position: absolute; inset: 0; background: var(--seat-tint) center / 100% 100% no-repeat; mix-blend-mode: multiply; }
+.fork-gal-seat-medal:has(.fork-gal-seat-tint, .fork-gal-seat-base) { box-shadow: 0 4px 14px rgb(0 0 0 / .45); margin-block: calc((var(--seat-frame-h) - 1) * var(--seat-px) / 2 - 4px); }
+.fork-gal-seat-base { z-index: 2; object-fit: fill; }
+.fork-gal-seat-no { position: absolute; z-index: 3; left: -6%; top: -6%; min-width: 1.6em; height: 1.6em; display: grid; place-items: center; border-radius: 50%; background: var(--gal-ui-surface); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); font: 700 clamp(10px, calc(var(--seat-px) * .19), 14px)/1 var(--gal-ui-font); }
+.fork-gal-seat-name { position: relative; z-index: 3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .55em; border-radius: 999px; background: var(--gal-ui-surface); box-shadow: inset 0 -2px 0 var(--seat-color); font: 700 clamp(11px, calc(var(--seat-px) * .19), 15px)/1.5 var(--gal-ui-font); text-shadow: 0 1px 2px rgb(0 0 0 / .8); }
+.fork-gal-seat[data-self] .fork-gal-seat-name { color: var(--gal-ui-accent); }
+.fork-gal-seat-flag { padding: 0 .6em; border-radius: 999px; background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); font: 600 11px/1.6 var(--gal-ui-font); letter-spacing: .08em; white-space: nowrap; }
+.fork-gal-seat[data-state="next"] .fork-gal-seat-flag { background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); }
+.fork-gal-seat-tally { display: flex; gap: 3px; }
+.fork-gal-seat-tally i { width: 9px; height: 9px; border-radius: 50%; background: var(--gal-ui-accent); box-shadow: 0 0 4px rgb(0 0 0 / .8); }
+.fork-gal-seat[data-state="speaking"] .fork-gal-seat-medal { scale: 1.12; box-shadow: 0 0 0 3px var(--seat-color), 0 0 26px 8px color-mix(in srgb, var(--seat-color) 70%, transparent); }
+.fork-gal-seat[data-state="next"] .fork-gal-seat-medal { box-shadow: 0 0 0 3px var(--seat-color), 0 0 0 6px color-mix(in srgb, var(--gal-ui-ink) 45%, transparent); }
+.fork-gal-seat[data-pickable] .fork-gal-seat-medal { animation: fork-gal-seat-pick 1.6s ease-in-out infinite; }
+.fork-gal-seat[data-picked] .fork-gal-seat-medal { scale: 1.12; box-shadow: 0 0 0 3px var(--gal-ui-accent), 0 0 30px 10px color-mix(in srgb, var(--gal-ui-accent) 60%, transparent); animation: none; }
+.fork-gal-seat[data-state="out"] .fork-gal-seat-medal { filter: grayscale(1) brightness(.5); }
+.fork-gal-seat[data-state="out"] .fork-gal-seat-name { color: var(--gal-ui-muted); }
+.fork-gal-seat[data-dim] { filter: grayscale(1) brightness(.45); }
+@keyframes fork-gal-seat-pick { 50% { filter: brightness(1.25); } }
+@media (prefers-reduced-motion: reduce) { .fork-gal-seat-medal { transition: none; } .fork-gal-seat[data-pickable] .fork-gal-seat-medal { animation: none; } }
+/* The player's own line in the text box (scene.input): the field takes the text's place, in the box's own ink. */
+.fork-gal-lease-input { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.fork-gal-lease-input-field { box-sizing: border-box; width: 100%; min-height: 3.6em; max-height: 8em; resize: none; padding: .45em .6em; border: 1px solid color-mix(in srgb, var(--gal-ui-accent) 45%, var(--gal-ui-line)); border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: inherit; font: inherit; line-height: 1.6; text-shadow: none; outline: none; }
+.fork-gal-lease-input-field:focus { border-color: var(--gal-ui-accent); box-shadow: 0 0 0 1px var(--gal-ui-accent); }
+.fork-gal-lease-input-field::placeholder { color: var(--gal-ui-muted); }
+.fork-gal-lease-input-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font: 500 13px/1.4 var(--gal-ui-font); text-shadow: none; }
+.fork-gal-lease-input-hint { margin-right: auto; color: var(--gal-ui-muted); }
+.fork-gal-lease-input-row button { min-height: 34px; padding: 0 16px; border: 0; border-radius: var(--gal-ui-radius); font: 700 14px/1 var(--gal-ui-font); letter-spacing: .06em; cursor: pointer; }
+.fork-gal-lease-input-action { background: transparent; color: var(--gal-ui-ink-2, var(--gal-ui-ink)); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
+.fork-gal-lease-input-send { background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); }
+.fork-gal-lease-input-row button:disabled { filter: grayscale(1) brightness(.7); cursor: default; }
+.fork-gal-lease-input-row button:focus-visible { outline: 2px solid var(--gal-ui-focus, var(--gal-ui-accent)); outline-offset: 2px; }
+@media (max-width: 640px) { .fork-gal-lease-input-hint { display: none; } .fork-gal-lease-input-field { min-height: 3em; } }
 /* ==== end stage lease HUD ==== */
 
 /* ==== stage scrollbars ==== */

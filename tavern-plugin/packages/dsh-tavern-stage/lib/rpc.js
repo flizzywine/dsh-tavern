@@ -1,17 +1,33 @@
 import { stageEntranceChoices } from './domain/stage-entrance.js'
 import { widgetSourceRounds } from './domain/widget-window-projection.js'
 import { transcriptOutfitSpans } from './domain/transcript-outfits.js'
-import {projectStageLease} from './domain/stage-lease-projection.js'
+import {projectStageLease, resolveLeaseBackgrounds, leaseLibraryRows, searchLeaseFigures} from './domain/stage-lease-projection.js'
 import {cardGreetings, messageOpeningId, resolveOpeningScene} from './domain/stage-opening-scene.js'
-import { NARRATOR_VOICE, GENERAL_VOICE } from '../../../lib/domain/asset-pack-speech.js'
+import { NARRATOR_VOICE, GENERAL_VOICE, lentVoiceAlias } from '../../../lib/domain/asset-pack-speech.js'
 import figureResolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
 // The stage's requests: director, asset packs, figures and voices, widgets, mods, phone, CG gallery.
 // They run on the same authenticated dispatcher as every other area; core requests live in the other rpc/ files.
 // A source mod's mark (modService.sources, mod-source-views.js): the phone reads in full only the earlier rounds whose record
 // binds its view and marks one.
+// A lease scene's picked figures ({[name]: {packId, figureId}}), checked where they enter; anything else is no pick.
+function leaseFigures(value) {
+  if (value === undefined) return {}
+  const entries = value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : null
+  if (!entries || entries.length > 24 || entries.some(([name, ref]) => !name || name.length > 40 || !ref || typeof ref.packId !== 'string' || typeof ref.figureId !== 'string'))
+    throw new Error('Invalid stage lease figures')
+  return Object.fromEntries(entries.map(([name, ref]) => [name, {packId:ref.packId, figureId:ref.figureId}]))
+}
 export function createStageHandlers(deps) {
   const { ctx } = deps
   let resyncBubbles = Promise.resolve()
+  // The library rows a game lease lends unknown names from, read once per asset runtime generation (a pack change).
+  let leaseLibrary = null
+  const leaseLibraryRowsNow = async () => {
+    const revision = deps.assetRuntime.revision, library = ctx.get('assetLibrary')
+    if (!library) return []
+    if (leaseLibrary?.revision !== revision) leaseLibrary = {revision, rows:library.listPacks().then(leaseLibraryRows, error => { leaseLibrary = null; throw error })}
+    return leaseLibrary.rows
+  }
   return {
     async readWidgetVariables(args, method, serverTemplate, authority) {
       const { widgetVariables } = deps
@@ -34,9 +50,31 @@ return widgetVariables.read({...args,origin:authority?.origin})
         }
       }
       const revision = assetRuntime.revision
-      const value = await projectStageLease({consumer, actors:args.actors, scene:args.scene, openingScene,
+      const value = await projectStageLease({consumer, actors:args.actors, names:Array.isArray(args.names) ? args.names : [], figures:leaseFigures(args.figures), libraryRows:leaseLibraryRowsNow, scene:args.scene, openingScene,
         live2d:await figureRuntimes.available('live2d'), spine:await figureRuntimes.available('spine')})
       return revision === assetRuntime.revision ? {status:'ready', value} : {status:'stale'}
+    },
+    // 人物联想 (a lease HUD's FigureInput): the library figures a lease can lend whose name or alias contains the query.
+    async searchStageFigures(args, method, serverTemplate, authority) {
+      if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+      if (typeof args.query !== 'string' || args.query.length > 40) throw new Error('搜索文字必须是 40 字以内的文字')
+      return {figures:searchLeaseFigures(await leaseLibraryRowsNow(), args.query)}
+    },
+    async resolveStageBorrowBackgrounds(args) {
+      if (!Array.isArray(args.backgrounds) || args.backgrounds.length > 201) throw new Error('Invalid stage borrow backgrounds')
+      const {readRoundView, assetRuntime} = deps
+      const chat = await readRoundView(args.sessionId, 1)
+      const assets = chat && await assetRuntime.snapshot(chat.cardPath)
+      return {backgrounds:resolveLeaseBackgrounds(assets || {boundPackIds:[], snapshots:[]}, args.backgrounds)}
+    },
+    // 插件换场景: a card plugin's stage.setScene / a card page's DshCardPage.setScene, as stage state of the latest round
+    // (stage-plugin-scene.js). The errors are plain sentences the card's author can act on.
+    async setStagePluginScene(args, method, serverTemplate, authority) {
+      if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+      const {chatForSession, stageDirector} = deps
+      const chat = await chatForSession(args.sessionId)
+      if (!chat) throw Object.assign(new Error('没有这局游戏'), {code:'NOT_FOUND'})
+      return stageDirector.placePluginScene(chat, args.scene)
     },
     async readCardPages(args) {
       return deps.cardPages.list(args)
@@ -250,7 +288,10 @@ return cgGallery.ack(args,authority?.origin)
         // A line's voice needs the game's card, not its story: the config view, not a whole-chat read per line.
         const chat = await readStageChat.view(args?.sessionId,{configOnly:true})
         const consumer = chat?.cardPath && await assetRuntime.consumer(chat,authority?.origin)
-        return consumer ? consumer.speech.open(args?.narrator === true ? NARRATOR_VOICE : args?.general === true ? GENERAL_VOICE : args?.alias) : {available:false,diagnostics:['voice-unbound']}
+        // args.figure {packId, figureId}: a figure a game lease lent from the library (stage-lease-projection.js), voiced by its own pack.
+        const figure = args?.figure, lent = figure && typeof figure.packId === 'string' && typeof figure.figureId === 'string'
+        if (figure && !lent) return {available:false,diagnostics:['voice-unbound']}
+        return consumer ? consumer.speech.open(args?.narrator === true ? NARRATOR_VOICE : args?.general === true ? GENERAL_VOICE : lent ? lentVoiceAlias(figure) : args?.alias) : {available:false,diagnostics:['voice-unbound']}
 
     },
     async getStageMusicTracks(args, method, serverTemplate, authority) {

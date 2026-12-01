@@ -88,6 +88,10 @@ function GalChoices(props) {
     const [error, setError] = React.useState("");
     // the suggestion being picked while its motion plays (null otherwise).
     const [picked, setPicked] = React.useState(null);
+    // A card plugin's button beside the choices (props.roundAction {label, owner, invoke}, status-panel.cjs useRoundAction):
+    // one more row of the same menu, gone once pressed for this round; it never replaces or locks the choices.
+    const [actionUsed, setActionUsed] = React.useState(null);
+    const roundAction = props.roundAction && actionUsed !== props.roundAction ? props.roundAction : null;
     const editorRef = React.useRef(null);
     const requestRef = React.useRef(false);
     React.useEffect(() => {
@@ -376,7 +380,11 @@ function GalChoices(props) {
     // while the choices generate neither shows (an open field stays).
     const freeShown = !(state === "generating" && editingAt !== GAL_FREE);
     const toolShown = canRegenerate || (freeShown && (editingAt === GAL_FREE || Boolean(freeDraft)));
-    const rows = visibleChoices.length + (statusRow ? 1 : 0) + (freeShown || toolShown ? 1 : 0);
+    const rows = visibleChoices.length + (roundAction ? 1 : 0) + (statusRow ? 1 : 0) + (freeShown || toolShown ? 1 : 0);
+    const actionRow = roundAction ? h("div", { key: "round-action", className: "fork-gal-choice is-plugin", "data-owner": roundAction.owner },
+        h("button", { type: "button", role: "menuitem", "data-action": "plugin", className: "fork-gal-choice-main", disabled: sending,
+            onClick: e => { e.stopPropagation(); forkUiSfx.play("confirm"); setActionUsed(props.roundAction); roundAction.invoke(); }, onPointerEnter: () => forkUiSfx.play("move") },
+            h("span", { className: "fork-gal-choice-text" }, roundAction.label)), layout.galChoiceArt()) : null;
     // 重新生成 opens the stage's own regenerate dialog (gal-regenerate.js: 正文 / MVU / 舞台指导 / 选项, 正文 preselected,
     // optional guidance + 确定; 正文 is the same regenBody RPC as the chat view's 「重新生成正文」); the stage passes onRegenerate,
     // its busy rule and the G key (gal-stage.js presses this control). After 自由输入 in the DOM, so in focus order too.
@@ -404,6 +412,7 @@ function GalChoices(props) {
                         draft != null ? draft : choice.text)),
                 h("button", { type: "button", className: "fork-gal-choice-edit", "data-ui-sfx": "toggle", "aria-label": "改一改再发送", title: "改一改再发送", disabled: sending, onClick: () => open(key) }, h(Icon, { name: "pencil", size: 15 })), layout.galChoiceArt());
         }),
+        actionRow,
         statusRow,
         waitRow,
         // 自由输入 is the menu's last ribbon (dashed edge, secondary ink); it turns
@@ -416,6 +425,23 @@ function GalChoices(props) {
                 h(Icon, { name: "pencil", size: 15 }), h("span", { className: "fork-gal-choice-text" }, freeDraft || "自由输入")), tool, layout.galChoiceArt()),
         error ? h("p", { className: "fork-gal-choice-error", role: "alert" }, error) : null);
 }
-return {Choices:GalChoices,fill:galFill,pendingFill:sessionId=>galFills.get(String(sessionId)),dispose(){if(disposed)return;disposed=true;galFills.clear();galPieces.clear();galFillListeners.clear();const errors=[];for(const fn of [...cleanups]){try{fn();}catch(error){errors.push(error);}}for(const [map,cancel] of [[timers,hostClearTimeout],[frames,hostCancelFrame]]){for(const id of map.keys()){try{cancel(id);}catch(error){errors.push(error);}}map.clear();}if(errors.length)throw new AggregateError(errors,'Choices cleanup failed');}};
+// A story's borrow (lease-borrow.cjs) ends on the author's choices: the same menu rows as the round's choices, in the skin's
+// choice look (theme.css "stage choices"), with no 自由输入, editing or 重新生成 - the author wrote what can be picked.
+// choices: [{id, label}]; pending: the plugin is answering a pick (the rows wait, disabled); onPick(id).
+// lease: a game's choices - they sit just above the text box whatever the skin's choice place, the middle being the game's.
+function BorrowChoices({choices, pending, onPick, lease}) {
+    const h = React.createElement, rootRef = React.useRef(null);
+    useForkUiSfxControls(rootRef, true);
+    React.useEffect(function () { forkUiSfx.play("choice"); }, []);
+    React.useEffect(function () { rootRef.current?.querySelector('.fork-gal-choice-main')?.focus?.(); }, []);
+    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel fork-gal-borrow-choices" + (lease ? " is-lease" : ""), style: { "--rows": choices.length }, "data-state": "ready", "data-pending": pending ? "" : undefined, role: "menu", "aria-label": "接下来", "aria-busy": pending ? "true" : undefined, onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
+        choices.map(function (choice, index) {
+            return h("div", { key: choice.id, className: "fork-gal-choice", "data-index": index },
+                h("button", { type: "button", role: "menuitem", className: "fork-gal-choice-main", "data-choice": choice.id, disabled: pending,
+                    onClick: () => { forkUiSfx.play("confirm"); onPick(choice.id); }, onPointerEnter: () => forkUiSfx.play("move") },
+                    h("span", { className: "fork-gal-choice-text" }, choice.label)), layout.galChoiceArt());
+        }));
+}
+return {Choices:GalChoices,BorrowChoices,fill:galFill,pendingFill:sessionId=>galFills.get(String(sessionId)),dispose(){if(disposed)return;disposed=true;galFills.clear();galPieces.clear();galFillListeners.clear();const errors=[];for(const fn of [...cleanups]){try{fn();}catch(error){errors.push(error);}}for(const [map,cancel] of [[timers,hostClearTimeout],[frames,hostCancelFrame]]){for(const id of map.keys()){try{cancel(id);}catch(error){errors.push(error);}}map.clear();}if(errors.length)throw new AggregateError(errors,'Choices cleanup failed');}};
 }
 if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={createStageChoices};

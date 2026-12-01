@@ -19,6 +19,8 @@ import { stagePageIndex } from '../../../../src/client/stage-page-index.cjs'
 import { prepareStageItems, settledStatData, finalizeStageItems, coreItemIntents } from './stage-items.js'
 import { prepareAssetPackDirector, assetPackDirectorCatalogue, buildAssetPackRequest, nameModSections, nameModCommands, runAssetPackDirector, readAssetPackRecord, readAssetPackPreview, ASSET_PACK_RECORD_FIELD as RECORD, ASSET_PACK_DRAFT_FIELD as DRAFT } from './stage-asset-pack-director.js'
 import { createStreamingPackDirector } from './stage-streaming-pack.js'
+import { readPluginScene, pluginSceneRefs, pluginSceneCast, pluginSceneRecall, pluginSceneOps, applyPluginScene, rebindPluginScene } from './stage-plugin-scene.js'
+const sceneRefused = (message, code = 'STAGE_SCENE_INVALID') => Object.assign(new Error(message), {code})
 import { randomUUID } from 'node:crypto'
 import { cardGreetings, messageOpeningId, resolveOpeningScene } from './stage-opening-scene.js'
 import { musicFreshness, recentMusicStarts } from './auto-music.js'
@@ -297,7 +299,8 @@ export function createStageDirector(deps) {
   // none without 自动素材.
   const standInLooks = async chat => await deps.standInLooks?.(chat) || {}
   // snapshot: the assets a streaming director started with, so its final window directs from the same ones.
-  async function prepare(chat, turn, {signal, preview = true, authorityOnly = false, retryPreparation, capturePreparation, streamingBaseline, hostOnly = false, display, snapshot} = {}) {
+  // recall: entry and figure keys the preparation offers whatever the round's text recalls (a plugin's change of scene names them).
+  async function prepare(chat, turn, {signal, preview = true, authorityOnly = false, retryPreparation, capturePreparation, streamingBaseline, hostOnly = false, display, snapshot, recall} = {}) {
     const assets = snapshot || await deps.assets.snapshot(chat.cardPath)
     if (!assets) return null
     const index = messageIndex(chat, turn), target = targetAt(chat, index)
@@ -335,6 +338,7 @@ export function createStageDirector(deps) {
       }
     }
     if (reused) judgeRecall = new Set(reused.judgeRecall)
+    if (recall?.length) judgeRecall = new Set([...(judgeRecall || []), ...recall])
     const preparation = {scope,...(judgeResult ? {judgeResult} : {}),judgeRecall:[...(judgeRecall || [])]}
     capturePreparation?.(preparation)
     // The mods read only the recalled catalogue here; the full preparation follows with their result.
@@ -805,6 +809,37 @@ export function createStageDirector(deps) {
     const request = buildAssetPackRequest(input.prepared, true, undefined, '', true)
     return {...(input.judge ? {judge:input.judge} : {}),...(input.mods?.selection ? {modSelection:input.mods.selection} : {}),format:input.prepared.format, ...request, sections:nameModSections(request.sections, input.mods?.names), ...(request.commands ? {commands:nameModCommands(request.commands, input.mods?.names)} : {}), selection:input.prepared.selection, recall:input.prepared.context.catalogue.rows.filter(row => row.sent).map(row => ({ref:row.ref,reasons:row.reasons,consumer:row.consumer})), diagnostics:input.prepared.diagnostics}
   }
+  // 插件换场景 (stage-plugin-scene.js): a card plugin's change of background, music or cast, as the director's commands folded
+  // into the latest round's record after its last paragraph. Only a finished latest round with its stage directed takes it;
+  // the write checks that round and record are still the ones read (a regenerated or rewound round is another record).
+  async function placePluginScene(sessionChat, input) {
+    const scene = readPluginScene(input)
+    const chat = await deps.readTaskChat(sessionChat.id)
+    if (disposed || !chat?.cardPath || !await deps.assets.hasBindings(chat.cardPath)) throw sceneRefused('这局游戏没有开舞台')
+    const turn = latestTurn(chat), index = messageIndex(chat, turn), id = key(chat, turn)
+    if (!turn || index < 0 || chat.messages[index].greeting === true) throw sceneRefused('故事还没开始，等第一轮写完再换')
+    // (a reply being written for the next round has taken this round's stage as its start)
+    const writing = Object.values(chat.timeline?.operations || {}).some(op => op.kind === 'body' && op.status === 'running')
+    if (writing || !proseFence(chat, turn) || jobs.has(id) || [...streams.values()].some(job => job.sessionId === chat.sessionId)) throw sceneRefused('这一轮还在生成，等读完再换', 'STAGE_SCENE_BUSY')
+    const record = recordAt(chat, index)
+    if (!record || record.binding.unitsDigest === undefined) throw sceneRefused('这一轮的舞台还没排好，稍后再换', 'STAGE_SCENE_BUSY')
+    const assets = await deps.assets.snapshot(chat.cardPath)
+    if (!assets) throw sceneRefused('这局游戏没有开舞台')
+    const refs = pluginSceneRefs(assets, scene)
+    const cast = scene.cast ? pluginSceneCast((await prepare(chat, turn, {hostOnly:true, preview:false, snapshot:assets})).prepared.context.figureRows, scene.cast) : []
+    const input2 = await prepare(chat, turn, {hostOnly:true, preview:false, snapshot:assets, recall:pluginSceneRecall(refs, cast)})
+    const next = applyPluginScene({prepared:input2.prepared, record, ops:pluginSceneOps(scene, refs, cast)})
+    if (next.digest === record.digest) return {applied:true, changed:false}
+    await deps.updateChat(chat.id, draft => {
+      const at = messageIndex(draft, turn)
+      if (latestTurn(draft) !== turn || draft.messages[at]?.[RECORD]?.digest !== record.digest || !proseFence(draft, turn)) throw sceneRefused('这一轮刚刚变了，请再换一次', 'STAGE_SCENE_BUSY')
+      draft.messages[at][RECORD] = next
+      rebindPluginScene(draft.messages[at], record.digest, next.digest)
+      return draft
+    })
+    publish({sessionId:chat.sessionId, turn})
+    return {applied:true, changed:true}
+  }
   async function musicView(chat) {
     const assets = await deps.assets.snapshot(chat.cardPath)
     if (!assets) return null
@@ -818,7 +853,7 @@ export function createStageDirector(deps) {
     return {music, current:baseline?.music ?? null, usage:recentMusicStarts(records)}
   }
   async function drain() {await Promise.all([...streamStarts.values()]); await Promise.all([...streams.values()].map(job => job.pack?.kernel.drain())); await Promise.all([...tasks])}
-  return {get, modPerformances, preview, retry, observe, drain, beginStream, activity, cancel, musicView,
+  return {get, modPerformances, preview, retry, observe, drain, beginStream, activity, cancel, musicView, placePluginScene,
     pendingCount: () => tasks.size + streamStarts.size + retryPreparations.size,
     // Offline migrations use the same input assembler; never run an agent.
     async prepareSnapshot(chat,turn,{authorityOnly = false} = {}) { return (await prepare(chat,turn,{authorityOnly}))?.prepared },

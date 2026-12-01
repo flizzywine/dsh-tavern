@@ -29,7 +29,7 @@
 //   runs can enable them again. An element with data-dsh-sound sounds move on hover / focus and confirm on click.
 // The data is the page's ledger sections (readCardPage), the declared figures' faces as data: URLs (useFaces) and the
 // stage skin tokens (--gal-ui-*). It is read once on open and again, coalesced, after each session state signal.
-function createStageStatusPanel({React, window, document, rpc, signals, themeTokens, colorScheme, sounds, sfx, confirm, newGame, startOpening, useFaces, useLiveView, createCardFrame, packService, fillInput, toast, findPluginPanel, PluginPanel, storage = () => window.localStorage}) {
+function createStageStatusPanel({React, window, document, rpc, signals, themeTokens, colorScheme, sounds, sfx, confirm, newGame, startOpening, useFaces, useLiveView, createCardFrame, packService, fillInput, toast, findPluginPanel, PluginPanel, borrows, roundActions, storage = () => window.localStorage}) {
 const FACE_PX = 96;
 let disposed = false;
 const open = new Set(), faceData = new Map(), readers = new Map();
@@ -124,7 +124,7 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + 'onCloseRequest:function(fn){if(typeof fn!=="function")throw new TypeError("onCloseRequest 需要一个函数");closers.add(fn);return function(){closers.delete(fn);};},'
         + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
         + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
-        + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},'
+        + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},setScene:function(scene){return call("setScene",{scene:scene});},'
         + 'opening:function(userName){return call("opening",{userName:String(userName==null?"":userName)});},startGame:function(choice){return call("startGame",choice||{});},'
         + 'newGame:function(){return call("newGame");},continueGame:function(){return call("continue");},openGallery:function(){return call("gallery");},openBacklog:function(){return call("backlog");},exit:function(){return call("exit");},'
         + 'store:Object.freeze({get:function(scope,key){return call("storeGet",{scope:scope,key:key});},set:function(scope,key,value){return call("storeSet",{scope:scope,key:key,value:value===undefined?null:value});}}),'
@@ -267,6 +267,9 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
             onPluginPanel({plugin, id, title: panel.title, size: panel.size, ...(panel.stageReader ? {stageReader:true} : {})});
             return {opened: true};
         }
+        // setScene({background?, time?, music?, cast?}): moves the game there as stage state of the latest round (插件换场景,
+        // stage-plugin-scene.js); the player's own background and music switches stay as they are.
+        if (method === 'setScene') return await rpc('setStagePluginScene', {sessionId, scene: args?.scene}, sessionId);
         if (method === 'fillInput') {
             if (typeof fillInput !== 'function') throw new Error('舞台输入框不可用');
             fillInput(sessionId, String(args?.text ?? ''), String(args?.key ?? ''));
@@ -513,6 +516,15 @@ function usePages(sessionId) {
 // closeControl 'page' (a full page that closes itself): once its document shows, the sheet draws no ×, and Esc, the page's
 // shortcut, the backdrop and right-click ask the page (requestClose → its onCloseRequest) instead of closing; covered
 // (CONFIG, 回想 or 履历 opened over the page) keeps them closing that one first. Loading, empty and failed pages keep the ×.
+// The `stage` a card plugin gets from the stage (its panel's render({stage}), its round action's run({stage})):
+// borrow plays a written scene on this stage (故事里借舞台, lease-borrow.cjs), onStart closing what opened it;
+// setScene moves the game there (插件换场景), as a card page's DshCardPage.setScene does.
+function pluginStage(sessionId, owner, onStart) {
+    return Object.freeze({
+        borrow: input => borrows ? borrows.borrow(sessionId, owner, input, {onStart}) : Promise.reject(new Error('舞台没有打开')),
+        setScene: scene => rpc('setStagePluginScene', {sessionId, scene}, sessionId)
+    });
+}
 function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, closeControl, covered, saved, entry, openingPage, opening, config, source, onClose, onAction, onStageReader}) {
     const h = React.createElement, root = React.useRef(null), body = React.useRef(null), panel = React.useRef(null);
     const close = React.useRef(onClose), act = React.useRef(onAction), coveredNow = React.useRef(covered);
@@ -571,6 +583,9 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
         window.addEventListener('keydown', key, true);
         return () => window.removeEventListener('keydown', key, true);
     }, []);
+    // The plugin panel's `stage` (render({stage})): borrow plays a written scene on this stage (lease-borrow.cjs); the page
+    // and its panel close once it starts, and the story page shows again when it ends.
+    const panelStage = React.useMemo(() => pluginPanel ? pluginStage(sessionId, pluginPanel.plugin, () => close.current?.()) : undefined, [pluginPanel, sessionId]);
     const label = state.label || '页面';
     const title = pluginPanel?.title || state.title || label;
     const closeLabel = pluginPanel ? '返回' + label : entry ? '返回主页面' : '关闭' + label;
@@ -587,12 +602,46 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
                 h('button', {type: 'button', className: 'fork-gal-status-close', title: closeLabel, 'aria-label': closeLabel, onClick: request},
                     h('svg', {viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', 'aria-hidden': true, focusable: 'false'}, h('path', {d: 'M7 7l10 10M17 7L7 17'})))),
             pluginPanel ? h('div', {className: 'fork-gal-status-plugin', onContextMenu: event => event.stopPropagation()},
-                h(PluginPanel, {sessionId, plugin:pluginPanel.plugin, id:pluginPanel.id, stagePageId:pageId})) : null,
+                h(PluginPanel, {sessionId, plugin:pluginPanel.plugin, id:pluginPanel.id, stagePageId:pageId, stage:panelStage})) : null,
             h('div', {ref: body, className: 'fork-gal-status-body', style:pluginPanel ? {display:'none'} : undefined},
                 state.phase === 'loading' && !entry ? h('p', {className: 'fork-gal-status-note', role: 'status'}, '正在读取' + label + '…') : null,
                 state.phase === 'empty' ? h('p', {className: 'fork-gal-status-note'}, '本卡没有这个页面') : null,
                 state.phase === 'error' ? h('p', {className: 'fork-gal-status-note', role: 'alert'}, label + '读取失败',
                     h('button', {type: 'button', onClick: () => panel.current?.retry()}, '重试')) : null)));
+}
+
+// A card plugin's round-end button (registerPanel roundAction): once the latest round has been read (ready), each of the
+// game's card plugins with one is asked in turn, roundAction({gameId, turn}); the first {label, run} is the button. Asked
+// again for another round or reply (version); a throwing or slow plugin shows none. invoke() runs run({gameId, stage}).
+const ROUND_ACTION_LABEL = 20;
+function useRoundAction(sessionId, turn, version, ready) {
+    const [found, setFound] = React.useState(null);
+    const key = JSON.stringify([sessionId, turn, version]);
+    React.useEffect(() => {
+        if (!ready || typeof roundActions !== 'function') return;
+        let live = true;
+        (async () => {
+            for (const entry of roundActions(sessionId)) {
+                let value = null;
+                try { value = await entry.roundAction({gameId: sessionId, turn}); }
+                catch (error) { console.warn('插件 ' + entry.owner + ' 的 roundAction 出错了', error); continue; }
+                if (!live) return;
+                if (value === null || value === undefined) continue;
+                const label = typeof value.label === 'string' ? value.label.trim() : '';
+                if (!label || [...label].length > ROUND_ACTION_LABEL || typeof value.run !== 'function') {
+                    console.warn('插件 ' + entry.owner + ' 的 roundAction 要返回 {label: 1–' + ROUND_ACTION_LABEL + ' 字, run: 函数} 或 null');
+                    continue;
+                }
+                setFound({key, owner: entry.owner, label, run: value.run});
+                return;
+            }
+            if (live) setFound(null);
+        })();
+        return () => { live = false; };
+    }, [key, ready]);
+    return React.useMemo(() => !ready || found?.key !== key ? null : {label: found.label, owner: found.owner,
+        invoke: () => Promise.resolve().then(() => found.run({gameId: sessionId, stage: pluginStage(sessionId, found.owner)}))
+            .catch(error => { console.warn('插件 ' + found.owner + ' 的按钮出错了', error); toast?.(sessionId, {text: String(error?.message || error).slice(0, 120), type: 'error'}); })}, [found, key, ready]);
 }
 
 // A card page performing a moment of the story (卡页面演出): a mod asks the stage (the overlay prop cardPage.perform,
@@ -646,7 +695,7 @@ function Performance({sessionId, pageId, skinPage, cue, calm, region, onEnd}) {
         h('div', {ref: body, className: 'fork-gal-page-perform-body'}));
 }
 
-return {usePages, Overlay, Performance, PluginPanel, open: openCardPage, dispose() {
+return {usePages, Overlay, useRoundAction, Performance, PluginPanel, open: openCardPage, dispose() {
     if (disposed) return;
     disposed = true;
     const errors = [];

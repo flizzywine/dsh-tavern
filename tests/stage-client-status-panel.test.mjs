@@ -5,7 +5,7 @@ const {createStageStatusPanel} = createRequire(import.meta.url)('../tavern-plugi
 
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)) }
 const HTML = '<div id="hp">体力</div><script>DshCardPage.onData(d=>document.getElementById("hp").textContent=d.ledger.hp)</script>'
-const PAGE = {id: 'status', label: '辉夜的状态', size: 'window', html: HTML, figures: [{name: '辉夜', emotion: '开心'}], card: {name: '辉夜大小姐'}, preload: [], data: {ledger: {hp: 3}}}
+const PAGE = {id: 'status', label: '小夜的状态', size: 'window', html: HTML, figures: [{name: '小夜', emotion: '开心'}], card: {name: '小夜大小姐'}, preload: [], data: {ledger: {hp: 3}}}
 
 function harness({page = PAGE, pages = {pages: [], fresh: false}, failRead = false, options = {}, place, windowExtra} = {}) {
   const calls = [], frames = [], lifecycles = [], fills = []
@@ -101,7 +101,7 @@ function fakeReact(stateOverride, pluginPanel = null) {
   const cleanups = []
   return {cleanups, React: {createElement: (type, props, ...children) => ({type, props: props || {}, children: children.flat()}),
     useRef: value => ({current: value ?? null}), useState: initial => [initial === null ? pluginPanel : stateOverride ?? initial, () => {}],
-    useEffect: fn => { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup) }}}
+    useMemo: fn => fn(), useEffect: fn => { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup) }}}
 }
 const find = (node, test) => !node || typeof node !== 'object' ? null : test(node) ? node : node.children.reduce((hit, child) => hit || find(child, test), null)
 const text = node => !node ? '' : typeof node === 'string' ? node : node.children.map(text).join('')
@@ -112,8 +112,10 @@ test('a shared plugin panel receives the host page ID for each card page', () =>
   const h = harness({options: {React, PluginPanel}})
   for (const stagePageId of ['quests', 'inventory']) {
     const tree = h.panels.Overlay({sessionId: 's1', pageId: stagePageId, onClose() {}})
-    assert.deepEqual(find(tree, node => node.type === PluginPanel).props,
-      {sessionId: 's1', plugin: 'travel', id: 'journal', stagePageId})
+    const {stage, ...props} = find(tree, node => node.type === PluginPanel).props
+    assert.deepEqual(props, {sessionId: 's1', plugin: 'travel', id: 'journal', stagePageId})
+    // the stage the panel's render gets (stage.borrow, stage.setScene: references/plugin-stage.md)
+    assert.deepEqual([Object.isFrozen(stage), typeof stage.borrow, typeof stage.setScene], [true, 'function', 'function'])
   }
   h.panels.dispose()
 })

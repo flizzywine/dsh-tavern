@@ -30,9 +30,11 @@ export function stageSkinPreview(document) {
 
 // A figure's 配音语言 (bubble-line.cjs: its own choice, else its voice's language, else 中文) → its primary language,
 // the only part the dialogue rules compare.
-const figureVoiceLanguage = (figure, pack) => effectiveVoiceLanguage(figure?.voice?.language, pack?.manifest.voiceLibrary?.voices[figure?.voice?.voice]?.language).split('-')[0].toLowerCase()
+export const figureVoiceLanguage = (figure, pack) => effectiveVoiceLanguage(figure?.voice?.language, pack?.manifest.voiceLibrary?.voices[figure?.voice?.voice]?.language).split('-')[0].toLowerCase()
 // Every figure a card can resolve, enabled or not: the automatic figure writer checks speakers against these rows.
 export const cardFigureRows = ({raw, snapshots, globalEnabledPackIds}) => figureCatalogue({snapshots, bindings:readCardAssetExtension(raw)?.assetBindings, globalEnabledPackIds})
+// Every figure of the given packs, as if a card bound them all (a game lease lends from these, stage-lease-projection.js).
+export const packsFigureRows = packs => figureCatalogue({snapshots:packs, bindings:{boundPackIds:packs.map(pack => pack.manifest.id)}})
 // 自动选角's 选角助理 searches the card's text as pieces: its own fields, each world book entry, and the game's 人物档案.
 export function cardLorePieces(raw, chat) {
   const data = rawData(raw) || {}, pieces = []
@@ -173,7 +175,7 @@ export function cardBubbleConfig(raw, engine, packSnapshots = [], globalEnabledP
 }
 
 // A figure's voice identity (the client's clip cache key): one formula for the cast and the figures 通用声音 / 旁白 point at.
-const figureVoiceKey = (ref, figure, pack, extension) => assetPackDigest({ref,voice:figure.voice,voiceSpec:pack?.manifest.voiceLibrary?.voices[figure.voice.voice],readings:extension?.readings || null})
+export const figureVoiceKey = (ref, figure, pack, extension) => assetPackDigest({ref,voice:figure.voice,voiceSpec:pack?.manifest.voiceLibrary?.voices[figure.voice.voice],readings:extension?.readings || null})
 // null = silent (「不配音」, or the figure is gone); none chosen = the browser's default voice in 中文.
 function pointedVoice(row, extension) {
   if (!row) return {voiceKey:'browser:', language:'zh'}
