@@ -3,6 +3,8 @@ import {
   NOVEL_REF_MODES,
   NOVEL_REF_WEIGHTS,
   applyNovelCursorUpdate,
+  buildNovelBodyGuidance,
+  buildNovelCandidateGuidance,
   buildNovelReferenceSection,
   emptyNovelRef,
   normalizeNovelRef
@@ -166,7 +168,7 @@ function normalizeShortRoute(raw, index, options = {}) {
   const finalTitle = title || (beats[0]?.text ? beats[0].text.slice(0, 18) : `近期方向 ${index + 1}`)
   const id = cleanText(item.id, { maxLength: 40 }) || `st-${index + 1}-${randomUUID().slice(0, 6)}`
   const sourceHook = cleanText(item.sourceHook || item.hookSource, { ...options, maxLength: 16 })
-  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 48 })
+  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 96 })
   const direction = cleanText(item.direction || item.angle, { ...options, maxLength: 32 })
   const causalBasis = normalizeCausalBasis(item, options)
   const sceneTrigger = cleanText(item.sceneTrigger || item.entryTrigger || item.catalyst, { ...options, maxLength: 90 })
@@ -196,7 +198,7 @@ function normalizeMidRoute(raw, index, options = {}) {
   const finalTitle = title || `中期篇章 ${index + 1}`
   const id = cleanText(item.id, { maxLength: 40 }) || `mt-${index + 1}-${randomUUID().slice(0, 6)}`
   const sourceHook = cleanText(item.sourceHook || item.hookSource, { ...options, maxLength: 16 })
-  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 48 })
+  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 96 })
   const direction = cleanText(item.direction || item.angle, { ...options, maxLength: 32 })
   const causalBasis = normalizeCausalBasis(item, options)
   const diegeticOmen = normalizeDiegeticOmen(item, options)
@@ -232,7 +234,7 @@ function normalizeLongRoute(raw, index, options = {}) {
   const finalTitle = title || `远期终局 ${index + 1}`
   const id = cleanText(item.id, { maxLength: 40 }) || `lt-${index + 1}-${randomUUID().slice(0, 6)}`
   const sourceHook = cleanText(item.sourceHook || item.hookSource, { ...options, maxLength: 16 })
-  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 48 })
+  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 96 })
   return {
     id,
     tag: normalizeTag(item.tag || item.routeTag, finalTitle, options),
@@ -1206,13 +1208,14 @@ function formatCompassStepChain(steps, { activeLabel = '本轮推进目标', pha
 }
 
 /**
- * 为前台正文生成剧情罗盘导演/引导段落文本（未开启且无锚定路线、目标导向与微调指令时返回空字符串）。严格隐藏远期终局剧透。
+ * 为前台正文生成剧情罗盘导演/引导段落文本（未开启且无锚定路线、目标导向、小说参考技法与微调指令时返回空字符串）。严格隐藏远期终局剧透与参考小说书名/专有名词。
  */
-export function plotCompassBodyText(compassRaw) {
+export function plotCompassBodyText(compassRaw, { blueprint = null } = {}) {
   const { compass, shortTerm, midTerm, longTerm } = activePlotCompassRoutes(compassRaw)
   const activeGoal = activePlotCompassGoal(compass)
   const hasPinned = Boolean(shortTerm || midTerm || longTerm)
-  if (!hasPinned && !compass.customDirective && !activeGoal) return ''
+  const novelBodyGuide = blueprint ? buildNovelBodyGuidance(blueprint, compass.novelRef, { blindBox: compass.blindBox }) : ''
+  if (!hasPinned && !compass.customDirective && !activeGoal && !novelBodyGuide) return ''
 
   const strength = normalizePlotCompassStrength(compass.strength)
   const lines = [
@@ -1305,30 +1308,35 @@ export function plotCompassBodyText(compassRaw) {
     }
   }
 
+  if (novelBodyGuide) {
+    lines.push(novelBodyGuide)
+  }
+
   if (compass.customDirective) {
     lines.push(`- 玩家微调导演要求（在不违背现场事实前提下优先贯彻）：${compass.customDirective}`)
   }
 
-  if (strength !== 'soft' && (shortTerm || midTerm || compass.customDirective || activeGoal)) {
+  if (strength !== 'soft' && (shortTerm || midTerm || compass.customDirective || activeGoal || novelBodyGuide)) {
     lines.push('- 落笔前构思检核：在构思阶段（含思维链或 submit_story 的 think 参数）必须先敲定「玩家本轮输入 × 上述推进目标」的具体衔接点（由谁、借什么现场自然契机切入推进；对照玩家的能力与现场阻力判断本轮行动是顺利、受阻还是要付出代价——玩家输入已写定结果或已有检定、骰点结果时以其为准；当前阶段本轮推进到哪一步；段尾停在何处悬念钩子），再动笔输出正文。')
   }
 
   return promptSection('plot_compass', lines.join('\n'))
 }
 
-export function plotCompassBodySection(chat) {
+export function plotCompassBodySection(chat, options = {}) {
   if (!chat || !['story', 'script'].includes(chat.mode || 'story') || !isPlotCompassEnabled(chat)) return null
-  const text = plotCompassBodyText(chat.plotCompass)
+  const text = plotCompassBodyText(chat.plotCompass, options)
   return text ? { kind: 'plot-compass', required: false, text } : null
 }
 
 /**
  * 为候选项生成任务提供路线角标与开放式意图引导段落（锁住方向角标，放开临场演出手段并保留即兴席位）。
  */
-export function plotCompassCandidateText(compassRaw) {
+export function plotCompassCandidateText(compassRaw, { blueprint = null } = {}) {
   const { compass, shortTerm: pinnedShort, midTerm: pinnedMid, longTerm: pinnedLong } = activePlotCompassRoutes(compassRaw)
   const activeGoal = activePlotCompassGoal(compass)
-  if (compass.shortTerm.length === 0 && !pinnedMid && !activeGoal) return ''
+  const novelCandidateGuide = blueprint ? buildNovelCandidateGuidance(blueprint, compass.novelRef) : ''
+  if (compass.shortTerm.length === 0 && !pinnedMid && !activeGoal && !novelCandidateGuide) return ''
 
   const strength = normalizePlotCompassStrength(compass.strength)
   const lines = [
@@ -1370,13 +1378,16 @@ export function plotCompassCandidateText(compassRaw) {
   } else if (pinnedLong?.diegeticOmen) {
     lines.push(`- [Long-Term In-World Omen] tag="${pinnedLong.tag}": ambient whisper "${pinnedLong.diegeticOmen}"`)
   }
+  if (novelCandidateGuide) {
+    lines.push(novelCandidateGuide)
+  }
   lines.push('- Free-improvisation quota: Always keep at least 1–2 `actors` / `featured` choices completely UNTAGGED and unbound by any compass route—purely improvising on immediate character chemistry, micro-expressions, or unexpected scene details.')
   return promptSection('plot_compass_candidates', lines.join('\n'))
 }
 
-export function plotCompassCandidateSection(chat) {
+export function plotCompassCandidateSection(chat, options = {}) {
   if (!chat || !['story', 'script'].includes(chat.mode || 'story') || !isPlotCompassEnabled(chat)) return null
-  const text = plotCompassCandidateText(chat.plotCompass)
+  const text = plotCompassCandidateText(chat.plotCompass, options)
   return text ? { kind: 'plot-compass', required: false, text } : null
 }
 

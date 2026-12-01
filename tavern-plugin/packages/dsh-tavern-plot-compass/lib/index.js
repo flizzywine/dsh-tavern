@@ -544,6 +544,14 @@ export function apply(ctx, options = {}) {
     onChatStream: (gameId, stream) => { void publishChatStream(gameId, stream) }
   })
 
+  async function resolveBlueprintForCompass(compass) {
+    const ref = compass?.novelRef
+    if (!ref?.enabled || !ref?.blueprintId) return null
+    const defaults = await readDefaults()
+    const list = Array.isArray(defaults?.novelBlueprints) ? defaults.novelBlueprints : []
+    return list.find(item => item && item.id === ref.blueprintId) || null
+  }
+
   // ── 提示词与世界书扩展点 ──────────────────────────────────────────
   if (typeof tavern.turnSection === 'function') {
     let supportsLastPosition = false
@@ -558,7 +566,8 @@ export function apply(ctx, options = {}) {
           if (!record.enabled) return ''
           const compass = readPlotCompass(record.compass)
           if (compass.strength === 'soft') return ''
-          return plotCompassBodyText(compass)
+          const blueprint = await resolveBlueprintForCompass(compass)
+          return plotCompassBodyText(compass, { blueprint })
         }
       }))
       supportsLastPosition = true
@@ -576,7 +585,8 @@ export function apply(ctx, options = {}) {
         if (!record.enabled) return ''
         const compass = readPlotCompass(record.compass)
         if (supportsLastPosition && compass.strength !== 'soft') return ''
-        return plotCompassBodyText(compass)
+        const blueprint = await resolveBlueprintForCompass(compass)
+        return plotCompassBodyText(compass, { blueprint })
       }
     }))
   }
@@ -600,7 +610,9 @@ export function apply(ctx, options = {}) {
         if (!gameId) return ''
         const record = await readGameView(gameId)
         if (!record.enabled) return ''
-        return plotCompassCandidateText(record.compass)
+        const compass = readPlotCompass(record.compass)
+        const blueprint = await resolveBlueprintForCompass(compass)
+        return plotCompassCandidateText(compass, { blueprint })
       }
     }))
   }
@@ -775,13 +787,16 @@ export function apply(ctx, options = {}) {
     return { ok: true, ...res }
   })
 
-  handle('plot-compass:analyze-novel', async ({ gameId, sourceKind, sourcePath, title, text, force, wait, bindToGame } = {}) => {
+  handle('plot-compass:analyze-novel', async ({ gameId, sourceKind, sourcePath, title, text, startChunk, batchChunks, maxBatches, force, wait, bindToGame } = {}) => {
     const res = await service.analyzeNovel({
       gameId,
       sourceKind,
       sourcePath,
       title,
       text,
+      startChunk,
+      batchChunks,
+      maxBatches,
       force: force === true,
       wait: wait === true,
       bindToGame: bindToGame === true
@@ -789,11 +804,12 @@ export function apply(ctx, options = {}) {
     return { ok: true, ...res }
   })
 
-  handle('plot-compass:continue-novel', async ({ gameId, blueprintId, batchChunks, wait } = {}) => {
+  handle('plot-compass:continue-novel', async ({ gameId, blueprintId, batchChunks, maxBatches, wait } = {}) => {
     const res = await service.continueNovel({
       gameId,
       blueprintId,
       batchChunks,
+      maxBatches,
       wait: wait === true
     })
     return { ok: true, ...res }

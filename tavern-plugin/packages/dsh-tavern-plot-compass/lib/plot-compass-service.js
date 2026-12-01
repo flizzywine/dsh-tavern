@@ -42,6 +42,9 @@ import {
 } from './plot-compass.js'
 import {
   DEFAULT_ANALYZE_BATCH_CHUNKS,
+  MAX_ANALYZE_BATCH_CHUNKS,
+  MAX_BLUEPRINT_UNITS,
+  MAX_CONTINUOUS_ANALYZE_BATCHES,
   MAX_PASTE_TEXT_CHARS,
   MIN_PASTE_TEXT_CHARS,
   NOVEL_BLUEPRINT_ANALYZE_SYSTEM,
@@ -1403,6 +1406,20 @@ export function createPlotCompassService({
     return readPlotCompass(saved?.compass)
   }
 
+  function resolveBatchCount(raw, defaultValue = 1) {
+    if (raw === 'all' || raw === true || raw === Infinity) return MAX_CONTINUOUS_ANALYZE_BATCHES
+    if (raw === undefined || raw === null || raw === '') return defaultValue
+    const n = Math.trunc(Number(raw))
+    if (!Number.isFinite(n) || n < 1) return defaultValue
+    return Math.min(MAX_CONTINUOUS_ANALYZE_BATCHES, n)
+  }
+
+  function resolveBatchSize(raw) {
+    const n = Math.trunc(Number(raw))
+    if (!Number.isFinite(n) || n < 1) return DEFAULT_ANALYZE_BATCH_CHUNKS
+    return Math.min(MAX_ANALYZE_BATCH_CHUNKS, n)
+  }
+
   async function runBlueprintExtraction({
     gameId,
     model,
@@ -1414,121 +1431,193 @@ export function createPlotCompassService({
     totalChunks,
     sourceChars,
     pasteChunks,
-    batchChunks,
+    initialBatchChunks,
     sampledChunks,
     existingBlueprint,
-    startChunk,
-    bindToGame,
+    startChunk = 0,
+    batchSize = DEFAULT_ANALYZE_BATCH_CHUNKS,
+    maxBatches = 1,
+    bindToGame = false,
     controller
   }) {
-    let submitted = null
-    let submissionError = null
-    try {
-      const firstOrder = Number(batchChunks[0]?.order ?? startChunk) || 0
-      const lastOrder = Number(batchChunks[batchChunks.length - 1]?.order ?? firstOrder) || firstOrder
-      const startIndex = existingBlueprint?.units?.length || 0
-      const prompt = buildNovelAnalyzePrompt({
-        title,
-        chunks: batchChunks,
-        totalChunks,
-        startChunk: firstOrder,
-        existingBlueprint,
-        sampledChunks
-      })
+    let currentBp = existingBlueprint ? normalizeNovelBlueprint(existingBlueprint) : null
+    let cursorChunk = Math.max(0, Math.trunc(Number(startChunk) || 0))
+    let actualTotal = Math.max(1, Math.trunc(Number(totalChunks) || 1))
+    let actualChars = Math.max(0, Math.trunc(Number(sourceChars) || 0))
+    const totalPlannedBatches = Math.max(1, Math.min(
+      resolveBatchCount(maxBatches, 1),
+      Math.ceil(Math.max(1, actualTotal - cursorChunk) / Math.max(1, batchSize))
+    ))
+    let boundDone = false
+    let batchesCompleted = 0
+    let hitUnitLimit = false
 
+    try {
       const recForPreset = await store.readGame(gameId).catch(() => null)
       const bpCompass = readPlotCompass(recForPreset?.compass)
       const taskPreset = bpCompass.attachPreset && bpCompass.attachPreset !== 'off'
         ? bpCompass.attachPreset
         : undefined
 
-      controller.signal.throwIfAborted()
-      await runAgent({
-        gameId: str(gameId),
-        selection: model,
-        ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
-        temperature: 0.35,
-        signal: controller.signal,
-        system: NOVEL_BLUEPRINT_ANALYZE_SYSTEM,
-        prompt,
-        tools: [NOVEL_BLUEPRINT_SUBMIT_TOOL],
-        maxToolCalls: 4,
-        stopToolsWhen: () => submitted !== null,
-        acceptWithoutText: () => submitted !== null,
-        onToolCall: async call => {
-          if (!call || call.name !== NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME) {
-            return JSON.stringify({ ok: false, retryable: true, error: '当前任务只允许调用 ' + NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME })
+      for (let batchIdx = 0; batchIdx < totalPlannedBatches; batchIdx++) {
+        controller.signal.throwIfAborted()
+        if (cursorChunk >= actualTotal) break
+        if ((currentBp?.units?.length || 0) >= MAX_BLUEPRINT_UNITS) {
+          hitUnitLimit = true
+          break
+        }
+
+        let batchChunks = []
+        if (batchIdx === 0 && Array.isArray(initialBatchChunks) && initialBatchChunks.length > 0) {
+          batchChunks = initialBatchChunks
+        } else if (sourceKind === 'script') {
+          const rangeRes = await scriptLibrary.readRange({ path: sourcePath, start: cursorChunk, count: batchSize })
+          if (!rangeRes) throw new Error('参考小说源文件已从剧本库移除')
+          batchChunks = Array.isArray(rangeRes.chunks) ? rangeRes.chunks : []
+          actualTotal = Math.max(1, Number(rangeRes.totalChunks) || actualTotal)
+          actualChars = Math.max(0, Number(rangeRes.sourceChars) || actualChars)
+        } else {
+          const list = Array.isArray(pasteChunks) ? pasteChunks : []
+          batchChunks = list.slice(cursorChunk, cursorChunk + batchSize)
+          actualTotal = Math.max(1, list.length || actualTotal)
+        }
+
+        if (batchChunks.length === 0) break
+
+        const firstOrder = Number(batchChunks[0]?.order ?? cursorChunk) || 0
+        const lastOrder = Number(batchChunks[batchChunks.length - 1]?.order ?? firstOrder) || firstOrder
+        const rangeEndHuman = Math.min(actualTotal, firstOrder + batchChunks.length)
+        const batchLabel = totalPlannedBatches > 1
+          ? `第 ${batchIdx + 1}/${totalPlannedBatches} 批 · `
+          : ''
+        const unitCountHint = currentBp?.units?.length ? `（已提炼 ${currentBp.units.length} 单元）` : ''
+        setBlueprintTask({
+          status: 'running',
+          blueprintId: targetId,
+          title,
+          progressText: `正在${currentBp ? '续拆' : '拆解'}「${title}」${batchLabel}第 ${firstOrder + 1}–${rangeEndHuman}/${actualTotal} 块${unitCountHint}…`,
+          error: ''
+        })
+
+        let submitted = null
+        let submissionError = null
+        const startIndex = currentBp?.units?.length || 0
+        const prompt = buildNovelAnalyzePrompt({
+          title,
+          chunks: batchChunks,
+          totalChunks: actualTotal,
+          startChunk: firstOrder,
+          existingBlueprint: currentBp,
+          sampledChunks: batchIdx === 0 && !currentBp ? sampledChunks : []
+        })
+
+        controller.signal.throwIfAborted()
+        await runAgent({
+          gameId: str(gameId),
+          selection: model,
+          ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
+          temperature: 0.35,
+          signal: controller.signal,
+          system: NOVEL_BLUEPRINT_ANALYZE_SYSTEM,
+          prompt,
+          tools: [NOVEL_BLUEPRINT_SUBMIT_TOOL],
+          maxToolCalls: 4,
+          stopToolsWhen: () => submitted !== null,
+          acceptWithoutText: () => submitted !== null,
+          onToolCall: async call => {
+            if (!call || call.name !== NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME) {
+              return JSON.stringify({ ok: false, retryable: true, error: '当前任务只允许调用 ' + NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME })
+            }
+            try {
+              submitted = parseNovelBlueprintSubmission(call.arguments, {
+                startIndex,
+                minChunkOrder: firstOrder,
+                maxChunkOrder: lastOrder
+              })
+              submissionError = null
+              return JSON.stringify({
+                ok: true,
+                units: submitted.units.length,
+                startIndex
+              })
+            } catch (err) {
+              submitted = null
+              submissionError = err
+              return JSON.stringify({ ok: false, retryable: true, error: str(err?.message || err) })
+            }
           }
-          try {
-            submitted = parseNovelBlueprintSubmission(call.arguments, {
-              startIndex,
-              minChunkOrder: firstOrder,
-              maxChunkOrder: lastOrder
-            })
-            submissionError = null
-            return JSON.stringify({
-              ok: true,
-              units: submitted.units.length,
-              startIndex
-            })
-          } catch (err) {
-            submitted = null
-            submissionError = err
-            return JSON.stringify({ ok: false, retryable: true, error: str(err?.message || err) })
+        })
+
+        controller.signal.throwIfAborted()
+        if (!submitted) {
+          throw submissionError || new Error('模型未调用 novel_blueprint_submit 提交有效叙事骨架')
+        }
+
+        const nextIndexedChunks = Math.min(actualTotal, firstOrder + batchChunks.length)
+        const merged = mergeNovelBlueprintBatch(currentBp, submitted, {
+          id: targetId,
+          title,
+          sourceKind,
+          sourcePath,
+          sourceHash,
+          totalChunks: actualTotal,
+          nextIndexedChunks,
+          sourceChars: actualChars,
+          pasteChunks,
+          now: now()
+        })
+        currentBp = await blueprintStore.upsert(merged)
+        batchesCompleted++
+        cursorChunk = nextIndexedChunks
+
+        if (bindToGame && !boundDone) {
+          boundDone = true
+          const rec = await store.readGame(gameId).catch(() => null)
+          if (isPlotCompassEnabled(rec)) {
+            await setNovelRef({ gameId, blueprintId: currentBp.id, enabled: true }).catch(() => {})
           }
         }
-      })
+        onGlobalChange()
 
-      controller.signal.throwIfAborted()
-      if (!submitted) {
-        throw submissionError || new Error('模型未调用 novel_blueprint_submit 提交有效叙事骨架')
-      }
-
-      const nextIndexedChunks = Math.min(totalChunks, firstOrder + batchChunks.length)
-      const merged = mergeNovelBlueprintBatch(existingBlueprint, submitted, {
-        id: targetId,
-        title,
-        sourceKind,
-        sourcePath,
-        sourceHash,
-        totalChunks,
-        nextIndexedChunks,
-        sourceChars,
-        pasteChunks,
-        now: now()
-      })
-      const savedBp = await blueprintStore.upsert(merged)
-
-      if (bindToGame) {
-        const rec = await store.readGame(gameId).catch(() => null)
-        if (isPlotCompassEnabled(rec)) {
-          await setNovelRef({ gameId, blueprintId: savedBp.id, enabled: true }).catch(() => {})
+        if (currentBp.units.length >= MAX_BLUEPRINT_UNITS) {
+          hitUnitLimit = true
+          break
         }
       }
 
       if (blueprintJob?.controller === controller) blueprintJob = null
+      if (!currentBp) {
+        setBlueprintTask({ status: 'idle', progressText: '', error: '' })
+        return null
+      }
+      const limitNote = hitUnitLimit ? `，已达单书 ${MAX_BLUEPRINT_UNITS} 单元上限` : ''
       setBlueprintTask({
         status: 'done',
-        blueprintId: savedBp.id,
-        title: savedBp.title,
-        progressText: `已拆解 ${savedBp.indexedChunks}/${savedBp.totalChunks} 块（共 ${savedBp.units.length} 个单元）`,
+        blueprintId: currentBp.id,
+        title: currentBp.title,
+        progressText: `已拆解 ${currentBp.indexedChunks}/${currentBp.totalChunks} 块（共 ${currentBp.units.length} 个单元${limitNote}）`,
         error: ''
       })
-      return savedBp
+      return currentBp
     } catch (error) {
       if (blueprintJob?.controller === controller) blueprintJob = null
       if (controller.signal.aborted) {
-        setBlueprintTask({ status: 'idle', progressText: '', error: '' })
-        return null
+        const keptNote = batchesCompleted > 0 && currentBp
+          ? `已取消，已保留前 ${batchesCompleted} 批（${currentBp.indexedChunks}/${currentBp.totalChunks} 块，${currentBp.units.length} 单元）`
+          : ''
+        setBlueprintTask({ status: 'idle', progressText: keptNote, error: '' })
+        return currentBp
       }
       setBlueprintTask({
         status: 'failed',
         blueprintId: targetId,
         title,
-        progressText: '',
+        progressText: batchesCompleted > 0 && currentBp
+          ? `已保留前 ${batchesCompleted} 批（${currentBp.indexedChunks}/${currentBp.totalChunks} 块，${currentBp.units.length} 单元）`
+          : '',
         error: formatTaskFailure(error, '小说叙事骨架拆解失败', '小说拆书请求被中断或超时，请重试')
       })
-      return null
+      return currentBp
     }
   }
 
@@ -1538,6 +1627,9 @@ export function createPlotCompassService({
     sourcePath = '',
     title = '',
     text = '',
+    startChunk = 0,
+    batchChunks: requestedBatchSize = DEFAULT_ANALYZE_BATCH_CHUNKS,
+    maxBatches,
     force = false,
     wait = false,
     bindToGame = false
@@ -1550,13 +1642,14 @@ export function createPlotCompassService({
     const model = await resolveModel(id, record)
     if (!model) throw new Error('请先配置可用的剧情罗盘模型（或前台/后台模型）')
 
+    const batchSize = resolveBatchSize(requestedBatchSize)
     let cleanPath = ''
     let finalTitle = ''
     let sourceHash = ''
     let totalChunks = 1
     let sourceChars = 0
     let pasteChunks
-    let batchChunks = []
+    let initialBatchChunks = []
     let sampledChunks = []
 
     if (sourceKind === 'script') {
@@ -1568,12 +1661,14 @@ export function createPlotCompassService({
       sourceHash = str(info.contentHash)
       totalChunks = Math.max(1, Number(info.chunkCount) || 1)
       sourceChars = Math.max(0, Number(info.sourceChars) || 0)
-      finalTitle = str(title).trim() || str(info.title) || cleanPath.split('/').pop() || '参考小说'
+      const safeStart = Math.max(0, Math.min(totalChunks - 1, Math.trunc(Number(startChunk) || 0)))
+      const defaultTitle = str(info.title) || cleanPath.split('/').pop() || '参考小说'
+      finalTitle = str(title).trim() || (safeStart > 0 ? `${defaultTitle}（自第${safeStart + 1}块起）` : defaultTitle)
 
       const existingList = await blueprintStore.list()
-      const duplicate = existingList.find(item =>
-        item.sourceKind === 'script' && item.sourcePath === cleanPath && item.sourceHash === sourceHash
-      )
+      const duplicate = safeStart === 0
+        ? existingList.find(item => item.sourceKind === 'script' && item.sourcePath === cleanPath && item.sourceHash === sourceHash)
+        : null
       if (duplicate && !force) {
         if (bindToGame && isPlotCompassEnabled(record)) {
           await setNovelRef({ gameId: id, blueprintId: duplicate.id, enabled: true })
@@ -1586,16 +1681,17 @@ export function createPlotCompassService({
         }
       }
 
-      const rangeRes = await scriptLibrary.readRange({ path: cleanPath, start: 0, count: DEFAULT_ANALYZE_BATCH_CHUNKS })
-      batchChunks = Array.isArray(rangeRes?.chunks) ? rangeRes.chunks : []
-      if (batchChunks.length === 0) throw new Error('剧本文件为空，无法拆解')
+      const rangeRes = await scriptLibrary.readRange({ path: cleanPath, start: safeStart, count: batchSize })
+      initialBatchChunks = Array.isArray(rangeRes?.chunks) ? rangeRes.chunks : []
+      if (initialBatchChunks.length === 0) throw new Error('剧本文件为空，无法拆解')
 
       if (totalChunks > 24 && typeof scriptLibrary.search === 'function') {
         const sampled = await scriptLibrary.search({ path: cleanPath, query: '', limit: 6 }).catch(() => null)
-        const firstIds = new Set(batchChunks.map(c => c.id))
+        const firstIds = new Set(initialBatchChunks.map(c => c.id))
         sampledChunks = (Array.isArray(sampled?.chunks) ? sampled.chunks : []).filter(c => c && !firstIds.has(c.id))
       }
 
+      const resolvedBatches = resolveBatchCount(maxBatches, 1)
       const targetId = duplicate && force ? duplicate.id : `bp-${now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       const controller = new AbortController()
       const entry = { controller, promise: null }
@@ -1604,7 +1700,7 @@ export function createPlotCompassService({
         status: 'running',
         blueprintId: targetId,
         title: finalTitle,
-        progressText: `正在拆解「${finalTitle}」前 ${batchChunks.length}/${totalChunks} 块…`,
+        progressText: `正在拆解「${finalTitle}」第 ${safeStart + 1}–${Math.min(totalChunks, safeStart + initialBatchChunks.length)}/${totalChunks} 块…`,
         error: ''
       })
 
@@ -1618,10 +1714,12 @@ export function createPlotCompassService({
         sourceHash,
         totalChunks,
         sourceChars,
-        batchChunks,
+        initialBatchChunks,
         sampledChunks,
         existingBlueprint: null,
-        startChunk: 0,
+        startChunk: safeStart,
+        batchSize,
+        maxBatches: resolvedBatches,
         bindToGame,
         controller
       }).catch(onError).finally(() => {
@@ -1669,7 +1767,9 @@ export function createPlotCompassService({
         }
       }
 
-      batchChunks = pasteChunks.slice(0, DEFAULT_ANALYZE_BATCH_CHUNKS)
+      initialBatchChunks = pasteChunks.slice(0, batchSize)
+      // 粘贴片段上限 30,000 字，默认一次性连续拆完全部粘贴内容
+      const resolvedBatches = resolveBatchCount(maxBatches, MAX_CONTINUOUS_ANALYZE_BATCHES)
       const targetId = duplicate && force ? duplicate.id : `bp-${now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       const controller = new AbortController()
       const entry = { controller, promise: null }
@@ -1678,7 +1778,7 @@ export function createPlotCompassService({
         status: 'running',
         blueprintId: targetId,
         title: finalTitle,
-        progressText: `正在拆解「${finalTitle}」前 ${batchChunks.length}/${totalChunks} 块…`,
+        progressText: `正在拆解「${finalTitle}」第 1–${initialBatchChunks.length}/${totalChunks} 块…`,
         error: ''
       })
 
@@ -1693,10 +1793,12 @@ export function createPlotCompassService({
         totalChunks,
         sourceChars,
         pasteChunks,
-        batchChunks,
+        initialBatchChunks,
         sampledChunks: [],
         existingBlueprint: null,
         startChunk: 0,
+        batchSize,
+        maxBatches: resolvedBatches,
         bindToGame,
         controller
       }).catch(onError).finally(() => {
@@ -1718,7 +1820,13 @@ export function createPlotCompassService({
     throw new Error('无效的小说来源类型：' + str(sourceKind))
   }
 
-  async function continueNovel({ gameId, blueprintId, batchChunks: requestedCount = DEFAULT_ANALYZE_BATCH_CHUNKS, wait = false } = {}) {
+  async function continueNovel({
+    gameId,
+    blueprintId,
+    batchChunks: requestedCount = DEFAULT_ANALYZE_BATCH_CHUNKS,
+    maxBatches = 1,
+    wait = false
+  } = {}) {
     const id = str(gameId)
     if (!id) throw new Error('请先打开游玩会话')
     if (!blueprintStore) throw new Error('当前环境未配置全局小说骨架存储')
@@ -1726,7 +1834,7 @@ export function createPlotCompassService({
     if (!bpId) throw new Error('缺少参考小说骨架 ID')
     const existing = await blueprintStore.get(bpId)
     if (!existing) throw new Error('未找到指定的参考小说骨架')
-    if (existing.indexedChunks >= existing.totalChunks) {
+    if (existing.indexedChunks >= existing.totalChunks || (existing.units?.length || 0) >= MAX_BLUEPRINT_UNITS) {
       return {
         status: 'done',
         alreadyComplete: true,
@@ -1739,7 +1847,8 @@ export function createPlotCompassService({
     const model = await resolveModel(id, record)
     if (!model) throw new Error('请先配置可用的剧情罗盘模型（或前台/后台模型）')
 
-    const count = Math.max(1, Math.min(20, Math.trunc(Number(requestedCount) || DEFAULT_ANALYZE_BATCH_CHUNKS)))
+    const batchSize = resolveBatchSize(requestedCount)
+    const resolvedBatches = resolveBatchCount(maxBatches, 1)
     const start = Math.max(0, existing.indexedChunks)
     let nextBatch = []
     let actualTotal = existing.totalChunks
@@ -1747,14 +1856,14 @@ export function createPlotCompassService({
 
     if (existing.sourceKind === 'script') {
       if (!scriptLibrary?.available) throw new Error('当前宿主版本暂不支持从剧本库顺序读取')
-      const rangeRes = await scriptLibrary.readRange({ path: existing.sourcePath, start, count })
+      const rangeRes = await scriptLibrary.readRange({ path: existing.sourcePath, start, count: batchSize })
       if (!rangeRes) throw new Error('参考小说源文件已从剧本库移除')
       nextBatch = Array.isArray(rangeRes.chunks) ? rangeRes.chunks : []
       actualTotal = Math.max(1, Number(rangeRes.totalChunks) || actualTotal)
       actualChars = Math.max(0, Number(rangeRes.sourceChars) || actualChars)
     } else {
       const list = Array.isArray(existing.pasteChunks) ? existing.pasteChunks : []
-      nextBatch = list.slice(start, start + count)
+      nextBatch = list.slice(start, start + batchSize)
       actualTotal = Math.max(1, list.length || actualTotal)
     }
 
@@ -1791,10 +1900,12 @@ export function createPlotCompassService({
       totalChunks: actualTotal,
       sourceChars: actualChars,
       pasteChunks: existing.pasteChunks,
-      batchChunks: nextBatch,
+      initialBatchChunks: nextBatch,
       sampledChunks: [],
       existingBlueprint: existing,
       startChunk: start,
+      batchSize,
+      maxBatches: resolvedBatches,
       bindToGame: false,
       controller
     }).catch(onError).finally(() => {

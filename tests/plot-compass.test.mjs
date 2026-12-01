@@ -3009,6 +3009,421 @@ test('剧情罗盘面板脑暴实时预测 UI：自动拉取、流式/回复无�
   await act(async () => { root.unmount() })
 })
 
+test('小说参考增强：多批连续拆书、粘贴全拆、自定义起始块、DNA 演进合并与脱敏技法直通正文/候选项', async () => {
+  const { createScriptLibrary } = await import('../tavern-plugin/lib/domain/script-library.js')
+  const {
+    buildNovelBodyGuidance,
+    buildNovelCandidateGuidance,
+    mergeNovelBlueprintBatch,
+    parseNovelBlueprintSubmission
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/novel-reference.js')
+  const {
+    applyPlotCompassNovelRef,
+    plotCompassBodyText,
+    plotCompassCandidateText
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  // 1. 新增技法字段解析、续拆 DNA 演进与脱敏正文/候选项直通
+  const b1 = parseNovelBlueprintSubmission({
+    dna: {
+      toneAndPacing: '冷峻克制，三拍一转折的暗流博弈节奏。',
+      proseCraft: '善用茶盏微颤与窗外雨声衬托角色暗流试探，短句切镜制造压迫。',
+      dialoguePatterns: ['绝不正面答复试探，以反问引对手先亮底牌'],
+      pacingSignature: '每两轮抛一处异常细节，高潮前先给局部甜头再亮代价。',
+      conflictEngines: ['信息差反制'],
+      frictionPatterns: ['盟友各自隐瞒底牌'],
+      twistTechniques: ['先抑后扬反客为主'],
+      arcStructure: '试探入局 → 暗线反咬'
+    },
+    units: [{
+      chapterLabel: '密室试探',
+      scenePatterns: ['谈判'],
+      dramaticCore: '[隐忍破局者] 借假筹码试探 [笑面施压者] 的真实底线。',
+      conflictEngine: '信息差博弈',
+      frictionDesign: '[笑面施压者] 早已封住退路并设下倒计时',
+      beatProgression: ['笑脸抛饵试探', '对手留半句错漏反钓鱼', '借外部倒计时逼出条件'],
+      sceneCraft: '故意在关键人名上念错半字观察对手眼神停顿（涉及顾沉与夜雨秘卷测试过滤）',
+      twistOrPayoff: '反手拿捏对方把柄',
+      chunkStart: 0,
+      chunkEnd: 15
+    }],
+    sourceEntities: ['顾沉', '天机阁']
+  }, { startIndex: 0, minChunkOrder: 0, maxChunkOrder: 15 })
+
+  const bpStage1 = mergeNovelBlueprintBatch(null, b1, {
+    id: 'bp-rich-1',
+    title: '夜雨秘卷',
+    sourceKind: 'script',
+    sourcePath: 'materials/夜雨秘卷.txt',
+    sourceHash: 'h1',
+    totalChunks: 40,
+    nextIndexedChunks: 16,
+    now: 1000
+  })
+
+  const b2 = parseNovelBlueprintSubmission({
+    dna: {
+      toneAndPacing: '前期冷峻克制、中后期多方势均力敌的高压谍战拉扯，节奏逐层收紧。',
+      proseCraft: '中后期加入多线交叉剪辑与静默留白，以环境倒计时放大抉择重量。',
+      dialoguePatterns: ['表面让步给筹码，尾句埋入致命附加条件'],
+      pacingSignature: '每两轮抛一处异常细节，高潮前先给局部甜头再亮代价，收尾必留反噬钩子。',
+      conflictEngines: ['多方利益倒戈'],
+      frictionPatterns: ['破局必以信任裂痕为代价'],
+      twistTechniques: ['借刀杀人反控局势'],
+      arcStructure: '试探入局 → 暗线反咬 → 联手反杀与代价清算'
+    },
+    units: [{
+      chapterLabel: '中段反转',
+      scenePatterns: ['反制'],
+      dramaticCore: '[隐忍破局者] 利用第三方势力打破围堵。',
+      conflictEngine: '多方牵制',
+      frictionDesign: '第三方要求先交出关键信物',
+      beatProgression: ['散布假情报', '三方窄巷对峙', '弃车保帅反咬'],
+      sceneCraft: '借茶馆闲谈声掩护交接，视线余光锁定门外倒影',
+      twistOrPayoff: '迫使对手转而求援',
+      chunkStart: 16,
+      chunkEnd: 31
+    }],
+    sourceEntities: ['清风渡']
+  }, { startIndex: 1, minChunkOrder: 16, maxChunkOrder: 31 })
+
+  const bpStage2 = mergeNovelBlueprintBatch(bpStage1, b2, {
+    nextIndexedChunks: 32,
+    now: 2000
+  })
+  assert.match(bpStage2.dna.toneAndPacing, /中后期多方势均力敌/, '续拆提供完整演进版摘要时应更新全局 DNA')
+  assert.match(bpStage2.dna.proseCraft, /多线交叉剪辑/)
+  assert.equal(bpStage2.dna.dialoguePatterns.length, 2)
+  assert.deepEqual(bpStage2.units[0].beatProgression, ['笑脸抛饵试探', '对手留半句错漏反钓鱼', '借外部倒计时逼出条件'])
+
+  // 未点亮任何路线，但开启了小说参考：正文与候选项应直接获得脱敏技法指导，且严防书名/原著专有名词/单元号泄露
+  const compassOnlyNovel = applyPlotCompassNovelRef({ version: 1 }, {
+    blueprintId: bpStage2.id,
+    enabled: true,
+    mode: 'track_arc',
+    weight: 'strong',
+    cursorUnit: 0
+  }, { totalUnits: bpStage2.units.length })
+
+  const directBody = plotCompassBodyText(compassOnlyNovel, { blueprint: bpStage2 })
+  assert.match(directBody, /叙事技法与张力参考/)
+  assert.match(directBody, /笔法质感/)
+  assert.match(directBody, /对话与潜台词拉扯/)
+  assert.match(directBody, /当前场面演出抓手/)
+  assert.match(directBody, /戏剧推进节拍参考/)
+  assert.doesNotMatch(directBody, /夜雨秘卷|顾沉|天机阁|单元 #|Unit #/, '正文技法指导必须完全剔除书名、原著专有名词与单元号')
+
+  // 盲盒模式隐藏反转手法与分步节拍剧透
+  const blindGuidance = buildNovelBodyGuidance(bpStage2, compassOnlyNovel.novelRef, { blindBox: true })
+  assert.doesNotMatch(blindGuidance, /情绪反转落点|戏剧推进节拍参考/)
+
+  const directCand = plotCompassCandidateText(compassOnlyNovel, { blueprint: bpStage2 })
+  assert.match(directCand, /Narrative Craft Inspiration/)
+  assert.doesNotMatch(directCand, /夜雨秘卷|顾沉|天机阁/)
+  assert.ok(buildNovelCandidateGuidance(bpStage2, compassOnlyNovel.novelRef).includes('dialogue subtext'))
+
+  // 2. 全链路 RPC：剧本库 maxBatches='all' 连拆全书 + startChunk 跳开篇 + 粘贴长文自动全拆 + turnSection/candidateSection 直通
+  const storyEvents = createStoryEvents()
+  const gameDataMap = new Map()
+  const pluginDataMap = new Map()
+  const sourcePath = 'materials/长卷谍影.txt'
+  const bookChunks = Array.from({ length: 40 }, (_, order) => ({
+    id: `chunk-${String(order + 1).padStart(5, '0')}`,
+    order,
+    text: `第${order + 1}段谍战文本：主角谢临在长街茶肆用反问试探黑衣人，雨声渐密。`
+  }))
+  const scriptLibrary = createScriptLibrary({
+    fileResources: { list: async () => [sourcePath] },
+    readScript: async p => p === sourcePath
+      ? { path: sourcePath, title: '长卷谍影.txt', sourceChars: 20000, chunkSize: 500, chunks: bookChunks }
+      : undefined
+  })
+
+  let batchRuns = []
+  const pluginApi = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    storyEvents,
+    scriptLibrary,
+    workflow: { register() { return () => {} } },
+    resolveGame: async gid => gid === 'g1' ? { chatId: 'c1', sessionId: 'g1', cardPath: 'cards/a.json' } : null,
+    readLatestSettledTurn: async () => ({ chatId: 'c1', sessionId: 'g1', turn: 1, key: '1:0', text: '雨夜茶摊灯火昏黄。' }),
+    readPendingTurn: async () => ({ chatId: 'c1', sessionId: 'g1', turn: 1, key: '1:0', text: '雨夜茶摊灯火昏黄。' }),
+    currentKey: async () => '1:0',
+    readTurn: async () => ({ chatId: 'c1', sessionId: 'g1', key: '1:0', turn: 1, rawText: '雨夜茶摊灯火昏黄。', text: '雨夜茶摊灯火昏黄。' }),
+    readHistory: async () => [{ turn: 1, input: '落座点茶', rawText: '雨夜茶摊灯火昏黄。', text: '雨夜茶摊灯火昏黄。' }],
+    readCard: async () => ({ name: '苏晚', description: '江湖客' }),
+    readPlayerName: async () => '你',
+    backgroundModel: async () => ({ provider: 'bg', model: 'bg-m' }),
+    foregroundModel: async () => ({ provider: 'fg', model: 'fg-m' }),
+    data: {
+      readGame: async ({ chatId, owner }) => gameDataMap.get(`${chatId}:${owner}`) || null,
+      saveGame: async ({ chatId, owner, data }) => { gameDataMap.set(`${chatId}:${owner}`, structuredClone(data)) },
+      readSettings: async () => ({ disabled: [], replacements: {}, values: {} }),
+      updateSettings: async () => {}
+    },
+    pluginData: {
+      read: async owner => pluginDataMap.get(owner) ?? null,
+      save: async (owner, data) => { pluginDataMap.set(owner, structuredClone(data)) }
+    },
+    media: { issue: async () => {}, list: async () => [] },
+    publishState: () => {},
+    runTask: async input => {
+      const m = input.prompt.match(/Window Range: chunks #(\d+) \.\. #(\d+)/)
+      const start = m ? Number(m[1]) : 0
+      const end = m ? Number(m[2]) : start
+      batchRuns.push({ start, end })
+      await input.call('novel_blueprint_submit', {
+        dna: {
+          toneAndPacing: `阶段 ${start}-${end} 形成更紧凑的悬疑推拉节奏与冷峻压迫氛围`,
+          proseCraft: '借微动作与环境声响渲染心理压迫，短句收束制造停顿感',
+          dialoguePatterns: [`阶段${start}潜台词反问试探`],
+          pacingSignature: '两轮蓄势一轮反噬，段尾留异常线索',
+          conflictEngines: [`信息差博弈-${start}`],
+          frictionPatterns: ['对手留错漏反钓鱼'],
+          twistTechniques: ['反客为主亮底牌'],
+          arcStructure: '试探 → 升级 → 反转与代价'
+        },
+        units: [{
+          chapterLabel: `桥段_${start}_${end}`,
+          scenePatterns: ['试探'],
+          dramaticCore: '[隐忍破局者] 借信息差试探对手底牌。',
+          conflictEngine: '暗中猜疑',
+          frictionDesign: '对方同样设局试探且留有后手',
+          beatProgression: ['抛饵试探', '反问交锋', '亮牌定局'],
+          sceneCraft: '茶杯停在半空观察对方指尖微动',
+          twistOrPayoff: '反手拿捏把柄',
+          chunkStart: start,
+          chunkEnd: end
+        }],
+        sourceEntities: ['谢临', '长卷谍影']
+      })
+      return { text: '' }
+    }
+  })
+
+  const mounted = createPluginFiber('dsh-tavern-plot-compass', pluginApi.service)
+  applyPlotCompass(mounted.ctx)
+  await pluginApi.callHandler('plot-compass:set-enabled', { gameId: 'g1', enabled: true })
+
+  // 2a. 剧本库 maxBatches='all' 一次连拆完 40 块（3 批：0..15, 16..31, 32..39）
+  const fullRes = await pluginApi.callHandler('plot-compass:analyze-novel', {
+    gameId: 'g1',
+    sourceKind: 'script',
+    sourcePath,
+    maxBatches: 'all',
+    bindToGame: true,
+    wait: true
+  })
+  assert.equal(fullRes.status, 'done')
+  assert.equal(fullRes.blueprint.indexedChunks, 40)
+  assert.equal(fullRes.blueprint.totalChunks, 40)
+  assert.equal(fullRes.blueprint.units.length, 3)
+  assert.deepEqual(batchRuns, [{ start: 0, end: 15 }, { start: 16, end: 31 }, { start: 32, end: 39 }])
+  assert.match(fullRes.blueprint.dna.toneAndPacing, /32-39/, '连拆全书后全局 DNA 应演进到后续批次视角')
+
+  // 2b. 未点亮任何路线时，真实 turnSection 和 candidateSection 已直接注入脱敏技法（零书名/零原著人名）
+  const turnCtx = await pluginApi.turnContext({ gameId: 'g1', turn: 1, target: 'story' })
+  assert.equal(turnCtx.length, 1)
+  assert.match(turnCtx[0].text, /叙事技法与张力参考/)
+  assert.match(turnCtx[0].text, /借微动作与环境声响渲染心理压迫/)
+  assert.doesNotMatch(turnCtx[0].text, /长卷谍影|谢临/)
+
+  const candSections = await pluginApi.candidate.sections({ gameId: 'g1', turn: 1 })
+  assert.equal(candSections.length, 1)
+  assert.match(candSections[0].text, /Narrative Craft Inspiration/)
+  assert.doesNotMatch(candSections[0].text, /长卷谍影|谢临/)
+
+  // 2c. 剧本库指定 startChunk=20 跳过开篇独立起拆
+  batchRuns = []
+  const skipRes = await pluginApi.callHandler('plot-compass:analyze-novel', {
+    gameId: 'g1',
+    sourceKind: 'script',
+    sourcePath,
+    startChunk: 20,
+    maxBatches: 1,
+    wait: true
+  })
+  assert.equal(skipRes.status, 'done')
+  assert.deepEqual(batchRuns, [{ start: 20, end: 35 }])
+  assert.equal(skipRes.blueprint.indexedChunks, 36)
+  assert.match(skipRes.blueprint.title, /第21块起/)
+
+  // 2d. 粘贴 12,000+ 汉字（超过 16 块），不传 maxBatches 默认一次性连续拆完全部粘贴文本
+  batchRuns = []
+  const longPaste = Array.from({ length: 650 }, (_, i) => `第${i + 1}句雨夜茶摊风声急，暗处有人反问试探筹码下落。`).join('')
+  const pasteFullRes = await pluginApi.callHandler('plot-compass:analyze-novel', {
+    gameId: 'g1',
+    sourceKind: 'paste',
+    title: '长段粘贴测试',
+    text: longPaste,
+    wait: true
+  })
+  assert.equal(pasteFullRes.status, 'done')
+  assert.ok(pasteFullRes.blueprint.totalChunks > 16, '长段粘贴应切分超过 16 块')
+  assert.equal(pasteFullRes.blueprint.indexedChunks, pasteFullRes.blueprint.totalChunks, '粘贴拆书默认应一次性连拆完全部块')
+  assert.ok(batchRuns.length >= 2)
+
+  mounted.dispose()
+})
+
+test('剧情罗盘面板小说参考增强 UI：拆书规模选择、起始块、连拆余下与技法详情展示', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 2,
+    scriptLibraryAvailable: true,
+    novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '' },
+    novelBlueprints: [
+      {
+        id: 'bp-rich-ui',
+        title: '长卷权谋',
+        sourceKind: 'script',
+        sourcePath: 'materials/长卷权谋.txt',
+        sourceHash: 'hash-1',
+        sourceChars: 30000,
+        totalChunks: 60,
+        indexedChunks: 16,
+        dna: {
+          toneAndPacing: '冷峻高压拉扯',
+          proseCraft: '环境冷细节衬托心理博弈',
+          dialoguePatterns: ['反问试探不交底'],
+          pacingSignature: '两轮蓄势一轮反转',
+          conflictEngines: ['信息差反制'],
+          frictionPatterns: ['盟友各怀私心'],
+          twistTechniques: ['反客为主'],
+          arcStructure: '试探 → 反转'
+        },
+        units: [
+          {
+            index: 0,
+            id: 'unit-1',
+            chapterLabel: '密室试探',
+            scenePatterns: ['试探'],
+            dramaticCore: '以假情报摸底',
+            conflictEngine: '信息差',
+            frictionDesign: '对方留半句错漏反钓鱼',
+            beatProgression: ['抛饵试探', '反咬逼供'],
+            sceneCraft: '茶杯悬停半空观察眼神',
+            twistOrPayoff: '拿捏把柄',
+            chunkStart: 0,
+            chunkEnd: 15
+          }
+        ]
+      }
+    ],
+    plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+    plotCompass: {
+      strength: 'guided',
+      pace: 'natural',
+      stalledTurns: 0,
+      blindBox: false,
+      customDirective: '',
+      goal: { enabled: false, horizon: 'shortTerm', text: '' },
+      novelRef: { enabled: true, blueprintId: 'bp-rich-ui', mode: 'adapt_structure', weight: 'balanced', cursorUnit: 0, adaptedUnits: [], skippedUnits: [], graftNote: '' },
+      autoUpdateInterval: 0,
+      maxRoutes: 4,
+      playArchetypes: [],
+      customArchetypes: [],
+      situationDigest: '',
+      shortTerm: [],
+      midTerm: [],
+      longTerm: [],
+      pinned: { shortTerm: null, midTerm: null, longTerm: null },
+      archived: [],
+      chatHistory: [],
+      basedOnTurn: 2
+    }
+  }
+
+  const calls = []
+  const ui = {
+    async callHost(name, args) {
+      calls.push([name, args])
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:list-script-sources') {
+        return { available: true, sources: [{ path: 'materials/长卷权谋.txt', title: '长卷权谋.txt', chunkCount: 60 }] }
+      }
+      if (name === 'plot-compass:analyze-novel') return { status: 'running', blueprintId: 'bp-new' }
+      if (name === 'plot-compass:continue-novel') return { status: 'running', blueprintId: 'bp-rich-ui' }
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-rich' })) })
+
+  const novelTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('小说'))
+  await act(async () => { novelTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.match(host.textContent, /已实时向正文与候选项注入脱敏笔法/)
+
+  // 展开查看骨架详情：展示笔法质感、对话博弈、悬念节律、节拍与演出抓手
+  const viewBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '查看骨架')
+  await act(async () => { viewBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.match(host.textContent, /笔法质感：环境冷细节衬托心理博弈/)
+  assert.match(host.textContent, /对话博弈：反问试探不交底/)
+  assert.match(host.textContent, /悬念节律：两轮蓄势一轮反转/)
+  assert.match(host.textContent, /节拍：抛饵试探 → 反咬逼供/)
+  assert.match(host.textContent, /演出抓手：茶杯悬停半空观察眼神/)
+
+  // 剩余 44 块（>16），应出现「连拆余下」按钮并发送 maxBatches: 'all'
+  const contAllBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '连拆余下')
+  assert.ok(contAllBtn)
+  await act(async () => { contAllBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(calls.some(([name, args]) => name === 'plot-compass:continue-novel' && args.blueprintId === 'bp-rich-ui' && args.maxBatches === 'all'))
+
+  // 从剧本库拆书表单：选择「连拆全书」并设置起始块为 10（传 0-based startChunk=9）
+  const fromScriptBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '+ 从剧本库拆书')
+  await act(async () => { fromScriptBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const allBatchChip = [...host.querySelectorAll('button')].find(b => b.textContent === '连拆全书')
+  assert.ok(allBatchChip)
+  await act(async () => { allBatchChip.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+
+  const startInput = host.querySelector('input[aria-label="拆书起始块序号"]')
+  assert.ok(startInput)
+  const nativeSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+  await act(async () => {
+    nativeSetter.call(startInput, '10')
+    startInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+  const startBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '开始提炼叙事骨架')
+  await act(async () => { startBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(calls.some(([name, args]) =>
+    name === 'plot-compass:analyze-novel' && args.sourceKind === 'script' && args.maxBatches === 'all' && args.startChunk === 9
+  ))
+
+  await act(async () => { root.unmount() })
+})
+
 test('剧情罗盘生成失败不静默：非主动 AbortError、自动更新缺模型、实时建议失败原因与 dismissError', async () => {
   const { createPlotCompassService, normalizeGameRecord } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass-service.js')
 

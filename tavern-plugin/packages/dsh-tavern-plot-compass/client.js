@@ -1683,9 +1683,16 @@ const PC_NOVEL_MODES = Object.freeze([
 ])
 
 const PC_NOVEL_WEIGHTS = Object.freeze([
-  { key: 'light', label: '轻度启发', title: '每层仅 1 条路线借鉴小说手法，其余保留自由发散' },
-  { key: 'balanced', label: '主骨半配', title: '约半数路线吸收参考骨架与阻力设计，其余自由发散（默认）' },
-  { key: 'strong', label: '核心骨架', title: '大部分路线围绕参考骨架展开（开启目标导向时仍以目标为纲）' }
+  { key: 'light', label: '轻度启发', title: '每层仅 1 条路线借鉴小说手法，正文轻度融入笔法质感，其余保留自由发散' },
+  { key: 'balanced', label: '主骨半配', title: '约半数路线吸收参考骨架与阻力设计，正文与候选项同步融入对话博弈与节奏（默认）' },
+  { key: 'strong', label: '核心骨架', title: '大部分路线围绕参考骨架展开，正文与候选项强对齐参考笔法与张力节律' }
+])
+
+const PC_NOVEL_BATCH_PRESETS = Object.freeze([
+  { key: '1', value: 1, label: '单段 (~0.8万字)', title: '仅拆解 1 批（16 块），快速试看效果' },
+  { key: '4', value: 4, label: '4段 (~3.2万字)', title: '连续拆解 4 批（约 64 块），覆盖完整开篇至首个高潮（推荐）' },
+  { key: '10', value: 10, label: '10段 (~8万字)', title: '连续拆解 10 批（约 160 块），深入覆盖多个大篇章' },
+  { key: 'all', value: 'all', label: '连拆全书', title: '顺序连续拆完全书（单书最多保留 160 个戏剧单元，可随时取消并保留已拆成果）' }
 ])
 
 const PC_BRAINSTORM_QUICK_PROMPTS = Object.freeze([
@@ -1792,23 +1799,24 @@ const PC_HELP = Object.freeze({
   ].join('\n'),
 
   novelRef: [
-    '把参考小说当作「编剧结构导师」而非生搬硬套的剧本：支持「结构化用（脱壳移植）」与「顺轨改编（游标推进）」两种模式，每局对话独立决定是否勾选启用。',
+    '把参考小说当作「编剧结构与写作技法导师」而非生搬硬套的剧本：支持「结构化用（脱壳移植）」与「顺轨改编（游标推进）」两种模式，每局对话独立决定是否勾选启用。',
+    '启用后会立即向正文与候选项注入脱敏后的笔法质感、对话潜台词与阻力节奏参考（零书名、零原著专有名词）；点击重推路线则会把单元节拍与摩擦阻力深度揉入多路线规划。',
     '推演时严格遵守优先级：当前现场事实 > 玩家目标导向（若开启）> 参考小说骨架，并自动屏蔽原著专有名词防止串戏。'
   ].join('\n'),
 
   novelMode: [
-    '结构化用（脱壳移植）：彻底剥离原著人名与设定，只吸收其冲突引擎、博弈阻力（friction）与反转节奏，按所选比重自适应融入本局。',
+    '结构化用（脱壳移植）：彻底剥离原著人名与设定，只吸收其冲突引擎、笔法对话、博弈阻力（friction）与反转节奏，按所选比重自适应融入本局。',
     '顺轨改编（游标推进）：按原著脱敏桥段顺序推进，今期路线达成后自动前移游标；若因你的操作大幅偏离，下次推演会自动改写或跳过并记录嫁接说明。'
   ].join('\n'),
 
   novelCursor: [
     '顺轨改编模式下会记录当前演到的骨架单元序号；支持手动上/下一单元微调、点击目录跳转或重置起点。',
-    '当已拆书的长篇小说快演到当前已解析末尾时，系统会在结算后自动尝试续拆下一段，也可随时手动点「续拆下一段」。'
+    '当已拆书的长篇小说快演到当前已解析末尾时，系统会在结算后自动尝试续拆下一段，也可随时手动点「续拆一段」或「连拆余下」。'
   ].join('\n'),
 
   novelLibrary: [
-    '全局叙事骨架库跨所有人物卡和对话共用：既可从「剧本库」直接分批顺序拆书（不复制小说原文到插件存档），也可直接粘贴 200–30,000 字小说神回片段即时拆解。',
-    '拆书阶段会把原著角色、地名全部脱敏抽象为角色位，并重点提炼让剧情无法一轮演完的阻力与反制设计。'
+    '全局叙事骨架库跨所有人物卡和对话共用：既可从「剧本库」按需连拆多段、拆完全书或跳过开篇从指定块起拆（不复制原文到插件存档），也可直接粘贴 200–30,000 字片段一次连续拆完。',
+    '拆书会剥离原著专有名词，但保留具体的笔法质感、对话潜台词拉扯、分步张力节拍与演出抓手，每拆完一批即刻落盘，中途取消也不会丢失进度。'
   ].join('\n')
 })
 
@@ -2901,6 +2909,8 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   const [novelSourcesLoading, setNovelSourcesLoading] = useState(false)
   const [selectedScriptPath, setSelectedScriptPath] = useState('')
   const [scriptTitleDraft, setScriptTitleDraft] = useState('')
+  const [scriptBatchDepth, setScriptBatchDepth] = useState(4)
+  const [scriptStartChunkDraft, setScriptStartChunkDraft] = useState('')
   const [pasteTitleDraft, setPasteTitleDraft] = useState('')
   const [pasteTextDraft, setPasteTextDraft] = useState('')
   const [bindAfterAnalyze, setBindAfterAnalyze] = useState(true)
@@ -3200,12 +3210,17 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     setLocalError('')
     setLocalNotice('')
     try {
+      const parsedStartHuman = Number.parseInt(String(opts.startChunkHuman !== undefined ? opts.startChunkHuman : scriptStartChunkDraft).trim(), 10)
+      const startChunk = opts.startChunk !== undefined
+        ? Math.max(0, Math.trunc(Number(opts.startChunk) || 0))
+        : (Number.isFinite(parsedStartHuman) && parsedStartHuman > 1 ? parsedStartHuman - 1 : 0)
       const payload = kind === 'paste'
         ? {
             gameId: sessionId,
             sourceKind: 'paste',
             title: String(opts.title !== undefined ? opts.title : pasteTitleDraft).trim(),
             text: String(opts.text !== undefined ? opts.text : pasteTextDraft),
+            maxBatches: opts.maxBatches !== undefined ? opts.maxBatches : 'all',
             force: Boolean(opts.force),
             bindToGame: Boolean(opts.bindToGame !== undefined ? opts.bindToGame : bindAfterAnalyze)
           }
@@ -3214,6 +3229,8 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
             sourceKind: 'script',
             sourcePath: String(opts.sourcePath !== undefined ? opts.sourcePath : selectedScriptPath).trim(),
             title: String(opts.title !== undefined ? opts.title : scriptTitleDraft).trim(),
+            startChunk,
+            maxBatches: opts.maxBatches !== undefined ? opts.maxBatches : scriptBatchDepth,
             force: Boolean(opts.force),
             bindToGame: Boolean(opts.bindToGame !== undefined ? opts.bindToGame : bindAfterAnalyze)
           }
@@ -3221,11 +3238,14 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
       if (res.reused) {
         notify('全局骨架库中已存在同版本骨架「' + (res.blueprint?.title || '') + '」，已直接复用。')
       } else {
-        notify('已提交后台拆书任务，完成后将自动更新全局叙事骨架库。')
+        notify('已提交后台拆书任务，每完成一批会自动落盘更新全局叙事骨架库。')
       }
       if (kind === 'paste' && !opts.force) {
         setPasteTitleDraft('')
         setPasteTextDraft('')
+      }
+      if (kind === 'script' && !opts.force) {
+        setScriptStartChunkDraft('')
       }
       setNovelAddMode('')
       await refresh()
@@ -3236,18 +3256,25 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     }
   }
 
-  async function runContinueNovel(blueprintId) {
+  async function runContinueNovel(blueprintId, maxBatches) {
     if (!sessionId || busyAction || isNovelRunning || !blueprintId) return
+    const batches = maxBatches !== undefined ? maxBatches : 1
     setBusyAction('continueNovel:' + blueprintId)
     setLocalError('')
     setLocalNotice('')
     try {
-      const res = await pcCall(ui, 'plot-compass:continue-novel', { gameId: sessionId, blueprintId })
+      const res = await pcCall(ui, 'plot-compass:continue-novel', {
+        gameId: sessionId,
+        blueprintId,
+        maxBatches: batches
+      })
       await refresh()
       if (res.alreadyComplete) {
-        notify('该参考小说已全部拆解完毕。')
+        notify('该参考小说已全部拆解完毕（或已达单书单元上限）。')
       } else {
-        notify('已提交续拆任务，完成后将追加后续桥段单元。')
+        notify(batches === 'all' || Number(batches) > 1
+          ? '已提交连续续拆任务，每批拆完都会实时保存，随时可取消。'
+          : '已提交续拆任务，完成后将追加后续桥段单元。')
       }
     } catch (err) {
       setLocalError(String(err && err.message || err))
@@ -4853,12 +4880,14 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                     }, '定位到此') : h(PcBadge, { tone: 'ok' }, '当前')))
               })) : null)) : null,
 
-        novelRef.enabled ? h('div', { className: 'pc-btn-row' },
-          h(PcBtn, {
-            small: true, primary: true,
-            disabled: Boolean(busyAction) || isRunning,
-            onClick: () => { setPanelTab('routes'); runGenerate('all') }
-          }, '✦ 按当前小说参考重推路线')) : null) : null),
+        novelRef.enabled ? h(Fragment, null,
+          h('p', { className: 'pc-hint' }, '✓ 已实时向正文与候选项注入脱敏笔法、对话拉扯与阻力技法（绝不泄露书名与原著专有名词）。'),
+          h('div', { className: 'pc-btn-row' },
+            h(PcBtn, {
+              small: true, primary: true,
+              disabled: Boolean(busyAction) || isRunning,
+              onClick: () => { setPanelTab('routes'); runGenerate('all') }
+            }, '✦ 按当前小说参考重推路线'))) : null) : null),
 
     /* 区块 2：全局叙事骨架库 */
     h(PcSection, {
@@ -4888,48 +4917,79 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
       novelAddMode === 'script' ? h('div', { className: 'pc-novel-box', role: 'region', 'aria-label': '从剧本库拆书' },
         !scriptLibraryAvailable
           ? h('p', { className: 'pc-hint' }, '当前宿主环境未开放剧本库顺序读取接口（scriptLibraryRead），请改用「+ 粘贴小说片段」功能。')
-          : h(Fragment, null,
-              h('div', { className: 'pc-btn-row' },
-                h('select', {
-                  className: 'pc-select',
-                  style: { flex: '1 1 160px', minWidth: 0 },
-                  'aria-label': '选择剧本库小说',
-                  value: selectedScriptPath,
-                  disabled: Boolean(busyAction) || novelSourcesLoading || isNovelRunning,
-                  onChange: e => setSelectedScriptPath(e.target.value)
-                },
-                  novelSources.length === 0
-                    ? h('option', { value: '' }, novelSourcesLoading ? '正在加载剧本库…' : '剧本库暂无可用小说文件')
-                    : novelSources.map(src => h('option', { key: src.path, value: src.path }, src.title || src.path))),
-                h(PcBtn, { small: true, disabled: novelSourcesLoading || Boolean(busyAction), onClick: loadScriptSources }, novelSourcesLoading ? '刷新中…' : '↻ 刷新'),
-                canOpenScriptLibrary ? h(PcBtn, {
-                  small: true,
-                  title: '打开右侧栏「剧本库」，导入或管理小说与剧本',
-                  onClick: openScriptLibrary
-                }, '前往剧本库 ↗') : null),
-              h('input', {
-                type: 'text',
-                className: 'pc-input',
-                maxLength: 60,
-                placeholder: '骨架展示标题（留空默认使用文件名）',
-                value: scriptTitleDraft,
-                disabled: Boolean(busyAction) || isNovelRunning,
-                onChange: e => setScriptTitleDraft(e.target.value)
-              }),
-              h('label', { className: 'pc-inline-check' },
+          : (() => {
+              const chosenSource = novelSources.find(item => item && item.path === selectedScriptPath) || null
+              const totalSourceChunks = Number(chosenSource?.chunkCount) || 0
+              return h(Fragment, null,
+                h('div', { className: 'pc-btn-row' },
+                  h('select', {
+                    className: 'pc-select',
+                    style: { flex: '1 1 160px', minWidth: 0 },
+                    'aria-label': '选择剧本库小说',
+                    value: selectedScriptPath,
+                    disabled: Boolean(busyAction) || novelSourcesLoading || isNovelRunning,
+                    onChange: e => setSelectedScriptPath(e.target.value)
+                  },
+                    novelSources.length === 0
+                      ? h('option', { value: '' }, novelSourcesLoading ? '正在加载剧本库…' : '剧本库暂无可用小说文件')
+                      : novelSources.map(src => h('option', { key: src.path, value: src.path },
+                          (src.title || src.path) + (src.chunkCount ? '（' + src.chunkCount + ' 块）' : '')))),
+                  h(PcBtn, { small: true, disabled: novelSourcesLoading || Boolean(busyAction), onClick: loadScriptSources }, novelSourcesLoading ? '刷新中…' : '↻ 刷新'),
+                  canOpenScriptLibrary ? h(PcBtn, {
+                    small: true,
+                    title: '打开右侧栏「剧本库」，导入或管理小说与剧本',
+                    onClick: openScriptLibrary
+                  }, '前往剧本库 ↗') : null),
                 h('input', {
-                  type: 'checkbox',
-                  checked: bindAfterAnalyze,
-                  onChange: e => setBindAfterAnalyze(Boolean(e.target.checked))
+                  type: 'text',
+                  className: 'pc-input',
+                  maxLength: 60,
+                  placeholder: '骨架展示标题（留空默认使用文件名）',
+                  value: scriptTitleDraft,
+                  disabled: Boolean(busyAction) || isNovelRunning,
+                  onChange: e => setScriptTitleDraft(e.target.value)
                 }),
-                h('span', null, '拆书完成后自动启用到当前对局')),
-              h('div', { className: 'pc-btn-row' },
-                h(PcBtn, {
-                  small: true, primary: true,
-                  disabled: Boolean(busyAction) || isNovelRunning || !selectedScriptPath,
-                  onClick: () => runAnalyzeNovel('script')
-                }, '开始提炼叙事骨架'),
-                h(PcBtn, { small: true, onClick: () => setNovelAddMode('') }, '取消')))) : null,
+                h('div', { className: 'pc-btn-row' },
+                  h('span', { className: 'pc-hint' }, '拆书规模：'),
+                  PC_NOVEL_BATCH_PRESETS.map(opt => h(PcChip, {
+                    key: opt.key,
+                    active: scriptBatchDepth === opt.value,
+                    disabled: Boolean(busyAction) || isNovelRunning,
+                    title: opt.title,
+                    onClick: () => setScriptBatchDepth(opt.value)
+                  }, opt.label))),
+                h('div', { className: 'pc-btn-row' },
+                  h('span', { className: 'pc-hint' }, '起始块（选填）：'),
+                  h('input', {
+                    type: 'number',
+                    min: 1,
+                    max: totalSourceChunks > 0 ? totalSourceChunks : 9999,
+                    step: 1,
+                    className: 'pc-input is-num',
+                    'aria-label': '拆书起始块序号',
+                    placeholder: '1',
+                    value: scriptStartChunkDraft,
+                    disabled: Boolean(busyAction) || isNovelRunning,
+                    onChange: e => setScriptStartChunkDraft(e.target.value)
+                  }),
+                  h('span', { className: 'pc-hint' }, totalSourceChunks > 0
+                    ? '共 ' + totalSourceChunks + ' 块（留空从头拆，填更大数字可跳过开篇铺垫）'
+                    : '留空从头拆，填更大数字可跳过开篇铺垫')),
+                h('label', { className: 'pc-inline-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: bindAfterAnalyze,
+                    onChange: e => setBindAfterAnalyze(Boolean(e.target.checked))
+                  }),
+                  h('span', null, '拆书完成后自动启用到当前对局')),
+                h('div', { className: 'pc-btn-row' },
+                  h(PcBtn, {
+                    small: true, primary: true,
+                    disabled: Boolean(busyAction) || isNovelRunning || !selectedScriptPath,
+                    onClick: () => runAnalyzeNovel('script')
+                  }, '开始提炼叙事骨架'),
+                  h(PcBtn, { small: true, onClick: () => setNovelAddMode('') }, '取消')))
+            })()) : null,
 
       novelAddMode === 'paste' ? h('div', { className: 'pc-novel-box', role: 'region', 'aria-label': '粘贴小说片段拆书' },
         h('input', {
@@ -4945,13 +5005,13 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
         h('textarea', {
           className: 'pc-textarea',
           'aria-label': '小说片段内容',
-          placeholder: '直接粘贴 200–30,000 字的小说章节或精彩冲突片段。拆书会自动脱敏人名与设定，提取冲突引擎与阻力设计…',
+          placeholder: '直接粘贴 200–30,000 字的小说章节或精彩冲突片段。将自动按批连续拆完全部粘贴内容，保留笔法、对话拉扯、节拍与阻力设计并脱敏人名…',
           value: pasteTextDraft,
           disabled: Boolean(busyAction) || isNovelRunning,
           onChange: e => setPasteTextDraft(e.target.value)
         }),
         h('div', { className: 'pc-section-head' },
-          h('span', { className: 'pc-hint' }, '当前字数：' + pasteTrimmedLen + ' / 30,000（至少 200 字）'),
+          h('span', { className: 'pc-hint' }, '当前字数：' + pasteTrimmedLen + ' / 30,000（自动连续拆完全部粘贴字数）'),
           h('label', { className: 'pc-inline-check' },
             h('input', {
               type: 'checkbox',
@@ -4970,11 +5030,12 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
       novelBlueprints.length === 0
         ? h('div', { className: 'pc-empty' },
             h('p', null, '全局叙事骨架库暂无参考小说。'),
-            h('p', { className: 'pc-hint' }, '你可以从「剧本库」选取已导入的小说分批拆书，或直接粘贴 200–30,000 字精彩片段，提炼出全角色脱敏的叙事骨架后，在任意人物卡中勾选复用。'))
+            h('p', { className: 'pc-hint' }, '你可以从「剧本库」连拆多段/拆完全书，或直接粘贴 200–30,000 字精彩片段一次拆完；启用后将同步赋能路线推演、正文笔法与候选项。'))
         : h('div', { className: 'pc-cards' }, novelBlueprints.map(bp => {
             const isSelected = novelRef.blueprintId === bp.id
             const isExpanded = expandedBlueprintId === bp.id
-            const hasMoreChunks = bp.indexedChunks < bp.totalChunks
+            const remainChunks = Math.max(0, (bp.totalChunks || 0) - (bp.indexedChunks || 0))
+            const hasMoreChunks = remainChunks > 0
             const units = Array.isArray(bp.units) ? bp.units : []
             const dna = bp.dna || {}
             const isConfirmingDel = confirmDeleteBpId === bp.id
@@ -4992,6 +5053,10 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                   isSelected ? h(PcBadge, { tone: novelRef.enabled ? 'ok' : 'off' }, novelRef.enabled ? '★ 本局启用中' : '本局已选(暂停)') : null)),
               dna.toneAndPacing ? h('p', { className: 'pc-card-summary' }, dna.toneAndPacing) : null,
               isExpanded ? h('div', { className: 'pc-novel-box' },
+                dna.proseCraft ? h('p', { className: 'pc-meta-line' }, h('strong', null, '笔法质感：'), dna.proseCraft) : null,
+                Array.isArray(dna.dialoguePatterns) && dna.dialoguePatterns.length > 0
+                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, '对话博弈：'), dna.dialoguePatterns.join('；')) : null,
+                dna.pacingSignature ? h('p', { className: 'pc-meta-line' }, h('strong', null, '悬念节律：'), dna.pacingSignature) : null,
                 Array.isArray(dna.conflictEngines) && dna.conflictEngines.length > 0
                   ? h('p', { className: 'pc-meta-line' }, h('strong', null, '冲突引擎：'), dna.conflictEngines.join('；')) : null,
                 Array.isArray(dna.frictionPatterns) && dna.frictionPatterns.length > 0
@@ -5005,7 +5070,10 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                       h('strong', null, '#' + (u.index + 1) + ' ' + u.chapterLabel),
                       h('span', { className: 'pc-hint' }, 'chunks ' + u.chunkStart + '–' + u.chunkEnd)),
                     h('span', null, u.dramaticCore),
-                    u.frictionDesign ? h('span', { className: 'pc-hint' }, '阻力：' + u.frictionDesign) : null))) : null) : null,
+                    Array.isArray(u.beatProgression) && u.beatProgression.length > 0
+                      ? h('span', { className: 'pc-hint' }, '节拍：' + u.beatProgression.join(' → ')) : null,
+                    u.frictionDesign ? h('span', { className: 'pc-hint' }, '阻力：' + u.frictionDesign) : null,
+                    u.sceneCraft ? h('span', { className: 'pc-hint' }, '演出抓手：' + u.sceneCraft) : null))) : null) : null,
               h('footer', { className: 'pc-btn-row' },
                 h(PcBtn, {
                   small: true,
@@ -5013,18 +5081,24 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
                   disabled: Boolean(busyAction),
                   onClick: () => updateNovelRef(
                     { blueprintId: bp.id, enabled: true },
-                    '已在当前对局选用并启用「' + bp.title + '」。'
+                    '已在当前对局选用并启用「' + bp.title + '」（正文与候选项技法已同步生效）。'
                   )
                 }, isSelected && novelRef.enabled ? '✓ 本局已启用' : '本局选用'),
                 hasMoreChunks ? h(PcBtn, {
                   small: true,
                   disabled: Boolean(busyAction) || isNovelRunning,
-                  onClick: () => runContinueNovel(bp.id)
+                  onClick: () => runContinueNovel(bp.id, 1)
                 }, '续拆下一段') : null,
+                hasMoreChunks && remainChunks > 16 ? h(PcBtn, {
+                  small: true,
+                  disabled: Boolean(busyAction) || isNovelRunning,
+                  title: '连续拆完该参考小说剩余的所有分段（随时可取消并保留已拆进度）',
+                  onClick: () => runContinueNovel(bp.id, 'all')
+                }, '连拆余下') : null,
                 bp.sourceKind === 'script' ? h(PcChip, {
                   disabled: Boolean(busyAction) || isNovelRunning || !scriptLibraryAvailable,
                   title: '强制从头重新拆解该剧本文件',
-                  onClick: () => runAnalyzeNovel('script', { sourcePath: bp.sourcePath, title: bp.title, force: true, bindToGame: false })
+                  onClick: () => runAnalyzeNovel('script', { sourcePath: bp.sourcePath, title: bp.title, force: true, bindToGame: false, startChunk: 0, maxBatches: scriptBatchDepth })
                 }, '重拆') : null,
                 h(PcChip, {
                   onClick: () => setExpandedBlueprintId(isExpanded ? '' : bp.id)
