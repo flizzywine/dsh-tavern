@@ -1544,7 +1544,7 @@ export async function apply(ctx) {
   const importDrafts = new Map()
   // The write gate of a chat's card (lib/mod-tools.js cardWriteGate): its $meta.limits and the mods' rule constraints.
   async function mvuWriteGateFor(chat) {
-    return chat?.mvu?.enabled === true ? cardWriteGate(await readChatCard(chat)) : null
+    return chat?.mvu?.enabled === true ? cardWriteGate(await readChatCard(chat), chat) : null
   }
   const tavernScriptHostAdapter = createTavernScriptHostAdapter({
     replyRegexScripts,
@@ -3282,7 +3282,7 @@ export async function apply(ctx) {
     narrativeDamper, pluginApi, readPendingTurn: gameId => pluginTurns.readPendingTurn(gameId),
     // What the reply's mod tools settled for its variables (their settlement(results) in tools.js), over the given turns.
     // The rules' constraints on the card's variables (its tools' variables hook), for the settlement's write check and prompt.
-    variableConstraints: card => cardVariableRules(card).constraints,
+    variableConstraints: (card, chat) => cardVariableRules(card, chat).constraints,
     turnToolResults: async (chat, turns) => toolSettlementContext(await readSessionLog(chat.sessionId), modTools, turns),
     // The mod tools its background model may also use to backfill (their backfill in tools.js), for the card this game plays
     // with: each with this reply's results so far and run/settle over them.
@@ -3292,7 +3292,7 @@ export async function apply(ctx) {
       if (!offered.length) return []
       const texts = toolResultTexts(await readSessionLog(chat.sessionId), offered.map(tool => tool.name), turns)
       return offered.map(tool => ({ definition: tool.backfill.definition, owns: tool.backfill.owns(card), results: texts.get(tool.name) || [],
-        run: (args, results) => tool.backfill.run(args, { card, results, variables, turn: turns.upTo }), settle: results => settleToolResults(tool, results) }))
+        run: (args, results) => tool.backfill.run(args, { card, chat, results, variables, turn: turns.upTo }), settle: results => settleToolResults(tool, results) }))
     } })
   const settlementRun = createSettlementRun({
     backgroundAgentRunner,

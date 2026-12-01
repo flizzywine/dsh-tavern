@@ -96,7 +96,7 @@ export function createMvuSettlementEngine(deps) {
       })).items,
       variableSchema: mvuTarget.variables.schema,
       variableLimits: cardMvuLimits(card) || [],
-      variableConstraints: deps.variableConstraints?.(card) || null,
+      variableConstraints: deps.variableConstraints?.(card, snapshot) || null,
       charName: card && card.name,
       macroState: snapshot.macroState,
       updateRules: damperBudgetRule ? [...(Array.isArray(baseUpdateRules) ? baseUpdateRules : []), damperBudgetRule] : baseUpdateRules,

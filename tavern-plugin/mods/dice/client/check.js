@@ -37,13 +37,10 @@ function checkIndex(snapshot) {
     return index;
 }
 
-// Whether the player may answer this round's awaiting record by a button: it is the chat's newest round and nothing is being written.
+// Whether the player may answer this round's awaiting record by a button: it is the chat's newest round. A button only
+// fills the input box (CheckButtons), so it works while the story is still being written.
 function useCheckAnswerable(useChat, nativeTurn) {
-    return useChat(function (snapshot) {
-        if (!snapshot || !snapshot.nodes || !(nativeTurn > 0) || checkIndex(snapshot).latestTurn !== nativeTurn) return false;
-        const legacy = snapshot.legacy;
-        return !(legacy && (legacy.partial || legacy.runningCalls && legacy.runningCalls.length));
-    });
+    return useChat(snapshot => Boolean(snapshot && snapshot.nodes && nativeTurn > 0 && checkIndex(snapshot).latestTurn === nativeTurn));
 }
 
 function useChecks(useChat, nativeTurn, nodeKey) {
@@ -63,20 +60,26 @@ function useChecks(useChat, nativeTurn, nodeKey) {
 const checkSigned = value => (value > 0 ? "+" : "") + value;
 // What the player's card may show of a record: what the rules keep from the player (a v1 record lists its secret resources
 // in record.secret, a v2 change or report row carries secret) is left out everywhere on it.
-// What the player is told: not a secret row, nor an internal one (the rules' own bookkeeping, a phase or a counter).
-const checkShown = (record, rows) => rows.filter(row => !row.secret && !row.internal && !(record.secret && record.secret.includes(row.resource)));
+// What the player is told: not a secret row, nor an internal one (the rules' own bookkeeping, a phase or a counter), and
+// nothing of an internal ruling (the action's internal: a mission starts). A masked row (a variable whose secret is true)
+// is told without its value: only that it changed (「热度 有变化」).
+const checkShown = (record, rows) => record.internal === true ? [] : rows.filter(row => !row.secret && !row.internal && !(record.secret && record.secret.includes(row.resource)))
+    .map(row => row.masked ? Object.assign({ path: row.path, label: row.label, masked: true }, row.key ? { key: row.key } : {}) : row);
+const CHECK_MASKED = "有变化";
 // One previewed value of a choice: 「2：代价成功（素质保证·主动-1）」; an option reads by its label 「计入：成功」. When every
 // value of the choice leads to the same outcome (bare) the outcome says nothing about the value and is left out:
 // 「本刻之星：获得 3 次嘉奖（嘉奖+3）」, not 「…：三重升华（嘉奖+3）」 on every button.
 // Likewise a change every value brings (common: the same label and amount on each) is told once for the choice
 // (checkPreviewCommon), and each value names only what sets it apart.
-const checkChangeKey = c => c.label + "|" + (c.add !== undefined ? "+" + c.add : "=" + JSON.stringify(c.to));
-const checkChangeShort = c => c.label + (c.add !== undefined ? checkSigned(c.add) : " " + c.to);
-const checkPreviewNote = (row, record, common = []) => checkShown(record, row.changes).filter(c => !common.some(d => checkChangeKey(d) === checkChangeKey(c))).map(checkChangeShort).join("，");
+const checkChangeKey = c => c.label + "|" + (c.masked ? "?" : c.add !== undefined ? "+" + c.add : "=" + JSON.stringify(c.to));
+const checkChangeShort = c => c.label + (c.masked ? " " + CHECK_MASKED : c.add !== undefined ? checkSigned(c.add) : " " + c.to);
+// A preview tells what changes for the player: a flag turned on or off (a boolean: 「已练习」) is bookkeeping, written but not told (an older record still carries it).
+const checkPreviewShown = (record, row) => checkShown(record, row.changes).filter(c => typeof c.to !== "boolean");
+const checkPreviewNote = (row, record, common = []) => checkPreviewShown(record, row).filter(c => !common.some(d => checkChangeKey(d) === checkChangeKey(c))).map(checkChangeShort).join("，");
 function checkPreviewCommon(choice, record) {
     const rows = choice.preview || [];
     if (rows.length < 2) return [];
-    return checkShown(record, rows[0].changes).filter(c => rows.every(row => checkShown(record, row.changes).some(d => checkChangeKey(d) === checkChangeKey(c))));
+    return checkPreviewShown(record, rows[0]).filter(c => rows.every(row => checkPreviewShown(record, row).some(d => checkChangeKey(d) === checkChangeKey(c))));
 }
 const checkCommonText = common => "每一项都会：" + common.map(checkChangeShort).join("，");
 function checkPreviewText(row, record, label = row.value, bare = false, common = []) {
@@ -87,6 +90,7 @@ const checkPreviewBare = choice => Boolean(choice.preview) && choice.preview.len
 // A change row: 「欺瞒 3→2」; a new entry 「线索·管家 新增 2」, a removed one 「线索·管家 删除」.
 function checkChangeText(row) {
     const label = row.label + (row.key ? "·" + row.key : "");
+    if (row.masked) return label + " " + CHECK_MASKED;
     if (!("from" in row)) return label + " 新增 " + checkValueText(row.to);
     if (!("to" in row)) return label + " 删除";
     return label + " " + checkValueText(row.from) + "→" + checkValueText(row.to);
@@ -190,20 +194,32 @@ function checkRollText(record) {
 }
 // A condition the manager judges from the player's answer (a choice by gm): told, not a button.
 const checkPlayerChoices = record => record.choices.filter(choice => choice.by !== "gm");
+// The player's choices that apply to his marks: a follow-up (follows {id, values}: 「全员协力加几个 3」 under the bonus
+// 全员协力) only while its choice is marked with one of its values. Without marks (picked null) every choice.
+// Where a follow-up applies, said beside its label when every choice is listed: 「（选「全员协力…」时）」.
+function checkFollowsText(choice, record) {
+    const parent = choice.follows && record.choices.find(row => row.id === choice.follows.id);
+    if (!parent) return "";
+    const name = value => parent.kind === "options" ? parent.options[value] : parent.kind === "boolean" ? (value ? "是" : "否") : String(value);
+    return "（选「" + choice.follows.values.map(name).join("」或「") + "」时）";
+}
+const checkShownChoices = (record, picked) => checkPlayerChoices(record).filter(choice => !picked || !choice.follows || choice.follows.values.includes(picked[choice.follows.id]));
 function CheckConditions(props) {
     const h = React.createElement;
     return props.record.choices.filter(choice => choice.by === "gm").map(choice => h("div", { key: choice.id, className: "fork-check-choice" },
         h("span", { className: "fork-check-choice-label" }, choice.label), choice.hint ? h("div", { className: "fork-check-hint" }, choice.hint + "（由经理判断）") : null));
 }
 
-// The buttons of an awaiting record: each choice's values as buttons. A record with one single-value choice settles on the
-// click; otherwise the clicks only mark and 「确认」 hands them all over. What is sent is one readable player line,
-// 「【检定 #2 选择】调整后 3 的个数：2」, which the model settles with (the card's description tells it the format).
+// The buttons of an awaiting record: each choice's values as buttons. A record with one single-value choice is answered by
+// the click; otherwise the clicks only mark and 「填入输入栏」 hands them all over. The answer is one readable player line,
+// 「【检定 #2 选择】调整后 3 的个数：2」, which the model settles with (the card's description tells it the format). It
+// goes into the input box (input.fill), never sent: the player may add to it or change it and sends it himself.
 const CHECK_INT_BUTTONS_MAX = 12;
 // Each button: { value, text, label, note (its outcome when the values differ in it, and what it changes), tone (the
 // outcome it leads to, when previewed) }. A wide int (its preview keeps the value nearest the default for each outcome)
 // is those values, the default first among equals.
-function checkButtonValues(choice, record) {
+// stepped: the ledger's stepper, which walks every value of an int (a wide one too: 「全员协力加几个 3」 0-99).
+function checkButtonValues(choice, record, stepped = false) {
     const rows = new Map((choice.preview || []).map(row => [row.value, row])), bare = checkPreviewBare(choice), common = checkPreviewCommon(choice, record);
     const button = (value, label) => {
         const row = rows.get(value);
@@ -212,7 +228,7 @@ function checkButtonValues(choice, record) {
         return { value, text: checkPreviewText(row, record, label, bare, common), label, note, ...(row.tone && !bare ? { tone: row.tone } : {}) };
     };
     if (choice.kind === "int") {
-        if (choice.max - choice.min + 1 > CHECK_INT_BUTTONS_MAX) {
+        if (!stepped && choice.max - choice.min + 1 > CHECK_INT_BUTTONS_MAX) {
             if (!choice.preview) return null;
             const values = [...new Set([choice.default, ...choice.preview.map(row => row.value)])].sort((a, b) => a - b);
             return values.map(n => button(n, String(n)));
@@ -221,7 +237,8 @@ function checkButtonValues(choice, record) {
         for (let n = choice.min; n <= choice.max; n++) values.push(button(n, String(n)));
         return values;
     }
-    if (choice.kind === "options") return Object.entries(choice.options).map(([id, label]) => button(id, label));
+    // An option may say what it does (hint): the ledger says it beside the confirm, the plain card on its button.
+    if (choice.kind === "options") return Object.entries(choice.options).map(([id, label]) => Object.assign(button(id, label), choice.hints && choice.hints[id] ? { hint: choice.hints[id] } : {}));
     if (choice.kind === "boolean") return [button(true, "是"), button(false, "否")];
     if (choice.kind === "set") return choice.options.map(option => button(option, option));
     return choice.options.map(option => ({ value: option, text: option, label: option }));
@@ -229,26 +246,28 @@ function checkButtonValues(choice, record) {
 // The outcome the player's marks lead to, from the choices' previews (the last previewed choice that has one), or null.
 function checkPickedNow(record, picked) {
     let now = null;
-    if (picked) for (const choice of checkPlayerChoices(record)) {
+    if (picked) for (const choice of checkShownChoices(record, picked)) {
         const row = (choice.preview || []).find(item => item.value === picked[choice.id]);
         if (row && row.outcome) now = { label: row.outcome, tone: row.tone, main: row.main };
     }
     return now;
 }
-// What confirming the marks does, for the ledger's confirm bar: 「嘉奖+3」「主动×2、专注」.
+// What confirming the marks does, for the ledger's confirm bar: a marked option's hint (「获得 3 次嘉奖」), else what its value changes (「嘉奖+3」), a pick its names (「主动×2、专注」).
 function checkPickedEffect(record, picked) {
-    return checkPlayerChoices(record).map(choice => {
+    return checkShownChoices(record, picked).map(choice => {
         const value = picked[choice.id];
         if (choice.kind === "pick") return [...new Set(value)].map(name => name + (value.filter(v => v === name).length > 1 ? "×" + value.filter(v => v === name).length : "")).join("、");
+        if (choice.kind === "options" && choice.hints && choice.hints[value]) return choice.hints[value];
         const row = (choice.preview || []).find(item => item.value === value);
         return row ? checkPreviewNote(row, record, checkPreviewCommon(choice, record)) : "";
     }).filter(Boolean).join("，");
 }
 function checkAnswerText(record, picked) {
-    const parts = checkPlayerChoices(record).map(choice => {
+    // An option is named by its label: the rules read it as well as its id (rules-engine.js readItem).
+    const parts = checkShownChoices(record, picked).map(choice => {
         const value = picked[choice.id];
-        const shown = choice.kind === "pick" ? value.join("、") : choice.kind === "boolean" ? (value ? "是" : "否")
-            : choice.kind === "options" ? choice.options[value] + (choice.options[value] === value ? "" : "（" + value + "）") : String(value);
+        const shown = choice.kind === "pick" ? value.join("、") || "不选" : choice.kind === "boolean" ? (value ? "是" : "否")
+            : choice.kind === "options" ? choice.options[value] : String(value);
         return choice.label + "：" + shown;
     });
     return "【检定 " + record.id + " 选择】" + parts.join("；");
@@ -257,7 +276,7 @@ function CheckButtons(props) {
     const h = React.createElement, record = props.record;
     const choices = checkPlayerChoices(record);
     const [picked, setPicked] = React.useState(() => Object.fromEntries(choices.map(choice => [choice.id, choice.kind === "pick" ? [] : choice.default])));
-    const [state, setState] = React.useState({ sent: false, error: "" });
+    const [error, setError] = React.useState("");
     // On the stage (props.foldable) the choices fold to one line so a long list need not cover the scene; the marks stay.
     const [folded, setFolded] = React.useState(false);
     // With a condition for the manager the player writes his answer to it, so the clicks only mark. The ledger look
@@ -266,8 +285,8 @@ function CheckButtons(props) {
     const direct = !ledger && choices.length === 1 && choices[0].kind !== "pick" && choices.length === record.choices.length;
     const stop = event => event.stopPropagation();
     function send(values) {
-        setState({ sent: true, error: "" });
-        Promise.resolve(props.input.submit(checkAnswerText(record, values))).then(() => { if (props.onSend) props.onSend(values); }, function (error) { setState({ sent: false, error: String(error && error.message || error) }); });
+        setError("");
+        Promise.resolve(props.input.fill(checkAnswerText(record, values))).then(() => { if (props.onSend) props.onSend(values); }, failed => setError(String(failed && failed.message || failed)));
     }
     // A pick may name a value more than once (the rules add it up once per naming): a click adds one, − takes one back.
     function choose(choice, value, less) {
@@ -277,8 +296,10 @@ function CheckButtons(props) {
         if (props.onPick) props.onPick(next);
         if (direct) send(next);
     }
-    const ready = choices.every(choice => choice.kind !== "pick" || picked[choice.id].length >= choice.min && picked[choice.id].length <= choice.max);
-    const off = state.sent || props.disabled;
+    // A follow-up shows only while its choice is marked with a value it applies to (checkShownChoices).
+    const shown = checkShownChoices(record, picked);
+    const ready = shown.every(choice => choice.kind !== "pick" || picked[choice.id].length >= choice.min && picked[choice.id].length <= choice.max);
+    const off = props.disabled;
     // The ledger's int is a stepper: − the value (and what it does) +.
     const stepper = (choice, values) => {
         const at = values.findIndex(row => row.value === picked[choice.id]), row = values[at];
@@ -296,9 +317,9 @@ function CheckButtons(props) {
     return h("div", { className, onClick: stop, onKeyDown: keyStop },
         props.foldable ? h("button", { type: "button", className: "fork-check-fold", "aria-expanded": true, onClick: () => setFolded(true) }, "收起") : null,
         h(CheckConditions, { record }),
-        choices.map(choice => {
-            const values = checkButtonValues(choice, record), common = checkPreviewCommon(choice, record);
-            return h("div", { key: choice.id, className: "fork-check-choice" },
+        shown.map(choice => {
+            const values = checkButtonValues(choice, record, ledger && choice.kind === "int"), common = checkPreviewCommon(choice, record);
+            return h("div", { key: choice.id, className: "fork-check-choice" + (choice.follows ? " is-follow" : ""), "data-choice": choice.id },
                 h("span", { className: "fork-check-choice-label" }, choice.label),
                 choice.hint ? h("div", { className: "fork-check-hint" }, choice.hint) : null,
                 common.length && values ? h("div", { className: "fork-check-hint fork-check-common" }, checkCommonText(common)) : null,
@@ -314,14 +335,14 @@ function CheckButtons(props) {
                         }
                         const on = picked[choice.id] === row.value;
                         return h("button", { key: String(row.value), type: "button", className: "fork-check-button" + (on ? " is-on" : ""), "aria-pressed": on, disabled: off, "data-tone": row.tone,
-                            onClick: () => choose(choice, row.value) }, ledger ? [row.label, row.note ? h("small", { key: "n" }, row.note) : null] : row.text);
+                            title: row.hint, onClick: () => choose(choice, row.value) }, ledger ? row.label : [row.text, row.hint ? h("small", { key: "h", className: "fork-check-option-hint" }, row.hint) : null]);
                     })) : checkChoiceText(choice, record));
         }),
-        // What a click does, said where it is done: the answer goes out as the player's next message.
-        direct ? h("div", { className: "fork-check-hint fork-check-how" }, "点一项就作为你的回答发出") : null,
+        // What a click does, said where it is done: the answer goes into the input box.
+        direct ? h("div", { className: "fork-check-hint fork-check-how" }, "点一项就填进输入栏") : null,
         direct || !choices.length ? null : h("button", { type: "button", className: "fork-check-confirm", disabled: off || !ready, onClick: () => send(picked) },
-            ledger ? [h("b", { key: "c" }, "确认发送"), effect ? h("span", { key: "e", className: "fork-check-confirm-effect" }, effect) : null] : "确认并发送"),
-        state.error ? h("div", { className: "fork-check-hint", role: "alert" }, "⚠ " + state.error) : null);
+            ledger ? [h("b", { key: "c" }, "填入输入栏"), effect ? h("span", { key: "e", className: "fork-check-confirm-effect" }, effect) : null] : "填入输入栏"),
+        error ? h("div", { className: "fork-check-hint", role: "alert" }, "⚠ " + error) : null);
 }
 
 // The records whose stage performance plays (show.js holds and releases them): their cards wait hidden in place.
@@ -340,7 +361,13 @@ function useCheckPerforming(callId) {
 }
 // A ruling the card's own page performs (page.js) has no card on the stage; a performance the stage could not give
 // (no such page, the page failed to read) gives its card back.
-const checkPaged = record => Boolean(record.page) && record.status === "settled" && !record.dice;
+// A ruling the skin performs (the rules' perform, named in the skin's dsh.dice option performances) is the same: a skin
+// without that performance shows the stage's notice of the changes instead.
+// A ruling with dice the skin performs is thrown as usual (its card stays), and the performance follows the throw in place
+// of the notice; checkPlayed: what page.js plays, checkPaged: what has no card on the stage.
+const checkSkinPerforms = (record, look) => Boolean(record.perform && look && look.performances && look.performances[record.perform]) && record.status === "settled";
+const checkPlayed = (record, look) => record.status === "settled" && (Boolean(record.page) && !record.dice || checkSkinPerforms(record, look));
+const checkPaged = (record, look) => checkPlayed(record, look) && !record.dice;
 const checkPageFallback = (function () {
     let failed = new Set();
     const listeners = new Set();
@@ -363,7 +390,7 @@ function checkNotice(row) {
         const delta = Math.round((row.to - row.from) * 1000) / 1000;
         return { who: who || null, what, value: (delta < 0 ? "▼ −" : "▲ +") + Math.abs(delta), tone: delta < 0 ? "down" : "up" };
     }
-    return { who: null, what: label, value: "to" in row ? checkValueText(row.to) : "移除", tone: "text" };
+    return { who: null, what: label, value: row.masked ? CHECK_MASKED : "to" in row ? checkValueText(row.to) : "移除", tone: "text" };
 }
 // The bands of every record on the page gather in one column at the stage's top left: each record portals its own into it.
 function checkNoticeColumn(stage) {
@@ -394,14 +421,16 @@ function CheckNotices(props) {
     return [h("span", { key: "anchor", ref: anchor, hidden: true }), column && !performing ? ReactDOM.createPortal(bands, column, "notices") : null];
 }
 
+// A settled ruling without dice: its changes are one small note (in the ledger look the round's record sheet, CheckNoteSheet).
+const checkIsNote = record => Boolean(record.action) && record.status === "settled" && !record.dice;
 function CheckRecord(props) {
     const h = React.createElement, record = props.record;
     // A ruling the card's page performs (page.js) has no card on the stage, unless the page could not play it.
     const fallback = useCheckPageFallback(record.callId);
-    if (props.onStage && checkPaged(record) && !fallback) return null;
-    const ledger = Boolean(props.look && props.look.result && props.look.result.card === "ledger");
+    if (props.onStage && checkPaged(record, props.look) && !fallback) return null;
+    // Whether the skin performs it is known once its options are read.
+    if (props.onStage && record.perform && !props.look) return null;
     if (record.action && record.status === "settled" && !record.dice) {
-        if (ledger) return h(CheckNoteLedger, props);
         if (props.onStage) return h(CheckNotices, { record });
         const note = checkNoteText(record);
         return note ? h("div", { className: "fork-check-note", "data-call": record.callId }, h(Icon, { name: "die", size: 14 }), h("span", null, note)) : null;
@@ -417,6 +446,8 @@ function CheckCard(props) {
     const awaiting = record.status === "awaiting";
     // While its stage performance plays (show.js) the card waits hidden in place.
     const performing = useCheckPerforming(record.callId);
+    // A ruling the skin performs after its throw (page.js) tells its changes there, unless that performance could not play.
+    const fallback = useCheckPageFallback(record.callId);
     const head = record.title && record.title !== record.label ? record.title + " · " + record.label : record.label || "调整";
     // An outcome the rules stage (show) is named in the mark colour; one fixed as the dice land is named while it awaits.
     // A hidden roll (the rules' hidden) shows neither its dice nor what came of them; the model reads them as usual.
@@ -435,7 +466,7 @@ function CheckCard(props) {
         onKeyDown: function (event) { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); },
         onClick: function (event) { event.stopPropagation(); setOpen(!open); } };
     return h("div", { className: "fork-roll fork-check" + (ledger ? " is-ledger" : "") + (awaiting ? " is-awaiting" : "") + (performing ? " is-throwing" : ""), "data-call": record.callId, "data-outcome": record.outcome ? record.outcome.id : undefined,
-            "data-tone": hidden ? undefined : tone || undefined, "data-show": record.show ? record.show.effect : undefined, style: Object.assign(mark ? { "--fork-check-mark": mark } : {}, ledger ? checkToneStyle(ledger) : {}) },
+            "data-tone": hidden ? undefined : tone || undefined, "data-show": record.show ? record.show.effect : undefined, style: Object.assign(mark ? { "--fork-check-mark": mark } : {}, ledger ? checkToneStyle(ledger, record) : {}) },
         ledger ? h(CheckLedger, { record, look: ledger, now, headline, headProps, title: (record.id ? record.id + " " : "") + head + " · " + tail }) : [
             h("button", Object.assign({ key: "head", className: "fork-roll-head" }, headProps),
                 h(Icon, { name: "die", size: 16 }),
@@ -446,14 +477,14 @@ function CheckCard(props) {
         report && !(ledger && !record.dice) ? h("div", { className: "fork-check-line" }, report) : null,
         // On the stage the plain card leaves what changed to the stage's notice (CheckNotices); the ledger lists it.
         changes.length && (ledger || !props.onStage) ? h("div", { className: "fork-check-line" }, changes.map(checkChangeText).join("，")) : null,
-        changes.length && !ledger && props.onStage && record.status !== "awaiting" ? h(CheckNotices, { record }) : null,
+        changes.length && !ledger && props.onStage && record.status !== "awaiting" && !(checkSkinPerforms(record, props.look) && !fallback) ? h(CheckNotices, { record }) : null,
         awaiting && props.answerable ? h(CheckButtons, { record, input: props.input, ledger: Boolean(props.look && props.look.result && props.look.result.card === "ledger"), onPick: setPicked, foldable: props.onStage }) : null,
 
         // A record whose choices the story asks for at the round's end (later) waits for that page.
         awaiting && !props.answerable && !props.later ? h("div", { className: "fork-check-choices" },
             h(CheckConditions, { record }),
             checkPlayerChoices(record).map(choice => h("div", { key: choice.id, className: "fork-check-choice" },
-                h("span", { className: "fork-check-choice-label" }, choice.label), " ", checkChoiceText(choice, record),
+                h("span", { className: "fork-check-choice-label" }, choice.label + checkFollowsText(choice, record)), " ", checkChoiceText(choice, record),
                 choice.hint ? h("div", { className: "fork-check-hint" }, choice.hint) : null)),
             h("div", { className: "fork-check-hint" }, "在下一句里说出你的选择，例如「花 1 点，变成 2 个 3」；不说就按默认。")) : null,
         open ? h("dl", { id: detailsId, className: "fork-roll-details" },
@@ -476,15 +507,34 @@ function CheckRecords(props) {
     const options = useModOptions(props.sessionId, "dsh.dice", { enabled: Boolean(props.sessionId) && records.length > 0 });
     if (!records.length) return null;
     const look = options && options.values || null;
+    // In the ledger look the round's settled rulings without dice gather on one record sheet (CheckNoteSheet).
+    const ledger = Boolean(props.sessionId) && Boolean(look && look.result && look.result.card === "ledger");
+    const notes = ledger ? records.filter(checkIsNote) : [];
     return React.createElement("div", { className: "fork-roll-list fork-check-list", role: "group", "aria-label": "规则检定" },
-        records.map(record => {
+        notes.length ? React.createElement(CheckNoteSheet, { key: "notes", records: notes, look }) : null,
+        records.filter(record => !notes.includes(record)).map(record => {
             const later = Boolean(place) && dicePlaced(record, place, props.nativeTurn) && !place.end;
             return React.createElement(CheckRecord, { key: record.callId, record, look, onStage: Boolean(props.sessionId), input: props.input, later, answerable: answerable && record === all[all.length - 1] && !later });
         }));
 }
 
 // The skin's tone colours (the dsh.dice option tones) over the stage's, as on the throw's band.
-const checkToneStyle = look => Object.fromEntries(CHECK_TONES.filter(tone => look.tones && look.tones[tone]).map(tone => ["--gal-check-tone-" + tone, look.tones[tone]]));
+// The ledger's paints from the skin: its tone colours, and the colour of where the check comes from (--check-source: the
+// first of the record's tags the skin colours, result.tagColors), which rules the form and fills its confirm bar.
+const checkSourceColor = (look, record) => (record.tags || []).map(tag => (look.result && look.result.tagColors || {})[tag]).find(Boolean) || null;
+// The words on a skin colour (a tag cell, the confirm bar; the schema takes #rrggbb): white or near-black, whichever
+// reads better on it (WCAG relative luminance).
+function checkInkOn(hex) {
+    const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.0556 ? "#ffffff" : "#111111";
+}
+const checkTagStyle = colour => colour ? { "--check-tag": colour, "--check-tag-ink": checkInkOn(colour) } : undefined;
+function checkToneStyle(look, record) {
+    const style = Object.fromEntries(CHECK_TONES.filter(tone => look.tones && look.tones[tone]).map(tone => ["--gal-check-tone-" + tone, look.tones[tone]]));
+    const source = checkSourceColor(look, record);
+    return source ? Object.assign(style, { "--check-source": source, "--check-source-ink": checkInkOn(source) }) : style;
+}
 // The ledger card (the dsh.dice option result.card: "ledger"): a head of cells - the tags (a skin may colour one, result.tagColors),
 // the title, the record id - that opens the details, and one row read as a sum: the dice that do not count, the dice that
 // counted as rolled, each step the rules took after (the main report line's steps: 「− 燃尽 1」), the main number and the outcome.
@@ -502,7 +552,7 @@ function CheckLedger(props) {
     const verdict = h("div", { key: "verdict", className: "fork-check-ledger-verdict" }, props.now ? props.now.label : "等你选择",
         record.status === "awaiting" ? h("span", { className: "fork-check-ledger-pending" }, "待定") : null);
     const head = h(props.headProps ? "button" : "div", Object.assign({ key: "head", className: "fork-check-ledger-head", title: props.title }, props.headProps),
-        (record.tags || []).map(tag => h("span", { key: tag, className: "fork-check-ledger-tag", style: (result.tagColors || {})[tag] ? { "--check-tag": result.tagColors[tag] } : undefined }, tag)),
+        (record.tags || []).map(tag => h("span", { key: tag, className: "fork-check-ledger-tag", style: checkTagStyle((result.tagColors || {})[tag]) }, tag)),
         h("span", { className: "fork-check-ledger-title" }, record.title || record.label),
         record.id ? h("span", { className: "fork-check-ledger-id" }, record.id) : null);
     // Without dice the row is the report: each row a cell, its value large, its label small.
@@ -526,23 +576,69 @@ function CheckLedger(props) {
             verdict)];
 
 }
-// A ruling without dice in the ledger look (a settlement once chosen): the same form - a head of tags, title and id -
-// over one cell per change the player may see, the amount large and what it is small: 「+6 / 嘉奖」. A ruling without dice has
-// no number the player answers by, so its head carries no record id.
-function CheckNoteLedger(props) {
-    const h = React.createElement, record = props.record, colours = props.look.result.tagColors || {};
-    const rows = checkShown(record, record.changes || []);
-    if (!rows.length) return null;
-    const cells = rows.map(row => typeof row.from === "number" && typeof row.to === "number"
-        ? { value: checkSigned(row.to - row.from).replace("-", "−"), label: row.label, sign: Math.sign(row.to - row.from) }
-        : { value: "from" in row && "to" in row ? checkValueText(row.to) : "to" in row ? "新增" : "删除", label: row.label + (row.key ? "·" + row.key : ""), sign: 0 });
-    return h("div", { className: "fork-roll fork-check is-ledger is-note", "data-call": record.callId, style: checkToneStyle(props.look) },
+// The settled rulings without dice of a round in the ledger look (a settlement once chosen, a bonus set, an answer
+// recorded): one record sheet that only tells, nothing to answer - under one head (「已记录」, ✕ closes it), each ruling a
+// block named by its title, tags and whose it is, over one full-width line per change the player may see: what it is,
+// and on the right its amount (「+6」) or what it is now (「富于同情心」). A ruling without dice has no number the
+// player answers by, so it carries no record id. Closed is kept by callId: a ruling arriving later opens the sheet again.
+const checkNoteClosed = (function () {
+    let closed = new Set();
+    const listeners = new Set();
+    return {
+        get: () => closed,
+        close(id) { closed = new Set([...closed, id]); listeners.forEach(fn => fn()); },
+        subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+    };
+})();
+// One line of the sheet: what changed, without the member's name the block's head already gives (「樱羽艾玛·」), and
+// its value: a number by how much (「−1」), anything else what it is now; a new entry 「新增」, a removed one 「移除」,
+// a text cleared 「清空」.
+function checkNoteLine(record, row) {
+    const full = row.label + (row.key ? "·" + row.key : ""), mine = record.who ? record.who + "·" : null;
+    const label = mine && full.startsWith(mine) ? full.slice(mine.length) : full;
+    if (typeof row.from === "number" && typeof row.to === "number") {
+        const delta = Math.round((row.to - row.from) * 1000) / 1000;
+        return { label, value: (delta < 0 ? "−" : "+") + Math.abs(delta), tone: delta < 0 ? "down" : "up" };
+    }
+    return { label, tone: "text", value: row.masked ? CHECK_MASKED : !("to" in row) ? "移除" : !("from" in row) ? "新增" : row.to === "" ? "清空" : checkValueText(row.to) };
+}
+// A phone-width stage (the stage's narrow layout, theme ≤720px).
+const CHECK_NARROW = "(max-width: 720px)";
+function useCheckNarrow() {
+    return React.useSyncExternalStore(fn => { const query = window.matchMedia(CHECK_NARROW); query.addEventListener("change", fn); return () => query.removeEventListener("change", fn); },
+        () => window.matchMedia(CHECK_NARROW).matches, () => false);
+}
+function useCheckPageFallbacks() {
+    return React.useSyncExternalStore(checkPageFallback.subscribe, checkPageFallback.get, checkPageFallback.get);
+}
+function CheckNoteSheet(props) {
+    const h = React.createElement, look = props.look, colours = look.result.tagColors || {};
+    const closed = React.useSyncExternalStore(checkNoteClosed.subscribe, checkNoteClosed.get, checkNoteClosed.get);
+    const fallback = useCheckPageFallbacks();
+    const [open, setOpen] = React.useState(false);
+    const narrow = useCheckNarrow(), folded = narrow && !open;
+    // A ruling the card's page performs has no line here, unless the page could not play it.
+    const blocks = props.records.filter(record => !closed.has(record.callId) && !(checkPaged(record, look) && !fallback.has(record.callId)))
+        .map(record => ({ record, lines: checkShown(record, record.changes || []).map(row => checkNoteLine(record, row)) })).filter(block => block.lines.length);
+    if (!blocks.length) return null;
+    // On a phone the sheet starts folded to its head, which names the rulings; a tap opens it. On a desktop it is open.
+    const stamp = h("span", { className: "fork-check-note-stamp" }, "已记录");
+    return h("section", { className: "fork-roll fork-check is-ledger is-note" + (folded ? " is-folded" : ""), "aria-label": "已记录", "data-call": blocks.map(block => block.record.callId).join(" "),
+            style: checkToneStyle(look, blocks[0].record) },
         h("div", { className: "fork-check-ledger-head" },
-            (record.tags || []).map(tag => h("span", { key: tag, className: "fork-check-ledger-tag", style: colours[tag] ? { "--check-tag": colours[tag] } : undefined }, tag)),
-            h("span", { className: "fork-check-ledger-title" }, record.title || record.label || "结算")),
-        h("div", { className: "fork-check-ledger-changes", role: "img", "aria-label": checkNoteText(record) },
-            cells.map((cell, i) => h("div", { key: i, className: "fork-check-ledger-change" + (cell.sign > 0 ? " is-up" : cell.sign < 0 ? " is-down" : "") },
-                h("b", null, cell.value), h("small", null, cell.label)))));
+            narrow ? h("button", { type: "button", className: "fork-check-note-fold", "aria-expanded": open, onClick: () => setOpen(!open) },
+                stamp,
+                h("span", { className: "fork-check-note-brief" }, folded ? blocks.map(block => block.record.title || block.record.label || "结算").join("、") : null),
+                h("span", { className: "fork-check-note-chevron", "aria-hidden": "true" }, open ? "∨" : "∧")) : stamp,
+            h("button", { type: "button", className: "fork-check-note-close", "aria-label": "关闭这些记录", title: "关闭", onClick: () => blocks.forEach(block => checkNoteClosed.close(block.record.callId)) }, "✕")),
+        folded ? null : blocks.map(({ record, lines }) => h("div", { key: record.callId, className: "fork-check-note-block", "data-call": record.callId },
+            h("div", { className: "fork-check-note-title" },
+                (record.tags || []).map(tag => h("span", { key: tag, className: "fork-check-ledger-tag", style: checkTagStyle(colours[tag]) }, tag)),
+                h("b", null, record.title || record.label || "结算"),
+                record.who ? h("span", { className: "fork-check-note-who" }, record.who) : null),
+            h("dl", { className: "fork-check-note-lines" }, lines.map((line, i) => [
+                h("dt", { key: "t" + i }, line.label),
+                h("dd", { key: "d" + i, className: "is-" + line.tone }, line.value)])))));
 }
 // What the ledger row reads aloud: 「骰面 3 4 3 2 2 2；3 的个数 2 − 燃尽 1 = 1；成功」.
 function checkLedgerText(record, headline, steps, now) {

@@ -303,6 +303,32 @@
           },
           "userAdjustable": false,
           "title": "演出配色"
+        },
+        "performances": {
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "minLength": 1,
+            "maxLength": 24
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 48,
+            "x-skin-asset": true
+          },
+          "userAdjustable": false,
+          "title": "裁定演出"
+        },
+        "performanceAssets": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 48,
+            "x-skin-asset": true
+          },
+          "userAdjustable": false,
+          "title": "演出用到的皮肤素材"
         }
       },
       "additionalProperties": false,
@@ -319,7 +345,9 @@
       "toneSounds": {},
       "result": {},
       "cues": [],
-      "shows": {}
+      "shows": {},
+      "performances": {},
+      "performanceAssets": []
     }
   },
   "preferences": {

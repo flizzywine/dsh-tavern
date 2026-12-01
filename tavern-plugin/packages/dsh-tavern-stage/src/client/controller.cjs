@@ -673,18 +673,19 @@ function GalStage(props) {
     // 卡页面演出 (status-panel.cjs Performance): a mod overlay's cardPage.perform(pageId, cue) plays one of the card's pages
     // over the scene, above the text box; one at a time. perform({name, html, media}, cue) plays a sandboxed skin page.
     // Returns {done} or {skipped}; rejects if the source is missing, it cannot be read, or another performance is up.
-    // The caller can then show what it would have shown without a performance.
+    // The caller can then show what it would have shown without a performance. With options.holdLine, the line's typing,
+    // voice and AUTO wait until the performance ends (the player's choice plays before the reply it opens).
     const [pagePerform, setPagePerform] = React.useState(null);
     const pagePerformNow = React.useRef(null), pageListNow = React.useRef(pageList);
     pageListNow.current = pageList;
-    const cardPagePerformer = React.useMemo(() => Object.freeze({ perform(source, cue) {
+    const cardPagePerformer = React.useMemo(() => Object.freeze({ perform(source, cue, options) {
         const skinPage = source && typeof source === 'object' ? source : null, pageId = skinPage ? String(source.name || '') : source;
         if (!skinPage && !pageListNow.current.some(declared => declared.id === pageId)) return Promise.reject(new Error('本卡没有页面「' + String(pageId) + '」'));
         if (pagePerformNow.current) return Promise.reject(new Error('舞台正在演另一段页面'));
         return new Promise((resolve, reject) => {
             const root = rootRef.current, box = root?.querySelector('.fork-gal-box');
             const bottom = root && box ? Math.max(0, root.getBoundingClientRect().bottom - box.getBoundingClientRect().top) : 0;
-            const item = { key: sessionId + ':' + pageId + ':' + Date.now(), sessionId, pageId, skinPage, cue, region: { bottom },
+            const item = { key: sessionId + ':' + pageId + ':' + Date.now(), sessionId, pageId, skinPage, cue, region: { bottom }, holdLine: options?.holdLine === true,
                 end: result => { if (pagePerformNow.current !== item) return; pagePerformNow.current = null; setPagePerform(null); if (result.failed) reject(new Error(result.failed)); else resolve(result); } };
             pagePerformNow.current = item;
             setPagePerform(item);
@@ -711,11 +712,18 @@ function GalStage(props) {
         if (kind !== 'fill') return;
         setOpenPage(null);
         backlogClosedAt.current = Date.now();
+        arriveAtEnd();
+    }
+    // A filled draft waits in the round's end panel: go to the latest round's last line and open it there.
+    function arriveAtEnd() {
         endOnArrival.current = true;
         if (turn !== latestTurn) jumpLatest();
         else if (page < pages.length - 1) jumpBack(pages.length - 1);
         else if (atLastLine) { endOnArrival.current = false; setEndedAt(endKey); }
     }
+    // The mods' input (mod-clients.js): a part's fill(text) goes to the stage's 自由输入 draft (choices.cjs fill), which waits
+    // for the round's end panel; the player edits and sends it there. Built only where a mod part takes it.
+    const modInput = () => modClients.input(props.choiceProps.executeSlash, sessionId, text => { stageViews.choices.fill(sessionId, text); arriveAtEnd(); });
     const [sceneError, setSceneError] = React.useState(""); // shown in the notice stack, not over the HUD
     const [sceneReload, setSceneReload] = React.useState(0); // the notice's 重新载入 presses (GalScene props.reload)
     const configOpener = React.useRef(null);
@@ -926,7 +934,8 @@ function GalStage(props) {
     // An entry page (a title or opening page) stands in front of the stage like the entrance: the line, its voice and AUTO
     // wait for the stage to be entered, then start from the current line. A page opened while reading (a window, a map)
     // does not hold: what sounds goes on.
-    const stageRevealed = entryGate.visible && !entrance.active && performanceKinds.settled && !entryOpen;
+    // A card page performing the outcome of the player's choice (cardPage.perform holdLine) holds the line the same way.
+    const stageRevealed = entryGate.visible && !entrance.active && performanceKinds.settled && !entryOpen && !(pagePerform?.holdLine && pagePerform.sessionId === sessionId);
     // A lease line types under the entrance's cover; it is read only once the stage is revealed, so its first showing still
     // speaks (the lease voice effect below skips a read line).
     React.useEffect(function () {
@@ -1692,7 +1701,7 @@ function GalStage(props) {
             // the reply wait's look (StageWaitStop + StageWaitLines, portalled by gal-choices.js); empty, it takes no room.
             h("div", { ref: setChoiceWaitSlot, className: "fork-gal-box-wait" }),
             // the mods' page parts sit on the box's top edge, out of its flow (mod-clients.js; e.g. a live roll's one-shot strip).
-            props.choiceProps && props.choiceProps.useChat ? modClients.slot('page').map(part => h(part.value, { key: part.modId, useChat: props.choiceProps.useChat, nativeTurn: runtime.textIndex.get(turn)?.nativeTurn || 0, pageKey, sessionId, place: readerPlace, input: modClients.input(props.choiceProps.executeSlash, sessionId) })) : null,
+            props.choiceProps && props.choiceProps.useChat ? modClients.slot('page').map(part => h(part.value, { key: part.modId, useChat: props.choiceProps.useChat, nativeTurn: runtime.textIndex.get(turn)?.nativeTurn || 0, pageKey, sessionId, place: readerPlace, input: modInput() })) : null,
             // film mode shows the page count briefly on each page turn
             // (the keyed node restarts its CSS fade); hover still shows it in full.
             h("div", { key: film ? "flash:" + pageKey : "meta", className: "fork-gal-meta" + (film ? " is-flash" : "") },
@@ -1725,7 +1734,7 @@ function GalStage(props) {
         // R20); veiled: under the first-entry veil; replay: a clip replay's visit or the settled history page's replay;
         // place: where the reader stands in the round (above).
         props.choiceProps && props.choiceProps.useChat ? modClients.slot('overlay').map(part => h(part.value, { key: part.modId, sessionId, useChat: props.choiceProps.useChat, running, place: readerPlace, following: presenting === 'live', device, rootRef, calm: reading.reducedMotion === true, safety: effectSafety,
-            veiled: !entryGate.visible, input: modClients.input(props.choiceProps.executeSlash, sessionId), screen: playModBeat,
+            veiled: !entryGate.visible, input: modInput(), screen: playModBeat,
             replay: replaying && runtime.replay?.phase === 'play' ? runtime.cursor.visitId : historyRolls, nativeTurn: runtime.textIndex.get(turn)?.nativeTurn || 0,
             cardPage: stageViews.statusPanel ? cardPagePerformer : undefined,
             live: (presenting === 'live' || !!historyRolls) && !skipping && !film && !hidden && !backlog && !configOpen && !galleryOpen && !pageOpen && !menuOpen })) : null,
