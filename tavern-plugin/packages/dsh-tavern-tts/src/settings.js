@@ -8,7 +8,7 @@ import recommendedFishVoices from './shared/fish-recommended.json' with {type:'j
 import { createAzureAdapter, azureVoices } from './providers/azure.js'
 import { createQwenAdapter, qwenModelInstructions, qwenVoices, QWEN_MODELS } from './providers/qwen.js'
 import { createFishAudioAdapter } from './providers/fish-audio.js'
-import { createVoicePilot } from './providers/fish-voice-design.js'
+import { createVoicePilot, maxAudioBytes } from './providers/fish-voice-design.js'
 import { createVolcengineAdapter } from './providers/volcengine.js'
 import { createMinimaxAdapter, MINIMAX_MODELS } from './providers/minimax.js'
 import { hash, canonical, fail, voicePreset, describeTtsError, describeTtsFailure, wav, durationMs } from './core.js'
@@ -313,21 +313,34 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     }
     return {voices:structuredClone(voices),refreshing:entry.refreshing}
   }
+  // Both commands measure the very same adapter response. Neither caches or plays the line.
+  async function voiceSynth({serviceId, params, text}, exportAudio = false) {
+    const p = record(serviceId), a = adapters[p.kind]
+    if (!a || typeof text !== 'string' || !text.trim() || text.length > 200 || !params || typeof params !== 'object') fail('INVALID_INPUT')
+    if (exportAudio && p.kind !== 'fish-audio') fail('INVALID_PROVIDER')
+    const model = params.model ?? serviceDefaultModel(p, listedModels(p))
+    const started = Date.now()
+    let sent
+    const audio = wav(await a.synthesize(p, await secrets(p), {text, params:{...params, ...(model ? {model} : {})}, signal:AbortSignal.timeout(120000),
+      ...(exportAudio ? {singleAttempt:true, onRequest:details => { sent = details }} : {})}))
+    let peak = 0
+    for (let at = audio.length - (audio.length % 2) - 2; at >= 44; at -= 2) peak = Math.max(peak, Math.abs(audio.readInt16LE(at)))
+    const metrics = {serviceId, kind:p.kind, ...(model ? {model} : {}), durationMs:durationMs(audio), bytes:audio.length, peak:+(peak / 32768).toFixed(4), elapsedMs:Date.now() - started}
+    if (!exportAudio) return metrics
+    if (audio.length > maxAudioBytes) fail('AUDIO_TOO_LARGE')
+    const local = !isFishCloud(p.config) && ['localhost','127.0.0.1','[::1]'].includes(new URL(p.config.url).hostname)
+    return {...metrics, ...sent, voiceId:params.referenceId, estimatedCostUsd:local ? 0 : sent.estimatedCostUsd,
+      accounting:local ? 'local-free' : sent.estimatedCostUsd === null ? 'unknown' : 'public-price-not-invoice', audioBase64:audio.toString('base64')}
+  }
   const api = {
     voicePilot(args) {
       const p = record(args.serviceId)
       return voicePilot(args, p, async () => (await secrets(p)).key)
     },
-    // One short line through the service's own adapter (the path a figure's line takes), to check a voice speaks. The audio is
-    // measured here and not returned; nothing is cached or played.
-    async voiceSynth({serviceId, params, text}) {
-      const p = record(serviceId), a = adapters[p.kind]
-      if (!a || typeof text !== 'string' || !text.trim() || text.length > 200 || !params || typeof params !== 'object') fail('INVALID_INPUT')
-      const model = params.model ?? serviceDefaultModel(p, listedModels(p))
-      const started = Date.now(), audio = wav(await a.synthesize(p, await secrets(p), {text, params:{...params, ...(model ? {model} : {})}, signal:AbortSignal.timeout(120000)}))
-      let peak = 0
-      for (let at = audio.length - (audio.length % 2) - 2; at >= 44; at -= 2) peak = Math.max(peak, Math.abs(audio.readInt16LE(at)))
-      return {serviceId, kind:p.kind, ...(model ? {model} : {}), durationMs:durationMs(audio), bytes:audio.length, peak:+(peak / 32768).toFixed(4), elapsedMs:Date.now() - started}
+    voiceSynth,
+    // Separate method so an older host refuses export instead of charging for a metrics-only call.
+    voiceSynthExport({serviceId, voiceId, model, text}) {
+      return voiceSynth({serviceId, params:{referenceId:voiceId, model}, text}, true)
     },
     // Read-only names for the CLI. Host records are listed by key only; each saved Fish service is asked by its canonical
     // credential ref through describe alone. `present` is the host's configured flag, never a value or a successful lookup.
