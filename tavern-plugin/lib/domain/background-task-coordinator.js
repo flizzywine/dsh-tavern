@@ -12,6 +12,21 @@ function messages(chat) {
   return Array.isArray(chat && chat.messages) ? chat.messages : []
 }
 
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+// A task-state field projection is a partial Chat: nested headers it selects only in part
+// (for example `mvu.enabled`) must not replace the full header when merged back into the
+// running snapshot. Merge plain records recursively; arrays and scalars replace wholesale.
+function mergeChatHeader(source, header) {
+  const merged = { ...source }
+  for (const [key, value] of Object.entries(header)) {
+    merged[key] = isPlainRecord(merged[key]) && isPlainRecord(value) ? mergeChatHeader(merged[key], value) : value
+  }
+  return merged
+}
+
 export function isOpeningAwaitingSettlement(chat) {
   if ((chat && chat.settleStatus || 'idle') !== 'idle') return false
   const source = messages(chat)
@@ -264,7 +279,7 @@ export function createBackgroundTaskCoordinator(options = {}) {
             change.path[0] === 'timeline' && change.path.length > 1 && change.path[1] !== 'checkpoints')
           const saved = safe && await store.patchChat(chatId, source._storageRevision, changes,
             { source: 'background.' + requestedRole + '.begin', operationId: next.value.operationId, requestId, returnProjection: taskStateFields })
-          if (saved) return { ...next, chat: { ...source, ...saved,
+          if (saved) return { ...next, chat: { ...mergeChatHeader(source, saved),
             timeline: { ...next.chat.timeline, checkpoints: source.timeline.checkpoints }, messages: source.messages } }
           // A concurrent writer invalidated our snapshot. agent.begin only reads and writes
           // task state: re-read those header fields and revalidate every guard against them.
@@ -274,7 +289,8 @@ export function createBackgroundTaskCoordinator(options = {}) {
             && !Object.values(state.timeline.operations || {}).some(op => op?.kind === 'body' && op.status === 'foreground-completed')) {
             // Header fields only: its empty message slice must not replace the snapshot's floors.
             const { messages: _messages, ...header } = state
-            source = { ...source, ...header, timeline: { ...state.timeline, checkpoints: source.timeline.checkpoints } }
+            source = mergeChatHeader(source, header)
+            source.timeline = { ...state.timeline, checkpoints: source.timeline.checkpoints }
             continue
           }
           fast = false

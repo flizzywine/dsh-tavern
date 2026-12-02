@@ -116,7 +116,59 @@ for(const conflict of [false,true])test(`settlement begin reuses an exact snapsh
  assert.equal(writes,conflict?1:0)
  assert.equal(task.chat.messages[0].text,conflict?'concurrent':'keep')
  assert.equal(task.chat._storageRevision,chat._storageRevision)
- assert.equal(chat.timeline.operations[task.operationId].status,'running')
+  assert.equal(chat.timeline.operations[task.operationId].status,'running')
+})
+
+// A task-state save returns a projection of the header, not the Chat: nested objects it
+// selects leaf-by-leaf (mvu) must merge into the snapshot instead of replacing it.
+test('begin keeps unprojected nested header fields from a task-state projection', async () => {
+  const { applyJsonChanges } = await import('../tavern-plugin/lib/domain/json-mutation.js')
+  const timeline = createStoryTimeline()
+  let chat = timeline.apply({ chat: { id: 'c', _storageRevision: 1,
+    mvu: { enabled: true, owner: 'official', openingStartVariables: { hp: 10 } },
+    messages: [{ role: 'assistant', text: 'keep' }] }, intent: { kind: 'ensure' } }).chat
+  const store = {
+    readChat: async () => { throw new Error('fast begin must not read the whole chat') },
+    writeChat: async () => { throw new Error('fast begin must not write the whole chat') },
+    updateChat: async () => {},
+    patchChat: async (_id, revision, changes) => {
+      assert.equal(revision, chat._storageRevision)
+      chat = applyJsonChanges(chat, changes)
+      chat._storageRevision++
+      return { _storageRevision: chat._storageRevision, timeline: structuredClone(chat.timeline), mvu: { enabled: true } }
+    }
+  }
+  const task = await createBackgroundTaskCoordinator({ timeline, store }).begin(structuredClone(chat), 'settlement', { reuseSnapshot: true })
+  assert.deepEqual(task.chat.mvu, { enabled: true, owner: 'official', openingStartVariables: { hp: 10 } })
+  assert.equal(task.chat.messages[0].text, 'keep')
+  assert.equal(task.chat.timeline.revision, chat.timeline.revision)
+})
+
+test('a header re-read after a begin conflict keeps unprojected nested fields', async () => {
+  const { applyJsonChanges } = await import('../tavern-plugin/lib/domain/json-mutation.js')
+  const timeline = createStoryTimeline()
+  let chat = timeline.apply({ chat: { id: 'c', _storageRevision: 1,
+    mvu: { enabled: true, owner: 'official' },
+    messages: [{ role: 'assistant', text: 'keep' }] }, intent: { kind: 'ensure' } }).chat
+  let patches = 0
+  const store = {
+    readChat: async () => { throw new Error('header re-read must not load history') },
+    writeChat: async () => {},
+    updateChat: async () => {},
+    readRecoveryState: async () => ({ _storageRevision: chat._storageRevision,
+      mvu: { enabled: true }, messages: [], timeline: structuredClone(chat.timeline) }),
+    patchChat: async (_id, revision, changes) => {
+      patches++
+      if (patches === 1) { chat._storageRevision++; return undefined }
+      assert.equal(revision, chat._storageRevision)
+      chat = applyJsonChanges(chat, changes)
+      chat._storageRevision++
+      return { _storageRevision: chat._storageRevision, timeline: structuredClone(chat.timeline), mvu: { enabled: true } }
+    }
+  }
+  const task = await createBackgroundTaskCoordinator({ timeline, store }).begin(structuredClone(chat), 'settlement', { reuseSnapshot: true })
+  assert.equal(patches, 2)
+  assert.deepEqual(task.chat.mvu, { enabled: true, owner: 'official' })
 })
 
 test('candidate start atomically records command and existing session before execution',async()=>{

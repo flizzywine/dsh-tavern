@@ -110,7 +110,12 @@ export function createSettlementControls(deps) {
         const selected = await readSlice(chat.id, [target.messageId], ['id', '_storageRevision'])
         if (!selected || selected.chat._storageRevision !== chat._storageRevision) continue
         target.message = selected.chat.messages[0]
-        chat.messages[target.messageId - window.from] = target.message
+        // The opening window is a read-only projection and its messages array is frozen
+        // (native-conversation-storage readWindow). Replace the array instead of assigning
+        // into it; the chat header itself stays mutable for the retry bookkeeping below.
+        const page = chat.messages.slice()
+        page[target.messageId - window.from] = target.message
+        chat.messages = page
       }
       const mvuRetry = mvuSettlementEngine.prepareRetry({ chat, target, guidance, activity })
       if (mvuRetry === 'redeliver') {
