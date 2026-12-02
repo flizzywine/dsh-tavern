@@ -136,6 +136,9 @@ function galCreateScene(host, options, own) {
     // (hover). Nothing in the scene is Pixi-interactive (taps are DOM handlers on the stage), so that second 60 Hz loop only
     // cost power; pointer events still reach the manager.
     app.renderer.plugins.interaction.useSystemTicker = false;
+    // Its default preventDefault on touchstart cancels the browser's click after a touch: a tap on the scene (background,
+    // a figure) would never reach the stage's page turn or the figure tap, so only the text box turned pages on a phone.
+    app.renderer.plugins.interaction.autoPreventDefault = false;
     const gl = app.renderer.gl;
 
     // resizeTo resizes - and so clears - the canvas in its own animation frame; the paced
@@ -734,15 +737,19 @@ function galCreateScene(host, options, own) {
     }
     // (arming, stageViews.figureTap.galTapArm): a deliberate tap (stageViews.figureTap.galTapDeliberate) on a figure's visible body is a page
     // turn, except the second tap of a double tap on it or any tap on an armed figure: those react and stop here, before
-    // the stage's page-turn handler. Everything else (drags, long presses, a second finger, transparent pixels, empty
-    // scene, the text box and every control) passes through untouched. The stage's tapGate says when a click must keep
+    // the stage's page-turn handler. A drag, swipe or pinch on the bare scene (galTapGesture) stops here too: it is no
+    // click. Everything else (long presses, transparent pixels, empty scene, the text box and every control) passes through
+    // untouched. The stage's tapGate says when a click must keep
     // its stage meaning (box hidden, a click that stops SKIP, a text card, menus, phone, CG).
     const tapTracker = stageViews.figureTap.galTapTracker(), tapArm = stageViews.figureTap.galTapArmState();
     function onStagePointer(event) { stageViews.figureTap.galTapPointer(tapTracker, event); }
     function onStageTap(event) {
+        const bare = stageViews.figureTap.galTapBareTarget(event.target, app.view, host);
+        // A drag or swipe across the bare scene ends here: it is no click, so it turns no page.
+        if (bare && stageViews.figureTap.galTapGesture(tapTracker)) { tapTracker.down = null; tapArm.first = null; event.stopPropagation(); return; }
         const desc = state.desc, deliberate = stageViews.figureTap.galTapDeliberate(tapTracker, event), at = event.timeStamp, x = event.clientX, y = event.clientY;
-        const eligible = deliberate && figureLifeOn(desc) && typeof desc.tapGate === "function" && desc.tapGate() && figuresBox.visible && world.visible &&
-            !desc.hideFigures && !desc.figuresAway && stageViews.figureTap.galTapBareTarget(event.target, app.view, host);
+        const eligible = deliberate && bare && figureLifeOn(desc) && typeof desc.tapGate === "function" && desc.tapGate() && figuresBox.visible && world.visible &&
+            !desc.hideFigures && !desc.figuresAway;
         if (!eligible) { tapArm.first = null; return; }
         wake();
         // Hit-test now only when this tap could be claimed; a plain page turn never waits for it.

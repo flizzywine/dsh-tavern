@@ -4071,8 +4071,8 @@ function galTapPointer(tracker, event) {
     const id = event.pointerId, down = tracker.down, own = down && down.id === id;
     const moved = own ? Math.hypot(event.clientX - down.x, event.clientY - down.y) : 0;
     if (event.type === "pointerdown") {
-        if (tracker.pointers.size || !event.isPrimary) { if (down) down.multi = true; tracker.pointers.add(id); return; }
-        tracker.pointers.add(id);
+        if (!event.isPrimary) { if (down) down.multi = true; tracker.pointers.add(id); return; }
+        tracker.pointers.clear(); tracker.pointers.add(id);
         tracker.down = { id, type: event.pointerType || "mouse", button: event.button, x: event.clientX, y: event.clientY, at: event.timeStamp, moved: 0, multi: false, cancelled: false, upAt: 0 };
         return;
     }
@@ -4081,6 +4081,10 @@ function galTapPointer(tracker, event) {
     down.moved = Math.max(down.moved, moved);
     if (event.type === "pointerup") down.upAt = event.timeStamp;
     else if (event.type === "pointercancel") down.cancelled = true;
+}
+function galTapGesture(tracker) {
+    const down = tracker.down;
+    return Boolean(down && (down.moved > GAL_TAP_RULE.slopPx || down.multi || down.cancelled));
 }
 function galTapDeliberate(tracker, click) {
     const down = tracker.down;
@@ -4225,7 +4229,7 @@ function galTapHitLive2d(model, point, headFrame, renderer, PIXI) {
     return { region, side };
 }
 function dispose(){disposed=true;masks=new WeakMap();}
-return {GAL_TAP_RULE, galTapTracker, galTapPointer, galTapDeliberate, GAL_TAP_ARM, galTapArmState, galTapArmed, galTapNeedsHit, galTapArm, GAL_TAP_UI, galTapBareTarget, galTapMotionGroup, GAL_TAP_BAGS, GAL_TAP_EMOTES, GAL_TAP_EMOTION, galTapState, galTapPlan, galTapFrame, galTapAlpha, galTapUv, galTapRegion, galTapHitStatic, galTapProbe, galTapHitSpine, galTapHitLive2d, dispose};
+return {GAL_TAP_RULE, galTapTracker, galTapPointer, galTapGesture, galTapDeliberate, GAL_TAP_ARM, galTapArmState, galTapArmed, galTapNeedsHit, galTapArm, GAL_TAP_UI, galTapBareTarget, galTapMotionGroup, GAL_TAP_BAGS, GAL_TAP_EMOTES, GAL_TAP_EMOTION, galTapState, galTapPlan, galTapFrame, galTapAlpha, galTapUv, galTapRegion, galTapHitStatic, galTapProbe, galTapHitSpine, galTapHitLive2d, dispose};
 }
 if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={createStageFigureTap};
         function createStageEffectColors({document}) {
@@ -6647,6 +6651,7 @@ function galCreateScene(host, options, own) {
     own(app,value=>value.destroy(true,{children:true}));
     host.appendChild(app.view);
     app.renderer.plugins.interaction.useSystemTicker = false;
+    app.renderer.plugins.interaction.autoPreventDefault = false;
     const gl = app.renderer.gl;
     app.renderer.on("resize", () => { if (!state.destroyed && state.desc) app.render(); });
     app.renderer.on("resize", () => { if (!state.destroyed && isHandheld() !== handheld) applyQuality(tier); });
@@ -7151,9 +7156,11 @@ function galCreateScene(host, options, own) {
     const tapTracker = stageViews.figureTap.galTapTracker(), tapArm = stageViews.figureTap.galTapArmState();
     function onStagePointer(event) { stageViews.figureTap.galTapPointer(tapTracker, event); }
     function onStageTap(event) {
+        const bare = stageViews.figureTap.galTapBareTarget(event.target, app.view, host);
+        if (bare && stageViews.figureTap.galTapGesture(tapTracker)) { tapTracker.down = null; tapArm.first = null; event.stopPropagation(); return; }
         const desc = state.desc, deliberate = stageViews.figureTap.galTapDeliberate(tapTracker, event), at = event.timeStamp, x = event.clientX, y = event.clientY;
-        const eligible = deliberate && figureLifeOn(desc) && typeof desc.tapGate === "function" && desc.tapGate() && figuresBox.visible && world.visible &&
-            !desc.hideFigures && !desc.figuresAway && stageViews.figureTap.galTapBareTarget(event.target, app.view, host);
+        const eligible = deliberate && bare && figureLifeOn(desc) && typeof desc.tapGate === "function" && desc.tapGate() && figuresBox.visible && world.visible &&
+            !desc.hideFigures && !desc.figuresAway;
         if (!eligible) { tapArm.first = null; return; }
         wake();
         const found = stageViews.figureTap.galTapNeedsHit(tapArm, x, y, at) ? figureAt(x, y) : undefined;
