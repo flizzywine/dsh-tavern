@@ -3599,6 +3599,7 @@ export async function apply(ctx) {
   const foregroundHandoff = createForegroundHandoff({
     turns: turnOrchestrator,
     scriptDispatch: tavernScriptDispatch,
+    demandScriptRuntime: sessionId => { if (serverScripts && !pageInFront(sessionId)) serverScripts.demand(sessionId, { priority: 1 }) },
     store: { chatForSession, readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, openingStateForSession },
     tasks: backgroundTasks,
     queueBackground: queueSettlement,
@@ -4022,6 +4023,14 @@ export async function apply(ctx) {
     performanceDiagnostics, requestPerformance, sessionProjection, applicationUpdater, fullTemplateRuntime,
     readRuntime: () => ({ hostCompatibility, sessionPatch: sessionPatch.view(), generation: runtimeGeneration })
   })
+  async function serverScriptSessionBusy(sessionId) {
+    if (tavernScriptDispatch.status(sessionId)?.busy === true) return true
+    // A reply still being written settles next: keep the runtime for it.
+    if (agentRegistry.get(sessionId)?.phase?.kind === 'running') return true
+    const state = await taskStateReader.forSession(sessionId).catch(() => null)
+    const activity = state ? backgroundTasks.activity(state) : null
+    return Boolean(activity && (activity.busy || activity.phase === 'pending' || activity.phase === 'running'))
+  }
   const rpcHandlers = Object.assign(Object.create(null),
     createMaintenanceHandlers({
       TAVERN_PACKAGE_VERSION, agentRegistry, applicationUpdater, attachPlayChatDebug, backgroundAgentRunner,
@@ -4045,8 +4054,9 @@ export async function apply(ctx) {
     createTemplateHandlers({
       agentRegistry, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
       fullTemplateRuntime, helperGenerationPreset, helperGenerationTasks, helperHistoryAccess, openingPreparation,
-      pagesInFront, projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap,
-      sessionViews, str, tavernScriptHostAdapter, updateChat, worldBooks,
+      pagesInFront, pageInFront, projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap,
+      sessionViews, str, tavernScriptDispatch, tavernScriptHostAdapter, updateChat, worldBooks,
+      serverScriptsNeeded: serverScriptSessionBusy,
       get serverScripts() { return serverScripts },
     }),
     createOpeningHandlers({
@@ -4267,14 +4277,7 @@ export async function apply(ctx) {
     serverScripts = createServerScriptExecutor({
       handle: (req, res) => tavernHttpHandle(req, res),
       // Keep the runtime through a whole settlement, not just one dispatched event.
-      busy: async sessionId => {
-        if (tavernScriptDispatch.status(sessionId)?.busy === true) return true
-        // A reply still being written settles next: keep the runtime for it.
-        if (agentRegistry.get(sessionId)?.phase?.kind === 'running') return true
-        const state = await taskStateReader.forSession(sessionId).catch(() => null)
-        const activity = state ? backgroundTasks.activity(state) : null
-        return Boolean(activity && (activity.busy || activity.phase === 'pending' || activity.phase === 'running'))
-      },
+      busy: serverScriptSessionBusy,
       subscribeSignals: (sessionId, listener) => sessionSignals.subscribe(sessionId, [], listener)
     })
     ctx.effect(() => () => serverScripts?.dispose(), 'dsh-tavern: server script runtime')

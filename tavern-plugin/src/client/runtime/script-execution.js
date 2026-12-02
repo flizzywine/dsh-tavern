@@ -14,9 +14,12 @@
 			// A visible desktop page executes card scripts itself; a hidden page
 			// or a phone lets the server run them (the page keeps its card UI).
 			const mobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(String(hostWindow.navigator && hostWindow.navigator.userAgent || ""));
-			function pageActive() {
+			function pageVisible() {
 				const documentState = hostWindow.document && hostWindow.document.visibilityState;
-				return foreground && !mobileDevice && documentState !== "hidden";
+				return documentState !== "hidden";
+			}
+			function pageActive() {
+				return foreground && !mobileDevice && pageVisible();
 			}
 			let stopVisibility = null;
 			let workStop = null;
@@ -277,13 +280,14 @@
 						if (initialization?.phase === "failed" && initialization.retries === chatInitDelays.length
 							&& !initialization.timer && !inspection.initializationError) inspection.initializationError = initialization.error;
 					}
-					const result = await invokeWithDeadline("claimTavernScriptWork", currentLease, inspection, {contextBaseline: inspection.contextBaseline || {workContextVersion:1,full:true}, foreground: foreground, pageActive: pageActive()});
+					const visible = pageVisible();
+					const result = await invokeWithDeadline("claimTavernScriptWork", currentLease, inspection, {contextBaseline: inspection.contextBaseline || {workContextVersion:1,full:true}, foreground: foreground, pageActive: pageActive(), pageVisible: visible});
 					if (lease !== currentLease) {
 						if (result && result.active) releaseLease(currentLease);
 						return;
 					}
 					if (result && result.active) claimRetryCount = 0;
-					else scheduleClaimRetry(currentLease);
+					else if (pageVisible()) scheduleClaimRetry(currentLease);
 					if (!ownershipKnown || Boolean(result && result.active) !== active) {
 						ownershipKnown = true;
 						active = Boolean(result && result.active);
@@ -323,7 +327,13 @@
 				// Claim also renews the lease and recovers work when its signal was lost.
 				if (heartbeatTimer === null && startHeartbeat) heartbeatTimer = startHeartbeat(function () { void claimWork(); }, heartbeatIntervalMs);
 				if (stopVisibility === null && hostWindow.document && typeof hostWindow.document.addEventListener === "function") {
-					const onVisibility = function () { void claimWork(); };
+					const onVisibility = function () {
+						if (pageVisible()) {
+							claimRetryCount = 0;
+							if (claimRetryTimer !== null) { hostWindow.clearTimeout(claimRetryTimer); claimRetryTimer = null; }
+						}
+						void claimWork();
+					};
 					hostWindow.document.addEventListener("visibilitychange", onVisibility);
 					stopVisibility = function () { hostWindow.document.removeEventListener("visibilitychange", onVisibility); };
 				}

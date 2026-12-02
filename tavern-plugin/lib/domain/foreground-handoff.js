@@ -68,7 +68,10 @@ export function createForegroundHandoff(options = {}) {
   async function awaitOpening(sessionId) {
     const opening = store.openingStateForSession ? await store.openingStateForSession(sessionId) : null
     const chat = opening ? opening.chat : await store.chatForSession(sessionId)
-    if (openingPending(chat)) await options.scriptDispatch.waitUntilReady(sessionId)
+    if (openingPending(chat)) {
+      options.demandScriptRuntime?.(sessionId)
+      await options.scriptDispatch.waitUntilReady(sessionId)
+    }
   }
 
   async function prepare(input) {
@@ -86,7 +89,10 @@ export function createForegroundHandoff(options = {}) {
       const marked = await store.chatForSession(input.sessionId)
       if (marked?.regenRecovery?.candidateFrame?.kind === 'foreground') return await turns.prepare(input)
     }
-    if (openingPending(chat)) await options.scriptDispatch.waitUntilReady(input.sessionId)
+    if (openingPending(chat)) {
+      options.demandScriptRuntime?.(input.sessionId)
+      await options.scriptDispatch.waitUntilReady(input.sessionId)
+    }
     // The tasks the next turn waits for (blocksNextTurn: settlement, plugin tasks) finish first.
     if (chat !== undefined) await options.beforeNextTurn?.(chat)
     // A failed turn is cleaned up after the failure, but that may not have happened (no live
