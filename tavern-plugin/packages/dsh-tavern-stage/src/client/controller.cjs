@@ -1483,12 +1483,20 @@ function GalStage(props) {
     function avatarOf(entry) { return stageViews.speaker.avatarOf(config, pack.avatars, portraits, entry); }
     function nameOf(alias) { const character = bubbleCharacter(config,alias); return character && character.name || ""; }
     // The lease HUD's names (its seat list, actors and speakers) with the face the backlog would show for each (avatarOf); unresolved: none.
+    // still: the figure's whole static 差分 picture and its head box (packFigureStill: {hash, head}) with its pack, for the
+    // HUD's FigurePortrait; none without a picture.
     function leaseHudRows() {
-        const lentFaces = stageViews.speaker.portraits(borrowed?.avatars || [], sessionId);
+        const lentAvatars = borrowed?.avatars || [];
+        const lentFaces = stageViews.speaker.portraits(lentAvatars, sessionId);
+        const stillOf = figure => {
+            const still = figure ? (figure.still === undefined ? options.resourceDependencies?.packFigureStill?.(figure) : figure.still) : null;
+            return still?.hash && figure.ref?.packId ? {packId:figure.ref.packId, hash:still.hash, head:still.head} : undefined;
+        };
         // color: the figure's image colour (the card's character, else the lent figure's), as the name plate and bubbles read it
         return leaseView.scene.hudNames.map(name => {
             const lent = leaseLent.find(row => row.name === name);
-            return {name, face:avatarOf({name}) || lentFaces.get(lent?.alias) || undefined, color:(lent ? lent.color : bubbleCharacter(config, {name})?.color) || undefined};
+            const figure = stageViews.speaker.figureOf(config, pack.avatars, {name}) || (lent ? lentAvatars.find(row => row.alias === lent.alias) : null);
+            return {name, face:avatarOf({name}) || lentFaces.get(lent?.alias) || undefined, still:stillOf(figure), color:(lent ? lent.color : bubbleCharacter(config, {name})?.color) || undefined};
         });
     }
     // Generic skin hook: the box carries --speaker-x / --stage-w (stage px) only while the line's speaker stands on stage.
