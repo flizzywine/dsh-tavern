@@ -6,7 +6,7 @@ import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
 import { projectMvuNpcRegistration } from './mvu-npc-registration.js'
 import { isIdentityOnlyConstant, withIdentityNames } from './worldbook-entry-classification.js'
-import { deliveredBubbleEntries } from './dialogue-bubbles.js'
+import { cardWritesTo, deliveredBubbleEntries, unmarkedBubbleTitle } from './dialogue-bubbles.js'
 
 // A constant that only names the player or the card reads as plain text with this game's names: it is a static
 // constant in the fixed prefix every turn, and a rename changes that prefix once (the next request reads the new name).
@@ -18,10 +18,24 @@ function withGameNames(record, chat, card) {
 }
 
 // 对话气泡 entries: the ones the game delivers as text (deliveredBubbleEntries), by this card's 对话气泡.
-async function withDeliveredBubbles(record, chat, cardBubbles) {
+async function withDeliveredBubbles(record, chat, cardBubbles, worldBooks) {
   const entries = record?.view?.entries
-  if (!entries?.some(entry => entry.rawEntry?.extensions?.dsh_tavern_helper_extra?.forkDialogueBubbles)) return record
-  return { ...record, view: { ...record.view, entries: deliveredBubbleEntries(entries, chat?.cardPath, await cardBubbles(chat?.cardPath)) } }
+  const unmarked = entries?.some(unmarkedBubbleTitle)
+  if (!unmarked && !entries?.some(entry => entry.rawEntry?.extensions?.dsh_tavern_helper_extra?.forkDialogueBubbles)) return record
+  const inCardBook = unmarked ? await bubbleBookOf(record, chat, worldBooks) : () => false
+  return { ...record, view: { ...record.view, entries: deliveredBubbleEntries(entries, chat?.cardPath, await cardBubbles(chat?.cardPath), inCardBook) } }
+}
+
+// Whether an entry of the game's book sits in a book the 对话气泡 setting writes to (dialogue-bubbles.js cardWritesTo):
+// the library's merged read names each entry's book. A game's own copy of the book (openingWorldbookSnapshot) keeps
+// no such origin, so none of its entries counts as one.
+async function bubbleBookOf(record, chat, worldBooks) {
+  if (!chat?.cardPath || chat.openingWorldbookSnapshot?.version === 1) return () => false
+  const binding = await worldBooks.binding(chat.cardPath)
+  const origin = entry => record.mergedSources
+    ? record.mergedSources.find(book => book.entries.some(item => String(item.uid) === String(entry.sourceUid)))?.source
+    : record.source
+  return entry => { const source = origin(entry); return !!source && cardWritesTo(source, binding, chat.cardPath) }
 }
 
 // The world book a game plays with, as the background and recall read it. cardBubbles(cardPath): the card's
@@ -63,7 +77,7 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
   // What recall, world book search and screening read: the bound book plus plugin entries (tavern.worldbookEntries).
   async function playWorldBook(chat, card) {
     const record = await worldBooks.bound(chat.cardPath, card, chat)
-    const played = await withDeliveredBubbles(record, chat, cardBubbles)
+    const played = await withDeliveredBubbles(record, chat, cardBubbles, worldBooks)
     if (!chat?.sessionId) return withGameNames(played, chat, card)
     const turn = Number(chat.messages?.findLast(message => message?.role === 'assistant')?.turn) || 0
     return withGameNames(withPluginWorldbookEntries(played, await poolEntries({ gameId: chat.sessionId, turn })), chat, card)

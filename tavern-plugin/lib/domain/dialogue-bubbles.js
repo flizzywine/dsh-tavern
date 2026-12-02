@@ -125,12 +125,32 @@ function cardKey(cardPath) { return createHash('sha256').update(String(cardPath 
  * settings (the foreground capabilities generate the format and roster from them), so it is never delivered. A format
  * another card left in a bound book (a worldbook imported on its own) speaks for bubbles like a card that turns them
  * on: it is an ordinary constant while this card neither has its own format nor switched bubbles off. */
-export function deliveredBubbleEntries(entries, cardPath, bubbles) {
-  const own = cardKey(cardPath)
+export function deliveredBubbleEntries(entries, cardPath, bubbles, inCardBook = () => false) {
   return entries.filter(entry => {
+    if (isCardBubbleEntry(entry, cardPath, inCardBook(entry))) return false
     const owner = entry.rawEntry?.extensions?.dsh_tavern_helper_extra?.forkDialogueBubbles
-    return !owner || (bubbles === null && owner.version === 1 && !!owner.cardKey && owner.cardKey !== own && !owner.figure)
+    return !owner || (bubbles === null && owner.version === 1 && !!owner.cardKey && !owner.figure)
   })
+}
+
+/** Whether a worldbook entry is this card's 对话气泡 entry: marked with this card's key, or a legacy one (a title the
+ * setting once wrote, its owner mark lost, e.g. a worldbook exported and imported again) in a book the setting writes
+ * to: the card's own book or its 主书 (inCardBook, cardWritesTo). One in a supplementary book may be another card's.
+ * The sync claims and rewrites these; a game never delivers them as text. */
+export function isCardBubbleEntry(entry, cardPath, inCardBook) {
+  const owner = entry.rawEntry?.extensions?.dsh_tavern_helper_extra?.forkDialogueBubbles
+  if (owner) return owner.version === 1 && owner.cardKey === cardKey(cardPath)
+  return inCardBook && legacyBubbleTitle(entry)
+}
+const legacyBubbleTitle = entry => entry.comment === BUBBLE_WORLDBOOK_COMMENT || LEGACY_BUBBLE_WORLDBOOK_COMMENTS.includes(entry.comment)
+/** An unmarked entry titled as the setting once wrote it: only these need to know their book (isCardBubbleEntry). */
+export const unmarkedBubbleTitle = entry => !entry.rawEntry?.extensions?.dsh_tavern_helper_extra?.forkDialogueBubbles && legacyBubbleTitle(entry)
+
+/** Whether a bound book is one the 对话气泡 setting writes to: the card's own book, or its 主书 (the binding's source:
+ * the first bound book, or the card's own book when none is bound). */
+export function cardWritesTo(source, binding, cardPath) {
+  const key = bubbleBookKey(source, cardPath)
+  return key === 'card' || key === bubbleBookKey(binding?.source || { kind: 'card', cardPath }, cardPath)
 }
 
 export function normalizeBubbleConfig(value) {
@@ -385,12 +405,14 @@ function bubbleBookKey(source, cardPath) {
 function entryPlacement(entry) {
   return { position: entry.position === 'before_char' ? 0 : entry.position === 'after_char' ? 1 : Number(entry.position), depth: entry.depth ?? 4, role: entry.role ?? 0, order: entry.order ?? 100 }
 }
+// The card's bound books; written: the setting writes to it (cardWritesTo).
 async function bubbleBooks(worldBooks, cardPath) {
   const binding = await worldBooks.binding(cardPath)
   const books = binding.kind === 'multiple' ? (binding.books || []) : binding.source ? [binding] : []
   if (books.some(book => book.available === false)) throw new Error('绑定的世界书不可用，未保存设置；请恢复绑定后重试')
   const sources = books.length ? books.map(book => book.source) : [{ kind: 'card', cardPath }]
-  return Promise.all([...new Map(sources.map(source => [bubbleBookKey(source, cardPath), source])).values()].map(async source => ({ source, record: await worldBooks.get(source) })))
+  return Promise.all([...new Map(sources.map(source => [bubbleBookKey(source, cardPath), source])).values()].map(async source =>
+    ({ source, written: cardWritesTo(source, binding, cardPath), record: await worldBooks.get(source) })))
 }
 export async function readDialogueBubblePlacement(worldBooks, cardPath, applied = {}) {
   const records = await bubbleBooks(worldBooks, cardPath)
@@ -414,7 +436,7 @@ export async function readDialogueBubblePlacement(worldBooks, cardPath, applied 
   return { books, current: null, manual: false, entries }
 }
 
-// Only inspect currently bound books. Exact legacy entries in shared books are
+// Only inspect currently bound books. Exact legacy entries in a supplementary book are
 // ambiguous: without ownership metadata we must not claim another card's rule.
 export async function syncDialogueBubbleWorldbook(worldBooks, cardPath, config) {
   const current = normalizeBubbleConfig(config)
@@ -430,10 +452,12 @@ export async function syncDialogueBubbleWorldbook(worldBooks, cardPath, config) 
       const extra = entry.rawEntry?.extensions?.dsh_tavern_helper_extra || {}
       const owner = extra.forkDialogueBubbles
       if (owner) { if (owner.version === 1 && owner.cardKey === key) (owner.figure ? figureEntries : owned).push({ ...book, entry, extra }); continue }
-      if (entry.comment === BUBBLE_WORLDBOOK_COMMENT || LEGACY_BUBBLE_WORLDBOOK_COMMENTS.includes(entry.comment)) legacy.push({ ...book, entry, extra })
+      if (unmarkedBubbleTitle(entry)) legacy.push({ ...book, entry, extra })
     }
   }
-  if (legacy.some(item => item.source.kind !== 'card' || item.source.cardPath !== cardPath)) {
+  // A legacy entry that is this card's (isCardBubbleEntry) is claimed: the update below marks it and gives it the current
+  // title and format. One in a supplementary book may be another card's.
+  if (legacy.some(item => !isCardBubbleEntry(item.entry, cardPath, item.written))) {
     throw new Error('旧版气泡格式条目归属不明确，请在世界书库确认归属后重试；未修改条目')
   }
   const matches = [...owned, ...legacy]

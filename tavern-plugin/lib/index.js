@@ -2026,11 +2026,6 @@ export async function apply(ctx) {
     getAgent: id => agentRegistry.get(id), flushSession: session => sessionStore.flush(session),
     getBackground: () => backgroundAgentRunner,
     projectCapabilities: (chat, book, options) => foregroundCapabilities.project(chat, book, options),
-    // This card's 对话气泡 for its worldbook's bubble entries (play-world-book.js).
-    cardBubbles: async cardPath => {
-      const raw = cardPath ? (await readSharedCardWorkspace(cardPath))?.raw : null
-      return cardBubbleChoice(raw && hasCardAssetBindings(raw) ? cardAssetExtensionView(raw) : null, assetEngineSettings.read().values)
-    },
     templates: {
       runtime: promptTemplateRuntime, readOnlyRuntime: fullTemplateRuntime.forReadOnlyProjection,
       globalVariables: readPromptTemplateGlobalVariables, settings: async () => (await tavernExtensionSettings.read()).EjsTemplate
