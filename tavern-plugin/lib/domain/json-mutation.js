@@ -89,13 +89,24 @@ function isJsonOmitted(value) {
   return value === undefined || typeof value === 'function' || typeof value === 'symbol'
 }
 
+function isSimplePrimitive(value) {
+  return value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+}
+
 function diffRawValue(before, after, path, changes) {
   if (Object.is(before, after)) return
+  if (isSimplePrimitive(before) && isSimplePrimitive(after)) {
+    // JSON normalization collapses -0 and +0 to 0.
+    if (before === after) return
+    changes.push({ op: 'set', path: clone(path), value: after === 0 ? 0 : after })
+    return
+  }
   if (Array.isArray(before) && Array.isArray(after) && typeof before.toJSON !== 'function' && typeof after.toJSON !== 'function') {
     const common = Math.min(before.length, after.length)
     for (let index = 0; index < common; index++) {
       const b = isJsonOmitted(before[index]) ? null : before[index]
       const a = isJsonOmitted(after[index]) ? null : after[index]
+      if (Object.is(b, a)) continue
       diffRawValue(b, a, path.concat(index), changes)
     }
     if (after.length > before.length) {
