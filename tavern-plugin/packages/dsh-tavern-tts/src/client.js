@@ -47,7 +47,7 @@ exports.apply = function(ctx) {
       if (!active) throw failure('PLUGIN_UNAVAILABLE')
       if (!enabled) throw failure('TTS_DISABLED')
       if (signal?.aborted) throw failure('ABORTED')
-      const job = {id:null, cancelled:false}, abort = () => { job.cancelled = true; if (job.id) void cancel(job.id) }
+      const job = {id:null, cancelled:false, settled:false}, abort = () => { job.cancelled = true; if (job.id && !job.settled) void cancel(job.id) }
       jobs.add(job); signal?.addEventListener('abort',abort,{once:true})
       try {
         // Keep the POST alive long enough to obtain its id, then cancel even a late acknowledgement.
@@ -59,14 +59,14 @@ exports.apply = function(ctx) {
           const status = await request('synthesis/status?requestId=' + encodeURIComponent(job.id) + '&wait=1' + (streamed ? '' : '&stream=1'),{signal})
           if (!active || job.cancelled) break
           if (status.stream && !streamed) { streamed = true; onStream({...status.stream,url:audioUrl(status.stream.ticket)}) }
-          if (status.state === 'ready') return status.result
-          if (status.state === 'error') throw failure(status.error,status.status,status.message)
-          if (status.state === 'cancelled') throw failure('ABORTED')
+          if (status.state === 'ready') { job.settled = true; return status.result }
+          if (status.state === 'error') { job.settled = true; throw failure(status.error,status.status,status.message) }
+          if (status.state === 'cancelled') { job.settled = true; throw failure('ABORTED') }
         }
         throw failure(active && !job.cancelled ? 'TIMEOUT' : 'ABORTED')
       } finally {
         signal?.removeEventListener('abort',abort); jobs.delete(job)
-        if (job.id) void cancel(job.id)
+        if (job.id && !job.settled) void cancel(job.id)
         for (const fn of listeners) fn({type:'modelValidationChanged'})
       }
     },

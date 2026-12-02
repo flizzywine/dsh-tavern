@@ -5,15 +5,22 @@ import { hash, SHA, wav, fail } from './core.js'
 import { measureVoiceLoudness, measureVoiceLoudnessSafely, voiceLoudnessGain } from './loudness.js'
 
 // Only synthesized clips owned by this directory; never scan a consumer's assets.
+// Retention is measured in days (maxAgeDays >= 1), so persisting access timestamps on disk at most
+// once per hour avoids atomic temp-file write + rename on every cache hit (and on the immediate
+// synthesize -> redeemAudioTicket double read), while in-memory access stays exact for LRU.
+const ACCESS_PERSIST_MS = 3600000
 export function createCache({ dataDir, maxBytes = 1024 ** 3, maxAgeDays = 30, measureLoudness = measureVoiceLoudness, onBoot = () => {} } = {}) {
   const root = dataDir && join(dataDir, 'cache', 'audio-v2')
-  const entries = new Map()
+  const entries = new Map(), persistedAccess = new Map()
   let loaded = false, indexing = null, warming, loadError, chain = Promise.resolve()
   const serial = fn => { const p = chain.then(fn); chain = p.catch(() => {}); return p }
   async function readEntry(key) {
     try {
       const entry = JSON.parse(await readFile(join(root, key + '.json'), 'utf8'))
-      if (SHA.test(entry.hash) && Array.isArray(entry.scopes) && entry.scopes.length <= 128 && entry.scopes.every(s => typeof s === 'string') && Number.isSafeInteger(entry.bytes) && entry.bytes > 0 && entry.bytes <= 32 * 1024 ** 2 && Number.isFinite(entry.access)) return entry
+      if (SHA.test(entry.hash) && Array.isArray(entry.scopes) && entry.scopes.length <= 128 && entry.scopes.every(s => typeof s === 'string') && Number.isSafeInteger(entry.bytes) && entry.bytes > 0 && entry.bytes <= 32 * 1024 ** 2 && Number.isFinite(entry.access)) {
+        persistedAccess.set(key, entry.access)
+        return entry
+      }
     } catch { /* An interrupted manifest is a miss, never a guessed cache hit. */ }
     return null
   }
@@ -58,7 +65,7 @@ export function createCache({ dataDir, maxBytes = 1024 ** 3, maxAgeDays = 30, me
     await writeFile(tmp, bytes, { mode: 0o600 }); await rename(tmp, file)
   }
   async function remove(key) {
-    entries.delete(key)
+    entries.delete(key); persistedAccess.delete(key)
     if (root) for (const ext of ['wav', 'json']) await unlink(join(root, key + '.' + ext)).catch(e => { if (e.code !== 'ENOENT') throw e })
   }
   async function trim() {
@@ -94,9 +101,14 @@ export function createCache({ dataDir, maxBytes = 1024 ** 3, maxAgeDays = 30, me
         const b = root ? await readFile(join(root, key + '.wav')) : e.audio
         // Validated at put(); a size check rejects interrupted files without re-parsing.
         if (b.length !== e.bytes) { await remove(key); return null }
-        e.access = Date.now()
-        if (scope && !e.scopes.includes(scope)) { if (e.scopes.length >= 128) { await remove(key); return null }; e.scopes.push(scope) }
-        if (root) await atomic(join(root, key + '.json'), JSON.stringify(e))
+        const now = Date.now()
+        e.access = now
+        let scopeAdded = false
+        if (scope && !e.scopes.includes(scope)) { if (e.scopes.length >= 128) { await remove(key); return null }; e.scopes.push(scope); scopeAdded = true }
+        if (root && (scopeAdded || now - (persistedAccess.get(key) ?? -Infinity) >= ACCESS_PERSIST_MS)) {
+          await atomic(join(root, key + '.json'), JSON.stringify(e))
+          persistedAccess.set(key, now)
+        }
         return b
       } catch { await remove(key); return null }
     }),
@@ -104,13 +116,13 @@ export function createCache({ dataDir, maxBytes = 1024 ** 3, maxAgeDays = 30, me
       const b = wav(bytes)
       if (!SHA.test(key) || b.length > maxBytes) fail('CACHE_FULL')
       const e = { hash: hash(b), bytes: b.length, scopes: [...new Set(scopes)], access: Date.now(), ...(qa ? { qa } : {}) }
-      if (root) { await mkdir(root, { recursive: true }); await atomic(join(root, key + '.wav'), b); await atomic(join(root, key + '.json'), JSON.stringify(e)) }
+      if (root) { await mkdir(root, { recursive: true }); await atomic(join(root, key + '.wav'), b); await atomic(join(root, key + '.json'), JSON.stringify(e)); persistedAccess.set(key, e.access) }
       else e.audio = b
       entries.set(key, e)
       if (loaded) await trim(); else warm()
       // Preserve paid audio even when optional measurement fails.
       e.loudness = await measureVoiceLoudnessSafely(b, measureLoudness)
-      if (root && entries.has(key)) await atomic(join(root, key + '.json'), JSON.stringify(e))
+      if (root && entries.has(key)) { await atomic(join(root, key + '.json'), JSON.stringify(e)); persistedAccess.set(key, e.access) }
     }),
     loudness: key => serial(async () => {
       if (!SHA.test(key)) fail('INVALID_INPUT')

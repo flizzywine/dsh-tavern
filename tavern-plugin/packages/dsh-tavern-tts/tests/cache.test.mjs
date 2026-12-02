@@ -55,6 +55,12 @@ test('cache hit persists last use and extends retention across reload',async t =
   assert.deepEqual(await cache.get(key,'card'),audio)
   const entry = JSON.parse(await readFile(join(dataDir,'cache','audio-v2',key + '.json'),'utf8'))
   assert.equal(entry.access,now); assert.deepEqual(entry.scopes,['card'])
+  // Repeated hits within the persistence interval for an already-recorded scope skip redundant disk rewrites.
+  now = 29 * day + 5000
+  assert.deepEqual(await cache.get(key,'card'),audio)
+  assert.deepEqual(await cache.get(key),audio)
+  const unchanged = JSON.parse(await readFile(join(dataDir,'cache','audio-v2',key + '.json'),'utf8'))
+  assert.equal(unchanged.access, 29 * day)
   now = 31 * day
   const reloaded = createCache({dataDir})
   assert.equal((await reloaded.stats()).count,1)
