@@ -129,8 +129,9 @@ test('a worker reads the pinned session and streamed vendor assets without brows
   assert.deepEqual(seen, { method: 'getSession', args: { sessionId: 's1' }, authority: { origin: undefined } })
   const asset = await request(2, '/api/dsh-tavern/vendor/runtime-assets/zod/index.mjs')
   assert.equal(asset.status, 200)
-  assert.equal(Number(asset.headers['content-length']), Buffer.from(asset.body, 'base64').length)
-  assert.ok(Buffer.from(asset.body, 'base64').length > 0)
+  assert.ok(Buffer.isBuffer(asset.body))
+  assert.equal(Number(asset.headers['content-length']), asset.body.length)
+  assert.ok(asset.body.length > 0)
   assert.equal((await request(3, '/api/dsh-tavern/getSessionOther', 'POST')).status, 403)
 })
 
@@ -168,6 +169,69 @@ test('an unhandled card promise rejection is reported and leaves the worker resp
   for (let attempt = 0; attempt < 100 && worker.exitCode === null && !(ready && reported && written); attempt++) await delay(100)
   assert.equal(worker.exitCode, null, 'the card error must not exit the worker')
   assert.deepEqual({ ready, reported, written }, { ready: true, reported: true, written: true })
+})
+
+test('the card-script worker preserves response bytes, headers and empty status bodies', { timeout: 15_000 }, async t => {
+  const binary = Buffer.from([0x00, 0xff, 0xc3, 0x28, 0x80])
+  const text = '幻想乡 ✨'
+  const report = Promise.withResolvers()
+  let route
+  registerTavernHttpRoutes({
+    ctx: { get: () => undefined }, str: String, runtimeReadiness: { ok: true }, exposeHandler: fn => { route = fn },
+    async dispatch(method, args) {
+      if (method === 'getSession') return { view: { chatId: 'fixture',
+        tavernHelper: { chatId: 'fixture', messages: [] }, tavernHelperScripts: [{ id: 'fixture', content: `
+          (async () => {
+            try {
+              const version = await (await fetch('/version')).json();
+              const refused = await fetch('/api/dsh-tavern/not-an-allowed-route');
+              const refusal = await refused.json();
+              const asset = await fetch('/api/dsh-tavern/vendor/ipc-test/binary');
+              const unicode = await (await fetch('/api/dsh-tavern/vendor/ipc-test/json')).json();
+              const empty = await fetch('/api/dsh-tavern/vendor/ipc-test/empty');
+              await replaceVariables({ result: { version, refusal: [refused.status, refusal.ok],
+                bytes: Array.from(new Uint8Array(await asset.arrayBuffer())), type: asset.headers.get('content-type'),
+                unicode, empty: [empty.status, empty.body === null, (await empty.arrayBuffer()).byteLength] } }, { type: 'chat' });
+            } catch (error) {
+              await replaceVariables({ error: String(error) }, { type: 'chat' });
+            }
+          })();
+        ` }] } }
+      if (method === 'updateTavernHelperVariables') report.resolve(args)
+      if (method === 'claimTavernScriptWork') return { active: true, ready: args.ready, event: null }
+      return {}
+    },
+  })
+  const executor = createServerScriptExecutor({
+    async handle(req, res) {
+      if (req.url === '/api/dsh-tavern/vendor/ipc-test/binary') {
+        res.writeHead(206, { 'content-type': 'text/plain; charset=iso-8859-1' })
+        res.write(binary.subarray(0, 2))
+        res.end(binary.subarray(2))
+      } else if (req.url === '/api/dsh-tavern/vendor/ipc-test/json') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ text }))
+      } else if (req.url === '/api/dsh-tavern/vendor/ipc-test/empty') {
+        res.writeHead(204)
+        res.end()
+      } else await route(req, res)
+    },
+    subscribeSignals: () => () => {},
+    logger: { log(){}, warn(){}, error(){} },
+    spawn(file, args, options) {
+      return fork(file, args, { ...options, execArgv: ['--experimental-vm-modules'], env: { ...options.env, NODE_OPTIONS: process.env.NODE_OPTIONS } })
+    },
+  })
+  t.after(() => executor.dispose())
+  executor.demand('fixture-session')
+
+  const { variables } = await report.promise
+  assert.equal(variables.error, undefined)
+  assert.deepEqual(variables.result, {
+    version: { pkgVersion: '1.12.14' }, refusal: [403, false],
+    bytes: [...binary], type: 'text/plain; charset=iso-8859-1',
+    unicode: { text }, empty: [204, true, 0]
+  })
 })
 
 test('冷启动默认串行排队，高优先级会话先启动，取消或失败后顺延下一项', async t => {
