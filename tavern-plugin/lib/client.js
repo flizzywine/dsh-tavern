@@ -50433,7 +50433,7 @@ function createUpdateStatusController({ call, confirm, errors, browser, initial 
 			const pick = function (option) {
 				if (props.disabled) return;
 				if (!multi) { props.onChange(option.value); return; }
-				const next = on(option) ? (value || []).filter(function (item) { return item !== option.value; }) : options.filter(function (item) { return on(item) || item === option.value; }).map(function (item) { return item.value; });
+				const next = on(option) ? (value || []).filter(function (item) { return item !== option.value; }) : options.filter(function (item) { return on(item) || item.value === option.value; }).map(function (item) { return item.value; });
 				props.onChange(next);
 			};
 			const keys = function (event) {
