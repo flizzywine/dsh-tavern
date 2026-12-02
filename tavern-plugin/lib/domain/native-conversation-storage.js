@@ -55,7 +55,7 @@ export async function mapRead(values,read,newestFirst=false){
  */
 export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs,decodedCacheBytes}){
  const mobile=isMobileRuntime()
- const summaryEntryMax=(mobile?4:8)*1024*1024,summaryCountMax=12,summaryBytesMax=(mobile?8:24)*1024*1024
+ const summaryEntryMax=8*1024*1024,summaryCountMax=12,summaryBytesMax=(mobile?16:24)*1024*1024
  const pages=createConversationPageStore({root:path.join(dataRoot,'chats'),onIO,...(format!==undefined?{format}:{}),...(keepOpenMs!==undefined?{keepOpenMs}:{})})
  const domain=createConversationState({store:pages})
  const summaryCache=new Map(),summaryLoads=new Map()

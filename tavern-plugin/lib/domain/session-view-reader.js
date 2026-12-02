@@ -99,9 +99,9 @@ function canProjectDirty(previous, chat, indices, changedHeaderFields) {
 export function createSessionViewReader({ readState, readChat, readChanges, readViewDelta, readOpeningWindow, readStoryWindow, readStoryVersion, project, activity,
   trace, foregroundRunning, synchronize, resourceVersion = async () => '', storyResourceVersion = project?.storyVersion ?? resourceVersion,
   maxViewEntries = mobileScaled(12, 2), maxStoryEntries = mobileScaled(12, 4), maxOpeningEntries = mobileScaled(12, 4),
-  maxViewBytes = mobileScaled(96, 24) * 1024 * 1024, maxStoryBytes = mobileScaled(96, 24) * 1024 * 1024, maxOpeningBytes = mobileScaled(64, 24) * 1024 * 1024 }) {
+  maxViewBytes = mobileScaled(96, 32) * 1024 * 1024, maxStoryBytes = mobileScaled(96, 24) * 1024 * 1024, maxOpeningBytes = mobileScaled(64, 24) * 1024 * 1024 }) {
   // 桌面端保留较宽的会话切页缓存；手机内存有限，限制条数与总字节预算，避免长存档视图长期钉住堆空间，
-  // 同时留出 24 MiB 容纳单局 MVU 长对话视图，避免因估算略超上限导致反复全量重投。
+  // 同时留出 32 MiB 完整视图与 24 MiB 窗口视图预算容纳长 MVU 对话，避免因估算略超上限导致反复全量重投。
   const cache = createBoundedMap(maxViewEntries, maxViewBytes)
   const openingCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes)
   const openingByRequest = new Map()
