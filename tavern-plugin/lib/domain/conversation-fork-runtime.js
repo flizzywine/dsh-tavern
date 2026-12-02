@@ -21,7 +21,11 @@ export function createConversationForkRuntime({
   async function planFork({ chatId: sourceChatId, sessionId: sourceSessionId, turn: requestedTurn, messageIndex: requestedMessageIndex, revision: requestedRevision, messageUid: requestedMessageUid }) {
     const source = str(sourceChatId) === '' ? await chatForSession(str(sourceSessionId)) : await readChat(str(sourceChatId))
     if (!source) throw new Error('找不到要分叉的源对话')
-    assertConversationForkable(source, { agentRunning: agentRegistry.get(source.sessionId)?.phase?.kind === 'running' })
+    const targetingHistorical = (requestedMessageIndex !== undefined && requestedMessageIndex !== null) || Number(requestedTurn) > 0
+    assertConversationForkable(source, {
+      agentRunning: agentRegistry.get(source.sessionId)?.phase?.kind === 'running',
+      allowUnansweredTail: targetingHistorical
+    })
     if (requestedMessageIndex !== undefined && requestedMessageIndex !== null) {
       if (!Number.isSafeInteger(requestedMessageIndex) || requestedMessageIndex < 0) throw new Error('分叉消息位置无效')
       const messageUid = requestedMessageUid === undefined || requestedMessageUid === null ? '' : str(requestedMessageUid)

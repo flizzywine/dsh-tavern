@@ -134,7 +134,7 @@ function assertConversationIdle(chat, options, action) {
   const unfinished = options.historical === true ? undefined : Object.values(object(timeline.operations)).find(function (operation) {
     if (!operation) return false
     if (operation.kind === 'body') {
-      if (operation.status === 'running') return live
+      if (operation.status === 'running') return live && operation.bodyGeneration?.status !== 'failed'
       return operation.status === 'completed' && ['pending', 'running'].includes(str(object(operation.background).phase))
     }
     return operation.status === 'running'
@@ -155,8 +155,12 @@ export function assertConversationForkable(chat, options = {}) {
   if (chat.mvu?.enabled === true && chat.mvu?.openingInitialization?.status === 'pending') {
     throw transientForkError('MVU 开局状态尚未初始化完成，请等待完成后再分叉')
   }
-  const messages = Array.isArray(chat.messages) ? chat.messages : []
-  const last = messages[messages.length - 1]
-  if (last && last.role === 'user') throw new Error('当前玩家输入尚未产生正文，不能分叉')
+  if (options.allowUnansweredTail !== true) {
+    const messages = Array.isArray(chat.messages) ? chat.messages : []
+    const last = messages[messages.length - 1]
+    if (last && (last.role === 'user' || (last.role === 'assistant' && last.placeholder === true && last.regenerationDiscarded !== true))) {
+      throw new Error('当前玩家输入尚未产生正文，不能分叉')
+    }
+  }
   return true
 }

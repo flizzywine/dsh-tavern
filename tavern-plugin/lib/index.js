@@ -287,7 +287,7 @@ import { plainReplyProse } from './domain/reply-prose.js'
 import { createScriptContinuity } from './domain/script-continuity.js'
 import { scriptForState } from './domain/script-layout.js'
 import { appendWritingSkillState } from './domain/skill-visibility.js'
-import { createStoryTimeline } from './domain/story-timeline.js'
+import { closeBodyOperationAsTerminal, createStoryTimeline, isUncommittedBodyPlaceholder, retireUncommittedBodyPlaceholders } from './domain/story-timeline.js'
 import { resolveTavernDataRoot } from './domain/tavern-data.js'
 import { FileSystemSkillProvider } from '@deepseek-ai/dsh-skill-filesystem'
 import { createTavernSkillProvider, installTavernPlaySkillScope } from './domain/tavern-skill-provider.js'
@@ -3333,6 +3333,7 @@ export async function apply(ctx) {
   }, 'dsh-tavern: reconcile deferred MVU settlement')
   const { stopBackground, stopSettlementAgent, retrySettlement, pullBackgroundCycle } = createSettlementControls({
     chatForSession, readOpeningWindow, projectOpeningWindow, view, readChatCard, backgroundTasks, storyTimeline,
+    foregroundRunning: sessionId => agentRegistry.get(str(sessionId))?.phase?.kind === 'running',
     readSlice: chatPersistence.readSlice,
     patchChat, writeChat, queueSettlement, cancelSettlement, cancelSettlementOperation: settlementJobs.cancelOperation,
     readChat, mvuSettlementEngine, pluginApi, backgroundAgentRunner,
@@ -3638,16 +3639,33 @@ export async function apply(ctx) {
       for (const turn of turns) cleared += clearFailedTurnSurface({ session, turn })
       if (cleared) await sessionStore.flush(session)
       const currentRequestId = str(turnInput?.requestId).trim()
+      const currentTurn = Math.max(0, Number(turnInput?.turn) || 0)
+      const hasStaleBodyOps = Object.values(chat.timeline?.operations || {}).some(op =>
+        op?.kind === 'body' && op.status === 'running' && (currentTurn === 0 || Number(op.turn) !== currentTurn))
+      const hasOrphanAssistantPlaceholders = (chat.messages || []).some(row =>
+        isUncommittedBodyPlaceholder(row) && (currentTurn === 0 || Number(row.turn) !== currentTurn))
       const staleInputs = supersededTailPlayerInputIndices(chat.messages, {
         events: sessionEvents(session),
         nodes: session.surface?.nodes || [],
         currentRequestId
       })
-      if (cleared || staleInputs.length > 0 || chat.foregroundError) {
+      if (cleared || staleInputs.length > 0 || chat.foregroundError || hasStaleBodyOps || hasOrphanAssistantPlaceholders) {
         const clearedTurns = [...turns]
         await updateChat(chat.id, current => {
           if (!current) return undefined
           let changed = false
+          const staleBodies = []
+          for (const op of Object.values(current.timeline?.operations || {})) {
+            if (op?.kind === 'body' && op.status === 'running' && (currentTurn === 0 || Number(op.turn) !== currentTurn)) {
+              if (closeBodyOperationAsTerminal(op, { fallbackStatus: 'cancelled', interruptError: '新一轮开始前已清理残留正文操作' })) {
+                staleBodies.push(op)
+                changed = true
+              }
+            }
+          }
+          if (staleBodies.length > 0 || (current.messages || []).some(row => isUncommittedBodyPlaceholder(row) && (currentTurn === 0 || Number(row.turn) !== currentTurn))) {
+            if (retireUncommittedBodyPlaceholders(current, staleBodies, { pruneOrphanAssistants: true })) changed = true
+          }
           if (pruneSupersededTailPlayerInputs(current, {
             events: sessionEvents(session),
             nodes: session.surface?.nodes || [],

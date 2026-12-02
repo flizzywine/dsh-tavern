@@ -486,8 +486,11 @@ export function createBackgroundTaskCoordinator(options = {}) {
         const state = await (store.readRecoveryState || store.readState)(chatId)
         if (state?.timeline?.schemaVersion === 1) {
           const operations = Object.values(state.timeline.operations || {})
+          const orphan = operation => !(Number(options.startedBefore) > 0) || Number(operation.createdAt) < Number(options.startedBefore)
           const needsRecovery = operations.some(operation =>
-            operation.kind === 'agent' && operation.status === 'running' ||
+            operation.kind === 'agent' && operation.status === 'running' && orphan(operation) ||
+            operation.kind === 'variables.edit' && operation.status === 'running' ||
+            operation.kind === 'body' && operation.status === 'running' && (orphan(operation) || (options.recoverFailedBody === true && operation.bodyGeneration?.status === 'failed')) ||
             operation.kind === 'body' && ['pending', 'running'].includes(operation.background?.phase))
           if (!needsRecovery) return { chat: state, status: 'unchanged', activity: activity(state) }
         }
@@ -506,7 +509,9 @@ export function createBackgroundTaskCoordinator(options = {}) {
         return { chat: source, status: 'stale', activity: activity(source) }
       }
       const next = timeline.apply({ chat: source, intent: { kind: 'background.recover', cancelDelivery: Boolean(options.operationId),
-        ...(options.operationId ? { operationId: options.operationId } : {}), ...(options.startedBefore ? { startedBefore: options.startedBefore } : {}) } })
+        ...(options.operationId ? { operationId: options.operationId } : {}),
+        ...(options.startedBefore ? { startedBefore: options.startedBefore } : {}),
+        ...(options.recoverFailedBody ? { recoverFailedBody: true } : {}) } })
       if (next.value.status !== 'unchanged') { await store.writeChat(next.chat, { source: 'background.recover' }); slotReleased(chatId) }
       return { chat: next.chat, status: next.value.status, activity: activity(next.chat) }
     })
