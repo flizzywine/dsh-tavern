@@ -85,6 +85,7 @@ async function signalGroup(pid, signal, deadline) {
 }
 
 async function cleanTree({ directory, pid, root, childExited, killGraceMs, cleanupTimeoutMs }) {
+  const windows = process.platform === 'win32'
   const deadline = Date.now() + cleanupTimeoutMs
   const failures = []
   const known = new Set(pid ? [pid] : [])
@@ -101,7 +102,7 @@ async function cleanTree({ directory, pid, root, childExited, killGraceMs, clean
     }
   }
   try { discover() } catch (error) { failures.push(error.message) }
-  if (process.platform === 'win32') {
+  if (windows) {
     // Let job owners terminate their contained processes and record an actual
     // ActiveProcesses=0 result before stopping the wrappers with taskkill.
     const cooperativeDeadline = Math.min(deadline - 500, Date.now() + 3500)
@@ -142,10 +143,14 @@ async function cleanTree({ directory, pid, root, childExited, killGraceMs, clean
     await signal('SIGKILL')
   }
   let live = [...known]
-  while (Date.now() < deadline) {
+  while (true) {
+    const expired = Date.now() >= deadline
+    // The Windows snapshot is synchronous: use current liveness even if the
+    // last timer or taskkill returned at the deadline, not the previous sample.
+    if (expired && !windows) break
     try {
       discover()
-      if (process.platform === 'win32') {
+      if (windows) {
         // Ask the OS per PID (libuv opens the process and checks its exit code) instead of listing every
         // process with tasklist: on slow machines tasklist outlives the few seconds left of this budget,
         // is killed, and a finished install was then reported as unverifiable and locked.
@@ -161,10 +166,12 @@ async function cleanTree({ directory, pid, root, childExited, killGraceMs, clean
         }
       }
     } catch (error) { failures.push(error.message); break }
-    if (live.length === 0 && childExited()) break
+    // On Windows the wrapper PID is already in `known`. Its local exit event
+    // may arrive late or not at all; PID liveness and job receipts settle safety.
+    if (expired || (live.length === 0 && (windows || childExited()))) break
     await delay(Math.min(25, Math.max(1, deadline - Date.now())))
   }
-  if (process.platform === 'win32') {
+  if (windows) {
     for (const processId of known) {
       if (existsSync(path.join(directory, `windows-job-${processId}.json`)) && !windowsTreeStopped(directory, processId, registered)) {
         failures.push(`Windows job ${processId} has no verified empty-job receipt`)
@@ -172,8 +179,8 @@ async function cleanTree({ directory, pid, root, childExited, killGraceMs, clean
     }
   }
   if (live.length > 0) failures.push(`Installation process groups still running or unverifiable: ${live.join(', ')}`)
-  if (!childExited()) failures.push('Installation process wrapper has not exited')
-  let safe = failures.length === 0 && live.length === 0 && childExited()
+  if (!windows && !childExited()) failures.push('Installation process wrapper has not exited')
+  let safe = failures.length === 0
   if (safe) {
     try {
       for (const processId of known) {

@@ -167,6 +167,24 @@ test('lost POSIX supervisor closes its launch gate and stops owned writers', { s
   await absent(late)
 })
 
+test('Windows cleanup can finish before the local wrapper exit notification', { skip: process.platform !== 'win32' }, async t => {
+  const directory = await fixture(t)
+  const result = await runInstallationProcess(process.execPath, ['-e', 'process.exit(0)'], {
+    ...fastCleanup,
+    processDirectory: path.join(directory, 'processes'),
+    onSpawn(wrapper) {
+      // Keep the real process and job cleanup; withhold only Node's notification.
+      const emit = wrapper.emit
+      t.mock.method(wrapper, 'emit', function (event, ...args) {
+        return event === 'exit' ? true : emit.call(this, event, ...args)
+      })
+    },
+  })
+  assert.equal(result.status, 0)
+  assert.equal(result.safe, true)
+  assert.deepEqual(result.remainingProcessGroups, [])
+})
+
 test('Windows containment publishes a suspended-assigned job before resuming it', async () => {
   const source = await readFile(new URL('../bin/installation-process.mjs', import.meta.url), 'utf8')
   const create = source.indexOf('Check(CreateProcess(null, line')
