@@ -4339,6 +4339,7 @@ export async function apply(ctx) {
         requestCoordinates.set(sessionId, Object.assign({}, requestCoordinates.get(sessionId), {
           frame: {
             frameId: frame.frameId,
+            operationId: frame.operationId,
             branchId: frame.branchId,
             basedOnRevision: frame.basedOnRevision,
             source: frame.source,
