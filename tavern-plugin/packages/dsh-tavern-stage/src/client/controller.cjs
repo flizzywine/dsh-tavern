@@ -1105,14 +1105,16 @@ function GalStage(props) {
     const voice = (leasing || !beatHeld && !cgHeld && !sourceWidget.phoneBeat) && current && current.voice;
     const player = voicePlayer.get();
     const playingHere = Boolean(voice && player && player.owner === voice.owner && player.id === voice.id);
+    // A phone voice message that is the current beat is not the stage's own line (no autoplay, no status), but V replays it.
+    const replayVoice = voice || (!beatHeld && !cgHeld && sourceWidget.phoneVoice && current && current.voice) || null;
     function replay() {
         forkLipSync.wake();
         if (readerPanel) { reader?.command('replay'); return; }
-        if (!voice) return;
+        if (!replayVoice) return;
         playEvents.emit('voice_replay', sessionId, { turn, page });
         const now = voicePlayer.get();
-        if (playingHere && now && now.audio) { now.audio.currentTime = 0; now.audio.play().catch(() => {}); }
-        else voice.click();
+        if (now && now.audio && now.owner === replayVoice.owner && now.id === replayVoice.id) { now.audio.currentTime = 0; now.audio.play().catch(() => {}); }
+        else replayVoice.click();
     }
     // A title card (报幕) is a blocking one-shot: its play lasts until it ends (done), so the line waits for it.
     const [title, setTitle] = React.useState(null);
@@ -1560,7 +1562,7 @@ function GalStage(props) {
     }
     // Mixer and Config: cheap previews (a short built-in one-shot, the current voice line).
     const testSfx = pack.audio?.sfx[0]?.url;
-    const mixTests = { voice: voice || reader?.voiced ? replay : null, sfx: testSfx ? () => stageSfx.play(testSfx) : null };
+    const mixTests = { voice: replayVoice || reader?.voiced ? replay : null, sfx: testSfx ? () => stageSfx.play(testSfx) : null };
     // Boxless narration (centre dim / image band) is opt-in: only a skin that declares art.narration gets a layout; every
     // other skin keeps its own narration box (a figure under classic must not read as another skin).
     const narrationPresentation=React.useRef(null);

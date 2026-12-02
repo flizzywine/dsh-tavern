@@ -14423,6 +14423,8 @@ function useWidgetStage(props) {
     for (const item of projected) if (isPhoneRef(item.ref)) item.settings.skinLook=phoneLook;
     useWidgetSettingsFeedback(props,projected,context);
     const phoneBeat=projected.some(item=>isPhoneRef(item.ref) && item.source?.current);
+    // the current phone beat is a voice message whose line has a voice: the stage's replay key (V) plays it as the voice bar does.
+    const phoneVoice=projected.some(item=>isPhoneRef(item.ref) && item.source?.current && item.source.messages.some(row=>row.id===item.source.current.id && row.form==='voice' && row.voice));
     // phone lines are read in the phone (or its banner) while the dialogue box stays up with
     // the last line from outside the phone; only a failed phone gives its line back to the box.
     const phoneLine=projected.some(item=>isPhoneRef(item.ref) && item.source?.current && !item.failed);
@@ -14471,7 +14473,7 @@ function useWidgetStage(props) {
         }
         if (changed) redraw(n=>n+1);
     });
-    return {items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
+    return {items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneVoice,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
         scroll:event=>{if (scrollOwner && !closed) sandbox.scroll(scrollOwner.identity,event.deltaY,event.deltaMode);},viewport:geometry?.viewport,narrow:geometry?.viewport.width<700,portrait,action,place,clampPlace,adjust,resize,openKey:projected.find(item=>item.requestedState==='open')?.key,
         // The typed text reaches the widgets only while one of them shows this page's line: every typing step re-renders
         // the whole stage, which on other pages only cost a phone's main thread.
@@ -15690,14 +15692,16 @@ function GalStage(props) {
     const voice = (leasing || !beatHeld && !cgHeld && !sourceWidget.phoneBeat) && current && current.voice;
     const player = voicePlayer.get();
     const playingHere = Boolean(voice && player && player.owner === voice.owner && player.id === voice.id);
+    // A phone voice message that is the current beat is not the stage's own line (no autoplay, no status), but V replays it.
+    const replayVoice = voice || (!beatHeld && !cgHeld && sourceWidget.phoneVoice && current && current.voice) || null;
     function replay() {
         forkLipSync.wake();
         if (readerPanel) { reader?.command('replay'); return; }
-        if (!voice) return;
+        if (!replayVoice) return;
         playEvents.emit('voice_replay', sessionId, { turn, page });
         const now = voicePlayer.get();
-        if (playingHere && now && now.audio) { now.audio.currentTime = 0; now.audio.play().catch(() => {}); }
-        else voice.click();
+        if (now && now.audio && now.owner === replayVoice.owner && now.id === replayVoice.id) { now.audio.currentTime = 0; now.audio.play().catch(() => {}); }
+        else replayVoice.click();
     }
     // A title card (报幕) is a blocking one-shot: its play lasts until it ends (done), so the line waits for it.
     const [title, setTitle] = React.useState(null);
@@ -16145,7 +16149,7 @@ function GalStage(props) {
     }
     // Mixer and Config: cheap previews (a short built-in one-shot, the current voice line).
     const testSfx = pack.audio?.sfx[0]?.url;
-    const mixTests = { voice: voice || reader?.voiced ? replay : null, sfx: testSfx ? () => stageSfx.play(testSfx) : null };
+    const mixTests = { voice: replayVoice || reader?.voiced ? replay : null, sfx: testSfx ? () => stageSfx.play(testSfx) : null };
     // Boxless narration (centre dim / image band) is opt-in: only a skin that declares art.narration gets a layout; every
     // other skin keeps its own narration box (a figure under classic must not read as another skin).
     const narrationPresentation=React.useRef(null);
