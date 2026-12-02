@@ -363,13 +363,16 @@ function textMarkTimes(text, ranges) {
 // A voice that reads `text` whole over the words a view covers. cover: {text: the words the view shows, ranges: the marks
 // there (textMarkPageRanges), place: where their taps are kept}. -> {maskedText: what a voice no mixer reaches (browser
 // speech) reads instead, masks(): read as the line starts, the spans still shut {spans: [[from, to]], noise: the first
-// mark's cover sound} or null}; false when the voice reads other words (a translation): it cannot be covered.
+// mark's cover sound} or null}. A voice that reads other words (a translation: its quotes are not in it) is covered where
+// the displayed marks fall in the displayed text, as shares of the whole line: an estimate, but the line is still heard
+// and its page keeps the length of a voiced page.
 function textMarkVoice(text, cover) {
-    const value = String(text || '');
-    const found = value === cover.text ? cover.ranges : textMarkRanges(value, [...new Set(cover.ranges.map(row => row.mark))]);
-    if (!found.length) return false;
-    const times = textMarkTimes(value, found);
-    return {maskedText: textMarkSegments(value, found).filter(row => !row.range).map(row => row.text).join(''),
+    const value = String(text || ''), marks = [...new Set(cover.ranges.map(row => row.mark))];
+    const found = value === cover.text ? cover.ranges : textMarkRanges(value, marks);
+    const exact = marks.every(mark => found.some(row => row.mark === mark));
+    const times = textMarkTimes(exact ? value : cover.text, exact ? found : cover.ranges);
+    const covered = exact ? found : times.map(row => ({...row, start: Math.round(row.from * value.length), end: Math.round(row.to * value.length)}));
+    return {maskedText: textMarkSegments(value, covered).filter(row => !row.range).map(row => row.text).join(''),
         masks: () => {
             const shut = times.filter(row => !row.mark.kind.open?.(cover.place, row.mark.index));
             return shut.length ? {spans: shut.map(row => [row.from, row.to]), noise: shut[0].mark.kind.noise} : null;
@@ -7633,8 +7636,11 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') module.expor
 function createStageDisplayConsumers({React,displays,ambience,sfx,voice}){
 let disposed=false;const instances=new Set();
 // The runner awaits these actual consumer acknowledgements before retiring outgoing pins.
-function useStageConsumers(sessionId, store, onEvent, performanceAdapter, cgAdapter, modAdapter) {
+// voiceCover(value, token, state): the voice a shown page speaks, as the stage reads that page's voice (controller.cjs
+// stageShownVoice: over its covered words) - the line it plays is the one the stage's AUTO waits for.
+function useStageConsumers(sessionId, store, onEvent, performanceAdapter, cgAdapter, modAdapter, voiceCover) {
     const event = React.useRef(onEvent); event.current = onEvent;
+    const coverSink=React.useRef(voiceCover);coverSink.current=voiceCover;
     const performanceSink=React.useRef(performanceAdapter);performanceSink.current=performanceAdapter;
     const cgSink=React.useRef(cgAdapter);cgSink.current=cgAdapter;
     const modSink=React.useRef(modAdapter);modSink.current=modAdapter;
@@ -7678,7 +7684,7 @@ function useStageConsumers(sessionId, store, onEvent, performanceAdapter, cgAdap
                     // the runtime already waited for the page's direction (runtime-kernel.cjs stageVoiceDirectionComing); a phone
                     // page that direction chose since still never speaks on the stage.
                     if(!voice.allowed(state.director,token.anchor.para,state.settings?.config?.stage?.director===true,true))return;
-                    const handle = voice.handle(sessionId, value, state.settings?.config, token.anchor.paragraphId);
+                    const handle = voice.handle(sessionId, coverSink.current ? coverSink.current(value, token, state) : value, state.settings?.config, token.anchor.paragraphId);
                     return handle?.click({handoff:true,automatic:true});
                 }
                 if (value.url) {
@@ -11903,7 +11909,8 @@ function readVoice(sessionId,input){
     return open(sessionId,input);
 }
 // A line over covered words (descriptor.cover, the controller's text marks): synthesized whole and turned down under noise
-// where a cover is still shut (stage-audio.js mask); a voice that reads other words (a translation) is not heard.
+// where a cover is still shut (stage-audio.js mask); a voice that reads other words (a translation) is covered where the
+// shown words fall (text-marks.cjs textMarkVoice), so it still plays and auto mode waits for it.
 // (the stage bundle defines stageTextMarks; a page fixture that loads this file alone has no marks)
 const voiceMarks = typeof stageTextMarks !== 'undefined' ? stageTextMarks : typeof require === 'function' ? require('../../../dsh-presentation-protocol/src/text-marks.cjs') : null;
 function covered(request, cover) {
@@ -14690,10 +14697,24 @@ function stageTextMarkPages(pages, direction, kinds) {
         return {ranges:own.length ? stageTextMarks.textMarkPageRanges(byPara.get(para), index, own) : []};
     });
 }
+// The round's text marks per page and where their taps are kept, from the runtime state (useStageRuntime or the store's
+// snapshot): [{ranges, place}] by page. One authority for the marks a page draws and the cover of its voice - the page's own
+// voice (its replay control, AUTO's wait) and the voice the runtime plays when the page is shown (display-consumers.cjs
+// voiceCover) - so the line that sounds is the line AUTO waits for, its covered words heard as noise.
+function stageTextMarkCovers(sessionId, state) {
+    const pages = stageTextMarkPages(state.text.pages, state.director, stageViews.textMarks), turn = state.source?.turn;
+    const at = {sessionId, turn:state.textIndex.get(turn)?.nativeTurn ?? turn, source:state.director.token?.sourceKey || ''};
+    return state.text.pages.map((page, index) => ({ranges:pages[index].ranges, place:{...at, para:page.anchor.para}}));
+}
 // A page's voice over its covered words (speech.cjs covered: a covered name is heard as noise, never as words).
-// text: the words the view shows; ranges: its marks there; place: where their taps are kept.
-function stageTextMarkVoice(voice, text, ranges, place) {
-    return voice && ranges.length ? {...voice, cover:{text, ranges, place}} : voice;
+// text: the words the view shows; cover: the page's {ranges, place} (stageTextMarkCovers).
+function stageTextMarkVoice(voice, text, cover) {
+    return voice && cover.ranges.length ? {...voice, cover:{text, ranges:cover.ranges, place:cover.place}} : voice;
+}
+// The voice the runtime plays as a page is shown (display-consumers.cjs play): the shown page's voice over its covered words.
+function stageShownVoice(sessionId, state, value, anchor) {
+    const index = state.text.pages.findIndex(page => page.anchor.paragraphId === anchor.paragraphId && page.anchor.offset === anchor.offset);
+    return index < 0 ? value : stageTextMarkVoice(value, state.text.pages[index].text, stageTextMarkCovers(sessionId, state)[index]);
 }
 // The marks of a text a view shows, drawn by their mods' Mark (place: where the taps are kept, still: reduced motion).
 function stageTextMarkRender(ranges, place, still) {
@@ -14910,10 +14931,9 @@ function GalStage(props) {
     const voiceAvailable = stageVoiceAvailable();
     // the mods' text marks over this round's words (features.cjs textMark, text-marks.cjs): each page carries its ranges,
     // and its voice covers the marked words with noise.
-    const textMarkPages = stageTextMarkPages(runtime.text.pages, runtime.director, stageViews.textMarks);
-    const markTurn = {sessionId, turn:runtime.textIndex.get(turn)?.nativeTurn ?? turn, source:runtime.director.token?.sourceKey || ''};
-    const storyPages = runtime.text.pages.map((page, index) => ({...page, para:page.anchor.para, textMarks:textMarkPages[index].ranges,
-        voice:stageVoiceHandle(sessionId,stageTextMarkVoice(page.voice,page.text,textMarkPages[index].ranges,{...markTurn, para:page.anchor.para}),config,page.anchor.paragraphId,voiceAvailable)}));
+    const textMarkCovers = stageTextMarkCovers(sessionId, runtime);
+    const storyPages = runtime.text.pages.map((page, index) => ({...page, para:page.anchor.para, textMarks:textMarkCovers[index].ranges, textMarkPlace:textMarkCovers[index].place,
+        voice:stageVoiceHandle(sessionId,stageTextMarkVoice(page.voice,page.text,textMarkCovers[index]),config,page.anchor.paragraphId,voiceAvailable)}));
     const turnIndex = turns.indexOf(turn);
     const [restored, setRestored] = React.useState(null);
     const restoreLoading = React.useRef(null);
@@ -15783,7 +15803,8 @@ function GalStage(props) {
             effects:effect.kind === 'beat' ? [{...effect,nonce:token.id}] : old.effects,
             emotes:effect.kind === 'emote' ? [{...effect,nonce:token.id}] : old.emotes}));
     // A page turn while skipping also ends the title it showed (stageSkipShows: nothing outlives its page).
-    },performanceLayer.accept,cg.accept,{play:modPerformances.play,cancel:intent=>{modPerformances.cancel(intent);takeover.cancel();if(skippingRef.current)endTitle();}});
+    },performanceLayer.accept,cg.accept,{play:modPerformances.play,cancel:intent=>{modPerformances.cancel(intent);takeover.cancel();if(skippingRef.current)endTitle();}},
+    (value,token,state)=>stageShownVoice(sessionId,state,value,token.anchor));
     React.useLayoutEffect(() => { runtime.store.dispatch({type:'STAGE_REVEAL', revealed:stageRevealed}); }, [stageRevealed, runtime.store]);
     // The runtime voices story lines as they are presented; a lease line speaks when it is first shown, unread, through the
     // same stage speech handle and player (skip is silent: a line shown under SKIP stays silent when the skip stops on it).
@@ -16137,7 +16158,7 @@ function GalStage(props) {
         if (shift >= 0) {
             const start = Array.from(current.text).slice(0, subtitles.cards[card]?.start || 0).join('').length;
             const ranges = stageTextMarks.textMarkShift(current.textMarks, start, subtitles.text.length).map(row => ({...row, start:row.start + shift, end:row.end + shift}));
-            own = stageTextMarkRender(ranges, {...markTurn, para:current.para}, reading.reducedMotion === true);
+            own = stageTextMarkRender(ranges, current.textMarkPlace, reading.reducedMotion === true);
         }
         const all = stageTextMarks.textMarksHighlighted(shownText, activeSkin?.textStyle?.highlight, own, React.createElement);
         return all.length ? all : undefined;

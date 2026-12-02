@@ -2,8 +2,11 @@
 function createStageDisplayConsumers({React,displays,ambience,sfx,voice}){
 let disposed=false;const instances=new Set();
 // The runner awaits these actual consumer acknowledgements before retiring outgoing pins.
-function useStageConsumers(sessionId, store, onEvent, performanceAdapter, cgAdapter, modAdapter) {
+// voiceCover(value, token, state): the voice a shown page speaks, as the stage reads that page's voice (controller.cjs
+// stageShownVoice: over its covered words) - the line it plays is the one the stage's AUTO waits for.
+function useStageConsumers(sessionId, store, onEvent, performanceAdapter, cgAdapter, modAdapter, voiceCover) {
     const event = React.useRef(onEvent); event.current = onEvent;
+    const coverSink=React.useRef(voiceCover);coverSink.current=voiceCover;
     const performanceSink=React.useRef(performanceAdapter);performanceSink.current=performanceAdapter;
     const cgSink=React.useRef(cgAdapter);cgSink.current=cgAdapter;
     const modSink=React.useRef(modAdapter);modSink.current=modAdapter;
@@ -47,7 +50,7 @@ function useStageConsumers(sessionId, store, onEvent, performanceAdapter, cgAdap
                     // the runtime already waited for the page's direction (runtime-kernel.cjs stageVoiceDirectionComing); a phone
                     // page that direction chose since still never speaks on the stage.
                     if(!voice.allowed(state.director,token.anchor.para,state.settings?.config?.stage?.director===true,true))return;
-                    const handle = voice.handle(sessionId, value, state.settings?.config, token.anchor.paragraphId);
+                    const handle = voice.handle(sessionId, coverSink.current ? coverSink.current(value, token, state) : value, state.settings?.config, token.anchor.paragraphId);
                     return handle?.click({handoff:true,automatic:true});
                 }
                 if (value.url) {
