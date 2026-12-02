@@ -12,6 +12,8 @@ export const RULES_FORMAT = 'dsh-rules'
 export const AWAITING_STOP = '把这些选项用平常的话告诉玩家，然后停笔等他选；不要替他选。'
 // …when one of them is a condition the manager reports (a choice by gm): the player hears what it asks of him first.
 export const AWAITING_STOP_GM = '把这些选项和标着 by gm 的条件用平常的话告诉玩家，然后停笔等他选；不要替他选。他回复后用 op=choose 交上他的选择，by gm 的条件由你照他的回复和故事判断后一起交上。'
+// …when the roll is a teammate's: the manager decides for them now, having seen the dice and what each value does.
+export const awaitingStopTeammate = who => '这是' + who + '自己的选择，不问玩家：看清骰面和每个取值换来什么（preview），按' + who + '的性格和处境，在这条回复里接着用 op=choose 替' + who + '交上（标着 by gm 的条件照故事判断一起交上），再照结果往下写。'
 const NAME = /^[A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff]*$/
 const MAX_RULES_BYTES = 256 * 1024
 // Variable path segments the rules may not name: MVU's own data and prototype names.
@@ -1402,9 +1404,11 @@ function previews(rules, state, request, seed, made, choice, open, actor) {
 // that already reaches past them (a choice the record did not list yet) answers the later asks too, with defaults.
 function settleOrWait(rules, state, prepared, request, seed, answers, asking, ahead = false) {
   const head = headOf(prepared, seed), { action, scope, values, actor } = prepared
-  // A teammate's ruling does not wait: the manager gives its choices in the act (choice), the rest take their defaults.
-  const teammate = Boolean(actor && actor.who !== actor.base.party.player)
-  const result = resolve(rules, state, prepared, answers, item => teammate || (Boolean(asking?.has(item.id) || ahead) && item.by !== 'gm'))
+  // A teammate's ruling never waits for the player. Without dice the manager gives its choices in the act (choice), the
+  // rest take their defaults; a roll's choices read its dice, so they wait for the manager to see them (op=choose in the
+  // same reply): a count of 3s given blind before the roll once spent an assurance to take a rolled 3 away.
+  const teammate = Boolean(actor && actor.who !== actor.base.party.player), oneShot = teammate && !head.dice
+  const result = resolve(rules, state, prepared, answers, item => oneShot || (Boolean(asking?.has(item.id) || ahead) && item.by !== 'gm'))
   if (result.done) {
     const done = result.done
     return compact({ ...head, faces: done.faces, status: 'settled', ...(asking ? { choice: done.chosen } : {}), outcome: done.outcome, ...done.show, text: done.text, report: done.report, changes: done.changes, stop: done.stop })
@@ -1418,7 +1422,7 @@ function settleOrWait(rules, state, prepared, request, seed, answers, asking, ah
   const decided = decidedOutcome(action, scope, unknown)
   return compact({ ...head, ...(head.faces ? { faces: struckFaces(action, prepared, unknown).faces } : {}), status: 'awaiting', choice: made, ...showOf(decided), ...(decided && action.outcomes.some(row => row.tone) ? { decided: outcomeOf(decided) } : {}),
     report: reportOf(action.report, scope, unknown), choices: open,
-    stop: open.some(row => row.by === 'gm') ? AWAITING_STOP_GM : AWAITING_STOP })
+    stop: teammate ? awaitingStopTeammate(actor.who) : open.some(row => row.by === 'gm') ? AWAITING_STOP_GM : AWAITING_STOP })
 }
 
 /**
@@ -1428,7 +1432,10 @@ function settleOrWait(rules, state, prepared, request, seed, answers, asking, ah
 export function runRulesAction(rules, state, request, seed) {
   const { own, view, actor, ask } = actorOf(rules, state, request)
   const prepared = { ...prepare(own, view, ask, seed, actor), actor }
-  return settleOrWait(own, view, prepared, ask, seed, actor && actor.who !== rules.party.player ? choiceOf(request.choice) : {}, null)
+  const teammate = Boolean(actor && actor.who !== rules.party.player), given = choiceOf(request.choice)
+  // A roll's choices are made once its dice are seen, the teammate's as well (settleOrWait).
+  if (teammate && Object.keys(prepared.dice).length && Object.keys(given).length) throw new Error(prepared.action.label + ' rolls dice: ' + actor.who + '\'s choices are made after seeing them. Submit this act without choice; the result lists each choice with what every value does, then give ' + actor.who + '\'s choice with op=choose in this reply')
+  return settleOrWait(own, view, prepared, ask, seed, teammate ? given : {}, null)
 }
 const choiceOf = choice => choice && typeof choice === 'object' && !Array.isArray(choice) ? choice : {}
 
