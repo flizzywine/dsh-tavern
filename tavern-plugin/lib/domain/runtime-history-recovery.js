@@ -3,7 +3,7 @@ import { withConversationReadLane } from './conversation-read-lanes.js'
 
 export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
   requestPerformance, recoverRegeneration, chatPersistence, readChat, writeChat,
-  presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, mvuSettlementReconciler,
+  presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, autoCompaction, mvuSettlementReconciler,
   logger = console,
 }) {
   setImmediate(() => {
@@ -20,6 +20,7 @@ export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
       // Work started since startup belongs to this process.
       recoverHandoff: ids => requestPerformance.stage('recovery.handoff', () => foregroundHandoff.recover(ids, { startedBefore })),
       recoverCandidates: ids => requestPerformance.stage('recovery.candidates', () => candidateTasks.recover(ids, { startedBefore })),
+      recoverCompaction: ids => requestPerformance.stage('recovery.compaction', () => autoCompaction?.recoverOrphaned?.(ids, { startedBefore })),
       scanSettlement: () => mvuSettlementReconciler.scan(),
       logger,
     }))).catch(error => logger.error('dsh-tavern: 后台恢复历史对话失败', error?.message || error))
@@ -28,7 +29,7 @@ export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
 
 // Restart republishes sidebar metadata, not a new story observation. Actual
 // recovery writes still pass through the normal timeline/observer write ports.
-export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlice,readChat,restoreChat,writeChat,syncSummary,recoverHandoff,recoverCandidates,scanSettlement,logger=console}) {
+export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlice,readChat,restoreChat,writeChat,syncSummary,recoverHandoff,recoverCandidates,recoverCompaction=async()=>{},scanSettlement,logger=console}) {
   const active=[]
   for (const row of index.chats || []) {
     try { await recoverRegeneration(row.id) }
@@ -47,6 +48,7 @@ export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlic
   }
   await recoverHandoff(active)
   await recoverCandidates(active)
+  await recoverCompaction(active)
   // Durable running operations must be converted before settlement scans them.
   void scanSettlement()
 }

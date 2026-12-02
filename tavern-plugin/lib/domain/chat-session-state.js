@@ -102,7 +102,9 @@ export function settlementTurn(chat) {
     const messages = Array.isArray(chat && chat.messages) ? chat.messages : []
     for (let index = messages.length - 1; index >= 0; index--) {
       const message = messages[index]
-      if (message && message.role === 'assistant' && Number.isFinite(Number(message.turn))) return Number(message.turn)
+      if (message && message.role === 'assistant'
+        && !(message.placeholder === true && message.regenerationDiscarded !== true)
+        && Number.isFinite(Number(message.turn))) return Number(message.turn)
     }
     return 0
   }

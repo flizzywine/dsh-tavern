@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
-import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
+import { createStoryTimeline, latestCommittedAssistant, latestCommittedAssistantIndex } from '../tavern-plugin/lib/domain/story-timeline.js'
+import { createAutoCompaction } from '../tavern-plugin/lib/domain/auto-compaction.js'
+import { settlementTurn } from '../tavern-plugin/lib/domain/chat-session-state.js'
 import { createBackgroundTaskCoordinator } from '../tavern-plugin/lib/domain/background-task-coordinator.js'
 import { createMvuSettlementEngine } from '../tavern-plugin/lib/domain/mvu-settlement-engine.js'
 import { createMvuSettlementEffect } from '../tavern-plugin/lib/domain/mvu-settlement-effect.js'
@@ -364,4 +366,122 @@ test('失败正文占位不阻塞从最后已提交轮次创建分支，且拒�
   assert.equal(resolved.messageIndex, 2)
   assert.equal(resolved.turn, 2)
   assert.deepEqual(resolved.state.messages.map(m => m.text), ['开场', '进门', '她抬头看你。'])
+})
+
+test('启动恢复同步收束残留 settleStatus 与孤儿 ledgerTask，恢复后允许分叉', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'settle-ledger-recovery-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const persistence = createChatPersistence({ store: createChatJournalStore({ dataRoot: root, newConversations: true }) })
+  const timeline = createStoryTimeline({ now: () => 5000 })
+
+  const chat = {
+    id: 'chat-settle', sessionId: 'session-settle', mode: 'story', updatedAt: 1000,
+    settleStatus: 'running', settleError: null,
+    ledgerTask: { status: 'running', from: 1, through: 2, error: '' },
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, text: '开场' },
+      { role: 'user', turn: 2, text: '推门' },
+      { role: 'assistant', turn: 2, text: '门开了' }
+    ],
+    timeline: {
+      schemaVersion: 1, branchId: 'b1', revision: 2, checkpoints: [], participants: {}, updatedAt: 1000,
+      operations: {
+        'body-2': {
+          id: 'body-2', kind: 'body', role: 'body', status: 'completed', turn: 2,
+          committedBranchId: 'b1', committedRevision: 2, completedAt: 1000,
+          background: { phase: 'running', role: 'settlement', updatedAt: 1000 }
+        },
+        'agent-2': {
+          id: 'agent-2', kind: 'agent', role: 'settlement', status: 'running',
+          roundOperationId: 'body-2', basedOn: { branchId: 'b1', revision: 2 }, createdAt: 1000
+        }
+      }
+    }
+  }
+  await persistence.write(chat)
+  const store = {
+    readChat: id => persistence.read(id),
+    writeChat: (...args) => persistence.write(...args),
+    readState: id => persistence.readSessionState(id),
+    updateChat: (...args) => persistence.update(...args)
+  }
+  const tasks = createBackgroundTaskCoordinator({ timeline, store })
+
+  // Before recovery, fork is blocked by running settlement & settleStatus.
+  assert.throws(() => assertConversationForkable(chat), /状态结算/)
+
+  const recovered = await tasks.recover({ id: 'chat-settle' }, { startedBefore: 2000 })
+  assert.equal(recovered.status, 'recovered')
+  const saved = await persistence.read('chat-settle')
+  assert.equal(saved.timeline.operations['body-2'].background.phase, 'failed')
+  assert.equal(saved.settleStatus, 'failed')
+  assert.equal(saved.ledgerTask.status, 'failed')
+  // After recovery, fork is no longer deadlocked by stale settleStatus.
+  assert.equal(assertConversationForkable(saved), true)
+})
+
+test('启动恢复收束孤儿 running contextCompaction，保留启动后活跃压缩并确认原生证据', async () => {
+  const chats = new Map([
+    ['orphan', {
+      id: 'orphan', sessionId: 'front-1', mode: 'story',
+      contextCompaction: {
+        operation: {
+          id: 'cmp-old', status: 'running', startedAt: 1000, rounds: ['1', '2'],
+          foregroundSessionId: 'front-1', backgroundSessionId: 'bg-1',
+          foreground: { status: 'dispatching', before: 10 },
+          background: { status: 'pending' }
+        }
+      }
+    }],
+    ['live', {
+      id: 'live', sessionId: 'front-2', mode: 'story',
+      contextCompaction: {
+        operation: {
+          id: 'cmp-live', status: 'running', startedAt: 3000, rounds: ['1'],
+          foregroundSessionId: 'front-2',
+          foreground: { status: 'dispatching', before: 5 }
+        }
+      }
+    }],
+    ['healthy', { id: 'healthy', sessionId: 'front-3', mode: 'story' }]
+  ])
+  const updates = []
+  const service = createAutoCompaction({
+    readMetadataById: async id => structuredClone(chats.get(id)),
+    updateChat: async (id, mutate) => {
+      updates.push(id)
+      const next = mutate(structuredClone(chats.get(id)))
+      chats.set(id, next)
+      return structuredClone(next)
+    },
+    checkpoint: async () => 42,
+    recover: async (target, before) => target === 'front-1' && before === 10 ? 'succeeded' : 'unknown'
+  })
+
+  assert.equal(service.blocked(chats.get('orphan')), true)
+  const count = await service.recoverOrphaned(['orphan', 'live', 'healthy'], { startedBefore: 2000 })
+  assert.equal(count, 1)
+  assert.deepEqual(updates, ['orphan'])
+  assert.equal(chats.get('orphan').contextCompaction.operation.status, 'partial')
+  assert.equal(chats.get('orphan').contextCompaction.operation.foreground.status, 'succeeded')
+  assert.equal(chats.get('orphan').contextCompaction.operation.background.status, 'failed')
+  assert.equal(service.blocked(chats.get('orphan')), false)
+  assert.equal(chats.get('live').contextCompaction.operation.status, 'running')
+})
+
+test('已提交正文辅助函数与 body.edit / body.polish 均跳过未提交占位助手行', () => {
+  const messages = [
+    { role: 'assistant', greeting: true, turn: 1, text: '开场' },
+    { role: 'user', turn: 2, text: '推门' },
+    { role: 'assistant', turn: 2, text: '门开了' },
+    { role: 'assistant', turn: 3, text: '', placeholder: true }
+  ]
+  assert.equal(latestCommittedAssistantIndex(messages), 2)
+  assert.equal(latestCommittedAssistant(messages).turn, 2)
+  assert.equal(settlementTurn({ messages }), 2)
+
+  const timeline = createStoryTimeline()
+  const chat = { id: 'c', mode: 'story', messages }
+  assert.throws(() => timeline.apply({ chat, intent: { kind: 'body.edit', turn: 3, patch: { text: '改' } } }), /只能编辑最后一轮正文/)
+  assert.throws(() => timeline.apply({ chat, intent: { kind: 'body.polish', turn: 3, patch: { text: '精修' } } }), /只能精修最后一轮正文/)
 })

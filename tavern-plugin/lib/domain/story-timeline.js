@@ -55,6 +55,26 @@ export function isUncommittedBodyPlaceholder(message) {
     && message.placeholder === true && message.regenerationDiscarded !== true)
 }
 
+export function isCommittedAssistantMessage(message, { includeGreeting = true } = {}) {
+  if (!message || typeof message !== 'object' || message.role !== 'assistant') return false
+  if (!includeGreeting && message.greeting === true) return false
+  return !isUncommittedBodyPlaceholder(message)
+}
+
+export function latestCommittedAssistantIndex(messages, options) {
+  const list = Array.isArray(messages) ? messages : []
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (isCommittedAssistantMessage(list[index], options)) return index
+  }
+  return -1
+}
+
+export function latestCommittedAssistant(messages, options) {
+  const list = Array.isArray(messages) ? messages : []
+  const index = latestCommittedAssistantIndex(list, options)
+  return index >= 0 ? list[index] : undefined
+}
+
 export function closeBodyOperationAsTerminal(operation, { now = Date.now, fallbackStatus = 'cancelled', interruptError = '' } = {}) {
   if (!operation || operation.kind !== 'body' || operation.status !== 'running') return false
   const failedBody = operation.bodyGeneration?.status === 'failed'
@@ -543,7 +563,7 @@ export function createStoryTimeline(options = {}) {
       if (operation.kind !== 'agent' || (operation.status !== 'running'
         && !(intent.cancelDelivery === true && operation.role === 'settlement' && operation.status === 'deferred'))) continue
       if (!orphan(operation)) continue
-      const target = (chat.messages || []).findLast(message => message.role === 'assistant' && !isUncommittedBodyPlaceholder(message))
+      const target = latestCommittedAssistant(chat.messages)
       const delivery = target?.mvu?.pending ? target.mvu.delivery : null
       const recoverable = intent.cancelDelivery !== true && operation.role === 'settlement' && delivery?.version === 1
         && delivery.branchId === operation.basedOn?.branchId && delivery.revision === operation.basedOn?.revision
@@ -573,6 +593,28 @@ export function createStoryTimeline(options = {}) {
         ['pending', 'running'].includes(background.background.phase) && latest?.status !== 'deferred' && (!latest || orphan(latest))
       if (interruptedRole !== '' || orphaned) {
         background.background = { phase: 'failed', role: 'settlement', reason: 'interrupted', updatedAt: now() }
+        if (['pending', 'running', 'waiting-runtime'].includes(str(chat.settleStatus))) {
+          chat.settleStatus = 'failed'
+          if (!chat.settleError) chat.settleError = '后台结算已中断，可重试结算'
+        }
+        changed = true
+      }
+    }
+    if (!intent.operationId) {
+      const operations = Object.values(chat.timeline.operations)
+      const activeSettlement = (background?.background && ['pending', 'running'].includes(background.background.phase))
+        || operations.some(op => op.kind === 'agent' && op.role === 'settlement' && ['running', 'deferred'].includes(op.status))
+      const openingOnly = Array.isArray(chat.messages) && chat.messages.length === 1 && chat.messages[0]?.greeting === true
+      if (!activeSettlement && !openingOnly && ['pending', 'running', 'waiting-runtime'].includes(str(chat.settleStatus))) {
+        const phase = str(background?.background?.phase)
+        chat.settleStatus = phase === 'completed' ? 'done' : phase === 'failed' ? 'failed' : 'idle'
+        changed = true
+      }
+      const activeLedger = operations.some(op => op.kind === 'agent' && op.role === 'ledger' && op.status === 'running')
+      const ledgerAt = Number(chat.ledgerTask?.updatedAt || 0)
+      const ledgerOrphan = !(Number(intent.startedBefore) > 0) || (ledgerAt > 0 ? ledgerAt < Number(intent.startedBefore) : !activeLedger)
+      if (!activeLedger && ledgerOrphan && ['running', 'queued'].includes(str(chat.ledgerTask?.status))) {
+        chat.ledgerTask = { ...chat.ledgerTask, status: 'failed', error: chat.ledgerTask.error || '台账整理已中断，请重试。', updatedAt: now() }
         changed = true
       }
     }
@@ -676,7 +718,7 @@ export function createStoryTimeline(options = {}) {
     }
     else if (intent.kind === 'body.edit') {
       cancelWidgetVariableEdits(chat)
-      const index = chat.messages.findLastIndex(message => message?.role === 'assistant')
+      const index = latestCommittedAssistantIndex(chat.messages)
       if (index !== chat.messages.length - 1 || chat.messages[index]?.greeting || Number(chat.messages[index]?.turn) !== Number(intent.turn)) throw new Error('只能编辑最后一轮正文')
       Object.assign(chat.messages[index], intent.patch)
       delete chat.messages[index].displayRuntime
@@ -721,7 +763,7 @@ export function createStoryTimeline(options = {}) {
     else if (intent.kind === 'body.polish') {
       // 自动精修: the same reply in better words. Its settlement, choices, stage and the background
       // Agents' histories stay valid, so unlike body.edit nothing else moves, not even the revision.
-      const index = chat.messages.findLastIndex(message => message?.role === 'assistant')
+      const index = latestCommittedAssistantIndex(chat.messages)
       if (index !== chat.messages.length - 1 || chat.messages[index]?.greeting || Number(chat.messages[index]?.turn) !== Number(intent.turn)) throw new Error('只能精修最后一轮正文')
       Object.assign(chat.messages[index], intent.patch)
       delete chat.messages[index].displayRuntime

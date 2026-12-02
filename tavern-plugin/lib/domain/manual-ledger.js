@@ -65,7 +65,7 @@ export function createManualLedger({ store, runAgent, selection, beginTask, with
   // so the writes announce themselves: the open panel refreshes from the signal
   // instead of re-projecting the whole view every two seconds.
   const setTask = (chatId, status, backlog, error, sessionId) => store.updateChat(chatId, draft => {
-    draft.ledgerTask = { status, from: backlog.from, through: backlog.through, error: error ? String(error.message || error) : '' }
+    draft.ledgerTask = { status, from: backlog.from, through: backlog.through, error: error ? String(error.message || error) : '', updatedAt: Date.now() }
     return draft
   }).then(function (result) {
     onStatus(String(sessionId || ''))
@@ -142,7 +142,7 @@ export function createManualLedger({ store, runAgent, selection, beginTask, with
         // A manual edit or another consolidation since this request started wins.
         if (JSON.stringify(readLedger(current.ledger)) !== JSON.stringify(readLedger(chat.ledger))) throw new Error('台账已被修改，本次整理未保存，请重试。')
         current.ledger = { ...submission.result, consolidatedTurn: backlog.through }
-        current.ledgerTask = { status: 'done', from: backlog.from, through: backlog.through, error: '' }
+        current.ledgerTask = { status: 'done', from: backlog.from, through: backlog.through, error: '', updatedAt: Date.now() }
         current.ledgerInjection = { through: backlog.through }
         return current
       } })
@@ -153,7 +153,7 @@ export function createManualLedger({ store, runAgent, selection, beginTask, with
       await store.updateChat(chat.id, current => {
         // A cancelled old-branch worker must not resurrect its task marker after rollback.
         if (current.timeline?.branchId !== taskRun.basedOn?.branchId || current.ledgerTask?.status !== 'running' || current.ledgerTask?.through !== backlog.through) return current
-        current.ledgerTask = { status: 'failed', from: backlog.from, through: backlog.through, error: String(error.message || error) }
+        current.ledgerTask = { status: 'failed', from: backlog.from, through: backlog.through, error: String(error.message || error), updatedAt: Date.now() }
         return current
       })
       onStatus(String(sessionId || ''))

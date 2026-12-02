@@ -487,7 +487,15 @@ export function createBackgroundTaskCoordinator(options = {}) {
         if (state?.timeline?.schemaVersion === 1) {
           const operations = Object.values(state.timeline.operations || {})
           const orphan = operation => !(Number(options.startedBefore) > 0) || Number(operation.createdAt) < Number(options.startedBefore)
-          const needsRecovery = operations.some(operation =>
+          const staleSettle = ['pending', 'running', 'waiting-runtime'].includes(str(state.settleStatus))
+            && !operations.some(operation => operation.kind === 'agent' && operation.role === 'settlement'
+              && (operation.status === 'deferred' || (operation.status === 'running' && !orphan(operation))))
+          const ledgerAt = Number(state.ledgerTask?.updatedAt || 0)
+          const activeLedger = operations.some(operation => operation.kind === 'agent' && operation.role === 'ledger' && operation.status === 'running' && !orphan(operation))
+          const staleLedger = ['running', 'queued'].includes(str(state.ledgerTask?.status))
+            && !activeLedger
+            && (!(Number(options.startedBefore) > 0) || ledgerAt === 0 || ledgerAt < Number(options.startedBefore))
+          const needsRecovery = staleSettle || staleLedger || operations.some(operation =>
             operation.kind === 'agent' && operation.status === 'running' && orphan(operation) ||
             operation.kind === 'variables.edit' && operation.status === 'running' ||
             operation.kind === 'body' && operation.status === 'running' && (orphan(operation) || (options.recoverFailedBody === true && operation.bodyGeneration?.status === 'failed')) ||

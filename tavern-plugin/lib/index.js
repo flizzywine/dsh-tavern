@@ -2976,7 +2976,9 @@ export async function apply(ctx) {
     return withHostAgent(foregroundSessionHost, id, work)
   }
   autoCompaction = createAutoCompaction({
-    readChat: chatForSession, readState: sessionStateForSession, readMetadata: taskStateReader.forSession, updateChat,
+    readChat: chatForSession, readState: sessionStateForSession, readMetadata: taskStateReader.forSession,
+    readMetadataById: id => chatPersistence.readSlice(id, [], ['id', 'sessionId', 'mode', 'contextCompaction']).then(selected => selected?.chat),
+    updateChat,
     onState: (id, chat) => { const sessionId = String(chat?.sessionId || ''); if (sessionId) sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'compaction:' + Date.now() }) },
     onForegroundCompacted: sessionId => { if (sessionId) storyEvents.emit('context-compacted', { sessionId }) },
     policy: async () => (await readTavernSettings()).contextCompaction,
@@ -4659,7 +4661,7 @@ export async function apply(ctx) {
     settleRuntimeReadiness({ ok: true })
     scheduleRuntimeHistoryRecovery(recoveredIndex, startedAt, {
       requestPerformance, recoverRegeneration, chatPersistence, readChat, writeChat,
-      presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, mvuSettlementReconciler,
+      presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, autoCompaction, mvuSettlementReconciler,
     })
   } catch (error) {
     settleRuntimeReadiness({ ok: false, error })
