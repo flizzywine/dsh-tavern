@@ -18,8 +18,8 @@ test('automatic BGM shares the global and card settings page and opens music set
   await page.goto('https://settings.test/')
   await page.addScriptTag({content:await browserReactScript() + ';window.__ModuleLoader__={load(d){d.factory(name=>modules[name]??{});}};window.__dshTavernHeadless=true;'})
   await page.addScriptTag({content:(await read('lib/client.js')).replace('function createAssetPackUI(', 'window.createTestAssetPackUI=createAssetPackUI;\nfunction createAssetPackUI(').replace('return {names, get views()', 'window.stageTestNames=names;return {names, get views()')})
-  const stage = await read('packages/dsh-tavern-stage/lib/client.js')
-  await page.addScriptTag({content:stageClientModuleAsScript(stage.replace('function createStageAssetPackViews(core) {', 'window.createTestStageViews=createStageAssetPackViews;\nfunction createStageAssetPackViews(core) {window.TestAutoCastPage=StageAutoCastPage;'))})
+  const stage = await read('packages/dsh-tavern-stage/lib/client/stage-asset-pack-ui.mjs')
+  await page.addScriptTag({content:stage.replace(/export \{createStageAssetPackViews\};\s*$/, '').replace('function createStageAssetPackViews(core) {', 'window.createTestStageViews=createStageAssetPackViews;\nfunction createStageAssetPackViews(core) {window.TestAutoCastPage=StageAutoCastPage;')})
   await page.evaluate(() => {
     const React = modules.react
     window.createTestAssetPackUI(React)

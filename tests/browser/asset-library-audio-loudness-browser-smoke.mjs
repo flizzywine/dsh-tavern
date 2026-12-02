@@ -44,9 +44,9 @@ try {
   await page.addScriptTag({content:`window.__ModuleLoader__={load:definition=>definition.factory(name=>modules[name]||{})};`})
   const client = (await read('tavern-plugin/lib/client.js')).replace('function createAssetPackUI(', 'window.audioSmokeUI=createAssetPackUI;window.audioSmokeMeter=measureBrowserAudio;\nfunction createAssetPackUI(')
   await page.addScriptTag({content:client})
-  const entry = await read('tavern-plugin/packages/dsh-tavern-stage/src/client/entry.js')
+  const entry = await read('tavern-plugin/packages/dsh-tavern-stage/src/client/asset-pack-views-module.js')
   const start = entry.indexOf('function createStageAssetPackViews(core) {')
-  let stage = entry.slice(start,entry.indexOf('__STAGE_FEATURES__',start))
+  let stage = entry.slice(start,entry.indexOf('export {createStageAssetPackViews};',start))
   for (const [token,file] of Object.entries({__STAGE_CARD_STAGE_MODE__:'packages/dsh-presentation-protocol/src/card-stage-mode.cjs',__STAGE_ASSET_PACK_GEN_UI__:'packages/dsh-tavern-stage/src/client/asset-pack-gen-ui.js',__STAGE_ASSET_PACK_CARD_UI__:'packages/dsh-tavern-stage/src/client/asset-pack-card-ui.js',__STAGE_ASSET_PACK_ENGINE_UI__:'packages/dsh-tavern-stage/src/client/asset-pack-engine-ui.js',__STAGE_MOD_MANAGER__:'packages/dsh-tavern-stage/src/client/mod-manager.js'})) stage = stage.replace(token,await read('tavern-plugin/'+file))
   await page.addScriptTag({content:stage+`
     const React=modules.react, ui=window.audioSmokeUI(React);

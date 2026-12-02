@@ -134,7 +134,8 @@ export async function openStage(t, {pages = [TITLE, MAP, STATUS], fresh = false,
   await page.addScriptTag({content: await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')})
   if (sample) await page.evaluate(startFrameSampler)
   if (sampleShell) await page.evaluate(startShellSampler)
-  await page.addScriptTag({content: stageClientModuleAsScript(await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client.js', import.meta.url), 'utf8')) + '\nwindow.clipStage=stageClientPlugin;'})
+  const themeFamilies = (await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client/stage-theme-families.mjs', import.meta.url), 'utf8')).replace(/^[\s\S]*?export const STAGE_THEME_PARTS = /, '').replace(/;\s*$/, '')
+  await page.addScriptTag({content: 'window.__dshStageThemeFamilies=' + themeFamilies + ';\n' + stageClientModuleAsScript(await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client.js', import.meta.url), 'utf8')) + '\nwindow.clipStage=stageClientPlugin;'})
   await page.evaluate(async ({snapshot, skipTitlePage}) => {
     // The DSH host the core's slash executor writes to: the conversation input of the session.
     window.sent = []
