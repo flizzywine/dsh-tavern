@@ -57,8 +57,7 @@ function bridgeFetch(Response) {
       fetches.set(id, { resolve, reject })
       send({ type: 'fetch', id, path: url.pathname + url.search, method: String(init.method || 'GET').toUpperCase(), headers: init.headers || {}, body })
     })
-    const bodyBytes = result.body ? Buffer.from(result.body, 'base64') : null
-    return new Response(bodyBytes, { status: result.status, headers: result.headers })
+    return new Response(result.body, { status: result.status, headers: result.headers })
   }
 }
 

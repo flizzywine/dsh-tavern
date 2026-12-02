@@ -135,12 +135,12 @@ export function createServerScriptExecutor({
       const url = new URL(String(message.path || ''), SCRIPT_ORIGIN)
       const { pathname } = url
       // SillyTavern feature probe served outside /api/dsh-tavern.
-      if (url.origin === SCRIPT_ORIGIN && pathname === '/version' && message.method === 'GET') { reply({ status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ pkgVersion: '1.12.14' })).toString('base64') }); return }
+      if (url.origin === SCRIPT_ORIGIN && pathname === '/version' && message.method === 'GET') { reply({ status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ pkgVersion: '1.12.14' })) }); return }
       const allowed = message.method === 'POST' ? pathname.startsWith(API_PREFIX) && ALLOWED_METHODS.has(pathname.slice(API_PREFIX.length))
         : message.method === 'GET' && ALLOWED_GET.test(pathname)
       if (url.origin !== SCRIPT_ORIGIN || !allowed) {
         logger.warn('dsh-tavern: 服务端卡脚本运行时请求被拒绝', message.method, pathname)
-        reply({ status: 403, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ ok: false, error: 'server script runtime may not call ' + pathname })).toString('base64') })
+        reply({ status: 403, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ ok: false, error: 'server script runtime may not call ' + pathname })) })
         return
       }
       // The session is pinned: a card cannot address another game through this channel.
@@ -170,7 +170,9 @@ export function createServerScriptExecutor({
       try { await Promise.all([finished(res, { cleanup: true }), Promise.resolve().then(() => handle(req, res))]) }
       finally { if (!res.writableFinished) res.destroy() }
       const plain = Object.fromEntries(Object.entries(headers).map(([key, value]) => [key, String(value)]))
-      reply({ status, headers: plain, body: Buffer.concat(chunks).toString('base64') })
+      // The child uses advanced IPC serialization, which preserves Buffer bytes.
+      const bodyBytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks)
+      reply({ status, headers: plain, body: bodyBytes.length ? bodyBytes : null })
     } catch (error) {
       reply({ error: String(error?.message || error) })
     }
