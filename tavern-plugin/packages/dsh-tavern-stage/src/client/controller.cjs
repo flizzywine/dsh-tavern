@@ -96,10 +96,24 @@ function stageTextMarkPages(pages, direction, kinds) {
         return {ranges:own.length ? stageTextMarks.textMarkPageRanges(byPara.get(para), index, own) : []};
     });
 }
+// The round's text marks per page and where their taps are kept, from the runtime state (useStageRuntime or the store's
+// snapshot): [{ranges, place}] by page. One authority for the marks a page draws and the cover of its voice - the page's own
+// voice (its replay control, AUTO's wait) and the voice the runtime plays when the page is shown (display-consumers.cjs
+// voiceCover) - so the line that sounds is the line AUTO waits for, its covered words heard as noise.
+function stageTextMarkCovers(sessionId, state) {
+    const pages = stageTextMarkPages(state.text.pages, state.director, stageViews.textMarks), turn = state.source?.turn;
+    const at = {sessionId, turn:state.textIndex.get(turn)?.nativeTurn ?? turn, source:state.director.token?.sourceKey || ''};
+    return state.text.pages.map((page, index) => ({ranges:pages[index].ranges, place:{...at, para:page.anchor.para}}));
+}
 // A page's voice over its covered words (speech.cjs covered: a covered name is heard as noise, never as words).
-// text: the words the view shows; ranges: its marks there; place: where their taps are kept.
-function stageTextMarkVoice(voice, text, ranges, place) {
-    return voice && ranges.length ? {...voice, cover:{text, ranges, place}} : voice;
+// text: the words the view shows; cover: the page's {ranges, place} (stageTextMarkCovers).
+function stageTextMarkVoice(voice, text, cover) {
+    return voice && cover.ranges.length ? {...voice, cover:{text, ranges:cover.ranges, place:cover.place}} : voice;
+}
+// The voice the runtime plays as a page is shown (display-consumers.cjs play): the shown page's voice over its covered words.
+function stageShownVoice(sessionId, state, value, anchor) {
+    const index = state.text.pages.findIndex(page => page.anchor.paragraphId === anchor.paragraphId && page.anchor.offset === anchor.offset);
+    return index < 0 ? value : stageTextMarkVoice(value, state.text.pages[index].text, stageTextMarkCovers(sessionId, state)[index]);
 }
 // The marks of a text a view shows, drawn by their mods' Mark (place: where the taps are kept, still: reduced motion).
 function stageTextMarkRender(ranges, place, still) {
@@ -316,10 +330,9 @@ function GalStage(props) {
     const voiceAvailable = stageVoiceAvailable();
     // the mods' text marks over this round's words (features.cjs textMark, text-marks.cjs): each page carries its ranges,
     // and its voice covers the marked words with noise.
-    const textMarkPages = stageTextMarkPages(runtime.text.pages, runtime.director, stageViews.textMarks);
-    const markTurn = {sessionId, turn:runtime.textIndex.get(turn)?.nativeTurn ?? turn, source:runtime.director.token?.sourceKey || ''};
-    const storyPages = runtime.text.pages.map((page, index) => ({...page, para:page.anchor.para, textMarks:textMarkPages[index].ranges,
-        voice:stageVoiceHandle(sessionId,stageTextMarkVoice(page.voice,page.text,textMarkPages[index].ranges,{...markTurn, para:page.anchor.para}),config,page.anchor.paragraphId,voiceAvailable)}));
+    const textMarkCovers = stageTextMarkCovers(sessionId, runtime);
+    const storyPages = runtime.text.pages.map((page, index) => ({...page, para:page.anchor.para, textMarks:textMarkCovers[index].ranges, textMarkPlace:textMarkCovers[index].place,
+        voice:stageVoiceHandle(sessionId,stageTextMarkVoice(page.voice,page.text,textMarkCovers[index]),config,page.anchor.paragraphId,voiceAvailable)}));
     const turnIndex = turns.indexOf(turn);
     const [restored, setRestored] = React.useState(null);
     const restoreLoading = React.useRef(null);
@@ -1105,14 +1118,16 @@ function GalStage(props) {
     const voice = (leasing || !beatHeld && !cgHeld && !sourceWidget.phoneBeat) && current && current.voice;
     const player = voicePlayer.get();
     const playingHere = Boolean(voice && player && player.owner === voice.owner && player.id === voice.id);
+    // A phone voice message that is the current beat is not the stage's own line (no autoplay, no status), but V replays it.
+    const replayVoice = voice || (!beatHeld && !cgHeld && sourceWidget.phoneVoice && current && current.voice) || null;
     function replay() {
         forkLipSync.wake();
         if (readerPanel) { reader?.command('replay'); return; }
-        if (!voice) return;
+        if (!replayVoice) return;
         playEvents.emit('voice_replay', sessionId, { turn, page });
         const now = voicePlayer.get();
-        if (playingHere && now && now.audio) { now.audio.currentTime = 0; now.audio.play().catch(() => {}); }
-        else voice.click();
+        if (now && now.audio && now.owner === replayVoice.owner && now.id === replayVoice.id) { now.audio.currentTime = 0; now.audio.play().catch(() => {}); }
+        else replayVoice.click();
     }
     // A title card (报幕) is a blocking one-shot: its play lasts until it ends (done), so the line waits for it.
     const [title, setTitle] = React.useState(null);
@@ -1187,7 +1202,8 @@ function GalStage(props) {
             effects:effect.kind === 'beat' ? [{...effect,nonce:token.id}] : old.effects,
             emotes:effect.kind === 'emote' ? [{...effect,nonce:token.id}] : old.emotes}));
     // A page turn while skipping also ends the title it showed (stageSkipShows: nothing outlives its page).
-    },performanceLayer.accept,cg.accept,{play:modPerformances.play,cancel:intent=>{modPerformances.cancel(intent);takeover.cancel();if(skippingRef.current)endTitle();}});
+    },performanceLayer.accept,cg.accept,{play:modPerformances.play,cancel:intent=>{modPerformances.cancel(intent);takeover.cancel();if(skippingRef.current)endTitle();}},
+    (value,token,state)=>stageShownVoice(sessionId,state,value,token.anchor));
     React.useLayoutEffect(() => { runtime.store.dispatch({type:'STAGE_REVEAL', revealed:stageRevealed}); }, [stageRevealed, runtime.store]);
     // The runtime voices story lines as they are presented; a lease line speaks when it is first shown, unread, through the
     // same stage speech handle and player (skip is silent: a line shown under SKIP stays silent when the skip stops on it).
@@ -1481,12 +1497,20 @@ function GalStage(props) {
     function avatarOf(entry) { return stageViews.speaker.avatarOf(config, pack.avatars, portraits, entry); }
     function nameOf(alias) { const character = bubbleCharacter(config,alias); return character && character.name || ""; }
     // The lease HUD's names (its seat list, actors and speakers) with the face the backlog would show for each (avatarOf); unresolved: none.
+    // still: the figure's whole static 差分 picture and its head box (packFigureStill: {hash, head}) with its pack, for the
+    // HUD's FigurePortrait; none without a picture.
     function leaseHudRows() {
-        const lentFaces = stageViews.speaker.portraits(borrowed?.avatars || [], sessionId);
+        const lentAvatars = borrowed?.avatars || [];
+        const lentFaces = stageViews.speaker.portraits(lentAvatars, sessionId);
+        const stillOf = figure => {
+            const still = figure ? (figure.still === undefined ? options.resourceDependencies?.packFigureStill?.(figure) : figure.still) : null;
+            return still?.hash && figure.ref?.packId ? {packId:figure.ref.packId, hash:still.hash, head:still.head} : undefined;
+        };
         // color: the figure's image colour (the card's character, else the lent figure's), as the name plate and bubbles read it
         return leaseView.scene.hudNames.map(name => {
             const lent = leaseLent.find(row => row.name === name);
-            return {name, face:avatarOf({name}) || lentFaces.get(lent?.alias) || undefined, color:(lent ? lent.color : bubbleCharacter(config, {name})?.color) || undefined};
+            const figure = stageViews.speaker.figureOf(config, pack.avatars, {name}) || (lent ? lentAvatars.find(row => row.alias === lent.alias) : null);
+            return {name, face:avatarOf({name}) || lentFaces.get(lent?.alias) || undefined, still:stillOf(figure), color:(lent ? lent.color : bubbleCharacter(config, {name})?.color) || undefined};
         });
     }
     // Generic skin hook: the box carries --speaker-x / --stage-w (stage px) only while the line's speaker stands on stage.
@@ -1533,7 +1557,7 @@ function GalStage(props) {
         if (shift >= 0) {
             const start = Array.from(current.text).slice(0, subtitles.cards[card]?.start || 0).join('').length;
             const ranges = stageTextMarks.textMarkShift(current.textMarks, start, subtitles.text.length).map(row => ({...row, start:row.start + shift, end:row.end + shift}));
-            own = stageTextMarkRender(ranges, {...markTurn, para:current.para}, reading.reducedMotion === true);
+            own = stageTextMarkRender(ranges, current.textMarkPlace, reading.reducedMotion === true);
         }
         const all = stageTextMarks.textMarksHighlighted(shownText, activeSkin?.textStyle?.highlight, own, React.createElement);
         return all.length ? all : undefined;
@@ -1560,7 +1584,7 @@ function GalStage(props) {
     }
     // Mixer and Config: cheap previews (a short built-in one-shot, the current voice line).
     const testSfx = pack.audio?.sfx[0]?.url;
-    const mixTests = { voice: voice || reader?.voiced ? replay : null, sfx: testSfx ? () => stageSfx.play(testSfx) : null };
+    const mixTests = { voice: replayVoice || reader?.voiced ? replay : null, sfx: testSfx ? () => stageSfx.play(testSfx) : null };
     // Boxless narration (centre dim / image band) is opt-in: only a skin that declares art.narration gets a layout; every
     // other skin keeps its own narration box (a figure under classic must not read as another skin).
     const narrationPresentation=React.useRef(null);

@@ -38,7 +38,7 @@ test('dsh-web-mobile 补丁：DSH 0.2.2 侧栏 data-shortcut-modal="sidebar" 不
   assert.equal(dom.window.document.querySelector(modalSel), settings, '打开设置弹窗时应命中 modalOpen')
 })
 
-test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏更多/Open in App 隐藏、模型页换行与推理等级菜单 208px 限宽', { timeout: 60000 }, async t => {
+test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏更多/Open in App 隐藏、标签栏与 ⋯ 单行并排、模型页换行与推理等级菜单 208px 限宽', { timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
   const wmCss = existsSync(webMobileUrl)
@@ -59,6 +59,12 @@ test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏�
     body { margin: 0; font-family: system-ui, sans-serif; }
     .pI_x6G_sidebarCol { width: 100%; }
     .hHd-Xa_root { width: 100%; box-sizing: border-box; }
+    .wSkVaW_header { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+    .wSkVaW_tabs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 20px; width: 100%; min-width: 0; box-sizing: border-box; }
+    .wSkVaW_viewTabs { display: flex; flex-wrap: wrap; gap: 32px; min-width: 0; min-height: 25px; }
+    .wSkVaW_tab { border: 0; background: transparent; padding: 10px 0 9px; font-size: 13px; line-height: 16px; }
+    .wSkVaW_viewsMoreAnchor { flex: none; }
+    .wSkVaW_viewsMore { width: 22px; height: 22px; padding: 0; }
     .zGbnIq_rowCard { width: 328px; box-sizing: border-box; padding: 12px; }
     .zGbnIq_rowHead { display: flex; align-items: center; gap: 10px; }
     .zGbnIq_rowIdentity { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -79,7 +85,7 @@ test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏�
         </div>
         <div class="pI_x6G_centerCol">
           <div data-phase="active">
-            <header>
+            <header class="wSkVaW_header">
               <div class="wSkVaW_headerLeading"></div>
               <div class="wSkVaW_titleRow">
                 <div class="wSkVaW_titleCluster"><nav class="wSkVaW_crumbs"><span>会话</span></nav></div>
@@ -87,6 +93,15 @@ test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏�
                   <div class="OMoRSG_split" id="open-in-app">在应用中打开</div>
                   <button type="button" class="wSkVaW_headerMenuButton" id="header-more">⋯</button>
                 </div>
+              </div>
+              <div class="wSkVaW_tabs" id="view-tabs-row">
+                <div class="wSkVaW_viewTabs" id="view-tablist" role="tablist" data-conversation-tabs="">
+                  <button type="button" role="tab" aria-selected="true" class="wSkVaW_tab">对话</button>
+                  <button type="button" role="tab" aria-selected="false" class="wSkVaW_tab">轨迹</button>
+                </div>
+                <span class="wSkVaW_viewsMoreAnchor" id="views-more-anchor">
+                  <button type="button" class="wSkVaW_viewsMore" aria-label="更多会话视图">⋯</button>
+                </span>
               </div>
             </header>
           </div>
@@ -119,27 +134,75 @@ test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏�
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   await phone.setContent(html)
   await settle(phone)
-  const p = await phone.evaluate(() => ({
-    sidebarWidth: Math.round(document.getElementById('sidebar-root').getBoundingClientRect().width),
-    openInAppDisplay: getComputedStyle(document.getElementById('open-in-app')).display,
-    headerMoreDisplay: getComputedStyle(document.getElementById('header-more')).display,
-    rowHeadWrap: getComputedStyle(document.getElementById('model-head')).flexWrap,
-    effortWidth: Math.round(document.getElementById('effort-menu').getBoundingClientRect().width),
-    catalogWidth: Math.round(document.getElementById('catalog-menu').getBoundingClientRect().width),
-  }))
+  const p = await phone.evaluate(() => {
+    const tabsRow = document.getElementById('view-tabs-row').getBoundingClientRect()
+    const tablist = document.getElementById('view-tablist').getBoundingClientRect()
+    const more = document.getElementById('views-more-anchor').getBoundingClientRect()
+    return {
+      sidebarWidth: Math.round(document.getElementById('sidebar-root').getBoundingClientRect().width),
+      openInAppDisplay: getComputedStyle(document.getElementById('open-in-app')).display,
+      headerMoreDisplay: getComputedStyle(document.getElementById('header-more')).display,
+      rowHeadWrap: getComputedStyle(document.getElementById('model-head')).flexWrap,
+      effortWidth: Math.round(document.getElementById('effort-menu').getBoundingClientRect().width),
+      catalogWidth: Math.round(document.getElementById('catalog-menu').getBoundingClientRect().width),
+      tabsWidth: Math.round(tabsRow.width),
+      tablistWidth: Math.round(tablist.width),
+      moreLeft: Math.round(more.left),
+      tablistRight: Math.round(tablist.right),
+      moreTop: Math.round(more.top),
+      tablistBottom: Math.round(tablist.bottom),
+    }
+  })
   assert.equal(p.sidebarWidth, 390, `展开的侧栏根不应被 aria-modal 规则压窄 32px：${p.sidebarWidth}`)
   assert.equal(p.openInAppDisplay, 'none', '0.2.2 OMoRSG_split 应隐藏')
   assert.equal(p.headerMoreDisplay, 'none', '0.2.2 _headerMenuButton 应隐藏')
+  assert.ok(p.tablistWidth < p.tabsWidth, `手机端 [role="tablist"] 不应撑满整行：tablist=${p.tablistWidth}, row=${p.tabsWidth}`)
+  assert.ok(p.moreLeft >= p.tablistRight - 1 && p.moreTop < p.tablistBottom, `手机端 ⋯ 应与视图标签同一行并排：more=(${p.moreLeft},${p.moreTop}), tablistRight=${p.tablistRight}, tablistBottom=${p.tablistBottom}`)
   assert.equal(p.rowHeadWrap, 'wrap', '0.2.2 设置→模型页提供商卡片头应允许换行')
   assert.equal(p.effortWidth, 208, `0.2.2 推理等级菜单手机端应限宽 208px：${p.effortWidth}`)
   assert.equal(p.catalogWidth, 260, `模型目录面板不应被误限宽：${p.catalogWidth}`)
+  // 多标签溢出时，内层 tablist 横向滚动，⋯ 仍留在同一行右侧不折行
+  const overflow = await phone.evaluate(() => {
+    const tl = document.getElementById('view-tablist')
+    for (const label of ['完整上下文', '画廊', '精修', '世界书', '人物档案', '时间线']) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.setAttribute('role', 'tab')
+      b.className = 'wSkVaW_tab'
+      b.textContent = label
+      tl.appendChild(b)
+    }
+    const tablist = tl.getBoundingClientRect()
+    const more = document.getElementById('views-more-anchor').getBoundingClientRect()
+    return {
+      scrollWidth: tl.scrollWidth,
+      clientWidth: tl.clientWidth,
+      moreLeft: Math.round(more.left),
+      tablistRight: Math.round(tablist.right),
+      moreTop: Math.round(more.top),
+      tablistBottom: Math.round(tablist.bottom),
+    }
+  })
+  assert.ok(overflow.scrollWidth > overflow.clientWidth, `多标签溢出时 tablist 应可横向滚动：${overflow.scrollWidth} <= ${overflow.clientWidth}`)
+  assert.ok(overflow.moreLeft >= overflow.tablistRight - 1 && overflow.moreTop < overflow.tablistBottom, `多标签溢出时 ⋯ 仍应与标签同一行并排：${JSON.stringify(overflow)}`)
   await phone.close()
 
   // 平板 820×1180
   const tablet = await browser.newPage({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true })
   await tablet.setContent(html)
   await settle(tablet)
-  const tSidebar = await tablet.evaluate(() => Math.round(document.getElementById('sidebar-root').getBoundingClientRect().width))
-  assert.equal(tSidebar, 820, `平板触屏侧栏根不应被 MISC_CSS 居中压成 720px：${tSidebar}`)
+  const tRes = await tablet.evaluate(() => {
+    const tablist = document.getElementById('view-tablist').getBoundingClientRect()
+    const more = document.getElementById('views-more-anchor').getBoundingClientRect()
+    return {
+      sidebarWidth: Math.round(document.getElementById('sidebar-root').getBoundingClientRect().width),
+      moreLeft: Math.round(more.left),
+      tablistRight: Math.round(tablist.right),
+      moreTop: Math.round(more.top),
+      tablistBottom: Math.round(tablist.bottom),
+    }
+  })
+  assert.equal(tRes.sidebarWidth, 820, `平板触屏侧栏根不应被 MISC_CSS 居中压成 720px：${tRes.sidebarWidth}`)
+  assert.ok(tRes.moreLeft >= tRes.tablistRight - 1 && tRes.moreTop < tRes.tablistBottom, `平板端 ⋯ 应与视图标签同一行并排：${JSON.stringify(tRes)}`)
   await tablet.close()
 })

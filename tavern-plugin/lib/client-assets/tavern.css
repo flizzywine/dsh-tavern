@@ -4311,7 +4311,11 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_crumbCurrent"] { font-size: 13px; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
     gap: 20px; margin-top: 0; padding-left: 8px; padding-right: 4px;
+    flex-wrap: nowrap;
     overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"] {
+    flex-wrap: nowrap; min-width: 0;
   }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [role="tab"] { flex: none; min-height: 36px; padding-bottom: 6px; }
   html.dsh-tavern-play-fullscreen body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_label"]:has(> svg) { display: none !important; }
@@ -4751,6 +4755,21 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header [class*="_titleCluster"] {
     mask-image: none !important;
     -webkit-mask-image: none !important;
+  }
+  /* DSH 0.2.2 把顶栏标签行拆成外层 _tabs（flex-wrap: wrap）与内层 _viewTabs[role="tablist"] + _viewsMoreAnchor（⋯）；
+     dsh-web-mobile@3.1.0 仍给 [role="tablist"] 设 width: 100% !important 与 margin-top: 4px !important，
+     把同级的 ⋯ 按钮挤到第二行。此处恢复单行并排，超出宽度时由内层 tablist 横向滚动。 */
+  html [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_tabs"]:has(> [class*="_viewsMoreAnchor"]) {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 10px !important;
+  }
+  html [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_tabs"]:has(> [class*="_viewsMoreAnchor"]) > [role="tablist"] {
+    width: auto !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    margin-top: 0 !important;
+    padding-right: 0 !important;
   }
   /* DSH 0.2.2 设置弹窗改为四直子 grid（_navTitle / nav._nav / _header / _options），
      dsh-web-mobile@3.1.0 的 :has(> :first-child > :last-child > button) 门控失效：
@@ -5375,7 +5394,12 @@ html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored
 .dsh-tavern-user-plugins-head .dsh-tavern-btn { flex: none; height: 30px; padding: 0 12px; }
 .dsh-tavern-user-plugins-list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; min-width: 0; }
 .dsh-tavern-user-plugin { display: flex; gap: 14px; align-items: center; min-width: 0; padding: 12px 0; border-top: 1px solid var(--dsw-alias-border-l2); }
-.dsh-tavern-user-plugin-copy { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; gap: 4px; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dsh-tavern-user-plugin-main { display: flex; align-items: flex-start; gap: 12px; flex: 1 1 0; min-width: 0; }
+.dsh-tavern-user-plugin-icon { flex: none; width: 36px; height: 36px; margin-top: 2px; border-radius: 10px; display: grid; place-items: center; background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, .1)); color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-user-plugin-icon.is-builtin { background: var(--dsh-tavern-accent-soft); color: var(--dsh-tavern-accent); }
+.dsh-tavern-user-plugin-icon svg { width: 19px; height: 19px; display: block; }
+.dsh-tavern-user-plugin.is-disabled .dsh-tavern-user-plugin-icon { opacity: .55; }
+.dsh-tavern-user-plugin-copy { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 0; min-width: 0; gap: 4px; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .dsh-tavern-user-plugin-copy strong { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 600; }
 .dsh-tavern-user-plugin-copy small { color: var(--dsw-alias-label-tertiary); font-size: 12px; font-weight: 400; }
 .dsh-tavern-user-plugin-state { padding: 1px 8px; border-radius: 999px; background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, .1)); color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 500; }
@@ -5400,7 +5424,10 @@ html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored
   .dsh-tavern-user-plugins-install > .fork-inline-field,
   .dsh-tavern-user-plugins-install > input { flex: 1 1 100%; }
   .dsh-tavern-user-plugin { gap: 10px; align-items: flex-start; }
-  .dsh-tavern-user-plugin-copy { flex: 1 1 100%; }
+  .dsh-tavern-user-plugin-main { flex: 1 1 100%; gap: 10px; }
+  .dsh-tavern-user-plugin-icon { width: 32px; height: 32px; border-radius: 9px; }
+  .dsh-tavern-user-plugin-icon svg { width: 17px; height: 17px; }
+  .dsh-tavern-user-plugin-copy { flex: 1 1 0; }
   .dsh-tavern-user-plugin-actions { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
   .dsh-tavern-user-plugins .dsh-tavern-user-plugins-folder span { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
   .dsh-tavern-user-plugins-folder .dsh-tavern-btn { margin-left: auto; }
@@ -5413,7 +5440,10 @@ html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored
   .dsh-tavern-user-plugins-install > .fork-inline-field,
   .dsh-tavern-user-plugins-install > input { flex: 1 1 100%; }
   .dsh-tavern-user-plugin { gap: 10px; align-items: flex-start; }
-  .dsh-tavern-user-plugin-copy { flex: 1 1 100%; }
+  .dsh-tavern-user-plugin-main { flex: 1 1 100%; gap: 10px; }
+  .dsh-tavern-user-plugin-icon { width: 32px; height: 32px; border-radius: 9px; }
+  .dsh-tavern-user-plugin-icon svg { width: 17px; height: 17px; }
+  .dsh-tavern-user-plugin-copy { flex: 1 1 0; }
   .dsh-tavern-user-plugin-actions { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
   .dsh-tavern-user-plugins .dsh-tavern-user-plugins-folder span { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
   .dsh-tavern-user-plugins-folder .dsh-tavern-btn { margin-left: auto; }

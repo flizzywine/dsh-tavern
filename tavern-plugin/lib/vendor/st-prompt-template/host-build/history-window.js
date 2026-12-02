@@ -1,4 +1,5 @@
 import {diffJson} from '../../../domain/json-mutation.js'
+import {sameTemplateValue} from '../../../domain/template-state-patch.js'
 const windows=new WeakMap()
 export const templateHistoryIndices=chat=>windows.get(chat)?.loaded()
 
@@ -23,7 +24,9 @@ export function createTemplateHistoryWindow({window,rows,read}) {
    get:()=>chat[from+index],set:row=>Object.defineProperty(view,String(index),{value:row,writable:true,enumerable:true,configurable:true})})
   return view
  }})
- const api={chat,loaded:()=>[...values.keys()].sort((a,b)=>a-b),
+ const api={chat,token:window.token,loaded:()=>[...values.keys()].sort((a,b)=>a-b),
+  // Back to the authoritative rows: only floors a template changed are copied again.
+  reset(){for(const [id,row] of values)if(!sameTemplateValue(row,base.get(id)))values.set(id,structuredClone(base.get(id)));return api},
   changes(){
    if(chat.length!==window.messageCount)throw Error('模板不能改变聊天楼层数量')
    return [...values].flatMap(([id,row])=>diffJson(base.get(id),row).map(change=>({...change,path:['chat',id,...change.path]})))

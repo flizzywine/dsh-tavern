@@ -4,8 +4,9 @@
 // it is a child of the stage (so it inherits the skin theme scope and styles with --gal-ui-* tokens only), the
 // region itself is see-through to the pointer (themes.css .fork-gal-lease-hud) and the card's controls opt back in.
 // A throwing hud is caught by the host's plugin boundary (Boundary, props {owner, fallback}); the stage keeps going.
-// lease: {owner, hud, props} - the whole, in-memory lease snapshot; rows: [{name, face, color}] - the lease's names, face
-// being the portraits pipeline's face ({identity, src, crop, avatar}) for a resolved figure, absent otherwise, and color
+// lease: {owner, hud, props} - the whole, in-memory lease snapshot; rows: [{name, face, still, color}] - the lease's names, face
+// being the portraits pipeline's face ({identity, src, crop, avatar}) for a resolved figure, absent otherwise, still its whole
+// static picture ({packId, hash, head: {x, top, chin}} in fractions of the picture) when it has one, and color
 // the figure's image colour (imageColor, else autoColor: the one every consumer reads), absent without a figure.
 // playSound(url): a sound effect of the card's own (an assetUrl), played as the stage's SE: its volume and mute.
 // searchFigures(query) → [{figure, name, alias, pack, face}]: the library figures a lease can lend whose name or alias contains
@@ -37,12 +38,28 @@ function Avatar({name, size}) {
 // standing: how many figures the stage draws now; while one stands the seats' arc opens its middle (themes.css).
 function StageLeaseHud({lease, rows, device, read, displayed, standing}) {
     const h = React.createElement;
-    const map = React.useMemo(() => new Map((rows || []).map(row => [row.name, {face: row.face, color: row.color || leaseNameColor(row.name)}])), [rows]);
+    const map = React.useMemo(() => new Map((rows || []).map(row => [row.name, {face: row.face, still: row.still, color: row.color || leaseNameColor(row.name)}])), [rows]);
     if (!lease?.hud) return null;
     return h('div', {className: 'fork-gal-lease-hud', 'data-device': device, 'data-standing': standing ? '' : undefined},
         h(faces().Provider, {value: map},
             h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, '玩法面板出错了，舞台仍可继续')},
-                h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound, FigureInput, FigureFace}))));
+                h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound, FigureInput, FigureFace, FigurePortrait}))));
+}
+// A name's figure as a picture, not a face: its whole static 差分 (the library thumbnail of the still, 1024 px) laid in a box
+// the card sizes and clips (a tarot card, a dossier): the head's top at `top` of the box (fraction, default .14), the head
+// `head` of the box's height tall (default .2), centred on the head. Pure CSS from the head box, no measuring. A name with
+// no picture draws `fallback` (the card's own stand-in), or nothing.
+function FigurePortrait({name, className, top = .14, head = .2, fallback = null}) {
+    const h = React.createElement;
+    const still = React.useContext(faces())?.get(name)?.still;
+    const [failed, setFailed] = React.useState('');
+    const src = still?.hash ? '/api/dsh-asset-library/v2/thumbnail?v=2&size=1024&packId=' + encodeURIComponent(still.packId) + '&hash=' + encodeURIComponent(still.hash) : '';
+    if (!src || failed === src) return fallback;
+    const tall = Math.max(.02, still.head.chin - still.head.top);
+    const height = head / tall;
+    return h('span', {className: 'fork-gal-lease-portrait' + (className ? ' ' + className : ''), 'aria-hidden': true},
+        h('img', {src, alt: '', draggable: false, decoding: 'async', onError: () => setFailed(src),
+            style: {height: height * 100 + '%', top: (top - still.head.top * height) * 100 + '%', transform: 'translateX(' + (-still.head.x * 100) + '%)'}}));
 }
 // A searched figure's face (searchFigures face {src, crop}), as Avatar draws one; without a face, the name's silhouette.
 function FigureFace({face, name, size}) {
@@ -193,6 +210,6 @@ function StageLeaseInput({input}) {
                 onClick: () => void run(() => action.onSelect())}, action.label)),
             h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || '发送')));
 }
-return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor, FigureInput, FigureFace};
+return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor, FigureInput, FigureFace, FigurePortrait};
 }
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createStageLeaseHud};

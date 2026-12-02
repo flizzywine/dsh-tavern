@@ -444,6 +444,8 @@ function CheckCard(props) {
     const [picked, setPicked] = React.useState(null);
     const detailsId = React.useId();
     const awaiting = record.status === "awaiting";
+    // A teammate's roll waiting for the manager's choice for them (the engine asks it in the same reply): never the player's to answer.
+    const theirs = awaiting && Boolean(record.who);
     // While its stage performance plays (show.js) the card waits hidden in place.
     const performing = useCheckPerforming(record.callId);
     // A ruling the skin performs after its throw (page.js) tells its changes there, unless that performance could not play.
@@ -452,7 +454,7 @@ function CheckCard(props) {
     // An outcome the rules stage (show) is named in the mark colour; one fixed as the dice land is named while it awaits.
     // A hidden roll (the rules' hidden) shows neither its dice nor what came of them; the model reads them as usual.
     const hidden = record.hidden === true;
-    const tail = hidden ? "暗骰" : awaiting ? (record.show ? record.show.label + " · " : "") + "等你选择" : record.outcome ? record.outcome.label : record.status === "adjusted" ? "资源调整" : "";
+    const tail = hidden ? "暗骰" : awaiting ? (record.show ? record.show.label + " · " : "") + (theirs ? record.who + "在决定" : "等你选择") : record.outcome ? record.outcome.label : record.status === "adjusted" ? "资源调整" : "";
     const mark = record.show ? checkDiceFaces(record).find(die => die.color)?.color : null;
     // The main number (report main) is told large at the head of the report, its target beside it.
     const headline = hidden ? null : checkHeadline(record);
@@ -478,10 +480,10 @@ function CheckCard(props) {
         // On the stage the plain card leaves what changed to the stage's notice (CheckNotices); the ledger lists it.
         changes.length && (ledger || !props.onStage) ? h("div", { className: "fork-check-line" }, changes.map(checkChangeText).join("，")) : null,
         changes.length && !ledger && props.onStage && record.status !== "awaiting" && !(checkSkinPerforms(record, props.look) && !fallback) ? h(CheckNotices, { record }) : null,
-        awaiting && props.answerable ? h(CheckButtons, { record, input: props.input, ledger: Boolean(props.look && props.look.result && props.look.result.card === "ledger"), onPick: setPicked, foldable: props.onStage }) : null,
+        awaiting && !theirs && props.answerable ? h(CheckButtons, { record, input: props.input, ledger: Boolean(props.look && props.look.result && props.look.result.card === "ledger"), onPick: setPicked, foldable: props.onStage }) : null,
 
         // A record whose choices the story asks for at the round's end (later) waits for that page.
-        awaiting && !props.answerable && !props.later ? h("div", { className: "fork-check-choices" },
+        awaiting && !theirs && !props.answerable && !props.later ? h("div", { className: "fork-check-choices" },
             h(CheckConditions, { record }),
             checkPlayerChoices(record).map(choice => h("div", { key: choice.id, className: "fork-check-choice" },
                 h("span", { className: "fork-check-choice-label" }, choice.label + checkFollowsText(choice, record)), " ", checkChoiceText(choice, record),
@@ -501,7 +503,9 @@ function CheckCard(props) {
 // round's last page, where the story asks (place.js); a record still waiting for the reply's text is not shown yet.
 function CheckRecords(props) {
     const all = useChecks(props.useChat, props.nativeTurn, props.nodeKey), place = props.place;
-    const records = place ? all.filter(record => dicePlaceState(record, place, props.nativeTurn) === "now") : all;
+    // An awaiting record answered in the same round (a teammate's roll, chosen right after its dice) is told by its answer alone.
+    const answered = new Set(all.map(record => record.of).filter(Boolean));
+    const records = all.filter(record => !answered.has(record.id) && (!place || dicePlaceState(record, place, props.nativeTurn) === "now"));
     const answerable = useCheckAnswerable(props.useChat, props.nativeTurn) && Boolean(props.input);
     // The skin's look of the record cards (the stage passes its session; a chat floor keeps the plain card).
     const options = useModOptions(props.sessionId, "dsh.dice", { enabled: Boolean(props.sessionId) && records.length > 0 });

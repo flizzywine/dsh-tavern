@@ -89,7 +89,7 @@ export function createCandidateTasks({ chats, generator, backgroundTasks, sessio
     }
     const synced = await taskMailbox.sync(chat.id, selector, current => ({
       activity: backgroundTasks.activity(current), candidates: current?.regenInProgress ? null : current?.candidates
-    }))
+    }), chats.stateForSession ? { state: chat } : undefined)
     const { activity, candidates } = synced.projection
     let task = synced.task
     // The mailbox keeps completed requests for replay. The live composer should

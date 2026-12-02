@@ -325,7 +325,7 @@ const stageClientPlugin = (() => {
                         const {leaseScene,leaseCursor}=createStageLeaseScene(options.sourceWidgets.figureResolution);
                         // a game's own sound effect plays as the stage's SE (its volume, mute and the one-shot cap: sfx.cjs)
                         const hud=createStageLeaseHud({React:options.React,ReactDOM:options.ReactDOM,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,
-                            playSound:url=>sfx.play(url,undefined,undefined,undefined,1,{trace:{reason:'lease'}}),
+                            playSound:(url,sound)=>sfx.play(url,undefined,undefined,undefined,1,{...(sound?.loudness?{loudness:sound.loudness}:{}),...(Number.isFinite(sound?.gainDb)?{gainDb:sound.gainDb}:{}),...(Number.isFinite(sound?.volume)?{volume:sound.volume}:{}),layer:sound?.layer==='ui'?'ui':'sfx',trace:{reason:'lease'}}),
                             searchFigures:async query=>(await options.sourceWidgets.rpc('searchStageFigures',{query})).figures});
                         views.lease={subscribe:(sessionId,changed)=>leases.subscribe(sessionId,changed),get:sessionId=>leases.get(sessionId),
                             // emotions through the stage's one mood resolver (bubbleMood over the card's mood list); unknown: none

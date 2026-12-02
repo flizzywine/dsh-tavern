@@ -222,7 +222,7 @@
 							h("div", { className: "dsh-script-excerpt-body", onClick: props.onOpenReader },
 								previewLoading ? h("span", { className: "dsh-script-excerpt-status", role: "status" }, "正在读取节选…")
 									: excerpt ? h("p", { className: "dsh-script-excerpt-text" }, excerpt)
-									: h("span", { className: "dsh-script-excerpt-status" }, "暂无正文内容")),
+									: h(EmptyState, { compact: true, noun: "正文内容" })),
 							h("div", { className: "dsh-script-excerpt-foot" },
 								h("span", { className: "dsh-script-excerpt-meta" }, [stats, preview ? "共 " + preview.pageCount + " 页" : ""].filter(Boolean).join(" · ")),
 								h("button", { type: "button", className: "dsh-tavern-btn", onClick: props.onOpenReader }, "查看完整内容"))));

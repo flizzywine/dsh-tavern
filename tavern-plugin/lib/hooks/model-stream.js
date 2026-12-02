@@ -252,7 +252,7 @@ export function registerModelStreamHooks({
       const prepared = director || pureWriting ? options : await importContextPreparation.prepare(options)
       if (prepared !== options) { yield * ctx.llm.stream(prepared); return }
       const chat = ownerSessionId === '' ? undefined : await chatHeaderForSession(ownerSessionId, [
-        'requestMode', 'compatibilityTraces', 'bypassPlanId', 'runtimePresetSnapshot', 'foregroundFrames'
+        'requestMode', 'compatibilityTraces', 'bypassPlanId', 'runtimePresetSnapshot'
       ])
       const renderTemplate = !pureWriting || (!writingPreparation && Boolean(chat?.runtimePresetSnapshot))
       if (renderTemplate && !director && chat && ['story', 'script'].includes(chat.mode) && options.purpose === undefined && chat.requestMode !== 'sillytavern' && !requestHandledBy(options, 'full-template')) {
@@ -327,7 +327,13 @@ export function registerModelStreamHooks({
           // Evidence only: scanning a multi-MB request must not delay the first token.
           // Calling an async function directly still runs its synchronous prefix here:
           // prompt concatenation and output matching belong after the provider stream starts.
-          void Promise.resolve().then(() => worldbookRecallLog.requested(chat, options, requestRecord.id))
+          void Promise.resolve().then(async () => {
+            const activeFrame = coordinates.frame
+            const recallChat = activeFrame?.source?.worldBook?.recallLog
+              ? chat
+              : await chatHeaderForSession(ownerSessionId, ['foregroundFrames']).catch(() => chat)
+            return worldbookRecallLog.requested(recallChat, options, requestRecord.id, activeFrame)
+          })
             .catch(error => console.warn('dsh-tavern: 世界书请求日志关联失败', String(error?.message || error)))
         }
       }

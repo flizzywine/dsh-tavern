@@ -9,7 +9,7 @@ import figureResolution from '../shared/figure-resolution.cjs'
 import {migrateCgFigures} from '../asset-packs/cg-figures.js'
 import {normalizeVoiceServices} from '../shared/voice-schema.js'
 import {normalizePackImport} from './normalize-import.js'
-import {migrateFigureNames, migrateFigureNameBaselines, normalizeFigureAliases} from '../asset-packs/figure-names.js'
+import {migrateFigureNames, migrateFigureNameBaselines, normalizeFigureAliases, coveredFigureAliases} from '../asset-packs/figure-names.js'
 import {normalizePackTags,normalizeEntryTags} from '../asset-packs/item-migration.js'
 import {migrateRecallPriorityManifest, migrateRecallPriorityFigure, migrateRecallPriorityBaselines} from '../asset-packs/recall-priority.js'
 import {BLOB_MIME_TYPES,verifyPackFiles,verifyPackHashes} from '../asset-packs/index.js'
@@ -1507,6 +1507,8 @@ export function createAssetPackService(options) {
         const figure = patchFigureDocument(before.figures[input.figureId], patch)
         files.set(`figures/${input.figureId}.json`, jsonBytes(figure))
         trimAuthoringImages(manifest, files, before.figures)
+        // 触发词 the figure's other names already find are not stored; the edit says which, and by what.
+        return {coveredAliases: Array.isArray(patch.aliases) ? coveredFigureAliases(figure.name, patch.aliases) : []}
       }, true)
     },
     // manual avatar crop (card-centric-ux.md §6.8), in whatever pack the figure lives in.

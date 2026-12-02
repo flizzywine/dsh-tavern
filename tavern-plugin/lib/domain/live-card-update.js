@@ -13,6 +13,7 @@ import { projectPersistentStatusView } from './persistent-status-view.js'
 import { rebindImportedStage } from './stage-import-rebind.js'
 import { validateMvuLimits } from './mvu-limits.js'
 import { createMvuWriteGate } from './mvu-write-gate.js'
+import { resolveRuntimeMacroText } from './runtime-content-projection.js'
 
 const clone = value => structuredClone(value)
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -41,8 +42,8 @@ function location(root, path, create = false) {
   }
   return object(parent) ? { parent, key } : {}
 }
-const MIGRATION_OPS = ['move', 'remove', 'convert', 'map', 'meter']
-const MIGRATION_OPS_TEXT = '变量迁移仅支持 move、remove、convert、map、meter'
+const MIGRATION_OPS = ['move', 'remove', 'convert', 'map', 'meter', 'add']
+const MIGRATION_OPS_TEXT = '变量迁移仅支持 move、remove、convert、map、meter、add'
 // A value map renames enumerated values in place: every field the path reaches (a * segment
 // matches each key or element at that level) whose value equals an old value exactly.
 function mapValues(root, path, values) {
@@ -82,30 +83,75 @@ function meterValues(data, op, initials) {
   if (!target.parent || !free(target, op.path, initials)) { [current.parent[current.key], cap.parent[cap.key]] = values; return }
   target.parent[target.key] = now + '/' + max
 }
-// A step takes effect where the save fits it (the field is there, a move's target is free, a value converts without loss)
-// and leaves the save as it is where it does not: an update never loses a value the card did not say to remove.
+// A * in a move, remove or convert path stands for any key at that level (a segment may also hold text around it:
+// 「*｜*」 splits 「能力｜答案」): the operation runs once for every key that matches, and a move's target takes what each *
+// of its source matched, in order (/特工/*/已练习/* → /特工/*/异常能力/*/是否已练习: every agent, every ability).
+const glob = path => pointer(path).some(part => part.includes('*'))
+const stars = path => pointer(path).reduce((count, part) => count + part.split('*').length - 1, 0)
+function matches(root, path) {
+  const parts = pointer(path), found = []
+  const pattern = part => new RegExp('^' + part.split('*').map(text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+?)') + '$')
+  function walk(node, index, captures) {
+    if (!object(node)) return
+    const part = parts[index], keys = part.includes('*') ? Object.keys(node).filter(key => key !== '$meta') : Object.hasOwn(node, part) ? [part] : []
+    for (const key of keys) {
+      const hit = part.includes('*') ? pattern(part).exec(key) : []
+      if (!hit) continue
+      const next = [...captures, ...hit.slice(1)]
+      if (index === parts.length - 1) found.push({ parent: node, key, captures: next })
+      else walk(node[key], index + 1, next)
+    }
+  }
+  walk(root, 0, [])
+  return found
+}
+const filled = (path, captures) => { let at = 0; return path.replace(/\*/g, () => captures[at++].replace(/~/g, '~0').replace(/\//g, '~1')) }
 function migrate(data, operations, initials = []) {
   for (const op of operations) {
     if (!MIGRATION_OPS.includes(op.op)) throw Error(MIGRATION_OPS_TEXT)
     if (op.op === 'map') { mapValues(data, op.path, op.values); continue }
     if (op.op === 'meter') { meterValues(data, op, initials); continue }
-    const source = location(data, op.op === 'move' ? op.from : op.path)
-    pointer(op.path)
-    if (!source.parent || !Object.hasOwn(source.parent, source.key)) continue
-    const value = source.parent[source.key]
-    if (op.op === 'move') {
-      if (op.path === op.from || op.path.startsWith(op.from + '/')) continue
-      const target = location(data, op.path, true)
-      if (!target.parent || !free(target, op.path, initials)) continue
-      target.parent[target.key] = value; delete source.parent[source.key]
-    } else if (op.op === 'remove') delete source.parent[source.key]
-    else {
-      let next = value
-      if (op.type === 'string' && ['string', 'number', 'boolean'].includes(typeof value)) next = String(value)
-      else if (op.type === 'number' && (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value))) next = Number(value)
-      else if (op.type === 'boolean' && [true, false, 'true', 'false'].includes(value)) next = value === true || value === 'true'
-      source.parent[source.key] = next
+    if (op.op === 'add') { addValues(data, op); continue }
+    const at = op.op === 'move' ? op.from : op.path
+    if (!glob(at)) { pointer(op.path); migrateOne(data, op, location(data, at), initials); continue }
+    // Each match as its own operation on concrete paths (what the * stood for filled in).
+    for (const hit of matches(data, at)) migrateOne(data, { ...op, path: filled(op.path, hit.captures), ...(op.op === 'move' ? { from: filled(op.from, hit.captures) } : {}) }, hit, initials)
+  }
+}
+// An add writes a field the save lacks, the way the card's own setup would have (a page for each ability of an agent's
+// anomaly), and leaves one the save has as it is. A * in its parent path stands for each key at that level; when
+// {path, equals} keeps it to the entries where that field equals the value, when.path's * taking what the path's matched.
+function addValues(data, op) {
+  const parentPath = op.path.slice(0, op.path.lastIndexOf('/')), key = pointer(op.path).at(-1)
+  const parents = !parentPath ? [{ node: data, captures: [] }]
+    : glob(parentPath) ? matches(data, parentPath).map(hit => ({ node: hit.parent[hit.key], captures: hit.captures }))
+    : [{ node: (at => at.parent?.[at.key])(location(data, parentPath)), captures: [] }]
+  for (const { node, captures } of parents) {
+    if (!object(node) || Object.hasOwn(node, key)) continue // the entry may not exist in an earlier turn
+    if (op.when) {
+      const at = location(data, filled(op.when.path, captures))
+      if (!at.parent || at.parent[at.key] !== op.when.equals) continue
     }
+    node[key] = clone(op.value)
+  }
+}
+// A step takes effect where the save fits it (the field is there, a move's target is free, a value converts without loss)
+// and leaves the save as it is where it does not: an update never loses a value the card did not say to remove.
+function migrateOne(data, op, source, initials) {
+  if (!source.parent || !Object.hasOwn(source.parent, source.key)) return
+  const value = source.parent[source.key]
+  if (op.op === 'move') {
+    if (op.path === op.from || op.path.startsWith(op.from + '/')) return
+    const target = location(data, op.path, true)
+    if (!target.parent || !free(target, op.path, initials)) return
+    target.parent[target.key] = value; delete source.parent[source.key]
+  } else if (op.op === 'remove') delete source.parent[source.key]
+  else {
+    let next = value
+    if (op.type === 'string' && ['string', 'number', 'boolean'].includes(typeof value)) next = String(value)
+    else if (op.type === 'number' && (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value))) next = Number(value)
+    else if (op.type === 'boolean' && [true, false, 'true', 'false'].includes(value)) next = value === true || value === 'true'
+    source.parent[source.key] = next
   }
 }
 // The fields this version of the card added to its initial variables and the save lacks come in with their initial
@@ -120,6 +166,12 @@ function fillMissing(current, defaults, previous) {
     if (!Object.hasOwn(current, key)) { if (before === undefined) current[key] = clone(value) }
     else if (object(value) && object(current[key])) fillMissing(current[key], value, object(before) ? before : undefined)
   }
+  // The card's initial variables also set the order a migrated save lists its keys in (the variable panel shows them so):
+  // theirs first as the card lists them, then the ones only play added.
+  const keys = [...Object.keys(defaults).filter(key => Object.hasOwn(current, key)), ...Object.keys(current).filter(key => !Object.hasOwn(defaults, key))]
+  const values = keys.map(key => current[key])
+  for (const key of keys) delete current[key]
+  keys.forEach((key, index) => { current[key] = values[index] })
 }
 /** The card's save migrations as its author wrote them: throws the first thing wrong (for the tools that make cards). */
 export function validateStateMigrations(plans) {
@@ -148,8 +200,16 @@ function validatePlan(plan, ids) {
   for (const operation of plan.operations) {
     if (!object(operation) || !MIGRATION_OPS.includes(operation.op)) throw Error(MIGRATION_OPS_TEXT)
     pointer(operation.path)
-    if (operation.op === 'move') pointer(operation.from)
+    if (operation.op === 'move' && (pointer(operation.from), stars(operation.from) !== stars(operation.path))) throw Error('变量迁移的 * 要一一对应：' + operation.from + ' → ' + operation.path)
     if (operation.op === 'meter') { pointer(operation.current); pointer(operation.cap) }
+    if (operation.op === 'add') {
+      if (pointer(operation.path).at(-1).includes('*')) throw Error('add 的最后一级要写出键名，不能是 *：' + operation.path)
+      if (operation.value === undefined) throw Error('add 要写 value：' + operation.path)
+      const when = operation.when
+      if (when !== undefined && (!object(when) || (pointer(when.path), stars(when.path) > stars(operation.path)) || !['string', 'number', 'boolean'].includes(typeof when.equals))) {
+        throw Error('add 的 when 要写 {"path": 同层或上层字段, "equals": 文字、数或真假}，path 里的 * 不多于 add 路径的：' + operation.path)
+      }
+    }
     if (operation.op === 'map') {
       const values = operation.values
       if (!object(values) || !Object.keys(values).length || Object.values(values).some(value => typeof value !== 'string')) throw Error('取值映射 values 必须是 {"旧值": "新值"} 形式的非空对象：' + operation.path)
@@ -165,6 +225,14 @@ function defaultsGate(defaults) {
   const limits = validateMvuLimits(defaults).normalized || []
   return limits.length ? createMvuWriteGate({ limits }) : null
 }
+// The name the player goes by in this game, as {{user}} reads in the opening's <initvar> (MVU substitutes its macros).
+const userNameOf = chat => chat.macroState?.userName || '你'
+// A migration path may name the player's own key as {{user}}, the way the initial variables do; a run plan is recorded
+// (its digest) as written, so the same plan runs once whatever the name.
+const withUser = (operations, user) => operations.map(function named(op) {
+  return Object.fromEntries(Object.entries(op).map(([key, value]) => [key, key === 'when' ? named(value)
+    : ['path', 'from', 'current', 'cap'].includes(key) ? value.split('{{user}}').join(user.replace(/~/g, '~0').replace(/\//g, '~1')) : value]))
+})
 /**
  * A save follows its card's update in two moves, on every snapshot: the steps of the card's save migrations it has not run
  * (in order, each once), then the fields this version of the card added to its initial variables and it lacks. Nothing else changes: a field the
@@ -174,6 +242,7 @@ function defaultsGate(defaults) {
  */
 export function migrateCardSnapshots(chat, defaults, cardPlans = [], gate = defaultsGate(defaults)) {
   const plans = runnablePlans(cardPlans)
+  const user = userNameOf(chat)
   // The initial values a save may still hold untouched: the updated card's, and those the previous update filled in.
   const initials = [defaults, ...(object(chat.cardStateDefaults) ? [chat.cardStateDefaults] : [])]
   let count = 0
@@ -191,12 +260,13 @@ export function migrateCardSnapshots(chat, defaults, cardPlans = [], gate = defa
       for (const plan of plans) {
         const digest = hash(plan)
         if (done[plan.id]) continue // ran once; a later edit of a step that ran does not run it again
-        migrate(value.stat_data, plan.operations, initials)
-        if (last) migrate(last, plan.operations, initials)
+        const operations = withUser(plan.operations, user)
+        migrate(value.stat_data, operations, initials)
+        if (last) migrate(last, operations, initials)
         // Move/remove schema paths in parallel; conversion replaces the affected schema only.
         const schemaPath = path => '/' + pointer(path).flatMap(key => ['properties', key.replace(/~/g, '~0').replace(/\//g, '~1')]).join('/')
-        for (const op of plan.operations) {
-          if (op.op === 'map') continue // values only; the shape stays
+        for (const op of operations) {
+          if (op.op === 'map' || op.op === 'add') continue // values only, or a new field the schema takes below
           if (op.op === 'meter') { migrate(value.schema, [op.current, op.cap].map(path => ({ op: 'remove', path: schemaPath(path) }))); continue } // regenerated below
           if (op.op === 'convert') {
             const target = location(value.schema, schemaPath(op.path))
@@ -281,7 +351,7 @@ export function createLiveCardUpdate({readGlobals = async () => ({}), readWorldB
     const state = projectFullPromptTemplateState(chat)
     state.sessionId = id
     const snapshot = { state, environment: {
-      characters: [{...clone(card),data:{...clone(card),extensions:{...card.extensions,world}}}],this_chid:'0',name1:chat.macroState?.userName || '你',name2:card.name,
+      characters: [{...clone(card),data:{...clone(card),extensions:{...card.extensions,world}}}],this_chid:'0',name1:userNameOf(chat),name2:card.name,
       world_names:[world],selected_world_info:[],worldbooks:{[world]:document ? exportSillyTavernWorldBook(document) : {entries:{}}},
       extension_settings:{EjsTemplate:{enabled:true},variables:{global:clone(globals)}},dsh:{regexScripts:[],settling:false}
     } }
@@ -309,6 +379,8 @@ export function createLiveCardUpdate({readGlobals = async () => ({}), readWorldB
       let value = {}
       for (let source of sources) {
         if (source.includes('<%')) source = await render(source)
+        // MVU reads <initvar> with its macros substituted ({{user}} may key the player's own entry).
+        source = resolveRuntimeMacroText(source, { charName: card.name, macroState: { ...chat.macroState, userName: userNameOf(chat) } }).text
         source = source.replace(/^\s*```[^\n]*\n|\n```\s*$/g, '').trim()
         if (!source) continue
         const parsed = parseYaml(source, {maxAliasCount:50})
@@ -342,7 +414,7 @@ export function createLiveCardUpdate({readGlobals = async () => ({}), readWorldB
     // The refreshed <initvar> is part of every later round's stage prefix: carry the stage records the
     // game already had over to the new prefix, as an imported save does, so its rounds keep their scenes.
     rebindImportedStage(chat, migrated, () => {})
-    migrateCardSnapshots(migrated, defaults, plans, writeGate ? writeGate(card) : undefined)
+    migrateCardSnapshots(migrated, defaults, plans, writeGate ? writeGate(card, migrated) : undefined)
     migrated.cardStateDefaults = clone(defaults)
     return migrated
   }

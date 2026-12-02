@@ -622,7 +622,73 @@ export function createSessionViewProjection({
     return result
   }
 
+  async function projectOpeningHelperContext(window) {
+    const chat = { ...window.chat, _storageRevision: undefined, windowRevision: window.revision }
+    const card = await readChatCard(chat)
+    const resourceRevision = window.revision
+    const stageMode = ['story', 'script'].includes(chat.mode || 'story') && str(chat.cardPath) !== ''
+      ? await requestPerformance.stage('cardStageMode', () => readCardStageMode(chat.cardPath)) : NO_STAGE
+    let extensionSettings = {}
+    let cardExtensions = { regexScripts: [], helperScripts: [] }
+    if ((chat.mode || 'story') === 'story' || (chat.mode || 'story') === 'script') {
+      extensionSettings = await tavernExtensionSettings.read()
+      cardExtensions = await replyExtensions(chat, extensionSettings)
+    }
+    const cardStage = (stageMode.dialogue === true || stageMode.stage === true) && str(chat.cardPath) !== ''
+      ? await requestPerformance.stage('cardStage', () => readLiveCardStage(chat.cardPath)) : null
+    const openingHost = sessionOpeningDescriptor(chat, card)
+    const helperEnabled = openingHost !== null || hasTavernScriptRuntime(chat, cardExtensions.helperScripts) || (cardStage !== null && cardStage.html !== '')
+    const historyWindow = { onDemand: true, from: window.from, to: window.to, messageCount: window.messageCount, revision: window.revision }
+    if (!helperEnabled) return { historyWindow, tavernHelper: null }
+    const cardResourceAccess = card && Number.isSafeInteger(resourceRevision)
+      ? sessionResources?.issue(chat.id, resourceRevision, 'card') : undefined
+    let helperWorldbook = null
+    if (str(chat.cardPath) !== '') {
+      try {
+        const record = await worldBooks.bound(chat.cardPath, card, chat)
+        if (record !== null) helperWorldbook = projectTavernHelperWorldbook(record.view)
+      } catch (_error) {
+        helperWorldbook = null
+      }
+    }
+    const helperCore = await requestPerformance.stage('helperMessagesProjection', () => projectTavernHelperContext(chat, { skeletonUntil: 0, indexed: true }))
+    const activePresetSnapshot = groupOfMode(chat.mode) === 'play' && chat.runtimePresetSnapshot && typeof chat.runtimePresetSnapshot === 'object'
+      ? chat.runtimePresetSnapshot : null
+    const helper = {
+      ...helperCore,
+      mvuVisibility: cardExtensions.mvuVisibility || null,
+      frameStorageScope: { cardPath: chat.cardPath, sessionId: chat.sessionId },
+      playerName: str(chat.macroState?.userName).trim() || '你',
+      characterName: str(card?.name || chat.cardName),
+      character: { name: str(card?.name || chat.cardName), path: str(chat.cardPath) },
+      characterResourceAccess: cardResourceAccess,
+      openingHost,
+      worldbook: helperWorldbook,
+      globalVariables: await readPromptTemplateGlobalVariables(),
+      characterVariables: cardExtensions.variables || {},
+      compatibilityCapabilities: TAVERN_COMPATIBILITY_CAPABILITIES,
+      extensionSettings,
+      regexScripts: {
+        global: cardExtensions.globalRegexScripts || [],
+        preset: applyRegexOverrides(activePresetSnapshot?.regexScripts || [], chat.regexOverrides && chat.regexOverrides.preset, 'preset'),
+        character: cardExtensions.characterRegexScripts || []
+      }
+    }
+    const messages = helper.messages.map((row, index) => ({ ...row, message_id: window.from + index }))
+    return {
+      historyWindow,
+      tavernHelper: {
+        ...helper,
+        stateRevision: window.revision,
+        messages,
+        turnMessageIds: Object.fromEntries(Object.entries(helper.turnMessageIds).map(([turn, index]) => [turn, window.from + index])),
+        historyAccess: helperHistoryAccess.issue({ chatId: chat.id, revision: window.revision, messageCount: window.messageCount })
+      }
+    }
+  }
+
   return Object.freeze({ view, replyDisplay: replyDisplayForChat, status: chat => sessionStateView.status(chat), stats: () => incrementalReplyView.stats(),
     project: Object.freeze({ full: projectFullSessionView, cached: projectCachedSessionView, dirty: projectDirtySessionView, opening: projectOpeningWindow,
+      openingHelper: projectOpeningHelperContext,
       story: (window, options = {}) => projectOpeningWindow(window, { ...options, storyTranscript: true }), storyVersion }) })
 }

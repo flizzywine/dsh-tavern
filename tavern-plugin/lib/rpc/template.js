@@ -99,10 +99,15 @@ export function createTemplateHandlers(deps) {
     },
     async getTavernHelperContext(args) {
       if (!args?.eventId && args?.openingWindow === 1) {
-        const window = await readOpeningWindow(args.sessionId)
-        if (window) {
-          const projected = await projectOpeningWindow(window)
-          return { contextWindow: {historyWindow:projected.historyWindow,tavernHelper:projected.tavernHelper} }
+        if (typeof sessionViews?.openingHelperContext === 'function') {
+          const contextWindow = await sessionViews.openingHelperContext(args.sessionId)
+          if (contextWindow) return { contextWindow }
+        } else {
+          const window = await readOpeningWindow(args.sessionId)
+          if (window) {
+            const projected = await projectOpeningWindow(window)
+            return { contextWindow: {historyWindow:projected.historyWindow,tavernHelper:projected.tavernHelper} }
+          }
         }
       }
       return { context: args?.eventId ? await tavernScriptHostAdapter.transactionContext(args.sessionId,args.eventId) : await tavernScriptHostAdapter.context(args && args.sessionId) }

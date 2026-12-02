@@ -7,15 +7,19 @@ function changes(value, before, hashes) {
     remove: Object.keys(before).filter(key => !Object.hasOwn(value, key)) }
 }
 
+// A long history travels as a window of its latest floors. Its rows are numbered
+// from the window start, so a delta only applies to the same window.
+const sameWindow = (a, b) => a === b || Boolean(a && b && a.from === b.from && a.messageCount === b.messageCount && a.requestedFrom === b.requestedFrom)
+
 /** Transport fingerprints only. The journal remains the authority for writes.
  * A lost/evicted cursor recovers with a full snapshot, never a guessed delta.
  */
 export function createFullPromptTemplateSync({ capacity = 32 } = {}) {
   const readers = new Map()
-  function synchronize(snapshot, cursor, unchangedLength) {
+  function synchronize(snapshot, cursor, unchangedLength, window) {
     const { chat, ...state } = snapshot.state
     const before = readers.get(cursor)
-    const compatible = before && before.chatId === state.chatId && before.sessionId === state.sessionId
+    const compatible = before && before.chatId === state.chatId && before.sessionId === state.sessionId && sameWindow(before.window, window)
     const nextCursor = randomUUID()
     // This reader only receives authoritative projections. A storage revision
     // covers messages and metadata; settings/worldbooks have separate lifetimes.
@@ -30,10 +34,25 @@ export function createFullPromptTemplateSync({ capacity = 32 } = {}) {
     } } : { ...snapshot, environment: Object.fromEntries(Object.entries(snapshot.environment).map(([key, item]) => [key, copyJsonProjection(item)])), cursor: nextCursor }
     if (compatible) readers.delete(cursor)
     readers.set(nextCursor, { chatId: state.chatId, sessionId: state.sessionId,
-      revision:state.stateRevision, lifecycle:state.lifecycleRevision, chat: hashes, state: stateHashes, environment: environmentHashes })
+      revision:state.stateRevision, lifecycle:state.lifecycleRevision, chat: hashes, state: stateHashes, environment: environmentHashes, window })
     while (readers.size > capacity) readers.delete(readers.keys().next().value)
     return result
   }
+  /** A freshly read window: a delta against the same window, otherwise the whole window. */
+  synchronize.window = (snapshot, cursor, window) => {
+    const { requestedFrom, ...historyWindow } = window
+    return { ...synchronize(snapshot, cursor, undefined, window), historyWindow }
+  }
+  /** The storage revision has not moved since the cursor's window was read: send no rows. */
+  synchronize.windowUnchanged = (snapshot, cursor) => {
+    const window = readers.get(cursor)?.window
+    if (!window) return undefined
+    const result = synchronize(snapshot, cursor, readers.get(cursor).chat.length, window)
+    if (!result) return undefined
+    const { requestedFrom, ...historyWindow } = window
+    return { ...result, historyWindow }
+  }
+  synchronize.windowFor = cursor => readers.get(cursor)?.window
   synchronize.reader = cursor => {
     const before = readers.get(cursor)
     return before && {chatId:before.chatId, sessionId:before.sessionId, revision:before.revision, lifecycle:before.lifecycle}
@@ -41,7 +60,7 @@ export function createFullPromptTemplateSync({ capacity = 32 } = {}) {
   synchronize.selected = (snapshot, cursor, indices, length, baseRevision) => {
     const before = readers.get(cursor)
     const {chat, ...state} = snapshot.state
-    if (!before || before.chatId !== state.chatId || before.sessionId !== state.sessionId
+    if (!before || before.window || before.chatId !== state.chatId || before.sessionId !== state.sessionId
       || before.revision !== baseRevision || before.lifecycle !== state.lifecycleRevision) return undefined
     const hashes = before.chat.slice(0, length)
     hashes.length = length

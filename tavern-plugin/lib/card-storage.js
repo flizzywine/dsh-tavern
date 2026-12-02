@@ -27,7 +27,7 @@ export async function checkedAssetPath(root, relative, inspect = lstat) {
 // Shared card-write queue used by Card Preparation and pack/card transactions.
 // readWorkspace: a card file is read and parsed once per file version (profileData.version, the durable promotion stamp)
 // and that one frozen copy is shared by every reader; a hit costs the version check. A writer edits a copy of its own.
-export function createCardStorage({dataRoot, profileData, sharedCards = mobileScaled(8, 2)}) {
+export function createCardStorage({dataRoot, profileData, sharedCards = mobileScaled(8, 4)}) {
   const held = new AsyncLocalStorage(), queues = new Map(), shared = new Map()
   async function readWorkspace(cardPath) {
     if (typeof cardPath !== 'string' || !cardPath.startsWith('cards/') || cardPath.includes('\\') || cardPath.split('/').some(s => !s || s === '.' || s === '..' || /[:\x00-\x1f]/.test(s))) throw new Error('Invalid card path')

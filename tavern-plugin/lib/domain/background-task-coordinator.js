@@ -471,6 +471,16 @@ export function createBackgroundTaskCoordinator(options = {}) {
 
   async function recover(chat, options = {}) {
     const chatId = str(chat && chat.id)
+    if (!options.operationId && options.prefetchedState && !mutationTails.has(chatId)) {
+      const state = options.prefetchedState
+      if (state?.timeline?.schemaVersion === 1) {
+        const operations = Object.values(state.timeline.operations || {})
+        const needsRecovery = operations.some(operation =>
+          operation.kind === 'agent' && operation.status === 'running' ||
+          operation.kind === 'body' && ['pending', 'running'].includes(operation.background?.phase))
+        if (!needsRecovery) return { chat: state, status: 'unchanged', activity: activity(state) }
+      }
+    }
     return await serialize(chatId, async function () {
       if ((store.readRecoveryState || store.readState) && !options.operationId) {
         const state = await (store.readRecoveryState || store.readState)(chatId)

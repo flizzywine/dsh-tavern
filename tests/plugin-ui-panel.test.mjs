@@ -531,3 +531,77 @@ test('replyStates 仅保留有界数量的无订阅空闲会话，不随切换�
   stopOldIdle()
   stopRecentIdle()
 })
+
+test('内置插件专属图标表与 registerPanel({ icon })：9 个内置插件各具独立图标并支持自定义 icon', () => {
+  const iconsStart = source.indexOf('const TAB_ICONS = {')
+  const iconsEnd = source.indexOf('const SETTINGS_NAV_ICONS = {', iconsStart)
+  assert.ok(iconsStart >= 0 && iconsEnd > iconsStart)
+  const h = (type, props, ...children) => ({ type, props, children })
+  const icons = vm.runInNewContext(
+    source.slice(iconsStart, iconsEnd) + '; ({ BUILTIN_PLUGIN_ICON_PATHS, BUILTIN_PLUGIN_PANEL_ICON_PATHS, GENERIC_PLUGIN_ICON_PATH, builtinPluginIconPath, pluginTabIconPath, tabPathIcon, renderPluginGlyph })',
+    { React: { createElement: h }, DshUi: {} }
+  )
+
+  const expectedBuiltins = [
+    'dsh-tavern-plot-compass',
+    'dsh-tavern-narrative-damper',
+    'dsh-tavern-fate-dice',
+    'dsh-tavern-story-director',
+    'dsh-tavern-audiobook',
+    'dsh-tavern-achievements',
+    'dsh-tavern-STcontext',
+    'dsh-tavern-style-recall',
+    'dsh-tavern-image'
+  ]
+  const paths = expectedBuiltins.map(name => icons.builtinPluginIconPath(name))
+  assert.ok(paths.every(p => typeof p === 'string' && p.length > 10), '9 个内置插件都应有非空专属 SVG path')
+  assert.equal(new Set(paths).size, expectedBuiltins.length, '9 个内置插件图标 path 必须互不重复')
+  assert.equal(icons.builtinPluginIconPath('dsh-tavern-adventure-medal'), icons.builtinPluginIconPath('dsh-tavern-achievements'), '成就旧包名应映射到成就图标')
+  assert.equal(icons.builtinPluginIconPath('dsh-tavern-comfy'), icons.builtinPluginIconPath('dsh-tavern-image'), '配图旧包名应映射到配图图标')
+  assert.notEqual(
+    icons.builtinPluginIconPath('dsh-tavern-image', 'character-history'),
+    icons.builtinPluginIconPath('dsh-tavern-image'),
+    '角色历史子面板应使用专属肖像画框图标'
+  )
+  assert.equal(
+    icons.pluginTabIconPath('tavern-plugin:dsh-tavern-story-director:director'),
+    icons.builtinPluginIconPath('dsh-tavern-story-director'),
+    '侧栏 tabId 应反查到对应的内置插件图标'
+  )
+  const genericGlyph = icons.renderPluginGlyph('third-party-plugin', 19)
+  assert.equal(genericGlyph.children[0].props.d, icons.GENERIC_PLUGIN_ICON_PATH, '未知第三方插件列表图标回落到通用拼图')
+
+  // 验证 registerPanel 优先级：自定义函数 > 自定义 path > 内置专属图标 > 宿主默认图标
+  const ui = load({
+    TypeError,
+    DshUi: { IconCordisPluginOutline14: 'HostPluginIcon' },
+    builtinPluginIconPath: icons.builtinPluginIconPath,
+    tabPathIcon: icons.tabPathIcon
+  })
+  const tabs = new Map()
+  ui.attachHost({ betterSidebar: { registerTab(tab) { tabs.set(tab.id, tab); return () => tabs.delete(tab.id) } } })
+  const makePlugin = name => Object.assign(Object.create(ui.service), { ctx: { fiber: { name } } })
+
+  makePlugin('dsh-tavern-fate-dice').registerPanel({ id: 'fate-dice', title: '命运之骰', render() {} })
+  const diceSvg = tabs.get('tavern-plugin:dsh-tavern-fate-dice:fate-dice').icon(20)
+  assert.equal(diceSvg.type, 'svg')
+  assert.equal(diceSvg.props.width, 20)
+  assert.equal(diceSvg.children[0].props.d, icons.builtinPluginIconPath('dsh-tavern-fate-dice'))
+
+  makePlugin('dsh-tavern-image').registerPanel({ id: 'character-history', title: '角色历史', render() {} })
+  const charHistSvg = tabs.get('tavern-plugin:dsh-tavern-image:character-history').icon(18)
+  assert.equal(charHistSvg.children[0].props.d, icons.builtinPluginIconPath('dsh-tavern-image', 'character-history'))
+
+  makePlugin('custom-path').registerPanel({ id: 'p1', title: '路径图标', icon: 'M4 4h16v16H4z', render() {} })
+  assert.equal(tabs.get('tavern-plugin:custom-path:p1').icon(16).children[0].props.d, 'M4 4h16v16H4z')
+
+  makePlugin('custom-fn').registerPanel({ id: 'p2', title: '函数图标', icon: size => 'fn:' + size, render() {} })
+  assert.equal(tabs.get('tavern-plugin:custom-fn:p2').icon(22), 'fn:22')
+
+  makePlugin('plain-third-party').registerPanel({ id: 'p3', title: '默认图标', render() {} })
+  assert.equal(tabs.get('tavern-plugin:plain-third-party:p3').icon(16).type, 'HostPluginIcon')
+
+  for (const bad of ['', '   ', 123, {}, null]) {
+    assert.throws(() => makePlugin('bad-icon').registerPanel({ id: 'x', title: '错', icon: bad, render() {} }), TypeError)
+  }
+})

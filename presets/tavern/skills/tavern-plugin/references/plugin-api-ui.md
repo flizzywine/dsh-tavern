@@ -389,7 +389,7 @@ const open = url => typeof ctx.tavernUi.openImage === 'function'
 - 关闭时调用一次 `onClose`。插件卸载时查看器自动关闭。
 - 旧宿主没有这个方法，先检查 `typeof ctx.tavernUi.openImage === 'function'`（或 `apiVersion >= 11`）。
 
-## `registerPanel({ id, title, render, stage?, stageOnly?, stageSize?, stageReader?, roundAction? })`（第 2 版）
+## `registerPanel({ id, title, render, icon?, stage?, stageOnly?, stageSize?, stageReader?, roundAction? })`（第 2 版）
 
 随卡插件可以设置 `stage: true`，让本卡舞台页面调用 `await DshCardPage.openPluginPanel({ plugin: '插件名', panelId: 'memory' })`。其中 `plugin` 填插件浏览器端注册的 `name`。只接受当前游戏所属卡片中已启用且明确开放给舞台的面板。舞台内的 `render({ gameId, visible, stagePageId })` 收到当前游戏 ID、`visible: true` 和宿主确认的来源卡页 ID，可用同一个面板处理多个页面入口。侧栏与旧宿主中 `stagePageId` 为 `undefined`。关闭面板会回到原卡片页面。旧宿主中可检查 `typeof DshCardPage.openPluginPanel === 'function'` 后再显示入口。
 
@@ -412,6 +412,7 @@ ctx.tavernUi.registerPanel({ id: 'memory', title: '记忆', render: ({ gameId, v
 ```
 
 - `id` 用小写字母、数字、点、下划线和连字符；`title` 1–40 字。
+- `icon` 可选：传 `24×24` 坐标系的 SVG `<path d>` 字符串（默认使用 `stroke="currentColor"`、`strokeWidth="1.8"` 线性渲染），或渲染函数 `(size) => ReactElement`；未传时，内置插件自动使用专属图标，第三方插件回退为通用插件图标。
 - `render` 收到当前侧栏对应的 `gameId`，返回 React 元素；没有打开游戏时，Tavern 显示提示，不调用 `render`。
 - 面板出错时只显示一行错误，不影响侧栏其他页。插件卸载时面板自动移除。
 

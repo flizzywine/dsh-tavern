@@ -55,7 +55,7 @@ export async function mapRead(values,read,newestFirst=false){
  */
 export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs,decodedCacheBytes}){
  const mobile=isMobileRuntime()
- const summaryEntryMax=(mobile?4:8)*1024*1024,summaryCountMax=12,summaryBytesMax=(mobile?8:24)*1024*1024
+ const summaryEntryMax=8*1024*1024,summaryCountMax=12,summaryBytesMax=(mobile?16:24)*1024*1024
  const pages=createConversationPageStore({root:path.join(dataRoot,'chats'),onIO,...(format!==undefined?{format}:{}),...(keepOpenMs!==undefined?{keepOpenMs}:{})})
  const domain=createConversationState({store:pages})
  const summaryCache=new Map(),summaryLoads=new Map()
@@ -109,7 +109,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  // Share one bounded decoded cache across conversations; sidebar/background
  // reads must not evict the active game's entire decoder. Public reads remain
  // detached and every request resolves the authoritative head from disk.
- const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?32:128)*1024*1024)
+ const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?64:128)*1024*1024)
  function tree(id,{shared=false}={}){
   // Tree operations never mutate stored nodes. Reuse the page store's bounded
   // immutable cache; public projections detach, while the journal's private
@@ -178,14 +178,15 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const t=tree(id,{shared}),root=view.state.chatHeaderRef
   // Cache resource fields independently: a new task revision must not retain
   // another whole header containing the same large card and evict the card.
-  const complete=!Array.isArray(fields)&&fields!=='settlement'
+  const projection=fields==='settlement'||fields==='helper'?fields:null
+  const complete=!Array.isArray(fields)&&!projection
   const result={}
   const paths=Array.isArray(fields)?fields:await t.keys(root)
   const selected=paths.map(field=>({field,parts:complete?[field]:String(field).split('.').filter(Boolean)}))
-   .filter(({parts})=>parts.length&&parts[0]!=='messages'&&(complete||!parts.some(part=>['__proto__','prototype','constructor'].includes(part))))
+   .filter(({parts})=>parts.length&&parts[0]!=='messages'&&(projection!=='helper'||parts[0]!=='foregroundFrames')&&(complete||!parts.some(part=>['__proto__','prototype','constructor'].includes(part))))
   const values=await mapRead(selected,async({field,parts})=>{
    let value
-   if(fields==='settlement'&&field==='timeline'&&await t.type(root,'/timeline')==='object'){
+   if(projection&&field==='timeline'&&await t.type(root,'/timeline')==='object'){
     value={}
     for(const key of await t.keys(root,'/timeline'))if(key!=='checkpoints')Object.defineProperty(value,key,{value:await t.get(root,pointer(['timeline',key])),enumerable:true,writable:true,configurable:true})
     value.checkpoints=[]
@@ -379,7 +380,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readHelperContext(id,range){
   const view=await headAtRevision(id,range?.revision??Infinity)
   if(!view)return null
-  const chat=await selectedHeader(id,view,range?['id','sessionId','_storageRevision','backgroundConfigVersion','conversationFeaturesVersion']:'settlement'),t=tree(id)
+  const chat=await selectedHeader(id,view,range?['id','sessionId','_storageRevision','backgroundConfigVersion','conversationFeaturesVersion']:'helper'),t=tree(id)
   const from=range?Math.max(0,Number(range.from)||0):0
   const to=range?Math.min(view.messageCount-1,Number.isSafeInteger(Number(range.to))?Number(range.to):view.messageCount-1):view.messageCount-1
   if(!Number.isSafeInteger(from))throw Error('消息楼层不存在: '+from)

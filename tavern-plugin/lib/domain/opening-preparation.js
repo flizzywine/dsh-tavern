@@ -37,7 +37,7 @@ function bumpRevision(draft) {
 }
 
 /** Private pre-game state; explicit plugin-setting saves use the profile store. */
-// writeGate(card): the card's write gate (lib/mod-tools.js cardWriteGate); the page's variable writes pass it as opening.
+// writeGate(card, chat): the card's write gate (lib/mod-tools.js cardWriteGate); the page's variable writes pass it as opening.
 export function createOpeningPreparation({ readCard, worldBooks, generate, generateRaw, readRuntimeExtensions, extensionSettings, readCardImageProjection, writeGate = () => null, now = Date.now, trace = untraced }) {
   const drafts = new Map()
   const generations = createHelperGenerationTasks()
@@ -288,7 +288,7 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
         else if (type === 'character') draft.characterVariables = copy(args.variables)
         else {
           // The preparation page writes the opening: through the card's write gate like any page script (mvu-write-gate.js).
-          const gate = writeGate(draft.card)
+          const gate = writeGate(draft.card, draft.chat)
           const before = type === 'chat' ? draft.chat.variables : draft.chat.messages?.at(-1)?.variables?.[Math.max(0, Number(draft.chat.messages?.at(-1)?.swipeId) || 0)]
           const admitted = gate && args.option?.localMutation === undefined && (!type || type === 'chat' || type === 'message')
             ? admitMvuWrite(gate, { source: 'opening', before, after: args.variables }).variables : args.variables

@@ -47,6 +47,25 @@ export function createSessionViewSync({ maxReaders = 32 } = {}) {
     const dirtyMessageIndices = options.dirtyMessageIndices instanceof Set ? options.dirtyMessageIndices : null
     let base = previous?.sessionId === sessionId ? previous : null
     const keyedReceipts=options.receiptSync===1 && isImmutableOrderedArray(view?.mvuReceipts)
+    const viewKey = typeof options.viewKey === 'string' && options.viewKey !== '' ? options.viewKey : undefined
+    // 同一只读缓存快照且游标一致时直接返回空增量，跳过整份视图的 JSON 序列化与 SHA-256。
+    if (viewKey && base && base.viewKey === viewKey && Boolean(base.receiptSync) === keyedReceipts) {
+      const nextCursor = randomUUID()
+      readers.set(nextCursor, {
+        ...base,
+        revision: Number.isSafeInteger(options.revision) ? options.revision : base.revision
+      })
+      while (readers.size > maxReaders) readers.delete(readers.keys().next().value)
+      return {
+        viewCursor: nextCursor,
+        viewDelta: {
+          baseCursor: cursor,
+          set: [],
+          remove: [],
+          ...(keyedReceipts ? { receiptDelta: { set: [], remove: [] } } : {})
+        }
+      }
+    }
     const keyedChanges=keyedReceipts && base?.receiptSync ? immutableOrderedChanges(base.receiptSource?.deref(),view.mvuReceipts) : null
     if(Boolean(base?.receiptSync)!==keyedReceipts || keyedReceipts && base && !keyedChanges)base=null
     const current = parts(view,keyedReceipts)
@@ -119,6 +138,7 @@ export function createSessionViewSync({ maxReaders = 32 } = {}) {
       receiptSync: keyedReceipts,
       receiptSource: isImmutableJson(receipts) ? new WeakRef(receipts) : undefined,
       replySource: isImmutableJson(replies) ? new WeakRef(replies) : undefined,
+      viewKey,
       revision: Number.isSafeInteger(options.revision) ? options.revision : previous?.revision
     })
     while (readers.size > maxReaders) readers.delete(readers.keys().next().value)

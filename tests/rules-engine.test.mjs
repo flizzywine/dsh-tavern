@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { bindPlayer, compileRulesV2, readRulesState, rulesConstraints } from '../tavern-plugin/mods/dice/rules-engine.js'
+import { awaitingStopTeammate, bindPlayer, compileRulesV2, readRulesState, rulesConstraints } from '../tavern-plugin/mods/dice/rules-engine.js'
 import { checkSettlement, rulesPaths, runRulesCall, secretVariables } from '../tavern-plugin/mods/dice/check-tool.js'
 import { seededDraw } from '../tavern-plugin/mods/dice/check-engine.js'
 import { withModHidden } from '../tavern-plugin/lib/mod-tools.js'
@@ -575,7 +575,7 @@ const PARTY = {
   }
 }
 
-test('a party: each member keeps their own variables, a teammate acts by who and never waits, enlisting inserts the member whole', () => {
+test('a party: each member keeps their own variables, a teammate acts by who and never waits for the player, enlisting inserts the member whole', () => {
   const rules = compileRulesV2(PARTY), play = game(rules)
   Object.assign(play.variables, { 阶段: 1, 机构: { 混沌: 0 }, 小队: {}, 终局: '',
     特工表: { $meta: { extensible: true }, 玩家: { 姓名: '我', 面谈完成: true, 资质保证: { 专注: 2, 欺瞒: 0 }, 资质保证上限: { 专注: 3, 欺瞒: 0 }, 嘉奖: 1, 成长: { 已标: 0 } } } })
@@ -596,8 +596,17 @@ test('a party: each member keeps their own variables, a teammate acts by who and
   assert.match(play.call(2, { op: 'act', action: 'enlist', params: { who: '艾玛' }, reason: 'r' }).refused, /already one of the 特工/)
   assert.deepEqual(play.settle(2), [{ op: 'insert', path: '/stat_data/特工表/艾玛', value: enlisted.changes[0].to }])
   play.variables.特工表.艾玛.面谈完成 = true
-  // A teammate's roll spends her own assurance, given in the act; it does not wait for the player.
-  const hers = play.call(3, { op: 'act', action: 'roll', params: { who: '艾玛', quality: '欺瞒' }, choice: { spend: 2 }, reason: '艾玛撒谎' })
+  // A teammate's roll: her choice is made once the dice are seen. Given blind with the act it is refused with the fix, nothing rolled.
+  assert.match(play.call(3, { op: 'act', action: 'roll', params: { who: '艾玛', quality: '欺瞒' }, choice: { spend: 2 }, reason: '艾玛撒谎' }).refused,
+    /掷骰 rolls dice: 艾玛's choices are made after seeing them\. Submit this act without choice/)
+  // Without it the record waits for the manager, not the player: its dice, what each value does, and a stop to choose now.
+  const rolled = play.call(3, { op: 'act', action: 'roll', params: { who: '艾玛', quality: '欺瞒' }, reason: '艾玛撒谎' })
+  assert.deepEqual([rolled.status, rolled.who, rolled.choices.map(row => row.id)], ['awaiting', '艾玛', ['spend']])
+  assert.ok(rolled.choices[0].preview.length > 1, 'each value says what it does')
+  assert.equal(rolled.stop, awaitingStopTeammate('艾玛'))
+  assert.match(play.call(3, { op: 'act', action: 'chaos', reason: 'r' }).refused, /still waits for your choice for 艾玛: op=choose first/)
+  // She spends her own assurance, chosen in the same reply.
+  const hers = play.call(3, { op: 'choose', choice: { spend: 2 } })
   assert.equal(hers.status, 'settled')
   assert.equal(hers.who, '艾玛')
   assert.equal(hers.text, '艾玛 掷了 欺瞒。')
@@ -612,7 +621,9 @@ test('a party: each member keeps their own variables, a teammate acts by who and
   const chosen = play.call(3, { op: 'choose', choice: { spend: 1 } })
   assert.deepEqual(chosen.changes.filter(row => !row.secret), [{ path: '/特工表/玩家/资质保证/专注', label: '专注资质保证', from: 2, to: 1 }])
   // Within the turn the records fold per member: her next roll sees her 1 left.
-  assert.match(play.call(3, { op: 'act', action: 'roll', params: { who: '艾玛', quality: '欺瞒' }, choice: { spend: 2 }, reason: 'r' }).refused, /花几点 \(spend\) must be a whole number from 0 to 1/)
+  play.call(3, { op: 'act', action: 'roll', params: { who: '艾玛', quality: '欺瞒' }, reason: 'r' })
+  assert.match(play.call(3, { op: 'choose', choice: { spend: 2 } }).refused, /花几点 \(spend\) must be a whole number from 0 to 1/)
+  play.call(3, { op: 'choose', choice: { spend: 0 } })
   play.settle(3)
   assert.deepEqual([play.variables.特工表.艾玛.资质保证.欺瞒, play.variables.特工表.玩家.资质保证.专注], [1, 1])
   // for: restored for the player and the teammates on the team only.
