@@ -221,7 +221,7 @@ export function createTavernPluginApi(deps) {
     }
     return name
   }
-  const capabilities = Object.freeze({ turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
+  const capabilities = Object.freeze({ turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
     ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
@@ -537,12 +537,48 @@ export function createTavernPluginApi(deps) {
     return new Set(names)
   }
 
+  function workbenchModeTab(owner, modeTab, defaultOrder) {
+    if (modeTab === undefined || modeTab === null) return null
+    if (typeof modeTab !== 'object' || Array.isArray(modeTab)) throw new TypeError('modeTab 必须是对象')
+    const label = typeof modeTab.label === 'string' ? modeTab.label.trim() : ''
+    if (!label || label.length > 12) throw new TypeError('modeTab.label 必须是 1–12 字的字符串')
+    const newLabel = modeTab.newLabel === undefined
+      ? '＋ 新建' + label + '对话'
+      : (typeof modeTab.newLabel === 'string' ? modeTab.newLabel.trim() : '')
+    if (!newLabel || newLabel.length > 40) throw new TypeError('modeTab.newLabel 必须是 1–40 字的字符串')
+    const historyLabel = modeTab.historyLabel === undefined
+      ? label + '历史'
+      : (typeof modeTab.historyLabel === 'string' ? modeTab.historyLabel.trim() : '')
+    if (!historyLabel || historyLabel.length > 20) throw new TypeError('modeTab.historyLabel 必须是 1–20 字的字符串')
+    const emptyNoun = modeTab.emptyNoun === undefined
+      ? label + '对话'
+      : (typeof modeTab.emptyNoun === 'string' ? modeTab.emptyNoun.trim() : '')
+    if (!emptyNoun || emptyNoun.length > 20) throw new TypeError('modeTab.emptyNoun 必须是 1–20 字的字符串')
+    const tabOrder = modeTab.order === undefined ? defaultOrder : modeTab.order
+    if (!Number.isFinite(tabOrder)) throw new TypeError('modeTab.order 必须是有限数值')
+    let panelId = ''
+    if (modeTab.panelId !== undefined && modeTab.panelId !== null && modeTab.panelId !== '') {
+      if (typeof modeTab.panelId !== 'string' || !SECTION_NAME.test(modeTab.panelId)) {
+        throw new TypeError('modeTab.panelId 只能用小写字母、数字、点、下划线和连字符')
+      }
+      panelId = modeTab.panelId
+    }
+    return Object.freeze({
+      label,
+      newLabel,
+      historyLabel,
+      emptyNoun,
+      order: tabOrder,
+      ...(panelId ? { panelId, panelTabId: 'tavern-plugin:' + owner + ':' + panelId } : {})
+    })
+  }
+
   const workbenchTasks = {
     async list() {
       const entries = await Promise.all([...workbenchTaskEntries].map(async ([task, entry]) => {
-        const { owner, label, description, order } = entry
+        const { owner, label, description, order, modeTab } = entry
         if (await accessScope(owner) || workbenchTaskEntries.get(task) !== entry) return null
-        return { task, label, description, order }
+        return { task, label, description, order, ...(modeTab ? { modeTab } : {}) }
       }))
       return entries.filter(Boolean).sort((a, b) => a.order - b.order || a.task.localeCompare(b.task))
     },
@@ -1245,7 +1281,12 @@ export function createTavernPluginApi(deps) {
     // The plugin's latest state for its own page side (tavernUi.watchState): kept in memory, replaced on each call.
     async publishState({ gameId, name, data } = {}) {
       const owner = ownerOf(this)
-      const game = await requireGame(gameId)
+      const id = gameIdOf(gameId)
+      const game = (await deps.resolveGame?.(id)) || (await deps.resolveGalleryContext?.(id))
+      if (!game) throw Object.assign(new Error('这一局不存在或不是酒馆对话'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+      if (await accessScope(owner)) {
+        if (!game.chatId) throw Object.assign(new Error('卡内插件只能在游玩对话中发布状态'), { code: 'TAVERN_PLUGIN_SCOPE' })
+      }
       sectionName(name)
       if ((await choicesFor(game.sessionId)).disabled.has(owner)) throw new Error('玩家在本局关闭了插件 ' + owner)
       const json = data === undefined ? 'null' : JSON.stringify(data)
@@ -1496,7 +1537,7 @@ export function createTavernPluginApi(deps) {
       return register.call(this, cardImporters, owner + '/' + id, entry, 'tavern.cardImporter()', '导入器 ' + id + ' 已注册')
     },
 
-    workbenchTask({ id, label, description = '', order = 100, intro = '', inherit = {}, system = '', tools } = {}) {
+    workbenchTask({ id, label, description = '', order = 100, intro = '', inherit = {}, system = '', tools, modeTab } = {}) {
       const owner = ownerOf(this)
       sectionName(id)
       if (typeof label !== 'string' || !label.trim()) throw new TypeError('label 必须是非空字符串')
@@ -1510,10 +1551,11 @@ export function createTavernPluginApi(deps) {
         sources[key] = enabled
       }
       const names = tools === undefined || typeof tools === 'function' ? tools : workbenchToolNames(tools)
+      const normalizedModeTab = workbenchModeTab(owner, modeTab, order)
       const key = owner + '/' + id
       return register.call(this, workbenchTaskEntries, key, {
         owner, id, label: label.trim(), description: description.trim(), order, intro,
-        inherit: Object.freeze(sources), system, tools: names
+        inherit: Object.freeze(sources), system, tools: names, modeTab: normalizedModeTab
       }, 'tavern.workbenchTask()', '工作台任务 ' + key + ' 已注册')
     },
 

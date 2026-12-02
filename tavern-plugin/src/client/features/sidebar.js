@@ -6,7 +6,29 @@
 		// (after the first turn, when the sidebar remounts), and reopening then would cover the tab the
 		// player brought forward, such as the stage.
 		let tavernSettingsTabsShownFor = "";
+		let tavernPluginModeTabShownFor = "";
 		let sidebarStartupHandled = false;
+		function tavernPluginModeTabs(tasks) {
+			return (Array.isArray(tasks) ? tasks : [])
+				.filter(function (entry) { return entry && typeof entry.task === "string" && entry.task && entry.modeTab && typeof entry.modeTab.label === "string" && entry.modeTab.label; })
+				.slice()
+				.sort(function (a, b) {
+					const ao = Number.isFinite(a.modeTab.order) ? a.modeTab.order : (Number.isFinite(a.order) ? a.order : 100);
+					const bo = Number.isFinite(b.modeTab.order) ? b.modeTab.order : (Number.isFinite(b.order) ? b.order : 100);
+					return ao - bo || String(a.task).localeCompare(String(b.task));
+				});
+		}
+		function tavernSessionUiMode(item, modeTabs) {
+			if (!item) return "play";
+			if (groupOfMode(item.mode) === "play") return "play";
+			const task = typeof item.task === "string" ? item.task : "";
+			if (task && modeTabs) {
+				if (typeof modeTabs.has === "function" ? modeTabs.has(task) : Array.isArray(modeTabs) && modeTabs.some(function (entry) { return entry && entry.task === task; })) {
+					return "task:" + task;
+				}
+			}
+			return "card";
+		}
 		// Hosts that open a tab without expanding a collapsed right column still show the panel.
 		function expandTavernRightColumn(ctx) {
 			try {
@@ -189,6 +211,22 @@
 			const [cardEntry, setCardEntry] = React.useState("");
 			const [moreWorkbenchTasksOpen, setMoreWorkbenchTasksOpen] = React.useState(false);
 			const [pluginWorkbenchTasks, setPluginWorkbenchTasks] = React.useState([]);
+			const [workbenchTasksLoaded, setWorkbenchTasksLoaded] = React.useState(false);
+			const uiExtensionsVersion = typeof useTavernUiExtensions === "function" ? useTavernUiExtensions() : 0;
+			const pluginModeTabs = React.useMemo(function () {
+				return tavernPluginModeTabs(pluginWorkbenchTasks);
+			}, [pluginWorkbenchTasks]);
+			const pluginModeByTask = React.useMemo(function () {
+				const map = new Map();
+				for (const entry of pluginModeTabs) map.set(entry.task, entry);
+				return map;
+			}, [pluginModeTabs]);
+			const activePluginMode = uiMode.startsWith("task:")
+				? (pluginModeTabs.find(function (entry) { return "task:" + entry.task === uiMode; }) || null)
+				: null;
+			React.useEffect(function () {
+				if (uiMode.startsWith("task:") && workbenchTasksLoaded && !activePluginMode) setUiMode("card");
+			}, [uiMode, workbenchTasksLoaded, activePluginMode]);
 			const [openingPicker, setOpeningPicker] = React.useState(null);
 			// 选卡/开局准备页展开时收起卡片自带的悬浮应用（外置小手机挂在宿主 body 上，
 			// 会盖住开场白预览和 letter 列表）；进入对局后由「人物卡应用」面板停靠显示。
@@ -610,7 +648,11 @@
 			}
 			const currentSummary = current ? summaries[current] : null;
 			const readyTavernSession = current && summaries[current] && summaries[current].blank === false && history.some(function (entry) { return entry.sessionId === current && isPlayMode(entry.mode); }) ? current : "";
-			const readyCardSession = current && summaries[current] && summaries[current].blank === false && history.some(function (entry) { return entry.sessionId === current && entry.mode === "card"; }) ? current : "";
+			const readyCardEntry = current && summaries[current] && summaries[current].blank === false
+				? history.find(function (entry) { return entry.sessionId === current && entry.mode === "card"; }) || null
+				: null;
+			const readyCardSession = readyCardEntry ? readyCardEntry.sessionId : "";
+			const readyCardTask = readyCardEntry && typeof readyCardEntry.task === "string" ? readyCardEntry.task : "";
 
 			React.useEffect(function () {
 				if (!current || !summaries[current] || !props.sessions.binding(current)) return;
@@ -643,6 +685,16 @@
 				state.inFlight[key] = task;
 				return task;
 			}
+			function refreshWorkbenchTasks() {
+				return call("listWorkbenchTasks").then(function (result) {
+					setPluginWorkbenchTasks(result && Array.isArray(result.tasks) ? result.tasks : []);
+					setWorkbenchTasksLoaded(true);
+					tavernErrorHub.resolve("工作台起始任务");
+				}, function (error) {
+					setWorkbenchTasksLoaded(true);
+					tavernErrorHub.report("工作台起始任务", error);
+				});
+			}
 			function refreshNow(kinds) {
                 if (!Array.isArray(kinds) || !kinds.length || kinds.indexOf("*") >= 0) kinds = null;
 				return Promise.all([
@@ -654,7 +706,8 @@
 						const sessions = result.sessions || [];
 						setHistory(sessions); setTrustedCardMode(!result.capabilities || result.capabilities.trustedCardMode !== false); publishSessionModes(sessions);
 						tavernErrorHub.resolve("左侧栏历史");
-					}, function (err) { tavernErrorHub.report("左侧栏历史", err); })
+					}, function (err) { tavernErrorHub.report("左侧栏历史", err); }),
+					(!kinds || kinds.indexOf("plugins") >= 0) && refreshWorkbenchTasks()
 				]);
 			}
 			React.useEffect(function () {
@@ -688,12 +741,21 @@
 				notifyDataChanged(["sessions"]);
 			}, [current, currentSummary && currentSummary.blank]);
 			React.useEffect(function () {
-				if (!current || lastModeSession.current === current) return;
+				if (!current) return;
 				const item = history.filter(function (entry) { return entry.sessionId === current; })[0];
 				if (!item) return;
-				lastModeSession.current = current;
-				setUiMode(groupOfMode(item.mode));
-			}, [current, history]);
+				const resolvedMode = tavernSessionUiMode(item, pluginModeByTask);
+				const prev = lastModeSession.current;
+				if (prev && prev.sessionId === current) {
+					if (prev.mode === "card" && resolvedMode.startsWith("task:")) {
+						lastModeSession.current = { sessionId: current, mode: resolvedMode };
+						setUiMode(resolvedMode);
+					}
+					return;
+				}
+				lastModeSession.current = { sessionId: current, mode: resolvedMode };
+				setUiMode(resolvedMode);
+			}, [current, history, pluginModeByTask]);
 			// Leaving the game (for another game, a card-design chat or the start page) lets coming back open the tabs again.
 			// An empty `current` is not a leave: the session list is refreshing or the sidebar remounted, and the
 			// mark would be cleared on that flicker — the next snapshot then reopens the panel over the story.
@@ -701,9 +763,13 @@
 			React.useEffect(function () {
 				if (current) {
 					if (tavernAutoOpenClearedBy(tavernSettingsTabsShownFor, current)) tavernSettingsTabsShownFor = "";
+					if (tavernAutoOpenClearedBy(tavernPluginModeTabShownFor, current)) tavernPluginModeTabShownFor = "";
 					return;
 				}
-				const timer = window.setTimeout(function () { tavernSettingsTabsShownFor = ""; }, TAVERN_AUTO_OPEN_BLANK_MS);
+				const timer = window.setTimeout(function () {
+					tavernSettingsTabsShownFor = "";
+					tavernPluginModeTabShownFor = "";
+				}, TAVERN_AUTO_OPEN_BLANK_MS);
 				return function () { window.clearTimeout(timer); };
 			}, [current]);
 			React.useEffect(function () {
@@ -712,11 +778,18 @@
 			}, [readyTavernSession]);
 			React.useEffect(function () {
 				if (!readyCardSession) return;
+				if (!workbenchTasksLoaded && readyCardTask && readyCardTask.includes("/")) return;
+				const modeEntry = readyCardTask ? pluginModeByTask.get(readyCardTask) : null;
+				if (modeEntry) {
+					const panelTabId = modeEntry.modeTab && modeEntry.modeTab.panelTabId;
+					if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(readyCardSession, panelTabId);
+					return;
+				}
 				if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(readyCardSession);
 				if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(readyCardSession);
 				if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(readyCardSession);
 				if (typeof props.openResourcesTab === "function") props.openResourcesTab(readyCardSession);
-			}, [readyCardSession]);
+			}, [readyCardSession, readyCardTask, workbenchTasksLoaded, pluginModeByTask, uiExtensionsVersion]);
 			React.useEffect(function () {
 				if (current && history.some(entry => entry.sessionId === current && entry.mode === "card") && props.cleanWorkspaceDraft) return props.cleanWorkspaceDraft(current);
 			}, [current, history]);
@@ -728,15 +801,12 @@
 				});
 			}, [openingPicker && openingPicker.preparationId]);
 			React.useEffect(function () {
+				if (uiExtensionsVersion === 0) return;
+				void refreshWorkbenchTasks();
+			}, [uiExtensionsVersion]);
+			React.useEffect(function () {
 				if (!picking || uiMode !== "card") return;
-				let active = true;
-				setPluginWorkbenchTasks([]);
-				void call("listWorkbenchTasks").then(function (result) {
-					if (active) setPluginWorkbenchTasks(result.tasks || []);
-				}, function (error) {
-					if (active) tavernErrorHub.report("工作台起始任务", error);
-				});
-				return function () { active = false; };
+				void refreshWorkbenchTasks();
 			}, [picking, uiMode]);
 			function openPicker() {
 				sidebarStartupHandled = true;
@@ -895,7 +965,8 @@
 			async function finishPendingOpen(pending) {
 				await openSessionWhenReady(pending.sessionId);
 				setPendingOpen(null);
-				setUiMode(groupOfMode(pending.targetMode));
+				const modeEntry = pending.targetMode === "card" && pending.task ? pluginModeByTask.get(pending.task) || null : null;
+				setUiMode(modeEntry ? "task:" + modeEntry.task : groupOfMode(pending.targetMode));
 				publishSessionMode(pending.sessionId, pending.targetMode);
 				window.dispatchEvent(new CustomEvent("dsh-tavern-session-changed", { detail: { sessionId: pending.sessionId } }));
 				if (pending.targetMode === "card") {
@@ -905,10 +976,15 @@
 						if (!reference || !reference.path) throw new Error("游玩记录关联失败，请重试");
 						pending.taskSupplement = "<linked_play_chat>\n" + String(reference.label || "游玩记录") + "\nref: " + String(reference.path) + "\n使用 tavern_read_play_chat 读取，先查看 overview。\n</linked_play_chat>";
 					}
-					if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(pending.sessionId);
-					if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(pending.sessionId);
-					if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(pending.sessionId);
-					if (typeof props.openResourcesTab === "function") props.openResourcesTab(pending.sessionId);
+					if (modeEntry) {
+						const panelTabId = modeEntry.modeTab && modeEntry.modeTab.panelTabId;
+						if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(pending.sessionId, panelTabId);
+					} else {
+						if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(pending.sessionId);
+						if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(pending.sessionId);
+						if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(pending.sessionId);
+						if (typeof props.openResourcesTab === "function") props.openResourcesTab(pending.sessionId);
+					}
 					if (pending.task) await props.injectTaskPrompt(pending.sessionId, pending.task, pending.label, pending.card, pending.selectedResources || [], pending.taskSupplement);
 					else (pending.selectedResources || []).forEach(function (resource) { props.appendMention(pending.sessionId, resource.kind, resource.path, resource.title); });
 				} else if (typeof props.openConversationSettingsTab === "function") props.openConversationSettingsTab(pending.sessionId);
@@ -1302,14 +1378,17 @@
 			function historyTitle(item, summary) {
 				if (item.title) return item.title;
 				if (isPlayMode(item.mode || "story")) return formatTime(playCreatedAt(item)) + " 开局";
-				return summary && summary.displayTitle ? summary.displayTitle : item.cardName + "的新对话";
+				if (summary && summary.displayTitle) return summary.displayTitle;
+				const modeEntry = item.task ? pluginModeByTask.get(item.task) : null;
+				if (modeEntry) return formatTime(playCreatedAt(item)) + " " + modeEntry.modeTab.emptyNoun;
+				return item.cardName + "的新对话";
 			}
 			async function switchMode(nextMode) {
 				playPrewarmRef.current.cancel();
 				setUiMode(nextMode); setPicking(false); setMenuSession(null);
 				// Back to the conversation last used in that mode, not the newest created (#220).
 				const first = unarchivedHistory.filter(function (item) {
-					if (groupOfMode(item.mode) !== nextMode) return false;
+					if (tavernSessionUiMode(item, pluginModeByTask) !== nextMode) return false;
 					if (nextMode !== "play") return true;
 					return item.requestMode !== "sillytavern";
 				}).reduce(function (best, item) { return !best || tavernHistoryActivity(item, summaries) > tavernHistoryActivity(best, summaries) ? item : best; }, null);
@@ -1317,6 +1396,7 @@
 					try { await openSessionWhenReady(first.sessionId); }
 					catch (err) { setError("打开 Session 失败：" + String(err && err.message || err)); }
 				}
+				else if (nextMode.startsWith("task:")) return;
 				else if (nextMode === "card") openPicker();
 				else openPicker();
 			}
@@ -1477,15 +1557,21 @@
 			const h = React.createElement;
 			const collapsedSidebar = collapsed ? h(React.Fragment, null,
 				h("div", { className: "dsh-tavern-sidebar collapsed" },
-					h("button", { className: "dsh-tavern-side-icon", title: "新建对话（跟随当前模式）", onClick: function () { props.toggleSidebar(); window.setTimeout(function () { openPicker("cards"); }, 180); } }, "＋")
+					h("button", { className: "dsh-tavern-side-icon", title: "新建对话（跟随当前模式）", onClick: function () {
+						props.toggleSidebar();
+						window.setTimeout(function () {
+							if (activePluginMode) void newCardConversation(null, activePluginMode.task, activePluginMode.label);
+							else openPicker("cards");
+						}, 180);
+					} }, "＋")
 				)
 			) : null;
 			const activeHistory = React.useMemo(function () {
-				return unarchivedHistory.filter(function (item) { return groupOfMode(item.mode) === uiMode && (uiMode !== "play" || item.requestMode !== "sillytavern"); });
-			}, [unarchivedHistory, uiMode]);
+				return unarchivedHistory.filter(function (item) { return tavernSessionUiMode(item, pluginModeByTask) === uiMode && (uiMode !== "play" || item.requestMode !== "sillytavern"); });
+			}, [unarchivedHistory, uiMode, pluginModeByTask]);
 			const archivedHistory = React.useMemo(function () {
-				return listedHistory.filter(function (item) { return archivedSessions.has(item.sessionId) && groupOfMode(item.mode) === uiMode && (uiMode !== "play" || item.requestMode !== "sillytavern"); });
-			}, [listedHistory, archivedSessions, uiMode]);
+				return listedHistory.filter(function (item) { return archivedSessions.has(item.sessionId) && tavernSessionUiMode(item, pluginModeByTask) === uiMode && (uiMode !== "play" || item.requestMode !== "sillytavern"); });
+			}, [listedHistory, archivedSessions, uiMode, pluginModeByTask]);
 			// 最新回复序下整张列表按活动重排；创建序保持注册表的固定位置。
 			const orderedActiveHistory = React.useMemo(function () {
 				return orderTavernHistory(activeHistory, summaries, historyOrder);
@@ -1506,7 +1592,7 @@
 				if (next) await openSessionWhenReady(next.sessionId);
 				else {
 					await openBlankConversation();
-					if (showPicker) openPicker("cards");
+					if (showPicker && (typeof activePluginMode === "undefined" || !activePluginMode)) openPicker("cards");
 				}
 			}
 			unavailableSessionsHandler.current = function (sessionIds) {
@@ -1727,7 +1813,12 @@
 							}) : h("span", { className: "dsh-tavern-history-manager-title", "aria-current": current === item.sessionId ? "true" : undefined }, title),
 							preview.floorBadge ? h("span", { className: "dsh-tavern-history-manager-turn" }, preview.floorBadge) : null,
 							time && !title.includes(time) ? h("span", { className: "dsh-tavern-history-manager-time" }, time) : null),
-						groupName ? null : h("div", { className: "dsh-tavern-history-manager-card" }, (item.cardName || "未绑定人物卡") + (play ? "" : " · 卡片工作台")),
+						groupName ? null : h("div", { className: "dsh-tavern-history-manager-card" }, (function () {
+							if (play) return item.cardName || "未绑定人物卡";
+							const modeEntry = item.task ? pluginModeByTask.get(item.task) : null;
+							if (modeEntry) return item.cardPath ? (item.cardName || "未绑定人物卡") + " · " + modeEntry.label : modeEntry.label;
+							return (item.cardName || "未绑定人物卡") + " · 卡片工作台";
+						})()),
 						preview.hasPreview ? h("div", { className: "dsh-tavern-history-manager-preview", title: preview.detailText }, preview.detailText) : null),
 					h("button", { type: "button", className: "dsh-tavern-history-manager-icon dsh-tavern-history-manager-more", disabled: busy,
 						ref: menuOpen ? node => { managerMenu.root.current = node; managerMenu.trigger.current = node; } : undefined,
@@ -1767,7 +1858,7 @@
 			const historyManagerPanel = historyManagerOpen ? h("div", { key: "history-manager", className: "dsh-tavern-picker-overlay dsh-tavern-history-manager-overlay", onMouseDown: function (event) { if (event.target === event.currentTarget) closeHistoryManager(); } },
 				h("div", { className: "dsh-tavern-history-manager", role: "dialog", "aria-modal": "true", "aria-label": "会话管理" },
 					h("div", { className: "dsh-tavern-history-manager-head" },
-						h("h2", null, uiMode === "play" ? "游玩历史" : "卡片历史"),
+						h("h2", null, uiMode === "play" ? "游玩历史" : activePluginMode ? activePluginMode.modeTab.historyLabel : "卡片历史"),
 						h("button", { type: "button", className: "dsh-tavern-history-manager-icon", title: "关闭", "aria-label": "关闭", onClick: closeHistoryManager }, h(Icon, { name: "close", size: 20 }))),
 					h("div", { className: "dsh-tavern-history-manager-toolbar" },
 						h(HistoryManagerCheck, { className: "dsh-tavern-history-manager-select-all", label: "全选筛选结果", disabled: busy || !managerVisible.length, checked: allVisibleSelected ? true : someVisibleSelected ? "mixed" : false,
@@ -1939,7 +2030,7 @@
 				{ task: "extract", order: 60, label: "从剧本新建人物卡", description: "先选择至少一份剧本，再进入工作台", start: () => openResourcePicker("extract") },
 				{ task: "resource-edit", order: 70, label: "修改剧本 / 世界书 / 预设", description: "先选择一个目标，再进入工作台修改", start: () => openResourcePicker("resource-edit") },
 				{ task: "blank", order: 80, primary: true, label: "空白开始", description: "不追加任务提示词，自由使用完整卡片 Agent", start: () => newCardConversation(null) },
-				...pluginWorkbenchTasks
+				...pluginWorkbenchTasks.filter(entry => !entry.modeTab)
 			].sort((a, b) => a.order - b.order);
 			function renderWorkbenchTask(entry) {
 				return h("button", { key: entry.task, type: "button", className: "dsh-tavern-card-pick", disabled: busy,
@@ -2024,11 +2115,31 @@
 					// 手机宽度整屏铺开时宿主的抽屉把手被盖住，右上角留酒馆自己的收回按钮（桌面端由 CSS 隐藏）。
 					collapsed ? null : h("button", { className: "dsh-tavern-side-collapse", title: "收起侧栏", "aria-label": "收起侧栏", onClick: function () { props.toggleSidebar(); } }, h("span", { "aria-hidden": "true" }, "‹"), h("span", null, "收起")),
 					h("div", { className: "dsh-tavern-side-head" }, h("div", { className: "dsh-tavern-side-brand dsh-tavern-lockup", role: "img", "aria-label": "DSH Tavern" }), props.embedded ? null : h("button", { className: "dsh-tavern-side-icon", title: "收起侧栏", onClick: props.toggleSidebar }, "◧")),
-					h("div", { className: "dsh-tavern-mode-switch" },
+					h("div", {
+						className: "dsh-tavern-mode-switch",
+						style: pluginModeTabs.length ? { "--dsh-tavern-mode-count": String(2 + pluginModeTabs.length <= 4 ? 2 + pluginModeTabs.length : Math.ceil((2 + pluginModeTabs.length) / 2)) } : undefined
+					},
 						h("button", { className: uiMode === "play" ? "active" : "", disabled: busy, onClick: function () { switchToPlay(); } }, "游玩"),
-						h("button", { className: uiMode === "card" ? "active" : "", disabled: busy, onClick: function () { switchMode("card"); } }, "卡片")
+						h("button", { className: uiMode === "card" ? "active" : "", disabled: busy, onClick: function () { switchMode("card"); } }, "卡片"),
+						pluginModeTabs.map(function (entry) {
+							const modeKey = "task:" + entry.task;
+							return h("button", {
+								key: entry.task,
+								className: uiMode === modeKey ? "active" : "",
+								title: entry.description || entry.label,
+								disabled: busy,
+								onClick: function () { switchMode(modeKey); }
+							}, entry.modeTab.label);
+						})
 					),
-					h("button", { className: "dsh-tavern-side-new", disabled: busy, onClick: function () { openPicker(); } }, uiMode === "play" ? (openingPicker ? "继续开局 · " + openingPicker.card.name : "＋ 选择人物卡 · 新开游玩") : "＋ 新建卡片工作台对话")
+					h("button", {
+						className: "dsh-tavern-side-new",
+						disabled: busy,
+						onClick: function () {
+							if (activePluginMode) void newCardConversation(null, activePluginMode.task, activePluginMode.label);
+							else openPicker();
+						}
+					}, uiMode === "play" ? (openingPicker ? "继续开局 · " + openingPicker.card.name : "＋ 选择人物卡 · 新开游玩") : activePluginMode ? activePluginMode.modeTab.newLabel : "＋ 新建卡片工作台对话")
 				),
 				h("input", { ref: fileRef, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) {
 					const files = Array.from(event.target.files || []);
@@ -2040,9 +2151,9 @@
 				cardUpdate.element,
 				playExport.element,
 				h("div", { className: "dsh-tavern-side-title dsh-tavern-history-heading" },
-					h("span", null, uiMode === "play" ? "游玩历史" : "卡片历史"),
+					h("span", null, uiMode === "play" ? "游玩历史" : activePluginMode ? activePluginMode.modeTab.historyLabel : "卡片历史"),
 					h("button", { type: "button", className: "dsh-tavern-history-action", "aria-haspopup": "dialog", disabled: busy || !hasHistoryInMode, onClick: openHistoryManager }, "管理")),
-				h("div", { ref: sideListRef, className: "dsh-tavern-side-list", onScroll: onSideListScroll }, rows.length || archiveGroup ? rows : h(EmptyState, { noun: uiMode === "play" ? "游玩对话" : "卡片工作台对话" }), archiveGroup),
+				h("div", { ref: sideListRef, className: "dsh-tavern-side-list", onScroll: onSideListScroll }, rows.length || archiveGroup ? rows : h(EmptyState, { noun: uiMode === "play" ? "游玩对话" : activePluginMode ? activePluginMode.modeTab.emptyNoun : "卡片工作台对话" }), archiveGroup),
 				deleteNotice ? h("div", { role: "status", style: { padding: "4px 12px" } }, deleteNotice) : null,
 				!picking && error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,
 				collapsed ? null : props.renderSlot("tavern.sidebar.chrome", {}),
@@ -2202,6 +2313,18 @@
 					openPresetLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:presets" }, { sessionId: sessionId }); },
 					openWorldBookLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:worldbooks" }, { sessionId: sessionId }); },
 					openResourcesTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:resources" }, { sessionId: sessionId }); },
+					openPluginModeTab: async function (sessionId, tabId) {
+						if (narrowLayout()) return closeNarrowSidebar();
+						if (!tabId) return false;
+						if (tavernPluginModeTabShownFor === sessionId) return true;
+						if (ctx.betterSidebar && typeof ctx.betterSidebar.getTab === "function" && !ctx.betterSidebar.getTab(tabId)) return false;
+						tavernPluginModeTabShownFor = sessionId;
+						if (tavernRightColumnShowing(ctx, [tabId])) return true;
+						const opened = await openTavernSidebarTab(ctx, { type: tabId }, { sessionId: sessionId });
+						if (!opened) { if (tavernPluginModeTabShownFor === sessionId) tavernPluginModeTabShownFor = ""; return false; }
+						expandTavernRightColumn(ctx);
+						return true;
+					},
 					appendMention: input.appendMention,
 					injectTaskPrompt: input.injectTaskPrompt,
 					cleanWorkspaceDraft: input.cleanWorkspaceDraft
