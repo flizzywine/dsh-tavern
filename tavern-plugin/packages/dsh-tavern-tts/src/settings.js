@@ -284,14 +284,16 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     const key = p ? hash([p,credentialEpochs.get(p.id) || 0,lang]) : lang
     let entry = fishLists.get(key)
     if (!entry) { entry = {voices:fallback,known:knownFishVoices(p),at:0,refreshing:false}; fishLists.set(key,entry) }
-    if (p && isFishCloud(p.config) && !entry.refreshing && Date.now() - entry.at > 300000) {
+    if (p && !entry.refreshing && Date.now() - entry.at > 300000) {
       entry.refreshing = true
       void (async () => {
         try {
-          const secret = await draftSecrets('fish-audio',p.id)
+          const secret = isFishCloud(p.config) ? await draftSecrets('fish-audio',p.id) : await secrets(p)
           if (!secret) { entry.voices = fallback; return }
           try {
-            const voices = await discovery.catalogue(p,secret,{language:lang})
+            const privateLibrary = !isFishCloud(p.config) && (await fish.info(p,secret)).capabilities.voiceLibrary
+            if (!isFishCloud(p.config) && !privateLibrary) return
+            const voices = await discovery.catalogue(p,secret,{language:lang,privateLibrary})
             if (!voices.length) fail('VOICE_NOT_FOUND')
             entry.voices = voices
           } catch {
@@ -367,7 +369,9 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     },
     async searchFishVoices(input) {
       const p = record(input.serviceId); if (p.kind !== 'fish-audio') fail('INVALID_INPUT')
-      const result = await discovery.search(p,await secrets(p),input)
+      const secret = await secrets(p)
+      const privateLibrary = !isFishCloud(p.config) && (await fish.info(p,secret).catch(() => null))?.capabilities.voiceLibrary === true
+      const result = await discovery.search(p,secret,input,privateLibrary)
       for (const voice of result.voices) knownFishVoices(p).set(voice.voiceId,voice)
       return result
     },

@@ -137,6 +137,7 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
         const references = spec.references || (spec.reference ? [spec.reference] : undefined)
         // The figure's model is params.model (its source's choice); portable voice metadata (spec.model) is never sent upstream.
         const params = presetParams('fish-audio',spec.params, references ? {referenceId:'inline'} : {})
+        if (cloud && /^local_[a-f0-9]{64}$/.test(params.referenceId)) fail('VOICE_NOT_FOUND')
         if (references && spec.params?.referenceId !== undefined) fail('INVALID_PARAMS')
         const voice = references ? {references:inlineReferences(references)} : {reference_id:params.referenceId}
         const {model,capabilities} = await speakingModel(p, secret, params.model)
