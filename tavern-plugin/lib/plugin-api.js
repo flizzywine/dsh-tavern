@@ -585,9 +585,10 @@ export function createTavernPluginApi(deps) {
     }
   }
 
-  async function collectSections(registry, context, label, disabled, signal) {
+  async function collectSections(registry, context, label, disabled, signal, onTiming) {
     const entries = Array.from(registry.values()).filter(entry => !disabled?.has(entry.owner) && (entry.target || 'story') === (context.target || 'story')).sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))
     const collected = await Promise.all(entries.map(async entry => {
+      const started = onTiming ? Date.now() : 0
       let text
       try {
         text = typeof entry.text === 'function'
@@ -595,6 +596,7 @@ export function createTavernPluginApi(deps) {
           : entry.text
       }
       catch (error) { recordError(context.gameId, entry.owner, label, error); return null }
+      finally { if (onTiming) onTiming({ owner: entry.owner, name: entry.name, durationMs: Date.now() - started }) }
       if (typeof text !== 'string' || !text.trim()) return null
       return { name: 'tavern-plugin:' + entry.owner + ':' + entry.name, owner: entry.owner,
         ...(entry.position === 'before' || entry.position === 'last' ? { position: entry.position } : {}),
@@ -2502,12 +2504,12 @@ export function createTavernPluginApi(deps) {
   }
 
   /** Plugin sections for the foreground story prompt, in a stable order. */
-  async function promptSections({ gameId, turn, target = 'story', subject }) {
+  async function promptSections({ gameId, turn, target = 'story', subject, onTiming }) {
     const candidates = Array.from(sections.values()).filter(entry => (entry.target || 'story') === (target || 'story'))
     if (!candidates.length) return []
     const disabled = await disabledForEntries(gameId, candidates)
     const context = { gameId, turn, ...(target === 'story' ? {} : {target, subject}) }
-    return (await collectSections(sections, context, '提示词段落', disabled)).map(({ name, text }) => ({ name, text }))
+    return (await collectSections(sections, context, '提示词段落', disabled, undefined, onTiming)).map(({ name, text }) => ({ name, text }))
   }
 
   async function guideSections(gameId, { beforeBody, waitForGuide = beforeBody, signal, turn, storyTurn } = {}) {

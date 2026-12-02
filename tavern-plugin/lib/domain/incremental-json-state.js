@@ -34,16 +34,17 @@ function indexOf(key,length,append=false){
 export function createDecodedJsonCache(maxBytes = 0) {
  const entries = new Map(), pending = new Map(); let bytes = 0
  return {
-  // Independent readers of one immutable reference share its in-flight decode; each gets its own copy.
+  // Independent readers of one immutable reference share its in-flight decode; each gets its own copy
+  // unless the caller opted into a store-owned private view (`detach: false`).
   // A foreground reader joining a background decode promotes that decode's remaining reads.
-  async load(ref, operation) {
+  async load(ref, operation, detach = true) {
    let work = pending.get(ref)
    if (!work) {
     const context=createConversationReadContext()
     work = {context,promise:context.run(()=>Promise.resolve().then(operation))}
     pending.set(ref, work)
    }else if(conversationReadLane()==='foreground')work.context.promote()
-   try { return copyJsonTree(await work.promise) }
+   try { const value = await work.promise; return detach ? copyJsonTree(value) : value }
    finally { if (pending.get(ref) === work) pending.delete(ref) }
   },
   get(ref) {
@@ -153,7 +154,7 @@ export function createIncrementalJsonState({read,write,decodedCacheBytes=0,decod
    const value=await build(s,link)
    rememberDecoded(link.ref,value,true)
    return value
-  })
+  },detach)
  }
  async function build(s,link){
   const node=await s.get(link.ref)

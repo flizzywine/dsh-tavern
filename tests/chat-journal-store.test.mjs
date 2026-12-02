@@ -271,3 +271,68 @@ test('并发物化失败不会留下拒绝的 Promise，修复磁盘后可重读
   await writeFile(file, good)
   assert.equal((await reader.read('retry-read')).counter, 1)
 })
+
+test('原生多楼层共享子树估算体积不重复累加，命中 readCache 不反复物化', async t => {
+  const root = await temporary()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const writer = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const sharedVars = { stat_data: { lore: 'L'.repeat(16000), hp: 100 }, schema: { hp: 'number' } }
+  const messages = Array.from({ length: 24 }, (_, index) => ({
+    role: 'assistant',
+    turn: index + 1,
+    text: 'floor-' + index,
+    swipeId: 0,
+    variables: [structuredClone(sharedVars)]
+  }))
+  await writer.update('shared-floors', () => ({ id: 'shared-floors', _storageRevision: 1, mode: 'story', messages }))
+  // 未去重时 24 层 × ~32KB ≈ 768KB 远超 160KB 上限；去重共享子树后实际估算仅 ~50KB，应能稳定命中缓存。
+  let nativeReads = 0
+  const reader = createChatJournalStore({
+    dataRoot: root,
+    newConversations: true,
+    compatibleStorage: false,
+    cacheMaxBytes: 160 * 1024,
+    allowPinned: false,
+    onNativeIO: event => { if (event.kind === 'phase' && event.name === 'chat.native.messages') nativeReads++ }
+  })
+  const first = await reader.read('shared-floors')
+  const second = await reader.read('shared-floors')
+  assert.equal(nativeReads, 1, '共享子树去重后应留在 readCache，二次读取不再物化')
+  assert.equal(first.messages.length, 24)
+  first.messages[0].variables[0].stat_data.hp = 1
+  assert.equal(second.messages[0].variables[0].stat_data.hp, 100, 'read() 返回值仍彼此隔离')
+})
+
+test('桌面端活跃超大存档在 readCache 钉住一份避免缓存雪崩，切换会话时自动淘汰', async t => {
+  const root = await temporary()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const writer = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  await writer.update('small', () => ({ id: 'small', _storageRevision: 1, mode: 'story', messages: [{ role: 'assistant', text: 'hi' }] }))
+  await writer.update('huge', () => ({ id: 'huge', _storageRevision: 1, mode: 'story', messages: [{ role: 'assistant', text: 'H'.repeat(8000) }] }))
+  let hugeMaterializes = 0
+  let smallMaterializes = 0
+  const reader = createChatJournalStore({
+    dataRoot: root,
+    newConversations: true,
+    compatibleStorage: false,
+    cacheMaxBytes: 4096,
+    allowPinned: true,
+    onNativeIO: event => {
+      if (event.kind === 'phase' && event.name === 'chat.native.messages') {
+        if (event.chatId === 'huge') hugeMaterializes++
+        if (event.chatId === 'small') smallMaterializes++
+      }
+    }
+  })
+  await reader.read('small')
+  assert.equal(smallMaterializes, 1)
+  // 读入超大活跃存档：钉住一份，同时清掉旧的 small 缓存，避免堆里同时留多份。
+  await reader.read('huge')
+  await reader.read('huge')
+  assert.equal(hugeMaterializes, 1, '超大活跃存档钉住后不应重复物化')
+  // 切回 small 时，应重读 small 并自然淘汰之前的超大存档。
+  await reader.read('small')
+  assert.equal(smallMaterializes, 2, '钉住超大存档时已释放之前的普通缓存')
+  await reader.read('huge')
+  assert.equal(hugeMaterializes, 2, '切回其他存档后超大存档已被淘汰')
+})

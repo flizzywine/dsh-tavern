@@ -42,12 +42,21 @@ export function createCache({ dataDir, maxBytes = 1024 ** 3, maxAgeDays = 30, me
       const started = performance.now()
       onBoot({ phase: 'voice-cache.begin', hostUptimeMs: Math.round(process.uptime() * 1000) })
       const files = await readdir(root).catch(e => { if (e.code === 'ENOENT') return []; throw e })
-      for (const file of files.filter(f => /^[a-f0-9]{64}\.json$/.test(f))) {
-        const key = file.slice(0, 64)
-        if (entries.has(key)) continue
-        const entry = await readEntry(key)
-        if (entry && !entries.has(key)) entries.set(key, entry)
-      }
+      const manifests = files.filter(f => /^[a-f0-9]{64}\.json$/.test(f))
+      let cursor = 0
+      // Keep concurrency below Node's default 4-thread fs pool and yield regularly so
+      // foreground playback/writes never starve behind background cache hydration.
+      const workers = Math.min(3, manifests.length)
+      await Promise.all(Array.from({ length: workers }, async () => {
+        let processed = 0
+        while (cursor < manifests.length) {
+          const key = manifests[cursor++].slice(0, 64)
+          if (entries.has(key)) continue
+          const entry = await readEntry(key)
+          if (entry && !entries.has(key)) entries.set(key, entry)
+          if (++processed % 16 === 0) await new Promise(resolve => setImmediate(resolve))
+        }
+      }))
       loaded = true; loadError = undefined
       onBoot({ phase: 'voice-cache.end', hostUptimeMs: Math.round(process.uptime() * 1000), durationMs: Math.round(performance.now() - started), files: files.length, entries: entries.size })
     })().finally(() => { indexing = null })

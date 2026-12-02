@@ -70,9 +70,17 @@ export function normalizeJsonCopy(value) {
  */
 export function copyJsonTree(value) {
   if (value === null || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map(copyJsonTree)
+  if (Array.isArray(value)) {
+    const length = value.length
+    const result = new Array(length)
+    for (let index = 0; index < length; index++) {
+      if (index in value) result[index] = copyJsonTree(value[index])
+    }
+    return result
+  }
   const result = {}
-  for (const key of Object.keys(value)) {
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue
     const child = copyJsonTree(value[key])
     if (key === '__proto__') Object.defineProperty(result, key, { value: child, enumerable: true, writable: true, configurable: true })
     else result[key] = child

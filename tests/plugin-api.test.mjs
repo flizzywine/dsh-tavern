@@ -586,6 +586,12 @@ test('tavern 服务：按调用插件识别归属，插件卸载后自动撤销�
   assert.deepEqual(tavern.numberParagraphs('门开了。\n\n她走进来。').map(p => [p.para, p.text]), [[1, '门开了。'], [2, '她走进来。']])
   assert.equal(seen[0].variables, null, '没有提供变量读取时为 null')
   assert.deepEqual(await h.api.promptSections({ gameId: 'game-1' }), [{ name: 'tavern-plugin:image-plugin:rules', text: '为 game-1 配图' }])
+  const timings = []
+  assert.deepEqual(await h.api.promptSections({ gameId: 'game-1', onTiming: row => timings.push(row) }), [{ name: 'tavern-plugin:image-plugin:rules', text: '为 game-1 配图' }])
+  assert.equal(timings.length, 1)
+  assert.equal(timings[0].owner, 'image-plugin')
+  assert.equal(timings[0].name, 'rules')
+  assert.ok(Number.isFinite(timings[0].durationMs) && timings[0].durationMs >= 0)
 
   const { id } = await tavern.attach({ gameId: 'game-1', turn: 3, textVersion: seen[0].textVersion, item: { kind: 'image', status: 'pending' } })
   assert.deepEqual(h.published, ['game-1'])

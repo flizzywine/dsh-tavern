@@ -7,7 +7,7 @@ import { exportConversationToFormat2, inspectConversationFormat, migrateConversa
 import { createSessionMessageIndex } from './session-message-index.js'
 import { copyLazyHistoryHeader } from './lazy-history-read.js'
 import { Worker } from 'node:worker_threads'
-import { mobileScaled } from './mobile-runtime.js'
+import { isMobileRuntime, mobileScaled } from './mobile-runtime.js'
 import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { createIndexedArrayApi } from './indexed-array.js'
 import { copyJsonTree, normalizeJsonCopy } from './copy-json-tree.js'
@@ -149,9 +149,19 @@ export function createChatJournalStore(options = {}) {
   const limit = (value, fallback) => Number.isSafeInteger(value) && value >= 0 ? value : fallback
   const cacheMaxBytes = limit(options.cacheMaxBytes, mobileScaled(256, 48) * 1024 * 1024)
   const maxCachedChats = limit(options.maxCachedChats, mobileScaled(8, 2))
+  // On desktop, keep the single active save pinned in readCache even when its
+  // estimated size exceeds cacheMaxBytes so heavy saves never fall off the
+  // 100% -> 0% cache cliff. Mobile stays strictly bounded, and callers that
+  // explicitly pass cacheMaxBytes (e.g. cold-read tests) keep strict bounds
+  // unless allowPinned: true is explicitly requested.
+  const allowPinned = typeof options.allowPinned === 'boolean'
+    ? options.allowPinned
+    : (!isMobileRuntime() && options.cacheMaxBytes === undefined)
   const readCache = new Map()
   const pendingReads = new Map()
-  const sizes = new WeakMap()
+  // Two-generation WeakMap: V8 never shrinks a WeakMap's table after keys die.
+  let sizes = new WeakMap(), previousSizes = new WeakMap(), sizeCount = 0, measureDepth = 0
+  let measureSeen = null
   let cachedBytes = 0
   const sessionMessages = createSessionMessageIndex()
   const indexedMessages = createIndexedArrayApi({
@@ -218,10 +228,42 @@ export function createChatJournalStore(options = {}) {
     if (!value || typeof value !== 'object') return 8
     const indexed = indexedMessages.info(value)
     if (indexed) return indexed.bytes
-    if (sizes.has(value)) return sizes.get(value)
+    if (measureSeen) {
+      if (measureSeen.has(value)) return 8
+      measureSeen.add(value)
+    } else {
+      if (sizes.has(value)) return sizes.get(value)
+      if (previousSizes.has(value)) {
+        const cached = previousSizes.get(value)
+        sizes.set(value, cached)
+        sizeCount++
+        return cached
+      }
+      if (measureDepth === 0 && sizeCount > (1 << 18)) {
+        previousSizes = sizes
+        sizes = new WeakMap()
+        sizeCount = 0
+      }
+    }
     let size = 64
-    for (const key of Object.keys(value)) size += 24 + key.length * 2 + estimateBytes(value[key])
-    sizes.set(value, size)
+    measureDepth++
+    try {
+      if (Array.isArray(value)) {
+        size += value.length * 8
+        for (let index = 0; index < value.length; index++) {
+          if (index in value) size += estimateBytes(value[index])
+        }
+      } else {
+        for (const key in value) {
+          if (!Object.hasOwn(value, key)) continue
+          size += 24 + key.length * 2 + estimateBytes(value[key])
+        }
+      }
+    } finally { measureDepth-- }
+    if (!measureSeen) {
+      sizes.set(value, size)
+      sizeCount++
+    }
     return size
   }
   function forgetState(chatId) {
@@ -232,12 +274,29 @@ export function createChatJournalStore(options = {}) {
   function rememberState(chatId, stamp, state, recentChanges = []) {
     forgetState(chatId)
     if (!stamp || !state || !maxCachedChats || !cacheMaxBytes) return
-    state.chat = indexChat(state.chat)
+    const alreadyIndexed = Array.isArray(state.chat?.messages) && Boolean(indexedMessages.info(state.chat.messages))
     // Internal states are immutable; shared subtrees reuse their size estimate.
-    // Size accounting must not serialize the entire chat on each small patch.
-    let bytes
-    try { bytes = estimateBytes(state) + estimateBytes(recentChanges) + estimateBytes(stamp) } catch { return }
-    if (bytes > cacheMaxBytes) return
+    // Size accounting must not serialize the entire chat on each small patch,
+    // and cold materializations deduplicate shared subtrees across floors.
+    let indexedChat = state.chat, bytes
+    if (!alreadyIndexed) {
+      measureSeen = new Set()
+      try {
+        indexedChat = indexChat(state.chat)
+        bytes = estimateBytes({ ...state, chat: indexedChat }) + estimateBytes(recentChanges) + estimateBytes(stamp)
+      } catch { return } finally { measureSeen = null }
+    } else {
+      try { bytes = estimateBytes(state) + estimateBytes(recentChanges) + estimateBytes(stamp) } catch { return }
+    }
+    if (bytes > cacheMaxBytes) {
+      if (!allowPinned) return
+      state.chat = indexedChat
+      for (const existingId of [...readCache.keys()]) forgetState(existingId)
+      readCache.set(chatId, { stamp, state, recentChanges, bytes })
+      cachedBytes += bytes
+      return
+    }
+    state.chat = indexedChat
     readCache.set(chatId, { stamp, state, recentChanges, bytes })
     cachedBytes += bytes
     while (readCache.size > maxCachedChats || cachedBytes > cacheMaxBytes) forgetState(readCache.keys().next().value)

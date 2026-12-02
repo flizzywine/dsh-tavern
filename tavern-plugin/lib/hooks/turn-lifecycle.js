@@ -259,6 +259,7 @@ export function registerTurnLifecycleHooks({
     const needWorldbook = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
     const nativeWorldbook = needWorldbook && chat.requestMode !== 'sillytavern'
     const needPlugins = Boolean(pluginPromptSections && chat && chat.requestMode !== 'sillytavern' && ['story', 'script'].includes(mode))
+    const pluginTimings = new Map()
     const [workspaceProjection, projectedWorldbook, extraPluginSections] = await Promise.all([
       timed('workspace', async () => {
         try { return await publishResourceWorkspace(agent.session.id, chat) }
@@ -268,7 +269,13 @@ export function registerTurnLifecycleHooks({
         ? timed('worldbook', async () => nativeWorldBookTemplateContext(chat, await readChatCard(chat), nativeWorldbook ? { restore: false } : undefined))
         : Promise.resolve(null),
       needPlugins
-        ? timed('plugins', () => pluginPromptSections({ gameId: agent.session.id }))
+        ? timed('plugins', () => pluginPromptSections({
+          gameId: agent.session.id,
+          onTiming: ({ owner, durationMs }) => {
+            const key = String(owner || 'unknown')
+            pluginTimings.set(key, Math.max(pluginTimings.get(key) || 0, durationMs))
+          }
+        }))
         : Promise.resolve([])
     ])
     let fixedSystemSections = sessionStablePrefixSections(agent.session)
@@ -303,7 +310,9 @@ export function registerTurnLifecycleHooks({
     foregroundStrategies.recordSystemSections?.(agent.session.id, result.sections)
     const totalMs = Date.now() - startedAt
     if (totalMs >= 3000) {
-      const breakdown = Object.entries(timings).filter(([, ms]) => ms >= 100).map(([k, ms]) => `${k}=${ms}ms`).join(' ')
+      const slowPlugins = [...pluginTimings.entries()].filter(([, ms]) => ms >= 100).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      const pluginDetail = slowPlugins.length ? `[${slowPlugins.map(([owner, ms]) => `${owner}:${ms}ms`).join(',')}]` : ''
+      const breakdown = Object.entries(timings).filter(([, ms]) => ms >= 100).map(([k, ms]) => `${k}=${ms}ms${k === 'plugins' ? pluginDetail : ''}`).join(' ')
       console.warn(`dsh-tavern: 本轮前置系统提示装配耗时 ${totalMs}ms (${breakdown || 'total'}) session=${agent.session.id}`)
     }
     return result
