@@ -147,6 +147,77 @@ test('worldbook templates can read the bound worldbook through read-only TavernH
   assert.ok(calls.some(call => call.method === 'getFullTemplateWorldbook' && call.args.name === 'current'))
 })
 
+test('renderMany refreshes once for a successful batch without host writes', async t => {
+  const { engine, calls } = fixture(t)
+  const items = [
+    { randomRef: 'controller', template: '<% setvar("route", "updated", { scope: "global" }); %>controller' },
+    { randomRef: 'reader', template: '<%= getvar("route", { scope: "global" }) %>:<%= Math.floor(Math.random() * 10000) %>' },
+    { randomRef: 'last', template: '<%= getvar("route", { scope: "global" }) %>' }
+  ]
+  const context = {
+    scopes: { global: { route: 'initial' }, local: {}, initial: {}, message: {} },
+    randomSeed: 'render-many-regression',
+    captureScopeChanges: true
+  }
+
+  await engine.render('warm')
+  const start = calls.length
+  const results = await engine.renderProjections(items, context)
+  const batchCalls = calls.slice(start)
+
+  assert.equal(batchCalls.filter(call => call.method === 'getFullPromptTemplateState').length, 1)
+  assert.equal(batchCalls.some(call => call.method.startsWith('saveFullPromptTemplate')), false)
+  assert.deepEqual(results.map(result => result.ok), [true, true, true])
+  assert.deepEqual(results[0].scopeChanges, [{ op: 'set', path: ['global', 'route'], value: 'updated' }])
+  assert.match(results[1].text, /^updated:\d+$/)
+  assert.equal(results[1].randomCalls, 1)
+  assert.equal(results[2].text, 'updated')
+  assert.deepEqual(await engine.renderProjections(items, context), results)
+})
+
+test('renderMany refreshes before the next entry after a host write', async t => {
+  const { engine, state, calls } = fixture(t)
+  const items = [
+    { template: '<% setvar("route", "saved", { scope: "global" }); await window.SillyTavern.getContext().saveSettingsDebounced(); %>writer' },
+    { template: '<%= getvar("route", { scope: "global" }) %>' },
+    { template: 'last' }
+  ]
+
+  await engine.render('warm')
+  const start = calls.length
+  const results = await engine.renderProjections(items)
+
+  assert.deepEqual(results.map(result => result.text), ['writer', 'saved', 'last'])
+  assert.equal(state('s').environment.extension_settings.variables.global.route, 'saved')
+  assert.deepEqual(calls.slice(start).map(call => call.method).filter(method =>
+    method === 'getFullPromptTemplateState' || method.startsWith('saveFullPromptTemplate')), [
+    'getFullPromptTemplateState', 'saveFullPromptTemplateGlobals', 'saveFullPromptTemplateSettings', 'getFullPromptTemplateState'
+  ])
+})
+
+test('renderMany refreshes after a failed entry and preserves the preceding successful scopes', async t => {
+  const { engine, state, calls } = fixture(t)
+  state('s').state.chat_metadata.marker = 'from-host'
+  const items = [
+    { template: '<% setvar("route", "updated", { scope: "global" }); %>controller' },
+    { template: '<% setvar("route", "broken", { scope: "global" }); window.SillyTavern.getContext().chat_metadata.marker = "leaked"; throw new Error("broken entry"); %>' },
+    { template: '<%= getvar("route", { scope: "global" }) %>:<%= window.SillyTavern.getContext().chat_metadata.marker %>' },
+    { template: 'last' }
+  ]
+  const context = { scopes: { global: { route: 'initial' }, local: {}, initial: {}, message: {} } }
+
+  await engine.render('warm')
+  const start = calls.length
+  const results = await engine.renderProjections(items, context)
+  const batchCalls = calls.slice(start)
+
+  assert.equal(batchCalls.filter(call => call.method === 'getFullPromptTemplateState').length, 2)
+  assert.equal(batchCalls.some(call => call.method.startsWith('saveFullPromptTemplate')), false)
+  assert.deepEqual(results.map(result => result.ok), [true, false, true, true])
+  assert.match(results[1].error, /broken entry/)
+  assert.equal(results[2].text, 'updated:from-host')
+})
+
 test('模板运行时冷启动默认串行排队，前台渲染优先于后台同步，取消立即释放等待', async t => {
   const spawned = []
   class FakeTemplateChild extends EventEmitter {
