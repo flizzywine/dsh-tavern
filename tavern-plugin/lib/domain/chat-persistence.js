@@ -1,4 +1,5 @@
 import { applyJsonChangesShared, diffJson } from './json-mutation.js'
+import { cloneJsonLike } from './copy-json-tree.js'
 import { projectSceneImageState, projectDisplayRuntimeState, projectChatBackgroundConfig } from './chat-session-state.js'
 import { isDeepStrictEqual } from 'node:util'
 import { isScopedMessages } from './scoped-messages.js'
@@ -9,7 +10,8 @@ const MISSING = Symbol('missing')
 
 function clone(value) {
   // Preserve the merge sentinel so the parent omits deleted fields.
-  return value === undefined || value === MISSING ? value : structuredClone(value)
+  // Avoid V8 structuredClone TwoByteString duplication on large multi-floor saves.
+  return value === undefined || value === MISSING ? value : cloneJsonLike(value)
 }
 
 // A preparation draft owns metadata only. Full read()/write() isolation is unchanged.

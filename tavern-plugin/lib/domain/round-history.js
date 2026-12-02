@@ -9,6 +9,7 @@ import { createRegenerationRecovery } from './regeneration-recovery.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { diffJson } from './json-mutation.js'
+import { cloneJsonLike } from './copy-json-tree.js'
 import { promptSection } from './prompt-section.js'
 import { rollbackAvailability, clearFailedTurnSurface, locateRegenerationSurface, unclaimedRegenerationSurfaces, planRegenerationSurface, regenerationProjection, replayableFailedTurn, replayablePersistedTurn, anchoredToSaveRow, unansweredTailIndex, surfaceTurnOfSeq } from './rollback-surface.js'
 
@@ -69,7 +70,7 @@ const replacementVerified = new WeakSet()
  */
 function cloneChat(value) {
   if (value === null || typeof value !== 'object') return value
-  return structuredClone(isScopedMessages(value.messages) ? { ...value, messages: Array.from(value.messages) } : value)
+  return cloneJsonLike(isScopedMessages(value.messages) ? { ...value, messages: Array.from(value.messages) } : value)
 }
 
 // Regeneration takes the round's old body off the native surface before the model
@@ -779,8 +780,8 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
 
       // The checkpoint rollback exists only on this detached draft. It becomes
       // visible together with the validated replacement in one commit below.
-      let draft = failedTail ? structuredClone(originalChat)
-        : storyTimeline.apply({ chat: structuredClone(originalChat), detach: false, intent: rollbackIntent }).chat
+      let draft = failedTail ? cloneChat(originalChat)
+        : storyTimeline.apply({ chat: cloneChat(originalChat), detach: false, intent: rollbackIntent }).chat
       const inputState = candidateFrame.source?.regenerationState
       if (inputState?.version === 1) {
         for (const key of INPUT_STATE_FIELDS) {
@@ -801,18 +802,18 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
         if (endReason?.kind === 'aborted') return await finishSilentAbort()
         throw new Error('重新生成失败：模型返回空文本')
       }
-      const originalUser = inputRow ? structuredClone(originalChat.messages[inputIndex]) : null
+      const originalUser = inputRow ? cloneJsonLike(originalChat.messages[inputIndex]) : null
       const beforeMessages = rollbackIntent?.beforeChat?.messages || legacyBefore?.messages || []
       const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = oldAssistantIndex >= 0 ? originalChat.messages[oldAssistantIndex] : null
       const row = { role: 'assistant', ...prose, native: true, turn: storyTurn, ts: Date.now(), swipeId: 0,
         swipes: [prose.projectionText],
-        ...(oldRow?.nativeAnchor ? { nativeAnchor: structuredClone(oldRow.nativeAnchor) } : {}),
+        ...(oldRow?.nativeAnchor ? { nativeAnchor: cloneJsonLike(oldRow.nativeAnchor) } : {}),
         ...(keptStreamed ? { incomplete: true, incompleteReason: '这次重新生成被中断，保留了已生成的部分正文' } : {}) }
       const candidateVariables = Array.isArray(nativeCandidateRow?.variables) ? nativeCandidateRow.variables[0] : previousVariables
-      if (candidateVariables !== undefined) row.variables = [structuredClone(candidateVariables)]
+      if (candidateVariables !== undefined) row.variables = [cloneJsonLike(candidateVariables)]
       if (draft.mvu?.enabled && draft.mvu.owner === 'official') {
-        row.variables = [structuredClone(candidateVariables || {})]
+        row.variables = [cloneJsonLike(candidateVariables || {})]
         row.mvu = { pending: true, modified: false, diagnostics: [], events: [] }
       }
       const candidateDamper = candidateFrame?.source?.narrativeDamper || null
@@ -852,7 +853,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
           : checkpoint?.participants || oldOperation?.beforeParticipants || rollbackIntent?.beforeChat?.timeline?.participants || {}
       }
       // A failed tail already holds the player's input. Only append its missing reply.
-      const failedTailMessages = failedTail ? structuredClone(originalChat.messages) : null
+      const failedTailMessages = failedTail ? cloneJsonLike(originalChat.messages) : null
       if (failedTailMessages && inputIndex >= 0 && failedTailMessages[inputIndex]?.placeholder === true) {
         delete failedTailMessages[inputIndex].placeholder
       }
@@ -1310,7 +1311,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     const beforeRevision = Number(originalChat._storageRevision || 0)
     const undo = rollbackUndoRecord(chat, session, nodes, expectedTurn || hiddenTurn, beforeRevision)
     if (!beforeRevision) {
-      undo.before = structuredClone(originalChat)
+      undo.before = cloneChat(originalChat)
       delete undo.before.rollbackUndo
     }
     const rolled = storyTimeline.apply({ chat, intent: rollbackIntent })

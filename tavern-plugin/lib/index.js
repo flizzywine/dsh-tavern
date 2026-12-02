@@ -2153,7 +2153,7 @@ export async function apply(ctx) {
   const backgroundTaskPolicies = new Map([['polish', { ownModel: true }]])
   const taskPolicy = input => backgroundTaskPolicies.get(input?.task) || {}
   const frozenContext = input => taskPolicy(input).frozenContext?.(input) || null
-  const contextHost = createContextHost({ pluginApi: { resolveReadCapability: input => pluginApi.resolveReadCapability(input) }, chatForSession, recallHistoryForSession, callModel, runner: () => backgroundAgentRunner })
+  const contextHost = createContextHost({ pluginApi: { resolveReadCapability: input => pluginApi.resolveReadCapability(input) }, chatForSession: readOnlyChatForSession, recallHistoryForSession, callModel, runner: () => backgroundAgentRunner })
   ctx.effect(() => () => contextHost.dispose())
   // The trusted shared-context surface a stage mod reaches through ctx (no mod ids here).
   ctx.provide('tavernContextHost', Object.freeze({ registerSharedProvider: contextHost.registerSharedProvider, bind: contextHost.bind, estimate: estimateStoryTokens,
@@ -4061,7 +4061,7 @@ export async function apply(ctx) {
       skillImportFiles, str, tavernSkills, updateChat, updateTavernSettings, worldBooks,
       get invalidateTavernSkills() { return invalidateTavernSkills }, frameStorage,
     }),
-    createWorldbookInspectorHandlers({ agentRegistry, chatForSession, worldbookSkillProvider: playWorldbooks.files, sessionDebugEvidence }),
+    createWorldbookInspectorHandlers({ agentRegistry, chatForSession: sessionStateForSession, worldbookSkillProvider: playWorldbooks.files, sessionDebugEvidence }),
     createRegexHandlers({ regexManager, str }),
     createMediaHandlers({
       backgroundConfigForSession, castAssets, castEdit, castStage, chatHeaderForSession, getAssetLibrary: () => ctx.get('assetLibrary'),
@@ -4584,7 +4584,7 @@ export async function apply(ctx) {
       tools,
     })
 
-    registerVariableReadTool({tools,defineTool,chatForSession})
+    registerVariableReadTool({tools,defineTool,chatForSession:readOnlyChatForSession})
 
     const checkCard = createCardValidationCheck({ cardMemory, fileResources, cardChecks: modTools.filter(tool => tool.checkCard).map(tool => tool.checkCard) })
     registerCardReadingTools({
