@@ -161,7 +161,8 @@
     "@deepseek-ai/dsh-user-approval"
   ],
   "tavern-plugin/lib/host/tools.js": [
-    "@deepseek-ai/dsh-tool-executor-native"
+    "@deepseek-ai/dsh-tool-executor-native",
+    "@deepseek-ai/dsh-tool-registry-native"
   ],
   "tavern-plugin/lib/index.js": [
     "@deepseek-ai/dsh-skill-filesystem",

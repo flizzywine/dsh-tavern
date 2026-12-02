@@ -104,10 +104,11 @@ export async function prepareExpandedPatch(runtime) {
     migration.RELEASED_V3_EVENT_TYPES.add(marker)
     const catalogs = await compile('@deepseek-ai/dsh-session-format-catalog')
     const { sessionFormatCatalog: catalog } = catalogs
-    // 0.2.1 exposes the plugin apply() rather than the backend class.
-    // Export the pinned internal class only from our in-memory module.
+    // 0.2.1 exposes the plugin apply() rather than the backend class; 0.2.3+
+    // exports JsonlSessionPersistence directly. Export it only when absent.
+    const nativeJsonl = await load('@deepseek-ai/dsh-session-persistence-jsonl')
     const { JsonlSessionPersistence: PatchedPersistence } = await compile('@deepseek-ai/dsh-session-persistence-jsonl',
-      text => text + '\nexport { JsonlSessionPersistence };')
+      text => Object.hasOwn(nativeJsonl, 'JsonlSessionPersistence') ? text : text + '\nexport { JsonlSessionPersistence };')
     // Guard #74: Windows create/rename path does `await import("koffi")`. If the
     // bare specifier survived into the data: module, new chats fail immediately.
     {
@@ -116,10 +117,12 @@ export async function prepareExpandedPatch(runtime) {
       assert.doesNotMatch(decoded, /\bimport\s*\(\s*["']koffi["']\s*\)/)
       if (decoded.includes('koffi')) assert.match(decoded, /\bimport\s*\(\s*"file:[^"]*koffi[^"]*"\s*\)/)
     }
+    const nativeQuery = await load('@deepseek-ai/dsh-session-query')
+    const extraQueryExports = ['SessionCorpus', 'SessionObservationReader'].filter(name => !Object.hasOwn(nativeQuery, name))
     const query = await compile('@deepseek-ai/dsh-session-query', text =>
       `import { SessionQueryError as NativeQueryError } from ${JSON.stringify(pathToFileURL(require.resolve('@deepseek-ai/dsh-session-query')).href)};\n` +
       text.replace(/\bnew SessionQueryError\(/g, 'new NativeQueryError(').replace(/\binstanceof SessionQueryError\b/g, 'instanceof NativeQueryError') +
-      '\nexport { SessionCorpus, SessionObservationReader };')
+      (extraQueryExports.length ? `\nexport { ${extraQueryExports.join(', ')} };` : ''))
     const { text: originalClient } = await source('@deepseek-ai/dsh-api-session-controller/client')
     // DSH 0.2.2-rc.2 minifies the browser bundle and uses template literals.
     const clientAnchor = /\bif\s*\(event\.type\s*===\s*(?:"assistant\/message"|`assistant\/message`)\s*&&\s*raw\s*!==\s*void 0(?=\)\s*throw\b)/g

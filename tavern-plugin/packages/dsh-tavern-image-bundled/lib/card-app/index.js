@@ -566,7 +566,10 @@ export function apply(ctx, { ready, data, gallery }) {
     const install = () => {
       const readOrigin = () => scoped.webServer.getOrigin()
       getOrigin = readOrigin
-      const offs = [scoped.webServer.register({ kind: 'prefix', path: BASE + '/api', handler: api }), scoped.webServer.register({ kind: 'prefix', path: BASE + '/img', handler: image })]
+      const offs = [
+        scoped.webServer.register({ kind: 'prefix', path: BASE + '/api', auth: 'required', handler: api }),
+        scoped.webServer.register({ kind: 'prefix', path: BASE + '/img', auth: 'anonymous', handler: image }),
+      ]
       return () => { if (getOrigin === readOrigin) getOrigin = null; offs.forEach(off => off?.()) }
     }
     if (scoped.effect) scoped.effect(install, 'dsh-tavern-image: card routes'); else install()

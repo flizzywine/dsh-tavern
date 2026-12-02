@@ -1,5 +1,5 @@
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
-import { isPluginSource, sourceProducerName, isSystemPromptSource, isTimeContextMessage } from './message-source.js'
+import { isPluginSource, sourceProducerName, isSystemPromptSource, isTimeContextMessage, systemPromptSectionText } from './message-source.js'
 import reminders from './system-reminders.cjs'
 
 const { tavernIsSkillReminder, tavernIsRuntimeReminder, tavernStripSystemReminders } = reminders
@@ -92,8 +92,9 @@ export function presentWorkspaceInstructions(request) {
       const sections = source.sections.filter(section => !isBlockedSection(section?.name))
       if (sections.length !== source.sections.length) {
         changed = true
-        const body = tavernStripSystemReminders(sections.map(section => section.text).filter(Boolean).join('\n\n'))
-        return body.trim() ? [{ ...message, source: { ...source, sections }, content: [{ type: 'text', text: body }] }] : []
+        const normalized = sections.map(section => ({ ...section, text: systemPromptSectionText(section, message.content) }))
+        const body = tavernStripSystemReminders(normalized.map(section => section.text).filter(Boolean).join('\n\n'))
+        return body.trim() ? [{ ...message, source: { ...source, sections: normalized }, content: [{ type: 'text', text: body }] }] : []
       }
     }
     const synthetic = ['system', 'developer'].includes(message?.role) || (message?.role === 'user' && source && source.kind !== 'user')

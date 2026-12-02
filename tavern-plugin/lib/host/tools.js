@@ -4,14 +4,26 @@ import { pathToFileURL } from 'node:url'
 import { hostRequireCandidates } from '../domain/host-package-resolution.js'
 
 // DSH tool declarations were part of the assembly waterfall in 0.2.1;
-// 0.2.2 owns them outside it. Keep that compatibility contract here.
+// 0.2.2 moved them onto ctx.tools.schemas(agent, toolSet), and 0.2.3+
+// moved them onto context.toolStep.declarations / ctx.tools.getAll(agent).
+// Keep that compatibility contract here.
 const ADMITTED = Symbol('tavern.host.admitted-tools')
 
 // One instance owns one policy for the lifetime of its mounting context. The
 // transform returns its assembly with the approved tools; nested policies consume
 // that result rather than restarting from the host's unfiltered declarations.
 // Request middleware is a compatibility fallback: host request/header entries
-// written earlier by 0.2.2 can still describe the original declarations.
+// written earlier by 0.2.2+ can still describe the original declarations.
+function projectHostToolSchema(definition) {
+  if (!definition || typeof definition !== 'object') return definition
+  if (typeof definition.execute !== 'function' && typeof definition.output?.render !== 'function') return definition
+  return {
+    name: definition.name,
+    ...(definition.description !== undefined ? { description: definition.description } : {}),
+    ...(definition.parameters !== undefined ? { parameters: definition.parameters } : {}),
+  }
+}
+
 export function createHostToolPolicy(ctx, { denial } = {}) {
   const admissions = new Map()
   const admissionDenial = exec => {
@@ -21,10 +33,13 @@ export function createHostToolPolicy(ctx, { denial } = {}) {
 
   async function assemble(assembly, context, transform) {
     const agent = context?.agent
-    const tools = assembly[ADMITTED] || (context?.toolSet && typeof ctx.tools?.schemas === 'function'
-      ? await ctx.tools.schemas(agent, context.toolSet)
-      : Array.isArray(assembly.tools) ? assembly.tools
-        : typeof ctx.tools?.schemas === 'function' ? await ctx.tools.schemas(agent) : undefined)
+    const tools = assembly[ADMITTED]
+      || (context?.toolSet && typeof ctx.tools?.schemas === 'function'
+        ? await ctx.tools.schemas(agent, context.toolSet)
+        : Array.isArray(assembly.tools) ? assembly.tools
+          : typeof ctx.tools?.schemas === 'function' ? await ctx.tools.schemas(agent)
+            : Array.isArray(context?.toolStep?.declarations) ? context.toolStep.declarations.map(projectHostToolSchema)
+              : typeof ctx.tools?.getAll === 'function' ? ctx.tools.getAll(agent).map(projectHostToolSchema) : undefined)
     const result = await transform(assembly, tools)
     if (Array.isArray(tools) && Array.isArray(result.tools)) {
       result[ADMITTED] = result.tools
@@ -53,29 +68,40 @@ export function createHostToolPolicy(ctx, { denial } = {}) {
 }
 
 const NATIVE_TOOL_EXECUTOR_PACKAGE = '@deepseek-ai/dsh-tool-executor-native'
+const NATIVE_TOOL_REGISTRY_PACKAGE = '@deepseek-ai/dsh-tool-registry-native'
 
 function realpathOrSelf(filePath) {
   try { return realpathSync(filePath) } catch { return filePath }
+}
+
+function resolveHostToolPackageEntry(packageName, { env = process.env, argv = process.argv } = {}) {
+  const boot = env.DSH_BOOT_MODULE
+  if (boot) return createRequire(realpathOrSelf(boot)).resolve(packageName)
+  const { resolvable } = hostRequireCandidates({ names: [packageName], env, argv })
+  const hostCandidate = resolvable.find(candidate => candidate.label !== 'plugin-package')
+  if (hostCandidate) return hostCandidate.require.resolve(packageName)
+  const entry = argv[1]
+  if (!entry) throw new Error('无法定位当前 DSH 宿主入口，不能选择原生工具执行器')
+  return createRequire(realpathOrSelf(entry)).resolve(packageName)
 }
 
 // Resolve from the running Host entry, not Tavern's linked package directory.
 // CLI installations launch through a symlinked `runtime/bin/dsh` whose directory
 // has no `node_modules`; follow symlinks and reuse the shared host resolution
 // candidates so both CLI and Desktop asar hosts resolve their own runtime copy.
-export function resolveNativeToolExecutorEntry({ env = process.env, argv = process.argv } = {}) {
-  const boot = env.DSH_BOOT_MODULE
-  if (boot) return createRequire(realpathOrSelf(boot)).resolve(NATIVE_TOOL_EXECUTOR_PACKAGE)
-  const { resolvable } = hostRequireCandidates({ names: [NATIVE_TOOL_EXECUTOR_PACKAGE], env, argv })
-  const hostCandidate = resolvable.find(candidate => candidate.label !== 'plugin-package')
-  if (hostCandidate) return hostCandidate.require.resolve(NATIVE_TOOL_EXECUTOR_PACKAGE)
-  const entry = argv[1]
-  if (!entry) throw new Error('无法定位当前 DSH 宿主入口，不能选择原生工具执行器')
-  return createRequire(realpathOrSelf(entry)).resolve(NATIVE_TOOL_EXECUTOR_PACKAGE)
+export function resolveNativeToolExecutorEntry(options) {
+  return resolveHostToolPackageEntry(NATIVE_TOOL_EXECUTOR_PACKAGE, options)
 }
 
 // Tavern's contracts use direct tool calls. Select native execution in the
 // Agent's own scope, leaving the deployment and other Agents untouched.
 export async function useNativeTools(agentCtx) {
+  if (typeof agentCtx.tools?.setRoot === 'function') {
+    const entry = resolveHostToolPackageEntry(NATIVE_TOOL_REGISTRY_PACKAGE)
+    const { NativeToolRegistry } = await import(pathToFileURL(entry).href)
+    agentCtx.tools.setRoot(new NativeToolRegistry())
+    return
+  }
   if (typeof agentCtx.tools?.setExecutor !== 'function') return
   const entry = resolveNativeToolExecutorEntry()
   const { NativeToolExecutor } = await import(pathToFileURL(entry).href)

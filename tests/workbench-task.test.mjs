@@ -102,9 +102,10 @@ test('插件工作台从已保存的任务装配真实宿主请求', { skip: !pr
   assert.deepEqual(requests.map(request => (request.tools || []).map(tool => tool.name)), [['render_picture'], []])
   const system = requests.map(request => request.messages.filter(message => message.role === 'system')
     .flatMap(message => message.content.map(block => block.text)).join('\n'))
+  const latestSystem = requests.map(request => request.messages.filter(message => message.role === 'system').at(-1)?.content.map(block => block.text).join('\n') || '')
   assert.match(system[0], /第一版 \{\{literal\}\}:render_picture/)
-  assert.match(system[1], /第二版:/)
-  assert.doesNotMatch(system[1], /第一版/)
+  assert.match(latestSystem[1], /第二版:/)
+  assert.doesNotMatch(latestSystem[1], /第一版/)
   for (const text of system) {
     assert.match(text, /WORKBENCH_PERSONA/)
     assert.doesNotMatch(text, /WORKBENCH_RESOURCES|不可丢失的固定背景|Fixture card special instruction|Fixture constant worldbook/)

@@ -321,6 +321,21 @@ test('Tavern native executor overrides an inherited program executor only in its
     }
   })
   t.after(() => h.dispose())
+  if (typeof h.ctx.tools.setRoot === 'function') {
+    const programTool = { name: 'run_code', description: 'Program', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'string' }, render: (_args, value) => value }, execute: async () => assert.fail('Tavern inherited the program registry') }
+    const programRoot = { include: () => () => {}, get: name => name === 'run_code' ? programTool : undefined, getAll: () => [programTool] }
+    h.ctx.tools.setRoot(programRoot)
+    h.ctx.tools.register({ name: 'submit_story', description: '提交', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'string' }, render: (_args, value) => value }, execute: async () => 'ok' })
+    await useNativeTools(h.target.agent.ctx)
+    h.target.agent.followup({ id: crypto.randomUUID(), role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } })
+    await h.target.agent.whenIdle()
+    assert.equal(received.length, 1)
+    assert.deepEqual(received[0].map(tool => tool.name), ['submit_story'])
+    assert.equal(h.ctx.tools.selectRoot(), programRoot, 'deployment registry remains unchanged')
+    return
+  }
   if (!h.ctx.tools.setExecutor) { t.skip('0.2.1 has no scoped executors'); return }
   const programExecutor = { describe: () => ({ schemas: [{ name: 'run_code', description: 'Program', parameters: { type: 'object', properties: {} } }] }),
     execute: () => assert.fail('Tavern inherited the program executor') }

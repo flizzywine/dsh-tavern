@@ -7,7 +7,7 @@ import { createHostToolPolicy, resolveNativeToolExecutorEntry } from '../tavern-
 import { createBackgroundNativeRuntime } from './fixtures/background-native-runtime.mjs'
 
 // Model the host waterfall, including redispatch and unrelated scoped policies.
-function host() {
+function host({ hasSchemas = true, getAll } = {}) {
   const hooks = new Map(), received = []
   const run = (name, args, end) => {
     const chain = hooks.get(name) || []
@@ -16,26 +16,33 @@ function host() {
   }
   const ctx = {
     on(name, fn) { hooks.set(name, [...hooks.get(name) || [], fn]) },
-    tools: { schemas: (_agent, set) => set?.schemas },
+    tools: {
+      ...(hasSchemas ? { schemas: (_agent, set) => set?.schemas } : {}),
+      ...(getAll ? { getAll } : {}),
+    },
     llm: { stream: request => run('llm/stream', [request], () => { received.push(request); return request }) }
   }
   return { ctx, received, run, emit: (name, ...args) => (hooks.get(name) || []).forEach(fn => fn(...args)) }
 }
 
-for (const version of ['0.2.1', '0.2.2']) test(`${version}: policies compose for declarations and execution, then refresh and release`, async () => {
-  const h = host()
+for (const version of ['0.2.1', '0.2.2', '0.2.3']) test(`${version}: policies compose for declarations and execution, then refresh and release`, async () => {
+  const tools = Object.freeze(['submit_story', 'apply_patch', 'web_search'].map(name => Object.freeze({ name })))
+  const h = host({ hasSchemas: version !== '0.2.3', getAll: version === '0.2.3' ? () => tools : undefined })
   const first = createHostToolPolicy(h.ctx)
   const network = createHostToolPolicy(h.ctx, { denial: async name => name === 'web_search' ? '联网关闭' : undefined })
-  const tools = Object.freeze(['submit_story', 'apply_patch', 'web_search'].map(name => Object.freeze({ name })))
   const agent = { session: { id: 'game' } }
-  const context = { agent, ...(version === '0.2.2' ? { toolSet: { schemas: tools } } : {}) }
+  const context = {
+    agent,
+    ...(version === '0.2.2' ? { toolSet: { schemas: tools } } : {}),
+    ...(version === '0.2.3' ? { toolStep: { agent, declarations: tools } } : {}),
+  }
   const assemble = async names => {
     const initial = { sections: [], ...(version === '0.2.1' ? { tools } : {}) }
     const scoped = await first.assemble(initial, context, async (assembly, definitions) => ({ ...assembly,
       tools: definitions.filter(tool => names.includes(tool.name)) }))
     const result = await network.assemble(scoped, context, async (assembly, definitions) => ({ ...assembly,
       tools: definitions.filter(tool => tool.name !== 'web_search') }))
-    return version === '0.2.2' ? { ...result, tools } : result
+    return version === '0.2.1' ? result : { ...result, tools }
   }
   const result = await assemble(['submit_story', 'web_search'])
   const request = Object.freeze({ sessionId: 'game', tools: result.tools })

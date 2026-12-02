@@ -12,8 +12,8 @@
       "id": "tool-admission",
       "behavior": "批准工具作用于最终模型请求和执行入口，执行器只影响当前 Agent",
       "adapter": "tavern-plugin/lib/host/tools.js",
-      "packages": ["@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-tool-executor-native"],
-      "optionalPackages": ["@deepseek-ai/dsh-tool-executor-native"],
+      "packages": ["@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-tool-executor-native", "@deepseek-ai/dsh-tool-registry-native"],
+      "optionalPackages": ["@deepseek-ai/dsh-tool-executor-native", "@deepseek-ai/dsh-tool-registry-native"],
       "optionalTests": { "Tavern native executor overrides an inherited program executor only in its own scope": "DSH 0.2.1 不提供 scoped executor；工具准入的真实宿主用例仍为必需" },
       "tests": ["tests/host-tools.test.mjs", "tests/foreground-tool-admission.test.mjs"]
     },

@@ -1,6 +1,6 @@
 import { isCompactionCheckpointMessage } from './compaction-checkpoint.js'
 import { normalizeDisabledForegroundTools, QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL } from './foreground-tools.js'
-import { isSystemPromptSource, sourceProducerName } from './message-source.js'
+import { isSystemPromptSource, sourceProducerName, systemPromptSectionText } from './message-source.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
 import { hasPlaySkillContext, projectPlaySkillMessages } from './play-skill-context.js'
 import { projectScriptRequestContext } from './script-request-context.js'
@@ -62,10 +62,11 @@ function playMessage(message, systemSections, writingPreparationActive) {
     const body = (message.content || []).filter(block => block.type === 'text').map(block => block.text).join('\n\n')
     const sections = Array.isArray(source.sections) ? source.sections.filter(playSystemSection) : labelledSystem(body, systemSections)
     if (!sections.length) return null
-    const text = sections.map(section => section.text).filter(Boolean).join('\n\n')
+    const text = sections.map(section => systemPromptSectionText(section, message.content)).filter(Boolean).join('\n\n')
     if (!text) return null
     if (text === body && sections.length === source.sections?.length) return message
-    return { ...message, source: { ...source, sections }, content: [{ type: 'text', text }] }
+    const normalized = sections.map(section => ({ ...section, text: systemPromptSectionText(section, message.content) }))
+    return { ...message, source: { ...source, sections: normalized }, content: [{ type: 'text', text }] }
   }
   if (message?.role === 'assistant') return !source || source.kind === 'model' || tavernSource ? message : null
   if (message?.role === 'tool') return message

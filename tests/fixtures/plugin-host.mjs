@@ -35,9 +35,14 @@ export async function createPluginHost({ withTools = false, composition, config,
     ['tokenMeter', { _foldEvent() {} }], ['skills', { registerProvider() {} }],
     ['agentPresets', { resolvedRoots: [] }], ['agents', Object.assign(new Map(), { list() { return [...this.values()] } })], ['sessions', new Map()],
     ['connection', { trustedHosts: [], browserAuth: { isAuthenticated: req => req.headers.cookie === 'test-cookie', authenticateApi: () => undefined },
+      authentication: { authenticate: req => req.headers.cookie === 'test-cookie' ? { peer: { principal: { kind: 'owner' }, signal: { aborted: false } } } : { rejection: 401 } },
       owner: { get: name => services.get(name) }, peers: new Map(), browserPeer: { principal: { kind: 'owner' } },
-      admit: HostConnectionService.prototype.admit, isTrusted: HostConnectionService.prototype.isTrusted,
-      requestRejection(req) { return HostConnectionService.prototype.requestRejection.call(this, req) } }],
+      admit: HostConnectionService.prototype.admit,
+      isTrusted: HostConnectionService.prototype.isTrusted,
+      isTrustedRequest: HostConnectionService.prototype.isTrustedRequest,
+      ...(typeof HostConnectionService.prototype.requestRejection === 'function'
+        ? { requestRejection(req) { return HostConnectionService.prototype.requestRejection.call(this, req) } }
+        : {}) }],
     ['webServer', { register(route) { routes.set(route.path, route.handler); return () => routes.delete(route.path) } }]
   ])
   for (const [name, value] of Object.entries(provide)) services.set(name, value)

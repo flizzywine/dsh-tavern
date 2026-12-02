@@ -306,6 +306,33 @@ function trustedHosts(ctx) {
 	return [];
 }
 
+function connectionRejection(ctx, req, peer) {
+	const connection = ctx.get("connection");
+	if (peer !== void 0) {
+		if (peer?.signal?.aborted) return 401;
+		const auth = ctx.get?.("connection.authentication");
+		if (auth && typeof auth.authenticate === "function") {
+			if (typeof connection?.isTrustedRequest === "function" && !connection.isTrustedRequest(req)) return 403;
+			const admission = auth.authenticate(req);
+			return admission && "rejection" in admission ? admission.rejection : void 0;
+		}
+		return void 0;
+	}
+	if (!connection) return 503;
+	if (typeof connection.requestRejection === "function") return connection.requestRejection(req);
+	const auth = ctx.get?.("connection.authentication");
+	if (auth && typeof auth.authenticate === "function") {
+		if (typeof connection.isTrustedRequest === "function" && !connection.isTrustedRequest(req)) return 403;
+		const admission = auth.authenticate(req);
+		return admission && "rejection" in admission ? admission.rejection : void 0;
+	}
+	if (typeof connection.admit === "function") {
+		const admission = connection.admit(req);
+		return admission && "rejection" in admission ? admission.rejection : void 0;
+	}
+	return 503;
+}
+
 /**
  * Host loader entry: mount the fenced persistence API.
  * @param ctx - host cordis context (webServer).
@@ -317,13 +344,13 @@ export function apply(ctx) {
 		kind: "prefix",
 		// The host matches a prefix on a path-segment boundary: a trailing slash would never match.
 		path: route.replace(/\/$/, ""),
-		handler: async (req, res) => {
+		auth: "required",
+		handler: async (req, res, peer) => {
 			if (!isTrustedApiRequest(req, trustedHosts(ctx))) {
 				writeJson(res, 403, { ok: false, error: { code: "forbidden", message: "forbidden" } });
 				return;
 			}
-			const connection = ctx.get("connection");
-			const rejection = typeof connection?.requestRejection === "function" ? connection.requestRejection(req) : 503;
+			const rejection = connectionRejection(ctx, req, peer);
 			if (rejection) {
 				const code = rejection === 401 ? "unauthorized" : rejection === 403 ? "forbidden" : "unavailable";
 				writeJson(res, rejection, { ok: false, error: { code, message: code } });
