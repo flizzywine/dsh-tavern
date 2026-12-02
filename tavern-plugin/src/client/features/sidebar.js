@@ -2032,7 +2032,7 @@
 					items.length ? items.map(function (item) {
 						const key = item.kind + ":" + item.path;
 						const selected = !!selectedInitialResources[key];
-						return h("button", { key: item.kind + ":" + item.path, className: "dsh-tavern-card-pick" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false", disabled: busy, onClick: function () { toggleInitialResource(item); } }, h("b", null, (selected ? "✓ " : "") + item.title), h("span", null, item.detail || (item.chunkCount ? item.chunkCount + " 块" : "可作为人物卡参考资料")));
+						return h("button", { key: item.kind + ":" + item.path, className: "dsh-tavern-card-pick" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false", disabled: busy, onClick: function () { toggleInitialResource(item); } }, h("b", null, (selected ? "✓ " : "") + item.title), h("span", null, item.detail || (item.chapterCount ? "共 " + item.chapterCount + " 章" : (item.sourceChars ? item.sourceChars.toLocaleString("zh-CN") + " 字" : "可作为人物卡参考资料"))));
 					}) : h(EmptyState, { compact: true, text: "暂无" })
 				);
 			}

@@ -1,9 +1,9 @@
 import { normalizeResourcePath } from '../domain/file-resources.js'
+import { scriptChapters } from '../domain/script-chapters.js'
 import { canonicalTavernSkillName } from '../domain/tavern-skills.js'
 import { worldBookViewForWire } from '../domain/worldbook-resource.js'
 
 const SCRIPT_PREVIEW_CHUNKS_PER_PAGE = 10
-const SCRIPT_CHAPTER_HEADING_RE = /^(?:第[零一二三四五六七八九十百千万两〇0-9]{1,9}[章节回卷部篇集幕话][\s　:：\-—·.、]*[^\n]{0,40}|(?:Chapter|CHAPTER|Part|PART|Prologue|Epilogue)\s+[0-9IVXivx]+[^\n]{0,50}|(?:序章|楔子|引子|尾声|终章|番外|后记)(?:[\s　:：\-—·.、]+[^\n]{0,36})?)$/u
 
 // Records handed to the client keep only what the panels render: the server-side `rawEntry`
 // and `raw` copies of the source text stay here (they triple a large book's payload).
@@ -55,13 +55,31 @@ export function createResourceHandlers(deps) {
       const resourcePath = normalizeResourcePath(args && args.path, 'source')
       if (args?.page !== undefined) {
         if (!Number.isSafeInteger(args.page) || args.page < 1) throw new Error('请输入有效的剧本页码')
+        const script = await readScript(resourcePath)
+        if (!script) throw new Error('剧本不存在: ' + resourcePath)
+        const totalChunks = script.chunks.length
+        const chapters = args?.byChapter === true ? scriptChapters(script) : []
+        if (chapters.length > 0) {
+          const pageCount = chapters.length
+          const page = Math.min(args.page, pageCount)
+          const current = chapters[page - 1]
+          return {
+            path: resourcePath,
+            mode: 'chapter',
+            page,
+            pageCount,
+            chapterTitle: current.title,
+            charCount: current.charCount,
+            totalChunks,
+            startChunk: current.startChunk,
+            endChunk: current.endChunk,
+            text: current.text
+          }
+        }
         const pageSize = args?.pageSize === undefined
           ? SCRIPT_PREVIEW_CHUNKS_PER_PAGE
           : (Number.isSafeInteger(args.pageSize) && args.pageSize >= 1 && args.pageSize <= 20 ? args.pageSize : null)
         if (!pageSize) throw new Error('每页块数须为 1–20 的整数')
-        const script = await readScript(resourcePath)
-        if (!script) throw new Error('剧本不存在: ' + resourcePath)
-        const totalChunks = script.chunks.length
         const pageCount = Math.max(1, Math.ceil(totalChunks / pageSize))
         const page = Math.min(args.page, pageCount)
         const start = (page - 1) * pageSize
@@ -69,7 +87,18 @@ export function createResourceHandlers(deps) {
         const text = slice.map(chunk => chunk.text).join('')
         const startChunk = slice.length ? start + 1 : 0
         const endChunk = slice.length ? start + slice.length : 0
-        return { path: resourcePath, page, pageCount, pageSize, totalChunks, startChunk, endChunk, text }
+        return {
+          path: resourcePath,
+          mode: 'page',
+          page,
+          pageCount,
+          pageSize,
+          chapterTitle: pageCount > 1 ? '第 ' + page + ' 页' : '',
+          totalChunks,
+          startChunk,
+          endChunk,
+          text
+        }
       }
       const text = await fileResources.readText(resourcePath)
       if (text === undefined) throw new Error('剧本不存在: ' + resourcePath)
@@ -79,24 +108,25 @@ export function createResourceHandlers(deps) {
       const resourcePath = normalizeResourcePath(args && args.path, 'source')
       const script = await readScript(resourcePath)
       if (!script) throw new Error('剧本不存在: ' + resourcePath)
-      const headings = []
-      const seen = new Set()
-      for (let index = 0; index < script.chunks.length; index++) {
-        const chunkNumber = index + 1
-        const lines = String(script.chunks[index]?.text || '').replace(/\r\n?/g, '\n').split('\n')
-        for (const rawLine of lines) {
-          const line = rawLine.trim()
-          if (!line || line.length > 64) continue
-          if (!SCRIPT_CHAPTER_HEADING_RE.test(line)) continue
-          const key = chunkNumber + '\0' + line
-          if (seen.has(key)) continue
-          seen.add(key)
-          headings.push({ chunk: chunkNumber, title: line })
-          if (headings.length >= 2000) break
-        }
-        if (headings.length >= 2000) break
+      const chapters = scriptChapters(script)
+      return {
+        path: resourcePath,
+        mode: chapters.length > 0 ? 'chapter' : 'page',
+        totalChunks: script.chunks.length,
+        chapters: chapters.map(ch => ({
+          index: ch.index,
+          title: ch.title,
+          charCount: ch.charCount,
+          startChunk: ch.startChunk,
+          endChunk: ch.endChunk
+        })),
+        headings: chapters.map(ch => ({
+          index: ch.index,
+          chunk: ch.startChunk,
+          title: ch.title,
+          charCount: ch.charCount
+        }))
       }
-      return { path: resourcePath, totalChunks: script.chunks.length, headings }
     },
     async setGlobalWorldBook(args) {
       // 快捷面板开关全局生效：只回身份与 revision，视图用客户端的乐观结果。

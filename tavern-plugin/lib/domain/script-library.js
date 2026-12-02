@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { chatHistoryScriptText } from './chat-history-import.js'
 import { bm25Scores, buildBm25Index, tokenizeBigram } from './bm25.js'
 import { normalizeResourcePath } from './file-resources.js'
+import { scriptChapters } from './script-chapters.js'
 import { prepareTextImport } from './text-resource-import.js'
 
 const contentHashes = new WeakMap()
@@ -69,7 +70,7 @@ export function createScriptLibrary({ fileResources, readScript }) {
   async function listSources() {
     const sources = await Promise.all((await listSourceTitles()).map(async ({ path, title }) => {
       const source = await readSource(path)
-      return source && { path, title, sourceChars: source.sourceChars, chunkCount: source.chunks.length }
+      return source && { path, title, sourceChars: source.sourceChars, chunkCount: source.chunks.length, chapterCount: scriptChapters(source).length }
     }))
     return sources.filter(Boolean)
   }
@@ -115,6 +116,7 @@ export function createScriptLibrary({ fileResources, readScript }) {
       title: source.title,
       sourceChars: source.sourceChars,
       chunkCount: source.chunks.length,
+      chapterCount: scriptChapters(source).length,
       chunkSize: source.chunkSize || 500,
       contentHash: hashSource(source)
     }

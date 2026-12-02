@@ -53362,7 +53362,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 					items.length ? items.map(function (item) {
 						const key = item.kind + ":" + item.path;
 						const selected = !!selectedInitialResources[key];
-						return h("button", { key: item.kind + ":" + item.path, className: "dsh-tavern-card-pick" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false", disabled: busy, onClick: function () { toggleInitialResource(item); } }, h("b", null, (selected ? "✓ " : "") + item.title), h("span", null, item.detail || (item.chunkCount ? item.chunkCount + " 块" : "可作为人物卡参考资料")));
+						return h("button", { key: item.kind + ":" + item.path, className: "dsh-tavern-card-pick" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false", disabled: busy, onClick: function () { toggleInitialResource(item); } }, h("b", null, (selected ? "✓ " : "") + item.title), h("span", null, item.detail || (item.chapterCount ? "共 " + item.chapterCount + " 章" : (item.sourceChars ? item.sourceChars.toLocaleString("zh-CN") + " 字" : "可作为人物卡参考资料"))));
 					}) : h(EmptyState, { compact: true, text: "暂无" })
 				);
 			}
@@ -57233,9 +57233,16 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 						h("ul", { className: "dsh-tavern-recall-notes" }, SCRIPT_LIBRARY_GUIDE_NOTES.map(function (note) { return h("li", { key: note }, note); }))));
 			}
 
+			function formatCharsCompact(chars) {
+				const count = Number(chars) || 0;
+				if (!count) return "";
+				if (count >= 10000) return (count / 10000).toFixed(count >= 100000 ? 0 : 1).replace(/\.0$/, "") + " 万字";
+				return count.toLocaleString("zh-CN") + " 字";
+			}
+
 			function formatScriptStats(item) {
 				const parts = [];
-				if (item.chunkCount) parts.push(item.chunkCount + " 块");
+				if (item.chapterCount) parts.push("共 " + item.chapterCount + " 章");
 				if (item.sourceChars) parts.push(item.sourceChars.toLocaleString("zh-CN") + " 字");
 				return parts.join(" · ");
 			}
@@ -57248,7 +57255,14 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 
 			const SCRIPT_READER_PREFS_KEY = "dsh-tavern:script-reader-prefs";
 			const SCRIPT_READER_PAGES_KEY = "dsh-tavern:script-reader-pages";
-			const SCRIPT_READER_HEADING_RE = /^(?:第[零一二三四五六七八九十百千万两〇0-9]{1,9}[章节回卷部篇集幕话][\s　:：\-—·.、]*[^\n]{0,40}|(?:Chapter|CHAPTER|Part|PART|Prologue|Epilogue)\s+[0-9IVXivx]+[^\n]{0,50}|(?:序章|楔子|引子|尾声|终章|番外|后记)(?:[\s　:：\-—·.、]+[^\n]{0,36})?)$/u;
+			const SCRIPT_READER_HEADING_RE = /^(?:第[零一二三四五六七八九十百千万两〇0-9]{1,9}[章节回卷部篇集幕话](?:[\s　:：\-—·.、][^\n]{0,48})?|(?:序章|序言|楔子|引子|尾声|终章|番外|后记)(?:[\s　:：\-—·.、]+[^\n]{0,40})?|(?:Chapter|CHAPTER|Part|PART|Prologue|Epilogue|Volume|VOLUME)\s+[0-9IVXivx]+(?:[\s:：\-—·.][^\n]{0,56})?|#{1,3}\s+\S[^\n]{0,60})$/u;
+			const SCRIPT_READER_PAGE_SIZES = [
+				{ value: 4, label: "约 2000 字" },
+				{ value: 6, label: "约 3000 字" },
+				{ value: 10, label: "约 5000 字" },
+				{ value: 15, label: "约 7500 字" },
+				{ value: 20, label: "约 1 万字" }
+			];
 
 			function readScriptReaderPrefs() {
 				const fallback = { fontSize: 15, lineHeight: 1.85, pageSize: 10 };
@@ -57337,8 +57351,8 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 					const controller = new AbortController();
 					const signal = controller.signal;
 					const params = prefs.pageSize === 10
-						? { path: item.path, page: request.page }
-						: { path: item.path, page: request.page, pageSize: prefs.pageSize };
+						? { path: item.path, page: request.page, byChapter: true }
+						: { path: item.path, page: request.page, byChapter: true, pageSize: prefs.pageSize };
 					rpc("getResource", params, sessionId, { signal }).then(result => {
 						if (signal.aborted) return;
 						setPage(result);
@@ -57350,13 +57364,16 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 					return () => controller.abort();
 				}, [item.path, request, prefs.pageSize, sessionId]);
 
+				const isChapterMode = page && page.mode === "chapter";
+				const unit = isChapterMode ? "章" : "页";
+
 				function updatePrefs(patch) {
 					setPrefs(function (prev) {
 						const next = Object.assign({}, prev, patch);
 						writeScriptReaderPrefs(next);
 						return next;
 					});
-					if (patch.pageSize && patch.pageSize !== prefs.pageSize) {
+					if (!isChapterMode && patch.pageSize && patch.pageSize !== prefs.pageSize) {
 						const firstChunk = page && page.startChunk ? page.startChunk : 1;
 						load(Math.max(1, Math.ceil(firstChunk / patch.pageSize)));
 					}
@@ -57369,16 +57386,40 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 					setTocLoading(true);
 					setTocError("");
 					rpc("getResourceHeadings", { path: item.path }, sessionId).then(function (res) {
-						setToc(Array.isArray(res && res.headings) ? res.headings : []);
+						const entries = Array.isArray(res && res.chapters) && res.chapters.length
+							? res.chapters
+							: (Array.isArray(res && res.headings) ? res.headings : []);
+						setToc(entries);
 					}, function (err) {
 						setTocError(String(err && err.message || err));
 					}).finally(function () { setTocLoading(false); });
 				}
 
 				function goToChunk(chunkNumber) {
-					const size = (page && page.pageSize) || prefs.pageSize || 10;
+					const targetChunk = Math.max(1, Number(chunkNumber) || 1);
 					setShowToc(false);
-					load(Math.max(1, Math.ceil(Math.max(1, Number(chunkNumber) || 1) / size)));
+					if (isChapterMode && Array.isArray(toc) && toc.length) {
+						const matched = toc.find(function (entry) {
+							const start = entry.startChunk || entry.chunk || 0;
+							const end = entry.endChunk || start;
+							return targetChunk >= start && targetChunk <= end;
+						});
+						if (matched && Number.isSafeInteger(matched.index) && matched.index >= 1) {
+							load(matched.index);
+							return;
+						}
+					}
+					const size = (page && page.pageSize) || prefs.pageSize || 10;
+					load(Math.max(1, Math.ceil(targetChunk / size)));
+				}
+
+				function goToTocEntry(entry) {
+					setShowToc(false);
+					if (isChapterMode && entry && Number.isSafeInteger(entry.index) && entry.index >= 1) {
+						load(entry.index);
+						return;
+					}
+					goToChunk((entry && (entry.startChunk || entry.chunk)) || 1);
 				}
 
 				function captureSelection() {
@@ -57401,6 +57442,9 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 					gameId: sessionId || "",
 					path: item.path,
 					title: item.title,
+					mode: isChapterMode ? "chapter" : "page",
+					chapterTitle: (page && page.chapterTitle) || "",
+					charCount: (page && page.charCount) || 0,
 					page: (page && page.page) || request.page,
 					pageCount: (page && page.pageCount) || 1,
 					pageSize: pageSize,
@@ -57411,6 +57455,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 					selection: selection,
 					clearSelection: function () { setSelection(""); },
 					goToPage: load,
+					goToChapter: load,
 					goToChunk: goToChunk
 				};
 				return h("div", { className: "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
@@ -57418,7 +57463,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 						h("div", { className: "dsh-card-title-row" },
 							h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": "返回详情", title: "返回详情", onClick: onBack }, h(ui.Glyph, { name: "back" })),
 							h("h2", { className: "dsh-card-name", title: item.title }, h("span", { className: "dsh-card-name-text" }, item.title)),
-							page ? h("span", { className: "dsh-script-reader-count" }, page.pageCount > 1 ? "第 " + page.page + " / " + page.pageCount + " 页" : "共 1 页") : null,
+							page ? h("span", { className: "dsh-script-reader-count" }, page.pageCount > 1 ? "第 " + page.page + " / " + page.pageCount + " " + unit : "共 1 " + unit) : null,
 							h("button", { type: "button", className: "dsh-script-reader-tool" + (showToc ? " active" : ""), "aria-pressed": showToc, title: "章节目录", onClick: toggleToc }, "目录"),
 							h("button", { type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: "阅读排版设置", onClick: () => setShowTypo(v => !v) }, "Aa")),
 						showTypo ? h("div", { className: "dsh-script-reader-typo" },
@@ -57432,23 +57477,28 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "减小行距", onClick: () => updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }) }, "−"),
 								h("span", { className: "dsh-script-reader-typo-val" }, prefs.lineHeight.toFixed(1)),
 								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "增大行距", onClick: () => updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }) }, "+")),
-							h("label", { className: "dsh-script-reader-typo-group" },
-								"每页",
-								h("select", { className: "dsh-script-reader-select", "aria-label": "每页块数", value: prefs.pageSize, onChange: e => updatePrefs({ pageSize: Number(e.target.value) }) },
-									[4, 6, 10, 15, 20].map(n => h("option", { key: n, value: n }, n + " 块"))))) : null),
+							!isChapterMode ? h("label", { className: "dsh-script-reader-typo-group" },
+								"每页字数",
+								h("select", { className: "dsh-script-reader-select", "aria-label": "每页字数", value: prefs.pageSize, onChange: e => updatePrefs({ pageSize: Number(e.target.value) }) },
+									SCRIPT_READER_PAGE_SIZES.map(opt => h("option", { key: opt.value, value: opt.value }, opt.label)))) : null) : null),
 					error ? h("div", { className: "ap-ui dsh-script-reader-error", role: "alert" },
 						h(ui.HintLine, { text: error, action: "重试", onAction: () => load(request.page) })) : null,
 					showToc ? h("div", { className: "dsh-tavern-resource-body dsh-script-reader-toc", role: "region", "aria-label": "章节目录" },
 						tocLoading ? h("p", { role: "status" }, "正在扫描章节目录…")
 							: tocError ? h(ui.HintLine, { text: tocError })
 							: toc && toc.length ? h("ul", { className: "dsh-script-reader-toc-list" }, toc.map(function (entry, idx) {
-								const active = page && page.startChunk && entry.chunk >= page.startChunk && entry.chunk <= page.endChunk;
-								return h("li", { key: entry.chunk + "-" + idx },
-									h("button", { type: "button", className: "dsh-script-reader-toc-item" + (active ? " active" : ""), onClick: () => goToChunk(entry.chunk) },
+								const entryIndex = Number.isSafeInteger(entry.index) ? entry.index : idx + 1;
+								const entryChunk = entry.startChunk || entry.chunk || 0;
+								const active = isChapterMode
+									? (page && page.page === entryIndex)
+									: (page && page.startChunk && entryChunk >= page.startChunk && entryChunk <= page.endChunk);
+								const meta = entry.charCount ? formatCharsCompact(entry.charCount) : "";
+								return h("li", { key: entryIndex + "-" + idx },
+									h("button", { type: "button", className: "dsh-script-reader-toc-item" + (active ? " active" : ""), onClick: () => goToTocEntry(entry) },
 										h("span", { className: "dsh-script-reader-toc-title", title: entry.title }, entry.title),
-										h("span", { className: "dsh-script-reader-toc-meta" }, "第 " + entry.chunk + " 块")));
+										meta ? h("span", { className: "dsh-script-reader-toc-meta" }, meta) : null));
 							}))
-							: h("p", { className: "dsh-script-reader-toc-empty" }, "未检测到常见章节标题，可直接在底部按页码跳转。"))
+							: h("p", { className: "dsh-script-reader-toc-empty" }, "未检测到常见章节标题，已自动按页浏览，可在底部按页码跳转。"))
 						: h("div", { ref: bodyRef, key: page?.page, className: "dsh-tavern-resource-body dsh-tavern-script-reading-area", role: "region",
 							"aria-label": "剧本正文", "aria-busy": loading, tabIndex: 0, onMouseUp: captureSelection },
 							page ? h("pre", { className: "dsh-tavern-script-preview", style: { fontSize: prefs.fontSize + "px", lineHeight: prefs.lineHeight } }, renderReaderProse(page.text))
@@ -57458,10 +57508,10 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 							h(ext.render, readerContext));
 					})) : null,
 					page?.pageCount > 1 ? h("nav", { className: "dsh-tavern-script-pages", "aria-label": "剧本翻页" },
-						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || page.page <= 1, onClick: () => load(page.page - 1) }, "上一页"),
-						h("span", { role: "status" }, "第 " + page.page + " / " + page.pageCount + " 页"),
-						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || page.page >= page.pageCount, onClick: () => load(page.page + 1) }, "下一页"),
-						h(InlineField, { kind: "number", label: "跳转到", controlLabel: "剧本页码", unit: "页", integer: true,
+						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || page.page <= 1, onClick: () => load(page.page - 1) }, isChapterMode ? "上一章" : "上一页"),
+						h("span", { role: "status" }, "第 " + page.page + " / " + page.pageCount + " " + unit),
+						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || page.page >= page.pageCount, onClick: () => load(page.page + 1) }, isChapterMode ? "下一章" : "下一页"),
+						h(InlineField, { kind: "number", label: "跳转到", controlLabel: isChapterMode ? "章节序号" : "剧本页码", unit: unit, integer: true,
 							min: 1, max: page.pageCount, value: page.page, disabled: loading, onCommit: load })) : null);
 			}
 
@@ -57494,6 +57544,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 					},
 					content: menuItems });
 				const styleBadgeText = styleCards.length === 1 ? "文风 · " + styleCards[0].name : "文风 · " + styleCards.length + " 张卡";
+				const rowMeta = item.chapterCount ? item.chapterCount + " 章" : formatCharsCompact(item.sourceChars);
 				return h("li", Object.assign({ className: "ap-pack-row dsh-tavern-wblib-row dsh-tavern-script-row is-openable", onClick: open }, rowMenu.target),
 					rowMenu.layer,
 					h("span", { className: "ap-pack-title" },
@@ -57503,7 +57554,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 						isGlobalStyle ? h("span", { className: "dsh-tavern-script-badge is-global", title: "当前设为全局默认文风参考" }, "全局文风") : null,
 						boundCard ? h("span", { className: "dsh-tavern-script-badge is-script", title: "已绑定为「" + boundCard.name + "」的剧本" }, "剧本 · " + boundCard.name) : null,
 						styleCards.length ? h("span", { className: "dsh-tavern-script-badge is-style", title: "文风参考绑定：" + styleCards.map(c => c.name).join("、") }, styleBadgeText) : null),
-					item.chunkCount ? h("span", { className: "dsh-tavern-wblib-count", title: formatScriptStats(item) }, item.chunkCount + " 块") : null,
+					rowMeta ? h("span", { className: "dsh-tavern-wblib-count", title: formatScriptStats(item) }, rowMeta) : null,
 					more);
 			}
 
@@ -57519,7 +57570,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 					const signal = controller.signal;
 					setPreviewLoading(true);
 					setPreviewError("");
-					rpc("getResource", { path: item.path, page: 1 }, props.sessionId, { signal }).then(result => {
+					rpc("getResource", { path: item.path, page: 1, byChapter: true }, props.sessionId, { signal }).then(result => {
 						if (signal.aborted) return;
 						setPreview(result);
 					}, err => {
@@ -57603,9 +57654,15 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 						loading: false, disabled: props.busy, onOpen: function () {}, onPick: props.onBindStyleCard }));
 
 				const excerpt = excerptOf(preview && preview.text);
-				const contentMeta = preview ? "共 " + preview.pageCount + " 页" : (item.chunkCount ? item.chunkCount + " 块" : undefined);
+				const isChapterPreview = preview && preview.mode === "chapter";
+				const contentMeta = preview
+					? "共 " + preview.pageCount + (isChapterPreview ? " 章" : " 页")
+					: (item.chapterCount ? "共 " + item.chapterCount + " 章" : undefined);
+				const excerptMetaParts = [];
+				if (contentMeta) excerptMetaParts.push(contentMeta);
+				if (item.sourceChars) excerptMetaParts.push(item.sourceChars.toLocaleString("zh-CN") + " 字");
 				const contentSection = h(ui.StageSection, { key: "content", title: "正文内容", meta: contentMeta, foldKey: "script-detail:content",
-					help: "先查看开头节选，需要浏览完整正文时再展开分页阅读器。" },
+					help: "先查看开头节选，需要浏览完整正文时再打开阅读器（有章节标题时自动按章阅读）。" },
 					previewError ? h(ui.HintLine, { text: previewError, action: "重试", onAction: function () { retryPreview(n => n + 1); } })
 						: h("div", { className: "dsh-script-excerpt-card" },
 							h("div", { className: "dsh-script-excerpt-body", onClick: props.onOpenReader },
@@ -57613,7 +57670,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 									: excerpt ? h("p", { className: "dsh-script-excerpt-text" }, excerpt)
 									: h(EmptyState, { compact: true, noun: "正文内容" })),
 							h("div", { className: "dsh-script-excerpt-foot" },
-								h("span", { className: "dsh-script-excerpt-meta" }, [stats, preview ? "共 " + preview.pageCount + " 页" : ""].filter(Boolean).join(" · ")),
+								h("span", { className: "dsh-script-excerpt-meta" }, excerptMetaParts.join(" · ")),
 								h("button", { type: "button", className: "dsh-tavern-btn", onClick: props.onOpenReader }, "查看完整内容"))));
 
 				const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };

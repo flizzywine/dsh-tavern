@@ -136,6 +136,7 @@ test('剧本库顺序读取接口（scriptLibraryRead）：支持元信息哈希
     title: '长街.txt',
     sourceChars: 120,
     chunkCount: 12,
+    chapterCount: 0,
     chunkSize: 500,
     contentHash: info1.contentHash
   })

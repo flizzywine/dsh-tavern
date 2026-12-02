@@ -24,7 +24,7 @@ test('剧本库三层视图：列表导入与分组筛选 -> 详情页绑定剧�
   const readScript = createScriptReader({ resources: fileResources, version: async path => (await fileResources.metadata(path)).updatedAt })
   const library = createScriptLibrary({ fileResources, readScript })
   const organization = createScriptOrganization(createProfileDataStore({ dataRoot }))
-  const { getResource, setGlobalStyleReference, setCardStyleReference } = createResourceHandlers({ fileResources, readScript, str: v => String(v ?? '') })
+  const { getResource, getResourceHeadings, setGlobalStyleReference, setCardStyleReference } = createResourceHandlers({ fileResources, readScript, str: v => String(v ?? '') })
   const { page, calls } = await openTavernSettings(t, {
     section: 'dsh-tavern: Better Sidebar resources tab', sessionId,
     async respond(method, args) {
@@ -52,6 +52,7 @@ test('剧本库三层视图：列表导入与分组筛选 -> 详情页绑定剧�
       if (method === 'organizeScripts') return { tags: (await organization.update(args, await fileResources.list('source'))).tags }
       if (method === 'importSource') return { source: await library.importSource(args.payload) }
       if (method === 'getResource') return getResource(args)
+      if (method === 'getResourceHeadings') return getResourceHeadings(args)
       if (method === 'bindScript') return { script: await library.bindScript(args.cardPath, args.path) }
       if (method === 'deleteScript') return library.deleteScript(args.cardPath)
       if (method === 'setGlobalStyleReference') return setGlobalStyleReference(args)
@@ -222,5 +223,46 @@ test('剧本库三层视图：列表导入与分组筛选 -> 详情页绑定剧�
     await nav.getByText('第 2 / 3 页').waitFor()
     await page.getByRole('button', { name: '返回详情', exact: true }).click()
     await page.getByRole('region', { name, exact: true }).waitFor()
+    await page.getByRole('button', { name: '返回剧本库', exact: true }).click()
+  })
+
+  await t.test('有章节标题的小说默认按章浏览，目录直接跳章且界面不暴露块概念', async () => {
+    const name = '按章小说.txt'
+    const text = [
+      '第一章 雨夜来客',
+      '檐下雨声渐密，门扉忽然轻响。',
+      '',
+      '第二章 灯下旧事',
+      '案头孤灯摇曳，旧信摊开在桌上。',
+      '',
+      '第三章 拂晓启程',
+      '晨雾散去，长街尽头传来马蹄声。'
+    ].join('\n')
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: '导入小说或剧本', exact: true }).click(),
+    ])
+    await chooser.setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+    const row = page.locator('.dsh-tavern-script-row').filter({ has: page.getByRole('button', { name: '打开 ' + name, exact: true }) })
+    await row.getByText('3 章', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '打开 ' + name, exact: true }).click()
+    await page.getByRole('region', { name, exact: true }).getByText('共 3 章').first().waitFor()
+    await page.getByRole('button', { name: '查看完整内容', exact: true }).click()
+
+    const reader = page.getByRole('region', { name: '剧本正文' })
+    const nav = page.getByRole('navigation', { name: '剧本翻页' })
+    await nav.getByText('第 1 / 3 章').waitFor()
+    assert.match(await reader.locator('pre').textContent(), /第一章 雨夜来客/)
+
+    await nav.getByRole('button', { name: '下一章' }).click()
+    await nav.getByText('第 2 / 3 章').waitFor()
+    assert.match(await reader.locator('pre').textContent(), /第二章 灯下旧事/)
+
+    await page.getByRole('button', { name: '目录', exact: true }).click()
+    const toc = page.getByRole('region', { name: '章节目录' })
+    await toc.getByRole('button', { name: /第三章 拂晓启程/ }).click()
+    await nav.getByText('第 3 / 3 章').waitFor()
+    assert.match(await reader.locator('pre').textContent(), /第三章 拂晓启程/)
+    assert.equal(await page.locator('.dsh-tavern-script-reader').getByText(/块/).count(), 0)
   })
 })

@@ -395,15 +395,15 @@ ctx.tavernUi.registerModeLauncher({
 ```js
 ctx.tavernUi.registerScriptReaderExtension({
   id: 'companion',
-  render({ gameId, path, title, page, pageCount, startChunk, endChunk, totalChunks, selection, goToPage, goToChunk }) {
-    return h(CompanionBar, { gameId, path, title, startChunk, endChunk, selection })
+  render({ gameId, path, title, mode, chapterTitle, page, pageCount, startChunk, endChunk, totalChunks, selection, goToChapter, goToPage, goToChunk }) {
+    return h(CompanionBar, { gameId, path, title, mode, chapterTitle, page, pageCount, startChunk, endChunk, selection })
   }
 })
 ```
 
 - `id` 使用小写字母、数字、点、下划线和连字符。
-- `render` 收到当前正在阅读的书目与页码上下文（`startChunk` / `endChunk` 为 1-based 块号），以及用户在阅读器内划选的文字 `selection`、`clearSelection()`、`goToPage(n)`、`goToChunk(n)`。
-- 配合 `tavernUi.openPanel('dsh-tavern:resources', gameId, { scriptPath, read: true, page? })`，插件可以直接打开本体剧本库阅读器并定位到指定书籍与页码。
+- `render` 收到当前正在阅读的书目与章节/页码上下文：`mode` 为 `'chapter'`（识别到章节标题时按章阅读）或 `'page'`（无章节标题时按页阅读），`chapterTitle` 为当前章节标题，`page` / `pageCount` 为当前章节序号或页码，`startChunk` / `endChunk` 为对应的内部 1-based 块号范围，以及划选文字 `selection`、`clearSelection()`、`goToChapter(n)`、`goToPage(n)`、`goToChunk(n)`。
+- 配合 `tavernUi.openPanel('dsh-tavern:resources', gameId, { scriptPath, read: true, page? })`，插件可以直接打开本体剧本库阅读器并定位到指定书籍与章节（或页码）。
 
 ## `openOverlay({ gameId?, render, dismissible?, onClose? })`（第 2 版）
 

@@ -1387,6 +1387,7 @@ export async function apply(ctx) {
           title: source.title,
           sourceChars: Number(source.sourceChars) || 0,
           chunkCount: Number(source.chunkCount) || 0,
+          chapterCount: Number(source.chapterCount) || 0,
           boundCards,
           styleReferenceCards,
           styleReferenceGlobal: globalStyle.enabled === true && globalStyle.source === source.path

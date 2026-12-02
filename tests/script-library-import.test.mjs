@@ -97,12 +97,46 @@ test('SillyTavern JSONL 导入剧本库后可预览、绑定，原始 JSONL 保�
     await assert.rejects(host.rpc('getResource', { path: 'materials/缺失.txt', page: 1 }), /剧本不存在/)
   })
 
-  await t.test('剧本章节目录扫描返回带块号的章节标题', async () => {
-    const text = '第一章 启程\n' + '夜色渐深。'.repeat(160) + '\n\n第二章 风暴\n' + '海面起浪。'.repeat(160)
+  await t.test('剧本按章节无损拆分与目录扫描，无章节标题时回退按页阅读', async () => {
+    const text = [
+      '作者前言：这是一段引言。',
+      '',
+      '第一卷 启航',
+      '',
+      '第一章 启程',
+      '夜色渐深。'.repeat(160),
+      '',
+      '第二章 风暴',
+      '海面起浪。'.repeat(160)
+    ].join('\n')
     const { source } = await host.rpc('importSource', { payload: { name: '目录测试.txt', text } })
     const toc = await host.rpc('getResourceHeadings', { path: source.path })
-    assert.deepEqual(toc.headings.map(h => h.title), ['第一章 启程', '第二章 风暴'])
-    assert.equal(toc.headings[0].chunk, 1)
-    assert.ok(toc.headings[1].chunk > 1)
+    assert.equal(toc.mode, 'chapter')
+    assert.deepEqual(toc.chapters.map(c => c.title), ['序言', '第一章 启程', '第二章 风暴'])
+    assert.deepEqual(toc.headings.map(h => h.title), ['序言', '第一章 启程', '第二章 风暴'])
+    assert.equal(toc.chapters[0].index, 1)
+    assert.ok(toc.chapters[1].charCount > 0)
+    assert.ok(toc.chapters[2].startChunk > toc.chapters[0].startChunk)
+
+    const listed = (await host.rpc('listResources')).resources.find(item => item.path === source.path)
+    assert.equal(listed.chapterCount, 3)
+
+    const ch1 = await host.rpc('getResource', { path: source.path, page: 1, byChapter: true })
+    const ch2 = await host.rpc('getResource', { path: source.path, page: 2, byChapter: true })
+    const ch3 = await host.rpc('getResource', { path: source.path, page: 3, byChapter: true })
+    assert.equal(ch1.mode, 'chapter')
+    assert.equal(ch1.pageCount, 3)
+    assert.equal(ch1.chapterTitle, '序言')
+    assert.equal(ch2.chapterTitle, '第一章 启程')
+    assert.match(ch2.text, /^第一卷 启航/)
+    assert.equal(ch3.chapterTitle, '第二章 风暴')
+    assert.equal(ch1.text + ch2.text + ch3.text, text)
+
+    const plain = await host.rpc('importSource', { payload: { name: '无章节文本.txt', text: '普通段落。'.repeat(120) } })
+    const plainRes = await host.rpc('getResource', { path: plain.source.path, page: 1, byChapter: true })
+    assert.equal(plainRes.mode, 'page')
+    const plainToc = await host.rpc('getResourceHeadings', { path: plain.source.path })
+    assert.equal(plainToc.mode, 'page')
+    assert.deepEqual(plainToc.chapters, [])
   })
 })
