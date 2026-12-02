@@ -114,22 +114,47 @@ const unreadableBindingNotice = cardPath => '[Tavern 插件] 人物卡素材清�
 // Card storage, not installed-folder markers, defines the binding set.
 export async function readEnabledBindings({ dataRoot, cardPaths, onUnreadable = cardPath => console.warn(unreadableBindingNotice(cardPath)) }) {
   const bindings = new Map()
-  for (const cardPath of await cardPaths()) {
-    let plugins
+  const castRoot = path.join(path.resolve(dataRoot), 'cast-assets')
+  let presentDirs = null
+  try {
+    const names = await readdir(castRoot)
+    if (names.length === 0) return bindings
+    presentDirs = new Set(names)
+  } catch (error) {
+    if (error?.code === 'ENOENT') return bindings
+  }
+  const paths = await cardPaths()
+  const candidates = []
+  for (const cardPath of paths) {
+    const file = castManifestPath(dataRoot, cardPath)
+    if (presentDirs && !presentDirs.has(path.basename(path.dirname(file)))) continue
+    candidates.push({ cardPath, file })
+  }
+  if (candidates.length === 0) return bindings
+  const entries = await Promise.all(candidates.map(async ({ cardPath, file }) => {
     try {
-      const manifest = JSON.parse(await readFile(castManifestPath(dataRoot, cardPath), 'utf8'))
-      plugins = manifest.plugins === undefined ? [] : manifest.plugins
-      if (!Array.isArray(plugins) || plugins.some(plugin => !plugin || typeof plugin.name !== 'string' || typeof plugin.sha256 !== 'string')) throw new Error('invalid plugin bindings')
+      const manifest = JSON.parse(await readFile(file, 'utf8'))
+      const plugins = manifest.plugins === undefined ? [] : manifest.plugins
+      if (!Array.isArray(plugins) || plugins.some(plugin => !plugin || typeof plugin.name !== 'string' || typeof plugin.sha256 !== 'string')) {
+        throw new Error('invalid plugin bindings')
+      }
+      return { cardPath, plugins: plugins.filter(plugin => plugin.enabled === true).map(plugin => ({ name: plugin.name, sha256: plugin.sha256 })) }
     } catch (error) {
-      if (error.code !== 'ENOENT') onUnreadable(cardPath)
+      if (error?.code !== 'ENOENT') return { cardPath, unreadable: true }
+      return null
+    }
+  }))
+  for (const item of entries) {
+    if (!item) continue
+    if (item.unreadable) {
+      onUnreadable(item.cardPath)
       continue
     }
-    for (const plugin of plugins) {
-      if (plugin.enabled !== true) continue
+    for (const plugin of item.plugins) {
       if (!bindings.has(plugin.name)) bindings.set(plugin.name, new Map())
       const versions = bindings.get(plugin.name)
       if (!versions.has(plugin.sha256)) versions.set(plugin.sha256, new Set())
-      versions.get(plugin.sha256).add(cardPath)
+      versions.get(plugin.sha256).add(item.cardPath)
     }
   }
   return bindings

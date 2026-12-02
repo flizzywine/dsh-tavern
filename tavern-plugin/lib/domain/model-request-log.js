@@ -85,6 +85,12 @@ export function createModelRequestLog(options = {}) {
   // Cache only durable ownership, never request bodies. Bound idle-session memory.
   const sessionOwners = new Map()
   const ownerWrites = new Map()
+  const cacheDiffs = new Map()
+  function rememberCacheDiff(key, value) {
+    cacheDiffs.delete(key)
+    cacheDiffs.set(key, value)
+    while (cacheDiffs.size > 8) cacheDiffs.delete(cacheDiffs.keys().next().value)
+  }
   function rememberOwner(sessionId, chatId) {
     sessionOwners.delete(sessionId)
     sessionOwners.set(sessionId, chatId)
@@ -381,12 +387,21 @@ export function createModelRequestLog(options = {}) {
       previousEntry = candidate
       break
     }
-    const previousRecord = previousEntry && !previousEntry.pruned ? await readJson(base + previousEntry.id + '.json') : null
-    return { ...full, cacheDiff: computeRequestCacheDiff(full, previousRecord, previousEntry) }
+    const diffKey = chatId + ':' + entry.id + ':' + (previousEntry && !previousEntry.pruned ? previousEntry.id : '')
+    let cacheDiff = cacheDiffs.get(diffKey)
+    if (cacheDiff === undefined) {
+      const previousRecord = previousEntry && !previousEntry.pruned ? await readJson(base + previousEntry.id + '.json') : null
+      cacheDiff = computeRequestCacheDiff(full, previousRecord, previousEntry)
+      rememberCacheDiff(diffKey, cacheDiff)
+    } else {
+      cacheDiffs.delete(diffKey)
+      cacheDiffs.set(diffKey, cacheDiff)
+    }
+    return { ...full, cacheDiff }
   }
   async function recentSeries(chatId, options = {}) {
     if (!chatId) return []
-    const entries = await list(chatId)
+    const entries = Array.isArray(options.entries) ? options.entries : await list(chatId)
     let matched = filterEntriesForScope(entries, options.sessionId, {
       scope: options.scope === 'background' ? 'background' : 'foreground'
     })
@@ -416,8 +431,13 @@ export function createModelRequestLog(options = {}) {
   }
   async function latestForSession(sessionId, knownId, fallbackChatId, options = {}) {
     if (!sessionId) return null;
-    const owner = await readJson('model-request-sessions/' + encodeURIComponent(sessionId) + '.json');
-    const chatId = owner?.chatId || fallbackChatId;
+    let chatId = sessionOwners.get(sessionId)
+    if (!chatId) {
+      const owner = await readJson('model-request-sessions/' + encodeURIComponent(sessionId) + '.json');
+      chatId = owner?.chatId || ''
+      if (chatId) rememberOwner(sessionId, chatId)
+    }
+    chatId = chatId || fallbackChatId;
     return chatId ? latest(chatId, knownId, sessionId, options) : null;
   }
   return Object.freeze({ record, complete, evidence, list, detail, latest, latestToolsByTask, recentSeries, latestForSession, prune })

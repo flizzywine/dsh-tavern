@@ -109,7 +109,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  // Share one bounded decoded cache across conversations; sidebar/background
  // reads must not evict the active game's entire decoder. Public reads remain
  // detached and every request resolves the authoritative head from disk.
- const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?32:128)*1024*1024)
+ const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?64:128)*1024*1024)
  function tree(id,{shared=false}={}){
   // Tree operations never mutate stored nodes. Reuse the page store's bounded
   // immutable cache; public projections detach, while the journal's private

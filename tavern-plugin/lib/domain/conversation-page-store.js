@@ -7,7 +7,6 @@ import {channel} from 'node:diagnostics_channel'
 import {performance} from 'node:perf_hooks'
 import {createConversationReadLanes,conversationReadLane} from './conversation-read-lanes.js'
 import {createConversationSqliteBackend,SQLITE_FORMAT} from './conversation-sqlite-store.js'
-import {isMobileRuntime} from './mobile-runtime.js'
 const readMetrics=channel('dsh.chat.read')
 
 // Syncing every touched directory on every commit costs tens of milliseconds each on a phone.
@@ -169,7 +168,7 @@ export function createConversationPageStore({root,onIO=noopIO,linkFile=link,unli
  }
  // One shared budget must cover foreground and sidebar reads together; an 8 MiB
  // budget repeatedly evicted sibling records from the same immutable disk pack.
- const packedLimit=(isMobileRuntime()?8:16)*1024*1024
+ const packedLimit=16*1024*1024
  const packed=new Map(),packs=new Map(),loading=new Map();let packedBytes=0
  const scheduleRead=createConversationReadLanes()
  // Admission and eviction follow the physical pack, not individual siblings.

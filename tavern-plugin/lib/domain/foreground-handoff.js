@@ -179,7 +179,10 @@ export function createForegroundHandoff(options = {}) {
       try {
         const chat = await (store.readState || store.readChat)(chatId)
         if (chat === undefined) continue
-        await tasks.recover(chat, startedBefore ? { startedBefore } : {})
+        await tasks.recover(chat, {
+          ...(startedBefore ? { startedBefore } : {}),
+          ...(store.readState ? { prefetchedState: chat } : {})
+        })
       } catch (error) {
         logger.error('dsh-tavern: 恢复后台周期失败 ' + str(chatId), error && error.message || error)
       }
