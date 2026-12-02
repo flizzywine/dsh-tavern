@@ -57,3 +57,33 @@ test('Portal menu supports focus, keyboard navigation, outside click and stage s
   assert.equal(document.activeElement, outside)
   assert.equal(document.querySelector('[role="menu"]'), null)
 })
+
+test('关闭的内联菜单不挂 role=menu，宿主不会把它当成打开中的模态菜单', async t => {
+  const dom = new JSDOM('<div id="root"></div>')
+  const previous = Object.fromEntries(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
+  const root = createRoot(document.getElementById('root'))
+  t.after(async () => {
+    await act(() => root.unmount())
+    dom.window.close()
+    for (const [key, descriptor] of Object.entries(previous)) descriptor ? Object.defineProperty(globalThis, key, descriptor) : delete globalThis[key]
+  })
+  const button = (name, disabled = false) => () => React.createElement('button', { disabled }, name)
+  const inlineReactDom = { ...ReactDOM, createPortal: undefined }
+  const Menu = vm.runInNewContext(component + ';TavernMoreActions', {
+    React, ReactDOM: inlineReactDom, window, document, MutationObserver: window.MutationObserver,
+    TavernStopBackgroundAction: button('stop', true), TavernEditBodyAction: button('edit'),
+    TavernRollbackAction: button('rollback'), TavernUndoRollbackAction: button('undo'),
+    TavernDebugButton: button('debug'), TavernCompactionAction: button('compact')
+  })
+  await act(() => root.render(React.createElement(Menu, { sessionId: 'game' })))
+  const menu = document.querySelector('.dsh-tavern-more-menu')
+  assert.ok(menu, '没有 createPortal 时菜单常驻挂载')
+  assert.equal(menu.hasAttribute('hidden'), true)
+  assert.equal(menu.getAttribute('role'), null, '关闭时不能带 role=menu')
+  assert.equal(document.querySelector('[role="menu"]'), null, 'DSH 以 [role=menu] 判定打开中的模态菜单')
+  const trigger = document.querySelector('[data-fork-action="more"]')
+  await act(() => trigger.click())
+  assert.equal(menu.getAttribute('role'), 'menu')
+  assert.equal(menu.hasAttribute('hidden'), false)
+})
