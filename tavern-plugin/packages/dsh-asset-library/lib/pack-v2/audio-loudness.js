@@ -29,6 +29,11 @@ export async function measureAudioFile(file, kind) {
     const peak = rawPeak === '-inf' ? -100 : Math.max(-100, Number(rawPeak)) + 0
     const result = { lufs: peak === -100 && lufs <= -70 ? -100 : lufs, peak, v: 1 }
     if (!validLoudness(result)) return null
+    if (kind === 'music') {
+      const rawLra = /LRA:\s+(-?[\d.]+) LU/.exec(summary)?.[1]
+      const lra = rawLra === undefined ? NaN : Number(rawLra) + 0
+      if (Number.isFinite(lra) && lra >= 0 && lra <= 60) result.lra = lra
+    }
     if (kind === 'ambience') {
       const { stdout: pcm } = await execute(ffmpeg, ['-v', 'error', '-nostdin', '-i', file, '-map', '0:a:0', '-t', '60', '-ac', '1', '-ar', '32000', '-f', 'f32le', '-'],
         { encoding: 'buffer', windowsHide: true, timeout: 180000, maxBuffer: 8 * 1024 * 1024 })
