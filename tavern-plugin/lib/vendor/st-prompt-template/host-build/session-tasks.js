@@ -24,16 +24,22 @@ export function createTemplateSessionTasks({ connection, plugin, dispatch }) {
   async function project(operation, input) {
     if (operation === 'renderMany') {
       const results = []
+      const readOnlyBatch = input.context?.readOnlyBatch === true
+      if (readOnlyBatch && input.items.length > 0) await refreshed()
       let scopes = input.context?.scopes
       for (const item of input.items) {
-        // Batch transport, not evaluation: each entry keeps its refresh,
-        // prepare event and persistence boundary. Failed renders do not pass
-        // speculative scopes to the next entry. Save/transport errors abort
-        // the batch; already executed entries must never be replayed.
-        const result = await project('render', {
+        // Batch transport, not evaluation: by default each entry keeps its refresh,
+        // prepare event and persistence boundary. When readOnlyBatch is explicitly
+        // requested (e.g. read-only worldbook projection where host writes are
+        // disabled), refresh once up front and reuse the host snapshot across items
+        // while keeping per-entry prepare/render, scope isolation, and flush semantics.
+        const itemInput = {
           template: item.template,
           context: { ...input.context, scopes, randomRef: item.randomRef }
-        })
+        }
+        const result = readOnlyBatch
+          ? await settled(() => plugin.project('render', itemInput))
+          : await project('render', itemInput)
         const { scopes: nextScopes, ...receipt } = result
         if (result.ok) {
           // The host may need to replay each controller's writes on a later

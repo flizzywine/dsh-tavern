@@ -145,3 +145,52 @@ test('worldbook templates can read the bound worldbook through read-only TavernH
   assert.equal((await engine.render('<%= window.TavernHelper.getCharWorldbookNames().primary %>')).text, '主线')
   assert.ok(calls.some(call => call.method === 'getFullTemplateWorldbook' && call.args.name === 'current'))
 })
+
+test('readOnlyBatch renderMany refreshes host state once and matches per-entry semantics', async t => {
+  const { engine, state, calls } = fixture(t)
+  const settings = state('s').environment.extension_settings
+  settings.variables.global = { route: 'start' }
+  const entries = [
+    { uid: 0, disable: false, comment: 'Entry 0', order: 1, key: [], keysecondary: [], content: 't0' },
+    { uid: 1, disable: true, comment: 'Entry 1', order: 2, key: [], keysecondary: [], content: 't1' }
+  ]
+  state('s').environment.worldbooks.book.entries = Object.fromEntries(entries.map(e => [e.uid, e]))
+
+  const items = [
+    { randomRef: 'e0', template: '<% setvar("route", "step1", { scope: "global" }); await activewi("book", 1, true); %>A:<%= getvar("route", { scope: "global" }) %>' },
+    { randomRef: 'e1', template: '<% setvar("route", "broken", { scope: "global" }); throw new Error("boom"); %>' },
+    { randomRef: 'e2', template: 'B:<%= getvar("route", { scope: "global" }) %>:<%= Math.floor(Math.random() * 10000) %>' },
+    { randomRef: 'e3', template: 'C:<%= getvar("route", { scope: "global" }) %>' }
+  ]
+  const baseContext = {
+    scopes: { global: { route: 'start' }, local: {}, initial: {}, message: {} },
+    randomSeed: 'seed-readonly-batch',
+    captureScopeChanges: true,
+    worldBookEntries: entries.map(e => ({ uid: e.uid, id: String(e.uid), ref: `entry:${e.uid}`, world: 'book' }))
+  }
+
+  // Warm the worker so initialization RPCs are excluded from both counts.
+  await engine.render('warm')
+
+  const baselineStart = calls.length
+  const baseline = await engine.renderProjections(items, { ...baseContext, readOnlyBatch: false })
+  const baselineCalls = calls.slice(baselineStart)
+  const baselineStateReads = baselineCalls.filter(c => c.method === 'getFullPromptTemplateState').length
+  assert.equal(baselineStateReads, items.length)
+
+  const fastStart = calls.length
+  const fast = await engine.renderProjections(items, { ...baseContext, readOnlyBatch: true })
+  const fastCalls = calls.slice(fastStart)
+  const fastStateReads = fastCalls.filter(c => c.method === 'getFullPromptTemplateState').length
+  assert.equal(fastStateReads, 1)
+  assert.equal(fastCalls.filter(c => c.method.startsWith('saveFullPromptTemplate')).length, 0)
+
+  // Every entry's output, scopeChanges, activationRequests, randomCalls, and error isolation match identically.
+  assert.deepEqual(fast, baseline)
+  assert.equal(fast[0].ok, true)
+  assert.equal(fast[0].text, 'A:step1')
+  assert.equal(fast[1].ok, false)
+  assert.equal(fast[2].ok, true)
+  assert.match(fast[2].text, /^B:step1:\d+$/)
+  assert.equal(fast[3].text, 'C:step1')
+})

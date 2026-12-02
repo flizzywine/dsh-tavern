@@ -77,7 +77,13 @@ process.on('message', async message => {
   try {
     let result
     if (message.type === 'initialize') await initialize(message.sessionId, message.readOnly)
-    else if (message.type === 'project') result = await readOnlyProjection.run(message.readOnlyProjection === true, () => session.project(message.operation, message.input))
+    else if (message.type === 'project') {
+      const readOnly = message.readOnlyProjection === true
+      const input = readOnly && message.operation === 'renderMany' && message.input && typeof message.input === 'object'
+        ? { ...message.input, context: { readOnlyBatch: true, ...(message.input.context || {}) } }
+        : message.input
+      result = await readOnlyProjection.run(readOnly, () => session.project(message.operation, input))
+    }
     else if (message.type === 'synchronize') result = await session.synchronize()
     else throw new Error('Unknown server template operation')
     send({ type: 'result', id: message.id, result })
