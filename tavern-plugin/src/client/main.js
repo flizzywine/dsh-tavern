@@ -1019,6 +1019,7 @@ window.__ModuleLoader__.load({
 
 		const liveTavernView = createLiveTavernViewModule({
 			deduplicateViews: true,
+			deferUntilVisible: !window.__dshTavernHeadless,
 			loadTimeoutMs: 10000,
 			cacheRetentionMs: 10 * 60 * 1000,
 			timeoutRetryDelayMs: 5000,
@@ -1433,7 +1434,8 @@ function clipReplayCore() {
 				ctx.effect(() => {
 					const client = createTavernWsRpcClient({
 						openSocket: () => openTavernWsSocket(ctx.connection)
-					}).start();
+					});
+					if (typeof document === "undefined" || document.visibilityState !== "hidden") client.start();
 					tavernWsRpc = client;
 					if (ttsEnabledFeedBridge) ttsEnabledFeedBridge.attach(client);
 					const onWake = () => {

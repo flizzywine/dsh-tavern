@@ -380,8 +380,8 @@
 			const retention = options.retention || (options.window ? createTavernSessionRetention({ window: hostWindow, now: options.now, durationMs: options.retentionMs }) : tavernSessionRetention);
 			const listeners = new Set(), records = new Map();
 			let snapshot = { sessionId: "", loadState: null, buttons: [] };
-			let current = null, stopSessions = null, stopTransition = null;
-			let started = false, observing = false;
+			let current = null, stopSessions = null, stopTransition = null, stopInitialVisible = null;
+			let started = false, observing = false, waitingInitialVisible = false;
 			function publish() {
 				snapshot = { sessionId: current ? current.sessionId : "", loadState: current ? current.loadState : null, buttons: current?.buttons || [] };
 				listeners.forEach(function (listener) { listener(); });
@@ -513,7 +513,7 @@
 				publish();
 			}
 			function resume() {
-				if (!started || observing) return;
+				if (!started || observing || waitingInitialVisible) return;
 				observing = true;
 				stopSessions = sessions.list.subscribe(select);
 				stopTransition = transition.subscribe(function () { records.forEach(syncView); });
@@ -553,10 +553,29 @@
 					hostWindow.__dshTavernTriggerScriptButton = triggerButton;
 					hostWindow.addEventListener("pagehide", suspend);
 					hostWindow.addEventListener("pageshow", resume);
-					resume();
+					// A desktop tab restored in the background stays dormant until
+					// it is shown for the first time, avoiding cold-start getSession bursts.
+					const doc = !hostWindow.__dshTavernHeadless && hostWindow.document;
+					if (doc && doc.visibilityState === "hidden" && typeof doc.addEventListener === "function") {
+						waitingInitialVisible = true;
+						const onVisible = function () {
+							if (doc.visibilityState === "hidden") return;
+							waitingInitialVisible = false;
+							if (stopInitialVisible) stopInitialVisible();
+							stopInitialVisible = null;
+							resume();
+						};
+						doc.addEventListener("visibilitychange", onVisible);
+						stopInitialVisible = function () { if (typeof doc.removeEventListener === "function") doc.removeEventListener("visibilitychange", onVisible); };
+					} else {
+						resume();
+					}
 				},
 				dispose: function () {
 					started = false;
+					waitingInitialVisible = false;
+					if (stopInitialVisible) stopInitialVisible();
+					stopInitialVisible = null;
 					if (parseTavernMessageMvu === parseMvuMessage) parseTavernMessageMvu = undefined;
 					if (hostWindow.__dshTavernTriggerScriptButton === triggerButton) delete hostWindow.__dshTavernTriggerScriptButton;
 					hostWindow.removeEventListener("pagehide", suspend);

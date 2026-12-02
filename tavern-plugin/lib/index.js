@@ -502,8 +502,12 @@ export async function apply(ctx) {
   // Maintenance: deleted games' sessions are never opened again, so their removal does not hold up host-ready.
   void gameFootprint.processDeferredDeletions().then(removed => { if (removed) console.log('dsh-tavern: 已清理已删除游戏的原生会话', removed) },
     error => console.warn('dsh-tavern: 清理已删除游戏的原生会话失败', error?.message || error))
-  void gameFootprint.sweepDeletedGameImages().then(removed => { if (removed) console.log('dsh-tavern: 已清理已删除游戏遗留的插图记录', removed) },
-    error => console.warn('dsh-tavern: 清理已删除游戏遗留的插图记录失败', error?.message || error))
+  const sweepImagesTimer = setTimeout(() => {
+    void gameFootprint.sweepDeletedGameImages().then(removed => { if (removed) console.log('dsh-tavern: 已清理已删除游戏遗留的插图记录', removed) },
+      error => console.warn('dsh-tavern: 清理已删除游戏遗留的插图记录失败', error?.message || error))
+  }, 60 * 1000)
+  sweepImagesTimer.unref?.()
+  ctx.effect(() => () => clearTimeout(sweepImagesTimer), 'dsh-tavern: deleted game image sweep')
   // Oldest floor each browser session has viewed; the template window covers it.
   const templateHistoryFrom = new Map()
   const fullTemplateRuntime = createServerTemplateRuntime({ store: profileData,

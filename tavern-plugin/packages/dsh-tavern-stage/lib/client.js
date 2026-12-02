@@ -9485,6 +9485,7 @@ function createStageSessionObservation({owner,resources,resourceOwner,selection,
         const syncVoice = () => {
             if (!active()) return;
             clearTimeout(voiceRetry);
+            if (document.hidden) return;
             const id = selection.current() || null;
             const store = id ? owner.get(id) : null;
             if (store !== voiceStore) {
@@ -9557,8 +9558,9 @@ function createStageSessionObservation({owner,resources,resourceOwner,selection,
         own(() => { avatarGeneration++; portraits.select(null); });
         own(() => stopAvatarSource?.());
         const pumpAvatars = () => {
+            if (!active() || document.hidden) return;
             const entering = entry.entering();
-            if (active() && (entering || entry.hasDisplay()) && entry.shown.get() !== avatarStore) return;
+            if ((entering || entry.hasDisplay()) && entry.shown.get() !== avatarStore) return;
             while (avatarFlights < 2 && avatarQueue.length) {
                 avatarFlights++;
                 avatarQueue.shift()().finally(() => { avatarFlights--; pumpAvatars(); });
@@ -9567,7 +9569,7 @@ function createStageSessionObservation({owner,resources,resourceOwner,selection,
         own(() => pumpAvatars());
         const avatarRevisions = new Map();
         const syncAvatars = () => {
-            if (!active()) return;
+            if (!active() || document.hidden) return;
             const id = selection.current() || null;
             if (id !== avatarSession) { avatarSession = id; avatarGeneration++; prefetches.clear(); }
             portraits.select(id);
@@ -9623,10 +9625,14 @@ function createStageSessionObservation({owner,resources,resourceOwner,selection,
         own(packs.subscribe(packChanged));
         const stopSpineRuntime = packs.runtimeChanged(() => packChanged(null));
         own(stopSpineRuntime);
+        let wasHidden = Boolean(document.hidden);
         const visibility = () => {
             if (!active()) return;
+            const hidden = Boolean(document.hidden);
             const snapshot = selection.list.getSnapshot();
-            for (const id of Object.keys(snapshot.byId || {})) owner.get(id)?.dispatch({type: 'VISIBILITY', visible: !document.hidden});
+            for (const id of Object.keys(snapshot.byId || {})) owner.get(id)?.dispatch({type: 'VISIBILITY', visible: !hidden});
+            if (wasHidden && !hidden) { wasHidden = false; syncVoice(); syncAvatars(); }
+            else wasHidden = hidden;
         };
         document.addEventListener('visibilitychange', visibility);
         own(() => document.removeEventListener('visibilitychange', visibility));

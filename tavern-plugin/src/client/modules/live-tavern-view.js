@@ -14,6 +14,24 @@ function createLiveTavernViewModule(options) {
 	const pollWhileBusy = options.pollWhileBusy !== false;
 	const cacheRetentionMs = Number(options.cacheRetentionMs) || 0;
 	const maxIdleRecords = Number.isSafeInteger(options.maxIdleRecords) && options.maxIdleRecords >= 0 ? options.maxIdleRecords : 8;
+	const doc = options.document || (typeof document !== "undefined" ? document : null);
+	let waitingForVisibility = options.deferUntilVisible === true
+		&& Boolean(doc && doc.visibilityState === "hidden" && typeof doc.addEventListener === "function");
+	let visibilityWakeListener = null;
+	function armVisibilityWake() {
+		if (!waitingForVisibility || visibilityWakeListener !== null || !doc) return;
+		visibilityWakeListener = function () {
+			if (doc.visibilityState === "hidden") return;
+			waitingForVisibility = false;
+			if (typeof doc.removeEventListener === "function") doc.removeEventListener("visibilitychange", visibilityWakeListener);
+			visibilityWakeListener = null;
+			for (const record of records.values()) {
+				if (record.listeners.size > 0) record.refresh.start();
+				if (record.listeners.size > record.passiveListeners) record.refresh.request();
+			}
+		};
+		doc.addEventListener("visibilitychange", visibilityWakeListener);
+	}
 	const IDLE_STATE = Object.freeze({ phase: "idle", view: null, error: "", updatedAt: 0 });
 	let idleSequence = 0;
 	function initialState() { return IDLE_STATE; }
@@ -205,6 +223,7 @@ function createLiveTavernViewModule(options) {
 		});
 	}
 	function invalidate(sessionId) {
+		if (waitingForVisibility) return;
 		const targets = sessionId === undefined || sessionId === null || sessionId === "" ? Array.from(records.values()) : [recordFor(sessionId)];
 		targets.forEach(function (record) {
 			// Passive plugin observers share the visible panel's record but never own a
@@ -301,8 +320,8 @@ function createLiveTavernViewModule(options) {
 			record.refresh.replace();
 			record.seededView = result;
 			publish(record, { phase: "ready", view: view, error: "", updatedAt: Date.now() }, result);
-			if (record.listeners.size) record.refresh.request();
-			else pruneIdleRecords(record.id);
+			if (record.listeners.size && !waitingForVisibility) record.refresh.request();
+			else if (!record.listeners.size) pruneIdleRecords(record.id);
 		},
 		setView: function (sessionId, view) {
 			const record = recordFor(sessionId);
@@ -341,8 +360,12 @@ function createLiveTavernViewModule(options) {
 			record.listeners.add(listener);
 			if (deferred) record.passiveListeners++;
 			listener(record.state);
-			if (firstSubscriber) record.refresh.start();
-			if (firstEagerSubscriber) record.refresh.request();
+			if (waitingForVisibility) {
+				armVisibilityWake();
+			} else {
+				if (firstSubscriber) record.refresh.start();
+				if (firstEagerSubscriber) record.refresh.request();
+			}
 			if (record.watchdog === null && (pollWhileBusy || idlePollIntervalMs > 0)) {
 				record.watchdog = startWatchdog(function () {
 					if (record.state.phase !== "unavailable" && record.listeners.size > record.passiveListeners && ((pollWhileBusy && shouldPoll(record.state.view)) || idlePollIntervalMs > 0)) void record.refresh.refresh();

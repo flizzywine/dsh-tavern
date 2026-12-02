@@ -17200,6 +17200,24 @@ window.__ModuleLoader__.load({
 			const pollWhileBusy = options.pollWhileBusy !== false;
 			const cacheRetentionMs = Number(options.cacheRetentionMs) || 0;
 			const maxIdleRecords = Number.isSafeInteger(options.maxIdleRecords) && options.maxIdleRecords >= 0 ? options.maxIdleRecords : 8;
+			const doc = options.document || (typeof document !== "undefined" ? document : null);
+			let waitingForVisibility = options.deferUntilVisible === true
+				&& Boolean(doc && doc.visibilityState === "hidden" && typeof doc.addEventListener === "function");
+			let visibilityWakeListener = null;
+			function armVisibilityWake() {
+				if (!waitingForVisibility || visibilityWakeListener !== null || !doc) return;
+				visibilityWakeListener = function () {
+					if (doc.visibilityState === "hidden") return;
+					waitingForVisibility = false;
+					if (typeof doc.removeEventListener === "function") doc.removeEventListener("visibilitychange", visibilityWakeListener);
+					visibilityWakeListener = null;
+					for (const record of records.values()) {
+						if (record.listeners.size > 0) record.refresh.start();
+						if (record.listeners.size > record.passiveListeners) record.refresh.request();
+					}
+				};
+				doc.addEventListener("visibilitychange", visibilityWakeListener);
+			}
 			const IDLE_STATE = Object.freeze({ phase: "idle", view: null, error: "", updatedAt: 0 });
 			let idleSequence = 0;
 			function initialState() { return IDLE_STATE; }
@@ -17391,6 +17409,7 @@ window.__ModuleLoader__.load({
 				});
 			}
 			function invalidate(sessionId) {
+				if (waitingForVisibility) return;
 				const targets = sessionId === undefined || sessionId === null || sessionId === "" ? Array.from(records.values()) : [recordFor(sessionId)];
 				targets.forEach(function (record) {
 					// Passive plugin observers share the visible panel's record but never own a
@@ -17487,8 +17506,8 @@ window.__ModuleLoader__.load({
 					record.refresh.replace();
 					record.seededView = result;
 					publish(record, { phase: "ready", view: view, error: "", updatedAt: Date.now() }, result);
-					if (record.listeners.size) record.refresh.request();
-					else pruneIdleRecords(record.id);
+					if (record.listeners.size && !waitingForVisibility) record.refresh.request();
+					else if (!record.listeners.size) pruneIdleRecords(record.id);
 				},
 				setView: function (sessionId, view) {
 					const record = recordFor(sessionId);
@@ -17527,8 +17546,12 @@ window.__ModuleLoader__.load({
 					record.listeners.add(listener);
 					if (deferred) record.passiveListeners++;
 					listener(record.state);
-					if (firstSubscriber) record.refresh.start();
-					if (firstEagerSubscriber) record.refresh.request();
+					if (waitingForVisibility) {
+						armVisibilityWake();
+					} else {
+						if (firstSubscriber) record.refresh.start();
+						if (firstEagerSubscriber) record.refresh.request();
+					}
 					if (record.watchdog === null && (pollWhileBusy || idlePollIntervalMs > 0)) {
 						record.watchdog = startWatchdog(function () {
 							if (record.state.phase !== "unavailable" && record.listeners.size > record.passiveListeners && ((pollWhileBusy && shouldPoll(record.state.view)) || idlePollIntervalMs > 0)) void record.refresh.refresh();
@@ -17817,6 +17840,7 @@ window.__ModuleLoader__.load({
 
 		const liveTavernView = createLiveTavernViewModule({
 			deduplicateViews: true,
+			deferUntilVisible: !window.__dshTavernHeadless,
 			loadTimeoutMs: 10000,
 			cacheRetentionMs: 10 * 60 * 1000,
 			timeoutRetryDelayMs: 5000,
@@ -38613,8 +38637,8 @@ function bindTavernFontZoom(node, win) {
 			const retention = options.retention || (options.window ? createTavernSessionRetention({ window: hostWindow, now: options.now, durationMs: options.retentionMs }) : tavernSessionRetention);
 			const listeners = new Set(), records = new Map();
 			let snapshot = { sessionId: "", loadState: null, buttons: [] };
-			let current = null, stopSessions = null, stopTransition = null;
-			let started = false, observing = false;
+			let current = null, stopSessions = null, stopTransition = null, stopInitialVisible = null;
+			let started = false, observing = false, waitingInitialVisible = false;
 			function publish() {
 				snapshot = { sessionId: current ? current.sessionId : "", loadState: current ? current.loadState : null, buttons: current?.buttons || [] };
 				listeners.forEach(function (listener) { listener(); });
@@ -38746,7 +38770,7 @@ function bindTavernFontZoom(node, win) {
 				publish();
 			}
 			function resume() {
-				if (!started || observing) return;
+				if (!started || observing || waitingInitialVisible) return;
 				observing = true;
 				stopSessions = sessions.list.subscribe(select);
 				stopTransition = transition.subscribe(function () { records.forEach(syncView); });
@@ -38786,10 +38810,29 @@ function bindTavernFontZoom(node, win) {
 					hostWindow.__dshTavernTriggerScriptButton = triggerButton;
 					hostWindow.addEventListener("pagehide", suspend);
 					hostWindow.addEventListener("pageshow", resume);
-					resume();
+					// A desktop tab restored in the background stays dormant until
+					// it is shown for the first time, avoiding cold-start getSession bursts.
+					const doc = !hostWindow.__dshTavernHeadless && hostWindow.document;
+					if (doc && doc.visibilityState === "hidden" && typeof doc.addEventListener === "function") {
+						waitingInitialVisible = true;
+						const onVisible = function () {
+							if (doc.visibilityState === "hidden") return;
+							waitingInitialVisible = false;
+							if (stopInitialVisible) stopInitialVisible();
+							stopInitialVisible = null;
+							resume();
+						};
+						doc.addEventListener("visibilitychange", onVisible);
+						stopInitialVisible = function () { if (typeof doc.removeEventListener === "function") doc.removeEventListener("visibilitychange", onVisible); };
+					} else {
+						resume();
+					}
 				},
 				dispose: function () {
 					started = false;
+					waitingInitialVisible = false;
+					if (stopInitialVisible) stopInitialVisible();
+					stopInitialVisible = null;
 					if (parseTavernMessageMvu === parseMvuMessage) parseTavernMessageMvu = undefined;
 					if (hostWindow.__dshTavernTriggerScriptButton === triggerButton) delete hostWindow.__dshTavernTriggerScriptButton;
 					hostWindow.removeEventListener("pagehide", suspend);
@@ -76302,7 +76345,8 @@ function clipReplayCore() {
 				ctx.effect(() => {
 					const client = createTavernWsRpcClient({
 						openSocket: () => openTavernWsSocket(ctx.connection)
-					}).start();
+					});
+					if (typeof document === "undefined" || document.visibilityState !== "hidden") client.start();
 					tavernWsRpc = client;
 					if (ttsEnabledFeedBridge) ttsEnabledFeedBridge.attach(client);
 					const onWake = () => {
