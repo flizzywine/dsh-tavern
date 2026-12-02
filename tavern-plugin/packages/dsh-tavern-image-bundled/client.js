@@ -11279,11 +11279,19 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 if (instruction.length > 2000) throw new RangeError('配图要求不能超过 2000 字')
                 if (instruction) body.instruction = instruction
               }
-              const r = await jsonFetch(BASE + '/draw-turn', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify(body),
-              }).catch(error => ({ ok: false, error: String(error && error.message || error) }))
+              // 出图要几分钟：提交后按 drawId 轮询到结算，不让一条请求挂到出完。
+              const r = await (async () => {
+                const { drawId } = await jsonFetch(BASE + '/draw-turn', {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ ...body, async: true }),
+                })
+                for (;;) {
+                  await new Promise(resolve => setTimeout(resolve, 2000))
+                  const draw = await jsonFetch(BASE + '/draw-turn?id=' + encodeURIComponent(drawId))
+                  if (draw.settled) return draw.result
+                }
+              })().catch(error => ({ ok: false, error: String(error && error.message || error) }))
               reportHost('attach-turn', {
                 gameId: String(context && context.gameId || '').slice(0, 12), turn: context && context.turn,
                 ok: Boolean(r && r.ok), attached: r && r.attached, error: String(r && r.error || '').slice(0, 160),
