@@ -9,7 +9,8 @@ import { createVolcengineAdapter, parseVolcengine } from '../src/providers/volce
 import { providerConfig, presetParams } from '../src/providers/params.js'
 import { createServiceSettings, validateSettings } from '../src/settings.js'
 import { createTts } from '../src/service.js'
-import { voicePreset, describeTtsError } from '../src/core.js'
+import { voicePreset, describeTtsError, describeTtsFailure } from '../src/core.js'
+import { createJobs } from '../src/jobs.js'
 import { pcmWav } from '../src/providers/audio.js'
 
 const config = providerConfig('openai-compatible',{url:'https://speech.invalid',modelsPath:'/v1/models',voicesPath:'/v1/voices'})
@@ -185,6 +186,33 @@ test('Volcengine paid check uses V3 API Key and reports speaker refusal, auth an
   await assert.rejects(grant.verify(provider,{key:'bad'}),/API Key 无效/)
   const quota = respond(() => new Response(JSON.stringify({code:55000000,message:'quota exceeded'})))
   await assert.rejects(quota.verify(provider,{key:'ak'}),/额度已用完/)
+})
+
+// A voice ID the user pasted (not in the built-in list) is spoken as it is; Volcengine is the judge, and its reason is shown.
+test('Volcengine speaks a typed voice ID as it is; a refusal carries Volcengine\'s reason to the preview job, key masked',async () => {
+  const provider = {config:providerConfig('volcengine',{})}, bodies = []
+  let reply = () => new Response(JSON.stringify({code:0,data:Buffer.alloc(8).toString('base64')}) + '\n' + JSON.stringify({code:20000000}))
+  const adapter = createVolcengineAdapter({fetch:async (url,options) => { bodies.push(JSON.parse(options.body)); return reply() }})
+  for (const speaker of ['S_abc123XY','BV001_streaming','zh_female_custom_moon_bigtts']) {
+    const params = presetParams('volcengine',{speaker})
+    await adapter.synthesize(provider,{key:'ak'},{text:'你好',language:'zh',params})
+    assert.equal(bodies.at(-1).req_params.speaker,speaker)
+  }
+  reply = () => Response.json({code:45002000,message:'speaker not found: S_nope\n(ak-secret-1)'},{status:400})
+  const refused = await adapter.synthesize(provider,{key:'ak-secret-1'},{text:'你好',language:'zh',params:{speaker:'S_nope'}}).catch(e => e)
+  assert.equal(refused.code,'VOLCENGINE_INVALID_SPEAKER')
+  assert.equal(refused.detail,'speaker not found: S_nope (***)')
+  reply = () => new Response(JSON.stringify({code:45000000,message:'speaker permission denied'}))
+  assert.equal((await adapter.synthesize(provider,{key:'ak'},{text:'你好',language:'zh',params:{speaker:'S_x'}}).catch(e => e)).detail,'speaker permission denied')
+  const jobs = createJobs({synthesize:async () => { throw refused },resolveGrant:() => 'grant',checkGrant() {},ticket:async () => 'ticket'})
+  const {requestId} = jobs.submit({voice:{}},{principal:'p'})
+  const status = await jobs.wait(requestId,'p')
+  assert.equal(status.error,'VOLCENGINE_INVALID_SPEAKER')
+  assert.equal(status.message,describeTtsFailure('VOLCENGINE_INVALID_SPEAKER','speaker not found: S_nope (***)'))
+  assert.match(status.message,/^火山引擎不认这个音色 ID.*（原文：speaker not found: S_nope \(\*\*\*\)）$/)
+  assert.equal(status.message.includes('ak-secret-1'),false)
+  assert.equal(describeTtsFailure('VOLCENGINE_INVALID_SPEAKER'),describeTtsError('VOLCENGINE_INVALID_SPEAKER'),'no reason, no suffix')
+  jobs.dispose()
 })
 
 test('Qwen discovery only offers Bella-compatible transport models, not instruct or Qwen-Audio',async () => {

@@ -11,7 +11,7 @@ import { createFishAudioAdapter } from './providers/fish-audio.js'
 import { createVoicePilot } from './providers/fish-voice-design.js'
 import { createVolcengineAdapter } from './providers/volcengine.js'
 import { createMinimaxAdapter, MINIMAX_MODELS } from './providers/minimax.js'
-import { hash, canonical, fail, voicePreset, describeTtsError, wav, durationMs } from './core.js'
+import { hash, canonical, fail, voicePreset, describeTtsError, describeTtsFailure, wav, durationMs } from './core.js'
 import { boundedFetch } from './providers/fetch.js'
 import { createModelValidation } from './model-validation.js'
 import { endpointHistory } from './endpoint-history.js'
@@ -108,7 +108,7 @@ export function plainError(error) {
   if (error?.code?.startsWith('MINIMAX_')) return message
   if (error?.code === 'PROVIDER_AUTH_FAILED') return describeTtsError(error.code)
   if (PLAIN_ERRORS[error?.code]) return PLAIN_ERRORS[error.code]
-  if (/[\u3400-\u9fff]/.test(message)) return message.slice(0,300)
+  if (/[\u3400-\u9fff]/.test(message)) return error?.detail ? describeTtsFailure(error.code,error.detail) : message.slice(0,300)
   return PLAIN_ERRORS[message] || '请求失败'
 }
 // \changed\: called when the voice services catalog changes (a service saved, removed or checked).

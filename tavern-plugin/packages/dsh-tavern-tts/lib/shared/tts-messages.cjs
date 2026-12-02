@@ -9,7 +9,7 @@ function ttsErrorMessage(code, {name} = {}) {
     VOLCENGINE_AUTH_FAILED:'火山引擎 API Key 无效或无权访问：豆包语音请填写新版控制台目标项目的 API Key 并确认已开通语音合成模型；方舟 Agent Plan 订阅请改用「自定义语音服务」的「火山方舟 Agent Plan」预设。',
     VOLCENGINE_RATE_LIMITED:'火山引擎并发已达上限，请等待当前合成结束后重试，或在控制台增购并发。',
     VOLCENGINE_TEXT_TOO_LONG:'火山引擎请求文本或请求体过长，请缩短单次合成文本后重试。',
-    VOLCENGINE_INVALID_SPEAKER:'火山引擎音色 ID 缺失或不存在，请从控制台音色库复制正确的音色 ID。',
+    VOLCENGINE_INVALID_SPEAKER:'火山引擎不认这个音色 ID：请从火山控制台复制完整的音色 ID，并确认这个音色已开通。',
     VOLCENGINE_NO_READABLE_TEXT:'火山引擎未找到可朗读文本，请检查文本与配音语言后重试。',
     VOLCENGINE_INVALID_REQUEST:'火山引擎请求参数无效，请检查音色和资源 ID；仍失败请反馈客户端版本及错误码。',
     VOLCENGINE_SERVER_ERROR:'火山引擎服务端合成失败，请稍后重试；持续失败请查看火山服务状态或联系其技术支持。',
