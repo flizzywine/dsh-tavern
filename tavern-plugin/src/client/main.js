@@ -1682,7 +1682,7 @@ function clipReplayCore() {
 				}, TavernSettingsSection); });
 			}, "dsh-tavern: settings section");
 			if (typeof document !== "undefined") ctx.effect(() => installSettingsNavIcons(slots, document), "dsh-tavern: settings navigation icons");
-			createVertexRegionFeature({ React: React, rpc: rpc }).register(ctx);
+			createVertexRegionFeature({ React: React, rpc: rpc, SearchBox: SearchBox, InlineField: InlineField }).register(ctx);
 			// The voice plugin's 配音 page lists browser speech as a 语音服务 row; the 🔊 line button speaks through the voice
 			// service, so the Tavern has no speech settings of its own.
 			ctx.provide("ttsBrowserSpeech", browserSpeechService);
