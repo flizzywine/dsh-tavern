@@ -25,7 +25,8 @@ function object(value) {
 }
 
 function same(left, right) {
-  if (left === MISSING || right === MISSING) return left === right
+  if (Object.is(left, right)) return true
+  if (left === MISSING || right === MISSING) return false
   return isDeepStrictEqual(left, right)
 }
 

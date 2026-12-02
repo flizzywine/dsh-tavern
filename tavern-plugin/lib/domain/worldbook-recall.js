@@ -297,24 +297,29 @@ export async function projectWorldBookTemplates(input = {}) {
       if (text) { context.push(text); projectedEntries.push({ ...entry, content: text }); refs.push(str(entry.ref)) }
       continue
     }
-    const beforeScopes = input.renderCache ? clone(scopes) : undefined
-    const beforeMacroState = input.renderCache ? clone(macroState) : undefined
-    const random = input.randomSeed ? entryRandom(input.randomSeed, entry.ref) : (input.random || Math.random)
     const template = isWorldBookTemplateEntry(entry)
     const batched = Boolean(batch) && template
+    // Non-batched template runtimes may mutate the passed scopes object in place,
+    // so capture beforeScopes before awaiting render(); plain and batched entries
+    // do not mutate scopes in place and can skip cloning when scopes are unchanged.
+    const beforeScopes = input.renderCache && template && !batched ? clone(scopes) : undefined
+    const beforeMacroState = input.renderCache ? clone(macroState) : undefined
+    const random = input.randomSeed ? entryRandom(input.randomSeed, entry.ref) : (input.random || Math.random)
     const result = template
       ? batched ? batch[templateIndex++] : await (runtime.renderProjection || runtime.render).call(runtime, templateBody(entry.content), Object.assign({}, templateContext, { scopes, randomSeed: input.randomSeed, randomRef: entry.ref }))
       : { ok: true, text: entry.content, scopes }
     if (!result.ok) {
       const diagnostic = { kind: 'worldbook-template', code: result.kind, ref: str(entry.ref) }
       diagnostics.push(diagnostic)
-      input.renderCache?.set(entry.ref, { diagnostic, beforeScopes, beforeMacroState, scopes: clone(scopes), macroState: clone(macroState), activationRequests: [] })
+      input.renderCache?.set(entry.ref, { diagnostic, beforeMacroState, macroState: clone(macroState), activationRequests: [] })
       continue
     }
+    const scopesUnchanged = !template || (batched && Array.isArray(result.scopeChanges) && result.scopeChanges.length === 0)
+    const cachedBeforeScopes = !input.renderCache || scopesUnchanged ? undefined : (batched ? clone(scopes) : beforeScopes)
     for (let count = 0; count < (result.randomCalls || 0); count++) random()
     const entryActivations = (result.activationRequests || []).map(request => ({ ...request, sourceRef: entry.ref }))
     activationRequests.push(...entryActivations)
-    scopes = batched ? applyTemplateStateChanges(scopes, result.scopeChanges) : clone(result.scopes)
+    if (!scopesUnchanged) scopes = batched ? applyTemplateStateChanges(scopes, result.scopeChanges) : clone(result.scopes)
     // Foreground capability entries (foreground-capabilities.js) are already final text: never projected or cached.
     const projected = input.includeConstants === true && entry.foregroundCapability !== true
       ? projectAgentContent(renderWorldbookRandom(result.text, random), { charName: str(input.card?.name), macroState }) : null
@@ -322,7 +327,7 @@ export async function projectWorldBookTemplates(input = {}) {
     const body = str(entry.foregroundCapability === true ? entry.content : input.randomOutputs?.[entry.ref] ?? (projected ? projected.agentText : result.text))
     const helperVariableMacros = entry.foregroundCapability !== true && hasTavernHelperVariableMacro(body)
     const text = (helperVariableMacros ? renderHelperMacros(body) : body).trim()
-    if (entry.foregroundCapability !== true) input.renderCache?.set(entry.ref, { text, ...(helperVariableMacros ? { helperVariableMacros } : {}), beforeScopes, beforeMacroState, scopes: clone(scopes), macroState: clone(macroState), activationRequests: entryActivations, readerState, effectful: !dependencies || /\{\{|<%/.test(JSON.stringify(readerState)) })
+    if (entry.foregroundCapability !== true) input.renderCache?.set(entry.ref, { text, ...(helperVariableMacros ? { helperVariableMacros } : {}), ...(scopesUnchanged ? {} : { beforeScopes: cachedBeforeScopes, scopes: clone(scopes) }), beforeMacroState, macroState: clone(macroState), activationRequests: entryActivations, readerState, effectful: !dependencies || /\{\{|<%/.test(JSON.stringify(readerState)) })
     if (text === '') continue
     context.push(text)
     projectedEntries.push({ ...entry, content: text })

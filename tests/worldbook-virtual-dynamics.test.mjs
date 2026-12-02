@@ -149,3 +149,103 @@ test('standalone Helper macros and macros returned by EJS reach the pure writer 
   assert.match(prompt, /时段 上午/)
   assert.doesNotMatch(prompt, /\{\{/)
 })
+
+test('batched read-only and failed EJS templates omit redundant scopes snapshots in renderCache while preserving stateful replay', async () => {
+  const { projectWorldBookTemplates } = await import('../tavern-plugin/lib/domain/worldbook-recall.js')
+  const worldBook = {
+    view: {
+      displayName: 'bench',
+      entries: [
+        { ...entry('ro', '<% return "readonly-out" %>'), order: 1 },
+        { ...entry('bad', '<% throw new Error("boom") %>'), order: 2 },
+        { ...entry('rw', '<% return "stateful-out" %>'), order: 3 }
+      ]
+    }
+  }
+  const renderCache = new Map()
+  const runtime = {
+    projectionScopeChanges: true,
+    render: async () => { throw new Error('should use renderProjections batch path') },
+    renderProjections: async (items) => items.map(item => {
+      if (item.randomRef === 'ro') return { ok: true, text: 'readonly-out', scopeChanges: [] }
+      if (item.randomRef === 'bad') return { ok: false, kind: 'runtime', error: 'boom' }
+      return { ok: true, text: 'stateful-out', scopeChanges: [{ op: 'set', path: ['local', 'flag'], value: 1 }] }
+    })
+  }
+  const chat = { variables: { existing: 42 }, promptTemplateInitialVariables: {} }
+  const first = await projectWorldBookTemplates({
+    worldBook,
+    chat,
+    includeConstants: true,
+    runtime,
+    renderCache
+  })
+  assert.equal(first.context, 'readonly-out\n\nstateful-out')
+  assert.equal(renderCache.get('ro').scopes, undefined)
+  assert.equal(renderCache.get('ro').beforeScopes, undefined)
+  assert.equal(renderCache.get('bad').scopes, undefined)
+  assert.equal(renderCache.get('bad').beforeScopes, undefined)
+  assert.equal(renderCache.get('rw').beforeScopes.local.flag, undefined)
+  assert.equal(renderCache.get('rw').scopes.local.existing, 42)
+  assert.equal(renderCache.get('rw').scopes.local.flag, 1)
+
+  // Replaying from renderCache must produce identical output without calling runtime again.
+  const replay = await projectWorldBookTemplates({
+    worldBook,
+    chat,
+    includeConstants: true,
+    runtime: {
+      projectionScopeChanges: true,
+      render: async () => { throw new Error('should not re-render cached entries') },
+      renderProjections: async () => { throw new Error('should not re-render cached entries') }
+    },
+    renderCache
+  })
+  assert.equal(replay.context, first.context)
+  assert.deepEqual(replay.renderedEntries, first.renderedEntries)
+})
+
+test('non-batched template path captures beforeScopes before awaiting render even if runtime mutates scopes in place', async () => {
+  const { projectWorldBookTemplates } = await import('../tavern-plugin/lib/domain/worldbook-recall.js')
+  const worldBook = {
+    view: {
+      displayName: 'inplace',
+      entries: [
+        { ...entry('mut', '<% setvar("step", 2) %>mutated'), order: 1 },
+        { ...entry('reader', 'step={{get_chat_variable::step}}'), order: 2 }
+      ]
+    }
+  }
+  const renderCache = new Map()
+  const runtime = {
+    async render(_template, context) {
+      // Simulate a non-batched runtime mutating the passed scopes object in place.
+      context.scopes.local.step = 2
+      return { ok: true, text: 'mutated', scopes: context.scopes }
+    }
+  }
+  const chat = { variables: { step: 1 }, promptTemplateInitialVariables: {} }
+  const first = await projectWorldBookTemplates({
+    worldBook,
+    chat,
+    includeConstants: true,
+    runtime,
+    renderCache
+  })
+  assert.equal(first.context, 'mutated\n\nstep=2')
+  assert.equal(renderCache.get('mut').beforeScopes.local.step, 1)
+  assert.equal(renderCache.get('mut').scopes.local.step, 2)
+
+  // Replaying cached 'mut' against a fresh reader must still apply the 1 -> 2 scope delta.
+  renderCache.delete('reader')
+  const replay = await projectWorldBookTemplates({
+    worldBook,
+    chat,
+    includeConstants: true,
+    runtime: {
+      async render() { throw new Error('cached template must not re-run') }
+    },
+    renderCache
+  })
+  assert.equal(replay.context, 'mutated\n\nstep=2')
+})
