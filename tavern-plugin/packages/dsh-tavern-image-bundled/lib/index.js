@@ -1444,8 +1444,24 @@ async function serveConsole(request, response, _url, engine) {
   response.end(body)
 }
 
+// 出图是长任务（一轮可能画几分钟，超过浏览器和宿主愿意挂着的一条请求）：
+// POST 带 async:true 只提交并返回 drawId，GET ?id= 轮询到 settled；结果和同步请求的回复一样。
+const DRAW_KEEP_MS = 30 * 60 * 1000
+const draws = new Map()
+
+function pruneDraws(now = Date.now()) {
+  for (const [id, draw] of draws) if (draw.settledAt && now - draw.settledAt > DRAW_KEEP_MS) draws.delete(id)
+}
+
 /** 手动配图：把某一轮交给官方桥（规划 → 出图 → attach 进正文）。 */
-async function handleAttachTurn(request, response, _url, engine) {
+async function handleAttachTurn(request, response, url, engine) {
+  if (request.method === 'GET') {
+    pruneDraws()
+    const draw = draws.get(String(url.searchParams.get('id') ?? ''))
+    if (!draw) { sendJson(response, 404, { ok: false, error: 'draw-not-found' }); return }
+    sendJson(response, 200, { ok: true, settled: Boolean(draw.settledAt), ...(draw.settledAt ? { status: draw.status, result: draw.result } : {}) })
+    return
+  }
   if (request.method !== 'POST') { sendJson(response, 405, { ok: false, error: 'method-not-allowed' }); return }
   try {
     const body = await engine.readBody(request)
@@ -1453,8 +1469,19 @@ async function handleAttachTurn(request, response, _url, engine) {
     const turn = Number(body?.turn ?? 0)
     if (!gameId || !Number.isFinite(turn) || turn < 1) { sendJson(response, 400, { ok: false, error: '需要 gameId 与 turn' }); return }
     const instruction = validateDrawInstruction(body)
-    const result = await engine.attachTurn({ gameId, turn, instruction })
-    sendJson(response, 200, { ok: true, ...result })
+    if (body.async !== true) {
+      sendJson(response, 200, { ok: true, ...await engine.attachTurn({ gameId, turn, instruction }) })
+      return
+    }
+    const draw = { settledAt: 0, status: 0, result: null }
+    const drawId = randomUUID()
+    pruneDraws()
+    draws.set(drawId, draw)
+    engine.attachTurn({ gameId, turn, instruction }).then(
+      result => Object.assign(draw, { status: 200, result: { ok: true, ...result } }),
+      error => Object.assign(draw, { status: Number(error?.statusCode) || 400, result: { ok: false, error: String(error?.message ?? error) } }),
+    ).then(() => { draw.settledAt = Date.now() })
+    sendJson(response, 200, { ok: true, drawId })
   } catch (error) {
     sendJson(response, Number(error?.statusCode) || 400, { ok: false, error: String(error?.message ?? error) })
   }
