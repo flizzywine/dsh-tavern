@@ -65,9 +65,54 @@ export function diffNormalizedJson(before, after) {
   return changes
 }
 
+function isPlainJsonObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return (proto === Object.prototype || proto === null) && typeof value.toJSON !== 'function'
+}
+
+function isJsonOmitted(value) {
+  return value === undefined || typeof value === 'function' || typeof value === 'symbol'
+}
+
+function diffRawValue(before, after, path, changes) {
+  if (Object.is(before, after)) return
+  if (Array.isArray(before) && Array.isArray(after) && typeof before.toJSON !== 'function' && typeof after.toJSON !== 'function') {
+    const common = Math.min(before.length, after.length)
+    for (let index = 0; index < common; index++) {
+      const b = isJsonOmitted(before[index]) ? null : before[index]
+      const a = isJsonOmitted(after[index]) ? null : after[index]
+      diffRawValue(b, a, path.concat(index), changes)
+    }
+    if (after.length > before.length) {
+      changes.push({ op: 'splice', path: clone(path), index: before.length, deleteCount: 0, items: jsonValue(after.slice(before.length)) })
+    } else if (after.length < before.length) {
+      changes.push({ op: 'splice', path: clone(path), index: after.length, deleteCount: before.length - after.length, items: [] })
+    }
+    return
+  }
+  if (isPlainJsonObject(before) && isPlainJsonObject(after)) {
+    const keySet = new Set()
+    for (const key of Object.keys(before)) if (!isJsonOmitted(before[key])) keySet.add(key)
+    for (const key of Object.keys(after)) if (!isJsonOmitted(after[key])) keySet.add(key)
+    const keys = Array.from(keySet).sort()
+    for (const key of keys) {
+      const inBefore = Object.hasOwn(before, key) && !isJsonOmitted(before[key])
+      const inAfter = Object.hasOwn(after, key) && !isJsonOmitted(after[key])
+      if (!inAfter) changes.push({ op: 'delete', path: path.concat(key) })
+      else if (!inBefore) changes.push({ op: 'set', path: path.concat(key), value: jsonValue(after[key]) })
+      else diffRawValue(before[key], after[key], path.concat(key), changes)
+    }
+    return
+  }
+  diffValue(jsonValue(before), jsonValue(after), path, changes)
+}
+
 /** Create readable path mutations without carrying unchanged JSON subtrees. */
 export function diffJson(before, after) {
-  return diffNormalizedJson(jsonValue(before), jsonValue(after))
+  const changes = []
+  diffRawValue(before, after, [], changes)
+  return changes
 }
 
 function parentAt(root, path) {

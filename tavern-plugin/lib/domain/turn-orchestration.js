@@ -448,6 +448,35 @@ export function createTurnOrchestrator(options) {
     const userText = str(input && (input.userText !== undefined ? input.userText : input.text)).trim()
     const attachments = inputAttachments(input && input.userContent)
     if (!sessionId || !requestId || (!userText && attachments.length === 0)) throw new Error('玩家输入缺少会话、请求号或内容')
+    // Fast bounded path: read only scalar header fields + recent tail rows and append via
+    // patchChat instead of loading, deep-cloning and diffing a 50+ MB full chat history.
+    if (typeof store.readChatSlice === 'function' && typeof store.patchChat === 'function') {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const meta = await store.readChatSlice(sessionId, [], ['id', 'mode', '_storageRevision'])
+        if (!meta) throw new Error('当前会话没有绑定人物卡')
+        const mode = meta.chat.mode || 'story'
+        if (!['story', 'script'].includes(mode)) return { saved: false, mode }
+        if (!meta.denseMessages || !Number.isSafeInteger(meta.messageCount) || !Number.isSafeInteger(meta.chat._storageRevision)) break
+        const count = meta.messageCount
+        const tailStart = Math.max(0, count - 16)
+        const tailIndices = Array.from({ length: count - tailStart }, (_, i) => tailStart + i)
+        const tail = tailIndices.length ? await store.readChatSlice(sessionId, tailIndices, ['id', 'mode', '_storageRevision']) : meta
+        if (!tail?.denseMessages || tail.chat.id !== meta.chat.id || tail.chat._storageRevision !== meta.chat._storageRevision || tail.messageCount !== count) continue
+        const tailRows = tailIndices.length ? tail.chat.messages : []
+        const existingOffset = tailRows.findLastIndex(row => row?.role === 'user' && str(row.source?.rpcId).trim() === requestId)
+        if (existingOffset >= 0) {
+          const existingRow = tailRows[existingOffset]
+          if (str(existingRow.sourceText ?? existingRow.text).trim() !== userText) throw new Error('同一请求号的玩家输入内容不一致')
+          return { saved: true, mode, requestId, messageIndex: tailStart + existingOffset, duplicate: true }
+        }
+        const row = { role: 'user', text: userText, sourceText: userText, ts: now(), native: true, placeholder: true,
+          source: { kind: 'user', rpcId: requestId }, ...(attachments.length ? { inputAttachments: attachments } : {}) }
+        const patched = await store.patchChat(meta.chat.id, meta.chat._storageRevision, [
+          { op: 'splice', path: ['messages'], index: count, deleteCount: 0, items: [row] }
+        ], { source: 'player.input', requestId, returnProjection: ['id', '_storageRevision', 'updatedAt'] })
+        if (patched) return { saved: true, mode, requestId, messageIndex: count, duplicate: false }
+      }
+    }
     const chat = await store.chatForSession(sessionId)
     if (chat === undefined) throw new Error('当前会话没有绑定人物卡')
     const mode = chat.mode || 'story'
@@ -568,7 +597,7 @@ export function createTurnOrchestrator(options) {
       }
       // An already saved player row is updated in place; only the assistant is appended.
       const rows = savedUser ? [assistant] : withUser ? [user, assistant] : [assistant]
-      let selected = store.readChatSlice ? await store.readChatSlice(input.sessionId, []) : null
+      let selected = store.readChatSlice ? await store.readChatSlice(input.sessionId, [], ['id', '_storageRevision']) : null
       if (selected?.denseMessages && store.patchChat && Number.isSafeInteger(selected.messageCount)) {
         const baseline = preparationBase
         const revision = Number(baseline?._storageRevision)
@@ -578,10 +607,10 @@ export function createTurnOrchestrator(options) {
         const userIndex = savedUserIndex >= 0 ? savedUserIndex : withUser ? count : null
         const assistantIndex = count + rows.length - 1
         operation.placeholder = { userIndex, assistantIndex }
-        const header = captureChatHeader(chat)
-        const prepared = diffJson(baseline, header).filter(change => !storageStamp(change))
+        const { messages: _chatMessages, ...headerShallow } = chat
+        const prepared = diffJson(baseline, headerShallow).filter(change => !storageStamp(change))
         let refreshedFrame
-        const receipt = await commitChatFields(store.patchChat, chat.id, { source: 'foreground.prepare' }, async attempt => {
+        const receipt = await commitChatFields(store.patchChat, chat.id, { source: 'foreground.prepare', returnProjection: ['id', '_storageRevision', 'updatedAt'] }, async attempt => {
           if (attempt > 0) selected = await store.readChatSlice(input.sessionId, [])
           if (!selected?.denseMessages || selected.chat.id !== chat.id || selected.messageCount !== count) {
             throw conflict('message-layout-changed', { revision, count, currentCount: selected?.messageCount })
@@ -594,6 +623,13 @@ export function createTurnOrchestrator(options) {
           let refreshNeeded = false
           refreshedFrame = undefined
           if (currentRevision !== revision) {
+            if (attempt === 0) {
+              selected = await store.readChatSlice(input.sessionId, [])
+              if (!selected?.denseMessages || selected.chat.id !== chat.id || selected.messageCount !== count) {
+                throw conflict('message-layout-changed', { revision, count, currentCount: selected?.messageCount })
+              }
+              if (selected.chat._storageRevision !== currentRevision) return undefined
+            }
             // Other parts of Tavern keep writing while a turn is prepared (settlement, candidates, template
             // display, stage direction, card scripts). Like any header write, their fields merge with the
             // preparation's own; only an edit of the same field, or a story that moved, stops the turn.

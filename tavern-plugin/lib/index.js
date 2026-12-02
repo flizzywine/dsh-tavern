@@ -3630,7 +3630,7 @@ export async function apply(ctx) {
       const session = sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session
       // A failed tail sits after the save's latest round, and the walk stops there: the
       // header and the latest floors (that round's input and reply) are all it reads.
-      const chat = session && await chatHeaderWithLatestFloors(sessionId, 8)
+      const chat = session && await chatHeaderWithLatestFloors(sessionId, 8, { includePosition: true })
       if (!chat) return 0
       const availability = rollbackAvailability(chat, { events: sessionEvents(session), nodes: session.surface?.nodes || [] })
       let cleared = 0
@@ -3651,7 +3651,62 @@ export async function apply(ctx) {
       })
       if (cleared || staleInputs.length > 0 || chat.foregroundError || hasStaleBodyOps || hasOrphanAssistantPlaceholders) {
         const clearedTurns = [...turns]
-        await updateChat(chat.id, current => {
+        const baseOffset = Number.isSafeInteger(chat.messagesFrom) ? chat.messagesFrom : 0
+        const hasExactTail = Number.isSafeInteger(chat.messagesFrom) && Number.isSafeInteger(chat.messageCount)
+          && chat.messagesFrom + chat.messages.length === chat.messageCount
+        // If staleInputs reaches index 0 of a windowed slice, earlier floors before messagesFrom
+        // could also hold stale rows; only patch directly when the tail is bounded inside the slice.
+        const boundedStale = staleInputs.length > 0 && (baseOffset === 0 || (hasExactTail && staleInputs[0] > 0))
+        let patched = false
+        if (staleInputs.length === 0) {
+          const hasClearedEdits = Boolean(clearedTurns.length && chat.userInputEdits && typeof chat.userInputEdits === 'object'
+            && clearedTurns.some(turn => Object.hasOwn(chat.userInputEdits, String(turn))))
+          if (!chat.foregroundError && !hasClearedEdits) {
+            patched = true
+          } else {
+            await updateChatHeader(chat.id, ['foregroundError', 'userInputEdits'], current => {
+              let changed = false
+              if (current.foregroundError) {
+                current.foregroundError = null
+                changed = true
+              }
+              if (clearedTurns.length && current.userInputEdits && typeof current.userInputEdits === 'object') {
+                const next = { ...current.userInputEdits }
+                let editsChanged = false
+                for (const turn of clearedTurns) {
+                  if (!Object.hasOwn(next, String(turn))) continue
+                  delete next[String(turn)]
+                  editsChanged = true
+                }
+                if (editsChanged) {
+                  current.userInputEdits = next
+                  changed = true
+                }
+              }
+              return changed ? current : undefined
+            }, { source: 'failed-turn.cleanup' })
+            patched = true
+          }
+        } else if (Number.isSafeInteger(chat._storageRevision) && boundedStale) {
+          const changes = []
+          for (let i = staleInputs.length - 1; i >= 0; i--) {
+            changes.push({ op: 'splice', path: ['messages'], index: baseOffset + staleInputs[i], deleteCount: 1, items: [] })
+          }
+          if (chat.foregroundError) changes.push({ op: 'set', path: ['foregroundError'], value: null })
+          if (clearedTurns.length && chat.userInputEdits && typeof chat.userInputEdits === 'object') {
+            for (const turn of clearedTurns) {
+              if (Object.hasOwn(chat.userInputEdits, String(turn))) {
+                changes.push({ op: 'delete', path: ['userInputEdits', String(turn)] })
+              }
+            }
+          }
+          const saved = await patchChat(chat.id, chat._storageRevision, changes, {
+            source: 'failed-turn.cleanup',
+            returnProjection: ['id', '_storageRevision', 'updatedAt']
+          })
+          if (saved) patched = true
+        }
+        if (!patched) await updateChat(chat.id, current => {
           if (!current) return undefined
           let changed = false
           const staleBodies = []

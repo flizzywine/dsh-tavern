@@ -26,8 +26,13 @@ export async function createServerTemplateSession({ sessionId, rpc, settingsHtml
     }
     terminate() {}
   }
-  connection = await createNativeTemplateConnection({ sessionId, rpc, settingsHtml,
-    services: createTemplateServices(() => connection?.snapshot, rpc) })
+  const trackedRpc = (method, args) => {
+    if (method === 'executeTemplateHostCommand') connection?.noteExternalWrite?.()
+    return rpc(method, args)
+  }
+  trackedRpc.readHistory = rpc.readHistory
+  connection = await createNativeTemplateConnection({ sessionId, rpc: trackedRpc, settingsHtml,
+    services: createTemplateServices(() => connection?.snapshot, trackedRpc) })
   host.configureTemplateHost(connection.snapshot, connection.callbacks, { yaml: YAML })
   const initialized = []
   try {

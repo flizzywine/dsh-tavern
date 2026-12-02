@@ -131,6 +131,11 @@ export function createPluginTurnReader(deps) {
 
   return Object.freeze({
     resolveGame: async sessionId => {
+      if (typeof deps.header === 'function') {
+        const header = await deps.header(sessionId, ['mode'])
+        if (!header || !isPlay(header)) return null
+        return { chatId: header.id, sessionId: header.sessionId || sessionId }
+      }
       const game = await resolveGame(sessionId)
       return game ? { chatId: game.chatId, sessionId: game.sessionId } : null
     },

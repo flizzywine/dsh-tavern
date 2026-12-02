@@ -1,5 +1,5 @@
 import { entryRandom } from '../../../domain/worldbook-random-sequence.js'
-import { mountTemplateMessages, captureTemplateDisplay } from './dom.js'
+import { mountTemplateMessage, unmountTemplateMessage, captureTemplateDisplay } from './dom.js'
 import { eventSource, withTemplateProjection } from './host.js'
 import { prepareContext, evalTemplate } from '../upstream/src/function/ejs.ts'
 import { STATE } from '../upstream/src/function/variables.ts'
@@ -37,13 +37,13 @@ export async function projectTemplate(operation, input) {
     const message = {mes:input.text,name:context.userName || '你',is_user:true,is_system:false,swipe_id:0,swipes:[input.text],variables:[copy(previous?.variables?.[previous.swipe_id || 0])]}
     const index = chat.length; chat.push(message)
     try {
-      mountTemplateMessages()
+      mountTemplateMessage(index)
       await eventSource.emit('MESSAGE_SENT', index)
       await eventSource.emit('USER_MESSAGE_RENDERED', String(index), 'template-input', false)
       const display = captureTemplateDisplay(message,index)
       if (display) message.template_display = display
       return {message:copy(message),scopes:scopes()}
-    } finally { chat.pop(); mountTemplateMessages() }
+    } finally { chat.pop(); unmountTemplateMessage(index) }
   })
   if (operation === 'worldbook') {
     const entries = input.entries.map(entry => { const [decorators, content] = parseDecorators(entry.content); return {vectorized:false,...entry,decorators,content} })

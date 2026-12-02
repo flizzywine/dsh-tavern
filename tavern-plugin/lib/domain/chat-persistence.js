@@ -1,4 +1,4 @@
-import { diffJson } from './json-mutation.js'
+import { applyJsonChangesShared, diffJson } from './json-mutation.js'
 import { projectSceneImageState, projectDisplayRuntimeState, projectChatBackgroundConfig } from './chat-session-state.js'
 import { isDeepStrictEqual } from 'node:util'
 import { isScopedMessages } from './scoped-messages.js'
@@ -261,6 +261,26 @@ export function createChatPersistence(options = {}) {
     if (!baseline || baseline.id !== input.id || baseline.sessionId !== input.sessionId
       || !Number.isSafeInteger(baseline[STORAGE_REVISION]) || !Array.isArray(input.messages)
       || Object.hasOwn(baseline,'messages')) throw new Error('无效的 Chat 字段保存基线')
+    // Fast CAS path: when no concurrent writer moved _storageRevision, diff directly against
+    // the baseline and commit with a minimal returnProjection instead of reading, cloning and
+    // three-way merging the entire multi-megabyte header twice.
+    const { messages: _inputMessages, ...desiredShallow } = input
+    const fastChanges = diffJson(baseline, desiredShallow).filter(change => !chatStampPath(change.path))
+    const fastSaved = await patch(input.id, baseline[STORAGE_REVISION], fastChanges, {
+      ...metadata,
+      returnProjection: ['id', STORAGE_REVISION, 'updatedAt']
+    })
+    if (fastSaved) {
+      const headChanges = [
+        ...fastChanges,
+        { op: 'set', path: [STORAGE_REVISION], value: fastSaved[STORAGE_REVISION] },
+        ...(Object.hasOwn(fastSaved, 'updatedAt') ? [{ op: 'set', path: ['updatedAt'], value: fastSaved.updatedAt }] : [])
+      ]
+      const head = applyJsonChangesShared(baseline, headChanges)
+      input[STORAGE_REVISION] = fastSaved[STORAGE_REVISION]
+      if (Object.hasOwn(fastSaved, 'updatedAt')) input.updatedAt = fastSaved.updatedAt
+      return head
+    }
     const desired = captureChatHeader(input)
     for (let attempt=0;attempt<5;attempt++) {
       let selected = await records.readSlice(input.id, [])

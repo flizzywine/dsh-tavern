@@ -157,6 +157,28 @@ export function mountTemplateMessages({renderIndices = new Set()} = {}) {
   root.append(tail)
 }
 
+export function mountTemplateMessage(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= chat.length) return
+  let root = document.getElementById('chat')
+  if (!root) { root = document.createElement('div'); root.id = 'chat'; root.hidden = true; document.body.append(root) }
+  const message = chat[index]
+  const display = message.template_display
+  const saved = display?.source === message.mes && display.swipe === (message.swipe_id || 0) ? display.html : undefined
+  const source = saved ?? message.mes
+  let row = root.querySelector(`.mes[mesid="${index}"]`)
+  if (!row) {
+    row = document.createElement('div'); row.className = 'mes'; row.setAttribute('mesid', String(index))
+    const content = document.createElement('div'); content.className = 'mes_text'; row.append(content)
+    root.append(row)
+  }
+  row.firstElementChild.innerHTML = inertMarkup(formatTemplateMessage(message.mes, message.name, message.is_system, message.is_user, index))
+  row.templateSource = source; row.templateSwipe = message.swipe_id || 0
+}
+
+export function unmountTemplateMessage(index) {
+  document.querySelector(`#chat > .mes[mesid="${index}"]`)?.remove()
+}
+
 export function createTemplateDOMServices() {
   installMirrorFormatting()
   return {
