@@ -78,14 +78,26 @@ export function createSettlementControls(deps) {
       if (chat === undefined) throw new Error('当前会话没有绑定人物卡')
       const activity = backgroundTasks.activity(chat)
       if (activity.busy) throw new Error('后台 Agent 正在运行，请稍候')
-      if (Object.values(storyTimeline.inspect({ chat }).operations || {}).some(operation => operation.kind === 'body' && operation.status === 'running')) {
+      const liveForeground = typeof deps.foregroundRunning === 'function' ? deps.foregroundRunning(sessionId) === true : null
+      if (liveForeground === true || chat.regenInProgress === true) {
         throw new Error('正文正在生成，请等待完成后再重新结算')
+      }
+      const runningBodies = Object.values(storyTimeline.inspect({ chat }).operations || {}).filter(operation =>
+        operation.kind === 'body' && operation.status === 'running')
+      if (runningBodies.length > 0) {
+        if (liveForeground === null && runningBodies.some(operation => operation.bodyGeneration?.status !== 'failed')) {
+          throw new Error('正文正在生成，请等待完成后再重新结算')
+        }
+        if (typeof backgroundTasks.recover === 'function') {
+          const recovered = await backgroundTasks.recover(chat, { recoverFailedBody: true })
+          if (recovered?.status === 'recovered') continue
+        }
       }
       const messages = Array.isArray(chat.messages) ? chat.messages : []
       let target = null
       for (let messageId = messages.length - 1; messageId >= 0; messageId--) {
         const message = messages[messageId]
-        if (!message || message.role !== 'assistant' || message.greeting === true) continue
+        if (!message || message.role !== 'assistant' || message.greeting === true || message.placeholder === true) continue
         target = { messageId: messageId + (window?.from || 0), message }
         break
       }

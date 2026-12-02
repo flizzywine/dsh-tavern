@@ -15,7 +15,8 @@ import { boundPlayerPersonaChange } from './player-personas.js'
 export function sessionOpeningDescriptor(chat, card) {
   const messages = chat?.messages || []
   if (!['story', 'script'].includes(chat?.mode) || messages.length !== 1 || messages[0]?.greeting !== true) return null
-  if (chat.regenInProgress || Object.values(chat.timeline?.operations || {}).some(op => op.status === 'running')) return null
+  if (chat.regenInProgress || Object.values(chat.timeline?.operations || {}).some(op =>
+    op.status === 'running' && !(op.kind === 'body' && op.bodyGeneration?.status === 'failed'))) return null
   const { swipes, openingIds } = cardOpeningSwipes(card)
   const text = messages[0].sourceText ?? messages[0].text
   const selectedIndex = messages[0].openingChoiceId

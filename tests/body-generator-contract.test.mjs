@@ -19,3 +19,15 @@ test('public materials expose prepared state and separate context, not transacti
   assert.equal(materials.generationState.variables.hp, 2)
   assert.equal(publicBodyMaterials({ ...materials, target: { kind: 'failed' } }).reason, 'retry')
 })
+
+test('explicit worldbook.constantContext overrides snapshot constant section without duplication', () => {
+  const dto = publicBodyMaterials({
+    ...materials,
+    cardContext: '<character_card>\n人物设定\n</character_card>\n\n<lorebook_constant>\n旧常驻\n</lorebook_constant>',
+    worldbook: { constantContext: '<lorebook_constant>\n新常驻\n</lorebook_constant>', context: '本轮动态' },
+  })
+  assert.deepEqual(dto.context.filter(item => item.kind === 'worldbook'), [
+    { id: 'tavern:constant-worldbook', kind: 'worldbook', text: '<lorebook_constant>\n新常驻\n</lorebook_constant>', source: 'tavern' },
+    { id: 'worldbook', kind: 'worldbook', text: '本轮动态', source: 'tavern' },
+  ])
+})

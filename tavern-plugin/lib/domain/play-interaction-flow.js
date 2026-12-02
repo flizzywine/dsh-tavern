@@ -134,6 +134,8 @@ function createPlayInteractionFlow({ rpc, coordinationView, coordination, applyB
         return null;
     }
     async function generateCandidates(sessionId, messageId, { expandOnReady = false } = {}) {
+        const active = candidates.getSnapshot();
+        if (active && active.sessionId === sessionId && active.messageId === messageId && active.phase === "loading") return null;
         const loading = candidates.set({ sessionId, messageId, phase: "loading", choices: [], error: "", expandOnReady });
         try { return await submitCandidateTask(sessionId, messageId, ""); }
         catch (error) {

@@ -13,20 +13,74 @@ const rpcMethods = new Set(['getFullPromptTemplateState', 'saveFullPromptTemplat
 const require = createRequire(import.meta.url)
 const worker = fileURLToPath(new URL('./server-template-worker.js', import.meta.url))
 
+function resolveEnvInt(name, fallback, min, max, unit = '') {
+  const raw = process.env[name]
+  if (raw === undefined || raw === '') return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new RangeError(`${name} 必须是 ${min} 到 ${max} 之间的整数${unit}`)
+  }
+  return value
+}
+
 /** Service-owned sessions. No browser leases, heartbeat, or replay of started work. */
-export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, idleMs = isMobileRuntime() ? 120000 : 600000, maxSessions = isMobileRuntime() ? 1 : 4, readOnly = false, maxOldSpaceMb, onDiagnostic }) {
+export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, idleMs, maxSessions, maxConcurrentStarts, readOnly = false, maxOldSpaceMb, spawn = fork, onDiagnostic }) {
   const defaultHeapMb = isMobileRuntime() ? 384 : 1024
   const heapMb = Number(maxOldSpaceMb ?? process.env.DSH_TAVERN_TEMPLATE_HEAP_MB ?? defaultHeapMb)
   if (!Number.isInteger(heapMb) || heapMb < 128 || heapMb > 4096) throw new RangeError('DSH_TAVERN_TEMPLATE_HEAP_MB 必须是 128 到 4096 之间的整数（MB）')
+  const resolvedIdleMs = idleMs !== undefined
+    ? Number(idleMs)
+    : resolveEnvInt('DSH_TAVERN_TEMPLATE_IDLE_MS', isMobileRuntime() ? 120000 : 600000, 1000, 60 * 60 * 1000, '（毫秒）')
+  if (!Number.isFinite(resolvedIdleMs) || resolvedIdleMs <= 0) throw new RangeError('idleMs 必须是正数')
+  const resolvedMaxSessions = maxSessions !== undefined
+    ? Number(maxSessions)
+    : resolveEnvInt('DSH_TAVERN_TEMPLATE_MAX_SESSIONS', isMobileRuntime() ? 1 : 4, 1, 16)
+  if (!Number.isInteger(resolvedMaxSessions) || resolvedMaxSessions < 1 || resolvedMaxSessions > 16) {
+    throw new RangeError('DSH_TAVERN_TEMPLATE_MAX_SESSIONS 必须是 1 到 16 之间的整数')
+  }
+  const resolvedMaxConcurrentStarts = maxConcurrentStarts !== undefined
+    ? Number(maxConcurrentStarts)
+    : resolveEnvInt('DSH_TAVERN_TEMPLATE_MAX_CONCURRENT_STARTS', 1, 1, 8)
+  if (!Number.isInteger(resolvedMaxConcurrentStarts) || resolvedMaxConcurrentStarts < 1 || resolvedMaxConcurrentStarts > 8) {
+    throw new RangeError('DSH_TAVERN_TEMPLATE_MAX_CONCURRENT_STARTS 必须是 1 到 8 之间的整数')
+  }
   const sessions = new Map(), tails = new Map(), generations = new Map(), jobs = new Map()
   const capacityWaiters = new Set()
+  const startWaiters = new Set()
+  let startingCount = 0
   const wakeCapacity = () => { for (const wake of capacityWaiters) wake() }
+  function wakeStart(sessionId = '') {
+    if (sessionId) {
+      for (const waiter of [...startWaiters]) {
+        if (waiter.sessionId === sessionId) waiter.wake()
+      }
+    }
+    let budget = resolvedMaxConcurrentStarts - startingCount
+    while (budget-- > 0 && startWaiters.size > 0) {
+      let chosen = null
+      for (const waiter of startWaiters) {
+        if (!chosen || waiter.priority > chosen.priority) chosen = waiter
+      }
+      if (!chosen) break
+      chosen.wake()
+    }
+  }
+  function wakeAllStarts() {
+    for (const waiter of [...startWaiters]) waiter.wake()
+  }
+  function finishStart(record) {
+    if (!record || record.startSettled) return
+    record.startSettled = true
+    startingCount = Math.max(0, startingCount - 1)
+    wakeStart()
+  }
   let disposed = false
   const journalPath = id => 'template-work/' + createHash('sha256').update(id).digest('hex') + '.json'
   const save = (id, job, failure = false) => store && (failure || !job.transient) ? store.writeJson(journalPath(id), job) : Promise.resolve()
   function stop(record, error = new Error('服务端提示词模板执行已停止')) {
     if (sessions.get(record.sessionId) === record) sessions.delete(record.sessionId)
     record.closed = true
+    finishStart(record)
     clearTimeout(record.idle)
     for (const item of record.pending.values()) { clearTimeout(item.timer); item.reject(error) }
     record.pending.clear()
@@ -42,16 +96,31 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
       record.child.send({ ...message, id }, error => { if (error) stop(record, error) })
     })
   }
-  async function start(sessionId, generation) {
-    while (sessions.size >= maxSessions) {
+  async function start(sessionId, generation, priority = 1) {
+    while (true) {
       if (disposed || generation !== generations.get(sessionId)) throw new Error('提示词模板任务已取消')
-      const idle = [...sessions.values()].filter(item => !item.busy).sort((a, b) => a.usedAt - b.usedAt)[0]
-      if (idle) stop(idle)
-      else await new Promise((resolve, reject) => {
-        const wake = () => { clearTimeout(timer); capacityWaiters.delete(wake); resolve() }
-        const timer = setTimeout(() => { capacityWaiters.delete(wake); reject(new Error('服务端模板执行队列繁忙，等待超时')) }, timeoutMs)
-        capacityWaiters.add(wake)
-      })
+      if (sessions.size >= resolvedMaxSessions) {
+        const idle = [...sessions.values()].filter(item => !item.busy).sort((a, b) => a.usedAt - b.usedAt)[0]
+        if (idle) { stop(idle); continue }
+        await new Promise((resolve, reject) => {
+          const wake = () => { clearTimeout(timer); capacityWaiters.delete(wake); resolve() }
+          const timer = setTimeout(() => { capacityWaiters.delete(wake); reject(new Error('服务端模板执行队列繁忙，等待超时')) }, timeoutMs)
+          capacityWaiters.add(wake)
+        })
+        continue
+      }
+      if (startingCount >= resolvedMaxConcurrentStarts) {
+        await new Promise((resolve, reject) => {
+          const waiter = {
+            sessionId, priority,
+            wake() { clearTimeout(timer); startWaiters.delete(waiter); resolve() }
+          }
+          const timer = setTimeout(() => { startWaiters.delete(waiter); reject(new Error('服务端模板冷启动队列繁忙，等待超时')) }, timeoutMs)
+          startWaiters.add(waiter)
+        })
+        continue
+      }
+      break
     }
     if (disposed || generation !== generations.get(sessionId)) throw new Error('提示词模板任务已取消')
     // Do not inherit API keys, NODE_OPTIONS or arbitrary launch flags. File access
@@ -61,15 +130,18 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
     // Node 24 removed the experimental alias; older hosts still need it.
     const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
-    const child = fork(worker, [jsdomEntry], { env: { NODE_ENV: 'production', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+    const child = spawn(worker, [jsdomEntry], { env: { NODE_ENV: 'production', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
       execArgv: [permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--max-old-space-size=' + heapMb],
       stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'], serialization: 'advanced', windowsHide: true })
-    const record = { child, sessionId, pending: new Map(), busy: true, ready: false, closed: false, stderr: '', usedAt: Date.now(), writes: Promise.resolve() }
+    const record = { child, sessionId, pending: new Map(), busy: true, ready: false, closed: false, startSettled: false, stderr: '', usedAt: Date.now(), writes: Promise.resolve() }
+    startingCount++
     sessions.set(sessionId, record)
-    serveTemplateHistoryPipe(child.stdio[4], async args => {
-      if(record.closed || !record.busy)throw Error('Expired template history read')
-      return rpc('getPromptTemplateHistory',{sessionId,token:args.token,messageId:args.messageId})
-    })
+    if (child.stdio?.[4]) {
+      serveTemplateHistoryPipe(child.stdio[4], async args => {
+        if(record.closed || !record.busy)throw Error('Expired template history read')
+        return rpc('getPromptTemplateHistory',{sessionId,token:args.token,messageId:args.messageId})
+      })
+    }
     child.on('error', error => stop(record, error))
     // Retain only a bounded stderr tail. Wait for stdio to close so V8's fatal
     // message is available; SIGABRT alone does not establish an OOM diagnosis.
@@ -115,7 +187,7 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
         }
       }
     })
-    record.initialization = request(record, { type: 'initialize', sessionId, readOnly }).then(() => { record.ready = true })
+    record.initialization = request(record, { type: 'initialize', sessionId, readOnly }).then(() => { record.ready = true }).finally(() => finishStart(record))
     return record
   }
   async function invoke(sessionId, operation, input, transient = false, readOnlyProjection = false) {
@@ -125,6 +197,7 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
     // request 投影输入本身是纯消息/系统文本对象，跳过 MB 级同步深拷贝，直接交由 IPC 序列化。
     if (operation !== 'request') input = JSON.parse(JSON.stringify(input))
     const generation = generations.get(sessionId)
+    const startPriority = operation === 'synchronize' ? 0 : 1
     const pending = (tails.get(sessionId) || Promise.resolve()).catch(() => {}).then(async () => {
       if (disposed || generation !== generations.get(sessionId)) throw new Error('提示词模板任务已取消')
       const job = { id: randomUUID(), operation, phase: 'executing', createdAt: Date.now(), transient }
@@ -133,7 +206,7 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
       try {
         await save(sessionId, job)
         if (disposed || generation !== generations.get(sessionId)) throw new Error('提示词模板任务已取消')
-        record = sessions.get(sessionId) || await start(sessionId, generation)
+        record = sessions.get(sessionId) || await start(sessionId, generation, startPriority)
         record.busy = true; clearTimeout(record.idle)
         await record.initialization
         const result = operation === 'connect' ? undefined
@@ -152,7 +225,7 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
       } finally {
         if (record && !record.closed) {
           record.busy = false; record.usedAt = Date.now()
-          record.idle = setTimeout(() => stop(record), idleMs); record.idle.unref?.()
+          record.idle = setTimeout(() => stop(record), resolvedIdleMs); record.idle.unref?.()
           wakeCapacity()
         }
         jobs.delete(sessionId)
@@ -191,7 +264,7 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
       return { executor: 'node', heapMb, present: Boolean(record), ready: Boolean(record?.ready), busy: Boolean(record?.busy),
         phase: record?.busy ? 'executing' : 'idle', heartbeat: null, task: jobs.get(sessionId) || (store && await store.readJson(journalPath(sessionId))) || null }
     },
-    cancel(sessionId) { generations.set(sessionId, randomUUID()); const record = sessions.get(sessionId); if (record) stop(record, new Error('提示词模板任务已手动取消')); wakeCapacity() },
-    async dispose() { disposed = true; for (const record of sessions.values()) stop(record); wakeCapacity(); await Promise.allSettled([...tails.values()]) }
+    cancel(sessionId) { generations.set(sessionId, randomUUID()); const record = sessions.get(sessionId); if (record) stop(record, new Error('提示词模板任务已手动取消')); wakeStart(sessionId); wakeCapacity() },
+    async dispose() { disposed = true; for (const record of sessions.values()) stop(record); wakeAllStarts(); wakeCapacity(); await Promise.allSettled([...tails.values()]) }
   }
 }

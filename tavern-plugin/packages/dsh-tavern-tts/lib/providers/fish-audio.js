@@ -72,7 +72,7 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
     if (!model) fail('INVALID_PARAMS')
     return {model,capabilities:metadata.capabilities}
   }
-  async function request(p, key, route, init, signal, onChunk, model, activity, timing = () => {}) {
+  async function request(p, key, route, init, signal, onChunk, retryFree, activity, timing = () => {}) {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted()
       const options = {...init, headers:{...(key ? {Authorization:'Bearer ' + key} : {}),...init.headers},redirect:'error',signal}
@@ -80,7 +80,7 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
       const response = await (activity ? activity.send(fetch,p.config.url + route,options) : fetch(p.config.url + route,options))
       timing('headers')
       await activity?.headers(response)
-      if (response.status === 429 && isFishCloud(p.config) && model?.billing === 'free' && attempt < 2) {
+      if (response.status === 429 && retryFree && attempt < 2) {
         const wait = fishRetryDelay(response.headers.get('retry-after'), attempt)
         await response.body?.cancel()
         // Do not shorten Retry-After: the operation deadline aborts long waits instead.
@@ -149,13 +149,15 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
         const run = snapshot ? work => snapshot.run(work) : work => work(null)
         const pcm = await run(async activity => {
           if (activity) signal = AbortSignal.any([AbortSignal.timeout(networkTimeoutMs),activity.signal])
+          const textUtf8Bytes = Buffer.byteLength(text)
+          const estimatedCostUsd = cloud ? Math.ceil(textUtf8Bytes * fishPricePerMillionBytes(model.id)) / 1e6 : null
           if (cloud && model.billing !== 'free') {
             const spend = await loadSpend()
-            const price = fishPricePerMillionBytes(model.id)
             signal.throwIfAborted()
-            await spend?.check({category:'other', purpose:'Fish 云端朗读', estimatedUsd:Math.ceil(Buffer.byteLength(text) * price) / 1e6})
+            await spend?.check({category:'other', purpose:'Fish 云端朗读', estimatedUsd:estimatedCostUsd})
           }
-          return request(p,secret.key,'/v1/tts',init,signal,spec.onPcm,model,activity,timing)
+          spec.onRequest?.({model:model.id, textUtf8Bytes, estimatedCostUsd})
+          return request(p,secret.key,'/v1/tts',init,signal,spec.onPcm,!spec.singleAttempt && cloud && model.billing === 'free',activity,timing)
         })
         return wav(pcmWav(pcm,44100))
       }).catch(error => { if (error instanceof TtsError || (typeof error?.code === 'string' && error.code.startsWith('API_SPEND_'))) throw error; fail(signal?.aborted ? signal.reason?.name === 'TimeoutError' ? 'TIMEOUT' : 'ABORTED' : error?.name === 'AbortError' ? 'ABORTED' : 'SERVICE_OFFLINE') }).finally(() => snapshot?.dispose())

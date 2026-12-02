@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { createSessionViewSync } from '../tavern-plugin/lib/domain/session-view-sync.js'
+import { freezeJson } from '../tavern-plugin/lib/domain/freeze-json.js'
 const context = vm.createContext({})
 vm.runInContext(fs.readFileSync(new URL('../tavern-plugin/lib/domain/indexed-array.js', import.meta.url), 'utf8').replace(/^export .*$/gm,'') + '\n' + fs.readFileSync(new URL('../tavern-plugin/src/client/modules/session-view-sync.js', import.meta.url), 'utf8') + '\nthis.reader = createSessionViewReader', context)
 const json = value => JSON.parse(JSON.stringify(value))
@@ -53,4 +54,30 @@ for (const full of [false, true]) test(`superseded ${full ? 'full' : 'delta'} re
   const value = old.accept(full ? { ok: true, runtimeGeneration: 'old', viewCursor: 'old', view: { value: 0 } } :
     { ok: true, runtimeGeneration: 'old', viewCursor: 'old', viewDelta: { baseCursor: 'base', set: [[['value'], 0]], remove: [] } })
   assert.deepEqual(json(value), { ok: true, runtimeGeneration: 'new', viewCursor: 'null', view: null })
+})
+
+test('structural Merkle hash treats frozen shared subtrees and mutable equivalents identically and detects nested changes', () => {
+  const server = createSessionViewSync()
+  const shared = freezeJson({ region: { lore: 'L'.repeat(500), hp: 100 }, tags: ['a', 'b'] })
+  const frozenView = {
+    tavernHelper: { messages: [freezeJson({ message_id: 0, swipes_data: [shared], variables: shared })] },
+    replyProjections: [],
+    mvuReceipts: []
+  }
+  const first = server('s', frozenView)
+  assert.ok(first.view)
+  // Value-identical mutable view with undefined members / -0 must produce an empty delta.
+  const mutableCopy = {
+    tavernHelper: { messages: [{ message_id: 0, ignored: undefined, swipes_data: [{ region: { lore: 'L'.repeat(500), hp: 100 }, tags: ['a', 'b'] }], variables: { region: { lore: 'L'.repeat(500), hp: 100 }, tags: ['a', 'b'] } }] },
+    replyProjections: [],
+    mvuReceipts: []
+  }
+  const same = server('s', mutableCopy, first.viewCursor)
+  assert.equal(same.viewDelta.set.length, 0)
+  assert.equal(same.viewDelta.remove.length, 0)
+  // Deeply nested change must still be detected immediately.
+  mutableCopy.tavernHelper.messages[0].variables.region.hp = 99
+  const changed = server('s', mutableCopy, same.viewCursor)
+  assert.equal(changed.viewDelta.set.length, 1)
+  assert.deepEqual(changed.viewDelta.set[0][0], ['tavernHelper', 'messages', 0])
 })

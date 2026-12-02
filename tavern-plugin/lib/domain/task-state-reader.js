@@ -4,7 +4,8 @@
 export const taskStateFields = Object.freeze([
   'title', 'createdAt', 'lastOpenedAt', 'backgroundHistoryIds',
   'id', 'sessionId', '_storageRevision', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks',
-  'regenInProgress', 'contextCompaction', 'cardPath', 'cardName', 'requestMode', 'candidates', 'taskMailbox', 'candidateAgent', 'updatedAt',
+  'regenInProgress', 'contextCompaction', 'settleStatus', 'ledgerTask', 'mvu.enabled', 'mvu.openingInitialization',
+  'cardPath', 'cardName', 'requestMode', 'candidates', 'taskMailbox', 'candidateAgent', 'updatedAt',
   ...['schemaVersion','branchId','revision','operations','participants','updatedAt'].map(key=>'timeline.'+key),
 ])
 const needsStory = chat => Object.values(chat?.timeline?.operations || {}).some(operation =>

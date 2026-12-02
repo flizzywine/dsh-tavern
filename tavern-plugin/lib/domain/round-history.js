@@ -2,12 +2,14 @@ import { projectPlayerContent } from './player-input-content.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
 import { canUndoRollback, restoreSurface, preflightSurfaceRestore, unchangedSinceRollback } from './surface-restoration.js'
 import { createRollbackProjection } from './rollback-projection.js'
+import { closeBodyOperationAsTerminal, isUncommittedBodyPlaceholder, retireUncommittedBodyPlaceholders } from './story-timeline.js'
 import { releaseOpeningTurn, sessionEvents } from './session-events.js'
 import { randomUUID } from 'node:crypto'
 import { createRegenerationRecovery } from './regeneration-recovery.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { diffJson } from './json-mutation.js'
+import { cloneJsonLike } from './copy-json-tree.js'
 import { promptSection } from './prompt-section.js'
 import { rollbackAvailability, clearFailedTurnSurface, locateRegenerationSurface, unclaimedRegenerationSurfaces, planRegenerationSurface, regenerationProjection, replayableFailedTurn, replayablePersistedTurn, anchoredToSaveRow, unansweredTailIndex, surfaceTurnOfSeq } from './rollback-surface.js'
 
@@ -68,7 +70,7 @@ const replacementVerified = new WeakSet()
  */
 function cloneChat(value) {
   if (value === null || typeof value !== 'object') return value
-  return structuredClone(isScopedMessages(value.messages) ? { ...value, messages: Array.from(value.messages) } : value)
+  return cloneJsonLike(isScopedMessages(value.messages) ? { ...value, messages: Array.from(value.messages) } : value)
 }
 
 // Regeneration takes the round's old body off the native surface before the model
@@ -778,8 +780,8 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
 
       // The checkpoint rollback exists only on this detached draft. It becomes
       // visible together with the validated replacement in one commit below.
-      let draft = failedTail ? structuredClone(originalChat)
-        : storyTimeline.apply({ chat: structuredClone(originalChat), detach: false, intent: rollbackIntent }).chat
+      let draft = failedTail ? cloneChat(originalChat)
+        : storyTimeline.apply({ chat: cloneChat(originalChat), detach: false, intent: rollbackIntent }).chat
       const inputState = candidateFrame.source?.regenerationState
       if (inputState?.version === 1) {
         for (const key of INPUT_STATE_FIELDS) {
@@ -800,18 +802,18 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
         if (endReason?.kind === 'aborted') return await finishSilentAbort()
         throw new Error('重新生成失败：模型返回空文本')
       }
-      const originalUser = inputRow ? structuredClone(originalChat.messages[inputIndex]) : null
+      const originalUser = inputRow ? cloneJsonLike(originalChat.messages[inputIndex]) : null
       const beforeMessages = rollbackIntent?.beforeChat?.messages || legacyBefore?.messages || []
       const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = oldAssistantIndex >= 0 ? originalChat.messages[oldAssistantIndex] : null
       const row = { role: 'assistant', ...prose, native: true, turn: storyTurn, ts: Date.now(), swipeId: 0,
         swipes: [prose.projectionText],
-        ...(oldRow?.nativeAnchor ? { nativeAnchor: structuredClone(oldRow.nativeAnchor) } : {}),
+        ...(oldRow?.nativeAnchor ? { nativeAnchor: cloneJsonLike(oldRow.nativeAnchor) } : {}),
         ...(keptStreamed ? { incomplete: true, incompleteReason: '这次重新生成被中断，保留了已生成的部分正文' } : {}) }
       const candidateVariables = Array.isArray(nativeCandidateRow?.variables) ? nativeCandidateRow.variables[0] : previousVariables
-      if (candidateVariables !== undefined) row.variables = [structuredClone(candidateVariables)]
+      if (candidateVariables !== undefined) row.variables = [cloneJsonLike(candidateVariables)]
       if (draft.mvu?.enabled && draft.mvu.owner === 'official') {
-        row.variables = [structuredClone(candidateVariables || {})]
+        row.variables = [cloneJsonLike(candidateVariables || {})]
         row.mvu = { pending: true, modified: false, diagnostics: [], events: [] }
       }
       const candidateDamper = candidateFrame?.source?.narrativeDamper || null
@@ -851,7 +853,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
           : checkpoint?.participants || oldOperation?.beforeParticipants || rollbackIntent?.beforeChat?.timeline?.participants || {}
       }
       // A failed tail already holds the player's input. Only append its missing reply.
-      const failedTailMessages = failedTail ? structuredClone(originalChat.messages) : null
+      const failedTailMessages = failedTail ? cloneJsonLike(originalChat.messages) : null
       if (failedTailMessages && inputIndex >= 0 && failedTailMessages[inputIndex]?.placeholder === true) {
         delete failedTailMessages[inputIndex].placeholder
       }
@@ -969,12 +971,12 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
 
   // ---------- 回退本轮（删除最近一次用户输入 + LLM 输出） ----------
   function latestStoryRow(chat) {
-    return (chat.messages || []).findLast(m => m !== null && typeof m === 'object' && m.role === 'assistant' && m.greeting !== true)
+    return (chat.messages || []).findLast(m => m !== null && typeof m === 'object' && m.role === 'assistant' && m.greeting !== true && !isUncommittedBodyPlaceholder(m))
   }
   function latestStoryTurn(chat) { return Number(latestStoryRow(chat)?.turn) || 0 }
   function hasRollbackRound(chat) {
     const msgs = chat.messages || []
-    const index = msgs.findLastIndex(m => m !== null && typeof m === 'object' && m.role === 'assistant' && m.greeting !== true)
+    const index = msgs.findLastIndex(m => m !== null && typeof m === 'object' && m.role === 'assistant' && m.greeting !== true && !isUncommittedBodyPlaceholder(m))
     return index > 0 && msgs[index - 1]?.role === 'user'
   }
   // The native target is the save's latest round (directly or as its regenerated turn).
@@ -1165,30 +1167,59 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     // remove its story row as well as any native failure, never roll back the previous
     // completed round merely because it is the latest assistant/user pair.
     const persistedTail = replayablePersistedTurn(chat, { events, nodes })
-    const failedTurns = persistedTail?.turn > 0
-      ? [...new Set([...availability.failedTurns, persistedTail.turn])].sort((a, b) => a - b)
-      : availability.failedTurns
+    const orphanPlaceholders = agent?.phase?.kind === 'running' ? [] : (chat.messages || []).filter(isUncommittedBodyPlaceholder)
+    const orphanPlaceholderTurns = orphanPlaceholders.map(row => Number(row.turn)).filter(turn => Number.isSafeInteger(turn) && turn > 0)
+    const failedTurns = [...new Set([
+      ...availability.failedTurns,
+      ...(persistedTail?.turn > 0 ? [persistedTail.turn] : []),
+      ...orphanPlaceholderTurns
+    ])].sort((a, b) => a - b)
     const unclearedTurns = persistedTail?.turn > 0
       ? [...new Set([...(availability.unclearedTurns || []), persistedTail.turn])].sort((a, b) => a - b)
       : (availability.unclearedTurns || [])
-    if (failedTurns.length || persistedTail) {
+    if (failedTurns.length || persistedTail || orphanPlaceholders.length) {
       for (const turn of unclearedTurns) clearFailedTurnSurface({ session, turn })
+      let withdrawnTail = persistedTail
       chat = await updateChat(chat.id, current => {
         // Clearing only hides uncommitted residue. The failed turn's own deferred
         // bookkeeping may still be landing in the timeline; only story text must hold.
         // 失败轮自己的延迟记账还会推进剧情版本；这里只要求正文与分支没变。
         assertRollbackSnapshot(current, originalChat, { revision: false })
-        const next = { ...current, suppressedDshTurns: [...new Set([...(current.suppressedDshTurns || []), ...failedTurns])].sort((a, b) => a - b), foregroundError: null, updatedAt: Date.now() }
+        const next = {
+          ...current,
+          messages: [...(current.messages || [])],
+          ...(current.timeline ? { timeline: structuredClone(current.timeline) } : {}),
+          suppressedDshTurns: [...new Set([...(current.suppressedDshTurns || []), ...failedTurns])].sort((a, b) => a - b),
+          foregroundError: null,
+          updatedAt: Date.now()
+        }
+        const staleBodies = []
+        if (agent?.phase?.kind !== 'running') {
+          for (const op of Object.values(next.timeline?.operations || {})) {
+            if (op?.kind === 'body' && op.status === 'running') {
+              if (closeBodyOperationAsTerminal(op, { fallbackStatus: 'cancelled', interruptError: '回退清理未完成正文操作' })) {
+                staleBodies.push(op)
+              }
+            }
+          }
+          if (staleBodies.length > 0 || orphanPlaceholders.length > 0) {
+            retireUncommittedBodyPlaceholders(next, staleBodies, { pruneOrphanAssistants: true })
+          }
+        }
         if (persistedTail) {
-          const currentTail = replayablePersistedTurn(current)
+          const currentTail = replayablePersistedTurn(next)
           const originalRequestId = str(originalChat.messages[persistedTail.messageIndex]?.source?.rpcId)
           if (!currentTail || currentTail.messageIndex !== persistedTail.messageIndex || currentTail.userText !== persistedTail.userText
-            || (originalRequestId && str(current.messages[persistedTail.messageIndex]?.source?.rpcId) !== originalRequestId)) {
+            || (originalRequestId && str(next.messages[persistedTail.messageIndex]?.source?.rpcId) !== originalRequestId)) {
             throw new Error('待撤回输入已变化，请刷新后重试')
           }
-          const messages = [...current.messages]
-          messages.splice(persistedTail.messageIndex, 1)
-          next.messages = messages
+          next.messages.splice(persistedTail.messageIndex, 1)
+        } else if (orphanPlaceholders.length > 0) {
+          const exposedTail = replayablePersistedTurn(next, { events, nodes })
+          if (exposedTail) {
+            next.messages.splice(exposedTail.messageIndex, 1)
+            withdrawnTail = exposedTail
+          }
         }
         if (current.userInputEdits && typeof current.userInputEdits === 'object' && !Array.isArray(current.userInputEdits)) {
           const edits = { ...current.userInputEdits }
@@ -1202,7 +1233,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       result.clearedIncompleteTurns = failedTurns
       // A persisted row is authoritative when both representations exist: an older
       // native failure must not put the wrong text back into the composer.
-      if (persistedTail) result.clearedInput = persistedTail.userText
+      if (withdrawnTail) result.clearedInput = withdrawnTail.userText
       else {
         // The failed input never reached the story; hand it back so the player can edit and resend it.
         // A failed-turn edit is stored as a Chat overlay; return that text when present.
@@ -1280,7 +1311,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     const beforeRevision = Number(originalChat._storageRevision || 0)
     const undo = rollbackUndoRecord(chat, session, nodes, expectedTurn || hiddenTurn, beforeRevision)
     if (!beforeRevision) {
-      undo.before = structuredClone(originalChat)
+      undo.before = cloneChat(originalChat)
       delete undo.before.rollbackUndo
     }
     const rolled = storyTimeline.apply({ chat, intent: rollbackIntent })

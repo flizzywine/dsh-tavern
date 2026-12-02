@@ -271,3 +271,135 @@ test('并发物化失败不会留下拒绝的 Promise，修复磁盘后可重读
   await writeFile(file, good)
   assert.equal((await reader.read('retry-read')).counter, 1)
 })
+
+test('原生多楼层共享子树估算体积不重复累加，命中 readCache 不反复物化', async t => {
+  const root = await temporary()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const writer = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const sharedVars = { stat_data: { lore: 'L'.repeat(16000), hp: 100 }, schema: { hp: 'number' } }
+  const messages = Array.from({ length: 24 }, (_, index) => ({
+    role: 'assistant',
+    turn: index + 1,
+    text: 'floor-' + index,
+    swipeId: 0,
+    variables: [structuredClone(sharedVars)]
+  }))
+  await writer.update('shared-floors', () => ({ id: 'shared-floors', _storageRevision: 1, mode: 'story', messages }))
+  // 未去重时 24 层 × ~32KB ≈ 768KB 远超 160KB 上限；去重共享子树后实际估算仅 ~50KB，应能稳定命中缓存。
+  let nativeReads = 0
+  const reader = createChatJournalStore({
+    dataRoot: root,
+    newConversations: true,
+    compatibleStorage: false,
+    cacheMaxBytes: 160 * 1024,
+    allowPinned: false,
+    onNativeIO: event => { if (event.kind === 'phase' && event.name === 'chat.native.messages') nativeReads++ }
+  })
+  const first = await reader.read('shared-floors')
+  const second = await reader.read('shared-floors')
+  assert.equal(nativeReads, 1, '共享子树去重后应留在 readCache，二次读取不再物化')
+  assert.equal(first.messages.length, 24)
+  first.messages[0].variables[0].stat_data.hp = 1
+  assert.equal(second.messages[0].variables[0].stat_data.hp, 100, 'read() 返回值仍彼此隔离')
+})
+
+test('桌面端活跃超大存档在 readCache 钉住一份避免缓存雪崩，切换会话时自动淘汰', async t => {
+  const root = await temporary()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const writer = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  await writer.update('small', () => ({ id: 'small', _storageRevision: 1, mode: 'story', messages: [{ role: 'assistant', text: 'hi' }] }))
+  await writer.update('huge', () => ({ id: 'huge', _storageRevision: 1, mode: 'story', messages: [{ role: 'assistant', text: 'H'.repeat(8000) }] }))
+  let hugeMaterializes = 0
+  let smallMaterializes = 0
+  const reader = createChatJournalStore({
+    dataRoot: root,
+    newConversations: true,
+    compatibleStorage: false,
+    cacheMaxBytes: 4096,
+    allowPinned: true,
+    onNativeIO: event => {
+      if (event.kind === 'phase' && event.name === 'chat.native.messages') {
+        if (event.chatId === 'huge') hugeMaterializes++
+        if (event.chatId === 'small') smallMaterializes++
+      }
+    }
+  })
+  await reader.read('small')
+  assert.equal(smallMaterializes, 1)
+  // 读入超大活跃存档：钉住一份，同时清掉旧的 small 缓存，避免堆里同时留多份。
+  await reader.read('huge')
+  await reader.read('huge')
+  assert.equal(hugeMaterializes, 1, '超大活跃存档钉住后不应重复物化')
+  // 切回 small 时，应重读 small 并自然淘汰之前的超大存档。
+  await reader.read('small')
+  assert.equal(smallMaterializes, 2, '钉住超大存档时已释放之前的普通缓存')
+  await reader.read('huge')
+  assert.equal(hugeMaterializes, 2, '切回其他存档后超大存档已被淘汰')
+})
+
+test('readReadOnly 返回可写头与深度冻结且共享子树的楼层，不破坏后续 read/patch 隔离', async t => {
+  const root = await temporary()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const writer = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const shared = { stat_data: { region: { lore: 'S'.repeat(8000), hp: 100 } }, schema: { hp: 'number' } }
+  await writer.update('ro-chat', () => ({
+    id: 'ro-chat',
+    _storageRevision: 1,
+    mode: 'story',
+    messages: [
+      { role: 'assistant', turn: 1, text: 'floor-1', swipeId: 0, variables: [structuredClone(shared)] },
+      { role: 'assistant', turn: 2, text: 'floor-2', swipeId: 0, variables: [structuredClone(shared)] }
+    ]
+  }))
+  const reader = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const ro = await reader.readReadOnly('ro-chat')
+  assert.equal(Object.isFrozen(ro.messages), true)
+  assert.equal(Object.isFrozen(ro.messages[0].variables[0].stat_data), true)
+  assert.equal(ro.messages[0].variables[0].stat_data.region, ro.messages[1].variables[0].stat_data.region, '跨楼层共享子树保持引用共享')
+  // 头部字段可被 normalizeChat 正常写回
+  ro.requestMode = 'dsh'
+  assert.equal(ro.requestMode, 'dsh')
+  // 后续 patch 与 read 仍完全正常且返回可变副本
+  await reader.patch('ro-chat', 1, [
+    { op: 'set', path: ['messages', 1, 'variables', 0, 'stat_data', 'region', 'hp'], value: 42 },
+    { op: 'set', path: ['_storageRevision'], value: 2 }
+  ])
+  const mutable = await reader.read('ro-chat')
+  assert.equal(mutable.messages[0].variables[0].stat_data.region.hp, 100)
+  assert.equal(mutable.messages[1].variables[0].stat_data.region.hp, 42)
+  mutable.messages[1].variables[0].stat_data.region.hp = 999
+  assert.equal((await reader.read('ro-chat')).messages[1].variables[0].stat_data.region.hp, 42)
+})
+
+test('update 仅改头部字段后 readCache 与 readWindow(readOnly) 均保持跨楼层子树共享', async t => {
+  const root = await temporary()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const store = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const shared = { stat_data: { region: { lore: 'U'.repeat(8000), hp: 100 } }, schema: { hp: 'number' } }
+  await store.update('update-share', () => ({
+    id: 'update-share',
+    _storageRevision: 1,
+    mode: 'story',
+    messages: [
+      { role: 'assistant', turn: 1, text: 'f1', swipeId: 0, variables: [structuredClone(shared)] },
+      { role: 'assistant', turn: 2, text: 'f2', swipeId: 0, variables: [structuredClone(shared)] }
+    ]
+  }))
+  const cold = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const returned = await cold.update('update-share', chat => {
+    chat._storageRevision = 2
+    chat.note = 'header-only'
+    return chat
+  })
+  assert.equal(returned.note, 'header-only')
+  // 返回值与缓存隔离，且缓存内跨楼层共享子树未被整档拷贝打散
+  returned.messages[0].variables[0].stat_data.region.hp = 7
+  const ro = await cold.readReadOnly('update-share')
+  assert.equal(ro.note, 'header-only')
+  assert.equal(ro.messages[0].variables[0].stat_data.region.hp, 100)
+  assert.equal(ro.messages[0].variables[0].stat_data.region, ro.messages[1].variables[0].stat_data.region)
+
+  const win = await cold.readWindow('update-share', { limit: 10, readOnly: true })
+  assert.equal(Object.isFrozen(win.chat.messages), true)
+  assert.equal(win.chat.messages[0].variables[0].stat_data.region, win.chat.messages[1].variables[0].stat_data.region)
+})

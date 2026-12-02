@@ -14,7 +14,7 @@ function canFollowBinding(chat, turn) {
 function canLeaveScript(chat, turn) {
   return chat?.mode === 'script' && chat.requestMode !== 'sillytavern' && Boolean(chat.cardPath)
     && !chat.regenInProgress && !Object.values(chat.timeline?.operations || {}).some(operation =>
-      operation.kind === 'body' && (operation.status === 'running' || (turn !== undefined && Number(operation.turn) === turn)))
+      operation.kind === 'body' && ((operation.status === 'running' && operation.bodyGeneration?.status !== 'failed') || (turn !== undefined && Number(operation.turn) === turn)))
 }
 
 export function createBoundScriptActivation({ readHeader, updateHeader, readScript, readCard, readSettings, scripts, isBusy }) {

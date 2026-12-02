@@ -170,20 +170,9 @@ const stageClientPlugin = (() => {
             __STAGE_CLIP_RENDER__
             return mountClipReplay;
         }
-        // The asset-pack pages (asset-pack-{gen,card,engine}-ui.js, mod-manager.js) are part of the core's createAssetPackUI closure in
-        // source form: they run here over that closure's names (core = packUi.stageScope.names, asset-pack-ui.js) and the core binds
-        // the names it uses from them (stageScope.bind). Both lists are exact.
-        function createStageAssetPackViews(core) {
-            const {useFigureLook, GenLookFields, CastVoiceList, useReadingPointers, useSystemVoicePacks, VoicePicker, VoiceRowPlay, VoiceAddDialog, VoiceLangChip, VoiceOptionPick, VoiceLoading, VoiceLoadError, defaultCastVoices, voiceErrorText, CommitInput, useVoicePreview, useVoiceReadiness, useVoiceWriter, figureVoiceSpec, voiceSourceId, figureVoiceLanguage, sampleText, voiceServiceName, voiceLanguageName, primaryLanguage, openVoiceSettings, voiceSourceUnset, React, Actions, BustArt, Button, CAST_FACE, CardCover, CardImportSheet, CatAddTile, CatBand, CatSheet, CatSub, ConfirmDialog, askDelete, hiddenConfirms, ErrorBox, FigureCastFace, Glyph, Help, HintLine, IconButton, ImageFramer, KIND_ORDER, KindSortTools, LampMenu, Loading, MOD_GLYPHS, MenuItem, ModEntries, Modal, NewFigurePage, PackImageView, PackList, PackModal, PackRow, PackSearchBox, Popover, RevealImg, STAGE_NAMES, Silhouette, StageItemsPage, StageModPage, StageModSection, StageOpenings, StageSection, StageSetupWizard, SubpageHead, SwitchRow, Thumb, UploadButton, VOICE_PROVIDERS, catBusyLabel, cellMenuTrigger, clone, downloadPackMedia, emotionMapped, emotionState, errorText, figureAvatar, figureEditorEmotions, figureOutfitView, globalFirst, glyphs, h, holdMedia, keywordProblem, kindGlyphs, kinds, loadPackDetail, loadPackRows, newResourceKey, openingMenuFocus, openingMenuKeys, orderPacks, outfitEmotionRows, outfitHead, outfitImageId, packCount, packFilter, packRowClick, splitKeywords, spriteSlotTakesStill, stageMissing, stageSetupCardPack, stageSetupReady, standInValue, stateBust, subpageKeys, switchRowClick, useLoad, usePackScope, usePackSort, useStageFold, useStageSetupAutoOpen, useVoiceLoad, useVoiceRefresh, validDraft, voiceIssueText, voiceNeedle, voiceMatches,
-                EmptyState, InlineAdd, InlineField, InlineGrid, InlineRow, OverrideDot, ResetButton, ScopeSwitch, Segmented, Spinner, Switch, TextArea, browserSpeechVoiceList, directorCommands, playerErrorText, selectFigureAvatar, selectPackAvatar, GenStyleLine, genStyleFromText} = core;
-            // dsh-presentation-protocol card-stage-mode.cjs, the card page's `// @include-protocol` (the core bundle no longer includes it).
-            __STAGE_CARD_STAGE_MODE__
-            __STAGE_ASSET_PACK_GEN_UI__
-            __STAGE_ASSET_PACK_CARD_UI__
-            __STAGE_ASSET_PACK_ENGINE_UI__
-            __STAGE_MOD_MANAGER__
-            return {CandidateArt, CandidateImageView, DshCardExportSheet, EnginePage, FigureGenTab, GEN_ART_ROLE, GEN_CELL_WORDS, GEN_PROBLEMS, GEN_REASONS, GEN_REF_LIMIT, GEN_SHEET_FACES, GenCellStatus, GenDialog, GenFaceCandidate, GenFaceMarks, GenGateNote, GenOutfitTool, GenRefChip, GenSheet, GenStageCandidate, GenStageWait, GenTileDecide, ManagedModSection, ModManager, ModManagerEntry, PackPreviews, PromptAt, PromptCatalogue, PromptOps, PromptPieces, PromptTools, ReadingsEditor, STAGE_RETURN_KEY, StageAvatar, StageKindJump, StagePage, StagePanel, catalogueEntries, commandInfo, directorPieceName, directorPromptRow, directorPromptRows, directorWire, genBasis, genCell, genFailText, genKey, genMenuKeys, genOutfitPlan, genOwnSprite, genPromptFor, genReadUpload, judgeDraftProblem, judgePromptRows, judgeWithProvider, modSwitchWord, promptHeadClick, promptJson, promptJsonText, promptPackScope, promptSources, promptTokenEstimate, promptToolDefs, stageActive, stageBytesText, stageEnable, stageFigure, stageFigureRows, stageKindPacks, stagePackBytes, stagePatch, stagePrefs, stageSwitchPatch, stageSwitchTag, storyPromptRows, unbindPatch, useAssetGen, useElapsed, useGenNote, useManagedModControls, useStageWriter, writeStageReturn};
-        }
+        // The asset-pack workbench pages (asset-pack-{gen,card,engine}-ui.js, mod-manager.js) live in their own lazy chunk
+        // (stage-asset-pack-ui.mjs) so normal stage playback never downloads or parses them.
+        let stageAssetPackChunk = null;
         __STAGE_FEATURES__
         const plugin = ({
         name: 'dsh-tavern-stage',
@@ -212,7 +201,7 @@ const stageClientPlugin = (() => {
                     cleanups.push(()=>theme.remove());
                     theme.dataset.plugin='dsh-tavern-stage';
                     theme.dataset.pluginCss='dsh-tavern-stage/themes.css';
-                    cleanups.push(createStageThemeSheet({style:theme,theme:__STAGE_THEME_PARTS__,document,MutationObserver:window.MutationObserver}));
+                    cleanups.push(createStageThemeSheet({style:theme,theme:__STAGE_THEME_PARTS__,document,MutationObserver:window.MutationObserver,external:window.__dshStageThemeFamilies||null,loadFamilies:()=>import('/api/dsh-tavern/client-assets/stage-theme-families.mjs')}));
                     cleanups.push(createStageOutlineFilters({document,MutationObserver:window.MutationObserver,ResizeObserver:window.ResizeObserver,getComputedStyle:node=>window.getComputedStyle(node)}));
                     const anchor=document.querySelector('[data-plugin-css="dsh-tavern-plugin/features-after-stage.css"]');
                     document.head.insertBefore(theme,anchor);
@@ -348,8 +337,27 @@ const stageClientPlugin = (() => {
                     // not: while none is attached (stage off for the card, not loaded, failed) the game keeps its page view.
                     Object.assign(views,own(createStageViews({...options,GalStage:views.controller.Stage,leases:host.stageLeases||null,useGalEntryLoader:admission.useLoader,usePages:views.statusPanel?.usePages,portable:views.device.portable})));
                     if(options.globalSettings)views.GlobalSettings=createStageSettingsModule({React:options.React,...options.globalSettings,CubismCoreEntry:live2d?.Entry}).TavernStageSettingsSection;
-                    // 素材库 / 舞台 tab pages: built over the core asset-pack closure and bound into it for this activation.
-                    if(options.assetPack){views.assetPack=createStageAssetPackViews(options.assetPack.names);if(live2d)views.assetPack.live2dKit=live2d.previews;own({dispose:options.assetPack.bind(views.assetPack)});}
+                    // 素材库 / 舞台 tab pages: loaded on demand from stage-asset-pack-ui.mjs only when a workbench view mounts.
+                    if(options.assetPack){
+                        let boundStop=null,loading=null,active=true;
+                        const attach=chunk=>{
+                            if(!active||boundStop)return;
+                            views.assetPack=chunk.createStageAssetPackViews(options.assetPack.names);
+                            if(live2d)views.assetPack.live2dKit=live2d.previews;
+                            boundStop=options.assetPack.bind(views.assetPack);
+                        };
+                        const load=()=>{
+                            if(!active||boundStop)return;
+                            const preloaded=stageAssetPackChunk||(typeof window!=='undefined'&&window.__dshStageAssetPackViews?{createStageAssetPackViews:window.__dshStageAssetPackViews}:null);
+                            if(preloaded){stageAssetPackChunk=preloaded;attach(preloaded);return;}
+                            loading||=import('/api/dsh-tavern/client-assets/stage-asset-pack-ui.mjs').then(chunk=>{
+                                stageAssetPackChunk=chunk;
+                                attach(chunk);
+                            },error=>{loading=null;host.report?.(error);});
+                        };
+                        const stopDemand=typeof options.assetPack.onDemand==='function'?options.assetPack.onDemand(load):(load(),null);
+                        own({dispose(){active=false;stopDemand?.();boundStop?.();boundStop=null;}});
+                    }
                     activeViews=views;
                     return views;
                 })});

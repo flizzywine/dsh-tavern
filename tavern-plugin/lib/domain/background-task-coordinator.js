@@ -486,8 +486,21 @@ export function createBackgroundTaskCoordinator(options = {}) {
         const state = await (store.readRecoveryState || store.readState)(chatId)
         if (state?.timeline?.schemaVersion === 1) {
           const operations = Object.values(state.timeline.operations || {})
-          const needsRecovery = operations.some(operation =>
-            operation.kind === 'agent' && operation.status === 'running' ||
+          const orphan = operation => !(Number(options.startedBefore) > 0) || Number(operation.createdAt) < Number(options.startedBefore)
+          const staleSettle = ['pending', 'running', 'waiting-runtime'].includes(str(state.settleStatus))
+            && !operations.some(operation => operation.kind === 'agent' && operation.role === 'settlement'
+              && (operation.status === 'deferred' || (operation.status === 'running' && !orphan(operation))))
+          const ledgerAt = Number(state.ledgerTask?.updatedAt || 0)
+          const activeLedger = operations.some(operation => operation.kind === 'agent' && operation.role === 'ledger' && operation.status === 'running' && !orphan(operation))
+          const staleLedger = ['running', 'queued'].includes(str(state.ledgerTask?.status))
+            && !activeLedger
+            && (!(Number(options.startedBefore) > 0) || ledgerAt === 0 || ledgerAt < Number(options.startedBefore))
+          const staleOpeningInit = state.mvu?.enabled === true && state.mvu.openingInitialization?.status === 'pending'
+            && operations.some(operation => operation.kind === 'body' && operation.status === 'completed')
+          const needsRecovery = staleSettle || staleLedger || staleOpeningInit || operations.some(operation =>
+            operation.kind === 'agent' && operation.status === 'running' && orphan(operation) ||
+            operation.kind === 'variables.edit' && operation.status === 'running' ||
+            operation.kind === 'body' && operation.status === 'running' && (orphan(operation) || (options.recoverFailedBody === true && operation.bodyGeneration?.status === 'failed')) ||
             operation.kind === 'body' && ['pending', 'running'].includes(operation.background?.phase))
           if (!needsRecovery) return { chat: state, status: 'unchanged', activity: activity(state) }
         }
@@ -506,7 +519,9 @@ export function createBackgroundTaskCoordinator(options = {}) {
         return { chat: source, status: 'stale', activity: activity(source) }
       }
       const next = timeline.apply({ chat: source, intent: { kind: 'background.recover', cancelDelivery: Boolean(options.operationId),
-        ...(options.operationId ? { operationId: options.operationId } : {}), ...(options.startedBefore ? { startedBefore: options.startedBefore } : {}) } })
+        ...(options.operationId ? { operationId: options.operationId } : {}),
+        ...(options.startedBefore ? { startedBefore: options.startedBefore } : {}),
+        ...(options.recoverFailedBody ? { recoverFailedBody: true } : {}) } })
       if (next.value.status !== 'unchanged') { await store.writeChat(next.chat, { source: 'background.recover' }); slotReleased(chatId) }
       return { chat: next.chat, status: next.value.status, activity: activity(next.chat) }
     })

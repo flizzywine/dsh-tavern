@@ -2,9 +2,40 @@
 // (a built-in theme other than the default, a pack skin's marks) from the first time one of its marks is in the document.
 // MutationObserver callbacks run before the next frame, so a mark never paints without its rules. The sheet keeps the
 // source order; families are only added, never removed, while the stage is active.
-function createStageThemeSheet({style, theme, document, MutationObserver}) {
+let stageThemeFamiliesCache = null;
+function createStageThemeSheet({style, theme, document, MutationObserver, external: initialExternal, loadFamilies}) {
     const pending = new Map(Object.entries(theme.marks)), loaded = new Set();
-    const render = () => {style.textContent = theme.parts.filter(([family]) => !family || loaded.has(family)).map(([, css]) => css).join('\n');};
+    let external = initialExternal || stageThemeFamiliesCache, loading = null, disposed = false;
+    const render = () => {
+        const chunks = [];
+        for (let i = 0; i < theme.parts.length; i++) {
+            const [family, css] = theme.parts[i];
+            if (!family || loaded.has(family)) {
+                const text = css ?? external?.[i];
+                if (text) chunks.push(text);
+            }
+        }
+        style.textContent = chunks.join('\n');
+    };
+    const needExternal = () => {
+        if (external || typeof loadFamilies !== 'function') return false;
+        for (let i = 0; i < theme.parts.length; i++) {
+            const [family, css] = theme.parts[i];
+            if (family && loaded.has(family) && css === null) return true;
+        }
+        return false;
+    };
+    const ensureExternal = () => {
+        if (loading || !needExternal()) return;
+        loading = Promise.resolve().then(() => loadFamilies()).then(mod => {
+            external = stageThemeFamiliesCache = mod?.STAGE_THEME_PARTS || mod || {};
+            loading = null;
+            if (!disposed) render();
+        }, error => {
+            loading = null;
+            console.warn('[dsh-tavern-stage] theme families unavailable', error);
+        });
+    };
     const any = () => [...pending.values()].join(',');
     function scan(nodes) {
         let added = false;
@@ -12,7 +43,7 @@ function createStageThemeSheet({style, theme, document, MutationObserver}) {
             if (!nodes.some(node => node.matches?.(marks) || node.querySelector?.(marks))) continue;
             pending.delete(family); loaded.add(family); added = true;
         }
-        if (added) render();
+        if (added) { render(); ensureExternal(); }
         if (!pending.size) observer.disconnect();
     }
     const attributeFilter = [...new Set(Object.values(theme.marks).flatMap(marks => [...marks.matchAll(/\[([\w-]+)/g)].map(match => match[1])))];
@@ -29,7 +60,7 @@ function createStageThemeSheet({style, theme, document, MutationObserver}) {
         observer.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter});
         scan([document.documentElement]);
     }
-    return () => observer.disconnect();
+    return () => { disposed = true; observer.disconnect(); };
 }
 // Hard outlines as one SVG filter (themes.css 「outline filters」): an element marked data-fk-outline whose
 // rules set --fk-outline-ink-w (> 0) gets --fk-outline = url(#...) for a filter that dilates its alpha by ink-w in --fk-outline-ink,

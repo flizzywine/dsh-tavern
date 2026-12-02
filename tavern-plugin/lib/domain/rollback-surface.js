@@ -1217,7 +1217,8 @@ export function hasRollbackMessages(messages) {
   const list = Array.isArray(messages) ? messages : []
   for (let index = list.length - 1; index >= 0; index -= 1) {
     const message = object(list[index])
-    if (!message || message.role !== 'assistant' || message.greeting === true) continue
+    if (!message || message.role !== 'assistant' || message.greeting === true
+      || (message.placeholder === true && message.regenerationDiscarded !== true)) continue
     const user = object(list[index - 1])
     return user !== null && user.role === 'user'
   }
@@ -1258,16 +1259,26 @@ function unclearedFailedTail(chat, events, nodes) {
   return result
 }
 
+function hasFailedBodyPlaceholder(chat) {
+  const reply = chat.messages?.at(-1)
+  if (reply?.role !== 'assistant' || reply.greeting === true || reply.placeholder !== true || reply.regenerationDiscarded === true) return false
+  const turn = Number(reply.turn) || 0
+  return turn > 0 && Object.values(chat.timeline?.operations || {}).some(op =>
+    op?.kind === 'body' && Number(op.turn) === turn
+    && (op.status === 'failed' || op.status === 'cancelled' || op.bodyGeneration?.status === 'failed'))
+}
+
 function incompleteReplyTarget(chat, failedTurns) {
   const failedTurn = failedTurns.at(-1)
   const reply = chat.messages?.at(-1)
   if (reply?.role === 'assistant' && reply.greeting !== true) {
     const turn = Number(reply.turn) || 0
     const nativeTurn = Number(chat.regeneratedDshTurns?.[String(turn)]) || Number(reply.nativeAnchor?.turn) || turn
+    const failedBodyPlaceholder = hasFailedBodyPlaceholder(chat)
     // A failure after this row owns the action, even when the saved history
     // does not contain its input. A placeholder also needs a proven failure.
     if ((failedTurn === undefined || nativeTurn === failedTurn) &&
-      (reply.incomplete === true || (reply.placeholder === true && nativeTurn === failedTurn))) {
+      (reply.incomplete === true || failedBodyPlaceholder || (reply.placeholder === true && nativeTurn === failedTurn))) {
       return { kind: 'reply', turn, messageUid: reply.messageUid || null }
     }
   }
@@ -1308,9 +1319,10 @@ function planRollbackAvailability(chat, { events = [], nodes = [] } = {}) {
   const unclearedTurns = unclearedFailedTail(chat, events, nodes)
   const failedTurns = [...new Set([...pendingFailedSurfaceTurns({ events, nodes, suppressed: chat.suppressedDshTurns || [] }), ...unclearedTurns])].sort((a, b) => a - b)
   const clearIncompleteReplyTarget = incompleteReplyTarget(chat, failedTurns)
-  if (failedTurns.length) return { canRollback: true, canClearIncompleteReply: true, clearIncompleteReplyTarget, failedTurns, unclearedTurns, target: null, reason: '' }
+  if (failedTurns.length || hasFailedBodyPlaceholder(chat)) return { canRollback: true, canClearIncompleteReply: true, clearIncompleteReplyTarget, failedTurns, unclearedTurns, target: null, reason: '' }
   const messages = Array.isArray(chat.messages) ? chat.messages : []
-  const latest = messages.findLast(message => message?.role === 'assistant' && message.greeting !== true)
+  const latest = messages.findLast(message => message?.role === 'assistant' && message.greeting !== true
+    && !(message.placeholder === true && message.regenerationDiscarded !== true))
   if (isRescuedHistoryMessage(chat, latest)) return { canRollback: false, canClearIncompleteReply: false, failedTurns, target: null, reason: '存档救援导入的历史不可回退，请发送新消息继续' }
   const hasMessages = hasRollbackMessages(messages)
   const target = locateRollbackSurface({ events, nodes, anchor: latest?.nativeAnchor })

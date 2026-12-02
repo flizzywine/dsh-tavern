@@ -378,7 +378,25 @@ function summarizeUsage(usage) {
 }
 
 export function computeRequestCacheDiff(currentRecord, previousRecord, previousEntry) {
-  const usage = summarizeUsage(currentRecord?.usage)
+  return withRequestCacheUsage(compareRequestCachePrefix(currentRecord, previousRecord, previousEntry), currentRecord?.usage)
+}
+
+export function withRequestCacheUsage(prefix, currentUsage) {
+  const usage = summarizeUsage(currentUsage)
+  let zeroReadReason = null
+  if (usage && usage.totalInputTokens > 0 && usage.cacheReadTokens === 0) {
+    if (prefix.compareStatus === 'no-previous') zeroReadReason = 'first-request'
+    else if (prefix.compareStatus === 'compared') {
+      if (prefix.modelChanged) zeroReadReason = 'model-changed'
+      else if (!prefix.breakPoint) zeroReadReason = 'ttl-or-provider'
+      else if (prefix.estimated.hitTokens < 1024) zeroReadReason = 'prefix-too-short'
+      else zeroReadReason = 'prefix-broken'
+    }
+  }
+  return { ...prefix, usage, zeroReadReason }
+}
+
+export function compareRequestCachePrefix(currentRecord, previousRecord, previousEntry) {
   const curRequest = currentRecord?.request
   const curSlots = extractPrefixSlots(curRequest, { systemSections: currentRecord?.systemSections })
   const estimatedTotalTokens = curSlots.reduce((sum, slot) => sum + slot.tokens, 0)
@@ -386,7 +404,6 @@ export function computeRequestCacheDiff(currentRecord, previousRecord, previousE
   if (!previousEntry) {
     return {
       compareStatus: 'no-previous',
-      usage,
       baseline: null,
       modelChanged: false,
       sectionStatus: {},
@@ -398,8 +415,7 @@ export function computeRequestCacheDiff(currentRecord, previousRecord, previousE
         cascadeTokens: 0,
         appendedTokens: estimatedTotalTokens,
         prefixHitRate: null
-      },
-      zeroReadReason: usage && usage.totalInputTokens > 0 && usage.cacheReadTokens === 0 ? 'first-request' : null
+      }
     }
   }
 
@@ -414,7 +430,6 @@ export function computeRequestCacheDiff(currentRecord, previousRecord, previousE
   if (!previousRecord?.request) {
     return {
       compareStatus: 'baseline-pruned',
-      usage,
       baseline: { ...baselineMeta, pruned: true },
       modelChanged: false,
       sectionStatus: {},
@@ -426,8 +441,7 @@ export function computeRequestCacheDiff(currentRecord, previousRecord, previousE
         cascadeTokens: 0,
         appendedTokens: 0,
         prefixHitRate: null
-      },
-      zeroReadReason: null
+      }
     }
   }
 
@@ -554,17 +568,8 @@ export function computeRequestCacheDiff(currentRecord, previousRecord, previousE
   }
 
   const prefixHitRate = estimatedTotalTokens > 0 ? hitTokens / estimatedTotalTokens : null
-  let zeroReadReason = null
-  if (usage && usage.totalInputTokens > 0 && usage.cacheReadTokens === 0) {
-    if (modelChanged) zeroReadReason = 'model-changed'
-    else if (!breakPoint) zeroReadReason = 'ttl-or-provider'
-    else if (hitTokens < 1024) zeroReadReason = 'prefix-too-short'
-    else zeroReadReason = 'prefix-broken'
-  }
-
   return {
     compareStatus: 'compared',
-    usage,
     baseline: baselineMeta,
     modelChanged,
     sectionStatus,
@@ -576,7 +581,6 @@ export function computeRequestCacheDiff(currentRecord, previousRecord, previousE
       cascadeTokens,
       appendedTokens,
       prefixHitRate
-    },
-    zeroReadReason
+    }
   }
 }

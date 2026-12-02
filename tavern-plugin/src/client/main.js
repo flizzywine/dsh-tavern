@@ -1019,6 +1019,7 @@ window.__ModuleLoader__.load({
 
 		const liveTavernView = createLiveTavernViewModule({
 			deduplicateViews: true,
+			deferUntilVisible: !window.__dshTavernHeadless,
 			loadTimeoutMs: 10000,
 			cacheRetentionMs: 10 * 60 * 1000,
 			timeoutRetryDelayMs: 5000,
@@ -1433,7 +1434,8 @@ function clipReplayCore() {
 				ctx.effect(() => {
 					const client = createTavernWsRpcClient({
 						openSocket: () => openTavernWsSocket(ctx.connection)
-					}).start();
+					});
+					if (typeof document === "undefined" || document.visibilityState !== "hidden") client.start();
 					tavernWsRpc = client;
 					if (ttsEnabledFeedBridge) ttsEnabledFeedBridge.attach(client);
 					const onWake = () => {
@@ -1680,7 +1682,7 @@ function clipReplayCore() {
 				}, TavernSettingsSection); });
 			}, "dsh-tavern: settings section");
 			if (typeof document !== "undefined") ctx.effect(() => installSettingsNavIcons(slots, document), "dsh-tavern: settings navigation icons");
-			createVertexRegionFeature({ React: React, rpc: rpc }).register(ctx);
+			createVertexRegionFeature({ React: React, rpc: rpc, SearchBox: SearchBox, InlineField: InlineField }).register(ctx);
 			// The voice plugin's 配音 page lists browser speech as a 语音服务 row; the 🔊 line button speaks through the voice
 			// service, so the Tavern has no speech settings of its own.
 			ctx.provide("ttsBrowserSpeech", browserSpeechService);

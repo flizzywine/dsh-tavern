@@ -200,4 +200,30 @@ test('会话视图缓存淘汰同局旧 revision，超字节预算时不再钉�
   await oversized.read('s-big')
   await oversized.read('s-big')
   assert.equal(fullProjections, 2)
+
+  // 桌面端单活跃超预算视图钉住一份，避免静默/反复读取时击穿到全量重读。
+  withEnvironment(t, false)
+  let desktopProjections = 0
+  let desktopChatReads = 0
+  const desktop = createSessionViewReader({
+    readState: async sid => ({ id: sid === 's-small' ? 'small' : 'big', sessionId: sid, mode: 'story', cardPath: 'cards/big.json', _storageRevision: 1, messages: [] }),
+    readChat: async sid => { desktopChatReads++; return { id: sid === 's-small' ? 'small' : 'big', sessionId: sid, mode: 'story', cardPath: 'cards/big.json', _storageRevision: 1, messages: [{ role: 'assistant', text: sid }] } },
+    project: {
+      full: async chat => { desktopProjections++; return { chatId: chat.id, huge: chat.id === 'big' ? 'h'.repeat(5000) : 's' } },
+      cached: async (_chat, prev) => prev
+    },
+    activity: () => ({ busy: false }),
+    foregroundRunning: () => false,
+    trace: { stage: (_name, fn) => fn(), state() {} },
+    synchronize: (_id, view) => ({ view }),
+    maxViewBytes: 2048
+  })
+  await desktop.read('s-big')
+  await desktop.read('s-big')
+  assert.equal(desktopProjections, 1, '桌面端活跃大视图应命中缓存而非每次重建')
+  assert.equal(desktopChatReads, 1, '桌面端命中视图缓存后不应再次触发全量 readChat')
+  // 切换至另一个会话时，自然淘汰之前的超大视图。
+  await desktop.read('s-small')
+  await desktop.read('s-big')
+  assert.equal(desktopProjections, 3, '切换会话后旧大视图已被淘汰，切回时重新投影')
 })

@@ -7,12 +7,63 @@ export function createSessionViewSync({ maxReaders = 32 } = {}) {
   const readers = new Map()
   const fieldHashes = createImmutableTurnFields()
   const messageHashes = createIndexedArrayApi()
-  const immutableHashes = new WeakMap()
+  // Two-generation WeakMap for structural Merkle hashing over frozen subtrees:
+  // shared subtrees across floors are hashed once instead of JSON.stringify-ing
+  // hundreds of MB of repeated variables on cold view reads, and V8 WeakMap
+  // metadata stays bounded across revisions.
+  let immutableHashes = new WeakMap(), previousHashes = new WeakMap(), hashCount = 0, hashDepth = 0
   function hashValue(value) {
-    if (isImmutableJson(value) && immutableHashes.has(value)) return immutableHashes.get(value)
-    const hash = createHash('sha256').update(JSON.stringify(value)).digest('hex')
-    if (isImmutableJson(value)) immutableHashes.set(value,hash)
-    return hash
+    if (value === null) return 'n'
+    switch (typeof value) {
+      case 'string': return 's:' + value.length + ':' + (value.length <= 256 ? value : createHash('sha256').update(value).digest('hex'))
+      case 'number': return 'd:' + (Number.isFinite(value) ? (Object.is(value, -0) ? '0' : String(value)) : 'null')
+      case 'boolean': return value ? 't' : 'f'
+      case 'undefined': return 'u'
+      default: if (typeof value !== 'object') return 'u'
+    }
+    const imm = isImmutableJson(value)
+    if (imm) {
+      if (immutableHashes.has(value)) return immutableHashes.get(value)
+      if (previousHashes.has(value)) {
+        const cached = previousHashes.get(value)
+        immutableHashes.set(value, cached)
+        hashCount++
+        return cached
+      }
+      if (hashDepth === 0 && hashCount > (1 << 18)) {
+        previousHashes = immutableHashes
+        immutableHashes = new WeakMap()
+        hashCount = 0
+      }
+    }
+    if (typeof value.toJSON === 'function') {
+      const digest = 'J:' + createHash('sha256').update(String(JSON.stringify(value))).digest('hex')
+      if (imm) { immutableHashes.set(value, digest); hashCount++ }
+      return digest
+    }
+    const h = createHash('sha256')
+    hashDepth++
+    try {
+      if (Array.isArray(value)) {
+        h.update('A:' + value.length + ':')
+        for (let i = 0; i < value.length; i++) {
+          const child = value[i]
+          h.update(child === undefined || typeof child === 'function' || typeof child === 'symbol' ? 'n' : hashValue(child))
+          h.update('\0')
+        }
+      } else {
+        h.update('O:')
+        for (const key in value) {
+          if (!Object.hasOwn(value, key)) continue
+          const child = value[key]
+          if (child === undefined || typeof child === 'function' || typeof child === 'symbol') continue
+          h.update(String(key.length) + ':' + key + '=' + hashValue(child) + '\0')
+        }
+      }
+    } finally { hashDepth-- }
+    const digest = 'H:' + h.digest('hex')
+    if (imm) { immutableHashes.set(value, digest); hashCount++ }
+    return digest
   }
   function parts(view, keyedReceipts) {
     const result = new Map()

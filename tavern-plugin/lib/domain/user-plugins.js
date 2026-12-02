@@ -57,7 +57,7 @@ export async function apply(ctx, config) {
     // on failure. The guard remains alive so one broken plugin cannot stop DSH.
     release = registerRunningUserPlugin(${JSON.stringify(name)}, { folder: ${JSON.stringify(folder)}, sha256: ${JSON.stringify(sha256)}, bound: ${JSON.stringify(bound)}, origin: ${JSON.stringify(origin)}, cardIds: ${JSON.stringify(cardIds)}, runtimeName: name })
     ctx.effect?.(() => release)
-    child = ctx.plugin({ name, apply: childContext => plugin.apply(childContext, config) })
+    child = ctx.plugin({ name, inject: plugin.inject, apply: childContext => plugin.apply(childContext, config) })
     await child.await()
     record({ ok: true })
     clearRestart()

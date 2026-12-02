@@ -267,7 +267,7 @@ export async function projectWorldBookTemplates(input = {}) {
   const useBatch = templates.length > 0 && runtime.projectionScopeChanges === true && typeof runtime.renderProjections === 'function' && !input.renderCache?.size
   const batch = useBatch
     ? await runtime.renderProjections(templates.map(entry => ({ template: templateBody(entry.content), randomRef: entry.ref })),
-      { ...templateContext, scopes, randomSeed: input.randomSeed, captureScopeChanges: true, readOnlyBatch: true }) : null
+      { ...templateContext, scopes, randomSeed: input.randomSeed, captureScopeChanges: true }) : null
   if (useBatch && (!Array.isArray(batch) || batch.length !== templates.length || batch.some(result =>
     typeof result?.ok !== 'boolean' || (result.ok && !Array.isArray(result.scopeChanges))))) {
     const error = new Error('世界书模板批量结果不完整，请刷新酒馆页面后重试')

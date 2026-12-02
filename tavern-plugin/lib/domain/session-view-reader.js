@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { helperMessagesComplete, completeTavernHelperContext } from './tavern-helper-context.js'
 import { projectSceneImageState, projectChatBackgroundConfig } from './chat-session-state.js'
-import { mobileScaled } from './mobile-runtime.js'
+import { isMobileRuntime, mobileScaled } from './mobile-runtime.js'
 
 function estimateViewBytes(value, seen = new Set()) {
   if (typeof value === 'string') return 24 + value.length * 2
@@ -14,7 +14,10 @@ function estimateViewBytes(value, seen = new Set()) {
     return total
   }
   let total = 64
-  for (const key of Object.keys(value)) total += 24 + key.length * 2 + estimateViewBytes(value[key], seen)
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue
+    total += 24 + key.length * 2 + estimateViewBytes(value[key], seen)
+  }
   return total
 }
 
@@ -22,7 +25,7 @@ function measureView(value) {
   try { return estimateViewBytes(value) } catch { return Number.POSITIVE_INFINITY }
 }
 
-function createBoundedMap(maxEntries, maxBytes) {
+function createBoundedMap(maxEntries, maxBytes, allowPinned = false) {
   const entries = new Map()
   let bytes = 0
   function remove(key) {
@@ -40,7 +43,14 @@ function createBoundedMap(maxEntries, maxBytes) {
   }
   function put(key, entry, size = measureView(entry?.view)) {
     remove(key)
-    if (!(maxEntries > 0) || !(maxBytes > 0) || size > maxBytes) return false
+    if (!(maxEntries > 0) || !(maxBytes > 0) || !Number.isFinite(size)) return false
+    if (size > maxBytes) {
+      if (!allowPinned) return false
+      for (const existingKey of [...entries.keys()]) remove(existingKey)
+      entries.set(key, { ...entry, bytes: size })
+      bytes += size
+      return true
+    }
     while (entries.size && (entries.size >= maxEntries || bytes + size > maxBytes)) {
       remove(entries.keys().next().value)
     }
@@ -99,21 +109,23 @@ function canProjectDirty(previous, chat, indices, changedHeaderFields) {
 export function createSessionViewReader({ readState, readChat, readChanges, readViewDelta, readOpeningWindow, readStoryWindow, readStoryVersion, project, activity,
   trace, foregroundRunning, synchronize, resourceVersion = async () => '', storyResourceVersion = project?.storyVersion ?? resourceVersion,
   maxViewEntries = mobileScaled(12, 2), maxStoryEntries = mobileScaled(12, 4), maxOpeningEntries = mobileScaled(12, 4),
-  maxViewBytes = mobileScaled(96, 32) * 1024 * 1024, maxStoryBytes = mobileScaled(96, 24) * 1024 * 1024, maxOpeningBytes = mobileScaled(64, 24) * 1024 * 1024 }) {
-  // 桌面端保留较宽的会话切页缓存；手机内存有限，限制条数与总字节预算，避免长存档视图长期钉住堆空间，
+  maxViewBytes = mobileScaled(96, 32) * 1024 * 1024, maxStoryBytes = mobileScaled(96, 24) * 1024 * 1024, maxOpeningBytes = mobileScaled(64, 24) * 1024 * 1024,
+  allowPinned = !isMobileRuntime() }) {
+  // 桌面端保留较宽的会话切页缓存，并在单活跃视图超预算时仅保留该活跃项避免缓存雪崩；
+  // 手机内存有限，限制条数与总字节预算，避免长存档视图长期钉住堆空间，
   // 同时留出 32 MiB 完整视图与 24 MiB 窗口视图预算容纳长 MVU 对话，避免因估算略超上限导致反复全量重投。
-  const cache = createBoundedMap(maxViewEntries, maxViewBytes)
-  const openingCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes)
+  const cache = createBoundedMap(maxViewEntries, maxViewBytes, allowPinned)
+  const openingCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes, allowPinned)
   const openingByRequest = new Map()
   const openingPending = new Map()
   const openingNegative = new Map()
-  const helperContextCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes)
+  const helperContextCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes, allowPinned)
   const helperContextBySession = new Map()
   const helperContextPending = new Map()
   const helperContextInFlight = new Map()
-  const helperWindows = createBoundedMap(maxViewEntries, maxViewBytes)
+  const helperWindows = createBoundedMap(maxViewEntries, maxViewBytes, allowPinned)
   // 故事窗口的投影比视图投影更贵：同一份窗口快照被重复请求时直接复用，但同一局只保留当前 revision。
-  const storyCache = createBoundedMap(maxStoryEntries, maxStoryBytes)
+  const storyCache = createBoundedMap(maxStoryEntries, maxStoryBytes, allowPinned)
   const storyPending = new Map()
   const pending = new Map()
   function rememberLookup(map, key, value, limit = 16) {
@@ -414,6 +426,12 @@ export function createSessionChatReader({ registry, needsAdoption, adopt }) {
     const chat = await registry.resolve(sessionId)
     return chat && needsAdoption(chat) ? adopt(chat) : chat
   }
+  async function readReadOnly(sessionId) {
+    const chat = typeof registry.resolveReadOnly === 'function'
+      ? await registry.resolveReadOnly(sessionId)
+      : await registry.resolve(sessionId)
+    return chat && needsAdoption(chat) ? adopt(chat) : chat
+  }
   async function readState(sessionId) {
     const state = await registry.resolveState(sessionId)
     return state && needsAdoption(state) ? read(sessionId) : state
@@ -430,7 +448,7 @@ export function createSessionChatReader({ registry, needsAdoption, adopt }) {
     const adopted = await read(sessionId)
     return adopted ? projectChatBackgroundConfig(adopted) : undefined
   }
-  return Object.freeze({ read, readState, readSceneImageState, readBackgroundConfig })
+  return Object.freeze({ read, readReadOnly, readState, readSceneImageState, readBackgroundConfig })
 }
 
 // Narrow caller fields still need the identity/adoption fields used by routing.

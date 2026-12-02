@@ -43,8 +43,15 @@ export function projectChatSessionState(chat, options = {}) {
   for (const key of ['id', 'sessionId', '_storageRevision', 'mode', 'cardPath', 'cardContextRevision',
     'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks', 'disabledWritingSkills', 'contextCompaction', 'updatedAt', 'timeline', 'candidateAgent',
     'cardName', 'requestMode', 'statusBarPlacement', 'statusSections', 'webSearchEnabled', 'candidates', 'taskMailbox', 'regenInProgress',
-    'settleError', 'scriptState', 'ledger', 'hiddenDshErrorTurns', 'suppressedDshTurns', 'replacingDshTurns', 'failedRegenerationTarget', 'regeneratedDshTurns', 'userInputEdits', 'tavernHelperLifecycleRevision']) {
+    'settleStatus', 'settleError', 'scriptState', 'ledger', 'ledgerTask', 'hiddenDshErrorTurns', 'suppressedDshTurns', 'replacingDshTurns', 'failedRegenerationTarget', 'regeneratedDshTurns', 'userInputEdits', 'tavernHelperLifecycleRevision']) {
     if (Object.hasOwn(chat, key)) selected[key] = chat[key]
+  }
+  if (chat.mvu && typeof chat.mvu === 'object') {
+    selected.mvu = {
+      ...(Object.hasOwn(chat.mvu, 'enabled') ? { enabled: chat.mvu.enabled } : {}),
+      ...(Object.hasOwn(chat.mvu, 'owner') ? { owner: chat.mvu.owner } : {}),
+      ...(chat.mvu.openingInitialization ? { openingInitialization: chat.mvu.openingInitialization } : {})
+    }
   }
   if (chat.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object') {
     const damperOutcome = chat.regenRecovery.candidateFrame?.source?.narrativeDamperOutcome ?? chat.regenRecovery.damperOutcome
@@ -102,7 +109,9 @@ export function settlementTurn(chat) {
     const messages = Array.isArray(chat && chat.messages) ? chat.messages : []
     for (let index = messages.length - 1; index >= 0; index--) {
       const message = messages[index]
-      if (message && message.role === 'assistant' && Number.isFinite(Number(message.turn))) return Number(message.turn)
+      if (message && message.role === 'assistant'
+        && !(message.placeholder === true && message.regenerationDiscarded !== true)
+        && Number.isFinite(Number(message.turn))) return Number(message.turn)
     }
     return 0
   }

@@ -1,4 +1,5 @@
-import { diffJson } from './json-mutation.js'
+import { applyJsonChangesShared, diffJson } from './json-mutation.js'
+import { cloneJsonLike } from './copy-json-tree.js'
 import { projectSceneImageState, projectDisplayRuntimeState, projectChatBackgroundConfig } from './chat-session-state.js'
 import { isDeepStrictEqual } from 'node:util'
 import { isScopedMessages } from './scoped-messages.js'
@@ -9,7 +10,8 @@ const MISSING = Symbol('missing')
 
 function clone(value) {
   // Preserve the merge sentinel so the parent omits deleted fields.
-  return value === undefined || value === MISSING ? value : structuredClone(value)
+  // Avoid V8 structuredClone TwoByteString duplication on large multi-floor saves.
+  return value === undefined || value === MISSING ? value : cloneJsonLike(value)
 }
 
 // A preparation draft owns metadata only. Full read()/write() isolation is unchanged.
@@ -192,6 +194,13 @@ export function createChatPersistence(options = {}) {
     return remember(normalize(value))
   }
 
+  // Read-only full Chat with frozen shared floors; never remember it as a writable baseline.
+  async function readReadOnly(chatId) {
+    if (typeof records.readReadOnly !== 'function') return read(chatId)
+    const value = await records.readReadOnly(chatId)
+    return value === undefined ? undefined : normalize(value)
+  }
+
   // Detached read-only projection; never remember it as a stale-write baseline.
   async function readSessionState(chatId, options) {
     if (typeof records.readSessionState !== 'function') return read(chatId)
@@ -261,6 +270,26 @@ export function createChatPersistence(options = {}) {
     if (!baseline || baseline.id !== input.id || baseline.sessionId !== input.sessionId
       || !Number.isSafeInteger(baseline[STORAGE_REVISION]) || !Array.isArray(input.messages)
       || Object.hasOwn(baseline,'messages')) throw new Error('无效的 Chat 字段保存基线')
+    // Fast CAS path: when no concurrent writer moved _storageRevision, diff directly against
+    // the baseline and commit with a minimal returnProjection instead of reading, cloning and
+    // three-way merging the entire multi-megabyte header twice.
+    const { messages: _inputMessages, ...desiredShallow } = input
+    const fastChanges = diffJson(baseline, desiredShallow).filter(change => !chatStampPath(change.path))
+    const fastSaved = await patch(input.id, baseline[STORAGE_REVISION], fastChanges, {
+      ...metadata,
+      returnProjection: ['id', STORAGE_REVISION, 'updatedAt']
+    })
+    if (fastSaved) {
+      const headChanges = [
+        ...fastChanges,
+        { op: 'set', path: [STORAGE_REVISION], value: fastSaved[STORAGE_REVISION] },
+        ...(Object.hasOwn(fastSaved, 'updatedAt') ? [{ op: 'set', path: ['updatedAt'], value: fastSaved.updatedAt }] : [])
+      ]
+      const head = applyJsonChangesShared(baseline, headChanges)
+      input[STORAGE_REVISION] = fastSaved[STORAGE_REVISION]
+      if (Object.hasOwn(fastSaved, 'updatedAt')) input.updatedAt = fastSaved.updatedAt
+      return head
+    }
     const desired = captureChatHeader(input)
     for (let attempt=0;attempt<5;attempt++) {
       let selected = await records.readSlice(input.id, [])
@@ -398,5 +427,5 @@ export function createChatPersistence(options = {}) {
   }
 
   const writersSince = (chatId, revision) => records.writersSince?.(chatId, revision) ?? []
-  return Object.freeze({ read, readWindow, readWorldSnapshot, readRecentSummaries, readHelperContext, readSessionState, readSceneImageState, readSettlementCheckpoint, readBackgroundConfig, readDisplayRuntimeState, readSlice, readSettlementBase, readChangedSlice, readChangedIndices, readViewDelta, patch, readRevision, write, writeHeader, update, version, remove, writersSince })
+  return Object.freeze({ read, readReadOnly, readWindow, readWorldSnapshot, readRecentSummaries, readHelperContext, readSessionState, readSceneImageState, readSettlementCheckpoint, readBackgroundConfig, readDisplayRuntimeState, readSlice, readSettlementBase, readChangedSlice, readChangedIndices, readViewDelta, patch, readRevision, write, writeHeader, update, version, remove, writersSince })
 }

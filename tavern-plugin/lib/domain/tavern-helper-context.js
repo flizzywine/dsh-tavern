@@ -1,5 +1,6 @@
 import { createIndexedArrayApi } from './indexed-array.js'
 import { freezeJson, createImmutableTurnFields } from './freeze-json.js'
+import { cloneJsonLike } from './copy-json-tree.js'
 const helperTurns = createImmutableTurnFields()
 const helperIndex = createIndexedArrayApi({valid: row => Boolean(row && !row.stub)})
 import { assertPluginJson } from './tavern-chat-plugin-data.js'
@@ -11,8 +12,8 @@ function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
-function clone(value) {
-  return value === undefined ? undefined : structuredClone(value)
+function clone(value, memo = null, preserveImmutable = false) {
+  return value === undefined ? undefined : cloneJsonLike(value, memo, preserveImmutable)
 }
 
 function selectedSwipe(message) {
@@ -90,16 +91,21 @@ export function projectTavernHelperMessage(source, messageId, options = {}) {
   const swipes = Array.isArray(source.swipes) && source.swipes.length > 0
     ? source.swipes.map(str)
     : [str(source.projectionText ?? source.sourceText ?? source.text)]
-  const variables = Array.isArray(source.variables) ? clone(source.variables) : []
+  const immutable = options.immutable === true
+  const memo = immutable ? (options.memo || null) : null
+  const variables = Array.isArray(source.variables) ? clone(source.variables, memo, immutable) : []
+  const activeVariables = options.omitActiveVariables === true
+    ? {}
+    : (immutable ? (variables[swipeId] || {}) : clone(variables[swipeId] || {}))
   const projected = {
-    pluginData: clone(source.tavernPluginData || {}),
+    pluginData: clone(source.tavernPluginData || {}, memo, immutable),
     message_id: messageId,
     role: tavernHelperRole(source),
     message: swipes[swipeId] ?? swipes[0] ?? '',
     swipe_id: swipeId,
     swipes,
     swipes_data: variables,
-    variables: options.omitActiveVariables === true ? {} : clone(variables[swipeId] || {})
+    variables: activeVariables
   }
   if (source.role === 'tavern-helper') {
     projected.is_hidden = source.tavernHidden === true
@@ -156,11 +162,13 @@ export function projectTavernHelperContext(chat, options = {}) {
     && options.previousContext.chatId === str(chat.id)
     && options.previousContext.lifecycleRevision === Math.max(0,Number(chat.tavernHelperLifecycleRevision)||0)
   const omitActiveVariables = options.omitActiveVariables === true
+  const immutable = options.indexed === true
+  const memo = immutable ? new WeakMap() : null
   if (indexedReuse) {
     const turns = []
     messages = helperIndex.update(previousMessages,[...dirty].sort((a,b)=>a-b).map(id => {
       const source = sources[id]
-      const projected = freezeJson(projectTavernHelperMessage(source,id,{omitActiveVariables}))
+      const projected = freezeJson(projectTavernHelperMessage(source,id,{omitActiveVariables,immutable,memo}))
       if (id >= previousMessages.length) {
         const mapping = {}
         rememberAssistantTurn(mapping, source, id, projected.role)
@@ -185,7 +193,7 @@ export function projectTavernHelperContext(chat, options = {}) {
     } else if (index < skeletonUntil) {
       projected = projectTavernHelperMessageSkeleton(source, messageId)
     } else {
-      projected = projectTavernHelperMessage(source, messageId, { omitActiveVariables })
+      projected = projectTavernHelperMessage(source, messageId, { omitActiveVariables, immutable, memo })
     }
     messages.push(projected)
     rememberAssistantTurn(turnMessageIds, source, messageId, projected.role)
@@ -225,7 +233,7 @@ export function completeTavernHelperContext(context, payload) {
   for (let offset = 0; offset < payload.messages.length; offset++) {
     const row = payload.messages[offset], id = pending.from + offset
     if (!row || row.message_id !== id || row.stub || id < 0 || id >= source.length) return null
-    entries.push([id, freezeJson(structuredClone(row))])
+    entries.push([id, freezeJson(clone(row))])
   }
   const messages = helperIndex.update(helperIndex.info(source) ? source : helperIndex.from(source.map(freezeJson)), entries, source.length)
   if (!helperMessagesComplete(messages)) return null

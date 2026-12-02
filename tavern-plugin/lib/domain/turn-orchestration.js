@@ -1,4 +1,5 @@
 import { bodyGenerationFailure } from './body-generation-failure.js'
+import { closeBodyOperationAsTerminal, retireUncommittedBodyPlaceholders } from './story-timeline.js'
 import { extractForegroundStoryChoices } from './candidate-generation.js'
 import { stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
 import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
@@ -447,6 +448,35 @@ export function createTurnOrchestrator(options) {
     const userText = str(input && (input.userText !== undefined ? input.userText : input.text)).trim()
     const attachments = inputAttachments(input && input.userContent)
     if (!sessionId || !requestId || (!userText && attachments.length === 0)) throw new Error('玩家输入缺少会话、请求号或内容')
+    // Fast bounded path: read only scalar header fields + recent tail rows and append via
+    // patchChat instead of loading, deep-cloning and diffing a 50+ MB full chat history.
+    if (typeof store.readChatSlice === 'function' && typeof store.patchChat === 'function') {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const meta = await store.readChatSlice(sessionId, [], ['id', 'mode', '_storageRevision'])
+        if (!meta) throw new Error('当前会话没有绑定人物卡')
+        const mode = meta.chat.mode || 'story'
+        if (!['story', 'script'].includes(mode)) return { saved: false, mode }
+        if (!meta.denseMessages || !Number.isSafeInteger(meta.messageCount) || !Number.isSafeInteger(meta.chat._storageRevision)) break
+        const count = meta.messageCount
+        const tailStart = Math.max(0, count - 16)
+        const tailIndices = Array.from({ length: count - tailStart }, (_, i) => tailStart + i)
+        const tail = tailIndices.length ? await store.readChatSlice(sessionId, tailIndices, ['id', 'mode', '_storageRevision']) : meta
+        if (!tail?.denseMessages || tail.chat.id !== meta.chat.id || tail.chat._storageRevision !== meta.chat._storageRevision || tail.messageCount !== count) continue
+        const tailRows = tailIndices.length ? tail.chat.messages : []
+        const existingOffset = tailRows.findLastIndex(row => row?.role === 'user' && str(row.source?.rpcId).trim() === requestId)
+        if (existingOffset >= 0) {
+          const existingRow = tailRows[existingOffset]
+          if (str(existingRow.sourceText ?? existingRow.text).trim() !== userText) throw new Error('同一请求号的玩家输入内容不一致')
+          return { saved: true, mode, requestId, messageIndex: tailStart + existingOffset, duplicate: true }
+        }
+        const row = { role: 'user', text: userText, sourceText: userText, ts: now(), native: true, placeholder: true,
+          source: { kind: 'user', rpcId: requestId }, ...(attachments.length ? { inputAttachments: attachments } : {}) }
+        const patched = await store.patchChat(meta.chat.id, meta.chat._storageRevision, [
+          { op: 'splice', path: ['messages'], index: count, deleteCount: 0, items: [row] }
+        ], { source: 'player.input', requestId, returnProjection: ['id', '_storageRevision', 'updatedAt'] })
+        if (patched) return { saved: true, mode, requestId, messageIndex: count, duplicate: false }
+      }
+    }
     const chat = await store.chatForSession(sessionId)
     if (chat === undefined) throw new Error('当前会话没有绑定人物卡')
     const mode = chat.mode || 'story'
@@ -567,7 +597,7 @@ export function createTurnOrchestrator(options) {
       }
       // An already saved player row is updated in place; only the assistant is appended.
       const rows = savedUser ? [assistant] : withUser ? [user, assistant] : [assistant]
-      let selected = store.readChatSlice ? await store.readChatSlice(input.sessionId, []) : null
+      let selected = store.readChatSlice ? await store.readChatSlice(input.sessionId, [], ['id', '_storageRevision']) : null
       if (selected?.denseMessages && store.patchChat && Number.isSafeInteger(selected.messageCount)) {
         const baseline = preparationBase
         const revision = Number(baseline?._storageRevision)
@@ -577,10 +607,10 @@ export function createTurnOrchestrator(options) {
         const userIndex = savedUserIndex >= 0 ? savedUserIndex : withUser ? count : null
         const assistantIndex = count + rows.length - 1
         operation.placeholder = { userIndex, assistantIndex }
-        const header = captureChatHeader(chat)
-        const prepared = diffJson(baseline, header).filter(change => !storageStamp(change))
+        const { messages: _chatMessages, ...headerShallow } = chat
+        const prepared = diffJson(baseline, headerShallow).filter(change => !storageStamp(change))
         let refreshedFrame
-        const receipt = await commitChatFields(store.patchChat, chat.id, { source: 'foreground.prepare' }, async attempt => {
+        const receipt = await commitChatFields(store.patchChat, chat.id, { source: 'foreground.prepare', returnProjection: ['id', '_storageRevision', 'updatedAt'] }, async attempt => {
           if (attempt > 0) selected = await store.readChatSlice(input.sessionId, [])
           if (!selected?.denseMessages || selected.chat.id !== chat.id || selected.messageCount !== count) {
             throw conflict('message-layout-changed', { revision, count, currentCount: selected?.messageCount })
@@ -593,6 +623,13 @@ export function createTurnOrchestrator(options) {
           let refreshNeeded = false
           refreshedFrame = undefined
           if (currentRevision !== revision) {
+            if (attempt === 0) {
+              selected = await store.readChatSlice(input.sessionId, [])
+              if (!selected?.denseMessages || selected.chat.id !== chat.id || selected.messageCount !== count) {
+                throw conflict('message-layout-changed', { revision, count, currentCount: selected?.messageCount })
+              }
+              if (selected.chat._storageRevision !== currentRevision) return undefined
+            }
             // Other parts of Tavern keep writing while a turn is prepared (settlement, candidates, template
             // display, stage direction, card scripts). Like any header write, their fields merge with the
             // preparation's own; only an edit of the same field, or a story that moved, stops the turn.
@@ -1423,16 +1460,16 @@ export function createTurnOrchestrator(options) {
   }
 
   async function recordFailure(input) {
-    const chat = await store.chatForSession(input.sessionId)
-    if (chat === undefined) return false
+    const target = await store.chatForSession(input.sessionId)
+    if (target === undefined) return false
     // A failed candidate is not a failure of the visible story round. Its native
     // attempt is cleaned by regenerationRecovery.abort(), without touching the
     // old body, later inputs or their variables.
-    if (chat.regenInProgress === true && chat.regenRecovery?.candidateFrame?.kind === 'foreground') return false
+    if (target.regenInProgress === true && target.regenRecovery?.candidateFrame?.kind === 'foreground') return false
     const turn = Math.max(0, Number(input.turn) || 0)
     // The turn's own check names its failure first; the turn end then reports the same one.
-    if (chat.foregroundError && Number(chat.foregroundError.turn) === turn) return false
-    chat.foregroundError = {
+    if (target.foregroundError && Number(target.foregroundError.turn) === turn) return false
+    const failureRecord = {
       turn,
       requestId: str(input.requestId).trim(),
       code: str(input.code).trim() || 'foreground-failed',
@@ -1440,7 +1477,33 @@ export function createTurnOrchestrator(options) {
       ...(input.failure ? { failure: bodyGenerationFailure(input.failure) } : {}),
       at: now()
     }
-    await store.writeChat(chat, { source: 'foreground.failure' })
+    const applyFailure = chat => {
+      if (chat.regenInProgress === true && chat.regenRecovery?.candidateFrame?.kind === 'foreground') return undefined
+      if (chat.foregroundError && Number(chat.foregroundError.turn) === turn) return undefined
+      chat.foregroundError = failureRecord
+      if ((chat.mode || 'story') === 'story' || (chat.mode || 'story') === 'script') {
+        const operation = Object.values(timeline.inspect({ chat }).operations).find(item =>
+          item.kind === 'body' && item.status === 'running' && Number(item.turn) === turn)
+        if (operation !== undefined) {
+          chat = timeline.complete({ chat, operationId: operation.id, basedOn: operation.basedOn, outcome: { status: 'failed' } }).chat
+          retireUncommittedBodyPlaceholders(chat, [operation])
+        }
+      }
+      return chat
+    }
+    if (typeof store.updateChat === 'function') {
+      let recorded = false
+      await store.updateChat(target.id, current => {
+        const next = applyFailure(current)
+        if (!next) return undefined
+        recorded = true
+        return next
+      }, { source: 'foreground.failure' })
+      return recorded
+    }
+    const next = applyFailure(target)
+    if (!next) return false
+    await store.writeChat(next, { source: 'foreground.failure' })
     return true
   }
 
@@ -1476,45 +1539,31 @@ export function createTurnOrchestrator(options) {
         changed = true
       }
       if ((chat.mode || 'story') === 'story' || (chat.mode || 'story') === 'script') {
-        const operation = Object.values(timeline.inspect({ chat }).operations).find(function (item) {
-          return item.kind === 'body' && item.status === 'running' && Number(item.turn) === turn
+        const operations = Object.values(timeline.inspect({ chat }).operations).filter(function (item) {
+          return item.kind === 'body' && item.status === 'running' && Number(item.turn) <= turn
         })
-        if (operation !== undefined) {
-          const placeholder = operation.placeholder
-          const failed = timeline.complete({ chat, operationId: operation.id, basedOn: operation.basedOn, outcome: { status: 'failed' } })
-          chat = failed.chat
-          changed = true
-          if (placeholder) {
-            const rows = [
-              { index: placeholder.assistantIndex, role: 'assistant' },
-              { index: placeholder.userIndex, role: 'user' }
-            ].filter(row => validMessageIndex(row.index)).sort((a, b) => b.index - a.index)
-            for (const row of rows) {
-              const message = chat.messages[row.index]
-              if (message?.placeholder === true && message.role === row.role
-                && (row.role !== 'assistant' || Number(message.turn) === turn)) {
-                if (row.role === 'user' && str(message.source?.rpcId).trim()) {
-                  // Generation failure retires only its assistant. The player's
-                  // durable input stays at the same index and can be prepared again.
-                  chat.messages[row.index] = { ...message }
-                  delete chat.messages[row.index].placeholder
-                } else chat.messages.splice(row.index, 1)
-              }
+        if (operations.length > 0) {
+          const closed = []
+          for (const operation of operations) {
+            if (Number(operation.turn) === turn) {
+              const failed = timeline.complete({ chat, operationId: operation.id, basedOn: operation.basedOn, outcome: { status: 'failed' } })
+              chat = failed.chat
+            } else {
+              closeBodyOperationAsTerminal(chat.timeline?.operations?.[operation.id], {
+                now,
+                fallbackStatus: 'cancelled',
+                interruptError: '清理未完成回合时已中止旧的正文操作'
+              })
             }
+            closed.push(operation)
           }
-        } else if (!Object.values(timeline.inspect({ chat }).operations).some(function (item) {
-          return item.kind === 'body' && item.status === 'running'
-        })) {
-          // A turn that failed or aborted before prepare created an operation still
-          // left appendUser's placeholder flag on the tail row; retire that flag so
-          // unansweredTailIndex recognizes it for regeneration just like post-prepare failures.
-          const tailIndex = Array.isArray(chat.messages) ? chat.messages.length - 1 : -1
-          const tail = tailIndex >= 0 ? chat.messages[tailIndex] : null
-          if (tail?.role === 'user' && tail.native === true && tail.placeholder === true && str(tail.source?.rpcId).trim()) {
-            chat.messages[tailIndex] = { ...tail }
-            delete chat.messages[tailIndex].placeholder
-            changed = true
-          }
+          retireUncommittedBodyPlaceholders(chat, closed)
+          changed = true
+        } else {
+          const failedOp = Object.values(timeline.inspect({ chat }).operations).find(function (item) {
+            return item.kind === 'body' && item.status === 'failed' && Number(item.turn) === turn
+          })
+          if (retireUncommittedBodyPlaceholders(chat, failedOp ? [failedOp] : [])) changed = true
         }
       }
       return changed ? chat : undefined

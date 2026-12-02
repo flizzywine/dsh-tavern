@@ -46,3 +46,17 @@ test('the ambience holds with the music when the player leaves the stage (away) 
  f.setAway(false);assert.equal(f.holds.at(-1),false)
  f.scope.dispose()
 })
+
+test('hidden restored tab defers voice and avatar prefetch until first visibility',()=>{
+ const characters=[1,2].map(n=>({avatarMedia:{default:{ref:{packId:'p',id:n},revision:1}}}))
+ const f=fixture({characters})
+ f.input.document.hidden=true
+ f.scope.start()
+ assert.equal(f.calls.includes('voice'),false,'隐藏标签页冷启动不应预合成语音')
+ assert.equal(f.pending.length,0,'隐藏标签页冷启动不应预拉取头像资源')
+ f.input.document.hidden=false
+ f.events.get('visibilitychange')()
+ assert.equal(f.calls.filter(x=>x==='voice').length,1,'切回可见后立即预合成一次语音')
+ assert.equal(f.pending.length,2,'切回可见后立即预拉取头像资源')
+ f.scope.dispose()
+})

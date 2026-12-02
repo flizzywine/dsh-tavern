@@ -1,5 +1,6 @@
 import {recordBlock} from './conversation-page-store.js'
 import {createIncrementalJsonState} from './incremental-json-state.js'
+import {copyJsonTree} from './copy-json-tree.js'
 
 /** One transaction's private JSON tree builder. Intermediate roots never escape
  * to disk. Flush only nodes reachable from the roots that the head will publish.
@@ -9,13 +10,13 @@ export function createBufferedJsonRecords({read,writeMany}){
  const pending=new Map(),loaded=new Map()
  const tree=createIncrementalJsonState({
   async read(ref){
-   if(pending.has(ref))return structuredClone(pending.get(ref))
+   if(pending.has(ref))return copyJsonTree(pending.get(ref))
    if(!loaded.has(ref))loaded.set(ref,await read(ref))
-   return structuredClone(loaded.get(ref))
+   return copyJsonTree(loaded.get(ref))
   },
   async write(value){
-   const {bytes,ref}=recordBlock(value)
-   if(!pending.has(ref))pending.set(ref,JSON.parse(bytes).value)
+   const {ref}=recordBlock(value)
+   if(!pending.has(ref))pending.set(ref,copyJsonTree(value))
    return ref
   }
  })

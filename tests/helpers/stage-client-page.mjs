@@ -194,13 +194,19 @@ export function stageClientPageScript(seams = [], stageBuild) {
   if (!cachedClient) {
     const text = stageClientModuleAsScript(readFileSync(new URL('packages/dsh-tavern-stage/lib/client.js', tavern), 'utf8').replace(/\r\n/g, '\n'))
     const at = text.lastIndexOf('stageClientPlugin;')
-    cachedClient = '(()=>{' + text.slice(0, at) + 'return stageClientPlugin;' + text.slice(at + 'stageClientPlugin;'.length) + '\n})()'
+    const themeFamilies = readFileSync(new URL('packages/dsh-tavern-stage/lib/client/stage-theme-families.mjs', tavern), 'utf8').replace(/^[\s\S]*?export const STAGE_THEME_PARTS = /, '').replace(/;\s*$/, '')
+    const assetPackViews = readFileSync(new URL('packages/dsh-tavern-stage/lib/client/stage-asset-pack-ui.mjs', tavern), 'utf8').replace(/\bexport\s*\{createStageAssetPackViews\};\s*$/, '\nreturn createStageAssetPackViews;')
+    const preload = 'window.__dshStageThemeFamilies=' + themeFamilies + ';window.__dshStageAssetPackViews=(()=>{"use strict";\n' + assetPackViews + '\n})();'
+    cachedClient = '(()=>{' + preload + text.slice(0, at) + 'return stageClientPlugin;' + text.slice(at + 'stageClientPlugin;'.length) + '\n})()'
   }
   let client = cachedClient
   if (stageBuild) {
     const text = stageClientModuleAsScript(readFileSync(stageBuild, 'utf8').replace(/\r\n/g, '\n'))
     const at = text.lastIndexOf('stageClientPlugin;')
-    client = '(()=>{' + text.slice(0, at) + 'return stageClientPlugin;' + text.slice(at + 'stageClientPlugin;'.length) + '\n})()'
+    const themeFamilies = readFileSync(new URL('packages/dsh-tavern-stage/lib/client/stage-theme-families.mjs', tavern), 'utf8').replace(/^[\s\S]*?export const STAGE_THEME_PARTS = /, '').replace(/;\s*$/, '')
+    const assetPackViews = readFileSync(new URL('packages/dsh-tavern-stage/lib/client/stage-asset-pack-ui.mjs', tavern), 'utf8').replace(/\bexport\s*\{createStageAssetPackViews\};\s*$/, '\nreturn createStageAssetPackViews;')
+    const preload = 'window.__dshStageThemeFamilies=' + themeFamilies + ';window.__dshStageAssetPackViews=(()=>{"use strict";\n' + assetPackViews + '\n})();'
+    client = '(()=>{' + preload + text.slice(0, at) + 'return stageClientPlugin;' + text.slice(at + 'stageClientPlugin;'.length) + '\n})()'
   }
   for (const [from, to] of seams) {
     if (!client.includes(from)) throw new Error('stage client seam moved: ' + from.slice(0, 80))

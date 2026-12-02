@@ -39,39 +39,95 @@ const ALLOWED_GET = /^\/api\/dsh-tavern\/(?:vendor\/|client-assets\/|remote-asse
 // child in the middle of ordinary play, and every later card-script event then
 // paid a full cold boot before it could run.
 
-export function createServerScriptExecutor({ handle, subscribeSignals, busy = () => false, lingerMs = isMobileRuntime() ? 2 * 60 * 1000 : 5 * 60 * 1000, reapIntervalMs = Math.max(1000, Math.floor(lingerMs / 3)), maxSessions = isMobileRuntime() ? 1 : 4, spawn = fork, logger = console, now = Date.now, maxOldSpaceMb }) {
+function resolveEnvInt(name, fallback, min, max, unit = '') {
+  const raw = process.env[name]
+  if (raw === undefined || raw === '') return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new RangeError(`${name} 必须是 ${min} 到 ${max} 之间的整数${unit}`)
+  }
+  return value
+}
+
+export function createServerScriptExecutor({
+  handle,
+  subscribeSignals,
+  busy = () => false,
+  lingerMs,
+  reapIntervalMs,
+  maxSessions,
+  maxConcurrentStarts,
+  startTimeoutMs = 30 * 1000,
+  spawn = fork,
+  logger = console,
+  now = Date.now,
+  maxOldSpaceMb
+}) {
   const defaultHeapMb = isMobileRuntime() ? 384 : 1024
   const heapMb = Number(maxOldSpaceMb ?? process.env.DSH_TAVERN_SCRIPT_HEAP_MB ?? defaultHeapMb)
   if (!Number.isInteger(heapMb) || heapMb < 128 || heapMb > 4096) throw new RangeError('DSH_TAVERN_SCRIPT_HEAP_MB 必须是 128 到 4096 之间的整数（MB）')
-  const records = new Map(), retryAfter = new Map()
+  const resolvedLingerMs = lingerMs !== undefined
+    ? Number(lingerMs)
+    : resolveEnvInt('DSH_TAVERN_SCRIPT_LINGER_MS', isMobileRuntime() ? 2 * 60 * 1000 : 5 * 60 * 1000, 1000, 60 * 60 * 1000, '（毫秒）')
+  if (!Number.isFinite(resolvedLingerMs) || resolvedLingerMs <= 0) throw new RangeError('lingerMs 必须是正数')
+  const resolvedReapIntervalMs = reapIntervalMs !== undefined ? Number(reapIntervalMs) : Math.max(1000, Math.floor(resolvedLingerMs / 3))
+  const resolvedMaxSessions = maxSessions !== undefined
+    ? Number(maxSessions)
+    : resolveEnvInt('DSH_TAVERN_SCRIPT_MAX_SESSIONS', isMobileRuntime() ? 1 : 4, 1, 16)
+  if (!Number.isInteger(resolvedMaxSessions) || resolvedMaxSessions < 1 || resolvedMaxSessions > 16) {
+    throw new RangeError('DSH_TAVERN_SCRIPT_MAX_SESSIONS 必须是 1 到 16 之间的整数')
+  }
+  const resolvedMaxConcurrentStarts = maxConcurrentStarts !== undefined
+    ? Number(maxConcurrentStarts)
+    : resolveEnvInt('DSH_TAVERN_SCRIPT_MAX_CONCURRENT_STARTS', 1, 1, 8)
+  if (!Number.isInteger(resolvedMaxConcurrentStarts) || resolvedMaxConcurrentStarts < 1 || resolvedMaxConcurrentStarts > 8) {
+    throw new RangeError('DSH_TAVERN_SCRIPT_MAX_CONCURRENT_STARTS 必须是 1 到 8 之间的整数')
+  }
+  const resolvedStartTimeoutMs = Math.max(100, Number(startTimeoutMs) || 30 * 1000)
+  const records = new Map(), retryAfter = new Map(), starting = new Set(), pendingStarts = new Map()
   let failures = 0, disabled = false
   function failed(id) {
     retryAfter.set(id, now() + 5 * 60 * 1000)
     if (++failures >= 3 && !disabled) {
       disabled = true
+      pendingStarts.clear()
       logger.warn('dsh-tavern: 服务端卡脚本运行时多次失败，本次运行改由页面执行卡脚本')
     }
   }
+  function finishStart(id, record) {
+    if (record?.startTimer != null) { clearTimeout(record.startTimer); record.startTimer = null }
+    if (starting.delete(id)) drainStartQueue()
+  }
   function stop(sessionId) {
-    const record = records.get(sessionId)
+    const id = String(sessionId || '')
+    pendingStarts.delete(id)
+    const record = records.get(id)
     if (!record) return
-    records.delete(sessionId)
+    records.delete(id)
+    if (record.startTimer != null) { clearTimeout(record.startTimer); record.startTimer = null }
+    starting.delete(id)
     record.stopSignals()
     record.child.kill('SIGKILL')
-    logger.log('dsh-tavern: 服务端卡脚本运行时已停止', sessionId)
+    logger.log('dsh-tavern: 服务端卡脚本运行时已停止', id)
+    drainStartQueue()
   }
   let reaping = false
   const reaper = setInterval(async () => {
     if (reaping) return
     reaping = true
     try {
+      for (const [id, entry] of [...pendingStarts.entries()]) {
+        if (now() - entry.demandedAt <= resolvedLingerMs) continue
+        if (await Promise.resolve(busy(id)).catch(() => true)) continue
+        if (pendingStarts.get(id) === entry && now() - entry.demandedAt > resolvedLingerMs) pendingStarts.delete(id)
+      }
       for (const record of [...records.values()]) {
-        if (now() - record.demandedAt <= lingerMs) continue
+        if (now() - record.demandedAt <= resolvedLingerMs) continue
         if (await Promise.resolve(busy(record.sessionId)).catch(() => true)) continue
-        if (records.get(record.sessionId) === record && now() - record.demandedAt > lingerMs) stop(record.sessionId)
+        if (records.get(record.sessionId) === record && now() - record.demandedAt > resolvedLingerMs) stop(record.sessionId)
       }
     } finally { reaping = false }
-  }, reapIntervalMs)
+  }, resolvedReapIntervalMs)
   reaper.unref?.()
   async function answer(record, message) {
     const reply = data => { if (record.child.connected) record.child.send({ type: 'fetch-result', id: message.id, ...data }, () => {}) }
@@ -119,17 +175,7 @@ export function createServerScriptExecutor({ handle, subscribeSignals, busy = ()
       reply({ error: String(error?.message || error) })
     }
   }
-  function demand(sessionId) {
-    const id = String(sessionId || '')
-    if (!id) return
-    const existing = records.get(id)
-    if (existing) { existing.demandedAt = now(); return }
-    // A host that cannot run the headless runtime keeps the page path: after
-    // repeated failures stop trying instead of respawning on every claim.
-    if (disabled || now() < (retryAfter.get(id) || 0)) return
-    // At capacity, leave this game to its page (or let it wait for a slot):
-    // evicting would let retained pages of other games restart theirs in a loop.
-    if (records.size >= maxSessions) return
+  function startChild(id, demandedAt) {
     const modules = dirname(dirname(require.resolve('jsdom/package.json')))
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
     const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
@@ -138,16 +184,19 @@ export function createServerScriptExecutor({ handle, subscribeSignals, busy = ()
       execArgv: ['--experimental-vm-modules', '--no-warnings', permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--max-old-space-size=' + heapMb],
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced', windowsHide: true
     })
-    const record = { sessionId: id, child, demandedAt: now(), stderr: '', stopSignals: () => {} }
+    const record = { sessionId: id, child, demandedAt: Math.max(demandedAt, now()), stderr: '', stopSignals: () => {}, startTimer: null }
     records.set(id, record)
+    starting.add(id)
+    record.startTimer = setTimeout(() => finishStart(id, record), resolvedStartTimeoutMs)
+    record.startTimer.unref?.()
     record.stopSignals = subscribeSignals(id, signal => { if (child.connected) child.send({ type: 'signal', signal: { ...signal, snapshot: undefined } }, () => {}) })
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', chunk => { record.stderr = (record.stderr + chunk).slice(-8192) })
     child.on('message', message => {
       if (message.type === 'fetch') void answer(record, message)
       else if (message.type === 'log') logger[message.level === 'error' ? 'error' : message.level === 'warn' ? 'warn' : 'log']('dsh-tavern[server-scripts ' + id.slice(0, 8) + ']', message.message)
-      else if (message.type === 'started') { failures = 0; logger.log('dsh-tavern: 服务端卡脚本运行时已启动', id) }
-      else if (message.type === 'failed') { logger.error('dsh-tavern: 服务端卡脚本运行时启动失败', message.error); stop(id); failed(id) }
+      else if (message.type === 'started') { failures = 0; logger.log('dsh-tavern: 服务端卡脚本运行时已启动', id); finishStart(id, record) }
+      else if (message.type === 'failed') { logger.error('dsh-tavern: 服务端卡脚本运行时启动失败', message.error); failed(id); stop(id) }
     })
     // A killed or crashed child must never take the Tavern service down with it.
     child.on('error', error => logger.warn('dsh-tavern: 服务端卡脚本运行时进程错误', id, String(error?.message || error)))
@@ -157,13 +206,64 @@ export function createServerScriptExecutor({ handle, subscribeSignals, busy = ()
         record.stopSignals()
         logger.warn('dsh-tavern: 服务端卡脚本运行时退出', id, code, signal, record.stderr.slice(-2000))
         failed(id)
+        finishStart(id, record)
       }
     })
     child.send({ type: 'start', sessionId: id }, () => {})
   }
+  function drainStartQueue() {
+    while (!disabled && starting.size < resolvedMaxConcurrentStarts && records.size < resolvedMaxSessions && pendingStarts.size > 0) {
+      let chosenId = '', chosen = null
+      for (const [id, entry] of pendingStarts) {
+        if (!chosen || entry.priority > chosen.priority) { chosenId = id; chosen = entry }
+      }
+      if (!chosenId) break
+      pendingStarts.delete(chosenId)
+      if (records.has(chosenId) || now() < (retryAfter.get(chosenId) || 0)) continue
+      startChild(chosenId, chosen.demandedAt)
+    }
+  }
+  function touch(sessionId) {
+    const id = String(sessionId || '')
+    if (!id) return
+    const existing = records.get(id)
+    if (existing) { existing.demandedAt = now(); return }
+    const queued = pendingStarts.get(id)
+    if (queued) queued.demandedAt = now()
+  }
+  function demand(sessionId, options) {
+    const id = String(sessionId || '')
+    if (!id) return
+    const priority = Number(options?.priority) || 0
+    const existing = records.get(id)
+    if (existing) { existing.demandedAt = now(); return }
+    // A host that cannot run the headless runtime keeps the page path: after
+    // repeated failures stop trying instead of respawning on every claim.
+    if (disabled || now() < (retryAfter.get(id) || 0)) return
+    const queued = pendingStarts.get(id)
+    if (queued) {
+      queued.demandedAt = now()
+      if (priority > queued.priority) queued.priority = priority
+      drainStartQueue()
+      return
+    }
+    // At capacity, leave this game to its page (or let it wait for a slot):
+    // evicting would let retained pages of other games restart theirs in a loop.
+    if (records.size >= resolvedMaxSessions) return
+    if (records.size + pendingStarts.size >= resolvedMaxSessions) {
+      let lowestId = '', lowest = null
+      for (const [pendingId, entry] of pendingStarts) {
+        if (entry.priority < priority && (!lowest || entry.priority < lowest.priority)) { lowestId = pendingId; lowest = entry }
+      }
+      if (!lowestId) return
+      pendingStarts.delete(lowestId)
+    }
+    pendingStarts.set(id, { priority, demandedAt: now() })
+    drainStartQueue()
+  }
   return Object.freeze({
-    demand, stop,
-    has: sessionId => records.has(String(sessionId || '')),
-    dispose() { clearInterval(reaper); for (const id of [...records.keys()]) stop(id) }
+    demand, touch, stop,
+    has: sessionId => { const id = String(sessionId || ''); return records.has(id) || pendingStarts.has(id) },
+    dispose() { clearInterval(reaper); pendingStarts.clear(); for (const id of [...records.keys()]) stop(id) }
   })
 }

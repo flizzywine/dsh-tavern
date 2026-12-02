@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { browserReactScript } from './browser-react.mjs'
 import { chromium } from 'playwright'
+import { readStageClientChunk } from '../../tavern-plugin/packages/dsh-tavern-stage/lib/client-assets.js'
 
 // Exercise the public plugin registration and real React effects/events. Only
 // the DSH host and HTTP boundary are fixtures; no component source extraction.
@@ -18,9 +19,11 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     // the core's on-demand loader imports the built stage client (packages/dsh-tavern-stage/lib/client.js)
     if (stageClient && route.request().url().endsWith('/api/dsh-tavern/client-assets/stage-client.mjs'))
       return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client.js', import.meta.url), 'utf8') })
-    // the stage's Live2D module, imported by 舞台引擎 › 运行库 (its Live2D entry)
-    if (stageClient && route.request().url().endsWith('/api/dsh-tavern/client-assets/live2d-client.mjs'))
-      return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client/live2d-client.mjs', import.meta.url), 'utf8') })
+    // the stage's on-demand chunks (live2d-client.mjs, stage-asset-pack-ui.mjs, stage-theme-families.mjs, skin-overlay.mjs)
+    if (stageClient && route.request().url().includes('/api/dsh-tavern/client-assets/')) {
+      const chunk = await readStageClientChunk(method)
+      if (chunk) return route.fulfill({ contentType: 'text/javascript', body: chunk.body })
+    }
     if (!route.request().url().includes('/api/')) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
     const args = route.request().postDataJSON()
     calls.push({ method, args })
