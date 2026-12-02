@@ -12,7 +12,7 @@ test('worldbook mode actually injects saved legacy rules; switching to workbench
     llm: { async *stream(request) {
       systems.push(request.system)
       assert.ok(request.sessionId)
-      if (request.tools?.length) yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: 1, scene: 'a traveler at the door' }) } }
+      if (request.tools?.length) yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: 1, title: '门前的旅人', scene: 'a traveler at the door' }) } }
       else yield { type: 'text-delta', text: '<images><image><regex>旅人站在门前。</regex><prompts>【画面】\n成年旅人站在门前。</prompts><negative_prompt>extra people, watermark</negative_prompt></image></images>' }
     } } })
   const runtime = await fixture.start()

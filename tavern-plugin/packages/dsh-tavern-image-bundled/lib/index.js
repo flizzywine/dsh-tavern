@@ -3763,7 +3763,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       const waitingForHistory = []
       const submitDrawing = drawing => {
         if (plans.length + reserved >= want) return
-        submitImages([{ drawing, after: drawing.call.after, mount: drawing.mount, title: drawing.call.scene,
+        submitImages([{ drawing, after: drawing.call.after, mount: drawing.mount, title: drawing.call.title,
           prompts: drawing.call.scene, subjects: drawSubjects(drawing, scoped, characterOutfits) }])
       }
       let result = { text: '', usage: null, failure: null }
@@ -8247,13 +8247,15 @@ function applySize(prompt, size, workflowSizes, globalSizes, bindings) {
 export function compileChannelJob({ params, config, definitions, channel = null, onStage = null }) {
   config = promptConfigForTarget(config, null, channel)
   const provider = channel ? effectiveImageProvider(channel) : effectiveImageProvider(config.imageBackend)
-  const prepared = prepareImagePrompt({ params, config, definitions, channel, onStage }, injectDefinitions)
   const promptMode = resolvePromptMode(config, provider)
   const separator = ['natural', 'structured'].includes(promptMode) ? '\n\n' : params.drawImage && provider === 'sdwebui' ? ' BREAK ' : ', '
   const nativeNovelai = provider === 'novelai' && channel?.options?.protocol !== 'chat'
   const characters = params.drawImage ? params.characters || [] : compileCharacterList(params.characters, definitions, config, promptMode, provider, { characterNegativePriority: nativeNovelai, names: params.names })
+  // A drawing's people are part of its subject, ahead of the style; other character lists keep their place after it.
+  const cast = params.drawImage && !nativeNovelai && provider !== 'sdwebui' ? characters.map(item => item.prompt) : []
+  const prepared = prepareImagePrompt({ params: cast.length ? { ...params, cast } : params, config, definitions, channel, onStage }, injectDefinitions)
   if (!nativeNovelai && characters.length) {
-    prepared.positive = [prepared.positive, ...characters.map(item => item.prompt)].filter(Boolean).join(separator)
+    prepared.positive = [prepared.positive, ...(cast.length ? [] : characters.map(item => item.prompt))].filter(Boolean).join(separator)
     prepared.negative = [prepared.negative, ...characters.map(item => item.uc)].filter(Boolean).join(separator)
   }
   const dimensions = config.sizes?.[params.size]
@@ -8316,10 +8318,12 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
   const prompt = structuredClone(workflow.prompt)
   const markers = comfyPromptMarkers(workflow.prompt)
   const promptConfig = markers.negative.length ? { ...config, negativeMode: 'plugin' } : config
-  const prepared = prepareImagePrompt({ workflow, params, config: promptConfig, definitions, onStage }, injectDefinitions)
   const promptMode = resolvePromptMode(config, promptBackendContext(config, workflow))
   const characters = params.drawImage ? params.characters || [] : compileCharacterList(params.characters, definitions, config, promptMode, 'comfyui', { names: params.names })
-  const positive = [prepared.positive, ...characters.map(item => item.prompt)].filter(Boolean).join(['natural', 'structured'].includes(promptMode) ? '\n\n' : ', ')
+  // A drawing's people are part of its subject, ahead of the style (see compileChannelJob).
+  const cast = params.drawImage ? characters.map(item => item.prompt) : []
+  const prepared = prepareImagePrompt({ workflow, params: cast.length ? { ...params, cast } : params, config: promptConfig, definitions, onStage }, injectDefinitions)
+  const positive = [prepared.positive, ...(cast.length ? [] : characters.map(item => item.prompt))].filter(Boolean).join(['natural', 'structured'].includes(promptMode) ? '\n\n' : ', ')
   const negative = promptMode === 'structured'
     ? [prepared.negative, ...characters.map(item => item.uc)].filter(Boolean).join('\n\n')
     : [...new Set([prepared.negative, ...characters.map(item => item.uc)].flatMap(value => String(value || '').split(',').map(part => part.trim())).filter(Boolean))].join(', ')

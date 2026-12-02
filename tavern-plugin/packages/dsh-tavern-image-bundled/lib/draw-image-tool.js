@@ -1,12 +1,13 @@
 // DSH native tool shape, shared by the planner and local evaluation.
 export const drawImageTool = {
   "name": "draw_image",
-  "description": "为正文画一张插图。每张图调用一次；不需要配图就不调用。\n写哪一段之后、场景、人物与动作。画风和库内人物的外貌、常穿衣服由插件补全。库外人物保留姓名，在 appearance 写正文里这一刻可见的辨认特征。\n正文每段开头的 [n] 是段号，after 只写这个数字。\n例1（单人）：{\"after\":3,\"scene\":\"午后的教室，窗外樱花\",\"characters\":[{\"who\":\"阿青\",\"action\":\"趴在课桌上睡着，嘴角带笑\"}]}\n例2（两人互动）：{\"after\":9,\"scene\":\"雨夜的车站月台，路灯昏黄\",\"shot\":\"full-body\",\"characters\":[{\"who\":\"阿青\",\"action\":\"把伞塞到对方手里，别过脸\",\"target\":\"小雨\",\"position\":\"left\"},{\"who\":\"小雨\",\"action\":\"愣住，接过伞，全身湿透\",\"position\":\"right\"}]}\n例3（背影）：{\"after\":5,\"scene\":\"黄昏的海边堤坝\",\"characters\":[{\"who\":\"小雨\",\"action\":\"独自沿着堤坝走远\",\"back_view\":true}]}\n例4（无人风景）：{\"after\":2,\"scene\":\"大雪覆盖的山间小站，一盏孤灯\",\"shot\":\"wide\"}",
+  "description": "为正文画一张插图。每张图调用一次；不需要配图就不调用。\n写哪一段之后、场景、人物与动作。画风和库内人物的外貌、常穿衣服由插件补全。库外人物保留姓名，在 appearance 写正文里这一刻可见的辨认特征。\n正文每段开头的 [n] 是段号，after 只写这个数字。\n例1（单人）：{\"after\":3,\"title\":\"午睡\",\"scene\":\"午后的教室，窗外樱花\",\"characters\":[{\"who\":\"阿青\",\"action\":\"趴在课桌上睡着，嘴角带笑\"}]}\n例2（两人互动）：{\"after\":9,\"title\":\"递过去的伞\",\"scene\":\"雨夜的车站月台，路灯昏黄\",\"shot\":\"full-body\",\"characters\":[{\"who\":\"阿青\",\"action\":\"把伞塞到对方手里，别过脸\",\"target\":\"小雨\",\"position\":\"left\"},{\"who\":\"小雨\",\"action\":\"愣住，接过伞，全身湿透\",\"position\":\"right\"}]}\n例3（背影）：{\"after\":5,\"title\":\"堤坝上的背影\",\"scene\":\"黄昏的海边堤坝\",\"characters\":[{\"who\":\"小雨\",\"action\":\"独自沿着堤坝走远\",\"back_view\":true}]}\n例4（无人风景）：{\"after\":2,\"title\":\"雪中孤灯\",\"scene\":\"大雪覆盖的山间小站，一盏孤灯\",\"shot\":\"wide\"}",
   "parameters": {
     "type": "object",
     "additionalProperties": false,
     "required": [
       "after",
+      "title",
       "scene"
     ],
     "properties": {
@@ -14,6 +15,10 @@ export const drawImageTool = {
         "type": "integer",
         "minimum": 1,
         "description": "图放在第几段之后：正文段首 [n] 里的数字。写这一刻画面成立的那一段，通常是描写这个动作的叙述段；不要挪到后面的对白段。"
+      },
+      "title": {
+        "type": "string",
+        "description": "这张图的标题：一个简短的画面名，几个字到十来个字，像章节小标题，点出这一刻；不复述场景描写。玩家在图库和回想里看到的就是它。"
       },
       "scene": {
         "type": "string",
@@ -103,8 +108,8 @@ export const drawImageToolWithLayout = {
   description: [
     '为正文画一张插图。每张图调用一次，按段号填写 after、环境和出镜人物的动作，并填写独立的 imageLayout。画风、人物长相和常穿衣服由插件补全。',
     '先给本轮插图分清主次。和同场景旁白一起读的细节优先环绕；图后是对白或短句的补图适合约 34–48% 的独立侧排。需要驻足看的主画面可以独立宽幅居中。',
-    '细节示例：{"after":3,"scene":"台灯下的修理台，铜钥匙在手中","imageLayout":{"align":"right","width":32,"wrap":"auto"}}',
-    '全景示例：{"after":8,"scene":"雾散后露出的湖畔村庄","shot":"wide","imageLayout":{"align":"center","width":82,"wrap":"none"}}',
+    '细节示例：{"after":3,"title":"铜钥匙","scene":"台灯下的修理台，铜钥匙在手中","imageLayout":{"align":"right","width":32,"wrap":"auto"}}',
+    '全景示例：{"after":8,"title":"雾散","scene":"雾散后露出的湖畔村庄","shot":"wide","imageLayout":{"align":"center","width":82,"wrap":"none"}}',
   ].join('\n'),
   parameters: {
     ...drawImageTool.parameters,

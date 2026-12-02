@@ -443,13 +443,14 @@ function structureWithStyles(structure, config, usage, mode) {
 }
 
 /** Deterministically adds active profile guidance to a finished prompt for both direct and planned jobs. */
-export function composePresetText(text, config = {}, backend = '', { maxLength = 12000, usage } = {}) {
+export function composePresetText(text, config = {}, backend = '', { maxLength = 12000, usage, extendSubject } = {}) {
   const preset = effectivePromptPreset(config)
   const mode = resolvePromptMode(config, backend)
   const structure = structureWithStyles(preset?.structure, config, usage, mode)
   const addition = textForMode(preset, mode)
   if (mode === 'structured') return appendStructuredSection(applyStructurePositive(String(text ?? '').trim(), structure, mode, usage), '风格补充', addition)
-  const base = applyStructurePositive(clean(text, maxLength), structure, mode, usage)
+  const bounded = clean(text, maxLength)
+  const base = applyStructurePositive(extendSubject ? extendSubject(bounded) : bounded, structure, mode, usage)
   if (!addition || base.toLowerCase().includes(addition.toLowerCase())) return base
   return [base, addition].filter(Boolean).join(mode === 'tags' ? ', ' : '. ')
 }

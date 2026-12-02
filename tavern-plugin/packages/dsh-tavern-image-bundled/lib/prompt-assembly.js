@@ -91,7 +91,11 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
   })
   if (materials.warnings.length) throw new Error(materials.warnings.join('；'))
   const materialText = params.drawImage ? '' : materials.positive && mode === 'structured' ? '【角色与服装】\n' + materials.positive : materials.positive
-  const tag = [inputs.render(params.tag).trim(), materialText].filter(Boolean).join('\n\n')
+  const scene = inputs.render(params.tag).trim()
+  const sceneSeparator = mode === 'tags' ? ', ' : '\n\n'
+  const cast = (params.cast || []).filter(Boolean).join(sceneSeparator)
+  const subject = [scene, cast].filter(Boolean).join(sceneSeparator)
+  const tag = [subject, materialText].filter(Boolean).join('\n\n')
   const boundCharacters = new Set(materials.selected.map(item => item.characterId).filter(Boolean))
   const boundOutfits = new Set(materials.selected.map(item => item.outfitId).filter(Boolean))
   const injectionDefinitions = params.drawImage ? { ...definitions, characters: [], outfits: [] } : materials.selected.length ? {
@@ -125,11 +129,24 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
       promptAssembly: { version: 2, definitionAdditions: injected.additions || [], referenceText: params.referenceText || '' } }
   }
 
-  const rawBase = (params.artistPosition ?? config.artistPosition) === 'suffix'
-    ? [tag, artist].filter(Boolean).join(', ')
-    : [artist, tag].filter(Boolean).join(', ')
-  const base = composePresetText([rawBase, String((independent ? '' : config.promptManualPositive) ?? '')].filter(Boolean).join(mode === 'tags' ? ', ' : '. '), config, backend,
-    { maxLength: params.maxPromptLength, usage })
+  const artistSuffix = (params.artistPosition ?? config.artistPosition) === 'suffix'
+  const placeArtist = text => (artistSuffix ? [text, artist] : [artist, text]).filter(Boolean).join(', ')
+  const rawBase = placeArtist(tag)
+  const manualPositive = String((independent ? '' : config.promptManualPositive) ?? '')
+  const baseSeparator = mode === 'tags' ? ', ' : '. '
+  const baseWithoutCast = cast ? placeArtist(scene) : rawBase
+  const beforeCast = (artistSuffix ? scene : [artist, scene].filter(Boolean).join(', ')).length
+  // Character prompts already have per-person limits. Insert them after the base
+  // cap, before suffix artist text and any styles added by the preset.
+  const extendSubject = cast ? bounded => {
+    const before = bounded.slice(0, beforeCast).trimEnd()
+    const after = bounded.slice(beforeCast)
+    const extended = [before, cast].filter(Boolean).join(scene ? sceneSeparator : ', ')
+    if (!after || beforeCast) return extended + after
+    return extended + (artistSuffix && artist ? ', ' : baseSeparator) + after
+  } : undefined
+  const base = composePresetText([baseWithoutCast, manualPositive].filter(Boolean).join(baseSeparator), config, backend,
+    { maxLength: params.maxPromptLength, usage, extendSubject })
   const provenance = onStage ? [] : null
   const injected = injectDefinitions(base, injectionDefinitions, config, { style: mode === 'natural' ? 'natural' : 'tags', provenance, raw: params.rawTag })
   // 自然语言模型（LLM 文本编码器）不认 (tag:1.2) 这种权重，总是去掉；tag 模型按设置处理。

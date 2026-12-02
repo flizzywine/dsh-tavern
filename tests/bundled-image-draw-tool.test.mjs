@@ -14,7 +14,7 @@ test('手动正文配图按宿主段号挂载，两位人物按视角与服装�
     { id: 'a', name: '阿青', traits: { face: 'green eyes', faceBack: 'braided hair' }, outfits: [{ id: 'coat', name: '外套', upper: 'gold buttons', upperBack: 'blue hood', lower: 'black trousers', shoes: 'boots' }] },
     { id: 'b', name: '小雨', traits: { face: 'red hair' }, outfits: [{ id: 'dress', name: '长裙', upper: 'purple bodice' }] },
   ] }
-  const call = { after: 2, scene: '站台', shot: 'full-body', characters: [
+  const call = { after: 2, title: '递伞', scene: '站台', shot: 'full-body', characters: [
     { who: '阿青', action: 'holding hands', back_view: true, target: '小雨' },
     { who: '小雨', action: 'smiling', outfit: 'white jacket' },
   ] }
@@ -75,7 +75,7 @@ test('手动正文配图按宿主段号挂载，两位人物按视角与服装�
 
 test('工具入口校验人物、段号，并在同人内保留部分重合的标签', () => {
   const paragraphs = [{ para: 1, text: 'test' }]
-  const read = input => readDrawImage({ scene: 'outdoors', after: 1, ...input }, paragraphs, { characters: [] })
+  const read = input => readDrawImage({ title: '屋外', scene: 'outdoors', after: 1, ...input }, paragraphs, { characters: [] })
   assert.throws(() => read({ after: 2 }), /段号/)
   assert.throws(() => read({ characters: [{ who: 'unknown', action: 'wave' }] }), /路人/)
   assert.equal(read({ characters: [{ who: '路人：blue eyes', action: 'waves' }] }).people[0].extra, 'blue eyes')
@@ -83,7 +83,7 @@ test('工具入口校验人物、段号，并在同人内保留部分重合的�
 })
 
 test('双人牵手使用 NovelAI 的角色标记，同一规划切到中文渠道后保留位置和动作', async () => {
-  const plan = readDrawImage({ after: 1, scene: '月台', characters: [
+  const plan = readDrawImage({ after: 1, title: '月台', scene: '月台', characters: [
     { who: '路人：blue hair', action: '牵手', target: '路人：red hair', position: 'left' },
     { who: '路人：red hair', action: '微笑', position: 'right' },
   ] }, [{ para: 1, text: '两人相会。' }], { characters: [] })
@@ -112,7 +112,7 @@ test('试写切换规划方案，按人物保留遮挡、脱下的衣物与成�
       assert.ok(args.tools, '纯英文分镜意外发起翻译')
       system = args.system
       yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({
-        after: 1, scene: 'changing room', shot: 'wide', characters: [
+        after: 1, title: '更衣', scene: 'changing room', shot: 'wide', characters: [
           { who: '甲', action: 'bathrobe already removed', back_view: true, ...current }, { who: '乙', action: 'folding towels' },
         ],
       }) } }
@@ -213,7 +213,7 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
           assert.ok(request.tools[0].parameters.properties.imageLayout.properties.wrap.enum.includes('auto'))
         }
         const scene = 'station lights through a train window, signal on the left'
-        const shot = { after: 1, scene: enabled ? scene + '\n正文排版：靠右，文字环绕\nimageLayout: ' + JSON.stringify({ align: 'right', width: 42, wrap: 'auto' }) : scene, ...(enabled && { imageLayout }) }
+        const shot = { after: 1, title: '画面', scene: enabled ? scene + '\n正文排版：靠右，文字环绕\nimageLayout: ' + JSON.stringify({ align: 'right', width: 42, wrap: 'auto' }) : scene, ...(enabled && { imageLayout }) }
         yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify(shot) } }
       } else {
         assert.match(request.system, /<image_layout>/)
@@ -289,7 +289,7 @@ test('点击配图等待正文后仍重新规划，成功时替换旧锚点的�
       plans++
       assert.ok(request.tools[0].parameters.properties.imageLayout)
       yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({
-        after: 2, scene: 'train headlights shining through mist', imageLayout,
+        after: 2, title: '雾中车灯', scene: 'train headlights shining through mist', imageLayout,
       }) } }
     } },
   })
@@ -325,7 +325,7 @@ test('主页指定的生图渠道同时用于正文和试用，模板仍参与�
       getTurn: async () => ({ text, paragraphs: numberParagraphs(text), textVersion: 'v1', card: { id: 'demo' } }),
       attach: async () => ({ id: 'media' }), update: async () => {} },
     llm: { async *stream() {
-      yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: 1, scene: 'lantern on an empty platform' }) } }
+      yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: 1, title: '空站台', scene: 'lantern on an empty platform' }) } }
     } },
   })
   const runtime = await fixture.start()
@@ -399,7 +399,7 @@ test('双轮复核通过试写接入，段位改动时保留初稿', async t => 
       if (review) assert.match(JSON.stringify(request.messages), /platform at night/)
       yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image',
         arguments: JSON.stringify({ after: review ? nextAnchor : 1, shot: 'wide',
-          scene: review ? 'blue lamp on the platform' : 'platform at night' }) } }
+          title: '月台蓝灯', scene: review ? 'blue lamp on the platform' : 'platform at night' }) } }
     } },
   })).start()
   const state = (await runtime.request('state')).body
@@ -423,7 +423,7 @@ test('重复和单字台词按段号放图，相邻对白和嵌入 HTML 保留�
   const paragraphs = numberParagraphs(text)
   assert.deepEqual(paragraphs.map(p => p.text), ['嗯。', dialogue, '@bubble:xia|夏||[好的。]', '嗯。', '好'])
   for (const after of [2, 4, 5]) {
-    const { mount, anchorPoint } = readDrawImage({ after, scene: 'quiet room' }, paragraphs, {})
+    const { mount, anchorPoint } = readDrawImage({ after, title: '安静的房间', scene: 'quiet room' }, paragraphs, {})
     const hits = parts.flatMap((part, index) => {
       if (part.kind !== 'markdown') return []
       const result = segmentPluginText(part.text, { part: index, anchors: [{ id: 'image', anchor: mount, anchorPoint }] })
@@ -439,7 +439,7 @@ test('重复和单字台词按段号放图，相邻对白和嵌入 HTML 保留�
 
 test('角色别名、单侧站位和互不相同的动作分别写进 NovelAI 的角色栏', async () => {
   const definitions = { characters: [{ id: 'a', name: '阿青', match: 'Qing' }, { id: 'b', name: '小雨', match: 'Yu' }] }
-  const plan = readDrawImage({ after: 1, scene: 'station', characters: [
+  const plan = readDrawImage({ after: 1, title: '车站', scene: 'station', characters: [
     { who: 'Qing', action: 'headpat', target: 'Yu', position: 'right' },
     { who: '小雨', action: 'holding hands', target: '阿青' },
   ] }, [{ para: 1, text: '相遇。' }], definitions)
@@ -454,7 +454,7 @@ test('角色别名、单侧站位和互不相同的动作分别写进 NovelAI �
 
 test('工作台试写区分相同标签模式下的 SD 和 NovelAI，重复试写复用当前渠道结果', async t => {
   let plannerCalls = 0
-  const call = { after: 1, scene: 'station', characters: [
+  const call = { after: 1, title: '车站', scene: 'station', characters: [
     { who: '路人：blue hair', action: 'holding hands', target: '路人：red hair' },
     { who: '路人：red hair', action: 'smiling' },
   ] }
@@ -477,7 +477,7 @@ test('工作台试写区分相同标签模式下的 SD 和 NovelAI，重复试�
 })
 
 test('递伞保留动作对象，伞柄的英文不触发牵手标记', async () => {
-  const plan = readDrawImage({ after: 1, scene: 'station', characters: [
+  const plan = readDrawImage({ after: 1, title: '递伞', scene: 'station', characters: [
     { who: '路人：navy hood', action: 'holding a white umbrella by its handle and passing it', target: '路人：yellow raincoat', back_view: true, position: 'left' },
     { who: '路人：yellow raincoat', action: 'receiving the umbrella', position: 'right' },
   ] }, [{ para: 1, text: '对方接过白伞。' }], {})
@@ -494,7 +494,7 @@ test('第一张分镜在规划流结束前发往渠道，每张只发一次', as
   const paused = Promise.withResolvers()
   let streamFinished = false
   const drawing = (after, scene) => ({ type: 'block-end', block: { type: 'tool-call', name: 'draw_image',
-    arguments: JSON.stringify({ after, scene, shot: 'wide' }) } })
+    arguments: JSON.stringify({ after, title: '第' + after + '幅', scene, shot: 'wide' }) } })
   const fixture = await imagePluginFixture(t, {
     config: { plannerStrategy: 'state', plannerCount: 2, imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', name: 'SD', baseUrl: 'https://sd.example.test' }] },
