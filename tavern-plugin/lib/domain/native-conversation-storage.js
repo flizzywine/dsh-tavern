@@ -718,8 +718,10 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    if(position===old.position)return null // needs an earlier world lookup
   }
   const next={...nextHeader,messages:createScopedMessages(nextCount,rows)}
-  const saved=await write(id,result({...originalHeader,messages:[]},view),next,normalized,assertCurrent,{old,selected})
-  return {...saved,chat:{...nextHeader,messages:[]}}
+  const {saved,sourceUidChanges}=await commitWrite(id,result({...originalHeader,messages:[]},view),next,normalized,assertCurrent,{old,selected})
+  // The caller's cached Chat replays its own changes; it also needs the source
+  // messageUid this commit stamped, or the cache and disk diverge.
+  return {...saved,chat:{...nextHeader,messages:[]},sourceUidChanges}
  }
  async function readWorldSnapshot(id){
   const view=await head(id)
@@ -756,9 +758,10 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   await domain.create(id,{world:selected.world,messages:rows,metadata:{runtimeLayout:1,...(migration?{legacyInitialRevision:chat._storageRevision}: {})},runtimeState:{displayIndexRevision:chat._storageRevision,sceneIndexRevision:chat._storageRevision,sceneIndexRef,chatHeaderRef,chatRevision:chat._storageRevision,worldMessage:selected.position,worldMessageUid:selected.messageUid,worldSwipe:selected.swipe}},{assertCurrent,verifyBeforePublish:verifyBeforePublish?async snapshotId=>verifyBeforePublish((await read(id,Infinity,snapshotId)).chat):undefined})
   return result(chat,await head(id))
  }
- async function write(id,stored,next,changes,assertCurrent,worldSelection){
+ async function write(...args){return (await commitWrite(...args)).saved}
+ async function commitWrite(id,stored,next,changes,assertCurrent,worldSelection){
   const batch=createBufferedJsonRecords({read:ref=>pages.readRecord(id,ref),writeMany:(values,refs)=>pages.writeRecords(id,values,refs)})
-  const view=stored.native.view,t=batch.tree,grouped=new Map(),headChanges=[]
+  const view=stored.native.view,t=batch.tree,grouped=new Map(),headChanges=[],sourceUidChanges=[]
   let from=Infinity
   for(const change of changes){
    if(!change.path.length){from=0;headChanges.splice(0,headChanges.length,{op:'set',path:[],value:header(next)});continue}
@@ -806,6 +809,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    if(sourceRow){
     const source=ensureMessageUid(sourceRow,selected.position,old.position===selected.position?old.messageUid:selected.messageUid)
     selected.messageUid=source.messageUid
+    if(source.created)sourceUidChanges.push({op:'set',path:['messages',selected.position,'messageUid'],value:source.messageUid})
     if(source.created&&selected.position<retained){
      if(!grouped.has(selected.position))grouped.set(selected.position,[])
      grouped.get(selected.position).push({op:'set',path:['messageUid'],value:source.messageUid})
@@ -864,7 +868,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const extraRecords=[...flushed.refs.map((ref,i)=>({ref,value:flushed.values[i]})),{ref:changeBlock.ref,value:changeFrame,bytes:changeBlock.bytes}]
   await pages.commit(id,{expectedRevision:view.revision,state,edits,append,truncateTo:retained,extraRecords,
    records:[['chat-revision:'+stored.revision,view.snapshotCursor.snapshotId],['chat-change:'+next._storageRevision,changeBlock.ref]]},{assertCurrent})
-  return result(next,await head(id))
+  return {saved:result(next,await head(id)),sourceUidChanges}
  }
  // Physically drop revisions nothing can reach any more. `retain(revision)`
  // names the revisions rollback, undo, recovery and forks still need; the

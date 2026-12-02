@@ -596,8 +596,10 @@ export function createChatJournalStore(options = {}) {
           // cached archive, nor replace that cache with a partial projection.
           if (saved && reusable) {
             const recent=knownChanges(chatId,cached)
-            const chat=applyIndexedChanges(cached.chat,normalized)
-            rememberState(chatId,'native:'+saved.native.view.snapshotCursor.snapshotId,{...saved,chat},rememberChanges(recent,saved.revision,normalized))
+            const {sourceUidChanges=[],...stored}=saved
+            const applied=[...normalized,...sourceUidChanges]
+            const chat=applyIndexedChanges(cached.chat,applied)
+            rememberState(chatId,'native:'+saved.native.view.snapshotCursor.snapshotId,{...stored,chat},rememberChanges(recent,saved.revision,applied))
           } else if(saved) forgetState(chatId)
           if (saved && saved.revision !== expectedRevision) committed(chatId, saved.revision, metadata.source)
           return saved ? slice(saved.chat,[],metadata.returnProjection).chat : undefined
