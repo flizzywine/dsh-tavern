@@ -3508,10 +3508,11 @@ export async function apply(ctx) {
     readHistoryLayoutOverrideFile(process.env.DSH_TAVERN_HISTORY_LAYOUT_FILE || historyLayoutFile())
     ?? ((await readTavernSettings()).storyToolHistoryMode || 'story')
 
+  const prepStage = (name, operation) => requestPerformance.stage(name, operation)
   const turnOrchestrator = createTurnOrchestrator({
     // Either direction needs submit_story declared: output to submit this turn,
     // input because the replayed history calls name that tool.
-    prepareBodyGeneration: sessionId => pluginBodyGeneration.prepare(sessionId),
+    prepareBodyGeneration: sessionId => prepStage('prep.stagePre', () => pluginBodyGeneration.prepare(sessionId)),
     extractForegroundChoices: extractConfiguredForegroundChoices,
     bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
@@ -3529,18 +3530,18 @@ export async function apply(ctx) {
       readCard,
       readCardExtensions,
       readScript,
-      writeChat,
-      writeChatHeader,
-      updateChat,
+      writeChat: (...args) => prepStage('prep.save', () => writeChat(...args)),
+      writeChatHeader: (...args) => prepStage('prep.save', () => writeChatHeader(...args)),
+      updateChat: (...args) => prepStage('prep.save', () => updateChat(...args)),
       readChatSlice: chatSliceForSession,
       readChangedSlice: chatPersistence.readChangedSlice,
       readWindow: chatPersistence.readWindow,
       writersSince: chatPersistence.writersSince,
-      patchChat,
+      patchChat: (...args) => prepStage('prep.save', () => patchChat(...args)),
       updateCard,
       createCard: createWorkspaceCard
     },
-    planner: contextPlanner,
+    planner: { ...contextPlanner, plan: (...args) => prepStage('prep.promptPlan', () => contextPlanner.plan(...args)) },
     scripts: scriptContinuity,
     timeline: storyTimeline,
     frameBuilder: foregroundFrameBuilder,
@@ -3553,8 +3554,9 @@ export async function apply(ctx) {
     renderMacros: function (text, chat) {
       return renderCardText(text, { name: chat.cardName }, chat.macroState)
     },
-    pluginTurnContext: projectPluginTurnContext,
-    projectUserTemplate: async ({chat,text,preview}) => {
+    pluginTurnContext: (...args) => prepStage('prep.pluginContext', () => projectPluginTurnContext(...args)),
+    projectUserTemplate: input => prepStage('prep.userTemplate', async () => {
+      const { chat, text, preview } = input
       const global = await readPromptTemplateGlobalVariables()
       const result = await fullTemplateRuntime.forSession(chat.sessionId).renderInput(text, {userName:chat.macroState?.userName || '你',scopes:{global,local:chat.variables || {},initial:chat.promptTemplateInitialVariables || {},message:lastTavernHelperVariables(chat.messages) || {}}})
       const row = result.message
@@ -3562,12 +3564,12 @@ export async function apply(ctx) {
       // template globals advance only when the real turn is prepared.
       if (!preview) await tavernScriptHostAdapter.saveFullPromptTemplateGlobals(chat.sessionId, result.scopes.global, global)
       return {scopes:result.scopes,message:{role:'user',text:row.mes,sourceText:row.mes,swipeId:row.swipe_id,swipes:row.swipes,variables:row.variables,tavernPluginData:Object.fromEntries(['is_ejs_processed','variables_initialized','template_display'].filter(key=>row[key]!==undefined).map(key=>[key,row[key]]))}}
-    },
+    }),
     projectReply: projectRuntimeReply,
-    projectWorldBookTemplates: input => playWorldbooks.projectPrefix(input.chat, input.card),
-    projectForegroundWorldbook: playWorldbooks.projectForeground,
-    foregroundCapabilityUpdate: ({chat,userText}) => foregroundCapabilities.update(chat,{userText}),
-    recordWorldbookRecall: worldbookRecallLog.record,
+    projectWorldBookTemplates: input => prepStage('prep.worldbook', () => playWorldbooks.projectPrefix(input.chat, input.card)),
+    projectForegroundWorldbook: (...args) => prepStage('prep.worldbook', () => playWorldbooks.projectForeground(...args)),
+    foregroundCapabilityUpdate: ({chat,userText}) => prepStage('prep.stagePre', () => foregroundCapabilities.update(chat,{userText})),
+    recordWorldbookRecall: (...args) => prepStage('prep.worldbookRecall', () => worldbookRecallLog.record(...args)),
     resolvePresetRegexScripts: async chat => presetRegexScripts(chat),
     now: Date.now,
     shellToolName: process.platform === 'win32' ? 'pwsh' : 'bash'
