@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { fail, describeTtsError } from './core.js'
+import { fail, describeTtsFailure } from './core.js'
 
 // Browser principals come from the authenticated single-user Connection carrier,
 // never from JSON. Only grants explicitly issued to that principal are usable.
@@ -39,10 +39,10 @@ export function createJobs({ synthesize, resolveGrant, checkGrant, ticket, liveT
         const audioTicket = await ticket({key:result.key,grant})
         checkGrant(grant); if (abort.signal.aborted) return
         job.result = { ...result, ticket:audioTicket }; job.state = 'ready'
-      }).catch(e => { if (abort.signal.aborted) return; job.state = 'error'; job.error = /^[A-Z_]+$/.test(e.code || '') ? e.code : 'SERVICE_OFFLINE'; job.status = e.status; onError(job.error) }).finally(() => { job.expires = now()+300000; job.settled.abort() })
+      }).catch(e => { if (abort.signal.aborted) return; job.state = 'error'; job.error = /^[A-Z_]+$/.test(e.code || '') ? e.code : 'SERVICE_OFFLINE'; job.status = e.status; job.detail = e.detail; onError(job.error) }).finally(() => { job.expires = now()+300000; job.settled.abort() })
       return {requestId,timeoutMs:budget}
     },
-    poll(id, principal) { const j = read(id,principal); return {requestId:id,state:j.state,...(j.stream && j.state === 'running' ? {stream:j.stream} : {}),...(j.result ? {result:j.result} : {}),...(j.error ? {error:j.error,message:describeTtsError(j.error),...(j.status ? {status:j.status} : {})} : {})} },
+    poll(id, principal) { const j = read(id,principal); return {requestId:id,state:j.state,...(j.stream && j.state === 'running' ? {stream:j.stream} : {}),...(j.result ? {result:j.result} : {}),...(j.error ? {error:j.error,message:describeTtsFailure(j.error,j.detail),...(j.status ? {status:j.status} : {})} : {})} },
     // stream: also return as soon as the line is playable while it is still being spoken.
     async wait(id, principal, signal, {stream = false} = {}) {
       const j = read(id,principal)

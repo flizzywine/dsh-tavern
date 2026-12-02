@@ -10640,7 +10640,7 @@ window.__ModuleLoader__.load({
 		      VOLCENGINE_AUTH_FAILED:'火山引擎 API Key 无效或无权访问：豆包语音请填写新版控制台目标项目的 API Key 并确认已开通语音合成模型；方舟 Agent Plan 订阅请改用「自定义语音服务」的「火山方舟 Agent Plan」预设。',
 		      VOLCENGINE_RATE_LIMITED:'火山引擎并发已达上限，请等待当前合成结束后重试，或在控制台增购并发。',
 		      VOLCENGINE_TEXT_TOO_LONG:'火山引擎请求文本或请求体过长，请缩短单次合成文本后重试。',
-		      VOLCENGINE_INVALID_SPEAKER:'火山引擎音色 ID 缺失或不存在，请从控制台音色库复制正确的音色 ID。',
+		      VOLCENGINE_INVALID_SPEAKER:'火山引擎不认这个音色 ID：请从火山控制台复制完整的音色 ID，并确认这个音色已开通。',
 		      VOLCENGINE_NO_READABLE_TEXT:'火山引擎未找到可朗读文本，请检查文本与配音语言后重试。',
 		      VOLCENGINE_INVALID_REQUEST:'火山引擎请求参数无效，请检查音色和资源 ID；仍失败请反馈客户端版本及错误码。',
 		      VOLCENGINE_SERVER_ERROR:'火山引擎服务端合成失败，请稍后重试；持续失败请查看火山服务状态或联系其技术支持。',
@@ -11705,6 +11705,9 @@ window.__ModuleLoader__.load({
 		  // Any other service (and 浏览器朗读): its voices in the chosen language, typing filters. Its 模型 list goes up to the dialog
 		  // (`onModels`), which holds the one chosen (`model`). A service that lists no voices (a custom endpoint) takes the voice —
 		  // and, listing no models either, the model — by name. `current`: the voice an edited voice speaks with.
+		  // A service's list is never all it has (a voice opened later in its console, a voice trained on the account): an ID pasted
+		  // into the search box is offered as a row of its own, picked, tried and saved like a listed one; the service judges it
+		  // when it speaks. A voice saved that way stays listed.
 		  function VoiceAddVoices({binding,service,serviceKind:kind,bind,language,preview,candidate,picked,current,onPick,withParams,model,onModel,onModels}) {
 		    const browser=kind==='browser',custom=service.voiceList==='provider';
 		    const [lang,setLang]=React.useState(primaryLanguage(language)),[query,setQuery]=React.useState(''),[typed,setTyped]=React.useState('');
@@ -11717,11 +11720,13 @@ window.__ModuleLoader__.load({
 		    const specOf=v=>({name:v.label||v.id,language:pickVoiceLanguage(languagesOf(v),lang||'zh'),defaultSource:sid,sources:{[sid]:{kind:'preset',provider:kind,voiceName:v.id,...(model?{model}:{}),...bind}}});
 		    const row=v=>{const key=kind+':'+service.id+':'+v.id,name=v.label||v.id,spec=specOf(v);
 		      const play=h(VoiceRowPlay,{state:preview.of(key),label:'试听「'+name+'」',disabled:custom&&!model,onClick:()=>browser?preview.playBrowser(key,{voice:v.id,language:v.languages?.[0],text:sampleText(primaryLanguage(v.languages?.[0]||'zh'))}):preview.play(key,candidate(withParams(spec)),{label:name})});
-		      return {key,name,spec,play,voice:v.id,languages:languagesOf(v),meta:[v.mine?'我的音色':'',VOICE_GENDER_SHORT[v.gender],v.description||''].filter(Boolean).join(' · ')};};
+		      return {key,name,spec,play,voice:v.id,languages:languagesOf(v),meta:v.byId?'音色 ID':[v.mine?'我的音色':'',VOICE_GENDER_SHORT[v.gender],v.description||''].filter(Boolean).join(' · ')};};
 		    // the voice in use is listed whatever language is listed.
-		    const shown=list.value?voices.filter(v=>(speaks(v)||v.id===current)&&voiceMatches(needle,[v.label,v.id,v.description,...(v.styles||[])])):null;
+		    const listedIds=new Set(voices.map(v=>v.id)),typedId=!browser&&/^[\x21-\x7e]{1,180}$/.test(query.trim())?query.trim():'';
+		    const byId=[typedId,current&&voiceMatches(needle,[current])?current:''].filter((id,i,all)=>id&&!listedIds.has(id)&&all.indexOf(id)===i).map(id=>({id,label:id,languages:[],byId:true}));
+		    const shown=list.value?[...byId,...voices.filter(v=>(speaks(v)||v.id===current)&&voiceMatches(needle,[v.label,v.id,v.description,...(v.styles||[])]))]:null;
 		    const tools=h(React.Fragment,null,
-		      h(PackSearchBox,{label:'搜索音色',value:query,placeholder:'搜名字',onChange:setQuery,onKeyDown:voiceSearchKeys(query,()=>setQuery(''))}),
+		      h(PackSearchBox,{label:'搜索音色',value:query,placeholder:browser?'搜名字':'搜名字，或粘贴音色 ID',onChange:setQuery,onKeyDown:voiceSearchKeys(query,()=>setQuery(''))}),
 		      !browser||voices.some(v=>(v.languages||[]).length)?h(VoiceLangFilter,{value:lang,onPick:setLang}):null);
 		    if(list.error||failed)return h(VoiceLoadError,{error:list.error||'读不到这个服务的声音列表',retry:list.reload});
 		    if(custom&&list.value&&!voices.length)return h(InlineGrid,{label:'音色',columns:1,className:'ap-vx-fields'},
