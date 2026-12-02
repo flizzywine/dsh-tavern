@@ -8,7 +8,9 @@ import {createRequire} from 'node:module'
 export const STAGE_CLIENT_ASSET = 'stage-client.mjs'
 const STAGE_CLIENT_CHUNKS = Object.freeze({
   'skin-overlay.mjs': new URL('./client/skin-overlay.mjs', import.meta.url),
-  'live2d-client.mjs': new URL('./client/live2d-client.mjs', import.meta.url)
+  'live2d-client.mjs': new URL('./client/live2d-client.mjs', import.meta.url),
+  'stage-asset-pack-ui.mjs': new URL('./client/stage-asset-pack-ui.mjs', import.meta.url),
+  'stage-theme-families.mjs': new URL('./client/stage-theme-families.mjs', import.meta.url)
 })
 const JAVASCRIPT = 'text/javascript; charset=utf-8'
 

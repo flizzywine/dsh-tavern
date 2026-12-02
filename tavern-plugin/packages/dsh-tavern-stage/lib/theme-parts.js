@@ -87,6 +87,20 @@ function splitList(text) {
 }
 
 const MARK = /^\[(data-theme|data-fk-[\w-]+)(?:="([^"]*)")?\]/
+const UI_CLASS_FAMILIES = [
+  ['fork-gal-config', 'ui-config', '[class*="fork-gal-config"]'],
+  ['fork-font-', 'ui-config', '[class*="fork-font-"]'],
+  ['fork-cg', 'ui-cg', '[class*="fork-cg"]'],
+  ['fork-clip', 'ui-clip', '[class*="fork-clip"]'],
+  ['fork-cd', 'ui-cd', '[class*="fork-cd"]']
+]
+
+function classMark_(name) {
+  for (const [prefix, family, selector] of UI_CLASS_FAMILIES) {
+    if (name === prefix || name.startsWith(prefix)) return {family, selector}
+  }
+  return null
+}
 
 // The marks one of which must be present for the selector to match: a mark at the selector's own level, or one per
 // alternative of an :is()/:where()/:has() whose every alternative has one. [] when no such set exists.
@@ -101,6 +115,14 @@ function needs(selector, defaultTheme) {
       const mark = mark_(selector.slice(i, end + 1), defaultTheme)
       if (mark && !found) found = [mark]
       i = end
+      continue
+    }
+    if (c === '.') {
+      let end = i + 1
+      while (end < selector.length && /[\w-]/.test(selector[end])) end++
+      const mark = classMark_(selector.slice(i + 1, end))
+      if (mark && !found) found = [mark]
+      i = end - 1
       continue
     }
     if (c === '(') {

@@ -68,6 +68,25 @@ test('a family applies the first time one of its marks is in the document, befor
   stop()
 })
 
+test('external theme families stay out of the base payload and load once on first matching mark', async () => {
+  const dom = new JSDOM('<!doctype html><html><head><style></style></head><body><div class="s" data-theme="classic"></div></body></html>')
+  const {document, MutationObserver} = dom.window
+  const style = document.querySelector('style')
+  const split = splitStageThemes(css, {defaultTheme:'classic'})
+  const baseOnly = {marks: split.marks, parts: split.parts.map(([family, text]) => [family, family ? null : text])}
+  const externalParts = Object.fromEntries(split.parts.map(([family, text], idx) => family ? [idx, text] : null).filter(Boolean))
+  let loads = 0
+  const stop = createStageThemeSheet({style, theme: baseOnly, document, MutationObserver, loadFamilies: async () => { loads++; return {STAGE_THEME_PARTS: externalParts} }})
+  assert.equal(loads, 0)
+  assert.doesNotMatch(style.textContent, /green|white/)
+  document.querySelector('.s').setAttribute('data-theme', 'crt')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(loads, 1)
+  assert.match(style.textContent, /green/)
+  assert.doesNotMatch(style.textContent, /white/)
+  stop()
+})
+
 test('an outlined node gets one shared dilate filter per size and paint, re-read on resize and skin change', async () => {
   const dom = new JSDOM('<!doctype html><html><body><div class="s" data-fk-skin="a"></div></body></html>')
   const {document, MutationObserver} = dom.window

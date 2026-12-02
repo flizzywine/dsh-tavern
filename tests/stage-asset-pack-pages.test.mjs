@@ -10,12 +10,13 @@ const read = file => readFile(new URL('../tavern-plugin/' + file, import.meta.ur
 const list = text => text.split(',').map(name => name.trim()).filter(Boolean)
 const PAGES = ['StagePanel', 'StagePage', 'EnginePage', 'FigureGenTab', 'ReadingsEditor', 'ModManager', 'ModManagerEntry']
 
-test('the asset-pack pages ship in the stage client; their shared widgets stay in the core', async () => {
-  const [core, stage] = await Promise.all([read('lib/client.js'), read('packages/dsh-tavern-stage/lib/client.js')])
+test('the asset-pack pages ship in the stage lazy chunk; their shared widgets stay in the core', async () => {
+  const [core, stage, chunk] = await Promise.all([read('lib/client.js'), read('packages/dsh-tavern-stage/lib/client.js'), read('packages/dsh-tavern-stage/lib/client/stage-asset-pack-ui.mjs')])
   const declares = (source, name) => new RegExp('function\\s+' + name + '\\s*\\(').test(source)
   for (const name of PAGES) {
     assert.equal(declares(core, name), false, name + ' must not ship in the core payload')
-    assert.equal(declares(stage, name), true, name + ' must ship in the stage payload')
+    assert.equal(declares(stage, name), false, name + ' must not ship in the eager stage payload')
+    assert.equal(declares(chunk, name), true, name + ' must ship in the stage lazy asset-pack chunk')
   }
   // The core pack pages draw these before the stage client binds (asset-pack-widgets.js).
   for (const name of ['Popover', 'MenuItem', 'ConfirmDialog', 'StageSection', 'SwitchRow', 'HintLine', 'cellMenuTrigger', 'useStageFold', 'stageMissing'])
@@ -23,7 +24,7 @@ test('the asset-pack pages ship in the stage client; their shared widgets stay i
 })
 
 test('the stage takes exactly the names the core hands over and returns every name the core binds or exposes', async () => {
-  const [ui, entry] = await Promise.all([read('src/client/asset-pack-ui.js'), read('packages/dsh-tavern-stage/src/client/entry.js')])
+  const [ui, entry] = await Promise.all([read('src/client/asset-pack-ui.js'), read('packages/dsh-tavern-stage/src/client/asset-pack-views-module.js')])
   const given = list(ui.match(/const names=\{([^}]*)\};/)[1])
   const taken = list(entry.match(/function createStageAssetPackViews\(core\) \{\s*const \{([^}]*)\} = core;/)[1])
   assert.deepEqual([...taken].sort(), [...given].sort())
@@ -32,14 +33,14 @@ test('the stage takes exactly the names the core hands over and returns every na
   const api = ui.slice(ui.lastIndexOf('return stageExposed('))
   const exposed = [...api.matchAll(/\[((?:'[A-Za-z_$][\w$]*',?\s*)+)\]/g)].flatMap(match => list(match[1]).map(name => name.slice(1, -1)))
   const factory = entry.slice(entry.indexOf('function createStageAssetPackViews(core) {'))
-  const returned = new Set(list(factory.match(/\n {12}return \{([^}]*)\};\n {8}\}/)[1]))
+  const returned = new Set(list(factory.match(/\n {4}return \{([^}]*)\};\n\}/)[1]))
   for (const name of [...bound, ...exposed, 'STAGE_RETURN_KEY']) assert.ok(returned.has(name), name + ' is returned by createStageAssetPackViews')
 })
 
 test('the pages build in the stage scope over the core names (strict, as the stage module runs them)', async () => {
-  const entry = await read('packages/dsh-tavern-stage/src/client/entry.js')
+  const entry = await read('packages/dsh-tavern-stage/src/client/asset-pack-views-module.js')
   const start = entry.indexOf('function createStageAssetPackViews(core) {')
-  const end = entry.indexOf('__STAGE_FEATURES__', start)
+  const end = entry.indexOf('export {createStageAssetPackViews};', start)
   const sources = {
     __STAGE_CARD_STAGE_MODE__: 'packages/dsh-presentation-protocol/src/card-stage-mode.cjs',
     __STAGE_ASSET_PACK_GEN_UI__: 'packages/dsh-tavern-stage/src/client/asset-pack-gen-ui.js',
