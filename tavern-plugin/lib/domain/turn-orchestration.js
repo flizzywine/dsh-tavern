@@ -240,11 +240,25 @@ function rememberedFrame(chat, operationId) {
   return frame !== null && typeof frame === 'object' && frame.kind === 'foreground' ? clone(frame) : null
 }
 
+const RECENT_REGENERATION_FRAMES = 3
+
+function compactArchivedFrame(frame) {
+  if (!frame || typeof frame !== 'object' || !frame.source || typeof frame.source !== 'object') return frame
+  if (!Object.hasOwn(frame.source, 'regenerationState') && !Object.hasOwn(frame.source, 'regenerationMaterials')) return frame
+  const { regenerationState: _state, regenerationMaterials: _materials, ...source } = frame.source
+  return { ...frame, source }
+}
+
 function rememberFrame(chat, frame) {
   if (chat.foregroundFrames === null || typeof chat.foregroundFrames !== 'object' || Array.isArray(chat.foregroundFrames)) chat.foregroundFrames = {}
+  delete chat.foregroundFrames[frame.operationId]
   chat.foregroundFrames[frame.operationId] = clone(frame)
   const ids = Object.keys(chat.foregroundFrames)
   for (const operationId of ids.slice(0, Math.max(0, ids.length - 40))) delete chat.foregroundFrames[operationId]
+  const kept = Object.keys(chat.foregroundFrames)
+  for (const operationId of kept.slice(0, Math.max(0, kept.length - RECENT_REGENERATION_FRAMES))) {
+    chat.foregroundFrames[operationId] = compactArchivedFrame(chat.foregroundFrames[operationId])
+  }
 }
 
 const FRAME_INSTRUCTION_KIND = Object.freeze({
@@ -693,11 +707,20 @@ export function createTurnOrchestrator(options) {
     }
 
     if (mode === 'story' || mode === 'script') {
-      // body.begin (including legacy timeline normalization) only edits metadata.
-      // Keep the history already detached by chatForSession; full timeline.apply
-      // remains deeply isolated for callers that edit or restore message bodies.
-      const begun = timeline.apply({ chat: { ...chat, messages: [] }, intent: { kind: 'body.begin', turn, userText } })
-      chat = { ...begun.chat, messages: chat.messages }
+      // body.begin (including legacy timeline normalization) only edits timeline metadata.
+      // Exclude untouched heavy snapshots alongside messages so timeline.apply does not
+      // deep-clone tens of megabytes on every turn start; full timeline.apply remains
+      // deeply isolated for callers that edit or restore message bodies.
+      const {
+        messages: _messages,
+        foregroundFrames: _foregroundFrames,
+        cardDefinitionSnapshot: _cardDefinitionSnapshot,
+        worldBookVirtualState: _worldBookVirtualState,
+        openingWorldbookSnapshot: _openingWorldbookSnapshot,
+        ...timelineChat
+      } = chat
+      const begun = timeline.apply({ chat: { ...timelineChat, messages: [] }, intent: { kind: 'body.begin', turn, userText } })
+      chat = { ...chat, ...begun.chat, messages: chat.messages }
       foregroundOperation = begun.value
       const cachedFrame = preview ? null : rememberedFrame(chat, foregroundOperation.operationId)
       if (cachedFrame !== null) {
