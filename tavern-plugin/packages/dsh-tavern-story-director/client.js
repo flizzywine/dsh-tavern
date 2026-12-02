@@ -1097,10 +1097,22 @@ window.__ModuleLoader__.load({
           return () => style.remove()
         })
         if (nativeAvailable) {
+          const directorGlyph = (size = 16) => h('svg', {
+            viewBox: '0 0 24 24', width: size, height: size,
+            fill: 'none', stroke: 'currentColor', strokeWidth: 1.8,
+            strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true'
+          }, h('path', {
+            d: 'M4 10.2h16v7.8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7.8zM4 10.2L3.4 7.5a1.5 1.5 0 0 1 1.2-1.8l13.2-2.6a1.5 1.5 0 0 1 1.8 1.2l.6 2.7L4 10.2zM8.3 5l1.3 4.1M13.5 4l1.3 4.1M10.4 13l4.2 2.1-4.2 2.1z'
+          }))
           ctx.effect(() => tabTypes.register({
             id: panelKind, kind: panelKind, title: () => '侧边导演',
-            guide: [{ id: panelKind, title: () => '侧边导演', order: 60 }]
+            guide: [{ id: panelKind, title: () => '侧边导演', order: 60, icon: ({ size = 16 } = {}) => directorGlyph(size) }]
           }))
+          ctx.effect(() => slots.inject('sidebar.right.pane.tab.title', () => slots.register({
+            name: 'sidebar.right.pane.tab.title', key: panelKind
+          }, () => h(React.Fragment, null,
+            h('span', { style: { display: 'inline-flex', alignItems: 'center', marginRight: '5px', flex: 'none' }, 'aria-hidden': 'true' }, directorGlyph(14)),
+            '侧边导演'))))
           ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register({
             name: 'sidebar.right.pane.tab', key: panelKind,
             children: { [conversationSlot]: { kind: 'single', scope: 'session' } }

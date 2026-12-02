@@ -98,8 +98,18 @@ function AudiobookReturn({ reader, gameId }) {
     onClick: event => { event.stopPropagation(); reader.refollow() } }, h('i', { 'aria-hidden': true }), '回到朗读处'), document.body)
 }
 
+// 有声书专属图标（耳机 × 翻开书页），与酒馆内置插件列表图标一致。
+function AudiobookGlyph({ size = 16 }) {
+  return h('svg', {
+    viewBox: '0 0 24 24', width: size, height: size,
+    fill: 'none', stroke: 'currentColor', strokeWidth: 1.8,
+    strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true
+  }, h('path', {
+    d: 'M3.5 13v-1a8.5 8.5 0 0 1 17 0v1M3.5 13.5a1.5 1.5 0 0 1 1.5-1.5h.5a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5zM17 13.5a1.5 1.5 0 0 1 1.5-1.5h.5a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 19 19h-.5a1.5 1.5 0 0 1-1.5-1.5zM12 14.3c-.9-.6-2-.8-2.9-.5v4.8c.9-.3 2-.1 2.9.5.9-.6 2-.8 2.9-.5v-4.8c-.9-.3-2-.1-2.9.5zM12 14.3v4.8'
+  }))
+}
+
 function AudiobookChat({ ui, reader, gameId, menu }) {
-  const { Icon } = ui.components
   const on = abUse(abSwitch) === 'on', s = abUse(reader)
   const [open, setOpen] = useState(false)
   const chip = React.useRef(null), panel = React.useRef(null)
@@ -112,12 +122,12 @@ function AudiobookChat({ ui, reader, gameId, menu }) {
   if (menu) return h(Fragment, null,
     h('button', { ref: chip, type: 'button', role: 'menuitem', className: 'fork-bgm-menu-row' + (reading ? '' : ' is-paused'), 'data-fork-phone-item': 'audiobook', 'data-keep-open': '',
       'aria-label': '有声书', 'aria-haspopup': 'dialog', 'aria-expanded': open, onClick: () => setOpen(!open) },
-      h(Icon, { name: 'speaker', size: 18 }), '有声书', reading ? h('span', { className: 'fork-bgm-menu-track' }, '朗读中') : null),
+      h(AudiobookGlyph, { size: 18 }), '有声书', reading ? h('span', { className: 'fork-bgm-menu-track' }, '朗读中') : null),
     portal)
   return h(Fragment, null,
     h('button', { ref: chip, type: 'button', className: 'dsh-tavern-btn fork-bgm fork-bgm-chip is-chat fork-audiobook-chip' + (reading ? ' is-reading' : ' is-paused'),
       title: '有声书', 'aria-label': reading ? '有声书：朗读中' : '有声书', 'aria-haspopup': 'dialog', 'aria-expanded': open, onClick: () => setOpen(!open) },
-      h(Icon, { name: 'speaker', size: 15 })),
+      h(AudiobookGlyph, { size: 16 })),
     h(AudiobookReturn, { reader, gameId }),
     portal)
 }
@@ -128,7 +138,7 @@ function audiobookSettingsSection(ui) {
     const { Switch } = ui.components
     const on = abUse(abSwitch) === 'on'
     return h(Section, { title: '朗读全文' },
-      h(Field, { label: '有声书', help: '打开后正文顶栏出现小喇叭，可以像听有声书一样连续朗读正文。有声书开着时，舞台和正文气泡的配音都关掉；关掉有声书就恢复。' },
+      h(Field, { label: '有声书', help: '打开后正文顶栏出现有声书图标，可以像听有声书一样连续朗读正文。有声书开着时，舞台和正文气泡的配音都关掉；关掉有声书就恢复。' },
         h(Switch, { label: '有声书', checked: on, onChange: value => abSwitch.set(value ? 'on' : 'off') })))
   }
 }

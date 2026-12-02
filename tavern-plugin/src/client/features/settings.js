@@ -527,15 +527,19 @@
                 plugins.length ? h("ul", { className: "dsh-tavern-user-plugins-list" }, plugins.map(function (plugin) {
                     const managed = plugin.source.kind === "managed";
                     const updateInfo = updates && updates[plugin.folder];
+                    const hasOwnIcon = typeof builtinPluginIconPath === "function" && Boolean(builtinPluginIconPath(plugin.name));
                     return h("li", { key: plugin.folder, className: "dsh-tavern-user-plugin is-" + plugin.state },
-                        h("div", { className: "dsh-tavern-user-plugin-copy" },
-                            h("strong", null, plugin.name, plugin.version ? h("small", null, " " + plugin.version) : null,
-                                h("span", { className: "dsh-tavern-user-plugin-state", title: plugin.state === "restart" ? "插件文件已更新，重启 DSH 后会加载新版本，这里自动变回「已启用」" : undefined }, stateLabel[plugin.state] || plugin.state),
-                                canCheckPluginUpdates(plugin) ? updateBadge(plugin) : null),
-                            plugin.description ? h("span", null, plugin.description) : null,
-                            h("span", { className: "dsh-tavern-user-plugin-source" }, sourceLabel(plugin.source)),
-                            plugin.source.kind === "builtin" && updateInfo?.reason ? h("span", { className: "dsh-tavern-user-plugin-source" }, updateInfo.reason) : null,
-                            plugin.reason ? h("span", { className: "dsh-tavern-settings-error" }, plugin.reason) : null),
+                        h("div", { className: "dsh-tavern-user-plugin-main" },
+                            h("span", { className: "dsh-tavern-user-plugin-icon" + (hasOwnIcon ? " is-builtin" : ""), "aria-hidden": true },
+                                typeof renderPluginGlyph === "function" ? renderPluginGlyph(plugin.name, 19) : null),
+                            h("div", { className: "dsh-tavern-user-plugin-copy" },
+                                h("strong", null, plugin.name, plugin.version ? h("small", null, " " + plugin.version) : null,
+                                    h("span", { className: "dsh-tavern-user-plugin-state", title: plugin.state === "restart" ? "插件文件已更新，重启 DSH 后会加载新版本，这里自动变回「已启用」" : undefined }, stateLabel[plugin.state] || plugin.state),
+                                    canCheckPluginUpdates(plugin) ? updateBadge(plugin) : null),
+                                plugin.description ? h("span", null, plugin.description) : null,
+                                h("span", { className: "dsh-tavern-user-plugin-source" }, sourceLabel(plugin.source)),
+                                plugin.source.kind === "builtin" && updateInfo?.reason ? h("span", { className: "dsh-tavern-user-plugin-source" }, updateInfo.reason) : null,
+                                plugin.reason ? h("span", { className: "dsh-tavern-settings-error" }, plugin.reason) : null)),
                         h("div", { className: "dsh-tavern-user-plugin-actions" },
                             managed ? h("button", {type:"button", className:"dsh-tavern-btn", onClick:()=>setManageOpen(true)}, "管理模组") : h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { toggle(plugin); } }, plugin.enabled === false ? "启用" : "停用"),
                             canCheckPluginUpdates(plugin) ? updateAction(plugin) : null,

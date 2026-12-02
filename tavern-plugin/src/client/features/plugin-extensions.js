@@ -574,18 +574,40 @@
 					// roundAction({ gameId, turn }) → { label, run } | null (or a Promise of it): the stage's button beside a read round's choices.
 					if (input.roundAction !== undefined && typeof input.roundAction !== "function") throw new TypeError("registerPanel 的 roundAction 必须是函数");
 					if (!stage && input.roundAction !== undefined) throw new TypeError("registerPanel 的 roundAction 需要 stage: true");
+					// icon: 可选，支持自定义渲染函数 (size) => ReactElement 或 24×24 SVG path 字符串。
+					if (input.icon !== undefined && typeof input.icon !== "function" && (typeof input.icon !== "string" || !input.icon.trim() || input.icon.length > 4096)) {
+						throw new TypeError("registerPanel 的 icon 必须是函数或非空 SVG path 字符串");
+					}
 					const owner = ownerOf(this);
 					const tabId = "tavern-plugin:" + owner + ":" + input.id;
 					const render = input.render, title = input.title.trim();
 					const sidebar = input.stageOnly !== true;
 					const stageSize = input.stageSize ?? "window", roundAction = input.roundAction || null;
+					const customIcon = input.icon;
+					function resolvePanelIcon() {
+						if (typeof customIcon === "function") {
+							return function (size) { return customIcon(size || 16); };
+						}
+						const path = typeof customIcon === "string"
+							? customIcon.trim()
+							: (typeof builtinPluginIconPath === "function" ? builtinPluginIconPath(owner, input.id) : "");
+						if (path) {
+							return function (size) {
+								if (typeof tabPathIcon === "function") return tabPathIcon(path, size);
+								const px = size || 16;
+								return React.createElement("svg", { viewBox: "0 0 24 24", width: px, height: px, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+									React.createElement("path", { d: path }));
+							};
+						}
+						const PluginIcon = DshUi && DshUi.IconCordisPluginOutline14;
+						return PluginIcon ? function (size) { return React.createElement(PluginIcon, { size: size || 16, width: size || 16, height: size || 16 }); } : null;
+					}
 					return owned(this, function () {
 						if (panels.has(tabId)) throw new Error("面板 " + input.id + " 已注册");
 						if (sidebar && typeof host?.betterSidebar?.registerTab !== "function") throw new Error("当前界面没有侧栏，无法注册插件面板");
-						// a plugin panel's tab carries the host plugin glyph like every other tab.
-						const PluginIcon = DshUi && DshUi.IconCordisPluginOutline14;
+						const panelIcon = resolvePanelIcon();
 						const dispose = sidebar ? host.betterSidebar.registerTab({ id: tabId, title: title, order: 60, single: true, keepMounted: input.keepMounted === true,
-							...(PluginIcon ? { icon: function (size) { return React.createElement(PluginIcon, { size: size || 16, width: size || 16, height: size || 16 }); } } : {}),
+							...(panelIcon ? { icon: panelIcon } : {}),
 							component: function (props) {
 								const gameId = props.scope && props.scope.sessionId || "";
 								const scopes = typeof useTavernCardPluginScopes === "function" ? useTavernCardPluginScopes() : undefined;

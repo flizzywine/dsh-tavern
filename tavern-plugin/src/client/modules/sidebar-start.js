@@ -38,7 +38,8 @@ function tavernStartIcon(id, option, size) {
 	const dimension = size ? { width: size, height: size } : {};
 	const path = TAVERN_START_ICON_PATHS[key === "player-personas" ? "user-profile" : key];
 	if (!path && option && option.icon) return React.createElement(option.icon, { size: size || 24 });
-	return React.createElement("svg", Object.assign({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, dimension), React.createElement("path", { d: path || TAVERN_START_ICON_PATHS.fallback }));
+	const pluginPath = !path && typeof pluginTabIconPath === "function" ? pluginTabIconPath(id) : "";
+	return React.createElement("svg", Object.assign({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, dimension), React.createElement("path", { d: path || pluginPath || TAVERN_START_ICON_PATHS.fallback }));
 }
 
 // Group the flat catalog the same way the start page does: Tavern's own groups
