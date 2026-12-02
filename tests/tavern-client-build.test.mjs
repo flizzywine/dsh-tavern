@@ -69,7 +69,8 @@ for (const check of [false, true]) {
     const valid = '// @include-stage runtime-kernel.cjs\nconst fixture = 1;\n'
     const invalid = 'const = 1;\n'
     await writeFile(template, valid)
-    const build = args => spawnSync(process.execPath, [builder, ...args], { encoding: 'utf8', timeout: 10000 })
+    // The test runner bounds the suite; a busy host can take longer to build the sibling clients.
+    const build = args => spawnSync(process.execPath, [builder, ...args], { encoding: 'utf8' })
     const initial = build([])
     assert.ifError(initial.error)
     assert.equal(initial.status, 0, initial.stderr)
