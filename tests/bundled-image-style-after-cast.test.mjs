@@ -19,6 +19,24 @@ const cast = [
 ]
 const params = { drawImage: true, tag: '半身。2人入镜。桌游吧，靠窗的木桌', rawTag: '半身。2人入镜。桌游吧，靠窗的木桌', size: '832x1216', characters: cast }
 
+test('long character prompts keep every action before the card style', () => {
+  const config = withCardStyle({ imageBackend: 'openai', promptMode: 'natural', sizes: {} }, 'card-test.house')
+  const tag = 'scene detail '.repeat(1000) + 'TRUNCATED_SCENE_END'
+  const actions = ['HOLDS_THE_MAP', 'POINTS_AT_THE_DOOR', 'OPENS_THE_WINDOW', 'PICKS_UP_THE_LANTERN']
+  const characters = actions.map(action => ({ prompt: 'descriptive detail '.repeat(190) + action }))
+  const job = compileChannelJob({ params: { ...params, tag, rawTag: tag, characters }, config,
+    definitions: { characters: [] }, channel: channel('openai') })
+
+  assert.ok(job.positive.startsWith('scene detail '))
+  assert.doesNotMatch(job.positive, /TRUNCATED_SCENE_END/)
+  const styleAt = job.positive.indexOf(STYLE)
+  for (const action of actions) {
+    const at = job.positive.indexOf(action)
+    assert.ok(at >= 0 && at < styleAt, action + ' should appear before the card style')
+  }
+  assert.equal(job.positive.split(STYLE).length, 2)
+})
+
 for (const promptSystem of ['worldbook', 'workbench']) {
   test('natural channel (' + promptSystem + '): the card style comes after the scene and every person', () => {
     const config = withCardStyle({ imageBackend: 'openai', promptMode: 'natural', promptSystem, traitMode: 'default', sizes: {} }, 'card-test.house')
