@@ -120,10 +120,14 @@ export async function createNativeTemplateConnection({ sessionId, rpc, services 
     const response=await rpc('getFullPromptTemplateState',{sessionId,cursor:initial.cursor,...(windowed?{openingWindow:1}:{})})
     if (!response.delta) pendingRows=null
     else for(const [index] of response.delta.chat.set) changedRow(index)
-    initial=applyTemplateSync(initial,response)
+    // A window delta keeps its rows numbered from the same window start.
+    initial=response.delta && response.historyWindow ? {...applyTemplateSync(initial,response),historyWindow:response.historyWindow} : applyTemplateSync(initial,response)
     const previousHistory=history
-    history=openHistory(initial)
-    baseline=history?{...initial.state,chat:history.baseline()}:initial.state
+    // The same window without changed rows: discard local edits instead of copying every row again.
+    const sameWindow=previousHistory && response.delta?.chat.set.length===0 && response.historyWindow?.token===previousHistory.token
+    history=sameWindow ? previousHistory.reset() : openHistory(initial)
+    // A window's rows are copied into the baseline when a save diffs against it, not on every refresh.
+    baseline=initial.state
     settingsBaseline=clone(initial.environment.extension_settings.EjsTemplate)
     globalBaseline=clone(initial.environment.extension_settings.variables?.global)
     if(history){
