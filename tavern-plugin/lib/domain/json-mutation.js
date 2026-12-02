@@ -47,13 +47,25 @@ function diffValue(before, after, path, changes) {
     return
   }
   if (object(before) && object(after)) {
-    const keys = Array.from(new Set(Object.keys(before).concat(Object.keys(after)))).sort()
-    for (const key of keys) {
-      const inBefore = Object.hasOwn(before, key)
-      const inAfter = Object.hasOwn(after, key)
-      if (!inAfter) changes.push({ op: 'delete', path: path.concat(key) })
-      else if (!inBefore) changes.push({ op: 'set', path: path.concat(key), value: clone(after[key]) })
+    const start = changes.length, depth = path.length
+    for (const key in before) {
+      if (!Object.hasOwn(before, key)) continue
+      if (!Object.hasOwn(after, key)) changes.push({ op: 'delete', path: path.concat(key) })
       else diffValue(before[key], after[key], path.concat(key), changes)
+    }
+    for (const key in after) {
+      if (!Object.hasOwn(after, key) || Object.hasOwn(before, key)) continue
+      changes.push({ op: 'set', path: path.concat(key), value: clone(after[key]) })
+    }
+    if (changes.length - start > 1) {
+      let sorted = true
+      for (let i = start + 1; i < changes.length; i++) {
+        if (changes[i - 1].path[depth] > changes[i].path[depth]) { sorted = false; break }
+      }
+      if (!sorted) {
+        const slice = changes.slice(start).sort((a, b) => a.path[depth] < b.path[depth] ? -1 : a.path[depth] > b.path[depth] ? 1 : 0)
+        for (let i = 0; i < slice.length; i++) changes[start + i] = slice[i]
+      }
     }
     return
   }

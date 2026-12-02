@@ -778,19 +778,35 @@ export function createChatJournalStore(options = {}) {
       // A save that changes nothing but its own revision stamp and timestamp is no save:
       // nothing is written, the stored state and revision stay (as patch() does for no changes).
       if (changes.every(change => change.path.length === 1 && STAMPS.has(change.path[0]))) return copyJsonTree(current)
+      // Preserve shared unchanged subtrees and the message radix index in readCache
+      // instead of replacing the cache with the unshared full-chat copy `next`.
+      const cachedNext = () => {
+        let shared = applyIndexedChanges(current, changes)
+        if (Array.isArray(next.messages) && Array.isArray(shared.messages)) {
+          const healed = []
+          for (let i = 0; i < next.messages.length && i < shared.messages.length; i++) {
+            const uid = next.messages[i]?.messageUid
+            if (uid !== undefined && shared.messages[i]?.messageUid !== uid) {
+              healed.push({ op: 'set', path: ['messages', i, 'messageUid'], value: uid })
+            }
+          }
+          if (healed.length) shared = applyIndexedChanges(shared, healed)
+        }
+        return shared
+      }
       if(currentState.native){
         const recent=knownChanges(chatId,currentState)
         const saved=await native.write(chatId,currentState,next,changes,metadata.assertCurrent,metadata.worldSelection)
-        rememberState(chatId,await version(chatId),saved,rememberChanges(recent,saved.revision,changes))
+        rememberState(chatId,await version(chatId),{...saved,chat:cachedNext()},rememberChanges(recent,saved.revision,changes))
         committed(chatId,saved.revision,metadata.source)
-        return copyJsonTree(next)
+        return next
       }
       if(currentState.compatible){
         const recent=knownChanges(chatId,currentState)
         const saved=await compatible.write(chatId,currentState,next,changes,metadata.assertCurrent)
-        rememberState(chatId,await version(chatId),saved,rememberChanges(recent,saved.revision,changes))
+        rememberState(chatId,await version(chatId),{...saved,chat:cachedNext()},rememberChanges(recent,saved.revision,changes))
         committed(chatId,saved.revision,metadata.source)
-        return copyJsonTree(next)
+        return next
       }
       if (currentState.legacy) await migrateLegacy(paths, current)
       if (currentState.open !== null && currentState.openInvalidLine > 0) {
@@ -814,12 +830,12 @@ export function createChatJournalStore(options = {}) {
       // Rotation publishes the same materialized state. Keep it cached instead
       // of reading, decoding and replaying a full chat on the very next access.
       // Disk stamps still invalidate it for external writes or corruption.
-      rememberState(chatId, await version(chatId), { ...currentState, chat: next, revision, legacy: false,
+      rememberState(chatId, await version(chatId), { ...currentState, chat: cachedNext(), revision, legacy: false,
         snapshot: rotated?.background ? currentState.snapshot : rotated || currentState.snapshot, open: rotated ? null : open,
         openFrameCount: rotated ? 0 : currentState.openFrameCount + 1, openInvalidLine: 0 },
         rememberChanges(recentChanges, revision, changes))
       committed(chatId, revision, metadata.source)
-      return copyJsonTree(next)
+      return next
     }))
   }
 

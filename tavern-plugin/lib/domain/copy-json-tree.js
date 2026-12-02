@@ -45,7 +45,8 @@ function normalize(value, stack) {
       return result
     }
     const result = {}
-    for (const key of Object.keys(value)) {
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue
       const child = copyHolder(value[key], key, stack)
       if (child === OMIT) continue
       if (key === '__proto__') defineOwn(result, key, child)

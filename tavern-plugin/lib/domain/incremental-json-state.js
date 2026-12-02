@@ -1,6 +1,5 @@
 import {copyJsonTree} from './copy-json-tree.js'
 import {createHash} from 'node:crypto'
-import {isDeepStrictEqual} from 'node:util'
 import {conversationReadLane,createConversationReadContext} from './conversation-read-lanes.js'
 
 const fail=message=>Object.assign(new Error(message),{code:'STATE_DELTA_INVALID'})
@@ -9,15 +8,79 @@ const fail=message=>Object.assign(new Error(message),{code:'STATE_DELTA_INVALID'
 // 内联之后块数掉到 1/7，代价是改到内联区域时重写那一小块（≤ INLINE_BYTES）。
 // 4 KB 是实测拐点：2 KB→4 KB 还降 17%，4 KB→8 KB 只降 5%，但每轮改写的放大反而更贵。
 const INLINE_BYTES=4096
-const fits=(value)=>{try{return JSON.stringify(value).length<=INLINE_BYTES}catch{return false}}
+function remainingBudget(value,budget){
+ if(budget<0)return budget
+ if(value===null)return budget-4
+ switch(typeof value){
+  case 'string':return budget-(value.length+2)
+  case 'boolean':return budget-(value?4:5)
+  case 'number':return budget-1
+ }
+ if(Array.isArray(value)){
+  budget-=2+(value.length>1?value.length-1:0)
+  for(let i=0;i<value.length&&budget>=0;i++)budget=remainingBudget(value[i],budget)
+  return budget
+ }
+ budget-=2
+ let first=true
+ for(const key in value){
+  if(!Object.hasOwn(value,key))continue
+  budget-=(first?0:1)+key.length+3
+  first=false
+  if(budget<0)return budget
+  budget=remainingBudget(value[key],budget)
+  if(budget<0)return budget
+ }
+ return budget
+}
+const fits=(value)=>{
+ if(remainingBudget(value,INLINE_BYTES)<0)return false
+ try{return JSON.stringify(value).length<=INLINE_BYTES}catch{return false}
+}
 const digest=key=>createHash('sha256').update(key).digest('hex')
 const own=(value,key)=>Object.hasOwn(value,key)
-export function captureJson(value){
- let copy
- try{copy=JSON.parse(JSON.stringify(value))}catch{throw fail('Expected lossless JSON')}
- if(!isDeepStrictEqual(value,copy))throw fail('Expected lossless JSON')
- return copy
+function captureLossless(value,stack){
+ if(value===null)return null
+ switch(typeof value){
+  case 'string':case 'boolean':return value
+  case 'number':
+   if(!Number.isFinite(value)||Object.is(value,-0))throw fail('Expected lossless JSON')
+   return value
+  default:
+   if(typeof value!=='object')throw fail('Expected lossless JSON')
+ }
+ if(stack.has(value))throw fail('Expected lossless JSON')
+ if(Object.getOwnPropertySymbols(value).length>0)throw fail('Expected lossless JSON')
+ if(typeof value.toJSON==='function')throw fail('Expected lossless JSON')
+ stack.add(value)
+ try{
+  if(Array.isArray(value)){
+   if(Object.getPrototypeOf(value)!==Array.prototype)throw fail('Expected lossless JSON')
+   const length=value.length,result=new Array(length)
+   let ownCount=0
+   for(const key in value){
+    if(!own(value,key))continue
+    ownCount++
+   }
+   if(ownCount!==length)throw fail('Expected lossless JSON')
+   for(let index=0;index<length;index++){
+    if(!own(value,index))throw fail('Expected lossless JSON')
+    result[index]=captureLossless(value[index],stack)
+   }
+   return result
+  }
+  if(Object.getPrototypeOf(value)!==Object.prototype)throw fail('Expected lossless JSON')
+  const result={}
+  for(const key in value){
+   if(!own(value,key))continue
+   const child=captureLossless(value[key],stack)
+   if(key==='__proto__')Object.defineProperty(result,key,{value:child,enumerable:true,writable:true,configurable:true})
+   else result[key]=child
+  }
+  return result
+ }finally{stack.delete(value)}
 }
+export function captureJson(value){return captureLossless(value,new Set())}
 function pathParts(path){
  if(typeof path!=='string'||(path!==''&&!path.startsWith('/'))||/~(?:[^01]|$)/.test(path))throw fail('Invalid JSON pointer')
  return path===''?[]:path.slice(1).split('/').map(key=>key.replace(/~1/g,'/').replace(/~0/g,'~'))

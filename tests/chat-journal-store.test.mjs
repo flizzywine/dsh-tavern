@@ -370,3 +370,36 @@ test('readReadOnly 返回可写头与深度冻结且共享子树的楼层，不�
   mutable.messages[1].variables[0].stat_data.region.hp = 999
   assert.equal((await reader.read('ro-chat')).messages[1].variables[0].stat_data.region.hp, 42)
 })
+
+test('update 仅改头部字段后 readCache 与 readWindow(readOnly) 均保持跨楼层子树共享', async t => {
+  const root = await temporary()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const store = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const shared = { stat_data: { region: { lore: 'U'.repeat(8000), hp: 100 } }, schema: { hp: 'number' } }
+  await store.update('update-share', () => ({
+    id: 'update-share',
+    _storageRevision: 1,
+    mode: 'story',
+    messages: [
+      { role: 'assistant', turn: 1, text: 'f1', swipeId: 0, variables: [structuredClone(shared)] },
+      { role: 'assistant', turn: 2, text: 'f2', swipeId: 0, variables: [structuredClone(shared)] }
+    ]
+  }))
+  const cold = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const returned = await cold.update('update-share', chat => {
+    chat._storageRevision = 2
+    chat.note = 'header-only'
+    return chat
+  })
+  assert.equal(returned.note, 'header-only')
+  // 返回值与缓存隔离，且缓存内跨楼层共享子树未被整档拷贝打散
+  returned.messages[0].variables[0].stat_data.region.hp = 7
+  const ro = await cold.readReadOnly('update-share')
+  assert.equal(ro.note, 'header-only')
+  assert.equal(ro.messages[0].variables[0].stat_data.region.hp, 100)
+  assert.equal(ro.messages[0].variables[0].stat_data.region, ro.messages[1].variables[0].stat_data.region)
+
+  const win = await cold.readWindow('update-share', { limit: 10, readOnly: true })
+  assert.equal(Object.isFrozen(win.chat.messages), true)
+  assert.equal(win.chat.messages[0].variables[0].stat_data.region, win.chat.messages[1].variables[0].stat_data.region)
+})

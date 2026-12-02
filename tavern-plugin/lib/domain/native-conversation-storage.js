@@ -12,6 +12,8 @@ import {createIncrementalJsonState,createDecodedJsonCache} from './incremental-j
 import {diffJson,applyJsonChangesShared} from './json-mutation.js'
 import {validMessageUid,legacyMessageUid,ensureMessageUid} from './message-uid.js'
 import {isMobileRuntime} from './mobile-runtime.js'
+import {normalizeJsonCopy} from './copy-json-tree.js'
+import {freezeJson} from './freeze-json.js'
 
 const pointer=parts=>parts.length?'/'+parts.map(part=>String(part).replace(/~/g,'~0').replace(/\//g,'~1')).join('/'):''
 const failure=(code,message)=>Object.assign(new Error(message),{code})
@@ -19,7 +21,7 @@ const header=({messages,...value})=>value
 // Same JSON contract as the state tree. A value the JSON round-trip cannot
 // reproduce (undefined member, NaN, Date, class instance) is normalized to what
 // the store would read back instead of aborting the whole chat transaction.
-const jsonValue=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value))
+const jsonValue=value=>value===undefined?undefined:normalizeJsonCopy(value)
 const CHANGE_WINDOW=64
 const WORLD_SOURCE_FIELDS=new Set(['variables','swipeId','role','tavernRole'])
 
@@ -204,7 +206,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  }
  // A window is explicitly NOT a writable Chat: coordinates refer to the pinned
  // full archive, while chat.messages contains only this bounded page.
- async function readWindow(id,{limit=48,before,revision,stamp,includeCheckpoints=false,requirePartial=false,fields,messageFields}={}){
+ async function readWindow(id,{limit=48,before,revision,stamp,includeCheckpoints=false,requirePartial=false,fields,messageFields,readOnly=false}={}){
   if(!Number.isSafeInteger(limit)||limit<1||limit>500)throw Error('Invalid history window limit')
   const view=await headAtRevision(id,revision??Infinity,stamp)
   if(!view)return null
@@ -214,12 +216,15 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   // Opening callers fall back to the complete view when no history is omitted.
   // Reject using pinned metadata before materializing the card and worldbook.
   if(requirePartial && from===0)return null
-  const chat=await selectedHeader(id,view,fields ?? (includeCheckpoints?undefined:'settlement')),t=tree(id)
+  const chat=await selectedHeader(id,view,fields ?? (includeCheckpoints?undefined:'settlement')),t=tree(id,{shared:readOnly})
   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:end},limit})
   chat.messages=[]
   const paths=messageFields?.map(field=>pointer(field.split('.')))
-  chat.messages=await mapRead(page.messages,row=>paths===undefined
-   ? t.get(row.message.runtimeRef) : t.getFields(row.message.runtimeRef,paths),true)
+  chat.messages=await mapRead(page.messages,async row=>{
+   const item=paths===undefined ? await t.get(row.message.runtimeRef) : await t.getFields(row.message.runtimeRef,paths)
+   return readOnly ? freezeJson(item) : item
+  },true)
+  if(readOnly)Object.freeze(chat.messages)
   return {chat,messageCount:view.messageCount,from,to:end-1,revision:view.state.chatRevision,stamp:snapshotStamp(view),worldMessage:view.state.worldMessage??null,
    worldMessageUid:view.state.worldMessageUid??null,worldSwipe:view.state.worldSwipe,
    ...(messageFields===undefined?{}:{messageFields:[...messageFields]})}
@@ -380,7 +385,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readHelperContext(id,range){
   const view=await headAtRevision(id,range?.revision??Infinity)
   if(!view)return null
-  const chat=await selectedHeader(id,view,range?['id','sessionId','_storageRevision','backgroundConfigVersion','conversationFeaturesVersion']:'helper'),t=tree(id)
+  const chat=await selectedHeader(id,view,range?['id','sessionId','_storageRevision','backgroundConfigVersion','conversationFeaturesVersion']:'helper'),t=tree(id,{shared:true})
   const from=range?Math.max(0,Number(range.from)||0):0
   const to=range?Math.min(view.messageCount-1,Number.isSafeInteger(Number(range.to))?Number(range.to):view.messageCount-1):view.messageCount-1
   if(!Number.isSafeInteger(from))throw Error('消息楼层不存在: '+from)
@@ -805,24 +810,32 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    const producesSnapshot=selected.position!==null&&(selected.position>=retained||(grouped.get(selected.position)??[]).some(snapshotMutation))
    if(!producesSnapshot)selected={...old,world:withCurrentPosture(old.world)}
   }
+  const rowOverrides=new Map()
   if(selected.position!==null){
    const sourceRow=next.messages[selected.position]
    if(sourceRow){
-    const source=ensureMessageUid(sourceRow,selected.position,old.position===selected.position?old.messageUid:selected.messageUid)
-    selected.messageUid=source.messageUid
-    if(source.created)sourceUidChanges.push({op:'set',path:['messages',selected.position,'messageUid'],value:source.messageUid})
-    if(source.created&&selected.position<retained){
-     if(!grouped.has(selected.position))grouped.set(selected.position,[])
-     grouped.get(selected.position).push({op:'set',path:['messageUid'],value:source.messageUid})
+    const preferred=old.position===selected.position?old.messageUid:selected.messageUid
+    const created=!validMessageUid(sourceRow.messageUid)
+    const messageUid=created?(validMessageUid(preferred)?preferred:legacyMessageUid(sourceRow,selected.position)):sourceRow.messageUid
+    selected.messageUid=messageUid
+    if(created){
+     if(Object.isExtensible(sourceRow))sourceRow.messageUid=messageUid
+     else rowOverrides.set(selected.position,{...sourceRow,messageUid})
+     sourceUidChanges.push({op:'set',path:['messages',selected.position,'messageUid'],value:messageUid})
+     if(selected.position<retained){
+      if(!grouped.has(selected.position))grouped.set(selected.position,[])
+      grouped.get(selected.position).push({op:'set',path:['messageUid'],value:messageUid})
+     }
     }
    }else if(!validMessageUid(selected.messageUid))throw Error('Missing world message uid')
   }else selected.messageUid??=null
+  const rowAt=position=>rowOverrides.get(position)??next.messages[position]
   for(const [position,mutations] of grouped){
    if(position>=retained)continue
    const previous=(await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:position+1},limit:1})).messages[0].message
-   edits.push({position,message:await encode(id,next.messages[position],previous,mutations,t)})
+   edits.push({position,message:await encode(id,rowAt(position),previous,mutations,t)})
   }
-  for(let position=retained;position<next.messages.length;position++)append.push(await encode(id,next.messages[position],undefined,undefined,t))
+  for(let position=retained;position<next.messages.length;position++)append.push(await encode(id,rowAt(position),undefined,undefined,t))
   const changedMessageIndices=edits.map(edit=>edit.position)
   let sceneFrom=from
   for(const [position,mutations] of grouped)if(mutations.some(change=>!change.path.length||STORY_ROW_FIELDS.includes(change.path[0])))sceneFrom=Math.min(sceneFrom,position)

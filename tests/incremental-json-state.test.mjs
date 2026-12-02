@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { createIncrementalJsonState, createDecodedJsonCache } from '../tavern-plugin/lib/domain/incremental-json-state.js'
+import { createIncrementalJsonState, createDecodedJsonCache, captureJson } from '../tavern-plugin/lib/domain/incremental-json-state.js'
 function fixture(){
  const blocks=new Map(),io=[]
  const adapter={write:async value=>{const json=JSON.stringify(value),ref=createHash('sha256').update(json).digest('hex');io.push({kind:'write',bytes:Buffer.byteLength(json)});blocks.set(ref,json);return ref},
@@ -37,5 +37,26 @@ test('decodedCache.load respects detach=false while keeping detach=true isolated
  assert.notEqual(detachedA, sharedA, 'detach=true 必须返回独立副本')
  detachedA.nested.count = 999
  assert.equal(sharedA.nested.count, 1, '修改 detached 副本不得污染共享缓存')
+})
+
+test('captureJson enforces strict lossless JSON semantics without stringify round-trip', () => {
+ const valid = { a: 1, b: '中文', c: [true, false, null, 0, { nested: [] }] }
+ const protoObj = JSON.parse('{"__proto__": {"ok": 1}}')
+ assert.deepEqual(captureJson(valid), valid)
+ assert.notEqual(captureJson(valid), valid)
+ assert.equal(Object.hasOwn(captureJson(protoObj), '__proto__'), true)
+
+ const sparse = [1, , 3]
+ const extraPropArr = Object.assign([1], { extra: 2 })
+ const withSym = { [Symbol('s')]: 1 }
+ const cyclic = {}; cyclic.self = cyclic
+ const withToJson = { toJSON() { return 1 } }
+ for (const invalid of [
+  undefined, NaN, Infinity, -Infinity, -0, 1n, () => {}, Symbol('x'),
+  { a: undefined }, sparse, extraPropArr, withSym, cyclic, withToJson,
+  new Date(), Object.create(null), new Map(), new Set()
+ ]) {
+  assert.throws(() => captureJson(invalid), { code: 'STATE_DELTA_INVALID' })
+ }
 })
 // A stage playback node list: many small objects and one-element reference arrays.
