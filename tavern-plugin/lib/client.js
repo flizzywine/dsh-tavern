@@ -5514,7 +5514,25 @@ window.__ModuleLoader__.load({
 		  const relative = blocks.reduce((a, b) => a + b, 0) / blocks.length / 10
 		  const gated = blocks.filter(v => v >= relative)
 		  const lufs = -0.691 + 10 * Math.log10(gated.reduce((a, b) => a + b, 0) / gated.length)
-		  return {lufs: Number.isFinite(lufs) ? lufs : null, truePeak: peak > 0 ? 20 * Math.log10(peak) : null}
+		  // EBU Tech 3342 loudness range (LRA): 3 s short-term blocks every 0.1 s, -70 LUFS absolute / -20 LU relative gate, P95 - P10.
+		  const shortBlock = step * 30, shortBlocks = []
+		  let shortSum = 0
+		  for (let i = 0; i < length; i++) {
+		    shortSum += energy[i]
+		    if (i >= shortBlock) shortSum -= energy[i - shortBlock]
+		    if (i + 1 >= shortBlock && (i + 1 - shortBlock) % step === 0 && shortSum / shortBlock >= absolute) shortBlocks.push(shortSum / shortBlock)
+		  }
+		  let lra = 0
+		  if (shortBlocks.length >= 2) {
+		    const shortRel = shortBlocks.reduce((a, b) => a + b, 0) / shortBlocks.length / 100
+		    const shortGated = shortBlocks.filter(v => v >= shortRel).map(v => -0.691 + 10 * Math.log10(v)).sort((a, b) => a - b)
+		    if (shortGated.length >= 2) {
+		      const p10 = shortGated[Math.floor((shortGated.length - 1) * 0.1)]
+		      const p95 = shortGated[Math.floor((shortGated.length - 1) * 0.95)]
+		      lra = Math.max(0, Math.round((p95 - p10) * 10) / 10)
+		    }
+		  }
+		  return {lufs: Number.isFinite(lufs) ? lufs : null, truePeak: peak > 0 ? 20 * Math.log10(peak) : null, lra}
 		}
 
 
@@ -5574,6 +5592,7 @@ window.__ModuleLoader__.load({
 		    } finally { worker?.terminate(); URL.revokeObjectURL(url); }
 		  }
 		  return {v:1, lufs:measured.lufs ?? -100, peak:Math.max(-100, measured.truePeak ?? -100),
+		    ...(kind === "music" && Number.isFinite(measured.lra) && measured.lra >= 0 ? {lra:Math.min(60, Math.round(measured.lra * 10) / 10)} : {}),
 		    ...(kind === "ambience" ? {brightnessDb:measureAmbienceBrightness(channels, audio.sampleRate),durationMs:audio.length * 1000 / audio.sampleRate} : {})};
 		}
 
@@ -27906,6 +27925,22 @@ function installTavernEmbeddedImages(token, pattern) {
 		    const authored = layer === "sfx" || layer === "ui" ? gainDb : 0;
 		    return Math.pow(10, Math.min(normalized + authored, -1 - value.peak) / 20);
 		}
+		// Slow, gentle real-time compression for wide-dynamic-range BGM (e.g. orchestral film scores, LRA > 12 LU).
+		// Active only on music tracks whose measured LRA exceeds the threshold; source files stay untouched.
+		const AUDIO_MUSIC_DYNAMICS_LRA = 12;
+		function musicDynamics(measured) {
+		    if (!audioMeasurement(measured) || !Number.isFinite(measured.lra) || measured.lra <= AUDIO_MUSIC_DYNAMICS_LRA) return null;
+		    const amount = Math.max(0, Math.min(1, (measured.lra - AUDIO_MUSIC_DYNAMICS_LRA) / 10));
+		    return {
+		        threshold: Math.round((-34 - amount * 12) * 10) / 10,
+		        knee: 26,
+		        ratio: Math.round((2.5 + amount * 3.5) * 100) / 100,
+		        attack: 0.25,
+		        release: 0.95,
+		        // Compensate Blink/WebKit DynamicsCompressorNode's internal auto-makeup so integrated output stays near -24 LUFS.
+		        trim: Math.pow(10, -5.1 / 20)
+		    };
+		}
 		function audioDuck(layer, triggers, matrix) { return Math.pow(10, audioDuckDb(layer, triggers, matrix).db / 20); }
 		function measureAudioLoudness(channels, rate) {
 		    if (!channels.length || channels.length > 2 || !Number.isFinite(rate) || rate < 8000) throw new Error("Unsupported audio layout");
@@ -28382,7 +28417,22 @@ function installTavernEmbeddedImages(token, pattern) {
 		        musicVoice(url, volume, identity, loudness, meta, duration) {
 		            const ctx = ensure(), input = ctx.createGain(), envelope = ctx.createGain(), gain = ctx.createGain(), key = audioContentKey(identity);
 		            const record = {node:input,layer:'music',url,content:key,envelope:0,gain,gainDb:0,trim:trimOf(volume),loudness:audioMeasurement(loudness) ? loudness : known(url)?.loudness,released:false,trace:meta};
-		            input.connect(envelope); envelope.connect(gain); gain.connect(buses.music.gain);
+		            const dynamics = musicDynamics(record.loudness);
+		            let compressor = null, makeup = null;
+		            if (dynamics && typeof ctx.createDynamicsCompressor === 'function') {
+		                compressor = ctx.createDynamicsCompressor();
+		                compressor.threshold.value = dynamics.threshold;
+		                compressor.knee.value = dynamics.knee;
+		                compressor.ratio.value = dynamics.ratio;
+		                compressor.attack.value = dynamics.attack;
+		                compressor.release.value = dynamics.release;
+		                makeup = ctx.createGain();
+		                makeup.gain.value = dynamics.trim;
+		                // Keep envelope after the compressor so fade-ins and crossfades never pump gain reduction.
+		                input.connect(gain); gain.connect(compressor); compressor.connect(makeup); makeup.connect(envelope); envelope.connect(buses.music.gain);
+		            } else {
+		                input.connect(envelope); envelope.connect(gain); gain.connect(buses.music.gain);
+		            }
 		            envelope.gain.value = 0; update(record); trace('start', record, { duration });
 		            let analyser = null;
 		            return {
@@ -28399,7 +28449,7 @@ function installTavernEmbeddedImages(token, pattern) {
 		                level(value) { if (value === undefined) return record.envelope; record.envelope = value; envelope.gain.setValueAtTime(value,ctx.currentTime); },
 		                trim(value) { record.trim = trimOf(value); update(record); },
 		                analyser() { if (!analyser) { analyser = ctx.createAnalyser(); input.connect(analyser); } return analyser; },
-		                release() { if (!record.released) trace('stop', record, { duration }); record.released = true; active.delete(record); input.disconnect(); envelope.disconnect(); gain.disconnect(); analyser?.disconnect(); }
+		                release() { if (!record.released) trace('stop', record, { duration }); record.released = true; active.delete(record); input.disconnect(); envelope.disconnect(); gain.disconnect(); compressor?.disconnect(); makeup?.disconnect(); analyser?.disconnect(); }
 		            };
 		        },
 		        // The trace of a source that failed before it reached the mixer (a BGM fetch or decode).
