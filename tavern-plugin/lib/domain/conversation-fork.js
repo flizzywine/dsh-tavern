@@ -152,7 +152,7 @@ export function assertConversationExportable(chat, { agentRunning, settlementRun
 export function assertConversationForkable(chat, options = {}) {
   assertConversationIdle(chat, options, '分叉')
   if (['pending', 'running'].includes(str(chat.settleStatus))) throw transientForkError('当前轮次尚未完成状态结算，请等待完成后再分叉')
-  if (chat.mvu?.enabled === true && chat.mvu?.openingInitialization?.status === 'pending') {
+  if (options.historical !== true && chat.mvu?.enabled === true && chat.mvu?.openingInitialization?.status === 'pending') {
     throw transientForkError('MVU 开局状态尚未初始化完成，请等待完成后再分叉')
   }
   if (options.allowUnansweredTail !== true) {

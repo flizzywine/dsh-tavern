@@ -495,7 +495,9 @@ export function createBackgroundTaskCoordinator(options = {}) {
           const staleLedger = ['running', 'queued'].includes(str(state.ledgerTask?.status))
             && !activeLedger
             && (!(Number(options.startedBefore) > 0) || ledgerAt === 0 || ledgerAt < Number(options.startedBefore))
-          const needsRecovery = staleSettle || staleLedger || operations.some(operation =>
+          const staleOpeningInit = state.mvu?.enabled === true && state.mvu.openingInitialization?.status === 'pending'
+            && operations.some(operation => operation.kind === 'body' && operation.status === 'completed')
+          const needsRecovery = staleSettle || staleLedger || staleOpeningInit || operations.some(operation =>
             operation.kind === 'agent' && operation.status === 'running' && orphan(operation) ||
             operation.kind === 'variables.edit' && operation.status === 'running' ||
             operation.kind === 'body' && operation.status === 'running' && (orphan(operation) || (options.recoverFailedBody === true && operation.bodyGeneration?.status === 'failed')) ||

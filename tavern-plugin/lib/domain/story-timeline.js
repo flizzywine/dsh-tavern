@@ -352,6 +352,12 @@ export function createStoryTimeline(options = {}) {
     operation.committedBranchId = chat.timeline.branchId
     operation.committedRevision = chat.timeline.revision
     operation.background = { phase: 'pending', role: 'settlement', updatedAt: now() }
+    if (chat.mvu?.enabled === true && chat.mvu.openingInitialization?.status === 'pending') {
+      chat.mvu = {
+        ...chat.mvu,
+        openingInitialization: { ...chat.mvu.openingInitialization, version: 2, status: 'complete', completedAt: now(), source: 'story-commit' }
+      }
+    }
   }
 
   function updateBackground(chat, phase, role) {
@@ -615,6 +621,14 @@ export function createStoryTimeline(options = {}) {
       const ledgerOrphan = !(Number(intent.startedBefore) > 0) || (ledgerAt > 0 ? ledgerAt < Number(intent.startedBefore) : !activeLedger)
       if (!activeLedger && ledgerOrphan && ['running', 'queued'].includes(str(chat.ledgerTask?.status))) {
         chat.ledgerTask = { ...chat.ledgerTask, status: 'failed', error: chat.ledgerTask.error || '台账整理已中断，请重试。', updatedAt: now() }
+        changed = true
+      }
+      if (chat.mvu?.enabled === true && chat.mvu.openingInitialization?.status === 'pending'
+        && latestCommittedAssistant(chat.messages, { includeGreeting: false }) !== undefined) {
+        chat.mvu = {
+          ...chat.mvu,
+          openingInitialization: { ...chat.mvu.openingInitialization, version: 2, status: 'complete', completedAt: now(), source: 'recovery' }
+        }
         changed = true
       }
     }

@@ -485,3 +485,70 @@ test('已提交正文辅助函数与 body.edit / body.polish 均跳过未提交�
   assert.throws(() => timeline.apply({ chat, intent: { kind: 'body.edit', turn: 3, patch: { text: '改' } } }), /只能编辑最后一轮正文/)
   assert.throws(() => timeline.apply({ chat, intent: { kind: 'body.polish', turn: 3, patch: { text: '精修' } } }), /只能精修最后一轮正文/)
 })
+
+test('MVU openingInitialization 仅在开场阶段保持 pending；已进入正式轮次时在提交与启动恢复自动收束并放行分叉', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mvu-opening-recovery-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const persistence = createChatPersistence({ store: createChatJournalStore({ dataRoot: root, newConversations: true }) })
+  const timeline = createStoryTimeline({ now: () => 5000 })
+
+  // 1) Untouched opening keeps pending across restart recovery.
+  await persistence.write({
+    id: 'chat-opening', sessionId: 's-opening', mode: 'story', settleStatus: 'idle',
+    mvu: { enabled: true, owner: 'official', openingInitialization: { version: 2, status: 'pending' } },
+    messages: [{ role: 'assistant', greeting: true, turn: 1, text: '开场白' }],
+    timeline: { schemaVersion: 1, branchId: 'b1', revision: 0, checkpoints: [], participants: {}, operations: {}, updatedAt: 1000 }
+  })
+  // 2) Save already past opening with stuck pending openingInitialization is healed on startup recovery.
+  await persistence.write({
+    id: 'chat-stuck-mvu', sessionId: 's-stuck', mode: 'story', settleStatus: 'done',
+    mvu: { enabled: true, owner: 'official', openingInitialization: { version: 2, status: 'pending' } },
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, text: '开场白' },
+      { role: 'user', turn: 2, text: '前进' },
+      { role: 'assistant', turn: 2, text: '你踏入走廊。' }
+    ],
+    timeline: {
+      schemaVersion: 1, branchId: 'b1', revision: 1, checkpoints: [], participants: {}, updatedAt: 1000,
+      operations: {
+        'body-2': {
+          id: 'body-2', kind: 'body', role: 'body', status: 'completed', turn: 2,
+          committedBranchId: 'b1', committedRevision: 1, completedAt: 1000,
+          background: { phase: 'completed', role: 'settlement', updatedAt: 1000 }
+        }
+      }
+    }
+  })
+
+  const store = {
+    readChat: id => persistence.read(id),
+    writeChat: (...args) => persistence.write(...args),
+    readState: id => persistence.readSessionState(id),
+    updateChat: (...args) => persistence.update(...args)
+  }
+  const tasks = createBackgroundTaskCoordinator({ timeline, store })
+
+  const openingResult = await tasks.recover({ id: 'chat-opening' }, { startedBefore: 2000 })
+  assert.equal(openingResult.status, 'unchanged')
+  assert.equal((await persistence.read('chat-opening')).mvu.openingInitialization.status, 'pending')
+
+  const stuckBefore = await persistence.read('chat-stuck-mvu')
+  assert.equal(assertConversationForkable(stuckBefore, { historical: true }), true)
+  const stuckResult = await tasks.recover({ id: 'chat-stuck-mvu' }, { startedBefore: 2000 })
+  assert.equal(stuckResult.status, 'recovered')
+  const stuckAfter = await persistence.read('chat-stuck-mvu')
+  assert.equal(stuckAfter.mvu.openingInitialization.status, 'complete')
+  assert.equal(assertConversationForkable(stuckAfter), true)
+
+  // 3) Committing a formal story round also closes pending openingInitialization.
+  const openingChat = await persistence.read('chat-opening')
+  const begun = timeline.apply({ chat: openingChat, intent: { kind: 'body.begin', turn: 2, userText: '继续' } })
+  const committed = timeline.complete({
+    chat: begun.chat, operationId: begun.value.operationId, basedOn: begun.value.basedOn,
+    outcome: { status: 'success' },
+    apply(draft) {
+      draft.messages.push({ role: 'user', turn: 2, text: '继续' }, { role: 'assistant', turn: 2, text: '故事开始。' })
+    }
+  }).chat
+  assert.equal(committed.mvu.openingInitialization.status, 'complete')
+})
