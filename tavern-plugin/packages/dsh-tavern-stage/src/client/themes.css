@@ -3275,14 +3275,20 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    flat and opaque like paper cut-outs (no transition, no CSS timer, no translucency) and stay inside the glyph's own cell: overflow: clip keeps the scrolling
    textbox's overflow unchanged, so poses are sized to read inside it rather than being cropped. The copy resets
    the inherited text-indent: classic dialogue hangs its opening quote with text-indent -1em, which shifted every
-   copy out of its clip box, so spoken lines showed nothing until each glyph settled. */
-.fork-gal-type[data-skin-reveal] .fork-gal-glyph { color: transparent; animation: none; }
-.fork-skin-glyph-paint { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
-.fork-gal-type[data-skin-reveal] .fork-skin-glyph-paint::after { content: attr(data-glyph); position: absolute; left: 0; top: 0; color: var(--gal-skin-fg); white-space: pre; text-indent: 0; pointer-events: none; transform-origin: 50% 60%; }
+   copy out of its clip box, so spoken lines showed nothing until each glyph settled.
+   The layout glyph is hidden (visibility, not a transparent colour: the skin's text-shadow halo still painted a ghost of
+   it beside the copy) and the copy paints in its place. The copy's line is centred on the glyph's box (the inline's
+   content area): placed at its top, the copy's own taller line box (the skin's line-height) dropped every entering glyph
+   by the half-leading and the clip cut off its lower part, so the newest glyphs read as blurred until they settled. */
+.fork-gal-type[data-skin-reveal] .fork-gal-glyph { visibility: hidden; animation: none; }
+.fork-skin-glyph-paint { position: absolute; inset: 0; overflow: clip; pointer-events: none; visibility: visible; }
+.fork-gal-type[data-skin-reveal] .fork-skin-glyph-paint::after { content: attr(data-glyph); position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; color: var(--gal-skin-fg); white-space: pre; text-indent: 0; pointer-events: none; transform-origin: 50% 60%; }
 /* OS reduced motion (calm) keeps the stepped reveal but drops the per-glyph poses. */
 @media (prefers-reduced-motion: no-preference) {
-  .fork-gal-type[data-skin-reveal="ink"] .fork-skin-glyph-paint[data-hop="0"]::after { filter: blur(.7px); transform: scale(1.1); color: var(--gal-skin-flash); }
-  .fork-gal-type[data-skin-reveal="ink"] .fork-skin-glyph-paint[data-hop="1"]::after { filter: blur(.25px); transform: scale(1.03); }
+  /* ink soaks in around a sharp stroke: a halo of the flash ink that shrinks as the glyph lands (a blur filter made
+     the very glyphs being read unreadable). */
+  .fork-gal-type[data-skin-reveal="ink"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: scale(1.06); color: var(--gal-skin-flash); text-shadow: 0 0 .14em color-mix(in srgb, var(--gal-skin-flash) 55%, transparent); }
+  .fork-gal-type[data-skin-reveal="ink"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: scale(1.02); text-shadow: 0 0 .06em color-mix(in srgb, var(--gal-skin-flash) 40%, transparent); }
   .fork-gal-type[data-skin-reveal="pop"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: translateY(-.1em) scale(1.12) rotate(-4deg); color: var(--gal-skin-flash); }
   .fork-gal-type[data-skin-reveal="pop"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: translateY(.04em) scale(.95) rotate(2deg); }
   .fork-gal-type[data-skin-reveal="stutter"] .fork-skin-glyph-paint[data-hop="0"]::after { color: var(--gal-skin-flash); }
