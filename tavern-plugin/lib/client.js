@@ -67911,6 +67911,8 @@ function createPlayInteractionFlow({ rpc, coordinationView, coordination, applyB
         return null;
     }
     async function generateCandidates(sessionId, messageId, { expandOnReady = false } = {}) {
+        const active = candidates.getSnapshot();
+        if (active && active.sessionId === sessionId && active.messageId === messageId && active.phase === "loading") return null;
         const loading = candidates.set({ sessionId, messageId, phase: "loading", choices: [], error: "", expandOnReady });
         try { return await submitCandidateTask(sessionId, messageId, ""); }
         catch (error) {
@@ -70379,12 +70381,17 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 				// session.list rescans every stored Session and cost seconds per turn.
 				liveTavernView.invalidate(props.sessionId);
 			}, [props.sessionId, activity.phase, activity.busy, activityState.view && activityState.view.updatedAt]);
+			const generateLockRef = React.useRef(false);
+			const currentPanel = candidatePanelForRound(candidatePanelState, props.sessionId, props.messageId, frontRunning);
+			const candidateLoading = currentPanel?.phase === "loading";
+			const choiceBusy = busy || taskBusy || candidateLoading;
 			async function generate() {
-				if (busy || activity.busy) return;
+				if (generateLockRef.current || choiceBusy || activity.busy || settlementActive || regenBusy || compacting) return;
+				generateLockRef.current = true;
 				setBusy(true);
 				try {
 					await interactions.generateCandidates(props.sessionId, props.messageId, { expandOnReady: true });
-				} finally { setBusy(false); liveTavernView.invalidate(props.sessionId); }
+				} finally { generateLockRef.current = false; setBusy(false); liveTavernView.invalidate(props.sessionId); }
 			}
 			function regenerationPanelFor(event, phase) {
 				const tail = event && event.currentTarget ? event.currentTarget.closest('[data-chat-flow-kind="turn-tail"]') : null;
@@ -70411,7 +70418,6 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 			}
 			const h = React.createElement;
 			const isScript = sessionMode === "script";
-			const currentPanel = candidatePanelForRound(candidatePanelState, props.sessionId, props.messageId, frontRunning);
 			const hasReadyPanel = currentPanel?.phase === "ready";
 			if (!isPlayMode(sessionMode)) return null;
 			// 收起的「接下来的行动」在手机上不再单占一行：它的入口并进这一行操作，
@@ -70421,7 +70427,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 			// only="choices" in the composer, only="regen" under the latest reply.
 			return h(React.Fragment, null,
 				openablePanel ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-candidate-entry", "data-fork-action": "open-choices", title: "展开接下来的行动", "aria-label": "展开接下来的行动", onClick: function () { setCandidatePanel(Object.assign({}, openablePanel, { expanded: true })); } }, "行动 ⌃") : null,
-				props.only === "regen" ? null : h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": hasReadyPanel ? "choices-again" : "choices", "data-busy": (busy || taskBusy || activity.busy || settlementActive) || undefined, "aria-busy": (busy || taskBusy || activity.busy || settlementActive) || undefined, disabled: busy || taskBusy || activity.busy || settlementActive || regenBusy || compacting, title: compacting ? "正在压缩上下文，完成后可生成候选项" : (busy || taskBusy) ? "正在生成候选项…" : settlementActive ? "当前正文正在后台结算，请等待完成" : (activity.busy ? activity.blockReason : (hasReadyPanel ? "重新生成候选项（可先填写意见）" : (isScript ? "手动生成候选项；由于跟随剧本，只有一个推荐候选项" : "手动生成候选项"))), onClick: function () {
+				props.only === "regen" ? null : h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": hasReadyPanel ? "choices-again" : "choices", "data-busy": (choiceBusy || activity.busy || settlementActive) || undefined, "aria-busy": (choiceBusy || activity.busy || settlementActive) || undefined, disabled: choiceBusy || activity.busy || settlementActive || regenBusy || compacting, title: compacting ? "正在压缩上下文，完成后可生成候选项" : choiceBusy ? "正在生成候选项…" : settlementActive ? "当前正文正在后台结算，请等待完成" : (activity.busy ? activity.blockReason : (hasReadyPanel ? "重新生成候选项（可先填写意见）" : (isScript ? "手动生成候选项；由于跟随剧本，只有一个推荐候选项" : "手动生成候选项"))), onClick: function () {
 					setRegenPanel(null);
 					if (hasReadyPanel) {
 						const previous = candidatePanelState;
@@ -70430,7 +70436,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 					} else {
 						generate();
 					}
-				} }, settlementActive ? "后台结算中…" : (activity.busy ? activity.label : ((busy || taskBusy) ? "生成中…" : (hasReadyPanel ? "重新生成候选项" : "生成候选项")))),
+				} }, settlementActive ? "后台结算中…" : (activity.busy ? activity.label : (choiceBusy ? "生成中…" : (hasReadyPanel ? "重新生成候选项" : "生成候选项")))),
 				props.only !== "choices" ? h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": "regen", "aria-label": props.only === "regen" ? "重新生成这一轮正文" : undefined, "data-busy": regenBusy || undefined, "aria-busy": regenBusy || undefined, disabled: !canRollback || frontRunning || compacting || (activity.busy && !settlementActive) || regenBusy, title: regenBusy ? "正在重新生成正文…" : compacting ? "正在压缩上下文，请稍候" : frontRunning ? "这一轮还在收尾，结束后才能重新生成" : !viewReady && (emptyReason === "no-session" || emptyReason === "no-chat") ? (emptyReason === "no-chat" ? "这一局的存档正在建立，稍候…" : "这一局还没有开始：先选一张人物卡，或从游玩历史打开一局") : !viewReady ? "正在读取这一局，稍候…" : !canRollback ? "还没有可重新生成的正文：先发送一条消息，或等这一轮写完" : (settlementActive ? "重新生成将取消当前正文的后台结算" : (activity.busy ? activity.blockReason : "可选择填写意见，再重新生成并替换当前正文")), onClick: openRegeneration }, regenBusy ? "重生成中…" : "重新生成正文") : null,
 				!props.only && canRecoverFailedInput ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-withdraw-failed", disabled: withdrawBusy, title: "清除这一轮：恢复到这一轮开始前，此前的剧情和变量不变，原输入放回输入框", onClick: withdrawFailed }, withdrawBusy ? "撤回中…" : "撤回这条输入") : null,
 				!props.only && canRecoverFailedInput ? h(TavernDebugButton, { sessionId: props.sessionId, className: "dsh-tavern-choice-trigger", label: "交给调试 Agent" }) : null

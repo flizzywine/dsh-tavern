@@ -122,3 +122,36 @@ test('玩家停止候选：立即取消；准备中的任务不再启动模型�
   const again = await service.cancel({ sessionId: 's', taskId: running.taskId })
   assert.equal(again.operationId, '', 'an ended task is left as it is')
 })
+
+test('不同 requestId 的并发重复候选提交会合并到同一活跃任务，不同意见或完成后可新建', async t => {
+  const h = await harness(t), gate = deferred()
+  let prepares = 0, executions = 0
+  const service = h.create({ async prepare(input) {
+    prepares++
+    return { operationId: 'op-' + input.requestId, async execute() { executions++; await gate.promise; return { choices: ['结果-' + input.guidance] } } }
+  } })
+  const batch = await Promise.all([
+    service.submit({ sessionId: 's', messageId: 'm', requestId: 'r-1', guidance: '  轻松一点  ' }),
+    service.submit({ sessionId: 's', messageId: 'm', requestId: 'r-2', guidance: '轻松一点' }),
+    service.submit({ sessionId: 's', messageId: 'm', requestId: 'r-3', guidance: '轻松一点 ' })
+  ])
+  const taskIds = new Set(batch.map(item => item.task.taskId))
+  assert.equal(taskIds.size, 1)
+
+  const distinct = await service.submit({ sessionId: 's', messageId: 'm', requestId: 'r-other', guidance: '严肃一点' })
+  assert.notEqual(distinct.task.taskId, batch[0].task.taskId)
+
+  gate.resolve()
+  const done = await until(() => service.sync('s', { taskId: batch[0].task.taskId }), v => v.task?.terminal)
+  assert.equal(done.task.status, 'succeeded')
+  await until(() => service.sync('s', { taskId: distinct.task.taskId }), v => v.task?.terminal)
+  assert.equal(prepares, 2)
+  assert.equal(executions, 2)
+
+  // Once terminal, submitting the same sessionId + messageId + guidance with a new requestId starts a fresh task.
+  const rerun = await service.submit({ sessionId: 's', messageId: 'm', requestId: 'r-4', guidance: '轻松一点' })
+  assert.notEqual(rerun.task.taskId, batch[0].task.taskId)
+  await until(() => service.sync('s', { taskId: rerun.task.taskId }), v => v.task?.terminal)
+  assert.equal(prepares, 3)
+  assert.equal(executions, 3)
+})
