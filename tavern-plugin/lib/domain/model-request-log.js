@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { computeRequestCacheDiff } from './request-cache-diff.js'
+import { compareRequestCachePrefix, withRequestCacheUsage } from './request-cache-diff.js'
 import { SIGNED_REASONING_RETRY } from './prefix-bound-reasoning.js'
 
 function str(value) {
@@ -387,17 +387,15 @@ export function createModelRequestLog(options = {}) {
       previousEntry = candidate
       break
     }
-    const diffKey = chatId + ':' + entry.id + ':' + (previousEntry && !previousEntry.pruned ? previousEntry.id : '')
-    let cacheDiff = cacheDiffs.get(diffKey)
-    if (cacheDiff === undefined) {
+    const diffKey = JSON.stringify([chatId, entry.id, previousEntry?.id, Boolean(previousEntry?.pruned)])
+    let prefix = cacheDiffs.get(diffKey)
+    if (!prefix) {
       const previousRecord = previousEntry && !previousEntry.pruned ? await readJson(base + previousEntry.id + '.json') : null
-      cacheDiff = computeRequestCacheDiff(full, previousRecord, previousEntry)
-      rememberCacheDiff(diffKey, cacheDiff)
-    } else {
-      cacheDiffs.delete(diffKey)
-      cacheDiffs.set(diffKey, cacheDiff)
+      prefix = compareRequestCachePrefix(full, previousRecord, previousEntry)
     }
-    return { ...full, cacheDiff }
+    rememberCacheDiff(diffKey, prefix)
+    // The prefix is immutable, but usage arrives separately when the request completes.
+    return { ...full, cacheDiff: withRequestCacheUsage(prefix, full.usage) }
   }
   async function recentSeries(chatId, options = {}) {
     if (!chatId) return []
