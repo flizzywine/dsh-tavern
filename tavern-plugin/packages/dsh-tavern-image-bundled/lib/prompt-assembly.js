@@ -91,7 +91,10 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
   })
   if (materials.warnings.length) throw new Error(materials.warnings.join('；'))
   const materialText = params.drawImage ? '' : materials.positive && mode === 'structured' ? '【角色与服装】\n' + materials.positive : materials.positive
-  const tag = [inputs.render(params.tag).trim(), materialText].filter(Boolean).join('\n\n')
+  // A drawing's per-person lines (params.cast) belong to the subject: the style text the preset or the card adds
+  // comes after the whole subject, so no figure description follows it.
+  const scene = [inputs.render(params.tag).trim(), ...(params.cast || [])].filter(Boolean).join(mode === 'tags' ? ', ' : '\n\n')
+  const tag = [scene, materialText].filter(Boolean).join('\n\n')
   const boundCharacters = new Set(materials.selected.map(item => item.characterId).filter(Boolean))
   const boundOutfits = new Set(materials.selected.map(item => item.outfitId).filter(Boolean))
   const injectionDefinitions = params.drawImage ? { ...definitions, characters: [], outfits: [] } : materials.selected.length ? {

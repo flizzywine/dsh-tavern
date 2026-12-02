@@ -8,6 +8,8 @@ const label = value => String(value ?? '').trim().toLowerCase()
 const stranger = who => /^路人[：:]\s*(.+)$/u.exec(who)?.[1]?.trim()
 const names = p => [p.name, p.id, ...String(p.match || '').split(/[,，、]/)].filter(Boolean).map(label)
 const cjk = /[\u3040-\u30ff\u3400-\u9fff]/u
+// A picture's title is a short name for the moment (the gallery and 回想 show it), not its scene description.
+const TITLE_MAX = 24
 
 function fields(value, allowed, where) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(where + '必须是对象')
@@ -29,6 +31,9 @@ export function readDrawImage(raw, paragraphs, definitions, { agentLayout = fals
   if (!Number.isInteger(call.after) || !paragraph) throw Error('after 应是 1 到 ' + paragraphs.length + ' 的正文段号')
   call.scene = stripImagePlacement(call.scene)
   if (!call.scene) throw Error('scene 需要填写地点或环境')
+  call.title = String(call.title ?? '').trim()
+  if (!call.title) throw Error('title 需要填写：一个简短的画面名，如「递过去的伞」')
+  if ([...call.title].length > TITLE_MAX) throw Error('title 是一个简短的画面名（' + TITLE_MAX + ' 字以内），场景写在 scene：' + call.title)
   const cast = call.characters === undefined ? [] : call.characters
   if (!Array.isArray(cast) || cast.length > spec.characters.maxItems) throw Error('characters 必须是数组，最多 6 人')
   const available = (definitions.characters || []).filter(p => p.enabled !== false)
@@ -166,6 +171,6 @@ export async function compileDrawImage(plan, definitions, { mode, backend, accep
   }))
   return { after: call.after, mount, prompts: render([zh ? { 'upper-body': '半身', 'close-up': '面部特写', 'full-body': '全身', wide: '远景' }[shot] : shots[shot],
       zh ? (people.length ? people.length + '人入镜' : '无人') : (people.length > 1 ? people.length + ' people' : people.length ? 'solo' : 'no humans'), tr(call.scene)]), characters, subjects: drawSubjects(plan, definitions, outfitsFor),
-    title: call.scene, drawImage: true, strangers: people.filter(c => c.extra).map(c => c.who), untranslated: pending.filter(s => !words.get(s)),
+    title: call.title, drawImage: true, strangers: people.filter(c => c.extra).map(c => c.who), untranslated: pending.filter(s => !words.get(s)),
     ...(plan.imageLayout && { imageLayout: plan.imageLayout }) }
 }

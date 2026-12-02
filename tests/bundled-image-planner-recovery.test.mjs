@@ -77,7 +77,7 @@ test('36 end-to-end planning rounds retain prompt contents through six channel p
             ...(retry && { appearance: 'violet scarf' }) })
         }
         yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({
-          after: scenario.invalid ? 99 : 2, scene: 'silver lantern, station platform, soft fog', shot: 'full-body', characters, imageLayout: layout,
+          after: scenario.invalid ? 99 : 2, title: '雾中银灯', scene: 'silver lantern, station platform, soft fog', shot: 'full-body', characters, imageLayout: layout,
         }) } }
       }
       if (scenario.xml && !retry) {
@@ -206,7 +206,7 @@ test('requested count fills missing shots without redrawing submitted images', a
       }
       for (const i of supplement ? [0, 2] : [0, 1]) {
         if (request.tools && strategy !== 'legacy-fallback') {
-          yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: i + 1, scene: scene[i] }) } }
+          yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: i + 1, title: '第' + (i + 1) + '幅', scene: scene[i] }) } }
         } else {
           yield { type: 'text-delta', text: '<image><regex>' + body[i] + '</regex><prompts>' + scene[i] + '</prompts></image>' }
         }
