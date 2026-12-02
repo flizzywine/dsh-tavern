@@ -528,7 +528,7 @@ test('pure writing protects saved worldbook macros from host interpolation and i
   const macro = '当前状态：{{get_message_variable::stat_data.game._context}}'
   const assembly = await strategy.assembleSystemPrompt({ sections: [] }, { pureWriter: true,
     fixedSystemSections: [{ name: 'tavern:constant-worldbook', text: macro }] })
-  assert.deepEqual(assembly.sections, [{ name: 'tavern:constant-worldbook', text: macro, interpolate: false }])
+  assert.deepEqual(assembly.sections, [{ name: 'tavern:constant-worldbook', text: macro, order: 0, interpolate: false }])
 
   const frame = { contributions: [], source: {
     worldBook: { messageVariableConstantRefs: ['current-state'] },
