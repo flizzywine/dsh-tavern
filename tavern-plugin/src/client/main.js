@@ -1474,8 +1474,24 @@ function clipReplayCore() {
 			// with "Failed to load plugins".
 			tavernUiExtensions.service.ctx = ctx;
 			tavernUiExtensions.attachHost(ctx);
-			tavernUiExtensions.attachPanelOpener(function (tabId, sessionId) {
-				return openTavernSidebarTab(ctx, { type: tabId }, { sessionId: sessionId });
+			tavernUiExtensions.attachPanelOpener(function (tabId, sessionId, meta) {
+				const seed = meta && typeof meta === "object" ? { type: tabId, meta: meta } : { type: tabId };
+				return openTavernSidebarTab(ctx, seed, { sessionId: sessionId }).then(function (opened) {
+					if (opened && typeof ctx.betterSidebar?.getSnapshot === "function" && typeof ctx.betterSidebar?.updateTab === "function" && meta && typeof meta === "object") {
+						try {
+							const snap = ctx.betterSidebar.getSnapshot();
+							const existing = (snap?.tabs || []).find(function (t) { return t && t.type === tabId; });
+							if (existing) ctx.betterSidebar.updateTab(existing.id, { meta: Object.assign({}, meta, { _openNonce: Date.now() }) });
+						} catch (_) {}
+					}
+					if (opened) {
+						try {
+							const column = typeof ctx.get === "function" ? ctx.get("sidebarRight") : null;
+							if (column && typeof column.isExpanded === "function" && column.isExpanded() === false && typeof column.toggleExpanded === "function") column.toggleExpanded();
+						} catch (_) {}
+					}
+					return opened;
+				});
 			});
 			if (typeof ctx.provide === "function") ctx.provide("tavernUi", tavernUiExtensions.service);
 			// The asset workbench is a plain render endpoint this plugin owns (the library tab body).

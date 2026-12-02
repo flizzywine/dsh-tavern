@@ -620,3 +620,22 @@ test('registerModeLauncher：按插件与任务 id 注册和注销顶层模式�
   dispose()
   assert.equal(ui.modeLauncher('dsh-tavern-novel-reader/reading'), null)
 })
+
+test('registerScriptReaderExtension 与 openPanel meta 透传', async () => {
+  const ui = load()
+  const opened = []
+  ui.attachPanelOpener((tabId, sessionId, meta) => { opened.push([tabId, sessionId, meta]); return true })
+  const plugin = name => Object.assign(Object.create(ui.service), { ctx: { fiber: { name } } })
+  assert.throws(() => plugin('reader').registerScriptReaderExtension({ id: 'Bad', render() {} }), /id/)
+  assert.throws(() => plugin('reader').registerScriptReaderExtension({ id: 'bar' }), /render/)
+  const render = () => null
+  const dispose = plugin('dsh-tavern-novel-reader').registerScriptReaderExtension({ id: 'bar', render })
+  assert.equal(ui.scriptReaderExtensions().length, 1)
+  assert.equal(ui.scriptReaderExtensions()[0].render, render)
+  assert.throws(() => plugin('dsh-tavern-novel-reader').registerScriptReaderExtension({ id: 'bar', render }), /已注册/)
+  await plugin('dsh-tavern-novel-reader').openPanel('dsh-tavern:resources', 'sess-1', { scriptPath: 'sources/a.txt', read: true, page: 2 })
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['dsh-tavern:resources', 'sess-1', { scriptPath: 'sources/a.txt', read: true, page: 2 }]])
+  await assert.rejects(() => plugin('dsh-tavern-novel-reader').openPanel('dsh-tavern:resources', 'sess-1', 'bad'), /meta/)
+  dispose()
+  assert.equal(ui.scriptReaderExtensions().length, 0)
+})

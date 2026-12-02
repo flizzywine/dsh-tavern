@@ -32,42 +32,217 @@
 				return trimmed.length > 320 ? trimmed.slice(0, 320).trimEnd() + "…" : trimmed;
 			}
 
-			// Level 3: full paginated content reader.
-			function TavernScriptPreview({ item, sessionId, onBack }) {
+			const SCRIPT_READER_PREFS_KEY = "dsh-tavern:script-reader-prefs";
+			const SCRIPT_READER_PAGES_KEY = "dsh-tavern:script-reader-pages";
+			const SCRIPT_READER_HEADING_RE = /^(?:第[零一二三四五六七八九十百千万两〇0-9]{1,9}[章节回卷部篇集幕话][\s　:：\-—·.、]*[^\n]{0,40}|(?:Chapter|CHAPTER|Part|PART|Prologue|Epilogue)\s+[0-9IVXivx]+[^\n]{0,50}|(?:序章|楔子|引子|尾声|终章|番外|后记)(?:[\s　:：\-—·.、]+[^\n]{0,36})?)$/u;
+
+			function readScriptReaderPrefs() {
+				const fallback = { fontSize: 15, lineHeight: 1.85, pageSize: 10 };
+				try {
+					const raw = JSON.parse(window.localStorage.getItem(SCRIPT_READER_PREFS_KEY) || "null");
+					if (!raw || typeof raw !== "object") return fallback;
+					const fontSize = Number.isFinite(Number(raw.fontSize)) ? Math.max(12, Math.min(24, Math.round(Number(raw.fontSize)))) : fallback.fontSize;
+					const lineHeight = Number.isFinite(Number(raw.lineHeight)) ? Math.max(1.4, Math.min(2.4, Math.round(Number(raw.lineHeight) * 10) / 10)) : fallback.lineHeight;
+					const pageSize = Number.isSafeInteger(Number(raw.pageSize)) && Number(raw.pageSize) >= 1 && Number(raw.pageSize) <= 20 ? Number(raw.pageSize) : fallback.pageSize;
+					return { fontSize, lineHeight, pageSize };
+				} catch (_) { return fallback; }
+			}
+
+			function writeScriptReaderPrefs(prefs) {
+				try { window.localStorage.setItem(SCRIPT_READER_PREFS_KEY, JSON.stringify(prefs)); } catch (_) {}
+			}
+
+			function readSavedScriptPage(path) {
+				try {
+					const map = JSON.parse(window.localStorage.getItem(SCRIPT_READER_PAGES_KEY) || "{}");
+					const saved = Number(map && map[path]);
+					return Number.isSafeInteger(saved) && saved >= 1 ? saved : 1;
+				} catch (_) { return 1; }
+			}
+
+			function writeSavedScriptPage(path, pageNumber) {
+				if (!path || !Number.isSafeInteger(pageNumber) || pageNumber < 1) return;
+				try {
+					const map = JSON.parse(window.localStorage.getItem(SCRIPT_READER_PAGES_KEY) || "{}");
+					const next = map && typeof map === "object" ? map : {};
+					delete next[path];
+					next[path] = pageNumber;
+					const keys = Object.keys(next);
+					while (keys.length > 200) delete next[keys.shift()];
+					window.localStorage.setItem(SCRIPT_READER_PAGES_KEY, JSON.stringify(next));
+				} catch (_) {}
+			}
+
+			function renderReaderProse(text) {
+				const h = React.createElement;
+				const parts = String(text || "").split(/(\r?\n)/);
+				return parts.map(function (part, index) {
+					if (index % 2 === 1) return part;
+					const trimmed = part.trim();
+					if (trimmed && trimmed.length <= 64 && SCRIPT_READER_HEADING_RE.test(trimmed)) {
+						return h("span", { key: index, className: "dsh-script-reader-heading" }, part);
+					}
+					return part;
+				});
+			}
+
+			// Level 3: full paginated novel/script reader with typography controls, saved progress, TOC, and plugin extension slot.
+			function TavernScriptPreview({ item, sessionId, initialPage, initialNonce, onBack }) {
 				const h = React.createElement, ui = packUi;
-				const [request, setRequest] = React.useState({ page: 1 });
+				const [prefs, setPrefs] = React.useState(readScriptReaderPrefs);
+				const [request, setRequest] = React.useState(function () {
+					return { page: initialPage && initialPage >= 1 ? initialPage : readSavedScriptPage(item.path) };
+				});
 				const [page, setPage] = React.useState(null);
 				const [loading, setLoading] = React.useState(true);
 				const [error, setError] = React.useState("");
+				const [showTypo, setShowTypo] = React.useState(false);
+				const [showToc, setShowToc] = React.useState(false);
+				const [toc, setToc] = React.useState(null);
+				const [tocLoading, setTocLoading] = React.useState(false);
+				const [tocError, setTocError] = React.useState("");
+				const [selection, setSelection] = React.useState("");
+				const bodyRef = React.useRef(null);
+				if (typeof useTavernUiExtensions === "function") useTavernUiExtensions();
+				const readerExtensions = typeof tavernUiExtensions !== "undefined" && tavernUiExtensions && typeof tavernUiExtensions.scriptReaderExtensions === "function"
+					? tavernUiExtensions.scriptReaderExtensions().filter(function (ext) { return !sessionId || typeof tavernPluginAllowed !== "function" || tavernPluginAllowed(ext.owner, sessionId); })
+					: [];
+
 				function load(number) {
+					const target = Math.max(1, Math.floor(Number(number) || 1));
 					setLoading(true);
 					setError("");
-					setRequest({ page: number });
+					setSelection("");
+					setRequest({ page: target });
 				}
+				React.useEffect(function () {
+					if (initialPage && initialPage >= 1) load(initialPage);
+				}, [item.path, initialPage, initialNonce]);
+
 				React.useEffect(function () {
 					const controller = new AbortController();
 					const signal = controller.signal;
-					rpc("getResource", { path: item.path, page: request.page }, sessionId, { signal }).then(result => {
+					const params = prefs.pageSize === 10
+						? { path: item.path, page: request.page }
+						: { path: item.path, page: request.page, pageSize: prefs.pageSize };
+					rpc("getResource", params, sessionId, { signal }).then(result => {
 						if (signal.aborted) return;
 						setPage(result);
+						if (result && Number.isSafeInteger(result.page)) writeSavedScriptPage(item.path, result.page);
+						if (bodyRef.current) bodyRef.current.scrollTop = 0;
 					}, err => {
 						if (!signal.aborted) setError(String(err?.message || err));
 					}).finally(() => { if (!signal.aborted) setLoading(false); });
 					return () => controller.abort();
-				}, [item.path, request, sessionId]);
-				const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && onBack && event.target === event.currentTarget) onBack(); };
+				}, [item.path, request, prefs.pageSize, sessionId]);
+
+				function updatePrefs(patch) {
+					setPrefs(function (prev) {
+						const next = Object.assign({}, prev, patch);
+						writeScriptReaderPrefs(next);
+						return next;
+					});
+					if (patch.pageSize && patch.pageSize !== prefs.pageSize) {
+						const firstChunk = page && page.startChunk ? page.startChunk : 1;
+						load(Math.max(1, Math.ceil(firstChunk / patch.pageSize)));
+					}
+				}
+
+				function toggleToc() {
+					const next = !showToc;
+					setShowToc(next);
+					if (!next || toc !== null || tocLoading) return;
+					setTocLoading(true);
+					setTocError("");
+					rpc("getResourceHeadings", { path: item.path }, sessionId).then(function (res) {
+						setToc(Array.isArray(res && res.headings) ? res.headings : []);
+					}, function (err) {
+						setTocError(String(err && err.message || err));
+					}).finally(function () { setTocLoading(false); });
+				}
+
+				function goToChunk(chunkNumber) {
+					const size = (page && page.pageSize) || prefs.pageSize || 10;
+					setShowToc(false);
+					load(Math.max(1, Math.ceil(Math.max(1, Number(chunkNumber) || 1) / size)));
+				}
+
+				function captureSelection() {
+					try {
+						const text = String(window.getSelection && window.getSelection().toString() || "").trim();
+						setSelection(text.length >= 2 ? text : "");
+					} catch (_) {}
+				}
+
+				const keys = function (event) {
+					if (event.defaultPrevented) return;
+					if (event.key === "Escape" && onBack && event.target === event.currentTarget) { onBack(); return; }
+					const tag = event.target && event.target.tagName;
+					if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+					if (event.key === "ArrowLeft" && !loading && page && page.page > 1) { event.preventDefault(); load(page.page - 1); }
+					else if (event.key === "ArrowRight" && !loading && page && page.page < page.pageCount) { event.preventDefault(); load(page.page + 1); }
+				};
+				const pageSize = (page && page.pageSize) || prefs.pageSize || 10;
+				const readerContext = {
+					gameId: sessionId || "",
+					path: item.path,
+					title: item.title,
+					page: (page && page.page) || request.page,
+					pageCount: (page && page.pageCount) || 1,
+					pageSize: pageSize,
+					startChunk: (page && page.startChunk) || 0,
+					endChunk: (page && page.endChunk) || 0,
+					totalChunks: (page && page.totalChunks) || item.chunkCount || 0,
+					loading: loading,
+					selection: selection,
+					clearSelection: function () { setSelection(""); },
+					goToPage: load,
+					goToChunk: goToChunk
+				};
 				return h("div", { className: "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
 					h("header", { className: "ap-ui dsh-script-reader-head" },
 						h("div", { className: "dsh-card-title-row" },
 							h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": "返回详情", title: "返回详情", onClick: onBack }, h(ui.Glyph, { name: "back" })),
 							h("h2", { className: "dsh-card-name", title: item.title }, h("span", { className: "dsh-card-name-text" }, item.title)),
-							page ? h("span", { className: "dsh-script-reader-count" }, page.pageCount > 1 ? "第 " + page.page + " / " + page.pageCount + " 页" : "共 1 页") : null)),
+							page ? h("span", { className: "dsh-script-reader-count" }, page.pageCount > 1 ? "第 " + page.page + " / " + page.pageCount + " 页" : "共 1 页") : null,
+							h("button", { type: "button", className: "dsh-script-reader-tool" + (showToc ? " active" : ""), "aria-pressed": showToc, title: "章节目录", onClick: toggleToc }, "目录"),
+							h("button", { type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: "阅读排版设置", onClick: () => setShowTypo(v => !v) }, "Aa")),
+						showTypo ? h("div", { className: "dsh-script-reader-typo" },
+							h("span", { className: "dsh-script-reader-typo-group" },
+								"字号",
+								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "减小字号", onClick: () => updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) }) }, "−"),
+								h("span", { className: "dsh-script-reader-typo-val" }, prefs.fontSize),
+								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "增大字号", onClick: () => updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) }) }, "+")),
+							h("span", { className: "dsh-script-reader-typo-group" },
+								"行距",
+								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "减小行距", onClick: () => updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }) }, "−"),
+								h("span", { className: "dsh-script-reader-typo-val" }, prefs.lineHeight.toFixed(1)),
+								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "增大行距", onClick: () => updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }) }, "+")),
+							h("label", { className: "dsh-script-reader-typo-group" },
+								"每页",
+								h("select", { className: "dsh-script-reader-select", "aria-label": "每页块数", value: prefs.pageSize, onChange: e => updatePrefs({ pageSize: Number(e.target.value) }) },
+									[4, 6, 10, 15, 20].map(n => h("option", { key: n, value: n }, n + " 块"))))) : null),
 					error ? h("div", { className: "ap-ui dsh-script-reader-error", role: "alert" },
 						h(ui.HintLine, { text: error, action: "重试", onAction: () => load(request.page) })) : null,
-					h("div", { key: page?.page, className: "dsh-tavern-resource-body dsh-tavern-script-reading-area", role: "region",
-						"aria-label": "剧本正文", "aria-busy": loading, tabIndex: 0 },
-						page ? h("pre", { className: "dsh-tavern-script-preview" }, page.text)
-							: loading ? h("p", { role: "status" }, "正在读取剧本…") : null),
+					showToc ? h("div", { className: "dsh-tavern-resource-body dsh-script-reader-toc", role: "region", "aria-label": "章节目录" },
+						tocLoading ? h("p", { role: "status" }, "正在扫描章节目录…")
+							: tocError ? h(ui.HintLine, { text: tocError })
+							: toc && toc.length ? h("ul", { className: "dsh-script-reader-toc-list" }, toc.map(function (entry, idx) {
+								const active = page && page.startChunk && entry.chunk >= page.startChunk && entry.chunk <= page.endChunk;
+								return h("li", { key: entry.chunk + "-" + idx },
+									h("button", { type: "button", className: "dsh-script-reader-toc-item" + (active ? " active" : ""), onClick: () => goToChunk(entry.chunk) },
+										h("span", { className: "dsh-script-reader-toc-title", title: entry.title }, entry.title),
+										h("span", { className: "dsh-script-reader-toc-meta" }, "第 " + entry.chunk + " 块")));
+							}))
+							: h("p", { className: "dsh-script-reader-toc-empty" }, "未检测到常见章节标题，可直接在底部按页码跳转。"))
+						: h("div", { ref: bodyRef, key: page?.page, className: "dsh-tavern-resource-body dsh-tavern-script-reading-area", role: "region",
+							"aria-label": "剧本正文", "aria-busy": loading, tabIndex: 0, onMouseUp: captureSelection },
+							page ? h("pre", { className: "dsh-tavern-script-preview", style: { fontSize: prefs.fontSize + "px", lineHeight: prefs.lineHeight } }, renderReaderProse(page.text))
+								: loading ? h("p", { role: "status" }, "正在读取剧本…") : null),
+					readerExtensions.length ? h("div", { className: "dsh-script-reader-extensions" }, readerExtensions.map(function (ext) {
+						return h(tavernPluginBoundary(), { key: ext.key, owner: ext.owner, fallback: null },
+							h(ext.render, readerContext));
+					})) : null,
 					page?.pageCount > 1 ? h("nav", { className: "dsh-tavern-script-pages", "aria-label": "剧本翻页" },
 						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || page.page <= 1, onClick: () => load(page.page - 1) }, "上一页"),
 						h("span", { role: "status" }, "第 " + page.page + " / " + page.pageCount + " 页"),
@@ -245,10 +420,15 @@
 				const [loaded, setLoaded] = React.useState(false);
 				const [openedPath, setOpenedPath] = React.useState("");
 				const [reading, setReading] = React.useState(false);
+				const [readerInitialPage, setReaderInitialPage] = React.useState(0);
+				const [readerInitialNonce, setReaderInitialNonce] = React.useState(0);
 				const [error, setError] = usePersistentError("剧本库");
 				const [busy, setBusy] = React.useState(false);
 				const sourceInput = React.useRef(null);
 				const requestedPath = props.tab && props.tab.meta && typeof props.tab.meta.scriptPath === "string" ? props.tab.meta.scriptPath : "";
+				const requestedRead = Boolean(props.tab && props.tab.meta && props.tab.meta.read === true);
+				const requestedPage = props.tab && props.tab.meta && Number.isSafeInteger(props.tab.meta.page) && props.tab.meta.page >= 1 ? props.tab.meta.page : 0;
+				const requestedNonce = props.tab && props.tab.meta ? Number(props.tab.meta._openNonce) || 0 : 0;
 				function refresh() {
 					return rpc("listResources", {}, props.sessionId).then(function (result) {
 						setResources(result?.resources || []);
@@ -259,8 +439,13 @@
 					}, function (err) { setLoaded(true); setError(String(err && err.message || err)); });
 				}
 				React.useEffect(function () {
-					if (requestedPath) { setOpenedPath(requestedPath); setReading(false); }
-				}, [requestedPath]);
+					if (requestedPath) {
+						setOpenedPath(requestedPath);
+						setReading(requestedRead);
+						setReaderInitialPage(requestedPage);
+						setReaderInitialNonce(requestedNonce);
+					}
+				}, [requestedPath, requestedRead, requestedPage, requestedNonce]);
 				async function importSourceResource(file) {
 					if (!file) return;
 					setBusy(true); setError("");
@@ -371,7 +556,14 @@
 
 				const openedItem = openedPath ? resources.find(function (item) { return item.path === openedPath; }) || null : null;
 				if (openedItem && reading) {
-					return h(TavernScriptPreview, { key: openedItem.path, item: openedItem, sessionId: props.sessionId, onBack: () => setReading(false) });
+					return h(TavernScriptPreview, {
+						key: openedItem.path,
+						item: openedItem,
+						sessionId: props.sessionId,
+						initialPage: readerInitialPage,
+						initialNonce: readerInitialNonce,
+						onBack: () => { setReading(false); setReaderInitialPage(0); }
+					});
 				}
 				if (openedItem) {
 					return h(TavernScriptDetail, {

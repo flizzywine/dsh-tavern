@@ -388,6 +388,23 @@ ctx.tavernUi.registerModeLauncher({
 - `createConversation({ title?, resources?, beforeOpen? })` 创建并打开一条该模式的对话，返回 `{ gameId }`。`beforeOpen({ gameId })` 在对话创建后、右侧面板展开前执行，适合预先绑定书目或初始化会话状态；`title` 会将新会话命名为指定标题。
 - 未注册启动器或启动器抛错时，宿主退回直接创建空白模式对话。
 
+## `registerScriptReaderExtension({ id, render })`
+
+在本体「剧本库」阅读器底部挂载插件自己的联动控制区（如防剧透开关、总结当前页、划词问 AI、跳转总结面板），不用在插件里重复实现正文阅读器。注册随插件卸载撤销。
+
+```js
+ctx.tavernUi.registerScriptReaderExtension({
+  id: 'companion',
+  render({ gameId, path, title, page, pageCount, startChunk, endChunk, totalChunks, selection, goToPage, goToChunk }) {
+    return h(CompanionBar, { gameId, path, title, startChunk, endChunk, selection })
+  }
+})
+```
+
+- `id` 使用小写字母、数字、点、下划线和连字符。
+- `render` 收到当前正在阅读的书目与页码上下文（`startChunk` / `endChunk` 为 1-based 块号），以及用户在阅读器内划选的文字 `selection`、`clearSelection()`、`goToPage(n)`、`goToChunk(n)`。
+- 配合 `tavernUi.openPanel('dsh-tavern:resources', gameId, { scriptPath, read: true, page? })`，插件可以直接打开本体剧本库阅读器并定位到指定书籍与页码。
+
 ## `openOverlay({ gameId?, render, dismissible?, onClose? })`（第 2 版）
 
 打开一层盖住整个页面的插件界面，适合战斗、地图这类需要大空间的玩法。返回 `{ close }`。

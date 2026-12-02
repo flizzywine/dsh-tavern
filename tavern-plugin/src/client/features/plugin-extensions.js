@@ -31,6 +31,7 @@
 			const composerTools = [];
 			const headerTools = [];
 			const modeLaunchers = new Map();
+			const scriptReaderExtensions = [];
 			// Latest reply per session, fed by the observer in the composer dock (reply-observer.js):
 			// the card workbench has no transcript in Tavern's session view, so DSH's own Chat
 			// snapshot (running step blocks + finalized nodes) is the source for every mode.
@@ -1098,14 +1099,29 @@
 						return function () { if (modeLaunchers.get(task) === entry) { modeLaunchers.delete(task); changed(); } };
 					}, "tavernUi.registerModeLauncher()");
 				},
-				openPanel(panelId, gameId) {
+				registerScriptReaderExtension(input) {
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerScriptReaderExtension 的 id 只能用小写字母、数字、点、下划线和连字符");
+					if (typeof input.render !== "function") throw new TypeError("registerScriptReaderExtension 需要 render 函数");
+					const owner = ownerOf(this);
+					const entry = { key: owner + ":" + input.id, owner: owner, id: input.id, render: input.render };
+					return owned(this, function () {
+						if (scriptReaderExtensions.some(function (item) { return item.key === entry.key; })) throw new Error("剧本阅读器扩展 " + input.id + " 已注册");
+						return addTo(scriptReaderExtensions, entry);
+					}, "tavernUi.registerScriptReaderExtension()");
+				},
+				openPanel(panelId, gameId, meta) {
 					if (typeof panelId !== "string" || !panelId.trim()) return Promise.reject(new TypeError("openPanel 需要 panelId"));
+					if (meta !== undefined && (meta === null || typeof meta !== "object" || Array.isArray(meta))) return Promise.reject(new TypeError("openPanel 的 meta 必须是对象"));
 					const owner = ownerOf(this);
 					const tabId = panelId.indexOf(":") >= 0 ? panelId.trim() : "tavern-plugin:" + owner + ":" + panelId.trim();
-					if (typeof panelOpener === "function") return Promise.resolve(panelOpener(tabId, String(gameId || "")));
+					const safeMeta = meta ? Object.assign({}, meta) : undefined;
+					if (typeof panelOpener === "function") return Promise.resolve(panelOpener(tabId, String(gameId || ""), safeMeta));
 					if (host && host.betterSidebar && typeof host.betterSidebar.openTab === "function") {
-						try { host.betterSidebar.openTab({ type: tabId }, { sessionId: String(gameId || "") }); return Promise.resolve(true); }
-						catch (err) { return Promise.reject(err); }
+						try {
+							const seed = safeMeta ? { type: tabId, meta: safeMeta } : { type: tabId };
+							host.betterSidebar.openTab(seed, { sessionId: String(gameId || "") });
+							return Promise.resolve(true);
+						} catch (err) { return Promise.reject(err); }
 					}
 					return Promise.resolve(false);
 				},
@@ -1171,7 +1187,8 @@
 				composerSlots: function () { return composerSlots.slice(); },
 				composerTools: function () { return composerTools.slice(); },
 				headerTools: function () { return headerTools.slice(); },
-				modeLauncher: function (task) { return modeLaunchers.get(String(task || "")) || null; }
+				modeLauncher: function (task) { return modeLaunchers.get(String(task || "")) || null; },
+				scriptReaderExtensions: function () { return scriptReaderExtensions.slice(); }
 			};
 		}
 		const tavernUiExtensions = createTavernUiExtensions();
