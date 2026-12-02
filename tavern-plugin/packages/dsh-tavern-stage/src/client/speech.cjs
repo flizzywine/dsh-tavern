@@ -6,7 +6,8 @@ function readVoice(sessionId,input){
     return open(sessionId,input);
 }
 // A line over covered words (descriptor.cover, the controller's text marks): synthesized whole and turned down under noise
-// where a cover is still shut (stage-audio.js mask); a voice that reads other words (a translation) is not heard.
+// where a cover is still shut (stage-audio.js mask); a voice that reads other words (a translation) is covered where the
+// shown words fall (text-marks.cjs textMarkVoice), so it still plays and auto mode waits for it.
 // (the stage bundle defines stageTextMarks; a page fixture that loads this file alone has no marks)
 const voiceMarks = typeof stageTextMarks !== 'undefined' ? stageTextMarks : typeof require === 'function' ? require('../../../dsh-presentation-protocol/src/text-marks.cjs') : null;
 function covered(request, cover) {

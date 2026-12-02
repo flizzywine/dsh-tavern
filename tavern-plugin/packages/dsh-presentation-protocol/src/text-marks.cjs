@@ -139,13 +139,16 @@ function textMarkTimes(text, ranges) {
 // A voice that reads `text` whole over the words a view covers. cover: {text: the words the view shows, ranges: the marks
 // there (textMarkPageRanges), place: where their taps are kept}. -> {maskedText: what a voice no mixer reaches (browser
 // speech) reads instead, masks(): read as the line starts, the spans still shut {spans: [[from, to]], noise: the first
-// mark's cover sound} or null}; false when the voice reads other words (a translation): it cannot be covered.
+// mark's cover sound} or null}. A voice that reads other words (a translation: its quotes are not in it) is covered where
+// the displayed marks fall in the displayed text, as shares of the whole line: an estimate, but the line is still heard
+// and its page keeps the length of a voiced page.
 function textMarkVoice(text, cover) {
-    const value = String(text || '');
-    const found = value === cover.text ? cover.ranges : textMarkRanges(value, [...new Set(cover.ranges.map(row => row.mark))]);
-    if (!found.length) return false;
-    const times = textMarkTimes(value, found);
-    return {maskedText: textMarkSegments(value, found).filter(row => !row.range).map(row => row.text).join(''),
+    const value = String(text || ''), marks = [...new Set(cover.ranges.map(row => row.mark))];
+    const found = value === cover.text ? cover.ranges : textMarkRanges(value, marks);
+    const exact = marks.every(mark => found.some(row => row.mark === mark));
+    const times = textMarkTimes(exact ? value : cover.text, exact ? found : cover.ranges);
+    const covered = exact ? found : times.map(row => ({...row, start: Math.round(row.from * value.length), end: Math.round(row.to * value.length)}));
+    return {maskedText: textMarkSegments(value, covered).filter(row => !row.range).map(row => row.text).join(''),
         masks: () => {
             const shut = times.filter(row => !row.mark.kind.open?.(cover.place, row.mark.index));
             return shut.length ? {spans: shut.map(row => [row.from, row.to]), noise: shut[0].mark.kind.noise} : null;

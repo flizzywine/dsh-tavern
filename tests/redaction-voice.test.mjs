@@ -12,7 +12,7 @@ const {redactionNoise} = require('../tavern-plugin/mods/redaction/client/noise.c
 const math = await readFile(new URL('../tavern-plugin/src/client/stage-audio-math.js', import.meta.url), 'utf8')
 const mixer = await readFile(new URL('../tavern-plugin/src/client/stage-audio.js', import.meta.url), 'utf8')
 
-test('a voice over covered words masks the covers still shut, and one that reads other words is not heard', () => {
+test('a voice over covered words masks the covers still shut, and one that reads other words is covered where the shown words fall', () => {
   const open = new Set(), kind = {open:(place, index) => open.has(place.para + ':' + index), noise:() => new Float32Array(4)}
   const mark = {quote:'十三楼', index:0, kind}, place = {sessionId:'s', turn:2, source:'k', para:1}
   const cover = {text:'去十三楼。', ranges:[{start:1, end:4, mark}], place}
@@ -24,7 +24,25 @@ test('a voice over covered words masks the covers still shut, and one that reads
   assert.equal(voice.masks(), null, 'an opened cover is heard as words')
   // a quoted line voices the same words inside other text: the quote is found there
   assert.ok(marks.textMarkVoice('「去十三楼。」', cover).masks)
-  assert.equal(marks.textMarkVoice('Go to the 13th floor.', cover), false, 'a translated voice cannot be covered')
+  open.clear()
+  const translated = marks.textMarkVoice('Go to the 13th floor.', cover)
+  assert.equal(translated.masks().spans.length, 1, 'a translated voice is still heard, covered where the shown words fall')
+  const [from, to] = translated.masks().spans[0]
+  assert.ok(from > 0 && to > from && to < 1)
+  assert.ok(translated.maskedText.length < 'Go to the 13th floor.'.length, 'browser speech drops the estimated slice')
+})
+
+test('a translated line over covered words keeps its voice, so auto mode waits for it like any voiced line', () => {
+  const {createStageSpeech} = require('../tavern-plugin/packages/dsh-tavern-stage/src/client/speech.cjs')
+  const kind = {open:() => false, noise:() => new Float32Array(4)}, mark = {quote:'十三楼', index:0, kind}
+  const speech = createStageSpeech({player:{prefetch() {}, play() {}, retryIn() {}}, available:() => true,
+    speechInput:descriptor => ({text:descriptor.speech, mood:null}), character:() => ({alias:'a', voiceKey:'k'}), language:() => 'ja', open:async () => ({})})
+  const descriptor = {alias:'a', name:'A', text:'去十三楼。', speech:'十三階へ行く。', cover:{text:'去十三楼。', ranges:[{start:1, end:4, mark}], place:{para:0}}}
+  const config = {voice:{enabled:true}}
+  const handle = speech.handle('s', descriptor, config, 'p', true)
+  assert.ok(handle, 'the translated voice is not dropped')
+  assert.equal(handle.masks().spans.length, 1)
+  assert.equal(speech.handle('s', {...descriptor, cover:undefined}, config, 'p', true).masks, undefined)
 })
 
 test('the noise is seeded: the same seed gives the same samples, another seed others, at the nominal voice level', () => {
