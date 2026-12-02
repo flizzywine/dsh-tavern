@@ -4311,7 +4311,11 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_crumbCurrent"] { font-size: 13px; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
     gap: 20px; margin-top: 0; padding-left: 8px; padding-right: 4px;
+    flex-wrap: nowrap;
     overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"] {
+    flex-wrap: nowrap; min-width: 0;
   }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [role="tab"] { flex: none; min-height: 36px; padding-bottom: 6px; }
   html.dsh-tavern-play-fullscreen body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_label"]:has(> svg) { display: none !important; }
@@ -4751,6 +4755,21 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header [class*="_titleCluster"] {
     mask-image: none !important;
     -webkit-mask-image: none !important;
+  }
+  /* DSH 0.2.2 把顶栏标签行拆成外层 _tabs（flex-wrap: wrap）与内层 _viewTabs[role="tablist"] + _viewsMoreAnchor（⋯）；
+     dsh-web-mobile@3.1.0 仍给 [role="tablist"] 设 width: 100% !important 与 margin-top: 4px !important，
+     把同级的 ⋯ 按钮挤到第二行。此处恢复单行并排，超出宽度时由内层 tablist 横向滚动。 */
+  html [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_tabs"]:has(> [class*="_viewsMoreAnchor"]) {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 10px !important;
+  }
+  html [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_tabs"]:has(> [class*="_viewsMoreAnchor"]) > [role="tablist"] {
+    width: auto !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    margin-top: 0 !important;
+    padding-right: 0 !important;
   }
   /* DSH 0.2.2 设置弹窗改为四直子 grid（_navTitle / nav._nav / _header / _options），
      dsh-web-mobile@3.1.0 的 :has(> :first-child > :last-child > button) 门控失效：
