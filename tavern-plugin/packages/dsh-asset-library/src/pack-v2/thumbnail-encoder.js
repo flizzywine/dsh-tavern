@@ -3,7 +3,14 @@ import {STAGE_IMAGE_MAX_BYTES} from './media.js'
 
 // Keep this process free of the host's independently versioned sharp/libvips DLLs.
 const size = Number(process.argv[2]) || 256
-try {
+const thumbnail = (source, size) => sharp(source,{limitInputPixels:32*1024**2,sequentialRead:true})
+  .rotate().toColourspace('srgb').resize({width:size,height:size,fit:'inside',withoutEnlargement:true}).png().toBuffer()
+if (process.argv[2] === 'thumbnails') {
+  process.on('message', async ({bytes, size}) => {
+    try { process.send({bytes: await thumbnail(bytes, size)}) }
+    catch (error) { process.send({error: error.message}) }
+  })
+} else try {
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
   const source=Buffer.concat(chunks)
@@ -67,9 +74,7 @@ try {
     }
     process.stdout.write(JSON.stringify({bytes:png.toString('base64'),format:'png',width:info.width,height:info.height,measurements}))
   } else {
-    const bytes=await sharp(source,{limitInputPixels:32*1024**2,sequentialRead:true})
-      .rotate().toColourspace('srgb').resize({width:size,height:size,fit:'inside',withoutEnlargement:true}).png().toBuffer()
-    process.stdout.write(bytes)
+    process.stdout.write(await thumbnail(source,size))
   }
 } catch (error) {
   process.stderr.write(error.message)

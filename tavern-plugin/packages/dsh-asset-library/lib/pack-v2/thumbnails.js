@@ -3,18 +3,19 @@ import {readFile, readdir, mkdir, writeFile, rename, unlink, stat, utimes} from 
 import {randomUUID} from 'node:crypto'
 import {check, validateUuid, validateHash} from '../asset-packs/common.js'
 import {checkedPath} from './storage.js'
-import {runMediaEncoder} from './media-encoder.js'
+import {createThumbnailEncoder} from './media-encoder.js'
 
 const image = descriptor => ['png','jpeg','webp'].includes(descriptor?.ext)
 // Longest-side tiers. The client asks for its measured box/crop times devicePixelRatio.
 export const THUMBNAIL_SIZES = [256,512,1024]
 const absent = error => { if (error.code !== 'ENOENT') throw error }
-const encode = (bytes, size = 256) => runMediaEncoder([size], bytes, 30000)
 
 // Disposable derived data only. Identity comes from the catalogue, never a media rehash.
-export function createThumbnailCache({assetRoot, service, encodeImage = encode, maxBytes = 256 * 1024 ** 2,
+export function createThumbnailCache({assetRoot, service, encodeImage, maxBytes = 256 * 1024 ** 2,
   delayMs = 1000, startupMs = 10000, isBusy = () => false, onError = error => console.warn('[asset-thumbnails]',error.message)}) {
   const root = path.join(assetRoot,'thumbnail-cache','v2'), pending = new Map(), packs = new Set()
+  const encoder = createThumbnailEncoder()
+  encodeImage ??= encoder.encode
   const cache = new Map(), sources = new Map()
   let bytes = 0, tail = Promise.resolve(), timer, stopped = false, scanning = false, entries = [], scanTask, startupTask, initialized
   const keyFor = (hash,size) => hash + ':' + size
@@ -137,6 +138,7 @@ export function createThumbnailCache({assetRoot, service, encodeImage = encode, 
   }
   return {get,manifest,warm,start,debug:()=>({bytes,maxBytes,entries:cache.size,pending:pending.size}),async dispose(){
     stopped=true;clearTimeout(startup);clearTimeout(timer);stopChanges();packs.clear();entries=[]
-    await Promise.all([tail,scanTask,startupTask,initialized]);cache.clear();sources.clear();bytes=0
+    try { await Promise.all([tail,scanTask,startupTask,initialized]) } finally { encoder.close() }
+    cache.clear();sources.clear();bytes=0
   }}
 }
