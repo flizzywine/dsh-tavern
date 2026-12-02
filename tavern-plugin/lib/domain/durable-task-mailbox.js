@@ -144,6 +144,12 @@ export function createDurableTaskMailbox(options = {}) {
         if (str(existing.kind) !== kind) throw new Error('同一 requestId 对应了不同任务类型')
         return publicTask(existing)
       }
+      if (typeof input.matchActive === 'function') {
+        const active = Object.values(mailbox.tasks).find(function (candidate) {
+          return candidate && str(candidate.kind) === kind && !TERMINAL.has(str(candidate.status)) && input.matchActive(publicTask(candidate)) === true
+        })
+        if (active) return publicTask(active)
+      }
       sequence += 1
       const timestamp = now()
       const taskId = 'task-' + timestamp.toString(36) + '-' + sequence.toString(36)
