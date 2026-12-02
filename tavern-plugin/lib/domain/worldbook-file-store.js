@@ -17,7 +17,7 @@ const generationGroup = name => name.replace(/（资料版本\d+）$/, '')
  */
 export function createWorldbookFileStore(root, { collection, report = () => {}, warn = () => {} } = {}) {
   root = path.resolve(root)
-  const queues = new Map(), versions = new Map(), names = new Map()
+  const queues = new Map(), versions = new Map(), names = new Map(), scannedDirs = new Set()
   const lastUsed = new Map(), stamped = new Set(), policy = { ...COLLECT_DEFAULTS, ...collection }, automatic = Boolean(collection)
   let collecting = null, collectTimer = null, lastCollect = 0, disposed = false
   const directory = key => {
@@ -77,6 +77,7 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
         try { await fs.rename(path.join(root, item.name), target) }
         catch (e) { skipped.push({ name: item.name, code: e.code || String(e) }); continue } // In use (Windows): next run.
         retired.push({ name: item.name, path: target })
+        scannedDirs.delete(item.name)
         for (const [key, name] of names) if (name === item.name) { names.delete(key); versions.delete(key); stamped.delete(key) }
       }
     })
@@ -107,23 +108,38 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
         if (names.has(key)) return stamp(key)
         directory(key) // Validate the internal identity before any filesystem work.
         await ordinaryDirectory(root)
+        const existing = new Set()
         for (const entry of await fs.readdir(root, { withFileTypes: true })) {
           if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+          existing.add(entry.name)
+          if (scannedDirs.has(entry.name)) continue
           try {
             const owner = await fs.readFile(path.join(root, entry.name, '.scope-id'), 'utf8')
-            if (owner === key || owner === legacyKey) {
-              if (owner !== key) await fs.writeFile(path.join(root, entry.name, '.scope-id'), key)
-              names.set(key, entry.name); return stamp(key)
-            }
+            scannedDirs.add(entry.name)
+            if (owner) names.set(owner, entry.name)
           } catch (e) { if (e.code !== 'ENOENT') throw e }
+        }
+        if (names.has(key)) return stamp(key)
+        if (legacyKey && names.has(legacyKey)) {
+          const legacyDir = names.get(legacyKey)
+          if (existing.has(legacyDir)) {
+            await fs.writeFile(path.join(root, legacyDir, '.scope-id'), key)
+            names.delete(legacyKey)
+            names.set(key, legacyDir)
+            return
+          }
+          names.delete(legacyKey)
+          scannedDirs.delete(legacyDir)
         }
         const base = worldbookFileLabel(label)
         for (let number = 1; ; number++) {
           const name = number === 1 ? base : versioned ? `${base}（资料版本${number}）` : `${base}--${number}`
+          if (existing.has(name)) continue
           try { await fs.mkdir(path.join(root, name)) }
           catch (e) { if (e.code === 'EEXIST') continue; throw e }
           await fs.writeFile(path.join(root, name, '.scope-id'), key, { flag: 'wx' })
           names.set(key, name)
+          scannedDirs.add(name)
           stamped.add(key)
           if (versioned) collectSoon()
           return
@@ -169,7 +185,9 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
             catch (e) { if (e.code !== 'ENOENT') throw e }
           }
         }
-        versions.delete(key); await fs.rm(directory(key), { recursive: true, force: true }); names.delete(key); stamped.delete(key) })
+        const removedName = names.get(key)
+        versions.delete(key); await fs.rm(directory(key), { recursive: true, force: true }); names.delete(key); stamped.delete(key)
+        if (removedName) scannedDirs.delete(removedName) })
     },
     /** Removes every directory assign() named after label (its ·动态快照 sibling and numbered versions too); returns their names. */
     removeLabelled(label) {
@@ -181,6 +199,7 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
         for (const entry of await fs.readdir(root, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e })) {
           if (!entry.isDirectory() || !named.test(entry.name)) continue
           await fs.rm(path.join(root, entry.name), { recursive: true, force: true })
+          scannedDirs.delete(entry.name)
           for (const [key, name] of names) if (name === entry.name) { names.delete(key); versions.delete(key); stamped.delete(key) }
           removed.push(entry.name)
         }

@@ -9,6 +9,8 @@ async function exists(target) { try { await access(target); return true } catch 
 export function createResourceBindings({ dataRoot, durableFiles, absolute, list, normalizeResourcePath }) {
   const bindingsPath = path.join(dataRoot, '.material-bindings.json')
   const worldBookBindingsPath = path.join(dataRoot, '.worldbook-bindings.json')
+  const styleBindingsPath = path.join(dataRoot, '.style-reference-bindings.json')
+  const legacyStyleDataPath = path.join(dataRoot, 'plugin-data', 'dsh-tavern-style-recall.json')
   // A card-library scan asks for the same binding table once per card, and every ask was
   // an open + read of an unchanged file. The text is kept against the file fingerprint and
   // parsed per call, so callers keep their own mutable copy; every write path drops it.
@@ -62,6 +64,124 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
   async function writeWorldBookBindings(bindings) {
     forgetText(worldBookBindingsPath)
     await durableFiles.write(worldBookBindingsPath, JSON.stringify(bindings, null, 2))
+  }
+
+  function normalizeStyleBindings(raw) {
+    const rawGlobal = raw?.global && typeof raw.global === 'object' ? raw.global
+      : (raw?.settings && typeof raw.settings === 'object' ? raw.settings : null)
+    const source = typeof rawGlobal?.source === 'string' ? rawGlobal.source : ''
+    // A saved model mode from old plugin versions must never opt the player into novel excerpts on upgrade.
+    const enabled = Boolean(source) && rawGlobal?.enabled === true
+      && (rawGlobal?.mode === undefined || rawGlobal?.mode === 'novel')
+    const rawCards = raw?.cards && typeof raw.cards === 'object' && !Array.isArray(raw.cards) ? raw.cards
+      : (raw?.cardSources && typeof raw.cardSources === 'object' && !Array.isArray(raw.cardSources) ? raw.cardSources : {})
+    const cards = {}
+    for (const [cardPath, value] of Object.entries(rawCards)) {
+      if (typeof cardPath !== 'string' || !cardPath) continue
+      if (value === null) cards[cardPath] = null
+      else if (typeof value === 'string' && value) cards[cardPath] = value
+    }
+    return { global: { source, enabled }, cards }
+  }
+
+  async function readStyleBindings() {
+    const text = await readText(styleBindingsPath)
+    if (text !== undefined) {
+      const value = JSON.parse(text)
+      return normalizeStyleBindings(value !== null && typeof value === 'object' ? value : {})
+    }
+    const legacyText = await readText(legacyStyleDataPath).catch(() => undefined)
+    if (legacyText !== undefined) {
+      try {
+        const value = JSON.parse(legacyText)
+        return normalizeStyleBindings(value !== null && typeof value === 'object' ? value : {})
+      } catch {}
+    }
+    return { global: { source: '', enabled: false }, cards: {} }
+  }
+
+  async function writeStyleBindings(bindings) {
+    forgetText(styleBindingsPath)
+    await durableFiles.write(styleBindingsPath, JSON.stringify(normalizeStyleBindings(bindings), null, 2))
+  }
+
+  async function styleReferenceBindings() {
+    return await readStyleBindings()
+  }
+
+  async function styleReferenceForCard(cardPath) {
+    const card = normalizeResourcePath(cardPath, 'card')
+    const bindings = await readStyleBindings()
+    if (!Object.prototype.hasOwnProperty.call(bindings.cards, card)) return ''
+    const value = bindings.cards[card]
+    return value === null || typeof value === 'string' ? value : ''
+  }
+
+  async function setGlobalStyleReference(patch = {}) {
+    const current = await readStyleBindings()
+    const sourceInput = patch.source !== undefined ? patch.source : current.global.source
+    const enabledInput = patch.enabled !== undefined ? patch.enabled : current.global.enabled
+    if (typeof sourceInput !== 'string' || typeof enabledInput !== 'boolean') {
+      throw new TypeError('请选择参考小说并设置文风参考开关')
+    }
+    if (patch.mode !== undefined && patch.mode !== 'novel') {
+      throw new Error('文风参考只支持从剧本库选段')
+    }
+    const source = sourceInput ? normalizeResourcePath(sourceInput, 'source') : ''
+    if (source && (enabledInput || source !== current.global.source)) {
+      if (!await exists(absolute(source))) throw new Error('剧本库里已找不到这本小说')
+    }
+    const global = { source, enabled: Boolean(source) && enabledInput }
+    await writeStyleBindings({ ...current, global })
+    return global
+  }
+
+  async function setCardStyleReference(cardPath, source) {
+    if (typeof cardPath !== 'string' || !cardPath || (source !== null && typeof source !== 'string')) {
+      throw new TypeError('请选择人物卡和文风参考设置')
+    }
+    const card = normalizeResourcePath(cardPath, 'card')
+    if (!await exists(absolute(card))) throw new Error('人物卡库里已找不到这张卡')
+    const current = await readStyleBindings()
+    const cards = { ...current.cards }
+    let nextSource = ''
+    if (source === null) {
+      cards[card] = null
+      nextSource = null
+    } else if (source === '') {
+      delete cards[card]
+      nextSource = ''
+    } else {
+      const material = normalizeResourcePath(source, 'source')
+      if (!await exists(absolute(material))) throw new Error('剧本库里已找不到这本小说')
+      cards[card] = material
+      nextSource = material
+    }
+    await writeStyleBindings({ ...current, cards })
+    return { cardPath: card, source: nextSource }
+  }
+
+  async function setBookStyleReferenceCards({ source, add = [], remove = [] } = {}) {
+    if (typeof source !== 'string' || !source || !Array.isArray(add) || !Array.isArray(remove)
+      || [...add, ...remove].some(id => typeof id !== 'string' || !id)) {
+      throw new TypeError('请选择小说和人物卡')
+    }
+    const material = normalizeResourcePath(source, 'source')
+    const normalizedAdd = add.map(id => normalizeResourcePath(id, 'card'))
+    const normalizedRemove = remove.map(id => normalizeResourcePath(id, 'card'))
+    if (normalizedAdd.length) {
+      if (!await exists(absolute(material))) throw new Error('剧本库里已找不到这本小说')
+      for (const card of normalizedAdd) {
+        if (!await exists(absolute(card))) throw new Error('人物卡库里已找不到部分所选人物卡')
+      }
+    }
+    const current = await readStyleBindings()
+    const cards = { ...current.cards }
+    // A stale editor cannot remove a card another editor has moved to a different book or turned off.
+    for (const card of normalizedRemove) if (cards[card] === material) delete cards[card]
+    for (const card of normalizedAdd) cards[card] = material
+    await writeStyleBindings({ ...current, cards })
+    return { source: material, cards }
   }
 
   async function globalWorldBookSources() {
@@ -261,10 +381,35 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
         }
       }
     }
+    let styleBindings = null
+    let styleBindingsChanged = false
+    if (kind === 'card' || kind === 'source') {
+      styleBindings = await readStyleBindings()
+      if (kind === 'card' && Object.prototype.hasOwnProperty.call(styleBindings.cards, normalized)) {
+        delete styleBindings.cards[normalized]
+        styleBindingsChanged = true
+      }
+      if (kind === 'source') {
+        if (styleBindings.global.source === normalized) {
+          styleBindings.global = { source: '', enabled: false }
+          styleBindingsChanged = true
+        }
+        for (const cardPath of Object.keys(styleBindings.cards)) {
+          if (styleBindings.cards[cardPath] === normalized) {
+            delete styleBindings.cards[cardPath]
+            styleBindingsChanged = true
+          }
+        }
+      }
+    }
     return async plan => {
       if (worldBookBindingsChanged) {
         forgetText(worldBookBindingsPath)
         await plan.write(worldBookBindingsPath, JSON.stringify(worldBookBindings, null, 2))
+      }
+      if (styleBindingsChanged) {
+        forgetText(styleBindingsPath)
+        await plan.write(styleBindingsPath, JSON.stringify(normalizeStyleBindings(styleBindings), null, 2))
       }
     }
   }
@@ -278,6 +423,24 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
     } else if (kind === 'source') {
       for (const cardPath of Object.keys(bindings)) {
         if (bindings[cardPath] === oldPath) { bindings[cardPath] = newPath; bindingsChanged = true }
+      }
+    }
+    const styleBindings = await readStyleBindings()
+    let styleBindingsChanged = false
+    if (kind === 'card' && Object.prototype.hasOwnProperty.call(styleBindings.cards, oldPath)) {
+      styleBindings.cards[newPath] = styleBindings.cards[oldPath]
+      delete styleBindings.cards[oldPath]
+      styleBindingsChanged = true
+    } else if (kind === 'source') {
+      if (styleBindings.global.source === oldPath) {
+        styleBindings.global = { ...styleBindings.global, source: newPath }
+        styleBindingsChanged = true
+      }
+      for (const cardPath of Object.keys(styleBindings.cards)) {
+        if (styleBindings.cards[cardPath] === oldPath) {
+          styleBindings.cards[cardPath] = newPath
+          styleBindingsChanged = true
+        }
       }
     }
     const worldBookBindings = await readWorldBookBindings()
@@ -310,6 +473,7 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
     return async plan => {
       if (bindingsChanged) { forgetText(bindingsPath); await plan.write(bindingsPath, JSON.stringify(bindings, null, 2)) }
       if (worldBookBindingsChanged) { forgetText(worldBookBindingsPath); await plan.write(worldBookBindingsPath, JSON.stringify(worldBookBindings, null, 2)) }
+      if (styleBindingsChanged) { forgetText(styleBindingsPath); await plan.write(styleBindingsPath, JSON.stringify(normalizeStyleBindings(styleBindings), null, 2)) }
     }
   }
   let tail = Promise.resolve()
@@ -323,9 +487,12 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
   const serialized = work => (...args) => mutate(() => work(...args))
   return Object.freeze({
     mutate, globalWorldBookSources, worldBookBindingForCard, scriptForCard, scriptBindingsForCards,
-    cardsForMaterial, legacyScriptForCard,
+    cardsForMaterial, legacyScriptForCard, styleReferenceBindings, styleReferenceForCard,
     setGlobalWorldBook: serialized(setGlobalWorldBook), bindMaterial: serialized(bindMaterial),
     unbindMaterial: serialized(unbindMaterial), bindWorldBook: serialized(bindWorldBook),
-    bindWorldBooks: serialized(bindWorldBooks), unbindWorldBook: serialized(unbindWorldBook)
+    bindWorldBooks: serialized(bindWorldBooks), unbindWorldBook: serialized(unbindWorldBook),
+    setGlobalStyleReference: serialized(setGlobalStyleReference),
+    setCardStyleReference: serialized(setCardStyleReference),
+    setBookStyleReferenceCards: serialized(setBookStyleReferenceCards)
   })
 }

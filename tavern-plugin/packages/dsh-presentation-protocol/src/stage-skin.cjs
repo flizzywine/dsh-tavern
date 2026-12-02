@@ -34,6 +34,9 @@ const skinFile = value => typeof value === 'string' && value.length <= 240 && /^
 // a skin's performance page (assets named by the dsh.dice option performances): an HTML document the stage plays in a
 // sandboxed frame as it plays a card page performing (status-panel.cjs Performance), never trusted.
 const skinPage = value => typeof value === 'string' && value.length <= 240 && /^[a-z0-9/._-]+\.html$/.test(value) && !value.startsWith('/') && value.split('/').every(part => part && part !== '.' && part !== '..');
+// a skin's look sheet for a mod's own sandboxed page (the dsh.phone option look): CSS the page lays over its built-in sheet
+// inside its frame, never on the stage; the pack checks it has no @import or url() (its pictures come as named assets).
+const skinSheet = value => typeof value === 'string' && value.length <= 240 && /^[a-z0-9/._-]+\.css$/.test(value) && !value.startsWith('/') && value.split('/').every(part => part && part !== '.' && part !== '..');
 const skinImage = value => typeof value === 'string' && value.length <= 240 && /^[a-z0-9/._-]+\.(png|webp|svg)$/.test(value) && !value.startsWith('/') && value.split('/').every(part => part && part !== '.' && part !== '..');
 const skinPx = skinNumber(-4096,4096);
 // One loading mark: a static image (spin / sway / pulse / none) or an equal-cell sheet played at fps.
@@ -1025,7 +1028,7 @@ const STAGE_SKIN_DEVICE_KEYS = ['textbox','nameplate','font','textStyle','textFx
 const skinDevicePatch = skinObject(Object.fromEntries(STAGE_SKIN_DEVICE_KEYS.map(key => [key,value => value === null || typeof value === 'object' && !Array.isArray(value)])));
 const stageSkinShape = skinObject({
     schema:skinEnum(['dsh.skin/1']),id:skinId,label:skinText,
-    assets:skinMap(skinId,value => skinImage(value) || skinFile(value) || skinPage(value),64),mods:skinMap(skinModId,skinMod,64),
+    assets:skinMap(skinId,value => skinImage(value) || skinFile(value) || skinPage(value) || skinSheet(value),64),mods:skinMap(skinModId,skinMod,64),
     ui:skinObject({bg:skinColor,fg:skinColor,fgMuted:skinColor,accent:skinColor,onAccent:skinColor,border:skinColor,radius:skinNumber(0,40),textShadow:skinEnum(['none']),titleFont:skinId,veil:skinObject({color:skinColor,opacity:skinNumber(0,1)},['color','opacity']),texture:skinEnum(['halftone'])}),
     levels:value => value && typeof value === 'object' && !Array.isArray(value) && [1,2,3].includes(value.default) && Object.keys(value).every(key => ['1','2','3','default'].includes(key)),
     overlay:value => value && typeof value === 'object' && !Array.isArray(value),

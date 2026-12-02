@@ -15,7 +15,6 @@ import { projectPureWritingRequest } from '../tavern-plugin/lib/domain/pure-writ
 import { projectPriorWritingReferences, projectWithoutStyleReference } from '../tavern-plugin/lib/domain/style-reference-request.js'
 import { createPluginBodyGeneration } from '../tavern-plugin/lib/domain/plugin-body-generation.js'
 import * as stcontext from '../tavern-plugin/packages/dsh-tavern-STcontext/index.mjs'
-import * as styleRecall from '../tavern-plugin/packages/dsh-tavern-style-recall/lib/index.js'
 
 function memoryStore() {
   const files = new Map()
@@ -186,62 +185,39 @@ test('剧本库顺序读取接口（scriptLibraryRead）：支持元信息哈希
   await assert.rejects(cardPlugin.readScriptRange({ path: source, start: 0, count: 4 }), { code: 'TAVERN_PLUGIN_SCOPE' })
 })
 
-test('文风参考优先使用人物卡绑定，旧自行联想设置升级后关闭', { skip: !cordis }, async t => {
-  const cards = { one: 'cards/a.json', another: 'cards/a.json', other: 'cards/b.json' }
+test('卡片插件不能访问剧本库和其他人物卡的对局，writingReference 段落只随当轮正文发出', { skip: !cordis }, async t => {
+  const cards = { one: 'cards/a.json', other: 'cards/b.json' }
   const source = 'materials/夜雨.txt'
-  const cardSource = 'materials/旧城.txt'
-  const chunks = Array.from({ length: 20 }, (_, order) => ({ id: 'chunk-' + order, order,
-    text: order === 18 ? '雨水从长街尽头的挑檐滴落。\n\n　　“雨停了么？”' : '城里晨雾低低地浮着。' }))
-  let book = { path: source, title: '夜雨.txt', chunks }
-  let cardBook = { path: cardSource, title: '旧城.txt', chunks: [{ id: 'old-town', order: 0, text: '城墙把斜阳截成两半。' }] }
-  let beforeReadScript = async () => {}
-  const scriptLibrary = createScriptLibrary({ fileResources: { list: async () => [book, cardBook].filter(Boolean).map(item => item.path) },
-    readScript: async path => { await beforeReadScript(); return path === source ? book : path === cardSource ? cardBook : undefined } })
-  let stored = { bindings: { [cards.one]: { source, enabled: true } } }
+  const book = { path: source, title: '夜雨.txt', chunks: [{ id: 'c0', order: 0, text: '雨水从长街尽头的挑檐滴落。' }] }
+  const scriptLibrary = createScriptLibrary({
+    fileResources: { list: async () => [source] },
+    readScript: async path => path === source ? book : undefined
+  })
   const h = await harness(t, {
     scriptLibrary,
-    tools: { register() { assert.fail('文风参考不注册前台工具') } },
     data: createPluginData({ store: memoryStore() }),
     resolveGame: async sessionId => cards[sessionId] ? { chatId: 'chat-' + sessionId, sessionId } : null,
     cardPathOf: async gameId => cards[gameId],
-    listCards: async () => [{ path: cards.one, name: '甲' }, { path: cards.other, name: '乙' }],
     cardScope: async () => new Map([['card-plugin', { cards: [cards.one] }]]),
-    pluginData: { read: async () => structuredClone(stored), save: async (_owner, data) => { stored = structuredClone(data) } },
-    readHistory: async (_game, from, to) => {
-      assert.deepEqual([from, to], [1, 2])
-      return [{ input: '走进长街', text: '他们在长街避雨。' }]
-    },
-    runTask() { assert.fail('文风参考不调用后台模型') }
   })
-  const fiber = await h.root.plugin(styleRecall)
   let otherPlugin
   await h.root.plugin({ name: 'card-plugin', inject: ['tavern'], apply(ctx) { otherPlugin = ctx.tavern } })
   await assert.rejects(otherPlugin.listScriptSources(), { code: 'TAVERN_PLUGIN_SCOPE' })
   await assert.rejects(otherPlugin.searchScriptSource({ path: source }), { code: 'TAVERN_PLUGIN_SCOPE' })
   await assert.rejects(otherPlugin.searchScriptSource({ path: source, selection: 'best-match' }), { code: 'TAVERN_PLUGIN_SCOPE' })
   await assert.rejects(otherPlugin.getGameCardId({ gameId: 'other' }), { code: 'TAVERN_PLUGIN_SCOPE' })
-  const rpc = (action, args) => h.api.callHandler(styleRecall.name + '/' + action, args)
-  const readCardSource = async cardId => (await rpc('card-source', { cardId })).source
-  const turn = (gameId = 'one', options = {}) => h.api.turnContext({ gameId, turn: 8, storyTurn: 3, input: '继续', ...options })
-  const novel = (source, enabled) => ({ source, enabled })
 
-  assert.deepEqual(await rpc('settings', {}), {
-    sources: [{ path: source, title: book.title }, { path: cardSource, title: cardBook.title }],
-    cards: [{ id: cards.one, name: '甲', fileName: 'a.json', source: '' }, { id: cards.other, name: '乙', fileName: 'b.json', source: '' }],
-    settings: novel('', false)
+  const fiber = await h.root.plugin({
+    name: 'writing-ref-plugin',
+    inject: ['tavern'],
+    apply(ctx) {
+      ctx.tavern.turnSection({ name: 'ref', writingReference: true, text: () => '本轮范文参考' })
+    }
   })
-  assert.equal(await readCardSource(cards.one), '')
-  await assert.rejects(rpc('save', { source: 'materials/不存在.txt', enabled: true }), /找不到/)
-  assert.deepEqual(await turn(), [])
-  assert.deepEqual(await turn('other'), [])
-  stored.settings = { ...novel(source, true), mode: 'novel', guidance: '' }
-  assert.deepEqual((await rpc('settings', { gameId: 'other' })).settings, novel(source, true))
-  assert.deepEqual(await turn('one', { target: 'call' }), [])
-  const [section] = await turn()
-  assert.deepEqual(await turn('other'), [section], '另一张人物卡使用同一本全局小说')
+  const [section] = await h.api.turnContext({ gameId: 'one', turn: 2, storyTurn: 2, input: '继续' })
   assert.equal(section.writingReference, true)
-  assert.equal(section.text, '<文风参考>\n模仿以下文风。\n\n' + chunks[18].text + '\n</文风参考>')
-  const frame = { frameId: 'f', turn: 8, contributions: [
+  assert.equal(section.text, '本轮范文参考')
+  const frame = { frameId: 'f', turn: 2, contributions: [
     { text: section.text, source: { writingReference: true } }, { text: '其他插件内容', source: {} }
   ] }
   const request = projectPureWritingRequest({}, { context: { messages: [], system: '' }, frame })
@@ -253,93 +229,8 @@ test('文风参考优先使用人物卡绑定，旧自行联想设置升级后�
   assert.equal(projected[0].content[0].text, '其他插件内容')
   assert.equal(projected[2], nativeFrame)
   assert.equal(projectWithoutStyleReference({ messages: projected }).messages.at(-1), nativeFrame)
-  assert.deepEqual(await rpc('save', { enabled: false }), novel(source, false))
-  assert.deepEqual(await turn('other'), [], '关闭后其他人物卡也不再收到参考小说')
-
-  for (const mode of ['background', 'foreground']) {
-    stored.settings = { ...novel(source, true), mode, guidance: '旧文风偏好' }
-    assert.deepEqual((await rpc('settings', { gameId: 'one' })).settings, novel(source, false))
-    assert.deepEqual(await turn(), [])
-    await assert.rejects(rpc('save', { enabled: true, mode }), /只支持从剧本库选段/)
-  }
-  assert.deepEqual(await rpc('save', { enabled: true }), novel(source, true))
-  assert.deepEqual(stored.settings, novel(source, true))
-  assert.deepEqual(await turn(), [section])
-
-  for (const stop of ['turn', 'setting']) {
-    const ready = Promise.withResolvers()
-    const release = Promise.withResolvers()
-    const controller = new AbortController()
-    beforeReadScript = async () => { ready.resolve(); await release.promise }
-    const pending = turn('one', { signal: controller.signal })
-    await ready.promise
-    if (stop === 'turn') controller.abort()
-    else {
-      await rpc('save', { enabled: false })
-      beforeReadScript = async () => {}
-      await rpc('save', { enabled: true })
-    }
-    release.resolve()
-    assert.deepEqual(await pending, [])
-  }
-  beforeReadScript = async () => {}
-  book = undefined
-  assert.deepEqual(await turn(), [])
-  await rpc('save', { source, enabled: false })
-  assert.deepEqual((await rpc('settings', { gameId: 'another' })).settings, novel(source, false))
-
-  book = { path: source, title: '夜雨.txt', chunks }
-  const bindCard = (cardId, source) => rpc('save-card', { cardId, source })
-  const bindBook = (source, add, remove) => rpc('save-book-cards', { source, add, remove })
-  await assert.rejects(bindCard('cards/missing.json', cardSource), /找不到这张卡/)
-  await assert.rejects(bindCard(cards.one, 'materials/不存在.txt'), /找不到这本小说/)
-  assert.deepEqual(await bindCard(cards.one, cardSource), { cardId: cards.one, source: cardSource })
-  assert.equal(await readCardSource(cards.one), cardSource)
-  assert.equal(await readCardSource(cards.other), '')
-  const [cardSection] = await turn()
-  assert.equal(cardSection.text, '<文风参考>\n模仿以下文风。\n\n城墙把斜阳截成两半。\n</文风参考>')
-  assert.deepEqual(await turn('another'), [cardSection], '同一张卡的另一局共用绑定')
-  assert.deepEqual(await turn('other'), [])
-  await rpc('save', { enabled: true })
-  assert.deepEqual(await turn('one'), [cardSection], '专属绑定优先于启用的全局小说')
-  assert.deepEqual(await turn('other'), [section])
-
-  const ready = Promise.withResolvers(), release = Promise.withResolvers()
-  beforeReadScript = async () => { ready.resolve(); await release.promise }
-  const cardTurn = turn()
-  await ready.promise
-  await rpc('save', { enabled: false })
-  release.resolve()
-  assert.deepEqual(await cardTurn, [cardSection], '关闭全局默认不会取消人物卡正在准备的选段')
-  beforeReadScript = async () => {}
-
-  await rpc('save', { enabled: true })
-  cardBook = undefined
-  assert.deepEqual(await turn(), [], '专属小说缺失时不使用全局小说')
-  await bindBook(cardSource, [], [cards.one])
-  assert.deepEqual(await turn(), [section], '解除绑定后恢复全局默认')
-  assert.deepEqual(await bindCard(cards.one, null), { cardId: cards.one, source: null })
-  assert.equal(await readCardSource(cards.one), null)
-  assert.deepEqual(await turn(), [], '专属关闭时跳过已启用的全局小说')
-  assert.deepEqual(await turn('another'), [], '同卡的其他对话也跳过文风参考')
-  assert.deepEqual(await turn('other'), [section], '其他卡仍沿用全局默认')
-  await bindCard(cards.one, '')
-  assert.equal(await readCardSource(cards.one), '')
-  assert.deepEqual(await turn(), [section], '可从关闭切回全局默认')
-  await bindCard(cards.other, null)
-  await assert.rejects(bindBook(source, [cards.one, 'cards/missing.json'], []), /找不到部分所选人物卡/)
-  assert.deepEqual(await Promise.all([readCardSource(cards.one), readCardSource(cards.other)]), ['', null])
-  const [bulk] = await Promise.all([bindBook(source, [cards.one, cards.other], []), rpc('save', { source: '', enabled: false })])
-  assert.deepEqual(bulk.cards.map(card => card.source), [source, source])
-  assert.deepEqual(await Promise.all([readCardSource(cards.one), readCardSource(cards.other)]), [source, source])
-  assert.deepEqual(await turn(), [section])
-  await Promise.all([bindCard(cards.one, null), bindBook(source, [], [cards.one, cards.other])])
-  assert.deepEqual(await Promise.all([readCardSource(cards.one), readCardSource(cards.other)]), [null, ''])
-  await bindCard(cards.one, source)
-  assert.deepEqual(stored.bindings, { [cards.one]: { source, enabled: true } })
-  assert.deepEqual(h.errors(), [])
   await fiber.dispose()
-  assert.deepEqual(await turn(), [])
+  assert.deepEqual(await h.api.turnContext({ gameId: 'one', turn: 2, storyTurn: 2, input: '继续' }), [])
 })
 
 function turnMaterial(overrides = {}) {

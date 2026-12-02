@@ -4,7 +4,7 @@ import path from 'node:path'
 import { createProfileDataStore, TAVERN_SETTINGS_PATH } from '../profile-data-store.js'
 
 const MIGRATION_MARKER = '.legacy-data-migration-v1.json'
-const MERGED_JSON_FILES = ['index.json', 'sessions.json', '.material-bindings.json', '.file-resources-v1.json', TAVERN_SETTINGS_PATH]
+const MERGED_JSON_FILES = ['index.json', 'sessions.json', '.material-bindings.json', '.style-reference-bindings.json', '.file-resources-v1.json', TAVERN_SETTINGS_PATH]
 const MANAGED_JSON_FILES = [...MERGED_JSON_FILES, MIGRATION_MARKER]
 
 function safeLabel(value) {
@@ -69,7 +69,7 @@ async function mergeJson(sourceData, targetData, relative) {
   const incoming = await sourceData.readJson(relative)
   await targetData.updateJson(relative, current => {
     if (relative === 'index.json') return mergeIndex(current, incoming)
-    if (relative === '.file-resources-v1.json' || relative === TAVERN_SETTINGS_PATH) {
+    if (relative === '.file-resources-v1.json' || relative === '.style-reference-bindings.json' || relative === TAVERN_SETTINGS_PATH) {
       const merged = mergeDeep(current, incoming)
       return merged === undefined ? {} : merged
     }

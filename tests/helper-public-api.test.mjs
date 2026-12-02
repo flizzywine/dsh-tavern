@@ -28,7 +28,7 @@ for (const kind of ['script', 'message']) {
   const make = state => kind === 'script' ? helperHostHarness(state) : messageFrame(state)
 
   test(kind + ' exposes the same SillyTavern context names, chat and events', async () => {
-    const run = make({chatId: 'game', playerName: '玩家', characterName: '角色', turnMessageIds: {1: 0}, messages})
+    const run = make({chatId: 'game', playerName: '玩家', characterName: '角色', worldbook: {name: '主世界书', entries: []}, turnMessageIds: {1: 0}, messages})
     const w = run.window, context = w.getContext()
     assert.equal(context, w.SillyTavern.getContext())
     assert.equal(context.chatId, 'game')
@@ -37,6 +37,8 @@ for (const kind of ['script', 'message']) {
     assert.equal(context.name2, '角色')
     assert.equal(context.TavernHelper, w.TavernHelper)
     assert.equal(context.eventTypes, w.tavern_events)
+    assert.equal(context.event_types, w.tavern_events)
+    assert.deepEqual(plain(context.getWorldInfoNames()), ['主世界书'])
     assert.ok(Array.isArray(context.chat))
     assert.equal(context.chat.length, 3)
     assert.equal(context.chat[0].mes, 'one')

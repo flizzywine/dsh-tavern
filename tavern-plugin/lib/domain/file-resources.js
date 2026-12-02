@@ -99,7 +99,8 @@ export function createFileResourceStore(options = {}) {
 
   const bindings = createResourceBindings({ dataRoot, durableFiles, absolute, list, normalizeResourcePath })
   const { globalWorldBookSources, setGlobalWorldBook, bindMaterial, unbindMaterial, bindWorldBook, bindWorldBooks,
-    unbindWorldBook, worldBookBindingForCard, scriptForCard, scriptBindingsForCards, cardsForMaterial, legacyScriptForCard } = bindings
+    unbindWorldBook, worldBookBindingForCard, scriptForCard, scriptBindingsForCards, cardsForMaterial, legacyScriptForCard,
+    styleReferenceBindings, styleReferenceForCard, setGlobalStyleReference, setCardStyleReference, setBookStyleReferenceCards } = bindings
 
   function absolute(relative, original = false) {
     const normalized = normalizeResourcePath(relative)
@@ -843,6 +844,7 @@ export function createFileResourceStore(options = {}) {
     remove: (...args) => bindings.mutate(edit => remove(edit, ...args)),
     rename: (...args) => bindings.mutate(edit => renameResource(edit, ...args)),
     replaceScript, restoreCard, scriptBindingsForCards, setCardCover, scriptForCard,
+    styleReferenceBindings, styleReferenceForCard, setGlobalStyleReference, setCardStyleReference, setBookStyleReferenceCards,
     unbindMaterial, unbindWorldBook, worldBookBindingForCard, writeWorking
   })
 }

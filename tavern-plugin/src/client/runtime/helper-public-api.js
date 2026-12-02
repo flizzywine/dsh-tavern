@@ -30,12 +30,14 @@ function installTavernHelperContext({window, facade, context, readChat, readExte
         name1: { enumerable: true, get: () => String(context().playerName || '你') },
         name2: { enumerable: true, get: () => String(context().characterName || '角色') },
         TavernHelper: { enumerable: true, configurable: true, get: () => window.TavernHelper },
-        eventTypes: { enumerable: true, get: () => window.tavern_events }
+        eventTypes: { enumerable: true, get: () => window.tavern_events },
+        event_types: { enumerable: true, get: () => window.tavern_events }
     });
     if (!Object.hasOwn(facade, 'chat')) Object.defineProperty(facade, 'chat', {
         enumerable: true, get: readChat || readMessageChat
     });
     facade.getCurrentChatId = chatId;
+    facade.getWorldInfoNames = () => typeof window.getWorldbookNames === 'function' ? window.getWorldbookNames() : [];
     facade.getContext = () => facade;
     facade.eventSource = eventSource;
     window.getContext = () => window.SillyTavern.getContext();

@@ -1,4 +1,5 @@
 import { worldbookContentDigest } from './worldbook-version.js'
+import { migrationsAtStart } from './live-card-update.js'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { constantWorldBookContext } from './worldbook-recall.js'
@@ -81,7 +82,14 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
   // read and inspected that document, so it must not be resolved a second time.
   async function prepare(chat, card, preparedBook) {
     if (!usesFixedContext(chat)) return ''
-    const patch = await build(chat, unboundCardAgent(chat) ? null : card === undefined ? await readCard(chat) : card, preparedBook)
+    const definition = unboundCardAgent(chat) ? null : card === undefined ? await readCard(chat) : card
+    const patch = await build(chat, definition, preparedBook)
+    // The game starts in the card's current variable shape: the migrations the card carries are done for it, so a later
+    // card update does not run them again over variables that never had the old shape (live-card-update.js).
+    if (definition && !cardAgent(chat)) {
+      const done = migrationsAtStart(definition)
+      Object.assign(patch, { cardStateMigrationIds: Object.keys(done), cardStateMigrationsAtStart: done })
+    }
     Object.assign(chat, patch)
     return patch.cardContextSnapshot
   }

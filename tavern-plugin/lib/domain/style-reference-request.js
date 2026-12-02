@@ -7,7 +7,7 @@ import { STYLE_REFERENCE_SECTION, STYLE_REFERENCE_TOOL_NAME, stripStyleReference
 function isStyleReferenceSection(section) {
   const source = section?.source
   return section?.name === STYLE_REFERENCE_SECTION
-    || (source?.stage === 'plugin' && source.plugin === 'dsh-tavern' && source.name === 'style-reference')
+    || (source?.stage === 'plugin' && source.plugin === 'dsh-tavern' && source.name === 'style-reference' && source.writingReference !== true)
     || (source?.stage === 'context-plan' && source.sectionKind === 'style-reference')
 }
 

@@ -13,9 +13,15 @@ export function managedConfigFields(manifest) {
   if(!fields.length)return {title:manifest.name,fields:[]}
   // Structured references/mappings use the existing config owner's object/array editors, not text coercion.
   const structured=field=>['object','array'].includes(field.type)
+  // The gameSettings bound counts the player's page: a skin-only option (userAdjustable false, given by the active skin, as
+  // the phone's look) is checked the same way but on its own, outside the player's field count.
+  const skinOnly=field=>manifest.config.schema.properties[field.key].userAdjustable===false
+  const plain=field=>structured(field)?{...field,type:'text',default:''}:field
   try {
-    const normalized=normalizeGameSettings({title:manifest.name,fields:fields.map(field=>structured(field)?{...field,type:'text',default:''}:field)})
-    return {title:normalized.title,fields:fields.map((field,index)=>structured(field)?field:normalized.fields[index])}
+    const player=fields.filter(field=>!skinOnly(field)),normalized=normalizeGameSettings({title:manifest.name,fields:player.length?player.map(plain):[plain(fields[0])]})
+    const checked=new Map(player.map((field,index)=>[field.key,normalized.fields[index]]))
+    for(const field of fields.filter(skinOnly))checked.set(field.key,normalizeGameSettings({title:manifest.name,fields:[plain(field)]}).fields[0])
+    return {title:normalized.title,fields:fields.map(field=>structured(field)?field:checked.get(field.key))}
   } catch(error){throw modError('MOD_INVALID',error.message,{id:manifest.id,fieldTypes:fields.map(f=>({key:f.key,type:f.type}))})}
 }
 function bindingField(field) {

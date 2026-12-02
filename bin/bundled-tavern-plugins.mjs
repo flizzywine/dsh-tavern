@@ -53,17 +53,17 @@ export const BUNDLED_TAVERN_PLUGINS = Object.freeze([
     source: ['tavern-plugin', 'packages', 'dsh-tavern-STcontext'],
     preserveExternalInstalls: true,
   },
-  {
-    folder: 'dsh-tavern-style-recall',
-    packageName: 'dsh-tavern-style-recall',
-    source: ['tavern-plugin', 'packages', 'dsh-tavern-style-recall'],
-  },
 ])
 
-/** 已整合进其他内置插件而废弃的旧内置插件目录；同步时仅清理带 builtin 标记的旧副本，保留用户自建或 Git 检出目录。 */
+/** 已整合进酒馆核心或其他内置插件而废弃的旧内置插件目录；同步时仅清理带 builtin 标记的旧副本，保留用户自建或 Git 检出目录。 */
 export const RETIRED_BUNDLED_TAVERN_PLUGINS = Object.freeze([
   'dsh-tavern-character-design',
+  'dsh-tavern-style-recall',
 ])
+const RETIRED_PLUGIN_REASONS = Object.freeze({
+  'dsh-tavern-character-design': '已整合进侧边导演，移除旧内置插件副本',
+  'dsh-tavern-style-recall': '已整合进剧本库，移除旧内置插件副本',
+})
 
 /** 与 image 插件一致：构建输入、测试、仓库元数据都不进插件目录。 */
 const SKIP_NAMES = new Set(['node_modules', '.git', 'src', 'tests', 'build.mjs', '.github'])
@@ -305,7 +305,7 @@ function retireOne({ dataRoot, folder }) {
   rmSync(target, { recursive: true, force: true })
   return {
     action: 'retired',
-    reason: '已整合进侧边导演，移除旧内置插件副本',
+    reason: RETIRED_PLUGIN_REASONS[folder] || '已整合进酒馆，移除旧内置插件副本',
     version: null,
     installedVersion,
     target,
