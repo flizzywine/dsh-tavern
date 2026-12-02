@@ -1,9 +1,11 @@
+import { cloneJsonLike } from './copy-json-tree.js'
+
 function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function clone(value) {
-  return value === undefined ? undefined : structuredClone(value)
+  return value === undefined ? undefined : cloneJsonLike(value)
 }
 
 // A change is persisted through the JSON state tree, which rejects any value

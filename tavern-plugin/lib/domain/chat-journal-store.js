@@ -11,6 +11,7 @@ import { isMobileRuntime, mobileScaled } from './mobile-runtime.js'
 import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { createIndexedArrayApi } from './indexed-array.js'
 import { copyJsonTree, normalizeJsonCopy } from './copy-json-tree.js'
+import { freezeJson } from './freeze-json.js'
 import { projectSceneImageState, projectChatSessionState, projectDisplayRuntimeState, projectChatBackgroundConfig, projectSettlementCheckpoint } from './chat-session-state.js'
 import { mkdir, open, readdir, rename, rm, stat, truncate } from 'node:fs/promises'
 import path from 'node:path'
@@ -396,6 +397,32 @@ export function createChatJournalStore(options = {}) {
     if (state?.native) reportWhole(chatId, state)
     return state ? copyJsonTree(state.chat) : undefined
   }
+  /** Read-only full Chat view: fresh mutable header for caller normalization, deeply
+   * frozen floor rows sharing unchanged subtrees (never deep-copying multi-MB history). */
+  async function readReadOnly(chatId) {
+    if(options.migrateLegacy === true && compatible && !mutationTails.has(safeChatId(chatId)))await migrateCompatibility(chatId)
+    const state = await cachedState(chatId)
+    if (state?.native) reportWhole(chatId, state)
+    if (!state) return undefined
+    const chat = state.chat
+    const header = {}
+    let messages
+    for (const key in chat) {
+      if (!Object.hasOwn(chat, key)) continue
+      if (key === 'messages' && Array.isArray(chat.messages)) {
+        const source = chat.messages
+        const rows = new Array(source.length)
+        for (let index = 0; index < source.length; index++) {
+          if (index in source) rows[index] = freezeJson(source[index])
+        }
+        messages = Object.freeze(rows)
+      } else {
+        header[key] = copyJsonTree(chat[key])
+      }
+    }
+    if (messages !== undefined) header.messages = messages
+    return header
+  }
   // Native-only opt-in. Null keeps legacy readers on their complete contract.
   async function readWindow(chatId,options) { return native.readWindow(chatId,options) }
   async function readWorldSnapshot(chatId) { return native.readWorldSnapshot(chatId) }
@@ -610,7 +637,7 @@ export function createChatJournalStore(options = {}) {
     const messages = createScopedMessages(source.length,[],index=>{
       if (!detached.has(index)) {
         const row=source[index]
-        if (dirty.has(index)) detached.set(index,copyJsonTree(row))
+        if (dirty.has(index)) detached.set(index,freezeJson(row))
         else { const {variables,...display}=row; detached.set(index,copyJsonTree(display)) }
       }
       return detached.get(index)
@@ -912,5 +939,5 @@ export function createChatJournalStore(options = {}) {
       failed: results.filter(result => result.status === 'failed') }
   }
 
-  return Object.freeze({ compact, relayout, readRetentionHeader, removeLegacyFiles, storageFormat, convertStorage, close: chatId => native.close(chatId), closeAll: () => native.closeAll(), detachedUpdate: true, upgradeStorage, migrateCompatibility, restoreLegacy, read, readWindow, readWorldSnapshot, readRecentSummaries, readHelperContext, readSessionState, readSceneImageState, readSettlementCheckpoint, readBackgroundConfig, readDisplayRuntimeState, flushMaintenance, prepareSnapshot, readSlice, readSettlementBase, readChangedSlice, readChangedIndices, readViewDelta, patch, readRevision, update, version, remove, openSnapshot, writersSince })
+  return Object.freeze({ compact, relayout, readRetentionHeader, removeLegacyFiles, storageFormat, convertStorage, close: chatId => native.close(chatId), closeAll: () => native.closeAll(), detachedUpdate: true, upgradeStorage, migrateCompatibility, restoreLegacy, read, readReadOnly, readWindow, readWorldSnapshot, readRecentSummaries, readHelperContext, readSessionState, readSceneImageState, readSettlementCheckpoint, readBackgroundConfig, readDisplayRuntimeState, flushMaintenance, prepareSnapshot, readSlice, readSettlementBase, readChangedSlice, readChangedIndices, readViewDelta, patch, readRevision, update, version, remove, openSnapshot, writersSince })
 }

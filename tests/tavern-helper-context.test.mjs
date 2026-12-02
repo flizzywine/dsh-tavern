@@ -40,3 +40,25 @@ test('Helper 创建的新楼层只进入脚本历史，不冒充剧情回合', (
 
   assert.throws(() => appendTavernHelperMessages(chat, [{ role: 'assistant', message: '插入' }], { insert_before: 0 }), /只支持追加/)
 })
+
+test('indexed Helper 投影复用冻结共享子树并避免 swipes_data 与 variables 双份深拷贝', () => {
+  const sharedRegion = Object.freeze({ lore: '共享世界设定', hp: 100 })
+  const vars = [{ stat_data: { region: sharedRegion }, schema: {} }]
+  const chat = {
+    id: 'share-test',
+    _storageRevision: 2,
+    messages: [
+      { role: 'assistant', turn: 1, text: 'a', swipeId: 0, swipes: ['a'], variables: vars },
+      { role: 'assistant', turn: 2, text: 'b', swipeId: 0, swipes: ['b'], variables: vars }
+    ]
+  }
+  const indexed = projectTavernHelperContext(chat, { indexed: true })
+  assert.equal(Object.isFrozen(indexed.messages[0].variables), true)
+  assert.equal(indexed.messages[0].variables, indexed.messages[0].swipes_data[0], '冻结投影中 variables 与 swipes_data[swipeId] 共享同一对象')
+  assert.equal(indexed.messages[0].variables.stat_data.region, indexed.messages[1].variables.stat_data.region, '跨楼层共享子树保持引用共享')
+
+  const mutable = projectTavernHelperContext(chat)
+  assert.notEqual(mutable.messages[0].variables, mutable.messages[0].swipes_data[0], '非冻结投影仍返回独立可变副本')
+  mutable.messages[0].variables.stat_data.region.hp = 1
+  assert.equal(mutable.messages[0].swipes_data[0].stat_data.region.hp, 100)
+})

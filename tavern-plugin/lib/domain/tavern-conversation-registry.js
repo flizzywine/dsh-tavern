@@ -188,6 +188,9 @@ export function createTavernConversationRegistry(options = {}) {
   }
 
   async function resolve(sessionId) { return resolveUsing(sessionId, id => store.readChat(id)) }
+  async function resolveReadOnly(sessionId) {
+    return resolveUsing(sessionId, id => typeof store.readChatReadOnly === 'function' ? store.readChatReadOnly(id) : store.readChat(id))
+  }
   // Same alias/recovery rules, with a detached read-only projection when supported.
   async function resolveState(sessionId) {
     return resolveUsing(sessionId, id => typeof store.readChatState === 'function' ? store.readChatState(id) : store.readChat(id))
@@ -502,5 +505,5 @@ export function createTavernConversationRegistry(options = {}) {
     return { deleted: true }
   }
 
-  return { links, resolve, resolveState, resolveSceneImageState, resolveBackgroundConfig, publish, sync, list, backfillPreviews, touch, remove, recoverUnlisted }
+  return { links, resolve, resolveReadOnly, resolveState, resolveSceneImageState, resolveBackgroundConfig, publish, sync, list, backfillPreviews, touch, remove, recoverUnlisted }
 }

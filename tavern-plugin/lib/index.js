@@ -1024,6 +1024,7 @@ export async function apply(ctx) {
       readIndex,
       updateIndex,
       readChat,
+      readChatReadOnly: chatPersistence.readReadOnly,
       readChatSlice: chatPersistence.readSlice,
       readRecentSummaries: chatPersistence.readRecentSummaries,
       readChatState: id => chatPersistence.readSessionState(id, {scoped:true}),
@@ -1091,6 +1092,7 @@ export async function apply(ctx) {
       description: String(tool.description || '').replace(/\s+/g, ' ').trim().slice(0, 240) || '插件注册的前台工具。' }
   }
   function chatForSession(sessionId) { return sessionChats.read(sessionId) }
+  function readOnlyChatForSession(sessionId) { return sessionChats.readReadOnly(sessionId) }
   const tavernRegexSettings = createTavernRegexSettings({ extensionSettings: tavernExtensionSettings })
   const regexManager = createRegexManager({
     regexSettings: tavernRegexSettings,
@@ -1113,7 +1115,7 @@ export async function apply(ctx) {
   const readStageChat = createStageChatCache({
     trace:requestPerformance,
     readHeader:sessionId => chatHeaderForSession(sessionId,['_storageRevision']),
-    readChat:chatForSession, readChanges:chatPersistence.readChangedSlice, readView:stageReads.readView, readFloors:stageReads.readFloors
+    readChat:readOnlyChatForSession, readChanges:chatPersistence.readChangedSlice, readView:stageReads.readView, readFloors:stageReads.readFloors
   })
   // A stage page's round view: earlier floors carry their record identity; a consumer
   // of earlier rounds names them (`rounds`, turns) and only those floors carry their records. Turn 0 is the latest round.
@@ -1900,7 +1902,7 @@ export async function apply(ctx) {
     return view(full, await readChatCard(full))
   }
   const sessionViews = createSessionViewReader({
-    readState: sessionStateForSession, readChat: chatForSession, readOpeningWindow,
+    readState: sessionStateForSession, readChat: readOnlyChatForSession, readOpeningWindow,
     readStoryWindow: readStoryTranscriptWindow,
     readStoryVersion: async (sessionId, chatId) => (await readSessionMap())[str(sessionId)] === chatId ? chatPersistence.version(chatId) : '',
     resourceVersion: async chat => {

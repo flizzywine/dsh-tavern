@@ -426,6 +426,12 @@ export function createSessionChatReader({ registry, needsAdoption, adopt }) {
     const chat = await registry.resolve(sessionId)
     return chat && needsAdoption(chat) ? adopt(chat) : chat
   }
+  async function readReadOnly(sessionId) {
+    const chat = typeof registry.resolveReadOnly === 'function'
+      ? await registry.resolveReadOnly(sessionId)
+      : await registry.resolve(sessionId)
+    return chat && needsAdoption(chat) ? adopt(chat) : chat
+  }
   async function readState(sessionId) {
     const state = await registry.resolveState(sessionId)
     return state && needsAdoption(state) ? read(sessionId) : state
@@ -442,7 +448,7 @@ export function createSessionChatReader({ registry, needsAdoption, adopt }) {
     const adopted = await read(sessionId)
     return adopted ? projectChatBackgroundConfig(adopted) : undefined
   }
-  return Object.freeze({ read, readState, readSceneImageState, readBackgroundConfig })
+  return Object.freeze({ read, readReadOnly, readState, readSceneImageState, readBackgroundConfig })
 }
 
 // Narrow caller fields still need the identity/adoption fields used by routing.

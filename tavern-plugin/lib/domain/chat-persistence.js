@@ -192,6 +192,13 @@ export function createChatPersistence(options = {}) {
     return remember(normalize(value))
   }
 
+  // Read-only full Chat with frozen shared floors; never remember it as a writable baseline.
+  async function readReadOnly(chatId) {
+    if (typeof records.readReadOnly !== 'function') return read(chatId)
+    const value = await records.readReadOnly(chatId)
+    return value === undefined ? undefined : normalize(value)
+  }
+
   // Detached read-only projection; never remember it as a stale-write baseline.
   async function readSessionState(chatId, options) {
     if (typeof records.readSessionState !== 'function') return read(chatId)
@@ -418,5 +425,5 @@ export function createChatPersistence(options = {}) {
   }
 
   const writersSince = (chatId, revision) => records.writersSince?.(chatId, revision) ?? []
-  return Object.freeze({ read, readWindow, readWorldSnapshot, readRecentSummaries, readHelperContext, readSessionState, readSceneImageState, readSettlementCheckpoint, readBackgroundConfig, readDisplayRuntimeState, readSlice, readSettlementBase, readChangedSlice, readChangedIndices, readViewDelta, patch, readRevision, write, writeHeader, update, version, remove, writersSince })
+  return Object.freeze({ read, readReadOnly, readWindow, readWorldSnapshot, readRecentSummaries, readHelperContext, readSessionState, readSceneImageState, readSettlementCheckpoint, readBackgroundConfig, readDisplayRuntimeState, readSlice, readSettlementBase, readChangedSlice, readChangedIndices, readViewDelta, patch, readRevision, write, writeHeader, update, version, remove, writersSince })
 }

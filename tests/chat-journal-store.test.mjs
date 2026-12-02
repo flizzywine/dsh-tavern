@@ -336,3 +336,37 @@ test('桌面端活跃超大存档在 readCache 钉住一份避免缓存雪崩，
   await reader.read('huge')
   assert.equal(hugeMaterializes, 2, '切回其他存档后超大存档已被淘汰')
 })
+
+test('readReadOnly 返回可写头与深度冻结且共享子树的楼层，不破坏后续 read/patch 隔离', async t => {
+  const root = await temporary()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const writer = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const shared = { stat_data: { region: { lore: 'S'.repeat(8000), hp: 100 } }, schema: { hp: 'number' } }
+  await writer.update('ro-chat', () => ({
+    id: 'ro-chat',
+    _storageRevision: 1,
+    mode: 'story',
+    messages: [
+      { role: 'assistant', turn: 1, text: 'floor-1', swipeId: 0, variables: [structuredClone(shared)] },
+      { role: 'assistant', turn: 2, text: 'floor-2', swipeId: 0, variables: [structuredClone(shared)] }
+    ]
+  }))
+  const reader = createChatJournalStore({ dataRoot: root, newConversations: true, compatibleStorage: false })
+  const ro = await reader.readReadOnly('ro-chat')
+  assert.equal(Object.isFrozen(ro.messages), true)
+  assert.equal(Object.isFrozen(ro.messages[0].variables[0].stat_data), true)
+  assert.equal(ro.messages[0].variables[0].stat_data.region, ro.messages[1].variables[0].stat_data.region, '跨楼层共享子树保持引用共享')
+  // 头部字段可被 normalizeChat 正常写回
+  ro.requestMode = 'dsh'
+  assert.equal(ro.requestMode, 'dsh')
+  // 后续 patch 与 read 仍完全正常且返回可变副本
+  await reader.patch('ro-chat', 1, [
+    { op: 'set', path: ['messages', 1, 'variables', 0, 'stat_data', 'region', 'hp'], value: 42 },
+    { op: 'set', path: ['_storageRevision'], value: 2 }
+  ])
+  const mutable = await reader.read('ro-chat')
+  assert.equal(mutable.messages[0].variables[0].stat_data.region.hp, 100)
+  assert.equal(mutable.messages[1].variables[0].stat_data.region.hp, 42)
+  mutable.messages[1].variables[0].stat_data.region.hp = 999
+  assert.equal((await reader.read('ro-chat')).messages[1].variables[0].stat_data.region.hp, 42)
+})
