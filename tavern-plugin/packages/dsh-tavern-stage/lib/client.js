@@ -13527,6 +13527,14 @@ async function stageWidgetRasterImage(asset,signal) {
         throw stageWidgetImageError('image-projection');
     } finally {bitmap.close();}
 }
+// The phone's skin look from its resolved options (mod-options.js answer): the look sheet's text and the named pictures'
+// URLs, or null when the skin gives none (the built-in iPhone). The sheet is a skin asset the pack checked on install.
+function phoneModLook(answer) {
+    const media=answer?.media || {},values=answer?.values || {},sheet=values.look ? media[values.look] : null,prefix='data:text/css;base64,';
+    if (typeof sheet!=='string' || !sheet.startsWith(prefix)) return null;
+    const css=new TextDecoder().decode(Uint8Array.from(atob(sheet.slice(prefix.length)),char=>char.charCodeAt(0)));
+    return {css,images:Object.fromEntries(Object.entries(values.lookImages || {}).flatMap(([name,key])=>media[key] ? [[name,media[key]]] : []))};
+}
 function useWidgetSettingImages(items) {
     const [projection,setProjection]=React.useState({key:'',assets:{}});
     const selected=items.filter(item=>!item.presentation.suspended).map(item=>[item.identity,item.definition.settingAssets || {}]);
@@ -14054,6 +14062,9 @@ function useWidgetStage(props) {
         return()=>{live=false;};
     },[directoryKey]);
     const directory=phoneDirectory?.scope===scope ? phoneDirectory.value : null;
+    // The drawn skin's look for the phone (mods.dsh.phone look + lookImages).
+    const phoneLookOptions=useModOptions(props.sessionId,phoneDevice?.modId,{enabled:hasPhone && Boolean(props.sessionId),skinKey:props.skinKey || ''});
+    const phoneLook=React.useMemo(()=>phoneModLook(phoneLookOptions),[phoneLookOptions]);
     // Whether a source widget shows the page being typed (onVisible below).
     let carriesPage=false;
     const items=[...byRef].slice(0,64).map(([key,value])=>{
@@ -14409,6 +14420,7 @@ function useWidgetStage(props) {
     const projected=[...layouts.values()].sort((a,b)=>a.key.localeCompare(b.key));
     useWidgetVariables(props,projected);
     useWidgetSettingImages(projected);
+    for (const item of projected) if (isPhoneRef(item.ref)) item.settings.skinLook=phoneLook;
     useWidgetSettingsFeedback(props,projected,context);
     const phoneBeat=projected.some(item=>isPhoneRef(item.ref) && item.source?.current);
     // phone lines are read in the phone (or its banner) while the dialogue box stays up with
@@ -15490,7 +15502,7 @@ function GalStage(props) {
     // The stage's current faces by actor key (avatarOf: the backlog's speaker faces).
     const portraits = stageViews.speaker.portraits(pack.avatars, sessionId);
     // (the source widgets read the story: a lease does not move a phone's lines)
-    const sourceWidget = useWidgetStage({ sessionId, chatId:props.data?.chatId, config, actors:pack.state?.actors, placeKey:props.data && props.data.cardPath, source:runtime.source, turn, pages:storyPages, page:storyPage, card, record:receivedDirection, phoneSettings, phoneCall:typeof phoneModCall === 'object' && phoneModCall ? phoneModCall : null,
+    const sourceWidget = useWidgetStage({ sessionId, skinKey:drawnSkin?.id || '', chatId:props.data?.chatId, config, actors:pack.state?.actors, placeKey:props.data && props.data.cardPath, source:runtime.source, turn, pages:storyPages, page:storyPage, card, record:receivedDirection, phoneSettings, phoneCall:typeof phoneModCall === 'object' && phoneModCall ? phoneModCall : null,
         widgets:[...(pack.widgets || []),...performanceLayer.widgets.map(widget=>({...widget,performance:true}))], assetRevision:accepted.presentationRevision,
         mode:presenting, skipping, rootRef, enabled:true, film, revealed:typed && lastCard && !current?.pending,
         // A settled history page's mod one-shots (HISTORY_DWELL): the phone sounds its line's incoming tone once more.

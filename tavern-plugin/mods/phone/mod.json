@@ -258,6 +258,27 @@
           "maximum": 1,
           "title": "音量",
           "userAdjustable": true
+        },
+        "look": {
+          "type": "string",
+          "maxLength": 64,
+          "title": "皮肤外观样式表",
+          "x-skin-asset": true,
+          "userAdjustable": false
+        },
+        "lookImages": {
+          "type": "object",
+          "title": "皮肤外观图片",
+          "maxProperties": 48,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 64,
+            "x-skin-asset": true
+          },
+          "userAdjustable": false
         }
       },
       "additionalProperties": false,
@@ -281,7 +302,9 @@
         "notificationToneRef",
         "muted",
         "volume",
-        "summaryRelay"
+        "summaryRelay",
+        "look",
+        "lookImages"
       ]
     },
     "defaults": {
@@ -304,7 +327,9 @@
       "notificationToneRef": {},
       "muted": false,
       "volume": 1,
-      "summaryRelay": "off"
+      "summaryRelay": "off",
+      "look": "",
+      "lookImages": {}
     }
   },
   "preferences": {
