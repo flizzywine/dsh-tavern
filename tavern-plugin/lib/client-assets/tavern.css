@@ -6668,6 +6668,9 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-script-detail .dsh-tavern-card-detail-tags { padding: 0; }
 .dsh-script-detail .dsh-tavern-card-tagline { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; margin-left: -6px; padding: 2px 6px; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-ink-2); font: inherit; font-size: var(--fork-fs-meta); cursor: pointer; }
 .dsh-script-detail .dsh-tavern-card-tagline:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
+.ap-ui.dsh-script-detail .fork-inline-anchor.dsh-tavern-worldbook-add-anchor { display: inline-flex; margin-top: 4px; }
+.ap-ui.dsh-script-detail button.dsh-tavern-worldbook-add-row { width: auto; height: 28px; min-height: 0; margin-top: 0; padding: 0 11px; gap: 5px; font-size: var(--fork-fs-meta); }
+.ap-ui.dsh-script-detail .ap-section { padding-top: 10px; padding-bottom: 8px; }
 .dsh-script-excerpt-card { display: flex; flex-direction: column; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius); background: var(--fork-surface-2); overflow: hidden; }
 .dsh-script-excerpt-body { padding: 12px 14px; cursor: pointer; transition: background 120ms ease; }
 .dsh-script-excerpt-body:hover { background: var(--fork-hover); }

@@ -363,7 +363,7 @@
 									props.onOpenCard ? h(ui.Glyph, { name: "openExternal" }) : null),
 								h("button", { type: "button", className: "ap-icon-button dsh-card-row-icon", disabled: props.busy, title: "解绑剧本", "aria-label": "解绑「" + boundCard.name + "」",
 									onClick: function () { props.onUnbindScript(boundCard); } }, h(ui.Glyph, { name: "close" }))))
-						: h(WorldBookAddMenu, { label: "绑定剧本人物卡", noun: "人物卡",
+						: h(WorldBookAddMenu, { label: "绑定剧本人物卡", noun: "人物卡", text: "绑定人物卡",
 							choices: availableScriptCards.map(function (card) { return { value: card.path, name: card.name || card.path, note: "" }; }),
 							loading: false, disabled: props.busy, onOpen: function () {}, onPick: props.onBindScript }));
 
@@ -385,7 +385,7 @@
 							h("button", { type: "button", className: "ap-icon-button dsh-card-row-icon", disabled: props.busy, title: "解除文风参考绑定", "aria-label": "解除「" + label + "」的文风参考绑定",
 								onClick: function () { props.onUnbindStyleCard(card); } }, h(ui.Glyph, { name: "close" })));
 					})) : null,
-					h(WorldBookAddMenu, { label: "绑定文风参考人物卡", noun: "人物卡", choices: styleCardChoices,
+					h(WorldBookAddMenu, { label: "绑定文风参考人物卡", noun: "人物卡", text: "绑定人物卡", choices: styleCardChoices,
 						loading: false, disabled: props.busy, onOpen: function () {}, onPick: props.onBindStyleCard }));
 
 				const excerpt = excerptOf(preview && preview.text);

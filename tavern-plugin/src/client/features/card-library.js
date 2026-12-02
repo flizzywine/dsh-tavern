@@ -74,8 +74,6 @@ function CardImportMenu({ disabled, pickFile, openAddress }) {
                 : h("button", { type: "button", role: "menuitem", className: "fork-inline-option", onClick: () => setTyping(true) }, glyph("link"), "从网址导入…")) : null);
 }
 
-// The world book list's dashed ＋: a menu of the books that can still be bound (a search above 8); picking one binds it.
-// `label` / `noun`: the 世界书 page binds a card with the same menu (绑定人物卡).
 // The cover's upload button takes either a picture (the new cover) or a card file (更新). A PNG is a card when it
 // carries card data (chara / ccv3, what 导入 reads); a PNG without it can only be a picture, so it becomes the cover.
 async function cardCoverFileIsCard(file) {
@@ -99,7 +97,9 @@ function CardCoverUpload({ onFile, disabled }) {
         } }));
 }
 
-function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = "绑定世界书", noun = "世界书" }) {
+// The world book list's dashed ＋: a menu of the books that can still be bound (a search above 8); picking one binds it.
+// `label` / `noun`: the 世界书 page binds a card with the same menu (绑定人物卡).
+function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = "绑定世界书", noun = "世界书", text = "" }) {
     const h = React.createElement, popup = useInlinePopup({ focusSelector: "input" }), [query, setQuery] = React.useState("");
     const needle = query.trim().toLowerCase();
     const shown = needle ? choices.filter(choice => (choice.name + " " + choice.note).toLowerCase().includes(needle)) : choices;
@@ -107,7 +107,8 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
     return h("div", { className: "fork-inline-anchor dsh-tavern-worldbook-add-anchor", ref: popup.root, onKeyDown: popup.keys },
         h("button", { ref: popup.trigger, type: "button", className: "dsh-tavern-worldbook-add-row", disabled, "aria-label": label, title: label,
             "aria-haspopup": "menu", "aria-expanded": popup.open, onClick: toggle,
-            onKeyDown: event => { if (event.key === "ArrowDown" && !popup.open) { event.preventDefault(); toggle(); } } }, h(InlineGlyph, { name: "plus" })),
+            onKeyDown: event => { if (event.key === "ArrowDown" && !popup.open) { event.preventDefault(); toggle(); } } },
+            h(InlineGlyph, { name: "plus" }), text ? h("span", null, text) : null),
         popup.open ? popup.layer({ className: "fork-inline-pop dsh-tavern-worldbook-add-pop", role: "menu", "aria-label": label, onKeyDown: inlineMenuKeys },
             choices.length > 8 ? h(SearchBox, { label: "搜索" + noun, value: query, onChange: setQuery, className: "ap-search dsh-tavern-worldbook-add-search" }) : null,
             loading && !choices.length ? h("div", { className: "dsh-tavern-worldbook-add-loading" }, h(Spinner)) : null,
