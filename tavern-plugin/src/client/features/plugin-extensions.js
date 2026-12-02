@@ -30,6 +30,7 @@
 			// above the input card, so they cannot push the transcript up or sit on top of it.
 			const composerTools = [];
 			const headerTools = [];
+			const modeLaunchers = new Map();
 			// Latest reply per session, fed by the observer in the composer dock (reply-observer.js):
 			// the card workbench has no transcript in Tavern's session view, so DSH's own Chat
 			// snapshot (running step blocks + finalized nodes) is the source for every mode.
@@ -1084,6 +1085,19 @@
 						return addTo(cardListViews, entry);
 					}, "tavernUi.registerCardListView()");
 				},
+				registerModeLauncher(input) {
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerModeLauncher 的 id 只能用小写字母、数字、点、下划线和连字符");
+					if (typeof input.open !== "function") throw new TypeError("registerModeLauncher 需要 open 函数");
+					const owner = ownerOf(this);
+					const task = owner + "/" + input.id;
+					const entry = { owner: owner, id: input.id, task: task, open: input.open };
+					return owned(this, function () {
+						if (modeLaunchers.has(task)) throw new Error("模式启动器 " + input.id + " 已注册");
+						modeLaunchers.set(task, entry);
+						changed();
+						return function () { if (modeLaunchers.get(task) === entry) { modeLaunchers.delete(task); changed(); } };
+					}, "tavernUi.registerModeLauncher()");
+				},
 				openPanel(panelId, gameId) {
 					if (typeof panelId !== "string" || !panelId.trim()) return Promise.reject(new TypeError("openPanel 需要 panelId"));
 					const owner = ownerOf(this);
@@ -1156,7 +1170,8 @@
 				gameModeView: function (key) { return gameModeViews.get(key); },
 				composerSlots: function () { return composerSlots.slice(); },
 				composerTools: function () { return composerTools.slice(); },
-				headerTools: function () { return headerTools.slice(); }
+				headerTools: function () { return headerTools.slice(); },
+				modeLauncher: function (task) { return modeLaunchers.get(String(task || "")) || null; }
 			};
 		}
 		const tavernUiExtensions = createTavernUiExtensions();

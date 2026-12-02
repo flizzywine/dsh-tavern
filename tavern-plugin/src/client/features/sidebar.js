@@ -669,6 +669,7 @@
 			// 各发一份 listCards/listSessions 并整表重建一次。这里按 kinds 合并并发调用，
 			// 期间到达的请求排一次尾随刷新：既不吃掉变更后的新数据，也不再重复重建整张表。
 			const refreshStateRef = React.useRef({ inFlight: Object.create(null), trailing: Object.create(null) });
+			const pendingBeforeOpenRef = React.useRef(new Map());
 			function refresh(kinds) {
 				const key = Array.isArray(kinds) && kinds.length ? kinds.slice().sort().join(",") : "*";
 				const state = refreshStateRef.current;
@@ -963,6 +964,16 @@
 				}
 			}
 			async function finishPendingOpen(pending) {
+				const beforeOpen = pending.launchId ? pendingBeforeOpenRef.current.get(pending.launchId) : null;
+				if (pending.launchId) pendingBeforeOpenRef.current.delete(pending.launchId);
+				if (typeof beforeOpen === "function") {
+					try { await beforeOpen({ gameId: pending.sessionId }); }
+					catch (error) { tavernErrorHub.report("初始化插件模式对话", error); }
+				}
+				if (typeof pending.title === "string" && pending.title.trim() && typeof props.renameSession === "function") {
+					try { await props.renameSession(pending.sessionId, pending.title.trim()); }
+					catch (_) {}
+				}
 				await openSessionWhenReady(pending.sessionId);
 				setPendingOpen(null);
 				const modeEntry = pending.targetMode === "card" && pending.task ? pluginModeByTask.get(pending.task) || null : null;
@@ -1319,15 +1330,53 @@
 					setBusy(false);
 				}
 			}
-			async function newCardConversation(card, task, label, selectedResources, debugSource, taskSupplement) {
+			async function newCardConversation(card, task, label, selectedResources, debugSource, taskSupplement, options) {
+				const opts = options && typeof options === "object" ? options : {};
+				const launchId = typeof opts.beforeOpen === "function" ? ("launch-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)) : "";
+				if (launchId) pendingBeforeOpenRef.current.set(launchId, opts.beforeOpen);
 				setBusy(true); setError("");
 				try {
-					await conversationLifecycle.start({
+					const started = await conversationLifecycle.start({
 						kind: "card", targetMode: "card", card: card, task: task,
-						pending: { task: task, label: label, card: card, selectedResources: selectedResources || [], debugSource: debugSource || null, taskSupplement: taskSupplement || "" }
+						pending: {
+							task: task, label: label, card: card,
+							selectedResources: selectedResources || [],
+							debugSource: debugSource || null,
+							taskSupplement: taskSupplement || "",
+							...(typeof opts.title === "string" && opts.title.trim() ? { title: opts.title.trim() } : {}),
+							...(launchId ? { launchId: launchId } : {})
+						}
 					});
-				} catch (err) { setError(String(err && err.phase || "创建对话") + "失败：" + String(err && err.message || err)); }
+					return { gameId: String(started && started.sessionId || "") };
+				} catch (err) {
+					if (launchId) pendingBeforeOpenRef.current.delete(launchId);
+					setError(String(err && err.phase || "创建对话") + "失败：" + String(err && err.message || err));
+					throw err;
+				}
 				finally { setBusy(false); }
+			}
+			function launchPluginMode(entry) {
+				if (!entry) return;
+				const launcher = typeof tavernUiExtensions !== "undefined" && tavernUiExtensions && typeof tavernUiExtensions.modeLauncher === "function"
+					? tavernUiExtensions.modeLauncher(entry.task)
+					: null;
+				const createConversation = function (options) {
+					const opts = options && typeof options === "object" ? options : {};
+					return newCardConversation(null, entry.task, entry.label, Array.isArray(opts.resources) ? opts.resources : [], null, "", {
+						title: typeof opts.title === "string" ? opts.title : "",
+						beforeOpen: typeof opts.beforeOpen === "function" ? opts.beforeOpen : null
+					});
+				};
+				if (launcher && typeof launcher.open === "function") {
+					try {
+						const maybe = launcher.open({ task: entry.task, label: entry.label, createConversation: createConversation });
+						if (maybe && typeof maybe.catch === "function") maybe.catch(function (err) { tavernErrorHub.report("插件模式启动器", err); });
+						return;
+					} catch (err) {
+						tavernErrorHub.report("插件模式启动器", err);
+					}
+				}
+				void createConversation().catch(function () {});
 			}
 			React.useEffect(function () {
 				function onAdjustCardStyle(event) {
@@ -1396,7 +1445,12 @@
 					try { await openSessionWhenReady(first.sessionId); }
 					catch (err) { setError("打开 Session 失败：" + String(err && err.message || err)); }
 				}
-				else if (nextMode.startsWith("task:")) return;
+				else if (nextMode.startsWith("task:")) {
+					const targetEntry = pluginModeTabs.find(function (entry) { return "task:" + entry.task === nextMode; }) || null;
+					const hasLauncher = targetEntry && typeof tavernUiExtensions !== "undefined" && tavernUiExtensions && typeof tavernUiExtensions.modeLauncher === "function" && tavernUiExtensions.modeLauncher(targetEntry.task);
+					if (hasLauncher) launchPluginMode(targetEntry);
+					return;
+				}
 				else if (nextMode === "card") openPicker();
 				else openPicker();
 			}
@@ -1560,7 +1614,7 @@
 					h("button", { className: "dsh-tavern-side-icon", title: "新建对话（跟随当前模式）", onClick: function () {
 						props.toggleSidebar();
 						window.setTimeout(function () {
-							if (activePluginMode) void newCardConversation(null, activePluginMode.task, activePluginMode.label);
+							if (activePluginMode) launchPluginMode(activePluginMode);
 							else openPicker("cards");
 						}, 180);
 					} }, "＋")
@@ -2136,7 +2190,7 @@
 						className: "dsh-tavern-side-new",
 						disabled: busy,
 						onClick: function () {
-							if (activePluginMode) void newCardConversation(null, activePluginMode.task, activePluginMode.label);
+							if (activePluginMode) launchPluginMode(activePluginMode);
 							else openPicker();
 						}
 					}, uiMode === "play" ? (openingPicker ? "继续开局 · " + openingPicker.card.name : "＋ 选择人物卡 · 新开游玩") : activePluginMode ? activePluginMode.modeTab.newLabel : "＋ 新建卡片工作台对话")

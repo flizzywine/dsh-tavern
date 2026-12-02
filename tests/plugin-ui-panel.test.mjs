@@ -607,3 +607,16 @@ test('内置插件专属图标表与 registerPanel({ icon })：9 个内置插件
     assert.throws(() => makePlugin('bad-icon').registerPanel({ id: 'x', title: '错', icon: bad, render() {} }), TypeError)
   }
 })
+
+test('registerModeLauncher：按插件与任务 id 注册和注销顶层模式启动器', () => {
+  const ui = load()
+  const plugin = name => Object.assign(Object.create(ui.service), { ctx: { fiber: { name } } })
+  assert.throws(() => plugin('reader').registerModeLauncher({ id: 'Bad', open() {} }), /id/)
+  assert.throws(() => plugin('reader').registerModeLauncher({ id: 'reading' }), /open/)
+  const open = () => {}
+  const dispose = plugin('dsh-tavern-novel-reader').registerModeLauncher({ id: 'reading', open })
+  assert.equal(ui.modeLauncher('dsh-tavern-novel-reader/reading')?.open, open)
+  assert.throws(() => plugin('dsh-tavern-novel-reader').registerModeLauncher({ id: 'reading', open }), /已注册/)
+  dispose()
+  assert.equal(ui.modeLauncher('dsh-tavern-novel-reader/reading'), null)
+})

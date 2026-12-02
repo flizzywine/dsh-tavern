@@ -360,6 +360,34 @@ ctx.tavernUi.registerComposerTool({
 ctx.tavernUi.submitInput({ gameId, text: '我举盾格挡，然后反击。' })
 ```
 
+## `registerModeLauncher({ id, open })`
+
+为宿主侧 `workbenchTask({ id, modeTab })` 注册自定义的新建对话启动器（例如弹出宫格书架选择小说再开始阅读）。两端插件归属和 `id` 必须一致；注册随插件卸载撤销。
+
+```js
+ctx.tavernUi.registerModeLauncher({
+  id: 'reading',
+  open({ createConversation }) {
+    ctx.tavernUi.openOverlay({
+      render: ({ close }) => h(BookGridModal, {
+        onPick: async (book) => {
+          await createConversation({
+            title: book.title,
+            beforeOpen: ({ gameId }) => ctx.tavernUi.callHost('my-reader/select-book', { gameId, bookPath: book.path })
+          })
+          close()
+        },
+        onClose: close
+      })
+    })
+  }
+})
+```
+
+- 用户点击该顶层模式下的新建按钮（或切换到尚无历史的该模式标签页）时，宿主调用 `open({ task, label, createConversation })`。
+- `createConversation({ title?, resources?, beforeOpen? })` 创建并打开一条该模式的对话，返回 `{ gameId }`。`beforeOpen({ gameId })` 在对话创建后、右侧面板展开前执行，适合预先绑定书目或初始化会话状态；`title` 会将新会话命名为指定标题。
+- 未注册启动器或启动器抛错时，宿主退回直接创建空白模式对话。
+
 ## `openOverlay({ gameId?, render, dismissible?, onClose? })`（第 2 版）
 
 打开一层盖住整个页面的插件界面，适合战斗、地图这类需要大空间的玩法。返回 `{ close }`。
