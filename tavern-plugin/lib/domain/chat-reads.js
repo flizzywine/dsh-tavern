@@ -44,9 +44,13 @@ export function createChatReads({ links, persistence, whole, allow = (_reason, o
   }
   async function latestFloors(sessionId, count = 1, { includePosition = false } = {}) {
     const chatId = await chatIdOf(sessionId)
-    const head = chatId && await persistence.readSlice(chatId, [])
+    const head = chatId && await persistence.readSlice(chatId, [], ['id', 'sessionId'])
     if (!head?.chat || head.chat.sessionId !== sessionId || !Number.isSafeInteger(head.messageCount)) return whole(sessionId)
-    if (head.messageCount === 0) return head.chat
+    if (head.messageCount === 0) {
+      const fullHead = await persistence.readSlice(chatId, [])
+      if (!fullHead?.chat) return whole(sessionId)
+      return includePosition ? { ...fullHead.chat, messageCount: 0, messagesFrom: 0 } : fullHead.chat
+    }
     const from = Math.max(0, head.messageCount - count)
     const latest = await persistence.readSlice(chatId, Array.from({ length: head.messageCount - from }, (_, index) => from + index))
     if (!latest?.chat) return whole(sessionId)

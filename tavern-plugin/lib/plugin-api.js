@@ -389,11 +389,20 @@ export function createTavernPluginApi(deps) {
 
   /** Card plugins (card-plugins.js): those of another card than this game's, and this card's own. */
   async function cardPluginsFor(game) {
-    const cardPath = game && deps.cardPathOf ? await deps.cardPathOf(game.sessionId).catch(() => null) : null
+    const identities = [...(deps.runningUserPlugins?.values() || [])]
+    const needsScope = identities.some(identity => identity?.origin !== 'global')
+    if (!needsScope) return { elsewhere: new Set(), own: new Set() }
+    const [cardPath, scopes] = await Promise.all([
+      game && deps.cardPathOf ? deps.cardPathOf(game.sessionId).catch(() => null) : null,
+      deps.cardScope ? deps.cardScope().catch(() => null) : null
+    ])
     const elsewhere = new Set(), own = new Set()
-    for (const identity of deps.runningUserPlugins?.values() || []) {
-      const scope = await accessScope(identity.runtimeName)
-      if (scope) (scope.cards.includes(cardPath) ? own : elsewhere).add(identity.runtimeName)
+    for (const identity of identities) {
+      if (identity?.origin === 'global') continue
+      const owner = identity.runtimeName
+      const scope = identity?.origin === 'card' && scopes?.get(owner) ? scopes.get(owner)
+        : (recordError(null, owner, '访问范围', new Error('运行身份未登记或卡内插件缺少有效 scope，拒绝访问')), { cards: [] })
+      ;(scope.cards.includes(cardPath) ? own : elsewhere).add(owner)
     }
     return { elsewhere, own }
   }
@@ -2478,9 +2487,25 @@ export function createTavernPluginApi(deps) {
     return [...new Set(turns.flat())].sort((a, b) => a - b)
   }
 
+  // Global and host-owned entries are never confined to a card. Avoid scanning
+  // card-plugin bindings or reading the chat when every candidate is global/host.
+  function ownerNeedsCardScope(owner) {
+    const identity = runtimeIdentity(owner)
+    if (identity?.origin === 'global') return false
+    if (!identity && loaderOrigins.get(owner) === 'host') return false
+    return true
+  }
+
+  async function disabledForEntries(gameId, entries) {
+    if (!entries.length || !entries.some(entry => ownerNeedsCardScope(entry.owner))) return new Set()
+    return (await choicesFor(gameId)).disabled
+  }
+
   /** Plugin sections for the foreground story prompt, in a stable order. */
   async function promptSections({ gameId, turn, target = 'story', subject }) {
-    const { disabled } = await choicesFor(gameId)
+    const candidates = Array.from(sections.values()).filter(entry => (entry.target || 'story') === (target || 'story'))
+    if (!candidates.length) return []
+    const disabled = await disabledForEntries(gameId, candidates)
     const context = { gameId, turn, ...(target === 'story' ? {} : {target, subject}) }
     return (await collectSections(sections, context, '提示词段落', disabled)).map(({ name, text }) => ({ name, text }))
   }
@@ -2502,11 +2527,14 @@ export function createTavernPluginApi(deps) {
 
   /** Seam: per-turn context for the story request, computed once while the turn is prepared. */
   async function turnContext({ gameId, turn, input, target = 'story', subject, signal, storyTurn }) {
+    const sectionCandidates = Array.from(turnSections.values()).filter(entry => (entry.target || 'story') === (target || 'story'))
+    const sourceCandidates = Array.from(worldbookSources.values()).filter(entry => entry.target === target)
+    if (!sectionCandidates.length && !sourceCandidates.length) return []
     const context = { gameId, turn, input: String(input || ''), ...(target === 'story' ? {} : {target, subject}) }
-    const { disabled } = await choicesFor(gameId)
+    const disabled = await disabledForEntries(gameId, [...sectionCandidates, ...sourceCandidates])
     const result = await collectSections(turnSections, Number.isSafeInteger(storyTurn) ? { ...context, storyTurn } : context,
       '本轮上下文段落', disabled, signal)
-    const activeSources = Array.from(worldbookSources.values()).filter(entry => !disabled.has(entry.owner) && entry.target === target).sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))
+    const activeSources = sourceCandidates.filter(entry => !disabled.has(entry.owner)).sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))
     const sourceSections = await Promise.all(activeSources.map(async source => {
       let entries
       try { entries = await bounded(source.entries(structuredClone(context)), '世界书来源') }
@@ -2537,9 +2565,10 @@ export function createTavernPluginApi(deps) {
 
   async function worldbookPoolEntries({ gameId, turn }) {
     if (!worldbookPools.size) return []
-    const { disabled } = await choicesFor(gameId)
+    const pools = Array.from(worldbookPools.values())
+    const disabled = await disabledForEntries(gameId, pools)
     const result = []
-    for (const pool of Array.from(worldbookPools.values()).filter(entry => !disabled.has(entry.owner)).sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))) {
+    for (const pool of pools.filter(entry => !disabled.has(entry.owner)).sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))) {
       const stage = '世界书条目 ' + pool.name
       let entries
       try { entries = await bounded(pool.entries(structuredClone({ gameId, turn })), stage, POOL_TIMEOUT_MS) }
@@ -2569,12 +2598,18 @@ export function createTavernPluginApi(deps) {
 
   /** Seam: notes plugins add to the background candidate task. */
   const candidate = Object.freeze({
-    async sections({ gameId, turn }) { return collectSections(candidateSections, { gameId, turn }, '候选说明段落', (await choicesFor(gameId)).disabled) }
+    async sections({ gameId, turn }) {
+      const entries = Array.from(candidateSections.values())
+      if (!entries.length) return []
+      return collectSections(candidateSections, { gameId, turn }, '候选说明段落', await disabledForEntries(gameId, entries))
+    }
   })
 
   /** Seam: notes plugins add to a story game's summary instruction. */
   async function compactionNotes({ gameId }) {
-    return collectSections(compactionSections, { gameId }, '压缩说明段落', (await choicesFor(gameId)).disabled)
+    const entries = Array.from(compactionSections.values())
+    if (!entries.length) return []
+    return collectSections(compactionSections, { gameId }, '压缩说明段落', await disabledForEntries(gameId, entries))
   }
 
   /** Seam: extra scan text strings plugins contribute to foreground worldbook recall. */
