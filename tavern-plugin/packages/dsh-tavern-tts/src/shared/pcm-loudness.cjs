@@ -64,7 +64,25 @@ const phases = [0.25, 0.5, 0.75].map(f => {
   const relative = blocks.reduce((a, b) => a + b, 0) / blocks.length / 10
   const gated = blocks.filter(v => v >= relative)
   const lufs = -0.691 + 10 * Math.log10(gated.reduce((a, b) => a + b, 0) / gated.length)
-  return {lufs: Number.isFinite(lufs) ? lufs : null, truePeak: peak > 0 ? 20 * Math.log10(peak) : null}
+  // EBU Tech 3342 loudness range (LRA): 3 s short-term blocks every 0.1 s, -70 LUFS absolute / -20 LU relative gate, P95 - P10.
+  const shortBlock = step * 30, shortBlocks = []
+  let shortSum = 0
+  for (let i = 0; i < length; i++) {
+    shortSum += energy[i]
+    if (i >= shortBlock) shortSum -= energy[i - shortBlock]
+    if (i + 1 >= shortBlock && (i + 1 - shortBlock) % step === 0 && shortSum / shortBlock >= absolute) shortBlocks.push(shortSum / shortBlock)
+  }
+  let lra = 0
+  if (shortBlocks.length >= 2) {
+    const shortRel = shortBlocks.reduce((a, b) => a + b, 0) / shortBlocks.length / 100
+    const shortGated = shortBlocks.filter(v => v >= shortRel).map(v => -0.691 + 10 * Math.log10(v)).sort((a, b) => a - b)
+    if (shortGated.length >= 2) {
+      const p10 = shortGated[Math.floor((shortGated.length - 1) * 0.1)]
+      const p95 = shortGated[Math.floor((shortGated.length - 1) * 0.95)]
+      lra = Math.max(0, Math.round((p95 - p10) * 10) / 10)
+    }
+  }
+  return {lufs: Number.isFinite(lufs) ? lufs : null, truePeak: peak > 0 ? 20 * Math.log10(peak) : null, lra}
 }
 
 

@@ -20,6 +20,7 @@ async function measureAudioBufferLoudness(audio, kind) {
     } finally { worker?.terminate(); URL.revokeObjectURL(url); }
   }
   return {v:1, lufs:measured.lufs ?? -100, peak:Math.max(-100, measured.truePeak ?? -100),
+    ...(kind === "music" && Number.isFinite(measured.lra) && measured.lra >= 0 ? {lra:Math.min(60, Math.round(measured.lra * 10) / 10)} : {}),
     ...(kind === "ambience" ? {brightnessDb:measureAmbienceBrightness(channels, audio.sampleRate),durationMs:audio.length * 1000 / audio.sampleRate} : {})};
 }
 

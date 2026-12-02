@@ -320,7 +320,22 @@ const forkStageAudio = (function () {
         musicVoice(url, volume, identity, loudness, meta, duration) {
             const ctx = ensure(), input = ctx.createGain(), envelope = ctx.createGain(), gain = ctx.createGain(), key = audioContentKey(identity);
             const record = {node:input,layer:'music',url,content:key,envelope:0,gain,gainDb:0,trim:trimOf(volume),loudness:audioMeasurement(loudness) ? loudness : known(url)?.loudness,released:false,trace:meta};
-            input.connect(envelope); envelope.connect(gain); gain.connect(buses.music.gain);
+            const dynamics = musicDynamics(record.loudness);
+            let compressor = null, makeup = null;
+            if (dynamics && typeof ctx.createDynamicsCompressor === 'function') {
+                compressor = ctx.createDynamicsCompressor();
+                compressor.threshold.value = dynamics.threshold;
+                compressor.knee.value = dynamics.knee;
+                compressor.ratio.value = dynamics.ratio;
+                compressor.attack.value = dynamics.attack;
+                compressor.release.value = dynamics.release;
+                makeup = ctx.createGain();
+                makeup.gain.value = dynamics.trim;
+                // Keep envelope after the compressor so fade-ins and crossfades never pump gain reduction.
+                input.connect(gain); gain.connect(compressor); compressor.connect(makeup); makeup.connect(envelope); envelope.connect(buses.music.gain);
+            } else {
+                input.connect(envelope); envelope.connect(gain); gain.connect(buses.music.gain);
+            }
             envelope.gain.value = 0; update(record); trace('start', record, { duration });
             let analyser = null;
             return {
@@ -337,7 +352,7 @@ const forkStageAudio = (function () {
                 level(value) { if (value === undefined) return record.envelope; record.envelope = value; envelope.gain.setValueAtTime(value,ctx.currentTime); },
                 trim(value) { record.trim = trimOf(value); update(record); },
                 analyser() { if (!analyser) { analyser = ctx.createAnalyser(); input.connect(analyser); } return analyser; },
-                release() { if (!record.released) trace('stop', record, { duration }); record.released = true; active.delete(record); input.disconnect(); envelope.disconnect(); gain.disconnect(); analyser?.disconnect(); }
+                release() { if (!record.released) trace('stop', record, { duration }); record.released = true; active.delete(record); input.disconnect(); envelope.disconnect(); gain.disconnect(); compressor?.disconnect(); makeup?.disconnect(); analyser?.disconnect(); }
             };
         },
         // The trace of a source that failed before it reached the mixer (a BGM fetch or decode).
