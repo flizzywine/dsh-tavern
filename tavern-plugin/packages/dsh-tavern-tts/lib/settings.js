@@ -145,19 +145,13 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
   // 最近用过的连接 (endpoint-history.js): a service with a Base URL keeps the {网址, API Key} pairs it connected with.
   const urlKind = kind => providerKind(kind).fields.some(f => f.key === 'url')
   const recent = p => endpointHistory(credentials, credentialRef(p.id, 'recent'))
-  // A server that starts after registration can still declare local synthesis on its first working check.
-  const readDeclaration = async (p, secret) => {
-    const registration = registrations.get(p.id)
-    if (!registration) return
-    const info = await fish.info(p, secret)
-    registration.capabilities.localSynthesis = info.capabilities.localSynthesis === true
-  }
-  // A successful check remembers the connection pair and refreshes the server's declaration.
-  const noteWorking = (p, result, secret) => {
-    if (!['connected','reachable'].includes(result.status)) return
+  // a self-hosted Fish server's own declaration (/v1/info capabilities.localSynthesis), read whenever it answers: a server
+  // that was not up when its service registered is declared by its first working connection. Unread stays undeclared.
+  const readDeclaration = (p, secret) => fish.info(p, secret).then(info => { const r = registrations.get(p.id); if (r) r.capabilities.localSynthesis = info.capabilities.localSynthesis === true })
+  // a successful check of a saved service records the pair it used (written only when it is not already the latest).
+  const noteWorking = (p, result, secret) => { if (!['connected','reachable'].includes(result.status)) return
     return Promise.all([selfHosted(p) && readDeclaration(p, secret).catch(() => {}),
-      urlKind(p.kind) && serial(() => recent(p).remember({url:p.config.url, key:secret?.key || ''})).catch(error => warn?.('dsh-tavern-tts: recent connection not recorded (' + (error?.code || 'error') + ')'))])
-  }
+      urlKind(p.kind) && serial(() => recent(p).remember({url:p.config.url, key:secret?.key || ''})).catch(error => warn?.('dsh-tavern-tts: recent connection not recorded (' + (error?.code || 'error') + ')'))]) }
   // service setup flow.
   // Last connection check per saved service, kept in memory for this activation only.
   const checks = new Map(), onlineLists = new Map(), FAILED_READ_RETRY_MS = 3000
