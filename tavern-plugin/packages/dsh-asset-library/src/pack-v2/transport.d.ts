@@ -13,5 +13,5 @@ export interface AssetPackTransport {
   attach(connection: PackConnection): () => void;
 }
 export function packRequestOrigin(request: Request, expected?: string): string | null;
-export function createAssetPackTransport(options: PackServiceOptions & {settings?: ReturnType<typeof createAssetPackSettings>}): AssetPackTransport;
+export function createAssetPackTransport(options: PackServiceOptions & {settings?: ReturnType<typeof createAssetPackSettings>; onStorageError?: (error: NodeJS.ErrnoException) => void}): AssetPackTransport;
 export function registerAssetPackTransport(ctx: {inject(names: string[], callback: (child: any) => void): unknown}, transport: AssetPackTransport): void;

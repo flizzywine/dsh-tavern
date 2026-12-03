@@ -99,7 +99,7 @@ async function readBytes(request, maximum, reserve = () => {}, unreserve = () =>
 }
 
 /** Owns one v2 service and its exact authenticated routes. No v1 adapter or disk reader. */
-export function createAssetPackTransport({settings, ...options}) {
+export function createAssetPackTransport({settings, onStorageError, ...options}) {
   const now = options.now || Date.now, limits = {...PACK_LIMITS, ...options.limits}
   const uploads = new Map(), downloads = new Map(), exportJobs = new Map(), leases = new Map(), changes = [], outbox = new Set(), cleanup = new Set()
   function removeArchive(item) {
@@ -220,7 +220,11 @@ export function createAssetPackTransport({settings, ...options}) {
   }
   async function guarded(request, action, expected, widget = false) {
     try { alive(); sweep(); packRequestOrigin(request,expected,widget); return await action() }
-    catch (error) { await request.body?.cancel().catch(() => {}); return errorResponse(error) }
+    catch (error) {
+      await request.body?.cancel().catch(() => {})
+      if (error?.syscall) onStorageError?.(error)
+      return errorResponse(error)
+    }
   }
   function upload(ticket, consumed, archive) {
     check(typeof ticket === 'string' && uploads.has(ticket), '$.upload', 'Upload missing or expired', 'ASSET_UNAVAILABLE')
