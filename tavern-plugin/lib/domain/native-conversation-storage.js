@@ -2,7 +2,7 @@ import {STORY_ROW_FIELDS} from './chat-field-transaction.js'
 import {createHash} from 'node:crypto'
 import {ScenePrefixHash} from './scene-prefix-hash.js'
 import {latestTavernMessageVariableSnapshot,projectTavernHelperContext,projectTavernHelperMessage,tavernMessageVariableSnapshot} from './tavern-helper-context.js'
-import {projectSessionMessage,projectChatSessionState,projectSceneImageState,projectDisplayRuntimeState} from './chat-session-state.js'
+import {projectSessionMessage,projectChatSessionState,projectSceneImageState,projectDisplayRuntimeState,sessionStateHeaderFields} from './chat-session-state.js'
 import {createScopedMessages} from './scoped-messages.js'
 import {createBufferedJsonRecords} from './buffered-json-records.js'
 import path from 'node:path'
@@ -549,10 +549,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readSessionState(id,options={}){
   const view=await head(id)
   if(!view)return null
-  const chat=await selectedHeader(id,view,['id','sessionId','_storageRevision','mode','cardPath','cardContextRevision',
-   'backgroundConfigVersion','conversationFeaturesVersion','backgroundTasks','disabledWritingSkills','contextCompaction','updatedAt','timeline','candidateAgent',
-   'cardName','requestMode','statusBarPlacement','statusSections','webSearchEnabled','candidates','taskMailbox','regenInProgress','settleError','scriptState',
-   'hiddenDshErrorTurns','suppressedDshTurns','replacingDshTurns','failedRegenerationTarget','regeneratedDshTurns','tavernHelperLifecycleRevision','importHistory','rollbackUndo','pendingMvuSettlement'])
+  const chat=await selectedHeader(id,view,sessionStateHeaderFields)
   if(Object.values(chat.timeline?.operations??{}).some(op=>op?.kind==='body'&&op.status==='foreground-completed'))return projectChatSessionState((await read(id)).chat,{detach:false})
   // Cached rows never leave this module: full projections detach them below,
   // scoped projections clone each row on access. Snapshot identity pins validity.

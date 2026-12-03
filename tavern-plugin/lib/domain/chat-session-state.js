@@ -19,6 +19,27 @@ export function pendingMvuSettlementState(chat) {
   } : null
 }
 
+const SESSION_STATE_DIRECT_FIELDS = Object.freeze([
+  'id', 'sessionId', '_storageRevision', 'mode', 'cardPath', 'cardContextRevision',
+  'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks', 'disabledWritingSkills',
+  'contextCompaction', 'updatedAt', 'timeline', 'candidateAgent', 'cardName', 'requestMode',
+  'statusBarPlacement', 'statusSections', 'webSearchEnabled', 'candidates', 'taskMailbox',
+  'regenInProgress', 'settleStatus', 'settleError', 'scriptState', 'ledger', 'ledgerTask',
+  'hiddenDshErrorTurns', 'suppressedDshTurns', 'replacingDshTurns', 'failedRegenerationTarget',
+  'regeneratedDshTurns', 'userInputEdits', 'lastCardSave', 'tavernHelperLifecycleRevision'
+])
+
+// Single source of truth for header fields needed by projectChatSessionState
+// so native cold reads and warm journal reads produce identical session state.
+export const sessionStateHeaderFields = Object.freeze([
+  ...SESSION_STATE_DIRECT_FIELDS,
+  'foregroundError',
+  'mvu.enabled', 'mvu.owner', 'mvu.openingInitialization',
+  'regenRecovery.targetMessageUid', 'regenRecovery.unansweredTail', 'regenRecovery.storyTurn',
+  'regenRecovery.temporaryReplacingTurn', 'regenRecovery.damperOutcome', 'regenRecovery.candidateFrame.source.narrativeDamperOutcome',
+  'importHistory', 'rollbackUndo', 'pendingMvuSettlement'
+])
+
 // Detached inputs for session activity, retry eligibility and cache-hit view fields.
 // detach:false is an internal ownership transfer for native's already-detached read;
 // journal/cache callers keep the default copy boundary.
@@ -40,10 +61,7 @@ export function projectChatSessionState(chat, options = {}) {
     turn: chat.foregroundError.turn, requestId: chat.foregroundError.requestId,
     code: chat.foregroundError.code, message: chat.foregroundError.message
   }
-  for (const key of ['id', 'sessionId', '_storageRevision', 'mode', 'cardPath', 'cardContextRevision',
-    'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks', 'disabledWritingSkills', 'contextCompaction', 'updatedAt', 'timeline', 'candidateAgent',
-    'cardName', 'requestMode', 'statusBarPlacement', 'statusSections', 'webSearchEnabled', 'candidates', 'taskMailbox', 'regenInProgress',
-    'settleStatus', 'settleError', 'scriptState', 'ledger', 'ledgerTask', 'hiddenDshErrorTurns', 'suppressedDshTurns', 'replacingDshTurns', 'failedRegenerationTarget', 'regeneratedDshTurns', 'userInputEdits', 'tavernHelperLifecycleRevision']) {
+  for (const key of SESSION_STATE_DIRECT_FIELDS) {
     if (Object.hasOwn(chat, key)) selected[key] = chat[key]
   }
   if (chat.mvu && typeof chat.mvu === 'object') {

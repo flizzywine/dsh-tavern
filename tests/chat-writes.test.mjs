@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
+import { serverTemplateSyncState } from '../tavern-plugin/lib/domain/server-template-sync.js'
 
 function fixture(persist = async () => saved) {
   const events = []
@@ -53,4 +54,46 @@ test('正文和楼层变化要求刷新预览，仅更新结算字段时继续�
     await writes.patch('chat', 1, [change], { source: 'ordinary' })
     assert.deepEqual(events.findLast(([name]) => name === 'summary')[2], { metadataOnly: true, refreshPreview })
   }
+})
+
+test('带 returnProjection 的 patch 读取副作用头时保留 mvu.owner，开场 MVU 初始化期间继续阻塞模板同步', async () => {
+  const full = {
+    id: 'chat', sessionId: 'session', _storageRevision: 2, mode: 'story', settleStatus: 'done',
+    mvu: { enabled: true, owner: 'official', openingInitialization: { version: 2, status: 'pending' } }
+  }
+  const templates = []
+  const writes = createChatWrites({
+    persistence: {
+      write: async () => full,
+      writeHeader: async () => full,
+      update: async () => full,
+      patch: async () => ({ id: 'chat', _storageRevision: 2 }),
+      readSlice: async (_id, _indices, fields) => {
+        const projected = {}
+        for (const field of fields) {
+          const parts = field.split('.')
+          let value = full
+          for (const part of parts) value = value?.[part]
+          if (value === undefined) continue
+          let target = projected
+          for (const part of parts.slice(0, -1)) target = target[part] ??= {}
+          target[parts.at(-1)] = structuredClone(value)
+        }
+        return { chat: projected }
+      }
+    },
+    isDeleted: () => false,
+    candidatesChanged: () => {},
+    syncSummary: async () => {},
+    publish: () => {},
+    syncTemplates: chat => templates.push(chat),
+    queueCompaction: () => {}
+  })
+  await writes.patch('chat', 1, [{ op: 'set', path: ['updatedAt'], value: 1 }], {
+    source: 'player.input',
+    returnProjection: ['id', '_storageRevision']
+  })
+  assert.equal(templates.length, 1)
+  assert.equal(templates[0].mvu?.owner, 'official')
+  assert.equal(serverTemplateSyncState(templates[0]).blocked, true)
 })

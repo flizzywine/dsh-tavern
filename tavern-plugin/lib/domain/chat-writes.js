@@ -3,7 +3,7 @@ import { diffJson } from './json-mutation.js'
 
 // What the effects below read from a Chat besides its history: the conversation index row, the
 // director and mods (ids, card, timeline), template display (mode, settlement) and candidates.
-const EFFECT_HEAD_FIELDS = Object.freeze([...taskStateFields, 'timeline', 'backgroundSessionId', 'settleStatus'])
+const EFFECT_HEAD_FIELDS = Object.freeze([...taskStateFields, 'mvu.owner', 'timeline', 'backgroundSessionId', 'settleStatus'])
 const PREVIEW_MESSAGE_FIELDS = new Set(['role', 'greeting', 'placeholder', 'turn', 'text', 'displayText', 'projectionText', 'sourceText', 'swipes', 'swipeId'])
 
 // Persistence owns conflict detection and revisions. This module owns the work
