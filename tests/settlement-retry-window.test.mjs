@@ -55,7 +55,7 @@ async function fixture(t, initialDelta = -1, openingLimit = 2) {
     readChatCard: async () => ({}), worldBookScanDepth: async () => 2,
     backgroundModelSelection: () => ({}), mvuUpdateRules: async () => [],
     pluginApi: { guideSections: async gameId => [{ text: '插件 Guide ' + gameId }] },
-    readOpeningWindow: () => persistence.readWindow('c', { limit: openingLimit, messageFields: sessionViewMessageFields }),
+    readOpeningWindow: () => persistence.readWindow('c', { limit: openingLimit, messageFields: sessionViewMessageFields, readOnly: true }),
     projectOpeningWindow: async window => window,
     queueSettlement: async () => {},
     mvuSettlement: { async settleVariables(input) {
@@ -82,6 +82,7 @@ async function fixture(t, initialDelta = -1, openingLimit = 2) {
   persistence = open()
   const window = await deps.readOpeningWindow()
   assert.equal(window.from, Math.max(0, 3 - openingLimit))
+  assert.equal(Object.isFrozen(window.chat.messages), true, '生产窗口是只读投影，消息数组冻结')
   assert.deepEqual(window.chat.messages.at(-1).mvuBaseline, { swipeId: 1 })
   delta = -2
   return { deps, controls, inputs, run, settled, read: () => persistence.read('c') }

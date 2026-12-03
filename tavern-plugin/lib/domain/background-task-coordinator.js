@@ -12,6 +12,38 @@ function messages(chat) {
   return Array.isArray(chat && chat.messages) ? chat.messages : []
 }
 
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+// A task-state projection selects whole headers (`taskMailbox`, `candidateAgent`) alongside
+// dotted partial containers (`mvu.enabled`, `timeline.operations`). Only recurse into the
+// partial containers declared in `taskStateFields`; every leaf path and whole-object field
+// replaces wholesale so keys deleted by concurrent writers are not resurrected.
+const partialHeaderTree = (() => {
+  const whole = new Set(taskStateFields.filter(field => !String(field).includes('.')))
+  const root = {}
+  for (const field of taskStateFields) {
+    const parts = String(field).split('.').filter(Boolean)
+    if (parts.length < 2 || whole.has(parts[0])) continue
+    let node = root
+    for (const part of parts.slice(0, -1)) node = node[part] ??= {}
+  }
+  return root
+})()
+
+function mergeTaskStateHeader(source, header, partial = partialHeaderTree) {
+  const merged = { ...source }
+  for (const [key, value] of Object.entries(header)) {
+    if (partial === partialHeaderTree && key === 'messages') continue
+    const nested = partial && Object.hasOwn(partial, key) ? partial[key] : null
+    merged[key] = nested && isPlainRecord(merged[key]) && isPlainRecord(value)
+      ? mergeTaskStateHeader(merged[key], value, nested)
+      : value
+  }
+  return merged
+}
+
 export function isOpeningAwaitingSettlement(chat) {
   if ((chat && chat.settleStatus || 'idle') !== 'idle') return false
   const source = messages(chat)
@@ -198,7 +230,7 @@ export function createBackgroundTaskCoordinator(options = {}) {
         // Header fields only: its empty message slice must not replace the story the
         // candidate falls back on when the background session lost it (#394).
         const state = await store.readRecoveryState(chatId)
-        if (state) { const { messages: _messages, ...header } = state; chat = {...chat,...header} }
+        if (state) chat = mergeTaskStateHeader(chat, state)
       }
       let fast = (input.reuseSnapshot === true && requestId === '' || role === 'candidate' && store.readRecoveryState) && store.patchChat && Number.isSafeInteger(chat?._storageRevision)
         && chat.timeline?.schemaVersion === 1 && !Object.values(chat.timeline.operations || {}).some(op => op?.kind === 'body' && op.status === 'foreground-completed')
@@ -264,7 +296,7 @@ export function createBackgroundTaskCoordinator(options = {}) {
             change.path[0] === 'timeline' && change.path.length > 1 && change.path[1] !== 'checkpoints')
           const saved = safe && await store.patchChat(chatId, source._storageRevision, changes,
             { source: 'background.' + requestedRole + '.begin', operationId: next.value.operationId, requestId, returnProjection: taskStateFields })
-          if (saved) return { ...next, chat: { ...source, ...saved,
+          if (saved) return { ...next, chat: { ...mergeTaskStateHeader(source, saved),
             timeline: { ...next.chat.timeline, checkpoints: source.timeline.checkpoints }, messages: source.messages } }
           // A concurrent writer invalidated our snapshot. agent.begin only reads and writes
           // task state: re-read those header fields and revalidate every guard against them.
@@ -273,8 +305,9 @@ export function createBackgroundTaskCoordinator(options = {}) {
           if (state?.timeline?.schemaVersion === 1 && Number.isSafeInteger(state._storageRevision)
             && !Object.values(state.timeline.operations || {}).some(op => op?.kind === 'body' && op.status === 'foreground-completed')) {
             // Header fields only: its empty message slice must not replace the snapshot's floors.
-            const { messages: _messages, ...header } = state
-            source = { ...source, ...header, timeline: { ...state.timeline, checkpoints: source.timeline.checkpoints } }
+            const checkpoints = source.timeline?.checkpoints
+            source = mergeTaskStateHeader(source, state)
+            if (checkpoints !== undefined) source.timeline = { ...source.timeline, checkpoints }
             continue
           }
           fast = false
