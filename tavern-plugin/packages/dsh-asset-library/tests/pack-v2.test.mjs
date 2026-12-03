@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'
 import fsPromises from 'node:fs/promises'
+import { Readable } from 'node:stream'
 import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, lstat, utimes } from 'node:fs/promises'
 import { createAssetPackService } from '../src/pack-v2/service.js'
 import { createAssetPackService as createBuiltAssetPackService } from '../lib/pack-v2/service.js'
@@ -58,6 +59,27 @@ test('a skin performance page round-trips as revision-bound HTML bytes', async t
   await sealPack(pack.manifest,pack.files,original)
   const bytes = await zip(root,pack)
   await assert.rejects(service.inspectImport({bytes}), /not UTF-8 HTML/)
+})
+
+test('a carried pack skips an incompatible skin, not its other assets or integrity checks', async t => {
+  const {service} = await fixture(t, {}, createBuiltAssetPackService)
+  const pack = await syntheticPack()
+  const id = 'new-skin', entry = 'bundles/' + id + '/skin.json'
+  pack.manifest.assets.push({kind:'skins',id,name:'New skin',recall:{mode:'constant',keywords:[]},directorNote:'',bundleKey:id,entry:'skin.json'})
+  pack.manifest.bundles[id] = {kind:'skin',entry:'skin.json'}
+  pack.files.set(entry,jsonBytes({...skinContract.BUILTIN_STAGE_SKINS.classic,id,newOptionalField:true}))
+  await sealPack(pack.manifest,pack.files)
+  const inspect = (strictSkins, tamper) => service.inspectImportEntries({uploadHash:'a'.repeat(64),strictSkins,
+    entries:[['manifest.json',jsonBytes(pack.manifest)],...pack.files].map(([path,data]) => ({path,size:data.length,
+      stream:() => Readable.from([tamper && path === entry ? Buffer.alloc(data.length) : data])}))})
+  await assert.rejects(inspect(true), rejected('INVALID_SKIN'))
+  await assert.rejects(inspect(false, true), rejected('CONTENT_HASH_MISMATCH'))
+  const preview = await inspect(false)
+  assert.deepEqual(preview.skippedSkins,[{id,name:'New skin'}])
+  const installed = snap(await service.applyImport({inspectionId:preview.inspectionId,expectedRevision:preview.expectedRevision,decision:'install'}))
+  assert.deepEqual(installed.figures,upgradePackImages(pack).figures)
+  assert.deepEqual(installed.manifest.assets,pack.manifest.assets.filter(asset => asset.kind !== 'skins'))
+  assert.ok(installed.manifest.files.every(file => !file.path.startsWith('bundles/' + id + '/')))
 })
 
 test('v2 is path-free, exports a complete byte-verified pack and preserves sprite state trees', async t => {

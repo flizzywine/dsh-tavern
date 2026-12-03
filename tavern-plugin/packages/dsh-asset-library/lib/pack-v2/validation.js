@@ -115,8 +115,9 @@ function storedImageEvidence(pack) {
   }
   return {images}
 }
-export async function verifyBytes(manifest, files, {limits = PACK_LIMITS, decodeMedia, previous, sealed = false, modValidators, normalizeSkinMods = async () => ({}), readStoredFile} = {}) {
+export async function verifyBytes(manifest, files, {limits = PACK_LIMITS, decodeMedia, previous, sealed = false, modValidators, normalizeSkinMods = async () => ({}), readStoredFile, skippedSkins} = {}) {
   const total = budget(files, limits)
+  const invalidSkinBundles = new Set()
   let beforeSkinNormalization
   async function materialize(name) {
     const ref = files.get(name)
@@ -243,7 +244,17 @@ export async function verifyBytes(manifest, files, {limits = PACK_LIMITS, decode
       const prefix = 'bundles/' + key + '/', entry = prefix + bundle.entry
       check(files.get(entry)?.length <= 262144,entry,'Theme document exceeds 256 KiB','LIMIT_EXCEEDED')
       const document = readDocument(files.get(entry))
-      const skin = bundle.kind === 'performance' ? performanceContract.validateStagePerformance(document).theme : validateStageSkin(document)
+      let skin
+      try {
+        skin = bundle.kind === 'performance' ? performanceContract.validateStagePerformance(document).theme : validateStageSkin(document)
+      } catch (error) {
+        if (!skippedSkins || bundle.kind !== 'skin' || !assets.length || error.code !== 'INVALID_SKIN') {
+          if (error.code === 'INVALID_SKIN' && !error.path) error.path = entry
+          throw error
+        }
+        invalidSkinBundles.add(key)
+        continue
+      }
       const base = prefix + (path.posix.dirname(bundle.entry) === '.' ? '' : path.posix.dirname(bundle.entry) + '/')
       if (skin && (skin.mods || skin.assets)) {
         const original = canonicalJson(document)
@@ -340,6 +351,22 @@ export async function verifyBytes(manifest, files, {limits = PACK_LIMITS, decode
   // Retain the established per-use byte limits in addition to the aggregate cap.
   for (const asset of manifest.assets) if (asset.kind === 'backgrounds') for (const {hash} of assetContentMedia(asset)) check(manifest.blobs[hash].size <= MEDIA_PURPOSE_LIMITS.background, '$.backgrounds', 'Background byte limit', 'LIMIT_EXCEEDED')
   for (const figure of Object.values(figures)) for (const outfit of figure.outfits) for (const hash of Object.values(outfit.avatars || {})) check(manifest.blobs[hash].size <= 3 * 1024 ** 2, '$.avatars', 'Avatar byte limit', 'LIMIT_EXCEEDED')
+  if (invalidSkinBundles.size) {
+    beforeSkinNormalization ||= {manifest:structuredClone(manifest),files:new Map(files)}
+    const removed = manifest.assets.filter(asset => asset.kind === 'skins' && assetContents(asset).some(content => invalidSkinBundles.has(content.bundleKey)))
+    const removedIds = new Set(removed.map(asset => asset.id))
+    skippedSkins.push(...removed.map(({id,name}) => ({id,name})))
+    manifest.assets = manifest.assets.filter(asset => asset.kind !== 'skins' || !removedIds.has(asset.id)).map(asset => {
+      if (!removedIds.has(asset.skin)) return asset
+      const {skin: _skin, ...rest} = asset
+      return rest
+    })
+    const kept = new Set(manifest.assets.flatMap(asset => assetContents(asset).map(content => content.bundleKey)))
+    for (const key of new Set(removed.flatMap(asset => assetContents(asset).map(content => content.bundleKey)))) if (!kept.has(key)) {
+      delete manifest.bundles[key]
+      for (const [name] of bundleFiles.get(key) || []) files.delete(name)
+    }
+  }
   const skins = Object.fromEntries(manifest.assets.filter(a => a.kind === 'skins').map(a => [a.id,readDocument(files.get('bundles/' + assetContent(a).bundleKey + '/' + assetContent(a).entry))]))
   const performances = Object.fromEntries(manifest.assets.filter(a => a.kind === 'performances').map(a => [a.id, readDocument(files.get('bundles/' + assetContent(a).bundleKey + '/' + assetContent(a).entry))]))
   validatePerformancePack(manifest, performances, skins)

@@ -270,7 +270,7 @@ export interface AssetPackService extends CatalogueService {
   /** Host-only disk input; never exposed by browser transport. */
   inspectImportFile(input: {file: string; copy?: boolean}): Promise<PackInspection | PackSetInspection>;
   /** Host-only entry streams from a card archive. */
-  inspectImportEntries(input: {entries: {path: string; size: number; stream(): AsyncIterable<Uint8Array> | Promise<AsyncIterable<Uint8Array>>}[]; uploadHash: string}): Promise<PackInspection & {sourceMedia: Record<string, {sha256: string; size: number}>}>;
+  inspectImportEntries(input: {entries: {path: string; size: number; stream(): AsyncIterable<Uint8Array> | Promise<AsyncIterable<Uint8Array>>}[]; uploadHash: string; strictSkins?: boolean}): Promise<PackInspection & {sourceMedia: Record<string, {sha256: string; size: number}>; skippedSkins?: {id: string; name: string}[]}>;
   inspectCardBundleFile(input: {file: string; path: string}): Promise<CardBundleInspection>;
   inspectImport(input: {bytes: Uint8Array; copy?: boolean}): Promise<PackInspection | PackSetInspection>;
   /** restore (host only, not in the transport): with 'update', the archive is this pack's backup from before a card update being undone; the identities it had are no longer retired. */

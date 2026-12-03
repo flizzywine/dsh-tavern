@@ -207,10 +207,10 @@ export function createAssetPackService(options) {
   const blankManifest=(id,name,description)=>({format:'dsh-asset-pack',schemaVersion:2,id,name,...(description===undefined?{}:{description}),contentHash:'0'.repeat(64),assets:[],figures:[],sprites:{},bundles:{},blobs:{},files:[]})
   const modValidators=new Map(options.modValidators || [])
   // Upgrade old image documents before the shared write validation.
-  const verify = async (manifest, files, previous, sealed = false) => {
+  const verify = async (manifest, files, previous, sealed = false, skippedSkins) => {
     const sealedAs = {manifest:{files:manifest.files, bundles:manifest.bundles}, files:new Map(files)}
     if (upgradeWrittenImages(manifest, files, previous).length) await sealPack(manifest, files, sealedAs)
-    return verifyBytes(manifest, files, {limits, decodeMedia:options.decodeMedia, previous, sealed,modValidators,normalizeSkinMods:options.normalizeSkinMods,
+    return verifyBytes(manifest, files, {limits, decodeMedia:options.decodeMedia, previous, sealed,modValidators,normalizeSkinMods:options.normalizeSkinMods,skippedSkins,
       readStoredFile:(name, size) => storage.read(`packs/${manifest.id}/${name}`, size)})
   }
   // local installation times travel with the same atomic revision write.
@@ -623,10 +623,11 @@ export function createAssetPackService(options) {
       // Keep identities for the original media even if import normalization changes the pack.
       const sourceMedia = remote?.zip ? Object.fromEntries([...files].filter(([, file]) => file instanceof SpooledFile)
         .map(([name, file]) => [name, {sha256:file.sha256, size:file.length}])) : undefined
-      return {pack:await importPack(readDocument(root),files), spool, sourceMedia}
+      const skippedSkins = remote?.zip && !remote.strictSkins ? [] : undefined
+      return {pack:await importPack(readDocument(root),files,skippedSkins), spool, sourceMedia, skippedSkins}
     } catch (error) { spool.release(); throw error }
   }
-  async function importPack(manifest,files) {
+  async function importPack(manifest,files,skippedSkins) {
     // Authenticate external bytes once before shared import normalization can reseal them.
     await verifyPackHashes(manifest); await verifyPackFiles(manifest,files)
     const authenticated = {manifest:{...manifest}, files:new Map(files)}
@@ -636,7 +637,7 @@ export function createAssetPackService(options) {
     // only reads it, so it never needs ffmpeg. Audio without a measurement plays unnormalized, never boosted.
     const hashed=new Map(),resolution=await applyResolutionWrites({manifest,files,hashed,read:name => spooledBytes(files.get(name))})
     if (normalized.changed||resolution.changes.length) await sealPack(manifest,files,authenticated,hashed)
-    return verify(manifest, files, undefined, true)
+    return verify(manifest, files, undefined, true, skippedSkins)
   }
   // A widget default that names a background of a pack the export does not carry only keeps its reference.
   async function exportWarnings(pack, carried = []) {
@@ -1636,7 +1637,7 @@ export function createAssetPackService(options) {
     },
     // Embedded packs have no standalone ZIP. The host supplies CRC-checked streams
     // from the outer card; use the same spool, manifest verification and preview.
-    async inspectImportEntries({entries, uploadHash}) {
+    async inspectImportEntries({entries, uploadHash, strictSkins = false}) {
       validateHash(uploadHash, '$.uploadHash')
       check(Array.isArray(entries) && entries.length <= limits.entries, '$.entries', 'ZIP entry count exceeds limit', 'LIMIT_EXCEEDED')
       let total = 0
@@ -1666,7 +1667,7 @@ export function createAssetPackService(options) {
         await consume(entry, new Writable({write(chunk, _encoding, done) { offset += chunk.copy(bytes, offset); done() }}))
         return bytes
       }}
-      return service.inspectImport({[REMOTE_ARCHIVE]:{zip, archiveSha256:uploadHash, local:true}})
+      return service.inspectImport({[REMOTE_ARCHIVE]:{zip, archiveSha256:uploadHash, local:true, strictSkins}})
     },
     async inspectCardBundleFile({file, path}) {
       return service.inspectCardBundle({path, [REMOTE_ARCHIVE]:await localArchive(file)})
@@ -1686,7 +1687,7 @@ export function createAssetPackService(options) {
         const uploadHash = remote?.archiveSha256 || await sha256(bytes), options = {remote:remote?.local ? undefined : remote, uploadHash, installed, copyOnly:input.copy === true, spool:read.spool}
         if (!read.set) {
           const preview = await inspectPack(read.pack, options)
-          return copy(read.sourceMedia ? {...preview, sourceMedia:read.sourceMedia} : preview)
+          return copy({...preview, ...(read.sourceMedia ? {sourceMedia:read.sourceMedia} : {}), ...(read.skippedSkins?.length ? {skippedSkins:read.skippedSkins} : {})})
         }
         // a 素材包合集 — one ordinary preview per pack, each confirmed and applied on its own
         // (applyImport); discarding the set's inspectionId drops every pack still pending. A catalogue entry is one pack.
