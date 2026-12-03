@@ -1,10 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFile} from 'node:fs/promises'
 import {createClipBrowser} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-browser.js'
 import {roundBody} from '../tavern-plugin/lib/domain/round-body.js'
-import {readTavernClientAsset} from '../tavern-plugin/lib/domain/tavern-client-assets.js'
-import {resolveTavernRuntimeAsset} from '../tavern-plugin/lib/domain/tavern-runtime-assets.js'
+import {readClipReplayAsset} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-host.js'
 
 // A mono 16-bit WAV around raw PCM, as the TTS cache stores it.
 function pcmWav(pcm, sampleRate = 24000) {
@@ -26,7 +24,7 @@ for(const prefix of [false,true])test(`cached original voice plays through the r
     turns:[{turn:1,body}],paragraphs:[...(prefix?[1,2,3].map(para=>({turn:1,para,durationMs:1000})):[]),{turn:1,para,durationMs:1000,text:'Recorded words.',voice:{key,durationMs:1000,loudness:{version:1,gain:2,gainDb:6.020599913279624},alias:'actor',input:{text:'Recorded words.',mood:'calm'},selectionKey:JSON.stringify(['export-fixture',1,para-1]),language:'zh'}}]}
   const calls=[],renderer=await createClipBrowser({snapshot,plan:{from:{turn:1,para:1},to:{turn:1,para},frames:60*para,fps:60,resolution:{width:1280,height:720}},
     transport:async method=>{calls.push(method);switch(method){case 'getRoundBody':return body;case 'getStageDirection':return {phase:'off',revision:0,generation:0,token:null};case 'getStageModHistory':return {turns:[]};case 'getStageMusicTracks':return {tracks:[]};case 'listFonts':return {fonts:[]};case 'getDialogueBubbles':return {config:snapshot.config};default:throw new Error('Unexpected host RPC '+method)}},
-    readAsset:async url=>{if(url.pathname==='/clip-voice/'+key)return {body:wav,mediaType:'audio/wav'};const client=await readTavernClientAsset(url.pathname);if(client)return client;const asset=await resolveTavernRuntimeAsset(url.pathname);if(asset)return {body:await readFile(asset.file),mediaType:asset.mediaType}}
+    readAsset:url=>url.pathname==='/clip-voice/'+key?{body:wav,mediaType:'audio/wav'}:readClipReplayAsset(url)
   });t.after(()=>renderer.close())
   // The voiced paragraph starts after the earlier ones' measured frames (30 fps timing, captured at 60 fps).
   const start=renderer.timeline.lines.slice(0,-1).reduce((sum,row)=>sum+row.frames*2,0)
@@ -50,7 +48,7 @@ for(const long of [false,true])test(`旁白配音: each narration page plays its
   const plan={from:{turn:1,para:1},to:{turn:1,para:1},frames:60,fps:60,resolution:{width:1280,height:720}}
   const options={plan,
     transport:async method=>{switch(method){case 'getRoundBody':return body;case 'getStageDirection':return {phase:'off',revision:0,generation:0,token:null};case 'getStageModHistory':return {turns:[]};case 'getStageMusicTracks':return {tracks:[]};case 'listFonts':return {fonts:[]};case 'getDialogueBubbles':return {config:snapshot.config};default:throw new Error('Unexpected host RPC '+method)}},
-    readAsset:async url=>{if(url.pathname.startsWith('/clip-voice/narrator-'))return {body:wav,mediaType:'audio/wav'};const client=await readTavernClientAsset(url.pathname);if(client)return client;const asset=await resolveTavernRuntimeAsset(url.pathname);if(asset)return {body:await readFile(asset.file),mediaType:asset.mediaType}}}
+    readAsset:url=>url.pathname.startsWith('/clip-voice/narrator-')?{body:wav,mediaType:'audio/wav'}:readClipReplayAsset(url)}
   // The host reads each page's narrator line after measuring the stage's own pages (clip-export-host.js narratorVoices).
   const measuring=await createClipBrowser({...options,snapshot,measureOnly:true})
   const texts=measuring.measured[0].narration;await measuring.close()
