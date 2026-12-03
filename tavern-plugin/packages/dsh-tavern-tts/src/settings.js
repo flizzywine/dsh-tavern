@@ -112,7 +112,7 @@ export function plainError(error) {
   return PLAIN_ERRORS[message] || '请求失败'
 }
 // \changed\: called when the voice services catalog changes (a service saved, removed or checked).
-export function createServiceSettings({ tts, get, replace, credentials, fetch, warn, samples, pilotBudgetRoot, changed = () => {} }) {
+export function createServiceSettings({ tts, get, replace, credentials, localModels = () => undefined, fetch, warn, samples, pilotBudgetRoot, changed = () => {} }) {
   const voicePilot = createVoicePilot({fetch, budgetRoot:pilotBudgetRoot})
   // Fish owns its free-only retry policy; do not wrap it in generic retries.
   const fish = createFishAudioAdapter({fetch}), discovery = createFishDiscovery({fetch})
@@ -263,7 +263,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     const kind = providerKind(p.kind), custom = p.kind === 'fish-audio' && !isFishCloud(p.config)
     const models = !kind.voice.includes('model') ? [] : p.kind === 'qwen' ? QWEN_MODELS.map(m => ({id:m.id,label:m.label})) : p.kind === 'minimax' ? MINIMAX_MODELS.map(m => ({id:m.id,label:m.label}))
       : p.kind !== 'fish-audio' ? []
-      : custom ? await secrets(p).then(secret => adapters[p.kind].info(p, secret)).then(i => i.models.map(m => ({id:m.id,label:m.label})), () => [])
+      : custom ? localModels(p.config.url) ?? await secrets(p).then(secret => adapters[p.kind].info(p, secret)).then(i => i.models.map(m => ({id:m.id,label:m.label})), () => [])
       : [...FISH_MODELS].sort((a,b) => (b.id === FISH_DEFAULT_MODEL) - (a.id === FISH_DEFAULT_MODEL)).map(m => ({id:m.id,label:m.label}))
     const defaultModel = serviceDefaultModel(p, models)
     return {models, ...(defaultModel ? {defaultModel} : {}), ...(p.config?.defaultModel && defaultModel !== p.config.defaultModel ? {defaultModelMissing:true} : {})}
