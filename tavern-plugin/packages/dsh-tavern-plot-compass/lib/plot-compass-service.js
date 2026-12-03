@@ -77,6 +77,465 @@ function formatTaskFailure(error, fallback, abortedFallback = fallback) {
   return raw || fallback
 }
 
+export const PLOT_COMPASS_DEFAULT_IDLE_TIMEOUT_SEC = 300
+export const PLOT_COMPASS_MIN_IDLE_TIMEOUT_SEC = 60
+export const PLOT_COMPASS_MAX_IDLE_TIMEOUT_SEC = 600
+
+const MAX_DEBUG_LOGS_PER_GAME = 8
+const DEBUG_PERSIST_TEXT_LIMIT = 4000
+const DEBUG_MEMORY_TEXT_LIMIT = 16000
+const DEBUG_PERSIST_ARGS_LIMIT = 2000
+const DEBUG_MEMORY_ARGS_LIMIT = 8000
+const DEBUG_PERSIST_RESULT_LIMIT = 800
+const DEBUG_MEMORY_RESULT_LIMIT = 2000
+const DEBUG_MAX_TOOL_CALLS = 8
+const DEBUG_MAX_PARTIAL_TOOLS = 4
+const DEBUG_MAX_EVENTS = 32
+
+export function normalizePlotCompassIdleTimeoutSec(value) {
+  if (value === undefined || value === null || value === '') return null
+  const num = Number(value)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return Math.max(PLOT_COMPASS_MIN_IDLE_TIMEOUT_SEC, Math.min(PLOT_COMPASS_MAX_IDLE_TIMEOUT_SEC, Math.round(num)))
+}
+
+function clipDebugText(value, limit) {
+  const text = str(value)
+  if (!text || text.length <= limit) return { text, truncated: false, totalChars: text.length }
+  const headLen = Math.max(80, Math.floor(limit * 0.4))
+  const tailLen = Math.max(80, limit - headLen - 40)
+  const omitted = Math.max(0, text.length - headLen - tailLen)
+  return {
+    text: text.slice(0, headLen) + `\n…[已截断 ${omitted} 字符]…\n` + text.slice(text.length - tailLen),
+    truncated: true,
+    totalChars: text.length
+  }
+}
+
+function safeSerializePreview(value, limit) {
+  let raw = ''
+  if (typeof value === 'string') raw = value
+  else if (value !== undefined && value !== null) {
+    try { raw = JSON.stringify(value, null, 2) } catch { raw = str(value) }
+  }
+  return clipDebugText(raw, limit).text
+}
+
+function normalizeDebugModel(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const provider = str(raw.provider).trim()
+  const model = str(raw.model).trim()
+  if (!provider && !model) return null
+  const reasoningEffort = str(raw.reasoningEffort).trim()
+  return {
+    ...(provider ? { provider } : {}),
+    ...(model ? { model } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {})
+  }
+}
+
+function normalizeDebugStats(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const num = key => Math.max(0, Number(src[key]) || 0)
+  return {
+    attempts: num('attempts'),
+    frameCount: num('frameCount'),
+    validChunks: num('validChunks'),
+    emptyChunks: num('emptyChunks'),
+    textChunks: num('textChunks'),
+    reasoningChunks: num('reasoningChunks'),
+    toolCallDeltas: num('toolCallDeltas'),
+    textChars: num('textChars'),
+    reasoningChars: num('reasoningChars'),
+    toolCallDeltaChars: num('toolCallDeltaChars'),
+    toolCallsCount: num('toolCallsCount')
+  }
+}
+
+function normalizeDebugLogEntry(raw, { persisted = true } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const textLimit = persisted ? DEBUG_PERSIST_TEXT_LIMIT : DEBUG_MEMORY_TEXT_LIMIT
+  const argsLimit = persisted ? DEBUG_PERSIST_ARGS_LIMIT : DEBUG_MEMORY_ARGS_LIMIT
+  const resLimit = persisted ? DEBUG_PERSIST_RESULT_LIMIT : DEBUG_MEMORY_RESULT_LIMIT
+  const id = str(raw.id).trim()
+  if (!id) return null
+  const reasoningClip = clipDebugText(raw.reasoning, textLimit)
+  const textClip = clipDebugText(raw.text, textLimit)
+  const toolCalls = (Array.isArray(raw.toolCalls) ? raw.toolCalls : []).slice(0, DEBUG_MAX_TOOL_CALLS).map(item => ({
+    name: str(item?.name),
+    ok: item?.ok === true,
+    durationMs: Math.max(0, Number(item?.durationMs) || 0),
+    argsPreview: clipDebugText(item?.argsPreview, argsLimit).text,
+    ...(item?.resultPreview ? { resultPreview: clipDebugText(item.resultPreview, resLimit).text } : {}),
+    ...(item?.error ? { error: clipDebugText(item.error, resLimit).text } : {})
+  })).filter(item => item.name)
+  const partialToolCalls = (Array.isArray(raw.partialToolCalls) ? raw.partialToolCalls : []).slice(0, DEBUG_MAX_PARTIAL_TOOLS).map(item => ({
+    name: str(item?.name) || '(未知工具)',
+    argumentsText: clipDebugText(item?.argumentsText, argsLimit).text,
+    totalChars: Math.max(0, Number(item?.totalChars) || str(item?.argumentsText).length)
+  })).filter(item => item.argumentsText || item.name)
+  const events = (Array.isArray(raw.events) ? raw.events : []).slice(-DEBUG_MAX_EVENTS).map(ev => ({
+    offsetMs: Math.max(0, Number(ev?.offsetMs) || 0),
+    kind: str(ev?.kind),
+    detail: clipDebugText(ev?.detail, 300).text
+  })).filter(ev => ev.kind || ev.detail)
+  const finishReasons = (Array.isArray(raw.finishReasons) ? raw.finishReasons : []).map(item => str(item).trim()).filter(Boolean).slice(0, 8)
+  const diag = raw.diagnostics && typeof raw.diagnostics === 'object' ? {
+    phase: str(raw.diagnostics.phase),
+    elapsedMs: Math.max(0, Number(raw.diagnostics.elapsedMs) || 0),
+    idleMs: Math.max(0, Number(raw.diagnostics.idleMs) || 0),
+    idleTimeoutMs: Math.max(0, Number(raw.diagnostics.idleTimeoutMs) || 0),
+    attempts: Math.max(0, Number(raw.diagnostics.attempts) || 0),
+    frameCount: Math.max(0, Number(raw.diagnostics.frameCount) || 0),
+    validChunkCount: Math.max(0, Number(raw.diagnostics.validChunkCount) || 0),
+    emptyChunkCount: Math.max(0, Number(raw.diagnostics.emptyChunkCount) || 0),
+    lastChunkType: str(raw.diagnostics.lastChunkType)
+  } : null
+  return {
+    id,
+    scope: str(raw.scope) || 'all',
+    status: ['done', 'failed', 'cancelled', 'running'].includes(raw.status) ? raw.status : 'failed',
+    startedAt: Math.max(0, Number(raw.startedAt) || 0),
+    endedAt: Math.max(0, Number(raw.endedAt) || 0),
+    durationMs: Math.max(0, Number(raw.durationMs) || 0),
+    firstFrameMs: raw.firstFrameMs === null || raw.firstFrameMs === undefined ? null : Math.max(0, Number(raw.firstFrameMs) || 0),
+    firstOutputMs: raw.firstOutputMs === null || raw.firstOutputMs === undefined ? null : Math.max(0, Number(raw.firstOutputMs) || 0),
+    idleTimeoutMs: Math.max(0, Number(raw.idleTimeoutMs) || 0),
+    model: normalizeDebugModel(raw.model),
+    ...(raw.preset ? { preset: str(raw.preset) } : {}),
+    ...(raw.traceSessionId ? { traceSessionId: str(raw.traceSessionId) } : {}),
+    ...(raw.error ? { error: clipDebugText(raw.error, 800).text } : {}),
+    ...(raw.errorCode ? { errorCode: str(raw.errorCode) } : {}),
+    stats: normalizeDebugStats(raw.stats),
+    ...(diag ? { diagnostics: diag } : {}),
+    reasoning: reasoningClip.text,
+    reasoningTruncated: Boolean(raw.reasoningTruncated || reasoningClip.truncated),
+    text: textClip.text,
+    textTruncated: Boolean(raw.textTruncated || textClip.truncated),
+    toolCalls,
+    partialToolCalls,
+    finishReasons,
+    events
+  }
+}
+
+export function normalizePlotCompassDebugLogs(list, { persisted = true } = {}) {
+  if (!Array.isArray(list)) return []
+  const out = []
+  const seen = new Set()
+  for (const item of list) {
+    const normalized = normalizeDebugLogEntry(item, { persisted })
+    if (!normalized || seen.has(normalized.id)) continue
+    seen.add(normalized.id)
+    out.push(normalized)
+    if (out.length >= MAX_DEBUG_LOGS_PER_GAME) break
+  }
+  return out
+}
+
+function summarizePresetForDebug(preset) {
+  if (!preset || preset === 'off') return ''
+  if (preset === 'game') return '跟随本局预设'
+  if (typeof preset === 'object' && preset.path) return str(preset.path)
+  return str(preset)
+}
+
+function summarizeFinishReason(reason) {
+  if (!reason) return ''
+  if (typeof reason === 'string') return reason
+  if (typeof reason === 'object') {
+    const parts = [str(reason.kind), str(reason.stopReason || reason.finishReason), str(reason.failure?.message || reason.error?.message || reason.message)].filter(Boolean)
+    return parts.join(': ')
+  }
+  return str(reason)
+}
+
+function createRunDebugCollector({ scope, model, preset, idleTimeoutMs, now = Date.now }) {
+  const startedAt = now()
+  const id = `pcrun-${startedAt}-${Math.random().toString(36).slice(2, 7)}`
+  let resolvedModel = normalizeDebugModel(model)
+  let traceSessionId = ''
+  let firstFrameAt = 0
+  let firstOutputAt = 0
+  let lastOutputAt = 0
+  let currentAttempt = ''
+  const stats = {
+    attempts: 0,
+    frameCount: 0,
+    validChunks: 0,
+    emptyChunks: 0,
+    textChunks: 0,
+    reasoningChunks: 0,
+    toolCallDeltas: 0,
+    textChars: 0,
+    reasoningChars: 0,
+    toolCallDeltaChars: 0,
+    toolCallsCount: 0
+  }
+  let reasoningBuf = ''
+  let reasoningTruncated = false
+  let textBuf = ''
+  let textTruncated = false
+  const partialTools = new Map()
+  const completedToolNames = new Set()
+  const toolCalls = []
+  const finishReasons = []
+  const events = []
+
+  function pushEvent(kind, detail) {
+    if (events.length >= DEBUG_MAX_EVENTS) return
+    events.push({
+      offsetMs: Math.max(0, now() - startedAt),
+      kind: str(kind),
+      detail: clipDebugText(detail, 300).text
+    })
+  }
+
+  function appendCapped(kind, delta) {
+    if (!delta) return
+    if (kind === 'reasoning') {
+      stats.reasoningChars += delta.length
+      if (reasoningBuf.length < DEBUG_MEMORY_TEXT_LIMIT * 2) {
+        reasoningBuf += delta
+      } else {
+        reasoningTruncated = true
+      }
+    } else {
+      stats.textChars += delta.length
+      if (textBuf.length < DEBUG_MEMORY_TEXT_LIMIT * 2) {
+        textBuf += delta
+      } else {
+        textTruncated = true
+      }
+    }
+  }
+
+  function markOutput(kind) {
+    const ts = now()
+    if (!firstOutputAt) {
+      firstOutputAt = ts
+      pushEvent('first-output', `收到首个有效输出 (${kind})`)
+    }
+    lastOutputAt = ts
+  }
+
+  function onProgress(event) {
+    if (!event || typeof event !== 'object') return
+    if (event.type === 'session') {
+      if (event.traceSessionId) traceSessionId = str(event.traceSessionId).trim()
+      if (event.selection) resolvedModel = normalizeDebugModel(event.selection) || resolvedModel
+      pushEvent('session', `模型=${resolvedModel ? [resolvedModel.provider, resolvedModel.model].filter(Boolean).join('/') : '未知'}` + (traceSessionId ? ` trace=${traceSessionId}` : ''))
+      return
+    }
+    if (event.type !== 'frame') return
+    const frame = event.frame
+    if (!frame || typeof frame !== 'object') return
+    if (!firstFrameAt) firstFrameAt = now()
+    if (frame.type === 'start') {
+      currentAttempt = str(frame.attemptId)
+      stats.attempts++
+      pushEvent('attempt-start', `第 ${stats.attempts} 轮请求开始${currentAttempt ? ' (' + currentAttempt + ')' : ''}`)
+      return
+    }
+    if (frame.type === 'end') {
+      pushEvent('attempt-end', `第 ${stats.attempts} 轮流结束`)
+      return
+    }
+    if (frame.type !== 'chunk' || !frame.chunk) return
+    const chunk = frame.chunk
+    stats.frameCount++
+    if (chunk.type === 'reasoning-delta' && typeof chunk.text === 'string') {
+      if (chunk.text.trim()) {
+        stats.validChunks++
+        stats.reasoningChunks++
+        markOutput('reasoning')
+      } else {
+        stats.emptyChunks++
+      }
+      appendCapped('reasoning', chunk.text)
+      return
+    }
+    if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
+      if (chunk.text.trim()) {
+        stats.validChunks++
+        stats.textChunks++
+        markOutput('text')
+      } else {
+        stats.emptyChunks++
+      }
+      appendCapped('text', chunk.text)
+      return
+    }
+    if (chunk.type === 'tool-call-delta') {
+      const delta = typeof chunk.argumentsDelta === 'string' ? chunk.argumentsDelta : ''
+      if (delta.trim()) {
+        stats.validChunks++
+        stats.toolCallDeltas++
+        stats.toolCallDeltaChars += delta.length
+        markOutput('tool-call:' + str(chunk.name || chunk.index))
+      } else if (delta) {
+        stats.emptyChunks++
+      }
+      const key = `${str(frame.attemptId || currentAttempt)}:${chunk.index ?? 0}`
+      const prev = partialTools.get(key) || { name: '', argumentsText: '', totalChars: 0 }
+      if (chunk.name) prev.name = str(chunk.name)
+      if (delta) {
+        prev.totalChars += delta.length
+        if (prev.argumentsText.length < DEBUG_MEMORY_ARGS_LIMIT * 2) {
+          prev.argumentsText += delta
+        }
+      }
+      partialTools.set(key, prev)
+      return
+    }
+    if (chunk.type === 'block-end' && chunk.block) {
+      const block = chunk.block
+      if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+        stats.validChunks++
+        if (!textBuf) appendCapped('text', block.text)
+        markOutput('text-block')
+      } else if (block.type === 'reasoning' && typeof block.text === 'string' && block.text.trim()) {
+        stats.validChunks++
+        if (!reasoningBuf) appendCapped('reasoning', block.text)
+        markOutput('reasoning-block')
+      } else if (block.type === 'tool-call') {
+        stats.validChunks++
+        markOutput('tool-call-block:' + str(block.name))
+        pushEvent('tool-call-ready', `模型输出完整工具调用：${str(block.name || '未知')}`)
+      }
+      return
+    }
+    if (chunk.type === 'finish') {
+      const summary = summarizeFinishReason(chunk.reason)
+      if (summary) finishReasons.push(summary)
+      pushEvent('finish', summary || 'finish')
+      return
+    }
+    if (chunk.type === 'error') {
+      const detail = str(chunk.error?.message || chunk.message || chunk.error)
+      pushEvent('stream-error', detail || 'stream error')
+    }
+  }
+
+  function wrapToolCall(handler) {
+    return async call => {
+      const callStart = now()
+      const name = str(call?.name) || '(未知工具)'
+      stats.toolCallsCount++
+      completedToolNames.add(name)
+      const argsPreview = safeSerializePreview(call?.arguments, DEBUG_MEMORY_ARGS_LIMIT)
+      pushEvent('tool-exec', `执行工具 ${name}`)
+      try {
+        const result = await handler(call)
+        const durationMs = Math.max(0, now() - callStart)
+        let ok = true
+        let errMsg = ''
+        if (typeof result === 'string') {
+          try {
+            const parsed = JSON.parse(result)
+            if (parsed && typeof parsed === 'object' && parsed.ok === false) {
+              ok = false
+              errMsg = str(parsed.error)
+            }
+          } catch {}
+        }
+        if (toolCalls.length < DEBUG_MAX_TOOL_CALLS) {
+          toolCalls.push({
+            name,
+            ok,
+            durationMs,
+            argsPreview,
+            resultPreview: safeSerializePreview(result, DEBUG_MEMORY_RESULT_LIMIT),
+            ...(errMsg ? { error: errMsg } : {})
+          })
+        }
+        pushEvent(ok ? 'tool-ok' : 'tool-reject', `${name} (${durationMs}ms)${errMsg ? '：' + errMsg : ''}`)
+        return result
+      } catch (err) {
+        const durationMs = Math.max(0, now() - callStart)
+        const errMsg = str(err?.message || err)
+        if (toolCalls.length < DEBUG_MAX_TOOL_CALLS) {
+          toolCalls.push({
+            name,
+            ok: false,
+            durationMs,
+            argsPreview,
+            error: errMsg
+          })
+        }
+        pushEvent('tool-error', `${name} 异常：${errMsg}`)
+        throw err
+      }
+    }
+  }
+
+  function finalize({ status, error = null, runResult = null } = {}) {
+    const endedAt = now()
+    const finalTraceId = str(runResult?.traceSessionId || error?.traceSessionId || error?.cause?.traceSessionId || traceSessionId).trim()
+    const errorCode = str(error?.code || error?.cause?.code).trim()
+    const errorMsg = error ? formatTaskFailure(error, str(error?.message || error)) : ''
+    const diagnostics = error?.diagnostics || error?.cause?.diagnostics || null
+    if (!textBuf && runResult?.text) {
+      appendCapped('text', str(runResult.text))
+    }
+    if (errorMsg) {
+      pushEvent('error', (errorCode ? `[${errorCode}] ` : '') + errorMsg)
+    } else {
+      pushEvent('done', `任务结束 (${status})`)
+    }
+    const partialList = []
+    for (const item of partialTools.values()) {
+      if (!item.argumentsText && !item.name) continue
+      // 保留所有尚未成功完成的流式工具参数（尤其超时/截断时能看到模型写到一半的 JSON）
+      if (status !== 'done' || !completedToolNames.has(item.name)) {
+        partialList.push({
+          name: item.name || '(未知工具)',
+          argumentsText: item.argumentsText,
+          totalChars: item.totalChars
+        })
+      }
+    }
+    const base = {
+      id,
+      scope: str(scope) || 'all',
+      status,
+      startedAt,
+      endedAt,
+      durationMs: Math.max(0, endedAt - startedAt),
+      firstFrameMs: firstFrameAt ? Math.max(0, firstFrameAt - startedAt) : null,
+      firstOutputMs: firstOutputAt ? Math.max(0, firstOutputAt - startedAt) : null,
+      idleTimeoutMs: Math.max(0, Number(idleTimeoutMs) || 0),
+      model: resolvedModel,
+      preset: summarizePresetForDebug(preset),
+      traceSessionId: finalTraceId,
+      error: errorMsg,
+      errorCode,
+      stats,
+      diagnostics,
+      reasoning: reasoningBuf,
+      reasoningTruncated,
+      text: textBuf,
+      textTruncated,
+      toolCalls,
+      partialToolCalls: partialList,
+      finishReasons,
+      events
+    }
+    return {
+      traceSessionId: finalTraceId,
+      fullEntry: normalizeDebugLogEntry(base, { persisted: false }),
+      persistedEntry: normalizeDebugLogEntry(base, { persisted: true })
+    }
+  }
+
+  return {
+    get traceSessionId() { return traceSessionId },
+    onProgress,
+    wrapToolCall,
+    finalize
+  }
+}
+
 export function normalizePlotCompassModel(value) {
   if (value === 'background' || value === 'foreground') return value
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -108,7 +567,8 @@ export function defaultGameRecord(defaults = {}) {
     version: 1,
     enabled: Boolean(defaults.enabled),
     compass: baseCompass,
-    task: { status: 'idle', scope: 'all', error: '', updatedAt: 0 }
+    task: { status: 'idle', scope: 'all', error: '', updatedAt: 0 },
+    debugLogs: []
   }
 }
 
@@ -126,7 +586,8 @@ export function normalizeGameRecord(raw, defaults = {}) {
       error: str(taskRaw.error),
       updatedAt: Math.max(0, Number(taskRaw.updatedAt) || 0),
       ...(taskRaw.traceSessionId ? { traceSessionId: str(taskRaw.traceSessionId) } : {})
-    }
+    },
+    debugLogs: normalizePlotCompassDebugLogs(src.debugLogs, { persisted: true })
   }
 }
 
@@ -230,7 +691,61 @@ export function createPlotCompassService({
   const progressJobs = new Set()
   const suggestionJobs = new Map()
   const suggestionCache = new Map()
+  const debugLogsMemory = new Map()
   let fallbackModelSelection = 'background'
+  let fallbackIdleTimeoutSec = PLOT_COMPASS_DEFAULT_IDLE_TIMEOUT_SEC
+
+  async function resolveIdleTimeoutSec() {
+    if (typeof store?.readIdleTimeoutSec === 'function') {
+      try {
+        const readVal = normalizePlotCompassIdleTimeoutSec(await store.readIdleTimeoutSec())
+        if (readVal) return readVal
+      } catch {}
+    }
+    return fallbackIdleTimeoutSec
+  }
+
+  async function resolveIdleTimeoutMs() {
+    return (await resolveIdleTimeoutSec()) * 1000
+  }
+
+  function pushMemoryDebugLog(gameId, fullEntry) {
+    const id = str(gameId)
+    if (!id || !fullEntry) return
+    const prev = debugLogsMemory.get(id) || []
+    const next = [fullEntry, ...prev.filter(item => item.id !== fullEntry.id)].slice(0, MAX_DEBUG_LOGS_PER_GAME)
+    debugLogsMemory.set(id, next)
+  }
+
+  function mergePersistedDebugLogs(existing, persistedEntry) {
+    const prev = normalizePlotCompassDebugLogs(existing, { persisted: true })
+    if (!persistedEntry) return prev
+    return [persistedEntry, ...prev.filter(item => item.id !== persistedEntry.id)].slice(0, MAX_DEBUG_LOGS_PER_GAME)
+  }
+
+  function logFailureSummary(gameId, entry) {
+    if (!entry || entry.status !== 'failed') return
+    try {
+      const modelTag = entry.model ? [entry.model.provider, entry.model.model].filter(Boolean).join('/') : 'unknown'
+      onError(new Error(
+        `[plot-compass] ${entry.scope} 失败 (game=${str(gameId)}, model=${modelTag}, duration=${entry.durationMs}ms`
+        + `, trace=${entry.traceSessionId || 'none'}`
+        + `, frames=${entry.stats.frameCount}, valid=${entry.stats.validChunks}, empty=${entry.stats.emptyChunks}`
+        + `, reasoningChars=${entry.stats.reasoningChars}, textChars=${entry.stats.textChars}, tools=${entry.stats.toolCallsCount}`
+        + `): ${entry.error}`
+      ))
+    } catch {}
+  }
+
+  async function appendGameDebugLog(gameId, fullEntry, persistedEntry) {
+    const id = str(gameId)
+    if (!id || !persistedEntry) return
+    pushMemoryDebugLog(id, fullEntry)
+    await store.updateGame(id, draft => {
+      draft.debugLogs = mergePersistedDebugLogs(draft.debugLogs, persistedEntry)
+      return draft
+    }).catch(() => {})
+  }
 
   function getCachedSuggestions(gameId, contextKey) {
     const id = str(gameId)
@@ -433,7 +948,7 @@ export function createPlotCompassService({
     }
   }
 
-  async function setTaskState(gameId, patch) {
+  async function setTaskState(gameId, patch, { persistedDebug = null } = {}) {
     await store.updateGame(gameId, draft => {
       draft.task = {
         status: 'idle',
@@ -442,6 +957,9 @@ export function createPlotCompassService({
         ...(draft.task || {}),
         ...patch,
         updatedAt: now()
+      }
+      if (persistedDebug) {
+        draft.debugLogs = mergePersistedDebugLogs(draft.debugLogs, persistedDebug)
       }
       return draft
     })
@@ -458,6 +976,8 @@ export function createPlotCompassService({
     let submitted = null
     let submissionError = null
     let runResult = null
+    const idleTimeoutMs = await resolveIdleTimeoutMs()
+    let debugCollector = createRunDebugCollector({ scope, model, preset: undefined, idleTimeoutMs, now })
     try {
       const freshRecord = await store.readGame(gameId)
       if (!isPlotCompassEnabled(freshRecord)) throw new Error('剧情罗盘已关闭')
@@ -496,12 +1016,14 @@ export function createPlotCompassService({
       const taskPreset = compassConfig.attachPreset && compassConfig.attachPreset !== 'off'
         ? compassConfig.attachPreset
         : undefined
+      debugCollector = createRunDebugCollector({ scope, model, preset: taskPreset, idleTimeoutMs, now })
 
       controller.signal.throwIfAborted()
       runResult = await runAgent({
         gameId: str(gameId),
         selection: model,
         ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
+        idleTimeoutMs,
         temperature: 0.85,
         signal: controller.signal,
         system: typeof promptText === 'function' ? promptText() : str(promptText),
@@ -510,7 +1032,8 @@ export function createPlotCompassService({
         maxToolCalls: novelCtx ? 7 : 4,
         stopToolsWhen: () => submitted !== null,
         acceptWithoutText: () => submitted !== null,
-        onToolCall: async call => {
+        onProgress: debugCollector.onProgress,
+        onToolCall: debugCollector.wrapToolCall(async call => {
           if (call && (call.name === NOVEL_INSPECT_TOOL_NAME || call.name === NOVEL_EXCERPT_TOOL_NAME) && novelCtx) {
             return await executeNovelToolCall({
               call,
@@ -540,7 +1063,7 @@ export function createPlotCompassService({
             submissionError = err
             return JSON.stringify({ ok: false, retryable: true, error: str(err?.message || err) })
           }
-        }
+        })
       })
 
       controller.signal.throwIfAborted()
@@ -548,7 +1071,9 @@ export function createPlotCompassService({
         throw submissionError || new Error('模型未调用 plot_compass_submit 提交有效剧情规划，请检查后台模型是否支持工具调用后重试')
       }
 
-      const traceSessionId = str(runResult?.traceSessionId)
+      const finalized = debugCollector.finalize({ status: 'done', runResult })
+      pushMemoryDebugLog(gameId, finalized.fullEntry)
+      const traceSessionId = finalized.traceSessionId
       const latestTurn = await contextReader.latestTurn(gameId).catch(() => basedOnTurn)
       await store.updateGame(gameId, current => {
         if (!isPlotCompassEnabled(current)) return undefined
@@ -566,20 +1091,31 @@ export function createPlotCompassService({
           updatedAt: now(),
           ...(traceSessionId ? { traceSessionId } : {})
         }
+        current.debugLogs = mergePersistedDebugLogs(current.debugLogs, finalized.persistedEntry)
         return current
       })
       onStatus(str(gameId))
     } catch (error) {
       if (controller.signal.aborted) {
-        await setTaskState(gameId, { status: 'idle', scope, error: '' }).catch(onError)
+        const finalized = debugCollector.finalize({ status: 'cancelled', error, runResult })
+        pushMemoryDebugLog(gameId, finalized.fullEntry)
+        await setTaskState(gameId, {
+          status: 'idle',
+          scope,
+          error: '',
+          ...(finalized.traceSessionId ? { traceSessionId: finalized.traceSessionId } : {})
+        }, { persistedDebug: finalized.persistedEntry }).catch(onError)
         return
       }
+      const finalized = debugCollector.finalize({ status: 'failed', error, runResult })
+      pushMemoryDebugLog(gameId, finalized.fullEntry)
+      logFailureSummary(gameId, finalized.fullEntry)
       await setTaskState(gameId, {
         status: 'failed',
         scope,
         error: formatTaskFailure(error, '剧情罗盘推演失败', '剧情罗盘推演请求被中断或超时，请重试'),
-        ...(runResult?.traceSessionId ? { traceSessionId: str(runResult.traceSessionId) } : {})
-      }).catch(onError)
+        ...(finalized.traceSessionId ? { traceSessionId: finalized.traceSessionId } : {})
+      }, { persistedDebug: finalized.persistedEntry }).catch(onError)
     }
   }
 
@@ -588,6 +1124,8 @@ export function createPlotCompassService({
     let submissionError = null
     let runResult = null
     const streamTracker = createChatStreamTracker(gameId, controller.signal)
+    const idleTimeoutMs = await resolveIdleTimeoutMs()
+    let debugCollector = createRunDebugCollector({ scope: 'chat', model, preset: undefined, idleTimeoutMs, now })
     try {
       const freshRecord = await store.readGame(gameId)
       if (!isPlotCompassEnabled(freshRecord)) throw new Error('剧情罗盘已关闭')
@@ -623,12 +1161,14 @@ export function createPlotCompassService({
       const taskPreset = compassNow.attachPreset && compassNow.attachPreset !== 'off'
         ? compassNow.attachPreset
         : undefined
+      debugCollector = createRunDebugCollector({ scope: 'chat', model, preset: taskPreset, idleTimeoutMs, now })
 
       controller.signal.throwIfAborted()
       runResult = await runAgent({
         gameId: str(gameId),
         selection: model,
         ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
+        idleTimeoutMs,
         temperature: 0.85,
         signal: controller.signal,
         system: PLOT_COMPASS_BRAINSTORM_SYSTEM,
@@ -636,8 +1176,11 @@ export function createPlotCompassService({
         tools,
         maxToolCalls: novelCtx ? 4 : 2,
         acceptWithoutText: () => submitted !== null,
-        onProgress: streamTracker.onProgress,
-        onToolCall: async call => {
+        onProgress: event => {
+          debugCollector.onProgress(event)
+          streamTracker.onProgress(event)
+        },
+        onToolCall: debugCollector.wrapToolCall(async call => {
           if (call && (call.name === NOVEL_INSPECT_TOOL_NAME || call.name === NOVEL_EXCERPT_TOOL_NAME) && novelCtx) {
             return await executeNovelToolCall({
               call,
@@ -668,7 +1211,7 @@ export function createPlotCompassService({
             submissionError = err
             return JSON.stringify({ ok: false, retryable: true, error: str(err?.message || err) })
           }
-        }
+        })
       })
 
       controller.signal.throwIfAborted()
@@ -687,7 +1230,9 @@ export function createPlotCompassService({
         throw submissionError || new Error('剧情罗盘脑暴助手未返回有效回复，请重试')
       }
 
-      const traceSessionId = str(runResult?.traceSessionId)
+      const finalized = debugCollector.finalize({ status: 'done', runResult })
+      pushMemoryDebugLog(gameId, finalized.fullEntry)
+      const traceSessionId = finalized.traceSessionId
       const latestTurn = await contextReader.latestTurn(gameId).catch(() => basedOnTurn)
       const assistantMsgId = `compass-a-${now()}-${Math.random().toString(36).slice(2, 6)}`
       await store.updateGame(gameId, current => {
@@ -731,6 +1276,7 @@ export function createPlotCompassService({
           updatedAt: now(),
           ...(traceSessionId ? { traceSessionId } : {})
         }
+        current.debugLogs = mergePersistedDebugLogs(current.debugLogs, finalized.persistedEntry)
         return current
       })
       streamTracker.close()
@@ -738,15 +1284,25 @@ export function createPlotCompassService({
     } catch (error) {
       streamTracker.close()
       if (controller.signal.aborted) {
-        await setTaskState(gameId, { status: 'idle', scope: 'chat', error: '' }).catch(onError)
+        const finalized = debugCollector.finalize({ status: 'cancelled', error, runResult })
+        pushMemoryDebugLog(gameId, finalized.fullEntry)
+        await setTaskState(gameId, {
+          status: 'idle',
+          scope: 'chat',
+          error: '',
+          ...(finalized.traceSessionId ? { traceSessionId: finalized.traceSessionId } : {})
+        }, { persistedDebug: finalized.persistedEntry }).catch(onError)
         return
       }
+      const finalized = debugCollector.finalize({ status: 'failed', error, runResult })
+      pushMemoryDebugLog(gameId, finalized.fullEntry)
+      logFailureSummary(gameId, finalized.fullEntry)
       await setTaskState(gameId, {
         status: 'failed',
         scope: 'chat',
         error: formatTaskFailure(error, '剧情罗盘对话失败', '剧情罗盘脑暴请求被中断或超时，请重试'),
-        ...(runResult?.traceSessionId ? { traceSessionId: str(runResult.traceSessionId) } : {})
-      }).catch(onError)
+        ...(finalized.traceSessionId ? { traceSessionId: finalized.traceSessionId } : {})
+      }, { persistedDebug: finalized.persistedEntry }).catch(onError)
     } finally {
       streamTracker.close()
     }
@@ -1076,6 +1632,53 @@ export function createPlotCompassService({
       if (id) onStatus(id)
     }
     return { modelSelection: savedModel, plotCompassModel: savedModel }
+  }
+
+  async function setIdleTimeout({ gameId, idleTimeoutSec } = {}) {
+    const normalized = normalizePlotCompassIdleTimeoutSec(idleTimeoutSec)
+    if (!normalized) throw new Error(`剧情罗盘无输出超时须在 ${PLOT_COMPASS_MIN_IDLE_TIMEOUT_SEC}–${PLOT_COMPASS_MAX_IDLE_TIMEOUT_SEC} 秒之间`)
+    const savedSec = typeof store?.saveIdleTimeoutSec === 'function'
+      ? (normalizePlotCompassIdleTimeoutSec(await store.saveIdleTimeoutSec(normalized, gameId)) || normalized)
+      : (fallbackIdleTimeoutSec = normalized)
+    if (typeof store?.saveIdleTimeoutSec !== 'function') {
+      const id = str(gameId)
+      if (id) onStatus(id)
+    }
+    return { idleTimeoutSec: savedSec }
+  }
+
+  async function getDebugLogs({ gameId } = {}) {
+    const id = str(gameId)
+    if (!id) return { debugLogs: [] }
+    const memoryList = debugLogsMemory.get(id) || []
+    const record = await store.readGame(id).catch(() => null)
+    const persistedList = normalizePlotCompassDebugLogs(record?.debugLogs, { persisted: true })
+    if (memoryList.length === 0) return { debugLogs: persistedList }
+    const merged = []
+    const seen = new Set()
+    for (const item of memoryList) {
+      if (!item?.id || seen.has(item.id)) continue
+      seen.add(item.id)
+      merged.push(structuredClone(item))
+    }
+    for (const item of persistedList) {
+      if (!item?.id || seen.has(item.id)) continue
+      seen.add(item.id)
+      merged.push(item)
+    }
+    return { debugLogs: merged.slice(0, MAX_DEBUG_LOGS_PER_GAME) }
+  }
+
+  async function clearDebugLogs({ gameId } = {}) {
+    const id = str(gameId)
+    if (!id) return { debugLogs: [] }
+    debugLogsMemory.delete(id)
+    await store.updateGame(id, draft => {
+      draft.debugLogs = []
+      return draft
+    })
+    onStatus(id)
+    return { debugLogs: [] }
   }
 
   async function pin({ gameId, horizon, routeId, exact = false } = {}) {
@@ -1511,46 +2114,69 @@ export function createPlotCompassService({
           sampledChunks: batchIdx === 0 && !currentBp ? sampledChunks : []
         })
 
+        const idleTimeoutMs = await resolveIdleTimeoutMs()
+        const novelCollector = createRunDebugCollector({ scope: 'novel', model, preset: taskPreset, idleTimeoutMs, now })
+        let novelRunResult = null
         controller.signal.throwIfAborted()
-        await runAgent({
-          gameId: str(gameId),
-          selection: model,
-          ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
-          temperature: 0.35,
-          signal: controller.signal,
-          system: NOVEL_BLUEPRINT_ANALYZE_SYSTEM,
-          prompt,
-          tools: [NOVEL_BLUEPRINT_SUBMIT_TOOL],
-          maxToolCalls: 4,
-          stopToolsWhen: () => submitted !== null,
-          acceptWithoutText: () => submitted !== null,
-          onToolCall: async call => {
-            if (!call || call.name !== NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME) {
-              return JSON.stringify({ ok: false, retryable: true, error: '当前任务只允许调用 ' + NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME })
-            }
-            try {
-              submitted = parseNovelBlueprintSubmission(call.arguments, {
-                startIndex,
-                minChunkOrder: firstOrder,
-                maxChunkOrder: lastOrder
-              })
-              submissionError = null
-              return JSON.stringify({
-                ok: true,
-                units: submitted.units.length,
-                startIndex
-              })
-            } catch (err) {
-              submitted = null
-              submissionError = err
-              return JSON.stringify({ ok: false, retryable: true, error: str(err?.message || err) })
+        try {
+          novelRunResult = await runAgent({
+            gameId: str(gameId),
+            selection: model,
+            ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
+            idleTimeoutMs,
+            temperature: 0.35,
+            signal: controller.signal,
+            system: NOVEL_BLUEPRINT_ANALYZE_SYSTEM,
+            prompt,
+            tools: [NOVEL_BLUEPRINT_SUBMIT_TOOL],
+            maxToolCalls: 4,
+            stopToolsWhen: () => submitted !== null,
+            acceptWithoutText: () => submitted !== null,
+            onProgress: novelCollector.onProgress,
+            onToolCall: novelCollector.wrapToolCall(async call => {
+              if (!call || call.name !== NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME) {
+                return JSON.stringify({ ok: false, retryable: true, error: '当前任务只允许调用 ' + NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME })
+              }
+              try {
+                submitted = parseNovelBlueprintSubmission(call.arguments, {
+                  startIndex,
+                  minChunkOrder: firstOrder,
+                  maxChunkOrder: lastOrder
+                })
+                submissionError = null
+                return JSON.stringify({
+                  ok: true,
+                  units: submitted.units.length,
+                  startIndex
+                })
+              } catch (err) {
+                submitted = null
+                submissionError = err
+                return JSON.stringify({ ok: false, retryable: true, error: str(err?.message || err) })
+              }
+            })
+          })
+
+          controller.signal.throwIfAborted()
+          if (!submitted) {
+            throw submissionError || new Error('模型未调用 novel_blueprint_submit 提交有效叙事骨架')
+          }
+          const finalized = novelCollector.finalize({ status: 'done', runResult: novelRunResult })
+          await appendGameDebugLog(gameId, finalized.fullEntry, finalized.persistedEntry)
+        } catch (batchErr) {
+          const finalized = novelCollector.finalize({
+            status: controller.signal.aborted ? 'cancelled' : 'failed',
+            error: batchErr,
+            runResult: novelRunResult
+          })
+          await appendGameDebugLog(gameId, finalized.fullEntry, finalized.persistedEntry)
+          if (!controller.signal.aborted) {
+            logFailureSummary(gameId, finalized.fullEntry)
+            if (finalized.traceSessionId && batchErr && typeof batchErr === 'object' && !batchErr.traceSessionId) {
+              try { batchErr.traceSessionId = finalized.traceSessionId } catch {}
             }
           }
-        })
-
-        controller.signal.throwIfAborted()
-        if (!submitted) {
-          throw submissionError || new Error('模型未调用 novel_blueprint_submit 提交有效叙事骨架')
+          throw batchErr
         }
 
         const nextIndexedChunks = Math.min(actualTotal, firstOrder + batchChunks.length)
@@ -1608,6 +2234,7 @@ export function createPlotCompassService({
         setBlueprintTask({ status: 'idle', progressText: keptNote, error: '' })
         return currentBp
       }
+      const novelTraceId = str(error?.traceSessionId || error?.cause?.traceSessionId).trim()
       setBlueprintTask({
         status: 'failed',
         blueprintId: targetId,
@@ -1615,7 +2242,8 @@ export function createPlotCompassService({
         progressText: batchesCompleted > 0 && currentBp
           ? `已保留前 ${batchesCompleted} 批（${currentBp.indexedChunks}/${currentBp.totalChunks} 块，${currentBp.units.length} 单元）`
           : '',
-        error: formatTaskFailure(error, '小说叙事骨架拆解失败', '小说拆书请求被中断或超时，请重试')
+        error: formatTaskFailure(error, '小说叙事骨架拆解失败', '小说拆书请求被中断或超时，请重试'),
+        ...(novelTraceId ? { traceSessionId: novelTraceId } : {})
       })
       return currentBp
     }
@@ -1959,14 +2587,19 @@ export function createPlotCompassService({
 
   function viewState(record, gameId, latestTurn = 0, modelSelection, globalExtras = {}) {
     const rawList = Array.isArray(globalExtras?.novelBlueprints) ? globalExtras.novelBlueprints : []
+    const idleTimeoutSec = normalizePlotCompassIdleTimeoutSec(globalExtras?.idleTimeoutSec)
+      || fallbackIdleTimeoutSec
+      || PLOT_COMPASS_DEFAULT_IDLE_TIMEOUT_SEC
     return {
       enabled: isPlotCompassEnabled(record),
       modelSelection: normalizePlotCompassModel(modelSelection)
         || normalizePlotCompassModel(record?.modelSelection)
         || normalizePlotCompassModel(fallbackModelSelection)
         || 'background',
+      idleTimeoutSec,
       plotCompass: readPlotCompass(record?.compass),
       plotCompassTask: projectTask(record, gameId),
+      debugLogs: normalizePlotCompassDebugLogs(record?.debugLogs, { persisted: true }),
       chatStream: projectChatStream(gameId),
       latestAssistantTurn: Math.max(0, Number(latestTurn) || 0),
       novelBlueprints: rawList.map(projectBlueprintForClient).filter(Boolean),
@@ -1986,6 +2619,9 @@ export function createPlotCompassService({
     dismissError,
     setEnabled,
     setModel,
+    setIdleTimeout,
+    getDebugLogs,
+    clearDebugLogs,
     pin,
     toggleStep,
     setArchetypes,
@@ -2015,6 +2651,7 @@ export function createPlotCompassService({
       progressJobs.delete(id)
       abortSuggestionJob(id, '会话已移除')
       suggestionCache.delete(id)
+      debugLogsMemory.delete(id)
     }
   })
 }

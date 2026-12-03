@@ -22,11 +22,19 @@ function apply(ctx) {
   if (!ui) return
   pcEnsureStyleInjected()
 
+  function openTrace(target) {
+    const workspace = ctx && typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null
+    if (!workspace || typeof workspace.openSession !== 'function') {
+      throw new Error('当前界面无法打开子代理轨迹。')
+    }
+    return workspace.openSession(target)
+  }
+
   // 1) 右侧栏「插件」卡片区 / 标签页：剧情罗盘完整工作台
   pcRegisterSafely(ctx, 'plot-compass: panel', () => ui.registerPanel({
     id: PC_PANEL_ID,
     title: '剧情罗盘',
-    render: ({ gameId, visible } = {}) => h(PlotCompassPanel, { ui, gameId, visible })
+    render: ({ gameId, visible } = {}) => h(PlotCompassPanel, { ui, gameId, visible, openTrace })
   }))
 
   // 2) 输入框尾部工具区（与模型席、提交键同一行）：只放一个图标，不占停靠区的一行。
@@ -51,7 +59,7 @@ function apply(ctx) {
       id: 'plot-compass-status',
       title: '剧情罗盘',
       render: function RenderPlotCompassStatus({ gameId }) {
-        return PlotCompassStatusSection({ ui, gameId })
+        return PlotCompassStatusSection({ ui, gameId, openTrace })
       }
     }))
   }
@@ -73,6 +81,7 @@ exports.__test = {
   PC_GOAL_HORIZON_OPTIONS,
   PC_PACE_OPTIONS,
   PC_MODEL_OPTIONS,
+  PC_IDLE_TIMEOUT_PRESETS,
   PC_AUTO_UPDATE_PRESETS,
   PC_NOVEL_MODES,
   PC_NOVEL_WEIGHTS,

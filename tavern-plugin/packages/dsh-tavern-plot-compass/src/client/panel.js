@@ -57,6 +57,14 @@ const PC_MODEL_OPTIONS = Object.freeze([
   { key: 'independent', label: '独立', title: '为剧情罗盘指定全局独立模型（所有对话共用）' }
 ])
 
+const PC_IDLE_TIMEOUT_DEFAULT_SEC = 300
+const PC_IDLE_TIMEOUT_PRESETS = Object.freeze([
+  { value: 180, label: '3 分钟' },
+  { value: 300, label: '5 分钟' },
+  { value: 480, label: '8 分钟' },
+  { value: 600, label: '10 分钟' }
+])
+
 const PC_ATTACH_PRESET_OPTIONS = Object.freeze([
   { key: 'off', label: '关闭', title: '不额外附加预设（默认；若本局开启了「后台任务附加预设」则仍随本局设置）' },
   { key: 'game', label: '跟随本局', title: '将当前对局选用的酒馆预设加入到剧情罗盘发送构建中（不执行预设正则）' },
@@ -234,6 +242,16 @@ const PC_HELP = Object.freeze({
     '跟随后台（默认）：复用当前对话或全局后台模型，兼顾速度与开销。',
     '跟随前台：复用当前对话的主写作前台模型，文风与人物理解最一致，但耗时与成本较高。',
     '独立：为剧情罗盘单独指定一个服务商/模型（及可选推理强度），不受前后台模型切换影响。'
+  ].join('\n'),
+
+  idleTimeout: [
+    '控制剧情罗盘单次推演/脑暴/拆书在连续无有效输出（思考、正文或工具调用）多久后停止等待，默认 5 分钟（300 秒），全局生效。',
+    '若使用深度思考模型、隐藏推理模型或排队较慢的中转 API，可适当调大到 8 或 10 分钟。'
+  ].join('\n'),
+
+  debugLogs: [
+    '记录本局最近 8 次剧情罗盘推演、脑暴与拆书的实际执行明细：包含所用模型、耗时、首字延迟、帧统计（有效块/空白块）、模型思考过程、实际正文输出、工具调用及未闭合的流式参数与事件时间线。',
+    '失败告警关闭后日志仍会保留，可随时展开排查或一键复制，也可以直接跳转到子代理轨迹查看完整上下文。'
   ].join('\n'),
 
   novelRef: [
@@ -781,8 +799,10 @@ function usePlotCompassState(ui, gameId) {
     loaded: false,
     enabled: false,
     modelSelection: 'background',
+    idleTimeoutSec: PC_IDLE_TIMEOUT_DEFAULT_SEC,
     plotCompass: pcEmptyCompass(),
     plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+    debugLogs: [],
     chatStream: null,
     latestAssistantTurn: 0,
     novelBlueprints: [],
@@ -796,8 +816,10 @@ function usePlotCompassState(ui, gameId) {
         loaded: false,
         enabled: false,
         modelSelection: 'background',
+        idleTimeoutSec: PC_IDLE_TIMEOUT_DEFAULT_SEC,
         plotCompass: pcEmptyCompass(),
         plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+        debugLogs: [],
         chatStream: null,
         latestAssistantTurn: 0,
         novelBlueprints: [],
@@ -822,8 +844,12 @@ function usePlotCompassState(ui, gameId) {
           loaded: true,
           enabled: typeof data.enabled === 'boolean' ? data.enabled : prev.enabled,
           modelSelection: data.modelSelection || prev.modelSelection,
+          idleTimeoutSec: typeof data.idleTimeoutSec === 'number' && data.idleTimeoutSec > 0
+            ? data.idleTimeoutSec
+            : prev.idleTimeoutSec,
           plotCompass: data.plotCompass ? data.plotCompass : prev.plotCompass,
           plotCompassTask: nextTask,
+          debugLogs: Array.isArray(data.debugLogs) ? data.debugLogs : prev.debugLogs,
           chatStream: nextChatStream,
           latestAssistantTurn: typeof data.latestAssistantTurn === 'number'
             ? data.latestAssistantTurn
@@ -1294,7 +1320,205 @@ function PlotCompassStatusSection({ ui, gameId }) {
   )
 }
 
-function PlotCompassPanel({ ui, gameId, visible = true }) {
+function pcFormatDurationMs(ms) {
+  const num = Number(ms)
+  if (!Number.isFinite(num) || num < 0) return '—'
+  if (num < 1000) return Math.round(num) + 'ms'
+  if (num < 60000) return (num / 1000).toFixed(1) + 's'
+  const mins = Math.floor(num / 60000)
+  const secs = Math.round((num % 60000) / 1000)
+  return mins + 'm' + (secs > 0 ? secs + 's' : '')
+}
+
+function pcFormatClock(ts) {
+  const num = Number(ts)
+  if (!Number.isFinite(num) || num <= 0) return '—'
+  try {
+    return new Date(num).toTimeString().slice(0, 8)
+  } catch {
+    return '—'
+  }
+}
+
+function pcDebugScopeLabel(scope) {
+  if (scope === 'shortTerm') return '今期'
+  if (scope === 'midTerm') return '中期'
+  if (scope === 'longTerm') return '长期'
+  if (scope === 'chat') return '脑暴'
+  if (scope === 'novel') return '拆书'
+  return '全层推演'
+}
+
+function pcDebugStatusLabel(status) {
+  if (status === 'done') return '成功'
+  if (status === 'cancelled') return '已取消'
+  if (status === 'running') return '运行中'
+  return '失败'
+}
+
+function pcFormatDebugLogForCopy(entry) {
+  if (!entry || typeof entry !== 'object') return ''
+  const modelLabel = entry.model
+    ? [entry.model.provider, entry.model.model, entry.model.reasoningEffort ? `(${entry.model.reasoningEffort})` : ''].filter(Boolean).join(' / ')
+    : '未知'
+  const s = entry.stats || {}
+  const lines = [
+    `=== 剧情罗盘调试日志 [${pcDebugScopeLabel(entry.scope)} · ${pcDebugStatusLabel(entry.status)}] ===`,
+    `时间：${pcFormatClock(entry.startedAt)} → ${pcFormatClock(entry.endedAt)}（总耗时 ${pcFormatDurationMs(entry.durationMs)}，首帧 ${entry.firstFrameMs === null ? '无' : pcFormatDurationMs(entry.firstFrameMs)}，首字 ${entry.firstOutputMs === null ? '无' : pcFormatDurationMs(entry.firstOutputMs)}）`,
+    `模型：${modelLabel}${entry.preset ? ` · 预设：${entry.preset}` : ''}${entry.idleTimeoutMs ? ` · 无输出超时：${Math.ceil(entry.idleTimeoutMs / 1000)}s` : ''}`,
+    `traceSessionId：${entry.traceSessionId || '无'}`,
+    `帧统计：attempts=${s.attempts || 0}, frames=${s.frameCount || 0}, valid=${s.validChunks || 0}, empty=${s.emptyChunks || 0}, reasoningChars=${s.reasoningChars || 0}, textChars=${s.textChars || 0}, toolCallDeltas=${s.toolCallDeltas || 0}, toolCalls=${s.toolCallsCount || 0}`
+  ]
+  if (entry.error) lines.push(`错误${entry.errorCode ? ` [${entry.errorCode}]` : ''}：${entry.error}`)
+  if (entry.finishReasons && entry.finishReasons.length > 0) lines.push(`结束原因：${entry.finishReasons.join(' | ')}`)
+  if (entry.reasoning) lines.push('\n--- 模型思考过程 (reasoning) ---\n' + entry.reasoning)
+  if (entry.text) lines.push('\n--- 模型正文输出 (text) ---\n' + entry.text)
+  if (entry.partialToolCalls && entry.partialToolCalls.length > 0) {
+    lines.push('\n--- 未闭合的工具调用流式参数 ---')
+    for (const pt of entry.partialToolCalls) {
+      lines.push(`[${pt.name}] (${pt.totalChars || 0} chars)\n${pt.argumentsText || '(空)'}`)
+    }
+  }
+  if (entry.toolCalls && entry.toolCalls.length > 0) {
+    lines.push('\n--- 工具调用记录 ---')
+    for (const tc of entry.toolCalls) {
+      lines.push(`[${tc.name}] ${tc.ok ? 'OK' : 'REJECT/ERR'} (${tc.durationMs || 0}ms)`)
+      if (tc.argsPreview) lines.push('入参：\n' + tc.argsPreview)
+      if (tc.error) lines.push('错误：' + tc.error)
+      else if (tc.resultPreview) lines.push('返回：' + tc.resultPreview)
+    }
+  }
+  if (entry.events && entry.events.length > 0) {
+    lines.push('\n--- 事件时间线 ---')
+    for (const ev of entry.events) {
+      lines.push(`+${ev.offsetMs}ms [${ev.kind}] ${ev.detail}`)
+    }
+  }
+  return lines.join('\n')
+}
+
+function PcDebugLogViewer({
+  logs,
+  selectedId,
+  onSelectId,
+  loading = false,
+  onRefresh,
+  onClear,
+  onCopy,
+  onOpenTrace,
+  onClose,
+  compact = false
+}) {
+  const list = Array.isArray(logs) ? logs : []
+  const current = list.find(item => item && item.id === selectedId) || list[0] || null
+  if (!current) {
+    return h('div', { className: compact ? 'pc-debug-drawer' : '' },
+      h('p', { className: 'pc-hint' }, loading ? '正在加载调试日志…' : '本局暂无剧情罗盘执行记录；执行一次推演、脑暴或拆书后会在此展示实际输出与事件明细。'))
+  }
+  const s = current.stats || {}
+  const modelLabel = current.model
+    ? [current.model.provider, current.model.model, current.model.reasoningEffort ? `(${current.model.reasoningEffort})` : ''].filter(Boolean).join(' / ')
+    : '未知模型'
+  const isZeroOutputFailure = current.status === 'failed'
+    && (s.validChunks || 0) === 0
+    && !current.reasoning
+    && !current.text
+    && (!current.toolCalls || current.toolCalls.length === 0)
+    && (!current.partialToolCalls || current.partialToolCalls.length === 0)
+  const hasActualOutput = Boolean(
+    current.reasoning
+    || current.text
+    || (current.toolCalls && current.toolCalls.length > 0)
+    || (current.partialToolCalls && current.partialToolCalls.length > 0)
+  )
+
+  return h('div', { className: compact ? 'pc-debug-drawer' : '', 'aria-label': '剧情罗盘调试日志' },
+    h('div', { className: 'pc-debug-head' },
+      list.length > 1
+        ? h('div', { className: 'pc-debug-tabs', role: 'group', 'aria-label': '最近运行记录' },
+            list.map((entry, idx) => h('button', {
+              key: entry.id || idx,
+              type: 'button',
+              className: 'pc-debug-run-chip'
+                + (entry.id === current.id ? ' is-active' : '')
+                + (entry.status === 'failed' ? ' is-failed' : ''),
+              onClick: () => onSelectId && onSelectId(entry.id)
+            }, `${pcDebugScopeLabel(entry.scope)} · ${pcDebugStatusLabel(entry.status)} · ${pcFormatClock(entry.startedAt)}`)))
+        : h('strong', { style: { fontSize: '12px' } }, `${pcDebugScopeLabel(current.scope)} · ${pcDebugStatusLabel(current.status)} · ${pcFormatClock(current.startedAt)}`),
+      h('div', { className: 'pc-btn-row' },
+        onCopy ? h(PcBtn, { small: true, onClick: () => onCopy(current) }, '复制日志') : null,
+        current.traceSessionId && onOpenTrace
+          ? h(PcBtn, { small: true, onClick: () => onOpenTrace(current.traceSessionId) }, '查看轨迹')
+          : null,
+        onRefresh ? h(PcBtn, { small: true, disabled: loading, onClick: onRefresh }, loading ? '加载中…' : '刷新') : null,
+        onClear ? h(PcBtn, { small: true, onClick: onClear }, '清空') : null,
+        onClose ? h('button', {
+          type: 'button',
+          className: 'pc-alert-close',
+          'aria-label': '收起调试日志',
+          title: '收起调试日志',
+          onClick: onClose
+        }, '×') : null)),
+
+    h('div', { className: 'pc-debug-meta' },
+      h('span', null, '模型：', h('code', null, modelLabel)),
+      h('span', null, '耗时：', h('code', null, pcFormatDurationMs(current.durationMs))),
+      h('span', null, '首字：', h('code', null, current.firstOutputMs === null ? '未收到' : pcFormatDurationMs(current.firstOutputMs))),
+      current.idleTimeoutMs ? h('span', null, '超时上限：', h('code', null, Math.ceil(current.idleTimeoutMs / 1000) + 's')) : null,
+      h('span', null, '帧统计：', h('code', null, `尝试 ${s.attempts || 0} / 有效块 ${s.validChunks || 0} / 空白块 ${s.emptyChunks || 0}`)),
+      h('span', null, '输出量：', h('code', null, `思考 ${s.reasoningChars || 0} 字 · 正文 ${s.textChars || 0} 字 · 工具 ${s.toolCallsCount || 0} 次`)),
+      current.traceSessionId ? h('span', null, '轨迹 ID：', h('code', null, current.traceSessionId)) : null),
+
+    current.error ? h('div', { className: 'pc-debug-diagnosis' },
+      h('strong', null, current.errorCode ? `错误 [${current.errorCode}]：` : '错误：'),
+      current.error) : null,
+
+    isZeroOutputFailure ? h('div', { className: 'pc-debug-diagnosis' },
+      `本次调用未收到模型返回的任何有效文本、思考或工具参数（共收到 ${s.frameCount || 0} 帧，其中空白/心跳帧 ${s.emptyChunks || 0} 帧）。常见原因：上游 API 排队过久、中转网关阻塞、或隐藏思考模型静默思考时间超过当前无输出超时上限（可在「设置 → 无输出超时上限」调高至 8–10 分钟）。`) : null,
+
+    !hasActualOutput && !isZeroOutputFailure
+      ? h('p', { className: 'pc-hint' }, '本次运行未捕获到流式文本、思考或工具输出。')
+      : null,
+
+    current.reasoning ? h('details', { className: 'pc-debug-block', open: current.status === 'failed' },
+      h('summary', null, `模型思考过程（${s.reasoningChars || current.reasoning.length} 字${current.reasoningTruncated ? '，已截断' : ''}）`),
+      h('pre', { className: 'pc-debug-pre' }, current.reasoning)) : null,
+
+    current.text ? h('details', { className: 'pc-debug-block', open: current.status === 'failed' },
+      h('summary', null, `模型实际正文输出（${s.textChars || current.text.length} 字${current.textTruncated ? '，已截断' : ''}）`),
+      h('pre', { className: 'pc-debug-pre' }, current.text)) : null,
+
+    current.partialToolCalls && current.partialToolCalls.length > 0
+      ? h('details', { className: 'pc-debug-block', open: true },
+          h('summary', null, `未闭合/流式工具调用参数（${current.partialToolCalls.length} 个）`),
+          current.partialToolCalls.map((pt, idx) => h('div', { key: idx, className: 'pc-debug-tool' },
+            h('strong', null, `${pt.name}（已输出 ${pt.totalChars || 0} 字符）`),
+            h('pre', { className: 'pc-debug-pre' }, pt.argumentsText || '(空)'))))
+      : null,
+
+    current.toolCalls && current.toolCalls.length > 0
+      ? h('details', { className: 'pc-debug-block', open: current.status === 'failed' },
+          h('summary', null, `工具调用记录（${current.toolCalls.length} 次）`),
+          current.toolCalls.map((tc, idx) => h('div', { key: idx, className: 'pc-debug-tool' },
+            h('div', null,
+              h('strong', null, `${tc.name}`),
+              ` · ${tc.ok ? '✓ 成功' : '✕ 拒绝/失败'} · ${tc.durationMs || 0}ms`),
+            tc.error ? h('div', { style: { color: '#d94f4f', marginTop: '2px' } }, '错误：' + tc.error) : null,
+            tc.argsPreview ? h('pre', { className: 'pc-debug-pre' }, tc.argsPreview) : null,
+            tc.resultPreview ? h('pre', { className: 'pc-debug-pre' }, '返回：' + tc.resultPreview) : null)))
+      : null,
+
+    current.events && current.events.length > 0
+      ? h('details', { className: 'pc-debug-block', open: isZeroOutputFailure },
+          h('summary', null, `事件时间线（${current.events.length} 条）`),
+          h('ul', { className: 'pc-debug-events' },
+            current.events.map((ev, idx) => h('li', { key: idx },
+              h('span', { className: 'is-time' }, '+' + pcFormatDurationMs(ev.offsetMs)),
+              h('span', null, `[${ev.kind}] ${ev.detail}`)))))
+      : null)
+}
+
+function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
   const sessionId = String(gameId || '')
   const { state, setState, refresh } = usePlotCompassState(ui, sessionId)
   const canOpenScriptLibrary = Boolean(ui && typeof ui.openPanel === 'function')
@@ -1355,7 +1579,17 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
   const [expandedBlueprintId, setExpandedBlueprintId] = useState('')
   const [cursorUnitsOpen, setCursorUnitsOpen] = useState(false)
   const [confirmDeleteBpId, setConfirmDeleteBpId] = useState('')
+  const [debugDrawerOpen, setDebugDrawerOpen] = useState(false)
+  const [selectedDebugLogId, setSelectedDebugLogId] = useState('')
+  const [fullDebugLogs, setFullDebugLogs] = useState(null)
+  const [loadingDebugLogs, setLoadingDebugLogs] = useState(false)
   const toastTimer = pcUseRef(null)
+
+  useEffect(() => {
+    setFullDebugLogs(null)
+    setSelectedDebugLogId('')
+    setDebugDrawerOpen(false)
+  }, [sessionId])
 
   useEffect(() => { pcRevealHelp(overviewHelpOpen, overviewHelpRef.current) }, [overviewHelpOpen])
 
@@ -1820,6 +2054,102 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
     } finally {
       setBusyAction('')
     }
+  }
+
+  const idleTimeoutSec = Number(state.idleTimeoutSec) > 0 ? Number(state.idleTimeoutSec) : PC_IDLE_TIMEOUT_DEFAULT_SEC
+  const stateDebugLogs = Array.isArray(state.debugLogs) ? state.debugLogs : []
+  const activeDebugLogs = Array.isArray(fullDebugLogs) && fullDebugLogs.length >= stateDebugLogs.length
+    ? fullDebugLogs
+    : stateDebugLogs
+
+  async function saveIdleTimeout(nextSec) {
+    if (busyAction) return
+    setBusyAction('idleTimeout')
+    setLocalError('')
+    setLocalNotice('')
+    try {
+      const res = await pcCall(ui, 'plot-compass:set-timeout', { gameId: sessionId, idleTimeoutSec: nextSec })
+      const savedSec = Number(res && res.idleTimeoutSec) || nextSec
+      setState(prev => ({ ...prev, idleTimeoutSec: savedSec }))
+      notify(`已将剧情罗盘无输出超时调整为 ${Math.round(savedSec / 60)} 分钟（${savedSec} 秒，全局生效）。`)
+    } catch (err) {
+      setLocalError(String(err && err.message || err))
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function loadFullDebugLogs() {
+    if (!sessionId || loadingDebugLogs) return
+    setLoadingDebugLogs(true)
+    try {
+      const res = await pcCall(ui, 'plot-compass:debug-logs', { gameId: sessionId })
+      if (Array.isArray(res && res.debugLogs)) {
+        setFullDebugLogs(res.debugLogs)
+        setState(prev => ({ ...prev, debugLogs: res.debugLogs }))
+      }
+    } catch (err) {
+      setLocalError(String(err && err.message || err))
+    } finally {
+      setLoadingDebugLogs(false)
+    }
+  }
+
+  async function clearDebugLogs() {
+    if (!sessionId || busyAction) return
+    setBusyAction('clearDebugLogs')
+    try {
+      await pcCall(ui, 'plot-compass:clear-debug-logs', { gameId: sessionId })
+      setFullDebugLogs([])
+      setSelectedDebugLogId('')
+      setState(prev => ({ ...prev, debugLogs: [] }))
+      notify('已清空本局剧情罗盘调试日志。')
+    } catch (err) {
+      setLocalError(String(err && err.message || err))
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function copyDebugLog(entry) {
+    const text = pcFormatDebugLogForCopy(entry)
+    if (!text) return
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text)
+        notify('已复制完整调试日志到剪贴板。')
+        return
+      }
+    } catch {}
+    notify('当前环境不支持自动复制，请直接展开日志内容手动复制。', 'alert')
+  }
+
+  async function openTraceSession(traceId) {
+    const id = String(traceId || '').trim()
+    if (!id) return
+    if (typeof openTrace !== 'function') {
+      setLocalError('当前界面无法打开子代理轨迹。')
+      return
+    }
+    try {
+      await openTrace({ parentSessionId: sessionId, childSessionId: id, mode: 'unknown' })
+    } catch (err) {
+      setLocalError(String(err && err.message || err))
+    }
+  }
+
+  function toggleDebugDrawer(preferredScope) {
+    setDebugDrawerOpen(prev => {
+      const next = !prev
+      if (next) {
+        if (preferredScope) {
+          const hit = activeDebugLogs.find(item => item && item.scope === preferredScope)
+          if (hit && hit.id) setSelectedDebugLogId(hit.id)
+        }
+        void loadFullDebugLogs()
+      }
+      return next
+    })
   }
 
   async function toggleEnabled(nextEnabled) {
@@ -3152,7 +3482,41 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
               h('option', { value: '' }, '推理强度：模型默认'),
               effortVal && !compassEfforts.some(item => item.id === effortVal) ? h('option', { value: effortVal }, effortVal) : null,
               compassEfforts.map(item => h('option', { key: item.id, value: item.id }, item.name || item.id))) : null)
-        })() : null)),
+        })() : null),
+
+      h(PcRow, {
+        stacked: true,
+        title: '无输出超时上限',
+        helpTitle: '无输出超时上限',
+        help: PC_HELP.idleTimeout,
+        sub: `当前：连续 ${Math.round(idleTimeoutSec / 60)} 分钟（${idleTimeoutSec} 秒）无有效输出后停止等待`
+      },
+        h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': '剧情罗盘无输出超时上限' },
+          PC_IDLE_TIMEOUT_PRESETS.map(opt => h('button', {
+            key: opt.value,
+            type: 'button',
+            className: 'pc-chip' + (idleTimeoutSec === opt.value ? ' is-selected' : ''),
+            'aria-pressed': idleTimeoutSec === opt.value ? 'true' : 'false',
+            disabled: Boolean(busyAction),
+            onClick: () => saveIdleTimeout(opt.value)
+          }, opt.label))))),
+
+    h(PcSection, {
+      title: '调试日志',
+      helpTitle: '调试日志',
+      note: activeDebugLogs.length ? `最近 ${activeDebugLogs.length} 次` : '本局运行记录',
+      help: PC_HELP.debugLogs
+    },
+      h(PcDebugLogViewer, {
+        logs: activeDebugLogs,
+        selectedId: selectedDebugLogId,
+        onSelectId: setSelectedDebugLogId,
+        loading: loadingDebugLogs,
+        onRefresh: loadFullDebugLogs,
+        onClear: activeDebugLogs.length ? clearDebugLogs : null,
+        onCopy: copyDebugLog,
+        onOpenTrace: typeof openTrace === 'function' ? openTraceSession : null
+      })),
 
     h('p', { className: 'pc-hint' }, '以上改动即时生效并自动保存，无需手动提交；面板重新打开或切换对话都会保留。'))
 
@@ -3853,6 +4217,16 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
           h('strong', { className: 'pc-alert-title' }, pcTaskFailureTitle(task.scope)),
           h('span', null, pcTaskFailureDetail(task))),
         h('div', { className: 'pc-alert-actions' },
+          h(PcBtn, {
+            small: true,
+            onClick: () => toggleDebugDrawer(task.scope || 'all')
+          }, debugDrawerOpen ? '收起日志' : '调试日志'),
+          (task.traceSessionId || (activeDebugLogs[0] && activeDebugLogs[0].traceSessionId)) && typeof openTrace === 'function'
+            ? h(PcBtn, {
+                small: true,
+                onClick: () => openTraceSession(task.traceSessionId || (activeDebugLogs[0] && activeDebugLogs[0].traceSessionId))
+              }, '查看轨迹')
+            : null,
           task.scope !== 'chat'
             ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => runGenerate(task.scope || 'all') }, '重试')
             : (retryableChatPrompt
@@ -3870,6 +4244,13 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
           h('strong', { className: 'pc-alert-title' }, '小说拆书失败'),
           h('span', null, pcNovelFailureDetail(novelTask))),
         h('div', { className: 'pc-alert-actions' },
+          h(PcBtn, {
+            small: true,
+            onClick: () => toggleDebugDrawer('novel')
+          }, debugDrawerOpen ? '收起日志' : '调试日志'),
+          novelTask.traceSessionId && typeof openTrace === 'function'
+            ? h(PcBtn, { small: true, onClick: () => openTraceSession(novelTask.traceSessionId) }, '查看轨迹')
+            : null,
           panelTab !== 'novel' ? h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, '查看') : null,
           h('button', {
             type: 'button',
@@ -3878,6 +4259,18 @@ function PlotCompassPanel({ ui, gameId, visible = true }) {
             title: '关闭拆书失败提示',
             onClick: () => dismissFailure('novel')
           }, '×'))) : null,
+      compassEnabled && debugDrawerOpen ? h(PcDebugLogViewer, {
+        compact: true,
+        logs: activeDebugLogs,
+        selectedId: selectedDebugLogId,
+        onSelectId: setSelectedDebugLogId,
+        loading: loadingDebugLogs,
+        onRefresh: loadFullDebugLogs,
+        onClear: activeDebugLogs.length ? clearDebugLogs : null,
+        onCopy: copyDebugLog,
+        onOpenTrace: typeof openTrace === 'function' ? openTraceSession : null,
+        onClose: () => setDebugDrawerOpen(false)
+      }) : null,
       localError ? h('div', { className: 'pc-alert is-error', role: 'alert' },
         h('div', { className: 'pc-alert-body' },
           h('span', null, localError)),

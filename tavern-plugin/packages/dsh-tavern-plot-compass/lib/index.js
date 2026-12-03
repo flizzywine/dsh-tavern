@@ -13,11 +13,13 @@ import {
 } from './plot-compass.js'
 import { normalizeNovelBlueprints } from './novel-reference.js'
 import {
+  PLOT_COMPASS_DEFAULT_IDLE_TIMEOUT_SEC,
   createPlotCompassService,
   extractSectionsFallback,
   historyToMessages,
   latestTurnFromHistory,
   normalizeGameRecord,
+  normalizePlotCompassIdleTimeoutSec,
   normalizePlotCompassModel
 } from './plot-compass-service.js'
 
@@ -53,6 +55,7 @@ function normalizeGlobalDefaults(raw) {
     maxRoutes,
     attachPreset: normalizePlotCompassAttachPreset(src.attachPreset) || 'off',
     modelSelection: normalizePlotCompassModel(src.modelSelection) || 'background',
+    idleTimeoutSec: normalizePlotCompassIdleTimeoutSec(src.idleTimeoutSec) || PLOT_COMPASS_DEFAULT_IDLE_TIMEOUT_SEC,
     novelBlueprints: normalizeNovelBlueprints(src.novelBlueprints)
   }
 }
@@ -150,6 +153,9 @@ export function apply(ctx, options = {}) {
         hasExplicitGlobalModel = true
         modelChanged = true
       }
+      if (patch.idleTimeoutSec !== undefined && normalizePlotCompassIdleTimeoutSec(patch.idleTimeoutSec)) {
+        modelChanged = true
+      }
       const updated = normalizeGlobalDefaults({ ...prev, ...patch })
       globalCache = updated
       try {
@@ -172,6 +178,13 @@ export function apply(ctx, options = {}) {
     if (id) knownGameIds.add(id)
     const saved = await saveDefaults({ modelSelection: model })
     return saved.modelSelection
+  }
+
+  async function saveGlobalIdleTimeoutSec(idleTimeoutSec, gameId) {
+    const id = str(gameId)
+    if (id) knownGameIds.add(id)
+    const saved = await saveDefaults({ idleTimeoutSec })
+    return saved.idleTimeoutSec
   }
 
   const blueprintStore = {
@@ -297,7 +310,8 @@ export function apply(ctx, options = {}) {
       const defaults = await readDefaults()
       if (publishSeqByGame.get(id) !== seq) return
       const fullData = service.viewState(record, id, turn, defaults.modelSelection, {
-        novelBlueprints: defaults.novelBlueprints
+        novelBlueprints: defaults.novelBlueprints,
+        idleTimeoutSec: defaults.idleTimeoutSec
       })
       try {
         await tavern.publishState({
@@ -313,7 +327,9 @@ export function apply(ctx, options = {}) {
           const compactData = {
             enabled: fullData.enabled,
             modelSelection: fullData.modelSelection,
+            idleTimeoutSec: fullData.idleTimeoutSec,
             plotCompassTask: fullData.plotCompassTask,
+            debugLogs: Array.isArray(fullData.debugLogs) ? fullData.debugLogs.slice(0, 2) : [],
             novelBlueprintTask: fullData.novelBlueprintTask,
             latestAssistantTurn: fullData.latestAssistantTurn,
             scriptLibraryAvailable: fullData.scriptLibraryAvailable
@@ -432,7 +448,7 @@ export function apply(ctx, options = {}) {
     }
   }
 
-  async function runAgent({ gameId, selection, preset, temperature, signal, system, prompt, tools, maxToolCalls, stopToolsWhen, acceptWithoutText, onToolCall, onProgress }) {
+  async function runAgent({ gameId, selection, preset, idleTimeoutMs, temperature, signal, system, prompt, tools, maxToolCalls, stopToolsWhen, acceptWithoutText, onToolCall, onProgress }) {
     if (typeof tavern.runTask !== 'function') {
       throw new Error('当前宿主不支持插件后台任务 runTask')
     }
@@ -453,6 +469,7 @@ export function apply(ctx, options = {}) {
       system,
       selection,
       ...(preset !== undefined ? { preset } : {}),
+      ...(Number.isFinite(Number(idleTimeoutMs)) && Number(idleTimeoutMs) > 0 ? { idleTimeoutMs: Number(idleTimeoutMs) } : {}),
       temperature,
       maxToolCalls,
       stopToolsWhen,
@@ -530,7 +547,9 @@ export function apply(ctx, options = {}) {
       readGame,
       updateGame,
       readModel: async () => (await readDefaults()).modelSelection,
-      saveModel: saveGlobalModel
+      saveModel: saveGlobalModel,
+      readIdleTimeoutSec: async () => (await readDefaults()).idleTimeoutSec,
+      saveIdleTimeoutSec: saveGlobalIdleTimeoutSec
     },
     contextReader,
     promptText: () => plannerPrompt,
@@ -691,7 +710,8 @@ export function apply(ctx, options = {}) {
     return {
       ok: true,
       ...service.viewState(record, gameId, turn, defaults.modelSelection, {
-        novelBlueprints: defaults.novelBlueprints
+        novelBlueprints: defaults.novelBlueprints,
+        idleTimeoutSec: defaults.idleTimeoutSec
       })
     }
   })
@@ -703,6 +723,23 @@ export function apply(ctx, options = {}) {
 
   handle('plot-compass:set-model', async ({ gameId, model } = {}) => {
     const result = await service.setModel({ gameId, model })
+    return { ok: true, ...result }
+  })
+
+  handle('plot-compass:set-timeout', async ({ gameId, idleTimeoutSec } = {}) => {
+    const result = await service.setIdleTimeout({ gameId, idleTimeoutSec })
+    return { ok: true, ...result }
+  })
+
+  handle('plot-compass:debug-logs', async ({ gameId } = {}) => {
+    if (!gameId) return { ok: false, error: '缺少 gameId' }
+    const result = await service.getDebugLogs({ gameId })
+    return { ok: true, ...result }
+  })
+
+  handle('plot-compass:clear-debug-logs', async ({ gameId } = {}) => {
+    if (!gameId) return { ok: false, error: '缺少 gameId' }
+    const result = await service.clearDebugLogs({ gameId })
     return { ok: true, ...result }
   })
 

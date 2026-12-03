@@ -3,11 +3,17 @@ function backgroundWaitMessage(progress, now) {
     const plugin = progress.plugin ? "插件「" + progress.plugin + "」正在结算。" : "";
     return plugin + backgroundPhaseMessage(progress, now);
 }
+function formatBackgroundIdleLimit(idleTimeoutMs) {
+    const ms = Number(idleTimeoutMs);
+    if (!Number.isFinite(ms) || ms <= 0) return "5 分钟";
+    if (ms >= 60000 && ms % 60000 === 0) return Math.round(ms / 60000) + " 分钟";
+    return Math.ceil(ms / 1000) + " 秒";
+}
 function backgroundPhaseMessage(progress, now) {
     if (progress.phase === "model") {
         return now - progress.lastProgressAt < 15000
             ? "模型仍在输出思考、正文或工具参数，后台任务尚未完成。可以继续等待或停止后台；已生成的正文会保留。"
-            : "正在等待模型 API 的有效输出。连续 5 分钟没有有效输出会停止并报错；也可以现在停止后台，保留已生成的正文。";
+            : "正在等待模型 API 的有效输出。连续 " + formatBackgroundIdleLimit(progress.idleTimeoutMs) + " 没有有效输出会停止并报错；也可以现在停止后台，保留已生成的正文。";
     }
     return progress.phase === "tool"
         ? "正在执行后台工具或等待人物卡变量处理。若长时间没有完成，可以停止后台；已生成的正文会保留。"

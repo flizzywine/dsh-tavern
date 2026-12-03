@@ -3748,3 +3748,214 @@ test('剧情罗盘提示词、工具 Schema 与正文/脑暴注入全面反说�
   assert.match(PLOT_COMPASS_BRAINSTORM_SYSTEM, /Anti-Preachiness/)
   assert.match(PLOT_COMPASS_SUGGESTIONS_SYSTEM, /ZERO preachiness/)
 })
+
+test('剧情罗盘调试日志与自定义无输出超时：失败保留 traceSessionId、流式思考/正文/半截工具参数、dismissError 不丢失且可配置超时', async () => {
+  const { apply } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/index.js')
+  const { createPlotCompassService } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass-service.js')
+  let gameData = { enabled: true }
+  let pluginData = null
+  const handlers = new Map()
+  const runTaskCalls = []
+
+  apply({
+    tavern: {
+      readGameData: async () => ({ data: structuredClone(gameData) }),
+      saveGameData: async ({ data }) => { gameData = structuredClone(data) },
+      readPluginData: async () => ({ data: structuredClone(pluginData) }),
+      savePluginData: async ({ data }) => { pluginData = structuredClone(data) },
+      getTurnState: async () => ({ turn: 3, text: '苏晚在廊下停步。', variables: {} }),
+      getPlayMaterial: async () => ({
+        card: { name: '苏晚', description: '冷面剑修' },
+        playerName: '沈砚',
+        turns: [{ turn: 3, input: '我追上去问她', text: '苏晚在廊下停步。' }]
+      }),
+      backgroundModel: async () => ({ provider: 'deepseek', model: 'deepseek-reasoner' }),
+      runTask: async input => {
+        runTaskCalls.push(input)
+        input.onProgress?.({ type: 'session', traceSessionId: 'trace-timeout-1', selection: input.selection })
+        input.onProgress?.({ type: 'frame', frame: { type: 'start', attemptId: 'att-1' } })
+        input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'reasoning-delta', text: '先梳理苏晚此刻的试探意图…' } } })
+        input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'text-delta', text: '准备提交路线。' } } })
+        input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'text-delta', text: '   ' } } })
+        input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'tool-call-delta', index: 0, name: 'plot_compass_submit', argumentsDelta: '{"shortTerm":[{"tag":"试探"' } } })
+        const err = Object.assign(new Error('后台模型连续 480 秒没有有效输出，已停止等待。'), {
+          code: 'BACKGROUND_MODEL_IDLE_TIMEOUT',
+          traceSessionId: 'trace-timeout-1'
+        })
+        throw err
+      },
+      handle: (name, fn) => { handlers.set(name, fn); return () => handlers.delete(name) },
+      publishState: async () => {}
+    }
+  })
+
+  // 1) 默认超时为 300 秒，调整为 480 秒后全局生效并透传 idleTimeoutMs
+  const initialState = await handlers.get('plot-compass:state')({ gameId: 'g-dbg' })
+  assert.equal(initialState.idleTimeoutSec, 300)
+
+  const setTimeoutRes = await handlers.get('plot-compass:set-timeout')({ gameId: 'g-dbg', idleTimeoutSec: 480 })
+  assert.equal(setTimeoutRes.idleTimeoutSec, 480)
+  assert.equal(pluginData.idleTimeoutSec, 480)
+
+  // 2) 执行推演触发超时失败，验证 traceSessionId、思考、正文、半截工具参数和统计均被记录
+  const genRes = await handlers.get('plot-compass:generate')({ gameId: 'g-dbg', scope: 'all', wait: true })
+  assert.equal(genRes.plotCompassTask.status, 'failed')
+  assert.equal(genRes.plotCompassTask.traceSessionId, 'trace-timeout-1')
+  assert.equal(runTaskCalls.length, 1)
+  assert.equal(runTaskCalls[0].idleTimeoutMs, 480000)
+
+  const logsRes = await handlers.get('plot-compass:debug-logs')({ gameId: 'g-dbg' })
+  assert.equal(logsRes.debugLogs.length, 1)
+  const entry = logsRes.debugLogs[0]
+  assert.equal(entry.status, 'failed')
+  assert.equal(entry.errorCode, 'BACKGROUND_MODEL_IDLE_TIMEOUT')
+  assert.equal(entry.traceSessionId, 'trace-timeout-1')
+  assert.equal(entry.idleTimeoutMs, 480000)
+  assert.match(entry.reasoning, /先梳理苏晚此刻的试探意图/)
+  assert.match(entry.text, /准备提交路线/)
+  assert.equal(entry.stats.emptyChunks, 1)
+  assert.equal(entry.partialToolCalls.length, 1)
+  assert.equal(entry.partialToolCalls[0].name, 'plot_compass_submit')
+  assert.match(entry.partialToolCalls[0].argumentsText, /"tag":"试探"/)
+
+  // 3) dismissError 清除失败红条但保留调试日志，clear-debug-logs 才清空
+  await handlers.get('plot-compass:dismiss-error')({ gameId: 'g-dbg', kind: 'task' })
+  const afterDismiss = await handlers.get('plot-compass:state')({ gameId: 'g-dbg' })
+  assert.equal(afterDismiss.plotCompassTask.status, 'idle')
+  assert.equal(afterDismiss.debugLogs.length, 1)
+
+  await handlers.get('plot-compass:clear-debug-logs')({ gameId: 'g-dbg' })
+  const afterClear = await handlers.get('plot-compass:debug-logs')({ gameId: 'g-dbg' })
+  assert.equal(afterClear.debugLogs.length, 0)
+
+  // 4) 验证 service.setIdleTimeout 对越界值钳制
+  const memSvc = createPlotCompassService({
+    store: { readGame: async () => ({ enabled: true }), updateGame: async (_id, fn) => fn({ enabled: true }) },
+    contextReader: { load: async () => ({ card: { name: 'A' }, messages: [], basedOnTurn: 1 }), latestTurn: async () => 1 },
+    promptText: 'sys',
+    resolveModel: async () => ({ provider: 'p', model: 'm' }),
+    runAgent: async () => ({ text: '' })
+  })
+  assert.equal((await memSvc.setIdleTimeout({ gameId: 'g1', idleTimeoutSec: 9999 })).idleTimeoutSec, 600)
+  assert.equal((await memSvc.setIdleTimeout({ gameId: 'g1', idleTimeoutSec: 10 })).idleTimeoutSec, 60)
+})
+
+test('剧情罗盘调试日志与超时配置 UI：失败告警展开查看实际输出与子代理轨迹，设置页切换超时上限', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    document: dom.window.document,
+    setTimeout,
+    clearTimeout,
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const rpcCalls = []
+  const openedTraces = []
+  const sampleLog = {
+    id: 'pcrun-1',
+    scope: 'all',
+    status: 'failed',
+    startedAt: 1000,
+    endedAt: 91000,
+    durationMs: 90000,
+    firstFrameMs: 500,
+    firstOutputMs: 1200,
+    idleTimeoutMs: 300000,
+    model: { provider: 'deepseek', model: 'deepseek-reasoner' },
+    traceSessionId: 'trace-ui-9',
+    error: '后台模型连续 300 秒没有有效输出，已停止等待。',
+    errorCode: 'BACKGROUND_MODEL_IDLE_TIMEOUT',
+    stats: { attempts: 1, frameCount: 4, validChunks: 3, emptyChunks: 1, reasoningChars: 12, textChars: 8, toolCallDeltas: 1, toolCallsCount: 0 },
+    reasoning: '测试思考片段：先观察局势',
+    text: '测试实际输出正文',
+    toolCalls: [],
+    partialToolCalls: [{ name: 'plot_compass_submit', argumentsText: '{"shortTerm":[', totalChars: 14 }],
+    finishReasons: [],
+    events: [{ offsetMs: 0, kind: 'attempt-start', detail: '第 1 轮请求开始' }]
+  }
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    idleTimeoutSec: 300,
+    latestAssistantTurn: 3,
+    plotCompassTask: { status: 'failed', scope: 'all', error: sampleLog.error, updatedAt: 91000, traceSessionId: 'trace-ui-9' },
+    debugLogs: [sampleLog],
+    novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '', updatedAt: 0 },
+    plotCompass: emptyPlotCompass()
+  }
+
+  const ui = {
+    watchState: () => () => {},
+    async callHost(name, args) {
+      rpcCalls.push([name, args])
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:debug-logs') return { ok: true, debugLogs: [structuredClone(sampleLog)] }
+      if (name === 'plot-compass:set-timeout') {
+        statePayload.idleTimeoutSec = args.idleTimeoutSec
+        return { ok: true, idleTimeoutSec: args.idleTimeoutSec }
+      }
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+  await act(async () => {
+    root.render(React.createElement(mod.PlotCompassPanel, {
+      ui,
+      gameId: 'g-ui-dbg',
+      visible: true,
+      openTrace: target => { openedTraces.push(target) }
+    }))
+  })
+
+  // 1) 失败告警上存在「调试日志」和「查看轨迹」按钮
+  const debugBtn = [...host.querySelectorAll('.pc-alert-actions button')].find(b => b.textContent === '调试日志')
+  const traceBtn = [...host.querySelectorAll('.pc-alert-actions button')].find(b => b.textContent === '查看轨迹')
+  assert.ok(debugBtn, '失败告警应显示「调试日志」按钮')
+  assert.ok(traceBtn, '有 traceSessionId 时应显示「查看轨迹」按钮')
+
+  await act(async () => { debugBtn.click() })
+  assert.match(host.textContent, /测试思考片段：先观察局势/)
+  assert.match(host.textContent, /测试实际输出正文/)
+  assert.match(host.textContent, /未闭合\/流式工具调用参数/)
+  assert.ok(rpcCalls.some(([name]) => name === 'plot-compass:debug-logs'))
+
+  await act(async () => { traceBtn.click() })
+  assert.deepEqual(JSON.parse(JSON.stringify(openedTraces)), [{ parentSessionId: 'g-ui-dbg', childSessionId: 'trace-ui-9', mode: 'unknown' }])
+
+  // 2) 切到设置页，切换「无输出超时上限」为 8 分钟（480 秒）
+  const settingsTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.includes('设置'))
+  assert.ok(settingsTab)
+  await act(async () => { settingsTab.click() })
+  const timeoutBtn = [...host.querySelectorAll('[aria-label="剧情罗盘无输出超时上限"] button')].find(b => b.textContent === '8 分钟')
+  assert.ok(timeoutBtn)
+  await act(async () => { timeoutBtn.click() })
+  assert.ok(rpcCalls.some(([name, args]) => name === 'plot-compass:set-timeout' && args.idleTimeoutSec === 480))
+
+  await act(async () => { root.unmount() })
+})

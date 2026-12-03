@@ -25,13 +25,13 @@ test('sending during a silent settlement waits for its failure receipt, then sta
     // the tasks the next turn waits for (upstream workflow.beforeNextTurn: settlement, plugin tasks).
     queueBackground:id=>jobs.start(id),beforeNextTurn:chat=>jobs.pending(chat.id),
     turns:{async finalize(){},async discard(){},async prepare(){
-      assert.equal(chat.settleStatus,'failed');assert.match(chat.settleError,/90 秒/)
+      assert.equal(chat.settleStatus,'failed');assert.match(chat.settleError,/300 秒/)
       assert.deepEqual(chat.variables,{location:'last-confirmed'});prepared++
     }}
   })
   const next=handoff.prepare({sessionId:'s',turn:10,userText:'前往医院'})
   await new Promise(resolve=>setImmediate(resolve))
-  t.mock.timers.tick(89999)
+  t.mock.timers.tick(299999)
   assert.equal(prepared,0)
   t.mock.timers.tick(1)
   await Promise.all([previous,next])

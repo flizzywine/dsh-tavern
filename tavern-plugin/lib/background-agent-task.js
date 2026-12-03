@@ -97,6 +97,8 @@ export function traceError(error, traceSessionId, task) {
     : task === 'character-design' ? '人物设计失败' : '后台候选生成失败'
   const wrapped = new Error(str(error && error.message || error) || fallback, { cause: error })
   wrapped.traceSessionId = traceSessionId
+  if (error && typeof error.code === 'string' && error.code) wrapped.code = error.code
+  if (error && error.diagnostics && typeof error.diagnostics === 'object') wrapped.diagnostics = error.diagnostics
   return wrapped
 }
 
@@ -546,7 +548,10 @@ export function createBackgroundAgentTask(options) {
       failure.code = 'BACKGROUND_REWIND_FAILED'
       throw failure
     }
-    const progress = createBackgroundProgress({idleMs:options.modelIdleTimeoutMs, onCancel:()=>{state.abandoned=true;agent.cancel?.({kind:'user'})}})
+    const idleMs = Number.isFinite(Number(input.idleTimeoutMs)) && Number(input.idleTimeoutMs) > 0
+      ? Number(input.idleTimeoutMs)
+      : options.modelIdleTimeoutMs
+    const progress = createBackgroundProgress({idleMs, onCancel:()=>{state.abandoned=true;agent.cancel?.({kind:'user'})}})
     state.progress=progress
     runtimeInput.signal=input.signal ? AbortSignal.any([input.signal,progress.signal]) : progress.signal
     const removeTaskTools = installTaskTools(state, runtimeInput, agent.session)
@@ -694,7 +699,10 @@ export function createBackgroundAgentTask(options) {
       system: bytes(snapshot.messages.filter(message => message.role === 'system')),
       messages: bytes(snapshot.messages), instruction: bytes(instruction)
     }, toolSchemaBytes: bytes(request.tools ?? []) }
-    const progress = createBackgroundProgress({ idleMs: options.modelIdleTimeoutMs, onCancel: () => {
+    const sharedIdleMs = Number.isFinite(Number(state.input?.idleTimeoutMs)) && Number(state.input.idleTimeoutMs) > 0
+      ? Number(state.input.idleTimeoutMs)
+      : options.modelIdleTimeoutMs
+    const progress = createBackgroundProgress({ idleMs: sharedIdleMs, onCancel: () => {
       state.sharedRequest = null
       state.sharedAnchor = null
     } })

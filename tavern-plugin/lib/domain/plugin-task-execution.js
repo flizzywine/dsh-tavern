@@ -101,7 +101,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }
   }
 
-  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall, preset } = {}, { writingPreparation, onToolResult } = {}) {
+  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall, preset, idleTimeoutMs } = {}, { writingPreparation, onToolResult } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -114,6 +114,12 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     if (fromUser !== undefined && typeof fromUser !== 'boolean') throw new TypeError('fromUser 必须是布尔值')
     if (system !== undefined && typeof system !== 'string') throw new TypeError('system 必须是字符串')
     if (onProgress !== undefined && typeof onProgress !== 'function') throw new TypeError('onProgress 必须是函数')
+    let normalizedIdleTimeoutMs
+    if (idleTimeoutMs !== undefined) {
+      const parsedIdle = Number(idleTimeoutMs)
+      if (!Number.isFinite(parsedIdle) || parsedIdle <= 0) throw new TypeError('idleTimeoutMs 必须是正数')
+      normalizedIdleTimeoutMs = Math.max(1000, Math.min(TASK_TIMEOUT_MS, Math.round(parsedIdle)))
+    }
     let normalizedPreset
     if (preset !== undefined) {
       if (preset === 'off' || preset === false) normalizedPreset = 'off'
@@ -211,7 +217,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         ...(Number.isSafeInteger(Number(maxToolCalls)) ? { maxToolCalls: callLimit } : {}),
         ...(typeof stopToolsWhen === 'function' ? { stopToolsWhen } : {}),
         ...(typeof acceptWithoutText === 'function' ? { acceptWithoutText } : acceptWithoutText === true ? { acceptWithoutText: () => true } : {}),
-        ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {})
+        ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {}),
+        ...(normalizedIdleTimeoutMs !== undefined ? { idleTimeoutMs: normalizedIdleTimeoutMs } : {})
       }), '后台任务', TASK_TIMEOUT_MS)
       return {
         text: String(result?.text || ''),
