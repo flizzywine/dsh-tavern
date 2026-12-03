@@ -107,6 +107,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     clearTimeout(stage.timer)
     await Promise.all(stage.ready.map(({ preview }) => cancelPack(stage.library, preview)))
   }
+  const skinNotices = (label, preview) => (preview.skippedSkins || []).map(skin => `素材包「${label}」的皮肤「${skin.name}」不兼容，已跳过皮肤；其他素材不受影响`)
   const packFailure = (label, reason) => `素材包「${label}」未装入：${reason}`
   function packError(error) {
     if (error?.code === 'ENOSPC') return '磁盘空间不够，请腾出空间后重新导入'
@@ -144,6 +145,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
           packBackups.list.push(kept)
         }
         await library.applyImport({ inspectionId: preview.inspectionId, decision, expectedRevision: preview.expectedRevision })
+        notices.push(...skinNotices(label, preview))
       } catch (error) {
         await cancelPack(library, preview)
         notices.push(packFailure(label, packError(error)))
@@ -163,13 +165,14 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       const icon = cardCoverAsset(data.assets)
       const coverType = icon && COVER_TYPES[str(icon.ext).toLowerCase()], coverBytes = coverType && archive.resolve(icon.uri)
       const stage = await inspectCardPacks(zip, archive.packs, hash)
+      const notices = [...stage.notices, ...stage.ready.flatMap(({label, preview}) => skinNotices(label, preview))]
       const packs = stage.ready.filter(({ preview }) => packConflict(preview)).map(({ pack, label, preview }) => ({ packId: pack.id, title: label, choices: preview.choices, removed: preview.removed || [] }))
       const timer = setTimeout(() => { void discardCardArchivePreview(file) }, 15 * 60000).unref()
       preparedPacks.set(file, { ...stage, hash, timer, authentication: zip.authentication })
       return { card: { name: str(data.name), version: str(data.character_version).trim(), ...(coverBytes ? { cover: 'data:' + coverType + ';base64,' + coverBytes.toString('base64') } : {}),
         ...(archive.textAssets ? { textAssets: archive.textAssets } : {}) }, packs,
         ...(archive.base ? { base: archive.base } : {}),
-        ...(stage.notices.length ? { packNotices: stage.notices } : {}) }
+        ...(notices.length ? { packNotices: notices } : {}) }
     } finally { await zip.close() }
   }
   function cardLibraryResult(notices) {
