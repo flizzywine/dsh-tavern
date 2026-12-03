@@ -6516,6 +6516,13 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
 .dsh-card-cover-wrap { position: relative; aspect-ratio: 3 / 4; overflow: hidden; border-radius: var(--fork-radius-lg); box-shadow: 0 6px 20px color-mix(in srgb, #000 28%, transparent), 0 0 0 1px var(--fork-hairline); }
 .ap-ui button.dsh-card-cover, .dsh-card-cover { display: block; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: color-mix(in srgb, var(--fork-accent) 12%, var(--fork-surface)); cursor: zoom-in; }
 .dsh-card-cover > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+/* The cover's upload button (上传封面或人物卡): a small half see-through round over the bottom-right corner, clearer on hover. */
+.ap-ui button.dsh-card-cover-upload { position: absolute; right: 8px; bottom: 8px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--fork-surface) 62%, transparent); color: var(--fork-ink); opacity: .78; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); box-shadow: 0 1px 4px color-mix(in srgb, #000 22%, transparent); cursor: pointer; transition: opacity .15s ease, background-color .15s ease; }
+.ap-ui button.dsh-card-cover-upload:is(:hover, :focus-visible) { opacity: 1; background: color-mix(in srgb, var(--fork-surface) 88%, transparent); }
+.ap-ui button.dsh-card-cover-upload:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
+.ap-ui button.dsh-card-cover-upload:disabled { cursor: default; opacity: .5; }
+.dsh-card-cover-upload > :is(svg, .ap-glyph) { width: 16px; height: 16px; }
+@media (pointer: coarse) { .ap-ui button.dsh-card-cover-upload { width: 36px; height: 36px; right: 6px; bottom: 6px; } }
 .dsh-card-cover.is-empty { display: grid; place-items: start center; padding: 14px 10px; color: var(--fork-ink); font-family: var(--dsh-tavern-font-display); font-size: var(--fork-fs-heading); font-weight: 500; line-height: 1.35; text-align: center; overflow-wrap: anywhere; cursor: default; }
 /* ▶ 开始游玩: a round glass button centered in the hero. */
 body .ap-ui.dsh-card-detail button.dsh-card-play { position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 52px; height: 52px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, #000 55%, transparent); color: #fff; corner-shape: round; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px color-mix(in srgb, #fff 35%, transparent); transition: background .15s, transform .15s; cursor: pointer; }
