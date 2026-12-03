@@ -11,12 +11,12 @@ const refreshSource = sidebar.slice(sidebar.indexOf('function refreshNow(kinds)'
 for (const failed of ['listCards', 'listSessions']) {
   test('sidebar independently refreshes surviving data when ' + failed + ' fails', async () => {
     const state = { cards: ['previous-card'], history: ['previous-session'], errors: [] }
-    const refresh = new Function('call', 'setCards', 'setHistory', 'setTrustedCardMode', 'publishSessionModes', 'current', 'isPlayMode', 'setRequestMode', 'window', 'tavernErrorHub', 'return (' + refreshSource + ')')(
+    const refresh = new Function('call', 'setCards', 'setHistory', 'setTrustedCardMode', 'publishSessionModes', 'current', 'isPlayMode', 'setRequestMode', 'window', 'tavernErrorHub', 'refreshWorkbenchTasks', 'return (' + refreshSource + ')')(
       async method => {
         if (method === failed) throw new Error('unreadable file')
         return { cards: ['healthy-card'], sessions: [{ sessionId: 'current', mode: 'story' }] }
       }, value => { state.cards = value }, value => { state.history = value }, () => {}, () => {}, 'current', () => true, () => {}, {},
-      { resolve() {}, report(source) { state.errors.push(source) } })
+      { resolve() {}, report(source) { state.errors.push(source) } }, async () => {})
     await refresh()
     assert.deepEqual(state.cards, failed === 'listCards' ? ['previous-card'] : ['healthy-card'])
     assert.deepEqual(state.history, failed === 'listSessions' ? ['previous-session'] : [{ sessionId: 'current', mode: 'story' }])
@@ -27,9 +27,9 @@ for (const failed of ['listCards', 'listSessions']) {
 // A renamed card renames its history group at once: a card change reloads the history rows that carry its name.
 test('a card change reloads the history rows along with the card list', async () => {
   const calls = []
-  const refresh = new Function('call', 'setCards', 'setHistory', 'setTrustedCardMode', 'publishSessionModes', 'current', 'isPlayMode', 'setRequestMode', 'window', 'tavernErrorHub', 'return (' + refreshSource + ')')(
+  const refresh = new Function('call', 'setCards', 'setHistory', 'setTrustedCardMode', 'publishSessionModes', 'current', 'isPlayMode', 'setRequestMode', 'window', 'tavernErrorHub', 'refreshWorkbenchTasks', 'return (' + refreshSource + ')')(
     async method => { calls.push(method); return { cards: [], sessions: [] } }, () => {}, () => {}, () => {}, () => {}, '', () => true, () => {}, {},
-    { resolve() {}, report() {} })
+    { resolve() {}, report() {} }, async () => {})
   await refresh(['cards'])
   assert.deepEqual(calls.sort(), ['listCards', 'listSessions'])
   calls.length = 0

@@ -56,6 +56,7 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
         listCards: { cards: [] },
         getCardOrganization: { organization: { groups: [], assignments: {} } },
         listSessions: { sessions: [{ sessionId: 'game', chatId: 'chat', mode, cardName: '测试' }] },
+        listWorkbenchTasks: { tasks: [] },
         getUpdateStatus: { status: { phase: 'idle', host: 'cli' } },
         getHostCompatibility: {},
         confirmSessionPatch: {},

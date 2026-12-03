@@ -17,10 +17,11 @@ function fixture() {
     setUiMode(value) { ctx.uiMode = state.uiMode = value },
     setRequestMode(value) { ctx.requestMode = state.requestMode = value },
     call: async () => ({}), unarchivedHistory: [], groupOfMode: v => v, isPlayMode: v => v !== 'card',
+    pluginModeByTask: new Map(), pluginModeTabs: [],
     props: { sessions: { clear() {} } }, window: { localStorage: { setItem() {} } },
     openSessionWhenReady: async () => {}, askConfirm: async () => false,
   })
-  for (const name of ['openPicker', 'switchMode']) vm.runInContext(sourceFunction(sidebar, name), ctx)
+  for (const name of ['tavernSessionUiMode', 'openPicker', 'switchMode']) vm.runInContext(sourceFunction(sidebar, name), ctx)
   return { ctx, state, draft }
 }
 
