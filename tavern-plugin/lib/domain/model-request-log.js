@@ -241,6 +241,7 @@ export function createModelRequestLog(options = {}) {
           chatId: chat.id,
           requests: retainRecentBodies(requests.concat([{
             id: requestId, scope, task: record.task, sessionId: record.sessionId,
+            provider: record.request.provider, model: record.request.model,
             turn: record.turn, agentTurn: record.agentTurn, step: record.step,
             createdAt: record.createdAt, preset: record.preset, bytes, toolNames, ...(record.window ? { window: record.window } : {}),
             ...(signedReasoningRetry ? { signedReasoningRetry } : {})
@@ -316,6 +317,36 @@ export function createModelRequestLog(options = {}) {
     await settled(chatId)
     const index = await readJson('model-requests/' + chatId + '/index.json')
     return Array.isArray(index?.requests) ? index.requests : []
+  }
+  async function sessionBilling(chatId, sessionId, quote) {
+    const base = 'model-requests/' + chatId + '/'
+    const prices = new Map(), tasks = new Map()
+    let cache = null, unpriced = 0, priced = 0, total = 0
+    for (const entry of await list(chatId)) {
+      const result = await readJson(base + entry.id + '.result.json')
+      const usage = result?.usage
+      if (entry.scope === 'foreground' && entry.sessionId === sessionId) {
+        const minutes = usage?.cacheWrite5mTokens > 0 ? 5 : usage?.cacheWrite1hTokens > 0 ? 60 : null
+        cache = minutes ? { minutes, startedAt: entry.createdAt } : null
+      }
+      if (!usage) { if (result?.status !== 'running') unpriced++; continue }
+      let { provider, model } = entry
+      if ((!provider || !model) && !entry.pruned) {
+        const body = await readJson(base + entry.id + '.json')
+        provider = body?.request?.provider; model = body?.request?.model
+      }
+      if (!provider || !model) { unpriced++; continue }
+      const key = JSON.stringify([provider, model])
+      if (!prices.has(key)) prices.set(key, (await quote({ provider, model }))?.rates)
+      const rates = prices.get(key)
+      if (!rates) { unpriced++; continue }
+      const long = usage.cacheWrite1hTokens || 0
+      const usd = ((usage.inputTokens || 0) * rates.input + (usage.cacheReadTokens || 0) * rates.cacheRead +
+        ((usage.cacheWriteTokens || 0) - long) * rates.cacheWrite + long * rates.input * 2 + (usage.outputTokens || 0) * rates.output) / 1e6
+      tasks.set(entry.task, (tasks.get(entry.task) || 0) + usd)
+      total += usd; priced++
+    }
+    return { total: priced ? total : null, tasks: Object.fromEntries(tasks), unpriced, cache }
   }
   async function latestToolsByTask(chatId, sessionId) {
     const entries = await list(chatId)
@@ -438,5 +469,5 @@ export function createModelRequestLog(options = {}) {
     chatId = chatId || fallbackChatId;
     return chatId ? latest(chatId, knownId, sessionId, options) : null;
   }
-  return Object.freeze({ record, complete, evidence, list, detail, latest, latestToolsByTask, recentSeries, latestForSession, prune })
+  return Object.freeze({ record, complete, evidence, list, sessionBilling, detail, latest, latestToolsByTask, recentSeries, latestForSession, prune })
 }

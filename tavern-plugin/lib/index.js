@@ -4084,7 +4084,7 @@ export async function apply(ctx) {
       removePluginMediaVersion, speakLine, str, speechRecognition,
     }),
     createSettingsHandlers({
-      agentRegistry, autoChoices, chatForSession, chatHeaderForSession, conversationBackgroundSettings, groupOfMode,
+      modelRequestLog, agentRegistry, autoChoices, chatForSession, chatHeaderForSession, conversationBackgroundSettings, groupOfMode,
       llm, presentSystemPrompts, presentUserPreferenceProfile, readTavernSettings,
       sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile,
       damperSettings: damperSettingsService, narrativeDamper, scoringCatalog, slotDeclarations, pluginApi,

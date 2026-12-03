@@ -38,13 +38,35 @@ test('请求记录和完成状态落盘后通知对应会话', async () => {
   const fixture = storageFixture()
   const changes = []
   const log = createModelRequestLog({ ...fixture.adapters, onChange: (sessionId, version) => changes.push([sessionId, version]) })
-  const request = await log.record({ chat: { id: 'chat' }, options: { sessionId: 'session', messages: [] } })
-  await log.list('chat')
+  const request = await log.record({ chat: { id: 'chat' }, options: { sessionId: 'session', provider: 'router', model: 'story', messages: [] } })
+  const [entry] = await log.list('chat')
+  assert.deepEqual([entry.provider, entry.model], ['router', 'story'])
   assert.equal((await log.latestForSession('session')).status, 'running')
   assert.deepEqual(changes, [['session', request.id + ':running']])
   await log.complete({ chatId: 'chat', id: request.id, sessionId: 'session', text: '正文', finish: { kind: 'stop' } })
   assert.equal((await log.latestForSession('session')).status, 'completed')
   assert.deepEqual(changes, [['session', request.id + ':running'], ['session', request.id + ':completed']])
+})
+
+test('费用按本局各请求的模型和任务计价，缺价不算零，倒计时只取正文写入', async () => {
+  const fixture = storageFixture()
+  const log = createModelRequestLog(fixture.adapters)
+  async function add(task, model, usage) {
+    fixture.advance()
+    const foreground = task === 'reply'
+    const sessionId = foreground ? 'play' : 'worker'
+    const request = await log.record({ chat: { id: 'game' }, context: { scope: foreground ? 'foreground' : 'background', task }, options: { sessionId, provider: 'router', model } })
+    await log.complete({ chatId: 'game', id: request.id, sessionId, usage, finish: { kind: 'stop' } })
+    return request.createdAt
+  }
+  const startedAt = await add('reply', 'story', { cacheWriteTokens: 1000, cacheWrite1hTokens: 1000 })
+  await add('settlement', 'worker', { inputTokens: 200, cacheWriteTokens: 100, cacheWrite5mTokens: 100 })
+  await add('stage-director', 'unknown', { outputTokens: 10 })
+  const receipt = await log.sessionBilling('game', 'play', ({ model }) => model === 'unknown' ? {} : ({ rates: { input: model === 'story' ? 5 : 1, cacheWrite: 1.25, output: 5, cacheRead: 0.1 } }))
+  assert.deepEqual(receipt.tasks, { reply: 0.01, settlement: 0.000325 })
+  assert.equal(receipt.total, receipt.tasks.reply + receipt.tasks.settlement)
+  assert.equal(receipt.unpriced, 1)
+  assert.deepEqual(receipt.cache, { minutes: 60, startedAt })
 })
 
 test('本局工具按前后台和任务取最近请求，旧记录只读对应请求原文', async () => {
