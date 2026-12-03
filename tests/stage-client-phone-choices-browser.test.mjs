@@ -15,7 +15,7 @@ const css=await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src
 
 // a 1200 x 84 bar: number cell 96 wide (numeral centred at 42), text column [120, 1160]
 const SKIN={'--gal-ui-choice-size':'13px','--art-choice':'none','--art-choice-off':'none','--art-choice-w':'1200','--art-choice-h':'84','--art-choice-l':'120','--art-choice-r':'1160',
- '--art-choice-y':'42','--art-choice-font':'30','--art-choice-pitch':'46','--art-choice-gap':'18','--art-choice-st':'12','--art-choice-sr':'40','--art-choice-sb':'12','--art-choice-sl':'96',
+ '--art-choice-y':'42','--art-choice-font':'30','--art-choice-pitch':'46','--art-choice-gap':'18','--art-choice-st':'12','--art-choice-sr':'40','--art-choice-sb':'12','--art-choice-sl':'96','--art-choice-slice':'14.2857% 3.3333% 14.2857% 8%',
  '--art-choice-align':'left','--art-choice-justify':'flex-start','--art-choice-num-x':'42','--art-choice-num-font':'30','--art-choice-num-dy':'0'}
 const CHOICES=['跟着她走出教室，在走廊尽头叫住她，问她刚才那句话到底是什么意思，为什么要躲着我','在走廊尽头叫住她','深夜的旧公寓里，直播平台突然弹出一条私信邀请，她的头像在屏幕上亮起']
 

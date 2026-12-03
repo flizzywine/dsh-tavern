@@ -20351,6 +20351,8 @@ function stageSkinArt(document, files, entry = '') {
         const c=art.choices, [w,h]=size(c.images.plain), [slTop,sr,slBottom,sl]=stageSkinSlice(c.slice), [left,right,middle]=c.text;
         const st=Math.max(slTop,c.band?.[0] ?? 0), sb=Math.max(slBottom,c.band ? h - c.band[1] : 0);
         marks['data-fk-skin-choices']='';
+        const pct=(v,of)=>Math.round(v / of * 1e6) / 1e4 + '%';
+        tokens['--art-choice-slice']=[pct(st,h),pct(sr,w),pct(sb,h),pct(sl,w)].join(' ');
         Object.assign(tokens,{'--art-choice':url(c.images.plain),'--art-choice-off':url(c.images.off || c.images.plain),'--art-choice-w':String(w),'--art-choice-h':String(h),
             '--art-choice-st':String(st),'--art-choice-sr':String(sr),'--art-choice-sb':String(sb),'--art-choice-sl':String(sl),
             '--art-choice-l':String(left),'--art-choice-r':String(right),'--art-choice-y':String(middle),'--art-choice-font':String(c.font),
