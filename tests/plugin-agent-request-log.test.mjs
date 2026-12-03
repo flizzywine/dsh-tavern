@@ -66,6 +66,7 @@ test('普通模式和白手套模式都把渲染后的预设按前中后顺序�
   for (const turn of [1, 2]) {
     whiteGlove = turn === 2
     const assembly = await strategies.assembleSystemPrompt({ sections: [], tools: [] }, { sessionId, chat, pureWriter: whiteGlove, fixedSystemSections: [] })
+    strategies.recordSystemSections(sessionId, assembly.sections)
     const decision = await strategies.prepareStep({ sessionId, chat, payload: { agent: { session }, turn, step: 1, messages: [user] },
       decision: { kind: 'enter', messages: [user] } })
     const system = assembly.sections.map(section => section.text).join('\n\n')
