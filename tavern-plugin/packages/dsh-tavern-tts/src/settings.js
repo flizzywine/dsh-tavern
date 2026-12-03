@@ -145,8 +145,19 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
   // 最近用过的连接 (endpoint-history.js): a service with a Base URL keeps the {网址, API Key} pairs it connected with.
   const urlKind = kind => providerKind(kind).fields.some(f => f.key === 'url')
   const recent = p => endpointHistory(credentials, credentialRef(p.id, 'recent'))
-  // a successful check of a saved service records the pair it used (written only when it is not already the latest).
-  const noteWorking = (p, result, secret) => { if (urlKind(p.kind) && ['connected','reachable'].includes(result.status)) return serial(() => recent(p).remember({url:p.config.url, key:secret?.key || ''})).catch(error => warn?.('dsh-tavern-tts: recent connection not recorded (' + (error?.code || 'error') + ')')) }
+  // A server that starts after registration can still declare local synthesis on its first working check.
+  const readDeclaration = async (p, secret) => {
+    const registration = registrations.get(p.id)
+    if (!registration) return
+    const info = await fish.info(p, secret)
+    registration.capabilities.localSynthesis = info.capabilities.localSynthesis === true
+  }
+  // A successful check remembers the connection pair and refreshes the server's declaration.
+  const noteWorking = (p, result, secret) => {
+    if (!['connected','reachable'].includes(result.status)) return
+    return Promise.all([selfHosted(p) && readDeclaration(p, secret).catch(() => {}),
+      urlKind(p.kind) && serial(() => recent(p).remember({url:p.config.url, key:secret?.key || ''})).catch(error => warn?.('dsh-tavern-tts: recent connection not recorded (' + (error?.code || 'error') + ')'))])
+  }
   // service setup flow.
   // Last connection check per saved service, kept in memory for this activation only.
   const checks = new Map(), onlineLists = new Map(), FAILED_READ_RETRY_MS = 3000
@@ -417,7 +428,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       const typed = Object.values(input.secrets || {}).some(Boolean)
       const secret = await draftSecrets(p.kind, input.id, input.secrets || {}, p.config), { error, ...result } = await check(p, secret)
       const saved = get().providers.find(s => s.id === input.id)
-      if (saved && saved.kind === p.kind && canonical(saved.config) === canonical(p.config) && !typed) { remember(saved, {...result, error}); await noteWorking(saved, result, secret) }
+      if (saved && saved.kind === p.kind && canonical(saved.config) === canonical(p.config) && !typed) { await noteWorking(saved, result, secret); remember(saved, {...result, error}) }
       return result
     },
     async voices({ id }) {
@@ -531,7 +542,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
               fishModels = info.models.map(m => ({...m,voiceDirections:m.voiceDirections ?? info.capabilities.voiceDirections}))
               // the service as a whole: free when every model it serves is (a figure's own model still decides per line).
               const billings = new Set(fishModels.map(m => m.billing || 'unknown'))
-              Object.assign(port.capabilities, {prepareVoice:info.capabilities.prepareVoice, billing:billings.size === 1 ? [...billings][0] : billings.has('paid') ? 'paid' : 'unknown',
+              Object.assign(port.capabilities, {localSynthesis:info.capabilities.localSynthesis === true,prepareVoice:info.capabilities.prepareVoice, billing:billings.size === 1 ? [...billings][0] : billings.has('paid') ? 'paid' : 'unknown',
                 ...(info.capabilities.concurrency ? {concurrency:info.capabilities.concurrency} : {}),...(info.capabilities.loadTimeoutMs !== undefined ? {loadTimeoutMs:info.capabilities.loadTimeoutMs} : {})})
             },
           } : {}),
@@ -555,7 +566,8 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
           },
         }
         const dispose = tts.registerProvider('dsh-tavern-tts', port)
-        registrations.set(p.id, {revision,dispose})
+        registrations.set(p.id, {revision,dispose,capabilities:port.capabilities})
+        if (customFish) void secrets(p).then(secret => readDeclaration(p, secret)).catch(() => {})
       }
     },
     // The configured voice services catalog (ttsControl `voiceServices`, Tts.listVoiceServices): every saved service,
@@ -578,7 +590,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
         state:'configured', billing:r.billing, sources:r.sources, voiceList:r.voiceList || 'provider', voice:[], models:[]}))
       return {services:[...services, ...plugins, structuredClone(BROWSER_VOICE_SERVICE)], kinds:Object.fromEntries([...PROVIDER_KINDS.map(k => [k.kind,k.label]), ['browser',BROWSER_VOICE_SERVICE.label]])}
     },
-    async list() { return Promise.all(get().providers.map(async p => { const revision = hash(p); return { ...structuredClone(p), ...await serviceModels(p), category:selfHosted(p) || p.kind === 'openai-compatible' ? 'custom' : 'builtin', selfHosted:selfHosted(p), ...(isMusicKind(p.kind) ? {music:true} : {}), revision, ...(checkOf(p, revision) ? {check:{...checkOf(p, revision)}} : {}), secrets:Object.fromEntries(await Promise.all(providerKind(p.kind).fields.filter(f => f.secret).map(async f => [f.key, await describeSecret(p,f)]))),
+    async list() { return Promise.all(get().providers.map(async p => { const revision = hash(p); return { ...structuredClone(p), ...await serviceModels(p), localSynthesis:registrations.get(p.id)?.capabilities.localSynthesis === true, category:selfHosted(p) || p.kind === 'openai-compatible' ? 'custom' : 'builtin', selfHosted:selfHosted(p), ...(isMusicKind(p.kind) ? {music:true} : {}), revision, ...(checkOf(p, revision) ? {check:{...checkOf(p, revision)}} : {}), secrets:Object.fromEntries(await Promise.all(providerKind(p.kind).fields.filter(f => f.secret).map(async f => [f.key, await describeSecret(p,f)]))),
       ...(urlKind(p.kind) ? {recent:await recent(p).list({url:p.config.url, key:(await secrets(p)).key})} : {})} })) },
     // 最近用过的连接: picking a recorded pair saves it as the service's Base URL and API Key together (the one save path), then
     // it is the latest. Every other field stays. Answers the saved row, like save.
@@ -640,7 +652,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
     async test({id}) {
       const p = record(id), a = adapters[p.kind]; if (!a) fail('SERVICE_OFFLINE')
       const secret = await draftSecrets(p.kind, p.id), { error, ...result } = await check(p, secret)
-      remember(p, {...result, error}); await noteWorking(p, result, secret)
+      await noteWorking(p, result, secret); remember(p, {...result, error})
       const ok = ['connected','reachable'].includes(result.status)
       return {ok, status:result.status, ...(result.message ? {message:result.message} : {}), voiceCount:result.voices.length, reachable:ok || result.status === 'not-ready',
         synthesisTested:result.synthesisTested === true, credentialScope:p.kind === 'qwen' ? 'models' : ['volcengine','openai-compatible'].includes(p.kind) && result.synthesisTested ? 'synthesis' : 'catalog'}

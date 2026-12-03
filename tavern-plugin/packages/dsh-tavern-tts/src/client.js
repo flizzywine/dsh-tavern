@@ -288,10 +288,12 @@ exports.apply = function(ctx) {
     return () => { if (globalThis[key] === published) delete globalThis[key] }
   })
   // A clickable row: the name opens the editor in place; the ⚠ chip and actions stay beside it.
-  function Line({title,code,open,onOpen,warn,children,current}) {
+  // `badge` is a quiet grey pill beside the name (a fact about the service, never its state).
+  function Line({title,badge,open,onOpen,warn,children,current}) {
+    const pill = badge && h('span',{className:'dtts-badge'},badge)
     return h('div',{className:'dtts-line','data-open':open || undefined},
-      onOpen ? h('button',{type:'button',className:'dtts-line-main','aria-expanded':open,onClick:onOpen},h('span',{className:'dtts-line-caret'},h(Icon,{name:'chevron',size:12})),h('span',{className:'dtts-line-title'},title),code && h('code',null,code))
-        : h('span',{className:'dtts-line-main is-static'},h('span',{className:'dtts-line-title'},title),code && h('code',null,code)),
+      onOpen ? h('button',{type:'button',className:'dtts-line-main','aria-expanded':open,onClick:onOpen},h('span',{className:'dtts-line-caret'},h(Icon,{name:'chevron',size:12})),h('span',{className:'dtts-line-title'},title),pill)
+        : h('span',{className:'dtts-line-main is-static'},h('span',{className:'dtts-line-title'},title),pill),
       current, warn, children && h('span',{className:'dtts-line-actions'},children))
   }
   const voiceName = v => v.label && v.label !== v.id ? v.label + ' ' + v.id : v.id
@@ -566,7 +568,7 @@ exports.apply = function(ctx) {
           h(Line,{title:'浏览器朗读',open:browserOpen,onOpen:() => setBrowserOpen(!browserOpen),warn:StateWord(!browserSpeech.available() ? ['warn','这台设备不支持'] : ['ready','可用'])}),
           browserOpen && h(BrowserSpeechVoices,{service:browserSpeech})),
         configured.map(p => { const live = (state.running || []).find(r => r.id === p.id); return h('li',{key:p.id,'data-open':editing(p.id) || undefined},
-          h(Line,{title:p.label,open:editing(p.id),onOpen:() => toggleEdit(p),warn:h('button',{type:'button',className:'dtts-state-test',disabled:retesting === p.id || busy,onClick:retest(p),
+          h(Line,{title:p.label,badge:!music && p.localSynthesis ? '本机' : undefined,open:editing(p.id),onOpen:() => toggleEdit(p),warn:h('button',{type:'button',className:'dtts-state-test',disabled:retesting === p.id || busy,onClick:retest(p),
               'aria-label':'重新测试 ' + p.label,title:costlyCheck(p.kind,p.config) ? '点一下重新测试（会真的合成一个字，可能产生极少费用）' : '点一下重新测试'},
               StateWord(retesting === p.id ? ['busy','正在检查…'] : serviceState(p,descriptor(p.kind),live)))},
             // no resident delete on the row — 删除… sits in the row's ⋯.

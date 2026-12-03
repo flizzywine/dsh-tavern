@@ -577,6 +577,15 @@ test('a self-hosted server that is not running reads 未启动, never an API Key
   assert.deepEqual([seen.status,seen.state,seen.selfHosted],['offline','stopped',true])
   assert.doesNotMatch(seen.message,KEY_WORDS)
 })
+test('a local-synthesis declaration is read when the server answers: a server started after registering is declared by its first working check',async t => {
+  let up = false
+  const {services} = await localRow(t,() => { if (!up) throw new TypeError('fetch failed'); return Response.json({models:[{id:'drama-3'}],state:'ready',loaded:true,capabilities:{localSynthesis:true}}) })
+  const declared = async () => (await services.list())[0].localSynthesis
+  assert.equal(await declared(),false,'not running: undeclared')
+  up = true
+  assert.equal((await services.test({id:'fish-local'})).ok,true)
+  assert.equal(await declared(),true)
+})
 test('a self-hosted server without readiness metadata still reports connectivity',async t => {
   const {services,row} = await localRow(t,url => fishServers([])(url.href))
   const result = await services.test({id:'fish-local'})
