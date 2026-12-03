@@ -5,7 +5,7 @@ import { DIRECTOR_DIMENSIONS, RETIRED_STAGE_SKINS, STAGE_TOGGLES, defaultAssetEn
 import { resolveSwitch } from './mod-system.js'
 import { assetEntryEnabled, validateAssetRef } from '../../packages/dsh-presentation-protocol/src/asset-packs.js'
 import skinContract from '../../packages/dsh-presentation-protocol/src/stage-skin.cjs'
-import { shape, bool, check } from '../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
+import { shape, bool, check, object } from '../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
 
 // A stage skin selection: a built-in id or a pack skin ref. A removed built-in id still validates; cardStageSkin draws it
 // as an absent skin (the next in the order).
@@ -32,7 +32,8 @@ export function validateCardStage(value, path = '$.stage') {
   // Drop the retired card narrator voice (旁白's voice is the library's reading voice narrator:<cardId> since 11-10).
   if (value.narrator !== undefined) { delete value.narrator.voice; validateNarratorSettings(value.narrator, path + '.narrator') }
   // 自动选角's card layer of its settings (its switch is stage.switches.autoCast): only what this card overrides.
-  if (value.autoCast !== undefined) validateAutoCastLayer(value.autoCast, path + '.autoCast')
+  // Cards exported from forks or newer versions may carry extra boolean part toggles (e.g. backgrounds).
+  if (value.autoCast !== undefined) validateAutoCastLayer(value.autoCast, path + '.autoCast', undefined, { allowUnknownParts: true })
   // defaultSkin is the card's one skin value 「使用皮肤」: exported and imported with the card, and written by
   // CONFIG › 画面「本卡皮肤」. Presentation policy, never a recorded director operation. `skinChoice` is the retired
   // per-player choice: old cards keep it as stored and it is still shape-checked, but nothing reads it (CONFIG's next save drops it).
@@ -102,8 +103,17 @@ const autoCastLevelOf = level => OLD_AUTO_CAST_LEVELS[level] || level
 export const AUTO_CAST_SECTION = 'tavern-auto-cast'
 // One layer of its settings: the global one (the stage's tavern-auto-cast section, enabled + level + parts) or a card's
 // stage.autoCast (level and parts; the card's switch is stage.switches.autoCast).
-export function validateAutoCastLayer(value, path, keys = ['level', ...AUTO_CAST_PARTS]) {
-  shape(value, keys, [], path)
+export function validateAutoCastLayer(value, path, keys = ['level', ...AUTO_CAST_PARTS], { allowUnknownParts = false } = {}) {
+  if (allowUnknownParts) {
+    check(object(value), path, 'Expected object')
+    for (const [key, entry] of Object.entries(value)) {
+      if (keys.includes(key)) continue
+      check(key !== 'enabled', `${path}.${key}`, 'Unknown field', 'UNKNOWN_FIELD')
+      bool(entry, `${path}.${key}`)
+    }
+  } else {
+    shape(value, keys, [], path)
+  }
   for (const key of ['enabled', ...AUTO_CAST_PARTS]) if (value[key] !== undefined) bool(value[key], path + '.' + key)
   if (value.level !== undefined) check(AUTO_CAST_LEVELS.includes(autoCastLevelOf(value.level)), path + '.level')
   return value
