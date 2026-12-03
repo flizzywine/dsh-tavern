@@ -1728,7 +1728,7 @@
 		function tavernCardListViewCard(card) {
 			return {
 				path: card.path, name: card.displayName || card.name || "未命名人物卡", fileName: String(card.path).replace(/\\/g, "/").split("/").pop(),
-				imageUrl: card.hasImage ? "/api/dsh-tavern/card-image?path=" + encodeURIComponent(card.path) : "",
+				imageUrl: card.hasImage ? tavernCardImageUrl(card.path) : "",
 				script: card.script ? { title: card.script.title } : null,
 				tags: Array.isArray(card.tags) ? card.tags : [], starred: Boolean(card.starred), error: card.readError || ""
 			};

@@ -50,6 +50,9 @@ export function coverImageType(data) {
   return undefined
 }
 
+/** The largest image accepted as a cover, before it is turned into PNG. */
+export const MAX_COVER_BYTES = 30 * 1024 * 1024
+
 /** Image bytes → PNG bytes; throws for anything that is not PNG, JPEG or WebP. */
 export async function coverImageAsPng(data) {
   const type = coverImageType(data)

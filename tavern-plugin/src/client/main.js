@@ -82,6 +82,15 @@ window.__ModuleLoader__.load({
 			return s;
 		}
 
+		// A card's cover. The page keeps an image it has shown under its address, so a cover changed here
+		// (new picture, card updated) gets a fresh address: noteTavernCardCoverChanged(path).
+		const tavernCardCoverRevisions = new Map();
+		function tavernCardImageUrl(path) {
+			const revision = tavernCardCoverRevisions.get(path);
+			return "/api/dsh-tavern/card-image?path=" + encodeURIComponent(path) + (revision ? "&v=" + revision : "");
+		}
+		function noteTavernCardCoverChanged(path) { tavernCardCoverRevisions.set(path, (tavernCardCoverRevisions.get(path) || 0) + 1); }
+
 		function bytesToBase64(bytes) {
 			let binary = "";
 			for (let offset = 0; offset < bytes.length; offset += 32768) {
