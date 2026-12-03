@@ -1575,7 +1575,8 @@ const PC_PLUGIN_ID = 'dsh-tavern-plot-compass'
 const PC_RESOURCES_TAB_ID = 'dsh-tavern:resources'
 
 const PC_PRESET_ARCHETYPES = Object.freeze([
-  '情感拉扯', '修罗场', '权谋博弈', '悬疑调查',
+  '情感拉扯', '修罗场', '搞笑整活', '爽文打脸',
+  '恶役乐子', '越界失控', '权谋博弈', '悬疑调查',
   '奇幻冒险', '副本闯关', '经营养成', '群像势力',
   '高自由沙盒', '日常治愈', '禁忌共犯', '同人IF破局'
 ])

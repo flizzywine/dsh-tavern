@@ -3695,3 +3695,56 @@ test('剧情罗盘前端失败明确告知 UI：顶栏跨页签固定告警、�
     toolRoot.unmount()
   })
 })
+
+test('剧情罗盘提示词、工具 Schema 与正文/脑暴注入全面反说教、去强制苦情代价并保持鲜活戏感', async () => {
+  const promptMd = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/prompts/plot-compass.md', import.meta.url), 'utf8')
+  assert.match(promptMd, /Anti-Preachiness/)
+  assert.match(promptMd, /Mirror the Story's Real Vibe/)
+  assert.match(promptMd, /Playable Hook/)
+  assert.doesNotMatch(promptMd, /risk a setback or a price/, '不应强制每条路线必须吃瘪或付出代价')
+
+  const {
+    PLOT_COMPASS_BRAINSTORM_SYSTEM,
+    PLOT_COMPASS_SUGGESTIONS_SYSTEM,
+    buildPlotCompassMaterial,
+    buildPlotCompassSubmitTool,
+    plotCompassBodyText,
+    plotCompassCandidateText,
+    readPlotCompass
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  const tool = buildPlotCompassSubmitTool(4)
+  assert.match(tool.description, /严禁说教/)
+  assert.match(tool.parameters.properties.shortTerm.items.properties.beats.items.properties.friction.description, /严禁为显得深刻硬塞苦情代价/)
+  assert.match(tool.parameters.properties.longTerm.description, /切忌强行拔高成拯救世界或悲情说教史诗/)
+
+  const material = buildPlotCompassMaterial({
+    card: { name: '林夕', description: '嘴硬心软的毒舌室友' },
+    messages: [{ role: 'assistant', turn: 1, text: '她把手机扣在桌上，耳尖微红地瞪了你一眼。' }],
+    compass: readPlotCompass({ version: 1 }),
+    scope: 'all'
+  })
+  assert.match(material, /FINAL TONE & FUN CHECK/)
+  assert.match(material, /Strictly reject preachiness/)
+
+  const pinned = readPlotCompass({
+    version: 1,
+    strength: 'guided',
+    shortTerm: [{
+      id: 'st-fun',
+      tag: '反撩试探',
+      title: '顺着她的嘴硬把局势反客为主',
+      summary: '借她刚露出的破绽逗她破功',
+      beats: [{ text: '把她的嘴硬话术逼成破功反撩', turns: 2, friction: '她死鸭子嘴硬企图转移话题', doneWhen: '她挂不住假正经当场破功' }]
+    }],
+    pinned: { shortTerm: 'st-fun', midTerm: null, longTerm: null }
+  })
+  const body = plotCompassBodyText(pinned)
+  assert.match(body, /戏感优先与反说教/)
+  assert.doesNotMatch(body, /讨价还价或反制，行动可能受阻并付出代价/)
+
+  const cand = plotCompassCandidateText(pinned)
+  assert.match(cand, /NEVER generate preachy/)
+  assert.match(PLOT_COMPASS_BRAINSTORM_SYSTEM, /Anti-Preachiness/)
+  assert.match(PLOT_COMPASS_SUGGESTIONS_SYSTEM, /ZERO preachiness/)
+})
