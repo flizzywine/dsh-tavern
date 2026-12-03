@@ -19,7 +19,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { createElement: h, act } = React
-  let definition, panel, composerTool
+  let definition, panel, composerToolCalls = 0
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   let confirmReset = false
   vm.runInNewContext(source, {
@@ -64,10 +64,9 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
   }
   const ui = {
     registerPanel(value) { panel = value },
-    registerComposerTool(value) { composerTool = value },
+    registerComposerTool() { composerToolCalls++ },
     watchState(_game, key, listener) { watches.set(key, listener); return () => watches.delete(key) },
     notifyResourceChanges(kinds) { calls.push(['notifyResourceChanges', kinds]) },
-    async openPanel(...args) { calls.push(['openPanel', ...args]); return true },
     async callHost(name, args) {
       calls.push([name, args])
       if (name === director + '/state') return state
@@ -143,7 +142,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
   const root = createRoot(host)
   try {
     await act(async () => {
-      root.render(h(React.Fragment, null, composerTool.render({ sessionId: 'game' }), h(panel.render, { gameId: 'game', visible: true })))
+      root.render(h(panel.render, { gameId: 'game', visible: true }))
     })
     async function click(label) {
       const button = [...host.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') || node.textContent) === label)
@@ -157,8 +156,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
       })
     }
     assert.equal(panel.title, '侧边导演')
-    await click('打开侧边导演')
-    assert.deepEqual(calls.at(-1), ['openPanel', 'director', 'game'])
+    assert.equal(composerToolCalls, 0)
     assert.equal(host.querySelectorAll('.tavern-director-message').length, 1)
     assert.match(host.querySelector('[data-role="assistant"]').textContent, /侧边导演.*此前商定的剧情方向/)
     assert.doesNotMatch(host.textContent, /剧情计划|裁定设置|注入队列|查看 Guide/)
@@ -386,12 +384,12 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
         registerFactory() { assert.fail('导演应复用宿主的会话工厂') }
       },
       sidebarRightTabs: { register(tab) { tabs.set(tab.kind, tab); return () => tabs.delete(tab.kind) } },
-      sidebarRight: { openTab(kind) { calls.push(['openTab', kind]) } },
       sessions: { retain(target, options) { retained = { ...target, source: options.source }; return reference } }
     }
     module.apply({ tavernUi: ui, effect: create => t.after(create()), get: name => services[name] })
     const kind = 'tavern-plugin:' + director + ':director'
     assert.equal(tabs.get(kind).title(), '侧边导演')
+    assert.equal(composerToolCalls, 0)
     function SessionProvider({ session, children }) {
       assert.equal(session, reference)
       return children
@@ -410,11 +408,9 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
         }
       })
     }
-    const renderNativeTab = visible => h(React.Fragment, null, composerTool.render({ sessionId: 'game' }),
-      h(slots.get('sidebar.right.pane.tab'), { sessionId: 'game', useTabInfo: () => ({ tab: { visible } }), SessionProvider, renderSlot }))
+    const renderNativeTab = visible => h(slots.get('sidebar.right.pane.tab'),
+      { sessionId: 'game', useTabInfo: () => ({ tab: { visible } }), SessionProvider, renderSlot })
     await act(async () => { root.render(renderNativeTab(true)) })
-    await click('打开侧边导演')
-    assert.deepEqual(calls.at(-1), ['openTab', kind])
     assert.deepEqual(retained, { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown', source: 'sidebarChat' })
     assert.ok(host.querySelector('[data-native-conversation="chat"]'))
     await click('轨迹')

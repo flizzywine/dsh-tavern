@@ -45,7 +45,18 @@ export async function realCharacterDesignChecks({ page, step, savedChat, root, d
   async function design(guidance, expectedRevision) {
     const input = page.getByRole('textbox', { name: '给侧边导演的想法', exact: true })
     if (!await input.isVisible()) {
-      await page.getByRole('button', { name: '打开侧边导演', exact: true }).click()
+      const tab = page.getByRole('tab', { name: /侧边导演/ }).filter({ visible: true })
+      if (await tab.count()) await tab.first().click()
+      else {
+        const newTab = page.getByRole('button', { name: /^(新建标签页|New tab)$/ }).filter({ visible: true })
+        if (!await newTab.count()) {
+          const toggle = page.locator('[data-sidebar-right-toggle]').filter({ visible: true })
+          if (await toggle.count()) await toggle.first().click()
+        }
+        const directorCard = page.locator('.dsh-tavern-start-card').filter({ hasText: /^侧边导演$/ }).filter({ visible: true })
+        if (!await directorCard.count() && await newTab.count()) await newTab.first().click()
+        await directorCard.first().click()
+      }
       await input.waitFor()
     }
     const modelButton = page.getByRole('button', { name: '侧边导演模型', exact: true })

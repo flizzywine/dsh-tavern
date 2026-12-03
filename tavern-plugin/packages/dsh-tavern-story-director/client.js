@@ -879,12 +879,11 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const { tavernUi: ui } = ctx
         const slots = ctx.get?.('slots')
-        const sidebar = ctx.get?.('sidebarRight')
         const tabTypes = ctx.get?.('sidebarRightTabs')
         const sessions = ctx.get?.('sessions')
         const nativeAvailable = typeof slots?.inject === 'function' && typeof slots.register === 'function'
           && typeof slots.registerFactory === 'function'
-          && typeof sidebar?.openTab === 'function' && typeof tabTypes?.register === 'function' && typeof sessions?.retain === 'function'
+          && typeof tabTypes?.register === 'function' && typeof sessions?.retain === 'function'
         function openTrace(target) {
           const workspace = ctx.get?.('uiWorkspace')
           if (typeof workspace?.openSession !== 'function') throw new Error('当前界面无法打开子代理轨迹。')
@@ -1127,13 +1126,6 @@ window.__ModuleLoader__.load({
         } else ui.registerPanel({
           id: 'director', title: '侧边导演',
           render: ({ gameId, visible }) => h(DirectorPanel, { key: gameId, ui, gameId, visible, openTrace })
-        })
-        if (typeof ui.registerComposerTool === 'function' && (nativeAvailable || typeof ui.openPanel === 'function')) ui.registerComposerTool({
-          id: 'director', modes: ['play'], render: ({ sessionId }) => h('button', {
-            type: 'button', className: 'tavern-director-guide-button',
-            title: '打开侧边导演', 'aria-label': '打开侧边导演',
-            onClick: () => { if (nativeAvailable) sidebar.openTab(panelKind); else void ui.openPanel('director', sessionId) }
-          }, '◇')
         })
       }
     }
