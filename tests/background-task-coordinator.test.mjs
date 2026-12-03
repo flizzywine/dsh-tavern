@@ -149,6 +149,7 @@ test('a header re-read after a begin conflict keeps unprojected nested fields', 
   const timeline = createStoryTimeline()
   let chat = timeline.apply({ chat: { id: 'c', _storageRevision: 1,
     mvu: { enabled: true, owner: 'official' },
+    taskMailbox: { tasks: { old: { id: 'old' }, keep: { id: 'keep' } } },
     messages: [{ role: 'assistant', text: 'keep' }] }, intent: { kind: 'ensure' } }).chat
   let patches = 0
   const store = {
@@ -156,7 +157,8 @@ test('a header re-read after a begin conflict keeps unprojected nested fields', 
     writeChat: async () => {},
     updateChat: async () => {},
     readRecoveryState: async () => ({ _storageRevision: chat._storageRevision,
-      mvu: { enabled: true }, messages: [], timeline: structuredClone(chat.timeline) }),
+      mvu: { enabled: true }, taskMailbox: { tasks: { keep: { id: 'keep' } } },
+      messages: [], timeline: structuredClone(chat.timeline) }),
     patchChat: async (_id, revision, changes) => {
       patches++
       if (patches === 1) { chat._storageRevision++; return undefined }
@@ -169,6 +171,63 @@ test('a header re-read after a begin conflict keeps unprojected nested fields', 
   const task = await createBackgroundTaskCoordinator({ timeline, store }).begin(structuredClone(chat), 'settlement', { reuseSnapshot: true })
   assert.equal(patches, 2)
   assert.deepEqual(task.chat.mvu, { enabled: true, owner: 'official' })
+  // Whole-object fields replace the snapshot instead of resurrecting the trimmed task.
+  assert.deepEqual(task.chat.taskMailbox, { tasks: { keep: { id: 'keep' } } })
+})
+
+// Whole-object fields are full projections: keys the task-state write removed must stay
+// removed instead of being deep-merged back from the stale snapshot.
+test('begin replaces whole header objects from a task-state projection', async () => {
+  const { applyJsonChanges } = await import('../tavern-plugin/lib/domain/json-mutation.js')
+  const timeline = createStoryTimeline()
+  let chat = timeline.apply({ chat: { id: 'c', _storageRevision: 1,
+    mvu: { enabled: true, owner: 'official', openingStartVariables: { hp: 10 } },
+    taskMailbox: { tasks: { old: { id: 'old' }, keep: { id: 'keep' } }, latestByKind: { settlement: 'old' } },
+    candidates: { main: { id: 'main' }, note: 'drop' },
+    messages: [{ role: 'assistant', text: 'keep' }] }, intent: { kind: 'ensure' } }).chat
+  const store = {
+    readChat: async () => { throw new Error('fast begin must not read the whole chat') },
+    writeChat: async () => { throw new Error('fast begin must not write the whole chat') },
+    updateChat: async () => {},
+    patchChat: async (_id, revision, changes) => {
+      assert.equal(revision, chat._storageRevision)
+      chat = applyJsonChanges(chat, changes)
+      chat._storageRevision++
+      return { _storageRevision: chat._storageRevision, timeline: structuredClone(chat.timeline),
+        mvu: { enabled: true }, taskMailbox: { tasks: { keep: { id: 'keep' } }, latestByKind: {} },
+        candidates: { main: { id: 'main' } } }
+    }
+  }
+  const task = await createBackgroundTaskCoordinator({ timeline, store }).begin(structuredClone(chat), 'settlement', { reuseSnapshot: true })
+  assert.deepEqual(task.chat.taskMailbox, { tasks: { keep: { id: 'keep' } }, latestByKind: {} })
+  assert.deepEqual(task.chat.candidates, { main: { id: 'main' } })
+  assert.deepEqual(task.chat.mvu, { enabled: true, owner: 'official', openingStartVariables: { hp: 10 } })
+})
+
+test('candidate begin merges the recovery header instead of replacing nested state', async () => {
+  const { applyJsonChanges } = await import('../tavern-plugin/lib/domain/json-mutation.js')
+  const timeline = createStoryTimeline()
+  let chat = timeline.apply({ chat: { id: 'c', _storageRevision: 1,
+    mvu: { enabled: true, owner: 'official' },
+    messages: [{ role: 'assistant', text: 'keep' }] }, intent: { kind: 'ensure' } }).chat
+  chat.timeline.checkpoints = [{ id: 'cp-1', messageId: 0 }]
+  const store = {
+    readChat: async () => { throw new Error('candidate fast begin must not read history') },
+    writeChat: async () => {},
+    updateChat: async () => {},
+    readRecoveryState: async () => ({ _storageRevision: chat._storageRevision, mvu: { enabled: true },
+      messages: [], timeline: (({ checkpoints: _checkpoints, ...rest }) => rest)(structuredClone(chat.timeline)) }),
+    patchChat: async (_id, revision, changes) => {
+      assert.equal(revision, chat._storageRevision)
+      chat = applyJsonChanges(chat, changes)
+      chat._storageRevision++
+      return { _storageRevision: chat._storageRevision, mvu: { enabled: true },
+        timeline: (({ checkpoints: _checkpoints, ...rest }) => rest)(structuredClone(chat.timeline)) }
+    }
+  }
+  const task = await createBackgroundTaskCoordinator({ timeline, store }).begin(structuredClone(chat), 'candidate', {})
+  assert.deepEqual(task.chat.mvu, { enabled: true, owner: 'official' })
+  assert.deepEqual(task.chat.timeline.checkpoints, [{ id: 'cp-1', messageId: 0 }])
 })
 
 test('candidate start atomically records command and existing session before execution',async()=>{

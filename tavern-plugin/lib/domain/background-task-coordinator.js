@@ -16,13 +16,32 @@ function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-// A task-state field projection is a partial Chat: nested headers it selects only in part
-// (for example `mvu.enabled`) must not replace the full header when merged back into the
-// running snapshot. Merge plain records recursively; arrays and scalars replace wholesale.
+// Only a dotted taskStateFields entry (mvu.*, timeline.*) projects its parent object
+// leaf-by-leaf; every other listed field is projected whole. Collect the projected leaves
+// per parent so a merge expands exactly those and replaces the rest.
+const projectedLeaves = new Map()
+for (const field of taskStateFields) {
+  const [parent, leaf, ...rest] = field.split('.')
+  if (leaf === undefined || rest.length > 0) continue
+  if (!projectedLeaves.has(parent)) projectedLeaves.set(parent, new Set())
+  projectedLeaves.get(parent).add(leaf)
+}
+
+// A task-state save returns a projection of the header, not the Chat. Fields projected
+// leaf-by-leaf (mvu, timeline) merge into the snapshot's parent object, so keys the
+// projection does not select (mvu.owner, timeline.checkpoints) survive. Every whole-object
+// field (taskMailbox, candidates, ledgerTask, …) replaces the snapshot's copy wholesale:
+// deep-merging it would resurrect keys the write removed (trimmed mailbox tasks, cleared
+// timeline entries, dropped optional fields).
 function mergeChatHeader(source, header) {
   const merged = { ...source }
-  for (const [key, value] of Object.entries(header)) {
-    merged[key] = isPlainRecord(merged[key]) && isPlainRecord(value) ? mergeChatHeader(merged[key], value) : value
+  for (const [field, value] of Object.entries(header)) {
+    if (field === 'messages') continue
+    const leaves = projectedLeaves.get(field)
+    if (leaves === undefined || !isPlainRecord(source[field]) || !isPlainRecord(value)) { merged[field] = value; continue }
+    const parent = { ...source[field] }
+    for (const [leaf, leafValue] of Object.entries(value)) if (leaves.has(leaf)) parent[leaf] = leafValue
+    merged[field] = parent
   }
   return merged
 }
@@ -211,9 +230,10 @@ export function createBackgroundTaskCoordinator(options = {}) {
     const begun = await serialize(chatId, async function () {
       if (role === 'candidate' && store.readRecoveryState) {
         // Header fields only: its empty message slice must not replace the story the
-        // candidate falls back on when the background session lost it (#394).
+        // candidate falls back on when the background session lost it (#394). Merge at
+        // the projection boundary so mvu.owner and timeline.checkpoints survive.
         const state = await store.readRecoveryState(chatId)
-        if (state) { const { messages: _messages, ...header } = state; chat = {...chat,...header} }
+        if (state) { const { messages: _messages, ...header } = state; chat = mergeChatHeader(chat, header) }
       }
       let fast = (input.reuseSnapshot === true && requestId === '' || role === 'candidate' && store.readRecoveryState) && store.patchChat && Number.isSafeInteger(chat?._storageRevision)
         && chat.timeline?.schemaVersion === 1 && !Object.values(chat.timeline.operations || {}).some(op => op?.kind === 'body' && op.status === 'foreground-completed')
@@ -290,7 +310,6 @@ export function createBackgroundTaskCoordinator(options = {}) {
             // Header fields only: its empty message slice must not replace the snapshot's floors.
             const { messages: _messages, ...header } = state
             source = mergeChatHeader(source, header)
-            source.timeline = { ...state.timeline, checkpoints: source.timeline.checkpoints }
             continue
           }
           fast = false
