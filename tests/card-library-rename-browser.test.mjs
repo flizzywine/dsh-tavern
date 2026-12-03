@@ -145,6 +145,66 @@ test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的�
   assert.equal(await page.evaluate(() => window.startedCardPath), card.path)
 })
 
+test('封面右下角的上传：图片换封面并读回新图，PNG/JSON/DSHCARD 卡文件进入「更新人物卡」', async t => {
+  const card = { path: 'cards/example.json', name: '示例角色', hasImage: true, tags: [] }
+  const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
+  // a card PNG: the same picture with a chara text chunk before IEND (what 导入 reads as card data).
+  const chara = Buffer.from(JSON.stringify({ spec: 'chara_card_v2', data: { name: '示例角色', character_version: '2.0' } })).toString('base64')
+  const text = Buffer.concat([Buffer.from('chara\0'), Buffer.from(chara)])
+  const chunk = Buffer.concat([Buffer.alloc(4), Buffer.from('tEXt'), text, Buffer.alloc(4)]); chunk.writeUInt32BE(text.length, 0)
+  const cardPng = Buffer.concat([pngBytes.subarray(0, pngBytes.length - 12), chunk, pngBytes.subarray(pngBytes.length - 12)])
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  const errors = [], covers = [], images = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('http://tavern.test/**', route => {
+    const url = new URL(route.request().url())
+    switch (url.pathname.split('/').at(-1)) {
+      case '': return route.fulfill({ contentType: 'text/html', body: '<main style="container-type: inline-size"></main>' })
+      case 'getCard': return route.fulfill({ json: { ok: true, card } })
+      case 'listCards': return route.fulfill({ json: { ok: true, cards: [card] } })
+      case 'setCardCover': covers.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true, path: card.path } })
+      case 'card-image': images.push(url.search); return route.fulfill({ contentType: 'image/png', body: pngBytes })
+      default: return route.fulfill({ json: { ok: true } })
+    }
+  })
+  await openCardDetail(page, card.path)
+  const upload = page.getByRole('button', { name: '上传封面或人物卡', exact: true })
+  const cover = page.getByRole('button', { name: '查看封面', exact: true })
+  await cover.waitFor()
+  for (const width of [1100, 375]) {
+    await page.setViewportSize({ width, height: 850 })
+    const [coverBox, uploadBox] = await Promise.all([cover.boundingBox(), upload.boundingBox()])
+    assert.ok(uploadBox.x + uploadBox.width <= coverBox.x + coverBox.width && uploadBox.y + uploadBox.height <= coverBox.y + coverBox.height, `upload sits inside the cover at ${width}px`)
+    assert.ok(uploadBox.x > coverBox.x + coverBox.width / 2 && uploadBox.y > coverBox.y + coverBox.height / 2, `upload sits in the bottom-right corner at ${width}px`)
+    assert.ok(uploadBox.width >= 30 && uploadBox.width < coverBox.width / 3, `upload is a small tap target at ${width}px`)
+  }
+  const pick = async (name, mimeType, buffer) => {
+    const chooser = page.waitForEvent('filechooser')
+    await upload.click()
+    await (await chooser).setFiles({ name, mimeType, buffer })
+  }
+  // a picture (a PNG without card data, or a JPG) becomes the cover; the page reads the new cover again.
+  await pick('新封面.png', 'image/png', pngBytes)
+  await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').includes('&v='))
+  await pick('新封面.jpg', 'image/jpeg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]))
+  await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').endsWith('&v=2'))
+  assert.deepEqual(covers.map(args => [args.path, Buffer.from(args.image, 'base64').length]), [[card.path, pngBytes.length], [card.path, 6]])
+  assert.ok(images.some(search => search.endsWith('&v=2')), 'the new cover is fetched again')
+  // card files open 更新人物卡 with the file already chosen, never the cover write.
+  const dialog = page.getByRole('dialog', { name: '更新人物卡', exact: true })
+  for (const [name, mimeType, buffer] of [['卡.png', 'image/png', cardPng], ['卡.json', 'application/json', Buffer.from('{"name":"示例角色"}')], ['卡.dshcard', 'application/zip', Buffer.from('PK\x03\x04')]]) {
+    await pick(name, mimeType, buffer)
+    await dialog.waitFor()
+    await dialog.getByText(name + ' · ', { exact: false }).waitFor()
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+  }
+  assert.equal(covers.length, 2)
+  assert.deepEqual(errors, [])
+})
 test('人物卡文风参考在剧本下方，可选小说、沿用全局或关闭', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', tags: [] }
   const script = { path: 'materials/剧本.txt', title: '剧本.txt', chunkCount: 8 }

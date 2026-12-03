@@ -111,6 +111,7 @@ function TavernCardUpdateDialog(props) {
 // 人物卡库 › 批量管理 › 更新: open(path, name) picks the new file; the dialog shows once a file is chosen. An archive is
 // uploaded and read at once (previewTavernCardArchive) so its packs show before 更新; 撤回 takes the update back
 // (revertCardUpdate). onChanged(path) after an update or 撤回. `input` is the hidden file picker, `element` the dialog.
+// start(path, name, file) with a file already chosen (the cover's upload button) skips the picker.
 function useTavernCardUpdate({ call, onChanged }) {
     const h = React.createElement, [state, setState] = React.useState(null), picker = React.useRef(null), latest = React.useRef(null), ticket = React.useRef(0);
     latest.current = state;
@@ -156,10 +157,10 @@ function useTavernCardUpdate({ call, onChanged }) {
     const open = Boolean(state && (state.file || state.result));
     return {
         open,
-        start(target, name) {
-            const cover = '/api/dsh-tavern/card-image?path=' + encodeURIComponent(target);
+        start(target, name, file) {
+            const cover = tavernCardImageUrl(target);
             setState({ target, name, current: null, file: null, stage: null, way: 'update', error: '', result: null, busy: false });
-            picker.current?.click();
+            if (file) void choose(file); else picker.current?.click();
             call('getCard', { path: target }).then(reply => tavernCardUpdateMetadata(reply.card), () => ({ name, version: '' }))
                 .then(current => setState(value => value && value.target === target ? { ...value, current: { ...current, cover } } : value));
         },

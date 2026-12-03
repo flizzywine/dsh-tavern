@@ -164,6 +164,8 @@ function loadCardGrid() {
   const loaded = vm.runInNewContext(source.slice(start, end) + '; ({ TavernCardList, useTavernCardGridColumns })', {
     React: { createElement: h, Fragment: 'Fragment', useState: init => [typeof init === 'function' ? init() : init, () => {}] },
     Switch: 'Switch', EmptyState: 'EmptyState',
+    // main.js: the cover address (a cover changed on this page adds its revision; none here)
+    tavernCardImageUrl: path => '/api/dsh-tavern/card-image?path=' + encodeURIComponent(path),
     packUi: { Glyph: 'Glyph', useContextMenu: ({ content }) => ({ target: content ? { 'data-hold-menu': true } : {}, trigger: {}, layer: content ? 'layer' : null, show: el => shown.push(el) }) },
     window: { localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) } }
   })

@@ -72,3 +72,17 @@ test('工作台工具：配封面、导出 PNG，只在卡片模式、拒绝相�
   mode = 'story'
   await assert.rejects(tools.get('tavern_set_card_cover').execute({ image }, exec), /卡片工作台/)
 })
+
+test('人物卡库封面上传：setCardCover 把 JPG 存成带卡数据的 PNG 封面，拒绝非图片', async t => {
+  const { createCardHandlers } = await import('../tavern-plugin/lib/rpc/cards.js')
+  const { store } = await setup(t)
+  const text = JSON.stringify({ spec: 'chara_card_v3', data: { name: '阿珂' } })
+  const handlers = createCardHandlers({ fileResources: store, presentCardText: async () => ({ text }), str: value => typeof value === 'string' ? value : '' })
+  const { jpeg } = await encodedImages()
+  assert.deepEqual(await handlers.setCardCover({ path: 'cards/阿珂.json', image: jpeg.toString('base64') }), { path: 'cards/阿珂.json' })
+  const cover = await store.readCardImage('cards/阿珂.json')
+  assert.equal(cover.readUInt32BE(16), 4)
+  assert.equal(cardOf(cover).data.name, '阿珂')
+  await assert.rejects(handlers.setCardCover({ path: 'cards/阿珂.json', image: Buffer.from('not an image').toString('base64') }), /只支持 PNG、JPG、WebP/)
+  await assert.rejects(handlers.setCardCover({ path: 'cards/阿珂.json', image: '' }), /没有收到图片/)
+})
