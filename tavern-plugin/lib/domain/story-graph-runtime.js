@@ -12,6 +12,55 @@ import {
   formatVariableDirectoryDelta,
   mergePhasedMvuIntoVariables
 } from './story-graph-mvu.js'
+import { isMvuUpdateEntry } from './worldbook-mvu-entry.js'
+
+const INITVAR_TITLE = /^\s*(?:\d+[a-z]?[_\s.-]*)?\[initvar\]/i
+
+function summarizeWorldBookForUi(loaded) {
+  if (!loaded) return null
+  const entries = (loaded.view?.entries || []).map(entry => {
+    const title = String(entry.title || entry.comment || entry.name || '未命名条目')
+    const kind = INITVAR_TITLE.test(title) ? 'initvar' : isMvuUpdateEntry(entry) ? 'mvu_update' : entry.constant ? 'constant' : 'keyword'
+    return {
+      uid: entry.uid ?? entry.sourceUid ?? entry.ref,
+      title,
+      kind,
+      constant: Boolean(entry.constant),
+      enabled: entry.enabled !== false,
+      keys: Array.isArray(entry.keys) ? entry.keys : [],
+      content: String(entry.content || '')
+    }
+  })
+  return {
+    path: loaded.rel,
+    name: loaded.displayName || loaded.rel,
+    entryCount: entries.length,
+    enabledCount: entries.filter(e => e.enabled).length,
+    entries
+  }
+}
+
+function projectCardStoryGraphDetail(bundle) {
+  if (!bundle) return null
+  const { graph, warnings, worldbooks } = bundle
+  return {
+    id: graph.id,
+    title: graph.title,
+    entryNodeId: graph.entryNodeId,
+    gateGuidance: graph.gateGuidance || '',
+    warnings: warnings || [],
+    globalWorldbooks: (graph.globalWorldbooks || []).map(rel => summarizeWorldBookForUi(worldbooks.get(rel))).filter(Boolean),
+    nodes: graph.nodes.map(node => ({
+      id: node.id,
+      title: node.title,
+      isEntry: node.id === graph.entryNodeId,
+      isTerminal: node.next.length === 0,
+      next: [...node.next],
+      entry: { mode: node.entry.mode, conditions: node.entry.conditions.map(c => ({ id: c.id, text: c.text })) },
+      worldbook: node.worldbook ? summarizeWorldBookForUi(worldbooks.get(node.worldbook)) : null
+    }))
+  }
+}
 
 function hasStageReset(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
@@ -149,12 +198,56 @@ export function createStoryGraphRuntime({
     return collectStoryGraphMvuLimits(bundle.graph, bundle.readWorldBookDocument, state.initializedNodeIds)
   }
 
+  async function getCardGraph(cardPath) {
+    if (!cardPath) return { storyGraph: null }
+    const bundle = await cardStoryGraphs.readForCard(cardPath)
+    if (!bundle) return { storyGraph: null }
+    return { storyGraph: projectCardStoryGraphDetail(bundle) }
+  }
+
   async function getStatus(sessionId) {
     const chat = await chatForSession(sessionId)
     if (!chat?.cardPath) return { storyGraph: null }
     const bundle = await cardStoryGraphs.readForCard(chat.cardPath)
     if (!bundle) return { storyGraph: null }
-    return { storyGraph: projectStoryGraphStatus(bundle.graph, chat.storyGraphState) }
+    const status = projectStoryGraphStatus(bundle.graph, chat.storyGraphState)
+    const detail = projectCardStoryGraphDetail(bundle)
+    const activeNode = detail.nodes.find(n => n.id === status.currentNode?.id) || null
+    return {
+      storyGraph: {
+        ...status,
+        gateGuidance: detail.gateGuidance,
+        globalWorldbooks: detail.globalWorldbooks,
+        activeWorldbook: activeNode?.worldbook || null,
+        nodesDetail: detail.nodes
+      }
+    }
+  }
+
+  async function testGate(sessionId, userText) {
+    const chat = await chatForSession(sessionId)
+    if (!chat?.cardPath) throw new Error('找不到当前对话或人物卡')
+    const bundle = await cardStoryGraphs.readForCard(chat.cardPath)
+    if (!bundle) throw new Error('当前人物卡没有剧情图')
+    const prevAssistant = [...(chat.messages || [])].reverse().find(m => m?.role === 'assistant' && m.placeholder !== true && String(m.text || '').trim() !== '')
+    const previousStory = prevAssistant ? String(prevAssistant.text) : ''
+    const turn = (Number(prevAssistant?.turn) || 0) + 1
+    const result = await evaluateStoryGraphTurn({
+      graph: bundle.graph,
+      state: chat.storyGraphState,
+      previousStory,
+      userText: String(userText || ''),
+      turn,
+      callGateModel: req => callGateModel({ sessionId: chat.sessionId, ...req })
+    })
+    return {
+      skipped: result.skipped,
+      switched: result.switched,
+      fromNodeId: result.fromNodeId,
+      toNodeId: result.toNodeId,
+      matches: result.state.lastGate?.matches || [],
+      error: result.error || null
+    }
   }
 
   async function switchNode(sessionId, nodeId) {
@@ -180,14 +273,16 @@ export function createStoryGraphRuntime({
     } else {
       await updateChat(chat.id, current => ({ ...structuredClone(current), storyGraphState: state }), { source: 'story-graph.manual-switch' })
     }
-    return { storyGraph: projectStoryGraphStatus(bundle.graph, state) }
+    return await getStatus(sessionId)
   }
 
   return Object.freeze({
     initializeForCard,
     evaluateBeforeTurn,
     extraVariableLimits,
+    getCardGraph,
     getStatus,
+    testGate,
     switchNode
   })
 }

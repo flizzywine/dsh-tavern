@@ -449,10 +449,38 @@ test('dshcard roundtrip, worldbook-library dynamic stage switching, phased MVU r
     const limits = await runtime.extraVariableLimits(cardDocs['cards/manor.json'], chat)
     assert.ok(limits.some(l => l.path.includes('警戒值') && l.max === 100))
 
-    // Status projection & export collect roundtrip
+    // Status projection, card detail inspection, dry-run gate test & export collect roundtrip
+    const cardGraph = await runtime.getCardGraph('cards/manor.json')
+    assert.equal(cardGraph.storyGraph.globalWorldbooks.length, 1)
+    assert.equal(cardGraph.storyGraph.nodes.length, 4)
+    const s2aDetail = cardGraph.storyGraph.nodes.find(n => n.id === 's2a')
+    assert.ok(s2aDetail.worldbook.entries.some(e => e.kind === 'initvar'))
+    assert.ok(s2aDetail.worldbook.entries.some(e => e.kind === 'mvu_update'))
+    assert.equal((await runtime.getCardGraph('cards/legacy.json')).storyGraph, null)
+
     const status = await runtime.getStatus('sess-1')
     assert.equal(status.storyGraph.currentNode.id, 's2a')
     assert.deepEqual(status.storyGraph.visitedNodes.map(n => n.id), ['s1', 's2a'])
+    assert.equal(status.storyGraph.globalWorldbooks.length, 1)
+    assert.equal(status.storyGraph.activeWorldbook.path, 'worldbooks/s2a.json')
+    assert.equal(status.storyGraph.nodesDetail.length, 4)
+
+    // Dry-run testGate does not mutate currentNodeId
+    const dryRuntime = createStoryGraphRuntime({
+      cardStoryGraphs,
+      callGateModel: async () => JSON.stringify({
+        matches: [{ nodeId: 's3', conditionId: 'c1', evidence: '玩家在书房暗格发现密信' }]
+      }),
+      updateChat: async () => { throw new Error('testGate must not mutate chat') },
+      updateChatHeader: async () => { throw new Error('testGate must not mutate chat header') },
+      chatForSession: async () => chat
+    })
+    const dryRes = await dryRuntime.testGate('sess-1', '我拉开暗格看到了密信')
+    assert.equal(dryRes.switched, true)
+    assert.equal(dryRes.toNodeId, 's3')
+    assert.equal(dryRes.matches.length, 1)
+    assert.equal(chat.storyGraphState.currentNodeId, 's2a')
+
     const collected = await cardStoryGraphs.collect('cards/manor.json')
     assert.equal(collected.manifest.path, STORY_GRAPH_ASSET_PREFIX + 'graph.json')
     assert.equal(collected.entries.length, 6)

@@ -349,6 +349,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const [worldBookCatalogWarning, setWorldBookCatalogWarning] = React.useState("");
 			const [worldBookBusy, setWorldBookBusy] = React.useState(false);
 			const [worldBookError, setWorldBookError] = usePersistentError("世界书绑定");
+			const [storyGraph, setStoryGraph] = React.useState(null);
 			const scriptFileRef = React.useRef(null);
 			const worldBookDetailsRef = React.useRef(null);
 			// open folds of this page (texts by field, world books by source); the first bound book starts open.
@@ -442,6 +443,25 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				});
 				return function () { active = false; };
 			}, [cardPath]);
+			const loadStoryGraph = React.useCallback(function () {
+				if (!cardPath) { setStoryGraph(null); return; }
+				call("getCardStoryGraph", { path: cardPath }).then(function (result) {
+					setStoryGraph(result && result.storyGraph ? result.storyGraph : null);
+				}, function () {
+					setStoryGraph(null);
+				});
+			}, [cardPath]);
+			React.useEffect(function () {
+				if (!cardPath) { setStoryGraph(null); return; }
+				let active = true;
+				setStoryGraph(null);
+				call("getCardStoryGraph", { path: cardPath }).then(function (result) {
+					if (active) setStoryGraph(result && result.storyGraph ? result.storyGraph : null);
+				}, function () {
+					if (active) setStoryGraph(null);
+				});
+				return function () { active = false; };
+			}, [cardPath]);
 			React.useEffect(function () {
 				function onResourceDataChanged(event) {
 					if (tavernDataChangeAffects(event, ["scripts"])) {
@@ -451,12 +471,13 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					}
 					if (!tavernDataChangeAffects(event, ["worldbooks", "cards"])) return;
 					loadWorldBookBinding();
+					loadStoryGraph();
 					setAvailableWorldBooks([]);
 					setWorldBookCatalogLoaded(false);
 				}
 				window.addEventListener("dsh-tavern-data-changed", onResourceDataChanged);
 				return function () { window.removeEventListener("dsh-tavern-data-changed", onResourceDataChanged); };
-			}, [cardPath, loadStyleReference]);
+			}, [cardPath, loadStyleReference, loadStoryGraph]);
 			// every field saves itself when it is left (R17): one key per write, the card read back from the reply.
 			async function commitField(key, value) {
 				setError("");
@@ -677,10 +698,143 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				if (book.source.kind !== "card") return "独立世界书";
 				return book.source.cardPath === cardPath ? "本卡自带" : "人物卡：" + (book.source.cardName || book.source.cardPath);
 			}
+			const ui = packUi, card = props.view.card, title = cardLibraryDisplayName(card, props.displayName);
+			const storyGraphStageBooks = storyGraph ? (storyGraph.nodes || []).filter(function (n) { return Boolean(n.worldbook); }).length : 0;
+			const storyGraphGlobalBooks = storyGraph ? (storyGraph.globalWorldbooks || []).length : 0;
+			const storyGraphBookCount = storyGraphGlobalBooks + storyGraphStageBooks;
+			function storyGraphEntryKindLabel(kind) {
+				if (kind === "initvar") return "[initvar]";
+				if (kind === "mvu_update") return "[mvu_update]";
+				if (kind === "constant") return "常驻";
+				return "关键词";
+			}
+			function renderStoryGraphBook(book, keyPrefix, defaultOpen) {
+				if (!book) return h("div", { style: { fontSize: "12px", opacity: 0.7 } }, "未配置世界书");
+				return h("details", {
+					key: keyPrefix + ":" + book.path,
+					open: defaultOpen || undefined,
+					style: {
+						border: "1px solid color-mix(in srgb, currentColor 16%, transparent)",
+						borderRadius: "8px",
+						padding: "6px 10px",
+						background: "color-mix(in srgb, currentColor 3%, transparent)"
+					}
+				},
+					h("summary", { style: { cursor: "pointer", fontSize: "13px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+						h("strong", null, book.name),
+						h("span", { style: { fontSize: "12px", opacity: 0.72 } }, book.enabledCount + "/" + book.entryCount + " 条目"),
+						h("span", { style: { fontSize: "11px", opacity: 0.55, fontFamily: "monospace" } }, book.path)
+					),
+					h("div", { style: { display: "flex", flexDirection: "column", gap: "6px", marginTop: "8px" } },
+						(book.entries || []).length ? book.entries.map(function (entry, idx) {
+							return h("details", {
+								key: String(entry.uid ?? idx),
+								style: {
+									border: "1px solid color-mix(in srgb, currentColor 12%, transparent)",
+									borderRadius: "6px",
+									padding: "5px 8px",
+									opacity: entry.enabled ? 1 : 0.55
+								}
+							},
+								h("summary", { style: { cursor: "pointer", fontSize: "12px", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" } },
+									h("span", {
+										style: {
+											fontSize: "11px",
+											padding: "1px 5px",
+											borderRadius: "4px",
+											background: "color-mix(in srgb, currentColor 12%, transparent)",
+											fontFamily: entry.kind === "initvar" || entry.kind === "mvu_update" ? "monospace" : undefined
+										}
+									}, storyGraphEntryKindLabel(entry.kind)),
+									h("span", { style: { fontWeight: 600 } }, entry.title),
+									!entry.enabled ? h("span", { style: { fontSize: "11px", opacity: 0.7 } }, "（已禁用）") : null,
+									entry.keys && entry.keys.length ? h("span", { style: { fontSize: "11px", opacity: 0.68 } }, "关键词：" + entry.keys.join(" / ")) : null
+								),
+								h("pre", {
+									style: {
+										margin: "6px 0 2px",
+										padding: "6px 8px",
+										borderRadius: "4px",
+										background: "color-mix(in srgb, currentColor 5%, transparent)",
+										fontSize: "12px",
+										lineHeight: 1.5,
+										whiteSpace: "pre-wrap",
+										wordBreak: "break-word",
+										maxHeight: "240px",
+										overflowY: "auto"
+									}
+								}, entry.content || "（空内容）")
+							);
+						}) : h("div", { style: { fontSize: "12px", opacity: 0.7 } }, "暂无条目")
+					)
+				);
+			}
+			const storyGraphSection = storyGraph ? (function () {
+				const nodes = storyGraph.nodes || [];
+				const nodeTitleById = Object.create(null);
+				nodes.forEach(function (n) { nodeTitleById[n.id] = n.title; });
+				return h(ui.StageSection, {
+					title: "剧情图（多阶段世界书）",
+					meta: nodes.length + " 阶段 · " + storyGraphBookCount + " 本世界书",
+					foldKey: "card-detail:story-graph",
+					help: "本卡使用多阶段剧情图：全局世界书常驻，随剧情推进自动切换阶段世界书并合入该阶段的 [initvar] 分阶段变量。"
+				},
+					h("div", { style: { display: "flex", flexDirection: "column", gap: "12px" } },
+						h("div", { style: { fontSize: "13px", display: "flex", flexDirection: "column", gap: "4px" } },
+							h("div", null, h("strong", null, storyGraph.title || storyGraph.id), " · 入口阶段：", nodeTitleById[storyGraph.entryNodeId] || storyGraph.entryNodeId),
+							storyGraph.gateGuidance ? h("div", { style: { fontSize: "12px", opacity: 0.78 } }, "门控口径：", storyGraph.gateGuidance) : null
+						),
+						(storyGraph.warnings || []).length ? h("div", { className: "dsh-card-error" }, "校验提示：" + storyGraph.warnings.join("；")) : null,
+						h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+							h("div", { style: { fontSize: "12px", fontWeight: 600, opacity: 0.85 } }, "全局世界书（所有阶段常驻，" + storyGraphGlobalBooks + " 本）"),
+							(storyGraph.globalWorldbooks || []).length
+								? storyGraph.globalWorldbooks.map(function (book) { return renderStoryGraphBook(book, "global", false); })
+								: h("div", { style: { fontSize: "12px", opacity: 0.68 } }, "无全局世界书")
+						),
+						h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+							h("div", { style: { fontSize: "12px", fontWeight: 600, opacity: 0.85 } }, "多阶段有向图（" + nodes.length + " 个阶段）"),
+							nodes.map(function (node) {
+								const nextLabels = (node.next || []).map(function (id) { return (nodeTitleById[id] || id) + " (" + id + ")"; });
+								const conds = node.entry && node.entry.conditions ? node.entry.conditions : [];
+								return h("div", {
+									key: node.id,
+									style: {
+										border: "1px solid color-mix(in srgb, currentColor 18%, transparent)",
+										borderRadius: "10px",
+										padding: "10px 12px",
+										display: "flex",
+										flexDirection: "column",
+										gap: "6px"
+									}
+								},
+									h("div", { style: { display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", fontSize: "13px" } },
+										h("strong", null, node.title),
+										h("span", { style: { fontSize: "11px", opacity: 0.65, fontFamily: "monospace" } }, node.id),
+										node.isEntry ? h("span", { style: { fontSize: "11px", padding: "1px 6px", borderRadius: "999px", background: "color-mix(in srgb, currentColor 14%, transparent)" } }, "入口") : null,
+										node.isTerminal ? h("span", { style: { fontSize: "11px", padding: "1px 6px", borderRadius: "999px", background: "color-mix(in srgb, currentColor 14%, transparent)" } }, "终局") : null
+									),
+									h("div", { style: { fontSize: "12px", opacity: 0.8 } },
+										nextLabels.length ? "后继阶段 → " + nextLabels.join("  /  ") : "终局阶段（无后续分支）"
+									),
+									conds.length ? h("div", { style: { fontSize: "12px", opacity: 0.85, paddingLeft: "8px", borderLeft: "2px solid color-mix(in srgb, currentColor 28%, transparent)" } },
+										h("div", { style: { fontWeight: 600, marginBottom: "2px" } }, "进入条件（" + (node.entry.mode === "all" ? "全部满足" : "任一满足") + "）："),
+										conds.map(function (c) {
+											return h("div", { key: c.id }, "• [" + c.id + "] " + c.text);
+										})
+									) : null,
+									renderStoryGraphBook(node.worldbook, "node:" + node.id, false)
+								);
+							})
+						)
+					)
+				);
+			})() : null;
 			// 世界书 right after 基本信息: one row per bound book — its name (a click opens the book's page in 世界书 ↗),
 			// where it comes from, 主书, × to unbind; drag the rows to reorder.
-			const ui = packUi, card = props.view.card, title = cardLibraryDisplayName(card, props.displayName);
 			const worldBookPanel = h("div", { className: "dsh-tavern-worldbook" },
+				!hasWorldBookBinding && storyGraph ? h("div", { style: { fontSize: "12px", opacity: 0.78, marginBottom: "8px", lineHeight: 1.5 } },
+					"这张卡通过下方「剧情图（多阶段世界书）」挂载设定（全局 " + storyGraphGlobalBooks + " 本 + 阶段 " + storyGraphStageBooks + " 本）。你仍可在此额外绑定普通世界书。"
+				) : null,
 				hasWorldBookBinding ? h("ul", { className: "dsh-tavern-worldbook-list", role: "listbox", "aria-label": "已绑定的世界书", "data-dragging": worldBookReorder.dragging || undefined },
 					boundWorldBooks.map(function (book, index) {
 						const id = boundWorldBookIds[index], open = book.available && typeof props.onOpenWorldBook === "function";
@@ -722,7 +876,12 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const back = props.onBack ? h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": "返回人物卡库", title: "返回人物卡库", onClick: props.onBack }, h(ui.Glyph, { name: "back" })) : null;
 			const name = h("h2", { className: "dsh-card-name", title: cardPath.split("/").pop() }, h("span", { className: "dsh-card-name-text" }, title),
 				props.onRename ? h("button", { type: "button", className: "ap-icon-button dsh-card-rename", disabled: props.busy, "aria-label": "重命名", title: "重命名", onClick: props.onRename }, h(ui.Glyph, { name: "edit" })) : null);
-			const counts = [boundWorldBooks.length ? boundWorldBooks.length + " 本世界书" : "", stagePacks && stagePacks.length ? stagePacks.length + " 个素材包" : "", (1 + alternates.length) + " 个开场白"].filter(Boolean).join(" · ");
+			const counts = [
+				boundWorldBooks.length ? boundWorldBooks.length + " 本世界书" : "",
+				storyGraph ? "剧情图 " + (storyGraph.nodes || []).length + " 阶段 · " + storyGraphBookCount + " 本世界书" : "",
+				stagePacks && stagePacks.length ? stagePacks.length + " 个素材包" : "",
+				(1 + alternates.length) + " 个开场白"
+			].filter(Boolean).join(" · ");
 			const head = h("header", { className: "dsh-card-head" },
 				h("div", { className: "dsh-card-banner", "data-empty": coverUrl ? undefined : true }, coverUrl ? h("img", { className: "dsh-card-banner-bg", src: coverUrl, alt: "", "aria-hidden": true }) : null),
 				h("div", { className: "dsh-card-title-row" }, back, name, more),
@@ -751,6 +910,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						scriptError ? h(ui.HintLine, { text: scriptError }) : null,
 						!styleField && styleReferenceError ? h(ui.HintLine, { text: styleReferenceError }) : null),
 					h(ui.StageSection, { title: "世界书", meta: boundWorldBooks.length, foldKey: "card-detail:worldbooks", help: "绑定多本时，书里设定互相矛盾，AI 可能会混淆。" }, worldBookPanel),
+					storyGraphSection,
 					packSection,
 					h(ui.StageSection, { title: "开场白", meta: 1 + alternates.length, foldKey: "card-detail:greetings" },
 						h(InlineGrid, { label: "开场白", columns: 1, className: "dsh-card-fields" }, greetings)),
