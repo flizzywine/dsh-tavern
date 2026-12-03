@@ -11,7 +11,7 @@ import { createMvuSettlementEngine } from '../tavern-plugin/lib/domain/mvu-settl
 import { createMvuSettlementEffect } from '../tavern-plugin/lib/domain/mvu-settlement-effect.js'
 import { createSettlementRun } from '../tavern-plugin/lib/domain/settlement-run.js'
 import { createSettlementControls } from '../tavern-plugin/lib/domain/settlement-controls.js'
-import { sessionViewMessageFields } from '../tavern-plugin/lib/domain/session-view-projection.js'
+import { openingWindowReadOptions } from '../tavern-plugin/lib/domain/session-view-projection.js'
 
 async function fixture(t, initialDelta = -1, openingLimit = 2) {
   const root = await mkdtemp(join(tmpdir(), 'settlement-retry-window-'))
@@ -55,7 +55,7 @@ async function fixture(t, initialDelta = -1, openingLimit = 2) {
     readChatCard: async () => ({}), worldBookScanDepth: async () => 2,
     backgroundModelSelection: () => ({}), mvuUpdateRules: async () => [],
     pluginApi: { guideSections: async gameId => [{ text: '插件 Guide ' + gameId }] },
-    readOpeningWindow: () => persistence.readWindow('c', { limit: openingLimit, messageFields: sessionViewMessageFields, readOnly: true }),
+    readOpeningWindow: () => persistence.readWindow('c', openingWindowReadOptions({ limit: openingLimit })),
     projectOpeningWindow: async window => window,
     queueSettlement: async () => {},
     mvuSettlement: { async settleVariables(input) {

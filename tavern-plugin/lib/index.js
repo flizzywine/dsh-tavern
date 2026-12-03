@@ -13,7 +13,7 @@ import { createModelSlotRuntime } from './domain/model-slot-runtime.js'
 import { isWorldBookTemplateEntry, projectWorldBookTemplates } from './domain/worldbook-recall.js'
 import { createSkillTextContext } from './domain/skill-text-context.js'
 // Must stay first: it has to run before anything loads jsdom.
-import { createSessionViewProjection, sessionViewMessageFields } from './domain/session-view-projection.js'
+import { createSessionViewProjection, openingWindowReadOptions } from './domain/session-view-projection.js'
 import { restoreGameModeForeground } from './domain/game-mode-foreground.js'
 import { createNetworkToolPolicy, installNetworkToolPolicy } from './domain/network-tools.js'
 import { clearRetiredSearchProvider } from './domain/retired-search-provider.js'
@@ -1864,7 +1864,7 @@ export async function apply(ctx) {
     // page only to be refused. The complete view refreshes from changed floors instead.
     if (historyFrom === 0) return null
     const scrolled = Number.isSafeInteger(historyFrom) && historyFrom > 0
-    const window = await readRecentWindow(chatPersistence.readWindow,chatId,{limit,from:historyFrom,requirePartial:scrolled,messageFields:sessionViewMessageFields,readOnly:true})
+    const window = await readRecentWindow(chatPersistence.readWindow, chatId, openingWindowReadOptions({ limit, from: historyFrom, requirePartial: scrolled }))
     if (!window || window.chat.sessionId!==sessionId
       || window.chat.backgroundConfigVersion!==1 || window.chat.conversationFeaturesVersion!==1
       || !['story','script'].includes(window.chat.mode || 'story')

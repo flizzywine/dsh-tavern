@@ -12,7 +12,7 @@ import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { createIndexedArrayApi } from './indexed-array.js'
 import { copyJsonTree, normalizeJsonCopy } from './copy-json-tree.js'
 import { freezeJson } from './freeze-json.js'
-import { projectSceneImageState, projectChatSessionState, projectDisplayRuntimeState, projectChatBackgroundConfig, projectSettlementCheckpoint } from './chat-session-state.js'
+import { projectSceneImageState, projectChatSessionState, projectDisplayRuntimeState, projectChatBackgroundConfig, projectSettlementCheckpoint, backgroundConfigHeaderFields, settlementCheckpointHeaderFields } from './chat-session-state.js'
 import { mkdir, open, readdir, rename, rm, stat, truncate } from 'node:fs/promises'
 import path from 'node:path'
 import { channel } from 'node:diagnostics_channel'
@@ -450,10 +450,7 @@ export function createChatJournalStore(options = {}) {
     return state ? projectChatSessionState(state.chat, options.scoped === true ? sessionMessages.project(state.chat) : {}) : undefined
   }
   async function readSettlementCheckpoint(chatId, messageId, operationId) {
-    const selected = await native.readSlice(chatId, [messageId], [
-      'id', 'sessionId', '_storageRevision', 'tavernHelperLifecycleRevision', 'timeline.schemaVersion',
-      'timeline.branchId', 'timeline.revision', 'timeline.operations'
-    ])
+    const selected = await native.readSlice(chatId, [messageId], settlementCheckpointHeaderFields)
     if (selected !== null) {
       if (!selected) return undefined
       const result = projectSettlementCheckpoint(selected.chat, 0, operationId)
@@ -478,8 +475,7 @@ export function createChatJournalStore(options = {}) {
   async function readBackgroundConfig(chatId) {
     const cached=readCache.get(chatId)
     if(!cached||cached.stamp!==await version(chatId)){
-      const selected=await native.readSlice(chatId,[],['id','sessionId','mode','backgroundConfigVersion','conversationFeaturesVersion',
-      'modModels','backgroundModelSelection','backgroundModelRevision','backgroundTasks','candidateTabs','webSearchEnabled','disabledForegroundTools','cardContextRevision','timeline.participants.background.status','mvu.enabled','mvu.owner'])
+      const selected=await native.readSlice(chatId,[],backgroundConfigHeaderFields)
       if(selected!==null)return selected?projectChatBackgroundConfig(selected.chat):undefined
     }
     const state = await cachedState(chatId)

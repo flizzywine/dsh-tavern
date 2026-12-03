@@ -35,6 +35,18 @@ export const sessionViewMessageFields = Object.freeze([
   'native', 'nativeAnchor', 'placeholder', 'bodyEdit', 'bodyRegenerationProcessed', 'bodyHostRegexApplied', 'bodyPluginProjection', 'importSource', 'templateHistoryEdit', 'templateInputSource'
 ])
 
+// Production opening windows are read-only projections (frozen message rows and array).
+// Share this builder with tests so fixtures exercise the same immutability contract.
+export function openingWindowReadOptions({ limit, from, requirePartial } = {}) {
+  return {
+    ...(limit !== undefined ? { limit } : {}),
+    ...(from !== undefined ? { from } : {}),
+    ...(requirePartial !== undefined ? { requirePartial } : {}),
+    messageFields: sessionViewMessageFields,
+    readOnly: true
+  }
+}
+
 const NO_STAGE = Object.freeze({dialogue: false, stage: false})
 
 /** Own projection caches and field assembly for full, dirty, cached and bounded views. */

@@ -345,6 +345,11 @@ export function createSessionStateView({ activity: activityOf, evidence: evidenc
   return Object.freeze({ status, receipts: mvuReceiptsOf, rollback: rollbackViewFields, volatile: volatileSessionViewFields })
 }
 
+export const displayRuntimeHeaderFields = Object.freeze([
+  'id', 'sessionId', '_storageRevision', 'mode', 'backgroundConfigVersion',
+  'conversationFeaturesVersion', 'updatedAt', 'rollbackUndo'
+])
+
 // Read-only capture input. Infer legacy turns from user messages and detach
 // only the selected diagnostic payload.
 export function projectDisplayRuntimeState(chat, requestedTurn) {
@@ -366,17 +371,32 @@ export function projectDisplayRuntimeState(chat, requestedTurn) {
   })
 }
 
+const BACKGROUND_CONFIG_DIRECT_FIELDS = Object.freeze([
+  'id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion',
+  'modModels', 'backgroundModelSelection', 'backgroundModelRevision', 'backgroundTasks',
+  'candidateTabs', 'webSearchEnabled', 'disabledForegroundTools', 'cardContextRevision'
+])
+
+export const backgroundConfigHeaderFields = Object.freeze([
+  ...BACKGROUND_CONFIG_DIRECT_FIELDS,
+  'timeline.participants.background.status', 'mvu.enabled', 'mvu.owner'
+])
+
 // Task startup configuration is independent of message and operation history.
 export function projectChatBackgroundConfig(chat) {
   const selected = {}
-  for (const key of ['id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion',
-    'modModels', 'backgroundModelSelection', 'backgroundModelRevision', 'backgroundTasks', 'candidateTabs', 'webSearchEnabled', 'disabledForegroundTools', 'cardContextRevision']) {
+  for (const key of BACKGROUND_CONFIG_DIRECT_FIELDS) {
     if (Object.hasOwn(chat, key)) selected[key] = chat[key]
   }
   selected.backgroundSessionStatus = chat.timeline?.participants?.background?.status
   if (chat.mvu) selected.mvu = { enabled: chat.mvu.enabled, owner: chat.mvu.owner }
   return structuredClone(selected)
 }
+
+export const settlementCheckpointHeaderFields = Object.freeze([
+  'id', 'sessionId', '_storageRevision', 'tavernHelperLifecycleRevision',
+  'timeline.schemaVersion', 'timeline.branchId', 'timeline.revision', 'timeline.operations'
+])
 
 // A checkpoint callback may edit its target message, never unrelated history.
 // Legacy foreground migration requires the full Chat and uses the old path.
@@ -393,6 +413,10 @@ export function projectSettlementCheckpoint(chat, messageId, operationId) {
     messages: [chat.messages[messageId]]
   }) }
 }
+
+export const sceneImageHeaderFields = Object.freeze([
+  'id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion'
+])
 
 // Scene identity needs story text, but never MVU snapshots, card data or display artifacts.
 export function projectSceneImageState(chat) {

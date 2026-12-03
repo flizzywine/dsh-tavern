@@ -2,7 +2,7 @@ import {STORY_ROW_FIELDS} from './chat-field-transaction.js'
 import {createHash} from 'node:crypto'
 import {ScenePrefixHash} from './scene-prefix-hash.js'
 import {latestTavernMessageVariableSnapshot,projectTavernHelperContext,projectTavernHelperMessage,tavernMessageVariableSnapshot} from './tavern-helper-context.js'
-import {projectSessionMessage,projectChatSessionState,projectSceneImageState,projectDisplayRuntimeState,sessionStateHeaderFields} from './chat-session-state.js'
+import {projectSessionMessage,projectChatSessionState,projectSceneImageState,projectDisplayRuntimeState,sessionStateHeaderFields,displayRuntimeHeaderFields,sceneImageHeaderFields} from './chat-session-state.js'
 import {createScopedMessages} from './scoped-messages.js'
 import {createBufferedJsonRecords} from './buffered-json-records.js'
 import path from 'node:path'
@@ -474,7 +474,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const view=await headAtRevision(id,options.revision??Infinity)
   if(!view)return null
   if(!view.state.sceneIndexRef||view.state.sceneIndexRevision!==view.state.chatRevision)return undefined
-  const chat=await selectedHeader(id,view,['id','sessionId','_storageRevision','mode','backgroundConfigVersion','conversationFeaturesVersion'])
+  const chat=await selectedHeader(id,view,[...sceneImageHeaderFields,'_storageRevision'])
   const t=tree(id),targets={},root=view.state.sceneIndexRef
   for(const turn of new Set(options.turns)){
    if(!Number.isSafeInteger(turn)||turn<1)continue
@@ -498,7 +498,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   }
   const view=await headAtRevision(id,options?.revision??Infinity)
   if(!view)return null
-  const chat=await selectedHeader(id,view,['id','sessionId','mode','backgroundConfigVersion','conversationFeaturesVersion'])
+  const chat=await selectedHeader(id,view,sceneImageHeaderFields)
   const t=tree(id),messages=new Array(view.messageCount)
   let cursor=view.snapshotCursor
   while(cursor){
@@ -524,7 +524,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readDisplayRuntimeState(id,turn){
   const view=await head(id)
   if(!view)return null
-  const chat=await selectedHeader(id,view,['id','sessionId','_storageRevision','mode','backgroundConfigVersion','conversationFeaturesVersion','updatedAt','rollbackUndo'])
+  const chat=await selectedHeader(id,view,displayRuntimeHeaderFields)
   const t=tree(id),root=view.state.sceneIndexRef
   const display=root&&view.state.sceneIndexRevision===view.state.chatRevision&&view.state.displayIndexRevision===view.state.chatRevision?await t.get(root,'/display'):null
   if(display?.complete===true){

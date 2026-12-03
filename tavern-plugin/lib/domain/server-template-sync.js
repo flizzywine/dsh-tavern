@@ -1,3 +1,7 @@
+export const serverTemplateSyncFields = Object.freeze([
+  'mode', 'settleStatus', 'mvu.enabled', 'mvu.owner', 'mvu.openingInitialization'
+])
+
 /** Opening MVU owns the first message-variable write before display templates. */
 export function serverTemplateSyncState(chat) {
   return {
