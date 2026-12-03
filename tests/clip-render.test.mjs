@@ -2,9 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createClipBrowser,clipChromiumArgs,clipScreenshotOptions} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-browser.js'
 import {roundBody} from '../tavern-plugin/lib/domain/round-body.js'
-import {readTavernClientAsset} from '../tavern-plugin/lib/domain/tavern-client-assets.js'
-import {resolveTavernRuntimeAsset} from '../tavern-plugin/lib/domain/tavern-runtime-assets.js'
-import {readFile,mkdtemp,writeFile,rm} from 'node:fs/promises'
+import {readClipReplayAsset} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-host.js'
+import {mkdtemp,writeFile,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {clipRun} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-process.js'
@@ -42,10 +41,7 @@ test('isolated full production client mounts replay with no host window or synth
       case 'getDialogueBubbles':return {config:snapshot.config}
       default:throw new Error('Unexpected export RPC '+method)
     }
-  },readAsset:async url=>{
-    const client=await readTavernClientAsset(url.pathname);if(client)return client
-    const asset=await resolveTavernRuntimeAsset(url.pathname);if(asset)return {body:await readFile(asset.file),mediaType:asset.mediaType}
-  }})
+  },readAsset:readClipReplayAsset})
   t.after(()=>renderer.close())
   assert.deepEqual(progress.filter(row=>row.step==='warmup').map(row=>row.frame),Array.from({length:60},(_,i)=>i+5))
   assert.deepEqual(progress.at(-1),{phase:'prepare',step:'ready',frame:66,totalFrames:66})
@@ -89,7 +85,7 @@ test('resource readiness uses the phase deadline rather than a fixed number of p
       case 'listFonts':return {fonts:[]}
       case 'getDialogueBubbles':return {config:snapshot.config}
       default:throw new Error(method)
-    }},readAsset:async url=>{const client=await readTavernClientAsset(url.pathname);if(client)return client;const asset=await resolveTavernRuntimeAsset(url.pathname);if(asset)return {body:await readFile(asset.file),mediaType:asset.mediaType}}
+    }},readAsset:readClipReplayAsset
   });t.after(()=>renderer.close())
   assert.equal(resolved,true)
   assert.equal((await renderer.capture(0)).toString('hex',0,8),'89504e470d0a1a0a')
@@ -103,7 +99,7 @@ test('acknowledged JPEG frames visit every canonical card and agree with indepen
     turns:[{turn:1,body},{turn:2,body:last}],paragraphs:[{turn:1,para:1,pageFrames:[10,10],durationMs:2000/3,text:first+' '+second},{turn:2,para:1,pageFrames:[10],durationMs:1000/3,text:'Last recorded round.'}]}
   const renderer=await createClipBrowser({snapshot,plan:{from:snapshot.from,to:{turn:2,para:1},frames:30,captureFormat:'jpeg',resolution:{width:1280,height:720}},
     transport:async(method,args)=>{switch(method){case 'getRoundBody':return args.turn===1?body:last;case 'getStageDirection':return {phase:'off',revision:0,generation:0,token:null};case 'getStageModHistory':return {turns:[]};case 'getStageMusicTracks':return {tracks:[]};case 'listFonts':return {fonts:[]};case 'getDialogueBubbles':return {config:snapshot.config};default:throw new Error(method)}},
-    readAsset:async url=>{const client=await readTavernClientAsset(url.pathname);if(client)return client;const asset=await resolveTavernRuntimeAsset(url.pathname);if(asset)return {body:await readFile(asset.file),mediaType:asset.mediaType}}
+    readAsset:readClipReplayAsset
   });t.after(()=>renderer.close())
   // Measured timeline: the long paragraph's two canonical pages (one text box card each), then the next round.
   assert.deepEqual(renderer.timeline.lines.map(row=>row.cards.map(page=>page.length)),[[1,1],[1]])
@@ -169,7 +165,7 @@ test('controlled capture matches independent replay on an art-skin narration bou
   const plan={from:snapshot.from,to:{turn:1,para:2},frames:6,captureFormat:'jpeg',resolution:{width:1920,height:1080}}
   const renderer=await createClipBrowser({snapshot,plan,
     transport:async method=>{switch(method){case 'leaseBundle':leases++;return {ticket:'fixture',revision,url:base+'skin.json',resources:[base+'skin.json',base+'box.png']};case 'releaseLease':return {};case 'getRoundBody':return body;case 'getStageDirection':return {phase:'off',revision:0,generation:0,token:null};case 'getStageModHistory':return {turns:[]};case 'getStageMusicTracks':return {tracks:[]};case 'listFonts':return {fonts:[]};case 'getDialogueBubbles':return {config:snapshot.config};default:throw new Error(method)}},
-    readAsset:async url=>{if(url.pathname.startsWith('/clip-skin/'))return bundle;const client=await readTavernClientAsset(url.pathname);if(client)return client;const asset=await resolveTavernRuntimeAsset(url.pathname);if(asset)return {body:await readFile(asset.file),mediaType:asset.mediaType}}
+    readAsset:url=>url.pathname.startsWith('/clip-skin/')?bundle:readClipReplayAsset(url)
   });t.after(()=>renderer.close())
   let image
   const first=renderer.timeline.lines[0].frames
@@ -196,7 +192,7 @@ test('paragraph-segment capture replays prefixes and rejoins exact frame order',
   const renderer=await createClipBrowser({snapshot,captureResources:{cpus:16,freeBytes:20*2**30,workers:2},
     plan,
     transport:async method=>{switch(method){case 'getRoundBody':return body;case 'getStageDirection':return {phase:'off',revision:0,generation:0,token:null};case 'getStageModHistory':return {turns:[]};case 'getStageMusicTracks':return {tracks:[]};case 'listFonts':return {fonts:[]};case 'getDialogueBubbles':return {config:snapshot.config};default:throw new Error(method)}},
-    readAsset:async url=>{const client=await readTavernClientAsset(url.pathname);if(client)return client;const asset=await resolveTavernRuntimeAsset(url.pathname);if(asset)return {body:await readFile(asset.file),mediaType:asset.mediaType}}
+    readAsset:readClipReplayAsset
   })
   const directory=await mkdtemp(join(tmpdir(),'clip-parallel-browser-'))
   t.after(async()=>{await renderer.close();await rm(directory,{recursive:true,force:true})})
