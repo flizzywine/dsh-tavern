@@ -155,6 +155,7 @@ export function apply(ctx, config = {}) {
       case 'listRecommendedFishVoices': return services.listRecommendedFishVoices(args)
       case 'validateFishVoice': return services.validateFishVoice(args)
       case 'searchFishVoices': return services.searchFishVoices(args)
+      case 'searchPresetVoices': return services.searchPresetVoices(args)
       case 'fishSample': return services.fishSample(args)
       case 'voicePilot': return services.voicePilot(args)
       case 'voiceSynth': return services.voiceSynth(args)

@@ -103,7 +103,7 @@ test('火山引擎: a pasted voice ID is a row, saved, auditioned with that spea
     try{return ctx.VoiceAddVoices({binding:{},service:{id:'volc',kind:'volcengine',voiceList:'preset'},serviceKind:'volcengine',bind:{},language:'zh',preview:{of:()=>null},candidate:spec=>spec,picked:null,current,onPick(){},withParams:spec=>spec});}
     finally{ctx.React.useState=v=>[typeof v==='function'?v():v,()=>{}];}};
   const search=nodes(list('',undefined).props.tools).find(n=>n.type==='search')
-  assert.equal(search.props.placeholder,'搜名字，或粘贴音色 ID')
+  assert.equal(search.props.placeholder,'搜名字、风格或音色 ID')
   const voices=(query,current)=>JSON.parse(JSON.stringify(list(query,current).props.rows.map(r=>[r.voice,r.meta])))
   assert.deepEqual(voices('',undefined),[['zh_female_vv_uranus_bigtts','']],'nothing typed: the built-in list only')
   assert.deepEqual(voices('vivi',undefined),[['vivi','音色 ID'],['zh_female_vv_uranus_bigtts','']],'what is typed is offered as an ID first, the matches below')

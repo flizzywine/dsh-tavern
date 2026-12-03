@@ -7,7 +7,7 @@ import { httpConfig, parseHeaders, fillTemplate, pick } from './http-config.js'
 import { pcmWav } from './audio.js'
 import volcengineSpeakers from '../shared/volcengine-speakers.json' with { type: 'json' }
 
-const CATALOGS = { volcengine: volcengineSpeakers }
+const CATALOGS = { volcengine: volcengineSpeakers.filter(voice => voice.resourceId === 'seed-tts-2.0') }
 const failure = (message, extra = {}) => Object.assign(new Error(message), extra)
 const httpFailure = status => status === 401 || status === 403
   ? failure('API Key 无效或无权访问（HTTP ' + status + '）', { code: 'PROVIDER_AUTH_FAILED', status })
