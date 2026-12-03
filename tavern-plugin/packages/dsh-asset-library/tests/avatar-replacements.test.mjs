@@ -1,5 +1,4 @@
-// An avatar is a derived crop of a published pool image: an explicit avatarReplacements row may re-cut it in place,
-// while the image, its resources and every other avatar stay immutable.
+// Published pool images and avatars are edited in place; explicit declarations still validate against the published pack.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { retainPublishedStateImages } from '../src/pack-v2/state-images.js'
@@ -20,16 +19,16 @@ const code = expected => error => error.code === expected
 for (const [label, retain] of [['src', retainPublishedStateImages], ['lib', builtRetain]]) {
   test(`${label}: a declared avatar replacement re-cuts one pool image avatar in place`, () => {
     const before = pack(), after = pack({ avatar: B })
-    assert.throws(() => retain(before, after), code('IMMUTABLE_IMAGE'), 'without a declaration the avatar is part of the published image')
+    assert.doesNotThrow(() => retain(before, after), 'an avatar is replaced in place')
     assert.doesNotThrow(() => retain(before, after, new Map(), [], [row()]))
     // A replay finds the new avatar already published.
     assert.doesNotThrow(() => retain(pack({ avatar: B }), after, new Map(), [], [row()]))
   })
 
-  test(`${label}: an avatar replacement leaves the image and other avatars immutable`, () => {
-    assert.throws(() => retain(pack(), pack({ avatar: B, art: B }), new Map(), [], [row()]), code('IMMUTABLE_IMAGE'))
+  test(`${label}: an avatar replacement may come with a new picture and other avatars`, () => {
+    assert.doesNotThrow(() => retain(pack(), pack({ avatar: B, art: B }), new Map(), [], [row()]))
     const other = pack({ avatar: B }); other.figures.hero.outfits[0].avatars.im002 = A
-    assert.throws(() => retain(pack(), other, new Map(), [], [row()]), code('IMMUTABLE_IMAGE'))
+    assert.doesNotThrow(() => retain(pack(), other, new Map(), [], [row()]))
   })
 
   test(`${label}: avatar replacement declarations are checked against the published pack`, () => {
@@ -49,17 +48,12 @@ for (const [label, retain] of [['src', retainPublishedStateImages], ['lib', buil
     assert.doesNotThrow(() => retain(pack(), cropOnly))
   })
 
-  test(`${label}: a closure rejection names the figure, outfit, image and changed field`, () => {
-    assert.throws(() => retain(pack(), pack({ avatar: B })), error => error.code === 'IMMUTABLE_IMAGE'
-      && error.path === '$.figures.hero.outfits.school.images.im001.avatar' && /\(avatar\)/.test(error.message))
-  })
-
-  test(`${label}: an explicit image removal withdraws an image no pool offers`, () => {
+  test(`${label}: an explicit image removal is checked: only an image in no pool, wholly withdrawn`, () => {
     const retired = () => { const value = pack(); value.figures.hero.outfits[0].sprite.imagePools.calm.imageIds = ['im001']; return value }
     const removed = retired(), outfit = removed.figures.hero.outfits[0]
     delete removed.sprites.school.images.im002; delete outfit.avatars.im002; delete outfit.sprite.assets['joy.png']
     const removal = { figureId: 'hero', outfitKey: 'school', imageId: 'im002' }
-    assert.throws(() => retain(retired(), removed), error => error.path === '$.figures.hero.outfits.school.images.im002' && /imageRemovals/.test(error.message))
+    assert.doesNotThrow(() => retain(retired(), removed), 'a picture is removed in place')
     assert.doesNotThrow(() => retain(retired(), removed, new Map(), [], [], [removal]))
     // A pooled image is still offered and cannot be withdrawn.
     assert.throws(() => retain(pack(), removed, new Map(), [], [], [removal]), /Only an image in no pool/)

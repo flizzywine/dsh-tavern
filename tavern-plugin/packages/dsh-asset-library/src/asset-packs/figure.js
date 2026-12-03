@@ -239,7 +239,9 @@ export function validateFigureClosure(manifest, figures, sprites) {
       check(imageContract.spriteUsesImages(sprite) === (figure.schemaVersion === 2),'$.outfits.sprite','Figure and sprite image schemas must agree')
       if (figure.schemaVersion === 2) {
         for (const pool of Object.values(outfit.sprite.imagePools)) for (const id of pool.imageIds) check(Object.hasOwn(images,id),'$.outfits.sprite.imagePools','Pool member must name an image','MISSING_DEPENDENCY')
-        for (const id of Object.keys(outfit.avatars || {})) check(Object.hasOwn(images,id),'$.outfits.avatars.'+id,'Avatar must name an image','MISSING_DEPENDENCY')
+        // an avatar is the head of one image, or the head shot of a 差分 that has no picture in this outfit
+        const states = new Set((figure.emotions || []).map(row => row.id))
+        for (const id of Object.keys(outfit.avatars || {})) check(Object.hasOwn(images,id) || states.has(id) && !outfit.sprite.imagePools[id],'$.outfits.avatars.'+id,'Avatar must name an image or a 差分 without pictures','MISSING_DEPENDENCY')
       } else {
         const emotionIds = new Set((figure.emotions || []).map(row => row.id))
         for (const emotion of Object.keys(images)) check(emotionIds.has(emotion), '$.outfits.sprite.emotions.' + emotion, 'Sprite emotion is not registered on its figure', 'MISSING_DEPENDENCY')

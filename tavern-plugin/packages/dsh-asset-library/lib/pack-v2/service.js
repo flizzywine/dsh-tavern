@@ -42,6 +42,7 @@ import { mkdir, open, stat, unlink, writeFile } from 'node:fs/promises'
 import { createPackStorage } from './storage.js'
 import {createModPrivateMethods,isModConfigPack} from './mod-private.js'
 import { isMetadataEdit } from './metadata-edit.js'
+import { upgradeWrittenImages, onePicturePack } from './image-schema-upgrade.js'
 import { createCardBundleMethods } from './card-bundle.js'
 import { isPackSet, readPackSet, packSetFiles } from './pack-set.js'
 import { partitionPackSets, COLLECTION_BYTES } from './pack-set-partition.js'
@@ -203,10 +204,15 @@ export function createAssetPackService(options) {
     } finally { await handle.close() }
     return {...archive, archiveSha256:hash.digest('hex')}
   }
-  const blankManifest=(id,name,description)=>({format:'dsh-asset-pack',schemaVersion:1,id,name,...(description===undefined?{}:{description}),contentHash:'0'.repeat(64),assets:[],figures:[],sprites:{},bundles:{},blobs:{},files:[]})
+  const blankManifest=(id,name,description)=>({format:'dsh-asset-pack',schemaVersion:2,id,name,...(description===undefined?{}:{description}),contentHash:'0'.repeat(64),assets:[],figures:[],sprites:{},bundles:{},blobs:{},files:[]})
   const modValidators=new Map(options.modValidators || [])
-  const verify = (manifest, files, previous, sealed = false) => verifyBytes(manifest, files, {limits, decodeMedia:options.decodeMedia, previous, sealed,modValidators,normalizeSkinMods:options.normalizeSkinMods,
-    readStoredFile:(name, size) => storage.read(`packs/${manifest.id}/${name}`, size)})
+  // Upgrade old image documents before the shared write validation.
+  const verify = async (manifest, files, previous, sealed = false) => {
+    const sealedAs = {manifest:{files:manifest.files, bundles:manifest.bundles}, files:new Map(files)}
+    if (upgradeWrittenImages(manifest, files, previous).length) await sealPack(manifest, files, sealedAs)
+    return verifyBytes(manifest, files, {limits, decodeMedia:options.decodeMedia, previous, sealed,modValidators,normalizeSkinMods:options.normalizeSkinMods,
+      readStoredFile:(name, size) => storage.read(`packs/${manifest.id}/${name}`, size)})
+  }
   // local installation times travel with the same atomic revision write.
   function nextLocal(prior, retired = prior?.retired || []) {
     const updatedAt = now()
@@ -490,8 +496,10 @@ export function createAssetPackService(options) {
             const figure=readDocument(bytes),normalized=normalizeEntryTags(figure)
             if(normalized!==figure)files.set(name,jsonBytes(normalized))
           }
+          // an upgrade that rewrites sprite documents is no metadata edit (verify upgrades it on the full path)
+          const spritesUpgraded = upgradeWrittenImages(manifest, files, before).some(path => path !== 'manifest.json' && !path.startsWith('figures/'))
           for (const id of manifest.figures) if (files.has(`figures/${id}.json`)) figures[id] = readDocument(files.get(`figures/${id}.json`))
-          if (isMetadataEdit(before, manifest, figures)) {
+          if (!spritesUpgraded && isMetadataEdit(before, manifest, figures)) {
             validatePackDocuments({manifest, figures, sprites:before.sprites})
             const updates = new Map()
             for (const id of manifest.figures) {
@@ -956,11 +964,34 @@ export function createAssetPackService(options) {
       }))
       return edit(input,async()=>{},false,undefined,input.dryRun===true,input.targets&&copy(input.targets),restore)
     },
+    // Startup: every stored pack still in the one-picture image schema is written once through the ordinary edit, whose
+    // check upgrades it to image pools (verify above). Idempotent: an upgraded pack is skipped. A pack that cannot be
+    // upgraded stays as it is (readers still read it) and is reported.
+    async upgradeImageSchemas() {
+      const upgraded = [], failed = []
+      for (const packId of await storage.listIds()) {
+        if (disposed) break
+        const pack = await metadata(packId, 'manifest').catch(() => null)
+        if (!pack || pack.manifest.schemaVersion === 2) continue
+        const started = now()
+        try {
+          await edit({packId, expectedRevision:pack.local.revision}, () => {})
+          upgraded.push({packId, name:pack.manifest.name, ms:now() - started})
+        } catch (error) {
+          if (disposed) break
+          failed.push({packId, name:pack.manifest.name, code:error.code, message:error.message})
+        }
+      }
+      return {upgraded, failed}
+    },
     migrateStateImages(input) {
       check(input.dryRun === undefined || typeof input.dryRun === 'boolean', '$.dryRun', 'Expected boolean')
       const mapping = copy(input.mapping)
       return edit(input, async (manifest, files, before) => {
-        const next = applyStateImageMapping(before,mapping)
+        // a pack of one-picture pools (every upgraded pack) regroups from its one-picture documents
+        const source = before.manifest.schemaVersion === 2 ? onePicturePack(before) : before
+        check(source, '$.mapping', 'This pack already has candidate pools; edit them in the pack editor')
+        const next = applyStateImageMapping(source,mapping)
         manifest.schemaVersion = next.manifest.schemaVersion
         for (const [id,figure] of Object.entries(next.figures)) files.set('figures/'+id+'.json',jsonBytes(figure))
         for (const [key,sprite] of Object.entries(next.sprites)) files.set(manifest.sprites[key],jsonBytes(sprite))
@@ -1247,8 +1278,7 @@ export function createAssetPackService(options) {
         check(source, '$.sourcePackId', 'Pack missing', 'ASSET_UNAVAILABLE')
         const before = fresh ? null : await load(packId)
         if (!fresh) { cas(before, target.expectedRevision); check(before, '$.target.packId', 'Pack missing', 'ASSET_UNAVAILABLE') }
-        // a new pack takes the source's image schema, so the figures it receives fit it (copy-figure.js)
-        const manifest = before ? copy(before.manifest) : {...blankManifest(packId, target.newPackName), schemaVersion:source.manifest.schemaVersion ?? 1}
+        const manifest = before ? copy(before.manifest) : blankManifest(packId, target.newPackName)
         const files = new Map(before?.files || [])
         // copied figures take their 配图 外貌 along; the host gives each a record of its own
         const extras = await figureImageExtras(options, source.manifest.id, input.itemRefs.filter(ref => ref.kind === 'figures').map(ref => ref.id))

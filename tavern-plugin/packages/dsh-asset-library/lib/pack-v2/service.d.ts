@@ -59,7 +59,7 @@ export interface AutomaticWriteEntry {
 export interface LibrarySearchResult {
   query: string; identity: {status: 'resolved'; ref: FigureRef} | {status: 'ambiguous' | 'unknown'};
   figures: Array<{packId: string; packName: string; revision: string; ref: FigureRef; name: string; aliases: string[]; description?: string; guidance?: string;
-    outfits: number; emotions: number; stage: boolean; voice: {voiceId: string; name: string; guidance?: string} | null; copyable: boolean; match: 'exact' | 'name' | 'text'}>;
+    outfits: number; emotions: number; stage: boolean; voice: {voiceId: string; name: string; guidance?: string} | null; match: 'exact' | 'name' | 'text'}>;
   voices: Array<{packId: string; packName: string; revision: string; voiceId: string; name: string; language: string; sound: string; fallback?: true; guidance?: string; figures: string[]}>;
   more: {figures: number; voices: number};
 }

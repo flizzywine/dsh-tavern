@@ -70,7 +70,8 @@ const {simpleSpriteImages,spriteStateStatic,spriteSlotTakesStill,spriteManifestP
 // Which image an emotion slot shows (pack-avatar.cjs precedence, without fallbacks to other slots): its uploaded
 // avatar (already framed), else the crop of its own sprite state (manual state > manual outfit > auto > default).
 function spriteCropFor(outfit,stateId) { return packSpriteCrop(outfit,stateId)||DEFAULT_AVATAR_CROP; }
-function outfitImageId(outfit,id) { return outfit?.sprite?.imagePools ? outfit.sprite.imagePools[id]?.defaultImageId : id; }
+// a 差分 without pictures keys its own head shot (an avatar-only 差分)
+function outfitImageId(outfit,id) { return outfit?.sprite?.imagePools ? outfit.sprite.imagePools[id]?.defaultImageId ?? (outfit.avatars?.[id] ? id : undefined) : id; }
 function emotionState(outfit,manifest,id) {
   if(outfit?.sprite?.imagePools){const pool=outfit.sprite.imagePools[id];return pool?spriteEmotionState(manifest,pool.defaultImageId):null;}
   const own=manifest?.emotions?.[id];return own?{id,...own}:null;

@@ -8,6 +8,8 @@ import {sealPack, jsonBytes, readDocument, budget, storedCopyHashes} from './val
 import {imageKind, imageDimensions} from './media.js'
 import {copyFigureAssets} from './copy-figure.js'
 import {createSimpleSprite} from './simple-sprite.js'
+import {addStateImage} from './state-images.js'
+import {upgradeSprite} from './image-schema-upgrade.js'
 import {trimAuthoringImages, retireFigureBundles} from './image-closure.js'
 import {FIGURE_IMAGE_EXTENSION} from './figure-image-extras.js'
 import {searchLibrary, listLibraryVoices} from './library-search.js'
@@ -206,9 +208,20 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
         key = 'auto' + randomUUID().replaceAll('-', '').slice(0, 24)
         const made = createSimpleSprite({images:{[emotion.id]:{hash:picture.hash, width:picture.width, height:picture.height}}, name:figure.name}, manifest.blobs)
         manifest.sprites[key] = `sprites/${key}/manifest.json`
-        outfit.sprite = {manifestKey:key, assets:made.assets}
-        next = made.manifest
+        // an image-pool figure's first picture is its 差分's pool (image-schema-upgrade.js)
+        const pools = figure.schemaVersion === 2 ? {imagePools:{[emotion.id]:{imageIds:[emotion.id], defaultImageId:emotion.id}}} : {}
+        outfit.sprite = {manifestKey:key, assets:made.assets, ...pools}
+        next = figure.schemaVersion === 2 ? upgradeSprite(made.manifest) : made.manifest
         if (!spriteDeltas.has(key)) spriteDeltas.set(key, null)
+      } else if (outfit.sprite.imagePools) {
+        // an image-pool outfit: the picture opens this 差分's pool, keyed by the 差分 where that id is free
+        const prior = readDocument(files.get(manifest.sprites[key]))
+        if (!spriteDeltas.has(key)) spriteDeltas.set(key, prior)
+        check(!outfit.sprite.imagePools[emotion.id], '$.changes[].sprites[]', '「' + figure.name + '」的「' + (emotion.label || emotion.id) + '」已经有立绘', 'DUPLICATE_ID')
+        const src = `assets/${emotion.id}-${picture.hash.slice(0, 12)}.png`
+        next = clone(prior)
+        addStateImage(figure, {[key]:next}, {outfitKey:outfit.key, stateId:emotion.id, imageId:Object.hasOwn(next.images, emotion.id) ? undefined : emotion.id,
+          image:prior.kind === 'static-sprites' ? {src} : {stage:{src, width:picture.width, height:picture.height}}, assets:{[src]:picture.hash}})
       } else {
         const prior = readDocument(files.get(manifest.sprites[key]))
         if (!spriteDeltas.has(key)) spriteDeltas.set(key, prior)
@@ -221,7 +234,8 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
       files.set(manifest.sprites[key], jsonBytes(next))
       // the default face is the figure's first 差分 once drawn; until then the first one drawn
       const first = figure.emotions[0].id
-      if (emotion.id === first) delete outfit.defaultEmotion
+      if (outfit.sprite.imagePools) { if (emotion.id === first || !outfit.sprite.imagePools[outfit.defaultEmotion]) outfit.defaultEmotion = emotion.id }
+      else if (emotion.id === first) delete outfit.defaultEmotion
       else if (!next.emotions[outfit.defaultEmotion ?? first]) outfit.defaultEmotion = emotion.id
       if (figure.appearance === 'avatar') figure.appearance = 'sprite'
     }
@@ -237,7 +251,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
       const voices = {}, spriteDeltas = new Map()
       if (change.op === 'create') {
         shape(change.value, writer.texts, ['name','aliases'], '$.changes[].value')
-        figureId = createFigure(manifest, files, {figure:{schemaVersion:1, ...clone(change.value), enabled:true, recall:{mode:'keyword'}, appearance:'avatar',
+        figureId = createFigure(manifest, files, {figure:{schemaVersion:manifest.schemaVersion ?? 1, ...clone(change.value), enabled:true, recall:{mode:'keyword'}, appearance:'avatar',
           emotions:clone(STANDARD_FIGURE_EMOTIONS), outfits:[], extensions:{'dsh.automatic-write':mark}}}).figureId
       } else if (change.op === 'copy') {
         check(change.copyVoice === undefined || typeof change.copyVoice === 'boolean', '$.changes[].copyVoice', 'Expected boolean')
@@ -245,7 +259,6 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
         catalogued(change.source.packId)
         const source = await sources(change.source.packId)
         check(source.figures[change.source.figureId], '$.changes[].source', 'Figure missing', 'ASSET_UNAVAILABLE')
-        check((source.manifest.schemaVersion ?? 1) === (manifest.schemaVersion ?? 1), '$.changes[].source', '这个人物的图片格式和自动素材包不同，不能复制；请新建人物', 'UNSUPPORTED_SCHEMA_VERSION')
         // the copy takes the source figure's 配图 外貌 along; the host gives it a record of its own
         const look = (await figureImageExtras(source.manifest.id, [change.source.figureId]))[change.source.figureId]
         const had = new Set(Object.keys(manifest.voiceLibrary?.voices || {}))
