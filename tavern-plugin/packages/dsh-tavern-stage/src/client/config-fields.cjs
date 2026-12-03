@@ -174,7 +174,7 @@ function galConfigFieldSections(manifest, values, set, title) {
     return schema.sections.flatMap(section => section.groups ? section.groups.map(group => ({ id: section.id + "." + group.id, title: group.title, help: group.help, items: items(group.fields) }))
         : [{ id: section.id, title: section.title, help: section.help, items: items(section.fields) }]);
 }
-return {Looks:GalConfigLooks,group:galConfigGroup,row:galConfigRow,segmented:galConfigSegmented,slider:galConfigSlider,Switch:GalConfigSwitch,Items:GalConfigItems,sections:galConfigFieldSections,itemKind:galConfigItemKind,popoverScope:stagePopoverScope,dispose(){disposed=true;}};
+return {Looks:GalConfigLooks,HelpTip,group:galConfigGroup,row:galConfigRow,segmented:galConfigSegmented,slider:galConfigSlider,Switch:GalConfigSwitch,Items:GalConfigItems,sections:galConfigFieldSections,itemKind:galConfigItemKind,popoverScope:stagePopoverScope,dispose(){disposed=true;}};
 }
 // The stage CONFIG font picker (文字 → 舞台字体 / 字幕字体): the stage's own list, so the dream skin's shared picker
 // (dsh-dream-skin, its own package; it still draws the 外观 page's 正文字体) stays untouched. It keeps that picker's
