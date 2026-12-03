@@ -1001,13 +1001,13 @@ function VoiceAddVoices({binding,service,serviceKind:kind,bind,language,preview,
   const specOf=v=>({name:v.label||v.id,language:pickVoiceLanguage(languagesOf(v),lang||'zh'),defaultSource:sid,sources:{[sid]:{kind:'preset',provider:kind,voiceName:v.id,...(model?{model}:{}),...bind}}});
   const row=v=>{const key=kind+':'+service.id+':'+v.id,name=v.label||v.id,spec=specOf(v);
     const play=h(VoiceRowPlay,{state:preview.of(key),label:'试听「'+name+'」',disabled:custom&&!model,onClick:()=>browser?preview.playBrowser(key,{voice:v.id,language:v.languages?.[0],text:sampleText(primaryLanguage(v.languages?.[0]||'zh'))}):preview.play(key,candidate(withParams(spec)),{label:name})});
-    return {key,name,spec,play,voice:v.id,languages:languagesOf(v),meta:v.byId?'音色 ID':[v.mine?'我的音色':'',VOICE_GENDER_SHORT[v.gender],v.description||''].filter(Boolean).join(' · ')};};
+    return {key,name,spec,play,voice:v.id,languages:languagesOf(v),meta:v.byId?'音色 ID':[v.mine?'我的音色':'',v.resourceId==='seed-tts-1.0'?'豆包 1.0':'',VOICE_GENDER_SHORT[v.gender?.toLowerCase()],v.description||''].filter(Boolean).join(' · ')};};
   // the voice in use is listed whatever language is listed.
-  const listedIds=new Set(voices.map(v=>v.id)),typedId=!browser&&/^[\x21-\x7e]{1,180}$/.test(query.trim())?query.trim():'';
+  const listedIds=new Set(voices.map(v=>v.id)),typedId=!browser&&/^[\x20-\x7e]{1,180}$/.test(query.trim())?query.trim():'';
   const byId=[typedId,current&&voiceMatches(needle,[current])?current:''].filter((id,i,all)=>id&&!listedIds.has(id)&&all.indexOf(id)===i).map(id=>({id,label:id,languages:[],byId:true}));
   const shown=list.value?[...byId,...voices.filter(v=>(speaks(v)||v.id===current)&&voiceMatches(needle,[v.label,v.id,v.description,...(v.styles||[])]))]:null;
   const tools=h(React.Fragment,null,
-    h(PackSearchBox,{label:'搜索音色',value:query,placeholder:browser?'搜名字':'搜名字，或粘贴音色 ID',onChange:setQuery,onKeyDown:voiceSearchKeys(query,()=>setQuery(''))}),
+    h(PackSearchBox,{label:'搜索音色',value:query,placeholder:browser?'搜名字':'搜名字、风格或音色 ID',onChange:setQuery,onKeyDown:voiceSearchKeys(query,()=>setQuery(''))}),
     !browser||voices.some(v=>(v.languages||[]).length)?h(VoiceLangFilter,{value:lang,onPick:setLang}):null);
   if(list.error||failed)return h(VoiceLoadError,{error:list.error||'读不到这个服务的声音列表',retry:list.reload});
   if(custom&&list.value&&!voices.length)return h(InlineGrid,{label:'音色',columns:1,className:'ap-vx-fields'},

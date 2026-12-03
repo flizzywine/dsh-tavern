@@ -35,6 +35,26 @@ test('online pickers return known voices immediately, coalesce refreshes and ret
   }
 })
 
+test('preset search uses the live Azure and MiniMax catalogues and the full non-realtime Qwen list', async t => {
+  const providers = [
+    {id:'azure',kind:'azure',config:{region:'eastasia'}},
+    {id:'minimax',kind:'minimax',config:{url:'https://api.minimax.io'}},
+    {id:'qwen',kind:'qwen',config:{region:'cn'}},
+  ]
+  const services = createServiceSettings({get:()=>({providers}),credentials:()=>({resolve:async ref=>({value:ref.includes('qwen') ? '' : 'mock-key'})}),fetch:async (url, options) => {
+    if (url.endsWith('/voices/list')) return Response.json([{ShortName:'zh-CN-ExampleNeural',LocalName:'清宁',Locale:'zh-CN',StyleList:['chat']}])
+    assert.ok(url.endsWith('/v1/get_voice'))
+    assert.deepEqual(JSON.parse(options.body),{voice_type:'all'})
+    return Response.json({system_voice:[{voice_id:'Chinese_Test',voice_name:'行舟',description:['自然旁白']}]})
+  }})
+  t.after(()=>services.dispose())
+  for (const [serviceId,query,id] of [['azure','chat','zh-CN-ExampleNeural'],['minimax','旁白','Chinese_Test'],['qwen','小野杏','Ono Anna']]) {
+    const result = await services.searchPresetVoices({serviceId,query,language:'zh-CN'})
+    assert.deepEqual(result.voices.map(v=>v.id),[id])
+  }
+  assert.equal(presetParams('qwen',{voice:'Ono Anna'}).voice,'Ono Anna')
+})
+
 test('Fish catalogue is cache-first, language-scoped, popularity sorted and keeps selected voices',async () => {
   let release
   const gate = new Promise(resolve => {release = resolve}), calls = []
@@ -249,6 +269,10 @@ test('Volcengine figure catalogue, credential storage and synthesis share the ex
   assert.equal(JSON.stringify(settings).includes('mock-access-key'),false)
   assert.equal(JSON.stringify(await services.list()).includes('mock-access-key'),false)
   assert.deepEqual(await services.listOnlinePresetVoices({provider:'volcengine',serviceId:'doubao'}),listing)
+  const found = await services.searchPresetVoices({serviceId:'doubao',query:'柔美女友',language:'zh'})
+  assert.deepEqual(found.voices.map(v => [v.label,v.resourceId]), [['柔美女友 2.0','seed-tts-2.0'],['柔美女友（多情感）','seed-tts-1.0'],['柔美女友','seed-tts-1.0']])
+  assert.ok((await services.searchPresetVoices({serviceId:'doubao',query:'角色扮演',page:2})).voices.length)
+  assert.equal((await services.searchPresetVoices({serviceId:'doubao',query:'柔美女友',language:'ja'})).total,1)
   assert.equal(calls.length,0,'catalogue does not bill a synthesis to check credentials')
   const {effective} = resolveVoiceSpec({voice:{name:'Test',language:'zh',defaultSource:'online',sources:{online:{kind:'preset',provider:'volcengine',voiceName:listing.voices[0].id}}},binding:{voice:'test'},text:'Hello'})
   assert.equal(effective.voice.params.speaker,listing.voices[0].id)
@@ -270,6 +294,11 @@ test('Volcengine figure catalogue, credential storage and synthesis share the ex
   assert.equal(calls[0].options.headers['X-Api-Key'],'mock-access-key')
   assert.equal(calls[0].options.headers['X-Api-Resource-Id'],'seed-tts-2.0')
   assert.equal(JSON.parse(calls[0].options.body).req_params.speaker,listing.voices[0].id)
+  const adapter = createVolcengineAdapter({fetch:async (_url,options) => {
+    assert.equal(options.headers['X-Api-Resource-Id'],'seed-tts-1.0')
+    return response()
+  }})
+  await adapter.synthesize({config:{resourceId:'seed-tts-2.0'}},{key:'mock-access-key'},{text:'Hello',language:'zh',params:{speaker:found.voices.at(-1).id}})
   for (const [message,code] of [['grant not found','VOLCENGINE_AUTH_FAILED'],['quota exceeded','VOLCENGINE_QUOTA_EXCEEDED'],['Init Engine Instance failed','VOLCENGINE_RESOURCE_MISMATCH'],['speaker permission denied','VOLCENGINE_VOICE_FORBIDDEN']]) {
     response = () => new Response(JSON.stringify({code:45000000,message:message+' private upstream detail'}))
     await assert.rejects(synthesize(message),{code})
@@ -317,15 +346,15 @@ test('Volcengine official V3 chunks: metadata, PCM chunks and terminal code; inc
   for (const stream of ['{"code":0,"data":"AQACAA=="}','{"code":20000000}','{"code":0,"data":"!"}\n{"code":20000000}']) assert.throws(()=>parseVolcengine(stream),{code:'VOLCENGINE_INVALID_AUDIO'})
 })
 
-test('Volcengine new-console config and official 2.0 curated catalogue require no App ID or discovery request',async () => {
+test('Volcengine new-console config and official 1.0 and 2.0 catalogue require no App ID or discovery request',async () => {
   assert.deepEqual(providerConfig('volcengine',{}),{resourceId:'seed-tts-2.0'})
   const kinds = createServiceSettings({get:()=>({providers:[],voices:[]})}).kinds()
   assert.deepEqual(kinds.find(k=>k.kind==='volcengine').fields.filter(f=>f.secret).map(f=>[f.key,f.required]),[['key',false]])
   assert.equal(kinds.find(k=>k.kind==='volcengine').fields.some(f=>f.key==='appId'),false)
   const catalogue = await createVolcengineAdapter({fetch:()=>{throw Error('must not fetch')}}).catalog()
-  assert.equal(catalogue.items[0].id,'zh_female_vv_uranus_bigtts')
-  assert.equal(catalogue.items.length,12)
-  assert.ok(catalogue.items.every(v=>v.id.endsWith('_uranus_bigtts')))
+  assert.ok(catalogue.items.some(v=>v.id==='zh_female_vv_uranus_bigtts'))
+  assert.ok(catalogue.items.some(v=>v.id.startsWith('ICL_uranus_')))
+  assert.ok(catalogue.items.some(v=>v.resourceId==='seed-tts-1.0'))
 })
 test('keyless custom Fish discovers server models and prepares references only when advertised', async t => {
   const {createServer} = await import('node:http')

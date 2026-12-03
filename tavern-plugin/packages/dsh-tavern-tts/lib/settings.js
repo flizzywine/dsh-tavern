@@ -159,8 +159,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     let entry = onlineLists.get(p.id)
     if (!entry || entry.key !== key) { entry = {key,value:builtin,at:0,refreshing:false}; onlineLists.set(p.id,entry) }
     if (!entry.refreshing && Date.now() - entry.at > 300000) {
-      entry.refreshing = true
-      void (async () => {
+      entry.refreshing = (async () => {
         // Azure, Qwen and MiniMax catalogues are cloud APIs: without a key the builtin list stands and nothing is requested.
         let failed = false
         try {
@@ -172,7 +171,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
         finally { entry.at = Date.now() - (failed ? 300000 - FAILED_READ_RETRY_MS : 0); entry.refreshing = false }
       })()
     }
-    return {provider,status:'ok',...structuredClone(entry.value),refreshing:entry.refreshing,...(entry.message ? {message:entry.message} : {})}
+    return {provider,status:'ok',...structuredClone(entry.value),refreshing:!!entry.refreshing,...(entry.message ? {message:entry.message} : {})}
   }
   const authFailed = error => [error?.code, error?.category, error?.message].some(c => typeof c === 'string' && /_AUTH_FAILED$|^(CREDENTIALS_INVALID|UNAUTHORIZED)$/.test(c))
   // A self-hosted Fish server (a local worker) is not a cloud account. It has no key to get wrong: if it answers 401 its own
@@ -383,6 +382,24 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
       const clip = await samples.clip({provider:'fish-audio',voiceId,url:voice.sampleUrl})
       return {url:'/api/dsh-tts/v1/sample?key=' + clip.key,loudness:clip.loudness}
     },
+    async searchPresetVoices({serviceId,query = '',language = '',page = 1} = {}) {
+      if (typeof query !== 'string' || query.length > 256 || typeof language !== 'string' || !Number.isSafeInteger(page) || page < 1) fail('INVALID_INPUT')
+      const p = record(serviceId)
+      const args = {provider:p.kind,serviceId}
+      let listing = await api.listOnlinePresetVoices(args)
+      if (listing.refreshing && p.kind !== 'qwen') {
+        await onlineLists.get(p.id)?.refreshing
+        listing = await api.listOnlinePresetVoices(args)
+      }
+      if (!listing.voices.length && listing.message) fail('SERVICE_OFFLINE')
+      const normalize = text => String(text || '').normalize('NFKC').toLowerCase().trim()
+      const primary = text => text.toLowerCase().split('-')[0]
+      const needle = normalize(query), lang = primary(language)
+      const matches = listing.voices.filter(v => (!lang || !v.languages?.length || v.languages.some(l => primary(l) === lang)) &&
+        (!needle || [v.id,v.label,v.description,...(v.styles || [])].some(text => normalize(text).includes(needle))))
+      const pageSize = 20, offset = (page - 1) * pageSize
+      return {voices:matches.slice(offset,offset + pageSize),page,pageSize,total:matches.length,hasMore:offset + pageSize < matches.length}
+    },
     async listOnlinePresetVoices({provider,serviceId}) {
       if (!['qwen','azure','volcengine','minimax'].includes(provider)) fail('INVALID_INPUT')
       const configured = get().providers.filter(p => p.kind === provider)
@@ -478,8 +495,8 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
       for (const {p, revision} of wanted.values()) {
         if (registrations.has(p.id) || !adapters[p.kind]) continue
         const adapter = adapters[p.kind]
-        // do not reuse audio rendered with Volcengine's old language filter.
-        const audioRevision = p.kind === 'volcengine' ? hash([revision, 'v3-api-key-json-additions-v2']) : revision
+        // Official speakers now select their model resource at synthesis time.
+        const audioRevision = p.kind === 'volcengine' ? hash([revision, 'v3-official-speaker-resource']) : revision
         const customFish = p.kind === 'fish-audio' && !isFishCloud(p.config)
         // A Fish service's models (the cloud's known list, a server's discovered one): each figure picks its own (its
         // source's `model`); `speaking` is what one of them costs and can do, the first listed when none is picked.

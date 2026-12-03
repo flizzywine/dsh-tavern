@@ -144,7 +144,7 @@ export function presetParams(kind, raw = {}, base = {}) {
   }
   if (kind === 'qwen') {
     const model = p.model ?? 'qwen3-tts-flash'
-    if (typeof p.voice !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(p.voice)) throw new Error('通义千问音色名称无效')
+    if (typeof p.voice !== 'string' || !/^[A-Za-z][A-Za-z0-9_ -]{0,40}$/.test(p.voice) || p.voice.endsWith(' ')) throw new Error('通义千问音色名称无效')
     if (typeof model !== 'string' || !/^qwen[0-9a-z.-]{0,60}$/.test(model)) throw new Error('通义千问模型名称无效')
     // optional base style for instruct models, combined with the mood instruction.
     if (p.instructions !== undefined && (typeof p.instructions !== 'string' || p.instructions.length > 200)) throw new Error('通义千问风格说明无效')
