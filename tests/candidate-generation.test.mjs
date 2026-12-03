@@ -140,7 +140,7 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
     logger: { error() {}, warn(message) { warnings.push(String(message)) } }
   })
   return {
-    candidates, continuity, plannerCalls, modelRequests, warnings, modelCalls: () => modelCalls,
+    candidates, tasks, continuity, plannerCalls, modelRequests, warnings, modelCalls: () => modelCalls,
     chat: () => structuredClone(chat),
     bindScript() { hasBinding = true },
     unbindScript() { hasBinding = false },
@@ -734,4 +734,51 @@ test('自由故事候选带入近期玩家指令，同轮重生成自动附带�
   const fg = { mode: 'story', backgroundTasks: { foregroundCandidates: true } }
   assert.match(foregroundCandidatePrompt(fg, false), /without forcing artificial conflict/i)
   assert.match(foregroundCandidatePrompt(fg, true), /never force artificial conflict/i)
+})
+
+test('candidate waits for active plugin-task instead of failing fast, reads fresh state, and queues on late plugin-task', async () => {
+  let activePluginRun = null
+  let latePluginRun = null
+  let waitCalls = 0
+  let plannedPlayerName = ''
+  const run = harness({
+    outputs: [JSON.stringify({ choices: storyChoices })],
+    waitUntilSettled: async () => {
+      waitCalls++
+      // Simulate settlement pipeline after-stage plugin-task completing and updating chat state
+      if (activePluginRun) {
+        run.mutateChat(current => { current.macroState = { ...(current.macroState || {}), userName: '新名字644' } })
+        await activePluginRun.commit({ stateChanged: false })
+        activePluginRun = null
+      }
+    },
+    planHook: async () => {
+      plannedPlayerName = run.plannerCalls.at(-1)?.chat?.macroState?.userName || ''
+      // Simulate another plugin-task starting right before tasks.begin(..., { queue: true })
+      latePluginRun = await run.tasks.begin(run.chat(), 'plugin-task', { queue: true })
+      setTimeout(() => { void latePluginRun.commit({ stateChanged: false }) }, 30)
+    }
+  })
+
+  // Start an after-stage plugin-task before candidate prepare runs
+  activePluginRun = await run.tasks.begin(run.chat(), 'plugin-task', { queue: true })
+  assert.equal(run.tasks.activity(run.chat()).role, 'plugin-task')
+
+  const result = await run.candidates.generate({ sessionId: 'session-1', messageId: 'reply-1', requestId: 'auto-choices-plugin-wait' })
+  assert.equal(waitCalls, 1, 'should reach waitUntilSettled instead of failing fast on plugin-task')
+  assert.equal(plannedPlayerName, '新名字644', 'planner should read chat state committed after plugin-task finished')
+  assert.equal(result.choices.length, 5)
+})
+
+test('concurrent candidate request with a different requestId still fails fast while a candidate is running', async () => {
+  const run = harness({ outputs: [JSON.stringify({ choices: storyChoices })] })
+  const running = await run.tasks.begin(run.chat(), 'candidate', { requestId: 'cand-1' })
+  try {
+    await assert.rejects(
+      () => run.candidates.prepare({ sessionId: 'session-1', messageId: 'reply-1', requestId: 'cand-2' }),
+      /后台 Agent 正在执行 candidate/
+    )
+  } finally {
+    await running.commit({ stateChanged: false })
+  }
 })

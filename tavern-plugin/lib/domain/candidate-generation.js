@@ -589,7 +589,7 @@ export function createCandidateGenerator(options) {
     const requestId = str(input.requestId).trim().slice(0, 160)
     let taskRun = null
     const activity = tasks.activity(chat)
-    if (activity.busy) {
+    if (activity.busy && activity.role === 'candidate') {
       try { taskRun = await tasks.begin(chat, 'candidate', { requestId, bindExistingSession: true, prepareCommit: input.prepareCommit }) }
       catch (_error) { throw new Error('后台 Agent 正在执行 ' + activity.role + '，请等待完成后再生成候选项') }
     }
@@ -637,7 +637,7 @@ export function createCandidateGenerator(options) {
       purpose: 'candidate', card, chat, task, scriptWindow, constantWorldBookContext,
       guideRequest: buildGuideRequest({ stage: 'candidate', chat })
     })
-    taskRun = await tasks.begin(chat, 'candidate', { requestId, bindExistingSession: true, prepareCommit: input.prepareCommit, expectedTimeline })
+    taskRun = await tasks.begin(chat, 'candidate', { requestId, bindExistingSession: true, prepareCommit: input.prepareCommit, expectedTimeline, queue: true })
     const duplicate = preparedValue()
     if (duplicate !== null) return duplicate
     if ((taskRun.chat.mode || 'story') !== mode) {
