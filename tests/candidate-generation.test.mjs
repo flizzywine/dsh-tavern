@@ -58,6 +58,7 @@ function harness({ mode = 'story', taskProjection = false, outputs, initialCandi
       messages: structuredClone(options.messages),
       requestText: backgroundTaskPrompt({ input: options }),
       tools: structuredClone(options.tools || []),
+      temperature: options.temperature,
       maxTokens: options.maxTokens,
       persistent: options.persistent,
       persistentSessionId: options.persistentSessionId,
@@ -679,4 +680,58 @@ test('自由故事支持按焦点角色优先的多主体分组 + 全局突发�
   const regenerated = await run.candidates.generate({ sessionId: 'session-1', messageId: 'message-actors', requestId: 'compact-request' })
   assert.deepEqual(regenerated.choices, storyChoices)
   assert.match(run.plannerCalls[1].task, /exactly five/)
+})
+
+test('自由故事候选带入近期玩家指令，同轮重生成自动附带避重提示并提升发散度，剧本模式不受影响', async () => {
+  const messages = [
+    { role: 'user', text: '第 1 轮很早之前的指令' },
+    { role: 'assistant', turn: 1, text: '第 1 轮正文。' },
+    { role: 'user', text: '约她去镇上的旧书店逛逛' },
+    { role: 'assistant', turn: 2, text: '你们走进弥漫纸墨味的书店。' },
+    { role: 'user', text: '帮她挑一本她一直想找的诗集' },
+    { role: 'assistant', turn: 3, text: '她接过诗集微微一怔，抬头看向你。' },
+    { role: 'user', text: '顺势提议去街角咖啡馆坐一会儿' },
+    { role: 'assistant', turn: 4, text: '窗外飘起细雨，屋檐下安静下来。' }
+  ]
+  const run = harness({ messages, outputs: [JSON.stringify({ choices: storyChoices })] })
+
+  // 首次生成：包含最近 3 轮正文及对应玩家指令（不含更早的第 1 轮），temperature 保持 0.8，不含避重提示
+  await run.candidates.generate({ sessionId: 'session-1', messageId: 'turn-4', requestId: 'first-turn-4' })
+  const first = run.modelRequests[0]
+  assert.equal(first.temperature, 0.8)
+  assert.deepEqual(first.messages.map(m => m.role), ['user', 'assistant', 'user', 'assistant', 'user', 'assistant'])
+  assert.match(first.requestText, /\[User\]\n约她去镇上的旧书店逛逛/)
+  assert.match(first.requestText, /\[User\]\n顺势提议去街角咖啡馆坐一会儿/)
+  assert.doesNotMatch(first.requestText, /第 1 轮很早之前的指令/)
+  assert.doesNotMatch(first.requestText, /earlier rejected directions/)
+
+  // 同轮重生成：附带上一批旧候选避重提示，temperature 提升到 0.95，且不污染 regeneration_guidance
+  await run.candidates.generate({ sessionId: 'session-1', messageId: 'turn-4', requestId: 'retry-turn-4' })
+  const retry = run.modelRequests[1]
+  assert.equal(retry.temperature, 0.95)
+  assert.match(retry.requestText, /earlier rejected directions/)
+  assert.match(retry.requestText, /走到窗边仔细观察街上的动静/)
+  assert.doesNotMatch(retry.requestText, /<regeneration_guidance>/)
+
+  // 进入新一轮（新 messageId）：不再带旧轮避重提示，temperature 恢复 0.8
+  await run.candidates.generate({ sessionId: 'session-1', messageId: 'turn-5', requestId: 'first-turn-5' })
+  const nextTurn = run.modelRequests[2]
+  assert.equal(nextTurn.temperature, 0.8)
+  assert.doesNotMatch(nextTurn.requestText, /earlier rejected directions/)
+
+  // 剧本模式：保持只带最近正文、不混入 user 指令、不提高 temperature
+  const scriptRun = harness({ mode: 'script', messages, outputs: [JSON.stringify({ choices: storyChoices })],
+    initialCandidates: { messageId: 'turn-4', choices: storyChoices } })
+  await scriptRun.candidates.generate({ sessionId: 'session-1', messageId: 'turn-4', requestId: 'script-turn-4' })
+  const scriptReq = scriptRun.modelRequests[0]
+  assert.equal(scriptReq.temperature, 0.8)
+  assert.ok(scriptReq.messages.every(m => m.role === 'assistant'))
+  assert.doesNotMatch(scriptReq.requestText, /earlier rejected directions/)
+
+  // 提示词保持题材中性、不强加冲突
+  assert.match(prompt('candidate-story'), /never force artificial conflict/i)
+  assert.match(prompt('candidate-story-compact'), /never force artificial conflict/i)
+  const fg = { mode: 'story', backgroundTasks: { foregroundCandidates: true } }
+  assert.match(foregroundCandidatePrompt(fg, false), /without forcing artificial conflict/i)
+  assert.match(foregroundCandidatePrompt(fg, true), /never force artificial conflict/i)
 })
