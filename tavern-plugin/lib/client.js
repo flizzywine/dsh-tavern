@@ -76812,6 +76812,7 @@ function clipReplayCore() {
 		        getSpinner: () => Spinner,
 		        // the one inline field, so the shell's 界面大小 row is the same menu as its neighbours.
 		        getInlineField: () => InlineField,
+		        getSessionBilling: sessionId => rpc("getSessionBilling", { sessionId }, sessionId),
 		        getModelPricing: sessionId => rpc("getModelPricing", { sessionId }, sessionId),
 		        getSurfaceStyles: computeSurfaceStyles
 		    }));

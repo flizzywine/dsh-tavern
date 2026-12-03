@@ -151,6 +151,12 @@ export function createSettingsHandlers(deps) {
       return { systemPrompts: presentSystemPrompts(await updateTavernSettings({ promptSet: { action, id: args.id, name: args.name } })) }
     },
     // Prices come from a plugin (tavern.pricingProvider); Tavern itself keeps no price tables.
+    async getSessionBilling({ sessionId }) {
+      const chat = await chatHeaderForSession(sessionId)
+      if (!chat) return null
+      const [provider] = deps.pluginApi.pricingProviders()
+      return deps.modelRequestLog.sessionBilling(chat.id, sessionId, selection => provider?.quote(selection))
+    },
     async getModelPricing(args) {
       const { modelSelection, pluginApi } = deps
       const [provider] = pluginApi.pricingProviders()
