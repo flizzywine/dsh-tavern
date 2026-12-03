@@ -4163,7 +4163,9 @@ export async function apply(ctx) {
     return restored
   }).catch(error => console.warn('dsh-tavern: 恢复中断的人物卡更新失败', error?.message || error))
   // The reading voice of tavernUi.playReading (story-reading.js): a library figure, or the one 旁白声音 points at when none is given.
+  rpcHandlers.getCardStoryGraph = async args => storyGraphRuntime.getCardGraph(normalizeResourcePath(args?.path, 'card'))
   rpcHandlers.getStoryGraphState = async args => storyGraphRuntime.getStatus(str(args?.sessionId))
+  rpcHandlers.testStoryGraphGate = async args => storyGraphRuntime.testGate(str(args?.sessionId), str(args?.userText))
   rpcHandlers.switchStoryGraphNode = async args => storyGraphRuntime.switchNode(str(args?.sessionId), str(args?.nodeId))
   rpcHandlers.openReadingVoice = async args => speech.openReading(args && Object.hasOwn(args, 'figure') ? args.figure : undefined)
   rpcHandlers.getStageRuntimeStatus = async () => stageSwitch.read()
