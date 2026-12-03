@@ -47,4 +47,5 @@ document.querySelector('#run').onclick=async()=>{
  }catch(error){out.textContent='FAIL: '+error.stack+' '+JSON.stringify(trace)}
 };
 </script>`
-http.createServer((req,res)=>{res.setHeader('Content-Type',req.url==='/client.js'?'application/javascript':'text/html; charset=utf-8');res.end(req.url==='/client.js'?client:page)}).listen(8796,'127.0.0.1',()=>console.log('http://127.0.0.1:8796'))
+const server = http.createServer((req,res)=>{res.setHeader('Content-Type',req.url==='/client.js'?'application/javascript':'text/html; charset=utf-8');res.end(req.url==='/client.js'?client:page)})
+server.listen(0,'127.0.0.1',()=>console.log('http://127.0.0.1:'+server.address().port))

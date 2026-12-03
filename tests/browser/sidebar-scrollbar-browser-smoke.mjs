@@ -39,4 +39,5 @@ document.querySelector('#run').onclick=()=>{
  document.querySelector('#result').textContent=(pass?'PASS':'FAIL')+'\\n'+rows.join('\\n');
 };
 </script>`
-http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html)}).listen(8799,'127.0.0.1',()=>console.log('http://127.0.0.1:8799'))
+const server = http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html)})
+server.listen(0,'127.0.0.1',()=>console.log('http://127.0.0.1:'+server.address().port))
