@@ -332,6 +332,12 @@ body.dsh-tavern-shell-active [data-slot="sidebar.workspaces"]:has(> .dsh-tavern-
   flex: 1;
   min-height: 0;
 }
+/* 宿主滚动区底部的 24px 渐隐遮罩（_scrollFade）用于宿主自带列表的底缘淡出；酒馆侧栏
+   由 .dsh-tavern-side-list 独立滚动，这条遮罩在桌面端会盖在版本底栏上，在移动端因侧栏
+   fixed 铺满抽屉且越过 _footerActions，会悬空横切在最底部的历史条目中间形成半透明条。 */
+body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea"]):has([data-slot="sidebar.workspaces"] .dsh-tavern-sidebar:not(.collapsed)) ~ [class*="_scrollFade"] {
+  display: none !important;
+}
 /* Official Desktop adds its own brand identity. Tavern already renders one.
    On macOS the toggle lives in the native title strip, so remove the empty
    logo row altogether while retaining the window controls and drag area. */
