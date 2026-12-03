@@ -586,6 +586,27 @@ test('a local-synthesis declaration is read when the server answers: a server st
   assert.equal((await services.test({id:'fish-local'})).ok,true)
   assert.equal(await declared(),true)
 })
+test('an old connection cannot declare local synthesis for its replacement under the same service ID',{timeout:3000},async t => {
+  const oldRequest = Promise.withResolvers(), oldResponse = Promise.withResolvers()
+  const provider = url => ({id:'fish-local',kind:'fish-audio',label:'Fish',config:providerConfig('fish-audio',{url})})
+  let settings = {providers:[provider('http://old.invalid')],voices:[]}
+  const tts = createTts(), services = createServiceSettings({tts,get:() => settings,credentials:() => null,fetch:async input => {
+    if (new URL(input).hostname === 'old.invalid') { oldRequest.resolve(); return oldResponse.promise }
+    return Response.json({models:[{id:'fixture-model'}],capabilities:{localSynthesis:false}})
+  }})
+  t.after(async () => {oldResponse.resolve(new Response(null,{status:503})); services.dispose(); await tts.dispose()})
+  services.sync()
+  await oldRequest.promise
+  settings = {...settings,providers:[provider('http://new.invalid')]}
+  services.sync()
+  assert.equal((await services.list())[0].localSynthesis,false)
+  oldResponse.resolve(Response.json({models:[{id:'fixture-model'}],capabilities:{localSynthesis:true}}))
+  await new Promise(resolve => setImmediate(resolve))
+  const [row] = await services.list()
+  assert.equal(row.config.url,'http://new.invalid')
+  assert.equal(row.localSynthesis,false)
+})
+
 test('a self-hosted server without readiness metadata still reports connectivity',async t => {
   const {services,row} = await localRow(t,url => fishServers([])(url.href))
   const result = await services.test({id:'fish-local'})

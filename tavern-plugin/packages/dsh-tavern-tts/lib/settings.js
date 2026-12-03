@@ -147,10 +147,13 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
   const recent = p => endpointHistory(credentials, credentialRef(p.id, 'recent'))
   // a self-hosted Fish server's own declaration (/v1/info capabilities.localSynthesis), read whenever it answers: a server
   // that was not up when its service registered is declared by its first working connection. Unread stays undeclared.
-  const readDeclaration = (p, secret) => fish.info(p, secret).then(info => { const r = registrations.get(p.id); if (r) r.capabilities.localSynthesis = info.capabilities.localSynthesis === true })
+  const readDeclaration = async (p, secret, capabilities) => {
+    const info = await fish.info(p, secret)
+    capabilities.localSynthesis = info.capabilities.localSynthesis === true
+  }
   // a successful check of a saved service records the pair it used (written only when it is not already the latest).
-  const noteWorking = (p, result, secret) => { if (!['connected','reachable'].includes(result.status)) return
-    return Promise.all([selfHosted(p) && readDeclaration(p, secret).catch(() => {}),
+  const noteWorking = (p, result, secret, capabilities) => { if (!['connected','reachable'].includes(result.status)) return
+    return Promise.all([capabilities && selfHosted(p) && readDeclaration(p, secret, capabilities).catch(() => {}),
       urlKind(p.kind) && serial(() => recent(p).remember({url:p.config.url, key:secret?.key || ''})).catch(error => warn?.('dsh-tavern-tts: recent connection not recorded (' + (error?.code || 'error') + ')'))]) }
   // service setup flow.
   // Last connection check per saved service, kept in memory for this activation only.
@@ -420,9 +423,11 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
         p = { id:input.id || 'draft', kind:input.kind, config:providerConfig(input.kind, input.config) }
       } catch (e) { return { status:'invalid', message:e.message, voices:[], models:[], source:'none' } }
       const typed = Object.values(input.secrets || {}).some(Boolean)
+      const savedAtStart = get().providers.find(s => s.id === input.id)
+      const capabilities = savedAtStart?.kind === p.kind && canonical(savedAtStart.config) === canonical(p.config) ? registrations.get(input.id)?.capabilities : undefined
       const secret = await draftSecrets(p.kind, input.id, input.secrets || {}, p.config), { error, ...result } = await check(p, secret)
       const saved = get().providers.find(s => s.id === input.id)
-      if (saved && saved.kind === p.kind && canonical(saved.config) === canonical(p.config) && !typed) { await noteWorking(saved, result, secret); remember(saved, {...result, error}) }
+      if (saved && saved.kind === p.kind && canonical(saved.config) === canonical(p.config) && !typed) { await noteWorking(saved, result, secret, capabilities); remember(saved, {...result, error}) }
       return result
     },
     async voices({ id }) {
@@ -551,7 +556,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
               const secret = await secrets(p), audio = await adapter.synthesize(p, secret, { ...spec, signal:options.signal, ...(options.onPcm ? {onPcm:options.onPcm} : {}) })
               if (!options.signal?.aborted) validation.record(identity, null)
               // a line spoken is a working connection too (a local server that starts on demand is rarely up for a check)
-              void noteWorking(p, {status:'connected'}, secret)
+              void noteWorking(p, {status:'connected'}, secret, port.capabilities)
               return audio
             } catch (error) {
               if (!options.signal?.aborted) validation.record(identity, error)
@@ -561,7 +566,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
         }
         const dispose = tts.registerProvider('dsh-tavern-tts', port)
         registrations.set(p.id, {revision,dispose,capabilities:port.capabilities})
-        if (customFish) void secrets(p).then(secret => readDeclaration(p, secret)).catch(() => {})
+        if (customFish) void secrets(p).then(secret => readDeclaration(p, secret, port.capabilities)).catch(() => {})
       }
     },
     // The configured voice services catalog (ttsControl `voiceServices`, Tts.listVoiceServices): every saved service,
@@ -645,8 +650,9 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
     // form in plain words instead of the control route's generic REQUEST_FAILED.
     async test({id}) {
       const p = record(id), a = adapters[p.kind]; if (!a) fail('SERVICE_OFFLINE')
+      const capabilities = registrations.get(p.id)?.capabilities
       const secret = await draftSecrets(p.kind, p.id), { error, ...result } = await check(p, secret)
-      await noteWorking(p, result, secret); remember(p, {...result, error})
+      await noteWorking(p, result, secret, capabilities); remember(p, {...result, error})
       const ok = ['connected','reachable'].includes(result.status)
       return {ok, status:result.status, ...(result.message ? {message:result.message} : {}), voiceCount:result.voices.length, reachable:ok || result.status === 'not-ready',
         synthesisTested:result.synthesisTested === true, credentialScope:p.kind === 'qwen' ? 'models' : ['volcengine','openai-compatible'].includes(p.kind) && result.synthesisTested ? 'synthesis' : 'catalog'}
