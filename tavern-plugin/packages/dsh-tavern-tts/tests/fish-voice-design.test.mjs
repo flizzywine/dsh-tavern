@@ -276,7 +276,7 @@ test('voiceSynth speaks one short line through the service adapter with the voic
   const result = await services.voiceSynth({serviceId:provider.id, params:{referenceId:'abc123'}, text:'你好。'})
   assert.equal(requests.length, 1)
   assert.equal(requests[0].url, 'https://api.fish.audio/v1/tts')
-  assert.equal(requests[0].model, 's2.1-pro-free')
+  assert.equal(requests[0].model, 's3-pro-free')
   assert.equal(requests[0].body.reference_id, 'abc123')
   assert.equal(requests[0].authorization, 'Bearer ' + key)
   assert.equal(result.durationMs, 1000); assert.equal(result.peak, 0.5); assert.equal(result.kind, 'fish-audio')
