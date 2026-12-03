@@ -6684,10 +6684,9 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-script-reader-tool { flex: none; height: 26px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; cursor: pointer; white-space: nowrap; }
 .dsh-script-reader-tool:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .dsh-script-reader-tool.active { border-color: var(--dsh-tavern-accent); color: var(--dsh-tavern-accent-active); background: color-mix(in srgb, var(--dsh-tavern-accent) 10%, transparent); }
-.dsh-script-reader-typo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover); font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dsh-script-reader-typo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover); font-size: var(--fork-fs-meta); color: var(--dsw-alias-label-secondary); }
 .dsh-script-reader-typo-group { display: inline-flex; align-items: center; gap: 4px; }
 .dsh-script-reader-typo-val { min-width: 24px; text-align: center; color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
-.dsh-script-reader-select { height: 26px; padding: 0 6px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); font-size: 12px; }
 .dsh-script-reader-heading { display: inline-block; font-weight: 700; font-size: 1.08em; margin: 0.35em 0 0.15em; color: var(--dsw-alias-label-primary); }
 .dsh-script-reader-toc { padding: 10px 12px; }
 .dsh-script-reader-toc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }

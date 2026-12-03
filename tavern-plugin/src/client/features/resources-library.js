@@ -41,6 +41,7 @@
 
 			const SCRIPT_READER_PREFS_KEY = "dsh-tavern:script-reader-prefs";
 			const SCRIPT_READER_PAGES_KEY = "dsh-tavern:script-reader-pages";
+			const SCRIPT_READER_DEFAULT_FONT_SIZE = 15;
 			const SCRIPT_READER_HEADING_RE = /^(?:第[零一二三四五六七八九十百千万两〇0-9]{1,9}[章节回卷部篇集幕话](?:[\s　:：\-—·.、][^\n]{0,48})?|(?:序章|序言|楔子|引子|尾声|终章|番外|后记)(?:[\s　:：\-—·.、]+[^\n]{0,40})?|(?:Chapter|CHAPTER|Part|PART|Prologue|Epilogue|Volume|VOLUME)\s+[0-9IVXivx]+(?:[\s:：\-—·.][^\n]{0,56})?|#{1,3}\s+\S[^\n]{0,60})$/u;
 			const SCRIPT_READER_PAGE_SIZES = [
 				{ value: 4, label: "约 2000 字" },
@@ -51,7 +52,7 @@
 			];
 
 			function readScriptReaderPrefs() {
-				const fallback = { fontSize: 15, lineHeight: 1.85, pageSize: 10 };
+				const fallback = { fontSize: SCRIPT_READER_DEFAULT_FONT_SIZE, lineHeight: 1.85, pageSize: 10 };
 				try {
 					const raw = JSON.parse(window.localStorage.getItem(SCRIPT_READER_PREFS_KEY) || "null");
 					if (!raw || typeof raw !== "object") return fallback;
@@ -218,8 +219,7 @@
 				const keys = function (event) {
 					if (event.defaultPrevented) return;
 					if (event.key === "Escape" && onBack && event.target === event.currentTarget) { onBack(); return; }
-					const tag = event.target && event.target.tagName;
-					if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+					if (event.target.closest("input, textarea, [aria-haspopup=menu], [role=menu]")) return;
 					if (event.key === "ArrowLeft" && !loading && page && page.page > 1) { event.preventDefault(); load(page.page - 1); }
 					else if (event.key === "ArrowRight" && !loading && page && page.page < page.pageCount) { event.preventDefault(); load(page.page + 1); }
 				};
@@ -263,10 +263,8 @@
 								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "减小行距", onClick: () => updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }) }, "−"),
 								h("span", { className: "dsh-script-reader-typo-val" }, prefs.lineHeight.toFixed(1)),
 								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "增大行距", onClick: () => updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }) }, "+")),
-							!isChapterMode ? h("label", { className: "dsh-script-reader-typo-group" },
-								"每页字数",
-								h("select", { className: "dsh-script-reader-select", "aria-label": "每页字数", value: prefs.pageSize, onChange: e => updatePrefs({ pageSize: Number(e.target.value) }) },
-									SCRIPT_READER_PAGE_SIZES.map(opt => h("option", { key: opt.value, value: opt.value }, opt.label)))) : null) : null),
+							!isChapterMode ? h(InlineField, { kind: "menu", label: "每页字数", value: prefs.pageSize,
+								options: SCRIPT_READER_PAGE_SIZES, onCommit: pageSize => updatePrefs({ pageSize }) }) : null) : null),
 					error ? h("div", { className: "ap-ui dsh-script-reader-error", role: "alert" },
 						h(ui.HintLine, { text: error, action: "重试", onAction: () => load(request.page) })) : null,
 					showToc ? h("div", { className: "dsh-tavern-resource-body dsh-script-reader-toc", role: "region", "aria-label": "章节目录" },
@@ -287,7 +285,7 @@
 							: h("p", { className: "dsh-script-reader-toc-empty" }, "未检测到常见章节标题，已自动按页浏览，可在底部按页码跳转。"))
 						: h("div", { ref: bodyRef, key: page?.page, className: "dsh-tavern-resource-body dsh-tavern-script-reading-area", role: "region",
 							"aria-label": "剧本正文", "aria-busy": loading, tabIndex: 0, onMouseUp: captureSelection },
-							page ? h("pre", { className: "dsh-tavern-script-preview", style: { fontSize: prefs.fontSize + "px", lineHeight: prefs.lineHeight } }, renderReaderProse(page.text))
+							page ? h("pre", { className: "dsh-tavern-script-preview", style: { fontSize: `calc(var(--fork-fs-heading) * ${prefs.fontSize / SCRIPT_READER_DEFAULT_FONT_SIZE})`, lineHeight: prefs.lineHeight } }, renderReaderProse(page.text))
 								: loading ? h("p", { role: "status" }, "正在读取剧本…") : null),
 					readerExtensions.length ? h("div", { className: "dsh-script-reader-extensions" }, readerExtensions.map(function (ext) {
 						return h(tavernPluginBoundary(), { key: ext.key, owner: ext.owner, fallback: null },
