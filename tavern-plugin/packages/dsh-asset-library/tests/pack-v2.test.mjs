@@ -78,6 +78,7 @@ test('a carried pack skips an incompatible skin, not its other assets or integri
   const preview = await inspect(false)
   assert.deepEqual(preview.skippedSkins,[{id,name:'New skin'}])
   const installed = snap(await service.applyImport({inspectionId:preview.inspectionId,expectedRevision:preview.expectedRevision,decision:'install'}))
+  // a one-picture pack is stored with image pools (image-schema-upgrade.js)
   assert.deepEqual(installed.figures,upgradePackImages(pack).figures)
   assert.deepEqual(installed.manifest.assets,pack.manifest.assets.filter(asset => asset.kind !== 'skins'))
   assert.ok(installed.manifest.files.every(file => !file.path.startsWith('bundles/' + id + '/')))
