@@ -10,6 +10,7 @@ import { createAssetPackService } from '../src/pack-v2/service.js'
 import { createAssetPackService as createBuiltAssetPackService } from '../lib/pack-v2/service.js'
 import { checkedPath } from '../src/pack-v2/storage.js'
 import { sealPack, jsonBytes } from '../src/pack-v2/validation.js'
+import { upgradePackImages, upgradeFigureImages } from '../src/pack-v2/image-schema-upgrade.js'
 import skinContract from '../src/shared/stage-skin.cjs'
 import { writeZip } from '../src/zip.js'
 import { syntheticPack, png, digest, PACK_ID, FIGURE_ID, OTHER_PACK_ID } from '../../../../tests/fixtures/asset-packs/pack.mjs'
@@ -66,8 +67,9 @@ test('v2 is path-free, exports a complete byte-verified pack and preserves sprit
   // inert HTML has no import script risk; persistent widget grants were retired.
   assert.equal('widgetRisks' in result,false)
   assert.equal('inspectWidgetPermissions' in service,false)
-  assert.deepEqual(current.figures,pack.figures)
-  assert.deepEqual(current.sprites,pack.sprites)
+  const stored = upgradePackImages(pack)
+  assert.deepEqual(current.figures,stored.figures)
+  assert.deepEqual(current.sprites,stored.sprites)
   assert.equal(JSON.stringify(current).includes(root),false)
   const exported = await service.exportPack({packId:PACK_ID,expectedRevision:current.revision})
   const preview = await service.inspectImport({bytes:(await readSmallArchive(exported))})
@@ -592,7 +594,7 @@ test('removeFigure atomically retires owned sprites and models, preserving share
   assert.deepEqual(next.manifest.figures,[otherId])
   assert.deepEqual(Object.keys(next.sprites),['casual'])
   assert.ok(next.manifest.bundles.casual)
-  assert.deepEqual(next.figures[otherId],other)
+  assert.deepEqual(next.figures[otherId],upgradeFigureImages(other,key => pack.sprites[key]).figure)
   await assert.rejects(service.removeFigure({packId:PACK_ID,figureId:otherId,expectedRevision:current.revision}),rejected('REVISION_CONFLICT'))
   const readLease = () => service.respondLease({ticket:lease.ticket,resource:'model.model3.json',request:new Request('http://localhost'+lease.url)})
   assert.equal((await readLease()).status,200,'the remaining figure still owns the same bundle')

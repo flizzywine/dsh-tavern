@@ -12,7 +12,8 @@ function stateImagePool(outfit, stateId) {
 }
 // Preview defaults are deterministic. Committed identities never fall back to another picture.
 function stateImageId(outfit, stateId, selection) {
-    if (selection) return selection.outfitKey === outfit?.key && selection.manifestKey === outfit?.sprite?.manifestKey ? selection.imageId : null;
+    // a record from before image pools names no image: it shows the 差分's default picture
+    if (selection?.imageId) return selection.outfitKey === outfit?.key && selection.manifestKey === outfit?.sprite?.manifestKey ? selection.imageId : null;
     return stateImagePool(outfit, stateId)?.defaultImageId || null;
 }
 if (typeof window === 'undefined' && typeof module !== 'undefined') module.exports = {spriteUsesImages, spriteImageTable, stateImagePool, stateImageId};

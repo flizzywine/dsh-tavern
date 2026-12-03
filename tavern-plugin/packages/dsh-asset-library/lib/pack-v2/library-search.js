@@ -44,7 +44,6 @@ export function searchLibrary(packs, {query, limit = 20, systemPacks = []}) {
       stage:figure.enabled && outfits.some(outfit => outfit.sprite || outfit.live2d || outfit.spine),
       voice:voice ? {voiceId:figure.voice.voice, name:voice.name, language:castLanguage(figure.voice.language || voice.language), ...(voice.guidance ? {guidance:voice.guidance} : {})} : null,
       // the automatic pack holds schema-1 figures; a figure of another image format cannot be copied into it
-      copyable:(pack.manifest.schemaVersion ?? 1) === 1,
       match:['exact', 'name', 'text'][rank]}})
   }
   const voices = voiceRows(packs, systemPacks, (voice, pack) => includesAll([voice.name, voice.guidance, pack.manifest.name], terms))

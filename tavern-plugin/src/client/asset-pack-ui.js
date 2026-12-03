@@ -1169,7 +1169,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       const figure=c.figures[figureId],outfit=figure?.outfits.find(o=>o.key===outfitKey);if(!outfit)throw new Error('服装已被删除，请重新载入');
       const files=new Map(),patch={};let next;
       if(kind==='settei'){next={...outfit};delete next.settei;delete next.setteiParts;delete next.setteiParentVersion;}
-      else if(kind==='avatar'){if(outfit.sprite?.imagePools)throw new Error('已发布头像保留在历史中；请上传新头像以创建新图片身份');const avatars={...(outfit.avatars||{})};delete avatars[emotion];next={...outfit,avatars};if(!Object.keys(avatars).length)delete next.avatars;}
+      else if(kind==='avatar'){const avatars={...(outfit.avatars||{})};delete avatars[outfit.sprite?.imagePools?.[emotion]?.defaultImageId??emotion];next={...outfit,avatars};if(!Object.keys(avatars).length)delete next.avatars;}
       else{
         const spriteKey=outfit.sprite?.manifestKey,made=removeSpriteEmotion(outfit,spriteKey&&c.sprites[spriteKey],emotion);
         if(!made)return {snapshot:c};

@@ -48,9 +48,15 @@ export function apply(ctx, config = {}) {
       report: error => ctx.logger.warn('素材包已保存，人物资料仍保留在包内：' + error.message),
     },
   }
-  const transport = createAssetPackTransport({...config, mediaStore, ...figureExportOptions, adoptFigureImageLooks:input => ctx.get('tavernFigureImageExtras')?.adopt(input), normalizeSkinMods:async(mods,assets) => (await ctx.get('tavernSkinOptions')?.normalize(mods,assets)) || {}, thumbnails:{isBusy:() => runningAgents.size > 0,onError:error => ctx.logger.warn('[asset-thumbnails] ' + error.message)}, limits:PACK_BUDGET, decodeMedia:config.decodeMedia || decodeMedia, settings, catalogueSettings, cardTransactions:cards,
+  const transport = createAssetPackTransport({...config, mediaStore, ...figureExportOptions, adoptFigureImageLooks:input => ctx.get('tavernFigureImageExtras')?.adopt(input), normalizeSkinMods:async(mods,assets) => (await ctx.get('tavernSkinOptions')?.normalize(mods,assets)) || {}, thumbnails:{isBusy:() => runningAgents.size > 0,onError:error => ctx.logger.warn('[asset-thumbnails] ' + error.message)},
+    limits:PACK_BUDGET, decodeMedia:config.decodeMedia || decodeMedia, settings, catalogueSettings, cardTransactions:cards,
     // a card's voice source maps to a configured voice service of the same kind (card-material.js).
     voiceChannels:async () => ((await ctx.get('tts')?.listServices()) || []).map(service => service.kind)})
+  // Wait for the services that supply the figure identity and media needed to validate old packs.
+  ctx.inject(['tavernFigureRecords','tavernMediaStore','tavernAssetCards'], () => { transport.service.upgradeImageSchemas().then(({upgraded, failed}) => {
+    if (upgraded.length) ctx.logger.info('[asset-library] 已把 ' + upgraded.length + ' 个素材包升级到新版图片格式：' + upgraded.map(row => row.name + '（' + row.ms + ' ms）').join('、'))
+    for (const row of failed) ctx.logger.warn('[asset-library] 素材包「' + (row.name || row.packId || '') + '」未能升级到新版图片格式，仍按旧版读取：' + (row.code ? row.code + ' ' : '') + row.message)
+  }) })
   ctx.provide('assetLibrary',transport.service)
   // Internal rollback snapshots are not public downloads; never expose this callback in the transport.
   ctx.provide('assetLibraryCardBackup', async (file, input, consume) => {

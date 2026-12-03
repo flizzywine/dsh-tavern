@@ -6,6 +6,7 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { syntheticFixture } from './helpers/synthetic-link-fixture.mjs'
+import { syntheticPack, PACK_ID, FIGURE_ID } from './fixtures/asset-packs/pack.mjs'
 import { createAssetPacks } from '../tavern-plugin/lib/domain/asset-packs.js'
 import { createCardFiles } from '../tavern-plugin/lib/domain/card-files.js'
 import { createCardPlugins } from '../tavern-plugin/lib/domain/card-plugins.js'
@@ -138,6 +139,56 @@ test('an update package carries the card and only the pack files its base releas
   assert.equal(installed.manifest.contentHash, JSON.parse(v2.entries.get('dsh.json')).packs[0].contentHash)
   assert.deepEqual(installed.manifest.files, packManifest(v2.entries, packId).files)
   assert.equal(rawData((await player.readCardWorkspace(card.path)).raw).character_version, '1.1')
+})
+
+test('a one-picture card archive upgrades on import and supplies unchanged media to a pooled delta update', async t => {
+  const player = profile(t, 'legacy')
+  const pack = await syntheticPack()
+  assert.equal(pack.manifest.schemaVersion, 1)
+  const prefix = `assets/${PACK_ID}/`
+  const archive = join(player.root, 'legacy.dshcard')
+  await writeFile(archive, writeZipEntries([
+    {path:'dsh.json', content:JSON.stringify({format:'dshcard', formatVersion:1, packs:[{id:PACK_ID, path:prefix, contentHash:pack.manifest.contentHash}]})},
+    {path:'card.json', content:JSON.stringify({spec:'chara_card_v3', spec_version:'3.0', data:{name:'旧版测试卡', character_version:'1.0',
+      extensions:{dsh_tavern:{schemaVersion:1, assetBindings:{boundPackIds:[PACK_ID]}}}}})},
+    {path:prefix + 'manifest.json', content:JSON.stringify(pack.manifest)},
+    ...Array.from(pack.files, ([path, content]) => ({path:prefix + path, content}))
+  ]))
+  const {path} = await player.files.importCardArchiveFile(archive, 'legacy.dshcard')
+  assert.deepEqual(rawData((await player.readCardWorkspace(path)).raw).extensions.dsh_tavern.assetBindings.boundPackIds, [PACK_ID])
+  const installed = await player.service.getPackSnapshot({packId:PACK_ID})
+  assert.equal(installed.manifest.schemaVersion, 2)
+  assert.equal(installed.figures[FIGURE_ID].outfits.find(row => row.key === 'school').sprite.imagePools.crying.defaultImageId, 'crying')
+  assert.deepEqual(installed.sprites.school.images.crying, pack.sprites.school.emotions.crying)
+
+  const author = profile(t, 'pooled-author')
+  const authored = await author.files.importCardArchiveFile(archive, 'legacy.dshcard')
+  await addSounds(author.service, PACK_ID, [1])
+  const workspace = await author.readCardWorkspace(authored.path)
+  rawData(workspace.raw).character_version = '1.1'
+  await author.fileResources.writeWorking(authored.path, JSON.stringify(workspace))
+  const full = await exported(author.files, authored.path, {}, join(author.root, 'v1.1.dshcard'))
+  const manifest = packManifest(full.entries, PACK_ID)
+  const oldHashes = new Set(pack.manifest.files.map(row => row.sha256))
+  const omitted = manifest.files.filter(row => oldHashes.has(row.sha256)).map(row => prefix + row.path)
+  assert.ok(omitted.some(path => path.startsWith(prefix + 'media/')))
+  const info = JSON.parse(full.entries.get('dsh.json'))
+  const delta = join(author.root, 'v1.1-update.dshcard')
+  await writeFile(delta, writeZipEntries([
+    {path:'dsh.json', content:JSON.stringify({...info, formatVersion:2, base:{version:'1.0'}})},
+    ...Array.from(full.entries, ([path, content]) => ({path, content})).filter(row => row.path !== 'dsh.json' && !omitted.includes(row.path))
+  ]))
+  assert.equal((await player.files.replaceCard(path, {file:delta, name:'v1.1-update.dshcard'})).updated, true)
+  const updated = await player.service.getPackSnapshot({packId:PACK_ID})
+  const fresh = profile(t, 'full-receiver')
+  await fresh.files.importCardArchiveFile(join(author.root, 'v1.1.dshcard'), 'v1.1.dshcard')
+  const fullInstalled = await fresh.service.getPackSnapshot({packId:PACK_ID})
+  assert.equal(updated.manifest.schemaVersion, 2)
+  assert.equal(updated.manifest.contentHash, fullInstalled.manifest.contentHash)
+  assert.deepEqual(updated.sprites.school.images.crying, pack.sprites.school.emotions.crying)
+  const updatedCard = rawData((await player.readCardWorkspace(path)).raw)
+  assert.equal(updatedCard.character_version, '1.1')
+  assert.deepEqual(updatedCard.extensions.dsh_tavern.assetBindings.boundPackIds, [PACK_ID])
 })
 
 test('an update package without its base release is refused before anything is written', async t => {

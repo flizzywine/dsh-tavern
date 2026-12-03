@@ -141,6 +141,10 @@ export function createAssetPackTransport({settings, ...options}) {
   }})
   const thumbnails = createThumbnailCache({assetRoot:options.assetRoot,service:core,...options.thumbnails})
   thumbnails.start()
+  // packs still in the one-picture image schema are upgraded to image pools once (service.js). The host starts it when the owners a
+  // write needs are mounted (plugin.js: a figure stored without its identity is whole only with the 配图 records); dispose waits.
+  let imageUpgrade = null
+  const upgradeImageSchemas = () => (imageUpgrade ??= core.upgradeImageSchemas().catch(error => ({upgraded:[], failed:[{code:error.code, message:error.message}]})))
   function release(ticket) {
     const lease = leases.get(ticket)
     if (lease) { leases.delete(ticket); for (const stop of lease.stops) stop() }
@@ -357,9 +361,9 @@ export function createAssetPackTransport({settings, ...options}) {
     for (const pool of [uploads,downloads]) for (const ticket of [...pool.keys()]) drop(pool,ticket)
     for (const item of [...outbox]) removeArchive(item)
   }
-  const service = Object.freeze({...core,
+  const service = Object.freeze({...core, upgradeImageSchemas,
     leaseMedia:input => issue('leaseMedia',input), leaseBundle:input => issue('leaseBundle',input), leaseWidget:input => issue('leaseWidget',input), releaseLease:release,
-    async dispose() { if (!active) return; active = false; detach(); stopChanges(); stopSettings?.(); clearInterval(timer); await thumbnails.dispose(); await core.dispose(); await Promise.all(cleanup) }
+    async dispose() { if (!active) return; active = false; detach(); stopChanges(); stopSettings?.(); clearInterval(timer); await thumbnails.dispose(); await core.dispose(); await imageUpgrade; await Promise.all(cleanup) }
   })
   const feed = Object.freeze({
     capabilities: () => ({apiVersion:core.apiVersion, capabilities:[...core.capabilities]}),
