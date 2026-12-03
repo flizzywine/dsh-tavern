@@ -84,6 +84,11 @@ test('Fish catalogue is cache-first, language-scoped, popularity sorted and keep
   assert.deepEqual(calls,['ja','selected','zh','ja'])
   assert.equal(services.listRecommendedFishVoices({selectedVoiceId:'previous-choice'}).voices[0].name,'Selected title')
   assert.equal(services.listRecommendedFishVoices().voices.length,4)
+  const english = {language:'en'}
+  assert.equal(services.listRecommendedFishVoices(english).refreshing,true)
+  await new Promise(resolve => setTimeout(resolve,20))
+  assert.deepEqual(calls,['ja','selected','zh','ja','en'])
+  assert.deepEqual(services.listRecommendedFishVoices(english).voices.map(v => v.voiceId),['en-high','en-low'])
 })
 
 test('Fish catalogue falls back without a key or after failure, enriching curated metadata only through GET',async () => {

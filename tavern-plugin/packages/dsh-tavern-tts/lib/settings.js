@@ -285,7 +285,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
     return fishKnown.get(key)
   }
   function fishCatalogue({language,serviceId,selectedVoiceId} = {}) {
-    const lang = ['zh','ja'].includes(language) ? language : ''
+    const lang = ['zh','ja','en'].includes(language) ? language : ''
     const p = get().providers.find(p => p.kind === 'fish-audio' && (!serviceId || p.id === serviceId))
     const fallback = p && !isFishCloud(p.config) ? [] : recommendedFishVoices.filter(v => !lang || v.languages.includes(lang))
     const key = p ? hash([p,credentialEpochs.get(p.id) || 0,lang]) : lang
