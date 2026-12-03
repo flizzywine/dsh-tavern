@@ -53349,7 +53349,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
 					h("input", { ref: sillyTavernChatFile, type: "file", accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; event.target.value = ""; void chooseSillyTavernChat(file); } }),
 					h("div", { className: "dsh-tavern-more-actions dsh-tavern-save-import-menu", ref: saveImportMenu },
 						h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, "aria-haspopup": "menu", "aria-expanded": saveImportMenuOpen, onClick: function () { setSaveImportMenuOpen(function (value) { return !value; }); } }, "导入存档"),
-						h("div", { className: "dsh-tavern-more-menu", role: "menu", "aria-label": "导入存档", hidden: !saveImportMenuOpen, onClick: function (event) { if (event.target.closest("button:not(:disabled)")) setSaveImportMenuOpen(false); } },
+						h("div", { className: "dsh-tavern-more-menu", role: saveImportMenuOpen ? "menu" : undefined, "aria-label": "导入存档", hidden: !saveImportMenuOpen, onClick: function (event) { if (event.target.closest("button:not(:disabled)")) setSaveImportMenuOpen(false); } },
 							h("button", { type: "button", role: "menuitem", disabled: busy, title: "在其他电脑的 DSH Tavern 导出的存档，作为一局新游戏继续玩", onClick: function () { if (saveImportFile.current) saveImportFile.current.click(); } }, "DSH Tavern 存档（.dshsave）"),
 							h("button", { type: "button", role: "menuitem", disabled: busy, title: "SillyTavern 导出的聊天记录，需要对应的人物卡", onClick: function () { if (sillyTavernChatFile.current) sillyTavernChatFile.current.click(); } }, "SillyTavern 聊天记录（.jsonl）"))),
 					h("button", { className: "dsh-tavern-btn", onClick: closePicker }, "关闭")),
@@ -69472,7 +69472,8 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                 const bottomItem = bottom ? React.createElement("button", { key: "bottom", type: "button", role: "menuitemcheckbox", "aria-checked": bottom === "open", title: "底部面板", onClick: function () { tavernBottomPanel.toggle(); } }, bottom === "open" ? "收起底部面板" : "底部面板") : null;
 				return React.createElement("div", { className: "dsh-tavern-more-actions dsh-tavern-export-menu", ref: root },
                     React.createElement("button", { type: "button", className: "dsh-tavern-export-action", "aria-haspopup": "menu", "aria-expanded": open, "aria-busy": busy, "aria-label": "更多", title: phone ? "更多" : "更多：导出存档、日志、纯对话 TXT", "data-fork-more": "", onClick: function () { setOpen(value => !value); } }, busy ? "…" : "⋯"), // low-frequency, folded behind ⋯
-                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: "menu", "aria-label": phone ? "更多" : "导出", hidden: !open, onKeyDown: phone ? phoneModMenuKeys : undefined,
+                    // Closed menus must not advertise role=menu: the host counts any [role=menu] as an open modal and lets sidebar shortcuts fall through to it.
+                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "aria-label": phone ? "更多" : "导出", hidden: !open, onKeyDown: phone ? phoneModMenuKeys : undefined,
                         onClick: function (event) { if (event.target.closest("button:not(:disabled)") && !event.target.closest("[data-keep-open]")) setOpen(false); } },
                         phone ? React.createElement(PhonePlayMoreItems, { open, sessionId: props.sessionId, exportItems, extraItems: bottomItem, renderSlot: open ? props.renderSlot : null, openStatus: function () { props.openStatus(owner); } })
                             : React.createElement(React.Fragment, null, exportItems, bottomItem)
@@ -71746,7 +71747,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 				return function () { document.removeEventListener("pointerdown", closeOutside, true); document.removeEventListener("keydown", closeOnEscape); };
 			}, [open]);
 			const canPortal = typeof ReactDOM !== "undefined" && !!ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && !!document.body;
-			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu", role: "menu", hidden: !open, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
+			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu", role: open ? "menu" : undefined, hidden: !open, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
 				React.createElement(TavernStopBackgroundAction, Object.assign({}, props, { inMenu: true })),
 				React.createElement(TavernEditBodyAction, props),
 				React.createElement(TavernRollbackAction, props),
