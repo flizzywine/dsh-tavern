@@ -603,15 +603,17 @@ const OUTFIT_USAGE_HELP='告诉导演什么时候换上这套服装，例如「�
 // (「删除差分…」) and its picture (「删除这张…」) are the tile's menu.
 // the selected tile's request line comes first (待采用 / 生成中 / 生图失败 with its actions,
 // GenCellStatus), and 「回退」 follows 使用情景 — one InlineField menu, every view alike.
-function EmotionDetail({row,validName,save,onClose,media,stand=null,status=null}) {
+// `pool`: the 立绘 view's 「同义图片」 row (FigureStatePool) or, for a 差分 of one picture, its 「＋ 同义图片」 chip.
+function EmotionDetail({row,validName,save,onClose,media,stand=null,status=null,pool=null}) {
   return h('div',{className:'ap-selection-detail ap-emotion-detail',role:'group','aria-label':row.label+'设置'},
-    h('div',{className:'ap-emotion-fields'},
+    h(InlineGrid,{columns:1,className:'ap-emotion-fields',label:row.label+'字段'},
       status,
       h(InlineField,{kind:'text',label:'名称',controlLabel:row.label+'名称',className:'is-name',value:row.label,maxLength:4,validate:v=>validName(v,row.id),onCommit:v=>save(row.id,{label:v})}),
       h(InlineField,{kind:'text',multiline:true,label:'使用情景',controlLabel:row.label+'使用情景',help:h(Help,{text:USAGE_HELP,label:'使用情景 说明'}),className:'is-usage',
         value:row.guidance||'',placeholder:guidanceExample(row),maxLength:60,validate:v=>v.length<=60?'':'使用情景最多 60 字',onCommit:v=>save(row.id,{guidance:v})}),
       stand&&h(InlineField,{kind:'menu',label:'回退',controlLabel:row.label+'回退',help:h(Help,{text:STAND_HELP,label:'回退 说明'}),className:'is-stand',
         value:stand.value,options:stand.options,onCommit:stand.onCommit}),
+      pool,
       media),
     h('span',{className:'ap-emotion-tools'},
       h(IconButton,{icon:'close',label:'收起 '+row.label,onClick:onClose})));
@@ -633,30 +635,70 @@ function OutfitMenu({count,disabled,onDelete}) {
   return h(Popover,{label:'服装操作',className:'ap-kind-menu-anchor ap-outfit-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:'服装操作','aria-expanded':open,disabled,onClick:toggle}),
     content:close=>h(MenuItem,{danger:true,disabled:!count,title:count?undefined:'还没有服装',onClick:()=>{close();onDelete();}},h(Glyph,{name:'remove'}),h('span',null,'删除服装…'))});
 }
-// Author-only candidates; changing the preview or retiring a member never changes committed chat images.
-function FigureStateImages({binding,pack,figure,outfit,manifest,state,writeOutfit,upload,uploadAvatar,confirm:confirmRetirement}) {
-  const input=React.useRef(null),avatarInput=React.useRef(null),avatarImage=React.useRef(null),pool=outfit.sprite.imagePools[state.id];
-  const update=make=>writeOutfit(o=>{
-    const current=o.sprite.imagePools[state.id];
-    if(!current)throw new Error('差分候选已变化，请刷新');
-    return {...o,sprite:{...o.sprite,imagePools:{...o.sprite.imagePools,[state.id]:make(current)}}};
+// 同义图片: the pictures of one 差分 in this outfit's image pool (author-only; the stage picks among them, the 预览图 is the
+// one the editor and a first entrance show; changing it or removing a picture never changes committed chat images).
+// It is a row of the open 差分's detail in the 立绘 view, in the roster's language (owner 12-03: the old standalone section
+// between 服装 and 差分 — heading, paragraph, stacked buttons — was shown for every 差分 once every pack became pooled):
+// a 差分 of one picture has nothing to choose, so it shows only the dashed 「＋ 同义图片」 chip (poolParts); from two on,
+// the row lists the pictures — a click makes one the 预览图, its menu (right click, long press, Shift+F10: EmotionCell)
+// holds 设为预览图 / 上传头像… / 移出…, and the dashed ＋ tile adds one more.
+const POOL_HELP='同一差分可以放几张图，舞台每次换上这个差分时从中挑一张；首次出场用预览图。';
+function poolUpdate(writeOutfit,stateId,make) {
+  return writeOutfit(o=>{
+    const current=o.sprite.imagePools[stateId];
+    if(!current)throw new Error('这个差分的图片已变化，请刷新');
+    return {...o,sprite:{...o.sprite,imagePools:{...o.sprite.imagePools,[stateId]:make(current)}}};
   });
-  return h('section',{className:'ap-fe-section','aria-label':state.label+'候选图片'},
-    h('h4',{className:'ap-sub'},state.label+' · 图片',h('span',null,pool?.imageIds.length||0)),
-    h('p',null,'同一意义的图片；上传会追加，不新增差分。预览图只用于首次进入服装，已提交的聊天画面不变。'),
-    h('div',{className:'ap-emotion-roster'},...(pool?.imageIds||[]).map((id,index)=>{
-      const selected=pool.defaultImageId===id,bust=stateBust(outfit,spriteEmotionState(manifest,id));
-      return h('div',{key:id,className:'ap-emotion-cell','data-selected':selected||undefined},
-        h('button',{className:'ap-face',type:'button','aria-label':'图片 '+(index+1)+(selected?'，预览图':'，设为预览图'),onClick:()=>update(p=>{if(!p.imageIds.includes(id))throw new Error('图片已退出候选');return {...p,defaultImageId:id};})},
-          h('span',{className:'ap-face-art'},bust&&h(BustArt,{binding,packId:pack.manifest.id,bust,figure,frame:CAST_FACE})),h('span',{className:'ap-face-name'},selected?'预览图':'图片 '+(index+1))),
-        uploadAvatar&&h(Button,{onClick:()=>{avatarImage.current=id;avatarInput.current?.click();}},'上传头像'),
-        h(Button,{disabled:pool.imageIds.length<2,onClick:()=>confirmRetirement({title:'让这张图片退出候选？',body:'历史聊天和逐图头像、嘴型及校准保留；今后重入差分不再选这张图。',confirmLabel:'退出候选',onConfirm:()=>update(p=>{const imageIds=p.imageIds.filter(value=>value!==id);if(!imageIds.length)throw new Error('至少保留一张候选图');return {imageIds,defaultImageId:p.defaultImageId===id?imageIds[0]:p.defaultImageId};})})},'退出候选'));
-    })),
-    uploadAvatar&&h('input',{ref:avatarInput,type:'file',accept:IMAGE_ACCEPT,hidden:true,onChange:event=>{const file=event.target.files?.[0];event.target.value='';if(file)uploadAvatar(file,avatarImage.current);}}),
-    upload&&h(Button,{onClick:()=>input.current?.click()},'添加同义图片'),
-    upload&&h('input',{ref:input,type:'file',accept:IMAGE_ACCEPT,hidden:true,onChange:event=>{const file=event.target.files?.[0];event.target.value='';if(file)upload(file);}}));
 }
-function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected,onSelect,write,writeOutfit,upload,pick,layered=false,onGen,kind,setKind,kindMenu,genTools=null,notices=null,menuFor=null,statusFor=null,decideFor=null,createCustom,addExisting,aimNew,onFallback=null}) {
+function FileInput({inputRef,onFile}) {
+  return h('input',{ref:inputRef,type:'file',accept:IMAGE_ACCEPT,hidden:true,tabIndex:-1,'aria-hidden':true,onChange:event=>{const file=event.target.files?.[0];event.target.value='';if(file)onFile(file);}});
+}
+// The 「＋ 同义图片」 chip of a one-picture 差分 (InlineGrid's InlineSectionAdd chip) opens the file picker itself.
+function PoolAddChip({chip,onFile}) {
+  const input=React.useRef(null);
+  return h(React.Fragment,null,h('button',{...chip.props,onClick:()=>input.current?.click?.()},...chip.children),h(FileInput,{inputRef:input,onFile}));
+}
+function FigureStatePool({binding,pack,figure,outfit,manifest,state,writeOutfit,upload,uploadAvatar,ask}) {
+  const input=React.useRef(null),avatarInput=React.useRef(null),avatarImage=React.useRef(null),pool=outfit.sprite.imagePools[state.id];
+  const update=make=>poolUpdate(writeOutfit,state.id,make);
+  const preview=id=>update(p=>{if(!p.imageIds.includes(id))throw new Error('这张图已移出');return {...p,defaultImageId:id};});
+  const askRemove=(id,name)=>ask({title:'把'+name+'移出「'+state.label+'」？',body:'以后换上「'+state.label+'」时不再用这张图；已有的聊天画面和这张图的头像、口型、校准保留。',confirmLabel:'移出',danger:true,
+    onConfirm:()=>update(p=>{const imageIds=p.imageIds.filter(value=>value!==id);if(!imageIds.length)throw new Error('至少保留一张图');return {imageIds,defaultImageId:p.defaultImageId===id?imageIds[0]:p.defaultImageId};})});
+  return h(InlineRow,{label:'同义图片',help:h(Help,{text:POOL_HELP,label:'同义图片 说明'}),className:'ap-map-prop ap-pool-prop'},
+    h('div',{className:'ap-emotion-roster ap-pool-roster',role:'list','aria-label':state.label+'同义图片'},
+      pool.imageIds.map((id,index)=>{
+        const isPreview=pool.defaultImageId===id,name=isPreview?'预览图':'图 '+(index+1),bust=stateBust(outfit,spriteEmotionState(manifest,id));
+        const content=close=>h('div',{className:'ap-cell-menu'},
+          h('div',{className:'ap-cell-menu-head','aria-hidden':true},h('b',null,name)),
+          h('button',{type:'button',role:'menuitemradio','aria-checked':isPreview,className:'ap-menu-item',onClick:()=>{close();if(!isPreview)preview(id);}},
+            h(Glyph,{name:'eye'}),h('span',{className:'ap-cell-menu-text'},h('span',null,'设为预览图')),isPreview&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))),
+          uploadAvatar&&h(MenuItem,{onClick:()=>{close();avatarImage.current=id;avatarInput.current?.click?.();}},h(Glyph,{name:'upload'}),h('span',{className:'ap-cell-menu-text'},h('span',null,'上传头像…'))),
+          h('div',{className:'ap-menu-sep',role:'separator'}),
+          h(MenuItem,{danger:true,disabled:pool.imageIds.length<2,title:pool.imageIds.length<2?'至少保留一张图':undefined,onClick:()=>{close();askRemove(id,isPreview?'预览图':'这张图');}},
+            h(Glyph,{name:'remove'}),h('span',{className:'ap-cell-menu-text'},h('span',null,'移出…'))));
+        return h(EmotionCell,{key:id,className:'ap-emotion-cell','data-selected':isPreview||undefined,label:state.label+' '+name+' 操作',content,
+          button:trigger=>h('button',{type:'button',className:'ap-face','aria-label':name,'aria-pressed':isPreview,title:isPreview?'预览图':'设为预览图',...trigger,onClick:()=>{if(!isPreview)preview(id);}},
+            h('span',{className:'ap-face-art'},bust&&h(BustArt,{binding,packId:pack.manifest.id,bust,figure,frame:CAST_FACE})),h('span',{className:'ap-face-name'},name))});
+      }),
+      upload&&h('div',{role:'listitem',className:'ap-emotion-cell'},
+        h('button',{type:'button',className:'ap-face-add','aria-label':'添加同义图片',title:'添加同义图片',onClick:()=>input.current?.click?.()},h('span',{className:'ap-face-art'},h(Glyph,{name:'plus'}))))),
+    upload&&h(FileInput,{inputRef:input,onFile:upload}),
+    uploadAvatar&&h(FileInput,{inputRef:avatarInput,onFile:file=>uploadAvatar(file,avatarImage.current)}));
+}
+// The open 差分's 同义图片 part of its detail (立绘 view of a pooled outfit): the row from two pictures, the chip for one,
+// nothing for a 差分 without a picture (its first one is the tile's 上传 / 生成).
+function poolParts({outfit,state,upload,...rest}) {
+  const pool=outfit?.sprite?.imagePools?.[state.id];
+  if(!pool)return null;
+  if(pool.imageIds.length>1)return h(FigureStatePool,{key:'pool',outfit,state,upload,...rest});
+  return upload?h(InlineSectionAdd,{key:'pool-add',label:'同义图片',render:chip=>h(PoolAddChip,{chip,onFile:upload})}):null;
+}
+// One picture tile with its own menu (useContextMenu, as the 生图 wall's tiles).
+function EmotionCell({label,content,onMenu,button,children,...cell}) {
+  const menu=useContextMenu({label,content,onMenu});
+  return h('div',{role:'listitem',...cell,...menu.target},menu.layer,button(menu.trigger),children);
+}
+function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected,onSelect,write,writeOutfit,upload,pick,layered=false,onGen,kind,setKind,kindMenu,genTools=null,notices=null,menuFor=null,statusFor=null,decideFor=null,createCustom,addExisting,aimNew,onFallback=null,poolFor=null}) {
   const [open,setOpen]=React.useState(null),[name,setName]=React.useState(''),[error,setError]=React.useState(''),[customFile,setCustomFile]=React.useState(null),[menuPage,setMenuPage]=React.useState('');
   const single=figure.emotions?.length===1 && figure.emotions[0].label===undefined;
   const singleId=single?figure.emotions[0].id:null;
@@ -745,6 +787,7 @@ function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected
       stand:outfit&&onFallback&&row.id!==outfit.defaultEmotion?{value:standInValue(outfit,row.id),options:standInOptions(outfit,rows,row.id),
         onCommit:v=>onFallback(row.id,!!v,v&&v!==outfit.defaultEmotion?v:undefined)}:null,
       status:statusFor?.(row),
+      pool:kind==='sprite'&&poolFor?poolFor(row):null,
       media:outfit&&h(EmotionMedia,{key:outfit.key+':'+kind,kind,binding,pack,figure,outfit,manifest,row,writeOutfit,upload,pick,layered,onGen})}));
 }
 // ---------- The preview card (v3.1, UI comment 1 / 3) ----------
@@ -1320,10 +1363,12 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
             // the candidates are the outfit trigger words already used in this pack.
             suggest:entryWordCandidates(pack,'figures',a=>(a.outfits||[]).flatMap(o=>o.recall?.keywords||[])),
             onCommit:shown=>writeOutfit(o=>{const base=o.recall||{mode:'keyword',keywords:[]},keywords=[...hidden,...shown.filter(w=>!hidden.includes(w))],synonyms=Object.fromEntries(Object.entries(base.synonyms||{}).filter(([k])=>keywords.includes(k)));const next={...base,keywords};if(Object.keys(synonyms).length)next.synonyms=synonyms;else delete next.synonyms;return {...o,recall:next};})}))),
-      outfit?.sprite?.imagePools&&h(FigureStateImages,{binding,pack,figure,outfit,manifest,state:picked,writeOutfit,upload:importFigureImage?file=>pick('sprite',picked.id,file):null,uploadAvatar:importFigureImage?(file,imageId)=>pick('avatar',picked.id,file,outfit,{imageId}):null,confirm:setConfirm}),
       h(FigureEmotions,{binding,pack,figure,outfit,manifest,rows,faces,selected:picked.id,onSelect:setFace,write,writeOutfit,upload,pick:importFigureImage&&outfit&&(kind!=='sprite'||canSprite)?pick:null,layered:!!importFigureImage&&!!outfit?.sprite&&!canSprite,onGen,kind,setKind:setKindChoice,kindMenu,genTools:genTools||modelTools,notices:genNotices,menuFor,statusFor,decideFor,createCustom:importFigureImage&&outfit?(row,file)=>importFigureImage(figure.id,outfit.key,row.id,file,'sprite',{customEmotion:row}):null,
         addExisting:importFigureImage&&outfit&&canSprite?(id,file)=>importFigureImage(figure.id,outfit.key,id,file,'sprite',{newState:!!outfit.sprite}):null,
         onFallback:figureActions?.setFallback&&outfit?(id,on,use)=>{setError('');return figureActions.setFallback(outfit.key,id,on,use).catch(e=>setError(errorText(e)));}:null,
+        // the open 差分's 同义图片 (立绘 view): an upload joins its pool, a 头像 upload names one picture of it.
+        poolFor:outfit?.sprite?.imagePools?r=>poolParts({binding,pack,figure,outfit,manifest,state:r,writeOutfit,ask:setConfirm,
+          upload:importFigureImage&&takes(r.id)?file=>pick('sprite',r.id,file):null,uploadAvatar:importFigureImage?(file,imageId)=>pick('avatar',r.id,file,outfit,{imageId}):null}):null,
         aimNew:outfit?(id,label,generate=true)=>write(f=>({emotions:label?[...(f.emotions||[]),{id,label}]:f.emotions})).then(r=>{if(r&&generate&&onGen)openDialog('sprite',id,'gen');return r;}):null}),
       )),
       tileInput,bigView,voicePreview.dialog,
