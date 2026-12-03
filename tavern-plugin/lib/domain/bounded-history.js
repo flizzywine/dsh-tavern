@@ -6,7 +6,7 @@ export const storyContextMessageFields = Object.freeze([
   'swipeId', 'swipes', 'variables',
   'ts', 'native', 'placeholder', 'tavernHidden', 'damperState',
   // A new foreground capability epoch reuses the last director's judge result.
-  'stageDirectionAssetPacks.stats.judge.probabilities'
+  'stageDirectionAssetPacks.stats.judge.probabilities', 'stageDirectionAssetPacks.end.cast'
 ])
 
 const legacyStory = chat => Object.values(chat?.timeline?.operations || {}).some(operation =>

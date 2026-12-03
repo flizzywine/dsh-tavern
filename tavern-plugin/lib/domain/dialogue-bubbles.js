@@ -335,7 +335,12 @@ function rosterGroups(current, speakerRows, characters) {
 // order (dialogue format followed by its roster in one entry), with the director's local token estimate so both
 // stages compare. `{{user}}` is shown as this chat's player name; nothing when bubbles are off.
 export function bubbleInjection(config, options = {}) {
-  if (!normalizeBubbleConfig(config).enabled) return []
+  const current = normalizeBubbleConfig(config)
+  if (!current.enabled) return []
+  if (options.constantOnly) {
+    options = {...options, speakerRows:current.characters}
+    config = {...current, characters:current.characters.filter(row => !row.recall || row.recall.mode === 'constant')}
+  }
   const preview = bubbleInstructionPreview(config, {...options, table:false}), text = preview.instruction
   const voice = preview.sections.find(section => section.key === 'voice')?.text || ''
   const roster = bubbleFigureEntries(config, options)[0]
@@ -380,7 +385,7 @@ export function bubbleInstructionPreview(config, options = {}) {
     bubble_characters: roster
   }
   const sections = [
-    { key: 'format', title: '格式规则', text: PROMPT_PROSE.p017 + format },
+    { key: 'format', title: '格式规则', text: PROMPT_PROSE.p017 + format + (!current.characters.length ? '\n' + PROMPT_PROSE.p027.replaceAll('{{user}}', () => userName).trimEnd() : '') },
     { key: 'voice', title: '配音规则', text: voice },
     { key: 'emotions', title: '差分', text: replacements.bubble_emotions },
     { key: 'characters', title: '角色表', text: replacements.bubble_characters },
@@ -471,8 +476,7 @@ export async function syncDialogueBubbleWorldbook(worldBooks, cardPath, config) 
   }
   if (current.enabled) {
     // Worldbooks are shared across chats; the runtime projection resolves this macro per chat.
-    // The same entry feeds both stored worldbooks and foreground capability snapshots.
-    const content = bubbleInjection(config, { userName: '{{user}}' })[0].text
+    const content = bubbleInjection(config, { userName: '{{user}}', constantOnly:true })[0].text
     const helperExtra = { ...(keeper?.extra || {}), forkDialogueBubbles: { version: 1, cardKey: key } }
     if (keeper && !moving) {
       if (keeper.entry.content !== content || keeper.entry.comment !== BUBBLE_WORLDBOOK_COMMENT || !keeper.entry.enabled || !keeper.entry.constant || !keeper.extra.forkDialogueBubbles || Object.entries(patch).some(([key, value]) => entryPlacement(keeper.entry)[key] !== value)) {

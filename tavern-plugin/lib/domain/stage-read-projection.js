@@ -97,7 +97,7 @@ export function createStageReads({open, whole}) {
         if (row.sourceText == null) { const text = await snapshot.get(ref, 'text'); if (text !== undefined) row.text = text }
         return row
       }
-      return snapshot.fields(ref, configOnly ? [...stageReadIdentityFields, 'stageDirectionAssetPacks.stats.judge.probabilities']
+      return snapshot.fields(ref, configOnly ? [...stageReadIdentityFields, 'stageDirectionAssetPacks.stats.judge.probabilities', 'stageDirectionAssetPacks.end.cast']
         : [...stageReadIdentityFields, ...stageReadDisplayFields, ...stageReadRecordFields, ...stageReadFloorFields(), ...(position === index ? stageReadCurrentFields : [])])
     })
     indices.forEach((position, i) => { chat.messages[position] = {...chat.messages[position], ...values[i]} })

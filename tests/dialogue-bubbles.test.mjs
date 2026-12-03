@@ -85,6 +85,21 @@ const standaloneSource = { kind: 'standalone', path: 'worldbooks/b.json' }
 const documentFor = entries => ({ name: 'isolated fixture', entries, extensions: { untouched: true } })
 const rawEntry = (comment, extra = {}) => ({ id: 7, comment, content: 'original', keys: [], enabled: true, insertion_order: 37, position: 'before_char', extensions: { custom: 'keep', dsh_tavern_helper_extra: { another: 'keep', ...extra } } })
 
+test('the stored roster includes constant speakers but does not expose keyword speakers', async () => {
+  const docs = new Map([[JSON.stringify(cardSource), documentFor([])]])
+  const books = mutableBooks([cardSource], docs)
+  const config = { enabled: true, characters: [
+    { alias: 'resident', name: 'Resident Speaker', ref: { packId: 'pack', figureId: 'resident' }, recall: { mode: 'constant' } },
+    { alias: 'visitor', name: 'Visiting Speaker', ref: { packId: 'pack', figureId: 'visitor' }, recall: { mode: 'keyword' } }
+  ] }
+  await syncDialogueBubbleWorldbook(books, cardSource.cardPath, config)
+  const [{ content }] = (await books.get(cardSource)).view.entries
+  assert.match(content, /<dialogue_format>/)
+  assert.match(content, /\|Resident Speaker/)
+  assert.doesNotMatch(content, /Visiting Speaker/)
+  assert.match(content, /The player is \{\{user\}\}/)
+})
+
 test('placement reports live fields, preserves untouched fields, moves across bound books and rolls back failures', async () => {
   const docs = new Map([[JSON.stringify(cardSource), documentFor([])], [JSON.stringify(standaloneSource), { name: 'target', entries: {} }]])
   const books = mutableBooks([cardSource, standaloneSource], docs)

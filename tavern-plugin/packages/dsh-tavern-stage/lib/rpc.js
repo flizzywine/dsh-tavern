@@ -538,7 +538,7 @@ return assetEngineSettings.exportPreset(args || {})
         const config = prepared.config
         const placement = chat?.cardPath ? await requestPerformance.stage('config.placement', () => readDialogueBubblePlacement(worldBooks, chat.cardPath, config.injection.placement)) : null
         const nativeForeground = chat && chat.requestMode !== 'sillytavern' && ['story','script'].includes(chat.mode || 'story')
-        const injection = nativeForeground ? await requestPerformance.stage('config.foreground', () => foregroundCapabilities.preview(chat,{readConfig:()=>prepared.requireAvailable()})) : bubbleInjection(config, { userName: chat?.macroState?.userName })
+        const injection = nativeForeground ? await requestPerformance.stage('config.foreground', () => foregroundCapabilities.preview(chat,{readConfig:()=>prepared.requireAvailable()})) : bubbleInjection(config, { userName: chat?.macroState?.userName, constantOnly:true })
         return { engineSettings:assetEngineSettings.read(), cardPath: chat ? str(chat.cardPath) : '', cardName: chat ? str(chat.cardName) : '', userName: chat && chat.macroState ? str(chat.macroState.userName) : '', config, defaultTemplate: DEFAULT_BUBBLE_TEMPLATE, presets: await dialogueBubblePresets.list(), ...bubbleInstructionPreview(config, { userName: chat?.macroState?.userName }), injection, placement: nativeForeground && placement ? {...placement,entries:[]} : placement }
 
     },
