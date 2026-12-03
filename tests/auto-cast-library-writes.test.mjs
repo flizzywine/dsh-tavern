@@ -99,6 +99,22 @@ test('one write creates figures with a voice, a 人设图 and their first still;
   assert.deepEqual(pack.manifest.figures, []); assert.deepEqual(pack.manifest.blobs, {}); assert.deepEqual(pack.manifest.voiceLibrary.voices, {})
 })
 
+test('a 通用声音 cast to a speaker is copied without its 使用情景: the card speaks with it, the library still offers only the original', async t => {
+  const f = await fixture(t)
+  const shared = {...browserVoice('天然呆', 'zh-tennen'), guidance:'慢半拍的年轻女声'}
+  const general = await libraryPack(f.service, {name:'通用角色', figureId:'f6f6f6f6-0000-4000-8000-000000000006', figure:{name:'天然呆同学', voice:{voice:'tennen'}}, voices:{tennen:shared}})
+  const cast = await f.write(f.caster, [
+    {op:'create', kind:'figures', value:{name:'花店女儿', aliases:[]}, voice:{from:{packId:general.manifest.id, voiceId:'tennen'}}},
+    {op:'copy', kind:'figures', source:{packId:general.manifest.id, figureId:'f6f6f6f6-0000-4000-8000-000000000006'}, patch:{name:'书店女儿', aliases:[]}}])
+  const pack = await f.service.getPackSnapshot({packId:cast.packId})
+  const voices = Object.values(pack.manifest.voiceLibrary.voices)
+  assert.equal(voices.length, 2)
+  for (const voice of voices) { const {guidance, ...rest} = shared; assert.deepEqual(voice, rest, 'the same sound, name and sources, no 使用情景') }
+  for (const ref of cast.refs) assert.ok(pack.manifest.voiceLibrary.voices[pack.figures[ref.figureId].voice.voice])
+  const listed = (await f.caster.listLibraryVoices()).voices
+  assert.deepEqual(listed.map(row => [row.packName, row.voiceId]), [['通用角色', 'tennen']], 'the card\'s copies are no 通用声音')
+})
+
 test('the library search finds people and voices in every installed pack and lists every figure a name belongs to', async t => {
   const f = await fixture(t)
   const a = await libraryPack(f.service, {name:'春物 Oregairu', figureId:'c3c3c3c3-0000-4000-8000-000000000003', figure:{name:'雪之下雪乃', aliases:['雪乃', 'Yukino'], description:'毒舌的侍奉部部长', voice:{voice:'yukino'}}, voices:{yukino:browserVoice('雪乃的声音', 'ja-a')}})

@@ -10754,7 +10754,24 @@ window.__ModuleLoader__.load({
 		    }
 		    return 0
 		  }
-		  if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {voiceAutoCast, castLanguage, readingPackIds, castVoiceOrder};
+		  // One audible voice in one language, the key its copies share: `sound` the library's castingVoiceKey (a voice row's `sound`;
+		  // null for a voice that cannot speak yet), `language` the spec's. null: never one with another.
+		  const voiceSoundKey = (sound, language) => sound ? JSON.stringify([sound, castLanguage(language)]) : null
+		  // The copies of one audible voice as one row, the one fold of every voice list (自动素材's 可选声音, the casting assistant's
+		  // 全库通用声音, every 选择声音): rows of one `key(row)` (voiceSoundKey) are one, the row `rank` ranks highest standing for
+		  // them (ties: castVoiceOrder). → the standing rows in input order, each with `copies`, every row of its key (itself first).
+		  const foldVoiceCopies = (rows, key, rank) => {
+		    const groups = new Map()
+		    for (const row of rows) { const k = key(row); if (k !== null) groups.set(k, [...groups.get(k) || [], row]) }
+		    const kept = []
+		    for (const row of rows) {
+		      const k = key(row), all = k === null ? [row] : groups.get(k)
+		      const [first] = [...all].sort((a, b) => rank(b) - rank(a) || castVoiceOrder(a, b))
+		      if (first === row) kept.push({...row, copies:[row, ...all.filter(other => other !== row)]})
+		    }
+		    return kept
+		  }
+		  if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {voiceAutoCast, castLanguage, readingPackIds, castVoiceOrder, voiceSoundKey, foldVoiceCopies};
 		  const VOICE_PROVIDERS={'fish-audio':'Fish Audio',qwen:'通义千问',azure:'Azure',volcengine:'火山引擎',minimax:'MiniMax','openai-compatible':'自定义语音服务',browser:'浏览器朗读'};
 		  const FIGURE_VOICE_LANGUAGES=[['ja','日语'],['zh','中文'],['en','英语'],['ko','韩语'],['yue','粤语']];
 		  const VOICE_SAMPLES={ja:'こんにちは。今日もよろしくお願いします。',zh:'你好，今天也请多关照。',en:'Hello. It is good to see you today.',ko:'안녕하세요. 오늘도 잘 부탁해요.',yue:'你好，今日都請多多指教。'};
@@ -10828,28 +10845,39 @@ window.__ModuleLoader__.load({
 		  const figureVoiceLanguage=(spec,voice)=>effectiveVoiceLanguage(voice?.language,spec?.language);
 		  // The 通用声音 of a voice catalogue (listVoiceCatalogue): the installed pack voices voiceAutoCast offers, in castVoiceOrder —
 		  // 自动素材's 「可选声音」 (preset 「默认」) and the first group of every 选择声音 list (voicePickerGroups).
-		  // `systemPacks`: the packs 通用声音 / 旁白 point at (readingPackIds of tts.reading; useSystemVoicePacks).
-		  const defaultCastVoices=(catalogue,systemPacks)=>(catalogue?.voices||[]).filter(v=>v.ref.packId&&voiceAutoCast(v.voiceSpec,v.ref.packId,systemPacks)).sort(castVoiceOrder);
+		  // `systemPacks`: the packs 通用声音 / 旁白 point at (readingPackIds of tts.reading; useSystemVoicePacks). The copies of one
+		  // audible voice are one row (foldVoiceCopies, the fold every voice list shares), the copy in a pack 自动素材 did not write
+		  // standing for the rest.
+		  const catalogueVoiceKey=v=>voiceSoundKey(v.sound,(v.spec||v.voiceSpec).language);
+		  const defaultCastVoices=(catalogue,systemPacks)=>foldVoiceCopies((catalogue?.voices||[]).filter(v=>v.ref.packId&&voiceAutoCast(v.voiceSpec,v.ref.packId,systemPacks)).sort(castVoiceOrder),catalogueVoiceKey,v=>v.automatic?0:1);
 		  const useSystemVoicePacks=binding=>readingPackIds(useReadingPointers(binding).value);
 		  // 选择声音's groups, the one grouping and order every voice picker shows (人物声音页, 舞台设置 › 配音): the voice now in use
 		  // (`currentId`, a voice of this pack), then 本包's other voices, then 通用声音 (defaultCastVoices, whichever pack holds them —
-		  // the same voices the casting assistant picks from), then the other packs' by pack. A voice is listed once, in its first
-		  // group; a 通用声音 of this pack is still picked as its own. Each row
+		  // the same voices the casting assistant picks from), then the other packs' by pack. A voice is listed once: the copies of
+		  // one audible voice (foldVoiceCopies over catalogueVoiceKey — 自动素材 copies a voice into the card's pack as it casts
+		  // it, and a card may register one of its own) are one row, the voice in use, else this pack's, else the copy in a pack 自动素材 did not write, and
+		  // the row names every pack holding it (`packs`); a 通用声音 of this pack is still picked as its own. Two different voices of
+		  // one name in a group are numbered (`label`: 天然呆、天然呆（2）). Each row
 		  // shows the voice's language as 自动素材 reads it (castLanguage: unset = 中文), which casts a speaker only with voices of its own.
 		  // This pack's voices come from `pack` (current), the others' from the catalogue (null while it loads). Rows: this pack's
 		  // {id, spec, users}, another's the catalogue entry.
 		  function voicePickerGroups(catalogue,pack,systemPacks,currentId){
 		    const packId=pack.manifest.id,packName=pack.manifest.name;
-		    const mine=Object.entries(pack.manifest.voiceLibrary?.voices||{}).map(([id,spec])=>({id,spec,users:voiceUsers(pack,id),name:spec.name,packName}));
+		    const sounds=new Map((catalogue?.voices||[]).filter(v=>v.ref.packId===packId).map(v=>[v.ref.voiceId,v.sound]));
+		    const mine=Object.entries(pack.manifest.voiceLibrary?.voices||{}).map(([id,spec])=>({id,spec,users:voiceUsers(pack,id),name:spec.name,packName,sound:sounds.get(id)||null}));
 		    const theirs=(catalogue?.voices||[]).filter(v=>v.ref.packId&&v.ref.packId!==packId);
 		    const isGeneral=v=>v.ref?voiceAutoCast(v.voiceSpec,v.ref.packId,systemPacks):voiceAutoCast(v.spec,packId,systemPacks);
-		    const current=mine.find(v=>v.id===currentId)||null,listed=v=>v!==current;
-		    const general=[...mine,...theirs].filter(isGeneral).filter(listed).sort(castVoiceOrder);
+		    const rank=v=>v.ref?(v.automatic?0:1):v.id===currentId?3:2;
+		    const numbered=rows=>{const seen=new Map();return rows.map(v=>{const n=(seen.get(v.name)||0)+1;seen.set(v.name,n);return n>1?{...v,label:v.name+'（'+n+'）'}:v;});};
+		    const rows=foldVoiceCopies([...mine,...theirs],catalogueVoiceKey,rank).map(({copies,...v})=>({...v,packs:[...new Set(copies.map(c=>c.packName||''))],
+		      ...(v.ref&&copies.length>1?{users:copies.flatMap(c=>c.ref?c.users||[]:[])}:{})}));
+		    const current=rows.find(v=>!v.ref&&v.id===currentId)||null,listed=v=>v!==current;
+		    const general=numbered(rows.filter(isGeneral).filter(listed).sort(castVoiceOrder));
 		    const byPack=new Map();
-		    for(const v of theirs)if(!isGeneral(v)){
+		    for(const v of rows)if(v.ref&&!isGeneral(v)){
 		      if(!byPack.has(v.ref.packId))byPack.set(v.ref.packId,{id:v.ref.packId,name:v.packName||'',items:[]});
 		      byPack.get(v.ref.packId).items.push(v);}
-		    return {current,own:mine.filter(v=>!isGeneral(v)&&listed(v)),general,others:[...byPack.values()]};
+		    return {current,own:numbered(rows.filter(v=>!v.ref&&!isGeneral(v)&&listed(v))),general,others:[...byPack.values()].map(g=>({...g,items:numbered(g.items)}))};
 		  }
 		  const voiceSourceId=(spec,binding)=>binding?.source===null?null:binding?.source??spec.defaultSource;
 		  const voiceUsers=(pack,voiceId)=>Object.values(pack.figures||{}).filter(f=>f.voice?.voice===voiceId);
@@ -11356,13 +11384,13 @@ window.__ModuleLoader__.load({
 		    const pick=(close,choice)=>{close();setQuery('');onPick(choice);};
 		    // which service speaks a row (`services`: the voice services catalog), so voices of every service read apart.
 		    const served=spec=>{const src=services&&spec?.sources?.[spec.defaultSource];return src?voiceServiceName(services,src):'';};
-		    // a 通用声音 row also names its pack (`from`): the group mixes packs.
-		    const meta=(spec,from)=>[served(spec),from].filter(Boolean).join(' · ');
-		    const ownRow=(close,from)=>({id,spec,users})=>h(VoiceListRow,{key:'p:'+id,name:spec.name,query:q,lang:castLanguage(spec.language),meta:meta(spec,from),current:!muted&&id===current,
+		    // a 通用声音 row also names its packs (`from`, the row's `packs`): the group mixes packs, one row stands for every copy.
+		    const meta=(spec,from)=>[served(spec),from&&(from.length>1?'来自：'+from.join('、'):from[0])].filter(Boolean).join(' · ');
+		    const ownRow=(close,from)=>({id,spec,users,label})=>h(VoiceListRow,{key:'p:'+id,name:label||spec.name,query:q,lang:castLanguage(spec.language),meta:meta(spec,from),current:!muted&&id===current,
 		      end:h(VoiceFaces,{binding,pack,figures:users}),play:rowPlay(spec,'pick:'+packId+':'+id,candidate(spec),spec.name),
 		      onPick:()=>!muted&&id===current?close():pick(close,{kind:'own',id,name:spec.name}),
 		      menu:onDelete&&(closeMenu=>h(MenuItem,{danger:true,onClick:()=>{closeMenu();close();onDelete(id);}},'删除声音…'))});
-		    const otherRow=(close,from)=>v=>h(VoiceListRow,{key:v.ref.packId+'/'+v.ref.voiceId,name:v.name,query:q,lang:castLanguage(v.voiceSpec.language),meta:meta(v.voiceSpec,from&&v.packName),end:h(VoiceFaces,{users:v.users}),
+		    const otherRow=(close,from)=>v=>h(VoiceListRow,{key:v.ref.packId+'/'+v.ref.voiceId,name:v.label||v.name,query:q,lang:castLanguage(v.voiceSpec.language),meta:meta(v.voiceSpec,from&&v.packs),end:h(VoiceFaces,{users:v.users}),
 		      play:rowPlay(v.voiceSpec,'pick:'+v.ref.packId+':'+v.ref.voiceId,v.previewFigureId&&{packId:v.ref.packId,figureId:v.previewFigureId,expectedRevision:v.revision,voiceSpec:v.voiceSpec},v.name),
 		      onPick:()=>pick(close,{kind:'other',ref:v.ref,name:v.name})});
 		    const generalRow=close=>{
@@ -11376,7 +11404,7 @@ window.__ModuleLoader__.load({
 		    const group=(name,rows,key)=>rows.length?h(React.Fragment,{key},h('h5',{className:'ap-vx-group'},name),h('ul',{className:'ap-vx-rows','aria-label':name},rows)):null;
 		    const fold=(id,name,count)=>h('button',{type:'button',key:id,className:'ap-vx-group is-fold','aria-expanded':!!open[id],onClick:()=>setOpen(o=>({...o,[id]:!o[id]}))},
 		      h('span',{className:'ap-vx-fold-name'},name),h('span',{className:'ap-vx-fold-count'},count),h(Glyph,{name:open[id]?'chevDown':'chevRight'}));
-		    const sharedRow=close=>v=>v.ref?otherRow(close,true)(v):ownRow(close,pack.manifest.name)(v);
+		    const sharedRow=close=>v=>v.ref?otherRow(close,true)(v):ownRow(close,v.packs)(v);
 		    const otherCount=others.reduce((n,g)=>n+g.items.length,0),ownName=general?'本包':pack.manifest.name;
 		    const failed=catalogue.error&&!catalogue.value&&h(VoiceLoadError,{key:'error',error:catalogue.error,retry:catalogue.reload});
 		    const body=close=>{

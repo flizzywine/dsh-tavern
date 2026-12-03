@@ -19,4 +19,21 @@ const castVoiceOrder = (a, b) => {
   }
   return 0
 }
-if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {voiceAutoCast, castLanguage, readingPackIds, castVoiceOrder};
+// One audible voice in one language, the key its copies share: `sound` the library's castingVoiceKey (a voice row's `sound`;
+// null for a voice that cannot speak yet), `language` the spec's. null: never one with another.
+const voiceSoundKey = (sound, language) => sound ? JSON.stringify([sound, castLanguage(language)]) : null
+// The copies of one audible voice as one row, the one fold of every voice list (自动素材's 可选声音, the casting assistant's
+// 全库通用声音, every 选择声音): rows of one `key(row)` (voiceSoundKey) are one, the row `rank` ranks highest standing for
+// them (ties: castVoiceOrder). → the standing rows in input order, each with `copies`, every row of its key (itself first).
+const foldVoiceCopies = (rows, key, rank) => {
+  const groups = new Map()
+  for (const row of rows) { const k = key(row); if (k !== null) groups.set(k, [...groups.get(k) || [], row]) }
+  const kept = []
+  for (const row of rows) {
+    const k = key(row), all = k === null ? [row] : groups.get(k)
+    const [first] = [...all].sort((a, b) => rank(b) - rank(a) || castVoiceOrder(a, b))
+    if (first === row) kept.push({...row, copies:[row, ...all.filter(other => other !== row)]})
+  }
+  return kept
+}
+if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {voiceAutoCast, castLanguage, readingPackIds, castVoiceOrder, voiceSoundKey, foldVoiceCopies};

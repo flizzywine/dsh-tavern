@@ -122,6 +122,12 @@ function retireVoices(manifest, files, voices) {
   dropVoices(manifest, files, voices.filter(([id, spec]) => !bound.has(id) && canonicalJson(library.voices[id] ?? null) === canonicalJson(spec)).map(([id]) => id))
 }
 
+// A voice copied into a card's 自动素材 pack is that card's voice, not one more 通用声音: the copy keeps the sound, name and
+// sources and drops the 使用情景 (and the old `autoCast` switch) that made the original one (voice-auto-cast.cjs), so the
+// casting assistant, 可选声音 and every 通用声音 list keep showing only the original. The pack still carries the voice
+// itself, so an exported card speaks on any device.
+const cardVoiceCopy = spec => { const {guidance, autoCast, ...rest} = spec; return structuredClone(rest) }
+
 // Host capabilities bind a committed source and its planner to one immutable request.
 // Only review operations are suitable for the browser control transport.
 // A card's 自动素材 pack: the one whose autoWrite names the card (made by its first automatic write, named after the card).
@@ -165,8 +171,9 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
         shape(voice.from, ['packId','voiceId'], ['packId','voiceId'], '$.changes[].voice.from')
         catalogued(voice.from.packId)
         const source = await sources(voice.from.packId)
-        spec = source.manifest.voiceLibrary?.voices[voice.from.voiceId]
-        check(spec, '$.changes[].voice.from', 'Voice missing', 'ASSET_UNAVAILABLE')
+        const original = source.manifest.voiceLibrary?.voices[voice.from.voiceId]
+        check(original, '$.changes[].voice.from', 'Voice missing', 'ASSET_UNAVAILABLE')
+        spec = cardVoiceCopy(original)
         for (const ref of voiceReferences(spec)) {
           const descriptor = source.manifest.blobs[ref.media], name = `media/${ref.media}.${descriptor.ext}`
           manifest.blobs[ref.media] = clone(descriptor); files.set(name, source.files.get(name)); hashed.set(name, ref.media)
@@ -265,7 +272,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
         figureId = copyFigureAssets(source, change.source.figureId, manifest, files, {copyVoice:change.copyVoice, extensions:{...(look ? {[FIGURE_IMAGE_EXTENSION]:look} : {}), 'dsh.automatic-write':mark}}).figureId
         for (const [name, digest] of storedCopyHashes(files, [source])) hashed.set(name, digest)
         if (look) await carryFigureImageMedia(source.manifest.id, {[change.source.figureId]:look}, manifest, files, hashed)
-        for (const [id, spec] of Object.entries(manifest.voiceLibrary?.voices || {})) if (!had.has(id)) voices[id] = clone(spec)
+        for (const [id, spec] of Object.entries(manifest.voiceLibrary?.voices || {})) if (!had.has(id)) { manifest.voiceLibrary.voices[id] = cardVoiceCopy(spec); voices[id] = cardVoiceCopy(spec) }
       } else {
         shape(change.ref, ['packId','kind','figureId'], ['packId','kind','figureId'], '$.changes[].ref')
         figureId = change.ref.figureId

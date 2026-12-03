@@ -38,6 +38,7 @@ import { mergePackContents } from './merge-packs.js'
 import { moveFigureContents } from './move-figures.js'
 import {createStageSetupMethods} from './stage-setup.js'
 import {createAutomaticWriteMethods, patchFigureDocument} from './automatic-writes.js'
+import {castingVoiceKey} from './library-search.js'
 import { mkdir, open, stat, unlink, writeFile } from 'node:fs/promises'
 import { createPackStorage } from './storage.js'
 import {createModPrivateMethods,isModConfigPack} from './mod-private.js'
@@ -88,14 +89,16 @@ const keys = pack => new Set([
 ])
 const contentSnapshot = pack => ({manifest:pack.manifest, figures:pack.figures, sprites:pack.sprites, widgets:pack.widgets || {}, ...(pack.variantDocuments ? {variantDocuments:pack.variantDocuments} : {}), ...(pack.skins && Object.keys(pack.skins).length ? {skins:pack.skins} : {}), ...(pack.performances && Object.keys(pack.performances).length ? {performances:pack.performances} : {})})
 // One pack's rows of the voice catalogue. `users`: the figures speaking with it; `previewFigureId`: the figure of that pack a
-// preview of it speaks as (its reference audio is read from that pack).
+// preview of it speaks as (its reference audio is read from that pack); `sound`: the audible voice (castingVoiceKey), the
+// same for every copy of one voice in other packs, null for a voice that cannot speak yet; `automatic`: a card's 自动素材
+// pack, where casting copied the voice.
 function voiceRows(pack) {
   if (!pack || isModConfigPack(pack)) return null
   const figures = pack.manifest.figures.map(id => pack.figures[id])
   return {voices:Object.entries(pack.manifest.voiceLibrary?.voices || {}).map(([voiceId, voiceSpec]) => {
     const users = figures.filter(f => f.voice?.voice === voiceId).map(f => ({id:f.id, name:f.name, ...(f.imageColor ? {imageColor:f.imageColor} : {})}))
     return {ref:{packId:pack.manifest.id,voiceId}, name:voiceSpec.name, packName:pack.manifest.name,
-      revision:pack.local.revision, voiceSpec:copy(voiceSpec), binding:{voice:voiceId}, users, ...(figures[0] ? {previewFigureId:(users[0] || figures[0]).id} : {})}
+      revision:pack.local.revision, voiceSpec:copy(voiceSpec), binding:{voice:voiceId}, users, sound:castingVoiceKey(voiceSpec), ...(pack.local.autoWrite ? {automatic:true} : {}), ...(figures[0] ? {previewFigureId:(users[0] || figures[0]).id} : {})}
   })}
 }
 const snapshot = pack => pack && freezeSnapshot({...(pack.local.autoWrite?{automatic:true,automaticCardId:pack.local.autoWrite.cardId}:{}),...(isModConfigPack(pack)?{privateConfig:true}:{}),...contentSnapshot(pack), ...(pack.diagnostics?.length ? {diagnostics:pack.diagnostics} : {}), revision:pack.local.revision, installedAt:pack.local.installedAt, updatedAt:pack.local.updatedAt, ...(pack.local.distribution ? {distribution:pack.local.distribution} : {})})
