@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
+import { createPluginTurnReader } from '../tavern-plugin/lib/domain/plugin-turns.js'
 import { createScriptLibrary } from '../tavern-plugin/lib/domain/script-library.js'
 import { createScriptReader } from '../tavern-plugin/lib/domain/script-reader.js'
 import { createStyleReferenceRecall } from '../tavern-plugin/lib/domain/style-reference-recall.js'
@@ -101,4 +102,47 @@ test('文风参考绑定支持自动迁移旧插件数据、重命名同步、�
     global: { source: '', enabled: false },
     cards: {}
   })
+})
+
+test('文风参考接入真实 pluginTurns.readHistory 时在 turn >= 2 正常召回前文并命中选段', async t => {
+  const dataRoot = await mkdtemp(join(tmpdir(), 'tavern-style-reference-turns-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const fileResources = createFileResourceStore({ dataRoot })
+  const card = await fileResources.importCard({ name: 'a.json' }, { name: '甲' })
+  const chunks = Array.from({ length: 20 }, (_, i) => i === 18
+    ? '雨水从长街尽头的挑檐滴落。\n\n　　“雨停了么？”'
+    : '城里晨雾低低地浮着。' + '雾'.repeat(490))
+  const novel = await fileResources.importText('source', { name: '夜雨.txt', text: chunks.join('\n\n') })
+  await fileResources.setCardStyleReference(card, novel)
+
+  const readScript = createScriptReader({ resources: fileResources, version: async path => (await fileResources.metadata(path)).updatedAt })
+  const scriptLibrary = createScriptLibrary({ fileResources, readScript })
+  const game = {
+    id: 'chat-1',
+    sessionId: 'sess-1',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, text: '他们在长街避雨，听着挑檐水声。' },
+      { role: 'user', text: '继续' }
+    ]
+  }
+  const pluginTurns = createPluginTurnReader({
+    sessionState: async () => game,
+    sceneState: async () => game,
+    header: async () => ({ settleStatus: 'done', macroState: {} }),
+    slice: async () => null,
+    fullChat: async () => null,
+    readChatCard: async () => null
+  })
+  const recall = createStyleReferenceRecall({
+    readBindings: () => fileResources.styleReferenceBindings(),
+    cardPathOf: async () => card,
+    readHistory: (sessionId, from, to) => pluginTurns.readHistory(sessionId, from, to),
+    searchSource: args => scriptLibrary.searchSource(args)
+  })
+
+  const section = await recall.resolveTurnSection({ gameId: 'sess-1', turn: 2, storyTurn: 2, input: '继续' })
+  assert.ok(section)
+  assert.equal(section.writingReference, true)
+  assert.match(section.text, /雨水从长街尽头的挑檐滴落/)
 })

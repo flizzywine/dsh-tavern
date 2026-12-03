@@ -3496,7 +3496,10 @@ export async function apply(ctx) {
     const [pluginSections, styleSection] = await Promise.all([
       Promise.resolve(pluginApi.turnContext(input)).catch(() => []),
       !input.target || input.target === 'story'
-        ? styleReferenceRecall.resolveTurnSection(input).catch(() => null)
+        ? styleReferenceRecall.resolveTurnSection(input).catch(error => {
+            console.warn('dsh-tavern: 文风参考召回失败:', str(error?.message || error))
+            return null
+          })
         : null
     ])
     const sections = [...(pluginSections || []), ...(styleSection ? [styleSection] : [])]
