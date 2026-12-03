@@ -17,271 +17,45 @@ function StatusTabIcon(props) {
 function StoryGraphStatusSection(props) {
     const h = React.createElement;
     const [graph, setGraph] = React.useState(null);
-    const [switchingId, setSwitchingId] = React.useState("");
-    const [gateInput, setGateInput] = React.useState("");
-    const [gateTesting, setGateTesting] = React.useState(false);
-    const [gateResult, setGateResult] = React.useState(null);
-    const [error, setError] = React.useState("");
 
     React.useEffect(function () {
         let alive = true;
         if (!props.sessionId) { setGraph(null); return; }
         rpc("getStoryGraphState", { sessionId: props.sessionId }).then(function (result) {
             if (!alive) return;
-            const next = result && result.storyGraph ? result.storyGraph : null;
-            setGraph(next);
+            setGraph(result && result.storyGraph ? result.storyGraph : null);
         }).catch(function () { if (alive) setGraph(null); });
         return function () { alive = false; };
     }, [props.sessionId, props.revision]);
 
     if (!graph || !graph.currentNode) return null;
 
-    function entryKindLabel(kind) {
-        if (kind === "initvar") return "[initvar]";
-        if (kind === "mvu_update") return "[mvu_update]";
-        if (kind === "constant") return "常驻";
-        return "关键词";
-    }
-
-    function renderBookDetails(book, badge, keyPrefix) {
-        if (!book) return null;
-        return h("details", {
-            key: keyPrefix + ":" + book.path,
-            style: {
-                border: "1px solid color-mix(in srgb, currentColor 15%, transparent)",
-                borderRadius: "6px",
-                padding: "5px 8px",
-                background: "color-mix(in srgb, currentColor 3%, transparent)"
-            }
-        },
-            h("summary", { style: { cursor: "pointer", fontSize: "12px", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" } },
-                badge ? h("span", { style: { fontSize: "10px", padding: "1px 5px", borderRadius: "4px", background: "color-mix(in srgb, currentColor 14%, transparent)" } }, badge) : null,
-                h("strong", null, book.name),
-                h("span", { style: { opacity: 0.7 } }, book.enabledCount + "/" + book.entryCount + " 条")
-            ),
-            h("div", { style: { display: "flex", flexDirection: "column", gap: "5px", marginTop: "6px" } },
-                (book.entries || []).map(function (entry, idx) {
-                    return h("details", {
-                        key: String(entry.uid ?? idx),
-                        style: {
-                            border: "1px solid color-mix(in srgb, currentColor 11%, transparent)",
-                            borderRadius: "5px",
-                            padding: "4px 6px",
-                            opacity: entry.enabled ? 1 : 0.55
-                        }
-                    },
-                        h("summary", { style: { cursor: "pointer", fontSize: "11px", display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" } },
-                            h("span", { style: { fontSize: "10px", padding: "0 4px", borderRadius: "3px", background: "color-mix(in srgb, currentColor 12%, transparent)", fontFamily: entry.kind === "initvar" || entry.kind === "mvu_update" ? "monospace" : undefined } }, entryKindLabel(entry.kind)),
-                            h("span", { style: { fontWeight: 600 } }, entry.title),
-                            entry.keys && entry.keys.length ? h("span", { style: { opacity: 0.68 } }, "关键词：" + entry.keys.join(" / ")) : null
-                        ),
-                        h("pre", {
-                            style: {
-                                margin: "5px 0 2px",
-                                padding: "5px 6px",
-                                borderRadius: "4px",
-                                background: "color-mix(in srgb, currentColor 5%, transparent)",
-                                fontSize: "11px",
-                                lineHeight: 1.45,
-                                whiteSpace: "pre-wrap",
-                                wordBreak: "break-word",
-                                maxHeight: "200px",
-                                overflowY: "auto"
-                            }
-                        }, entry.content || "（空内容）")
-                    );
-                })
-            )
-        );
-    }
-
-    async function handleSwitch(targetNodeId) {
-        if (!targetNodeId || targetNodeId === graph.currentNode.id || switchingId || props.busy) return;
-        setSwitchingId(targetNodeId); setError(""); setGateResult(null);
-        try {
-            const result = await rpc("switchStoryGraphNode", { sessionId: props.sessionId, nodeId: targetNodeId });
-            if (result && result.storyGraph) setGraph(result.storyGraph);
-            liveTavernView.invalidate(props.sessionId);
-        } catch (err) {
-            setError(String(err && err.message || err));
-        } finally { setSwitchingId(""); }
-    }
-
-    async function handleTestGate() {
-        const text = String(gateInput || "").trim();
-        if (!text || gateTesting || props.busy) return;
-        setGateTesting(true); setError(""); setGateResult(null);
-        try {
-            const result = await rpc("testStoryGraphGate", { sessionId: props.sessionId, userText: text });
-            setGateResult(result || null);
-        } catch (err) {
-            setError(String(err && err.message || err));
-        } finally { setGateTesting(false); }
-    }
-
     const trail = (graph.visitedNodes || []).map(function (n) { return n.title; }).join(" → ");
-    const visitedSet = new Set((graph.visitedNodes || []).map(function (n) { return n.id; }));
-    const nodesDetail = graph.nodesDetail || (graph.allNodes || []).map(function (n) { return { id: n.id, title: n.title, next: [], entry: { mode: "any", conditions: [] }, worldbook: null }; });
-    const nodeTitleById = Object.create(null);
-    nodesDetail.forEach(function (n) { nodeTitleById[n.id] = n.title; });
-    const globalBooks = graph.globalWorldbooks || [];
-    const activeBooks = globalBooks.concat(graph.activeWorldbook ? [graph.activeWorldbook] : []);
-    const activeEntryTotal = activeBooks.reduce(function (acc, b) { return acc + (b.enabledCount || 0); }, 0);
+    const globalCount = (graph.globalWorldbooks || []).length;
+    const activeBooks = (graph.globalWorldbooks || []).concat(graph.activeWorldbook ? [graph.activeWorldbook] : []);
+    const activeEntries = activeBooks.reduce(function (acc, b) { return acc + (b.enabledCount || 0); }, 0);
+    const totalStages = (graph.nodesDetail || graph.allNodes || []).length;
 
     return h("section", { className: "fork-status-section" },
         h("header", null,
             h("h3", null, "剧情图"),
-            h("span", { className: "fork-status-count" }, (graph.title || "") + " · " + nodesDetail.length + " 阶段")
+            h("span", { className: "fork-status-count" }, (graph.visitedNodes || []).length + "/" + totalStages + " 阶段")
         ),
-        h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", fontSize: "13px" } },
-            h("div", null,
-                h("strong", null, "当前阶段："),
-                graph.currentNode.title,
-                h("span", { style: { fontSize: "11px", opacity: 0.65, marginLeft: "5px", fontFamily: "monospace" } }, graph.currentNode.id),
-                graph.currentNode.isTerminal ? "（终局）" : ""
-            ),
-            trail ? h("div", { style: { opacity: 0.78, fontSize: "12px", lineHeight: 1.5 } }, "轨迹：", trail) : null,
-            h("details", null,
-                h("summary", { style: { cursor: "pointer", fontSize: "12px", fontWeight: 600 } },
-                    "当前生效世界书（全局 " + globalBooks.length + " 本" + (graph.activeWorldbook ? " + 当前阶段 1 本" : "") + "，共 " + activeEntryTotal + " 条启用）"
+        h("div", { className: "dsh-sg-summary-card" },
+            h("div", { className: "dsh-sg-summary-top" },
+                h("div", null,
+                    h("strong", null, graph.currentNode.title),
+                    graph.currentNode.isTerminal ? "（终局）" : ""
                 ),
-                h("div", { style: { display: "flex", flexDirection: "column", gap: "6px", marginTop: "6px" } },
-                    globalBooks.map(function (book) { return renderBookDetails(book, "全局", "active-global"); }),
-                    graph.activeWorldbook ? renderBookDetails(graph.activeWorldbook, "当前阶段", "active-stage") : h("div", { style: { fontSize: "12px", opacity: 0.7 } }, "当前阶段无专属世界书")
-                )
+                typeof props.openStoryGraph === "function" ? h("button", {
+                    type: "button",
+                    className: "dsh-tavern-btn",
+                    onClick: props.openStoryGraph
+                }, "打开剧情图面板 ↗") : null
             ),
-            h("details", { style: { marginTop: "2px" } },
-                h("summary", { style: { cursor: "pointer", fontSize: "12px", fontWeight: 600, opacity: 0.9 } }, "导演调试（完整剧情图 / 试跑门控 / 手动切阶段）"),
-                h("div", { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "8px", fontSize: "12px" } },
-                    (graph.nextCandidates || []).length
-                        ? h("div", null,
-                            h("div", { style: { fontWeight: 600, marginBottom: "4px" } }, "当前候选后继准入条件："),
-                            graph.nextCandidates.map(function (cand) {
-                                return h("div", { key: cand.nodeId, style: { marginBottom: "6px", paddingLeft: "6px", borderLeft: "2px solid color-mix(in srgb, currentColor 35%, transparent)", opacity: 0.92 } },
-                                    h("div", { style: { fontWeight: 600 } }, cand.title, "（", cand.mode === "all" ? "全部满足" : "任一满足", "）"),
-                                    (cand.conditions || []).map(function (cond) {
-                                        return h("div", { key: cond.id, style: { opacity: cond.satisfied ? 1 : 0.75 } }, (cond.satisfied ? "✓ " : "○ ") + "[" + cond.id + "] " + cond.text);
-                                    })
-                                );
-                            })
-                        )
-                        : h("div", { style: { opacity: 0.75 } }, "当前为终局节点，无后续候选阶段。"),
-
-                    (graph.nextCandidates || []).length ? h("div", {
-                        style: {
-                            border: "1px solid color-mix(in srgb, currentColor 15%, transparent)",
-                            borderRadius: "6px",
-                            padding: "8px",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "6px"
-                        }
-                    },
-                        h("div", { style: { fontWeight: 600 } }, "试跑门控（Dry-Run，不修改存档）"),
-                        h("div", { style: { display: "flex", gap: "6px" } },
-                            h("input", {
-                                type: "text",
-                                value: gateInput,
-                                disabled: gateTesting || props.busy,
-                                placeholder: "输入玩家行动，测试会命中哪些准入条件…",
-                                onChange: function (e) { setGateInput(e.target.value); },
-                                onKeyDown: function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleTestGate(); } },
-                                style: { flex: 1, minWidth: 0, fontSize: "12px", padding: "4px 6px" }
-                            }),
-                            h("button", {
-                                type: "button",
-                                className: "dsh-tavern-btn",
-                                disabled: gateTesting || props.busy || !gateInput.trim(),
-                                onClick: handleTestGate
-                            }, gateTesting ? "评估中…" : "试跑")
-                        ),
-                        gateResult ? h("div", { style: { fontSize: "11px", lineHeight: 1.5, padding: "6px", borderRadius: "4px", background: "color-mix(in srgb, currentColor 5%, transparent)" } },
-                            gateResult.error ? h("div", null, "门控失败：" + gateResult.error)
-                                : gateResult.skipped ? h("div", null, "已跳过门控（无候选节点）")
-                                : h(React.Fragment, null,
-                                    h("div", { style: { fontWeight: 600 } },
-                                        gateResult.switched
-                                            ? "判定结果：将切换至「" + (nodeTitleById[gateResult.toNodeId] || gateResult.toNodeId) + "」(" + gateResult.toNodeId + ")"
-                                            : "判定结果：留在当前阶段（未触发切换）"
-                                    ),
-                                    (gateResult.matches || []).length
-                                        ? gateResult.matches.map(function (m, idx) {
-                                            return h("div", { key: idx }, "• [" + m.nodeId + "/" + m.conditionId + "] " + m.evidence);
-                                        })
-                                        : h("div", { style: { opacity: 0.72 } }, "未命中任何条件")
-                                )
-                        ) : null
-                    ) : null,
-
-                    h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
-                        h("div", { style: { fontWeight: 600 } }, "完整剧情图 & 各阶段世界书（共 " + nodesDetail.length + " 阶段）："),
-                        nodesDetail.map(function (node) {
-                            const isCurrent = node.id === graph.currentNode.id;
-                            const isVisited = visitedSet.has(node.id);
-                            const statusText = isCurrent ? "当前" : isVisited ? "已访问" : "未解锁";
-                            const nextLabels = (node.next || []).map(function (id) { return nodeTitleById[id] || id; });
-                            const conds = node.entry && node.entry.conditions ? node.entry.conditions : [];
-                            return h("div", {
-                                key: node.id,
-                                style: {
-                                    border: isCurrent ? "1px solid currentColor" : "1px solid color-mix(in srgb, currentColor 18%, transparent)",
-                                    borderRadius: "7px",
-                                    padding: "7px 8px",
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    gap: "5px",
-                                    background: isCurrent ? "color-mix(in srgb, currentColor 6%, transparent)" : undefined
-                                }
-                            },
-                                h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" } },
-                                    h("div", { style: { display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap", minWidth: 0 } },
-                                        h("span", { style: { fontSize: "10px", padding: "1px 5px", borderRadius: "999px", background: "color-mix(in srgb, currentColor 14%, transparent)" } }, statusText),
-                                        h("strong", null, node.title),
-                                        h("span", { style: { fontSize: "10px", opacity: 0.65, fontFamily: "monospace" } }, node.id),
-                                        node.isTerminal ? h("span", { style: { fontSize: "10px", opacity: 0.7 } }, "终局") : null
-                                    ),
-                                    !isCurrent ? h("button", {
-                                        type: "button",
-                                        className: "dsh-tavern-btn",
-                                        disabled: Boolean(switchingId) || props.busy,
-                                        onClick: function () { handleSwitch(node.id); },
-                                        style: { flexShrink: 0, fontSize: "11px", padding: "2px 7px" }
-                                    }, switchingId === node.id ? "切换中…" : "切到此阶段") : null
-                                ),
-                                h("div", { style: { fontSize: "11px", opacity: 0.78 } },
-                                    nextLabels.length ? "→ " + nextLabels.join(" / ") : "终局（无后继）"
-                                ),
-                                conds.length ? h("div", { style: { fontSize: "11px", opacity: 0.8 } },
-                                    "准入（" + (node.entry.mode === "all" ? "全满足" : "任一") + "）：" + conds.map(function (c) { return c.text; }).join("；")
-                                ) : null,
-                                node.worldbook ? renderBookDetails(node.worldbook, "阶段世界书", "node-wb:" + node.id) : null
-                            );
-                        })
-                    ),
-
-                    graph.lastGate && (graph.lastGate.matches && graph.lastGate.matches.length || graph.lastGate.error)
-                        ? h("div", { style: { opacity: 0.85 } },
-                            h("div", { style: { fontWeight: 600 } }, "最近门控（第 " + graph.lastGate.turn + " 轮）："),
-                            graph.lastGate.error ? h("div", null, "降级原因：" + graph.lastGate.error) : null,
-                            (graph.lastGate.matches || []).map(function (m, idx) {
-                                return h("div", { key: idx }, "• [" + m.nodeId + "/" + m.conditionId + "] " + m.evidence);
-                            })
-                        )
-                        : null,
-
-                    (graph.transitions || []).length
-                        ? h("div", { style: { opacity: 0.82 } },
-                            h("div", { style: { fontWeight: 600 } }, "阶段切换历史："),
-                            graph.transitions.slice(-6).map(function (t, idx) {
-                                return h("div", { key: idx },
-                                    "• 第 " + t.turn + " 轮：" + (nodeTitleById[t.from] || t.from) + " → " + (nodeTitleById[t.to] || t.to) + (t.reason === "manual" ? "（手动切换）" : "（自动门控）")
-                                );
-                            })
-                        )
-                        : null,
-
-                    error ? h("div", { className: "fork-status-alert", "data-kind": "error" }, h("span", null, error)) : null
-                )
+            trail ? h("div", { style: { fontSize: "12px", opacity: 0.78, lineHeight: 1.5 } }, "轨迹：", trail) : null,
+            h("div", { style: { fontSize: "11.5px", opacity: 0.72 } },
+                "当前生效世界书：全局 " + globalCount + " 本" + (graph.activeWorldbook ? " + 阶段 1 本" : "") + "（共 " + activeEntries + " 条启用）"
             )
         )
     );
@@ -355,7 +129,11 @@ function StatusPanelView(p) {
                     busy: running || view.activity?.busy || view.regenInProgress }) : null,
             view.mode === "story" && view.requestMode !== "sillytavern" && view.card.path ? h(BoundScriptJoin, { key: p.props.sessionId + ":" + view.card.path, sessionId: p.props.sessionId, cardPath: view.card.path,
                     busy: running || view.activity?.busy || view.regenInProgress }) : null,
-            h(StoryGraphStatusSection, { sessionId: p.props.sessionId, revision: view.revision || view.storageRevision || (view.messages && view.messages.length) || 0, busy: running || view.activity?.busy || view.regenInProgress }),
+            h(StoryGraphStatusSection, {
+                sessionId: p.props.sessionId,
+                revision: view.revision || view.storageRevision || (view.messages && view.messages.length) || 0,
+                openStoryGraph: function () { p.props.openStyleTab("dsh-tavern:story-graph", { mode: "live" }); }
+            }),
 
             section("guide", "Guide", h("span", { className: "fork-status-count", title: "Guide 会注入之后的正文、候选与变量结算" }, guides.length ? String(guides.length) : ""),
                 h(React.Fragment, null,

@@ -6,13 +6,14 @@ const TAVERN_HEADER_DEFAULT = Object.freeze({ display: "icon-text", items: Objec
 const TAVERN_HEADER_NOT_FOLDED = Object.freeze(["dsh-tavern:status", "header:export"]);
 
 const TAVERN_START_GROUPS = Object.freeze([
-	["本局", Object.freeze(["dsh-tavern:status", "dsh-tavern:background-tasks", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"])],
+	["本局", Object.freeze(["dsh-tavern:status", "dsh-tavern:story-graph", "dsh-tavern:background-tasks", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"])],
 	["资料库", Object.freeze(["dsh-tavern:cards", "dsh-tavern:worldbooks", "dsh-tavern:presets", "dsh-tavern:player-personas"])],
 	["其他资料", Object.freeze(["dsh-tavern:guide-library", "dsh-tavern:card-memory", "dsh-tavern:regex-library", "dsh-tavern:resources", "dsh-tavern:skills"])]
 ]);
 
 const TAVERN_START_ICON_PATHS = Object.freeze({
 	status: 'M4 18a9 9 0 1 1 16 0M12 13l5-5M11 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
+	'story-graph': 'M12 3a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M5.5 16a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M18.5 16a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M12 8v3M12 11c0 2.2-6.5 1.8-6.5 5M12 11c0 2.2 6.5 1.8 6.5 5',
 	'background-tasks': 'M3 6h12M3 11h7M3 16h7M12 16a5 5 0 1 0 10 0a5 5 0 1 0-10 0M17 13.5V16l1.5 1.5',
 	'conversation-settings': 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
 	cards: 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21a8 8 0 0 1 16 0',

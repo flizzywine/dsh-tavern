@@ -414,7 +414,9 @@ test('dshcard roundtrip, worldbook-library dynamic stage switching, phased MVU r
       updateChatHeader: async (_id, mutator) => {
         chat = { ...chat, ...mutator(chat) }
       },
-      chatForSession: async () => chat
+      chatForSession: async () => chat,
+      listCardPaths: async () => Object.keys(cardDocs),
+      readCardName: async p => cardDocs[p]?.name || ''
     })
 
     const gateRes = await runtime.evaluateBeforeTurn({
@@ -449,8 +451,17 @@ test('dshcard roundtrip, worldbook-library dynamic stage switching, phased MVU r
     const limits = await runtime.extraVariableLimits(cardDocs['cards/manor.json'], chat)
     assert.ok(limits.some(l => l.path.includes('警戒值') && l.max === 100))
 
-    // Status projection, card detail inspection, dry-run gate test & export collect roundtrip
+    // Status projection, card catalog, card detail inspection, dry-run gate test & export collect roundtrip
+    const listed = await runtime.listGraphCards()
+    assert.equal(listed.cards.length, 1)
+    assert.equal(listed.cards[0].cardPath, 'cards/manor.json')
+    assert.equal(listed.cards[0].cardName, '雾庄疑云')
+    assert.equal(listed.cards[0].nodeCount, 4)
+    assert.equal(listed.cards[0].worldbookCount, 5)
+
     const cardGraph = await runtime.getCardGraph('cards/manor.json')
+    assert.equal(cardGraph.storyGraph.cardPath, 'cards/manor.json')
+    assert.equal(cardGraph.storyGraph.cardName, '雾庄疑云')
     assert.equal(cardGraph.storyGraph.globalWorldbooks.length, 1)
     assert.equal(cardGraph.storyGraph.nodes.length, 4)
     const s2aDetail = cardGraph.storyGraph.nodes.find(n => n.id === 's2a')
