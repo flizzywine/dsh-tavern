@@ -80,7 +80,7 @@ export const cardArchiveJson = value => Buffer.from(JSON.stringify(value, null, 
 // onProgress({done, total, pack}) (optional): input bytes written into the archive out of all of them, and the title of
 // the pack whose files are being written ('' for the card's own files); a throw from it stops the write.
 // base ({version}): an update package — some pack files are left out and come from the importer's asset library (formatVersion 2).
-export async function writeDshCard({file, card, packs = [], dependencies = [], plugins = [], entries = [], defaults, extensions = {}, textAssets, cover, base, onProgress}) {
+export async function writeDshCard({file, card, packs = [], dependencies = [], plugins = [], entries = [], defaults, extensions = {}, textAssets, storyGraph, cover, base, onProgress}) {
   const document = withoutPlayerChoices(structuredClone(card.data ? card : {data:card}))
   document.spec = 'chara_card_v3'
   document.spec_version = '3.0'
@@ -88,8 +88,8 @@ export async function writeDshCard({file, card, packs = [], dependencies = [], p
   if (exportStageDeclaration(data.extensions?.dsh_tavern)) defaults = {...defaults, stage:true}
   const manifest = {...extensions, format:'dshcard', formatVersion:base ? 2 : 1, ...(base ? {base} : {}),
     card:{title:data.name || 'Character', ...(data.character_version ? {version:data.character_version} : {}), ...(data.creator ? {author:data.creator} : {})},
-    plugins, packs, ...(dependencies.length ? {dependencies} : {}), ...(defaults ? {defaults} : {}), ...(textAssets ? {textAssets:textAssets.manifest} : {})}
-  const files = [...entries, ...(textAssets?.entries || [])]
+    plugins, packs, ...(dependencies.length ? {dependencies} : {}), ...(defaults ? {defaults} : {}), ...(textAssets ? {textAssets:textAssets.manifest} : {}), ...(storyGraph ? {storyGraph:storyGraph.manifest} : {})}
+  const files = [...entries, ...(textAssets?.entries || []), ...(storyGraph?.entries || [])]
   if (cover) {
     cover = stripPngTextChunks(await coverImageAsPng(cover))
     data.assets = [{type:'icon', name:'main', ext:'png', uri:'embeded://assets/icon/images/main.png'}, ...(data.assets || []).filter(asset => !(asset.type === 'icon' && asset.name === 'main'))]

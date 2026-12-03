@@ -27,6 +27,7 @@ export function createWorldBookLibrary(options = {}) {
   const cards = options.cards
   const normalizePath = options.normalizePath
   const removeStandalone = options.removeStandalone
+  const storyGraphs = options.storyGraphs || null
   // Catalog rows are pure functions of one file; the host may memoize them by file revision.
   const summaries = options.summaries || { standalone: (path, compute) => compute(path), card: (cardPath, compute) => compute(cardPath) }
   const templateRecords = createJsonProjectionCache(isMobileRuntime() ? { capacity: 4, maxBytes: 8 * 1024 * 1024 } : undefined), templateSnapshots = new WeakMap()
@@ -311,6 +312,24 @@ export function createWorldBookLibrary(options = {}) {
     return { source, cards: cardRows, boundCards, conflict: false }
   }
 
+  async function attachStoryGraph(baseRecord, normalizedCardPath, chat, templateOnly) {
+    if (!storyGraphs || !normalizedCardPath) return baseRecord
+    const bundle = await storyGraphs.readForCard(normalizedCardPath)
+    if (!bundle) return baseRecord
+    const nodeId = chat?.storyGraphState?.currentNodeId || bundle.graph.entryNodeId
+    const graphRecords = bundle.worldBookRecordsForNode(nodeId)
+    if (!graphRecords.length) return baseRecord
+    const allRecords = baseRecord ? [baseRecord, ...graphRecords] : graphRecords
+    if (allRecords.length === 1) {
+      const only = allRecords[0]
+      if (templateOnly) return templateRecord(JSON.stringify(only.document), only.source, only.view?.displayName || only.source.path)
+      return { ...only, localChatId: chat?.id }
+    }
+    const merged = mergeWorldBooks(allRecords)
+    if (templateOnly) return templateRecord(JSON.stringify(merged.document), { kind: 'merged', sources: allRecords.map(r => r.source) })
+    return { source: allRecords[0].source, document: merged.document, mergedSources: merged.sources, localChatId: chat?.id, view: inspectWorldBookDocument(merged.document) }
+  }
+
   async function resolveBound(cardPath, card, chat, templateOnly = false, includeGlobals = true) {
     if (chat?.openingWorldbookSnapshot?.version === 1) {
       const snapshot = chat.openingWorldbookSnapshot
@@ -344,17 +363,21 @@ export function createWorldBookLibrary(options = {}) {
       const source = sourceOf(locator), identity = JSON.stringify(source)
       if (!identities.has(identity)) { identities.add(identity); sources.push(source) }
     }
-    if (!sources.length) return null
+    if (!sources.length) return await attachStoryGraph(null, normalizedCardPath, chat, templateOnly)
     if (templateOnly) {
-      if (sources.length === 1) return await read(sources[0])
-      const books = await Promise.all(sources.map(read))
-      const merged = mergeWorldBooks(books)
-      return templateRecord(JSON.stringify(merged.document), { kind: 'merged', sources: books.map(record => record.source) })
+      let base
+      if (sources.length === 1) base = await read(sources[0])
+      else {
+        const books = await Promise.all(sources.map(read))
+        const merged = mergeWorldBooks(books)
+        base = templateRecord(JSON.stringify(merged.document), { kind: 'merged', sources: books.map(record => record.source) })
+      }
+      return await attachStoryGraph(base, normalizedCardPath, chat, true)
     }
     const key = await unchangedStandaloneSet(sources)
     if (key !== null) {
       const cached = resolved.get(key)
-      if (cached !== undefined) { resolved.delete(key); resolved.set(key, cached); return forChat(cached, chat) }
+      if (cached !== undefined) { resolved.delete(key); resolved.set(key, cached); return await attachStoryGraph(forChat(cached, chat), normalizedCardPath, chat, false) }
     }
     let record
     if (sources.length === 1) record = await read(sources[0])
@@ -364,7 +387,7 @@ export function createWorldBookLibrary(options = {}) {
       record = { source: books[0].source, document: merged.document, mergedSources: merged.sources, view: inspectWorldBookDocument(merged.document) }
     }
     if (key !== null) remember(key, record)
-    return forChat(record, chat)
+    return await attachStoryGraph(forChat(record, chat), normalizedCardPath, chat, false)
   }
 
   // A game without its own copy re-resolves the library on every turn and view.

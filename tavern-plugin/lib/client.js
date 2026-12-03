@@ -70652,6 +70652,99 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 		            : DshUi.IconGaugeOutline16 ? h(DshUi.IconGaugeOutline16, { size: props.size, width: props.size, height: props.size }) : null);
 		}
 
+		function StoryGraphStatusSection(props) {
+		    const h = React.createElement;
+		    const [graph, setGraph] = React.useState(null);
+		    const [switching, setSwitching] = React.useState(false);
+		    const [selectedNodeId, setSelectedNodeId] = React.useState("");
+		    const [error, setError] = React.useState("");
+
+		    React.useEffect(function () {
+		        let alive = true;
+		        if (!props.sessionId) { setGraph(null); return; }
+		        rpc("getStoryGraphState", { sessionId: props.sessionId }).then(function (result) {
+		            if (!alive) return;
+		            const next = result && result.storyGraph ? result.storyGraph : null;
+		            setGraph(next);
+		            setSelectedNodeId(next && next.currentNode ? next.currentNode.id : "");
+		        }).catch(function () { if (alive) setGraph(null); });
+		        return function () { alive = false; };
+		    }, [props.sessionId, props.revision]);
+
+		    if (!graph || !graph.currentNode) return null;
+
+		    async function handleSwitch() {
+		        if (!selectedNodeId || selectedNodeId === graph.currentNode.id || switching || props.busy) return;
+		        setSwitching(true); setError("");
+		        try {
+		            const result = await rpc("switchStoryGraphNode", { sessionId: props.sessionId, nodeId: selectedNodeId });
+		            if (result && result.storyGraph) {
+		                setGraph(result.storyGraph);
+		                setSelectedNodeId(result.storyGraph.currentNode ? result.storyGraph.currentNode.id : "");
+		            }
+		            liveTavernView.invalidate(props.sessionId);
+		        } catch (err) {
+		            setError(String(err && err.message || err));
+		        } finally { setSwitching(false); }
+		    }
+
+		    const trail = (graph.visitedNodes || []).map(function (n) { return n.title; }).join(" → ");
+		    return h("section", { className: "fork-status-section" },
+		        h("header", null,
+		            h("h3", null, "剧情图"),
+		            h("span", { className: "fork-status-count" }, graph.title || "")
+		        ),
+		        h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", fontSize: "13px" } },
+		            h("div", null, h("strong", null, "当前阶段："), graph.currentNode.title, graph.currentNode.isTerminal ? "（终局）" : ""),
+		            trail ? h("div", { style: { opacity: 0.78, fontSize: "12px", lineHeight: 1.5 } }, "轨迹：", trail) : null,
+		            h("details", { style: { marginTop: "2px" } },
+		                h("summary", { style: { cursor: "pointer", fontSize: "12px", opacity: 0.8 } }, "导演调试（查看门控条件 / 手动切换阶段）"),
+		                h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px", fontSize: "12px" } },
+		                    (graph.nextCandidates || []).length
+		                        ? h("div", null,
+		                            h("div", { style: { fontWeight: 600, marginBottom: "4px" } }, "候选后继准入条件："),
+		                            graph.nextCandidates.map(function (cand) {
+		                                return h("div", { key: cand.nodeId, style: { marginBottom: "6px", paddingLeft: "6px", borderLeft: "2px solid currentColor", opacity: 0.9 } },
+		                                    h("div", { style: { fontWeight: 600 } }, cand.title, "（", cand.mode === "all" ? "全部满足" : "任一满足", "）"),
+		                                    (cand.conditions || []).map(function (cond) {
+		                                        return h("div", { key: cond.id, style: { opacity: cond.satisfied ? 1 : 0.75 } }, (cond.satisfied ? "✓ " : "○ ") + cond.text);
+		                                    })
+		                                );
+		                            })
+		                        )
+		                        : h("div", { style: { opacity: 0.75 } }, "当前为终局节点，无后续候选阶段。"),
+		                    graph.lastGate && (graph.lastGate.matches && graph.lastGate.matches.length || graph.lastGate.error)
+		                        ? h("div", { style: { opacity: 0.85 } },
+		                            h("div", { style: { fontWeight: 600 } }, "最近门控（第 " + graph.lastGate.turn + " 轮）："),
+		                            graph.lastGate.error ? h("div", null, "降级原因：" + graph.lastGate.error) : null,
+		                            (graph.lastGate.matches || []).map(function (m, idx) {
+		                                return h("div", { key: idx }, "• [" + m.nodeId + "/" + m.conditionId + "] " + m.evidence);
+		                            })
+		                        )
+		                        : null,
+		                    h("div", { style: { display: "flex", gap: "6px", alignItems: "center" } },
+		                        h("select", {
+		                            value: selectedNodeId,
+		                            disabled: switching || props.busy,
+		                            onChange: function (e) { setSelectedNodeId(e.target.value); },
+		                            style: { flex: 1, minWidth: 0 }
+		                        }, (graph.allNodes || []).map(function (n) {
+		                            return h("option", { key: n.id, value: n.id }, n.title + " (" + n.id + ")");
+		                        })),
+		                        h("button", {
+		                            type: "button",
+		                            className: "dsh-tavern-btn",
+		                            disabled: switching || props.busy || !selectedNodeId || selectedNodeId === graph.currentNode.id,
+		                            onClick: handleSwitch
+		                        }, switching ? "切换中…" : "切换")
+		                    ),
+		                    error ? h("div", { className: "fork-status-alert", "data-kind": "error" }, h("span", null, error)) : null
+		                )
+		            )
+		        )
+		    );
+		}
+
 		function StatusPanelView(p) {
 		    const h = React.createElement;
 		    const view = p.view, running = p.running;
@@ -70720,6 +70813,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 		                    busy: running || view.activity?.busy || view.regenInProgress }) : null,
 		            view.mode === "story" && view.requestMode !== "sillytavern" && view.card.path ? h(BoundScriptJoin, { key: p.props.sessionId + ":" + view.card.path, sessionId: p.props.sessionId, cardPath: view.card.path,
 		                    busy: running || view.activity?.busy || view.regenInProgress }) : null,
+		            h(StoryGraphStatusSection, { sessionId: p.props.sessionId, revision: view.revision || view.storageRevision || (view.messages && view.messages.length) || 0, busy: running || view.activity?.busy || view.regenInProgress }),
 
 		            section("guide", "Guide", h("span", { className: "fork-status-count", title: "Guide 会注入之后的正文、候选与变量结算" }, guides.length ? String(guides.length) : ""),
 		                h(React.Fragment, null,
