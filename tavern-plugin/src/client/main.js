@@ -1315,6 +1315,8 @@ window.__ModuleLoader__.load({
 
 // @include features/card-library.js
 
+// @include features/story-graph-panel.js
+
 // @include features/turn-history.js
 
 // @include modules/conversation-settings.js
@@ -1736,6 +1738,7 @@ function clipReplayCore() {
 				});
 			}, "dsh-tavern: worldbook switcher panel");
 cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
+			storyGraphPanelFeature.register({ ctx: ctx });
 			transferFeature.register({ ctx: ctx });
 			ctx.effect(function () {
 				reconcileLibraryTabTitles();

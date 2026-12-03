@@ -3322,6 +3322,11 @@ export async function apply(ctx) {
     updateChat,
     updateChatHeader,
     chatForSession,
+    listCardPaths: () => fileResources.list('card'),
+    readCardName: async cardPath => {
+      const doc = await readCard(cardPath).catch(() => undefined)
+      return str(doc?.data?.name || doc?.name || '')
+    },
     logger: console
   })
   const mvuSettlementEngine = createMvuSettlementEngine({ mvuSettlement, mvuUpdateRules: playWorldbooks.mvuRules, backgroundModelSelection, tavernScriptDispatch, settlementParticipants,
@@ -4162,6 +4167,7 @@ export async function apply(ctx) {
     return restored
   }).catch(error => console.warn('dsh-tavern: 恢复中断的人物卡更新失败', error?.message || error))
   // The reading voice of tavernUi.playReading (story-reading.js): a library figure, or the one 旁白声音 points at when none is given.
+  rpcHandlers.listStoryGraphCards = async () => storyGraphRuntime.listGraphCards()
   rpcHandlers.getCardStoryGraph = async args => storyGraphRuntime.getCardGraph(normalizeResourcePath(args?.path, 'card'))
   rpcHandlers.getStoryGraphState = async args => storyGraphRuntime.getStatus(str(args?.sessionId))
   rpcHandlers.testStoryGraphGate = async args => storyGraphRuntime.testGate(str(args?.sessionId), str(args?.userText))

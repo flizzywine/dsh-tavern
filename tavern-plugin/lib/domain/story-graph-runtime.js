@@ -89,6 +89,8 @@ export function createStoryGraphRuntime({
   updateChat,
   updateChatHeader,
   chatForSession,
+  listCardPaths,
+  readCardName,
   logger = console
 }) {
   async function initializeForCard(cardPath) {
@@ -198,11 +200,32 @@ export function createStoryGraphRuntime({
     return collectStoryGraphMvuLimits(bundle.graph, bundle.readWorldBookDocument, state.initializedNodeIds)
   }
 
+  async function listGraphCards() {
+    if (typeof listCardPaths !== 'function') return { cards: [] }
+    const paths = await listCardPaths()
+    const cards = []
+    for (const cardPath of paths || []) {
+      const bundle = await cardStoryGraphs.readForCard(cardPath).catch(() => null)
+      if (!bundle) continue
+      const cardName = typeof readCardName === 'function' ? await readCardName(cardPath).catch(() => '') : ''
+      const stageBooks = bundle.graph.nodes.filter(n => Boolean(n.worldbook)).length
+      cards.push({
+        cardPath,
+        cardName: cardName || bundle.graph.title || cardPath,
+        title: bundle.graph.title || bundle.graph.id,
+        nodeCount: bundle.graph.nodes.length,
+        worldbookCount: (bundle.graph.globalWorldbooks?.length || 0) + stageBooks
+      })
+    }
+    return { cards }
+  }
+
   async function getCardGraph(cardPath) {
     if (!cardPath) return { storyGraph: null }
     const bundle = await cardStoryGraphs.readForCard(cardPath)
     if (!bundle) return { storyGraph: null }
-    return { storyGraph: projectCardStoryGraphDetail(bundle) }
+    const cardName = typeof readCardName === 'function' ? await readCardName(cardPath).catch(() => '') : ''
+    return { storyGraph: { cardPath, cardName: cardName || bundle.graph.title || cardPath, ...projectCardStoryGraphDetail(bundle) } }
   }
 
   async function getStatus(sessionId) {
@@ -213,8 +236,11 @@ export function createStoryGraphRuntime({
     const status = projectStoryGraphStatus(bundle.graph, chat.storyGraphState)
     const detail = projectCardStoryGraphDetail(bundle)
     const activeNode = detail.nodes.find(n => n.id === status.currentNode?.id) || null
+    const cardName = typeof readCardName === 'function' ? await readCardName(chat.cardPath).catch(() => '') : ''
     return {
       storyGraph: {
+        cardPath: chat.cardPath,
+        cardName: cardName || detail.title || chat.cardPath,
         ...status,
         gateGuidance: detail.gateGuidance,
         globalWorldbooks: detail.globalWorldbooks,
@@ -280,6 +306,7 @@ export function createStoryGraphRuntime({
     initializeForCard,
     evaluateBeforeTurn,
     extraVariableLimits,
+    listGraphCards,
     getCardGraph,
     getStatus,
     testGate,

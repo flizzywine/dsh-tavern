@@ -18,7 +18,8 @@ const TAB_ICONS = {
 // because the host only offers a database cylinder and the tab would read differently
 // from the card, the top bar and the settings list that all open it.
 const TAB_ICON_PATHS = {
-    "dsh-tavern:worldbooks": 'M12 6.3C9.6 4.2 6 3.9 3.5 4.6v13c2.5-.7 6.1-.4 8.5 1.7 2.4-2.1 6-2.4 8.5-1.7v-13c-2.5-.7-6.1-.4-8.5 1.7zM12 6.3v13'
+    "dsh-tavern:worldbooks": 'M12 6.3C9.6 4.2 6 3.9 3.5 4.6v13c2.5-.7 6.1-.4 8.5 1.7 2.4-2.1 6-2.4 8.5-1.7v-13c-2.5-.7-6.1-.4-8.5 1.7zM12 6.3v13',
+    "dsh-tavern:story-graph": 'M12 3a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M5.5 16a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M18.5 16a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M12 8v3M12 11c0 2.2-6.5 1.8-6.5 5M12 11c0 2.2 6.5 1.8 6.5 5'
 };
 // 内置酒馆插件专属 24×24 线性图标（stroke="currentColor"，与侧栏起始页/签条/插件列表统一视觉语言）。
 const BUILTIN_PLUGIN_ICON_PATHS = Object.freeze({
