@@ -2173,7 +2173,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-mix-row { display: grid; grid-template-columns: 30px 5.8em minmax(0, 1fr) 2.2em; align-items: center; column-gap: 8px; min-height: 42px; }
 .fork-gal-mix-row.is-master { border-bottom: var(--gal-ui-divider-width) var(--gal-ui-divider) var(--gal-ui-line); }
 .fork-gal-stage :is(.fork-gal-mix-mute, .fork-gal-mix-test) { display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--gal-ui-ink-2); cursor: pointer; transition: background .15s, color .15s; }
-.fork-gal-stage :is(.fork-gal-mix-mute, .fork-gal-mix-test):hover:not(:disabled) { background: var(--gal-ui-hover); color: var(--gal-ui-accent); }
+.fork-gal-stage :is(.fork-gal-mix-mute, .fork-gal-mix-test):hover:not(:disabled, .is-mark) { background: var(--gal-ui-hover); color: var(--gal-ui-accent); }
 .fork-gal-stage .fork-gal-mix-row.is-muted .fork-gal-mix-mute { background: var(--gal-ui-active); color: var(--gal-ui-accent); }
 .fork-gal-mix-label { display: grid; min-width: 0; line-height: 1.25; }
 .fork-gal-mix-label b { font-size: 13.5px; font-weight: 600; letter-spacing: .06em; white-space: nowrap; }
@@ -2205,9 +2205,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-mix.is-large :is(.fork-gal-mix-mute, .fork-gal-mix-test) { width: var(--gal-cfg-mix-hit); height: var(--gal-cfg-mix-hit); }
 .fork-gal-stage .fork-gal-mix.is-large .fork-gal-mix-test:disabled { color: var(--gal-ui-ink-disabled); cursor: default; }
 .fork-gal-mix-test.is-none { visibility: hidden; }
-/* 自动混音 is one more row of the mixer's grid (no mute, slider or value): its name stands in the name column, its switch from the
-   slider column on. */
-.fork-gal-mix.is-large .fork-gal-mix-row.is-duck > .fork-gal-mix-label { grid-column: 2; }
+/* 自动混音 is one more row of the mixer's grid (no mute, slider or value): the layers' speaker as a mark in the mute column,
+   its name and (?) in the name column, its switch from the slider column on. */
+.fork-gal-stage .fork-gal-mix-mute.is-mark { cursor: default; }
+.fork-gal-mix.is-large .fork-gal-mix-row.is-duck > .fork-gal-mix-label { grid-column: 2; display: flex; align-items: center; gap: var(--gal-cfg-gap); }
 .fork-gal-mix-switch { grid-column: 3 / -1; justify-self: start; min-width: 0; }
 .fork-gal-mix.is-large .fork-gal-mix-label b { font-size: var(--gal-cfg-t0); letter-spacing: .12em; }
 .fork-gal-mix.is-large .fork-gal-mix-value { font-size: var(--gal-cfg-t0); }
@@ -2441,7 +2442,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-slider { grid-area: slider; }
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-value { grid-area: value; }
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-test { grid-area: test; }
-.fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-row.is-duck { grid-template-areas: ". label switch switch"; }
+.fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-row.is-duck { grid-template-areas: "mute label switch switch"; }
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-switch { grid-area: switch; justify-self: end; }
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-label b { font-size: var(--gal-cfg-t0); letter-spacing: .08em; }
 /* ==== end stage overlays: config + mixer ==== */
@@ -2458,7 +2459,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-slider { grid-area: slider; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-value { grid-area: value; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-test { grid-area: test; }
-  .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-row.is-duck { grid-template-areas: ". label switch switch"; }
+  .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-row.is-duck { grid-template-areas: "mute label switch switch"; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-switch { grid-area: switch; justify-self: end; }
   .fork-gal-stage > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-seg:not(:has(> :nth-child(5))) { display: flex; flex-wrap: nowrap; box-sizing: border-box; max-width: 100%; }
   .fork-gal-stage > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-seg:not(:has(> :nth-child(5))) > button { flex: 1 1 auto; min-width: auto; padding-inline: .8em; white-space: nowrap; }
@@ -5391,7 +5392,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    column's right edge and centred on the text block's line (owner 11-20, SIF: 「铅笔和旋转按钮应该向右对齐，size 也得 align」). */
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices { --cu: calc(var(--gal-ui-choice-size) / var(--art-choice-font)); --art-cg: var(--art-choice-gap); --art-choice-edit: var(--gal-ui-choice-tool);
   --art-choice-cy: calc(50% + (var(--art-choice-y) - var(--art-choice-h) / 2) * var(--cu));
-  display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense; gap: round(calc(max(0, var(--art-cg)) * var(--cu)), calc(2 * var(--fk-step, 1px))); }
+  display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense; gap: round(calc(max(0, var(--art-cg)) * var(--cu)), calc(2 * var(--fk-step, 1px)));
+  /* A row is never shorter than its words or its field: Safari sizes an auto row of this height-capped, scrolling list to
+     the bar's min-height alone, so wrapped suggestions and a growing 自由输入 spilt over the rows around them (iPhone 12-03). */
+  grid-auto-rows: minmax(min-content, auto); }
 /* Default glyph controls follow the art text scale: the ✎ / ↻ glyph draws as large as the words' ink (its 24-unit icon
    inks about 0.8 of its box, a CJK word about 0.9 of its em; owner 11-20: 「icon 应该大致和文字差不多大」), its box
    never under a 44 px target, the glyph never under 23 px (a phone's small words keep a thumb-sized mark, approved the

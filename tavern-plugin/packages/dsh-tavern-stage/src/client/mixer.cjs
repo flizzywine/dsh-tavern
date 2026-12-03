@@ -18,6 +18,8 @@ function galMixLevel(state) {
     const on = ["voice", "music", "sfx", "ambience"].filter(heard).length;
     return on === 0 ? "muted" : on < 4 ? "partial" : "normal";
 }
+// What the switch does (stage-audio-math.js AUDIO_DUCK; off holds every bus at its slider level).
+const GAL_DUCK_HELP = "角色说话或打电话时，自动压低背景音乐、环境音和音效，让台词听得清；音效响起时也会稍稍压低背景音乐和环境音。关闭后各层只按滑块音量播放。";
 function galMixIcon(level) { return level === "muted" ? "speaker-off" : level === "partial" ? "speaker-low" : "speaker"; }
 
 // One row per layer: mute toggle, label, slider and value; a mute keeps the slider's value, unmuting restores it
@@ -45,7 +47,9 @@ function GalMixerRows(props) {
                     : h("button", { type: "button", className: "fork-gal-mix-test", disabled: !test, title: test ? (layer === "voice" ? "试听本句配音" : layer === "ui" ? "试听界面音效" : "试听音效") : layer === "voice" ? "这一页没有配音" : "没有可试听的音效",
                         "aria-label": layer === "voice" ? "试听配音" : layer === "ui" ? "试听界面音效" : "试听音效", onClick: () => { if (!disposed && test) test(); } }, h(Icon, { name: "play", size: 18 }))));
         }).concat(props.duck ? [h("div", { key: "duck", className: "fork-gal-mix-row is-duck", "data-layer": "duck" },
-            h("span", { className: "fork-gal-mix-label" }, h("b", null, "自动混音")),
+            // the same speaker in the mute column as every layer row, a mark only (the switch is the control).
+            h("span", { className: "fork-gal-mix-mute is-mark", "aria-hidden": true }, h(Icon, { name: "speaker", size: 20 })),
+            h("span", { className: "fork-gal-mix-label" }, h("b", null, "自动混音"), h(fields.HelpTip, { label: "自动混音说明" }, GAL_DUCK_HELP)),
             // Upstream stage core 37: off = no ducking (stage-audio.js); sliders and 总音量 are unchanged.
             h("div", { className: "fork-gal-mix-switch" }, h(fields.Switch, { label: "自动混音", checked: props.duck.on, onChange: props.duck.onChange })))] : []));
 }
