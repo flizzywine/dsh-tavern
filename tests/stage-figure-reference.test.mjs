@@ -21,6 +21,16 @@ test('accepted cast changes grow and shrink the ruler, with continuous eased fra
   assert.equal(noOp.rescales,left.rescales); assert.equal(noOp.event,null)
 })
 
+test('a giant keeps the highest line without flattening nearby human heights', () => {
+  const pixels = (height, ruler) => 924 * 1.24 * figureDisplayCm(height, ruler) / ruler
+  for (const ruler of [260, 350]) {
+    assert.ok(pixels(170, ruler) < pixels(ruler, ruler))
+    assert.ok(pixels(170, ruler) / pixels(ruler, ruler) > 0.85)
+    assert.ok(pixels(170, ruler) - pixels(169, ruler) > 6)
+  }
+  assert.equal(figureDisplayCm(23, 350), 23)
+})
+
 // Two full-body sprite measurements from a real framing regression. No artwork or pack identity is required.
 test('near-height sprites with different head proportions keep the same body framing', async () => {
   const {packFigureRecord} = await import('../tavern-plugin/packages/dsh-presentation-protocol/src/figure-scale.cjs')

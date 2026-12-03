@@ -63766,21 +63766,22 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 		}
         // shared physical sizing contract and candidate-only measurement.
         // shared, IO-free figure contract. Included in the client and imported by the host.
-        const FIGURE_DISPLAY = Object.freeze({ version: 6, FILL: 1.24, HEAD_TOP: 0.13, REF_MIN_CM: 150, DEFAULT_HEIGHT_CM: 168, curve: "log-gap", gapCap: 0.035, gapSlope: 0.45, tailSlope: 0.65, transitionMs: 1200, headLimit: 0.97 });
+        const FIGURE_DISPLAY = Object.freeze({ version: 6, FILL: 1.24, HEAD_TOP: 0.13, REF_MIN_CM: 150, DEFAULT_HEIGHT_CM: 168, curve: "bounded-log-gap", gapCap: 0.2, gapSlope: 1.4, transitionMs: 1200, headLimit: 0.97 });
         const FIGURE_ALGORITHM = 1;
         function figureRatio(r) {
             if (r <= 0) return 0;
             const c = FIGURE_DISPLAY, x = -Math.log(r);
-            // odd C1 extension lets taller late entrants exceed the locked ruler
-            // (and trigger headLimit), without exponential blow-up or clamping their order.
-            const gap = Math.sign(x) * c.gapCap * -Math.expm1(-c.gapSlope * Math.abs(x) / c.gapCap) + c.tailSlope * x;
-            return Math.exp(-gap);
+            // A bounded log gap: steep at human scale, with diminishing returns at either extreme.
+            return Math.exp(-c.gapSlope * x / (1 + c.gapSlope * Math.abs(x) / c.gapCap));
         }
         function figureDisplayCm(heightCm, hMax = heightCm, spread = 1) {
             // Small bodies use real centimetres, not the human readability curve (30 cm became 51 cm).
             // Blend only across 80..100 cm; metre-tall and taller figures retain the exact existing ruler.
             if (heightCm <= 80) return heightCm;
-            const hRef = Math.max(hMax, FIGURE_DISPLAY.REF_MIN_CM), ratio = figureRatio(heightCm / hRef);
+            const hRef = Math.max(hMax, FIGURE_DISPLAY.REF_MIN_CM);
+            // A giant still defines the head line, but never moves the sensitive part of the ruler away from ordinary people.
+            const anchor = Math.min(hRef, FIGURE_DISPLAY.DEFAULT_HEIGHT_CM);
+            const ratio = figureRatio(heightCm / anchor) / figureRatio(hRef / anchor);
             // a skin shows only this share of the curve's (log) gap to the
             // ruler, as its original draws heights closer together; small bodies above keep their real centimetres.
             const human = hRef * (spread === 1 ? ratio : Math.pow(ratio, spread));
