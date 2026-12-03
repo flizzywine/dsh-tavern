@@ -234,6 +234,8 @@ import { createCardArchiveUploads, createUploads } from './domain/uploads.js'
 import { createCardPlugins, createCardPluginUpdates } from './domain/card-plugins.js'
 import { tmpdir } from 'node:os'
 import { createCardFiles } from './domain/card-files.js'
+import { createCardStoryGraphs } from './domain/card-story-graph.js'
+import { createStoryGraphRuntime } from './domain/story-graph-runtime.js'
 import { createSettlementItems } from './domain/background-pipeline.js'
 import { createTavernCompatibilityDiagnosticStore } from './domain/tavern-compatibility-diagnostics.js'
 import { createMvuDiagnosticStore } from './domain/mvu-diagnostics.js'
@@ -891,8 +893,10 @@ export async function apply(ctx) {
       return worldBookSummaryCaches[kind].read(path)
     }
   }
+  const cardStoryGraphs = createCardStoryGraphs({ dataRoot })
   const worldBooks = createWorldBookLibrary({
     normalizePath: normalizeResourcePath,
+    storyGraphs: cardStoryGraphs,
     summaries: { standalone: cachedWorldBookSummary('standalone'), card: cachedWorldBookSummary('card') },
     resources: {
       globalSources: async function () { return await fileResources.globalWorldBookSources() },
@@ -1262,7 +1266,7 @@ export async function apply(ctx) {
   // Card files in and out: imports (JSON, PNG, CHARX, DSH card, plugin formats) and exports.
   const { replaceCard: replaceCardFiles, revertCardUpdate: revertCardFiles, importCard, importCardArchiveFile, importPackArchiveFile, previewCardArchiveFile, discardCardArchivePreview, importPluginCardFile, presentCardText, exportCardPng, exportCardFile, cardArchives, listCardExportPacks, listCardReleases, clearCardReleases, addCardReleaseFromFile, estimateCardUpdate, recoverCardUpdates } = createCardFiles({
     cardPreparation, fileResources, castAssets, assetPacks, cardPlugins, cardSummaries, presetLibrary, importPreset,
-    readCardWorkspace, worldBooks, pluginApi: () => pluginApi, pluginData: pluginDataStore, assetLibrary: () => ctx.get('assetLibrary'), prepareCardAssets: () => stageSwitch.ensure(),
+    readCardWorkspace, worldBooks, cardStoryGraphs, pluginApi: () => pluginApi, pluginData: pluginDataStore, assetLibrary: () => ctx.get('assetLibrary'), prepareCardAssets: () => stageSwitch.ensure(),
     withCardBackup: (...args) => ctx.get('assetLibraryCardBackup')(...args), backupPack: (...args) => ctx.get('assetLibraryPackBackup')(...args), exportRoot: path.join(dataRoot, 'exports'), mediaStore,
     syncBubbles: path => dialogueBubbles.sync(worldBooks, path)
   })
@@ -1474,6 +1478,7 @@ export async function apply(ctx) {
     const result = await cardDeletion.remove(normalized)
     if (result.deleted) {
       if (plugins.length) await cardPlugins.remove({ cardKey: castAssets.keyOf(normalized), cardPath: normalized, plugins })
+      await cardStoryGraphs.remove(normalized)
       await cardOrganization.movePath(normalized, null)
       await movePlayerPersonaBinding(normalized)
       await cardLeftovers.remove({ cardPath: normalized, cardId })
@@ -1773,6 +1778,10 @@ export async function apply(ctx) {
     const started = await requestPerformance.stage('initializeConversation', () => conversationInitialization.start({ cardPath, sessionId, mode, openingId, userName, requestMode, preparation, cardTask, playerPersonaId }))
     if (playable) {
       const chat = await chatForSession(sessionId).catch(() => null)
+      if (chat && !chat.storyGraphState) {
+        const initialGraph = await storyGraphRuntime.initializeForCard(chat.cardPath).catch(() => null)
+        if (initialGraph) await updateChatHeader(chat.id, header => ({ ...header, storyGraphState: initialGraph }), { source: 'story-graph.init' }).catch(() => {})
+      }
       gameTitles.name(sessionId, chat?.cardName)
     }
     return started
@@ -2026,7 +2035,7 @@ export async function apply(ctx) {
     async readChat(sessionId) {
       const selected = await worldbookFileHistory.forSession(sessionId, {
         lastAssistant: true, messageFields: ['role', 'turn'],
-        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState']
+        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'storyGraphState']
       })
       return selected ? normalizeChat(selected.chat) : chatForSession(sessionId)
     },
@@ -3305,7 +3314,18 @@ export async function apply(ctx) {
     credentials: () => ctx.get('credentials')
   })
   damperSettingsService = createDamperSettings({ readTavernSettings, updateTavernSettings, damper: narrativeDamper })
+  const storyGraphRuntime = createStoryGraphRuntime({
+    cardStoryGraphs,
+    callGateModel: ({ sessionId, system, user, signal }) => callModel({
+      sessionId, background: true, system, messages: [{ role: 'user', content: user }], temperature: 0, maxTokens: 512, signal
+    }),
+    updateChat,
+    updateChatHeader,
+    chatForSession,
+    logger: console
+  })
   const mvuSettlementEngine = createMvuSettlementEngine({ mvuSettlement, mvuUpdateRules: playWorldbooks.mvuRules, backgroundModelSelection, tavernScriptDispatch, settlementParticipants,
+    extraVariableLimits: storyGraphRuntime.extraVariableLimits,
     narrativeDamper, pluginApi, readPendingTurn: gameId => pluginTurns.readPendingTurn(gameId),
     // What the reply's mod tools settled for its variables (their settlement(results) in tools.js), over the given turns.
     // The rules' constraints on the card's variables (its tools' variables hook), for the settlement's write check and prompt.
@@ -3518,6 +3538,7 @@ export async function apply(ctx) {
     // Either direction needs submit_story declared: output to submit this turn,
     // input because the replayed history calls name that tool.
     prepareBodyGeneration: sessionId => prepStage('prep.stagePre', () => pluginBodyGeneration.prepare(sessionId)),
+    evaluateStoryGraph: input => prepStage('prep.storyGraphGate', () => storyGraphRuntime.evaluateBeforeTurn(input)),
     extractForegroundChoices: extractConfiguredForegroundChoices,
     bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
@@ -4141,6 +4162,8 @@ export async function apply(ctx) {
     return restored
   }).catch(error => console.warn('dsh-tavern: 恢复中断的人物卡更新失败', error?.message || error))
   // The reading voice of tavernUi.playReading (story-reading.js): a library figure, or the one 旁白声音 points at when none is given.
+  rpcHandlers.getStoryGraphState = async args => storyGraphRuntime.getStatus(str(args?.sessionId))
+  rpcHandlers.switchStoryGraphNode = async args => storyGraphRuntime.switchNode(str(args?.sessionId), str(args?.nodeId))
   rpcHandlers.openReadingVoice = async args => speech.openReading(args && Object.hasOwn(args, 'figure') ? args.figure : undefined)
   rpcHandlers.getStageRuntimeStatus = async () => stageSwitch.read()
   rpcHandlers.prepareStageWorkbench = () => stageSwitch.ensure()

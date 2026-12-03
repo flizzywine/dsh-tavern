@@ -37,7 +37,7 @@ const previewDecision = (preview, onConflict) => preview.choices.includes('noop'
 // backupPack(file, {packId, expectedRevision}) writes an installed pack, unchanged, to a private file (the asset
 // library's assetLibraryPackBackup): an update keeps the versions it replaces so 撤回 can put them back.
 // mediaStore: the shared store of pack files by content (media-store.js); an update package's left-out files come from it.
-export function createCardFiles({ cardPreparation, fileResources, castAssets, assetPacks, cardPlugins, cardSummaries, presetLibrary, importPreset, readCardWorkspace, worldBooks, pluginApi, pluginData, assetLibrary = () => null, prepareCardAssets, withCardBackup, backupPack, mediaStore, exportRoot = os.tmpdir(), syncBubbles = async () => {} }) {
+export function createCardFiles({ cardPreparation, fileResources, castAssets, assetPacks, cardPlugins, cardSummaries, presetLibrary, importPreset, readCardWorkspace, worldBooks, cardStoryGraphs = null, pluginApi, pluginData, assetLibrary = () => null, prepareCardAssets, withCardBackup, backupPack, mediaStore, exportRoot = os.tmpdir(), syncBubbles = async () => {} }) {
   const cardImportIdentity = createCardImportIdentity({ cardPaths: () => fileResources.list('card'), castAssets, readCardText: cardPath => fileResources.readText(cardPath) })
   const cardTextAssets = createCardTextAssets({ fileResources, pluginData })
   async function importCard(input, options = {}) {
@@ -167,7 +167,8 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       const timer = setTimeout(() => { void discardCardArchivePreview(file) }, 15 * 60000).unref()
       preparedPacks.set(file, { ...stage, hash, timer, authentication: zip.authentication })
       return { card: { name: str(data.name), version: str(data.character_version).trim(), ...(coverBytes ? { cover: 'data:' + coverType + ';base64,' + coverBytes.toString('base64') } : {}),
-        ...(archive.textAssets ? { textAssets: archive.textAssets } : {}) }, packs,
+        ...(archive.textAssets ? { textAssets: archive.textAssets } : {}),
+        ...(archive.storyGraph?.graph ? { storyGraph: { id: archive.storyGraph.graph.id, title: archive.storyGraph.graph.title, nodeCount: archive.storyGraph.graph.nodes.length } } : {}) }, packs,
         ...(archive.base ? { base: archive.base } : {}),
         ...(stage.notices.length ? { packNotices: stage.notices } : {}) }
     } finally { await zip.close() }
@@ -256,9 +257,13 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       packs.push({ id: stored.id, contentHash: stored.contentHash, format: stored.format, title: stored.title, name: pack.prefix.split('/')[1], files: Object.keys(stored.files).length, reused })
     }
     const imported = await storePreparedCard(prepared, { unique: true, library: !archive.packs.length, replacePath, strictAssets: migration })
-    try { await cardTextAssets.install(imported.path, archive.textAssets) }
+    try {
+      await cardTextAssets.install(imported.path, archive.textAssets)
+      if (cardStoryGraphs && archive.storyGraph !== undefined) await cardStoryGraphs.install(imported.path, archive.storyGraph)
+    }
     catch (error) {
       if (!replacePath) {
+        await cardStoryGraphs?.remove(imported.path).catch(() => {})
         await fileResources.remove(imported.path)
         await fileResources.unbindMaterial(imported.path)
       }
@@ -619,7 +624,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     })
   }
   const cardArchives = createCardArchives({ exportRoot, exportWorkspace, presentCardText, fileResources, castAssets, assetPacks, cardPlugins,
-    cardTextAssets, assetLibrary, prepareCardAssets, withCardBackup, readReleases, addRelease, cardImportIdentity,
+    cardTextAssets, cardStoryGraphs, assetLibrary, prepareCardAssets, withCardBackup, readReleases, addRelease, cardImportIdentity,
     previewAuthentication(file, hash) {
       const preview = preparedPacks.get(file)
       return preview?.hash === hash ? preview.authentication : undefined

@@ -38,7 +38,7 @@ function hasImportedMaterial(workspace, material) {
 }
 
 export function createCardArchives({ exportRoot, exportWorkspace, presentCardText, fileResources, castAssets, assetPacks, cardPlugins,
-  cardTextAssets, assetLibrary, prepareCardAssets, withCardBackup, readReleases, addRelease, cardImportIdentity, previewAuthentication, installArchive }) {
+  cardTextAssets, cardStoryGraphs = null, assetLibrary, prepareCardAssets, withCardBackup, readReleases, addRelease, cardImportIdentity, previewAuthentication, installArchive }) {
   async function spool(prefix) {
     await mkdir(exportRoot, { recursive: true })
     const directory = await mkdtemp(path.join(exportRoot, prefix))
@@ -59,6 +59,7 @@ export function createCardArchives({ exportRoot, exportWorkspace, presentCardTex
     const workspace = await exportWorkspace(cardPath, { allowMissing: migration && !needsArchive })
     if (migration && !needsArchive && (!workspace || !hasImportedMaterial(workspace, migrationMaterial))) return null
     const textAssets = await cardTextAssets.collect(cardPath, { roles: textAssetRoles, backup })
+    const storyGraph = cardStoryGraphs ? await cardStoryGraphs.collect(cardPath) : undefined
     let update
     if (baseRelease !== undefined) {
       const base = (await readReleases(cardPath)).find(release => release.id === baseRelease)
@@ -119,7 +120,7 @@ export function createCardArchives({ exportRoot, exportWorkspace, presentCardTex
           raw = contents.card
           extraEntries.push(...contents.files.map(({ path, content }) => ({ path, data: content })))
         }
-        return exportDshCardSnapshot({ file, card: raw, packs, dependencies: snapshot?.dependencies, cover, excludeFigures, onProgress, update, textAssets, ...(compress ? { compress: { directory: path.join(directory, 'compressed') } } : {}), entries: extraEntries, plugins: pluginFiles.plugins, defaults: Object.keys(defaults).length ? defaults : undefined })
+        return exportDshCardSnapshot({ file, card: raw, packs, dependencies: snapshot?.dependencies, cover, excludeFigures, onProgress, update, textAssets, storyGraph, ...(compress ? { compress: { directory: path.join(directory, 'compressed') } } : {}), entries: extraEntries, plugins: pluginFiles.plugins, defaults: Object.keys(defaults).length ? defaults : undefined })
       }
       const imported = importedPacks.map(pack => pack.manifest.id)
       const ids = chosen.filter(id => !carried.has(id))
