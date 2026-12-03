@@ -72,7 +72,7 @@ export type AutomaticWriteAuthority = object;
 export interface VoiceTemplate {templateId:string; revision:string; name:string; voiceSpec:VoiceSpec; binding:Voice}
 /** 通用声音 (`general`), 旁白 (`narrator`) or a card's own 旁白 (`narrator:<cardId>`): a pack-voice-shaped voice with its binding (voice 'voice'). */
 export type VoiceCatalogueRef = {packId:string; voiceId:string} | {templateId:string};
-export interface VoiceCatalogueEntry {ref:VoiceCatalogueRef; name:string; packName?:string; revision:string; voiceSpec:VoiceSpec; binding:Voice; users?:Array<{id:string; name:string; imageColor?:string}>; previewFigureId?:string}
+export interface VoiceCatalogueEntry {ref:VoiceCatalogueRef; name:string; packName?:string; revision:string; voiceSpec:VoiceSpec; binding:Voice; users?:Array<{id:string; name:string; imageColor?:string}>; previewFigureId?:string; sound?:string|null; automatic?:true}
 export interface PackRemoval { status: 'removed'; packId: string }
 export interface PackMutation { status: 'installed' | 'updated' | 'noop'; snapshot: PackSnapshot }
 export interface FigureDelivery {

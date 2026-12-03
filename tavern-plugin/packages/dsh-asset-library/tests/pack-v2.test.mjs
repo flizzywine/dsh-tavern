@@ -10,6 +10,7 @@ import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, lstat, utimes } from 
 import { createAssetPackService } from '../src/pack-v2/service.js'
 import { createAssetPackService as createBuiltAssetPackService } from '../lib/pack-v2/service.js'
 import { checkedPath } from '../src/pack-v2/storage.js'
+import { castingVoiceKey } from '../src/pack-v2/library-search.js'
 import { sealPack, jsonBytes } from '../src/pack-v2/validation.js'
 import { upgradePackImages, upgradeFigureImages } from '../src/pack-v2/image-schema-upgrade.js'
 import skinContract from '../src/shared/stage-skin.cjs'
@@ -139,6 +140,7 @@ test('voice catalogue reads figures but never the sprite documents of a pack', a
   const row = result.voices.find(v => v.ref.packId === PACK_ID && v.ref.voiceId === voiceId)
   assert.equal(row.revision,initial.revision); assert.equal(row.packName,initial.manifest.name)
   assert.deepEqual(row.users.map(u => u.id),[FIGURE_ID]); assert.equal(row.previewFigureId,FIGURE_ID)
+  assert.equal(row.sound,castingVoiceKey(initial.manifest.voiceLibrary.voices[voiceId]),'the audible voice, the same for its copies in other packs')
   assert.ok(Object.keys(initial.manifest.sprites).length)
   await assert.rejects(fresh.getPackSnapshot({packId:PACK_ID}))
 })
