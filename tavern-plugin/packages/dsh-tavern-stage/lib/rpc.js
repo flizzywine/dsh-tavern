@@ -531,9 +531,9 @@ return assetEngineSettings.exportPreset(args || {})
 
     },
     async getDialogueBubbles(args, method, serverTemplate, authority) {
-      const { DEFAULT_BUBBLE_TEMPLATE, assetEngineSettings, bubbleInjection, bubbleInstructionPreview, dialogueBubblePresets, dialogueBubbles, foregroundCapabilities, readDialogueBubblePlacement, readStageChat, requestPerformance, str, view, worldBooks } = deps
+      const { DEFAULT_BUBBLE_TEMPLATE, assetEngineSettings, bubbleInjection, bubbleInstructionPreview, dialogueBubblePresets, dialogueBubbles, foregroundCapabilities, readBubbleTitleChat, readDialogueBubblePlacement, readStageChat, requestPerformance, str, view, worldBooks } = deps
 
-        const chat = await requestPerformance.stage('config.chat', () => readStageChat.view(args?.sessionId,{configOnly:true}))
+        const chat = await requestPerformance.stage('config.chat', async () => readBubbleTitleChat(await readStageChat.view(args?.sessionId,{configOnly:true})))
         const prepared = await requestPerformance.stage('config.bubbles', () => dialogueBubbles.snapshot(chat && chat.cardPath))
         const config = prepared.config
         const placement = chat?.cardPath ? await requestPerformance.stage('config.placement', () => readDialogueBubblePlacement(worldBooks, chat.cardPath, config.injection.placement)) : null

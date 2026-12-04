@@ -1,4 +1,5 @@
 import { mergeWorldBooks } from './worldbook-merge.js'
+import { migrateBubbleBookTitle } from './worldbook-entry-title.js'
 import { buildWorldBookPromptLayout } from './worldbook-prompt-layout.js'
 import { exportCharacterBook, exportSillyTavernWorldBook, inspectWorldBookDocument, prepareWorldBookImport, updateWorldBookDocument, worldBookDisplayName } from './worldbook-resource.js'
 import { freezeJsonProjection, createJsonProjectionCache } from './immutable-json-projection.js'
@@ -449,19 +450,32 @@ export function createWorldBookLibrary(options = {}) {
     }
     return record
   }
+  const migrateTitle = serializeMutation(async (source) => {
+    const record = await readRecord(source)
+    const document = migrateBubbleBookTitle(record.document)
+    if (!document) return record
+    await options.backupBubbleTitle?.(source, record.document)
+    if (source.kind === 'card') await cards.update(source.cardPath, {character_book:document})
+    else await resources.write(source.path, JSON.stringify(document, null, 2))
+    return await publish(record.source, document)
+  })
   async function readSource(source, suppliedCard, templateOnly) {
-    if (templateOnly) return await readRecord(source, suppliedCard, true)
-    // A card the caller already holds is authoritative for that caller; only a
-    // read that goes to storage is shared through the revision cache.
-    if (suppliedCard !== undefined) return await readRecord(source, suppliedCard)
+    const pending = mutations.has(source.cardPath || source.path)
+    if (suppliedCard !== undefined || templateOnly) {
+      const record = await readRecord(source, suppliedCard, templateOnly)
+      if (pending || !migrateBubbleBookTitle(record.document)) return record
+      const migrated = await migrateTitle(source)
+      return templateOnly ? templateRecord(JSON.stringify(migrated.document), migrated.source) : migrated
+    }
     const revision = await sourceRevision(source)
-    if (revision === null) return await readRecord(source)
     const key = bookKey(source, revision)
-    const hit = resolved.get(key)
+    const hit = revision === null ? undefined : resolved.get(key)
     if (hit !== undefined) { resolved.delete(key); resolved.set(key, hit); return hit }
     // The revision travels with the record so a display read can tell an
     // unchanged book apart without reading it again.
-    return remember(key, { ...await readRecord(source), revision })
+    const record = await readRecord(source)
+    if (migrateBubbleBookTitle(record.document)) return pending ? record : await migrateTitle(source)
+    return revision === null ? record : remember(key, {...record, revision})
   }
   /** The current file revision alone: a conditional read answers without loading the book. */
   async function revision(locator) {
