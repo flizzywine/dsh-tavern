@@ -52,7 +52,7 @@ export function createFishDiscovery({fetch = globalThis.fetch} = {}) {
       return Array.isArray(data.items) && data.items.some(v => v?.visibility === 'public')
     },
     async catalogue(provider, secret, {language,privateLibrary = false} = {}) {
-      const languages = ['zh','ja'].includes(language) ? [language] : ['zh','ja']
+      const languages = ['zh','ja','en'].includes(language) ? [language] : ['zh','ja']
       const pages = await Promise.all(languages.map(async language => {
         const params = new URLSearchParams({language,sort_by:'task_count',page_size:'100',page_number:'1',self:'false'})
         const data = await get(provider,secret,'/model?' + params)
