@@ -2258,9 +2258,10 @@
 				const originals = new Map();
 				const selector = '[data-slot="settings.launcher"] button[data-signed-out]';
 				function sync() {
+					const settingsLabel = (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置");
 					for (const button of document.querySelectorAll(selector)) {
 						if (!originals.has(button)) originals.set(button, button.getAttribute("aria-label"));
-						if (button.getAttribute("aria-label") !== "设置") button.setAttribute("aria-label", (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"));
+						if (button.getAttribute("aria-label") !== settingsLabel) button.setAttribute("aria-label", settingsLabel);
 					}
 				}
 				const observer = new MutationObserver(function (records) {
