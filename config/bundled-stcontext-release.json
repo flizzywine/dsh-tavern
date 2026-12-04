@@ -1,9 +1,10 @@
 {
   "repository": "koabop/dsh-tavern-STcontext",
-  "tag": "v0.8.2",
-  "commit": "c03ae74a4126b28c5fdd44eece7e2305c336cc98",
-  "asset": "dsh-tavern-STcontext-v0.8.2.zip",
-  "size": 395783,
-  "sha256": "d9f970f261251d05fafe37cf7dfbf0166d8a1b449795b0d24b9d1990e5d531a3",
-  "filesSha256": "fec007b1ed27972226dd033f9b8bc825ac5b9fe44709ecc8bbc165410fde1d6f"
+  "tag": "v0.10.2",
+  "commit": "bcca61ff862d8c432758ff40300d237e42ee6aa8",
+  "asset": "dsh-tavern-STcontext-v0.10.2.zip",
+  "size": 424208,
+  "sha256": "8586761b7c7015aafdaac8a3a93a735d50575b56a32d225f56cf3ef163da3512",
+  "filesSha256": "1baa169ccb4c9f9cc6bf050cff8ce84f101ba1591630ba400f19f8fccea01b17",
+  "redistributionNotice": "STcontext 权利人补充授权 flizzywine/dsh-tavern 按原 NOTICE 的条件，在官方发行包中原样附带、复制和分发 dsh-tavern-STcontext v0.10.2 的官方发行文件，并在安装时将其释放到用户的 Tavern 插件目录。须保留包名、NOTICE 和 lib/vendor/LICENSES.txt；第三方组件仍适用各自的许可证。"
 }

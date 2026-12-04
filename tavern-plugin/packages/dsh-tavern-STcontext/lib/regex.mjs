@@ -1,9 +1,16 @@
-export function parseRegex(value) {
+function regexParts(value) {
   if (typeof value !== 'string' || !value) throw new Error('正则表达式不能为空');
-  if (!value.startsWith('/')) return new RegExp(value);
-  const end = value.lastIndexOf('/');
-  if (end <= 0) return new RegExp(value);
-  return new RegExp(value.slice(1, end), value.slice(end + 1));
+  const end = value.startsWith('/') ? value.lastIndexOf('/') : -1;
+  // Only tolerate padding after delimiter flags. Whitespace in a pattern is significant.
+  return end > 0 ? { pattern: value.slice(1, end), flags: value.slice(end + 1).trimEnd() } : { pattern: value };
+}
+export function parseRegex(value) {
+  const { pattern, flags } = regexParts(value);
+  return new RegExp(pattern, flags);
+}
+function hostFindRegex(value) {
+  const { pattern, flags } = regexParts(value);
+  return flags === undefined ? pattern : `/${pattern}/${flags}`;
 }
 export function nativeRegexes(document) {
   const source = document?.extensions?.regex_scripts;
@@ -23,8 +30,8 @@ export function regexProblem(rule) {
 // display projection, leaving future depth-dependent prompts to the compiler.
 export function displayRegexes(document) {
   return nativeRegexes(document).filter(rule => regexEnabled(rule, { placement: 2, depth: 0, channel: 'display' }) && !regexProblem(rule))
-    .map(rule => ({ ...rule, placement: [2], replaceString: String(rule.replaceString ?? ''), markdownOnly: true, promptOnly: false,
-      minDepth: null, maxDepth: null }));
+    .map(rule => ({ ...rule, findRegex: hostFindRegex(rule.findRegex), placement: [2], replaceString: String(rule.replaceString ?? ''),
+      markdownOnly: true, promptOnly: false, minDepth: null, maxDepth: null }));
 }
 function depthValue(value) { return value === null || value === undefined || value === '' ? null : Number(value); }
 export function regexEnabled(script, { placement = 2, depth, channel = 'write', isEdit = false } = {}) {
