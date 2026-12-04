@@ -336,6 +336,9 @@
   "tavern-plugin/src/client/features/story-external-client.js": [
     "@deepseek-ai/dsh-client-ui-conversation/client"
   ],
+  "tavern-plugin/src/client/i18n.js": [
+    "@deepseek-ai/dsh-client-locale"
+  ],
   "tavern-plugin/src/client/main.js": [
     "@deepseek-ai/dsh-client-ui-primitives"
   ],
