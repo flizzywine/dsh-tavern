@@ -454,11 +454,21 @@ const PC_CSS_TEXT = `
   border-color: color-mix(in oklab, var(--pc-bad) 48%, transparent);
   background: color-mix(in oklab, var(--pc-bad) 12%, transparent);
   color: var(--pc-bad);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.pc-alert-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 .pc-alert-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   flex: 1 1 auto;
   word-break: break-word;
@@ -466,12 +476,55 @@ const PC_CSS_TEXT = `
 .pc-alert-title {
   font-weight: 700;
   font-size: 12px;
+  min-width: 0;
+}
+.pc-alert-msg {
+  display: block;
+  margin: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pc-alert-details {
+  margin-top: 2px;
+  min-width: 0;
+}
+.pc-alert-details-toggle {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+  user-select: none;
+}
+.pc-alert-details-toggle:hover {
+  opacity: 1;
+}
+.pc-alert-detail-pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--pc-bad) 8%, transparent);
+  border: 1px solid color-mix(in oklab, var(--pc-bad) 22%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .pc-alert-actions {
   display: flex;
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+.pc-alert.is-error .pc-alert-actions {
+  justify-content: flex-end;
 }
 .pc-alert-close {
   appearance: none;
@@ -511,6 +564,10 @@ const PC_CSS_TEXT = `
   border: 1px solid var(--pc-line);
   box-shadow: var(--pc-shadow);
   backdrop-filter: blur(8px);
+  max-height: 96px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  word-break: break-word;
 }
 .pc-toast.is-alert {
   color: var(--pc-bad);
@@ -1374,6 +1431,8 @@ const PC_CSS_TEXT = `
   bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   z-index: 9800;
   width: min(360px, calc(100vw - 24px));
+  max-height: min(60vh, calc(100dvh - 112px));
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1392,6 +1451,7 @@ const PC_CSS_TEXT = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex: 0 0 auto;
 }
 .pc-floating-alert-title {
   display: inline-flex;
@@ -1400,12 +1460,30 @@ const PC_CSS_TEXT = `
   font-weight: 700;
   color: var(--dsw-static-red-500, #c64545);
 }
+.pc-floating-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .pc-floating-alert-msg {
   margin: 0;
   font-size: 12px;
   line-height: 1.55;
+  white-space: pre-wrap;
   word-break: break-word;
   opacity: 0.92;
+  max-height: 160px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pc-floating-alert-body .pc-alert-detail-pre {
+  background: rgba(198, 69, 69, 0.08);
+  border-color: rgba(198, 69, 69, 0.24);
+  color: inherit;
 }
 .pc-floating-alert-actions {
   display: flex;
@@ -1413,6 +1491,7 @@ const PC_CSS_TEXT = `
   justify-content: flex-end;
   gap: 6px;
   flex-wrap: wrap;
+  flex: 0 0 auto;
 }
 .pc-floating-alert-btn {
   appearance: none;

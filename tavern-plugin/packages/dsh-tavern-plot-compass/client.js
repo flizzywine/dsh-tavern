@@ -475,11 +475,21 @@ const PC_CSS_TEXT = `
   border-color: color-mix(in oklab, var(--pc-bad) 48%, transparent);
   background: color-mix(in oklab, var(--pc-bad) 12%, transparent);
   color: var(--pc-bad);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.pc-alert-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 .pc-alert-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   flex: 1 1 auto;
   word-break: break-word;
@@ -487,12 +497,55 @@ const PC_CSS_TEXT = `
 .pc-alert-title {
   font-weight: 700;
   font-size: 12px;
+  min-width: 0;
+}
+.pc-alert-msg {
+  display: block;
+  margin: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pc-alert-details {
+  margin-top: 2px;
+  min-width: 0;
+}
+.pc-alert-details-toggle {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+  user-select: none;
+}
+.pc-alert-details-toggle:hover {
+  opacity: 1;
+}
+.pc-alert-detail-pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--pc-bad) 8%, transparent);
+  border: 1px solid color-mix(in oklab, var(--pc-bad) 22%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .pc-alert-actions {
   display: flex;
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+.pc-alert.is-error .pc-alert-actions {
+  justify-content: flex-end;
 }
 .pc-alert-close {
   appearance: none;
@@ -532,6 +585,10 @@ const PC_CSS_TEXT = `
   border: 1px solid var(--pc-line);
   box-shadow: var(--pc-shadow);
   backdrop-filter: blur(8px);
+  max-height: 96px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  word-break: break-word;
 }
 .pc-toast.is-alert {
   color: var(--pc-bad);
@@ -1395,6 +1452,8 @@ const PC_CSS_TEXT = `
   bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   z-index: 9800;
   width: min(360px, calc(100vw - 24px));
+  max-height: min(60vh, calc(100dvh - 112px));
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1413,6 +1472,7 @@ const PC_CSS_TEXT = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex: 0 0 auto;
 }
 .pc-floating-alert-title {
   display: inline-flex;
@@ -1421,12 +1481,30 @@ const PC_CSS_TEXT = `
   font-weight: 700;
   color: var(--dsw-static-red-500, #c64545);
 }
+.pc-floating-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .pc-floating-alert-msg {
   margin: 0;
   font-size: 12px;
   line-height: 1.55;
+  white-space: pre-wrap;
   word-break: break-word;
   opacity: 0.92;
+  max-height: 160px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pc-floating-alert-body .pc-alert-detail-pre {
+  background: rgba(198, 69, 69, 0.08);
+  border-color: rgba(198, 69, 69, 0.24);
+  color: inherit;
 }
 .pc-floating-alert-actions {
   display: flex;
@@ -1434,6 +1512,7 @@ const PC_CSS_TEXT = `
   justify-content: flex-end;
   gap: 6px;
   flex-wrap: wrap;
+  flex: 0 0 auto;
 }
 .pc-floating-alert-btn {
   appearance: none;
@@ -2683,6 +2762,51 @@ function pcNovelFailureDetail(novelTask) {
   return raw || '小说叙事骨架拆解失败，请检查模型配置或网络后重试。'
 }
 
+function pcSplitFailureDetail(raw, maxSummaryChars = 220) {
+  const full = String(raw || '').trim()
+  if (!full) return { summary: '', full: '', truncated: false, totalChars: 0 }
+  const limit = Math.max(60, Number(maxSummaryChars) || 220)
+  const receivedMatch = full.match(/\bReceived arguments\s*:/i)
+  let base = full
+  let truncated = false
+  if (receivedMatch && typeof receivedMatch.index === 'number') {
+    const before = full.slice(0, receivedMatch.index).trim().replace(/[.:：;\s]+$/, '')
+    if (before) base = before
+    truncated = true
+  }
+  const normalizedBase = base.replace(/\r\n?/g, '\n')
+  const lines = normalizedBase.split('\n').map(line => line.trim()).filter(Boolean)
+  let summary = normalizedBase
+  if (lines.length > 3) {
+    summary = lines.slice(0, 3).join('\n')
+    truncated = true
+  }
+  if (summary.length > limit) {
+    summary = summary.slice(0, limit).trimEnd() + '…'
+    truncated = true
+  } else if (truncated && !summary.endsWith('…')) {
+    summary = summary + '…'
+  }
+  return {
+    summary,
+    full,
+    truncated,
+    totalChars: full.length
+  }
+}
+
+function PcErrorAlertText({ detail, maxSummaryChars = 220, msgClassName = 'pc-alert-msg', msgTag = 'span' }) {
+  const parsed = pcSplitFailureDetail(detail, maxSummaryChars)
+  if (!parsed.truncated) {
+    return h(msgTag, { className: msgClassName }, parsed.summary)
+  }
+  return h(Fragment, null,
+    h(msgTag, { className: msgClassName }, parsed.summary),
+    h('details', { className: 'pc-alert-details' },
+      h('summary', { className: 'pc-alert-details-toggle' }, '展开完整错误（' + parsed.totalChars + ' 字）'),
+      h('pre', { className: 'pc-alert-detail-pre' }, parsed.full)))
+}
+
 function pcTaskFailureSig(task) {
   if (!task || task.status !== 'failed') return ''
   return 'task:' + String(task.scope || 'all') + ':' + String(Number(task.updatedAt) || 0) + ':' + pcTaskFailureDetail(task)
@@ -2791,7 +2915,13 @@ function PlotCompassFailureBanner({ ui, gameId, state, refresh }) {
         'aria-label': '关闭失败提示',
         onClick: () => setActiveAlert(null)
       }, '×')),
-    h('p', { className: 'pc-floating-alert-msg' }, activeAlert.message),
+    h('div', { className: 'pc-floating-alert-body', key: activeAlert.sig || activeAlert.title },
+      h(PcErrorAlertText, {
+        detail: activeAlert.message,
+        maxSummaryChars: 180,
+        msgClassName: 'pc-floating-alert-msg',
+        msgTag: 'p'
+      })),
     h('div', { className: 'pc-floating-alert-actions' },
       canRetry ? h('button', {
         type: 'button',
@@ -2825,7 +2955,9 @@ function PlotCompassComposerDock({ ui, gameId, sessionId }) {
   const isTaskFailed = !isRunning && task.status === 'failed'
   const isNovelFailed = !isRunning && novelTask.status === 'failed'
   const isFailed = isTaskFailed || isNovelFailed
-  const failureDetail = isTaskFailed ? pcTaskFailureDetail(task) : (isNovelFailed ? pcNovelFailureDetail(novelTask) : '')
+  const failureDetail = isTaskFailed
+    ? pcSplitFailureDetail(pcTaskFailureDetail(task), 160).summary
+    : (isNovelFailed ? pcSplitFailureDetail(pcNovelFailureDetail(novelTask), 160).summary : '')
   const failureTitle = isTaskFailed ? pcTaskFailureTitle(task.scope) : '小说拆书失败'
   const active = pcActiveCompassSummary(compass)
   const activeGoal = pcActiveGoal(compass)
@@ -2889,7 +3021,9 @@ function PlotCompassComposerTool({ ui, sessionId, busy }) {
   const isTaskFailed = !isRunning && task.status === 'failed'
   const isNovelFailed = !isRunning && novelTask.status === 'failed'
   const isFailed = isTaskFailed || isNovelFailed
-  const failureDetail = isTaskFailed ? pcTaskFailureDetail(task) : (isNovelFailed ? pcNovelFailureDetail(novelTask) : '')
+  const failureDetail = isTaskFailed
+    ? pcSplitFailureDetail(pcTaskFailureDetail(task), 160).summary
+    : (isNovelFailed ? pcSplitFailureDetail(pcNovelFailureDetail(novelTask), 160).summary : '')
   const failureTitle = isTaskFailed ? pcTaskFailureTitle(task.scope) : '小说拆书失败'
   const active = pcActiveCompassSummary(compass)
   const activeGoal = pcActiveGoal(compass)
@@ -2972,7 +3106,7 @@ function PlotCompassStatusSection({ ui, gameId }) {
           : (compass.basedOnTurn > 0 ? '状态：已开启（基于第 ' + compass.basedOnTurn + ' 轮）' : '状态：已开启，尚未推演')
     ),
     isFailed ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
-      h('span', null, pcTaskFailureTitle(task.scope) + '：' + pcTaskFailureDetail(task)),
+      h(PcErrorAlertText, { detail: pcTaskFailureTitle(task.scope) + '：' + pcTaskFailureDetail(task), maxSummaryChars: 220 }),
       task.scope !== 'chat' ? h('div', null,
         h('button', {
           type: 'button',
@@ -2983,10 +3117,10 @@ function PlotCompassStatusSection({ ui, gameId }) {
       ) : null
     ) : null,
     isNovelFailed ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
-      h('span', null, '小说拆书失败：' + pcNovelFailureDetail(novelTask))
+      h(PcErrorAlertText, { detail: '小说拆书失败：' + pcNovelFailureDetail(novelTask), maxSummaryChars: 220 })
     ) : null,
     retryErr ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
-      h('span', null, retryErr)
+      h(PcErrorAlertText, { detail: retryErr, maxSummaryChars: 220 })
     ) : null,
     active.count > 0 || activeGoal
       ? h('div', { className: 'dsh-tavern-compass-funnel-items' },
@@ -3514,10 +3648,10 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     }
     if (taskFailureSig && taskFailureSig !== prev.taskSig) {
       setDismissedTaskErrorSig('')
-      notify(pcTaskFailureTitle(task.scope) + '：' + pcTaskFailureDetail(task), 'alert')
+      notify(pcTaskFailureTitle(task.scope) + '：' + pcSplitFailureDetail(pcTaskFailureDetail(task), 160).summary, 'alert')
     } else if (novelFailureSig && novelFailureSig !== prev.novelSig) {
       setDismissedNovelErrorSig('')
-      notify('小说拆书失败：' + pcNovelFailureDetail(novelTask), 'alert')
+      notify('小说拆书失败：' + pcSplitFailureDetail(pcNovelFailureDetail(novelTask), 160).summary, 'alert')
     }
     panelFailureTrackerRef.current = { gameId: sessionId, ready: true, taskSig: taskFailureSig, novelSig: novelFailureSig }
   }, [sessionId, state.loaded, taskFailureSig, novelFailureSig])
@@ -5901,9 +6035,17 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
             ? h('span', { className: 'pc-tab-dot', 'aria-hidden': 'true' })
             : (indicator ? h('span', { className: 'pc-tab-count' }, indicator) : null)))) : null,
       showTaskFailure ? h('div', { className: 'pc-alert is-error', role: 'alert' },
-        h('div', { className: 'pc-alert-body' },
+        h('div', { className: 'pc-alert-head' },
           h('strong', { className: 'pc-alert-title' }, pcTaskFailureTitle(task.scope)),
-          h('span', null, pcTaskFailureDetail(task))),
+          h('button', {
+            type: 'button',
+            className: 'pc-alert-close',
+            'aria-label': '关闭失败提示',
+            title: '关闭失败提示',
+            onClick: () => dismissFailure('task')
+          }, '×')),
+        h('div', { className: 'pc-alert-body' },
+          h(PcErrorAlertText, { detail: pcTaskFailureDetail(task), maxSummaryChars: 220 })),
         h('div', { className: 'pc-alert-actions' },
           h(PcBtn, {
             small: true,
@@ -5919,18 +6061,19 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
             ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => runGenerate(task.scope || 'all') }, '重试')
             : (retryableChatPrompt
               ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => { setPanelTab('brainstorm'); sendCompassChat(retryableChatPrompt) } }, '重试')
-              : (panelTab !== 'brainstorm' ? h(PcBtn, { small: true, onClick: () => setPanelTab('brainstorm') }, '查看脑爆') : null)),
+              : (panelTab !== 'brainstorm' ? h(PcBtn, { small: true, onClick: () => setPanelTab('brainstorm') }, '查看脑爆') : null)))) : null,
+      showNovelFailure ? h('div', { className: 'pc-alert is-error', role: 'alert' },
+        h('div', { className: 'pc-alert-head' },
+          h('strong', { className: 'pc-alert-title' }, '小说拆书失败'),
           h('button', {
             type: 'button',
             className: 'pc-alert-close',
-            'aria-label': '关闭失败提示',
-            title: '关闭失败提示',
-            onClick: () => dismissFailure('task')
-          }, '×'))) : null,
-      showNovelFailure ? h('div', { className: 'pc-alert is-error', role: 'alert' },
+            'aria-label': '关闭拆书失败提示',
+            title: '关闭拆书失败提示',
+            onClick: () => dismissFailure('novel')
+          }, '×')),
         h('div', { className: 'pc-alert-body' },
-          h('strong', { className: 'pc-alert-title' }, '小说拆书失败'),
-          h('span', null, pcNovelFailureDetail(novelTask))),
+          h(PcErrorAlertText, { detail: pcNovelFailureDetail(novelTask), maxSummaryChars: 220 })),
         h('div', { className: 'pc-alert-actions' },
           h(PcBtn, {
             small: true,
@@ -5939,14 +6082,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           novelTask.traceSessionId && typeof openTrace === 'function'
             ? h(PcBtn, { small: true, onClick: () => openTraceSession(novelTask.traceSessionId) }, '查看轨迹')
             : null,
-          panelTab !== 'novel' ? h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, '查看') : null,
-          h('button', {
-            type: 'button',
-            className: 'pc-alert-close',
-            'aria-label': '关闭拆书失败提示',
-            title: '关闭拆书失败提示',
-            onClick: () => dismissFailure('novel')
-          }, '×'))) : null,
+          panelTab !== 'novel' ? h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, '查看') : null)) : null,
       compassEnabled && debugDrawerOpen ? h(PcDebugLogViewer, {
         compact: true,
         logs: activeDebugLogs,
@@ -5960,9 +6096,9 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         onClose: () => setDebugDrawerOpen(false)
       }) : null,
       localError ? h('div', { className: 'pc-alert is-error', role: 'alert' },
-        h('div', { className: 'pc-alert-body' },
-          h('span', null, localError)),
-        h('div', { className: 'pc-alert-actions' },
+        h('div', { className: 'pc-alert-head' },
+          h('div', { className: 'pc-alert-body' },
+            h(PcErrorAlertText, { detail: localError, maxSummaryChars: 220 })),
           h('button', {
             type: 'button',
             className: 'pc-alert-close',

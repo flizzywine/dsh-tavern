@@ -3959,3 +3959,119 @@ test('剧情罗盘调试日志与超时配置 UI：失败告警展开查看实�
 
   await act(async () => { root.unmount() })
 })
+
+test('剧情罗盘长错误告警限高折叠：剥离 Received arguments 到可滚动详情并采用纵向布局', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+
+  // 样式契约：浮动告警、面板告警、详情块均有限高和滚动，且 .pc-alert.is-error 为纵向布局
+  assert.match(source, /\.pc-floating-alert\s*\{[^}]*max-height:\s*min\(60vh,[^}]*overflow:\s*hidden/s)
+  assert.match(source, /\.pc-floating-alert-msg\s*\{[^}]*max-height:\s*160px;[^}]*overflow-y:\s*auto/s)
+  assert.match(source, /\.pc-alert\.is-error\s*\{[^}]*flex-direction:\s*column;[^}]*align-items:\s*stretch/s)
+  assert.match(source, /\.pc-alert-msg\s*\{[^}]*max-height:\s*120px;[^}]*overflow-y:\s*auto/s)
+  assert.match(source, /\.pc-alert-detail-pre\s*\{[^}]*max-height:\s*160px;[^}]*overflow:\s*auto/s)
+
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    document: dom.window.document,
+    setTimeout,
+    clearTimeout,
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const hugeJson = '{"chapters":[' + Array.from({ length: 40 }, (_, i) => `{"index":${i},"title":"第${i + 1}章 很长的拆书参数内容"}`).join(',') + ']}'
+  const longNovelError = `Unexpected non-whitespace character after JSON at position 8026 (line 1 column 8027). Received arguments: ${hugeJson}`
+
+  const watchers = new Set()
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 5,
+    plotCompassTask: { status: 'idle', scope: 'all', error: '', updatedAt: 100 },
+    novelBlueprintTask: { status: 'running', blueprintId: 'bp-1', title: '长篇测试', progressText: '拆解中', error: '', updatedAt: 100 },
+    plotCompass: emptyPlotCompass()
+  }
+  const emitState = () => {
+    for (const cb of [...watchers]) cb(structuredClone(statePayload))
+  }
+  const ui = {
+    openPanel: () => true,
+    watchState(_gid, name, cb) {
+      if (name === 'compass') watchers.add(cb)
+      return () => watchers.delete(cb)
+    },
+    async callHost(name) {
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      return { ok: true }
+    }
+  }
+
+  // 1) 面板未打开时，浮动告警只把摘要放进 .pc-floating-alert-msg，完整 arguments 折叠在 <details><pre>
+  const toolHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(toolHost)
+  const toolRoot = createRoot(toolHost)
+  await act(async () => { toolRoot.render(React.createElement(mod.PlotCompassComposerTool, { ui, sessionId: 'g-long-err', busy: false })) })
+
+  statePayload.novelBlueprintTask = { status: 'failed', blueprintId: 'bp-1', title: '长篇测试', progressText: '', error: longNovelError, updatedAt: 200 }
+  await act(async () => { emitState() })
+
+  const floatingAlert = dom.window.document.querySelector('.pc-floating-alert[role="alert"]')
+  assert.ok(floatingAlert, '应弹出浮动告警')
+  const floatingMsg = floatingAlert.querySelector('.pc-floating-alert-msg')
+  assert.ok(floatingMsg)
+  assert.match(floatingMsg.textContent, /Unexpected non-whitespace character after JSON/)
+  assert.doesNotMatch(floatingMsg.textContent, /Received arguments/, '浮动告警摘要不应直接铺开整段 Received arguments JSON')
+  const floatingDetails = floatingAlert.querySelector('details.pc-alert-details')
+  assert.ok(floatingDetails, '长错误应提供可折叠详情容器')
+  assert.equal(floatingDetails.hasAttribute('open'), false, '完整错误详情默认应处于折叠状态')
+  assert.match(floatingDetails.querySelector('pre.pc-alert-detail-pre')?.textContent || '', /Received arguments:/)
+  assert.ok(floatingAlert.querySelector('.pc-floating-alert-head button.pc-alert-close'), '关闭按钮应在固定头部可见')
+
+  const toolBtn = toolHost.querySelector('button.dsh-tavern-compass-tool-btn')
+  assert.doesNotMatch(toolBtn.getAttribute('aria-label') || '', /Received arguments/, '工具栏按钮提示应使用摘要而非整段 JSON')
+
+  // 2) 面板打开时，顶栏拆书失败告警采用头部关闭按钮 + 正文折叠详情 + 独立操作区
+  const panelHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(panelHost)
+  const panelRoot = createRoot(panelHost)
+  await act(async () => { panelRoot.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-long-err', visible: true })) })
+
+  const panelAlert = panelHost.querySelector('.pc-wb-top .pc-alert.is-error[role="alert"]')
+  assert.ok(panelAlert, '面板顶栏应显示拆书失败告警')
+  assert.ok(panelAlert.querySelector('.pc-alert-head button.pc-alert-close'), '关闭按钮应位于独立头部行')
+  assert.ok(panelAlert.querySelector('.pc-alert-actions'), '操作按钮应位于独立操作区')
+  const panelMsg = panelAlert.querySelector('.pc-alert-msg')
+  assert.ok(panelMsg)
+  assert.match(panelMsg.textContent, /Unexpected non-whitespace character after JSON/)
+  assert.doesNotMatch(panelMsg.textContent, /Received arguments/, '面板告警摘要不应直接铺开完整 arguments JSON')
+  const panelDetails = panelAlert.querySelector('details.pc-alert-details')
+  assert.ok(panelDetails)
+  assert.equal(panelDetails.hasAttribute('open'), false)
+  assert.match(panelDetails.querySelector('pre.pc-alert-detail-pre')?.textContent || '', /第40章/)
+
+  await act(async () => {
+    panelRoot.unmount()
+    toolRoot.unmount()
+  })
+})
