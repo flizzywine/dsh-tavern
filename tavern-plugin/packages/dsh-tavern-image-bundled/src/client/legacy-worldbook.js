@@ -183,8 +183,8 @@
         h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.a0d76fb9") ?? "规则组设置") },
           h('div', { className: 'dti-worldbook-fields' },
             h('div', { className: 'dti-worldbook-group' },
-              promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), className: 'dti-control', title: current?.name, value: activeBook || '', disabled: busy || !current, onChange: event => { setBook(event.target.value); setNote('') } },
-                current ? books.map(item => h('option', { key: item.key, value: item.key }, item.name))
+              promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), className: 'dti-control', title: globalThis.__dshTavernI18n?.translateText?.(current?.name) ?? current?.name, value: activeBook || '', disabled: busy || !current, onChange: event => { setBook(event.target.value); setNote('') } },
+                current ? books.map(item => h('option', { key: item.key, value: item.key }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name))
                   : h('option', { value: '' }, loading ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.5414239f") ?? "暂无规则组")))),
               h(WorldbookManageButton, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.36b8cd59") ?? "管理规则组"), disabled: !current || busy,
                 panelId: toolsId, expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
@@ -206,7 +206,7 @@
         h(WorldbookRuleList, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.121c4cb2") ?? "规则条目"), count: current ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: entries.length }) : (entries.length + ' 条')) : '',
           add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") : note },
         entries.length ? h(SortableRows, {
-          items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => entry.comment || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目"),
+          items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => (globalThis.__dshTavernI18n?.translateText?.(entry.comment) ?? entry.comment) || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目"),
           disabled: busy, label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.c568317b") ?? "规则条目顺序"),
           async onMove(from, to) {
             const result = await write('worldbook-entry', {
@@ -228,7 +228,7 @@
           const change = patch => setDrafts(all => ({ ...all, [key]: { ...(all[key] || entry), ...patch } }))
           const state = drafts[key] ? (globalThis.__dshTavernT?.("regexLibrary.4123f1fa") ?? "未保存") : value.enabled === false ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : value.activation === 'keywords' ? (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词") : ''
           return h('div', { className: 'dti-worldbook-sort' }, handle, h('details', { className: 'dti-worldbook-entry' },
-            worldbookRuleSummary(value.comment, { badge: state, muted: state !== '未保存', sensitive: /nsfw|露骨/i.test(value.comment || '') }),
+            worldbookRuleSummary(globalThis.__dshTavernI18n?.translateText?.(value.comment) ?? value.comment, { badge: state, muted: !drafts[key], sensitive: /nsfw|露骨/i.test(value.comment || '') }),
             h('div', { className: 'dti-worldbook-entry-body' },
               promptField((globalThis.__dshTavernT?.("common.ac425118") ?? "条目名称"), h('input', { style: S.input, value: value.comment, onChange: event => change({ comment: event.target.value }) })),
               promptField((globalThis.__dshTavernT?.("common.163aec91") ?? "内容"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.b2abec0f") ?? "世界书条目内容"), style: promptArea(100), value: value.content || '', onChange: event => change({ content: event.target.value }) })),
