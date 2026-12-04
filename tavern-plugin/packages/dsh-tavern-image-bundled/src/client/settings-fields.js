@@ -316,7 +316,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-settings-nav:not([data-indicator]) button[aria-current=page] { background: var(--dti-surface-raised); }
 .dti-settings :is(.dti-settings-nav button, .dti-mode button, .dti-setting-section > summary, .dti-power, .dti-home-actions > *):focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .dti-content-card { min-width: 0; box-sizing: border-box; padding: clamp(16px, 3cqi, 24px); border: 1px solid var(--dti-border); border-radius: 10px; background: var(--dti-surface-raised); box-shadow: 0 1px 2px rgba(15,23,42,.04); }
-  :root:not([data-dsh-motion="reduced"]) .dti-settings-nav[data-indicator]::before { transition: transform .4s cubic-bezier(.2, .9, .3, 1.1), width .4s cubic-bezier(.2, .9, .3, 1.1), height .4s cubic-bezier(.2, .9, .3, 1.1); }
+  :root:not([data-dsh-motion="reduced"]) .dti-settings-nav[data-indicator]::before { transition: transform .4s var(--dsh-motion-ease-spring, cubic-bezier(0.2, 0.9, 0.3, 1.1)), width .4s var(--dsh-motion-ease-spring, cubic-bezier(0.2, 0.9, 0.3, 1.1)), height .4s var(--dsh-motion-ease-spring, cubic-bezier(0.2, 0.9, 0.3, 1.1)); }
 @media (pointer: coarse) {
   .dti-settings-nav button { min-height: 38px; }
 }

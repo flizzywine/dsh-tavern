@@ -1284,8 +1284,8 @@ article.dsh-tavern-story-floor {
   overflow: hidden;
   clip-path: inset(49.4% 0 49.4% 0);
   opacity: 0;
-  animation: fd-theater-open 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  transition: top 0.34s cubic-bezier(0.16, 1, 0.3, 1), height 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fd-theater-open 0.68s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
+  transition: top 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)), height 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   contain: layout paint;
   will-change: clip-path, opacity;
 }
@@ -1359,7 +1359,7 @@ article.dsh-tavern-story-floor {
   box-shadow: 0 0 14px var(--fd-theater-glow);
   transform: scaleX(0.03);
   opacity: 0;
-  animation: fd-theater-rail-in 0.82s cubic-bezier(0.16, 1, 0.3, 1) 0.05s forwards;
+  animation: fd-theater-rail-in 0.82s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.05s forwards;
 }
 .fd-floor-roll-rail.is-top {
   top: 10%;
@@ -1404,7 +1404,7 @@ article.dsh-tavern-story-floor {
   text-overflow: ellipsis;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.88);
   opacity: 0;
-  animation: fd-theater-kicker-in 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
+  animation: fd-theater-kicker-in 0.65s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.18s forwards;
 }
 
 /* 底部裁定铭牌：真骰拍案落定瞬间（.is-settled）点亮浮出 */
@@ -1442,7 +1442,7 @@ article.dsh-tavern-story-floor {
   letter-spacing: 0.08em;
 }
 .fd-floor-roll-overlay.is-settled .fd-floor-roll-readout {
-  animation: fd-theater-readout-in 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fd-theater-readout-in 0.46s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
 }
 .fd-floor-roll-overlay.is-open {
   opacity: 1;
@@ -1611,7 +1611,7 @@ article.dsh-tavern-story-floor {
   align-items: flex-start;
   justify-content: center;
   padding: var(--fd-presend-top, 56vh) 16px 12px;
-  transition: padding-top 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: padding-top 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .fd-presend-overlay[hidden] { display: none !important; }
 .fd-presend-card {
@@ -1641,7 +1641,7 @@ article.dsh-tavern-story-floor {
     0 3px 10px rgba(10, 9, 22, 0.18),
     0 0 22px color-mix(in srgb, var(--fd-theater-accent) 18%, transparent),
     inset 0 1px 0 rgba(255, 248, 232, 0.14);
-  animation: fd-presend-dock-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fd-presend-dock-in 0.3s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 .fd-presend-overlay.is-docked .fd-presend-card {
   max-height: calc(100vh - var(--fd-presend-top, 56vh) - 12px);

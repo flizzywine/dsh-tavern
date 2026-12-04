@@ -38,10 +38,11 @@ function askTavernConfirm(message, options) {
             actions.append(hide);
         }
         actions.append(cancel, confirm); panel.append(title, description, actions); dialog.append(panel);
-        let settled = false;
-        function finish(value, restoreFocus = true) {
+        let settled = false, closing = false, closeTimer = null;
+        function commitClose(value, restoreFocus) {
             if (settled) return;
             settled = true;
+            if (closeTimer !== null) { window.clearTimeout(closeTimer); closeTimer = null; }
             opts.signal?.removeEventListener('abort', abort);
             window.removeEventListener('pagehide', abort);
             window.removeEventListener('popstate', abort);
@@ -51,6 +52,22 @@ function askTavernConfirm(message, options) {
             if (activeTavernConfirmation === dialog) activeTavernConfirmation = null;
             if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
             resolve(value === true && !opts.signal?.aborted);
+        }
+        function finish(value, restoreFocus = true) {
+            if (settled) return;
+            const reduced = typeof dshReducedMotion === 'function'
+                ? dshReducedMotion()
+                : Boolean(document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced');
+            const animateExit = restoreFocus && !closing && !reduced
+                && typeof dialog.animate === 'function' && typeof window.setTimeout === 'function';
+            if (!animateExit) {
+                commitClose(value, restoreFocus);
+                return;
+            }
+            closing = true;
+            dialog.setAttribute('data-leaving', 'true');
+            dialog.style.pointerEvents = 'none';
+            closeTimer = window.setTimeout(() => commitClose(value, restoreFocus), 120);
         }
         function abort() { finish(false, false); }
         cancel.addEventListener('click', () => finish(false));

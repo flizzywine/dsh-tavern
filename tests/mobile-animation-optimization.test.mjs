@@ -568,3 +568,106 @@ test('减少动态策略收敛为唯一 data-dsh-motion 事实源：无 update:n
   const underAppReduce = await page.evaluate(() => getComputedStyle(document.querySelector('.fd-floor-roll-overlay')).display)
   assert.equal(underAppReduce, 'none', '开启应用内 data-dsh-motion="reduced" 后投骰剧场按预期隐藏')
 })
+
+test('全局 Motion Token 完整收敛且主界面弹窗具备纯合成轻退场', async () => {
+  const themeCss = await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+  const modalSource = await readFile(new URL('../tavern-plugin/src/client/modal.js', import.meta.url), 'utf8')
+  const confirmSource = await readFile(new URL('../tavern-plugin/src/client/hidden-confirms.js', import.meta.url), 'utf8') + '\n' + await readFile(new URL('../tavern-plugin/src/client/modules/confirm-dialog.js', import.meta.url), 'utf8')
+
+  for (const token of [
+    '--dsh-motion-dur-instant', '--dsh-motion-dur-fast', '--dsh-motion-dur-normal', '--dsh-motion-dur-slow',
+    '--dsh-motion-ease-out', '--dsh-motion-ease-in', '--dsh-motion-ease-inout', '--dsh-motion-ease-spring',
+  ]) {
+    assert.match(tavernCss, new RegExp(`${token}\\s*:`), `tavern.css 声明全局 Token ${token}`)
+  }
+  assert.match(themeCss, /--fork-ease:\s*var\(--dsh-motion-ease-out/, 'theme.css --fork-ease 绑定全局缓动 Token')
+  assert.match(tavernCss, /--dsh-ctx-ease:\s*var\(--dsh-motion-ease-inout\)/, 'tavern.css --dsh-ctx-ease 绑定全局缓动 Token')
+  assert.match(themeCss, /@keyframes\s+fork-modal-out\s*\{[^}]*opacity:\s*0[^}]*transform:/, 'fork-modal-out 使用纯合成 opacity+transform')
+  assert.match(themeCss, /@keyframes\s+fork-modal-fade-out\s*\{[^}]*opacity:\s*0/, 'fork-modal-fade-out 使用纯合成 opacity')
+  assert.match(tavernCss, /@keyframes\s+dsh-tavern-dialog-out\s*\{[^}]*opacity:\s*0[^}]*transform:/, 'dsh-tavern-dialog-out 使用纯合成 opacity+transform')
+
+  // 验证 LargeModal：正常关闭保留 140ms data-leaving 退场，且立即释放 overlay；减少动态下 0ms 卸载
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<div id="root"></div>')
+  const oldW = globalThis.window, oldD = globalThis.document, oldAct = globalThis.IS_REACT_ACT_ENVIRONMENT
+  globalThis.window = dom.window; globalThis.document = dom.window.document; globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const overlayStates = []
+  let leaveTimer = null
+  const { LargeModal } = vm.runInNewContext(
+    `${modalSource}\n;({ LargeModal })`,
+    {
+      React,
+      ReactDOM: { createPortal: node => node },
+      document: dom.window.document,
+      window: dom.window,
+      setTimeout: fn => { leaveTimer = fn; return 1 },
+      clearTimeout: () => { leaveTimer = null },
+      useOverlay: active => overlayStates.push(active),
+      useWindowFullscreen: () => {},
+      Icon: () => null,
+      HelpTip: () => null,
+      useFold: () => [true, {}, null],
+    }
+  )
+  const root = createRoot(dom.window.document.getElementById('root'))
+  try {
+    await act(async () => root.render(React.createElement(LargeModal, { open: true, title: '设置', onClose() {} }, 'body')))
+    assert.ok(dom.window.document.querySelector('.fork-modal-backdrop:not([data-leaving])'), '打开态正常渲染')
+    assert.equal(overlayStates.at(-1), true)
+
+    await act(async () => root.render(React.createElement(LargeModal, { open: false, title: '设置', onClose() {} }, 'body')))
+    const leaving = dom.window.document.querySelector('.fork-modal-backdrop[data-leaving="true"]')
+    assert.ok(leaving, '关闭时进入 data-leaving 轻量退场窗口')
+    assert.equal(leaving.getAttribute('aria-hidden'), 'true')
+    assert.equal(overlayStates.at(-1), false, '退场期间立即释放弹窗栈持有')
+    assert.ok(leaveTimer, '已注册 140ms 退场收尾定时器')
+
+    await act(async () => { leaveTimer() })
+    assert.equal(dom.window.document.querySelector('.fork-modal-backdrop'), null, '退场结束后干净卸载')
+
+    // 开启减少动态后关闭应 0ms 直接卸载
+    dom.window.document.documentElement.setAttribute('data-dsh-motion', 'reduced')
+    await act(async () => root.render(React.createElement(LargeModal, { open: true, title: '设置', onClose() {} }, 'body')))
+    await act(async () => root.render(React.createElement(LargeModal, { open: false, title: '设置', onClose() {} }, 'body')))
+    assert.equal(dom.window.document.querySelector('.fork-modal-backdrop'), null, '减少动态开启时关闭瞬间卸载')
+  } finally {
+    await act(async () => root.unmount())
+    dom.window.close()
+    globalThis.window = oldW; globalThis.document = oldD; globalThis.IS_REACT_ACT_ENVIRONMENT = oldAct
+  }
+
+  // 验证 askTavernConfirm：在具备 animate() 的真实浏览器中播放 120ms 退场并在 resolve 前移除 dialog
+  let confirmTimer = null
+  const dom2 = new JSDOM('<!doctype html><html><body></body></html>')
+  const doc2 = dom2.window.document
+  const origCreate = doc2.createElement.bind(doc2)
+  doc2.createElement = tag => {
+    const el = origCreate(tag)
+    if (tag === 'dialog') {
+      el.showModal = () => { el.open = true }
+      el.close = () => { el.open = false }
+      el.animate = () => ({})
+    }
+    return el
+  }
+  const win2 = Object.assign(new EventTarget(), {
+    setTimeout: fn => { confirmTimer = fn; return 1 },
+    clearTimeout: () => { confirmTimer = null },
+  })
+  const { askTavernConfirm } = vm.runInNewContext(`${confirmSource};({ askTavernConfirm })`, { document: doc2, window: win2, AbortController })
+  let resolved = null
+  const pending = askTavernConfirm('确认？').then(v => { resolved = v })
+  const dialog = doc2.querySelector('dialog.dsh-tavern-prompt')
+  assert.ok(dialog)
+  dialog.querySelectorAll('button')[1].click()
+  assert.equal(dialog.getAttribute('data-leaving'), 'true', '点击确认后进入轻量退场')
+  assert.equal(resolved, null, '退场期间尚未 resolve，确保 resolve 时无残留 dialog')
+  confirmTimer()
+  await pending
+  assert.equal(resolved, true)
+  assert.equal(doc2.querySelector('dialog'), null, 'resolve 时 dialog 已彻底移除')
+  dom2.window.close()
+})

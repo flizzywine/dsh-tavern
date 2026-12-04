@@ -15,6 +15,14 @@
   --dsh-tavern-radius-sm: 6px;
   --dsh-tavern-radius-md: 8px;
   --dsh-tavern-radius-lg: 12px;
+  --dsh-motion-dur-instant: 120ms;
+  --dsh-motion-dur-fast: 160ms;
+  --dsh-motion-dur-normal: 240ms;
+  --dsh-motion-dur-slow: 360ms;
+  --dsh-motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dsh-motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --dsh-motion-ease-inout: cubic-bezier(0.32, 0.72, 0, 1);
+  --dsh-motion-ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.1);
   --dsh-tavern-font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
   --dsh-tavern-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
@@ -50,7 +58,7 @@ body.dsh-tavern-shell-active,
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background 160ms cubic-bezier(0.23, 1, 0.32, 1), color 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: transform 160ms var(--dsh-motion-ease-out), background 160ms var(--dsh-motion-ease-out), color 160ms var(--dsh-motion-ease-out);
 }
 .dsh-tavern-btn:hover { background: color-mix(in srgb, var(--dsh-tavern-accent) 24%, transparent); }
 .dsh-tavern-btn:active:not(:disabled) { transform: scale(0.97); }
@@ -448,8 +456,8 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-settings-desc { display: block; margin-top: 5px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 1.55; }
 .dsh-tavern-settings-switch { position: relative; width: 42px; height: 24px; flex: none; }
 .dsh-tavern-settings-switch input { position: absolute; opacity: 0; pointer-events: none; }
-.dsh-tavern-settings-track { position: absolute; inset: 0; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2); transition: background .18s cubic-bezier(0.23, 1, 0.32, 1); }
-.dsh-tavern-settings-track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--dsw-alias-label-secondary); transition: transform .18s cubic-bezier(0.23, 1, 0.32, 1), background .18s cubic-bezier(0.23, 1, 0.32, 1); }
+.dsh-tavern-settings-track { position: absolute; inset: 0; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2); transition: background .18s var(--dsh-motion-ease-out); }
+.dsh-tavern-settings-track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--dsw-alias-label-secondary); transition: transform .18s var(--dsh-motion-ease-out), background .18s var(--dsh-motion-ease-out); }
 .dsh-tavern-settings-switch input:checked + .dsh-tavern-settings-track { background: var(--dsh-tavern-accent-active); }
 .dsh-tavern-settings-switch input:checked + .dsh-tavern-settings-track::after { transform: translateX(18px); background: #fff; }
 .dsh-tavern-settings-switch input:focus-visible + .dsh-tavern-settings-track { outline: 2px solid var(--dsh-tavern-accent); outline-offset: 2px; }
@@ -483,8 +491,14 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-export-action { min-height: 36px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px; padding: 7px 14px; background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer; font-size: 13px; white-space: nowrap; }
 .dsh-tavern-export-action:hover { border-color: var(--dsh-tavern-accent); color: var(--dsh-tavern-accent); background: color-mix(in srgb, var(--dsh-tavern-accent) 8%, transparent); }
 .dsh-tavern-export-action:disabled { opacity: .55; cursor: default; }
-.dsh-tavern-picker-overlay { position: fixed; z-index: 1450; inset: 0; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 24px; background: rgba(20,18,24,.42); backdrop-filter: blur(2px); }
-.dsh-tavern-card-picker { width: min(860px, calc(100vw - 48px)); max-height: min(80vh, 760px); overflow: auto; box-sizing: border-box; padding: 20px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 16px; background: var(--dsw-specific-sidebar-fill); box-shadow: 0 22px 64px rgba(0,0,0,.30); }
+.dsh-tavern-picker-overlay { position: fixed; z-index: 1450; inset: 0; isolation: isolate; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 24px; background: transparent; }
+.dsh-tavern-picker-overlay::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(20,18,24,.42); backdrop-filter: blur(2px); pointer-events: none; animation: dsh-tavern-overlay-in var(--dsh-motion-dur-fast) ease-out; }
+.dsh-tavern-card-picker { width: min(860px, calc(100vw - 48px)); max-height: min(80vh, 760px); overflow: auto; box-sizing: border-box; padding: 20px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 16px; background: var(--dsw-specific-sidebar-fill); box-shadow: 0 22px 64px rgba(0,0,0,.30); animation: dsh-tavern-dialog-in 180ms var(--dsh-motion-ease-out); }
+@keyframes dsh-tavern-overlay-in { from { opacity: 0; } }
+@keyframes dsh-tavern-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes dsh-tavern-dialog-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
+:root[data-dsh-motion="reduced"] .dsh-tavern-picker-overlay::before,
+:root[data-dsh-motion="reduced"] .dsh-tavern-card-picker { animation: none; }
 .dsh-tavern-card-picker-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 700; }
 .dsh-tavern-card-picker-help { margin: 4px 0 12px; color: var(--dsw-alias-text-l2); font-size: 13px; }
 .dsh-tavern-card-pick { width: 100%; padding: 9px; margin-top: 5px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
@@ -579,7 +593,7 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
 .dsh-tavern-notice-dismiss:hover { opacity: 1; }
 .dsh-tavern-more-actions { position: relative; }
 .dsh-tavern-more-menu { position: absolute; z-index: 40; right: 0; bottom: calc(100% + 6px); display: grid; min-width: 150px; padding: 5px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; background: var(--dsw-specific-sidebar-fill); box-shadow: 0 8px 24px rgba(0,0,0,.2); transform-origin: bottom right; }
-.dsh-tavern-more-menu:not([hidden]) { animation: dsh-tavern-menu-in 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+.dsh-tavern-more-menu:not([hidden]) { animation: dsh-tavern-menu-in 150ms var(--dsh-motion-ease-out); }
 .dsh-tavern-more-menu[hidden] { display: none; }
 .dsh-tavern-more-menu button { width: 100%; border: 0; border-radius: 6px; padding: 8px 10px; background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer; text-align: left; white-space: nowrap; }
 .dsh-tavern-more-menu button:hover { background: var(--dsw-alias-interactive-bg-hover); }
@@ -726,7 +740,7 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
   line-height: 1;
   cursor: pointer;
   list-style: none;
-  transition: background 140ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: background 140ms var(--dsh-motion-ease-out), color 140ms var(--dsh-motion-ease-out);
 }
 .dsh-tavern-resource-menu > summary::-webkit-details-marker { display: none; }
 .dsh-tavern-resource-mention:hover,
@@ -853,9 +867,9 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
 .dsh-tavern-prompt-state.is-toggle { position: relative; flex-shrink: 0; min-height: 32px; gap: 7px; border: 0; border-radius: 6px; padding: 4px 5px; background: transparent; font: inherit; font-weight: 600; cursor: pointer; }
 .dsh-tavern-prompt-state.is-toggle.on { color: #16766b; }
 .dsh-tavern-prompt-state.is-toggle.off { color: var(--dsw-alias-label-secondary); }
-.dsh-tavern-prompt-state.is-toggle::before { flex-shrink: 0; width: 36px; height: 20px; border: 0; background: #64748b; transition: background .15s cubic-bezier(0.23, 1, 0.32, 1); }
+.dsh-tavern-prompt-state.is-toggle::before { flex-shrink: 0; width: 36px; height: 20px; border: 0; background: #64748b; transition: background .15s var(--dsh-motion-ease-out); }
 .dsh-tavern-prompt-state.is-toggle.on::before { background: #16766b; }
-.dsh-tavern-prompt-state.is-toggle::after { position: absolute; top: 50%; left: 7px; width: 16px; height: 16px; border-radius: 50%; background: #fff; content: ""; transform: translateY(-50%); transition: transform .15s cubic-bezier(0.23, 1, 0.32, 1); }
+.dsh-tavern-prompt-state.is-toggle::after { position: absolute; top: 50%; left: 7px; width: 16px; height: 16px; border-radius: 50%; background: #fff; content: ""; transform: translateY(-50%); transition: transform .15s var(--dsh-motion-ease-out); }
 .dsh-tavern-prompt-state.is-toggle.on::after { transform: translate(16px, -50%); }
 .dsh-tavern-prompt-state.is-toggle:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-tavern-prompt-state.is-toggle:focus-visible { outline: 2px solid #16766b; outline-offset: 2px; }
@@ -1470,8 +1484,16 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
   padding: 16px; border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 14px; background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-primary); box-shadow: 0 18px 54px rgba(0, 0, 0, .35);
+  animation: dsh-tavern-dialog-in var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out);
 }
-.dsh-tavern-prompt::backdrop { background: rgba(0, 0, 0, .52); }
+.dsh-tavern-prompt[data-leaving="true"] {
+  animation: dsh-tavern-dialog-out var(--dsh-motion-dur-instant) var(--dsh-motion-ease-in) forwards;
+}
+.dsh-tavern-prompt::backdrop { background: rgba(0, 0, 0, .52); animation: dsh-tavern-overlay-in var(--dsh-motion-dur-fast) ease-out; }
+.dsh-tavern-prompt[data-leaving="true"]::backdrop { animation: dsh-tavern-overlay-out var(--dsh-motion-dur-instant) var(--dsh-motion-ease-in) forwards; }
+@keyframes dsh-tavern-overlay-out { to { opacity: 0; } }
+:root[data-dsh-motion="reduced"] .dsh-tavern-prompt,
+:root[data-dsh-motion="reduced"] .dsh-tavern-prompt::backdrop { animation: none; }
 .dsh-tavern-prompt-panel { display: flex; flex-direction: column; gap: 10px; }
 .dsh-tavern-prompt-title { font-size: 15px; font-weight: 700; }
 .dsh-tavern-prompt-input {
@@ -1543,8 +1565,8 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 .dsh-tavern-background-config-body select { width: 100%; min-width: 0; }
 .dsh-tavern-background-config-body > .dsh-tavern-background-task { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .dsh-tavern-background-task .dsh-tavern-settings-desc { display: block; margin-top: 5px; }
-.dsh-tavern-background-task input[role="switch"], .dsh-tavern-switch-row input[role="switch"] { appearance: none; -webkit-appearance: none; position: relative; flex: 0 0 36px; width: 36px; height: 20px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: #64748b; cursor: pointer; transition: background .15s cubic-bezier(0.23, 1, 0.32, 1); }
-.dsh-tavern-background-task input[role="switch"]::after, .dsh-tavern-switch-row input[role="switch"]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s cubic-bezier(0.23, 1, 0.32, 1); }
+.dsh-tavern-background-task input[role="switch"], .dsh-tavern-switch-row input[role="switch"] { appearance: none; -webkit-appearance: none; position: relative; flex: 0 0 36px; width: 36px; height: 20px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: #64748b; cursor: pointer; transition: background .15s var(--dsh-motion-ease-out); }
+.dsh-tavern-background-task input[role="switch"]::after, .dsh-tavern-switch-row input[role="switch"]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s var(--dsh-motion-ease-out); }
 .dsh-tavern-background-task input[role="switch"]:checked, .dsh-tavern-switch-row input[role="switch"]:checked { background: #16766b; }
 .dsh-tavern-background-task input[role="switch"]:checked::after, .dsh-tavern-switch-row input[role="switch"]:checked::after { transform: translateX(16px); }
 .dsh-tavern-background-task input[role="switch"]:focus-visible, .dsh-tavern-switch-row input[role="switch"]:focus-visible { outline: 2px solid #16766b; outline-offset: 3px; }
@@ -1640,11 +1662,11 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 .dsh-tavern-card-import-url > input:focus { outline: 1px solid var(--dsh-tavern-accent); }
 .dsh-tavern-card-import-pop .fork-inline-option > .ap-glyph { flex: none; color: var(--fork-ink-3); }
 .dsh-tavern-card-import-pop .dsh-tavern-card-import-file > .ap-glyph { color: var(--fork-accent); }
-  :root[data-dsh-motion="reduced"] .dsh-tavern-btn { transition: background 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-btn { transition: background 160ms var(--dsh-motion-ease-out); }
   :root[data-dsh-motion="reduced"] .dsh-tavern-side-row-menu, :root[data-dsh-motion="reduced"] .dsh-tavern-more-menu:not([hidden]) { animation: none; }
   :root[data-dsh-motion="reduced"] .dsh-tavern-prompt-state.is-toggle::after, :root[data-dsh-motion="reduced"] .dsh-tavern-background-task input[role="switch"]::after, :root[data-dsh-motion="reduced"] .dsh-tavern-switch-row input[role="switch"]::after { transition: none; }
-  :root[data-dsh-motion="reduced"] .dsh-tavern-settings-track, :root[data-dsh-motion="reduced"] .dsh-tavern-prompt-state.is-toggle::before, :root[data-dsh-motion="reduced"] .dsh-tavern-background-task input[role="switch"], :root[data-dsh-motion="reduced"] .dsh-tavern-switch-row input[role="switch"] { transition: background 150ms cubic-bezier(0.23, 1, 0.32, 1); }
-  :root[data-dsh-motion="reduced"] .dsh-tavern-settings-track::after { transition: background 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-settings-track, :root[data-dsh-motion="reduced"] .dsh-tavern-prompt-state.is-toggle::before, :root[data-dsh-motion="reduced"] .dsh-tavern-background-task input[role="switch"], :root[data-dsh-motion="reduced"] .dsh-tavern-switch-row input[role="switch"] { transition: background 150ms var(--dsh-motion-ease-out); }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-settings-track::after { transition: background 150ms var(--dsh-motion-ease-out); }
 .dsh-tavern-group-manager { width: min(440px, calc(100vw - 32px)); max-height: 80vh; border: 1px solid var(--dsw-alias-border-l2, #454750); border-radius: 12px; background: var(--dsw-specific-sidebar-fill, #202124); color: var(--dsw-alias-label-primary, #eee); padding: 0; }
 .dsh-tavern-group-manager::backdrop { background: #0008; }
 .dsh-tavern-group-manager-content { padding: 20px; }
@@ -2173,7 +2195,7 @@ body[data-ds-dark-theme],
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  --dsh-ctx-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --dsh-ctx-ease: var(--dsh-motion-ease-inout);
 }
 .dsh-ctx-viz-stage {
   position: relative;
@@ -3176,7 +3198,7 @@ header [class*="_headerMenuButton"] { display: none !important; }
   letter-spacing: -0.24px;
   line-height: 1;
   cursor: pointer;
-  transition: background 140ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms cubic-bezier(0.23, 1, 0.32, 1), transform 100ms ease-out;
+  transition: background 140ms var(--dsh-motion-ease-out), color 140ms var(--dsh-motion-ease-out), transform 100ms ease-out;
 }
 .dsh-tavern-card-library .dsh-tavern-card-mention:hover {
   background: var(--dsh-card-action-soft);
@@ -4667,7 +4689,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     width: 100vw !important; max-width: none !important; border-right: 0 !important;
   }
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
-    transition: transform .24s cubic-bezier(.22, 1, .36, 1);
+    transition: transform .24s var(--dsh-motion-ease-out);
   }
   body.dsh-tavern-shell-active [data-mobile-nav="frame"][data-sidebar-collapsed] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
     width: 100vw !important; max-width: none !important;
@@ -4956,13 +4978,13 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
   transform: translate3d(-101%, 0, 0) !important; will-change: transform;
   visibility: hidden !important; pointer-events: none !important;
-  transition: transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s linear .24s;
+  transition: transform .24s var(--dsh-motion-ease-out), visibility 0s linear .24s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
   position: fixed !important; inset: 0 auto 0 0 !important; z-index: 1300 !important;
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
   transform: none !important; visibility: visible !important; pointer-events: auto !important;
-  transition: transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s;
+  transition: transform .24s var(--dsh-motion-ease-out), visibility 0s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] [data-slot="sidebar"] > [class*="_root"] {
   width: 100% !important;
@@ -5293,7 +5315,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 .dsh-tavern-preset-hub-export-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 /* 世界书快捷面板：顶栏世界书按钮弹出，只换书、开关条目。 */
 @keyframes dsh-tavern-wbsw-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-.dsh-tavern-wbsw-shell { position: fixed; z-index: 3000; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill)); box-shadow: 0 10px 30px color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent); color: var(--dsw-alias-label-primary); font-family: var(--dsh-tavern-font-sans); font-size: 13px; line-height: 1.45; animation: dsh-tavern-wbsw-in 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.dsh-tavern-wbsw-shell { position: fixed; z-index: 3000; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill)); box-shadow: 0 10px 30px color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent); color: var(--dsw-alias-label-primary); font-family: var(--dsh-tavern-font-sans); font-size: 13px; line-height: 1.45; animation: dsh-tavern-wbsw-in 160ms var(--dsh-motion-ease-out); }
 :root[data-dsh-motion="reduced"] .dsh-tavern-wbsw-shell { animation: none; }
 .dsh-tavern-wbsw-head, .dsh-tavern-wbsw-footer { display: flex; flex: none; align-items: center; gap: 6px; padding: 6px 8px; }
 .dsh-tavern-wbsw-head { border-bottom: 1px solid var(--dsw-alias-border-l2); }
@@ -5332,8 +5354,8 @@ html[data-dsh-text-layout] :is(.dsh-tavern-assistant, .dsh-tavern-user-bubble) :
 .dsh-tavern-text-layout-switch-copy { display: grid; gap: 3px; min-width: 0; }
 .dsh-tavern-text-layout-switch-copy b { font-size: 13px; font-weight: 600; }
 .dsh-tavern-text-layout-switch-copy small { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 1.5; }
-.dsh-tavern-text-layout-switch input[role="switch"] { appearance: none; -webkit-appearance: none; position: relative; flex: 0 0 36px; width: 36px; height: 20px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: #64748b; cursor: pointer; transition: background .15s cubic-bezier(0.23, 1, 0.32, 1); }
-.dsh-tavern-text-layout-switch input[role="switch"]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s cubic-bezier(0.23, 1, 0.32, 1); }
+.dsh-tavern-text-layout-switch input[role="switch"] { appearance: none; -webkit-appearance: none; position: relative; flex: 0 0 36px; width: 36px; height: 20px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: #64748b; cursor: pointer; transition: background .15s var(--dsh-motion-ease-out); }
+.dsh-tavern-text-layout-switch input[role="switch"]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s var(--dsh-motion-ease-out); }
 .dsh-tavern-text-layout-switch input[role="switch"]:checked { background: #16766b; }
 .dsh-tavern-text-layout-switch input[role="switch"]:checked::after { transform: translateX(16px); }
 .dsh-tavern-text-layout-switch input[role="switch"]:focus-visible { outline: 2px solid #16766b; outline-offset: 3px; }
@@ -5640,7 +5662,7 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
 /* 跳到的楼层闪一下浅底（turn-rail.js 的 flash）：点歪了也一眼看出跳到了哪。 */
 [data-story-row][data-floor-flash] { border-radius: 10px; background-color: color-mix(in srgb, var(--dsh-tavern-accent) 9%, transparent); }
 /* 「回到刚才」：挂在刻度列下面 1.8 秒，误触一键回原处。 */
-.dsh-tavern-turn-rail-undo, .dsh-tavern-turn-rail-hint { position: fixed; z-index: 7; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base))); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 10px color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; animation: dsh-tavern-menu-in 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+.dsh-tavern-turn-rail-undo, .dsh-tavern-turn-rail-hint { position: fixed; z-index: 7; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base))); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 10px color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; animation: dsh-tavern-menu-in 150ms var(--dsh-motion-ease-out); }
 /* 「再点一下 · 第 N 楼」：只是提示，不吃点击，第二下照样落在刻度上。 */
 .dsh-tavern-turn-rail-hint { pointer-events: none; transform: translateY(-50%); color: var(--dsw-alias-label-secondary); }
 .dsh-tavern-turn-rail-undo:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-1)); }

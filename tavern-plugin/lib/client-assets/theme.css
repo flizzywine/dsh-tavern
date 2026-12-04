@@ -28,7 +28,7 @@ body,
   --fork-raised: var(--dsw-specific-input-major);
   --fork-radius: var(--dsh-tavern-radius-md);
   --fork-radius-lg: var(--dsh-tavern-radius-lg);
-  --fork-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --fork-ease: var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 body {
   --fork-ui-size: 13px;
@@ -1520,14 +1520,21 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 /* ---------- The settings modal (modal.js) ---------- */
 .fork-modal-backdrop { position: fixed; inset: 0; z-index: 2140; isolation: isolate; display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; background: transparent; }
 /* Backdrops fade their veil in on an isolated layer (opacity only): GPU composited without fading the dialog inside it. */
-.fork-modal-backdrop::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fk-s-modal-veil); pointer-events: none; animation: fork-modal-fade .16s ease-out; }
+.fork-modal-backdrop::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fk-s-modal-veil); pointer-events: none; animation: fork-modal-fade var(--dsh-motion-dur-fast, 160ms) ease-out; }
+.fork-modal-backdrop[data-leaving="true"] { pointer-events: none; }
+.fork-modal-backdrop[data-leaving="true"]::before { animation: fork-modal-fade-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 @keyframes fork-modal-fade { from { opacity: 0; } }
+@keyframes fork-modal-fade-out { to { opacity: 0; } }
 /* Opaque on every skin: the surface tint is painted over an opaque base (see the card picker fix). */
 .fork-modal { display: flex; flex-direction: column; box-sizing: border-box; width: min(80vw, 1200px); height: 80vh; min-height: min(420px, 96vh); max-width: 96vw; max-height: 96vh; overflow: hidden; border: 1px solid var(--fork-hairline); border-radius: 18px;
   background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)), linear-gradient(Canvas, Canvas);
-  color: var(--fork-ink); box-shadow: 0 24px 70px rgb(0 0 0 / .38), 0 2px 8px rgb(0 0 0 / .12); font: 13px/1.5 var(--fork-font-ui); outline: none; animation: fork-modal-in .2s var(--fork-ease); }
+  color: var(--fork-ink); box-shadow: 0 24px 70px rgb(0 0 0 / .38), 0 2px 8px rgb(0 0 0 / .12); font: 13px/1.5 var(--fork-font-ui); outline: none; animation: fork-modal-in 200ms var(--fork-ease); }
 body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
-@keyframes fork-modal-in { from { transform: translateY(8px) scale(.985); } }
+.fork-modal-backdrop[data-leaving="true"] > .fork-modal { animation: fork-modal-out 140ms var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
+@keyframes fork-modal-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes fork-modal-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
+:root[data-dsh-motion="reduced"] .fork-modal-backdrop::before,
+:root[data-dsh-motion="reduced"] .fork-modal { animation: none; }
 .fork-modal-head { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--fork-hairline); }
 .fork-modal-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--fork-accent-soft); color: var(--fork-accent); }
 .fork-modal-head > strong { flex: none; font-size: 15px; font-weight: 650; }
@@ -2329,10 +2336,16 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-ui details > summary { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; }
 
 /* Dialogs: the only second-level container; dividers inside. */
-.ap-modal-scrim { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: var(--fk-s-modal-veil); padding: 16px; }
+.ap-modal-scrim { position: fixed; inset: 0; z-index: 10000; isolation: isolate; display: grid; place-items: center; background: transparent; padding: 16px; }
+.ap-modal-scrim::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fk-s-modal-veil); pointer-events: none; animation: fork-modal-fade var(--dsh-motion-dur-fast, 160ms) ease-out; }
+.ap-modal-scrim[data-leaving="true"] { pointer-events: none; }
+.ap-modal-scrim[data-leaving="true"]::before { animation: fork-modal-fade-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 /* a dialog that takes focus itself never shows a ring for it. */
 .ap-modal:focus, .ap-modal:focus-visible { outline: none; }
-.ap-modal { width: min(720px,100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px 24px; border: .5px solid var(--ap-border-strong); border-radius: 14px; background: linear-gradient(var(--fork-surface, transparent), var(--fork-surface, transparent)), Canvas; box-shadow: 0 18px 60px #0000003d; }
+.ap-modal { width: min(720px,100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px 24px; border: .5px solid var(--ap-border-strong); border-radius: 14px; background: linear-gradient(var(--fork-surface, transparent), var(--fork-surface, transparent)), Canvas; box-shadow: 0 18px 60px #0000003d; animation: fork-modal-in 180ms var(--fork-ease); }
+.ap-modal-scrim[data-leaving="true"] > .ap-modal { animation: fork-modal-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
+:root[data-dsh-motion="reduced"] .ap-modal-scrim::before,
+:root[data-dsh-motion="reduced"] .ap-modal { animation: none; }
 .ap-modal > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .ap-modal > header h2 { font-size: 16px; }
 /* 展开大屏 / 放大面板 (ui/frame-sheet.js): the card frame is laid over .dsh-tavern-frame-sheet-body. The scrim is a
@@ -2643,7 +2656,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-opening-add .ap-avatar.is-mini { flex: none; }
 
 /* Dialogs: a neutral dark scrim in both schemes (CanvasText would wash a dark page out to grey). */
-.ap-stage .ap-modal-scrim { background: var(--fk-s-modal-veil); }
+.ap-stage .ap-modal-scrim::before { background: var(--fk-s-modal-veil); }
 .ap-confirm { width: min(460px, 100%); }
 /* 更新人物卡 / 导入人物卡 (card-update-dialog.js): the house Modal; full screen on a phone with the buttons at the bottom. */
 .ap-modal.fork-card-update { display: flex; flex-direction: column; width: min(540px, 100%); padding: 20px 24px 18px; }
@@ -6257,7 +6270,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 @keyframes fork-item-life { 0% { opacity: 0; } 8%, 88% { opacity: 1; } 100% { opacity: 0; } }
 .fork-item-light { position: absolute; left: calc(var(--s) * -.675); top: calc(var(--s) * -.675); width: calc(var(--s) * 1.35); height: calc(var(--s) * 1.35); border-radius: 50%;
   background: radial-gradient(circle, color-mix(in srgb, var(--gal-ui-item-light) 70%, var(--fork-item-tint)) 0%, color-mix(in srgb, var(--fork-item-tint) 40%, transparent) 26%, color-mix(in srgb, var(--fork-item-tint) 12%, transparent) 48%, transparent 68%);
-  animation: fork-item-bloom 2.8s cubic-bezier(.2, .8, .2, 1) both; }
+  animation: fork-item-bloom 2.8s var(--dsh-motion-ease-out) both; }
 @keyframes fork-item-bloom { 0% { transform: scale(.15); opacity: 0; } 14% { transform: scale(1.18); opacity: 1; } 30%, 100% { transform: scale(1); opacity: .85; } }
 .fork-item-lose .fork-item-light { filter: saturate(.3); animation: fork-item-bloom-lose 2.8s ease-out both; }
 @keyframes fork-item-bloom-lose { 0% { opacity: 0; transform: scale(.9); } 10%, 34% { opacity: .6; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(.7); } }
@@ -7183,7 +7196,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-budget-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--fork-ink-3); }
 .dsh-wbl-budget-meta .is-danger { color: var(--fork-danger, #d93025); font-weight: 650; }
 .dsh-wbl-budget-track { height: 5px; border-radius: 999px; background: var(--dsh-wbl-track); overflow: hidden; }
-.dsh-wbl-budget-fill { height: 100%; border-radius: 999px; background: var(--fork-warn, #b7791f); transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease; }
+.dsh-wbl-budget-fill { height: 100%; border-radius: 999px; background: var(--fork-warn, #b7791f); transition: width 0.26s var(--dsh-motion-ease-out), background 0.18s ease; }
 .dsh-wbl-budget-fill.is-over { background: var(--fork-danger, #d93025); }
 
 .dsh-wbl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
@@ -7197,10 +7210,10 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-row.is-drag-placeholder > * { opacity: 0.14 !important; pointer-events: none; }
 .dsh-wbl-row.is-drag-placeholder::after { content: attr(data-slot-hint); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--fork-accent); pointer-events: none; }
 
-.dsh-wbl-row.is-just-landed { z-index: 3; animation: dshWblLandPulse 0.72s cubic-bezier(0.22, 1, 0.36, 1); }
+.dsh-wbl-row.is-just-landed { z-index: 3; animation: dshWblLandPulse 0.72s var(--dsh-motion-ease-out); }
 @keyframes dshWblLandPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fork-accent) 44%, transparent), 0 8px 20px color-mix(in srgb, var(--fork-accent) 20%, transparent); } 45% { box-shadow: 0 0 0 6px var(--fork-accent-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
 
-.dsh-wbl-move-badge { position: absolute; top: -10px; right: 10px; z-index: 5; padding: 2px 8px; border-radius: 999px; background: var(--fork-accent); color: #fff; font-size: 10.5px; font-weight: 700; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px color-mix(in srgb, var(--fork-accent) 36%, transparent); animation: dshWblFloatBadge 1.75s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.dsh-wbl-move-badge { position: absolute; top: -10px; right: 10px; z-index: 5; padding: 2px 8px; border-radius: 999px; background: var(--fork-accent); color: #fff; font-size: 10.5px; font-weight: 700; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px color-mix(in srgb, var(--fork-accent) 36%, transparent); animation: dshWblFloatBadge 1.75s var(--dsh-motion-ease-out) forwards; }
 @keyframes dshWblFloatBadge { 0% { opacity: 0; transform: translate3d(0, 7px, 0) scale(0.86); } 14% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.03); } 25% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } 78% { opacity: 1; transform: translate3d(0, -2px, 0) scale(1); } 100% { opacity: 0; transform: translate3d(0, -9px, 0) scale(0.95); } }
 
 /* 拖柄与行内小按钮：覆盖 .ap-ui button 默认 30px 胶囊边框，保持干净克制 */
@@ -7222,7 +7235,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 
 .dsh-wbl-bar-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dsh-wbl-bar-track { flex: 1; height: 14px; border-radius: 5px; background: var(--dsh-wbl-track); overflow: hidden; }
-.dsh-wbl-bar-fill { box-sizing: border-box; height: 100%; min-width: 8px; border-radius: 4px; background: color-mix(in srgb, var(--wbl-book, var(--fork-accent)) 34%, transparent); border: 1px solid var(--wbl-book, var(--fork-accent)); transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+.dsh-wbl-bar-fill { box-sizing: border-box; height: 100%; min-width: 8px; border-radius: 4px; background: color-mix(in srgb, var(--wbl-book, var(--fork-accent)) 34%, transparent); border: 1px solid var(--wbl-book, var(--fork-accent)); transition: width 0.28s var(--dsh-motion-ease-out); }
 .dsh-wbl-row.is-dynamic .dsh-wbl-bar-fill { background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.34) 0 4px, transparent 4px 8px); }
 
 .dsh-wbl-tok { text-align: right; font-size: var(--fork-fs-meta, 12px); font-weight: 650; color: var(--fork-ink); white-space: nowrap; }
