@@ -5264,11 +5264,14 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 .dsh-tavern-speak:hover, .dsh-tavern-speak.is-playing { opacity: 1; }
 
 /* A card's own plugins in the card library */
-.dsh-tavern-card-plugins { margin: 8px 12px; padding: 10px 12px; border: 1px solid var(--dsh-tavern-border, rgba(127,127,127,.3)); border-radius: 8px; }
-.dsh-tavern-card-plugins-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.dsh-tavern-card-plugins ul { margin: 6px 0; padding-left: 18px; }
-.dsh-tavern-card-plugins li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.dsh-tavern-card-plugins small { opacity: .7; }
+/* 人物卡详情的「卡内插件」节：一行一个插件（名称与用途、状态、更新…）。 */
+.dsh-card-plugins { margin: 0; padding: 0; list-style: none; }
+.dsh-card-plugin-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; padding: 0 4px; }
+.dsh-card-plugin-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.dsh-card-plugin-purpose { overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); text-overflow: ellipsis; white-space: nowrap; }
+.dsh-card-plugin-state { flex: none; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
+.dsh-card-plugin-state.off { color: var(--fork-ink-3); }
+.dsh-card-plugin-message { margin: 4px 4px 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 .dsh-tavern-card-stage { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
 .dsh-tavern-card-stage .dsh-tavern-settings-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 
