@@ -39,6 +39,8 @@ import { fileURLToPath } from 'node:url'
 import { buildTemplateMarkerPrompt } from './prompts.js'
 import { installTavernBridge, removeMountedPicture } from './tavern-bridge.js'
 import { readImageFileMetadata } from './image-file-metadata.js'
+import { limitConcurrency } from './concurrency.js'
+import { readLimited } from './http/read-limited.js'
 import { createPluginUpdater } from './updater.js'
 import { IMAGE_PROVIDERS, generateImage, testImageChannel, supportsImageTaskResume, combinedPrompt, novelaiChatPrompt, animaPromptFields } from './image-providers.js'
 import { stageImageProvider, imageLibraryProvider } from './image-catalog.js'
@@ -1591,99 +1593,103 @@ function createRuntime(ctx, overrides, logger, deps) {
 
     // ---- 作业落盘：图文件在 cache 或卡片画廊目录，单独保存这份元数据 ----
     const JOBS_STORE = join(ROOT, 'jobs-store.json')
-    function restoreJobs() {
-      return (async () => {
-        try {
-          const saved = await readJson(JOBS_STORE, null)
-          if (saved && typeof saved === 'object') {
-            const fileExists = async p => { try { await stat(p); return true } catch { return false } }
-            for (const item of Object.values(saved)) {
-              if (!item || !item.id) continue
-              const job = Object.assign({}, item, { params: item.params ?? {} })
-              // 旧版把 cache 兜底补回的占位记录（无 key、无提示词）也落了盘，且 createdAt 是当次启动时间。
-              // 认出来按占位处理：不再落盘、时间改用文件修改时间，免得挤掉真实记录、打乱图库顺序。
-              if (job.label === '历史图片' && !job.key && !job.positive && !job.favorite && !job.trashedAt) job.fromCache = true
-              // 老记录有两处会让取图永久 404，这里在内存里补正（不写回盘，每次启动重算）：
-              //   ① file 指着改名前的 cache 目录（…\tools\dsh-tavern-image\cache\…），文件其实已搬到 dsh-tavern-image；
-              //   ② byteLength 被早期兜底恢复写成了 0，而取图门槛正是 `if (!job.file || !job.byteLength)`。
-              // 另外：卡片图现在直接落在卡片画廊目录，老的还在 cache，所以两个目录都要找一遍。
-              if (!job.file || !(await fileExists(job.file))) {
-                search: for (const dir of [cacheRoot(config), CARD_IMAGE_DIR]) {
-                  for (const ext of ['.img', '.png', '.jpg', '.jpeg', '.webp', '.gif']) {
-                    const guess = join(dir, String(job.id) + ext)
-                    if (await fileExists(guess)) { job.file = guess; break search }
-                  }
-                }
+    async function restoreJobs() {
+      const extensions = ['.img', '.png', '.jpg', '.jpeg', '.webp', '.gif']
+      const imageFile = /^((?:card-)?[0-9a-f-]{36})\.(?:img|png|jpe?g|webp|gif)$/i
+      const filenameKey = name => process.platform === 'win32' ? name.toLowerCase() : name
+      const io = limitConcurrency(8)
+      const fileInfo = async file => file ? stat(file).catch(error => {
+        // Keep unreadable paths linked so gallery deletion can still report an I/O error.
+        return ['ENOENT', 'ENOTDIR'].includes(error.code) ? null : { isFile: () => false }
+      }) : null
+      const hasImageData = info => info?.isFile() && info.size > 0
+      const [saved, gallery, directories] = await Promise.all([
+        readJson(JOBS_STORE, null).catch(() => null),
+        readJson(join(CARD_GALLERY_DIR, 'jobs.json'), []).catch(() => []),
+        Promise.all([cacheRoot(config), CARD_IMAGE_DIR].map(async dir => {
+          const names = await readdir(dir).catch(() => [])
+          return [dir, new Map(names.map(name => [filenameKey(name), name]))]
+        })),
+      ])
+      const restored = await Promise.all(Object.values(saved ?? {}).filter(item => typeof item?.id === 'string' && item.id).map(item => io(async () => {
+        const job = { ...item, params: item.params ?? {} }
+        // An old cache placeholder must not consume the persisted history quota.
+        if (job.label === '历史图片' && !job.key && !job.positive && !job.favorite && !job.trashedAt) job.fromCache = true
+        let info = await fileInfo(job.file)
+        if (!hasImageData(info)) {
+          if (!info) job.file = undefined
+          job.byteLength = 0
+          search: for (const [dir, files] of directories) {
+            for (const ext of extensions) {
+              const name = files.get(filenameKey(String(job.id) + ext))
+              if (!name) continue
+              const candidate = join(dir, name)
+              const candidateInfo = await fileInfo(candidate)
+              if (hasImageData(candidateInfo)) {
+                info = candidateInfo
+                job.file = candidate
+                break search
               }
-              if (job.file) {
-                try {
-                  const info = await stat(job.file)
-                  if (info.size) {
-                    job.byteLength = info.size
-                    if (job.fromCache && info.mtimeMs) job.createdAt = info.mtimeMs
-                    // 文件在就说明这一张已经画完了。重启后内存里不可能还留着真正在跑的作业，
-                    // 而落盘时残留的 pending 会让 hasImage 判成 false —— 历史图列表里
-                    // 明明有图却显示「没有」，缩略图也出不来。以文件为准修正状态。
-                    if (job.state !== 'done') {
-                      job.state = 'done'
-                      job.percent = 100
-                      job.error = undefined
-                    }
-                  }
-                } catch (error) {
-                  if (error.code === 'ENOENT') { job.file = undefined; job.byteLength = 0 }
-                }
-              }
-              if (!job.mediaType) {
-                try { job.mediaType = (await readImageFileMetadata(job.file)).mediaType || 'image/png' }
-                catch { job.mediaType = 'image/png' }
-              }
-              if (job.backend && job.backend !== 'comfyui' && ['pending', 'running'].includes(job.state)) {
-                job.requestMayHaveSucceeded = job.requestStarted === true || (job.state === 'running' && job.submissionTracked !== true)
-                job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
-                job.error = job.requestMayHaveSucceeded ? '插件重启后无法确认平台是否已接单；请先在平台检查任务，未自动重试' : '插件重启中断了尚未提交的排队任务，可以手动重试'
-              }
-              // byKey 只在 startJob 里写过，重启后是空的 —— 而"同一个 key 只画一次"的去重
-              // （InlineImage 先查 /jobs?key=、startJob 里 findJob(key)）全靠它。
-              // 不重建的话，重启后同一段正文会被重复提交、重复作画。
-              if (job.key) byKey.set(String(job.key), String(item.id))
-              jobs.set(String(item.id), job)
             }
           }
-        } catch { /* 读不到就当没有 */ }
-        // 兜底：目录里有图但没记录的，按"已完成"补回来
-        try {
-          // 卡片图直接落在卡片画廊的图片目录，游玩图留在 cache —— 两处都要扫，
-          // 否则 jobs-store 一旦丢失，卡片作业就再也补不回来（重启后控制台历史整片消失）。
-          const dirs = [cacheRoot(config), CARD_IMAGE_DIR]
-          const cardIds = new Set()
-          try {
-            const gallery = await readJson(join(CARD_GALLERY_DIR, 'jobs.json'), [])
-            if (Array.isArray(gallery)) for (const item of gallery) if (typeof item?.id === 'string') cardIds.add(item.id)
-          } catch { /* A damaged optional card index must not block ordinary cache recovery. */ }
-          let added = 0
-          for (const dir of dirs) {
-            const names = await readdir(dir).catch(() => [])
-            for (const name of names) {
-              const hit = /^((?:card-)?[0-9a-f-]{36})\.(?:img|png|jpe?g|webp|gif)$/i.exec(name)
-              if (!hit) continue
-              const id = hit[1]
-              if (jobs.has(id)) continue
-              const file = join(dir, name)
-              const metadata = await readImageFileMetadata(file).catch(() => null)
-              if (!metadata?.byteLength) continue
-              const { byteLength, width, height, mtimeMs, mediaType } = metadata
-              const size = width !== null && height !== null ? { width, height } : null
-              const source = dir === CARD_IMAGE_DIR || id.startsWith('card-') || cardIds.has(id) ? 'card' : 'play'
-              jobs.set(id, { id, source, state: 'done', percent: 100, createdAt: mtimeMs || Date.now(), fromCache: true, file, size, params: {}, label: '历史图片', byteLength, mediaType: mediaType || (/\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : /\.gif$/i.test(name) ? 'image/gif' : 'image/png') })
-              added++
-            }
-          }
-          if (added) logger.info?.('dsh-tavern-image: 从 cache 补回 ' + added + ' 张历史图片')
-        } catch { /* 忽略 */ }
-        if (jobs.size) logger.info?.('dsh-tavern-image: 作业记录共 ' + jobs.size + ' 条')
-      })()
+        }
+        if (hasImageData(info)) {
+          job.byteLength = info.size
+          if (job.fromCache && info.mtimeMs) job.createdAt = info.mtimeMs
+          // A complete local file takes precedence over a stale pending record.
+          if (job.state !== 'done') Object.assign(job, { state: 'done', percent: 100, error: undefined })
+        }
+        if (!job.mediaType) {
+          const metadata = hasImageData(info) ? await readImageFileMetadata(job.file).catch(() => null) : null
+          job.mediaType = metadata?.mediaType || 'image/png'
+        }
+        const local = !job.backend || job.backend === 'comfyui'
+        const notSubmitted = job.submissionTracked === true && job.requestStarted === false && job.requestMayHaveSucceeded !== true
+        if (['pending', 'running'].includes(job.state) && (!local || !job.comfyId || notSubmitted)) {
+          job.requestMayHaveSucceeded = job.requestMayHaveSucceeded === true || job.requestStarted === true
+            || (job.state === 'running' && job.submissionTracked !== true)
+          job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
+          job.error = job.requestMayHaveSucceeded ? '插件重启后无法确认平台是否已接单；请先在平台检查任务，未自动重试' : '插件重启中断了尚未提交的排队任务，可以手动重试'
+        }
+        return job
+      })))
+      for (const job of restored) {
+        const id = String(job.id)
+        if (job.key) byKey.set(String(job.key), id)
+        jobs.set(id, job)
+      }
+
+      // Recover unindexed images, preserving cache then card-gallery precedence.
+      const cardIds = new Set(Array.isArray(gallery) ? gallery.map(item => item?.id).filter(id => typeof id === 'string') : [])
+      const candidates = []
+      for (const [dir, files] of directories) {
+        for (const name of files.values()) {
+          const id = imageFile.exec(name)?.[1]
+          if (id && !jobs.has(id)) candidates.push({ dir, name, id })
+        }
+      }
+      let added = 0
+      const metadata = await Promise.all(candidates.map(({ dir, name }) => io(() => readImageFileMetadata(join(dir, name)).catch(() => null))))
+      for (const [index, { dir, name, id }] of candidates.entries()) {
+        const info = metadata[index]
+        if (!info?.byteLength || jobs.has(id)) continue
+        const { byteLength, width, height, mtimeMs, mediaType } = info
+        const size = width !== null && height !== null ? { width, height } : null
+        const source = dir === CARD_IMAGE_DIR || id.startsWith('card-') || cardIds.has(id) ? 'card' : 'play'
+        jobs.set(id, { id, source, state: 'done', percent: 100, createdAt: mtimeMs || Date.now(), fromCache: true,
+          file: join(dir, name), size, params: {}, label: '历史图片', byteLength,
+          mediaType: mediaType || (/\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : /\.gif$/i.test(name) ? 'image/gif' : 'image/png') })
+        added++
+      }
+      if (added) logger.info?.('dsh-tavern-image: 从 cache 补回 ' + added + ' 张历史图片')
+      if (jobs.size) logger.info?.('dsh-tavern-image: 作业记录共 ' + jobs.size + ' 条')
     }
+
+    // Retain unresolved provider requests even when the ordinary history limit is reached.
+    const preserveJob = job => ['pending', 'running', 'uncertain'].includes(job.state)
+      || job.favorite || job.trashedAt || job.requestMayHaveSucceeded === true || job.cancelMayHaveContinued === true
+      || (job.state === 'cancelled' && job.requestStarted === true)
+
     let jobsDirty = false
     let jobsWritePromise = Promise.resolve()
     function persistJobs({ required = false } = {}) {
@@ -1698,18 +1704,18 @@ function createRuntime(ctx, overrides, logger, deps) {
           const ordered = [...jobs.entries()]
             .filter(([, job]) => !job.fromCache)
             .sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0))
-          for (const [, job] of ordered) {
+          const retained = [], recent = []
+          for (const entry of ordered) {
+            const [, job] = entry
             if (['done', 'failed', 'cancelled'].includes(job.state)) diag.finishJob(job.id)
+            const destination = preserveJob(job) ? retained : recent
+            destination.push(entry)
           }
-          const needsTracking = job => ['pending', 'running', 'uncertain'].includes(job.state) || job.requestMayHaveSucceeded === true || job.cancelMayHaveContinued === true || (job.state === 'cancelled' && job.requestStarted === true)
-          // Never evict a live/uncertain paid request in favor of newer history.
-          const archived = job => job.favorite || job.trashedAt
-          const entries = [...ordered.filter(([, job]) => needsTracking(job) || archived(job)),
-            ...ordered.filter(([, job]) => !needsTracking(job) && !archived(job)).slice(-150)]
+          const entries = [...retained, ...recent.slice(-150)]
           const plain = {}
           for (const [id, job] of entries) {
             plain[id] = {
-              id: job.id, state: job.state, percent: job.backend === 'comfyui' && job.state !== 'done' ? 0 : (job.percent ?? 0), createdAt: job.createdAt,
+              id: job.id, state: job.state, percent: job.backend === 'comfyui' && job.state !== 'done' ? 0 : (job.percent ?? 0), createdAt: job.createdAt, completedAt: job.completedAt,
               workflowId: job.workflowId, outputNode: job.outputNode,
               file: job.file, favorite: job.favorite === true, trashedAt: job.trashedAt || null, size: job.size ?? null, params: job.params ?? {}, label: job.label ?? '', source: jobSource(job),
               positive: job.positive ?? '', negative: job.negative ?? '',
@@ -1738,7 +1744,7 @@ function createRuntime(ctx, overrides, logger, deps) {
               loras: job.loras ?? [],
             }
           }
-          await writeJsonAtomic(JOBS_STORE, plain)
+          await writeJsonAtomic(JOBS_STORE, plain, { compact: true, flush: required })
         } catch (error) {
           if (required) throw Object.assign(new Error('保存生图任务失败，请检查本地存储空间和权限'), { submissionNotStarted: true })
           logger.warn?.('dsh-tavern-image: 保存生图任务失败：' + String(error?.message ?? error))
@@ -1833,11 +1839,11 @@ function createRuntime(ctx, overrides, logger, deps) {
       return id ? (workflows.find(wf => wf.id === id && !wf.error) ?? null) : pickWorkflow(usable(), cfg)
     }
 
-    async function comfyJson(pathname, init) {
+    async function comfyJson(pathname, init, connection = config) {
       const timeoutSignal = AbortSignal.timeout(30000)
-      const response = await fetch(`${config.comfyUrl}${pathname}`, {
+      const response = await fetch(`${connection.comfyUrl}${pathname}`, {
         ...init,
-        headers: Object.assign({}, init?.headers ?? {}, comfyHeaders(config)),
+        headers: Object.assign({}, init?.headers ?? {}, comfyHeaders(connection)),
         signal: init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal,
       })
       if (!response.ok) {
@@ -1893,13 +1899,14 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
     }
 
-    async function submitToComfy(compiled, job, onGenerationSubmit) {
+    async function submitToComfy(compiled, job) {
       let result
       let promptPostStarted = false
       try {
         job.controller.signal.throwIfAborted()
         assertComfyEndpoint(job)
-        await onGenerationSubmit?.()
+        job.requestStarted = true
+        await persistJobs({ required: true })
         job.controller.signal.throwIfAborted()
         assertComfyEndpoint(job)
         const clientId = job.gameId && job.turn && job.textVersion
@@ -1958,7 +1965,41 @@ function createRuntime(ctx, overrides, logger, deps) {
       return result.prompt_id
     }
 
-    let refreshSeq = Promise.resolve()
+    const pollComfy = limitConcurrency(3)
+    const comfyRefreshes = new WeakMap()
+    const cancelledRecoveries = new WeakMap()
+    const queueReads = new Map()
+
+    function readComfyQueue(connection) {
+      const key = JSON.stringify([connection.comfyUrl, comfyHeaders(connection)])
+      if (queueReads.has(key)) return queueReads.get(key)
+      const pending = comfyJson('/queue', undefined, connection).finally(() => queueReads.delete(key))
+      queueReads.set(key, pending)
+      return pending
+    }
+
+    function recoverCancelledJob(job) {
+      if (cancelledRecoveries.has(job)) return cancelledRecoveries.get(job)
+      const pending = (async () => {
+        await (comfyRefreshes.get(job)?.promise ?? job.refreshing)
+        if (job.state !== 'cancelled' || jobs.get(job.id) !== job) return
+        if (!(job.comfyId || (resumableChannelForJob(job) && job.providerTaskId))) {
+          throw new Error('这个渠道没有可查询的平台任务号；请到生图平台检查结果，未重新提交')
+        }
+        const snapshot = { ...job, state: 'uncertain', controller: new AbortController(), refreshing: null, queryAt: 0 }
+        await refresh(snapshot, { recoverOnly: true })
+        if (job.state !== 'cancelled' || jobs.get(job.id) !== job) return
+        if (['done', 'failed'].includes(snapshot.state)) {
+          const { controller, refreshing, ...result } = snapshot
+          Object.assign(job, result, { cancelMayHaveContinued: false })
+        } else {
+          job.error = snapshot.error || '平台任务仍未完成；本地保持取消状态，可以稍后重新查询'
+        }
+        await persistJobs()
+      })().finally(() => cancelledRecoveries.delete(job))
+      cancelledRecoveries.set(job, pending)
+      return pending
+    }
     async function refresh(job, options = {}) {
       // The client-selected prompt_id is stored before POST so a lost response
       // can be recovered. Do not query it until submission has settled: an
@@ -1966,31 +2007,19 @@ function createRuntime(ctx, overrides, logger, deps) {
       if (job.submitting === true) return
       // Only an explicit recovery may inspect a locally cancelled task. Keep
       // normal polling cancelled, and never create a new provider request.
-      if (job.state === 'cancelled' && options.recoverCancelled === true) {
-        if (!(job.comfyId || (resumableChannelForJob(job) && job.providerTaskId))) {
-          throw new Error('这个渠道没有可查询的平台任务号；请到生图平台检查结果，未重新提交')
-        }
-        const snapshot = { ...job, state: 'uncertain', controller: new AbortController(), refreshing: null, queryAt: 0 }
-        await refresh(snapshot)
-        if (job.state !== 'cancelled') return
-        if (['done', 'failed'].includes(snapshot.state)) {
-          const { controller, refreshing, ...result } = snapshot
-          Object.assign(job, result, { cancelMayHaveContinued: false })
-        } else {
-          job.error = snapshot.error || '平台任务仍未完成；本地保持取消状态，可以稍后重新查询'
-        }
-        persistJobs()
-        return
-      }
+      if (job.state === 'cancelled' && options.recoverCancelled === true) return recoverCancelledJob(job)
       if (['done', 'failed', 'cancelled'].includes(job.state)) return
-      if (resumableChannelForJob(job) && job.state === 'uncertain' && job.providerTaskId) {
+      if (job.state === 'uncertain' && job.providerTaskId && !job.comfyId) {
         if (job.refreshing) return job.refreshing
         const channel = resumableChannelForJob(job)
         if (!channel || !job.channelEndpoint || channelEndpointOf(channel) !== job.channelEndpoint) {
           const previousProvider = job.providerTaskProvider || job.backend
           const name = ({ atlascloud: 'atlas cloud（AtlasCloud）', openai: '魔搭 ModelScope', qwen: 'Qwen', anima: 'Anima（latent.moe）' })[previousProvider] || '生图'
-          job.error = '原 ' + name + ' 渠道地址已变化；请恢复原渠道配置后重查，或到平台手动检查'
-          persistJobs()
+          const error = '原 ' + name + ' 渠道地址已变化；请恢复原渠道配置后重查，或到平台手动检查'
+          if (job.error !== error) {
+            job.error = error
+            if (!options.recoverOnly) persistJobs()
+          }
           return
         }
         const now = Date.now()
@@ -2008,16 +2037,15 @@ function createRuntime(ctx, overrides, logger, deps) {
               resumeTaskId: job.providerTaskId,
               signal,
               maxImageBytes: config.maxImageBytes,
-              onTask: info => { if (info?.taskId) { job.providerTaskId = String(info.taskId); job.providerTaskProvider = String(info.provider || job.backend); return persistJobs() } },
+              onTask: info => { if (info?.taskId) { job.providerTaskId = String(info.taskId); job.providerTaskProvider = String(info.provider || job.backend); if (!options.recoverOnly) return persistJobs() } },
             })
             if (stopped()) return
             if (Number.isSafeInteger(result.seed) && result.seed >= 0) job.resultSeed = result.seed
             if (result.usage) job.usage = structuredClone(result.usage)
             const output = await transcodeImageOutputAsync(result.bytes, result.mediaType, imageOutputConfig(job), { maxOutputBytes: config.maxImageBytes, signal })
             if (stopped()) return
-            const file = outputFileFor(job, config, output.mediaType)
-            await mkdir(dirname(file), { recursive: true })
-            await writeFile(file, output.bytes)
+            const file = await cacheJobImage(job, output, stopped)
+            if (!file) return
             if (stopped()) { await rm(file, { force: true }); return }
             Object.assign(job, { size: output.size || job.size, file, mediaType: output.mediaType, byteLength: output.bytes.length, imageOutputWarning: output.warning || '', percent: 100, state: 'done', requestMayHaveSucceeded: false, completedAt: Date.now(), error: '' })
           } catch (error) {
@@ -2027,7 +2055,7 @@ function createRuntime(ctx, overrides, logger, deps) {
               job.error = (error?.message ?? String(error)) + (job.state === 'uncertain' ? '；平台任务仍待确认，未自动重发' : '')
             }
           } finally {
-            await persistJobs()
+            if (!options.recoverOnly) await persistJobs()
             job.refreshing = null
           }
         })()
@@ -2037,25 +2065,47 @@ function createRuntime(ctx, overrides, logger, deps) {
       // /history/null 会 404，下面的 catch 会把这条作业误判成 failed。
       if (!job.comfyId) return
       if (!job.comfyEndpoint || endpointOf(config.comfyUrl) !== job.comfyEndpoint) {
-        job.error = '原 ComfyUI 地址已变化；请恢复原地址后重查，或到平台手动检查'
-        persistJobs()
+        const error = '原 ComfyUI 地址已变化；请恢复原地址后重查，或到平台手动检查'
+        if (job.error !== error || job.state !== 'uncertain') {
+          Object.assign(job, { state: 'uncertain', requestMayHaveSucceeded: true, error })
+          if (!options.recoverOnly) persistJobs()
+        }
         return
       }
       const completionId = options.comfyCompletionId
+      if (completionId && (job.comfyId !== completionId || jobs.get(job.id) !== job || job.controller?.signal.aborted)) return
+      const inFlight = comfyRefreshes.get(job)
+      if (inFlight) {
+        if (!completionId || inFlight.completionId === completionId) return inFlight.promise
+        job.comfyCompletionId = completionId
+        if (inFlight.followUpId !== completionId) {
+          inFlight.followUpId = completionId
+          inFlight.followUp = inFlight.promise.then(() => refresh(job, options))
+        }
+        return inFlight.followUp
+      }
       const now = Date.now()
-      if (!completionId && now - job.queryAt < config.queryThrottleMs) return
+      if (!completionId && now - (job.queryAt ?? 0) < config.queryThrottleMs) return
       job.queryAt = now
       if (completionId) job.comfyCompletionId = completionId
-      // An ordinary poll may already be waiting for history or the queue when the event arrives.
-      const completionPending = () => job.comfyCompletionId === job.comfyId
-      refreshSeq = refreshSeq.then(async () => {
-        if (job.state === 'done' || job.state === 'failed' || job.state === 'cancelled') return
-        if (completionId && (job.comfyId !== completionId || jobs.get(job.id) !== job || job.controller?.signal.aborted)) return
+      const task = { completionId }
+      task.promise = pollComfy(async () => {
+        const { comfyId } = job
+        const signal = job.controller?.signal
+        const stopped = () => imageDisposed || signal?.aborted || job.state === 'cancelled' || !jobs.has(job.id)
+        if (stopped() || ['done', 'failed'].includes(job.state) || (completionId && comfyId !== completionId)) return
+        // Keep history, queue and image download on the same server even if settings change.
+        const connection = Object.fromEntries(['comfyUrl', 'comfyAuthMode', 'comfyAuthToken', 'comfyAuthUser', 'comfyAuthPass'].map(key => [key, config[key]]))
+        if (endpointOf(connection.comfyUrl) !== job.comfyEndpoint) return
+        const completionPending = () => job.comfyCompletionId === comfyId
+        const durableFields = ['state', 'error', 'comfyId', 'requestMayHaveSucceeded']
+        const before = durableFields.map(key => job[key])
         try {
           let history = null
-          try { history = await comfyJson(`/history/${encodeURIComponent(job.comfyId)}`) }
+          try { history = await comfyJson(`/history/${encodeURIComponent(comfyId)}`, { signal }, connection) }
           catch (error) { if (error.statusCode !== 404) throw error }
-          const hit = history?.[job.comfyId]
+          if (stopped()) return
+          const hit = history?.[comfyId]
           if (hit) {
             if (hit.status?.status_str === 'error') {
               job.state = 'failed'
@@ -2081,15 +2131,21 @@ function createRuntime(ctx, overrides, logger, deps) {
               }
               const image = images[0]
               const params = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder ?? '', type: image.type ?? 'output' })
-              const response = await fetch(`${config.comfyUrl}/view?${params}`, { signal: AbortSignal.timeout(120000), headers: Object.assign({}, comfyHeaders(config)) })
-              if (!response.ok) throw new Error(`ComfyUI /view → HTTP ${response.status}`)
-              const bytes = Buffer.from(await response.arrayBuffer())
+              const timeoutSignal = AbortSignal.timeout(120000)
+              const response = await fetch(`${connection.comfyUrl}/view?${params}`, {
+                signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal, headers: comfyHeaders(connection),
+              })
+              if (!response.ok) {
+                await response.body?.cancel().catch(() => {})
+                throw new Error(`ComfyUI /view → HTTP ${response.status}`)
+              }
+              const bytes = await readLimited(response, config.maxImageBytes)
+              if (stopped()) return
               if (!bytes.byteLength) throw new Error('ComfyUI 返回了空图片')
-              if (bytes.byteLength > config.maxImageBytes) throw new Error('图片超过大小上限')
               const sourceType = response.headers.get('content-type')?.split(';')[0] || (/\.jpe?g$/i.test(image.filename) ? 'image/jpeg' : 'image/png')
               // bf16 / fp16 在部分显卡上偶尔数值溢出，ComfyUI 照常返回一张纯黑图。换个种子重画（不改计算精度）。
-              if (isBlankImage(bytes)) {
-                const retry = blankRetry.get(job.id)
+              if (job.params?.assetBackground !== 'transparent' && isBlankImage(bytes)) {
+                const retry = options.recoverOnly ? null : blankRetry.get(job.id)
                 if (retry && (job.blankRetries ?? 0) < BLANK_RETRIES && !job.controller?.signal?.aborted) {
                   job.blankRetries = (job.blankRetries ?? 0) + 1
                   const prompt = structuredClone(retry.prompt)
@@ -2103,8 +2159,22 @@ function createRuntime(ctx, overrides, logger, deps) {
                   job.comfyId = randomUUID()
                   job.state = 'pending'
                   job.percent = 0
-                  job.comfyId = await submitToComfy({ prompt }, job)
-                  try { await persistJobs() } catch {}
+                  job.submitting = true
+                  job.requestStarted = false
+                  job.requestMayHaveSucceeded = false
+                  try {
+                    job.comfyId = await submitToComfy({ prompt }, job)
+                    if (!stopped()) job.error = undefined
+                  } catch (error) {
+                    if (!stopped()) {
+                      job.requestMayHaveSucceeded = error.requestMayHaveSucceeded === true
+                      job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
+                      job.error = (error?.message ?? String(error)) + (job.requestMayHaveSucceeded ? '；请在 ComfyUI 检查任务，未自动重试' : '')
+                    }
+                  } finally {
+                    job.submitting = false
+                    comfyProgress.flushCompletion(job)
+                  }
                   return
                 }
                 blankRetry.delete(job.id)
@@ -2113,13 +2183,11 @@ function createRuntime(ctx, overrides, logger, deps) {
                 job.error = '换了 ' + ((job.blankRetries ?? 0) + 1) + ' 个种子都是全黑图片：多半不是种子的问题，而是模型某一步的计算精度在溢出（常见于 fp16 的文本编码器或 U-Net）。请在 ComfyUI 启动参数里把文本编码器和 U-Net 精度设为 bf16、VAE 设为 fp32，然后重启 ComfyUI 再重画；不要在 bf16 模型已加载时切到 fp32 工作流（部分显卡会因此掉线）'
                 return
               }
-              const signal = job.controller?.signal
               const output = await transcodeImageOutputAsync(bytes, sourceType, imageOutputConfig(job), { maxOutputBytes: config.maxImageBytes, signal })
-              if (signal?.aborted || job.state === 'cancelled') return
-              const file = outputFileFor(job, config, output.mediaType)
-              await mkdir(dirname(file), { recursive: true })
-              await writeFile(file, output.bytes)
-              if (signal?.aborted || job.state === 'cancelled' || !jobs.has(job.id)) { await rm(file, { force: true }); return }
+              if (stopped()) return
+              const file = await cacheJobImage(job, output, stopped)
+              if (!file) return
+              if (stopped()) { await rm(file, { force: true }); return }
               job.file = file
               job.mediaType = output.mediaType
               job.imageOutputWarning = output.warning || ''
@@ -2137,29 +2205,36 @@ function createRuntime(ctx, overrides, logger, deps) {
           }
           // Completion can precede the history write. Leave the job active for normal polling.
           if (completionPending()) return
-          const queue = await comfyJson('/queue')
+          const queue = await readComfyQueue(connection)
+          if (stopped()) return
           const running = Array.isArray(queue?.queue_running) ? queue.queue_running : []
           const pending = Array.isArray(queue?.queue_pending) ? queue.queue_pending : []
           const position = pending.findIndex(item => Array.isArray(item) && item[1] === job.comfyId)
-          if (running.some(item => Array.isArray(item) && item[1] === job.comfyId)) { job.state = 'running'; job.queuePosition = 0; job.requestMayHaveSucceeded = false }
-          else if (position >= 0) { job.state = 'pending'; job.queuePosition = position; job.queuedCount = pending.length; job.requestMayHaveSucceeded = false }
-          else if (!completionPending()) {
+          const active = running.some(item => Array.isArray(item) && item[1] === comfyId)
+          if (active || position >= 0) {
+            if (job.state === 'uncertain') job.error = undefined
+            Object.assign(job, { state: active ? 'running' : 'pending', queuePosition: active ? 0 : position,
+              queuedCount: pending.length, requestMayHaveSucceeded: false })
+          } else if (!completionPending()) {
             job.state = 'uncertain'
             job.requestMayHaveSucceeded = true
             job.error = 'ComfyUI 未在历史或队列中确认此作业号；继续只读检查，未自动重试'
           }
         } catch (error) {
-          if (job.state !== 'cancelled' && !completionPending()) {
+          if (!stopped() && !completionPending()) {
             job.state = 'uncertain'
             job.requestMayHaveSucceeded = true
             job.error = (error?.message ?? String(error)) + '；不能确认 ComfyUI 是否仍在处理，未自动重试'
           }
         } finally {
-          persistJobs()
+          if (!options.recoverOnly && jobs.has(job.id) && durableFields.some((key, index) => job[key] !== before[index])) persistJobs()
         }
-      }).catch(() => {})
-      await refreshSeq
-      if (completionId && job.comfyCompletionId === completionId) delete job.comfyCompletionId
+      }).finally(() => {
+        comfyRefreshes.delete(job)
+        if (completionId && job.comfyCompletionId === completionId) delete job.comfyCompletionId
+      })
+      comfyRefreshes.set(job, task)
+      return task.promise
     }
 
     // ── 后台轮询 ──────────────────────────────────────────────────────
@@ -2175,7 +2250,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (jobs.size === 0) return
         for (const job of jobs.values()) {
           if ((job.state === 'pending' || job.state === 'running' || job.state === 'uncertain')
-            && (job.comfyId || (resumableChannelForJob(job) && job.providerTaskId))) refresh(job).catch(() => {})
+            && (job.comfyId || job.providerTaskId)) refresh(job).catch(() => {})
         }
       }, 3000)
       timer.unref?.()
@@ -2252,10 +2327,10 @@ function createRuntime(ctx, overrides, logger, deps) {
             if (!jobs.has(job.id)) return
             const output = await transcodeImageOutputAsync(result.bytes, result.mediaType, imageOutputConfig(job), { maxOutputBytes: maxImageBytes, signal: job.controller.signal })
             job.controller.signal.throwIfAborted()
-            const file = outputFileFor(job, config, output.mediaType)
-            await mkdir(dirname(file), { recursive: true })
-            await writeFile(file, output.bytes)
-            if (job.controller.signal.aborted || !jobs.has(job.id)) { await rm(file, { force: true }); return }
+            const stopped = () => job.controller.signal.aborted || !jobs.has(job.id)
+            const file = await cacheJobImage(job, output, stopped)
+            if (!file) return
+            if (stopped()) { await rm(file, { force: true }); return }
             Object.assign(job, { size: output.size || job.size, file, mediaType: output.mediaType, byteLength: output.bytes.length, imageOutputWarning: output.warning || '', percent: 100, state: 'done', completedAt: Date.now() })
             if (output.warning) logger.warn?.(`dsh-tavern-image: 作业 ${job.id.slice(0, 8)} ${output.warning}`)
           } catch (error) {
@@ -2598,7 +2673,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           cardCharacterPrompts: compiled.characters, cardPreset: String(cardMetadata?.preset || ''), cardSeedSupported: cardMetadata?.supportsSeed === true,
           ...((workflow || novelaiChat || anima) && { cardPositive: submittedPositive, cardNegative: submittedNegative }),
         }),
-        submissionTracked: Boolean(channel),
+        submissionTracked: true,
         submittedPrompt: singlePrompt ? combinedPrompt(compiled) : submittedPositive || compiled.positive,
         submittedNegative,
         ...(effectiveProvider === 'novelai' && !novelaiChat && compiled.characters?.length && { submittedCharacters: compiled.characters }),
@@ -2637,11 +2712,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           compiled.prompt = patched.prompt
         }
         if (compiled?.prompt && !rawParams?.frozenComfy) blankRetry.set(job.id, { prompt: compiled.prompt, seedBindings: workflow?.bindings?.seed ?? [] })
-        job.comfyId = await submitToComfy(compiled, job, async () => {
-          job.requestStarted = true
-          try { await persistJobs({ required: true }) }
-          catch (error) { job.requestStarted = false; error.submissionNotStarted = true; throw error }
-        })
+        job.comfyId = await submitToComfy(compiled, job)
         if (job.controller.signal.aborted || job.state === 'cancelled') {
           job.state = 'cancelled'
           job.cancelMayHaveContinued = true
@@ -4205,11 +4276,11 @@ function createRuntime(ctx, overrides, logger, deps) {
       for (const source of ['play', 'card']) {
         const history = [...jobs.values()].filter(job => jobSource(job) === source)
         if (history.length <= 200) continue
-        const ordered = history.filter(job => !['pending', 'running', 'uncertain'].includes(job.state) && !job.favorite && !job.trashedAt && !job.requestMayHaveSucceeded && !job.cancelMayHaveContinued && !(job.state === 'cancelled' && job.requestStarted === true))
+        const ordered = history.filter(job => !preserveJob(job))
           .sort((a, b) => a.createdAt - b.createdAt)
         for (const job of ordered.slice(0, history.length - 200)) {
           jobs.delete(job.id)
-          if (job.key) byKey.delete(job.key)
+          if (job.key && byKey.get(job.key) === job.id) byKey.delete(job.key)
         }
       }
     }
@@ -4222,6 +4293,14 @@ function createRuntime(ctx, overrides, logger, deps) {
     const outputFileFor = (job, config, mediaType) => jobSource(job) === 'card'
       ? join(CARD_IMAGE_DIR, `${job.id}.${cardImageExtension(mediaType)}`)
       : join(cacheRoot(config), `${job.id}.img`)
+
+    async function cacheJobImage(job, output, stopped) {
+      const file = outputFileFor(job, config, output.mediaType)
+      await mkdir(dirname(file), { recursive: true })
+      if (stopped()) return null
+      await writeFileAtomic(file, output.bytes)
+      return file
+    }
 
     async function hydrateLegacyJob(job) {
       if (!job?.fromCache || job.metadataChecked) return
@@ -4282,6 +4361,23 @@ function createRuntime(ctx, overrides, logger, deps) {
         byteLength: job.byteLength ?? 0, mediaType: job.mediaType ?? '', completedAt: job.completedAt ?? null,
         favorite: job.favorite === true, trashedAt: job.trashedAt || null,
         imageOutputWarning: job.imageOutputWarning ?? '',
+      }
+    }
+
+    function sendStoredImage(request, response, url) {
+      try {
+        const key = String(url?.searchParams?.get('key') ?? '').toLowerCase()
+        let job = key.length >= 6 ? jobs.get(key) : null
+        if (!job && key.length >= 6) {
+          for (const candidate of jobs.values()) {
+            if (String(candidate.id).toLowerCase().startsWith(key)) { job = candidate; break }
+          }
+        }
+        if (!job) { sendJson(response, 404, { ok: false, error: '没有这个插图' }); return }
+        if (job.state !== 'done' || !job.byteLength) { sendJson(response, 404, { ok: false, error: '这张还没画好' }); return }
+        sendImage(response, job, request.headers.range)
+      } catch (error) {
+        sendJson(response, 404, { ok: false, error: String(error?.message ?? error) })
       }
     }
 
@@ -4418,6 +4514,29 @@ function createRuntime(ctx, overrides, logger, deps) {
         const data = await response.json().catch(() => ({}))
         return { ok: true, version: data?.system?.comfyui_version ?? '' }
       } catch (error) { return { ok: false, error: error?.message ?? String(error) } }
+    }
+
+    async function listCards() {
+      const dir = join(TAVERN_DATA, 'resources', 'cards')
+      const names = (await readdir(dir).catch(() => [])).filter(name => /\.json$/i.test(name))
+      const io = limitConcurrency(8)
+      const cards = await Promise.all(names.map(name => io(async () => {
+        const payload = await readJson(join(dir, name), null).catch(() => null)
+        const raw = payload?.raw ?? payload
+        const stem = name.replace(/\.json$/i, '')
+        const title = String(raw?.data?.name ?? '').trim() || String(raw?.name ?? '').trim()
+        const mainEntries = raw?.character_book?.entries
+        const entries = Array.isArray(mainEntries) ? mainEntries : raw?.data?.character_book?.entries
+        return { path: 'cards/' + name, name: stem, title: title || stem, id: String(payload?.meta?.id ?? ''), entries: Array.isArray(entries) ? entries.length : 0 }
+      })))
+      return cards.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
+    }
+
+    async function sendJobDetail(response, url, hydrate = false) {
+      const job = getJob(String(url?.searchParams?.get('id') ?? ''))
+      if (!job) { sendJson(response, 404, { ok: false, error: '没有这个作业' }); return }
+      if (hydrate && job.fromCache) await hydrateLegacyJob(job)
+      sendJson(response, 200, { ok: true, job: consoleJob(job) })
     }
 
     async function consoleState() {
@@ -4962,49 +5081,21 @@ function createRuntime(ctx, overrides, logger, deps) {
           sendJson(response, 200, { ok: true, plan, plans: plan ? plan.plans : null })
           return
         }
-        // GET 版：卡片列表（前端用 GET 取，避免 method 不匹配）
         if (action === 'cards') {
           try {
-            const dir = join(TAVERN_DATA, 'resources', 'cards')
-            const names = await readdir(dir).catch(() => [])
-            const cards = []
-            for (const name of names.filter(n => /\.json$/i.test(n))) {
-              const payload = await readJson(join(dir, name), null).catch(() => null)
-              const raw = payload?.raw ?? payload ?? null
-              const title = String(raw?.data?.name ?? '').trim() || String(raw?.name ?? '').trim()
-              const count = Array.isArray(raw?.character_book?.entries) ? raw.character_book.entries.length : (Array.isArray(raw?.data?.character_book?.entries) ? raw.data.character_book.entries.length : 0)
-              cards.push({ path: 'cards/' + name, name: name.replace(/\.json$/i, ''), title: title || name.replace(/\.json$/i, ''), entries: count })
-            }
-            cards.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
-            sendJson(response, 200, { ok: true, cards })
+            sendJson(response, 200, { ok: true, cards: (await listCards()).map(({ id, ...card }) => card) })
           } catch (error) {
             sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
           }
           return
         }
-        // GET 版：单张图的详情（提示词）
         if (action === 'job-detail') {
-          const job = getJob(String(_url?.searchParams?.get('id') ?? ''))
-          if (!job) { sendJson(response, 404, { ok: false, error: '没有这个作业' }); return }
-          sendJson(response, 200, { ok: true, job: consoleJob(job) })
+          await sendJobDetail(response, _url)
           return
         }
-        // GET 版：卡片显示正则用的插图。
-        // 浏览器 <img src> 只会发 GET，所以这条**必须**在 GET 分支里有（2026-10-07 修：
-        // 之前只挂在 POST 分支下，导致卡里 [[img:xxx]] 渲染出来的图永远 405 取不到）。
+
         if (action === 'img') {
-          try {
-            const key = String(_url?.searchParams?.get('key') ?? '').toLowerCase()
-            let hit = null
-            for (const job of jobs.values()) {
-              if (String(job.id).toLowerCase().startsWith(key) && key.length >= 6) { hit = job; break }
-            }
-            if (!hit) { sendJson(response, 404, { ok: false, error: '没有这个插图' }); return }
-            if (hit.state !== 'done' || !hit.byteLength) { sendJson(response, 404, { ok: false, error: '这张还没画好' }); return }
-            sendImage(response, hit, request.headers.range)
-          } catch (error) {
-            sendJson(response, 404, { ok: false, error: String(error?.message ?? error) })
-          }
+          sendStoredImage(request, response, _url)
           return
         }
 
@@ -6175,7 +6266,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         outfits: Array.isArray(defs?.outfits) ? defs.outfits.length : 0,
         worldbook: Array.isArray(wbMain?.entries) ? wbMain.entries.length : 0,
         worldbookOutfits: Array.isArray(wbOutfits?.entries) ? wbOutfits.entries.length : 0,
-        jobs: Array.isArray(jobs?.jobs) ? jobs.jobs.length : (Array.isArray(jobs) ? jobs.length : 0),
+        jobs: Array.isArray(jobs?.jobs) ? jobs.jobs.length : Object.keys(jobs ?? {}).length,
       },
       data: { definitions: defs, worldbook: wbMain, worldbookOutfits: wbOutfits, formatWorldbooks: formatBooks, config: cfg, jobsStore: jobs, plansStore: plans },
     }
@@ -6192,7 +6283,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       return sendJson(response, 400, { ok: false, error: '备份类型不对：' + String(bundle.kind) })
     }
     const cur = await readJson(DEFS_PATH, null)
-    const nextChars = Array.isArray(data.definitions?.characters) ? data.definitions.characters.length : null
+    const nextDefinitions = data.definitions && typeof data.definitions === 'object' ? normalizeDefinitions(data.definitions) : null
+    const nextChars = nextDefinitions?.characters.length ?? null
     const curChars = Array.isArray(cur?.characters) ? cur.characters.length : 0
     if (curChars > 0 && nextChars === 0) {
       return sendJson(response, 400, {
@@ -6205,8 +6297,8 @@ function createRuntime(ctx, overrides, logger, deps) {
     const written = []
     const skipped = []
     try {
-      if (data.definitions && typeof data.definitions === 'object') {
-        await definitionStore.update(() => normalizeDefinitions(data.definitions))
+      if (nextDefinitions) {
+        await definitionStore.update(() => nextDefinitions)
         written.push('角色库')
       } else skipped.push('角色库')
       await queueWorldbookWrite(async () => {
@@ -6585,33 +6677,13 @@ function createRuntime(ctx, overrides, logger, deps) {
 
       if (action === 'img') {
         // 给卡里的显示正则用：/img?key=<jobId 前 8 位>
-        try {
-          const key = String(_url?.searchParams?.get('key') ?? '').toLowerCase()
-          let hit = null
-          for (const job of jobs.values()) {
-            if (String(job.id).toLowerCase().startsWith(key) && key.length >= 6) { hit = job; break }
-          }
-          if (!hit) { sendJson(response, 404, { ok: false, error: '没有这个插图' }); return }
-          if (hit.state !== 'done' || !hit.byteLength) { sendJson(response, 404, { ok: false, error: '这张还没画好' }); return }
-          sendImage(response, hit, request.headers.range)
-        } catch (error) {
-          sendJson(response, 404, { ok: false, error: String(error?.message ?? error) })
-        }
+        sendStoredImage(request, response, _url)
         return
       }
 
       if (action === 'cards') {
         try {
-          const dir = join(TAVERN_DATA, 'resources', 'cards')
-          const names = await readdir(dir).catch(() => [])
-          const cards = []
-          for (const name of names.filter(n => /\.json$/i.test(n))) {
-            const payload = await readJson(join(dir, name), null).catch(() => null)
-            const raw = payload?.raw ?? payload ?? null
-            const title = String(raw?.data?.name ?? '').trim() || String(raw?.name ?? '').trim()
-            cards.push({ path: 'cards/' + name, name: name.replace(/\.json$/i, ''), title: title || name.replace(/\.json$/i, ''), id: String(payload?.meta?.id ?? '') })
-          }
-          cards.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
+          const cards = await listCards()
           // 当前正在玩的卡：用会话里的卡号/卡名对上卡文件，人物库默认只看这张卡
           let current = ''
           try {
@@ -6626,7 +6698,7 @@ function createRuntime(ctx, overrides, logger, deps) {
             }
           } catch { current = '' }
           const games = await listDesignGames(TAVERN_DATA)
-          sendJson(response, 200, { ok: true, cards: cards.map(({ id, ...item }) => item), current, games })
+          sendJson(response, 200, { ok: true, cards: cards.map(({ id, entries, ...item }) => item), current, games })
         } catch (error) {
           sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
         }
@@ -6634,10 +6706,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
 
       if (action === 'job-detail') {
-        const job = getJob(String(_url?.searchParams?.get('id') ?? ''))
-        if (!job) { sendJson(response, 404, { ok: false, error: '没有这个作业' }); return }
-        if (job.fromCache) await hydrateLegacyJob(job)
-        sendJson(response, 200, { ok: true, job: consoleJob(job) })
+        await sendJobDetail(response, _url, true)
         return
       }
 
@@ -6996,10 +7065,14 @@ async function readJson(path, fallback) {
   }
 }
 
-async function writeJsonAtomic(path, value, { flush = false } = {}) {
+async function writeJsonAtomic(path, value, { flush = false, compact = false } = {}) {
+  return writeFileAtomic(path, JSON.stringify(value, null, compact ? 0 : 2) + '\n', { encoding: 'utf8', flush })
+}
+
+async function writeFileAtomic(path, data, options) {
   const tmp = `${path}.${randomUUID()}.tmp`
   try {
-    await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', flush })
+    await writeFile(tmp, data, options)
     for (let attempt = 0; ; attempt++) {
       try {
         await rename(tmp, path)

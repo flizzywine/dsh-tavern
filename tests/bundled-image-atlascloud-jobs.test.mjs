@@ -20,9 +20,8 @@ test('原子 JSON 写入短暂遇到 Windows rename 锁会有界重试，最终�
   const source = await readFile(new URL('lib/index.js', SOURCE), 'utf8')
   const start = source.indexOf('async function writeJsonAtomic(')
   const next = source.indexOf('function cacheRoot(', start)
-  const end = source.lastIndexOf('}', next)
-  assert.ok(start >= 0 && end > start)
-  const compile = dependencies => vm.runInNewContext(`(${source.slice(start, end + 1)})`, dependencies)
+  assert.ok(start >= 0 && next > start)
+  const compile = dependencies => vm.runInNewContext(`${source.slice(start, next)}\nwriteJsonAtomic;`, dependencies)
 
   const attempts = [], removed = [], written = []
   const transientRename = async (tmp, target) => {
@@ -251,14 +250,16 @@ test('Atlas 恢复在转码或写盘期间取消/删除，不覆盖取消状态�
   const source = await readFile(new URL('lib/index.js', SOURCE), 'utf8')
   const start = source.indexOf('    async function refresh(job, options = {}) {')
   const end = source.indexOf('    // ── 后台轮询', start)
-  assert.ok(start >= 0 && end > start)
+  const saveStart = source.indexOf('    async function cacheJobImage(')
+  const saveEnd = source.indexOf('\n    async function hydrateLegacyJob(', saveStart)
+  assert.ok(start >= 0 && end > start && saveStart >= 0 && saveEnd > saveStart)
   for (const stage of ['transcode', 'write']) for (const action of ['cancel', 'delete']) {
     await t.test(stage + '/' + action, async () => {
       const paused = deferred(), release = deferred(), writes = [], removed = []
       const job = savedJob({ state: 'uncertain', queryAt: 0 })
       const jobs = new Map([[ID, job]])
       const channel = { id: 'image-test', provider: 'atlascloud', baseUrl: BASE }
-      const refresh = vm.runInNewContext(`(${source.slice(start, end)}\n)`, {
+      const refresh = vm.runInNewContext(`${source.slice(saveStart, saveEnd)}\n${source.slice(start, end)}\nrefresh;`, {
         AbortController, supportsImageTaskResume, structuredClone, jobs, join,
         config: { imageChannels: [channel], queryThrottleMs: 1 },
         resumableChannelForJob: item => item?.channelId === channel.id && supportsImageTaskResume(channel) ? channel : null,
@@ -272,7 +273,7 @@ test('Atlas 恢复在转码或写盘期间取消/删除，不覆盖取消状态�
           if (stage === 'transcode') { paused.resolve(); await release.promise }
           return { bytes: PNG, mediaType: 'image/png' }
         },
-        writeFile: async file => { writes.push(file); paused.resolve(); await release.promise },
+        writeFileAtomic: async file => { writes.push(file); paused.resolve(); await release.promise },
         rm: async file => { removed.push(file) },
       })
       const pending = refresh(job)
