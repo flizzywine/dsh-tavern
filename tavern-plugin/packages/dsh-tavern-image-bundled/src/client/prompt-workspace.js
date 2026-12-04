@@ -274,7 +274,8 @@
         setTimeout(() => URL.revokeObjectURL(url), 0)
       }
       const effectiveName = config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板")
-      const effectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1] || (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")
+      const rawEffectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1]
+      const effectiveFormat = (rawEffectiveFormat ? (globalThis.__dshTavernI18n?.translateText?.(rawEffectiveFormat) ?? rawEffectiveFormat) : null) || (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")
       const purpose = structure.purpose || 'both'
       const purposeLabel = { both: (globalThis.__dshTavernT?.("imagePromptWorkspace.f25de541") ?? "生成与改图"), generate: (globalThis.__dshTavernT?.("imagePromptWorkspace.55e7017a") ?? "生成图片"), edit: (globalThis.__dshTavernT?.("imagePromptWorkspace.00097eec") ?? "编辑已有图片") }[purpose]
       const targets = structure.targets || []
@@ -537,7 +538,8 @@
         } catch { setCopied('') }
       }
       function output(title, result, key) {
-        const formatLabel = PROMPT_MODES_UI.find(([id]) => id === result.promptMode)?.[1]
+        const rawFormatLabel = PROMPT_MODES_UI.find(([id]) => id === result.promptMode)?.[1]
+        const formatLabel = rawFormatLabel ? (globalThis.__dshTavernI18n?.translateText?.(rawFormatLabel) ?? rawFormatLabel) : undefined
         return h('div', { className: 'dti-tryout-output', 'aria-label': title },
           h('div', { className: 'dti-structure-heading' },
             h('strong', null, title), h('button', { type: 'button', style: buttonStyle, disabled: !ready, onClick: () => copyResult(result, key) },

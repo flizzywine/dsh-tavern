@@ -654,7 +654,7 @@
               h('form', { className: 'dti-channel-add', onSubmit: addChannel },
                 h('select', { name: 'provider', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.c985042d") ?? "新增渠道的服务商"), defaultValue: '', required: true, style: full() },
                   h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imageSettings.19348e6b") ?? "选择服务商…")),
-                  [...providerOptions, ...channelPresets].filter(item => item.id !== 'comfyui').map(item => h('option', { key: item.id, value: item.id }, item.label))),
+                  [...providerOptions, ...channelPresets].filter(item => item.id !== 'comfyui').map(item => h('option', { key: item.id, value: item.id }, globalThis.__dshTavernI18n?.translateText?.(item.label) ?? item.label))),
                 h('button', { type: 'submit', style: buttonStyle }, (globalThis.__dshTavernT?.("imageSettings.d4733cdf") ?? "新增渠道"))),
               channel ? h('button', { type: 'button', style: { ...buttonStyle, color: 'var(--dsw-alias-state-error-primary)' }, onClick: removeChannel }, (globalThis.__dshTavernT?.("imageSettings.fefef702") ?? "删除当前渠道")) : null)),
           backend === 'comfyui' ? h('div', null,
@@ -912,7 +912,7 @@
             const result = await save({ plannerStrategy })
             if (result && result.state?.config?.plannerStrategy !== plannerStrategy) setNote((globalThis.__dshTavernT?.("imageSettings.fc155efd") ?? "方案未保存，请重启 DSH 后再试"))
           },
-        }, ...choices.map(choice => h('option', { key: choice.id, value: choice.id }, choice.label))))
+        }, ...choices.map(choice => h('option', { key: choice.id, value: choice.id }, globalThis.__dshTavernI18n?.translateText?.(choice.label) ?? choice.label))))
       }
 
       function generationSettings() {

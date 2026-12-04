@@ -5426,7 +5426,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               h(WorldbookManageButton, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.36b8cd59") ?? "管理规则组"), disabled: !current || busy,
                 panelId: toolsId, expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
             promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式"), className: 'dti-control', value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
-              PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, label))))),
+              PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, globalThis.__dshTavernI18n?.translateText?.(label) ?? label))))),
           current && toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
             h('div', { className: 'dti-worldbook-actions' },
             h('label', { className: 'dti-worldbook-action dti-secondary dti-worldbook-file' }, (globalThis.__dshTavernT?.("common.0270837c") ?? "导入世界书"), h('input', { type: 'file', accept: '.json,.txt', disabled: busy, onChange: async event => {
@@ -6144,7 +6144,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setTimeout(() => URL.revokeObjectURL(url), 0)
       }
       const effectiveName = config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板")
-      const effectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1] || (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")
+      const rawEffectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1]
+      const effectiveFormat = (rawEffectiveFormat ? (globalThis.__dshTavernI18n?.translateText?.(rawEffectiveFormat) ?? rawEffectiveFormat) : null) || (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")
       const purpose = structure.purpose || 'both'
       const purposeLabel = { both: (globalThis.__dshTavernT?.("imagePromptWorkspace.f25de541") ?? "生成与改图"), generate: (globalThis.__dshTavernT?.("imagePromptWorkspace.55e7017a") ?? "生成图片"), edit: (globalThis.__dshTavernT?.("imagePromptWorkspace.00097eec") ?? "编辑已有图片") }[purpose]
       const targets = structure.targets || []
@@ -6407,7 +6408,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         } catch { setCopied('') }
       }
       function output(title, result, key) {
-        const formatLabel = PROMPT_MODES_UI.find(([id]) => id === result.promptMode)?.[1]
+        const rawFormatLabel = PROMPT_MODES_UI.find(([id]) => id === result.promptMode)?.[1]
+        const formatLabel = rawFormatLabel ? (globalThis.__dshTavernI18n?.translateText?.(rawFormatLabel) ?? rawFormatLabel) : undefined
         return h('div', { className: 'dti-tryout-output', 'aria-label': title },
           h('div', { className: 'dti-structure-heading' },
             h('strong', null, title), h('button', { type: 'button', style: buttonStyle, disabled: !ready, onClick: () => copyResult(result, key) },
@@ -7127,7 +7129,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             block.kind === 'output' ? h('div', { style: PROMPT_FIELDS },
               promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.efe99184") ?? "输出写法"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.efe99184") ?? "输出写法"), style: S.input, value: block.format || structure.format, disabled: !editable,
                 onChange: event => patchBlock(index, { format: event.target.value }) },
-                PROMPT_MODES_UI.map(([id, label]) => h('option', { key: id, value: id }, label)))),
+                PROMPT_MODES_UI.map(([id, label]) => h('option', { key: id, value: id }, globalThis.__dshTavernI18n?.translateText?.(label) ?? label)))),
               promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), style: promptArea(100), value: block.text, readOnly: !editable, maxLength: 4000,
                 onChange: event => patchBlock(index, { text: event.target.value }) })))
               : block.kind === 'scene' ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.8896a257") ?? "把画面描述放在这里。已有同名模块的分节按模块顺序排列。"))
@@ -7991,7 +7993,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               h('form', { className: 'dti-channel-add', onSubmit: addChannel },
                 h('select', { name: 'provider', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.c985042d") ?? "新增渠道的服务商"), defaultValue: '', required: true, style: full() },
                   h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imageSettings.19348e6b") ?? "选择服务商…")),
-                  [...providerOptions, ...channelPresets].filter(item => item.id !== 'comfyui').map(item => h('option', { key: item.id, value: item.id }, item.label))),
+                  [...providerOptions, ...channelPresets].filter(item => item.id !== 'comfyui').map(item => h('option', { key: item.id, value: item.id }, globalThis.__dshTavernI18n?.translateText?.(item.label) ?? item.label))),
                 h('button', { type: 'submit', style: buttonStyle }, (globalThis.__dshTavernT?.("imageSettings.d4733cdf") ?? "新增渠道"))),
               channel ? h('button', { type: 'button', style: { ...buttonStyle, color: 'var(--dsw-alias-state-error-primary)' }, onClick: removeChannel }, (globalThis.__dshTavernT?.("imageSettings.fefef702") ?? "删除当前渠道")) : null)),
           backend === 'comfyui' ? h('div', null,
@@ -8249,7 +8251,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             const result = await save({ plannerStrategy })
             if (result && result.state?.config?.plannerStrategy !== plannerStrategy) setNote((globalThis.__dshTavernT?.("imageSettings.fc155efd") ?? "方案未保存，请重启 DSH 后再试"))
           },
-        }, ...choices.map(choice => h('option', { key: choice.id, value: choice.id }, choice.label))))
+        }, ...choices.map(choice => h('option', { key: choice.id, value: choice.id }, globalThis.__dshTavernI18n?.translateText?.(choice.label) ?? choice.label))))
       }
 
       function generationSettings() {
