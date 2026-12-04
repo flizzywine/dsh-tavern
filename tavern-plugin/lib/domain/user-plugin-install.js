@@ -542,8 +542,9 @@ export function createUserPluginInstaller({ dataRoot, fetchImpl = fetch, now = (
           ? await replacedLoadedPlugin(folder)
           : false
         const displayName = typeof pkg.displayName === 'string' ? pkg.displayName.trim() : ''
+        const packageName = String(pkg.name || folder)
         return {
-          folder, name: displayName || String(pkg.name || folder), version: String(pkg.version || ''), description: String(pkg.description || ''),
+          folder, packageName, name: displayName || packageName, version: String(pkg.version || ''), description: String(pkg.description || ''),
           source,
           enabled: !isDisabled,
           // An update replaces the folder while DSH keeps the old module; only a restart loads the new files.
