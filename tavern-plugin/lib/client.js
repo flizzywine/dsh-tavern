@@ -20208,10 +20208,47 @@ function installTavernHelperContext({window, facade, context, readChat, readExte
     if (!Object.hasOwn(facade, 'chat')) Object.defineProperty(facade, 'chat', {
         enumerable: true, get: readChat || readMessageChat
     });
+    const extensionPromptTypes = Object.freeze({ NONE: -1, IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 });
+    const extensionPromptRoles = Object.freeze({ SYSTEM: 0, USER: 1, ASSISTANT: 2 });
+    const extensionPrompts = Object.create(null);
+    function setExtensionPrompt(key, value, position, depth, scan, role, filter) {
+        const id = String(key ?? '');
+        if (!id) return;
+        const text = value == null ? '' : String(value);
+        if (!text) {
+            delete extensionPrompts[id];
+            if (typeof window.uninjectPrompts === 'function') window.uninjectPrompts([id]);
+            return;
+        }
+        const isNone = position === 'none' || position === extensionPromptTypes.NONE;
+        const mappedPosition = isNone ? 'none' : 'in_chat';
+        const stPosition = isNone ? extensionPromptTypes.NONE
+            : (position === 'in_chat' ? extensionPromptTypes.IN_CHAT
+                : (typeof position === 'number' && Number.isFinite(position) ? position : extensionPromptTypes.IN_PROMPT));
+        const defaultDepth = stPosition === extensionPromptTypes.IN_CHAT ? 4 : 0;
+        const rawDepth = depth === undefined || depth === null ? defaultDepth : Number(depth);
+        const normalizedDepth = Number.isFinite(rawDepth) ? Math.max(0, Math.trunc(rawDepth)) : defaultDepth;
+        const roleName = role === extensionPromptRoles.USER || role === 'user' ? 'user'
+            : (role === extensionPromptRoles.ASSISTANT || role === 'assistant' ? 'assistant' : 'system');
+        const stRole = roleName === 'user' ? extensionPromptRoles.USER
+            : (roleName === 'assistant' ? extensionPromptRoles.ASSISTANT : extensionPromptRoles.SYSTEM);
+        const shouldScan = Boolean(scan);
+        const entry = { id, content: text, position: mappedPosition, role: roleName, depth: normalizedDepth, should_scan: shouldScan };
+        if (filter !== undefined && filter !== null) entry.filter = filter;
+        if (typeof window.injectPrompts === 'function') window.injectPrompts([entry]);
+        extensionPrompts[id] = { identifier: id, value: text, position: stPosition, depth: normalizedDepth, scan: shouldScan, role: stRole };
+    }
     facade.getCurrentChatId = chatId;
     facade.getWorldInfoNames = () => typeof window.getWorldbookNames === 'function' ? window.getWorldbookNames() : [];
     facade.getContext = () => facade;
     facade.eventSource = eventSource;
+    facade.extensionPrompts = extensionPrompts;
+    facade.extension_prompt_types = extensionPromptTypes;
+    facade.extension_prompt_roles = extensionPromptRoles;
+    facade.setExtensionPrompt = setExtensionPrompt;
+    if (typeof window.setExtensionPrompt !== 'function') window.setExtensionPrompt = setExtensionPrompt;
+    if (!window.extension_prompt_types) window.extension_prompt_types = extensionPromptTypes;
+    if (!window.extension_prompt_roles) window.extension_prompt_roles = extensionPromptRoles;
     window.getContext = () => window.SillyTavern.getContext();
     window.EjsTemplate = Object.freeze({
         getFeatures: () => ({
