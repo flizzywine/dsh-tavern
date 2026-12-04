@@ -334,11 +334,28 @@ window.__ModuleLoader__.load({
 			return interpolateTavernText(text, vars);
 		};
 
+		let tavernZhToKeyMap = null;
+		function tavernTranslateText(text) {
+			if (typeof text !== "string" || !text) return text;
+			if (!tavernZhToKeyMap) {
+				tavernZhToKeyMap = new Map();
+				for (const key of Object.keys(TAVERN_LOCALE_ZH)) {
+					const val = TAVERN_LOCALE_ZH[key];
+					if (typeof val === "string" && !tavernZhToKeyMap.has(val)) tavernZhToKeyMap.set(val, key);
+				}
+			}
+			const key = tavernZhToKeyMap.get(text);
+			if (!key) return text;
+			const translated = tavernT(key);
+			return translated !== undefined ? translated : text;
+		}
+
 		if (typeof globalThis !== "undefined") {
 			globalThis.__dshTavernT = tavernT;
 			globalThis.__dshTavernI18n = {
 				namespace: TAVERN_LOCALE_NS,
 				t: tavernT,
+				translateText: tavernTranslateText,
 				getLocale: getTavernLocale,
 				getLocaleTag: getTavernLocaleTag,
 				isZh: isTavernZh,
@@ -3989,12 +4006,48 @@ window.__ModuleLoader__.load({
 		        descriptor = Object.assign({}, descriptor, { component: function (props) { return React.createElement(CardLibraryWithZip, { host: host, hostProps: props }); } });
 		    }
 		    const ownPath = descriptor && !descriptor.icon && TAB_ICON_PATHS[descriptor.id];
-		    if (ownPath) return service.registerTab(Object.assign({}, descriptor, { icon: function (size) { return tabPathIcon(ownPath, size); } }));
-		    const name = descriptor && !descriptor.icon && TAB_ICONS[descriptor.id];
+		    const name = !ownPath && descriptor && !descriptor.icon && TAB_ICONS[descriptor.id];
 		    const Icon = name && DshUi && DshUi[name];
 		    // better-sidebar takes `icon(size)`; a plain element only reaches the chip, and the
 		    // right sidebar's start page then falls back to a placeholder cube.
-		    return service.registerTab(Icon ? Object.assign({}, descriptor, { icon: function (size) { return React.createElement(Icon, { size: size || 16, width: size || 16, height: size || 16 }); } }) : descriptor);
+		    const withIcon = ownPath
+		        ? Object.assign({}, descriptor, { icon: function (size) { return tabPathIcon(ownPath, size); } })
+		        : (Icon ? Object.assign({}, descriptor, { icon: function (size) { return React.createElement(Icon, { size: size || 16, width: size || 16, height: size || 16 }); } }) : descriptor);
+		    const baseTitle = withIcon && typeof withIcon.title === "string" ? withIcon.title : null;
+		    const translateTitle = function () {
+		        if (!baseTitle) return baseTitle;
+		        return typeof tavernTranslateText === "function" ? tavernTranslateText(baseTitle) : baseTitle;
+		    };
+		    let currentTitle = translateTitle();
+		    let disposeReg = service.registerTab(baseTitle ? Object.assign({}, withIcon, { title: currentTitle }) : withIcon);
+		    if (!baseTitle || typeof subscribeTavernLocale !== "function") return disposeReg;
+		    let disposed = false;
+		    const unsubLocale = subscribeTavernLocale(function () {
+		        if (disposed) return;
+		        const nextTitle = translateTitle();
+		        if (nextTitle === currentTitle) return;
+		        currentTitle = nextTitle;
+		        if (typeof disposeReg === "function") { try { disposeReg(); } catch (_) {} }
+		        disposeReg = service.registerTab(Object.assign({}, withIcon, { title: currentTitle }));
+		        if (withIcon.id && typeof service.getSnapshot === "function" && typeof service.updateTab === "function") {
+		            try {
+		                const snap = service.getSnapshot();
+		                const panes = snap && snap.state && snap.state.panes ? Object.values(snap.state.panes) : [];
+		                for (const pane of panes) {
+		                    for (const tab of (pane && pane.tabs) || []) {
+		                        if (tab && tab.type === withIcon.id && tab.title !== currentTitle) {
+		                            service.updateTab(tab.id, { title: currentTitle });
+		                        }
+		                    }
+		                }
+		            } catch (_) {}
+		        }
+		    });
+		    return function () {
+		        disposed = true;
+		        try { unsubLocale(); } catch (_) {}
+		        if (typeof disposeReg === "function") { try { disposeReg(); } catch (_) {} }
+		    };
 		}
 		// 设置 navigation glyphs for the sections the settings shell has no icon for. The shell picks a row's icon from a closed
 		// list of its own section ids and draws a gear for every other one, so 手机访问, 酒馆启动器, 语音后端, DSH Tavern, 配图 and
@@ -34487,15 +34540,21 @@ function installTavernEmbeddedImages(token, pattern) {
 		}
 
 		function TavernStartCards(props) {
+			if (typeof useTavernLocale === "function") useTavernLocale();
+			const tr = typeof tavernTranslateText === "function" ? tavernTranslateText : (s => s);
 			const { newTabOptions, onNewTab } = props;
 			const h = React.createElement;
 			const groups = tavernStartGroups(newTabOptions, props.pluginGroups);
 			const css = `.dsh-tavern-start{box-sizing:border-box;padding:18px 16px 24px;overflow:auto;min-height:0;width:100%;color:var(--dsw-alias-label-primary);container-type:inline-size}.dsh-tavern-start section+section{margin-top:22px}.dsh-tavern-start h3{font-size:12px;font-weight:500;color:var(--dsw-alias-label-tertiary);margin:0 2px 8px}.dsh-tavern-start-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,104px),1fr));gap:8px}.dsh-tavern-start-card{appearance:none;font:inherit;font-size:13px;color:inherit;background:var(--dsw-specific-input-major,#fff);border:1px solid var(--dsw-alias-border-l2,#ddd);border-radius:12px;min-width:0;min-height:88px;padding:14px 8px 12px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;cursor:pointer;transition:border-color 140ms ease,transform 140ms ease,box-shadow 140ms ease}.dsh-tavern-start-card:hover:not(:disabled){border-color:var(--dsh-tavern-accent-border);box-shadow:0 4px 14px rgba(0,0,0,.06);transform:translateY(-1px)}.dsh-tavern-start-card:active:not(:disabled){transform:none}.dsh-tavern-start-card:focus-visible{outline:2px solid var(--dsh-tavern-accent);outline-offset:2px}.dsh-tavern-start-card:disabled{filter:var(--fk-current-dim, grayscale(1));cursor:default}.dsh-tavern-start-icon{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--dsh-tavern-accent-soft);color:var(--dsh-tavern-accent)}.dsh-tavern-start-icon svg{width:20px;height:20px}.dsh-tavern-start-label{text-align:center;line-height:1.4;overflow-wrap:anywhere}:root[data-dsh-motion="reduced"] .dsh-tavern-start-card{transition:none}:root[data-dsh-motion="reduced"] .dsh-tavern-start-card:hover:not(:disabled){transform:none}@container(max-width:260px){.dsh-tavern-start-grid{gap:6px}.dsh-tavern-start-card{font-size:12px;padding:10px 6px;min-height:76px}}`;
 			return h('div', { className: 'dsh-tavern-start' }, h('style', null, css), groups.map(([title, options], index) => {
 				if (!options.length) return null;
-				return h('section', { key: index + ':' + title, 'aria-label': title }, h('h3', null, title), h('div', { className: 'dsh-tavern-start-grid' }, options.map(option => h('button', { key: option.id, type: 'button', className: 'dsh-tavern-start-card', disabled: option.disabled === true, title: option.label, onClick: () => onNewTab(option.id) },
-					h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernStartIcon(option.id, option)),
-					h('span', { className: 'dsh-tavern-start-label' }, option.label)))));
+				const displayTitle = tr(title);
+				return h('section', { key: index + ':' + title, 'aria-label': displayTitle }, h('h3', null, displayTitle), h('div', { className: 'dsh-tavern-start-grid' }, options.map(option => {
+					const displayLabel = tr(option.label);
+					return h('button', { key: option.id, type: 'button', className: 'dsh-tavern-start-card', disabled: option.disabled === true, title: displayLabel, onClick: () => onNewTab(option.id) },
+						h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernStartIcon(option.id, option)),
+						h('span', { className: 'dsh-tavern-start-label' }, displayLabel));
+				})));
 			}));
 		}
 
@@ -78908,19 +78967,32 @@ function clipReplayCore() {
 				id: "dsh-tavern:card-scripts", title: (globalThis.__dshTavernT?.("common.e885e041") ?? "卡片脚本"), order: 10, single: true,
 				component: props => React.createElement(CardScriptsTab, props)
 			}), "dsh-tavern: card helper scripts tab");
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:full-context", order: 11,
-                label: (globalThis.__dshTavernT?.("common.b05d4d87") ?? "完整上下文"), inject: sessionId => ({ contextSessionId: sessionId })
-            }, FullRequestContextView)), "dsh-tavern: full request context");
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:gallery", order: 12,
-                label: (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊"), inject: sessionId => ({ gallerySessionId: sessionId })
-            }, SceneImageGallery)), "dsh-tavern: picture gallery");
+            const registerLocalizedViewSlot = function (id, order, key, fallback, injectFn, Component) {
+                return slots.inject("conversation.view", () => {
+                    const currentLabel = () => (globalThis.__dshTavernT?.(key) ?? fallback);
+                    let label = currentLabel();
+                    let disposeSlot = slots.register({ name: "conversation.view", id, order, label, inject: injectFn }, Component);
+                    if (typeof subscribeTavernLocale !== "function") return disposeSlot;
+                    let disposed = false;
+                    const unsub = subscribeTavernLocale(() => {
+                        if (disposed) return;
+                        const next = currentLabel();
+                        if (next === label) return;
+                        label = next;
+                        if (typeof disposeSlot === "function") { try { disposeSlot(); } catch (_) {} }
+                        disposeSlot = slots.register({ name: "conversation.view", id, order, label, inject: injectFn }, Component);
+                    });
+                    return () => {
+                        disposed = true;
+                        try { unsub(); } catch (_) {}
+                        if (typeof disposeSlot === "function") { try { disposeSlot(); } catch (_) {} }
+                    };
+                });
+            };
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:full-context", 11, "common.b05d4d87", "完整上下文", sessionId => ({ contextSessionId: sessionId }), FullRequestContextView), "dsh-tavern: full request context");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:gallery", 12, "common.7032f8c7", "画廊", sessionId => ({ gallerySessionId: sessionId }), SceneImageGallery), "dsh-tavern: picture gallery");
             registerTavernCardImageMenu(ctx);
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:polish", order: 13,
-                label: (globalThis.__dshTavernT?.("common.9b35f7e7") ?? "精修"), inject: sessionId => ({ polishSessionId: sessionId })
-            }, PolishComparisonView)), "dsh-tavern: polish comparison");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:polish", 13, "common.9b35f7e7", "精修", sessionId => ({ polishSessionId: sessionId }), PolishComparisonView), "dsh-tavern: polish comparison");
             // 顶部标签（对话/轨迹/完整上下文/画廊/精修）的设置：设置页读这份
             // 目录，标签行由 installTavernViewTabLayout 按保存的顺序显示或隐藏。
             ctx.effect(function () {

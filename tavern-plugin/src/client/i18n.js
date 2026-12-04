@@ -169,11 +169,28 @@ var tavernT = function tavernT(key, fallback, params) {
 	return interpolateTavernText(text, vars);
 };
 
+let tavernZhToKeyMap = null;
+function tavernTranslateText(text) {
+	if (typeof text !== "string" || !text) return text;
+	if (!tavernZhToKeyMap) {
+		tavernZhToKeyMap = new Map();
+		for (const key of Object.keys(TAVERN_LOCALE_ZH)) {
+			const val = TAVERN_LOCALE_ZH[key];
+			if (typeof val === "string" && !tavernZhToKeyMap.has(val)) tavernZhToKeyMap.set(val, key);
+		}
+	}
+	const key = tavernZhToKeyMap.get(text);
+	if (!key) return text;
+	const translated = tavernT(key);
+	return translated !== undefined ? translated : text;
+}
+
 if (typeof globalThis !== "undefined") {
 	globalThis.__dshTavernT = tavernT;
 	globalThis.__dshTavernI18n = {
 		namespace: TAVERN_LOCALE_NS,
 		t: tavernT,
+		translateText: tavernTranslateText,
 		getLocale: getTavernLocale,
 		getLocaleTag: getTavernLocaleTag,
 		isZh: isTavernZh,

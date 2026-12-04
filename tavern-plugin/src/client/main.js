@@ -1531,19 +1531,32 @@ function clipReplayCore() {
 				id: "dsh-tavern:card-scripts", title: (globalThis.__dshTavernT?.("common.e885e041") ?? "卡片脚本"), order: 10, single: true,
 				component: props => React.createElement(CardScriptsTab, props)
 			}), "dsh-tavern: card helper scripts tab");
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:full-context", order: 11,
-                label: (globalThis.__dshTavernT?.("common.b05d4d87") ?? "完整上下文"), inject: sessionId => ({ contextSessionId: sessionId })
-            }, FullRequestContextView)), "dsh-tavern: full request context");
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:gallery", order: 12,
-                label: (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊"), inject: sessionId => ({ gallerySessionId: sessionId })
-            }, SceneImageGallery)), "dsh-tavern: picture gallery");
+            const registerLocalizedViewSlot = function (id, order, key, fallback, injectFn, Component) {
+                return slots.inject("conversation.view", () => {
+                    const currentLabel = () => (globalThis.__dshTavernT?.(key) ?? fallback);
+                    let label = currentLabel();
+                    let disposeSlot = slots.register({ name: "conversation.view", id, order, label, inject: injectFn }, Component);
+                    if (typeof subscribeTavernLocale !== "function") return disposeSlot;
+                    let disposed = false;
+                    const unsub = subscribeTavernLocale(() => {
+                        if (disposed) return;
+                        const next = currentLabel();
+                        if (next === label) return;
+                        label = next;
+                        if (typeof disposeSlot === "function") { try { disposeSlot(); } catch (_) {} }
+                        disposeSlot = slots.register({ name: "conversation.view", id, order, label, inject: injectFn }, Component);
+                    });
+                    return () => {
+                        disposed = true;
+                        try { unsub(); } catch (_) {}
+                        if (typeof disposeSlot === "function") { try { disposeSlot(); } catch (_) {} }
+                    };
+                });
+            };
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:full-context", 11, "common.b05d4d87", "完整上下文", sessionId => ({ contextSessionId: sessionId }), FullRequestContextView), "dsh-tavern: full request context");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:gallery", 12, "common.7032f8c7", "画廊", sessionId => ({ gallerySessionId: sessionId }), SceneImageGallery), "dsh-tavern: picture gallery");
             registerTavernCardImageMenu(ctx);
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:polish", order: 13,
-                label: (globalThis.__dshTavernT?.("common.9b35f7e7") ?? "精修"), inject: sessionId => ({ polishSessionId: sessionId })
-            }, PolishComparisonView)), "dsh-tavern: polish comparison");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:polish", 13, "common.9b35f7e7", "精修", sessionId => ({ polishSessionId: sessionId }), PolishComparisonView), "dsh-tavern: polish comparison");
             // 顶部标签（对话/轨迹/完整上下文/画廊/精修）的设置：设置页读这份
             // 目录，标签行由 installTavernViewTabLayout 按保存的顺序显示或隐藏。
             ctx.effect(function () {

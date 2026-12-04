@@ -92,10 +92,46 @@ function registerTab(service, descriptor) {
         descriptor = Object.assign({}, descriptor, { component: function (props) { return React.createElement(CardLibraryWithZip, { host: host, hostProps: props }); } });
     }
     const ownPath = descriptor && !descriptor.icon && TAB_ICON_PATHS[descriptor.id];
-    if (ownPath) return service.registerTab(Object.assign({}, descriptor, { icon: function (size) { return tabPathIcon(ownPath, size); } }));
-    const name = descriptor && !descriptor.icon && TAB_ICONS[descriptor.id];
+    const name = !ownPath && descriptor && !descriptor.icon && TAB_ICONS[descriptor.id];
     const Icon = name && DshUi && DshUi[name];
     // better-sidebar takes `icon(size)`; a plain element only reaches the chip, and the
     // right sidebar's start page then falls back to a placeholder cube.
-    return service.registerTab(Icon ? Object.assign({}, descriptor, { icon: function (size) { return React.createElement(Icon, { size: size || 16, width: size || 16, height: size || 16 }); } }) : descriptor);
+    const withIcon = ownPath
+        ? Object.assign({}, descriptor, { icon: function (size) { return tabPathIcon(ownPath, size); } })
+        : (Icon ? Object.assign({}, descriptor, { icon: function (size) { return React.createElement(Icon, { size: size || 16, width: size || 16, height: size || 16 }); } }) : descriptor);
+    const baseTitle = withIcon && typeof withIcon.title === "string" ? withIcon.title : null;
+    const translateTitle = function () {
+        if (!baseTitle) return baseTitle;
+        return typeof tavernTranslateText === "function" ? tavernTranslateText(baseTitle) : baseTitle;
+    };
+    let currentTitle = translateTitle();
+    let disposeReg = service.registerTab(baseTitle ? Object.assign({}, withIcon, { title: currentTitle }) : withIcon);
+    if (!baseTitle || typeof subscribeTavernLocale !== "function") return disposeReg;
+    let disposed = false;
+    const unsubLocale = subscribeTavernLocale(function () {
+        if (disposed) return;
+        const nextTitle = translateTitle();
+        if (nextTitle === currentTitle) return;
+        currentTitle = nextTitle;
+        if (typeof disposeReg === "function") { try { disposeReg(); } catch (_) {} }
+        disposeReg = service.registerTab(Object.assign({}, withIcon, { title: currentTitle }));
+        if (withIcon.id && typeof service.getSnapshot === "function" && typeof service.updateTab === "function") {
+            try {
+                const snap = service.getSnapshot();
+                const panes = snap && snap.state && snap.state.panes ? Object.values(snap.state.panes) : [];
+                for (const pane of panes) {
+                    for (const tab of (pane && pane.tabs) || []) {
+                        if (tab && tab.type === withIcon.id && tab.title !== currentTitle) {
+                            service.updateTab(tab.id, { title: currentTitle });
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
+    });
+    return function () {
+        disposed = true;
+        try { unsubLocale(); } catch (_) {}
+        if (typeof disposeReg === "function") { try { disposeReg(); } catch (_) {} }
+    };
 }
