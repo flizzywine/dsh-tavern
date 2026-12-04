@@ -1,4 +1,5 @@
 import {registerStageWorkbench} from './workbench/index.js'
+import {gameNpcRoleplay} from './domain/game-npc-roleplay.js'
 
 export const name = 'dsh-tavern-stage'
 export const inject = ['tavernStageControl', 'llm']
@@ -7,6 +8,7 @@ export const inject = ['tavernStageControl', 'llm']
 // The host retains only the private migration adapters until interface extraction finishes.
 export async function apply(ctx) {
   const control = ctx.get('tavernStageControl')
+  ctx.provide('gameNpcRoleplay', gameNpcRoleplay)
   ctx.effect(() => () => control.uninstall(), 'dsh-tavern-stage: disable runtime')
   if (control.workbench) ctx.effect(() => registerStageWorkbench({ctx,...control.workbench}), 'dsh-tavern: stage workbench tools')
   await control.install(async () => {
