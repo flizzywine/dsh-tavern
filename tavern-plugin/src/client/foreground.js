@@ -45,8 +45,15 @@ function createForeground(host, doc) {
         for (const frame of frames.values()) {
             if (value) armFrame(frame); else { host.cancelAnimationFrame(frame.native); frame.native = null; }
         }
-        if (value) { for (const animation of animations) if (animation.playState === 'paused') animation.play(); animations.clear(); }
-        else pauseAnimations();
+        if (value) {
+            if (pauseObserver) pauseObserver.disconnect();
+            pauseQueued = false;
+            for (const animation of animations) if (animation.playState === 'paused') animation.play();
+            animations.clear();
+        } else {
+            pauseAnimations();
+            observeBackgroundMutations();
+        }
         for (const fn of listeners) { try { fn(value); } catch (error) { host.console?.error('[fork-foreground]', error); } }
         hear();
     }
@@ -90,9 +97,19 @@ function createForeground(host, doc) {
             if (animation.playState === 'running') { animations.add(animation); animation.pause(); }
         }
     }
-    if (host.MutationObserver) {
-        const observer = new host.MutationObserver(() => { if (!foreground) pauseAnimations(); });
-        observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+    let pauseQueued = false;
+    const schedulePauseAnimations = () => {
+        if (foreground || pauseQueued) return;
+        pauseQueued = true;
+        Promise.resolve().then(() => {
+            pauseQueued = false;
+            if (!foreground) pauseAnimations();
+        });
+    };
+    const pauseObserver = host.MutationObserver ? new host.MutationObserver(schedulePauseAnimations) : null;
+    function observeBackgroundMutations() {
+        if (!pauseObserver || foreground || !doc.documentElement) return;
+        pauseObserver.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
     }
     function armFrame(frame) {
         frame.native = host.requestAnimationFrame(() => {
@@ -113,7 +130,7 @@ function createForeground(host, doc) {
     host.addEventListener('focus', focusedNow);
     doc.addEventListener('visibilitychange', refresh);
     doc.addEventListener('click', pickerClick, true);
-    if (!foreground) pauseAnimations();
+    if (!foreground) { pauseAnimations(); observeBackgroundMutations(); }
     function trackMedia(node, graph = false, { background = false } = {}) {
         if (node.__forkForeground) { node.__forkForeground.graph ||= graph; node.__forkForeground.background ||= background; return node; }
         const play = node.play.bind(node), pause = node.pause.bind(node);

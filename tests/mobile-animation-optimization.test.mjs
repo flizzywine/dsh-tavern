@@ -337,3 +337,149 @@ test('侧栏在 content-visibility:hidden 屏外挂载帧里不击穿历史分�
     '抽屉尚无几何尺寸时保留缓存的 --dsh-tavern-host-foot-inset，避免误删根变量触发整页重排'
   )
 })
+
+test('foreground 仅在切入后台时挂载根级 MutationObserver，前台零观察开销', async () => {
+  const foregroundSource = await readFile(new URL('../tavern-plugin/src/client/foreground.js', import.meta.url), 'utf8')
+  let observeCalls = 0, disconnectCalls = 0, mutationCb = null
+  const listeners = new Map()
+  let visibility = 'visible'
+  const paused = []
+  const anim = {
+    playState: 'running',
+    effect: { target: { closest: sel => sel.includes('.fork-gal-stage') ? {} : null } },
+    pause() { this.playState = 'paused'; paused.push('pause') },
+    play() { this.playState = 'running'; paused.push('play') },
+  }
+  const doc = {
+    documentElement: {},
+    get visibilityState() { return visibility },
+    hasFocus: () => true,
+    addEventListener: (k, fn) => listeners.set(k, fn),
+    getAnimations: () => [anim],
+  }
+  const host = {
+    performance: { now: () => 100 },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    addEventListener: () => {},
+    MutationObserver: class {
+      constructor(cb) { mutationCb = cb }
+      observe() { observeCalls++ }
+      disconnect() { disconnectCalls++ }
+    },
+  }
+  const createForeground = vm.runInNewContext(
+    `${foregroundSource.replace(/const forkForeground =[\s\S]*$/, '')}\ncreateForeground`,
+    { window: host, document: doc, Promise }
+  )
+  createForeground(host, doc)
+  assert.equal(observeCalls, 0, '前台初始化不挂载根级 MutationObserver')
+
+  visibility = 'hidden'
+  listeners.get('visibilitychange')()
+  assert.equal(observeCalls, 1, '切入后台时按需挂载观察器')
+  assert.equal(anim.playState, 'paused', '切入后台立即暂停舞台动画')
+
+  // 后台高频 DOM 变更通过微任务合并，不重复全量扫描
+  mutationCb()
+  mutationCb()
+  await Promise.resolve()
+
+  visibility = 'visible'
+  listeners.get('visibilitychange')()
+  assert.equal(disconnectCalls, 1, '回到前台立即断开根级观察器')
+  assert.equal(anim.playState, 'running', '回到前台恢复舞台动画')
+})
+
+test('skin-overlay-player 对重复材质启用 CanvasPattern 缓存且 idle 态降频至 24fps', async () => {
+  const { createRequire } = await import('node:module')
+  const require = createRequire(import.meta.url)
+  const { createSkinOverlayPlayer } = require('../tavern-plugin/packages/dsh-tavern-stage/src/client/skin-overlay-player.cjs')
+  let arcCalls = 0, fillRectCalls = 0, patternCreated = 0
+  const makeTileCtx = () => ({
+    fillStyle: '', strokeStyle: '', lineWidth: 1,
+    fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, arc() { arcCalls++ }, fill() {},
+  })
+  const makeCtx = () => ({
+    canvas: { ownerDocument: { createElement: () => ({ width: 0, height: 0, getContext: () => makeTileCtx() }) } },
+    save() {}, restore() {}, scale() {}, translate() {}, rotate() {},
+    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, clip() {},
+    clearRect() {}, drawImage() {},
+    createPattern() { patternCreated++; return { __pattern: true } },
+    fillRect() { fillRectCalls++ },
+    arc() { arcCalls += 1000 },
+    fill() {},
+  })
+  const under = { width: 0, height: 0, getContext: () => makeCtx() }
+  const over = { width: 0, height: 0, getContext: () => makeCtx() }
+  let now = 0
+  const rafs = []
+  const foreground = {
+    now: () => now,
+    requestAnimationFrame: fn => { rafs.push(fn); return rafs.length },
+    cancelAnimationFrame: () => {},
+  }
+  const definition = {
+    id: 'test-pat',
+    pieces: [],
+    paper: { fps: 7, bands: [{ side: 'top', size: 120, fill: 'dots:#111:#eee', halftone: true }] },
+  }
+  const rects = {
+    getSnapshot: () => ({ revision: 1, screen: { w: 1600, h: 900 } }),
+    subscribe: () => () => {},
+  }
+  const player = createSkinOverlayPlayer({
+    definition, textures: {}, rects, foreground,
+    owner: { reserveBytes: () => ({ release() {} }) },
+    under, over,
+  })
+  // 首帧渲染：应使用 pattern 缓存，而不是逐点绘制上万次 arc
+  rafs.shift()()
+  assert.equal(patternCreated, 2, 'dots 与 halftone 各创建 1 次 CanvasPattern')
+  assert.ok(arcCalls <= 5, '仅在生成离屏小 tile 时绘制少量圆点：' + arcCalls)
+  assert.ok(fillRectCalls >= 2, '主画布直接用 pattern 执行 fillRect')
+
+  // 切入 idle 态后，16ms 间隔（60fps）不触发二次采样，需满 24fps 周期
+  player.setPhase({ phase: 'idle' })
+  rafs.shift()()
+  const afterFirstIdle = fillRectCalls
+  now = 16
+  rafs.shift()()
+  assert.equal(fillRectCalls, afterFirstIdle, 'idle 态 16ms 内跳过冗余采样')
+  player.dispose()
+})
+
+test('高频舞台、主界面与命运之骰动效全部使用合成层属性，无非合成重绘热点', async () => {
+  const themeCss = await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+  const fateDiceStyles = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-fate-dice/src/client/styles.js', import.meta.url), 'utf8')
+
+  const checkKf = (css, name, forbidden, expected) => {
+    const start = css.search(new RegExp(`@keyframes\\s+${name}\\b`))
+    assert.ok(start >= 0, `存在 @keyframes ${name}`)
+    const open = css.indexOf('{', start)
+    let depth = 0, end = open
+    for (; end < css.length; end++) {
+      if (css[end] === '{') depth++
+      else if (css[end] === '}' && --depth === 0) break
+    }
+    const block = css.slice(start, end + 1)
+    for (const rx of forbidden) assert.doesNotMatch(block, rx, `${name} 不应包含 ${rx}`)
+    if (expected) assert.match(block, expected, `${name} 应使用合成属性 ${expected}`)
+  }
+
+  checkKf(stageThemesCss, 'fork-gal-look-grain', [/background-position/], /translate3d/)
+  checkKf(stageThemesCss, 'fork-gal-cl-next', [/filter\s*:/], /opacity/)
+  checkKf(stageThemesCss, 'fork-gal-progress', [/\bleft\s*:/], /translateX/)
+  checkKf(stageThemesCss, 'fork-gal-chip-ripple', [/border-width/], /opacity/)
+  checkKf(tavernCss, 'dsh-tavern-image-shimmer', [/background-position/], /translateX/)
+  checkKf(tavernCss, 'dsh-ctx-tile-enter', [/filter\s*:/], /scale/)
+  checkKf(themeCss, 'fork-modal-fade', [/background-color/], /opacity/)
+  checkKf(themeCss, 'fork-item-glint', [/background-position/], /translateX/)
+  checkKf(themeCss, 'fork-item-name', [/letter-spacing/], /transform/)
+  checkKf(fateDiceStyles, 'fd-theater-open', [/filter\s*:/], /clip-path/)
+  checkKf(fateDiceStyles, 'fd-theater-close', [/filter\s*:/], /clip-path/)
+  checkKf(fateDiceStyles, 'fd-theater-kicker-in', [/letter-spacing/], /scale/)
+  checkKf(fateDiceStyles, 'fd-theater-readout-in', [/filter\s*:/], /transform/)
+})

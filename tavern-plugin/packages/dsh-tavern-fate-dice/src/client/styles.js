@@ -1287,7 +1287,7 @@ article.dsh-tavern-story-floor {
   animation: fd-theater-open 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   transition: top 0.34s cubic-bezier(0.16, 1, 0.3, 1), height 0.34s cubic-bezier(0.16, 1, 0.3, 1);
   contain: layout paint;
-  will-change: clip-path, opacity, filter;
+  will-change: clip-path, opacity;
 }
 .fd-floor-roll-overlay.has-presend-gate {
   height: clamp(232px, 34vh, 326px);
@@ -1447,7 +1447,6 @@ article.dsh-tavern-story-floor {
 .fd-floor-roll-overlay.is-open {
   opacity: 1;
   clip-path: inset(0% 0 0% 0);
-  filter: brightness(1) saturate(1);
   animation: none;
 }
 
@@ -1518,39 +1517,32 @@ article.dsh-tavern-story-floor {
   0% {
     opacity: 0;
     clip-path: inset(49.5% 0 49.5% 0);
-    filter: brightness(2.25) saturate(1.25);
   }
   18% {
     opacity: 1;
     clip-path: inset(44% 0 44% 0);
-    filter: brightness(1.65) saturate(1.15);
   }
   100% {
     opacity: 1;
     clip-path: inset(0% 0 0% 0);
-    filter: brightness(1) saturate(1);
   }
 }
 @keyframes fd-theater-close {
   0% {
     opacity: 1;
     clip-path: inset(0% 0 0% 0);
-    filter: brightness(1);
   }
   24% {
     opacity: 1;
     clip-path: inset(6% 0 6% 0);
-    filter: brightness(1.26);
   }
   84% {
     opacity: 0.88;
     clip-path: inset(48.8% 0 48.8% 0);
-    filter: brightness(1.85);
   }
   100% {
     opacity: 0;
     clip-path: inset(49.8% 0 49.8% 0);
-    filter: brightness(2.1);
   }
 }
 @keyframes fd-theater-rail-in {
@@ -1563,13 +1555,13 @@ article.dsh-tavern-story-floor {
   100% { opacity: 0; transform: scaleX(0.06); }
 }
 @keyframes fd-theater-kicker-in {
-  0% { opacity: 0; letter-spacing: 0.42em; transform: translate(-50%, -5px); }
-  100% { opacity: 0.88; letter-spacing: 0.18em; transform: translate(-50%, 0); }
+  0% { opacity: 0; transform: translate(-50%, -6px) scale(0.94); }
+  100% { opacity: 0.88; transform: translate(-50%, 0) scale(1); }
 }
 @keyframes fd-theater-readout-in {
-  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.90); filter: brightness(1.6); }
-  65% { opacity: 1; transform: translate(-50%, -1px) scale(1.02); filter: brightness(1.12); }
-  100% { opacity: 1; transform: translate(-50%, 0) scale(1); filter: brightness(1); }
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.90); }
+  65% { opacity: 1; transform: translate(-50%, -1px) scale(1.02); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 @media (max-width: 640px) {
   .fd-floor-roll-overlay {

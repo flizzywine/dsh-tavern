@@ -136,8 +136,9 @@ body.dsh-tavern-shell-active,
 /* Earlier turns without a picture: a quiet entry that appears when the turn is hovered. */
 /* 生成中：在图片将出现的位置放一个微光占位框，下面一行显示阶段、用时和取消。 */
 .dsh-tavern-image-pending { display: grid; gap: 8px; width: min(100%, 320px); }
-.dsh-tavern-image-pending-frame { width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; background: linear-gradient(100deg, var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04)) 30%, var(--dsw-alias-bg-layer-3, rgba(0,0,0,.08)) 50%, var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04)) 70%); background-size: 300% 100%; animation: dsh-tavern-image-shimmer 1.8s ease-in-out infinite; }
-@keyframes dsh-tavern-image-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.dsh-tavern-image-pending-frame { position: relative; overflow: hidden; width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04)); }
+.dsh-tavern-image-pending-frame::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 22%, var(--dsw-alias-bg-layer-3, rgba(0,0,0,.08)) 50%, transparent 78%); animation: dsh-tavern-image-shimmer 1.8s ease-in-out infinite; pointer-events: none; }
+@keyframes dsh-tavern-image-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .dsh-tavern-image-pending-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .dsh-tavern-image-pending-time { color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
 .dsh-tavern-image-pending-spinner { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-label-secondary); animation: dsh-tavern-image-spin .8s linear infinite; flex: none; }
@@ -145,7 +146,7 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-image-pending-cancel { margin-left: auto; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 12px; cursor: pointer; }
 .dsh-tavern-image-pending-cancel:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-tavern-image-pending-cancel:disabled { opacity: .5; cursor: default; }
-@media (prefers-reduced-motion: reduce) { .dsh-tavern-image-pending-frame, .dsh-tavern-image-pending-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dsh-tavern-image-pending-frame::after, .dsh-tavern-image-pending-spinner { animation: none; } .dsh-tavern-image-pending-frame::after { display: none; } }
 /* 插图按正文栏宽显示，最大约 640px、七成屏高（参考 weixinlll/dsh-tavern-image：原来 320×240 的预览太小，插件作者只能用 !important 放大）。
    不用 min() 里套 svh：部分手机 WebView 不认，整条声明会失效。 */
 .dsh-tavern-illustration img { display: block; width: auto; height: auto; max-width: min(100%, 640px); max-height: 70vh; object-fit: contain; border-radius: 12px; }
@@ -2221,8 +2222,8 @@ body[data-ds-dark-theme],
 }
 
 @keyframes dsh-ctx-tile-enter {
-  from { opacity: 0; transform: scale(0.94); filter: blur(4px); }
-  to { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes dsh-ctx-cell-enter {
   from { opacity: 0; transform: scale(0.4); }
@@ -2230,6 +2231,7 @@ body[data-ds-dark-theme],
 
 .dsh-ctx-tile {
   position: absolute;
+  contain: layout paint;
   box-sizing: border-box;
   margin: 0;
   padding: 6px 8px;
