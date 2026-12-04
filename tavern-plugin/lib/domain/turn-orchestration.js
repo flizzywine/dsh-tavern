@@ -1481,6 +1481,7 @@ export function createTurnOrchestrator(options) {
         }
       } else if (chat.candidates) delete chat.candidates
     }
+    if (options.recordSpeakerColors) await options.recordSpeakerColors(chat, reply.projectionText)
     await writeChat(chat, { source: 'foreground.commit', operationId: operation.id })
     return { saved: true, mode, changed: false, chatId: chat.id, cardName: chat.cardName, reply, candidates: chat.candidates || null }
   }

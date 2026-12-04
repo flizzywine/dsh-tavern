@@ -144,7 +144,8 @@ test('a figure without any face shows its name initial; unknown speakers and pen
     bubbleMoodBadge:() => null,PackImage:() => {},Spinner:() => {},bubbleMood:() => null,bubbleMoodList:() => [],bubbleColor:() => '#888',useFigureTextContrast() {},useBubbleMedia:() => null,
     bubbleViewport:{watch() {}},bubbleCharacter:(config,segment) => config.characters.find(row => row.alias === segment.alias),bubbleDisplayName:segment => segment.name}
   vm.runInNewContext(source.slice(start,end)+source.slice(avatarStart,rowEnd)+'\n;this.avatar = BubbleAvatar;this.row = BubbleRow',context)
-  const avatarOf = (alias, name, characters) => context.row({sessionId:'s',segment:{alias,name,text:'…'},config:{characters}}).children[0].children[0].props
+  const rowOf = (alias, name, characters, temporarySpeakerColors) => context.row({sessionId:'s',segment:{alias,name,text:'…'},config:{characters,temporarySpeakerColors}})
+  const avatarOf = (...args) => rowOf(...args).children[0].children[0].props
   const faceless = {alias:'figure-7c1',name:'新来客'}, faced = {alias:'figure-2b9',name:'白井',avatarMedia:{default:{identity:'face'}}}
   for (const name of ['新来客','𠮷野']) {
     const props = avatarOf('figure-7c1',name,[faceless]), result = context.avatar(props)
@@ -157,6 +158,10 @@ test('a figure without any face shows its name initial; unknown speakers and pen
     assert.doesNotMatch(result.props.className,/avatar-ph/)
     assert.equal(result.children[0],null)
   }
+  const saved = {stranger:'#a3508d', 'figure-7c1':'#a3508d'}
+  assert.equal(rowOf('stranger','路人甲',[faceless],saved).props.style['--bubble-color'],saved.stranger)
+  assert.equal(rowOf('another','路人乙',[faceless],saved).props.style['--bubble-color'],'var(--fork-figure-fallback)')
+  assert.equal(rowOf('figure-7c1','新来客',[{...faceless,color:'#3e6daf'}],saved).props.style['--bubble-color'],'#3e6daf')
   const loading = context.avatar({name:'白井',media:{loading:true}})
   assert.equal(loading.children[0].type,context.Spinner)
   const image = context.avatar({name:'白井',media:{src:'test.png'},zoomable:true})

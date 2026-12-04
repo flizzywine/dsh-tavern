@@ -163,6 +163,42 @@ test('真实 journal 重开后仍保留并发结算与捕获结果，原历史 r
   assert.deepEqual((await reopened.readRevision('chat-1', original._storageRevision)).messages, original.messages)
 })
 
+test('foreground speaker colors survive reopening and stay scoped to their chat', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'tavern-speaker-colors-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const open = () => createChatPersistence({store:createChatJournalStore({dataRoot:root})})
+  const persistence = open()
+  const colors = ['#a3508d', '#3e6daf']
+  for (const [index, color] of colors.entries()) {
+    const id = `chat-${index}`
+    await persistence.write({id,sessionId:id,mode:'story',cardPath:'card.json',messages:[]})
+    let calls = 0
+    const turns = createTurnOrchestrator({
+      store:{chatForSession:session => persistence.read(session),readCard:async()=>({name:'Card'}),
+        writeChat:persistence.write,updateChat:persistence.update},
+      timeline:createStoryTimeline(),frameBuilder:createForegroundFrameBuilder(),planner:{plan:async()=>({text:'context'})},
+      projectReply:text=>({sourceText:text,projectionText:text,sessionText:text,displayText:text}),
+      recordSpeakerColors:async (chat, text) => {
+        calls++
+        assert.equal(text,'reply')
+        chat.temporarySpeakerColors = {guest:color}
+      }
+    })
+    const input = {sessionId:id,turn:1,userText:'continue'}
+    await turns.prepare(input)
+    const before = await persistence.read(id)
+    assert.equal(before.temporarySpeakerColors,undefined)
+    assert.equal((await turns.finalize({...input,assistantText:'reply'})).saved,true)
+    assert.equal(calls,1)
+    const reopened = open()
+    assert.equal((await reopened.read(id)).temporarySpeakerColors.guest,color)
+    assert.equal((await reopened.readRevision(id,before._storageRevision)).temporarySpeakerColors,undefined)
+  }
+  const reopened = open()
+  assert.deepEqual(await Promise.all(colors.map(async (_, index) => (await reopened.read(`chat-${index}`)).temporarySpeakerColors)),
+    colors.map(guest => ({guest})))
+})
+
 test('并发写入互不相交的聊天字段时保留双方结果', async function () {
   const app = harness({ id: 'chat-1', messages: [], timeline: { revision: 3 }, taskMailbox: { version: 0 }, _storageRevision: 1 })
   const foreground = await app.persistence.read('chat-1')
