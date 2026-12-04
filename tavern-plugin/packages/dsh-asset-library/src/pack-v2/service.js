@@ -715,6 +715,14 @@ export function createAssetPackService(options) {
       return result
     })
   })
+  const readFigures = (refs, project) => readRun(refs.map(ref => { validateFigureRef(ref); return ref.packId }), async () => {
+    const result = [], packs = new Map()
+    for (const ref of refs) {
+      if (!packs.has(ref.packId)) packs.set(ref.packId, await metadata(ref.packId))
+      result.push(project(packs.get(ref.packId), ref))
+    }
+    return result
+  })
   const service = {
     ...createVoiceAuthoring({assetRoot:options.assetRoot,storage,run,load,edit,cas,limits}),
     ...createStageSetupMethods({assetRoot:options.assetRoot,run,all,load,verify,storage,cards:options.cardTransactions,nextLocal,emit,blankManifest,createFigure}),
@@ -1629,15 +1637,16 @@ export function createAssetPackService(options) {
       }
       return result
     }),
-    resolveFigures:({refs}) => readRun(refs.map(ref => { validateFigureRef(ref); return ref.packId }), async () => {
-      const result = [], packs = new Map()
-      for (const ref of refs) {
-        if (!packs.has(ref.packId)) packs.set(ref.packId, await metadata(ref.packId))
-        const pack = packs.get(ref.packId)
-        result.push(resolveFigureSnapshot(pack && {...pack,revision:pack.local.revision},ref))
-      }
-      return result
-    }),
+    resolveFigures:({refs}) => readFigures(refs, (pack, ref) => resolveFigureSnapshot(pack && {...pack,revision:pack.local.revision}, ref)),
+    figureProfiles:({refs}) => {
+      check(Array.isArray(refs) && refs.length <= 32, '$.refs', 'Expected at most 32 figure references')
+      return readFigures(refs, (pack, ref) => {
+        const figure = pack?.figures[ref.figureId]
+        if (!figure?.enabled || isModConfigPack(pack)) return null
+        const {name, description, guidance} = figure
+        return {name, work:pack.manifest.name, description, guidance}
+      })
+    },
     async inspectImportFile({file, copy}) {
       return service.inspectImport({copy, [REMOTE_ARCHIVE]:await archiveFile(file)})
     },
