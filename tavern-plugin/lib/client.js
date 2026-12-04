@@ -59357,7 +59357,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 			function currentName(part) {
 				if (!summary) return "";
 				if (part === "preset") { const item = summary.presets.find(function (preset) { return preset.path === summary.activePresetPath; }); return item ? item.title : (globalThis.__dshTavernT?.("common.53e2db70") ?? "未选择"); }
-				if (part === "systemPrompts") { const item = summary.promptSets.sets.find(function (set) { return set.id === summary.promptSets.activeId; }); return item ? item.name : ""; }
+				if (part === "systemPrompts") { const item = summary.promptSets.sets.find(function (set) { return set.id === summary.promptSets.activeId; }); return item ? (globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name) : ""; }
 				return summary.profileExport ? summary.profileExport.name : "";
 			}
 			const exportPanel = exporting ? h("section", { className: "dsh-tavern-preset-hub-export", "aria-label": (globalThis.__dshTavernT?.("presetHub.5e477d87") ?? "选择导出内容") },
@@ -59437,7 +59437,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
 							options: [{ value: "", label: (globalThis.__dshTavernT?.("common.3ff56450") ?? "不使用酒馆预设（默认）") }].concat(s.presets.map(function (item) { return { value: item.path, label: item.title }; })) })),
 					row("systemPrompts", (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词"), (globalThis.__dshTavernT?.("presetHub.71621bd0") ?? "对所有游戏生效"),
 						h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("common.1b080c86") ?? "系统提示词方案"), hideLabel: true, value: s.promptSets.activeId, disabled: busy, onCommit: function (value) { void selectPromptSet(value); },
-							options: s.promptSets.sets.map(function (item) { return { value: item.id, label: item.name }; }) })),
+							options: s.promptSets.sets.map(function (item) { return { value: item.id, label: globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name }; }) })),
 					row("userProfile", (globalThis.__dshTavernT?.("common.9bf05d45") ?? "长期偏好"), tavernUserProfileRemovalNotice),
 					row("cardPersonas", (globalThis.__dshTavernT?.("common.dd810c0e") ?? "卡片工作台性格"), (globalThis.__dshTavernT?.("presetHub.ae80f954") ?? "卡片 Agent 使用；对所有卡片会话生效"),
 						h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("common.dd810c0e") ?? "卡片工作台性格"), hideLabel: true, value: s.activePersonaId, disabled: busy, onCommit: function (value) { void selectPersona(value); },
