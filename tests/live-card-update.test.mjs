@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createLiveCardUpdate, validateStateMigrations} from '../tavern-plugin/lib/domain/live-card-update.js'
+import {createLiveCardUpdate, migrateCardSnapshots, migrationsAtStart, validateStateMigrations} from '../tavern-plugin/lib/domain/live-card-update.js'
 import {generateSchema} from '../tavern-plugin/lib/domain/mvu-schema.generated.js'
 import {captureStageTarget} from '../tavern-plugin/lib/domain/stage-incremental.js'
 import {assetPackDigest} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-asset-pack-catalogue.js'
@@ -25,7 +25,7 @@ test('card update aligns current and rollback states: new fields come in, earned
     const updated = await runtime.prepare(original,card(next),original)
     for (const value of [updated.messages[0].variables[0],updated.timeline[0].variables,updated.rollbackUndo.variables]) {
       // Only the card's own steps say what goes: a field its new initial variables no longer list stays as played.
-      assert.deepEqual(value.stat_data,{角色:{体力:73,旧字段:9,动态:42,金币:5},记录:['已完成'],'a/b':{'~old':8,新增:1}})
+      assert.deepEqual(value.stat_data,{角色:{体力:73,金币:5,旧字段:9,动态:42},记录:['已完成'],'a/b':{'~old':8,新增:1}})
       assert.equal(value.schema.properties.角色.properties.金币.type,'number')
       assert.deepEqual(value.initialized_lorebooks,{test:true})
       assert.deepEqual(value.display_data,value.stat_data)
@@ -106,24 +106,119 @@ test('a value map must name old and new strings, and a new value cannot be an ol
   } finally {runtime.dispose()}
 })
 
-// A card whose steps moved the player's sheet into a new field while its opening's <initvar> still had the old shape
-// lost the sheet to an inferred removal. An update now does only what the card's steps say.
+// 11-28: a card whose steps carried party-v1 while its opening's <initvar> still had the old shape moved the player's
+// sheet into /特工表 and then lost it to an inferred removal. An update now does only what the card's steps say.
 test('a move into a field the new initial variables lack keeps the moved data there; the fixed card ends where a right card would', async () => {
   const runtime = createLiveCardUpdate()
   try {
     const old = {特工:{姓名:'',嘉奖:0},机构:{散逸端:0}}, played = {特工:{姓名:'高坂月',嘉奖:16},机构:{散逸端:9}}
     const party = {id:'party-v1',operations:[{op:'move',from:'/特工',path:'/特工表/玩家'}]}
     const fixedShape = {特工表:{玩家:{姓名:'',嘉奖:0}},机构:{散逸端:0}}
+    const stale = {...card(old),extensions:{dsh_tavern:{stateMigrations:[party]}}}
     const game = chat(card(old),played)
-    const staleOnce = await runtime.prepare(game,withSteps(old,[party]))
+    const staleOnce = await runtime.prepare(game,stale)
     for (const value of [staleOnce.messages[0].variables[0],staleOnce.timeline[0].variables,staleOnce.rollbackUndo.variables])
       assert.deepEqual(value.stat_data,{特工:{姓名:'',嘉奖:0},机构:{散逸端:9},特工表:{玩家:{姓名:'高坂月',嘉奖:16}}},
         'the sheet is where the step put it; the stale shape adds a blank one')
     // The author fixes the opening and says the blank leftover goes; the save ends as one right update leaves it.
-    const fixed = withSteps(fixedShape,[party,{id:'drop-blank',operations:[{op:'remove',path:'/特工'}]}])
-    for (const updated of [await runtime.prepare(game,fixed),await runtime.prepare(staleOnce,fixed)])
-      assert.deepEqual(updated.messages[0].variables[0].stat_data,{特工表:{玩家:{姓名:'高坂月',嘉奖:16}},机构:{散逸端:9}})
+    const fixed = {...card(fixedShape),extensions:{dsh_tavern:{stateMigrations:[party,{id:'drop-blank',operations:[{op:'remove',path:'/特工'}]}]}}}
+    const direct = await runtime.prepare(game,fixed)
+    const later = await runtime.prepare(staleOnce,fixed)
+    for (const updated of [direct,later]) assert.deepEqual(updated.messages[0].variables[0].stat_data,{特工表:{玩家:{姓名:'高坂月',嘉奖:16}},机构:{散逸端:9}})
   } finally {runtime.dispose()}
+})
+
+test('a migration path may name the player as {{user}}: the game\'s user name, as the opening\'s <initvar> reads it; it runs once', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const old = {特工表:{玩家:{嘉奖:0}}}, played = {特工表:{玩家:{嘉奖:57},樱羽艾玛:{嘉奖:3}}}
+    const next = {...card({特工:{'{{user}}':{嘉奖:0}}}),extensions:{dsh_tavern:{stateMigrations:[{id:'flatten',operations:[
+      {op:'move',from:'/特工表',path:'/特工'},{op:'move',from:'/特工/玩家',path:'/特工/{{user}}'}]}]}}}
+    const game = {...chat(card(old),played),macroState:{userName:'高坂月'}}
+    const updated = await runtime.prepare(game,next,game)
+    for (const value of [updated.messages[0].variables[0],updated.timeline[0].variables,updated.rollbackUndo.variables])
+      assert.deepEqual(value.stat_data,{特工:{高坂月:{嘉奖:57},樱羽艾玛:{嘉奖:3}}})
+    updated.cardDefinitionSnapshot = next
+    assert.deepEqual(await runtime.prepare(updated,next,updated),updated)
+  } finally {runtime.dispose()}
+})
+
+// A game started on a card that already carries migrations has their result as its opening: the next card update runs
+// only migrations added after it started, not the old ones over variables that never had the old shape.
+test('a game made on a card with migrations runs only the ones added after it started', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const flatten = {id:'flatten',operations:[{op:'move',from:'/特工',path:'/特工/{{user}}'},{op:'move',from:'/特工/玩家',path:'/特工/{{user}}'}]}
+    const shape = {特工:{'{{user}}':{嘉奖:0}},阶段:'旧'}
+    const started = {...card(shape),extensions:{dsh_tavern:{stateMigrations:[flatten]}}}
+    const later = {...card(shape),extensions:{dsh_tavern:{stateMigrations:[flatten,{id:'phase',operations:[{op:'map',path:'/阶段',values:{旧:'新'}}]}]}}}
+    for (const user of ['高坂月','玩家']) {
+      const game = {...chat(started,{特工:{[user]:{嘉奖:5}},阶段:'旧'}),macroState:{userName:user},cardStateMigrationIds:['flatten'],cardStateMigrationsAtStart:migrationsAtStart(started)}
+      const updated = await runtime.prepare(game,later,game)
+      for (const value of [updated.messages[0].variables[0],updated.timeline[0].variables,updated.rollbackUndo.variables])
+        assert.deepEqual(value.stat_data,{特工:{[user]:{嘉奖:5}},阶段:'新'},user)
+      assert.deepEqual(updated.cardStateMigrationIds,['flatten','phase'])
+    }
+  } finally {runtime.dispose()}
+})
+
+test('a migrated save lists its keys in the order of the card\'s initial variables, the ones play added after', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const played = {特工:{玩家:{嘉奖:5,姓名:'月',资质保证:{专注:1}}},阶段:3}
+    const next = {...card({特工:{'{{user}}':{是否面谈完成:false,当前资质保证:{专注:0},嘉奖:0}},游戏进程:{阶段:'晨会'}}),extensions:{dsh_tavern:{stateMigrations:[{id:'order',operations:[
+      {op:'move',from:'/特工/玩家',path:'/特工/{{user}}'},{op:'remove',path:'/特工/{{user}}/姓名'},{op:'move',from:'/特工/{{user}}/资质保证',path:'/特工/{{user}}/当前资质保证'},
+      {op:'move',from:'/阶段',path:'/游戏进程/阶段'},{op:'convert',path:'/游戏进程/阶段',type:'string'},{op:'map',path:'/游戏进程/阶段',values:{3:'工作与生活'}}]}]}}}
+    const game = {...chat(card({特工:{玩家:{嘉奖:0}},阶段:0}),{...played,特工:{...played.特工,樱羽艾玛:{嘉奖:3}}}),macroState:{userName:'高坂月'}}
+    const updated = await runtime.prepare(game,next,game)
+    const data = updated.messages[0].variables[0].stat_data
+    assert.deepEqual(Object.keys(data.特工), ['高坂月', '樱羽艾玛'])
+    assert.deepEqual(Object.keys(data.特工.高坂月), ['是否面谈完成', '当前资质保证', '嘉奖'])
+    assert.deepEqual(data.游戏进程, {阶段:'工作与生活'})
+  } finally {runtime.dispose()}
+})
+
+test('a * in a migration path runs it for every key that matches: every agent, every ability; text around a * splits a key', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const played = {特工:{玩家:{成长:{已练习:{近路:true},为人所知:{'近路｜我看到的样子。':2,'云台｜飞走。':1}}},樱羽艾玛:{成长:{已练习:{低语:true},为人所知:{}}}},
+      额外申领物:{线仔:{价格:6,英文:'Threadlings',职能格:0}}}
+    const next = {...card({特工:{'{{user}}':{异常成长:{异常能力:{}}}},额外申领物:{}}),extensions:{dsh_tavern:{stateMigrations:[{id:'glob',operations:[
+      {op:'move',from:'/特工/玩家',path:'/特工/{{user}}'},
+      {op:'move',from:'/特工/*/成长/已练习/*',path:'/特工/*/异常成长/异常能力/*/是否已练习'},
+      {op:'move',from:'/特工/*/成长/为人所知/*｜*',path:'/特工/*/异常成长/异常能力/*/为人所知/*'},
+      {op:'remove',path:'/特工/*/成长'},
+      {op:'remove',path:'/额外申领物/*/英文'},{op:'move',from:'/额外申领物/*/职能格',path:'/额外申领物/*/开放所需职能进度'}]}]}}}
+    const game = {...chat(card({特工:{玩家:{}},额外申领物:{}}),played),macroState:{userName:'高坂月'}}
+    const data = (await runtime.prepare(game,next,game)).messages[0].variables[0].stat_data
+    assert.deepEqual(data.特工.高坂月.异常成长.异常能力, {近路:{是否已练习:true,为人所知:{'我看到的样子。':2}},云台:{为人所知:{'飞走。':1}}})
+    assert.deepEqual(data.特工.樱羽艾玛, {异常成长:{异常能力:{低语:{是否已练习:true}}}}, 'a colleague\'s page moves the same way')
+    assert.deepEqual(data.额外申领物, {线仔:{价格:6,开放所需职能进度:0}})
+  } finally {runtime.dispose()}
+  assert.throws(() => validateStateMigrations([{id:'x',operations:[{op:'move',from:'/a/*',path:'/b'}]}]), /\* 要一一对应/)
+})
+
+test('an add writes a page the save lacks, for each agent whose field equals when.equals, and keeps a page it has', async () => {
+  const runtime = createLiveCardUpdate()
+  try {
+    const page = {是否已练习:false,为人所知:{}}
+    const played = {特工:{高坂月:{异常:'流形',异常成长:{异常能力:{近路:{是否已练习:true}}}},樱羽艾玛:{异常:'低语',异常成长:{异常能力:{}}},二阶堂希罗:{异常:''}}}
+    const next = {...card({特工:{'{{user}}':{异常:'',异常成长:{异常能力:{}}}}}),extensions:{dsh_tavern:{stateMigrations:[{id:'pages',operations:[
+      ...['近路','云台'].map(name => ({op:'add',path:'/特工/*/异常成长/异常能力/' + name,value:page,when:{path:'/特工/*/异常',equals:'流形'}})),
+      {op:'add',path:'/特工/*/异常成长/异常能力/回声',value:page,when:{path:'/特工/*/异常',equals:'低语'}},
+      {op:'add',path:'/特工/{{user}}/备注',value:'',when:{path:'/特工/{{user}}/异常',equals:'流形'}}]}]}}}
+    const game = {...chat(card({特工:{}}),played),macroState:{userName:'高坂月'}}
+    const updated = await runtime.prepare(game,next,game)
+    const data = updated.messages[0].variables[0].stat_data
+    assert.deepEqual(data.特工.高坂月.异常成长.异常能力, {近路:{是否已练习:true},云台:page}, 'a page the save has stays as played')
+    assert.deepEqual(data.特工.樱羽艾玛.异常成长.异常能力, {回声:page})
+    assert.equal(data.特工.二阶堂希罗.异常成长, undefined, 'no anomaly yet, no pages')
+    assert.equal(data.特工.高坂月.备注, '')
+    updated.cardDefinitionSnapshot = next
+    assert.deepEqual(await runtime.prepare(updated,next,updated),updated)
+  } finally {runtime.dispose()}
+  assert.throws(() => validateStateMigrations([{id:'x',operations:[{op:'add',path:'/a/*',value:1}]}]), /不能是 \*/)
+  assert.throws(() => validateStateMigrations([{id:'x',operations:[{op:'add',path:'/a/*/b',value:1,when:{path:'/a/*/*/c',equals:1}}]}]), /when/)
 })
 
 // Every value a save holds is a token ("t" and a number, or a number) found once: after an update each token is still in
@@ -135,12 +230,13 @@ const leaves = (value, out = []) => {
 }
 function assertKept(before, updated) {
   const tokens = leaves(before.messages[0].variables[0].stat_data).filter(token => /^(t|drop)/.test(token))
-  for (const snapshot of [updated.messages[0].variables[0], updated.timeline[0].variables, updated.rollbackUndo.variables]) {
+  const snapshots = [updated.messages[0].variables[0], updated.timeline[0].variables, updated.rollbackUndo.variables]
+  for (const snapshot of snapshots) {
     const now = leaves(snapshot.stat_data)
     for (const token of tokens) assert.equal(now.includes(token), !token.startsWith('drop'), token + ' in ' + JSON.stringify(snapshot.stat_data))
   }
 }
-function withSteps(shape, plans) { return {...card(shape), extensions: {dsh_tavern: {stateMigrations: plans}}} }
+const withSteps = (shape, plans) => ({...card(shape), extensions: {dsh_tavern: {stateMigrations: plans}}})
 
 test('an update keeps every value the card\'s steps do not remove, whatever shape the new card has', async () => {
   const runtime = createLiveCardUpdate()
@@ -153,11 +249,13 @@ test('an update keeps every value the card\'s steps do not remove, whatever shap
     ['a meter with one half', {cur:0}, {cur:'t1'}, withSteps({hp:'0/0'}, [{id:'meter',operations:[{op:'meter',current:'/cur',cap:'/cap',path:'/hp'}]}])],
     ['a meter whose target is taken', {cur:0,cap:0,hp:''}, {cur:7,cap:9,hp:'t1'}, withSteps({hp:''}, [{id:'meter',operations:[{op:'meter',current:'/cur',cap:'/cap',path:'/hp'}]}])],
     ['a path through a list', {列表:[]}, {列表:[{x:'t1'}]}, withSteps({列表:[]}, [{id:'l',operations:[{op:'move',from:'/列表/0/x',path:'/x'}]}])],
-    ['a remove the card wrote', {旧:0,留:0}, {旧:'drop1',留:'t2'}, withSteps({留:0}, [{id:'r',operations:[{op:'remove',path:'/旧'}]}])]
+    ['a remove the card wrote', {旧:0,留:0}, {旧:'drop1',留:'t2'}, withSteps({留:0}, [{id:'r',operations:[{op:'remove',path:'/旧'}]}])],
+    ['moves into a new collection, for every member', {特工:{玩家:{嘉奖:0}}}, {特工:{玩家:{嘉奖:'t1'},艾玛:{嘉奖:'t2'}}},
+      withSteps({特工:{'{{user}}':{奖励:{嘉奖:0}}}}, [{id:'g',operations:[{op:'move',from:'/特工/玩家',path:'/特工/{{user}}'},{op:'move',from:'/特工/*/嘉奖',path:'/特工/*/奖励/嘉奖'}]}])]
   ]
   try {
     for (const [name, old, played, next] of cases) {
-      const game = chat(card(old), played)
+      const game = {...chat(card(old), played), macroState: {userName: '高坂月'}}
       const updated = await runtime.prepare(game, next)
       assert.doesNotThrow(() => assertKept(game, updated), name)
     }
@@ -167,15 +265,16 @@ test('an update keeps every value the card\'s steps do not remove, whatever shap
 test('a move fills a target that still holds the card\'s initial value: a rename the card explains in a later version', async () => {
   const runtime = createLiveCardUpdate()
   try {
-    const renamed = await runtime.prepare(chat(card({好感度:0}), {好感度:57}), withSteps({好感:0}, []))
-    assert.deepEqual(renamed.messages[0].variables[0].stat_data, {好感度:57, 好感:0}, 'the card did not say, so the old value stays where it was')
+    const game = chat(card({好感度:0}), {好感度:57})
+    const renamed = await runtime.prepare(game, withSteps({好感:0}, []))
+    assert.deepEqual(renamed.messages[0].variables[0].stat_data, {好感:0, 好感度:57}, 'the card did not say, so the old value stays where it was')
     const explained = await runtime.prepare(renamed, withSteps({好感:0}, [{id:'rename',operations:[{op:'move',from:'/好感度',path:'/好感'}]}]))
     assert.deepEqual(explained.messages[0].variables[0].stat_data, {好感:57})
   } finally {runtime.dispose()}
 })
 
-// A chain that moves a field out and later back: a stale update left a blank where the field was (the initial value it
-// filled in); the next update moves the field over it and ends as a direct update.
+// The triangle-agency chain: party-v1 moved /特工 into /特工表 and flatten-v1 moved it back to /特工. A stale update left a
+// blank /特工 (the initial value it filled in); the next update moves the sheet over it and ends as a direct update.
 test('a step moves over a blank the previous update filled in, so a stale card and then the fixed one end as the fixed one alone', async () => {
   const runtime = createLiveCardUpdate()
   try {
@@ -184,8 +283,8 @@ test('a step moves over a blank the previous update filled in, so a stale card a
     const flatten = {id:'flatten-v1',operations:[{op:'move',from:'/特工表',path:'/特工'}]}
     const fixed = withSteps({特工:{玩家:{姓名:'',嘉奖:0}}}, [party, flatten])
     const staleOnce = await runtime.prepare(game, withSteps(old, [party]))
-    for (const updated of [await runtime.prepare(game, fixed), await runtime.prepare(staleOnce, fixed)])
-      assert.deepEqual(updated.messages[0].variables[0].stat_data, {特工:{玩家:{姓名:'高坂月',嘉奖:57}}})
+    const direct = await runtime.prepare(game, fixed), later = await runtime.prepare(staleOnce, fixed)
+    for (const updated of [direct, later]) assert.deepEqual(updated.messages[0].variables[0].stat_data, {特工:{玩家:{姓名:'高坂月',嘉奖:57}}})
   } finally {runtime.dispose()}
 })
 
