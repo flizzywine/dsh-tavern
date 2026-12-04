@@ -17,6 +17,30 @@ export function figureImageReferenceMedia(extension) {
   return [extension?.referenceImage, ...(extension?.outfits || []).map(outfit => outfit?.characterOutfitImage)].map(image => image?.media).filter(Boolean)
 }
 
+const FIGURE_COLORS = ['#a3508d','#3e6daf','#a85b30','#267856','#8051b0','#aa4958','#26788a','#85702a','#806145','#47713e','#6066b0','#b04473']
+
+// Select the colour farthest from its closest neighbour (red-mean RGB distance).
+export function allocateFigureColor(used) {
+  const rgb = hex => [1,3,5].map(index => parseInt(hex.slice(index,index+2),16))
+  const distance = ([r,g,b], [x,y,z]) => {
+    const mean = (r+x)/2
+    return (2+mean/256)*(r-x)**2 + 4*(g-y)**2 + (2+(255-mean)/256)*(b-z)**2
+  }
+  const neighbours = [...used].filter(Boolean).map(rgb)
+  let best = FIGURE_COLORS[0], clearance = -1
+  const consider = color => {
+    const point = rgb(color)
+    const score = neighbours.reduce((nearest, other) => Math.min(nearest,distance(point,other)), Infinity)
+    if (score > clearance) {best = color; clearance = score}
+  }
+  for (const color of FIGURE_COLORS) consider(color)
+  // Large casts can exhaust the curated colours; keep looking for an unused shade.
+  if (!clearance) for (let r = 32; r <= 192; r += 16) for (let g = 48; g <= 128; g += 16) for (let b = 48; b <= 192; b += 16) {
+    if (Math.max(r,g,b)-Math.min(r,g,b) >= 40) consider('#'+[r,g,b].map(n => n.toString(16)).join(''))
+  }
+  return best
+}
+
 // no 优先级 — the lamp mode is the whole figure recall.
 export function validateFigureRecall(value, path = '$') {
   shape(value, ['mode'], ['mode'], path)

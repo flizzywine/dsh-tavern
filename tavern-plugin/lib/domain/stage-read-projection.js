@@ -10,7 +10,7 @@ export const stageReadHeaderFields = [
   'backgroundConfigVersion','conversationFeaturesVersion','requestMode','macroState',
   'timeline.branchId','timeline.revision','timeline.operations','regenInProgress',
   'cardDefinitionSnapshot','runtimePresetSnapshot','openingWorldbookSnapshot','openingText',
-  'presentation','foregroundCapabilities','variables','promptTemplateInitialVariables','ledger','mvu.enabled','mvu.owner',
+  'presentation','foregroundCapabilities','temporarySpeakerColors','variables','promptTemplateInitialVariables','ledger','mvu.enabled','mvu.owner',
   'tavernHelperLifecycleRevision','updatedAt'
 ]
 export const stageReadIdentityFields = ['id','role','turn','greeting','swipeId','swipes','sourceText','text','polishedFrom']

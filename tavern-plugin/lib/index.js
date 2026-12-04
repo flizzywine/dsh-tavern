@@ -264,7 +264,8 @@ import { createCardScripts } from './card-scripts.js'
 import { createTavernScriptDispatch } from './domain/tavern-script-dispatch.js'
 import { createTavernExtensionSettings } from './domain/tavern-extension-settings.js'
 import { createDialogueBubblePresets, DEFAULT_BUBBLE_TEMPLATE } from './domain/dialogue-bubble-presets.js'
-import { bubbleCharacter } from '../src/client/bubble-line.cjs'
+import { bubbleCharacter, parseBubbles } from '../src/client/bubble-line.cjs'
+import { allocateFigureColor } from '../packages/dsh-asset-library/lib/asset-packs/figure.js'
 import { modLibrary } from './mod-library.js'
 import { normalizeBubbleConfig, bubbleVoiceSwitches, effectiveBubbleMoods, resolveBubbleMood, bubbleInstructionPreview, bubbleInjection, readDialogueBubblePlacement } from './domain/dialogue-bubbles.js'
 import { CARD_ID, createCardStorage } from './card-storage.js'
@@ -3561,6 +3562,20 @@ export async function apply(ctx) {
 
   const prepStage = (name, operation) => requestPerformance.stage(name, operation)
   const turnOrchestrator = createTurnOrchestrator({
+    recordSpeakerColors: (chat, text) => containStage('speaker-colors', async () => {
+      const speakers = parseBubbles(text).filter(row => row.kind === 'bubble' && row.alias && row.name)
+      if (!speakers.length || !chat.cardPath) return
+      const config = await dialogueBubbles.read(chat.cardPath)
+      if (!config.enabled) return
+      const colors = new Map(Object.entries(chat.temporarySpeakerColors || {}))
+      const used = [...config.characters.map(row => row.color), ...colors.values()]
+      for (const speaker of speakers) if (!colors.has(speaker.alias) && !bubbleCharacter(config, speaker)) {
+        const color = allocateFigureColor(used)
+        colors.set(speaker.alias, color)
+        used.push(color)
+        chat.temporarySpeakerColors = Object.fromEntries(colors)
+      }
+    }),
     // Either direction needs submit_story declared: output to submit this turn,
     // input because the replayed history calls name that tool.
     prepareBodyGeneration: sessionId => prepStage('prep.stagePre', () => pluginBodyGeneration.prepare(sessionId)),

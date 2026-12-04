@@ -55,11 +55,7 @@ function bubbleMoodBadge(word, moods, config, alias) {
 }
 // one rule. A speaker's colour is its figure's image colour as
 // the host projected it for this card; readability is resolved on screen against the actual background
-// (figure-color-contrast.js), not from scheme tokens (the host's character.ink is no longer read). A speaker without a figure
-// has no image colour: the fallback token (ui-design §2.4), and its name stays in the reading ink.
-function bubbleColor(character) {
-    return character?.color || "var(--fork-figure-fallback)";
-}
+// (figure-color-contrast.js), not from scheme tokens. Temporary speakers use their conversation colour.
 // Per-session bubble settings, shared by every rendered message.
 const bubbleStore = (function () {
     const entries = new Map();
@@ -96,7 +92,7 @@ const bubbleStore = (function () {
                 const refresh = () => load(sessionId, true);
                 const timer = setInterval(refresh, 60000);
                 timer.unref?.();
-                const resourceChanged = event => { if (tavernDataChangeAffects(event, ["cards", "worldbooks", "asset-packs"])) refresh(); };
+                const resourceChanged = event => { if (tavernDataChangeAffects(event, ["cards", "worldbooks", "asset-packs", "chats"])) refresh(); };
                 if (typeof document !== "undefined") document.addEventListener("visibilitychange", refresh);
                 window.addEventListener("dsh-tavern-data-changed", resourceChanged);
                 watch = {count:0, stop() {
@@ -113,7 +109,8 @@ const bubbleStore = (function () {
             if (data.cardPath) for (const [id, entry] of entries) {
                 if (entry.data && entry.data.cardPath === data.cardPath) entries.set(id, { loading: false, data: { ...entry.data, config: data.config, instruction: data.instruction, injection: data.injection } });
             }
-            remember(sessionId, { loading: false, data: data }); emit();
+            const temporarySpeakerColors = entries.get(sessionId)?.data?.temporarySpeakerColors;
+            remember(sessionId, { loading: false, data: {temporarySpeakerColors, ...data} }); emit();
         },
         invalidate(sessionId) { entries.delete(sessionId); emit(); }
     };
@@ -368,7 +365,9 @@ function BubbleRow(props) {
     const h = React.createElement;
     const segment = props.segment, config = props.config;
     const character = bubbleCharacter(config,segment);
-    const color = character && character.color || bubbleColor(character), figureName = Boolean(character && character.color);
+    const savedColors = config?.temporarySpeakerColors;
+    const imageColor = character ? character.color : savedColors && Object.hasOwn(savedColors, segment.alias) ? savedColors[segment.alias] : undefined;
+    const color = imageColor || "var(--fork-figure-fallback)", figureName = Boolean(imageColor);
     const name = bubbleDisplayName(segment, config);
     const chars = Array.from(name);
     const moods = bubbleMoodList(config, character?.alias);
@@ -481,10 +480,11 @@ function bubbleMessageSelector(segments) {
     const speakers = segments.filter(segment => segment.kind === "bubble");
     let signature, selected;
     return data => {
-        const config = data && data.config;
+        const config = data?.config, colors = data?.temporarySpeakerColors;
         const next = data ? { cardPath: data.cardPath, config: config ? {
             enabled: config.enabled, voice: config.voice, moods: config.moods, emotions: config.emotions,
-            characters: [...new Set(speakers.map(segment => bubbleCharacter(config,segment)).filter(Boolean))]
+            characters: [...new Set(speakers.map(segment => bubbleCharacter(config,segment)).filter(Boolean))],
+            temporarySpeakerColors: colors && Object.fromEntries(speakers.filter(({alias}) => Object.hasOwn(colors, alias)).map(({alias}) => [alias, colors[alias]]))
         } : null } : null;
         const key = JSON.stringify(next);
         if (key !== signature) { signature = key; selected = next; }
