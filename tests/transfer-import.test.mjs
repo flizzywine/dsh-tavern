@@ -156,7 +156,7 @@ function bundleFrom(env, selection) {
   })
 }
 
-test('目录列出可导出板块与条目，未支持的板块也保留位置', async () => {
+test('目录列出可导出板块与条目，场景配图随对话与存档打包不单独占位', async () => {
   const { catalog } = environment()
   const { parts } = await catalog.listParts()
   const byKind = Object.fromEntries(parts.map(part => [part.kind, part]))
@@ -165,10 +165,10 @@ test('目录列出可导出板块与条目，未支持的板块也保留位置',
   assert.equal(byKind.presets.items[0].title, '默认')
   assert.equal(byKind.regex.items[0].title, '去掉思维链')
   assert.equal(byKind.chats.supported, true, '对话与存档已加入')
+  assert.match(byKind.chats.note, /场景配图/)
+  assert.match(byKind.chats.note, /含对话配图/)
   assert.equal(byKind.plugins.supported, true, '插件已加入')
-  assert.equal(byKind.scene.supported, false, '配图不单独成项')
-  assert.equal(byKind.scene.items.length, 0)
-  assert.match(byKind.scene.note, /含对话配图/)
+  assert.equal(byKind.scene, undefined, '不再保留未实现的场景配图占位项')
 })
 
 test('预览指出同名冲突，应用时全部新建、不覆盖，并在写设置前备份', async () => {
