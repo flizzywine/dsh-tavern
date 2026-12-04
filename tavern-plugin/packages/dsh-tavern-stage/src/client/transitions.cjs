@@ -42,17 +42,17 @@ function dispose() {
     disposed = true;
     releaseAll(new Set([...timers, ...animations]));
 }
-// skin transitions. The system's reduced-motion preference (a
-// short fade instead, theme.css «stage skin: transitions») and CONFIG 减少动态 (no transition) as one value.
-const SKIN_TX_REDUCED_MS = 150;
-function skinTxSystemReduced() {
-    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// skin transitions: 应用内 CONFIG「减少动态」（同步至 <html data-dsh-motion="reduced">）为唯一关闭动效开关，
+// 不因系统 prefers-reduced-motion 而隐式关闭舞台转场。
+function skinTxReduced(reducedMotion) {
+    if (reducedMotion) return true;
+    return Boolean(typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced');
 }
 // How long a surface's leave keeps it mounted: 0 = it goes at once (no leave declared, or CONFIG 减少动态).
 function skinTxLeaveMs(skin, surface, reducedMotion) {
     const leave = skin?.transitions?.[surface]?.leave;
-    if (!leave || reducedMotion) return 0;
-    return skinTxSystemReduced() ? SKIN_TX_REDUCED_MS : (leave.delay || 0) + leave.ms;
+    if (!leave || skinTxReduced(reducedMotion)) return 0;
+    return (leave.delay || 0) + leave.ms;
 }
 // A surface that closes keeps rendering (data-leaving, inert) for its leave: derived in render, so the same instance stays
 // mounted (its scroll and focus state) and reopening during the leave simply plays the enter again.
@@ -79,7 +79,7 @@ function useSkinSweep(skin, events, reducedMotion, speaker) {
     const eventSignature = events ? Object.keys(events).sort().map(key => key + '=' + String(events[key])).join('|') : '';
     React.useEffect(() => {
         const before = previous.current, said = spoke.current; previous.current = events; spoke.current = speaker;
-        if (disposed || !before || !transitions || reducedMotion || skinTxSystemReduced()) return;
+        if (disposed || !before || !transitions || skinTxReduced(reducedMotion)) return;
         for (const [surface, value] of Object.entries(events)) {
             if (before[surface] === value) continue;
             const phase = surface === 'page' ? 'enter' : value ? 'enter' : 'leave';
@@ -179,7 +179,7 @@ function useSkinParts(rootRef, skin, events, reducedMotion) {
     React.useLayoutEffect(() => {
         const before = previous.current; previous.current = events;
         const root = rootRef.current;
-        if (disposed || !root || !transitions || reducedMotion || skinTxSystemReduced()) return;
+        if (disposed || !root || !transitions || skinTxReduced(reducedMotion)) return;
         for (const [surface, selector] of Object.entries(SKIN_TX_PART_SURFACES)) {
             const open = Boolean(events[surface]);
             if (open === Boolean(before[surface])) continue;

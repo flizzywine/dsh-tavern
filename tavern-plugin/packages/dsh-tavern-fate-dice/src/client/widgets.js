@@ -152,7 +152,7 @@ function LiveRollBanner(props) {
       }, 3600)
       return () => clearTimeout(hider)
     }
-    const reduced = fdSafe(() => typeof window !== 'undefined' && Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), false)
+    const reduced = fdSafe(() => typeof document !== 'undefined' && Boolean(document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced'), false)
     if (animation === 'none' || reduced) {
       setRolling(false)
       return undefined

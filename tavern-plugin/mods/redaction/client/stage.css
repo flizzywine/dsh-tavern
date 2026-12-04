@@ -18,4 +18,4 @@
 .fork-redact[data-redact="glitch"][data-revealed]:not([data-fresh]) { text-decoration: underline 1px color-mix(in srgb, var(--redact-accent) 60%, transparent); text-underline-offset: .2em; }
 /* only the shadow moves: a moving box would never settle for a pointer */
 @keyframes fork-redact-jitter { 33% { text-shadow: .09em .02em color-mix(in srgb, var(--redact-accent) 70%, transparent), -.03em 0 rgb(0 160 200 / .45); } 66% { text-shadow: -.02em -.02em color-mix(in srgb, var(--redact-accent) 70%, transparent), -.09em 0 rgb(0 160 200 / .45); } }
-@media (prefers-reduced-motion: reduce) { .fork-redact[data-redact="glitch"] { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-redact[data-redact="glitch"] { animation: none; }

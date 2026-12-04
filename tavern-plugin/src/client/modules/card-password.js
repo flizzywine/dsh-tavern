@@ -54,7 +54,7 @@ function beginTavernCardImportProgress(name, options = {}) {
     const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:12px;margin:16px 0';
     const spinner = document.createElement('span'); spinner.className = 'dsh-tavern-card-import-progress-spinner'; spinner.setAttribute('aria-hidden', 'true');
     spinner.style.cssText = 'display:block;width:24px;height:24px;box-sizing:border-box;flex:none;border:3px solid #ccc;border-top-color:#c77855;border-radius:50%';
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduced = typeof dshReducedMotion === 'function' ? dshReducedMotion() : document.documentElement?.getAttribute?.('data-dsh-motion') === 'reduced';
     const animation = !reduced && spinner.animate?.([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 800, iterations: Infinity });
     const status = document.createElement('div'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.textContent = '正在准备导入…';
     const hint = document.createElement('div'); hint.textContent = '大卡包可能需要一会儿，请保持页面打开。';

@@ -325,4 +325,6 @@ div.fork-check-ledger-head:hover { background: none; }
 .fork-check-show { --check-show-mark: var(--gal-ui-accent); position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; font-family: var(--gal-check-show-font); }
 .fork-check-show[hidden] { display: none; }
 .fork-check-show-field { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+:root[data-dsh-motion="reduced"] .fork-check-card,
+.fork-gal-stage[data-reduced-motion] .fork-check-card { animation: none; transition: none; }
 /* ==== end check outcome performance ==== */

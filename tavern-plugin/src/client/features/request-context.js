@@ -541,7 +541,7 @@
                 const h0 = prevHeightRef.current;
                 prevHeightRef.current = null;
                 if (!stage || !(h0 > 0) || typeof stage.animate !== "function") return;
-                const reduced = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                const reduced = typeof dshReducedMotion === "function" ? dshReducedMotion() : Boolean(typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced");
                 if (reduced) return;
                 const h1 = stage.offsetHeight;
                 if (!(h1 > 0) || h0 === h1) return;

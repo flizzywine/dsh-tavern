@@ -901,8 +901,6 @@ function useWidgetStage(props) {
         phoneModReads.set(readScope,next);setPhoneReads({scope:readScope,marks:next});
     };
     const [foreground,setForeground]=React.useState(!document.hidden);
-    const motionQuery=React.useMemo(()=>matchMedia('(prefers-reduced-motion: reduce)'),[]);
-    React.useEffect(()=>{const change=()=>redraw(n=>n+1);motionQuery.addEventListener?.('change',change);return()=>motionQuery.removeEventListener?.('change',change);},[motionQuery]);
     const audioEvents=React.useRef(new Map());
     const lastPositions=React.useRef(new Map()), previousInput=React.useRef(''), focusReturn=React.useRef(null), enabledBefore=React.useRef(props.enabled);
     React.useEffect(()=>{const wake=()=>setForeground(!document.hidden);document.addEventListener('visibilitychange',wake);return()=>document.removeEventListener('visibilitychange',wake);},[]);
@@ -1272,7 +1270,7 @@ function useWidgetStage(props) {
         if (state==='compact') compacts++;
         if (bounds) {if (surface==='stage') lastPositions.current.set(item.key,bounds);occupied.push({...bounds,height:bounds.height+8});}
         const suspended=paused || item.checking || state==='hidden' || state==='compact' && !declaration.compact;
-        const reducedMotion=props.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const reducedMotion=Boolean(props.reducedMotion || (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced'));
         const presentation={state,bounds:{width:bounds?.width || declaration.open.width,height:bounds?.height || declaration.open.height},surface,...(device ? {device} : {}),pinned:entry.pinned,attention:stageWidgetAttention(entry,cursor),suspended,
             reducedMotion,transitionMs:props.mode!=='live' || paused || state!==entry.requestedState ? 0 : reducedMotion ? 100 : 160};
         const isReady=ready[item.identity]===true && !failed[item.identity];

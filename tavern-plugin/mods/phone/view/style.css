@@ -578,12 +578,10 @@ article.sent { animation: sent 240ms var(--ease) both; }
 body[data-motion=reduced] article.enter, body[data-motion=reduced] article.sent { animation: swap 100ms linear both; }
 body[data-motion=reduced] .dots i { animation: calm 1.6s linear infinite; }
 body[data-motion=reduced] .typing-bubble { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  article.enter, article.sent { animation: swap 100ms linear both; }
-  .dots i { animation: calm 1.6s linear infinite; }
-  .typing-bubble { animation: none; }
-  #send svg { transition: none; }
-}
+  :root[data-dsh-motion="reduced"] article.enter, :root[data-dsh-motion="reduced"] article.sent { animation: swap 100ms linear both; }
+  :root[data-dsh-motion="reduced"] .dots i { animation: calm 1.6s linear infinite; }
+  :root[data-dsh-motion="reduced"] .typing-bubble { animation: none; }
+  :root[data-dsh-motion="reduced"] #send svg { transition: none; }
 
 article[data-form=voice] .bubble { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 article[data-form=voice] .voice { margin: 0; background: none; min-height: 30px; }
@@ -875,7 +873,7 @@ body[data-motion=reduced][data-call-sheet] #phone-app { animation-duration: 120m
 #call[data-look="ringing"] .ft-shutter { visibility: hidden; }
 #call[data-look="ended"] .ft-keys button svg { opacity: .62; }
 #call[data-look="ended"] #ft-end { background: rgb(150 32 34 / .88); }
-@media (prefers-reduced-motion: reduce) { .call-ring { transition: none; animation: none !important; } }
+:root[data-dsh-motion="reduced"] .call-ring { transition: none; animation: none !important; }
 /* ---------- 照片 app: the iOS 26 Photos 图库, in iOS points (--pt) as measured
    from MacRumors' iOS 26 screenshots - five square columns 1 pt apart, the large title with the count at top left, glass
    round buttons, a full-screen viewer with glass bars. Static glass (no backdrop-filter). ---------- */

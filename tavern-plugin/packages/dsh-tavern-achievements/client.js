@@ -270,7 +270,7 @@ window.__ModuleLoader__.load({
           document.body.append(layer)
           if (layer.hasAttribute('popover')) layer.showPopover()
 
-          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          const reduced = document.documentElement?.getAttribute('data-dsh-motion') === 'reduced'
           if (typeof card.animate === 'function') {
             const enter = [{ opacity: 0 }, { opacity: 1 }]
             if (!reduced) {

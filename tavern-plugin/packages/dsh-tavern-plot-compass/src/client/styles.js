@@ -1649,6 +1649,10 @@ const PC_CSS_TEXT = `
   body.dsh-tavern-shell-active [data-sidebar-right-panel] .pc-root button.pc-tab { min-height: 30px; padding: 4px 6px; }
   .pc-row { align-items: flex-start; }
 }
+:root[data-dsh-motion="reduced"] .pc-root :is(.pc-tab, .pc-btn, .pc-toggle, .pc-chip, .pc-row, .pc-card, .pc-popover, .pc-stream-cursor, .dsh-pc-spinner) {
+  animation: none !important;
+  transition: none !important;
+}
 `
 
 function pcEnsureStyleInjected() {

@@ -206,7 +206,7 @@ function measureCardStageLayout(box) {
 
 function cardStageHostState(view, layout) {
     const dark = document.body && document.body.hasAttribute("data-ds-dark-theme");
-    const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const reducedMotion = typeof dshReducedMotion === "function" ? dshReducedMotion() : Boolean(document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced");
     return {
         scheme: dark ? "dark" : "light",
         reducedMotion,

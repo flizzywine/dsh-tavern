@@ -483,3 +483,88 @@ test('高频舞台、主界面与命运之骰动效全部使用合成层属性�
   checkKf(fateDiceStyles, 'fd-theater-kicker-in', [/letter-spacing/], /scale/)
   checkKf(fateDiceStyles, 'fd-theater-readout-in', [/filter\s*:/], /transform/)
 })
+
+test('减少动态策略收敛为唯一 data-dsh-motion 事实源：无 update:none 死代码且 stageReading 实时同步至 html', async t => {
+  const galStageSource = await readFile(new URL('../tavern-plugin/src/client/gal-stage.js', import.meta.url), 'utf8')
+  const themeCss = await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+  const fateDiceStyles = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-fate-dice/src/client/styles.js', import.meta.url), 'utf8')
+  const plotCompassStyles = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/src/client/styles.js', import.meta.url), 'utf8')
+  const damperStyles = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-narrative-damper/src/client/styles.js', import.meta.url), 'utf8')
+  const fontPickerCss = await readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/src/font-picker.css', import.meta.url), 'utf8')
+  const ttsCss = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-tts/src/client.css', import.meta.url), 'utf8')
+
+  const stripComments = css => css.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const [name, css] of [
+    ['tavern.css', tavernCss],
+    ['themes.css', stageThemesCss],
+    ['paper.css', paperCss],
+    ['font-picker.css', fontPickerCss],
+    ['tts/client.css', ttsCss],
+    ['fate-dice/styles.js', fateDiceStyles],
+    ['plot-compass/styles.js', plotCompassStyles],
+    ['narrative-damper/styles.js', damperStyles],
+  ]) {
+    const clean = stripComments(css)
+    assert.doesNotMatch(clean, /update\s*:\s*none/, `${name} 不再保留 update:none 死代码`)
+    assert.doesNotMatch(clean, /@media[^{]*prefers-reduced-motion/, `${name} 不再直接使用 prefers-reduced-motion 媒体查询`)
+    assert.match(clean, /:root\[data-dsh-motion="reduced"\]/, `${name} 接入统一 data-dsh-motion="reduced"`)
+  }
+  const cleanTheme = stripComments(themeCss)
+  assert.doesNotMatch(cleanTheme, /update\s*:\s*none/, 'theme.css 不再保留 update:none 死代码')
+  const themeReducedBlocks = cleanTheme.match(/@media[^{]*prefers-reduced-motion[^{]*\{[^}]*\}/g) || []
+  assert.equal(themeReducedBlocks.length, 1, 'theme.css 仅保留宿主 _turnStatus 反向补偿一条系统查询')
+  assert.match(themeReducedBlocks[0], /:root:not\(\[data-dsh-motion="reduced"\]\).*_turnStatus/, '宿主思考微光补偿受 data-dsh-motion 守卫')
+
+  // 验证 stageReading 与 document.documentElement[data-dsh-motion] 实时联动
+  const attrs = new Map(), storage = new Map(), storageListeners = []
+  const doc = {
+    documentElement: {
+      setAttribute: (k, v) => attrs.set(k, v),
+      removeAttribute: k => attrs.delete(k),
+      getAttribute: k => attrs.has(k) ? attrs.get(k) : null,
+    },
+  }
+  const win = { addEventListener: (k, fn) => { if (k === 'storage') storageListeners.push(fn) } }
+  const blockStart = galStageSource.indexOf('const STAGE_READING_DEFAULTS')
+  const blockEnd = galStageSource.indexOf('function useStageReading')
+  const ctx = {
+    window: win, document: doc,
+    STAGE_AUTO: { wait: 700, speed: 1.3 },
+    stageAutoDelay: () => 0,
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+  }
+  const { stageReading, dshReducedMotion } = vm.runInNewContext(
+    `${galStageSource.slice(blockStart, blockEnd)}\n;({ stageReading, dshReducedMotion })`,
+    ctx
+  )
+  assert.equal(attrs.get('data-dsh-motion'), undefined, '默认不开启减少动态')
+  assert.equal(dshReducedMotion(), false)
+  let notified = null
+  const off = win.__dshTavernMotion.subscribe(v => { notified = v })
+  win.__dshTavernMotion.setReduced(true)
+  assert.equal(attrs.get('data-dsh-motion'), 'reduced', '开启减少动态后立即同步至 html 属性')
+  assert.equal(dshReducedMotion(), true)
+  assert.equal(notified, true)
+
+  // 模拟另一标签页关闭减少动态
+  storage.set('fork-stage-reading', JSON.stringify({ reducedMotion: false, v: 2 }))
+  for (const fn of storageListeners) fn({ key: 'fork-stage-reading' })
+  assert.equal(attrs.get('data-dsh-motion'), undefined, '跨标签页 storage 变更后同步撤销属性')
+  assert.equal(stageReading.get().reducedMotion, false)
+  assert.equal(notified, false)
+  off()
+
+  // 真实浏览器：系统 prefers-reduced-motion: reduce 不会隐藏投骰剧场，仅应用内 data-dsh-motion="reduced" 生效
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ reducedMotion: 'reduce' })
+  const page = await context.newPage()
+  const cssTextMatch = fateDiceStyles.match(/const CSS_TEXT = `([\s\S]*?)`\s*\n/)
+  assert.ok(cssTextMatch)
+  await page.setContent(`<!doctype html><html><head><style>${cssTextMatch[1]}</style></head><body><div class="fd-floor-roll-overlay"></div></body></html>`)
+  const underOsReduce = await page.evaluate(() => getComputedStyle(document.querySelector('.fd-floor-roll-overlay')).display)
+  assert.notEqual(underOsReduce, 'none', '仅系统开启减弱动效时投骰剧场保持正常显示')
+  await page.evaluate(() => document.documentElement.setAttribute('data-dsh-motion', 'reduced'))
+  const underAppReduce = await page.evaluate(() => getComputedStyle(document.querySelector('.fd-floor-roll-overlay')).display)
+  assert.equal(underAppReduce, 'none', '开启应用内 data-dsh-motion="reduced" 后投骰剧场按预期隐藏')
+})

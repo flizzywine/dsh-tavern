@@ -947,7 +947,7 @@ function versionsOf(jobId) {
     }
 
     function animateMediaFrom(element, box, reverse = false) {
-      if (!element?.animate || !box?.width || !box.height || matchMedia('(prefers-reduced-motion: reduce)').matches) return null
+      if (!element?.animate || !box?.width || !box.height || document.documentElement?.getAttribute('data-dsh-motion') === 'reduced') return null
       const target = element.getBoundingClientRect()
       if (!target.width || !target.height) return null
       const thumb = { transformOrigin: 'top left', transform: 'translate(' + (box.x - target.x) + 'px,' + (box.y - target.y) + 'px) scale(' +
@@ -964,7 +964,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-image-viewer[open] { opacity: 1; }
 .dti-image-viewer[data-returning] .dti-viewer-picture { z-index: 2; }
 @starting-style { .dti-image-viewer[open] { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .dti-image-viewer { transition-duration: .1s; } }
+:root[data-dsh-motion="reduced"] .dti-image-viewer { transition-duration: .1s; }
 .dti-viewer-layout { box-sizing: border-box; width: 100%; height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px; padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 .dti-viewer-header, .dti-viewer-toolbar, .dti-viewer-group { display: flex; align-items: center; }
 .dti-viewer-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding-inline-start: 8px; }
@@ -993,7 +993,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 .dti-viewer-neighbor svg { width: 16px; height: 16px; }
 .dti-viewer-layout:is(:not([data-neighbors=side]), [data-zoomed]) .dti-viewer-neighbor { display: none; }
 .dti-viewer-layout:not([data-neighbors=bottom], [data-zoomed]) .dti-viewer-pagination { display: none; }
-@media (prefers-reduced-motion: no-preference) { .dti-viewer-neighbor img { transition: opacity .18s ease; } }
+:root:not([data-dsh-motion="reduced"]) .dti-viewer-neighbor img { transition: opacity .18s ease; }
 .dti-viewer-toolbar { justify-content: center; gap: 6px 11px; flex-wrap: wrap; }
 .dti-viewer-group { gap: 4px; }
 .dti-viewer-group + .dti-viewer-group { border-inline-start: .5px solid #43464d; padding-inline-start: 11px; }

@@ -1580,11 +1580,9 @@ article.dsh-tavern-story-floor {
     gap: 7px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .fd-floor-roll-overlay {
+  :root[data-dsh-motion="reduced"] .fd-floor-roll-overlay {
     display: none;
   }
-}
 
 /* ---------- 发前暂停闸门：锚定投骰剧场正下方的同源逆命裁定台 ----------
  * 1) 有 3D 投骰剧场时（.is-docked）：覆层背景完全透明、不模糊也不遮挡上方舞台，
@@ -1868,9 +1866,7 @@ article.dsh-tavern-story-floor {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fd-floor-roll-overlay { display: none; }
-}
+  :root[data-dsh-motion="reduced"] .fd-floor-roll-overlay { display: none; }
 
 /* ---------- WebGL2 HDR 3D 命运真骰内嵌舞台 & 手动按钮长按蓄力进度 ---------- */
 .fd-3d-stage {
@@ -2081,9 +2077,7 @@ article.dsh-tavern-story-floor {
   border: 1px solid color-mix(in srgb, var(--fd-ok, #2f8f66) 32%, transparent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fd-die-svg.is-rolling, .fd-die-svg.is-settled, .fd-live-card, .fd-composer-popover { animation: none !important; }
-}
+  :root[data-dsh-motion="reduced"] .fd-die-svg.is-rolling, :root[data-dsh-motion="reduced"] .fd-die-svg.is-settled, :root[data-dsh-motion="reduced"] .fd-live-card, :root[data-dsh-motion="reduced"] .fd-composer-popover { animation: none !important; }
 /* 单回合多判定方案详解卡 & 楼层多判定切换条 */
 .fd-mode-card {
   display: flex;

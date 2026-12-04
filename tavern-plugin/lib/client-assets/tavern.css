@@ -146,7 +146,7 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-image-pending-cancel { margin-left: auto; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 12px; cursor: pointer; }
 .dsh-tavern-image-pending-cancel:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-tavern-image-pending-cancel:disabled { opacity: .5; cursor: default; }
-@media (prefers-reduced-motion: reduce) { .dsh-tavern-image-pending-frame::after, .dsh-tavern-image-pending-spinner { animation: none; } .dsh-tavern-image-pending-frame::after { display: none; } }
+:root[data-dsh-motion="reduced"] .dsh-tavern-image-pending-frame::after, :root[data-dsh-motion="reduced"] .dsh-tavern-image-pending-spinner { animation: none; } :root[data-dsh-motion="reduced"] .dsh-tavern-image-pending-frame::after { display: none; }
 /* 插图按正文栏宽显示，最大约 640px、七成屏高（参考 weixinlll/dsh-tavern-image：原来 320×240 的预览太小，插件作者只能用 !important 放大）。
    不用 min() 里套 svh：部分手机 WebView 不认，整条声明会失效。 */
 .dsh-tavern-illustration img { display: block; width: auto; height: auto; max-width: min(100%, 640px); max-height: 70vh; object-fit: contain; border-radius: 12px; }
@@ -303,7 +303,7 @@ body.dsh-tavern-sessions-pending [data-phase="hero"] > *, body.dsh-tavern-sessio
 body.dsh-tavern-sessions-pending [data-phase="hero"]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(460px, 80vw); aspect-ratio: 715 / 200; background: var(--dsh-tavern-lockup) center / contain no-repeat; pointer-events: none; animation: dsh-tavern-logo-breathe 1.8s ease-in-out infinite; }
 [data-ds-dark-theme] body.dsh-tavern-sessions-pending [data-phase="hero"]::after, body[data-ds-dark-theme].dsh-tavern-sessions-pending [data-phase="hero"]::after { background-image: var(--dsh-tavern-lockup-dark); }
 @keyframes dsh-tavern-logo-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
-@media (prefers-reduced-motion: reduce) { body.dsh-tavern-sessions-pending [data-phase="hero"]::after { animation: none; } }
+:root[data-dsh-motion="reduced"] body.dsh-tavern-sessions-pending [data-phase="hero"]::after { animation: none; }
 /* A blank session is also a hero. Only the session-less landing page loses its composer. */
 body.dsh-tavern-shell-active .dsh-tavern-landing { display: grid !important; place-items: center; }
 body.dsh-tavern-shell-active .dsh-tavern-landing > * { display: none !important; }
@@ -1640,17 +1640,11 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 .dsh-tavern-card-import-url > input:focus { outline: 1px solid var(--dsh-tavern-accent); }
 .dsh-tavern-card-import-pop .fork-inline-option > .ap-glyph { flex: none; color: var(--fork-ink-3); }
 .dsh-tavern-card-import-pop .dsh-tavern-card-import-file > .ap-glyph { color: var(--fork-accent); }
-@media (prefers-reduced-motion: reduce) {
-  .dsh-tavern-btn { transition: background 160ms cubic-bezier(0.23, 1, 0.32, 1); }
-  .dsh-tavern-side-row-menu,
-  .dsh-tavern-more-menu:not([hidden]) { animation: none; }
-  .dsh-tavern-prompt-state.is-toggle::after,
-  .dsh-tavern-background-task input[role="switch"]::after, .dsh-tavern-switch-row input[role="switch"]::after { transition: none; }
-  .dsh-tavern-settings-track,
-  .dsh-tavern-prompt-state.is-toggle::before,
-  .dsh-tavern-background-task input[role="switch"], .dsh-tavern-switch-row input[role="switch"] { transition: background 150ms cubic-bezier(0.23, 1, 0.32, 1); }
-  .dsh-tavern-settings-track::after { transition: background 150ms cubic-bezier(0.23, 1, 0.32, 1); }
-}
+  :root[data-dsh-motion="reduced"] .dsh-tavern-btn { transition: background 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-side-row-menu, :root[data-dsh-motion="reduced"] .dsh-tavern-more-menu:not([hidden]) { animation: none; }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-prompt-state.is-toggle::after, :root[data-dsh-motion="reduced"] .dsh-tavern-background-task input[role="switch"]::after, :root[data-dsh-motion="reduced"] .dsh-tavern-switch-row input[role="switch"]::after { transition: none; }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-settings-track, :root[data-dsh-motion="reduced"] .dsh-tavern-prompt-state.is-toggle::before, :root[data-dsh-motion="reduced"] .dsh-tavern-background-task input[role="switch"], :root[data-dsh-motion="reduced"] .dsh-tavern-switch-row input[role="switch"] { transition: background 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-settings-track::after { transition: background 150ms cubic-bezier(0.23, 1, 0.32, 1); }
 .dsh-tavern-group-manager { width: min(440px, calc(100vw - 32px)); max-height: 80vh; border: 1px solid var(--dsw-alias-border-l2, #454750); border-radius: 12px; background: var(--dsw-specific-sidebar-fill, #202124); color: var(--dsw-alias-label-primary, #eee); padding: 0; }
 .dsh-tavern-group-manager::backdrop { background: #0008; }
 .dsh-tavern-group-manager-content { padding: 20px; }
@@ -2982,11 +2976,8 @@ body[data-ds-dark-theme] .dsh-ctx-tile.is-selected,
   .dsh-ctx-row-meter { display: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dsh-ctx-tile,
-  .dsh-ctx-waffle-cell { animation: none; transition: background-color 0.2s, box-shadow 0.2s, opacity 0.2s; }
-  .dsh-ctx-tip { transition: none; }
-}
+  :root[data-dsh-motion="reduced"] .dsh-ctx-tile, :root[data-dsh-motion="reduced"] .dsh-ctx-waffle-cell { animation: none; transition: background-color 0.2s, box-shadow 0.2s, opacity 0.2s; }
+  :root[data-dsh-motion="reduced"] .dsh-ctx-tip { transition: none; }
 
 /* Shared by global defaults and conversation writing-skill controls. */
 .dsh-ejs-editor { box-sizing:border-box; width:min(1100px,calc(100vw - 32px)); height:min(800px,90vh); padding:0; border:1px solid var(--dsw-alias-border-l2); border-radius:14px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); box-shadow:0 18px 54px #0005; }
@@ -4689,11 +4680,10 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active [data-mobile-nav="frame"][data-animating] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
     will-change: transform;
   }
-  @media (prefers-reduced-motion: reduce) {
-    body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
+      :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
       transition: none !important;
     }
-  }
+  
   /* 只铺开「展开」的那棵树：收起状态是 .dsh-tavern-sidebar.collapsed 的 ＋ 窄条，
      跟着 inset:0 会变成一整屏空白盖住正文。 */
   body.dsh-tavern-shell-active .dsh-tavern-sidebar:not(.collapsed) {
@@ -4977,11 +4967,9 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] [data-slot="sidebar"] > [class*="_root"] {
   width: 100% !important;
 }
-@media (prefers-reduced-motion: reduce) {
-  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_sidebarCol"] {
+  :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_sidebarCol"] {
     transition: none !important;
   }
-}
 /* 首屏前 15 项在抽屉屏外成帧拍即完成排版与绘制，避免滑入视口首帧才同步解冻掉帧；
    第 16 项及之后的视口下方长列表仍启用 content-visibility: auto 跳过布局绘制，展开菜单时保留锚点位置。 */
 .dsh-tavern-side-list > :is(.dsh-tavern-history-group, .dsh-tavern-side-row):nth-child(n + 16):not(:has(.dsh-tavern-side-row-more[aria-expanded="true"])) {
@@ -5306,7 +5294,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 /* 世界书快捷面板：顶栏世界书按钮弹出，只换书、开关条目。 */
 @keyframes dsh-tavern-wbsw-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .dsh-tavern-wbsw-shell { position: fixed; z-index: 3000; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill)); box-shadow: 0 10px 30px color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent); color: var(--dsw-alias-label-primary); font-family: var(--dsh-tavern-font-sans); font-size: 13px; line-height: 1.45; animation: dsh-tavern-wbsw-in 160ms cubic-bezier(0.23, 1, 0.32, 1); }
-@media (prefers-reduced-motion: reduce) { .dsh-tavern-wbsw-shell { animation: none; } }
+:root[data-dsh-motion="reduced"] .dsh-tavern-wbsw-shell { animation: none; }
 .dsh-tavern-wbsw-head, .dsh-tavern-wbsw-footer { display: flex; flex: none; align-items: center; gap: 6px; padding: 6px 8px; }
 .dsh-tavern-wbsw-head { border-bottom: 1px solid var(--dsw-alias-border-l2); }
 .dsh-tavern-wbsw-footer { border-top: 1px solid var(--dsw-alias-border-l2); }
@@ -5639,7 +5627,7 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
 .dsh-tavern-turn-rail-tick[data-active]::before { background: var(--dsw-alias-label-primary); transform: translateY(-50%) scaleX(1); }
 .dsh-tavern-turn-rail-tick:focus-visible { outline: none; }
 .dsh-tavern-turn-rail-tick:focus-visible::before { background: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); transform: translateY(-50%) scaleX(1); }
-@media (prefers-reduced-motion: reduce) { .dsh-tavern-turn-rail-tick::before { transition: none; } }
+:root[data-dsh-motion="reduced"] .dsh-tavern-turn-rail-tick::before { transition: none; }
 /* 窄屏紧凑版（place() 在 900px 以下加 data-compact）：贴右边，线更短，层与层之间留 6px 缝，
    热区 24×12 —— 缝隙和列外的 pointer-events 都是 none，手指落在上面直接滑正文，不会被刻度
    接走。最多 14 根（turn-rail.js 隔层取样），整列永远不滚，右边缘的上下滑也就不会被吃掉。 */

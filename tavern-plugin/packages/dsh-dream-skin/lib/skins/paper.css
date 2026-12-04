@@ -1134,9 +1134,7 @@ body.dsh-tavern-shell-active .uV2eYG_root { padding-left: 0 !important; padding-
   to   { opacity: 1; transform: none; }
 }
 .dsh-tavern-history-group-items { animation: tv-fade-rise .18s ease-out; }
-@media (prefers-reduced-motion: reduce) {
-  .dsh-tavern-history-group-items { animation: none; }
-}
+  :root[data-dsh-motion="reduced"] .dsh-tavern-history-group-items { animation: none; }
 
 /* 7.9 把宿主“设置”按钮浮到版本号同一行右侧（设计稿 .side-footer 一行） */
 body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > * {

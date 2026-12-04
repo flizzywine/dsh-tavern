@@ -6992,6 +6992,9 @@ class CinematicDiceStage {
 
   let webglProbeResult = null
   function canUseWebGL2() {
+    if (typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced") {
+      return false
+    }
     if (webglProbeResult !== null) return webglProbeResult
     try {
       if (typeof window === "undefined" || typeof document === "undefined") {
@@ -6999,10 +7002,6 @@ class CinematicDiceStage {
         return false
       }
       if (typeof WebGL2RenderingContext === "undefined") {
-        webglProbeResult = false
-        return false
-      }
-      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         webglProbeResult = false
         return false
       }

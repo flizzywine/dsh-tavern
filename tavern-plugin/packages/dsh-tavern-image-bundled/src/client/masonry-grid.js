@@ -10,29 +10,27 @@
   .dti-masonry > div > article:hover:not([data-selecting]) { outline: 1px solid var(--dti-surface-raised, Canvas); }
   .dti-masonry > div > article:hover > footer { opacity: 1; visibility: visible; pointer-events: auto; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .dti-masonry > div > article { transition: scale .44s cubic-bezier(.2,.75,.22,1); }
-  .dti-masonry > div > article > footer { transition: opacity .18s ease, visibility .18s; }
-  .dti-masonry > div > article:is(:has(:focus-visible), [data-revealed]):not([data-selecting]) { scale: 1.09; }
+  :root:not([data-dsh-motion="reduced"]) .dti-masonry > div > article { transition: scale .44s cubic-bezier(.2,.75,.22,1); }
+  :root:not([data-dsh-motion="reduced"]) .dti-masonry > div > article > footer { transition: opacity .18s ease, visibility .18s; }
+  :root:not([data-dsh-motion="reduced"]) .dti-masonry > div > article:is(:has(:focus-visible), [data-revealed]):not([data-selecting]) { scale: 1.09; }
   @media (hover: hover) and (pointer: fine) {
-    .dti-masonry:not([data-pressure]) > div > article:is(:hover, :has(:popover-open, details[open])):not([data-selecting]) { scale: 1.18; }
-    .dti-masonry > div > article:hover > footer { transition-delay: .08s; }
+    :root:not([data-dsh-motion="reduced"]) .dti-masonry:not([data-pressure]) > div > article:is(:hover, :has(:popover-open, details[open])):not([data-selecting]) { scale: 1.18; }
+    :root:not([data-dsh-motion="reduced"]) .dti-masonry > div > article:hover > footer { transition-delay: .08s; }
   }
-}
-@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
-  .dti-masonry[data-pressure] > div > article { transform-origin: left top; transition: scale .48s cubic-bezier(.2,.78,.26,1.045), translate .48s cubic-bezier(.2,.78,.26,1.045); }
-  .dti-masonry[data-pressure] > div > article[data-pressure-shifted] {
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-dsh-motion="reduced"]) .dti-masonry[data-pressure] > div > article { transform-origin: left top; transition: scale .48s cubic-bezier(.2,.78,.26,1.045), translate .48s cubic-bezier(.2,.78,.26,1.045); }
+  :root:not([data-dsh-motion="reduced"]) .dti-masonry[data-pressure] > div > article[data-pressure-shifted] {
     scale: var(--dti-pressure-x-scale) var(--dti-pressure-y-scale);
     translate: var(--dti-pressure-x) var(--dti-pressure-y);
   }
-  .dti-masonry[data-pressure] > div > article[data-pressure-active] {
+  :root:not([data-dsh-motion="reduced"]) .dti-masonry[data-pressure] > div > article[data-pressure-active] {
     z-index: 5;
     transition-timing-function: cubic-bezier(.18,.8,.22,1);
   }
-  .dti-masonry[data-pressure] > div > article[data-pressure-active] > :is(.dti-gallery-preview, .dsh-tavern-image-preview) {
+  :root:not([data-dsh-motion="reduced"]) .dti-masonry[data-pressure] > div > article[data-pressure-active] > :is(.dti-gallery-preview, .dsh-tavern-image-preview) {
     box-shadow: 0 8px 24px rgb(15 23 42 / .16);
   }
-  .dti-masonry[data-pressure] > div > article[data-pressure-active] > footer { opacity: 1; visibility: visible; pointer-events: auto; }
+  :root:not([data-dsh-motion="reduced"]) .dti-masonry[data-pressure] > div > article[data-pressure-active] > footer { opacity: 1; visibility: visible; pointer-events: auto; }
 }
 `
 
@@ -44,11 +42,14 @@
       const motionAllowed = React.useRef(null)
       React.useEffect(() => {
         if (!pressure) return
-        const query = matchMedia('(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)')
+        const query = matchMedia('(hover: hover) and (pointer: fine)')
         motionAllowed.current = query
-        const change = () => { if (!query.matches) releasePressure() }
+        const change = () => {
+          if (!query.matches || document.documentElement?.getAttribute('data-dsh-motion') === 'reduced') releasePressure()
+        }
         query.addEventListener('change', change)
-        return () => query.removeEventListener('change', change)
+        const offMotion = window.__dshTavernMotion?.subscribe?.(change)
+        return () => { query.removeEventListener('change', change); offMotion?.() }
       }, [pressure])
 
       function releasePressure() {
@@ -110,7 +111,7 @@
       }
 
       function movePressure(event) {
-        if (!motionAllowed.current?.matches || event.pointerType === 'touch') return
+        if (!motionAllowed.current?.matches || document.documentElement?.getAttribute('data-dsh-motion') === 'reduced' || event.pointerType === 'touch') return
         const tile = event.target.closest('article:not([data-selecting])')
         if (hoverTile.current?.querySelector(':is(:popover-open, details[open])')) return
         if (tile === hoverTile.current) return

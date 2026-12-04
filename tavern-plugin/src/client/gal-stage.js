@@ -75,24 +75,56 @@ function galAutoDelay(reading, voiced, text) {
     const wait = reading && Number.isFinite(reading.autoWait) ? reading.autoWait : STAGE_READING_DEFAULTS.autoWait;
     return stageAutoDelay(wait, stageReadingPrefs(reading).autoSpeed, voiced, text);
 }
+function syncDshMotionAttribute(reduced) {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    if (reduced) document.documentElement.setAttribute("data-dsh-motion", "reduced");
+    else document.documentElement.removeAttribute("data-dsh-motion");
+}
 const stageReading = (function () {
     const KEY = "fork-stage-reading";
     const listeners = new Set();
     let cached = null;
+    function read() {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_) {}
+        return stageReadingPrefs(saved);
+    }
     function get() {
-        if (!cached) { let saved = null; try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_) {} cached = stageReadingPrefs(saved); }
+        if (!cached) { cached = read(); syncDshMotionAttribute(cached.reducedMotion === true); }
         return cached;
     }
+    function set(patch) {
+        cached = stageReadingPrefs({ ...get(), ...patch, v: 2 });
+        try { localStorage.setItem(KEY, JSON.stringify({ ...cached, v: 2 })); } catch (_) {}
+        syncDshMotionAttribute(cached.reducedMotion === true);
+        listeners.forEach(fn => fn());
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("storage", event => {
+            if (event && event.key !== KEY) return;
+            cached = read();
+            syncDshMotionAttribute(cached.reducedMotion === true);
+            listeners.forEach(fn => fn());
+        });
+    }
+    if (typeof document !== "undefined" && document.documentElement) get();
     return {
         get,
-        set(patch) {
-            cached = stageReadingPrefs({ ...get(), ...patch, v: 2 });
-            try { localStorage.setItem(KEY, JSON.stringify({ ...cached, v: 2 })); } catch (_) {}
-            listeners.forEach(fn => fn());
-        },
+        set,
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
     };
 })();
+function dshReducedMotion() {
+    if (typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced") return true;
+    return stageReading.get().reducedMotion === true;
+}
+if (typeof window !== "undefined") {
+    window.__dshTavernMotion = Object.freeze({
+        isReduced: dshReducedMotion,
+        setReduced(value) { stageReading.set({ reducedMotion: Boolean(value) }); },
+        subscribe(fn) { return stageReading.subscribe(() => fn(dshReducedMotion())); }
+    });
+}
 function useStageReading() { return React.useSyncExternalStore(stageReading.subscribe, stageReading.get); }
 
 function GalHudLabels(props) {

@@ -255,7 +255,7 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   animation: dsh-fork-busy-ring 1.3s linear infinite;
 }
 @keyframes dsh-fork-busy-ring { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) and (update: none) { :is(.dsh-fork-inline-actions [data-fork-action], .dsh-fork-icon-slot > button, .dsh-fork-turn-actions [data-fork-turn] > button):is([data-busy], [aria-busy="true"])::after { animation: none; } }
+:root[data-dsh-motion="reduced"] :is(.dsh-fork-inline-actions [data-fork-action], .dsh-fork-icon-slot > button, .dsh-fork-turn-actions [data-fork-turn] > button):is([data-busy], [aria-busy="true"])::after { animation: none; }
 .dsh-fork-inline-actions [data-fork-action="more"][aria-expanded="true"] { background: var(--fork-hover); color: var(--fork-ink); }
 @keyframes dsh-fork-spin { to { transform: rotate(360deg); } }
 /* ---------- The one loading indicator: Spinner (spinner.js) ----------
@@ -283,7 +283,7 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 .fork-spinner-wheel > i:nth-child(2) { --fork-spinner-n: 1; } .fork-spinner-wheel > i:nth-child(3) { --fork-spinner-n: 2; } .fork-spinner-wheel > i:nth-child(4) { --fork-spinner-n: 3; } .fork-spinner-wheel > i:nth-child(5) { --fork-spinner-n: 4; } .fork-spinner-wheel > i:nth-child(6) { --fork-spinner-n: 5; } .fork-spinner-wheel > i:nth-child(7) { --fork-spinner-n: 6; } .fork-spinner-wheel > i:nth-child(8) { --fork-spinner-n: 7; } .fork-spinner-wheel > i:nth-child(9) { --fork-spinner-n: 8; } .fork-spinner-wheel > i:nth-child(10) { --fork-spinner-n: 9; } .fork-spinner-wheel > i:nth-child(11) { --fork-spinner-n: 10; } .fork-spinner-wheel > i:nth-child(12) { --fork-spinner-n: 11; }
 @keyframes fork-spinner-spoke { from { opacity: 1; } to { opacity: .2; } }
 @keyframes fork-spinner-out { to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-spinner { --fork-spinner-period: 2.4s; } }
+:root[data-dsh-motion="reduced"] .fork-spinner { --fork-spinner-period: 2.4s; }
 /* lucide-style strokes: list-plus / sparkles / rotate-cw / rotate-ccw / image / more-horizontal */
 .dsh-fork-inline-actions [data-fork-action="choices"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='6' r='1.8'/%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='5' cy='18' r='1.8'/%3E%3Cpath d='M10 6h11M10 12h11M10 18h7'/%3E%3C/svg%3E"); } /* a list of options */
 .dsh-fork-inline-actions [data-fork-action="choices-again"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='6' r='1.8'/%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='5' cy='18' r='1.8'/%3E%3Cpath d='M10 6h11M10 12h11M10 18h7'/%3E%3C/svg%3E"); } /* a list of options */
@@ -733,9 +733,7 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 [data-dsh-card-stage] .dsh-tavern-mvu-receipt { color: var(--stage-muted, var(--fork-ink-3)); }
 [data-dsh-card-stage] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger,
 [data-dsh-card-stage] .dsh-tavern-mobile-dock-toggle-tab { background: rgb(from var(--stage-panel, var(--fk-s-base-bgSolid)) r g b); color: var(--stage-text, var(--fork-ink-2)); border-color: var(--stage-border, var(--fork-hairline)); }
-@media (prefers-reduced-motion: reduce) and (update: none) {
-  .dsh-card-stage-layer { opacity: .6; }
-}
+  :root[data-dsh-motion="reduced"] .dsh-card-stage-layer { opacity: .6; }
 /* ---------- Dialogue bubbles (bubbles.js) ---------- */
 .fork-bubbles { display: flex; flex-direction: column; gap: .8em; font-size: var(--dsh-content-font-size, var(--fork-reading-size)); } /* scales with the reading font size */
 .fork-bubbles > .dsh-tavern-colored-markdown { margin: 0; }
@@ -798,7 +796,7 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-voice-option-text b { overflow: hidden; font: 600 13px/1.25 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
 .fork-voice-option-text small { overflow: hidden; color: var(--fork-ink-3); font: 11px/1.25 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
 .fork-voice-option.is-missing small { color: var(--dsh-tavern-accent-error); }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-voice-menu { animation: none; } .fork-bubble-voice-pick > .fork-icon:last-child { transition: none; } }
+:root[data-dsh-motion="reduced"] .fork-voice-menu { animation: none; } :root[data-dsh-motion="reduced"] .fork-bubble-voice-pick > .fork-icon:last-child { transition: none; }
 .fork-bubble-moods { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
 /* Icon-only actions in bubble settings; the label lives in aria-label/title. */
 .fork-bubble-settings .fork-bubble-icon-button { display: inline-grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
@@ -1001,9 +999,7 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-voice-button[data-voice-state="playing"] [data-fk-layer] > .fork-voice-wave[data-wave="3"] { animation-delay: .4s; }
 @keyframes fork-voice-wave { 0%, 100% { opacity: .2; } 35%, 65% { opacity: 1; } }
 .fork-gal-stage[data-reduced-motion] .fork-voice-button [data-fk-layer] > .fork-voice-wave { animation: none; }
-@media (prefers-reduced-motion: reduce) and (update: none) {
-  .fork-bubble .fork-bubble-portrait > .fork-voice-button::before, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button::before { transition: none; }
-}
+  :root[data-dsh-motion="reduced"] .fork-bubble .fork-bubble-portrait > .fork-voice-button::before, :root[data-dsh-motion="reduced"] .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button::before { transition: none; }
 @media (forced-colors: active) {
   .fork-bubble .fork-bubble-portrait > .fork-voice-button, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button { color: ButtonText; }
   .fork-bubble .fork-bubble-portrait > .fork-voice-button::before, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button::before { background: Canvas; border-color: ButtonText; box-shadow: none; }
@@ -1321,13 +1317,12 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-music-editor input { box-sizing: border-box; width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12.5px/1.4 var(--fork-font-ui); }
 .fork-music-source { display: flex; align-items: center; gap: 6px; }
 .fork-music-file { display: inline-flex; flex: 1; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-/* ---------- Motion (user decision) ----------
-   DSH Tavern keeps its animations even when Windows asks for reduced motion: every fork
-   "reduced motion" block above is scoped to (update: none), which never matches a screen.
-   The host's thinking shimmer is re-enabled the same way. */
+/* ---------- Motion (unified single source of truth) ----------
+   应用内 CONFIG「减少动态」同步至 <html data-dsh-motion="reduced">，作为全应用统一开关；
+   Windows 系统开启减少动画时默认仍保留 Tavern 动效，并保留宿主思考微光，仅在用户开启应用内减少动态时关闭。 */
 @keyframes fork-turn-status-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
-  body.dsh-tavern-shell-active [role="status"][class*="_turnStatus"] { background-size: 250% 100%; background-position: 100% 0; animation: fork-turn-status-shimmer 1.8s linear infinite; }
+  :root:not([data-dsh-motion="reduced"]) body.dsh-tavern-shell-active [role="status"][class*="_turnStatus"] { background-size: 250% 100%; background-position: 100% 0; animation: fork-turn-status-shimmer 1.8s linear infinite; }
 }
 /* ---------- Floating layers stay readable on translucent skins ----------
    Dream skins make --dsw-specific-menu translucent (e.g. rose: 60% alpha) for a glass look,
@@ -1685,7 +1680,7 @@ body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
 .fork-bgm-chip.is-chat { display: inline-flex; align-items: center; gap: 5px; max-width: 13em; }
 .fork-bgm-chip.is-chat > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fork-bgm-chip.is-chat.is-paused { color: var(--fork-ink-3); }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-bgm-panel { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-bgm-panel { animation: none; }
 .fork-bg-chip > .fork-gal-hud-from { left: 29px; }
 .fork-bg-panel .fork-bgm-controls { gap: 4px; }
 .fork-bg-panel .fork-bgm-search { flex: 1; min-width: 0; }
@@ -2526,7 +2521,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 /* The entry just added: a short tint once it has been scrolled into view. */
 .ap-readings-row.is-flash { border-radius: 8px; animation: ap-reading-flash 2.4s ease-out; }
 @keyframes ap-reading-flash { 0%, 35% { background: var(--fork-accent-soft); } 100% { background: transparent; } }
-@media (prefers-reduced-motion: reduce) { .ap-readings-row.is-flash { animation: none; background: var(--fork-accent-soft); } }
+:root[data-dsh-motion="reduced"] .ap-readings-row.is-flash { animation: none; background: var(--fork-accent-soft); }
 .ap-reading-note { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 @media (pointer: coarse) { .ap-ui .ap-readings-row button.ap-reading-remove, .ap-ui .ap-readings-row button.ap-reading-confirm, .ap-ui .ap-readings-row.is-new > button.ap-reading-add-cancel { width: 32px; height: 32px; } .ap-ui .ap-readings-row.is-new > button.ap-reading-add-confirm { height: 32px; } }
 @container (max-width: 300px) { .ap-readings-row { grid-template-columns: minmax(0,1fr) 14px minmax(0,1fr) 32px; } .ap-readings-row > .ap-reading-lang-anchor { display: none; } .ap-readings-row > .ap-reading-remove, .ap-ui .ap-readings-row button.ap-reading-confirm { grid-column: 4; } }
@@ -2874,7 +2869,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 [data-ap-media=loading] img, img[data-ap-media=loading] { visibility: hidden; }
 [data-ap-media=in] img, img[data-ap-media=in] { animation: fork-media-in .2s ease-out; }
 @keyframes fork-media-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { [data-ap-media=in] img, img[data-ap-media=in], .fork-live2d-preview-canvas[data-reveal=in] { animation: none; } }
+:root[data-dsh-motion="reduced"] [data-ap-media=in] img, :root[data-dsh-motion="reduced"] img[data-ap-media=in], :root[data-dsh-motion="reduced"] .fork-live2d-preview-canvas[data-reveal=in] { animation: none; }
 .ap-figure-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; }
 .ap-outfit-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .ap-ui button.ap-outfit-chip { gap: 5px; min-height: 0; height: 26px; padding: 0 11px 0 9px; border-radius: 13px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
@@ -3552,7 +3547,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-kind-more-anchor .ap-popover { min-width: 160px; }
 .ap-ui .ap-kind-option { gap: 10px; }
 .ap-kind-option b { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .ap-ui .ap-kind-tabs-line > button, .ap-ui button.ap-kind-more { transition: none; } }
+:root[data-dsh-motion="reduced"] .ap-ui .ap-kind-tabs-line > button, :root[data-dsh-motion="reduced"] .ap-ui button.ap-kind-more { transition: none; }
 .ap-pack-tools { display: flex; align-items: center; gap: 2px; padding: 8px 10px 8px 14px; }
 .ap-ui .ap-pack-tools button.ap-icon-button[data-on] { color: var(--fork-accent); }
 .ap-ui .ap-pack-tools button.ap-icon-button[aria-pressed=true], .ap-ui .ap-pack-tools button.ap-icon-button[aria-pressed=true]:hover:not(:disabled) { background: var(--fork-accent-soft); color: var(--fork-accent); }
@@ -3616,7 +3611,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-item[data-checked] > .ap-item-lead-box > .ap-check-mark { background: var(--fork-accent-fill, var(--fork-accent)); box-shadow: 0 0 0 2px var(--fork-surface); }
 .ap-item-lead-box > .ap-check-mark .ap-glyph { width: 11px; height: 11px; animation: ap-check-pop .16s ease-out; }
 @keyframes ap-check-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .ap-item-lead-box > .ap-check-mark, .ap-item-lead-box > .ap-check-mark .ap-glyph { transition: none; animation: none; } }
+:root[data-dsh-motion="reduced"] .ap-item-lead-box > .ap-check-mark, :root[data-dsh-motion="reduced"] .ap-item-lead-box > .ap-check-mark .ap-glyph { transition: none; animation: none; }
 .ap-pack-left[data-selecting] .ap-item { -webkit-user-select: none; user-select: none; }
 .ap-item.is-picking[aria-selected=true] { background: none; }
 .ap-item.is-picking[aria-selected=true]:hover { background: var(--fork-hover); }
@@ -3693,7 +3688,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 @keyframes fork-skel-wave { 0% { --fork-skel-t: 0; } 65%, 100% { --fork-skel-t: 1; } }
 @keyframes fork-skel-in { from { opacity: 0; } }
 @media (max-width: 720px) { .fork-skel-item { --fork-skel-gap: 8px; } .fork-skel-item > .fork-skel-name { max-width: min(60%, calc(var(--fork-skel-k, .5) * 30em)); } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-skel-item { animation: none; } .fork-skel-item > i { background-image: none; } }
+:root[data-dsh-motion="reduced"] .fork-skel-item { animation: none; } :root[data-dsh-motion="reduced"] .fork-skel-item > i { background-image: none; }
 /* The pack window's first read: the entry list column it opens on (.ap-pack-left's width, .ap-items' row inset), not
    rows across the whole window whose pills sit against its far edge. */
 .ap-pack-modal > .ap-modal-body > .ap-pack-loading { flex: 1; width: min(360px, 100%); box-sizing: border-box; padding: 8px 20px 16px 16px; border-right: 1px solid var(--ap-border); }
@@ -3884,7 +3879,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 @media (hover: hover) { .ap-stand-wrap:hover > .ap-view-hint { opacity: 1; } }
 .ap-stand-wrap:has(.ap-still-canvas:active, .fork-live2d-preview[data-drag]) > .ap-view-hint { opacity: 0; }
 .ap-stand-wrap .fork-live2d-preview:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -3px; }
-@media (prefers-reduced-motion: reduce) { .ap-ui button.ap-view-tool, .ap-view-hint { transition: none; } }
+:root[data-dsh-motion="reduced"] .ap-ui button.ap-view-tool, :root[data-dsh-motion="reduced"] .ap-view-hint { transition: none; }
 /* the card's three corners — the 差分 label top-left, the asset actions
    top-right, zoom / fit bottom-right — are quiet translucent glass over the picture. With a mouse they appear while the
    pointer is on the card or focus is inside it; on touch they stay, subtle. What must stay seen stays: an empty card's
@@ -3897,7 +3892,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
   .ap-stand-wrap:is(:hover, :focus-within) > :is(.ap-stage-mood, .ap-preview-actions, .ap-view-tools),
   .ap-stand-wrap[data-empty] > .ap-preview-actions, .ap-stand-wrap > .ap-preview-actions:has([data-gen-state]) { opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) { .ap-stand-wrap > :is(.ap-stage-mood, .ap-preview-actions, .ap-view-tools) { transition: none; } }
+:root[data-dsh-motion="reduced"] .ap-stand-wrap > :is(.ap-stage-mood, .ap-preview-actions, .ap-view-tools) { transition: none; }
 /* while the 声音 page plays a voice the 差分 label stays shown; a talking
    立绘's mouth is a canvas laid exactly over the still (same box as the picture); a picture without a mouth gets only the
    label's small waveform (the voice page's disc in miniature), never a fake mouth. */
@@ -4148,7 +4143,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-map-avatar-art > .ap-glyph { width: 18px; height: 18px; }
 .ap-ui .ap-map-actions .ap-file-button, .ap-ui .ap-map-actions button.ap-chip-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 0; height: 32px; margin: 0; padding: 0 14px; border-radius: 16px; font-size: var(--fork-fs-meta); }
 .ap-map-actions .ap-glyph { width: 13px; height: 13px; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .ap-outfit-art, .ap-face-art { transition: none; } }
+:root[data-dsh-motion="reduced"] .ap-outfit-art, :root[data-dsh-motion="reduced"] .ap-face-art { transition: none; }
 /* the upload badge of an empty slot — a 22px accent disc on the slot's
    bottom-right corner (outfit tile, emotion face, the empty preview card). It is a sibling of the slot's button, placed
    over the picture by an anchor box of the picture's own shape. */
@@ -4165,7 +4160,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-slot-upload:focus-within { outline: 2px solid var(--fork-accent); outline-offset: 2px; }
 .ap-slot-upload > input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
 .ap-slot-upload[data-disabled] { filter: var(--fk-current-dim, grayscale(1)); pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .ap-slot-upload { transition: none; } .ap-slot-upload:hover { transform: none; } }
+:root[data-dsh-motion="reduced"] .ap-slot-upload { transition: none; } :root[data-dsh-motion="reduced"] .ap-slot-upload:hover { transform: none; }
 .ap-face[data-empty]:not([data-fallback]) .ap-face-art::after { box-shadow: none; border: 1.5px dashed var(--emotion-color, var(--fork-accent)); }
 /* a 差分 another one stands in for (回退) shows
    that picture dimmed inside a hairline ring with ↩ and the stand-in's name on its foot (no dashed gap, no ✦); a real
@@ -4379,7 +4374,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-stand.ap-slot-missing.is-empty > .ap-glyph { width: 28px; height: 28px; }
 .ap-ui .ap-stand.ap-slot-missing > button.ap-slot-gen { width: 56px; height: 56px; margin: -28px 0 0 -28px; }
 .ap-stand.ap-slot-missing > .ap-slot-gen .ap-glyph { width: 28px; height: 28px; }
-@media (prefers-reduced-motion: reduce) { .ap-ui button.ap-slot-gen { transition: none; } .ap-ui button.ap-slot-gen:hover { transform: none; } }
+:root[data-dsh-motion="reduced"] .ap-ui button.ap-slot-gen { transition: none; } :root[data-dsh-motion="reduced"] .ap-ui button.ap-slot-gen:hover { transform: none; }
 /* 生图 › 差分 (missing-ui): the slot a 编辑 ✦ aimed at — view switch and 差分 menu by the heading; references like the 设定图's. */
 .ap-gen-emotion-menu { display: grid; min-width: 140px; max-height: min(360px, 60vh); overflow: auto; padding: 4px; }
 .ap-gen-emotion-menu > .ap-menu-item { display: flex; align-items: center; gap: 8px; }
@@ -4988,9 +4983,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 @media (pointer: coarse) {
   .ap-ui button.ap-widget-reset, .ap-ui button.ap-widget-switch { min-width: 44px; min-height: 44px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ap-widget-knob, .ap-widget-knob::after { transition: none; }
-}
+  :root[data-dsh-motion="reduced"] .ap-widget-knob, :root[data-dsh-motion="reduced"] .ap-widget-knob::after { transition: none; }
 
 /* cast binding choices are readable cards, not white captions over stage art. */
 /* 角色表 — story name → figure + 出场方式 as transparent faces on a floor tinted
@@ -5137,12 +5130,10 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-voice-disc > i:nth-child(2), .ap-voice-disc > i:nth-child(4) { height: 16px; }
 .ap-voice-disc > i:nth-child(3) { height: 24px; }
 .ap-voice-disc[data-empty] { background: var(--fk-current-bgSolid, Canvas); box-shadow: inset 0 0 0 1.5px var(--ap-border-strong); color: var(--fork-ink-2); }
-@media (prefers-reduced-motion: no-preference) {
-  .ap-voice-disc[data-playing] > i { animation: ap-voice-wave .8s ease-in-out infinite alternate; }
-  .ap-voice-disc[data-playing] > i:nth-child(2n) { animation-delay: -.4s; }
-  .ap-voice-disc[data-playing] > i:nth-child(3) { animation-delay: -.2s; }
-  .ap-voice-way-head > .ap-glyph, .ap-voice-subhead > .ap-glyph { transition: transform .15s; }
-}
+  :root:not([data-dsh-motion="reduced"]) .ap-voice-disc[data-playing] > i { animation: ap-voice-wave .8s ease-in-out infinite alternate; }
+  :root:not([data-dsh-motion="reduced"]) .ap-voice-disc[data-playing] > i:nth-child(2n) { animation-delay: -.4s; }
+  :root:not([data-dsh-motion="reduced"]) .ap-voice-disc[data-playing] > i:nth-child(3) { animation-delay: -.2s; }
+  :root:not([data-dsh-motion="reduced"]) .ap-voice-way-head > .ap-glyph, :root:not([data-dsh-motion="reduced"]) .ap-voice-subhead > .ap-glyph { transition: transform .15s; }
 @keyframes ap-voice-wave { from { transform: scaleY(.4); } to { transform: scaleY(1.15); } }
 /* 配音语言 and the 调音 parameters are InlineGrid rows — label (?) and
    value on one line; a ⚠ under the value wraps inside the value column. */
@@ -5182,7 +5173,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-voice-way-heading.has-help > .ap-glyph { flex: none; width: 14px; height: 14px; color: var(--fork-ink-2); }
 .ap-ui .ap-voice-way-heading.has-help:hover button.ap-voice-way-head { color: var(--fork-accent); }
 .ap-voice-way-heading.has-help:has(> button.ap-voice-way-head[aria-expanded=true]) > .ap-glyph { transform: rotate(180deg); }
-@media (prefers-reduced-motion: no-preference) { .ap-voice-way-heading.has-help > .ap-glyph { transition: transform .15s; } }
+:root:not([data-dsh-motion="reduced"]) .ap-voice-way-heading.has-help > .ap-glyph { transition: transform .15s; }
 /* Fish 声音 (voice-source-ui): the search / paste-an-ID box on top, then one list of 5 rows and 「显示更多」. */
 .ap-voice-fish { display: grid; gap: 12px; min-width: 0; }
 .ap-ui button.ap-voice-way-head:hover:not(:disabled), .ap-ui button.ap-voice-subhead:hover:not(:disabled) { background: none; color: var(--fork-accent); }
@@ -5778,10 +5769,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-cat-job-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 10px 0 16px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
 .ap-cat-job-state { margin-left: auto; color: var(--fork-ink); font-weight: 600; }
 .ap-cat-job-state[data-state=failed] { color: var(--ap-error); }
-@media (prefers-reduced-motion: reduce) {
-  .ap-cat-progress > span, .ap-cat-more-toggle .ap-glyph { transition: none; }
-  .ap-cat-progress[data-indeterminate] > span { width: 100%; animation: none; background: color-mix(in srgb, var(--fork-accent) 40%, var(--fk-current-bgSolid, Canvas)); }
-}
+  :root[data-dsh-motion="reduced"] .ap-cat-progress > span, :root[data-dsh-motion="reduced"] .ap-cat-more-toggle .ap-glyph { transition: none; }
+  :root[data-dsh-motion="reduced"] .ap-cat-progress[data-indeterminate] > span { width: 100%; animation: none; background: color-mix(in srgb, var(--fork-accent) 40%, var(--fk-current-bgSolid, Canvas)); }
 
 /* Library: download tray, the 「可更新」 chip on a pack row. */
 .ap-cat-tray { display: grid; gap: 6px; margin: 0 0 8px; }
@@ -5926,7 +5915,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-preview-actions > input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
 .ap-ui .ap-preview-actions button.ap-view-tool[aria-disabled=true] { color: var(--fork-ink-3, var(--fork-ink-2)); cursor: not-allowed; }
 .ap-kind-menu-anchor .ap-menu-item .ap-glyph { flex: none; width: 14px; height: 14px; }
-@media (prefers-reduced-motion: reduce) { .ap-outfit-art::after, .ap-map-state-art::after { transition: none; } }
+:root[data-dsh-motion="reduced"] .ap-outfit-art::after, :root[data-dsh-motion="reduced"] .ap-map-state-art::after { transition: none; }
 @media (min-width: 721px) {
   /* 头像 (r7): the card takes the avatar's own square shape and the avatar fills it; the controls float on it. */
   .ap-stand-wrap[data-form=avatar] { height: var(--ap-card-w); }
@@ -6327,11 +6316,9 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .fork-item-cap small { font-size: var(--gal-ui-item-sub-size); font-weight: 500; line-height: 1.2; letter-spacing: .18em; color: var(--gal-ui-hud-ink-on); animation: fork-item-name .8s .75s ease-out both; }
 .fork-item-cap small b { font-weight: 700; color: var(--gal-ui-hud-ink-on); }
 @keyframes fork-item-name { from { opacity: 0; transform: translateY(6px) scale(.96); } }
-@media (prefers-reduced-motion: reduce) and (update: none) {
-  .fork-item-showcase :is(.fork-item-show, .fork-item-dim) { animation: fork-item-fade 2.8s linear both !important; }
-  .fork-item-show * { animation: none !important; }
-  .fork-item-showcase :is(.fork-item-rays, .fork-item-sparks, .fork-item-glint, .fork-item-dust) { display: none; }
-}
+  :root[data-dsh-motion="reduced"] .fork-item-showcase :is(.fork-item-show, .fork-item-dim) { animation: fork-item-fade 2.8s linear both !important; }
+  :root[data-dsh-motion="reduced"] .fork-item-show * { animation: none !important; }
+  :root[data-dsh-motion="reduced"] .fork-item-showcase :is(.fork-item-rays, .fork-item-sparks, .fork-item-glint, .fork-item-dust) { display: none; }
 @keyframes fork-item-fade { 0% { opacity: 0; } 8%, 90% { opacity: 1; } 100% { opacity: 0; } }
 .fork-item-history{position:absolute;top:65px;right:16px;z-index:35;padding:12px;background:var(--gal-ui-surface);color:var(--gal-ui-ink);font-size: var(--fork-fs-meta);max-width:260px}
 
@@ -6367,7 +6354,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-section > .ap-section-body[hidden] { display: none; }
 .ap-prompt-section > .ap-section-head > h3 > .ap-section-toggle { flex-wrap: wrap; row-gap: 0; }
 .ap-prompt-section > .ap-section-head > h3 > .ap-section-toggle > .ap-section-meta { white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .ap-section-chevron { transition: none; } }
+:root[data-dsh-motion="reduced"] .ap-section-chevron { transition: none; }
 /* ===== =====
    服装 / 差分 headings: 「服装 N (?)」 / 「差分 N (?)」 with the ⋯ at the right end of that same row — a small borderless icon
    button as tall as the heading, on PC and phone alike (no boxed control). The 差分 asset switch is its own full-width row

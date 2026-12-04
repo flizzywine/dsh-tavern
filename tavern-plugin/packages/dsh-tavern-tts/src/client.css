@@ -291,7 +291,7 @@ input:has(+ .dtts-endpoints) { padding-right: 36px; }
 .dtts-result[data-state=error] { color: var(--dtts-error); }
 .dtts-spinner { flex: none; width: 13px; height: 13px; border: 1.5px solid var(--dtts-line-strong); border-top-color: var(--dtts-accent); border-radius: 50%; animation: dtts-spin .8s linear infinite; }
 @keyframes dtts-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .dtts-spinner { animation-duration: 2.4s; } }
+:root[data-dsh-motion="reduced"] .dtts-spinner { animation-duration: 2.4s; }
 .dtts-loading { display: flex; align-items: center; gap: 8px; }
 
 /* Custom choices (no native select): chips in a radiogroup. */

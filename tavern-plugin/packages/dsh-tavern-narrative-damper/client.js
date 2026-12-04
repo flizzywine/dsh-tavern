@@ -498,6 +498,10 @@ const TND_CSS = `
   body.dsh-tavern-shell-active [data-sidebar-right-panel] .tnd-root button.tnd-seg { min-height: 30px; padding: 4px 8px; }
   .tnd-row { align-items: flex-start; }
 }
+:root[data-dsh-motion="reduced"] .tnd-root :is(.tnd-seg, .tnd-btn, .tnd-toggle, .tnd-popover, .tnd-card) {
+  animation: none !important;
+  transition: none !important;
+}
 `
 
 function tndEnsureStyle() {
