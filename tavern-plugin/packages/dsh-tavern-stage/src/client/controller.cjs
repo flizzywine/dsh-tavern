@@ -1176,7 +1176,7 @@ function GalStage(props) {
     const para = current && current.para || 1;
     // A stage actor key (speaker, member ids) may be a carried key: its card character comes through the figure ref.
     function characterOf(alias) { return stageActorCharacter(config, pack.characters, alias); }
-    function colorOf(alias) { const character = characterOf(alias); return character?.color || (alias ? bubbleColor(character) : ''); }
+    function colorOf(alias) { const character = characterOf(alias); return character?.color || (alias ? bubbleColor(character, props.data?.temporarySpeakerColors, alias) : ''); }
     // the accepted state as this device shows it (stage plugin device profile); a profile change re-renders.
     const state = React.useMemo(() => stageViews.device.state(pack.state, device), [pack.state, device]);
     const [shot, setShot] = React.useState({key:'',n:0,acts:{},effects:[],emotes:[]});

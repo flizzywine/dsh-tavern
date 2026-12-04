@@ -56,6 +56,10 @@ function bubbleMoodBadge(word, moods, config, alias) {
 // one rule. A speaker's colour is its figure's image colour as
 // the host projected it for this card; readability is resolved on screen against the actual background
 // (figure-color-contrast.js), not from scheme tokens. Temporary speakers use their conversation colour.
+function bubbleColor(character, temporarySpeakerColors, alias) {
+    if (character) return character.color || "var(--fork-figure-fallback)";
+    return (alias && temporarySpeakerColors && Object.hasOwn(temporarySpeakerColors, alias) ? temporarySpeakerColors[alias] : undefined) || "var(--fork-figure-fallback)";
+}
 // Per-session bubble settings, shared by every rendered message.
 const bubbleStore = (function () {
     const entries = new Map();

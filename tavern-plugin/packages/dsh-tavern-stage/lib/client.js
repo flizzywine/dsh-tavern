@@ -13151,7 +13151,7 @@ function GalStage(props) {
     });
     const para = current && current.para || 1;
     function characterOf(alias) { return stageActorCharacter(config, pack.characters, alias); }
-    function colorOf(alias) { const character = characterOf(alias); return character?.color || (alias ? bubbleColor(character) : ''); }
+    function colorOf(alias) { const character = characterOf(alias); return character?.color || (alias ? bubbleColor(character, props.data?.temporarySpeakerColors, alias) : ''); }
     const state = React.useMemo(() => stageViews.device.state(pack.state, device), [pack.state, device]);
     const [shot, setShot] = React.useState({key:'',n:0,acts:{},effects:[],emotes:[]});
     const [debugEmote, setDebugEmote] = React.useState(null);
