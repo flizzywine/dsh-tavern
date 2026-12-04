@@ -1553,10 +1553,10 @@ function clipReplayCore() {
                     };
                 });
             };
-            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:full-context", 11, "common.b05d4d87", "完整上下文", sessionId => ({ contextSessionId: sessionId }), FullRequestContextView), "dsh-tavern: full request context");
-            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:gallery", 12, "common.7032f8c7", "画廊", sessionId => ({ gallerySessionId: sessionId }), SceneImageGallery), "dsh-tavern: picture gallery");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:full-context", 11, "common.b05d4d87", (globalThis.__dshTavernT?.("common.b05d4d87") ?? "完整上下文"), sessionId => ({ contextSessionId: sessionId }), FullRequestContextView), "dsh-tavern: full request context");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:gallery", 12, "common.7032f8c7", (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊"), sessionId => ({ gallerySessionId: sessionId }), SceneImageGallery), "dsh-tavern: picture gallery");
             registerTavernCardImageMenu(ctx);
-            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:polish", 13, "common.9b35f7e7", "精修", sessionId => ({ polishSessionId: sessionId }), PolishComparisonView), "dsh-tavern: polish comparison");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:polish", 13, "common.9b35f7e7", (globalThis.__dshTavernT?.("common.9b35f7e7") ?? "精修"), sessionId => ({ polishSessionId: sessionId }), PolishComparisonView), "dsh-tavern: polish comparison");
             // 顶部标签（对话/轨迹/完整上下文/画廊/精修）的设置：设置页读这份
             // 目录，标签行由 installTavernViewTabLayout 按保存的顺序显示或隐藏。
             ctx.effect(function () {
@@ -1597,6 +1597,8 @@ function clipReplayCore() {
 					(node.tabs || []).forEach(function (tab) {
 						// 系统提示词与长期偏好已并入“预设”标签页。
 						if (tab.type === "dsh-tavern:boundary-prompts" || tab.type === "dsh-tavern:bypass-plans" || tab.type === "dsh-tavern:system-prompts" || tab.type === "dsh-tavern:user-profile") { retiredTabs.push(tab.id); return; }
+						if (tab.title === "开始" && typeof isTavernZh === "function" && !isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: "Start" }); return; }
+						if (tab.title === "Start" && typeof isTavernZh === "function" && isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: "开始" }); return; }
 						const title = expectedTitle(tab.type);
 						if (title && tab.title !== title) ctx.betterSidebar.updateTab(tab.id, { title: title });
 					});
@@ -1762,8 +1764,12 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 			transferFeature.register({ ctx: ctx });
 			ctx.effect(function () {
 				reconcileLibraryTabTitles();
-				if (typeof ctx.betterSidebar.subscribeState !== "function") return;
-				return ctx.betterSidebar.subscribeState(reconcileLibraryTabTitles);
+				const unsubState = typeof ctx.betterSidebar.subscribeState === "function" ? ctx.betterSidebar.subscribeState(reconcileLibraryTabTitles) : function () {};
+				const unsubLocale = typeof subscribeTavernLocale === "function" ? subscribeTavernLocale(reconcileLibraryTabTitles) : function () {};
+				return function () {
+					try { unsubLocale(); } catch (_) {}
+					if (typeof unsubState === "function") unsubState();
+				};
 			}, "dsh-tavern: reconcile persisted library tab titles");
 			ctx.effect(function () {
 				function invalidateLiveView(event) { if (tavernDataChangeAffects(event, ["sessions", "cards", "presets", "worldbooks", "scripts"], "live-view")) liveTavernView.invalidate(); }

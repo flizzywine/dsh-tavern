@@ -79,7 +79,8 @@ function createConversationSettingsModule({
             } catch (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: errorText(err) }) : ("保存失败：" + errorText(err)))); }
             finally { setBusy(false); }
         }
-        return h(InlineField, { kind: "text", label: (globalThis.__dshTavernT?.("common.f38de842") ?? "玩家称呼"), value: name, maxLength: 80,
+        const displayName = name === "你" ? (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : name;
+        return h(InlineField, { kind: "text", label: (globalThis.__dshTavernT?.("common.f38de842") ?? "玩家称呼"), value: displayName, maxLength: 80,
             placeholder: name ? (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…"), disabled: busy || !name,
             error: error || (player?.error ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: player.error }) : ("读取失败：" + player.error)) : ""),
             help: help((globalThis.__dshTavernT?.("common.f38de842") ?? "玩家称呼"), (globalThis.__dshTavernT?.("conversationSettings.1a901f3a") ?? "本局故事使用的称呼。人设管理中的绑定会填入人设名称。留空时使用「你」。")),
@@ -266,10 +267,12 @@ function createConversationSettingsModule({
     }
 
     // ---------- 功能 ----------
-    const FEATURES = [
-        ["foregroundCandidates", (globalThis.__dshTavernT?.("common.85cdaa24") ?? "前台生成候选项"), (globalThis.__dshTavernT?.("conversationSettings.1af5aa76") ?? "仅自由模式。让主模型在正文结尾后直接生成本轮候选项，写完即显示，不等待后台任务。")],
-        ["preset", (globalThis.__dshTavernT?.("common.6f5ac753") ?? "后台任务附加预设"), (globalThis.__dshTavernT?.("conversationSettings.1c8dbc67") ?? "开启后，全部后台 Agent 任务（结算、候选、精修、导演等）生成时也附加本局的三段预设提示词，不执行预设正则。")]
-    ];
+    function featureDefinitions() {
+        return [
+            ["foregroundCandidates", (globalThis.__dshTavernT?.("common.85cdaa24") ?? "前台生成候选项"), (globalThis.__dshTavernT?.("conversationSettings.1af5aa76") ?? "仅自由模式。让主模型在正文结尾后直接生成本轮候选项，写完即显示，不等待后台任务。")],
+            ["preset", (globalThis.__dshTavernT?.("common.6f5ac753") ?? "后台任务附加预设"), (globalThis.__dshTavernT?.("conversationSettings.1c8dbc67") ?? "开启后，全部后台 Agent 任务（结算、候选、精修、导演等）生成时也附加本局的三段预设提示词，不执行预设正则。")]
+        ];
+    }
     function SessionFeatureSection({ config }) {
         const [problem, write] = useSectionWriter(config);
         const data = config.data, tasks = data?.backgroundTasks || {}, disabled = !data || config.busy;
@@ -277,7 +280,7 @@ function createConversationSettingsModule({
         return h(packUi.StageSection, { title: (globalThis.__dshTavernT?.("common.4e1ff3eb") ?? "功能"), foldKey: FOLD((globalThis.__dshTavernT?.("common.4e1ff3eb") ?? "功能")) },
             !data && !config.error ? h(PanelLoading, { shape: "fields", count: 5 }) : null,
             data ? rows(
-                ...FEATURES.map(([key, label, text]) => h(packUi.SwitchRow, { key, label, help: text, disabled,
+                ...featureDefinitions().map(([key, label, text]) => h(packUi.SwitchRow, { key, label, help: text, disabled,
                     checked: tasks[key] === true, onChange: checked => void task(key, checked) })),
                 h(packUi.SwitchRow, { key: "webSearch", label: (globalThis.__dshTavernT?.("common.45e62e47") ?? "联网搜索"), help: (globalThis.__dshTavernT?.("conversationSettings.c42f96be") ?? "前台和后台可按需搜索。"), disabled, checked: data.webSearchEnabled === true,
                     onChange: checked => void write({ webSearchEnabled: checked }) })) : null,
@@ -343,8 +346,8 @@ function createConversationSettingsModule({
                 help: (globalThis.__dshTavernT?.("conversationSettings.8d2248a9") ?? "逐项决定正文能用哪些工具，关闭后下一轮生效。插件工具须声明可用于游玩，本局生成后按实际可用范围更新。") },
             !data && !config.error ? h(PanelLoading, { shape: "fields", count: 4 }) : null,
             data && !catalog.length ? h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具") }) : null,
-            catalog.length ? rows(...catalog.map(tool => h(packUi.SwitchRow, { key: tool.name, label: tool.label,
-                help: [tool.name, tool.description].filter(Boolean).join("\n"), disabled: off,
+            catalog.length ? rows(...catalog.map(tool => h(packUi.SwitchRow, { key: tool.name, label: globalThis.__dshTavernI18n?.translateText?.(tool.label) ?? tool.label,
+                help: [tool.name, globalThis.__dshTavernI18n?.translateText?.(tool.description) ?? tool.description].filter(Boolean).join("\n"), disabled: off,
                 status: tool.source === "plugin" ? h("span", { className: "ap-section-meta dsh-session-tool-source" }, (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件")) : null,
                 checked: !disabled.includes(tool.name), onChange: checked => toggle(tool.name, checked) }))) : null,
             data ? h("div", { className: "dsh-session-request-tools-group" },
