@@ -1203,9 +1203,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
     function LibraryPromptEditor({ record, kind, mode, traitMode, editable, detailsEditable, onChange }) {
       const custom = libraryPromptOverride(record) !== null
       const character = kind === '角色'
+      const kindLabel = globalThis.__dshTavernI18n?.translateText?.(kind) ?? kind
       // 通用服装与角色服装同字段；旧 body/fullBack 数据在这里先归一，编辑面板不会显示成空。
       const parts = character ? record.traits || {} : normalizeOutfitParts(record)
-      const fields = LIBRARY_PROMPT_PARTS[kind].filter(([key]) => !['accessory', 'full', 'back'].includes(key) || parts[key])
+      const fields = (LIBRARY_PROMPT_PARTS[kind] || LIBRARY_PROMPT_PARTS['服装'] || []).filter(([key]) => !['accessory', 'full', 'back'].includes(key) || parts[key])
       const filled = fields.filter(([key]) => String(parts[key] || '').trim())
       const [view, setView] = React.useState(() => !custom && filled.length > 1 ? 'all' : 'prompt')
       const [selected, select] = React.useState('')

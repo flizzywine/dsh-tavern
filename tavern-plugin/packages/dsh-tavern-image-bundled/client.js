@@ -4632,9 +4632,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
     function LibraryPromptEditor({ record, kind, mode, traitMode, editable, detailsEditable, onChange }) {
       const custom = libraryPromptOverride(record) !== null
       const character = kind === '角色'
+      const kindLabel = globalThis.__dshTavernI18n?.translateText?.(kind) ?? kind
       // 通用服装与角色服装同字段；旧 body/fullBack 数据在这里先归一，编辑面板不会显示成空。
       const parts = character ? record.traits || {} : normalizeOutfitParts(record)
-      const fields = LIBRARY_PROMPT_PARTS[kind].filter(([key]) => !['accessory', 'full', 'back'].includes(key) || parts[key])
+      const fields = (LIBRARY_PROMPT_PARTS[kind] || LIBRARY_PROMPT_PARTS['服装'] || []).filter(([key]) => !['accessory', 'full', 'back'].includes(key) || parts[key])
       const filled = fields.filter(([key]) => String(parts[key] || '').trim())
       const [view, setView] = React.useState(() => !custom && filled.length > 1 ? 'all' : 'prompt')
       const [selected, select] = React.useState('')
@@ -9103,7 +9104,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             h('details', { open: true, className: 'dti-content-card dti-setting-section dti-library-card' },
               settingSummary((globalThis.__dshTavernT?.("imageSettings.327de1f8") ?? "角色生图提示词")),
               h('div', { className: 'dti-setting-body' },
-                h(LibraryPromptEditor, { key: c.id, record: c, kind: (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"), mode, traitMode: config.traitMode, editable: config.libraryPromptEditing === true,
+                h(LibraryPromptEditor, { key: c.id, record: c, kind: '角色', mode, traitMode: config.traitMode, editable: config.libraryPromptEditing === true,
                   detailsEditable: config.libraryDetailsEditing === true, onChange: changes => patch(i, changes) }))),
             h('details', { className: 'dti-content-card dti-setting-section dti-library-card' },
               settingSummary((globalThis.__dshTavernT?.("imageSettings.29510ef8") ?? "角色服装"), (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.e3a46eb6", { p0: (c.outfits || []).length }) : ((c.outfits || []).length + ' 套'))),
@@ -9160,7 +9161,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                         patch(i, { outfits: outfits.filter((_, index) => index !== j) })
                       } }, (globalThis.__dshTavernT?.("imageSettings.ec6b0031") ?? "删除这一套")),
                     ] }),
-                    h(LibraryPromptEditor, { key: o.id, record: o, kind: (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"), mode, editable: config.libraryPromptEditing === true,
+                    h(LibraryPromptEditor, { key: o.id, record: o, kind: '服装', mode, editable: config.libraryPromptEditing === true,
                       detailsEditable: config.libraryDetailsEditing === true,
                       onChange: changes => patchOutfit(i, j, changes) }),
                     h('details', { key: 'outfit-extra-' + o.id, className: 'dti-setting-section' },
@@ -9340,11 +9341,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           return h('div', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.958d469a") ?? "引用人物资料"), style: PROMPT_FIELDS },
             !person && !outfit ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.40b0ecf1") ?? "先在模块中指定角色或服装，再编辑引用资料。")) : null,
             person ? h('div', null, h('strong', null, person.name),
-              h(LibraryPromptEditor, { key: person.id, record: person, kind: (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"), mode: config.promptEffectiveFormat,
+              h(LibraryPromptEditor, { key: person.id, record: person, kind: '角色', mode: config.promptEffectiveFormat,
                 traitMode: config.traitMode, editable: config.libraryPromptEditing === true, detailsEditable: config.libraryDetailsEditing === true,
                 onChange: changes => patch(personIndex, changes) })) : null,
             outfit ? h('div', null, h('strong', null, outfit.name),
-              h(LibraryPromptEditor, { key: outfit.id, record: outfit, kind: (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"), mode: config.promptEffectiveFormat,
+              h(LibraryPromptEditor, { key: outfit.id, record: outfit, kind: '服装', mode: config.promptEffectiveFormat,
                 editable: config.libraryPromptEditing === true, detailsEditable: config.libraryDetailsEditing === true, onChange: changeOutfit })) : null,
             person || outfit ? h('div', { style: S.row },
               h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving', onClick: () => commit(false) }, (globalThis.__dshTavernT?.("imageSettings.153dfc3e") ?? "保存人物资料")),
@@ -9389,7 +9390,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                     setLibraryActive('')
                     setLibraryData(current => ({ ...current, outfits: current.outfits.filter(item => item.id !== o.id) }))
                   } }, (globalThis.__dshTavernT?.("imageSettings.ec6b0031") ?? "删除这一套"))),
-                  h(LibraryPromptEditor, { key: o.id, record: o, kind: (globalThis.__dshTavernT?.("imageSettings.8c031fc1") ?? "通用服装"), mode: config.promptEffectiveFormat, editable: config.libraryPromptEditing === true,
+                  h(LibraryPromptEditor, { key: o.id, record: o, kind: '通用服装', mode: config.promptEffectiveFormat, editable: config.libraryPromptEditing === true,
                     detailsEditable: config.libraryDetailsEditing === true,
                     onChange: patchLib }),
                   h('details', { key: 'shared-extra-' + o.id, className: 'dti-setting-section' },
