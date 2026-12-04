@@ -309,6 +309,7 @@ import { installTavernTokenMeter } from './domain/tavern-token-meter.js'
 import { cordisToolNames, createTurnOrchestrator, dshFileToolNames } from './domain/turn-orchestration.js'
 import { resourceWorkspaceContext } from './domain/workspace-resources.js'
 import { createWorldBookLibrary } from './domain/worldbook-library.js'
+import { migrateChatBubbleTitles } from './domain/worldbook-entry-title.js'
 import { createWorldbookRecallLog } from './domain/worldbook-recall-log.js'
 import { installWorldbookHost } from './host/worldbook.js'
 import { hasWorldbookCooldownHistory } from './domain/worldbook-auto-injection.js'
@@ -894,8 +895,16 @@ export async function apply(ctx) {
     }
   }
   const cardStoryGraphs = createCardStoryGraphs({ dataRoot })
+  async function backupBubbleTitle(kind, identity, original) {
+    const folder = path.join(dataRoot, 'recovery', 'bubble-format-title', kind)
+    const file = path.join(folder, encodeURIComponent(identity) + '.json')
+    await mkdir(folder, {recursive:true})
+    try { await writeFile(file, JSON.stringify(original), {flag:'wx', flush:true}) }
+    catch (error) { if (error.code !== 'EEXIST') throw error }
+  }
   const worldBooks = createWorldBookLibrary({
     normalizePath: normalizeResourcePath,
+    backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
     storyGraphs: cardStoryGraphs,
     summaries: { standalone: cachedWorldBookSummary('standalone'), card: cachedWorldBookSummary('card') },
     resources: {
@@ -947,7 +956,14 @@ export async function apply(ctx) {
   const chatPersistence = createChatPersistence({ store: chatJournalStore, normalize: normalizeChat, now: Date.now })
   async function readChat(chatId) {
     const chat = await chatPersistence.read(chatId)
-    return chat
+    return chat && migrateChatBubbleTitles(chat) ? await rawUpdateChat(chatId, migrateLoadedBubbleTitles, bubbleTitleWrite) ?? chat : chat
+  }
+  const bubbleTitleWrite = {source:'migration.bubble-format-title',touchUpdatedAt:false}
+  async function migrateLoadedBubbleTitles(chat) {
+    const next = migrateChatBubbleTitles(chat)
+    if (!next) return undefined
+    await backupBubbleTitle('chats', chat.id, {foregroundCapabilities:chat.foregroundCapabilities, openingWorldbookSnapshot:chat.openingWorldbookSnapshot})
+    return next
   }
   async function readChatRevision(chatId, revision) { return await chatPersistence.readRevision(chatId, revision) }
   async function rawUpdateChat(chatId, mutation, metadata) {
@@ -4196,6 +4212,12 @@ export async function apply(ctx) {
     rawUpdateChat, readCardAssetExtension, readCardWorkspace, readChat, readChatCard, readDialogueBubblePlacement,
     readRoundOps, readRoundView, readSessionMap, readStageChat, removePluginPicture, replyDisplayForChat,
     requestPerformance, speech, speechRecognition, str, view, worldBooks, worldbookRecallLog,
+    async readBubbleTitleChat(chat) {
+      const next = chat && migrateChatBubbleTitles(chat)
+      if (!next) return chat
+      const saved = await rawUpdateChat(chat.id, migrateLoadedBubbleTitles, bubbleTitleWrite)
+      return { ...chat, foregroundCapabilities: (saved || next).foregroundCapabilities }
+    },
   }
   stageRuntime.requests(stageRequests, extensionRequests)
   ctx.provide('tavernStageControl',Object.freeze({

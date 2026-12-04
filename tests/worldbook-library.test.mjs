@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
+import { migrateChatBubbleTitles } from '../tavern-plugin/lib/domain/worldbook-entry-title.js'
 
 function clone(value) { return JSON.parse(JSON.stringify(value)) }
 
@@ -71,6 +72,38 @@ function harness(extra = {}) {
   })
   return { library, cards, files, bindings, removed }
 }
+
+test('加载旧世界书只迁移托管格式标题，落盘且重复加载不再备份', async () => {
+  const backups = []
+  const {library, files} = harness({backupBubbleTitle:async (_source, doc) => backups.push(doc)})
+  const path = 'worldbooks/王都.json'
+  const comment = '格式要求（由「对话气泡」设置维护）'
+  const managed = {uid:7, comment, content:'原规则', extensions:{dsh_tavern_helper_extra:{forkDialogueBubbles:{version:1,cardKey:'card'}}}}
+  const unrelated = {uid:8, comment, content:'玩家规则'}
+  files.set(path, JSON.stringify({entries:{7:managed,8:unrelated}}))
+  await library.get({kind:'standalone',path})
+  await library.get({kind:'standalone',path})
+  assert.equal(backups.length, 1)
+  assert.deepEqual(backups[0].entries[7], managed)
+  assert.deepEqual(JSON.parse(files.get(path)).entries, {7:{...managed,comment:'对话格式要求'},8:unrelated})
+  const format = {ref:'foreground-capabilities:format',comment,capabilityPart:{key:'format',name:comment},content:'原规则'}
+  const chat = {openingWorldbookSnapshot:{version:1,document:backups[0]},foregroundCapabilities:{entries:[format]}}
+  const next = migrateChatBubbleTitles(chat)
+  assert.equal(next.openingWorldbookSnapshot.document.entries[7].comment, '对话格式要求')
+  assert.deepEqual(next.foregroundCapabilities.entries[0], {...format,comment:'对话格式要求',capabilityPart:{key:'format',name:'对话格式要求'}})
+  assert.equal(migrateChatBubbleTitles(next), undefined)
+})
+
+test('旧世界书备份失败时不写入迁移结果', async () => {
+  const failure = new Error('backup failed')
+  const {library, files} = harness({backupBubbleTitle: async () => { throw failure }})
+  const path = 'worldbooks/王都.json'
+  const original = JSON.stringify({entries:{7:{uid:7,comment:'格式要求（由「对话气泡」设置维护）',content:'原规则',
+    extensions:{dsh_tavern_helper_extra:{forkDialogueBubbles:{version:1,cardKey:'card'}}}}}})
+  files.set(path, original)
+  await assert.rejects(library.get({kind:'standalone',path}), error => error === failure)
+  assert.equal(files.get(path), original)
+})
 
 test('单本世界书或人物卡损坏时目录保留正常项目并返回诊断', async () => {
   const library = createWorldBookLibrary({
