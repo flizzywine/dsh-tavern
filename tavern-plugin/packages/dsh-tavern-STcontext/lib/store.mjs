@@ -4,6 +4,36 @@ import { parsePreset, inspectPreset, MAX_PRESET_BYTES, digest } from './preset.m
 import { normalizeModelSelection } from './models.mjs';
 import { parseEditedPreset } from './preset-edit.mjs';
 import { readStorageLimits, formatBytes } from './limits.mjs';
+import { checkFields, prepareOperations, patchNodes, readNode } from './preset-pointer.mjs';
+
+// Panel and workbench writers to the same Tavern service share one lock.
+const transactionTails = new WeakMap();
+const revisionOf = record => record.revision || record.digest;
+function assertRevision(record, expected) {
+  if (revisionOf(record) !== expected) throw new Error('预设已在其他窗口修改；请另存为副本，或导出草稿后重新打开');
+}
+function inspectSource(source, maxBytes, parse, settings) {
+  const bytes = Buffer.byteLength(source);
+  if (bytes > maxBytes) throw new Error('预设文件不能超过 ' + formatBytes(maxBytes) + '（按 UTF-8 字节计算）');
+  const document = parse(source);
+  return { bytes, document, report: inspectPreset(document, settings) };
+}
+function checkedStoreBytes(state, limits) {
+  const bytes = Buffer.byteLength(JSON.stringify(state));
+  if (bytes > limits.maxStoreBytes) throw new Error(`全部预设和配置超过插件存储上限（${formatBytes(bytes)} / ${formatBytes(limits.maxStoreBytes)}），请移除不再使用的预设或精简内容`);
+  return bytes;
+}
+function samplingSettings(settings) {
+  return Object.fromEntries(['temperature', 'maxTokens', 'contextLimit'].filter(k => Object.hasOwn(settings, k)).map(k => [k, settings[k]]));
+}
+function checkId(id) {
+  if (typeof id !== 'string' || !id.trim() || id.length > 160) throw new Error('请指定插件私有预设 id');
+}
+function requireIndex(state, id) {
+  const index = state.presets.findIndex(item => item.id === id);
+  if (index < 0) throw new Error('插件预设不存在或已被移除');
+  return index;
+}
 
 const CHUNK_CHARS = 50000;
 const MAX_READ_CACHE_BYTES = 32 * 1024 * 1024;
@@ -12,7 +42,6 @@ export function decodePreset(data) {
   return gunzipSync(Buffer.from(data, 'base64'), { maxOutputLength: MAX_PRESET_BYTES }).toString('utf8');
 }
 export function createPresetStore(tavern, now = Date.now) {
-  let tail = Promise.resolve();
   const uploads = new Map();
   const reads = new Map();
   const sharedPresetsAvailable = tavern.capabilities?.generationPresets === 1
@@ -50,24 +79,31 @@ export function createPresetStore(tavern, now = Date.now) {
     if (!saved) return { schemaVersion: 1, activeId: null, presets: [], settings: {} };
     if (saved.schemaVersion !== 1 || !Array.isArray(saved.presets)) throw new Error('插件配置格式无法读取');
     // Legacy slots cannot identify an independent route. Require a new choice.
-    saved.settings = { ...saved.settings };
+    const settings = { ...saved.settings };
     // The unified compiler selects extensions from the preset itself.
-    delete saved.settings.adapter;
-    if (['foreground', 'background'].includes(saved.settings.model)) delete saved.settings.model;
-    return saved;
+    delete settings.adapter;
+    if (['foreground', 'background'].includes(settings.model)) delete settings.model;
+    return { ...saved, presets: [...saved.presets], settings };
   }
-  const write = work => {
-    const next = tail.then(async () => {
-      const state = await read();
-      await work(state);
-      const limits = await readStorageLimits(tavern), bytes = Buffer.byteLength(JSON.stringify(state));
-      if (bytes > limits.maxStoreBytes) throw new Error(`全部预设和配置超过插件存储上限（${formatBytes(bytes)} / ${formatBytes(limits.maxStoreBytes)}），请移除不再使用的预设或精简内容`);
-      await tavern.savePluginData({ data: state });
-      return list(state, limits, bytes);
-    });
-    tail = next.catch(() => {});
+  const transaction = work => {
+    const next = (transactionTails.get(tavern) || Promise.resolve()).then(async () => work(await read()));
+    transactionTails.set(tavern, next.then(() => {}, () => {}));
     return next;
   };
+  const write = work => transaction(async state => {
+    await work(state);
+    const limits = await readStorageLimits(tavern), bytes = checkedStoreBytes(state, limits);
+    await tavern.savePluginData({ data: state });
+    return list(state, limits, bytes);
+  });
+  function makeRecord(name, source, { bytes, report }) {
+    const hash = digest(source);
+    return { id: hash, name, bytes, report, importedAt: now(), digest: hash, revision: randomUUID(), data: encodePreset(source) };
+  }
+  function replaceRecord(state, index, record) {
+    const previous = state.presets[index];
+    state.presets[index] = { ...previous, ...record, id: previous.id, importedAt: previous.importedAt, updatedAt: now() };
+  }
   async function list(state, limits, usedBytes) {
     state ||= await read();
     let limitsError = '';
@@ -106,18 +142,15 @@ export function createPresetStore(tavern, now = Date.now) {
     if (now() - upload.at > 300000) throw new Error('上传已失效，请重新导入或保存');
     const source = upload.chunks.join('');
     const limits = await readStorageLimits(tavern), maxBytes = Math.min(upload.maxBytes, limits.maxPresetBytes);
-    if (Buffer.byteLength(source) > maxBytes) throw new Error('预设文件不能超过 ' + formatBytes(maxBytes) + '（按 UTF-8 字节计算）');
-    const doc = (upload.operation === 'import' ? parsePreset : parseEditedPreset)(source), hash = digest(source), report = inspectPreset(doc);
-    if (upload.operation === 'validate') return { reportPart: startRead(JSON.stringify(report), { id: upload.presetId, revision: upload.revision }, 'report') };
-    const record = { id: hash, name: upload.name.trim(), bytes: Buffer.byteLength(source), importedAt: now(), digest: hash, revision: randomUUID(), data: encodePreset(source), report };
+    const inspected = inspectSource(source, maxBytes, upload.operation === 'import' ? parsePreset : parseEditedPreset);
+    if (upload.operation === 'validate') return { reportPart: startRead(JSON.stringify(inspected.report), { id: upload.presetId, revision: upload.revision }, 'report') };
+    const record = makeRecord(upload.name.trim(), source, inspected), hash = record.digest;
     return write(state => {
       if (upload.operation === 'replace' || upload.operation === 'copy') {
-        const old = state.presets.findIndex(item => item.id === upload.presetId);
-        if (old < 0) throw new Error('原预设已被移除；请导出草稿后重新导入');
-        const previous = state.presets[old];
-        if (upload.operation === 'replace' && (previous.revision || previous.digest) !== upload.revision) throw new Error('预设已在其他窗口修改；请另存为副本，或导出草稿后重新打开');
+        const old = requireIndex(state, upload.presetId);
         if (upload.operation === 'replace') {
-          state.presets[old] = { ...previous, ...record, id: previous.id, importedAt: previous.importedAt, updatedAt: now() };
+          assertRevision(state.presets[old], upload.revision);
+          replaceRecord(state, old, record);
         } else {
           record.id = randomUUID(); state.presets.push(record); state.activeId = record.id;
           delete state.hostPreset;
@@ -150,14 +183,58 @@ export function createPresetStore(tavern, now = Date.now) {
     }
     const state = await read(), record = state.presets.find(item => item.id === id);
     if (!record) throw new Error('预设不存在');
-    const currentRevision = record.revision || record.digest;
+    const currentRevision = revisionOf(record);
     if (revision !== undefined && revision !== currentRevision) throw new Error('预设已修改，请重新打开编辑器');
     const source = decodePreset(record.data);
     const text = kind === 'report' ? JSON.stringify(inspectPreset(parsePreset(source), state.settings || {})) : source;
     return startRead(text, { id, name: record.name, digest: record.digest, revision: currentRevision }, kind, offset);
   }
+  async function workbenchSource(input) {
+    checkFields(input, ['id']);
+    const { id } = input;
+    checkId(id);
+    await transactionTails.get(tavern);
+    const state = await read(), record = state.presets[requireIndex(state, id)];
+    return { id, name: record.name, revision: revisionOf(record), text: decodePreset(record.data), settings: samplingSettings(state.settings) };
+  }
+  async function workbenchRead(input) {
+    checkFields(input, ['id', 'pointer'], ['offset', 'limit']);
+    const { id, pointer, offset, limit } = input, { name, revision, text } = await workbenchSource({ id });
+    return { id, name, revision, ...readNode(text, pointer, offset, limit) };
+  }
+  async function workbenchPatch(input) {
+    checkFields(input, ['id', 'expectedRevision', 'operations'], ['save', 'trigger']);
+    if (input.trigger !== undefined && !['normal', 'regenerate'].includes(input.trigger)) throw new Error('触发类型无效');
+    const { id, expectedRevision } = input, save = Object.hasOwn(input, 'save') && input.save !== undefined ? input.save : false;
+    checkId(id);
+    if (typeof save !== 'boolean' || typeof expectedRevision !== 'string' || !expectedRevision.trim() || expectedRevision.length > 160) {
+      throw new Error('请提供有效的 expectedRevision，save 只能为布尔值');
+    }
+    const operations = prepareOperations(input.operations);
+    return transaction(async state => {
+      const index = requireIndex(state, id), previous = state.presets[index];
+      assertRevision(previous, expectedRevision);
+      const original = decodePreset(previous.data), source = patchNodes(original, operations);
+      const limits = await readStorageLimits(tavern);
+      const inspected = inspectSource(source, limits.maxPresetBytes, parseEditedPreset, state.settings);
+      const report = input.trigger ? inspectPreset(inspected.document, { ...state.settings, trigger: input.trigger }) : inspected.report;
+      const result = { id, name: previous.name, revision: expectedRevision, saved: false, report };
+      if (original === source) return result;
+      const record = makeRecord(previous.name, source, inspected);
+      replaceRecord(state, index, record);
+      checkedStoreBytes(state, limits); // Preview validates the same candidate as save.
+      if (!save) return result;
+      await tavern.savePluginData({ data: state });
+      return { ...result, revision: record.revision, saved: true };
+    });
+  }
   return {
-    list, begin, chunk, finish, active,
+    list, begin, chunk, finish, active, workbenchSource, workbenchRead, workbenchPatch,
+    async workbenchCatalog() {
+      const { activeId, hostPreset, presets } = await read();
+      return { activeId, hostPreset, presets: presets.map(({ id, name }) => ({ id, name })) };
+    },
+    async workbenchSettings() { return samplingSettings((await read()).settings); },
     async listHostPresets() {
       if (!sharedPresetsAvailable) return { sharedPresets: null };
       try { return { sharedPresets: await tavern.listGenerationPresets() }; }
@@ -195,6 +272,12 @@ export function createPresetStore(tavern, now = Date.now) {
           if (input.personaDescription !== null && typeof input.personaDescription !== 'string') throw new Error('玩家设定必须是文本');
           if (input.personaDescription?.trim()) next.personaDescription = input.personaDescription;
           else delete next.personaDescription;
+        }
+        for (const key of ['injectNarrativeDamper', 'injectFateDice']) if (Object.hasOwn(input, key)) {
+          const value = input[key];
+          if (value === true) next[key] = true;
+          else if (value === false || value === null) delete next[key];
+          else throw new Error(key + ' 必须是布尔值或 null');
         }
         for (const key of ['maxTokens', 'contextLimit', 'temperature']) if (Object.hasOwn(input, key)) {
           if (input[key] === '' || input[key] === null) delete next[key];
