@@ -14,13 +14,13 @@
 //     声音, 「生成形象」 and 「创建人物」, with 「已有人物」 under it (a library figure takes the page's name and 触发词);
 //   3 the 开场设置 section itself (StageOpenings), one greeting at a time; 完成 is always there, 下一段开场白 while more remain.
 // The wizard writes only 素材 (the card pack, its figures) and the card's pack binding; no switch. Auto-open receipts live in the host asset library.
-const STAGE_SETUP_STEPS=[['packs','挑选素材'],['cast','自定义角色'],['opening','开场画面']];
+const STAGE_SETUP_STEPS=[['packs',(globalThis.__dshTavernT?.("assetPackSetupUi.93c42d3f") ?? "挑选素材")],['cast',(globalThis.__dshTavernT?.("assetPackSetupUi.75c5c132") ?? "自定义角色")],['opening',(globalThis.__dshTavernT?.("assetPackSetupUi.88062169") ?? "开场画面")]];
 // The contract's Chinese messages; the transport often carries only the code.
-const STAGE_SETUP_ERRORS={REVISION_CONFLICT:'卡片或素材刚刚被改过，请重新载入后再试。',NOT_FOUND:'找不到这张卡片。',ASSET_UNAVAILABLE:'素材或素材库暂时不可用，请重新载入。',
-  INVALID_INPUT:'设置内容不正确，请检查后重试。',UNKNOWN_FIELD:'设置内容不正确，请检查后重试。',INVALID_PATH:'素材文件路径不安全，无法使用。',LIMIT_EXCEEDED:'素材太大或磁盘空间不足。',
-  RECOVERY_REQUIRED:'上次素材保存尚未恢复，请重新启动后再试。',FORBIDDEN:'没有访问权限，请重新打开酒馆。',SETTINGS_UNAVAILABLE:'目录设置暂时不可用。',DOWNLOAD_FAILED:'下载失败，请重试或更换网址。',
-  INTEGRITY_MISMATCH:'素材文件不完整，无法安装。',FILE_CLOSURE_MISMATCH:'素材文件不完整，无法安装。',SCRIPT_CONFIRMATION_REQUIRED:'请确认安装这个素材包。',
-  INVALID_ASSET_PACK:'素材包校验没有通过，这次修改没有保存。'};
+const STAGE_SETUP_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("assetPackSetupUi.77fba89c") ?? "卡片或素材刚刚被改过，请重新载入后再试。"),NOT_FOUND:(globalThis.__dshTavernT?.("assetPackSetupUi.8b9b7195") ?? "找不到这张卡片。"),ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackSetupUi.de123b50") ?? "素材或素材库暂时不可用，请重新载入。"),
+  INVALID_INPUT:(globalThis.__dshTavernT?.("assetPackSetupUi.41e2b007") ?? "设置内容不正确，请检查后重试。"),UNKNOWN_FIELD:(globalThis.__dshTavernT?.("assetPackSetupUi.41e2b007") ?? "设置内容不正确，请检查后重试。"),INVALID_PATH:(globalThis.__dshTavernT?.("assetPackSetupUi.a5a3d925") ?? "素材文件路径不安全，无法使用。"),LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackSetupUi.254e0a0f") ?? "素材太大或磁盘空间不足。"),
+  RECOVERY_REQUIRED:(globalThis.__dshTavernT?.("assetPackSetupUi.5da5ef30") ?? "上次素材保存尚未恢复，请重新启动后再试。"),FORBIDDEN:(globalThis.__dshTavernT?.("assetPackSetupUi.fdbeda4a") ?? "没有访问权限，请重新打开酒馆。"),SETTINGS_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackSetupUi.9e250981") ?? "目录设置暂时不可用。"),DOWNLOAD_FAILED:(globalThis.__dshTavernT?.("assetPackSetupUi.5aa7f429") ?? "下载失败，请重试或更换网址。"),
+  INTEGRITY_MISMATCH:(globalThis.__dshTavernT?.("assetPackSetupUi.5d549eac") ?? "素材文件不完整，无法安装。"),FILE_CLOSURE_MISMATCH:(globalThis.__dshTavernT?.("assetPackSetupUi.5d549eac") ?? "素材文件不完整，无法安装。"),SCRIPT_CONFIRMATION_REQUIRED:(globalThis.__dshTavernT?.("assetPackSetupUi.3c9a92eb") ?? "请确认安装这个素材包。"),
+  INVALID_ASSET_PACK:(globalThis.__dshTavernT?.("assetPackSetupUi.2663c39f") ?? "素材包校验没有通过，这次修改没有保存。")};
 const stageSetupError=error=>playerErrorText(error,{codes:STAGE_SETUP_ERRORS});
 const stageSetupReady=binding=>binding?.service?.apiVersion===2&&(binding.service.capabilities||[]).includes('stage-setup-v1')&&typeof binding.service.getStageSetupStatus==='function';
 // Auto-open, once per card (host receipt; session memory avoids duplicate requests). Two ways in:
@@ -80,7 +80,7 @@ function useSetupLibrary(ctx,packId) {
   const sources=ctx.packs.filter(row=>!row.error&&row.manifest&&row.manifest.id!==packId&&packCount(row,'figures')>0);
   const state=useLoad(ctx.binding,()=>Promise.all(sources.map(row=>loadPackDetail(ctx.binding,row))),[sources.map(row=>row.manifest.id+'@'+row.revision).join()]);
   // One groups array (and one lookup) per read, so a re-render never re-resolves every name chip against the whole library.
-  const groups=React.useMemo(()=>(state.value||[]).filter(p=>p?.manifest).map(p=>({key:p.manifest.id,label:p.manifest.name||'未命名素材包',
+  const groups=React.useMemo(()=>(state.value||[]).filter(p=>p?.manifest).map(p=>({key:p.manifest.id,label:p.manifest.name||(globalThis.__dshTavernT?.("assetPackSetupUi.d2d271f5") ?? "未命名素材包"),
     rows:setupFigures(p).filter(f=>f.enabled!==false).map(figure=>({packId:p.manifest.id,pack:p,figure}))})),[state.value]);
   const lookup=React.useMemo(()=>setupLookup(groups),[groups]);
   return {...state,groups,lookup};
@@ -127,26 +127,26 @@ function StageSetupWizard({ctx,onClose,onComplete=onClose}) {
   const at=Math.max(0,greetings.findIndex(g=>g.id===greetingId)),moreGreetings=last&&at<greetings.length-1;
   async function next(){
     if(step===0&&picked.size){
-      const ok=await run(async()=>{const done=await merge(stageSetupSelections(picked));setPicked(new Set());setNotice((packId?'已加入「':'已创建「')+done.wizardPack.name+'」');});
+      const ok=await run(async()=>{const done=await merge(stageSetupSelections(picked));setPicked(new Set());setNotice((packId?(globalThis.__dshTavernT?.("assetPackSetupUi.e7ac62aa") ?? "已加入「"):(globalThis.__dshTavernT?.("assetPackSetupUi.2a4e1742") ?? "已创建「"))+done.wizardPack.name+'」');});
       if(!ok)return;
     }
     if(moreGreetings)setGreetingId(greetings[at+1].id);else if(last)onComplete();else go(step+1);
   }
   const back=()=>{if(last&&at>0)setGreetingId(greetings[at-1].id);else go(step-1);};
-  const primary=busy?'正在保存…':step===0&&picked.size?(packId?'加入本卡素材包':'创建本卡素材包'):moreGreetings?'下一段开场白':last?'完成':'下一步';
+  const primary=busy?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):step===0&&picked.size?(packId?(globalThis.__dshTavernT?.("assetPackSetupUi.ba36214c") ?? "加入本卡素材包"):(globalThis.__dshTavernT?.("assetPackSetupUi.df3725fc") ?? "创建本卡素材包")):moreGreetings?(globalThis.__dshTavernT?.("assetPackSetupUi.234d0b7e") ?? "下一段开场白"):last?(globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"):(globalThis.__dshTavernT?.("assetPackSetupUi.ea0ef2ae") ?? "下一步");
   const keys=e=>{if(person){if(e.key==='Escape'&&!e.defaultPrevented&&e.currentTarget.contains(e.target)){e.preventDefault();e.stopPropagation();closePerson();}return;}subpageKeys(onClose)(e);};
   const failure=error&&h(ErrorBox,{error,reload});
   // A new character (a name or the ＋) is the 新人物 page, with the figures it could use instead (已有人物) under it.
-  if(person&&value)return h('div',{className:'ap-wizard',role:'region','aria-label':'设置向导',onKeyDown:keys},
+  if(person&&value)return h('div',{className:'ap-wizard',role:'region','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.b2a70890") ?? "设置向导"),onKeyDown:keys},
     person.figureId?h(StageSetupPerson,{key:person.figureId,ctx,status:value,pack,library,person,merge,run,busy,failure,onBack:closePerson}):
-    h(NewFigurePage,{key:'@new:'+(person.name||''),ctx,parent:'设置向导',initialName:person.name||'',ensurePack,onBack:closePerson,onCreated:closePerson,
+    h(NewFigurePage,{key:'@new:'+(person.name||''),ctx,parent:(globalThis.__dshTavernT?.("assetPackSetupUi.b2a70890") ?? "设置向导"),initialName:person.name||'',ensurePack,onBack:closePerson,onCreated:closePerson,
       existing:{pack,packId,figures:setupFigures(pack).filter(f=>f.enabled!==false),library,use:(choice,{name,triggers})=>setupUseFigure({ctx,packId,merge,choice,name,own:triggers})}}));
   const body=!value?(status.error?h(ErrorBox,{error:stageSetupError({code:status.error,message:status.error}),reload:status.reload}):h(Loading,{shape:'fields'})):
     step===0?h(StageSetupPacks,{ctx,status:value,packId,picked,setPicked,onCurated:()=>setCurated(true)}):
     step===1?h(StageSetupCast,{ctx,status:value,pack,found,library,run,busy,onPerson:openPerson}):
     h(StageOpenings,{ctx,embedded:true,pick:greetings[at]?.id||null,onPick:setGreetingId,onGreetings:setGreetings});
-  return h('div',{className:'ap-wizard',role:'region','aria-label':'设置向导',onKeyDown:keys},
-    h(SubpageHead,{parent:'舞台设置',title:'设置向导',onBack:onClose,titleRef:title,tools:busy&&h(Spinner,{label:'正在保存'})}),
+  return h('div',{className:'ap-wizard',role:'region','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.b2a70890") ?? "设置向导"),onKeyDown:keys},
+    h(SubpageHead,{parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),title:(globalThis.__dshTavernT?.("assetPackSetupUi.b2a70890") ?? "设置向导"),onBack:onClose,titleRef:title,tools:busy&&h(Spinner,{label:(globalThis.__dshTavernT?.("assetPackSetupUi.15127c2c") ?? "正在保存")})}),
     h(StageSetupSteps,{step,onStep:go}),
     notice&&h('p',{className:'ap-notice',role:'status'},h(Glyph,{name:'check'}),h('span',null,notice)),
     failure,
@@ -154,10 +154,10 @@ function StageSetupWizard({ctx,onClose,onComplete=onClose}) {
     // 上一步 · (完成 while more greetings remain) · the step's one solid button; nothing to go back to on step 1, where 已选 N
     // sits beside the button it feeds.
     h('footer',{className:'ap-wizard-foot'},
-      step>0&&h(Button,{className:'ap-manage',disabled:busy,onClick:back},'上一步'),
+      step>0&&h(Button,{className:'ap-manage',disabled:busy,onClick:back},(globalThis.__dshTavernT?.("assetPackSetupUi.75ef1241") ?? "上一步")),
       h('span',{className:'ap-wizard-foot-gap'}),
-      step===0&&picked.size>0&&h('span',{className:'ap-select-count',role:'status'},'已选 ',h('b',null,picked.size)),
-      moreGreetings&&h(Button,{className:'ap-manage',disabled:busy,onClick:onComplete},'完成'),
+      step===0&&picked.size>0&&h('span',{className:'ap-select-count',role:'status'},(globalThis.__dshTavernT?.("common.17f3287f") ?? "已选 "),h('b',null,picked.size)),
+      moreGreetings&&h(Button,{className:'ap-manage',disabled:busy,onClick:onComplete},(globalThis.__dshTavernT?.("common.33246f6a") ?? "完成")),
       h(Button,{primary:true,disabled:busy||!value,onClick:next},primary)),
     curated&&h(PackGetSheet,{binding,packs:ctx.packs,catalogueReady:true,curated:true,onClose:()=>setCurated(false),
       onInstalled:()=>{setCurated(false);reload();}}));
@@ -167,7 +167,7 @@ function StageSetupSteps({step,onStep}) {
   const ref=React.useRef(null),n=STAGE_SETUP_STEPS.length;
   const keys=e=>{const delta={ArrowRight:1,ArrowLeft:-1,Home:-step,End:n-1-step}[e.key];if(delta===undefined)return;e.preventDefault();const next=(step+delta+n)%n;onStep(next);
     setTimeout(()=>ref.current?.querySelectorAll('[role=tab]')[next]?.focus?.(),0);};
-  return h('div',{ref,className:'ap-pack-kinds ap-wizard-steps'},h('div',{role:'tablist','aria-label':'设置步骤',className:'ap-kind-tabs-line',onKeyDown:keys},
+  return h('div',{ref,className:'ap-pack-kinds ap-wizard-steps'},h('div',{role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.1a187f30") ?? "设置步骤"),className:'ap-kind-tabs-line',onKeyDown:keys},
     STAGE_SETUP_STEPS.map(([key,label],index)=>h('button',{key,type:'button',role:'tab','data-step':key,'aria-selected':index===step,tabIndex:index===step?0:-1,onClick:()=>onStep(index)},
       h('span',{className:'ap-wizard-step-no'},index+1),h('span',null,label)))));
 }
@@ -180,8 +180,8 @@ function StageSetupPacks({ctx,status,packId,picked,setPicked,onCurated}) {
   // Every source pack's entries, read once (the transport keeps each document by revision).
   const details=useLoad(binding,()=>Promise.all(sources.map(row=>loadPackDetail(binding,row))),[sources.map(row=>row.manifest.id+'@'+row.revision).join()]);
   const flip=key=>setPicked(current=>{const next=new Set(current);if(next.has(key))next.delete(key);else next.add(key);return next;});
-  if(!status.hasAssets)return h(EmptyState,{noun:'素材',action:catalogueReady(binding)&&h(Button,{className:'ap-manage',onClick:onCurated},h(Glyph,{name:'download'}),'下载官方精选素材')});
-  if(!sources.length)return h(EmptyState,{text:'没有可挑选的素材包'});
+  if(!status.hasAssets)return h(EmptyState,{noun:(globalThis.__dshTavernT?.("common.75e00c77") ?? "素材"),action:catalogueReady(binding)&&h(Button,{className:'ap-manage',onClick:onCurated},h(Glyph,{name:'download'}),(globalThis.__dshTavernT?.("assetPackSetupUi.d3e2c7d7") ?? "下载官方精选素材"))});
+  if(!sources.length)return h(EmptyState,{text:(globalThis.__dshTavernT?.("assetPackSetupUi.0f6eb93e") ?? "没有可挑选的素材包")});
   const packs=(details.value||[]).filter(pack=>pack?.manifest&&(!source||pack.manifest.id===source));
   const selectableKinds=KIND_ORDER.filter(kind=>kind!=='widgets');
   const present=selectableKinds.filter(kind=>packs.some(pack=>packItems(pack,kind).length>0)),kind=present.includes(choice)?choice:present[0];
@@ -191,28 +191,28 @@ function StageSetupPacks({ctx,status,packId,picked,setPicked,onCurated}) {
     .map(item=>({kind:k,item,key:setupKey(pack.manifest.id,k,item.id)})))})).filter(group=>group.rows.length);
   return h('div',{className:'ap-wizard-browser'},
     h('div',{className:'ap-wizard-browse-tools'},
-      h(InlineField,{kind:'menu',label:'素材包',hideLabel:true,className:'ap-wizard-source',value:source,
-        options:[{value:'',label:'全部素材包'},...sources.map(row=>({value:row.manifest.id,label:row.manifest.name||'未命名素材包'}))],onCommit:setSource}),
-      h(PackSearchBox,{label:'搜索素材',placeholder:'搜索名称或触发词',value:query,onChange:setQuery,className:'is-compact'})),
+      h(InlineField,{kind:'menu',label:(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),hideLabel:true,className:'ap-wizard-source',value:source,
+        options:[{value:'',label:(globalThis.__dshTavernT?.("assetPackSetupUi.456d0488") ?? "全部素材包")},...sources.map(row=>({value:row.manifest.id,label:row.manifest.name||(globalThis.__dshTavernT?.("assetPackSetupUi.d2d271f5") ?? "未命名素材包")}))],onCommit:setSource}),
+      h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackSetupUi.7c97e426") ?? "搜索素材"),placeholder:(globalThis.__dshTavernT?.("assetPackSetupUi.a793ca41") ?? "搜索名称或触发词"),value:query,onChange:setQuery,className:'is-compact'})),
     !needle&&h(PackKindNav,{manifest:packs[0]?.manifest,present,current:kind,onSwitch:setKind}),
     !details.value?(details.error?h(ErrorBox,{error:stageSetupError({code:details.error,message:details.error}),reload:details.reload}):h(Loading,{shape:'fields'})):
     groups.length?groups.map(group=>h(StageSetupGroup,{key:group.pack.manifest.id,ctx,...group,kind,picked,flip,setPicked})):
-    h(EmptyState,{noun:'素材',query,onClear:()=>setQuery('')}));
+    h(EmptyState,{noun:(globalThis.__dshTavernT?.("common.75e00c77") ?? "素材"),query,onClear:()=>setQuery('')}));
 }
 // One pack's part of the list: a quiet head (its round check covers what is shown of it; 素材包设置 › its full page) over a
 // dense grid of entries in pick mode. A picture's thumbnail opens the large view (EntryPreview), stepping through the
 // group's pictures.
 function StageSetupGroup({ctx,pack,rows,kind,picked,flip,setPicked}) {
-  const audio=useAudioPreview(ctx.binding,pack.manifest.id),name=pack.manifest.name||'未命名素材包';
+  const audio=useAudioPreview(ctx.binding,pack.manifest.id),name=pack.manifest.name||(globalThis.__dshTavernT?.("assetPackSetupUi.d2d271f5") ?? "未命名素材包");
   const [view,setView]=React.useState(null),shown=rows.filter(row=>entryPreviewable(row.kind,row.item)),at=view?shown.findIndex(row=>row.key===view):-1;
   const n=rows.filter(row=>picked.has(row.key)).length,checked=n===0?false:n===rows.length?true:'mixed';
   const all=()=>setPicked(current=>{const next=new Set(current);for(const row of rows)if(checked===true)next.delete(row.key);else next.add(row.key);return next;});
   return h('section',{className:'ap-wizard-group','aria-label':name},
     h('div',{className:'ap-wizard-group-head'},
-      h('button',{type:'button',role:'checkbox',className:'ap-pack-check','aria-checked':checked,'aria-label':'全选 '+name,onClick:all},
+      h('button',{type:'button',role:'checkbox',className:'ap-pack-check','aria-checked':checked,'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.e0f52b78", { p0: name }) : ('全选 '+name)),onClick:all},
         h('span',{className:'ap-check-mark','aria-hidden':true},checked===true?h(Glyph,{name:'check'}):checked==='mixed'?h('i',{className:'ap-check-dash'}):null)),
       h('span',{className:'ap-wizard-group-name',title:name},name),
-      h(IconButton,{icon:'chevRight',label:'素材包设置 '+name,onClick:()=>ctx.openPack(pack.manifest.id,rows[0].kind||kind)})),
+      h(IconButton,{icon:'chevRight',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.f55f8fa0", { p0: name }) : ('素材包设置 '+name)),onClick:()=>ctx.openPack(pack.manifest.id,rows[0].kind||kind)})),
     h(WindowedItems,{className:'ap-items ap-wizard-items',label:name,multi:true,items:rows,
       render:row=>h(EntryItem,{key:row.key,binding:ctx.binding,pack,kind:row.kind,item:row.item,checked:picked.has(row.key),audio,ctx,onSelect:()=>flip(row.key),
         onPreview:entryPreviewable(row.kind,row.item)?()=>setView(row.key):undefined})}),
@@ -265,19 +265,19 @@ function StageSetupCast({ctx,status,pack,found,library,run,busy,onPerson}) {
     return h('button',{key:name,type:'button',className:'ap-chip-button ap-wizard-name','data-face':avatar?true:undefined,disabled:busy||select.on,onClick:()=>onPerson({name})},
       avatar&&h(Thumb,{binding,packId:match.packId,...avatar,label:match.figure.name,className:'ap-wizard-name-face'}),h('span',null,name));
   };
-  const remove=()=>{const ids=[...select.ids];askDelete(ctx.setConfirm,'card-pack-figure',{title:'移除人物',body:'从本卡素材包移除 '+ids.length+' 个人物？',confirmLabel:'移除',danger:true},
+  const remove=()=>{const ids=[...select.ids];askDelete(ctx.setConfirm,'card-pack-figure',{title:(globalThis.__dshTavernT?.("assetPackSetupUi.45ccba9d") ?? "移除人物"),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.079e3551", { p0: ids.length }) : ('从本卡素材包移除 '+ids.length+' 个人物？')),confirmLabel:(globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"),danger:true},
     ()=>run(async()=>{for(const id of ids)await ctx.writer.packOp(packId,c=>binding.service.removeFigure({packId,expectedRevision:c.revision,figureId:id}));select.stop();}));};
-  const action=select.on?h(SelectBar,{count:select.ids.size,action:'移除',danger:true,onAction:remove,onCancel:select.stop}):
-    figures.length>0&&h(Popover,{label:'本卡人物 操作',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:'更多操作 本卡人物','aria-expanded':open,onClick:toggle}),
-      content:close=>h(MenuItem,{danger:true,onClick:()=>{close();select.start();}},'移除…')});
+  const action=select.on?h(SelectBar,{count:select.ids.size,action:(globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"),danger:true,onAction:remove,onCancel:select.stop}):
+    figures.length>0&&h(Popover,{label:(globalThis.__dshTavernT?.("assetPackSetupUi.6b87d762") ?? "本卡人物 操作"),trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT?.("assetPackSetupUi.785c50e5") ?? "更多操作 本卡人物"),'aria-expanded':open,onClick:toggle}),
+      content:close=>h(MenuItem,{danger:true,onClick:()=>{close();select.start();}},(globalThis.__dshTavernT?.("assetPackSetupUi.fdd7ec22") ?? "移除…"))});
   // The names section shows while it loads or fails, and when there is a name to offer.
   const strip=found.error?h(ErrorBox,{error:stageSetupError({code:found.error,message:found.error}),reload:found.reload}):!found.value?h(Loading,{shape:'tiles',count:4}):
-    h('div',{ref:fit.ref,className:'ap-wizard-names',role:'group','aria-label':'卡里的角色'},
+    h('div',{ref:fit.ref,className:'ap-wizard-names',role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.4e5376be") ?? "卡里的角色")},
       shown.map(chip),
       // Unmeasured, the 更多 chip is laid out invisibly (its width is reserved on the last row); then only when chips hide.
       names.length>0&&(over||fit.cut==null)&&h('button',{key:'@more',type:'button','data-more':'true',className:'ap-chip-button ap-wizard-more',
         'aria-expanded':over?more:undefined,'aria-hidden':over?undefined:true,tabIndex:over?undefined:-1,'data-measuring':over?undefined:true,
-        onClick:()=>setMore(!more)},more&&over?'收起':'更多'));
+        onClick:()=>setMore(!more)},more&&over?(globalThis.__dshTavernT?.("common.5d581564") ?? "收起"):(globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多")));
   const tile=figure=>{
     const on=select.has(figure.id),face=h('span',{className:'ap-cast-face'},h(FigureCastFace,{binding,packId,figure,sprites:pack.sprites,avatar:figureAvatar(figure,pack.sprites),label:figure.name}));
     return h('li',{key:figure.id},select.on?
@@ -287,12 +287,12 @@ function StageSetupCast({ctx,status,pack,found,library,run,busy,onPerson}) {
         face,h('span',{className:'ap-cast-name'},figure.name)));
   };
   return h('div',{className:'ap-wizard-cast',onKeyDown:e=>{if(select.on&&e.key==='Escape'){e.stopPropagation();select.stop();}}},
-    (!found.value||names.length>0)&&h(StageSection,{title:'卡里的角色',foldKey:'向导 · 卡里的角色',meta:names.length||undefined,
-      help:'从卡的设定里找到的人名。点一个名字，给这个角色配形象和声音。'},strip),
-    h(StageSection,{title:'本卡人物',foldKey:'向导 · 本卡人物',meta:figures.length||undefined,action,
-      help:'正文提到人物的名称或触发词时，人物就会上场。'},
-      h('ul',{className:'ap-cast ap-wizard-people','aria-label':'本卡人物'},figures.map(tile),
-        !select.on&&h('li',{key:'@add',className:'ap-wizard-people-add'},h(CatAddTile,{label:'添加角色',onClick:()=>onPerson({name:''})})))));
+    (!found.value||names.length>0)&&h(StageSection,{title:(globalThis.__dshTavernT?.("assetPackSetupUi.4e5376be") ?? "卡里的角色"),foldKey:(globalThis.__dshTavernT?.("assetPackSetupUi.552f260c") ?? "向导 · 卡里的角色"),meta:names.length||undefined,
+      help:(globalThis.__dshTavernT?.("assetPackSetupUi.6023fdf4") ?? "从卡的设定里找到的人名。点一个名字，给这个角色配形象和声音。")},strip),
+    h(StageSection,{title:(globalThis.__dshTavernT?.("assetPackSetupUi.fdb0035f") ?? "本卡人物"),foldKey:(globalThis.__dshTavernT?.("assetPackSetupUi.bf831afd") ?? "向导 · 本卡人物"),meta:figures.length||undefined,action,
+      help:(globalThis.__dshTavernT?.("assetPackSetupUi.9fdb7eab") ?? "正文提到人物的名称或触发词时，人物就会上场。")},
+      h('ul',{className:'ap-cast ap-wizard-people','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.fdb0035f") ?? "本卡人物")},figures.map(tile),
+        !select.on&&h('li',{key:'@add',className:'ap-wizard-people-add'},h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackSetupUi.a02d1c92") ?? "添加角色"),onClick:()=>onPerson({name:''})})))));
 }
 
 // ---------- the character page ----------
@@ -318,7 +318,7 @@ function StageSetupPerson({ctx,status,pack,library,person,merge,run,busy,failure
     if(!origin)return;
     if(origin.kind==='renamed')await patch(origin.packId,origin.figureId,origin.before);
     else try{await ctx.writer.packOp(origin.packId,c=>binding.service.removeFigure({packId:origin.packId,expectedRevision:c.revision,figureId:origin.figureId}));}
-      catch(error){if(error?.code==='REVISION_CONFLICT')throw error;throw new Error('没能从本卡素材包撤下「'+name+'」，角色还是用它。可以到素材库里处理。');}
+      catch(error){if(error?.code==='REVISION_CONFLICT')throw error;throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.4657576c", { p0: name }) : ('没能从本卡素材包撤下「'+name+'」，角色还是用它。可以到素材库里处理。')));}
     setOrigin(null);setBound(null);
   }
   async function bind(choice){
@@ -332,8 +332,8 @@ function StageSetupPerson({ctx,status,pack,library,person,merge,run,busy,failure
   const apply=choice=>{setApplying(choice.packId+'/'+choice.figure.id);return run(()=>bind(choice)).finally(()=>setApplying(null));};
   const use=choice=>{
     if(busy||origin?.from&&choice.packId===origin.from.packId&&choice.figure.id===origin.from.figureId)return;
-    const lose=origin?.kind==='created'&&figure?[figureHasFace(pack,figure)&&'图片',figure.voice&&'声音'].filter(Boolean):[];
-    if(lose.length)return ctx.setConfirm({title:'改用「'+choice.figure.name+'」？',body:'新建的「'+name+'」和它的'+lose.join('、')+'会被删除。',confirmLabel:'改用',danger:true,onConfirm:()=>apply(choice)});
+    const lose=origin?.kind==='created'&&figure?[figureHasFace(pack,figure)&&(globalThis.__dshTavernT?.("common.be8da62e") ?? "图片"),figure.voice&&(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音")].filter(Boolean):[];
+    if(lose.length)return ctx.setConfirm({title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.720a0d87", { p0: choice.figure.name }) : ('改用「'+choice.figure.name+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.b5db871b", { p0: name, p1: lose.join('、') }) : ('新建的「'+name+'」和它的'+lose.join('、')+'会被删除。')),confirmLabel:(globalThis.__dshTavernT?.("assetPackSetupUi.25b60df6") ?? "改用"),danger:true,onConfirm:()=>apply(choice)});
     apply(choice);
   };
   // 触发词 typed on this page travel with the character when its pick changes.
@@ -342,22 +342,22 @@ function StageSetupPerson({ctx,status,pack,library,person,merge,run,busy,failure
   const art=figure&&figureHasFace(pack,figure);
   const hero=art?h('span',{className:'ap-cast-face ap-person-face',style:{'--figure-color':figureColor(figure)}},
       h(FigureCastFace,{binding,packId,figure,sprites:pack.sprites,avatar:figureAvatar(figure,pack.sprites),label:figure.name})):
-    figure&&h('button',{type:'button',className:'ap-person-gen','aria-label':'生成形象',title:'生成形象',disabled:busy,onClick:()=>openFigure('gen')},h(SlotMissing,null));
-  const validName=v=>!v.trim()?'名称不能为空':[...v].length>60?'名称太长':'';
+    figure&&h('button',{type:'button',className:'ap-person-gen','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.13421943") ?? "生成形象"),title:(globalThis.__dshTavernT?.("assetPackSetupUi.13421943") ?? "生成形象"),disabled:busy,onClick:()=>openFigure('gen')},h(SlotMissing,null));
+  const validName=v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):[...v].length>60?(globalThis.__dshTavernT?.("assetPackSetupUi.f9e08762") ?? "名称太长"):'';
   return h('div',{className:'ap-person'},
-    h(SubpageHead,{parent:'设置向导',title:name.trim()||'新角色',onBack,titleRef:title,
-      tools:h(React.Fragment,null,busy&&h(Spinner,{label:'正在保存'}),figure&&h(Button,{className:'ap-manage',onClick:()=>ctx.openPack(packId,'figures',figure.id)},'在素材库编辑'))}),
+    h(SubpageHead,{parent:(globalThis.__dshTavernT?.("assetPackSetupUi.b2a70890") ?? "设置向导"),title:name.trim()||(globalThis.__dshTavernT?.("assetPackSetupUi.6eb8bd65") ?? "新角色"),onBack,titleRef:title,
+      tools:h(React.Fragment,null,busy&&h(Spinner,{label:(globalThis.__dshTavernT?.("assetPackSetupUi.15127c2c") ?? "正在保存")}),figure&&h(Button,{className:'ap-manage',onClick:()=>ctx.openPack(packId,'figures',figure.id)},(globalThis.__dshTavernT?.("assetPackSetupUi.a424c472") ?? "在素材库编辑")))}),
     failure,
     h('div',{className:'ap-person-top'},hero,
-      h(InlineGrid,{label:name||'新角色',columns:1,className:'ap-person-fields'},
-        h(InlineField,{kind:'text',label:'名称',value:name,placeholder:'角色名',disabled:busy,validate:v=>figure||v?validName(v):'',
+      h(InlineGrid,{label:name||(globalThis.__dshTavernT?.("assetPackSetupUi.6eb8bd65") ?? "新角色"),columns:1,className:'ap-person-fields'},
+        h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),value:name,placeholder:(globalThis.__dshTavernT?.("assetPackSetupUi.595fa274") ?? "角色名"),disabled:busy,validate:v=>figure||v?validName(v):'',
           onCommit:next=>figure?run(()=>patch(packId,figure.id,{name:next})):setDraft(next)}),
-        h(InlineField,{kind:'chips',label:'触发词',value:figure?figureNames(figure):own,addLabel:'添加触发词',split:splitAliases,validate:aliasProblem,disabled:busy,
+        h(InlineField,{kind:'chips',label:(globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"),value:figure?figureNames(figure):own,addLabel:(globalThis.__dshTavernT?.("assetPackSetupUi.6b285e49") ?? "添加触发词"),split:splitAliases,validate:aliasProblem,disabled:busy,
           onCommit:list=>{if(!figure)return setOwn(list);track(figureNames(figure),list);run(()=>patch(packId,figure.id,namesPatch(figure,list)));}}),
         figure&&h(FigureVoiceField,{pack,figure,status:null,onOpen:()=>openFigure('voice')}))),
     choosing&&h(StagePersonChoices,{ctx,pack,packId,name,figures,library,query,setQuery,origin,applying,onUse:use}),
     h('footer',{className:'ap-wizard-foot'},h('span',{className:'ap-wizard-foot-gap'}),
-      h(Button,{primary:true,disabled:busy,onClick:onBack},busy?'正在保存…':'完成')));
+      h(Button,{primary:true,disabled:busy,onClick:onBack},busy?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):(globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"))));
 }
 // A character takes a figure it can use (StagePersonChoices): a library figure is copied into the card pack first. A
 // figure that already answers to the name (the resolver: its name or a 触发词) keeps both and gains the page's 触发词
@@ -384,20 +384,20 @@ function StagePersonChoices({ctx,pack,packId,name,figures,library,query,setQuery
   const needle=query.trim().toLowerCase(),match=row=>entryMatches(row.figure,'figures',needle);
   const own=origin&&origin.kind!=='renamed'?origin.figureId:null,picked=origin?.from||null;
   const same=setupSameName(library.groups,name);
-  const groups=[{key:'@same',label:'同名人物',rows:same.filter(match)},
-    {key:'@card',label:'本卡素材包',rows:figures.filter(figure=>figure.id!==own).map(figure=>({packId,pack,figure})).filter(match)},
+  const groups=[{key:'@same',label:(globalThis.__dshTavernT?.("assetPackSetupUi.22e31e74") ?? "同名人物"),rows:same.filter(match)},
+    {key:'@card',label:(globalThis.__dshTavernT?.("assetPackSetupUi.a7a33450") ?? "本卡素材包"),rows:figures.filter(figure=>figure.id!==own).map(figure=>({packId,pack,figure})).filter(match)},
     ...library.groups.map(group=>({...group,rows:group.rows.filter(row=>!same.includes(row)&&match(row))}))].filter(group=>group.rows.length);
   const total=figures.length+library.groups.reduce((n,group)=>n+group.rows.length,0);
   // Nothing anywhere to use (an empty library and card pack): no section, not an empty one.
   if(library.value&&!total&&!needle)return null;
   const tile=row=>{const key=row.packId+'/'+row.figure.id;
     return h('li',{key,role:'none'},h(PersonChoice,{binding:ctx.binding,row,on:!!picked&&row.packId===picked.packId&&row.figure.id===picked.figureId,applying:applying===key,onUse}));};
-  return h(StageSection,{title:'已有人物',foldKey:'向导 · 已有人物',help:'选一个人物，这个角色就用它的形象和声音。',
-      action:total>8&&h(PackSearchBox,{label:'搜索人物',placeholder:'搜索名称或触发词',value:query,onChange:setQuery,className:'is-compact'})},
+  return h(StageSection,{title:(globalThis.__dshTavernT?.("assetPackSetupUi.c8585aea") ?? "已有人物"),foldKey:(globalThis.__dshTavernT?.("assetPackSetupUi.641635da") ?? "向导 · 已有人物"),help:(globalThis.__dshTavernT?.("assetPackSetupUi.64ad8c58") ?? "选一个人物，这个角色就用它的形象和声音。"),
+      action:total>8&&h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackSetupUi.9a97a1db") ?? "搜索人物"),placeholder:(globalThis.__dshTavernT?.("assetPackSetupUi.a793ca41") ?? "搜索名称或触发词"),value:query,onChange:setQuery,className:'is-compact'})},
     groups.map(group=>h('div',{key:group.key,className:'ap-person-group'},h('p',{className:'ap-person-group-name'},group.label),
       h(WindowedItems,{className:'ap-cast ap-person-choices',label:group.label,items:group.rows,render:tile}))),
     !library.value?(library.error?h(ErrorBox,{error:stageSetupError({code:library.error,message:library.error}),reload:library.reload}):h(Loading,{shape:'tiles'})):
-    !groups.length&&h(EmptyState,{noun:'人物',query,icon:h(Glyph,{name:'figures'}),onClear:()=>setQuery('')}));
+    !groups.length&&h(EmptyState,{noun:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),query,icon:h(Glyph,{name:'figures'}),onClear:()=>setQuery('')}));
 }
 // One figure to use: its cast face (cut from the sprite, so only once the tile nears the view), its name, ✓ when picked.
 function PersonChoice({binding,row,on,applying,onUse}) {
@@ -424,7 +424,7 @@ function PersonChoice({binding,row,on,applying,onUse}) {
 // without a picture keeps its empty default outfit, so a 立绘 can be added later in the figure editor. Leaving without
 // creating removes the draft, after asking when it holds pictures. Nothing is checked or red before a press; there is no
 // error code or 重新载入 here.
-const NEW_FIGURE_OUTFIT='default',NEW_FIGURE_FACE='calm',NEW_FIGURE_NAME='新人物';
+const NEW_FIGURE_OUTFIT='default',NEW_FIGURE_FACE='calm',NEW_FIGURE_NAME=(globalThis.__dshTavernT?.("common.4b87d58c") ?? "新人物");
 const NEW_FIGURE_FIELDS=['refs','name','triggers'];
 // a height nobody typed is the median heightCm of the pack's enabled figures,
 // leaving out the seated mascots (heightBasis 'seated', the figure-scale head rule's mascot) — a non-human opted out of a
@@ -447,12 +447,12 @@ async function stageSetupCardPack(ctx){
 // The host's trigger lint (an issue per word and rule) said on the 触发词 field, in the player's words.
 function newFigureLintText(issues){
   const issue=issues?.[0];if(!issue)return '';const word=issue.trigger?'「'+issue.trigger+'」':'';
-  return {count:'触发词最多 6 个，留下正文里最常见的称呼',duplicate:word+'重复了',suffix:word+'不像称呼，去掉「声」「氛围」「场景」这样的后缀',
-    'short-word':word+'太短或太长，用正文里会出现的 2–4 字称呼','group-generic':word+'很多素材都在用，换一个只属于这个人物的称呼'}[issue.rule]||word+'用不了，换一个正文里会出现的称呼';
+  return {count:(globalThis.__dshTavernT?.("assetPackSetupUi.1dc7f7b2") ?? "触发词最多 6 个，留下正文里最常见的称呼"),duplicate:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.451686df", { p0: word }) : (word+'重复了')),suffix:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.27b13c67", { p0: word }) : (word+'不像称呼，去掉「声」「氛围」「场景」这样的后缀')),
+    'short-word':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.e1e494c6", { p0: word }) : (word+'太短或太长，用正文里会出现的 2–4 字称呼')),'group-generic':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.122771de", { p0: word }) : (word+'很多素材都在用，换一个只属于这个人物的称呼'))}[issue.rule]||(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.778f65c2", { p0: word }) : (word+'用不了，换一个正文里会出现的称呼'));
 }
 // A failed save in a sentence through the shared playerErrorText (the contract's words for a code, else the host's
 // plain Chinese reason); a failed generation is the shared genFailText.
-const newFigureSaveText=e=>playerErrorText(e,{codes:STAGE_SETUP_ERRORS,fallback:'没能保存，请再试一次'});
+const newFigureSaveText=e=>playerErrorText(e,{codes:STAGE_SETUP_ERRORS,fallback:(globalThis.__dshTavernT?.("assetPackSetupUi.885dfead") ?? "没能保存，请再试一次")});
 function NewFigurePage({ctx,parent,initialName='',ensurePack,onBack,onCreated,existing}) {
   const {binding}=ctx;
   const [name,setNameState]=React.useState(initialName.trim()),[triggers,setTriggers]=React.useState(()=>newFigureNameForms(initialName)),typed=React.useRef(false);
@@ -477,14 +477,14 @@ function NewFigurePage({ctx,parent,initialName='',ensurePack,onBack,onCreated,ex
     const image=await prepareImage(file,'settei',false);return new File([image.bytes],file.name.replace(/\.[^.]*$/,'')+'.'+image.descriptor.ext,{type:image.descriptor.mime});};
   const addFiles=files=>{
     const room=GEN_REF_LIMIT-refs.length,list=[...files].filter(f=>/^image\//.test(f.type)||IMAGE_ACCEPT.split(',').some(ext=>f.name?.toLowerCase().endsWith(ext)));if(!list.length)return;
-    if(room<=0){setErrors(e=>({...e,refs:'设定图最多 '+GEN_REF_LIMIT+' 张'}));return;}
+    if(room<=0){setErrors(e=>({...e,refs:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.87d0b39f", { p0: GEN_REF_LIMIT }) : ('设定图最多 '+GEN_REF_LIMIT+' 张'))}));return;}
     Promise.all(list.slice(0,room).map(f=>refFile(f).then(genReadUpload))).then(made=>{setRefs(r=>[...r,...made].slice(0,GEN_REF_LIMIT));clear('refs');},e=>setErrors(x=>({...x,refs:errorText(e)})));
   };
   const paste=e=>{const files=[...(e.clipboardData?.files||[])].filter(f=>/^image\//.test(f.type));if(!files.length)return;e.preventDefault();addFiles(files);};
   // The hidden draft: made by the first 生成形象 / 上传立绘 (or the 声音 page, or 创建人物), brought up to the page before each request.
   const heightCm=()=>height??autoHeight.current;
   const draftDoc=()=>({schemaVersion:1,name:name.trim()||NEW_FIGURE_NAME,enabled:false,appearance:'sprite',recall:{mode:'keyword'},emotions:[{id:NEW_FIGURE_FACE}],heightCm:heightCm(),
-    ...(about.trim()?{description:about.trim()}:{}),outfits:[{key:NEW_FIGURE_OUTFIT,label:'默认',enabled:true,defaultEmotion:NEW_FIGURE_FACE,recall:{mode:'keyword',keywords:[name.trim()||NEW_FIGURE_NAME]}}]});
+    ...(about.trim()?{description:about.trim()}:{}),outfits:[{key:NEW_FIGURE_OUTFIT,label:(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认"),enabled:true,defaultEmotion:NEW_FIGURE_FACE,recall:{mode:'keyword',keywords:[name.trim()||NEW_FIGURE_NAME]}}]});
   async function ensureDraft(){
     if(draftRef.current){const d=draftRef.current;await write(c=>binding.service.patchFigure({packId:d.packId,expectedRevision:c.revision,figureId:d.figureId,
       patch:{name:name.trim()||NEW_FIGURE_NAME,heightCm:heightCm(),description:about.trim()||null}}));return d;}
@@ -510,7 +510,7 @@ function NewFigurePage({ctx,parent,initialName='',ensurePack,onBack,onCreated,ex
   // 生成形象 / 重新生成: what a request needs (a picture or some text) is the one check here.
   const generate=()=>{
     if(busy)return;
-    if(!refs.length&&!about.trim()){setErrors({refs:'放一张设定图，或写几句人物介绍'});focusField('refs');return;}
+    if(!refs.length&&!about.trim()){setErrors({refs:(globalThis.__dshTavernT?.("assetPackSetupUi.477dd4a1") ?? "放一张设定图，或写几句人物介绍")});focusField('refs');return;}
     setErrors({});setNotes([]);
     run(async()=>{const d=await ensureDraft();sent.current={references:refs.map(u=>({base64:u.base64,mediaType:u.mediaType,role:GEN_ART_ROLE})),userPrompt:about.trim()};setRequest(n=>n+1);return d;});
   };
@@ -532,8 +532,8 @@ function NewFigurePage({ctx,parent,initialName='',ensurePack,onBack,onCreated,ex
   const create=()=>{
     if(busy)return;
     const next={},words=triggers.filter(Boolean);
-    if(!name.trim())next.name='先给人物起个名字';else if([...name.trim()].length>60)next.name='名字太长了，60 个字以内';
-    if(!words.length)next.triggers='至少填一个触发词，用正文里会出现的称呼';else if(aliasProblem(words))next.triggers=aliasProblem(words);
+    if(!name.trim())next.name=(globalThis.__dshTavernT?.("assetPackSetupUi.b0cb63da") ?? "先给人物起个名字");else if([...name.trim()].length>60)next.name=(globalThis.__dshTavernT?.("assetPackSetupUi.e5f27b20") ?? "名字太长了，60 个字以内");
+    if(!words.length)next.triggers=(globalThis.__dshTavernT?.("assetPackSetupUi.02d40b13") ?? "至少填一个触发词，用正文里会出现的称呼");else if(aliasProblem(words))next.triggers=aliasProblem(words);
     setErrors(next);const first=NEW_FIGURE_FIELDS.find(key=>next[key]);if(first)return focusField(first);
     const finalName=name.trim(),norm=figureResolution.normalizeCatalogueText,shortest=[...words].sort((a,b)=>[...a].length-[...b].length)[0];
     setBusy(true);setProblem('');
@@ -549,42 +549,42 @@ function NewFigurePage({ctx,parent,initialName='',ensurePack,onBack,onCreated,ex
   const leave=()=>{
     if(busy&&!draftRef.current)return;
     const quit=()=>run(async()=>{await discard();onBack();});
-    if(figure&&(sprite||avatar))return ctx.setConfirm({title:'放弃这个新人物？',body:'图片会被删除。',confirmLabel:'放弃',danger:true,onConfirm:quit});
+    if(figure&&(sprite||avatar))return ctx.setConfirm({title:(globalThis.__dshTavernT?.("assetPackSetupUi.0c47e3d3") ?? "放弃这个新人物？"),body:(globalThis.__dshTavernT?.("assetPackSetupUi.ea68b742") ?? "图片会被删除。"),confirmLabel:(globalThis.__dshTavernT?.("common.b8a81b7a") ?? "放弃"),danger:true,onConfirm:quit});
     quit();
   };
   const openVoice=()=>run(async()=>{const d=await ensureDraft();ctx.openPack(d.packId,'figures',d.figureId,'voice');});
   const keys=e=>{if(e.key!=='Escape'||e.defaultPrevented||!e.currentTarget.contains(e.target))return;e.preventDefault();e.stopPropagation();leave();};
-  const refsRow=h(InlineRow,{label:'设定图',multiline:true,wide:true,className:'ap-nf-refs'+(errors.refs?' is-invalid':'')},
-    h('div',{className:'ap-gd-refs ap-nf-ref-list',role:'group','aria-label':'设定图'},
-      refs.map((u,i)=>h(GenRefChip,{key:u.id,url:u.url,name:'设定图 '+(i+1),bare:true,onRemove:()=>setRefs(list=>list.filter(x=>x!==u))})),
-      refs.length<GEN_REF_LIMIT&&h(CatAddTile,{label:'添加设定图',className:'ap-gd-ref-add',onClick:()=>fileInput.current?.click?.()}),
-      h('input',{ref:fileInput,type:'file',hidden:true,multiple:true,tabIndex:-1,accept:IMAGE_ACCEPT,'aria-label':'添加设定图',
+  const refsRow=h(InlineRow,{label:(globalThis.__dshTavernT?.("common.add5c88f") ?? "设定图"),multiline:true,wide:true,className:'ap-nf-refs'+(errors.refs?' is-invalid':'')},
+    h('div',{className:'ap-gd-refs ap-nf-ref-list',role:'group','aria-label':(globalThis.__dshTavernT?.("common.add5c88f") ?? "设定图")},
+      refs.map((u,i)=>h(GenRefChip,{key:u.id,url:u.url,name:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.605bacc3", { p0: i+1 }) : ('设定图 '+(i+1))),bare:true,onRemove:()=>setRefs(list=>list.filter(x=>x!==u))})),
+      refs.length<GEN_REF_LIMIT&&h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackSetupUi.8f570412") ?? "添加设定图"),className:'ap-gd-ref-add',onClick:()=>fileInput.current?.click?.()}),
+      h('input',{ref:fileInput,type:'file',hidden:true,multiple:true,tabIndex:-1,accept:IMAGE_ACCEPT,'aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.8f570412") ?? "添加设定图"),
         onChange:e=>{const files=[...(e.target.files||[])];e.target.value='';addFiles(files);}})),
     errors.refs&&h('span',{className:'fork-inline-error',role:'alert'},errors.refs));
   const voice=figure?h(FigureVoiceField,{pack,figure,status:null,onOpen:openVoice}):
-    h(InlineField,{kind:'link',label:'声音',className:'is-voice',value:'',placeholder:'选择声音',controlClassName:'ap-voice-pill',disabled:busy,onOpen:openVoice});
-  const upload=h(Button,{className:'ap-manage ap-nf-upload',disabled:busy||drawing,onClick:()=>spriteInput.current?.click?.()},h(Glyph,{name:'upload'}),uploading?'正在上传…':'上传立绘'),
-    spritePicker=h('input',{ref:spriteInput,type:'file',hidden:true,tabIndex:-1,accept:IMAGE_ACCEPT,'aria-label':'上传立绘',
+    h(InlineField,{kind:'link',label:(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音"),className:'is-voice',value:'',placeholder:(globalThis.__dshTavernT?.("common.8187eb2d") ?? "选择声音"),controlClassName:'ap-voice-pill',disabled:busy,onOpen:openVoice});
+  const upload=h(Button,{className:'ap-manage ap-nf-upload',disabled:busy||drawing,onClick:()=>spriteInput.current?.click?.()},h(Glyph,{name:'upload'}),uploading?(globalThis.__dshTavernT?.("common.c5624ed9") ?? "正在上传…"):(globalThis.__dshTavernT?.("assetPackSetupUi.430a2511") ?? "上传立绘")),
+    spritePicker=h('input',{ref:spriteInput,type:'file',hidden:true,tabIndex:-1,accept:IMAGE_ACCEPT,'aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.430a2511") ?? "上传立绘"),
       onChange:e=>{const file=e.target.files?.[0];e.target.value='';uploadSprite(file);}});
-  const draw=done?h(Button,{className:'ap-manage',disabled:busy||drawing,onClick:generate},h(Glyph,{name:'reset'}),'重新生成'):
-    h(Button,{className:'ap-manage ap-nf-draw',disabled:busy||drawing,onClick:generate},h(Glyph,{name:'spark'}),drawing?'正在生成…':'生成形象');
-  const primary=h(Button,{primary:true,className:'ap-primary ap-nf-go',disabled:busy||drawing,onClick:create},busy&&!uploading?'正在保存…':'创建人物');
-  return h('div',{ref:root,className:'ap-person ap-new-figure',role:'region','aria-label':'新人物',onKeyDown:keys,onPaste:paste},
-    h(SubpageHead,{parent,title:name.trim()||NEW_FIGURE_NAME,onBack:leave,titleRef:title,tools:busy&&h(Spinner,{label:'正在保存'})}),
+  const draw=done?h(Button,{className:'ap-manage',disabled:busy||drawing,onClick:generate},h(Glyph,{name:'reset'}),(globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成")):
+    h(Button,{className:'ap-manage ap-nf-draw',disabled:busy||drawing,onClick:generate},h(Glyph,{name:'spark'}),drawing?(globalThis.__dshTavernT?.("assetPackSetupUi.3885305c") ?? "正在生成…"):(globalThis.__dshTavernT?.("assetPackSetupUi.13421943") ?? "生成形象"));
+  const primary=h(Button,{primary:true,className:'ap-primary ap-nf-go',disabled:busy||drawing,onClick:create},busy&&!uploading?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):(globalThis.__dshTavernT?.("assetPackSetupUi.e0ffd2c4") ?? "创建人物"));
+  return h('div',{ref:root,className:'ap-person ap-new-figure',role:'region','aria-label':(globalThis.__dshTavernT?.("common.4b87d58c") ?? "新人物"),onKeyDown:keys,onPaste:paste},
+    h(SubpageHead,{parent,title:name.trim()||NEW_FIGURE_NAME,onBack:leave,titleRef:title,tools:busy&&h(Spinner,{label:(globalThis.__dshTavernT?.("assetPackSetupUi.15127c2c") ?? "正在保存")})}),
     h('div',{className:'ap-nf-body'},
       draft&&(request>0||sprite)&&h(NewFigureStudio,{key:draft.figureId,ctx,draft,pack,figure,sprite,avatar,request,notes,input:()=>sent.current,onRetry:generate,onDrawing:setDrawing}),
-      h(InlineGrid,{label:'新人物',columns:1,className:'ap-nf-fields'},
+      h(InlineGrid,{label:(globalThis.__dshTavernT?.("common.4b87d58c") ?? "新人物"),columns:1,className:'ap-nf-fields'},
         refsRow,
-        h(InlineField,{kind:'text',multiline:true,lines:true,count:true,maxLength:FIGURE_DESCRIPTION_MAX,label:'人物介绍',wide:true,className:'ap-nf-about',value:about,
-          placeholder:'性格、外貌、常穿的衣服…',onCommit:v=>{setAbout(v);clear('refs');}}),
-        h(InlineField,{kind:'text',label:'名称',className:'ap-nf-name',value:name,placeholder:'人物的名字',maxLength:80,error:errors.name,onCommit:setName}),
-        h(InlineField,{kind:'chips',label:'触发词',controlLabel:'人物触发词',className:'ap-nf-triggers',wide:true,value:triggers,addLabel:'添加触发词',split:splitAliases,error:errors.triggers,
+        h(InlineField,{kind:'text',multiline:true,lines:true,count:true,maxLength:FIGURE_DESCRIPTION_MAX,label:(globalThis.__dshTavernT?.("common.3ff6ed09") ?? "人物介绍"),wide:true,className:'ap-nf-about',value:about,
+          placeholder:(globalThis.__dshTavernT?.("assetPackSetupUi.e52f2a04") ?? "性格、外貌、常穿的衣服…"),onCommit:v=>{setAbout(v);clear('refs');}}),
+        h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),className:'ap-nf-name',value:name,placeholder:(globalThis.__dshTavernT?.("assetPackSetupUi.a1631af0") ?? "人物的名字"),maxLength:80,error:errors.name,onCommit:setName}),
+        h(InlineField,{kind:'chips',label:(globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"),controlLabel:(globalThis.__dshTavernT?.("common.24ad4b30") ?? "人物触发词"),className:'ap-nf-triggers',wide:true,value:triggers,addLabel:(globalThis.__dshTavernT?.("assetPackSetupUi.6b285e49") ?? "添加触发词"),split:splitAliases,error:errors.triggers,
           onCommit:list=>{typed.current=true;setTriggers(list);clear('triggers');}}),
-        h(InlineField,{kind:'number',label:'身高',className:'ap-nf-height ap-height',unit:'cm',integer:false,optional:true,min:1,max:400,value:heightCm(),onCommit:setHeight}),
+        h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("common.3612a433") ?? "身高"),className:'ap-nf-height ap-height',unit:'cm',integer:false,optional:true,min:1,max:400,value:heightCm(),onCommit:setHeight}),
         voice),
       existing&&h(StagePersonChoices,{ctx,pack:existing.pack,packId:existing.packId,name,figures:existing.figures,library:existing.library,query,setQuery,origin:null,applying:null,
         onUse:choice=>{if(busy)return;const go=()=>run(async()=>{await discard();await existing.use(choice,{name,triggers});onBack();});
-          if(figure&&(sprite||avatar))return ctx.setConfirm({title:'改用「'+choice.figure.name+'」？',body:'图片会被删除。',confirmLabel:'改用',danger:true,onConfirm:go});go();}})),
+          if(figure&&(sprite||avatar))return ctx.setConfirm({title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.720a0d87", { p0: choice.figure.name }) : ('改用「'+choice.figure.name+'」？')),body:(globalThis.__dshTavernT?.("assetPackSetupUi.ea68b742") ?? "图片会被删除。"),confirmLabel:(globalThis.__dshTavernT?.("assetPackSetupUi.25b60df6") ?? "改用"),danger:true,onConfirm:go});go();}})),
     h('footer',{className:'ap-wizard-foot ap-nf-foot'},
       problem&&h('p',{className:'ap-nf-problem',role:'alert'},h(Glyph,{name:'warning'}),h('span',null,problem)),
       h('span',{className:'ap-wizard-foot-gap'}),
@@ -614,26 +614,26 @@ function NewFigureStudio({ctx,draft,pack,figure,sprite,avatar,request,notes,inpu
   });
   const running=!failed&&([spriteCell,avatarCell].find(c=>['queued','running'].includes(c.state))||(adopting?{state:'running',target:{kind:adopting}}:null));
   const error=failed||spriteCell.state==='failed'&&genFailText(spriteCell.error)||avatarCell.state==='failed'&&genFailText(avatarCell.error)||'';
-  const word=running?(running.target.kind==='sprite'?'正在生成立绘':'正在生成头像'):'';
+  const word=running?(running.target.kind==='sprite'?(globalThis.__dshTavernT?.("assetPackSetupUi.1be18ecc") ?? "正在生成立绘"):(globalThis.__dshTavernT?.("assetPackSetupUi.b2ec565d") ?? "正在生成头像")):'';
   const elapsed=useElapsed(running?.since,!!running?.since);
   React.useEffect(()=>{onDrawing(!!running);},[!!running]);
   React.useEffect(()=>()=>onDrawing(false),[]);
   // Before its own 头像 the face is cut from the 立绘 as the cast shows it (the draft is hidden, so shown as enabled); with
   // neither and nothing being made there is no 头像 cell.
   const shown=figure&&{...figure,enabled:true,outfits:figure.outfits.map(o=>({...o,enabled:true}))},bust=!avatar&&shown?castFaceBust(shown,pack?.sprites):null;
-  const art=sprite?h(StandArt,{key:sprite,binding,packId,hash:sprite,label:(figure?.name||'')+'立绘',heightCm:figure?.heightCm}):
+  const art=sprite?h(StandArt,{key:sprite,binding,packId,hash:sprite,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.905b50a5", { p0: figure?.name||'' }) : ((figure?.name||'')+'立绘')),heightCm:figure?.heightCm}):
     h('span',{className:'ap-nf-wait'},running?h(Spinner,{delay:0}):null);
-  return h('section',{className:'ap-nf-result','aria-label':'形象'},
+  return h('section',{className:'ap-nf-result','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.bda13280") ?? "形象")},
     h('div',{className:'ap-nf-stand ap-stand-wrap',style:{'--figure-color':figure?figureColor(figure):undefined}},art),
     h('div',{className:'ap-nf-side'},
-      (avatar||bust||running)&&h('span',{className:'ap-nf-avatar'},avatar?h(Thumb,{binding,packId,hash:avatar,label:(figure?.name||'')+'头像',className:'ap-avatar ap-nf-avatar-art'}):
-        bust?h(FigureCastFace,{binding,packId,figure:shown,sprites:pack.sprites,avatar:null,label:(figure?.name||'')+'头像',className:'ap-avatar ap-nf-avatar-art'}):
+      (avatar||bust||running)&&h('span',{className:'ap-nf-avatar'},avatar?h(Thumb,{binding,packId,hash:avatar,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.2e5cd573", { p0: figure?.name||'' }) : ((figure?.name||'')+'头像')),className:'ap-avatar ap-nf-avatar-art'}):
+        bust?h(FigureCastFace,{binding,packId,figure:shown,sprites:pack.sprites,avatar:null,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSetupUi.2e5cd573", { p0: figure?.name||'' }) : ((figure?.name||'')+'头像')),className:'ap-avatar ap-nf-avatar-art'}):
         h('span',{className:'ap-nf-wait'},running&&sprite?h(Spinner,{delay:0}):null)),
       word&&h('p',{className:'ap-nf-status',role:'status'},h('span',null,word),running?.since&&h('span',{className:'ap-gen-time'},elapsed)),
       gen.problem&&h(HintLine,{text:gen.problem}),
       notes.map(text=>h(HintLine,{key:text,text})),
       error&&!gen.problem&&!running&&h('p',{className:'ap-nf-problem',role:'alert'},h(Glyph,{name:'warning'}),h('span',null,error)),
-      error&&!running&&h(Button,{className:'ap-manage',onClick:onRetry},h(Glyph,{name:'reset'}),'重新生成')),
+      error&&!running&&h(Button,{className:'ap-manage',onClick:onRetry},h(Glyph,{name:'reset'}),(globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"))),
     gen.dialogs);
 }
 
@@ -671,9 +671,9 @@ function EntryPreview({binding,pack,rows,at,picked,onToggle,onMove,onClose}) {
   const next=(list,now)=>list[(Math.max(0,list.indexOf(now))+1)%list.length];
   const keys=e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(!d||n<2||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();e.stopPropagation();move(d);};
   return h(PackImageView,{binding,packId:pack.manifest.id,hash:shot.hash,label:item.name,onClose,onKeyDown:keys,actions:[
-    n>1&&{icon:'back',label:'上一个',onClick:()=>move(-1)},
-    n>1&&{icon:'chevRight',label:'下一个',onClick:()=>move(1)},
-    shot.outfits.length>1&&{icon:'outfit',label:'换服装',onClick:()=>setPos({key:row.key,outfit:next(shot.outfits,shot.outfit)})},
-    shot.faces.length>1&&{icon:'swap',label:'换差分',onClick:()=>setPos({...where,face:next(shot.faces,shot.face)})},
-    {icon:'check',label:on?'取消选择':'选择',pressed:on,onClick:()=>onToggle(row.key)}]});
+    n>1&&{icon:'back',label:(globalThis.__dshTavernT?.("assetPackSetupUi.57b27163") ?? "上一个"),onClick:()=>move(-1)},
+    n>1&&{icon:'chevRight',label:(globalThis.__dshTavernT?.("assetPackSetupUi.159a87b9") ?? "下一个"),onClick:()=>move(1)},
+    shot.outfits.length>1&&{icon:'outfit',label:(globalThis.__dshTavernT?.("assetPackSetupUi.8bd7e656") ?? "换服装"),onClick:()=>setPos({key:row.key,outfit:next(shot.outfits,shot.outfit)})},
+    shot.faces.length>1&&{icon:'swap',label:(globalThis.__dshTavernT?.("assetPackSetupUi.a473d999") ?? "换差分"),onClick:()=>setPos({...where,face:next(shot.faces,shot.face)})},
+    {icon:'check',label:on?(globalThis.__dshTavernT?.("common.f02e9439") ?? "取消选择"):(globalThis.__dshTavernT?.("common.70b20820") ?? "选择"),pressed:on,onClick:()=>onToggle(row.key)}]});
 }

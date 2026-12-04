@@ -35,61 +35,61 @@ function orderedPackItems(pack,kind) {
 // the 「（HTTP 401）：provider text」 tail; anything else (English, a bare code, a uuid) is the caller's fallback.
 // An error carrying `reason` (the sentence the failed check wrote for the player: what failed, how to fix it) says that.
 // The raw text goes to the console (and the 调试视图's 最新错误) only.
-const PLAYER_ERRORS={REVISION_CONFLICT:'内容已被修改，请重新载入',
-  DISK_FULL:'磁盘空间不够，没有完成，也没有留下半个文件；腾出素材库所在磁盘的空间后再试一次',
-  LIMIT_EXCEEDED:'素材数据超过大小或数量限制，未能保存；请减少本次提交的内容后重试',
-  MISSING_DEPENDENCY:'素材引用不完整，请补齐所引用的图片、差分或资源后重试；无需安装额外程序',
-  INVALID_ASSET_PACK:'素材内容没有通过检查，请检查条目和它引用的素材',
-  MOVE_REFERENCED:'原包里还有条目用着所选素材。请把用到它的条目一起移动，或先移除引用',
-  DUPLICATE_ID:'目标包里已有冲突的条目，请先检查目标包，或换一个目标包',
-  EPERM:'系统不允许访问素材文件。请等正在运行的出图或导入结束，重新载入后再试；若仍失败，请检查文件权限',
-  EACCES:'无法访问素材文件，请检查素材库的读写权限后重新载入',
-  EBUSY:'素材文件正在被占用，请等正在进行的操作结束，重新载入后再试',
-  RECOVERY_REQUIRED:'素材库未能确认保存结果，请先重新打开酒馆检查素材是否完整，不要重复提交',
-  ASSET_UNAVAILABLE:'找不到所选的素材或素材包，请重新载入素材库后再选',
-  MEDIA_NOT_FOUND:'找不到素材文件，请重新上传或重新导入素材包',
-  NOT_FOUND:'找不到该条目，请刷新列表后重新选择',
-  MISSING_REFERENCE:'找不到引用的条目，请补齐引用或改选其他条目',
-  UNBOUND_PACK:'当前人物卡没有绑定所需的素材包，请先绑定再使用',
-  UNKNOWN_ALIAS:'未找到这个名称对应的素材，请重新选择条目',
-  INVALID_REF:'选择的素材引用无效，请重新选择',
-  INVALID_HASH:'素材文件的标识不正确，请重新上传完整文件',
-  CONTENT_HASH_MISMATCH:'素材文件内容与记录不一致，请重新获取完整素材包',
-  FILE_CLOSURE_MISMATCH:'素材包缺文件或文件不匹配，请重新导入完整素材包',
-  UNSUPPORTED_SCHEMA_VERSION:'这个素材包的格式与当前酒馆版本不兼容，请更新酒馆或换用兼容的素材包',
-  PRE_P5_FORMAT:'素材包使用旧格式，请用能打开它的版本重新导出后再导入',
-  INVALID_PATH:'素材文件路径不受支持，请检查文件名或重新导出素材包',
-  INVALID_JSON:'无法读取素材数据，请检查文件格式或重新导出素材包',
-  INVALID_MANIFEST:'无法读取素材包清单，请重新导入完整素材包',
-  INVALID_INPUT:'提交的素材信息不完整或不正确，请重新打开编辑页后检查所填内容',
-  INVALID_ARGUMENT:'提交的素材信息不正确，请检查所选条目和所填内容',
-  UNKNOWN_FIELD:'当前版本不认识素材中的部分信息，请更新酒馆或用当前版本重新编辑',
-  INVALID_MEDIA:'无法读取这个媒体文件，请换一个完整、受支持的文件',
-  INVALID_PERFORMANCE:'演出设置不正确，请检查步骤及其引用的素材',
-  INVALID_SKIN:'舞台皮肤设置不正确，请检查皮肤文件和所用素材',
-  UNSUPPORTED_SPINE_VERSION:'当前酒馆不支持这个 Spine 模型的版本，请重新导出兼容版本',
-  FORBIDDEN:'当前连接不能操作素材库，请从酒馆窗口重新打开素材编辑器',
-  NOT_AUTHORIZED_WRITER:'此功能未获准写入素材包，请在素材编辑器中手动修改',
-  SETTINGS_UNAVAILABLE:'暂时读不到素材库设置，请重新打开酒馆后再试',
-  AUTOMATIC_WRITE_CHANGED:'这条自动素材记录已变化，请刷新记录后再操作',
-  MIGRATION_BLOCKED:'还有素材引用旧条目，请先检查这些引用再转换',
-  PRECONDITION:'素材包状态已变化，请重新载入后检查本次操作的条件',
-  RESOLUTION_AVATAR_AUTHORITY:'已有独立头像，请在头像编辑处修改，不要随立绘一起替换',
-  RESOLUTION_ENCODING_LIMIT:'图片转换后仍超过大小限制，请换用更小的文件',
-  RESOLUTION_FRAMING_GATE:'新旧图片的取景不一致，请对齐人物位置和画布后再替换',
-  RESOLUTION_GEOMETRY_UNKNOWN:'无法确认图片的尺寸或取景，请换用完整的原图',
-  VOICE_NOT_FOUND:'找不到所选声音，请在声音页重新选择',
-  VOICE_VARIANT_IN_USE:'还有人物在用这个声音变体，请先给这些人物换声音',
-  SHARED_VOICE_CONFIRMATION_REQUIRED:'还有其他人物共用这个声音，请确认是否一起修改',
-  WIDGET_UNAVAILABLE:'找不到这个舞台组件，请重新安装它所在的素材包',
-  WIDGET_UNAUTHORIZED:'这个舞台组件未获准使用，请在导入时检查并确认',
-  WIDGET_CONFIRMATION_REQUIRED:'素材包含有舞台组件，请检查来源后确认是否启用',
-  SCRIPT_CONFIRMATION_REQUIRED:'素材包含有脚本，请检查来源后确认是否导入',
-  LEASE_LIMIT:'同时打开的素材太多，请关掉不用的预览后再试',
-  DOWNLOAD_FAILED:'素材包下载未完成，请检查连接或换一个下载来源',
-  INTEGRITY_MISMATCH:'下载的文件不完整或与发布版本不符，请换一个下载来源',
-  PACK_UNAVAILABLE:'这张卡用到的一个素材包找不到了，请在 舞台设置 › 素材包 里移除或重新安装它',
-  AbortError:'保存超时，结果尚未确认；请重新载入后检查',TimeoutError:'保存超时，结果尚未确认；请重新载入后检查'};
+const PLAYER_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0ff") ?? "内容已被修改，请重新载入"),
+  DISK_FULL:(globalThis.__dshTavernT?.("assetPackUi.b3323e09") ?? "磁盘空间不够，没有完成，也没有留下半个文件；腾出素材库所在磁盘的空间后再试一次"),
+  LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackUi.45c0af50") ?? "素材数据超过大小或数量限制，未能保存；请减少本次提交的内容后重试"),
+  MISSING_DEPENDENCY:(globalThis.__dshTavernT?.("assetPackUi.bb95c3b3") ?? "素材引用不完整，请补齐所引用的图片、差分或资源后重试；无需安装额外程序"),
+  INVALID_ASSET_PACK:(globalThis.__dshTavernT?.("assetPackUi.8f775163") ?? "素材内容没有通过检查，请检查条目和它引用的素材"),
+  MOVE_REFERENCED:(globalThis.__dshTavernT?.("assetPackUi.aed8b574") ?? "原包里还有条目用着所选素材。请把用到它的条目一起移动，或先移除引用"),
+  DUPLICATE_ID:(globalThis.__dshTavernT?.("assetPackUi.19b493a3") ?? "目标包里已有冲突的条目，请先检查目标包，或换一个目标包"),
+  EPERM:(globalThis.__dshTavernT?.("assetPackUi.02ee310d") ?? "系统不允许访问素材文件。请等正在运行的出图或导入结束，重新载入后再试；若仍失败，请检查文件权限"),
+  EACCES:(globalThis.__dshTavernT?.("assetPackUi.eed2df04") ?? "无法访问素材文件，请检查素材库的读写权限后重新载入"),
+  EBUSY:(globalThis.__dshTavernT?.("assetPackUi.3e921b67") ?? "素材文件正在被占用，请等正在进行的操作结束，重新载入后再试"),
+  RECOVERY_REQUIRED:(globalThis.__dshTavernT?.("assetPackUi.e6413d03") ?? "素材库未能确认保存结果，请先重新打开酒馆检查素材是否完整，不要重复提交"),
+  ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.efe9c362") ?? "找不到所选的素材或素材包，请重新载入素材库后再选"),
+  MEDIA_NOT_FOUND:(globalThis.__dshTavernT?.("assetPackUi.98d942ef") ?? "找不到素材文件，请重新上传或重新导入素材包"),
+  NOT_FOUND:(globalThis.__dshTavernT?.("assetPackUi.b45c4d94") ?? "找不到该条目，请刷新列表后重新选择"),
+  MISSING_REFERENCE:(globalThis.__dshTavernT?.("assetPackUi.029cd48a") ?? "找不到引用的条目，请补齐引用或改选其他条目"),
+  UNBOUND_PACK:(globalThis.__dshTavernT?.("assetPackUi.09947c1e") ?? "当前人物卡没有绑定所需的素材包，请先绑定再使用"),
+  UNKNOWN_ALIAS:(globalThis.__dshTavernT?.("assetPackUi.9ed0dc6b") ?? "未找到这个名称对应的素材，请重新选择条目"),
+  INVALID_REF:(globalThis.__dshTavernT?.("assetPackUi.15e1fe1e") ?? "选择的素材引用无效，请重新选择"),
+  INVALID_HASH:(globalThis.__dshTavernT?.("assetPackUi.454abfd6") ?? "素材文件的标识不正确，请重新上传完整文件"),
+  CONTENT_HASH_MISMATCH:(globalThis.__dshTavernT?.("assetPackUi.93bf25a1") ?? "素材文件内容与记录不一致，请重新获取完整素材包"),
+  FILE_CLOSURE_MISMATCH:(globalThis.__dshTavernT?.("assetPackUi.3788f38e") ?? "素材包缺文件或文件不匹配，请重新导入完整素材包"),
+  UNSUPPORTED_SCHEMA_VERSION:(globalThis.__dshTavernT?.("assetPackUi.dd968f86") ?? "这个素材包的格式与当前酒馆版本不兼容，请更新酒馆或换用兼容的素材包"),
+  PRE_P5_FORMAT:(globalThis.__dshTavernT?.("assetPackUi.594b78fa") ?? "素材包使用旧格式，请用能打开它的版本重新导出后再导入"),
+  INVALID_PATH:(globalThis.__dshTavernT?.("assetPackUi.564bcb73") ?? "素材文件路径不受支持，请检查文件名或重新导出素材包"),
+  INVALID_JSON:(globalThis.__dshTavernT?.("assetPackUi.95c76e9e") ?? "无法读取素材数据，请检查文件格式或重新导出素材包"),
+  INVALID_MANIFEST:(globalThis.__dshTavernT?.("assetPackUi.e5ad6e11") ?? "无法读取素材包清单，请重新导入完整素材包"),
+  INVALID_INPUT:(globalThis.__dshTavernT?.("assetPackUi.ce3d1a52") ?? "提交的素材信息不完整或不正确，请重新打开编辑页后检查所填内容"),
+  INVALID_ARGUMENT:(globalThis.__dshTavernT?.("assetPackUi.4da46a5d") ?? "提交的素材信息不正确，请检查所选条目和所填内容"),
+  UNKNOWN_FIELD:(globalThis.__dshTavernT?.("assetPackUi.b425227b") ?? "当前版本不认识素材中的部分信息，请更新酒馆或用当前版本重新编辑"),
+  INVALID_MEDIA:(globalThis.__dshTavernT?.("assetPackUi.53255c42") ?? "无法读取这个媒体文件，请换一个完整、受支持的文件"),
+  INVALID_PERFORMANCE:(globalThis.__dshTavernT?.("assetPackUi.f64b2ca3") ?? "演出设置不正确，请检查步骤及其引用的素材"),
+  INVALID_SKIN:(globalThis.__dshTavernT?.("assetPackUi.5c901aad") ?? "舞台皮肤设置不正确，请检查皮肤文件和所用素材"),
+  UNSUPPORTED_SPINE_VERSION:(globalThis.__dshTavernT?.("assetPackUi.1c462bbb") ?? "当前酒馆不支持这个 Spine 模型的版本，请重新导出兼容版本"),
+  FORBIDDEN:(globalThis.__dshTavernT?.("assetPackUi.38fe155d") ?? "当前连接不能操作素材库，请从酒馆窗口重新打开素材编辑器"),
+  NOT_AUTHORIZED_WRITER:(globalThis.__dshTavernT?.("assetPackUi.3dd09f49") ?? "此功能未获准写入素材包，请在素材编辑器中手动修改"),
+  SETTINGS_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.fb1c3faa") ?? "暂时读不到素材库设置，请重新打开酒馆后再试"),
+  AUTOMATIC_WRITE_CHANGED:(globalThis.__dshTavernT?.("assetPackUi.12be4e64") ?? "这条自动素材记录已变化，请刷新记录后再操作"),
+  MIGRATION_BLOCKED:(globalThis.__dshTavernT?.("assetPackUi.6f7f2b9b") ?? "还有素材引用旧条目，请先检查这些引用再转换"),
+  PRECONDITION:(globalThis.__dshTavernT?.("assetPackUi.dc05952a") ?? "素材包状态已变化，请重新载入后检查本次操作的条件"),
+  RESOLUTION_AVATAR_AUTHORITY:(globalThis.__dshTavernT?.("assetPackUi.5935466c") ?? "已有独立头像，请在头像编辑处修改，不要随立绘一起替换"),
+  RESOLUTION_ENCODING_LIMIT:(globalThis.__dshTavernT?.("assetPackUi.b564c158") ?? "图片转换后仍超过大小限制，请换用更小的文件"),
+  RESOLUTION_FRAMING_GATE:(globalThis.__dshTavernT?.("assetPackUi.0d2be3e8") ?? "新旧图片的取景不一致，请对齐人物位置和画布后再替换"),
+  RESOLUTION_GEOMETRY_UNKNOWN:(globalThis.__dshTavernT?.("assetPackUi.cc57ef9b") ?? "无法确认图片的尺寸或取景，请换用完整的原图"),
+  VOICE_NOT_FOUND:(globalThis.__dshTavernT?.("assetPackUi.7a534b59") ?? "找不到所选声音，请在声音页重新选择"),
+  VOICE_VARIANT_IN_USE:(globalThis.__dshTavernT?.("assetPackUi.e2ded38e") ?? "还有人物在用这个声音变体，请先给这些人物换声音"),
+  SHARED_VOICE_CONFIRMATION_REQUIRED:(globalThis.__dshTavernT?.("assetPackUi.882588f3") ?? "还有其他人物共用这个声音，请确认是否一起修改"),
+  WIDGET_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.ebdcba88") ?? "找不到这个舞台组件，请重新安装它所在的素材包"),
+  WIDGET_UNAUTHORIZED:(globalThis.__dshTavernT?.("assetPackUi.b7b1b292") ?? "这个舞台组件未获准使用，请在导入时检查并确认"),
+  WIDGET_CONFIRMATION_REQUIRED:(globalThis.__dshTavernT?.("assetPackUi.b0373367") ?? "素材包含有舞台组件，请检查来源后确认是否启用"),
+  SCRIPT_CONFIRMATION_REQUIRED:(globalThis.__dshTavernT?.("assetPackUi.b369ce74") ?? "素材包含有脚本，请检查来源后确认是否导入"),
+  LEASE_LIMIT:(globalThis.__dshTavernT?.("assetPackUi.83e16eae") ?? "同时打开的素材太多，请关掉不用的预览后再试"),
+  DOWNLOAD_FAILED:(globalThis.__dshTavernT?.("assetPackUi.8b76cc28") ?? "素材包下载未完成，请检查连接或换一个下载来源"),
+  INTEGRITY_MISMATCH:(globalThis.__dshTavernT?.("assetPackUi.4ad17dfa") ?? "下载的文件不完整或与发布版本不符，请换一个下载来源"),
+  PACK_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.4c588a4a") ?? "这张卡用到的一个素材包找不到了，请在 舞台设置 › 素材包 里移除或重新安装它"),
+  AbortError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查"),TimeoutError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查")};
 // Names a player reads as words, not code: product names and short capitals (MP3、FLAC、CG、BGM — not HTTP or a CODE_NAME).
 const PLAYER_TERMS=/ffmpeg|Live2D|Spine|ComfyUI|Fish Audio|WebP|\b(?!HTTP\b)[A-Z][A-Z0-9]{1,4}\b(?!_)/g;
 const playerErrorSeen=new Set();
@@ -97,11 +97,11 @@ function playerPlain(text){
   const t=String(text||'').replace(/（HTTP\s*\d+）[\s\S]*$/,'').replace(/[：:]\s*[A-Za-z][\s\S]*$/,'').trim();
   return t&&/\p{Script=Han}/u.test(t)&&!/[A-Za-z]/.test(t.replace(PLAYER_TERMS,''))?t:'';
 }
-function playerErrorText(error,{codes,fallback='出错了，请稍后再试'}={}){
+function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("assetPackUi.ff6c6eae") ?? "出错了，请稍后再试")}={}){
   if(!error)return '';
   if (error.failure && typeof error.failure.message === 'string') {
     const failure = error.failure;
-    const hints = {'content-filter':'正文生成被服务商审核拦截，请调整内容后再试','context-overflow':'正文生成超过模型上下文容量，请减少上下文','output-limit':'正文生成达到输出长度限制，请调整输出额度','reasoning-only':'模型只返回了思考，没有生成正文','empty-response':'模型没有返回正文','timeout':'插件正文生成超时，请检查服务连接和超时设置','network':'正文生成网络请求失败，请检查服务连接','preset':'正文生成预设处理失败，请检查预设配置'};
+    const hints = {'content-filter':(globalThis.__dshTavernT?.("assetPackUi.983b77c0") ?? "正文生成被服务商审核拦截，请调整内容后再试"),'context-overflow':(globalThis.__dshTavernT?.("assetPackUi.5e361336") ?? "正文生成超过模型上下文容量，请减少上下文"),'output-limit':(globalThis.__dshTavernT?.("assetPackUi.7519ce7b") ?? "正文生成达到输出长度限制，请调整输出额度"),'reasoning-only':(globalThis.__dshTavernT?.("assetPackUi.8521fb82") ?? "模型只返回了思考，没有生成正文"),'empty-response':(globalThis.__dshTavernT?.("assetPackUi.904312ae") ?? "模型没有返回正文"),'timeout':(globalThis.__dshTavernT?.("assetPackUi.ea153df2") ?? "插件正文生成超时，请检查服务连接和超时设置"),'network':(globalThis.__dshTavernT?.("assetPackUi.c54492d0") ?? "正文生成网络请求失败，请检查服务连接"),'preset':(globalThis.__dshTavernT?.("assetPackUi.276f541d") ?? "正文生成预设处理失败，请检查预设配置")};
     const message = hints[failure.category] || failure.message || fallback;
     const details = [failure.stage, failure.code, failure.details?.httpStatus && 'HTTP ' + failure.details.httpStatus, failure.details?.providerCode, failure.details?.finishReason, failure.details?.blockReason].filter(Boolean).join(' · ');
     return message + (details ? '（' + details + '）' : '');
@@ -110,7 +110,7 @@ function playerErrorText(error,{codes,fallback='出错了，请稍后再试'}={}
   const code=typeof error==='string'?'':String(error.code||'')||(['AbortError','TimeoutError'].includes(name)?name:'');
   const key=code||(/^[A-Z][A-Z0-9_]+$/.test(message)?message:'');
   const named=key&&(codes?.[key]||PLAYER_ERRORS[key]);
-  const said=typeof error.reason==='string'&&error.reason?error.reason:named?(key==='PACK_UNAVAILABLE'&&error.packName?'这张卡用到的素材包「'+error.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它':named):playerPlain(message)||fallback;
+  const said=typeof error.reason==='string'&&error.reason?error.reason:named?(key==='PACK_UNAVAILABLE'&&error.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: error.packName }) : ('这张卡用到的素材包「'+error.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named):playerPlain(message)||fallback;
   const raw=[code,message].filter(Boolean).join(': ');
   if(raw&&said!==raw&&!playerErrorSeen.has(raw)&&typeof console!=='undefined'){if(playerErrorSeen.size>200)playerErrorSeen.clear();playerErrorSeen.add(raw);console.warn('dsh-tavern:',raw);}
   return said;
@@ -132,12 +132,12 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // kind → owning mod id, e.g. the timer mod's 计时器) follow them — mod id order, then the order listed. KIND_ORDER is
   // the one order every kind list uses (library tabs + 更多, pack-row chips, pack window tabs, setup, add/copy menus).
   // 入场演出 (`entrances`, dsh.entrance/1) - what the stage plays as it opens; 蓝灯 or 关闭.
-  const BUILTIN_KINDS = {figures:'人物', backgrounds:'背景', cg:'CG', props:'物品', performances:'演出组合', music:'音乐', sfx:'音效', ambience:'环境音', looks:'滤镜', skins:'舞台皮肤', entrances:'入场演出', videos:'视频', widgets:'模组', directions:'演出风格'};
+  const BUILTIN_KINDS = {figures:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"), backgrounds:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), cg:'CG', props:(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), performances:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"), music:(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐"), sfx:(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"), ambience:(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"), looks:(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜"), skins:(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤"), entrances:(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出"), videos:(globalThis.__dshTavernT?.("assetPackUi.fa4e33b6") ?? "视频"), widgets:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), directions:(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格")};
   const MOD_KINDS = modClients.slot('assetKind').map(part=>[part.value[0],part.modId,part.value[1]]);
   const KIND_ORDER = kindOrder(Object.keys(BUILTIN_KINDS), MOD_KINDS);
   const kinds = Object.fromEntries(KIND_ORDER.map(key => [key, BUILTIN_KINDS[key] ?? MOD_KINDS.find(row => row[0] === key)[2]]));
   // shorter labels for the library's one-row kind filter (full name stays the tab's name).
-  const KIND_TAB_LABELS = {skins:'皮肤'};
+  const KIND_TAB_LABELS = {skins:(globalThis.__dshTavernT?.("assetPackUi.cd5778ae") ?? "皮肤")};
   const clone = value => JSON.parse(JSON.stringify(value));
   const errorText = (error, fallback) => playerErrorText(error, {fallback});
   // no grey helper text (panel-ui-design.md §一.5). Help is the one place explanations live: a small
@@ -145,8 +145,8 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // In the client the shared HelpTip is injected (viewport-placed popover, same look as the settings pages);
   // LocalHelp is the self-contained fallback (tests, standalone harnesses).
   // `face` replaces the 「?」 (a ⚠ whose hover / tap says what the check found).
-  const Help=HelpTip?({text,label='说明',face,faceClassName})=>h(HelpTip,{label,face,faceClassName},text):LocalHelp;
-  function LocalHelp({text,label='说明',face,faceClassName}) {
+  const Help=HelpTip?({text,label=(globalThis.__dshTavernT?.("common.26670dda") ?? "说明"),face,faceClassName})=>h(HelpTip,{label,face,faceClassName},text):LocalHelp;
+  function LocalHelp({text,label=(globalThis.__dshTavernT?.("common.26670dda") ?? "说明"),face,faceClassName}) {
     const [open,setOpen]=React.useState(false),root=React.useRef(null),id=React.useId();
     React.useEffect(()=>{if(!open||typeof document==='undefined')return;const out=e=>{if(root.current&&!root.current.contains(e.target))setOpen(false);};document.addEventListener('pointerdown',out,true);return()=>document.removeEventListener('pointerdown',out,true);},[open]);
     return h('span',{className:'ap-help-anchor',ref:root,'data-open':open||undefined,onKeyDown:e=>{if(e.key==='Escape'&&open){e.stopPropagation();setOpen(false);}}},
@@ -163,7 +163,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     async function task(fn) { const generation=life.current;setBusy(true);setError('');try{const result=await fn();return generation===life.current?result:undefined;}catch(e){if(generation===life.current)setError(toText(e));return undefined;}finally{if(generation===life.current)setBusy(false);} }
     return {busy,error,task,life};
   }
-  function ErrorBox({error, reload}) { return error && h('div',{role:'alert',className:'ap-alert ap-hint-chip'},'\u26a0 ',error,reload && h(Button,{onClick:reload},'重新载入')); }
+  function ErrorBox({error, reload}) { return error && h('div',{role:'alert',className:'ap-alert ap-hint-chip'},'\u26a0 ',error,reload && h(Button,{onClick:reload},(globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"))); }
   function useLoad(binding,loader,deps) {
     const [value,setValue]=React.useState(null), work=useTask(binding),sequence=React.useRef(0);
     async function reload(){const ticket=++sequence.current,result=await work.task(loader);if(ticket===sequence.current&&result!==undefined)setValue(result);}
@@ -196,7 +196,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // The empty first child is a stopgap for the phone-access plugin dsh-pocket 2.12: its phone stylesheet takes every
     // [aria-modal] whose first child's last child holds a <button> for DSH's settings dialog (height auto, title hidden), which
     // collapsed the pack window to its ‹ row on phones. Delete it once pocket scopes that rule.
-    return h(TopLayer,null,h('div',{className:'ap-modal-scrim'},h('section',{className:('ap-modal '+className).trim(),role:'dialog','aria-modal':true,'aria-label':title,ref,...(initialFocus==='dialog'?{tabIndex:-1}:{}),...frame,onKeyDown:key},h('i',{className:'ap-modal-guard',hidden:true}),head||(headless?null:h('header',null,h('h2',null,title),closable&&h(Button,{'aria-label':'关闭',disabled:busy,onClick:onClose},'关闭'))),head?h('div',{className:'ap-modal-body'},children):children,foot)));
+    return h(TopLayer,null,h('div',{className:'ap-modal-scrim'},h('section',{className:('ap-modal '+className).trim(),role:'dialog','aria-modal':true,'aria-label':title,ref,...(initialFocus==='dialog'?{tabIndex:-1}:{}),...frame,onKeyDown:key},h('i',{className:'ap-modal-guard',hidden:true}),head||(headless?null:h('header',null,h('h2',null,title),closable&&h(Button,{'aria-label':(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),disabled:busy,onClick:onClose},(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")))),head?h('div',{className:'ap-modal-body'},children):children,foot)));
   }
   // a single pack (a download or a local ZIP) is installed
   // through PackInstallSheet — its 封面, what is inside in words, plain consequences. The chosen button is the decision; the
@@ -221,7 +221,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         }
         const committed=publication.current;
         try{while(committed.packs.length){const pack=await binding.service.getPackSnapshot({packId:committed.packs[0]});const filled=await fillImportedFigureColors(binding,pack);committed.saved={...committed.saved,snapshot:filled.snapshot};committed.packs.shift();}}
-        catch(error){throw new Error('素材包已导入，自动取色未完成：'+errorText(error)+'；请重试');}
+        catch(error){throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.938d0f40", { p0: errorText(error) }) : ('素材包已导入，自动取色未完成：'+errorText(error)+'；请重试')));}
         return committed.saved;
       });if(result)onDone(result);
     }
@@ -239,7 +239,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // id-clashing packs need no decision. Script files are acknowledged with the import (acceptScriptRisk) like a pack
   // install. Each pack and what happens to it, widget files and the values they read or change sit in 「详情」. Errors are
   // one plain line with one way out (换一个文件 / 重试). No checkbox, no ledger, no card count, no raw JSON.
-  const RISK_SOURCES={mvu:'MVU 变量','helper-chat':'会话变量'},RISK_OPS={replace:'改写',insert:'新增',delta:'增减',remove:'删除'};
+  const RISK_SOURCES={mvu:(globalThis.__dshTavernT?.("common.9aa7a02c") ?? "MVU 变量"),'helper-chat':(globalThis.__dshTavernT?.("assetPackUi.2b985d31") ?? "会话变量")},RISK_OPS={replace:(globalThis.__dshTavernT?.("assetPackUi.3e0b21d3") ?? "改写"),insert:(globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增"),delta:(globalThis.__dshTavernT?.("common.1ac6299a") ?? "增减"),remove:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")};
   const cardRawData=raw=>raw&&typeof raw==='object'&&(raw.spec==='chara_card_v2'||raw.spec==='chara_card_v3')&&raw.data&&typeof raw.data==='object'?raw.data:raw;
   const cardRawName=raw=>{const name=cardRawData(raw)?.name;return typeof name==='string'?name.trim():'';};
   // The card's exported 模组 switch (stage.widgets is on only when exactly true).
@@ -248,44 +248,44 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // on 另存一份 until the user picks 替换原来的 (no default update).
   const cardPackDefault=choices=>['noop','install'].find(choice=>choices.includes(choice))||'keep-both';
   const cardPackAsks=row=>(row.choices||[]).includes('update');
-  const cardPackAction=(row,decision)=>({noop:'已装过相同的',install:'新安装',update:'替换原来的','keep-both':cardPackAsks(row)?'另存一份':'和已安装的重复，另存一份'})[decision]||'';
-  const CARD_IMPORT_FILE='这个文件不是卡片 ZIP，或者已经损坏。';
-  const CARD_IMPORT_ERRORS={INVALID_INPUT:CARD_IMPORT_FILE,INVALID_PATH:CARD_IMPORT_FILE,FILE_CLOSURE_MISMATCH:CARD_IMPORT_FILE,LIMIT_EXCEEDED:'文件太大，或者磁盘空间不够。',DISK_FULL:'磁盘空间不够，没有导入，也没有留下半个文件。腾出空间后再试一次。',
-    TAVERN_ZIP_INCOMPLETE:'卡包文件不完整，请重新下载或导出后再试。',TAVERN_ZIP_ENCRYPTED:'这个卡包已加密。请选择原始的 .dshcard 文件，或把改过的文件后缀改回 .dshcard。',
-    DUPLICATE_ID:'里面的素材和已安装的冲突，不能导入。',REVISION_CONFLICT:'卡片或素材刚刚被改过，请重试。',ASSET_UNAVAILABLE:'暂时无法导入，请重试。',
-    NOT_FOUND:'找不到这张卡，请重新打开后再试。',RECOVERY_REQUIRED:'舞台素材需要恢复，请重启后再试。'};
+  const cardPackAction=(row,decision)=>({noop:(globalThis.__dshTavernT?.("assetPackUi.bd04ee1d") ?? "已装过相同的"),install:(globalThis.__dshTavernT?.("assetPackUi.5fc557b0") ?? "新安装"),update:(globalThis.__dshTavernT?.("assetPackUi.0b5c1436") ?? "替换原来的"),'keep-both':cardPackAsks(row)?(globalThis.__dshTavernT?.("common.f5e16bb7") ?? "另存一份"):(globalThis.__dshTavernT?.("assetPackUi.879a00dc") ?? "和已安装的重复，另存一份")})[decision]||'';
+  const CARD_IMPORT_FILE=(globalThis.__dshTavernT?.("assetPackUi.7072eb47") ?? "这个文件不是卡片 ZIP，或者已经损坏。");
+  const CARD_IMPORT_ERRORS={INVALID_INPUT:CARD_IMPORT_FILE,INVALID_PATH:CARD_IMPORT_FILE,FILE_CLOSURE_MISMATCH:CARD_IMPORT_FILE,LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackUi.707113c3") ?? "文件太大，或者磁盘空间不够。"),DISK_FULL:(globalThis.__dshTavernT?.("assetPackUi.c6712309") ?? "磁盘空间不够，没有导入，也没有留下半个文件。腾出空间后再试一次。"),
+    TAVERN_ZIP_INCOMPLETE:(globalThis.__dshTavernT?.("assetPackUi.0984eda2") ?? "卡包文件不完整，请重新下载或导出后再试。"),TAVERN_ZIP_ENCRYPTED:(globalThis.__dshTavernT?.("assetPackUi.485721a6") ?? "这个卡包已加密。请选择原始的 .dshcard 文件，或把改过的文件后缀改回 .dshcard。"),
+    DUPLICATE_ID:(globalThis.__dshTavernT?.("assetPackUi.a87f7b39") ?? "里面的素材和已安装的冲突，不能导入。"),REVISION_CONFLICT:(globalThis.__dshTavernT?.("assetPackUi.90c46b13") ?? "卡片或素材刚刚被改过，请重试。"),ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.a7922159") ?? "暂时无法导入，请重试。"),
+    NOT_FOUND:(globalThis.__dshTavernT?.("assetPackUi.91c19925") ?? "找不到这张卡，请重新打开后再试。"),RECOVERY_REQUIRED:(globalThis.__dshTavernT?.("assetPackUi.f9d5b106") ?? "舞台素材需要恢复，请重启后再试。")};
   const CARD_IMPORT_PICK=new Set(['INVALID_INPUT','INVALID_PATH','FILE_CLOSURE_MISMATCH','TAVERN_ZIP_INCOMPLETE','TAVERN_ZIP_ENCRYPTED','LIMIT_EXCEEDED','DUPLICATE_ID']);
   // reading a card from an address says what failed and what to do — the HTTP
   // status the host passes in `detail` (pack-transport.js), no network, not a card ZIP, too large. `file` here means
   // 「换一个网址」 (the address sheet again, address kept); `again` means 「重试」.
   function cardUrlFailure(error) {
     const code=error?.code||'',detail=String(error?.detail||'');
-    if(['AbortError','TimeoutError'].includes(error?.name))return {text:'下载超时。请检查网络后重试。',again:true};
+    if(['AbortError','TimeoutError'].includes(error?.name))return {text:(globalThis.__dshTavernT?.("assetPackUi.61ca921f") ?? "下载超时。请检查网络后重试。"),again:true};
     if(code==='DOWNLOAD_FAILED'){
       const status=Number((detail.match(/HTTP (\d{3})/)||[])[1])||0;
-      if(status===404||status===410)return {text:'这个网址找不到文件（'+status+'）。请检查地址是否完整、文件是否还在。',file:true};
-      if(status===401||status===403)return {text:'这个网址不让下载（'+status+'）。请确认文件是公开的。',file:true};
-      if(status>=500)return {text:'对方服务器出错了（'+status+'），请稍后重试。',again:true};
-      if(status)return {text:'下载失败（HTTP '+status+'）。请检查地址是否正确。',file:true};
-      if(/Private or reserved/i.test(detail))return {text:'这个网址指向本机或内网，不能下载。请用公开的 https:// 地址。',file:true};
-      if(/redirect/i.test(detail))return {text:'这个网址跳转太多次，没能下载。请换成文件的直接下载地址。',file:true};
-      if(/timed out|stalled/i.test(detail))return {text:'下载超时。请检查网络后重试。',again:true};
-      return {text:'连不上这个网址。请检查网络，或确认地址能在浏览器里打开。',again:true};
+      if(status===404||status===410)return {text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.6d2b3683", { p0: status }) : ('这个网址找不到文件（'+status+'）。请检查地址是否完整、文件是否还在。')),file:true};
+      if(status===401||status===403)return {text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.209b660c", { p0: status }) : ('这个网址不让下载（'+status+'）。请确认文件是公开的。')),file:true};
+      if(status>=500)return {text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.e32d9c0e", { p0: status }) : ('对方服务器出错了（'+status+'），请稍后重试。')),again:true};
+      if(status)return {text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.3c3cf2b6", { p0: status }) : ('下载失败（HTTP '+status+'）。请检查地址是否正确。')),file:true};
+      if(/Private or reserved/i.test(detail))return {text:(globalThis.__dshTavernT?.("assetPackUi.efed505f") ?? "这个网址指向本机或内网，不能下载。请用公开的 https:// 地址。"),file:true};
+      if(/redirect/i.test(detail))return {text:(globalThis.__dshTavernT?.("assetPackUi.b10e6cce") ?? "这个网址跳转太多次，没能下载。请换成文件的直接下载地址。"),file:true};
+      if(/timed out|stalled/i.test(detail))return {text:(globalThis.__dshTavernT?.("assetPackUi.61ca921f") ?? "下载超时。请检查网络后重试。"),again:true};
+      return {text:(globalThis.__dshTavernT?.("assetPackUi.3615f7d2") ?? "连不上这个网址。请检查网络，或确认地址能在浏览器里打开。"),again:true};
     }
-    if(code==='LIMIT_EXCEEDED')return {text:'文件超过导入上限，或者暂存空间不够。',file:true};
-    if(['INVALID_INPUT','INVALID_PATH','FILE_CLOSURE_MISMATCH'].includes(code))return {text:'下载到的不是卡片 ZIP。请确认地址直接指向 .zip 文件，而不是网页。',file:true};
-    if(code==='ASSET_UNAVAILABLE')return {text:'暂时下载不了（可能有另一张卡正在下载），请稍后重试。',again:true};
+    if(code==='LIMIT_EXCEEDED')return {text:(globalThis.__dshTavernT?.("assetPackUi.4b094665") ?? "文件超过导入上限，或者暂存空间不够。"),file:true};
+    if(['INVALID_INPUT','INVALID_PATH','FILE_CLOSURE_MISMATCH'].includes(code))return {text:(globalThis.__dshTavernT?.("assetPackUi.9d613b08") ?? "下载到的不是卡片 ZIP。请确认地址直接指向 .zip 文件，而不是网页。"),file:true};
+    if(code==='ASSET_UNAVAILABLE')return {text:(globalThis.__dshTavernT?.("assetPackUi.6fde0bb0") ?? "暂时下载不了（可能有另一张卡正在下载），请稍后重试。"),again:true};
     return null;
   }
   // One plain line per failure. `file`: another file is the way out; `again`: reading the same file again is.
   function cardImportFailure(error,stage,url) {
     if(url&&stage==='read'){const failure=cardUrlFailure(error);if(failure)return failure;}
     const code=error?.code||(/^[A-Z_]+$/.test(String(error?.message||''))?error.message:'');
-    if(error?.colour)return {text:'卡片已导入，但人物的颜色还没设置好，请重试。'};
-    if(['AbortError','TimeoutError'].includes(error?.name))return stage==='read'?{text:'读取超时，请重试。',again:true}:{text:'等待超时。导入可能已经完成，请稍后查看这张卡。'};
+    if(error?.colour)return {text:(globalThis.__dshTavernT?.("assetPackUi.4864dd01") ?? "卡片已导入，但人物的颜色还没设置好，请重试。")};
+    if(['AbortError','TimeoutError'].includes(error?.name))return stage==='read'?{text:(globalThis.__dshTavernT?.("assetPackUi.a3f2cb07") ?? "读取超时，请重试。"),again:true}:{text:(globalThis.__dshTavernT?.("assetPackUi.3ee67adb") ?? "等待超时。导入可能已经完成，请稍后查看这张卡。")};
     // A file problem is only told while reading; a refusal at import time is never blamed on the file.
     const file=stage==='read'&&CARD_IMPORT_PICK.has(code),known=stage==='read'||CARD_IMPORT_ERRORS[code]!==CARD_IMPORT_FILE?CARD_IMPORT_ERRORS[code]:'';
-    const text=known||(!code&&/[\u3400-\u9fff]/.test(String(error?.message||''))?String(error.message):stage==='read'?'没能读取这个文件，请重试。':'没能导入，请重试。');
+    const text=known||(!code&&/[\u3400-\u9fff]/.test(String(error?.message||''))?String(error.message):stage==='read'?(globalThis.__dshTavernT?.("assetPackUi.3db2270d") ?? "没能读取这个文件，请重试。"):(globalThis.__dshTavernT?.("assetPackUi.554c4d77") ?? "没能导入，请重试。"));
     return {text,file,again:stage==='read'||['REVISION_CONFLICT','ASSET_UNAVAILABLE'].includes(code)};
   }
   // MB sent of a card ZIP: whole MB, one decimal under 10 MB (so a small file still moves).
@@ -304,13 +304,13 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   }
   // One bundled pack that differs from an installed one: its name, the two choices and the one consequence line.
   function CardPackChoice({row,decision,disabled,onChange}) {
-    const name=row.current?.manifest?.name||row.incoming?.manifest?.name||'素材包',replacing=decision==='update';
+    const name=row.current?.manifest?.name||row.incoming?.manifest?.name||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),replacing=decision==='update';
     const losses=replacing?catRemovedLocal({current:row.current,diff:row.diff}):[];
     return h('div',{className:'ap-card-pack'},
       h('div',{className:'ap-card-pack-head'},h('strong',null,name),
-        h(Segmented,{className:'ap-cat-segment',label:name,value:replacing?'update':'keep-both',disabled,onChange,options:[['keep-both','另存一份'],['update','替换原来的']]})),
-      h('p',{className:'ap-card-pack-line'},replacing?'你装过另一个版本。替换后，用到它的卡都会跟着变。':'你装过另一个版本。另存一份，原来的不变。'),
-      losses.length>0&&h(CatBand,{list:h(CatItems,{items:losses})},'替换后，下面这些会被删除：'));
+        h(Segmented,{className:'ap-cat-segment',label:name,value:replacing?'update':'keep-both',disabled,onChange,options:[['keep-both',(globalThis.__dshTavernT?.("common.f5e16bb7") ?? "另存一份")],['update',(globalThis.__dshTavernT?.("assetPackUi.0b5c1436") ?? "替换原来的")]]})),
+      h('p',{className:'ap-card-pack-line'},replacing?(globalThis.__dshTavernT?.("assetPackUi.65edbfb3") ?? "你装过另一个版本。替换后，用到它的卡都会跟着变。"):(globalThis.__dshTavernT?.("assetPackUi.3531c482") ?? "你装过另一个版本。另存一份，原来的不变。")),
+      losses.length>0&&h(CatBand,{list:h(CatItems,{items:losses})},(globalThis.__dshTavernT?.("common.98a6e01d") ?? "替换后，下面这些会被删除：")));
   }
   // 「详情」: each bundled pack with what is in it and what happens to it; each 模组 with its pack, files and values.
   function CardImportFacts({preview,plan,decisions}) {
@@ -329,13 +329,13 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // and the values it reads / changes, not its own program files (always its entry page and script).
     if(!(preview.packs||[]).length&&!widgets.size)return null;
     return h(CatFacts,null,
-      (preview.packs||[]).map(row=>h(CatFact,{key:row.packId,label:row.incoming?.manifest?.name||'素材包'},
+      (preview.packs||[]).map(row=>h(CatFact,{key:row.packId,label:row.incoming?.manifest?.name||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包")},
         h('span',{className:'ap-cat-risk-facts'},h('span',null,[catContents(row.incoming?.manifest),cardPackAction(row,decisions[row.packId])].filter(Boolean).join(' · ')),
           (files.get(row.packId)||[]).map(file=>h(CatUrl,{key:file,url:file}))))),
       [...widgets.values()].map((group,index)=>h(CatFact,{key:index,label:group.name},
-        h('span',{className:'ap-cat-risk-facts'},group.pack&&h('span',{className:'ap-cat-risk-from'},'来自素材包「'+group.pack+'」'),
-          group.reads.map((read,i)=>h(React.Fragment,{key:'r'+i},line('读取',read.source,read.path))),
-          group.writes.map((write,i)=>h(React.Fragment,{key:'w'+i},line('改动',write.source,write.path,(write.ops||[]).map(op=>RISK_OPS[op]||op).join('、'))))))));
+        h('span',{className:'ap-cat-risk-facts'},group.pack&&h('span',{className:'ap-cat-risk-from'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.7d4e422c", { p0: group.pack }) : ('来自素材包「'+group.pack+'」'))),
+          group.reads.map((read,i)=>h(React.Fragment,{key:'r'+i},line((globalThis.__dshTavernT?.("assetPackUi.b6b97ac6") ?? "读取"),read.source,read.path))),
+          group.writes.map((write,i)=>h(React.Fragment,{key:'w'+i},line((globalThis.__dshTavernT?.("assetPackUi.aaef5de1") ?? "改动"),write.source,write.path,(write.ops||[]).map(op=>RISK_OPS[op]||op).join('、'))))))));
   }
   // file: the picked File (name + arrayBuffer). path: the card it imports into. onPick: choose another file (the caller's
   // hidden file input). onDone(result) after the import (also when the sheet is closed after the card was committed).
@@ -392,50 +392,50 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       }finally{if(mounted.current)setBusy(null);}
     }
     function onClose(){if(busy!==null)return;if(publication.current)return onDone(publication.current.saved);const id=live.current;live.current=null;cancel(id);close();}
-    const label=(key,text)=>catBusyLabel(busy===key,busy===key?'正在导入…':text);
+    const label=(key,text)=>catBusyLabel(busy===key,busy===key?(globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…"):text);
     // The name before the card is read: the file's, or the last part of the address.
     const sourceName=file?.name||(url?catFileLabel(url):'');
     let body,foot;
     if(read.phase==='reading'){
       body=h('div',{className:'ap-cat-hero'},h(CardCover,{name:fileStem(sourceName)}),h('div',{className:'ap-cat-hero-text'},h('h3',{className:'ap-cat-hero-name'},fileStem(sourceName)),
-        h('p',{className:'ap-cat-hero-sub ap-card-import-status',role:'status'},late&&h(React.Fragment,null,h(Spinner,{delay:0}),'正在读取…',
+        h('p',{className:'ap-cat-hero-sub ap-card-import-status',role:'status'},late&&h(React.Fragment,null,h(Spinner,{delay:0}),(globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…"),
           sent&&h('span',{className:'ap-card-import-progress'},cardUploadMb(sent.loaded,sent.total)+' / '+cardUploadMb(sent.total,sent.total)+' MB')))));
-      foot=h(Button,{onClick:onClose},'取消');
+      foot=h(Button,{onClick:onClose},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"));
     } else if(read.phase==='error'){
       const failure=read.failure,fileName=file?.name||fileStem(sourceName);
       body=h(React.Fragment,null,h('div',{className:'ap-cat-hero'},h(CardCover,{name:fileName}),h('div',{className:'ap-cat-hero-text'},h('h3',{className:'ap-cat-hero-name',title:fileName},fileName))),
         h(CatBand,{role:'alert'},failure.text));
-      foot=h(React.Fragment,null,h(Button,{onClick:onClose},'关闭'),
-        failure.file&&onPick?h(Button,{primary:true,onClick:onPick},url?'换一个网址':'换一个文件'):h(Button,{primary:true,onClick:()=>setAttempt(n=>n+1)},'重试'));
+      foot=h(React.Fragment,null,h(Button,{onClick:onClose},(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")),
+        failure.file&&onPick?h(Button,{primary:true,onClick:onPick},url?(globalThis.__dshTavernT?.("assetPackUi.b61c6786") ?? "换一个网址"):(globalThis.__dshTavernT?.("assetPackUi.6f5a9f10") ?? "换一个文件")):h(Button,{primary:true,onClick:()=>setAttempt(n=>n+1)},(globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")));
     } else {
       const packs=preview.packs||[],name=cardRawName(preview.raw)||fileStem(sourceName),current=cardRawName(preview.currentRaw)||cardName||'';
       const other=!!preview.currentRaw&&!!current&&current!==name,asks=packs.filter(cardPackAsks);
       const contents=catContents({assets:packs.flatMap(row=>row.incoming?.manifest?.assets||[]),figures:packs.flatMap(row=>row.incoming?.manifest?.figures||[])});
       body=h(React.Fragment,null,
         h('div',{className:'ap-cat-hero'},h(CardCover,{name,path:other?null:path}),h('div',{className:'ap-cat-hero-text'},h('h3',{className:'ap-cat-hero-name'},name),contents&&h(CatSub,null,contents))),
-        other?h(CatBand,null,'会用「'+name+'」替换「'+current+'」现在的内容。'):preview.currentRaw&&h('p',{className:'ap-cat-lead'},'会替换这张卡现在的内容。'),
+        other?h(CatBand,null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.cab9f441", { p0: name, p1: current }) : ('会用「'+name+'」替换「'+current+'」现在的内容。'))):preview.currentRaw&&h('p',{className:'ap-cat-lead'},(globalThis.__dshTavernT?.("assetPackUi.6a261724") ?? "会替换这张卡现在的内容。")),
         asks.length>0&&h('div',{className:'ap-card-packs'},asks.map(row=>h(CardPackChoice,{key:row.packId,row,decision:decisions[row.packId],disabled:busy!==null||committed,onChange:value=>setDecisions(d=>({...d,[row.packId]:value}))}))),
         problem&&h(CatBand,{role:'alert'},problem),
         h('div',{className:'ap-card-import-facts'},h(CardImportFacts,{preview,plan,decisions})));
-      foot=committed?h(React.Fragment,null,h(Button,{disabled:busy!==null,onClick:onClose},'关闭'),h(Button,{primary:true,disabled:busy!==null,onClick:()=>commit()},label('import','重试'))):
+      foot=committed?h(React.Fragment,null,h(Button,{disabled:busy!==null,onClick:onClose},(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")),h(Button,{primary:true,disabled:busy!==null,onClick:()=>commit()},label('import',(globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")))):
         asksWidgets?h(React.Fragment,null,
-          h('p',{className:'ap-card-import-ask'},h(Glyph,{name:'warning'}),h('span',null,'含模组'+widgets.map(w=>'「'+w+'」').join('')+'。'+CAT_TEXT.widgetRisk)),
-          h(Button,{'data-autofocus':true,disabled:busy!==null,onClick:()=>commit(true)},label('off','不启用')),
-          h(Button,{primary:true,disabled:busy!==null,onClick:()=>commit(false)},label('on','启用'))):
-        h(React.Fragment,null,h(Button,{disabled:busy!==null,onClick:onClose},'取消'),h(Button,{primary:true,disabled:busy!==null,onClick:()=>commit()},label('import','导入')));
+          h('p',{className:'ap-card-import-ask'},h(Glyph,{name:'warning'}),h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9c5b7ad0", { p0: widgets.map(w=>'「'+w+'」').join(''), p1: CAT_TEXT.widgetRisk }) : ('含模组'+widgets.map(w=>'「'+w+'」').join('')+'。'+CAT_TEXT.widgetRisk)))),
+          h(Button,{'data-autofocus':true,disabled:busy!==null,onClick:()=>commit(true)},label('off',(globalThis.__dshTavernT?.("assetPackUi.6df5cf3c") ?? "不启用"))),
+          h(Button,{primary:true,disabled:busy!==null,onClick:()=>commit(false)},label('on',(globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")))):
+        h(React.Fragment,null,h(Button,{disabled:busy!==null,onClick:onClose},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:busy!==null,onClick:()=>commit()},label('import',(globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入"))));
     }
-    return h(CatSheet,{title:'导入卡片',className:'ap-card-import-sheet',onClose,busy:busy!==null,initialFocus:'dialog',foot},body);
+    return h(CatSheet,{title:(globalThis.__dshTavernT?.("assetPackUi.f95dd446") ?? "导入卡片"),className:'ap-card-import-sheet',onClose,busy:busy!==null,initialFocus:'dialog',foot},body);
   }
   // 「从网址导入卡」 — one address field and 「读取」 (Enter reads too). An address
   // that cannot be read says why here; the download and its failures happen in 导入卡片 (CardImportSheet), whose
   // 「换一个网址」 comes back here with the address kept. A #fragment is dropped (it never reaches the server).
   function cardUrlParse(text) {
     const value=String(text||'').trim();
-    if(!value)return {problem:'请粘贴卡片的下载地址'};
+    if(!value)return {problem:(globalThis.__dshTavernT?.("assetPackUi.7570e20d") ?? "请粘贴卡片的下载地址")};
     let url=null;try{url=new URL(value);}catch(_){}
-    if(!url||!['http:','https:'].includes(url.protocol))return {problem:'这不是网址，请粘贴以 https:// 开头的下载地址'};
-    if(url.protocol==='http:')return {problem:'只支持 https:// 开头的地址'};
-    if(url.username||url.password)return {problem:'地址里不能带账号或密码'};
+    if(!url||!['http:','https:'].includes(url.protocol))return {problem:(globalThis.__dshTavernT?.("assetPackUi.9ca72c2b") ?? "这不是网址，请粘贴以 https:// 开头的下载地址")};
+    if(url.protocol==='http:')return {problem:(globalThis.__dshTavernT?.("assetPackUi.25512c63") ?? "只支持 https:// 开头的地址")};
+    if(url.username||url.password)return {problem:(globalThis.__dshTavernT?.("assetPackUi.96a593a2") ?? "地址里不能带账号或密码")};
     url.hash='';return {url:url.href};
   }
   // autoRead (「导入示例卡」): read the initial address on open, as if 读取 had been pressed.
@@ -447,23 +447,23 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       const parsed=cardUrlParse(field.current?.value);
       if(parsed.problem){setProblem(parsed.problem);field.current?.focus?.();return;}
       setProblem('');setReading(true);
-      try{await onRead(parsed.url);}catch(error){if(mounted.current)setProblem(String(error?.message||error)||'没能开始读取，请重试。');}
+      try{await onRead(parsed.url);}catch(error){if(mounted.current)setProblem(String(error?.message||error)||(globalThis.__dshTavernT?.("assetPackUi.241fb290") ?? "没能开始读取，请重试。"));}
       finally{if(mounted.current)setReading(false);}
     }
     const waiting=reading||!!busy;
-    return h(CatSheet,{title:'从网址导入卡',className:'ap-card-url-sheet',onClose,busy:waiting,
-        foot:h(React.Fragment,null,h(Button,{disabled:waiting,onClick:onClose},'取消'),h(Button,{primary:true,disabled:waiting,onClick:read},catBusyLabel(waiting,waiting?'正在准备…':'读取')))},
+    return h(CatSheet,{title:(globalThis.__dshTavernT?.("common.b9139295") ?? "从网址导入卡"),className:'ap-card-url-sheet',onClose,busy:waiting,
+        foot:h(React.Fragment,null,h(Button,{disabled:waiting,onClick:onClose},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:waiting,onClick:read},catBusyLabel(waiting,waiting?(globalThis.__dshTavernT?.("common.572335f8") ?? "正在准备…"):(globalThis.__dshTavernT?.("assetPackUi.b6b97ac6") ?? "读取"))))},
       h('div',{className:'ap-card-url',onKeyDown:event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();read();}}},
-        h(InlineField,{kind:'text',label:'网址',controlLabel:'卡片下载地址',value:initial,placeholder:'https://…/card.zip',wide:true,controlRef:field,disabled:waiting,
-          help:h(Help,{label:'网址 说明',text:'卡片 ZIP 的直接下载地址（如 GitHub Release 附件），只支持 https://。'}),
+        h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("assetPackUi.33fa921b") ?? "网址"),controlLabel:(globalThis.__dshTavernT?.("assetPackUi.d1c4b080") ?? "卡片下载地址"),value:initial,placeholder:'https://…/card.zip',wide:true,controlRef:field,disabled:waiting,
+          help:h(Help,{label:(globalThis.__dshTavernT?.("assetPackUi.2caa588b") ?? "网址 说明"),text:(globalThis.__dshTavernT?.("assetPackUi.aba19386") ?? "卡片 ZIP 的直接下载地址（如 GitHub Release 附件），只支持 https://。")}),
           onCommit:()=>setProblem('')}),
         problem&&h('p',{role:'alert',className:'ap-cat-problem'},problem)));
   }
   // the delete confirmation's one consequence, in plain words and without a card count. The dependency index only decides between 「有卡在用」 and 「没有卡在用」; unknown says the general rule.
   function Impact({binding,packId}) {
     const state=useLoad(binding,()=>binding.rpc('getAssetPackDependencies',{packId}),[packId]);
-    const lose='删除后，用到它的卡会少掉里面的素材，不会自动换成别的。',used=state.value?.available?state.value.count>0:null;
-    return h('p',{className:'ap-impact',role:'status'},binding.globalEnabledPackIds?.includes(packId)?'它现在对所有卡启用。'+lose:used===false?'现在没有卡在用它。':used?'有卡正在用它。'+lose:lose);
+    const lose=(globalThis.__dshTavernT?.("assetPackUi.2dc1a14d") ?? "删除后，用到它的卡会少掉里面的素材，不会自动换成别的。"),used=state.value?.available?state.value.count>0:null;
+    return h('p',{className:'ap-impact',role:'status'},binding.globalEnabledPackIds?.includes(packId)?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.2612ec3a", { p0: lose }) : ('它现在对所有卡启用。'+lose)):used===false?(globalThis.__dshTavernT?.("assetPackUi.e5e36a4e") ?? "现在没有卡在用它。"):used?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.0c94fb61", { p0: lose }) : ('有卡正在用它。'+lose)):lose);
   }
   // panel language — hairlines instead of boxes. Neither 素材库 nor 舞台设置 has a
   // basic/advanced split (option A).
@@ -531,7 +531,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     React.useEffect(()=>{if(!visible||!hash||!binding.previewMedia||need===null||attempt===0&&tier)return;let active=true,release=null;holdMedia(binding,packId,hash).then(media=>{if(!active)media.release();else{release=media.release;setLease({key,url:media.url});}}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;release?.();setFailed(false);};},[visible,binding,packId,hash,attempt,need===null,tier]);
     const loading=visible&&!!hash&&!!binding.previewMedia&&!failed&&(!url||reveal.phase==='loading');
     const onError=()=>{if(attempt>0||!tier)dropMedia(binding,packId,hash);setLease(null);if(attempt<2)setAttempt(attempt+1);else setFailed(true);};
-    return h('span',{ref,className,style,'data-empty':url?undefined:true,'data-failed':failed||undefined,'data-ap-media':url?reveal.phase:undefined,title:failed?'图片载入失败':undefined},loading?h(Spinner,{key,fill:true}):null,url?(crop&&AvatarImage?h(AvatarImage,{key:url,identity:packId+':'+hash,src:url,crop,alt:'',decoding:'async',onError,onLoad:reveal.onLoad,style:{width:'100%',height:'100%'}}):h('img',{src:url,alt:'',decoding:'async',onError,onLoad:reveal.onLoad})):null);
+    return h('span',{ref,className,style,'data-empty':url?undefined:true,'data-failed':failed||undefined,'data-ap-media':url?reveal.phase:undefined,title:failed?(globalThis.__dshTavernT?.("assetPackUi.3fc98fa8") ?? "图片载入失败"):undefined},loading?h(Spinner,{key,fill:true}):null,url?(crop&&AvatarImage?h(AvatarImage,{key:url,identity:packId+':'+hash,src:url,crop,alt:'',decoding:'async',onError,onLoad:reveal.onLoad,style:{width:'100%',height:'100%'}}):h('img',{src:url,alt:'',decoding:'async',onError,onLoad:reveal.onLoad})):null);
   }
   // Reveal phase of an element's image: 'loading' (kept hidden, its box reserved) → 'in' (fades in once, on decode) or
   // 'shown' (already decoded when mounted: no animation). A later src change keeps showing the previous picture until
@@ -606,8 +606,8 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   }
   function SelectBar({count,action,danger=false,busy=false,onAction,onCancel}) {
     return h(React.Fragment,null,
-      h('span',{className:'ap-select-count ap-lib-picked',role:'status'},'已选 ',h('b',null,count)),
-      h(Button,{className:'ap-manage ap-pick-cancel',disabled:busy,onClick:onCancel},'取消'),
+      h('span',{className:'ap-select-count ap-lib-picked',role:'status'},(globalThis.__dshTavernT?.("common.17f3287f") ?? "已选 "),h('b',null,count)),
+      h(Button,{className:'ap-manage ap-pick-cancel',disabled:busy,onClick:onCancel},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
       h(Button,{className:'ap-manage ap-pick-action'+(danger?' ap-danger-text':' is-done'),disabled:busy||!count,onClick:onAction},action));
   }
   // the one 「back to parent」 header of every settings sub-page — 引擎设置,
@@ -615,7 +615,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // accessible name and tooltip 「返回<parent>」) right before the page title, the 「?」 after the title, `tools` at the far
   // end. No breadcrumb line above the title. Esc on the page goes back as well (subpageKeys) unless something inside the
   // page handled it first (an open menu, a text edit being cancelled). Styles: .ap-subhead in theme.css.
-  function SubpageBack({parent,onBack,disabled}) { const label='返回'+parent; return h('button',{type:'button',className:'ap-icon-button ap-subhead-back','aria-label':label,title:label,disabled,onClick:onBack},h(Glyph,{name:'back'})); }
+  function SubpageBack({parent,onBack,disabled}) { const label=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.7329a389", { p0: parent }) : ('返回'+parent)); return h('button',{type:'button',className:'ap-icon-button ap-subhead-back','aria-label':label,title:label,disabled,onClick:onBack},h(Glyph,{name:'back'})); }
   function SubpageHead({parent,title,onBack,level=2,titleRef,help,tools,className}) {
     return h('header',{className:'ap-subhead'+(className?' '+className:'')},h(SubpageBack,{parent,onBack}),
       h('h'+level,{className:'ap-subhead-title',ref:titleRef,tabIndex:titleRef?-1:undefined},h('span',{className:'ap-subhead-text'},title),help||null),
@@ -635,8 +635,8 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       if(result)setPreview(result);
     }
     if(preview)return preview.kind==='pack-set'?h(PackSetInstall,{key:index,binding,set:preview,onClose:next,onDone:next}):h(ConflictDialog,{key:index,binding,preview,onClose:next,onDone:next});
-    return h(Modal,{title:'导入 '+queue.files[index].name,busy:work.busy,onClose:onDone},
-      work.busy?h(Loading,{shape:'fields',count:3}):h(React.Fragment,null,h(ErrorBox,{error:work.error}),h(Actions,null,h(Button,{onClick:onDone},'结束导入'),h(Button,{onClick:next},'跳过此文件'))));
+    return h(Modal,{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.81d6d69e", { p0: queue.files[index].name }) : ('导入 '+queue.files[index].name)),busy:work.busy,onClose:onDone},
+      work.busy?h(Loading,{shape:'fields',count:3}):h(React.Fragment,null,h(ErrorBox,{error:work.error}),h(Actions,null,h(Button,{onClick:onDone},(globalThis.__dshTavernT?.("assetPackUi.4f158bc3") ?? "结束导入")),h(Button,{onClick:next},(globalThis.__dshTavernT?.("assetPackUi.9200fe55") ?? "跳过此文件")))));
   }
   // Export / copy / delete shared by the list rows and the detail ⋯ menu; delete keeps its confirmation.
   function usePackActions(binding,{onChanged,onRemoved}={}) {
@@ -671,30 +671,30 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // the 素材库's batch export — a single pack is its own ZIP, two
     // or more one 素材包合集 ZIP (exportPacks) that 「获取素材包」 installs pack by pack. Same external-dependency warning.
     // Resolves true once the export is done (or waits on that warning), undefined on failure or a closed dialog.
-    const exportPacks=list=>list.length===1?exportPack(list[0]):runExport({label:list.length+' 个素材包',many:true},
+    const exportPacks=list=>list.length===1?exportPack(list[0]):runExport({label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.98284f54", { p0: list.length }) : (list.length+' 个素材包')),many:true},
       onProgress=>binding.service.exportPacks({packs:list.map(pack=>({packId:pack.manifest.id,expectedRevision:pack.revision})),onProgress}));
     // 取消 on the dependency warning: nothing is written, and the file the save-as dialog made goes again.
     const dropExport=()=>{pendingExport?.job.target?.file?.remove?.().catch(()=>{});setPendingExport(null);};
     const pct=exporting?.total?Math.floor(exporting.loaded/exporting.total*100):null;
     const status=exporting?h('p',{className:'ap-loading ap-export-state',role:'status'},h(Spinner),
-        h('span',null,(exporting.phase==='pack'?'正在导出「':'正在保存「')+exporting.label+'」…'),pct!==null&&h('span',{className:'ap-export-pct','aria-hidden':true},pct+'%')):
+        h('span',null,(exporting.phase==='pack'?(globalThis.__dshTavernT?.("assetPackUi.30321145") ?? "正在导出「"):(globalThis.__dshTavernT?.("assetPackUi.8d50f969") ?? "正在保存「"))+exporting.label+'」…'),pct!==null&&h('span',{className:'ap-export-pct','aria-hidden':true},pct+'%')):
       exported&&h('p',{className:'ap-notice',role:'status'},h('span',null,exported.text));
-    async function copyPack(pack){const result=await work.task(()=>binding.service.copyItems({sourcePackId:pack.manifest.id,itemRefs:[...pack.manifest.assets.map(a=>({kind:a.kind,id:a.id})),...pack.manifest.figures.map(id=>({kind:'figures',id}))],target:{newPackName:pack.manifest.name+' 副本'}}));if(result)onChanged?.();}
+    async function copyPack(pack){const result=await work.task(()=>binding.service.copyItems({sourcePackId:pack.manifest.id,itemRefs:[...pack.manifest.assets.map(a=>({kind:a.kind,id:a.id})),...pack.manifest.figures.map(id=>({kind:'figures',id}))],target:{newPackName:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: pack.manifest.name }) : (pack.manifest.name+' 副本'))}}));if(result)onChanged?.();}
     // 删除素材包 keeps its own dialog (it lists the cards that use the pack); 「以后不再显示」 hides the kind 'asset-pack' only.
     const [hideRemove,setHideRemove]=React.useState(false);
     async function removeNow(pack){const r=await work.task(()=>binding.service.removePack({packId:pack.manifest.id,expectedRevision:pack.revision}));if(r){setRemove(null);(onRemoved||onChanged)?.(pack);}return r;}
     async function confirmRemove(){if(hideRemove)hiddenConfirms.hide('asset-pack');await removeNow(remove);}
     const askRemove=pack=>{if(hiddenConfirms.has('asset-pack'))removeNow(pack);else{setHideRemove(false);setRemove(pack);}};
     const dialogs=h(React.Fragment,null,
-      pendingExport&&h(Modal,{title:'模组默认外观依赖其它素材包',className:'ap-export-warning',busy:work.busy,onClose:dropExport},
-        h('p',{className:'ap-hint-line'},h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),h('span',null,'导出不自包含：以下外部图片只保留引用，不会暗中附带其它包'),h(Help,{text:'目标机器缺少或未使用这些素材时，模组显示默认外观。',label:'外部依赖 说明'})),
+      pendingExport&&h(Modal,{title:(globalThis.__dshTavernT?.("assetPackUi.7cf59835") ?? "模组默认外观依赖其它素材包"),className:'ap-export-warning',busy:work.busy,onClose:dropExport},
+        h('p',{className:'ap-hint-line'},h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),h('span',null,(globalThis.__dshTavernT?.("assetPackUi.eb57df7a") ?? "导出不自包含：以下外部图片只保留引用，不会暗中附带其它包")),h(Help,{text:(globalThis.__dshTavernT?.("assetPackUi.45accc0c") ?? "目标机器缺少或未使用这些素材时，模组显示默认外观。"),label:(globalThis.__dshTavernT?.("assetPackUi.734bc76e") ?? "外部依赖 说明")})),
         h('ul',{className:'ap-dependency-list'},pendingExport.result.warnings.map((warning,index)=>h('li',{key:index,role:'status'},h(KindIcon,{kind:'widgets'}),h('span',{className:'ap-dependency-what'},h('strong',null,warning.widgetName),' · '+warning.settingLabel),
-          h('span',{className:'ap-dependency-from','data-missing':!warning.packName||!warning.assetName||undefined},(!warning.packName||!warning.assetName)&&h(Glyph,{name:'warning'}),(warning.packName || '缺失的素材包')+' / '+(warning.assetName || '缺失的图片'))))),
-        h(ErrorBox,{error:work.error}),h(Actions,null,h(Button,{disabled:work.busy,onClick:dropExport},'取消'),h(Button,{primary:true,disabled:work.busy,onClick:()=>work.task(async()=>{const {result,job}=pendingExport;setPendingExport(null);try{await saveTo(job,result);}finally{setExporting(null);}})},'仍然导出'))),
+          h('span',{className:'ap-dependency-from','data-missing':!warning.packName||!warning.assetName||undefined},(!warning.packName||!warning.assetName)&&h(Glyph,{name:'warning'}),(warning.packName || (globalThis.__dshTavernT?.("assetPackUi.63250061") ?? "缺失的素材包"))+' / '+(warning.assetName || (globalThis.__dshTavernT?.("assetPackUi.2258f4cb") ?? "缺失的图片")))))),
+        h(ErrorBox,{error:work.error}),h(Actions,null,h(Button,{disabled:work.busy,onClick:dropExport},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:work.busy,onClick:()=>work.task(async()=>{const {result,job}=pendingExport;setPendingExport(null);try{await saveTo(job,result);}finally{setExporting(null);}})},(globalThis.__dshTavernT?.("assetPackUi.3262b8ae") ?? "仍然导出")))),
       preview&&(preview.kind==='file-queue'?h(PackFileQueue,{binding,queue:preview,onDone:()=>{setPreview(null);onChanged?.();}}):preview.kind==='pack-set'?h(PackSetInstall,{binding,set:preview,onClose:changed=>{setPreview(null);if(changed)onChanged?.();},onDone:()=>{setPreview(null);onChanged?.();}}):
         h(ConflictDialog,{binding,preview,onClose:()=>setPreview(null),onDone:()=>{setPreview(null);onChanged?.();}})),
-      remove&&h(Modal,{title:'删除「'+remove.manifest.name+'」？',onClose:()=>setRemove(null),busy:work.busy},h(Impact,{binding,packId:remove.manifest.id}),h(ErrorBox,{error:work.error}),
-        h(Actions,null,h(HideCheck,{checked:hideRemove,disabled:work.busy,onToggle:()=>setHideRemove(v=>!v)}),h(Button,{onClick:()=>setRemove(null),disabled:work.busy},'取消'),h(Button,{primary:true,disabled:work.busy,onClick:confirmRemove},'确认删除'))));
+      remove&&h(Modal,{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8e62576c", { p0: remove.manifest.name }) : ('删除「'+remove.manifest.name+'」？')),onClose:()=>setRemove(null),busy:work.busy},h(Impact,{binding,packId:remove.manifest.id}),h(ErrorBox,{error:work.error}),
+        h(Actions,null,h(HideCheck,{checked:hideRemove,disabled:work.busy,onToggle:()=>setHideRemove(v=>!v)}),h(Button,{onClick:()=>setRemove(null),disabled:work.busy},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:work.busy,onClick:confirmRemove},(globalThis.__dshTavernT?.("assetPackUi.3c06abe1") ?? "确认删除")))));
     return {work,exportPack,exportPacks,exportingId:exporting?.packId||null,status,copyPack,askRemove,setPreview,dialogs};
   }
   // ---------- packs-v3: one pack row, one state control, one shared pack modal (proposal §9) ----------
@@ -705,12 +705,12 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // Without a card (素材库) the control offers 关闭 / 全局启用 only. Changes apply at once, with no confirmation and no undo
   // (关闭 too — 「直接关就行了」).
   // short, plain chips — green 本卡 / blue 全局; the meaning is the tooltip.
-  const PACK_STATES={off:'关闭',card:'本卡',global:'全局'};
+  const PACK_STATES={off:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),card:(globalThis.__dshTavernT?.("common.a03a7ec9") ?? "本卡"),global:(globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")};
   // global (blue) is always shown before card (green), then 关闭.
   const PACK_STATE_ORDER=['global','card','off'];
   // Stable partition: the ids that are 全局 first, then the rest, each keeping its current order.
   const globalFirst=(ids,global)=>[...ids.filter(id=>global.includes(id)),...ids.filter(id=>!global.includes(id))];
-  const STATE_TITLES={off:'关闭：不参与演出',card:'本卡：只在这张卡使用',global:'全局：所有卡都可使用'};
+  const STATE_TITLES={off:(globalThis.__dshTavernT?.("assetPackUi.021a36a0") ?? "关闭：不参与演出"),card:(globalThis.__dshTavernT?.("assetPackUi.9dedd9a5") ?? "本卡：只在这张卡使用"),global:(globalThis.__dshTavernT?.("assetPackUi.2e44b138") ?? "全局：所有卡都可使用")};
   // Re-render when the cross-card global flags change (this surface's write, or another surface via the change feed).
   function useGlobalPacks(binding) {
     const [,bump]=React.useState(0);
@@ -767,7 +767,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // `scope.titles` (optional) words the tooltips for what the scope switches (the 世界书库 says 世界书, not 演出).
   function PackStateTag({scope,id,name}) {
     const state=scope.stateOf(id),busy=!!scope.pending[id],label=s=>stateLabel(scope,s),titles=scope.titles||STATE_TITLES;
-    return h(Popover,{label:name+' 使用状态',className:'ap-state-anchor',stopClicks:true,trigger:({toggle,open})=>h('button',{type:'button',className:'ap-state-tag','data-state':state,'aria-haspopup':'menu','aria-expanded':open,'aria-busy':busy||undefined,'aria-label':name+'：'+label(state)+'，更改',title:titles[state],onClick:busy?undefined:toggle},
+    return h(Popover,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.3c2ce2cd", { p0: name }) : (name+' 使用状态')),className:'ap-state-anchor',stopClicks:true,trigger:({toggle,open})=>h('button',{type:'button',className:'ap-state-tag','data-state':state,'aria-haspopup':'menu','aria-expanded':open,'aria-busy':busy||undefined,'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.2c7a1de2", { p0: name, p1: label(state) }) : (name+'：'+label(state)+'，更改')),title:titles[state],onClick:busy?undefined:toggle},
         busy&&h(Spinner,{key:'busy'}),h('span',null,label(state))),
       content:close=>scope.options(id).map(s=>h('button',{key:s,type:'button',role:'menuitemradio','aria-checked':state===s,className:'ap-state-opt','data-state':s,title:titles[s],
             'aria-label':label(s),onClick:()=>{close();scope.set(id,s);}},
@@ -797,20 +797,20 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const [page,setPage]=React.useState(null),[error,setError]=React.useState(''),[busy,setBusy]=React.useState(false),[undo,setUndo]=React.useState(null);
     const load=()=>binding.service.listAutomaticWrites({packId}).then(setPage);
     React.useEffect(()=>{let active=true;binding.service.listAutomaticWrites({packId}).then(value=>{if(active)setPage(value);},e=>{if(active)setError(errorText(e));});return()=>{active=false;};},[binding,packId]);
-    const write=async(method,entry)=>{setBusy(true);setError('');try{await binding.service[method]({packId,expectedRevision:page.revision,writeId:entry.writeId});await load();onChanged?.();}catch(e){setError(e.code==='AUTOMATIC_WRITE_CHANGED'?'这些内容后来已被修改，不能自动撤销。':errorText(e));}finally{setBusy(false);setUndo(null);}};
+    const write=async(method,entry)=>{setBusy(true);setError('');try{await binding.service[method]({packId,expectedRevision:page.revision,writeId:entry.writeId});await load();onChanged?.();}catch(e){setError(e.code==='AUTOMATIC_WRITE_CHANGED'?(globalThis.__dshTavernT?.("assetPackUi.40c6b0ed") ?? "这些内容后来已被修改，不能自动撤销。"):errorText(e));}finally{setBusy(false);setUndo(null);}};
     const entries=(page?.entries||[]).filter(entry=>!figureId||entry.changes.some(change=>change.ref.figureId===figureId));
-    return h(React.Fragment,null,h(Modal,{title:'自动变更',onClose,busy},
-      h('p',{className:'ap-notice'},'撤销只影响素材，不改变聊天、历史演出或素材包绑定。'),
+    return h(React.Fragment,null,h(Modal,{title:(globalThis.__dshTavernT?.("assetPackUi.217fd721") ?? "自动变更"),onClose,busy},
+      h('p',{className:'ap-notice'},(globalThis.__dshTavernT?.("assetPackUi.2fa714ba") ?? "撤销只影响素材，不改变聊天、历史演出或素材包绑定。")),
       !page?h(Loading):entries.length?entries.map(entry=>h('section',{key:entry.writeId,className:'ap-section'},
-        h('h3',null,'正文说话人 · 第 '+entry.source.turn+' 轮'),
-        h('p',null,new Date(entry.at).toLocaleString()+' · '+({pending:'待审阅',reviewed:'已阅',undone:'已撤销'}[entry.status])),
-        entry.changes.map(change=>h('div',{key:change.ref.figureId},h('strong',null,change.after.name||'人物'),
-          h('p',null,change.before===null?'新增人物：'+change.after.name+'；声音未配置。':Object.keys({...change.before,...change.after}).map(key=>key+': '+JSON.stringify(change.before[key]??null)+' → '+JSON.stringify(change.after[key]??null)).join('；')))),
-        entry.status==='pending'&&h(Button,{disabled:busy,onClick:()=>write('reviewAutomaticWrite',entry)},'标为已阅'),
-        entry.status!=='undone'&&h(Button,{disabled:busy,onClick:()=>setUndo(entry)},'撤销…'))):h(EmptyState,{text:'没有可审阅的本地变更记录'}),
-      page?.nextCursor!==null&&page?.nextCursor!==undefined&&h(Button,{disabled:busy,onClick:async()=>{setBusy(true);try{const next=await binding.service.listAutomaticWrites({packId,cursor:page.nextCursor});setPage({...next,entries:[...page.entries,...next.entries]});}catch(e){setError(errorText(e));}finally{setBusy(false);}}},'更多'),
+        h('h3',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.161291b8", { p0: entry.source.turn }) : ('正文说话人 · 第 '+entry.source.turn+' 轮'))),
+        h('p',null,new Date(entry.at).toLocaleString()+' · '+({pending:(globalThis.__dshTavernT?.("assetPackUi.28cc118f") ?? "待审阅"),reviewed:(globalThis.__dshTavernT?.("assetPackUi.334a5969") ?? "已阅"),undone:(globalThis.__dshTavernT?.("common.61063ba8") ?? "已撤销")}[entry.status])),
+        entry.changes.map(change=>h('div',{key:change.ref.figureId},h('strong',null,change.after.name||(globalThis.__dshTavernT?.("common.b755b683") ?? "人物")),
+          h('p',null,change.before===null?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.4e50a7aa", { p0: change.after.name }) : ('新增人物：'+change.after.name+'；声音未配置。')):Object.keys({...change.before,...change.after}).map(key=>key+': '+JSON.stringify(change.before[key]??null)+' → '+JSON.stringify(change.after[key]??null)).join('；')))),
+        entry.status==='pending'&&h(Button,{disabled:busy,onClick:()=>write('reviewAutomaticWrite',entry)},(globalThis.__dshTavernT?.("assetPackUi.b7566eaa") ?? "标为已阅")),
+        entry.status!=='undone'&&h(Button,{disabled:busy,onClick:()=>setUndo(entry)},(globalThis.__dshTavernT?.("assetPackUi.22b45719") ?? "撤销…")))):h(EmptyState,{text:(globalThis.__dshTavernT?.("assetPackUi.b0ebfe06") ?? "没有可审阅的本地变更记录")}),
+      page?.nextCursor!==null&&page?.nextCursor!==undefined&&h(Button,{disabled:busy,onClick:async()=>{setBusy(true);try{const next=await binding.service.listAutomaticWrites({packId,cursor:page.nextCursor});setPage({...next,entries:[...page.entries,...next.entries]});}catch(e){setError(errorText(e));}finally{setBusy(false);}}},(globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多")),
       h(ErrorBox,{error})),
-      undo&&h(ConfirmDialog,{title:'撤销自动变更',body:'只撤销这次自动写入；后续手动修改会被保留，遇到冲突不会删除人物。',confirmLabel:'撤销',danger:true,onClose:()=>setUndo(null),onConfirm:()=>write('undoAutomaticWrite',undo)}));
+      undo&&h(ConfirmDialog,{title:(globalThis.__dshTavernT?.("assetPackUi.3b364b30") ?? "撤销自动变更"),body:(globalThis.__dshTavernT?.("assetPackUi.c17248fb") ?? "只撤销这次自动写入；后续手动修改会被保留，遇到冲突不会删除人物。"),confirmLabel:(globalThis.__dshTavernT?.("common.9fcefd8d") ?? "撤销"),danger:true,onClose:()=>setUndo(null),onConfirm:()=>write('undoAutomaticWrite',undo)}));
   }
   // `menu(close)`: the row's right click / long press menu (useContextMenu; the 素材库 list: 打开 · 导出 · 复制 · 删除…).
   // Installed packs named outside the library (更新人物卡, card-update-dialog.js): the 舞台设置 row look — name, then what the
@@ -821,43 +821,43 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       h('span',{className:'ap-pack-title'},h('span',{className:'ap-pack-name',title},title),byId.has(packId)&&h(PackPreviews,{binding,pack:byId.get(packId)})))));
   }
   function PackRow({id,pack,scope,kind,onOpen,control,badge,lead,aside,tail,previews,menu=null}) {
-    const rowMenu=useContextMenu({label:(pack?.manifest.name||'')+' 操作',content:pack?menu:null});
+    const rowMenu=useContextMenu({label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: pack?.manifest.name||'' }) : ((pack?.manifest.name||'')+' 操作')),content:pack?menu:null});
     // identify an uninstalled binding instead of hiding its identity behind a generic warning.
     // UI standard R2: never the raw id as a name — an unknown, uninstalled pack reads 「未知素材包」, its id only in the tooltip.
-    const name=pack?.manifest.name||scope.ctx?.writer?.pack?.(id)?.manifest?.name||'未知素材包',users=previews?[]:scope.users(id),compact=control==='static';
+    const name=pack?.manifest.name||scope.ctx?.writer?.pack?.(id)?.manifest?.name||(globalThis.__dshTavernT?.("assetPackUi.dc5a81d8") ?? "未知素材包"),users=previews?[]:scope.users(id),compact=control==='static';
     const faces=users.filter(a=>{const info=stageFigure(scope.ctx,a);return !!info.figure&&figureHasFace(info.pack,info.figure);}).slice(0,PACK_FACES_MAX);
     const open=()=>onOpen(id,kind||undefined);
     return h('li',{className:'ap-pack-row'+(pack?' is-openable':' is-missing')+(compact?' is-compact':''),'data-state':scope.stateOf(id),onClick:pack?packRowClick(open):undefined,...rowMenu.target},
       rowMenu.layer,lead||null,
       h('span',{className:'ap-pack-title'},
-        pack?h('button',{type:'button',className:'ap-pack-name','aria-label':'打开 '+name,title:name,'aria-keyshortcuts':rowMenu.trigger['aria-keyshortcuts'],onClick:e=>{e?.stopPropagation?.();open();}},name):h('span',{className:'ap-pack-name is-missing',title:name==='未知素材包'?id:name},h(Glyph,{name:'warning'}),name),
-        pack?.diagnostics?.length>0&&h('span',{className:'ap-hint-mark',role:'status',title:'有模组不可用；其它素材不受影响'},h(Glyph,{name:'warning'})),
-        pack?.automatic&&h('span',{className:'ap-state-tag is-auto','aria-label':'自动素材包'},'自动'),
+        pack?h('button',{type:'button',className:'ap-pack-name','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: name }) : ('打开 '+name)),title:name,'aria-keyshortcuts':rowMenu.trigger['aria-keyshortcuts'],onClick:e=>{e?.stopPropagation?.();open();}},name):h('span',{className:'ap-pack-name is-missing',title:name==='未知素材包'?id:name},h(Glyph,{name:'warning'}),name),
+        pack?.diagnostics?.length>0&&h('span',{className:'ap-hint-mark',role:'status',title:(globalThis.__dshTavernT?.("assetPackUi.13e9d0e8") ?? "有模组不可用；其它素材不受影响")},h(Glyph,{name:'warning'})),
+        pack?.automatic&&h('span',{className:'ap-state-tag is-auto','aria-label':(globalThis.__dshTavernT?.("assetPackUi.c74a3d8e") ?? "自动素材包")},(globalThis.__dshTavernT?.("common.4afad877") ?? "自动")),
         badge||null,
         previews&&pack&&h(PackPreviews,{binding:scope.ctx?.binding,pack,detail:scope.ctx?.writer?.pack?.(id)}),
         users.length>0&&h('span',{className:'ap-pack-users','data-count':faces.length,title:userNames(scope.ctx,users)},faces.map(a=>h(StageAvatar,{key:a,ctx:scope.ctx,alias:a,className:'ap-avatar is-mini'})),h('span',{className:'ap-pack-user-names'},userNames(scope.ctx,users)))),
       aside||null,
       pack?h(PackStateTag,{scope,id,name}):h(React.Fragment,null,
-        h('span',{className:'ap-state-tag'},'未安装'),
-        h(Button,{className:'ap-manage',disabled:!!scope.pending[id],'aria-label':'移除 '+name,onClick:()=>scope.set(id,'off')},'移除')),
+        h('span',{className:'ap-state-tag'},(globalThis.__dshTavernT?.("common.6f7dc945") ?? "未安装")),
+        h(Button,{className:'ap-manage',disabled:!!scope.pending[id],'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.40a0d2d4", { p0: name }) : ('移除 '+name)),onClick:()=>scope.set(id,'off')},(globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"))),
       tail||null);
   }
   // Kind filter: 全部 + the kinds present in the listed packs. It filters the list and picks what 「按数量」 counts.
   // one compact menu button on the search row instead of a full line of
   // chips (used rarely). The button is the filter icon, plus the chosen kind's short name when it is not 全部.
   function PackKindFilter({packs,kind,setKind}) {
-    const present=KIND_ORDER.filter(k=>k===kind||packs.some(p=>packCount(p,k)>0)),name=kind?kinds[kind]:'全部';
-    return h(Popover,{label:'按种类筛选',className:'ap-kind-anchor',trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-menu','data-on':kind||undefined,'aria-haspopup':'menu','aria-expanded':open,'aria-label':'按种类筛选：'+name,title:'按种类筛选：'+name,onClick:toggle},
+    const present=KIND_ORDER.filter(k=>k===kind||packs.some(p=>packCount(p,k)>0)),name=kind?kinds[kind]:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部");
+    return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.4eff65c5") ?? "按种类筛选"),className:'ap-kind-anchor',trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-menu','data-on':kind||undefined,'aria-haspopup':'menu','aria-expanded':open,'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.04076f74", { p0: name }) : ('按种类筛选：'+name)),title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.04076f74", { p0: name }) : ('按种类筛选：'+name)),onClick:toggle},
         h(Glyph,{name:'filter'}),kind&&h('span',null,KIND_TAB_LABELS[kind]||kinds[kind])),
       content:close=>['',...present].map(value=>h('button',{key:value||'all',type:'button',role:'menuitemradio','aria-checked':kind===value,className:'ap-menu-item ap-kind-option',onClick:()=>{close();if(kind!==value)setKind(value);}},
-        value?h(KindIcon,{kind:value}):h(Glyph,{name:'filter'}),h('span',null,value?kinds[value]:'全部'),kind===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
+        value?h(KindIcon,{kind:value}):h(Glyph,{name:'filter'}),h('span',null,value?kinds[value]:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")),kind===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
   }
   const packFilter=(byId,query,kind)=>id=>{const p=byId.get(id),q=query.trim().toLowerCase();return p?(!kind||packCount(p,kind)>0)&&(!q||p.manifest.name.toLowerCase().includes(q)):!kind&&!q;};
   // one flat list, no group heads. Whatever the sort, 全局 comes first,
   // then 本卡 (only with a card), then 关闭; the chosen sort orders each band. `rank` is frozen per load by the caller
   // so a row never jumps while its state changes. Sort: 名称 (default), 数量 (items of the selected kind), 时间 (latest commit),
   // 来源 (ordinary packs, then automatic packs; names inside each group).
-  const PACK_SORTS=[['name','名称'],['count','数量'],['time','时间'],['source','来源']],PACK_SORT_KEY='dsh-tavern:pack-sort';
+  const PACK_SORTS=[['name',(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称")],['count',(globalThis.__dshTavernT?.("common.b9ae8931") ?? "数量")],['time',(globalThis.__dshTavernT?.("assetPackUi.89b4aa63") ?? "时间")],['source',(globalThis.__dshTavernT?.("common.c63f79e6") ?? "来源")]],PACK_SORT_KEY='dsh-tavern:pack-sort';
   function usePackSort() {
     const read=()=>{try{const v=localStorage.getItem(PACK_SORT_KEY);return PACK_SORTS.some(([k])=>k===v)?v:'name';}catch(_){return 'name';}};
     const [sort,setSort]=React.useState(read);
@@ -872,15 +872,15 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     return [...ids].sort((a,b)=>(rank(a)-rank(b))||(sort==='time'?byId.get(b).updatedAt-byId.get(a).updatedAt:sort==='count'?count(b)-count(a):sort==='source'?automatic(a)-automatic(b):0)||byName(a,b));
   }
   // `empty`: the caller's ListEmpty (it knows the search / kind filter and how to clear them).
-  function PackList({ids,render,label='素材包',empty}) {
+  function PackList({ids,render,label=(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),empty}) {
     if(!ids.length)return empty;
     return h('ul',{className:'ap-pack-list','aria-label':label},ids.map(render));
   }
   // `sorts` [[value, text]…], the first one the default (the 世界书库 passes its own two).
   function SortMenu({sort,onSort,sorts=PACK_SORTS}) {
     const current=sorts.find(([k])=>k===sort)?.[1]||sorts[0][1];
-    return h(Popover,{label:'排序',className:'ap-sort-anchor',trigger:({toggle,open})=>h(IconButton,{icon:'sort',label:'排序：'+current,'aria-expanded':open,'data-on':sort!==sorts[0][0]||undefined,onClick:toggle}),
-      content:close=>sorts.map(([value,text])=>h('button',{key:value,type:'button',role:'menuitemradio','aria-checked':sort===value,className:'ap-menu-item',onClick:()=>{close();if(sort!==value)onSort(value);}},h('span',null,'按'+text),sort===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
+    return h(Popover,{label:(globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"),className:'ap-sort-anchor',trigger:({toggle,open})=>h(IconButton,{icon:'sort',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: current }) : ('排序：'+current)),'aria-expanded':open,'data-on':sort!==sorts[0][0]||undefined,onClick:toggle}),
+      content:close=>sorts.map(([value,text])=>h('button',{key:value,type:'button',role:'menuitemradio','aria-checked':sort===value,className:'ap-menu-item',onClick:()=>{close();if(sort!==value)onSort(value);}},h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.4ddcaa93", { p0: text }) : ('按'+text))),sort===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
   }
   // The kind filter and the sort icon, placed on the search row (no line of their own).
   function KindSortTools({packs,kind,setKind,sort,onSort}) {
@@ -894,9 +894,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // InlineAdd, opened by the toolbar's ＋.
     const [name,setName]=React.useState('');
     const ok=()=>{if(name.trim()&&!busy)onCreate(name.trim());};
-    return h(InlineAdd,{open:true,className:'ap-pack-row is-new',inputClassName:'ap-new-input',label:'新素材包名称',placeholder:'素材包名称',value:name,onChange:setName,busy,onConfirm:ok,onCancel},
-      h(Button,{className:'ap-solid-pill',disabled:busy||!name.trim(),onClick:ok},'创建'),
-      h(IconButton,{icon:'close',label:'取消新建',onClick:onCancel}));
+    return h(InlineAdd,{open:true,className:'ap-pack-row is-new',inputClassName:'ap-new-input',label:(globalThis.__dshTavernT?.("assetPackUi.46a8f1c1") ?? "新素材包名称"),placeholder:(globalThis.__dshTavernT?.("assetPackUi.9db52707") ?? "素材包名称"),value:name,onChange:setName,busy,onConfirm:ok,onCancel},
+      h(Button,{className:'ap-solid-pill',disabled:busy||!name.trim(),onClick:ok},(globalThis.__dshTavernT?.("assetPackUi.fcbd0932") ?? "创建")),
+      h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("assetPackUi.e41a04b8") ?? "取消新建"),onClick:onCancel}));
   }
   // 素材库 tab: one toolbar (search · kind filter · sort · 获取素材包 · plus), one flat list, the shared modal.
   // the kind chips are a menu button beside search, so the list starts one
@@ -940,34 +940,34 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       h('span',{className:'ap-check-mark','aria-hidden':true},picking.has(id)&&h(Glyph,{name:'check'})));
     const aside=(id,pack)=>{const size=stageBytesText(stagePackBytes(pack));
       return h('span',{className:'ap-lib-aside'},size&&h('span',{className:'ap-lib-size'},size),
-        picking?h('span',{className:'ap-lib-export is-gap','aria-hidden':true}):h(Button,{className:'ap-icon-button ap-lib-export',title:'导出','aria-label':'导出 '+pack.manifest.name,'aria-busy':actions.exportingId===id||undefined,disabled:busy,onClick:()=>actions.exportPack(pack)},actions.exportingId===id?h(Spinner):h(Glyph,{name:'share'})));};
+        picking?h('span',{className:'ap-lib-export is-gap','aria-hidden':true}):h(Button,{className:'ap-icon-button ap-lib-export',title:(globalThis.__dshTavernT?.("common.18889679") ?? "导出"),'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.1964edaa", { p0: pack.manifest.name }) : ('导出 '+pack.manifest.name)),'aria-busy':actions.exportingId===id||undefined,disabled:busy,onClick:()=>actions.exportPack(pack)},actions.exportingId===id?h(Spinner):h(Glyph,{name:'share'})));};
     const tools=picking?h(React.Fragment,null,
-        h('span',{className:'ap-select-count ap-lib-picked',role:'status'},'已选 ',h('b',null,chosen.length)),
-        h(Button,{className:'ap-manage ap-lib-cancel',disabled:busy,onClick:()=>setPicking(null)},'取消'),
-        h(Button,{className:'ap-manage is-done ap-lib-confirm',disabled:busy||!chosen.length,onClick:exportChosen},busy?'正在导出…':'导出')):
+        h('span',{className:'ap-select-count ap-lib-picked',role:'status'},(globalThis.__dshTavernT?.("common.17f3287f") ?? "已选 "),h('b',null,chosen.length)),
+        h(Button,{className:'ap-manage ap-lib-cancel',disabled:busy,onClick:()=>setPicking(null)},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+        h(Button,{className:'ap-manage is-done ap-lib-confirm',disabled:busy||!chosen.length,onClick:exportChosen},busy?(globalThis.__dshTavernT?.("assetPackUi.5e0aa0b1") ?? "正在导出…"):(globalThis.__dshTavernT?.("common.18889679") ?? "导出"))):
       h(React.Fragment,null,
-        canBatch&&h(IconButton,{icon:'share',label:'导出',className:'ap-icon-button ap-lib-batch',disabled:busy,onClick:()=>setPicking(new Set())}),
-        h(IconButton,{icon:'download',label:'获取素材包','aria-haspopup':'dialog',disabled:state.busy,onClick:()=>setGetting(true)}),
-        h(IconButton,{icon:'plus',label:'新建素材包',disabled:draft,onClick:()=>setDraft(true)}));
+        canBatch&&h(IconButton,{icon:'share',label:(globalThis.__dshTavernT?.("common.18889679") ?? "导出"),className:'ap-icon-button ap-lib-batch',disabled:busy,onClick:()=>setPicking(new Set())}),
+        h(IconButton,{icon:'download',label:(globalThis.__dshTavernT?.("common.97e2f781") ?? "获取素材包"),'aria-haspopup':'dialog',disabled:state.busy,onClick:()=>setGetting(true)}),
+        h(IconButton,{icon:'plus',label:(globalThis.__dshTavernT?.("assetPackUi.1abb68a3") ?? "新建素材包"),disabled:draft,onClick:()=>setDraft(true)}));
     return h('div',{ref:home,className:'ap-home'+(picking?' is-picking':''),onKeyDown:e=>{if(picking&&e.key==='Escape'&&!e.defaultPrevented&&!busy){e.preventDefault();setPicking(null);}}},
       h('div',{className:'ap-pack-toolbar'},
-        h(PackSearchBox,{label:'搜索素材包',placeholder:'搜索',value:query,onChange:setQuery}),
+        h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackUi.ea7fa6ac") ?? "搜索素材包"),placeholder:(globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),value:query,onChange:setQuery}),
         packs.length>0&&h(KindSortTools,{packs,kind,setKind,sort,onSort:setSort}),
         tools),
       h(ErrorBox,{error:state.error,reload:state.reload}),actions.status,h(ErrorBox,{error:actions.work.error}),h(ErrorBox,{error:scope.error}),
       catalogue.tray,
       draft&&h(NewPackRow,{busy:state.busy,onCreate:create,onCancel:()=>setDraft(false)}),
-      !state.value?(!state.error&&h(Loading,{count:8})):!list.length?h(EmptyState,{noun:'素材包'}):h(React.Fragment,null,
-        h(PackList,{ids:orderPacks(ids.filter(pass),{byId,rank,sort,kind}),empty:h(EmptyState,{noun:'素材包',query,filter:kind&&kinds[kind],
-          text:!query.trim()&&kind?'没有含「'+kinds[kind]+'」的素材包':undefined,onClear:()=>{setQuery('');setKind('');}}),
+      !state.value?(!state.error&&h(Loading,{count:8})):!list.length?h(EmptyState,{noun:(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包")}):h(React.Fragment,null,
+        h(PackList,{ids:orderPacks(ids.filter(pass),{byId,rank,sort,kind}),empty:h(EmptyState,{noun:(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),query,filter:kind&&kinds[kind],
+          text:!query.trim()&&kind?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.d0cc86a8", { p0: kinds[kind] }) : ('没有含「'+kinds[kind]+'」的素材包')):undefined,onClear:()=>{setQuery('');setKind('');}}),
           render:id=>{const pack=byId.get(id);return h(PackRow,{key:id,id,pack,scope,kind,badge:catalogue.badge(id),lead:lead(id,pack),aside:aside(id,pack),onOpen:(packId,k)=>onOpen({packId,kind:k}),
             menu:!picking&&pack&&(close=>{const run=fn=>()=>{close();fn();};return h(React.Fragment,null,
-              h(MenuItem,{onClick:run(()=>onOpen({packId:id,kind:kind||undefined}))},'打开'),
-              h(MenuItem,{disabled:busy,onClick:run(()=>actions.exportPack(pack))},actions.exportingId===id?'正在导出…':'导出'),
-              h(MenuItem,{disabled:busy,onClick:run(()=>actions.copyPack(pack))},'复制'),
+              h(MenuItem,{onClick:run(()=>onOpen({packId:id,kind:kind||undefined}))},(globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开")),
+              h(MenuItem,{disabled:busy,onClick:run(()=>actions.exportPack(pack))},actions.exportingId===id?(globalThis.__dshTavernT?.("assetPackUi.5e0aa0b1") ?? "正在导出…"):(globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
+              h(MenuItem,{disabled:busy,onClick:run(()=>actions.copyPack(pack))},(globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")),
               h('div',{className:'ap-menu-sep',role:'separator'}),
-              h(MenuItem,{danger:true,disabled:busy,onClick:run(()=>actions.askRemove(pack))},'删除…'));})});}}),
-        broken.length>0&&h('ul',{className:'ap-pack-list is-broken'},broken.map(p=>h('li',{key:p.packId,className:'ap-pack-row is-broken'},h('span',{className:'ap-pack-name is-missing'},h(Glyph,{name:'warning'}),'无法读取的素材包'),h(ErrorBox,{error:errorText(p.error),reload:state.reload}))))),
+              h(MenuItem,{danger:true,disabled:busy,onClick:run(()=>actions.askRemove(pack))},(globalThis.__dshTavernT?.("common.fd45f58a") ?? "删除…")));})});}}),
+        broken.length>0&&h('ul',{className:'ap-pack-list is-broken'},broken.map(p=>h('li',{key:p.packId,className:'ap-pack-row is-broken'},h('span',{className:'ap-pack-name is-missing'},h(Glyph,{name:'warning'}),(globalThis.__dshTavernT?.("assetPackUi.7e1eb819") ?? "无法读取的素材包")),h(ErrorBox,{error:errorText(p.error),reload:state.reload}))))),
       actions.dialogs,
       getting&&h(PackGetSheet,{binding,packs,catalogueReady:catalogue.ready,onClose:()=>setGetting(false),onSources:catalogue.openSources,onInstalled:catalogue.installed,
         onPreview:preview=>{setGetting(false);actions.setPreview(preview);}}),
@@ -982,25 +982,25 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     return narrow;
   }
   // 「复制到…」 / upload target: 新建素材包 first (inline name), then the other packs (search above 8).
-  function PackTargetMenu({packs,exclude,onPick,close,createLabel='创建并复制'}) {
+  function PackTargetMenu({packs,exclude,onPick,close,createLabel=(globalThis.__dshTavernT?.("common.f29e13e9") ?? "创建并复制")}) {
     const [creating,setCreating]=React.useState(false),[name,setName]=React.useState(''),[query,setQuery]=React.useState('');
     const q=query.trim().toLowerCase(),list=packs.filter(p=>p?.manifest&&p.manifest.id!==exclude&&(!q||p.manifest.name.toLowerCase().includes(q)));
     const make=()=>{if(!name.trim())return;close();onPick({name:name.trim()});};
     return h('div',{className:'ap-target-menu'},
-      h(InlineAdd,{open:creating,onOpen:()=>setCreating(true),onCancel:()=>{setCreating(false);setName('');},className:'ap-target-new',inputClassName:'ap-new-input',label:'新素材包名称',placeholder:'素材包名称',value:name,onChange:setName,onConfirm:make,
-          tile:h('button',{type:'button',role:'menuitem',className:'ap-menu-item is-create'},h('span',{className:'ap-target-plus'},h(Glyph,{name:'plus'})),'新建素材包')},
+      h(InlineAdd,{open:creating,onOpen:()=>setCreating(true),onCancel:()=>{setCreating(false);setName('');},className:'ap-target-new',inputClassName:'ap-new-input',label:(globalThis.__dshTavernT?.("assetPackUi.46a8f1c1") ?? "新素材包名称"),placeholder:(globalThis.__dshTavernT?.("assetPackUi.9db52707") ?? "素材包名称"),value:name,onChange:setName,onConfirm:make,
+          tile:h('button',{type:'button',role:'menuitem',className:'ap-menu-item is-create'},h('span',{className:'ap-target-plus'},h(Glyph,{name:'plus'})),(globalThis.__dshTavernT?.("assetPackUi.1abb68a3") ?? "新建素材包"))},
         h(Button,{className:'ap-solid-pill',disabled:!name.trim(),onClick:make},createLabel)),
-      packs.length>8&&h(PackSearchBox,{label:'搜索素材包',value:query,onChange:setQuery,className:'is-compact'}),
+      packs.length>8&&h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackUi.ea7fa6ac") ?? "搜索素材包"),value:query,onChange:setQuery,className:'is-compact'}),
       list.length>0&&h('div',{className:'ap-target-list'},list.map(p=>h('button',{key:p.manifest.id,type:'button',role:'menuitem',className:'ap-menu-item',onClick:()=>{close();onPick({packId:p.manifest.id,name:p.manifest.name});}},p.manifest.name))));
   }
   // 复制到… / 移动到… open the same pack list; 移动 then asks once (MoveConfirm).
   function EntryActionsMenu({packs,packId,busy,close,onCopy,onMove,remove,changeEnabled}) {
     const [picking,setPicking]=React.useState(null);
-    if(picking)return h(PackTargetMenu,{packs,exclude:packId,close,onPick:picking==='move'?onMove:onCopy,createLabel:picking==='move'?'创建并移动':'创建并复制'});
+    if(picking)return h(PackTargetMenu,{packs,exclude:packId,close,onPick:picking==='move'?onMove:onCopy,createLabel:picking==='move'?(globalThis.__dshTavernT?.("common.a661ea9e") ?? "创建并移动"):(globalThis.__dshTavernT?.("common.f29e13e9") ?? "创建并复制")});
     return h(React.Fragment,null,
-      changeEnabled&&[true,false].map(enabled=>h(MenuItem,{key:String(enabled),disabled:busy,onClick:()=>{close();changeEnabled(enabled);}},enabled?'开启':'关闭')),
-      onCopy&&h(MenuItem,{disabled:busy,onClick:()=>setPicking('copy')},'复制到…'),
-      onMove&&h(MenuItem,{disabled:busy,onClick:()=>setPicking('move')},'移动到…'),
+      changeEnabled&&[true,false].map(enabled=>h(MenuItem,{key:String(enabled),disabled:busy,onClick:()=>{close();changeEnabled(enabled);}},enabled?(globalThis.__dshTavernT?.("common.256783b7") ?? "开启"):(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))),
+      onCopy&&h(MenuItem,{disabled:busy,onClick:()=>setPicking('copy')},(globalThis.__dshTavernT?.("common.33771a2d") ?? "复制到…")),
+      onMove&&h(MenuItem,{disabled:busy,onClick:()=>setPicking('move')},(globalThis.__dshTavernT?.("common.60f0d6d5") ?? "移动到…")),
       (changeEnabled||onCopy||onMove)&&h('div',{className:'ap-menu-sep',role:'separator'}),remove(close));
   }
   // 移动到… asks once: what goes where, and — for the cards that use the source pack but not the target — whether to bind
@@ -1008,13 +1008,13 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   function MoveConfirm({move,onClose}) {
     const [bind,setBind]=React.useState(true);
     const names=move.cards.map(card=>'「'+(card.name||card.path)+'」').join('、');
-    return h(ConfirmDialog,{title:'移动到「'+move.target.name+'」',confirmLabel:'移动',onClose,
-      body:(move.count>1?'这 '+move.count+' 项':'「'+move.label+'」')+'会从「'+move.source+'」搬到「'+move.target.name+'」，原包里不再有'+(move.count>1?'它们':'它')+'。旧存档照常显示。',
+    return h(ConfirmDialog,{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.a785adaa", { p0: move.target.name }) : ('移动到「'+move.target.name+'」')),confirmLabel:(globalThis.__dshTavernT?.("common.591f3aa5") ?? "移动"),onClose,
+      body:(move.count>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.44cc3708", { p0: move.count }) : ('这 '+move.count+' 项')):'「'+move.label+'」')+(globalThis.__dshTavernT?.("assetPackUi.16550e4c") ?? "会从「")+move.source+(globalThis.__dshTavernT?.("assetPackUi.baa59852") ?? "」搬到「")+move.target.name+(globalThis.__dshTavernT?.("assetPackUi.a9418cd0") ?? "」，原包里不再有")+(move.count>1?(globalThis.__dshTavernT?.("assetPackUi.ba1dbc41") ?? "它们"):(globalThis.__dshTavernT?.("assetPackUi.1969106a") ?? "它"))+(globalThis.__dshTavernT?.("assetPackUi.8a64fa27") ?? "。旧存档照常显示。"),
       onConfirm:()=>{move.run(move.cards.length&&bind?move.cards:[]);}},
       move.cards.length>0&&h('div',{className:'ap-move-bind'},
-        h('p',null,(move.cards.length>1?'这些卡':'这张卡')+'用着原包，但还没绑「'+move.target.name+'」：'),
+        h('p',null,(move.cards.length>1?(globalThis.__dshTavernT?.("assetPackUi.637499d1") ?? "这些卡"):(globalThis.__dshTavernT?.("assetPackUi.fa484982") ?? "这张卡"))+(globalThis.__dshTavernT?.("assetPackUi.aa877d2b") ?? "用着原包，但还没绑「")+move.target.name+'」：'),
         h('button',{type:'button',role:'checkbox','aria-checked':bind,className:'ap-check-row',onClick:()=>setBind(v=>!v)},
-          h('span',{className:'ap-check-mark','aria-hidden':true},bind&&h(Glyph,{name:'check'})),h('span',null,'同时把「'+move.target.name+'」绑到'+names+(move.cards.length>1?' 这些卡上':' 卡上')))));
+          h('span',{className:'ap-check-mark','aria-hidden':true},bind&&h(Glyph,{name:'check'})),h('span',null,(globalThis.__dshTavernT?.("assetPackUi.254ded91") ?? "同时把「")+move.target.name+(globalThis.__dshTavernT?.("assetPackUi.0f49b878") ?? "」绑到")+names+(move.cards.length>1?(globalThis.__dshTavernT?.("assetPackUi.3a151ea9") ?? " 这些卡上"):(globalThis.__dshTavernT?.("assetPackUi.4eac3a7a") ?? " 卡上"))))));
   }
   // Every still-image picker: explicit extensions, so the system file dialog lists them all; prepareImage decodes any of
   // them and re-encodes what the pack does not store (PNG / WebP) — a GIF becomes its first frame.
@@ -1024,9 +1024,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // 新建条目: creating an entry is only creating it — a blank entry of the chosen kind with a default
   // name; its picture / audio / text, generation and model import are actions on its own page. The kinds a player can
   // create here, in KIND_ORDER, and their default names (a second one gets 「 2」, see newEntryName).
-  const NEW_NAMES={figures:'新人物',backgrounds:'新背景',cg:'新 CG',props:'新物品',music:'新音乐',sfx:'新音效',ambience:'新环境音',directions:'新演出风格'};
+  const NEW_NAMES={figures:(globalThis.__dshTavernT?.("common.4b87d58c") ?? "新人物"),backgrounds:(globalThis.__dshTavernT?.("assetPackUi.10d62340") ?? "新背景"),cg:(globalThis.__dshTavernT?.("assetPackUi.bf528526") ?? "新 CG"),props:(globalThis.__dshTavernT?.("assetPackUi.97944b90") ?? "新物品"),music:(globalThis.__dshTavernT?.("assetPackUi.92016bde") ?? "新音乐"),sfx:(globalThis.__dshTavernT?.("assetPackUi.c80e1856") ?? "新音效"),ambience:(globalThis.__dshTavernT?.("assetPackUi.4b21299e") ?? "新环境音"),directions:(globalThis.__dshTavernT?.("assetPackUi.8c3c827a") ?? "新演出风格")};
   const NEW_KINDS=KIND_ORDER.filter(k=>NEW_NAMES[k]);
-  const newKindLabel=k=>'新建'+(/^[A-Za-z]/.test(kinds[k])?' ':'')+kinds[k];
+  const newKindLabel=k=>(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.5b4254ab", { p0: /^[A-Za-z]/.test(kinds[k])?' ':'', p1: kinds[k] }) : ('新建'+(/^[A-Za-z]/.test(kinds[k])?' ':'')+kinds[k]));
   // A dropped file becomes an entry of the open tab's kind when that kind takes the file, else 背景 (pictures) / 音乐 (audio).
   const extOf=name=>(/\.([^.]+)$/.exec(String(name||''))?.[1]||'').toLowerCase();
   const dropKind=(file,current)=>{const ext='.'+extOf(file.name);
@@ -1037,14 +1037,14 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // phone it opens upwards or scrolls instead of being cut off by the window.
   function NewEntryMenu({current,onPick,disabled}) {
     const list=[...NEW_KINDS.filter(k=>k===current),...NEW_KINDS.filter(k=>k!==current)];
-    return h(Popover,{label:'新建条目',className:'ap-kind-new-anchor',float:true,limit:420,
-      trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-new','aria-haspopup':'menu','aria-expanded':open,disabled,onClick:toggle},h(Glyph,{name:'plus'}),'新建'),
+    return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.69dff110") ?? "新建条目"),className:'ap-kind-new-anchor',float:true,limit:420,
+      trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-new','aria-haspopup':'menu','aria-expanded':open,disabled,onClick:toggle},h(Glyph,{name:'plus'}),(globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建")),
       content:close=>h(KindMenu,{list,label:newKindLabel,icons:true,onPick:k=>{close();onPick(k);}})});
   }
   // An empty pack: the same kinds as big buttons in the middle of the window (one per kind).
   function NewEntryChoices({onPick,disabled}) {
-    return h('div',{className:'ap-new-kinds',role:'group','aria-label':'新建条目'},
-      h('p',{className:'ap-new-kinds-title'},'新建'),
+    return h('div',{className:'ap-new-kinds',role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackUi.69dff110") ?? "新建条目")},
+      h('p',{className:'ap-new-kinds-title'},(globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建")),
       h('div',{className:'ap-new-kinds-grid'},NEW_KINDS.map(k=>h('button',{key:k,type:'button',className:'ap-new-kind','data-kind':k,'aria-label':newKindLabel(k),disabled,onClick:()=>onPick(k)},
         h(KindIcon,{kind:k}),h('span',null,kinds[k])))));
   }
@@ -1062,11 +1062,11 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   }
   async function prepareAudio(file, kind) {
     const bytes=new Uint8Array(await file.arrayBuffer()),ext=audioExt(bytes);
-    if(!ext)throw new Error('请选择 MP3、OGG、WAV、M4A 或 FLAC 音频');
-    if(bytes.length>96*1024*1024)throw new Error('音频过大（上限 96 MiB）');
+    if(!ext)throw new Error((globalThis.__dshTavernT?.("assetPackUi.0f0c516f") ?? "请选择 MP3、OGG、WAV、M4A 或 FLAC 音频"));
+    if(bytes.length>96*1024*1024)throw new Error((globalThis.__dshTavernT?.("common.ad07a0a6") ?? "音频过大（上限 96 MiB）"));
     return {bytes,descriptor:{ext,mime:AUDIO_MIME[ext],size:bytes.length},loudness:await measureBrowserAudio(bytes, kind)};
   }
-  const fileStem=name=>[...String(name||'').replace(/\.[^.]+$/,'').trim()].slice(0,120).join('')||'未命名';
+  const fileStem=name=>[...String(name||'').replace(/\.[^.]+$/,'').trim()].slice(0,120).join('')||(globalThis.__dshTavernT?.("common.35563060") ?? "未命名");
   // The default name of a new entry, unique within its kind (新背景, 新背景 2, …).
   const newEntryName=(pack,kind,base=NEW_NAMES[kind])=>{const taken=new Set(packItems(pack,kind).map(a=>a.name));let name=base,n=1;while(taken.has(name))name=base+' '+(++n);return name;};
   let entrySerial=0;
@@ -1078,9 +1078,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   function figureImageImporter({binding,packId,enqueue}) {
     return async(figureId,outfitKey,emotion,file,kind,{expectedPackId,expectedRevision,onImported,customEmotion,imageId}={})=>{
       const image=await prepareImage(file,kind,false),media=await assetImagePublication.closure(image),svc=binding.service;
-      if(expectedRevision!==undefined&&image.hasAlpha===false)throw new Error('这张图没有透明底，不能采用。请重画：这个模型以后会先画在纯色底上，再自动抠成透明');
+      if(expectedRevision!==undefined&&image.hasAlpha===false)throw new Error((globalThis.__dshTavernT?.("assetPackUi.81f7d01a") ?? "这张图没有透明底，不能采用。请重画：这个模型以后会先画在纯色底上，再自动抠成透明"));
       const committed=await enqueue(async c=>{
-        if(expectedRevision!==undefined&&(expectedPackId!==packId||c.revision!==expectedRevision))throw Object.assign(new Error('原素材包或目标已变化，请刷新复核后再采用'),{code:'REVISION_CONFLICT'});
+        if(expectedRevision!==undefined&&(expectedPackId!==packId||c.revision!==expectedRevision))throw Object.assign(new Error((globalThis.__dshTavernT?.("assetPackUi.66d3b3cf") ?? "原素材包或目标已变化，请刷新复核后再采用")),{code:'REVISION_CONFLICT'});
         return svc.patchPack(await imagePublisher.figure({snapshot:c,figureId,outfitKey,emotion,kind,image,media,customEmotion,imageId,
           auto:(...args)=>figureAutoPatch(binding,...args)}));
       });
@@ -1100,8 +1100,8 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     React.useEffect(()=>setSent(null),[name]);
     const commit=v=>{const next=v.trim();if(next===name)return;setSent(next);Promise.resolve(onRename(next)).then(done=>{if(!done)setSent(null);});};
     return h('div',{className:'ap-pack-title-edit',onFocus:()=>setEditing(true),onBlur:()=>setEditing(false)},
-      h(CommitInput,{className:'ap-pack-title-input','aria-label':'素材包名称',value:sent??(editing?name:shown),
-        validate:v=>!v.trim()?'名称不能为空':chars(v)>256?'名称最多 256 字':'',onCommit:commit}));
+      h(CommitInput,{className:'ap-pack-title-input','aria-label':(globalThis.__dshTavernT?.("assetPackUi.9db52707") ?? "素材包名称"),value:sent??(editing?name:shown),
+        validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',onCommit:commit}));
   }
   function PackModal({binding,packId,initial,scope,packs,ctx,nav=ctx?.nav,onPacksChanged,onOpenPack,onClose}) {
     const state=useLoad(binding,()=>binding.service.getPackSnapshot({packId}),[packId]),pack=state.value,audio=useAudioPreview(binding,packId),narrow=useNarrow(),work=useTask(binding);
@@ -1152,8 +1152,8 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const importModel=({kind,prepared,config,target})=>enqueue(async c=>{
       const svc=binding.service,bundleKey=newResourceKey(kind==='spine'?'spine':'model');
       const figure=target.figureId?c.figures[target.figureId]:null,outfit=figure&&target.outfitKey?figure.outfits.find(o=>o.key===target.outfitKey):null;
-      if(target.figureId&&!figure)throw new Error('人物已被删除，请重新载入');
-      if(target.outfitKey&&!outfit)throw new Error('服装已被删除，请重新载入');
+      if(target.figureId&&!figure)throw new Error((globalThis.__dshTavernT?.("assetPackUi.b843d5e5") ?? "人物已被删除，请重新载入"));
+      if(target.outfitKey&&!outfit)throw new Error((globalThis.__dshTavernT?.("assetPackUi.1ca58d83") ?? "服装已被删除，请重新载入"));
       const block=kind==='spine'?{bundleKey,...config,...(outfit?.spine?.bottomFade!==undefined?{bottomFade:outfit.spine.bottomFade}:{})}:
         {bundleKey,...(Object.keys(config.emotionMap).length?{emotionMap:config.emotionMap}:{})};
       try {
@@ -1173,7 +1173,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // and anatomy (they are in its skeleton's units); editing without files keeps them.
     const importFigureSpine=(figureId,outfitKey,{prepared,config})=>enqueue(async c=>{
       const figure=c.figures[figureId],outfit=figure?.outfits.find(o=>o.key===outfitKey),svc=binding.service;
-      if(!outfit)throw new Error('服装已被删除，请重新载入');
+      if(!outfit)throw new Error((globalThis.__dshTavernT?.("assetPackUi.1ca58d83") ?? "服装已被删除，请重新载入"));
       const old=outfit.spine||{},keep=Object.fromEntries(Object.entries(old).filter(([k])=>(prepared?['bottomFade']:['skin','frame','anatomy','bottomFade']).includes(k)));
       try {
         const bundleKey=prepared?newResourceKey('spine'):old.bundleKey;
@@ -1196,7 +1196,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // path). The palette described the old board, so it is cleared; the version is the backend accept's own rule
     // (SHA-256 of {board,palette}). Nothing is accepted or approved here.
     const importIdentitySettei=(figureId,file)=>putThen(file,'settei',async(s,hash,files)=>{
-      const figure=s.figures[figureId];if(!figure)throw new Error('人物已被删除，请重新载入');
+      const figure=s.figures[figureId];if(!figure)throw new Error((globalThis.__dshTavernT?.("assetPackUi.b843d5e5") ?? "人物已被删除，请重新载入"));
       const palette=[],digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({board:hash,palette})));
       const version=[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('');
       files.set('figures/'+figureId+'.json',jsonBytes({...figure,identitySettei:{board:hash,version,palette}}));return {};
@@ -1204,7 +1204,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // 删除: the same write without the field. (patchFigure {identitySettei:null} does not drop the board's blob, so a board
     // no other slot uses fails the closure check — 「Unused image cannot be installed」; patchPack trims it.)
     const removeIdentitySettei=figureId=>enqueue(c=>{
-      const figure=c.figures[figureId];if(!figure)throw new Error('人物已被删除，请重新载入');if(!figure.identitySettei)return {snapshot:c};
+      const figure=c.figures[figureId];if(!figure)throw new Error((globalThis.__dshTavernT?.("assetPackUi.b843d5e5") ?? "人物已被删除，请重新载入"));if(!figure.identitySettei)return {snapshot:c};
       const next={...figure};delete next.identitySettei;
       return binding.service.patchPack({packId,expectedRevision:c.revision,patch:{},fileUpdates:new Map([['figures/'+figureId+'.json',jsonBytes(next)]])});
     });
@@ -1214,7 +1214,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // deleted the same way — that 差分's entry with its mouth / blink frames (removeSpriteEmotion); every other 差分 keeps its
     // structure. A manifest another outfit also uses is not rewritten: this outfit gets its own copy without the 差分.
     const removeFigureImage=(figureId,outfitKey,emotion,kind)=>enqueue(c=>{
-      const figure=c.figures[figureId],outfit=figure?.outfits.find(o=>o.key===outfitKey);if(!outfit)throw new Error('服装已被删除，请重新载入');
+      const figure=c.figures[figureId],outfit=figure?.outfits.find(o=>o.key===outfitKey);if(!outfit)throw new Error((globalThis.__dshTavernT?.("assetPackUi.1ca58d83") ?? "服装已被删除，请重新载入"));
       const files=new Map(),patch={};let next;
       if(kind==='settei'){next={...outfit};delete next.settei;delete next.setteiParts;delete next.setteiParentVersion;}
       else if(kind==='avatar'){const avatars={...(outfit.avatars||{})};delete avatars[outfit.sprite?.imagePools?.[emotion]?.defaultImageId??emotion];next={...outfit,avatars};if(!Object.keys(avatars).length)delete next.avatars;}
@@ -1261,13 +1261,13 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // sheet fills — the figure stays when the sheet is closed, like any other new entry.
     const [modelImport,setModelImport]=React.useState(null);
     const importModelHere=async result=>{const made=await importModel(result);
-      setKind('figures');setQuery('');setFilter('all');setSel(made.figureId);setFigureTab('edit');if(narrow)setDetail(true);setNotice({text:'已导入模型'});onPacksChanged?.();};
+      setKind('figures');setQuery('');setFilter('all');setSel(made.figureId);setFigureTab('edit');if(narrow)setDetail(true);setNotice({text:(globalThis.__dshTavernT?.("assetPackUi.d3b32e49") ?? "已导入模型")});onPacksChanged?.();};
     const close=()=>{audio.stop();onClose(changed.current);};
     // A page in the window that opens a sidebar tab (the voice page's 「语音后端 ›」) closes the window first, so the tab it
     // opens is in front and takes the focus instead of opening behind the window.
     const tabNav=nav?.openTab?{...nav,openTab:type=>{close();return nav.openTab(type);}}:nav;
     // 演出风格 is the one kind added in place (no file), so its tab also shows while it is empty and asked for.
-    const name=pack?.manifest.name||'素材包',present=pack?KIND_ORDER.filter(k=>kindCount(pack.manifest,k)>0):[];
+    const name=pack?.manifest.name||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),present=pack?KIND_ORDER.filter(k=>kindCount(pack.manifest,k)>0):[];
     const current=kind&&present.includes(kind)?kind:present[0]||null;
     // while a drop is being written the list already shows the new order.
     const [figureOrder,setFigureOrder]=React.useState(null),moving=React.useRef(0);
@@ -1278,7 +1278,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // An 入场演出 has no state, so no filter.
     const stateless=STATELESS_KINDS.includes(current),lampless=LAMPLESS_KINDS.includes(current);
     const filterModes=stateless?[]:lampless?['on','off']:lampChoices(current)||['constant','keyword','off'];
-    const filterLabels={...ENTRY_LAMPS,all:'全部'};
+    const filterLabels={...ENTRY_LAMPS,all:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")};
     const activeFilter=filterModes.includes(filter)?filter:'all';
     const pass=a=>activeFilter==='all'||entryLamp(a,lampless)===activeFilter;
     // a 标签 (category) chip in the entry filters the list to that category level (and its children).
@@ -1293,7 +1293,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       const next=all.map(f=>f.id).filter(f=>f!==id);next.splice(before===null?next.length:next.indexOf(before),0,id);setFigureOrder(next);moving.current++;
       lampWork.task(()=>enqueue(c=>{
         const rest=c.manifest.figures.filter(f=>f!==id),at=before===null?rest.length:rest.indexOf(before);
-        if(at<0)throw new Error('人物已被删除，请重新载入');rest.splice(at,0,id);
+        if(at<0)throw new Error((globalThis.__dshTavernT?.("assetPackUi.b843d5e5") ?? "人物已被删除，请重新载入"));rest.splice(at,0,id);
         return rest.join()===c.manifest.figures.join()?{snapshot:c}:binding.service.patchPack({packId,expectedRevision:c.revision,patch:{figures:rest}});
       })).finally(()=>{if(!--moving.current)setFigureOrder(null);});
     };
@@ -1308,35 +1308,35 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const removeEntries=(k,ids)=>work.task(async()=>{
       if(k==='figures')for(const figureId of ids)await enqueue(c=>binding.service.removeFigure({packId,expectedRevision:c.revision,figureId}));
       else await enqueue(c=>{
-        const gone=c.manifest.assets.filter(a=>a.kind===k&&ids.includes(a.id));if(gone.length!==ids.length)throw new Error('条目已被删除，请重新载入');
+        const gone=c.manifest.assets.filter(a=>a.kind===k&&ids.includes(a.id));if(gone.length!==ids.length)throw new Error((globalThis.__dshTavernT?.("assetPackUi.40e1e7b1") ?? "条目已被删除，请重新载入"));
         const assets=c.manifest.assets.filter(a=>!gone.includes(a)),bundles={...c.manifest.bundles},removed=[];
         for(const key of new Set(gone.map(a=>a.bundleKey).filter(Boolean)))if(!assets.some(a=>a.bundleKey===key)){delete bundles[key];removed.push(...c.manifest.files.filter(f=>f.path.startsWith('bundles/'+key+'/')).map(f=>[f.path,null]));}
         return binding.service.patchPack({packId,expectedRevision:c.revision,patch:{assets,bundles},...(removed.length?{fileUpdates:new Map(removed)}:{})});
       });
-      setSel(null);setDetail(false);stopSelect();setNotice({text:ids.length>1?'已删除 '+ids.length+' 项':k==='figures'?'已删除人物':'已删除'});onPacksChanged?.();
+      setSel(null);setDetail(false);stopSelect();setNotice({text:ids.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.afa33fcb", { p0: ids.length }) : ('已删除 '+ids.length+' 项')):k==='figures'?(globalThis.__dshTavernT?.("assetPackUi.164a4bb0") ?? "已删除人物"):(globalThis.__dshTavernT?.("common.fb5fe1e2") ?? "已删除")});onPacksChanged?.();
     });
     const removeEntry=(k,id)=>removeEntries(k,[id]),removeStyle=id=>removeEntries('directions',[id]);
     const [confirm,setConfirm]=React.useState(null),[moveAsk,setMoveAsk]=React.useState(null);
     // Right click or long press opens the single entry's actions.
     const rowMenu=item=>close=>h(EntryActionsMenu,{packs:packs||[],packId,busy:work.busy,close,onCopy:target=>copyTo(target,item.id),onMove:target=>moveTo(target,item.id),
       remove:current==='figures'?(done=>h(MenuItem,{danger:true,disabled:work.busy,onClick:()=>{done();
-          askDelete(setConfirm,'asset-figure',{title:'删除人物「'+item.name+'」？',body:'从素材包「'+pack.manifest.name+'」中删除，所有使用此人物的卡都会受影响。',confirmLabel:'删除',danger:true},()=>removeEntries('figures',[item.id]));}},'删除人物…')):
+          askDelete(setConfirm,'asset-figure',{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.3c869a1c", { p0: item.name }) : ('删除人物「'+item.name+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f88b197c", { p0: pack.manifest.name }) : ('从素材包「'+pack.manifest.name+'」中删除，所有使用此人物的卡都会受影响。')),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},()=>removeEntries('figures',[item.id]));}},(globalThis.__dshTavernT?.("common.57a44235") ?? "删除人物…"))):
         entryRemoveItem({asset:item,pack,remove:removeEntry,ask:setConfirm,onError:text=>setNotice({text})})});
     const askRemovePicked=()=>{const ids=pickedIds();
-      askDelete(setConfirm,'asset-bulk',{title:'删除选中的 '+ids.length+' 项'+kinds[current]+'？',body:'从素材包「'+pack.manifest.name+'」中删除所选素材，无法恢复。使用它们的卡会受到影响。',confirmLabel:'删除 '+ids.length+' 项',danger:true},()=>removeEntries(current,ids));};
+      askDelete(setConfirm,'asset-bulk',{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.d1849df1", { p0: ids.length, p1: kinds[current] }) : ('删除选中的 '+ids.length+' 项'+kinds[current]+'？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.882abc40", { p0: pack.manifest.name }) : ('从素材包「'+pack.manifest.name+'」中删除所选素材，无法恢复。使用它们的卡会受到影响。')),confirmLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.b3d8f877", { p0: ids.length }) : ('删除 '+ids.length+' 项')),danger:true},()=>removeEntries(current,ids));};
     const changePickedEnabled=enabled=>{
       const ids=new Set(pickedIds()),mode=enabled?'on':'off';
       return work.task(async()=>{
         const {count}=await enqueue(async c=>{
           const targets=packItems(c,current).filter(a=>ids.has(a.id));
-          if(targets.length!==ids.size)throw new Error('条目已被删除，请重新载入');
+          if(targets.length!==ids.size)throw new Error((globalThis.__dshTavernT?.("assetPackUi.40e1e7b1") ?? "条目已被删除，请重新载入"));
           const updates=new Map(targets.filter(a=>(a.enabled!==false)!==enabled).map(a=>[a.id,setEntryLamp(a,mode)]));
           if(!updates.size)return {count:0};
           const request=current==='figures'?{fileUpdates:new Map([...updates].map(([id,a])=>['figures/'+id+'.json',jsonBytes(a)]))}:
             {patch:{assets:c.manifest.assets.map(a=>a.kind===current?(updates.get(a.id)||a):a)}};
           return {...await binding.service.patchPack({packId,expectedRevision:c.revision,...request}),count:updates.size};
         });
-        stopSelect();setNotice({text:count?(enabled?'已开启 ':'已关闭 ')+count+' 项':enabled?'所选素材已开启':'所选素材已关闭'});
+        stopSelect();setNotice({text:count?(enabled?(globalThis.__dshTavernT?.("assetPackUi.df13c43c") ?? "已开启 "):(globalThis.__dshTavernT?.("assetPackUi.c61beeaa") ?? "已关闭 "))+count+(globalThis.__dshTavernT?.("common.12de8e12") ?? " 项"):enabled?(globalThis.__dshTavernT?.("assetPackUi.2afa6b32") ?? "所选素材已开启"):(globalThis.__dshTavernT?.("assetPackUi.3b0a8e8f") ?? "所选素材已关闭")});
         if(count)onPacksChanged?.();
       });
     };
@@ -1353,7 +1353,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       const svc=binding.service,title=name||newEntryName(latest.current,k);let id;
       if(k==='figures'){
         const made=await enqueue(c=>svc.createFigure({packId,expectedRevision:c.revision,figure:{schemaVersion:1,name:title,enabled:true,appearance:'sprite',recall:{mode:'keyword'},
-          emotions:[{id:'calm'}],outfits:[{key:'default',label:'默认',enabled:true,defaultEmotion:'calm'}]}}));
+          emotions:[{id:'calm'}],outfits:[{key:'default',label:(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认"),enabled:true,defaultEmotion:'calm'}]}}));
         id=made.figureId;
       } else {
         const blank=k==='directions'?{text:''}:{media:null,pendingMedia:true},asset=newFileEntry(k,newEntryId(latest.current,k),title,blank);
@@ -1374,13 +1374,13 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // Dropped files: one entry per file, named after the file; the first one opens.
     const dropFiles=files=>work.task(async()=>{
       const list=files.map(file=>({file,kind:dropKind(file,current)})).filter(row=>row.kind);
-      if(!list.length)throw new Error('请拖入图片、音频，或模型文件夹 / ZIP');
+      if(!list.length)throw new Error((globalThis.__dshTavernT?.("assetPackUi.30d56752") ?? "请拖入图片、音频，或模型文件夹 / ZIP"));
       let first=null,failure=null;
       for(const {file,kind:k} of list){
         const made=await makeEntry(k,{name:fileStem(file.name),file});if(!first){first=made;showEntry(made,{trigger:k!=='figures'});}
         try{await made.attach();}catch(error){failure=failure||error;}
       }
-      if(list.length>1)setNotice({text:'已新建 '+list.length+' 项'});
+      if(list.length>1)setNotice({text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.ee4e29ae", { p0: list.length }) : ('已新建 '+list.length+' 项'))});
       if(failure)throw failure;
     });
     const dropModel=(read,name)=>work.task(async()=>{
@@ -1404,7 +1404,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         try{result=await attempt(known||(await binding.service.getPackSnapshot({packId:target.packId})).revision);}
         catch(e){if(e?.code!=='REVISION_CONFLICT')throw e;result=await attempt((await binding.service.getPackSnapshot({packId:target.packId})).revision);}
       } else result=await binding.service.copyItems({sourcePackId:packId,itemRefs,target:{newPackName:target.name}});
-      stopSelect();setNotice({text:'已复制 '+ids.length+' 项到「'+target.name+'」',packId:result?.packId||target.packId});onPacksChanged?.();
+      stopSelect();setNotice({text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.60a043d4", { p0: ids.length, p1: target.name }) : ('已复制 '+ids.length+' 项到「'+target.name+'」')),packId:result?.packId||target.packId});onPacksChanged?.();
     });
     // 移动到…: moveItems keeps the items' ids (the stage finds them in whichever usable pack holds them). The cards that use
     // this pack but not the target are offered the target's binding first, so their stories keep finding the items.
@@ -1423,7 +1423,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         const fresh=id=>binding.service.getPackSnapshot({packId:id}).then(snapshot=>snapshot.revision);
         const result=await binding.service.moveItems({sourcePackId:packId,sourceExpectedRevision:await fresh(packId),itemRefs,target:{packId:targetId,expectedRevision:await fresh(targetId)}});
         stopSelect();setSel(null);setDetail(false);
-        setNotice({text:'已移动 '+ids.length+' 项到「'+target.name+'」'+(bindTo.length?'，并绑到 '+bindTo.length+' 张卡上':''),packId:result.packId});onPacksChanged?.();
+        setNotice({text:(globalThis.__dshTavernT?.("assetPackUi.84c342b7") ?? "已移动 ")+ids.length+(globalThis.__dshTavernT?.("assetPackUi.0a3196d3") ?? " 项到「")+target.name+'」'+(bindTo.length?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.28018763", { p0: bindTo.length }) : ('，并绑到 '+bindTo.length+' 张卡上')):''),packId:result.packId});onPacksChanged?.();
       })});
     });
     // the figure page's ⋯ — 复制到… (copyItems) and 删除人物 (removeFigure, on the CAS queue).
@@ -1438,7 +1438,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       // the 模型 view's 「删除模型…」 — the outfit without its Live2D / Spine block, then the bundle
       // when no outfit of the pack uses it any more.
       removeModel:outfitKey=>enqueue(async c=>{
-        const svc=binding.service,figure=c.figures[id],outfit=figure?.outfits.find(o=>o.key===outfitKey);if(!outfit)throw new Error('服装已被删除，请重新载入');
+        const svc=binding.service,figure=c.figures[id],outfit=figure?.outfits.find(o=>o.key===outfitKey);if(!outfit)throw new Error((globalThis.__dshTavernT?.("assetPackUi.1ca58d83") ?? "服装已被删除，请重新载入"));
         const keys=[outfit.live2d?.bundleKey,outfit.spine?.bundleKey].filter(Boolean),next={...outfit};delete next.live2d;delete next.spine;
         try{
           c=(await svc.patchFigure({packId,expectedRevision:c.revision,figureId:id,patch:{outfits:figure.outfits.map(o=>o===outfit?next:o)}})).snapshot;
@@ -1448,18 +1448,18 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         } catch(error) { latest.current=c;state.setValue(c);throw error; }
       }),
       // 「一起删除」 deletes the record first, which may write this pack (the figure's name goes back into it): remove on the newest revision.
-      remove:()=>work.task(async()=>{await enqueue(async c=>{try{return await binding.service.removeFigure({packId,expectedRevision:c.revision,figureId:id});}catch(error){if(error?.code!=='REVISION_CONFLICT')throw error;const fresh=await binding.service.getPackSnapshot({packId});latest.current=fresh;return binding.service.removeFigure({packId,expectedRevision:fresh.revision,figureId:id});}});setSel(null);setDetail(false);setNotice({text:'已删除人物'});onPacksChanged?.();})});
+      remove:()=>work.task(async()=>{await enqueue(async c=>{try{return await binding.service.removeFigure({packId,expectedRevision:c.revision,figureId:id});}catch(error){if(error?.code!=='REVISION_CONFLICT')throw error;const fresh=await binding.service.getPackSnapshot({packId});latest.current=fresh;return binding.service.removeFigure({packId,expectedRevision:fresh.revision,figureId:id});}});setSel(null);setDetail(false);setNotice({text:(globalThis.__dshTavernT?.("assetPackUi.164a4bb0") ?? "已删除人物")});onPacksChanged?.();})});
     const automaticChanged=()=>{changed.current=true;setSel(null);setDetail(false);state.reload();onPacksChanged?.();};
     const actions=usePackActions(binding,{onRemoved:()=>{changed.current=true;close();},onChanged:()=>onPacksChanged?.()});
-    const menu=pack&&h(Popover,{label:name+' 操作',trigger:({toggle:t,open})=>h(IconButton,{icon:'more',label:'更多操作 '+name,'aria-expanded':open,disabled:actions.work.busy,onClick:t}),content:closeMenu=>h(React.Fragment,null,
-      h(MenuItem,{onClick:()=>{closeMenu();audio.stop();setTagSheet(true);}},'标签图标'),
-      pack.automatic&&h(MenuItem,{onClick:()=>{closeMenu();setAutomaticReview(true);}},'自动变更…'),
-      h(MenuItem,{disabled:actions.work.busy,onClick:()=>{closeMenu();actions.exportPack(pack);}},actions.exportingId?'正在导出…':'导出'),
-      h(MenuItem,{onClick:()=>{closeMenu();actions.copyPack(pack);}},'复制'),
-      h(MenuItem,{danger:true,onClick:()=>{closeMenu();actions.askRemove(pack);}},'删除'))});
+    const menu=pack&&h(Popover,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: name }) : (name+' 操作')),trigger:({toggle:t,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6b8c4d2e", { p0: name }) : ('更多操作 '+name)),'aria-expanded':open,disabled:actions.work.busy,onClick:t}),content:closeMenu=>h(React.Fragment,null,
+      h(MenuItem,{onClick:()=>{closeMenu();audio.stop();setTagSheet(true);}},(globalThis.__dshTavernT?.("assetPackUi.1bdc0a34") ?? "标签图标")),
+      pack.automatic&&h(MenuItem,{onClick:()=>{closeMenu();setAutomaticReview(true);}},(globalThis.__dshTavernT?.("common.959a2335") ?? "自动变更…")),
+      h(MenuItem,{disabled:actions.work.busy,onClick:()=>{closeMenu();actions.exportPack(pack);}},actions.exportingId?(globalThis.__dshTavernT?.("assetPackUi.5e0aa0b1") ?? "正在导出…"):(globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
+      h(MenuItem,{onClick:()=>{closeMenu();actions.copyPack(pack);}},(globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")),
+      h(MenuItem,{danger:true,onClick:()=>{closeMenu();actions.askRemove(pack);}},(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")))});
     // a single-figure pack is usually named after its figure; then the title would repeat the
     // heading beside it (大肥鱼 × 3), so it names the container instead.
-    const title=current==='figures'&&selected&&selected.name===name?'素材包':name;
+    const title=current==='figures'&&selected&&selected.name===name?(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"):name;
     // a pack opened from a 基础设置 「›」 (BGM / 音效 / 环境音 / 模组) carries
     // `initial.back` ({label, open}); its head starts with the sub-page ‹ that closes the pack and returns there.
     const back=initial?.back&&typeof initial.back.open==='function'?initial.back:null;
@@ -1472,7 +1472,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const head=h('header',{className:'ap-pack-head'+(back?' has-back':'')},back&&h(SubpageBack,{parent:back.label,onBack:()=>{close();back.open();}}),
       pack?h(PackTitle,{name,shown:title,onRename:rename}):h('h2',null,title),
       pack&&h(PackGenStyleTag),
-      h('span',{className:'ap-pack-head-tools'},menu,h(IconButton,{icon:'close',label:'关闭',onClick:close})));
+      h('span',{className:'ap-pack-head-tools'},menu,h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),onClick:close})));
     // in 多选 a click toggles the row; Shift+click sets the rows between the
     // last clicked one and this one (in the shown order) to that row's state.
     const pickAnchor=React.useRef(null);
@@ -1484,7 +1484,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         pickAnchor.current=id;setSel(id);setFresh(null);return;}
       setSel(id);setFresh(null);if(narrow)setDetail(true);};
     // The lamp items read like LampMenu's own (dot + the same word: ENTRY_LAMPS).
-    const filterMenu=filterModes.length>0&&h(Popover,{label:'筛选条目',className:'ap-filter-anchor',trigger:({toggle:t,open})=>h(Button,{className:'ap-icon-button','data-on':activeFilter!=='all'||undefined,'aria-label':activeFilter==='all'?'筛选条目':'筛选条目：'+filterLabels[activeFilter],'aria-expanded':open,title:'筛选',onClick:t},h(Glyph,{name:'filter'})),
+    const filterMenu=filterModes.length>0&&h(Popover,{label:(globalThis.__dshTavernT?.("common.51543d15") ?? "筛选条目"),className:'ap-filter-anchor',trigger:({toggle:t,open})=>h(Button,{className:'ap-icon-button','data-on':activeFilter!=='all'||undefined,'aria-label':activeFilter==='all'?(globalThis.__dshTavernT?.("common.51543d15") ?? "筛选条目"):(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.d246e184", { p0: filterLabels[activeFilter] }) : ('筛选条目：'+filterLabels[activeFilter])),'aria-expanded':open,title:(globalThis.__dshTavernT?.("common.dcce9a14") ?? "筛选"),onClick:t},h(Glyph,{name:'filter'})),
       content:closeMenu=>['all',...filterModes].map(v=>h('button',{key:v,type:'button',role:'menuitemradio','aria-checked':activeFilter===v,className:'ap-menu-item ap-lamp-opt','data-mode':v,onClick:()=>{setFilter(v);closeMenu();}},
         h('span',{className:'ap-lamp-dot'}),h('span',{className:'ap-lamp-opt-name'},filterLabels[v]),activeFilter===v&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
     // Selection works on all matching entries, not just the mounted window.
@@ -1500,19 +1500,19 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const selectKeys=e=>{if(!selecting||!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||String(e.key).toLowerCase()!=='a'||e.target?.closest?.('input,textarea,[contenteditable=true]'))return;
       e.preventDefault();selectAll();};
     const selbar=selecting&&h('div',{className:'ap-select-bar'},
-      h('button',{type:'button',role:'checkbox',className:'ap-pack-check ap-select-all','aria-checked':allState,'aria-label':'全选',title:allState===true?'全不选':'全选当前结果',disabled:!shown.length,onClick:pickAll},
+      h('button',{type:'button',role:'checkbox',className:'ap-pack-check ap-select-all','aria-checked':allState,'aria-label':(globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选"),title:allState===true?(globalThis.__dshTavernT?.("assetPackUi.ba20eba2") ?? "全不选"):(globalThis.__dshTavernT?.("assetPackUi.f9320a2f") ?? "全选当前结果"),disabled:!shown.length,onClick:pickAll},
         h('span',{className:'ap-check-mark','aria-hidden':true},allState===true?h(Glyph,{name:'check'}):allState==='mixed'?h('i',{className:'ap-check-dash'}):null)),
-      h('span',{className:'ap-select-count',role:'status'},'已选 ',h('b',null,pickedItems.length)),
-      (needle||category||activeFilter!=='all')&&h('span',{className:'ap-select-scope'},'当前结果'),
-      h(Button,{className:'ap-manage',disabled:work.busy,onClick:stopSelect},'取消'),
-      h(Popover,{key:current,label:'批量操作',className:'ap-copy-anchor',float:true,trigger:({toggle:t,open})=>h(Button,{className:'ap-manage is-done','aria-label':'批量操作','aria-haspopup':'menu','aria-expanded':open,disabled:!pickedItems.length||work.busy,onClick:t},'操作',h(Glyph,{name:'chevDown'})),
+      h('span',{className:'ap-select-count',role:'status'},(globalThis.__dshTavernT?.("common.17f3287f") ?? "已选 "),h('b',null,pickedItems.length)),
+      (needle||category||activeFilter!=='all')&&h('span',{className:'ap-select-scope'},(globalThis.__dshTavernT?.("assetPackUi.b5259e71") ?? "当前结果")),
+      h(Button,{className:'ap-manage',disabled:work.busy,onClick:stopSelect},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+      h(Popover,{key:current,label:(globalThis.__dshTavernT?.("common.eae7c2c8") ?? "批量操作"),className:'ap-copy-anchor',float:true,trigger:({toggle:t,open})=>h(Button,{className:'ap-manage is-done','aria-label':(globalThis.__dshTavernT?.("common.eae7c2c8") ?? "批量操作"),'aria-haspopup':'menu','aria-expanded':open,disabled:!pickedItems.length||work.busy,onClick:t},(globalThis.__dshTavernT?.("common.f3ea6d34") ?? "操作"),h(Glyph,{name:'chevDown'})),
         content:closeMenu=>h(EntryActionsMenu,{packs:packs||[],packId,busy:work.busy,close:closeMenu,onCopy:stateless?null:copyTo,onMove:stateless?null:moveTo,changeEnabled:stateless?null:changePickedEnabled,
-          remove:close=>h(MenuItem,{danger:true,onClick:()=>{close();askRemovePicked();}},'删除…')})}));
+          remove:close=>h(MenuItem,{danger:true,onClick:()=>{close();askRemovePicked();}},(globalThis.__dshTavernT?.("common.fd45f58a") ?? "删除…"))})}));
     const left=pack&&h('aside',{ref:leftRef,className:'ap-pack-left','data-selecting':selecting||undefined},
       h(PackKindNav,{manifest:pack.manifest,present,current,onSwitch:switchKind,newMenu:h(NewEntryMenu,{current,disabled:work.busy,onPick:k=>createBlankEntry(k)})}),
-      selbar||h('div',{className:'ap-pack-tools'},h(PackSearchBox,{label:'搜索条目',placeholder:'搜索',value:query,onChange:setQuery}),filterMenu,
-        category&&h('span',{className:'ap-category-filter',role:'status'},h('span',null,'标签：'+category),h('button',{type:'button','aria-label':'清除标签筛选 '+category,title:'清除标签筛选',onClick:()=>setCategory('')},h(Glyph,{name:'close'}))),
-        h(Button,{className:'ap-icon-button ap-select-toggle','aria-label':'多选',title:'多选',onClick:()=>setSelecting(true)},h(Glyph,{name:'select'}))),
+      selbar||h('div',{className:'ap-pack-tools'},h(PackSearchBox,{label:(globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"),placeholder:(globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),value:query,onChange:setQuery}),filterMenu,
+        category&&h('span',{className:'ap-category-filter',role:'status'},h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.93966fd0", { p0: category }) : ('标签：'+category))),h('button',{type:'button','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.a9b5a171", { p0: category }) : ('清除标签筛选 '+category)),title:(globalThis.__dshTavernT?.("assetPackUi.129ac14e") ?? "清除标签筛选"),onClick:()=>setCategory('')},h(Glyph,{name:'close'}))),
+        h(Button,{className:'ap-icon-button ap-select-toggle','aria-label':(globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),title:(globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),onClick:()=>setSelecting(true)},h(Glyph,{name:'select'}))),
       // the list starts with a centred ＋ (新建<种类>: a blank entry of this tab's kind; owner r1 q1), the same row height as an entry.
       // a long list mounts only what is near view (WindowedItems, shared with 设置向导).
       // the list and the opened entry each fail alone (PanelBoundary, §三.38).
@@ -1524,7 +1524,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
             h('span',{className:'ap-item-add-mark'},h(Glyph,{name:'plus'}))))}):
         h(EmptyState,{noun:kinds[current],query,filter:activeFilter!=='all'?filterLabels[activeFilter]:category,onClear:()=>{setQuery('');setFilter('all');setCategory('');}})));
     const narrowBack=narrow?{parent:kinds[current],onBack:()=>setDetail(false)}:null;
-    const right=pack&&h('section',{ref:rightRef,className:'ap-pack-right','aria-label':selected?.name||'条目'},
+    const right=pack&&h('section',{ref:rightRef,className:'ap-pack-right','aria-label':selected?.name||(globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目")},
       // on a phone a figure carries its own top bar (‹ + its name + 启用) instead of this row.
       // on a phone the opened entry starts with the shared sub-page ‹ 「返回<kind>」 —
       // in the name row of an entry / style / CG (its name is the page title; cg-editor redesign: a CG has a name row now).
@@ -1540,10 +1540,10 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // 新建 opens the entry with its name field focused and selected, ready to be renamed.
     React.useEffect(()=>{if(!naming||selected?.id!==naming)return;const input=rightRef.current?.querySelector?.('.ap-title-input');if(!input)return;
       setNaming(null);input.focus?.({preventScroll:true});input.select?.();},[naming,selected?.id,current,detail]);
-    const busy=work.busy&&h('p',{className:'ap-loading',role:'status'},h(Spinner),'正在处理…');
+    const busy=work.busy&&h('p',{className:'ap-loading',role:'status'},h(Spinner),(globalThis.__dshTavernT?.("common.ce9fd54c") ?? "正在处理…"));
     const foot=(notice||work.error||lampWork.error||busy||actions.status||actions.work.error||scope?.error||pack?.diagnostics?.length)&&h('div',{className:'ap-pack-foot'},busy,actions.status,
-      pack?.diagnostics?.map(row=>h('p',{key:JSON.stringify(row.ref),className:'ap-hint-line',role:'status'},h(Glyph,{name:'warning'}),'模组「'+(row.name||row.ref.assetId)+'」不可用：'+row.message+'。请安装新格式发行包；其它素材继续可用。')),
-      notice&&h('p',{className:'ap-notice',role:'status'},h('span',null,notice.text),notice.packId&&onOpenPack&&h(Button,{className:'ap-hint-chip',onClick:()=>{audio.stop();onOpenPack(notice.packId);}},'打开')),
+      pack?.diagnostics?.map(row=>h('p',{key:JSON.stringify(row.ref),className:'ap-hint-line',role:'status'},h(Glyph,{name:'warning'}),(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.070d2750", { p0: row.name||row.ref.assetId, p1: row.message }) : ('模组「'+(row.name||row.ref.assetId)+'」不可用：'+row.message+'。请安装新格式发行包；其它素材继续可用。')))),
+      notice&&h('p',{className:'ap-notice',role:'status'},h('span',null,notice.text),notice.packId&&onOpenPack&&h(Button,{className:'ap-hint-chip',onClick:()=>{audio.stop();onOpenPack(notice.packId);}},(globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开"))),
       h(ErrorBox,{error:work.error}),h(ErrorBox,{error:lampWork.error}),h(ErrorBox,{error:actions.work.error}),h(ErrorBox,{error:scope?.error}));
     return h(React.Fragment,null,h(Modal,{title:name,onClose:close,className:'ap-pack-modal',head,foot,initialFocus:'dialog',frame:pack?{...packDrop,onKeyDown:selectKeys}:undefined},
       !pack?(state.error?h(ErrorBox,{error:state.error,reload:state.reload}):h(Loading,{lead:true,count:8,className:'ap-pack-loading'})):empty||h('div',{className:'ap-pack-cols','data-kind':current||undefined,'data-detail':narrow&&detail&&!selecting||undefined},left,right)),
@@ -1570,28 +1570,28 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const [confirm,setConfirm]=React.useState(null),pick=useSelection(),input=React.useRef(null),target=React.useRef(null);
     const row=icons.find(icon=>icon.tag===selected),free=packTagChoices(pack.manifest).filter(tag=>!icons.some(icon=>icon.tag===tag));
     const run=async job=>{setBusy(true);setError('');try{return await job();}catch(e){setError(errorText(e));return null;}finally{setBusy(false);}};
-    const newTag=()=>{if(free[0])return free[0];let name='新标签',n=2;while(icons.some(icon=>icon.tag===name))name='新标签 '+n++;return name;};
+    const newTag=()=>{if(free[0])return free[0];let name=(globalThis.__dshTavernT?.("assetPackUi.4a9223d8") ?? "新标签"),n=2;while(icons.some(icon=>icon.tag===name))name=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.b42e30ef", { p0: n++ }) : ('新标签 '+n++));return name;};
     const choose=tag=>{target.current=tag;input.current?.click?.();};
     const onFile=file=>{const tag=target.current;target.current=null;run(async()=>{await upload(tag,file);setSelected(tag);});};
     const rename=value=>{const tag=assetTags.normalize([value])[0]||'';if(!tag||tag===row.tag)return;run(()=>save(list=>list.map(icon=>icon.tag===row.tag?{...icon,tag}:icon))).then(done=>{if(done)setSelected(tag);});};
-    const tagProblem=value=>{const tag=assetTags.normalize([value])[0]||'';return !tag?'请填写标签':[...tag].length>120?'标签最多 120 字':tag!==row?.tag&&icons.some(icon=>icon.tag===tag)?'这个标签已有图标':'';};
-    const action=pick.on?h(SelectBar,{count:pick.ids.size,action:'删除',danger:true,busy,onCancel:pick.stop,
-        onAction:()=>askDelete(setConfirm,'asset-tag-icon',{title:'删除所选标签图标？',body:'物品和它们的标签保留；没有自己图片的物品改用上一级标签的图标或只显示文字。',confirmLabel:'删除',danger:true},
+    const tagProblem=value=>{const tag=assetTags.normalize([value])[0]||'';return !tag?(globalThis.__dshTavernT?.("assetPackUi.53c4b648") ?? "请填写标签"):[...tag].length>120?(globalThis.__dshTavernT?.("assetPackUi.d4b0cbc8") ?? "标签最多 120 字"):tag!==row?.tag&&icons.some(icon=>icon.tag===tag)?(globalThis.__dshTavernT?.("assetPackUi.61c456e0") ?? "这个标签已有图标"):'';};
+    const action=pick.on?h(SelectBar,{count:pick.ids.size,action:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true,busy,onCancel:pick.stop,
+        onAction:()=>askDelete(setConfirm,'asset-tag-icon',{title:(globalThis.__dshTavernT?.("assetPackUi.516c5083") ?? "删除所选标签图标？"),body:(globalThis.__dshTavernT?.("assetPackUi.9765ec41") ?? "物品和它们的标签保留；没有自己图片的物品改用上一级标签的图标或只显示文字。"),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},
           async()=>{const gone=pick.ids;await run(()=>save(list=>list.filter(icon=>!gone.has(icon.tag))));pick.stop();setSelected(null);})}):
-      h(Popover,{label:'标签图标操作',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:'标签图标更多操作','aria-expanded':open,onClick:toggle}),
-        content:close=>h(MenuItem,{disabled:!icons.length||busy,onClick:()=>{close();setSelected(null);pick.start();}},'删除…')});
-    return h(CatSheet,{title:'标签图标',className:'ap-tag-icons-sheet',onClose:()=>{if(pick.on)pick.stop();else onClose();},busy,headTools:action},
-      h('div',{className:'ap-tag-icons',role:'group','aria-label':'标签图标',onKeyDown:e=>{if(e.key==='Escape'&&pick.on){e.stopPropagation();pick.stop();}}},
+      h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.476af43e") ?? "标签图标操作"),trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT?.("assetPackUi.f36c33a3") ?? "标签图标更多操作"),'aria-expanded':open,onClick:toggle}),
+        content:close=>h(MenuItem,{disabled:!icons.length||busy,onClick:()=>{close();setSelected(null);pick.start();}},(globalThis.__dshTavernT?.("common.fd45f58a") ?? "删除…"))});
+    return h(CatSheet,{title:(globalThis.__dshTavernT?.("assetPackUi.1bdc0a34") ?? "标签图标"),className:'ap-tag-icons-sheet',onClose:()=>{if(pick.on)pick.stop();else onClose();},busy,headTools:action},
+      h('div',{className:'ap-tag-icons',role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackUi.1bdc0a34") ?? "标签图标"),onKeyDown:e=>{if(e.key==='Escape'&&pick.on){e.stopPropagation();pick.stop();}}},
         icons.map(icon=>h('button',{key:icon.tag,type:'button',className:'ap-mod-chip ap-tag-icon-chip',disabled:busy,'aria-pressed':pick.on?undefined:selected===icon.tag,
           role:pick.on?'checkbox':undefined,'aria-checked':pick.on?pick.has(icon.tag):undefined,title:icon.tag,
           onClick:()=>pick.on?pick.flip(icon.tag):setSelected(selected===icon.tag?null:icon.tag)},
           h(Thumb,{binding,packId,hash:icon.media,label:icon.tag,className:'ap-mod-chip-art'}),h('span',{className:'ap-tag-icon-name'},icon.tag))),
-        !pick.on&&icons.length<256?h(CatAddTile,{label:'添加标签图标',className:'ap-mod-chip-add',onClick:()=>{if(!busy)choose(newTag());}}):null),
-      !icons.length?h(EmptyState,{compact:true,text:'还没有标签图标'}):null,
+        !pick.on&&icons.length<256?h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackUi.ad1b560a") ?? "添加标签图标"),className:'ap-mod-chip-add',onClick:()=>{if(!busy)choose(newTag());}}):null),
+      !icons.length?h(EmptyState,{compact:true,text:(globalThis.__dshTavernT?.("assetPackUi.5151fd11") ?? "还没有标签图标")}):null,
       !pick.on&&row?h(InlineGrid,{key:row.tag,label:row.tag,columns:1,className:'ap-tag-icon-fields'},
-        h(InlineField,{kind:'text',label:'标签',value:row.tag,maxLength:120,disabled:busy,validate:tagProblem,onCommit:rename}),
-        h(InlineRow,{label:'图标'},h(Button,{className:'ap-inline-link',disabled:busy,onClick:()=>choose(row.tag)},h(Glyph,{name:'upload'}),'换图'))):null,
-      busy?h('p',{className:'ap-loading',role:'status'},h(Spinner),'正在保存…'):null,
+        h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签"),value:row.tag,maxLength:120,disabled:busy,validate:tagProblem,onCommit:rename}),
+        h(InlineRow,{label:(globalThis.__dshTavernT?.("assetPackUi.1f24c1e5") ?? "图标")},h(Button,{className:'ap-inline-link',disabled:busy,onClick:()=>choose(row.tag)},h(Glyph,{name:'upload'}),(globalThis.__dshTavernT?.("assetPackUi.90dcbc9c") ?? "换图")))):null,
+      busy?h('p',{className:'ap-loading',role:'status'},h(Spinner),(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…")):null,
       h(ErrorBox,{error}),
       h('input',{ref:input,type:'file',hidden:true,tabIndex:-1,accept:IMAGE_ACCEPT,onChange:e=>{const file=e.target.files?.[0];e.target.value='';if(file)onFile(file);else target.current=null;}}),
       confirm?h(ConfirmDialog,{...confirm,onClose:()=>setConfirm(null)}):null);
@@ -1621,10 +1621,10 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     // (新建条目) the strip shows from one kind on: it also holds 「＋ 新建」. An empty pack has none (its page is the kinds).
     if(!present.length)return null;
     return h('div',{ref,className:'ap-pack-kinds'},
-      h('div',{role:'tablist','aria-label':'素材分类',className:'ap-kind-tabs-line',onKeyDown:keys},present.map(k=>h('button',{key:k,type:'button',role:'tab','data-kind':k,
+      h('div',{role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackUi.c7d30a46") ?? "素材分类"),className:'ap-kind-tabs-line',onKeyDown:keys},present.map(k=>h('button',{key:k,type:'button',role:'tab','data-kind':k,
         'data-overflow':hidden.includes(k)||undefined,'aria-selected':k===current,tabIndex:k===current?0:-1,'aria-label':label(k),onClick:()=>onSwitch(k)},h('span',null,kinds[k])))),
-      h(Popover,{label:'更多分类',className:'ap-kind-more-anchor'+(hidden.length?'':' is-idle'),
-        trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-more','aria-haspopup':'menu','aria-expanded':open,tabIndex:hidden.length?0:-1,onClick:toggle},'更多',h(Glyph,{name:'chevDown'})),
+      h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.78f402a5") ?? "更多分类"),className:'ap-kind-more-anchor'+(hidden.length?'':' is-idle'),
+        trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-more','aria-haspopup':'menu','aria-expanded':open,tabIndex:hidden.length?0:-1,onClick:toggle},(globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"),h(Glyph,{name:'chevDown'})),
         content:close=>h(KindMenu,{list:hidden,label,onPick:k=>{close();go(k);}})}),
       newMenu);
   }
@@ -1695,9 +1695,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     React.useEffect(()=>{setAvailable(true);if(props.enabled===true)return binding?.onUnavailable?.(()=>setAvailable(false));},[binding,props.enabled]);
     React.useEffect(()=>{if(props.enabled!==true||!props.nav)return;const consume=()=>{const next=props.nav.take();if(!next)return;setFilter({kind:next.kind||''});setOpen(next.packId?{...next,at:Date.now()}:null);};consume();return props.nav.subscribe(consume);},[props.nav,props.enabled]);
     if(props.enabled!==true)return null;
-    if(!available||!binding?.service||binding.service.apiVersion!==2)return h('section',{className:'ap-ui',role:'status'},h('p',{className:'ap-empty'},'素材插件不可用'));
+    if(!available||!binding?.service||binding.service.apiVersion!==2)return h('section',{className:'ap-ui',role:'status'},h('p',{className:'ap-empty'},(globalThis.__dshTavernT?.("assetPackUi.15c73d81") ?? "素材插件不可用")));
     return h('div',{className:'ap-ui ap-library'},
-      h('header',{className:'ap-head'},h('h2',null,'舞台素材')),
+      h('header',{className:'ap-head'},h('h2',null,(globalThis.__dshTavernT?.("assetPackUi.cb53997e") ?? "舞台素材"))),
       h(Home,{binding,open,onOpen:setOpen,sessionId:props.sessionId,cardPath:props.cardPath,cardStamp:props.cardStamp,filter,nav:props.nav}));
   }
   // Modal, Button, IconButton: the house dialog for the host's own dialogs too (人物卡更新, card-update-dialog.js).

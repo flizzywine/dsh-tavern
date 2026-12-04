@@ -8,7 +8,7 @@ let closeTavernFrameSheet = null;
 function openTavernFrameSheet(frame, options) {
     closeTavernFrameSheet?.();
     const doc = frame.ownerDocument, win = doc.defaultView;
-    const title = options?.title || "人物卡面板", wide = Boolean(options?.wide);
+    const title = options?.title || (globalThis.__dshTavernT?.("common.846dedf8") ?? "人物卡面板"), wide = Boolean(options?.wide);
     const previousStyle = frame.getAttribute("style");
     const previousPopover = frame.getAttribute("popover");
     const previousFocus = doc.activeElement;
@@ -28,8 +28,8 @@ function openTavernFrameSheet(frame, options) {
     heading.textContent = title;
     const close = doc.createElement("button");
     close.type = "button";
-    close.textContent = "关闭";
-    close.setAttribute("aria-label", "关闭");
+    close.textContent = (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭");
+    close.setAttribute("aria-label", (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"));
     head.append(heading, close);
     const body = doc.createElement("div");
     body.className = "dsh-tavern-frame-sheet-body";

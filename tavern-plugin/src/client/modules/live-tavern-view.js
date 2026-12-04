@@ -1,5 +1,5 @@
 function createLiveTavernViewModule(options) {
-	if (!options || typeof options.load !== "function") throw new Error("Live Tavern View 缺少 load adapter");
+	if (!options || typeof options.load !== "function") throw new Error((globalThis.__dshTavernT?.("liveTavernView.bbcd0ee6") ?? "Live Tavern View 缺少 load adapter"));
 	const records = new Map();
 	const shouldPoll = typeof options.shouldPoll === "function" ? options.shouldPoll : function (view) { return view && view.settleStatus === "running"; };
 	const isTerminalError = typeof options.isTerminalError === "function" ? options.isTerminalError : function () { return false; };
@@ -202,7 +202,7 @@ function createLiveTavernViewModule(options) {
 						publish(record, { phase: "ready", view: view, error: "", updatedAt: Date.now() });
 					} catch (hydrateError) {
 						if (!scope.isCurrent()) return;
-						publish(record, { phase: "retrying", view: view, error: String(hydrateError && hydrateError.message || hydrateError || "补全历史变量失败"), updatedAt: Date.now() });
+						publish(record, { phase: "retrying", view: view, error: String(hydrateError && hydrateError.message || hydrateError || (globalThis.__dshTavernT?.("liveTavernView.e3979b65") ?? "补全历史变量失败")), updatedAt: Date.now() });
 						return { retry: 1500 };
 					}
 				}

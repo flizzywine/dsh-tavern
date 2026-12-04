@@ -13,7 +13,7 @@ async function measureAudioBufferLoudness(audio, kind) {
       worker = new Worker(url);
       measured = await new Promise((resolve, reject) => {
         worker.onmessage = ({data}) => data.error ? reject(new Error(data.error)) : resolve(data.value);
-        worker.onerror = () => reject(new Error('音频响度测量失败，请重新添加音频'));
+        worker.onerror = () => reject(new Error((globalThis.__dshTavernT?.("audioLoudness.d1213dbe") ?? "音频响度测量失败，请重新添加音频")));
         const copies = channels.map(channel => channel.slice());
         worker.postMessage({channels:copies, rate:audio.sampleRate}, copies.map(channel => channel.buffer));
       });
@@ -29,7 +29,7 @@ async function measureBrowserAudio(bytes, kind) {
   try {
     let audio;
     try { audio = await context.decodeAudioData(bytes.slice().buffer); }
-    catch { throw new Error('浏览器无法解码此音频，请转换为 WAV 或浏览器支持的音频格式后重试'); }
+    catch { throw new Error((globalThis.__dshTavernT?.("audioLoudness.169854b0") ?? "浏览器无法解码此音频，请转换为 WAV 或浏览器支持的音频格式后重试")); }
     return await measureAudioBufferLoudness(audio, kind);
   } finally { await context.close(); }
 }

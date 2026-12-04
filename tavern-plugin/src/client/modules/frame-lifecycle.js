@@ -3,7 +3,7 @@
 function createTavernFrameLifecycle(win, doc = win.document) {
     let disposed = false;
     const releases = new Set();
-    function sender({ submit, valid = () => true, once = false, busy = () => {}, stale = '卡片已关闭，请重新打开' }) {
+    function sender({ submit, valid = () => true, once = false, busy = () => {}, stale = (globalThis.__dshTavernT?.("frameLifecycle.f671d6cc") ?? "卡片已关闭，请重新打开") }) {
         let active = true, pending = null, completed = null;
         function dispose() { active = false; releases.delete(dispose); }
         releases.add(dispose);
@@ -38,7 +38,7 @@ function createTavernFrameLifecycle(win, doc = win.document) {
         function attempt() {
             if (cancelled || disposed) return;
             if (!doc.body) {
-                if (Date.now() >= deadline) { cancel(); fail(new Error('开局文档尚未生成 body，无法启动')); }
+                if (Date.now() >= deadline) { cancel(); fail(new Error((globalThis.__dshTavernT?.("frameLifecycle.81553a8c") ?? "开局文档尚未生成 body，无法启动"))); }
                 else timer = win.setTimeout(attempt, 10);
                 return;
             }

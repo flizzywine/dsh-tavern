@@ -4,45 +4,45 @@
 // Missing service / key / voice → ⚠ and why, with the way to 语音后端; nothing silently switches service.
 // @include-protocol tts-messages.cjs
 // @include-protocol voice-auto-cast.cjs
-const VOICE_PROVIDERS={'fish-audio':'Fish Audio',qwen:'通义千问',azure:'Azure',volcengine:'火山引擎',minimax:'MiniMax','openai-compatible':'自定义语音服务',browser:'浏览器朗读'};
-const FIGURE_VOICE_LANGUAGES=[['ja','日语'],['zh','中文'],['en','英语'],['ko','韩语'],['yue','粤语']];
+const VOICE_PROVIDERS={'fish-audio':'Fish Audio',qwen:(globalThis.__dshTavernT?.("assetPackVoiceUi.b1663a13") ?? "通义千问"),azure:'Azure',volcengine:(globalThis.__dshTavernT?.("assetPackVoiceUi.45549b51") ?? "火山引擎"),minimax:'MiniMax','openai-compatible':(globalThis.__dshTavernT?.("assetPackVoiceUi.1a35103a") ?? "自定义语音服务"),browser:(globalThis.__dshTavernT?.("assetPackVoiceUi.1bc10dff") ?? "浏览器朗读")};
+const FIGURE_VOICE_LANGUAGES=[['ja',(globalThis.__dshTavernT?.("common.cb145f80") ?? "日语")],['zh',(globalThis.__dshTavernT?.("common.7be2d2d2") ?? "中文")],['en',(globalThis.__dshTavernT?.("common.e2c72f15") ?? "英语")],['ko',(globalThis.__dshTavernT?.("assetPackVoiceUi.ed5ea6fe") ?? "韩语")],['yue',(globalThis.__dshTavernT?.("assetPackVoiceUi.1706ed45") ?? "粤语")]];
 const VOICE_SAMPLES={ja:'こんにちは。今日もよろしくお願いします。',zh:'你好，今天也请多关照。',en:'Hello. It is good to see you today.',ko:'안녕하세요. 오늘도 잘 부탁해요.',yue:'你好，今日都請多多指教。'};
-const VOICE_GENDERS={female:'女声',male:'男声',neutral:'中性'};
+const VOICE_GENDERS={female:(globalThis.__dshTavernT?.("assetPackVoiceUi.0df73027") ?? "女声"),male:(globalThis.__dshTavernT?.("assetPackVoiceUi.3c689400") ?? "男声"),neutral:(globalThis.__dshTavernT?.("assetPackVoiceUi.3896eb7e") ?? "中性")};
 const VOICE_LANGUAGE_TAG=/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 const VOICE_CLIP_ACCEPT='.wav,.mp3,audio/wav,audio/x-wav,audio/mpeg';
 // Tunable parameters per provider (native parameter names). Ranges follow the
 // adapters' own validators (providers/params.js); Fish has no pitch.
 const VOICE_TUNING={
-  'fish-audio':[{key:'speed',label:'语速',min:0.5,max:2,step:0.05,base:1,unit:'x'}],
-  azure:[{key:'rate',label:'语速',min:-50,max:100,step:5,base:0,unit:'%'},{key:'pitch',label:'音高',min:-50,max:50,step:5,base:0,unit:'%'},{key:'style',label:'风格',kind:'style'}],
-  qwen:[{key:'instructions',label:'风格指令',kind:'text'}],
-  'openai-compatible':[{key:'speed',label:'语速',min:0.5,max:2,step:0.05,base:1,unit:'x'}],
-  browser:[{key:'rate',label:'语速',min:0.5,max:2,step:0.05,base:1,unit:'x'}]};
+  'fish-audio':[{key:'speed',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.74737477") ?? "语速"),min:0.5,max:2,step:0.05,base:1,unit:'x'}],
+  azure:[{key:'rate',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.74737477") ?? "语速"),min:-50,max:100,step:5,base:0,unit:'%'},{key:'pitch',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.bda11a3c") ?? "音高"),min:-50,max:50,step:5,base:0,unit:'%'},{key:'style',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.a4ce420c") ?? "风格"),kind:'style'}],
+  qwen:[{key:'instructions',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.4f71e508") ?? "风格指令"),kind:'text'}],
+  'openai-compatible':[{key:'speed',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.74737477") ?? "语速"),min:0.5,max:2,step:0.05,base:1,unit:'x'}],
+  browser:[{key:'rate',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.74737477") ?? "语速"),min:0.5,max:2,step:0.05,base:1,unit:'x'}]};
 const voiceFailure=(code,message)=>Object.assign(new Error(message||code),{code});
 const voiceCode=e=>typeof e?.code==='string'?e.code:e?.name==='TimeoutError'?'TIMEOUT':e?.name==='AbortError'?'ABORTED':/^[A-Z][A-Z0-9_]+$/.test(e?.message||'')?e.message:'';
-const VOICE_ERRORS={ENOENT:'找不到配音所需的本地文件或程序，请检查语音服务的安装路径和参考音频。',ENOTDIR:'配音所需的本地路径不是文件夹，请检查语音服务的安装路径。',TTS_DISABLED:'配音插件未启用',PLUGIN_UNAVAILABLE:'配音插件未启用',SERVICE_REQUIRED:'这个声音绑定的语音服务还没设置；请到语音后端设置，或重新选择已设置服务的音色',CREDENTIALS_REQUIRED:'语音服务缺少 API Key',
-  QWEN_MODEL_NOT_FOUND:'当前服务上次合成无法访问此模型（404），请核对模型开通状态与区域',QWEN_VOICE_UNSUPPORTED:'上次合成返回此模型不支持该音色，请重新选择音色',
-  MISSING_REFERENCE:'这个差分没有参考录音，「默认」里也没有',PREVIEW_CONFIRMATION_REQUIRED:'付费确认已过期，请重新试听',PAID_PREVIEW_DISABLED:'这个服务不能免费试听',
-  FISH_AUTH_FAILED:'Fish Audio API Key 无效',FISH_BILLING_REQUIRED:'Fish Audio 额度不足：去充值，或换回免费模型',FISH_RATE_LIMITED:'Fish Audio 请求太频繁，请稍后再试',FISH_REQUEST_FAILED:'Fish Audio 请求失败，请稍后再试',
-  VOICE_NOT_FOUND:'找不到这个声音',VOICE_UNSET:'还没选声音',VOICE_VARIANT_IN_USE:'还有别的人物在用这个预设，先给他们换一个预设',SHARED_VOICE_CONFIRMATION_REQUIRED:'这个声音还有别的人物在用，请重新确认',
-  REFERENCE_LIMIT_EXCEEDED:'参考音频超过了服务的限制',LIMIT_EXCEEDED:'素材包空间不够了',QUEUE_FULL:'试听太多，请稍后再试',TIMEOUT:'试听超时，请稍后再试',AUDIO_GONE:'试听音频已失效，请重新试听',
-  ABORTED:'试听请求已中断，请重新试听；若反复发生，请重新载入声音页。',REQUEST_TIMEOUT:'声音页面请求超时，请重新载入页面；若仍失败，请检查语音服务连接。',
-  REVISION_CONFLICT:'内容已被修改，请重新载入',INVALID_INPUT:'内容不符合格式，没有保存',REQUEST_FAILED:'请求失败，请稍后再试',FORBIDDEN:'没有权限'};
+const VOICE_ERRORS={ENOENT:(globalThis.__dshTavernT?.("assetPackVoiceUi.3b55fffd") ?? "找不到配音所需的本地文件或程序，请检查语音服务的安装路径和参考音频。"),ENOTDIR:(globalThis.__dshTavernT?.("assetPackVoiceUi.9f8902f3") ?? "配音所需的本地路径不是文件夹，请检查语音服务的安装路径。"),TTS_DISABLED:(globalThis.__dshTavernT?.("assetPackVoiceUi.69ae3e28") ?? "配音插件未启用"),PLUGIN_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackVoiceUi.69ae3e28") ?? "配音插件未启用"),SERVICE_REQUIRED:(globalThis.__dshTavernT?.("assetPackVoiceUi.9323cafd") ?? "这个声音绑定的语音服务还没设置；请到语音后端设置，或重新选择已设置服务的音色"),CREDENTIALS_REQUIRED:(globalThis.__dshTavernT?.("assetPackVoiceUi.15706126") ?? "语音服务缺少 API Key"),
+  QWEN_MODEL_NOT_FOUND:(globalThis.__dshTavernT?.("assetPackVoiceUi.8720699d") ?? "当前服务上次合成无法访问此模型（404），请核对模型开通状态与区域"),QWEN_VOICE_UNSUPPORTED:(globalThis.__dshTavernT?.("assetPackVoiceUi.269e9019") ?? "上次合成返回此模型不支持该音色，请重新选择音色"),
+  MISSING_REFERENCE:(globalThis.__dshTavernT?.("assetPackVoiceUi.5d681ebd") ?? "这个差分没有参考录音，「默认」里也没有"),PREVIEW_CONFIRMATION_REQUIRED:(globalThis.__dshTavernT?.("assetPackVoiceUi.4593adbf") ?? "付费确认已过期，请重新试听"),PAID_PREVIEW_DISABLED:(globalThis.__dshTavernT?.("assetPackVoiceUi.f9eba5db") ?? "这个服务不能免费试听"),
+  FISH_AUTH_FAILED:(globalThis.__dshTavernT?.("assetPackVoiceUi.4f529bed") ?? "Fish Audio API Key 无效"),FISH_BILLING_REQUIRED:(globalThis.__dshTavernT?.("assetPackVoiceUi.1f93a66e") ?? "Fish Audio 额度不足：去充值，或换回免费模型"),FISH_RATE_LIMITED:(globalThis.__dshTavernT?.("assetPackVoiceUi.3c2f3b69") ?? "Fish Audio 请求太频繁，请稍后再试"),FISH_REQUEST_FAILED:(globalThis.__dshTavernT?.("assetPackVoiceUi.7df47c8e") ?? "Fish Audio 请求失败，请稍后再试"),
+  VOICE_NOT_FOUND:(globalThis.__dshTavernT?.("assetPackVoiceUi.b9bbfff6") ?? "找不到这个声音"),VOICE_UNSET:(globalThis.__dshTavernT?.("assetPackVoiceUi.fd51db78") ?? "还没选声音"),VOICE_VARIANT_IN_USE:(globalThis.__dshTavernT?.("assetPackVoiceUi.868ec848") ?? "还有别的人物在用这个预设，先给他们换一个预设"),SHARED_VOICE_CONFIRMATION_REQUIRED:(globalThis.__dshTavernT?.("assetPackVoiceUi.65a3eefc") ?? "这个声音还有别的人物在用，请重新确认"),
+  REFERENCE_LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackVoiceUi.0ba79c58") ?? "参考音频超过了服务的限制"),LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackVoiceUi.a35f6673") ?? "素材包空间不够了"),QUEUE_FULL:(globalThis.__dshTavernT?.("assetPackVoiceUi.9c1dff36") ?? "试听太多，请稍后再试"),TIMEOUT:(globalThis.__dshTavernT?.("assetPackVoiceUi.41dc42f3") ?? "试听超时，请稍后再试"),AUDIO_GONE:(globalThis.__dshTavernT?.("assetPackVoiceUi.b634a405") ?? "试听音频已失效，请重新试听"),
+  ABORTED:(globalThis.__dshTavernT?.("assetPackVoiceUi.81926967") ?? "试听请求已中断，请重新试听；若反复发生，请重新载入声音页。"),REQUEST_TIMEOUT:(globalThis.__dshTavernT?.("assetPackVoiceUi.11c611bf") ?? "声音页面请求超时，请重新载入页面；若仍失败，请检查语音服务连接。"),
+  REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0ff") ?? "内容已被修改，请重新载入"),INVALID_INPUT:(globalThis.__dshTavernT?.("assetPackVoiceUi.a4669c76") ?? "内容不符合格式，没有保存"),REQUEST_FAILED:(globalThis.__dshTavernT?.("assetPackVoiceUi.0f03422a") ?? "请求失败，请稍后再试"),FORBIDDEN:(globalThis.__dshTavernT?.("assetPackVoiceUi.69425e74") ?? "没有权限")};
 // no code on the page — this page's sentence for a code, else the shared playerErrorText
 // (the host's plain Chinese sentence, Tavern `error` / TTS `message`); the code goes to the console.
 function voiceErrorText(e){const code=voiceCode(e);
   if(code.startsWith('MINIMAX_'))return describeTtsError(code);
-  return /^(?:AUDIO_|MEDIA_)/.test(code)&&!VOICE_ERRORS[code]||e?.name==='NotAllowedError'?previewErrorText(e):playerErrorText({code,message:String(e?.message||e||'')},{codes:VOICE_ERRORS,fallback:'声音请求失败，请检查语音后端后重试。'});}
+  return /^(?:AUDIO_|MEDIA_)/.test(code)&&!VOICE_ERRORS[code]||e?.name==='NotAllowedError'?previewErrorText(e):playerErrorText({code,message:String(e?.message||e||'')},{codes:VOICE_ERRORS,fallback:(globalThis.__dshTavernT?.("assetPackVoiceUi.f99b10f5") ?? "声音请求失败，请检查语音后端后重试。")});}
 // What the 试听 failure line offers: the 配音 page for a service problem, this source's settings for a voice problem.
 const VOICE_SERVICE_CODES=new Set(['SERVICE_REQUIRED','CREDENTIALS_REQUIRED','FISH_AUTH_FAILED','FISH_BILLING_REQUIRED','SERVICE_OFFLINE','INVALID_PATH','INVALID_CONFIG','PORT_OCCUPIED','PROCESS_EXITED','SERVICE_START_FAILED','TTS_DISABLED','QWEN_MODEL_NOT_FOUND']);
 // every 配音来源 can be chosen before it is set up; what a chosen source still
 // lacks, in plain words for screen readers only (R25: on screen the page shows it — an amber radio, the
 // empty field highlighted, 试听 off; the host answers MISSING_REFERENCE / VOICE_UNSET for it).
-const VOICE_UNSET_TEXT={'reference-list':'还没有参考音频','voice-id':'还没选声音',preset:'还没选在线声音'};
+const VOICE_UNSET_TEXT={'reference-list':(globalThis.__dshTavernT?.("assetPackVoiceUi.709ab9eb") ?? "还没有参考音频"),'voice-id':(globalThis.__dshTavernT?.("assetPackVoiceUi.fd51db78") ?? "还没选声音"),preset:(globalThis.__dshTavernT?.("assetPackVoiceUi.50f1f955") ?? "还没选在线声音")};
 // 浏览器朗读 without a voiceName is the system default voice: set up, never unset.
 const voiceSourceUnset=s=>s&&(s.kind==='reference-list'?!s.references.length:s.kind==='voice-id'?!s.voiceId:s.provider!=='browser'&&!s.voiceName)?VOICE_UNSET_TEXT[s.kind]:'';
 const VOICE_EDIT_CODES=new Set(['MISSING_REFERENCE','LANGUAGE_UNSUPPORTED','QWEN_VOICE_UNSUPPORTED','VOICE_NOT_FOUND','VOICE_UNSET']);
-const providerName=kind=>VOICE_PROVIDERS[kind]||'语音服务';
+const providerName=kind=>VOICE_PROVIDERS[kind]||(globalThis.__dshTavernT?.("assetPackVoiceUi.03eea68a") ?? "语音服务");
 // The one line that says why a voice is silent (⚠ chips, the 声音 property's tooltip).
 // A Latin service name gets spaces around it inside a Chinese sentence (缺少 Fish Audio API Key / 我的 MiniMax API Key 无效).
 const spacedName=name=>(/^[A-Za-z]/.test(name)?' ':'')+name+(/[A-Za-z0-9]$/.test(name)?' ':'');
@@ -50,10 +50,10 @@ function voiceIssueText(code,source){
   if(code.startsWith('MINIMAX_'))return describeTtsError(code);
   const name=spacedName(providerName(source?.provider));
   if(code==='SERVICE_REQUIRED')return VOICE_ERRORS.SERVICE_REQUIRED;
-  if(code==='CREDENTIALS_REQUIRED')return name.trimStart()+'缺少 API Key';
+  if(code==='CREDENTIALS_REQUIRED')return (globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.1f404469", { p0: name.trimStart() }) : (name.trimStart()+'缺少 API Key'));
   // a chosen source not set up yet says what to add, never a code.
   if(VOICE_EDIT_CODES.has(code)&&voiceSourceUnset(source))return voiceSourceUnset(source);
-  return VOICE_ERRORS[code]||'暂时不能发声';
+  return VOICE_ERRORS[code]||(globalThis.__dshTavernT?.("assetPackVoiceUi.a594d003") ?? "暂时不能发声");
 }
 const voiceLanguageName=tag=>FIGURE_VOICE_LANGUAGES.find(([id])=>id===tag||id===String(tag).split('-')[0])?.[1]||tag;
 // which languages a voice source can speak, from the provider and the voice
@@ -68,9 +68,9 @@ function voiceSourceLanguages(source){
   return VOICE_SOURCE_LANGUAGES[source.provider]||null;
 }
 const voiceSpeaks=(source,language)=>{const list=voiceSourceLanguages(source);return !list||list.includes(primaryLanguage(language));};
-const VOICE_BACKEND_LINK='去语音后端设置 ›';
-const VOICE_GUIDANCE_MAX=60,VOICE_GUIDANCE_HELP='自动素材的舞台助手给人物找声音时，会在所有已安装素材包的声音里，按「名称」和这句话搜关键词。写这个声音适合什么样的人，如「适合中年男性」「毒舌少女」，助手才搜得到、挑得对。';
-const VOICE_LANGUAGE_HELP='不是中文时，AI 会为这个角色额外写一句这门语言的台词用来配音，画面上仍显示中文。';
+const VOICE_BACKEND_LINK=(globalThis.__dshTavernT?.("assetPackVoiceUi.d9c6264e") ?? "去语音后端设置 ›");
+const VOICE_GUIDANCE_MAX=60,VOICE_GUIDANCE_HELP=(globalThis.__dshTavernT?.("assetPackVoiceUi.0de2d998") ?? "自动素材的舞台助手给人物找声音时，会在所有已安装素材包的声音里，按「名称」和这句话搜关键词。写这个声音适合什么样的人，如「适合中年男性」「毒舌少女」，助手才搜得到、挑得对。");
+const VOICE_LANGUAGE_HELP=(globalThis.__dshTavernT?.("assetPackVoiceUi.110cb37d") ?? "不是中文时，AI 会为这个角色额外写一句这门语言的台词用来配音，画面上仍显示中文。");
 const pickVoiceLanguage=(list,fallback='zh')=>(list||[]).map(l=>String(l).toLowerCase()).find(l=>VOICE_LANGUAGE_TAG.test(l))||fallback;
 const figureVoiceSpec=(pack,figure)=>figure.voice?pack.manifest.voiceLibrary?.voices?.[figure.voice.voice]||null:null;
 // The language a figure's voice speaks (effectiveVoiceLanguage: its own choice, else the voice's).
@@ -115,14 +115,14 @@ const voiceSourceId=(spec,binding)=>binding?.source===null?null:binding?.source?
 const voiceUsers=(pack,voiceId)=>Object.values(pack.figures||{}).filter(f=>f.voice?.voice===voiceId);
 // The catalog's set-up services (浏览器朗读 is its own); a service that offers no source kind is not listed.
 const catalogServices=catalog=>(catalog?.services||[]).filter(s=>s.kind!=='browser'&&s.sources.length);
-const voiceSourceLabel=source=>source.provider==='browser'?'浏览器朗读':providerName(source.provider)+(source.kind==='reference-list'?' · 参考音频克隆':source.kind==='voice-id'?' · 声音库':'');
+const voiceSourceLabel=source=>source.provider==='browser'?(globalThis.__dshTavernT?.("assetPackVoiceUi.1bc10dff") ?? "浏览器朗读"):providerName(source.provider)+(source.kind==='reference-list'?(globalThis.__dshTavernT?.("assetPackVoiceUi.21c10cb3") ?? " · 参考音频克隆"):source.kind==='voice-id'?(globalThis.__dshTavernT?.("assetPackVoiceUi.41edf8c9") ?? " · 声音库"):'');
 // The state of a service in 新建声音 / 编辑声音, in the words of 语音后端 (one set for every service): null, or ⚠ and why. A service not
 // checked yet is fine (a local server that idles starts when used). 浏览器朗读: ⚠ only on a device that cannot speak.
 // `unset`: the service of a voice being edited, when none of its kind is set up.
-const SERVICE_STATE_WORDS={'needs-key':'缺少 API Key','invalid-key':'API Key 无效',stopped:'未启动',rejected:'访问被拒绝',offline:'连不上'};
+const SERVICE_STATE_WORDS={'needs-key':(globalThis.__dshTavernT?.("common.1eb7b66c") ?? "缺少 API Key"),'invalid-key':(globalThis.__dshTavernT?.("common.f3a6b8a2") ?? "API Key 无效"),stopped:(globalThis.__dshTavernT?.("assetPackVoiceUi.5464aca4") ?? "未启动"),rejected:(globalThis.__dshTavernT?.("assetPackVoiceUi.ad3a5ffb") ?? "访问被拒绝"),offline:(globalThis.__dshTavernT?.("common.80d8dea3") ?? "连不上")};
 function voiceServiceState(service){
-  if(service.unset)return {warn:true,setup:true,text:'语音后端里还没有设置这个服务'};
-  if(service.kind==='browser')return typeof window==='undefined'||!window.speechSynthesis?{warn:true,text:'这台设备不支持'}:null;
+  if(service.unset)return {warn:true,setup:true,text:(globalThis.__dshTavernT?.("assetPackVoiceUi.11785165") ?? "语音后端里还没有设置这个服务")};
+  if(service.kind==='browser')return typeof window==='undefined'||!window.speechSynthesis?{warn:true,text:(globalThis.__dshTavernT?.("assetPackVoiceUi.07e79d29") ?? "这台设备不支持")}:null;
   const word=SERVICE_STATE_WORDS[service.state];
   return word?{warn:true,setup:true,text:word}:null;
 }
@@ -131,7 +131,7 @@ const voiceDisplayName=name=>String(name||'').replace(/^[a-z]{2,3}-[A-Z]{2}-/,''
 const sampleText=language=>VOICE_SAMPLES[String(language).split('-')[0]]||VOICE_SAMPLES.en;
 const freeSourceId=(spec,...names)=>{for(const n of names)if(!spec.sources[n])return n;let i=2;while(spec.sources[names[0]+i])i++;return names[0]+i;};
 const voiceBytes=n=>!Number.isFinite(n)?'':n<1024*1024?Math.max(1,Math.round(n/1024))+' KB':(n/1024/1024).toFixed(n<10*1024*1024?1:0)+' MB';
-const voiceSeconds=s=>!Number.isFinite(s)?'':s<60?(Math.round(s*10)/10)+' 秒':Math.floor(s/60)+' 分 '+Math.round(s%60)+' 秒';
+const voiceSeconds=s=>!Number.isFinite(s)?'':s<60?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.186d77ca", { p0: Math.round(s*10)/10 }) : ((Math.round(s*10)/10)+' 秒')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.096a68d6", { p0: Math.floor(s/60), p1: Math.round(s%60) }) : (Math.floor(s/60)+' 分 '+Math.round(s%60)+' 秒'));
 const tuneText=(def,v)=>def.unit==='x'?Number(v).toFixed(2)+'×':(v>0?'+':'')+v+'%';
 const cleanBinding=b=>{const next={...b};for(const k of Object.keys(next))if(next[k]===undefined)delete next[k];return next;};
 // ---------- data + preview plumbing ----------
@@ -149,10 +149,10 @@ function voiceTts(binding){if(!binding.tts?.call)throw voiceFailure('TTS_DISABLE
 // (`missing`: no such service is set up there). `serviceId`: one service of several of that kind (a row of its own).
 function voiceReadiness(catalog,provider,serviceId,portable){
   // Browser speech needs no service; a device without it says so.
-  if(provider==='browser')return typeof window!=='undefined'&&window.speechSynthesis?null:{warn:true,text:'这台设备不支持浏览器朗读'};
+  if(provider==='browser')return typeof window!=='undefined'&&window.speechSynthesis?null:{warn:true,text:(globalThis.__dshTavernT?.("assetPackVoiceUi.2ee6513a") ?? "这台设备不支持浏览器朗读")};
   if(!catalog||!provider)return null;
   const name=providerName(provider),mine=catalog.services.filter(s=>s.kind===provider&&(!serviceId||s.id===serviceId)&&(!portable||s.portable));
-  if(!mine.length)return {warn:true,setup:true,missing:true,text:'还没有在语音后端设置'+spacedName(name).trimEnd()};
+  if(!mine.length)return {warn:true,setup:true,missing:true,text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.7dad4f01", { p0: spacedName(name).trimEnd() }) : ('还没有在语音后端设置'+spacedName(name).trimEnd()))};
   if(mine.some(s=>!SERVICE_STATE_WORDS[s.state]))return null;
   const label=spacedName(mine[0].label||name).trimStart();
   return {warn:true,setup:true,text:label+SERVICE_STATE_WORDS[mine[0].state]};
@@ -230,7 +230,7 @@ function useVoicePreview(binding,speech){
   // for the dialog's sentence.
   async function serviceName(id,modelLabel){
     try{kinds.current||=binding.rpc('getAssetVoiceServices').then(r=>r.services||[]);const s=(await kinds.current).find(x=>x.id===id);
-      return s?providerName(s.kind)+(modelLabel?' · '+modelLabel+'（计费）':''):'付费语音服务';}catch(_){return '付费语音服务';}
+      return s?providerName(s.kind)+(modelLabel?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.e2832aec", { p0: modelLabel }) : (' · '+modelLabel+'（计费）')):''):(globalThis.__dshTavernT?.("assetPackVoiceUi.a2842b73") ?? "付费语音服务");}catch(_){return (globalThis.__dshTavernT?.("assetPackVoiceUi.a2842b73") ?? "付费语音服务");}
   }
   async function play(key,request,{label='',mood='',notice=''}={}){
     if(current.current?.key===key){stop();return;}
@@ -292,7 +292,7 @@ function useVoicePreview(binding,speech){
       await playPreviewAudio(run.audio,run.abort.signal);
       if(current.current===run&&!run.cancelled)setState({key,phase:'playing'});
     }catch(e){
-      if(fallback&&voiceCode(e)==='SAMPLE_UNAVAILABLE'&&current.current===run){stop();play(key,fallback.request,{label:fallback.label,notice:'这个声音的官方样例暂时取不到，改为合成一句短句试听。'});}
+      if(fallback&&voiceCode(e)==='SAMPLE_UNAVAILABLE'&&current.current===run){stop();play(key,fallback.request,{label:fallback.label,notice:(globalThis.__dshTavernT?.("assetPackVoiceUi.4c1891be") ?? "这个声音的官方样例暂时取不到，改为合成一句短句试听。")});}
       else failed(e);}
   }
   // Browser speech: the system speaks the sample itself — free, no job, outside the mixer
@@ -303,7 +303,7 @@ function useVoicePreview(binding,speech){
     const run={key,abort:new AbortController()},audio=browserSpeechClip(line,true);run.audio=audio;current.current=run;
     audio.onended=audio.onpause=()=>{if(current.current===run)stop();};
     audio.play().then(()=>{if(current.current===run){setState({key,phase:'playing'});speech?.speak(audio,mood);}},
-      ()=>{if(current.current===run){stop();setState({key,phase:'error',error:'这台设备不支持浏览器朗读',code:''});}});
+      ()=>{if(current.current===run){stop();setState({key,phase:'error',error:(globalThis.__dshTavernT?.("assetPackVoiceUi.2ee6513a") ?? "这台设备不支持浏览器朗读"),code:''});}});
   }
   const dialog=ask&&h(VoiceBillingDialog,{...ask,onCancel:()=>ask.resolve(false),onConfirm:quiet=>ask.resolve({quiet})});
   return {state,play,playSample,playBrowser,stop,dialog,of:key=>state?.key===key?state:null};
@@ -311,21 +311,21 @@ function useVoicePreview(binding,speech){
 // `service`: the billed service and model (「Fish Audio · Drama 3（计费）」). 「以后不再显示」 applies on 确认试听 only.
 function VoiceBillingDialog({label,service,notice,onConfirm,onCancel}) {
   const [quiet,setQuiet]=React.useState(false);
-  return h(Modal,{title:'付费试听',onClose:onCancel,closable:false,className:'ap-confirm ap-voice-dialog'},
-    h('p',null,(notice?notice+' ':'')+'试听'+(label?'「'+label+'」':'')+'会用'+spacedName(service)+'合成一句短句，按服务价格计费一次。'),
-    h(Actions,null,h(HideCheck,{checked:quiet,onToggle:()=>setQuiet(v=>!v)}),h(Button,{onClick:onCancel},'取消'),h(Button,{primary:true,onClick:()=>onConfirm(quiet)},'确认试听')));
+  return h(Modal,{title:(globalThis.__dshTavernT?.("assetPackVoiceUi.ebe26b99") ?? "付费试听"),onClose:onCancel,closable:false,className:'ap-confirm ap-voice-dialog'},
+    h('p',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.88aac7fd", { p0: notice?notice+' ':'', p1: label?'「'+label+'」':'', p2: spacedName(service) }) : ((notice?notice+' ':'')+'试听'+(label?'「'+label+'」':'')+'会用'+spacedName(service)+'合成一句短句，按服务价格计费一次。'))),
+    h(Actions,null,h(HideCheck,{checked:quiet,onToggle:()=>setQuiet(v=>!v)}),h(Button,{onClick:onCancel},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,onClick:()=>onConfirm(quiet)},(globalThis.__dshTavernT?.("assetPackVoiceUi.2ba0095e") ?? "确认试听"))));
 }
 function VoiceSharedDialog({figure,others,onPick}) {
   const names=others.map(f=>f.name).join('、');
-  return h(Modal,{title:'这个声音还有别的人物在用',onClose:()=>onPick(null),closable:false,className:'ap-confirm ap-voice-dialog'},
-    h('p',null,'「'+names+'」也在用这个声音。只改「'+figure.name+'」会复制一份给它单独用；一起修改会影响所有在用的人物。'),
-    h(Actions,null,h(Button,{onClick:()=>onPick(null)},'取消'),h(Button,{onClick:()=>onPick('all')},'一起修改'),h(Button,{primary:true,onClick:()=>onPick('copy')},'只改「'+figure.name+'」')));
+  return h(Modal,{title:(globalThis.__dshTavernT?.("assetPackVoiceUi.68a70a4e") ?? "这个声音还有别的人物在用"),onClose:()=>onPick(null),closable:false,className:'ap-confirm ap-voice-dialog'},
+    h('p',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.259f5d50", { p0: names, p1: figure.name }) : ('「'+names+'」也在用这个声音。只改「'+figure.name+'」会复制一份给它单独用；一起修改会影响所有在用的人物。'))),
+    h(Actions,null,h(Button,{onClick:()=>onPick(null)},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{onClick:()=>onPick('all')},(globalThis.__dshTavernT?.("assetPackVoiceUi.ece1b97f") ?? "一起修改")),h(Button,{primary:true,onClick:()=>onPick('copy')},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.2932ada1", { p0: figure.name }) : ('只改「'+figure.name+'」')))));
 }
 // Reference clips are WAV / MP3 only (the TTS reference contract); the bytes are checked here once, the pack checks again.
 async function prepareVoiceClip(file,limit){
   const bytes=new Uint8Array(await file.arrayBuffer()),ext=audioExt(bytes);
-  if(ext!=='wav'&&ext!=='mp3')throw new Error('参考音频只能是 WAV 或 MP3');
-  if(bytes.length>(limit||96*1024*1024))throw new Error(limit?'这里的单段参考音频不能超过 '+voiceBytes(limit):'音频过大（上限 96 MiB）');
+  if(ext!=='wav'&&ext!=='mp3')throw new Error((globalThis.__dshTavernT?.("assetPackVoiceUi.e9b9f9f1") ?? "参考音频只能是 WAV 或 MP3"));
+  if(bytes.length>(limit||96*1024*1024))throw new Error(limit?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.9b683422", { p0: voiceBytes(limit) }) : ('这里的单段参考音频不能超过 '+voiceBytes(limit))):(globalThis.__dshTavernT?.("common.ad07a0a6") ?? "音频过大（上限 96 MiB）"));
   return {bytes,descriptor:{ext,mime:AUDIO_MIME[ext],size:bytes.length}};
 }
 // Every pack write of the page goes through the modal's serialized CAS queue (commitVoice). An edit of the figure's
@@ -376,17 +376,17 @@ function useVoiceWriter({binding,pack,figure,commitVoice,setError,askShared}) {
 // ---------- small pieces ----------
 function VoicePlay({state,label,onClick,disabled,title,className=''}) {
   const on=!!state&&state.phase!=='error';
-  return h('button',{type:'button',className:'ap-icon-button ap-voice-play'+(className?' '+className:''),'aria-label':on?'停止试听':label,'aria-pressed':on,'data-state':state?.phase,
-      title:state?.phase==='error'?state.error:on?'停止试听':title||label,disabled:!!disabled&&!on,onClick},
+  return h('button',{type:'button',className:'ap-icon-button ap-voice-play'+(className?' '+className:''),'aria-label':on?(globalThis.__dshTavernT?.("assetPackVoiceUi.722acae5") ?? "停止试听"):label,'aria-pressed':on,'data-state':state?.phase,
+      title:state?.phase==='error'?state.error:on?(globalThis.__dshTavernT?.("assetPackVoiceUi.722acae5") ?? "停止试听"):title||label,disabled:!!disabled&&!on,onClick},
     state?.phase==='loading'?h(Spinner,{key:'voice'}):h(Glyph,{name:state?.phase==='error'?'warning':on?'stop':'play'}));
 }
 function VoiceWarn({children,action}) { return h('span',{className:'ap-voice-warn',role:'status'},h(Glyph,{name:'warning'}),h('span',null,children),action||null); }
 function VoiceLoading(props) { return h(PanelLoading,{count:4,...props}); }
-function VoiceLoadError({error,retry}) { return h('p',{className:'ap-voice-line-warn',role:'alert'},h(VoiceWarn,null,error),retry&&h(Button,{className:'ap-link',onClick:retry},'重试')); }
+function VoiceLoadError({error,retry}) { return h('p',{className:'ap-voice-line-warn',role:'alert'},h(VoiceWarn,null,error),retry&&h(Button,{className:'ap-link',onClick:retry},(globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))); }
 function VoiceMoodPick({rows,value,onPick,prefix}) {
   const row=rows.find(r=>r.id===value)||rows[0];
   if(!row)return null;
-  return h(Popover,{label:'试听差分',float:true,fit:true,className:'ap-voice-mood-anchor',trigger:({toggle,open})=>h('button',{type:'button',className:'ap-pick-pill ap-quiet-pick ap-voice-mood','aria-label':'试听差分：'+row.label,'aria-expanded':open,onClick:toggle},prefix&&h('span',{className:'ap-voice-mood-prefix'},prefix),h('span',{className:'ap-voice-dot','aria-hidden':true}),h('span',null,row.label),h(Glyph,{name:'chevDown'})),
+  return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.9a635800") ?? "试听差分"),float:true,fit:true,className:'ap-voice-mood-anchor',trigger:({toggle,open})=>h('button',{type:'button',className:'ap-pick-pill ap-quiet-pick ap-voice-mood','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.28392579", { p0: row.label }) : ('试听差分：'+row.label)),'aria-expanded':open,onClick:toggle},prefix&&h('span',{className:'ap-voice-mood-prefix'},prefix),h('span',{className:'ap-voice-dot','aria-hidden':true}),h('span',null,row.label),h(Glyph,{name:'chevDown'})),
     content:close=>rows.map(r=>h('button',{key:r.id,type:'button',role:'menuitemradio','aria-checked':r.id===row.id,className:'ap-menu-item',onClick:()=>{close();onPick(r.id);}},h('span',{className:'ap-voice-dot','aria-hidden':true}),h('span',null,r.label),r.id===row.id&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
 }
 // A 配音语言 as one short square in a voice row (中 / 日 / 英 …); the full name is its tooltip.
@@ -400,7 +400,7 @@ function VoiceFaces({binding,pack,figures,users}) {
   const list=figures?figures.map(f=>({key:f.id,name:f.name,el:h(FigureCastFace,{binding,packId:pack.manifest.id,figure:f,sprites:pack.sprites,avatar:figureAvatar(f,pack.sprites),label:f.name,className:'ap-vx-face',frame:'face'})})):
     (users||[]).map(u=>({key:u.id,name:u.name,el:h(Silhouette,{figure:u,className:'ap-vx-face'})}));
   if(!list.length)return null;
-  const names=list.map(x=>x.name).join('、')+' 在用';
+  const names=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.62c0fd08", { p0: list.map(x=>x.name).join('、') }) : (list.map(x=>x.name).join('、')+' 在用'));
   return h('span',{className:'ap-vx-faces',role:'img','aria-label':names,title:names},list.slice(0,3).map(x=>h(React.Fragment,{key:x.key},x.el)));
 }
 // The part of a name a search matched, in the accent colour (a plain substring; a width / 繁简 match is found but not marked).
@@ -413,7 +413,7 @@ function VoiceMarked({text,query}) {
 // picks it (`onPick`); ▶ only plays. `menu` (R9): the row's own menu — right click, Shift+F10, or a long press on touch
 // (useContextMenu, the library's one row menu).
 function VoiceListRow({name,query,lang,meta,end,current,picked,play,onPick,menu,label}) {
-  const rowMenu=useContextMenu({label:name+' 操作',content:menu||null});
+  const rowMenu=useContextMenu({label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: name }) : (name+' 操作')),content:menu||null});
   return h('li',{className:'ap-vx-row','data-current':current||undefined,'data-picked':picked||undefined},
     play||h('span',{className:'ap-vx-row-pad','aria-hidden':true}),
     h('button',{type:'button',className:'ap-vx-row-main','aria-label':label||name,'aria-current':current||undefined,'aria-pressed':picked===undefined?undefined:!!picked,
@@ -427,7 +427,7 @@ function VoiceListRow({name,query,lang,meta,end,current,picked,play,onPick,menu,
 // ▶ in a row: a small round button (the row's play, not the hero's).
 function VoiceRowPlay({state,label,onClick,disabled}) {
   const on=!!state&&state.phase!=='error';
-  return h('button',{type:'button',className:'ap-vx-row-play','aria-label':on?'停止试听':label,'aria-pressed':on,'data-state':state?.phase,title:state?.phase==='error'?state.error:on?'停止试听':label,disabled:!!disabled&&!on,onClick},
+  return h('button',{type:'button',className:'ap-vx-row-play','aria-label':on?(globalThis.__dshTavernT?.("assetPackVoiceUi.722acae5") ?? "停止试听"):label,'aria-pressed':on,'data-state':state?.phase,title:state?.phase==='error'?state.error:on?(globalThis.__dshTavernT?.("assetPackVoiceUi.722acae5") ?? "停止试听"):label,disabled:!!disabled&&!on,onClick},
     state?.phase==='loading'?h(Spinner,{key:'p'}):h(Glyph,{name:state?.phase==='error'?'warning':on?'stop':'play'}));
 }
 
@@ -435,18 +435,18 @@ function VoiceRowPlay({state,label,onClick,disabled}) {
 // one inline row 「声音 凛的声线 ›」 (InlineField link) that opens the figure on its 声音 tab.
 function FigureVoiceField({pack,figure,status,pillRef,onOpen}) {
   const spec=figureVoiceSpec(pack,figure),voice=figure.voice,muted=voice?.source===null,source=spec&&!muted?spec.sources[voiceSourceId(spec,voice)]:null;
-  const issue=source?status?.issues?.[0]:null,warn=issue&&voiceIssueText(issue.code,source),name=spec?spec.name:'通用声音';
-  return h(InlineField,{kind:'link',label:'声音',className:'is-voice',controlRef:pillRef,controlClassName:'ap-voice-pill',value:name,onOpen,
-    ariaLabel:'声音：'+name+(muted?'，不配音':'')+(warn?'，'+warn+'，暂不配音':''),title:'声音设置',
-    before:warn&&h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),after:muted&&h('span',{className:'ap-voice-pill-muted'},'不配音')});
+  const issue=source?status?.issues?.[0]:null,warn=issue&&voiceIssueText(issue.code,source),name=spec?spec.name:(globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音");
+  return h(InlineField,{kind:'link',label:(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音"),className:'is-voice',controlRef:pillRef,controlClassName:'ap-voice-pill',value:name,onOpen,
+    ariaLabel:(globalThis.__dshTavernT?.("assetPackVoiceUi.d68ed550") ?? "声音：")+name+(muted?(globalThis.__dshTavernT?.("assetPackVoiceUi.f793f600") ?? "，不配音"):'')+(warn?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.403d6a0e", { p0: warn }) : ('，'+warn+'，暂不配音')):''),title:(globalThis.__dshTavernT?.("common.453ef847") ?? "声音设置"),
+    before:warn&&h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),after:muted&&h('span',{className:'ap-voice-pill-muted'},(globalThis.__dshTavernT?.("assetPackVoiceUi.792127e0") ?? "不配音"))});
 }
 
 // 舞台设置 › 配音 › 角色声音: one row per figure of the card — face · name · what it speaks with (来源 · 音色 · 配音语言, or
 // 通用声音 / 不配音) · ▶ · ›. The row opens that figure's 声音 tab in the 素材库 (`onOpen(ref)`). `rows`: [{ref, pack, figure,
 // face}] in the stage's cast order. Why one cannot speak is the page's own ⚠ list above (StageVoiceProblems).
-function figureVoiceSummary(pack,figure,unvoiced='通用声音'){
+function figureVoiceSummary(pack,figure,unvoiced=(globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音")){
   const spec=figureVoiceSpec(pack,figure),voice=figure.voice;
-  if(voice?.source===null)return {quiet:true,text:'不配音'};
+  if(voice?.source===null)return {quiet:true,text:(globalThis.__dshTavernT?.("assetPackVoiceUi.792127e0") ?? "不配音")};
   if(!spec)return {quiet:true,text:unvoiced};
   const source=spec.sources[voiceSourceId(spec,voice)];
   const name=source.kind==='preset'?(source.voiceName?voiceDisplayName(source.voiceName):''):spec.name;
@@ -454,7 +454,7 @@ function figureVoiceSummary(pack,figure,unvoiced='通用声音'){
 }
 function CastVoiceList({binding,rows,label,unvoiced,onOpen}) {
   const preview=useVoicePreview(binding,null);
-  if(!rows.length)return h(EmptyState,{compact:true,noun:'人物',icon:h(Glyph,{name:'figures'})});
+  if(!rows.length)return h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),icon:h(Glyph,{name:'figures'})});
   return h(React.Fragment,null,h('ul',{className:'ap-cast-voices','aria-label':label},rows.map(row=>{
     const {ref,pack,figure,face}=row,id=ref.packId+'/'+ref.figureId,summary=figureVoiceSummary(pack,figure,unvoiced),key='cast:'+id,source=summary.source;
     const spec=source&&figureVoiceSpec(pack,figure),language=spec&&effectiveVoiceLanguage(figure.voice.language,spec.language);
@@ -462,10 +462,10 @@ function CastVoiceList({binding,rows,label,unvoiced,onOpen}) {
       preview.play(key,{packId:ref.packId,figureId:ref.figureId,expectedRevision:pack.revision},{label:figure.name});
     const open=()=>{preview.stop();onOpen(ref);};
     return h('li',{key:id,className:'ap-cast-voice'},
-      h('button',{type:'button',className:'ap-cast-voice-main','aria-label':figure.name+'：'+summary.text,title:'声音设置',onClick:open},
+      h('button',{type:'button',className:'ap-cast-voice-main','aria-label':figure.name+'：'+summary.text,title:(globalThis.__dshTavernT?.("common.453ef847") ?? "声音设置"),onClick:open},
         face,h('span',{className:'ap-cast-voice-name'},figure.name),
         h('span',{className:'ap-cast-voice-sum'+(summary.quiet?' is-quiet':'')},summary.text)),
-      source&&!voiceSourceUnset(source)&&h(VoicePlay,{state:preview.of(key),label:'试听「'+figure.name+'」',disabled:!binding.tts,onClick:play}),
+      source&&!voiceSourceUnset(source)&&h(VoicePlay,{state:preview.of(key),label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.4df00f1b", { p0: figure.name }) : ('试听「'+figure.name+'」')),disabled:!binding.tts,onClick:play}),
       h('span',{className:'ap-cast-voice-go','aria-hidden':true,onClick:open},h(Glyph,{name:'chevRight'})));})),
     preview.dialog);
 }
@@ -491,7 +491,7 @@ function useGeneralVoice(binding,revision){
 }
 // What a voice speaks with, in one line: its service's own name (語音后端) and the parameters saved in it.
 function voiceServiceName(catalog,source){
-  return source.provider==='browser'?'浏览器朗读':voiceSourceService(catalog,source)?.label||providerName(source.provider);
+  return source.provider==='browser'?(globalThis.__dshTavernT?.("assetPackVoiceUi.1bc10dff") ?? "浏览器朗读"):voiceSourceService(catalog,source)?.label||providerName(source.provider);
 }
 // The set-up service a source speaks through: the one it names; a portable official Fish voice, the one the 语音后端 marks
 // for it (portable, the service the host synthesizes with); else the only one of its kind.
@@ -512,7 +512,7 @@ const voiceSetParams=params=>Object.fromEntries(Object.entries(params||{}).filte
 // A new voice with the parameters chosen while making it: they are its 原声 tuning of that source.
 function voiceWithParams(spec,params){
   const own=voiceSetParams(params);
-  return Object.keys(own).length?{...spec,variants:{normal:{name:'原声',tuning:{[spec.defaultSource]:own}}}}:spec;
+  return Object.keys(own).length?{...spec,variants:{normal:{name:(globalThis.__dshTavernT?.("assetPackVoiceUi.7c300d0b") ?? "原声"),tuning:{[spec.defaultSource]:own}}}}:spec;
 }
 
 // ---------- the 声音 tab ----------
@@ -534,15 +534,15 @@ function VoiceTab({binding,pack,figure,rows,status,preview,speech,commitVoice,na
   const close=()=>{stop();setCreating(false);reset();};
   const tools=(guard=action=>action())=>h('span',{className:'ap-vx-name-tools'},
     h(VoicePicker,{binding,pack,figure,current:spec?voice.voice:null,muted,general:true,preview:player,candidate,generalVoice:general,services:readiness.services,
-      trigger:({open,toggle})=>h(Button,{'aria-expanded':open,disabled:writer.busy>0,onClick:toggle},'选择声音 ',h(Glyph,{name:'chevDown'})),
-      onPick:pick=>guard(async()=>{preview.stop();const done=await writer.pick(pick);if(done){reset();setNotice('已换成「'+pick.name+'」');}}),
+      trigger:({open,toggle})=>h(Button,{'aria-expanded':open,disabled:writer.busy>0,onClick:toggle},(globalThis.__dshTavernT?.("assetPackVoiceUi.2c62ba9c") ?? "选择声音 "),h(Glyph,{name:'chevDown'})),
+      onPick:pick=>guard(async()=>{preview.stop();const done=await writer.pick(pick);if(done){reset();setNotice((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.a4019b42", { p0: pick.name }) : ('已换成「'+pick.name+'」')));}}),
       onAdd:()=>guard(open),onDelete:id=>guard(()=>hiddenConfirms.has('asset-voice')?Promise.resolve(remove(id)).catch(e=>setError(errorText(e))):setRemoving(id)),setError}),
-    h(CatAddTile,{label:'新建声音',className:'ap-vx-new',onClick:()=>guard(open)}));
-  return h('div',{className:'ap-voice-page ap-vx-tab',role:'region','aria-label':figure.name+'的声音'},
+    h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.3afcaf8e") ?? "新建声音"),className:'ap-vx-new',onClick:()=>guard(open)}));
+  return h('div',{className:'ap-voice-page ap-vx-tab',role:'region','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.7daaa44b", { p0: figure.name }) : (figure.name+'的声音'))},
     !creating&&!spec&&error&&h('div',{role:'alert',className:'ap-alert ap-hint-chip ap-voice-error'},'\u26a0 ',error),
     creating||spec?h(VoiceEditor,{key:creating?'new':voice.voice+':'+version,inline:true,binding,pack,figure,language,readiness,preview:player,candidate,writer,openSettings,rows,clips,error,muted,
       edit:creating?null:{spec,sourceId},status:creating?null:status,tools:creating?null:tools,onClose:close,
-      onDone:(name,made)=>{close();setNotice(made?'已换成「'+name+'」':'已保存「'+name+'」');}}):
+      onDone:(name,made)=>{close();setNotice(made?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.a4019b42", { p0: name }) : ('已换成「'+name+'」')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.38857f6c", { p0: name }) : ('已保存「'+name+'」')));}}):
       h(VoiceCurrent,{binding,figure,preview:player,rows,readiness,openSettings,general,tools:tools()}),
     notice&&h('p',{className:'ap-notice ap-save-state',role:'status'},notice),
     removing&&h(VoiceDeleteDialog,{pack,voiceId:removing,onConfirm:()=>remove(removing),onClose:()=>setRemoving(null)}),
@@ -553,20 +553,20 @@ function VoiceDeleteDialog({pack,voiceId,onConfirm,onClose}) {
   const spec=pack.manifest.voiceLibrary?.voices?.[voiceId];
   if(!spec)return null;
   const users=voiceUsers(pack,voiceId).map(f=>f.name),clips=Object.values(spec.sources).reduce((n,s)=>n+(s.kind==='reference-list'?s.references.length:0),0);
-  const who=users.length?'删除后'+users.join('、')+'改用通用声音':'没有人物在用它';
-  return h(ConfirmDialog,{title:'删除声音「'+spec.name+'」？',confirmLabel:'删除',danger:true,hide:'asset-voice',onConfirm,onClose,
-    body:who+(clips?'，'+clips+' 段参考音频一起删除。':'。')});
+  const who=users.length?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.55d8a048", { p0: users.join('、') }) : ('删除后'+users.join('、')+'改用通用声音')):(globalThis.__dshTavernT?.("assetPackVoiceUi.253469df") ?? "没有人物在用它");
+  return h(ConfirmDialog,{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.44ee07e3", { p0: spec.name }) : ('删除声音「'+spec.name+'」？')),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true,hide:'asset-voice',onConfirm,onClose,
+    body:who+(clips?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.fb8caa6d", { p0: clips }) : ('，'+clips+' 段参考音频一起删除。')):'。')});
 }
 // 试听, one field: ▶ 试听 · the line it reads (editable; Enter plays) · 语气 (which 差分 speaks it; `rows` none: no 语气).
 // `text` null reads the `sample`. `off`: this cannot speak now (greyed); `disabled` also covers a missing 配音 plugin.
 function VoiceSay({state,text,sample,onText,rows,mood,onMood,off,disabled,title,onPlay}) {
   const playing=!!state&&state.phase!=='error';
-  return h('div',{className:'ap-vx-say',role:'group','aria-label':'试听'},
+  return h('div',{className:'ap-vx-say',role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.854b122e") ?? "试听")},
     h('button',{type:'button',className:'ap-vx-say-play','data-state':off?'off':state?.phase,'aria-pressed':playing,disabled:disabled&&!playing,title,onClick:onPlay},
-      state?.phase==='loading'?h(Spinner,{key:'go'}):h(Glyph,{name:playing?'stop':'play'}),h('span',null,playing?'停止':'试听')),
-    h('input',{className:'ap-vx-say-text','aria-label':'试听台词',placeholder:'写一句台词来试听',value:text??sample,maxLength:200,onChange:e=>onText(e.target.value),
+      state?.phase==='loading'?h(Spinner,{key:'go'}):h(Glyph,{name:playing?'stop':'play'}),h('span',null,playing?(globalThis.__dshTavernT?.("common.a17f70a8") ?? "停止"):(globalThis.__dshTavernT?.("assetPackVoiceUi.854b122e") ?? "试听"))),
+    h('input',{className:'ap-vx-say-text','aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.d568f96b") ?? "试听台词"),placeholder:(globalThis.__dshTavernT?.("assetPackVoiceUi.a6726019") ?? "写一句台词来试听"),value:text??sample,maxLength:200,onChange:e=>onText(e.target.value),
       onKeyDown:e=>{if(e.key==='Enter'&&!e.nativeEvent?.isComposing){e.preventDefault();if(!disabled)onPlay();}}}),
-    rows?.length>0&&h(VoiceMoodPick,{rows,value:mood,onPick:onMood,prefix:'语气'}));
+    rows?.length>0&&h(VoiceMoodPick,{rows,value:mood,onPick:onMood,prefix:(globalThis.__dshTavernT?.("assetPackVoiceUi.08208349") ?? "语气")}));
 }
 // The line 试听 was given, when it is not the sample.
 const voiceSayTyped=(text,sample)=>text!==null&&text.trim()&&text!==sample?text.trim():'';
@@ -580,16 +580,16 @@ function VoiceCurrent({binding,figure,preview,rows,readiness,openSettings,genera
   const goSet=()=>openSettings(source.provider,source.serviceId?{id:source.serviceId}:undefined);
   const play=()=>{
     if(!g||source?.provider==='browser')return preview.playBrowser(key,{voice:source?.voiceName||'',language,text:typed||sample,...(typeof rate==='number'?{rate}:{})},{mood});
-    return preview.play(key,{packId:g.ref.packId,figureId:g.ref.figureId,expectedRevision:g.pack.revision,...(typed?{text:typed}:{}),mood},{label:'通用声音',mood});
+    return preview.play(key,{packId:g.ref.packId,figureId:g.ref.figureId,expectedRevision:g.pack.revision,...(typed?{text:typed}:{}),mood},{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音"),mood});
   };
   const cannot=!!warn||!!g&&g.figure.voice.source===null||!!source&&source.provider!=='browser'&&!binding.tts;
   return h('section',{className:'ap-vx-inline ap-vx-fallback'},
-    h('div',{className:'ap-vx-ident'},h('h3',null,'通用声音'),tools),
-    warn?h('p',{className:'ap-vx-warn',role:'status'},h(VoiceWarn,{action:ready?.setup&&openSettings&&h(Button,{className:'ap-hint-chip',onClick:goSet},'去设置')},warn)):
-      h('div',{className:'ap-vx-meta'},[source?voiceServiceName(readiness.services,source):g?'不配音':'浏览器朗读',voiceLanguageName(primaryLanguage(language))].join(' · ')),
-    h(EmptyState,{text:'还没有专属声音',icon:h(Glyph,{name:'voice'})}),
+    h('div',{className:'ap-vx-ident'},h('h3',null,(globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音")),tools),
+    warn?h('p',{className:'ap-vx-warn',role:'status'},h(VoiceWarn,{action:ready?.setup&&openSettings&&h(Button,{className:'ap-hint-chip',onClick:goSet},(globalThis.__dshTavernT?.("assetPackVoiceUi.1f2998c9") ?? "去设置"))},warn)):
+      h('div',{className:'ap-vx-meta'},[source?voiceServiceName(readiness.services,source):g?(globalThis.__dshTavernT?.("assetPackVoiceUi.792127e0") ?? "不配音"):(globalThis.__dshTavernT?.("assetPackVoiceUi.1bc10dff") ?? "浏览器朗读"),voiceLanguageName(primaryLanguage(language))].join(' · ')),
+    h(EmptyState,{text:(globalThis.__dshTavernT?.("assetPackVoiceUi.8e32eb3d") ?? "还没有专属声音"),icon:h(Glyph,{name:'voice'})}),
     h(VoiceSay,{state,text,sample,onText:setText,rows,mood,onMood:setMood,off:cannot,disabled:cannot,onPlay:play}),
-    (state?.phase==='error'||preview.state?.phase==='error')&&h('p',{className:'ap-vx-try-error',role:'alert'},h(VoiceWarn,{action:state?.phase==='error'&&h(Button,{className:'ap-link',onClick:play},'重试')},'试听失败：'+(state?.error||preview.state.error))));
+    (state?.phase==='error'||preview.state?.phase==='error')&&h('p',{className:'ap-vx-try-error',role:'alert'},h(VoiceWarn,{action:state?.phase==='error'&&h(Button,{className:'ap-link',onClick:play},(globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.73184dc8", { p0: state?.error||preview.state.error }) : ('试听失败：'+(state?.error||preview.state.error))))));
 }
 
 // ---------- 选择声音 ----------
@@ -600,7 +600,7 @@ function VoiceCurrent({binding,figure,preview,rows,readiness,openSettings,genera
 // (plays, never picks) · name · 语言 · who
 // speaks with it; a click picks at once. This pack's voices carry their own menu (right click / long press,
 // R9) with 删除声音…. `onPick({kind, name, …})`: mute · general · own {id} · other {ref}.
-function VoicePicker({binding,pack,figure,current,muted=false,general=false,generalVoice,preview,candidate,trigger,onPick,onAdd,onDelete,setError,services,label='选择声音'}) {
+function VoicePicker({binding,pack,figure,current,muted=false,general=false,generalVoice,preview,candidate,trigger,onPick,onAdd,onDelete,setError,services,label=(globalThis.__dshTavernT?.("common.8187eb2d") ?? "选择声音")}) {
   const [query,setQuery]=React.useState(''),[open,setOpen]=React.useState({}),[wanted,setWanted]=React.useState(false);
   const catalogue=useVoiceLoad(()=>wanted?binding.service.listVoiceCatalogue():null,[binding,wanted,pack.revision],{keep:true});
   const q=query.trim(),needle=voiceNeedle(q),packId=pack.manifest.id;
@@ -609,7 +609,7 @@ function VoicePicker({binding,pack,figure,current,muted=false,general=false,gene
   const rowPlay=(spec,key,request,name)=>{
     const src=spec?.sources?.[spec.defaultSource];
     if(!src||voiceSourceUnset(src)||!request&&src.provider!=='browser')return null;
-    const label='试听「'+name+'」';
+    const label=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.4df00f1b", { p0: name }) : ('试听「'+name+'」'));
     if(src.provider==='browser')return h(VoiceRowPlay,{state:preview.of(key),label,onClick:()=>preview.playBrowser(key,{voice:src.voiceName,language:spec.language,text:sampleText(spec.language)})});
     return h(VoiceRowPlay,{state:preview.of(key),label,disabled:!binding.tts,onClick:()=>preview.play(key,request,{label:name})});
   };
@@ -617,61 +617,61 @@ function VoicePicker({binding,pack,figure,current,muted=false,general=false,gene
   // which service speaks a row (`services`: the voice services catalog), so voices of every service read apart.
   const served=spec=>{const src=services&&spec?.sources?.[spec.defaultSource];return src?voiceServiceName(services,src):'';};
   // a 通用声音 row also names its packs (`from`, the row's `packs`): the group mixes packs, one row stands for every copy.
-  const meta=(spec,from)=>[served(spec),from&&(from.length>1?'来自：'+from.join('、'):from[0])].filter(Boolean).join(' · ');
+  const meta=(spec,from)=>[served(spec),from&&(from.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.6688020c", { p0: from.join('、') }) : ('来自：'+from.join('、'))):from[0])].filter(Boolean).join(' · ');
   const ownRow=(close,from)=>({id,spec,users,label})=>h(VoiceListRow,{key:'p:'+id,name:label||spec.name,query:q,lang:castLanguage(spec.language),meta:meta(spec,from),current:!muted&&id===current,
     end:h(VoiceFaces,{binding,pack,figures:users}),play:rowPlay(spec,'pick:'+packId+':'+id,candidate(spec),spec.name),
     onPick:()=>!muted&&id===current?close():pick(close,{kind:'own',id,name:spec.name}),
-    menu:onDelete&&(closeMenu=>h(MenuItem,{danger:true,onClick:()=>{closeMenu();close();onDelete(id);}},'删除声音…'))});
+    menu:onDelete&&(closeMenu=>h(MenuItem,{danger:true,onClick:()=>{closeMenu();close();onDelete(id);}},(globalThis.__dshTavernT?.("assetPackVoiceUi.a8076fda") ?? "删除声音…")))});
   const otherRow=(close,from)=>v=>h(VoiceListRow,{key:v.ref.packId+'/'+v.ref.voiceId,name:v.label||v.name,query:q,lang:castLanguage(v.voiceSpec.language),meta:meta(v.voiceSpec,from&&v.packs),end:h(VoiceFaces,{users:v.users}),
     play:rowPlay(v.voiceSpec,'pick:'+v.ref.packId+':'+v.ref.voiceId,v.previewFigureId&&{packId:v.ref.packId,figureId:v.previewFigureId,expectedRevision:v.revision,voiceSpec:v.voiceSpec},v.name),
     onPick:()=>pick(close,{kind:'other',ref:v.ref,name:v.name})});
   const generalRow=close=>{
     const g=generalVoice?.spec?generalVoice:null,src=g&&g.spec.sources[voiceSourceId(g.spec,g.figure.voice)];
-    const play=g?rowPlay(g.spec,'pick:general',{packId:g.ref.packId,figureId:g.ref.figureId,expectedRevision:g.pack.revision},'通用声音'):null;
-    return h(VoiceListRow,{key:'general',name:'通用声音',current:!muted&&current===null,end:h('span',{className:'ap-vx-tag'},'默认'),play:src&&play,
-      onPick:()=>!muted&&current===null?close():pick(close,{kind:'general',name:'通用声音'})});
+    const play=g?rowPlay(g.spec,'pick:general',{packId:g.ref.packId,figureId:g.ref.figureId,expectedRevision:g.pack.revision},(globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音")):null;
+    return h(VoiceListRow,{key:'general',name:(globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音"),current:!muted&&current===null,end:h('span',{className:'ap-vx-tag'},(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认")),play:src&&play,
+      onPick:()=>!muted&&current===null?close():pick(close,{kind:'general',name:(globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音")})});
   };
   // 不配音: this figure's lines stay silent (a binding of {source:null}); only the 声音 tab (`general`) offers it.
-  const muteRow=close=>h(VoiceListRow,{key:'mute',name:'不配音',current:muted,onPick:()=>muted?close():pick(close,{kind:'mute',name:'不配音'})});
+  const muteRow=close=>h(VoiceListRow,{key:'mute',name:(globalThis.__dshTavernT?.("assetPackVoiceUi.792127e0") ?? "不配音"),current:muted,onPick:()=>muted?close():pick(close,{kind:'mute',name:(globalThis.__dshTavernT?.("assetPackVoiceUi.792127e0") ?? "不配音")})});
   const group=(name,rows,key)=>rows.length?h(React.Fragment,{key},h('h5',{className:'ap-vx-group'},name),h('ul',{className:'ap-vx-rows','aria-label':name},rows)):null;
   const fold=(id,name,count)=>h('button',{type:'button',key:id,className:'ap-vx-group is-fold','aria-expanded':!!open[id],onClick:()=>setOpen(o=>({...o,[id]:!o[id]}))},
     h('span',{className:'ap-vx-fold-name'},name),h('span',{className:'ap-vx-fold-count'},count),h(Glyph,{name:open[id]?'chevDown':'chevRight'}));
   const sharedRow=close=>v=>v.ref?otherRow(close,true)(v):ownRow(close,v.packs)(v);
-  const otherCount=others.reduce((n,g)=>n+g.items.length,0),ownName=general?'本包':pack.manifest.name;
+  const otherCount=others.reduce((n,g)=>n+g.items.length,0),ownName=general?(globalThis.__dshTavernT?.("assetPackVoiceUi.1a70be53") ?? "本包"):pack.manifest.name;
   const failed=catalogue.error&&!catalogue.value&&h(VoiceLoadError,{key:'error',error:catalogue.error,retry:catalogue.reload});
   const body=close=>{
     // The voice in use leads (the 不配音 row when silent; the 通用声音 row when no voice of its own), 不配音 follows when it is not.
     const inUse=muted?muteRow(close):now?ownRow(close)(now):general&&current===null?generalRow(close):null;
     const silent=general&&!muted?muteRow(close):null,generalHere=!muted&&current===null;
     if(q){
-      const groups=[group('当前',[muted?hit('不配音')&&inUse:now&&hit(now.spec.name,now.spec)&&inUse,silent&&hit('不配音')&&silent].filter(Boolean),'now'),
+      const groups=[group((globalThis.__dshTavernT?.("common.25e74dce") ?? "当前"),[muted?hit((globalThis.__dshTavernT?.("assetPackVoiceUi.792127e0") ?? "不配音"))&&inUse:now&&hit(now.spec.name,now.spec)&&inUse,silent&&hit((globalThis.__dshTavernT?.("assetPackVoiceUi.792127e0") ?? "不配音"))&&silent].filter(Boolean),'now'),
         group(ownName,own.filter(v=>hit(v.spec.name,v.spec)).map(ownRow(close)),'own'),
-        group('通用声音',shared.filter(v=>hit(v.spec?.name??v.name,v.spec||v.voiceSpec)).map(sharedRow(close)),'general'),
+        group((globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音"),shared.filter(v=>hit(v.spec?.name??v.name,v.spec||v.voiceSpec)).map(sharedRow(close)),'general'),
         ...others.map(g=>group(g.name,g.items.filter(v=>hit(v.name,v.voiceSpec)).map(otherRow(close)),g.id))].filter(Boolean);
-      return groups.length?groups:catalogue.value?h(EmptyState,{compact:true,noun:'声音',query:q,plain:true}):failed||h(VoiceLoading,{count:3});
+      return groups.length?groups:catalogue.value?h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音"),query:q,plain:true}):failed||h(VoiceLoading,{count:3});
     }
     // 通用声音 waits for the whole library, so it does not grow under the pointer once the other packs arrive.
     const library=catalogue.value?shared.map(sharedRow(close)):[],generalRows=[general&&!(generalHere&&inUse)&&generalRow(close),library].flat().filter(Boolean);
     return h(React.Fragment,null,
-      inUse&&group('当前',[inUse,silent].filter(Boolean),'now'),
+      inUse&&group((globalThis.__dshTavernT?.("common.25e74dce") ?? "当前"),[inUse,silent].filter(Boolean),'now'),
       own.length>0&&group(ownName,own.map(ownRow(close)),'own'),
-      generalRows.length>0&&group('通用声音',generalRows,'general'),
+      generalRows.length>0&&group((globalThis.__dshTavernT?.("assetPackVoiceUi.b16980ac") ?? "通用声音"),generalRows,'general'),
       failed||(!catalogue.value&&h(VoiceLoading,{count:2})),
-      catalogue.value&&otherCount>0&&fold('others','其他素材包',otherCount),
+      catalogue.value&&otherCount>0&&fold('others',(globalThis.__dshTavernT?.("assetPackVoiceUi.1613d10c") ?? "其他素材包"),otherCount),
       catalogue.value&&open.others&&others.map(g=>group(g.name,g.items.map(otherRow(close)),g.id)));
   };
   return h(React.Fragment,null,
     h(Popover,{label,float:true,fit:true,limit:560,className:'ap-vx-pick-anchor',
       trigger:({open:shown,toggle})=>trigger({open:shown,toggle:()=>{if(!shown){setWanted(true);setQuery('');}toggle();}}),
       content:close=>h('div',{className:'ap-vx-pick'},
-        h(PackSearchBox,{label:'搜索声音',value:query,placeholder:'搜索声音',onChange:setQuery,onKeyDown:voiceSearchKeys(query,()=>setQuery(''))}),
+        h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.d1799b72") ?? "搜索声音"),value:query,placeholder:(globalThis.__dshTavernT?.("assetPackVoiceUi.d1799b72") ?? "搜索声音"),onChange:setQuery,onKeyDown:voiceSearchKeys(query,()=>setQuery(''))}),
         h('div',{className:'ap-vx-pick-list'},body(close)),
-        onAdd&&h('div',{className:'ap-vx-pick-foot'},h(CatAddTile,{label:'新建声音',className:'ap-vx-add',onClick:()=>{close();onAdd();}})))}));
+        onAdd&&h('div',{className:'ap-vx-pick-foot'},h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.3afcaf8e") ?? "新建声音"),className:'ap-vx-add',onClick:()=>{close();onAdd();}})))}));
 }
 
 // ---------- Shared voice editor (figure page and 声音库) ----------
 // Only the presentation differs: inline service picker or the library's service rail. Both draft the same voice and clips.
-const BROWSER_SERVICE={id:'browser',kind:'browser',label:'浏览器朗读',sources:['preset']};
+const BROWSER_SERVICE={id:'browser',kind:'browser',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.1bc10dff") ?? "浏览器朗读"),sources:['preset']};
 // The kind of source a service's way of speaking is kept as.
 const voiceWayKind=(kind,mode)=>mode==='clone'?'reference-list':kind==='fish-audio'?'voice-id':'preset';
 // A voice keeps one source per service and way: the source of `spec` that speaks through `service` (voiceSourceService) in
@@ -695,7 +695,7 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   // the service clicked here; before any click the voice's own, else the first that can speak.
   const [chosen,setChosen]=React.useState(null);
   const service=services.find(s=>s.id===chosen)||own||(inline&&!spec0&&services.find(s=>!states[s.id]?.warn&&s.sources.includes('reference-list')))||services.find(s=>!states[s.id]?.warn)||services[0],kind=service.kind,state=states[service.id];
-  const ways=kind==='fish-audio'?[['library','声音库'],['clone','录音克隆']].filter(([id])=>service.sources.includes(voiceWayKind(kind,id))):[];
+  const ways=kind==='fish-audio'?[['library',(globalThis.__dshTavernT?.("assetPackVoiceUi.2197caf8") ?? "声音库")],['clone',(globalThis.__dshTavernT?.("assetPackVoiceUi.b3f4f568") ?? "录音克隆")]].filter(([id])=>service.sources.includes(voiceWayKind(kind,id))):[];
   // the voice's own source of this service in a way ([id, source]): what is shown here starts from it, and 保存 writes it back in place.
   const slotOf=m=>spec0?voiceSlot(spec0,readiness.services,service,voiceWayKind(kind,m),edit.sourceId):null;
   // the way shown first: the one the voice speaks with, on its own service; else the way this service has a source for.
@@ -720,7 +720,7 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   const clipSlot=service.id+'/clone',clipStart=()=>voiceClipItems((slotOf('clone')?.[1]||cloning)?.references);
   const [clipDrafts,setClipDrafts]=React.useState({}),items=clipDrafts[clipSlot]??clipStart();
   const setItems=next=>setClipDrafts(d=>{const list=d[clipSlot]??clipStart();return {...d,[clipSlot]:typeof next==='function'?next(list):next};});
-  const name=named??(spec0?spec0.name:mode==='clone'?figure.name+'的声音':picked?.name||'');
+  const name=named??(spec0?spec0.name:mode==='clone'?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.7daaa44b", { p0: figure.name }) : (figure.name+'的声音')):picked?.name||'');
   const pick=choice=>{patch({picked:choice});
     // a voice that does not speak the 配音语言 chosen here brings its own.
     if(choice?.languages?.length&&!choice.languages.some(l=>primaryLanguage(l)===primaryLanguage(lang)))setLang(pickVoiceLanguage(choice.languages,lang));};
@@ -756,7 +756,7 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
     Object.assign(next,{name:name.trim(),language:lang,defaultSource:sid});next.sources[sid]=source;
     const tuning={...next.variants?.normal?.tuning},set=voiceSetParams(params);
     if(Object.keys(set).length)tuning[sid]=set;else delete tuning[sid];
-    if(Object.keys(tuning).length)next.variants={...next.variants,normal:{name:'原声',...next.variants?.normal,tuning}};
+    if(Object.keys(tuning).length)next.variants={...next.variants,normal:{name:(globalThis.__dshTavernT?.("assetPackVoiceUi.7c300d0b") ?? "原声"),...next.variants?.normal,tuning}};
     else if(next.variants?.normal)delete next.variants.normal.tuning;
     return next;
   }
@@ -799,75 +799,75 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   React.useEffect(()=>{newHeading.current?.focus();},[]);
   const guard=action=>{if(busy)return;if(dirty||items.some(it=>it.url))setLeaving(()=>action);else action();};
   const leave=()=>guard(onClose);
-  const go=state?.setup&&openSettings&&h(Button,{className:'ap-hint-chip',onClick:()=>guard(()=>openSettings(kind,service.unset?undefined:{id:service.id}))},service.unset?VOICE_BACKEND_LINK:'去设置');
+  const go=state?.setup&&openSettings&&h(Button,{className:'ap-hint-chip',onClick:()=>guard(()=>openSettings(kind,service.unset?undefined:{id:service.id}))},service.unset?VOICE_BACKEND_LINK:(globalThis.__dshTavernT?.("assetPackVoiceUi.1f2998c9") ?? "去设置"));
   const lacks=state?.warn&&h('p',{className:'ap-vx-warn',role:'status'},h(Glyph,{name:'warning'}),h('span',null,state.text),go||null);
   const common={binding,figure,service,serviceKind:kind,bind,language:lang,preview,candidate,picked,onPick:pick,withParams:spec=>voiceWithParams(spec,params),params};
   const pane=mode==='clone'?null:state?.warn?lacks:kind==='fish-audio'?h(VoiceAddFish,{...common,key:service.id,current:kept?.[1].voiceId}):
     h(VoiceAddVoices,{...common,key:service.id,current:kept?.[1].voiceName,model,onModel:id=>patch({model:id}),onModels:list=>setListed(all=>({...all,[service.id]:list}))});
   // kept mounted while another way is looked at: clips added here stay playable until the dialog goes.
-  const references=(mode==='clone'||Object.keys(clipDrafts).length>0)&&h('div',{hidden:mode!=='clone'||undefined},h(StageSection,{title:'参考音频',meta:items.length||undefined,foldKey:'voice/references'},
+  const references=(mode==='clone'||Object.keys(clipDrafts).length>0)&&h('div',{hidden:mode!=='clone'||undefined},h(StageSection,{title:(globalThis.__dshTavernT?.("assetPackVoiceUi.ebd234c7") ?? "参考音频"),meta:items.length||undefined,foldKey:'voice/references'},
     h(VoiceCloneClips,{binding,pack,items,setItems,language:lang,clips,disabled:busy,setError:setProblem,onPlay:()=>preview.stop()})));
   const defs=VOICE_TUNING[kind]||[],modelOptions=models.map(m=>({id:m.id,label:m.label||m.id}));
   // 默认（S2.1 Pro Free） first; the default model itself is not listed again below it.
-  const modelPick=fallback?{value:model,options:[{id:'',label:(modelOptions.find(m=>m.id===fallback)?.label||fallback)+'（服务默认）'},...modelOptions.filter(m=>m.id!==fallback||m.id===model)]}:
-    {value:model||(kind==='fish-audio'?models[0]?.id:''),options:kind==='fish-audio'||custom?modelOptions:[{id:'',label:'默认模型'},...modelOptions]};
+  const modelPick=fallback?{value:model,options:[{id:'',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.1e64caa1", { p0: modelOptions.find(m=>m.id===fallback)?.label||fallback }) : ((modelOptions.find(m=>m.id===fallback)?.label||fallback)+'（服务默认）'))},...modelOptions.filter(m=>m.id!==fallback||m.id===model)]}:
+    {value:model||(kind==='fish-audio'?models[0]?.id:''),options:kind==='fish-audio'||custom?modelOptions:[{id:'',label:(globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型")},...modelOptions]};
   // the clips go along to another service that clones and has none of its own yet.
   const carries=s=>s.id!==service.id&&items.length>0&&s.sources.includes('reference-list')&&!clipDrafts[s.id+'/clone']&&!(spec0&&voiceSlot(spec0,readiness.services,s,'reference-list',edit.sourceId));
   // a voice that cannot speak the 配音语言 chosen here says so before it is saved.
   const speaker=mode==='clone'?{provider:kind}:picked?picked.spec.sources[picked.spec.defaultSource]:kept?.[1];
   const failed=preview.state?.phase==='error'?preview.state:null;
   const issue=!muted&&!dirty&&!state?.warn&&status?.issues?.[0];
-  const said=problem||error||(failed?'试听失败：'+failed.error:'')||(issue?voiceIssueText(issue.code,source0):speaker&&!state?.warn&&!voiceSpeaks(speaker,lang)?'这个声音不支持'+voiceLanguageName(primaryLanguage(lang)):'');
-  const title=spec0?'当前声音':'新建声音',available=readiness.loaded||!!readiness.error;
+  const said=problem||error||(failed?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.73184dc8", { p0: failed.error }) : ('试听失败：'+failed.error)):'')||(issue?voiceIssueText(issue.code,source0):speaker&&!state?.warn&&!voiceSpeaks(speaker,lang)?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.a6cadfe3", { p0: voiceLanguageName(primaryLanguage(lang)) }) : ('这个声音不支持'+voiceLanguageName(primaryLanguage(lang)))):'');
+  const title=spec0?(globalThis.__dshTavernT?.("assetPackVoiceUi.0a9ff9de") ?? "当前声音"):(globalThis.__dshTavernT?.("assetPackVoiceUi.3afcaf8e") ?? "新建声音"),available=readiness.loaded||!!readiness.error;
   // the issue shown is one the 语音后端 fixes: the button opens it at this voice's service (the page this window closes for comes back set up).
-  const fixIssue=issue&&said===voiceIssueText(issue.code,source0)&&VOICE_SERVICE_CODES.has(issue.code)&&openSettings&&source0&&source0.provider!=='browser'?h(Button,{className:'ap-hint-chip',onClick:()=>guard(()=>openSettings(source0.provider,source0.serviceId?{id:source0.serviceId}:own&&!own.unset?{id:own.id}:undefined))},'去设置'+spacedName(providerName(source0.provider)).trimEnd()):null;
+  const fixIssue=issue&&said===voiceIssueText(issue.code,source0)&&VOICE_SERVICE_CODES.has(issue.code)&&openSettings&&source0&&source0.provider!=='browser'?h(Button,{className:'ap-hint-chip',onClick:()=>guard(()=>openSettings(source0.provider,source0.serviceId?{id:source0.serviceId}:own&&!own.unset?{id:own.id}:undefined))},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.99bda5b0", { p0: spacedName(providerName(source0.provider)).trimEnd() }) : ('去设置'+spacedName(providerName(source0.provider)).trimEnd()))):null;
   const controlsAboveVoices=inline&&available&&mode==='library'&&!state?.warn;
   const cannot=!ready||!!state?.warn||busy||kind!=='browser'&&(!binding.tts||!figure.id);
   const foot=h('div',{className:'ap-vx-add-foot'},
     h(VoiceSay,{state:sayState,text,sample,onText:setText,rows,mood,onMood:setMood,off:cannot,disabled:cannot,onPlay:say}),
     h('div',{className:'ap-vx-save'},
-      dirty&&h('span',{className:'ap-save-state'},'有未保存的修改'),
-      inline&&(!spec0||dirty)&&h(Button,{disabled:busy,onClick:leave},'取消'),
-      h(Button,{primary:true,disabled:!available||!ready||hasMissingText||busy||!!spec0&&!dirty,onClick:use},busy?'正在保存…':spec0?'保存':inline?'保存并绑定':'使用')));
+      dirty&&h('span',{className:'ap-save-state'},(globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改")),
+      inline&&(!spec0||dirty)&&h(Button,{disabled:busy,onClick:leave},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+      h(Button,{primary:true,disabled:!available||!ready||hasMissingText||busy||!!spec0&&!dirty,onClick:use},busy?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):spec0?(globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"):inline?(globalThis.__dshTavernT?.("assetPackVoiceUi.a7ff39b7") ?? "保存并绑定"):(globalThis.__dshTavernT?.("common.0e2d3a3c") ?? "使用"))));
   const choose=id=>{preview.stop();setChosen(id);};
-  const servicePick=h(VoiceOptionPick,{label:'语音服务',value:service.id,options:services.map(s=>({id:s.id,label:s.label||providerName(s.kind)})),onPick:choose});
-  const nav=h('nav',{className:'ap-vx-nav','aria-label':'语音服务'},
-        h('div',{role:'tablist','aria-orientation':'vertical','aria-label':'语音服务',className:'ap-vx-nav-list'},services.map(s=>h('button',{key:s.id,type:'button',role:'tab','aria-selected':s.id===service.id,className:'ap-vx-nav-item','data-current':s.id===service.id||undefined,onClick:()=>choose(s.id)},
+  const servicePick=h(VoiceOptionPick,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.03eea68a") ?? "语音服务"),value:service.id,options:services.map(s=>({id:s.id,label:s.label||providerName(s.kind)})),onPick:choose});
+  const nav=h('nav',{className:'ap-vx-nav','aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.03eea68a") ?? "语音服务")},
+        h('div',{role:'tablist','aria-orientation':'vertical','aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.03eea68a") ?? "语音服务"),className:'ap-vx-nav-list'},services.map(s=>h('button',{key:s.id,type:'button',role:'tab','aria-selected':s.id===service.id,className:'ap-vx-nav-item','data-current':s.id===service.id||undefined,onClick:()=>choose(s.id)},
           h('span',null,s.label||providerName(s.kind)),
-          carries(s)&&h('span',{className:'ap-vx-nav-clips',role:'img','aria-label':items.length+' 段参考音频一起带过去',title:items.length+' 段参考音频一起带过去'},h(Glyph,{name:'mic'}),items.length),
+          carries(s)&&h('span',{className:'ap-vx-nav-clips',role:'img','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.9c91b9cf", { p0: items.length }) : (items.length+' 段参考音频一起带过去')),title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.9c91b9cf", { p0: items.length }) : (items.length+' 段参考音频一起带过去'))},h(Glyph,{name:'mic'}),items.length),
           states[s.id]?.warn&&h('span',{className:'ap-vx-nav-warn',role:'img','aria-label':states[s.id].text,title:states[s.id].text},h(Glyph,{name:'warning'}))))),
-        openSettings&&h(Button,{className:'ap-link ap-vx-nav-foot',onClick:()=>guard(()=>openSettings(null))},'语音后端 ›'));
+        openSettings&&h(Button,{className:'ap-link ap-vx-nav-foot',onClick:()=>guard(()=>openSettings(null))},(globalThis.__dshTavernT?.("assetPackVoiceUi.5b5cb928") ?? "语音后端 ›")));
   const identity=h('div',{className:'ap-vx-ident'},
     h('div',{className:'ap-vx-rename',onBlur:()=>setNaming(false),onKeyDown:e=>{if(naming&&(e.key==='Enter'||e.key==='Escape')){e.stopPropagation();setNaming(false);}}},
-      naming?h(CommitInput,{className:'ap-vx-name-input','aria-label':'声音名称',autoFocus:true,value:name,maxLength:60,onCommit:v=>setNamed(v.trim()||null)}):
-        h('button',{type:'button',className:'ap-vx-name','aria-label':'重命名：'+(name||'新声音'),title:'重命名','data-empty':!name||undefined,onClick:()=>setNaming(true)},h('span',null,name||'新声音'),h(Glyph,{name:'edit'}))),
+      naming?h(CommitInput,{className:'ap-vx-name-input','aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.929c6268") ?? "声音名称"),autoFocus:true,value:name,maxLength:60,onCommit:v=>setNamed(v.trim()||null)}):
+        h('button',{type:'button',className:'ap-vx-name','aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.6ca0ef09") ?? "重命名：")+(name||(globalThis.__dshTavernT?.("assetPackVoiceUi.5aab981a") ?? "新声音")),title:(globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"),'data-empty':!name||undefined,onClick:()=>setNaming(true)},h('span',null,name||(globalThis.__dshTavernT?.("assetPackVoiceUi.5aab981a") ?? "新声音")),h(Glyph,{name:'edit'}))),
     tools?.(guard));
-  const settings=(!state?.warn||mode==='clone')&&h('div',{className:'ap-vx-set',role:'group','aria-label':'设置'},
-          models.length>1&&h(React.Fragment,null,h('span',{className:'ap-vx-set-label'},'模型'),
-            h('span',{className:'ap-vx-model'},h(VoiceOptionPick,{label:'模型',...modelPick,onPick:id=>patch({model:id})}),
-              fallback&&openSettings&&h(Button,{className:'ap-link',onClick:()=>guard(()=>openSettings(kind,{id:service.id}))},'语音后端 ›'))),
-          !inline&&h(React.Fragment,null,h('span',{className:'ap-vx-set-label'},'配音语言'),
-            h(VoiceLanguagePick,{value:lang,defaultValue:spec0?effectiveVoiceLanguage('',spec0.language):undefined,label:'配音语言',icon:'language',title:VOICE_LANGUAGE_HELP,onPick:setLang})),
+  const settings=(!state?.warn||mode==='clone')&&h('div',{className:'ap-vx-set',role:'group','aria-label':(globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置")},
+          models.length>1&&h(React.Fragment,null,h('span',{className:'ap-vx-set-label'},(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")),
+            h('span',{className:'ap-vx-model'},h(VoiceOptionPick,{label:(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"),...modelPick,onPick:id=>patch({model:id})}),
+              fallback&&openSettings&&h(Button,{className:'ap-link',onClick:()=>guard(()=>openSettings(kind,{id:service.id}))},(globalThis.__dshTavernT?.("assetPackVoiceUi.5b5cb928") ?? "语音后端 ›")))),
+          !inline&&h(React.Fragment,null,h('span',{className:'ap-vx-set-label'},(globalThis.__dshTavernT?.("assetPackVoiceUi.7bfcdd1d") ?? "配音语言")),
+            h(VoiceLanguagePick,{value:lang,defaultValue:spec0?effectiveVoiceLanguage('',spec0.language):undefined,label:(globalThis.__dshTavernT?.("assetPackVoiceUi.7bfcdd1d") ?? "配音语言"),icon:'language',title:VOICE_LANGUAGE_HELP,onPick:setLang})),
           defs.length>0&&h(VoiceParams,{binding,kind,defs,params,setParams:change=>patch({params:change(params)}),voiceName:picked?picked.spec.sources[picked.spec.defaultSource].voiceName:kept?.[1].voiceName}));
   const body=h('div',{className:'ap-vx-pane',inert:busy||undefined},
-        said&&h('p',{className:'ap-vx-try-error',role:'alert'},h(VoiceWarn,{action:failed?h(Button,{className:'ap-link',onClick:failed.key===sayKey?say:preview.stop},failed.key===sayKey?'重试':'关闭'):fixIssue},said)),
+        said&&h('p',{className:'ap-vx-try-error',role:'alert'},h(VoiceWarn,{action:failed?h(Button,{className:'ap-link',onClick:failed.key===sayKey?say:preview.stop},failed.key===sayKey?(globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"):(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")):fixIssue},said)),
         available&&h(React.Fragment,null,
-        ways.length>1&&h('div',{className:'ap-vx-pane-tools'},h(Segmented,{label:'方式',className:'ap-vx-ways',value:mode,options:ways,onChange:id=>{preview.stop();setModes(m=>({...m,[service.id]:id}));}})),
+        ways.length>1&&h('div',{className:'ap-vx-pane-tools'},h(Segmented,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.af908096") ?? "方式"),className:'ap-vx-ways',value:mode,options:ways,onChange:id=>{preview.stop();setModes(m=>({...m,[service.id]:id}));}})),
         controlsAboveVoices&&settings,controlsAboveVoices&&foot,
         mode==='clone'&&lacks,pane,references,
         !controlsAboveVoices&&settings),
         !available&&h(VoiceLoading,{count:2}));
-  const confirm=leaving&&h(ConfirmDialog,{title:'不保存声音的修改？',confirmLabel:'不保存',danger:true,onConfirm:async()=>{const action=leaving;setLeaving(null);await action();},onClose:()=>setLeaving(null),body:'这次改动不会留下。'});
+  const confirm=leaving&&h(ConfirmDialog,{title:(globalThis.__dshTavernT?.("assetPackVoiceUi.40258077") ?? "不保存声音的修改？"),confirmLabel:(globalThis.__dshTavernT?.("assetPackVoiceUi.95a2fe4a") ?? "不保存"),danger:true,onConfirm:async()=>{const action=leaving;setLeaving(null);await action();},onClose:()=>setLeaving(null),body:(globalThis.__dshTavernT?.("assetPackVoiceUi.4acc1636") ?? "这次改动不会留下。")});
   if(inline)return h('section',{className:'ap-vx-inline','aria-label':title,
     onKeyDown:e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!leaving&&(!spec0||dirty)){e.preventDefault();e.stopPropagation();leave();}}},
     !spec0&&h('h3',{ref:newHeading,tabIndex:-1},title),spec0&&identity,
-    h('div',{className:'ap-vx-meta'},available&&servicePick,available&&h(VoiceLanguagePick,{value:lang,defaultValue:spec0?effectiveVoiceLanguage('',spec0.language):undefined,label:'配音语言',icon:'language',title:VOICE_LANGUAGE_HELP,onPick:setLang})),
+    h('div',{className:'ap-vx-meta'},available&&servicePick,available&&h(VoiceLanguagePick,{value:lang,defaultValue:spec0?effectiveVoiceLanguage('',spec0.language):undefined,label:(globalThis.__dshTavernT?.("assetPackVoiceUi.7bfcdd1d") ?? "配音语言"),icon:'language',title:VOICE_LANGUAGE_HELP,onPick:setLang})),
     !spec0&&identity,body,!controlsAboveVoices&&foot,confirm);
-  return h(Modal,{title:'声音库',onClose:leave,busy,className:'ap-vx-add-modal',initialFocus:'dialog',
-    head:h('header',null,h('h2',null,'声音库'),h('span',{className:'ap-vx-add-tools'},
-      spec0&&onDelete&&h(Popover,{label:'声音操作',className:'ap-voice-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:'声音操作','aria-expanded':open,onClick:toggle}),
-        content:close=>h(MenuItem,{danger:true,onClick:()=>{close();guard(onDelete);}},'删除声音…')}),
-      h(IconButton,{icon:'close',label:'关闭',disabled:busy,onClick:leave}))),foot},
+  return h(Modal,{title:(globalThis.__dshTavernT?.("assetPackVoiceUi.2197caf8") ?? "声音库"),onClose:leave,busy,className:'ap-vx-add-modal',initialFocus:'dialog',
+    head:h('header',null,h('h2',null,(globalThis.__dshTavernT?.("assetPackVoiceUi.2197caf8") ?? "声音库")),h('span',{className:'ap-vx-add-tools'},
+      spec0&&onDelete&&h(Popover,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.a5b43d99") ?? "声音操作"),className:'ap-voice-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.a5b43d99") ?? "声音操作"),'aria-expanded':open,onClick:toggle}),
+        content:close=>h(MenuItem,{danger:true,onClick:()=>{close();guard(onDelete);}},(globalThis.__dshTavernT?.("assetPackVoiceUi.a8076fda") ?? "删除声音…"))}),
+      h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),disabled:busy,onClick:leave}))),foot},
     h('div',{className:'ap-vx-add-cols'},nav,identity,body),confirm);
 }
 function VoiceAddDialog(props){return h(VoiceEditor,props);}
@@ -879,9 +879,9 @@ function VoiceParams({binding,kind,defs,params,setParams,voiceName}) {
   const set=(key,value)=>setParams(p=>{const next={...p};if(value===null||value===undefined||value==='')delete next[key];else next[key]=value;return next;});
   return defs.map(def=>{
     const label=h('span',{className:'ap-vx-set-label'},def.label);
-    if(def.kind==='text')return h(React.Fragment,{key:def.key},label,h(InlineField,{kind:'text',label:def.label,hideLabel:true,className:'ap-vx-param-text',value:params[def.key]||'',placeholder:'例：语气轻快，带一点撒娇',maxLength:200,onCommit:v=>set(def.key,v.trim())}));
+    if(def.kind==='text')return h(React.Fragment,{key:def.key},label,h(InlineField,{kind:'text',label:def.label,hideLabel:true,className:'ap-vx-param-text',value:params[def.key]||'',placeholder:(globalThis.__dshTavernT?.("assetPackVoiceUi.891fea7f") ?? "例：语气轻快，带一点撒娇"),maxLength:200,onCommit:v=>set(def.key,v.trim())}));
     if(def.kind==='style')return h(React.Fragment,{key:def.key},label,
-      h(VoiceOptionPick,{label:def.label,value:params.style||'',options:[{id:'',label:'默认'},...styles.map(s=>({id:s,label:s}))],onPick:id=>set('style',id||null)}));
+      h(VoiceOptionPick,{label:def.label,value:params.style||'',options:[{id:'',label:(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认")},...styles.map(s=>({id:s,label:s}))],onPick:id=>set('style',id||null)}));
     const value=Number.isFinite(params[def.key])?params[def.key]:def.base;
     return h(React.Fragment,{key:def.key},label,
       h(Slider,{className:'ap-tune',label:def.label,min:def.min,max:def.max,step:def.step,value,reset:def.base,valueText:v=>tuneText(def,v),output:v=>tuneText(def,v),outputClassName:'ap-tune-value',onCommit:v=>set(def.key,v===def.base?null:v)}));
@@ -905,39 +905,39 @@ function VoiceAddResults({rows,picked,current,onPick,empty,label,loading}) {
       const on=picked?picked.key===r.key:current!==undefined&&r.voice===current;
       return h(VoiceListRow,{key:r.key,name:r.name,meta:r.meta,end:r.end,picked:on,play:r.play,onPick:()=>onPick(picked?.key===r.key?null:{key:r.key,spec:r.spec,name:r.name,languages:r.languages})});
     })),
-    pageCount>1&&h('nav',{className:'ap-vx-pagination','aria-label':'音色分页'},
-      h(Button,{disabled:visiblePage===0,onClick:()=>setPage(visiblePage-1)},'上一页'),
+    pageCount>1&&h('nav',{className:'ap-vx-pagination','aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.636cbdbc") ?? "音色分页")},
+      h(Button,{disabled:visiblePage===0,onClick:()=>setPage(visiblePage-1)},(globalThis.__dshTavernT?.("common.b41561d8") ?? "上一页")),
       h('span',{role:'status'},(visiblePage+1)+' / '+pageCount),
-      h(Button,{disabled:visiblePage===pageCount-1,onClick:()=>setPage(visiblePage+1)},'下一页')));
+      h(Button,{disabled:visiblePage===pageCount-1,onClick:()=>setPage(visiblePage+1)},(globalThis.__dshTavernT?.("common.67a246a3") ?? "下一页"))));
 }
 // 配音语言 filter of a voice list: the figure's language first, 「所有语言」 lists every voice.
 function VoiceLangFilter({value,onPick}) {
-  return h(VoiceFilterPick,{label:'列出的语言',value,icon:'language',options:[{id:'',label:'所有语言'},...VOICE_LANGUAGE_CHOICES.map(([id,name,en])=>({id,label:name,words:[en]}))],onPick,className:'ap-vx-lang-filter'});
+  return h(VoiceFilterPick,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.818865ba") ?? "列出的语言"),value,icon:'language',options:[{id:'',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.e4e45201") ?? "所有语言")},...VOICE_LANGUAGE_CHOICES.map(([id,name,en])=>({id,label:name,words:[en]}))],onPick,className:'ap-vx-lang-filter'});
 }
-const VOICE_GENDER_SHORT={female:'女',male:'男',neutral:'中性'};
+const VOICE_GENDER_SHORT={female:(globalThis.__dshTavernT?.("assetPackVoiceUi.26bc8496") ?? "女"),male:(globalThis.__dshTavernT?.("assetPackVoiceUi.51625d90") ?? "男"),neutral:(globalThis.__dshTavernT?.("assetPackVoiceUi.3896eb7e") ?? "中性")};
 // Fish 声音库 filters and sorts: one radio group each for 性别 and 年龄, 风格 any of;
 // the ids are Fish's tags (all must match). The sort '' is the popular list (task count) this dialog opens on.
 const FISH_FILTERS=[
-  {id:'gender',label:'性别',one:true,tags:[['female','女性'],['male','男性']]},
-  {id:'age',label:'年龄',one:true,tags:[['young','年轻'],['middle-aged','中年'],['old','年长']]},
-  {id:'style',label:'风格',tags:[['anime','动漫'],['gentle','温柔'],['cheerful','开朗'],['calm','沉稳'],['deep','低沉'],['cute','可爱']]}];
-const FISH_SORTS=[['','最常用'],['score','推荐'],['created_at','最新']];
+  {id:'gender',label:(globalThis.__dshTavernT?.("common.fe8aa4ef") ?? "性别"),one:true,tags:[['female',(globalThis.__dshTavernT?.("assetPackVoiceUi.98ef0953") ?? "女性")],['male',(globalThis.__dshTavernT?.("assetPackVoiceUi.c66e98ce") ?? "男性")]]},
+  {id:'age',label:(globalThis.__dshTavernT?.("common.28c02ea6") ?? "年龄"),one:true,tags:[['young',(globalThis.__dshTavernT?.("assetPackVoiceUi.68edd241") ?? "年轻")],['middle-aged',(globalThis.__dshTavernT?.("assetPackVoiceUi.367e2623") ?? "中年")],['old',(globalThis.__dshTavernT?.("assetPackVoiceUi.80551efc") ?? "年长")]]},
+  {id:'style',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.a4ce420c") ?? "风格"),tags:[['anime',(globalThis.__dshTavernT?.("assetPackVoiceUi.8ca4a7b3") ?? "动漫")],['gentle',(globalThis.__dshTavernT?.("assetPackVoiceUi.1f98066a") ?? "温柔")],['cheerful',(globalThis.__dshTavernT?.("assetPackVoiceUi.69da318a") ?? "开朗")],['calm',(globalThis.__dshTavernT?.("assetPackVoiceUi.1f4ee675") ?? "沉稳")],['deep',(globalThis.__dshTavernT?.("assetPackVoiceUi.f22c27fa") ?? "低沉")],['cute',(globalThis.__dshTavernT?.("assetPackVoiceUi.e6c58a2c") ?? "可爱")]]}];
+const FISH_SORTS=[['',(globalThis.__dshTavernT?.("assetPackVoiceUi.4ffad6cb") ?? "最常用")],['score',(globalThis.__dshTavernT?.("common.62b46f24") ?? "推荐")],['created_at',(globalThis.__dshTavernT?.("assetPackVoiceUi.7e805a12") ?? "最新")]];
 const fishTagName=new Map(FISH_FILTERS.flatMap(g=>g.tags));
 function FishFilterMenu({tags,onChange}) {
   const on=tags.length>0,text=tags.map(t=>fishTagName.get(t)).join('·');
   const flip=(g,tag)=>{const has=tags.includes(tag),others=g.one?tags.filter(t=>!g.tags.some(([id])=>id===t)):tags.filter(t=>t!==tag);onChange(has?tags.filter(t=>t!==tag):[...others,tag]);};
-  return h(Popover,{label:'筛选声音',className:'ap-kind-anchor',trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-menu','data-on':on||undefined,'aria-haspopup':'menu','aria-expanded':open,'aria-label':'筛选声音'+(on?'：'+text:''),title:'筛选声音'+(on?'：'+text:''),onClick:toggle},
+  return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.eeee195a") ?? "筛选声音"),className:'ap-kind-anchor',trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-menu','data-on':on||undefined,'aria-haspopup':'menu','aria-expanded':open,'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.8cfa1f70", { p0: on?'：'+text:'' }) : ('筛选声音'+(on?'：'+text:''))),title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.8cfa1f70", { p0: on?'：'+text:'' }) : ('筛选声音'+(on?'：'+text:''))),onClick:toggle},
       h(Glyph,{name:'filter'}),on&&h('span',null,text)),
     content:()=>h(React.Fragment,null,FISH_FILTERS.map((g,i)=>h(React.Fragment,{key:g.id},i>0&&h('div',{className:'ap-menu-sep',role:'separator'}),
         h('div',{className:'ap-vx-filter-head',role:'presentation'},g.label),
         g.tags.map(([tag,name])=>h('button',{key:tag,type:'button',role:g.one?'menuitemradio':'menuitemcheckbox','aria-checked':tags.includes(tag),className:'ap-menu-item',onClick:()=>flip(g,tag)},
           h('span',null,name),tags.includes(tag)&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'})))))),
-      on&&h(React.Fragment,null,h('div',{className:'ap-menu-sep',role:'separator'}),h(MenuItem,{onClick:()=>onChange([])},'清除筛选')))});
+      on&&h(React.Fragment,null,h('div',{className:'ap-menu-sep',role:'separator'}),h(MenuItem,{onClick:()=>onChange([])},(globalThis.__dshTavernT?.("common.4bbc4e5f") ?? "清除筛选"))))});
 }
 function FishSortMenu({sort,onSort}) {
   const current=FISH_SORTS.find(([k])=>k===sort)[1];
-  return h(Popover,{label:'排序',className:'ap-sort-anchor',trigger:({toggle,open})=>h(IconButton,{icon:'sort',label:'排序：'+current,'aria-expanded':open,'data-on':sort||undefined,onClick:toggle}),
-    content:close=>FISH_SORTS.map(([value,text])=>h('button',{key:value||'used',type:'button',role:'menuitemradio','aria-checked':sort===value,className:'ap-menu-item',onClick:()=>{close();if(sort!==value)onSort(value);}},h('span',null,'按'+text),sort===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
+  return h(Popover,{label:(globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"),className:'ap-sort-anchor',trigger:({toggle,open})=>h(IconButton,{icon:'sort',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: current }) : ('排序：'+current)),'aria-expanded':open,'data-on':sort||undefined,onClick:toggle}),
+    content:close=>FISH_SORTS.map(([value,text])=>h('button',{key:value||'used',type:'button',role:'menuitemradio','aria-checked':sort===value,className:'ap-menu-item',onClick:()=>{close();if(sort!==value)onSort(value);}},h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.4ddcaa93", { p0: text }) : ('按'+text))),sort===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
 }
 // Fish Audio 声音库: the popular voices in the chosen language (zh / ja; the others list both), typing filters them; Enter asks
 // Fish by name. A complete Fish ID is looked up after a short pause, independently of library filters.
@@ -973,15 +973,15 @@ function VoiceAddFish({binding,figure,service,bind,language,preview,candidate,pi
     }catch(e){setError(voiceErrorText(e));}finally{setBusy(false);}
   }
   const tuned=Object.keys(params).length>0;
-  const row=v=>{const name=v.name||'Fish 声音',key='fish:'+v.voiceId,spec={name,language:pickVoiceLanguage(v.languages,lang||'zh'),defaultSource:'fish',sources:{fish:{kind:'voice-id',provider:'fish-audio',voiceId:v.voiceId,...bind}}};
+  const row=v=>{const name=v.name||(globalThis.__dshTavernT?.("assetPackVoiceUi.452144a3") ?? "Fish 声音"),key='fish:'+v.voiceId,spec={name,language:pickVoiceLanguage(v.languages,lang||'zh'),defaultSource:'fish',sources:{fish:{kind:'voice-id',provider:'fish-audio',voiceId:v.voiceId,...bind}}};
     const heat=voiceCount(v.likeCount),on=picked?picked.key===key:v.voiceId===current;
-    const play=h(VoiceRowPlay,{state:preview.of(key),label:'试听「'+name+'」',onClick:()=>v.sampleUrl&&!(tuned&&on)?preview.playSample(key,{serviceId:service.id,voiceId:v.voiceId},{request:candidate(withParams(spec)),label:name}):preview.play(key,candidate(withParams(spec)),{label:name})});
+    const play=h(VoiceRowPlay,{state:preview.of(key),label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.4df00f1b", { p0: name }) : ('试听「'+name+'」')),onClick:()=>v.sampleUrl&&!(tuned&&on)?preview.playSample(key,{serviceId:service.id,voiceId:v.voiceId},{request:candidate(withParams(spec)),label:name}):preview.play(key,candidate(withParams(spec)),{label:name})});
     return {key,name,spec,play,voice:v.voiceId,languages:v.languages,meta:[VOICE_GENDER_SHORT[v.gender],...(v.toneTags||[]).slice(0,3)].filter(Boolean).join(' · '),end:heat&&h('span',{className:'ap-vx-heat'},heat+' ♥')};};
   const answer=found&&found.query===q?found:null;
   const exactError=id&&lookupId===id&&exact.error;
   const list=id?(lookupId===id&&exact.value?.id===id?exact.value.voices:exactError?[]:null):answer?answer.voices:sifted?(remote.value?remote.value.voices||[]:null):recommended.value?(recommended.value.voices||[]).filter(v=>voiceMatches(needle,[v.name,...(v.toneTags||[]),VOICE_GENDERS[v.gender]])):null;
   const tools=h(React.Fragment,null,
-    h(PackSearchBox,{label:'搜索 Fish 声音',value:query,placeholder:'搜名字或标签，或粘贴声音编号',onChange:v=>{setQuery(v);setError('');},onKeyDown:voiceSearchKeys(query,()=>setQuery(''),q&&!id?find:null)}),
+    h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.447d65e8") ?? "搜索 Fish 声音"),value:query,placeholder:(globalThis.__dshTavernT?.("assetPackVoiceUi.7218c7aa") ?? "搜名字或标签，或粘贴声音编号"),onChange:v=>{setQuery(v);setError('');},onKeyDown:voiceSearchKeys(query,()=>setQuery(''),q&&!id?find:null)}),
     !id&&busy&&h(Spinner,{key:'find'}),
     h(VoiceLangFilter,{value:lang,onPick:setLang}),
     h(FishFilterMenu,{tags,onChange:setTags}),
@@ -990,9 +990,9 @@ function VoiceAddFish({binding,figure,service,bind,language,preview,candidate,pi
     !id&&error&&h(VoiceLoadError,{error}),
     !id&&recommended.error&&!recommended.value&&!sifted&&h(VoiceLoadError,{error:recommended.error,retry:recommended.reload}),
     !id&&remote.error&&sifted&&h(VoiceLoadError,{error:remote.error,retry:remote.reload}),
-    h(VoiceAddList,{label:'Fish 声音',tools,resultsKey:JSON.stringify([lang,q,tags,sort,asked,answer!==null]),rows:list&&list.map(row),picked,current,onPick,
-      loading:id?h('p',{role:'status'},'正在按编号查找…'):null,
-      empty:id?(exactError?h(VoiceLoadError,{error:exactError,retry:exact.reload}):h(EmptyState,{compact:true,text:'没有这个编号的声音',query:q,onClear:()=>setQuery('')})):sifted&&tags.length?h(EmptyState,{compact:true,noun:'声音',filter:tags.map(x=>fishTagName.get(x)).join('·'),query:asked,onClear:()=>{setTags([]);setAsked('');}}):q?h(EmptyState,{compact:true,noun:'声音',query:q,plain:true,onClear:()=>setQuery('')}):h(EmptyState,{compact:true,noun:'声音'})}));
+    h(VoiceAddList,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.452144a3") ?? "Fish 声音"),tools,resultsKey:JSON.stringify([lang,q,tags,sort,asked,answer!==null]),rows:list&&list.map(row),picked,current,onPick,
+      loading:id?h('p',{role:'status'},(globalThis.__dshTavernT?.("assetPackVoiceUi.372d3aae") ?? "正在按编号查找…")):null,
+      empty:id?(exactError?h(VoiceLoadError,{error:exactError,retry:exact.reload}):h(EmptyState,{compact:true,text:(globalThis.__dshTavernT?.("assetPackVoiceUi.3685e2f6") ?? "没有这个编号的声音"),query:q,onClear:()=>setQuery('')})):sifted&&tags.length?h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音"),filter:tags.map(x=>fishTagName.get(x)).join('·'),query:asked,onClear:()=>{setTags([]);setAsked('');}}):q?h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音"),query:q,plain:true,onClear:()=>setQuery('')}):h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音")})}));
 }
 // Any other service (and 浏览器朗读): its voices in the chosen language, typing filters. Its 模型 list goes up to the dialog
 // (`onModels`), which holds the one chosen (`model`). A service that lists no voices (a custom endpoint) takes the voice —
@@ -1011,21 +1011,21 @@ function VoiceAddVoices({binding,service,serviceKind:kind,bind,language,preview,
   const sid=custom?'custom':kind,languagesOf=v=>browser?(v.languages||[]).map(primaryLanguage):v.languages;
   const specOf=v=>({name:v.label||v.id,language:pickVoiceLanguage(languagesOf(v),lang||'zh'),defaultSource:sid,sources:{[sid]:{kind:'preset',provider:kind,voiceName:v.id,...(model?{model}:{}),...bind}}});
   const row=v=>{const key=kind+':'+service.id+':'+v.id,name=v.label||v.id,spec=specOf(v);
-    const play=h(VoiceRowPlay,{state:preview.of(key),label:'试听「'+name+'」',disabled:custom&&!model,onClick:()=>browser?preview.playBrowser(key,{voice:v.id,language:v.languages?.[0],text:sampleText(primaryLanguage(v.languages?.[0]||'zh'))}):preview.play(key,candidate(withParams(spec)),{label:name})});
-    return {key,name,spec,play,voice:v.id,languages:languagesOf(v),meta:v.byId?'音色 ID':[v.mine?'我的音色':'',v.resourceId==='seed-tts-1.0'?'豆包 1.0':'',VOICE_GENDER_SHORT[v.gender?.toLowerCase()],v.description||''].filter(Boolean).join(' · ')};};
+    const play=h(VoiceRowPlay,{state:preview.of(key),label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.4df00f1b", { p0: name }) : ('试听「'+name+'」')),disabled:custom&&!model,onClick:()=>browser?preview.playBrowser(key,{voice:v.id,language:v.languages?.[0],text:sampleText(primaryLanguage(v.languages?.[0]||'zh'))}):preview.play(key,candidate(withParams(spec)),{label:name})});
+    return {key,name,spec,play,voice:v.id,languages:languagesOf(v),meta:v.byId?(globalThis.__dshTavernT?.("assetPackVoiceUi.36eed2a4") ?? "音色 ID"):[v.mine?(globalThis.__dshTavernT?.("assetPackVoiceUi.6ec54942") ?? "我的音色"):'',v.resourceId==='seed-tts-1.0'?(globalThis.__dshTavernT?.("assetPackVoiceUi.e2c25f11") ?? "豆包 1.0"):'',VOICE_GENDER_SHORT[v.gender?.toLowerCase()],v.description||''].filter(Boolean).join(' · ')};};
   // the voice in use is listed whatever language is listed.
   const listedIds=new Set(voices.map(v=>v.id)),typedId=!browser&&/^[\x20-\x7e]{1,180}$/.test(query.trim())?query.trim():'';
   const byId=[typedId,current&&voiceMatches(needle,[current])?current:''].filter((id,i,all)=>id&&!listedIds.has(id)&&all.indexOf(id)===i).map(id=>({id,label:id,languages:[],byId:true}));
   const shown=list.value?[...byId,...voices.filter(v=>(speaks(v)||v.id===current)&&voiceMatches(needle,[v.label,v.id,v.description,...(v.styles||[])]))]:null;
   const tools=h(React.Fragment,null,
-    h(PackSearchBox,{label:'搜索音色',value:query,placeholder:browser?'搜名字':'搜名字、风格或音色 ID',onChange:setQuery,onKeyDown:voiceSearchKeys(query,()=>setQuery(''))}),
+    h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.fce31715") ?? "搜索音色"),value:query,placeholder:browser?(globalThis.__dshTavernT?.("assetPackVoiceUi.a6e68e9f") ?? "搜名字"):(globalThis.__dshTavernT?.("assetPackVoiceUi.e8bde937") ?? "搜名字、风格或音色 ID"),onChange:setQuery,onKeyDown:voiceSearchKeys(query,()=>setQuery(''))}),
     !browser||voices.some(v=>(v.languages||[]).length)?h(VoiceLangFilter,{value:lang,onPick:setLang}):null);
-  if(list.error||failed)return h(VoiceLoadError,{error:list.error||'读不到这个服务的声音列表',retry:list.reload});
-  if(custom&&list.value&&!voices.length)return h(InlineGrid,{label:'音色',columns:1,className:'ap-vx-fields'},
-    !models.length&&h(InlineField,{kind:'text',label:'模型',value:model,placeholder:'例：tts-1',maxLength:160,onCommit:v=>onModel(v.trim())}),
-    h(InlineField,{kind:'text',label:'音色',value:typed||current||'',placeholder:'例：alloy',maxLength:160,onCommit:v=>{const id=v.trim();setTyped(id);onPick(id?{key:'typed:'+id,spec:specOf({id,label:id,languages:[]}),name:id}:null);}}));
+  if(list.error||failed)return h(VoiceLoadError,{error:list.error||(globalThis.__dshTavernT?.("assetPackVoiceUi.7a713578") ?? "读不到这个服务的声音列表"),retry:list.reload});
+  if(custom&&list.value&&!voices.length)return h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.c4301894") ?? "音色"),columns:1,className:'ap-vx-fields'},
+    !models.length&&h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"),value:model,placeholder:(globalThis.__dshTavernT?.("assetPackVoiceUi.3d38072f") ?? "例：tts-1"),maxLength:160,onCommit:v=>onModel(v.trim())}),
+    h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("assetPackVoiceUi.c4301894") ?? "音色"),value:typed||current||'',placeholder:(globalThis.__dshTavernT?.("assetPackVoiceUi.cc247a4e") ?? "例：alloy"),maxLength:160,onCommit:v=>{const id=v.trim();setTyped(id);onPick(id?{key:'typed:'+id,spec:specOf({id,label:id,languages:[]}),name:id}:null);}}));
   return h(VoiceAddList,{label:service.label||providerName(kind),tools,resultsKey:JSON.stringify([lang,needle]),rows:shown&&shown.map(row),picked,current,onPick,
-    empty:needle?h(EmptyState,{compact:true,noun:'音色',query,plain:true,onClear:()=>setQuery('')}):h(EmptyState,{compact:true,text:'这个服务没有'+(lang?voiceLanguageName(lang):'')+'音色',icon:h(Glyph,{name:'voice'})})});
+    empty:needle?h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("assetPackVoiceUi.c4301894") ?? "音色"),query,plain:true,onClear:()=>setQuery('')}):h(EmptyState,{compact:true,text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.1903ffa8", { p0: lang?voiceLanguageName(lang):'' }) : ('这个服务没有'+(lang?voiceLanguageName(lang):'')+'音色')),icon:h(Glyph,{name:'voice'})})});
 }
 // One clip recorded now, as the WAV file a reference clip must be: decoded once, mixed to one channel, 16-bit.
 async function voiceRecordingWav(blob){
@@ -1037,7 +1037,7 @@ async function voiceRecordingWav(blob){
     put(0,'RIFF');view.setUint32(4,36+n*2,true);put(8,'WAVEfmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
     view.setUint32(24,audio.sampleRate,true);view.setUint32(28,audio.sampleRate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);put(36,'data');view.setUint32(40,n*2,true);
     for(let i=0;i<n;i++){const s=Math.max(-1,Math.min(1,mix[i]));view.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true);}
-    return new File([view.buffer],'录音.wav',{type:'audio/wav'});
+    return new File([view.buffer],(globalThis.__dshTavernT?.("assetPackVoiceUi.1e3be5cb") ?? "录音.wav"),{type:'audio/wav'});
   }finally{context.close();}
 }
 // The microphone tile of 参考音频: a click records, the next click ends it and hands over the clip (`onClip(file)`).
@@ -1074,7 +1074,7 @@ function VoiceCloneClips({binding,pack,items,setItems,language,clips,disabled,se
       stopClip();
       setItems(list=>list.map(it=>it.id===replace?{...next[0],text:it.text,language:it.language}:it));
     }else setItems(list=>[...list,...next]);};
-  const recorder=useVoiceRecorder(file=>add([file]),e=>setError(['NotAllowedError','NotFoundError','SecurityError'].includes(e?.name)?'用不了麦克风，请检查系统的麦克风权限':'这段录音没能存下来，请再录一次'));
+  const recorder=useVoiceRecorder(file=>add([file]),e=>setError(['NotAllowedError','NotFoundError','SecurityError'].includes(e?.name)?(globalThis.__dshTavernT?.("assetPackVoiceUi.182ffac4") ?? "用不了麦克风，请检查系统的麦克风权限"):(globalThis.__dshTavernT?.("assetPackVoiceUi.67883567") ?? "这段录音没能存下来，请再录一次")));
   const stopClip=()=>{audio.current?.pause?.();setPlaying(null);clips?.stop();};
   const toggle=it=>{onPlay?.();audio.current?.pause?.();
     if(!it.url){setPlaying(null);clips?.toggle({kind:'voice-ref',id:it.id,media:it.hash,name:''});return;}
@@ -1084,10 +1084,10 @@ function VoiceCloneClips({binding,pack,items,setItems,language,clips,disabled,se
   const move=(i,d)=>setItems(list=>{const j=i+d;if(j<0||j>=list.length)return list;const next=[...list];[next[i],next[j]]=[next[j],next[i]];return next;});
   return h('div',{className:'ap-vx-clone'},
     clips?.state?.status==='error'&&h(VoiceLoadError,{error:clips.state.error}),
-    h('input',{ref:replaceInput,type:'file',hidden:true,accept:VOICE_CLIP_ACCEPT,'aria-label':'替换参考音频',disabled,onChange:e=>{
+    h('input',{ref:replaceInput,type:'file',hidden:true,accept:VOICE_CLIP_ACCEPT,'aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.a52a0ba8") ?? "替换参考音频"),disabled,onChange:e=>{
       const file=e.target.files?.[0];e.target.value='';if(file&&replacement.current)add([file],replacement.current);
     }}),
-    h('ol',{className:'ap-clips','aria-label':'参考音频'},
+    h('ol',{className:'ap-clips','aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.ebd234c7") ?? "参考音频")},
       items.map((it,i)=>h(VoiceClipRow,{key:it.id,index:i,count:items.length,clip:{text:it.text,language:it.language},reorder:true,
         size:it.size??pack.manifest.blobs?.[it.hash]?.size,duration:it.url?it.duration:durations[saved.indexOf(it)],
         playing:it.url?(playing===it.id?'playing':null):clips?.state?.id==='voice-ref/'+it.id?clips.state.status:null,
@@ -1095,14 +1095,14 @@ function VoiceCloneClips({binding,pack,items,setItems,language,clips,disabled,se
         onReplace:()=>{replacement.current=it.id;replaceInput.current.click();},
         onRemove:()=>{stopClip();setItems(list=>list.filter(x=>x.id!==it.id));}})),
       h('li',{className:'ap-clip-add-row'},
-        h('label',{className:'ap-clip-add','data-disabled':disabled||undefined,'data-needed':!items.length||undefined,title:'添加参考音频'},h(Glyph,{name:'plus'}),
-          h('input',{type:'file',multiple:true,accept:VOICE_CLIP_ACCEPT,'aria-label':'添加参考音频',disabled,onChange:e=>{const files=[...(e.target.files||[])];e.target.value='';if(files.length)add(files);}})),
-        recorder.supported&&h('button',{type:'button',className:'ap-clip-rec','aria-pressed':recorder.on,'aria-label':recorder.on?'停止录音':'现在录一段',title:recorder.on?'停止录音':'现在录一段',disabled,onClick:recorder.toggle},
+        h('label',{className:'ap-clip-add','data-disabled':disabled||undefined,'data-needed':!items.length||undefined,title:(globalThis.__dshTavernT?.("assetPackVoiceUi.2f2d36c8") ?? "添加参考音频")},h(Glyph,{name:'plus'}),
+          h('input',{type:'file',multiple:true,accept:VOICE_CLIP_ACCEPT,'aria-label':(globalThis.__dshTavernT?.("assetPackVoiceUi.2f2d36c8") ?? "添加参考音频"),disabled,onChange:e=>{const files=[...(e.target.files||[])];e.target.value='';if(files.length)add(files);}})),
+        recorder.supported&&h('button',{type:'button',className:'ap-clip-rec','aria-pressed':recorder.on,'aria-label':recorder.on?(globalThis.__dshTavernT?.("assetPackVoiceUi.6b4a00b6") ?? "停止录音"):(globalThis.__dshTavernT?.("assetPackVoiceUi.5ed5bb46") ?? "现在录一段"),title:recorder.on?(globalThis.__dshTavernT?.("assetPackVoiceUi.6b4a00b6") ?? "停止录音"):(globalThis.__dshTavernT?.("assetPackVoiceUi.5ed5bb46") ?? "现在录一段"),disabled,onClick:recorder.toggle},
           h(Glyph,{name:recorder.on?'stop':'mic'}),recorder.on&&h('span',null,Math.floor(recorder.seconds/60)+':'+String(recorder.seconds%60).padStart(2,'0'))))));
 }
 
 // Heat as a short count (1.2万); an unknown count is not shown (never 0).
-const voiceCount=n=>!Number.isFinite(n)||n<0?'':n>=10000?(Math.round(n/1000)/10).toString().replace(/\.0$/,'')+'万':String(Math.round(n));
+const voiceCount=n=>!Number.isFinite(n)||n<0?'':n>=10000?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.605a26fe", { p0: (Math.round(n/1000)/10).toString().replace(/\.0$/,'') }) : ((Math.round(n/1000)/10).toString().replace(/\.0$/,'')+'万')):String(Math.round(n));
 // A search box's text matched against a row's words, in the catalogue's normal form (case, width, 繁/简).
 const voiceNeedle=q=>figureResolution.normalizeCatalogueText(q);
 const voiceMatches=(needle,words)=>!needle||words.some(w=>w&&figureResolution.normalizeCatalogueText(w).includes(needle));
@@ -1129,21 +1129,21 @@ function VoiceFilterPick({label,value,valueText,placeholder,options,onPick,class
     trigger:({toggle,open})=>h('button',{type:'button',className:'ap-pick-pill ap-quiet-pick ap-voice-pick','aria-label':label+'：'+(current||placeholder||''),'aria-expanded':open,title,onClick:()=>{setQuery('');setAll(false);toggle();}},
       icon&&h(Glyph,{name:icon}),h('span',{className:current?undefined:'ap-voice-pick-placeholder'},current||placeholder||''),h(Glyph,{name:'chevDown'})),
     content:close=>h(React.Fragment,null,
-      (options.length>searchAt||free)&&h('div',{className:'ap-voice-pick-search'},h(SearchBox,{bare:true,label:filterLabel||'筛选'+label,value:query,placeholder:'输入以筛选',spellCheck:false,onChange:v=>{setQuery(v);setAll(false);},
+      (options.length>searchAt||free)&&h('div',{className:'ap-voice-pick-search'},h(SearchBox,{bare:true,label:filterLabel||(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.2589f99a", { p0: label }) : ('筛选'+label)),value:query,placeholder:(globalThis.__dshTavernT?.("assetPackVoiceUi.68a6cc94") ?? "输入以筛选"),spellCheck:false,onChange:v=>{setQuery(v);setAll(false);},
         onKeyDown:e=>{if(e.key==='Enter'){const first=offer?{id:typed}:shown[0];if(first){e.preventDefault();close();setQuery('');if(first.id!==value)onPick(first.id);}}}})),
-      offer&&h('button',{type:'button',role:'menuitem',className:'ap-menu-item',onClick:()=>{close();setQuery('');onPick(typed);}},'使用「'+typed+'」'),
+      offer&&h('button',{type:'button',role:'menuitem',className:'ap-menu-item',onClick:()=>{close();setQuery('');onPick(typed);}},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.6eab11e1", { p0: typed }) : ('使用「'+typed+'」'))),
       !shown.length&&!offer&&h(EmptyState,{compact:true,plain:true,noun:label,query}),
       (all?shown:shown.slice(0,limit)).map(o=>item(o,close)),
-      !all&&shown.length>limit&&h(Button,{className:'ap-link ap-voice-more',onClick:()=>setAll(true)},'显示全部 '+shown.length+' 个'),
+      !all&&shown.length>limit&&h(Button,{className:'ap-link ap-voice-more',onClick:()=>setAll(true)},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.e1f85804", { p0: shown.length }) : ('显示全部 '+shown.length+' 个'))),
       (typeof foot==='function'?foot(close):foot)||null)});
 }
 // 配音语言 and a clip's language: the common languages by their Chinese name, also found by English name or code; any other
 // language tag can be typed and used as it is.
-const VOICE_LANGUAGE_CHOICES=[['ja','日语','Japanese'],['zh','中文','Chinese Mandarin'],['en','英语','English'],['ko','韩语','Korean'],['yue','粤语','Cantonese'],
-  ['fr','法语','French'],['de','德语','German'],['es','西班牙语','Spanish'],['it','意大利语','Italian'],['pt','葡萄牙语','Portuguese'],['ru','俄语','Russian'],
-  ['ar','阿拉伯语','Arabic'],['nl','荷兰语','Dutch'],['pl','波兰语','Polish'],['th','泰语','Thai'],['vi','越南语','Vietnamese'],['id','印尼语','Indonesian']];
+const VOICE_LANGUAGE_CHOICES=[['ja',(globalThis.__dshTavernT?.("common.cb145f80") ?? "日语"),'Japanese'],['zh',(globalThis.__dshTavernT?.("common.7be2d2d2") ?? "中文"),'Chinese Mandarin'],['en',(globalThis.__dshTavernT?.("common.e2c72f15") ?? "英语"),'English'],['ko',(globalThis.__dshTavernT?.("assetPackVoiceUi.ed5ea6fe") ?? "韩语"),'Korean'],['yue',(globalThis.__dshTavernT?.("assetPackVoiceUi.1706ed45") ?? "粤语"),'Cantonese'],
+  ['fr',(globalThis.__dshTavernT?.("assetPackVoiceUi.c50fca21") ?? "法语"),'French'],['de',(globalThis.__dshTavernT?.("assetPackVoiceUi.ba99e16a") ?? "德语"),'German'],['es',(globalThis.__dshTavernT?.("assetPackVoiceUi.89a1c93f") ?? "西班牙语"),'Spanish'],['it',(globalThis.__dshTavernT?.("assetPackVoiceUi.cf53b21a") ?? "意大利语"),'Italian'],['pt',(globalThis.__dshTavernT?.("assetPackVoiceUi.0621a6bc") ?? "葡萄牙语"),'Portuguese'],['ru',(globalThis.__dshTavernT?.("assetPackVoiceUi.39fd386a") ?? "俄语"),'Russian'],
+  ['ar',(globalThis.__dshTavernT?.("assetPackVoiceUi.39866763") ?? "阿拉伯语"),'Arabic'],['nl',(globalThis.__dshTavernT?.("assetPackVoiceUi.abab237d") ?? "荷兰语"),'Dutch'],['pl',(globalThis.__dshTavernT?.("assetPackVoiceUi.0169db74") ?? "波兰语"),'Polish'],['th',(globalThis.__dshTavernT?.("assetPackVoiceUi.6236a5cc") ?? "泰语"),'Thai'],['vi',(globalThis.__dshTavernT?.("assetPackVoiceUi.c560bc11") ?? "越南语"),'Vietnamese'],['id',(globalThis.__dshTavernT?.("assetPackVoiceUi.f5b0b40c") ?? "印尼语"),'Indonesian']];
 function VoiceLanguagePick({value,label,onPick,className='',defaultValue,icon,title}) {
-  const options=VOICE_LANGUAGE_CHOICES.map(([id,name,en])=>({id,label:name,meta:defaultValue===id?'声音默认':'',words:[en]}));
+  const options=VOICE_LANGUAGE_CHOICES.map(([id,name,en])=>({id,label:name,meta:defaultValue===id?(globalThis.__dshTavernT?.("assetPackVoiceUi.c089f70b") ?? "声音默认"):'',words:[en]}));
   return h(VoiceFilterPick,{label,value,valueText:voiceLanguageName(value),options,onPick,icon,title,className:'ap-voice-lang-anchor'+(className?' '+className:''),
     free:v=>VOICE_LANGUAGE_TAG.test(v)?v:''});
 }
@@ -1156,14 +1156,14 @@ function VoiceClipRow({index,count,clip,size,duration,playing,onPlay,onEdit,onMo
   const no=index+1,on=playing==='playing'||playing==='loading';
   return h('li',{className:'ap-clip',onKeyDown:e=>{if(reorder&&e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();onMove(e.key==='ArrowUp'?-1:1);}}},
     h('span',{className:'ap-clip-no','aria-hidden':true},String(no).padStart(2,'0')),
-    h('button',{type:'button',className:'ap-icon-button ap-clip-play','aria-label':(on?'停止':'播放')+'第 '+no+' 段原音','aria-pressed':on,'data-state':playing||undefined,onClick:onPlay},playing==='loading'?h(Spinner,{key:'clip'}):h(Glyph,{name:on?'stop':'play'})),
-    h(CommitInput,{className:'ap-clip-text','aria-label':'第 '+no+' 段原文',value:clip.text,placeholder:'请填写这段音频对应的文字',maxLength:1500,onCommit:v=>onEdit({text:v.trim()})}),
-    h(VoiceLanguagePick,{value:clip.language,label:'第 '+no+' 段语言',className:'ap-clip-lang',onPick:language=>onEdit({language})}),
+    h('button',{type:'button',className:'ap-icon-button ap-clip-play','aria-label':(on?(globalThis.__dshTavernT?.("common.a17f70a8") ?? "停止"):(globalThis.__dshTavernT?.("common.21925350") ?? "播放"))+(globalThis.__dshTavernT?.("common.f495347d") ?? "第 ")+no+(globalThis.__dshTavernT?.("assetPackVoiceUi.b84ac4b8") ?? " 段原音"),'aria-pressed':on,'data-state':playing||undefined,onClick:onPlay},playing==='loading'?h(Spinner,{key:'clip'}):h(Glyph,{name:on?'stop':'play'})),
+    h(CommitInput,{className:'ap-clip-text','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.3a1484c5", { p0: no }) : ('第 '+no+' 段原文')),value:clip.text,placeholder:(globalThis.__dshTavernT?.("assetPackVoiceUi.c73163df") ?? "请填写这段音频对应的文字"),maxLength:1500,onCommit:v=>onEdit({text:v.trim()})}),
+    h(VoiceLanguagePick,{value:clip.language,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.643bf435", { p0: no }) : ('第 '+no+' 段语言')),className:'ap-clip-lang',onPick:language=>onEdit({language})}),
     h('span',{className:'ap-clip-meta'},[voiceSeconds(duration),voiceBytes(size)].filter(Boolean).join(' · ')),
-    h(Popover,{label:'第 '+no+' 段操作',className:'ap-clip-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:'第 '+no+' 段操作','aria-expanded':open,onClick:toggle}),content:close=>h(React.Fragment,null,
-      reorder&&h(MenuItem,{disabled:index===0,onClick:()=>{close();onMove(-1);}},'上移'),reorder&&h(MenuItem,{disabled:index===count-1,onClick:()=>{close();onMove(1);}},'下移'),
-      onReplace&&h(MenuItem,{onClick:()=>{close();onReplace();}},'替换音频…'),
-      h(MenuItem,{danger:true,onClick:()=>{close();onRemove();}},'删除'))}));
+    h(Popover,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.0562918c", { p0: no }) : ('第 '+no+' 段操作')),className:'ap-clip-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.0562918c", { p0: no }) : ('第 '+no+' 段操作')),'aria-expanded':open,onClick:toggle}),content:close=>h(React.Fragment,null,
+      reorder&&h(MenuItem,{disabled:index===0,onClick:()=>{close();onMove(-1);}},(globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移")),reorder&&h(MenuItem,{disabled:index===count-1,onClick:()=>{close();onMove(1);}},(globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移")),
+      onReplace&&h(MenuItem,{onClick:()=>{close();onReplace();}},(globalThis.__dshTavernT?.("assetPackVoiceUi.40bd6b84") ?? "替换音频…")),
+      h(MenuItem,{danger:true,onClick:()=>{close();onRemove();}},(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")))}));
 }
 const clipDurations=new Map();
 function useClipDurations(binding,packId,hashes){

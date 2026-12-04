@@ -31,13 +31,13 @@ function createSessionViewReader(maxSessions = 12) {
       release,
       receiptSync: ordered ? 1 : undefined,
       accept(result) {
-        if (released) throw new Error("会话读取已取消");
+        if (released) throw new Error((globalThis.__dshTavernT?.("common.919e68b8") ?? "会话读取已取消"));
         try {
         const newer = current();
         if (newer) return newer;
         let view = result.view, projectionChanges = null, storyChanges = null, storyKeys = null;
         if (result.viewDelta) {
-          if (!base || result.viewDelta.baseCursor !== base.cursor) throw new Error("会话增量已过期，请重新读取");
+          if (!base || result.viewDelta.baseCursor !== base.cursor) throw new Error((globalThis.__dshTavernT?.("sessionViewSync.e9491213") ?? "会话增量已过期，请重新读取"));
           const delta = result.viewDelta;
           const unchanged = delta.set.length===0 && delta.remove.length===0
             && (!delta.receiptDelta || delta.receiptDelta.set.length===0 && delta.receiptDelta.remove.length===0);
@@ -111,7 +111,7 @@ function createSessionViewReader(maxSessions = 12) {
             }
             for (const [field, value] of fieldUpdates) view[field] = value;
             if (result.viewDelta.receiptDelta) {
-              if (!ordered?.info(base.view?.mvuReceipts)) throw new Error("回执增量缺少基线，请重新读取");
+              if (!ordered?.info(base.view?.mvuReceipts)) throw new Error((globalThis.__dshTavernT?.("sessionViewSync.dbe1e764") ?? "回执增量缺少基线，请重新读取"));
               const delta = result.viewDelta.receiptDelta;
               view.mvuReceipts = ordered.update(base.view.mvuReceipts,[...delta.remove.map(turn=>[turn,undefined]),...delta.set.map(row=>[row.turn,row])]);
             }
@@ -151,7 +151,7 @@ function createSessionViewReader(maxSessions = 12) {
         }
         if (Array.isArray(view?.mvuReceipts)) {
           if (result.receiptSync===1) {
-            if (!ordered) throw new Error("当前客户端不支持回执索引");
+            if (!ordered) throw new Error((globalThis.__dshTavernT?.("sessionViewSync.d0ae4cb2") ?? "当前客户端不支持回执索引"));
             view = {...view,mvuReceipts:ordered.from(view.mvuReceipts.map(row=>[row.turn,row]))};
           } else if (!ordered?.info(view.mvuReceipts)) {
             if (!index.info(view.mvuReceipts)) view = {...view,mvuReceipts:index.from(view.mvuReceipts)};

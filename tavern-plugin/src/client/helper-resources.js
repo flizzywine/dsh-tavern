@@ -8,7 +8,7 @@ function createTavernResourceReader(options) {
         return target.href;
     }
     function accept(access, result) {
-        if (!result || result.kind !== access.kind || result.revision !== access.revision || !Object.prototype.hasOwnProperty.call(result, 'value')) throw new Error('人物卡资源版本不匹配，请刷新会话');
+        if (!result || result.kind !== access.kind || result.revision !== access.revision || !Object.prototype.hasOwnProperty.call(result, 'value')) throw new Error((globalThis.__dshTavernT?.("helperResources.8d7ffd86") ?? "人物卡资源版本不匹配，请刷新会话"));
         cache.set(access.token, result.value);
         while (cache.size > 4) cache.delete(cache.keys().next().value);
         return result.value;
@@ -19,7 +19,7 @@ function createTavernResourceReader(options) {
         const xhr = new XMLHttpRequest();
         xhr.open('GET', url(access), false);
         xhr.send();
-        if (xhr.status !== 200) throw new Error('人物卡资源读取失败，请刷新会话后重试');
+        if (xhr.status !== 200) throw new Error((globalThis.__dshTavernT?.("helperResources.b38e0409") ?? "人物卡资源读取失败，请刷新会话后重试"));
         return accept(access, JSON.parse(xhr.responseText));
     }
     async function readAsync(access) {
@@ -28,7 +28,7 @@ function createTavernResourceReader(options) {
         const task = Promise.resolve().then(async function () {
             if (options && options.requestAsync) return accept(access, await options.requestAsync(access));
             const response = await fetch(url(access));
-            if (!response.ok) throw new Error('世界书读取失败，请刷新会话后重试');
+            if (!response.ok) throw new Error((globalThis.__dshTavernT?.("helperResources.8f336f59") ?? "世界书读取失败，请刷新会话后重试"));
             return accept(access, await response.json());
         }).finally(function () { pending.delete(access.token); });
         pending.set(access.token, task);

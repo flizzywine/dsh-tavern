@@ -113,7 +113,7 @@
 						// move. Never leave a hidden dock selection that no checkbox represents.
 						const stale = /要删除的(?:消息|正文|输入)已经变化|剧情已变化|模型上下文已变化|正文标识已变化/.test(message);
 						publish(sessionId, { active: true, deleting: false,
-							error: stale ? message + " 已清空失效选择，请重新勾选。" : message,
+							error: stale ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageDeletion.8ba4172d", { p0: message }) : (message + " 已清空失效选择，请重新勾选。")) : message,
 							items: stale ? [] : items, keys: stale ? new Set() : keys });
 						return null;
 					}
@@ -158,7 +158,7 @@
 					return function () { floor.removeEventListener("click", toggleFloor); };
 				}, [props.sessionId, key, state.active, state.deleting, valid]);
 				if (!state.active || !valid) return null;
-				const label = props.selector.role === "user" ? "选择这条用户输入" : "选择这条 AI 输出";
+				const label = props.selector.role === "user" ? (globalThis.__dshTavernT?.("messageDeletion.03774feb") ?? "选择这条用户输入") : (globalThis.__dshTavernT?.("messageDeletion.fc563dbb") ?? "选择这条 AI 输出");
 				const checked = state.keys.has(key);
 				// fork: the multi-select's self-drawn tick (.ap-check-mark, ui-design §三.15) instead of a native checkbox.
 				return React.createElement("button", { ref: labelRef, type: "button", role: "checkbox", className: "ap-pack-check dsh-tavern-message-select " + (props.selector.role === "user" ? "user" : "assistant"),
@@ -187,31 +187,31 @@
 					if (state.deleting || confirming.current || !state.items.length) return;
 					confirming.current = true;
 					try {
-						const accepted = await askDeleteConfirm("它们将从对话和后续模型上下文中移除。", { title: "删除选中的 " + state.items.length + " 条消息？", confirmText: "删除", cancelText: "取消", danger: true, hide: "messages" });
+						const accepted = await askDeleteConfirm((globalThis.__dshTavernT?.("messageDeletion.f652304a") ?? "它们将从对话和后续模型上下文中移除。"), { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageDeletion.b770b87d", { p0: state.items.length }) : ("删除选中的 " + state.items.length + " 条消息？")), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), cancelText: (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"), danger: true, hide: "messages" });
 						if (accepted) await store.remove(props.sessionId);
 					} finally { confirming.current = false; }
 				}
-				return React.createElement("section", { className: "dsh-tavern-message-deletion-dock", "aria-label": "删除消息", "aria-busy": state.deleting || undefined },
-					React.createElement("span", { className: "dsh-tavern-message-deletion-count", role: "status" }, state.deleting ? "正在删除…" : "已选 " + state.items.length + " 条"),
+				return React.createElement("section", { className: "dsh-tavern-message-deletion-dock", "aria-label": (globalThis.__dshTavernT?.("messageDeletion.c5dc622a") ?? "删除消息"), "aria-busy": state.deleting || undefined },
+					React.createElement("span", { className: "dsh-tavern-message-deletion-count", role: "status" }, state.deleting ? (globalThis.__dshTavernT?.("common.91647936") ?? "正在删除…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.898bc958", { p0: state.items.length }) : ("已选 " + state.items.length + " 条"))),
 					React.createElement("div", { className: "dsh-tavern-message-deletion-actions" },
-						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: state.deleting || !state.items.length, onClick: function () { store.clear(props.sessionId); } }, "清空"),
-						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: state.deleting, onClick: function () { store.cancel(props.sessionId); } }, "取消"),
-						React.createElement("button", { type: "button", className: "dsh-tavern-btn danger", disabled: state.deleting || !state.items.length, onClick: remove }, state.deleting ? "删除中…" : "删除")),
+						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: state.deleting || !state.items.length, onClick: function () { store.clear(props.sessionId); } }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")),
+						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: state.deleting, onClick: function () { store.cancel(props.sessionId); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+						React.createElement("button", { type: "button", className: "dsh-tavern-btn danger", disabled: state.deleting || !state.items.length, onClick: remove }, state.deleting ? (globalThis.__dshTavernT?.("messageDeletion.60793243") ?? "删除中…") : (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))),
 					state.error ? React.createElement("div", { className: "dsh-tavern-message-deletion-error", role: "alert" }, state.error) : null);
 			}
 			function register(input) {
 				input.ctx.effect(function () {
 					return input.ctx.commandUi.register({
 						name: "delete",
-						label: function () { return "删除"; },
-						description: function () { return "选择并删除当前对话中的用户输入和 AI 输出"; },
+						label: function () { return (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"); },
+						description: function () { return (globalThis.__dshTavernT?.("messageDeletion.91439780") ?? "选择并删除当前对话中的用户输入和 AI 输出"); },
 						available: function (session) { return Boolean(session && session.sessionId); },
 						ui: { kind: "action", run: function (session) { store.enter(session.sessionId); } }
 					});
 				}, "dsh-tavern: delete message command");
 				input.ctx.effect(function () {
 					return input.slots.inject("conversation.input.dock", function () {
-						return input.slots.register({ name: "conversation.input.dock", id: "dsh-tavern-message-deletion", order: -100, label: "删除消息" }, TavernMessageDeletionDock);
+						return input.slots.register({ name: "conversation.input.dock", id: "dsh-tavern-message-deletion", order: -100, label: (globalThis.__dshTavernT?.("messageDeletion.c5dc622a") ?? "删除消息") }, TavernMessageDeletionDock);
 					});
 				}, "dsh-tavern: delete message dock");
 			}

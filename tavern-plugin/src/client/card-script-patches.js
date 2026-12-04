@@ -11,7 +11,7 @@ const cardScriptPatches = [{
     replace: [
         [";(async()=>{", ";await (async()=>{"],
         ['!loaded&&!k&&F("error",', "if(!loaded&&!k)throw Error("],
-        ['})().catch(e=>{console.log("[神豪终端 加载器] "+e.message);try{toastr.error("终端加载器未能启动，请检查配置与网络。","神豪终端");}catch{}});', "})();"]
+        [(globalThis.__dshTavernT?.("cardScriptPatches.62fcd100") ?? "})().catch(e=>{console.log(\"[神豪终端 加载器] \"+e.message);try{toastr.error(\"终端加载器未能启动，请检查配置与网络。\",\"神豪终端\");}catch{}});"), "})();"]
     ]
 }];
 function findCardScriptPatch(source) {

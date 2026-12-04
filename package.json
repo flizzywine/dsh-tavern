@@ -22,7 +22,9 @@
     "test:card-memory": "node --test tests/card-memory.test.mjs",
     "test:e2e:card-memory": "node bin/build-tavern-client.mjs --check && node tests/e2e/gameplay.mjs --card-memory",
     "build:mods": "node bin/build-tavern-mods.mjs",
-    "check:mods": "node bin/build-tavern-mods.mjs --check"
+    "check:mods": "node bin/build-tavern-mods.mjs --check",
+    "i18n:extract": "node bin/extract-client-i18n.mjs --write",
+    "i18n:check": "node bin/check-i18n.mjs"
   },
   "dependencies": {
     "acorn": "8.15.0",

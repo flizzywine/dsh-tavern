@@ -44,7 +44,7 @@ function isIdempotentTavernRpc(method) {
 
 function makeRpcAbortError(signal) {
     if (signal && signal.reason instanceof Error) return signal.reason;
-    const error = new Error('会话读取已取消');
+    const error = new Error((globalThis.__dshTavernT?.("common.919e68b8") ?? "会话读取已取消"));
     error.name = 'AbortError';
     return error;
 }
@@ -375,7 +375,7 @@ function createTavernWsRpcClient(options = {}) {
                             try {
                                 parsed = JSON.parse(rawJson);
                             } catch (_) {
-                                const err = new Error('服务返回非 JSON 或不完整的响应，请稍后重试');
+                                const err = new Error((globalThis.__dshTavernT?.("common.a8ec907d") ?? "服务返回非 JSON 或不完整的响应，请稍后重试"));
                                 err.retryable = true;
                                 reject(err);
                                 return;
@@ -394,7 +394,7 @@ function createTavernWsRpcClient(options = {}) {
                                 Promise.resolve().then(fallback).then(resolve, reject);
                                 return;
                             }
-                            const err = new Error('连接已中断，请稍后重试');
+                            const err = new Error((globalThis.__dshTavernT?.("rpcTransport.d8f7bfa4") ?? "连接已中断，请稍后重试"));
                             err.retryable = true;
                             reject(err);
                         }

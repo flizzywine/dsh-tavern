@@ -67,6 +67,6 @@ function SpinePreview(props) {
     return h("div", { className: "fork-spine-preview", "data-status": status, role: "img", "aria-label": props.label || "Spine", "aria-busy": status === "loading" || undefined },
         h("div", { className: "fork-spine-preview-canvas", ref: host, "aria-hidden": true }),
         status === "loading" ? h(Spinner, { key: source && source.identity || "", fill: true }) : null,
-        status === "error" ? h("span", { className: "ap-hint-chip fork-spine-preview-error", role: "alert" }, "⚠ 无法预览这个模型") : null);
+        status === "error" ? h("span", { className: "ap-hint-chip fork-spine-preview-error", role: "alert" }, (globalThis.__dshTavernT?.("spinePreview.e305cc2c") ?? "⚠ 无法预览这个模型")) : null);
 }
 function forkSpineKit() { return { Preview: SpinePreview, inspect: spineInspect, localSource: (...args) => forkSpineLocalSource(...args), leaseSource: (...args) => spineSources(...args) }; }

@@ -245,7 +245,7 @@ function ImageViewer(props) {
         const free = delta < 0 ? near : view.width - far;
         if (free < 40) return null;
         const width = Math.min(76, free - gap * 2), height = Math.min(94, image.height * t.s * .32);
-        const label = delta < 0 ? "预览上一张" : "预览下一张";
+        const label = delta < 0 ? (globalThis.__dshTavernT?.("imageViewer.fc6c3c33") ?? "预览上一张") : (globalThis.__dshTavernT?.("imageViewer.58875250") ?? "预览下一张");
         return h("button", { key: delta, type: "button", className: "fork-viewer-neighbor", "aria-label": label, title: label, onClick,
             style: { width, height, left: delta < 0 ? near - gap - width : far + gap, top: t.y + (image.height * t.s - height) / 2 } },
             h("img", { src, alt: "", loading: "lazy", draggable: false }));
@@ -253,7 +253,7 @@ function ImageViewer(props) {
     const button = (a, i) => h("button", { key: a.key || a.label || i, type: "button", className: "fork-viewer-button", "aria-label": a.label, title: a.label,
         "aria-pressed": a.pressed === undefined ? undefined : !!a.pressed, disabled: !!(a.disabled || a.busy), "aria-busy": a.busy || undefined, onClick: a.onClick },
         a.busy ? h(Spinner, { delay: 0 }) : a.icon);
-    const body = h("div", { ref: root, className: "fork-viewer", role: "dialog", "aria-modal": true, "aria-label": p.alt || "查看大图", tabIndex: -1, popover: "manual",
+    const body = h("div", { ref: root, className: "fork-viewer", role: "dialog", "aria-modal": true, "aria-label": p.alt || (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"), tabIndex: -1, popover: "manual",
         onKeyDown: event => { onKeyDown(event); event.stopPropagation(); }, onPointerDown: keep, onPointerUp: keep, onMouseDown: keep, onMouseUp: keep, onClick: keep,
         onDoubleClick: keep, onContextMenu: keep, onTouchStart: keep, onTouchEnd: keep, onDragStart: event => { event.preventDefault(); event.stopPropagation(); } },
         h("div", { ref: stage, className: "fork-viewer-stage" + (dragging ? " is-dragging" : "") },
@@ -261,10 +261,10 @@ function ImageViewer(props) {
                 "data-shown": shown || undefined, "data-crisp": shown && viewerCrisp(t, view) || undefined, "data-scale": shown ? t.s.toFixed(4) : undefined,
                 style, onLoad, onError: () => setBroken(p.src) }) : null,
             !shown && !lost ? h(Spinner, { key: p.src || "", fill: true }) : null,
-            lost ? h("p", { className: "fork-viewer-error", role: "alert" }, "⚠ 图片没能载入") : null),
+            lost ? h("p", { className: "fork-viewer-error", role: "alert" }, (globalThis.__dshTavernT?.("imageViewer.9f489666") ?? "⚠ 图片没能载入")) : null),
         neighbors,
         h("div", { className: "fork-viewer-tools" }, actions.map(button),
-            button({ key: "close", label: "关闭", onClick: close, icon: viewerGlyph("close") })));
+            button({ key: "close", label: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: close, icon: viewerGlyph("close") })));
     const portal = typeof ReactDOM !== "undefined" && ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && document.body;
     return portal ? ReactDOM.createPortal(body, document.body) : body;
 }
@@ -287,14 +287,14 @@ function openSceneImage(url, opener, onEditPrompt, gallery, label) {
     let at = urls.length > 1 ? Math.max(0, Math.min(urls.length - 1, Number(gallery.index) || 0)) : 0, viewer = null;
     const step = delta => { if (urls[at + delta]) { at += delta; viewer.update(view()); } };
     const view = () => ({
-        src: urls[at], alt: label || "场景插画",
+        src: urls[at], alt: label || (globalThis.__dshTavernT?.("imageViewer.41df6e52") ?? "场景插画"),
         neighbors: gallery?.previews ? [-1, 1].map(delta => ({ src: urls[at + delta], delta, onClick: () => step(delta) })) : null,
         onSwipe: gallery?.previews ? step : null,
         onKeyDown: event => { if (urls.length > 1 && (event.key === "ArrowLeft" || event.key === "ArrowRight")) { event.preventDefault(); step(event.key === "ArrowLeft" ? -1 : 1); } },
         actions: [
-            urls.length > 1 && { key: "prev", label: "上一张", icon: viewerGlyph("prev"), disabled: at === 0, onClick: () => step(-1) },
-            urls.length > 1 && { key: "next", label: "下一张", icon: viewerGlyph("next"), disabled: at === urls.length - 1, onClick: () => step(1) },
-            onEditPrompt && { key: "edit", label: "改提示词重画", icon: viewerGlyph("edit"), onClick: () => { viewer.close(); onEditPrompt(); } }]
+            urls.length > 1 && { key: "prev", label: (globalThis.__dshTavernT?.("common.b9f734ae") ?? "上一张"), icon: viewerGlyph("prev"), disabled: at === 0, onClick: () => step(-1) },
+            urls.length > 1 && { key: "next", label: (globalThis.__dshTavernT?.("common.9a3dc99d") ?? "下一张"), icon: viewerGlyph("next"), disabled: at === urls.length - 1, onClick: () => step(1) },
+            onEditPrompt && { key: "edit", label: (globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画"), icon: viewerGlyph("edit"), onClick: () => { viewer.close(); onEditPrompt(); } }]
     });
     viewer = openImageViewer(Object.assign(view(), { onClose: () => { if (opener && opener.isConnected && opener.focus) opener.focus(); } }));
     return viewer;

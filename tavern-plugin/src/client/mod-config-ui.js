@@ -26,7 +26,7 @@
 //   there (`editor(key, {anchor, beside, placement, onClose})` may return a mod's own popover instead). Hotspots show a
 //   quiet outline on hover / focus only.
 const CFG_AUTO = "\u0000auto", CFG_FIXED = "\u0000fixed", CFG_REFD = "\u0000ref", CFG_PICK = "\u0000pick", CFG_FORMULA = "\u0000formula";
-const CFG_AUTO_LABEL = "自动（跟随状态）";
+const CFG_AUTO_LABEL = (globalThis.__dshTavernT?.("modConfigUi.6adf5f1f") ?? "自动（跟随状态）");
 const cfgHas = (layer, key) => !!layer && Object.prototype.hasOwnProperty.call(layer, key);
 function cfgKindOf(value) {
     if (!value || typeof value !== "object") return "auto";
@@ -34,7 +34,7 @@ function cfgKindOf(value) {
     return "auto";
 }
 // Player wording through the one shared playerErrorText (asset-pack-ui.js): no code, no English.
-function cfgErrorText(error) { return playerErrorText(error || "出错了"); }
+function cfgErrorText(error) { return playerErrorText(error || (globalThis.__dshTavernT?.("modConfigUi.ad118b22") ?? "出错了")); }
 // A declared field (configSchema.fields[]) → what the editor needs. valueType number / boolean pick the control; a string
 // field names its control in `ui.control` (text · time · colour · choice · image), with `ui.choices` [{value, label}] and
 // `ui.unit`. `auto` — the field has a real automatic source (a guessed MVU / ledger
@@ -57,20 +57,20 @@ function cfgField(field) {
 }
 // an option the active skin locks reads its value, read-only, with
 // this one short note; the player's stored values stay and apply again under a skin that does not lock it.
-const cfgLockText = skinName => "由皮肤「" + skinName + "」锁定";
+const cfgLockText = skinName => (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigUi.ba7349b9", { p0: skinName }) : ("由皮肤「" + skinName + "」锁定"));
 // The player's rows of a schema: every declared key but those that are not user-adjustable.
 const cfgUserKeys = (config, keys) => keys.filter(key => config.fields.has(key) && !config.fields.get(key).hidden);
 const CFG_WANT = { number: "number", colour: "colour", text: "text", time: "text", boolean: "boolean", list: "list" };
 function cfgShow(field, value) {
     if (value === null || value === undefined) return "—";
     if (field.type === "choice") { const c = field.choices.find(o => o.value === value); return c ? c.label : String(value); }
-    if (field.type === "boolean") return value ? "开" : "关";
+    if (field.type === "boolean") return value ? (globalThis.__dshTavernT?.("common.b4217093") ?? "开") : (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关");
     if (field.type === "image") return value && value.file ? String(value.file).split("/").pop() : "—";
-    if (field.type === "images") return Array.isArray(value) && value.length ? value.length + " 张" : "—";
-    if (field.type === "list") return Array.isArray(value) ? value.length + " 项" : value && typeof value === "object" ? Object.keys(value).length + " 项" : "—";
+    if (field.type === "images") return Array.isArray(value) && value.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.30a97706", { p0: value.length }) : (value.length + " 张")) : "—";
+    if (field.type === "list") return Array.isArray(value) ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: value.length }) : (value.length + " 项")) : value && typeof value === "object" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: Object.keys(value).length }) : (Object.keys(value).length + " 项")) : "—";
     if (field.type === "colour") return String(value).toUpperCase();
     if (field.type === "number" && typeof value === "number") return cfgFormat(value) + (field.unit ? (field.unit === "%" ? "%" : " " + field.unit) : "");
-    if (value === "") return "（不显示）";
+    if (value === "") return (globalThis.__dshTavernT?.("modConfigUi.c94c3645") ?? "（不显示）");
     return cfgFormat(value);
 }
 
@@ -169,18 +169,18 @@ function useModConfig(options) {
 }
 
 // The reset of one value: 本卡 goes back to the global value, 全局 to 自动 (a field with an automatic source) or its default.
-const cfgResetLabel = (layer, field) => layer === "card" ? "恢复为全局" : field && field.auto ? "恢复为自动" : "恢复默认";
+const cfgResetLabel = (layer, field) => layer === "card" ? (globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局") : field && field.auto ? (globalThis.__dshTavernT?.("modConfigUi.9489faea") ?? "恢复为自动") : (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认");
 function OverrideDot(props) {
     const h = React.createElement, p = props || {};
-    const name = p.warn ? "算不出来" : p.layer === "card" ? "本卡已改" : "全局已改";
+    const name = p.warn ? (globalThis.__dshTavernT?.("modConfigUi.eb27b67f") ?? "算不出来") : p.layer === "card" ? (globalThis.__dshTavernT?.("modConfigUi.07510e7e") ?? "本卡已改") : (globalThis.__dshTavernT?.("modConfigUi.013cf726") ?? "全局已改");
     return h("span", { className: "fork-cfg-dot", "data-layer": p.warn ? "warn" : p.layer || "global", role: "img", "aria-label": p.label || name, title: p.label || name });
 }
 // `data-fork-cfg-keep`: pressing the switch while an editor is open keeps the editor (it shows the other layer).
 function ScopeSwitch(props) {
     const h = React.createElement, p = props || {};
     return h("div", { className: "fork-cfg-scope" + (p.className ? " " + p.className : ""), "data-fork-cfg-keep": true },
-        h(Segmented, { label: "设置范围", value: p.value, onChange: p.onChange, disabled: p.disabled,
-            options: [["global", "全局"], ["card", "本卡", !p.cardName, p.cardName ? "本卡：" + p.cardName : undefined]] }));
+        h(Segmented, { label: (globalThis.__dshTavernT?.("modConfigUi.21cece4f") ?? "设置范围"), value: p.value, onChange: p.onChange, disabled: p.disabled,
+            options: [["global", (globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")], ["card", (globalThis.__dshTavernT?.("common.a03a7ec9") ?? "本卡"), !p.cardName, p.cardName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigUi.f9cfb5fc", { p0: p.cardName }) : ("本卡：" + p.cardName)) : undefined]] }));
 }
 
 // Placement of the editor next to its anchor: beside it when there is room (a preview hotspot), else under / over it.
@@ -220,7 +220,7 @@ function CfgImage({ config, field, layer, fixed, busy, onUpload }) {
     return h("div", { className: "fork-cfg-image" },
         h("span", { className: "fork-cfg-thumb" + (field.round ? " is-round" : ""), "data-empty": url ? undefined : true }, url ? h("img", { src: url, alt: "" }) : null),
         h("span", { className: "fork-cfg-image-side" },
-            h("button", { type: "button", className: "fork-cfg-link", disabled: busy, onClick: () => input.current && input.current.click() }, busy ? h(Spinner, null) : null, "上传"),
+            h("button", { type: "button", className: "fork-cfg-link", disabled: busy, onClick: () => input.current && input.current.click() }, busy ? h(Spinner, null) : null, (globalThis.__dshTavernT?.("modConfigUi.a977650d") ?? "上传")),
             fixed && fixed.file ? h("span", { className: "fork-cfg-meta fork-cfg-file" }, String(fixed.file).split("/").pop()) : null),
         h("input", { ref: input, type: "file", accept: "image/*", hidden: true, onChange: event => { const file = event.target.files && event.target.files[0]; event.target.value = ""; if (file) onUpload(file); } }));
 }
@@ -258,12 +258,12 @@ function CfgAssetPicker({ config, fieldKey, label, value, onChange, disabled }) 
         return () => { active = false; };
     }, [config.modId, fieldKey, attempt]);
     const key = ref => ref?.packId ? JSON.stringify([ref.packId, ref.kind, ref.assetId]) : '';
-    const options = [{ value: '', label: '无' }, ...(rows || []).map(row => ({ value: key(row.ref), label: row.label }))];
-    if (key(value) && !options.some(row => row.value === key(value))) options.push({ value: key(value), label: '素材不可用' });
+    const options = [{ value: '', label: (globalThis.__dshTavernT?.("common.72077749") ?? "无") }, ...(rows || []).map(row => ({ value: key(row.ref), label: row.label }))];
+    if (key(value) && !options.some(row => row.value === key(value))) options.push({ value: key(value), label: (globalThis.__dshTavernT?.("modConfigUi.6050a575") ?? "素材不可用") });
     return h(React.Fragment, null,
         h(InlineField, { kind: 'menu', label, hideLabel: true, value: key(value), options, disabled: disabled || !rows, onCommit: selected => onChange(rows.find(row => key(row.ref) === selected)?.ref || {}) }),
-        !rows && !error ? h(Spinner, { label: '正在载入素材' }) : null,
-        error ? h('span', { role: 'alert', className: 'fork-cfg-result is-warn' }, error, h('button', { type: 'button', className: 'fork-cfg-link', onClick: () => setAttempt(n => n + 1) }, '重试')) : null);
+        !rows && !error ? h(Spinner, { label: (globalThis.__dshTavernT?.("modConfigUi.14b70112") ?? "正在载入素材") }) : null,
+        error ? h('span', { role: 'alert', className: 'fork-cfg-result is-warn' }, error, h('button', { type: 'button', className: 'fork-cfg-link', onClick: () => setAttempt(n => n + 1) }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null);
 }
 function CfgField(props) {
     const h = React.createElement, p = props || {}, config = p.config, key = p.fieldKey, st = cfgState(config, key), field = st.field;
@@ -282,7 +282,7 @@ function CfgField(props) {
     const auto = () => { flush(); setExtra(null); return cfgSetAuto(config, key, st); };
     const labels = Object.fromEntries((config.sources || []).map(s => [s.id, s.label || s.id]));
     const chip = ref => h(CfgChip, { label: labels[ref.source] || ref.source, path: ref.path });
-    const shown = h("span", { key: "shown", className: "fork-cfg-meta fork-cfg-shown" }, st.resolved && st.resolved.error ? "⚠" : st.value === "" ? "不显示" : cfgShow(field, st.value));
+    const shown = h("span", { key: "shown", className: "fork-cfg-meta fork-cfg-shown" }, st.resolved && st.resolved.error ? "⚠" : st.value === "" ? (globalThis.__dshTavernT?.("modConfigUi.5c23be05") ?? "不显示") : cfgShow(field, st.value));
     const legacy = !field.kinds.includes(st.kind) ? h("span", { key: "legacy", className: "fork-cfg-meta fork-cfg-from" }, st.kind === "ref" && st.stored.ref ? chip(st.stored.ref) : CFG_KINDS_TEXT[st.kind] || "") : null;
     const common = { label: name, hideLabel: true, disabled };
     const fixedControl = value => {
@@ -296,27 +296,27 @@ function CfgField(props) {
         if (field.type === "boolean") return h(Switch, { key: "switch", bare: true, label: name, checked: !!value, disabled, onChange: v => set({ fixed: v }) });
         if (field.type === "image") return h(CfgImage, { key: "img", config, field, layer: st.own ? st.layer : "global", fixed: st.kind === "fixed" ? st.stored.fixed : undefined, busy,
             onUpload: file => { setBusy(true); Promise.resolve(config.upload(key, file)).finally(() => setBusy(false)); } });
-        return h(InlineField, { key: "text", kind: "text", ...common, value: value === null || value === undefined ? "" : String(value), maxLength: field.maxLength, trim: false, placeholder: "（不显示）", onCommit: v => set({ fixed: v }) });
+        return h(InlineField, { key: "text", kind: "text", ...common, value: value === null || value === undefined ? "" : String(value), maxLength: field.maxLength, trim: false, placeholder: (globalThis.__dshTavernT?.("modConfigUi.c94c3645") ?? "（不显示）"), onCommit: v => set({ fixed: v }) });
     };
     let control, trail = [], kindMenu = false;
     if (field.type === "choice" || field.type === "boolean" && field.auto) {
-        const options = field.type === "boolean" ? [{ value: true, label: "开" }, { value: false, label: "关" }] : field.choices;
+        const options = field.type === "boolean" ? [{ value: true, label: (globalThis.__dshTavernT?.("common.b4217093") ?? "开") }, { value: false, label: (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关") }] : field.choices;
         control = { kind: "menu", value: field.auto && st.kind === "auto" ? CFG_AUTO : st.value, options: (field.auto ? [{ value: CFG_AUTO, label: CFG_AUTO_LABEL }] : []).concat(options),
             onCommit: v => v === CFG_AUTO ? auto() : set({ fixed: v }) };
     } else if (field.type === "colour") {
         const hex = v => typeof v === "string" && CFG_HEX.test(v) ? v : undefined, source = st.resolved && st.resolved.autoSource && st.resolved.autoSource.label || field.autoLabel;
         control = { kind: "color", value: st.kind === "fixed" ? hex(st.stored.fixed) || "" : field.auto ? "" : hex(st.value) || "", allowAuto: field.auto,
-            auto: (st.kind === "auto" ? hex(st.value) : null) || hex(field.default), autoLabel: source ? "自动（" + source + "）" : CFG_AUTO_LABEL,
+            auto: (st.kind === "auto" ? hex(st.value) : null) || hex(field.default), autoLabel: source ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigUi.c09137f6", { p0: source }) : ("自动（" + source + "）")) : CFG_AUTO_LABEL,
             onCommit: v => v ? set({ fixed: v.toLowerCase() }) : auto() };
     } else if (field.kinds.length > 1) {
         kindMenu = true;
         // A field without an automatic source reads an unset value as its default: that is 固定.
         const kindValue = st.kind === "auto" && !field.auto ? CFG_FIXED : { auto: CFG_AUTO, fixed: CFG_FIXED, ref: CFG_REFD, formula: CFG_FORMULA }[st.kind];
         const options = field.auto ? [{ value: CFG_AUTO, label: CFG_AUTO_LABEL }] : [];
-        if (st.kind === "ref" && st.stored.ref) options.push({ value: CFG_REFD, label: "跟随 " + (labels[st.stored.ref.source] || st.stored.ref.source) + " " + st.stored.ref.path });
-        if (field.kinds.includes("fixed")) options.push({ value: CFG_FIXED, label: "固定" });
-        if (field.kinds.includes("ref")) options.push({ value: CFG_PICK, label: "选择变量…" });
-        if (field.kinds.includes("formula")) options.push({ value: CFG_FORMULA, label: st.kind === "formula" ? "公式" : "公式…" });
+        if (st.kind === "ref" && st.stored.ref) options.push({ value: CFG_REFD, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigUi.b97c9ae1", { p0: labels[st.stored.ref.source] || st.stored.ref.source, p1: st.stored.ref.path }) : ("跟随 " + (labels[st.stored.ref.source] || st.stored.ref.source) + " " + st.stored.ref.path)) });
+        if (field.kinds.includes("fixed")) options.push({ value: CFG_FIXED, label: (globalThis.__dshTavernT?.("common.f34fcf6d") ?? "固定") });
+        if (field.kinds.includes("ref")) options.push({ value: CFG_PICK, label: (globalThis.__dshTavernT?.("common.185fdb55") ?? "选择变量…") });
+        if (field.kinds.includes("formula")) options.push({ value: CFG_FORMULA, label: st.kind === "formula" ? (globalThis.__dshTavernT?.("common.3f27035a") ?? "公式") : (globalThis.__dshTavernT?.("modConfigUi.f06c13d5") ?? "公式…") });
         control = { kind: "menu", value: kindValue, options, onCommit: v => {
             if (v === CFG_AUTO) return auto();
             if (v === CFG_PICK) { config.needSources(); setExtra("ref"); return null; }
@@ -335,7 +335,7 @@ function CfgField(props) {
         control = null; trail.unshift(shown);
     } else if (field.type === "number" || field.type === "boolean" || field.type === "image" || field.type === 'asset') {
         control = null;
-    } else control = { kind: "text", value: st.value === null || st.value === undefined ? "" : String(st.value), maxLength: field.maxLength, trim: false, placeholder: "（不显示）", onCommit: v => set({ fixed: v }) };
+    } else control = { kind: "text", value: st.value === null || st.value === undefined ? "" : String(st.value), maxLength: field.maxLength, trim: false, placeholder: (globalThis.__dshTavernT?.("modConfigUi.c94c3645") ?? "（不显示）"), onCommit: v => set({ fixed: v }) };
     if (legacy) trail.push(legacy);
     if (st.locked) trail.push(h("span", { key: "lock", className: "fork-cfg-meta fork-cfg-lock" }, st.locked));
     const dot = st.own && !st.locked && !p.bare ? h(OverrideDot, { key: "dot", layer: st.layer, warn: !!(st.resolved && st.resolved.error) }) : null;
@@ -353,7 +353,7 @@ function CfgField(props) {
     if (st.resolved && st.resolved.error && extra !== "formula") below.push(h("div", { key: "err", className: "fork-cfg-result is-warn", role: "alert" }, "⚠ ", cfgErrorText(st.resolved.error)));
     return below.length ? h(React.Fragment, null, row, h("div", { className: "fork-cfg-below", "data-key": key }, below)) : row;
 }
-const CFG_KINDS_TEXT = { ref: "引用", formula: "公式" };
+const CFG_KINDS_TEXT = { ref: (globalThis.__dshTavernT?.("common.23c0e102") ?? "引用"), formula: (globalThis.__dshTavernT?.("common.3f27035a") ?? "公式") };
 // The popover of one setting (a preview hotspot): its name, override dot, reset and ✕ over the same control as the row.
 // A menu / colour control opens at once, so a part of the preview is one click from its choices.
 function ValueEditor(props) {
@@ -383,10 +383,10 @@ function ValueEditor(props) {
             h("span", { className: "fork-cfg-pop-title", id: titleId }, field.label),
             st.own && !st.locked ? h(OverrideDot, { layer: st.layer, warn: !!(st.resolved && st.resolved.error) }) : null,
             st.own && !st.readOnly && !st.locked ? h(ResetButton, { label: cfgResetLabel(st.layer, field), onClick: () => config.clear(key) }) : null,
-            h("button", { type: "button", className: "fork-cfg-icon", "aria-label": "关闭", title: "关闭", onClick: () => close("button") }, h(InlineGlyph, { name: "close" }))),
+            h("button", { type: "button", className: "fork-cfg-icon", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => close("button") }, h(InlineGlyph, { name: "close" }))),
         h("div", { className: "fork-cfg-pop-body" },
             h(CfgField, { config, fieldKey: key, bare: true }),
-            st.readOnly ? h("div", { className: "fork-cfg-meta" }, "只有全局") : null,
+            st.readOnly ? h("div", { className: "fork-cfg-meta" }, (globalThis.__dshTavernT?.("modConfigUi.2cf5779d") ?? "只有全局")) : null,
             config.error ? h("div", { className: "fork-cfg-result is-warn", role: "alert" }, "⚠ ", config.error) : null));
     return inlineCanPortal() ? ReactDOM.createPortal(h("div", { className: "ap-ui ap-layer fork-cfg-layer" }, node), document.body) : node;
 }
@@ -422,8 +422,8 @@ function PreviewHotspots(props) {
                 style: { left: pct(x / w), top: pct(y / hgt), width: pct(sw / w), height: pct(sh / hgt) },
                 onClick: event => { const anchor = event.currentTarget; setOpen(now => now && now.key === spot.key ? null : { key: spot.key, anchor }); } });
         })),
-        !ready && config && config.loading ? h(Spinner, { fill: true, label: "正在载入" }) : null,
-        !ready && config && !config.loading && config.error ? h("div", { className: "fork-cfg-preview-error", role: "alert" }, "⚠ ", config.error, " ", h("button", { type: "button", className: "fork-cfg-link", onClick: config.reload }, "重新载入")) : null,
+        !ready && config && config.loading ? h(Spinner, { fill: true, label: (globalThis.__dshTavernT?.("common.95b55abf") ?? "正在载入") }) : null,
+        !ready && config && !config.loading && config.error ? h("div", { className: "fork-cfg-preview-error", role: "alert" }, "⚠ ", config.error, " ", h("button", { type: "button", className: "fork-cfg-link", onClick: config.reload }, (globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"))) : null,
         open && ready ? (p.editor && p.editor(open.key, { anchor: open.anchor, beside: p.placement === "below" ? null : frame.current, placement: p.placement, onClose: () => setOpen(null) })) ||
             h(ValueEditor, { config, fieldKey: open.key, anchor: open.anchor, beside: p.placement === "below" ? null : frame.current, placement: p.placement, onClose: () => setOpen(null) }) : null);
 }

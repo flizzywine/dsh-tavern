@@ -244,7 +244,7 @@ function bindStageViews(createViews) {
             confirm:askTavernConfirm, newGame:(sessionId,options)=>new Promise(resolve=>{const detail={sessionId,fresh:options?.fresh===true,respond:resolve};window.dispatchEvent(new CustomEvent('dsh-tavern-new-game',{detail}));if(!detail.handled)resolve(false);}),
             // startOpening(id, {openingId, values, withoutGreeting}): a card's opening page starts the game (the sidebar's
             // one start path, dsh-tavern-stage-opening); it settles once the game stands and the stage has entered it.
-            startOpening:(sessionId,choice)=>new Promise((resolve,reject)=>{const detail={sessionId,choice,respond:resolve,fail:reject};window.dispatchEvent(new CustomEvent('dsh-tavern-stage-opening',{detail}));if(!detail.handled)reject(new Error('开始游戏不可用'));}),
+            startOpening:(sessionId,choice)=>new Promise((resolve,reject)=>{const detail={sessionId,choice,respond:resolve,fail:reject};window.dispatchEvent(new CustomEvent('dsh-tavern-stage-opening',{detail}));if(!detail.handled)reject(new Error((globalThis.__dshTavernT?.("galStage.cfea20d7") ?? "开始游戏不可用")));}),
             useLiveView:useLiveTavernView, packService:()=>packTransport?.service,
             findPluginPanel:findTavernStagePluginPanel, PluginPanel:TavernStagePluginPanel,
             // the card plugins' round-end buttons (registerPanel roundAction), read when a round has been read

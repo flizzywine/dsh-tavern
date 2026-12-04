@@ -12,8 +12,8 @@
 			function entryKindMeta(kind) {
 				if (kind === "initvar") return { label: "[initvar]", cls: "is-initvar" };
 				if (kind === "mvu_update") return { label: "[mvu_update]", cls: "is-mvu" };
-				if (kind === "constant") return { label: "常驻", cls: "is-constant" };
-				return { label: "关键词", cls: "is-keyword" };
+				if (kind === "constant") return { label: (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻"), cls: "is-constant" };
+				return { label: (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词"), cls: "is-keyword" };
 			}
 
 			// Compute clean layered (x, y) positions for any directed graph starting at entryNodeId.
@@ -117,26 +117,26 @@
 						h("div", { className: "dsh-sg-entry-title-row" },
 							h("span", { className: "dsh-sg-kind-pill " + kind.cls }, kind.label),
 							h("strong", { className: "dsh-sg-entry-title" }, entry.title),
-							!entry.enabled ? h("span", { className: "dsh-sg-tag" }, "已禁用") : null
+							!entry.enabled ? h("span", { className: "dsh-sg-tag" }, (globalThis.__dshTavernT?.("storyGraphPanel.0fe5a98e") ?? "已禁用")) : null
 						),
 						props.sourceLabel ? h("span", { className: "dsh-sg-entry-source" }, props.sourceLabel) : null
 					),
 					entry.keys && entry.keys.length
 						? h("div", { className: "dsh-sg-entry-keys" },
-							h("span", { className: "dsh-sg-key-label" }, "触发词"),
+							h("span", { className: "dsh-sg-key-label" }, (globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词")),
 							entry.keys.map(function (k, idx) {
 								return h("span", { key: idx, className: "dsh-sg-key-chip" }, k);
 							})
 						)
 						: null,
 					h("pre", { className: "dsh-sg-entry-body" + (entry.kind === "initvar" || entry.kind === "mvu_update" ? " is-code" : "") },
-						shown || "（空内容）"
+						shown || (globalThis.__dshTavernT?.("storyGraphPanel.4772bc1f") ?? "（空内容）")
 					),
 					isLong ? h("button", {
 						type: "button",
 						className: "dsh-sg-expand-btn",
 						onClick: function () { setExpanded(function (v) { return !v; }); }
-					}, expanded ? "收起内容" : "展开全文（" + content.length + " 字）") : null
+					}, expanded ? (globalThis.__dshTavernT?.("storyGraphPanel.460c6a77") ?? "收起内容") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.89b1cf44", { p0: content.length }) : ("展开全文（" + content.length + " 字）"))) : null
 				);
 			}
 
@@ -314,20 +314,20 @@
 
 				if (loading && !activeGraph) {
 					return h("div", { className: "fork-tab-scroll dsh-sg-panel" },
-						h("div", { className: "dsh-sg-empty" }, h(Spinner, null), h("span", null, "正在读取剧情图…"))
+						h("div", { className: "dsh-sg-empty" }, h(Spinner, null), h("span", null, (globalThis.__dshTavernT?.("storyGraphPanel.7c4e8dcf") ?? "正在读取剧情图…")))
 					);
 				}
 
 				if (!activeGraph) {
 					return h("div", { className: "fork-tab-scroll dsh-sg-panel" },
 						h("div", { className: "dsh-sg-empty" },
-							h("h3", null, "暂无剧情图人物卡"),
-							h("p", null, "当前会话与人物卡库中还没有包含多阶段剧情图（x_dsh_story_graph）的卡片。导入支持剧情图的 .dshcard 后，这里会完整呈现阶段有向图、全局与各阶段世界书、准入条件与门控调试。"),
+							h("h3", null, (globalThis.__dshTavernT?.("storyGraphPanel.86c13fe4") ?? "暂无剧情图人物卡")),
+							h("p", null, (globalThis.__dshTavernT?.("storyGraphPanel.766b5f5a") ?? "当前会话与人物卡库中还没有包含多阶段剧情图（x_dsh_story_graph）的卡片。导入支持剧情图的 .dshcard 后，这里会完整呈现阶段有向图、全局与各阶段世界书、准入条件与门控调试。")),
 							h("button", {
 								type: "button",
 								className: "dsh-tavern-btn",
 								onClick: function () { props.openCard(""); }
-							}, "前往人物卡库 ↗")
+							}, (globalThis.__dshTavernT?.("storyGraphPanel.8b4810c0") ?? "前往人物卡库 ↗"))
 						)
 					);
 				}
@@ -353,20 +353,20 @@
 					if (isGlobalSelected) {
 						globalBooks.forEach(function (book) {
 							(book.entries || []).forEach(function (entry) {
-								items.push({ entry: entry, sourceLabel: "全局 · " + book.name });
+								items.push({ entry: entry, sourceLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.651dd0ad", { p0: book.name }) : ("全局 · " + book.name)) });
 							});
 						});
 					} else {
 						if (bookScope === "effective") {
 							globalBooks.forEach(function (book) {
 								(book.entries || []).forEach(function (entry) {
-									items.push({ entry: entry, sourceLabel: "全局 · " + book.name });
+									items.push({ entry: entry, sourceLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.651dd0ad", { p0: book.name }) : ("全局 · " + book.name)) });
 								});
 							});
 						}
 						if (selectedNode && selectedNode.worldbook) {
 							(selectedNode.worldbook.entries || []).forEach(function (entry) {
-								items.push({ entry: entry, sourceLabel: "阶段 · " + selectedNode.worldbook.name });
+								items.push({ entry: entry, sourceLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.3082207f", { p0: selectedNode.worldbook.name }) : ("阶段 · " + selectedNode.worldbook.name)) });
 							});
 						}
 					}
@@ -386,7 +386,7 @@
 						? h("select", {
 							className: "dsh-sg-select",
 							value: cardSelectValue,
-							"aria-label": "选择要查看的剧情图",
+							"aria-label": (globalThis.__dshTavernT?.("storyGraphPanel.5665f6dc") ?? "选择要查看的剧情图"),
 							onChange: function (e) {
 								const v = e.target.value;
 								setGateResult(null);
@@ -395,10 +395,10 @@
 								setViewCardPath(v === "__live__" ? "" : v);
 							}
 						},
-							liveGraph ? h("option", { value: "__live__" }, "本局实况：" + (liveGraph.cardName || liveGraph.title)) : null,
+							liveGraph ? h("option", { value: "__live__" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.eb2b8e41", { p0: liveGraph.cardName || liveGraph.title }) : ("本局实况：" + (liveGraph.cardName || liveGraph.title)))) : null,
 							catalog.map(function (c) {
 								if (liveGraph && c.cardPath === liveGraph.cardPath) return null;
-								return h("option", { key: c.cardPath, value: c.cardPath }, "预览卡片：" + c.cardName + "（" + c.nodeCount + " 阶段）");
+								return h("option", { key: c.cardPath, value: c.cardPath }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.760251f9", { p0: c.cardName, p1: c.nodeCount }) : ("预览卡片：" + c.cardName + "（" + c.nodeCount + " 阶段）")));
 							})
 						)
 						: null,
@@ -406,13 +406,13 @@
 						type: "button",
 						className: "dsh-tavern-btn",
 						onClick: function () { props.openCard(activeGraph.cardPath); }
-					}, "打开人物卡 ↗") : null,
+					}, (globalThis.__dshTavernT?.("common.38ec06f9") ?? "打开人物卡 ↗")) : null,
 					h("button", {
 						type: "button",
 						className: "dsh-tavern-btn",
-						title: "刷新剧情图",
+						title: (globalThis.__dshTavernT?.("storyGraphPanel.05e28527") ?? "刷新剧情图"),
 						onClick: function () { setRefreshNonce(function (n) { return n + 1; }); }
-					}, "刷新")
+					}, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))
 				);
 
 				return h("div", { className: "fork-tab-scroll dsh-sg-panel" },
@@ -421,14 +421,15 @@
 						h("header", { className: "dsh-sg-header" },
 							h("div", { className: "dsh-sg-header-main" },
 								h("div", { className: "dsh-sg-title-line" },
-									h("h2", null, activeGraph.title || "剧情图"),
+									h("h2", null, activeGraph.title || (globalThis.__dshTavernT?.("common.77141e85") ?? "剧情图")),
 									h("span", { className: "dsh-sg-mode-badge " + (isLiveMode ? "is-live" : "is-preview") },
-										isLiveMode ? "游玩实况" : "卡片预览"
+										isLiveMode ? (globalThis.__dshTavernT?.("storyGraphPanel.a1e43705") ?? "游玩实况") : (globalThis.__dshTavernT?.("storyGraphPanel.0b91a763") ?? "卡片预览")
 									)
 								),
 								h("div", { className: "dsh-sg-subtitle" },
-									(activeGraph.cardName ? activeGraph.cardName + " · " : "")
-									+ nodes.length + " 个阶段 · 全局 " + globalBooks.length + " 本 + 阶段 " + nodes.filter(function (n) { return Boolean(n.worldbook); }).length + " 本世界书"
+									(globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.5a52c74d", { p0: (activeGraph.cardName ? activeGraph.cardName + " · " : "")
+									+ nodes.length, p1: globalBooks.length, p2: nodes.filter(function (n) { return Boolean(n.worldbook); }).length }) : ((activeGraph.cardName ? activeGraph.cardName + " · " : "")
+									+ nodes.length + " 个阶段 · 全局 " + globalBooks.length + " 本 + 阶段 " + nodes.filter(function (n) { return Boolean(n.worldbook); }).length + " 本世界书"))
 								)
 							),
 							headerControls
@@ -440,7 +441,7 @@
 						// 2. Live status bar
 						isLiveMode ? h("section", { className: "dsh-sg-live-bar" },
 							h("div", { className: "dsh-sg-live-row" },
-								h("span", { className: "dsh-sg-live-label" }, "当前阶段"),
+								h("span", { className: "dsh-sg-live-label" }, (globalThis.__dshTavernT?.("storyGraphPanel.0a2489f6") ?? "当前阶段")),
 								h("button", {
 									type: "button",
 									className: "dsh-sg-current-pill",
@@ -451,12 +452,12 @@
 									h("code", null, currentId)
 								),
 								h("span", { className: "dsh-sg-live-stat" },
-									"已访问 " + visitedSet.size + "/" + nodes.length + " 阶段"
+									(globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.abc28060", { p0: visitedSet.size, p1: nodes.length }) : ("已访问 " + visitedSet.size + "/" + nodes.length + " 阶段"))
 								)
 							),
 							(liveGraph.visitedNodes || []).length > 1
 								? h("div", { className: "dsh-sg-trail" },
-									h("span", { className: "dsh-sg-trail-label" }, "轨迹："),
+									h("span", { className: "dsh-sg-trail-label" }, (globalThis.__dshTavernT?.("common.e25bf060") ?? "轨迹：")),
 									liveGraph.visitedNodes.map(function (vn, idx) {
 										return h(React.Fragment, { key: vn.id + ":" + idx },
 											idx > 0 ? h("span", { className: "dsh-sg-trail-arrow" }, "→") : null,
@@ -475,14 +476,14 @@
 						h("section", { className: "dsh-sg-map-section" },
 							h("div", { className: "dsh-sg-map-bar" },
 								h("div", { className: "dsh-sg-map-title" },
-									h("strong", null, "阶段图谱"),
-									h("span", { className: "dsh-sg-map-hint" }, "点击任意节点查看其世界书与准入条件")
+									h("strong", null, (globalThis.__dshTavernT?.("storyGraphPanel.9303fac0") ?? "阶段图谱")),
+									h("span", { className: "dsh-sg-map-hint" }, (globalThis.__dshTavernT?.("storyGraphPanel.6833fbe4") ?? "点击任意节点查看其世界书与准入条件"))
 								),
 								h("button", {
 									type: "button",
 									className: "dsh-sg-global-pill" + (isGlobalSelected ? " is-selected" : ""),
 									onClick: function () { setSelectedId("__global__"); setInspectorTab("worldbook"); }
-								}, "全局世界书（" + globalBooks.length + " 本 · " + globalEntryCount + " 条）")
+								}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.bc2de5aa", { p0: globalBooks.length, p1: globalEntryCount }) : ("全局世界书（" + globalBooks.length + " 本 · " + globalEntryCount + " 条）")))
 							),
 							h("div", { className: "dsh-sg-graph-viewport" },
 								h("div", {
@@ -539,15 +540,15 @@
 										},
 											h("div", { className: "dsh-sg-node-top" },
 												h("span", { className: "dsh-sg-node-title" }, node.title),
-												isCurrent ? h("span", { className: "dsh-sg-node-badge is-current" }, "当前")
-													: isCandidate ? h("span", { className: "dsh-sg-node-badge is-candidate" }, "候选")
-													: isVisited ? h("span", { className: "dsh-sg-node-badge is-visited" }, "已访")
-													: node.isEntry ? h("span", { className: "dsh-sg-node-badge" }, "入口")
-													: node.isTerminal ? h("span", { className: "dsh-sg-node-badge" }, "终局") : null
+												isCurrent ? h("span", { className: "dsh-sg-node-badge is-current" }, (globalThis.__dshTavernT?.("common.25e74dce") ?? "当前"))
+													: isCandidate ? h("span", { className: "dsh-sg-node-badge is-candidate" }, (globalThis.__dshTavernT?.("storyGraphPanel.0461e4db") ?? "候选"))
+													: isVisited ? h("span", { className: "dsh-sg-node-badge is-visited" }, (globalThis.__dshTavernT?.("storyGraphPanel.7d24d448") ?? "已访"))
+													: node.isEntry ? h("span", { className: "dsh-sg-node-badge" }, (globalThis.__dshTavernT?.("storyGraphPanel.38e9cd1f") ?? "入口"))
+													: node.isTerminal ? h("span", { className: "dsh-sg-node-badge" }, (globalThis.__dshTavernT?.("storyGraphPanel.2d2208e3") ?? "终局")) : null
 											),
 											h("div", { className: "dsh-sg-node-meta" },
 												h("code", null, node.id),
-												h("span", null, entryCount + " 条" + (hasInitVar ? " · initvar" : ""))
+												h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.4d2ff4f9", { p0: entryCount, p1: hasInitVar ? " · initvar" : "" }) : (entryCount + " 条" + (hasInitVar ? " · initvar" : ""))))
 											)
 										);
 									})
@@ -559,15 +560,15 @@
 						h("section", { className: "dsh-sg-inspector" },
 							h("header", { className: "dsh-sg-inspector-head" },
 								h("div", { className: "dsh-sg-inspector-title-group" },
-									h("h3", null, isGlobalSelected ? "全局世界书（所有阶段常驻）" : selectedNode.title),
+									h("h3", null, isGlobalSelected ? (globalThis.__dshTavernT?.("storyGraphPanel.35ac2a64") ?? "全局世界书（所有阶段常驻）") : selectedNode.title),
 									!isGlobalSelected ? h("div", { className: "dsh-sg-inspector-badges" },
 										h("code", null, selectedNode.id),
-										selectedNode.isEntry ? h("span", { className: "dsh-sg-tag" }, "入口阶段") : null,
-										selectedNode.isTerminal ? h("span", { className: "dsh-sg-tag" }, "终局阶段") : null,
-										isLiveMode && selectedNode.id === currentId ? h("span", { className: "dsh-sg-tag is-accent" }, "当前生效中") : null,
-										isLiveMode && candidateMap[selectedNode.id] ? h("span", { className: "dsh-sg-tag is-candidate" }, "候选后继") : null
+										selectedNode.isEntry ? h("span", { className: "dsh-sg-tag" }, (globalThis.__dshTavernT?.("storyGraphPanel.71d13d45") ?? "入口阶段")) : null,
+										selectedNode.isTerminal ? h("span", { className: "dsh-sg-tag" }, (globalThis.__dshTavernT?.("storyGraphPanel.ccd6217f") ?? "终局阶段")) : null,
+										isLiveMode && selectedNode.id === currentId ? h("span", { className: "dsh-sg-tag is-accent" }, (globalThis.__dshTavernT?.("storyGraphPanel.b64406b8") ?? "当前生效中")) : null,
+										isLiveMode && candidateMap[selectedNode.id] ? h("span", { className: "dsh-sg-tag is-candidate" }, (globalThis.__dshTavernT?.("storyGraphPanel.c6a68262") ?? "候选后继")) : null
 									) : h("div", { className: "dsh-sg-inspector-badges" },
-										h("span", { className: "dsh-sg-tag" }, globalBooks.length + " 本世界书 · " + globalEntryCount + " 条目")
+										h("span", { className: "dsh-sg-tag" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.27ce05cf", { p0: globalBooks.length, p1: globalEntryCount }) : (globalBooks.length + " 本世界书 · " + globalEntryCount + " 条目")))
 									)
 								),
 								!isGlobalSelected && isLiveMode && selectedNode.id !== currentId
@@ -576,7 +577,7 @@
 										className: "dsh-tavern-btn dsh-sg-switch-btn",
 										disabled: Boolean(switchingId) || liveBusy,
 										onClick: function () { handleSwitchNode(selectedNode.id); }
-									}, switchingId === selectedNode.id ? "切换中…" : "切换到此阶段")
+									}, switchingId === selectedNode.id ? (globalThis.__dshTavernT?.("storyGraphPanel.717bbfb3") ?? "切换中…") : (globalThis.__dshTavernT?.("storyGraphPanel.765575f5") ?? "切换到此阶段"))
 									: null
 							),
 
@@ -588,21 +589,21 @@
 									"aria-selected": inspectorTab === "worldbook",
 									className: "dsh-sg-tab" + (inspectorTab === "worldbook" ? " is-active" : ""),
 									onClick: function () { setInspectorTab("worldbook"); }
-								}, "世界书内容"),
+								}, (globalThis.__dshTavernT?.("storyGraphPanel.865e6a32") ?? "世界书内容")),
 								!isGlobalSelected ? h("button", {
 									type: "button",
 									role: "tab",
 									"aria-selected": inspectorTab === "flow",
 									className: "dsh-sg-tab" + (inspectorTab === "flow" ? " is-active" : ""),
 									onClick: function () { setInspectorTab("flow"); }
-								}, "准入条件与流向") : null,
+								}, (globalThis.__dshTavernT?.("storyGraphPanel.849a5a08") ?? "准入条件与流向")) : null,
 								isLiveMode ? h("button", {
 									type: "button",
 									role: "tab",
 									"aria-selected": inspectorTab === "debug",
 									className: "dsh-sg-tab" + (inspectorTab === "debug" ? " is-active" : ""),
 									onClick: function () { setInspectorTab("debug"); }
-								}, "门控调试与日志") : null
+								}, (globalThis.__dshTavernT?.("storyGraphPanel.f1328fac") ?? "门控调试与日志")) : null
 							),
 
 							// Tab 1: WorldBook Content
@@ -613,15 +614,15 @@
 											type: "button",
 											className: bookScope === "stage" ? "is-active" : "",
 											onClick: function () { setBookScope("stage"); }
-										}, "本阶段世界书（" + (selectedNode.worldbook ? selectedNode.worldbook.entryCount : 0) + "）"),
+										}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.7b21af16", { p0: selectedNode.worldbook ? selectedNode.worldbook.entryCount : 0 }) : ("本阶段世界书（" + (selectedNode.worldbook ? selectedNode.worldbook.entryCount : 0) + "）"))),
 										h("button", {
 											type: "button",
 											className: bookScope === "effective" ? "is-active" : "",
 											onClick: function () { setBookScope("effective"); }
-										}, "本阶段完整生效（全局 + 阶段）")
+										}, (globalThis.__dshTavernT?.("storyGraphPanel.17cb401a") ?? "本阶段完整生效（全局 + 阶段）"))
 									) : null,
 									h("div", { className: "dsh-sg-filter-row" },
-										[["all", "全部"], ["constant", "常驻"], ["keyword", "关键词"], ["initvar", "[initvar]"], ["mvu_update", "[mvu_update]"]].map(function (pair) {
+										[["all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ["constant", (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻")], ["keyword", (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词")], ["initvar", "[initvar]"], ["mvu_update", "[mvu_update]"]].map(function (pair) {
 											return h("button", {
 												key: pair[0],
 												type: "button",
@@ -633,13 +634,13 @@
 											type: "search",
 											className: "dsh-sg-search",
 											value: entryQuery,
-											placeholder: "搜索条目标题、关键词或正文…",
+											placeholder: (globalThis.__dshTavernT?.("storyGraphPanel.161909ad") ?? "搜索条目标题、关键词或正文…"),
 											onChange: function (e) { setEntryQuery(e.target.value); }
 										})
 									)
 								),
 								!isGlobalSelected && selectedNode.worldbook
-									? h("div", { className: "dsh-sg-book-path" }, "来源文件：", h("code", null, selectedNode.worldbook.path))
+									? h("div", { className: "dsh-sg-book-path" }, (globalThis.__dshTavernT?.("storyGraphPanel.7e3ccecc") ?? "来源文件："), h("code", null, selectedNode.worldbook.path))
 									: null,
 								visibleEntries.length
 									? h("div", { className: "dsh-sg-entry-list" },
@@ -651,7 +652,7 @@
 											});
 										})
 									)
-									: h("div", { className: "dsh-sg-empty-inline" }, "当前筛选条件下没有世界书条目。")
+									: h("div", { className: "dsh-sg-empty-inline" }, (globalThis.__dshTavernT?.("storyGraphPanel.043f90fa") ?? "当前筛选条件下没有世界书条目。"))
 							) : null,
 
 							// Tab 2: Entry Conditions & Flow
@@ -664,7 +665,7 @@
 								const outgoing = (selectedNode.next || []).map(function (id) { return nodeById[id]; }).filter(Boolean);
 								return h("div", { className: "dsh-sg-tab-body dsh-sg-flow-body" },
 									h("div", { className: "dsh-sg-block" },
-										h("h4", null, "进入本阶段的条件" + (conds.length ? "（" + (selectedNode.entry.mode === "all" ? "全部满足" : "任一满足") + "）" : "")),
+										h("h4", null, (globalThis.__dshTavernT?.("storyGraphPanel.23004424") ?? "进入本阶段的条件") + (conds.length ? "（" + (selectedNode.entry.mode === "all" ? (globalThis.__dshTavernT?.("storyGraphPanel.b7c3a486") ?? "全部满足") : (globalThis.__dshTavernT?.("storyGraphPanel.56ffc8c3") ?? "任一满足")) + "）" : "")),
 										conds.length
 											? h("ul", { className: "dsh-sg-cond-list" },
 												conds.map(function (c) {
@@ -676,10 +677,10 @@
 													);
 												})
 											)
-											: h("p", { className: "dsh-sg-muted" }, selectedNode.isEntry ? "这是入口阶段，开局自动进入，无需准入条件。" : "无进入条件。")
+											: h("p", { className: "dsh-sg-muted" }, selectedNode.isEntry ? (globalThis.__dshTavernT?.("storyGraphPanel.9d851e8e") ?? "这是入口阶段，开局自动进入，无需准入条件。") : (globalThis.__dshTavernT?.("storyGraphPanel.8ed39184") ?? "无进入条件。"))
 									),
 									h("div", { className: "dsh-sg-block" },
-										h("h4", null, "前驱阶段（从哪里进入）"),
+										h("h4", null, (globalThis.__dshTavernT?.("storyGraphPanel.6e4726f6") ?? "前驱阶段（从哪里进入）")),
 										incoming.length
 											? h("div", { className: "dsh-sg-link-chips" },
 												incoming.map(function (n) {
@@ -688,10 +689,10 @@
 													);
 												})
 											)
-											: h("p", { className: "dsh-sg-muted" }, "无前驱阶段（入口节点）。")
+											: h("p", { className: "dsh-sg-muted" }, (globalThis.__dshTavernT?.("storyGraphPanel.c18c8472") ?? "无前驱阶段（入口节点）。"))
 									),
 									h("div", { className: "dsh-sg-block" },
-										h("h4", null, "后继分支（可推进到哪些阶段）"),
+										h("h4", null, (globalThis.__dshTavernT?.("storyGraphPanel.3c4e4715") ?? "后继分支（可推进到哪些阶段）")),
 										outgoing.length
 											? h("div", { className: "dsh-sg-branch-list" },
 												outgoing.map(function (target) {
@@ -700,21 +701,21 @@
 														h("div", { className: "dsh-sg-branch-head" },
 															h("strong", null, "→ " + target.title),
 															h("code", null, target.id),
-															h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setSelectedId(target.id); } }, "查看该阶段")
+															h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setSelectedId(target.id); } }, (globalThis.__dshTavernT?.("storyGraphPanel.4f1a3e77") ?? "查看该阶段"))
 														),
 														tConds.length
 															? h("div", { className: "dsh-sg-branch-conds" },
-																h("span", { className: "dsh-sg-muted" }, "准入（" + (target.entry.mode === "all" ? "全部满足" : "任一满足") + "）："),
+																h("span", { className: "dsh-sg-muted" }, (globalThis.__dshTavernT?.("storyGraphPanel.665e2530") ?? "准入（") + (target.entry.mode === "all" ? (globalThis.__dshTavernT?.("storyGraphPanel.b7c3a486") ?? "全部满足") : (globalThis.__dshTavernT?.("storyGraphPanel.56ffc8c3") ?? "任一满足")) + "）："),
 																tConds.map(function (c) { return h("div", { key: c.id }, "• [" + c.id + "] " + c.text); })
 															)
 															: null
 													);
 												})
 											)
-											: h("p", { className: "dsh-sg-muted" }, "这是终局阶段，没有后续分支。")
+											: h("p", { className: "dsh-sg-muted" }, (globalThis.__dshTavernT?.("storyGraphPanel.7903204f") ?? "这是终局阶段，没有后续分支。"))
 									),
 									activeGraph.gateGuidance ? h("div", { className: "dsh-sg-block" },
-										h("h4", null, "全局门控判定口径"),
+										h("h4", null, (globalThis.__dshTavernT?.("storyGraphPanel.878a45cb") ?? "全局门控判定口径")),
 										h("p", { className: "dsh-sg-guidance" }, activeGraph.gateGuidance)
 									) : null
 								);
@@ -723,19 +724,19 @@
 							// Tab 3: Live Gate Debugger & Logs
 							inspectorTab === "debug" && isLiveMode ? h("div", { className: "dsh-sg-tab-body dsh-sg-debug-body" },
 								h("div", { className: "dsh-sg-block" },
-									h("h4", null, "当前阶段（" + liveGraph.currentNode.title + "）候选后继进度"),
+									h("h4", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.e73d13b4", { p0: liveGraph.currentNode.title }) : ("当前阶段（" + liveGraph.currentNode.title + "）候选后继进度"))),
 									(liveGraph.nextCandidates || []).length
 										? liveGraph.nextCandidates.map(function (cand) {
 											return h("div", { key: cand.nodeId, className: "dsh-sg-branch-card" },
 												h("div", { className: "dsh-sg-branch-head" },
 													h("strong", null, cand.title),
-													h("span", { className: "dsh-sg-tag" }, cand.mode === "all" ? "全部满足" : "任一满足"),
+													h("span", { className: "dsh-sg-tag" }, cand.mode === "all" ? (globalThis.__dshTavernT?.("storyGraphPanel.b7c3a486") ?? "全部满足") : (globalThis.__dshTavernT?.("storyGraphPanel.56ffc8c3") ?? "任一满足")),
 													h("button", {
 														type: "button",
 														className: "dsh-tavern-btn",
 														disabled: Boolean(switchingId) || liveBusy,
 														onClick: function () { handleSwitchNode(cand.nodeId); }
-													}, switchingId === cand.nodeId ? "切换中…" : "直接切入")
+													}, switchingId === cand.nodeId ? (globalThis.__dshTavernT?.("storyGraphPanel.717bbfb3") ?? "切换中…") : (globalThis.__dshTavernT?.("storyGraphPanel.ddf41182") ?? "直接切入"))
 												),
 												h("ul", { className: "dsh-sg-cond-list" },
 													(cand.conditions || []).map(function (cond) {
@@ -748,18 +749,18 @@
 												)
 											);
 										})
-										: h("p", { className: "dsh-sg-muted" }, "当前处于终局阶段，无候选后继。")
+										: h("p", { className: "dsh-sg-muted" }, (globalThis.__dshTavernT?.("storyGraphPanel.d85f1331") ?? "当前处于终局阶段，无候选后继。"))
 								),
 								(liveGraph.nextCandidates || []).length ? h("div", { className: "dsh-sg-block" },
-									h("h4", null, "试跑门控（Dry-Run，不修改存档）"),
-									h("p", { className: "dsh-sg-muted" }, "输入一句模拟玩家行动，调用后台门控模型查看会命中哪些条件与证据。"),
+									h("h4", null, (globalThis.__dshTavernT?.("storyGraphPanel.c5030596") ?? "试跑门控（Dry-Run，不修改存档）")),
+									h("p", { className: "dsh-sg-muted" }, (globalThis.__dshTavernT?.("storyGraphPanel.b0d1d71d") ?? "输入一句模拟玩家行动，调用后台门控模型查看会命中哪些条件与证据。")),
 									h("div", { className: "dsh-sg-gate-form" },
 										h("textarea", {
 											className: "dsh-sg-gate-textarea",
 											rows: 2,
 											value: gateInput,
 											disabled: gateTesting || liveBusy,
-											placeholder: "例如：我趁女管家转身倒茶时，悄悄推开了西翼书房的门…",
+											placeholder: (globalThis.__dshTavernT?.("storyGraphPanel.71a98007") ?? "例如：我趁女管家转身倒茶时，悄悄推开了西翼书房的门…"),
 											onChange: function (e) { setGateInput(e.target.value); }
 										}),
 										h("button", {
@@ -767,44 +768,44 @@
 											className: "dsh-tavern-btn dsh-sg-switch-btn",
 											disabled: gateTesting || liveBusy || !gateInput.trim(),
 											onClick: handleTestGate
-										}, gateTesting ? "评估中…" : "试跑门控")
+										}, gateTesting ? (globalThis.__dshTavernT?.("storyGraphPanel.553bfe80") ?? "评估中…") : (globalThis.__dshTavernT?.("storyGraphPanel.9f63fc7d") ?? "试跑门控"))
 									),
 									gateResult ? h("div", { className: "dsh-sg-gate-result" },
-										gateResult.error ? h("div", null, "门控失败：" + gateResult.error)
-											: gateResult.skipped ? h("div", null, "已跳过门控（当前无候选后继）")
+										gateResult.error ? h("div", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.546657fc", { p0: gateResult.error }) : ("门控失败：" + gateResult.error)))
+											: gateResult.skipped ? h("div", null, (globalThis.__dshTavernT?.("storyGraphPanel.0d7d5bae") ?? "已跳过门控（当前无候选后继）"))
 											: h(React.Fragment, null,
 												h("div", { className: "dsh-sg-gate-verdict" },
 													gateResult.switched
-														? "判定结果：将切换至「" + ((nodeById[gateResult.toNodeId] && nodeById[gateResult.toNodeId].title) || gateResult.toNodeId) + "」(" + gateResult.toNodeId + ")"
-														: "判定结果：留在当前阶段（未触发切换）"
+														? (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.4e07d6e6", { p0: (nodeById[gateResult.toNodeId] && nodeById[gateResult.toNodeId].title) || gateResult.toNodeId, p1: gateResult.toNodeId }) : ("判定结果：将切换至「" + ((nodeById[gateResult.toNodeId] && nodeById[gateResult.toNodeId].title) || gateResult.toNodeId) + "」(" + gateResult.toNodeId + ")"))
+														: (globalThis.__dshTavernT?.("storyGraphPanel.b5f80788") ?? "判定结果：留在当前阶段（未触发切换）")
 												),
 												(gateResult.matches || []).length
 													? gateResult.matches.map(function (m, idx) {
 														return h("div", { key: idx, className: "dsh-sg-gate-match" }, "• [" + m.nodeId + " / " + m.conditionId + "] " + m.evidence);
 													})
-													: h("div", { className: "dsh-sg-muted" }, "未命中任何条件")
+													: h("div", { className: "dsh-sg-muted" }, (globalThis.__dshTavernT?.("storyGraphPanel.428f3b91") ?? "未命中任何条件"))
 											)
 									) : null
 								) : null,
 								h("div", { className: "dsh-sg-block" },
-									h("h4", null, "最近门控记录与切换历史"),
+									h("h4", null, (globalThis.__dshTavernT?.("storyGraphPanel.d1ed70e8") ?? "最近门控记录与切换历史")),
 									liveGraph.lastGate && (liveGraph.lastGate.matches && liveGraph.lastGate.matches.length || liveGraph.lastGate.error)
 										? h("div", { className: "dsh-sg-log-box" },
-											h("div", { className: "dsh-sg-log-title" }, "第 " + liveGraph.lastGate.turn + " 轮门控："),
-											liveGraph.lastGate.error ? h("div", null, "降级原因：" + liveGraph.lastGate.error) : null,
+											h("div", { className: "dsh-sg-log-title" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.dc22489d", { p0: liveGraph.lastGate.turn }) : ("第 " + liveGraph.lastGate.turn + " 轮门控："))),
+											liveGraph.lastGate.error ? h("div", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.0137c348", { p0: liveGraph.lastGate.error }) : ("降级原因：" + liveGraph.lastGate.error))) : null,
 											(liveGraph.lastGate.matches || []).map(function (m, idx) {
 												return h("div", { key: idx }, "• [" + m.nodeId + "/" + m.conditionId + "] " + m.evidence);
 											})
 										)
-										: h("p", { className: "dsh-sg-muted" }, "本局暂无门控命中记录。"),
+										: h("p", { className: "dsh-sg-muted" }, (globalThis.__dshTavernT?.("storyGraphPanel.18802090") ?? "本局暂无门控命中记录。")),
 									(liveGraph.transitions || []).length
 										? h("ul", { className: "dsh-sg-history-list" },
 											liveGraph.transitions.slice().reverse().map(function (t, idx) {
 												const fromTitle = (nodeById[t.from] && nodeById[t.from].title) || t.from;
 												const toTitle = (nodeById[t.to] && nodeById[t.to].title) || t.to;
 												return h("li", { key: idx },
-													"第 " + t.turn + " 轮：", fromTitle, " → ", h("strong", null, toTitle),
-													"（", t.reason === "manual" ? "手动切换" : "自动门控", "）"
+													(globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.4766399d", { p0: t.turn }) : ("第 " + t.turn + " 轮：")), fromTitle, " → ", h("strong", null, toTitle),
+													"（", t.reason === "manual" ? (globalThis.__dshTavernT?.("storyGraphPanel.0eb9f0d1") ?? "手动切换") : (globalThis.__dshTavernT?.("storyGraphPanel.d40873b6") ?? "自动门控"), "）"
 												);
 											})
 										)
@@ -825,7 +826,7 @@
 						if (cancelled || !res || res.enabled !== true) return;
 						dispose = registerTab(ctx.betterSidebar, {
 							id: "dsh-tavern:story-graph",
-							title: "剧情图",
+							title: (globalThis.__dshTavernT?.("common.77141e85") ?? "剧情图"),
 							order: 4,
 							single: true,
 							component: function (props) {

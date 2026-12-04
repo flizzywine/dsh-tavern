@@ -7,7 +7,7 @@ function forkLoadScript(src) {
     return new Promise(function (resolve, reject) {
         const node = document.createElement("script");
         node.src = src; node.async = false;
-        node.onload = resolve; node.onerror = () => reject(new Error("加载失败：" + src));
+        node.onload = resolve; node.onerror = () => reject(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pixiRuntime.627c53ba", { p0: src }) : ("加载失败：" + src))));
         document.head.appendChild(node);
     });
 }
@@ -15,7 +15,7 @@ function loadPixiRuntime() {
     if (window.PIXI) return Promise.resolve(window.PIXI);
     if (pixiRuntime) return pixiRuntime;
     pixiRuntime = forkLoadScript(PIXI_VENDOR + "pixi.min.js")
-        .then(() => { if (!window.PIXI) throw new Error("pixi 运行库不可用"); return window.PIXI; })
+        .then(() => { if (!window.PIXI) throw new Error((globalThis.__dshTavernT?.("pixiRuntime.d43b3284") ?? "pixi 运行库不可用")); return window.PIXI; })
         .catch(error => { pixiRuntime = null; throw error; });
     return pixiRuntime;
 }

@@ -99,9 +99,9 @@ function createStoryFloorRail(root, options) {
 	let scope = findScope();
 	const hiddenAttribute = "data-dsh-tavern-rail-hidden";
 	const compactAttribute = "data-compact";
-	const label = (options && options.label) || "楼层跳转";
-	const jumpLabel = (options && options.jumpLabel) || "跳到第 {floor} 楼";
-	const undoLabel = (options && options.undoLabel) || "回到刚才";
+	const label = (options && options.label) || (globalThis.__dshTavernT?.("turnRail.b16e688a") ?? "楼层跳转");
+	const jumpLabel = (options && options.jumpLabel) || (globalThis.__dshTavernT?.("turnRail.3590664d") ?? "跳到第 {floor} 楼");
+	const undoLabel = (options && options.undoLabel) || (globalThis.__dshTavernT?.("turnRail.95147e6f") ?? "回到刚才");
 	const narrow = (options && options.narrow) || 900;
 	// 手指移动超过这个距离就是「滑」不是「点」（触屏常见 8–10px）。
 	const tapSlop = (options && options.tapSlop) || 8;
@@ -111,7 +111,7 @@ function createStoryFloorRail(root, options) {
 	// 窄屏要点两下才跳：第一下只是「选定这一层」，这个窗口内再点同一下才真的跳。
 	// 1500ms 留够阅读「再点一下 · 第 N 楼」并落第二指的时间，不再因 350ms 过短导致反复只闪不跳。
 	const armMs = (options && options.armMs) || 1500;
-	const hintLabel = (options && options.hintLabel) || "再点一下 · 第 {floor} 楼";
+	const hintLabel = (options && options.hintLabel) || (globalThis.__dshTavernT?.("turnRail.74287abc") ?? "再点一下 · 第 {floor} 楼");
 	let rail = null, frame = 0, floorsKey = "", compact = false;
 	let undoBox = null, undoTimer = 0, flashTimer = 0, undoFrom = 0, undoRow = null;
 	let hintBox = null, armTimer = 0, armedFloor = null, armedScrollTop = 0;

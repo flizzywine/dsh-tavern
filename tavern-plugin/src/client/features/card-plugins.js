@@ -59,8 +59,8 @@
 					const reply = await rpc("setCardPlugins", { path: path, enabled: !enabled });
 					setPlugins(reply.plugins || []);
 					window.dispatchEvent(new CustomEvent("dsh-tavern-card-plugins-changed"));
-					setMessage(enabled ? "已停用" : "已启用，刷新页面后界面部分生效");
-				} catch (error) { setMessage("失败：" + String(error.message || error)); }
+					setMessage(enabled ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : (globalThis.__dshTavernT?.("cardPlugins.091eaf60") ?? "已启用，刷新页面后界面部分生效"));
+				} catch (error) { setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.4d563366", { p0: String(error.message || error) }) : ("失败：" + String(error.message || error)))); }
 				finally { setBusy(false); }
 			}
 			// A newer version of one plugin from its ZIP (or a .dshcard carrying it): preview, confirm, replace.
@@ -73,18 +73,18 @@
 					const response = await fetch("/api/dsh-tavern/card-upload?purpose=card-plugin-update", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
 					let reply = null;
 					try { reply = await response.json(); } catch (_error) {}
-					if (!reply || !reply.ok) throw new Error(reply && reply.error || "上传失败（HTTP " + response.status + "）");
+					if (!reply || !reply.ok) throw new Error(reply && reply.error || (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.4de32a66", { p0: response.status }) : ("上传失败（HTTP " + response.status + "）")));
 					const preview = await rpc("previewCardPluginUpdate", { path: path, pluginName: pluginName, uploadId: reply.uploadId });
 					const changed = preview.changes.length;
-					const ok = await askTavernConfirm("把插件 " + preview.pluginName + " 从 " + (preview.before.version || "？") + " 更新到 " + (preview.after.version || "？") + "？" +
-						(changed ? "有 " + changed + " 个文件不同。" : "文件内容相同。") + "插件会运行在你的电脑上，只用信任的作者发布的版本。", { confirmText: "更新" });
+					const ok = await askTavernConfirm((globalThis.__dshTavernT?.("cardPlugins.150175cc") ?? "把插件 ") + preview.pluginName + (globalThis.__dshTavernT?.("cardPlugins.c43efc17") ?? " 从 ") + (preview.before.version || "？") + (globalThis.__dshTavernT?.("cardPlugins.a84bfd4f") ?? " 更新到 ") + (preview.after.version || "？") + "？" +
+						(changed ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.7176fd68", { p0: changed }) : ("有 " + changed + " 个文件不同。")) : (globalThis.__dshTavernT?.("cardPlugins.25015fe5") ?? "文件内容相同。")) + (globalThis.__dshTavernT?.("cardPlugins.72156795") ?? "插件会运行在你的电脑上，只用信任的作者发布的版本。"), { confirmText: (globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新") });
 					if (!ok) return;
 					const result = await rpc("updateCardPlugin", { path: path, inspectionId: preview.inspectionId, acceptPluginRisk: true });
 					const next = await rpc("cardPlugins", { path: path });
 					setPlugins(next.plugins || []);
 					window.dispatchEvent(new CustomEvent("dsh-tavern-card-plugins-changed"));
-					setMessage("已更新到 " + (result.afterVersion || "新版本") + (result.restartRequired ? "，重启 DSH 后生效" : result.reloaded ? "，插件已重新加载。界面仍显示旧版时可刷新当前页面。" : ""));
-				} catch (error) { setMessage("失败：" + String(error.message || error)); }
+					setMessage((globalThis.__dshTavernT?.("cardPlugins.602b1a04") ?? "已更新到 ") + (result.afterVersion || (globalThis.__dshTavernT?.("cardPlugins.b0b92708") ?? "新版本")) + (result.restartRequired ? (globalThis.__dshTavernT?.("cardPlugins.de265152") ?? "，重启 DSH 后生效") : result.reloaded ? (globalThis.__dshTavernT?.("cardPlugins.77a52dac") ?? "，插件已重新加载。界面仍显示旧版时可刷新当前页面。") : ""));
+				} catch (error) { setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.4d563366", { p0: String(error.message || error) }) : ("失败：" + String(error.message || error)))); }
 				finally { setBusy(false); }
 			}
 			function chooseUpdate(plugin) {
@@ -95,27 +95,27 @@
 			return { plugins: plugins, enabled: enabled, busy: busy, message: message, toggle: toggle, chooseUpdate: chooseUpdate, fileField: fileField };
 		}
 
-		const TAVERN_CARD_PLUGINS_HELP = "只在这张卡的游戏里生效。插件运行在你的电脑上，只启用信任的作者发布的插件。";
+		const TAVERN_CARD_PLUGINS_HELP = (globalThis.__dshTavernT?.("cardPlugins.443e36ee") ?? "只在这张卡的游戏里生效。") + (globalThis.__dshTavernT?.("cardPlugins.72156795") ?? "插件运行在你的电脑上，只启用信任的作者发布的插件。");
 
 		/** The card's plugins as rows: name, what it does, on or off, 更新…. */
 		function tavernCardPluginRows(state) {
 			const h = React.createElement;
-			return h("ul", { className: "dsh-card-plugins", "aria-label": "卡内插件" }, state.plugins.map(function (plugin) {
+			return h("ul", { className: "dsh-card-plugins", "aria-label": (globalThis.__dshTavernT?.("cardPlugins.9f90c156") ?? "卡内插件") }, state.plugins.map(function (plugin) {
 				return h("li", { key: plugin.folder, className: "dsh-card-plugin-row" },
 					h("span", { className: "dsh-card-plugin-text" }, h("span", { className: "dsh-card-book-name" }, plugin.name), plugin.purpose ? h("span", { className: "dsh-card-plugin-purpose" }, plugin.purpose) : null),
-					h("span", { className: "dsh-card-plugin-state" + (plugin.enabled ? "" : " off") }, plugin.enabled ? "已启用" : "未启用"),
-					h("button", { type: "button", className: "dsh-tavern-btn", disabled: state.busy, title: "上传插件的新版本", onClick: function () { state.chooseUpdate(plugin); } }, "更新…"));
+					h("span", { className: "dsh-card-plugin-state" + (plugin.enabled ? "" : " off") }, plugin.enabled ? (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用") : (globalThis.__dshTavernT?.("cardPlugins.8bb38ef0") ?? "未启用")),
+					h("button", { type: "button", className: "dsh-tavern-btn", disabled: state.busy, title: (globalThis.__dshTavernT?.("cardPlugins.a0d4c317") ?? "上传插件的新版本"), onClick: function () { state.chooseUpdate(plugin); } }, (globalThis.__dshTavernT?.("cardPlugins.bba96405") ?? "更新…")));
 			}));
 		}
 		function tavernCardPluginsToggle(state) {
-			return React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: state.busy, onClick: state.toggle }, state.enabled ? "停用" : "启用");
+			return React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: state.busy, onClick: state.toggle }, state.enabled ? (globalThis.__dshTavernT?.("common.d989e551") ?? "停用") : (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"));
 		}
 
 		/** The card page's 卡内插件 section, one of the page's sections; nothing when the card carries no plugin. */
 		function TavernCardPluginsSection(props) {
 			const h = React.createElement, state = useTavernCardPlugins(props.path);
 			if (!state.plugins || !state.plugins.length) return null;
-			return h(packUi.StageSection, { title: "卡内插件", meta: state.plugins.length, foldKey: "card-detail:card-plugins", help: TAVERN_CARD_PLUGINS_HELP, action: tavernCardPluginsToggle(state) },
+			return h(packUi.StageSection, { title: (globalThis.__dshTavernT?.("cardPlugins.9f90c156") ?? "卡内插件"), meta: state.plugins.length, foldKey: "card-detail:card-plugins", help: TAVERN_CARD_PLUGINS_HELP, action: tavernCardPluginsToggle(state) },
 				tavernCardPluginRows(state), state.fileField,
 				state.message ? h("p", { role: "status", className: "dsh-card-plugin-message" }, state.message) : null);
 		}

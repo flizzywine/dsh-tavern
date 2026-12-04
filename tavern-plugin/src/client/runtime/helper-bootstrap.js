@@ -82,7 +82,7 @@
             state = {...state, messages:modules.applyVariableReceipt.indexApi.from(state.messages || [])};
             const readMessage = modules.createHistoryReader({context:()=>state,install:row=>{
                 row.mes=row.message; row.is_user=row.role==='user'; row.is_system=row.role==='system';
-                if(!row.name)row.name=row.is_user ? (state.playerName || '你') : (state.characterName || '角色');
+                if(!row.name)row.name=row.is_user ? (state.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) : (state.characterName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"));
                 state = {...state,messages:modules.applyVariableReceipt.indexApi.update(state.messages,[[row.message_id,row]])};
             }});
 			const token = String(metadata.token || "");
@@ -172,7 +172,7 @@
 						activeHostEventId = String(data.eventId || "");
 						try {
                             if (data.name === "DSH_MVU_PARSE_MESSAGE") {
-                                if (!officialMvuEnabled || !window.Mvu || window.Mvu.__dshBootstrap || typeof window.Mvu.parseMessage !== "function") throw new Error("MVU 解析器尚未就绪");
+                                if (!officialMvuEnabled || !window.Mvu || window.Mvu.__dshBootstrap || typeof window.Mvu.parseMessage !== "function") throw new Error((globalThis.__dshTavernT?.("common.505fc751") ?? "MVU 解析器尚未就绪"));
                                 const [message, baseline] = suppliedArgs;
                                 return [await window.Mvu.parseMessage(message, baseline)];
                             }
@@ -261,7 +261,7 @@
 					&& ids.every(function (id) { return pendingPromptOperations.get(id) === previous; })) return;
 				for (const id of ids) pendingPromptOperations.delete(id);
 				const task = call("updateTavernHelperPrompts", { operation: operation }, identity).then(function (result) {
-					if (result && result.stale) throw new Error("聊天已变化，提示词未保存");
+					if (result && result.stale) throw new Error((globalThis.__dshTavernT?.("common.d35bb574") ?? "聊天已变化，提示词未保存"));
 				});
 				const entry = { signature: signature };
 				if (!operation.once) for (const id of ids) pendingPromptOperations.set(id, entry);
@@ -285,8 +285,8 @@
 				finally { for (const receipt of receipts) writes.failures.delete(receipt); }
 			}
 			window.injectPrompts = function (prompts, options) {
-				if (!Array.isArray(prompts)) throw new TypeError("提示词必须是数组");
-				if (prompts.some(function (prompt) { return prompt && prompt.filter !== undefined; })) throw new Error("DSH 暂不支持提示词 filter 回调");
+				if (!Array.isArray(prompts)) throw new TypeError((globalThis.__dshTavernT?.("common.e52aacf0") ?? "提示词必须是数组"));
+				if (prompts.some(function (prompt) { return prompt && prompt.filter !== undefined; })) throw new Error((globalThis.__dshTavernT?.("common.2d9fe49d") ?? "DSH 暂不支持提示词 filter 回调"));
 				const ids = prompts.map(function (prompt) { return prompt.id; });
 				const owner = callingScript();
 				writePrompts({ kind: "inject", prompts: copy(prompts), once: !!(options && options.once) }, owner);
@@ -363,7 +363,7 @@
 			function optionOf(option) {
 				const value = option && typeof option === "object" ? copy(option) : { type: "message" };
 				if (!value.type) value.type = "message";
-                if (!["message", "chat", "character", "global", "script"].includes(value.type)) throw Object.assign(new Error("尚未支持的变量作用域: " + value.type), { code: "TAVERN_CAPABILITY_UNSUPPORTED" });
+                if (!["message", "chat", "character", "global", "script"].includes(value.type)) throw Object.assign(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperBootstrap.76471013", { p0: value.type }) : ("尚未支持的变量作用域: " + value.type))), { code: "TAVERN_CAPABILITY_UNSUPPORTED" });
 				if (value.type === "message") {
 					if (value.message_id === undefined || value.message_id === null || value.message_id === "latest") value.message_id = currentId();
 				} else if (value.type === "script" && !value.script_id) value.script_id = currentScript().id;
@@ -474,7 +474,7 @@
                 const revision = [state.chatId, state.lifecycleRevision, state.stateRevision];
                 localReplace(plain, resolved);
                 return call("updateTavernHelperVariables", { option: resolved, variables: plain }).then(function (result) {
-                    if (result && result.stale) throw new Error("聊天已变化，变量未保存");
+                    if (result && result.stale) throw new Error((globalThis.__dshTavernT?.("common.721657d3") ?? "聊天已变化，变量未保存"));
                     return result;
                 }).catch(function (error) {
                     // Preserve a newer context or overlapping edit; roll back only
@@ -495,7 +495,7 @@
 					return Array.isArray(right) ? right : undefined;
 				});
 				return call("updateTavernHelperVariables", { option: resolved, variables: copy(next) }).then(function (result) {
-					if (result && result.stale) throw new Error("聊天已变化，变量未保存");
+					if (result && result.stale) throw new Error((globalThis.__dshTavernT?.("common.721657d3") ?? "聊天已变化，变量未保存"));
 					localReplace(next, resolved);
 					return copy(next);
 				});
@@ -507,7 +507,7 @@
 					return Array.isArray(right) ? right : undefined;
 				});
 				return call("updateTavernHelperVariables", { option: resolved, variables: copy(next) }).then(function (result) {
-					if (result && result.stale) throw new Error("聊天已变化，变量未保存");
+					if (result && result.stale) throw new Error((globalThis.__dshTavernT?.("common.721657d3") ?? "聊天已变化，变量未保存"));
 					localReplace(next, resolved);
 					return copy(next);
 				});
@@ -598,7 +598,7 @@
 				return next;
 			}
 			function worldbookPayload(entries) {
-				if (!Array.isArray(entries)) throw new TypeError("世界书条目必须是数组");
+				if (!Array.isArray(entries)) throw new TypeError((globalThis.__dshTavernT?.("helperBootstrap.6f0b981e") ?? "世界书条目必须是数组"));
 				// Convert RegExp before crossing the JSON host boundary.
 				return entries.map(function (value) {
 					const entry = copy(value);
@@ -617,7 +617,7 @@
 				for (const entry of current) before.set(String(entry.uid), JSON.stringify(entry));
 				for (const entry of next) {
 					const key = entry.uid === undefined ? "" : String(entry.uid);
-					if (key && seen.has(key)) throw new Error("世界书条目编号无效或重复");
+					if (key && seen.has(key)) throw new Error((globalThis.__dshTavernT?.("helperBootstrap.5324a644") ?? "世界书条目编号无效或重复"));
 					if (key) seen.add(key);
 					if (!key || before.get(key) !== JSON.stringify(entry)) upserts.push(entry);
 				}
@@ -641,7 +641,7 @@
 				await writeWorldbook(name, entries, current, state.worldbook.version);
 			};
 			window.updateWorldbookWith = async function (name, updater) {
-				if (typeof updater !== "function") throw new TypeError("世界书更新器必须是函数");
+				if (typeof updater !== "function") throw new TypeError((globalThis.__dshTavernT?.("helperBootstrap.55c07251") ?? "世界书更新器必须是函数"));
 				const current = await freshWorldbook(name), version = state.worldbook.version, draft = copy(current);
 				const next = await updater(draft);
 				return await writeWorldbook(name, next === undefined ? draft : next, current, version);
@@ -653,7 +653,7 @@
 				return { worldbook: worldbook, new_entries: worldbook.filter(function (entry) { return !previous.has(entry.uid); }) };
 			};
 			window.deleteWorldbookEntries = async function (name, predicate) {
-				if (typeof predicate !== "function") throw new TypeError("世界书删除条件必须是函数");
+				if (typeof predicate !== "function") throw new TypeError((globalThis.__dshTavernT?.("helperBootstrap.f695155e") ?? "世界书删除条件必须是函数"));
 				const deleted = [];
 				const worldbook = await window.updateWorldbookWith(name, function (current) {
 					return current.filter(function (entry) { if (!predicate(copy(entry))) return true; deleted.push(copy(entry)); return false; });
@@ -664,7 +664,7 @@
 			window.setLorebookEntries = async function (name, patches) {
 				const worldbook = await window.updateWorldbookWith(name, function (entries) {
 					const known = new Set(entries.map(function (entry) { return entry.uid; }));
-					for (const patch of patches) if (!known.has(patch.uid)) throw new Error("世界书条目不存在: " + patch.uid);
+					for (const patch of patches) if (!known.has(patch.uid)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperBootstrap.c0aa94b0", { p0: patch.uid }) : ("世界书条目不存在: " + patch.uid)));
 					return entries.map(function (entry) { for (const patch of patches) if (patch.uid === entry.uid) entry = legacyWorldbookPatch(patch, entry); return entry; });
 				});
 				return worldbook.map(legacyWorldbookEntry);
@@ -723,7 +723,7 @@
 			window.__dshTavernHelperSubscriptionsFailed = function (scriptId, error) {
 				const script = scriptsById[String(scriptId || currentScript().id)];
 				if (script) script.failed = true;
-				postToHost({ type: "dsh-tavern-helper-script-runtime", token: token, scriptId: script && script.id || currentScript().id, level: "error", message: String(error && error.message || error || "人物卡脚本初始化失败"), moduleFailure: error && error.dshTavernModuleFailure || null }, "*");
+				postToHost({ type: "dsh-tavern-helper-script-runtime", token: token, scriptId: script && script.id || currentScript().id, level: "error", message: String(error && error.message || error || (globalThis.__dshTavernT?.("helperBootstrap.c431838b") ?? "人物卡脚本初始化失败")), moduleFailure: error && error.dshTavernModuleFailure || null }, "*");
 				reportSubscriptions();
 			};
 			window.tavern_events = {
@@ -749,7 +749,7 @@
 				events: { VARIABLE_INITIALIZED: "mag_variable_initialized", VARIABLE_UPDATE_STARTED: "mag_variable_update_started", COMMAND_PARSED: "mag_command_parsed", VARIABLE_UPDATE_ENDED: "mag_variable_update_ended", BEFORE_MESSAGE_UPDATE: "mag_before_message_update" },
 				getMvuData: function (option) { return getVariables(option); },
 				replaceMvuData: async function (value, option) { await window.updateVariablesWith(function () { return value; }, option); return copy(value); },
-				parseMessage: async function () { throw new Error("当前兼容层尚未开放脚本内手动 MVU 重算"); }
+				parseMessage: async function () { throw new Error((globalThis.__dshTavernT?.("helperBootstrap.dfc48380") ?? "当前兼容层尚未开放脚本内手动 MVU 重算")); }
 			};
 			if (officialMvuEnabled) window.Mvu = Object.assign({ __dshBootstrap: true }, mvuApi);
 			else if (state.mvuEnabled !== false) window.Mvu = mvuApi;
@@ -774,8 +774,8 @@
 			window.getTavernHelperVersion = function () { return "4.8.19"; };
 			window.substitudeMacros = function (value) {
 				return String(value || "")
-					.replace(/{{\s*user\s*}}/gi, String(state.playerName || "你"))
-					.replace(/{{\s*char\s*}}/gi, String(state.characterName || "角色"));
+					.replace(/{{\s*user\s*}}/gi, String(state.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")))
+					.replace(/{{\s*char\s*}}/gi, String(state.characterName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")));
 			};
 			window.submitTavernInput = function (text) { return call("submitTavernHelperInput", { text: String(text || "") }); };
             const backgroundModel = modules.installBackgroundModel({ window: window, request: call, context: function () { return state; } });
@@ -797,19 +797,19 @@
 			window.replaceTavernRegexes = async function (regexes, option) {
 				const resolved = option && typeof option === "object" ? option : {};
 				const items = Array.isArray(regexes) ? copy(regexes) : [];
-				if (resolved.type && resolved.type !== "global") throw new Error("当前兼容层只允许脚本修改全局正则");
-				if (!resolved.type && resolved.scope && !["all", "global"].includes(resolved.scope)) throw new Error("当前兼容层只允许脚本修改全局正则");
+				if (resolved.type && resolved.type !== "global") throw new Error((globalThis.__dshTavernT?.("helperBootstrap.c879b07b") ?? "当前兼容层只允许脚本修改全局正则"));
+				if (!resolved.type && resolved.scope && !["all", "global"].includes(resolved.scope)) throw new Error((globalThis.__dshTavernT?.("helperBootstrap.c879b07b") ?? "当前兼容层只允许脚本修改全局正则"));
 				const globals = resolved.type === "global" ? items : items.filter(function (item) { return item && item.scope === "global"; });
 				if (!resolved.type && (!resolved.scope || resolved.scope === "all")) {
 					const submittedCharacters = items.filter(function (item) { return item && item.scope === "character"; });
 					const currentCharacters = window.getTavernRegexes({ scope: "character", enable_state: "all" });
-					if (JSON.stringify(submittedCharacters) !== JSON.stringify(currentCharacters)) throw new Error("当前兼容层不允许脚本修改人物卡内置正则");
+					if (JSON.stringify(submittedCharacters) !== JSON.stringify(currentCharacters)) throw new Error((globalThis.__dshTavernT?.("helperBootstrap.422a9ead") ?? "当前兼容层不允许脚本修改人物卡内置正则"));
 				}
 				regexGroups().global = globals.map(internalRegex);
 				await persistGlobalRegexes();
 			};
 			window.updateTavernRegexesWith = async function (updater, option) {
-				if (typeof updater !== "function") throw new TypeError("酒馆正则更新器必须是函数");
+				if (typeof updater !== "function") throw new TypeError((globalThis.__dshTavernT?.("helperBootstrap.5680420a") ?? "酒馆正则更新器必须是函数"));
 				const current = window.getTavernRegexes(option), draft = copy(current);
 				const updated = await updater(draft);
 				const next = updated === undefined ? draft : updated;
@@ -821,7 +821,7 @@
 					const raw = JSON.parse(String(content || ""));
 					if (!raw || typeof raw !== "object" || !raw.findRegex) return false;
 					raw.id = "dsh-regex-" + Date.now() + "-" + Math.random().toString(16).slice(2);
-					raw.scriptName = String(filename || "未命名正则");
+					raw.scriptName = String(filename || (globalThis.__dshTavernT?.("common.0058b935") ?? "未命名正则"));
 					regexGroups().global.push(internalRegex(raw));
 					if (regexSaveTimer !== null) clearTimeout(regexSaveTimer);
 					regexSaveTimer = setTimeout(function () { regexSaveTimer = null; void persistGlobalRegexes().catch(function (error) { console.error(error); }); }, 50);
@@ -857,16 +857,16 @@
 			]).then(function (modules) { window.z = modules[0]; window.YAML = modules[1]; return true; });
 			window.__dshTavernHelperReady = ready;
 			void ready.catch(function (error) {
-				postToHost({ type: "dsh-tavern-helper-bootstrap-failed", token: token, message: String(error && error.message || error || "人物卡脚本依赖加载失败") }, "*");
+				postToHost({ type: "dsh-tavern-helper-bootstrap-failed", token: token, message: String(error && error.message || error || (globalThis.__dshTavernT?.("common.82c3e268") ?? "人物卡脚本依赖加载失败")) }, "*");
 			});
 			addEventListener("error", function (event) {
 				const target = event && event.target;
 				const resource = target && target !== window ? String(target.src || target.href || "") : "";
-				const message = event && event.message ? String(event.message) : (resource ? "资源加载失败: " + resource : "人物卡脚本加载失败");
+				const message = event && event.message ? String(event.message) : (resource ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("helperBootstrap.9bf84469", { p0: resource }) : ("资源加载失败: " + resource)) : (globalThis.__dshTavernT?.("helperBootstrap.8e039bfa") ?? "人物卡脚本加载失败"));
 				postToHost({ type: "dsh-tavern-helper-script-runtime", token: token, scriptId: errorScriptId(event.error, event.filename), level: "error", message: message }, "*");
 			});
 			addEventListener("unhandledrejection", function (event) {
-				postToHost({ type: "dsh-tavern-helper-script-runtime", token: token, scriptId: errorScriptId(event.reason), eventId: event.reason && event.reason.dshTavernEventId || "", method: event.reason && event.reason.dshTavernMethod || "", level: "error", message: String(event.reason && event.reason.message || event.reason || "人物卡脚本 Promise 失败") }, "*");
+				postToHost({ type: "dsh-tavern-helper-script-runtime", token: token, scriptId: errorScriptId(event.reason), eventId: event.reason && event.reason.dshTavernEventId || "", method: event.reason && event.reason.dshTavernMethod || "", level: "error", message: String(event.reason && event.reason.message || event.reason || (globalThis.__dshTavernT?.("helperBootstrap.3ea66b20") ?? "人物卡脚本 Promise 失败")) }, "*");
 			});
 			postToHost({ type: "dsh-tavern-helper-script-ready", token: token }, "*");
 		}

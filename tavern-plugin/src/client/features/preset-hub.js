@@ -39,12 +39,12 @@
 				catch (err) { setError(String(err && err.message || err)); }
 				finally { setBusy(false); }
 			}
-			function selectPreset(path) { return run(async function () { await rpc("selectPreset", { path: path }, sessionId); return "新游戏默认预设已更新。"; }, ["presets"]); }
-			function selectPromptSet(id) { return run(async function () { await rpc("manageSystemPromptSet", { action: "select", id: id }); return "已切换系统提示词方案，将从下一次请求开始生效。"; }, ["system-prompts"]); }
-			function selectPersona(id) { return run(async function () { await rpc("manageCardPersona", { action: "select", id: id }); return id ? "已切换卡片工作台性格，将从下一次卡片 Agent 请求开始生效。" : "卡片工作台性格已切换为空白。"; }, ["card-personas"]); }
+			function selectPreset(path) { return run(async function () { await rpc("selectPreset", { path: path }, sessionId); return (globalThis.__dshTavernT?.("presetHub.f8619f90") ?? "新游戏默认预设已更新。"); }, ["presets"]); }
+			function selectPromptSet(id) { return run(async function () { await rpc("manageSystemPromptSet", { action: "select", id: id }); return (globalThis.__dshTavernT?.("presetHub.4ff96e2d") ?? "已切换系统提示词方案，将从下一次请求开始生效。"); }, ["system-prompts"]); }
+			function selectPersona(id) { return run(async function () { await rpc("manageCardPersona", { action: "select", id: id }); return id ? (globalThis.__dshTavernT?.("presetHub.93e6f69d") ?? "已切换卡片工作台性格，将从下一次卡片 Agent 请求开始生效。") : (globalThis.__dshTavernT?.("presetHub.1c8fa7cb") ?? "卡片工作台性格已切换为空白。"); }, ["card-personas"]); }
 			const available = summary ? { preset: Boolean(summary.activePresetPath), systemPrompts: true, userProfile: Boolean(summary.profileExport) } : {};
 			const parts = ["preset", "systemPrompts", "userProfile"];
-			const partNames = { preset: "酒馆预设", systemPrompts: "系统提示词", userProfile: "长期偏好" };
+			const partNames = { preset: (globalThis.__dshTavernT?.("common.f1553bb2") ?? "酒馆预设"), systemPrompts: (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词"), userProfile: (globalThis.__dshTavernT?.("common.9bf05d45") ?? "长期偏好") };
 			const chosen = exporting ? parts.filter(function (part) { return exporting[part] && available[part]; }) : [];
 			function beginExport() { const next = {}; parts.forEach(function (part) { next[part] = available[part] === true; }); setExporting(next); setError(""); setNotice(""); }
 			function exportBundle() {
@@ -52,26 +52,26 @@
 					const include = {}; chosen.forEach(function (part) { include[part] = true; });
 					saveTavernExport(await rpc("exportSettingsBundle", { include: include, userProfileId: include.userProfile ? summary.profileExport.id : undefined }));
 					setExporting(null);
-					return "已导出 " + chosen.map(function (part) { return partNames[part]; }).join("、") + "。";
+					return (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.d5855959", { p0: chosen.map(function (part) { return partNames[part]; }).join("、") }) : ("已导出 " + chosen.map(function (part) { return partNames[part]; }).join("、") + "。"));
 				});
 			}
 			function currentName(part) {
 				if (!summary) return "";
-				if (part === "preset") { const item = summary.presets.find(function (preset) { return preset.path === summary.activePresetPath; }); return item ? item.title : "未选择"; }
+				if (part === "preset") { const item = summary.presets.find(function (preset) { return preset.path === summary.activePresetPath; }); return item ? item.title : (globalThis.__dshTavernT?.("common.53e2db70") ?? "未选择"); }
 				if (part === "systemPrompts") { const item = summary.promptSets.sets.find(function (set) { return set.id === summary.promptSets.activeId; }); return item ? item.name : ""; }
 				return summary.profileExport ? summary.profileExport.name : "";
 			}
-			const exportPanel = exporting ? h("section", { className: "dsh-tavern-preset-hub-export", "aria-label": "选择导出内容" },
-				h("b", null, "选择要导出的内容"),
+			const exportPanel = exporting ? h("section", { className: "dsh-tavern-preset-hub-export", "aria-label": (globalThis.__dshTavernT?.("presetHub.5e477d87") ?? "选择导出内容") },
+				h("b", null, (globalThis.__dshTavernT?.("presetHub.7c4c10c2") ?? "选择要导出的内容")),
 				parts.map(function (part) {
 					// the shared switch, not a native checkbox.
 					return h("div", { key: part, className: available[part] ? "" : "is-disabled" },
-						h(Switch, { label: "导出" + partNames[part], checked: exporting[part] && available[part] === true, disabled: busy || !available[part], onChange: function (checked) { setExporting(function (current) { return Object.assign({}, current, { [part]: checked }); }); } }),
-						h("span", null, partNames[part]), h("small", null, available[part] ? currentName(part) : "未选择，无法导出"));
+						h(Switch, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.d53c516f", { p0: partNames[part] }) : ("导出" + partNames[part])), checked: exporting[part] && available[part] === true, disabled: busy || !available[part], onChange: function (checked) { setExporting(function (current) { return Object.assign({}, current, { [part]: checked }); }); } }),
+						h("span", null, partNames[part]), h("small", null, available[part] ? currentName(part) : (globalThis.__dshTavernT?.("presetHub.2336c979") ?? "未选择，无法导出")));
 				}),
 				h("div", { className: "dsh-tavern-preset-hub-export-actions" },
-					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { setExporting(null); } }, "取消"),
-					h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy || !chosen.length, onClick: function () { void exportBundle(); } }, "导出所选"))) : null;
+					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { setExporting(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+					h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy || !chosen.length, onClick: function () { void exportBundle(); } }, (globalThis.__dshTavernT?.("presetHub.6fd38a85") ?? "导出所选")))) : null;
 			async function importBundle(file) {
 				if (!file) return;
 				let payload, parts = [];
@@ -79,22 +79,22 @@
 					payload = await parseTextResourceFile(file);
 					const value = JSON.parse(payload.text);
 					if (value && value.spec === "dsh-tavern.bundle") {
-						if (value.preset) parts.push("预设");
-						if (value.systemPrompts) parts.push("系统提示词方案");
-						if (value.userProfile) parts.push("长期偏好");
-					} else if (value && value.spec === "dsh-tavern.system-prompts") parts.push("系统提示词方案");
-					else if (value && Array.isArray(value.prompts)) parts.push("酒馆预设");
-				} catch (err) { setError("无法读取文件：" + String(err && err.message || err)); return; }
-				if (!parts.length) { setError("无法识别的文件：既不是 DSH Tavern 预设包，也不是酒馆预设或系统提示词文件"); return; }
-				if (!await askConfirm("将新增导入 " + parts.join("、") + "。" + (parts.includes("长期偏好") ? "长期偏好仅存档。" : "") + "继续？")) return;
+						if (value.preset) parts.push((globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设"));
+						if (value.systemPrompts) parts.push((globalThis.__dshTavernT?.("common.1b080c86") ?? "系统提示词方案"));
+						if (value.userProfile) parts.push((globalThis.__dshTavernT?.("common.9bf05d45") ?? "长期偏好"));
+					} else if (value && value.spec === "dsh-tavern.system-prompts") parts.push((globalThis.__dshTavernT?.("common.1b080c86") ?? "系统提示词方案"));
+					else if (value && Array.isArray(value.prompts)) parts.push((globalThis.__dshTavernT?.("common.f1553bb2") ?? "酒馆预设"));
+				} catch (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.47170b8e", { p0: String(err && err.message || err) }) : ("无法读取文件：" + String(err && err.message || err)))); return; }
+				if (!parts.length) { setError((globalThis.__dshTavernT?.("presetHub.3bdce443") ?? "无法识别的文件：既不是 DSH Tavern 预设包，也不是酒馆预设或系统提示词文件")); return; }
+				if (!await askConfirm((globalThis.__dshTavernT?.("presetHub.c946726d") ?? "将新增导入 ") + parts.join("、") + "。" + (parts.includes("长期偏好") ? (globalThis.__dshTavernT?.("presetHub.c35fa570") ?? "长期偏好仅存档。") : "") + (globalThis.__dshTavernT?.("presetHub.349c8413") ?? "继续？"))) return;
 				return run(async function () {
 					const result = await rpc("importSettingsBundle", { payload: payload });
 					const imported = result.imported || {}; const done = [];
-					if (imported.preset) done.push("预设“" + imported.preset.title + "”" + (imported.preset.selected ? "" : "（不是可运行的酒馆预设，未设为默认）"));
-					if (imported.systemPrompts) done.push("系统提示词方案“" + imported.systemPrompts.name + "”");
-					if (imported.userProfile) done.push("长期偏好“" + imported.userProfile.name + "”");
+					if (imported.preset) done.push((globalThis.__dshTavernT?.("presetHub.319d7739") ?? "预设“") + imported.preset.title + "”" + (imported.preset.selected ? "" : (globalThis.__dshTavernT?.("presetHub.d1446861") ?? "（不是可运行的酒馆预设，未设为默认）")));
+					if (imported.systemPrompts) done.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.f8710a4b", { p0: imported.systemPrompts.name }) : ("系统提示词方案“" + imported.systemPrompts.name + "”")));
+					if (imported.userProfile) done.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.f5216827", { p0: imported.userProfile.name }) : ("长期偏好“" + imported.userProfile.name + "”")));
 					setGeneration(function (value) { return value + 1; });
-					return "已导入" + done.join("、") + "。";
+					return (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.a927fb8d", { p0: done.join("、") }) : ("已导入" + done.join("、") + "。"));
 				}, ["presets", "user-profile", "system-prompts"]);
 			}
 			if (section) {
@@ -103,7 +103,7 @@
 					: section === "cardPersonas" ? h(CardPersonaTab, null)
 					: h(UserPreferenceProfileTab, { scope: props.scope });
 				return h("div", { className: "dsh-tavern-preset-hub-detail" },
-					h("div", { className: "dsh-tavern-preset-hub-back" }, h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setSection(""); } }, "← 返回预设")),
+					h("div", { className: "dsh-tavern-preset-hub-back" }, h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setSection(""); } }, (globalThis.__dshTavernT?.("presetHub.f745239c") ?? "← 返回预设"))),
 					h(React.Fragment, { key: generation }, detail));
 			}
 			const icons = {
@@ -114,35 +114,35 @@
 			};
 			function row(part, title, hint, select) {
 				return h("section", { className: "dsh-tavern-preset-hub-row", "aria-label": title },
-					h("button", { type: "button", className: "dsh-tavern-preset-hub-head", disabled: busy, title: "查看" + title, onClick: function () { setSection(part); } },
+					h("button", { type: "button", className: "dsh-tavern-preset-hub-head", disabled: busy, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.83f9b8ca", { p0: title }) : ("查看" + title)), onClick: function () { setSection(part); } },
 						h("span", { className: "dsh-tavern-preset-hub-icon", "aria-hidden": true }, h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" }, h("path", { d: icons[part] }))),
 						h("span", { className: "dsh-tavern-preset-hub-titles" }, h("b", null, title), h("small", null, hint)),
-						h("span", { className: "dsh-tavern-preset-hub-open" }, "详情 ›")),
+						h("span", { className: "dsh-tavern-preset-hub-open" }, (globalThis.__dshTavernT?.("presetHub.296c2ec0") ?? "详情 ›"))),
 					select ? h("div", { className: "dsh-tavern-preset-hub-body" }, select) : null);
 			}
 			const s = summary;
 			return h("div", { className: "dsh-tavern-presets dsh-tavern-preset-hub" },
 				h("div", { className: "dsh-tavern-status-head" },
-					h("div", { className: "dsh-tavern-status-title" }, "预设"),
+					h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设")),
 					h("div", { className: "dsh-tavern-system-prompt-top-actions" },
-						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } }, "导入"),
-						h("button", { className: "dsh-tavern-btn primary", disabled: busy || exporting !== null, onClick: beginExport }, "导出…"),
+						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } }, (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入")),
+						h("button", { className: "dsh-tavern-btn primary", disabled: busy || exporting !== null, onClick: beginExport }, (globalThis.__dshTavernT?.("common.aa093cf6") ?? "导出…")),
 						h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; void importBundle(file); event.target.value = ""; } }))),
 				exportPanel,
 				error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,
 				notice ? h("div", { className: "dsh-tavern-system-prompt-status", role: "status" }, notice) : null,
 				// the shared inline menu and loading spinner.
 				s === null ? h(PanelLoading, null) : h("div", { className: "dsh-tavern-preset-hub-list" },
-					row("preset", "酒馆预设", "新游戏默认使用；每局可在本局设置中单独切换",
-						h(InlineField, { kind: "menu", label: "新游戏默认预设", hideLabel: true, value: s.activePresetPath, disabled: busy, onCommit: function (value) { void selectPreset(value); },
-							options: [{ value: "", label: "不使用酒馆预设（默认）" }].concat(s.presets.map(function (item) { return { value: item.path, label: item.title }; })) })),
-					row("systemPrompts", "系统提示词", "对所有游戏生效",
-						h(InlineField, { kind: "menu", label: "系统提示词方案", hideLabel: true, value: s.promptSets.activeId, disabled: busy, onCommit: function (value) { void selectPromptSet(value); },
+					row("preset", (globalThis.__dshTavernT?.("common.f1553bb2") ?? "酒馆预设"), (globalThis.__dshTavernT?.("presetHub.a114f8fb") ?? "新游戏默认使用；每局可在本局设置中单独切换"),
+						h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("common.e764fd0e") ?? "新游戏默认预设"), hideLabel: true, value: s.activePresetPath, disabled: busy, onCommit: function (value) { void selectPreset(value); },
+							options: [{ value: "", label: (globalThis.__dshTavernT?.("common.3ff56450") ?? "不使用酒馆预设（默认）") }].concat(s.presets.map(function (item) { return { value: item.path, label: item.title }; })) })),
+					row("systemPrompts", (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词"), (globalThis.__dshTavernT?.("presetHub.71621bd0") ?? "对所有游戏生效"),
+						h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("common.1b080c86") ?? "系统提示词方案"), hideLabel: true, value: s.promptSets.activeId, disabled: busy, onCommit: function (value) { void selectPromptSet(value); },
 							options: s.promptSets.sets.map(function (item) { return { value: item.id, label: item.name }; }) })),
-					row("userProfile", "长期偏好", tavernUserProfileRemovalNotice),
-					row("cardPersonas", "卡片工作台性格", "卡片 Agent 使用；对所有卡片会话生效",
-						h(InlineField, { kind: "menu", label: "卡片工作台性格", hideLabel: true, value: s.activePersonaId, disabled: busy, onCommit: function (value) { void selectPersona(value); },
-							options: [{ value: "", label: "空白（默认）" }].concat(s.personas.map(function (item) { return { value: item.id, label: item.name }; })) }))));
+					row("userProfile", (globalThis.__dshTavernT?.("common.9bf05d45") ?? "长期偏好"), tavernUserProfileRemovalNotice),
+					row("cardPersonas", (globalThis.__dshTavernT?.("common.dd810c0e") ?? "卡片工作台性格"), (globalThis.__dshTavernT?.("presetHub.ae80f954") ?? "卡片 Agent 使用；对所有卡片会话生效"),
+						h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("common.dd810c0e") ?? "卡片工作台性格"), hideLabel: true, value: s.activePersonaId, disabled: busy, onCommit: function (value) { void selectPersona(value); },
+							options: [{ value: "", label: (globalThis.__dshTavernT?.("common.fc105a5a") ?? "空白（默认）") }].concat(s.personas.map(function (item) { return { value: item.id, label: item.name }; })) }))));
 		}
 
 		// Shared by the 预设 tab and its detail pages: save an {name, text} export as a download.

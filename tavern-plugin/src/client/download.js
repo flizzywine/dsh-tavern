@@ -15,7 +15,7 @@ function readBlobAsUint8Array(blob) {
     return new Promise(function (resolve, reject) {
         const reader = new FileReader();
         reader.onload = function () { resolve(new Uint8Array(reader.result)); };
-        reader.onerror = function () { reject(reader.error || new Error("读取导出数据失败")); };
+        reader.onerror = function () { reject(reader.error || new Error((globalThis.__dshTavernT?.("download.8bfdcb86") ?? "读取导出数据失败"))); };
         reader.readAsArrayBuffer(blob);
     });
 }
@@ -32,7 +32,7 @@ function downloadTavernBlobViaNativeBridge(bridge, blob, filename) {
             for (let i = 0; i < bytes.length; i += chunkSize) {
                 const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
                 if (!bridge.chunk(id, encodeBytesToBase64(chunk))) {
-                    throw new Error("写入下载文件失败");
+                    throw new Error((globalThis.__dshTavernT?.("download.3ad76c83") ?? "写入下载文件失败"));
                 }
             }
             return Boolean(bridge.finish(id));

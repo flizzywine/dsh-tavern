@@ -118,7 +118,20 @@ export async function assembleTavernClient() {
     const svg = await readFile(path.join(root, `tavern-plugin/lib/client-assets/${name}.svg`), 'utf8').then(value => value.replace(/\r\n?/g, '\n'))
     brand[name] = 'data:image/svg+xml,' + encodeURIComponent(svg.replace(/\s*\n\s*/g, ''))
   }
-  return banner + normalized(expanded.replace('__TAVERN_BUNDLED_CSS__', () => JSON.stringify(css)).replace('__TAVERN_FEATURE_CSS__', () => JSON.stringify(featureParts)).replace('__TAVERN_BUBBLE_MOODS__', () => JSON.stringify(moods)).replace('__TAVERN_BRAND_URLS__', () => JSON.stringify(brand)))
+  const readLocaleJson = async name => {
+    const filename = path.join(root, 'tavern-plugin/locales', name)
+    const raw = await readFile(filename, 'utf8').catch(error => (error && error.code === 'ENOENT' ? '{}' : Promise.reject(error)))
+    return JSON.parse(raw)
+  }
+  const localeZh = expanded.includes('__TAVERN_LOCALE_ZH__') ? await readLocaleJson('zh.json') : null
+  const localeEn = expanded.includes('__TAVERN_LOCALE_EN__') ? await readLocaleJson('en.json') : null
+  return banner + normalized(expanded
+    .replace('__TAVERN_BUNDLED_CSS__', () => JSON.stringify(css))
+    .replace('__TAVERN_FEATURE_CSS__', () => JSON.stringify(featureParts))
+    .replace('__TAVERN_BUBBLE_MOODS__', () => JSON.stringify(moods))
+    .replace('__TAVERN_BRAND_URLS__', () => JSON.stringify(brand))
+    .replace('__TAVERN_LOCALE_ZH__', () => JSON.stringify(localeZh ?? {}))
+    .replace('__TAVERN_LOCALE_EN__', () => JSON.stringify(localeEn ?? {})))
 }
 
 export async function buildTavernClient({ check = false } = {}) {

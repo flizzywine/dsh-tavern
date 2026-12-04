@@ -12,7 +12,7 @@ async function figureAutoValue(binding,pack,figure,imported) {
   }
   const media=await binding.previewMedia({packId:pack.manifest.id,hash:source.hash});
   try {
-    const response=await fetch(media.url);if(!response.ok)throw new Error('无法读取自动取色图片');
+    const response=await fetch(media.url);if(!response.ok)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.3264910c") ?? "无法读取自动取色图片"));
     const bitmap=await createImageBitmap(await response.blob());
     try{return figureBitmapAutoColor(bitmap,source.sprite,document.createElement('canvas'));}finally{bitmap.close();}
   }finally{media.release();}
@@ -35,18 +35,18 @@ async function fillImportedFigureColors(binding,pack) {
 // measured here for the §7.2 warnings.
 async function browserPrepareImage(file,kind,sampleColor=true) {
   const kept=IMAGE_KEPT[file?.type]||(/\.png$/i.test(file?.name)?'png':/\.webp$/i.test(file?.name)?'webp':'');
-  if(kept&&file.size>IMAGE_LIMIT)throw new Error('图片过大（上限 12 MiB）');
-  const bitmap=await createImageBitmap(file).catch(()=>{throw new Error('读不出这张图片，请换成 PNG、JPG 或 WebP 图片');}),width=bitmap.width,height=bitmap.height;
+  if(kept&&file.size>IMAGE_LIMIT)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.e997593c") ?? "图片过大（上限 12 MiB）"));
+  const bitmap=await createImageBitmap(file).catch(()=>{throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.249bcd08") ?? "读不出这张图片，请换成 PNG、JPG 或 WebP 图片"));}),width=bitmap.width,height=bitmap.height;
   try {
-  if(width>8192||height>8192||width*height>32*1024*1024)throw new Error('图片尺寸过大（上限 8192 像素、总计 32 MP）');
+  if(width>8192||height>8192||width*height>32*1024*1024)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.982ed75f") ?? "图片尺寸过大（上限 8192 像素、总计 32 MP）"));
   const canvas=(w,hgt)=>{const c=document.createElement('canvas');c.width=w;c.height=hgt;return c;};
   let blob=file,ext=kept,alpha=false;
   if(!kept){
     const c=canvas(width,height);c.getContext('2d').drawImage(bitmap,0,0);
     blob=await new Promise(resolve=>c.toBlob(resolve,'image/webp',0.92));ext='webp';
     if(!blob||blob.type!=='image/webp'){blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));ext='png';}
-    if(!blob)throw new Error('没能转换这张图片，请换成 PNG 或 WebP 图片');
-    if(blob.size>IMAGE_LIMIT)throw new Error('图片转换后过大（上限 12 MiB）');
+    if(!blob)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.f0cdfa41") ?? "没能转换这张图片，请换成 PNG 或 WebP 图片"));
+    if(blob.size>IMAGE_LIMIT)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.c80a5b1e") ?? "图片转换后过大（上限 12 MiB）"));
   }
   const side=64,c=canvas(side,side),g=c.getContext('2d');g.drawImage(bitmap,0,0,side,side);
   const data=g.getImageData(0,0,side,side).data;for(let i=3;i<data.length;i+=4)if(data[i]<250){alpha=true;break;}
@@ -57,9 +57,9 @@ async function browserPrepareImage(file,kind,sampleColor=true) {
     try{autoColor=figureBitmapAutoColor(sample,kind==='sprite',canvas(1,1));}finally{if(sample!==bitmap)sample.close();}
   }
   const warnings=[];
-  if(kind==='sprite'&&!alpha)warnings.push('这张图没有透明背景，舞台上会显示整块底色');
-  if(kind==='sprite'&&height<800)warnings.push('图片较小（高 '+height+'px），舞台上可能发糊');
-  if(kind==='avatar'&&width!==height)warnings.push('头像不是正方形，显示时会居中裁切');
+  if(kind==='sprite'&&!alpha)warnings.push((globalThis.__dshTavernT?.("assetPackCharacterUi.542a8366") ?? "这张图没有透明背景，舞台上会显示整块底色"));
+  if(kind==='sprite'&&height<800)warnings.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCharacterUi.3c787037", { p0: height }) : ('图片较小（高 '+height+'px），舞台上可能发糊')));
+  if(kind==='avatar'&&width!==height)warnings.push((globalThis.__dshTavernT?.("assetPackCharacterUi.491ae19a") ?? "头像不是正方形，显示时会居中裁切"));
   return {bytes:new Uint8Array(await blob.arrayBuffer()),descriptor:{ext,mime:'image/'+ext,size:blob.size},width,height,warnings,autoColor,hasAlpha:alpha};
   } finally { bitmap.close?.(); }
 }
@@ -143,7 +143,7 @@ function useLive2dShots(source,names,frame='face') {
 // (same height and left edge for every control). `htmlFor` makes the name the label of the first native control.
 function Row({icon,label,htmlFor,help,className,children,...rest}) {
   return h('div',{className:'ap-form-row'+(className?' '+className:''),...rest},
-    h('span',{className:'ap-form-label'},icon&&h(Glyph,{name:icon}),htmlFor?h('label',{htmlFor},label):h('span',null,label),help&&h(Help,{text:help,label:label+' 说明'})),
+    h('span',{className:'ap-form-label'},icon&&h(Glyph,{name:icon}),htmlFor?h('label',{htmlFor},label):h('span',null,label),help&&h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))})),
     h('div',{className:'ap-form-control'},children));
 }
 // the shared `fork-edit` look (plain text at rest; tint, caret and ✎ on hover).

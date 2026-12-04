@@ -104,7 +104,7 @@ const tavernReading = (function () {
                 options.push({ key, group: voice.packName || "", name: user.name, value: { figure: { packId: voice.ref.packId, figureId: user.id }, name: user.name } });
             }
             const system = typeof window !== "undefined" && window.speechSynthesis ? await browserSpeechVoiceList(window.speechSynthesis) : [];
-            for (const voice of system) options.push({ key: "browser:" + voice.id, group: "系统声音", name: voice.label, value: { browser: voice.id, name: voice.label } });
+            for (const voice of system) options.push({ key: "browser:" + voice.id, group: (globalThis.__dshTavernT?.("storyReading.5d1e0519") ?? "系统声音"), name: voice.label, value: { browser: voice.id, name: voice.label } });
             return options;
         }
     });

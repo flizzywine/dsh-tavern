@@ -148,8 +148,8 @@
 						const blob = result.base64
 							? new Blob([Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); })], { type: "application/zip" })
 							: new Blob([result.text], { type: "text/markdown;charset=utf-8" });
-						downloadTavernBlob(blob, result.filename || "对话记录.md");
-					} catch (err) { tavernErrorHub.report("导出故事正文", err); }
+						downloadTavernBlob(blob, result.filename || (globalThis.__dshTavernT?.("playControls.febe7256") ?? "对话记录.md"));
+					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.4ca8d248") ?? "导出故事正文"), err); }
 					finally { setBusy(false); }
 				}
 				async function exportSave() {
@@ -158,7 +158,7 @@
 						const result = await rpc("exportGameSave", { images: true }, props.sessionId);
 						const bytes = Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); });
 						downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
-					} catch (err) { tavernErrorHub.report("导出存档", err); }
+					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.66e46ff1") ?? "导出存档"), err); }
 					finally { setBusy(false); }
 				}
 				async function exportLogs() {
@@ -167,18 +167,18 @@
 						const result = await rpc("exportTavernLogs", {}, props.sessionId);
 						const bytes = Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); });
 						downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
-					} catch (err) { tavernErrorHub.report("导出日志", err); }
+					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.252fed94") ?? "导出日志"), err); }
 					finally { setBusy(false); }
 				}
 				const exportItems = [
-                        React.createElement("button", { key: "save", type: "button", role: "menuitem", disabled: busy, title: "导出这一局的存档，可在其他电脑的酒馆里导入继续玩", onClick: exportSave }, "存档"),
-                        React.createElement("button", { key: "logs", type: "button", role: "menuitem", "data-tavern-log-export": "", disabled: busy, "aria-label": "日志", title: "下载 Session、MVU、生图与更新日志；含私人剧情，分享前请检查隐私", onClick: exportLogs }, "日志（用于排查错误）"),
-                        React.createElement("button", { key: "text", type: "button", role: "menuitem", disabled: busy, title: "导出玩家与角色正文的 Markdown；有配图时连同图片打包为 zip", onClick: exportText }, "故事正文")];
-                const bottomItem = bottom ? React.createElement("button", { key: "bottom", type: "button", role: "menuitemcheckbox", "aria-checked": bottom === "open", title: "底部面板", onClick: function () { tavernBottomPanel.toggle(); } }, bottom === "open" ? "收起底部面板" : "底部面板") : null;
+                        React.createElement("button", { key: "save", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.a8e0686b") ?? "导出这一局的存档，可在其他电脑的酒馆里导入继续玩"), onClick: exportSave }, (globalThis.__dshTavernT?.("playControls.40e191bd") ?? "存档")),
+                        React.createElement("button", { key: "logs", type: "button", role: "menuitem", "data-tavern-log-export": "", disabled: busy, "aria-label": (globalThis.__dshTavernT?.("playControls.4de50894") ?? "日志"), title: (globalThis.__dshTavernT?.("playControls.c55b250b") ?? "下载 Session、MVU、生图与更新日志；含私人剧情，分享前请检查隐私"), onClick: exportLogs }, (globalThis.__dshTavernT?.("playControls.318a8833") ?? "日志（用于排查错误）")),
+                        React.createElement("button", { key: "text", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.28ecca37") ?? "导出玩家与角色正文的 Markdown；有配图时连同图片打包为 zip"), onClick: exportText }, (globalThis.__dshTavernT?.("playControls.87f2f841") ?? "故事正文"))];
+                const bottomItem = bottom ? React.createElement("button", { key: "bottom", type: "button", role: "menuitemcheckbox", "aria-checked": bottom === "open", title: (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板"), onClick: function () { tavernBottomPanel.toggle(); } }, bottom === "open" ? (globalThis.__dshTavernT?.("playControls.10db7c31") ?? "收起底部面板") : (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板")) : null;
 				return React.createElement("div", { className: "dsh-tavern-more-actions dsh-tavern-export-menu", ref: root },
-                    React.createElement("button", { type: "button", className: "dsh-tavern-export-action", "aria-haspopup": "menu", "aria-expanded": open, "aria-busy": busy, "aria-label": "更多", title: phone ? "更多" : "更多：导出存档、日志、纯对话 TXT", "data-fork-more": "", onClick: function () { setOpen(value => !value); } }, busy ? "…" : "⋯"), // low-frequency, folded behind ⋯
+                    React.createElement("button", { type: "button", className: "dsh-tavern-export-action", "aria-haspopup": "menu", "aria-expanded": open, "aria-busy": busy, "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), title: phone ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("playControls.134b8ab0") ?? "更多：导出存档、日志、纯对话 TXT"), "data-fork-more": "", onClick: function () { setOpen(value => !value); } }, busy ? "…" : "⋯"), // low-frequency, folded behind ⋯
                     // Closed menus must not advertise role=menu: the host counts any [role=menu] as an open modal and lets sidebar shortcuts fall through to it.
-                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "aria-label": phone ? "更多" : "导出", hidden: !open, onKeyDown: phone ? phoneModMenuKeys : undefined,
+                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "aria-label": phone ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), hidden: !open, onKeyDown: phone ? phoneModMenuKeys : undefined,
                         onClick: function (event) { if (event.target.closest("button:not(:disabled)") && !event.target.closest("[data-keep-open]")) setOpen(false); } },
                         phone ? React.createElement(PhonePlayMoreItems, { open, sessionId: props.sessionId, exportItems, extraItems: bottomItem, renderSlot: open ? props.renderSlot : null, openStatus: function () { props.openStatus(owner); } })
                             : React.createElement(React.Fragment, null, exportItems, bottomItem)
@@ -202,17 +202,17 @@
 					try {
                         const response = await rpc("runCompaction", {}, props.sessionId);
                         const operation = response.result;
-                        if (!operation) throw new Error("当前会话不支持剧情压缩");
+                        if (!operation) throw new Error((globalThis.__dshTavernT?.("common.3f64fe84") ?? "当前会话不支持剧情压缩"));
                         setResultTitle(compactionProgressTitle(operation));
-                        if (operation.status !== "completed") throw new Error("上下文压缩未全部完成。" + compactionProgressTitle(operation));
-                        setResultLabel(operation.backgroundSessionId ? "前台和后台已压缩" : "前台已压缩");
+                        if (operation.status !== "completed") throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.ea586400", { p0: compactionProgressTitle(operation) }) : ("上下文压缩未全部完成。" + compactionProgressTitle(operation))));
+                        setResultLabel(operation.backgroundSessionId ? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩") : (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩"));
 						compactionRuns.set(props.sessionId, null);
 					} catch (err) { compactionRuns.set(props.sessionId, { phase: "failed", message: String(err && err.message || err) }); }
 					finally { setBusy(false); liveTavernView.invalidate(props.sessionId); }
 				}
 				const progress = compactionProgressTitle(compaction.operation);
-				const title = compacting ? "压缩中…" + (progress ? " " + progress : "") : resultTitle || progress || "压缩上下文";
-				return React.createElement("button", { className: props.inMenu ? "" : "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: compacting || running, "aria-busy": compacting, "aria-label": compacting ? "压缩中…" : "压缩上下文", title: title, onClick: compactContext }, compacting ? "压缩中…" : (resultLabel || "压缩上下文"));
+				const title = compacting ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.7a0d54e9", { p0: progress ? " " + progress : "" }) : ("压缩中…" + (progress ? " " + progress : ""))) : resultTitle || progress || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文");
+				return React.createElement("button", { className: props.inMenu ? "" : "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: compacting || running, "aria-busy": compacting, "aria-label": compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"), title: title, onClick: compactContext }, compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (resultLabel || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")));
 			}
 
 			// @include modules/story-ledger.js
@@ -262,7 +262,7 @@
                 if (!state.suggestSingleFile) return null;
                 async function convert() {
                     if (requestBusy || props.busy) return;
-                    const ok = await askConfirm("本局升级后，旧版本 DSH Tavern 将无法打开这局。可在「设置 → 高级」用「全部转回」恢复。", { title: "升级本局存档格式？", confirmText: "开始升级" });
+                    const ok = await askConfirm((globalThis.__dshTavernT?.("playControls.a456b14c") ?? "本局升级后，旧版本 DSH Tavern 将无法打开这局。可在「设置 → 高级」用「全部转回」恢复。"), { title: (globalThis.__dshTavernT?.("playControls.de15865e") ?? "升级本局存档格式？"), confirmText: (globalThis.__dshTavernT?.("common.d1d33317") ?? "开始升级") });
                     if (!ok) return;
                     setRequestBusy(true); setError("");
                     try {
@@ -274,28 +274,28 @@
                     finally { setRequestBusy(false); }
                 }
                 return h("div", { className: "fork-status-alert", "data-kind": error ? "error" : "info" },
-                    h("span", null, "升级存档格式（更快更省空间）"),
-                    h("button", { type: "button", disabled: requestBusy || props.busy, onClick: convert }, requestBusy ? "升级中…" : "升级"),
+                    h("span", null, (globalThis.__dshTavernT?.("common.59b679bf") ?? "升级存档格式（更快更省空间）")),
+                    h("button", { type: "button", disabled: requestBusy || props.busy, onClick: convert }, requestBusy ? (globalThis.__dshTavernT?.("common.312f3934") ?? "升级中…") : (globalThis.__dshTavernT?.("playControls.2e8e7095") ?? "升级")),
                     error ? h("div", { className: "fork-status-alert-detail", role: "alert" }, error) : null);
             }
             const busy = requestBusy || state?.phase === "running";
-            const stage = {sessions:"正在检查会话日志迁移…",reading:"正在读取剧情与变量…",converting:"正在迁移存储并读回存档…",verifying:"正在校验剧情、变量和历史版本…"}[state?.stage] || "正在迁移…";
-            return h("section", {className:"dsh-tavern-status-section", "aria-label":"存档迁移"},
-                h("div", {className:"dsh-tavern-status-label"}, "存档迁移"),
-                h("div", {className:"dsh-tavern-status-empty"}, "统一迁移本局的会话日志与剧情存储，保留正文、变量、分支和历史版本。旧文件保留原样；迁移后的新进度写入新版存档。"),
-                busy ? h("div", {role:"status"}, stage + " 大存档可能需要较长时间，暂时不要关闭或重启酒馆。") : null,
+            const stage = {sessions:(globalThis.__dshTavernT?.("playControls.15f077a4") ?? "正在检查会话日志迁移…"),reading:(globalThis.__dshTavernT?.("playControls.bf751ce1") ?? "正在读取剧情与变量…"),converting:(globalThis.__dshTavernT?.("playControls.409b660a") ?? "正在迁移存储并读回存档…"),verifying:(globalThis.__dshTavernT?.("playControls.6e498038") ?? "正在校验剧情、变量和历史版本…")}[state?.stage] || (globalThis.__dshTavernT?.("playControls.e212a3b3") ?? "正在迁移…");
+            return h("section", {className:"dsh-tavern-status-section", "aria-label":(globalThis.__dshTavernT?.("playControls.07a12507") ?? "存档迁移")},
+                h("div", {className:"dsh-tavern-status-label"}, (globalThis.__dshTavernT?.("playControls.07a12507") ?? "存档迁移")),
+                h("div", {className:"dsh-tavern-status-empty"}, (globalThis.__dshTavernT?.("playControls.44012682") ?? "统一迁移本局的会话日志与剧情存储，保留正文、变量、分支和历史版本。旧文件保留原样；迁移后的新进度写入新版存档。")),
+                busy ? h("div", {role:"status"}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.7e8d6ed8", { p0: stage }) : (stage + " 大存档可能需要较长时间，暂时不要关闭或重启酒馆。"))) : null,
                 error || state?.phase === "failed" ? h("div", {className:"dsh-card-error",role:"alert"}, error || state.error) : null,
                 state?.sessions?.warning && state.phase !== "failed" ? h("div", {className:"dsh-tavern-status-empty",role:"note"}, state.sessions.warning) : null,
-                state?.phase === "failed" && !state.sessions?.ready ? h("div", {className:"dsh-tavern-status-empty"}, "这局的旧会话日志暂时无法升级，原档已保留。请点「导出诊断文件」，把文件发给开发者（不含剧情正文）；修复发布后更新酒馆即可自动升级。想先接着玩，可以在左侧对话菜单「⋯」里用「存档救援」把剧情转到新对话。") : null,
-                state?.phase === "failed" && !state.sessions?.ready ? h("button", {type:"button",className:"dsh-tavern-btn",onClick:() => downloadSessionDiagnostics({}, props.sessionId).catch(err => setError("导出诊断文件失败：" + String(err.message || err)))}, "导出诊断文件") : null,
-                !state ? h("button", {className:"dsh-tavern-btn",onClick:()=>setRefresh(value=>value+1)}, "重新检查存档迁移") :
-                h("button", {type:"button",className:"dsh-tavern-btn",disabled:busy || props.busy,onClick:migrate}, busy ? "迁移中…" : state.phase === "failed" ? "重试迁移" : "迁移存档"),
-                !busy && props.busy ? h("div", {className:"dsh-tavern-status-empty"}, "请等待本轮游玩和后台结算完成后再迁移。") : null
+                state?.phase === "failed" && !state.sessions?.ready ? h("div", {className:"dsh-tavern-status-empty"}, (globalThis.__dshTavernT?.("playControls.e03ab405") ?? "这局的旧会话日志暂时无法升级，原档已保留。请点「导出诊断文件」，把文件发给开发者（不含剧情正文）；修复发布后更新酒馆即可自动升级。想先接着玩，可以在左侧对话菜单「⋯」里用「存档救援」把剧情转到新对话。")) : null,
+                state?.phase === "failed" && !state.sessions?.ready ? h("button", {type:"button",className:"dsh-tavern-btn",onClick:() => downloadSessionDiagnostics({}, props.sessionId).catch(err => setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.4641fdba", { p0: String(err.message || err) }) : ("导出诊断文件失败：" + String(err.message || err)))))}, (globalThis.__dshTavernT?.("playControls.0c0b3afa") ?? "导出诊断文件")) : null,
+                !state ? h("button", {className:"dsh-tavern-btn",onClick:()=>setRefresh(value=>value+1)}, (globalThis.__dshTavernT?.("playControls.5a26bf7a") ?? "重新检查存档迁移")) :
+                h("button", {type:"button",className:"dsh-tavern-btn",disabled:busy || props.busy,onClick:migrate}, busy ? (globalThis.__dshTavernT?.("playControls.ce96a0d2") ?? "迁移中…") : state.phase === "failed" ? (globalThis.__dshTavernT?.("playControls.eb94d348") ?? "重试迁移") : (globalThis.__dshTavernT?.("playControls.a4dc7e35") ?? "迁移存档")),
+                !busy && props.busy ? h("div", {className:"dsh-tavern-status-empty"}, (globalThis.__dshTavernT?.("playControls.5ac2d8d2") ?? "请等待本轮游玩和后台结算完成后再迁移。")) : null
             );
         }
 
 			function TavernStatusPanel(props) {
-			const [error, setError] = usePersistentError("酒馆状态");
+			const [error, setError] = usePersistentError((globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态"));
 			const [guideDraft, setGuideDraft] = React.useState("");
 			const guideInputRef = React.useRef(null);
 			const [guideBusy, setGuideBusy] = React.useState(false);
@@ -353,8 +353,8 @@
                     const result = await rpc("getWorldBookBinding", { cardPath: view.card.path }, props.sessionId);
                     const binding = result.binding?.books?.[0] || result.binding;
                     setResourceBinding({ cardPath: view.card.path, binding: result.binding });
-                    if (!binding?.source) { setResourceLinkError("本局人物卡尚未绑定世界书。"); return; }
-                    if (!binding.available) { setResourceLinkError("绑定的世界书已不可用，请在人物卡详情中检查绑定。"); return; }
+                    if (!binding?.source) { setResourceLinkError((globalThis.__dshTavernT?.("playControls.51c0b7ff") ?? "本局人物卡尚未绑定世界书。")); return; }
+                    if (!binding.available) { setResourceLinkError((globalThis.__dshTavernT?.("playControls.39decb48") ?? "绑定的世界书已不可用，请在人物卡详情中检查绑定。")); return; }
                     props.openStyleTab("dsh-tavern:worldbooks", { worldBookSource: binding.source });
                 } catch (err) { setResourceLinkError(String(err && err.message || err)); }
                 finally { setResourceLinkBusy(false); }
@@ -372,13 +372,13 @@
 			}
             async function saveGuideLibrary() {
                 if (guideBusy || !(view.guides || []).length) return;
-                const name = await askTavernText({ title: "Guide 方案名称", initialValue: "本局 Guide", maxLength: 80 });
+                const name = await askTavernText({ title: (globalThis.__dshTavernT?.("playControls.9350d7a0") ?? "Guide 方案名称"), initialValue: (globalThis.__dshTavernT?.("playControls.f3a934a9") ?? "本局 Guide"), maxLength: 80 });
                 if (!name) return;
                 setGuideBusy(true); setGuideError(""); setGuideNotice("");
                 try {
                     await rpc("saveGuideLibrary", { name }, props.sessionId);
                     notifyTavernDataChanged(["guide-library"], "guide-library");
-                    setGuideNotice("已保存到Guide 库，本局 Guide保持不变。");
+                    setGuideNotice((globalThis.__dshTavernT?.("playControls.b4a13eae") ?? "已保存到Guide 库，本局 Guide保持不变。"));
                 } catch (err) { setGuideError(String(err.message || err)); }
                 finally { setGuideBusy(false); }
             }
@@ -404,15 +404,15 @@
 				try {
 					await rpc("retrySettlement", { turn: view.settlementTurn }, props.sessionId);
 					liveTavernView.invalidate(props.sessionId);
-				} catch (retryError) { tavernErrorHub.report("重试后台结算", retryError); }
+				} catch (retryError) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.8afe63b9") ?? "重试后台结算"), retryError); }
 				finally { setSettlementRetryBusy(false); }
 			}
 			const h = React.createElement;
 			if (!view) return h("aside", { className: "dsh-tavern-status dsh-tavern-status-dashboard" },
-				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, "状态栏")),
+				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("playControls.f90aa1fc") ?? "状态栏"))),
 				h("div", { className: "dsh-tavern-status-body" },
-					h("div", { className: "dsh-tavern-status-empty" }, missingCard ? "人物卡已删除，酒馆状态不可用；已有对话仍可查看。" : (loadState === "retrying" ? "正在重新连接酒馆状态…" : (readFailed ? playerErrorText(liveState.error, { fallback: "酒馆状态读取失败，已停止自动重试。" }) : (error || (loadState === "loading" ? "正在加载酒馆状态…" : "选择人物卡后，这里会显示持续状态。"))))),
-					readFailed ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { liveTavernView.invalidate(props.sessionId); } }, "重新加载") : null
+					h("div", { className: "dsh-tavern-status-empty" }, missingCard ? (globalThis.__dshTavernT?.("playControls.53ee2473") ?? "人物卡已删除，酒馆状态不可用；已有对话仍可查看。") : (loadState === "retrying" ? (globalThis.__dshTavernT?.("playControls.999dd6a4") ?? "正在重新连接酒馆状态…") : (readFailed ? playerErrorText(liveState.error, { fallback: (globalThis.__dshTavernT?.("playControls.1390e305") ?? "酒馆状态读取失败，已停止自动重试。") }) : (error || (loadState === "loading" ? (globalThis.__dshTavernT?.("playControls.634abc5f") ?? "正在加载酒馆状态…") : (globalThis.__dshTavernT?.("playControls.80db3141") ?? "选择人物卡后，这里会显示持续状态。")))))),
+					readFailed ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { liveTavernView.invalidate(props.sessionId); } }, (globalThis.__dshTavernT?.("common.5982c44c") ?? "重新加载")) : null
 				)
 			);
 			if (view.mode === "card") return null;
@@ -459,13 +459,13 @@
 			}, [props.active]);
 			return React.createElement("section", { className: "dsh-tavern-status-section dsh-tavern-card-app-section", hidden: !presence.visible },
 				React.createElement("div", { className: "dsh-tavern-card-app-head" },
-					React.createElement("div", { className: "dsh-tavern-status-label" }, "人物卡应用"),
+					React.createElement("div", { className: "dsh-tavern-status-label" }, (globalThis.__dshTavernT?.("playControls.91578541") ?? "人物卡应用")),
 					React.createElement("div", { className: "dsh-tavern-card-app-actions" },
-						presence.attached ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", title: "刷新手机界面", onClick: function () { if (controllerRef.current) controllerRef.current.trigger("刷新"); } }, "刷新") : null,
-						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: !presence.attached, onClick: function () { if (controllerRef.current) controllerRef.current.toggle(); } }, presence.attached ? (presence.expanded ? "收起手机" : "打开手机") : "恢复中…")
+						presence.attached ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", title: (globalThis.__dshTavernT?.("playControls.d45bb539") ?? "刷新手机界面"), onClick: function () { if (controllerRef.current) controllerRef.current.trigger((globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")) : null,
+						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: !presence.attached, onClick: function () { if (controllerRef.current) controllerRef.current.toggle(); } }, presence.attached ? (presence.expanded ? (globalThis.__dshTavernT?.("playControls.5b21c738") ?? "收起手机") : (globalThis.__dshTavernT?.("playControls.7e7ba034") ?? "打开手机")) : (globalThis.__dshTavernT?.("common.17623805") ?? "恢复中…"))
 					)
 				),
-				presence.recovering ? React.createElement("div", { className: "dsh-tavern-card-app-recovering", role: "status" }, "正在恢复人物卡应用…") : null,
+				presence.recovering ? React.createElement("div", { className: "dsh-tavern-card-app-recovering", role: "status" }, (globalThis.__dshTavernT?.("playControls.4a778822") ?? "正在恢复人物卡应用…")) : null,
 				React.createElement("div", { ref: slotRef, className: "dsh-tavern-card-app-slot", "data-collapsed": presence.attached && !presence.expanded ? "true" : undefined })
 			);
 		}
@@ -484,8 +484,8 @@
 			const active = !activeSessionId || activeSessionId === String(props.sessionId || "");
 			const h = React.createElement;
 			if (!binding) return h("aside", { className: "dsh-tavern-status" },
-				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, "酒馆状态")),
-				h("div", { className: "dsh-tavern-status-body" }, h("div", { className: "dsh-tavern-status-empty" }, "正在连接当前会话…"))
+				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态"))),
+				h("div", { className: "dsh-tavern-status-body" }, h("div", { className: "dsh-tavern-status-empty" }, (globalThis.__dshTavernT?.("playControls.4497e52d") ?? "正在连接当前会话…")))
 			);
 			function useSession(selector) {
 				return React.useSyncExternalStore(
@@ -518,8 +518,8 @@
             reportError: (source, error) => tavernErrorHub.report(source, error),
             notifyRegenerating,
             candidateErrorDismissed,
-            candidateErrorText: error => playerErrorText(error || "候选生成未完成", { fallback: "候选生成未完成" }),
-            bodyErrorText: error => playerErrorText(error, { fallback: "重新生成没有完成" }), timers: window
+            candidateErrorText: error => playerErrorText(error || (globalThis.__dshTavernT?.("playControls.bf80aaff") ?? "候选生成未完成"), { fallback: (globalThis.__dshTavernT?.("playControls.bf80aaff") ?? "候选生成未完成") }),
+            bodyErrorText: error => playerErrorText(error, { fallback: (globalThis.__dshTavernT?.("playControls.a4c45e96") ?? "重新生成没有完成") }), timers: window
         });
         const setCandidatePanel = interactions.candidates.set;
         const setCandidateGuidePanel = interactions.guide.set;
@@ -571,7 +571,7 @@
 				const current = String(currentDraft || "");
 				// Never glue the old input onto a new one: sent together, the reply acts out both.
 				if (current.trim() === "" || current === text) inputActions.setDraft(text);
-				else if (await askTavernConfirm("输入框里已有新的内容。要用撤回的原输入替换它吗？\n\n原输入：" + text, { confirmText: "替换", cancelText: "保留新内容" })) inputActions.setDraft(text);
+				else if (await askTavernConfirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.dc6ddbed", { p0: text }) : ("输入框里已有新的内容。要用撤回的原输入替换它吗？\n\n原输入：" + text)), { confirmText: (globalThis.__dshTavernT?.("common.855241c2") ?? "替换"), cancelText: (globalThis.__dshTavernT?.("playControls.5b3aeac6") ?? "保留新内容") })) inputActions.setDraft(text);
 			}
 			return result;
 		}
@@ -586,11 +586,11 @@
 				if (busy) return;
 				setBusy(true);
 				try { await openPlayChatDebugWorkspace(props.sessionId, turn); }
-				catch (error) { tavernErrorHub.report("交给调试 Agent", error); }
+				catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.b60cdae2") ?? "交给调试 Agent"), error); }
 				finally { setBusy(false); }
 			}
 			return React.createElement("button", { type: "button", role: props.role, className: props.className, disabled: busy, onClick: open,
-				title: "卡不能玩、显示异常、太卡太慢，或有疑问：在卡片工作台打开调试 Agent，并附上这一局的记录" }, busy ? "正在打开调试 Agent…" : (props.label || "交给调试 Agent"));
+				title: (globalThis.__dshTavernT?.("playControls.ddf8799b") ?? "卡不能玩、显示异常、太卡太慢，或有疑问：在卡片工作台打开调试 Agent，并附上这一局的记录") }, busy ? (globalThis.__dshTavernT?.("playControls.a27ca21a") ?? "正在打开调试 Agent…") : (props.label || (globalThis.__dshTavernT?.("common.b60cdae2") ?? "交给调试 Agent")));
 		}
 
 		function CandidateAction(props) {
@@ -703,7 +703,7 @@
 				if (!canRecoverFailedInput || withdrawBusy) return;
 				setWithdrawBusy(true);
 				try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, draft); }
-				catch (err) { tavernErrorHub.report("撤回这条输入", err); }
+				catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.0093ef4b") ?? "撤回这条输入"), err); }
 				finally {
 					setWithdrawBusy(false);
 					notifyTavernDataChanged(["sessions"], "play-controls");
@@ -721,8 +721,8 @@
 				? currentPanel : null;
 			// only="choices" in the composer, only="regen" under the latest reply.
 			return h(React.Fragment, null,
-				openablePanel ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-candidate-entry", "data-fork-action": "open-choices", title: "展开接下来的行动", "aria-label": "展开接下来的行动", onClick: function () { setCandidatePanel(Object.assign({}, openablePanel, { expanded: true })); } }, "行动 ⌃") : null,
-				props.only === "regen" ? null : h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": hasReadyPanel ? "choices-again" : "choices", "data-busy": (choiceBusy || activity.busy || settlementActive) || undefined, "aria-busy": (choiceBusy || activity.busy || settlementActive) || undefined, disabled: choiceBusy || activity.busy || settlementActive || regenBusy || compacting, title: compacting ? "正在压缩上下文，完成后可生成候选项" : choiceBusy ? "正在生成候选项…" : settlementActive ? "当前正文正在后台结算，请等待完成" : (activity.busy ? activity.blockReason : (hasReadyPanel ? "重新生成候选项（可先填写意见）" : (isScript ? "手动生成候选项；由于跟随剧本，只有一个推荐候选项" : "手动生成候选项"))), onClick: function () {
+				openablePanel ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-candidate-entry", "data-fork-action": "open-choices", title: (globalThis.__dshTavernT?.("playControls.ffe799c2") ?? "展开接下来的行动"), "aria-label": (globalThis.__dshTavernT?.("playControls.ffe799c2") ?? "展开接下来的行动"), onClick: function () { setCandidatePanel(Object.assign({}, openablePanel, { expanded: true })); } }, (globalThis.__dshTavernT?.("playControls.01979cf3") ?? "行动 ⌃")) : null,
+				props.only === "regen" ? null : h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": hasReadyPanel ? "choices-again" : "choices", "data-busy": (choiceBusy || activity.busy || settlementActive) || undefined, "aria-busy": (choiceBusy || activity.busy || settlementActive) || undefined, disabled: choiceBusy || activity.busy || settlementActive || regenBusy || compacting, title: compacting ? (globalThis.__dshTavernT?.("playControls.6c486952") ?? "正在压缩上下文，完成后可生成候选项") : choiceBusy ? (globalThis.__dshTavernT?.("common.9fea7c2d") ?? "正在生成候选项…") : settlementActive ? (globalThis.__dshTavernT?.("playControls.4d39af15") ?? "当前正文正在后台结算，请等待完成") : (activity.busy ? activity.blockReason : (hasReadyPanel ? (globalThis.__dshTavernT?.("playControls.63329147") ?? "重新生成候选项（可先填写意见）") : (isScript ? (globalThis.__dshTavernT?.("playControls.770f0e31") ?? "手动生成候选项；由于跟随剧本，只有一个推荐候选项") : (globalThis.__dshTavernT?.("playControls.248b5f08") ?? "手动生成候选项")))), onClick: function () {
 					setRegenPanel(null);
 					if (hasReadyPanel) {
 						const previous = candidatePanelState;
@@ -731,10 +731,10 @@
 					} else {
 						generate();
 					}
-				} }, settlementActive ? "后台结算中…" : (activity.busy ? activity.label : (choiceBusy ? "生成中…" : (hasReadyPanel ? "重新生成候选项" : "生成候选项")))),
-				props.only !== "choices" ? h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": "regen", "aria-label": props.only === "regen" ? "重新生成这一轮正文" : undefined, "data-busy": regenBusy || undefined, "aria-busy": regenBusy || undefined, disabled: !canRollback || frontRunning || compacting || (activity.busy && !settlementActive) || regenBusy, title: regenBusy ? "正在重新生成正文…" : compacting ? "正在压缩上下文，请稍候" : frontRunning ? "这一轮还在收尾，结束后才能重新生成" : !viewReady && (emptyReason === "no-session" || emptyReason === "no-chat") ? (emptyReason === "no-chat" ? "这一局的存档正在建立，稍候…" : "这一局还没有开始：先选一张人物卡，或从游玩历史打开一局") : !viewReady ? "正在读取这一局，稍候…" : !canRollback ? "还没有可重新生成的正文：先发送一条消息，或等这一轮写完" : (settlementActive ? "重新生成将取消当前正文的后台结算" : (activity.busy ? activity.blockReason : "可选择填写意见，再重新生成并替换当前正文")), onClick: openRegeneration }, regenBusy ? "重生成中…" : "重新生成正文") : null,
-				!props.only && canRecoverFailedInput ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-withdraw-failed", disabled: withdrawBusy, title: "清除这一轮：恢复到这一轮开始前，此前的剧情和变量不变，原输入放回输入框", onClick: withdrawFailed }, withdrawBusy ? "撤回中…" : "撤回这条输入") : null,
-				!props.only && canRecoverFailedInput ? h(TavernDebugButton, { sessionId: props.sessionId, className: "dsh-tavern-choice-trigger", label: "交给调试 Agent" }) : null
+				} }, settlementActive ? (globalThis.__dshTavernT?.("common.a9df036b") ?? "后台结算中…") : (activity.busy ? activity.label : (choiceBusy ? (globalThis.__dshTavernT?.("common.3a98deb0") ?? "生成中…") : (hasReadyPanel ? (globalThis.__dshTavernT?.("common.8e585d5d") ?? "重新生成候选项") : (globalThis.__dshTavernT?.("common.255b4811") ?? "生成候选项"))))),
+				props.only !== "choices" ? h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": "regen", "aria-label": props.only === "regen" ? (globalThis.__dshTavernT?.("playControls.1a9a8448") ?? "重新生成这一轮正文") : undefined, "data-busy": regenBusy || undefined, "aria-busy": regenBusy || undefined, disabled: !canRollback || frontRunning || compacting || (activity.busy && !settlementActive) || regenBusy, title: regenBusy ? (globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…") : compacting ? (globalThis.__dshTavernT?.("playControls.7a571c5c") ?? "正在压缩上下文，请稍候") : frontRunning ? (globalThis.__dshTavernT?.("playControls.b48c811e") ?? "这一轮还在收尾，结束后才能重新生成") : !viewReady && (emptyReason === "no-session" || emptyReason === "no-chat") ? (emptyReason === "no-chat" ? (globalThis.__dshTavernT?.("playControls.f3962c16") ?? "这一局的存档正在建立，稍候…") : (globalThis.__dshTavernT?.("playControls.27db8a29") ?? "这一局还没有开始：先选一张人物卡，或从游玩历史打开一局")) : !viewReady ? (globalThis.__dshTavernT?.("playControls.644e3568") ?? "正在读取这一局，稍候…") : !canRollback ? (globalThis.__dshTavernT?.("playControls.7e20e008") ?? "还没有可重新生成的正文：先发送一条消息，或等这一轮写完") : (settlementActive ? (globalThis.__dshTavernT?.("playControls.e0f0ceab") ?? "重新生成将取消当前正文的后台结算") : (activity.busy ? activity.blockReason : (globalThis.__dshTavernT?.("playControls.145cf6ac") ?? "可选择填写意见，再重新生成并替换当前正文"))), onClick: openRegeneration }, regenBusy ? (globalThis.__dshTavernT?.("playControls.067a6fe6") ?? "重生成中…") : (globalThis.__dshTavernT?.("common.b189b30d") ?? "重新生成正文")) : null,
+				!props.only && canRecoverFailedInput ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-withdraw-failed", disabled: withdrawBusy, title: (globalThis.__dshTavernT?.("playControls.841ffcab") ?? "清除这一轮：恢复到这一轮开始前，此前的剧情和变量不变，原输入放回输入框"), onClick: withdrawFailed }, withdrawBusy ? (globalThis.__dshTavernT?.("playControls.2bd35a55") ?? "撤回中…") : (globalThis.__dshTavernT?.("common.0093ef4b") ?? "撤回这条输入")) : null,
+				!props.only && canRecoverFailedInput ? h(TavernDebugButton, { sessionId: props.sessionId, className: "dsh-tavern-choice-trigger", label: (globalThis.__dshTavernT?.("common.b60cdae2") ?? "交给调试 Agent") }) : null
 			);
 		}
 
@@ -754,7 +754,7 @@
 			const regenBusy = regenPanelState !== null && regenPanelState.sessionId === props.sessionId && regenPanelState.phase === "loading";
 			const targetTurn = Number(rollbackViewState.view && rollbackViewState.view.rollbackTargetTurn) || 0;
 			const targetRound = tavernRoundOrdinal(rollbackViewState.view, targetTurn);
-            const targetLabel = targetRound > 0 ? "回退第 " + targetRound + " 轮" : "回退本轮";
+            const targetLabel = targetRound > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.c1837186", { p0: targetRound }) : ("回退第 " + targetRound + " 轮")) : (globalThis.__dshTavernT?.("playControls.372f8d76") ?? "回退本轮");
 			const blocked = rolling || frontRunning || regenBusy || activity.busy || settlementActive;
 			async function rollback() {
 				if (!canRollback || blocked) return;
@@ -772,20 +772,20 @@
 					setRegenPanel(null);
 					setCandidateGuidePanel(null);
 					notifyTavernDataChanged(["sessions"], "play-controls");
-					if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report("回退提示", new Error(result.view.rollbackWarning));
+					if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.6dab96c6") ?? "回退提示"), new Error(result.view.rollbackWarning));
 				} catch (err) {
-					tavernErrorHub.report("回退本轮", err);
+					tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.372f8d76") ?? "回退本轮"), err);
 				} finally { setRolling(false); liveTavernView.invalidate(props.sessionId); tavernCoordination.invalidate(props.sessionId); }
 			}
 			if (!canRollback) {
                 // While a reply is streaming, the surface has no settled target yet; the
                 // server's "not in the message stream" reason would wrongly read as permanent.
-                const reason = blocked && !rolling ? "正在生成或后台处理中，完成或停止后才能回退" : rollbackViewState.view && rollbackViewState.view.rollbackUnavailableReason;
+                const reason = blocked && !rolling ? (globalThis.__dshTavernT?.("playControls.e4a025ae") ?? "正在生成或后台处理中，完成或停止后才能回退") : rollbackViewState.view && rollbackViewState.view.rollbackUnavailableReason;
                 return reason ? React.createElement("button", { type: "button", role: "menuitem", disabled: true, className: "dsh-tavern-menu-unavailable", title: reason },
-                    React.createElement("span", null, "回退本轮"),
-                    React.createElement("small", null, reason.includes("没有可回退") ? "暂无可回退轮次" : reason)) : null;
+                    React.createElement("span", null, (globalThis.__dshTavernT?.("playControls.372f8d76") ?? "回退本轮")),
+                    React.createElement("small", null, reason.includes("没有可回退") ? (globalThis.__dshTavernT?.("playControls.beb0487e") ?? "暂无可回退轮次") : reason)) : null;
             }
-			return React.createElement("button", { className: "danger", role: "menuitem", disabled: blocked, title: blocked ? "请等待当前生成或后台处理完成后再回退" : clearIncomplete ? "清除未完成回复，保留已完成剧情" : "删除最近一次用户输入和这段 LLM 输出", onClick: rollback }, rolling ? "处理中…" : clearIncomplete ? "清除未完成回复" : targetLabel);
+			return React.createElement("button", { className: "danger", role: "menuitem", disabled: blocked, title: blocked ? (globalThis.__dshTavernT?.("playControls.168196b4") ?? "请等待当前生成或后台处理完成后再回退") : clearIncomplete ? (globalThis.__dshTavernT?.("playControls.4d11ffcb") ?? "清除未完成回复，保留已完成剧情") : (globalThis.__dshTavernT?.("playControls.492a9fb4") ?? "删除最近一次用户输入和这段 LLM 输出"), onClick: rollback }, rolling ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : clearIncomplete ? (globalThis.__dshTavernT?.("playControls.fff156a3") ?? "清除未完成回复") : targetLabel);
 		}
 
         function TavernUndoRollbackAction(props) {
@@ -807,11 +807,11 @@
                     historyProjection.restored(props.sessionId, result && result.view);
                     setCandidatePanel(null); setRegenPanel(null); setCandidateGuidePanel(null);
                     notifyTavernDataChanged(["sessions"], "play-controls");
-                } catch (error) { tavernErrorHub.report("撤销回退", error); }
+                } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.08fd7662") ?? "撤销回退"), error); }
                 finally { setBusy(false); liveTavernView.invalidate(props.sessionId); tavernCoordination.invalidate(props.sessionId); }
             }
             return React.createElement("button", { role: "menuitem", disabled: busy || running, onClick: undo,
-                title: "恢复第 " + round + " 轮正文和状态；新的操作会使此恢复点失效" }, busy ? "恢复中…" : "撤销回退（恢复第 " + round + " 轮）");
+                title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.d9aeca14", { p0: round }) : ("恢复第 " + round + " 轮正文和状态；新的操作会使此恢复点失效")) }, busy ? (globalThis.__dshTavernT?.("common.17623805") ?? "恢复中…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.4ced201e", { p0: round }) : ("撤销回退（恢复第 " + round + " 轮）")));
         }
 
         // 每轮消息上的「回退到这一轮」：一次删掉它之后的所有轮次，一次撤销即可全部恢复。
@@ -826,10 +826,10 @@
         function TavernRollbackToTurnButton({ sessionId, turn, round, floorNo, messageUid, running }) {
             const [busy, setBusy] = React.useState(false);
             const confirmRollback = useTavernConfirm(JSON.stringify([sessionId, turn, messageUid, running]));
-            const target = floorNo ? "第 " + floorNo + " 楼" : "第 " + round + " 轮";
+            const target = floorNo ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: floorNo }) : ("第 " + floorNo + " 楼")) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f42378a0", { p0: round }) : ("第 " + round + " 轮"));
             async function rollbackTo() {
                 if (busy || running) return;
-                if (!await confirmRollback("回退到" + target + "？\n\n" + target + "之后的所有输入和正文都会删除，剧情状态回到这轮结束时。之后可在菜单里「撤销回退」一次全部恢复。", { confirmText: "回退", cancelText: "取消" })) return;
+                if (!await confirmRollback((globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.6b8c2904", { p0: target, p1: target }) : ("回退到" + target + "？\n\n" + target + "之后的所有输入和正文都会删除，剧情状态回到这轮结束时。之后可在菜单里「撤销回退」一次全部恢复。")), { confirmText: (globalThis.__dshTavernT?.("common.dedece75") ?? "回退"), cancelText: (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消") })) return;
                 setBusy(true);
                 try {
                     const result = await rpc("rollbackToTurn", messageUid ? { turn, messageUid } : { turn }, sessionId);
@@ -837,11 +837,11 @@
                     historyProjection.rolledBack(sessionId, result && result.view);
                     setCandidatePanel(null); setRegenPanel(null); setCandidateGuidePanel(null);
                     notifyTavernDataChanged(["sessions"], "play-controls");
-                    if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report("回退提示", new Error(result.view.rollbackWarning));
-                } catch (error) { tavernErrorHub.report("回退到这一轮", error); }
+                    if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.6dab96c6") ?? "回退提示"), new Error(result.view.rollbackWarning));
+                } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.d1b8a450") ?? "回退到这一轮"), error); }
                 finally { setBusy(false); liveTavernView.invalidate(sessionId); tavernCoordination.invalidate(sessionId); }
             }
-            const label = busy ? "正在回退…" : "回退到这一轮";
+            const label = busy ? (globalThis.__dshTavernT?.("playControls.fc006e6f") ?? "正在回退…") : (globalThis.__dshTavernT?.("playControls.d1b8a450") ?? "回退到这一轮");
             return React.createElement(DshUi.Tooltip, { label: label, side: "bottom" },
                 React.createElement("button", { type: "button", className: "dsh-tavern-message-fork dsh-tavern-message-rollback", "aria-label": label, disabled: busy || running, onClick: rollbackTo },
                     React.createElement("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
@@ -869,13 +869,13 @@
 					const result = await rpc("getBodyEdit", props.messageId ? { replyMessageId: props.messageId } : {}, props.sessionId);
 					setRegenPanel(null); setCandidatePanel(null); setCandidateGuidePanel(null);
 					setBodyEditPanel({ sessionId: props.sessionId, edit: result.edit, texts: result.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }), busy: false, queued: false, error: "" });
-				} catch (error) { tavernErrorHub.report("编辑正文", error); }
+				} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"), error); }
 				finally { setBusy(false); }
 			}
 			if (!props.messageId && (!live.view || !(live.view.canEditBody ?? live.view.canRollback))) return null;
 			// Reading the reply is side-effect free, so a running turn does not close the
 			// editor: the save itself waits for that turn (bodyEditor's queued save).
-			return React.createElement("button", { role: "menuitem", disabled: busy, onClick: openEditor }, busy ? "读取中…" : "编辑正文");
+			return React.createElement("button", { role: "menuitem", disabled: busy, onClick: openEditor }, busy ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"));
 		}
 		function BodyEditPanel(props) {
 			const panel = useBodyEditPanel();
@@ -893,7 +893,7 @@
 				return function () { window.removeEventListener("dsh-tavern-open-body-edit", open); };
 			}, [props.sessionId]);
 			if (!panel || panel.sessionId !== props.sessionId) return null;
-			const label = panel.edit.role === "user" ? "编辑这条输入" : "编辑正文";
+			const label = panel.edit.role === "user" ? (globalThis.__dshTavernT?.("common.295f07f9") ?? "编辑这条输入") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文");
 			const failed = panel.edit.failed === true;
 			async function save() {
 				setBodyEditPanel(Object.assign({}, panel, { busy: true, error: "" }));
@@ -955,24 +955,24 @@
 			let textIndex = 0;
 			return h("div", { className: "dsh-tavern-question fork-body-edit", role: "region", "aria-label": label },
 				h("div", { className: "dsh-tavern-question-head" }, h("span", null, label)),
-				panel.queued === true ? h("div", { className: "dsh-tavern-question-sub", role: "status" }, "已排队：这一轮生成结束后自动应用，不用再点保存。")
+				panel.queued === true ? h("div", { className: "dsh-tavern-question-sub", role: "status" }, (globalThis.__dshTavernT?.("playControls.3ea0ec89") ?? "已排队：这一轮生成结束后自动应用，不用再点保存。"))
 					: panel.edit.role === "user" ? h("div", { className: "dsh-tavern-question-sub" }, failed
-						? "这是失败轮的输入。保存只改文字，不会自动重试；要按新文字重发，先点「撤回这条输入」把它放回输入框，再发送。"
-						: running ? "正在生成：保存会等这一轮结束后生效；需要新回复时再点「重新生成正文」。"
-							: "只改这一条输入，不会自动重写已生成的回复；需要新回复时保存后再点「重新生成正文」。") : null,
+						? (globalThis.__dshTavernT?.("playControls.e19a573b") ?? "这是失败轮的输入。保存只改文字，不会自动重试；要按新文字重发，先点「撤回这条输入」把它放回输入框，再发送。")
+						: running ? (globalThis.__dshTavernT?.("playControls.1dcb127f") ?? "正在生成：保存会等这一轮结束后生效；需要新回复时再点「重新生成正文」。")
+							: (globalThis.__dshTavernT?.("playControls.9417f1e4") ?? "只改这一条输入，不会自动重写已生成的回复；需要新回复时保存后再点「重新生成正文」。")) : null,
 				panel.error ? h("div", { className: "dsh-tavern-choice-error", role: "alert" }, panel.error) : null,
 				h("div", { style: { maxHeight: "50vh", overflowY: "auto" } }, panel.edit.parts.map(function (part, index) {
-					if (part.kind === "html") return h("div", { key: index, className: "dsh-tavern-question-sub" }, "HTML 内容保持原样");
+					if (part.kind === "html") return h("div", { key: index, className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("playControls.6870c2e7") ?? "HTML 内容保持原样"));
 					if (part.kind !== "text") return null;
 					const current = textIndex++;
-					return h("textarea", { key: index, className: "dsh-tavern-regen-input", "aria-label": "正文文本 " + (current + 1), rows: Math.min(60, Math.max(3, panel.texts[current].split("\n").length)), value: panel.texts[current], disabled: panel.busy, onChange: function (event) {
+					return h("textarea", { key: index, className: "dsh-tavern-regen-input", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.9cd9b9a4", { p0: current + 1 }) : ("正文文本 " + (current + 1))), rows: Math.min(60, Math.max(3, panel.texts[current].split("\n").length)), value: panel.texts[current], disabled: panel.busy, onChange: function (event) {
 						const texts = panel.texts.slice(); texts[current] = event.target.value;
 						setBodyEditPanel(Object.assign({}, panel, { texts: texts, queued: false }));
 					} });
 				})),
 				h("div", { className: "dsh-tavern-question-foot" },
-					h("button", { className: "dsh-tavern-question-primary", disabled: panel.busy, onClick: save }, panel.queued === true ? "重新排队" : panel.busy ? "保存中…" : "保存"),
-					h("button", { className: "dsh-tavern-question-free", disabled: panel.busy, onClick: function () { setBodyEditPanel(null); } }, "取消")));
+					h("button", { className: "dsh-tavern-question-primary", disabled: panel.busy, onClick: save }, panel.queued === true ? (globalThis.__dshTavernT?.("playControls.8beb7754") ?? "重新排队") : panel.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
+					h("button", { className: "dsh-tavern-question-free", disabled: panel.busy, onClick: function () { setBodyEditPanel(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))));
 		}
 
         // @include modules/background-wait.js
@@ -991,10 +991,10 @@
 					await rpc("stopBackground", { operationId: activity.operationId }, props.sessionId);
 					liveTavernView.invalidate(props.sessionId);
 					tavernCoordination.invalidate(props.sessionId);
-				} catch (error) { tavernErrorHub.report("停止后台", error); }
+				} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.12830651") ?? "停止后台"), error); }
 				finally { setBusy(false); }
 			}
-			return React.createElement("button", { type: "button", className: "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: busy, onClick: stop }, busy ? "正在停止…" : "停止后台");
+			return React.createElement("button", { type: "button", className: "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: busy, onClick: stop }, busy ? (globalThis.__dshTavernT?.("playControls.a6dd18c3") ?? "正在停止…") : (globalThis.__dshTavernT?.("playControls.12830651") ?? "停止后台"));
 		}
 
         // Manual plugin tasks (tavern.manualTask): one button each, run as an exclusive background task.
@@ -1024,7 +1024,7 @@
             }
             async function run(task) {
                 if (task.input) {
-                    await askTavernText({ title: task.title, description: task.input.label, placeholder: task.input.placeholder, allowEmpty: true, maxLength: 4000, confirmLabel: "开始", onSubmit: input => start(task, input) });
+                    await askTavernText({ title: task.title, description: task.input.label, placeholder: task.input.placeholder, allowEmpty: true, maxLength: 4000, confirmLabel: (globalThis.__dshTavernT?.("common.79cc871c") ?? "开始"), onSubmit: input => start(task, input) });
                     return;
                 }
                 setStarting(task.key); setError("");
@@ -1033,10 +1033,10 @@
                 finally { setStarting(""); }
             }
             return h("section", { className: "dsh-tavern-status-section" },
-                h("div", { className: "dsh-tavern-status-label" }, "插件任务"),
-                tasks.running ? h("div", { className: "dsh-tavern-status-empty", role: "status" }, "正在运行：" + tasks.running.title + "（插件 " + tasks.running.plugin + "）") : null,
+                h("div", { className: "dsh-tavern-status-label" }, (globalThis.__dshTavernT?.("common.7ed4de49") ?? "插件任务")),
+                tasks.running ? h("div", { className: "dsh-tavern-status-empty", role: "status" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.fee335a9", { p0: tasks.running.title, p1: tasks.running.plugin }) : ("正在运行：" + tasks.running.title + "（插件 " + tasks.running.plugin + "）"))) : null,
                 h("div", { className: "dsh-tavern-plugin-tasks" }, tasks.manual.map(task => h("button", { key: task.key, type: "button", className: "dsh-tavern-btn",
-                    title: task.description || "插件 " + task.plugin, disabled: props.busy || running || Boolean(starting), onClick: () => void run(task) }, starting === task.key ? "启动中…" : task.title))),
+                    title: task.description || (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: task.plugin }) : ("插件 " + task.plugin)), disabled: props.busy || running || Boolean(starting), onClick: () => void run(task) }, starting === task.key ? (globalThis.__dshTavernT?.("playControls.9374250c") ?? "启动中…") : task.title))),
                 error ? h("div", { className: "dsh-card-error", role: "alert" }, error) : null);
         }
 
@@ -1119,13 +1119,13 @@
 				React.createElement(TavernEditBodyAction, props),
 				React.createElement(TavernRollbackAction, props),
 				React.createElement(TavernUndoRollbackAction, props),
-				React.createElement(TavernDebugButton, { sessionId: props.sessionId, role: "menuitem", label: "遇到问题？交给调试 Agent" }),
+				React.createElement(TavernDebugButton, { sessionId: props.sessionId, role: "menuitem", label: (globalThis.__dshTavernT?.("playControls.c54cacc5") ?? "遇到问题？交给调试 Agent") }),
 				React.createElement(TavernCompactionAction, Object.assign({}, props, { inMenu: true })));
 			const renderedMenu = open && canPortal
 				? ReactDOM.createPortal(React.createElement("div", { ref: portalRef, className: "dsh-tavern-more-actions", style: { position: "static" } }, menuContent), document.body)
 				: (canPortal ? null : menuContent);
 			return React.createElement("div", { className: "dsh-tavern-more-actions", ref: root },
-				React.createElement("button", { ref: trigger, type: "button", className: "dsh-tavern-choice-trigger", "data-fork-action": "more", title: "更多操作：编辑正文、回退、压缩上下文…", "aria-haspopup": "menu", "aria-expanded": open, onClick: function () { setOpen(function (value) { return !value; }); } }, "更多 ▾"),
+				React.createElement("button", { ref: trigger, type: "button", className: "dsh-tavern-choice-trigger", "data-fork-action": "more", title: (globalThis.__dshTavernT?.("playControls.5e3c1e42") ?? "更多操作：编辑正文、回退、压缩上下文…"), "aria-haspopup": "menu", "aria-expanded": open, onClick: function () { setOpen(function (value) { return !value; }); } }, (globalThis.__dshTavernT?.("playControls.1d0df48b") ?? "更多 ▾")),
 				renderedMenu
 			);
 		}
@@ -1163,10 +1163,10 @@
 			const toggleMobileDock = function () { setMobileDockActionsOpen(!mobileDockOpen); };
 			const compacting = compaction.running;
 			const compactionWarning = live.view && live.view.contextCompaction && live.view.contextCompaction.warning;
-			const compactionStatus = (compacting || compactionWarning) ? h("span", { role: "status", className: "dsh-tavern-settings-desc fork-compaction-status" }, compacting ? "正在压缩前后台上下文…" : compactionWarning,
+			const compactionStatus = (compacting || compactionWarning) ? h("span", { role: "status", className: "dsh-tavern-settings-desc fork-compaction-status" }, compacting ? (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…") : compactionWarning,
 				// a warning can be dismissed; it otherwise stays until a later compaction succeeds.
-				!compacting && compactionWarning ? h("button", { type: "button", className: "fork-compaction-dismiss", "aria-label": "关闭这条提示", title: "关闭这条提示", onClick: function () {
-					rpc("dismissCompactionWarning", { sessionId: ownerSessionId }, ownerSessionId).then(function () { liveTavernView.invalidate(ownerSessionId); }, function (error) { tavernErrorHub.report("关闭压缩提示", error); });
+				!compacting && compactionWarning ? h("button", { type: "button", className: "fork-compaction-dismiss", "aria-label": (globalThis.__dshTavernT?.("playControls.c168c9f3") ?? "关闭这条提示"), title: (globalThis.__dshTavernT?.("playControls.c168c9f3") ?? "关闭这条提示"), onClick: function () {
+					rpc("dismissCompactionWarning", { sessionId: ownerSessionId }, ownerSessionId).then(function () { liveTavernView.invalidate(ownerSessionId); }, function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.ea28ccdf") ?? "关闭压缩提示"), error); });
 				} }, "×") : null) : null;
 			if (address) return isPlayMode(sessionMode) ? h(React.Fragment, null,
 				h("div", { className: "dsh-tavern-dock-actions", "data-mobile-collapsed": !mobileDockOpen || undefined },
@@ -1218,7 +1218,7 @@
 		}
 		function MobileDockActionsToggle(props) {
 			const open = props.open !== false;
-			const label = open ? "收起操作栏" : "展开操作栏";
+			const label = open ? (globalThis.__dshTavernT?.("playControls.adb4e9f4") ?? "收起操作栏") : (globalThis.__dshTavernT?.("playControls.1ac1beb7") ?? "展开操作栏");
 			const h = React.createElement;
 			return h("div", { className: "dsh-tavern-mobile-dock-toggle-row" },
 				h("button", {
@@ -1285,7 +1285,7 @@
 				const view = result && result.view || null;
 				if (view && view.withdrawn) { historyProjection.rolledBack(sessionId, view); setCandidatePanel(null); setRegenPanel(null); setCandidateGuidePanel(null); }
 				return view;
-			} catch (error) { tavernErrorHub.report("停止生成", error); return null; }
+			} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.76349aa6") ?? "停止生成"), error); return null; }
 			finally {
 				notifyTavernDataChanged(["sessions"], "play-controls");
 				liveTavernView.invalidate(sessionId);
@@ -1350,7 +1350,7 @@
                     staleTurns: staleTurns, filteredStreak: filteredStreak, canRewind: canRewind,
                     onWithdraw: failedTailTurn === null ? undefined : async function () {
                         try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, draftRef.current); }
-                        catch (error) { tavernErrorHub.report("撤回这条输入", error); }
+                        catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.0093ef4b") ?? "撤回这条输入"), error); }
                         finally { refreshAfterRecovery(); }
                     },
                     onRewind: failedTailTurn === null || !canRewind ? undefined : async function () {
@@ -1359,11 +1359,11 @@
                             const target = Number(cleared.view && cleared.view.rollbackTargetTurn) || null;
                             const result = await rpc("rollbackTurn", { expectedTurn: target }, props.sessionId);
                             historyProjection.rolledBack(props.sessionId, result && result.view);
-                            if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report("回退提示", new Error(result.view.rollbackWarning));
-                        } catch (error) { tavernErrorHub.report("回退上一轮", error); }
+                            if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.6dab96c6") ?? "回退提示"), new Error(result.view.rollbackWarning));
+                        } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.4088b50c") ?? "回退上一轮"), error); }
                         finally { refreshAfterRecovery(); }
                     },
-                    onError: function (error) { tavernErrorHub.report("保存错误提示状态失败", error); }
+                    onError: function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.56be5072") ?? "保存错误提示状态失败"), error); }
                 });
 				// Only play folds settled work-step rows; card workbenches keep native DSH behavior.
 				// The live round keeps its
@@ -1483,7 +1483,7 @@
 			const uiConversation = ctx.get("uiConversation") || ctx.get("conversation");
 			const executeSlash = createTavernFrameSlashExecutor(ctx);
             ctx.effect(() => registerTab(ctx.betterSidebar, {
-                id: "dsh-tavern:conversation-settings", title: "本局设置", order: 8, single: true,
+                id: "dsh-tavern:conversation-settings", title: (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置"), order: 8, single: true,
                 component: props => React.createElement(TavernConversationSettingsTab, { sessionId: props.scope.sessionId, sessions: ctx.sessions })
             }), "dsh-tavern: conversation settings tab");
             // Replace shipped host chrome that is noise in the Tavern profile.
@@ -1558,7 +1558,7 @@
 			// top bar has no 酒馆状态 button (TAVERN_HEADER_DEFAULT), the owner can add it in 顶栏设置.
 			ctx.effect(() => registerTab(ctx.betterSidebar, {
 				id: "dsh-tavern:status",
-				title: "酒馆状态",
+				title: (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态"),
 				icon: function (size) { return React.createElement(StatusTabIcon, { sessions: ctx.sessions, size: size || 16 }); },
 				order: 7,
 				single: true,
@@ -1566,14 +1566,14 @@
 					return React.createElement(TavernStatusTab, { sessions: ctx.sessions, uiConversation: uiConversation, sessionId: props.scope.sessionId, executeSlash: executeSlash, openStyleTab: function (type, meta) { openTavernSidebarTab(ctx, { type: type, meta: meta }, { sessionId: props.scope.sessionId }); } });
 				}
 			}), "dsh-tavern: Better Sidebar status tab");
-			ctx.effect(() => ctx.betterSidebar.registerTab({ id: "dsh-tavern:background-tasks", title: "后台任务", order: 7, hidden: true, single: true, keepMounted: false,
+			ctx.effect(() => ctx.betterSidebar.registerTab({ id: "dsh-tavern:background-tasks", title: (globalThis.__dshTavernT?.("common.a69c7932") ?? "后台任务"), order: 7, hidden: true, single: true, keepMounted: false,
 				component: props => React.createElement(TavernBackgroundTasksTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: background tasks tab");
 			ctx.effect(() => slots.inject("conversation.chat.assistant-actions", () => slots.register(
 				{ name: "conversation.chat.assistant-actions", id: "dsh-tavern-rollback-to", order: 19, inject: function (sessionId) { return { sessionId: sessionId }; } },
 				TavernRollbackToAction
 			)), "dsh-tavern: rollback-to-turn action");
 			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register(
-				{ name: "conversation.input.dock", id: "dsh-tavern-candidate-actions", order: -130, label: "候选项操作" },
+				{ name: "conversation.input.dock", id: "dsh-tavern-candidate-actions", order: -130, label: (globalThis.__dshTavernT?.("playControls.ae0ff58f") ?? "候选项操作") },
 				function (props) { return React.createElement(React.Fragment, null,
                     !ctx.sessions.subagentAddress(props.sessionId) && React.createElement(tavernReplyObserverFeature.GamePage, { sessionId: props.sessionId }),
                     React.createElement(CandidateDockActions, Object.assign({}, props, {
@@ -1582,7 +1582,7 @@
 				}))); }
 			)), "dsh-tavern: candidate dock actions");
 			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register(
-				{ name: "conversation.input.dock", id: "dsh-tavern-question", order: -120, label: "下一步行动" },
+				{ name: "conversation.input.dock", id: "dsh-tavern-question", order: -120, label: (globalThis.__dshTavernT?.("playControls.614e8ccb") ?? "下一步行动") },
 				function (props) { return React.createElement(React.Fragment, null,
 					React.createElement(SupersededTurnErrors, Object.assign({}, props, { key: props.sessionId })),
 					React.createElement(TurnHistoryProjection, Object.assign({}, props, { key: "history:" + props.sessionId })),
@@ -1592,23 +1592,23 @@
 				); }
 			)), "dsh-tavern: candidate question panel");
 			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register(
-				{ name: "conversation.input.dock", id: "dsh-tavern-candidate-guide", order: -115, label: "重新生成候选项" },
+				{ name: "conversation.input.dock", id: "dsh-tavern-candidate-guide", order: -115, label: (globalThis.__dshTavernT?.("common.8e585d5d") ?? "重新生成候选项") },
 				function (props) { return React.createElement(CandidateGuidePanel, props); }
 			)), "dsh-tavern: candidate guide panel");
 			// 长按监听与楼层刻度放在常驻会话层：input.dock 在 session/inputState 未就绪时会整棵卸载，不能承载全会话设施。
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
-				{ name: "conversation.session.header.utilities", id: "dsh-tavern-send-hold", order: -105, label: "长按发送键重新生成" },
+				{ name: "conversation.session.header.utilities", id: "dsh-tavern-send-hold", order: -105, label: (globalThis.__dshTavernT?.("playControls.76d62c8d") ?? "长按发送键重新生成") },
 				function (props) { return React.createElement(TavernSendLongPress, { sessionId: props.sessionId }); }
 			)), "dsh-tavern: long press send key");
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
-				{ name: "conversation.session.header.utilities", id: "dsh-tavern-story-floor-rail", order: -104, label: "楼层跳转刻度列" },
+				{ name: "conversation.session.header.utilities", id: "dsh-tavern-story-floor-rail", order: -104, label: (globalThis.__dshTavernT?.("playControls.597674b8") ?? "楼层跳转刻度列") },
 				function (props) {
 					if (ctx.sessions && typeof ctx.sessions.subagentAddress === "function" && ctx.sessions.subagentAddress(props.sessionId)) return null;
 					return React.createElement(StoryFloorRailHost, { sessionId: props.sessionId });
 				}
 			)), "dsh-tavern: story floor rail");
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
-				{ name: "conversation.session.header.utilities", id: "dsh-tavern-context-window-overlay", order: -103, label: "上下文窗口浮层" },
+				{ name: "conversation.session.header.utilities", id: "dsh-tavern-context-window-overlay", order: -103, label: (globalThis.__dshTavernT?.("playControls.0bc449d8") ?? "上下文窗口浮层") },
 				function (props) {
 					if (ctx.sessions && typeof ctx.sessions.subagentAddress === "function" && ctx.sessions.subagentAddress(props.sessionId)) return null;
 					return typeof TavernContextWindowOverlay === "function"
@@ -1617,11 +1617,11 @@
 				}
 			)), "dsh-tavern: context window overlay");
 			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register(
-				{ name: "conversation.input.dock", id: "dsh-fork-session-shell", order: -200, label: "会话外壳" },
+				{ name: "conversation.input.dock", id: "dsh-fork-session-shell", order: -200, label: (globalThis.__dshTavernT?.("playControls.5d6c4581") ?? "会话外壳") },
 				function (props) { return React.createElement(React.Fragment, null,
-					tavernStageBoundary("舞台", React.createElement(CardStageHost, { key: "stage:" + props.sessionId, sessionId: props.sessionId, executeSlash: executeSlash })),
+					tavernStageBoundary((globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台"), React.createElement(CardStageHost, { key: "stage:" + props.sessionId, sessionId: props.sessionId, executeSlash: executeSlash })),
 					// galgame stage view
-					tavernStageBoundary("舞台", React.createElement(GalStageHost, { key: "gal:" + props.sessionId, sessionId: props.sessionId, Regenerate: GalRegenerate, Choices: GalChoices, choiceProps: { useChat: props.useChat, useSession: props.useSession, executeSlash: executeSlash, interruptTurn: interruptStageTurn } }))); }
+					tavernStageBoundary((globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台"), React.createElement(GalStageHost, { key: "gal:" + props.sessionId, sessionId: props.sessionId, Regenerate: GalRegenerate, Choices: GalChoices, choiceProps: { useChat: props.useChat, useSession: props.useSession, executeSlash: executeSlash, interruptTurn: interruptStageTurn } }))); }
 			)), "dsh-tavern: fork session shell");
             ctx.effect(() => slots.inject("conversation.chat.node", () => slots.register({
                 name: "conversation.chat.node", key: "manual-compaction", priority: -1
@@ -1636,22 +1636,22 @@
 				TurnActions
 			)), "dsh-tavern: turn actions under the reply");
 			ctx.effect(() => slots.inject("conversation.input.overlay", () => slots.register(
-				{ name: "conversation.input.overlay", id: "dsh-fork-jump-latest", order: 10, label: "回到最新" },
+				{ name: "conversation.input.overlay", id: "dsh-fork-jump-latest", order: 10, label: (globalThis.__dshTavernT?.("common.5bf60b31") ?? "回到最新") },
 				function (props) { return React.createElement(ChatJumpLatest, { key: props.sessionId }); }
 			)), "dsh-tavern: chat jump-to-latest");
 
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
 				{ name: "conversation.session.header.utilities", id: "dsh-card-stage-toggle", order: 84 },
-				function (props) { return tavernStageBoundary("舞台按钮", React.createElement(CardStageToggle, { key: props.sessionId, sessionId: props.sessionId })); }
+				function (props) { return tavernStageBoundary((globalThis.__dshTavernT?.("common.a0bb5df1") ?? "舞台按钮"), React.createElement(CardStageToggle, { key: props.sessionId, sessionId: props.sessionId })); }
 			)), "dsh-tavern: card stage toggle");
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
 				{ name: "conversation.session.header.utilities", id: "dsh-fork-gal-stage-toggle", order: 83 },
-				function (props) { return tavernStageBoundary("舞台按钮", React.createElement(GalStageToggle, { key: props.sessionId, sessionId: props.sessionId })); }
+				function (props) { return tavernStageBoundary((globalThis.__dshTavernT?.("common.a0bb5df1") ?? "舞台按钮"), React.createElement(GalStageToggle, { key: props.sessionId, sessionId: props.sessionId })); }
 			)), "dsh-tavern: galgame stage toggle");
 			// the BGM player's chat placement (bgm-player.js).
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
 				{ name: "conversation.session.header.utilities", id: "dsh-fork-bgm-player", order: 82 },
-				function (props) { return tavernStageBoundary("背景音乐", React.createElement(BgmChat, { key: props.sessionId, sessionId: props.sessionId })); }
+				function (props) { return tavernStageBoundary((globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐"), React.createElement(BgmChat, { key: props.sessionId, sessionId: props.sessionId })); }
 			)), "dsh-tavern: BGM player");
 			// Plugins' header tools (tavernUi.registerHeaderTool), left of BGM; a phone lists them in its ⋯ menu (phone-play.js).
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
@@ -1659,7 +1659,7 @@
 				function (props) { return React.createElement(TavernPluginHeaderTools, { key: props.sessionId, sessionId: props.sessionId }); }
 			)), "dsh-tavern: plugin header tools");
 			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register(
-				{ name: "conversation.input.dock", id: "dsh-tavern-regen", order: -110, label: "重新生成正文" },
+				{ name: "conversation.input.dock", id: "dsh-tavern-regen", order: -110, label: (globalThis.__dshTavernT?.("common.b189b30d") ?? "重新生成正文") },
 				function (props) { return React.createElement(React.Fragment, null, React.createElement(RegenPanel, props), React.createElement(BodyEditPanel, props)); }
 			)), "dsh-tavern: regen body panel");
 		}

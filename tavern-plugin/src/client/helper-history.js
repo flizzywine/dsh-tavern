@@ -10,17 +10,17 @@ function createTavernHistoryReader({context,install,request}) {
         url.searchParams.set('to',String(args.to));
         xhr.open('GET',url.href,false);
         xhr.send();
-        if(xhr.status!==200)throw new Error('历史读取失败，请刷新会话后重试');
+        if(xhr.status!==200)throw new Error((globalThis.__dshTavernT?.("helperHistory.0052f649") ?? "历史读取失败，请刷新会话后重试"));
         return JSON.parse(xhr.responseText);
     }
     return function read(id) {
         const state=context(), row=state.messages && state.messages[id];
         if(!row || !row.stub)return row;
         const access=state.historyAccess;
-        if(!access)throw new Error('历史消息尚未加载');
+        if(!access)throw new Error((globalThis.__dshTavernT?.("helperHistory.194c6a55") ?? "历史消息尚未加载"));
         const result=(request || remote)({token:access.token,revision:access.revision,from:id,to:id});
         const loaded=result.messages && result.messages[0];
-        if(!Array.isArray(result?.messages) || result.revision!==access.revision || result.messages.length!==1 || loaded?.message_id!==id || loaded.stub)throw new Error('历史消息版本不匹配');
+        if(!Array.isArray(result?.messages) || result.revision!==access.revision || result.messages.length!==1 || loaded?.message_id!==id || loaded.stub)throw new Error((globalThis.__dshTavernT?.("helperHistory.fa731356") ?? "历史消息版本不匹配"));
         install(loaded);
         return loaded;
     };

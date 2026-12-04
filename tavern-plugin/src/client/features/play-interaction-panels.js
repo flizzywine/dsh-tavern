@@ -55,11 +55,11 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         // The detail is in the debug error hub; the player only reads one plain line (AGENTS 导演/舞台状态不变量).
         if (panel.phase === "error") {
             return h("div", { className: "dsh-tavern-candidate-error-banner", role: "alert" },
-                h("span", null, "⚠ 这次没能生成选项，可以再点「生成候选项」"),
-                h("button", { type: "button", className: "dsh-tavern-candidate-error-close", title: "关闭", "aria-label": "关闭", onClick: function () { dismissCandidateError(panel); } }, "✕"));
+                h("span", null, (globalThis.__dshTavernT?.("playInteractionPanels.3e23ec4f") ?? "⚠ 这次没能生成选项，可以再点「生成候选项」")),
+                h("button", { type: "button", className: "dsh-tavern-candidate-error-close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: function () { dismissCandidateError(panel); } }, "✕"));
         }
         const isScript = sessionMode === "script";
-        const summary = panel.phase === "loading" ? "正在生成候选项…" : (isScript ? "跟随剧本" : "");
+        const summary = panel.phase === "loading" ? (globalThis.__dshTavernT?.("common.9fea7c2d") ?? "正在生成候选项…") : (isScript ? (globalThis.__dshTavernT?.("playInteractionPanels.906790dc") ?? "跟随剧本") : "");
         // decode double-escaped model output for choices stored before the host fix.
         const decode = typeof decodeUnicodeEscapes === "function" ? decodeUnicodeEscapes : String;
         const items = (panel.choices || []).map(function (choice, index) {
@@ -111,10 +111,10 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         }
         return h("div", { className: "dsh-tavern-question dsh-tavern-candidate-question" + (expanded ? "" : " collapsed") },
             h("div", { className: "dsh-tavern-question-head", role: "button", tabIndex: 0, "aria-expanded": expanded ? "true" : "false", onClick: function () { setExpanded(!expanded); }, onKeyDown: function (event) { if (event.target === event.currentTarget && !event.isComposing && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setExpanded(!expanded); } } },
-                h("span", null, "接下来的行动"),
+                h("span", null, (globalThis.__dshTavernT?.("playInteractionPanels.1476c61c") ?? "接下来的行动")),
                 summary ? h("span", { className: "dsh-tavern-question-sub" }, summary) : null,
-                h("button", { type: "button", className: "dsh-tavern-question-close", title: expanded ? "收起行动列表" : "展开行动列表", "aria-label": expanded ? "收起行动列表" : "展开行动列表", onClick: function (event) { event.stopPropagation(); setExpanded(!expanded); } }, expanded ? "⌃" : "⌄")),
-            expanded && tabs.hasTabs ? h("div", { className: "dsh-tavern-question-tabs", role: "tablist", "aria-label": "行动视角切换", onKeyDown: onTabKeyDown }, tabs.tabs.map(function (tab) {
+                h("button", { type: "button", className: "dsh-tavern-question-close", title: expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"), "aria-label": expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"), onClick: function (event) { event.stopPropagation(); setExpanded(!expanded); } }, expanded ? "⌃" : "⌄")),
+            expanded && tabs.hasTabs ? h("div", { className: "dsh-tavern-question-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("playInteractionPanels.7c282dd9") ?? "行动视角切换"), onKeyDown: onTabKeyDown }, tabs.tabs.map(function (tab) {
                 const isSelectedTab = tab.key === currentTab.key;
                 const hasPicked = (tab.kind !== "featured" || tab.custom) && tab.items.some(function (item) { return added.includes(item.index); });
                 return h("button", { key: tab.key, type: "button", role: "tab", "data-tab": tab.key, "data-kind": tab.kind, className: "dsh-tavern-question-tab" + (isSelectedTab ? " active" : "") + (hasPicked ? " has-picked" : ""), "aria-selected": isSelectedTab ? "true" : "false", tabIndex: isSelectedTab ? 0 : -1, onClick: function () { setActiveTab(tab.key); } },
@@ -125,7 +125,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                         const isAdded = added.includes(item.index);
                         const badges = candidateItemBadges(item, currentTab.kind);
                         const actorAttr = item.actor || (Array.isArray(item.actors) && item.actors.length > 0 ? item.actors.join(",") : undefined);
-                        return h("button", { key: item.index, className: "dsh-tavern-question-option" + (isAdded ? " selected" : ""), "data-type": item.type, "data-actor": actorAttr, "aria-pressed": isAdded, title: directMode ? "立即发送此行动" : (isAdded ? "从输入框移除" : "追加到输入框"), onClick: function (event) { pick(item.index, event); } },
+                        return h("button", { key: item.index, className: "dsh-tavern-question-option" + (isAdded ? " selected" : ""), "data-type": item.type, "data-actor": actorAttr, "aria-pressed": isAdded, title: directMode ? (globalThis.__dshTavernT?.("playInteractionPanels.a9319c09") ?? "立即发送此行动") : (isAdded ? (globalThis.__dshTavernT?.("playInteractionPanels.7a8dbb79") ?? "从输入框移除") : (globalThis.__dshTavernT?.("playInteractionPanels.0751177a") ?? "追加到输入框")), onClick: function (event) { pick(item.index, event); } },
                             h("span", { className: "dsh-tavern-question-index", "aria-hidden": true }, isAdded ? "✓" : String(visibleIndex + 1)),
                             h("span", { className: "dsh-tavern-question-text" },
                                 badges.length > 0 ? h("span", { className: "dsh-tavern-question-tags" }, badges.map(function (badge, badgeIndex) {
@@ -158,15 +158,15 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                 });
             }
 			return h(RegenGuideForm, {
-				title: "重新生成候选项",
-				hint: isScript ? "跟随剧本，只重新生成一个推荐候选" : "角色与全局候选项通用",
-				loading: panel.phase === "loading" ? "正在重新生成候选项…" : "",
+				title: (globalThis.__dshTavernT?.("common.8e585d5d") ?? "重新生成候选项"),
+				hint: isScript ? (globalThis.__dshTavernT?.("playInteractionPanels.41496f6d") ?? "跟随剧本，只重新生成一个推荐候选") : (globalThis.__dshTavernT?.("playInteractionPanels.f2a944a6") ?? "角色与全局候选项通用"),
+				loading: panel.phase === "loading" ? (globalThis.__dshTavernT?.("playInteractionPanels.08f59dff") ?? "正在重新生成候选项…") : "",
 				error: panel.error,
 				value: guidance,
 				onChange: setGuidance,
-				placeholder: "对候选的要求（可选）",
+				placeholder: (globalThis.__dshTavernT?.("playInteractionPanels.fabfc629") ?? "对候选的要求（可选）"),
 				shortcuts: h(CandidateGuidanceShortcuts, { key: JSON.stringify([props.sessionId, sessionMode, panel.messageId]), mode: sessionMode, guidance, onPick: pickShortcut }),
-				submitLabel: "重新生成",
+				submitLabel: (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"),
 				onSubmit: generateGuided,
 				onCancel: cancel
 			});
@@ -195,7 +195,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 					props.extra || null,
 					h("div", { className: "dsh-tavern-regen-foot" },
 						h("div", { className: "dsh-tavern-regen-examples" }, props.shortcuts || null),
-						h("button", { type: "button", className: "dsh-tavern-regen-cancel", onClick: props.onCancel }, "取消"),
+						h("button", { type: "button", className: "dsh-tavern-regen-cancel", onClick: props.onCancel }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
 						props.secondary ? h("button", { type: "button", className: "dsh-tavern-regen-cancel", title: props.secondary.title, disabled: props.secondary.disabled, onClick: props.secondary.onClick }, props.secondary.label) : null,
 						h("button", { type: "button", className: "dsh-tavern-question-primary dsh-tavern-regen-submit", onClick: props.onSubmit }, props.submitLabel)
 					)
@@ -302,9 +302,9 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         // 面板上这一行字就是「请求已经被接住了」的唯一凭据：留空则重新生成没有可显示的理由，
         // 表单会原样留在原地（输入框、生成并替换正文都在），玩家以为刚才那一下没被接住。
         const loadingText = reviewing
-            ? "正在精修正文… " + reviewSeconds + " 秒" + (reviewProgress?.edits?.length ? " · 已修 " + reviewProgress.edits.length + " 处" : "")
+            ? (globalThis.__dshTavernT?.("playInteractionPanels.d2be4672") ?? "正在精修正文… ") + reviewSeconds + (globalThis.__dshTavernT?.("common.d9ad5055") ?? " 秒") + (reviewProgress?.edits?.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playInteractionPanels.8f7ccef5", { p0: reviewProgress.edits.length }) : (" · 已修 " + reviewProgress.edits.length + " 处")) : "")
             : panel && panel.phase === "loading"
-                ? (panel.rewrite ? "正在按意见改写正文…" : "")
+                ? (panel.rewrite ? (globalThis.__dshTavernT?.("playInteractionPanels.2ada4a56") ?? "正在按意见改写正文…") : "")
                 : "";
         // 重新生成一提交，宿主就把会话报成运行中（页面上的发送键要立刻换成停止）；
         // 这次还在等正文落盘的面板不能跟着消失，否则「正在重新生成正文…」只剩一瞬。
@@ -327,9 +327,9 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                 if (polishRequest.current !== pending) return;
                 received = !result.queued;
                 const skipped = result.edits.filter(edit => edit.status !== "ok").length;
-                if (result.queued) setReviewNote("精修已排队，等当前回合结束后保存。");
-                else if (result.guidance) { setGuidance(result.guidance); setReviewNote("审稿没有按格式输出修改清单，内容已填进意见框，可以按意见重新生成"); }
-                else if (!result.view) setReviewNote(skipped ? "审稿给出的 " + skipped + " 条修改都没在正文里找到原文，正文没有改动" : "审稿没有发现需要修改的地方");
+                if (result.queued) setReviewNote((globalThis.__dshTavernT?.("playInteractionPanels.c1b4d660") ?? "精修已排队，等当前回合结束后保存。"));
+                else if (result.guidance) { setGuidance(result.guidance); setReviewNote((globalThis.__dshTavernT?.("playInteractionPanels.67222c11") ?? "审稿没有按格式输出修改清单，内容已填进意见框，可以按意见重新生成")); }
+                else if (!result.view) setReviewNote(skipped ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playInteractionPanels.e8890d2e", { p0: skipped }) : ("审稿给出的 " + skipped + " 条修改都没在正文里找到原文，正文没有改动")) : (globalThis.__dshTavernT?.("playInteractionPanels.cfbb33ac") ?? "审稿没有发现需要修改的地方"));
                 else {
                     liveTavernView.setView(props.sessionId, result.view);
                     notifyTavernDataChanged(["sessions"], "play-controls");
@@ -337,7 +337,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                     setRegenPanel(null);
                 }
             } catch (error) {
-                if (polishRequest.current === pending) setReviewNote("精修未确认完成：" + String(error?.message || error));
+                if (polishRequest.current === pending) setReviewNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("playInteractionPanels.11503005", { p0: String(error?.message || error) }) : ("精修未确认完成：" + String(error?.message || error))));
             } finally {
                 if (polishRequest.current === pending) {
                     if (received) polishRequest.current = null;
@@ -346,19 +346,19 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             }
         }
         return h(RegenGuideForm, {
-                title: "重新生成正文",
+                title: (globalThis.__dshTavernT?.("common.b189b30d") ?? "重新生成正文"),
                 loading: loadingText,
                 loadingExtra: reviewing && reviewProgress?.edits?.length ? h("div", { className: "dsh-tavern-settings-desc", role: "status" },
-                    h("p", null, "逐处生成中，完成后统一保存："),
+                    h("p", null, (globalThis.__dshTavernT?.("playInteractionPanels.9e359a1d") ?? "逐处生成中，完成后统一保存：")),
                     reviewProgress.edits.map(function (edit, index) { return h("details", { key: index },
                         h("summary", null, (index + 1) + ". " + edit.reason),
-                        h("p", null, h("del", null, edit.find)), h("p", null, h("ins", null, edit.replace || "（删除）"))); })) : null,
+                        h("p", null, h("del", null, edit.find)), h("p", null, h("ins", null, edit.replace || (globalThis.__dshTavernT?.("playInteractionPanels.461a806e") ?? "（删除）")))); })) : null,
                 error: panel.error || reviewNote,
                 value: guidance,
                 onChange: setGuidance,
-                placeholder: "指导意见（可选）",
-                submitLabel: "生成并替换正文",
-                secondary: polishEnabled ? { label: "精修", title: "按「正文精修原则」审读当前正文，直接改掉问题（一句到整段）；填了指导意见，精修后再只照意见改一次；不重新生成；前后对比、撤销和「自动精修」开关在顶部「精修」页", disabled: reviewing, onClick: runPolish } : null,
+                placeholder: (globalThis.__dshTavernT?.("playInteractionPanels.8c6d186f") ?? "指导意见（可选）"),
+                submitLabel: (globalThis.__dshTavernT?.("playInteractionPanels.c45cb46e") ?? "生成并替换正文"),
+                secondary: polishEnabled ? { label: (globalThis.__dshTavernT?.("common.9b35f7e7") ?? "精修"), title: (globalThis.__dshTavernT?.("playInteractionPanels.7ac2cf54") ?? "按「正文精修原则」审读当前正文，直接改掉问题（一句到整段）；填了指导意见，精修后再只照意见改一次；不重新生成；前后对比、撤销和「自动精修」开关在顶部「精修」页"), disabled: reviewing, onClick: runPolish } : null,
                 onSubmit: generate,
                 onCancel: function () { setRegenPanel(null); }
         });

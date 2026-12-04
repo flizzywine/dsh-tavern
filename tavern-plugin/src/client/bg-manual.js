@@ -34,29 +34,29 @@ function BgManualPanel(props) {
         const next = tiles[Math.max(0, Math.min(tiles.length - 1, at + step))];
         if (next) { event.preventDefault(); next.focus(); }
     }
-    return h("div", { ref: props.panelRef, "data-level": "popover", className: "fk-surface fork-bgm fork-bgm-panel fork-bg-panel", role: "dialog", "aria-label": "背景",
+    return h("div", { ref: props.panelRef, "data-level": "popover", className: "fk-surface fork-bgm fork-bgm-panel fork-bg-panel", role: "dialog", "aria-label": (globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"),
         onClick: stop, onWheel: stop, onContextMenu: stop, onKeyDown: stop },
         h("div", { className: "fork-bgm-head" },
             h("i", { className: "fork-bgm-gem", "aria-hidden": true }),
-            h("b", { className: "fork-bgm-title", title: s.current ? s.current.name : "" }, s.current ? s.current.name : "背景"),
-            h("label", { className: "fork-bgm-follow", title: "导演布景" },
+            h("b", { className: "fork-bgm-title", title: s.current ? s.current.name : "" }, s.current ? s.current.name : (globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景")),
+            h("label", { className: "fork-bgm-follow", title: (globalThis.__dshTavernT?.("bgManual.9d5d70e7") ?? "导演布景") },
                 h(Switch, { bare: true, checked: s.follow, onChange: on => bgManual.follow(on) }),
-                h(Icon, { name: "stage", size: 15 }), h("span", null, "导演布景"))),
+                h(Icon, { name: "stage", size: 15 }), h("span", null, (globalThis.__dshTavernT?.("bgManual.9d5d70e7") ?? "导演布景")))),
         h("div", { className: "fork-bgm-controls" },
-            control("prev", "上一张", () => bgManual.step(-1), !s.rows.length),
-            h(SearchBox, { className: "fork-bgm-search", icon: h(Icon, { name: "search", size: 15 }), value: query, placeholder: "搜索", label: "搜索背景", onChange: setQuery }),
-            control("next", "下一张", () => bgManual.step(1), !s.rows.length)),
-        s.error ? h("p", { className: "fork-bgm-error", role: "alert" }, "⚠ 载入失败") : null,
-        rows.length ? h("ul", { className: "fork-bg-grid", "aria-label": "背景", onKeyDown: arrows },
+            control("prev", (globalThis.__dshTavernT?.("common.b9f734ae") ?? "上一张"), () => bgManual.step(-1), !s.rows.length),
+            h(SearchBox, { className: "fork-bgm-search", icon: h(Icon, { name: "search", size: 15 }), value: query, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"), label: (globalThis.__dshTavernT?.("common.780248c3") ?? "搜索背景"), onChange: setQuery }),
+            control("next", (globalThis.__dshTavernT?.("common.9a3dc99d") ?? "下一张"), () => bgManual.step(1), !s.rows.length)),
+        s.error ? h("p", { className: "fork-bgm-error", role: "alert" }, (globalThis.__dshTavernT?.("bgManual.344f8bcc") ?? "⚠ 载入失败")) : null,
+        rows.length ? h("ul", { className: "fork-bg-grid", "aria-label": (globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), onKeyDown: arrows },
             rows.map(row => h("li", { key: row.key },
                 h("button", { type: "button", className: "fork-bg-tile", "aria-current": s.current && s.current.key === row.key ? "true" : undefined,
                     title: row.pack ? row.pack + " · " + row.name : row.name, onClick: () => bgManual.pick(row.key) },
                     h("span", { className: "fork-bg-thumb" }, h("img", { src: row.thumb, alt: "", decoding: "async", loading: "lazy",
                         onLoad: event => { event.currentTarget.dataset.apMedia = "in"; }, onError: event => { event.currentTarget.dataset.failed = "true"; } })),
                     h("span", { className: "fork-bg-name" }, row.name),
-                    s.cue && s.cue.key === row.key ? h("span", { className: "fork-bgm-cue fork-bg-cue", role: "img", title: "导演布景", "aria-label": "导演布景" }, h(Icon, { name: "stage", size: 13 })) : null))))
-            : s.loading ? h("div", { className: "fork-bg-loading" }, h(Spinner, { label: "正在载入…" }))
-            : h(EmptyState, { compact: true, query, onClear: () => setQuery(""), noun: "背景", icon: "empty" }));
+                    s.cue && s.cue.key === row.key ? h("span", { className: "fork-bgm-cue fork-bg-cue", role: "img", title: (globalThis.__dshTavernT?.("bgManual.9d5d70e7") ?? "导演布景"), "aria-label": (globalThis.__dshTavernT?.("bgManual.9d5d70e7") ?? "导演布景") }, h(Icon, { name: "stage", size: 13 })) : null))))
+            : s.loading ? h("div", { className: "fork-bg-loading" }, h(Spinner, { label: (globalThis.__dshTavernT?.("common.801bed97") ?? "正在载入…") }))
+            : h(EmptyState, { compact: true, query, onClear: () => setQuery(""), noun: (globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), icon: "empty" }));
 }
 // Stage placement (the BGM chip's twin): the HUD place label is the chip; the panel drops below the HUD. Same UI cues
 // as the BGM panel (open / close, the switch's toggle through useForkUiSfxControls).
@@ -79,5 +79,5 @@ function BgManualStage(props) {
     return React.createElement(React.Fragment, null,
         React.createElement(GalHudLabels, { only: "place", place: props.place, scope: props.sessionId, live: props.live, scene: scenes.chip }), scenes.node);
 }
-if (typeof stageEntries === "object") stageEntries.register({ id: "background", priority: 80, group: "scene", hud: true, icon: "image", label: "背景",
+if (typeof stageEntries === "object") stageEntries.register({ id: "background", priority: 80, group: "scene", hud: true, icon: "image", label: (globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"),
     render: ctx => React.createElement(BgManualStage, { sessionId: ctx.sessionId, place: ctx.place, live: ctx.live }) });

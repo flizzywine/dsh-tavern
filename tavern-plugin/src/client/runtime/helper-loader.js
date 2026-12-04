@@ -93,14 +93,14 @@
 							if (!disposed && !controller.signal.aborted) observe("download-completed", Object.assign({}, details, body, { durationMs: Date.now() - startedAt }));
 							failureStep = "response-validation";
 							if (!response.ok || !isJavaScript || body.bodyKind === "json-error" || body.bodyKind === "json" || body.bodyKind === "forbidden" || /^\s*<(?:!doctype\s+html|html)\b/i.test(source)) {
-								const reason = body.serverError || (body.bodyKind === "forbidden" ? "访问被拒绝（forbidden）" : !response.ok ? "HTTP " + response.status : "响应不是 MVU JavaScript（Content-Type: " + (details.contentType || "未提供") + "）");
-								throw new Error("MVU 下载失败：" + reason);
+								const reason = body.serverError || (body.bodyKind === "forbidden" ? (globalThis.__dshTavernT?.("helperLoader.fcb857e6") ?? "访问被拒绝（forbidden）") : !response.ok ? "HTTP " + response.status : (globalThis.__dshTavernT?.("helperLoader.f6973d72") ?? "响应不是 MVU JavaScript（Content-Type: ") + (details.contentType || (globalThis.__dshTavernT?.("common.071fb244") ?? "未提供")) + "）");
+								throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperLoader.1d8e2e79", { p0: reason }) : ("MVU 下载失败：" + reason)));
 							}
 							return source;
 						}),
 						new Promise(function (_resolve, reject) {
 							cancel = function () { controller.abort(); reject(new Error("MVU loader disposed")); };
-							timer = setTimeout(function () { controller.abort(); reject(new Error("MVU 下载超时")); }, options.timeoutMs || 10000);
+							timer = setTimeout(function () { controller.abort(); reject(new Error((globalThis.__dshTavernT?.("helperLoader.37f70d9b") ?? "MVU 下载超时"))); }, options.timeoutMs || 10000);
 						})
 					]);
 				} catch (error) {
@@ -205,8 +205,8 @@
 				// 但同窗口同期脚本资源的 4xx/5xx 已明确说明收到了 HTTP 响应，优先级必须高于 navigator.onLine。
 				const httpFailure = resources.length > 0;
 				const reason = httpFailure ? "http" : offline ? "offline" : "unknown";
-				const message = offline ? "浏览器当前离线，人物卡脚本依赖加载失败。请检查网络后刷新页面重试。" : httpFailure ? "人物卡脚本依赖请求失败。请查看详情中的 HTTP 状态；资源恢复后刷新页面重试。" : "人物卡模块或依赖加载失败，暂不能确定原因。请查看详情；可检查网络，若持续失败请导出诊断包。";
-				const error = new Error(message + " 该脚本功能可能不可用，变量脚本失败会影响初始化或校验。");
+				const message = offline ? (globalThis.__dshTavernT?.("helperLoader.35dcb171") ?? "浏览器当前离线，人物卡脚本依赖加载失败。请检查网络后刷新页面重试。") : httpFailure ? (globalThis.__dshTavernT?.("helperLoader.8835b6f7") ?? "人物卡脚本依赖请求失败。请查看详情中的 HTTP 状态；资源恢复后刷新页面重试。") : (globalThis.__dshTavernT?.("helperLoader.5105c590") ?? "人物卡模块或依赖加载失败，暂不能确定原因。请查看详情；可检查网络，若持续失败请导出诊断包。");
+				const error = new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperLoader.b657ec81", { p0: message }) : (message + " 该脚本功能可能不可用，变量脚本失败会影响初始化或校验。")));
 				error.dshTavernModuleFailure = { phase: "module-load", reason: reason, message: safeMessage(event && event.message), references: references, resources: resources };
 				return error;
 			}
@@ -228,7 +228,7 @@
 					if (String(event.filename || "").startsWith("dsh-tavern-script:") && event.filename !== sourceUrl) return;
 					const message = String(event.error && event.error.message || event.message || "");
 					if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(message)) finish(loadFailure({ message: message }));
-					else finish(event.error || new Error(event.message || "人物卡模块或依赖加载失败"));
+					else finish(event.error || new Error(event.message || (globalThis.__dshTavernT?.("helperLoader.2c6dcb05") ?? "人物卡模块或依赖加载失败")));
 				}
 				window[completionKey] = function () { finish(); };
 				window.addEventListener("error", onError);

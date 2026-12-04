@@ -26,8 +26,8 @@ function TavernHtmlSketch(props) {
         if (body) setHeight(Math.min(900, Math.max(48, Math.ceil(body.scrollHeight))));
     }, []);
     return React.createElement("figure", { className: "dsh-tavern-html-sketch" },
-        React.createElement("figcaption", null, "美化草图 · 仅示意，脚本不运行"),
+        React.createElement("figcaption", null, (globalThis.__dshTavernT?.("htmlSketch.1b78c83b") ?? "美化草图 · 仅示意，脚本不运行")),
         // allow-same-origin without allow-scripts lets the parent measure height; the sketch itself stays inert.
-        React.createElement("iframe", { ref: frame, title: "美化草图", sandbox: "allow-same-origin", srcDoc: tavernSketchDocument(props.html), style: { height: height + "px" }, onLoad: measure }),
-        React.createElement("details", null, React.createElement("summary", null, "查看代码"), React.createElement("pre", null, props.html)));
+        React.createElement("iframe", { ref: frame, title: (globalThis.__dshTavernT?.("htmlSketch.43265cf1") ?? "美化草图"), sandbox: "allow-same-origin", srcDoc: tavernSketchDocument(props.html), style: { height: height + "px" }, onLoad: measure }),
+        React.createElement("details", null, React.createElement("summary", null, (globalThis.__dshTavernT?.("common.22ecfdc9") ?? "查看代码")), React.createElement("pre", null, props.html)));
 }

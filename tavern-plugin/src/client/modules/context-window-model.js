@@ -4,12 +4,12 @@
 // 通过 main.js 中的 `// @include` 编入前端脚本，并与 request-context.js 共享全局作用域。
 
 const TAVERN_CONTEXT_BUCKETS = [
-    { key: "worldbook", label: "世界书", shortLabel: "世界书" },
-    { key: "card", label: "人物卡", shortLabel: "人物卡" },
-    { key: "system", label: "系统与预设", shortLabel: "系统" },
-    { key: "state", label: "状态与注入", shortLabel: "状态" },
-    { key: "tool", label: "工具与结果", shortLabel: "工具" },
-    { key: "story", label: "剧情对话", shortLabel: "剧情" }
+    { key: "worldbook", label: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), shortLabel: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书") },
+    { key: "card", label: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), shortLabel: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡") },
+    { key: "system", label: (globalThis.__dshTavernT?.("contextWindowModel.5e3e350f") ?? "系统与预设"), shortLabel: (globalThis.__dshTavernT?.("common.1a1f6dff") ?? "系统") },
+    { key: "state", label: (globalThis.__dshTavernT?.("contextWindowModel.9a879684") ?? "状态与注入"), shortLabel: (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态") },
+    { key: "tool", label: (globalThis.__dshTavernT?.("contextWindowModel.869d1bfe") ?? "工具与结果"), shortLabel: (globalThis.__dshTavernT?.("common.a72ef18d") ?? "工具") },
+    { key: "story", label: (globalThis.__dshTavernT?.("contextWindowModel.d50c05b1") ?? "剧情对话"), shortLabel: (globalThis.__dshTavernT?.("contextWindowModel.cbeffbe8") ?? "剧情") }
 ];
 
 const TAVERN_CONTEXT_BUCKET_MAP = Object.fromEntries(TAVERN_CONTEXT_BUCKETS.map(function (bucket) {
@@ -171,20 +171,20 @@ function resolvePartGroup(part, fallbackCategory) {
         return {
             groupKey: part.groupKey,
             bucket,
-            label: label || (TAVERN_CONTEXT_BUCKET_MAP[bucket] ? TAVERN_CONTEXT_BUCKET_MAP[bucket].label : "系统提示词")
+            label: label || (TAVERN_CONTEXT_BUCKET_MAP[bucket] ? TAVERN_CONTEXT_BUCKET_MAP[bucket].label : (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词"))
         };
     }
     let groupKey = "system";
-    if (cat === "preset") groupKey = "preset:" + (label || "预设");
-    else if (bucket === "worldbook") groupKey = "worldbook:" + (label || "世界书");
-    else if (bucket === "card") groupKey = "card:" + (label || "人物卡");
-    else if (bucket === "state") groupKey = "state:" + (label || "状态");
+    if (cat === "preset") groupKey = "preset:" + (label || (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设"));
+    else if (bucket === "worldbook") groupKey = "worldbook:" + (label || (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"));
+    else if (bucket === "card") groupKey = "card:" + (label || (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"));
+    else if (bucket === "state") groupKey = "state:" + (label || (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态"));
     else if (bucket === "story") groupKey = "story";
     else if (bucket === "tool") groupKey = "tool";
     return {
         groupKey,
         bucket,
-        label: label || (TAVERN_CONTEXT_BUCKET_MAP[bucket] ? TAVERN_CONTEXT_BUCKET_MAP[bucket].label : "系统提示词")
+        label: label || (TAVERN_CONTEXT_BUCKET_MAP[bucket] ? TAVERN_CONTEXT_BUCKET_MAP[bucket].label : (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词"))
     };
 }
 
@@ -251,8 +251,8 @@ function expandSectionForSummary(section, index, sectionStatusMap, breakPoint) {
 
         return groups.map(function (group, gIdx) {
             const groupTitle = group.groupKey === "system" && group.labels.length > 1
-                ? "系统提示词"
-                : (group.labels[0] || (TAVERN_CONTEXT_BUCKET_MAP[group.bucket] ? TAVERN_CONTEXT_BUCKET_MAP[group.bucket].label : "系统提示词"));
+                ? (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词")
+                : (group.labels[0] || (TAVERN_CONTEXT_BUCKET_MAP[group.bucket] ? TAVERN_CONTEXT_BUCKET_MAP[group.bucket].label : (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词")));
             const displayTitle = baseKey === "field:system"
                 ? ("system · " + groupTitle)
                 : (baseTitle + " · " + groupTitle);
@@ -564,8 +564,8 @@ function computeContextMapTiles(summary, options) {
             id: "free-space",
             kind: "free",
             bucket: "free",
-            label: "剩余空间",
-            subtitle: summary.freeTokens ? (formatContextTokens(summary.freeTokens) + " 可用") : "",
+            label: (globalThis.__dshTavernT?.("common.7f0db2de") ?? "剩余空间"),
+            subtitle: summary.freeTokens ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("contextWindowModel.9f6f60a3", { p0: formatContextTokens(summary.freeTokens) }) : (formatContextTokens(summary.freeTokens) + " 可用"))) : "",
             tokens: summary.freeTokens,
             share: freeShare,
             cacheStatus: "",
@@ -662,7 +662,7 @@ function computeContextMapTiles(summary, options) {
             id: "group:" + def.key,
             kind: "group",
             bucket: def.key,
-            label: "另外 " + list.length + " 项",
+            label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a3beb2c", { p0: list.length }) : ("另外 " + list.length + " 项")),
             subtitle: def.label,
             tokens: sumTokens,
             share: summary.contextWindow ? sumTokens / summary.contextWindow : sumTokens / usedTokens,
@@ -697,7 +697,7 @@ function computeContextMapTiles(summary, options) {
             if (existingGroup) {
                 existingGroup.tokens += addedTokens;
                 existingGroup.count += addedCount;
-                existingGroup.label = "另外 " + existingGroup.count + " 项";
+                existingGroup.label = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a3beb2c", { p0: existingGroup.count }) : ("另外 " + existingGroup.count + " 项"));
                 existingGroup.share = summary.contextWindow ? existingGroup.tokens / summary.contextWindow : existingGroup.tokens / usedTokens;
                 existingGroup.weight = Math.pow(Math.max(existingGroup.tokens / usedTokens, 0.0005), 0.35);
                 existingGroup.memberIds = (existingGroup.memberIds || []).concat(addedMemberIds);
@@ -711,7 +711,7 @@ function computeContextMapTiles(summary, options) {
                     id: "group:" + def.key,
                     kind: "group",
                     bucket: def.key,
-                    label: "另外 " + addedCount + " 项",
+                    label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a3beb2c", { p0: addedCount }) : ("另外 " + addedCount + " 项")),
                     subtitle: def.label,
                     tokens: addedTokens,
                     share: summary.contextWindow ? addedTokens / summary.contextWindow : addedTokens / usedTokens,
@@ -768,7 +768,7 @@ function computeContextWaffleCells(summary, totalCells) {
     const freeTokens = summary && summary.contextWindow > 0 ? Math.max(0, Number(summary.freeTokens) || 0) : 0;
     const pool = buckets.map(function (b) { return { key: b.key, label: b.label, rawTokens: b.tokens, isFree: false }; });
     if (freeTokens > 0) {
-        pool.push({ key: "free", label: "剩余空间", rawTokens: freeTokens, isFree: true });
+        pool.push({ key: "free", label: (globalThis.__dshTavernT?.("common.7f0db2de") ?? "剩余空间"), rawTokens: freeTokens, isFree: true });
     }
     const counts = normalizeContextTokenCounts(pool, targetCells);
 
@@ -834,7 +834,7 @@ function computeContextWaffleCells(summary, totalCells) {
         }
     }
     while (cells.length < targetCells) {
-        cells.push({ index: cells.length, bucket: "free", isFree: true, label: "剩余空间" });
+        cells.push({ index: cells.length, bucket: "free", isFree: true, label: (globalThis.__dshTavernT?.("common.7f0db2de") ?? "剩余空间") });
     }
     return cells.slice(0, targetCells);
 }

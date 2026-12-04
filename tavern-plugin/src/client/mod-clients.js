@@ -47,5 +47,5 @@ const tavernModClients = (function () {
 // `.dsh-redact`). glyphs: how wide it is, in glyphs (default 3); label: what is hidden, for screen readers.
 function TavernRedacted(props) {
     const glyphs = Math.max(1, Math.min(16, Math.round(props.glyphs || 3)));
-    return React.createElement("span", { className: "dsh-redact", "data-redact": "hidden", role: "img", "aria-label": (props.label ? props.label + "：" : "") + "已隐藏", title: "已隐藏" }, "\u2588".repeat(glyphs));
+    return React.createElement("span", { className: "dsh-redact", "data-redact": "hidden", role: "img", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("modClients.a9f44cfb", { p0: props.label ? props.label + "：" : "" }) : ((props.label ? props.label + "：" : "") + "已隐藏")), title: (globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏") }, "\u2588".repeat(glyphs));
 }

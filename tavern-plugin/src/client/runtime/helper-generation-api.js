@@ -9,16 +9,16 @@ function installTavernHelperGenerationApi({window, request, copy}) {
         catch (error) { window.console?.error(error); }
     }
     function generate(method, config = {}) {
-        if (!config || typeof config !== 'object' || Array.isArray(config)) return Promise.reject(new TypeError('生成参数必须是对象'));
+        if (!config || typeof config !== 'object' || Array.isArray(config)) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("helperGenerationApi.09942fc6") ?? "生成参数必须是对象")));
         const payload = copy(config);
         const id = payload.generation_id == null || payload.generation_id === ''
             ? 'dsh-gen-' + Date.now().toString(16) + '-' + Math.random().toString(16).slice(2) : String(payload.generation_id);
-        if (active.has(id)) return Promise.reject(new Error('生成编号正在使用: ' + id));
+        if (active.has(id)) return Promise.reject(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8b78d93a", { p0: id }) : ('生成编号正在使用: ' + id))));
         payload.generation_id = id;
         let rejectCancelled;
         const cancelled = new Promise(function (_resolve, reject) { rejectCancelled = reject; });
         const job = {generationId:id, generationToken:token(), cancel:function () {
-            const error = new Error('生成已取消'); error.name = 'AbortError'; rejectCancelled(error);
+            const error = new Error((globalThis.__dshTavernT?.("common.de66444a") ?? "生成已取消")); error.name = 'AbortError'; rejectCancelled(error);
         }};
         active.set(id, job);
         return (async function () {

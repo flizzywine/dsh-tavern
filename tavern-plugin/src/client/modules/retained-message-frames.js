@@ -133,7 +133,7 @@ function createRetainedTavernFrames(options) {
                 descriptor.ref(frame);
             }
             const frame = item.node;
-            frame.title = hidden ? "正在准备人物卡消息界面" : "人物卡消息界面";
+            frame.title = hidden ? (globalThis.__dshTavernT?.("common.6e23d67e") ?? "正在准备人物卡消息界面") : (globalThis.__dshTavernT?.("common.018eb9be") ?? "人物卡消息界面");
             if (hidden) frame.setAttribute("aria-hidden", "true"); else frame.removeAttribute("aria-hidden");
             // A page-fullscreen frame owns its geometry until it is restored.
             if (frame.hasAttribute("data-dsh-tavern-expanded")) continue;
@@ -235,7 +235,7 @@ function createRetainedTavernFrames(options) {
                 const movable = !props.persistent && /<(?:script|iframe|object|embed)\b/i.test(String(props.content || ""));
                 if (movable && options.panels) {
                     record.panel = Object.assign(record.panel || {}, { id: "retained:" + record.key,
-                        sessionId: props.sessionId, title: "第 " + props.turn + " 轮 · 面板 " + (Number(props.partIndex) + 1),
+                        sessionId: props.sessionId, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5e6af31b", { p0: props.turn, p1: Number(props.partIndex) + 1 }) : ("第 " + props.turn + " 轮 · 面板 " + (Number(props.partIndex) + 1))),
                         node: record.node, home: home, pinned: Boolean(record.panel && record.panel.pinned) });
                     record.unpin = options.panels.register(record.panel);
                 }
@@ -331,7 +331,7 @@ function TavernRetainedMessageFrame(props) {
         pendingPin.current = null;
         if (pinAfterMount) {
             try { tavernPanelRegistry.pin(panelId, true); }
-            catch (error) { tavernErrorHub.report("固定面板", error); }
+            catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.00a29c8c") ?? "固定面板"), error); }
         }
         return function () { lease.current = null; mounted.detach(); };
     }, [activated, key]);
@@ -341,9 +341,9 @@ function TavernRetainedMessageFrame(props) {
         movable && !pinned ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", onClick: function () {
             if (!activated) { pendingPin.current = panelId; setActivated(true); return; }
             try { tavernPanelRegistry.pin(panelId, true); }
-            catch (error) { tavernErrorHub.report("固定面板", error); }
-        } }, "固定到右侧") : null,
-        tavernFrameSizing(props.content, props.frameSizing, props.persistent ? props.panelId : undefined) ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { if (!activated) { setActivated(true); return; } return lease.current?.expand(); } }, "展开大屏") : null,
+            catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.00a29c8c") ?? "固定面板"), error); }
+        } }, (globalThis.__dshTavernT?.("common.b8c79420") ?? "固定到右侧")) : null,
+        tavernFrameSizing(props.content, props.frameSizing, props.persistent ? props.panelId : undefined) ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { if (!activated) { setActivated(true); return; } return lease.current?.expand(); } }, (globalThis.__dshTavernT?.("common.68c9de54") ?? "展开大屏")) : null,
         // Reserve the height this frame last reported, not a generic estimate: the estimate
         // (up to 1200px) collapsing on load shifted everything below it while scrolling.
         React.createElement("div", { ref: home, style: { minHeight: activated ? undefined : (reservedHeight || estimatedTavernFrameHeight(props.content)) + "px" } }));

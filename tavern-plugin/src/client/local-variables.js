@@ -20,15 +20,15 @@ function createTavernLocalVariables({ context, request, copy, currentScript, rep
     project();
   }
   function mutate(key, value, remove = false) {
-    if (typeof key !== 'string' || !key || key === '__proto__') throw new Error('聊天变量名称无效');
+    if (typeof key !== 'string' || !key || key === '__proto__') throw new Error((globalThis.__dshTavernT?.("localVariables.ba97ab59") ?? "聊天变量名称无效"));
     if (owner !== binding()) sync();
     const operation = { key, ...(remove ? { remove: true } : { value: copy(value) }) };
     // Reject non-JSON values before changing the synchronous view.
-    if (!remove && JSON.stringify(operation.value) === undefined) throw new Error('聊天变量必须是 JSON 值');
+    if (!remove && JSON.stringify(operation.value) === undefined) throw new Error((globalThis.__dshTavernT?.("localVariables.ddcb197c") ?? "聊天变量必须是 JSON 值"));
     const captured = owner, scriptId = currentScript().id;
     operations.push(operation); project();
     const task = request('updateTavernHelperVariables', { option: { type: 'chat', localMutation: operation } }).then(result => {
-      if (result?.updated !== true || result?.stale) throw new Error('聊天已变化，变量未保存');
+      if (result?.updated !== true || result?.stale) throw new Error((globalThis.__dshTavernT?.("common.721657d3") ?? "聊天已变化，变量未保存"));
       if (owner === captured && binding() === captured) {
         if (!result.context && !result.contextDelta) apply(base, operation);
       }
@@ -53,7 +53,7 @@ function createTavernLocalVariables({ context, request, copy, currentScript, rep
     return value?.trim?.() === '' || Number.isNaN(Number(value)) ? (value || '') : Number(value);
   }
   function set(name, value, args = {}) {
-    if (args.index !== undefined || args.as !== undefined) throw new Error('variables.local.set 暂不支持 index/as；请读取并更新完整变量');
+    if (args.index !== undefined || args.as !== undefined) throw new Error((globalThis.__dshTavernT?.("localVariables.82dd4901") ?? "variables.local.set 暂不支持 index/as；请读取并更新完整变量"));
     return mutate(name, value);
   }
   function add(name, value) {

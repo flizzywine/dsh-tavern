@@ -1,5 +1,5 @@
 function createTavernCoordinationEventModule(options) {
-	if (!options || typeof options.connect !== "function") throw new Error("Tavern Coordination Event 缺少 SSE adapter");
+	if (!options || typeof options.connect !== "function") throw new Error((globalThis.__dshTavernT?.("tavernCoordination.6e3eeccc") ?? "Tavern Coordination Event 缺少 SSE adapter"));
 	const records = new Map();
 	function initialState() { return { phase: "connecting", view: null, error: "", updatedAt: 0 }; }
 	function recordFor(sessionId) {

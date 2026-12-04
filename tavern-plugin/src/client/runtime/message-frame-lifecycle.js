@@ -91,16 +91,16 @@ function cardFrameAssetRef(args) {
     const optional = value => value === undefined || value === null || text(value);
     const size = args?.size === undefined || args?.size === null ? 256 : Number(args.size);
     if (!text(args?.kind) || !text(args?.id) || !optional(args.variant) || !optional(args.file) || !(size > 0 && size <= 4096))
-        throw new Error("DshCardAssets.asset 需要 {kind, id, variant?, file?, size?}");
+        throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.d635a839") ?? "DshCardAssets.asset 需要 {kind, id, variant?, file?, size?}"));
     return {ref: {kind: args.kind, id: args.id, ...(args.variant ? {variant: args.variant} : {}), ...(args.file ? {file: args.file} : {})}, size};
 }
 async function cardFrameAssetBlob(sessionId, args) {
     const {ref, size} = cardFrameAssetRef(args);
     const px = Math.ceil(size * (Number(window.devicePixelRatio) || 1));
     const place = (await rpc("locateCardFrameAsset", {sessionId, ref, px}, sessionId))?.place;
-    if (!place?.hash) throw new Error("本卡的素材包里没有图片 " + ref.kind + " / " + ref.id);
+    if (!place?.hash) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrameLifecycle.fdfaa2a7", { p0: ref.kind, p1: ref.id }) : ("本卡的素材包里没有图片 " + ref.kind + " / " + ref.id)));
     const response = await fetch("/api/dsh-asset-library/v2/thumbnail?v=2&packId=" + encodeURIComponent(place.packId) + "&hash=" + encodeURIComponent(place.hash) + "&size=" + place.size, {credentials: "same-origin"});
-    if (!response.ok) throw new Error("素材读取失败 " + response.status);
+    if (!response.ok) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrameLifecycle.b245f617", { p0: response.status }) : ("素材读取失败 " + response.status)));
     return await response.blob();
 }		const TAVERN_FRAME_MAX_HEIGHT = 32000;
 		function clampTavernFrameHeight(value) {
@@ -234,10 +234,10 @@ async function cardFrameAssetBlob(sessionId, args) {
 
 		function applyTavernHelperContextUpdate(previous, update) {
 			function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
-			if (!update || Number(update.version) !== 1) throw new Error("不支持的 Helper Context 更新协议");
+			if (!update || Number(update.version) !== 1) throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.5c3a04fe") ?? "不支持的 Helper Context 更新协议"));
 			if (update.kind === "snapshot") return { context: clone(update.context || {}), turn: Math.max(0, Number(update.turn) || 0), events: Array.isArray(update.events) ? update.events.slice() : [] };
 			const before = previous && typeof previous === "object" ? previous : {};
-			if (update.kind !== "patch" || Math.max(0, Number(before.stateRevision) || 0) !== Math.max(0, Number(update.baseRevision) || 0)) throw new Error("Helper Context 版本失配");
+			if (update.kind !== "patch" || Math.max(0, Number(before.stateRevision) || 0) !== Math.max(0, Number(update.baseRevision) || 0)) throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.5bc41a87") ?? "Helper Context 版本失配"));
 			// Patch operations replace complete messages/values; untouched history stays shared.
 			// Copy the envelope and message list so append/truncate never mutate the prior view.
 			const context = Object.assign({}, before, { messages: Array.isArray(before.messages) ? before.messages.slice() : [] });
@@ -309,7 +309,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 			const pendingBeforeGenerate = new Map();
             const generationOwners = new Set();
             function retireGenerations(document) {
-                for (const task of pendingBeforeGenerate.values()) if (task.document === document) task.finish(new Error("消息页面已更换，请重试发送"));
+                for (const task of pendingBeforeGenerate.values()) if (task.document === document) task.finish(new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.30ed288e") ?? "消息页面已更换，请重试发送")));
                 if (!document?.generationJobs) return;
                 for (const job of document.generationJobs.values()) void Promise.resolve().then(job.stop).catch(function () {});
                 document.generationJobs.clear();
@@ -323,7 +323,7 @@ async function cardFrameAssetBlob(sessionId, args) {
                 const generationId = String(args?.config?.generation_id || "dsh-frame-" + nextTavernFrameToken());
                 const generationToken = String(args?.generationToken || nextTavernFrameToken());
                 const jobs = document.generationJobs || (document.generationJobs = new Map());
-                if (jobs.has(generationId)) throw new Error("生成编号正在使用: " + generationId);
+                if (jobs.has(generationId)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8b78d93a", { p0: generationId }) : ("生成编号正在使用: " + generationId)));
                 const job = {stop:() => send("stopTavernHelperGeneration", {generationId, generationToken, pending:true})};
                 jobs.set(generationId, job); generationOwners.add(document);
                 try {
@@ -500,7 +500,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 				// a same-session card switch also revokes frozen context and storage
 				const sessionChanged = props.sessionId !== next.sessionId || props.helperContext?.frameStorageScope?.cardPath !== next.helperContext?.frameStorageScope?.cardPath;
 				if (sessionChanged || props.turn !== next.turn || props.partIndex !== next.partIndex) {
-					for (const task of pendingBeforeGenerate.values()) task.finish(new Error("当前会话已变化，请重试发送"));
+					for (const task of pendingBeforeGenerate.values()) task.finish(new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.e92f6e66") ?? "当前会话已变化，请重试发送")));
 					lifetime++;
 					cancelRuntimeReport();
 				}
@@ -533,11 +533,11 @@ async function cardFrameAssetBlob(sessionId, args) {
 			}
             function submitOpening(document, text, playerName) {
                 if (playerName) document.openingPlayerName = String(playerName);
-                if (!listener || document !== visible || document.key !== desired.key || typeof props.onSubmitOpening !== "function") return Promise.reject(new Error("开场预览已失效，请重新打开"));
+                if (!listener || document !== visible || document.key !== desired.key || typeof props.onSubmitOpening !== "function") return Promise.reject(new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.5a77d492") ?? "开场预览已失效，请重新打开")));
                 if (!document.openingSender) document.openingSender = createTavernFrameLifecycle(hostWindow).sender({
                     once: true,
                     valid: () => Boolean(listener) && document === visible && document.key === desired.key && typeof props.onSubmitOpening === "function",
-                    stale: "开场预览已失效，请重新打开",
+                    stale: (globalThis.__dshTavernT?.("messageFrameLifecycle.5a77d492") ?? "开场预览已失效，请重新打开"),
                     submit: text => props.onSubmitOpening(text, document.openingPlayerName ? { playerName: document.openingPlayerName } : undefined)
                 });
                 return document.openingSender.send(text);
@@ -548,10 +548,10 @@ async function cardFrameAssetBlob(sessionId, args) {
             function composerApi() { return configuredSlashExecutor || props.executeSlash; }
             function writeComposerInput(text, sessionId) {
                 const target = String(sessionId || props.sessionId || "");
-                if (!target) throw new Error("当前界面无法写入输入框，请刷新页面后重试");
+                if (!target) throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.762ce12a") ?? "当前界面无法写入输入框，请刷新页面后重试"));
                 const api = composerApi();
                 if (typeof api === "function") return api("/setinput " + String(text == null ? "" : text), target);
-                throw new Error("当前界面无法写入输入框，请刷新页面后重试");
+                throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.762ce12a") ?? "当前界面无法写入输入框，请刷新页面后重试"));
             }
             function readComposerInput(sessionId) {
                 const target = String(sessionId || props.sessionId || "");
@@ -575,7 +575,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 				}
 				if (data.type === "dsh-tavern-frame-before-generate-done") {
 					const task = pendingBeforeGenerate.get(data.requestId);
-					if (task?.document === sourceDocument) task.finish(data.ok === true ? null : new Error(data.error || "生成前提示词未准备完成"));
+					if (task?.document === sourceDocument) task.finish(data.ok === true ? null : new Error(data.error || (globalThis.__dshTavernT?.("messageFrameLifecycle.011dec98") ?? "生成前提示词未准备完成")));
 					return;
 				}
 				const requestProps = props;
@@ -626,13 +626,13 @@ async function cardFrameAssetBlob(sessionId, args) {
 				} else if ((data.type === "dsh-tavern-opening-worldbook" || data.type === "dsh-tavern-opening-save" || data.type === "dsh-tavern-opening-read") && !props.sessionId && props.openingPreview) {
 					void (async function () {
 					try {
-						if (sourceDocument.key !== desired.key) throw new Error("开场预览已失效");
+						if (sourceDocument.key !== desired.key) throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.a545cb4c") ?? "开场预览已失效"));
 						const preview = props.openingPreview;
 						let result;
 						if (data.type === "dsh-tavern-opening-read") {
 							result = await invoke("getOpeningPreparation", { id: preview.preparationId });
 						} else if (data.type === "dsh-tavern-opening-worldbook") {
-							if (!preview.preparationId) throw new Error("开局草稿不存在");
+							if (!preview.preparationId) throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.4b81c4bc") ?? "开局草稿不存在"));
 							result = await invoke("replaceOpeningWorldbook", { id: preview.preparationId, entries: data.entries, expectedEntries: data.expectedEntries });
 						} else {
 							openingPreviewSelection(preview, data.swipeId);
@@ -646,7 +646,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 				} else if (data.type === "dsh-tavern-opening-select" && !props.sessionId && props.openingPreview) {
 					try {
 						const openingId = openingPreviewSelection(props.openingPreview, data.swipeId);
-						if (sourceDocument !== visible || sourceDocument.key !== desired.key || typeof props.onSelectOpening !== "function") throw new Error("开场预览已失效");
+						if (sourceDocument !== visible || sourceDocument.key !== desired.key || typeof props.onSelectOpening !== "function") throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.a545cb4c") ?? "开场预览已失效"));
 						props.onSelectOpening(openingId);
 						event.source.postMessage({ type: "dsh-tavern-opening-response", token: data.token, requestId: data.requestId, ok: true }, "*");
 					} catch (error) {
@@ -672,7 +672,7 @@ async function cardFrameAssetBlob(sessionId, args) {
                             if (!next || next.deferred) return null;
                             if (!sourceDocument.openingCommandStarted) sourceDocument.openingCommandStarted = submitOpening(sourceDocument, next.input);
                             return sourceDocument.openingCommandStarted;
-                        }).catch(function (error) { tavernErrorHub.report("开始游戏", error); });
+                        }).catch(function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("messageFrameLifecycle.2857a370") ?? "开始游戏"), error); });
                         sourceDocument.openingCommandQueue = started.then(function () {}, function () {});
                     };
                     const settleOpeningCall = function () {
@@ -692,19 +692,19 @@ async function cardFrameAssetBlob(sessionId, args) {
                         const preparesOnly = /^\/(send|sys)\s+[\s\S]+$/.test(line.trim()) && !/(?<!\\)\|(?=\s*\/)/.test(line);
                         if (!preparesOnly && !/(?:^|\|)\s*\/trigger(?:\s[^|]*)?\s*$/.test(line)) {
                             const query = /^\s*\/pass\s+([\s\S]*)$/.exec(line);
-                            const names = { user: String(helperContext && helperContext.playerName || "你"), char: String(helperContext && helperContext.characterName || "角色") };
+                            const names = { user: String(helperContext && helperContext.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")), char: String(helperContext && helperContext.characterName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")) };
                             const result = query ? { pipe: query[1].replace(/{{\s*(user|char)\s*}}/gi, function (_, key) { return names[key.toLowerCase()]; }).replace(/{{[^{}]*}}/g, "") }
                                 : /^\s*\/echo\b/.test(line) ? { pipe: "" } : null;
                             if (current()) event.source.postMessage(result
                                 ? { type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: true, result: result }
-                                : { type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: false, error: "开局准备页只执行 /send 文本、/sys 文本或以 /trigger 结束的开局命令" }, "*");
+                                : { type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: false, error: (globalThis.__dshTavernT?.("messageFrameLifecycle.dae232ac") ?? "开局准备页只执行 /send 文本、/sys 文本或以 /trigger 结束的开局命令") }, "*");
                             settleOpeningCall();
                             return;
                         }
                         // Calls arrive in the order the card makes them, so they queue
                         // behind each other; the draft keeps what a lone /send recorded.
                         const step = (sourceDocument.openingCommandQueue || Promise.resolve()).then(async function () {
-                            if (!current() || sourceDocument !== visible) throw new Error("开场预览已失效，请重新打开");
+                            if (!current() || sourceDocument !== visible) throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.5a77d492") ?? "开场预览已失效，请重新打开"));
                             const plan = await invoke("callOpeningRuntime", { id: props.openingPreview.preparationId,
                                 method: "prepareOpeningCommand", args: { line: line,
                                     userName: data.args && data.args.playerName,
@@ -715,7 +715,7 @@ async function cardFrameAssetBlob(sessionId, args) {
                             if (!sourceDocument.openingCommandStarted) sourceDocument.openingCommandStarted = submitOpening(sourceDocument, plan.input, data.args && data.args.playerName);
                             return sourceDocument.openingCommandStarted;
                         }).catch(function (error) {
-                            tavernErrorHub.report("开始游戏", error);
+                            tavernErrorHub.report((globalThis.__dshTavernT?.("messageFrameLifecycle.2857a370") ?? "开始游戏"), error);
                             throw error;
                         });
                         sourceDocument.openingCommandQueue = step.then(function () {}, function () {});
@@ -737,8 +737,8 @@ async function cardFrameAssetBlob(sessionId, args) {
 					if (data.method === "parseMvuMessage") {
 						const revision = Number(helperContext?.lifecycleRevision || 0);
 						Promise.resolve().then(function () {
-							if (sourceDocument !== visible || !current() || typeof parseTavernMessageMvu !== "function") throw new Error("MVU 解析器尚未就绪");
-							if (data.args?.lifecycleRevision !== revision) throw new Error("会话已变化，请重新读取变量");
+							if (sourceDocument !== visible || !current() || typeof parseTavernMessageMvu !== "function") throw new Error((globalThis.__dshTavernT?.("common.505fc751") ?? "MVU 解析器尚未就绪"));
+							if (data.args?.lifecycleRevision !== revision) throw new Error((globalThis.__dshTavernT?.("common.66c9ac5c") ?? "会话已变化，请重新读取变量"));
 							return parseTavernMessageMvu(requestProps.sessionId, data.args?.message, data.args?.baseline, revision);
 						}).then(function (result) {
 							if (current()) event.source.postMessage({ type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: true, result }, "*");
@@ -751,10 +751,10 @@ async function cardFrameAssetBlob(sessionId, args) {
 					if (data.method === "switchSessionOpening") {
 						if (!current()) return;
 						invoke(data.method, data.args, requestProps.sessionId).then(function (result) {
-							tavernErrorHub.resolve("切换开场白");
+							tavernErrorHub.resolve((globalThis.__dshTavernT?.("common.8a862492") ?? "切换开场白"));
 							if (current()) event.source.postMessage({ type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: true, result }, "*");
 						}, function (error) {
-							tavernErrorHub.report("切换开场白", error);
+							tavernErrorHub.report((globalThis.__dshTavernT?.("common.8a862492") ?? "切换开场白"), error);
 							if (current()) event.source.postMessage({ type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: false, error: String(error.message || error) }, "*");
 						}).finally(function () {
 							invalidate(requestProps.sessionId);
@@ -785,7 +785,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					if (data.method === "triggerTavernSlash") {
 						const executeSlash = configuredSlashExecutor || requestProps.executeSlash;
 						Promise.resolve().then(function () {
-							if (typeof executeSlash !== "function") throw new Error("当前界面无法触发生成，请刷新页面后重试");
+							if (typeof executeSlash !== "function") throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.44718f43") ?? "当前界面无法触发生成，请刷新页面后重试"));
 							return executeSlash(String(data.args && data.args.line || ""), props.sessionId);
 						}).then(function (result) {
 							return invoke("getSession", {}, props.sessionId).then(function (snapshot) {
@@ -802,7 +802,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					}
                     if (!allowedMethods.has(data.method)) {
                         event.source.postMessage({ type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: false,
-                            error: "当前消息不支持 Helper 方法: " + String(data.method || ""), errorCode: "UNSUPPORTED_HELPER_METHOD" }, "*");
+                            error: (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrameLifecycle.8d5e58f1", { p0: String(data.method || "") }) : ("当前消息不支持 Helper 方法: " + String(data.method || ""))), errorCode: "UNSUPPORTED_HELPER_METHOD" }, "*");
                         return;
                     }
 					const args = Object.assign({}, data.args || {}, { sessionId: props.sessionId, expectedLifecycleRevision: Math.max(0, Number(helperContext && helperContext.lifecycleRevision) || 0) });
@@ -828,7 +828,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					return Boolean(node && node.contentWindow);
 				},
 				flush: function (targetSessionId) {
-					if (!beforeGenerateEntry.matches(targetSessionId)) return Promise.reject(new Error("生成前消息页面已变化，请重试发送"));
+					if (!beforeGenerateEntry.matches(targetSessionId)) return Promise.reject(new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.2f6ae04b") ?? "生成前消息页面已变化，请重试发送")));
 					const document = visible;
 					for (const task of pendingBeforeGenerate.values()) if (task.document === document) return task.promise;
 					const channel = channels.get(visible.token);
@@ -837,7 +837,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					const promise = new Promise(function (resolve, reject) {
 						const requestId = "before-gen:" + nextTavernFrameToken();
 						const timer = hostWindow.setTimeout(function () {
-							task.finish(new Error("等待生成前提示词超时，未发送消息，请重试"));
+							task.finish(new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.68a51c28") ?? "等待生成前提示词超时，未发送消息，请重试")));
 						}, 15000);
 						task = { document, finish(error) {
 							hostWindow.clearTimeout(timer);
@@ -868,21 +868,21 @@ async function cardFrameAssetBlob(sessionId, args) {
                             const channel = channels.get(visible.token);
                             return Boolean(listener && visible.key === desired.key && node && channel && channel.element() === node);
                         }, function (text) {
-                            if (!listener || visible.key !== desired.key) throw new Error("卡片已失效，请重新打开");
+                            if (!listener || visible.key !== desired.key) throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.be86ec97") ?? "卡片已失效，请重新打开"));
                             if (props.openingPreview) {
                                 return submitOpening(visible, text);
                             }
                             const executeSlash = configuredSlashExecutor || props.executeSlash;
-                            if (!props.sessionId || typeof executeSlash !== "function") throw new Error("当前界面无法触发生成，请刷新页面后重试");
+                            if (!props.sessionId || typeof executeSlash !== "function") throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.44718f43") ?? "当前界面无法触发生成，请刷新页面后重试"));
                             return executeSlash("/send " + text + "|/trigger", props.sessionId);
-                        }, function (error) { tavernErrorHub.report("填写输入框", error); },
+                        }, function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("messageFrameLifecycle.029cd5d0") ?? "填写输入框"), error); },
                         writeComposerInput, readComposerInput) : function () {};
 
 					const unsubscribeTheme = hostWindow.document && typeof hostWindow.MutationObserver === "function"
 						? subscribeTavernHostTheme(hostWindow, function (theme) { sendTextColors(null, theme); }) : null;
 					return function () {
                         tavernSessionFrameBeforeGenerate.delete(beforeGenerateEntry);
-                        pendingBeforeGenerate.forEach(function (task) { task.finish(new Error("消息页面已关闭，未发送消息")); });
+                        pendingBeforeGenerate.forEach(function (task) { task.finish(new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.326fd4ce") ?? "消息页面已关闭，未发送消息"))); });
                         pendingBeforeGenerate.clear();
                         touchRelay.stop();
 						releaseComposer();
@@ -921,7 +921,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 			function publish() { snapshot = Array.from(entries.values()); listeners.forEach(function (fn) { fn(); }); }
 			function move(entry, target) {
 				if (!target || entry.node.parentNode === target) return;
-				if (typeof target.moveBefore !== "function") throw new Error("当前浏览器不支持保留页面状态的移动，请在原消息中使用此面板。");
+				if (typeof target.moveBefore !== "function") throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.dc2a8d88") ?? "当前浏览器不支持保留页面状态的移动，请在原消息中使用此面板。"));
 				target.moveBefore(entry.node, null);
 			}
 			return {
@@ -936,8 +936,8 @@ async function cardFrameAssetBlob(sessionId, args) {
 					};
 				},
 				pin: function (id, pinned) {
-					const entry = entries.get(id); if (!entry) throw new Error("面板尚未准备好，请稍后重试。");
-					if (typeof entry.home.moveBefore !== "function") throw new Error("当前浏览器不支持保留页面状态的移动，请在原消息中使用此面板。");
+					const entry = entries.get(id); if (!entry) throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.5769ff5e") ?? "面板尚未准备好，请稍后重试。"));
+					if (typeof entry.home.moveBefore !== "function") throw new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.dc2a8d88") ?? "当前浏览器不支持保留页面状态的移动，请在原消息中使用此面板。"));
 					if (!pinned) move(entry, entry.home);
 					entry.pinned = pinned; if (pinned) entry.activation = ++activation; publish();
 					// The panel docks only where the status tab is mounted; bring that tab forward.

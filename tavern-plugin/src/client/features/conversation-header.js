@@ -47,10 +47,10 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 return function () { document.removeEventListener("keydown", key); };
             }, [props.onClose]);
             return require("react-dom").createPortal(h("div", { className: "dsh-tavern-header-dialog-backdrop", onPointerDown: function (event) { if (event.target === event.currentTarget) props.onClose(); } },
-                h("div", { className: "dsh-tavern-header-dialog dsh-tavern-global-settings", role: "dialog", "aria-modal": "true", "aria-label": "顶栏设置" },
+                h("div", { className: "dsh-tavern-header-dialog dsh-tavern-global-settings", role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.bf9ec4de") ?? "顶栏设置") },
                     h("div", { className: "dsh-tavern-header-dialog-head" },
-                        h("strong", null, "顶栏设置"),
-                        h("button", { type: "button", className: "dsh-tavern-header-op", "aria-label": "关闭", title: "关闭", onClick: props.onClose }, "×")),
+                        h("strong", null, (globalThis.__dshTavernT?.("conversationHeader.bf9ec4de") ?? "顶栏设置")),
+                        h("button", { type: "button", className: "dsh-tavern-header-op", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: props.onClose }, "×")),
                     h(HeaderItemsSettings, { collapsible: false }))), document.body);
         }
 
@@ -79,8 +79,8 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             const measuredDisplay = React.useRef("");
             const entries = React.useMemo(function () {
                 const map = new Map();
-                map.set("header:export", { id: "header:export", label: "导出" });
-                map.set("dsh-tavern:status", { id: "dsh-tavern:status", label: "酒馆状态" });
+                map.set("header:export", { id: "header:export", label: (globalThis.__dshTavernT?.("common.18889679") ?? "导出") });
+                map.set("dsh-tavern:status", { id: "dsh-tavern:status", label: (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态") });
                 catalog.forEach(entry => map.set(entry.id, entry));
                 return map;
             }, [catalog]);
@@ -88,7 +88,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             const titleOf = id => (entries.get(id) || {}).label || id.replace(/^[^:]+:/, "");
             function saveHeader(next) {
                 Promise.resolve(displayPreferences.save({ headerItems: next }))
-                    .catch(error => tavernErrorHub.report("保存顶栏设置", error));
+                    .catch(error => tavernErrorHub.report((globalThis.__dshTavernT?.("conversationHeader.0bf3fa8e") ?? "保存顶栏设置"), error));
             }
             function move(id, delta) {
                 const index = items.indexOf(id), target = index + delta;
@@ -231,18 +231,18 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             },
             visible.map(item),
             foldedEntries.length ? h("div", { className: "dsh-tavern-more-actions dsh-tavern-header-more" },
-                h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-header-more-button", "data-tavern-header-trigger": "more", "aria-label": "更多快捷入口", "aria-haspopup": "menu", "aria-expanded": Boolean(more), title: "更多快捷入口", onClick: function () { setContext(null); setMore(more ? null : { x: null, y: null }); } },
+                h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-header-more-button", "data-tavern-header-trigger": "more", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), "aria-haspopup": "menu", "aria-expanded": Boolean(more), title: (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), onClick: function () { setContext(null); setMore(more ? null : { x: null, y: null }); } },
                     h("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.4, strokeLinecap: "round", "aria-hidden": "true" }, h("path", { d: mobile ? "M12 5h.01M12 12h.01M12 19h.01" : "M5 12h.01M12 12h.01M19 12h.01" }))),
-                more ? h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup", role: "menu", "aria-label": "更多快捷入口" },
+                more ? h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup", role: "menu", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口") },
                     foldedEntries.map(entry => h("button", { key: entry.id, type: "button", role: "menuitem", onClick: function () { setMore(null); activate(entry.id, host.current); } }, tavernStartIcon(entry.id, entries.get(entry.id), 15), entry.label)),
                     h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
-                    tavernHeaderMenuButton(h, "顶栏设置…", TAVERN_HEADER_GEAR_PATH, false, function () { setMore(null); setDialog(true); })) : null) : null,
+                    tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"), TAVERN_HEADER_GEAR_PATH, false, function () { setMore(null); setDialog(true); })) : null) : null,
             context ? h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup dsh-tavern-header-context", role: "menu", style: { position: "fixed", left: Math.min(context.x, (window.innerWidth || 1024) - 190) + "px", top: Math.min(context.y, (window.innerHeight || 768) - 190) + "px", right: "auto", bottom: "auto" } },
-                tavernHeaderMenuButton(h, "左移", "M15 6l-6 6 6 6", items.indexOf(context.id) <= 0, function () { setContext(null); move(context.id, -1); }),
-                tavernHeaderMenuButton(h, "右移", "M9 6l6 6-6 6", items.indexOf(context.id) >= items.length - 1, function () { setContext(null); move(context.id, 1); }),
-                tavernHeaderMenuButton(h, "移除", "M6 6l12 12M18 6L6 18", false, function () { setContext(null); remove(context.id); }),
+                tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.c0d4e917") ?? "左移"), "M15 6l-6 6 6 6", items.indexOf(context.id) <= 0, function () { setContext(null); move(context.id, -1); }),
+                tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.c16f4a09") ?? "右移"), "M9 6l6 6-6 6", items.indexOf(context.id) >= items.length - 1, function () { setContext(null); move(context.id, 1); }),
+                tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"), "M6 6l12 12M18 6L6 18", false, function () { setContext(null); remove(context.id); }),
                 h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
-                tavernHeaderMenuButton(h, "顶栏设置…", TAVERN_HEADER_GEAR_PATH, false, function () { setContext(null); setDialog(true); })) : null,
+                tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"), TAVERN_HEADER_GEAR_PATH, false, function () { setContext(null); setDialog(true); })) : null,
             dialog ? h(TavernHeaderSettingsDialog, { onClose: closeDialog }) : null);
     }
 

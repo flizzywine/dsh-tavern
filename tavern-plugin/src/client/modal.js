@@ -104,10 +104,10 @@ function LargeModalFrame(props) {
             h("header", { className: "fork-modal-head" },
                 props.icon ? h("span", { className: "fork-modal-icon", "aria-hidden": true }, h(Icon, { name: props.icon, size: 18 })) : null,
                 h("strong", { id: titleId }, props.title),
-                props.help ? h(HelpTip, { label: props.title + "说明" }, props.help) : null,
+                props.help ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: props.title }) : (props.title + "说明")) }, props.help) : null,
                 props.subtitle ? h("span", { className: "fork-modal-subtitle", title: typeof props.subtitle === "string" ? props.subtitle : undefined }, props.subtitle) : null,
                 h("span", { className: "fork-modal-tools" }, props.tools || null),
-                h("button", { type: "button", className: "fork-modal-close", "aria-label": "关闭", title: "关闭（Esc）", onClick: () => close.current() }, h(Icon, { name: "close", size: 18 }))),
+                h("button", { type: "button", className: "fork-modal-close", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("modal.b0af6c82") ?? "关闭（Esc）"), onClick: () => close.current() }, h(Icon, { name: "close", size: 18 }))),
             h("div", { className: "fork-modal-main" },
                 nav,
                 h("div", { className: "fork-modal-body fork-bubble-settings" }, props.children))));
@@ -123,7 +123,7 @@ function LargeModalSection(props) {
     return h("section", { className: "fork-bubble-section fork-modal-section" + (open ? "" : " is-folded") + (props.className ? " " + props.className : ""), "data-section": props.id },
         h("div", head, chevron,
             h("strong", null, props.icon ? h(Icon, { name: props.icon, size: 15 }) : null, props.title,
-                props.help ? h(HelpTip, { label: props.title + "说明" }, props.help) : null),
+                props.help ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: props.title }) : (props.title + "说明")) }, props.help) : null),
             props.tools || null),
         open ? props.children : null);
 }

@@ -6,8 +6,8 @@
 // then where the last export was saved (the browser remembers the folder per `id`).
 // `type` is the file's media type for the dialog's filter (default ZIP; a JSON or PNG card export names its own).
 const PACK_ROOT = '/api/dsh-asset-library/v2/';
-function exportFileName(name) { return String(name || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim() || '导出'; }
-async function pickExportTarget({name, many = false, description = 'ZIP 压缩包', extension = '.zip', type = 'application/zip'}) {
+function exportFileName(name) { return String(name || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim() || (globalThis.__dshTavernT?.("common.18889679") ?? "导出"); }
+async function pickExportTarget({name, many = false, description = (globalThis.__dshTavernT?.("packTransport.73e4452f") ?? "ZIP 压缩包"), extension = '.zip', type = 'application/zip'}) {
     if (many ? typeof window.showDirectoryPicker !== 'function' : typeof window.showSaveFilePicker !== 'function') return null;
     if (many) return {folder:await window.showDirectoryPicker({id:'dsh-export', mode:'readwrite', startIn:'downloads'})};
     const file = await window.showSaveFilePicker({id:'dsh-export', startIn:'downloads', suggestedName:exportFileName(name) + extension, types:[{description, accept:{[type]:[extension]}}]});
@@ -46,7 +46,7 @@ async function saveExportFile(result, {target = null, name, onProgress, signal} 
         if (!response.ok) { const text = await response.text().catch(() => ''); const code = response.headers.get('x-dsh-error-code'); throw Object.assign(new Error(text || 'HTTP ' + response.status), {status:response.status, ...(code ? {code} : {})}); }
         const declared = Number(response.headers.get('content-length')) || 0;
         const total = lastTotal = archive.size || declared;
-        const wrongSize = size => new Error('下载的文件为 ' + size + ' 字节，应为 ' + total + ' 字节，未保存');
+        const wrongSize = size => new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("packTransport.13a584c5", { p0: size, p1: total }) : ('下载的文件为 ' + size + ' 字节，应为 ' + total + ' 字节，未保存')));
         if (archive.size && declared && declared !== total) { await response.body.cancel(); throw wrongSize(declared); }
         // Check the length before pipeTo can close (commit) the browser's temporary file.
         let loaded = 0, shown = 0;
@@ -64,7 +64,7 @@ async function saveExportFile(result, {target = null, name, onProgress, signal} 
         signal?.addEventListener('abort', follow, {once:true});
         if (signal?.aborted) follow();
         return {signal:controller.signal,
-            arm(loaded, total) { clearTimeout(timer); timer = setTimeout(() => controller.abort(Object.assign(new Error('下载在 ' + mb(loaded()) + (total ? ' / ' + mb(total) : '') + ' 处停住，' + SAVE_STALL_MS / 60000 + ' 分钟没有收到新数据'), {name:'Error'})), SAVE_STALL_MS); },
+            arm(loaded, total) { clearTimeout(timer); timer = setTimeout(() => controller.abort(Object.assign(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("packTransport.8e33f0bc", { p0: mb(loaded()), p1: total ? ' / ' + mb(total) : '', p2: SAVE_STALL_MS / 60000 }) : ('下载在 ' + mb(loaded()) + (total ? ' / ' + mb(total) : '') + ' 处停住，' + SAVE_STALL_MS / 60000 + ' 分钟没有收到新数据'))), {name:'Error'})), SAVE_STALL_MS); },
             done() { clearTimeout(timer); signal?.removeEventListener('abort', follow); }};
     }
     for (const archive of archives) {
@@ -98,7 +98,7 @@ async function saveExportFile(result, {target = null, name, onProgress, signal} 
                 }
                 if (target) {
                     const total = archive.bytes ? archive.bytes.length : lastTotal, written = (await handle.getFile()).size;
-                    if (total && written !== total) throw new Error('保存的文件只有 ' + mb(written) + '，应为 ' + mb(total));
+                    if (total && written !== total) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("packTransport.bb6e3e09", { p0: mb(written), p1: mb(total) }) : ('保存的文件只有 ' + mb(written) + '，应为 ' + mb(total))));
                     names.push(handle.name);
                     continue;
                 }
@@ -127,7 +127,7 @@ async function saveExportFile(result, {target = null, name, onProgress, signal} 
     }
     const files = names.map(n => '「' + n + '」').join('');
     // the page never learns the folder the dialog chose (a file handle has no path), so it names the choice instead.
-    return {names, picked:!!target, said:target ? '已导出 ' + files + '，在刚才保存框里选的文件夹里。' : '已开始下载 ' + files + '，在浏览器的下载列表里。'};
+    return {names, picked:!!target, said:target ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("packTransport.a79579f1", { p0: files }) : ('已导出 ' + files + '，在刚才保存框里选的文件夹里。')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("packTransport.d4c6db42", { p0: files }) : ('已开始下载 ' + files + '，在浏览器的下载列表里。'))};
 }
 // 导出 DSH 人物卡 on the host (rpc exportLibraryCard, card-export-jobs.js): the host answers at once and the export runs as
 // a job polled here (cardExportProgress), since one request may not stay open the minutes a large card takes (the Desktop
@@ -145,7 +145,7 @@ async function runCardExport(rpc, args, {onProgress, signal} = {}) {
             signal?.throwIfAborted();
             const {progress} = await rpc('cardExportProgress', {progressId, ...(waitForCompletion ? {waitForCompletion} : {})}, undefined, {signal});
             signal?.throwIfAborted();
-            if (!progress) throw new Error('这次导出已经结束或过期，请重新导出。');
+            if (!progress) throw new Error((globalThis.__dshTavernT?.("packTransport.9de957b8") ?? "这次导出已经结束或过期，请重新导出。"));
             if (progress.stage === 'done') return progress.result;
             if (progress.stage === 'failed') throw Object.assign(new Error(progress.error.message), {step:progress.error.step, ...(progress.error.code ? {code:progress.error.code} : {})});
             onProgress?.(progress);

@@ -144,9 +144,9 @@
                 ref: button,
                 type: "button",
                 className: "dsh-tavern-btn dsh-tavern-play-fullscreen" + (on ? " active" : ""),
-                "aria-label": on ? "退出全屏" : "全屏",
+                "aria-label": on ? (globalThis.__dshTavernT?.("common.a170c537") ?? "退出全屏") : (globalThis.__dshTavernT?.("common.93c44f6b") ?? "全屏"),
                 "aria-pressed": on,
-                title: on ? "退出全屏，显示浏览器顶栏和会话标题" : "进入全屏并折叠顶部状态栏",
+                title: on ? (globalThis.__dshTavernT?.("messageFrame.bf0d47d6") ?? "退出全屏，显示浏览器顶栏和会话标题") : (globalThis.__dshTavernT?.("messageFrame.e2912ddc") ?? "进入全屏并折叠顶部状态栏"),
                 onClick: function () {
                     if (on) controller.current?.leave();
                     else controller.current?.enter();
@@ -170,9 +170,9 @@
 		async function expandTavernFrame(root, options) {
             try {
                 const frame = await waitForTavernFrame(root);
-                if (!frame) throw new Error("面板尚未加载，请稍后重试。");
+                if (!frame) throw new Error((globalThis.__dshTavernT?.("messageFrame.38405ca5") ?? "面板尚未加载，请稍后重试。"));
                 openTavernFrameSheet(frame, options);
-            } catch (error) { tavernErrorHub.report("展开大屏", error); }
+            } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.68c9de54") ?? "展开大屏"), error); }
         }
 
         // @include ui/frame-sheet.js
@@ -230,7 +230,7 @@
 					key: document.token,
 					ref: document.ref,
 					className: "dsh-tavern-message-frame",
-					title: hidden ? "正在准备人物卡消息界面" : "人物卡消息界面",
+					title: hidden ? (globalThis.__dshTavernT?.("common.6e23d67e") ?? "正在准备人物卡消息界面") : (globalThis.__dshTavernT?.("common.018eb9be") ?? "人物卡消息界面"),
 					"aria-hidden": hidden || undefined,
 					sandbox: document.trustedCardMode ? undefined : "allow-scripts",
 					referrerPolicy: "no-referrer",
@@ -244,7 +244,7 @@
 			React.useLayoutEffect(function () {
 				if (!movable || !slotRef.current || !homeRef.current) return;
 				return tavernPanelRegistry.register({ id: panelKey.current, sessionId: props.sessionId,
-					title: "第 " + props.turn + " 轮 · 面板 " + (Number(props.partIndex) + 1),
+					title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5e6af31b", { p0: props.turn, p1: Number(props.partIndex) + 1 }) : ("第 " + props.turn + " 轮 · 面板 " + (Number(props.partIndex) + 1))),
 					node: slotRef.current, home: homeRef.current, pinned: false });
 			}, [movable, props.sessionId, props.content]);
 			React.useLayoutEffect(function () {
@@ -256,9 +256,9 @@
 			return React.createElement("div", null,
 				movable && !pinned ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", onClick: function () {
 					try { setActivated(true); tavernPanelRegistry.pin(panelKey.current, true); }
-					catch (error) { tavernErrorHub.report("固定面板", error); }
-				} }, "固定到右侧") : null,
-                visibleDocument.sizing ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { setActivated(true); return expandTavernFrame(slotRef.current, { wide: true }); } }, "展开大屏") : null,
+					catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.00a29c8c") ?? "固定面板"), error); }
+				} }, (globalThis.__dshTavernT?.("common.b8c79420") ?? "固定到右侧")) : null,
+                visibleDocument.sizing ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { setActivated(true); return expandTavernFrame(slotRef.current, { wide: true }); } }, (globalThis.__dshTavernT?.("common.68c9de54") ?? "展开大屏")) : null,
 				React.createElement("div", { ref: homeRef },
 					React.createElement("div", { ref: slotRef, className: "dsh-tavern-message-frame-slot", style: { position: "relative", height: height + "px" } }, frames)));
 
@@ -348,17 +348,17 @@
 			});
 			const failures = Array.isArray(receipt.failures) ? receipt.failures : [];
 			const status = ["pending", "updated", "partial", "error", "stale", "interrupted", "unchanged"].includes(receipt.status) ? receipt.status : "unchanged";
-			const sideEffectSuffix = sideEffects.length > 0 ? " · 人物卡联动 " + sideEffects.length + " 项" : "";
+			const sideEffectSuffix = sideEffects.length > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.417c2a41", { p0: sideEffects.length }) : (" · 人物卡联动 " + sideEffects.length + " 项")) : "";
 			const labels = {
-				pending: props.busy ? "变量结算中…" : "变量结算等待中",
-				interrupted: "变量结算已中断",
-				updated: (changes.length > 0 ? "变量已更新 · " + changes.length + " 项" : "变量已更新 · 旧记录无明细") + sideEffectSuffix,
-				partial: "变量部分更新 · " + changes.length + " 项成功 · " + failures.length + " 项失败" + sideEffectSuffix,
-				error: "变量更新失败 · " + failures.length + " 项" + sideEffectSuffix,
-				stale: "变量结算已过期，未覆盖当前状态",
-				unchanged: (sideEffects.length > 0 ? "Agent 未更新变量" : "本轮变量未更新") + sideEffectSuffix
+				pending: props.busy ? (globalThis.__dshTavernT?.("messageFrame.ca002aa3") ?? "变量结算中…") : (globalThis.__dshTavernT?.("messageFrame.2243e553") ?? "变量结算等待中"),
+				interrupted: (globalThis.__dshTavernT?.("common.a8ffd900") ?? "变量结算已中断"),
+				updated: (changes.length > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.173350d9", { p0: changes.length }) : ("变量已更新 · " + changes.length + " 项")) : (globalThis.__dshTavernT?.("messageFrame.e1c93c0f") ?? "变量已更新 · 旧记录无明细")) + sideEffectSuffix,
+				partial: (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.fe3e6c28", { p0: changes.length, p1: failures.length, p2: sideEffectSuffix }) : ("变量部分更新 · " + changes.length + " 项成功 · " + failures.length + " 项失败" + sideEffectSuffix)),
+				error: (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.22e64d7a", { p0: failures.length, p1: sideEffectSuffix }) : ("变量更新失败 · " + failures.length + " 项" + sideEffectSuffix)),
+				stale: (globalThis.__dshTavernT?.("messageFrame.d97d8a73") ?? "变量结算已过期，未覆盖当前状态"),
+				unchanged: (sideEffects.length > 0 ? (globalThis.__dshTavernT?.("messageFrame.36d651ce") ?? "Agent 未更新变量") : (globalThis.__dshTavernT?.("messageFrame.db8c10b1") ?? "本轮变量未更新")) + sideEffectSuffix
 			};
-			const operationLabels = { set: "设置", replace: "设置", add: "新增", delta: "增减", insert: "新增", delete: "删除", remove: "删除", move: "移动" };
+			const operationLabels = { set: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), replace: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), add: (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增"), delta: (globalThis.__dshTavernT?.("common.1ac6299a") ?? "增减"), insert: (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增"), delete: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), remove: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), move: (globalThis.__dshTavernT?.("common.591f3aa5") ?? "移动") };
 			const summary = h("div", { className: "dsh-tavern-mvu-receipt-summary" }, h("span", { className: "dsh-tavern-mvu-receipt-dot" }), h("span", null, labels[status]));
 			async function retry() {
 				if (retrying) return;
@@ -370,17 +370,17 @@
 						return;
 					}
 					await askTavernText({
-						title: "重新结算变量", description: "指导意见（选填），仅对本次结算生效。正文保持不变。",
-						placeholder: "例如：这轮还没有交付物品，不要扣除库存。",
-						allowEmpty: true, maxLength: 4000, confirmLabel: "重新结算",
+						title: (globalThis.__dshTavernT?.("common.99ce49ca") ?? "重新结算变量"), description: (globalThis.__dshTavernT?.("common.9f08d4e9") ?? "指导意见（选填），仅对本次结算生效。正文保持不变。"),
+						placeholder: (globalThis.__dshTavernT?.("common.12a49b24") ?? "例如：这轮还没有交付物品，不要扣除库存。"),
+						allowEmpty: true, maxLength: 4000, confirmLabel: (globalThis.__dshTavernT?.("common.dc633887") ?? "重新结算"),
 						onSubmit: guidance => rpc("retrySettlement", { turn: props.turn, guidance }, props.sessionId)
 					});
 					liveTavernView.invalidate(props.sessionId);
-				} catch (error) { tavernErrorHub.report("重试变量结算", error); }
+				} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.3534f0c5") ?? "重试变量结算"), error); }
 				finally { setRetrying(false); }
 			}
 			const retryButton = props.latest
-				? h("button", { type: "button", className: "dsh-tavern-mvu-retry", disabled: retrying || props.busy, onClick: retry }, props.busy ? "结算中…" : retrying ? "重试中…" : status === "pending" ? "重新投递结算" : ["error", "stale", "interrupted", "partial"].includes(status) ? "重试变量结算" : "重新结算变量")
+				? h("button", { type: "button", className: "dsh-tavern-mvu-retry", disabled: retrying || props.busy, onClick: retry }, props.busy ? (globalThis.__dshTavernT?.("common.87b143ef") ?? "结算中…") : retrying ? (globalThis.__dshTavernT?.("common.1a8933af") ?? "重试中…") : status === "pending" ? (globalThis.__dshTavernT?.("common.fd7386ab") ?? "重新投递结算") : ["error", "stale", "interrupted", "partial"].includes(status) ? (globalThis.__dshTavernT?.("common.3534f0c5") ?? "重试变量结算") : (globalThis.__dshTavernT?.("common.99ce49ca") ?? "重新结算变量"))
 				: null;
 			const hasDetails = String(receipt.summary || "") !== "" || changes.length > 0 || sideEffects.length > 0 || failures.length > 0 || retryButton;
 			if (!hasDetails && !props.dialog) return h("div", { className: "dsh-tavern-mvu-receipt", "data-status": status }, summary);
@@ -388,22 +388,22 @@
 			return h(props.dialog ? "div" : "details", { className: "dsh-tavern-mvu-receipt" + (props.dialog ? " fork-receipt-content" : ""), "data-status": status },
 				h(props.dialog ? "div" : "summary", { className: "dsh-tavern-mvu-receipt-summary" }, h("span", { className: "dsh-tavern-mvu-receipt-dot" }), h("span", null, labels[status])),
 				h("div", { className: "dsh-tavern-mvu-receipt-body" },
-					receipt.summary ? h("div", { className: "dsh-tavern-mvu-receipt-reason" }, "原因：" + String(receipt.summary)) : null,
+					receipt.summary ? h("div", { className: "dsh-tavern-mvu-receipt-reason" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.5a6c5d1d", { p0: String(receipt.summary) }) : ("原因：" + String(receipt.summary)))) : null,
 					changes.map(function (change, index) { return h("div", { key: "change:" + index, className: "dsh-tavern-mvu-change" },
-						h("div", { className: "dsh-tavern-mvu-change-path" }, (operationLabels[change.operation] || "更新") + " " + String(change.path || "/")),
+						h("div", { className: "dsh-tavern-mvu-change-path" }, (operationLabels[change.operation] || (globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新")) + " " + String(change.path || "/")),
 						h("div", { className: "dsh-tavern-mvu-change-values" }, change && change.hidden && change.hidden.text ? String(change.hidden.text) : (String(change.before) + " → " + String(change.after)))
 					); }),
-					sideEffects.length > 0 ? h("div", { className: "dsh-tavern-mvu-side-effect-title" }, "人物卡脚本联动") : null,
+					sideEffects.length > 0 ? h("div", { className: "dsh-tavern-mvu-side-effect-title" }, (globalThis.__dshTavernT?.("messageFrame.a6176bce") ?? "人物卡脚本联动")) : null,
 					sideEffects.map(function (change, index) { return h("div", { key: "side-effect:" + index, className: "dsh-tavern-mvu-change", "data-origin": "card-script" },
-						h("div", { className: "dsh-tavern-mvu-change-path" }, (operationLabels[change.operation] || "更新") + " " + String(change.path || "/")),
+						h("div", { className: "dsh-tavern-mvu-change-path" }, (operationLabels[change.operation] || (globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新")) + " " + String(change.path || "/")),
 						h("div", { className: "dsh-tavern-mvu-change-values" }, change && change.hidden && change.hidden.text ? String(change.hidden.text) : (String(change.before) + " → " + String(change.after)))
 					); }),
 					failures.map(function (failure, index) {
-						const operation = operationLabels[failure.operation] || String(failure.operation || "操作");
+						const operation = operationLabels[failure.operation] || String(failure.operation || (globalThis.__dshTavernT?.("common.f3ea6d34") ?? "操作"));
 						const path = String(failure.path || failure.command || "/");
-						return h("div", { key: "failure:" + index, className: "dsh-tavern-mvu-failure" }, "失败：" + operation + " " + path + "：" + String(failure.message || "未知错误"));
+						return h("div", { key: "failure:" + index, className: "dsh-tavern-mvu-failure" }, (globalThis.__dshTavernT?.("common.8703d7ba") ?? "失败：") + operation + " " + path + "：" + String(failure.message || (globalThis.__dshTavernT?.("common.5f76edc5") ?? "未知错误")));
 					}),
-					(status === "error" || status === "partial") && Array.isArray(receipt.runtimeDiagnostics) ? receipt.runtimeDiagnostics.filter(function (item) { return item && item.message && ["warn", "error"].includes(item.level); }).slice(-3).map(function (item, index) { return h("div", { key: "runtime:" + index, className: "dsh-tavern-mvu-failure" }, "运行时：" + String(item.message)); }) : null,
+					(status === "error" || status === "partial") && Array.isArray(receipt.runtimeDiagnostics) ? receipt.runtimeDiagnostics.filter(function (item) { return item && item.message && ["warn", "error"].includes(item.level); }).slice(-3).map(function (item, index) { return h("div", { key: "runtime:" + index, className: "dsh-tavern-mvu-failure" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.86be0f06", { p0: String(item.message) }) : ("运行时：" + String(item.message)))); }) : null,
 					retryButton
 				)
 			);
@@ -458,7 +458,7 @@
 		function tavernMarkdownLabels(codeLabels) {
 			let labels = tavernMarkdownLabelVariants.get(codeLabels);
 			if (labels === undefined) {
-				labels = { code: codeLabels, footnotes: "脚注" };
+				labels = { code: codeLabels, footnotes: (globalThis.__dshTavernT?.("common.49a132a7") ?? "脚注") };
 				tavernMarkdownLabelVariants.set(codeLabels, labels);
 			}
 			return labels;
@@ -491,7 +491,7 @@
 				// Rounds past the render depth keep their prose; the card's HTML waits for one click.
 				if (typeof options.deferHtml === "function") {
 					if (parts.findIndex(function (item) { return item.kind === "html"; }) !== index) return null;
-					return h("button", { key: index, type: "button", className: "dsh-tavern-btn dsh-tavern-render-round", title: "只有最近 3 轮渲染卡片界面，更早的轮次只显示文字；点击后渲染本轮", onClick: options.deferHtml }, "渲染此轮");
+					return h("button", { key: index, type: "button", className: "dsh-tavern-btn dsh-tavern-render-round", title: (globalThis.__dshTavernT?.("messageFrame.e96c7d7b") ?? "只有最近 3 轮渲染卡片界面，更早的轮次只显示文字；点击后渲染本轮"), onClick: options.deferHtml }, (globalThis.__dshTavernT?.("messageFrame.d754aaf2") ?? "渲染此轮"));
 				}
 				// Plugin markers inside card HTML cannot be split out; show them after that part.
 				const pluginHtml = options.plugin && !options.openingPreview ? options.plugin.renderHtmlMarkers(String(part.content !== undefined ? part.content : part.html || "")) : null;
@@ -612,7 +612,7 @@
 				className: "dsh-tavern-assistant-reasoning",
 				open: live,
 				onToggle: onToggle
-			}, h("summary", null, live ? "思考中…" : "思考过程"), h("pre", { ref: preRef || undefined, onScroll: onScroll }, text));
+			}, h("summary", null, live ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")), h("pre", { ref: preRef || undefined, onScroll: onScroll }, text));
 		}
 
 		// Third-party plugins: use the public tavernUi API (docs/plugin-api.md), never patch this file; its structure changes freely.
@@ -626,11 +626,11 @@
 				return !block || input.groupPart !== "response" || block.kind !== "reasoning";
 			});
 			const translate = typeof input.t === "function" ? input.t : function (key, values) {
-				if (key === "copy") return "复制";
-				if (key === "copied") return "已复制";
-				if (key === "message.stopped") return "已停止";
-				if (key === "message.unknownBlock") return "未知消息块";
-				if (key === "json.truncated") return "内容过长（共 " + String(values && values.total || 0) + " 项）";
+				if (key === "copy") return (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制");
+				if (key === "copied") return (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制");
+				if (key === "message.stopped") return (globalThis.__dshTavernT?.("messageFrame.75dddf52") ?? "已停止");
+				if (key === "message.unknownBlock") return (globalThis.__dshTavernT?.("messageFrame.54ff0a07") ?? "未知消息块");
+				if (key === "json.truncated") return (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b82aeb4e", { p0: String(values && values.total || 0) }) : ("内容过长（共 " + String(values && values.total || 0) + " 项）"));
 				return key;
 			};
 			const codeLabels = input.codeLabels || tavernCodeLabels(translate);

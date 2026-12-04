@@ -27,8 +27,8 @@ function installTavernHelperContext({window, facade, context, readChat, readExte
         [key, (...args) => window[name](...args)]));
     Object.defineProperties(facade, {
         chatId: { enumerable: true, get: chatId },
-        name1: { enumerable: true, get: () => String(context().playerName || '你') },
-        name2: { enumerable: true, get: () => String(context().characterName || '角色') },
+        name1: { enumerable: true, get: () => String(context().playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) },
+        name2: { enumerable: true, get: () => String(context().characterName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")) },
         TavernHelper: { enumerable: true, configurable: true, get: () => window.TavernHelper },
         eventTypes: { enumerable: true, get: () => window.tavern_events },
         event_types: { enumerable: true, get: () => window.tavern_events }
@@ -120,9 +120,9 @@ function createTavernHelperMessageWriter({context, copy, request}) {
         const result = await request('updateTavernHelperMessages', {messages: copy(patches || [])});
         const current = context();
         if (result?.stale || chatId !== current.chatId || lifecycleRevision !== current.lifecycleRevision) {
-            throw Object.assign(new Error('聊天已变化，请重新读取消息'), {code: 'TAVERN_HELPER_STALE'});
+            throw Object.assign(new Error((globalThis.__dshTavernT?.("helperPublicApi.dc52c144") ?? "聊天已变化，请重新读取消息")), {code: 'TAVERN_HELPER_STALE'});
         }
-        if (result?.updated !== true) throw new Error('消息修改未保存');
+        if (result?.updated !== true) throw new Error((globalThis.__dshTavernT?.("helperPublicApi.213ae3c1") ?? "消息修改未保存"));
         return result;
     };
 }
@@ -142,7 +142,7 @@ function createTavernHelperMessageCreator({context, copy, request, emitSent, sco
             // locally. The host independently resumes publishing/dispatching.
             const result = attempt.receipt || await request("createTavernHelperMessages", {...args, operationId: attempt.id});
             if (result?.stale || !current()) {
-                throw Object.assign(new Error("聊天已变化，请重新读取消息"), {code: "TAVERN_HELPER_STALE"});
+                throw Object.assign(new Error((globalThis.__dshTavernT?.("helperPublicApi.dc52c144") ?? "聊天已变化，请重新读取消息")), {code: "TAVERN_HELPER_STALE"});
             }
             if (result?.completionError) {
                 throw Object.assign(new Error(result.completionError), {code: "TAVERN_HELPER_MESSAGES_SAVED",
@@ -154,7 +154,7 @@ function createTavernHelperMessageCreator({context, copy, request, emitSent, sco
                 ids.filter(id => context().messages[id]?.role === "user")};
             const sent = attempt.receipt.userMessageIds;
             while (attempt.sent < sent.length) {
-                if (!current()) throw Object.assign(new Error("聊天已变化，请重新读取消息"), {code: "TAVERN_HELPER_STALE"});
+                if (!current()) throw Object.assign(new Error((globalThis.__dshTavernT?.("helperPublicApi.dc52c144") ?? "聊天已变化，请重新读取消息")), {code: "TAVERN_HELPER_STALE"});
                 await emitSent(sent[attempt.sent]);
                 attempt.sent++;
             }
@@ -163,7 +163,7 @@ function createTavernHelperMessageCreator({context, copy, request, emitSent, sco
             retries.set(key, attempt);
             if (retries.size > 16) retries.delete(retries.keys().next().value);
             if (!attempt.receipt) throw error;
-            throw Object.assign(new Error("消息已保存，发送事件未完成：" + String(error?.message || error), {cause: error}),
+            throw Object.assign(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperPublicApi.a809848f", { p0: String(error?.message || error) }) : ("消息已保存，发送事件未完成：" + String(error?.message || error))), {cause: error}),
                 {code: "TAVERN_HELPER_MESSAGES_SAVED", messageIds: attempt.receipt.targets.map(target => target.messageId)});
         }
     };
@@ -182,7 +182,7 @@ function createTavernHelperMessageReader(options) {
         const start = normalize(Number(match[1])), end = normalize(Number(match[2] ?? match[1]));
         const selected = [], filter = settings || {};
         const customPlayerName = typeof state.chatVariables?.playerName === 'string' ? state.chatVariables.playerName.trim() : '';
-        const userName = customPlayerName || state.playerName || '你';
+        const userName = customPlayerName || state.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你");
         const charName = state.characterName || state.character?.name || '';
         const resolveIdentity = text => String(text ?? '').replace(/<(user|char)>/gi, (token, kind) => kind.toLowerCase() === 'user' ? userName : (charName || token));
         for (let id = Math.min(start, end); id <= Math.max(start, end); id++) {
@@ -193,7 +193,7 @@ function createTavernHelperMessageReader(options) {
             if (filter.hide_state === 'hidden' && !hidden || filter.hide_state === 'unhidden' && hidden) continue;
             const row = options.copy(source);
             const swipe = Number(row.swipe_id) || 0;
-            row.name = row.name || (row.role === 'user' ? userName : charName || '角色');
+            row.name = row.name || (row.role === 'user' ? userName : charName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"));
             row.is_hidden = hidden;
             row.swipe_id = swipe;
             row.swipes = (Array.isArray(row.swipes) && row.swipes.length ? row.swipes : [String(row.message || '')]).map(resolveIdentity);
@@ -218,7 +218,7 @@ function installTavernHelperUtilities(target) {
     target.getMessageId = function (iframeName) {
         // Official IDs end in a timestamp; DSH uses a per-document token.
         const match = /^TH-message--(\d+)--[^\s]+$/.exec(String(iframeName));
-        if (!match) throw new Error('不是有效的消息 iframe 名称: ' + String(iframeName));
+        if (!match) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperPublicApi.0815ee5e", { p0: String(iframeName) }) : ('不是有效的消息 iframe 名称: ' + String(iframeName))));
         return Number(match[1]);
     };
     target.errorCatched = function (factory) {

@@ -37,7 +37,7 @@ async function galStopRegeneration(sessionId, target, started, turn) {
             const activity = current && (current.busy || current.phase === "pending") ? current : null;
             if (activity && activity.operationId) await rpc("stopBackground", { operationId: activity.operationId }, sessionId);
         }
-    } catch (error) { tavernErrorHub.report("停止重新生成", error); }
+    } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("galRegenerate.1fa3c0a1") ?? "停止重新生成"), error); }
     finally { notifyRegenerating(sessionId, false, { foreground: false }); }
 }
 

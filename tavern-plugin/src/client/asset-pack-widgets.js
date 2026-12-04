@@ -12,7 +12,7 @@ function useStageFold(key,fallback=false) {
   return [folded,set];
 }
 const STAGE_REQUIRES={dialogue:[],voice:['dialogue'],stage:['dialogue']};
-const STAGE_NAMES={dialogue:'对话气泡',voice:'配音',stage:'舞台模式'};
+const STAGE_NAMES={dialogue:(globalThis.__dshTavernT?.("assetPackWidgets.2d36381e") ?? "对话气泡"),voice:(globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"),stage:(globalThis.__dshTavernT?.("assetPackWidgets.f1da5eb3") ?? "舞台模式")};
 function stageMissing(key,active) { return [...STAGE_REQUIRES[key],key].filter(k=>!active[k]); }
 // Section with the 「需要… · 去开启」 shortcut; a blocked body stays visible but inert. `help` is a 「?」 beside the title.
 // `aside` (optional) is a node between the title and the action, for a section that lays its head out as a table (提示词).
@@ -32,9 +32,9 @@ function StageSection({title,meta,help,need,active,onEnable,children,className,a
         h('button',{type:'button',className:'ap-section-toggle','aria-expanded':!folded,'aria-controls':bodyId,ref:toggleRef,onClick:()=>{setFolded(!folded);onFold?.(!folded);}},
           h('span',{className:'ap-section-title'},title),meta!==undefined&&!blocked&&h('span',{className:'ap-section-meta'},meta),
           h('span',{className:'ap-section-chevron','aria-hidden':true},h(Glyph,{name:'chevDown'}))),
-        help&&h(Help,{text:help,label:title+' 说明'})),
+        help&&h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: title }) : (title+' 说明'))})),
       !blocked&&aside||null,
-      blocked?h('span',{className:'ap-need'},'需要'+STAGE_NAMES[need],' · ',h(Button,{className:'ap-inline-link',onClick:()=>onEnable(need)},'去开启')):action||null),
+      blocked?h('span',{className:'ap-need'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.a538e7ae", { p0: STAGE_NAMES[need] }) : ('需要'+STAGE_NAMES[need])),' · ',h(Button,{className:'ap-inline-link',onClick:()=>onEnable(need)},(globalThis.__dshTavernT?.("common.13ec1708") ?? "去开启"))):action||null),
     // one section that fails to render shows its own ⚠ + 重试; the rest of the page keeps working.
     h('div',{className:'ap-section-body',id:bodyId,hidden:folded||undefined,inert:blocked||undefined},h(PanelBoundary,{name:foldKey||(typeof title==='string'?title:'section')},children)));
 }
@@ -47,7 +47,7 @@ function StageSection({title,meta,help,need,active,onEnable,children,className,a
 // route (Enter) and its focus ring is drawn around the row. A row without a page keeps the whole-row <label> toggle.
 // `tag` (基础设置): a four-state text switch (StageSwitchTag) in place of the on/off switch; the row is then never a <label>.
 function SwitchRow({label,ariaLabel,icon,help,checked,disabled,onChange,status,onOpen,tag}) {
-  const name=h('span',{className:'ap-switch-name'},icon&&h(Glyph,{name:icon}),h('span',null,label),help&&h(Help,{text:help,label:label+' 说明'}));
+  const name=h('span',{className:'ap-switch-name'},icon&&h(Glyph,{name:icon}),h('span',null,label),help&&h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))}));
   if(tag)return h('div',{className:'ap-switch-row has-tag'+(onOpen?' is-openable':''),'data-disabled':disabled||undefined,onClick:onOpen?switchRowClick(onOpen):undefined},
     h('div',{className:'ap-switch-main'},name,status||null,tag));
   // The switch comes first in the DOM (CSS order puts it on the right) so the label's control is the switch, not the 「?」.
@@ -216,16 +216,16 @@ const askDelete=(ask,kind,spec,run,onError)=>hiddenConfirms.has(kind)?Promise.re
 // 「以后不再显示」 — the first item of a confirmation's action row (bottom left); the caller stores it on confirm, never on tick.
 function HideCheck({checked,disabled,onToggle}) {
   return h('button',{type:'button',role:'checkbox','aria-checked':checked,className:'ap-check-row ap-confirm-hide',disabled,onClick:onToggle},
-    h('span',{className:'ap-check-mark','aria-hidden':true},checked&&h(Glyph,{name:'check'})),h('span',null,'以后不再显示'));
+    h('span',{className:'ap-check-mark','aria-hidden':true},checked&&h(Glyph,{name:'check'})),h('span',null,(globalThis.__dshTavernT?.("common.11cfb160") ?? "以后不再显示")));
 }
 function ConfirmDialog({title,body,extra,confirmLabel,danger,hide,onConfirm,onClose,children}) {
   const [busy,setBusy]=React.useState(false),[muted,setMuted]=React.useState(false),[error,setError]=React.useState(''),[uncertain,setUncertain]=React.useState(false);
   async function run(){setBusy(true);setError('');let timer;
     // A pack write can outlive its response. Stop waiting, not the transaction; never offer a blind retry.
-    try{if(hide&&muted)hiddenConfirms.hide(hide);await Promise.race([Promise.resolve().then(onConfirm),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(new Error('操作超时：素材包服务未及时返回，结果尚未确认；请关闭此提示并重新打开素材包检查，勿重复删除。'),{code:'CONFIRM_TIMEOUT'})),8000);})]);onClose();}
+    try{if(hide&&muted)hiddenConfirms.hide(hide);await Promise.race([Promise.resolve().then(onConfirm),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(new Error((globalThis.__dshTavernT?.("assetPackWidgets.8c1f9f35") ?? "操作超时：素材包服务未及时返回，结果尚未确认；请关闭此提示并重新打开素材包检查，勿重复删除。")),{code:'CONFIRM_TIMEOUT'})),8000);})]);onClose();}
     catch(e){setError(errorText(e));setUncertain(e?.code==='CONFIRM_TIMEOUT');setBusy(false);}finally{clearTimeout(timer);}}
   return h(Modal,{title,onClose,busy,closable:false,className:'ap-confirm'},
     h('p',null,body),extra&&h('p',{className:'ap-confirm-extra'},extra),children,
     error&&h('p',{className:'ap-alert',role:'alert'},error),
-    h(Actions,null,hide&&h(HideCheck,{checked:muted,disabled:busy,onToggle:()=>setMuted(v=>!v)}),busy&&h('span',{className:'ap-busy'},h(Spinner),'正在处理…'),h(Button,{disabled:busy,onClick:onClose},uncertain?'关闭并检查':'取消'),h(Button,{className:danger?'ap-danger-text':'',disabled:busy||uncertain,onClick:run},confirmLabel)));
+    h(Actions,null,hide&&h(HideCheck,{checked:muted,disabled:busy,onToggle:()=>setMuted(v=>!v)}),busy&&h('span',{className:'ap-busy'},h(Spinner),(globalThis.__dshTavernT?.("common.ce9fd54c") ?? "正在处理…")),h(Button,{disabled:busy,onClick:onClose},uncertain?(globalThis.__dshTavernT?.("assetPackWidgets.5abfc1f8") ?? "关闭并检查"):(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{className:danger?'ap-danger-text':'',disabled:busy||uncertain,onClick:run},confirmLabel)));
 }

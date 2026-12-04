@@ -35,7 +35,7 @@ function applyTavernVariableReceipt(previous, delta) {
             // these aliases too: official MVU compares name with SillyTavern.name2.
             message.mes = message.message;
             message.is_user = message.role === 'user'; message.is_system = message.role === 'system';
-            if (!message.name) message.name = message.is_user ? (context.playerName || '你') : (context.characterName || context.character?.name || '角色');
+            if (!message.name) message.name = message.is_user ? (context.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) : (context.characterName || context.character?.name || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"));
             entries.push([index, message]);
         }
         context.messages = api.update(previous.messages || [], entries, length);

@@ -31,9 +31,9 @@ function createStepFoldControls(root, options) {
         if (entry.display) row.style.display = entry.display;
     }
     function label(toggle) {
-        const text = shown ? '收起步骤' : '查看步骤';
+        const text = shown ? (globalThis.__dshTavernT?.("stepFold.c4cb1897") ?? "收起步骤") : (globalThis.__dshTavernT?.("stepFold.2e563658") ?? "查看步骤");
         if (toggle.textContent !== text) toggle.textContent = text;
-        const title = shown ? '收起所有工作步骤' : '展开所有被收起的工作步骤';
+        const title = shown ? (globalThis.__dshTavernT?.("stepFold.331ad1ca") ?? "收起所有工作步骤") : (globalThis.__dshTavernT?.("stepFold.01a5ebd4") ?? "展开所有被收起的工作步骤");
         if (toggle.title !== title) toggle.title = title;
     }
     function makeToggle() {

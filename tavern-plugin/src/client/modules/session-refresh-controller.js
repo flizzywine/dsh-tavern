@@ -56,7 +56,7 @@ function createSessionRefreshController(options) {
 		let abort;
 		try {
 			const cancelled = new Promise(function (_resolve, reject) {
-				abort = () => reject(new Error(timedOut ? "Tavern 状态同步超时" : "Tavern 状态同步已取消"));
+				abort = () => reject(new Error(timedOut ? (globalThis.__dshTavernT?.("sessionRefreshController.aae3ed9d") ?? "Tavern 状态同步超时") : (globalThis.__dshTavernT?.("sessionRefreshController.bab838b6") ?? "Tavern 状态同步已取消")));
 				task.controller.signal.addEventListener("abort", abort, { once: true });
 			});
 			if (options.loadTimeoutMs > 0) task.deadline = schedule(function () {
@@ -65,7 +65,7 @@ function createSessionRefreshController(options) {
 				task.controller.abort();
 			}, options.loadTimeoutMs);
 			const loading = Promise.race([Promise.resolve().then(() => {
-				if (!current()) throw new Error("会话读取已取消");
+				if (!current()) throw new Error((globalThis.__dshTavernT?.("common.919e68b8") ?? "会话读取已取消"));
 				return options.load(scope);
 			}), cancelled]);
 			if (options.onStart) options.onStart(scope);

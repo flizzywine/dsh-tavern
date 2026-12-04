@@ -81,7 +81,7 @@ function useFold(key, initialOpen) {
         try { const all = JSON.parse(localStorage.getItem(FOLD_PREF) || "{}"); all[key] = next; localStorage.setItem(FOLD_PREF, JSON.stringify(all)); } catch (_) {}
     }
     const head = {
-        className: "fork-bubble-section-head is-foldable", tabIndex: 0, "aria-expanded": open, title: open ? "点击收起" : "点击展开",
+        className: "fork-bubble-section-head is-foldable", tabIndex: 0, "aria-expanded": open, title: open ? (globalThis.__dshTavernT?.("settingsUi.a5ce8379") ?? "点击收起") : (globalThis.__dshTavernT?.("settingsUi.b98e8359") ?? "点击展开"),
         onClick: event => { if (event.target.closest("button, input, select, textarea, label, a, [role='tooltip'], .fork-help-tip")) return; set(!open); },
         onKeyDown: event => { if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) { event.preventDefault(); set(!open); } }
     };
@@ -190,11 +190,11 @@ function HelpTip(props) {
     };
     return h("span", { ref: wrap, className: "fork-help-tip" + (open ? " is-open" : ""), onMouseEnter: show, onMouseLeave: hide, onKeyDown: keys,
             onBlur: interactive ? event => { if (!inside(event.relatedTarget)) close(); } : undefined },
-        h("button", { ref: button, type: "button", className: props.face ? "fork-help-tip-face" + (props.faceClassName ? " " + props.faceClassName : "") : "fork-help-tip-button", "aria-label": props.label || "说明", "aria-describedby": id, "aria-expanded": open,
+        h("button", { ref: button, type: "button", className: props.face ? "fork-help-tip-face" + (props.faceClassName ? " " + props.faceClassName : "") : "fork-help-tip-button", "aria-label": props.label || (globalThis.__dshTavernT?.("common.26670dda") ?? "说明"), "aria-describedby": id, "aria-expanded": open,
             onClick: event => { event.preventDefault(); event.stopPropagation(); if (pinned) close(); else { clearTimeout(timer.current); setPinned(true); setOpen(true); } },
             onFocus: event => { if (!quiet.current && keyboard(event.target)) setOpen(true); },
             onBlur: interactive ? undefined : close }, props.face || "?"),
         h("span", { id: id, className: "fork-help-tip-text", inert: interactive || undefined }, props.children),
         open ? h(FloatingPanel, { anchor: button, popRef: pop, className: "fork-help-tip-body" + (interactive ? " is-interactive" : ""), gap: 6,
-            ...(interactive ? { role: "group", "aria-label": props.label || "说明" } : { role: "tooltip", "aria-hidden": true }) }, props.children) : null);
+            ...(interactive ? { role: "group", "aria-label": props.label || (globalThis.__dshTavernT?.("common.26670dda") ?? "说明") } : { role: "tooltip", "aria-hidden": true }) }, props.children) : null);
 }

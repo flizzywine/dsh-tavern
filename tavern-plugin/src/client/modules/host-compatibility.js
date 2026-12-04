@@ -31,7 +31,7 @@ function TavernHostCompatibility({info}) {
     // An allowed host needs no sidebar line; blocked hosts and unread notices stay visible.
     if (info.status === 'allowed' && !(info.message && !dismissed)) return null;
     return React.createElement('div', { className: 'dsh-tavern-update-status' },
-        React.createElement('div', null, 'DSH 核心 ' + (info.version || '版本未知') + ' · ' + (info.status === 'allowed' ? '在支持范围内' : '不可用') + ' · 支持版本 ' + (info.allowedRange || '')),
+        React.createElement('div', null, (globalThis.__dshTavernT?.("hostCompatibility.5a428356") ?? "DSH 核心 ") + (info.version || (globalThis.__dshTavernT?.("common.63f7b91a") ?? "版本未知")) + ' · ' + (info.status === 'allowed' ? (globalThis.__dshTavernT?.("hostCompatibility.4894fa54") ?? "在支持范围内") : (globalThis.__dshTavernT?.("common.beff4a1c") ?? "不可用")) + (globalThis.__dshTavernT?.("hostCompatibility.395f34fd") ?? " · 支持版本 ") + (info.allowedRange || '')),
         info.message && !dismissed ? React.createElement('div', { role: 'status' }, info.message,
-            React.createElement('button', { type: 'button', className: 'dsh-tavern-btn', onClick: function () { hostCompatibilityNotice.dismiss(info); setDismissedVersion(version); } }, '此版本不再提示')) : null);
+            React.createElement('button', { type: 'button', className: 'dsh-tavern-btn', onClick: function () { hostCompatibilityNotice.dismiss(info); setDismissedVersion(version); } }, (globalThis.__dshTavernT?.("hostCompatibility.5c957afe") ?? "此版本不再提示"))) : null);
 }

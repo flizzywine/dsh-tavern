@@ -2,7 +2,7 @@
 // turn 分组，不扫描 sessionEvents，也不复用旧 DOM 隐藏行的 data-chat-flow-kind。
 // 列表和原生 ChatFlow 一样直接返回行，槽锚点保持 display:contents，宿主继续负责滚动。
 
-const TAVERN_STORY_TRANSCRIPT_LABELS = Object.freeze({ code: Object.freeze({ copyLabel: '复制', copiedLabel: '已复制' }), footnotes: '脚注' })
+const TAVERN_STORY_TRANSCRIPT_LABELS = Object.freeze({ code: Object.freeze({ copyLabel: (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"), copiedLabel: (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") }), footnotes: (globalThis.__dshTavernT?.("common.49a132a7") ?? "脚注") })
 const TAVERN_STORY_TRANSCRIPT_EMPTY_CALLS = Object.freeze([])
 const TAVERN_STORY_NATIVE_NODE_KINDS = Object.freeze({ 'manual-compaction': true, compaction: true, command: true })
 const TAVERN_STORY_DISCLOSURE_RESET = Object.freeze({
@@ -245,7 +245,7 @@ function useTavernStoryRowWindow(sessionId) {
 
 function createTavernStoryTranscriptFeature(deps) {
 	if (typeof tavernStoryTranscriptRows !== 'function' || typeof tavernStoryTranscriptStreamRows !== 'function') {
-		throw new Error('故事历史列表缺少数据模块：先包含 features/story-transcript-data.js')
+		throw new Error((globalThis.__dshTavernT?.("storyTranscriptList.2cfcdfda") ?? "故事历史列表缺少数据模块：先包含 features/story-transcript-data.js"))
 	}
 	const options = deps || {}
 	const replyActions = options.replyActions
@@ -388,19 +388,19 @@ function createTavernStoryTranscriptFeature(deps) {
 					if (!Number.isSafeInteger(revision) || revision < 0) throw error
 					result = await rpc('getBodyEdit', Object.assign({}, target, { revision: revision }), id)
 				}
-				if (target.messageUid && result?.edit?.messageUid !== target.messageUid) throw new Error('这条消息已变化，请重新打开编辑')
+				if (target.messageUid && result?.edit?.messageUid !== target.messageUid) throw new Error((globalThis.__dshTavernT?.("storyTranscriptList.0e96dcd3") ?? "这条消息已变化，请重新打开编辑"))
 				if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsh-tavern-open-body-edit', { detail: {
 					sessionId: id, edit: result.edit,
 					texts: result.edit.parts.filter(function (part) { return part.kind === 'text' }).map(function (part) { return part.text })
 				} }))
-			} catch (error) { report(row.role === 'user' ? '编辑输入' : '编辑正文', error) }
+			} catch (error) { report(row.role === 'user' ? (globalThis.__dshTavernT?.("common.98e056db") ?? "编辑输入") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"), error) }
 			finally { setBusy('') }
 		}
 		async function fork() {
 			if (busy || typeof tavernConversationForkRequests === 'undefined') return
 			setBusy('fork')
 			try { await tavernConversationForkRequests.request({ sessionId: String(props.sessionId || ''), messageIndex: messageIndex, revision: Number(revision), messageUid: row.messageUid }) }
-			catch (error) { report('分叉对话', error) }
+			catch (error) { report((globalThis.__dshTavernT?.("common.f8dd25ca") ?? "分叉对话"), error) }
 			finally { setBusy('') }
 		}
 		async function copy() {
@@ -410,25 +410,25 @@ function createTavernStoryTranscriptFeature(deps) {
 				setCopied(true)
 				if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
 				copyTimer.current = window.setTimeout(function () { copyTimer.current = null; setCopied(false) }, 1000)
-			} catch (error) { report('复制消息', error) }
+			} catch (error) { report((globalThis.__dshTavernT?.("storyTranscriptList.4091858e") ?? "复制消息"), error) }
 		}
 		const selector = typeof messageDeletionFeature !== 'undefined' && messageDeletionFeature && typeof messageDeletionFeature.storySelector === 'function'
 			? messageDeletionFeature.storySelector(row.role, messageIndex, Number(revision), row.messageUid,
 				row.message && typeof row.message.text === 'string' ? row.message.text : undefined,
 				row.message && Number.isSafeInteger(row.message.swipeId) ? row.message.swipeId : undefined) : null
-		const editLabel = row.role === 'user' ? '编辑这条输入' : '编辑正文'
-		const copyButton = h(DshUi.Tooltip, { label: copied ? '已复制' : '复制', side: 'bottom' },
+		const editLabel = row.role === 'user' ? (globalThis.__dshTavernT?.("common.295f07f9") ?? "编辑这条输入") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文")
+		const copyButton = h(DshUi.Tooltip, { label: copied ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"), side: 'bottom' },
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-copy',
-				'aria-label': copied ? '已复制' : '复制', onClick: copy },
+				'aria-label': copied ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"), onClick: copy },
 				h(copied ? DshUi.IconCheckOutlineRegular : DshUi.IconCopyOutlineRegular, null)))
-		const editButton = h(DshUi.Tooltip, { label: busy === 'edit' ? '正在读取…' : editLabel, side: 'bottom' },
+		const editButton = h(DshUi.Tooltip, { label: busy === 'edit' ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : editLabel, side: 'bottom' },
 			// Editing opens while a turn runs: the read is side-effect free and the save
 			// waits for that turn (fork still needs an idle round).
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-edit', disabled: Boolean(busy),
 				'aria-label': editLabel, onClick: edit }, h(DshUi.IconEditOutlineRegular, null)))
-		const forkButton = row.role === 'assistant' ? h(DshUi.Tooltip, { label: busy === 'fork' ? '正在分叉…' : '从这一轮分叉', side: 'bottom' },
+		const forkButton = row.role === 'assistant' ? h(DshUi.Tooltip, { label: busy === 'fork' ? (globalThis.__dshTavernT?.("common.a45a4265") ?? "正在分叉…") : (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"), side: 'bottom' },
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-fork', disabled: Boolean(busy) || props.running === true,
-				'aria-label': '从这一轮分叉', onClick: fork }, h(DshUi.IconBranchOutlineRegular, null))) : null
+				'aria-label': (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"), onClick: fork }, h(DshUi.IconBranchOutlineRegular, null))) : null
 		// Turn-based APIs need a unique saved turn. Old imports can repeat a turn
 		// or have no turn at all, but still have a row identity and readable text.
 		const turn = row.key === 'turn:' + row.legacyTurn ? row.legacyTurn : null
@@ -572,9 +572,9 @@ function createTavernStoryTranscriptFeature(deps) {
 			'aria-live': row.streaming ? 'polite' : undefined
 		}),
 			row.floorNo === null ? null : h('div', { className: 'dsh-tavern-story-floor-head' },
-				h('span', { className: 'dsh-tavern-story-floor-no' }, '第 ' + String(row.floorNo) + ' 楼'),
-				row.greeting ? h('span', { className: 'dsh-tavern-story-floor-tag' }, '开场') : null,
-				row.streaming ? h('span', { className: 'dsh-tavern-story-floor-tag' }, row.tool ? '正在调用 ' + row.tool : '正在生成') : null,
+				h('span', { className: 'dsh-tavern-story-floor-no' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: String(row.floorNo) }) : ('第 ' + String(row.floorNo) + ' 楼'))),
+				row.greeting ? h('span', { className: 'dsh-tavern-story-floor-tag' }, (globalThis.__dshTavernT?.("common.413be2b2") ?? "开场")) : null,
+				row.streaming ? h('span', { className: 'dsh-tavern-story-floor-tag' }, row.tool ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.485769b8", { p0: row.tool }) : ('正在调用 ' + row.tool)) : (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成")) : null,
 				damperOutcome && typeof StoryFloorDamperPill === 'function' ? h(StoryFloorDamperPill, {
 					outcome: damperOutcome,
 					sessionId: mediaSessionId,
@@ -624,7 +624,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			row.greeting && !props.running && props.helperView?.tavernHelper?.openingHost
 				? h(TavernOpeningNav, { sessionId: props.sessionId, opening: props.helperView.tavernHelper.openingHost,
 					lifecycleRevision: Number(props.helperView.tavernHelper.lifecycleRevision) || 0 }) : null,
-			row.greeting && typeof GalStageOpeningEntry === 'function' ? tavernStageBoundary('舞台入口', h(GalStageOpeningEntry, { sessionId: props.sessionId })) : null,
+			row.greeting && typeof GalStageOpeningEntry === 'function' ? tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), h(GalStageOpeningEntry, { sessionId: props.sessionId })) : null,
 			pluginMediaNode,
 			hasTurn ? h(replyActions.IllustrationDraft, { sessionId: mediaSessionId, turn: projectionTurn, items: pluginMedia.items }) : null,
 			hasTurn ? h(replyActions.PluginActions, { sessionId: mediaSessionId, turn: projectionTurn, settled: true, text: row.text }) : null,
@@ -695,7 +695,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			open: active,
 			onToggle: onToggle
 		},
-			h('summary', null, active ? '思考中…' : '思考过程'),
+			h('summary', null, active ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")),
 			h('pre', { ref: preRef, onScroll: onScroll }, text))
 	}
 
@@ -713,15 +713,15 @@ function createTavernStoryTranscriptFeature(deps) {
 
 	function StoryToolCalls({ calls, visibility }) {
 		return h('details', { className: 'dsh-tavern-assistant-reasoning dsh-tavern-story-tools' },
-			h('summary', null, '工作过程 · ' + calls.length + ' 次工具调用'),
+			h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.02c76f4b", { p0: calls.length }) : ('工作过程 · ' + calls.length + ' 次工具调用'))),
 			h('ol', null, calls.map(call => {
 				const resultText = call.name === 'tavern_read_variables' && call.result && visibility && typeof maskTavernReadVariablesResultText === 'function'
 					? maskTavernReadVariablesResultText(call.result, visibility)
 					: call.result;
 				return h('li', { key: call.id },
-					h('strong', null, call.name), ' · ', call.status === 'error' ? '失败' : call.status === 'success' ? '完成' : '未返回结果',
-					call.arguments && h('pre', null, '参数\n' + call.arguments),
-					resultText && h('pre', null, '结果\n' + resultText));
+					h('strong', null, call.name), ' · ', call.status === 'error' ? (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败") : call.status === 'success' ? (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成") : (globalThis.__dshTavernT?.("storyTranscriptList.79fb1033") ?? "未返回结果"),
+					call.arguments && h('pre', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.2e48b8cd", { p0: call.arguments }) : ('参数\n' + call.arguments))),
+					resultText && h('pre', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.08284631", { p0: resultText }) : ('结果\n' + resultText))));
 			})))
 	}
 
@@ -877,7 +877,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				'data-story-transcript': transcript && transcript.source ? String(transcript.source) : 'story',
 				'data-revision': transcript && transcript.revision !== undefined ? String(transcript.revision) : undefined,
 				role: 'status'
-			}, props.emptyLabel || '还没有故事内容')
+			}, props.emptyLabel || (globalThis.__dshTavernT?.("storyTranscriptList.a3b0a5a9") ?? "还没有故事内容"))
 		}
 		// A failed round keeps its input as the last row; the reason stands right under it
 		// (its withdraw and regenerate actions are the tail buttons below the transcript).
@@ -905,7 +905,7 @@ function createTavernStoryTranscriptFeature(deps) {
 					className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor dsh-tavern-story-held',
 					style: { height: rowWindow.window.height(row.key, textLength) + 'px' }
 				}), h('div', { className: 'dsh-tavern-story-floor-head' },
-					h('span', { className: 'dsh-tavern-story-floor-no' }, '第 ' + String(row.floorNo) + ' 楼'))))
+					h('span', { className: 'dsh-tavern-story-floor-no' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: String(row.floorNo) }) : ('第 ' + String(row.floorNo) + ' 楼'))))))
 			} else {
 				if (deferred) rowWindow.window.remember(row.key, textLength)
 				items.push(h(StoryTranscriptRow, { windowRef: deferred ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transcript: transcript, markdown: renderText, running: storyBusy,
@@ -920,7 +920,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		for (const node of placedNative.tail) items.push(renderNativeNode(node))
 		if (showCompactionRunning) {
 			const progress = typeof options.compactionProgressTitle === 'function' ? options.compactionProgressTitle(compactionOperation) : ''
-			const text = '正在压缩对话…'
+			const text = (globalThis.__dshTavernT?.("storyTranscriptList.f682ad27") ?? "正在压缩对话…")
 			items.push(h('div', {
 				key: 'tavern-compaction-running',
 				className: 'dsh-tavern-story-transcript-row dsh-tavern-story-native-node',
@@ -975,18 +975,18 @@ function createTavernStoryTranscriptFeature(deps) {
 		let error = null
 		if (state.status === 'error') {
 			error = h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-error', role: 'alert', 'data-story-transcript': 'story' },
-				h('span', null, '故事历史读取失败'),
+				h('span', null, (globalThis.__dshTavernT?.("storyTranscriptList.cb128ee2") ?? "故事历史读取失败")),
 				props.store ? h('button', { type: 'button', className: 'dsh-tavern-btn', onClick: function () {
 					void props.store.read(props.sessionId, { historyFrom: props.historyFrom, force: true })
-				} }, '重试') : null)
+				} }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")) : null)
 		}
 		if (!transcript && (state.status === 'idle' || state.status === 'loading')) {
-			return h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-loading', role: 'status', 'data-story-transcript': 'story' }, '正在读取故事…')
+			return h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-loading', role: 'status', 'data-story-transcript': 'story' }, (globalThis.__dshTavernT?.("storyTranscriptList.0bd4a0aa") ?? "正在读取故事…"))
 		}
 		if (!transcript && state.status === 'error') return error
 		const older = transcript && transcript.from > 0 ? h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-older' },
 			h('button', { type: 'button', className: 'dsh-tavern-btn', disabled: state.status === 'refreshing', onClick: props.loadOlder },
-				state.status === 'refreshing' ? '正在加载更早…' : '加载更早')) : null
+				state.status === 'refreshing' ? (globalThis.__dshTavernT?.("storyTranscriptList.2358991e") ?? "正在加载更早…") : (globalThis.__dshTavernT?.("storyTranscriptList.b6cea080") ?? "加载更早"))) : null
 		return h(React.Fragment, null, error, older,
 			h(TavernStoryTranscriptList, { transcript: transcript, partial: props.partial, running: props.running,
 				runningCalls: props.runningCalls, pendingInputs: props.pendingInputs, emptyLabel: props.emptyLabel, sessionId: props.sessionId, view: props.view,
@@ -1088,7 +1088,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		[props.renderSlot, props.openFile, props.useChatNode, props.useGroupAction, props.cwd])
 
 		if (!storyActive) {
-			return props.renderNative ? props.renderNative() : h('div', { role: 'alert' }, '原生聊天记录暂不可用')
+			return props.renderNative ? props.renderNative() : h('div', { role: 'alert' }, (globalThis.__dshTavernT?.("storyTranscriptList.c4dd9202") ?? "原生聊天记录暂不可用"))
 		}
 		return h(TavernStoryTranscriptContent, Object.assign({}, props, {
 			store: store,
@@ -1122,7 +1122,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		if (!storyExternalHistory && externalHistoryInstaller && typeof ctx.get === 'function') ctx.effect(function () {
 			const uiConversation = ctx.get('uiConversation') || ctx.get('conversation')
 			const external = externalHistoryInstaller({
-				require: typeof require === 'function' ? require : function () { throw new Error('宿主模块加载器不可用') },
+				require: typeof require === 'function' ? require : function () { throw new Error((globalThis.__dshTavernT?.("storyTranscriptList.2fe16155") ?? "宿主模块加载器不可用")) },
 				uiConversation: uiConversation,
 				trajectoryPolicy: function (sessionId) {
 					return rpc('getTavernTrajectoryPolicy', { sessionId: sessionId }, sessionId)
