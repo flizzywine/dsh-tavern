@@ -24,114 +24,114 @@ const FD_MONO_ACTOR_META = Object.freeze({
 
 const FD_MONO_SCRIPTS = Object.freeze({
   hitagi: {
-    throw:    { bg: '#0b0a0e', fg: '#f4f1ea', accent: '#8e55d6', koma: '黒コマ', head: '文房具、準備完了。', sub: '戦場ヶ原ひたぎ · 投擲' },
-    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: '白コマ', head: '重さを、書き換えるわ。', sub: '重石蟹 · 逆転' },
-    push:     { bg: '#c91826', fg: '#0c0b10', accent: '#f4f1ea', koma: '赤コマ', head: '暴言を吐くわよ？', sub: '危険 · 孤注一擲' },
-    hidden:   { bg: '#09070d', fg: '#f4f1ea', accent: '#8e55d6', koma: '黒コマ', head: '秘密よ。覗かないで。', sub: '戦場ヶ原ひたぎ · 暗骰検閲' },
-    critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f5cb5c', koma: '赤コマ', head: '奇蹟 · 当然の結果ね。', sub: '戦場ヶ原ひたぎ · 大成功' },
-    success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: '白コマ', head: '成立 · 悪くないわ。', sub: '戦場ヶ原ひたぎ · 成功' },
-    costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#d91e2a', koma: '黒コマ', head: '代償 · 重石蟹の対価', sub: '戦場ヶ原ひたぎ · 辛勝' },
-    failure:  { bg: '#0c0b10', fg: '#d8d6dc', accent: '#8e55d6', koma: '黒コマ', head: '不成立 · 失望したわ。', sub: '戦場ヶ原ひたぎ · 失敗' },
-    fumble1:  { bg: '#08070a', fg: '#f4f1ea', accent: '#d91e2a', koma: '黒コマ', head: '黒', sub: 'SYSTEM // FAULT' },
-    fumble2:  { bg: '#c91826', fg: '#0b0a0e', accent: '#f4f1ea', koma: '赤コマ', head: '破綻 · ……絶望ね。', sub: '戦場ヶ原ひたぎ · 大失敗' }
+    throw:    { bg: '#0b0a0e', fg: '#f4f1ea', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.28267490") ?? "文房具、準備完了。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.a68e202b") ?? "戦場ヶ原ひたぎ · 投擲") },
+    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.91b397f9") ?? "重さを、書き換えるわ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.c1de65e6") ?? "重石蟹 · 逆転") },
+    push:     { bg: '#c91826', fg: '#0c0b10', accent: '#f4f1ea', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.68926462") ?? "暴言を吐くわよ？"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.55a8bb9b") ?? "危険 · 孤注一擲") },
+    hidden:   { bg: '#09070d', fg: '#f4f1ea', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.87267909") ?? "秘密よ。覗かないで。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.d5505d4f") ?? "戦場ヶ原ひたぎ · 暗骰検閲") },
+    critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f5cb5c', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.92b99d11") ?? "奇蹟 · 当然の結果ね。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.d45ccf16") ?? "戦場ヶ原ひたぎ · 大成功") },
+    success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.3f679f1f") ?? "成立 · 悪くないわ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.3cf00bf7") ?? "戦場ヶ原ひたぎ · 成功") },
+    costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.d0f9fafb") ?? "代償 · 重石蟹の対価"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.962ca5b3") ?? "戦場ヶ原ひたぎ · 辛勝") },
+    failure:  { bg: '#0c0b10', fg: '#d8d6dc', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.f9d1ab67") ?? "不成立 · 失望したわ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.fe7b210f") ?? "戦場ヶ原ひたぎ · 失敗") },
+    fumble1:  { bg: '#08070a', fg: '#f4f1ea', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.2c807645") ?? "黒"), sub: 'SYSTEM // FAULT' },
+    fumble2:  { bg: '#c91826', fg: '#0b0a0e', accent: '#f4f1ea', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.bf01c9d2") ?? "破綻 · ……絶望ね。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.f20807f5") ?? "戦場ヶ原ひたぎ · 大失敗") }
   },
   shinobu: {
-    throw:    { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: '赤コマ', head: '影より出でよ。', sub: '忍野忍 · 怪異の王' },
-    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#d91e2a', koma: '白コマ', head: '天命、書き換えじゃ。', sub: 'キスショット · 逆転' },
-    push:     { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: '赤コマ', head: '血を賭けよ、お前様。', sub: '妖刀心渡 · 一擲' },
-    hidden:   { bg: '#0a0709', fg: '#f2b63d', accent: '#d91e2a', koma: '黒コマ', head: '影の底、覗くでない。', sub: '忍野忍 · 暗骰秘匿' },
-    critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: '赤コマ', head: '奇蹟 · かっかっか！', sub: '忍野忍 · 大成功' },
-    success:  { bg: '#0c0b10', fg: '#f2b63d', accent: '#d91e2a', koma: '金コマ', head: '成立 · 運が良いのう。', sub: '忍野忍 · 成功' },
-    costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f2b63d', koma: '黒コマ', head: '代償 · 少し血が足りん。', sub: '忍野忍 · 辛勝' },
-    failure:  { bg: '#0c0b10', fg: '#d4d0c8', accent: '#f2b63d', koma: '黒コマ', head: '不成立 · ふんっ、つまらん。', sub: '忍野忍 · 失敗' },
-    fumble1:  { bg: '#08070a', fg: '#f2b63d', accent: '#d91e2a', koma: '黒コマ', head: '怪異', sub: 'SHADOW // BREACH' },
-    fumble2:  { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: '赤コマ', head: '破綻 · 愚か者め。', sub: '忍野忍 · 大失敗' }
+    throw:    { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.358d7234") ?? "影より出でよ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.70ba2ac0") ?? "忍野忍 · 怪異の王") },
+    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.6002d242") ?? "天命、書き換えじゃ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.ea2bf9fc") ?? "キスショット · 逆転") },
+    push:     { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.0a80fc98") ?? "血を賭けよ、お前様。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.cfab74b9") ?? "妖刀心渡 · 一擲") },
+    hidden:   { bg: '#0a0709', fg: '#f2b63d', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.769a51b6") ?? "影の底、覗くでない。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.832c0ace") ?? "忍野忍 · 暗骰秘匿") },
+    critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.4442ecb1") ?? "奇蹟 · かっかっか！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.8c334348") ?? "忍野忍 · 大成功") },
+    success:  { bg: '#0c0b10', fg: '#f2b63d', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.9b0134fc") ?? "金コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.b6548f07") ?? "成立 · 運が良いのう。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.cc330565") ?? "忍野忍 · 成功") },
+    costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.ee539bbe") ?? "代償 · 少し血が足りん。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.8e20b883") ?? "忍野忍 · 辛勝") },
+    failure:  { bg: '#0c0b10', fg: '#d4d0c8', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.81fb8fc4") ?? "不成立 · ふんっ、つまらん。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.89b00c98") ?? "忍野忍 · 失敗") },
+    fumble1:  { bg: '#08070a', fg: '#f2b63d', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.85e36e1d") ?? "怪異"), sub: 'SHADOW // BREACH' },
+    fumble2:  { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.259eefd6") ?? "破綻 · 愚か者め。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.5ad8b701") ?? "忍野忍 · 大失敗") }
   },
   hanekawa: {
-    throw:    { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: '黒コマ', head: 'にゃははっ、いくよ？', sub: 'ブラック羽川 · 障り猫' },
-    fate:     { bg: '#f4f1ea', fg: '#120a1f', accent: '#9855f5', koma: '白コマ', head: '知ってることだけ、書き換えるにゃ。', sub: '障り猫 · 逆転' },
-    push:     { bg: '#200b2e', fg: '#f8f4ff', accent: '#e02446', koma: '紫コマ', head: 'ご主人様、覚悟はいい？', sub: '銀爪疾斬 · 一擲' },
-    hidden:   { bg: '#0c0916', fg: '#e5d4ff', accent: '#b074ff', koma: '紫コマ', head: '内緒だにゃ、ご主人様。', sub: 'ブラック羽川 · 暗骰潜伏' },
-    critical: { bg: '#160b24', fg: '#f8f4ff', accent: '#f2c14e', koma: '紫コマ', head: '奇蹟 · にゃははっ、完璧！', sub: 'ブラック羽川 · 大成功' },
-    success:  { bg: '#f4f1ea', fg: '#130b20', accent: '#9855f5', koma: '白コマ', head: '成立 · 知ってることだけ。', sub: 'ブラック羽川 · 成功' },
-    costly:   { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: '黒コマ', head: '代償 · ちょっと爪が甘いかにゃ。', sub: 'ブラック羽川 · 辛勝' },
-    failure:  { bg: '#0b0a0f', fg: '#d6d2df', accent: '#9855f5', koma: '黒コマ', head: '不成立 · それは知らないにゃ。', sub: 'ブラック羽川 · 失敗' },
-    fumble1:  { bg: '#09070e', fg: '#e5d4ff', accent: '#b074ff', koma: '黒コマ', head: '障猫', sub: 'STRESS // OVERFLOW' },
-    fumble2:  { bg: '#c91826', fg: '#f8f4ff', accent: '#b074ff', koma: '赤コマ', head: '破綻 · ストレス溜まるにゃあ。', sub: 'ブラック羽川 · 大失敗' }
+    throw:    { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: 'にゃははっ、いくよ？', sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.f4157433") ?? "ブラック羽川 · 障り猫") },
+    fate:     { bg: '#f4f1ea', fg: '#120a1f', accent: '#9855f5', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.3e69c2b1") ?? "知ってることだけ、書き換えるにゃ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.3f364f60") ?? "障り猫 · 逆転") },
+    push:     { bg: '#200b2e', fg: '#f8f4ff', accent: '#e02446', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.eeb9e7be") ?? "紫コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.9c023153") ?? "ご主人様、覚悟はいい？"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.299f23c6") ?? "銀爪疾斬 · 一擲") },
+    hidden:   { bg: '#0c0916', fg: '#e5d4ff', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.eeb9e7be") ?? "紫コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.cddb13d3") ?? "内緒だにゃ、ご主人様。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.6cb779a2") ?? "ブラック羽川 · 暗骰潜伏") },
+    critical: { bg: '#160b24', fg: '#f8f4ff', accent: '#f2c14e', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.eeb9e7be") ?? "紫コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.34e555fb") ?? "奇蹟 · にゃははっ、完璧！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.7ed2abc2") ?? "ブラック羽川 · 大成功") },
+    success:  { bg: '#f4f1ea', fg: '#130b20', accent: '#9855f5', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.a67c6966") ?? "成立 · 知ってることだけ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.beae7f9c") ?? "ブラック羽川 · 成功") },
+    costly:   { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.f279f56c") ?? "代償 · ちょっと爪が甘いかにゃ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.bfb6a180") ?? "ブラック羽川 · 辛勝") },
+    failure:  { bg: '#0b0a0f', fg: '#d6d2df', accent: '#9855f5', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.990fe342") ?? "不成立 · それは知らないにゃ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.a5581004") ?? "ブラック羽川 · 失敗") },
+    fumble1:  { bg: '#09070e', fg: '#e5d4ff', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.daa13142") ?? "障猫"), sub: 'STRESS // OVERFLOW' },
+    fumble2:  { bg: '#c91826', fg: '#f8f4ff', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.4736d6f7") ?? "破綻 · ストレス溜まるにゃあ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.34455b4f") ?? "ブラック羽川 · 大失敗") }
   },
   mayoi: {
-    throw:    { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: '黄コマ', head: 'いきますよ、阿良々木さん！', sub: '八九寺真宵 · 迷い牛' },
-    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: '白コマ', head: '道を変えちゃいますよ！', sub: '迷い牛 · 逆転' },
-    push:     { bg: '#d91e2a', fg: '#f5c518', accent: '#0c0b10', koma: '赤コマ', head: 'わざとだ！全力突撃！', sub: '路標迷宮 · 一擲' },
-    hidden:   { bg: '#0b0a0e', fg: '#f5c518', accent: '#8e55d6', koma: '黒コマ', head: 'ひみつですよ、阿良々木さん。', sub: '八九寺真宵 · 暗骰迷霧' },
-    critical: { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: '黄コマ', head: '奇蹟 · 迷わず大成功です！', sub: '八九寺真宵 · 大成功' },
-    success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: '白コマ', head: '成立 · ちゃんと着きました！', sub: '八九寺真宵 · 成功' },
-    costly:   { bg: '#0c0b10', fg: '#f5c518', accent: '#2cb67d', koma: '黒コマ', head: '代償 · ちょっと寄り道しました。', sub: '八九寺真宵 · 辛勝' },
-    failure:  { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f5c518', koma: '黒コマ', head: '不成立 · 失礼、噛みました！', sub: '八九寺真宵 · 失敗' },
-    fumble1:  { bg: '#08070a', fg: '#f5c518', accent: '#d91e2a', koma: '黒コマ', head: '迷子', sub: 'ROUTE // LOST' },
-    fumble2:  { bg: '#c91826', fg: '#f5c518', accent: '#0b0a0e', koma: '赤コマ', head: '破綻 · かみまみた！！', sub: '八九寺真宵 · 大失敗' }
+    throw:    { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.be914fd8") ?? "黄コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.30d93d91") ?? "いきますよ、阿良々木さん！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.558fb0a1") ?? "八九寺真宵 · 迷い牛") },
+    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.ea1c75e2") ?? "道を変えちゃいますよ！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.ad38d661") ?? "迷い牛 · 逆転") },
+    push:     { bg: '#d91e2a', fg: '#f5c518', accent: '#0c0b10', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.192833cf") ?? "わざとだ！全力突撃！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.939a048b") ?? "路標迷宮 · 一擲") },
+    hidden:   { bg: '#0b0a0e', fg: '#f5c518', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.fb23e340") ?? "ひみつですよ、阿良々木さん。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.5f807e5c") ?? "八九寺真宵 · 暗骰迷霧") },
+    critical: { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.be914fd8") ?? "黄コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.0919910e") ?? "奇蹟 · 迷わず大成功です！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.3f33285b") ?? "八九寺真宵 · 大成功") },
+    success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.859c841f") ?? "成立 · ちゃんと着きました！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.1f607733") ?? "八九寺真宵 · 成功") },
+    costly:   { bg: '#0c0b10', fg: '#f5c518', accent: '#2cb67d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.51cd618d") ?? "代償 · ちょっと寄り道しました。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.4d301145") ?? "八九寺真宵 · 辛勝") },
+    failure:  { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f5c518', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.43050f98") ?? "不成立 · 失礼、噛みました！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.9c739073") ?? "八九寺真宵 · 失敗") },
+    fumble1:  { bg: '#08070a', fg: '#f5c518', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.c7e87e2e") ?? "迷子"), sub: 'ROUTE // LOST' },
+    fumble2:  { bg: '#c91826', fg: '#f5c518', accent: '#0b0a0e', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.cfe69d13") ?? "破綻 · かみまみた！！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.82e2f958") ?? "八九寺真宵 · 大失敗") }
   }
 })
 
 const FD_MONO_PREMONITION_CAPTIONS = Object.freeze({
   hitagi: {
-    critical: '完璧ね。お任せなさい。',
-    success:  'この程度、造作もないわ。',
-    failure:  '……少し、計算が狂ったかしら。',
-    fumble:   '――覚えときなさい。',
-    hidden:   '秘密よ。覗かないで。'
+    critical: (globalThis.__dshTavernT?.("fateDiceMonogatari.fea2411c") ?? "完璧ね。お任せなさい。"),
+    success:  (globalThis.__dshTavernT?.("fateDiceMonogatari.40e80ff4") ?? "この程度、造作もないわ。"),
+    failure:  (globalThis.__dshTavernT?.("fateDiceMonogatari.43aa58da") ?? "……少し、計算が狂ったかしら。"),
+    fumble:   (globalThis.__dshTavernT?.("fateDiceMonogatari.d21a5ef0") ?? "――覚えときなさい。"),
+    hidden:   (globalThis.__dshTavernT?.("fateDiceMonogatari.87267909") ?? "秘密よ。覗かないで。")
   },
   shinobu: {
-    critical: 'かっかっか！血が沸き立つわい！',
-    success:  'うむ、悪くない甘さじゃな。',
-    failure:  'ちっ……最後の一個が……。',
-    fumble:   '愚か者め、影に呑まれるがよい！',
-    hidden:   '影の奥、見抜けるかのう？'
+    critical: (globalThis.__dshTavernT?.("fateDiceMonogatari.cd70bce4") ?? "かっかっか！血が沸き立つわい！"),
+    success:  (globalThis.__dshTavernT?.("fateDiceMonogatari.97b95a4b") ?? "うむ、悪くない甘さじゃな。"),
+    failure:  (globalThis.__dshTavernT?.("fateDiceMonogatari.4c6cf421") ?? "ちっ……最後の一個が……。"),
+    fumble:   (globalThis.__dshTavernT?.("fateDiceMonogatari.70164a40") ?? "愚か者め、影に呑まれるがよい！"),
+    hidden:   (globalThis.__dshTavernT?.("fateDiceMonogatari.de591015") ?? "影の奥、見抜けるかのう？")
   },
   hanekawa: {
-    critical: 'にゃははっ、月夜が綺麗だにゃ！',
-    success:  'これくらい、知ってる範囲にゃ。',
-    failure:  'ん……雲が邪魔だにゃあ。',
-    fumble:   'ストレスが、爆発しそうだにゃ！！',
-    hidden:   'しーっ、まだ秘密だにゃ。'
+    critical: (globalThis.__dshTavernT?.("fateDiceMonogatari.ca2d9aab") ?? "にゃははっ、月夜が綺麗だにゃ！"),
+    success:  (globalThis.__dshTavernT?.("fateDiceMonogatari.cfe8c6c6") ?? "これくらい、知ってる範囲にゃ。"),
+    failure:  (globalThis.__dshTavernT?.("fateDiceMonogatari.77c18478") ?? "ん……雲が邪魔だにゃあ。"),
+    fumble:   (globalThis.__dshTavernT?.("fateDiceMonogatari.d4af9d2a") ?? "ストレスが、爆発しそうだにゃ！！"),
+    hidden:   (globalThis.__dshTavernT?.("fateDiceMonogatari.4aed4c7f") ?? "しーっ、まだ秘密だにゃ。")
   },
   mayoi: {
-    critical: '迷いゼロ！全力突撃です！',
-    success:  'えへへ、道は合ってますよ！',
-    failure:  'あれれ……道が逆でしたっけ？',
-    fumble:   'うわああっ！通行止めだらけです！！',
-    hidden:   'しーっ……まだ見ちゃダメですよ？'
+    critical: (globalThis.__dshTavernT?.("fateDiceMonogatari.2f13fa24") ?? "迷いゼロ！全力突撃です！"),
+    success:  (globalThis.__dshTavernT?.("fateDiceMonogatari.b116a4de") ?? "えへへ、道は合ってますよ！"),
+    failure:  (globalThis.__dshTavernT?.("fateDiceMonogatari.3c60cb43") ?? "あれれ……道が逆でしたっけ？"),
+    fumble:   (globalThis.__dshTavernT?.("fateDiceMonogatari.67ab122f") ?? "うわああっ！通行止めだらけです！！"),
+    hidden:   (globalThis.__dshTavernT?.("fateDiceMonogatari.b3a54579") ?? "しーっ……まだ見ちゃダメですよ？")
   }
 })
 
 const FD_MONO_PREMONITION_TAGS = Object.freeze({
   hitagi: {
-    critical: ['完璧の気配', '#f2b63d'],
-    success:  ['平常心', '#9a68e8'],
-    failure:  ['不穏な気配', '#a4a098'],
-    fumble:   ['暴走寸前', '#e02836'],
-    hidden:   ['検閲中', '#a875f5']
+    critical: [(globalThis.__dshTavernT?.("fateDiceMonogatari.6d1e0674") ?? "完璧の気配"), '#f2b63d'],
+    success:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.df09e1a6") ?? "平常心"), '#9a68e8'],
+    failure:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.e752b11d") ?? "不穏な気配"), '#a4a098'],
+    fumble:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.27e5437c") ?? "暴走寸前"), '#e02836'],
+    hidden:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.479bc06c") ?? "検閲中"), '#a875f5']
   },
   shinobu: {
-    critical: ['怪異全開', '#f2b63d'],
-    success:  ['甘味満喫', '#f5cb5c'],
-    failure:  ['空腹不機嫌', '#98a0b0'],
-    fumble:   ['影界暴走', '#e02836'],
-    hidden:   ['影潜伏中', '#d9a441']
+    critical: [(globalThis.__dshTavernT?.("fateDiceMonogatari.21997f02") ?? "怪異全開"), '#f2b63d'],
+    success:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.a89e2976") ?? "甘味満喫"), '#f5cb5c'],
+    failure:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.7cf568cf") ?? "空腹不機嫌"), '#98a0b0'],
+    fumble:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.a1333abc") ?? "影界暴走"), '#e02836'],
+    hidden:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.23a5fa85") ?? "影潜伏中"), '#d9a441']
   },
   hanekawa: {
-    critical: ['銀爪無双', '#e2c6ff'],
-    success:  ['月下散歩', '#b074ff'],
-    failure:  ['曇天倦怠', '#9ca0ae'],
-    fumble:   ['障猫暴走', '#e02836'],
-    hidden:   ['闇夜潜行', '#b074ff']
+    critical: [(globalThis.__dshTavernT?.("fateDiceMonogatari.8aa0fa5b") ?? "銀爪無双"), '#e2c6ff'],
+    success:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.ee615806") ?? "月下散歩"), '#b074ff'],
+    failure:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.c2424d59") ?? "曇天倦怠"), '#9ca0ae'],
+    fumble:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.df954549") ?? "障猫暴走"), '#e02836'],
+    hidden:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.447f43e0") ?? "闇夜潜行"), '#b074ff']
   },
   mayoi: {
-    critical: ['全路開通', '#f5c518'],
-    success:  ['順調到着', '#2cb67d'],
-    failure:  ['迷子警報', '#9ca0ae'],
-    fumble:   ['路障大混乱', '#e02836'],
-    hidden:   ['迷霧秘匿', '#f5c518']
+    critical: [(globalThis.__dshTavernT?.("fateDiceMonogatari.0803f9f8") ?? "全路開通"), '#f5c518'],
+    success:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.f34d04e0") ?? "順調到着"), '#2cb67d'],
+    failure:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.119aa46a") ?? "迷子警報"), '#9ca0ae'],
+    fumble:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.5395b633") ?? "路障大混乱"), '#e02836'],
+    hidden:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.d01dd132") ?? "迷霧秘匿"), '#f5c518']
   }
 })
 
@@ -178,7 +178,7 @@ function fdPickMonogatariClip(actor, slot, randFn) {
   return pool[idx]
 }
 
-const FD_MONO_IMPACT_KANJI = Object.freeze(['落', '響', '撞', '反', '砕', '刻'])
+const FD_MONO_IMPACT_KANJI = Object.freeze([(globalThis.__dshTavernT?.("fateDiceMonogatari.8c4d0040") ?? "落"), (globalThis.__dshTavernT?.("fateDiceMonogatari.83c1b15b") ?? "響"), (globalThis.__dshTavernT?.("fateDiceMonogatari.4651eb29") ?? "撞"), (globalThis.__dshTavernT?.("fateDiceMonogatari.1f7f6a34") ?? "反"), (globalThis.__dshTavernT?.("fateDiceMonogatari.de038f4c") ?? "砕"), (globalThis.__dshTavernT?.("fateDiceMonogatari.3b99b570") ?? "刻")])
 
 /* 全局共享外置按需加载与 Cache Storage 持久化缓存（跨舞台复用，每条 clip 仅拉取一次） */
 const FD_MONO_PREFS = {
@@ -871,8 +871,8 @@ class FdMonogatariDirector {
     ctx.font = `900 ${Math.round(Math.min(34, bandH * 0.145))}px ${FD_MONO_SERIF}`
     const capMap = FD_MONO_PREMONITION_CAPTIONS[actor]
     const lineText = (this.cutInActor === 'dual' || this.cutInActor === 'dual2') && capMap
-      ? (capMap[this.cutInSlot] || this.cutInCaption || '確定。')
-      : (this.cutInCaption || '確定。')
+      ? (capMap[this.cutInSlot] || this.cutInCaption || (globalThis.__dshTavernT?.("fateDiceMonogatari.42e2439f") ?? "確定。"))
+      : (this.cutInCaption || (globalThis.__dshTavernT?.("fateDiceMonogatari.42e2439f") ?? "確定。"))
     ctx.fillText(lineText, tx, bandH * 0.08)
     ctx.fillStyle = meta.border
     ctx.fillRect(alignLeft ? tx : tx - 130, bandH * 0.22, 130, 2.5)
@@ -921,7 +921,7 @@ class FdMonogatariDirector {
       ctx.fillStyle = '#e2c6ff'
       ctx.font = `800 11.5px ${FD_MONO_SERIF}`
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('作業中', 0, 1)
+      ctx.fillText((globalThis.__dshTavernT?.("fateDiceMonogatari.457f3e29") ?? "作業中"), 0, 1)
       ctx.restore()
     }
   }
@@ -1016,7 +1016,7 @@ class FdMonogatariDirector {
       ctx.strokeRect(-38, -12, 76, 24)
       ctx.fillStyle = '#d91e2a'; ctx.font = `900 11px ${FD_MONO_SERIF}`
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('検閲済', 0, 1)
+      ctx.fillText((globalThis.__dshTavernT?.("fateDiceMonogatari.20c48e0f") ?? "検閲済"), 0, 1)
       ctx.restore()
     }
     ctx.restore()
@@ -1031,7 +1031,7 @@ class FdMonogatariDirector {
     const cardH = compactMode ? 46 : 62
     const sx = compactMode ? W - cardW * 0.5 - 10 : W - cardW * 0.5 - 18
     const sy = compactMode ? H - cardH * 0.5 - 10 : Math.min(118, H * 0.28)
-    const tierLabel = { critical: '大成功', success: '成立', costly: '代償', failure: '不成立', fumble: '大失敗', normal: '確定' }[tier] || '成立'
+    const tierLabel = { critical: (globalThis.__dshTavernT?.("common.8d1a9f28") ?? "大成功"), success: (globalThis.__dshTavernT?.("fateDiceMonogatari.d498662a") ?? "成立"), costly: (globalThis.__dshTavernT?.("fateDiceMonogatari.e17bd40f") ?? "代償"), failure: (globalThis.__dshTavernT?.("fateDiceMonogatari.27f34cc3") ?? "不成立"), fumble: (globalThis.__dshTavernT?.("fateDiceMonogatari.aee293ca") ?? "大失敗"), normal: (globalThis.__dshTavernT?.("fateDiceMonogatari.c02292dd") ?? "確定") }[tier] || (globalThis.__dshTavernT?.("fateDiceMonogatari.d498662a") ?? "成立")
 
     ctx.save()
     ctx.translate(sx, sy + (1 - appear) * 8)
@@ -1046,7 +1046,7 @@ class FdMonogatariDirector {
 
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillStyle = meta.label; ctx.font = `700 ${compactMode ? 8 : 9}px ${FD_MONO_CODE}`
-    ctx.fillText(`第${String(this.episodeNo).padStart(2, '0')}話 // ${meta.code}`, -cardW * 0.5 + 14, -cardH * 0.24)
+    ctx.fillText((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceMonogatari.666fa7b5", { p0: String(this.episodeNo).padStart(2, '0'), p1: meta.code }) : (`第${String(this.episodeNo).padStart(2, '0')}話 // ${meta.code}`)), -cardW * 0.5 + 14, -cardH * 0.24)
     ctx.fillStyle = tier === 'fumble' ? '#ff4252' : '#f4f1ea'
     ctx.font = `900 ${compactMode ? 14 : 18}px ${FD_MONO_SERIF}`
     ctx.fillText(tierLabel, -cardW * 0.5 + 14, compactMode ? 5 : 4)

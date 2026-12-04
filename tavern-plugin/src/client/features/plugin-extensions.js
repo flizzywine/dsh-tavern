@@ -608,7 +608,8 @@
 						if (panels.has(tabId)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.a9b4cff6", { p0: input.id }) : ("面板 " + input.id + " 已注册")));
 						if (sidebar && typeof host?.betterSidebar?.registerTab !== "function") throw new Error((globalThis.__dshTavernT?.("pluginExtensions.22736ff5") ?? "当前界面没有侧栏，无法注册插件面板"));
 						const panelIcon = resolvePanelIcon();
-						const dispose = sidebar ? host.betterSidebar.registerTab({ id: tabId, title: title, order: 60, single: true, keepMounted: input.keepMounted === true,
+						const regTab = typeof registerTab === "function" ? registerTab : (svc, desc) => svc.registerTab(desc);
+						const dispose = sidebar ? regTab(host.betterSidebar, { id: tabId, title: title, order: 60, single: true, keepMounted: input.keepMounted === true,
 							...(panelIcon ? { icon: panelIcon } : {}),
 							component: function (props) {
 								const gameId = props.scope && props.scope.sessionId || "";

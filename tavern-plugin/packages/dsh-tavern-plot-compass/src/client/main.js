@@ -25,7 +25,7 @@ function apply(ctx) {
   function openTrace(target) {
     const workspace = ctx && typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null
     if (!workspace || typeof workspace.openSession !== 'function') {
-      throw new Error('当前界面无法打开子代理轨迹。')
+      throw new Error((globalThis.__dshTavernT?.("common.7770fe6e") ?? "当前界面无法打开子代理轨迹。"))
     }
     return workspace.openSession(target)
   }
@@ -33,7 +33,7 @@ function apply(ctx) {
   // 1) 右侧栏「插件」卡片区 / 标签页：剧情罗盘完整工作台
   pcRegisterSafely(ctx, 'plot-compass: panel', () => ui.registerPanel({
     id: PC_PANEL_ID,
-    title: '剧情罗盘',
+    title: (globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"),
     render: ({ gameId, visible } = {}) => h(PlotCompassPanel, { ui, gameId, visible, openTrace })
   }))
 
@@ -57,7 +57,7 @@ function apply(ctx) {
   if (typeof ui.registerStatusSection === 'function') {
     pcRegisterSafely(ctx, 'plot-compass: status section', () => ui.registerStatusSection({
       id: 'plot-compass-status',
-      title: '剧情罗盘',
+      title: (globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"),
       render: function RenderPlotCompassStatus({ gameId }) {
         return PlotCompassStatusSection({ ui, gameId, openTrace })
       }

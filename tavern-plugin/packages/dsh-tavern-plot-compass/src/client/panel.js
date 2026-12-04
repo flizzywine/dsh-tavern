@@ -12,267 +12,267 @@ const PC_PLUGIN_ID = 'dsh-tavern-plot-compass'
 const PC_RESOURCES_TAB_ID = 'dsh-tavern:resources'
 
 const PC_PRESET_ARCHETYPES = Object.freeze([
-  '情感拉扯', '修罗场', '搞笑整活', '爽文打脸',
-  '恶役乐子', '越界失控', '权谋博弈', '悬疑调查',
-  '奇幻冒险', '副本闯关', '经营养成', '群像势力',
-  '高自由沙盒', '日常治愈', '禁忌共犯', '同人IF破局'
+  (globalThis.__dshTavernT?.("plotCompassPanel.e692e856") ?? "情感拉扯"), (globalThis.__dshTavernT?.("plotCompassPanel.5774c86b") ?? "修罗场"), (globalThis.__dshTavernT?.("plotCompassPanel.5a23955d") ?? "搞笑整活"), (globalThis.__dshTavernT?.("plotCompassPanel.99dbc616") ?? "爽文打脸"),
+  (globalThis.__dshTavernT?.("plotCompassPanel.02451b5f") ?? "恶役乐子"), (globalThis.__dshTavernT?.("plotCompassPanel.94b82021") ?? "越界失控"), (globalThis.__dshTavernT?.("plotCompassPanel.88e87777") ?? "权谋博弈"), (globalThis.__dshTavernT?.("plotCompassPanel.b1f8609b") ?? "悬疑调查"),
+  (globalThis.__dshTavernT?.("plotCompassPanel.c6c881a2") ?? "奇幻冒险"), (globalThis.__dshTavernT?.("plotCompassPanel.e0911e56") ?? "副本闯关"), (globalThis.__dshTavernT?.("plotCompassPanel.3eacc1c0") ?? "经营养成"), (globalThis.__dshTavernT?.("plotCompassPanel.48fd822f") ?? "群像势力"),
+  (globalThis.__dshTavernT?.("plotCompassPanel.d67688ed") ?? "高自由沙盒"), (globalThis.__dshTavernT?.("plotCompassPanel.9a11a38e") ?? "日常治愈"), (globalThis.__dshTavernT?.("plotCompassPanel.4321f3e2") ?? "禁忌共犯"), (globalThis.__dshTavernT?.("plotCompassPanel.57e19c40") ?? "同人IF破局")
 ])
 
 const PC_HORIZON_META = Object.freeze([
   {
     key: 'shortTerm',
-    label: '今期',
-    span: '2–5 轮',
-    subtitle: '当前幕破局方向与多轮推进节拍（联动下一步候选项角标）'
+    label: (globalThis.__dshTavernT?.("plotCompassPanel.37c6838b") ?? "今期"),
+    span: (globalThis.__dshTavernT?.("plotCompassPanel.2130a81d") ?? "2–5 轮"),
+    subtitle: (globalThis.__dshTavernT?.("plotCompassPanel.76f3f52d") ?? "当前幕破局方向与多轮推进节拍（联动下一步候选项角标）")
   },
   {
     key: 'midTerm',
-    label: '中期',
-    span: '5–20 轮',
-    subtitle: '篇章弧转折、隐藏支线与阶段里程碑'
+    label: (globalThis.__dshTavernT?.("plotCompassPanel.f47d512e") ?? "中期"),
+    span: (globalThis.__dshTavernT?.("plotCompassPanel.68beba6b") ?? "5–20 轮"),
+    subtitle: (globalThis.__dshTavernT?.("plotCompassPanel.b915214a") ?? "篇章弧转折、隐藏支线与阶段里程碑")
   },
   {
     key: 'longTerm',
-    label: '长期',
-    span: '终局蓝图',
-    subtitle: '多结局命运假想（点亮仅注入无剧透暗流基调，不抢跑结局）'
+    label: (globalThis.__dshTavernT?.("plotCompassPanel.527a5685") ?? "长期"),
+    span: (globalThis.__dshTavernT?.("plotCompassPanel.97db9bf8") ?? "终局蓝图"),
+    subtitle: (globalThis.__dshTavernT?.("plotCompassPanel.333254ba") ?? "多结局命运假想（点亮仅注入无剧透暗流基调，不抢跑结局）")
   }
 ])
 
 const PC_STRENGTH_OPTIONS = Object.freeze([
-  { key: 'soft', label: '软铺垫', title: '仅作氛围与风声软引导（常规位置注入），不主动打断当前自由对话' },
-  { key: 'guided', label: '强牵引', title: '置底导演级引导（默认）：回应玩家的同时借在场角色或环境契机实质性推进目标节拍' },
-  { key: 'strict', label: '硬性兑现', title: '置底必达裁定：除主角物理受困或明确反向掀桌外，每轮都必须正面推进当前目标节拍，到预计轮数时兑现' }
+  { key: 'soft', label: (globalThis.__dshTavernT?.("plotCompassPanel.981903b9") ?? "软铺垫"), title: (globalThis.__dshTavernT?.("plotCompassPanel.a7de5e5e") ?? "仅作氛围与风声软引导（常规位置注入），不主动打断当前自由对话") },
+  { key: 'guided', label: (globalThis.__dshTavernT?.("plotCompassPanel.8ce67058") ?? "强牵引"), title: (globalThis.__dshTavernT?.("plotCompassPanel.e3584d37") ?? "置底导演级引导（默认）：回应玩家的同时借在场角色或环境契机实质性推进目标节拍") },
+  { key: 'strict', label: (globalThis.__dshTavernT?.("plotCompassPanel.d8050888") ?? "硬性兑现"), title: (globalThis.__dshTavernT?.("plotCompassPanel.ed94dde9") ?? "置底必达裁定：除主角物理受困或明确反向掀桌外，每轮都必须正面推进当前目标节拍，到预计轮数时兑现") }
 ])
 
 const PC_PACE_OPTIONS = Object.freeze([
-  { key: 'foreshadow', label: '只铺垫', title: '侧重前兆感官、试探交锋与悬念蓄势，本轮把局面推至临界点而留白最终摊牌' },
-  { key: 'natural', label: '自然推进', title: '顺应角色性格与现场因果，按预计轮数把当前目标节拍逐轮演透（默认）' },
-  { key: 'climax', label: '尽快引爆', title: '拉满戏剧张力，推动当前节拍或潜藏冲突在本轮正面对撞（多轮节拍可压缩到一轮）' }
+  { key: 'foreshadow', label: (globalThis.__dshTavernT?.("plotCompassPanel.8f1fdcdd") ?? "只铺垫"), title: (globalThis.__dshTavernT?.("plotCompassPanel.2e1977e4") ?? "侧重前兆感官、试探交锋与悬念蓄势，本轮把局面推至临界点而留白最终摊牌") },
+  { key: 'natural', label: (globalThis.__dshTavernT?.("plotCompassPanel.f4054d8d") ?? "自然推进"), title: (globalThis.__dshTavernT?.("plotCompassPanel.46ac6e75") ?? "顺应角色性格与现场因果，按预计轮数把当前目标节拍逐轮演透（默认）") },
+  { key: 'climax', label: (globalThis.__dshTavernT?.("plotCompassPanel.391d28a4") ?? "尽快引爆"), title: (globalThis.__dshTavernT?.("plotCompassPanel.e30ac020") ?? "拉满戏剧张力，推动当前节拍或潜藏冲突在本轮正面对撞（多轮节拍可压缩到一轮）") }
 ])
 
 const PC_MODEL_OPTIONS = Object.freeze([
-  { key: 'background', label: '跟随后台', title: '全局使用当前对话或全局后台模型（所有对话共用）' },
-  { key: 'foreground', label: '跟随前台', title: '全局使用当前对话前台模型（所有对话共用）' },
-  { key: 'independent', label: '独立', title: '为剧情罗盘指定全局独立模型（所有对话共用）' }
+  { key: 'background', label: (globalThis.__dshTavernT?.("settings.4339ab9e") ?? "跟随后台"), title: (globalThis.__dshTavernT?.("plotCompassPanel.aab886dd") ?? "全局使用当前对话或全局后台模型（所有对话共用）") },
+  { key: 'foreground', label: (globalThis.__dshTavernT?.("common.a06f8d4c") ?? "跟随前台"), title: (globalThis.__dshTavernT?.("plotCompassPanel.45fb72f6") ?? "全局使用当前对话前台模型（所有对话共用）") },
+  { key: 'independent', label: (globalThis.__dshTavernT?.("plotCompassPanel.557911d7") ?? "独立"), title: (globalThis.__dshTavernT?.("plotCompassPanel.aedfd3a5") ?? "为剧情罗盘指定全局独立模型（所有对话共用）") }
 ])
 
 const PC_IDLE_TIMEOUT_DEFAULT_SEC = 300
 const PC_IDLE_TIMEOUT_PRESETS = Object.freeze([
-  { value: 180, label: '3 分钟' },
-  { value: 300, label: '5 分钟' },
-  { value: 480, label: '8 分钟' },
-  { value: 600, label: '10 分钟' }
+  { value: 180, label: (globalThis.__dshTavernT?.("plotCompassPanel.ad711772") ?? "3 分钟") },
+  { value: 300, label: (globalThis.__dshTavernT?.("backgroundWait.8c3a079a") ?? "5 分钟") },
+  { value: 480, label: (globalThis.__dshTavernT?.("plotCompassPanel.9d5de8dc") ?? "8 分钟") },
+  { value: 600, label: (globalThis.__dshTavernT?.("plotCompassPanel.a06a86d8") ?? "10 分钟") }
 ])
 
 const PC_ATTACH_PRESET_OPTIONS = Object.freeze([
-  { key: 'off', label: '关闭', title: '不额外附加预设（默认；若本局开启了「后台任务附加预设」则仍随本局设置）' },
-  { key: 'game', label: '跟随本局', title: '将当前对局选用的酒馆预设加入到剧情罗盘发送构建中（不执行预设正则）' },
-  { key: 'custom', label: '指定预设', title: '从预设库选择一个预设加入到剧情罗盘发送构建中（不执行预设正则）' }
+  { key: 'off', label: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("plotCompassPanel.12ea0c9d") ?? "不额外附加预设（默认；若本局开启了「后台任务附加预设」则仍随本局设置）") },
+  { key: 'game', label: (globalThis.__dshTavernT?.("plotCompassPanel.3d6c5ae6") ?? "跟随本局"), title: (globalThis.__dshTavernT?.("plotCompassPanel.2e697d2c") ?? "将当前对局选用的酒馆预设加入到剧情罗盘发送构建中（不执行预设正则）") },
+  { key: 'custom', label: (globalThis.__dshTavernT?.("plotCompassPanel.6a769b97") ?? "指定预设"), title: (globalThis.__dshTavernT?.("plotCompassPanel.913b62ff") ?? "从预设库选择一个预设加入到剧情罗盘发送构建中（不执行预设正则）") }
 ])
 
 const PC_AUTO_UPDATE_PRESETS = Object.freeze([
-  { value: 0, label: '关闭' },
-  { value: 3, label: '每 3 楼' },
-  { value: 5, label: '每 5 楼' },
-  { value: 10, label: '每 10 楼' }
+  { value: 0, label: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭") },
+  { value: 3, label: (globalThis.__dshTavernT?.("plotCompassPanel.8f3caebd") ?? "每 3 楼") },
+  { value: 5, label: (globalThis.__dshTavernT?.("plotCompassPanel.c9072345") ?? "每 5 楼") },
+  { value: 10, label: (globalThis.__dshTavernT?.("plotCompassPanel.02dd1345") ?? "每 10 楼") }
 ])
 
 const PC_MAX_ROUTES_DEFAULT = 4
 const PC_MAX_ROUTES_MIN = 1
 const PC_MAX_ROUTES_MAX = 10
 const PC_MAX_ROUTES_PRESETS = Object.freeze([
-  { value: 2, label: '2 条' },
-  { value: 3, label: '3 条' },
-  { value: 4, label: '4 条' },
-  { value: 6, label: '6 条' }
+  { value: 2, label: (globalThis.__dshTavernT?.("plotCompassPanel.56db6848") ?? "2 条") },
+  { value: 3, label: (globalThis.__dshTavernT?.("plotCompassPanel.f275d61b") ?? "3 条") },
+  { value: 4, label: (globalThis.__dshTavernT?.("plotCompassPanel.04aa9f44") ?? "4 条") },
+  { value: 6, label: (globalThis.__dshTavernT?.("plotCompassPanel.402881cf") ?? "6 条") }
 ])
 
 const PC_GOAL_HORIZON_OPTIONS = Object.freeze([
   {
     key: 'shortTerm',
-    label: '短期',
-    span: '2–5 轮',
-    placeholder: '输入短期目标结果（2–5 轮内达成，如：本幕内说服苏晚交出残图并暂时结盟）',
-    hint: '短期目标（2–5 轮）：后续生成的近期所有分支路线都将殊途同归导向达成此结果，中长期路线以此结果为既定起点顺延。',
-    title: '短期目标（2–5 轮）：近期所有路线直接导向达成此结果，中长期路线以此为起点顺延'
+    label: (globalThis.__dshTavernT?.("plotCompassPanel.7a478fdf") ?? "短期"),
+    span: (globalThis.__dshTavernT?.("plotCompassPanel.2130a81d") ?? "2–5 轮"),
+    placeholder: (globalThis.__dshTavernT?.("plotCompassPanel.dfecf299") ?? "输入短期目标结果（2–5 轮内达成，如：本幕内说服苏晚交出残图并暂时结盟）"),
+    hint: (globalThis.__dshTavernT?.("plotCompassPanel.7910e7fe") ?? "短期目标（2–5 轮）：后续生成的近期所有分支路线都将殊途同归导向达成此结果，中长期路线以此结果为既定起点顺延。"),
+    title: (globalThis.__dshTavernT?.("plotCompassPanel.3050a505") ?? "短期目标（2–5 轮）：近期所有路线直接导向达成此结果，中长期路线以此为起点顺延")
   },
   {
     key: 'midTerm',
-    label: '中期',
-    span: '5–20 轮',
-    placeholder: '输入中期目标结果（5–20 轮篇章达成，如：在武林大会揭穿盟主伪善面目并全身而退）',
-    hint: '中期目标（5–20 轮）：短期路线作为先导阶梯为其铺垫蓄势，中期所有篇章路线均收束达成此结果，长期以此为基石顺延。',
-    title: '中期目标（5–20 轮）：短期路线为其铺垫蓄势，中期所有篇章路线汇聚达成此结果'
+    label: (globalThis.__dshTavernT?.("plotCompassPanel.f47d512e") ?? "中期"),
+    span: (globalThis.__dshTavernT?.("plotCompassPanel.68beba6b") ?? "5–20 轮"),
+    placeholder: (globalThis.__dshTavernT?.("plotCompassPanel.0caf101a") ?? "输入中期目标结果（5–20 轮篇章达成，如：在武林大会揭穿盟主伪善面目并全身而退）"),
+    hint: (globalThis.__dshTavernT?.("plotCompassPanel.903565f9") ?? "中期目标（5–20 轮）：短期路线作为先导阶梯为其铺垫蓄势，中期所有篇章路线均收束达成此结果，长期以此为基石顺延。"),
+    title: (globalThis.__dshTavernT?.("plotCompassPanel.30f4bb6b") ?? "中期目标（5–20 轮）：短期路线为其铺垫蓄势，中期所有篇章路线汇聚达成此结果")
   },
   {
     key: 'longTerm',
-    label: '长期',
-    span: '终局结果',
-    placeholder: '输入长期目标结果（20+ 轮至终局达成，如：查明当年灭门真相，携手重开北岭山门）',
-    hint: '长期目标（20+ 轮至终局）：短中期路线层层铺路搭桥，长期所有终局蓝图均导向达成此目标结果（严禁生成背离该结局的分支）。',
-    title: '长期目标（20+ 轮至终局）：短中期路线层层铺路，长期所有终局蓝图均导向达成此目标结果'
+    label: (globalThis.__dshTavernT?.("plotCompassPanel.527a5685") ?? "长期"),
+    span: (globalThis.__dshTavernT?.("plotCompassPanel.07cc867b") ?? "终局结果"),
+    placeholder: (globalThis.__dshTavernT?.("plotCompassPanel.8fe2d51c") ?? "输入长期目标结果（20+ 轮至终局达成，如：查明当年灭门真相，携手重开北岭山门）"),
+    hint: (globalThis.__dshTavernT?.("plotCompassPanel.fb0c5946") ?? "长期目标（20+ 轮至终局）：短中期路线层层铺路搭桥，长期所有终局蓝图均导向达成此目标结果（严禁生成背离该结局的分支）。"),
+    title: (globalThis.__dshTavernT?.("plotCompassPanel.22476e10") ?? "长期目标（20+ 轮至终局）：短中期路线层层铺路，长期所有终局蓝图均导向达成此目标结果")
   }
 ])
 
 const PC_NOVEL_MODES = Object.freeze([
   {
     key: 'adapt_structure',
-    label: '结构化用',
-    title: '脱壳移植：剥离原著人名与设定，只吸收其冲突引擎、阻力设计与反转手法融入本局'
+    label: (globalThis.__dshTavernT?.("plotCompassPanel.942f67c5") ?? "结构化用"),
+    title: (globalThis.__dshTavernT?.("plotCompassPanel.bc63da20") ?? "脱壳移植：剥离原著人名与设定，只吸收其冲突引擎、阻力设计与反转手法融入本局")
   },
   {
     key: 'track_arc',
-    label: '顺轨改编',
-    title: '游标推进：按原著桥段顺序改编嫁接，今期完成后自动顺延，玩家偏离时自适应重接'
+    label: (globalThis.__dshTavernT?.("plotCompassPanel.075f3edb") ?? "顺轨改编"),
+    title: (globalThis.__dshTavernT?.("plotCompassPanel.745cd650") ?? "游标推进：按原著桥段顺序改编嫁接，今期完成后自动顺延，玩家偏离时自适应重接")
   }
 ])
 
 const PC_NOVEL_WEIGHTS = Object.freeze([
-  { key: 'light', label: '轻度启发', title: '每层仅 1 条路线借鉴小说手法，正文轻度融入笔法质感，其余保留自由发散' },
-  { key: 'balanced', label: '主骨半配', title: '约半数路线吸收参考骨架与阻力设计，正文与候选项同步融入对话博弈与节奏（默认）' },
-  { key: 'strong', label: '核心骨架', title: '大部分路线围绕参考骨架展开，正文与候选项强对齐参考笔法与张力节律' }
+  { key: 'light', label: (globalThis.__dshTavernT?.("plotCompassPanel.225591d4") ?? "轻度启发"), title: (globalThis.__dshTavernT?.("plotCompassPanel.127dc59a") ?? "每层仅 1 条路线借鉴小说手法，正文轻度融入笔法质感，其余保留自由发散") },
+  { key: 'balanced', label: (globalThis.__dshTavernT?.("plotCompassPanel.5eb9a9a3") ?? "主骨半配"), title: (globalThis.__dshTavernT?.("plotCompassPanel.1e1e4e3b") ?? "约半数路线吸收参考骨架与阻力设计，正文与候选项同步融入对话博弈与节奏（默认）") },
+  { key: 'strong', label: (globalThis.__dshTavernT?.("plotCompassPanel.a52b3424") ?? "核心骨架"), title: (globalThis.__dshTavernT?.("plotCompassPanel.bd7f0a08") ?? "大部分路线围绕参考骨架展开，正文与候选项强对齐参考笔法与张力节律") }
 ])
 
 const PC_NOVEL_BATCH_PRESETS = Object.freeze([
-  { key: '1', value: 1, label: '单段 (~0.8万字)', title: '仅拆解 1 批（16 块），快速试看效果' },
-  { key: '4', value: 4, label: '4段 (~3.2万字)', title: '连续拆解 4 批（约 64 块），覆盖完整开篇至首个高潮（推荐）' },
-  { key: '10', value: 10, label: '10段 (~8万字)', title: '连续拆解 10 批（约 160 块），深入覆盖多个大篇章' },
-  { key: 'all', value: 'all', label: '连拆全书', title: '顺序连续拆完全书（单书最多保留 160 个戏剧单元，可随时取消并保留已拆成果）' }
+  { key: '1', value: 1, label: (globalThis.__dshTavernT?.("plotCompassPanel.377971ee") ?? "单段 (~0.8万字)"), title: (globalThis.__dshTavernT?.("plotCompassPanel.23765021") ?? "仅拆解 1 批（16 块），快速试看效果") },
+  { key: '4', value: 4, label: (globalThis.__dshTavernT?.("plotCompassPanel.3c114272") ?? "4段 (~3.2万字)"), title: (globalThis.__dshTavernT?.("plotCompassPanel.0c06a52a") ?? "连续拆解 4 批（约 64 块），覆盖完整开篇至首个高潮（推荐）") },
+  { key: '10', value: 10, label: (globalThis.__dshTavernT?.("plotCompassPanel.6ea935ff") ?? "10段 (~8万字)"), title: (globalThis.__dshTavernT?.("plotCompassPanel.54c2beec") ?? "连续拆解 10 批（约 160 块），深入覆盖多个大篇章") },
+  { key: 'all', value: 'all', label: (globalThis.__dshTavernT?.("plotCompassPanel.045adf36") ?? "连拆全书"), title: (globalThis.__dshTavernT?.("plotCompassPanel.90f75f9d") ?? "顺序连续拆完全书（单书最多保留 160 个戏剧单元，可随时取消并保留已拆成果）") }
 ])
 
 const PC_BRAINSTORM_QUICK_PROMPTS = Object.freeze([
-  { label: '🔍 挖掘未触发暗线', text: '结合人物卡与未触发的世界书暗线，现在还有哪些可以自然引出的隐蔽伏笔或第三方变数？' },
-  { label: '⚡ 加一个冲突反转', text: '帮我构思一个出人意料但符合前文因果的冲突反转，让当前局面张力拉满。' },
-  { label: '🎭 探讨角色真实动机', text: '从在场角色的立场和隐藏私心出发，分析他们接下来最可能做出的试探或反制。' },
-  { label: '🗝️ 设计破局契机', text: '给我 2 个不生硬、能借现场环境或道具顺势触发的破局切入点。' }
+  { label: (globalThis.__dshTavernT?.("plotCompassPanel.d988b224") ?? "🔍 挖掘未触发暗线"), text: (globalThis.__dshTavernT?.("plotCompassPanel.27210d70") ?? "结合人物卡与未触发的世界书暗线，现在还有哪些可以自然引出的隐蔽伏笔或第三方变数？") },
+  { label: (globalThis.__dshTavernT?.("plotCompassPanel.94baa083") ?? "⚡ 加一个冲突反转"), text: (globalThis.__dshTavernT?.("plotCompassPanel.880a51b3") ?? "帮我构思一个出人意料但符合前文因果的冲突反转，让当前局面张力拉满。") },
+  { label: (globalThis.__dshTavernT?.("plotCompassPanel.f68f77e8") ?? "🎭 探讨角色真实动机"), text: (globalThis.__dshTavernT?.("plotCompassPanel.d8dca32a") ?? "从在场角色的立场和隐藏私心出发，分析他们接下来最可能做出的试探或反制。") },
+  { label: (globalThis.__dshTavernT?.("plotCompassPanel.0df57bd1") ?? "🗝️ 设计破局契机"), text: (globalThis.__dshTavernT?.("plotCompassPanel.0012148b") ?? "给我 2 个不生硬、能借现场环境或道具顺势触发的破局切入点。") }
 ])
 
 const PC_FOCUSED_QUICK_PROMPTS = Object.freeze([
-  { label: '🎭 给反派加反制', text: '在这条路线里，对手或障碍方如果察觉了主角意图，会如何顺水推舟反制？请给一个更有博弈感的阻力升级方案。' },
-  { label: '🔥 压缩为1轮爆发', text: '如果想把这条路线的核心冲突压缩到 1 轮内正面爆发，节拍和达成标志应该怎么调整？' },
-  { label: '🪝 埋中期伏笔', text: '在推进这条路线时，怎么顺手埋下一条能在中期篇章引爆的暗线伏笔？' },
-  { label: '🔀 改和解分支', text: '如果不想硬碰硬，把这条路线改写成「表面针锋相对、暗中达成交易或和解」的走向，应该怎么设计节拍？' }
+  { label: (globalThis.__dshTavernT?.("plotCompassPanel.d1595946") ?? "🎭 给反派加反制"), text: (globalThis.__dshTavernT?.("plotCompassPanel.043cee14") ?? "在这条路线里，对手或障碍方如果察觉了主角意图，会如何顺水推舟反制？请给一个更有博弈感的阻力升级方案。") },
+  { label: (globalThis.__dshTavernT?.("plotCompassPanel.f4452dc7") ?? "🔥 压缩为1轮爆发"), text: (globalThis.__dshTavernT?.("plotCompassPanel.377372a9") ?? "如果想把这条路线的核心冲突压缩到 1 轮内正面爆发，节拍和达成标志应该怎么调整？") },
+  { label: (globalThis.__dshTavernT?.("plotCompassPanel.9c0d691b") ?? "🪝 埋中期伏笔"), text: (globalThis.__dshTavernT?.("plotCompassPanel.b5cb0f6f") ?? "在推进这条路线时，怎么顺手埋下一条能在中期篇章引爆的暗线伏笔？") },
+  { label: (globalThis.__dshTavernT?.("plotCompassPanel.113dde8c") ?? "🔀 改和解分支"), text: (globalThis.__dshTavernT?.("plotCompassPanel.afc803da") ?? "如果不想硬碰硬，把这条路线改写成「表面针锋相对、暗中达成交易或和解」的走向，应该怎么设计节拍？") }
 ])
 
 /* 详细说明文案（与命运之骰同风格：分点分段，覆盖机制、各档差异与实用建议） */
 const PC_HELP = Object.freeze({
   overview: [
-    '剧情罗盘是后台多路线编剧助手：结合人物卡设定、当前剧情进展、MVU 变量与未触发的世界书暗线，推演「今期（2–5 轮）」「中期（5–20 轮）」「长期（终局蓝图）」三个时间跨度的分支路线。',
-    '你可以随时「点亮」任意跨度的路线作为本局导向，系统会按设定的约束力度与推进节奏将其融入后续正文与下一步候选项角标；也可一键「分叉试玩」克隆平行存档体验不同走向。',
-    '顶栏总开关仅控制当前这一局是否启用剧情罗盘；关闭后已生成的路线会安全保留，随时可重新开启继续使用。',
-    '面板分为「路线」（配置游玩类型与目标导向、查看路线、点亮锚定与逐层拆解）、「脑爆」（独立编剧搭档对话台，支持带入指定路线聚焦细化并一键落盘）、「小说」（参考小说拆书与顺轨改编）和「设置」（约束力度、节奏、盲盒防剧透、自动更新、条目上限与推演模型）四页，所有 ? 均可点开查看详细说明。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.14211f18") ?? "剧情罗盘是后台多路线编剧助手：结合人物卡设定、当前剧情进展、MVU 变量与未触发的世界书暗线，推演「今期（2–5 轮）」「中期（5–20 轮）」「长期（终局蓝图）」三个时间跨度的分支路线。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.32a89029") ?? "你可以随时「点亮」任意跨度的路线作为本局导向，系统会按设定的约束力度与推进节奏将其融入后续正文与下一步候选项角标；也可一键「分叉试玩」克隆平行存档体验不同走向。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.da043638") ?? "顶栏总开关仅控制当前这一局是否启用剧情罗盘；关闭后已生成的路线会安全保留，随时可重新开启继续使用。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.64b60083") ?? "面板分为「路线」（配置游玩类型与目标导向、查看路线、点亮锚定与逐层拆解）、「脑爆」（独立编剧搭档对话台，支持带入指定路线聚焦细化并一键落盘）、「小说」（参考小说拆书与顺轨改编）和「设置」（约束力度、节奏、盲盒防剧透、自动更新、条目上限与推演模型）四页，所有 ? 均可点开查看详细说明。")
   ].join('\n'),
 
   brainstorm: [
-    '独立「脑爆」页签是你的编剧搭档对话台：你可以自由讨论灵感、追问伏笔或试探转折，AI 会结合人设、现场定格与世界书暗线给出方案，不会直接覆盖当前已生成的路线卡片。',
-    '输入框上方的建议胶囊会由模型结合最新剧情、当前讨论与聚焦路线实时预测生成，点击即可直接发送，也可点右侧「↻」随时换一批。',
-    '你也可以在「路线」页点击任意卡片的「💬 带此路线去脑爆」，将指定路线的节拍与阻力上下文带入本页进行聚焦细化。',
-    '聊出满意思路后，点回复下方的「✨ 应用为今期」「✦ 应用为全局」或「设为微调引导」即可落盘生效；若不想聊天只想直接重推，点输入栏的「✨ 直接重推」即可按当前方向刷新路线。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.f270220f") ?? "独立「脑爆」页签是你的编剧搭档对话台：你可以自由讨论灵感、追问伏笔或试探转折，AI 会结合人设、现场定格与世界书暗线给出方案，不会直接覆盖当前已生成的路线卡片。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.7f3dfc33") ?? "输入框上方的建议胶囊会由模型结合最新剧情、当前讨论与聚焦路线实时预测生成，点击即可直接发送，也可点右侧「↻」随时换一批。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.b974b371") ?? "你也可以在「路线」页点击任意卡片的「💬 带此路线去脑爆」，将指定路线的节拍与阻力上下文带入本页进行聚焦细化。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.9dd44fb8") ?? "聊出满意思路后，点回复下方的「✨ 应用为今期」「✦ 应用为全局」或「设为微调引导」即可落盘生效；若不想聊天只想直接重推，点输入栏的「✨ 直接重推」即可按当前方向刷新路线。")
   ].join('\n'),
 
   funnel: [
-    '这里汇总本局所有正在生效的剧情导向（目标导向 + 今期 / 中期 / 长期已点亮路线），点击任意胶囊可快速切到对应跨度查看卡片详情。',
-    '每个今期节拍都标有预计轮数，这里会显示当前节拍已演到第几轮；若点亮的节拍超出预计轮数仍未达成（未标轮数的旧节拍按连续 2 轮计，且约束力度不是「软铺垫」），系统会自动亮起「⚡ 停滞加压中」标记，在下轮适当加强破局推力，防止剧情原地打转。',
-    '点「✏️ 微调引导」可在不重推路线的前提下，临时补充一句导演侧重点（例如「本段多给对话交锋与误会，先别点破真相」），下轮正文立即生效；点「生成联动候选项」可立即刷新带路线角标的下一步行动建议。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.07116b2e") ?? "这里汇总本局所有正在生效的剧情导向（目标导向 + 今期 / 中期 / 长期已点亮路线），点击任意胶囊可快速切到对应跨度查看卡片详情。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.b1257a9c") ?? "每个今期节拍都标有预计轮数，这里会显示当前节拍已演到第几轮；若点亮的节拍超出预计轮数仍未达成（未标轮数的旧节拍按连续 2 轮计，且约束力度不是「软铺垫」），系统会自动亮起「⚡ 停滞加压中」标记，在下轮适当加强破局推力，防止剧情原地打转。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.f2fb6565") ?? "点「✏️ 微调引导」可在不重推路线的前提下，临时补充一句导演侧重点（例如「本段多给对话交锋与误会，先别点破真相」），下轮正文立即生效；点「生成联动候选项」可立即刷新带路线角标的下一步行动建议。")
   ].join('\n'),
 
   horizons: [
-    '今期（2–5 轮）：聚焦眼前这一幕的破局方向，每条路线拆成 2–3 个多轮推进节拍，各自标注预计轮数、阻力与达成标志；点亮后直接联动下一步候选项角标，正文出现达成标志时自动打勾，也可手动点选调整进度。',
-    '中期（5–20 轮）：规划篇章级转折、隐藏支线与阶段里程碑（入线 → 升级 → 抉择 → 高潮），可点「拆解今期 ↘」把选中的中期篇章细化成眼前的今期路线。',
-    '长期（终局蓝图）：给出多结局命运假想与达成前置拐点；点亮长期路线时，前台正文只会收到无剧透的「防剧透暗流指引」，营造宿命氛围而不抢跑结局。可点「拆解中期 ↘」逐层落地。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.7329ca0c") ?? "今期（2–5 轮）：聚焦眼前这一幕的破局方向，每条路线拆成 2–3 个多轮推进节拍，各自标注预计轮数、阻力与达成标志；点亮后直接联动下一步候选项角标，正文出现达成标志时自动打勾，也可手动点选调整进度。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.05f4082b") ?? "中期（5–20 轮）：规划篇章级转折、隐藏支线与阶段里程碑（入线 → 升级 → 抉择 → 高潮），可点「拆解今期 ↘」把选中的中期篇章细化成眼前的今期路线。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.ef7f1903") ?? "长期（终局蓝图）：给出多结局命运假想与达成前置拐点；点亮长期路线时，前台正文只会收到无剧透的「防剧透暗流指引」，营造宿命氛围而不抢跑结局。可点「拆解中期 ↘」逐层落地。")
   ].join('\n'),
 
   settingsSection: [
-    '这一区控制本局剧情罗盘的约束力度、推进节奏、盲盒防剧透、自动更新间隔与每层条目上限；每改一项即时生效并自动保存，无需额外提交。',
-    '除「推演模型」为所有对话全局共用外，其余偏好均按当前对局独立保存，不同人物卡和存档可各自采用不同玩法。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.be4e0d91") ?? "这一区控制本局剧情罗盘的约束力度、推进节奏、盲盒防剧透、自动更新间隔与每层条目上限；每改一项即时生效并自动保存，无需额外提交。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.7449e91d") ?? "除「推演模型」为所有对话全局共用外，其余偏好均按当前对局独立保存，不同人物卡和存档可各自采用不同玩法。")
   ].join('\n'),
 
   archetypes: [
-    '决定 AI 推演分支路线时优先发散哪些戏剧维度（如情感拉扯、权谋博弈、悬疑调查、修罗场、经营养成等）。',
-    '未手动指定时，推演会自动根据人物卡与当前剧情识别题材；手动锁定 1–5 个标签后，后续推演与刷新会严格围绕这些流派展开。支持点选预设或输入最多 16 字的自定义流派。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.7f064797") ?? "决定 AI 推演分支路线时优先发散哪些戏剧维度（如情感拉扯、权谋博弈、悬疑调查、修罗场、经营养成等）。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.b7475047") ?? "未手动指定时，推演会自动根据人物卡与当前剧情识别题材；手动锁定 1–5 个标签后，后续推演与刷新会严格围绕这些流派展开。支持点选预设或输入最多 16 字的自定义流派。")
   ].join('\n'),
 
   goal: [
-    '默认未设置时，罗盘会发散出风格迥异的多结局自由剧情树；设定「目标导向」后，后续生成的分支路线会「殊途同归」全部收束导向你期望的结果。',
-    '短期目标（2–5 轮）：近期所有路线直接导向达成此结果，中长期路线以此为起点顺延。',
-    '中期目标（5–20 轮）：短期路线作为先导阶梯蓄势，中期篇章路线全部汇聚达成此结果。',
-    '长期目标（20+ 轮至终局）：短中期层层铺路搭桥，长期所有终局蓝图均严格导向该结局（不生成背离结局的分支）。支持随时「暂停」恢复自由发散而保留已填内容。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.5b2be084") ?? "默认未设置时，罗盘会发散出风格迥异的多结局自由剧情树；设定「目标导向」后，后续生成的分支路线会「殊途同归」全部收束导向你期望的结果。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.7a1c6826") ?? "短期目标（2–5 轮）：近期所有路线直接导向达成此结果，中长期路线以此为起点顺延。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.01987bbf") ?? "中期目标（5–20 轮）：短期路线作为先导阶梯蓄势，中期篇章路线全部汇聚达成此结果。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.f30746bb") ?? "长期目标（20+ 轮至终局）：短中期层层铺路搭桥，长期所有终局蓝图均严格导向该结局（不生成背离结局的分支）。支持随时「暂停」恢复自由发散而保留已填内容。")
   ].join('\n'),
 
   strength: [
-    '决定已点亮路线（或目标导向）对前台主写作模型的影响强度：',
-    '软铺垫：仅在常规位置注入氛围与风声提示，不主动打断当前自由对话，适合随缘推进、偶尔借灵感的轻度引导。',
-    '强牵引（默认）：置底导演级引导，在充分回应你当前行动的同时，借在场角色或环境契机实质性推进目标节拍，兼顾自由度与推进效率。',
-    '硬性兑现：置底必达裁定，除主角物理受困或明确反向掀桌外，每轮都必须正面推进当前目标节拍，到预计轮数时必须兑现达成标志，适合想快速兑现关键剧情的场合。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.64c0d5fd") ?? "决定已点亮路线（或目标导向）对前台主写作模型的影响强度："),
+    (globalThis.__dshTavernT?.("plotCompassPanel.0f32f0aa") ?? "软铺垫：仅在常规位置注入氛围与风声提示，不主动打断当前自由对话，适合随缘推进、偶尔借灵感的轻度引导。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.6e7cc1c4") ?? "强牵引（默认）：置底导演级引导，在充分回应你当前行动的同时，借在场角色或环境契机实质性推进目标节拍，兼顾自由度与推进效率。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.fba52fe9") ?? "硬性兑现：置底必达裁定，除主角物理受困或明确反向掀桌外，每轮都必须正面推进当前目标节拍，到预计轮数时必须兑现达成标志，适合想快速兑现关键剧情的场合。")
   ].join('\n'),
 
   pace: [
-    '控制当前目标节拍在正文里的展开速度与张力释放方式：',
-    '只铺垫：侧重感官前兆、试探交锋与悬念蓄势，把局面推至临界点而留白最终摊牌，适合慢热拉扯与悬疑铺陈。',
-    '自然推进（默认）：顺应角色性格与现场因果，按预计轮数把当前目标节拍逐轮演透，每轮让阻力真实发作，不急不拖。',
-    '尽快引爆：拉满戏剧张力，推动当前节拍或潜藏冲突在本轮正面对撞（多轮节拍可压缩到一轮完成），适合高燃高潮或快速破冰。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.31ac3b47") ?? "控制当前目标节拍在正文里的展开速度与张力释放方式："),
+    (globalThis.__dshTavernT?.("plotCompassPanel.241707ae") ?? "只铺垫：侧重感官前兆、试探交锋与悬念蓄势，把局面推至临界点而留白最终摊牌，适合慢热拉扯与悬疑铺陈。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.c43e5a13") ?? "自然推进（默认）：顺应角色性格与现场因果，按预计轮数把当前目标节拍逐轮演透，每轮让阻力真实发作，不急不拖。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.3fe064b8") ?? "尽快引爆：拉满戏剧张力，推动当前节拍或潜藏冲突在本轮正面对撞（多轮节拍可压缩到一轮完成），适合高燃高潮或快速破冰。")
   ].join('\n'),
 
   blindBox: [
-    '开启后，所有路线卡片的详细节拍、因果依据、收益风险与终局剧透都会被自动遮罩，仅保留路线标题、方向基调与世界内预兆风声，让你像玩未知剧本一样在正文中亲自探索。',
-    '需要核对某张卡细节时，可随时点击该卡的「👀 临时查看此卡剧透」单独掀开，再点「🙈 收起剧透」恢复遮罩；关闭开关即全体切回明牌模式。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.2ee68f89") ?? "开启后，所有路线卡片的详细节拍、因果依据、收益风险与终局剧透都会被自动遮罩，仅保留路线标题、方向基调与世界内预兆风声，让你像玩未知剧本一样在正文中亲自探索。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.3aeba195") ?? "需要核对某张卡细节时，可随时点击该卡的「👀 临时查看此卡剧透」单独掀开，再点「🙈 收起剧透」恢复遮罩；关闭开关即全体切回明牌模式。")
   ].join('\n'),
 
   attachPreset: [
-    '控制剧情罗盘在推演路线、脑暴对话与拆书发送给模型时，是否将酒馆预设的前／中／后三段提示词加入到请求构建中（不执行预设正则）：',
-    '关闭（默认）：不额外附加预设，保持紧凑高信噪比的独立编剧上下文；若本局在「本局设置 → 功能」中开启了「后台任务附加预设」，仍会遵循本局设置。',
-    '跟随本局：自动将当前对局正在使用的酒馆预设加入到剧情罗盘发送构建中，无需开启全局后台任务预设。',
-    '指定预设：从预设库单独选择一个预设（例如破限预设或专用编剧预设），仅对剧情罗盘生效，不影响其他后台任务。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.9e7b913a") ?? "控制剧情罗盘在推演路线、脑暴对话与拆书发送给模型时，是否将酒馆预设的前／中／后三段提示词加入到请求构建中（不执行预设正则）："),
+    (globalThis.__dshTavernT?.("plotCompassPanel.c11933d8") ?? "关闭（默认）：不额外附加预设，保持紧凑高信噪比的独立编剧上下文；若本局在「本局设置 → 功能」中开启了「后台任务附加预设」，仍会遵循本局设置。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.2018be6b") ?? "跟随本局：自动将当前对局正在使用的酒馆预设加入到剧情罗盘发送构建中，无需开启全局后台任务预设。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.f02c2eb6") ?? "指定预设：从预设库单独选择一个预设（例如破限预设或专用编剧预设），仅对剧情罗盘生效，不影响其他后台任务。")
   ].join('\n'),
 
   autoUpdate: [
-    '设置每隔多少楼回合结算后，后台自动执行一次全层演进刷新，让路线进度与最新剧情保持同步，不影响继续对话。',
-    '关闭（默认）：仅在你手动点「全局演进刷新」或触发归卷时更新，最省模型调用。',
-    '可选每 3 / 5 / 10 楼预设，或点「自定义」输入 1–100 之间的任意整数楼数；开启后会实时显示距离下次全局刷新的剩余楼数。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.c36c003a") ?? "设置每隔多少楼回合结算后，后台自动执行一次全层演进刷新，让路线进度与最新剧情保持同步，不影响继续对话。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.a24d5092") ?? "关闭（默认）：仅在你手动点「全局演进刷新」或触发归卷时更新，最省模型调用。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.d6957ff3") ?? "可选每 3 / 5 / 10 楼预设，或点「自定义」输入 1–100 之间的任意整数楼数；开启后会实时显示距离下次全局刷新的剩余楼数。")
   ].join('\n'),
 
   maxRoutes: [
-    '控制今期、中期、长期每个时间跨度每次推演与保留的路线条目上限，支持 1–10 条，默认 4 条。',
-    '调小（如 2–3 条）可让路线更聚焦、推演更快、面板更清爽；调大（如 6 条）可获得更丰富的分支脑洞与多结局对比。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.c693a1c6") ?? "控制今期、中期、长期每个时间跨度每次推演与保留的路线条目上限，支持 1–10 条，默认 4 条。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.1f4f5d3f") ?? "调小（如 2–3 条）可让路线更聚焦、推演更快、面板更清爽；调大（如 6 条）可获得更丰富的分支脑洞与多结局对比。")
   ].join('\n'),
 
   model: [
-    '指定剧情罗盘执行路线推演与脑暴对话所用的模型，此项为全局设置，所有对话共用：',
-    '跟随后台（默认）：复用当前对话或全局后台模型，兼顾速度与开销。',
-    '跟随前台：复用当前对话的主写作前台模型，文风与人物理解最一致，但耗时与成本较高。',
-    '独立：为剧情罗盘单独指定一个服务商/模型（及可选推理强度），不受前后台模型切换影响。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.c743b823") ?? "指定剧情罗盘执行路线推演与脑暴对话所用的模型，此项为全局设置，所有对话共用："),
+    (globalThis.__dshTavernT?.("plotCompassPanel.dc58a2bd") ?? "跟随后台（默认）：复用当前对话或全局后台模型，兼顾速度与开销。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.4e085163") ?? "跟随前台：复用当前对话的主写作前台模型，文风与人物理解最一致，但耗时与成本较高。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.76500537") ?? "独立：为剧情罗盘单独指定一个服务商/模型（及可选推理强度），不受前后台模型切换影响。")
   ].join('\n'),
 
   idleTimeout: [
-    '控制剧情罗盘单次推演/脑暴/拆书在连续无有效输出（思考、正文或工具调用）多久后停止等待，默认 5 分钟（300 秒），全局生效。',
-    '若使用深度思考模型、隐藏推理模型或排队较慢的中转 API，可适当调大到 8 或 10 分钟。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.4a5f2dc5") ?? "控制剧情罗盘单次推演/脑暴/拆书在连续无有效输出（思考、正文或工具调用）多久后停止等待，默认 5 分钟（300 秒），全局生效。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.02958895") ?? "若使用深度思考模型、隐藏推理模型或排队较慢的中转 API，可适当调大到 8 或 10 分钟。")
   ].join('\n'),
 
   debugLogs: [
-    '记录本局最近 8 次剧情罗盘推演、脑暴与拆书的实际执行明细：包含所用模型、耗时、首字延迟、帧统计（有效块/空白块）、模型思考过程、实际正文输出、工具调用及未闭合的流式参数与事件时间线。',
-    '失败告警关闭后日志仍会保留，可随时展开排查或一键复制，也可以直接跳转到子代理轨迹查看完整上下文。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.d040fbd5") ?? "记录本局最近 8 次剧情罗盘推演、脑暴与拆书的实际执行明细：包含所用模型、耗时、首字延迟、帧统计（有效块/空白块）、模型思考过程、实际正文输出、工具调用及未闭合的流式参数与事件时间线。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.be9a7b6e") ?? "失败告警关闭后日志仍会保留，可随时展开排查或一键复制，也可以直接跳转到子代理轨迹查看完整上下文。")
   ].join('\n'),
 
   novelRef: [
-    '把参考小说当作「编剧结构与写作技法导师」而非生搬硬套的剧本：支持「结构化用（脱壳移植）」与「顺轨改编（游标推进）」两种模式，每局对话独立决定是否勾选启用。',
-    '启用后会立即向正文与候选项注入脱敏后的笔法质感、对话潜台词与阻力节奏参考（零书名、零原著专有名词）；点击重推路线则会把单元节拍与摩擦阻力深度揉入多路线规划。',
-    '推演时严格遵守优先级：当前现场事实 > 玩家目标导向（若开启）> 参考小说骨架，并自动屏蔽原著专有名词防止串戏。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.4ddeea9c") ?? "把参考小说当作「编剧结构与写作技法导师」而非生搬硬套的剧本：支持「结构化用（脱壳移植）」与「顺轨改编（游标推进）」两种模式，每局对话独立决定是否勾选启用。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.e60e5c5e") ?? "启用后会立即向正文与候选项注入脱敏后的笔法质感、对话潜台词与阻力节奏参考（零书名、零原著专有名词）；点击重推路线则会把单元节拍与摩擦阻力深度揉入多路线规划。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.131ef5a6") ?? "推演时严格遵守优先级：当前现场事实 > 玩家目标导向（若开启）> 参考小说骨架，并自动屏蔽原著专有名词防止串戏。")
   ].join('\n'),
 
   novelMode: [
-    '结构化用（脱壳移植）：彻底剥离原著人名与设定，只吸收其冲突引擎、笔法对话、博弈阻力（friction）与反转节奏，按所选比重自适应融入本局。',
-    '顺轨改编（游标推进）：按原著脱敏桥段顺序推进，今期路线达成后自动前移游标；若因你的操作大幅偏离，下次推演会自动改写或跳过并记录嫁接说明。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.cc4d0706") ?? "结构化用（脱壳移植）：彻底剥离原著人名与设定，只吸收其冲突引擎、笔法对话、博弈阻力（friction）与反转节奏，按所选比重自适应融入本局。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.f8184eeb") ?? "顺轨改编（游标推进）：按原著脱敏桥段顺序推进，今期路线达成后自动前移游标；若因你的操作大幅偏离，下次推演会自动改写或跳过并记录嫁接说明。")
   ].join('\n'),
 
   novelCursor: [
-    '顺轨改编模式下会记录当前演到的骨架单元序号；支持手动上/下一单元微调、点击目录跳转或重置起点。',
-    '当已拆书的长篇小说快演到当前已解析末尾时，系统会在结算后自动尝试续拆下一段，也可随时手动点「续拆一段」或「连拆余下」。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.c401ff5e") ?? "顺轨改编模式下会记录当前演到的骨架单元序号；支持手动上/下一单元微调、点击目录跳转或重置起点。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.18a820ca") ?? "当已拆书的长篇小说快演到当前已解析末尾时，系统会在结算后自动尝试续拆下一段，也可随时手动点「续拆一段」或「连拆余下」。")
   ].join('\n'),
 
   novelLibrary: [
-    '全局叙事骨架库跨所有人物卡和对话共用：既可从「剧本库」按需连拆多段、拆完全书或跳过开篇从指定块起拆（不复制原文到插件存档），也可直接粘贴 200–30,000 字片段一次连续拆完。',
-    '拆书会剥离原著专有名词，但保留具体的笔法质感、对话潜台词拉扯、分步张力节拍与演出抓手，每拆完一批即刻落盘，中途取消也不会丢失进度。'
+    (globalThis.__dshTavernT?.("plotCompassPanel.a2cf757f") ?? "全局叙事骨架库跨所有人物卡和对话共用：既可从「剧本库」按需连拆多段、拆完全书或跳过开篇从指定块起拆（不复制原文到插件存档），也可直接粘贴 200–30,000 字片段一次连续拆完。"),
+    (globalThis.__dshTavernT?.("plotCompassPanel.1679e554") ?? "拆书会剥离原著专有名词，但保留具体的笔法质感、对话潜台词拉扯、分步张力节拍与演出抓手，每拆完一批即刻落盘，中途取消也不会丢失进度。")
   ].join('\n')
 })
 
@@ -299,7 +299,7 @@ function pcHelpLines(text) {
 }
 
 function pcHelpTitle(title) {
-  return typeof title === 'string' || typeof title === 'number' ? String(title) : '详细说明'
+  return typeof title === 'string' || typeof title === 'number' ? String(title) : (globalThis.__dshTavernT?.("common.bee77cb7") ?? "详细说明")
 }
 
 function pcHasHelp(help) {
@@ -315,13 +315,13 @@ function pcRevealHelp(open, node) {
 function PcHelpToggle(props) {
   const { title, open, onToggle } = props || {}
   const plain = pcHelpTitle(title)
-  const label = '查看说明：' + plain
+  const label = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.90cb990e", { p0: plain }) : ('查看说明：' + plain))
   return h('button', {
     type: 'button',
     className: 'pc-help-btn' + (open ? ' is-open' : ''),
     'aria-label': label,
     'aria-expanded': open ? 'true' : 'false',
-    title: open ? '收起说明：' + plain : label,
+    title: open ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c968266c", { p0: plain }) : ('收起说明：' + plain)) : label,
     onClick: event => {
       if (event && typeof event.preventDefault === 'function') event.preventDefault()
       if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
@@ -349,16 +349,16 @@ function pcHelpPop(title, help, onClose, ref) {
       h('button', {
         type: 'button',
         className: 'pc-help-close',
-        'aria-label': '收起说明',
+        'aria-label': (globalThis.__dshTavernT?.("common.f1f1a3ab") ?? "收起说明"),
         onClick: event => {
           stop(event)
           if (typeof onClose === 'function') onClose()
         }
-      }, '收起')),
+      }, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
     h('div', { className: 'pc-help-pop-body' },
       lines.length
         ? lines.map((line, idx) => h('p', { key: idx, className: 'pc-help-line' }, String(line)))
-        : h('p', { className: 'pc-help-line' }, '暂无说明')))
+        : h('p', { className: 'pc-help-line' }, (globalThis.__dshTavernT?.("common.6dd28f40") ?? "暂无说明"))))
 }
 
 function PcBtn(props) {
@@ -398,7 +398,7 @@ function PcSwitch({ label, checked, disabled, onChange }) {
   return h('button', {
     type: 'button',
     role: 'switch',
-    'aria-label': label || '开关',
+    'aria-label': label || (globalThis.__dshTavernT?.("dataPicker.d7716c4a") ?? "开关"),
     'aria-checked': checked ? 'true' : 'false',
     disabled: Boolean(disabled),
     className: 'pc-switch' + (checked ? ' is-on' : ''),
@@ -564,10 +564,10 @@ function pcStageTurns(step) {
 
 function pcMidPhaseLabel(index, total) {
   if (total <= 1) return ''
-  if (index === total - 1) return '高潮'
-  if (total >= 3 && index === total - 2) return '抉择'
-  if (index === 0) return '入线'
-  return '升级'
+  if (index === total - 1) return (globalThis.__dshTavernT?.("plotCompassPanel.d56beaf0") ?? "高潮")
+  if (total >= 3 && index === total - 2) return (globalThis.__dshTavernT?.("plotCompassPanel.94665886") ?? "抉择")
+  if (index === 0) return (globalThis.__dshTavernT?.("plotCompassPanel.4379eca6") ?? "入线")
+  return (globalThis.__dshTavernT?.("playControls.2e8e7095") ?? "升级")
 }
 
 function pcActiveCompassSummary(compass) {
@@ -783,11 +783,11 @@ function PcMarkdownText({ text }) {
 
 async function pcCall(ui, name, args) {
   if (!ui || typeof ui.callHost !== 'function') {
-    throw new Error('当前宿主版本不支持插件后端调用')
+    throw new Error((globalThis.__dshTavernT?.("plotCompassPanel.ce6974fa") ?? "当前宿主版本不支持插件后端调用"))
   }
   const res = await ui.callHost(name, args || {})
   if (res && typeof res === 'object' && res.ok === false) {
-    throw new Error(res.error || '操作失败')
+    throw new Error(res.error || (globalThis.__dshTavernT?.("main.09e424b5") ?? "操作失败"))
   }
   return res || {}
 }
@@ -978,21 +978,21 @@ function usePcPanelVisible(gameId) {
 }
 
 function pcTaskFailureTitle(scope) {
-  if (scope === 'chat') return '剧情罗盘脑暴失败'
-  if (scope === 'shortTerm') return '今期路线生成失败'
-  if (scope === 'midTerm') return '中期路线生成失败'
-  if (scope === 'longTerm') return '长期路线生成失败'
-  return '剧情罗盘生成失败'
+  if (scope === 'chat') return (globalThis.__dshTavernT?.("plotCompassPanel.1b6f718e") ?? "剧情罗盘脑暴失败")
+  if (scope === 'shortTerm') return (globalThis.__dshTavernT?.("plotCompassPanel.604022b0") ?? "今期路线生成失败")
+  if (scope === 'midTerm') return (globalThis.__dshTavernT?.("plotCompassPanel.c1b30939") ?? "中期路线生成失败")
+  if (scope === 'longTerm') return (globalThis.__dshTavernT?.("plotCompassPanel.a5bafc3d") ?? "长期路线生成失败")
+  return (globalThis.__dshTavernT?.("plotCompassPanel.0b72c545") ?? "剧情罗盘生成失败")
 }
 
 function pcTaskFailureDetail(task) {
   const raw = String(task && task.error || '').trim()
-  return raw || '推演未能完成，请检查模型配置或网络后重试。'
+  return raw || (globalThis.__dshTavernT?.("plotCompassPanel.41d038d6") ?? "推演未能完成，请检查模型配置或网络后重试。")
 }
 
 function pcNovelFailureDetail(novelTask) {
   const raw = String(novelTask && novelTask.error || '').trim()
-  return raw || '小说叙事骨架拆解失败，请检查模型配置或网络后重试。'
+  return raw || (globalThis.__dshTavernT?.("plotCompassPanel.90b404f5") ?? "小说叙事骨架拆解失败，请检查模型配置或网络后重试。")
 }
 
 function pcSplitFailureDetail(raw, maxSummaryChars = 220) {
@@ -1036,7 +1036,7 @@ function PcErrorAlertText({ detail, maxSummaryChars = 220, msgClassName = 'pc-al
   return h(Fragment, null,
     h(msgTag, { className: msgClassName }, parsed.summary),
     h('details', { className: 'pc-alert-details' },
-      h('summary', { className: 'pc-alert-details-toggle' }, '展开完整错误（' + parsed.totalChars + ' 字）'),
+      h('summary', { className: 'pc-alert-details-toggle' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.ba8f315a", { p0: parsed.totalChars }) : ('展开完整错误（' + parsed.totalChars + ' 字）'))),
       h('pre', { className: 'pc-alert-detail-pre' }, parsed.full)))
 }
 
@@ -1090,7 +1090,7 @@ function PlotCompassFailureBanner({ ui, gameId, state, refresh }) {
       nextAlert = {
         kind: 'novel',
         scope: 'novel',
-        title: '小说拆书失败',
+        title: (globalThis.__dshTavernT?.("plotCompassPanel.bfd6231d") ?? "小说拆书失败"),
         message: pcNovelFailureDetail(novelTask),
         sig: novelSig
       }
@@ -1145,7 +1145,7 @@ function PlotCompassFailureBanner({ ui, gameId, state, refresh }) {
       h('button', {
         type: 'button',
         className: 'pc-alert-close',
-        'aria-label': '关闭失败提示',
+        'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.61a8dcb8") ?? "关闭失败提示"),
         onClick: () => setActiveAlert(null)
       }, '×')),
     h('div', { className: 'pc-floating-alert-body', key: activeAlert.sig || activeAlert.title },
@@ -1161,7 +1161,7 @@ function PlotCompassFailureBanner({ ui, gameId, state, refresh }) {
         className: 'pc-floating-alert-btn is-primary',
         disabled: retrying,
         onClick: handleRetry
-      }, retrying ? '重试中…' : '重试') : null,
+      }, retrying ? (globalThis.__dshTavernT?.("common.1a8933af") ?? "重试中…") : (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")) : null,
       ui && typeof ui.openPanel === 'function' ? h('button', {
         type: 'button',
         className: 'pc-floating-alert-btn',
@@ -1169,7 +1169,7 @@ function PlotCompassFailureBanner({ ui, gameId, state, refresh }) {
           setActiveAlert(null)
           ui.openPanel(PC_PANEL_ID, id)
         }
-      }, '打开罗盘') : null))
+      }, (globalThis.__dshTavernT?.("plotCompassPanel.8c039b97") ?? "打开罗盘")) : null))
 
   return ReactDOM && typeof ReactDOM.createPortal === 'function' && typeof document !== 'undefined' && document.body
     ? ReactDOM.createPortal(node, document.body)
@@ -1191,37 +1191,37 @@ function PlotCompassComposerDock({ ui, gameId, sessionId }) {
   const failureDetail = isTaskFailed
     ? pcSplitFailureDetail(pcTaskFailureDetail(task), 160).summary
     : (isNovelFailed ? pcSplitFailureDetail(pcNovelFailureDetail(novelTask), 160).summary : '')
-  const failureTitle = isTaskFailed ? pcTaskFailureTitle(task.scope) : '小说拆书失败'
+  const failureTitle = isTaskFailed ? pcTaskFailureTitle(task.scope) : (globalThis.__dshTavernT?.("plotCompassPanel.bfd6231d") ?? "小说拆书失败")
   const active = pcActiveCompassSummary(compass)
   const activeGoal = pcActiveGoal(compass)
   const hasActiveAnchor = Boolean(active.any || activeGoal)
   const totalRoutes = (compass.shortTerm?.length || 0) + (compass.midTerm?.length || 0) + (compass.longTerm?.length || 0)
 
   const titleParts = []
-  if (activeGoal) titleParts.push('目标〔' + activeGoal.horizonLabel + '〕：' + activeGoal.text)
-  if (active.shortTerm) titleParts.push('今期：' + active.shortTerm.title)
-  if (active.midTerm) titleParts.push('中期：' + active.midTerm.title)
-  if (active.longTerm) titleParts.push('长期：' + active.longTerm.title)
+  if (activeGoal) titleParts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.fb4fc5cc", { p0: activeGoal.horizonLabel, p1: activeGoal.text }) : ('目标〔' + activeGoal.horizonLabel + '〕：' + activeGoal.text)))
+  if (active.shortTerm) titleParts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.2a40ad81", { p0: active.shortTerm.title }) : ('今期：' + active.shortTerm.title)))
+  if (active.midTerm) titleParts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.d5c9a466", { p0: active.midTerm.title }) : ('中期：' + active.midTerm.title)))
+  if (active.longTerm) titleParts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.97e9f44c", { p0: active.longTerm.title }) : ('长期：' + active.longTerm.title)))
 
   const title = isRunning
-    ? '正在推演今期/中期/长期多路线剧情规划…'
+    ? (globalThis.__dshTavernT?.("plotCompassPanel.f12c2da9") ?? "正在推演今期/中期/长期多路线剧情规划…")
     : isFailed
-      ? failureTitle + '：' + failureDetail + '（点击打开剧情罗盘查看或重试）'
+      ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.2c44deb0", { p0: failureTitle, p1: failureDetail }) : (failureTitle + '：' + failureDetail + '（点击打开剧情罗盘查看或重试）'))
       : titleParts.length > 0
-        ? '当前剧情罗盘导向 — ' + titleParts.join(' ｜ ') + '（点击打开剧情罗盘）'
-        : '打开剧情罗盘：查看或推演今期、中期、长期多路线剧情灵感'
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.0a8acc7c", { p0: titleParts.join(' ｜ ') }) : ('当前剧情罗盘导向 — ' + titleParts.join(' ｜ ') + '（点击打开剧情罗盘）'))
+        : (globalThis.__dshTavernT?.("plotCompassPanel.f53ce12e") ?? "打开剧情罗盘：查看或推演今期、中期、长期多路线剧情灵感")
 
   const label = isRunning
-    ? '罗盘推演中…'
+    ? (globalThis.__dshTavernT?.("plotCompassPanel.af504ee4") ?? "罗盘推演中…")
     : isFailed
-      ? '罗盘生成失败'
+      ? (globalThis.__dshTavernT?.("plotCompassPanel.aa74af50") ?? "罗盘生成失败")
       : active.any
-        ? '罗盘 · ' + (active.any.tag || active.any.title)
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.f05cff7b", { p0: active.any.tag || active.any.title }) : ('罗盘 · ' + (active.any.tag || active.any.title)))
         : activeGoal
-          ? '罗盘 · 🎯' + activeGoal.horizonLabel
+          ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.ef2ff1a3", { p0: activeGoal.horizonLabel }) : ('罗盘 · 🎯' + activeGoal.horizonLabel))
           : totalRoutes > 0
-            ? '剧情罗盘 (' + totalRoutes + ')'
-            : '剧情罗盘'
+            ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.a4f8da58", { p0: totalRoutes }) : ('剧情罗盘 (' + totalRoutes + ')'))
+            : (globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘")
 
   return h('div', { className: 'dsh-tavern-compass-composer-wrap' },
     h('button', {
@@ -1257,22 +1257,22 @@ function PlotCompassComposerTool({ ui, sessionId, busy }) {
   const failureDetail = isTaskFailed
     ? pcSplitFailureDetail(pcTaskFailureDetail(task), 160).summary
     : (isNovelFailed ? pcSplitFailureDetail(pcNovelFailureDetail(novelTask), 160).summary : '')
-  const failureTitle = isTaskFailed ? pcTaskFailureTitle(task.scope) : '小说拆书失败'
+  const failureTitle = isTaskFailed ? pcTaskFailureTitle(task.scope) : (globalThis.__dshTavernT?.("plotCompassPanel.bfd6231d") ?? "小说拆书失败")
   const active = pcActiveCompassSummary(compass)
   const activeGoal = pcActiveGoal(compass)
   const hasActiveAnchor = Boolean(active.any || activeGoal)
   const totalRoutes = (compass.shortTerm?.length || 0) + (compass.midTerm?.length || 0) + (compass.longTerm?.length || 0)
-  const routes = totalRoutes > 0 ? ' · ' + totalRoutes + ' 条路线' : ''
-  const goalHint = activeGoal ? ' · 目标〔' + activeGoal.horizonLabel + '〕：' + activeGoal.text : ''
+  const routes = totalRoutes > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.0e62d234", { p0: totalRoutes }) : (' · ' + totalRoutes + ' 条路线')) : ''
+  const goalHint = activeGoal ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.80558041", { p0: activeGoal.horizonLabel, p1: activeGoal.text }) : (' · 目标〔' + activeGoal.horizonLabel + '〕：' + activeGoal.text)) : ''
   const label = isRunning
-    ? '剧情罗盘 · 正在推演中…'
+    ? (globalThis.__dshTavernT?.("plotCompassPanel.2d696452") ?? "剧情罗盘 · 正在推演中…")
     : isFailed
-      ? failureTitle + '：' + failureDetail + '（点击打开查看并重试）'
+      ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.25daa568", { p0: failureTitle, p1: failureDetail }) : (failureTitle + '：' + failureDetail + '（点击打开查看并重试）'))
       : active.any
-        ? '剧情罗盘 · 已锚定' + (active.any.tag || active.any.title) + goalHint + routes
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.50d8069a", { p0: active.any.tag || active.any.title, p1: goalHint, p2: routes }) : ('剧情罗盘 · 已锚定' + (active.any.tag || active.any.title) + goalHint + routes))
         : activeGoal
-          ? '剧情罗盘' + goalHint + routes
-          : '剧情罗盘' + routes
+          ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.344c3a85", { p0: goalHint, p1: routes }) : ('剧情罗盘' + goalHint + routes))
+          : (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.9b5a73d7", { p0: routes }) : ('剧情罗盘' + routes))
 
   return h(Fragment, null,
     h('button', {
@@ -1333,10 +1333,10 @@ function PlotCompassStatusSection({ ui, gameId }) {
   return h('div', { className: 'dsh-tavern-compass-status-box' },
     h('p', { className: 'dsh-tavern-compass-desc' },
       isRunning
-        ? '状态：后台推演中…'
+        ? (globalThis.__dshTavernT?.("plotCompassPanel.3a2faddd") ?? "状态：后台推演中…")
         : isFailed
-          ? '状态：' + pcTaskFailureTitle(task.scope)
-          : (compass.basedOnTurn > 0 ? '状态：已开启（基于第 ' + compass.basedOnTurn + ' 轮）' : '状态：已开启，尚未推演')
+          ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.dfb89842", { p0: pcTaskFailureTitle(task.scope) }) : ('状态：' + pcTaskFailureTitle(task.scope)))
+          : (compass.basedOnTurn > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.77b9e6a3", { p0: compass.basedOnTurn }) : ('状态：已开启（基于第 ' + compass.basedOnTurn + ' 轮）')) : (globalThis.__dshTavernT?.("plotCompassPanel.0fefb06b") ?? "状态：已开启，尚未推演"))
     ),
     isFailed ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
       h(PcErrorAlertText, { detail: pcTaskFailureTitle(task.scope) + '：' + pcTaskFailureDetail(task), maxSummaryChars: 220 }),
@@ -1346,21 +1346,21 @@ function PlotCompassStatusSection({ ui, gameId }) {
           className: 'dsh-tavern-btn',
           disabled: retrying || isRunning,
           onClick: handleRetry
-        }, retrying ? '重试中…' : '重试推演')
+        }, retrying ? (globalThis.__dshTavernT?.("common.1a8933af") ?? "重试中…") : (globalThis.__dshTavernT?.("plotCompassPanel.f0e31b35") ?? "重试推演"))
       ) : null
     ) : null,
     isNovelFailed ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
-      h(PcErrorAlertText, { detail: '小说拆书失败：' + pcNovelFailureDetail(novelTask), maxSummaryChars: 220 })
+      h(PcErrorAlertText, { detail: (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.4358e67b", { p0: pcNovelFailureDetail(novelTask) }) : ('小说拆书失败：' + pcNovelFailureDetail(novelTask))), maxSummaryChars: 220 })
     ) : null,
     retryErr ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
       h(PcErrorAlertText, { detail: retryErr, maxSummaryChars: 220 })
     ) : null,
     active.count > 0 || activeGoal
       ? h('div', { className: 'dsh-tavern-compass-funnel-items' },
-          activeGoal ? h('span', { className: 'dsh-tavern-compass-funnel-chip is-goal' }, '🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text) : null,
-          active.shortTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, '今期：' + active.shortTerm.title) : null,
-          active.midTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, '中期：' + active.midTerm.title) : null,
-          active.longTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, '长期：' + active.longTerm.title) : null
+          activeGoal ? h('span', { className: 'dsh-tavern-compass-funnel-chip is-goal' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c174984d", { p0: activeGoal.horizonLabel, p1: activeGoal.text }) : ('🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text))) : null,
+          active.shortTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.2a40ad81", { p0: active.shortTerm.title }) : ('今期：' + active.shortTerm.title))) : null,
+          active.midTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.d5c9a466", { p0: active.midTerm.title }) : ('中期：' + active.midTerm.title))) : null,
+          active.longTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.97e9f44c", { p0: active.longTerm.title }) : ('长期：' + active.longTerm.title))) : null
         )
       : null,
     ui && typeof ui.openPanel === 'function'
@@ -1369,7 +1369,7 @@ function PlotCompassStatusSection({ ui, gameId }) {
             type: 'button',
             className: 'dsh-tavern-btn',
             onClick: () => ui.openPanel(PC_PANEL_ID, id)
-          }, '打开剧情罗盘面板')
+          }, (globalThis.__dshTavernT?.("plotCompassPanel.e2b24ccd") ?? "打开剧情罗盘面板"))
         )
       : null
   )
@@ -1396,55 +1396,55 @@ function pcFormatClock(ts) {
 }
 
 function pcDebugScopeLabel(scope) {
-  if (scope === 'shortTerm') return '今期'
-  if (scope === 'midTerm') return '中期'
-  if (scope === 'longTerm') return '长期'
-  if (scope === 'chat') return '脑暴'
-  if (scope === 'novel') return '拆书'
-  return '全层推演'
+  if (scope === 'shortTerm') return (globalThis.__dshTavernT?.("plotCompassPanel.37c6838b") ?? "今期")
+  if (scope === 'midTerm') return (globalThis.__dshTavernT?.("plotCompassPanel.f47d512e") ?? "中期")
+  if (scope === 'longTerm') return (globalThis.__dshTavernT?.("plotCompassPanel.527a5685") ?? "长期")
+  if (scope === 'chat') return (globalThis.__dshTavernT?.("plotCompassPanel.b6a14e77") ?? "脑暴")
+  if (scope === 'novel') return (globalThis.__dshTavernT?.("plotCompassPanel.af916368") ?? "拆书")
+  return (globalThis.__dshTavernT?.("plotCompassPanel.0b7a4383") ?? "全层推演")
 }
 
 function pcDebugStatusLabel(status) {
-  if (status === 'done') return '成功'
-  if (status === 'cancelled') return '已取消'
-  if (status === 'running') return '运行中'
-  return '失败'
+  if (status === 'done') return (globalThis.__dshTavernT?.("common.51991a5d") ?? "成功")
+  if (status === 'cancelled') return (globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消")
+  if (status === 'running') return (globalThis.__dshTavernT?.("common.59424970") ?? "运行中")
+  return (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败")
 }
 
 function pcFormatDebugLogForCopy(entry) {
   if (!entry || typeof entry !== 'object') return ''
   const modelLabel = entry.model
     ? [entry.model.provider, entry.model.model, entry.model.reasoningEffort ? `(${entry.model.reasoningEffort})` : ''].filter(Boolean).join(' / ')
-    : '未知'
+    : (globalThis.__dshTavernT?.("common.d9c32a4c") ?? "未知")
   const s = entry.stats || {}
   const lines = [
-    `=== 剧情罗盘调试日志 [${pcDebugScopeLabel(entry.scope)} · ${pcDebugStatusLabel(entry.status)}] ===`,
-    `时间：${pcFormatClock(entry.startedAt)} → ${pcFormatClock(entry.endedAt)}（总耗时 ${pcFormatDurationMs(entry.durationMs)}，首帧 ${entry.firstFrameMs === null ? '无' : pcFormatDurationMs(entry.firstFrameMs)}，首字 ${entry.firstOutputMs === null ? '无' : pcFormatDurationMs(entry.firstOutputMs)}）`,
-    `模型：${modelLabel}${entry.preset ? ` · 预设：${entry.preset}` : ''}${entry.idleTimeoutMs ? ` · 无输出超时：${Math.ceil(entry.idleTimeoutMs / 1000)}s` : ''}`,
-    `traceSessionId：${entry.traceSessionId || '无'}`,
-    `帧统计：attempts=${s.attempts || 0}, frames=${s.frameCount || 0}, valid=${s.validChunks || 0}, empty=${s.emptyChunks || 0}, reasoningChars=${s.reasoningChars || 0}, textChars=${s.textChars || 0}, toolCallDeltas=${s.toolCallDeltas || 0}, toolCalls=${s.toolCallsCount || 0}`
+    (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.14ffef7e", { p0: pcDebugScopeLabel(entry.scope), p1: pcDebugStatusLabel(entry.status) }) : (`=== 剧情罗盘调试日志 [${pcDebugScopeLabel(entry.scope)} · ${pcDebugStatusLabel(entry.status)}] ===`)),
+    `时间：${pcFormatClock(entry.startedAt)} → ${pcFormatClock(entry.endedAt)}（总耗时 ${pcFormatDurationMs(entry.durationMs)}，首帧 ${entry.firstFrameMs === null ? (globalThis.__dshTavernT?.("common.72077749") ?? "无") : pcFormatDurationMs(entry.firstFrameMs)}，首字 ${entry.firstOutputMs === null ? (globalThis.__dshTavernT?.("common.72077749") ?? "无") : pcFormatDurationMs(entry.firstOutputMs)}）`,
+    `模型：${modelLabel}${entry.preset ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.e819916b", { p0: entry.preset }) : (` · 预设：${entry.preset}`)) : ''}${entry.idleTimeoutMs ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.e8853961", { p0: Math.ceil(entry.idleTimeoutMs / 1000) }) : (` · 无输出超时：${Math.ceil(entry.idleTimeoutMs / 1000)}s`)) : ''}`,
+    `traceSessionId：${entry.traceSessionId || (globalThis.__dshTavernT?.("common.72077749") ?? "无")}`,
+    (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.397d39e4", { p0: s.attempts || 0, p1: s.frameCount || 0, p2: s.validChunks || 0, p3: s.emptyChunks || 0, p4: s.reasoningChars || 0, p5: s.textChars || 0, p6: s.toolCallDeltas || 0, p7: s.toolCallsCount || 0 }) : (`帧统计：attempts=${s.attempts || 0}, frames=${s.frameCount || 0}, valid=${s.validChunks || 0}, empty=${s.emptyChunks || 0}, reasoningChars=${s.reasoningChars || 0}, textChars=${s.textChars || 0}, toolCallDeltas=${s.toolCallDeltas || 0}, toolCalls=${s.toolCallsCount || 0}`))
   ]
-  if (entry.error) lines.push(`错误${entry.errorCode ? ` [${entry.errorCode}]` : ''}：${entry.error}`)
-  if (entry.finishReasons && entry.finishReasons.length > 0) lines.push(`结束原因：${entry.finishReasons.join(' | ')}`)
-  if (entry.reasoning) lines.push('\n--- 模型思考过程 (reasoning) ---\n' + entry.reasoning)
-  if (entry.text) lines.push('\n--- 模型正文输出 (text) ---\n' + entry.text)
+  if (entry.error) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.6b958b1b", { p0: entry.errorCode ? ` [${entry.errorCode}]` : '', p1: entry.error }) : (`错误${entry.errorCode ? ` [${entry.errorCode}]` : ''}：${entry.error}`)))
+  if (entry.finishReasons && entry.finishReasons.length > 0) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.6532d4af", { p0: entry.finishReasons.join(' | ') }) : (`结束原因：${entry.finishReasons.join(' | ')}`)))
+  if (entry.reasoning) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.6a16f65a", { p0: entry.reasoning }) : ('\n--- 模型思考过程 (reasoning) ---\n' + entry.reasoning)))
+  if (entry.text) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.4ed7f0fe", { p0: entry.text }) : ('\n--- 模型正文输出 (text) ---\n' + entry.text)))
   if (entry.partialToolCalls && entry.partialToolCalls.length > 0) {
-    lines.push('\n--- 未闭合的工具调用流式参数 ---')
+    lines.push((globalThis.__dshTavernT?.("plotCompassPanel.77ea7308") ?? "\n--- 未闭合的工具调用流式参数 ---"))
     for (const pt of entry.partialToolCalls) {
-      lines.push(`[${pt.name}] (${pt.totalChars || 0} chars)\n${pt.argumentsText || '(空)'}`)
+      lines.push(`[${pt.name}] (${pt.totalChars || 0} chars)\n${pt.argumentsText || (globalThis.__dshTavernT?.("plotCompassPanel.9e1138c9") ?? "(空)")}`)
     }
   }
   if (entry.toolCalls && entry.toolCalls.length > 0) {
-    lines.push('\n--- 工具调用记录 ---')
+    lines.push((globalThis.__dshTavernT?.("plotCompassPanel.c0442b10") ?? "\n--- 工具调用记录 ---"))
     for (const tc of entry.toolCalls) {
       lines.push(`[${tc.name}] ${tc.ok ? 'OK' : 'REJECT/ERR'} (${tc.durationMs || 0}ms)`)
-      if (tc.argsPreview) lines.push('入参：\n' + tc.argsPreview)
-      if (tc.error) lines.push('错误：' + tc.error)
-      else if (tc.resultPreview) lines.push('返回：' + tc.resultPreview)
+      if (tc.argsPreview) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.6826115d", { p0: tc.argsPreview }) : ('入参：\n' + tc.argsPreview)))
+      if (tc.error) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.a7a4f376", { p0: tc.error }) : ('错误：' + tc.error)))
+      else if (tc.resultPreview) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b9a92b85", { p0: tc.resultPreview }) : ('返回：' + tc.resultPreview)))
     }
   }
   if (entry.events && entry.events.length > 0) {
-    lines.push('\n--- 事件时间线 ---')
+    lines.push((globalThis.__dshTavernT?.("plotCompassPanel.31f8be70") ?? "\n--- 事件时间线 ---"))
     for (const ev of entry.events) {
       lines.push(`+${ev.offsetMs}ms [${ev.kind}] ${ev.detail}`)
     }
@@ -1468,12 +1468,12 @@ function PcDebugLogViewer({
   const current = list.find(item => item && item.id === selectedId) || list[0] || null
   if (!current) {
     return h('div', { className: compact ? 'pc-debug-drawer' : '' },
-      h('p', { className: 'pc-hint' }, loading ? '正在加载调试日志…' : '本局暂无剧情罗盘执行记录；执行一次推演、脑暴或拆书后会在此展示实际输出与事件明细。'))
+      h('p', { className: 'pc-hint' }, loading ? (globalThis.__dshTavernT?.("plotCompassPanel.03506d65") ?? "正在加载调试日志…") : (globalThis.__dshTavernT?.("plotCompassPanel.60ab5633") ?? "本局暂无剧情罗盘执行记录；执行一次推演、脑暴或拆书后会在此展示实际输出与事件明细。")))
   }
   const s = current.stats || {}
   const modelLabel = current.model
     ? [current.model.provider, current.model.model, current.model.reasoningEffort ? `(${current.model.reasoningEffort})` : ''].filter(Boolean).join(' / ')
-    : '未知模型'
+    : (globalThis.__dshTavernT?.("plotCompassPanel.8b230360") ?? "未知模型")
   const isZeroOutputFailure = current.status === 'failed'
     && (s.validChunks || 0) === 0
     && !current.reasoning
@@ -1487,10 +1487,10 @@ function PcDebugLogViewer({
     || (current.partialToolCalls && current.partialToolCalls.length > 0)
   )
 
-  return h('div', { className: compact ? 'pc-debug-drawer' : '', 'aria-label': '剧情罗盘调试日志' },
+  return h('div', { className: compact ? 'pc-debug-drawer' : '', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.ac65f76b") ?? "剧情罗盘调试日志") },
     h('div', { className: 'pc-debug-head' },
       list.length > 1
-        ? h('div', { className: 'pc-debug-tabs', role: 'group', 'aria-label': '最近运行记录' },
+        ? h('div', { className: 'pc-debug-tabs', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.73d47714") ?? "最近运行记录") },
             list.map((entry, idx) => h('button', {
               key: entry.id || idx,
               type: 'button',
@@ -1501,71 +1501,71 @@ function PcDebugLogViewer({
             }, `${pcDebugScopeLabel(entry.scope)} · ${pcDebugStatusLabel(entry.status)} · ${pcFormatClock(entry.startedAt)}`)))
         : h('strong', { style: { fontSize: '12px' } }, `${pcDebugScopeLabel(current.scope)} · ${pcDebugStatusLabel(current.status)} · ${pcFormatClock(current.startedAt)}`),
       h('div', { className: 'pc-btn-row' },
-        onCopy ? h(PcBtn, { small: true, onClick: () => onCopy(current) }, '复制日志') : null,
+        onCopy ? h(PcBtn, { small: true, onClick: () => onCopy(current) }, (globalThis.__dshTavernT?.("plotCompassPanel.c4a79c3a") ?? "复制日志")) : null,
         current.traceSessionId && onOpenTrace
-          ? h(PcBtn, { small: true, onClick: () => onOpenTrace(current.traceSessionId) }, '查看轨迹')
+          ? h(PcBtn, { small: true, onClick: () => onOpenTrace(current.traceSessionId) }, (globalThis.__dshTavernT?.("common.86ff6f36") ?? "查看轨迹"))
           : null,
-        onRefresh ? h(PcBtn, { small: true, disabled: loading, onClick: onRefresh }, loading ? '加载中…' : '刷新') : null,
-        onClear ? h(PcBtn, { small: true, onClick: onClear }, '清空') : null,
+        onRefresh ? h(PcBtn, { small: true, disabled: loading, onClick: onRefresh }, loading ? (globalThis.__dshTavernT?.("common.300ee3de") ?? "加载中…") : (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")) : null,
+        onClear ? h(PcBtn, { small: true, onClick: onClear }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")) : null,
         onClose ? h('button', {
           type: 'button',
           className: 'pc-alert-close',
-          'aria-label': '收起调试日志',
-          title: '收起调试日志',
+          'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.9c1ac340") ?? "收起调试日志"),
+          title: (globalThis.__dshTavernT?.("plotCompassPanel.9c1ac340") ?? "收起调试日志"),
           onClick: onClose
         }, '×') : null)),
 
     h('div', { className: 'pc-debug-meta' },
-      h('span', null, '模型：', h('code', null, modelLabel)),
-      h('span', null, '耗时：', h('code', null, pcFormatDurationMs(current.durationMs))),
-      h('span', null, '首字：', h('code', null, current.firstOutputMs === null ? '未收到' : pcFormatDurationMs(current.firstOutputMs))),
-      current.idleTimeoutMs ? h('span', null, '超时上限：', h('code', null, Math.ceil(current.idleTimeoutMs / 1000) + 's')) : null,
-      h('span', null, '帧统计：', h('code', null, `尝试 ${s.attempts || 0} / 有效块 ${s.validChunks || 0} / 空白块 ${s.emptyChunks || 0}`)),
-      h('span', null, '输出量：', h('code', null, `思考 ${s.reasoningChars || 0} 字 · 正文 ${s.textChars || 0} 字 · 工具 ${s.toolCallsCount || 0} 次`)),
-      current.traceSessionId ? h('span', null, '轨迹 ID：', h('code', null, current.traceSessionId)) : null),
+      h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.7ac64a2b") ?? "模型："), h('code', null, modelLabel)),
+      h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.c8b22316") ?? "耗时："), h('code', null, pcFormatDurationMs(current.durationMs))),
+      h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.7e2a75c6") ?? "首字："), h('code', null, current.firstOutputMs === null ? (globalThis.__dshTavernT?.("plotCompassPanel.9b4554b1") ?? "未收到") : pcFormatDurationMs(current.firstOutputMs))),
+      current.idleTimeoutMs ? h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.2ab037e9") ?? "超时上限："), h('code', null, Math.ceil(current.idleTimeoutMs / 1000) + 's')) : null,
+      h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.dceeb094") ?? "帧统计："), h('code', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c990f4e3", { p0: s.attempts || 0, p1: s.validChunks || 0, p2: s.emptyChunks || 0 }) : (`尝试 ${s.attempts || 0} / 有效块 ${s.validChunks || 0} / 空白块 ${s.emptyChunks || 0}`)))),
+      h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.d0d8f33c") ?? "输出量："), h('code', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.ca96e8cc", { p0: s.reasoningChars || 0, p1: s.textChars || 0, p2: s.toolCallsCount || 0 }) : (`思考 ${s.reasoningChars || 0} 字 · 正文 ${s.textChars || 0} 字 · 工具 ${s.toolCallsCount || 0} 次`)))),
+      current.traceSessionId ? h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.aa4fb641") ?? "轨迹 ID："), h('code', null, current.traceSessionId)) : null),
 
     current.error ? h('div', { className: 'pc-debug-diagnosis' },
-      h('strong', null, current.errorCode ? `错误 [${current.errorCode}]：` : '错误：'),
+      h('strong', null, current.errorCode ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.4886ce34", { p0: current.errorCode }) : (`错误 [${current.errorCode}]：`)) : (globalThis.__dshTavernT?.("plotCompassPanel.43a2e1ab") ?? "错误：")),
       current.error) : null,
 
     isZeroOutputFailure ? h('div', { className: 'pc-debug-diagnosis' },
-      `本次调用未收到模型返回的任何有效文本、思考或工具参数（共收到 ${s.frameCount || 0} 帧，其中空白/心跳帧 ${s.emptyChunks || 0} 帧）。常见原因：上游 API 排队过久、中转网关阻塞、或隐藏思考模型静默思考时间超过当前无输出超时上限（可在「设置 → 无输出超时上限」调高至 8–10 分钟）。`) : null,
+      (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.ba9fe3e4", { p0: s.frameCount || 0, p1: s.emptyChunks || 0 }) : (`本次调用未收到模型返回的任何有效文本、思考或工具参数（共收到 ${s.frameCount || 0} 帧，其中空白/心跳帧 ${s.emptyChunks || 0} 帧）。常见原因：上游 API 排队过久、中转网关阻塞、或隐藏思考模型静默思考时间超过当前无输出超时上限（可在「设置 → 无输出超时上限」调高至 8–10 分钟）。`))) : null,
 
     !hasActualOutput && !isZeroOutputFailure
-      ? h('p', { className: 'pc-hint' }, '本次运行未捕获到流式文本、思考或工具输出。')
+      ? h('p', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.8dba986b") ?? "本次运行未捕获到流式文本、思考或工具输出。"))
       : null,
 
     current.reasoning ? h('details', { className: 'pc-debug-block', open: current.status === 'failed' },
-      h('summary', null, `模型思考过程（${s.reasoningChars || current.reasoning.length} 字${current.reasoningTruncated ? '，已截断' : ''}）`),
+      h('summary', null, `模型思考过程（${s.reasoningChars || current.reasoning.length} 字${current.reasoningTruncated ? (globalThis.__dshTavernT?.("requestContext.ea05c5bb") ?? "，已截断") : ''}）`),
       h('pre', { className: 'pc-debug-pre' }, current.reasoning)) : null,
 
     current.text ? h('details', { className: 'pc-debug-block', open: current.status === 'failed' },
-      h('summary', null, `模型实际正文输出（${s.textChars || current.text.length} 字${current.textTruncated ? '，已截断' : ''}）`),
+      h('summary', null, `模型实际正文输出（${s.textChars || current.text.length} 字${current.textTruncated ? (globalThis.__dshTavernT?.("requestContext.ea05c5bb") ?? "，已截断") : ''}）`),
       h('pre', { className: 'pc-debug-pre' }, current.text)) : null,
 
     current.partialToolCalls && current.partialToolCalls.length > 0
       ? h('details', { className: 'pc-debug-block', open: true },
-          h('summary', null, `未闭合/流式工具调用参数（${current.partialToolCalls.length} 个）`),
+          h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.2c51145f", { p0: current.partialToolCalls.length }) : (`未闭合/流式工具调用参数（${current.partialToolCalls.length} 个）`))),
           current.partialToolCalls.map((pt, idx) => h('div', { key: idx, className: 'pc-debug-tool' },
-            h('strong', null, `${pt.name}（已输出 ${pt.totalChars || 0} 字符）`),
-            h('pre', { className: 'pc-debug-pre' }, pt.argumentsText || '(空)'))))
+            h('strong', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.6343084c", { p0: pt.name, p1: pt.totalChars || 0 }) : (`${pt.name}（已输出 ${pt.totalChars || 0} 字符）`))),
+            h('pre', { className: 'pc-debug-pre' }, pt.argumentsText || (globalThis.__dshTavernT?.("plotCompassPanel.9e1138c9") ?? "(空)")))))
       : null,
 
     current.toolCalls && current.toolCalls.length > 0
       ? h('details', { className: 'pc-debug-block', open: current.status === 'failed' },
-          h('summary', null, `工具调用记录（${current.toolCalls.length} 次）`),
+          h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.0ae0fff6", { p0: current.toolCalls.length }) : (`工具调用记录（${current.toolCalls.length} 次）`))),
           current.toolCalls.map((tc, idx) => h('div', { key: idx, className: 'pc-debug-tool' },
             h('div', null,
               h('strong', null, `${tc.name}`),
-              ` · ${tc.ok ? '✓ 成功' : '✕ 拒绝/失败'} · ${tc.durationMs || 0}ms`),
-            tc.error ? h('div', { style: { color: '#d94f4f', marginTop: '2px' } }, '错误：' + tc.error) : null,
+              ` · ${tc.ok ? (globalThis.__dshTavernT?.("plotCompassPanel.88b512b0") ?? "✓ 成功") : (globalThis.__dshTavernT?.("plotCompassPanel.022e4bca") ?? "✕ 拒绝/失败")} · ${tc.durationMs || 0}ms`),
+            tc.error ? h('div', { style: { color: '#d94f4f', marginTop: '2px' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.a7a4f376", { p0: tc.error }) : ('错误：' + tc.error))) : null,
             tc.argsPreview ? h('pre', { className: 'pc-debug-pre' }, tc.argsPreview) : null,
-            tc.resultPreview ? h('pre', { className: 'pc-debug-pre' }, '返回：' + tc.resultPreview) : null)))
+            tc.resultPreview ? h('pre', { className: 'pc-debug-pre' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b9a92b85", { p0: tc.resultPreview }) : ('返回：' + tc.resultPreview))) : null)))
       : null,
 
     current.events && current.events.length > 0
       ? h('details', { className: 'pc-debug-block', open: isZeroOutputFailure },
-          h('summary', null, `事件时间线（${current.events.length} 条）`),
+          h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.d7a67fb0", { p0: current.events.length }) : (`事件时间线（${current.events.length} 条）`))),
           h('ul', { className: 'pc-debug-events' },
             current.events.map((ev, idx) => h('li', { key: idx },
               h('span', { className: 'is-time' }, '+' + pcFormatDurationMs(ev.offsetMs)),
@@ -1736,10 +1736,10 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
   const sinceBaseTurns = Math.max(0, latestTurn - basedOnTurn)
   const remainingAutoUpdateFloors = Math.max(0, autoUpdateInterval - sinceBaseTurns)
   const autoUpdateHint = !compassEnabled
-    ? '当前罗盘已关闭，暂不触发'
+    ? (globalThis.__dshTavernT?.("plotCompassPanel.4e5e618f") ?? "当前罗盘已关闭，暂不触发")
     : (remainingAutoUpdateFloors === 0
-      ? '下轮结算后立即全局刷新'
-      : '还差 ' + remainingAutoUpdateFloors + ' 楼全局刷新')
+      ? (globalThis.__dshTavernT?.("plotCompassPanel.28e19d6b") ?? "下轮结算后立即全局刷新")
+      : (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.fbfb7c23", { p0: remainingAutoUpdateFloors }) : ('还差 ' + remainingAutoUpdateFloors + ' 楼全局刷新')))
   const chatHistory = Array.isArray(compass.chatHistory) ? compass.chatHistory : []
   const activeFocusedRoute = (() => {
     if (!focusedRoute || !focusedRoute.horizon || !focusedRoute.routeId) return null
@@ -1825,14 +1825,14 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
 
   async function openScriptLibrary() {
     if (!canOpenScriptLibrary) {
-      setLocalError('当前宿主版本暂不支持直接跳转到剧本库，请从右侧栏手动切换「剧本库」。')
+      setLocalError((globalThis.__dshTavernT?.("plotCompassPanel.b0c3b2f1") ?? "当前宿主版本暂不支持直接跳转到剧本库，请从右侧栏手动切换「剧本库」。"))
       return
     }
     setLocalError('')
     try {
       const opened = await ui.openPanel(PC_RESOURCES_TAB_ID, sessionId)
       if (opened === false) {
-        setLocalError('未能打开剧本库面板，请从右侧栏手动切换「剧本库」。')
+        setLocalError((globalThis.__dshTavernT?.("plotCompassPanel.6fbb9a20") ?? "未能打开剧本库面板，请从右侧栏手动切换「剧本库」。"))
       }
     } catch (err) {
       setLocalError(String(err && err.message || err))
@@ -1884,7 +1884,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       notify(pcTaskFailureTitle(task.scope) + '：' + pcSplitFailureDetail(pcTaskFailureDetail(task), 160).summary, 'alert')
     } else if (novelFailureSig && novelFailureSig !== prev.novelSig) {
       setDismissedNovelErrorSig('')
-      notify('小说拆书失败：' + pcSplitFailureDetail(pcNovelFailureDetail(novelTask), 160).summary, 'alert')
+      notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.4358e67b", { p0: pcSplitFailureDetail(pcNovelFailureDetail(novelTask), 160).summary }) : ('小说拆书失败：' + pcSplitFailureDetail(pcNovelFailureDetail(novelTask), 160).summary)), 'alert')
     }
     panelFailureTrackerRef.current = { gameId: sessionId, ready: true, taskSig: taskFailureSig, novelSig: novelFailureSig }
   }, [sessionId, state.loaded, taskFailureSig, novelFailureSig])
@@ -1963,9 +1963,9 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           }
       const res = await pcCall(ui, 'plot-compass:analyze-novel', payload)
       if (res.reused) {
-        notify('全局骨架库中已存在同版本骨架「' + (res.blueprint?.title || '') + '」，已直接复用。')
+        notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.aaf0b7b3", { p0: res.blueprint?.title || '' }) : ('全局骨架库中已存在同版本骨架「' + (res.blueprint?.title || '') + '」，已直接复用。')))
       } else {
-        notify('已提交后台拆书任务，每完成一批会自动落盘更新全局叙事骨架库。')
+        notify((globalThis.__dshTavernT?.("plotCompassPanel.2a80c39d") ?? "已提交后台拆书任务，每完成一批会自动落盘更新全局叙事骨架库。"))
       }
       if (kind === 'paste' && !opts.force) {
         setPasteTitleDraft('')
@@ -1997,11 +1997,11 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       })
       await refresh()
       if (res.alreadyComplete) {
-        notify('该参考小说已全部拆解完毕（或已达单书单元上限）。')
+        notify((globalThis.__dshTavernT?.("plotCompassPanel.c1472af8") ?? "该参考小说已全部拆解完毕（或已达单书单元上限）。"))
       } else {
         notify(batches === 'all' || Number(batches) > 1
-          ? '已提交连续续拆任务，每批拆完都会实时保存，随时可取消。'
-          : '已提交续拆任务，完成后将追加后续桥段单元。')
+          ? (globalThis.__dshTavernT?.("plotCompassPanel.b455ecb5") ?? "已提交连续续拆任务，每批拆完都会实时保存，随时可取消。")
+          : (globalThis.__dshTavernT?.("plotCompassPanel.e2cb829d") ?? "已提交续拆任务，完成后将追加后续桥段单元。"))
       }
     } catch (err) {
       setLocalError(String(err && err.message || err))
@@ -2017,7 +2017,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     try {
       await pcCall(ui, 'plot-compass:cancel-novel', {})
       await refresh()
-      notify('已取消小说拆书任务。')
+      notify((globalThis.__dshTavernT?.("plotCompassPanel.f214cd00") ?? "已取消小说拆书任务。"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2034,7 +2034,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       setConfirmDeleteBpId('')
       if (expandedBlueprintId === blueprintId) setExpandedBlueprintId('')
       await refresh()
-      notify('已从全局骨架库删除该参考小说。')
+      notify((globalThis.__dshTavernT?.("plotCompassPanel.c20650c9") ?? "已从全局骨架库删除该参考小说。"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2126,7 +2126,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       const res = await pcCall(ui, 'plot-compass:set-timeout', { gameId: sessionId, idleTimeoutSec: nextSec })
       const savedSec = Number(res && res.idleTimeoutSec) || nextSec
       setState(prev => ({ ...prev, idleTimeoutSec: savedSec }))
-      notify(`已将剧情罗盘无输出超时调整为 ${Math.round(savedSec / 60)} 分钟（${savedSec} 秒，全局生效）。`)
+      notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.37adeff5", { p0: Math.round(savedSec / 60), p1: savedSec }) : (`已将剧情罗盘无输出超时调整为 ${Math.round(savedSec / 60)} 分钟（${savedSec} 秒，全局生效）。`)))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2158,7 +2158,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       setFullDebugLogs([])
       setSelectedDebugLogId('')
       setState(prev => ({ ...prev, debugLogs: [] }))
-      notify('已清空本局剧情罗盘调试日志。')
+      notify((globalThis.__dshTavernT?.("plotCompassPanel.2884aadb") ?? "已清空本局剧情罗盘调试日志。"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2172,18 +2172,18 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(text)
-        notify('已复制完整调试日志到剪贴板。')
+        notify((globalThis.__dshTavernT?.("plotCompassPanel.20529e71") ?? "已复制完整调试日志到剪贴板。"))
         return
       }
     } catch {}
-    notify('当前环境不支持自动复制，请直接展开日志内容手动复制。', 'alert')
+    notify((globalThis.__dshTavernT?.("plotCompassPanel.000190a6") ?? "当前环境不支持自动复制，请直接展开日志内容手动复制。"), 'alert')
   }
 
   async function openTraceSession(traceId) {
     const id = String(traceId || '').trim()
     if (!id) return
     if (typeof openTrace !== 'function') {
-      setLocalError('当前界面无法打开子代理轨迹。')
+      setLocalError((globalThis.__dshTavernT?.("common.7770fe6e") ?? "当前界面无法打开子代理轨迹。"))
       return
     }
     try {
@@ -2216,7 +2216,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       await pcCall(ui, 'plot-compass:set-enabled', { gameId: sessionId, enabled: Boolean(nextEnabled) })
       setState(prev => ({ ...prev, enabled: Boolean(nextEnabled) }))
       await refresh()
-      notify(nextEnabled ? '已开启剧情罗盘。' : '已关闭剧情罗盘，本局将不再注入提示词或自动演进，已有路线已保留。')
+      notify(nextEnabled ? (globalThis.__dshTavernT?.("plotCompassPanel.133456ab") ?? "已开启剧情罗盘。") : (globalThis.__dshTavernT?.("plotCompassPanel.5ec73415") ?? "已关闭剧情罗盘，本局将不再注入提示词或自动演进，已有路线已保留。"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2258,10 +2258,10 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     if (!info || !info.route) return ''
     const { horizonMeta, route, nextStep } = info
     const parts = [
-      '【围绕路线讨论：' + horizonMeta.label + ' · ' + (route.tag ? '〔' + route.tag + '〕' : '') + route.title + '】'
+      (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.089c40cf", { p0: horizonMeta.label, p1: route.tag ? '〔' + route.tag + '〕' : '', p2: route.title }) : ('【围绕路线讨论：' + horizonMeta.label + ' · ' + (route.tag ? '〔' + route.tag + '〕' : '') + route.title + '】'))
     ]
     if (nextStep && nextStep.text) {
-      parts.push('当前节拍：' + nextStep.text + (nextStep.friction ? '（阻力：' + nextStep.friction + '）' : ''))
+      parts.push((globalThis.__dshTavernT?.("plotCompassPanel.e3bc0b9e") ?? "当前节拍：") + nextStep.text + (nextStep.friction ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.20bc561d", { p0: nextStep.friction }) : ('（阻力：' + nextStep.friction + '）')) : ''))
     }
     return parts.join('\n')
   }
@@ -2318,15 +2318,15 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         if (!res || res.status !== 'aborted') failedSuggestionKeysRef.current.add(targetKey)
         const reason = String((res && res.error) || '').trim()
           || (res && res.status === 'unavailable'
-            ? '请先配置可用的剧情罗盘模型（或前台/后台模型）'
+            ? (globalThis.__dshTavernT?.("plotCompassPanel.4d9fc22f") ?? "请先配置可用的剧情罗盘模型（或前台/后台模型）")
             : res && res.status === 'empty'
-              ? '模型未返回有效的快捷灵感建议，请重试'
-              : '实时建议生成失败，请重试')
+              ? (globalThis.__dshTavernT?.("plotCompassPanel.0cf86c9f") ?? "模型未返回有效的快捷灵感建议，请重试")
+              : (globalThis.__dshTavernT?.("plotCompassPanel.3c01fccd") ?? "实时建议生成失败，请重试"))
         if (!res || res.status !== 'aborted') {
           setLastSuggestionError({ contextKey: targetKey, message: reason })
           if (force) {
-            setLocalError('脑暴实时建议生成失败：' + reason)
-            notify('脑暴实时建议生成失败：' + reason, 'alert')
+            setLocalError((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3b77efca", { p0: reason }) : ('脑暴实时建议生成失败：' + reason)))
+            notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3b77efca", { p0: reason }) : ('脑暴实时建议生成失败：' + reason)), 'alert')
           }
         }
         setPredictedSuggestions(prev => ({
@@ -2339,11 +2339,11 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     } catch (err) {
       if (suggestionReqSeqRef.current !== reqSeq) return
       failedSuggestionKeysRef.current.add(targetKey)
-      const reason = String(err && err.message || err || '').trim() || '实时建议生成失败，请重试'
+      const reason = String(err && err.message || err || '').trim() || (globalThis.__dshTavernT?.("plotCompassPanel.3c01fccd") ?? "实时建议生成失败，请重试")
       setLastSuggestionError({ contextKey: targetKey, message: reason })
       if (force) {
-        setLocalError('脑暴实时建议生成失败：' + reason)
-        notify('脑暴实时建议生成失败：' + reason, 'alert')
+        setLocalError((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3b77efca", { p0: reason }) : ('脑暴实时建议生成失败：' + reason)))
+        notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3b77efca", { p0: reason }) : ('脑暴实时建议生成失败：' + reason)), 'alert')
       }
       setPredictedSuggestions(prev => ({
         contextKey: targetKey,
@@ -2412,7 +2412,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       setPredictedSuggestions({ contextKey: '', items: [], updatedAt: 0, loading: false })
       if (res.plotCompass) setState(prev => ({ ...prev, plotCompass: res.plotCompass }))
       await refresh()
-      notify('已清空脑暴对话记录。')
+      notify((globalThis.__dshTavernT?.("plotCompassPanel.98d4bf4c") ?? "已清空脑暴对话记录。"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2423,9 +2423,9 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
   async function applyBrainstormIdea(scope, ideaText) {
     const target = scope === 'shortTerm' || scope === 'midTerm' || scope === 'longTerm' ? scope : 'all'
     const focusLine = activeFocusedRoute
-      ? '重点围绕路线「' + activeFocusedRoute.route.title + '」进行更新与细化：\n'
+      ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.a5fd8f47", { p0: activeFocusedRoute.route.title }) : ('重点围绕路线「' + activeFocusedRoute.route.title + '」进行更新与细化：\n'))
       : ''
-    const promptText = '请严格围绕我们刚才在罗盘对话里讨论通过的以下思路，直接生成并更新正式的多分支路线规划：\n' + focusLine + String(ideaText || '').slice(0, 680)
+    const promptText = (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.64d1f263", { p0: focusLine, p1: String(ideaText || '').slice(0, 680) }) : ('请严格围绕我们刚才在罗盘对话里讨论通过的以下思路，直接生成并更新正式的多分支路线规划：\n' + focusLine + String(ideaText || '').slice(0, 680)))
     if (target !== 'all') setActiveHorizon(target)
     setPanelTab('routes')
     await runGenerate(target, promptText)
@@ -2435,7 +2435,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     const compact = String(ideaText || '').replace(/\s+/g, ' ').trim().slice(0, 220)
     if (!compact) return
     setDirectiveDraft(compact)
-    await savePreferences({ customDirective: compact }, '已将脑暴思路写入「微调引导」（下轮正文立即生效）')
+    await savePreferences({ customDirective: compact }, (globalThis.__dshTavernT?.("plotCompassPanel.20b9db8e") ?? "已将脑暴思路写入「微调引导」（下轮正文立即生效）"))
   }
 
   async function cancelGenerate() {
@@ -2463,8 +2463,8 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       if (res.plotCompass) setState(prev => ({ ...prev, plotCompass: res.plotCompass }))
       await refresh()
       notify(wasPinned
-        ? '已取消锚定「' + route.title + '」'
-        : '已点亮「' + route.title + '」，将按「' + currentStrengthOption.label + '」力度牵引后续正文与候选项。')
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3cc42ba9", { p0: route.title }) : ('已取消锚定「' + route.title + '」'))
+        : (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b0475068", { p0: route.title, p1: currentStrengthOption.label }) : ('已点亮「' + route.title + '」，将按「' + currentStrengthOption.label + '」力度牵引后续正文与候选项。')))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2490,7 +2490,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
   async function forkWithRoute(horizon, route) {
     if (!sessionId || isRunning || busyAction) return
     if (!ui || typeof ui.forkGame !== 'function') {
-      setLocalError('当前宿主版本暂不支持从插件触发分叉试玩。')
+      setLocalError((globalThis.__dshTavernT?.("plotCompassPanel.a88c59de") ?? "当前宿主版本暂不支持从插件触发分叉试玩。"))
       return
     }
     setBusyAction('fork:' + route.id)
@@ -2504,7 +2504,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       const targetId = typeof forked === 'string' ? forked : String(forked?.gameId || '')
       if (targetId) {
         await pcCall(ui, 'plot-compass:pin', { gameId: targetId, horizon, routeId: route.id, exact: true })
-        notify('已分叉平行存档，并点亮「' + route.title + '」。')
+        notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.43f38b54", { p0: route.title }) : ('已分叉平行存档，并点亮「' + route.title + '」。')))
       }
     } catch (err) {
       setLocalError(String(err && err.message || err))
@@ -2515,9 +2515,9 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
 
   async function drillDownRoute(fromHorizon, route) {
     const targetScope = fromHorizon === 'longTerm' ? 'midTerm' : 'shortTerm'
-    const targetName = targetScope === 'midTerm' ? '中期篇章' : '今期节拍'
-    const countPhrase = maxRoutes === 1 ? '1 条聚焦' : ('最多 ' + maxRoutes + ' 条不同切入角度的')
-    const promptText = '围绕已选定的方向「' + route.title + '」（' + (route.vision || route.summary || '') + '），拆解出' + countPhrase + targetName + '路线。'
+    const targetName = targetScope === 'midTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.fb5c65bc") ?? "中期篇章") : (globalThis.__dshTavernT?.("plotCompassPanel.2dc90822") ?? "今期节拍")
+    const countPhrase = maxRoutes === 1 ? (globalThis.__dshTavernT?.("plotCompassPanel.8b52bd16") ?? "1 条聚焦") : ((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.dcbd8e25", { p0: maxRoutes }) : ('最多 ' + maxRoutes + ' 条不同切入角度的')))
+    const promptText = (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.60acd0c7", { p0: route.title, p1: route.vision || route.summary || '', p2: countPhrase, p3: targetName }) : ('围绕已选定的方向「' + route.title + '」（' + (route.vision || route.summary || '') + '），拆解出' + countPhrase + targetName + '路线。'))
     setActiveHorizon(targetScope)
     await runGenerate(targetScope, promptText)
   }
@@ -2525,7 +2525,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
   async function refreshCandidatesFromCompass() {
     if (!sessionId || busyAction) return
     if (!ui || typeof ui.regenerateCandidates !== 'function') {
-      setLocalError('当前宿主版本暂不支持直接从罗盘触发候选项重生成。')
+      setLocalError((globalThis.__dshTavernT?.("plotCompassPanel.050788d2") ?? "当前宿主版本暂不支持直接从罗盘触发候选项重生成。"))
       return
     }
     setBusyAction('candidates')
@@ -2533,7 +2533,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     setLocalNotice('')
     try {
       await ui.regenerateCandidates(sessionId, '')
-      notify('已提交候选项生成，新候选项将携带当前罗盘路线角标。')
+      notify((globalThis.__dshTavernT?.("plotCompassPanel.dd567c63") ?? "已提交候选项生成，新候选项将携带当前罗盘路线角标。"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2588,7 +2588,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         await runGenerate('all')
         return
       }
-      notify(finalTags.length ? '已锁定游玩类型标签：' + finalTags.join('、') : '已恢复自动识别游玩类型')
+      notify(finalTags.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3c52e9ed", { p0: finalTags.join('、') }) : ('已锁定游玩类型标签：' + finalTags.join('、'))) : (globalThis.__dshTavernT?.("plotCompassPanel.ad994ea6") ?? "已恢复自动识别游玩类型"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2609,7 +2609,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     if (!sessionId || busyAction) return
     const trimmed = String(goalTextDraft || '').trim()
     if (!trimmed) {
-      setLocalError('请先填写目标结果内容')
+      setLocalError((globalThis.__dshTavernT?.("plotCompassPanel.9df796fa") ?? "请先填写目标结果内容"))
       return
     }
     setBusyAction('goal')
@@ -2632,11 +2632,11 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         setActiveHorizon(opt.key)
         await runGenerate(
           'all',
-          '玩家已设定「' + opt.label + '」目标导向：「' + trimmed + '」。请围绕该目标结果生成并收束今期、中期、长期整棵剧情树，确保所有分支路线最终导向达成该目标结果。'
+          (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.47b10770", { p0: opt.label, p1: trimmed }) : ('玩家已设定「' + opt.label + '」目标导向：「' + trimmed + '」。请围绕该目标结果生成并收束今期、中期、长期整棵剧情树，确保所有分支路线最终导向达成该目标结果。'))
         )
         return
       }
-      notify('已开启「' + opt.label + '」目标导向，后续生成的剧情树与正文推进将导向此结果。')
+      notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.47e4098c", { p0: opt.label }) : ('已开启「' + opt.label + '」目标导向，后续生成的剧情树与正文推进将导向此结果。')))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2657,8 +2657,8 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       if (res.plotCompass) setState(prev => ({ ...prev, plotCompass: res.plotCompass }))
       await refresh()
       notify(nextEnabled
-        ? '已恢复「' + savedGoalHorizonOpt.label + '」目标导向，后续生成的剧情树将导向所设目标。'
-        : '已暂停目标导向，恢复自由发散推演（目标内容已保留）。')
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.89c82212", { p0: savedGoalHorizonOpt.label }) : ('已恢复「' + savedGoalHorizonOpt.label + '」目标导向，后续生成的剧情树将导向所设目标。'))
+        : (globalThis.__dshTavernT?.("plotCompassPanel.0212b480") ?? "已暂停目标导向，恢复自由发散推演（目标内容已保留）。"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2681,7 +2681,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       setGoalTextDraft('')
       setEditingGoal(false)
       await refresh()
-      notify('已清除目标导向，恢复多结局自由发散模式。')
+      notify((globalThis.__dshTavernT?.("plotCompassPanel.2627cd8d") ?? "已清除目标导向，恢复多结局自由发散模式。"))
     } catch (err) {
       setLocalError(String(err && err.message || err))
     } finally {
@@ -2714,7 +2714,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     }
     const parsed = Number(trimmed)
     if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
-      setLocalError('自动更新间隔须为 0–100 的整数（0 表示关闭）')
+      setLocalError((globalThis.__dshTavernT?.("plotCompassPanel.3333abe4") ?? "自动更新间隔须为 0–100 的整数（0 表示关闭）"))
       return
     }
     if (parsed === autoUpdateInterval) {
@@ -2725,7 +2725,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     }
     savePreferences(
       { autoUpdateInterval: parsed },
-      parsed > 0 ? '已设置每 ' + parsed + ' 楼自动全局刷新剧情罗盘。' : '已关闭剧情罗盘定期自动更新。'
+      parsed > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.71fbd2d6", { p0: parsed }) : ('已设置每 ' + parsed + ' 楼自动全局刷新剧情罗盘。')) : (globalThis.__dshTavernT?.("plotCompassPanel.c90cf578") ?? "已关闭剧情罗盘定期自动更新。")
     )
   }
 
@@ -2738,7 +2738,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     }
     const parsed = Number(trimmed)
     if (!Number.isInteger(parsed) || parsed < PC_MAX_ROUTES_MIN || parsed > PC_MAX_ROUTES_MAX) {
-      setLocalError('剧情规划条目上限须为 ' + PC_MAX_ROUTES_MIN + '–' + PC_MAX_ROUTES_MAX + ' 的整数')
+      setLocalError((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.ca1d34f2", { p0: PC_MAX_ROUTES_MIN, p1: PC_MAX_ROUTES_MAX }) : ('剧情规划条目上限须为 ' + PC_MAX_ROUTES_MIN + '–' + PC_MAX_ROUTES_MAX + ' 的整数')))
       return
     }
     if (parsed === maxRoutes) {
@@ -2749,7 +2749,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     }
     savePreferences(
       { maxRoutes: parsed },
-      '已设置每层剧情规划上限为 ' + parsed + ' 条。'
+      (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.1276390b", { p0: parsed }) : ('已设置每层剧情规划上限为 ' + parsed + ' 条。'))
     )
   }
 
@@ -2760,27 +2760,27 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
 
   const topTitleBlock = h('h3', { className: 'pc-wb-title' },
     h(PcCompassIcon, { size: 16 }),
-    '剧情罗盘',
-    h(PcHelpToggle, { title: '剧情罗盘', open: overviewHelpOpen, onToggle: value => setOverviewHelpOpen(Boolean(value)) }))
+    (globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"),
+    h(PcHelpToggle, { title: (globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"), open: overviewHelpOpen, onToggle: value => setOverviewHelpOpen(Boolean(value)) }))
 
   if (!sessionId) {
     return h('aside', { className: 'pc-root pc-workbench' },
       h('div', { className: 'pc-wb-top' },
         h('div', { className: 'pc-wb-head' }, topTitleBlock),
-        overviewHelpOpen ? pcHelpPop('剧情罗盘', PC_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null),
+        overviewHelpOpen ? pcHelpPop((globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"), PC_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null),
       h('div', { className: 'pc-wb-scroll' },
         h('div', { className: 'pc-empty' },
-          h('p', { className: 'pc-hint' }, '请先打开一局游玩对话，即可推演今期、中期、长期的多路线剧情发展灵感。'))))
+          h('p', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.c3f464ab") ?? "请先打开一局游玩对话，即可推演今期、中期、长期的多路线剧情发展灵感。")))))
   }
 
   if (!state.loaded) {
     return h('aside', { className: 'pc-root pc-workbench', 'aria-busy': true },
       h('div', { className: 'pc-wb-top' },
         h('div', { className: 'pc-wb-head' }, topTitleBlock),
-        overviewHelpOpen ? pcHelpPop('剧情罗盘', PC_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null),
+        overviewHelpOpen ? pcHelpPop((globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"), PC_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null),
       h('div', { className: 'pc-wb-scroll' },
         h('div', { className: 'pc-section' },
-          h('p', { className: 'pc-hint', role: 'status' }, '正在读取当前对局…'))))
+          h('p', { className: 'pc-hint', role: 'status' }, (globalThis.__dshTavernT?.("plotCompassPanel.409456c2") ?? "正在读取当前对局…")))))
   }
 
   const activeMeta = PC_HORIZON_META.find(m => m.key === activeHorizon) || PC_HORIZON_META[0]
@@ -2800,8 +2800,8 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
 
   function renderGoalBlock() {
     if (editingGoal) {
-      return h('div', { className: 'pc-goal-box', role: 'region', 'aria-label': '目标导向设置' },
-        h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': '目标时间跨度' },
+      return h('div', { className: 'pc-goal-box', role: 'region', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.c6d33481") ?? "目标导向设置") },
+        h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.d44ed3ed") ?? "目标时间跨度") },
           PC_GOAL_HORIZON_OPTIONS.map(opt => {
             const selected = goalDraftHorizonOpt.key === opt.key
             return h('button', {
@@ -2817,7 +2817,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         h('input', {
           type: 'text',
           className: 'pc-input',
-          'aria-label': '目标结果内容',
+          'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.5566e5f4") ?? "目标结果内容"),
           maxLength: 300,
           placeholder: goalDraftHorizonOpt.placeholder,
           value: goalTextDraft,
@@ -2835,46 +2835,46 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h(PcBtn, {
             small: true, primary: true,
             disabled: Boolean(busyAction) || isRunning || !goalTextDraft.trim(),
-            title: '保存目标导向并立即推演导向该目标结果的整棵剧情树',
+            title: (globalThis.__dshTavernT?.("plotCompassPanel.c3a31cc1") ?? "保存目标导向并立即推演导向该目标结果的整棵剧情树"),
             onClick: () => saveGoal(true)
-          }, '保存并推演剧情树'),
+          }, (globalThis.__dshTavernT?.("plotCompassPanel.6bf043cd") ?? "保存并推演剧情树")),
           h(PcBtn, {
             small: true,
             disabled: Boolean(busyAction) || !goalTextDraft.trim(),
-            title: '保存目标导向，后续手动推演、自动演进与正文推进均将导向此结果',
+            title: (globalThis.__dshTavernT?.("plotCompassPanel.90c3a920") ?? "保存目标导向，后续手动推演、自动演进与正文推进均将导向此结果"),
             onClick: () => saveGoal(false)
-          }, '仅保存目标'),
-          hasSavedGoal ? h(PcBtn, { small: true, danger: true, disabled: Boolean(busyAction), onClick: clearGoal }, '清除目标') : null,
-          h(PcBtn, { small: true, disabled: Boolean(busyAction), onClick: () => setEditingGoal(false) }, '取消')))
+          }, (globalThis.__dshTavernT?.("plotCompassPanel.87340ffe") ?? "仅保存目标")),
+          hasSavedGoal ? h(PcBtn, { small: true, danger: true, disabled: Boolean(busyAction), onClick: clearGoal }, (globalThis.__dshTavernT?.("plotCompassPanel.c2f7f603") ?? "清除目标")) : null,
+          h(PcBtn, { small: true, disabled: Boolean(busyAction), onClick: () => setEditingGoal(false) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))))
     }
 
     if (hasSavedGoal) {
       return h('div', {
         className: 'pc-goal-box' + (rawGoal.enabled ? '' : ' is-paused'),
-        'aria-label': '当前目标导向'
+        'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.c73d2b7d") ?? "当前目标导向")
       },
         h('div', { className: 'pc-section-head' },
           h('div', { className: 'pc-badge-row' },
-            h('strong', { style: { fontSize: '12px' } }, '🎯 目标导向'),
+            h('strong', { style: { fontSize: '12px' } }, (globalThis.__dshTavernT?.("plotCompassPanel.d2de9c02") ?? "🎯 目标导向")),
             h(PcBadge, { tone: rawGoal.enabled ? 'ok' : 'off' }, savedGoalHorizonOpt.label + ' · ' + savedGoalHorizonOpt.span),
-            !rawGoal.enabled ? h(PcBadge, { tone: 'off' }, '已暂停') : null),
+            !rawGoal.enabled ? h(PcBadge, { tone: 'off' }, (globalThis.__dshTavernT?.("assetPackCatalogueUi.fcbae46b") ?? "已暂停")) : null),
           h('div', { className: 'pc-btn-row' },
-            h(PcChip, { disabled: Boolean(busyAction), onClick: () => toggleGoalEnabled(!rawGoal.enabled) }, rawGoal.enabled ? '暂停' : '启用'),
-            h(PcChip, { disabled: Boolean(busyAction), onClick: openGoalEditor }, '修改'),
-            h(PcChip, { disabled: Boolean(busyAction), onClick: clearGoal }, '清除'))),
+            h(PcChip, { disabled: Boolean(busyAction), onClick: () => toggleGoalEnabled(!rawGoal.enabled) }, rawGoal.enabled ? (globalThis.__dshTavernT?.("common.130448bc") ?? "暂停") : (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
+            h(PcChip, { disabled: Boolean(busyAction), onClick: openGoalEditor }, (globalThis.__dshTavernT?.("common.c9c77517") ?? "修改")),
+            h(PcChip, { disabled: Boolean(busyAction), onClick: clearGoal }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除")))),
         h('p', { className: 'pc-goal-text' }, savedGoalText))
     }
 
     return h('div', { className: 'pc-row is-plain' },
       h('div', { className: 'pc-row-main' },
-        h('span', { className: 'pc-row-sub' }, '未设置（默认发散多结局自由剧情树）')),
+        h('span', { className: 'pc-row-sub' }, (globalThis.__dshTavernT?.("plotCompassPanel.db801331") ?? "未设置（默认发散多结局自由剧情树）"))),
       h('div', { className: 'pc-row-end' },
         h(PcBtn, {
           small: true,
           disabled: Boolean(busyAction),
-          title: '设置短期 / 中期 / 长期目标结果，使后续生成的剧情树全部导向达成该结果',
+          title: (globalThis.__dshTavernT?.("plotCompassPanel.70da24f9") ?? "设置短期 / 中期 / 长期目标结果，使后续生成的剧情树全部导向达成该结果"),
           onClick: openGoalEditor
-        }, '🎯 设置目标')))
+        }, (globalThis.__dshTavernT?.("plotCompassPanel.a7c485d3") ?? "🎯 设置目标"))))
   }
 
   function renderRouteCard(horizon, route) {
@@ -2896,36 +2896,36 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h('h4', { className: 'pc-card-title' }, route.title)),
         h('div', { className: 'pc-badge-row' },
           route.direction || route.tone ? h(PcBadge, null, route.direction || route.tone) : null,
-          route.sourceHook ? h(PcBadge, { tone: 'warn', title: '灵感来源' }, route.sourceHook) : null,
-          isPinned ? h(PcBadge, { tone: 'ok' }, '★ 已锚定') : null)),
+          route.sourceHook ? h(PcBadge, { tone: 'warn', title: (globalThis.__dshTavernT?.("plotCompassPanel.68232dd7") ?? "灵感来源") }, route.sourceHook) : null,
+          isPinned ? h(PcBadge, { tone: 'ok' }, (globalThis.__dshTavernT?.("plotCompassPanel.aef24b13") ?? "★ 已锚定")) : null)),
       isMasked
         ? h('div', { className: 'pc-blindbox-mask' },
             h('p', { className: 'pc-meta-line' },
               route.diegeticOmen
-                ? '🎁 盲盒防剧透已开启（已隐藏走向与节点）：' + route.diegeticOmen
-                : '🎁 盲盒防剧透已开启：详细节拍、因果依据与终局剧透已遮罩，仅保留方向基调，放心在正文中探索未知。'),
-            steps.length > 0 ? h('p', { className: 'pc-meta-line is-subtle' }, '当前进度：' + doneCount + '/' + steps.length + ' 阶段已完成') : null,
-            h(PcChip, { onClick: () => toggleCardPeek(horizon, route.id) }, '👀 临时查看此卡剧透'))
+                ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.11acd51e", { p0: route.diegeticOmen }) : ('🎁 盲盒防剧透已开启（已隐藏走向与节点）：' + route.diegeticOmen))
+                : (globalThis.__dshTavernT?.("plotCompassPanel.90c7f919") ?? "🎁 盲盒防剧透已开启：详细节拍、因果依据与终局剧透已遮罩，仅保留方向基调，放心在正文中探索未知。")),
+            steps.length > 0 ? h('p', { className: 'pc-meta-line is-subtle' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.25276fea", { p0: doneCount, p1: steps.length }) : ('当前进度：' + doneCount + '/' + steps.length + ' 阶段已完成'))) : null,
+            h(PcChip, { onClick: () => toggleCardPeek(horizon, route.id) }, (globalThis.__dshTavernT?.("plotCompassPanel.10b79256") ?? "👀 临时查看此卡剧透")))
         : h(Fragment, null,
             blindBox ? h('div', { className: 'pc-btn-row', style: { justifyContent: 'flex-end' } },
-              h(PcChip, { onClick: () => toggleCardPeek(horizon, route.id) }, '🙈 收起剧透')) : null,
+              h(PcChip, { onClick: () => toggleCardPeek(horizon, route.id) }, (globalThis.__dshTavernT?.("plotCompassPanel.35ef5277") ?? "🙈 收起剧透"))) : null,
             h('p', { className: 'pc-card-summary' }, horizon === 'longTerm' ? route.vision : route.summary),
             route.causalBasis && horizon !== 'longTerm' ? h('p', { className: 'pc-meta-line' },
-              h('strong', null, '因果依据：'), route.causalBasis) : null,
-            horizon === 'shortTerm' && route.sceneTrigger ? h('p', { className: 'pc-meta-line is-subtle', title: '仅在对话空转时供正文参考的破冰引子，不限制候选与正文的临场演法' },
-              h('strong', null, '破冰参考：'), route.sceneTrigger) : null,
+              h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.de5a3974") ?? "因果依据：")), route.causalBasis) : null,
+            horizon === 'shortTerm' && route.sceneTrigger ? h('p', { className: 'pc-meta-line is-subtle', title: (globalThis.__dshTavernT?.("plotCompassPanel.93e3d7fb") ?? "仅在对话空转时供正文参考的破冰引子，不限制候选与正文的临场演法") },
+              h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.b2c893bf") ?? "破冰参考：")), route.sceneTrigger) : null,
             horizon === 'midTerm' && route.entryHook ? h('div', { className: 'pc-callout' },
-              h('strong', null, '入线契机：'), h('span', null, route.entryHook)) : null,
+              h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.4e2a83f0") ?? "入线契机：")), h('span', null, route.entryHook)) : null,
             steps.length > 0 ? h('div', { className: 'pc-steps' },
               h('div', { className: 'pc-steps-head' },
-                h('span', null, (horizon === 'shortTerm' ? '推进节拍' : '篇章里程碑') + ' · 随新回合自动打勾（可点选）'),
+                h('span', null, (horizon === 'shortTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.243f3443") ?? "推进节拍") : (globalThis.__dshTavernT?.("plotCompassPanel.83b44b98") ?? "篇章里程碑")) + (globalThis.__dshTavernT?.("plotCompassPanel.b9e48bb2") ?? " · 随新回合自动打勾（可点选）")),
                 h('span', null, doneCount + '/' + steps.length)),
               h('ul', { className: 'pc-step-list' }, steps.map((step, idx) => {
                 const checked = Boolean(step && step.done)
                 const roleLabel = horizon === 'midTerm' ? pcMidPhaseLabel(idx, steps.length) : ''
                 const stageTurns = horizon === 'shortTerm' ? pcStageTurns(step) : 0
                 const stageNote = horizon === 'shortTerm' && !checked
-                  ? [step.friction ? '阻力：' + step.friction : '', step.doneWhen ? '达成：' + step.doneWhen : ''].filter(Boolean).join(' ｜ ')
+                  ? [step.friction ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.6cbfcfee", { p0: step.friction }) : ('阻力：' + step.friction)) : '', step.doneWhen ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.88312bbe", { p0: step.doneWhen }) : ('达成：' + step.doneWhen)) : ''].filter(Boolean).join(' ｜ ')
                   : ''
                 return h('li', { key: idx, className: checked ? 'is-done' : '' },
                   h('button', {
@@ -2933,139 +2933,139 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                     className: 'pc-step-btn',
                     disabled: Boolean(busyAction),
                     'aria-pressed': checked ? 'true' : 'false',
-                    title: checked ? '标记为未完成' : '标记为已达成',
+                    title: checked ? (globalThis.__dshTavernT?.("plotCompassPanel.7120d465") ?? "标记为未完成") : (globalThis.__dshTavernT?.("plotCompassPanel.c4c80bdd") ?? "标记为已达成"),
                     onClick: () => toggleStep(horizon, route.id, idx)
                   },
                     h('span', { className: 'pc-check', 'aria-hidden': true }, checked ? '✓' : '○'),
                     roleLabel ? h('span', { className: 'pc-phase-tag' }, roleLabel) : null,
-                    stageTurns ? h('span', { className: 'pc-phase-tag' }, '约' + stageTurns + '轮') : null,
+                    stageTurns ? h('span', { className: 'pc-phase-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.f53d102e", { p0: stageTurns }) : ('约' + stageTurns + '轮'))) : null,
                     h('span', { className: 'pc-step-body' },
                       h('span', { className: 'pc-step-text' }, step.text),
                       stageNote ? h('span', { className: 'pc-step-note' }, stageNote) : null)))
               }))) : null,
             horizon === 'midTerm' && route.stakes ? h('p', { className: 'pc-meta-line' },
-              h('strong', null, '收益与风险：'), route.stakes) : null,
+              h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.017a5470") ?? "收益与风险：")), route.stakes) : null,
             horizon === 'longTerm' && Array.isArray(route.prerequisites) && route.prerequisites.length > 0 ? h('div', { className: 'pc-steps' },
-              h('div', { className: 'pc-steps-head' }, h('span', null, '达成前置拐点')),
+              h('div', { className: 'pc-steps-head' }, h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.3fe18746") ?? "达成前置拐点"))),
               h('ul', { className: 'pc-prereq-list' }, route.prerequisites.map((req, idx) => h('li', { key: idx }, req)))) : null,
-            horizon === 'longTerm' && route.toneGuidance ? h('p', { className: 'pc-meta-line is-subtle', title: '点亮此终局后，前台正文只会收到这句暗流基调，不会剧透或抢跑结局' },
-              h('strong', null, '防剧透暗流指引：'), route.toneGuidance) : null,
-            route.diegeticOmen && horizon !== 'shortTerm' ? h('p', { className: 'pc-meta-line is-subtle', title: '点亮此路线时，正文可通过传闻/异象自然透出此风声（不剧透）' },
-              h('strong', null, '世界内预兆：'), route.diegeticOmen) : null,
-            route.novelTechnique ? h('p', { className: 'pc-meta-line is-subtle', title: '参考小说骨架中提炼转译的戏剧手法（已脱敏，不含原著人名设定）' },
-              h('strong', null, '📖 化用手法：'), route.novelTechnique) : null),
+            horizon === 'longTerm' && route.toneGuidance ? h('p', { className: 'pc-meta-line is-subtle', title: (globalThis.__dshTavernT?.("plotCompassPanel.87cbb2f0") ?? "点亮此终局后，前台正文只会收到这句暗流基调，不会剧透或抢跑结局") },
+              h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.14d9b580") ?? "防剧透暗流指引：")), route.toneGuidance) : null,
+            route.diegeticOmen && horizon !== 'shortTerm' ? h('p', { className: 'pc-meta-line is-subtle', title: (globalThis.__dshTavernT?.("plotCompassPanel.1761c0d6") ?? "点亮此路线时，正文可通过传闻/异象自然透出此风声（不剧透）") },
+              h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.ef36bdee") ?? "世界内预兆：")), route.diegeticOmen) : null,
+            route.novelTechnique ? h('p', { className: 'pc-meta-line is-subtle', title: (globalThis.__dshTavernT?.("plotCompassPanel.4c2b6990") ?? "参考小说骨架中提炼转译的戏剧手法（已脱敏，不含原著人名设定）") },
+              h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.ab34dab8") ?? "📖 化用手法：")), route.novelTechnique) : null),
       h('footer', { className: 'pc-btn-row' },
         h(PcBtn, {
           small: true,
           primary: isPinned,
           disabled: Boolean(busyAction),
           onClick: () => togglePin(horizon, route)
-        }, isPinned ? '✓ 已点亮（取消）' : '点亮此路线'),
+        }, isPinned ? (globalThis.__dshTavernT?.("plotCompassPanel.06250326") ?? "✓ 已点亮（取消）") : (globalThis.__dshTavernT?.("plotCompassPanel.dacef8d9") ?? "点亮此路线")),
         horizon !== 'shortTerm' ? h(PcBtn, {
           small: true,
           disabled: isRunning || Boolean(busyAction),
-          title: horizon === 'longTerm' ? '围绕此终局推演配套的中期篇章路线' : '围绕此篇章推演眼前的今期节拍路线',
+          title: horizon === 'longTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.8b574c3d") ?? "围绕此终局推演配套的中期篇章路线") : (globalThis.__dshTavernT?.("plotCompassPanel.f4051999") ?? "围绕此篇章推演眼前的今期节拍路线"),
           onClick: () => drillDownRoute(horizon, route)
-        }, horizon === 'longTerm' ? '拆解中期 ↘' : '拆解今期 ↘') : null,
+        }, horizon === 'longTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.42dfb471") ?? "拆解中期 ↘") : (globalThis.__dshTavernT?.("plotCompassPanel.fa9607fa") ?? "拆解今期 ↘")) : null,
         ui && typeof ui.forkGame === 'function' ? h(PcBtn, {
           small: true,
           disabled: isRunning || Boolean(busyAction),
-          title: '从当前回合克隆出一个独立平行存档，并自动点亮此路线',
+          title: (globalThis.__dshTavernT?.("plotCompassPanel.f29c15e7") ?? "从当前回合克隆出一个独立平行存档，并自动点亮此路线"),
           onClick: () => forkWithRoute(horizon, route)
-        }, '分叉试玩 ⑂') : null,
+        }, (globalThis.__dshTavernT?.("plotCompassPanel.e5a9e807") ?? "分叉试玩 ⑂")) : null,
         h(PcBtn, {
           small: true,
           disabled: Boolean(busyAction),
-          title: '将此路线的节拍与阻力上下文带入「脑爆」页签进行针对性细化讨论',
+          title: (globalThis.__dshTavernT?.("plotCompassPanel.03756ba7") ?? "将此路线的节拍与阻力上下文带入「脑爆」页签进行针对性细化讨论"),
           onClick: () => openBrainstormForRoute(horizon, route)
-        }, '💬 带此路线去脑爆')))
+        }, (globalThis.__dshTavernT?.("plotCompassPanel.42da45a0") ?? "💬 带此路线去脑爆"))))
   }
 
   function renderNovelQuickRow() {
     if (missingSelectedBlueprint) {
       return h('div', { className: 'pc-row is-plain' },
         h('div', { className: 'pc-row-main' },
-          h('span', { className: 'pc-row-sub' }, '⚠ 当前绑定的参考骨架已从全局库移除')),
+          h('span', { className: 'pc-row-sub' }, (globalThis.__dshTavernT?.("plotCompassPanel.e2966cb2") ?? "⚠ 当前绑定的参考骨架已从全局库移除"))),
         h('div', { className: 'pc-row-end' },
-          h(PcChip, { disabled: Boolean(busyAction), onClick: () => updateNovelRef({ blueprintId: '', enabled: false }, '已清除失效的小说参考绑定。') }, '清除'),
-          h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, '重选')))
+          h(PcChip, { disabled: Boolean(busyAction), onClick: () => updateNovelRef({ blueprintId: '', enabled: false }, (globalThis.__dshTavernT?.("plotCompassPanel.f9427317") ?? "已清除失效的小说参考绑定。")) }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除")),
+          h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, (globalThis.__dshTavernT?.("plotCompassPanel.219ca4e2") ?? "重选"))))
     }
     if (selectedBlueprint) {
       const modeTag = novelRef.mode === 'track_arc'
-        ? '顺轨 #' + (safeCursorUnit + 1) + '/' + Math.max(1, novelUnits.length)
-        : '结构化用'
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c782ab6b", { p0: safeCursorUnit + 1, p1: Math.max(1, novelUnits.length) }) : ('顺轨 #' + (safeCursorUnit + 1) + '/' + Math.max(1, novelUnits.length)))
+        : (globalThis.__dshTavernT?.("plotCompassPanel.942f67c5") ?? "结构化用")
       return h('div', { className: 'pc-row is-plain' },
         h('div', { className: 'pc-row-main' },
           h('div', { className: 'pc-badge-row' },
-            h(PcBadge, { tone: novelRef.enabled ? 'ok' : 'off' }, novelRef.enabled ? '已启用' : '已暂停'),
+            h(PcBadge, { tone: novelRef.enabled ? 'ok' : 'off' }, novelRef.enabled ? (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用") : (globalThis.__dshTavernT?.("assetPackCatalogueUi.fcbae46b") ?? "已暂停")),
             h(PcBadge, { tone: 'accent' }, modeTag),
             h('span', { className: 'pc-row-title' }, '📖 ' + selectedBlueprint.title)),
           novelRef.mode === 'track_arc' && currentNovelUnit
-            ? h('span', { className: 'pc-row-sub' }, '当前单元：' + currentNovelUnit.chapterLabel)
+            ? h('span', { className: 'pc-row-sub' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.fdb19b94", { p0: currentNovelUnit.chapterLabel }) : ('当前单元：' + currentNovelUnit.chapterLabel)))
             : null),
         h('div', { className: 'pc-row-end' },
           novelRef.mode === 'track_arc' && novelUnits.length > 1
             ? h(Fragment, null,
                 h(PcChip, {
                   disabled: Boolean(busyAction) || safeCursorUnit <= 0,
-                  title: '上一单元',
+                  title: (globalThis.__dshTavernT?.("plotCompassPanel.5213e6c3") ?? "上一单元"),
                   onClick: () => updateNovelRef({ cursorUnit: Math.max(0, safeCursorUnit - 1) })
                 }, '◀'),
                 h(PcChip, {
                   disabled: Boolean(busyAction) || safeCursorUnit >= novelUnits.length - 1,
-                  title: '下一单元',
+                  title: (globalThis.__dshTavernT?.("plotCompassPanel.fc00115d") ?? "下一单元"),
                   onClick: () => updateNovelRef({ cursorUnit: Math.min(novelUnits.length - 1, safeCursorUnit + 1) })
                 }, '▶'))
             : null,
           h(PcChip, {
             disabled: Boolean(busyAction),
-            onClick: () => updateNovelRef({ enabled: !novelRef.enabled }, novelRef.enabled ? '已暂停本局小说参考。' : '已启用「' + selectedBlueprint.title + '」作为本局小说参考。')
-          }, novelRef.enabled ? '暂停' : '启用'),
-          h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, '管理')))
+            onClick: () => updateNovelRef({ enabled: !novelRef.enabled }, novelRef.enabled ? (globalThis.__dshTavernT?.("plotCompassPanel.ef8a5283") ?? "已暂停本局小说参考。") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.50db1e8f", { p0: selectedBlueprint.title }) : ('已启用「' + selectedBlueprint.title + '」作为本局小说参考。')))
+          }, novelRef.enabled ? (globalThis.__dshTavernT?.("common.130448bc") ?? "暂停") : (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
+          h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, (globalThis.__dshTavernT?.("common.4989b5cf") ?? "管理"))))
     }
     return h('div', { className: 'pc-row is-plain' },
       h('div', { className: 'pc-row-main' },
         h('span', { className: 'pc-row-sub' },
           novelBlueprints.length > 0
-            ? '未启用（全局骨架库已有 ' + novelBlueprints.length + ' 本可选）'
-            : '未启用（可到「小说参考」拆解小说或粘贴神回片段）')),
+            ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.bd5e5bb6", { p0: novelBlueprints.length }) : ('未启用（全局骨架库已有 ' + novelBlueprints.length + ' 本可选）'))
+            : (globalThis.__dshTavernT?.("plotCompassPanel.e0d11a18") ?? "未启用（可到「小说参考」拆解小说或粘贴神回片段）"))),
       h('div', { className: 'pc-row-end' },
-        h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, '📖 配置小说参考')))
+        h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, (globalThis.__dshTavernT?.("plotCompassPanel.94abf10b") ?? "📖 配置小说参考"))))
   }
 
   const routesTabBody = h(Fragment, null,
-    confirmingFresh ? h('div', { className: 'pc-alert is-warn', role: 'dialog', 'aria-label': '确认全新生成' },
+    confirmingFresh ? h('div', { className: 'pc-alert is-warn', role: 'dialog', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.40c53c29") ?? "确认全新生成") },
       h('span', null,
-        '全新生成会作废当前盘面上的今期 / 中期 / 长期全部路线和点亮标记，模型也看不到这些旧内容，只会依据当前剧情重新推演一套独立方向。' +
-        (activeGoal ? '当前开启的「' + activeGoal.horizonLabel + '目标导向」会保留，新生成的剧情树仍将导向该目标结果。' : '已归档的历史记录会保留。') +
-        '确定继续？'),
+        (globalThis.__dshTavernT?.("plotCompassPanel.2266adad") ?? "全新生成会作废当前盘面上的今期 / 中期 / 长期全部路线和点亮标记，模型也看不到这些旧内容，只会依据当前剧情重新推演一套独立方向。") +
+        (activeGoal ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.f6f11ccd", { p0: activeGoal.horizonLabel }) : ('当前开启的「' + activeGoal.horizonLabel + '目标导向」会保留，新生成的剧情树仍将导向该目标结果。')) : (globalThis.__dshTavernT?.("plotCompassPanel.c5bb1e7d") ?? "已归档的历史记录会保留。")) +
+        (globalThis.__dshTavernT?.("plotCompassPanel.e199a29a") ?? "确定继续？")),
       h('div', { className: 'pc-btn-row', style: { justifyContent: 'flex-end' } },
-        h(PcBtn, { small: true, onClick: () => setConfirmingFresh(false) }, '取消'),
-        h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: () => runGenerate('all', undefined, { fresh: true }) }, '全新生成'))) : null,
+        h(PcBtn, { small: true, onClick: () => setConfirmingFresh(false) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+        h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: () => runGenerate('all', undefined, { fresh: true }) }, (globalThis.__dshTavernT?.("plotCompassPanel.2d4f67e5") ?? "全新生成")))) : null,
 
     isRunning ? h('div', { className: 'pc-alert is-info', role: 'status' },
       h('div', { className: 'pc-alert-left' },
         h(PcSpinner),
         h('span', null, task.scope === 'chat'
-          ? '脑暴灵感助手正在结合人设、现场定格' + (activeGoal ? '与' + activeGoal.horizonLabel + '目标导向' : '与世界书暗线') + '构思回复…'
-          : '后台正在' + (activeGoal ? '围绕「' + activeGoal.horizonLabel + '目标导向」' : '结合人物卡、变量状态与世界书暗线') + '推演' + (task.scope === 'shortTerm' ? '今期' : task.scope === 'midTerm' ? '中期' : task.scope === 'longTerm' ? '长期' : '今期 / 中期 / 长期') + '路线…（不影响继续对话）'))) : null,
+          ? (globalThis.__dshTavernT?.("plotCompassPanel.04ed8f64") ?? "脑暴灵感助手正在结合人设、现场定格") + (activeGoal ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.d0719e5c", { p0: activeGoal.horizonLabel }) : ('与' + activeGoal.horizonLabel + '目标导向')) : (globalThis.__dshTavernT?.("plotCompassPanel.62d061e2") ?? "与世界书暗线")) + (globalThis.__dshTavernT?.("plotCompassPanel.ff3cad7a") ?? "构思回复…")
+          : (globalThis.__dshTavernT?.("plotCompassPanel.c72ab3fe") ?? "后台正在") + (activeGoal ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b2c8c61a", { p0: activeGoal.horizonLabel }) : ('围绕「' + activeGoal.horizonLabel + '目标导向」')) : (globalThis.__dshTavernT?.("plotCompassPanel.bb589d0a") ?? "结合人物卡、变量状态与世界书暗线")) + (globalThis.__dshTavernT?.("plotCompassPanel.bc44a9fc") ?? "推演") + (task.scope === 'shortTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.37c6838b") ?? "今期") : task.scope === 'midTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.f47d512e") ?? "中期") : task.scope === 'longTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.527a5685") ?? "长期") : (globalThis.__dshTavernT?.("plotCompassPanel.6936de08") ?? "今期 / 中期 / 长期")) + (globalThis.__dshTavernT?.("plotCompassPanel.51236b71") ?? "路线…（不影响继续对话）")))) : null,
 
     /* 头部：游玩类型标签 + 目标导向 + 小说参考 */
-    h('section', { className: 'pc-section', 'aria-label': '游玩类型与目标导向' },
+    h('section', { className: 'pc-section', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.ba53e7c9") ?? "游玩类型与目标导向") },
       h(PcField, {
-        label: '游玩类型标签',
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.b236bd01") ?? "游玩类型标签"),
         help: PC_HELP.archetypes,
         actions: h(PcChip, {
           disabled: Boolean(busyAction),
           onClick: () => { editingArchetypes ? setEditingArchetypes(false) : openArchetypeEditor() }
-        }, editingArchetypes ? '收起' : '定制标签')
+        }, editingArchetypes ? (globalThis.__dshTavernT?.("common.5d581564") ?? "收起") : (globalThis.__dshTavernT?.("plotCompassPanel.36bc6737") ?? "定制标签"))
       },
         h('div', { className: 'pc-badge-row' },
           displayArchetypes.length > 0
             ? displayArchetypes.map(tag => h(PcBadge, { key: tag, tone: 'accent' }, tag))
-            : h('span', { className: 'pc-hint' }, '推演时自动识别，也可点右侧「定制标签」手动锁定')),
+            : h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.2f20eb96") ?? "推演时自动识别，也可点右侧「定制标签」手动锁定"))),
         editingArchetypes ? h('div', { className: 'pc-field', style: { marginTop: '4px' } },
-          h('span', { className: 'pc-hint' }, '选择或输入 1–5 个游玩题材/流派标签，AI 将按对应戏剧维度发散路线：'),
+          h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.248da551") ?? "选择或输入 1–5 个游玩题材/流派标签，AI 将按对应戏剧维度发散路线：")),
           h('div', { className: 'pc-chip-group' }, PC_PRESET_ARCHETYPES.map(tag => {
             const on = selectedArchetypes.includes(tag)
             return h(PcChip, { key: tag, active: on, onClick: () => togglePresetArchetype(tag) }, (on ? '✓ ' : '+ ') + tag)
@@ -3076,7 +3076,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
               h('button', {
                 type: 'button',
                 className: 'pc-chip-x',
-                'aria-label': '移除 ' + tag,
+                'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.40a0d2d4", { p0: tag }) : ('移除 ' + tag)),
                 onClick: () => setSelectedArchetypes(selectedArchetypes.filter(t => t !== tag))
               }, '×')))) : null,
           h('div', { className: 'pc-btn-row' },
@@ -3084,28 +3084,28 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
               type: 'text',
               className: 'pc-input is-inline',
               maxLength: 16,
-              placeholder: '自定义流派（如：克苏鲁调查、赛博跑团）',
+              placeholder: (globalThis.__dshTavernT?.("plotCompassPanel.83dd700e") ?? "自定义流派（如：克苏鲁调查、赛博跑团）"),
               value: archetypeDraft,
               onChange: e => setArchetypeDraft(e.target.value),
               onKeyDown: e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addCustomArchetypeChip() } }
             }),
-            h(PcBtn, { small: true, disabled: !archetypeDraft.trim() || selectedArchetypes.length >= 5, onClick: addCustomArchetypeChip }, '添加')),
+            h(PcBtn, { small: true, disabled: !archetypeDraft.trim() || selectedArchetypes.length >= 5, onClick: addCustomArchetypeChip }, (globalThis.__dshTavernT?.("common.94191ce2") ?? "添加"))),
           h('div', { className: 'pc-btn-row' },
-            h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: () => saveArchetypes(true) }, '保存并立即重推路线'),
-            h(PcBtn, { small: true, disabled: Boolean(busyAction), onClick: () => saveArchetypes(false) }, '仅保存'),
-            selectedArchetypes.length > 0 ? h(PcBtn, { small: true, danger: true, disabled: Boolean(busyAction), onClick: () => setSelectedArchetypes([]) }, '清空') : null)) : null),
+            h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: () => saveArchetypes(true) }, (globalThis.__dshTavernT?.("plotCompassPanel.fab9555d") ?? "保存并立即重推路线")),
+            h(PcBtn, { small: true, disabled: Boolean(busyAction), onClick: () => saveArchetypes(false) }, (globalThis.__dshTavernT?.("plotCompassPanel.7f4d924a") ?? "仅保存")),
+            selectedArchetypes.length > 0 ? h(PcBtn, { small: true, danger: true, disabled: Boolean(busyAction), onClick: () => setSelectedArchetypes([]) }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")) : null)) : null),
 
       h('div', { className: 'pc-divider' }),
 
       h(PcField, {
-        label: '目标导向',
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.b81f28de") ?? "目标导向"),
         help: PC_HELP.goal
       }, renderGoalBlock()),
 
       h('div', { className: 'pc-divider' }),
 
       h(PcField, {
-        label: '小说参考',
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.066b7c4a") ?? "小说参考"),
         help: PC_HELP.novelRef
       }, renderNovelQuickRow())),
 
@@ -3113,38 +3113,38 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     (active.count > 0 || activeGoal || editingDirective || customDirective)
       ? h(PcSection, {
         accent: true,
-        title: (active.count > 0 || activeGoal) ? h(Fragment, null, h(PcCompassIcon, { size: 14 }), '当前激活方向') : '✏️ 剧情微调引导',
-        helpTitle: '当前激活方向与微调引导',
+        title: (active.count > 0 || activeGoal) ? h(Fragment, null, h(PcCompassIcon, { size: 14 }), (globalThis.__dshTavernT?.("plotCompassPanel.8cd15951") ?? "当前激活方向")) : (globalThis.__dshTavernT?.("plotCompassPanel.4021c02b") ?? "✏️ 剧情微调引导"),
+        helpTitle: (globalThis.__dshTavernT?.("plotCompassPanel.f08e0bfe") ?? "当前激活方向与微调引导"),
         help: PC_HELP.funnel,
         actions: h(Fragment, null,
           h(PcChip, {
             disabled: Boolean(busyAction),
-            title: '在不重推路线的前提下，补充或微调前台正文导演引导的侧重点',
+            title: (globalThis.__dshTavernT?.("plotCompassPanel.70489a68") ?? "在不重推路线的前提下，补充或微调前台正文导演引导的侧重点"),
             onClick: () => setEditingDirective(!editingDirective)
-          }, editingDirective ? '收起微调' : (customDirective ? '✏️ 已设微调' : '✏️ 微调引导')),
+          }, editingDirective ? (globalThis.__dshTavernT?.("plotCompassPanel.f88711a5") ?? "收起微调") : (customDirective ? (globalThis.__dshTavernT?.("plotCompassPanel.43cc3059") ?? "✏️ 已设微调") : (globalThis.__dshTavernT?.("plotCompassPanel.5ea74ded") ?? "✏️ 微调引导"))),
           (active.count > 0 || activeGoal) && ui && typeof ui.regenerateCandidates === 'function'
             ? h(PcBtn, {
               small: true,
               disabled: Boolean(busyAction),
-              title: '按当前罗盘路线与目标导向重新生成下一步行动候选项（带路线角标）',
+              title: (globalThis.__dshTavernT?.("plotCompassPanel.a2940d22") ?? "按当前罗盘路线与目标导向重新生成下一步行动候选项（带路线角标）"),
               onClick: refreshCandidatesFromCompass
-            }, busyAction === 'candidates' ? '提交中…' : '生成联动候选项')
+            }, busyAction === 'candidates' ? (globalThis.__dshTavernT?.("imageMedia.17e519c5") ?? "提交中…") : (globalThis.__dshTavernT?.("plotCompassPanel.6e07952b") ?? "生成联动候选项"))
             : null)
       },
         (active.count > 0 || activeGoal) ? h('div', { className: 'pc-badge-row' },
-          h(PcBadge, { tone: currentStrength === 'strict' ? 'bad' : 'ok' }, '力度：' + currentStrengthOption.label),
-          h(PcBadge, null, '节奏：' + currentPaceOption.label),
+          h(PcBadge, { tone: currentStrength === 'strict' ? 'bad' : 'ok' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.f718e8cf", { p0: currentStrengthOption.label }) : ('力度：' + currentStrengthOption.label))),
+          h(PcBadge, null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b8211d5f", { p0: currentPaceOption.label }) : ('节奏：' + currentPaceOption.label))),
           activeStage && activeStageTurns > 0
-            ? h(PcBadge, { title: '当前点亮的今期节拍预计 ' + activeStageTurns + ' 轮达成，正文出现达成标志后自动打勾' }, '节拍进度：第 ' + (stalledTurns + 1) + ' 轮 / 约 ' + activeStageTurns + ' 轮')
+            ? h(PcBadge, { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c8fc3c46", { p0: activeStageTurns }) : ('当前点亮的今期节拍预计 ' + activeStageTurns + ' 轮达成，正文出现达成标志后自动打勾')) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.27dbc72e", { p0: stalledTurns + 1, p1: activeStageTurns }) : ('节拍进度：第 ' + (stalledTurns + 1) + ' 轮 / 约 ' + activeStageTurns + ' 轮')))
             : null,
           activeStage && currentStrength !== 'soft' && stalledTurns >= stallThreshold
-            ? h(PcBadge, { tone: 'warn', title: '当前点亮的今期节拍已连续 ' + stalledTurns + ' 轮未达成' + (activeStageTurns > 0 ? '（预计 ' + activeStageTurns + ' 轮）' : '') + '，下轮将自动加强破局推力' }, '⚡ 停滞 ' + stalledTurns + ' 轮·加压中')
+            ? h(PcBadge, { tone: 'warn', title: (globalThis.__dshTavernT?.("plotCompassPanel.814055a1") ?? "当前点亮的今期节拍已连续 ") + stalledTurns + (globalThis.__dshTavernT?.("plotCompassPanel.3afb62ca") ?? " 轮未达成") + (activeStageTurns > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.67cf8d2b", { p0: activeStageTurns }) : ('（预计 ' + activeStageTurns + ' 轮）')) : '') + (globalThis.__dshTavernT?.("plotCompassPanel.c2805c3d") ?? "，下轮将自动加强破局推力") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.1e5a518b", { p0: stalledTurns }) : ('⚡ 停滞 ' + stalledTurns + ' 轮·加压中')))
             : null) : null,
         (active.count > 0 || activeGoal) ? h('div', { className: 'pc-chip-group' },
-          activeGoal ? h(PcChip, { tone: 'goal', title: '点击查看对应跨度路线', onClick: () => setActiveHorizon(activeGoal.horizon) }, '🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text) : null,
-          active.shortTerm ? h(PcChip, { tone: 'ok', onClick: () => setActiveHorizon('shortTerm') }, '今期：' + active.shortTerm.title) : null,
-          active.midTerm ? h(PcChip, { tone: 'ok', onClick: () => setActiveHorizon('midTerm') }, '中期：' + active.midTerm.title) : null,
-          active.longTerm ? h(PcChip, { tone: 'ok', onClick: () => setActiveHorizon('longTerm') }, '长期：' + active.longTerm.title) : null) : null,
+          activeGoal ? h(PcChip, { tone: 'goal', title: (globalThis.__dshTavernT?.("plotCompassPanel.d6fb8d51") ?? "点击查看对应跨度路线"), onClick: () => setActiveHorizon(activeGoal.horizon) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c174984d", { p0: activeGoal.horizonLabel, p1: activeGoal.text }) : ('🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text))) : null,
+          active.shortTerm ? h(PcChip, { tone: 'ok', onClick: () => setActiveHorizon('shortTerm') }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.2a40ad81", { p0: active.shortTerm.title }) : ('今期：' + active.shortTerm.title))) : null,
+          active.midTerm ? h(PcChip, { tone: 'ok', onClick: () => setActiveHorizon('midTerm') }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.d5c9a466", { p0: active.midTerm.title }) : ('中期：' + active.midTerm.title))) : null,
+          active.longTerm ? h(PcChip, { tone: 'ok', onClick: () => setActiveHorizon('longTerm') }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.97e9f44c", { p0: active.longTerm.title }) : ('长期：' + active.longTerm.title))) : null) : null,
         (editingDirective || customDirective) ? (
           editingDirective
             ? h('div', { className: 'pc-btn-row' },
@@ -3152,46 +3152,46 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                   type: 'text',
                   className: 'pc-input is-inline',
                   maxLength: 240,
-                  placeholder: '微调导演引导语气或侧重点（如：本段多给对话交锋与误会，先别点破真相）',
+                  placeholder: (globalThis.__dshTavernT?.("plotCompassPanel.4c1ef825") ?? "微调导演引导语气或侧重点（如：本段多给对话交锋与误会，先别点破真相）"),
                   value: directiveDraft,
                   onChange: e => setDirectiveDraft(e.target.value),
                   onKeyDown: e => {
                     if (e.key === 'Enter' && !e.isComposing) {
                       e.preventDefault()
-                      savePreferences({ customDirective: directiveDraft }, directiveDraft.trim() ? '已更新微调引导（无需重推路线，下轮立即生效）' : '已清空微调引导').then(() => setEditingDirective(false))
+                      savePreferences({ customDirective: directiveDraft }, directiveDraft.trim() ? (globalThis.__dshTavernT?.("plotCompassPanel.c7d3cdd9") ?? "已更新微调引导（无需重推路线，下轮立即生效）") : (globalThis.__dshTavernT?.("plotCompassPanel.0561a0e6") ?? "已清空微调引导")).then(() => setEditingDirective(false))
                     }
                   }
                 }),
                 h(PcBtn, {
                   small: true, primary: true, disabled: Boolean(busyAction),
-                  onClick: () => savePreferences({ customDirective: directiveDraft }, directiveDraft.trim() ? '已更新微调引导（无需重推路线，下轮立即生效）' : '已清空微调引导').then(() => setEditingDirective(false))
-                }, '应用'),
+                  onClick: () => savePreferences({ customDirective: directiveDraft }, directiveDraft.trim() ? (globalThis.__dshTavernT?.("plotCompassPanel.c7d3cdd9") ?? "已更新微调引导（无需重推路线，下轮立即生效）") : (globalThis.__dshTavernT?.("plotCompassPanel.0561a0e6") ?? "已清空微调引导")).then(() => setEditingDirective(false))
+                }, (globalThis.__dshTavernT?.("plotCompassPanel.4562024d") ?? "应用")),
                 customDirective ? h(PcBtn, {
                   small: true, danger: true, disabled: Boolean(busyAction),
-                  onClick: () => { setDirectiveDraft(''); savePreferences({ customDirective: '' }, '已清空微调引导').then(() => setEditingDirective(false)) }
-                }, '清空') : null)
-            : h('p', { className: 'pc-meta-line is-subtle' }, h('strong', null, '微调引导：'), customDirective)
+                  onClick: () => { setDirectiveDraft(''); savePreferences({ customDirective: '' }, (globalThis.__dshTavernT?.("plotCompassPanel.0561a0e6") ?? "已清空微调引导")).then(() => setEditingDirective(false)) }
+                }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")) : null)
+            : h('p', { className: 'pc-meta-line is-subtle' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.d1f86a32") ?? "微调引导：")), customDirective)
         ) : null)
       : null,
 
     /* 三层时间跨度路线区 */
     h(PcSection, {
-      title: '🗺️ 多路线剧情树',
-      helpTitle: '三层时间跨度路线',
+      title: (globalThis.__dshTavernT?.("plotCompassPanel.b18ec843") ?? "🗺️ 多路线剧情树"),
+      helpTitle: (globalThis.__dshTavernT?.("plotCompassPanel.d7375eb7") ?? "三层时间跨度路线"),
       help: PC_HELP.horizons,
       actions: h(Fragment, null,
         (active.count === 0 && !activeGoal)
           ? h(PcChip, {
             disabled: Boolean(busyAction),
-            title: '直接指定本段剧情的导演微调要求（无需先推演或点亮路线）',
+            title: (globalThis.__dshTavernT?.("plotCompassPanel.0c565a2d") ?? "直接指定本段剧情的导演微调要求（无需先推演或点亮路线）"),
             onClick: () => setEditingDirective(!editingDirective)
-          }, editingDirective ? '收起微调' : (customDirective ? '✏️ 已设微调' : '✏️ 微调引导'))
+          }, editingDirective ? (globalThis.__dshTavernT?.("plotCompassPanel.f88711a5") ?? "收起微调") : (customDirective ? (globalThis.__dshTavernT?.("plotCompassPanel.43cc3059") ?? "✏️ 已设微调") : (globalThis.__dshTavernT?.("plotCompassPanel.5ea74ded") ?? "✏️ 微调引导")))
           : null,
         hasAnyRoutes && !isRunning
-          ? h(PcChip, { disabled: Boolean(busyAction), onClick: () => runGenerate(activeHorizon) }, '↻ 换一批' + activeMeta.label)
+          ? h(PcChip, { disabled: Boolean(busyAction), onClick: () => runGenerate(activeHorizon) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.571d7155", { p0: activeMeta.label }) : ('↻ 换一批' + activeMeta.label)))
           : null)
     },
-      h('div', { className: 'pc-tabbar is-3', role: 'tablist', 'aria-label': '剧情规划时间跨度', onKeyDown: onHorizonKeyDown },
+      h('div', { className: 'pc-tabbar is-3', role: 'tablist', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.ebb58349") ?? "剧情规划时间跨度"), onKeyDown: onHorizonKeyDown },
         PC_HORIZON_META.map(meta => {
           const selected = meta.key === activeHorizon
           const count = Array.isArray(compass[meta.key]) ? compass[meta.key].length : 0
@@ -3211,39 +3211,39 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         })),
       h('p', { className: 'pc-hint' },
         activeGoal && activeGoal.horizon === activeHorizon
-          ? '🎯 当前层级已锁定目标导向，所有路线将殊途同归导向所设结果'
+          ? (globalThis.__dshTavernT?.("plotCompassPanel.75c24a6c") ?? "🎯 当前层级已锁定目标导向，所有路线将殊途同归导向所设结果")
           : activeMeta.subtitle),
       currentRoutes.length > 0
         ? h('div', { className: 'pc-cards' }, currentRoutes.map(route => renderRouteCard(activeHorizon, route)))
         : !isRunning
           ? h('div', { className: 'pc-empty' },
-              h('p', null, '尚未生成' + activeMeta.label + '路线规划。'),
+              h('p', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.8d2c38e9", { p0: activeMeta.label }) : ('尚未生成' + activeMeta.label + '路线规划。'))),
               h('p', { className: 'pc-hint' },
                 activeGoal
-                  ? '已设置「' + activeGoal.horizonLabel + '」目标导向。点击下方按钮，AI 将结合当前剧情、人物卡与世界书暗线，推演出整棵导向该目标结果的多分支剧情树。'
-                  : '点击「✦ 推演多路线」，AI 将基于本卡题材玩法、已埋伏笔与未触发的世界书暗线，提供多条截然不同的近/中/长期发展路线供你挑选灵感或一键分叉试玩。'),
+                  ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.e22115c5", { p0: activeGoal.horizonLabel }) : ('已设置「' + activeGoal.horizonLabel + '」目标导向。点击下方按钮，AI 将结合当前剧情、人物卡与世界书暗线，推演出整棵导向该目标结果的多分支剧情树。'))
+                  : (globalThis.__dshTavernT?.("plotCompassPanel.b922d2b5") ?? "点击「✦ 推演多路线」，AI 将基于本卡题材玩法、已埋伏笔与未触发的世界书暗线，提供多条截然不同的近/中/长期发展路线供你挑选灵感或一键分叉试玩。")),
               h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: () => runGenerate('all') },
-                activeGoal ? '✦ 立即推演目标导向剧情树' : '✦ 立即推演今期 / 中期 / 长期路线'))
+                activeGoal ? (globalThis.__dshTavernT?.("plotCompassPanel.d1f119f1") ?? "✦ 立即推演目标导向剧情树") : (globalThis.__dshTavernT?.("plotCompassPanel.ee784725") ?? "✦ 立即推演今期 / 中期 / 长期路线")))
           : null),
 
     Array.isArray(compass.archived) && compass.archived.length > 0 ? h('details', { className: 'pc-archived' },
-      h('summary', null, '已偏离/归档的旧路线（' + compass.archived.length + '）'),
+      h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.68ea20f8", { p0: compass.archived.length }) : ('已偏离/归档的旧路线（' + compass.archived.length + '）'))),
       compass.archived.map((item, idx) => h('p', { key: idx, className: 'pc-hint', style: { marginTop: '4px' } },
-        '【第 ' + (item.turn || '?') + ' 轮 · ' + item.title + '】' + (item.reason || '剧情已走向新分支')))) : null)
+        (globalThis.__dshTavernT?.("plotCompassPanel.9faed777") ?? "【第 ") + (item.turn || '?') + (globalThis.__dshTavernT?.("common.d80c1ec5") ?? " 轮 · ") + item.title + '】' + (item.reason || (globalThis.__dshTavernT?.("plotCompassPanel.6b7518aa") ?? "剧情已走向新分支"))))) : null)
 
   const settingsTabBody = h(Fragment, null,
     h(PcSection, {
-      title: '⚙️ 推演与引导设置',
-      helpTitle: '推演与引导设置',
-      note: '改动即时生效 · 自动保存',
+      title: (globalThis.__dshTavernT?.("plotCompassPanel.6771940f") ?? "⚙️ 推演与引导设置"),
+      helpTitle: (globalThis.__dshTavernT?.("plotCompassPanel.9a29af43") ?? "推演与引导设置"),
+      note: (globalThis.__dshTavernT?.("common.21f10d37") ?? "改动即时生效 · 自动保存"),
       help: PC_HELP.settingsSection
     },
       h(PcField, {
-        label: '约束力度',
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.12d45166") ?? "约束力度"),
         help: PC_HELP.strength,
         hint: currentStrengthOption.title
       },
-        h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': '约束力度' },
+        h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.12d45166") ?? "约束力度") },
           PC_STRENGTH_OPTIONS.map(opt => {
             const selected = currentStrength === opt.key
             return h('button', {
@@ -3254,17 +3254,17 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
               'aria-pressed': selected ? 'true' : 'false',
               title: opt.title,
               onClick: () => {
-                if (!selected) savePreferences({ strength: opt.key }, '约束力度已切换为「' + opt.label + '」')
+                if (!selected) savePreferences({ strength: opt.key }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.6a9e67c4", { p0: opt.label }) : ('约束力度已切换为「' + opt.label + '」')))
               }
             }, opt.label)
           }))),
 
       h(PcField, {
-        label: '推进节奏',
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.60ea218b") ?? "推进节奏"),
         help: PC_HELP.pace,
         hint: currentPaceOption.title
       },
-        h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': '推进节奏' },
+        h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.60ea218b") ?? "推进节奏") },
           PC_PACE_OPTIONS.map(opt => {
             const selected = currentPace === opt.key
             return h('button', {
@@ -3275,22 +3275,22 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
               'aria-pressed': selected ? 'true' : 'false',
               title: opt.title,
               onClick: () => {
-                if (!selected) savePreferences({ pace: opt.key }, '推进节奏已切换为「' + opt.label + '」')
+                if (!selected) savePreferences({ pace: opt.key }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.8700f49f", { p0: opt.label }) : ('推进节奏已切换为「' + opt.label + '」')))
               }
             }, opt.label)
           }))),
 
       h(PcRow, {
         plain: true,
-        title: '盲盒防剧透模式',
-        sub: blindBox ? '已开启：卡片节拍与终局剧透已遮罩，仅凭风声探索' : '默认关闭：明牌展示所有节拍、因果依据与终局剧透',
+        title: (globalThis.__dshTavernT?.("plotCompassPanel.e1dca727") ?? "盲盒防剧透模式"),
+        sub: blindBox ? (globalThis.__dshTavernT?.("plotCompassPanel.209b7934") ?? "已开启：卡片节拍与终局剧透已遮罩，仅凭风声探索") : (globalThis.__dshTavernT?.("plotCompassPanel.3bc3c7bf") ?? "默认关闭：明牌展示所有节拍、因果依据与终局剧透"),
         help: PC_HELP.blindBox
       },
         h(PcSwitch, {
-          label: '盲盒防剧透模式',
+          label: (globalThis.__dshTavernT?.("plotCompassPanel.e1dca727") ?? "盲盒防剧透模式"),
           checked: blindBox,
           disabled: Boolean(busyAction),
-          onChange: next => savePreferences({ blindBox: next }, next ? '已开启盲盒防剧透模式，卡片剧透详情已遮罩。' : '已切回明牌模式。')
+          onChange: next => savePreferences({ blindBox: next }, next ? (globalThis.__dshTavernT?.("plotCompassPanel.958c13c8") ?? "已开启盲盒防剧透模式，卡片剧透详情已遮罩。") : (globalThis.__dshTavernT?.("plotCompassPanel.8ee2d371") ?? "已切回明牌模式。"))
         })),
 
       (() => {
@@ -3299,19 +3299,19 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         const knownCustomPreset = !attachPresetIsObject || availablePresets.some(item => item && item.path === attachPresetPath)
         const presetHint = activePresetTab === 'game'
           ? (presetCatalog.gamePresetPath
-              ? '当前对局预设：' + (presetCatalog.gamePresetTitle || presetCatalog.gamePresetPath) + '（推演、脑暴与拆书时自动加入发送构建）'
-              : '当前对局尚未选用酒馆预设；本局选用预设后会自动加入发送构建')
+              ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.12e25990", { p0: presetCatalog.gamePresetTitle || presetCatalog.gamePresetPath }) : ('当前对局预设：' + (presetCatalog.gamePresetTitle || presetCatalog.gamePresetPath) + '（推演、脑暴与拆书时自动加入发送构建）'))
+              : (globalThis.__dshTavernT?.("plotCompassPanel.516b1740") ?? "当前对局尚未选用酒馆预设；本局选用预设后会自动加入发送构建"))
           : (activePresetTab === 'custom'
               ? (attachPresetPath
-                  ? '推演、脑暴与拆书时将附加所选预设的前／中／后三段提示词（不执行预设正则）'
-                  : '请从下方预设库选择一个酒馆预设，选中后立即生效')
-              : '当前关闭：不额外附加预设（若本局开启了「后台任务附加预设」则仍按本局设置生效）')
+                  ? (globalThis.__dshTavernT?.("plotCompassPanel.901f4f29") ?? "推演、脑暴与拆书时将附加所选预设的前／中／后三段提示词（不执行预设正则）")
+                  : (globalThis.__dshTavernT?.("plotCompassPanel.4eb391f7") ?? "请从下方预设库选择一个酒馆预设，选中后立即生效"))
+              : (globalThis.__dshTavernT?.("plotCompassPanel.ed4fdf30") ?? "当前关闭：不额外附加预设（若本局开启了「后台任务附加预设」则仍按本局设置生效）"))
         return h(PcField, {
-          label: '附加预设',
+          label: (globalThis.__dshTavernT?.("plotCompassPanel.5759b7d3") ?? "附加预设"),
           help: PC_HELP.attachPreset,
           hint: presetHint
         },
-          h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': '剧情罗盘附加预设' },
+          h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.612b1aed") ?? "剧情罗盘附加预设") },
             PC_ATTACH_PRESET_OPTIONS.map(opt => {
               const selected = activePresetTab === opt.key
               return h('button', {
@@ -3332,8 +3332,8 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                     savePreferences(
                       { attachPreset: opt.key },
                       opt.key === 'game'
-                        ? '已开启附加预设（跟随本局预设），将加入到剧情罗盘发送构建中。'
-                        : '已关闭剧情罗盘附加预设。'
+                        ? (globalThis.__dshTavernT?.("plotCompassPanel.aad119ad") ?? "已开启附加预设（跟随本局预设），将加入到剧情罗盘发送构建中。")
+                        : (globalThis.__dshTavernT?.("plotCompassPanel.badbc689") ?? "已关闭剧情罗盘附加预设。")
                     )
                   }
                 }
@@ -3344,7 +3344,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                 h('select', {
                   className: 'pc-select',
                   style: { flex: '1 1 160px', minWidth: 0 },
-                  'aria-label': '选择剧情罗盘附加预设',
+                  'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.8b4fe401") ?? "选择剧情罗盘附加预设"),
                   value: attachPresetPath,
                   disabled: Boolean(busyAction) || presetCatalogLoading,
                   onChange: e => {
@@ -3354,43 +3354,43 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                     const chosen = availablePresets.find(item => item && item.path === val)
                     savePreferences(
                       { attachPreset: { path: val } },
-                      '已附加预设「' + (chosen ? chosen.title : val) + '」到剧情罗盘发送构建中。'
+                      (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.e26de8c2", { p0: chosen ? chosen.title : val }) : ('已附加预设「' + (chosen ? chosen.title : val) + '」到剧情罗盘发送构建中。'))
                     )
                   }
                 },
-                  !attachPresetPath ? h('option', { value: '' }, presetCatalogLoading ? '正在加载预设库…' : (availablePresets.length > 0 ? '选择要附加的酒馆预设' : '预设库暂无可用预设')) : null,
-                  !knownCustomPreset && attachPresetPath ? h('option', { value: attachPresetPath }, attachPresetPath + '（当前不可用）') : null,
+                  !attachPresetPath ? h('option', { value: '' }, presetCatalogLoading ? (globalThis.__dshTavernT?.("plotCompassPanel.35a159bd") ?? "正在加载预设库…") : (availablePresets.length > 0 ? (globalThis.__dshTavernT?.("plotCompassPanel.6c6384dd") ?? "选择要附加的酒馆预设") : (globalThis.__dshTavernT?.("plotCompassPanel.3e174fe9") ?? "预设库暂无可用预设"))) : null,
+                  !knownCustomPreset && attachPresetPath ? h('option', { value: attachPresetPath }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.e5f2bba5", { p0: attachPresetPath }) : (attachPresetPath + '（当前不可用）'))) : null,
                   availablePresets.map(item => {
                     const pc = item.phaseCounts || {}
-                    const counts = '前' + (pc.front || 0) + '/中' + (pc.middle || 0) + '/后' + (pc.back || 0)
+                    const counts = (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.29896156", { p0: pc.front || 0, p1: pc.middle || 0, p2: pc.back || 0 }) : ('前' + (pc.front || 0) + '/中' + (pc.middle || 0) + '/后' + (pc.back || 0)))
                     return h('option', { key: item.path, value: item.path }, (item.title || item.path) + ' · ' + counts)
                   })),
                 h(PcBtn, {
                   small: true,
                   disabled: presetCatalogLoading || Boolean(busyAction),
-                  title: '刷新预设库列表',
+                  title: (globalThis.__dshTavernT?.("plotCompassPanel.13b0dc7d") ?? "刷新预设库列表"),
                   onClick: loadPresetCatalog
                 }, presetCatalogLoading ? '…' : '↻'))
             : null)
       })(),
 
       h(PcField, {
-        label: '自动更新间隔',
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.f89e2307") ?? "自动更新间隔"),
         help: PC_HELP.autoUpdate,
-        hint: autoUpdateInterval > 0 ? autoUpdateHint : '当前关闭：仅手动点刷新或归卷时更新'
+        hint: autoUpdateInterval > 0 ? autoUpdateHint : (globalThis.__dshTavernT?.("plotCompassPanel.d9d67013") ?? "当前关闭：仅手动点刷新或归卷时更新")
       },
-        h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': '剧情罗盘自动更新间隔' },
+        h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.c58c56e7") ?? "剧情罗盘自动更新间隔") },
           PC_AUTO_UPDATE_PRESETS.map(opt => {
             const selected = !customIntervalOpen && autoUpdateInterval === opt.value
             return h(PcChip, {
               key: opt.value,
               active: selected,
               disabled: Boolean(busyAction),
-              title: opt.value === 0 ? '仅手动推演或归卷时更新' : '每隔 ' + opt.value + ' 楼回合结算后自动全层刷新路线',
+              title: opt.value === 0 ? (globalThis.__dshTavernT?.("plotCompassPanel.1289b611") ?? "仅手动推演或归卷时更新") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.77907840", { p0: opt.value }) : ('每隔 ' + opt.value + ' 楼回合结算后自动全层刷新路线')),
               onClick: () => {
                 setCustomIntervalOpen(false)
                 if (autoUpdateInterval !== opt.value) {
-                  savePreferences({ autoUpdateInterval: opt.value }, opt.value > 0 ? '已设置每 ' + opt.value + ' 楼自动全局刷新剧情罗盘。' : '已关闭剧情罗盘定期自动更新。')
+                  savePreferences({ autoUpdateInterval: opt.value }, opt.value > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.71fbd2d6", { p0: opt.value }) : ('已设置每 ' + opt.value + ' 楼自动全局刷新剧情罗盘。')) : (globalThis.__dshTavernT?.("plotCompassPanel.c90cf578") ?? "已关闭剧情罗盘定期自动更新。"))
                 }
               }
             }, opt.label)
@@ -3398,43 +3398,43 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h(PcChip, {
             active: customIntervalOpen || !isPresetAutoUpdateInterval,
             disabled: Boolean(busyAction),
-            title: '自定义每隔多少楼自动全层刷新（1–100 楼，0 为关闭）',
+            title: (globalThis.__dshTavernT?.("plotCompassPanel.f9317144") ?? "自定义每隔多少楼自动全层刷新（1–100 楼，0 为关闭）"),
             onClick: () => {
               setIntervalDraft(autoUpdateInterval > 0 ? String(autoUpdateInterval) : '')
               setCustomIntervalOpen(true)
             }
-          }, !isPresetAutoUpdateInterval && autoUpdateInterval > 0 ? '自定义(' + autoUpdateInterval + '楼)' : '自定义')),
+          }, !isPresetAutoUpdateInterval && autoUpdateInterval > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.7df568a9", { p0: autoUpdateInterval }) : ('自定义(' + autoUpdateInterval + '楼)')) : (globalThis.__dshTavernT?.("helperModel.c493338e") ?? "自定义"))),
         (customIntervalOpen || !isPresetAutoUpdateInterval) ? h('div', { className: 'pc-btn-row' },
           h('input', {
             type: 'number', min: 0, max: 100, step: 1,
             className: 'pc-input is-num',
-            'aria-label': '自定义自动更新楼数',
+            'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.de5897e6") ?? "自定义自动更新楼数"),
             placeholder: '1–100',
             value: intervalDraft,
             disabled: Boolean(busyAction),
             onChange: e => setIntervalDraft(e.target.value),
             onKeyDown: e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commitCustomInterval() } }
           }),
-          h('span', { className: 'pc-hint' }, '楼'),
-          h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: commitCustomInterval }, '应用')) : null),
+          h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.598e5441") ?? "楼")),
+          h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: commitCustomInterval }, (globalThis.__dshTavernT?.("plotCompassPanel.4562024d") ?? "应用"))) : null),
 
       h(PcField, {
-        label: '每层条目上限',
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.425c1db0") ?? "每层条目上限"),
         help: PC_HELP.maxRoutes,
-        hint: '当前每跨度最多保留与推演 ' + maxRoutes + ' 条路线（范围 ' + PC_MAX_ROUTES_MIN + '–' + PC_MAX_ROUTES_MAX + ' 条）'
+        hint: (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.a54b2732", { p0: maxRoutes, p1: PC_MAX_ROUTES_MIN, p2: PC_MAX_ROUTES_MAX }) : ('当前每跨度最多保留与推演 ' + maxRoutes + ' 条路线（范围 ' + PC_MAX_ROUTES_MIN + '–' + PC_MAX_ROUTES_MAX + ' 条）'))
       },
-        h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': '剧情规划条目上限' },
+        h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.b9f40df9") ?? "剧情规划条目上限") },
           PC_MAX_ROUTES_PRESETS.map(opt => {
             const selected = !customMaxRoutesOpen && maxRoutes === opt.value
             return h(PcChip, {
               key: opt.value,
               active: selected,
               disabled: Boolean(busyAction),
-              title: '今期 / 中期 / 长期每个跨度最多保留与推演 ' + opt.value + ' 条剧情规划（默认 4 条）',
+              title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.ddb328bf", { p0: opt.value }) : ('今期 / 中期 / 长期每个跨度最多保留与推演 ' + opt.value + ' 条剧情规划（默认 4 条）')),
               onClick: () => {
                 setCustomMaxRoutesOpen(false)
                 if (maxRoutes !== opt.value) {
-                  savePreferences({ maxRoutes: opt.value }, '已设置每层剧情规划上限为 ' + opt.value + ' 条。')
+                  savePreferences({ maxRoutes: opt.value }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.1276390b", { p0: opt.value }) : ('已设置每层剧情规划上限为 ' + opt.value + ' 条。')))
                 }
               }
             }, opt.label)
@@ -3442,37 +3442,37 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h(PcChip, {
             active: customMaxRoutesOpen || !isPresetMaxRoutes,
             disabled: Boolean(busyAction),
-            title: '自定义每层剧情规划条目上限（' + PC_MAX_ROUTES_MIN + '–' + PC_MAX_ROUTES_MAX + ' 条，默认 4 条）',
+            title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.f42ba06c", { p0: PC_MAX_ROUTES_MIN, p1: PC_MAX_ROUTES_MAX }) : ('自定义每层剧情规划条目上限（' + PC_MAX_ROUTES_MIN + '–' + PC_MAX_ROUTES_MAX + ' 条，默认 4 条）')),
             onClick: () => {
               setMaxRoutesDraft(String(maxRoutes))
               setCustomMaxRoutesOpen(true)
             }
-          }, !isPresetMaxRoutes ? '自定义(' + maxRoutes + '条)' : '自定义')),
+          }, !isPresetMaxRoutes ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b254f5c7", { p0: maxRoutes }) : ('自定义(' + maxRoutes + '条)')) : (globalThis.__dshTavernT?.("helperModel.c493338e") ?? "自定义"))),
         (customMaxRoutesOpen || !isPresetMaxRoutes) ? h('div', { className: 'pc-btn-row' },
           h('input', {
             type: 'number', min: PC_MAX_ROUTES_MIN, max: PC_MAX_ROUTES_MAX, step: 1,
             className: 'pc-input is-num',
-            'aria-label': '自定义剧情规划条目上限',
+            'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.3ed59a76") ?? "自定义剧情规划条目上限"),
             placeholder: PC_MAX_ROUTES_MIN + '–' + PC_MAX_ROUTES_MAX,
             value: maxRoutesDraft,
             disabled: Boolean(busyAction),
             onChange: e => setMaxRoutesDraft(e.target.value),
             onKeyDown: e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commitCustomMaxRoutes() } }
           }),
-          h('span', { className: 'pc-hint' }, '条'),
-          h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: commitCustomMaxRoutes }, '应用')) : null)),
+          h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("assetPackCatalogueUi.bce2ef61") ?? "条")),
+          h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction), onClick: commitCustomMaxRoutes }, (globalThis.__dshTavernT?.("plotCompassPanel.4562024d") ?? "应用"))) : null)),
 
     h(PcSection, {
-      title: '🤖 推演模型设置',
-      helpTitle: '推演模型设置',
-      note: '所有对话全局共用',
+      title: (globalThis.__dshTavernT?.("plotCompassPanel.f36c387b") ?? "🤖 推演模型设置"),
+      helpTitle: (globalThis.__dshTavernT?.("plotCompassPanel.b899ca37") ?? "推演模型设置"),
+      note: (globalThis.__dshTavernT?.("plotCompassPanel.5f4e96b7") ?? "所有对话全局共用"),
       help: PC_HELP.model
     },
       h(PcField, {
-        label: '推演模型',
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.2c7a1094") ?? "推演模型"),
         help: PC_HELP.model
       },
-        h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': '剧情罗盘模型' },
+        h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.5d2835f5") ?? "剧情罗盘模型") },
           PC_MODEL_OPTIONS.map(opt => {
             const activeMode = pickingIndependentModel ? 'independent' : compassModelMode
             const selected = activeMode === opt.key
@@ -3490,7 +3490,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                 }
                 setPickingIndependentModel(false)
                 if (compassModelMode !== opt.key) {
-                  saveCompassModel(opt.key, '剧情罗盘推演模型已切换为「' + opt.label + '」（全局生效）。')
+                  saveCompassModel(opt.key, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.9cc00584", { p0: opt.label }) : ('剧情罗盘推演模型已切换为「' + opt.label + '」（全局生效）。')))
                 }
               }
             }, opt.label)
@@ -3505,17 +3505,17 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           return h('div', { className: 'pc-field', style: { marginTop: '4px' } },
             h('select', {
               className: 'pc-select',
-              'aria-label': '剧情罗盘独立模型',
+              'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.5952340b") ?? "剧情罗盘独立模型"),
               value: compassModelKey,
               disabled: Boolean(busyAction) || catalogLoading,
               onChange: e => {
                 const val = e.target.value
                 if (!val) return
-                saveCompassModel(JSON.parse(val), '已切换剧情罗盘独立模型（全局生效）。')
+                saveCompassModel(JSON.parse(val), (globalThis.__dshTavernT?.("plotCompassPanel.0b1325ec") ?? "已切换剧情罗盘独立模型（全局生效）。"))
               }
             },
-              !compassModelIsObject ? h('option', { value: '' }, catalogLoading ? '正在加载模型…' : '选择独立模型') : null,
-              !compassKnown && compassModelIsObject ? h('option', { value: compassModelKey }, fallbackName + '（当前不可用）') : null,
+              !compassModelIsObject ? h('option', { value: '' }, catalogLoading ? (globalThis.__dshTavernT?.("common.8c086d03") ?? "正在加载模型…") : (globalThis.__dshTavernT?.("plotCompassPanel.f5d82d2b") ?? "选择独立模型")) : null,
+              !compassKnown && compassModelIsObject ? h('option', { value: compassModelKey }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.e5f2bba5", { p0: fallbackName }) : (fallbackName + '（当前不可用）'))) : null,
               modelCatalog.map(group => h('optgroup', {
                 key: group.provider,
                 label: group.providerName || group.provider
@@ -3525,28 +3525,28 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
               }, model.name || model.id))))),
             compassModelKey ? h('select', {
               className: 'pc-select',
-              'aria-label': '剧情罗盘推理强度',
+              'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.a1d35fa9") ?? "剧情罗盘推理强度"),
               value: effortVal,
               disabled: Boolean(busyAction) || !compassEfforts.length,
               onChange: e => {
                 const next = { provider: compassModel.provider, model: compassModel.model }
                 if (e.target.value) next.reasoningEffort = e.target.value
-                saveCompassModel(next, '已更新剧情罗盘推理强度（全局生效）。')
+                saveCompassModel(next, (globalThis.__dshTavernT?.("plotCompassPanel.99e6933d") ?? "已更新剧情罗盘推理强度（全局生效）。"))
               }
             },
-              h('option', { value: '' }, '推理强度：模型默认'),
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("plotCompassPanel.92766941") ?? "推理强度：模型默认")),
               effortVal && !compassEfforts.some(item => item.id === effortVal) ? h('option', { value: effortVal }, effortVal) : null,
               compassEfforts.map(item => h('option', { key: item.id, value: item.id }, item.name || item.id))) : null)
         })() : null),
 
       h(PcRow, {
         stacked: true,
-        title: '无输出超时上限',
-        helpTitle: '无输出超时上限',
+        title: (globalThis.__dshTavernT?.("plotCompassPanel.097cdc5d") ?? "无输出超时上限"),
+        helpTitle: (globalThis.__dshTavernT?.("plotCompassPanel.097cdc5d") ?? "无输出超时上限"),
         help: PC_HELP.idleTimeout,
-        sub: `当前：连续 ${Math.round(idleTimeoutSec / 60)} 分钟（${idleTimeoutSec} 秒）无有效输出后停止等待`
+        sub: (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.664849fb", { p0: Math.round(idleTimeoutSec / 60), p1: idleTimeoutSec }) : (`当前：连续 ${Math.round(idleTimeoutSec / 60)} 分钟（${idleTimeoutSec} 秒）无有效输出后停止等待`))
       },
-        h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': '剧情罗盘无输出超时上限' },
+        h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.9e7e158e") ?? "剧情罗盘无输出超时上限") },
           PC_IDLE_TIMEOUT_PRESETS.map(opt => h('button', {
             key: opt.value,
             type: 'button',
@@ -3557,9 +3557,9 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           }, opt.label))))),
 
     h(PcSection, {
-      title: '调试日志',
-      helpTitle: '调试日志',
-      note: activeDebugLogs.length ? `最近 ${activeDebugLogs.length} 次` : '本局运行记录',
+      title: (globalThis.__dshTavernT?.("fullTemplateExecutor.4e3305a5") ?? "调试日志"),
+      helpTitle: (globalThis.__dshTavernT?.("fullTemplateExecutor.4e3305a5") ?? "调试日志"),
+      note: activeDebugLogs.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.a28e6093", { p0: activeDebugLogs.length }) : (`最近 ${activeDebugLogs.length} 次`)) : (globalThis.__dshTavernT?.("plotCompassPanel.2785bb66") ?? "本局运行记录"),
       help: PC_HELP.debugLogs
     },
       h(PcDebugLogViewer, {
@@ -3573,7 +3573,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         onOpenTrace: typeof openTrace === 'function' ? openTraceSession : null
       })),
 
-    h('p', { className: 'pc-hint' }, '以上改动即时生效并自动保存，无需手动提交；面板重新打开或切换对话都会保留。'))
+    h('p', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("common.4d88a9b1") ?? "以上改动即时生效并自动保存，无需手动提交；面板重新打开或切换对话都会保留。")))
 
   const pasteTrimmedLen = pasteTextDraft.trim().length
   const pasteLengthOk = pasteTrimmedLen >= 200 && pasteTrimmedLen <= 30000
@@ -3582,70 +3582,70 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     isNovelRunning ? h('div', { className: 'pc-alert is-info', role: 'status' },
       h('div', { className: 'pc-alert-left' },
         h(PcSpinner),
-        h('span', null, novelTask.progressText || '后台正在拆解参考小说叙事骨架…')),
-      h(PcBtn, { small: true, danger: true, disabled: busyAction === 'cancelNovel', onClick: cancelNovelAnalyze }, '取消拆书')) : null,
+        h('span', null, novelTask.progressText || (globalThis.__dshTavernT?.("plotCompassPanel.1d5c9431") ?? "后台正在拆解参考小说叙事骨架…"))),
+      h(PcBtn, { small: true, danger: true, disabled: busyAction === 'cancelNovel', onClick: cancelNovelAnalyze }, (globalThis.__dshTavernT?.("plotCompassPanel.61f639f2") ?? "取消拆书"))) : null,
 
     /* 区块 1：本局小说参考 */
     h(PcSection, {
-      title: '📖 本局小说参考',
-      helpTitle: '本局小说参考',
-      note: '当前对话独立配置',
+      title: (globalThis.__dshTavernT?.("plotCompassPanel.6d7ababd") ?? "📖 本局小说参考"),
+      helpTitle: (globalThis.__dshTavernT?.("plotCompassPanel.2de92129") ?? "本局小说参考"),
+      note: (globalThis.__dshTavernT?.("plotCompassPanel.d094c4f2") ?? "当前对话独立配置"),
       help: PC_HELP.novelRef
     },
       h(PcRow, {
         plain: true,
-        title: '启用小说自适应参考',
+        title: (globalThis.__dshTavernT?.("plotCompassPanel.4de1b027") ?? "启用小说自适应参考"),
         sub: selectedBlueprint
-          ? (novelRef.enabled ? '已启用「' + selectedBlueprint.title + '」· ' + novelModeOpt.label : '已暂停：已绑定「' + selectedBlueprint.title + '」但暂不注入推演')
-          : (novelBlueprints.length > 0 ? '请先在下方选择一本参考骨架，或点开关快速启用最新骨架' : '全局骨架库暂无内容，请先在下方拆书或粘贴片段')
+          ? (novelRef.enabled ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c834a28c", { p0: selectedBlueprint.title, p1: novelModeOpt.label }) : ('已启用「' + selectedBlueprint.title + '」· ' + novelModeOpt.label)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.e4aed616", { p0: selectedBlueprint.title }) : ('已暂停：已绑定「' + selectedBlueprint.title + '」但暂不注入推演')))
+          : (novelBlueprints.length > 0 ? (globalThis.__dshTavernT?.("plotCompassPanel.63d1b4ba") ?? "请先在下方选择一本参考骨架，或点开关快速启用最新骨架") : (globalThis.__dshTavernT?.("plotCompassPanel.ce9cc97c") ?? "全局骨架库暂无内容，请先在下方拆书或粘贴片段"))
       },
         h(PcSwitch, {
-          label: '本局小说参考',
+          label: (globalThis.__dshTavernT?.("plotCompassPanel.2de92129") ?? "本局小说参考"),
           checked: Boolean(novelRef.enabled && selectedBlueprint),
           disabled: Boolean(busyAction) || (!selectedBlueprint && novelBlueprints.length === 0),
           onChange: next => {
             if (next && !selectedBlueprint && novelBlueprints.length > 0) {
-              updateNovelRef({ blueprintId: novelBlueprints[0].id, enabled: true }, '已启用「' + novelBlueprints[0].title + '」作为本局小说参考。')
+              updateNovelRef({ blueprintId: novelBlueprints[0].id, enabled: true }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.50db1e8f", { p0: novelBlueprints[0].title }) : ('已启用「' + novelBlueprints[0].title + '」作为本局小说参考。')))
               return
             }
-            updateNovelRef({ enabled: next }, next ? '已启用本局小说自适应参考。' : '已暂停本局小说参考。')
+            updateNovelRef({ enabled: next }, next ? (globalThis.__dshTavernT?.("plotCompassPanel.1e77c112") ?? "已启用本局小说自适应参考。") : (globalThis.__dshTavernT?.("plotCompassPanel.ef8a5283") ?? "已暂停本局小说参考。"))
           }
         })),
 
       missingSelectedBlueprint ? h('div', { className: 'pc-alert is-warn', role: 'alert' },
-        h('span', null, '当前对局绑定的参考骨架已从全局骨架库删除，请重新选择或清除绑定。'),
+        h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.680ad67a") ?? "当前对局绑定的参考骨架已从全局骨架库删除，请重新选择或清除绑定。")),
         h('div', { className: 'pc-btn-row', style: { justifyContent: 'flex-end' } },
-          h(PcBtn, { small: true, disabled: Boolean(busyAction), onClick: () => updateNovelRef({ blueprintId: '', enabled: false }, '已清除失效的小说参考绑定。') }, '清除绑定'))) : null,
+          h(PcBtn, { small: true, disabled: Boolean(busyAction), onClick: () => updateNovelRef({ blueprintId: '', enabled: false }, (globalThis.__dshTavernT?.("plotCompassPanel.f9427317") ?? "已清除失效的小说参考绑定。")) }, (globalThis.__dshTavernT?.("plotCompassPanel.2a308819") ?? "清除绑定")))) : null,
 
       h(PcField, {
-        label: '选择参考骨架'
+        label: (globalThis.__dshTavernT?.("plotCompassPanel.a57e857e") ?? "选择参考骨架")
       },
         h('select', {
           className: 'pc-select',
-          'aria-label': '选择本局参考小说',
+          'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.e4bdb427") ?? "选择本局参考小说"),
           value: selectedBlueprint ? selectedBlueprint.id : '',
           disabled: Boolean(busyAction) || novelBlueprints.length === 0,
           onChange: e => {
             const val = e.target.value
             if (!val) {
-              updateNovelRef({ blueprintId: '', enabled: false }, '已取消本局参考小说绑定。')
+              updateNovelRef({ blueprintId: '', enabled: false }, (globalThis.__dshTavernT?.("plotCompassPanel.2f272d9b") ?? "已取消本局参考小说绑定。"))
               return
             }
             const chosen = novelBlueprints.find(item => item.id === val)
-            updateNovelRef({ blueprintId: val, enabled: true }, chosen ? '已选用并启用「' + chosen.title + '」。' : '已切换参考骨架。')
+            updateNovelRef({ blueprintId: val, enabled: true }, chosen ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.a7fe58c5", { p0: chosen.title }) : ('已选用并启用「' + chosen.title + '」。')) : (globalThis.__dshTavernT?.("plotCompassPanel.7c131bfc") ?? "已切换参考骨架。"))
           }
         },
-          h('option', { value: '' }, novelBlueprints.length > 0 ? '（不使用参考骨架）' : '（全局骨架库暂无参考小说）'),
+          h('option', { value: '' }, novelBlueprints.length > 0 ? (globalThis.__dshTavernT?.("plotCompassPanel.5664d0b8") ?? "（不使用参考骨架）") : (globalThis.__dshTavernT?.("plotCompassPanel.78e9601d") ?? "（全局骨架库暂无参考小说）")),
           novelBlueprints.map(bp => h('option', { key: bp.id, value: bp.id },
-            bp.title + ' · ' + bp.indexedChunks + '/' + bp.totalChunks + '块 · ' + (bp.units?.length || 0) + '单元')))),
+            (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.aa86bb4a", { p0: bp.title, p1: bp.indexedChunks, p2: bp.totalChunks, p3: bp.units?.length || 0 }) : (bp.title + ' · ' + bp.indexedChunks + '/' + bp.totalChunks + '块 · ' + (bp.units?.length || 0) + '单元')))))),
 
       selectedBlueprint ? h(Fragment, null,
         h(PcField, {
-          label: '参考模式',
+          label: (globalThis.__dshTavernT?.("plotCompassPanel.85dcb293") ?? "参考模式"),
           help: PC_HELP.novelMode,
           hint: novelModeOpt.title
         },
-          h('div', { className: 'pc-tabbar', role: 'group', 'aria-label': '小说参考模式' },
+          h('div', { className: 'pc-tabbar', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.a9a93500") ?? "小说参考模式") },
             PC_NOVEL_MODES.map(opt => {
               const selected = novelRef.mode === opt.key
               return h('button', {
@@ -3656,16 +3656,16 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                 'aria-pressed': selected ? 'true' : 'false',
                 title: opt.title,
                 onClick: () => {
-                  if (!selected) updateNovelRef({ mode: opt.key }, '小说参考模式已切换为「' + opt.label + '」。')
+                  if (!selected) updateNovelRef({ mode: opt.key }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.2bdbe42d", { p0: opt.label }) : ('小说参考模式已切换为「' + opt.label + '」。')))
                 }
               }, opt.label)
             }))),
 
         h(PcField, {
-          label: '参考比重',
+          label: (globalThis.__dshTavernT?.("plotCompassPanel.fab44846") ?? "参考比重"),
           hint: novelWeightOpt.title
         },
-          h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': '小说参考比重' },
+          h('div', { className: 'pc-tabbar is-3', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.948a19dc") ?? "小说参考比重") },
             PC_NOVEL_WEIGHTS.map(opt => {
               const selected = novelRef.weight === opt.key
               return h('button', {
@@ -3676,13 +3676,13 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                 'aria-pressed': selected ? 'true' : 'false',
                 title: opt.title,
                 onClick: () => {
-                  if (!selected) updateNovelRef({ weight: opt.key }, '参考比重已切换为「' + opt.label + '」。')
+                  if (!selected) updateNovelRef({ weight: opt.key }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.2155f0c8", { p0: opt.label }) : ('参考比重已切换为「' + opt.label + '」。')))
                 }
               }, opt.label)
             }))),
 
         novelRef.mode === 'track_arc' ? h(PcField, {
-          label: '顺轨改编游标',
+          label: (globalThis.__dshTavernT?.("plotCompassPanel.07ac7971") ?? "顺轨改编游标"),
           help: PC_HELP.novelCursor
         },
           h('div', { className: 'pc-novel-box' + (novelRef.enabled ? ' is-active' : '') },
@@ -3690,38 +3690,38 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
               ? h(Fragment, null,
                   h('div', { className: 'pc-section-head' },
                     h('div', { className: 'pc-badge-row' },
-                      h(PcBadge, { tone: 'ok' }, '单元 #' + (safeCursorUnit + 1) + ' / ' + novelUnits.length),
+                      h(PcBadge, { tone: 'ok' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b5a908d8", { p0: safeCursorUnit + 1, p1: novelUnits.length }) : ('单元 #' + (safeCursorUnit + 1) + ' / ' + novelUnits.length))),
                       h('strong', { style: { fontSize: '12px' } }, currentNovelUnit.chapterLabel)),
-                    h(PcBadge, null, '原文块 ' + currentNovelUnit.chunkStart + '–' + currentNovelUnit.chunkEnd)),
-                  h('p', { className: 'pc-meta-line' }, h('strong', null, '戏剧核心：'), currentNovelUnit.dramaticCore),
-                  currentNovelUnit.frictionDesign ? h('p', { className: 'pc-meta-line is-subtle' }, h('strong', null, '阻力设计：'), currentNovelUnit.frictionDesign) : null)
-              : h('p', { className: 'pc-hint' }, '该骨架尚未提取可用桥段单元。'),
-            novelRef.graftNote ? h('p', { className: 'pc-meta-line is-subtle' }, h('strong', null, '最近嫁接：'), novelRef.graftNote) : null,
+                    h(PcBadge, null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.70df57f7", { p0: currentNovelUnit.chunkStart, p1: currentNovelUnit.chunkEnd }) : ('原文块 ' + currentNovelUnit.chunkStart + '–' + currentNovelUnit.chunkEnd)))),
+                  h('p', { className: 'pc-meta-line' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.d84ed94f") ?? "戏剧核心：")), currentNovelUnit.dramaticCore),
+                  currentNovelUnit.frictionDesign ? h('p', { className: 'pc-meta-line is-subtle' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.e323bf21") ?? "阻力设计：")), currentNovelUnit.frictionDesign) : null)
+              : h('p', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.cb1ce562") ?? "该骨架尚未提取可用桥段单元。")),
+            novelRef.graftNote ? h('p', { className: 'pc-meta-line is-subtle' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.3037d622") ?? "最近嫁接：")), novelRef.graftNote) : null,
             h('div', { className: 'pc-btn-row' },
               h(PcBtn, {
                 small: true,
                 disabled: Boolean(busyAction) || safeCursorUnit <= 0,
-                onClick: () => updateNovelRef({ cursorUnit: Math.max(0, safeCursorUnit - 1) }, '游标已回退到单元 #' + safeCursorUnit)
-              }, '◀ 上一单元'),
+                onClick: () => updateNovelRef({ cursorUnit: Math.max(0, safeCursorUnit - 1) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.ed0d6c58", { p0: safeCursorUnit }) : ('游标已回退到单元 #' + safeCursorUnit)))
+              }, (globalThis.__dshTavernT?.("plotCompassPanel.6e8f83ae") ?? "◀ 上一单元")),
               h(PcBtn, {
                 small: true,
                 disabled: Boolean(busyAction) || safeCursorUnit >= Math.max(0, novelUnits.length - 1),
-                onClick: () => updateNovelRef({ cursorUnit: Math.min(Math.max(0, novelUnits.length - 1), safeCursorUnit + 1) }, '游标已前进到单元 #' + (safeCursorUnit + 2))
-              }, '▶ 下一单元'),
+                onClick: () => updateNovelRef({ cursorUnit: Math.min(Math.max(0, novelUnits.length - 1), safeCursorUnit + 1) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.010b2579", { p0: safeCursorUnit + 2 }) : ('游标已前进到单元 #' + (safeCursorUnit + 2))))
+              }, (globalThis.__dshTavernT?.("plotCompassPanel.d48136f4") ?? "▶ 下一单元")),
               h(PcBtn, {
                 small: true,
                 disabled: Boolean(busyAction) || (safeCursorUnit === 0 && !(novelRef.adaptedUnits?.length) && !(novelRef.skippedUnits?.length)),
-                onClick: () => updateNovelRef({ resetProgress: true }, '已重置顺轨改编游标至第 1 单元。')
-              }, '↺ 重置起点'),
+                onClick: () => updateNovelRef({ resetProgress: true }, (globalThis.__dshTavernT?.("plotCompassPanel.cc44d985") ?? "已重置顺轨改编游标至第 1 单元。"))
+              }, (globalThis.__dshTavernT?.("plotCompassPanel.a551cff1") ?? "↺ 重置起点")),
               novelUnits.length > 0 ? h(PcChip, {
                 onClick: () => setCursorUnitsOpen(!cursorUnitsOpen)
-              }, cursorUnitsOpen ? '▾ 收起目录' : '▸ 跳转单元') : null,
+              }, cursorUnitsOpen ? (globalThis.__dshTavernT?.("plotCompassPanel.58c729fb") ?? "▾ 收起目录") : (globalThis.__dshTavernT?.("plotCompassPanel.0038ec01") ?? "▸ 跳转单元")) : null,
               selectedBlueprint.indexedChunks < selectedBlueprint.totalChunks ? h(PcBtn, {
                 small: true,
                 disabled: Boolean(busyAction) || isNovelRunning,
                 onClick: () => runContinueNovel(selectedBlueprint.id)
-              }, '续拆下一段') : null),
-            cursorUnitsOpen && novelUnits.length > 0 ? h('div', { className: 'pc-unit-list', 'aria-label': '顺轨单元目录' },
+              }, (globalThis.__dshTavernT?.("plotCompassPanel.24bfa571") ?? "续拆下一段")) : null),
+            cursorUnitsOpen && novelUnits.length > 0 ? h('div', { className: 'pc-unit-list', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.1c3646a6") ?? "顺轨单元目录") },
               novelUnits.map(unit => {
                 const isCurrent = unit.index === safeCursorUnit
                 const isAdapted = Array.isArray(novelRef.adaptedUnits) && novelRef.adaptedUnits.includes(unit.index)
@@ -3730,27 +3730,27 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                   h('div', { className: 'pc-unit-item-head' },
                     h('span', null,
                       (isCurrent ? '▶ ' : '') + '#' + (unit.index + 1) + ' ' + unit.chapterLabel +
-                      (isAdapted ? ' 〔已演〕' : (isSkipped ? ' 〔已跳过〕' : ''))),
+                      (isAdapted ? (globalThis.__dshTavernT?.("plotCompassPanel.57a573c9") ?? " 〔已演〕") : (isSkipped ? (globalThis.__dshTavernT?.("plotCompassPanel.0c1a388b") ?? " 〔已跳过〕") : ''))),
                     !isCurrent ? h(PcChip, {
                       disabled: Boolean(busyAction),
-                      onClick: () => updateNovelRef({ cursorUnit: unit.index }, '游标已跳转至单元 #' + (unit.index + 1))
-                    }, '定位到此') : h(PcBadge, { tone: 'ok' }, '当前')))
+                      onClick: () => updateNovelRef({ cursorUnit: unit.index }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.7b7a7db8", { p0: unit.index + 1 }) : ('游标已跳转至单元 #' + (unit.index + 1))))
+                    }, (globalThis.__dshTavernT?.("plotCompassPanel.b5f6cc46") ?? "定位到此")) : h(PcBadge, { tone: 'ok' }, (globalThis.__dshTavernT?.("common.25e74dce") ?? "当前"))))
               })) : null)) : null,
 
         novelRef.enabled ? h(Fragment, null,
-          h('p', { className: 'pc-hint' }, '✓ 已实时向正文与候选项注入脱敏笔法、对话拉扯与阻力技法（绝不泄露书名与原著专有名词）。'),
+          h('p', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.5985314c") ?? "✓ 已实时向正文与候选项注入脱敏笔法、对话拉扯与阻力技法（绝不泄露书名与原著专有名词）。")),
           h('div', { className: 'pc-btn-row' },
             h(PcBtn, {
               small: true, primary: true,
               disabled: Boolean(busyAction) || isRunning,
               onClick: () => { setPanelTab('routes'); runGenerate('all') }
-            }, '✦ 按当前小说参考重推路线'))) : null) : null),
+            }, (globalThis.__dshTavernT?.("plotCompassPanel.e92e7031") ?? "✦ 按当前小说参考重推路线")))) : null) : null),
 
     /* 区块 2：全局叙事骨架库 */
     h(PcSection, {
-      title: '📚 全局叙事骨架库',
-      helpTitle: '全局叙事骨架库',
-      note: '所有对话全局共享',
+      title: (globalThis.__dshTavernT?.("plotCompassPanel.e5d39e94") ?? "📚 全局叙事骨架库"),
+      helpTitle: (globalThis.__dshTavernT?.("plotCompassPanel.3313caa0") ?? "全局叙事骨架库"),
+      note: (globalThis.__dshTavernT?.("plotCompassPanel.0d40579b") ?? "所有对话全局共享"),
       help: PC_HELP.novelLibrary,
       actions: h(Fragment, null,
         h(PcChip, {
@@ -3764,16 +3764,16 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
               loadScriptSources()
             }
           }
-        }, '+ 从剧本库拆书'),
+        }, (globalThis.__dshTavernT?.("plotCompassPanel.d242a926") ?? "+ 从剧本库拆书")),
         h(PcChip, {
           active: novelAddMode === 'paste',
           disabled: Boolean(busyAction) || isNovelRunning,
           onClick: () => setNovelAddMode(novelAddMode === 'paste' ? '' : 'paste')
-        }, '+ 粘贴小说片段'))
+        }, (globalThis.__dshTavernT?.("plotCompassPanel.039d3ae6") ?? "+ 粘贴小说片段")))
     },
-      novelAddMode === 'script' ? h('div', { className: 'pc-novel-box', role: 'region', 'aria-label': '从剧本库拆书' },
+      novelAddMode === 'script' ? h('div', { className: 'pc-novel-box', role: 'region', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.9e552d73") ?? "从剧本库拆书") },
         !scriptLibraryAvailable
-          ? h('p', { className: 'pc-hint' }, '当前宿主环境未开放剧本库顺序读取接口（scriptLibraryRead），请改用「+ 粘贴小说片段」功能。')
+          ? h('p', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.125963b0") ?? "当前宿主环境未开放剧本库顺序读取接口（scriptLibraryRead），请改用「+ 粘贴小说片段」功能。"))
           : (() => {
               const chosenSource = novelSources.find(item => item && item.path === selectedScriptPath) || null
               const totalSourceChunks = Number(chosenSource?.chunkCount) || 0
@@ -3782,32 +3782,32 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                   h('select', {
                     className: 'pc-select',
                     style: { flex: '1 1 160px', minWidth: 0 },
-                    'aria-label': '选择剧本库小说',
+                    'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.758da653") ?? "选择剧本库小说"),
                     value: selectedScriptPath,
                     disabled: Boolean(busyAction) || novelSourcesLoading || isNovelRunning,
                     onChange: e => setSelectedScriptPath(e.target.value)
                   },
                     novelSources.length === 0
-                      ? h('option', { value: '' }, novelSourcesLoading ? '正在加载剧本库…' : '剧本库暂无可用小说文件')
+                      ? h('option', { value: '' }, novelSourcesLoading ? (globalThis.__dshTavernT?.("plotCompassPanel.376f0235") ?? "正在加载剧本库…") : (globalThis.__dshTavernT?.("plotCompassPanel.bf2b7235") ?? "剧本库暂无可用小说文件"))
                       : novelSources.map(src => h('option', { key: src.path, value: src.path },
-                          (src.title || src.path) + (src.chunkCount ? '（' + src.chunkCount + ' 块）' : '')))),
-                  h(PcBtn, { small: true, disabled: novelSourcesLoading || Boolean(busyAction), onClick: loadScriptSources }, novelSourcesLoading ? '刷新中…' : '↻ 刷新'),
+                          (src.title || src.path) + (src.chunkCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.9c62549c", { p0: src.chunkCount }) : ('（' + src.chunkCount + ' 块）')) : '')))),
+                  h(PcBtn, { small: true, disabled: novelSourcesLoading || Boolean(busyAction), onClick: loadScriptSources }, novelSourcesLoading ? (globalThis.__dshTavernT?.("plotCompassPanel.ea0ab149") ?? "刷新中…") : (globalThis.__dshTavernT?.("plotCompassPanel.de81106c") ?? "↻ 刷新")),
                   canOpenScriptLibrary ? h(PcBtn, {
                     small: true,
-                    title: '打开右侧栏「剧本库」，导入或管理小说与剧本',
+                    title: (globalThis.__dshTavernT?.("plotCompassPanel.9cca499f") ?? "打开右侧栏「剧本库」，导入或管理小说与剧本"),
                     onClick: openScriptLibrary
-                  }, '前往剧本库 ↗') : null),
+                  }, (globalThis.__dshTavernT?.("plotCompassPanel.7d484fe7") ?? "前往剧本库 ↗")) : null),
                 h('input', {
                   type: 'text',
                   className: 'pc-input',
                   maxLength: 60,
-                  placeholder: '骨架展示标题（留空默认使用文件名）',
+                  placeholder: (globalThis.__dshTavernT?.("plotCompassPanel.46f828be") ?? "骨架展示标题（留空默认使用文件名）"),
                   value: scriptTitleDraft,
                   disabled: Boolean(busyAction) || isNovelRunning,
                   onChange: e => setScriptTitleDraft(e.target.value)
                 }),
                 h('div', { className: 'pc-btn-row' },
-                  h('span', { className: 'pc-hint' }, '拆书规模：'),
+                  h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.c9b2f276") ?? "拆书规模：")),
                   PC_NOVEL_BATCH_PRESETS.map(opt => h(PcChip, {
                     key: opt.key,
                     active: scriptBatchDepth === opt.value,
@@ -3816,78 +3816,78 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                     onClick: () => setScriptBatchDepth(opt.value)
                   }, opt.label))),
                 h('div', { className: 'pc-btn-row' },
-                  h('span', { className: 'pc-hint' }, '起始块（选填）：'),
+                  h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.6c90c504") ?? "起始块（选填）：")),
                   h('input', {
                     type: 'number',
                     min: 1,
                     max: totalSourceChunks > 0 ? totalSourceChunks : 9999,
                     step: 1,
                     className: 'pc-input is-num',
-                    'aria-label': '拆书起始块序号',
+                    'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.fd00c319") ?? "拆书起始块序号"),
                     placeholder: '1',
                     value: scriptStartChunkDraft,
                     disabled: Boolean(busyAction) || isNovelRunning,
                     onChange: e => setScriptStartChunkDraft(e.target.value)
                   }),
                   h('span', { className: 'pc-hint' }, totalSourceChunks > 0
-                    ? '共 ' + totalSourceChunks + ' 块（留空从头拆，填更大数字可跳过开篇铺垫）'
-                    : '留空从头拆，填更大数字可跳过开篇铺垫')),
+                    ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.acb97346", { p0: totalSourceChunks }) : ('共 ' + totalSourceChunks + ' 块（留空从头拆，填更大数字可跳过开篇铺垫）'))
+                    : (globalThis.__dshTavernT?.("plotCompassPanel.9fce2cf6") ?? "留空从头拆，填更大数字可跳过开篇铺垫"))),
                 h('label', { className: 'pc-inline-check' },
                   h('input', {
                     type: 'checkbox',
                     checked: bindAfterAnalyze,
                     onChange: e => setBindAfterAnalyze(Boolean(e.target.checked))
                   }),
-                  h('span', null, '拆书完成后自动启用到当前对局')),
+                  h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.1a2cd29f") ?? "拆书完成后自动启用到当前对局"))),
                 h('div', { className: 'pc-btn-row' },
                   h(PcBtn, {
                     small: true, primary: true,
                     disabled: Boolean(busyAction) || isNovelRunning || !selectedScriptPath,
                     onClick: () => runAnalyzeNovel('script')
-                  }, '开始提炼叙事骨架'),
-                  h(PcBtn, { small: true, onClick: () => setNovelAddMode('') }, '取消')))
+                  }, (globalThis.__dshTavernT?.("plotCompassPanel.25b6a9b5") ?? "开始提炼叙事骨架")),
+                  h(PcBtn, { small: true, onClick: () => setNovelAddMode('') }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))))
             })()) : null,
 
-      novelAddMode === 'paste' ? h('div', { className: 'pc-novel-box', role: 'region', 'aria-label': '粘贴小说片段拆书' },
+      novelAddMode === 'paste' ? h('div', { className: 'pc-novel-box', role: 'region', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.375f624d") ?? "粘贴小说片段拆书") },
         h('input', {
           type: 'text',
           className: 'pc-input',
-          'aria-label': '小说片段标题',
+          'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.ca5206da") ?? "小说片段标题"),
           maxLength: 60,
-          placeholder: '给这段小说参考起个名字（如：密室反杀桥段 / 某书第三卷）',
+          placeholder: (globalThis.__dshTavernT?.("plotCompassPanel.9914d1cb") ?? "给这段小说参考起个名字（如：密室反杀桥段 / 某书第三卷）"),
           value: pasteTitleDraft,
           disabled: Boolean(busyAction) || isNovelRunning,
           onChange: e => setPasteTitleDraft(e.target.value)
         }),
         h('textarea', {
           className: 'pc-textarea',
-          'aria-label': '小说片段内容',
-          placeholder: '直接粘贴 200–30,000 字的小说章节或精彩冲突片段。将自动按批连续拆完全部粘贴内容，保留笔法、对话拉扯、节拍与阻力设计并脱敏人名…',
+          'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.2416c23e") ?? "小说片段内容"),
+          placeholder: (globalThis.__dshTavernT?.("plotCompassPanel.eac71b13") ?? "直接粘贴 200–30,000 字的小说章节或精彩冲突片段。将自动按批连续拆完全部粘贴内容，保留笔法、对话拉扯、节拍与阻力设计并脱敏人名…"),
           value: pasteTextDraft,
           disabled: Boolean(busyAction) || isNovelRunning,
           onChange: e => setPasteTextDraft(e.target.value)
         }),
         h('div', { className: 'pc-section-head' },
-          h('span', { className: 'pc-hint' }, '当前字数：' + pasteTrimmedLen + ' / 30,000（自动连续拆完全部粘贴字数）'),
+          h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.64c4b5be", { p0: pasteTrimmedLen }) : ('当前字数：' + pasteTrimmedLen + ' / 30,000（自动连续拆完全部粘贴字数）'))),
           h('label', { className: 'pc-inline-check' },
             h('input', {
               type: 'checkbox',
               checked: bindAfterAnalyze,
               onChange: e => setBindAfterAnalyze(Boolean(e.target.checked))
             }),
-            h('span', null, '拆完自动启用到本局'))),
+            h('span', null, (globalThis.__dshTavernT?.("plotCompassPanel.3a5fbb4d") ?? "拆完自动启用到本局")))),
         h('div', { className: 'pc-btn-row' },
           h(PcBtn, {
             small: true, primary: true,
             disabled: Boolean(busyAction) || isNovelRunning || !pasteLengthOk,
             onClick: () => runAnalyzeNovel('paste')
-          }, '开始拆书提炼'),
-          h(PcBtn, { small: true, onClick: () => setNovelAddMode('') }, '取消'))) : null,
+          }, (globalThis.__dshTavernT?.("plotCompassPanel.9fa79356") ?? "开始拆书提炼")),
+          h(PcBtn, { small: true, onClick: () => setNovelAddMode('') }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")))) : null,
 
       novelBlueprints.length === 0
         ? h('div', { className: 'pc-empty' },
-            h('p', null, '全局叙事骨架库暂无参考小说。'),
-            h('p', { className: 'pc-hint' }, '你可以从「剧本库」连拆多段/拆完全书，或直接粘贴 200–30,000 字精彩片段一次拆完；启用后将同步赋能路线推演、正文笔法与候选项。'))
+            h('p', null, (globalThis.__dshTavernT?.("plotCompassPanel.d682a285") ?? "全局叙事骨架库暂无参考小说。")),
+            h('p', { className: 'pc-hint' }, (globalThis.__dshTavernT?.("plotCompassPanel.915bb3f0") ?? "你可以从「剧本库」连拆多段/拆完全书，或直接粘贴 200–30,000 字精彩片段一次拆完；启用后将同步赋能路线推演、正文笔法与候选项。")))
         : h('div', { className: 'pc-cards' }, novelBlueprints.map(bp => {
             const isSelected = novelRef.blueprintId === bp.id
             const isExpanded = expandedBlueprintId === bp.id
@@ -3904,23 +3904,23 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                 h('div', { className: 'pc-card-titles' },
                   h('h4', { className: 'pc-card-title' }, '📖 ' + bp.title)),
                 h('div', { className: 'pc-badge-row' },
-                  h(PcBadge, null, bp.sourceKind === 'paste' ? '粘贴片段' : '剧本库'),
+                  h(PcBadge, null, bp.sourceKind === 'paste' ? (globalThis.__dshTavernT?.("plotCompassPanel.6d224bce") ?? "粘贴片段") : (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库")),
                   h(PcBadge, { tone: hasMoreChunks ? 'warn' : 'ok' },
-                    '已拆 ' + bp.indexedChunks + '/' + bp.totalChunks + ' 块 · ' + units.length + ' 单元'),
-                  isSelected ? h(PcBadge, { tone: novelRef.enabled ? 'ok' : 'off' }, novelRef.enabled ? '★ 本局启用中' : '本局已选(暂停)') : null)),
+                    (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.bc187faf", { p0: bp.indexedChunks, p1: bp.totalChunks, p2: units.length }) : ('已拆 ' + bp.indexedChunks + '/' + bp.totalChunks + ' 块 · ' + units.length + ' 单元'))),
+                  isSelected ? h(PcBadge, { tone: novelRef.enabled ? 'ok' : 'off' }, novelRef.enabled ? (globalThis.__dshTavernT?.("plotCompassPanel.1f9699e9") ?? "★ 本局启用中") : (globalThis.__dshTavernT?.("plotCompassPanel.30ab613b") ?? "本局已选(暂停)")) : null)),
               dna.toneAndPacing ? h('p', { className: 'pc-card-summary' }, dna.toneAndPacing) : null,
               isExpanded ? h('div', { className: 'pc-novel-box' },
-                dna.proseCraft ? h('p', { className: 'pc-meta-line' }, h('strong', null, '笔法质感：'), dna.proseCraft) : null,
+                dna.proseCraft ? h('p', { className: 'pc-meta-line' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.ca9ff1ab") ?? "笔法质感：")), dna.proseCraft) : null,
                 Array.isArray(dna.dialoguePatterns) && dna.dialoguePatterns.length > 0
-                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, '对话博弈：'), dna.dialoguePatterns.join('；')) : null,
-                dna.pacingSignature ? h('p', { className: 'pc-meta-line' }, h('strong', null, '悬念节律：'), dna.pacingSignature) : null,
+                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.63e16c0f") ?? "对话博弈：")), dna.dialoguePatterns.join('；')) : null,
+                dna.pacingSignature ? h('p', { className: 'pc-meta-line' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.71fa62a1") ?? "悬念节律：")), dna.pacingSignature) : null,
                 Array.isArray(dna.conflictEngines) && dna.conflictEngines.length > 0
-                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, '冲突引擎：'), dna.conflictEngines.join('；')) : null,
+                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.6229c209") ?? "冲突引擎：")), dna.conflictEngines.join('；')) : null,
                 Array.isArray(dna.frictionPatterns) && dna.frictionPatterns.length > 0
-                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, '阻力范式：'), dna.frictionPatterns.join('；')) : null,
+                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.75451a5e") ?? "阻力范式：")), dna.frictionPatterns.join('；')) : null,
                 Array.isArray(dna.twistTechniques) && dna.twistTechniques.length > 0
-                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, '反转手法：'), dna.twistTechniques.join('；')) : null,
-                dna.arcStructure ? h('p', { className: 'pc-meta-line is-subtle' }, h('strong', null, '弧光结构：'), dna.arcStructure) : null,
+                  ? h('p', { className: 'pc-meta-line' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.5615ab1a") ?? "反转手法：")), dna.twistTechniques.join('；')) : null,
+                dna.arcStructure ? h('p', { className: 'pc-meta-line is-subtle' }, h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.f9eb8c61") ?? "弧光结构：")), dna.arcStructure) : null,
                 units.length > 0 ? h('div', { className: 'pc-unit-list' },
                   units.map(u => h('div', { key: u.id, className: 'pc-unit-item' },
                     h('div', { className: 'pc-unit-item-head' },
@@ -3928,9 +3928,9 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                       h('span', { className: 'pc-hint' }, 'chunks ' + u.chunkStart + '–' + u.chunkEnd)),
                     h('span', null, u.dramaticCore),
                     Array.isArray(u.beatProgression) && u.beatProgression.length > 0
-                      ? h('span', { className: 'pc-hint' }, '节拍：' + u.beatProgression.join(' → ')) : null,
-                    u.frictionDesign ? h('span', { className: 'pc-hint' }, '阻力：' + u.frictionDesign) : null,
-                    u.sceneCraft ? h('span', { className: 'pc-hint' }, '演出抓手：' + u.sceneCraft) : null))) : null) : null,
+                      ? h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.81c2e4c4", { p0: u.beatProgression.join(' → ') }) : ('节拍：' + u.beatProgression.join(' → ')))) : null,
+                    u.frictionDesign ? h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.6cbfcfee", { p0: u.frictionDesign }) : ('阻力：' + u.frictionDesign))) : null,
+                    u.sceneCraft ? h('span', { className: 'pc-hint' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3a2fac97", { p0: u.sceneCraft }) : ('演出抓手：' + u.sceneCraft))) : null))) : null) : null,
               h('footer', { className: 'pc-btn-row' },
                 h(PcBtn, {
                   small: true,
@@ -3938,36 +3938,36 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                   disabled: Boolean(busyAction),
                   onClick: () => updateNovelRef(
                     { blueprintId: bp.id, enabled: true },
-                    '已在当前对局选用并启用「' + bp.title + '」（正文与候选项技法已同步生效）。'
+                    (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3577b249", { p0: bp.title }) : ('已在当前对局选用并启用「' + bp.title + '」（正文与候选项技法已同步生效）。'))
                   )
-                }, isSelected && novelRef.enabled ? '✓ 本局已启用' : '本局选用'),
+                }, isSelected && novelRef.enabled ? (globalThis.__dshTavernT?.("plotCompassPanel.a08a95a7") ?? "✓ 本局已启用") : (globalThis.__dshTavernT?.("plotCompassPanel.5c753a85") ?? "本局选用")),
                 hasMoreChunks ? h(PcBtn, {
                   small: true,
                   disabled: Boolean(busyAction) || isNovelRunning,
                   onClick: () => runContinueNovel(bp.id, 1)
-                }, '续拆下一段') : null,
+                }, (globalThis.__dshTavernT?.("plotCompassPanel.24bfa571") ?? "续拆下一段")) : null,
                 hasMoreChunks && remainChunks > 16 ? h(PcBtn, {
                   small: true,
                   disabled: Boolean(busyAction) || isNovelRunning,
-                  title: '连续拆完该参考小说剩余的所有分段（随时可取消并保留已拆进度）',
+                  title: (globalThis.__dshTavernT?.("plotCompassPanel.33607675") ?? "连续拆完该参考小说剩余的所有分段（随时可取消并保留已拆进度）"),
                   onClick: () => runContinueNovel(bp.id, 'all')
-                }, '连拆余下') : null,
+                }, (globalThis.__dshTavernT?.("plotCompassPanel.fabaeec6") ?? "连拆余下")) : null,
                 bp.sourceKind === 'script' ? h(PcChip, {
                   disabled: Boolean(busyAction) || isNovelRunning || !scriptLibraryAvailable,
-                  title: '强制从头重新拆解该剧本文件',
+                  title: (globalThis.__dshTavernT?.("plotCompassPanel.c4b30643") ?? "强制从头重新拆解该剧本文件"),
                   onClick: () => runAnalyzeNovel('script', { sourcePath: bp.sourcePath, title: bp.title, force: true, bindToGame: false, startChunk: 0, maxBatches: scriptBatchDepth })
-                }, '重拆') : null,
+                }, (globalThis.__dshTavernT?.("plotCompassPanel.62544b41") ?? "重拆")) : null,
                 h(PcChip, {
                   onClick: () => setExpandedBlueprintId(isExpanded ? '' : bp.id)
-                }, isExpanded ? '收起骨架' : '查看骨架'),
+                }, isExpanded ? (globalThis.__dshTavernT?.("plotCompassPanel.607cbf49") ?? "收起骨架") : (globalThis.__dshTavernT?.("plotCompassPanel.6699a4ec") ?? "查看骨架")),
                 isConfirmingDel
                   ? h(Fragment, null,
-                      h(PcBtn, { small: true, danger: true, disabled: Boolean(busyAction), onClick: () => deleteNovelBlueprint(bp.id) }, '确认删除'),
-                      h(PcChip, { onClick: () => setConfirmDeleteBpId('') }, '取消'))
+                      h(PcBtn, { small: true, danger: true, disabled: Boolean(busyAction), onClick: () => deleteNovelBlueprint(bp.id) }, (globalThis.__dshTavernT?.("assetPackUi.3c06abe1") ?? "确认删除")),
+                      h(PcChip, { onClick: () => setConfirmDeleteBpId('') }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")))
                   : h(PcChip, {
                       disabled: Boolean(busyAction),
                       onClick: () => setConfirmDeleteBpId(bp.id)
-                    }, '删除')))
+                    }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))))
           }))))
 
   const fallbackQuickPrompts = activeFocusedRoute ? PC_FOCUSED_QUICK_PROMPTS : PC_BRAINSTORM_QUICK_PROMPTS
@@ -3979,33 +3979,33 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     || (isPredictingSuggestions ? [] : fallbackQuickPrompts)
   const isUsingPredictedPrompts = Boolean(liveSuggestionItems || (isChatRunning && stalePredictedItems))
 
-  const brainstormTabBody = h('div', { className: 'pc-brainstorm-layout', 'aria-label': '剧情罗盘脑暴工作台' },
+  const brainstormTabBody = h('div', { className: 'pc-brainstorm-layout', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.e849e696") ?? "剧情罗盘脑暴工作台") },
     h('div', { className: 'pc-brainstorm-top' },
       isRunning ? h('div', { className: 'pc-alert is-info', role: 'status' },
         h('div', { className: 'pc-alert-left' },
           h(PcSpinner),
           h('span', null, task.scope === 'chat'
-            ? '脑暴灵感助手正在结合人设、现场定格' + (activeFocusedRoute ? '与聚焦路线「' + activeFocusedRoute.route.title + '」' : (activeGoal ? '与' + activeGoal.horizonLabel + '目标导向' : '与世界书暗线')) + '构思回复…'
-            : '后台正在推演路线…（不影响继续脑暴）'))) : null,
+            ? (globalThis.__dshTavernT?.("plotCompassPanel.04ed8f64") ?? "脑暴灵感助手正在结合人设、现场定格") + (activeFocusedRoute ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.fdff5836", { p0: activeFocusedRoute.route.title }) : ('与聚焦路线「' + activeFocusedRoute.route.title + '」')) : (activeGoal ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.d0719e5c", { p0: activeGoal.horizonLabel }) : ('与' + activeGoal.horizonLabel + '目标导向')) : (globalThis.__dshTavernT?.("plotCompassPanel.62d061e2") ?? "与世界书暗线"))) + (globalThis.__dshTavernT?.("plotCompassPanel.ff3cad7a") ?? "构思回复…")
+            : (globalThis.__dshTavernT?.("plotCompassPanel.3cbe13b6") ?? "后台正在推演路线…（不影响继续脑暴）")))) : null,
 
       activeFocusedRoute
         ? h(Fragment, null,
-            h('section', { className: 'pc-focus-banner', 'aria-label': '当前聚焦讨论路线' },
+            h('section', { className: 'pc-focus-banner', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.f7621ee6") ?? "当前聚焦讨论路线") },
               h('div', { className: 'pc-section-head' },
                 h('div', { className: 'pc-badge-row' },
-                  h('span', { className: 'pc-focus-title' }, '📌 正在围绕此路线脑爆'),
+                  h('span', { className: 'pc-focus-title' }, (globalThis.__dshTavernT?.("plotCompassPanel.33641aae") ?? "📌 正在围绕此路线脑爆")),
                   h(PcBadge, { tone: 'ok' }, activeFocusedRoute.horizonMeta.label + ' · ' + activeFocusedRoute.horizonMeta.span),
-                  h(PcHelpToggle, { title: '脑爆灵感', open: brainstormHelpOpen, onToggle: value => setBrainstormHelpOpen(Boolean(value)) })),
-                h(PcChip, { onClick: () => setFocusedRoute(null), title: '退出单路线聚焦，切回全局自由脑爆' }, '× 退出聚焦')),
-              brainstormHelpOpen ? pcHelpPop('脑爆灵感', PC_HELP.brainstorm, () => setBrainstormHelpOpen(false), brainstormHelpRef) : null,
+                  h(PcHelpToggle, { title: (globalThis.__dshTavernT?.("plotCompassPanel.503f125a") ?? "脑爆灵感"), open: brainstormHelpOpen, onToggle: value => setBrainstormHelpOpen(Boolean(value)) })),
+                h(PcChip, { onClick: () => setFocusedRoute(null), title: (globalThis.__dshTavernT?.("plotCompassPanel.5ec5d804") ?? "退出单路线聚焦，切回全局自由脑爆") }, (globalThis.__dshTavernT?.("plotCompassPanel.12faa9d4") ?? "× 退出聚焦"))),
+              brainstormHelpOpen ? pcHelpPop((globalThis.__dshTavernT?.("plotCompassPanel.503f125a") ?? "脑爆灵感"), PC_HELP.brainstorm, () => setBrainstormHelpOpen(false), brainstormHelpRef) : null,
               h('div', { className: 'pc-card-titles' },
                 activeFocusedRoute.route.tag ? h('span', { className: 'pc-route-tag' }, '〔' + activeFocusedRoute.route.tag + '〕') : null,
                 h('strong', { className: 'pc-focus-route-name' }, activeFocusedRoute.route.title),
-                activeFocusedRoute.isPinned ? h(PcBadge, { tone: 'ok' }, '★ 已锚定') : null),
+                activeFocusedRoute.isPinned ? h(PcBadge, { tone: 'ok' }, (globalThis.__dshTavernT?.("plotCompassPanel.aef24b13") ?? "★ 已锚定")) : null),
               activeFocusedRoute.steps.length > 0
                 ? h('p', { className: 'pc-meta-line is-subtle' },
-                    '节拍进度 ' + activeFocusedRoute.doneCount + '/' + activeFocusedRoute.steps.length +
-                    (activeFocusedRoute.nextStep ? ' · 当前卡点：' + activeFocusedRoute.nextStep.text : ' · 全部节拍已达成'))
+                    (globalThis.__dshTavernT?.("plotCompassPanel.ccaeec84") ?? "节拍进度 ") + activeFocusedRoute.doneCount + '/' + activeFocusedRoute.steps.length +
+                    (activeFocusedRoute.nextStep ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.ff59df5b", { p0: activeFocusedRoute.nextStep.text }) : (' · 当前卡点：' + activeFocusedRoute.nextStep.text)) : (globalThis.__dshTavernT?.("plotCompassPanel.37ad4986") ?? " · 全部节拍已达成")))
                 : (activeFocusedRoute.route.summary || activeFocusedRoute.route.vision
                   ? h('p', { className: 'pc-meta-line is-subtle' }, activeFocusedRoute.route.summary || activeFocusedRoute.route.vision)
                   : null)),
@@ -4015,77 +4015,77 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                 className: 'pc-focus-digest-toggle',
                 'aria-expanded': focusedDigestOpen ? 'true' : 'false',
                 onClick: () => setFocusedDigestOpen(!focusedDigestOpen)
-              }, (focusedDigestOpen ? '▾ 收起' : '▸ 查看') + '当前局势定格'),
-              chatHistory.length > 0 ? h(PcChip, { disabled: isRunning || Boolean(busyAction), onClick: clearCompassChatHistory }, '清空记录') : null) : null,
+              }, (focusedDigestOpen ? (globalThis.__dshTavernT?.("plotCompassPanel.11445cfc") ?? "▾ 收起") : (globalThis.__dshTavernT?.("plotCompassPanel.9b844aa5") ?? "▸ 查看")) + (globalThis.__dshTavernT?.("plotCompassPanel.c38e6325") ?? "当前局势定格")),
+              chatHistory.length > 0 ? h(PcChip, { disabled: isRunning || Boolean(busyAction), onClick: clearCompassChatHistory }, (globalThis.__dshTavernT?.("stageAssetPackCardUi.471a44a6") ?? "清空记录")) : null) : null,
             focusedDigestOpen && compass.situationDigest
               ? h('p', { className: 'pc-digest pc-focus-digest-body' }, compass.situationDigest)
               : null)
-        : h('section', { className: 'pc-context-strip', 'aria-label': '当前局势定格与脑暴上下文' },
+        : h('section', { className: 'pc-context-strip', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.b6bea79f") ?? "当前局势定格与脑暴上下文") },
             h('div', { className: 'pc-section-head' },
               h('span', { className: 'pc-label-row' },
                 h('span', { className: 'pc-context-dot', 'aria-hidden': 'true' }),
-                h('span', { className: 'pc-section-title' }, '当前局势定格'),
-                h(PcHelpToggle, { title: '脑爆灵感', open: brainstormHelpOpen, onToggle: value => setBrainstormHelpOpen(Boolean(value)) })),
+                h('span', { className: 'pc-section-title' }, (globalThis.__dshTavernT?.("plotCompassPanel.c38e6325") ?? "当前局势定格")),
+                h(PcHelpToggle, { title: (globalThis.__dshTavernT?.("plotCompassPanel.503f125a") ?? "脑爆灵感"), open: brainstormHelpOpen, onToggle: value => setBrainstormHelpOpen(Boolean(value)) })),
               h('div', { className: 'pc-btn-row' },
                 chatHistory.length > 0
-                  ? h(PcChip, { disabled: isRunning || Boolean(busyAction), onClick: clearCompassChatHistory }, '清空记录')
+                  ? h(PcChip, { disabled: isRunning || Boolean(busyAction), onClick: clearCompassChatHistory }, (globalThis.__dshTavernT?.("stageAssetPackCardUi.471a44a6") ?? "清空记录"))
                   : null,
                 h('button', {
                   type: 'button',
                   className: 'pc-help-close',
                   'aria-expanded': digestExpanded ? 'true' : 'false',
                   onClick: () => setDigestExpanded(!digestExpanded)
-                }, digestExpanded ? '收起 ▴' : '展开 ▾'))),
-            brainstormHelpOpen ? pcHelpPop('脑爆灵感', PC_HELP.brainstorm, () => setBrainstormHelpOpen(false), brainstormHelpRef) : null,
+                }, digestExpanded ? (globalThis.__dshTavernT?.("plotCompassPanel.a020ccf2") ?? "收起 ▴") : (globalThis.__dshTavernT?.("plotCompassPanel.b686bcaf") ?? "展开 ▾")))),
+            brainstormHelpOpen ? pcHelpPop((globalThis.__dshTavernT?.("plotCompassPanel.503f125a") ?? "脑爆灵感"), PC_HELP.brainstorm, () => setBrainstormHelpOpen(false), brainstormHelpRef) : null,
             digestExpanded ? h(Fragment, null,
               h('p', { className: 'pc-digest pc-context-digest' },
-                compass.situationDigest || '尚未生成局势摘要，可直接发起脑暴讨论灵感，或点击顶栏「✦ 推演多路线」同步当前局势。'),
+                compass.situationDigest || (globalThis.__dshTavernT?.("plotCompassPanel.ff97640b") ?? "尚未生成局势摘要，可直接发起脑暴讨论灵感，或点击顶栏「✦ 推演多路线」同步当前局势。")),
               (activeGoal || active.shortTerm || active.midTerm || active.longTerm)
                 ? h('div', { className: 'pc-chip-group' },
                     activeGoal ? h(PcChip, {
                       tone: 'goal',
-                      title: '点击切回「路线」查看目标导向',
+                      title: (globalThis.__dshTavernT?.("plotCompassPanel.60e0d962") ?? "点击切回「路线」查看目标导向"),
                       onClick: () => { setActiveHorizon(activeGoal.horizon); setPanelTab('routes') }
-                    }, '🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text) : null,
+                    }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c174984d", { p0: activeGoal.horizonLabel, p1: activeGoal.text }) : ('🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text))) : null,
                     active.shortTerm ? h(PcChip, {
                       tone: 'ok',
-                      title: '点击聚焦此今期路线脑爆',
+                      title: (globalThis.__dshTavernT?.("plotCompassPanel.b81d25ec") ?? "点击聚焦此今期路线脑爆"),
                       onClick: () => openBrainstormForRoute('shortTerm', active.shortTerm)
-                    }, '★ 今期：' + (active.shortTerm.tag || active.shortTerm.title)) : null,
+                    }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.40d4ca31", { p0: active.shortTerm.tag || active.shortTerm.title }) : ('★ 今期：' + (active.shortTerm.tag || active.shortTerm.title)))) : null,
                     active.midTerm ? h(PcChip, {
                       tone: 'ok',
-                      title: '点击聚焦此中期路线脑爆',
+                      title: (globalThis.__dshTavernT?.("plotCompassPanel.aac37c47") ?? "点击聚焦此中期路线脑爆"),
                       onClick: () => openBrainstormForRoute('midTerm', active.midTerm)
-                    }, '★ 中期：' + (active.midTerm.tag || active.midTerm.title)) : null,
+                    }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b7a85f70", { p0: active.midTerm.tag || active.midTerm.title }) : ('★ 中期：' + (active.midTerm.tag || active.midTerm.title)))) : null,
                     active.longTerm ? h(PcChip, {
                       tone: 'ok',
-                      title: '点击聚焦此长期路线脑爆',
+                      title: (globalThis.__dshTavernT?.("plotCompassPanel.fac99023") ?? "点击聚焦此长期路线脑爆"),
                       onClick: () => openBrainstormForRoute('longTerm', active.longTerm)
-                    }, '★ 长期：' + (active.longTerm.tag || active.longTerm.title)) : null)
+                    }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c1807528", { p0: active.longTerm.tag || active.longTerm.title }) : ('★ 长期：' + (active.longTerm.tag || active.longTerm.title)))) : null)
                 : null) : null)),
 
-    h('div', { ref: chatFeedRef, className: 'pc-chat-feed', 'aria-label': '剧情罗盘脑暴对话记录' },
+    h('div', { ref: chatFeedRef, className: 'pc-chat-feed', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.3b96e804") ?? "剧情罗盘脑暴对话记录") },
       activeFocusedRoute ? h('div', { className: 'pc-feed-divider' },
-        h('span', null, '已载入「' + activeFocusedRoute.route.title + '」上下文')) : null,
+        h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.aae5cd9d", { p0: activeFocusedRoute.route.title }) : ('已载入「' + activeFocusedRoute.route.title + '」上下文')))) : null,
       chatHistory.length === 0 && !isChatRunning
         ? h('div', { className: 'pc-empty pc-brainstorm-empty' },
-            h('strong', null, activeFocusedRoute ? '围绕「' + activeFocusedRoute.route.title + '」开始细化' : '💬 编剧搭档脑暴台'),
+            h('strong', null, activeFocusedRoute ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.5e792e6b", { p0: activeFocusedRoute.route.title }) : ('围绕「' + activeFocusedRoute.route.title + '」开始细化')) : (globalThis.__dshTavernT?.("plotCompassPanel.29309826") ?? "💬 编剧搭档脑暴台")),
             h('p', { className: 'pc-hint' },
               activeFocusedRoute
-                ? '你可以追问这条路线的阻力升级、人物反制或反转节奏；讨论满意后可一键更新对应路线卡片，或直接设为临时微调引导。'
-                : '在这里像和编剧搭档聊天一样自由试探剧情点子、挖掘世界书暗线或打磨人物动机。对话不会覆盖现有路线，满意后再一键落盘。'))
+                ? (globalThis.__dshTavernT?.("plotCompassPanel.164054b8") ?? "你可以追问这条路线的阻力升级、人物反制或反转节奏；讨论满意后可一键更新对应路线卡片，或直接设为临时微调引导。")
+                : (globalThis.__dshTavernT?.("plotCompassPanel.5b838b35") ?? "在这里像和编剧搭档聊天一样自由试探剧情点子、挖掘世界书暗线或打磨人物动机。对话不会覆盖现有路线，满意后再一键落盘。")))
         : h(Fragment, null,
             chatHistory.map(msg => {
               const isUser = msg.role === 'user'
-              const scopeBadge = msg.scopeApplied === 'shortTerm' ? '今期'
-                : msg.scopeApplied === 'midTerm' ? '中期'
-                : msg.scopeApplied === 'longTerm' ? '长期'
-                : msg.scopeApplied === 'all' ? '全部' : ''
+              const scopeBadge = msg.scopeApplied === 'shortTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.37c6838b") ?? "今期")
+                : msg.scopeApplied === 'midTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.f47d512e") ?? "中期")
+                : msg.scopeApplied === 'longTerm' ? (globalThis.__dshTavernT?.("plotCompassPanel.527a5685") ?? "长期")
+                : msg.scopeApplied === 'all' ? (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部") : ''
               const applyTargetHorizon = activeFocusedRoute ? activeFocusedRoute.horizon : 'shortTerm'
-              const applyTargetLabel = activeFocusedRoute ? '更新' + activeFocusedRoute.horizonMeta.label + '路线' : '应用为今期'
+              const applyTargetLabel = activeFocusedRoute ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.13ef61fd", { p0: activeFocusedRoute.horizonMeta.label }) : ('更新' + activeFocusedRoute.horizonMeta.label + '路线')) : (globalThis.__dshTavernT?.("plotCompassPanel.9b5a71e7") ?? "应用为今期")
               return h('div', { key: msg.id, className: 'pc-chat-msg ' + (isUser ? 'is-user' : 'is-assistant') },
                 !isUser ? h('div', { className: 'pc-chat-card-head' },
-                  h('span', { className: 'pc-chat-role-tag' }, activeFocusedRoute ? '路线细化建议' : '导演策略建议')) : null,
+                  h('span', { className: 'pc-chat-role-tag' }, activeFocusedRoute ? (globalThis.__dshTavernT?.("plotCompassPanel.5aa4a8ba") ?? "路线细化建议") : (globalThis.__dshTavernT?.("plotCompassPanel.96e213b4") ?? "导演策略建议"))) : null,
                 h('div', { className: 'pc-chat-bubble' + (!isUser ? ' is-markdown' : '') },
                   isUser ? msg.text : h(PcMarkdownText, { text: msg.text })),
                 !isUser ? h('div', { className: 'pc-btn-row pc-chat-actions' },
@@ -4096,24 +4096,24 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                           if (msg.scopeApplied && msg.scopeApplied !== 'all') setActiveHorizon(msg.scopeApplied)
                           setPanelTab('routes')
                         }
-                      }, '★ 已更新「' + scopeBadge + '」路线 · 查看 →')
+                      }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.b4eb3203", { p0: scopeBadge }) : ('★ 已更新「' + scopeBadge + '」路线 · 查看 →')))
                     : h(Fragment, null,
                         h(PcChip, {
                           active: true,
                           disabled: isRunning || Boolean(busyAction),
-                          title: '将上面讨论的方案立即生成并更新对应跨度路线卡片',
+                          title: (globalThis.__dshTavernT?.("plotCompassPanel.964ddcff") ?? "将上面讨论的方案立即生成并更新对应跨度路线卡片"),
                           onClick: () => applyBrainstormIdea(applyTargetHorizon, msg.text)
                         }, '✨ ' + applyTargetLabel),
                         h(PcChip, {
                           disabled: isRunning || Boolean(busyAction),
-                          title: '将上面讨论的方案同步规划进今/中/长期全部路线',
+                          title: (globalThis.__dshTavernT?.("plotCompassPanel.753a16eb") ?? "将上面讨论的方案同步规划进今/中/长期全部路线"),
                           onClick: () => applyBrainstormIdea('all', msg.text)
-                        }, '✦ 应用为全局'),
+                        }, (globalThis.__dshTavernT?.("plotCompassPanel.2c1e7d10") ?? "✦ 应用为全局")),
                         h(PcChip, {
                           disabled: isRunning || Boolean(busyAction),
-                          title: '不重推路线，将此思路精炼写入「微调引导」，下轮正文立即生效',
+                          title: (globalThis.__dshTavernT?.("plotCompassPanel.df47c24b") ?? "不重推路线，将此思路精炼写入「微调引导」，下轮正文立即生效"),
                           onClick: () => applyIdeaAsDirective(msg.text)
-                        }, '设为微调'))) : null)
+                        }, (globalThis.__dshTavernT?.("plotCompassPanel.cd2bf436") ?? "设为微调")))) : null)
             }),
             isChatRunning ? h('div', {
               key: '__streaming__',
@@ -4121,28 +4121,28 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
               'aria-live': 'polite'
             },
               h('div', { className: 'pc-chat-card-head' },
-                h('span', { className: 'pc-chat-role-tag' }, activeFocusedRoute ? '路线细化建议' : '导演策略建议'),
+                h('span', { className: 'pc-chat-role-tag' }, activeFocusedRoute ? (globalThis.__dshTavernT?.("plotCompassPanel.5aa4a8ba") ?? "路线细化建议") : (globalThis.__dshTavernT?.("plotCompassPanel.96e213b4") ?? "导演策略建议")),
                 h('span', { className: 'pc-chat-stream-status' },
                   h(PcSpinner),
-                  h('span', null, activeChatStreamToolStatus || (activeChatStreamText ? '正在输出…' : '正在构思回复…')))),
+                  h('span', null, activeChatStreamToolStatus || (activeChatStreamText ? (globalThis.__dshTavernT?.("plotCompassPanel.2c57e0a3") ?? "正在输出…") : (globalThis.__dshTavernT?.("plotCompassPanel.a6db28ab") ?? "正在构思回复…"))))),
               h('div', { className: 'pc-chat-bubble is-markdown is-streaming' },
                 activeChatStreamText
                   ? h(Fragment, null,
                       h(PcMarkdownText, { text: activeChatStreamText }),
                       h('span', { className: 'pc-stream-cursor', 'aria-hidden': 'true' }))
                   : h('span', { className: 'pc-chat-stream-placeholder' },
-                      activeChatStreamToolStatus || '正在结合人物卡、当前定格与世界书构思回复…'))) : null)),
+                      activeChatStreamToolStatus || (globalThis.__dshTavernT?.("plotCompassPanel.13b3e1b5") ?? "正在结合人物卡、当前定格与世界书构思回复…")))) : null)),
 
     h('div', { className: 'pc-brainstorm-composer' },
       h('div', {
         className: 'pc-quick-chips' + (isPredictingSuggestions ? ' is-loading' : ''),
         role: 'group',
-        'aria-label': isUsingPredictedPrompts ? '模型实时预测建议' : '快捷灵感提示'
+        'aria-label': isUsingPredictedPrompts ? (globalThis.__dshTavernT?.("plotCompassPanel.fbff46c3") ?? "模型实时预测建议") : (globalThis.__dshTavernT?.("plotCompassPanel.adc6790f") ?? "快捷灵感提示")
       },
         isPredictingSuggestions && activeQuickPrompts.length === 0
           ? h('span', { className: 'pc-quick-status', role: 'status' },
               h(PcSpinner),
-              h('span', null, activeFocusedRoute ? '正在结合该路线实时预测建议…' : '正在结合当前局势实时预测建议…'))
+              h('span', null, activeFocusedRoute ? (globalThis.__dshTavernT?.("plotCompassPanel.4698c3eb") ?? "正在结合该路线实时预测建议…") : (globalThis.__dshTavernT?.("plotCompassPanel.6c2bf4d8") ?? "正在结合当前局势实时预测建议…")))
           : h(Fragment, null,
               activeQuickPrompts.map(item => h('button', {
                 key: item.label + '|' + item.text,
@@ -4157,19 +4157,19 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                 className: 'pc-chip pc-quick-chip pc-quick-refresh' + (isPredictingSuggestions ? ' is-spinning' : ''),
                 disabled: isRunning || Boolean(busyAction) || isPredictingSuggestions,
                 title: (lastSuggestionError.contextKey === currentSuggestionKey && lastSuggestionError.message)
-                  ? '上次实时建议预测失败：' + lastSuggestionError.message + '（点击重试）'
-                  : (isUsingPredictedPrompts ? '换一批模型实时预测建议' : '生成模型实时预测建议'),
-                'aria-label': isUsingPredictedPrompts ? '换一批实时预测建议' : '生成实时预测建议',
+                  ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.1d3d0b2a", { p0: lastSuggestionError.message }) : ('上次实时建议预测失败：' + lastSuggestionError.message + '（点击重试）'))
+                  : (isUsingPredictedPrompts ? (globalThis.__dshTavernT?.("plotCompassPanel.34c1ec00") ?? "换一批模型实时预测建议") : (globalThis.__dshTavernT?.("plotCompassPanel.e9b21472") ?? "生成模型实时预测建议")),
+                'aria-label': isUsingPredictedPrompts ? (globalThis.__dshTavernT?.("plotCompassPanel.3ad5c3d8") ?? "换一批实时预测建议") : (globalThis.__dshTavernT?.("plotCompassPanel.d917c151") ?? "生成实时预测建议"),
                 onClick: () => requestBrainstormSuggestions({ force: true })
               }, isPredictingSuggestions ? h(PcSpinner) : '↻'))),
       h('div', { className: 'pc-composer-box' },
         activeFocusedRoute ? h('div', { className: 'pc-composer-ref-row' },
           h('span', { className: 'pc-badge is-ok' },
-            '📎 引用：' + (activeFocusedRoute.route.tag ? '〔' + activeFocusedRoute.route.tag + '〕' : '') + activeFocusedRoute.route.title,
+            (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.3acf4712", { p0: activeFocusedRoute.route.tag ? '〔' + activeFocusedRoute.route.tag + '〕' : '', p1: activeFocusedRoute.route.title }) : ('📎 引用：' + (activeFocusedRoute.route.tag ? '〔' + activeFocusedRoute.route.tag + '〕' : '') + activeFocusedRoute.route.title)),
             h('button', {
               type: 'button',
               className: 'pc-chip-x',
-              'aria-label': '移除路线引用',
+              'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.908cc357") ?? "移除路线引用"),
               onClick: () => setFocusedRoute(null)
             }, '×'))) : null,
         h('textarea', {
@@ -4177,10 +4177,10 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           rows: 2,
           maxLength: 400,
           disabled: isRunning,
-          'aria-label': '脑暴对话输入框',
+          'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.73819e21") ?? "脑暴对话输入框"),
           placeholder: activeFocusedRoute
-            ? '继续细化「' + activeFocusedRoute.route.title + '」的节拍、阻力或反转（Enter 发送，Shift+Enter 换行）…'
-            : '聊聊剧情点子、追问伏笔或试探转折（Enter 发送，不覆盖现有路线）…',
+            ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.22c4d2c8", { p0: activeFocusedRoute.route.title }) : ('继续细化「' + activeFocusedRoute.route.title + '」的节拍、阻力或反转（Enter 发送，Shift+Enter 换行）…'))
+            : (globalThis.__dshTavernT?.("plotCompassPanel.c8e37388") ?? "聊聊剧情点子、追问伏笔或试探转折（Enter 发送，不覆盖现有路线）…"),
           value: guidance,
           onChange: e => setGuidance(e.target.value),
           onKeyDown: e => {
@@ -4192,14 +4192,14 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         }),
         h('div', { className: 'pc-composer-foot' },
           h('span', { className: 'pc-composer-mode' },
-            activeFocusedRoute ? '路线聚焦模式 · 不覆盖原卡' : '对话模式 · 不覆盖当前路线'),
+            activeFocusedRoute ? (globalThis.__dshTavernT?.("plotCompassPanel.607784ff") ?? "路线聚焦模式 · 不覆盖原卡") : (globalThis.__dshTavernT?.("plotCompassPanel.a396795c") ?? "对话模式 · 不覆盖当前路线")),
           h('div', { className: 'pc-btn-row' },
             guidance.trim() ? h(PcBtn, {
               small: true,
               disabled: isRunning || Boolean(busyAction),
               title: activeFocusedRoute
-                ? '不经对话，直接按输入框方向重推「' + activeFocusedRoute.horizonMeta.label + '」路线'
-                : '不经对话，直接按输入框方向全局重推今/中/长期路线',
+                ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.075c488b", { p0: activeFocusedRoute.horizonMeta.label }) : ('不经对话，直接按输入框方向重推「' + activeFocusedRoute.horizonMeta.label + '」路线'))
+                : (globalThis.__dshTavernT?.("plotCompassPanel.c88c8b91") ?? "不经对话，直接按输入框方向全局重推今/中/长期路线"),
               onClick: () => {
                 const scope = activeFocusedRoute ? activeFocusedRoute.horizon : 'all'
                 const extra = activeFocusedRoute ? buildFocusedRouteContext(activeFocusedRoute) + '\n' + guidance.trim() : guidance.trim()
@@ -4207,20 +4207,20 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
                 setPanelTab('routes')
                 runGenerate(scope, extra)
               }
-            }, activeFocusedRoute ? '✨ 重推此层' : '✨ 直接重推') : null,
+            }, activeFocusedRoute ? (globalThis.__dshTavernT?.("plotCompassPanel.83f1c543") ?? "✨ 重推此层") : (globalThis.__dshTavernT?.("plotCompassPanel.53558e9b") ?? "✨ 直接重推")) : null,
             h(PcBtn, {
               small: true,
               primary: true,
               disabled: isRunning || Boolean(busyAction) || !guidance.trim(),
-              title: '与剧情罗盘多轮讨论灵感（仅当你点击应用或在对话中明确要求改路线时才会更新卡片）',
+              title: (globalThis.__dshTavernT?.("plotCompassPanel.db41dbf1") ?? "与剧情罗盘多轮讨论灵感（仅当你点击应用或在对话中明确要求改路线时才会更新卡片）"),
               onClick: () => sendCompassChat()
-            }, isRunning && task.scope === 'chat' ? '思考中…' : '💬 发送'))))))
+            }, isRunning && task.scope === 'chat' ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("plotCompassPanel.b2a60f63") ?? "💬 发送")))))))
 
   const panelTabs = [
-    ['routes', '路线', active.count > 0 || Boolean(activeGoal) ? 'dot' : ''],
-    ['brainstorm', '脑爆', chatHistory.length > 0 ? String(chatHistory.length) : ''],
-    ['novel', '小说', novelRef.enabled && selectedBlueprint ? 'dot' : ''],
-    ['settings', '设置', '']
+    ['routes', (globalThis.__dshTavernT?.("plotCompassPanel.e3f66484") ?? "路线"), active.count > 0 || Boolean(activeGoal) ? 'dot' : ''],
+    ['brainstorm', (globalThis.__dshTavernT?.("plotCompassPanel.983d1c02") ?? "脑爆"), chatHistory.length > 0 ? String(chatHistory.length) : ''],
+    ['novel', (globalThis.__dshTavernT?.("plotCompassPanel.6eb705b4") ?? "小说"), novelRef.enabled && selectedBlueprint ? 'dot' : ''],
+    ['settings', (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), '']
   ]
 
   const showTaskFailure = compassEnabled && task.status === 'failed' && Boolean(taskFailureSig) && taskFailureSig !== dismissedTaskErrorSig
@@ -4233,28 +4233,28 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       h('div', { className: 'pc-wb-head' },
         h('div', { className: 'pc-wb-head-left' },
           topTitleBlock,
-          h('div', { className: 'pc-btn-row pc-wb-toggle', title: compassEnabled ? '关闭本局剧情罗盘' : '开启本局剧情罗盘' },
-            h(PcSwitch, { label: '剧情罗盘', checked: compassEnabled, disabled: Boolean(busyAction), onChange: toggleEnabled }),
-            h('span', null, compassEnabled ? '已开启' : '已关闭'),
-            compassEnabled && compass.basedOnTurn > 0 ? h(PcBadge, null, '第 ' + compass.basedOnTurn + ' 轮') : null)),
+          h('div', { className: 'pc-btn-row pc-wb-toggle', title: compassEnabled ? (globalThis.__dshTavernT?.("plotCompassPanel.f9336c5c") ?? "关闭本局剧情罗盘") : (globalThis.__dshTavernT?.("plotCompassPanel.6a75651c") ?? "开启本局剧情罗盘") },
+            h(PcSwitch, { label: (globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"), checked: compassEnabled, disabled: Boolean(busyAction), onChange: toggleEnabled }),
+            h('span', null, compassEnabled ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")),
+            compassEnabled && compass.basedOnTurn > 0 ? h(PcBadge, null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f42378a0", { p0: compass.basedOnTurn }) : ('第 ' + compass.basedOnTurn + ' 轮'))) : null)),
         compassEnabled ? h('div', { className: 'pc-btn-row' },
           isRunning
-            ? h(PcBtn, { small: true, danger: true, disabled: busyAction === 'cancel', onClick: cancelGenerate }, '取消推演')
+            ? h(PcBtn, { small: true, danger: true, disabled: busyAction === 'cancel', onClick: cancelGenerate }, (globalThis.__dshTavernT?.("plotCompassPanel.83104aaf") ?? "取消推演"))
             : h(Fragment, null,
                 hasAnyRoutes ? h(PcBtn, {
                   small: true,
                   disabled: Boolean(busyAction),
-                  title: '作废当前全部路线与点亮标记，模型看不到旧路线，只按当前剧情重新推演一套独立方向',
+                  title: (globalThis.__dshTavernT?.("plotCompassPanel.5175b0e5") ?? "作废当前全部路线与点亮标记，模型看不到旧路线，只按当前剧情重新推演一套独立方向"),
                   onClick: () => { setPanelTab('routes'); setConfirmingFresh(!confirmingFresh) }
-                }, '✦ 全新生成') : null,
+                }, (globalThis.__dshTavernT?.("plotCompassPanel.05ae3a11") ?? "✦ 全新生成")) : null,
                 h(PcBtn, {
                   small: true,
                   primary: true,
                   disabled: Boolean(busyAction),
                   onClick: () => { setPanelTab('routes'); runGenerate('all') }
-                }, hasAnyRoutes ? '全局演进刷新' : '✦ 推演多路线'))) : null),
-      overviewHelpOpen ? pcHelpPop('剧情罗盘', PC_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null,
-      compassEnabled ? h('div', { className: 'pc-tabbar is-4', role: 'tablist', 'aria-label': '剧情罗盘工作台页签' },
+                }, hasAnyRoutes ? (globalThis.__dshTavernT?.("plotCompassPanel.a6b27f9e") ?? "全局演进刷新") : (globalThis.__dshTavernT?.("plotCompassPanel.cf202849") ?? "✦ 推演多路线")))) : null),
+      overviewHelpOpen ? pcHelpPop((globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"), PC_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null,
+      compassEnabled ? h('div', { className: 'pc-tabbar is-4', role: 'tablist', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.15b41cc2") ?? "剧情罗盘工作台页签") },
         panelTabs.map(([value, label, indicator]) => h('button', {
           key: value,
           type: 'button',
@@ -4273,8 +4273,8 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h('button', {
             type: 'button',
             className: 'pc-alert-close',
-            'aria-label': '关闭失败提示',
-            title: '关闭失败提示',
+            'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.61a8dcb8") ?? "关闭失败提示"),
+            title: (globalThis.__dshTavernT?.("plotCompassPanel.61a8dcb8") ?? "关闭失败提示"),
             onClick: () => dismissFailure('task')
           }, '×')),
         h('div', { className: 'pc-alert-body' },
@@ -4283,26 +4283,26 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h(PcBtn, {
             small: true,
             onClick: () => toggleDebugDrawer(task.scope || 'all')
-          }, debugDrawerOpen ? '收起日志' : '调试日志'),
+          }, debugDrawerOpen ? (globalThis.__dshTavernT?.("plotCompassPanel.0d8fd390") ?? "收起日志") : (globalThis.__dshTavernT?.("fullTemplateExecutor.4e3305a5") ?? "调试日志")),
           (task.traceSessionId || (activeDebugLogs[0] && activeDebugLogs[0].traceSessionId)) && typeof openTrace === 'function'
             ? h(PcBtn, {
                 small: true,
                 onClick: () => openTraceSession(task.traceSessionId || (activeDebugLogs[0] && activeDebugLogs[0].traceSessionId))
-              }, '查看轨迹')
+              }, (globalThis.__dshTavernT?.("common.86ff6f36") ?? "查看轨迹"))
             : null,
           task.scope !== 'chat'
-            ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => runGenerate(task.scope || 'all') }, '重试')
+            ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => runGenerate(task.scope || 'all') }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))
             : (retryableChatPrompt
-              ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => { setPanelTab('brainstorm'); sendCompassChat(retryableChatPrompt) } }, '重试')
-              : (panelTab !== 'brainstorm' ? h(PcBtn, { small: true, onClick: () => setPanelTab('brainstorm') }, '查看脑爆') : null)))) : null,
+              ? h(PcBtn, { small: true, disabled: isRunning || Boolean(busyAction), onClick: () => { setPanelTab('brainstorm'); sendCompassChat(retryableChatPrompt) } }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))
+              : (panelTab !== 'brainstorm' ? h(PcBtn, { small: true, onClick: () => setPanelTab('brainstorm') }, (globalThis.__dshTavernT?.("plotCompassPanel.8da4ff24") ?? "查看脑爆")) : null)))) : null,
       showNovelFailure ? h('div', { className: 'pc-alert is-error', role: 'alert' },
         h('div', { className: 'pc-alert-head' },
-          h('strong', { className: 'pc-alert-title' }, '小说拆书失败'),
+          h('strong', { className: 'pc-alert-title' }, (globalThis.__dshTavernT?.("plotCompassPanel.bfd6231d") ?? "小说拆书失败")),
           h('button', {
             type: 'button',
             className: 'pc-alert-close',
-            'aria-label': '关闭拆书失败提示',
-            title: '关闭拆书失败提示',
+            'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.5a1b4926") ?? "关闭拆书失败提示"),
+            title: (globalThis.__dshTavernT?.("plotCompassPanel.5a1b4926") ?? "关闭拆书失败提示"),
             onClick: () => dismissFailure('novel')
           }, '×')),
         h('div', { className: 'pc-alert-body' },
@@ -4311,11 +4311,11 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h(PcBtn, {
             small: true,
             onClick: () => toggleDebugDrawer('novel')
-          }, debugDrawerOpen ? '收起日志' : '调试日志'),
+          }, debugDrawerOpen ? (globalThis.__dshTavernT?.("plotCompassPanel.0d8fd390") ?? "收起日志") : (globalThis.__dshTavernT?.("fullTemplateExecutor.4e3305a5") ?? "调试日志")),
           novelTask.traceSessionId && typeof openTrace === 'function'
-            ? h(PcBtn, { small: true, onClick: () => openTraceSession(novelTask.traceSessionId) }, '查看轨迹')
+            ? h(PcBtn, { small: true, onClick: () => openTraceSession(novelTask.traceSessionId) }, (globalThis.__dshTavernT?.("common.86ff6f36") ?? "查看轨迹"))
             : null,
-          panelTab !== 'novel' ? h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, '查看') : null)) : null,
+          panelTab !== 'novel' ? h(PcBtn, { small: true, onClick: () => setPanelTab('novel') }, (globalThis.__dshTavernT?.("common.f7acefd2") ?? "查看")) : null)) : null,
       compassEnabled && debugDrawerOpen ? h(PcDebugLogViewer, {
         compact: true,
         logs: activeDebugLogs,
@@ -4335,8 +4335,8 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h('button', {
             type: 'button',
             className: 'pc-alert-close',
-            'aria-label': '关闭错误提示',
-            title: '关闭错误提示',
+            'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.7cc3cc83") ?? "关闭错误提示"),
+            title: (globalThis.__dshTavernT?.("plotCompassPanel.7cc3cc83") ?? "关闭错误提示"),
             onClick: () => setLocalError('')
           }, '×'))) : null),
 
@@ -4346,17 +4346,17 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           !compassEnabled
             ? h(Fragment, null,
                 h('div', { className: 'pc-empty' },
-                  h('strong', null, '剧情罗盘已关闭'),
+                  h('strong', null, (globalThis.__dshTavernT?.("plotCompassPanel.a4af3602") ?? "剧情罗盘已关闭")),
                   h('p', { className: 'pc-hint' },
                     hasAnyRoutes
-                      ? '当前对局已关闭剧情罗盘，后台推演、自动演进与提示词软引导已暂停；已生成的路线数据已为您安全保留，重新开启后可立即恢复使用。'
-                      : '开启后，剧情罗盘会结合人物卡、当前剧情与未触发的世界书暗线，为您推演今期 / 中期 / 长期多路线分支方向，并支持点亮导向、脑暴讨论与一键分叉试玩。'),
+                      ? (globalThis.__dshTavernT?.("plotCompassPanel.1f3e489d") ?? "当前对局已关闭剧情罗盘，后台推演、自动演进与提示词软引导已暂停；已生成的路线数据已为您安全保留，重新开启后可立即恢复使用。")
+                      : (globalThis.__dshTavernT?.("plotCompassPanel.042402e0") ?? "开启后，剧情罗盘会结合人物卡、当前剧情与未触发的世界书暗线，为您推演今期 / 中期 / 长期多路线分支方向，并支持点亮导向、脑暴讨论与一键分叉试玩。")),
                   h(PcBtn, {
                     small: true,
                     primary: true,
                     disabled: Boolean(busyAction),
                     onClick: () => toggleEnabled(true)
-                  }, busyAction === 'toggleEnabled' ? '正在开启…' : '开启剧情罗盘')))
+                  }, busyAction === 'toggleEnabled' ? (globalThis.__dshTavernT?.("replyObserver.82ada826") ?? "正在开启…") : (globalThis.__dshTavernT?.("plotCompassPanel.ae420a5a") ?? "开启剧情罗盘"))))
             : (panelTab === 'settings' ? settingsTabBody : (panelTab === 'novel' ? novelTabBody : routesTabBody))),
 
     localNotice ? h('div', {

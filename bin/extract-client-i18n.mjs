@@ -12,6 +12,10 @@ const CLIENT_TARGETS = [
   { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-image-bundled/src/client'), prefix: 'image/' },
   { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-audiobook/src/client'), prefix: 'audiobook/' },
   { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-stage/src/client/asset-pack-card-ui.js'), prefix: 'stage/' },
+  { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-fate-dice/src/client'), prefix: 'fateDice/' },
+  { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-narrative-damper/src/client'), prefix: 'narrativeDamper/' },
+  { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-plot-compass/src/client'), prefix: 'plotCompass/' },
+  { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-story-director/client.js'), prefix: 'storyDirector/' },
 ]
 const zhLocalePath = path.join(root, 'tavern-plugin/locales/zh.json')
 const enLocalePath = path.join(root, 'tavern-plugin/locales/en.json')

@@ -9,9 +9,9 @@
 
 const FD_GATE_STATE = 'pre-send-gate'
 const FD_GATE_ACTION_LABEL = {
-  fate: '✦ 正在逆命重投…',
-  push: '🔥 正在孤注一掷…',
-  accept: '已记录：照常按原骰点发送正文…'
+  fate: (globalThis.__dshTavernT?.("fateDicePreSendGate.e65830cd") ?? "✦ 正在逆命重投…"),
+  push: (globalThis.__dshTavernT?.("fateDicePreSendGate.2c4614d2") ?? "🔥 正在孤注一掷…"),
+  accept: (globalThis.__dshTavernT?.("fateDicePreSendGate.8341dc2a") ?? "已记录：照常按原骰点发送正文…")
 }
 
 const fdPreSendGate = {
@@ -61,10 +61,10 @@ function fdRollFromGatePayload(payload) {
   if (!payload || !payload.tier) return null
   return {
     rule: payload.rule || '2d6',
-    check: payload.check || payload.skillName || '行动',
+    check: payload.check || payload.skillName || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动"),
     skillName: payload.skillName || '',
     tier: payload.tier || 'failure',
-    tierLabel: payload.tierLabel || (payload.tier === 'fumble' ? '大失败' : '失败'),
+    tierLabel: payload.tierLabel || (payload.tier === 'fumble' ? (globalThis.__dshTavernT?.("common.b151dbbb") ?? "大失败") : (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败")),
     total: payload.total,
     target: payload.target,
     dice: Array.isArray(payload.dice) ? payload.dice.slice() : [],
@@ -154,13 +154,13 @@ function fdGateDiceText(payload) {
   const modifier = fdNumber(payload.modifier, 0)
   const modText = modifier ? (modifier > 0 ? ` +${modifier}` : ` ${modifier}`) : ''
   const total = payload.total === undefined || payload.total === null ? '' : ` = ${payload.total}`
-  const target = payload.target === undefined || payload.target === null ? '' : ` vs 目标 ${payload.target}`
+  const target = payload.target === undefined || payload.target === null ? '' : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.3ee025d4", { p0: payload.target }) : (` vs 目标 ${payload.target}`))
   return [rule, dice + modText + total + target].filter(Boolean).join(' · ')
 }
 
 function fdGateBodyText(payload) {
   if (!payload) return ''
-  const check = [payload.skillName, payload.check].filter(Boolean)[0] || '行动检定'
+  const check = [payload.skillName, payload.check].filter(Boolean)[0] || (globalThis.__dshTavernT?.("fateDicePreSendGate.80df67b7") ?? "行动检定")
   const difficulty = String(payload.difficultyLabel || '').trim()
   return difficulty ? `${check} · ${difficulty}` : check
 }
@@ -174,7 +174,7 @@ function fdEnsureGateRoot() {
   root.setAttribute('role', 'dialog')
   root.setAttribute('aria-modal', 'true')
   root.setAttribute('aria-live', 'polite')
-  root.setAttribute('aria-label', '检定失败：是否逆命重投')
+  root.setAttribute('aria-label', (globalThis.__dshTavernT?.("fateDicePreSendGate.00c785e2") ?? "检定失败：是否逆命重投"))
   root.hidden = true
   document.body.appendChild(root)
   fdPreSendGate.root = root
@@ -207,7 +207,7 @@ function fdTickGateCountdown() {
   const node = fdGateCountNode()
   if (!node) return
   const left = fdGateSecondsLeft(payload)
-  node.textContent = left > 0 ? `${left}s 后自动接受` : '超时：正在按原骰点发送…'
+  node.textContent = left > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.892d2d0f", { p0: left }) : (`${left}s 后自动接受`)) : (globalThis.__dshTavernT?.("fateDicePreSendGate.3e7c6d6b") ?? "超时：正在按原骰点发送…")
   if (left > 0) return
   fdStopGateTicker()
   /* 兜底：宿主已收口或请求被中断时状态可能不再更新，超时后自行收掉覆层，绝不把界面钉死 */
@@ -226,7 +226,7 @@ function fdSetGateBusy(busy, action) {
     btn.disabled = Boolean(busy)
   })
   const hint = root.querySelector('.fd-presend-hint')
-  if (hint && busy) hint.textContent = FD_GATE_ACTION_LABEL[action] || '正在提交选择…'
+  if (hint && busy) hint.textContent = FD_GATE_ACTION_LABEL[action] || (globalThis.__dshTavernT?.("fateDicePreSendGate.00ba3f95") ?? "正在提交选择…")
 }
 
 function fdSetGateNotice(text) {
@@ -273,7 +273,7 @@ async function fdResolvePreSendGate(action, power) {
       try { activeStage.cancelButtonCharge() } catch {}
     }
     fdSetGateBusy(false, '')
-    fdSetGateNotice((data && data.error) || (res && res.error) || '宿主未响应这次选择，请再点一次')
+    fdSetGateNotice((data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDicePreSendGate.897778b3") ?? "宿主未响应这次选择，请再点一次"))
     return
   }
   /* 接受命运后宿主立即放行：不等 SSE 回推即可收起覆层并让剧场谢幕；重投则在 live-roll 到达时无缝抛新骰 */
@@ -336,8 +336,8 @@ function fdRenderPreSendGate(payload) {
   card.appendChild(fdGateEl('div', 'fd-presend-rail'))
 
   const top = fdGateEl('div', 'fd-presend-top')
-  top.appendChild(fdGateEl('span', 'fd-presend-seal ' + tone, isFumble ? '💀 大失败' : '⚠️ 失败'))
-  top.appendChild(fdGateEl('span', 'fd-presend-title', payload.rollCount > 1 ? `本轮共 ${payload.rollCount} 项判定 · 正文还没发送` : '骰已落定 · 正文还没发送'))
+  top.appendChild(fdGateEl('span', 'fd-presend-seal ' + tone, isFumble ? (globalThis.__dshTavernT?.("fateDicePreSendGate.e93595ec") ?? "💀 大失败") : (globalThis.__dshTavernT?.("fateDicePreSendGate.5ce55fca") ?? "⚠️ 失败")))
+  top.appendChild(fdGateEl('span', 'fd-presend-title', payload.rollCount > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.3d1b50d3", { p0: payload.rollCount }) : (`本轮共 ${payload.rollCount} 项判定 · 正文还没发送`)) : (globalThis.__dshTavernT?.("fateDicePreSendGate.7f37fee3") ?? "骰已落定 · 正文还没发送")))
   const count = fdGateEl('span', 'fd-presend-count', '')
   top.appendChild(count)
   card.appendChild(top)
@@ -356,7 +356,7 @@ function fdRenderPreSendGate(payload) {
       const btn = fdGateEl(
         'button',
         'fd-multi-tab' + (idx === fdPreSendGate.selectedRollIndex ? ' is-active' : ''),
-        `#${idx + 1} ${item.check || '检定'} · ${item.tierLabel || '失败'}`
+        `#${idx + 1} ${item.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} · ${item.tierLabel || (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败")}`
       )
       btn.type = 'button'
       btn.setAttribute('data-tier', item.tier || 'failure')
@@ -377,7 +377,7 @@ function fdRenderPreSendGate(payload) {
   card.appendChild(fdGateEl(
     'div',
     'fd-presend-fate',
-    `✦ 命运点 ${points}/${maxPoints} · 本轮限重投 1 次 · 拒绝重投将按失败推进正文`
+    (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.77790a9d", { p0: points, p1: maxPoints }) : (`✦ 命运点 ${points}/${maxPoints} · 本轮限重投 1 次 · 拒绝重投将按失败推进正文`))
   ))
 
   const notice = fdGateEl('div', 'fd-presend-notice', payload.error || '')
@@ -392,10 +392,10 @@ function fdRenderPreSendGate(payload) {
     'fd-presend-actions' + (showFateSlot && showPushSlot ? ' has-pair' : '')
   )
   if (modes.includes('fate')) {
-    const fateLabel = '✦ 逆命重投 · -1 命运点'
+    const fateLabel = (globalThis.__dshTavernT?.("fateDicePreSendGate.4c28b083") ?? "✦ 逆命重投 · -1 命运点")
     const fateBtn = fdGateEl('button', 'fd-presend-btn is-fate fd-hold-btn')
     fateBtn.type = 'button'
-    fateBtn.title = `消耗 1 点命运点稳妥重掷（当前 ${points}/${maxPoints}）；长按可聚能蓄力`
+    fateBtn.title = (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.935ee12f", { p0: points, p1: maxPoints }) : (`消耗 1 点命运点稳妥重掷（当前 ${points}/${maxPoints}）；长按可聚能蓄力`))
     fateBtn.appendChild(fdGateEl('span', 'fd-reroll-btn-title', fateLabel))
     if (typeof fdAttachHoldChargeToDomBtn === 'function') {
       fdAttachHoldChargeToDomBtn(fateBtn, {
@@ -409,16 +409,16 @@ function fdRenderPreSendGate(payload) {
     }
     actions.appendChild(fateBtn)
   } else if (points <= 0) {
-    const fateBtn = fdGateEl('button', 'fd-presend-btn is-fate', '✦ 命运点已耗尽')
+    const fateBtn = fdGateEl('button', 'fd-presend-btn is-fate', (globalThis.__dshTavernT?.("fateDicePreSendGate.e13ba2f0") ?? "✦ 命运点已耗尽"))
     fateBtn.type = 'button'
     fateBtn.disabled = true
     actions.appendChild(fateBtn)
   }
   if (showPushSlot) {
-    const pushLabel = '🔥 孤注一掷 · 0 点'
+    const pushLabel = (globalThis.__dshTavernT?.("fateDicePreSendGate.e427c4c3") ?? "🔥 孤注一掷 · 0 点")
     const pushBtn = fdGateEl('button', 'fd-presend-btn is-push fd-hold-btn')
     pushBtn.type = 'button'
-    pushBtn.title = '不耗命运点强行一搏：失败会恶化为大失败，成功也要背负挂彩/透支代价；长按可熔炉蓄力'
+    pushBtn.title = (globalThis.__dshTavernT?.("fateDicePreSendGate.1529f5be") ?? "不耗命运点强行一搏：失败会恶化为大失败，成功也要背负挂彩/透支代价；长按可熔炉蓄力")
     pushBtn.appendChild(fdGateEl('span', 'fd-reroll-btn-title', pushLabel))
     if (typeof fdAttachHoldChargeToDomBtn === 'function') {
       fdAttachHoldChargeToDomBtn(pushBtn, {
@@ -432,14 +432,14 @@ function fdRenderPreSendGate(payload) {
     }
     actions.appendChild(pushBtn)
   }
-  const acceptBtn = fdGateEl('button', 'fd-presend-btn is-accept', '接受命运 · 直接生成')
+  const acceptBtn = fdGateEl('button', 'fd-presend-btn is-accept', (globalThis.__dshTavernT?.("fateDicePreSendGate.5155a42b") ?? "接受命运 · 直接生成"))
   acceptBtn.type = 'button'
-  acceptBtn.title = '按本次失败结果照常推进正文，之后仍可在楼层胶囊里重投'
+  acceptBtn.title = (globalThis.__dshTavernT?.("fateDicePreSendGate.46c98de0") ?? "按本次失败结果照常推进正文，之后仍可在楼层胶囊里重投")
   acceptBtn.addEventListener('click', () => fdResolvePreSendGate('accept', 0))
   actions.appendChild(acceptBtn)
   card.appendChild(actions)
 
-  card.appendChild(fdGateEl('div', 'fd-presend-hint', '正文请求被按住，你选完才发送 · 长按重投可聚能蓄力'))
+  card.appendChild(fdGateEl('div', 'fd-presend-hint', (globalThis.__dshTavernT?.("fateDicePreSendGate.1578eea2") ?? "正文请求被按住，你选完才发送 · 长按重投可聚能蓄力")))
   root.appendChild(card)
 
   if (typeof fdEnsureFloorRollForGate === 'function') {

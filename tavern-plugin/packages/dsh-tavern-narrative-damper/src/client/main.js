@@ -19,7 +19,7 @@ function apply(ctx) {
   tndEnsureStyle()
   tndRegisterSafely(ctx, 'narrative-damper: panel', () => ui.registerPanel({
     id: 'narrative-damper',
-    title: '叙事阻尼器',
+    title: (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"),
     render: () => h(TndPanel, { ui })
   }))
 }

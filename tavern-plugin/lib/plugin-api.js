@@ -1629,7 +1629,7 @@ export function createTavernPluginApi(deps) {
         try {
           if (modes !== undefined) {
             if (toolScopes.has(name)) throw new Error('工具 ' + name + ' 的可见范围已被设置')
-            toolScopes.set(name, { owner, name, modes: [...new Set(modes)], text: instruction })
+            toolScopes.set(name, { owner, name, modes: [...new Set(modes)], text: instruction, ...(when ? { when } : {}) })
             disposers.push(() => { toolScopes.delete(name) })
           }
           if (skills !== undefined) {
@@ -2835,11 +2835,23 @@ export function createTavernPluginApi(deps) {
     return entry ? entry.modes.slice() : null
   }
 
-  async function playPluginToolNames(gameId, mode) {
+  async function playPluginToolNames(gameId, mode, { agent, session } = {}) {
     const declared = [...toolScopes.values()].filter(entry => entry.modes.includes('play') || entry.modes.includes(mode))
     if (!declared.length) return new Set()
     const { game, disabled } = await choicesFor(gameId)
-    return new Set(game ? declared.filter(entry => !disabled.has(entry.owner)).map(entry => entry.name) : [])
+    if (!game) return new Set()
+    const active = []
+    const scope = agent || { session: session || { id: String(gameId) } }
+    for (const entry of declared) {
+      if (disabled.has(entry.owner)) continue
+      if (typeof entry.when === 'function') {
+        const controller = new AbortController()
+        const ok = await Promise.resolve().then(() => entry.when({ agent: scope, signal: controller.signal })).catch(() => false)
+        if (!ok) continue
+      }
+      active.push(entry.name)
+    }
+    return new Set(active)
   }
 
   async function toolInstructionSections(gameId, names) {

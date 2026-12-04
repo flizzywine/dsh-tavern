@@ -44,7 +44,7 @@ function fdMountEnabledViews(ui) {
   // 4) 楼层可选视图胶囊：无检定时原样返回 children（与自动媒体胶囊互斥防重）
   register('fate-dice: turn view', () => ui.registerTurnView({
     id: 'fate-dice-turn',
-    label: '检定胶囊',
+    label: (globalThis.__dshTavernT?.("fateDiceMain.8aa91490") ?? "检定胶囊"),
     render: ({ gameId, turn, settled, greeting, children } = {}) => {
       if (!settled || greeting || !turn) return children || null
       return h(TurnRollCapsule, { ui, gameId, turn, children, fromTurnView: true })
@@ -54,7 +54,7 @@ function fdMountEnabledViews(ui) {
   // 4) 酒馆状态页精简状态卡
   register('fate-dice: status section', () => ui.registerStatusSection({
     id: 'fate-dice-status',
-    title: '命运之骰检定',
+    title: (globalThis.__dshTavernT?.("fateDiceMain.98683c08") ?? "命运之骰检定"),
     render: ({ gameId } = {}) => h(StatusDiceSection, { ui, gameId })
   }))
   return () => stops.forEach(stop => fdSafe(stop))
@@ -140,7 +140,7 @@ function apply(ctx) {
   if (typeof ui.registerMessageAction === 'function') {
     fdRegisterSafely(ctx, 'fate-dice: session probe', () => ui.registerMessageAction({
       id: 'fate-dice-session-probe',
-      label: '检定状态',
+      label: (globalThis.__dshTavernT?.("fateDiceMain.4e69accc") ?? "检定状态"),
       when: ({ gameId } = {}) => {
         if (gameId) fdNoteActiveGameId(gameId)
         return false
@@ -150,7 +150,7 @@ function apply(ctx) {
   }
   fdRegisterSafely(ctx, 'fate-dice: workbench panel', () => ui.registerPanel({
     id: FD_PANEL_ID,
-    title: '命运之骰',
+    title: (globalThis.__dshTavernT?.("fateDiceMain.cd3973d8") ?? "命运之骰"),
     render: ({ gameId } = {}) => h(FateDicePanel, { ui, gameId })
   }))
   fdRegisterSafely(ctx, 'fate-dice: enabled views', () => fdWatchEnabledViews(ui))

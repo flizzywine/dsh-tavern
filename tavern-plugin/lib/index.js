@@ -4063,10 +4063,10 @@ export async function apply(ctx) {
     extraTools: async sessionId => {
       try {
         const mode = await turnOrchestrator.modeFor(sessionId)
-        const declared = await pluginApi.playPluginToolNames(sessionId, mode)
-        if (!declared.size) return []
         const agent = agentRegistry.get(sessionId)
         const session = sessionStore.get(sessionId) || agent?.session
+        const declared = await pluginApi.playPluginToolNames(sessionId, mode, { agent, session })
+        if (!declared.size) return []
         const tools = await resolveHostToolSchemas(ctx.tools, { agent, session, sessionId })
         const catalog = await resolvePlayPluginCatalog({
           tools,
