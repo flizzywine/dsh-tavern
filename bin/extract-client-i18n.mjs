@@ -10,6 +10,8 @@ const CLIENT_TARGETS = [
   { root: path.join(root, 'tavern-plugin/src/client'), prefix: '' },
   { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-tts/src/client.js'), prefix: 'tts/' },
   { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-image-bundled/src/client'), prefix: 'image/' },
+  { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-audiobook/src/client'), prefix: 'audiobook/' },
+  { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-stage/src/client/asset-pack-card-ui.js'), prefix: 'stage/' },
 ]
 const zhLocalePath = path.join(root, 'tavern-plugin/locales/zh.json')
 const enLocalePath = path.join(root, 'tavern-plugin/locales/en.json')

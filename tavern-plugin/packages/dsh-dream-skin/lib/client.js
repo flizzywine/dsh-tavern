@@ -7079,7 +7079,7 @@ return FontPicker;
 				name: "settings.section",
 				id: "dream-skin",
 				order: 10,
-				label: "Theme / 外观",
+				label: () => (globalThis.__dshTavernI18n ? (globalThis.__dshTavernI18n.isZh() ? "外观" : "Theme") : (typeof document !== "undefined" && String(document.documentElement.lang || "").toLowerCase().startsWith("en") ? "Theme" : "外观")),
 				locale: SETTINGS_NS,
 				children: { "settings.dreamSkin.item": {
 					kind: "list",
