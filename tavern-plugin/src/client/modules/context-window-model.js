@@ -4,12 +4,12 @@
 // 通过 main.js 中的 `// @include` 编入前端脚本，并与 request-context.js 共享全局作用域。
 
 const TAVERN_CONTEXT_BUCKETS = [
-    { key: "worldbook", label: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), shortLabel: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书") },
-    { key: "card", label: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), shortLabel: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡") },
-    { key: "system", label: (globalThis.__dshTavernT?.("contextWindowModel.5e3e350f") ?? "系统与预设"), shortLabel: (globalThis.__dshTavernT?.("common.1a1f6dff") ?? "系统") },
-    { key: "state", label: (globalThis.__dshTavernT?.("contextWindowModel.9a879684") ?? "状态与注入"), shortLabel: (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态") },
-    { key: "tool", label: (globalThis.__dshTavernT?.("contextWindowModel.869d1bfe") ?? "工具与结果"), shortLabel: (globalThis.__dshTavernT?.("common.a72ef18d") ?? "工具") },
-    { key: "story", label: (globalThis.__dshTavernT?.("contextWindowModel.d50c05b1") ?? "剧情对话"), shortLabel: (globalThis.__dshTavernT?.("contextWindowModel.cbeffbe8") ?? "剧情") }
+    { key: "worldbook", get label() { return (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"); }, get shortLabel() { return (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"); } },
+    { key: "card", get label() { return (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"); }, get shortLabel() { return (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"); } },
+    { key: "system", get label() { return (globalThis.__dshTavernT?.("contextWindowModel.5e3e350f") ?? "系统与预设"); }, get shortLabel() { return (globalThis.__dshTavernT?.("common.1a1f6dff") ?? "系统"); } },
+    { key: "state", get label() { return (globalThis.__dshTavernT?.("contextWindowModel.9a879684") ?? "状态与注入"); }, get shortLabel() { return (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态"); } },
+    { key: "tool", get label() { return (globalThis.__dshTavernT?.("contextWindowModel.869d1bfe") ?? "工具与结果"); }, get shortLabel() { return (globalThis.__dshTavernT?.("common.a72ef18d") ?? "工具"); } },
+    { key: "story", get label() { return (globalThis.__dshTavernT?.("contextWindowModel.d50c05b1") ?? "剧情对话"); }, get shortLabel() { return (globalThis.__dshTavernT?.("contextWindowModel.cbeffbe8") ?? "剧情"); } }
 ];
 
 const TAVERN_CONTEXT_BUCKET_MAP = Object.fromEntries(TAVERN_CONTEXT_BUCKETS.map(function (bucket) {
