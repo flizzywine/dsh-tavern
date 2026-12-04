@@ -50,7 +50,7 @@ const workflowDetail = { file: 'workflow-a.json', outputNode: '25', nodeSchemas:
 const books = format => [{ key: 'main', name: format + '规则', count: 1, entries: [{ index: 0, comment: format + '条目', content: format + ' content', enabled: true, activation: 'always', backends: [] }] }, { key: 'outfits', name: format + '服装规则', count: 0, entries: [] }]
 const worldbooks = Object.fromEntries(['tags', 'natural', 'mixed', 'structured'].map(format => [format, books(format)]))
 const state = {
-  referenceSupported: true, configurationWarning: '旧版 ComfyUI 简易模式已停用；原配置和数据已保留。', imageProvider: 'openai', config: { promptSystem: 'workbench', imageEnabled: true, imageBackend: 'openai', comfyMode: 'simple', comfySimple: { checkpoint: 'keep-legacy-checkpoint' }, generationMode: 'text', promptMode: 'tags', promptEffectiveFormat: 'tags', activeImageChannel: 'openai-channel',
+  referenceSupported: true, configurationWarning: '旧版 ComfyUI 简易模式已停用；原配置和数据已保留。', imageProvider: 'openai', config: { promptSystem: 'workbench', imageEnabled: true, imageBackend: 'openai', comfyMode: 'simple', comfySimple: { checkpoint: 'keep-legacy-checkpoint' }, generationMode: 'text', promptMode: 'tags', promptEffectiveFormat: 'tags', activeImageChannel: 'openai-channel', storyImageBackgroundAvailable: true,
     designPromptMode: 'tags', characterDesignRequirements: 'Keep the established character details.', outfitDesignRequirements: 'Preserve garment colors.', tavernApi: { apiVersion: 2 }, libraryPromptEditing: true, libraryDetailsEditing: true, promptDefaultEditable: true, promptWorkbench: true, promptWorkbenchDraw: true, promptEntries: [], promptModuleTypes: listTemplateModules(), promptPresetLibrary: [STRUCTURED_PROMPT_TEMPLATE], promptEntryLimit: 200, promptPresetLimit: 200, promptRevision: 'prompt-1', promptDefaultSections: ['人物与表情', '服装', '动作', '环境', '镜头与光线', '风格', '约束'],
     imageChannels: [{ id: 'openai-channel', provider: 'openai', name: 'OpenAI 渠道', baseUrl: 'https://openai.mock.invalid/v1', model: 'keep-exact-model', options: {} }], stylePresets: [{ id: 'preset-fold', name: '折叠测试套', artist: 'artist:fold_test', negative: 'lowres', position: 'prefix', enabled: true }], promptPresets: [{ id: 'legacy-entry', name: '旧提示词条目', positive: 'legacy positive', negative: 'legacy negative', enabled: true,
       structure: { format: 'auto', blocks: [], targets: [], generationRules: '优先写当前画面的主体。' } }] },
@@ -411,6 +411,15 @@ try {
   }
   await settings.getByText('任务记录', { exact: true }).click()
   await settings.getByText('高级选项', { exact: true }).click()
+  await settings.locator('summary').filter({ hasText: 'Agent 生图' }).click()
+  const agentSetting = settings.getByRole('switch', { name: '启用 Agent 生图' })
+  assert.equal(await agentSetting.isChecked(), false)
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), agentSetting.check()])
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')),
+    settings.getByRole('switch', { name: '并入后台任务' }).check()])
+  assert.deepEqual(calls.filter(call => call.path === '/config').at(-1).body.config, { storyImageInBackground: true })
+  await settings.getByText(/自动配图可并入变量结算/).waitFor()
+  await settings.locator('summary').filter({ hasText: 'Agent 生图' }).click()
   await page.screenshot({ path: join(tmpdir(), 'dti-new-home-wide.png') })
   await settings.getByText('暂无后台任务', { exact: true }).waitFor()
   await settings.getByText('任务记录', { exact: true }).click()
@@ -1103,6 +1112,11 @@ try {
   await page.getByRole('button', { name: '试出图' }).click()
   await page.getByRole('img', { name: '试出图结果' }).waitFor()
   assert.equal(calls.filter(call => call.path === '/prompt-tryout').length, 2)
+  await tryout.getByLabel('试写画风', { exact: true }).selectOption('preset-fold')
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/prompt-tryout')),
+    tryout.getByRole('button', { name: 'Agent 生图', exact: true }).click()])
+  assert.equal(calls.filter(call => call.path === '/prompt-plan').at(-1).body.agent, true)
+  assert.equal(calls.filter(call => call.path === '/prompt-tryout').at(-1).body.tryoutStyle, 'preset-fold')
   await page.setViewportSize({ width: 390, height: 760 })
   assert.equal(await draftResult.isVisible(), true)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'narrow prompt editor does not overflow horizontally')

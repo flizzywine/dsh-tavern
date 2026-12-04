@@ -43,7 +43,23 @@ export function createWorkflow({ events, tasks = [], logger = console, now = Dat
     const kept = history.get(payload.gameId) || []
     kept.push(item)
     history.set(payload.gameId, kept.slice(-KEPT_RUNS))
-    return (status, error) => { item.status = status; item.endedAt = now(); if (error) item.error = String(error?.message || error).slice(0, 200) }
+    return {
+      end(status, error) {
+        item.status = status
+        item.endedAt = now()
+        if (error) item.error = String(error?.message || error).slice(0, 200)
+      },
+      report(text) {
+        if (item.endedAt !== undefined || typeof text !== 'string' || !text.trim()) return
+        const updates = item.updates ??= []
+        if (updates.length < 24) updates.push({ at: now(), text: text.trim().slice(0, 420) })
+      }
+    }
+  }
+
+  // Tasks run by the settlement pipeline share the same history as declared jobs.
+  function track({ id, name, gameId, turn, event }) {
+    return record({ id, task: id, name }, { gameId, turn }, event)
   }
   const catalog = new Map(tasks.map(item => [item.task, item]))
   const waiters = new Map()
@@ -122,7 +138,7 @@ export function createWorkflow({ events, tasks = [], logger = console, now = Dat
     function attempt(payload, event) {
       const proceed = (ok, at) => {
         if (!ok || jobs.get(id) !== entry) return
-        const end = record(entry, payload, event, at)
+        const { end } = record(entry, payload, event, at)
         let value
         try { value = run(payload, event) } catch (error) { end('failed', error); throw error }
         const done = result => { end('completed'); if (jobs.get(id) === entry) finished(id, payload.gameId, payload.turn, result) }
@@ -179,7 +195,7 @@ export function createWorkflow({ events, tasks = [], logger = console, now = Dat
 
   /** The runs of declared tasks in this game, oldest first. */
   function runs(gameId) {
-    return (history.get(String(gameId || '')) || []).map(item => ({ ...item }))
+    return structuredClone(history.get(String(gameId || '')) || [])
   }
 
   /** What a declared task's run returned for this game and turn, or undefined. */
@@ -198,5 +214,5 @@ export function createWorkflow({ events, tasks = [], logger = console, now = Dat
     await waitAll([...catalog.values()].filter(item => item.blocksNextTurn).map(item => item.task), chat)
   }
 
-  return Object.freeze({ job, table, catalog:() => structuredClone([...catalog.values()]), waiter, needs, beforeNextTurn, output, runs })
+  return Object.freeze({ job, track, table, catalog:() => structuredClone([...catalog.values()]), waiter, needs, beforeNextTurn, output, runs })
 }

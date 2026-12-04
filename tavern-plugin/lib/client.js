@@ -73237,12 +73237,15 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             const [locks, setLocks] = React.useState([]);
             const [members, setMembers] = React.useState([]);
             // The poll schedule reads the newest payload without re-creating the effect.
-            const runsRef = React.useRef(null), locksRef = React.useRef([]);
+            const runsRef = React.useRef(null), locksRef = React.useRef([]), activeJobsRef = React.useRef(0);
+            const [activeJobs, setActiveJobs] = React.useState(0);
             React.useEffect(function () {
                 let disposed = false, loading = false;
                 setRuns(null);
                 runsRef.current = null;
                 locksRef.current = [];
+                activeJobsRef.current = 0;
+                setActiveJobs(0);
                 async function refresh() {
                     setNow(Date.now());
                     if (loading) return;
@@ -73252,6 +73255,8 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                         if (disposed) return;
                         runsRef.current = Array.isArray(result.runs) ? result.runs : [];
                         locksRef.current = Array.isArray(result.locks) ? result.locks : [];
+                        activeJobsRef.current = Number(result.activeJobs) || 0;
+                        setActiveJobs(activeJobsRef.current);
                         setRuns(Array.isArray(result.runs) ? result.runs : []);
                         setTurns(Array.isArray(result.turns) ? result.turns : []);
                         setMoments(Array.isArray(result.moments) ? result.moments : []);
@@ -73272,7 +73277,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                 };
                 const active = function () {
                     return (Array.isArray(runsRef.current) && runsRef.current.some(function (run) { return run && (run.status === "running" || run.status === "queued"); }))
-                        || (Array.isArray(locksRef.current) && locksRef.current.length > 0);
+                        || (Array.isArray(locksRef.current) && locksRef.current.length > 0) || activeJobsRef.current > 0;
                 };
                 async function tick() {
                     if (disposed) return;
@@ -73283,7 +73288,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                 void tick();
                 return function () { disposed = true; window.clearTimeout(timer); };
             }, [sessionId]);
-            return { runs, now, turns, moments, catalog, locks, members };
+            return { runs, now, turns, moments, catalog, locks, members, activeJobs };
         }
         // A plugin's member is shown with its plugin: 插件「npc」·露娜.
         function backgroundMemberLabel(member) {
@@ -73366,9 +73371,13 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                 node.status === "discarded" ? h("div", { className: "dsh-tavern-run-note" }, (globalThis.__dshTavernT?.("backgroundWait.a60f5818") ?? "跑完时剧情已变化（回退、重写或编辑），结果没有保存。")) : null,
                 open ? h("div", { className: "dsh-tavern-run-detail" },
                     info ? [[(globalThis.__dshTavernT?.("backgroundWait.19771c63") ?? "做什么"), info.does], [(globalThis.__dshTavernT?.("backgroundWait.06cfaf3e") ?? "何时启动"), info.trigger], [(globalThis.__dshTavernT?.("backgroundWait.d001fffd") ?? "读"), info.reads], [(globalThis.__dshTavernT?.("backgroundWait.144d2cba") ?? "写"), info.writes], [(globalThis.__dshTavernT?.("backgroundWait.25d23b92") ?? "等待"), info.waits]].filter(([, text]) => text)
-                        .map(([label, text]) => h("div", { key: label }, h("b", null, label + "："), text)) : h("div", null, (globalThis.__dshTavernT?.("backgroundWait.7bdfd381") ?? "这一项没有登记在任务目录里（它不调用后台 Agent）。")),
+                        .map(([label, text]) => h("div", { key: label }, h("b", null, label + "："), text)) : node.agents.length ? null : h("div", null, (globalThis.__dshTavernT?.("backgroundWait.7bdfd381") ?? "这一项没有登记在任务目录里（它不调用后台 Agent）。")),
+                    node.updates?.length ? h("ol", { "aria-label": "执行过程" },
+                        node.updates.map((step, index) => h("li", { key: index }, backgroundClock(step.at) + " · " + step.text))) : null,
                     node.agents.map(run => h("div", { key: run.id }, h("b", null, (globalThis.__dshTavernT?.("backgroundWait.7f8cb5cd") ?? "Agent 运行：")),
-                        (BACKGROUND_RUN_STATUS[run.status] || run.status) + " · " + backgroundClock(run.queuedAt) + (run.error ? " · " + run.error : "")))) : null,
+                        (BACKGROUND_RUN_STATUS[run.status] || run.status) + " · " + backgroundClock(run.queuedAt) + (run.error ? " · " + run.error : ""),
+                        run.agentSessionId && props.openAgent ? h("button", { type: "button", className: "dsh-tavern-run-tl-toggle",
+                            onClick: () => props.openAgent(run.agentSessionId) }, "打开子智能体") : null))) : null,
                 node.then.length ? h("ul", { className: "dsh-tavern-run-then" }, node.then.map(child => h(TavernBackgroundTaskNode, { ...props, key: child.key, node: child }))) : null);
         }
         // One turn, like one run of a GitHub Actions workflow: its story moments in order, each with
@@ -73382,7 +73391,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             const failed = nodes.filter(node => node.status === "failed").length;
             const skipped = nodes.filter(node => node.status === "skipped").length;
             const summary = [(globalThis.__dshTavernT ? globalThis.__dshTavernT("backgroundWait.120c67ac", { p0: count(nodes.filter(node => !nodes.some(other => other.then.includes(node)))) - skipped }) : (count(nodes.filter(node => !nodes.some(other => other.then.includes(node)))) - skipped + " 项任务")), skipped ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("backgroundWait.19ab1c31", { p0: skipped }) : (skipped + " 项跳过")) : "", busy ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("backgroundWait.5d5bf555", { p0: busy }) : (busy + " 项进行中")) : "", failed ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.78233e74", { p0: failed }) : (failed + " 项失败")) : ""].filter(Boolean).join(" · ");
-            const list = tasks => h("ul", { className: "dsh-tavern-run-tasks" }, tasks.map(node => h(TavernBackgroundTaskNode, { key: node.key, node, now: props.now, catalog: props.catalog, members: props.members })));
+            const list = tasks => h("ul", { className: "dsh-tavern-run-tasks" }, tasks.map(node => h(TavernBackgroundTaskNode, { key: node.key, node, now: props.now, catalog: props.catalog, members: props.members, openAgent: props.openAgent })));
             const [timeline, setTimeline] = React.useState(false);
             return h("details", { className: "dsh-tavern-run-turn", open: props.open },
                 h("summary", null, h("b", null, turn.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f42378a0", { p0: turn.turn }) : ("第 " + turn.turn + " 轮")) : (globalThis.__dshTavernT?.("backgroundWait.c371ec78") ?? "更早")), " · " + backgroundClock(turn.at) + " · " + summary),
@@ -73445,7 +73454,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         // what ran after what; the timeline and the full task list are folded below.
         function TavernBackgroundTasksTab(props) {
             const h = React.createElement;
-            const { runs, now, turns, moments, catalog, locks, members } = useTavernBackgroundRuns(props.sessionId);
+            const { runs, now, turns, moments, catalog, locks, members, activeJobs } = useTavernBackgroundRuns(props.sessionId);
             const active = (runs || []).filter(run => run.status === "queued" || run.status === "running");
             // A task named elsewhere on the page opens its definition under 全部任务.
             const specs = React.useRef(null);
@@ -73456,13 +73465,13 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             return h("aside", { className: "dsh-tavern-status dsh-tavern-status-dashboard dsh-tavern-background-tasks" },
                 h("div", { className: "dsh-tavern-status-head" },
                     h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.a69c7932") ?? "后台任务")),
-                    h("div", { className: "dsh-tavern-status-settle" }, runs === null ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : backgroundRunsSummary(runs) || (globalThis.__dshTavernT?.("backgroundWait.837e7a10") ?? "空闲"))),
+                    h("div", { className: "dsh-tavern-status-settle" }, runs === null ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : backgroundRunsSummary(runs) || (activeJobs ? activeJobs + " 项任务运行中" : "") || (globalThis.__dshTavernT?.("backgroundWait.837e7a10") ?? "空闲"))),
                 h("div", { className: "dsh-tavern-status-body" },
-                    active.length ? h(TavernStopBackgroundAction, { sessionId: props.sessionId }) : null,
+                    active.length || activeJobs ? h(TavernStopBackgroundAction, { sessionId: props.sessionId }) : null,
                     h("section", { className: "dsh-tavern-status-section" },
                         h("div", { className: "dsh-tavern-status-label" }, (globalThis.__dshTavernT?.("backgroundWait.dff5a7fb") ?? "每轮流程")),
                         runs === null ? null : turns.length
-                            ? turns.map((turn, index) => h(TavernBackgroundTurn, { key: turn.at, turn, open: index === 0, now, catalog, members, locks }))
+                            ? turns.map((turn, index) => h(TavernBackgroundTurn, { key: turn.at, turn, open: index === 0, now, catalog, members, locks, openAgent: props.openAgent }))
                             : h("div", { className: "dsh-tavern-status-empty" }, (globalThis.__dshTavernT?.("backgroundWait.824891e7") ?? "服务启动以来这局还没有玩过。")),
                         h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("backgroundWait.741580d2") ?? "✓ 完成　● 运行中　… 排队　✕ 失败　⊘ 取消或作废　– 跳过（功能没开）。缩进的任务在上一项做完后才开始；点任务名看它做什么、等什么。只保留重启服务以来的最近几轮。"))),
                     h("section", { className: "dsh-tavern-status-section" },
@@ -74686,8 +74695,12 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
 					return React.createElement(TavernStatusTab, { sessions: ctx.sessions, uiConversation: uiConversation, sessionId: props.scope.sessionId, executeSlash: executeSlash, openStyleTab: function (type, meta) { openTavernSidebarTab(ctx, { type: type, meta: meta }, { sessionId: props.scope.sessionId }); } });
 				}
 			}), "dsh-tavern: Better Sidebar status tab");
-			ctx.effect(() => ctx.betterSidebar.registerTab({ id: "dsh-tavern:background-tasks", title: (globalThis.__dshTavernT?.("common.a69c7932") ?? "后台任务"), order: 7, hidden: true, single: true, keepMounted: false,
-				component: props => React.createElement(TavernBackgroundTasksTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: background tasks tab");
+			ctx.effect(() => ctx.betterSidebar.registerTab({ id: "dsh-tavern:background-tasks", title: (globalThis.__dshTavernT?.("common.a69c7932") ?? "后台任务"), order: 7, single: true, keepMounted: false,
+				component: props => React.createElement(TavernBackgroundTasksTab, { sessionId: props.scope.sessionId,
+                    openAgent: async id => {
+                        try { await createSessionCompat(ctx.sessions, ctx.get("uiWorkspace")).open(id); }
+                        catch (error) { tavernErrorHub.report("打开后台子智能体", error); }
+                    } }) }), "dsh-tavern: background tasks tab");
 			ctx.effect(() => slots.inject("conversation.chat.assistant-actions", () => slots.register(
 				{ name: "conversation.chat.assistant-actions", id: "dsh-tavern-rollback-to", order: 19, inject: function (sessionId) { return { sessionId: sessionId }; } },
 				TavernRollbackToAction

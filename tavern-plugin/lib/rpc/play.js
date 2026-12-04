@@ -389,8 +389,10 @@ export function createPlayHandlers(deps) {
         .map(run => ({ ...run, name: names[run.task] || run.task }))
       const catalog = describeTasks([...registered, ...(pluginApi?.taskCatalog?.() || [])], workflow?.table() || [], event => STORY_EVENTS[event] || event)
       const moments = storyEvents?.history(args && args.sessionId) || []
-      const turns = buildRunTree({ moments, jobRuns: workflow?.runs(args && args.sessionId) || [], runs, catalog })
-      return { runs, turns, catalog, members: listMembers(), moments, locks: backgroundAgentRunner.locks(args && args.sessionId) }
+      const jobRuns = workflow?.runs(args && args.sessionId) || []
+      const turns = buildRunTree({ moments, jobRuns, runs, catalog })
+      const activeJobs = jobRuns.filter(run => run.task && run.status === 'running').length
+      return { runs, turns, catalog, activeJobs, members: listMembers(), moments, locks: backgroundAgentRunner.locks(args && args.sessionId) }
     },
     async stopBackground(args) {
       return { view: await stopBackground(args && args.sessionId, args && args.operationId) }

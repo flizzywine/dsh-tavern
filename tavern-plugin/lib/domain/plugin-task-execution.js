@@ -23,7 +23,7 @@ function taskKey(owner, name) { return owner + ':' + name }
 
 /** Own task runs, cancellation, version watches and write authority. Registrations stay with the plugin API. */
 export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory, readTaskVariables,
-  requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks }) {
+  requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow }) {
   const taskRuns = new Map(), phasesRan = new Set(), versionWatches = new Set()
   const taskContext = new AsyncLocalStorage()
   function staleVersion() { return Object.assign(new Error('这一轮的正文版本已不是当前显示的版本'), { code: 'TAVERN_PLUGIN_STALE_VERSION' }) }
@@ -115,7 +115,9 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }]
   }
 
-  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall, variableRead, preset, idleTimeoutMs } = {}, { writingPreparation, onToolResult } = {}) {
+  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls,
+    stopToolsWhen, acceptWithoutText, includeIntermediateText, onProgress, history, opening, historyRecall, variableRead, preset, idleTimeoutMs } = {},
+  { writingPreparation, onToolResult, taskInfo } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -229,6 +231,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
             if (!signal?.aborted) return onProgress(structuredClone(event))
           }).catch(error => recordError(game.sessionId, owner, '后台任务进度', error))
         } } : {}),
+        ...(taskInfo ? { taskInfo } : {}),
+        ...(includeIntermediateText === true ? { includeIntermediateText: true } : {}),
         ...(writingPreparation ? { writingPreparation } : {}),
         ...(systemPrompt !== undefined ? { system: systemPrompt } : {}),
         ...(modelOverride ? { selection: modelOverride } : {}),
@@ -241,6 +245,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       }), '后台任务', TASK_TIMEOUT_MS)
       return {
         text: String(result?.text || ''),
+        ...(includeIntermediateText === true && result?.intermediateText ? { intermediateText: result.intermediateText } : {}),
         ...(result?.traceSessionId ? { traceSessionId: String(result.traceSessionId) } : {})
       }
     } catch (error) {
@@ -250,7 +255,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
   }
 
   /** One plugin task under Tavern's watch: bounded, stoppable, its failure recorded for the panel. */
-  async function executeTask(entry, kind, context, signal, onStart, operationId) {
+  async function executeTask(entry, kind, context, signal, onStart, operationId, event = 'reply-committed') {
     const controller = new AbortController()
     // A settlement task also stops once its text version is replaced (rollback, regenerate, edit).
     const version = kind === 'settlement' && context.textVersion ? watchVersion(context.gameId, context.turn, context.textVersion, entry.owner) : null
@@ -259,16 +264,25 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     taskRuns.set(context.gameId, run)
     const finish = onStart?.(entry.owner + ' · ' + entry.title)
     const stage = (kind === 'manual' ? '手动任务 ' : '结算任务 ') + entry.title
+    const timeline = kind === 'settlement' ? workflow?.track?.({
+      id: 'plugin:' + entry.owner + ':' + entry.name, name: entry.title, gameId: context.gameId, turn: context.turn, event
+    }) : null
     // A task registered on a member runs there unless the call names another.
-    const runAgent = (input = {}) => runTaskAs(entry.owner, { ...(entry.member ? { member: entry.member } : {}), ...input, gameId: context.gameId, signal: combined })
+    const runAgent = (input = {}) => runTaskAs(entry.owner, {
+      ...(entry.member ? { member: entry.member } : {}), ...input, gameId: context.gameId,
+      signal: input.signal ? AbortSignal.any([combined, input.signal]) : combined
+    }, { taskInfo: { name: entry.name, title: entry.title, turn: context.turn } })
     try {
       combined.throwIfAborted()
       const scope = { owner: entry.owner, gameId: context.gameId, textVersion: context.textVersion, phase: context.phase, run, signal: combined, operationId }
-      const work = taskContext.run(scope, () => entry.run({ ...structuredClone(context), signal: combined, runAgent }))
+      const work = taskContext.run(scope, () => entry.run({ ...structuredClone(context), signal: combined, runAgent,
+        ...(timeline && { report: timeline.report }) }))
       await bounded(untilAborted(work, combined), stage,
         kind === 'manual' ? MANUAL_TASK_TIMEOUT_MS : SETTLEMENT_TASK_TIMEOUT_MS)
+      timeline?.end('completed')
       return true
     } catch (error) {
+      timeline?.end(combined.aborted ? 'cancelled' : 'failed', combined.aborted ? undefined : error)
       if (!combined.aborted) recordError(context.gameId, entry.owner, stage, error)
       return false
     } finally {
@@ -286,11 +300,17 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       .sort((a, b) => rank(taskKey(a.owner, a.name)) - rank(taskKey(b.owner, b.name)) || a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))
   }
 
+  async function hasSettlementTasks(gameId, phase) {
+    if (![...settlementTasks.values()].some(entry => entry.phase === phase)) return false
+    const choices = await choicesFor(gameId)
+    return Boolean(choices.game) && orderedTasks(phase, choices).some(entry => !choices.disabledTasks.has(taskKey(entry.owner, entry.name)))
+  }
+
   /**
    * Seam: run a game's settlement tasks of one phase, once per text version, one after another.
    * `around(work)` lets Tavern wrap the run (only called when there is something to run).
    */
-  async function runSettlementTasks({ gameId, phase, signal, onStart, around }) {
+  async function runSettlementTasks({ gameId, phase, signal, onStart, around, event }) {
     if (!settlementTasks.size) return
     const choices = await choicesFor(gameId)
     const tasks = orderedTasks(phase, choices).filter(entry => !choices.disabledTasks.has(taskKey(entry.owner, entry.name)))
@@ -311,7 +331,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         // Read again for each task: an earlier one may have changed the variables.
         const current = await read()
         if (!current || current.key !== material.key) return
-        await executeTask(entry, 'settlement', { ...(await snapshotOf(current)), phase }, signal, onStart, operationId)
+        await executeTask(entry, 'settlement', { ...(await snapshotOf(current)), phase }, signal, onStart, operationId, event)
       }
     }
     try { await (around ? around(work) : work()) }
@@ -365,6 +385,6 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       return task.operationId
     }
   }
-  return Object.freeze({ checkTools, runAgent: runTaskAs, runSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask,
+  return Object.freeze({ checkTools, runAgent: runTaskAs, runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask,
     orderedTasks, watchVersion, checkVersions, staleSignal: () => AbortSignal.abort(staleVersion()), writeGuard })
 }

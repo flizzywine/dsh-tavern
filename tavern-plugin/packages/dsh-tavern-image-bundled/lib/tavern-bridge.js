@@ -78,6 +78,8 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
   const historyTails = new Map()
   let manualRequestId = 0
   let disposed = false
+  let backgroundTaskAvailable = typeof tavern.settlementTask === 'function' && typeof tavern.backgroundModel === 'function'
+  let stopBackgroundTask = null
 
   const versionKey = turn => JSON.stringify([
     turn.gameId, turn.turn, turn.textVersion, turn.manual ? 'manual' : 'auto', Number(turn.count) || 0,
@@ -172,11 +174,12 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
    * 给某一轮配图：规划 → 每张挂 pending 占位 → 出图 → update 成真图。
    * 自动（onTurnSettled）和手动（/attach-turn 路由）共用这一份实现。
    */
-  function attachTurn({ gameId, turn, textVersion, text, paragraphs, messageId, manual = false, count, instruction = '' }) {
+  function attachTurn({ gameId, turn, textVersion, text, paragraphs, messageId, manual = false, count, instruction = '' }, backgroundSignal, report, runAgent) {
     const body = String(text ?? '').trim()
     if (!body) return Promise.reject(new Error('这一轮没有正文'))
     if (!textVersion) return Promise.reject(new Error('拿不到这一轮的版本号（textVersion）'))
     if (disposed) return Promise.reject(new Error('插件已卸载'))
+    if (backgroundSignal?.aborted) return Promise.reject(backgroundSignal.reason)
     if (typeof instruction !== 'string') return Promise.reject(new Error('instruction 必须是字符串'))
     instruction = instruction.trim()
     if (instruction.length > 2000) return Promise.reject(new Error('instruction 不能超过 2000 个字符'))
@@ -189,8 +192,8 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       plannerEnabled: config.plannerEnabled !== false,
       characterAutoUpdate: config.characterAutoUpdate !== false && Number(tavern.apiVersion) >= 2,
       plannerSignature: JSON.stringify([
-        config.plannerCount, config.plannerProvider, config.plannerModel, config.plannerTemperature, config.plannerEffort, config.plannerStrategy,
-        config.plannerExtra, config.plannerEntries, config.promptMode, config.generationMode,
+        config.plannerCount, config.plannerProvider, config.plannerModel, config.plannerTemperature, config.plannerEffort, config.plannerStrategy, config.storyImageAgentEnabled,
+        config.plannerExtra, config.plannerEntries, config.promptMode, config.generationMode, Boolean(backgroundSignal),
       ]),
     }
     const key = versionKey({ gameId, turn, textVersion, manual, count, settings })
@@ -209,7 +212,8 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       // submit a second billable plan after the user already requested this version.
       rememberManualTurn({ gameId, turn, textVersion })
     }
-    if (!manual && running.has(key)) return running.get(key).promise
+    const active = manual ? null : running.get(key)
+    if (active) return backgroundSignal ? active.submitted ?? active.promise : active.promise
     if (manual) {
       for (const cachedKey of completed.keys()) {
         const parts = JSON.parse(cachedKey)
@@ -227,12 +231,31 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
     const previousText = read?.turn === turn ? read.text : undefined
     if (read?.turn === turn) previousReplyReads.delete(gameId)
     const task = { gameId, turn, textVersion, paragraphs, previousText, controller: new AbortController(), mounted: new Set(), jobIds: new Set(), manual, count, settings, instruction }
+    task.report = report
+    task.runAgent = runAgent ?? (manual && typeof tavern.runTask === 'function'
+      ? input => tavern.runTask({ ...input, gameId, taskName: 'story-image-manual', title: '正文配图', turn })
+      : undefined)
+    const submitted = backgroundSignal ? Promise.withResolvers() : null
+    if (submitted) {
+      task.submitted = submitted.promise
+      const onAbort = () => abortTask(task, '酒馆后台任务已停止')
+      const finish = (result, error) => {
+        backgroundSignal.removeEventListener('abort', onAbort)
+        if (error) submitted.reject(error)
+        else if (result?.error && !(result.plans?.length || result.attached)) submitted.reject(new Error(result.error))
+        else submitted.resolve(result)
+      }
+      backgroundSignal.addEventListener('abort', onAbort, { once: true })
+      task.onSubmitted = finish
+    }
     // 先登记，再开始异步规划；同类自动请求复用任务，手动请求保留强制重画语义。
     task.promise = Promise.resolve().then(() => runTurn(task, body, messageId)).finally(() => {
       if (running.get(runKey) === task) running.delete(runKey)
     })
     running.set(runKey, task)
-    return task.promise
+    if (!submitted) return task.promise
+    void task.promise.then(task.onSubmitted, error => task.onSubmitted(null, error))
+    return submitted.promise
   }
 
   async function runTurn(task, body, messageId) {
@@ -270,6 +293,7 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       // 自动配图只在能出图时规划；手动请求照常规划，出图时报出缺什么。
       const ready = task.manual || engine.imageReady?.() !== false
       const shouldGenerate = config.imageEnabled !== false && (task.manual || config.plannerEnabled !== false && ready)
+      const useTavernBackground = Boolean(task.onSubmitted) || (task.manual && backgroundTaskAvailable && config.storyImageInBackground === true)
       const planAndSave = async () => {
         // 可选的宿主口子：宿主这一轮还要先准备好东西（例如刚出场人物的人物库记录）时，规划前等它放行；没有这个口子就照旧。
         // 等完重读这一轮：等待期间宿主可能改了卡。
@@ -293,9 +317,12 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
           messageId: (messageId || ('turn-' + gameId + '-' + turn)) + '|' + textVersion,
           turn, textVersion, sessionId: gameId, manual: task.manual, force: task.manual, count: task.count,
           smartSelection: !task.manual && config.smartImageSelection !== false,
-          imageGeneration: shouldGenerate, automaticTurn: !task.manual, characterUpdates: historyEnabled && !task.instruction, historySnapshot,
+          imageGeneration: shouldGenerate, automaticTurn: !task.manual, useTavernBackground,
+          runAgent: task.runAgent,
+          characterUpdates: historyEnabled && !task.instruction, historySnapshot,
           reusePlan: shouldGenerate && !task.manual && config.smartImageSelection === false,
           instruction: task.instruction,
+          report: task.report,
           signal: task.controller.signal, onPlan: beginImage,
         })
         const snapshot = value?.characterSnapshot
@@ -319,6 +346,11 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       if (plan?.historyWarning) warn('角色历史容量限制：' + plan.historyWarning)
       const plans = Array.isArray(plan?.plans) ? plan.plans : []
       for (const item of plans) beginImage(item)
+      // The host owns planning and submission. Rendering can finish while the story continues.
+      if (plans.length) task.report?.('已提交 ' + plans.length + ' 张图。渲染状态在正文占位或画廊继续更新。')
+      else if (plan?.skipped) task.report?.('跳过本轮配图' + (plan.reason ? '：' + plan.reason : '。'))
+      else if (plan?.error || shouldGenerate) task.report?.('分镜未提交：' + (plan?.error || '规划没有产出画面'))
+      task.onSubmitted?.(plan)
       const results = await Promise.all(pending.values())
       await assertCurrent(task)
       const result = { attached: results.reduce((sum, value) => sum + value, 0), total: plans.length }
@@ -521,6 +553,44 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       if (typeof off === 'function') disposes.push(off)
     } catch (error) { warn('注册正文预读失败：' + (error?.message ?? error)) }
   }
+  const startAutomatic = turn => {
+    if (disposed || manuallyHandledTurns.has(manualTurnKey(turn))) return false
+    void attachTurn(turn).catch(error => warn('自动配图出错：' + (error?.message ?? error)))
+    return true
+  }
+
+  function syncBackgroundTask() {
+    const config = getConfig() ?? {}
+    const enabled = !disposed && backgroundTaskAvailable && config.storyImageInBackground === true
+      && config.imageEnabled !== false && config.plannerEnabled !== false
+    if (!enabled) {
+      stopBackgroundTask?.()
+      stopBackgroundTask = null
+      return
+    }
+    if (stopBackgroundTask) return
+    try {
+      stopBackgroundTask = tavern.settlementTask({
+        name: 'story-image',
+        title: '正文配图',
+        phase: 'after',
+        async run({ signal, report, runAgent, ...turn }) {
+          const config = getConfig() ?? {}
+          if (disposed || config.storyImageInBackground !== true || config.imageEnabled === false || config.plannerEnabled === false
+            || manuallyHandledTurns.has(manualTurnKey(turn))) return
+          if (engine.imageReady?.() === false) { report?.('当前没有可用的生图渠道或工作流。'); return }
+          try { onTurn?.(turn) } catch {}
+          await attachTurn(turn, signal, report, runAgent)
+        },
+      })
+      log('已注册正文配图后台任务')
+    } catch (error) {
+      backgroundTaskAvailable = false
+      warn('注册正文配图后台任务失败：' + (error?.message ?? error))
+    }
+  }
+  syncBackgroundTask()
+
   let unreadyNoted = false
   try {
     const off = tavern.onTurnSettled(turn => {
@@ -541,11 +611,8 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       if (ready) unreadyNoted = false
       else if (config.imageEnabled !== false && config.plannerEnabled !== false && !unreadyNoted) { unreadyNoted = true; warn('还没有可用的生图渠道或工作流，自动配图先不规划；在 配图 设置里添加并选中渠道后自动恢复') }
       if ((config.imageEnabled === false || config.plannerEnabled === false || !ready) && !canUpdate) return
-      // 不返回配图 Promise，宿主结算通知无需等待模型和 GPU。
-      void attachTurn({
-        gameId: turn.gameId, turn: turn.turn, textVersion: turn.textVersion, text: turn.text, paragraphs: turn.paragraphs,
-      })
-        .catch(error => warn('自动配图出错：' + (error?.message ?? error)))
+      if (stopBackgroundTask && ready) return
+      startAutomatic(turn)
     })
     if (typeof off === 'function') disposes.push(off)
     log('已注册 onTurnSettled')
@@ -603,10 +670,13 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
 
   return {
     available: true,
+    get backgroundTaskAvailable() { return backgroundTaskAvailable },
+    syncBackgroundTask,
     attachTurn,
     withHistoryLock,
     dispose: () => {
       disposed = true
+      syncBackgroundTask()
       previousReplyReads.clear()
       for (const task of running.values()) abortTask(task, '插件已卸载')
       completed.clear()

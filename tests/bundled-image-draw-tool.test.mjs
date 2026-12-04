@@ -538,3 +538,98 @@ test('第一张分镜在规划流结束前发往渠道，每张只发一次', as
   assert.equal(payloads.length, 2)
   assert.match(payloads[1].prompt, /red train entering a tunnel/)
 })
+
+test('Agent 试写按需批量查库，保留显式画风并可直接提交试出图', async t => {
+  const scene = '旅人在月台等车。'
+  const payloads = []
+  const requests = []
+  const toolCall = (name, input) => ({ type: 'block-end', block: { id: name, type: 'tool-call', name, arguments: JSON.stringify(input) } })
+  const runtime = await (await imagePluginFixture(t, {
+    config: { storyImageAgentEnabled: true, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
+      imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }],
+      stylePresets: [{ id: 'ink', name: '水墨', artist: 'ink wash', negative: 'neon colors' },
+        { id: 'paper', name: '纸艺', artist: 'paper cut', negative: 'metallic finish' }], activePreset: 'ink' },
+    definitions: { characters: [{ id: 'traveler', name: '旅人', traits: { face: 'green eyes' },
+      outfits: [{ id: 'coat', name: '旅行外套', upper: 'blue coat' }] }] },
+    llm: { async *stream(request) {
+      requests.push(request)
+      const reply = request.messages.find(message => message.toolCallId === 'find_image_assets')
+      if (!reply) {
+        assert.ok(request.tools.some(tool => tool.name === 'find_image_assets'))
+        assert.match(request.system, /只画这一刻在场且可见的主体/)
+        yield toolCall('find_image_assets', { queries: [{ kind: 'character', query: '旅人', after: 1 }, { kind: 'style', query: '纸艺' }] })
+        return
+      }
+      const { results } = JSON.parse(reply.content[0].text)
+      assert.match(JSON.stringify(results[0]), /green eyes.*旅行外套/s)
+      if (!results[1].note) assert.equal(results[1].matches[0].id, 'paper')
+      yield toolCall('draw_image', { after: 1, title: '等车', scene: 'quiet platform',
+        characters: [{ who: '旅人', outfit: 'coat', action: 'waiting' }], ...(!results[1].note && { styleId: 'paper' }) })
+    } },
+  })).start()
+  globalThis.fetch = async (_url, init) => {
+    payloads.push(JSON.parse(init.body))
+    return imageJson({ images: [IMAGE_PNG.toString('base64')] })
+  }
+  const trial = await runtime.request('prompt-plan', { text: scene, agent: true })
+  assert.equal(trial.status, 200, JSON.stringify(trial.body))
+  assert.equal(trial.body.agentRequests, 2)
+  assert.equal(trial.body.plans[0].styleId, 'paper')
+  assert.match(trial.body.plans[0].characters[0].prompt, /blue coat/)
+  const locked = await runtime.request('prompt-plan', { text: scene, agent: true, tryoutStyle: 'ink' })
+  assert.equal(locked.status, 200, JSON.stringify(locked.body))
+  assert.equal(locked.body.plans[0].styleId, undefined)
+  assert.equal(requests.length, 4)
+  const { prompts, characters, drawImage } = trial.body.plans[0]
+  const input = { text: prompts, characters, drawImage, tryoutStyle: 'paper' }
+  const preview = await runtime.request('prompt-preview', { ...input, compare: 'style' })
+  assert.equal(preview.status, 200, JSON.stringify(preview.body))
+  assert.match(preview.body.result.positive, /paper cut/)
+  assert.match(preview.body.result.negative, /metallic finish/)
+  assert.doesNotMatch(preview.body.result.positive, /ink wash/)
+  assert.doesNotMatch(preview.body.comparison.positive, /paper cut/)
+  const submitted = await runtime.request('prompt-tryout', { ...input, token: preview.body.result.token, requestId: 'a'.repeat(32) })
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body))
+  assert.equal((await runtime.terminal(submitted.body.job.id)).state, 'done')
+  assert.equal(payloads.length, 1)
+  assert.match(payloads[0].prompt, /paper cut/)
+})
+
+test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智能体', async t => {
+  const text = '月台上亮起了一盏蓝灯。'
+  const paragraphs = numberParagraphs(text)
+  const runs = []
+  const drawing = { after: 1, title: '蓝灯', scene: 'empty platform, blue lantern' }
+  const runtime = await (await imagePluginFixture(t, {
+    config: { plannerEnabled: false, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
+      imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
+      imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
+    tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
+      settlementTask() { assert.fail('自动配图关闭时不登记结算任务') },
+      backgroundModel: async () => ({ provider: 'mock', model: 'background' }),
+      getTurn: async () => ({ text, paragraphs, textVersion: 'v1', card: { id: 'demo' } }),
+      attach: async () => ({ id: 'media' }), update: async () => {},
+      async runTask(options) {
+        runs.push(options)
+        assert.equal(options.taskName, 'story-image-manual')
+        assert.equal(options.selection.model, 'background')
+        assert.ok(options.tools.some(tool => tool.name === 'find_image_assets'))
+        assert.match(options.tools.find(tool => tool.name === 'draw_image').execute({ ...drawing, after: 2 }).error, /段号/)
+        assert.equal(options.tools.find(tool => tool.name === 'draw_image').execute(drawing).ok, true)
+        return { text: '', traceSessionId: 'image-agent-child' }
+      } },
+    llm: { async *stream() { yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify(drawing) } } } },
+  })).start()
+  globalThis.fetch = async () => imageJson({ images: [IMAGE_PNG.toString('base64')] })
+  const result = await runtime.request('draw-turn', { gameId: 'g', turn: 1 })
+  assert.equal(result.body.attached, 1, JSON.stringify(result.body))
+  assert.equal(runs.length, 1)
+  const [{ id }] = (await runtime.request('runtime')).body.tasks
+  const { log } = (await runtime.request('task-log?id=' + id)).body
+  assert.equal(log.plannerSource, 'tavern-manual-background')
+  assert.deepEqual(log.agentSessions, ['image-agent-child'])
+  assert.equal((await runtime.request('config', { storyImageInBackground: false })).status, 200)
+  const foreground = await runtime.request('draw-turn', { gameId: 'g', turn: 1 })
+  assert.equal(foreground.body.attached, 1, JSON.stringify(foreground.body))
+  assert.equal(runs.length, 1)
+})

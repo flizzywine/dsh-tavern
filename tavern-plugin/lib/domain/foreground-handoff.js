@@ -157,6 +157,8 @@ export function createForegroundHandoff(options = {}) {
         const activity = tasks.activity(chat)
         if (activity.role === 'settlement' && (activity.phase === 'pending' || activity.phase === 'running')) {
           await queueBackground(chat.id)
+        } else if (input.edit !== true && await options.hasAfterTasks?.(input.sessionId)) {
+          await queueBackground(chat.id, { afterOnly: true })
         }
       }, '启动后台结算')
       return true

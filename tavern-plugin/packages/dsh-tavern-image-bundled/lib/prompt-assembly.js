@@ -111,7 +111,7 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
       (style.temporaryOverride === true || String(style.artist ?? '').trim()))
   const omitInheritedStyle = independent || linkedActiveStyle
   const artist = omitInheritedStyle && params.inheritedArtist ? '' : String(params.artist ?? '').trim()
-  const styleNegative = omitInheritedStyle ? '' : activeArtistText(config).negative
+  const styleNegative = params.styleNegative ?? (omitInheritedStyle ? '' : activeArtistText(config).negative)
 
   if (mode === 'structured') {
     const injected = injectDefinitions(tag, injectionDefinitions, config, { style: 'structured', raw: params.rawTag })

@@ -1119,8 +1119,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
      *  field='characterOutfitImage' edits a character's own outfit sheet (角色×服装设定图), sharing the outfit's 一致性补充.
      *  lent {picture, borrowed}: the picture Tavern's asset library lends a linked figure here (state.figurePictures). A 设定图
      *  is what pictures use, changed in the asset library; a borrowed 立绘 stands in until a picture is uploaded here. */
-    function ReferenceImageEditor({ value = {}, label, onChange, field = 'referenceImage', noun = '参考图', heading = '（每个对象一张）', consistency = true, compact = false, hidePreview = false, lent = null }) {
+    function ReferenceImageEditor({ value = {}, label, onChange, field = 'referenceImage', noun = '参考图', heading = '（每个对象一张）', consistency = true, compact = false, hidePreview = false, lent = null, temporary = false, onUploadingChange }) {
       const [busy, setBusy] = React.useState(false)
+      React.useEffect(() => { onUploadingChange?.(busy); return () => onUploadingChange?.(false) }, [busy, onUploadingChange])
       const [note, setNote] = React.useState('')
       const epoch = React.useRef(0)
       React.useEffect(() => () => { epoch.current += 1 }, [])
@@ -1154,7 +1155,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           if (request !== epoch.current) return
           if (!result?.ok || !/^[a-f0-9]{64}$/i.test(String(result.referenceImage?.id || ''))) throw new Error(result?.error || '服务器没有返回有效的参考图')
           onChange({ [field]: result.referenceImage })
-          setNote('参考图已加入草稿，请保存人物库／服装库')
+          setNote(temporary ? '本次生图会使用这张参考图' : '参考图已加入草稿，请保存人物库／服装库')
         } catch (error) {
           if (request === epoch.current) setNote('上传失败：' + (error?.message || error))
         } finally { if (request === epoch.current) setBusy(false) }
@@ -1175,7 +1176,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           epoch.current += 1
           setBusy(false)
           onChange({ [field]: null })
-          setNote('已从草稿解绑，保存后生效；历史参考图不会删除')
+          setNote(temporary ? '已移除本次参考图' : '已从草稿解绑，保存后生效；历史参考图不会删除')
         } }, '移除') : null,
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null)
       return h('section', { 'aria-label': label + noun + '设置', className: compact ? 'dti-roster-reference' : 'dti-reference-fields' },

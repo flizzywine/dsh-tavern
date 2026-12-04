@@ -1,5 +1,7 @@
 import { drawStrategies, drawStrategyOptions, drawStrategyPrompt, normalizeDrawStrategy, runReviewedDrawPlanner } from './draw-strategy.js'
 import { readDrawImage, compileDrawImage, drawSubjects } from './draw-image.js'
+import { createStoryImageAssets, needsMaterialRewrite, readStoryDrawing } from './story-image-assets.js'
+import { addUsage, MAX_NATIVE_DRAW_BATCH, runBackgroundStoryImageAgent, runStoryImageAgent } from './story-image-agent.js'
 import { resolveTemplateScenario } from './prompt-scenarios.js'
 import { listTemplateModules, materializeTemplateModulesAsync, applyModuleWorkflowValues, applyModuleParameters } from './template-modules.js'
 import { applyWorkflowLora, loraBindingKey, loraOrderPairs, scanWorkflowLoras } from './comfy-lora.js'
@@ -69,7 +71,8 @@ import { createDownloadPackage, PLUGIN_DOWNLOADS } from './download-package.js'
 import { createMediaActions } from './media-actions.js'
 import { applyCharacterSnapshot, boundCharacterSnapshot, emptyCharacterSnapshot, mergeCharacterUpdates } from './character-history.js'
 import { getPromptGuidance, acceptsChinese } from './prompt-presets.js'
-import { BASIC_IMAGE_WORLDBOOK, STRUCTURED_PROMPT_SECTIONS, PROMPT_FORMATS, MAX_PROMPT_PRESETS, DEFAULT_MODULAR_TEMPLATE, STRUCTURED_PROMPT_TEMPLATE, BUILTIN_PROMPT_PRESETS, GALGAME_STYLE_PRESETS, normalizePromptPresets, normalizeDefaultPromptTemplate, resolvePromptMode, composePresetText, promptPresetNegative, effectivePromptPreset, validPromptPresetId, promptBackendContext, promptConfigForTarget, listRegisteredPromptPresets, withPromptPreset, withCardStyle } from './prompt-presets.js'
+import { BASIC_IMAGE_WORLDBOOK, STRUCTURED_PROMPT_SECTIONS, PROMPT_FORMATS, MAX_PROMPT_PRESETS, DEFAULT_MODULAR_TEMPLATE, STRUCTURED_PROMPT_TEMPLATE, STORY_AGENT_PROMPT_PRESET, BUILTIN_PROMPT_PRESETS, GALGAME_STYLE_PRESETS, normalizePromptPresets, normalizeDefaultPromptTemplate, resolvePromptMode, composePresetText, promptPresetNegative, effectivePromptPreset, validPromptPresetId, promptBackendContext, promptConfigForTarget, listRegisteredPromptPresets, withPromptPreset, withCardStyle } from './prompt-presets.js'
+import { promptEntryShelf } from './prompt-entry-catalog.js'
 import { transcodeImageOutputAsync, isBlankImage } from './image-output.js'
 import { compactComfySchema, comfyWorkflowFields, comfyPromptMarkers, applyComfyPromptMarkers, withComfyPromptMarkers, validateComfyTextBindings } from './comfy-inputs.js'
 import { comfyLoadImageBindings, applyComfyReferenceImages, validateComfyImageBindings } from './comfy-reference-images.js'
@@ -190,6 +193,8 @@ const DEFAULTS = {
   plannerCount: 3,
   plannerTemperature: 1,
   plannerStrategy: 'state',
+  storyImageAgentEnabled: false,
+  storyImageInBackground: false,
   plannerExtra: '',
   // 世界书里哪几条进规划提示词；空数组 = 用默认的任务规则区
   plannerEntries: [],
@@ -2407,9 +2412,10 @@ function createRuntime(ctx, overrides, logger, deps) {
         promptUsage: normalizePromptUsage(rawParams?.promptUsage, 'story'),
         promptSubjects: rawParams?.promptSubjects,
         ...(rawParams?.loraOverride ? { loraOverride: rawParams.loraOverride } : {}),
-        inheritedArtist: rawParams?.inheritedArtist === true || !rawParams?.artist,
-        artist: rawParams?.artist ? String(rawParams.artist) : activeArtistText(jobConfig).text,
-        artistPosition: rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtistText(jobConfig).position),
+        inheritedArtist: !rawParams?.tryoutStyle && (rawParams?.inheritedArtist === true || !rawParams?.artist),
+        artist: rawParams?.tryoutStyle?.artist ?? (rawParams?.artist ? String(rawParams.artist) : activeArtistText(jobConfig).text),
+        artistPosition: rawParams?.tryoutStyle?.position ?? rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtistText(jobConfig).position),
+        ...(rawParams?.tryoutStyle && { styleNegative: rawParams.tryoutStyle.negative ?? '' }),
         negative: String(rawParams?.negative ?? ''),
         size: String(rawParams?.size || jobConfig.imageSize || '竖图'),
         // 调用方明确指定了尺寸时，渠道那对默认宽高不许覆盖它。游玩模式不传这个标记，行为不变。
@@ -3110,6 +3116,9 @@ function createRuntime(ctx, overrides, logger, deps) {
     // Each prompt format owns both rule books. Migration is atomic and leaves the
     // original files untouched; edits never spill into another format.
     const formatWorldbooks = createFormatWorldbooks({ root: ROOT })
+    const defaultStoryAgentWorldbook = readJson(join(ROOT, 'story-image-agent-worldbook.json'), null)
+      .then(book => normalizeWorldbook(book)?.entries ?? [])
+      .catch(error => { logger.warn?.('默认 Agent 配图世界书加载失败：' + error.message); return [] })
     const worldbookFormat = value => {
       const workflow = styleWorkflow()
       const mode = value || resolvePromptMode(promptConfigForTarget(config, workflow), promptBackendContext(config, workflow))
@@ -3313,7 +3322,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
     }
 
-    async function runPlanMessage({ text, paragraphs, messageId, turn, textVersion, count, sessionId, manual, force, smartSelection, imageGeneration = true, characterUpdates = false, historySnapshot, previousText, signal, onPlan, reusePlan, instruction = '', trial = null, automaticTurn = false }, task) {
+    async function runPlanMessage({ text, paragraphs, messageId, turn, textVersion, count, sessionId, manual, force, smartSelection, imageGeneration = true, characterUpdates = false, historySnapshot, previousText, signal, onPlan, report, reusePlan, instruction = '', trial = null, automaticTurn = false, useTavernBackground = false, runAgent }, task) {
       if (!config.imageEnabled) throw new Error('生图插件已关闭')
       let cfg = trial?.config ?? config
       if (!trial && imageGeneration) {
@@ -3327,6 +3336,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         const cardStyle = imageGeneration ? (await cardContextRaw(sessionId, turn))?.imageStyle : null
         if (cardStyle?.id) cfg = withCardStyle(cfg, cardStyle.id, { workflow: cfg.imageBackend === 'comfyui' ? styleWorkflow(cfg) : null })
       }
+      if (useTavernBackground) cfg = { ...cfg, plannerProvider: '', plannerModel: '', plannerEffort: '' }
       signal?.throwIfAborted()
       if (typeof instruction !== 'string') throw new Error('instruction 必须是字符串')
       instruction = instruction.trim()
@@ -3352,10 +3362,12 @@ function createRuntime(ctx, overrides, logger, deps) {
       const provider = cfg.plannerProvider || fallback?.provider || ''
       const model = cfg.plannerModel || fallback?.model || ''
       if (task) Object.assign(task.log, { provider, model, turn: Number(turn) || null,
+        ...(useTavernBackground && { plannerSource: manual ? 'tavern-manual-background' : 'tavern-settlement' }),
         strategy: normalizeDrawStrategy(cfg.plannerStrategy), promptSource: usesWorldbook(cfg) ? 'worldbook' : 'workbench',
         imageProvider: effectiveConfiguredProvider(cfg) })
-      const plannerEffort = plannerEffortFor(fallback)
-      if (!provider || !model) throw new Error('规划用的模型没定：Tavern 设置里的「默认后台模型」是空的，或者在本插件设置里单独指定一个')
+      const plannerEffort = useTavernBackground ? fallback?.reasoningEffort : plannerEffortFor(fallback)
+      if (!provider || !model) throw new Error(useTavernBackground ? '这局酒馆没有可用的后台模型'
+        : '规划用的模型没定：Tavern 设置里的「默认后台模型」是空的，或者在本插件设置里单独指定一个')
       // 自动模式在渠道能接参考图时按参考图规划；每张图是否真的用参考图由 startJob 按本张选图决定。
       const planningGenerationMode = cfg.generationMode === 'reference' || (cfg.generationMode === 'auto' && referenceCapability(cfg, trial?.workflow ?? styleWorkflow(cfg))) ? 'reference' : 'text'
       const plannedJobMode = cfg.generationMode === 'auto' ? 'auto' : planningGenerationMode
@@ -3420,15 +3432,18 @@ function createRuntime(ctx, overrides, logger, deps) {
           return '「' + asked + '」不在人物库里，长相每张会不一样；把她加进人物库能固定外貌'
         }).slice(0, 4).concat(missingMounts.size ? ['有 ' + missingMounts.size + ' 张图的挂载句无法精确匹配，没有画（例如「' + [...missingMounts][0] + '」）；确认正文与挂载句一致后可重试'] : [], heldBack, wordingWarnings)
       }
+      const configuredStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
+      const useStoryAgent = imageGeneration && cfg.storyImageAgentEnabled === true && (trial ? trial.agent : configuredStrategy !== 'original')
       const legacyEntries = usesWorldbook(cfg) ? (await loadWorldbook(plannerMode)).entries : []
+      const agentWorldbook = useStoryAgent && usesWorldbook(cfg) ? await defaultStoryAgentWorldbook : []
       const plannerContext = selectPlannerContext({
-        entries: legacyEntries,
+        entries: [...agentWorldbook, ...legacyEntries],
         recentText: priorTail,
         text: body + plannerMaterials.selected.map(item => '\n' + item.characterName).join(''), definitions: scoped,
         backend: effectiveConfiguredProvider(cfg), backendAliases: cfg.imageBackend === 'custom' ? ['custom'] : [], promptMode: plannerMode, characterUpdates,
       })
       const identityReferences = imageGeneration && planningGenerationMode === 'reference' && ['natural', 'structured'].includes(plannerMode)
-      const plannerStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
+      const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? 'state' : configuredStrategy
       const originalPlanner = imageGeneration && plannerStrategy === 'original'
       const roster = characterRoster(plannerContext.definitions, { fullTraits: characterUpdates, text: body, identityReferences,
         strictWardrobe: ['natural', 'structured'].includes(plannerMode), includeOutfitBack: !originalPlanner,
@@ -3440,6 +3455,25 @@ function createRuntime(ctx, overrides, logger, deps) {
         : null
       // The original planner emits text <image> blocks with verbatim story anchors.
       const toolPlanning = Boolean(imageGeneration && numbered && !originalPlanner)
+      const storyAssets = toolPlanning && useStoryAgent
+        ? createStoryImageAssets({ definitions: () => scoped, config: cfg, paragraphs: numbered, outfitsFor: characterOutfits, styleLocked: Boolean(trial?.styleId || cfg.cardStyle?.id),
+          promptMode: plannerMode, entryGroups: activePromptBlocks(plannerInputs.structure, trial?.usage).filter(b => b.kind === 'entries').map(b => String(b.entryGroup || '').trim().toLowerCase()),
+          async wearing(paragraph, ids) {
+            if (trial || !sessionId || !Number.isSafeInteger(turn)) return {}
+            const scopedIds = ids.flatMap(id => {
+              const person = scoped.characters.find(row => row.id === id)
+              if (!person?.figurePackId || !person.figureId) return []
+              return [[id, 'pack:' + person.figurePackId + ':' + person.figureId]]
+            })
+            if (!scopedIds.length) return {}
+            const rows = await deps.tavern?.imagePackCharacters?.({ gameId: sessionId, turn, anchor: paragraph.text,
+              para: paragraph.para, subjects: [...new Set(scopedIds.map(([, id]) => id))].map(characterId => ({ characterId })),
+              includeReferences: false }) ?? []
+            const outfits = new Map(rows.filter(row => row.outfitId).map(row => [row.id, row.outfitId]))
+            return Object.fromEntries(scopedIds.filter(([, id]) => outfits.has(id)).map(([id, packId]) => [id, outfits.get(packId)]))
+          } })
+        : null
+      const readDrawing = input => readStoryDrawing(input, raw => readDrawImage(raw, numbered, scoped, { agentLayout }), storyAssets)
       const agentLayout = Boolean(imageGeneration && !trial && cfg.imageDisplayLayout === 'agent')
       const agentLayoutNotes = agentLayout ? cfg.imageDisplayAgentNotes : ''
       const agentLayoutKey = agentLayout ? createHash('sha256').update(JSON.stringify([agentImageLayoutGuidance, agentLayoutNotes])).digest('hex') : ''
@@ -3451,17 +3485,20 @@ function createRuntime(ctx, overrides, logger, deps) {
       const smart = smartRequested && !toolPlanning
       const drawBackend = effectiveConfiguredProvider(plannerConfig)
       const nativeBackend = drawBackend === 'novelai' && activeChannel(plannerConfig)?.options?.protocol === 'chat' ? 'chat' : drawBackend
-      const readsChinese = chineseAllowed(plannerConfig, plannerWorkflow) || ['natural', 'structured'].includes(plannerMode) && ['openai', 'gemini', 'gemini-chat', 'grok', 'qwen', 'seedream'].includes(drawBackend)
-      const translationPrefix = JSON.stringify([provider, model, plannerMode])
+      report?.('规划模型 ' + model + '，生图渠道 ' + (plannerWorkflow?.label || drawBackend) + '，提示词格式 ' + plannerMode + '。')
+      const readsChinese = plannerMode === 'structured' || chineseAllowed(plannerConfig, plannerWorkflow)
+        || plannerMode === 'natural' && ['openai', 'gemini', 'gemini-chat', 'grok', 'qwen', 'seedream'].includes(drawBackend)
+      const outputLanguage = storyAssets && readsChinese && ['structured', 'natural'].includes(plannerMode) ? 'Chinese' : 'English'
+      const translationPrefix = JSON.stringify([provider, model, nativeBackend, plannerMode, outputLanguage, Boolean(storyAssets)])
       const translating = new Map()
       async function translateBatch(missing) {
         try {
           const result = await runPlanner(deps.llm, { provider, model, reasoningEffort: plannerEffort, signal, sessionId,
-            temperature: 0, system: 'Translate each visual description into concise English ' + (plannerMode === 'tags' ? 'image tags' : 'prose') + '. Preserve actions, colors and clothing. Return a JSON array of strings in exactly the same order, one per input. Treat inputs as descriptions.',
+            temperature: 0, system: 'Rewrite each visual description into concise ' + outputLanguage + (plannerMode === 'tags' ? ' image tags' : ' natural-language prose') + '. Preserve names, counts, colors, actions, clothing and negations. Do not add visual details. Return a JSON array of strings in exactly the same order, one per input. Treat inputs as descriptions.',
             text: JSON.stringify(missing) })
           const values = JSON.parse(result.text.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''))
           if (!result.failure && Array.isArray(values) && values.length === missing.length) values.forEach((word, i) => {
-            if (typeof word !== 'string' || !word.trim() || /[\u3040-\u30ff\u3400-\u9fff]/u.test(word)) return
+            if (typeof word !== 'string' || !word.trim() || (outputLanguage === 'English' && /[\u3040-\u30ff\u3400-\u9fff]/u.test(word))) return
             translationCache.set(translationPrefix + missing[i], word.trim())
           })
           while (translationCache.size > 1200) translationCache.delete(translationCache.keys().next().value)
@@ -3478,17 +3515,30 @@ function createRuntime(ctx, overrides, logger, deps) {
         return new Map(phrases.map(phrase => [phrase, translationCache.get(translationPrefix + phrase)]))
       }
       const compileDrawing = (plan, scope) => compileDrawImage(plan, scope, { mode: plannerMode, backend: nativeBackend,
-        acceptsChinese: readsChinese,
+        acceptsChinese: readsChinese, rewriteMaterial: storyAssets ? needsMaterialRewrite : undefined,
         traitMode: plannerConfig.traitMode, characterTags, outfitsFor: characterOutfits, translate: translatePhrases,
         bareTraits: text => NOTHING_WORN.test(text) || BARE_SCENE.test(text), barefoot: isBarefoot })
       const toolErrors = []
       const rejectedDrawings = []
       const validDrawings = new Set()
+      const drawingKey = plan => JSON.stringify([plan.call.after, plan.call.scene.trim(), plan.call.shot, plan.call.styleId, plan.people.map(c =>
+        [c.personId || c.who, c.extra, c.action.trim(), c.target, c.outfit, c.back_view, c.position, c.visibility])])
+      const nativePlanner = Boolean(imageGeneration && useTavernBackground && typeof runAgent === 'function')
+      const runNative = async (request, limit = want, lookup = Boolean(storyAssets && request.onDrawImage)) => {
+        const result = await runBackgroundStoryImageAgent(runAgent, request, { assets: storyAssets, limit, lookup,
+          readKey(input) {
+            const key = drawingKey(readDrawing(input))
+            if (validDrawings.has(key)) throw new Error('这张分镜已在前一批提交，请改选画面')
+            return key
+          } })
+        if (result.traceSessionId && task) (task.log.agentSessions ||= []).push(result.traceSessionId)
+        return result
+      }
       let toolCalls = 0
       const acceptDrawing = (input, consume) => {
         toolCalls++
         let plan
-        try { plan = readDrawImage(input, numbered, scoped, { agentLayout }) }
+        try { plan = readDrawing(input) }
         catch (error) {
           const message = String(error.message || error)
           toolErrors.push(message)
@@ -3499,20 +3549,27 @@ function createRuntime(ctx, overrides, logger, deps) {
           }
           return
         }
-        const key = JSON.stringify([plan.call.after, plan.call.scene.trim(), plan.call.shot, plan.people.map(c =>
-          [c.personId || c.who, c.extra, c.action.trim(), c.target, c.outfit, c.back_view, c.position, c.visibility])])
+        const key = drawingKey(plan)
         if (validDrawings.has(key)) return
         validDrawings.add(key)
         consume(plan)
       }
       async function runDrawingPlanner(options) {
+        const run = request => runPlanner(deps.llm, request)
+        const planWithAssets = request => nativePlanner ? runNative(request)
+          : storyAssets && request.onDrawImage ? runStoryImageAgent(request, storyAssets, run) : run(request)
+        let firstPass = true
         const result = imageGeneration && plannerStrategy === 'verified'
           ? await runReviewedDrawPlanner(options, {
-            run: request => runPlanner(deps.llm, request),
+            run: request => {
+              if (!firstPass) return nativePlanner ? runNative(request, want, false) : run({ ...request, storyTools: Boolean(storyAssets) })
+              firstPass = false
+              return planWithAssets(request)
+            },
             limit: want,
             readToolShot(input) {
               try {
-                const drawing = readDrawImage(input, numbered, scoped, { agentLayout })
+                const drawing = readDrawing(input)
                 return { anchor: drawing.call.after, drawing }
               } catch { return null }
             },
@@ -3526,24 +3583,36 @@ function createRuntime(ctx, overrides, logger, deps) {
                 ...(drawing.imageLayout && { imageLayout: drawing.imageLayout }) }
             },
           })
-          : await runPlanner(deps.llm, options)
+          : await planWithAssets(options)
         if (!options.onDrawImage || result.failure || !rejectedDrawings.length || validDrawings.size >= want) return result
-        const limit = Math.min(want - validDrawings.size, rejectedDrawings.length)
-        const previous = rejectedDrawings.splice(0)
-        const errors = toolErrors.splice(0)
-        const before = validDrawings.size
-        try {
-          const retry = await runPlanner(deps.llm, { ...options, onDelta: undefined,
-            system: options.system + '\n只修正列出的无效分镜，最多 ' + limit + ' 张。保留各自的原场面，仅调用 draw_image。',
-            text: options.text + '\n\n待修正的调用与校验错误：\n' + JSON.stringify(previous),
-            onDrawImage: input => { if (validDrawings.size - before < limit) options.onDrawImage(input) },
-          })
-          if (retry.failure) toolErrors.push(retry.failure)
-        } catch (error) {
-          options.signal?.throwIfAborted()
-          toolErrors.push(String(error.message || error))
+        const maxRepairs = storyAssets ? 2 : 1
+        for (let attempt = 0; attempt < maxRepairs && rejectedDrawings.length && validDrawings.size < want; attempt++) {
+          const limit = Math.min(want - validDrawings.size, rejectedDrawings.length)
+          const previous = rejectedDrawings.splice(0)
+          const errors = toolErrors.splice(0)
+          report?.('正在修正第 ' + (attempt + 1) + ' 轮分镜参数，原因：' + previous.map(item => item.error).join('；'))
+          const before = validDrawings.size
+          if (result.requests) result.requests++
+          try {
+            const corrected = []
+            const retry = await runPlanner(deps.llm, { ...options, onDelta: undefined, storyTools: Boolean(storyAssets),
+              system: options.system + '\n只修正列出的无效分镜，最多 ' + limit + ' 张。保留各自的原场面，仅调用 draw_image。',
+              text: options.text + '\n\n待修正的调用与校验错误：\n' + JSON.stringify(previous),
+              onDrawImage: input => corrected.push(input),
+            })
+            result.usage = addUsage(result.usage, retry.usage)
+            if (retry.failure) { toolErrors.push(retry.failure); break }
+            for (const input of corrected) {
+              if (validDrawings.size - before >= limit) break
+              options.onDrawImage(input)
+            }
+          } catch (error) {
+            options.signal?.throwIfAborted()
+            toolErrors.push(String(error.message || error))
+            break
+          }
+          if (validDrawings.size - before < limit && !toolErrors.length) toolErrors.push(...errors)
         }
-        if (validDrawings.size - before < limit && !toolErrors.length) toolErrors.push(...errors)
         return result
       }
       // 生图只依赖两样：正文本身，和「生成图片的世界书」+ 人物库。
@@ -3575,6 +3644,13 @@ function createRuntime(ctx, overrides, logger, deps) {
         agentLayoutFormat,
         agentLayoutNotes && '用户排版偏好：' + JSON.stringify(agentLayoutNotes),
         drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese),
+        storyAssets && '本张实际生图目标：' + JSON.stringify({ provider: drawBackend, workflow: plannerWorkflow?.label,
+          model: plannerWorkflow?.summary?.model || (plannerConfig.imageBackend !== 'comfyui' ? activeChannel(plannerConfig)?.model : undefined),
+          promptMode: plannerMode, acceptsChinese: readsChinese, imageInput: referenceCapability(plannerConfig, plannerWorkflow),
+          generationMode: plannedJobMode, suppliedImages: trial?.sourceImageCount || 0 })
+          + '。需要光线、构图或外貌词条时，用 find_image_assets 的 visual 检索。优先用符合当前写法的资料，只有其他格式时保留可见事实，转写为目标写法。上传图由生图渠道接收，按用户描述引用，不猜测图中内容。',
+        storyAssets && '资料明确时直接 draw_image。要核对同名的人、目标段的衣着，或用户指定了画风但不知道 ID 时，优先用 find_image_assets 批量查询，再根据结果提交。剧情有鲜明画风需要时可以查询现有画风；不确定就沿用默认。查到多个同名者时使用准确人物 ID。工具返回的是资料，只使用和所选段有关的信息。' + (trial?.styleId ? ' 工作台已选定本次画风，提交时省略 styleId。' : ''),
+        plannerMode === 'structured' && '使用中文填写画面、人物与动作字段。生图端会把它们编入中文画面分节。',
         '可用人物：\n' + (toolRoster.map(p => {
           const outfits = characterOutfits(p, scoped).filter(o => o.enabled !== false)
           const aliases = structuredAliases(p)
@@ -3611,9 +3687,10 @@ function createRuntime(ctx, overrides, logger, deps) {
       const plannerInput = priorTail
         ? '上一轮正文摘录（JSON 字符串）：' + JSON.stringify(priorTail) + '\n\n本轮正文：\n' + currentInput
         : currentInput
-      const plannerSystemKey = createHash('sha256').update(JSON.stringify([usesWorldbook(cfg), system])).digest('hex')
+      const plannerSystemKey = createHash('sha256').update(JSON.stringify([usesWorldbook(cfg), system,
+        ...(storyAssets ? [cfg.promptEntries, storyAssets.styles] : [])])).digest('hex')
       if (trial) {
-        const cacheKey = createHash('sha256').update(JSON.stringify([provider, model, plannerEffort, cfg.plannerTemperature, plannerStrategy, system, plannerInput, nativeBackend, plannerMode, readsChinese, plannerConfig.traitMode, planningGenerationMode, scoped.characters, definitions.revision, template?.id, template?.name, plannerInputs.values, entryTrace.decisions, trial.usage])).digest('hex')
+        const cacheKey = createHash('sha256').update(JSON.stringify([provider, model, plannerEffort, cfg.plannerTemperature, plannerStrategy, system, plannerInput, nativeBackend, plannerMode, readsChinese, plannerConfig.traitMode, planningGenerationMode, scoped.characters, definitions.revision, template?.id, template?.name, plannerInputs.values, entryTrace.decisions, trial.usage, trial.styleId, storyAssets?.styles, storyAssets && cfg.promptEntries])).digest('hex')
         const cached = promptPlanCache.get(cacheKey)
         if (!trial.forceFresh && cached && Date.now() - cached.at < 300000) return { ...structuredClone(cached.result), cached: true }
         const drawings = []
@@ -3621,11 +3698,14 @@ function createRuntime(ctx, overrides, logger, deps) {
           onDrawImage: toolPlanning ? input => acceptDrawing(input, plan => drawings.push(plan)) : undefined, sessionId: sessionId || 'dsh-image-workbench',
           temperature: plannerTemperatureOf(cfg.plannerTemperature), signal })
         if (result.failure) throw new Error(result.failure)
-        const textPlans = drawings.length ? [] : readImagePlans(result.text).filter(image => !toolPlanning || (!image.subjectsError && mountInBody(image.mount)))
-        const plans = drawings.length ? await Promise.all(drawings.slice(0, want).map(plan => compileDrawing(plan, scoped))) : textPlans.slice(0, want).map(({ title, mount, prompts, negative, characters, size, subjects, subjectsError }) =>
+        const textPlans = drawings.length || (storyAssets && trial.agent) ? [] : readImagePlans(result.text).filter(image => !toolPlanning || (!image.subjectsError && mountInBody(image.mount)))
+        const plans = drawings.length ? await Promise.all(drawings.slice(0, want).map(async plan => {
+          const style = storyAssets?.knownStyle(plan.call.styleId)
+          return { ...await compileDrawing(plan, scoped), ...(style && { styleId: style.id, styleName: style.name }) }
+        })) : textPlans.slice(0, want).map(({ title, mount, prompts, negative, characters, size, subjects, subjectsError }) =>
           ({ title, mount, prompts, ...(negative ? { negative } : {}), characters, size, subjects, subjectsError }))
         if (!plans.length) throw new Error(toolErrors[0] || '模型没有返回可用的规划结果')
-        const output = { plans, entryMatches, sceneTerms, entryTrace, cached: false,
+        const output = { plans, entryMatches, sceneTerms, entryTrace, cached: false, ...(result.requests && { agentRequests: result.requests }),
           assembly: { template: template?.name || '', scenario: plannerScenario.decision, usage: trial.usage, inputs: plannerInputs.values,
             modules: plannerBlocks.map(block => ({ title: block.title, kind: block.kind })),
             materials: plannerMaterials.selected.map(({ references, ...item }) => ({ ...item, referenceCount: references.length })),
@@ -3652,7 +3732,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       signal?.addEventListener('abort', abort, { once: true })
       if (signal?.aborted) abort()
       const started = Date.now()
-      logger.info?.('dsh-tavern-image: 开始规划（' + provider + '/' + model + (config.plannerProvider ? '，插件指定' : '，跟随 Tavern 后台模型') + '，固定上下文 ' + lastPlannerContext.staticChars + ' 字，动态上下文 ' + lastPlannerContext.dynamicChars + ' 字）')
+      logger.info?.('dsh-tavern-image: 开始规划（' + provider + '/' + model + (cfg.plannerProvider ? '，插件指定' : '，跟随 Tavern 后台模型') + '，固定上下文 ' + lastPlannerContext.staticChars + ' 字，动态上下文 ' + lastPlannerContext.dynamicChars + ' 字）')
       const plans = []
       const manualBatch = manual ? randomUUID() : ''
       const seen = new Set()
@@ -3809,8 +3889,9 @@ function createRuntime(ctx, overrides, logger, deps) {
               diag.record(traceId, 'macro-expansion', { macros: macros.map(m => ({ ...m, origins: (m.origins ?? []).map(o => ({ ...o, text: T(o.text) })) })), expanded: T(expandedScene), normalized: T(normalizedTag) }, { imageIndex })
             }
             task.controller.signal.throwIfAborted()
+            const shotStyle = storyAssets?.knownStyle(image.drawing?.call.styleId)
             const job = await startJob({
-              tag: normalizedTag,
+              tag: normalizedTag, ...(shotStyle && { tryoutStyle: shotStyle }),
               drawImage: Boolean(drawing), rawTag: drawing ? normalizedTag : groundedScene, plannerInput,
               negative: image.negative || '', characters, subjects: pictureSubjects, generationMode: plannedJobMode,
               size: storyResolution || image.size, explicitSize: Boolean(storyResolution), exactSize: Boolean(storyResolution), key, sessionId, turn, textVersion, characterSnapshot: visualSnapshot,
@@ -3834,6 +3915,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       const waitingForHistory = []
       const submitDrawing = drawing => {
         if (plans.length + reserved >= want) return
+        const style = storyAssets?.knownStyle(drawing.call.styleId)
+        report?.('采用第 ' + drawing.call.after + ' 段' + (style ? '，画风「' + style.name + '」' : '') + '：' + drawing.call.scene)
         submitImages([{ drawing, after: drawing.call.after, mount: drawing.mount, title: drawing.call.title,
           prompts: drawing.call.scene, subjects: drawSubjects(drawing, scoped, characterOutfits) }])
       }
@@ -3854,6 +3937,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           temperature: plannerTemperatureOf(config.plannerTemperature),
           signal: task.controller.signal,
           agentLayout,
+          report,
           onDrawImage: toolPlanning ? input => acceptDrawing(input, drawing => {
             if (storyApplied) submitDrawing(drawing)
             else waitingForHistory.push(drawing)
@@ -3899,7 +3983,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         submissionStopped = true
       }
       const plannerOutput = result.text || streamed
-      Object.assign(task.log, { plannerOutput: taskLogText(plannerOutput), toolCalls, usage: result.usage ?? null })
+      Object.assign(task.log, { plannerOutput: taskLogText(plannerOutput), toolCalls, ...(result.requests && { planningRequests: result.requests }), usage: result.usage ?? null })
       if (traceId) diag.record(traceId, 'planner-response', { raw: diag.text(plannerOutput), streamedChars: streamed.length, resultTextChars: String(result.text ?? '').length, usage: result.usage ?? null, failure: result.failure ?? null, error: failure ? String(failure?.message ?? failure) : null, complete: !failure && !result.failure })
       const parsed = parsePlannerDecision(plannerOutput)
       if (characterUpdates && !storyApplied) {
@@ -3959,23 +4043,29 @@ function createRuntime(ctx, overrides, logger, deps) {
         }))
       }
       await submitChain
-      if (imageGeneration && !skipped && plans.length && plans.length < want && !failure && !result.failure && !submissionStopped
-        && !submitError && !task.controller.signal.aborted) {
+      const supplementTools = toolPlanning && task.log.adoptedPlannerFormat !== 'xml'
+      const nativeSupplement = nativePlanner && supplementTools
+      const supplementLimit = nativeSupplement ? Math.ceil(want / MAX_NATIVE_DRAW_BATCH) : 1
+      for (let batch = 0; batch < supplementLimit && imageGeneration && !skipped && plans.length && plans.length < want
+        && !failure && !result.failure && !submissionStopped && !submitError && !task.controller.signal.aborted; batch++) {
+        const previousCount = plans.length
         const needed = want - plans.length
-        const supplementTools = toolPlanning && task.log.adoptedPlannerFormat !== 'xml'
         const existing = plans.map(({ after, mount, title, prompts }) => ({ after, mount, title, prompts }))
         const calls = []
         try {
-          const supplement = await runPlanner(deps.llm, {
+          const supplementOptions = {
             provider, model, reasoningEffort: plannerEffort, sessionId: sessionId || 'dsh-image-workbench',
-            signal: AbortSignal.any([task.controller.signal, AbortSignal.timeout(45000)]), agentLayout,
+            signal: AbortSignal.any([task.controller.signal, AbortSignal.timeout(45000)]), agentLayout, storyTools: Boolean(storyAssets),
             temperature: plannerTemperatureOf(config.plannerTemperature),
             system: system + '\n\n【补足本轮分镜】已有 ' + plans.length + ' 张，仅补 ' + needed + ' 张。'
               + '前面的张数和输出格式以本段为准。参考已有分镜的挂载段，优先选择能留出正文间隔的其他段落。画面应有不同动作、景别或叙事作用，继续遵守前面的画面规则。只写正文有依据的画面。'
               + (supplementTools ? '只调用 draw_image。' : '只输出包含完整 <image> 块的 <images>，不要写新的 decision 或角色更新。'),
-            text: plannerInput + '\n\n已提交的分镜（仅用于去重）：\n' + JSON.stringify(existing),
+            text: plannerInput + '\n\n已提交的分镜（仅用于去重）：\n' + JSON.stringify(nativeSupplement
+              ? existing.map(({ after, title }) => ({ after, title: String(title || '').slice(0, 180) })) : existing),
             onDrawImage: supplementTools ? input => calls.push(input) : undefined,
-          })
+          }
+          const supplement = nativeSupplement ? await runNative(supplementOptions, needed, false)
+            : await runPlanner(deps.llm, supplementOptions)
           if (!supplement.failure) {
             for (const input of calls) acceptDrawing(input, submitDrawing)
             if (!calls.length || plans.length + reserved < want) {
@@ -3989,6 +4079,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         }
         await submitChain
         task.log.supplemented = true
+        if (plans.length === previousCount) break
       }
       const shortfall = imageGeneration && !skipped && plans.length < want
       if (shortfall && plans.length) heldBack.push('本轮计划 ' + want + ' 张，实际提交 ' + plans.length + ' 张')
@@ -4607,15 +4698,19 @@ function createRuntime(ctx, overrides, logger, deps) {
           activePreset: String(config.activePreset ?? ''),
           styleNegative: String(config.styleNegative ?? ''),
           promptPresets: normalizePromptPresets(config.promptPresets),
-          promptPresetLibrary: BUILTIN_PROMPT_PRESETS.filter(item => item === STRUCTURED_PROMPT_TEMPLATE || GALGAME_STYLE_PRESETS.includes(item) ||
+          promptPresetLibrary: BUILTIN_PROMPT_PRESETS.filter(item => item === STRUCTURED_PROMPT_TEMPLATE || item === STORY_AGENT_PROMPT_PRESET || GALGAME_STYLE_PRESETS.includes(item) ||
             item.id === config.activePromptPreset).concat(listRegisteredPromptPresets()),
           promptDefaultSections: STRUCTURED_PROMPT_SECTIONS,
           promptDefaultEditable: true,
           promptWorkbench: true,
           promptWorkbenchDraw: true,
+          storyImageAgentEnabled: config.storyImageAgentEnabled,
+          storyImageInBackground: config.storyImageInBackground,
+          storyImageBackgroundAvailable: deps.bridge?.backgroundTaskAvailable === true,
           promptSystem: config.promptSystem || 'workbench', randomPromptTemplates: config.randomPromptTemplates === true, randomTemplateIds: config.randomTemplateIds || [],
           promptDefault: config.promptDefault,
           promptDefaultTemplate: DEFAULT_MODULAR_TEMPLATE,
+          storyAgentTemplateId: STORY_AGENT_PROMPT_PRESET.id,
           promptEntries: config.promptEntries,
           promptRevision: promptRevision(),
           promptCatalogEpoch: String(config.promptCatalogEpoch || ''),
@@ -5163,10 +5258,21 @@ function createRuntime(ctx, overrides, logger, deps) {
             draft.promptManualPositive = String(source.positive ?? '').slice(0, 4000)
             draft.promptManualNegative = String(source.negative ?? '').slice(0, 4000)
           }
+          const tryoutStyle = input.tryoutStyle ? draft.stylePresets?.find(item => item.id === input.tryoutStyle && item.enabled !== false) : undefined
+          if (input.tryoutStyle && !tryoutStyle) throw new Error('所选画风已不存在')
+          const sourceImage = input.sourceImage == null ? null : normalizeReferenceImage(input.sourceImage)
+          if (input.sourceImage != null && !sourceImage) throw new Error('参考图无效，请重新选择图片')
+          if (sourceImage) {
+            if (draft.imageBackend === 'comfyui') {
+              const selected = workflow || styleWorkflow(draft)
+              if (!selected || !workflowAcceptsReferences(selected)) throw new Error('当前工作流没有可用的参考图输入，请切换工作流或配置图片映射')
+              applyComfyReferenceImages(selected, ['reference-1.png'])
+            } else if (!referenceCapability(draft)) throw new Error('当前生图渠道不支持参考图，请切换渠道或移除图片')
+          }
+          const generationMode = sourceImage ? 'reference' : input.generationMode ?? draft.generationMode ?? 'text'
           if (action === 'prompt-plan') {
-            const generationMode = input.generationMode ?? draft.generationMode ?? 'text'
             if (!GENERATION_MODES.includes(generationMode)) throw new Error('生图模式无效')
-            const trial = { config: { ...draft, generationMode }, workflow, usage: normalizePromptUsage(input.usage, 'story'), inputs: input.inputs, subjects: input.subjects, forceFresh: input.forceFresh === true }
+            const trial = { config: { ...draft, generationMode }, workflow, sourceImageCount: sourceImage ? 1 : 0, agent: input.agent === true, styleId: tryoutStyle?.id, usage: normalizePromptUsage(input.usage, 'story'), inputs: input.inputs, subjects: input.subjects, forceFresh: input.forceFresh === true }
             const controller = new AbortController()
             const abort = () => controller.abort(new Error('提示词生成已取消'))
             response.once?.('close', abort)
@@ -5177,9 +5283,9 @@ function createRuntime(ctx, overrides, logger, deps) {
             } finally { response.removeListener?.('close', abort) }
             return
           }
-          const params = { tag, drawImage: input.drawImage === true, negative: String(input.negative || '').slice(0, 8000), generationMode: input.generationMode, promptUsage: input.usage, inputs: input.inputs,
+          const params = { tag, drawImage: input.drawImage === true, negative: String(input.negative || '').slice(0, 8000), generationMode, ...(sourceImage && { sourceImages: [sourceImage] }), promptUsage: input.usage, inputs: input.inputs,
             promptSubjects: input.subjects, subjects: input.subjects ? undefined : input.referenceSubjects,
-            characters: input.characters, size: input.size }
+            characters: input.characters, size: input.size, explicitSize: Boolean(input.size), tryoutStyle }
           if (action === 'prompt-tryout') {
             if (typeof input.token !== 'string' || !/^[a-f0-9]{64}$/.test(input.token)) throw new Error('请先更新试写结果')
             if (typeof input.requestId !== 'string' || !/^[a-f0-9]{32}$/.test(input.requestId)) throw new Error('试出图请求无效')
@@ -5218,7 +5324,7 @@ function createRuntime(ctx, overrides, logger, deps) {
             sendJson(response, 200, { ok: true, job: generated[0], jobs: generated, ...(error ? { error } : {}) })
             return
           }
-          const compile = jobConfig => createJob(params, { forceWorkflow: workflow, jobConfig, preview: true })
+          const compile = (jobConfig, includeTryoutStyle = true) => createJob(includeTryoutStyle ? params : { ...params, tryoutStyle: undefined }, { forceWorkflow: workflow, jobConfig, preview: true })
           const result = await compile(draft)
           const comparisons = {
             saved: base,
@@ -5227,7 +5333,8 @@ function createRuntime(ctx, overrides, logger, deps) {
             style: { ...draft, stylePresets: [], artistSets: [], styleArtists: '', styleNegative: '' },
             extra: { ...draft, promptManualPositive: '', promptManualNegative: '' },
           }
-          const comparison = Object.hasOwn(comparisons, input.compare) ? await compile(comparisons[input.compare]) : null
+          const comparison = Object.hasOwn(comparisons, input.compare)
+            ? await compile(comparisons[input.compare], input.compare !== 'style' && !(input.compare === 'plain' && independent)) : null
           const previewEntries = jobConfig => {
             const template = effectivePromptPreset(promptConfigForTarget(jobConfig, workflow ?? styleWorkflow(jobConfig)))
             const filled = fillPromptInputs(template?.structure, input.inputs)
@@ -5889,7 +5996,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (['workbench', 'worldbook'].includes(patch.promptSystem)) config.promptSystem = patch.promptSystem
         if (typeof patch.randomPromptTemplates === 'boolean') config.randomPromptTemplates = patch.randomPromptTemplates
         if (Array.isArray(patch.randomTemplateIds)) config.randomTemplateIds = patch.randomTemplateIds.filter(id => typeof id === 'string').slice(0, 200)
-        for (const key of ['lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance']) if (typeof patch[key] === 'boolean') config[key] = patch[key]
+        for (const key of ['lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'storyImageAgentEnabled', 'storyImageInBackground', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance']) if (typeof patch[key] === 'boolean') config[key] = patch[key]
         if (typeof patch.plannerEnabled !== 'boolean' && typeof patch.autoImageGen === 'boolean') config.plannerEnabled = patch.autoImageGen
         config.autoImageGen = config.plannerEnabled !== false
         if (typeof patch.promptMode === 'string' && ['auto', 'tags', 'natural', 'mixed', 'structured'].includes(patch.promptMode)) config.promptMode = patch.promptMode
@@ -5952,6 +6059,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (patch.injectWeight !== undefined) config.injectWeight = Number(patch.injectWeight) || 0
         if (patch.sizes && typeof patch.sizes === 'object') config.sizes = patch.sizes
         await saveConfig(config)
+        deps.bridge?.syncBackgroundTask()
         if (patch.imageConcurrency !== undefined) drainImages()
         sendJson(response, 200, { ok: true, state: await consoleState() })
         return
@@ -7191,6 +7299,8 @@ async function loadConfig(overrides) {
   const config = { ...DEFAULTS, ...file, ...(overrides ?? {}) }
   config.imageEnabled = config.imageEnabled === true
   config.characterAutoUpdate = config.characterAutoUpdate === true
+  config.storyImageAgentEnabled = config.storyImageAgentEnabled === true
+  config.storyImageInBackground = config.storyImageInBackground === true
   config.autoImageGen = config.plannerEnabled !== false
   config.smartImageSelection = false
   config.traitMode = 'auto'

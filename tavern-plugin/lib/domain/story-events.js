@@ -9,6 +9,7 @@ export const STORY_EVENTS = Object.freeze({
   'reply-started': '正文开始',
   // { sessionId }: a reply or a regenerated reply was saved.
   'reply-committed': '正文写完',
+  'settlement-committed': '变量已结算',
   // { chatId, latest, turn }: a turn's background settlement finished; `latest` is the
   // save's header after it, or null when it could not be read; `turn`, the turn settled.
   'turn-settled': '本轮结算完',

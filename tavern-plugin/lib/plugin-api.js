@@ -336,9 +336,9 @@ export function createTavernPluginApi(deps) {
     runTask: deps.runTask, currentKey: deps.currentKey, data: deps.data,
     turnState, recallTaskHistory: deps.recallTaskHistory, readTaskVariables: deps.readTaskVariables,
     readLatestSettledTurn: deps.readLatestSettledTurn, readPendingTurn: deps.readPendingTurn,
-    requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks,
+    requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow: deps.workflow,
   })
-  const { runSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask, checkVersions } = taskExecution
+  const { runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask, checkVersions } = taskExecution
   const bodyGenerators = createBodyGenerationProviders({ allowed: async (owner, gameId) => {
     await guardScope(owner, { gameId })
     return !(await choicesFor(gameId)).disabled.has(owner)
@@ -1766,7 +1766,13 @@ export function createTavernPluginApi(deps) {
     // A task of this game in a background session: a fresh one-off by default; with `member`, the
     // resident session of that member of this plugin (tavern.member), queued behind its other tasks.
     async runTask(input = {}) {
-      return await taskExecution.runAgent(ownerOf(this), input)
+      const owner = ownerOf(this)
+      const { taskName, title, turn } = input
+      if (taskName === undefined) return await taskExecution.runAgent(owner, input)
+      sectionName(taskName)
+      const taskInfo = { name: taskName, title: taskTitle(title, taskName),
+        ...(Number.isSafeInteger(turn) && turn >= 0 ? { turn } : {}) }
+      return await taskExecution.runAgent(owner, input, { taskInfo })
     },
 
     // Host-invoked current-turn generation; plugins return processed prose, never write the save.
@@ -3020,5 +3026,5 @@ export function createTavernPluginApi(deps) {
         {owner:'dsh-tavern',name,target,text,unbounded},'tavern builtin prompt section','Duplicate built-in prompt section')
     },
     speechProviders: (capability = 'synthesize') => Array.from(speechProviders.values()).filter(entry => typeof entry[capability] === 'function'), imageProviders: () => Array.from(imageProviders.values()), pricingProviders: () => Array.from(pricingProviders.values()), timelineChanged, checkVersions, pluginState, cardChanged, cardImporterFor, convertCard, cardImported, gameForked, forkTurns, promptSections, turnContext, guideSections, worldbookPoolEntries, worldbookScanTexts, settlement, candidate, compactionNotes, replaceSettlement, replaceLedger,
-    runSettlementTasks, manualTaskFor, runManualTask, stopTasks: stopAllTasks, runningTask, gamePlugins, setGamePlugin, resetGamePluginSettings, pluginGameSettings })
+    runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks: stopAllTasks, runningTask, gamePlugins, setGamePlugin, resetGamePluginSettings, pluginGameSettings })
 }

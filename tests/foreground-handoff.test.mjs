@@ -196,3 +196,26 @@ test('空回/报错结束的回合立即取消流式呈现且不触发后台任�
     ['discard', 7]
   ])
 })
+
+test('没有待结算变量时，已提交正文仍可启动结算后插件任务', async () => {
+  const queued = []
+  let hasAfterTasks = false
+  const handoff = createForegroundHandoff({
+    store: { async chatForSession() { return { id: 'chat-1' } } },
+    tasks: { activity() { return { phase: 'idle' } } },
+    turns: { async finalize() { return { saved: true } }, async prepare() {}, async discard() {} },
+    defer: work => work(),
+    hasAfterTasks: async () => hasAfterTasks,
+    queueBackground: async (id, options) => queued.push({ id, ...options }),
+  })
+  await handoff.finalize({ sessionId: 's', turn: 1 })
+  assert.equal(handoff.end({ sessionId: 's', turn: 1, reason: 'completed' }), true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(queued, [])
+
+  hasAfterTasks = true
+  await handoff.finalize({ sessionId: 's', turn: 2 })
+  assert.equal(handoff.end({ sessionId: 's', turn: 2, reason: 'completed' }), true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(queued, [{ id: 'chat-1', afterOnly: true }])
+})

@@ -174,15 +174,18 @@ export function createSettlementRun(deps) {
     }
     return { text: '', mvuResult: null, mvuTarget }
   }
-  async function runSettlementCycle(chatId, signal, setOperation) {
+  async function runSettlementCycle(chatId, signal, setOperation, { afterOnly = false } = {}) {
     skippedMinCharsChats.delete(chatId)
-    const { backgroundTasks, pluginApi, pluginSettlementProgress, taskStateReader } = deps
+    const { backgroundTasks, pluginApi, pluginSettlementProgress, taskStateReader, storyEvents } = deps
     const state = await taskStateReader.read(chatId).catch(() => null)
     const gameId = str(state?.sessionId)
+    const activity = state ? backgroundTasks.activity(state) : null
+    const turnPending = () => Boolean(gameId) && activity?.role === 'settlement' && ['pending', 'running'].includes(activity.phase)
+    afterOnly = afterOnly && !turnPending()
     if (gameId && pluginApi.hostBehavior && !(await pluginApi.hostBehavior.forGame(gameId)).backgroundAgents) {
       deps.backgroundAgentRunner?.cancel(gameId)
       await deps.backgroundAgentRunner?.releaseFor(gameId)
-      await runSettlement(chatId, signal, setOperation)
+      if (!afterOnly) await runSettlement(chatId, signal, setOperation)
       return
     }
     if (typeof deps.readTavernSettings === 'function') {
@@ -199,23 +202,25 @@ export function createSettlementRun(deps) {
       }
     }
     const onStart = label => pluginSettlementProgress.begin(gameId, label)
-    const activity = state ? backgroundTasks.activity(state) : null
-    const turnPending = () => Boolean(gameId) && activity?.role === 'settlement' && ['pending', 'running'].includes(activity.phase)
     // A new turn may have replaced versions plugins are still working on.
     if (gameId) await pluginApi.checkVersions(gameId).catch(() => {})
     // The turn's pipeline (Wiki「设计：background-task-pipeline」): before-tasks, the main settlement
     // with the parallel tasks running alongside it, after-tasks.
     await runPipelineStages([
-      { id: 'before', when: turnPending,
+      { id: 'before', when: () => !afterOnly && turnPending(),
         run: () => pluginApi.runSettlementTasks({ gameId, phase: 'before', signal, onStart }) },
-      { id: 'settle', run: async () => {
+      { id: 'settle', when: () => !afterOnly, run: async () => {
         const alongside = turnPending() && !signal?.aborted ? pluginApi.runSettlementTasks({ gameId, phase: 'parallel', signal, onStart })
           .catch(error => console.warn('dsh-tavern: 插件并行任务失败:', str(error?.message || error))) : null
         try { await runSettlement(chatId, signal, setOperation) } finally { await alongside }
       } },
       // Tavern's settlement is committed by now: a plugin-task operation keeps the game busy (and stoppable).
       { id: 'after', when: () => Boolean(gameId) && !signal?.aborted,
-        run: () => pluginApi.runSettlementTasks({ gameId, phase: 'after', signal, onStart, around: work => inPluginTaskOperation(chatId, work) }) }
+        run: () => pluginApi.runSettlementTasks({ gameId, phase: 'after', signal, onStart,
+          event: afterOnly ? 'reply-committed' : 'settlement-committed', around: work => {
+            if (!afterOnly) storyEvents?.emit('settlement-committed', { sessionId: gameId })
+            return inPluginTaskOperation(chatId, work)
+          } }) }
     ])
   }
   async function inPluginTaskOperation(chatId, work) {

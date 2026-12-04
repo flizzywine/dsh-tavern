@@ -107,7 +107,7 @@ export function drawSubjects(plan, definitions, outfitsFor) {
 }
 
 // Turn the same scene into independent subject descriptions before the provider assembles its request.
-export async function compileDrawImage(plan, definitions, { mode, backend, acceptsChinese, traitMode, outfitsFor, characterTags, translate, bareTraits, barefoot }) {
+export async function compileDrawImage(plan, definitions, { mode, backend, acceptsChinese, traitMode, outfitsFor, characterTags, translate, rewriteMaterial, bareTraits, barefoot }) {
   const { call, people, mount } = plan
   const tags = mode === 'tags'
   const native = backend === 'novelai'
@@ -143,7 +143,9 @@ export async function compileDrawImage(plan, definitions, { mode, backend, accep
     return { c, x, position, identity: [...facts.tags, !headOnly && !removedRobe && visibleOutfit].filter(Boolean), negative: facts.negative, relations: [] }
   })
   const phrases = [call.scene, ...rows.flatMap(r => [r.c.action, ...r.identity, ...r.negative])]
-  const pending = [...new Set(phrases.filter(s => cjk.test(s) && !acceptsChinese))]
+  const material = rows.flatMap(r => [...r.identity, ...r.negative])
+  const pending = [...new Set([...phrases.filter(s => cjk.test(s) && !acceptsChinese),
+    ...(rewriteMaterial ? material.filter(s => rewriteMaterial(s, mode)) : [])])]
   const words = pending.length && translate ? await translate(pending) : new Map()
   const tr = t => words.get(t) || t
   const render = pieces => tags ? exactTags(pieces) : pieces.filter(Boolean).map(p => p.replace(/[。.]\s*$/u, '')).join(zh ? '。' : '. ')

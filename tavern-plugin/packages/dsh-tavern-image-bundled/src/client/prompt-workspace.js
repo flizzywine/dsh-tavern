@@ -291,7 +291,14 @@
             h('div', { className: 'dti-workbench-actions' },
               editable ? h('button', { type: 'button', className: 'dti-primary', onClick: () => persist(draft, activeId) }, '保存工作台') : null,
               profile && !editable ? h('button', { type: 'button', className: 'dti-primary', disabled: draft.length >= limit, onClick: () => append(profile) }, '复制并编辑') : null,
-              h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit, onClick: () => append(null, true) }, '新建模板'))),
+              h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit, onClick: () => append(null, true) }, '新建模板'),
+              custom && deleteRequest?.id !== selected ? h('button', { type: 'button', className: 'dti-secondary',
+                onClick: () => { setDeleteRequest({ id: profile.id, name: profile.name }); setDeleteNote('') } }, '删除模板') : null)),
+          custom && deleteRequest?.id === selected ? h('div', { role: 'group', 'aria-label': '确认删除模板', className: 'dti-workbench-actions' },
+            h('span', null, '删除「' + deleteRequest.name + '」？'),
+            h('button', { type: 'button', className: 'dti-secondary', onClick: removeTemplate }, '确认删除'),
+            h('button', { type: 'button', className: 'dti-secondary', onClick: () => setDeleteRequest(null) }, '取消')) : null,
+          deleteNote ? h('p', { role: 'status', className: 'dti-workbench-status' }, deleteNote) : null,
           h('p', { role: 'status', className: 'dti-workbench-status' }, workspace.conflict ? '模板已在别处更新，请先保留或放弃本地草稿。'
             : message || (workspace.dirty ? '本地草稿已保留' : '')),
           h('details', { className: 'dti-setting-section' }, settingSummary('模板操作'),
@@ -356,13 +363,6 @@
             !isDefault ? promptField('项目', h('input', { style: S.input, list: projectListId, value: profile.project || '', placeholder: '选择或新建项目', maxLength: 60,
               onChange: event => { if (projectFilter) setProjectFilter(''); edit({ project: event.target.value }) } })) : null,
             h('datalist', { id: projectListId }, projects.map(project => h('option', { key: project, value: project })))) : null,
-          h('div', { style: S.row, className: 'dti-template-filters' },
-            custom && deleteRequest?.id !== selected ? h('button', { type: 'button', style: buttonStyle, onClick: () => { setDeleteRequest({ id: profile.id, name: profile.name }); setDeleteNote('') } }, '删除模板') : null,
-            custom && deleteRequest?.id === selected ? h('div', { role: 'group', 'aria-label': '确认删除模板', style: S.row },
-              h('span', null, '删除「' + deleteRequest.name + '」？'),
-              h('button', { type: 'button', style: buttonStyle, onClick: removeTemplate }, '确认删除'),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => setDeleteRequest(null) }, '取消')) : null,
-            deleteNote ? h('div', { role: 'status', 'aria-live': 'polite', style: STRUCTURE_MUTED }, deleteNote) : null),
           h('details', { className: 'dti-template-filters' },
             h('summary', { style: PROMPT_DISCLOSURE }, '导入与导出'),
             h('textarea', { 'aria-label': '导入预设 JSON', value: importText, style: promptArea(64), onChange: event => setImportText(event.target.value) }),
@@ -393,12 +393,19 @@
       const [scenePlan, setScenePlan] = React.useState(null)
       const [targetKey, setTarget] = React.useState('')
       const [generationMode, setGenerationMode] = React.useState('')
+      const [reference, setReference] = React.useState(null)
+      const [uploading, setUploading] = React.useState(false)
+      const [styleId, setStyleId] = React.useState('')
+      const styles = (config.stylePresets || []).filter(item => item.enabled !== false)
+      const agent = config.storyImageAgentEnabled === true
       const [compare, setCompare] = React.useState('')
       const [usage, setUsage] = React.useState('')
       const [planning, setPlanning] = React.useState(false)
       const [plan, setPlan] = React.useState(null)
       const planRequest = React.useRef(null)
       React.useEffect(() => () => planRequest.current?.abort(), [])
+      const cachedPreview = React.useRef(null)
+      const retryAgentDraw = React.useRef(null)
       const [preview, setPreview] = React.useState(null)
       const [copied, setCopied] = React.useState('')
       const [draw, setDraw] = React.useState(null)
@@ -407,13 +414,16 @@
       const preferred = profile?.structure?.targets?.find(item => options.some(option => option.kind === item.kind && option.id === item.id))
       const target = options.find(item => item.kind + ':' + item.id === targetKey) || (preferred && options.find(item => item.kind === preferred.kind && item.id === preferred.id))
         || options.find(item => item.kind === (config.imageBackend === 'comfyui' ? 'workflow' : 'channel') && item.id === (config.imageBackend === 'comfyui' ? config.defaultWorkflow : config.activeImageChannel))
-      const sourceKey = JSON.stringify([scene, target, generationMode, usage, profile, inputs, useSubject, subject])
+      const sourceKey = JSON.stringify([scene, target, generationMode, usage, profile, inputs, useSubject, subject, reference, styleId, agent])
       const adopted = scenePlan?.sourceKey === sourceKey ? scenePlan : null
-      const payload = open && config.promptWorkbench && scene.trim() ? JSON.stringify({ text: adopted?.prompts || scene, target, generationMode: generationMode || config.generationMode || 'text',
+      const effectiveStyle = styleId || adopted?.styleId
+      const payload = open && config.promptWorkbench && scene.trim() ? JSON.stringify({ text: adopted?.prompts || scene, target,
+        generationMode: reference ? 'reference' : generationMode || config.generationMode || 'text',
+        ...(reference ? { sourceImage: reference } : {}), ...(effectiveStyle ? { tryoutStyle: effectiveStyle } : {}),
         template: profile ?? null, usage, compare, inputs, ...(useSubject ? { subjects: [subject] } : {}),
         ...(adopted ? plannedPromptFields(adopted) : {}) }) : ''
       React.useEffect(() => {
-        if (!payload) return
+        if (!payload || cachedPreview.current === payload) return
         const controller = new AbortController()
         const timer = setTimeout(async () => {
           try {
@@ -426,23 +436,54 @@
         }, 320)
         return () => { clearTimeout(timer); controller.abort() }
       }, [payload, config, compare, refresh])
-      async function tryPlan(forceFresh = false) {
-        if (!payload || planRequest.current) return
+      async function tryPlan(forceFresh = false, submitImage = false) {
+        if (!payload || uploading || planRequest.current || (submitImage && (submitting.current || running))) return
+        const input = { ...JSON.parse(payload), text: scene, agent, sessionId: String(lastSessionId || ''), forceFresh }
+        if (!styleId) delete input.tryoutStyle
         const controller = new AbortController()
         planRequest.current = controller
         setPlan(null)
         setPlanning(true)
+        if (submitImage) setDraw({ busy: true })
         const started = performance.now()
         try {
           const result = await jsonFetch(BASE + '/prompt-plan', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...JSON.parse(payload), text: scene, sessionId: String(lastSessionId || ''), forceFresh }), signal: controller.signal })
+            body: JSON.stringify(input), signal: controller.signal })
           if (!controller.signal.aborted) {
             setPlan({ sourceKey, plans: result.plans, entryMatches: result.entryMatches, sceneTerms: result.sceneTerms, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
             const first = result.plans?.find(item => item.prompts && !item.subjectsError)
-            if (first) setScenePlan({ ...first, sourceKey })
+            if (submitImage) {
+              if (!first) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || '模型没有返回可用的提示词')
+              const { sessionId, agent, forceFresh, ...drawingInput } = input
+              const appliedStyle = styleId || first.styleId
+              const planned = { ...drawingInput, text: first.prompts, ...(appliedStyle ? { tryoutStyle: appliedStyle } : {}), ...plannedPromptFields(first) }
+              const key = JSON.stringify({ text: planned.text, target: planned.target, generationMode: planned.generationMode,
+                ...(reference ? { sourceImage: reference } : {}), ...(appliedStyle ? { tryoutStyle: appliedStyle } : {}),
+                template: profile ?? null, usage, compare, inputs, ...(useSubject ? { subjects: [subject] } : {}), ...plannedPromptFields(first) })
+              const compiled = await jsonFetch(BASE + '/prompt-preview', { method: 'POST', headers: { 'content-type': 'application/json' },
+                body: key, signal: controller.signal })
+              if (controller.signal.aborted) return
+              cachedPreview.current = key
+              setPreview({ payload: key, compare, ...compiled })
+              setScenePlan({ ...first, sourceKey })
+              const token = compiled.result?.token
+              if (!token) throw new Error('没有取得试出图预览')
+              const retry = retryAgentDraw.current
+              const requestId = retry?.sourceKey === sourceKey && retry.token === token ? retry.requestId : newPromptTryoutId()
+              retryAgentDraw.current = { sourceKey, token, requestId }
+              const data = await jsonFetch(BASE + '/prompt-tryout', { method: 'POST', headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ ...planned, token, requestId }), signal: controller.signal })
+              if (controller.signal.aborted) return
+              retryAgentDraw.current = null
+              setDraw({ job: data.job, jobs: data.jobs, error: data.error, token, requestId })
+            } else if (first) setScenePlan({ ...first, sourceKey })
           }
         } catch (error) {
-          if (!controller.signal.aborted) setPlan({ sourceKey, error: String(error?.message ?? error) })
+          if (!controller.signal.aborted) {
+            const message = String(error?.message ?? error)
+            setPlan({ sourceKey, error: message })
+            if (submitImage) setDraw({ error: message })
+          }
         } finally {
           planRequest.current = null
           if (!controller.signal.aborted) setPlanning(false)
@@ -466,7 +507,7 @@
       const ready = payload && preview?.payload === payload ? preview : null
       const shown = payload && (ready || (preview?.result ? preview : null))
       async function drawOne(runMechanism = false) {
-        if (submitting.current || running || !ready?.result?.token) return
+        if (uploading || submitting.current || planRequest.current || running || !ready?.result?.token) return
         const requestId = draw?.error && !draw.job && draw.token === ready.result.token ? draw.requestId : newPromptTryoutId()
         const token = ready.result.token
         submitting.current = true
@@ -524,9 +565,13 @@
 
             promptField('测试场景', h('textarea', { 'aria-label': '测试场景', style: promptArea(112), value: scene, maxLength: 8000,
               placeholder: '贴一段正文试规划，或输入场景预览提示词', onChange: event => { setScene(event.target.value); setCopied('') } })),
+            h(ReferenceImageEditor, { value: { referenceImage: reference }, label: '本次', heading: '', consistency: false,
+              temporary: true, onUploadingChange: setUploading, onChange: patch => setReference(patch.referenceImage || null) }),
             h(TryoutSceneTerms, { entries: config.promptEntries || [], scene, onInsert: append }),
             h('div', { className: 'dti-tryout-controls' },
-              h('button', { type: 'button', style: S.tab(true), disabled: !payload || planning, onClick: () => tryPlan() }, planning ? '生成中…' : '生成提示词'),
+              agent && config.promptWorkbenchDraw ? h('button', { type: 'button', className: 'dti-primary',
+                disabled: !payload || uploading || planning || Boolean(draw?.busy || running), onClick: () => tryPlan(false, true) }, 'Agent 生图') : null,
+              h('button', { type: 'button', style: S.tab(true), disabled: !payload || uploading || planning || Boolean(draw?.busy), onClick: () => tryPlan() }, planning ? '生成中…' : '生成提示词'),
               plan?.sourceKey === sourceKey && !plan.error ? h('small', { role: 'status' }, (plan.elapsedMs / 1000).toFixed(2) + ' 秒' + (plan.cached ? ' · 已复用结果' : '')) : null,
               !scene.trim() ? h('select', { 'aria-label': '填入试写案例', style: S.input, value: '', onChange: event => setScene(event.target.value) },
                 h('option', { value: '', disabled: true }, '填入试写案例'),
@@ -554,6 +599,8 @@
                 h('option', { value: 'auto' }, '自动'), h('option', { value: 'reference' }, '参考图'))),
               promptField('对照', h('select', { 'aria-label': '对照', style: S.input, value: compare, onChange: event => setCompare(event.target.value) },
                 h('option', { value: '' }, '不对照'), h('option', { value: 'saved' }, '该目标已保存配置'))),
+              styles.length ? promptField('画风预设', h('select', { 'aria-label': '试写画风', style: S.input, value: styleId, onChange: event => setStyleId(event.target.value) },
+                h('option', { value: '' }, '跟随设置'), styles.map(item => h('option', { key: item.id, value: item.id }, item.name)))) : null,
               h(PromptUsageField, { label: '试写用途', value: usage, allowAll: false, onChange: setUsage })))),
           h('div', { className: 'dti-tryout-results', 'aria-busy': Boolean(payload && !ready) },
             !config.promptWorkbench ? h('div', { className: 'dti-tryout-empty' }, '重新打开 DSH NEXT 后可使用试写。')
@@ -591,6 +638,37 @@
           draw?.error || job?.error ? h('div', { role: 'status', style: STRUCTURE_MUTED }, draw?.error || job.error) : null,
           job?.state === 'done' ? h('img', { src: BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1', alt: '试出图结果',
             style: { maxWidth: '100%', maxHeight: 420, objectFit: 'contain', justifySelf: 'start' } }) : null) : null)
+    }
+
+    function StoryImageSettings({ config, save }) {
+      const id = React.useId()
+      const [pending, setPending] = React.useState(null)
+      const [note, setNote] = React.useState('')
+      const agentEnabled = pending?.storyImageAgentEnabled ?? config.storyImageAgentEnabled === true
+      const backgroundEnabled = config.storyImageInBackground === true
+      const backgroundAvailable = config.storyImageBackgroundAvailable === true
+      async function change(key, checked) {
+        if (pending) return
+        setPending({ [key]: checked })
+        setNote('')
+        try {
+          const result = await save({ [key]: checked })
+          if (!result) throw new Error('设置保存失败，请重试')
+        } catch (error) { setNote(String(error?.message || error)) }
+        finally { setPending(null) }
+      }
+      const help = !backgroundAvailable ? '当前酒馆不支持配图后台任务。'
+        : '开启后，手动配图点击即走后台。自动配图可并入变量结算，结算完成后启动。'
+      const toggle = (key, label, checked, disabled = false, describedBy) => h('label', { className: 'dti-switch-row' }, label,
+        h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: pending?.[key] ?? checked,
+          disabled: Boolean(pending) || disabled, 'aria-describedby': describedBy,
+          onChange: event => change(key, event.target.checked) }))
+      return h('details', { className: 'dti-setting-section' }, settingSummary('Agent 生图', agentEnabled ? '已启用' : '已关闭'),
+        h('div', { role: 'group', className: 'dti-setting-body', 'aria-label': '正文配图' },
+          toggle('storyImageAgentEnabled', '启用 Agent 生图', agentEnabled),
+          toggle('storyImageInBackground', '并入后台任务', backgroundEnabled, !backgroundAvailable, id),
+          h('small', { id }, help),
+          note ? h('p', { role: 'status' }, note) : null))
     }
 
     function ImageOutputSettings({ config, save }) {

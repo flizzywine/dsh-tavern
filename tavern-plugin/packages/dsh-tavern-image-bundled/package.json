@@ -1,6 +1,6 @@
 {
   "name": "dsh-tavern-image",
-  "version": "3.17.27-3",
+  "version": "3.17.37",
   "description": "DSH Tavern 剧情配图插件，支持 ComfyUI 工作流、NovelAI、OpenAI Images、Gemini、atlas cloud、自定义 API 等渠道。",
   "type": "module",
   "scripts": {
@@ -37,6 +37,7 @@
     "cordis.patch.yml",
     "console.html",
     "design-rules.md",
+    "story-image-agent-worldbook.json",
     "世界书-通用生图规则.json",
     "世界书-角色与服装库.json",
     "skills/image-prompt/SKILL.md",

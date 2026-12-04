@@ -2736,6 +2736,7 @@
             '开启插件后点「开始试用」，即可用当前配置生成一张「雨夜站台」。'),
           h(AdvancedBranch, { title: '高级选项', open: advancedOpen,
             onToggle: event => setAdvancedOpen(event.currentTarget.open) },
+              h(StoryImageSettings, { config, save }),
               h(AdvancedBranch, { title: '生成与换装' }, generationSettings(),
               h('details', { className: 'dti-setting-section' },
                 settingSummary('换装参考服装库', config.wardrobeHints === true ? '已开启' : '已关闭'),

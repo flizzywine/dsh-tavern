@@ -2541,7 +2541,7 @@ export async function apply(ctx) {
   // A plugin's one-off task: a fresh background Session, never the resident one settlement uses.
   // A member with a prefix of its own (`system`): that prefix, and the prompt as the task's one
   // message; the plugin hands it whatever story it needs.
-  async function runPluginTask({ gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation, continueOwnConversation, conversationOpening, preset, idleTimeoutMs }) {
+  async function runPluginTask({ gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system, selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, includeIntermediateText, taskInfo, onProgress, id = '', rewindTo, rewindFormatVersion, resolvePersistentSessionId, onPersistentSessionReady, writingPreparation, continueOwnConversation, conversationOpening, preset, idleTimeoutMs }) {
     const selection = customSelection || (writingPreparation ? modelSelection(gameId) : backgroundModelSelection(await backgroundConfigForSession(gameId)))
     if (!selection) throw new Error(writingPreparation ? '这局没有可用的前台模型' : '这局没有可用的后台模型')
     const chat = await storyContext({ sessionId: gameId })
@@ -2564,6 +2564,8 @@ export async function apply(ctx) {
     return await backgroundAgentRunner.run({
       task: 'plugin',
       pluginName: id ? owner + '/' + id : owner,
+      ...(taskInfo?.name ? { pluginTask: taskInfo.name, title: taskInfo.title } : {}),
+      ...(includeIntermediateText === true ? { includeIntermediateText: true } : {}),
       writingPreparation,
       member,
       persistent: Boolean(member || writingPreparation),
@@ -2578,7 +2580,7 @@ export async function apply(ctx) {
       continueOwnConversation,
       conversationOpening,
       onProgress,
-      turn: Number(chat?.messages?.at(-1)?.turn) || 0,
+      turn: Number(taskInfo?.turn ?? chat?.messages?.at(-1)?.turn) || 0,
       ...own,
       tools,
       maxToolCalls: Number.isSafeInteger(Number(maxToolCalls)) ? Math.max(1, Math.min(32, Number(maxToolCalls))) : 16,
@@ -3371,9 +3373,9 @@ export async function apply(ctx) {
     mvuSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants, readTavernSettings
   })
   const { startPluginTask } = settlementRun
-  function queueSettlement(chatId) {
-    void presentationObservers.settlementQueued(chatId)
-    return settlementJobs.start(chatId)
+  function queueSettlement(chatId, options) {
+    if (!options?.afterOnly) void presentationObservers.settlementQueued(chatId)
+    return settlementJobs.start(chatId, options)
   }
   function cancelSettlement(chatId, options) { return settlementJobs.cancel(chatId, options) }
   const mvuSettlementReconciler = createMvuSettlementResume({
@@ -3670,6 +3672,8 @@ export async function apply(ctx) {
     store: { chatForSession, readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, openingStateForSession },
     tasks: backgroundTasks,
     queueBackground: queueSettlement,
+    hasAfterTasks: async sessionId => await pluginApi.hasSettlementTasks(sessionId, 'after')
+      && (await pluginApi.hostBehavior.forGame(sessionId)).backgroundAgents,
     replyCommitted: async sessionId => {
       clearLiveDamperState(sessionId)
       if (await shouldEmitReplyCommitted(sessionId)) storyEvents.emit('reply-committed', { sessionId })

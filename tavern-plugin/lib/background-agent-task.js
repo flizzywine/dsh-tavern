@@ -56,12 +56,15 @@ function withBackgroundMiddle(messages, middle) {
   return list.slice(0, afterSystem).concat(middle, list.slice(afterSystem))
 }
 
+function assistantText(event) {
+  const content = event?.type === 'assistant/message' ? event.data?.message?.content : null
+  return Array.isArray(content) ? content.filter(block => block?.type === 'text').map(block => str(block.text)).join('').trim() : ''
+}
+
 function finalMessage(events, startAt) {
   for (let index = (events || []).length - 1; index >= Math.max(0, Number(startAt) || 0); index--) {
     const event = events[index]
-    if (event === null || typeof event !== 'object' || event.type !== 'assistant/message') continue
-    const content = event.data && event.data.message && Array.isArray(event.data.message.content) ? event.data.message.content : []
-    const text = content.filter(function (block) { return block && block.type === 'text' }).map(function (block) { return str(block.text) }).join('').trim()
+    const text = assistantText(event)
     if (text !== '') return { text, event, index: Number.isSafeInteger(event.seq) ? event.seq : index }
   }
   return null
@@ -664,7 +667,9 @@ export function createBackgroundAgentTask(options) {
       }
       if (input.task === 'polish' || input.continueOwnConversation) await options.flushSession?.(agent.session)
       const text = rawResult === null ? '' : rawResult.text.trim()
-      return { text, traceSessionId, persistent, traceBoundary: completedBoundary(sessionEvents(agent.session)) }
+      const events = sessionEvents(agent.session)
+      return { text, traceSessionId, persistent, traceBoundary: completedBoundary(events),
+        ...(input.includeIntermediateText === true ? { intermediateText: events.slice(eventStart).map(assistantText).filter(Boolean) } : {}) }
     } catch (error) {
       if (conversationBoundary !== undefined && !state.abandoned) {
         try {
