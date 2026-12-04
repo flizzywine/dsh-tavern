@@ -4841,27 +4841,11 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
-    overflow-x: auto !important;
     overflow-y: hidden !important;
     gap: 6px !important;
     padding: 0 14px 4px 0 !important;
     margin-right: 42px !important;
-    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
-    scrollbar-width: thin !important;
-    overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
-  }
-  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]):has(> [class*="_header"]) > nav[class*="_nav"] [class*="_navList"]::-webkit-scrollbar {
-    display: block !important;
-    height: 2px !important;
-  }
-  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]):has(> [class*="_header"]) > nav[class*="_nav"] [class*="_navList"]::-webkit-scrollbar-thumb {
-    background: var(--dsw-alias-border-l2, rgba(0, 0, 0, .22)) !important;
-    border-radius: 1px !important;
-  }
-  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]):has(> [class*="_header"]) > nav[class*="_nav"] [class*="_navList"]::-webkit-scrollbar-track {
-    background: transparent !important;
   }
   body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]):has(> [class*="_header"]) > nav[class*="_nav"] [class*="_navCell"] {
     flex: 0 0 auto !important;
@@ -5130,12 +5114,11 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
     padding-top: var(--dsh-play-top-inset, 0px); box-sizing: border-box;
   }
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav {
-    flex: 0 0 auto; flex-direction: row; align-items: center; width: auto; gap: 0; padding: 4px 8px 0;
-    overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+    flex: 0 0 auto; flex-direction: row; align-items: center; width: auto; min-width: 0; gap: 0; padding: 4px 8px 0;
   }
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_navTitle"],
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav > [class*="_navTitle"] { display: none; }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav > [class*="_navList"] { flex-direction: row; gap: 4px; }
+  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav > [class*="_navList"] { flex: 1 1 auto; min-width: 0; flex-direction: row; gap: 4px; overflow-y: hidden; }
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav [class*="_navCell"] { flex: none; width: auto; min-width: 0; white-space: nowrap; }
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] { min-height: 0; }
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"],
@@ -5160,6 +5143,9 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 
 /* dsh-web-mobile 也会标记桌面 frame，但只有窄触屏才使用 minmax(0, 1fr) 0 0。
    宿主在竖屏时仍将中心列放在零宽的第二轨，需要移回第一轨。 */
+@media (max-width: 720px), (max-width: 1023px) and (pointer: coarse) {
+  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+}
 @media (max-width: 1023px) and (orientation: portrait) and (pointer: coarse) {
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-mobile-nav="frame"] > [class*="_centerCol"] { grid-area: 1 / 1 !important; min-width: 0 !important; }
 }
