@@ -794,7 +794,7 @@ function galCloseFrame(head, frame, safeBottom, W, H, rulerHead) {
 // The top of the choice menu at its full height - the candidate contract's five choices (4 actions + 1 scene, about 40
 // characters each, prompts/candidate-story.md), 自由输入 with its 重新生成 badge (one row) - measured once per stage size / theme / skin from a
 // hidden copy with the real stage CSS, in stage units. null when the stage has none.
-const GAL_CHOICE_PROBE = "字".repeat(40);
+const GAL_CHOICE_PROBE = (globalThis.__dshTavernT?.("globalSettings.582c5006") ?? "字").repeat(40);
 function galChoiceReserveTop(stageHost, k) {
     const probe = document.createElement("div");
     probe.className = "fork-gal-choices fork-gal-endpanel";
@@ -802,7 +802,7 @@ function galChoiceReserveTop(stageHost, k) {
     probe.setAttribute("aria-hidden", "true");
     probe.style.visibility = "hidden";
     const row = (extra, text, tail = '') => '<div class="fork-gal-choice' + extra + '"><button type="button" class="fork-gal-choice-main"><span class="fork-gal-choice-text">' + text + '</span></button>' + tail + '</div>';
-    probe.innerHTML = row("", GAL_CHOICE_PROBE).repeat(5) + row(" is-free", "自由输入", '<button type="button" class="fork-gal-choice-tool"><span>重新生成</span></button>');
+    probe.innerHTML = row("", GAL_CHOICE_PROBE).repeat(5) + row(" is-free", (globalThis.__dshTavernT?.("common.b956a5fc") ?? "自由输入"), (globalThis.__dshTavernT?.("stageSceneMath.09d7a55b") ?? "<button type=\"button\" class=\"fork-gal-choice-tool\"><span>重新生成</span></button>"));
     stageHost.appendChild(probe);
     // A skin's bar menu (art.choices) stands over the scene in the middle of the screen, as in its original: no reservation.
     if (getComputedStyle(probe).getPropertyValue("--gal-choices-over-scene").trim() === "1") { probe.remove(); return null; }

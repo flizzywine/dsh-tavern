@@ -123,18 +123,18 @@ function boundaryType() {
             }
         }
         componentDidCatch(error,info) {
-            window.console?.error('[dsh-tavern-stage] 舞台渲染失败',error,info?.componentStack || '');
+            window.console?.error((globalThis.__dshTavernT?.("stageViews.e3d13cb2") ?? "[dsh-tavern-stage] 舞台渲染失败"),error,info?.componentStack || '');
             this.recover();
         }
         render() {
             if (!this.state.failed) return this.props.children;
             return React.createElement('div',{role:'alert','data-stage-failure':true},
-                React.createElement('p',null,'舞台显示出错，普通聊天仍可使用。'),
-                this.state.reason ? React.createElement('p',{'data-stage-failure-reason':true},'原因：'+this.state.reason) : null,
+                React.createElement('p',null,(globalThis.__dshTavernT?.("stageViews.35c1999a") ?? "舞台显示出错，普通聊天仍可使用。")),
+                this.state.reason ? React.createElement('p',{'data-stage-failure-reason':true},(globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.5a6c5d1d", { p0: this.state.reason }) : ('原因：'+this.state.reason))) : null,
                 React.createElement('button',{type:'button',onClick:()=>{
                     this.recover(true);
                     if (!galActive.get()) this.setState({failed:false,reason:''});
-                }},'返回普通聊天'));
+                }},(globalThis.__dshTavernT?.("stageViews.3850cff4") ?? "返回普通聊天")));
         }
     };
     return StageBoundary;
@@ -165,8 +165,8 @@ function useLease(sessionId) {
 function GalStageToggle(props) {
     const state = useGalOn(props.sessionId);
     if (!state.available) return null;
-    return React.createElement("button", { type: "button", className: "dsh-tavern-btn fork-gal-toggle", title: "进入舞台模式（F12 切换，Esc 打开菜单）", "aria-keyshortcuts": "F12", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
-        React.createElement(Icon, { name: "stage", size: 16 }), React.createElement("span", null, "舞台"));
+    return React.createElement("button", { type: "button", className: "dsh-tavern-btn fork-gal-toggle", title: (globalThis.__dshTavernT?.("stageViews.03d29ea0") ?? "进入舞台模式（F12 切换，Esc 打开菜单）"), "aria-keyshortcuts": "F12", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
+        React.createElement(Icon, { name: "stage", size: 16 }), React.createElement("span", null, (globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台")));
 }
 
 // The opening floor's way in: a card that greets the player with a page on
@@ -180,10 +180,10 @@ function GalStageOpeningEntry(props) {
     const titlePage = !!pages?.pages?.some(page => page.showOn?.event === 'stage-enter');
     if (!state.available || state.on || (!titlePage && !lease)) return null;
     const h = React.createElement;
-    return h("div", { className: "fork-gal-opening-entry", role: "group", "aria-label": "舞台游玩" },
-        h("span", null, lease ? "这局游戏在舞台上进行" : "本卡支持舞台模式，建议在舞台模式中游玩"),
+    return h("div", { className: "fork-gal-opening-entry", role: "group", "aria-label": (globalThis.__dshTavernT?.("stageViews.4165417d") ?? "舞台游玩") },
+        h("span", null, lease ? (globalThis.__dshTavernT?.("stageViews.3350b9e3") ?? "这局游戏在舞台上进行") : (globalThis.__dshTavernT?.("stageViews.bed9c572") ?? "本卡支持舞台模式，建议在舞台模式中游玩")),
         h("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
-            h(Icon, { name: "stage", size: 16 }), h("span", null, lease ? "回到舞台" : "进入舞台")));
+            h(Icon, { name: "stage", size: 16 }), h("span", null, lease ? (globalThis.__dshTavernT?.("common.42352ad7") ?? "回到舞台") : (globalThis.__dshTavernT?.("stageViews.9056a684") ?? "进入舞台"))));
 }
 
 return {Host:GalStageHost, Toggle:GalStageToggle, OpeningEntry:GalStageOpeningEntry, dispose};

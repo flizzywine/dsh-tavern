@@ -72,7 +72,7 @@ function useCgStage(sessionId, store, options) {
                 onPlayed(value,provenance) {
                     if(!current(provenance)||latest.current.paused)return;
                     if(value.receipt)void rpc('ackCgPlayed',{turn:provenance.source.turn,receipt:value.receipt,ref:value.ref,variant:value.variant},sessionId)
-                        .then(()=>{if(current(provenance))setNotice('');},error=>{if(current(provenance)&&error.code!=='REVISION_CONFLICT')setNotice('回想进度未保存');});
+                        .then(()=>{if(current(provenance))setNotice('');},error=>{if(current(provenance)&&error.code!=='REVISION_CONFLICT')setNotice((globalThis.__dshTavernT?.("stageCg.7257a77f") ?? "回想进度未保存"));});
                     latest.current.onPlayed?.(value,provenance,store.getSnapshot());
                 }
             });

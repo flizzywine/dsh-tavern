@@ -58,9 +58,9 @@ function pageStore(read) {
     const load = name => JSON.parse(read().getItem(name) || '{}');
     function where(args, owners) {
         const scope = args?.scope, key = args?.key;
-        if (scope !== 'save' && scope !== 'card') throw new Error('store 的范围只能是 save（这一局）或 card（这张卡）');
-        if (typeof key !== 'string' || !STORE_KEY.test(key)) throw new Error('store 的键只能用字母、数字、_ . -，最多 64 个字符');
-        if (!owners[scope]) throw new Error('页面还没读好，稍后再存取');
+        if (scope !== 'save' && scope !== 'card') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.82102602") ?? "store 的范围只能是 save（这一局）或 card（这张卡）"));
+        if (typeof key !== 'string' || !STORE_KEY.test(key)) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.5914cc21") ?? "store 的键只能用字母、数字、_ . -，最多 64 个字符"));
+        if (!owners[scope]) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.d6948d36") ?? "页面还没读好，稍后再存取"));
         return {name: slot(scope, owners[scope]), key};
     }
     return {
@@ -70,8 +70,8 @@ function pageStore(read) {
             if (value === null || value === undefined) delete values[key];
             else {
                 const json = JSON.stringify(value);
-                if (json === undefined || new TextEncoder().encode(json).length > STORE_VALUE_BYTES) throw new Error('store 的值要能写成 JSON，且不超过 4 KiB');
-                if (!(key in values) && Object.keys(values).length >= STORE_KEYS) throw new Error('store 每个范围最多 32 个键，先删掉不用的');
+                if (json === undefined || new TextEncoder().encode(json).length > STORE_VALUE_BYTES) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.76e77569") ?? "store 的值要能写成 JSON，且不超过 4 KiB"));
+                if (!(key in values) && Object.keys(values).length >= STORE_KEYS) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.61537fc6") ?? "store 每个范围最多 32 个键，先删掉不用的"));
                 values[key] = JSON.parse(json);
             }
             if (Object.keys(values).length) read().setItem(name, JSON.stringify(values)); else read().removeItem(name);
@@ -119,16 +119,16 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + 'if(d.type==="dsh-card-page-data"){data=d.data;listeners.forEach(function(fn){try{fn(copy(data));}catch(error){console.error(error);}});return;}'
         + 'if(d.type==="dsh-card-page-title-menu"){pickers.forEach(function(fn){try{fn({index:d.index,text:d.text});}catch(error){console.error(error);}});return;}'
         + 'if(d.type==="dsh-card-page-close-request"){if(!closers.size){call("close");return;}closers.forEach(function(fn){try{fn();}catch(error){console.error(error);}});return;}'
-        + 'if(d.type!=="dsh-card-page-response")return;var task=pending[d.requestId];if(!task)return;delete pending[d.requestId];if(d.ok)task.resolve(d.result);else task.reject(new Error(String(d.error||"页面请求失败")));});'
+        + (globalThis.__dshTavernT?.("stageStatusPanel.4ba959e5") ?? "if(d.type!==\"dsh-card-page-response\")return;var task=pending[d.requestId];if(!task)return;delete pending[d.requestId];if(d.ok)task.resolve(d.result);else task.reject(new Error(String(d.error||\"页面请求失败\")));});")
         + 'addEventListener("keydown",function(event){if(event.isComposing||event.repeat)return;var own=' + json(shortcut || '') + ';var target=event.composedPath?event.composedPath()[0]:event.target,editing=target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));if(event.key!=="Escape"&&(!own||event.key.toLowerCase()!==own||editing||event.ctrlKey||event.altKey||event.metaKey))return;event.preventDefault();call(' + json(owned ? 'escape' : 'close') + ');});'
         + 'function cue(event){var node=event.target&&event.target.closest?event.target.closest("[data-dsh-sound]"):null;if(!node||node.disabled||node.getAttribute("aria-disabled")==="true")return null;return node;}'
         + 'function hover(event){var node=cue(event);if(node&&!(event.relatedTarget&&node.contains(event.relatedTarget)))call("sound",{name:"move"}).catch(function(){});}'
         // A real pointer move fires mouseover and then mousemove in one dispatch; a page that appears under a resting pointer gets the mouseover alone, which is not a hover; focus sounds only right after a key press (a page focusing a button by script is silent).
         + 'var over=null;function pointerOver(event){over=event;setTimeout(function(){if(over===event)over=null;},0);}function pointerMoved(){if(over){var event=over;over=null;hover(event);}}'
         + 'addEventListener("mouseover",pointerOver);addEventListener("mousemove",pointerMoved,true);var keyAt=-1e9;addEventListener("keydown",function(){keyAt=performance.now();},true);addEventListener("focusin",function(event){if(performance.now()-keyAt<300)hover(event);});addEventListener("click",function(event){if(cue(event))call("sound",{name:"confirm"}).catch(function(){});},true);'
-        + 'window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!=="function")throw new TypeError("onData 需要一个函数");listeners.add(fn);return function(){listeners.delete(fn);};},'
-        + 'onCloseRequest:function(fn){if(typeof fn!=="function")throw new TypeError("onCloseRequest 需要一个函数");closers.add(fn);return function(){closers.delete(fn);};},'
-        + 'onTitleMenu:function(fn){if(typeof fn!=="function")throw new TypeError("onTitleMenu 需要一个函数");pickers.add(fn);return function(){pickers.delete(fn);};},'
+        + (globalThis.__dshTavernT?.("stageStatusPanel.97ea2728") ?? "window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onData 需要一个函数\");listeners.add(fn);return function(){listeners.delete(fn);};},")
+        + (globalThis.__dshTavernT?.("stageStatusPanel.4dee9683") ?? "onCloseRequest:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onCloseRequest 需要一个函数\");closers.add(fn);return function(){closers.delete(fn);};},")
+        + (globalThis.__dshTavernT?.("stageStatusPanel.2811f10f") ?? "onTitleMenu:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onTitleMenu 需要一个函数\");pickers.add(fn);return function(){pickers.delete(fn);};},")
         + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
         + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
         + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},setScene:function(scene){return call("setScene",{scene:scene});},'
@@ -155,18 +155,18 @@ function assetReader(sessionId, page) {
 const refKey = ref => JSON.stringify([ref?.kind, ref?.id, ref?.variant, ref?.file, ref?.size, ref?.skin]);
 function createAssetReader(sessionId, page) {
     const blobs = new Map();
-    const service = () => { const value = packService?.(); if (!value) throw new Error('素材库尚未就绪'); return value; };
+    const service = () => { const value = packService?.(); if (!value) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.1c2122e9") ?? "素材库尚未就绪")); return value; };
     async function locate(ref) {
-        if (!ref || typeof ref.kind !== 'string' || typeof ref.id !== 'string') throw new Error('asset 需要 {kind, id}');
+        if (!ref || typeof ref.kind !== 'string' || typeof ref.id !== 'string') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.0de63bdf") ?? "asset 需要 {kind, id}"));
         const result = await rpc('locateCardPageAsset', {sessionId, page, ref: {kind: ref.kind, id: ref.id, variant: ref.variant, file: ref.file, size: ref.size}}, sessionId);
-        if (!result?.place) throw new Error('本卡的素材包里没有 ' + ref.kind + ' / ' + ref.id);
+        if (!result?.place) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.9338b2a0", { p0: ref.kind, p1: ref.id }) : ('本卡的素材包里没有 ' + ref.kind + ' / ' + ref.id)));
         return result.place;
     }
     async function fetchBlob(place) {
         // a small image: the library's thumbnail route (webp, at most size px), no lease
         if (place.hash && place.size) {
             const response = await window.fetch('/api/dsh-asset-library/v2/thumbnail?v=2&packId=' + encodeURIComponent(place.packId) + '&hash=' + encodeURIComponent(place.hash) + '&size=' + place.size, {credentials: 'same-origin'});
-            if (!response.ok) throw new Error('素材读取失败 ' + response.status);
+            if (!response.ok) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrameLifecycle.b245f617", { p0: response.status }) : ('素材读取失败 ' + response.status)));
             return await response.blob();
         }
         const lease = place.hash ? await service().leaseMedia({packId: place.packId, hash: place.hash}) : await service().leaseBundle({packId: place.packId, bundleKey: place.bundleKey});
@@ -177,7 +177,7 @@ function createAssetReader(sessionId, page) {
                 url = url.slice(0, url.indexOf(marker) + marker.length) + String(place.file || '').split('/').map(encodeURIComponent).join('/');
             }
             const response = await window.fetch(url, {credentials: 'same-origin'});
-            if (!response.ok) throw new Error('素材读取失败 ' + response.status);
+            if (!response.ok) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrameLifecycle.b245f617", { p0: response.status }) : ('素材读取失败 ' + response.status)));
             return await response.blob();
         } finally { try { service().releaseLease(lease.ticket); } catch (_) {} }
     }
@@ -217,7 +217,7 @@ function createAssetReader(sessionId, page) {
 // perform: the cue of a performance (performCardPage below): the page shows in data().perform and may only read, sound and close.
 // A skin performance can only read the skin media the caller supplied (name → data URL), never card assets.
 function skinAssetReader(media = {}) {
-    const unavailable = name => new Error('皮肤没有素材「' + name + '」');
+    const unavailable = name => new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.0e55f1df", { p0: name }) : ('皮肤没有素材「' + name + '」')));
     const read = async ref => {
         const name = String(ref?.skin ?? '');
         if (!Object.hasOwn(media, name)) throw unavailable(name);
@@ -229,7 +229,7 @@ function skinAssetReader(media = {}) {
     return read;
 }
 // title(text, {menu, selected}): checked where the page's request enters; no menu is a plain title.
-const TITLE_MENU_TEXT = 'title 的 menu 要写 1 到 12 项不空的文字（每项最多 60 字），selected 是正在看的那一项的序号（从 0 起），如 title("特工档案·小林", {menu: ["小林", "阿美"], selected: 0})';
+const TITLE_MENU_TEXT = (globalThis.__dshTavernT?.("stageStatusPanel.958823ec") ?? "title 的 menu 要写 1 到 12 项不空的文字（每项最多 60 字），selected 是正在看的那一项的序号（从 0 起），如 title(\"特工档案·小林\", {menu: [\"小林\", \"阿美\"], selected: 0})");
 function titleMenuOf(menu, selected) {
     if (menu === undefined || menu === null) return null;
     if (!Array.isArray(menu) || !menu.length || menu.length > 12) throw new Error(TITLE_MENU_TEXT);
@@ -263,8 +263,8 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         if (!closed) onState({phase, label: raw?.label || label || '', title, titleMenu, size: raw?.size || size || 'window', figures: raw?.figures || [], shown, ...extra});
     }
     async function answer(method, args) {
-        if (perform !== undefined && !PERFORM_METHODS.has(method)) throw new Error('演出中的页面只能读取、播放声音和结束（close），不能 ' + String(method || ''));
-        if (pluginPanelShowing?.() && !['asset', 'assets', 'title', 'sound', 'toast', 'opening', 'storeGet', 'storeSet'].includes(method)) throw new Error('请先关闭插件面板');
+        if (perform !== undefined && !PERFORM_METHODS.has(method)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.2bb60495", { p0: String(method || '') }) : ('演出中的页面只能读取、播放声音和结束（close），不能 ' + String(method || ''))));
+        if (pluginPanelShowing?.() && !['asset', 'assets', 'title', 'sound', 'toast', 'opening', 'storeGet', 'storeSet'].includes(method)) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.cdddaf18") ?? "请先关闭插件面板"));
         if (method === 'storeGet') return store.get(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'storeSet') return store.set(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'title') {
@@ -274,16 +274,16 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         }
         if (method === 'asset') return await readAsset(args);
         if (method === 'toast') {
-            if (typeof toast !== 'function') throw new Error('舞台提示不可用');
+            if (typeof toast !== 'function') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.a27c6228") ?? "舞台提示不可用"));
             return toast(sessionId, {text: args?.text, type: args?.type, tag: args?.tag});
         }
         if (method === 'assets') return await readAsset.list(String(args?.kind || ''));
         if (method === 'openPluginPanel') {
             const {plugin, panelId: id} = args || {};
             if (typeof plugin !== 'string' || plugin.length > 160 || !plugin || typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id))
-                throw new Error('openPluginPanel 需要插件名和面板 ID');
+                throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.86a73fe8") ?? "openPluginPanel 需要插件名和面板 ID"));
             const panel = onPluginPanel && await findPluginPanel?.(sessionId, plugin, id);
-            if (!panel || closed || !shown) throw new Error('当前卡的舞台插件面板不可用');
+            if (!panel || closed || !shown) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.8d021ab8") ?? "当前卡的舞台插件面板不可用"));
             onPluginPanel({plugin, id, title: panel.title, size: panel.size, ...(panel.stageReader ? {stageReader:true} : {})});
             return {opened: true};
         }
@@ -291,7 +291,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         // stage-plugin-scene.js); the player's own background and music switches stay as they are.
         if (method === 'setScene') return await rpc('setStagePluginScene', {sessionId, scene: args?.scene}, sessionId);
         if (method === 'fillInput') {
-            if (typeof fillInput !== 'function') throw new Error('舞台输入框不可用');
+            if (typeof fillInput !== 'function') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.92426ddb") ?? "舞台输入框不可用"));
             fillInput(sessionId, String(args?.text ?? ''), String(args?.key ?? ''));
             onAction('fill');
             return {filled: true};
@@ -302,9 +302,9 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         if (method === 'settings') { onAction('settings'); return {ok: true}; }
         if (method === 'continue' || method === 'gallery' || method === 'backlog' || method === 'exit') { onAction(method); return {ok: true}; }
         if (method === 'opening' || method === 'startGame') {
-            if (!opening) throw new Error('只有开局页能读取开局和开始游戏');
+            if (!opening) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.7b6fba4a") ?? "只有开局页能读取开局和开始游戏"));
             if (method === 'opening') return (await rpc('readCardOpening', {sessionId, page, userName: String(args?.userName ?? '')}, sessionId))?.opening || null;
-            if (typeof startOpening !== 'function') throw new Error('开始游戏不可用');
+            if (typeof startOpening !== 'function') throw new Error((globalThis.__dshTavernT?.("galStage.cfea20d7") ?? "开始游戏不可用"));
             const choice = args && typeof args === 'object' ? args : {};
             await startOpening(sessionId, {openingId: String(choice.openingId || ''), values: choice.values && typeof choice.values === 'object' ? choice.values : {}, withoutGreeting: choice.withoutGreeting === true});
             return {started: true};
@@ -312,7 +312,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         if (method === 'newGame') {
             // a never-played chat of a card with an opening page is the new game: its opening page takes it from here
             if (saved !== true && openingPage) { onAction('open', openingPage); return {started: true}; }
-            if (typeof newGame !== 'function') throw new Error('新游戏不可用');
+            if (typeof newGame !== 'function') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.91cd22d1") ?? "新游戏不可用"));
             // a never-played chat is the new game: with a 游戏准备 to fill the core opens it and the game made there
             // replaces this chat; with nothing to prepare this chat starts here (as 继续) - never a second chat
             if (saved !== true) {
@@ -321,7 +321,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 onAction(preparing ? 'exit' : 'continue');
                 return {started: true};
             }
-            if (!(typeof confirm === 'function' && await confirm('开始新游戏？\n\n当前这局会保留在游玩记录里，随时可以回来继续。', {confirmText: '开始新游戏', cancelText: '取消'}))) return {started: false};
+            if (!(typeof confirm === 'function' && await confirm((globalThis.__dshTavernT?.("stageStatusPanel.579025b1") ?? "开始新游戏？\n\n当前这局会保留在游玩记录里，随时可以回来继续。"), {confirmText: (globalThis.__dshTavernT?.("sidebar.06f09c64") ?? "开始新游戏"), cancelText: (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")}))) return {started: false};
             if (closed) return {started: false};
             onAction('exit');
             newGame(sessionId);
@@ -336,8 +336,8 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 const sound = skinPage
                     ? typeof ref.skin === 'string' && ref.skin ? {skin: ref.skin} : null
                     : ref.kind === 'sfx' && typeof ref.id === 'string' && ref.id ? {kind: 'sfx', id: ref.id, variant: typeof ref.variant === 'string' ? ref.variant : undefined} : null;
-                if (!sound) throw new Error(skinPage ? 'sound 播皮肤音效要写 {skin: "素材键"}' : 'sound 播本卡音效要写 {kind: "sfx", id}');
-                if (!sfx) throw new Error('舞台音效不可用');
+                if (!sound) throw new Error(skinPage ? (globalThis.__dshTavernT?.("stageStatusPanel.5f424cd3") ?? "sound 播皮肤音效要写 {skin: \"素材键\"}") : (globalThis.__dshTavernT?.("stageStatusPanel.b4ec7824") ?? "sound 播本卡音效要写 {kind: \"sfx\", id}"));
+                if (!sfx) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.01f2710f") ?? "舞台音效不可用"));
                 const url = await soundUrl(sound);
                 if (closed) return {played: false};
                 const name = sound.skin || sound.id;
@@ -345,10 +345,10 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 return {played: true};
             }
             const name = String(args?.name || '');
-            if (!PAGE_SOUNDS.has(name)) throw new Error('sound 只接受 move、confirm、open、close');
+            if (!PAGE_SOUNDS.has(name)) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.de72c385") ?? "sound 只接受 move、confirm、open、close"));
             return {played: sounds?.play(name) === true};
         }
-        throw new Error('卡片页面不支持：' + String(method || ''));
+        throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.52aa076b", { p0: String(method || '') }) : ('卡片页面不支持：' + String(method || ''))));
     }
     function receive(event) {
         const data = event?.data;
@@ -399,7 +399,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 descriptor.ref(node);
             }
             const hidden = descriptor === snap.pendingDocument;
-            item.node.title = raw?.label || label || '页面';
+            item.node.title = raw?.label || label || (globalThis.__dshTavernT?.("stageStatusPanel.06dfb846") ?? "页面");
             if (hidden) item.node.setAttribute('aria-hidden', 'true'); else item.node.removeAttribute('aria-hidden');
             Object.assign(item.node.style, hidden
                 ? {position: 'absolute', inset: '0', opacity: '0', pointerEvents: 'none'}
@@ -459,7 +459,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
             if (heldFaces) current.setFaces(heldFaces);
             stopSignals = signals.subscribe(sessionId, refresh);
         } catch (error) {
-            if (!closed) state('error', {error: String(error?.message || error || '读取失败')});
+            if (!closed) state('error', {error: String(error?.message || error || (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败"))});
         }
     }
     const current = {
@@ -552,7 +552,7 @@ function usePages(sessionId) {
 // setScene moves the game there (插件换场景), as a card page's DshCardPage.setScene does.
 function pluginStage(sessionId, owner, onStart) {
     return Object.freeze({
-        borrow: input => borrows ? borrows.borrow(sessionId, owner, input, {onStart}) : Promise.reject(new Error('舞台没有打开')),
+        borrow: input => borrows ? borrows.borrow(sessionId, owner, input, {onStart}) : Promise.reject(new Error((globalThis.__dshTavernT?.("common.be428349") ?? "舞台没有打开"))),
         setScene: scene => rpc('setStagePluginScene', {sessionId, scene}, sessionId)
     });
 }
@@ -616,7 +616,7 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
             onClose: () => close.current?.(), onEscape: request, onState: setState, onAction: (kind, arg) => act.current?.(kind, arg),
             pluginPanelShowing: () => Boolean(pluginNow.current),
             onPluginPanel: PluginPanel ? selected => {
-                if (coveredNow.current || pluginNow.current) throw new Error('请先关闭当前舞台窗口');
+                if (coveredNow.current || pluginNow.current) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.b5b0b7c9") ?? "请先关闭当前舞台窗口"));
                 if (selected.stageReader && onStageReader && !entry) { onStageReader(selected, pageId); return; }
                 pluginNow.current = selected; setPluginPanel(selected); root.current?.focus();
             } : null});
@@ -652,9 +652,9 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
     // The plugin panel's `stage` (render({stage})): borrow plays a written scene on this stage (lease-borrow.cjs); the page
     // and its panel close once it starts, and the story page shows again when it ends.
     const panelStage = React.useMemo(() => pluginPanel ? pluginStage(sessionId, pluginPanel.plugin, () => close.current?.()) : undefined, [pluginPanel, sessionId]);
-    const label = state.label || '页面';
+    const label = state.label || (globalThis.__dshTavernT?.("stageStatusPanel.06dfb846") ?? "页面");
     const title = pluginPanel?.title || state.title || label;
-    const closeLabel = pluginPanel ? '返回' + label : entry ? '返回主页面' : '关闭' + label;
+    const closeLabel = pluginPanel ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.7329a389", { p0: label }) : ('返回' + label)) : entry ? (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.a1f5fed3", { p0: label }) : ('关闭' + label));
     const pageCloses = !pluginPanel && owned && state.shown && state.phase === 'ready';
     const displaySize = pluginPanel ? pluginPanel.size || 'window' : state.size;
     return h('div', {className: 'fork-gal-status', 'data-size': displaySize, 'data-page': pageId, 'data-entry-page': entry ? '' : undefined, 'data-plugin-panel': pluginPanel ? '' : undefined, 'data-close-control': pageCloses ? 'page' : undefined, 'data-bare': entry && !state.shown && (state.phase === 'loading' || state.phase === 'ready') ? '' : undefined, onClick: event => { event.stopPropagation(); if (event.target === event.currentTarget) request(); },
@@ -672,10 +672,10 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
             pluginPanel ? h('div', {className: 'fork-gal-status-plugin', onContextMenu: event => event.stopPropagation()},
                 h(PluginPanel, {sessionId, plugin:pluginPanel.plugin, id:pluginPanel.id, stagePageId:pageId, stage:panelStage})) : null,
             h('div', {ref: body, className: 'fork-gal-status-body', style:pluginPanel ? {display:'none'} : undefined},
-                state.phase === 'loading' && !entry ? h('p', {className: 'fork-gal-status-note', role: 'status'}, '正在读取' + label + '…') : null,
-                state.phase === 'empty' ? h('p', {className: 'fork-gal-status-note'}, '本卡没有这个页面') : null,
-                state.phase === 'error' ? h('p', {className: 'fork-gal-status-note', role: 'alert'}, label + '读取失败',
-                    h('button', {type: 'button', onClick: () => panel.current?.retry()}, '重试')) : null)));
+                state.phase === 'loading' && !entry ? h('p', {className: 'fork-gal-status-note', role: 'status'}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.e9de4928", { p0: label }) : ('正在读取' + label + '…'))) : null,
+                state.phase === 'empty' ? h('p', {className: 'fork-gal-status-note'}, (globalThis.__dshTavernT?.("stageStatusPanel.925f633e") ?? "本卡没有这个页面")) : null,
+                state.phase === 'error' ? h('p', {className: 'fork-gal-status-note', role: 'alert'}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.bb82ae45", { p0: label }) : (label + '读取失败')),
+                    h('button', {type: 'button', onClick: () => panel.current?.retry()}, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null)));
 }
 
 // A card page performing a moment of the story (卡页面演出): a mod asks the stage (the overlay prop cardPage.perform,
@@ -705,8 +705,8 @@ function Performance({sessionId, pageId, skinPage, cue, calm, region, onEnd}) {
         const current = openCardPage({sessionId, page: pageId, skinPage, perform: {cue, calm: calm === true}, trustedCardMode: trusted, helperContext: helperNow.current, host: () => body.current,
             onClose: () => finish({done: true}), onAction: () => {},
             onState: next => {
-                if (next.phase === 'empty') finish({failed: (skinPage ? '皮肤没有演出页面「' : '本卡没有页面「') + pageId + '」'});
-                else if (next.phase === 'error') finish({failed: next.error || '页面读取失败'});
+                if (next.phase === 'empty') finish({failed: (skinPage ? (globalThis.__dshTavernT?.("stageStatusPanel.39dfa161") ?? "皮肤没有演出页面「") : (globalThis.__dshTavernT?.("stageStatusPanel.e2295579") ?? "本卡没有页面「")) + pageId + '」'});
+                else if (next.phase === 'error') finish({failed: next.error || (globalThis.__dshTavernT?.("stageStatusPanel.cf6bd9ec") ?? "页面读取失败")});
                 else if (next.shown) setShown(true);
             }});
         panel.current = current;

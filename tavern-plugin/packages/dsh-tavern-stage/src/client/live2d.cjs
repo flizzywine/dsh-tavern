@@ -20,7 +20,7 @@ function loadLive2dRuntime(coreUrl) {
         .then(() => window.PIXI ? null : loadPixiRuntime())
         .then(() => window.PIXI && window.PIXI.live2d ? null : script(forkCubismCore.display || vendor + "pixi-live2d-display-cubism4.min.js"))
         .then(() => {
-            if (!window.PIXI || !window.PIXI.live2d) throw new Error("Live2D 运行库不可用");
+            if (!window.PIXI || !window.PIXI.live2d) throw new Error((globalThis.__dshTavernT?.("stageLive2d.c7af29ba") ?? "Live2D 运行库不可用"));
             cubismHeapGuard(window.Live2DCubismCore, window.PIXI.live2d);
             const settings = window.PIXI.live2d.ModelSettings.prototype, resolve = settings.resolveURL;
             // Pixi's legacy URL resolver corrupts blob:http:// into blob:http//.
@@ -37,7 +37,7 @@ function loadLive2dRuntime(coreUrl) {
 
 function live2dLoadError(error) {
     const detail = String(error?.message || error);
-    return "模型加载失败：" + (/^(Network error\.?|Failed to fetch|Load failed)$/i.test(detail) ? "资源读取失败，请重试" : detail);
+    return (globalThis.__dshTavernT?.("stageLive2d.4cd30e54") ?? "模型加载失败：") + (/^(Network error\.?|Failed to fetch|Load failed)$/i.test(detail) ? (globalThis.__dshTavernT?.("stageLive2d.ca8fb647") ?? "资源读取失败，请重试") : detail);
 }
 
 // Placement: x as a fraction of the stage width. The figure canvas of these models is

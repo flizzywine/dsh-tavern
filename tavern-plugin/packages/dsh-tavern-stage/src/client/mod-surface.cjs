@@ -142,7 +142,7 @@ function coreItemPresentation() {
             const value=row.payload;
             return React.createElement(CutinCard,{tone:value.action,
                 // 获得 / 失去 tell the player what happened; a plain show needs no word (「展示」 is the director's op name, not news).
-                label:{gain:'\u83b7\u5f97',lose:'\u5931\u53bb'}[value.action],
+                label:{gain:(globalThis.__dshTavernT?.("storyLedger.aab9ff18") ?? "获得"),lose:(globalThis.__dshTavernT?.("common.e586a196") ?? "失去")}[value.action],
                 // An item variant (灵魂宝石 清澈 / 浑浊) reads as the subtitle; the image is that variant's own (or the tag icon).
                 title:value.name,subtitle:value.variantName || undefined,iconExpected:!!value.media,amount:value.action==='show' ? undefined : value.count,
                 image:media.image ? React.createElement('img',{src:media.image,alt:'',onError:event=>{event.currentTarget.hidden=true;}}) : null});
@@ -283,7 +283,7 @@ function useModPerformances(sessionId,{live,overlay}) {
     const visibleRows=live && !overlay ? rows.slice(0,2) : [];
     const node=visibleRows.length ? h(ItemShowcase,{
         cards:visibleRows.map(row=>({key:row.id,element:row.definition.render(React,row.performance,row.media,{CutinCard:StageCutinCard})})),
-        extra:rows.length>2 ? '\u53e6\u6709 '+(rows.length-2)+' \u9879\u6f14\u51fa' : null}) : null;
+        extra:rows.length>2 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageModSurface.2a09bdce", { p0: rows.length-2 }) : ('\u53e6\u6709 '+(rows.length-2)+' \u9879\u6f14\u51fa')) : null}) : null;
     // Cancelling one page releases its cards; it must not disable later eligible events.
     return {play:controller.play,cancel:()=>controller.reset(live && !overlay),busy:surface.busy,holds:surface.holds,regions:surface.regions,node,visibleRows};
 }

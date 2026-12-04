@@ -43,7 +43,7 @@ const round = (k,label,onClick,props) => React.createElement('button',{type:'but
 const refKey = item => JSON.stringify(item.ref);
 // 回想's filter (全部 | 卡自带 | 自动生成) is this device's choice, never the card's or the save's.
 // So is its order (新的在前 | 旧的在前).
-const SOURCE_KEY = 'dsh-tavern:cg-gallery-source', SOURCES = [['all','全部'],['card','卡自带'],['scene','自动生成']];
+const SOURCE_KEY = 'dsh-tavern:cg-gallery-source', SOURCES = [['all',(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")],['card',(globalThis.__dshTavernT?.("stageGallery.6ab55fbe") ?? "卡自带")],['scene',(globalThis.__dshTavernT?.("stageGallery.3a717034") ?? "自动生成")]];
 const ORDER_KEY = 'dsh-tavern:cg-gallery-order';
 function stored(key, values, fallback) { try { const value = window.localStorage.getItem(key); return values.includes(value) ? value : fallback; } catch (_) { return fallback; } }
 function remember(key, value) { try { window.localStorage.setItem(key, value); } catch (_) {} }
@@ -133,8 +133,8 @@ function CgGalleryImage({image,authority,focus,thumb=false,onAspect}) {
     return h('div',{className:'fork-cg-gallery-picture','data-status':status},
         thumb?null:h('img',{ref:fill,className:'fork-cg-gallery-fill',alt:'',draggable:false,onLoad:onAspect?event=>onAspect(event.currentTarget.naturalWidth/event.currentTarget.naturalHeight):undefined}),
         h('div',{ref:root,className:'fork-cg-stage'},h('img',{draggable:false}),h('img',{draggable:false})),
-        status==='error'?h('span',{className:'fork-cg-gallery-missing',role:'status'},icon('warn'),thumb?null:'素材不可用'):
-        status==='loading'&&!thumb&&Spinner?h('span',{className:'fork-cg-gallery-loading',role:'status','aria-label':'正在载入'},h(Spinner,null)):null);
+        status==='error'?h('span',{className:'fork-cg-gallery-missing',role:'status'},icon('warn'),thumb?null:(globalThis.__dshTavernT?.("modConfigUi.6050a575") ?? "素材不可用")):
+        status==='loading'&&!thumb&&Spinner?h('span',{className:'fork-cg-gallery-loading',role:'status','aria-label':(globalThis.__dshTavernT?.("common.95b55abf") ?? "正在载入")},h(Spinner,null)):null);
 }
 function CgGallery({sessionId,store,onClose,onExit}) {
     const h=React.createElement,root=React.useRef(null),opener=React.useRef(null),lastCell=React.useRef(null),more=React.useRef(null);
@@ -169,7 +169,7 @@ function CgGallery({sessionId,store,onClose,onExit}) {
             // a later page's cursor names the list as its first page was read; the list has changed since (a CG unlocked,
             // a pack written): read it again from the top, once until a later page loads again.
             if(next&&e.code==='REVISION_CONFLICT'&&!reread.current){reread.current=true;void load();return;}
-            setError(e.code==='REVISION_CONFLICT'?'素材目录已改变':'回想没能载入');
+            setError(e.code==='REVISION_CONFLICT'?(globalThis.__dshTavernT?.("stageGallery.3c0d67f4") ?? "素材目录已改变"):(globalThis.__dshTavernT?.("stageGallery.35dcdc49") ?? "回想没能载入"));
         }
         finally {if(!disposed&&token===generation.current)setBusy(false);}
     }
@@ -370,34 +370,34 @@ function CgGallery({sessionId,store,onClose,onExit}) {
                 h('div',{className:'fork-cg-viewer-scrim'}),
                 h('header',{className:'fork-cg-viewer-top'},h('h2',null,item.label),
                     h('div',{className:'fork-cg-viewer-acts'},
-                        item.scene&&openLibrary?round('edit','在素材库中编辑',edit):null,
-                        item.scene?round('remove','删除这张 CG',remove,{'aria-busy':removing==='busy'||undefined}):null,
-                        round('close','关闭',leave)),
-                    removing==='failed'?h('p',{className:'fork-cg-remove-error',role:'alert'},icon('warn'),'没能删除，可以再试一次'):null),
+                        item.scene&&openLibrary?round('edit',(globalThis.__dshTavernT?.("stageGallery.b4d9212e") ?? "在素材库中编辑"),edit):null,
+                        item.scene?round('remove',(globalThis.__dshTavernT?.("stageGallery.67e1984c") ?? "删除这张 CG"),remove,{'aria-busy':removing==='busy'||undefined}):null,
+                        round('close',(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),leave)),
+                    removing==='failed'?h('p',{className:'fork-cg-remove-error',role:'alert'},icon('warn'),(globalThis.__dshTavernT?.("stageGallery.ed71c20d") ?? "没能删除，可以再试一次")):null),
                 // the bottom row: on phones ‹ 差分 构图 › in one line; wider, its parts take their own places (display: contents).
                 h('div',{className:'fork-cg-viewer-bottom'},
-                index>0?round('prev','上一张',()=>go(-1),{className:'fork-cg-round fork-cg-nav is-prev'}):null,
-                index<viewable.length-1?round('next','下一张',()=>go(1),{className:'fork-cg-round fork-cg-nav is-next'}):null,
+                index>0?round('prev',(globalThis.__dshTavernT?.("common.b9f734ae") ?? "上一张"),()=>go(-1),{className:'fork-cg-round fork-cg-nav is-prev'}):null,
+                index<viewable.length-1?round('next',(globalThis.__dshTavernT?.("common.9a3dc99d") ?? "下一张"),()=>go(1),{className:'fork-cg-round fork-cg-nav is-next'}):null,
                 // 差分: a strip of mini pictures, bottom centre; the lit one is shown.
-                item.variants.length>1?h('div',{className:'fork-cg-variants',role:'group','aria-label':'差分'},item.variants.map(v=>h('button',{key:v.key,type:'button',className:'fork-cg-variant','aria-label':v.label,'data-tip':v.label,'aria-pressed':v===shown,onClick:()=>setVariant(v.key)},
+                item.variants.length>1?h('div',{className:'fork-cg-variants',role:'group','aria-label':(globalThis.__dshTavernT?.("common.f611e26f") ?? "差分")},item.variants.map(v=>h('button',{key:v.key,type:'button',className:'fork-cg-variant','aria-label':v.label,'data-tip':v.label,'aria-pressed':v===shown,onClick:()=>setVariant(v.key)},
                     h(CgGalleryImage,{image:v.image,authority,thumb:true})))):null,
-                hints.length?h('div',{className:'fork-cg-crop',role:'group','aria-label':'构图'},
-                    mode('full','完整',!focus,()=>{setFocus(null);setCropOpen(false);}),
-                    mode('zoom','特写',!!focus,()=>{if(many)setCropOpen(!cropOpen);else setFocus(hints[0]);},many?{'aria-haspopup':'menu','aria-expanded':cropOpen}:{}),
-                    cropOpen?h('div',{className:'fork-cg-crop-menu',role:'menu','aria-label':'特写'},hints.map(choice=>h('button',{key:choice.key,type:'button',role:'menuitemradio','aria-checked':focus?.key===choice.key,
+                hints.length?h('div',{className:'fork-cg-crop',role:'group','aria-label':(globalThis.__dshTavernT?.("stageGallery.6fa371b5") ?? "构图")},
+                    mode('full',(globalThis.__dshTavernT?.("worldbookSwitcher.6e6e5811") ?? "完整"),!focus,()=>{setFocus(null);setCropOpen(false);}),
+                    mode('zoom',(globalThis.__dshTavernT?.("stageGallery.5a380a0a") ?? "特写"),!!focus,()=>{if(many)setCropOpen(!cropOpen);else setFocus(hints[0]);},many?{'aria-haspopup':'menu','aria-expanded':cropOpen}:{}),
+                    cropOpen?h('div',{className:'fork-cg-crop-menu',role:'menu','aria-label':(globalThis.__dshTavernT?.("stageGallery.5a380a0a") ?? "特写")},hints.map(choice=>h('button',{key:choice.key,type:'button',role:'menuitemradio','aria-checked':focus?.key===choice.key,
                         onClick:()=>{setFocus(choice);setCropOpen(false);}},icon('check'),choice.label))):null):null)));
     }
     function grid() {
         return h('div',{className:'fork-cg-grid-page'},
-            h('header',{className:'fork-cg-grid-top'},h('h2',null,'回想'),
-                mixed?h('div',{className:'fork-cg-filter',role:'group','aria-label':'筛选'},SOURCES.map(([key,label])=>h('button',{key,type:'button',className:'fork-cg-compose-mode','aria-pressed':filter===key,onClick:()=>pick(key)},label))):null,
-                round('sort',order==='newest'?'新的在前':'旧的在前',flip,{'data-order':order}),
-                round('close','关闭',onClose)),
+            h('header',{className:'fork-cg-grid-top'},h('h2',null,(globalThis.__dshTavernT?.("common.d8350149") ?? "回想")),
+                mixed?h('div',{className:'fork-cg-filter',role:'group','aria-label':(globalThis.__dshTavernT?.("common.dcce9a14") ?? "筛选")},SOURCES.map(([key,label])=>h('button',{key,type:'button',className:'fork-cg-compose-mode','aria-pressed':filter===key,onClick:()=>pick(key)},label))):null,
+                round('sort',order==='newest'?(globalThis.__dshTavernT?.("stageGallery.7b1ee234") ?? "新的在前"):(globalThis.__dshTavernT?.("stageGallery.635abdc4") ?? "旧的在前"),flip,{'data-order':order}),
+                round('close',(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),onClose)),
             h('div',{className:'fork-cg-gallery-body'},
             h('div',{ref:scroller,className:'fork-cg-gallery-scroll'},
-                !busy&&!error&&!items.length&&EmptyState?h(EmptyState,{text:'还没有 CG',icon:'empty'}):null,
+                !busy&&!error&&!items.length&&EmptyState?h(EmptyState,{text:(globalThis.__dshTavernT?.("stageGallery.cee3db50") ?? "还没有 CG"),icon:'empty'}):null,
                 items.length?h('div',{className:'fork-cg-gallery-grid'},items.map(row=>{
-                    const open=row.unlocked&&row.available,label=open?row.label:row.unlocked?'素材不可用':'尚未解锁';
+                    const open=row.unlocked&&row.available,label=open?row.label:row.unlocked?(globalThis.__dshTavernT?.("modConfigUi.6050a575") ?? "素材不可用"):(globalThis.__dshTavernT?.("stageGallery.196b839b") ?? "尚未解锁");
                     return h('button',{key:refKey(row),'data-cg-cell':refKey(row),type:'button',className:'fork-cg-gallery-cell','data-state':open?'open':row.unlocked?'missing':'locked',
                             'aria-label':label,title:open?undefined:label,disabled:!open,onClick:()=>show(row)},
                         open?h(CgGalleryImage,{image:row.variants.find(v=>v.key===row.defaultVariant)?.image,authority,thumb:true}):icon(row.unlocked?'warn':'lock'),
@@ -406,11 +406,11 @@ function CgGallery({sessionId,store,onClose,onExit}) {
                 cursor?h('div',{ref:more,className:'fork-cg-more'},busy&&Spinner?h(Spinner,null):null):null),
             h(GalleryScrollbar,{scroller})));
     }
-    return h('section',{ref:root,tabIndex:-1,role:'dialog','aria-modal':true,'aria-label':'回想',className:'fork-cg-gallery'+(item?' is-viewing':''),
+    return h('section',{ref:root,tabIndex:-1,role:'dialog','aria-modal':true,'aria-label':(globalThis.__dshTavernT?.("common.d8350149") ?? "回想"),className:'fork-cg-gallery'+(item?' is-viewing':''),
             onClick:e=>e.stopPropagation(),onWheel:e=>e.stopPropagation(),onContextMenu:e=>{e.preventDefault();e.stopPropagation();}},
         item?viewer():grid(),
-        busy&&!items.length?h('p',{className:'fork-cg-gallery-wait',role:'status','aria-label':'正在读取回想'},Spinner?h(Spinner,null):null):null,
-        error?h('p',{className:'fork-cg-gallery-error',role:'alert'},icon('warn'),error,h('button',{type:'button',onClick:()=>load()},'刷新')):null);
+        busy&&!items.length?h('p',{className:'fork-cg-gallery-wait',role:'status','aria-label':(globalThis.__dshTavernT?.("stageGallery.c40d3289") ?? "正在读取回想")},Spinner?h(Spinner,null):null):null,
+        error?h('p',{className:'fork-cg-gallery-error',role:'alert'},icon('warn'),error,h('button',{type:'button',onClick:()=>load()},(globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))):null);
 }
 
 return {Gallery:CgGallery, Image:CgGalleryImage, dispose() {

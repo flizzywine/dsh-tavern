@@ -43,11 +43,11 @@ function getTavernLocale() {
 		const snap = tavernLocaleService.getSnapshot();
 		if (snap && snap.active) return normalizeTavernLocale(snap.active);
 	}
+	const cached = readCachedTavernLocale();
+	if (cached) return normalizeTavernLocale(cached);
 	if (typeof document !== "undefined" && document && document.documentElement && document.documentElement.lang) {
 		return normalizeTavernLocale(document.documentElement.lang);
 	}
-	const cached = readCachedTavernLocale();
-	if (cached) return normalizeTavernLocale(cached);
 	if (typeof navigator !== "undefined" && navigator && navigator.language) {
 		return normalizeTavernLocale(navigator.language);
 	}

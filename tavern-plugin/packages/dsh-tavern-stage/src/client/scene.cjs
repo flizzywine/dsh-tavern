@@ -243,7 +243,7 @@ function galCreateScene(host, options, own) {
         const base = state.desc && state.desc.looks || GAL_LOOKS_EMPTY;
         if (!state.preview) return base;
         if (state.preview.base !== base) {
-            const list = base.list.filter(entry => entry.id !== "preview").concat([{ id: "preview", label: "预览", meaning: "", time: false, params: state.preview.params, source: "debug" }]);
+            const list = base.list.filter(entry => entry.id !== "preview").concat([{ id: "preview", label: (globalThis.__dshTavernT?.("skills.de61aa8e") ?? "预览"), meaning: "", time: false, params: state.preview.params, source: "debug" }]);
             state.preview.base = base; state.preview.registry = galLookRegistry(list, base.version * 1000 + (++state.previewCount));
         }
         return state.preview.registry;
@@ -386,7 +386,7 @@ function galCreateScene(host, options, own) {
             }catch(error){asset.destroy();throw error;}
         }).catch(function(error){
             entry.loading=false;entry.failed=true;
-            if(!entry.dead)onError("Spine 模型加载失败："+String(error&&error.message||error));
+            if(!entry.dead)onError((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageScene.923245e1", { p0: String(error&&error.message||error) }) : ("Spine 模型加载失败："+String(error&&error.message||error))));
         });
     }
     // Emotion → track 0, audible voice → track 1; the skeleton only advances while visible.

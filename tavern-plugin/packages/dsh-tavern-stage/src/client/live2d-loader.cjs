@@ -23,10 +23,10 @@ function createStageLive2d({React, host, load = () => import('/api/dsh-tavern/cl
     if (stageLive2dChunk) start(stageLive2dChunk);
     function ready() {
         if (instance) return Promise.resolve(instance);
-        if (disposed) return Promise.reject(new Error('Live2D 模块已卸载'));
+        if (disposed) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageLive2dLoader.2a4014e2") ?? "Live2D 模块已卸载")));
         return loading ||= load().then(chunk => {
             stageLive2dChunk = chunk;
-            if (disposed) throw new Error('Live2D 模块已卸载');
+            if (disposed) throw new Error((globalThis.__dshTavernT?.("stageLive2dLoader.2a4014e2") ?? "Live2D 模块已卸载"));
             return start(chunk);
         }).catch(error => { loading = null; if (!disposed) { failed = true; notify(); } throw error; });
     }

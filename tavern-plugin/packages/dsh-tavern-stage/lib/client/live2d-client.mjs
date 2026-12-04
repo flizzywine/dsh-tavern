@@ -24,19 +24,19 @@ function live2dReadyCore(status) { return status && status.installed !== false &
 RUNTIMES.live2d = { title: "Live2D", store: forkCubismCore, status: "getLive2dRuntime",
     download: "downloadLive2dRuntime", import: () => "importLive2dRuntime",
     installedOf: status => !!live2dReadyCore(status), importable: () => true,
-    consent: { action: "下载并安装…", retry: "重新下载…", title: "下载 Live2D 运行库", confirm: "同意并下载",
-        body: (status, a) => [["从 Live2D 官网和 npm 下载 Cubism Core 与 pixi-live2d-display，保存在这台电脑上，之后离线可用。"],
-            ["继续即表示同意 ", a(status.licenseUrl, "Live2D 专有软件许可"), "（Core）和 ",
-                a(status.displayLicenseUrl, "Live2D 开放软件许可"), "（显示库）。"]],
-        dropLabel: "拖入运行库文件", drop: "或把下载好的 live2dcubismcore.min.js、cubism4.min.js 拖到这里" },
+    consent: { action: (globalThis.__dshTavernT?.("stageCubismCore.8cfc8c6d") ?? "下载并安装…"), retry: (globalThis.__dshTavernT?.("stageCubismCore.caefce85") ?? "重新下载…"), title: (globalThis.__dshTavernT?.("stageCubismCore.f14bda83") ?? "下载 Live2D 运行库"), confirm: (globalThis.__dshTavernT?.("stageCubismCore.95ad929a") ?? "同意并下载"),
+        body: (status, a) => [[(globalThis.__dshTavernT?.("stageCubismCore.0e858e61") ?? "从 Live2D 官网和 npm 下载 Cubism Core 与 pixi-live2d-display，保存在这台电脑上，之后离线可用。")],
+            [(globalThis.__dshTavernT?.("stageCubismCore.54cc359c") ?? "继续即表示同意 "), a(status.licenseUrl, (globalThis.__dshTavernT?.("stageCubismCore.00fa5b44") ?? "Live2D 专有软件许可")), (globalThis.__dshTavernT?.("stageCubismCore.f87e3445") ?? "（Core）和 "),
+                a(status.displayLicenseUrl, (globalThis.__dshTavernT?.("stageCubismCore.f15e3763") ?? "Live2D 开放软件许可")), (globalThis.__dshTavernT?.("stageCubismCore.96310237") ?? "（显示库）。")]],
+        dropLabel: (globalThis.__dshTavernT?.("stageCubismCore.60e35daa") ?? "拖入运行库文件"), drop: (globalThis.__dshTavernT?.("stageCubismCore.860e4a00") ?? "或把下载好的 live2dcubismcore.min.js、cubism4.min.js 拖到这里") },
     pieces: status => [
         { key: "core", name: "Cubism Core", installed: !!status.coreInstalled,
-            links: [{ label: "去官网下载", href: status.downloadUrl }] },
+            links: [{ label: (globalThis.__dshTavernT?.("stageCubismCore.9a8f0f59") ?? "去官网下载"), href: status.downloadUrl }] },
         { key: "display", name: "pixi-live2d-display", installed: !!status.displayInstalled,
-            links: [{ label: "下载官方发布包", href: status.displayDownloadUrl }] }],
-    help: (status, a) => [["Cubism Core 与 pixi-live2d-display 不随应用分发；同意许可后由应用从官方下载一次。"],
-        ["许可：", a(status.licenseUrl, "Live2D 专有软件许可"), "（Core）、",
-            a(status.displayLicenseUrl, "Live2D 开放软件许可"), "（显示库）。"]] };
+            links: [{ label: (globalThis.__dshTavernT?.("stageCubismCore.970d0856") ?? "下载官方发布包"), href: status.displayDownloadUrl }] }],
+    help: (status, a) => [[(globalThis.__dshTavernT?.("stageCubismCore.6f059e68") ?? "Cubism Core 与 pixi-live2d-display 不随应用分发；同意许可后由应用从官方下载一次。")],
+        [(globalThis.__dshTavernT?.("stageCubismCore.46577608") ?? "许可："), a(status.licenseUrl, (globalThis.__dshTavernT?.("stageCubismCore.00fa5b44") ?? "Live2D 专有软件许可")), "（Core）、",
+            a(status.displayLicenseUrl, (globalThis.__dshTavernT?.("stageCubismCore.f15e3763") ?? "Live2D 开放软件许可")), (globalThis.__dshTavernT?.("stageCubismCore.96310237") ?? "（显示库）。")]] };
 // The one Live2D entry (settings, stage notice, model previews).
 function CubismCoreEntry(props) { return React.createElement(RuntimeEntry, { ...props, kind: "live2d" }); }
 
@@ -107,7 +107,7 @@ function loadLive2dRuntime(coreUrl) {
         .then(() => window.PIXI ? null : loadPixiRuntime())
         .then(() => window.PIXI && window.PIXI.live2d ? null : script(forkCubismCore.display || vendor + "pixi-live2d-display-cubism4.min.js"))
         .then(() => {
-            if (!window.PIXI || !window.PIXI.live2d) throw new Error("Live2D 运行库不可用");
+            if (!window.PIXI || !window.PIXI.live2d) throw new Error((globalThis.__dshTavernT?.("stageLive2d.c7af29ba") ?? "Live2D 运行库不可用"));
             cubismHeapGuard(window.Live2DCubismCore, window.PIXI.live2d);
             const settings = window.PIXI.live2d.ModelSettings.prototype, resolve = settings.resolveURL;
             // Pixi's legacy URL resolver corrupts blob:http:// into blob:http//.
@@ -124,7 +124,7 @@ function loadLive2dRuntime(coreUrl) {
 
 function live2dLoadError(error) {
     const detail = String(error?.message || error);
-    return "模型加载失败：" + (/^(Network error\.?|Failed to fetch|Load failed)$/i.test(detail) ? "资源读取失败，请重试" : detail);
+    return (globalThis.__dshTavernT?.("stageLive2d.4cd30e54") ?? "模型加载失败：") + (/^(Network error\.?|Failed to fetch|Load failed)$/i.test(detail) ? (globalThis.__dshTavernT?.("stageLive2d.ca8fb647") ?? "资源读取失败，请重试") : detail);
 }
 
 // Placement: x as a fraction of the stage width. The figure canvas of these models is
@@ -615,7 +615,7 @@ function Live2dFigurePreview(props) {
     const ring = !still && status !== "error" && status !== "missing" && reveal !== "shown";
     return h("div", { ref: root, className: "fork-live2d-preview", "data-status": status, "data-interactive": props.interactive || undefined, role: status === "missing" ? "group" : "img", "aria-label": props.label || "Live2D", "aria-busy": status === "loading" || undefined,
             tabIndex: props.interactive && status === "ready" ? 0 : undefined,
-            title: props.interactive && status === "ready" ? "拖动平移 · 滚轮缩放 · 双击复位" : undefined },
+            title: props.interactive && status === "ready" ? (globalThis.__dshTavernT?.("assetPackFigureUi.8db41248") ?? "拖动平移 · 滚轮缩放 · 双击复位") : undefined },
         under ? h("div", { className: "fork-live2d-preview-fallback" }, under) : null,
         status === "missing" && h(CubismCoreEntry, { request: rpc }),
         h("div", { className: "fork-live2d-preview-canvas", ref: host, "aria-hidden": true, "data-reveal": reveal,

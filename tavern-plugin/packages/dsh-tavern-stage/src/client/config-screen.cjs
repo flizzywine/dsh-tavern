@@ -26,11 +26,11 @@ function useStageMods(sessionId) {
     }, [sessionId]);
     return mods;
 }
-const GAL_CONFIG_TABS = [["sound", "声音"], ["text", "文字"], ["screen", "画面"]];
-const GAL_CONFIG_MODS_TAB = ["mods", "模组"];
+const GAL_CONFIG_TABS = [["sound", (globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音")], ["text", (globalThis.__dshTavernT?.("dataPicker.f4d3dab8") ?? "文字")], ["screen", (globalThis.__dshTavernT?.("stageConfigScreen.bfffd007") ?? "画面")]];
+const GAL_CONFIG_MODS_TAB = ["mods", (globalThis.__dshTavernT?.("common.da121cbc") ?? "模组")];
 // nav.lead line (§18 N32): what each tab holds, one line under the tabs; the 模组 tab of one mod says the mod's own (its
 // section's desc).
-const GAL_CONFIG_LEADS = { sound: "音量与配音。", text: "阅读节奏与字体。", screen: "外观与效果。", mods: "已启用模组的舞台设置。" };
+const GAL_CONFIG_LEADS = { sound: (globalThis.__dshTavernT?.("stageConfigScreen.8bd7c356") ?? "音量与配音。"), text: (globalThis.__dshTavernT?.("stageConfigScreen.8634c942") ?? "阅读节奏与字体。"), screen: (globalThis.__dshTavernT?.("stageConfigScreen.e9de87ab") ?? "外观与效果。"), mods: (globalThis.__dshTavernT?.("stageConfigScreen.1f203352") ?? "已启用模组的舞台设置。") };
 // The surface's drawn control looks, read from the stage's marks (stageSkinConfigSurface writes them) and followed while open.
 // toggleArt: the skin draws its toggles - a toggle plate (every width) or the art CONFIG's toggle images (wide stages,
 // theme.css «art CONFIG» at 641px and up) - so they stay switches; without it a toggle is the 关 | 开 segmented choice.
@@ -136,7 +136,7 @@ function GalConfigScreen(props) {
     const page = tab === "mods" ? sections.map(section => h(section.Component, { key: section.label, rpc, sessionId: props.sessionId, compact })) : tab === "sound" ? h(GalConfigSound, props) : tab === "text" ? h(GalConfigText, props) : h(GalConfigScreenTab, props);
     const lead = tab === "mods" && sections.length === 1 && sections[0].desc || GAL_CONFIG_LEADS[tab];
     // one small, quiet ✕ at the end of the header row, inside the sheet, in both layouts.
-    const close = h("button", { type: "button", className: "fork-gal-config-close", title: "关闭（Esc / 右键）", "aria-label": "关闭设置", onClick: props.onClose }, h(Icon, { name: "close", size: compact ? 22 : 20 }));
+    const close = h("button", { type: "button", className: "fork-gal-config-close", title: (globalThis.__dshTavernT?.("stageConfigScreen.6d77abfe") ?? "关闭（Esc / 右键）"), "aria-label": (globalThis.__dshTavernT?.("stageConfigScreen.7346c035") ?? "关闭设置"), onClick: props.onClose }, h(Icon, { name: "close", size: compact ? 22 : 20 }));
     return h("div", { ref: root, className: "fork-gal-config", "data-leaving": props.leaving || undefined, inert: props.leaving || undefined, "data-layout": compact ? "compact" : "wide", role: "dialog", "aria-modal": "true", "aria-labelledby": "fork-gal-config-title",
         onClick: event => event.stopPropagation(), onWheel: event => event.stopPropagation(), onKeyDown,
         onContextMenu: event => { event.preventDefault(); event.stopPropagation(); props.onClose(); } },
@@ -145,9 +145,9 @@ function GalConfigScreen(props) {
             // no inner frame line (no box in box); this layer only carries the corner sparkles.
             h("i", { className: "fork-gal-config-frame", "aria-hidden": true }),
             h("header", { className: "fork-gal-config-head" },
-                h("h2", { id: "fork-gal-config-title", className: "fork-gal-config-title" }, h("i", { className: "fork-gal-config-gem", "aria-hidden": true }), h("b", null, "设置")),
+                h("h2", { id: "fork-gal-config-title", className: "fork-gal-config-title" }, h("i", { className: "fork-gal-config-gem", "aria-hidden": true }), h("b", null, (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"))),
                 close),
-            h("nav", { className: "fork-gal-config-tabs", style:compact ? {gridTemplateColumns:'repeat(' + tabs.length + ', minmax(0, 1fr))'} : undefined, role: "tablist", "aria-orientation": compact ? "horizontal" : "vertical", "aria-label": "设置分类" },
+            h("nav", { className: "fork-gal-config-tabs", style:compact ? {gridTemplateColumns:'repeat(' + tabs.length + ', minmax(0, 1fr))'} : undefined, role: "tablist", "aria-orientation": compact ? "horizontal" : "vertical", "aria-label": (globalThis.__dshTavernT?.("stageConfigScreen.f7bbde69") ?? "设置分类") },
                 tabs.map(([id, label]) => h("button", { key: id, ref: node => { tabRefs.current[id] = node; }, type: "button", role: "tab", id: "fork-gal-config-tab-" + id,
                     "aria-selected": tab === id, "aria-controls": "fork-gal-config-page", tabIndex: tab === id ? 0 : -1, className: "fork-gal-config-tab" + (tab === id ? " is-on" : ""),
                     onClick: () => choose(id), onKeyDown: onTabKey },
@@ -157,7 +157,7 @@ function GalConfigScreen(props) {
             h("section", { id: "fork-gal-config-page", className: "fork-gal-config-page", role: "tabpanel", "aria-labelledby": "fork-gal-config-tab-" + tab, "aria-describedby": "fork-gal-config-lead", "data-tab": tab },
                 h(GalConfigLooks.Provider, { value: looks }, page))),
         // hints (§18 N32): the key guide as stickers beside the frame, drawn only by a surface that asks for it (theme.css).
-        h("div", { className: "fork-gal-config-hints", "aria-hidden": true }, h("span", null, h("kbd", null, "Esc"), " 返回"), h("span", null, h("kbd", null, "Enter"), " 决定")));
+        h("div", { className: "fork-gal-config-hints", "aria-hidden": true }, h("span", null, h("kbd", null, "Esc"), (globalThis.__dshTavernT?.("stageConfigScreen.5b9d8d04") ?? " 返回")), h("span", null, h("kbd", null, "Enter"), (globalThis.__dshTavernT?.("stageConfigScreen.c1f06210") ?? " 决定"))));
 }
 
 return {Screen:GalConfigScreen, select(tab){if(!disposed)galConfigLastTab=tab;},dispose(){

@@ -8,7 +8,7 @@ function createStageSkinButtons({React, foreground:forkForeground, ResizeObserve
 // (--art-u, theme.css「stage skin: art」); on phones in one touch-sized unit, all hanging from the top edge (ntop). Enter / Space
 // act on a keyboard-focused button and never also turn the page; after a pointer press they page (the stage's key guard,
 // galKeyboardFocus in gal-stage.js).
-const STAGE_SKIN_BUTTON_LABELS = {backlog: "履历（L）", auto: "自动翻页（A）", skip: "跳过", menu: "菜单（Esc）", keys: "快捷键"};
+const STAGE_SKIN_BUTTON_LABELS = {backlog: (globalThis.__dshTavernT?.("common.980da7d7") ?? "履历（L）"), auto: (globalThis.__dshTavernT?.("common.82d3ea01") ?? "自动翻页（A）"), skip: (globalThis.__dshTavernT?.("transfer.31a98593") ?? "跳过"), menu: (globalThis.__dshTavernT?.("common.ba067d31") ?? "菜单（Esc）"), keys: (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键")};
 // a button with a tint mask (the SKIP frame) carries its image and mask
 // (--art-btn-img / --art-btn-tint): theme.css recolours the masked part with the speaker's colour as it does the box trim.
 // a button with a hint (art.buttons.*.hint) shows its action's real
@@ -62,11 +62,11 @@ function StageSkinButtons({buttons, decor = [], keyCaps, auto, skipping, atEnd, 
     const on = {auto: Boolean(auto), skip: Boolean(skipping), keys: Boolean(keysOpen)};
     const run = {backlog: onBacklog, auto: onAuto, skip: onSkip, menu: onMenu, keys: onKeys};
     const place = item => ({ "--art-bw": item.width, "--art-bh": item.height, ...("top" in item ? { "--art-top": item.top } : { "--art-by": item.bottom }), ...("ntop" in item ? { "--art-ntop": item.ntop } : null), ...("left" in item ? { "--art-left": item.left } : { "--art-right": item.right }) });
-    return h("div", { ref: dock, className: "fork-stage-skin-buttons", role: buttons.length ? "toolbar" : undefined, "aria-label": buttons.length ? "舞台快捷按钮" : undefined, onClick: event => event.stopPropagation() },
+    return h("div", { ref: dock, className: "fork-stage-skin-buttons", role: buttons.length ? "toolbar" : undefined, "aria-label": buttons.length ? (globalThis.__dshTavernT?.("stageSkinButtons.e4a6bc8f") ?? "舞台快捷按钮") : undefined, onClick: event => event.stopPropagation() },
         decor.map((item, index) => h("img", { key: "decor-" + index, className: "fork-stage-skin-decor", src: item.url, alt: "", "aria-hidden": true, draggable: false, style: place(item) })),
         buttons.map(button => {
             const lit = on[button.action] === true, menu = button.action === "menu", keys = button.action === "keys";
-            const label = button.action === "auto" && lit ? "停止自动（A）" : button.action === "skip" && lit ? "停止跳过" : STAGE_SKIN_BUTTON_LABELS[button.action];
+            const label = button.action === "auto" && lit ? (globalThis.__dshTavernT?.("common.0e5969c9") ?? "停止自动（A）") : button.action === "skip" && lit ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : STAGE_SKIN_BUTTON_LABELS[button.action];
             const cap = button.hint && keyCaps ? keyCaps[button.hint.action] || null : null;
             // data-action is also the stage's skip-control mark (GAL_SKIP_CONTROL): a press here toggles, it is not a stop.
             // data-on-art: the button has its own lit image; without one the pressed look is theme.css's (stage skin: art).

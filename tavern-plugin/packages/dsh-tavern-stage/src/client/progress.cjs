@@ -7,8 +7,8 @@ function createStageProgress({React, performance, setTimeout, clearTimeout}) {
 // ends within STAGE_LOAD_SHOW_MS never shows; a failed item is named once the load settles and the stage carries on.
 // Panels without countable work use PanelLoading: placeholders shaped like the page, then the elapsed seconds after 2 s.
 const STAGE_LOAD_SHOW_MS = 300, STAGE_LOAD_MIN_MS = 500, STAGE_LOAD_FADE_MS = 250, STAGE_LOAD_ERROR_MS = 4000;
-const STAGE_LOAD_KINDS = [['background', '背景'], ['figure', '立绘'], ['avatars', '头像'], ['cg', 'CG'], ['music', '音乐'],
-    ['ambience', '环境音'], ['widgets', '组件'], ['performance', '演出组合']];
+const STAGE_LOAD_KINDS = [['background', (globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景")], ['figure', (globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘")], ['avatars', (globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像")], ['cg', 'CG'], ['music', (globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐")],
+    ['ambience', (globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音")], ['widgets', (globalThis.__dshTavernT?.("stageProgress.7359f06c") ?? "组件")], ['performance', (globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合")]];
 const STAGE_LOAD_LABEL = Object.fromEntries(STAGE_LOAD_KINDS);
 // the entry veil names the step that is really running, in this
 // order when several run at once. Each is one of the runner's real groups (a figure split by form: a Live2D / Spine bundle
@@ -16,9 +16,9 @@ const STAGE_LOAD_LABEL = Object.fromEntries(STAGE_LOAD_KINDS);
 // counts: a step that fetches and decodes more weighs more. Before the items are known the host is replaying the direction
 // to this page (the read); after they settle the stage draws its first frame (fonts, images, the scene) - each owns a share.
 const STAGE_LOAD_STEPS = ['background', 'model:live2d', 'model:spine', 'figure', 'avatars', 'cg', 'music', 'ambience', 'widgets', 'performance'];
-const STAGE_LOAD_STEP_LINES = {background: '正在铺设背景', 'model:live2d': '正在唤醒 Live2D 模型', 'model:spine': '正在唤醒 Spine 模型',
-    figure: '正在展开立绘', avatars: '正在描绘头像', cg: '正在冲印 CG', music: '正在装填 BGM', ambience: '正在铺开环境音', widgets: '正在摆放小组件',
-    performance: '正在准备演出组合'};
+const STAGE_LOAD_STEP_LINES = {background: (globalThis.__dshTavernT?.("stageProgress.abfffe90") ?? "正在铺设背景"), 'model:live2d': (globalThis.__dshTavernT?.("stageProgress.dd029979") ?? "正在唤醒 Live2D 模型"), 'model:spine': (globalThis.__dshTavernT?.("stageProgress.c77e16a8") ?? "正在唤醒 Spine 模型"),
+    figure: (globalThis.__dshTavernT?.("stageProgress.6d3e3358") ?? "正在展开立绘"), avatars: (globalThis.__dshTavernT?.("stageProgress.302e0d02") ?? "正在描绘头像"), cg: (globalThis.__dshTavernT?.("stageProgress.b2e696c2") ?? "正在冲印 CG"), music: (globalThis.__dshTavernT?.("stageProgress.bd4e1196") ?? "正在装填 BGM"), ambience: (globalThis.__dshTavernT?.("stageProgress.b08c0ef5") ?? "正在铺开环境音"), widgets: (globalThis.__dshTavernT?.("stageProgress.56e022a2") ?? "正在摆放小组件"),
+    performance: (globalThis.__dshTavernT?.("stageProgress.537be52d") ?? "正在准备演出组合")};
 const STAGE_LOAD_WEIGHTS = {background: 3, 'model:live2d': 4, 'model:spine': 4, figure: 2, avatars: .5, cg: 2, music: 1.5, ambience: 1, widgets: 1, performance: 1.5};
 const STAGE_LOAD_READ_SHARE = .12, STAGE_LOAD_DRAW_SHARE = .08, STAGE_LOAD_THROTTLE_MS = 120;
 const stageLoadStep = item => item.kind === 'figure' && (item.form === 'live2d' || item.form === 'spine') ? 'model:' + item.form : item.kind;
@@ -152,23 +152,23 @@ function stageLoadFailureText(failed, nameOf) {
         return STAGE_LOAD_LABEL[item.kind] + (name ? '「' + name + '」' : '');
     });
     const unique = [...new Set(names)];
-    return (unique.length > 2 ? unique.slice(0, 2).join('、') + ' 等 ' + failed.length + ' 项' : unique.join('、')) + '没能载入';
+    return (unique.length > 2 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageProgress.cebb5c14", { p0: unique.slice(0, 2).join('、'), p1: failed.length }) : (unique.slice(0, 2).join('、') + ' 等 ' + failed.length + ' 项')) : unique.join('、')) + (globalThis.__dshTavernT?.("stageProgress.3dbc0a91") ?? "没能载入");
 }
 function stageLoadText(view, nameOf) {
     if (view.endedAt !== null && view.failed.length) return stageLoadFailureText(view.failed, nameOf);
-    if (view.phase === 'read') return '读取场景…';
-    if (!view.kind) return '载入完成';
-    return '载入' + view.kindLabel + ' ' + view.kindSettled + '/' + view.kindTotal;
+    if (view.phase === 'read') return (globalThis.__dshTavernT?.("stageProgress.47f18492") ?? "读取场景…");
+    if (!view.kind) return (globalThis.__dshTavernT?.("stageProgress.b51363a9") ?? "载入完成");
+    return (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageProgress.419412e4", { p0: view.kindLabel, p1: view.kindSettled, p2: view.kindTotal }) : ('载入' + view.kindLabel + ' ' + view.kindSettled + '/' + view.kindTotal));
 }
 
 // The entry veil's line at a moment: {key, line, detail, fraction}. key changes with the step (the line cross-fades then);
 // the count follows the item being worked on; fraction is the weighted share of the work that has really finished.
 function stageLoadEntryLine(view, nameOf, fallback) {
     if (!view) return {key: 'wait', line: fallback, detail: '', fraction: 0};
-    if (view.phase === 'read') return {key: 'read', line: '正在复原导演分镜', detail: '', fraction: 0};
+    if (view.phase === 'read') return {key: 'read', line: (globalThis.__dshTavernT?.("stageProgress.526cc87d") ?? "正在复原导演分镜"), detail: '', fraction: 0};
     const media = STAGE_LOAD_READ_SHARE + (1 - STAGE_LOAD_READ_SHARE - STAGE_LOAD_DRAW_SHARE) * (view.weight ? view.weightSettled / view.weight : 1);
-    if (!view.step || view.endedAt !== null) return {key: 'draw', line: '正在点亮舞台', detail: '', fraction: media};
-    const base = view.step === 'background' && view.skin ? '正在铺设背景与舞台皮肤' : STAGE_LOAD_STEP_LINES[view.step];
+    if (!view.step || view.endedAt !== null) return {key: 'draw', line: (globalThis.__dshTavernT?.("stageProgress.6bd7b97a") ?? "正在点亮舞台"), detail: '', fraction: media};
+    const base = view.step === 'background' && view.skin ? (globalThis.__dshTavernT?.("stageProgress.aa108485") ?? "正在铺设背景与舞台皮肤") : STAGE_LOAD_STEP_LINES[view.step];
     const count = view.stepTotal > 1 ? '（' + Math.min(view.stepSettled + 1, view.stepTotal) + '/' + view.stepTotal + '）' : '';
     const name = view.stepItem?.alias && nameOf ? nameOf(view.stepItem.alias) : '';
     return {key: view.step, line: base + count, detail: name ? name + (view.stepItem.outfit ? ' · ' + view.stepItem.outfit : '') : '', fraction: media};
@@ -211,7 +211,7 @@ function StageLoadProgress({progress, nameOf}) {
 }
 function StageLoadTrack({view, text}) {
     const h = React.createElement, determinate = view.phase === 'media';
-    return h('span', {className: 'fork-gal-load-track', role: 'progressbar', 'aria-label': '载入进度', 'aria-valuemin': 0,
+    return h('span', {className: 'fork-gal-load-track', role: 'progressbar', 'aria-label': (globalThis.__dshTavernT?.("stageProgress.4b2e7137") ?? "载入进度"), 'aria-valuemin': 0,
         'aria-valuemax': determinate ? view.total : undefined, 'aria-valuenow': determinate ? view.settled : undefined, 'aria-valuetext': text},
         h('i', {style: determinate ? {width: (view.total ? 100 * view.settled / view.total : 100).toFixed(1) + '%'} : undefined}));
 }
@@ -251,7 +251,7 @@ function StageLoadLine({progress, fallback, nameOf, revealed}) {
             leaving && leaving.key !== now.key ? h('span', {key: 'out:' + leaving.key, className: 'is-out', 'aria-hidden': true}, leaving.line) : null,
             h('span', {key: 'in:' + now.key, className: 'is-in'}, now.line)),
         h('span', {className: 'fork-gal-entry-detail'}, now.detail || '\u00a0'),
-        h('span', {className: 'fork-gal-load-track', role: 'progressbar', 'aria-label': '载入进度', 'aria-valuemin': 0, 'aria-valuemax': 100,
+        h('span', {className: 'fork-gal-load-track', role: 'progressbar', 'aria-label': (globalThis.__dshTavernT?.("stageProgress.4b2e7137") ?? "载入进度"), 'aria-valuemin': 0, 'aria-valuemax': 100,
             'aria-valuenow': percent, 'aria-valuetext': now.line + ' ' + percent + '%'}, h('i', {style: {width: (reached.current * 100).toFixed(1) + '%'}})));
 }
 

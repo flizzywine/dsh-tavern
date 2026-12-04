@@ -759,7 +759,7 @@ function own(cleanup) {
     return stop;
 }
 function StageEnterHere(props) {
-    return React.createElement('button', { type: 'button', className: 'fork-stage-enter-here', 'aria-label': '从这里进入舞台', title: '从这里进入舞台',
+    return React.createElement('button', { type: 'button', className: 'fork-stage-enter-here', 'aria-label': (globalThis.__dshTavernT?.("stageChatEntry.f2b90f76") ?? "从这里进入舞台"), title: (globalThis.__dshTavernT?.("stageChatEntry.f2b90f76") ?? "从这里进入舞台"),
         onClick: event => { event.preventDefault(); event.stopPropagation(); galEnter(props.sessionId, props.target || { turn: props.turn, para: props.para }); } });
 }
 function StageParagraph(props) {
@@ -799,7 +799,7 @@ function galParagraphTargets(blocks, texts, base = 0) {
 function stageEntryButton(doc) {
     const button = doc.createElement('button');
     button.type = 'button'; button.className = 'fork-stage-enter-here';
-    button.setAttribute('aria-label', '从这里进入舞台'); button.title = '从这里进入舞台';
+    button.setAttribute('aria-label', (globalThis.__dshTavernT?.("stageChatEntry.f2b90f76") ?? "从这里进入舞台")); button.title = (globalThis.__dshTavernT?.("stageChatEntry.f2b90f76") ?? "从这里进入舞台");
     return button;
 }
 function StageMarkdown(props) {
@@ -885,20 +885,20 @@ function own(cleanup) {
     return stop;
 }
 function galMenuItems(options) {
-    const items = [{ id: "resume", label: "回到舞台", title: "回到舞台（Esc）" }];
+    const items = [{ id: "resume", label: (globalThis.__dshTavernT?.("common.42352ad7") ?? "回到舞台"), title: (globalThis.__dshTavernT?.("stageMenu.63666fe8") ?? "回到舞台（Esc）") }];
     const controls = new Set(options?.controls || []);
-    items.push({ id: "backlog", label: "履历", title: "履历（L / 滚轮向上）" });
-    if (controls.has("auto")) items.push({ id: "auto", label: options.auto ? "停止自动" : "自动", title: "自动翻页（A）", on: Boolean(options.auto) });
-    if (controls.has("skip")) items.push({ id: "skip", label: options.skipping ? "停止跳过" : "跳过", title: "跳过（按住 Ctrl 快进）", on: Boolean(options.skipping), disabled: Boolean(options.atEnd) && !options.skipping });
+    items.push({ id: "backlog", label: (globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历"), title: (globalThis.__dshTavernT?.("stageMenu.9225ec54") ?? "履历（L / 滚轮向上）") });
+    if (controls.has("auto")) items.push({ id: "auto", label: options.auto ? (globalThis.__dshTavernT?.("stageMenu.26d247de") ?? "停止自动") : (globalThis.__dshTavernT?.("common.4afad877") ?? "自动"), title: (globalThis.__dshTavernT?.("common.82d3ea01") ?? "自动翻页（A）"), on: Boolean(options.auto) });
+    if (controls.has("skip")) items.push({ id: "skip", label: options.skipping ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : (globalThis.__dshTavernT?.("transfer.31a98593") ?? "跳过"), title: (globalThis.__dshTavernT?.("common.5171c625") ?? "跳过（按住 Ctrl 快进）"), on: Boolean(options.skipping), disabled: Boolean(options.atEnd) && !options.skipping });
     for (const page of options?.pages || []) if (page.menu) items.push({ id: "page:" + page.id, label: page.label,
         ...(page.shortcut ? { title: page.label + "（" + page.shortcut.toUpperCase() + "）" } : {}) });
-    items.push({ id: "gallery", label: "回想", title: "回想（CG 图库）" });
-    if (options?.historical) items.push({ id: "latest", label: "跳到最新一轮",
-        note: Number.isInteger(options.latestTurn) && options.latestTurn > 0 ? "第 " + options.latestTurn + " 轮" : "", title: "跳到最新一轮的最新一页" });
-    else items.push({ id: "regenerate", label: "重新生成", disabled: Boolean(options?.busy) });
-    items.push({ id: "config", label: "设置", title: "设置" },
-        ...(options?.touch ? [] : [{ id: "keys", label: "快捷键", title: "快捷键" }]),
-        { id: "leave", label: "返回主页面", title: "离开舞台，回到聊天（保留阅读位置）", separated: true });
+    items.push({ id: "gallery", label: (globalThis.__dshTavernT?.("common.d8350149") ?? "回想"), title: (globalThis.__dshTavernT?.("stageMenu.027bc9a7") ?? "回想（CG 图库）") });
+    if (options?.historical) items.push({ id: "latest", label: (globalThis.__dshTavernT?.("stageMenu.7ef4319e") ?? "跳到最新一轮"),
+        note: Number.isInteger(options.latestTurn) && options.latestTurn > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f42378a0", { p0: options.latestTurn }) : ("第 " + options.latestTurn + " 轮")) : "", title: (globalThis.__dshTavernT?.("stageMenu.f653c16c") ?? "跳到最新一轮的最新一页") });
+    else items.push({ id: "regenerate", label: (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), disabled: Boolean(options?.busy) });
+    items.push({ id: "config", label: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置") },
+        ...(options?.touch ? [] : [{ id: "keys", label: (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键"), title: (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键") }]),
+        { id: "leave", label: (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), title: (globalThis.__dshTavernT?.("stageMenu.782e7758") ?? "离开舞台，回到聊天（保留阅读位置）"), separated: true });
     return items;
 }
 function galMenuStep(index, count, key, shift) {
@@ -1043,17 +1043,17 @@ function GalMenu(props) {
         onWheel: event => event.stopPropagation(),
         onContextMenu: event => { event.preventDefault(); event.stopPropagation(); dismiss(); } },
         regenerateOpen && props.Regenerate ? h(props.Regenerate, { sessionId: props.sessionId, useChat: props.useChat, waitLines: props.waitLines, turn: props.latestTurn, busy, historical: props.historical, onBusy: setRegenerateBusy, onClose: closeRegenerate }) : null,
-        h("div", { hidden: regenerateOpen, className: "fork-gal-menu-panel fk-surface", "data-level": "stage-panel", role: "menu", "aria-orientation": "vertical", "aria-label": "舞台菜单", onClick: event => event.stopPropagation() },
+        h("div", { hidden: regenerateOpen, className: "fork-gal-menu-panel fk-surface", "data-level": "stage-panel", role: "menu", "aria-orientation": "vertical", "aria-label": (globalThis.__dshTavernT?.("stageMenu.c595b847") ?? "舞台菜单"), onClick: event => event.stopPropagation() },
             h("i", { className: "fork-gal-menu-ornament", "aria-hidden": true }),
             h("i", { className: "fork-gal-menu-frame", "aria-hidden": true }),
             h("div", { className: "fork-gal-menu-head", "aria-hidden": true },
-                h("i", { className: "fork-gal-menu-gem is-title" }), h("b", null, "菜单")),
+                h("i", { className: "fork-gal-menu-gem is-title" }), h("b", null, (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"))),
             h("div", { ref: listRef, className: "fork-gal-menu-list", role: "presentation", style: { "--n": items.length }, "data-more": more || undefined, onScroll: measureMore }, children),
             h("i", { className: "fork-gal-menu-more", "data-edge": "up", "aria-hidden": true }),
             h("i", { className: "fork-gal-menu-more", "data-edge": "down", "aria-hidden": true }),
-            h("div", { className: "fork-gal-menu-strip", "data-show": "title", "aria-hidden": true }, word("菜单", props.titleLetter === "ransom")),
+            h("div", { className: "fork-gal-menu-strip", "data-show": "title", "aria-hidden": true }, word((globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), props.titleLetter === "ransom")),
             h("div", { className: "fork-gal-menu-strip", "data-show": "info", "aria-hidden": true }, items[active] ? items[active].title || items[active].label : ""),
-            h("div", { className: "fork-gal-menu-strip", "data-show": "keys", "aria-hidden": true }, "Esc：返回　Enter：决定")));
+            h("div", { className: "fork-gal-menu-strip", "data-show": "keys", "aria-hidden": true }, (globalThis.__dshTavernT?.("stageMenu.a350d7cc") ?? "Esc：返回　Enter：决定"))));
 }
 return {Menu:GalMenu, items:galMenuItems, step:galMenuStep, dispose() {
     if (disposed) return;
@@ -1660,7 +1660,7 @@ return {useLeave:useSkinLeave, useSweep:useSkinSweep, useParts:useSkinParts, Swe
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createStageTransitions};
         'use strict';
 function createStageSkinButtons({React, foreground:forkForeground, ResizeObserver, MutationObserver}) {
-const STAGE_SKIN_BUTTON_LABELS = {backlog: "履历（L）", auto: "自动翻页（A）", skip: "跳过", menu: "菜单（Esc）", keys: "快捷键"};
+const STAGE_SKIN_BUTTON_LABELS = {backlog: (globalThis.__dshTavernT?.("common.980da7d7") ?? "履历（L）"), auto: (globalThis.__dshTavernT?.("common.82d3ea01") ?? "自动翻页（A）"), skip: (globalThis.__dshTavernT?.("transfer.31a98593") ?? "跳过"), menu: (globalThis.__dshTavernT?.("common.ba067d31") ?? "菜单（Esc）"), keys: (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键")};
 function useTimerDock(docked) {
     const ref = React.useRef(null);
     React.useLayoutEffect(() => {
@@ -1700,11 +1700,11 @@ function StageSkinButtons({buttons, decor = [], keyCaps, auto, skipping, atEnd, 
     const on = {auto: Boolean(auto), skip: Boolean(skipping), keys: Boolean(keysOpen)};
     const run = {backlog: onBacklog, auto: onAuto, skip: onSkip, menu: onMenu, keys: onKeys};
     const place = item => ({ "--art-bw": item.width, "--art-bh": item.height, ...("top" in item ? { "--art-top": item.top } : { "--art-by": item.bottom }), ...("ntop" in item ? { "--art-ntop": item.ntop } : null), ...("left" in item ? { "--art-left": item.left } : { "--art-right": item.right }) });
-    return h("div", { ref: dock, className: "fork-stage-skin-buttons", role: buttons.length ? "toolbar" : undefined, "aria-label": buttons.length ? "舞台快捷按钮" : undefined, onClick: event => event.stopPropagation() },
+    return h("div", { ref: dock, className: "fork-stage-skin-buttons", role: buttons.length ? "toolbar" : undefined, "aria-label": buttons.length ? (globalThis.__dshTavernT?.("stageSkinButtons.e4a6bc8f") ?? "舞台快捷按钮") : undefined, onClick: event => event.stopPropagation() },
         decor.map((item, index) => h("img", { key: "decor-" + index, className: "fork-stage-skin-decor", src: item.url, alt: "", "aria-hidden": true, draggable: false, style: place(item) })),
         buttons.map(button => {
             const lit = on[button.action] === true, menu = button.action === "menu", keys = button.action === "keys";
-            const label = button.action === "auto" && lit ? "停止自动（A）" : button.action === "skip" && lit ? "停止跳过" : STAGE_SKIN_BUTTON_LABELS[button.action];
+            const label = button.action === "auto" && lit ? (globalThis.__dshTavernT?.("common.0e5969c9") ?? "停止自动（A）") : button.action === "skip" && lit ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : STAGE_SKIN_BUTTON_LABELS[button.action];
             const cap = button.hint && keyCaps ? keyCaps[button.hint.action] || null : null;
             const phone = button.narrow || null;
             const off = button.action === "skip" && atEnd && !lit, src = off && button.disabled ? button.disabled : lit && button.on ? button.on : button.url;
@@ -1749,7 +1749,7 @@ return {SkinButtons:StageSkinButtons, decorClip:galDecorClip, clipStageDecor:gal
 if (typeof module !== "undefined" && typeof window === "undefined") module.exports = {createStageSkinButtons};
         'use strict';
 function createStageControls() {
-const GAL_SHORTCUTS = [['自动', 'A', 'auto'], ['跳过', '按住 Ctrl', 'skip', 'Ctrl'], ['隐藏', 'H', 'hide'], ['履历', 'L', 'backlog'], ['重播配音', 'V', 'replay'], ['菜单', 'Esc', 'menu'], ['重新生成', 'G', 'regenerate'], ['回聊天', 'F12', 'exit']];
+const GAL_SHORTCUTS = [[(globalThis.__dshTavernT?.("common.4afad877") ?? "自动"), 'A', 'auto'], [(globalThis.__dshTavernT?.("transfer.31a98593") ?? "跳过"), (globalThis.__dshTavernT?.("stageControls.4fc1bb0a") ?? "按住 Ctrl"), 'skip', 'Ctrl'], [(globalThis.__dshTavernT?.("stageControls.bb0e7e01") ?? "隐藏"), 'H', 'hide'], [(globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历"), 'L', 'backlog'], [(globalThis.__dshTavernT?.("voice.5f178498") ?? "重播配音"), 'V', 'replay'], [(globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), 'Esc', 'menu'], [(globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), 'G', 'regenerate'], [(globalThis.__dshTavernT?.("stageControls.9befa80a") ?? "回聊天"), 'F12', 'exit']];
 function galShortcuts(options) {
     const pages = (options?.pages || []).filter(page => page.shortcut).map(page => [page.label, page.shortcut.toUpperCase(), 'page:' + page.id]);
     return [...GAL_SHORTCUTS.slice(0, 4), ...pages, ...GAL_SHORTCUTS.slice(4)];
@@ -1860,14 +1860,14 @@ function useNameConflicts(sessionId, key) {
     }, [sessionId, key]);
     return value.sessionId === sessionId ? value.conflicts : [];
 }
-const GAL_VOICE_TEXT = { working: '配音中…', slow: '配音较慢…', failed: '配音失败，已跳过', 'text-slow': '配音太慢，已转文字', 'text-failed': '配音失败，已转文字' };
+const GAL_VOICE_TEXT = { working: (globalThis.__dshTavernT?.("stageNotices.e6338f67") ?? "配音中…"), slow: (globalThis.__dshTavernT?.("stageNotices.2d9e3475") ?? "配音较慢…"), failed: (globalThis.__dshTavernT?.("stageNotices.3be03fb9") ?? "配音失败，已跳过"), 'text-slow': (globalThis.__dshTavernT?.("stageNotices.2d127751") ?? "配音太慢，已转文字"), 'text-failed': (globalThis.__dshTavernT?.("stageNotices.566e143b") ?? "配音失败，已转文字") };
 function useAlive() {
     const ref = React.useRef(null);
     React.useEffect(() => { const token = {}; ref.current = token; return () => { if (ref.current === token) ref.current = null; }; }, []);
     return () => { const token = ref.current; return () => !disposed && !!token && ref.current === token; };
 }
-const GAL_DIAGNOSTIC_TEXT = { 'legacy-media-reconstructed': '旧存档未记录素材版本，已按当前素材重建' };
-const GAL_DEBUG_HOWTO = '打开「设置 › DSH Tavern › 调试视图」，这里会显示具体原因。';
+const GAL_DIAGNOSTIC_TEXT = { 'legacy-media-reconstructed': (globalThis.__dshTavernT?.("stageNotices.8f416dbb") ?? "旧存档未记录素材版本，已按当前素材重建") };
+const GAL_DEBUG_HOWTO = (globalThis.__dshTavernT?.("stageNotices.3fa95344") ?? "打开「设置 › DSH Tavern › 调试视图」，这里会显示具体原因。");
 const GAL_DEBUG_PREFS = () => typeof displayPreferences === 'object' && displayPreferences && typeof displayPreferences.save === 'function' ? displayPreferences : null;
 const galDebugHidden = snapshot => snapshot ? snapshot.hideContextAndReasoning : null;
 function useGalSpriteFallbacks(sessionId, rows) {
@@ -1880,11 +1880,11 @@ function useGalSpriteFallbacks(sessionId, rows) {
     return current.list;
 }
 function galSpriteFallbackLine(row, nameOf) {
-    const shown = row.shown === '@avatar' ? '头像（小图）' : row.shown ? row.shownLabel || row.shown : '没有可显示的图';
+    const shown = row.shown === '@avatar' ? (globalThis.__dshTavernT?.("stageNotices.2026741c") ?? "头像（小图）") : row.shown ? row.shownLabel || row.shown : (globalThis.__dshTavernT?.("stageNotices.0e12660a") ?? "没有可显示的图");
     return [row.figure || (nameOf && nameOf(row.alias)) || row.alias, row.outfit, row.requestedLabel || row.requested].filter(Boolean).join(' · ') + ' → ' + shown;
 }
 function galSpriteFallbackTitle(rows) {
-    return rows.every(row => row.shown === 'calm') ? '差分缺图，已临时显示平和' : '差分缺图，已临时替代显示';
+    return rows.every(row => row.shown === 'calm') ? (globalThis.__dshTavernT?.("stageNotices.596fa225") ?? "差分缺图，已临时显示平和") : (globalThis.__dshTavernT?.("stageNotices.0ac50e0f") ?? "差分缺图，已临时替代显示");
 }
 function GalRawText({ text }) {
     const h = React.createElement, ref = React.useRef(null);
@@ -1917,8 +1917,8 @@ function GalDebugLine() {
         setOpening(true); setFailed(false);
         try { await prefs.save({ hideContextAndReasoning: false }); } catch (_) { if (live()) setFailed(true); } finally { if (live()) setOpening(false); }
     }
-    return h('li', { className: 'fork-gal-runtime-howto' }, failed ? '⚠ 没能打开调试视图 ' : null,
-        h('button', { type: 'button', className: 'fork-gal-runtime-open-debug', disabled: opening, onClick: open }, opening ? '正在打开…' : '打开调试视图'));
+    return h('li', { className: 'fork-gal-runtime-howto' }, failed ? (globalThis.__dshTavernT?.("stageNotices.d1de491d") ?? "⚠ 没能打开调试视图 ") : null,
+        h('button', { type: 'button', className: 'fork-gal-runtime-open-debug', disabled: opening, onClick: open }, opening ? (globalThis.__dshTavernT?.("stageNotices.e82601e5") ?? "正在打开…") : (globalThis.__dshTavernT?.("stageNotices.152788cf") ?? "打开调试视图")));
 }
 const galNoticeFolds = { scope: undefined, open: new Map() };
 function galNoticeOpen(scope) {
@@ -1935,22 +1935,22 @@ function GalRetryBody({ onRetry }) {
         setBusy(true);
         try { await onRetry(); } finally { if (live()) setBusy(false); }
     }
-    return React.createElement('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'retry-body', disabled: busy, 'aria-busy': busy || undefined, onClick: retry }, busy ? '正在重新生成…' : '重新生成');
+    return React.createElement('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'retry-body', disabled: busy, 'aria-busy': busy || undefined, onClick: retry }, busy ? (globalThis.__dshTavernT?.("stageNotices.f7adee6c") ?? "正在重新生成…") : (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"));
 }
 function galSceneFailureText(error) {
     const text = String(error || '');
     const network = /Failed to fetch|Network error|Load failed|NetworkError|ERR_|资源读取失败|网络/i.test(text);
-    const what = /^(Spine )?模型加载失败/.test(text) ? '人物模型没能载入'
-        : /Live2D|Cubism|live2d/.test(text) ? 'Live2D 运行组件没能载入'
-        : /pixi|WebGL|renderer|canvas/i.test(text) ? '画面渲染组件没能载入'
-        : network ? '画面资源没能载入' : '部分画面没能载入';
-    return network ? what + '：网络连接失败' : what;
+    const what = /^(Spine )?模型加载失败/.test(text) ? (globalThis.__dshTavernT?.("stageNotices.2c574177") ?? "人物模型没能载入")
+        : /Live2D|Cubism|live2d/.test(text) ? (globalThis.__dshTavernT?.("stageNotices.5e360f74") ?? "Live2D 运行组件没能载入")
+        : /pixi|WebGL|renderer|canvas/i.test(text) ? (globalThis.__dshTavernT?.("stageNotices.0b065190") ?? "画面渲染组件没能载入")
+        : network ? (globalThis.__dshTavernT?.("stageNotices.729db5ca") ?? "画面资源没能载入") : (globalThis.__dshTavernT?.("stageNotices.79a01a8c") ?? "部分画面没能载入");
+    return network ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageNotices.89e63f30", { p0: what }) : (what + '：网络连接失败')) : what;
 }
 function GalSceneReload({ onReload }) {
     const click = event => { event.preventDefault(); event.stopPropagation(); onReload(); };
-    return React.createElement('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'reload-scene', onClick: click }, '重新载入');
+    return React.createElement('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'reload-scene', onClick: click }, (globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"));
 }
-const GAL_ROUND_TEXT = { body: '正在生成正文', staging: '正在生成后续演出' };
+const GAL_ROUND_TEXT = { body: (globalThis.__dshTavernT?.("stageNotices.f5efbe5b") ?? "正在生成正文"), staging: (globalThis.__dshTavernT?.("stageNotices.05ce6dd5") ?? "正在生成后续演出") };
 function GalCubismNotice({ icon, request }) {
     const h = React.createElement, store = live2dRuntime.runtime;
     React.useSyncExternalStore(store.subscribe, store.snapshot);
@@ -1962,8 +1962,8 @@ function GalCubismNotice({ icon, request }) {
     };
     return h('div', { className: 'fork-gal-runtime-status', 'data-tone': 'error', role: 'status', onKeyDown: keys }, icon,
         h('div', { className: 'fork-gal-runtime-text' },
-            h('div', { className: 'fork-gal-runtime-head' }, h('strong', null, 'Live2D 未安装'), ' · ',
-                h('button', { type: 'button', ref: toggle, className: 'fork-gal-runtime-action', 'aria-expanded': open, 'aria-controls': panel, onClick: () => setOpen(!open) }, '安装')),
+            h('div', { className: 'fork-gal-runtime-head' }, h('strong', null, (globalThis.__dshTavernT?.("stageNotices.1ec591e2") ?? "Live2D 未安装")), ' · ',
+                h('button', { type: 'button', ref: toggle, className: 'fork-gal-runtime-action', 'aria-expanded': open, 'aria-controls': panel, onClick: () => setOpen(!open) }, (globalThis.__dshTavernT?.("common.087db63a") ?? "安装"))),
             open ? h('div', { id: panel, className: 'fork-gal-cubism-install' }, h(live2dRuntime.Entry, { request, head: false })) : null));
 }
 function GalRuntimeStatus({ interopNotice, page = false, round = null, voice = null, overSheet = false, onStop, stopping, hints, pages = [], error, bodyFailure = false, onRetry = null, diagnostics, sceneError, onReloadScene = null, cgNotice, spriteFallbacks = [], live2dRequest = null, nameOf, scope, picture = null, pictureReady = null, nameConflicts = [], onOpenFigure = null }) {
@@ -1985,44 +1985,44 @@ function GalRuntimeStatus({ interopNotice, page = false, round = null, voice = n
             h('div', { className: 'fork-gal-runtime-text' }, !rows.length ? action ? h('div', { className: 'fork-gal-runtime-head' }, h('strong', null, title), ' · ', action) : h(React.Fragment, null, title ? h('strong', null, title) : null, after) : h('details', { open: opened.get(key) === true, onToggle: event => opened.set(key, event.currentTarget.open) },
                 h('summary', null, h('strong', null, title), action ? ' · ' : null, action, rows.length > 1 ? h('span', { className: 'fork-gal-runtime-count' }, rows.length) : null),
                 h('ul', { className: 'fork-gal-runtime-rows' }, rows.map((row, index) => h('li', { key: index, 'data-at': row.at ? '' : undefined },
-                    row.at ? h('span', { className: 'fork-gal-runtime-at' }, '第 ' + row.at + ' 段') : null, h('span', { className: 'fork-gal-runtime-reason' }, row.text), row.links || null, rawOf(row))),
+                    row.at ? h('span', { className: 'fork-gal-runtime-at' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageNotices.600f631c", { p0: row.at }) : ('第 ' + row.at + ' 段'))) : null, h('span', { className: 'fork-gal-runtime-reason' }, row.text), row.links || null, rawOf(row))),
                     hiddenRaw ? prefs ? h(GalDebugLine, { key: 'debug' }) : debugView ? null : h('li', { key: 'debug', className: 'fork-gal-runtime-howto' }, GAL_DEBUG_HOWTO) : null))));
     };
     const roundText = GAL_ROUND_TEXT[round] || null;
     const roundLine = roundText ? h('span', { className: 'fork-gal-runtime-round', 'data-round': round },
         onStop ? h(StageWaitStop, { className: 'is-plain', label: roundText, busy: stopping, onStop }, roundText + '…') : roundText + '…') : null;
     const providerRefusal = bodyFailure && error && tavernProviderRefusalNotice(stageRuntimeErrorText(error));
-    const errorTitle = providerRefusal ? '正文模型被服务商内容审核拒绝' : cancelled ? '正文生成已停止' : '正文生成失败';
+    const errorTitle = providerRefusal ? (globalThis.__dshTavernT?.("stageNotices.935ad9c1") ?? "正文模型被服务商内容审核拒绝") : cancelled ? (globalThis.__dshTavernT?.("stageNotices.e10bbb47") ?? "正文生成已停止") : (globalThis.__dshTavernT?.("stageNotices.3ea04ec0") ?? "正文生成失败");
     const failureRaw = bodyFailure && error && !cancelled ? stageDiagnosticText(stageRuntimeErrorText(error), true) : '';
     const failureRows = providerRefusal ? [{ text: providerRefusal, raw: debugOn ? failureRaw : '', always: true }] : debugOn ? [{ text: failureRaw }] : [];
     const direction = bodyFailure && error ? notice('direction', 'error', icon, errorTitle, cancelled ? [] : failureRows, cancelled || !onRetry ? null : h(GalRetryBody, { onRetry }))
-        : page ? notice('direction', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), '正在生成演出…', null, null, roundLine)
+        : page ? notice('direction', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), (globalThis.__dshTavernT?.("stageNotices.587cc964") ?? "正在生成演出…"), null, null, roundLine)
         : roundLine ? notice('direction', 'round', h(Spinner, { className: 'fork-gal-runtime-spinner' }), null, null, null, roundLine) : null;
     return h('div', { className: 'fork-gal-notices' + (overSheet ? ' is-over-sheet' : ''), onWheel: event => event.stopPropagation(), onClick: event => event.stopPropagation() },
-        hints?.sound ? notice('sound', 'hint', h('span', { className: 'fork-gal-runtime-icon', 'aria-hidden': true }, h(Icon, { name: 'speaker', size: 15 })), '点任意处开启声音') : null,
-        hints?.keys ? h('div', { key: 'keys', className: 'fork-gal-runtime-status fork-gal-runtime-keys', 'data-tone': 'hint', role: 'note', 'aria-label': '快捷键' },
+        hints?.sound ? notice('sound', 'hint', h('span', { className: 'fork-gal-runtime-icon', 'aria-hidden': true }, h(Icon, { name: 'speaker', size: 15 })), (globalThis.__dshTavernT?.("stageNotices.14619d23") ?? "点任意处开启声音")) : null,
+        hints?.keys ? h('div', { key: 'keys', className: 'fork-gal-runtime-status fork-gal-runtime-keys', 'data-tone': 'hint', role: 'note', 'aria-label': (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键") },
             h('dl', null, galShortcuts({ pages }).map(([label, key]) => h(React.Fragment, { key: label }, h('dt', null, h('kbd', null, key)), h('dd', null, label))))) : null,
         direction,
         voice ? notice('voice', voice === 'working' ? 'quiet' : voice === 'slow' ? 'busy' : voice === 'text-slow' ? 'hint' : 'error',
             voice === 'working' || voice === 'slow' ? h(Spinner, { className: 'fork-gal-runtime-spinner' })
                 : voice === 'text-slow' ? h('span', { className: 'fork-gal-runtime-icon', 'aria-hidden': true }, h(Icon, { name: 'speaker', size: 15 })) : icon,
             GAL_VOICE_TEXT[voice]) : null,
-        picture ? notice('picture', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), '正在生成 CG…' + (typeof picture.progress === 'number' ? ' ' + Math.round(picture.progress * 100) + '%' : '')) : null,
-        pictureReady ? notice('picture-ready', 'hint', null, 'CG 已生成', null,
-            h('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'view-picture', onClick: event => { event.preventDefault(); event.stopPropagation(); pictureReady.onView(); } }, '查看')) : null,
+        picture ? notice('picture', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageNotices.c15da67e", { p0: typeof picture.progress === 'number' ? ' ' + Math.round(picture.progress * 100) + '%' : '' }) : ('正在生成 CG…' + (typeof picture.progress === 'number' ? ' ' + Math.round(picture.progress * 100) + '%' : '')))) : null,
+        pictureReady ? notice('picture-ready', 'hint', null, (globalThis.__dshTavernT?.("stageNotices.c93436a4") ?? "CG 已生成"), null,
+            h('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'view-picture', onClick: event => { event.preventDefault(); event.stopPropagation(); pictureReady.onView(); } }, (globalThis.__dshTavernT?.("common.f7acefd2") ?? "查看"))) : null,
         interopNotice ? notice('interop', 'hint', null, interopNotice) : null,
         live2dRequest && live2dRuntime ? h(GalCubismNotice, { key: 'live2d-core', icon, request: live2dRequest }) : null,
-        notes.length ? notice('diagnostics', 'debug', icon, '场景诊断', notes.map(note => ({
+        notes.length ? notice('diagnostics', 'debug', icon, (globalThis.__dshTavernT?.("stageNotices.788ff9f1") ?? "场景诊断"), notes.map(note => ({
             text: GAL_DIAGNOSTIC_TEXT[typeof note === 'string' ? note.split(':')[0] : note?.code] || stageDiagnosticText(note), raw: stageDiagnosticText(note, true), always: true }))) : null,
         spriteFallbacks.length ? notice('sprite-fallback', 'error', icon, galSpriteFallbackTitle(spriteFallbacks),
             spriteFallbacks.map(row => ({ text: galSpriteFallbackLine(row, nameOf) }))) : null,
-        nameConflicts.length ? notice('name-conflict', 'error', icon, '人物重名', nameConflicts.map(conflict => ({ text: '「' + conflict.name + '」',
+        nameConflicts.length ? notice('name-conflict', 'error', icon, (globalThis.__dshTavernT?.("stageNotices.677b355c") ?? "人物重名"), nameConflicts.map(conflict => ({ text: '「' + conflict.name + '」',
             links: h('span', { className: 'fork-gal-runtime-links' }, conflict.figures.map(figure => onOpenFigure
                 ? h('button', { key: figure.packId + '/' + figure.figureId, type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'open-figure',
-                    title: '在素材库中打开', onClick: event => { event.preventDefault(); event.stopPropagation(); onOpenFigure(figure); } }, figure.name + ' · ' + figure.packName)
+                    title: (globalThis.__dshTavernT?.("stageNotices.4d9193fd") ?? "在素材库中打开"), onClick: event => { event.preventDefault(); event.stopPropagation(); onOpenFigure(figure); } }, figure.name + ' · ' + figure.packName)
                 : h('span', { key: figure.packId + '/' + figure.figureId }, figure.name + ' · ' + figure.packName))) }))) : null,
         cgNotice ? notice('cg-gallery', 'error', icon, cgNotice) : null,
-        sceneError ? notice('scene', 'error', icon, '画面载入失败', [{ text: galSceneFailureText(sceneError), raw: String(sceneError) }],
+        sceneError ? notice('scene', 'error', icon, (globalThis.__dshTavernT?.("stageNotices.118e262c") ?? "画面载入失败"), [{ text: galSceneFailureText(sceneError), raw: String(sceneError) }],
             onReloadScene ? h(GalSceneReload, { onReload: onReloadScene }) : null) : null);
 }
 return {useCapabilityNotice, useVoiceStatus, useNameConflicts, openLibrary:nameConflictSource?.openLibrary || null, Status:GalRuntimeStatus, Retry:GalRetryBody, useSpriteFallbacks:useGalSpriteFallbacks, dispose() {
@@ -2119,7 +2119,7 @@ function GalTitle(props) {
         else if (phase === "out") timer = forkForeground.setTimeout(() => props.onDone(), 1000 * spec.out);
         return () => forkForeground.clearTimeout(timer);
     }, [phase, shown]);
-    return h("div", { className: "fork-gal-title is-" + phase, role: "status", "aria-label": props.title.text, title: "点击跳过",
+    return h("div", { className: "fork-gal-title is-" + phase, role: "status", "aria-label": props.title.text, title: (globalThis.__dshTavernT?.("stagePresentation.d3819c61") ?? "点击跳过"),
         onClick: event => { event.stopPropagation(); if (phase !== "out") setPhase("out"); } },
         h("div", { className: "fork-gal-title-text", "aria-hidden": true },
             text.map((ch, i) => h("span", { key: i, className: i < shown ? "is-on" : "" }, ch))),
@@ -2603,7 +2603,7 @@ function GalHudLabels(props) {
         fromEmpty: Boolean(placeBefore) && Date.now() - openedAt.current > 1500 });
     const from = hud => hud.animate && hud.from ? h("span", { className: "fork-gal-hud-from", "aria-hidden": true }, hud.from) : null;
     const placeLabel = props.only === "track" ? null : place || sceneChip ? h(sceneChip ? "button" : "span", { key: "place:" + placeHud.key, className: "fork-gal-place" + (placeHud.animate ? " is-changing" : "") + (sceneChip ? " fork-bg-chip" : ""),
-            ...(sceneChip ? { ref: sceneChip.ref, type: "button", title: "背景", "aria-label": "背景" + (place ? "：" + place : ""), "aria-haspopup": "dialog", "aria-expanded": sceneChip.open, onClick: sceneChip.toggle,
+            ...(sceneChip ? { ref: sceneChip.ref, type: "button", title: (globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLabels.8a90a6ae", { p0: place ? "：" + place : "" }) : ("背景" + (place ? "：" + place : ""))), "aria-haspopup": "dialog", "aria-expanded": sceneChip.open, onClick: sceneChip.toggle,
                 onKeyDown: event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); } } : null) },
             sceneChip ? h(Icon, { name: "image", size: 15 }) : null, place ? h("span", { className: "fork-gal-place-name" }, place) : null, from(placeHud)) : null;
     const trackLabel = props.only === "place" ? null : track || chip ? h(chip ? "button" : "span", { key: "track:" + trackHud.key, className: "fork-gal-track" + (trackHud.animate ? " is-changing" : "") + (chip ? " fork-bgm-chip" + (chip.paused ? " is-paused" : "") : ""),
@@ -2679,11 +2679,11 @@ function GalNamePlate(props) {
     }, [props.name, state]);
     const reason = state === "error" ? stageTtsMessages().ttsErrorMessage(props.voiceError, { name: props.name }) : null;
     const unset = state === "error" && GAL_FIGURE_VOICE_CODES.has(props.voiceError), open = unset && props.onOpenVoice;
-    const label = unset ? (open ? reason.replace(/。$/, "") + "（点击打开）" : reason)
-        : state === "error" ? (reason ? "配音失败：" + reason.replace(/。$/, "") + "；点击重试" : "配音失败，点此重试") : state === "loading" ? "语音准备中" : "重播这一句";
+    const label = unset ? (open ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLabels.8264d4e3", { p0: reason.replace(/。$/, "") }) : (reason.replace(/。$/, "") + "（点击打开）")) : reason)
+        : state === "error" ? (reason ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLabels.a88f3a96", { p0: reason.replace(/。$/, "") }) : ("配音失败：" + reason.replace(/。$/, "") + "；点击重试")) : (globalThis.__dshTavernT?.("stageLabels.2a3c7e7b") ?? "配音失败，点此重试")) : state === "loading" ? (globalThis.__dshTavernT?.("stageLabels.243d4063") ?? "语音准备中") : (globalThis.__dshTavernT?.("stageLabels.d1c5835f") ?? "重播这一句");
     const voice = state ? h("button", { type: "button", className: "fork-gal-voice", "data-state": state, title: state === "loading" || open ? label : label + "（V）", "aria-label": label, "aria-keyshortcuts": "V",
         onClick: event => { event.stopPropagation(); if (open) props.onOpenVoice(); else props.onReplay(); },
-        onKeyDown: event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); } }, state === "error" ? "⚠ 配音" : h("b", { className: "fork-gal-voice-glyph", "data-figure-ink": "4.5", "aria-hidden": true }, "\uE900")) : null;
+        onKeyDown: event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); } }, state === "error" ? (globalThis.__dshTavernT?.("stageLabels.5f391ac1") ?? "⚠ 配音") : h("b", { className: "fork-gal-voice-glyph", "data-figure-ink": "4.5", "aria-hidden": true }, "\uE900")) : null;
     const plateRef = React.useRef(null);
     (React.useLayoutEffect || React.useEffect)(function () {
         const plate = plateRef.current;
@@ -2966,15 +2966,15 @@ function useGalEntryLoader(skin) {
     return loader.get(key) || 'pending';
 }
 function GalEntryOverlay(props) {
-    const h = React.createElement, text = props.phase === 'slow' ? '\u4ecd\u5728\u8f7d\u5165\u2026' : '\u6b63\u5728\u8f7d\u5165\u2026';
+    const h = React.createElement, text = props.phase === 'slow' ? (globalThis.__dshTavernT?.("stageAdmission.9ea241fd") ?? "仍在载入…") : (globalThis.__dshTavernT?.("common.801bed97") ?? "正在载入…");
     if (props.failure) {
         const restoring = props.progress?.view?.phase === 'read';
-        const message = props.failure === 'read' ? '舞台分镜读取失败' : restoring ? '等待导演分镜超时' : '舞台载入超时';
+        const message = props.failure === 'read' ? (globalThis.__dshTavernT?.("stageAdmission.9c3829f5") ?? "舞台分镜读取失败") : restoring ? (globalThis.__dshTavernT?.("stageAdmission.ec1c4eaa") ?? "等待导演分镜超时") : (globalThis.__dshTavernT?.("stageAdmission.2453f0d2") ?? "舞台载入超时");
         return h('div', {className:'fork-gal-entry-overlay', 'data-load-error':'',
             onClick:event => event.stopPropagation(), onWheel:event => event.stopPropagation(),
             onKeyDown:event => { if ([' ', 'Enter'].includes(event.key) && event.target.closest('button')) event.stopPropagation(); }},
             h('span', {role:'alert'}, h('span', {'aria-hidden':true}, '⚠ '), message),
-            h('button', {type:'button', onClick:props.onExit}, '返回聊天'));
+            h('button', {type:'button', onClick:props.onExit}, (globalThis.__dshTavernT?.("stageAdmission.e93bcd18") ?? "返回聊天")));
     }
     const entrance = props.entrance, loader = entrance ? null : props.loader, art = loader && loader !== 'pending' ? loader : null;
     return h('div', {className:'fork-gal-entry-overlay', role:props.phase === 'loading' || props.phase === 'slow' ? 'status' : undefined,
@@ -3003,13 +3003,13 @@ if (typeof window === 'undefined' && typeof module !== 'undefined') module.expor
         'use strict';
 function createStageProgress({React, performance, setTimeout, clearTimeout}) {
 const STAGE_LOAD_SHOW_MS = 300, STAGE_LOAD_MIN_MS = 500, STAGE_LOAD_FADE_MS = 250, STAGE_LOAD_ERROR_MS = 4000;
-const STAGE_LOAD_KINDS = [['background', '背景'], ['figure', '立绘'], ['avatars', '头像'], ['cg', 'CG'], ['music', '音乐'],
-    ['ambience', '环境音'], ['widgets', '组件'], ['performance', '演出组合']];
+const STAGE_LOAD_KINDS = [['background', (globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景")], ['figure', (globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘")], ['avatars', (globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像")], ['cg', 'CG'], ['music', (globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐")],
+    ['ambience', (globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音")], ['widgets', (globalThis.__dshTavernT?.("stageProgress.7359f06c") ?? "组件")], ['performance', (globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合")]];
 const STAGE_LOAD_LABEL = Object.fromEntries(STAGE_LOAD_KINDS);
 const STAGE_LOAD_STEPS = ['background', 'model:live2d', 'model:spine', 'figure', 'avatars', 'cg', 'music', 'ambience', 'widgets', 'performance'];
-const STAGE_LOAD_STEP_LINES = {background: '正在铺设背景', 'model:live2d': '正在唤醒 Live2D 模型', 'model:spine': '正在唤醒 Spine 模型',
-    figure: '正在展开立绘', avatars: '正在描绘头像', cg: '正在冲印 CG', music: '正在装填 BGM', ambience: '正在铺开环境音', widgets: '正在摆放小组件',
-    performance: '正在准备演出组合'};
+const STAGE_LOAD_STEP_LINES = {background: (globalThis.__dshTavernT?.("stageProgress.abfffe90") ?? "正在铺设背景"), 'model:live2d': (globalThis.__dshTavernT?.("stageProgress.dd029979") ?? "正在唤醒 Live2D 模型"), 'model:spine': (globalThis.__dshTavernT?.("stageProgress.c77e16a8") ?? "正在唤醒 Spine 模型"),
+    figure: (globalThis.__dshTavernT?.("stageProgress.6d3e3358") ?? "正在展开立绘"), avatars: (globalThis.__dshTavernT?.("stageProgress.302e0d02") ?? "正在描绘头像"), cg: (globalThis.__dshTavernT?.("stageProgress.b2e696c2") ?? "正在冲印 CG"), music: (globalThis.__dshTavernT?.("stageProgress.bd4e1196") ?? "正在装填 BGM"), ambience: (globalThis.__dshTavernT?.("stageProgress.b08c0ef5") ?? "正在铺开环境音"), widgets: (globalThis.__dshTavernT?.("stageProgress.56e022a2") ?? "正在摆放小组件"),
+    performance: (globalThis.__dshTavernT?.("stageProgress.537be52d") ?? "正在准备演出组合")};
 const STAGE_LOAD_WEIGHTS = {background: 3, 'model:live2d': 4, 'model:spine': 4, figure: 2, avatars: .5, cg: 2, music: 1.5, ambience: 1, widgets: 1, performance: 1.5};
 const STAGE_LOAD_READ_SHARE = .12, STAGE_LOAD_DRAW_SHARE = .08, STAGE_LOAD_THROTTLE_MS = 120;
 const stageLoadStep = item => item.kind === 'figure' && (item.form === 'live2d' || item.form === 'spine') ? 'model:' + item.form : item.kind;
@@ -3126,20 +3126,20 @@ function stageLoadFailureText(failed, nameOf) {
         return STAGE_LOAD_LABEL[item.kind] + (name ? '「' + name + '」' : '');
     });
     const unique = [...new Set(names)];
-    return (unique.length > 2 ? unique.slice(0, 2).join('、') + ' 等 ' + failed.length + ' 项' : unique.join('、')) + '没能载入';
+    return (unique.length > 2 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageProgress.cebb5c14", { p0: unique.slice(0, 2).join('、'), p1: failed.length }) : (unique.slice(0, 2).join('、') + ' 等 ' + failed.length + ' 项')) : unique.join('、')) + (globalThis.__dshTavernT?.("stageProgress.3dbc0a91") ?? "没能载入");
 }
 function stageLoadText(view, nameOf) {
     if (view.endedAt !== null && view.failed.length) return stageLoadFailureText(view.failed, nameOf);
-    if (view.phase === 'read') return '读取场景…';
-    if (!view.kind) return '载入完成';
-    return '载入' + view.kindLabel + ' ' + view.kindSettled + '/' + view.kindTotal;
+    if (view.phase === 'read') return (globalThis.__dshTavernT?.("stageProgress.47f18492") ?? "读取场景…");
+    if (!view.kind) return (globalThis.__dshTavernT?.("stageProgress.b51363a9") ?? "载入完成");
+    return (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageProgress.419412e4", { p0: view.kindLabel, p1: view.kindSettled, p2: view.kindTotal }) : ('载入' + view.kindLabel + ' ' + view.kindSettled + '/' + view.kindTotal));
 }
 function stageLoadEntryLine(view, nameOf, fallback) {
     if (!view) return {key: 'wait', line: fallback, detail: '', fraction: 0};
-    if (view.phase === 'read') return {key: 'read', line: '正在复原导演分镜', detail: '', fraction: 0};
+    if (view.phase === 'read') return {key: 'read', line: (globalThis.__dshTavernT?.("stageProgress.526cc87d") ?? "正在复原导演分镜"), detail: '', fraction: 0};
     const media = STAGE_LOAD_READ_SHARE + (1 - STAGE_LOAD_READ_SHARE - STAGE_LOAD_DRAW_SHARE) * (view.weight ? view.weightSettled / view.weight : 1);
-    if (!view.step || view.endedAt !== null) return {key: 'draw', line: '正在点亮舞台', detail: '', fraction: media};
-    const base = view.step === 'background' && view.skin ? '正在铺设背景与舞台皮肤' : STAGE_LOAD_STEP_LINES[view.step];
+    if (!view.step || view.endedAt !== null) return {key: 'draw', line: (globalThis.__dshTavernT?.("stageProgress.6bd7b97a") ?? "正在点亮舞台"), detail: '', fraction: media};
+    const base = view.step === 'background' && view.skin ? (globalThis.__dshTavernT?.("stageProgress.aa108485") ?? "正在铺设背景与舞台皮肤") : STAGE_LOAD_STEP_LINES[view.step];
     const count = view.stepTotal > 1 ? '（' + Math.min(view.stepSettled + 1, view.stepTotal) + '/' + view.stepTotal + '）' : '';
     const name = view.stepItem?.alias && nameOf ? nameOf(view.stepItem.alias) : '';
     return {key: view.step, line: base + count, detail: name ? name + (view.stepItem.outfit ? ' · ' + view.stepItem.outfit : '') : '', fraction: media};
@@ -3178,7 +3178,7 @@ function StageLoadProgress({progress, nameOf}) {
 }
 function StageLoadTrack({view, text}) {
     const h = React.createElement, determinate = view.phase === 'media';
-    return h('span', {className: 'fork-gal-load-track', role: 'progressbar', 'aria-label': '载入进度', 'aria-valuemin': 0,
+    return h('span', {className: 'fork-gal-load-track', role: 'progressbar', 'aria-label': (globalThis.__dshTavernT?.("stageProgress.4b2e7137") ?? "载入进度"), 'aria-valuemin': 0,
         'aria-valuemax': determinate ? view.total : undefined, 'aria-valuenow': determinate ? view.settled : undefined, 'aria-valuetext': text},
         h('i', {style: determinate ? {width: (view.total ? 100 * view.settled / view.total : 100).toFixed(1) + '%'} : undefined}));
 }
@@ -3210,7 +3210,7 @@ function StageLoadLine({progress, fallback, nameOf, revealed}) {
             leaving && leaving.key !== now.key ? h('span', {key: 'out:' + leaving.key, className: 'is-out', 'aria-hidden': true}, leaving.line) : null,
             h('span', {key: 'in:' + now.key, className: 'is-in'}, now.line)),
         h('span', {className: 'fork-gal-entry-detail'}, now.detail || '\u00a0'),
-        h('span', {className: 'fork-gal-load-track', role: 'progressbar', 'aria-label': '载入进度', 'aria-valuemin': 0, 'aria-valuemax': 100,
+        h('span', {className: 'fork-gal-load-track', role: 'progressbar', 'aria-label': (globalThis.__dshTavernT?.("stageProgress.4b2e7137") ?? "载入进度"), 'aria-valuemin': 0, 'aria-valuemax': 100,
             'aria-valuenow': percent, 'aria-valuetext': now.line + ' ' + percent + '%'}, h('i', {style: {width: (reached.current * 100).toFixed(1) + '%'}})));
 }
 return {store:stageLoadProgress, useProgress:useStageLoadProgress, Line:StageLoadLine, Progress:StageLoadProgress};
@@ -5380,10 +5380,10 @@ function createStageLive2d({React, host, load = () => import('/api/dsh-tavern/cl
     if (stageLive2dChunk) start(stageLive2dChunk);
     function ready() {
         if (instance) return Promise.resolve(instance);
-        if (disposed) return Promise.reject(new Error('Live2D 模块已卸载'));
+        if (disposed) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageLive2dLoader.2a4014e2") ?? "Live2D 模块已卸载")));
         return loading ||= load().then(chunk => {
             stageLive2dChunk = chunk;
-            if (disposed) throw new Error('Live2D 模块已卸载');
+            if (disposed) throw new Error((globalThis.__dshTavernT?.("stageLive2dLoader.2a4014e2") ?? "Live2D 模块已卸载"));
             return start(chunk);
         }).catch(error => { loading = null; if (!disposed) { failed = true; notify(); } throw error; });
     }
@@ -6778,7 +6778,7 @@ function galCreateScene(host, options, own) {
         const base = state.desc && state.desc.looks || GAL_LOOKS_EMPTY;
         if (!state.preview) return base;
         if (state.preview.base !== base) {
-            const list = base.list.filter(entry => entry.id !== "preview").concat([{ id: "preview", label: "预览", meaning: "", time: false, params: state.preview.params, source: "debug" }]);
+            const list = base.list.filter(entry => entry.id !== "preview").concat([{ id: "preview", label: (globalThis.__dshTavernT?.("skills.de61aa8e") ?? "预览"), meaning: "", time: false, params: state.preview.params, source: "debug" }]);
             state.preview.base = base; state.preview.registry = galLookRegistry(list, base.version * 1000 + (++state.previewCount));
         }
         return state.preview.registry;
@@ -6910,7 +6910,7 @@ function galCreateScene(host, options, own) {
             }catch(error){asset.destroy();throw error;}
         }).catch(function(error){
             entry.loading=false;entry.failed=true;
-            if(!entry.dead)onError("Spine 模型加载失败："+String(error&&error.message||error));
+            if(!entry.dead)onError((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageScene.923245e1", { p0: String(error&&error.message||error) }) : ("Spine 模型加载失败："+String(error&&error.message||error))));
         });
     }
     function tickSpine(entry, figure, desc) {
@@ -8454,7 +8454,7 @@ function galCloseFrame(head, frame, safeBottom, W, H, rulerHead) {
     return { x: head.x / W, y: ((head.top + head.chin) / 2 - frame.top) / frame.height, zoom,
         ay: (centre - frame.top) / frame.height, zoomMax: Math.max(zoom, 2 * (top + available - centre) / span) };
 }
-const GAL_CHOICE_PROBE = "字".repeat(40);
+const GAL_CHOICE_PROBE = (globalThis.__dshTavernT?.("globalSettings.582c5006") ?? "字").repeat(40);
 function galChoiceReserveTop(stageHost, k) {
     const probe = document.createElement("div");
     probe.className = "fork-gal-choices fork-gal-endpanel";
@@ -8462,7 +8462,7 @@ function galChoiceReserveTop(stageHost, k) {
     probe.setAttribute("aria-hidden", "true");
     probe.style.visibility = "hidden";
     const row = (extra, text, tail = '') => '<div class="fork-gal-choice' + extra + '"><button type="button" class="fork-gal-choice-main"><span class="fork-gal-choice-text">' + text + '</span></button>' + tail + '</div>';
-    probe.innerHTML = row("", GAL_CHOICE_PROBE).repeat(5) + row(" is-free", "自由输入", '<button type="button" class="fork-gal-choice-tool"><span>重新生成</span></button>');
+    probe.innerHTML = row("", GAL_CHOICE_PROBE).repeat(5) + row(" is-free", (globalThis.__dshTavernT?.("common.b956a5fc") ?? "自由输入"), (globalThis.__dshTavernT?.("stageSceneMath.09d7a55b") ?? "<button type=\"button\" class=\"fork-gal-choice-tool\"><span>重新生成</span></button>"));
     stageHost.appendChild(probe);
     if (getComputedStyle(probe).getPropertyValue("--gal-choices-over-scene").trim() === "1") { probe.remove(); return null; }
     const outer = stageHost.getBoundingClientRect(), tops = Array.from(probe.children, node => node.getBoundingClientRect()).filter(rect => rect.height > 0).map(rect => rect.top);
@@ -10936,7 +10936,7 @@ function coreItemPresentation() {
         render(React,row,media,{CutinCard}) {
             const value=row.payload;
             return React.createElement(CutinCard,{tone:value.action,
-                label:{gain:'\u83b7\u5f97',lose:'\u5931\u53bb'}[value.action],
+                label:{gain:(globalThis.__dshTavernT?.("storyLedger.aab9ff18") ?? "获得"),lose:(globalThis.__dshTavernT?.("common.e586a196") ?? "失去")}[value.action],
                 title:value.name,subtitle:value.variantName || undefined,iconExpected:!!value.media,amount:value.action==='show' ? undefined : value.count,
                 image:media.image ? React.createElement('img',{src:media.image,alt:'',onError:event=>{event.currentTarget.hidden=true;}}) : null});
         },
@@ -11057,7 +11057,7 @@ function useModPerformances(sessionId,{live,overlay}) {
     const visibleRows=live && !overlay ? rows.slice(0,2) : [];
     const node=visibleRows.length ? h(ItemShowcase,{
         cards:visibleRows.map(row=>({key:row.id,element:row.definition.render(React,row.performance,row.media,{CutinCard:StageCutinCard})})),
-        extra:rows.length>2 ? '\u53e6\u6709 '+(rows.length-2)+' \u9879\u6f14\u51fa' : null}) : null;
+        extra:rows.length>2 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageModSurface.2a09bdce", { p0: rows.length-2 }) : ('\u53e6\u6709 '+(rows.length-2)+' \u9879\u6f14\u51fa')) : null}) : null;
     return {play:controller.play,cancel:()=>controller.reset(live && !overlay),busy:surface.busy,holds:surface.holds,regions:surface.regions,node,visibleRows};
 }
 return {usePerformances:useModPerformances,createSurface:createModStageSurface,dispose(){if(closed)return;closed=true;clean([...owned].reverse());}};
@@ -11277,10 +11277,10 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     const resolver=figureResolution;
     const peers=[...characters,...turns.flatMap(row=>row.pages.filter(line=>line.kind==='line' && line.name))].map(row=>({...row,actorKey:row.alias}));
     const nameOf=id=>{
-        if (id===PHONE_PLAYER) return '你';
+        if (id===PHONE_PLAYER) return (globalThis.__dshTavernT?.("common.5630b886") ?? "你");
         const known=directory?.contacts?.find(row=>row.id===id);if (known?.name) return known.name;
         const resolved=resolver.resolveFigureName(peers,id || '');
-        return resolved.status==='resolved' && resolved.row.name?.trim() ? resolved.row.name : '未知联系人';
+        return resolved.status==='resolved' && resolved.row.name?.trim() ? resolved.row.name : (globalThis.__dshTavernT?.("stageSourceWidgets.b3c9dc75") ?? "未知联系人");
     };
     const groups=phoneModGroups(rows,cursor);
     const threads=new Map();
@@ -11291,7 +11291,7 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
             const groupKind=message.contact===undefined || listed?.kind==='group' || Boolean(group);
             const participants=groupKind ? listed?.participants?.map(row=>({id:row.id,name:row.name || nameOf(row.id)})) || (group?.participants?.length ? group.participants : [PHONE_PLAYER]).map(person=>({id:person,name:nameOf(person)}))
                 : [message.sender,message.recipient].sort().map(person=>({id:person,name:nameOf(person)}));
-            threads.set(id,{id,kind:groupKind?'group':'direct',name:groupKind ? listed?.name || group?.name || '群聊' : nameOf(id),participants,messages:[],typing:null,unread:0,activity:-1});
+            threads.set(id,{id,kind:groupKind?'group':'direct',name:groupKind ? listed?.name || group?.name || (globalThis.__dshTavernT?.("stageSourceWidgets.89ed6783") ?? "群聊") : nameOf(id),participants,messages:[],typing:null,unread:0,activity:-1});
         }
         return threads.get(id);
     };
@@ -11303,7 +11303,7 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     const listed=[...threads.values()].filter(row=>row.id!==playerId).sort((a,b)=>b.activity-a.activity).slice(0,64).map(({activity,...row})=>row);
     const owned=protocol.phoneModOwnership(listed,all[0] || null,playerId);
     const phones=owned.phones.filter(row=>row.id===PHONE_PLAYER || row.threads.some(item=>!item.participants.some(person=>person.id===PHONE_PLAYER))).slice(0,16);
-    if (!phones.some(row=>row.id===PHONE_PLAYER)) phones.unshift({id:PHONE_PLAYER,name:'你',threads:[]});
+    if (!phones.some(row=>row.id===PHONE_PLAYER)) phones.unshift({id:PHONE_PLAYER,name:(globalThis.__dshTavernT?.("common.5630b886") ?? "你"),threads:[]});
     const phoneOf=id=>phones.find(row=>row.id===id) || null;
     const livePhone=currentCandidate ? phoneModOfLine(currentCandidate,phones,[phoneView?.choice?.id,phoneView?.follow],all[0]?.id===currentCandidate.id ? owned.latestRecipientPhoneId : null) : null;
     const choice=phoneView?.choice;
@@ -11332,7 +11332,7 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     const shownThread=shown ? shownPhone.threads.find(row=>row.id===shown) || null : null;
     if (shownThread) body.messages=protocol.phoneModOwnership([{...shownThread,messages:body.messages,typing:null}],null,playerId).phones.find(row=>row.id===phoneId)?.threads[0]?.messages || body.messages;
     const playerName=(playerId && nameOf(playerId)!=='未知联系人' ? nameOf(playerId) : '') || all.find(message=>message.sender===PHONE_PLAYER && message.name)?.name || '';
-    const contactName=(shownThread || (shown ? threads.get(shown) : null))?.name || '未知联系人';
+    const contactName=(shownThread || (shown ? threads.get(shown) : null))?.name || (globalThis.__dshTavernT?.("stageSourceWidgets.b3c9dc75") ?? "未知联系人");
     return {...body,loadedTurns:turns.length,threadId:shown,liveThreadId:carriesLine || !currentCandidate ? live : '',threads:shownPhone.threads.map(row=>({...row,participants:row.participants.slice(0,16)})),
         phoneId,livePhoneId:livePhone,latestRecipientPhoneId:owned.latestRecipientPhoneId,playerName,contactName,
         phones:phones.map(row=>({id:row.id,name:row.name,unread:row.unread,threads:row.threads.map(item=>({id:item.id,kind:item.kind,name:item.name,unread:item.unread,...(item.latest?{latest:item.latest}:{})}))}))};
@@ -11461,7 +11461,7 @@ const phoneModWallFile = layer => layer && layer.wallpaper && layer.wallpaper.fi
 const phoneModChoice = choice => { const at = choice.indexOf(':'); return at < 0 ? { from: choice, file: '' } : { from: choice.slice(0, at), file: choice.slice(at + 1) }; };
 const PHONE_PHOTOS_MAX = 30;
 function phoneModPhotosAfterAdd(rows, file, name, anchor) {
-    if (rows.length >= PHONE_PHOTOS_MAX) throw Object.assign(new Error('照片已满（最多 ' + PHONE_PHOTOS_MAX + ' 张），请先删除一些照片'), { code: 'PHOTOS_FULL' });
+    if (rows.length >= PHONE_PHOTOS_MAX) throw Object.assign(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageSourceWidgets.54e0c23d", { p0: PHONE_PHOTOS_MAX }) : ('照片已满（最多 ' + PHONE_PHOTOS_MAX + ' 张），请先删除一些照片'))), { code: 'PHOTOS_FULL' });
     return [...rows.map(row => ({ ...row })), { file, ...(name ? { name } : {}), ...(anchor ? { anchor: { ...anchor } } : {}) }];
 }
 function phoneModTakePhoto(snapshot, request, anchor) {
@@ -11492,7 +11492,7 @@ function phoneModWriteOf(layer, value) {
     if (value.auto === true) return layer === 'global' ? { clear: true } : { set: { auto: true } };
     return { set: { fixed: value.fixed } };
 }
-const phoneModErrorText = error => playerErrorText(error || '出错了');
+const phoneModErrorText = error => playerErrorText(error || (globalThis.__dshTavernT?.("modConfigUi.ad118b22") ?? "出错了"));
 function phoneModAutoColours(sources, list) {
     const stage = (sources || []).find(row => row.id === 'stage'), find = (nodes, path) => {
         for (const node of nodes || []) { if (node.path === path) return node; if (path.startsWith(node.path + '/')) return find(node.children, path); }
@@ -11517,7 +11517,7 @@ async function phoneModPhotoMedia(src) {
         const url = await phoneModScaled(src, max, 'image/webp', quality), data = url.replace(/^data:[^,]*,/, '');
         if (data.length * 3 / 4 <= PHONE_PHOTO_BYTES) return { mime: 'image/webp', data, url };
     }
-    throw new Error('这张图片太大');
+    throw new Error((globalThis.__dshTavernT?.("stageSourceWidgets.c8712de9") ?? "这张图片太大"));
 }
 const phoneModConflict = e => !!e && /REVISION_CONFLICT$/.test(e.code || '');
 function usePhoneSettings({ sessionId, call: callProp }) {
@@ -11555,7 +11555,7 @@ function usePhoneSettings({ sessionId, call: callProp }) {
             catch (e) {
                 if (mine !== life.current) return;
                 if (phoneModConflict(e)) await load();
-                setState(old => ({ ...old, error: phoneModConflict(e) ? '设置刚在别处改过，请再试一次' : phoneModErrorText(e) }));
+                setState(old => ({ ...old, error: phoneModConflict(e) ? (globalThis.__dshTavernT?.("stageSourceWidgets.10ee1063") ?? "设置刚在别处改过，请再试一次") : phoneModErrorText(e) }));
                 throw e;
             }
         });
@@ -11616,17 +11616,17 @@ function usePhoneSettings({ sessionId, call: callProp }) {
         if (op === 'load') return load();
         if (op === 'open' && typeof choice === 'string') return open(choice);
         if (op === 'remove' && typeof choice === 'string') return remove(choice);
-        if (!['card', 'global'].includes(layer)) return Promise.reject(new Error('未知的设置'));
+        if (!['card', 'global'].includes(layer)) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageSourceWidgets.02fd3af2") ?? "未知的设置")));
         if (op === 'pick') return pick(layer);
         if (op === 'add' && value && typeof value.src === 'string' && value.src.startsWith('data:image/')) return write(() => addPhoto(layer, value.src, value.name, value.anchor ? { ...value.anchor } : undefined));
-        if (!PHONE_SETTING_KEYS.includes(key)) return Promise.reject(new Error('未知的设置'));
+        if (!PHONE_SETTING_KEYS.includes(key)) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageSourceWidgets.02fd3af2") ?? "未知的设置")));
         if (op === 'clear') return write(() => clear(key, layer));
         if (op === 'save' && key === 'wallpaper' && typeof choice === 'string') return write(() => wallpaper(layer, choice));
         if (op === 'save' && value && typeof value === 'object') return write(() => {
             const plan = phoneModWriteOf(layer, value);
             return plan.clear ? clear(key, layer) : set(key, layer, plan.set);
         });
-        return Promise.reject(new Error('未知的设置'));
+        return Promise.reject(new Error((globalThis.__dshTavernT?.("stageSourceWidgets.02fd3af2") ?? "未知的设置")));
     }, [call, sessionId, full]);
     React.useEffect(() => {
         const data = state.data, mine = life.current;
@@ -12298,7 +12298,7 @@ function GalCardPageEntries({pages,open,openId}) {
             onClick:event => { event.stopPropagation(); open(page.id); event.currentTarget.blur(); }},React.createElement(Icon,{name:page.icon,size:16}));
     });
 }
-if (stageEntries) own(stageEntries.register({id:'card-pages',priority:85,group:'feature',icon:'card',label:'卡片页面',render:ctx => ctx.cardPages ? React.createElement(GalCardPageEntries,ctx.cardPages) : null}));
+if (stageEntries) own(stageEntries.register({id:'card-pages',priority:85,group:'feature',icon:'card',label:(globalThis.__dshTavernT?.("stageController.ef8a1322") ?? "卡片页面"),render:ctx => ctx.cardPages ? React.createElement(GalCardPageEntries,ctx.cardPages) : null}));
 const VOICE_GIVE_UP_MS=10000;
 function foregroundTimeout(fn,ms){if(closed)return null;const id=forkForeground.setTimeout(()=>{foregroundTimers.delete(id);if(!closed)fn();},ms);foregroundTimers.add(id);return id;}
 const useBgManualScene=(...args)=>legacy.background(...args);
@@ -12597,7 +12597,7 @@ function GalStage(props) {
         setTyped(!leasing); setEndedAt(null);
     }, [leaseView.key]);
     React.useLayoutEffect(function () { if (leasing) setTyped(false); }, [leasing && page]);
-    const readingPage = transitioning ? { kind: "transition", para: pages[page]?.para || 1, text: playerInputs[turns[turnIndex + 1]] || "（这一轮没有可显示的玩家输入）" } : pages[page] || null;
+    const readingPage = transitioning ? { kind: "transition", para: pages[page]?.para || 1, text: playerInputs[turns[turnIndex + 1]] || (globalThis.__dshTavernT?.("stageController.df3beac7") ?? "（这一轮没有可显示的玩家输入）") } : pages[page] || null;
     const inputSubtitles = stageViews.subtitles.useSubtitles(film, transitioning ? [readingPage] : [], 0, sessionId + ":" + turn + ":input", config.stage && config.stage.theme, textScales, transitioning, stageViews.subtitles.inputCards);
     const inputCard = transitioning ? inputSubtitles.card : 0, inputLast = inputCard >= inputSubtitles.cards.length - 1;
     const textRef = React.useCallback(node => { subtitles.textRef(node); inputSubtitles.textRef(node); }, [subtitles.textRef, inputSubtitles.textRef]);
@@ -12793,8 +12793,8 @@ function GalStage(props) {
     pageListNow.current = pageList;
     const cardPagePerformer = React.useMemo(() => Object.freeze({ perform(source, cue, options) {
         const skinPage = source && typeof source === 'object' ? source : null, pageId = skinPage ? String(source.name || '') : source;
-        if (!skinPage && !pageListNow.current.some(declared => declared.id === pageId)) return Promise.reject(new Error('本卡没有页面「' + String(pageId) + '」'));
-        if (pagePerformNow.current) return Promise.reject(new Error('舞台正在演另一段页面'));
+        if (!skinPage && !pageListNow.current.some(declared => declared.id === pageId)) return Promise.reject(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageController.5b1894f9", { p0: String(pageId) }) : ('本卡没有页面「' + String(pageId) + '」'))));
+        if (pagePerformNow.current) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageController.a24cc4fc") ?? "舞台正在演另一段页面")));
         return new Promise((resolve, reject) => {
             const root = rootRef.current, box = root?.querySelector('.fork-gal-box');
             const bottom = root && box ? Math.max(0, root.getBoundingClientRect().bottom - box.getBoundingClientRect().top) : 0;
@@ -13445,7 +13445,7 @@ function GalStage(props) {
     const menuProps = leaving => Object.assign({ leaving, sessionId, useChat: props.choiceProps.useChat, Regenerate: props.Regenerate, waitLines, regenerate: menuRegenerate, historical: turn !== latestTurn, latestTurn,
         busy: regenerateBlocked, controls: homes.menu, auto, skipping: skipLatch, atEnd, touch: firstRun.touch,
         letter: activeSkin?.art?.menu?.rows?.letter, titleLetter: activeSkin?.art?.menu?.title?.letter, glyphTiles: activeSkin?.art?.menu?.glyphTiles,
-        pages: readerPanel ? pageList.map(item => item.id === readerPanel.pageId ? {...item, label: '返回序章'} : item) : pageList }, menuActions);
+        pages: readerPanel ? pageList.map(item => item.id === readerPanel.pageId ? {...item, label: (globalThis.__dshTavernT?.("stageController.4b834a85") ?? "返回序章")} : item) : pageList }, menuActions);
     return h("div", { ref: rootRef, tabIndex: -1, className: "fork-gal-stage" + (film ? " is-film" : "") + (backlog ? " is-backlog" : "") + (configOpen ? " is-config" : "") + (menuOpen ? " is-menu" : "") + (hidden ? " is-ui-hidden" : "") + (leaseFull ? " is-lease-full" : "") + (takeover.up ? " is-takeover" : "") + (insertPicture ? " is-picture" : ""), "data-theme": theme, "data-card-page-menu": pageList.filter(declared => declared.menu).map(declared => declared.id).join(" ") || undefined, "data-entry": entryGate.phase, "data-entrance": entrance.stageAttr, "data-skin-buttons": homes.declared.join(" ") || undefined, "data-reduced-motion": reading.reducedMotion === true || undefined, "data-cg-visible": !!accepted.cg || cg.visible || undefined, "data-narration-layout": narrationLayout, "data-fk-device": device, "data-fk-quality": quality, "data-phone-open": sourceWidget.phoneOpen || undefined, "data-covered": scene.covered || undefined, "data-fk-context": "stage-" + theme, "data-hud": hud.state || undefined, "data-speaking": speaker ? "true" : "false", "data-fk-portrait-bust": bustAlias ? "" : undefined,
         "data-fk-skin-square": activeSkin && (activeSkin.ui?.radius ?? activeSkin.textbox?.shape?.radius ?? 10) === 0 ? "" : undefined, "data-fork-stage-turn": turn, "data-fork-stage-para": para,
         "data-stage-lease": gameLease.lease?.owner, "data-stage-reader": readerPanel?.id,
@@ -13474,28 +13474,28 @@ function GalStage(props) {
         h("div", {className:"fork-gal-scene-hold" + (entryGate.visible ? " is-resolved" : ""), "aria-hidden":true}),
         h(GalWidgets,{owner:sourceWidget,onBacklog:openBacklog,onAdvance:()=>input(1),onWheel:wheel}),
         voiceOverSheet ? h(GalRuntimeStatus, { voice: voiceStatus, overSheet: true, scope: sessionId }) : null,
-        sourceWidget.claim ? h('div', { className: 'fork-widget-source-controls', role: 'toolbar', 'aria-label': '模组演出控制', onClick: event => event.stopPropagation() },
-            control('auto', auto ? '停止自动（A）' : '自动翻页（A）', () => { setSkipping(false); setAuto(!auto); }, auto),
-            control('skip', skipLatch ? '停止跳过' : '跳过（按住 Ctrl 快进）', toggleSkip, skipping, atEnd),
-            control('backlog', '履历（L）', openBacklog), menuButton(), h('button', { type: 'button', className: 'fork-gal-control', onClick: () => input(1) }, '继续')) : null,
+        sourceWidget.claim ? h('div', { className: 'fork-widget-source-controls', role: 'toolbar', 'aria-label': (globalThis.__dshTavernT?.("stageController.7dc669ce") ?? "模组演出控制"), onClick: event => event.stopPropagation() },
+            control('auto', auto ? (globalThis.__dshTavernT?.("common.0e5969c9") ?? "停止自动（A）") : (globalThis.__dshTavernT?.("common.82d3ea01") ?? "自动翻页（A）"), () => { setSkipping(false); setAuto(!auto); }, auto),
+            control('skip', skipLatch ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : (globalThis.__dshTavernT?.("common.5171c625") ?? "跳过（按住 Ctrl 快进）"), toggleSkip, skipping, atEnd),
+            control('backlog', (globalThis.__dshTavernT?.("common.980da7d7") ?? "履历（L）"), openBacklog), menuButton(), h('button', { type: 'button', className: 'fork-gal-control', onClick: () => input(1) }, (globalThis.__dshTavernT?.("assetPackCatalogueUi.1fc1afc5") ?? "继续"))) : null,
         skinMotionKeyframes ? h("style", null, skinMotionKeyframes) : null,
         h(SkinSweep, { sweep: skinSweep }),
         h(SkinSweep, { sweep: speakerSweep }),
         h("i", { className: "fork-skin-art-warm", "data-fk-layer": "", "aria-hidden": true }),
-        activeSkin ? h("span", { className: "fork-skin-font-warm", "aria-hidden": true }, h("i", null, "永あA"), h("b", null, "永あA")) : null,
+        activeSkin ? h("span", { className: "fork-skin-font-warm", "aria-hidden": true }, h("i", null, (globalThis.__dshTavernT?.("stageController.6d17b4fb") ?? "永あA")), h("b", null, (globalThis.__dshTavernT?.("stageController.6d17b4fb") ?? "永あA"))) : null,
         h("svg", { className: "fork-gal-look-defs", "aria-hidden": true, width: 0, height: 0, focusable: "false" },
             h("filter", { id: "fork-gal-look-ui", colorInterpolationFilters: "sRGB", filterUnits: "userSpaceOnUse", x: "-640", y: "-640", width: "5200", height: "3400" }, h("feColorMatrix", { type: "matrix", values: "1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0" }))),
         h("div", { className: "fork-gal-letterbox", "aria-hidden": true }, h("i"), h("i")),
         h(stageEntryContextType().Provider, { value: entryStore }, h("div", { ref: topbarRef, className: "fork-gal-topbar", onClick: event => event.stopPropagation(), onFocus: hud.onFocus, onBlur: hud.onBlur },
             h("div", { className: "fork-gal-topleft" },
                 turn !== latestTurn && receivedDirection && !["done", "error"].includes(receivedDirection.status) ? h("div", { className: "fork-gal-history-direction", "data-state": receivedDirection.status, "aria-live": "polite" },
-                    receivedDirection.status === "running" ? h("span", { className: "fork-gal-history-direction-progress", role: "status" }, "演出生成中…") :
-                        h("button", { type: "button", className: "fork-gal-generate-turn", onClick: () => rpc('retryStageDirection',{turn},sessionId).then(() => runtime.store.dispatch({type:'DIRECTOR_WAKE'})) }, "为这一轮生成演出")) : null,
+                    receivedDirection.status === "running" ? h("span", { className: "fork-gal-history-direction-progress", role: "status" }, (globalThis.__dshTavernT?.("stageController.d41870f0") ?? "演出生成中…")) :
+                        h("button", { type: "button", className: "fork-gal-generate-turn", onClick: () => rpc('retryStageDirection',{turn},sessionId).then(() => runtime.store.dispatch({type:'DIRECTOR_WAKE'})) }, (globalThis.__dshTavernT?.("stageController.239ce669") ?? "为这一轮生成演出"))) : null,
                 entryDock("scene")),
             h("div", { className: "fork-gal-topright" },
                 entryDock("feature"),
                 menuFold || leaseFull ? menuFoldButton() : null,
-                h("button", { type: "button", className: "fork-gal-quit", title: "返回主页面", "aria-label": "返回主页面", onClick: props.onExit }, h(Icon, { name: "close", size: 16 }))),
+                h("button", { type: "button", className: "fork-gal-quit", title: (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), "aria-label": (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), onClick: props.onExit }, h(Icon, { name: "close", size: 16 }))),
             (interopNotice || awaitingDirection || roundPhase || topVoice || firstRun.keys || firstRun.sound || runtime.indicators.error || accepted.scene?.diagnostics?.length || sceneError || cg.notice || spriteFallbacks.length || nameConflicts.length || live2dMissing || pictureWorking || lateShown) ?
             h(GalRuntimeStatus, { interopNotice, page: awaitingDirection, round: roundPhase, voice: topVoice, onStop: roundPhase ? stopReply : null, stopping, hints: firstRun, bodyFailure, onRetry: bodyRetry, error: runtime.indicators.error, diagnostics: accepted.scene?.diagnostics, sceneError, onReloadScene: () => setSceneReload(n => n + 1), cgNotice:cg.notice, spriteFallbacks, nameOf, pages: pageList, picture: pictureWorking, nameConflicts, onOpenFigure: stageViews.notices.openLibrary ? openConflictFigure : null,
                 pictureReady: lateShown ? { onView: () => { setPictureLate(null); setInserted({key:pictureKey, list:[lateShown.picture], index:0, delta:1, view:true, since:Date.now()}); } } : null,
@@ -13510,7 +13510,7 @@ function GalStage(props) {
                 return stopReply ? h(StageWaitStop, { label: awaitingText, busy: stopping, onStop: stopReply }, wait) : h("span", { className: "stage-wait" }, h("span", { className: "stage-wait-body" }, wait));
             })()),
             h("div", { className: "fork-gal-progress", "aria-hidden": true })) :
-        h("div", { className: "fork-gal-box" + (leaseInput ? " is-lease-input" : "") + (sourceWidget.claim ? " is-source-widget-line" : "") + (transitioning ? " fork-gal-transition" : "") + (boxLine && boxLine.kind === "narration" ? " is-narration" : "") + (hidden ? " is-hidden" : "") + (skipping ? " is-skipping" : "") + (menuFold && auto ? " is-auto" : "") + (boxLine && boxLine.thought ? " is-thought" : "") + (phoneLine ? " is-phone-held" : "") + (faceMode !== "off" ? " has-face" : "") + (facing ? " is-facing" : "") + (current && !current.pending && !phoneLine && (!typed || voiceState === "playing") ? " is-speaking" : ""), style: { "--bubble-color": boxColor || "var(--fork-accent)", "--speaker-tint": speakerTint || undefined, "--art-np-tint": nameTint || undefined, "--art-fit-block": boxFit ? boxFit.block + "px" : undefined, "--art-qc-n": boxControls.length, "--art-qc-aspect": narrow ? boxControls.map(id => activeSkin?.resolvedControlIcons?.[stageViews.controls.actionFor(id)]?.button?.narrow?.aspect).find(Boolean) : undefined, ...boxCast?.style, ...(speakerAnchor ? { "--speaker-x": speakerAnchor.x + "px", "--stage-w": speakerAnchor.width + "px", "--speaker-u": String(speakerAnchor.u) } : null) }, 'data-speaker-side': speakerAnchor ? speakerAnchor.side : undefined, 'data-speaker-tint': speakerTint ? "" : undefined, 'data-fit-lines': boxFit ? boxFit.lines : undefined, 'data-art-cast': boxCast ? (boxCast.fill ? 'fill' : '') : undefined, 'data-figure-skip-color':boxColor, role: "region", "aria-label": "舞台文本", "aria-hidden": sourceWidget.claim || undefined },
+        h("div", { className: "fork-gal-box" + (leaseInput ? " is-lease-input" : "") + (sourceWidget.claim ? " is-source-widget-line" : "") + (transitioning ? " fork-gal-transition" : "") + (boxLine && boxLine.kind === "narration" ? " is-narration" : "") + (hidden ? " is-hidden" : "") + (skipping ? " is-skipping" : "") + (menuFold && auto ? " is-auto" : "") + (boxLine && boxLine.thought ? " is-thought" : "") + (phoneLine ? " is-phone-held" : "") + (faceMode !== "off" ? " has-face" : "") + (facing ? " is-facing" : "") + (current && !current.pending && !phoneLine && (!typed || voiceState === "playing") ? " is-speaking" : ""), style: { "--bubble-color": boxColor || "var(--fork-accent)", "--speaker-tint": speakerTint || undefined, "--art-np-tint": nameTint || undefined, "--art-fit-block": boxFit ? boxFit.block + "px" : undefined, "--art-qc-n": boxControls.length, "--art-qc-aspect": narrow ? boxControls.map(id => activeSkin?.resolvedControlIcons?.[stageViews.controls.actionFor(id)]?.button?.narrow?.aspect).find(Boolean) : undefined, ...boxCast?.style, ...(speakerAnchor ? { "--speaker-x": speakerAnchor.x + "px", "--stage-w": speakerAnchor.width + "px", "--speaker-u": String(speakerAnchor.u) } : null) }, 'data-speaker-side': speakerAnchor ? speakerAnchor.side : undefined, 'data-speaker-tint': speakerTint ? "" : undefined, 'data-fit-lines': boxFit ? boxFit.lines : undefined, 'data-art-cast': boxCast ? (boxCast.fill ? 'fill' : '') : undefined, 'data-figure-skip-color':boxColor, role: "region", "aria-label": (globalThis.__dshTavernT?.("stageController.8c8c519c") ?? "舞台文本"), "aria-hidden": sourceWidget.claim || undefined },
             activeSkin ? h(StageSkinFrame,{key:activeSkin.textbox.motion ? 'frame:' + boxPageKey : 'frame',skin:activeSkin,page:boxPageKey,narration:boxLine?.kind === 'narration' || Boolean(boxLine?.thought && activeSkin.art?.shape?.thought)}) : h(GalBoxFrame),
             faceMode !== "off" ? h(GalSide, { face, emote: faceEmote, snap: faceSnap || handoff.cut, calm: calmMotion, clearMs: galFaceClearMs(calmMotion),
                 name: boxName, nameArc: activeSkin?.resolvedArt?.faceName || null, tint: activeSkin?.resolvedArt?.marks['data-fk-skin-portrait-tint'] === '',
@@ -13518,27 +13518,27 @@ function GalStage(props) {
             phoneLine ? (boxName ? h(GalNamePlate, { key: boxName, name: boxName, mood: bubbleMoodBadge(boxLine.mood, boxMoodList, config, boxSpeaker)?.label, classic, film, ransom, voiceState: "", voiceError: null, onReplay: replay }) : null) :
             leaseInput ? (leaseInput.name ? h(GalNamePlate, { key: 'input:' + leaseInput.name, name: leaseInput.name, tag: leaseInput.tag, classic, film, ransom, voiceState: "", voiceError: null, onReplay: replay }) : null) :
             name ? h(GalNamePlate, { key: name, name, tag: leasing ? current.tag : undefined, parts: nameInitials && !film ? galNameParts(name, bubbleCharacter(config, current)) : null, latin: nameLatin && !film ? figureLatin(bubbleCharacter(config, current)) : null, mood: bubbleMoodBadge(current.mood, moodList, config, speaker)?.label, classic, film, ransom, voiceState: voiceBox === "control" || voiceBox === "notice" && voiceState === "error" ? voiceState : "", voiceError, onReplay: replay, onOpenVoice: openSpeakerVoice }) : null,
-            transitioning ? h("div", { className: "fork-gal-transition-label" }, "你 · 第 " + turns[turnIndex + 1] + " 轮") : null,
+            transitioning ? h("div", { className: "fork-gal-transition-label" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageController.af41ca58", { p0: turns[turnIndex + 1] }) : ("你 · 第 " + turns[turnIndex + 1] + " 轮"))) : null,
             h("div", { ref: textRef, className: "fork-gal-text", "aria-live": phoneLine ? "off" : "polite", 'data-fk-open': openBlock ? "" : undefined, style: openBlock ? { "--fk-page-block": openBlock + "px" } : undefined },
                 phoneLine && boxLine ? h(GalTypewriter, { key: "held:" + boxPageKey, text: heldText, speed: reading.textSpeed, skin: activeSkin, instant: true, reducedMotion:reading.reducedMotion,photosensitive:reading.photosensitive }) : null,
                 leaseInput ? h(stageViews.lease.Input, { key: stageViews.lease?.inputKey(leaseInput), input: leaseInput }) :
                 current ? h(phoneLine ? "span" : React.Fragment, phoneLine ? { className: "fork-gal-phone-reader", "aria-hidden": true } : null, h(narrationLines ? GalNarrationLines : GalTypewriter, { key: sessionId + ":" + readTurn + ":" + page + ":" + card + (transitioning ? ":transition:" + inputCard : ""), text: shownText, marks: boxMarks, lines: narrationLines, speed: reading.textSpeed, skin: activeSkin, instant: typed || skipping, hold: handoff.holding || beatHeld || cgHeld, pending: current.pending && lastCard, movable,reducedMotion:reading.reducedMotion,photosensitive:reading.photosensitive,glyphFade:quality === "high",
                     visibleKey:sourceWidget.readingKey,onVisible:value=>sourceWidget.onVisible(Array.from(current.text).slice(0,subtitles.cards[card]?.start || 0).join('') + value.slice(Math.max(0,shownText.indexOf(subtitles.text)),Math.max(0,shownText.indexOf(subtitles.text))+subtitles.text.length)),
                     onReveal:ordinal=>performanceLayer.cue({cueId:'type',ordinal:[page,card,ordinal]}), onDone: () => setTyped(true) }))
-                    : h("span", { className: "stage-waiting" }, streaming || leasing ? "……" : "还没有正文"),
-                current && current.pending && !phoneLine ? h("span", { className: "fork-gal-typing", "aria-label": "正在生成" }, h("i"), h("i"), h("i")) : null,
+                    : h("span", { className: "stage-waiting" }, streaming || leasing ? "……" : (globalThis.__dshTavernT?.("stageController.df16a795") ?? "还没有正文")),
+                current && current.pending && !phoneLine ? h("span", { className: "fork-gal-typing", "aria-label": (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成") }, h("i"), h("i"), h("i")) : null,
                 current && !current.pending && !leaseInput ? h("span", { className: "fork-gal-next" + (activeSkin?.cursor ? " fork-skin-next" : "") + (typed && !atEnd ? "" : " is-waiting"), "aria-hidden": true }, activeSkin?.cursor ? h(StageSkinCursor,{cursor:cueCursor,active:typed&&!atEnd,snap:runtime.cursor.mode==='history'||skipping}) : null) : null),
             h("div", { ref: setChoiceWaitSlot, className: "fork-gal-box-wait" }),
             props.choiceProps && props.choiceProps.useChat ? modClients.slot('page').map(part => h(part.value, { key: part.modId, useChat: props.choiceProps.useChat, nativeTurn: runtime.textIndex.get(turn)?.nativeTurn || 0, pageKey, sessionId, place: readerPlace, input: modInput() })) : null,
             h("div", { key: film ? "flash:" + pageKey : "meta", className: "fork-gal-meta" + (film ? " is-flash" : "") },
                 h("span", null, pages.length ? (page + 1) + " / " + pages.length + (streaming ? "+" : "") : "")),
-            menuFold ? null : h("div", { className: "fork-gal-controls", role: "toolbar", "aria-label": "舞台控制", "data-compact": narrow || undefined },
+            menuFold ? null : h("div", { className: "fork-gal-controls", role: "toolbar", "aria-label": (globalThis.__dshTavernT?.("stageController.c9a16ea1") ?? "舞台控制"), "data-compact": narrow || undefined },
                 boxControls.map(id =>
-                    id === "auto" ? control("auto", auto ? "停止自动（A）" : "自动翻页（A）", () => { setSkipping(false); setAuto(!auto); }, auto) :
-                    id === "skip" ? control("skip", skipLatch ? "停止跳过" : "跳过（按住 Ctrl 快进）", toggleSkip, skipping, atEnd) :
-                    id === "eye-off" ? control("eye-off", "隐藏文本框（H / 右键）", () => setHidden(true)) :
-                    id === "chevron-left" ? control("chevron-left", "上一页（左箭头 / PageUp）", () => input(-1), undefined, backDisabled) :
-                    id === "backlog" ? control("backlog", "履历（L）", openBacklog) :
+                    id === "auto" ? control("auto", auto ? (globalThis.__dshTavernT?.("common.0e5969c9") ?? "停止自动（A）") : (globalThis.__dshTavernT?.("common.82d3ea01") ?? "自动翻页（A）"), () => { setSkipping(false); setAuto(!auto); }, auto) :
+                    id === "skip" ? control("skip", skipLatch ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : (globalThis.__dshTavernT?.("common.5171c625") ?? "跳过（按住 Ctrl 快进）"), toggleSkip, skipping, atEnd) :
+                    id === "eye-off" ? control("eye-off", (globalThis.__dshTavernT?.("stageController.97a58ab1") ?? "隐藏文本框（H / 右键）"), () => setHidden(true)) :
+                    id === "chevron-left" ? control("chevron-left", (globalThis.__dshTavernT?.("stageController.a7afc711") ?? "上一页（左箭头 / PageUp）"), () => input(-1), undefined, backDisabled) :
+                    id === "backlog" ? control("backlog", (globalThis.__dshTavernT?.("common.980da7d7") ?? "履历（L）"), openBacklog) :
                     menuButton()))),
         leasing && !readerPanel ? h(stageViews.lease.Hud, { lease: leaseView.lease, rows: leaseHudRows(), device, read: leaseView.read, standing: leaseActors ? leaseActors.length : 0,
             displayed: boxLine ? {lineId:boxLine.lineId, speaker:boxLine.kind === 'line' ? boxLine.name || null : null} : null }) : null,
@@ -13583,12 +13583,12 @@ function GalStage(props) {
         return [hud.length ? h("span", { key: "hud-line", className: "fork-gal-hud-line" }, hud.map(node)) : null, ...list.filter(entry => !entry.hud).map(node)];
     }
     function menuFoldButton() {
-        return h("button", { key: "menu-fold", type: "button", className: "fork-gal-menu-fold", "data-kind": menuFold, "data-action": "menu", title: "菜单（Esc）", "aria-label": "菜单", "aria-haspopup": "menu", "aria-expanded": menuOpen,
+        return h("button", { key: "menu-fold", type: "button", className: "fork-gal-menu-fold", "data-kind": menuFold, "data-action": "menu", title: (globalThis.__dshTavernT?.("common.ba067d31") ?? "菜单（Esc）"), "aria-label": (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
             onClick: event => { event.stopPropagation(); openMenu(false); } },
-            menuFold === "orb" ? h(Icon, { name: "menu", size: 20 }) : [h("i", { key: "arrow", className: "fork-gal-menu-fold-arrow", "aria-hidden": true }), h("span", { key: "label" }, "菜单")]);
+            menuFold === "orb" ? h(Icon, { name: "menu", size: 20 }) : [h("i", { key: "arrow", className: "fork-gal-menu-fold-arrow", "aria-hidden": true }), h("span", { key: "label" }, (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"))]);
     }
     function menuButton() {
-        return h("button", { key: "menu", type: "button", className: "fork-gal-control fork-gal-menu-toggle", "data-action": "menu", title: "菜单", "aria-label": "菜单", "aria-haspopup": "menu", "aria-expanded": menuOpen,
+        return h("button", { key: "menu", type: "button", className: "fork-gal-control fork-gal-menu-toggle", "data-action": "menu", title: (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), "aria-label": (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
             onClick: event => { event.stopPropagation(); openMenu(false); } }, controlIcon("menu", menuOpen));
     }
     function control(icon, label, action, active, disabled) {
@@ -13633,10 +13633,10 @@ function galVoiceView(player, voice) {
     return JSON.stringify([now?.owner ?? null, now?.id ?? null, Boolean(now?.loading), Boolean(audio), Boolean(audio?.paused), now?.error ?? null, voice ? player.getError(voice) ?? null : null, !!voice && player.hasEnded(voice)]);
 }
 function useGalFirstRunHints(...args) { return stageViews.hints.useHints(...args); }
-const GAL_AWAITING_WRITING = '正在书写下一幕';
+const GAL_AWAITING_WRITING = (globalThis.__dshTavernT?.("stageController.2addf3f5") ?? "正在书写下一幕");
 function galAwaitingText(activity) {
     if (activity?.role === 'settlement' && (activity.busy || ['pending', 'running'].includes(activity.phase))) {
-        return '正在等待上一轮后台结算，完成后开始正文';
+        return (globalThis.__dshTavernT?.("stageController.bc3f4b16") ?? "正在等待上一轮后台结算，完成后开始正文");
     }
     return GAL_AWAITING_WRITING;
 }
@@ -13735,7 +13735,7 @@ function StageLeaseHud({lease, rows, device, read, displayed, standing}) {
     if (!lease?.hud) return null;
     return h('div', {className: 'fork-gal-lease-hud', 'data-device': device, 'data-standing': standing ? '' : undefined},
         h(faces().Provider, {value: map},
-            h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, '玩法面板出错了，舞台仍可继续')},
+            h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, (globalThis.__dshTavernT?.("stageLeaseHud.d28d2b0d") ?? "玩法面板出错了，舞台仍可继续"))},
                 h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound, FigureInput, FigureFace, FigurePortrait}))));
 }
 function FigurePortrait({name, className, top = .14, head = .2, fallback = null}) {
@@ -13801,7 +13801,7 @@ function FigureInput({value, onChange, onPick, className, placeholder, maxLength
         else return;
         event.preventDefault(); event.stopPropagation();
     };
-    const list = shown && box ? h('ul', {id: listId, role: 'listbox', className: 'fork-gal-figure-list', 'aria-label': '素材库里的人物',
+    const list = shown && box ? h('ul', {id: listId, role: 'listbox', className: 'fork-gal-figure-list', 'aria-label': (globalThis.__dshTavernT?.("stageLeaseHud.cc638808") ?? "素材库里的人物"),
         style: {left: box.left + 'px', width: box.width + 'px', top: box.top != null ? box.top + 'px' : undefined, bottom: box.bottom != null ? box.bottom + 'px' : undefined},
         onMouseDown: event => event.preventDefault()},
         results.map((item, index) => h('li', {key: item.figure.packId + '/' + item.figure.figureId, id: listId + '-' + index, role: 'option',
@@ -13823,7 +13823,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
     const h = React.createElement, colors = React.useContext(faces());
     const rows = layout === 'rows', px = size || (rows ? 44 : 72), n = seats.length;
     const perRow = rows ? Math.ceil(n / 2) : n;
-    return h('ol', {className: 'fork-gal-seats' + (rows ? ' is-rows' : ' is-arc'), 'aria-label': label || '座位', style: {'--seat-px': px + 'px', '--seat-per-row': perRow, '--seat-frame-w': frame?.width || 1.5, '--seat-frame-h': frame?.height || 1.5}},
+    return h('ol', {className: 'fork-gal-seats' + (rows ? ' is-rows' : ' is-arc'), 'aria-label': label || (globalThis.__dshTavernT?.("stageLeaseHud.d3b8067d") ?? "座位"), style: {'--seat-px': px + 'px', '--seat-per-row': perRow, '--seat-frame-w': frame?.width || 1.5, '--seat-frame-h': frame?.height || 1.5}},
         seats.map((seat, index) => {
             const row = rows ? Math.floor(index / perRow) : 0, col = rows ? index % perRow : index;
             const inRow = rows ? (row ? n - perRow : perRow) : n;
@@ -13832,7 +13832,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
             const w = inWing > 1 ? j / (inWing - 1) : .5, wingU = wing ? w * WING : 1 - WING + w * WING, wingLift = wing ? 1 - w : w;
             const color = colors?.get(seat.name)?.color || leaseNameColor(seat.name);
             const state = seat.out ? 'out' : seat.speaking ? 'speaking' : seat.next ? 'next' : '';
-            const flag = seat.speaking ? '发言中' : seat.next ? '下一位' : '';
+            const flag = seat.speaking ? (globalThis.__dshTavernT?.("stageLeaseHud.8f37f484") ?? "发言中") : seat.next ? (globalThis.__dshTavernT?.("stageLeaseHud.bbc6c318") ?? "下一位") : '';
             const body = [
                 h('span', {key: 'medal', className: 'fork-gal-seat-medal'},
                     frame?.tint ? h('span', {className: 'fork-gal-seat-tint', 'aria-hidden': true, style: {'--seat-tint': 'url("' + frame.tint + '")'}}) : null,
@@ -13842,9 +13842,9 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
                     decorate ? decorate(seat) : null),
                 h('span', {key: 'name', className: 'fork-gal-seat-name'}, seat.caption || seat.name),
                 flag ? h('span', {key: 'flag', className: 'fork-gal-seat-flag'}, flag) : null,
-                seat.tally ? h('span', {key: 'tally', className: 'fork-gal-seat-tally', 'aria-label': seat.tally + ' 票'}, Array.from({length: Math.min(seat.tally, 9)}, (_, i) => h('i', {key: i}))) : null,
+                seat.tally ? h('span', {key: 'tally', className: 'fork-gal-seat-tally', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseHud.b6c90b7c", { p0: seat.tally }) : (seat.tally + ' 票'))}, Array.from({length: Math.min(seat.tally, 9)}, (_, i) => h('i', {key: i}))) : null,
             ];
-            const name = (seat.number != null ? seat.number + '号 ' : '') + seat.name + (seat.out ? '，已出局' : '') + (flag ? '，' + flag : '') + (seat.tally ? '，' + seat.tally + ' 票' : '');
+            const name = (seat.number != null ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseHud.5ae79585", { p0: seat.number }) : (seat.number + '号 ')) : '') + seat.name + (seat.out ? (globalThis.__dshTavernT?.("stageLeaseHud.bf34608e") ?? "，已出局") : '') + (flag ? '，' + flag : '') + (seat.tally ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseHud.97b7a9f2", { p0: seat.tally }) : ('，' + seat.tally + ' 票')) : '');
             return h('li', {key: seat.key, className: 'fork-gal-seat', 'data-state': state || undefined, 'data-picked': seat.picked ? '' : undefined,
                 'data-pickable': seat.pickable ? '' : undefined, 'data-dim': seat.dim ? '' : undefined, 'data-self': seat.self ? '' : undefined, 'data-seat': seat.key,
                 style: {'--seat-color': color, '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row, '--seat-j': j, '--seat-side': wing ? 0 : 1, '--seat-wing-u': wingU, '--seat-wing-lift': wingLift}},
@@ -13868,14 +13868,14 @@ function StageLeaseInput({input}) {
     const send = () => { if (text.trim()) void run(() => input.onSubmit(text)); };
     return h('div', {className: 'fork-gal-lease-input', onClick: event => event.stopPropagation(), 'aria-busy': pending || undefined},
         h('textarea', {ref: field, className: 'fork-gal-lease-input-field', value: text, maxLength: 1200, disabled: pending,
-            placeholder: input.placeholder || '', 'aria-label': input.placeholder || input.submitLabel || '输入',
+            placeholder: input.placeholder || '', 'aria-label': input.placeholder || input.submitLabel || (globalThis.__dshTavernT?.("errorCenter.e8850440") ?? "输入"),
             onChange: event => setText(event.target.value),
             onKeyDown: event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send(); } }}),
         h('div', {className: 'fork-gal-lease-input-row'},
-            h('span', {className: 'fork-gal-lease-input-hint'}, 'Ctrl+Enter 发送'),
+            h('span', {className: 'fork-gal-lease-input-hint'}, (globalThis.__dshTavernT?.("stageLeaseHud.7889730a") ?? "Ctrl+Enter 发送")),
             (input.actions || []).map(action => h('button', {key: action.id, type: 'button', className: 'fork-gal-lease-input-action', disabled: pending,
                 onClick: () => void run(() => action.onSelect())}, action.label)),
-            h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || '发送')));
+            h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"))));
 }
 return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor, FigureInput, FigureFace, FigurePortrait};
 }
@@ -13887,44 +13887,44 @@ const writing = new Map(), held = new Map();
 let serial = 0;
 const fail = message => { throw Object.assign(new Error(message), {code:'STAGE_BORROW_INVALID'}); };
 const text = (value, max, what) => {
-    if (typeof value !== 'string' || !value.trim() || [...value].length > max) fail(what + '必须是 1–' + max + ' 字的文字');
+    if (typeof value !== 'string' || !value.trim() || [...value].length > max) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.84fdcfbd", { p0: what, p1: max }) : (what + '必须是 1–' + max + ' 字的文字')));
     return value.trim();
 };
 const optional = (value, max, what) => value === undefined || value === null || value === '' ? undefined : text(value, max, what);
 function readScene(scene, onChoice) {
-    if (!scene || typeof scene !== 'object' || Array.isArray(scene)) fail('borrow 需要 scene 对象');
-    if (!Array.isArray(scene.lines) || !scene.lines.length || scene.lines.length > LIMITS.lines) fail('scene.lines 需要 1–' + LIMITS.lines + ' 句台词');
+    if (!scene || typeof scene !== 'object' || Array.isArray(scene)) fail((globalThis.__dshTavernT?.("stageLeaseBorrow.0725f473") ?? "borrow 需要 scene 对象"));
+    if (!Array.isArray(scene.lines) || !scene.lines.length || scene.lines.length > LIMITS.lines) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.b06a37ec", { p0: LIMITS.lines }) : ('scene.lines 需要 1–' + LIMITS.lines + ' 句台词')));
     const ids = new Set();
     const lines = scene.lines.map((line, index) => {
         const at = 'scene.lines[' + index + ']';
-        if (!line || typeof line !== 'object') fail(at + ' 需要是 {speaker?, text, emotion?, background?}');
+        if (!line || typeof line !== 'object') fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.a6a4eda4", { p0: at }) : (at + ' 需要是 {speaker?, text, emotion?, background?}')));
         const id = line.id === undefined ? 'line-' + (index + 1) : text(String(line.id), LIMITS.id, at + '.id ');
-        if (ids.has(id)) fail(at + '.id「' + id + '」重复了，每句的 id 要不同');
+        if (ids.has(id)) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.0490c3da", { p0: at, p1: id }) : (at + '.id「' + id + '」重复了，每句的 id 要不同')));
         ids.add(id);
         return {id, speaker:optional(line.speaker, LIMITS.name, at + '.speaker '), text:text(line.text, LIMITS.text, at + '.text '),
             emotion:optional(line.emotion, LIMITS.name, at + '.emotion '), background:line.background ?? null};
     });
     const actors = scene.actors === undefined ? [] : scene.actors;
-    if (!Array.isArray(actors) || actors.length > LIMITS.actors) fail('scene.actors 最多 ' + LIMITS.actors + ' 个人物');
+    if (!Array.isArray(actors) || actors.length > LIMITS.actors) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.61ae7137", { p0: LIMITS.actors }) : ('scene.actors 最多 ' + LIMITS.actors + ' 个人物')));
     const choices = scene.choices === undefined ? [] : scene.choices;
-    if (!Array.isArray(choices) || choices.length > LIMITS.choices) fail('scene.choices 最多 ' + LIMITS.choices + ' 个选项');
+    if (!Array.isArray(choices) || choices.length > LIMITS.choices) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.56a2960b", { p0: LIMITS.choices }) : ('scene.choices 最多 ' + LIMITS.choices + ' 个选项')));
     const choiceIds = new Set();
     const read = {
         actors:actors.map((actor, index) => {
             const at = 'scene.actors[' + index + ']';
-            if (!actor || typeof actor !== 'object') fail(at + ' 需要是 {name, emotion?, focus?}');
+            if (!actor || typeof actor !== 'object') fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.05d14ffe", { p0: at }) : (at + ' 需要是 {name, emotion?, focus?}')));
             return {name:text(actor.name, LIMITS.name, at + '.name '), emotion:optional(actor.emotion, LIMITS.name, at + '.emotion '), focus:actor.focus === true};
         }),
         lines, background:scene.background ?? null,
         choices:choices.map((choice, index) => {
             const at = 'scene.choices[' + index + ']';
-            if (!choice || typeof choice !== 'object') fail(at + ' 需要是 {id, label}');
+            if (!choice || typeof choice !== 'object') fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.806631cf", { p0: at }) : (at + ' 需要是 {id, label}')));
             const id = text(String(choice.id ?? ''), LIMITS.id, at + '.id ');
-            if (choiceIds.has(id)) fail(at + '.id「' + id + '」重复了');
+            if (choiceIds.has(id)) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.462f08a0", { p0: at, p1: id }) : (at + '.id「' + id + '」重复了')));
             choiceIds.add(id);
             return {id, label:text(choice.label, LIMITS.label, at + '.label ')};
         })};
-    if (read.choices.length && typeof onChoice !== 'function') fail('有 choices 时需要 onChoice 函数');
+    if (read.choices.length && typeof onChoice !== 'function') fail((globalThis.__dshTavernT?.("stageLeaseBorrow.deecbd42") ?? "有 choices 时需要 onChoice 函数"));
     return read;
 }
 async function leaseSceneOf(sessionId, scene, segment) {
@@ -13937,11 +13937,11 @@ async function leaseSceneOf(sessionId, scene, segment) {
 }
 async function borrow(sessionId, owner, input, {onStart} = {}) {
     const onChoice = input?.onChoice;
-    if (onChoice !== undefined && typeof onChoice !== 'function') fail('onChoice 必须是函数');
+    if (onChoice !== undefined && typeof onChoice !== 'function') fail((globalThis.__dshTavernT?.("stageLeaseBorrow.fb2944e6") ?? "onChoice 必须是函数"));
     let scene = readScene(input?.scene, onChoice);
-    if (writing.get(sessionId)) fail('等这一轮写完再开始');
-    if (held.has(sessionId) || leases.get(sessionId)) fail('舞台正在演别的内容，等它结束再开始');
-    if (!shown.is(sessionId)) fail('舞台没有打开');
+    if (writing.get(sessionId)) fail((globalThis.__dshTavernT?.("stageLeaseBorrow.78a23f3f") ?? "等这一轮写完再开始"));
+    if (held.has(sessionId) || leases.get(sessionId)) fail((globalThis.__dshTavernT?.("stageLeaseBorrow.baa8e478") ?? "舞台正在演别的内容，等它结束再开始"));
+    if (!shown.is(sessionId)) fail((globalThis.__dshTavernT?.("common.be428349") ?? "舞台没有打开"));
     const id = 'borrow-' + (++serial);
     let segment = 1, published = null, settle, unwatch = null, unwatchShown = null;
     const done = new Promise((resolveDone, rejectDone) => { settle = {resolve:resolveDone, reject:rejectDone}; });
@@ -13984,7 +13984,7 @@ async function borrow(sessionId, owner, input, {onStart} = {}) {
     unwatchShown = shown.subscribe(() => { if (!record.ended && !shown.is(sessionId)) end(); });
     try {
         const lease = await leaseSceneOf(sessionId, scene, segment);
-        if (writing.get(sessionId)) fail('等这一轮写完再开始');
+        if (writing.get(sessionId)) fail((globalThis.__dshTavernT?.("stageLeaseBorrow.78a23f3f") ?? "等这一轮写完再开始"));
         if (!record.ended) { publish(lease, scene.choices); onStart?.(); }
     } catch (error) { end(error); }
     return done;
@@ -16104,7 +16104,7 @@ function createStageCallViews({canvasTexture,cover:fitCover,subscribeFrames}) {
         }
         function captureCallFrame() {
             const view = call.views.get("remote");
-            if (closed || !view || !view.texture) return Promise.reject(Object.assign(new Error("没能拍下这一帧"), { code: "NO_FRAME" }));
+            if (closed || !view || !view.texture) return Promise.reject(Object.assign(new Error((globalThis.__dshTavernT?.("phoneCall.dfa7084e") ?? "没能拍下这一帧")), { code: "NO_FRAME" }));
             const canvas = renderer.plugins.extract.canvas(view.texture);
             return Promise.resolve(canvas.toDataURL("image/jpeg", 0.9));
         }
@@ -16783,7 +16783,7 @@ function loadPixiFilters() {
     if (window.PIXI && window.PIXI.filters && window.PIXI.filters.KawaseBlurFilter) return Promise.resolve(window.PIXI.filters);
     if (pixiFilters) return pixiFilters;
     pixiFilters = loadScript(filtersUrl)
-        .then(() => { if(disposed)return null;if (!window.PIXI.filters.KawaseBlurFilter) throw new Error("pixi-filters 不可用"); return window.PIXI.filters; })
+        .then(() => { if(disposed)return null;if (!window.PIXI.filters.KawaseBlurFilter) throw new Error((globalThis.__dshTavernT?.("stageEffects.dd9899ca") ?? "pixi-filters 不可用")); return window.PIXI.filters; })
         .catch(error => { pixiFilters = null; throw error; });
     return pixiFilters;
 }
@@ -17502,7 +17502,7 @@ function GalChoices(props) {
         const epoch=lifetime.current.epoch;
         forkUiSfx.play('cancel');setStopping(true);setError('');
         try {await commands.stop(taskForMessage.taskId);}
-        catch(err){if(alive()&&epoch===lifetime.current.epoch)setError('停止失败：'+String(err?.message||err));}
+        catch(err){if(alive()&&epoch===lifetime.current.epoch)setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageChoices.81ef3c1a", { p0: String(err?.message||err) }) : ('停止失败：'+String(err?.message||err))));}
         finally{if(alive()&&epoch===lifetime.current.epoch)setStopping(false);}
     }
     async function send(text, cued) {
@@ -17510,7 +17510,7 @@ function GalChoices(props) {
         if (!alive() || !value || sending) return;
         const epoch=lifetime.current.epoch;
         const current=()=>alive()&&epoch===lifetime.current.epoch;
-        if (typeof props.executeSlash !== "function") { setError("当前界面无法发送，请回到聊天视图输入"); setPicked(null); return; }
+        if (typeof props.executeSlash !== "function") { setError((globalThis.__dshTavernT?.("stageChoices.82b4c28a") ?? "当前界面无法发送，请回到聊天视图输入")); setPicked(null); return; }
         if (!cued) forkUiSfx.play("confirm");
         setSending(true); setError("");
         props.onSending?.(value, { offered: choices.some(choice => textOf(choice) === value) });
@@ -17524,7 +17524,7 @@ function GalChoices(props) {
             props.onSent && props.onSent(value);
         } catch (err) {
             if(!current())return;
-            setError("发送失败：" + String(err && err.message || err));
+            setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageChoices.6687295b", { p0: String(err && err.message || err) }) : ("发送失败：" + String(err && err.message || err))));
             setPicked(null);
             props.onSendFailed?.(err);
         }
@@ -17557,8 +17557,8 @@ function GalChoices(props) {
     function editor(key, refocus) {
         const text = draftOf(key);
         return [
-            h(TextArea, { key: "input", className: "fork-gal-choice-input", "aria-label": key === GAL_FREE ? "自由输入下一步" : "修改选项", autoFocus: true, rows: 1, value: text,
-                placeholder: key === GAL_FREE ? "你想怎么做？" : "改完按 Enter 发送",
+            h(TextArea, { key: "input", className: "fork-gal-choice-input", "aria-label": key === GAL_FREE ? (globalThis.__dshTavernT?.("stageChoices.0ca4f396") ?? "自由输入下一步") : (globalThis.__dshTavernT?.("stageChoices.e8c75a36") ?? "修改选项"), autoFocus: true, rows: 1, value: text,
+                placeholder: key === GAL_FREE ? (globalThis.__dshTavernT?.("stageChoices.0447bfd6") ?? "你想怎么做？") : (globalThis.__dshTavernT?.("stageChoices.149b3789") ?? "改完按 Enter 发送"),
                 onChange: value => setDrafts(previous => Object.assign({}, previous, { [key]: value })),
                 onClick: e => e.stopPropagation(),
                 onKeyDown: e => {
@@ -17566,18 +17566,18 @@ function GalChoices(props) {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); }
                     else if (e.key === "Escape") { e.preventDefault(); forkUiSfx.play("cancel"); refocusRef.current = refocus; closeField(true); }
                 } }),
-            key === GAL_FREE ? null : h("button", { key: "send", type: "button", role: "menuitem", "data-action": "send", "data-tool": "send", className: "fork-gal-choice-tool", title: "发送（Enter）", "aria-label": "发送",
-                disabled: sending || !text.trim(), onClick: e => { e.stopPropagation(); send(text); } }, h(Icon, { name: "send", size: 17 }), h("span", null, "发送"))];
+            key === GAL_FREE ? null : h("button", { key: "send", type: "button", role: "menuitem", "data-action": "send", "data-tool": "send", className: "fork-gal-choice-tool", title: (globalThis.__dshTavernT?.("stageChoices.c27cd754") ?? "发送（Enter）"), "aria-label": (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"),
+                disabled: sending || !text.trim(), onClick: e => { e.stopPropagation(); send(text); } }, h(Icon, { name: "send", size: 17 }), h("span", null, (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送")))];
     }
     function open(key) { setEditingAt(key); }
     const waitRow = state === "generating" && props.waitSlot ? ReactDOM.createPortal(h("div", { className: "fork-gal-box-wait-row", role: "status", "aria-live": "polite", onClick: e => e.stopPropagation() },
-            h(StageWaitStop, { label: "正在生成选项", busy: stopping, onStop: stopChoices },
+            h(StageWaitStop, { label: (globalThis.__dshTavernT?.("stageChoices.c308b84c") ?? "正在生成选项"), busy: stopping, onStop: stopChoices },
                 h(StageWaitLines, { first: galChoiceWait.first, start: galChoiceWait.start, lines: props.waitLines }))), props.waitSlot) : null;
     const statusRow = state === "off" ? h("div", { key: "status", className: "fork-gal-choice" },
-            h("button", { type: "button", role: "menuitem", "data-action": "generate", className: "fork-gal-choice-main", disabled: !messageId || sending, onClick: generate }, "生成选项"), layout.galChoiceArt())
-        : state === "failed" ? h("div", { key: "status", className: "fork-gal-choice is-error" }, h("span", null, "选项生成失败"),
+            h("button", { type: "button", role: "menuitem", "data-action": "generate", className: "fork-gal-choice-main", disabled: !messageId || sending, onClick: generate }, (globalThis.__dshTavernT?.("stageChoices.71113fd4") ?? "生成选项")), layout.galChoiceArt())
+        : state === "failed" ? h("div", { key: "status", className: "fork-gal-choice is-error" }, h("span", null, (globalThis.__dshTavernT?.("stageChoices.1e9f8c24") ?? "选项生成失败")),
             h("button", { type: "button", role: "menuitem", "data-action": "retry", className: "fork-gal-choice-edit", disabled: !messageId || sending, onClick: generate,
-                title: String(panel && panel.error || taskForMessage && taskForMessage.error || "选项生成未完成") }, "重试"))
+                title: String(panel && panel.error || taskForMessage && taskForMessage.error || (globalThis.__dshTavernT?.("stageChoices.82551d30") ?? "选项生成未完成")) }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")))
         : null;
     const freeShown = !(state === "generating" && editingAt !== GAL_FREE);
     const toolShown = canRegenerate || (freeShown && (editingAt === GAL_FREE || Boolean(freeDraft)));
@@ -17588,11 +17588,11 @@ function GalChoices(props) {
             h("span", { className: "fork-gal-choice-text" }, roundAction.label)), layout.galChoiceArt()) : null;
     const swap = swapRef.current.count ? (swapRef.current.count % 2 ? "a" : "b") : undefined;
     const tool = toolShown ? (toolSend
-        ? h("button", { key: "regenerate", type: "button", role: "menuitem", "data-action": "send", "data-tool": "send", "data-swap": swap, className: "fork-gal-choice-tool", title: "发送（Enter）", "aria-label": "发送",
-            disabled: sending || !freeDraft, onClick: e => { e.stopPropagation(); send(drafts[GAL_FREE]); } }, h(Icon, { name: "send", size: 17 }), h("span", null, "发送"))
-        : h("button", { key: "regenerate", type: "button", role: "menuitem", "data-action": "regenerate", "data-tool": "regenerate", "data-swap": swap, className: "fork-gal-choice-tool", title: "重新生成（G）", "aria-label": "重新生成", "aria-keyshortcuts": "G",
-            disabled: sending || Boolean(props.regenerateDisabled), onClick: e => { e.stopPropagation(); closeField(false); props.onRegenerate(); } }, h(Icon, { name: "replay", size: 17 }), h("span", null, "重新生成"))) : null;
-    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel", style: props.hidden ? { display: "none" } : { "--rows": rows }, "data-hidden": props.hidden ? "" : undefined, "data-state": state, "data-settled": settledRef.current ? "" : undefined, "data-picked": picked !== null ? "" : undefined, role: "menu", "aria-label": "接下来", onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
+        ? h("button", { key: "regenerate", type: "button", role: "menuitem", "data-action": "send", "data-tool": "send", "data-swap": swap, className: "fork-gal-choice-tool", title: (globalThis.__dshTavernT?.("stageChoices.c27cd754") ?? "发送（Enter）"), "aria-label": (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"),
+            disabled: sending || !freeDraft, onClick: e => { e.stopPropagation(); send(drafts[GAL_FREE]); } }, h(Icon, { name: "send", size: 17 }), h("span", null, (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送")))
+        : h("button", { key: "regenerate", type: "button", role: "menuitem", "data-action": "regenerate", "data-tool": "regenerate", "data-swap": swap, className: "fork-gal-choice-tool", title: (globalThis.__dshTavernT?.("stageChoices.f5f06d1d") ?? "重新生成（G）"), "aria-label": (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), "aria-keyshortcuts": "G",
+            disabled: sending || Boolean(props.regenerateDisabled), onClick: e => { e.stopPropagation(); closeField(false); props.onRegenerate(); } }, h(Icon, { name: "replay", size: 17 }), h("span", null, (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成")))) : null;
+    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel", style: props.hidden ? { display: "none" } : { "--rows": rows }, "data-hidden": props.hidden ? "" : undefined, "data-state": state, "data-settled": settledRef.current ? "" : undefined, "data-picked": picked !== null ? "" : undefined, role: "menu", "aria-label": (globalThis.__dshTavernT?.("stageChoices.997fc05c") ?? "接下来"), onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
         visibleChoices.map(function (choice, index) {
             const key = textOf(choice), draft = drafts[key];
             const badges = draft == null ? galChoiceBadges(choice, currentTab.kind, flat.badges) : [];
@@ -17603,7 +17603,7 @@ function GalChoices(props) {
                     h("span", { className: "fork-gal-choice-text" },
                         badges.map((badge, badgeIndex) => h("span", { key: badgeIndex, className: "fork-gal-choice-badge is-" + badge.kind }, "〔" + badge.label + "〕")),
                         draft != null ? draft : choice.text)),
-                h("button", { type: "button", className: "fork-gal-choice-edit", "data-ui-sfx": "toggle", "aria-label": "改一改再发送", title: "改一改再发送", disabled: sending, onClick: () => open(key) }, h(Icon, { name: "pencil", size: 15 })), layout.galChoiceArt());
+                h("button", { type: "button", className: "fork-gal-choice-edit", "data-ui-sfx": "toggle", "aria-label": (globalThis.__dshTavernT?.("stageChoices.93a13275") ?? "改一改再发送"), title: (globalThis.__dshTavernT?.("stageChoices.93a13275") ?? "改一改再发送"), disabled: sending, onClick: () => open(key) }, h(Icon, { name: "pencil", size: 15 })), layout.galChoiceArt());
         }),
         actionRow,
         statusRow,
@@ -17612,7 +17612,7 @@ function GalChoices(props) {
         : editingAt === GAL_FREE ? h("div", { key: "free", ref: editorRef, className: "fork-gal-choice is-free is-editing" }, editor(GAL_FREE, '[data-action="free"]'), tool)
         : h("div", { key: "free", className: "fork-gal-choice is-free", "data-edited": freeDraft ? "" : undefined },
             h("button", { type: "button", role: "menuitem", "data-action": "free", className: "fork-gal-choice-main", "data-ui-sfx": "toggle", disabled: sending, onClick: () => open(GAL_FREE) },
-                h(Icon, { name: "pencil", size: 15 }), h("span", { className: "fork-gal-choice-text" }, freeDraft || "自由输入")), tool, layout.galChoiceArt()),
+                h(Icon, { name: "pencil", size: 15 }), h("span", { className: "fork-gal-choice-text" }, freeDraft || (globalThis.__dshTavernT?.("common.b956a5fc") ?? "自由输入"))), tool, layout.galChoiceArt()),
         error ? h("p", { className: "fork-gal-choice-error", role: "alert" }, error) : null);
 }
 function BorrowChoices({choices, pending, onPick, lease}) {
@@ -17620,7 +17620,7 @@ function BorrowChoices({choices, pending, onPick, lease}) {
     useForkUiSfxControls(rootRef, true);
     React.useEffect(function () { forkUiSfx.play("choice"); }, []);
     React.useEffect(function () { rootRef.current?.querySelector('.fork-gal-choice-main')?.focus?.(); }, []);
-    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel fork-gal-borrow-choices" + (lease ? " is-lease" : ""), style: { "--rows": choices.length }, "data-state": "ready", "data-pending": pending ? "" : undefined, role: "menu", "aria-label": "接下来", "aria-busy": pending ? "true" : undefined, onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
+    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel fork-gal-borrow-choices" + (lease ? " is-lease" : ""), style: { "--rows": choices.length }, "data-state": "ready", "data-pending": pending ? "" : undefined, role: "menu", "aria-label": (globalThis.__dshTavernT?.("stageChoices.997fc05c") ?? "接下来"), "aria-busy": pending ? "true" : undefined, onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
         choices.map(function (choice, index) {
             return h("div", { key: choice.id, className: "fork-gal-choice", "data-index": index },
                 h("button", { type: "button", role: "menuitem", className: "fork-gal-choice-main", "data-choice": choice.id, disabled: pending,
@@ -17777,30 +17777,30 @@ function GalRegenerate(props) {
             if ((!active() || stopRef.current) && target !== "body") await galStopRegeneration(props.sessionId, target, started, props.turn);
             close = !stopRef.current || target === "body";
         } catch (error) {
-            if (active() && !stopRef.current) report("重新生成", error);
+            if (active() && !stopRef.current) report((globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), error);
         }
         finally { if(active()){pending.current = ""; stopRef.current = false; setStopping(false); setBusy(false); props.onBusy(false);} }
         if (active() && close) props.onClose();
     }
     const targets = [
-        ["body", "正文", "重写本轮回复；之后照常结算与导演"],
-        ["mvu", "MVU", "变量结算。保留正文，重新结算本轮 MVU 变量"],
-        ["director", "舞台指导", "保留正文与变量，重新生成本轮演出"],
-        ["choices", "选项", "保留正文、变量与舞台，只重新生成本轮选项"]
+        ["body", (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"), (globalThis.__dshTavernT?.("stageRegenerate.cf5fb363") ?? "重写本轮回复；之后照常结算与导演")],
+        ["mvu", "MVU", (globalThis.__dshTavernT?.("stageRegenerate.a707e040") ?? "变量结算。保留正文，重新结算本轮 MVU 变量")],
+        ["director", (globalThis.__dshTavernT?.("stageRegenerate.a369bc55") ?? "舞台指导"), (globalThis.__dshTavernT?.("stageRegenerate.5b119bf7") ?? "保留正文与变量，重新生成本轮演出")],
+        ["choices", (globalThis.__dshTavernT?.("stageRegenerate.221ee0cc") ?? "选项"), (globalThis.__dshTavernT?.("stageRegenerate.159151a1") ?? "保留正文、变量与舞台，只重新生成本轮选项")]
     ];
-    return h("form", { ref: root, className: "fork-gal-menu-panel fork-gal-regenerate fork-gal-confirm", role: "dialog", "aria-modal": true, "aria-label": "重新生成", "aria-busy": busy, onSubmit: submit,
+    return h("form", { ref: root, className: "fork-gal-menu-panel fork-gal-regenerate fork-gal-confirm", role: "dialog", "aria-modal": true, "aria-label": (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), "aria-busy": busy, onSubmit: submit,
         onClick: event => event.stopPropagation(), onKeyDown: event => event.stopPropagation(), onContextMenu: event => { event.preventDefault(); event.stopPropagation(); dismiss(); } },
         h("i", { hidden: true }),
-        h("h2", null, "重新生成", typeof HelpTip === "function" ? h(HelpTip, { label: "重新生成说明" }, targets.map(([id, label, note]) => h("span", { key: id }, label + "：" + note))) : null),
-        h(Segmented, { base: "fork-gal-config-seg", className: "fork-gal-regenerate-targets", label: "重新生成目标", value: target, disabled: busy, onChange: setTarget,
+        h("h2", null, (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), typeof HelpTip === "function" ? h(HelpTip, { label: (globalThis.__dshTavernT?.("stageRegenerate.abd7f947") ?? "重新生成说明") }, targets.map(([id, label, note]) => h("span", { key: id }, label + "：" + note))) : null),
+        h(Segmented, { base: "fork-gal-config-seg", className: "fork-gal-regenerate-targets", label: (globalThis.__dshTavernT?.("stageRegenerate.6c583522") ?? "重新生成目标"), value: target, disabled: busy, onChange: setTarget,
             options: targets.map(([id, label, note]) => [id, label, false, note, { "data-target": id }]) }),
-        h("label", { className: "fork-gal-regenerate-guidance" }, h("span", { className: "fork-gal-confirm-label" }, "本次指导（可选）"),
+        h("label", { className: "fork-gal-regenerate-guidance" }, h("span", { className: "fork-gal-confirm-label" }, (globalThis.__dshTavernT?.("stageRegenerate.66e4412e") ?? "本次指导（可选）")),
             h(TextArea, { rows: 2, value: guidance, disabled: busy, onChange: setGuidance })),
-        busy ? h("div", { className: "fork-gal-regenerate-actions is-waiting", role: "status", "aria-label": stopping ? "正在停止" : "正在重新生成" },
-            h(StageWaitStop, { label: "正在重新生成", busy: stopping, onStop: stop }, h(StageWaitLines, { first: waitRef.current.first, start: waitRef.current.start, lines: props.waitLines }))) :
+        busy ? h("div", { className: "fork-gal-regenerate-actions is-waiting", role: "status", "aria-label": stopping ? (globalThis.__dshTavernT?.("waitLines.caa14e6a") ?? "正在停止") : (globalThis.__dshTavernT?.("stageRegenerate.3aabda1a") ?? "正在重新生成") },
+            h(StageWaitStop, { label: (globalThis.__dshTavernT?.("stageRegenerate.3aabda1a") ?? "正在重新生成"), busy: stopping, onStop: stop }, h(StageWaitLines, { first: waitRef.current.first, start: waitRef.current.start, lines: props.waitLines }))) :
         h("div", { className: "fork-gal-regenerate-actions" },
-            h("button", { type: "button", "data-ui-sfx": "cancel", onClick: props.onClose }, h("span", null, "取消")),
-            h("button", { type: "submit", "data-ui-sfx": "confirm", disabled: props.busy || props.historical }, h("span", null, "确定"))));
+            h("button", { type: "button", "data-ui-sfx": "cancel", onClick: props.onClose }, h("span", null, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))),
+            h("button", { type: "submit", "data-ui-sfx": "confirm", disabled: props.busy || props.historical }, h("span", null, (globalThis.__dshTavernT?.("vertexRegion.f526c899") ?? "确定")))));
 }
 return {Regenerate:GalRegenerate,dispose(){if(disposed)return;disposed=true;const errors=[];for(const cleanup of [...cleanups]){try{cleanup();}catch(error){errors.push(error);}}if(errors.length)throw new AggregateError(errors,'Regeneration UI cleanup failed');}};
 }
@@ -18114,14 +18114,14 @@ function GalBacklog(props) {
     function row(entry, index) {
         const ref = node => { if (node) nodes.current.set(index, node); else nodes.current.delete(index); };
         if (entry.type === "turn") return h("div", { key: entry.key, ref, className: "fork-gal-backlog-turn" + (entry.current ? " is-current" : "") + bandClass(index), role: "separator", ...plated(entry, index, lookOf(entry)) },
-            plateArt(entry, lookOf(entry)), h("span", null, lettered("第 " + entry.turn + " 轮" + (entry.current ? " · 本轮" : ""), looks.letter?.divider && looks.plates?.divider)));
+            plateArt(entry, lookOf(entry)), h("span", null, lettered((globalThis.__dshTavernT?.("common.f495347d") ?? "第 ") + entry.turn + (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮") + (entry.current ? (globalThis.__dshTavernT?.("stageBacklogView.4ad71de1") ?? " · 本轮") : ""), looks.letter?.divider && looks.plates?.divider)));
         if (entry.type === "input" && lookOf(entry) === "bubble") return h("div", { key: entry.key, ref, className: "fork-gal-backlog-input is-look-bubble" + bandClass(index), "data-bl-role": "player", "data-bl-side": "right" },
             h("div", { className: "fork-gal-backlog-bubble", style: bubbleStyle("player", "right", "") },
-                h("div", { className: "fork-gal-backlog-name" }, h("b", { "data-figure-ink": "4.5" }, "你")), h("p", { className: "fork-gal-backlog-text" }, entry.text)));
+                h("div", { className: "fork-gal-backlog-name" }, h("b", { "data-figure-ink": "4.5" }, (globalThis.__dshTavernT?.("common.5630b886") ?? "你"))), h("p", { className: "fork-gal-backlog-text" }, entry.text)));
         if (entry.type === "input") {
-            const playerFace = looks.avatar?.player ? props.avatarOf("你") || null : null;
+            const playerFace = looks.avatar?.player ? props.avatarOf((globalThis.__dshTavernT?.("common.5630b886") ?? "你")) || null : null;
             return h("div", { key: entry.key, ref, className: "fork-gal-backlog-input" + bandClass(index), "data-bl-role": "player", "data-bl-avatar": playerFace ? "" : undefined, ...plated(entry, index, "row") },
-                plateArt(entry, "row"), playerFace ? avatarColumn(playerFace, "你") : null, h("span", { className: "fork-gal-backlog-you" }, "你"), h("p", null, entry.text));
+                plateArt(entry, "row"), playerFace ? avatarColumn(playerFace, (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) : null, h("span", { className: "fork-gal-backlog-you" }, (globalThis.__dshTavernT?.("common.5630b886") ?? "你")), h("p", null, entry.text));
         }
         if (entry.type === "performance") {
             const look = lookOf(entry), wrap = looks.roles[entry.role]?.wrap;
@@ -18155,14 +18155,14 @@ function GalBacklog(props) {
         const classes = "fork-gal-backlog-row is-look-" + look + (line ? " is-line" : " is-narration") + (entry.thought ? " is-thought" : "") + (jump ? " is-jump" : " is-past") + (entry.here ? " is-here" : "") + bandClass(index) + (clip.on ? " is-picking" : "");
         const go = event => { if (!pick(pos, event)) props.onJump(entry.page, entry.turn, entry.targetPara); };
         const nameRow = !line ? (voice ? h("div", { className: "fork-gal-backlog-name is-narrator" }, h(VoiceButton, { voice, glyph: "speaker" })) : null) : h("div", { className: "fork-gal-backlog-name", style: { "--bl-name-em": nameEm(name) } }, looks.letter?.name ? h("b", { "data-text": name }, lettered(name, true)) : h("b", { "data-figure-ink": "4.5", "data-text": name },
-                    props.nameParts ? props.nameParts(name, entry).map((text, index) => text ? h("i", { key: index, "data-np": ["lead", "rest", "given-lead", "given-rest"][index] }, text) : null) : name), voice ? h(VoiceButton, { voice, glyph: "speaker" }) : null, entry.thought ? h("span", { className: "fork-gal-backlog-tag" }, "心声") : null, props.lease && entry.tag ? h("span", { className: "fork-gal-backlog-tag" }, entry.tag) : null, badgePlace === "name" ? badge : null);
+                    props.nameParts ? props.nameParts(name, entry).map((text, index) => text ? h("i", { key: index, "data-np": ["lead", "rest", "given-lead", "given-rest"][index] }, text) : null) : name), voice ? h(VoiceButton, { voice, glyph: "speaker" }) : null, entry.thought ? h("span", { className: "fork-gal-backlog-tag" }, (globalThis.__dshTavernT?.("stageBacklogView.a3a3bc0c") ?? "心声")) : null, props.lease && entry.tag ? h("span", { className: "fork-gal-backlog-tag" }, entry.tag) : null, badgePlace === "name" ? badge : null);
         const wrap = looks.roles[role]?.wrap;
-        const text = h("p", { className: "fork-gal-backlog-text" }, badgePlace === "text" ? badge : null, look === "band" && wrap ? [wrap[0], markedText(index, entry.text), wrap[1]] : props.quote && line && look === "row" ? markedText(index, entry.text, galQuoted(entry.text, entry.pending)) : markedText(index, entry.text), entry.pending ? h("span", { className: "fork-gal-typing", "aria-label": "正在生成" }, h("i"), h("i"), h("i")) : null);
+        const text = h("p", { className: "fork-gal-backlog-text" }, badgePlace === "text" ? badge : null, look === "band" && wrap ? [wrap[0], markedText(index, entry.text), wrap[1]] : props.quote && line && look === "row" ? markedText(index, entry.text, galQuoted(entry.text, entry.pending)) : markedText(index, entry.text), entry.pending ? h("span", { className: "fork-gal-typing", "aria-label": (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成") }, h("i"), h("i"), h("i")) : null);
         const face = h("div", { className: "fork-gal-backlog-face" },
             line && avatar && look === "row" ? h(PackImage, { identity:avatar.identity, src: avatar.src, crop: avatar.crop, avatar:avatar.avatar, alt: "" }) : null);
         const column = line && look === "row" && looks.avatar ? avatarColumn(avatar, name) : null;
         return h("div", { key: entry.key, ref, className: classes, "data-bl-role": role, "data-bl-side": side, "data-bl-avatar": column ? "" : undefined, ...plated(entry, index, look, color ? { "--row-color": color } : undefined),
-            role: jump ? "button" : undefined, tabIndex: jump ? 0 : undefined, title: clip.on ? undefined : jump ? (entry.here ? "当前这一页（点击回到舞台）" : "回到这一页") : undefined,
+            role: jump ? "button" : undefined, tabIndex: jump ? 0 : undefined, title: clip.on ? undefined : jump ? (entry.here ? (globalThis.__dshTavernT?.("stageBacklogView.1ea25153") ?? "当前这一页（点击回到舞台）") : (globalThis.__dshTavernT?.("stageBacklogView.ff9ba54c") ?? "回到这一页")) : undefined,
             "aria-current": entry.here ? "true" : undefined, "aria-selected": clip.on ? Boolean(mark) : undefined, "data-fork-stage-turn": entry.turn, "data-fork-stage-para": entry.para, "data-clip-para": pos?.para, "data-line-kind": entry.lineKind?.kind,
             onClick: jump ? go : undefined,
             onPointerDown: event => pressDown(pos, event), onPointerMove: pressMove, onPointerUp: pressEnd, onPointerCancel: pressEnd,
@@ -18174,7 +18174,7 @@ function GalBacklog(props) {
             : look === "band" ? h("div", { className: "fork-gal-backlog-band", style: looks.roles[role].plate }, text)
             : [column, h(React.Fragment, { key: "face" }, face), h("div", { key: "body", className: "fork-gal-backlog-body" }, nameRow, text)]);
     }
-    return h("div", { "data-leaving": props.leaving || undefined, inert: props.leaving || undefined, className: "fork-gal-backlog" + (props.quote ? " is-quoted" : "") + (clip.on ? " is-clipping" : "") + (clip.on || clip.job ? " has-clip-bar" : ""), role: "dialog", "aria-modal": "true", "aria-label": "履历",
+    return h("div", { "data-leaving": props.leaving || undefined, inert: props.leaving || undefined, className: "fork-gal-backlog" + (props.quote ? " is-quoted" : "") + (clip.on ? " is-clipping" : "") + (clip.on || clip.job ? " has-clip-bar" : ""), role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历"),
         "data-bl-layout": looks.layout, "data-bl-anchor": looks.anchor || undefined, "data-bl-close": looks.close, "data-bl-metrics": looks.metrics || undefined, style: looks.style,
         onClick: event => event.stopPropagation(),
         onContextMenu: event => { event.preventDefault(); event.stopPropagation(); if (press.current.type === "touch" || press.current.type === "pen") return; if (clip.on) clip.close(); else props.onClose(); },
@@ -18182,24 +18182,24 @@ function GalBacklog(props) {
         looks.decor ? h("div", { className: "fork-gal-backlog-decor", "data-fk-layer": "", "aria-hidden": true }, looks.decor.map((motion, index) => h("i", { key: index, "data-motion": motion || undefined,
             style: Object.fromEntries(["img", "x", "y", "w", "h", "period", "delay"].map(key => ["--bd-" + key, "var(--art-bl-decor-" + index + "-" + key + ")"])) }))) : null,
         props.turn && !props.lease ? h("p", { className: "fork-gal-backlog-folio", style: { "--bl-turn-digits": String(props.turn).length } },
-            h("span", null, "第 "), String(props.turn), h("span", null, " 轮")) : null,
+            h("span", null, (globalThis.__dshTavernT?.("common.f495347d") ?? "第 ")), String(props.turn), h("span", null, (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮"))) : null,
         h("div", { className: "fork-gal-backlog-head" },
-            looks.layout === "overlay" ? null : h("div", { className: "fork-gal-backlog-title" }, h("i", { className: "fork-gal-backlog-gem", "aria-hidden": true }), h("b", null, "履历"),
-                h(HelpTip, { label: "履历操作说明" }, h("span", null, "点击本轮的句子回到那一页"), h("span", null, "滚轮向下到底、右键或 Esc 关闭"))),
-            clip.Bar && looks.layout !== "overlay" ? h("button", { type: "button", className: "fork-gal-backlog-clip" + (clip.on ? " is-on" : ""), title: "导出片段", "aria-label": "导出片段", "aria-pressed": clip.on,
+            looks.layout === "overlay" ? null : h("div", { className: "fork-gal-backlog-title" }, h("i", { className: "fork-gal-backlog-gem", "aria-hidden": true }), h("b", null, (globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历")),
+                h(HelpTip, { label: (globalThis.__dshTavernT?.("stageBacklogView.165dd0ec") ?? "履历操作说明") }, h("span", null, (globalThis.__dshTavernT?.("stageBacklogView.9a583be3") ?? "点击本轮的句子回到那一页")), h("span", null, (globalThis.__dshTavernT?.("stageBacklogView.5200b3f1") ?? "滚轮向下到底、右键或 Esc 关闭")))),
+            clip.Bar && looks.layout !== "overlay" ? h("button", { type: "button", className: "fork-gal-backlog-clip" + (clip.on ? " is-on" : ""), title: (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-label": (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-pressed": clip.on,
                 onClick: () => clip.on ? clip.close() : clip.open(props.turn) }, h(Icon, { name: "clip", size: 18 })) : null,
-            h("button", { type: "button", className: "fork-gal-backlog-close", title: "关闭履历", "aria-label": "关闭履历", onClick: props.onClose },
+            h("button", { type: "button", className: "fork-gal-backlog-close", title: (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), "aria-label": (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), onClick: props.onClose },
                 h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", "aria-hidden": true, focusable: "false" }, h("path", { d: "M7 7l10 10M17 7L7 17" }))),
-            older === "loading" ? h("div", { className: "fork-gal-backlog-older" }, h(Spinner, { label: "正在读取更早的轮次" })) : null,
+            older === "loading" ? h("div", { className: "fork-gal-backlog-older" }, h(Spinner, { label: (globalThis.__dshTavernT?.("stageBacklogView.e155955c") ?? "正在读取更早的轮次") })) : null,
             older === "failed" ? h("div", { className: "fork-gal-backlog-older" },
-                h("span", null, "⚠ 更早的轮次没有读取到"),
-                h("button", { type: "button", className: "fork-gal-backlog-older-retry", onClick: event => { event.stopPropagation(); loadOlder(); } }, "重试")) : null),
-        h("div", { className: "fork-gal-backlog-list", ref: listRef, tabIndex: 0, "aria-label": "已读内容",
+                h("span", null, (globalThis.__dshTavernT?.("stageBacklogView.22434c8a") ?? "⚠ 更早的轮次没有读取到")),
+                h("button", { type: "button", className: "fork-gal-backlog-older-retry", onClick: event => { event.stopPropagation(); loadOlder(); } }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null),
+        h("div", { className: "fork-gal-backlog-list", ref: listRef, tabIndex: 0, "aria-label": (globalThis.__dshTavernT?.("stageBacklogView.2c4fc178") ?? "已读内容"),
             onKeyDown: onListKey, onScroll: () => { movedAt.current = Date.now(); keepPlace(scroller.current); readViewport(); } },
             h("div", { className: "fork-gal-backlog-col" },
                 h("div", { ref: bandRef, className: "fork-clip-band", "aria-hidden": true, hidden: true }),
                 h("div", { className: "fork-gal-backlog-spacer", "aria-hidden": true, style: { height: offsets[range.start], overflowAnchor: "none" } }),
-                entries.length ? entries.slice(range.start, range.end).map((entry, index) => row(entry, range.start + index)) : h("p", { className: "fork-gal-backlog-empty" }, "还没有可以回看的内容"),
+                entries.length ? entries.slice(range.start, range.end).map((entry, index) => row(entry, range.start + index)) : h("p", { className: "fork-gal-backlog-empty" }, (globalThis.__dshTavernT?.("stageBacklogView.1bcaeca2") ?? "还没有可以回看的内容")),
                 h("div", { className: "fork-gal-backlog-spacer", "aria-hidden": true, style: { height: offsets[entries.length] - offsets[range.end], overflowAnchor: "none" } }))),
         h("i", { ref: barRef, className: "fork-gal-backlog-bar", "aria-hidden": true }, h("b")),
         h("div", { className: "fork-gal-backlog-latest" },
@@ -18458,10 +18458,10 @@ function backlogPerformanceRegistry(kinds) {
 const BACKLOG_RENDERERS = {
     item(performance) {
         const item = performance.payload;
-        return {tag:{gain:'获得',lose:'失去'}[item.action] || '展示', place:'after',
+        return {tag:{gain:(globalThis.__dshTavernT?.("storyLedger.aab9ff18") ?? "获得"),lose:(globalThis.__dshTavernT?.("common.e586a196") ?? "失去")}[item.action] || (globalThis.__dshTavernT?.("stageBacklogRows.84366e6a") ?? "展示"), place:'after',
             text:item.name + (item.variantName ? ' · ' + item.variantName : '') + (item.action !== 'show' && item.count != null ? ' ×' + item.count : '')};
     },
-    title: event => ({tag:'报幕', text:String(event.value), place:'before'}),
+    title: event => ({tag:(globalThis.__dshTavernT?.("stageBacklogRows.1c4820f5") ?? "报幕"), text:String(event.value), place:'before'}),
     dice: roll => ({roll, place:'lead'}),
     ...renderers,
 };
@@ -21367,7 +21367,7 @@ return {Cursor, mount, dispose() {
 }
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createStageSkinCursor};
 const STAGE_THEMES = Object.freeze([
-    ["classic", "经典"], ["crt", "显像管"], ["aero", "千禧晴空"]
+    ["classic", (globalThis.__dshTavernT?.("stageAssetPackCardUi.c0ca4b88") ?? "经典")], ["crt", (globalThis.__dshTavernT?.("stageAssetPackCardUi.b8e443f8") ?? "显像管")], ["aero", (globalThis.__dshTavernT?.("stageAssetPackCardUi.aa12b97f") ?? "千禧晴空")]
 ].map(row => Object.freeze(row)));
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {STAGE_THEMES};
 let stageThemeFamiliesCache = null;
@@ -21501,19 +21501,19 @@ const React={...react,createElement(type,props,...children){
 function useStageReading(){return React.useSyncExternalStore(stageReading.subscribe,stageReading.get);}
 function useStageQuality(){return React.useSyncExternalStore(stageQuality.subscribe,stageQuality.get);}
 function useStageQualitySetting(){return React.useSyncExternalStore(stageQuality.subscribe,stageQuality.setting);}
-const GAL_QUALITY_NAMES = { high: "高", medium: "中", saver: "省电" };
-function check(){if(disposed)throw Object.assign(new Error('舞台已停用'),{code:'STAGE_DISABLED'});}
+const GAL_QUALITY_NAMES = { high: (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高"), medium: (globalThis.__dshTavernT?.("imageSettings.0869071c") ?? "中"), saver: (globalThis.__dshTavernT?.("stageConfigAppearance.238c8762") ?? "省电") };
+function check(){if(disposed)throw Object.assign(new Error((globalThis.__dshTavernT?.("stageConfigAppearance.a512db70") ?? "舞台已停用")),{code:'STAGE_DISABLED'});}
 const galConfigSaves = new Map();
 function galConfigSaveSkin(sessionId, choice) {
-    if(disposed)return Promise.reject(Object.assign(new Error("舞台已停用"),{code:"STAGE_DISABLED"}));
+    if(disposed)return Promise.reject(Object.assign(new Error((globalThis.__dshTavernT?.("stageConfigAppearance.a512db70") ?? "舞台已停用")),{code:"STAGE_DISABLED"}));
     const previous = galConfigSaves.get(sessionId) || Promise.resolve();
     const run = previous.catch(() => {}).then(async function () {
         check();
         const data = bubbleStore.get(sessionId);
-        if (!data || !data.cardPath) throw new Error("没有可保存的人物卡设置");
+        if (!data || !data.cardPath) throw new Error((globalThis.__dshTavernT?.("stageConfigAppearance.77ba97a6") ?? "没有可保存的人物卡设置"));
         const current = await rpc('getCardAssetBindings', { path: data.cardPath }, sessionId);
         check();
-        if(bubbleStore.get(sessionId)?.cardPath!==data.cardPath)throw new Error("人物卡已切换");
+        if(bubbleStore.get(sessionId)?.cardPath!==data.cardPath)throw new Error((globalThis.__dshTavernT?.("stageConfigAppearance.b20c6cfb") ?? "人物卡已切换"));
         const { defaultSkin: _was, skinChoice: _retired, ...stage } = current.extension.stage || {};
         await rpc('saveCardAssetBindings', { path: data.cardPath, expectedRevision: current.revision, patch: { stage: choice === null ? stage : { ...stage, defaultSkin: choice } } }, sessionId);
         check();
@@ -21554,7 +21554,7 @@ function GalConfigSkinSelect(props) {
     const key = galSkinKey(props.value);
     const choices = props.choices || [];
     const current = choices.find(choice => galSkinKey(choice.value) === key) || null;
-    const name = current ? current.label : "未选择";
+    const name = current ? current.label : (globalThis.__dshTavernT?.("common.53e2db70") ?? "未选择");
     function close(refocus) {
         setOpen(false);
         if (refocus && trigger.current && typeof trigger.current.focus === "function") trigger.current.focus({ preventScroll: true });
@@ -21642,28 +21642,28 @@ function GalConfigScreenTab(props) {
     };
     const warmSkin = choice => { if (choice.resource && typeof stageSkinPrefetch === "function") stageSkinPrefetch(props.sessionId, choice.resource); };
     const nameOf = value => (choices.find(choice => galSkinKey(choice.value) === galSkinKey(value)) || {}).label || "";
-    const hudNames = { auto: "自动隐藏", always: "一直显示" };
+    const hudNames = { auto: (globalThis.__dshTavernT?.("stageConfigAppearance.90482e5d") ?? "自动隐藏"), always: (globalThis.__dshTavernT?.("stageConfigAppearance.89472c9e") ?? "一直显示") };
     const skinRow = h("div", { className: "fork-gal-config-value-reset is-select", "data-fk-control": "select" },
-        h(GalConfigSkinSelect, { label: "本卡皮肤", choices, value: savingSkin ? savingSkin.value === null ? stage.skinFallback : savingSkin.value : stage.defaultSkin || stage.theme || "classic", stage, theme: stage.theme || "classic",
+        h(GalConfigSkinSelect, { label: (globalThis.__dshTavernT?.("stageConfigAppearance.bd478021") ?? "本卡皮肤"), choices, value: savingSkin ? savingSkin.value === null ? stage.skinFallback : savingSkin.value : stage.defaultSkin || stage.theme || "classic", stage, theme: stage.theme || "classic",
             reducedMotion: reading.reducedMotion === true, busy: Boolean(savingSkin) || props.skinPending === true, onChange: saveSkin, onWarm: warmSkin }),
-        stage.cardSkin ? h(ResetButton, { label: "恢复为默认皮肤" + (nameOf(stage.skinFallback) ? "「" + nameOf(stage.skinFallback) + "」" : ""), onClick: () => saveSkin(null) }) : null);
+        stage.cardSkin ? h(ResetButton, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigAppearance.fe9fffa8", { p0: nameOf(stage.skinFallback) ? "「" + nameOf(stage.skinFallback) + "」" : "" }) : ("恢复为默认皮肤" + (nameOf(stage.skinFallback) ? "「" + nameOf(stage.skinFallback) + "」" : ""))), onClick: () => saveSkin(null) }) : null);
     const hudRow = h("div", { className: "fork-gal-config-value-reset is-select", "data-fk-control": "segmented" },
-        galConfigSegmented({ label: "顶栏按钮", value: reading.hudReveal || props.skinHud, options: [["auto", hudNames.auto], ["always", hudNames.always]], onChange: value => stageReading.set({ hudReveal: value }) }),
-        reading.hudReveal ? h(ResetButton, { label: "恢复为皮肤默认（" + hudNames[props.skinHud] + "）", onClick: () => stageReading.set({ hudReveal: null }) }) : null);
+        galConfigSegmented({ label: (globalThis.__dshTavernT?.("stageConfigAppearance.6372bd77") ?? "顶栏按钮"), value: reading.hudReveal || props.skinHud, options: [["auto", hudNames.auto], ["always", hudNames.always]], onChange: value => stageReading.set({ hudReveal: value }) }),
+        reading.hudReveal ? h(ResetButton, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigAppearance.51019d4b", { p0: hudNames[props.skinHud] }) : ("恢复为皮肤默认（" + hudNames[props.skinHud] + "）")), onClick: () => stageReading.set({ hudReveal: null }) }) : null);
     return h(React.Fragment, null,
-        galConfigGroup(skinError ? ["外观", h("span", { key: "error", className: "fork-gal-config-caption-alert", role: "alert" }, "⚠ " + skinError)] : "外观", null,
-            galConfigRow("本卡皮肤", skinRow, h(React.Fragment, null, h("span", null, "只换这张卡的皮肤，导出卡时一起带走。"),
-                h("span", null, "↺ 改用 舞台设置 › 舞台模式 › 皮肤 的默认皮肤。皮肤不可用时先退回默认皮肤，再退回「经典」。导演临时换的皮肤（如场景光效）结束后也回到这里。"))),
-            galConfigRow("顶栏按钮", hudRow, h(React.Fragment, null, h("span", null, "背景、BGM、声音、手机、电影模式这一排按钮。"),
-                h("span", null, "自动隐藏：鼠标移到画面上方、打开菜单或用 Tab 时出现，地点或曲子变化时标签也会出现几秒。默认跟随皮肤。")))),
-        galConfigGroup("效果", null,
-            galConfigRow("画质", galConfigSegmented({ label: "画质", value: qualitySetting, options: [["auto", "自动"], ["high", "高"], ["medium", "中"], ["saver", "省电"]], onChange: value => stageQuality.set(value) }),
-                h(React.Fragment, null, h("span", null, "自动：电脑用「高」，手机和平板用「中」，电量低或性能弱时用「省电」。这台设备现在是「" + GAL_QUALITY_NAMES[quality] + "」。"),
-                    h("span", null, "高：画面静止时每秒 30 帧。中：人物和背景的分辨率降低，逐字出现的文字不再淡入，画面静止时每秒 15 帧。省电：分辨率再降，去掉颗粒、泛光、景深等重滤镜，粒子减少，静止时每秒 10 帧。只记在这台设备上。"))),
-            galConfigRow("帧率上限", galConfigSegmented({ label: "帧率上限", value: String(galFrameRate(quality, true, Infinity, reading.frameCap, galDeviceHandheld())), options: [["30", "30"], ["60", "60"], ["120", "120"], ["0", "跟随屏幕"]], onChange: value => stageReading.set({ frameCap: Number(value) }) }),
-                "上限越高越流畅，但会增加 GPU 负载和耗电。跟随屏幕不额外限帧；静止场景自动降帧。画质为「省电」时仍限制为 30 帧。"),
-            galConfigRow("减少动态", h(GalConfigSwitch, { label: "减少动态", checked: reading.reducedMotion === true, onChange: on => stageReading.set({ reducedMotion: on }) }), "演出装饰保持静态并关闭震动；系统的减少动态设置同样生效。"),
-            galConfigRow("光敏保护", h(GalConfigSwitch, { label: "光敏保护", checked: reading.photosensitive === true, onChange: on => stageReading.set({ photosensitive: on }) }), "默认开启：闪光保留颜色但减弱强度，红闪改为暗红。整个舞台每秒最多三次闪光。")));
+        galConfigGroup(skinError ? [(globalThis.__dshTavernT?.("widgetSettingsUi.09b58aa3") ?? "外观"), h("span", { key: "error", className: "fork-gal-config-caption-alert", role: "alert" }, "⚠ " + skinError)] : (globalThis.__dshTavernT?.("widgetSettingsUi.09b58aa3") ?? "外观"), null,
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.bd478021") ?? "本卡皮肤"), skinRow, h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.3cacc658") ?? "只换这张卡的皮肤，导出卡时一起带走。")),
+                h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.b78d5994") ?? "↺ 改用 舞台设置 › 舞台模式 › 皮肤 的默认皮肤。皮肤不可用时先退回默认皮肤，再退回「经典」。导演临时换的皮肤（如场景光效）结束后也回到这里。")))),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.6372bd77") ?? "顶栏按钮"), hudRow, h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.27c6fc89") ?? "背景、BGM、声音、手机、电影模式这一排按钮。")),
+                h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.a8c95678") ?? "自动隐藏：鼠标移到画面上方、打开菜单或用 Tab 时出现，地点或曲子变化时标签也会出现几秒。默认跟随皮肤。"))))),
+        galConfigGroup((globalThis.__dshTavernT?.("stageConfigAppearance.151ddd4f") ?? "效果"), null,
+            galConfigRow((globalThis.__dshTavernT?.("imageSettings.878081d9") ?? "画质"), galConfigSegmented({ label: (globalThis.__dshTavernT?.("imageSettings.878081d9") ?? "画质"), value: qualitySetting, options: [["auto", (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")], ["high", (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高")], ["medium", (globalThis.__dshTavernT?.("imageSettings.0869071c") ?? "中")], ["saver", (globalThis.__dshTavernT?.("stageConfigAppearance.238c8762") ?? "省电")]], onChange: value => stageQuality.set(value) }),
+                h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigAppearance.e5d20a02", { p0: GAL_QUALITY_NAMES[quality] }) : ("自动：电脑用「高」，手机和平板用「中」，电量低或性能弱时用「省电」。这台设备现在是「" + GAL_QUALITY_NAMES[quality] + "」。"))),
+                    h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.860688e7") ?? "高：画面静止时每秒 30 帧。中：人物和背景的分辨率降低，逐字出现的文字不再淡入，画面静止时每秒 15 帧。省电：分辨率再降，去掉颗粒、泛光、景深等重滤镜，粒子减少，静止时每秒 10 帧。只记在这台设备上。")))),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.dc812f39") ?? "帧率上限"), galConfigSegmented({ label: (globalThis.__dshTavernT?.("stageConfigAppearance.dc812f39") ?? "帧率上限"), value: String(galFrameRate(quality, true, Infinity, reading.frameCap, galDeviceHandheld())), options: [["30", "30"], ["60", "60"], ["120", "120"], ["0", (globalThis.__dshTavernT?.("stageConfigAppearance.2befd410") ?? "跟随屏幕")]], onChange: value => stageReading.set({ frameCap: Number(value) }) }),
+                (globalThis.__dshTavernT?.("stageConfigAppearance.f30b0e9f") ?? "上限越高越流畅，但会增加 GPU 负载和耗电。跟随屏幕不额外限帧；静止场景自动降帧。画质为「省电」时仍限制为 30 帧。")),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.465bf061") ?? "减少动态"), h(GalConfigSwitch, { label: (globalThis.__dshTavernT?.("stageConfigAppearance.465bf061") ?? "减少动态"), checked: reading.reducedMotion === true, onChange: on => stageReading.set({ reducedMotion: on }) }), (globalThis.__dshTavernT?.("stageConfigAppearance.597dc847") ?? "演出装饰保持静态并关闭震动；系统的减少动态设置同样生效。")),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.b1f62ccf") ?? "光敏保护"), h(GalConfigSwitch, { label: (globalThis.__dshTavernT?.("stageConfigAppearance.b1f62ccf") ?? "光敏保护"), checked: reading.photosensitive === true, onChange: on => stageReading.set({ photosensitive: on }) }), (globalThis.__dshTavernT?.("stageConfigAppearance.15ea5cec") ?? "默认开启：闪光保留颜色但减弱强度，红闪改为暗红。整个舞台每秒最多三次闪光。"))));
 }
 return {Appearance:GalConfigScreenTab,Select:GalConfigSkinSelect,saveSkin:galConfigSaveSkin,preview:galSkinPreview,key:galSkinKey,dispose(){
     if(disposed)return;disposed=true;galConfigSaves.clear();
@@ -21686,17 +21686,17 @@ function useEffect(setup,deps){react.useEffect(()=>{
     const cleanup=setup();if(typeof cleanup!=='function')return;
     let active=true;const release=()=>{if(!active)return;active=false;cleanups.delete(release);cleanup();};cleanups.add(release);return release;
 },deps);}
-const GAL_CONFIG_SAMPLE = "夕阳把走廊染成了橘色。她停下脚步，回头看了你一眼。";
-const GAL_CONFIG_FILM_SAMPLE = "今天……可以一起回去吗？";
+const GAL_CONFIG_SAMPLE = (globalThis.__dshTavernT?.("stageConfigText.20e2a070") ?? "夕阳把走廊染成了橘色。她停下脚步，回头看了你一眼。");
+const GAL_CONFIG_FILM_SAMPLE = (globalThis.__dshTavernT?.("stageConfigText.1e971990") ?? "今天……可以一起回去吗？");
 function stageTextScaleSet(skin, percent) { if(!disposed)stageReading.set({ textScale: { ...stageReading.get().textScale, [skin]: percent } }); }
 function GalConfigTextScale(props) {
     const h = React.createElement, skin = props.skin, [min, max, step] = STAGE_TEXT_SCALE;
     const percent = stageTextScaleOf(props.reading, skin.id), label = skin.label || (STAGE_THEMES.find(([value]) => value === skin.id) || [skin.id, skin.id])[1];
-    return galConfigRow("文字大小", galConfigSlider(["小", "大"], { min, max, step, value: percent, reset: 100, label: "文字大小",
+    return galConfigRow((globalThis.__dshTavernT?.("imageImageDisplay.4be9ea01") ?? "文字大小"), galConfigSlider([(globalThis.__dshTavernT?.("stageConfigText.922517cc") ?? "小"), (globalThis.__dshTavernT?.("stageConfigText.0889c349") ?? "大")], { min, max, step, value: percent, reset: 100, label: (globalThis.__dshTavernT?.("imageImageDisplay.4be9ea01") ?? "文字大小"),
             valueText: percent + "%", output: percent + "%", onChange: value => stageTextScaleSet(skin.id, value) },
-            percent === 100 ? null : { label: "恢复为 100%", onClick: () => stageTextScaleSet(skin.id, 100) }),
-        h(React.Fragment, null, h("span", null, "只调整当前皮肤「" + label + "」的文本框文字和选项，每个皮肤各自记住；100% 是皮肤原本的字号。"),
-            h("span", null, "字越小，一页放得下越多。")));
+            percent === 100 ? null : { label: (globalThis.__dshTavernT?.("stageConfigText.13480d5d") ?? "恢复为 100%"), onClick: () => stageTextScaleSet(skin.id, 100) }),
+        h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigText.489a5d96", { p0: label }) : ("只调整当前皮肤「" + label + "」的文本框文字和选项，每个皮肤各自记住；100% 是皮肤原本的字号。"))),
+            h("span", null, (globalThis.__dshTavernT?.("stageConfigText.c3dad4fa") ?? "字越小，一页放得下越多。"))));
 }
 function GalConfigText(props) {
     const h = React.createElement;
@@ -21708,25 +21708,25 @@ function GalConfigText(props) {
     const fonts = typeof tavernFonts !== "undefined" && typeof FontPicker === "function";
     const preview = h(GalConfigPreview, { reading, film: fonts });
     return h(React.Fragment, null,
-        galConfigGroup("阅读", null,
-            galConfigRow("文字速度", galConfigSlider(["慢", "快"], { min: 0, max: speedMax - speedMin, step: speedStep, value: speedValue, label: "文字速度",
-                    valueText: reading.textSpeed === 0 ? "瞬间显示" : reading.textSpeed + " 毫秒每字", output: reading.textSpeed === 0 ? "瞬间" : reading.textSpeed + " ms/字", onChange: value => stageReading.set({ textSpeed: speedMax - value }) }),
-                "打字机效果每个字的间隔；拉到最右边整句直接出现。默认 " + STAGE_READING_DEFAULTS.textSpeed + " 毫秒。"),
-            galConfigRow("自动阅读速度", galConfigSlider(["慢", "快"], { min: 0.5, max: 3, step: 0.1, value: reading.autoSpeed, label: "自动阅读速度",
-                    valueText: reading.autoSpeed.toFixed(1) + " 倍", output: reading.autoSpeed.toFixed(1) + "×", onChange: value => stageReading.set({ autoSpeed: value }) }),
-                "按倍率缩放无配音页的阅读时间（含最短停留）和配音结束后的等待；不会截断正在播放的配音。默认 1.3 倍，比原来的节奏稍快。立即生效。"),
-            galConfigRow("自动模式等待", galConfigSlider(["短", "长"], { min: waitMin, max: waitMax, step: waitStep, value: reading.autoWait, label: "自动模式等待",
-                    valueText: (reading.autoWait / 1000).toFixed(1) + " 秒", output: (reading.autoWait / 1000).toFixed(1) + " 秒", onChange: value => stageReading.set({ autoWait: value }) }),
-                h(React.Fragment, null, h("span", null, "配音结束后的基础停顿，再除以自动阅读速度；不会截断配音。"), h("span", null, "无配音页按字数阅读，再加入相对 0.7 秒的等待增减，最后按速度缩放。等待控制停顿，速度控制整体阅读节奏。"))),
-            galConfigRow("跳过标题页", h(GalConfigSwitch, { label: "跳过标题页", checked: reading.skipTitlePage === true, onChange: on => stageReading.set({ skipTitlePage: on }) }), "进入舞台时不显示卡的标题页，直接继续；新聊天的开场页照常出现。"),
+        galConfigGroup((globalThis.__dshTavernT?.("common.aac0ef6c") ?? "阅读"), null,
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigText.0511f605") ?? "文字速度"), galConfigSlider([(globalThis.__dshTavernT?.("stageConfigText.9aadfb45") ?? "慢"), (globalThis.__dshTavernT?.("stageConfigText.e6e99d0e") ?? "快")], { min: 0, max: speedMax - speedMin, step: speedStep, value: speedValue, label: (globalThis.__dshTavernT?.("stageConfigText.0511f605") ?? "文字速度"),
+                    valueText: reading.textSpeed === 0 ? (globalThis.__dshTavernT?.("stageConfigText.cfabf4d1") ?? "瞬间显示") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigText.226ec13d", { p0: reading.textSpeed }) : (reading.textSpeed + " 毫秒每字")), output: reading.textSpeed === 0 ? (globalThis.__dshTavernT?.("stageConfigText.fdf285b7") ?? "瞬间") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigText.74ecdb30", { p0: reading.textSpeed }) : (reading.textSpeed + " ms/字")), onChange: value => stageReading.set({ textSpeed: speedMax - value }) }),
+                (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigText.1ef65448", { p0: STAGE_READING_DEFAULTS.textSpeed }) : ("打字机效果每个字的间隔；拉到最右边整句直接出现。默认 " + STAGE_READING_DEFAULTS.textSpeed + " 毫秒。"))),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigText.3c063b6f") ?? "自动阅读速度"), galConfigSlider([(globalThis.__dshTavernT?.("stageConfigText.9aadfb45") ?? "慢"), (globalThis.__dshTavernT?.("stageConfigText.e6e99d0e") ?? "快")], { min: 0.5, max: 3, step: 0.1, value: reading.autoSpeed, label: (globalThis.__dshTavernT?.("stageConfigText.3c063b6f") ?? "自动阅读速度"),
+                    valueText: (globalThis.__dshTavernT ? globalThis.__dshTavernT("audiobookPanel.5b3a0b22", { p0: reading.autoSpeed.toFixed(1) }) : (reading.autoSpeed.toFixed(1) + " 倍")), output: reading.autoSpeed.toFixed(1) + "×", onChange: value => stageReading.set({ autoSpeed: value }) }),
+                (globalThis.__dshTavernT?.("stageConfigText.8b89a3e9") ?? "按倍率缩放无配音页的阅读时间（含最短停留）和配音结束后的等待；不会截断正在播放的配音。默认 1.3 倍，比原来的节奏稍快。立即生效。")),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigText.633cee40") ?? "自动模式等待"), galConfigSlider([(globalThis.__dshTavernT?.("stageConfigText.5f413d72") ?? "短"), (globalThis.__dshTavernT?.("stageConfigText.d98a0a68") ?? "长")], { min: waitMin, max: waitMax, step: waitStep, value: reading.autoWait, label: (globalThis.__dshTavernT?.("stageConfigText.633cee40") ?? "自动模式等待"),
+                    valueText: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.186d77ca", { p0: (reading.autoWait / 1000).toFixed(1) }) : ((reading.autoWait / 1000).toFixed(1) + " 秒")), output: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.186d77ca", { p0: (reading.autoWait / 1000).toFixed(1) }) : ((reading.autoWait / 1000).toFixed(1) + " 秒")), onChange: value => stageReading.set({ autoWait: value }) }),
+                h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT?.("stageConfigText.2126e257") ?? "配音结束后的基础停顿，再除以自动阅读速度；不会截断配音。")), h("span", null, (globalThis.__dshTavernT?.("stageConfigText.34dc5b07") ?? "无配音页按字数阅读，再加入相对 0.7 秒的等待增减，最后按速度缩放。等待控制停顿，速度控制整体阅读节奏。")))),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigText.d803ebe8") ?? "跳过标题页"), h(GalConfigSwitch, { label: (globalThis.__dshTavernT?.("stageConfigText.d803ebe8") ?? "跳过标题页"), checked: reading.skipTitlePage === true, onChange: on => stageReading.set({ skipTitlePage: on }) }), (globalThis.__dshTavernT?.("stageConfigText.2df60f6a") ?? "进入舞台时不显示卡的标题页，直接继续；新聊天的开场页照常出现。")),
             fonts ? null : preview),
-        fonts ? galConfigGroup("字体", null,
-            galConfigRow("舞台字体", h(FontPicker, { role: "stage", label: "舞台字体", follow: "跟随皮肤", builtin: theme === "aero" ? "微软雅黑" : undefined, theme, variant: "stage" }),
-                h(React.Fragment, null, h("span", null, "文本框、姓名牌、候选项和这个设置画面用的字体，选中立刻生效。"),
-                    h("span", null, "跟随皮肤：用当前舞台皮肤指定的字体；皮肤没有指定就用内置字体（千禧晴空是系统的微软雅黑）。"))),
+        fonts ? galConfigGroup((globalThis.__dshTavernT?.("stageConfigText.b50d4d83") ?? "字体"), null,
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigText.f0a3da84") ?? "舞台字体"), h(FontPicker, { role: "stage", label: (globalThis.__dshTavernT?.("stageConfigText.f0a3da84") ?? "舞台字体"), follow: (globalThis.__dshTavernT?.("stageConfigText.5f55987d") ?? "跟随皮肤"), builtin: theme === "aero" ? (globalThis.__dshTavernT?.("stageConfigText.c3f3515f") ?? "微软雅黑") : undefined, theme, variant: "stage" }),
+                h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT?.("stageConfigText.1c1ae067") ?? "文本框、姓名牌、候选项和这个设置画面用的字体，选中立刻生效。")),
+                    h("span", null, (globalThis.__dshTavernT?.("stageConfigText.b8c47aa9") ?? "跟随皮肤：用当前舞台皮肤指定的字体；皮肤没有指定就用内置字体（千禧晴空是系统的微软雅黑）。")))),
             props.textSkin ? h(GalConfigTextScale, { skin: props.textSkin, reading }) : null,
-            galConfigRow("字幕字体", h(FontPicker, { role: "film", label: "字幕字体", follow: "跟随皮肤", theme, variant: "stage" }),
-                h(React.Fragment, null, h("span", null, "电影模式下字幕用的字体。"), h("span", null, "跟随皮肤：用皮肤指定的字幕字体，没有就用皮肤的舞台字体。"))),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigText.5965384f") ?? "字幕字体"), h(FontPicker, { role: "film", label: (globalThis.__dshTavernT?.("stageConfigText.5965384f") ?? "字幕字体"), follow: (globalThis.__dshTavernT?.("stageConfigText.5f55987d") ?? "跟随皮肤"), theme, variant: "stage" }),
+                h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT?.("stageConfigText.cca8f482") ?? "电影模式下字幕用的字体。")), h("span", null, (globalThis.__dshTavernT?.("stageConfigText.f295d698") ?? "跟随皮肤：用皮肤指定的字幕字体，没有就用皮肤的舞台字体。")))),
             preview) : null);
 }
 function GalConfigPreview(props) {
@@ -21742,9 +21742,9 @@ function GalConfigPreview(props) {
         return () => {active=false;forkForeground.clearTimeout(timer);};
     }, [done]);
     return h("div", { className: "fork-gal-config-preview", "aria-hidden": true },
-        h("span", { className: "fork-gal-config-preview-name" }, "预览"),
+        h("span", { className: "fork-gal-config-preview-name" }, (globalThis.__dshTavernT?.("skills.de61aa8e") ?? "预览")),
         h("div", { className: "fork-gal-config-preview-text" }, h(GalTypewriter, { key: round, text: GAL_CONFIG_SAMPLE, speed: reading.textSpeed, onDone: () => setDone(true) }), done ? h("i", { className: "fork-gal-config-preview-next" }) : null),
-        props.film ? h("div", { className: "fork-gal-config-preview-film" }, h("span", { className: "fork-gal-config-preview-name" }, "字幕"), h("p", null, GAL_CONFIG_FILM_SAMPLE)) : null);
+        props.film ? h("div", { className: "fork-gal-config-preview-film" }, h("span", { className: "fork-gal-config-preview-name" }, (globalThis.__dshTavernT?.("stageConfigText.aaa5f2e9") ?? "字幕")), h("p", null, GAL_CONFIG_FILM_SAMPLE)) : null);
 }
 return {Text:GalConfigText,Preview:GalConfigPreview,setScale:stageTextScaleSet,dispose(){
     if(disposed)return;disposed=true;
@@ -21780,9 +21780,9 @@ function useStageMods(sessionId) {
     }, [sessionId]);
     return mods;
 }
-const GAL_CONFIG_TABS = [["sound", "声音"], ["text", "文字"], ["screen", "画面"]];
-const GAL_CONFIG_MODS_TAB = ["mods", "模组"];
-const GAL_CONFIG_LEADS = { sound: "音量与配音。", text: "阅读节奏与字体。", screen: "外观与效果。", mods: "已启用模组的舞台设置。" };
+const GAL_CONFIG_TABS = [["sound", (globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音")], ["text", (globalThis.__dshTavernT?.("dataPicker.f4d3dab8") ?? "文字")], ["screen", (globalThis.__dshTavernT?.("stageConfigScreen.bfffd007") ?? "画面")]];
+const GAL_CONFIG_MODS_TAB = ["mods", (globalThis.__dshTavernT?.("common.da121cbc") ?? "模组")];
+const GAL_CONFIG_LEADS = { sound: (globalThis.__dshTavernT?.("stageConfigScreen.8bd7c356") ?? "音量与配音。"), text: (globalThis.__dshTavernT?.("stageConfigScreen.8634c942") ?? "阅读节奏与字体。"), screen: (globalThis.__dshTavernT?.("stageConfigScreen.e9de87ab") ?? "外观与效果。"), mods: (globalThis.__dshTavernT?.("stageConfigScreen.1f203352") ?? "已启用模组的舞台设置。") };
 const GAL_CONFIG_LOOK_MARKS = { segmented: "data-fk-cs-control-segmented", toggle: "data-fk-cs-control-toggle", toggleOrder: "data-fk-cs-toggle-order" };
 const GAL_CONFIG_ART_WIDE = "(min-width: 641px)";
 function useGalConfigLooks(root) {
@@ -21868,7 +21868,7 @@ function GalConfigScreen(props) {
     }
     const page = tab === "mods" ? sections.map(section => h(section.Component, { key: section.label, rpc, sessionId: props.sessionId, compact })) : tab === "sound" ? h(GalConfigSound, props) : tab === "text" ? h(GalConfigText, props) : h(GalConfigScreenTab, props);
     const lead = tab === "mods" && sections.length === 1 && sections[0].desc || GAL_CONFIG_LEADS[tab];
-    const close = h("button", { type: "button", className: "fork-gal-config-close", title: "关闭（Esc / 右键）", "aria-label": "关闭设置", onClick: props.onClose }, h(Icon, { name: "close", size: compact ? 22 : 20 }));
+    const close = h("button", { type: "button", className: "fork-gal-config-close", title: (globalThis.__dshTavernT?.("stageConfigScreen.6d77abfe") ?? "关闭（Esc / 右键）"), "aria-label": (globalThis.__dshTavernT?.("stageConfigScreen.7346c035") ?? "关闭设置"), onClick: props.onClose }, h(Icon, { name: "close", size: compact ? 22 : 20 }));
     return h("div", { ref: root, className: "fork-gal-config", "data-leaving": props.leaving || undefined, inert: props.leaving || undefined, "data-layout": compact ? "compact" : "wide", role: "dialog", "aria-modal": "true", "aria-labelledby": "fork-gal-config-title",
         onClick: event => event.stopPropagation(), onWheel: event => event.stopPropagation(), onKeyDown,
         onContextMenu: event => { event.preventDefault(); event.stopPropagation(); props.onClose(); } },
@@ -21876,9 +21876,9 @@ function GalConfigScreen(props) {
             h("i", { className: "fork-gal-config-ornament", "aria-hidden": true }),
             h("i", { className: "fork-gal-config-frame", "aria-hidden": true }),
             h("header", { className: "fork-gal-config-head" },
-                h("h2", { id: "fork-gal-config-title", className: "fork-gal-config-title" }, h("i", { className: "fork-gal-config-gem", "aria-hidden": true }), h("b", null, "设置")),
+                h("h2", { id: "fork-gal-config-title", className: "fork-gal-config-title" }, h("i", { className: "fork-gal-config-gem", "aria-hidden": true }), h("b", null, (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"))),
                 close),
-            h("nav", { className: "fork-gal-config-tabs", style:compact ? {gridTemplateColumns:'repeat(' + tabs.length + ', minmax(0, 1fr))'} : undefined, role: "tablist", "aria-orientation": compact ? "horizontal" : "vertical", "aria-label": "设置分类" },
+            h("nav", { className: "fork-gal-config-tabs", style:compact ? {gridTemplateColumns:'repeat(' + tabs.length + ', minmax(0, 1fr))'} : undefined, role: "tablist", "aria-orientation": compact ? "horizontal" : "vertical", "aria-label": (globalThis.__dshTavernT?.("stageConfigScreen.f7bbde69") ?? "设置分类") },
                 tabs.map(([id, label]) => h("button", { key: id, ref: node => { tabRefs.current[id] = node; }, type: "button", role: "tab", id: "fork-gal-config-tab-" + id,
                     "aria-selected": tab === id, "aria-controls": "fork-gal-config-page", tabIndex: tab === id ? 0 : -1, className: "fork-gal-config-tab" + (tab === id ? " is-on" : ""),
                     onClick: () => choose(id), onKeyDown: onTabKey },
@@ -21886,7 +21886,7 @@ function GalConfigScreen(props) {
             h("p", { id: "fork-gal-config-lead", className: "fork-gal-config-lead" }, lead),
             h("section", { id: "fork-gal-config-page", className: "fork-gal-config-page", role: "tabpanel", "aria-labelledby": "fork-gal-config-tab-" + tab, "aria-describedby": "fork-gal-config-lead", "data-tab": tab },
                 h(GalConfigLooks.Provider, { value: looks }, page))),
-        h("div", { className: "fork-gal-config-hints", "aria-hidden": true }, h("span", null, h("kbd", null, "Esc"), " 返回"), h("span", null, h("kbd", null, "Enter"), " 决定")));
+        h("div", { className: "fork-gal-config-hints", "aria-hidden": true }, h("span", null, h("kbd", null, "Esc"), (globalThis.__dshTavernT?.("stageConfigScreen.5b9d8d04") ?? " 返回")), h("span", null, h("kbd", null, "Enter"), (globalThis.__dshTavernT?.("stageConfigScreen.c1f06210") ?? " 决定"))));
 }
 return {Screen:GalConfigScreen, select(tab){if(!disposed)galConfigLastTab=tab;},dispose(){
     if(disposed)return;disposed=true;
@@ -21917,7 +21917,7 @@ function galConfigGroup(title, tip, ...children) {
     const h = React.createElement;
     const head = Array.isArray(title) ? title : [title];
     return h("div", { className: "fork-gal-config-group" },
-        h("div", { className: "fork-gal-config-caption" }, h("b", null, head[0]), tip ? h(HelpTip, { label: head[0] + "说明" }, tip) : null, head[1] || null),
+        h("div", { className: "fork-gal-config-caption" }, h("b", null, head[0]), tip ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: head[0] }) : (head[0] + "说明")) }, tip) : null, head[1] || null),
         ...children);
 }
 const GAL_CONFIG_CONTROLS = Object.freeze(["segmented", "toggle", "slider", "select", "text", "colour", "picker"]);
@@ -21933,7 +21933,7 @@ function galConfigControlKind(control) {
 function galConfigRow(label, control, tip, extra, kind) {
     const h = React.createElement;
     return h("div", { className: "fork-gal-config-row" + (extra ? " " + extra : ""), "data-fk-control": GAL_CONFIG_CONTROLS.includes(kind) ? kind : galConfigControlKind(control) },
-        h("div", { className: "fork-gal-config-label" }, h("b", null, label), tip ? h(HelpTip, { label: label + "说明" }, tip) : null),
+        h("div", { className: "fork-gal-config-label" }, h("b", null, label), tip ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: label }) : (label + "说明")) }, tip) : null),
         h("div", { className: "fork-gal-config-control" }, control));
 }
 function galConfigSegmented(props) {
@@ -21979,17 +21979,17 @@ function galConfigSlider(ends, slider, reset, numerals) {
                 if (thumb) thumb.focus();
             } }) : null));
 }
-const GAL_CONFIG_TOGGLE_WORDS = [[false, "关"], [true, "开"]];
+const GAL_CONFIG_TOGGLE_WORDS = [[false, (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关")], [true, (globalThis.__dshTavernT?.("common.b4217093") ?? "开")]];
 function GalConfigSwitch(props) {
     const h = React.createElement;
     const on = Boolean(props.checked);
     const look = useGalConfigLook("toggle"), drawn = useGalConfigLook("toggleArt");
     const words = useGalConfigLook("toggleOrder") === "on-off" ? GAL_CONFIG_TOGGLE_WORDS.slice().reverse() : GAL_CONFIG_TOGGLE_WORDS;
-    if (look === "cycler") return h(GalConfigCycler, { label: props.label, value: on, disabled: props.disabled, options: [[true, "开"], [false, "关"]], onChange: props.onChange });
+    if (look === "cycler") return h(GalConfigCycler, { label: props.label, value: on, disabled: props.disabled, options: [[true, (globalThis.__dshTavernT?.("common.b4217093") ?? "开")], [false, (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关")]], onChange: props.onChange });
     if (look === "radio" || !look && !drawn) return h(GalConfigChoice, { label: props.label, value: on, disabled: props.disabled, options: words, onChange: props.onChange, look: look || undefined });
     return h("button", { type: "button", role: "switch", className: "fork-gal-config-switch", "aria-label": props.label, "aria-checked": on, "aria-busy": props.busy || undefined,
         disabled: Boolean(props.disabled), onClick: () => props.onChange(!on) },
-        h("span", { className: "fork-gal-config-switch-track", "aria-hidden": true }, h("i", null), h("b", { className: "fork-gal-config-switch-word" }, on ? "开" : "关")));
+        h("span", { className: "fork-gal-config-switch-track", "aria-hidden": true }, h("i", null), h("b", { className: "fork-gal-config-switch-word" }, on ? (globalThis.__dshTavernT?.("common.b4217093") ?? "开") : (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关"))));
 }
 const GAL_CONFIG_ITEM_TYPES = Object.freeze({ text: "text", toggle: "toggle", slider: "slider", segmented: "segmented", select: "select", colour: "colour", "asset-picker": "picker", "sound-picker": "picker", picker: "picker" });
 const GAL_CONFIG_SEGMENTS = 6;
@@ -22001,9 +22001,9 @@ function galConfigItemWords(item) {
     if (item.display !== undefined && item.display !== null && item.display !== "") return String(item.display);
     const value = item.value;
     if (value === null || value === undefined || value === "") return "—";
-    if (typeof value === "boolean") return value ? "开" : "关";
-    if (Array.isArray(value)) return value.length + " 项";
-    return typeof value === "object" ? "已设置" : String(value) + (item.unit ? " " + item.unit : "");
+    if (typeof value === "boolean") return value ? (globalThis.__dshTavernT?.("common.b4217093") ?? "开") : (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关");
+    if (Array.isArray(value)) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: value.length }) : (value.length + " 项"));
+    return typeof value === "object" ? (globalThis.__dshTavernT?.("stageConfigFields.c7424765") ?? "已设置") : String(value) + (item.unit ? " " + item.unit : "");
 }
 function galConfigItem(item) {
     const h = React.createElement, kind = galConfigItemKind(item), label = item.label, change = item.onChange || (() => {});
@@ -22018,7 +22018,7 @@ function galConfigItem(item) {
     else if (kind === "text") control = h(InlineField, { kind: "text", label, hideLabel: true, value: item.value || "", disabled: item.disabled, maxLength: item.maxLength, placeholder: item.placeholder, onCommit: change });
     else if (kind === "colour") control = h(InlineField, { kind: "color", label, hideLabel: true, value: item.value === "auto" ? "" : item.value || "", disabled: item.disabled, palette: item.palette,
         allowAuto: item.auto !== undefined, auto: item.auto || undefined, onCommit: value => change(value || (item.auto !== undefined ? "auto" : value)) });
-    else if (kind === "picker") control = h(InlineField, { kind: "link", label, hideLabel: true, value: item.display || "", placeholder: "未选择", disabled: item.disabled || !item.onOpen, onOpen: item.onOpen });
+    else if (kind === "picker") control = h(InlineField, { kind: "link", label, hideLabel: true, value: item.display || "", placeholder: (globalThis.__dshTavernT?.("common.53e2db70") ?? "未选择"), disabled: item.disabled || !item.onOpen, onOpen: item.onOpen });
     else control = h("span", { className: "fork-gal-config-other" }, galConfigItemWords(item));
     return h(React.Fragment, { key: item.key }, galConfigRow(label, control, item.help || null, "is-item", kind === "other" ? undefined : kind));
 }
@@ -22034,25 +22034,25 @@ function galConfigFieldSections(manifest, values, set, title) {
     const item = field => ({ key: field.key, type: field.type, label: field.label, help: field.help, value: valueOf(field), choices: field.choices, min: field.min, max: field.max, step: field.step, ends: field.ends,
         unit: field.unit, maxLength: field.maxLength, placeholder: field.placeholder, palette: field.palette, auto: field.stageToken ? null : undefined, onChange: value => { if(!disposed)set({ [field.key]: value }); } });
     const items = keys => keys.map(key => fields.get(key)).filter(field => field && shown(field)).map(item);
-    if (!schema.sections || !schema.sections.length) return [{ id: "settings", title: title || "设置", items: items(schema.fields.map(field => field.key)) }];
+    if (!schema.sections || !schema.sections.length) return [{ id: "settings", title: title || (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), items: items(schema.fields.map(field => field.key)) }];
     return schema.sections.flatMap(section => section.groups ? section.groups.map(group => ({ id: section.id + "." + group.id, title: group.title, help: group.help, items: items(group.fields) }))
         : [{ id: section.id, title: section.title, help: section.help, items: items(section.fields) }]);
 }
 return {Looks:GalConfigLooks,HelpTip,group:galConfigGroup,row:galConfigRow,segmented:galConfigSegmented,slider:galConfigSlider,Switch:GalConfigSwitch,Items:GalConfigItems,sections:galConfigFieldSections,itemKind:galConfigItemKind,popoverScope:stagePopoverScope,dispose(){disposed=true;}};
 }
 function createStageFontPicker({React, Icon, FloatingPanel, fonts:tavernFonts}) {
-const FONT_SAMPLE = "……你、你还有什么事。";
+const FONT_SAMPLE = (globalThis.__dshTavernT?.("stageConfigFields.c47f631f") ?? "……你、你还有什么事。");
 const FONT_NAMES = Object.freeze({
-    "neo-xihei-screen": "霞鹜新晰黑", "neo-zhisong-screen": "霞鹜新致宋", "resource-han-rounded": "源圆黑体",
-    "wenkai-screen": "霞鹜文楷", zhuque: "朱雀仿宋", xiaolai: "小赖", "zcool-kuaile": "站酷快乐体"
+    "neo-xihei-screen": (globalThis.__dshTavernT?.("stageConfigFields.8b42b906") ?? "霞鹜新晰黑"), "neo-zhisong-screen": (globalThis.__dshTavernT?.("stageConfigFields.305c458a") ?? "霞鹜新致宋"), "resource-han-rounded": (globalThis.__dshTavernT?.("stageConfigFields.2f299c82") ?? "源圆黑体"),
+    "wenkai-screen": (globalThis.__dshTavernT?.("stageConfigFields.b07d560a") ?? "霞鹜文楷"), zhuque: (globalThis.__dshTavernT?.("stageConfigFields.b619d5b0") ?? "朱雀仿宋"), xiaolai: (globalThis.__dshTavernT?.("stageConfigFields.218c33aa") ?? "小赖"), "zcool-kuaile": (globalThis.__dshTavernT?.("stageConfigFields.1e8beada") ?? "站酷快乐体")
 });
-const FONT_CATEGORIES = [["sans", "黑体"], ["rounded", "圆体"], ["serif", "宋体 · 仿宋"], ["hand", "楷体 · 手写"], ["display", "趣味"]];
-const fontName = (font, builtin) => !font ? builtin || "内置字体" : FONT_NAMES[font.id] || String(font.label || font.id).replace(/\s*屏幕版$/, "");
+const FONT_CATEGORIES = [["sans", (globalThis.__dshTavernT?.("stageConfigFields.ad6a64c1") ?? "黑体")], ["rounded", (globalThis.__dshTavernT?.("stageConfigFields.de5355c3") ?? "圆体")], ["serif", (globalThis.__dshTavernT?.("stageConfigFields.b1d21f7f") ?? "宋体 · 仿宋")], ["hand", (globalThis.__dshTavernT?.("stageConfigFields.962cfe75") ?? "楷体 · 手写")], ["display", (globalThis.__dshTavernT?.("stageConfigFields.5d8a4385") ?? "趣味")]];
+const fontName = (font, builtin) => !font ? builtin || (globalThis.__dshTavernT?.("stageConfigFields.ae740598") ?? "内置字体") : FONT_NAMES[font.id] || String(font.label || font.id).replace(/\s*屏幕版$/, "");
 const fontFace = font => font ? JSON.stringify(font.family) + ", " + (font.category === "serif" ? "serif" : "sans-serif") : undefined;
 function fontGroups(fonts) {
     const known = FONT_CATEGORIES.map(([id, label]) => ({ id, label, fonts: fonts.filter(font => font.category === id) }));
     const rest = fonts.filter(font => !FONT_CATEGORIES.some(([id]) => id === font.category));
-    return known.concat([{ id: "other", label: "其他", fonts: rest }]).filter(group => group.fonts.length);
+    return known.concat([{ id: "other", label: (globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), fonts: rest }]).filter(group => group.fonts.length);
 }
 const library = () => typeof window === "undefined" ? true : Boolean(window.dshSkinFonts);
 function StageFontPicker(props) {
@@ -22134,7 +22134,7 @@ function StageFontPicker(props) {
             h("span", { className: "fork-font-option-name" }, name, note ? h("small", null, note) : null),
             h("span", { className: "fork-font-option-sample", "aria-hidden": true, style: font ? { fontFamily: fontFace(font) } : undefined }, FONT_SAMPLE));
     }
-    if (!present) return h("span", null, "系统字体");
+    if (!present) return h("span", null, (globalThis.__dshTavernT?.("fontPicker.dd0ab5a3") ?? "系统字体"));
     const list = h("div", { className: "fork-font-list", role: "listbox", "aria-label": props.label, onKeyDown: onListKey },
         option(defaultFont, "follow", null, props.follow, "is-follow", fontName(defaultFont, props.builtin)),
         fontGroups(fonts).map(group => h("div", { key: group.id, className: "fork-font-group", role: "group", "aria-label": group.label },
@@ -22205,11 +22205,11 @@ function WidgetCard({widget}) {
 const STAGE_WIDGET_HOLD_MS=500,STAGE_WIDGET_SLOP=6;
 let stageWidgetHintSerial=0;
 function stageWidgetMenuEntries(item,owner) {
-    const p=item.presentation,open=p.state==='open',entries=[open?{type:'collapse',icon:'collapse',label:'收起'}:{type:'open',icon:'open',label:'打开'}];
-    if (open) entries.push({type:'pin',icon:'pin',label:'固定',hint:'翻页后保持打开',checked:p.pinned});
-    if (open && p.surface==='stage' && owner.narrow && !owner.portrait) entries.push({type:'sheet',icon:'sheet',label:'阅读面板'});
-    if (item.placed && p.surface==='stage') entries.push({type:'reset',icon:'reset',label:'复位位置'});
-    entries.push({type:'hide',icon:'hide',label:'关闭',hint:'可从模组列表重新打开',parted:true});
+    const p=item.presentation,open=p.state==='open',entries=[open?{type:'collapse',icon:'collapse',label:(globalThis.__dshTavernT?.("common.5d581564") ?? "收起")}:{type:'open',icon:'open',label:(globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开")}];
+    if (open) entries.push({type:'pin',icon:'pin',label:(globalThis.__dshTavernT?.("common.f34fcf6d") ?? "固定"),hint:(globalThis.__dshTavernT?.("stageWidgets.e95210db") ?? "翻页后保持打开"),checked:p.pinned});
+    if (open && p.surface==='stage' && owner.narrow && !owner.portrait) entries.push({type:'sheet',icon:'sheet',label:(globalThis.__dshTavernT?.("stageWidgets.0e5766ac") ?? "阅读面板")});
+    if (item.placed && p.surface==='stage') entries.push({type:'reset',icon:'reset',label:(globalThis.__dshTavernT?.("stageWidgets.89250e68") ?? "复位位置")});
+    entries.push({type:'hide',icon:'hide',label:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),hint:(globalThis.__dshTavernT?.("stageWidgets.9b6fcb79") ?? "可从模组列表重新打开"),parted:true});
     return entries;
 }
 function WidgetPanel({item,owner,onBacklog,onMenu,onAdvance,onWheel}) {
@@ -22275,13 +22275,13 @@ function WidgetPanel({item,owner,onBacklog,onMenu,onAdvance,onWheel}) {
         onPointerDown:event=>down(event,kind),onPointerMove:move,onPointerUp:event=>up(event,false),onPointerCancel:event=>up(event,true),onDoubleClick:kind==='ring'?reset:undefined});
     const grips=!shown ? null : item.fill ? [grip('edge')] : adjust ? adjust.grips : p.state==='open' ? ['top','right','bottom','left'].map(side=>grip('ring',side)) : [grip('cover')];
     const chip=(text,label,type)=>h('button',{type:'button',className:'fork-widget-chip','aria-label':label,onClick:()=>type==='backlog'?onBacklog?.():owner.action(item.key,type)},h(WidgetIcon,{name:type==='backlog'?'history':'sheet'}),text);
-    const caption=item.definition.title,count=p.attention.count,attention=count ? (count>99?'99+':count)+' 待查看' : p.attention.changed?'有更新':'';
+    const caption=item.definition.title,count=p.attention.count,attention=count ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageWidgets.326528db", { p0: count>99?'99+':count }) : ((count>99?'99+':count)+' 待查看')) : p.attention.changed?(globalThis.__dshTavernT?.("stageWidgets.d0a9c9cd") ?? "有更新"):'';
     const notes=[
-        item.failed?h('p',{key:'failed',role:'status',className:'fork-widget-warning'},h(WidgetIcon,{name:'warning'}),'模组不可用；正文已恢复'):null,
-        item.requestedState==='open' && p.state!=='open'?h(React.Fragment,{key:'read'},chip('阅读','空间不足，打开阅读面板','sheet')):null,
-        item.sourceOnly && !item.modSource && p.state==='open' && (['limited','unavailable'].includes(item.source?.historyStatus) || item.source?.hasEarlier || item.source?.messages.some(row=>row.truncated))?h(React.Fragment,{key:'backlog'},chip('在履历查看','长消息或更早内容，请在履历查看全文','backlog')):null].filter(Boolean);
-    const help=adjust ? (item.unlocked ? '拖动移动，右下角、滚轮、双指或加减号缩放，方向键微调；Esc 锁定' : '长按边框或状态栏调整位置和大小；Esc 收起')+'；右键或 Shift+F10 打开菜单'
-        : (p.state==='open' ? (movable?'拖动边缘移动，方向键微调；':'')+'Esc 收起' : '回车打开；拖动移动，方向键微调')+'；右键、长按或 Shift+F10 打开菜单';
+        item.failed?h('p',{key:'failed',role:'status',className:'fork-widget-warning'},h(WidgetIcon,{name:'warning'}),(globalThis.__dshTavernT?.("stageWidgets.515e442f") ?? "模组不可用；正文已恢复")):null,
+        item.requestedState==='open' && p.state!=='open'?h(React.Fragment,{key:'read'},chip((globalThis.__dshTavernT?.("common.aac0ef6c") ?? "阅读"),(globalThis.__dshTavernT?.("stageWidgets.db37fd88") ?? "空间不足，打开阅读面板"),'sheet')):null,
+        item.sourceOnly && !item.modSource && p.state==='open' && (['limited','unavailable'].includes(item.source?.historyStatus) || item.source?.hasEarlier || item.source?.messages.some(row=>row.truncated))?h(React.Fragment,{key:'backlog'},chip((globalThis.__dshTavernT?.("stageWidgets.7f65db43") ?? "在履历查看"),(globalThis.__dshTavernT?.("stageWidgets.42bb35a1") ?? "长消息或更早内容，请在履历查看全文"),'backlog')):null].filter(Boolean);
+    const help=adjust ? (item.unlocked ? (globalThis.__dshTavernT?.("stageWidgets.19cb928d") ?? "拖动移动，右下角、滚轮、双指或加减号缩放，方向键微调；Esc 锁定") : (globalThis.__dshTavernT?.("stageWidgets.20d8774f") ?? "长按边框或状态栏调整位置和大小；Esc 收起"))+(globalThis.__dshTavernT?.("stageWidgets.180ed0ad") ?? "；右键或 Shift+F10 打开菜单")
+        : (p.state==='open' ? (movable?(globalThis.__dshTavernT?.("stageWidgets.ea018926") ?? "拖动边缘移动，方向键微调；"):'')+(globalThis.__dshTavernT?.("stageWidgets.5e79bbac") ?? "Esc 收起") : (globalThis.__dshTavernT?.("stageWidgets.d86816fe") ?? "回车打开；拖动移动，方向键微调"))+(globalThis.__dshTavernT?.("stageWidgets.3a92ba8a") ?? "；右键、长按或 Shift+F10 打开菜单");
     return h('section',{ref:panel,tabIndex:shown?0:-1,className:'fork-widget-panel'+(p.surface==='sheet'?' is-sheet':'')+(item.fill?' is-fill':'')+(custom?' is-custom':' is-chip')+(item.banner && shown?' is-banner':'')+(isSourceDevice(item)?' is-'+sourceDevice().glyph:''),'data-widget-ref':item.key,'data-presentation':p.state,'data-banner':item.banner && shown?item.banner:undefined,'data-unlocked':item.unlocked?'':undefined,
         role:p.surface==='sheet'?'dialog':'group','aria-modal':p.surface==='sheet'?'true':undefined,'aria-label':caption+(attention?'，'+attention:''),'aria-describedby':hint.current,'aria-haspopup':'menu','aria-keyshortcuts':'Shift+F10 ContextMenu',
         style:{left:item.bounds?.x || 0,top:item.bounds?.y || 0,width:item.fill?owner.viewport.width:p.bounds.width,height:item.fill?owner.viewport.height:undefined,maxHeight:p.surface==='sheet' && !item.fill?Math.max(0,owner.viewport.height-16):undefined,visibility:shown?'visible':'hidden',pointerEvents:shown?'auto':'none','--widget-transition':p.transitionMs+'ms','--phone-zoom':item.phoneZoom || undefined},
@@ -22379,13 +22379,13 @@ function WidgetMenu({owner}) {
     },[shown]);
     React.useEffect(()=>{if (shown && left!==null) list.current?.querySelector('[role=menuitem]')?.focus({preventScroll:true});},[shown,left===null]);
     const counted=items.reduce((sum,item)=>sum+(item.presentation.attention.count || 0),0);
-    if (typeof useStageEntryState==='function') useStageEntryState('widgets',{available:items.length>0,icon:single?glyph(single):'widget',label:single?single.definition.title:'模组',
+    if (typeof useStageEntryState==='function') useStageEntryState('widgets',{available:items.length>0,icon:single?glyph(single):'widget',label:single?single.definition.title:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),
         on:single?single.presentation.state==='open':undefined,badge:counted || (items.some(item=>item.presentation.attention.changed) ? true : 0)});
     if (!items.length) return null;
     const attention=item=>item.presentation.attention.count || item.presentation.attention.changed;
     const unread=items.some(attention);
     const dot=unread?h('span',{className:'fork-widget-attention is-dot','aria-hidden':true}):null;
-    const status=item=>item.failed?'不可用':item.presentation.attention.count?Math.min(99,item.presentation.attention.count)+' 条待查看':item.presentation.attention.changed?'有更新':'';
+    const status=item=>item.failed?(globalThis.__dshTavernT?.("common.beff4a1c") ?? "不可用"):item.presentation.attention.count?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageWidgets.0a44896c", { p0: Math.min(99,item.presentation.attention.count) }) : (Math.min(99,item.presentation.attention.count)+' 条待查看')):item.presentation.attention.changed?(globalThis.__dshTavernT?.("stageWidgets.d0a9c9cd") ?? "有更新"):'';
     const keys=event=>{
         event.stopPropagation();
         if (!shown) return;
@@ -22398,19 +22398,19 @@ function WidgetMenu({owner}) {
     if (single) {
         const isOpen=single.presentation.state==='open',name=single.definition.title,note=status(single);
         return wrap(h('button',{ref:trigger,type:'button',className:'fork-widget-menu-trigger','data-glyph':glyph(single),'aria-pressed':isOpen,'data-warn':single.failed?true:undefined,
-            title:single.failed?name+'（不可用）':name,'aria-label':note?name+'，'+note:name,
+            title:single.failed?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f0e44861", { p0: name }) : (name+'（不可用）')):name,'aria-label':note?name+'，'+note:name,
             onClick:()=>isOpen?owner.action(single.key,'collapse'):launch(single)},h(WidgetIcon,{name:glyph(single)}),dot));
     }
     return wrap(
-        h('button',{ref:trigger,type:'button',className:'fork-widget-menu-trigger','data-glyph':'widget','aria-haspopup':'menu','aria-expanded':shown,title:'模组','aria-label':unread?'模组，有更新':'模组',
+        h('button',{ref:trigger,type:'button',className:'fork-widget-menu-trigger','data-glyph':'widget','aria-haspopup':'menu','aria-expanded':shown,title:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),'aria-label':unread?(globalThis.__dshTavernT?.("stageWidgets.20605d4a") ?? "模组，有更新"):(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),
             onKeyDown:event=>{if (event.key==='ArrowDown' && !shown) {event.preventDefault();sfx('open');setOpen(true);}},
             onClick:()=>{sfx(shown?'close':'open');setOpen(!shown);}},h(WidgetIcon,{name:'widget'}),dot),
-        shown?h('div',{ref:list,className:'fork-widget-menu-list',role:'menu','aria-label':'模组',style:left===null?{visibility:'hidden'}:{left,right:'auto'}},items.map(item=>{
+        shown?h('div',{ref:list,className:'fork-widget-menu-list',role:'menu','aria-label':(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),style:left===null?{visibility:'hidden'}:{left,right:'auto'}},items.map(item=>{
             const count=item.presentation.attention.count,note=status(item);
             return h('button',{key:item.key,type:'button',role:'menuitem',tabIndex:-1,'data-state':item.presentation.state,'aria-label':note?item.definition.title+'，'+note:undefined,
                 onClick:()=>{sfx('confirm');setOpen(false);launch(item);}},
                 h(WidgetIcon,{name:glyph(item)}),h('span',null,item.definition.title),
-                item.failed?h('span',{className:'fork-widget-menu-warn','aria-hidden':true},h(WidgetIcon,{name:'warning'}),'不可用')
+                item.failed?h('span',{className:'fork-widget-menu-warn','aria-hidden':true},h(WidgetIcon,{name:'warning'}),(globalThis.__dshTavernT?.("common.beff4a1c") ?? "不可用"))
                     :count?h('span',{className:'fork-widget-attention','aria-hidden':true},count>99?'99+':String(count))
                     :item.presentation.attention.changed?h('span',{className:'fork-widget-attention is-dot','aria-hidden':true}):null);})):null);
 }
@@ -22421,11 +22421,11 @@ function GalWidgets({owner,onBacklog,onAdvance,onWheel}) {
     const close=refocus=>{if(disposed)return;const panel=request?.panel;setRequest(null);if (refocus && panel?.isConnected) panel.focus({preventScroll:true});};
     const reading=!owner.paused && owner.items.some(item=>item.presentation.surface==='sheet' && item.presentation.state==='open');
     return h('div',{ref:layer,onClick:event=>{event.stopPropagation();if(event.target===event.currentTarget && !target)onAdvance?.();},onWheel:event=>{event.stopPropagation();if(!target)onWheel?.(event);},onContextMenu:event=>{event.preventDefault();event.stopPropagation();},
-        className:'fork-widget-layer'+(reading?' is-reading':'')+(target?' has-menu':'')+(!owner.paused && owner.items.some(item=>item.unlocked || item.phoneBase && item.placed)?' is-adjusting':''),'aria-label':'剧情模组'},
+        className:'fork-widget-layer'+(reading?' is-reading':'')+(target?' has-menu':'')+(!owner.paused && owner.items.some(item=>item.unlocked || item.phoneBase && item.placed)?' is-adjusting':''),'aria-label':(globalThis.__dshTavernT?.("stageWidgets.5f474023") ?? "剧情模组")},
         owner.items.map(item=>h(getWidgetBoundary(),{key:item.identity,onError:()=>owner.onFailure(item.identity)},h(WidgetPanel,{item,owner,onBacklog,onAdvance,onWheel,onMenu:setRequest}))),
         target?h(WidgetContextMenu,{item:target,owner,request,layer,onClose:close}):null);
 }
-const unregister=stageEntries?.register({id:'widgets',priority:90,group:'feature',icon:'widget',label:'模组',render:ctx=>React.createElement(WidgetMenu,{owner:ctx.widgets})});
+const unregister=stageEntries?.register({id:'widgets',priority:90,group:'feature',icon:'widget',label:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),render:ctx=>React.createElement(WidgetMenu,{owner:ctx.widgets})});
 return {Widgets:GalWidgets, Card:WidgetCard, boundary:getWidgetBoundary, count:stageWidgetCount, menuEntries:stageWidgetMenuEntries, dispose(){
     if(disposed)return;disposed=true;
     const errors=[];
@@ -22507,7 +22507,7 @@ function useCgStage(sessionId, store, options) {
                 onPlayed(value,provenance) {
                     if(!current(provenance)||latest.current.paused)return;
                     if(value.receipt)void rpc('ackCgPlayed',{turn:provenance.source.turn,receipt:value.receipt,ref:value.ref,variant:value.variant},sessionId)
-                        .then(()=>{if(current(provenance))setNotice('');},error=>{if(current(provenance)&&error.code!=='REVISION_CONFLICT')setNotice('回想进度未保存');});
+                        .then(()=>{if(current(provenance))setNotice('');},error=>{if(current(provenance)&&error.code!=='REVISION_CONFLICT')setNotice((globalThis.__dshTavernT?.("stageCg.7257a77f") ?? "回想进度未保存"));});
                     latest.current.onPlayed?.(value,provenance,store.getSnapshot());
                 }
             });
@@ -22582,7 +22582,7 @@ const ICON = {
 const icon = name => React.createElement('svg',{className:'fork-cg-icon',viewBox:'0 0 24 24','aria-hidden':true},ICON[name].map((d,i)=>React.createElement('path',{key:i,d})));
 const round = (k,label,onClick,props) => React.createElement('button',{type:'button',className:'fork-cg-round','data-k':k,'aria-label':label,'data-tip':label,onClick,...props},icon(k));
 const refKey = item => JSON.stringify(item.ref);
-const SOURCE_KEY = 'dsh-tavern:cg-gallery-source', SOURCES = [['all','全部'],['card','卡自带'],['scene','自动生成']];
+const SOURCE_KEY = 'dsh-tavern:cg-gallery-source', SOURCES = [['all',(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")],['card',(globalThis.__dshTavernT?.("stageGallery.6ab55fbe") ?? "卡自带")],['scene',(globalThis.__dshTavernT?.("stageGallery.3a717034") ?? "自动生成")]];
 const ORDER_KEY = 'dsh-tavern:cg-gallery-order';
 function stored(key, values, fallback) { try { const value = window.localStorage.getItem(key); return values.includes(value) ? value : fallback; } catch (_) { return fallback; } }
 function remember(key, value) { try { window.localStorage.setItem(key, value); } catch (_) {} }
@@ -22665,8 +22665,8 @@ function CgGalleryImage({image,authority,focus,thumb=false,onAspect}) {
     return h('div',{className:'fork-cg-gallery-picture','data-status':status},
         thumb?null:h('img',{ref:fill,className:'fork-cg-gallery-fill',alt:'',draggable:false,onLoad:onAspect?event=>onAspect(event.currentTarget.naturalWidth/event.currentTarget.naturalHeight):undefined}),
         h('div',{ref:root,className:'fork-cg-stage'},h('img',{draggable:false}),h('img',{draggable:false})),
-        status==='error'?h('span',{className:'fork-cg-gallery-missing',role:'status'},icon('warn'),thumb?null:'素材不可用'):
-        status==='loading'&&!thumb&&Spinner?h('span',{className:'fork-cg-gallery-loading',role:'status','aria-label':'正在载入'},h(Spinner,null)):null);
+        status==='error'?h('span',{className:'fork-cg-gallery-missing',role:'status'},icon('warn'),thumb?null:(globalThis.__dshTavernT?.("modConfigUi.6050a575") ?? "素材不可用")):
+        status==='loading'&&!thumb&&Spinner?h('span',{className:'fork-cg-gallery-loading',role:'status','aria-label':(globalThis.__dshTavernT?.("common.95b55abf") ?? "正在载入")},h(Spinner,null)):null);
 }
 function CgGallery({sessionId,store,onClose,onExit}) {
     const h=React.createElement,root=React.useRef(null),opener=React.useRef(null),lastCell=React.useRef(null),more=React.useRef(null);
@@ -22694,7 +22694,7 @@ function CgGallery({sessionId,store,onClose,onExit}) {
         } catch(e) {
             if(disposed||token!==generation.current)return;
             if(next&&e.code==='REVISION_CONFLICT'&&!reread.current){reread.current=true;void load();return;}
-            setError(e.code==='REVISION_CONFLICT'?'素材目录已改变':'回想没能载入');
+            setError(e.code==='REVISION_CONFLICT'?(globalThis.__dshTavernT?.("stageGallery.3c0d67f4") ?? "素材目录已改变"):(globalThis.__dshTavernT?.("stageGallery.35dcdc49") ?? "回想没能载入"));
         }
         finally {if(!disposed&&token===generation.current)setBusy(false);}
     }
@@ -22881,32 +22881,32 @@ function CgGallery({sessionId,store,onClose,onExit}) {
                 h('div',{className:'fork-cg-viewer-scrim'}),
                 h('header',{className:'fork-cg-viewer-top'},h('h2',null,item.label),
                     h('div',{className:'fork-cg-viewer-acts'},
-                        item.scene&&openLibrary?round('edit','在素材库中编辑',edit):null,
-                        item.scene?round('remove','删除这张 CG',remove,{'aria-busy':removing==='busy'||undefined}):null,
-                        round('close','关闭',leave)),
-                    removing==='failed'?h('p',{className:'fork-cg-remove-error',role:'alert'},icon('warn'),'没能删除，可以再试一次'):null),
+                        item.scene&&openLibrary?round('edit',(globalThis.__dshTavernT?.("stageGallery.b4d9212e") ?? "在素材库中编辑"),edit):null,
+                        item.scene?round('remove',(globalThis.__dshTavernT?.("stageGallery.67e1984c") ?? "删除这张 CG"),remove,{'aria-busy':removing==='busy'||undefined}):null,
+                        round('close',(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),leave)),
+                    removing==='failed'?h('p',{className:'fork-cg-remove-error',role:'alert'},icon('warn'),(globalThis.__dshTavernT?.("stageGallery.ed71c20d") ?? "没能删除，可以再试一次")):null),
                 h('div',{className:'fork-cg-viewer-bottom'},
-                index>0?round('prev','上一张',()=>go(-1),{className:'fork-cg-round fork-cg-nav is-prev'}):null,
-                index<viewable.length-1?round('next','下一张',()=>go(1),{className:'fork-cg-round fork-cg-nav is-next'}):null,
-                item.variants.length>1?h('div',{className:'fork-cg-variants',role:'group','aria-label':'差分'},item.variants.map(v=>h('button',{key:v.key,type:'button',className:'fork-cg-variant','aria-label':v.label,'data-tip':v.label,'aria-pressed':v===shown,onClick:()=>setVariant(v.key)},
+                index>0?round('prev',(globalThis.__dshTavernT?.("common.b9f734ae") ?? "上一张"),()=>go(-1),{className:'fork-cg-round fork-cg-nav is-prev'}):null,
+                index<viewable.length-1?round('next',(globalThis.__dshTavernT?.("common.9a3dc99d") ?? "下一张"),()=>go(1),{className:'fork-cg-round fork-cg-nav is-next'}):null,
+                item.variants.length>1?h('div',{className:'fork-cg-variants',role:'group','aria-label':(globalThis.__dshTavernT?.("common.f611e26f") ?? "差分")},item.variants.map(v=>h('button',{key:v.key,type:'button',className:'fork-cg-variant','aria-label':v.label,'data-tip':v.label,'aria-pressed':v===shown,onClick:()=>setVariant(v.key)},
                     h(CgGalleryImage,{image:v.image,authority,thumb:true})))):null,
-                hints.length?h('div',{className:'fork-cg-crop',role:'group','aria-label':'构图'},
-                    mode('full','完整',!focus,()=>{setFocus(null);setCropOpen(false);}),
-                    mode('zoom','特写',!!focus,()=>{if(many)setCropOpen(!cropOpen);else setFocus(hints[0]);},many?{'aria-haspopup':'menu','aria-expanded':cropOpen}:{}),
-                    cropOpen?h('div',{className:'fork-cg-crop-menu',role:'menu','aria-label':'特写'},hints.map(choice=>h('button',{key:choice.key,type:'button',role:'menuitemradio','aria-checked':focus?.key===choice.key,
+                hints.length?h('div',{className:'fork-cg-crop',role:'group','aria-label':(globalThis.__dshTavernT?.("stageGallery.6fa371b5") ?? "构图")},
+                    mode('full',(globalThis.__dshTavernT?.("worldbookSwitcher.6e6e5811") ?? "完整"),!focus,()=>{setFocus(null);setCropOpen(false);}),
+                    mode('zoom',(globalThis.__dshTavernT?.("stageGallery.5a380a0a") ?? "特写"),!!focus,()=>{if(many)setCropOpen(!cropOpen);else setFocus(hints[0]);},many?{'aria-haspopup':'menu','aria-expanded':cropOpen}:{}),
+                    cropOpen?h('div',{className:'fork-cg-crop-menu',role:'menu','aria-label':(globalThis.__dshTavernT?.("stageGallery.5a380a0a") ?? "特写")},hints.map(choice=>h('button',{key:choice.key,type:'button',role:'menuitemradio','aria-checked':focus?.key===choice.key,
                         onClick:()=>{setFocus(choice);setCropOpen(false);}},icon('check'),choice.label))):null):null)));
     }
     function grid() {
         return h('div',{className:'fork-cg-grid-page'},
-            h('header',{className:'fork-cg-grid-top'},h('h2',null,'回想'),
-                mixed?h('div',{className:'fork-cg-filter',role:'group','aria-label':'筛选'},SOURCES.map(([key,label])=>h('button',{key,type:'button',className:'fork-cg-compose-mode','aria-pressed':filter===key,onClick:()=>pick(key)},label))):null,
-                round('sort',order==='newest'?'新的在前':'旧的在前',flip,{'data-order':order}),
-                round('close','关闭',onClose)),
+            h('header',{className:'fork-cg-grid-top'},h('h2',null,(globalThis.__dshTavernT?.("common.d8350149") ?? "回想")),
+                mixed?h('div',{className:'fork-cg-filter',role:'group','aria-label':(globalThis.__dshTavernT?.("common.dcce9a14") ?? "筛选")},SOURCES.map(([key,label])=>h('button',{key,type:'button',className:'fork-cg-compose-mode','aria-pressed':filter===key,onClick:()=>pick(key)},label))):null,
+                round('sort',order==='newest'?(globalThis.__dshTavernT?.("stageGallery.7b1ee234") ?? "新的在前"):(globalThis.__dshTavernT?.("stageGallery.635abdc4") ?? "旧的在前"),flip,{'data-order':order}),
+                round('close',(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),onClose)),
             h('div',{className:'fork-cg-gallery-body'},
             h('div',{ref:scroller,className:'fork-cg-gallery-scroll'},
-                !busy&&!error&&!items.length&&EmptyState?h(EmptyState,{text:'还没有 CG',icon:'empty'}):null,
+                !busy&&!error&&!items.length&&EmptyState?h(EmptyState,{text:(globalThis.__dshTavernT?.("stageGallery.cee3db50") ?? "还没有 CG"),icon:'empty'}):null,
                 items.length?h('div',{className:'fork-cg-gallery-grid'},items.map(row=>{
-                    const open=row.unlocked&&row.available,label=open?row.label:row.unlocked?'素材不可用':'尚未解锁';
+                    const open=row.unlocked&&row.available,label=open?row.label:row.unlocked?(globalThis.__dshTavernT?.("modConfigUi.6050a575") ?? "素材不可用"):(globalThis.__dshTavernT?.("stageGallery.196b839b") ?? "尚未解锁");
                     return h('button',{key:refKey(row),'data-cg-cell':refKey(row),type:'button',className:'fork-cg-gallery-cell','data-state':open?'open':row.unlocked?'missing':'locked',
                             'aria-label':label,title:open?undefined:label,disabled:!open,onClick:()=>show(row)},
                         open?h(CgGalleryImage,{image:row.variants.find(v=>v.key===row.defaultVariant)?.image,authority,thumb:true}):icon(row.unlocked?'warn':'lock'),
@@ -22915,11 +22915,11 @@ function CgGallery({sessionId,store,onClose,onExit}) {
                 cursor?h('div',{ref:more,className:'fork-cg-more'},busy&&Spinner?h(Spinner,null):null):null),
             h(GalleryScrollbar,{scroller})));
     }
-    return h('section',{ref:root,tabIndex:-1,role:'dialog','aria-modal':true,'aria-label':'回想',className:'fork-cg-gallery'+(item?' is-viewing':''),
+    return h('section',{ref:root,tabIndex:-1,role:'dialog','aria-modal':true,'aria-label':(globalThis.__dshTavernT?.("common.d8350149") ?? "回想"),className:'fork-cg-gallery'+(item?' is-viewing':''),
             onClick:e=>e.stopPropagation(),onWheel:e=>e.stopPropagation(),onContextMenu:e=>{e.preventDefault();e.stopPropagation();}},
         item?viewer():grid(),
-        busy&&!items.length?h('p',{className:'fork-cg-gallery-wait',role:'status','aria-label':'正在读取回想'},Spinner?h(Spinner,null):null):null,
-        error?h('p',{className:'fork-cg-gallery-error',role:'alert'},icon('warn'),error,h('button',{type:'button',onClick:()=>load()},'刷新')):null);
+        busy&&!items.length?h('p',{className:'fork-cg-gallery-wait',role:'status','aria-label':(globalThis.__dshTavernT?.("stageGallery.c40d3289") ?? "正在读取回想")},Spinner?h(Spinner,null):null):null,
+        error?h('p',{className:'fork-cg-gallery-error',role:'alert'},icon('warn'),error,h('button',{type:'button',onClick:()=>load()},(globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))):null);
 }
 return {Gallery:CgGallery, Image:CgGalleryImage, dispose() {
     if (disposed) return;
@@ -22956,17 +22956,17 @@ function stagePictureShowable(items, picture) {
 const STAGE_PICTURE_LEAVE_MS = 380;
 function StagePicturePage({picture, onShown, onFailed, auto = false, paused = false, leaving = false, onTogglePause, Icon}) {
     const h = React.createElement;
-    const action = paused ? '恢复自动播放' : '暂停自动播放';
+    const action = paused ? (globalThis.__dshTavernT?.("stagePictures.4287c0a6") ?? "恢复自动播放") : (globalThis.__dshTavernT?.("stagePictures.d6e7c659") ?? "暂停自动播放");
     return h('figure', {className:'fork-gal-picture-page' + (leaving ? ' is-leaving' : ''), 'aria-label':picture.caption || 'CG', 'aria-hidden':leaving || undefined},
         h('img', {className:'fork-gal-picture-fill', src:picture.url, alt:'', 'aria-hidden':true, draggable:false}),
         h('img', {className:'fork-gal-picture-art', src:picture.url, alt:picture.caption || 'CG', draggable:false, onLoad:onShown, onError:onFailed}),
         picture.caption ? h('figcaption', null, picture.caption) : null,
         leaving ? null : auto ? h('div', {className:'fork-gal-picture-transport'},
-            h('span', {role:'status'}, paused ? '已暂停' : null),
+            h('span', {role:'status'}, paused ? (globalThis.__dshTavernT?.("assetPackCatalogueUi.fcbae46b") ?? "已暂停") : null),
             h('button', {type:'button', className:'fork-gal-picture-toggle', title:action, 'aria-label':action,
                 onClick:event => { event.stopPropagation(); onTogglePause(event); }},
                 h(Icon, {name:paused ? 'play' : 'pause', size:20})))
-            : h('span', {className:'fork-gal-picture-next'}, '点击继续', h('span', {className:'fork-gal-next', 'aria-hidden':true})));
+            : h('span', {className:'fork-gal-picture-next'}, (globalThis.__dshTavernT?.("stagePictures.49ed92fc") ?? "点击继续"), h('span', {className:'fork-gal-next', 'aria-hidden':true})));
 }
 return {passed:stagePicturesPassed, working:stagePicturesWorking, late:stagePictureLate, autoDelay:stagePictureAutoDelay, leaveMs:STAGE_PICTURE_LEAVE_MS, showable:stagePictureShowable, Page:StagePicturePage};
 }
@@ -22988,9 +22988,9 @@ function pageStore(read) {
     const load = name => JSON.parse(read().getItem(name) || '{}');
     function where(args, owners) {
         const scope = args?.scope, key = args?.key;
-        if (scope !== 'save' && scope !== 'card') throw new Error('store 的范围只能是 save（这一局）或 card（这张卡）');
-        if (typeof key !== 'string' || !STORE_KEY.test(key)) throw new Error('store 的键只能用字母、数字、_ . -，最多 64 个字符');
-        if (!owners[scope]) throw new Error('页面还没读好，稍后再存取');
+        if (scope !== 'save' && scope !== 'card') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.82102602") ?? "store 的范围只能是 save（这一局）或 card（这张卡）"));
+        if (typeof key !== 'string' || !STORE_KEY.test(key)) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.5914cc21") ?? "store 的键只能用字母、数字、_ . -，最多 64 个字符"));
+        if (!owners[scope]) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.d6948d36") ?? "页面还没读好，稍后再存取"));
         return {name: slot(scope, owners[scope]), key};
     }
     return {
@@ -23000,8 +23000,8 @@ function pageStore(read) {
             if (value === null || value === undefined) delete values[key];
             else {
                 const json = JSON.stringify(value);
-                if (json === undefined || new TextEncoder().encode(json).length > STORE_VALUE_BYTES) throw new Error('store 的值要能写成 JSON，且不超过 4 KiB');
-                if (!(key in values) && Object.keys(values).length >= STORE_KEYS) throw new Error('store 每个范围最多 32 个键，先删掉不用的');
+                if (json === undefined || new TextEncoder().encode(json).length > STORE_VALUE_BYTES) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.76e77569") ?? "store 的值要能写成 JSON，且不超过 4 KiB"));
+                if (!(key in values) && Object.keys(values).length >= STORE_KEYS) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.61537fc6") ?? "store 每个范围最多 32 个键，先删掉不用的"));
                 values[key] = JSON.parse(json);
             }
             if (Object.keys(values).length) read().setItem(name, JSON.stringify(values)); else read().removeItem(name);
@@ -23039,15 +23039,15 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + 'if(d.type==="dsh-card-page-data"){data=d.data;listeners.forEach(function(fn){try{fn(copy(data));}catch(error){console.error(error);}});return;}'
         + 'if(d.type==="dsh-card-page-title-menu"){pickers.forEach(function(fn){try{fn({index:d.index,text:d.text});}catch(error){console.error(error);}});return;}'
         + 'if(d.type==="dsh-card-page-close-request"){if(!closers.size){call("close");return;}closers.forEach(function(fn){try{fn();}catch(error){console.error(error);}});return;}'
-        + 'if(d.type!=="dsh-card-page-response")return;var task=pending[d.requestId];if(!task)return;delete pending[d.requestId];if(d.ok)task.resolve(d.result);else task.reject(new Error(String(d.error||"页面请求失败")));});'
+        + (globalThis.__dshTavernT?.("stageStatusPanel.4ba959e5") ?? "if(d.type!==\"dsh-card-page-response\")return;var task=pending[d.requestId];if(!task)return;delete pending[d.requestId];if(d.ok)task.resolve(d.result);else task.reject(new Error(String(d.error||\"页面请求失败\")));});")
         + 'addEventListener("keydown",function(event){if(event.isComposing||event.repeat)return;var own=' + json(shortcut || '') + ';var target=event.composedPath?event.composedPath()[0]:event.target,editing=target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));if(event.key!=="Escape"&&(!own||event.key.toLowerCase()!==own||editing||event.ctrlKey||event.altKey||event.metaKey))return;event.preventDefault();call(' + json(owned ? 'escape' : 'close') + ');});'
         + 'function cue(event){var node=event.target&&event.target.closest?event.target.closest("[data-dsh-sound]"):null;if(!node||node.disabled||node.getAttribute("aria-disabled")==="true")return null;return node;}'
         + 'function hover(event){var node=cue(event);if(node&&!(event.relatedTarget&&node.contains(event.relatedTarget)))call("sound",{name:"move"}).catch(function(){});}'
         + 'var over=null;function pointerOver(event){over=event;setTimeout(function(){if(over===event)over=null;},0);}function pointerMoved(){if(over){var event=over;over=null;hover(event);}}'
         + 'addEventListener("mouseover",pointerOver);addEventListener("mousemove",pointerMoved,true);var keyAt=-1e9;addEventListener("keydown",function(){keyAt=performance.now();},true);addEventListener("focusin",function(event){if(performance.now()-keyAt<300)hover(event);});addEventListener("click",function(event){if(cue(event))call("sound",{name:"confirm"}).catch(function(){});},true);'
-        + 'window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!=="function")throw new TypeError("onData 需要一个函数");listeners.add(fn);return function(){listeners.delete(fn);};},'
-        + 'onCloseRequest:function(fn){if(typeof fn!=="function")throw new TypeError("onCloseRequest 需要一个函数");closers.add(fn);return function(){closers.delete(fn);};},'
-        + 'onTitleMenu:function(fn){if(typeof fn!=="function")throw new TypeError("onTitleMenu 需要一个函数");pickers.add(fn);return function(){pickers.delete(fn);};},'
+        + (globalThis.__dshTavernT?.("stageStatusPanel.97ea2728") ?? "window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onData 需要一个函数\");listeners.add(fn);return function(){listeners.delete(fn);};},")
+        + (globalThis.__dshTavernT?.("stageStatusPanel.4dee9683") ?? "onCloseRequest:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onCloseRequest 需要一个函数\");closers.add(fn);return function(){closers.delete(fn);};},")
+        + (globalThis.__dshTavernT?.("stageStatusPanel.2811f10f") ?? "onTitleMenu:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onTitleMenu 需要一个函数\");pickers.add(fn);return function(){pickers.delete(fn);};},")
         + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
         + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
         + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},setScene:function(scene){return call("setScene",{scene:scene});},'
@@ -23068,17 +23068,17 @@ function assetReader(sessionId, page) {
 const refKey = ref => JSON.stringify([ref?.kind, ref?.id, ref?.variant, ref?.file, ref?.size, ref?.skin]);
 function createAssetReader(sessionId, page) {
     const blobs = new Map();
-    const service = () => { const value = packService?.(); if (!value) throw new Error('素材库尚未就绪'); return value; };
+    const service = () => { const value = packService?.(); if (!value) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.1c2122e9") ?? "素材库尚未就绪")); return value; };
     async function locate(ref) {
-        if (!ref || typeof ref.kind !== 'string' || typeof ref.id !== 'string') throw new Error('asset 需要 {kind, id}');
+        if (!ref || typeof ref.kind !== 'string' || typeof ref.id !== 'string') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.0de63bdf") ?? "asset 需要 {kind, id}"));
         const result = await rpc('locateCardPageAsset', {sessionId, page, ref: {kind: ref.kind, id: ref.id, variant: ref.variant, file: ref.file, size: ref.size}}, sessionId);
-        if (!result?.place) throw new Error('本卡的素材包里没有 ' + ref.kind + ' / ' + ref.id);
+        if (!result?.place) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.9338b2a0", { p0: ref.kind, p1: ref.id }) : ('本卡的素材包里没有 ' + ref.kind + ' / ' + ref.id)));
         return result.place;
     }
     async function fetchBlob(place) {
         if (place.hash && place.size) {
             const response = await window.fetch('/api/dsh-asset-library/v2/thumbnail?v=2&packId=' + encodeURIComponent(place.packId) + '&hash=' + encodeURIComponent(place.hash) + '&size=' + place.size, {credentials: 'same-origin'});
-            if (!response.ok) throw new Error('素材读取失败 ' + response.status);
+            if (!response.ok) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrameLifecycle.b245f617", { p0: response.status }) : ('素材读取失败 ' + response.status)));
             return await response.blob();
         }
         const lease = place.hash ? await service().leaseMedia({packId: place.packId, hash: place.hash}) : await service().leaseBundle({packId: place.packId, bundleKey: place.bundleKey});
@@ -23089,7 +23089,7 @@ function createAssetReader(sessionId, page) {
                 url = url.slice(0, url.indexOf(marker) + marker.length) + String(place.file || '').split('/').map(encodeURIComponent).join('/');
             }
             const response = await window.fetch(url, {credentials: 'same-origin'});
-            if (!response.ok) throw new Error('素材读取失败 ' + response.status);
+            if (!response.ok) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrameLifecycle.b245f617", { p0: response.status }) : ('素材读取失败 ' + response.status)));
             return await response.blob();
         } finally { try { service().releaseLease(lease.ticket); } catch (_) {} }
     }
@@ -23114,7 +23114,7 @@ function createAssetReader(sessionId, page) {
     return read;
 }
 function skinAssetReader(media = {}) {
-    const unavailable = name => new Error('皮肤没有素材「' + name + '」');
+    const unavailable = name => new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.0e55f1df", { p0: name }) : ('皮肤没有素材「' + name + '」')));
     const read = async ref => {
         const name = String(ref?.skin ?? '');
         if (!Object.hasOwn(media, name)) throw unavailable(name);
@@ -23125,7 +23125,7 @@ function skinAssetReader(media = {}) {
     read.list = () => Promise.resolve(Object.keys(media).map(name => ({skin: name})));
     return read;
 }
-const TITLE_MENU_TEXT = 'title 的 menu 要写 1 到 12 项不空的文字（每项最多 60 字），selected 是正在看的那一项的序号（从 0 起），如 title("特工档案·小林", {menu: ["小林", "阿美"], selected: 0})';
+const TITLE_MENU_TEXT = (globalThis.__dshTavernT?.("stageStatusPanel.958823ec") ?? "title 的 menu 要写 1 到 12 项不空的文字（每项最多 60 字），selected 是正在看的那一项的序号（从 0 起），如 title(\"特工档案·小林\", {menu: [\"小林\", \"阿美\"], selected: 0})");
 function titleMenuOf(menu, selected) {
     if (menu === undefined || menu === null) return null;
     if (!Array.isArray(menu) || !menu.length || menu.length > 12) throw new Error(TITLE_MENU_TEXT);
@@ -23158,8 +23158,8 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         if (!closed) onState({phase, label: raw?.label || label || '', title, titleMenu, size: raw?.size || size || 'window', figures: raw?.figures || [], shown, ...extra});
     }
     async function answer(method, args) {
-        if (perform !== undefined && !PERFORM_METHODS.has(method)) throw new Error('演出中的页面只能读取、播放声音和结束（close），不能 ' + String(method || ''));
-        if (pluginPanelShowing?.() && !['asset', 'assets', 'title', 'sound', 'toast', 'opening', 'storeGet', 'storeSet'].includes(method)) throw new Error('请先关闭插件面板');
+        if (perform !== undefined && !PERFORM_METHODS.has(method)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.2bb60495", { p0: String(method || '') }) : ('演出中的页面只能读取、播放声音和结束（close），不能 ' + String(method || ''))));
+        if (pluginPanelShowing?.() && !['asset', 'assets', 'title', 'sound', 'toast', 'opening', 'storeGet', 'storeSet'].includes(method)) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.cdddaf18") ?? "请先关闭插件面板"));
         if (method === 'storeGet') return store.get(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'storeSet') return store.set(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'title') {
@@ -23169,22 +23169,22 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         }
         if (method === 'asset') return await readAsset(args);
         if (method === 'toast') {
-            if (typeof toast !== 'function') throw new Error('舞台提示不可用');
+            if (typeof toast !== 'function') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.a27c6228") ?? "舞台提示不可用"));
             return toast(sessionId, {text: args?.text, type: args?.type, tag: args?.tag});
         }
         if (method === 'assets') return await readAsset.list(String(args?.kind || ''));
         if (method === 'openPluginPanel') {
             const {plugin, panelId: id} = args || {};
             if (typeof plugin !== 'string' || plugin.length > 160 || !plugin || typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id))
-                throw new Error('openPluginPanel 需要插件名和面板 ID');
+                throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.86a73fe8") ?? "openPluginPanel 需要插件名和面板 ID"));
             const panel = onPluginPanel && await findPluginPanel?.(sessionId, plugin, id);
-            if (!panel || closed || !shown) throw new Error('当前卡的舞台插件面板不可用');
+            if (!panel || closed || !shown) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.8d021ab8") ?? "当前卡的舞台插件面板不可用"));
             onPluginPanel({plugin, id, title: panel.title, size: panel.size, ...(panel.stageReader ? {stageReader:true} : {})});
             return {opened: true};
         }
         if (method === 'setScene') return await rpc('setStagePluginScene', {sessionId, scene: args?.scene}, sessionId);
         if (method === 'fillInput') {
-            if (typeof fillInput !== 'function') throw new Error('舞台输入框不可用');
+            if (typeof fillInput !== 'function') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.92426ddb") ?? "舞台输入框不可用"));
             fillInput(sessionId, String(args?.text ?? ''), String(args?.key ?? ''));
             onAction('fill');
             return {filled: true};
@@ -23195,23 +23195,23 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         if (method === 'settings') { onAction('settings'); return {ok: true}; }
         if (method === 'continue' || method === 'gallery' || method === 'backlog' || method === 'exit') { onAction(method); return {ok: true}; }
         if (method === 'opening' || method === 'startGame') {
-            if (!opening) throw new Error('只有开局页能读取开局和开始游戏');
+            if (!opening) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.7b6fba4a") ?? "只有开局页能读取开局和开始游戏"));
             if (method === 'opening') return (await rpc('readCardOpening', {sessionId, page, userName: String(args?.userName ?? '')}, sessionId))?.opening || null;
-            if (typeof startOpening !== 'function') throw new Error('开始游戏不可用');
+            if (typeof startOpening !== 'function') throw new Error((globalThis.__dshTavernT?.("galStage.cfea20d7") ?? "开始游戏不可用"));
             const choice = args && typeof args === 'object' ? args : {};
             await startOpening(sessionId, {openingId: String(choice.openingId || ''), values: choice.values && typeof choice.values === 'object' ? choice.values : {}, withoutGreeting: choice.withoutGreeting === true});
             return {started: true};
         }
         if (method === 'newGame') {
             if (saved !== true && openingPage) { onAction('open', openingPage); return {started: true}; }
-            if (typeof newGame !== 'function') throw new Error('新游戏不可用');
+            if (typeof newGame !== 'function') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.91cd22d1") ?? "新游戏不可用"));
             if (saved !== true) {
                 const preparing = await newGame(sessionId, {fresh: true});
                 if (closed) return {started: false};
                 onAction(preparing ? 'exit' : 'continue');
                 return {started: true};
             }
-            if (!(typeof confirm === 'function' && await confirm('开始新游戏？\n\n当前这局会保留在游玩记录里，随时可以回来继续。', {confirmText: '开始新游戏', cancelText: '取消'}))) return {started: false};
+            if (!(typeof confirm === 'function' && await confirm((globalThis.__dshTavernT?.("stageStatusPanel.579025b1") ?? "开始新游戏？\n\n当前这局会保留在游玩记录里，随时可以回来继续。"), {confirmText: (globalThis.__dshTavernT?.("sidebar.06f09c64") ?? "开始新游戏"), cancelText: (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")}))) return {started: false};
             if (closed) return {started: false};
             onAction('exit');
             newGame(sessionId);
@@ -23223,8 +23223,8 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 const sound = skinPage
                     ? typeof ref.skin === 'string' && ref.skin ? {skin: ref.skin} : null
                     : ref.kind === 'sfx' && typeof ref.id === 'string' && ref.id ? {kind: 'sfx', id: ref.id, variant: typeof ref.variant === 'string' ? ref.variant : undefined} : null;
-                if (!sound) throw new Error(skinPage ? 'sound 播皮肤音效要写 {skin: "素材键"}' : 'sound 播本卡音效要写 {kind: "sfx", id}');
-                if (!sfx) throw new Error('舞台音效不可用');
+                if (!sound) throw new Error(skinPage ? (globalThis.__dshTavernT?.("stageStatusPanel.5f424cd3") ?? "sound 播皮肤音效要写 {skin: \"素材键\"}") : (globalThis.__dshTavernT?.("stageStatusPanel.b4ec7824") ?? "sound 播本卡音效要写 {kind: \"sfx\", id}"));
+                if (!sfx) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.01f2710f") ?? "舞台音效不可用"));
                 const url = await soundUrl(sound);
                 if (closed) return {played: false};
                 const name = sound.skin || sound.id;
@@ -23232,10 +23232,10 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 return {played: true};
             }
             const name = String(args?.name || '');
-            if (!PAGE_SOUNDS.has(name)) throw new Error('sound 只接受 move、confirm、open、close');
+            if (!PAGE_SOUNDS.has(name)) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.de72c385") ?? "sound 只接受 move、confirm、open、close"));
             return {played: sounds?.play(name) === true};
         }
-        throw new Error('卡片页面不支持：' + String(method || ''));
+        throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.52aa076b", { p0: String(method || '') }) : ('卡片页面不支持：' + String(method || ''))));
     }
     function receive(event) {
         const data = event?.data;
@@ -23281,7 +23281,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 descriptor.ref(node);
             }
             const hidden = descriptor === snap.pendingDocument;
-            item.node.title = raw?.label || label || '页面';
+            item.node.title = raw?.label || label || (globalThis.__dshTavernT?.("stageStatusPanel.06dfb846") ?? "页面");
             if (hidden) item.node.setAttribute('aria-hidden', 'true'); else item.node.removeAttribute('aria-hidden');
             Object.assign(item.node.style, hidden
                 ? {position: 'absolute', inset: '0', opacity: '0', pointerEvents: 'none'}
@@ -23339,7 +23339,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
             if (heldFaces) current.setFaces(heldFaces);
             stopSignals = signals.subscribe(sessionId, refresh);
         } catch (error) {
-            if (!closed) state('error', {error: String(error?.message || error || '读取失败')});
+            if (!closed) state('error', {error: String(error?.message || error || (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败"))});
         }
     }
     const current = {
@@ -23408,7 +23408,7 @@ function usePages(sessionId) {
 }
 function pluginStage(sessionId, owner, onStart) {
     return Object.freeze({
-        borrow: input => borrows ? borrows.borrow(sessionId, owner, input, {onStart}) : Promise.reject(new Error('舞台没有打开')),
+        borrow: input => borrows ? borrows.borrow(sessionId, owner, input, {onStart}) : Promise.reject(new Error((globalThis.__dshTavernT?.("common.be428349") ?? "舞台没有打开"))),
         setScene: scene => rpc('setStagePluginScene', {sessionId, scene}, sessionId)
     });
 }
@@ -23468,7 +23468,7 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
             onClose: () => close.current?.(), onEscape: request, onState: setState, onAction: (kind, arg) => act.current?.(kind, arg),
             pluginPanelShowing: () => Boolean(pluginNow.current),
             onPluginPanel: PluginPanel ? selected => {
-                if (coveredNow.current || pluginNow.current) throw new Error('请先关闭当前舞台窗口');
+                if (coveredNow.current || pluginNow.current) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.b5b0b7c9") ?? "请先关闭当前舞台窗口"));
                 if (selected.stageReader && onStageReader && !entry) { onStageReader(selected, pageId); return; }
                 pluginNow.current = selected; setPluginPanel(selected); root.current?.focus();
             } : null});
@@ -23500,9 +23500,9 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
         return () => window.removeEventListener('keydown', key, true);
     }, []);
     const panelStage = React.useMemo(() => pluginPanel ? pluginStage(sessionId, pluginPanel.plugin, () => close.current?.()) : undefined, [pluginPanel, sessionId]);
-    const label = state.label || '页面';
+    const label = state.label || (globalThis.__dshTavernT?.("stageStatusPanel.06dfb846") ?? "页面");
     const title = pluginPanel?.title || state.title || label;
-    const closeLabel = pluginPanel ? '返回' + label : entry ? '返回主页面' : '关闭' + label;
+    const closeLabel = pluginPanel ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.7329a389", { p0: label }) : ('返回' + label)) : entry ? (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.a1f5fed3", { p0: label }) : ('关闭' + label));
     const pageCloses = !pluginPanel && owned && state.shown && state.phase === 'ready';
     const displaySize = pluginPanel ? pluginPanel.size || 'window' : state.size;
     return h('div', {className: 'fork-gal-status', 'data-size': displaySize, 'data-page': pageId, 'data-entry-page': entry ? '' : undefined, 'data-plugin-panel': pluginPanel ? '' : undefined, 'data-close-control': pageCloses ? 'page' : undefined, 'data-bare': entry && !state.shown && (state.phase === 'loading' || state.phase === 'ready') ? '' : undefined, onClick: event => { event.stopPropagation(); if (event.target === event.currentTarget) request(); },
@@ -23518,10 +23518,10 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
             pluginPanel ? h('div', {className: 'fork-gal-status-plugin', onContextMenu: event => event.stopPropagation()},
                 h(PluginPanel, {sessionId, plugin:pluginPanel.plugin, id:pluginPanel.id, stagePageId:pageId, stage:panelStage})) : null,
             h('div', {ref: body, className: 'fork-gal-status-body', style:pluginPanel ? {display:'none'} : undefined},
-                state.phase === 'loading' && !entry ? h('p', {className: 'fork-gal-status-note', role: 'status'}, '正在读取' + label + '…') : null,
-                state.phase === 'empty' ? h('p', {className: 'fork-gal-status-note'}, '本卡没有这个页面') : null,
-                state.phase === 'error' ? h('p', {className: 'fork-gal-status-note', role: 'alert'}, label + '读取失败',
-                    h('button', {type: 'button', onClick: () => panel.current?.retry()}, '重试')) : null)));
+                state.phase === 'loading' && !entry ? h('p', {className: 'fork-gal-status-note', role: 'status'}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.e9de4928", { p0: label }) : ('正在读取' + label + '…'))) : null,
+                state.phase === 'empty' ? h('p', {className: 'fork-gal-status-note'}, (globalThis.__dshTavernT?.("stageStatusPanel.925f633e") ?? "本卡没有这个页面")) : null,
+                state.phase === 'error' ? h('p', {className: 'fork-gal-status-note', role: 'alert'}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.bb82ae45", { p0: label }) : (label + '读取失败')),
+                    h('button', {type: 'button', onClick: () => panel.current?.retry()}, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null)));
 }
 function Performance({sessionId, pageId, skinPage, cue, calm, region, onEnd}) {
     const h = React.createElement, body = React.useRef(null), end = React.useRef(onEnd);
@@ -23539,8 +23539,8 @@ function Performance({sessionId, pageId, skinPage, cue, calm, region, onEnd}) {
         const current = openCardPage({sessionId, page: pageId, skinPage, perform: {cue, calm: calm === true}, trustedCardMode: trusted, helperContext: helperNow.current, host: () => body.current,
             onClose: () => finish({done: true}), onAction: () => {},
             onState: next => {
-                if (next.phase === 'empty') finish({failed: (skinPage ? '皮肤没有演出页面「' : '本卡没有页面「') + pageId + '」'});
-                else if (next.phase === 'error') finish({failed: next.error || '页面读取失败'});
+                if (next.phase === 'empty') finish({failed: (skinPage ? (globalThis.__dshTavernT?.("stageStatusPanel.39dfa161") ?? "皮肤没有演出页面「") : (globalThis.__dshTavernT?.("stageStatusPanel.e2295579") ?? "本卡没有页面「")) + pageId + '」'});
+                else if (next.phase === 'error') finish({failed: next.error || (globalThis.__dshTavernT?.("stageStatusPanel.cf6bd9ec") ?? "页面读取失败")});
                 else if (next.shown) setShown(true);
             }});
         panel.current = current;
@@ -23636,13 +23636,13 @@ function leave(sessionId, id) {
     later(() => { entry.items = entry.items.filter(value => value.id !== id); emit(entry); }, LEAVE_MS);
 }
 function push(sessionId, toast) {
-    if (disposed) throw new Error('舞台已关闭');
+    if (disposed) throw new Error((globalThis.__dshTavernT?.("stageToasts.dbb3352a") ?? "舞台已关闭"));
     const text = typeof toast?.text === 'string' ? toast.text.trim() : '';
-    if (!text || [...text].length > TEXT_MAX) throw new Error('toast 需要 1–' + TEXT_MAX + ' 字的文字');
+    if (!text || [...text].length > TEXT_MAX) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageToasts.d8d392d8", { p0: TEXT_MAX }) : ('toast 需要 1–' + TEXT_MAX + ' 字的文字')));
     const type = toast.type === undefined ? 'info' : toast.type;
-    if (!TYPES.has(type)) throw new Error('toast 的 type 只接受 info、success、warning、error');
+    if (!TYPES.has(type)) throw new Error((globalThis.__dshTavernT?.("stageToasts.8ef1c4a5") ?? "toast 的 type 只接受 info、success、warning、error"));
     const tag = toast.tag === undefined ? '' : toast.tag;
-    if (typeof tag !== 'string' || tag.length > TAG_MAX) throw new Error('toast 的 tag 是最多 ' + TAG_MAX + ' 字的文字');
+    if (typeof tag !== 'string' || tag.length > TAG_MAX) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageToasts.7b0ad255", { p0: TAG_MAX }) : ('toast 的 tag 是最多 ' + TAG_MAX + ' 字的文字')));
     const entry = bucket(sessionId), standing = entry.items.filter(item => !item.leaving);
     const same = standing.find(item => tag ? item.tag === tag : !item.tag && item.text === text && item.type === type);
     if (same) entry.items = entry.items.map(item => item === same ? {...item, text, type, shown: ++next} : item);
@@ -23827,55 +23827,55 @@ const lowIcon = "M4 9.5v5h3.5l4.5 3.5v-12L7.5 9.5H4zM15.5 9a4.2 4.2 0 0 1 0 6";
 const ownsIcon = ICON_PATHS && !ICON_PATHS['speaker-low'];
 if (ownsIcon) ICON_PATHS['speaker-low'] = lowIcon;
 function useStageAudioState() { return React.useSyncExternalStore(forkStageAudio.subscribe, forkStageAudio.getSnapshot); }
-const GAL_MIX_LAYERS = [["master", "总音量"], ["voice", "配音"], ["music", "背景音乐"], ["sfx", "音效"], ["ambience", "环境音"], ["ui", "界面音效"]];
+const GAL_MIX_LAYERS = [["master", (globalThis.__dshTavernT?.("stageMixer.d6061cd7") ?? "总音量")], ["voice", (globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音")], ["music", (globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐")], ["sfx", (globalThis.__dshTavernT?.("common.505e64c2") ?? "音效")], ["ambience", (globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音")], ["ui", (globalThis.__dshTavernT?.("stageMixer.6034f06d") ?? "界面音效")]];
 function galMixLevel(state) {
     const heard = layer => !(state && state.muted && state.muted[layer]) && Number(state && state[layer]) > 0;
     if (!heard("master")) return "muted";
     const on = ["voice", "music", "sfx", "ambience"].filter(heard).length;
     return on === 0 ? "muted" : on < 4 ? "partial" : "normal";
 }
-const GAL_DUCK_HELP = "角色说话或打电话时，自动压低背景音乐、环境音和音效，让台词听得清；音效响起时也会稍稍压低背景音乐和环境音。关闭后各层只按滑块音量播放。";
+const GAL_DUCK_HELP = (globalThis.__dshTavernT?.("stageMixer.906e276e") ?? "角色说话或打电话时，自动压低背景音乐、环境音和音效，让台词听得清；音效响起时也会稍稍压低背景音乐和环境音。关闭后各层只按滑块音量播放。");
 function galMixIcon(level) { return level === "muted" ? "speaker-off" : level === "partial" ? "speaker-low" : "speaker"; }
 function GalMixerRows(props) {
     const h = React.createElement;
     const state = props.state, tests = props.tests || {};
-    return h("div", { className: "fork-gal-mix is-large", role: "group", "aria-label": "各层音量" },
+    return h("div", { className: "fork-gal-mix is-large", role: "group", "aria-label": (globalThis.__dshTavernT?.("stageMixer.28f736da") ?? "各层音量") },
         GAL_MIX_LAYERS.map(function ([layer, label]) {
             const muted = Boolean(state.muted && state.muted[layer]);
             const value = Number(state[layer]) || 0, percent = Math.round(value * 100);
             const test = layer !== "master" && layer !== "music" && layer !== "ambience" ? layer === "ui" ? () => forkUiSfx.play("confirm") : tests[layer] || null : null;
             return h("div", { key: layer, className: "fork-gal-mix-row" + (layer === "master" ? " is-master" : "") + (muted ? " is-muted" : ""), "data-layer": layer },
-                h("button", { type: "button", className: "fork-gal-mix-mute", "aria-pressed": muted, "aria-label": muted ? "取消" + label + "静音" : label + "静音", title: muted ? "取消静音" : "静音",
+                h("button", { type: "button", className: "fork-gal-mix-mute", "aria-pressed": muted, "aria-label": muted ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageMixer.c6910434", { p0: label }) : ("取消" + label + "静音")) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageMixer.4fcac5ae", { p0: label }) : (label + "静音")), title: muted ? (globalThis.__dshTavernT?.("stageMixer.59bc75ca") ?? "取消静音") : (globalThis.__dshTavernT?.("stageMixer.afdbd1dd") ?? "静音"),
                     onClick: () => { if (!disposed) forkStageAudio.toggleMute(layer); } }, h(Icon, { name: muted ? "speaker-off" : "speaker", size: 20 })),
                 h("span", { className: "fork-gal-mix-label" }, h("b", null, label)),
                 h(Slider, { skin: "fork-gal-slider", className: "fork-gal-mix-slider", min: 0, max: 1, step: 0.01, value,
-                    label: layer === "master" ? label : label + "音量", valueText: muted ? "静音（" + percent + "）" : String(percent),
+                    label: layer === "master" ? label : (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageMixer.7958d0be", { p0: label }) : (label + "音量")), valueText: muted ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageMixer.4a824299", { p0: percent }) : ("静音（" + percent + "）")) : String(percent),
                     onChange: next => { if (!disposed) forkStageAudio.setVolume(layer, next); } }),
                 h("output", { className: "fork-gal-mix-value", "aria-hidden": true }, percent),
                 (layer === "master" || layer === "music" || layer === "ambience" ? h("span", { className: "fork-gal-mix-test is-none", "aria-hidden": true })
-                    : h("button", { type: "button", className: "fork-gal-mix-test", disabled: !test, title: test ? (layer === "voice" ? "试听本句配音" : layer === "ui" ? "试听界面音效" : "试听音效") : layer === "voice" ? "这一页没有配音" : "没有可试听的音效",
-                        "aria-label": layer === "voice" ? "试听配音" : layer === "ui" ? "试听界面音效" : "试听音效", onClick: () => { if (!disposed && test) test(); } }, h(Icon, { name: "play", size: 18 }))));
+                    : h("button", { type: "button", className: "fork-gal-mix-test", disabled: !test, title: test ? (layer === "voice" ? (globalThis.__dshTavernT?.("stageMixer.beebc681") ?? "试听本句配音") : layer === "ui" ? (globalThis.__dshTavernT?.("stageMixer.4ada10c1") ?? "试听界面音效") : (globalThis.__dshTavernT?.("stageMixer.5a659dcc") ?? "试听音效")) : layer === "voice" ? (globalThis.__dshTavernT?.("stageMixer.22387b96") ?? "这一页没有配音") : (globalThis.__dshTavernT?.("stageMixer.d178bacb") ?? "没有可试听的音效"),
+                        "aria-label": layer === "voice" ? (globalThis.__dshTavernT?.("stageMixer.25020d3e") ?? "试听配音") : layer === "ui" ? (globalThis.__dshTavernT?.("stageMixer.4ada10c1") ?? "试听界面音效") : (globalThis.__dshTavernT?.("stageMixer.5a659dcc") ?? "试听音效"), onClick: () => { if (!disposed && test) test(); } }, h(Icon, { name: "play", size: 18 }))));
         }).concat(props.duck ? [h("div", { key: "duck", className: "fork-gal-mix-row is-duck", "data-layer": "duck" },
             h("span", { className: "fork-gal-mix-mute is-mark", "aria-hidden": true }, h(Icon, { name: "speaker", size: 20 })),
-            h("span", { className: "fork-gal-mix-label" }, h("b", null, "自动混音"), h(fields.HelpTip, { label: "自动混音说明" }, GAL_DUCK_HELP)),
-            h("div", { className: "fork-gal-mix-switch" }, h(fields.Switch, { label: "自动混音", checked: props.duck.on, onChange: props.duck.onChange })))] : []));
+            h("span", { className: "fork-gal-mix-label" }, h("b", null, (globalThis.__dshTavernT?.("stageMixer.3c7414bd") ?? "自动混音")), h(fields.HelpTip, { label: (globalThis.__dshTavernT?.("stageMixer.b62917f2") ?? "自动混音说明") }, GAL_DUCK_HELP)),
+            h("div", { className: "fork-gal-mix-switch" }, h(fields.Switch, { label: (globalThis.__dshTavernT?.("stageMixer.3c7414bd") ?? "自动混音"), checked: props.duck.on, onChange: props.duck.onChange })))] : []));
 }
 function GalSoundEntry({ openConfig }) {
     const h = React.createElement;
     const level = galMixLevel(useStageAudioState());
-    const said = level === "muted" ? "已静音" : level === "partial" ? "部分静音" : "";
+    const said = level === "muted" ? (globalThis.__dshTavernT?.("stageMixer.a074ec8d") ?? "已静音") : level === "partial" ? (globalThis.__dshTavernT?.("stageMixer.06b9c891") ?? "部分静音") : "";
     useStageEntryState("sound", { available: true, icon: galMixIcon(level), detail: said });
     return h("button", { type: "button", className: "fork-gal-mixer-toggle", "data-level": level, "aria-haspopup": "dialog",
-        "aria-label": "声音" + (said ? "（" + said + "）" : ""), title: "声音" + (said ? " · " + said : ""),
+        "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageMixer.d00625b7", { p0: said ? "（" + said + "）" : "" }) : ("声音" + (said ? "（" + said + "）" : ""))), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageMixer.d00625b7", { p0: said ? " · " + said : "" }) : ("声音" + (said ? " · " + said : ""))),
         onClick: event => { event.stopPropagation(); if (!disposed) openConfig("sound", event.currentTarget); } }, h(Icon, { name: galMixIcon(level), size: 16 }));
 }
-const unregister = stageEntries?.register({ id: "sound", priority: 70, group: "scene", icon: "speaker", label: "声音",
+const unregister = stageEntries?.register({ id: "sound", priority: 70, group: "scene", icon: "speaker", label: (globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音"),
     render: ctx => React.createElement(GalSoundEntry, { openConfig: ctx.openConfig }) });
 function GalConfigSound(props) {
     const h = React.createElement;
     const state = useStageAudioState();
-    return fields.group("音量",
-        h(React.Fragment, null, h("span", null, "每层各自静音，静音时滑块保留原值。"), h("span", null, "▶ 试听：配音播放当前这一句，音效播放一个短提示音。")),
+    return fields.group((globalThis.__dshTavernT?.("assetPackEntryUi.1aa999a5") ?? "音量"),
+        h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT?.("stageMixer.f9c13364") ?? "每层各自静音，静音时滑块保留原值。")), h("span", null, (globalThis.__dshTavernT?.("stageMixer.f58dff86") ?? "▶ 试听：配音播放当前这一句，音效播放一个短提示音。"))),
         h(GalMixerRows, { state, tests: props.tests, duck: { on: state.duck !== false, onChange: on => {if(!disposed)forkStageAudio.setDucking(on);} } }));
 }
 return {Sound:GalConfigSound, Rows:GalMixerRows, level:galMixLevel, icon:galMixIcon, dispose() {
@@ -24611,18 +24611,18 @@ function boundaryType() {
             }
         }
         componentDidCatch(error,info) {
-            window.console?.error('[dsh-tavern-stage] 舞台渲染失败',error,info?.componentStack || '');
+            window.console?.error((globalThis.__dshTavernT?.("stageViews.e3d13cb2") ?? "[dsh-tavern-stage] 舞台渲染失败"),error,info?.componentStack || '');
             this.recover();
         }
         render() {
             if (!this.state.failed) return this.props.children;
             return React.createElement('div',{role:'alert','data-stage-failure':true},
-                React.createElement('p',null,'舞台显示出错，普通聊天仍可使用。'),
-                this.state.reason ? React.createElement('p',{'data-stage-failure-reason':true},'原因：'+this.state.reason) : null,
+                React.createElement('p',null,(globalThis.__dshTavernT?.("stageViews.35c1999a") ?? "舞台显示出错，普通聊天仍可使用。")),
+                this.state.reason ? React.createElement('p',{'data-stage-failure-reason':true},(globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.5a6c5d1d", { p0: this.state.reason }) : ('原因：'+this.state.reason))) : null,
                 React.createElement('button',{type:'button',onClick:()=>{
                     this.recover(true);
                     if (!galActive.get()) this.setState({failed:false,reason:''});
-                }},'返回普通聊天'));
+                }},(globalThis.__dshTavernT?.("stageViews.3850cff4") ?? "返回普通聊天")));
         }
     };
     return StageBoundary;
@@ -24646,8 +24646,8 @@ function useLease(sessionId) {
 function GalStageToggle(props) {
     const state = useGalOn(props.sessionId);
     if (!state.available) return null;
-    return React.createElement("button", { type: "button", className: "dsh-tavern-btn fork-gal-toggle", title: "进入舞台模式（F12 切换，Esc 打开菜单）", "aria-keyshortcuts": "F12", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
-        React.createElement(Icon, { name: "stage", size: 16 }), React.createElement("span", null, "舞台"));
+    return React.createElement("button", { type: "button", className: "dsh-tavern-btn fork-gal-toggle", title: (globalThis.__dshTavernT?.("stageViews.03d29ea0") ?? "进入舞台模式（F12 切换，Esc 打开菜单）"), "aria-keyshortcuts": "F12", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
+        React.createElement(Icon, { name: "stage", size: 16 }), React.createElement("span", null, (globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台")));
 }
 function GalStageOpeningEntry(props) {
     const state = useGalOn(props.sessionId);
@@ -24656,10 +24656,10 @@ function GalStageOpeningEntry(props) {
     const titlePage = !!pages?.pages?.some(page => page.showOn?.event === 'stage-enter');
     if (!state.available || state.on || (!titlePage && !lease)) return null;
     const h = React.createElement;
-    return h("div", { className: "fork-gal-opening-entry", role: "group", "aria-label": "舞台游玩" },
-        h("span", null, lease ? "这局游戏在舞台上进行" : "本卡支持舞台模式，建议在舞台模式中游玩"),
+    return h("div", { className: "fork-gal-opening-entry", role: "group", "aria-label": (globalThis.__dshTavernT?.("stageViews.4165417d") ?? "舞台游玩") },
+        h("span", null, lease ? (globalThis.__dshTavernT?.("stageViews.3350b9e3") ?? "这局游戏在舞台上进行") : (globalThis.__dshTavernT?.("stageViews.bed9c572") ?? "本卡支持舞台模式，建议在舞台模式中游玩")),
         h("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
-            h(Icon, { name: "stage", size: 16 }), h("span", null, lease ? "回到舞台" : "进入舞台")));
+            h(Icon, { name: "stage", size: 16 }), h("span", null, lease ? (globalThis.__dshTavernT?.("common.42352ad7") ?? "回到舞台") : (globalThis.__dshTavernT?.("stageViews.9056a684") ?? "进入舞台"))));
 }
 return {Host:GalStageHost, Toggle:GalStageToggle, OpeningEntry:GalStageOpeningEntry, dispose};
 }
@@ -24688,8 +24688,8 @@ function createStageViewScope(build) {
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createStageViewScope};
         function createStageSettingsModule({React, rpc, notifySettingsChanged, TavernModelSlotGroups, InlineRow, HelpTip, StageSection, CubismCoreEntry, SpineRuntimeEntry, ForkModManagerEntry}) {
     const h = React.createElement;
-    const help = (label, text) => HelpTip && text ? h(HelpTip, {label:label + "说明"}, text) : null;
-    const FOLD = title => "舞台引擎 › " + title;
+    const help = (label, text) => HelpTip && text ? h(HelpTip, {label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: label }) : (label + "说明"))}, text) : null;
+    const FOLD = title => (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageGlobalSettings.296170ff", { p0: title }) : ("舞台引擎 › " + title));
     const rows = (...children) => h("div", {className:"dsh-session-rows"}, ...children);
     function StageModelSection() {
         const [state, setState] = React.useState({loading:true, busy:false, slots:[], settings:{}, catalog:[], scoringCatalog:[], error:""});
@@ -24711,7 +24711,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') module.expor
             } catch(error) { setState(current=>({...current,busy:false,error:String(error.message || error)})); }
         }
         const common = {values:state.settings?.modModels, catalog:state.catalog, scoringCatalog:state.scoringCatalog, disabled:state.loading || state.busy, onChange:save};
-        return h(StageSection, {title:"模型", foldKey:FOLD("模型"), help:"舞台引擎是全局设置，所有游戏共用；每张卡怎么用舞台，在「舞台设置」里改。"},
+        return h(StageSection, {title:(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), foldKey:FOLD((globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")), help:(globalThis.__dshTavernT?.("stageGlobalSettings.45e57e42") ?? "舞台引擎是全局设置，所有游戏共用；每张卡怎么用舞台，在「舞台设置」里改。")},
             Array.from(Map.groupBy(state.slots, slot=>slot.modId), ([modId, slots]) => h(React.Fragment, {key:modId},
                 modId === 'dsh.stage' ? null : h('p', {className:'dsh-stage-models-sub'}, slots[0].modName),
                 rows(h(TavernModelSlotGroups, {...common, rowsOnly:true, inline:true, slots})))),
@@ -24721,9 +24721,9 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') module.expor
     function TavernStageSettingsSection() {
         return h(React.Fragment, null,
             h(StageModelSection),
-            h(StageSection, {title:"运行库", foldKey:FOLD("运行库")}, h("div", {className:"fork-runtime-list"},
+            h(StageSection, {title:(globalThis.__dshTavernT?.("stageGlobalSettings.60b515ee") ?? "运行库"), foldKey:FOLD((globalThis.__dshTavernT?.("stageGlobalSettings.60b515ee") ?? "运行库"))}, h("div", {className:"fork-runtime-list"},
                 CubismCoreEntry ? h(CubismCoreEntry, {request:rpc}) : null, SpineRuntimeEntry ? h(SpineRuntimeEntry, {request:rpc}) : null)),
-            ForkModManagerEntry ? h(StageSection, {title:"模组", foldKey:FOLD("模组")}, rows(h(ForkModManagerEntry, {Row:ModRow}))) : null);
+            ForkModManagerEntry ? h(StageSection, {title:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), foldKey:FOLD((globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"))}, rows(h(ForkModManagerEntry, {Row:ModRow}))) : null);
     }
     return {TavernStageSettingsSection};
 }
@@ -25036,24 +25036,24 @@ function clipResolution(files) {
     return [...new Set((files || []).map(file => file.resolution.height))].sort((a, b) => b - a).map(height => height + "p").join(" / ");
 }
 const CLIP_FORMATS = [
-    { value: "quality", label: "最高画质", note: "原生画面，最高 1440p60，单文件" },
-    { value: "1080p", label: "1080p", note: "1080p30，单文件，不限大小" },
-    { value: "discord", label: "Discord", note: "自动压缩，必要时按段拆分，每份 ≤8 MB" },
-    { value: "gif", label: "GIF", note: "无声动图，最多 15 秒，宽 720 像素" }
+    { value: "quality", label: (globalThis.__dshTavernT?.("stageClipExport.3c3e7313") ?? "最高画质"), note: (globalThis.__dshTavernT?.("stageClipExport.33b4df58") ?? "原生画面，最高 1440p60，单文件") },
+    { value: "1080p", label: "1080p", note: (globalThis.__dshTavernT?.("stageClipExport.5811dc29") ?? "1080p30，单文件，不限大小") },
+    { value: "discord", label: "Discord", note: (globalThis.__dshTavernT?.("stageClipExport.a6c73262") ?? "自动压缩，必要时按段拆分，每份 ≤8 MB") },
+    { value: "gif", label: "GIF", note: (globalThis.__dshTavernT?.("stageClipExport.8130a890") ?? "无声动图，最多 15 秒，宽 720 像素") }
 ];
 function clipSavedFormat() {
     try { const value = localStorage.getItem("dsh-tavern:clip-export-preset"); if (CLIP_FORMATS.some(row => row.value === value)) return value; } catch (_) {}
     return "1080p";
 }
 function clipBytes(bytes) { return (bytes / (1024 * 1024)).toFixed(1) + " MiB"; }
-const CLIP_PHASES = { prepare: "准备", render: "渲染", encode: "编码", verify: "校验" };
+const CLIP_PHASES = { prepare: (globalThis.__dshTavernT?.("stageClipExport.cc3ce6df") ?? "准备"), render: (globalThis.__dshTavernT?.("stageClipExport.0d2759cb") ?? "渲染"), encode: (globalThis.__dshTavernT?.("stageClipExport.c94faa71") ?? "编码"), verify: (globalThis.__dshTavernT?.("stageClipExport.20feecea") ?? "校验") };
 function clipProgress(progress) {
     const p = progress || {};
     const fraction = p.totalFrames ? Math.max(0, Math.min(1, p.frame / p.totalFrames)) : 0;
     return { phase: CLIP_PHASES[p.phase] || CLIP_PHASES.prepare, fraction,
         file: p.totalFiles > 1 ? Math.min(p.file + 1, p.totalFiles) + "/" + p.totalFiles : "" };
 }
-function clipFailure(error, fallback = "暂时无法连接，请稍后重新打开导出面板") {
+function clipFailure(error, fallback = (globalThis.__dshTavernT?.("stageClipExport.ba885a16") ?? "暂时无法连接，请稍后重新打开导出面板")) {
     const message = String(error?.message || error || "");
     return message.startsWith("无法导出：") ? message : fallback;
 }
@@ -25071,8 +25071,8 @@ const clipJobs = (function () {
                 if (!terminal(next.state)) poll(sessionId, jobId);
                 if (next.state === "completed") rpc("listClipExports", {}, sessionId).then(
                     value => patch(sessionId, jobId, { saves: value.exports.find(row => row.jobId === jobId)?.files || [] }),
-                    error => patch(sessionId, jobId, { saves: [], notice: clipFailure(error, "暂时无法读取导出的文件，请稍后在履历的「已导出」里保存") }));
-            }, error => { if (!terminal(jobs.get(sessionId)?.state)) patch(sessionId, jobId, { state: "failed", error: clipFailure(error, "暂时无法查看导出进度，请稍后重新打开导出面板") }); });
+                    error => patch(sessionId, jobId, { saves: [], notice: clipFailure(error, (globalThis.__dshTavernT?.("stageClipExport.b40a83b9") ?? "暂时无法读取导出的文件，请稍后在履历的「已导出」里保存")) }));
+            }, error => { if (!terminal(jobs.get(sessionId)?.state)) patch(sessionId, jobId, { state: "failed", error: clipFailure(error, (globalThis.__dshTavernT?.("stageClipExport.4306484c") ?? "暂时无法查看导出进度，请稍后重新打开导出面板")) }); });
         }, 750);
     }
     return {
@@ -25092,7 +25092,7 @@ const clipJobs = (function () {
             if (!job?.jobId) return;
             patch(sessionId, job.jobId, { cancelling: true });
             try { await rpc("cancelClipExport", { jobId: job.jobId }, sessionId); patch(sessionId, job.jobId, { state: "cancelled", cancelling: false, notice: "" }); }
-            catch (error) { patch(sessionId, job.jobId, { cancelling: false, notice: clipFailure(error, "暂时无法取消，请稍后再点一次取消") }); }
+            catch (error) { patch(sessionId, job.jobId, { cancelling: false, notice: clipFailure(error, (globalThis.__dshTavernT?.("stageClipExport.21328517") ?? "暂时无法取消，请稍后再点一次取消")) }); }
         },
         dismiss(sessionId) { set(sessionId, null); }
     };
@@ -25106,7 +25106,7 @@ function clipSaveMode() {
     if (coarse && typeof navigator.share === "function" && navigator.canShare?.({ files: [new File([""], "clip.mp4", { type: "video/mp4" })] })) return "share";
     return typeof window.showSaveFilePicker === "function" ? "picker" : "download";
 }
-const CLIP_SAVE_LABEL = { share: "存到相册", picker: "保存到…", download: "下载" };
+const CLIP_SAVE_LABEL = { share: (globalThis.__dshTavernT?.("stageClipExport.e6462e1e") ?? "存到相册"), picker: (globalThis.__dshTavernT?.("stageClipExport.e60a833c") ?? "保存到…"), download: (globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载") };
 async function clipFetch(save, progress) {
     const response = await fetch(save.url);
     if (!response.ok || !response.body) throw new Error("clip file " + response.status);
@@ -25116,7 +25116,7 @@ async function clipFetch(save, progress) {
 const clipSaves = (function () {
     const states = new Map(), listeners = new Set();
     const set = (key, value) => { states.set(key, value); listeners.forEach(fn => fn()); };
-    const failed = "没能保存，请再试一次";
+    const failed = (globalThis.__dshTavernT?.("assetPackSetupUi.885dfead") ?? "没能保存，请再试一次");
     function meter(key, saves) {
         const total = saves.reduce((sum, save) => sum + save.bytes, 0) || 1;
         let before = 0, last = 0;
@@ -25125,7 +25125,7 @@ const clipSaves = (function () {
         };
     }
     async function toDisk(key, saves) {
-        const types = save => [{ description: save.type === "image/gif" ? "GIF 动图" : "MP4 视频", accept: { [save.type]: [save.name.slice(save.name.lastIndexOf("."))] } }];
+        const types = save => [{ description: save.type === "image/gif" ? (globalThis.__dshTavernT?.("stageClipExport.eac72bb2") ?? "GIF 动图") : (globalThis.__dshTavernT?.("stageClipExport.bc3f7306") ?? "MP4 视频"), accept: { [save.type]: [save.name.slice(save.name.lastIndexOf("."))] } }];
         const target = saves.length > 1
             ? await window.showDirectoryPicker({ id: "dsh-clip-export", mode: "readwrite" })
             : await window.showSaveFilePicker({ id: "dsh-clip-export", suggestedName: saves[0].name, types: types(saves[0]) });
@@ -25184,8 +25184,8 @@ function ClipSave(props) {
     const state = useClipSave(saveKey);
     const mode = React.useMemo(clipSaveMode, []);
     if (state?.state === "saving") return h("span", { className: "fork-clip-saving", role: "status", "aria-live": "polite" },
-        h(ClipRing, { fraction: state.fraction }), h("span", null, mode === "share" ? "正在准备" : "正在保存"), h("b", null, Math.round(state.fraction * 100) + "%"));
-    if (state?.state === "saved") return h("span", { className: "fork-clip-done", role: "status" }, h(Icon, { name: "check", size: 16 }), h("b", null, mode === "download" ? "已开始下载" : "已保存"));
+        h(ClipRing, { fraction: state.fraction }), h("span", null, mode === "share" ? (globalThis.__dshTavernT?.("stageClipExport.b1d5c9a2") ?? "正在准备") : (globalThis.__dshTavernT?.("assetPackSetupUi.15127c2c") ?? "正在保存")), h("b", null, Math.round(state.fraction * 100) + "%"));
+    if (state?.state === "saved") return h("span", { className: "fork-clip-done", role: "status" }, h(Icon, { name: "check", size: 16 }), h("b", null, mode === "download" ? (globalThis.__dshTavernT?.("stageClipExport.d2cda1ae") ?? "已开始下载") : (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")));
     const text = CLIP_SAVE_LABEL[mode];
     return [
         state?.notice ? h("span", { key: "notice", className: "fork-clip-error", role: "alert" }, "⚠ ", h("span", null, state.notice)) : null,
@@ -25213,13 +25213,13 @@ function clipExportName(row) {
 function ClipShelf(props) {
     const h = React.createElement;
     const { list } = props;
-    return h("div", { className: "fork-clip-shelf", role: "region", "aria-label": "已导出" },
+    return h("div", { className: "fork-clip-shelf", role: "region", "aria-label": (globalThis.__dshTavernT?.("stageClipExport.35f67082") ?? "已导出") },
         list.state === "failed" ? h("span", { className: "fork-clip-error", role: "alert" }, "⚠ ", h("span", null, list.error))
-        : list.state !== "ready" ? h("div", { className: "fork-clip-loading is-compact", role: "status" }, h(Spinner), h("span", null, "正在读取…"))
-        : !list.exports.length ? h(EmptyState, { compact: true, text: "还没有导出的片段" })
+        : list.state !== "ready" ? h("div", { className: "fork-clip-loading is-compact", role: "status" }, h(Spinner), h("span", null, (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…")))
+        : !list.exports.length ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("stageClipExport.7fe1e666") ?? "还没有导出的片段") })
         : h("ul", { className: "fork-clip-shelf-list" }, list.exports.map(row => h("li", { key: row.jobId, className: "fork-clip-shelf-row" },
             h("span", { className: "fork-clip-shelf-name", title: clipExportName(row) }, clipExportName(row)),
-            h("span", { className: "fork-clip-shelf-size" }, (row.files.length > 1 ? row.files.length + " 个文件 · " : "") + clipBytes(row.files.reduce((sum, file) => sum + file.bytes, 0))),
+            h("span", { className: "fork-clip-shelf-size" }, (row.files.length > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.df08db31", { p0: row.files.length }) : (row.files.length + " 个文件 · ")) : "") + clipBytes(row.files.reduce((sum, file) => sum + file.bytes, 0))),
             h(ClipSave, { saves: row.files, saveKey: row.jobId, wide: true, primary: false })))));
 }
 function useClipSelection(sessionId, chatId, limit) {
@@ -25323,8 +25323,8 @@ function clipHandle(h, clip, edge, listRef) {
         frame = requestAnimationFrame(tick);
     }
     return h("span", { key: "clip-" + edge, className: "fork-clip-handle is-" + edge, role: "slider", tabIndex: 0,
-        "aria-label": edge === "from" ? "起点" : "终点", title: edge === "from" ? "拖动起点" : "拖动终点",
-        "aria-valuetext": "第 " + clip.range[edge].turn + " 轮 第 " + clip.range[edge].para + " 段",
+        "aria-label": edge === "from" ? (globalThis.__dshTavernT?.("stageClipExport.e188ebca") ?? "起点") : (globalThis.__dshTavernT?.("stageClipExport.a7fe1193") ?? "终点"), title: edge === "from" ? (globalThis.__dshTavernT?.("stageClipExport.5e4f666f") ?? "拖动起点") : (globalThis.__dshTavernT?.("stageClipExport.f15252a4") ?? "拖动终点"),
+        "aria-valuetext": (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.1b3c31af", { p0: clip.range[edge].turn, p1: clip.range[edge].para }) : ("第 " + clip.range[edge].turn + " 轮 第 " + clip.range[edge].para + " 段")),
         onPointerDown: down, onClick: event => event.stopPropagation(),
         onKeyDown: event => {
             if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -25354,27 +25354,27 @@ function ClipJobLine(props) {
         const result = job.result || {}, files = result.files || [];
         const missing = result.preset === "gif" ? 0 : result.missingVoiceCount || 0, warnings = result.warnings || [];
         return [
-            h("span", { key: "done", className: "fork-clip-done", role: "status" }, h(Icon, { name: "check", size: 16 }), h("b", null, "已导出 " + files.length + " 个文件")),
-            missing || warnings.length ? h("span", { key: "warn", className: "fork-clip-warn" }, "⚠ " + [missing ? missing + " 句没有配音" : "", ...warnings].filter(Boolean).join("；")) : null,
+            h("span", { key: "done", className: "fork-clip-done", role: "status" }, h(Icon, { name: "check", size: 16 }), h("b", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.ee0430c4", { p0: files.length }) : ("已导出 " + files.length + " 个文件")))),
+            missing || warnings.length ? h("span", { key: "warn", className: "fork-clip-warn" }, "⚠ " + [missing ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.a1650c20", { p0: missing }) : (missing + " 句没有配音")) : "", ...warnings].filter(Boolean).join("；")) : null,
             job.notice ? h("span", { key: "notice", className: "fork-clip-error", role: "alert" }, "⚠ ", h("span", null, job.notice)) : null,
             h(ClipSave, { key: "save", saves: job.saves, saveKey: job.jobId, wide: true }),
-            h(ClipIconButton, { key: "x", icon: "close", title: "关闭", onClick: () => clipJobs.dismiss(sessionId) })];
+            h(ClipIconButton, { key: "x", icon: "close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => clipJobs.dismiss(sessionId) })];
     }
     if (job.state === "failed") return [
-        h("span", { key: "error", className: "fork-clip-error", role: "alert", title: job.error }, "⚠ ", h("span", null, job.error || "导出未完成，请重新选择片段后再试")),
-        h(ClipIconButton, { key: "x", icon: "close", title: "关闭", onClick: () => clipJobs.dismiss(sessionId) })];
+        h("span", { key: "error", className: "fork-clip-error", role: "alert", title: job.error }, "⚠ ", h("span", null, job.error || (globalThis.__dshTavernT?.("stageClipExport.ef579239") ?? "导出未完成，请重新选择片段后再试"))),
+        h(ClipIconButton, { key: "x", icon: "close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => clipJobs.dismiss(sessionId) })];
     if (job.state === "cancelled") return [
-        h("span", { key: "cancelled", className: "fork-clip-phase", role: "status" }, "已取消导出"),
-        h(ClipIconButton, { key: "x", icon: "close", title: "关闭", onClick: () => clipJobs.dismiss(sessionId) })];
+        h("span", { key: "cancelled", className: "fork-clip-phase", role: "status" }, (globalThis.__dshTavernT?.("imageCardGallery.c8feb7b4") ?? "已取消导出")),
+        h(ClipIconButton, { key: "x", icon: "close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => clipJobs.dismiss(sessionId) })];
     const progress = clipProgress(job.progress);
     const waiting = job.state === "starting" || job.state === "queued";
     return [
         waiting ? h(Spinner, { key: "spin" }) : h(ClipRing, { key: "ring", fraction: progress.fraction }),
         h("span", { key: "phase", className: "fork-clip-phase", role: "status", "aria-live": "polite" },
-            job.cancelling ? "正在取消…" : waiting ? "排队" : progress.phase, waiting || job.cancelling ? null : h("b", null, Math.round(progress.fraction * 100) + "%"),
+            job.cancelling ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : waiting ? (globalThis.__dshTavernT?.("backgroundWait.cfb281f6") ?? "排队") : progress.phase, waiting || job.cancelling ? null : h("b", null, Math.round(progress.fraction * 100) + "%"),
             progress.file ? h("small", null, progress.file) : null),
         job.notice ? h("span", { key: "notice", className: "fork-clip-error", role: "alert" }, "⚠ ", h("span", null, job.notice)) : null,
-        h(ClipIconButton, { key: "cancel", icon: "close", title: "取消导出", disabled: !job.jobId || job.cancelling, onClick: () => clipJobs.cancel(sessionId) })];
+        h(ClipIconButton, { key: "cancel", icon: "close", title: (globalThis.__dshTavernT?.("stageAssetPackCardUi.56afa043") ?? "取消导出"), disabled: !job.jobId || job.cancelling, onClick: () => clipJobs.cancel(sessionId) })];
 }
 function ClipBar(props) {
     const h = React.createElement;
@@ -25390,38 +25390,38 @@ function ClipBar(props) {
     const summary = clip.list.state === "failed" ? h("span", { className: "fork-clip-error", role: "alert", title: clip.list.error }, "⚠ ", h("span", null, clip.list.error))
         : estimate.state === "failed" ? h("span", { className: "fork-clip-error", role: "alert", title: estimate.error }, "⚠ ", h("span", null, estimate.error))
         : estimate.state === "ready" ? h("span", { className: "fork-clip-estimate", role: "status" },
-            clip.count ? h("span", { title: "段落" }, h(Icon, { name: "backlog", size: 14 }), clip.count) : null,
-            h("span", { title: "时长" }, h(Icon, { name: "clock", size: 14 }), clipDuration(value.durationMs)),
-            h("span", { className: "fork-clip-size", title: "预计总大小" }, "约 " + clipBytes(files.reduce((sum, file) => sum + file.estBytes, 0))),
-            h("span", { className: "fork-clip-res", title: "分辨率与文件数" }, clipResolution(files) + " · " + files.length + " 个文件"),
-            clip.format === "discord" ? h("span", { className: "fork-clip-step" }, ({1:"原码率",2:"适配码率",3:"适配 720p",4:"按段拆分"})[value.step]) : null,
-            value.missingVoiceCount && clip.format !== "gif" ? h("span", { className: "fork-clip-warn" }, "⚠ " + value.missingVoiceCount + " 句没有配音") : null)
-        : clip.list.state === "ready" && !clip.visible.length ? h(EmptyState, { compact: true, text: "还没有可导出的段落" })
+            clip.count ? h("span", { title: (globalThis.__dshTavernT?.("stageClipExport.918a0c83") ?? "段落") }, h(Icon, { name: "backlog", size: 14 }), clip.count) : null,
+            h("span", { title: (globalThis.__dshTavernT?.("stageClipExport.29d0552d") ?? "时长") }, h(Icon, { name: "clock", size: 14 }), clipDuration(value.durationMs)),
+            h("span", { className: "fork-clip-size", title: (globalThis.__dshTavernT?.("stageClipExport.216af60f") ?? "预计总大小") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.e5c0719e", { p0: clipBytes(files.reduce((sum, file) => sum + file.estBytes, 0)) }) : ("约 " + clipBytes(files.reduce((sum, file) => sum + file.estBytes, 0))))),
+            h("span", { className: "fork-clip-res", title: (globalThis.__dshTavernT?.("stageClipExport.fb918248") ?? "分辨率与文件数") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.fb52cb83", { p0: clipResolution(files), p1: files.length }) : (clipResolution(files) + " · " + files.length + " 个文件"))),
+            clip.format === "discord" ? h("span", { className: "fork-clip-step" }, ({1:(globalThis.__dshTavernT?.("stageClipExport.192b3b66") ?? "原码率"),2:(globalThis.__dshTavernT?.("stageClipExport.3b0b7caa") ?? "适配码率"),3:(globalThis.__dshTavernT?.("stageClipExport.bb7bd680") ?? "适配 720p"),4:(globalThis.__dshTavernT?.("stageClipExport.4a7b6e72") ?? "按段拆分")})[value.step]) : null,
+            value.missingVoiceCount && clip.format !== "gif" ? h("span", { className: "fork-clip-warn" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.84224ac6", { p0: value.missingVoiceCount }) : ("⚠ " + value.missingVoiceCount + " 句没有配音"))) : null)
+        : clip.list.state === "ready" && !clip.visible.length ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("stageClipExport.b6336c8d") ?? "还没有可导出的段落") })
         : estimate.state === "loading" || clip.list.state === "loading" ? h("div", { className: "fork-clip-loading", role: "status", "aria-live": "polite" },
-            h(Spinner), h("span", null, clip.list.state === "loading" ? "正在读取段落…" : "正在估算时长和大小…"))
-        : h("span", { className: "fork-clip-estimate", role: "status" }, "选择要导出的段落");
+            h(Spinner), h("span", null, clip.list.state === "loading" ? (globalThis.__dshTavernT?.("stageClipExport.347987c0") ?? "正在读取段落…") : (globalThis.__dshTavernT?.("stageClipExport.89009585") ?? "正在估算时长和大小…")))
+        : h("span", { className: "fork-clip-estimate", role: "status" }, (globalThis.__dshTavernT?.("stageClipExport.45a64fb8") ?? "选择要导出的段落"));
     function chip(kind, icon, text, title) {
         return h("button", { key: kind, type: "button", className: "fork-clip-chip", title, "aria-label": title, disabled: !presetsReady,
             onClick: event => { event.stopPropagation(); clip.preset(kind); } }, h(Icon, { name: icon, size: 14 }), h("span", null, text));
     }
-    return h("div", { className: "fork-clip-bar", role: "toolbar", "aria-label": "导出片段", onClick: event => event.stopPropagation() },
+    return h("div", { className: "fork-clip-bar", role: "toolbar", "aria-label": (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), onClick: event => event.stopPropagation() },
         shelf ? h("div", { ref: shelfRef, className: "fork-clip-shelf-wrap" }, h(ClipShelf, { list: exports })) : null,
         h("div", { className: "fork-clip-presets" },
-            chip("turn", "turn", "本轮", "这一轮"),
-            chip("recent", "recent", "近 " + clip.recentNext, "最近 " + clip.recentNext + " 段"),
-            chip("end", "to-end", "到结尾", "从这里到结尾")),
+            chip("turn", "turn", (globalThis.__dshTavernT?.("stageAssetPackCardUi.8214e43d") ?? "本轮"), (globalThis.__dshTavernT?.("stageClipExport.b5240830") ?? "这一轮")),
+            chip("recent", "recent", (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.240565b5", { p0: clip.recentNext }) : ("近 " + clip.recentNext)), (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.ba928719", { p0: clip.recentNext }) : ("最近 " + clip.recentNext + " 段"))),
+            chip("end", "to-end", (globalThis.__dshTavernT?.("stageClipExport.edbb104d") ?? "到结尾"), (globalThis.__dshTavernT?.("stageClipExport.75bdef5d") ?? "从这里到结尾"))),
         h("div", { className: "fork-clip-format" },
-            h(InlineField, { kind: "menu", label: "导出预设", hideLabel: true, value: clip.format, options: CLIP_FORMATS, disabled: busy, onCommit: clip.setFormat }),
-            clip.format === "gif" ? h("span", { className: "fork-clip-limit" }, "≤15 秒 · 无声") : null),
+            h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("stageClipExport.b0dde356") ?? "导出预设"), hideLabel: true, value: clip.format, options: CLIP_FORMATS, disabled: busy, onCommit: clip.setFormat }),
+            clip.format === "gif" ? h("span", { className: "fork-clip-limit" }, (globalThis.__dshTavernT?.("stageClipExport.0f9486ea") ?? "≤15 秒 · 无声")) : null),
         h("div", { className: "fork-clip-summary", "aria-busy": estimate.state === "loading" || clip.list.state === "loading" }, summary),
         h("div", { className: "fork-clip-actions" },
             exports.state === "ready" && !exports.exports.length ? null : h("button", { ref: shelfButton, type: "button", className: "fork-clip-btn fork-clip-shelf-toggle" + (shelf ? " is-on" : ""),
-                "aria-expanded": shelf, title: "已导出的片段", onClick: event => { event.stopPropagation(); setShelf(!shelf); } },
-                h(Icon, { name: "folder", size: 16 }), h("span", null, "已导出")),
-            h(ClipIconButton, { icon: "clip", text: "导出", primary: true, title: busy ? "正在导出" : "导出视频", label: "导出视频",
+                "aria-expanded": shelf, title: (globalThis.__dshTavernT?.("stageClipExport.6746e6be") ?? "已导出的片段"), onClick: event => { event.stopPropagation(); setShelf(!shelf); } },
+                h(Icon, { name: "folder", size: 16 }), h("span", null, (globalThis.__dshTavernT?.("stageClipExport.35f67082") ?? "已导出"))),
+            h(ClipIconButton, { icon: "clip", text: (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), primary: true, title: busy ? (globalThis.__dshTavernT?.("stageClipExport.862fab75") ?? "正在导出") : (globalThis.__dshTavernT?.("stageClipExport.8ac40caf") ?? "导出视频"), label: (globalThis.__dshTavernT?.("stageClipExport.8ac40caf") ?? "导出视频"),
                 disabled: busy || estimate.state !== "ready" || !files.length,
                 onClick: () => { void clipJobs.start(sessionId, { chatId: clip.chatId, from: clip.range.from, to: clip.range.to }, clip.format); clip.close(); } }),
-            h(ClipIconButton, { icon: "close", title: "退出选择（Esc）", label: "退出选择", onClick: clip.close })));
+            h(ClipIconButton, { icon: "close", title: (globalThis.__dshTavernT?.("stageClipExport.750604b2") ?? "退出选择（Esc）"), label: (globalThis.__dshTavernT?.("stageClipExport.e23ed7cf") ?? "退出选择"), onClick: clip.close })));
 }
 function useClipPlacement(ref, visible) {
     React.useLayoutEffect(() => {

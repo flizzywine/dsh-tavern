@@ -42,17 +42,17 @@ function stagePictureShowable(items, picture) {
 const STAGE_PICTURE_LEAVE_MS = 380;
 function StagePicturePage({picture, onShown, onFailed, auto = false, paused = false, leaving = false, onTogglePause, Icon}) {
     const h = React.createElement;
-    const action = paused ? '恢复自动播放' : '暂停自动播放';
+    const action = paused ? (globalThis.__dshTavernT?.("stagePictures.4287c0a6") ?? "恢复自动播放") : (globalThis.__dshTavernT?.("stagePictures.d6e7c659") ?? "暂停自动播放");
     return h('figure', {className:'fork-gal-picture-page' + (leaving ? ' is-leaving' : ''), 'aria-label':picture.caption || 'CG', 'aria-hidden':leaving || undefined},
         h('img', {className:'fork-gal-picture-fill', src:picture.url, alt:'', 'aria-hidden':true, draggable:false}),
         h('img', {className:'fork-gal-picture-art', src:picture.url, alt:picture.caption || 'CG', draggable:false, onLoad:onShown, onError:onFailed}),
         picture.caption ? h('figcaption', null, picture.caption) : null,
         leaving ? null : auto ? h('div', {className:'fork-gal-picture-transport'},
-            h('span', {role:'status'}, paused ? '已暂停' : null),
+            h('span', {role:'status'}, paused ? (globalThis.__dshTavernT?.("assetPackCatalogueUi.fcbae46b") ?? "已暂停") : null),
             h('button', {type:'button', className:'fork-gal-picture-toggle', title:action, 'aria-label':action,
                 onClick:event => { event.stopPropagation(); onTogglePause(event); }},
                 h(Icon, {name:paused ? 'play' : 'pause', size:20})))
-            : h('span', {className:'fork-gal-picture-next'}, '点击继续', h('span', {className:'fork-gal-next', 'aria-hidden':true})));
+            : h('span', {className:'fork-gal-picture-next'}, (globalThis.__dshTavernT?.("stagePictures.49ed92fc") ?? "点击继续"), h('span', {className:'fork-gal-next', 'aria-hidden':true})));
 }
 return {passed:stagePicturesPassed, working:stagePicturesWorking, late:stagePictureLate, autoDelay:stagePictureAutoDelay, leaveMs:STAGE_PICTURE_LEAVE_MS, showable:stagePictureShowable, Page:StagePicturePage};
 }

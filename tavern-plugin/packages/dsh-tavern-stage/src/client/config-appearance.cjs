@@ -15,19 +15,19 @@ const React={...react,createElement(type,props,...children){
 function useStageReading(){return React.useSyncExternalStore(stageReading.subscribe,stageReading.get);}
 function useStageQuality(){return React.useSyncExternalStore(stageQuality.subscribe,stageQuality.get);}
 function useStageQualitySetting(){return React.useSyncExternalStore(stageQuality.subscribe,stageQuality.setting);}
-const GAL_QUALITY_NAMES = { high: "高", medium: "中", saver: "省电" };
-function check(){if(disposed)throw Object.assign(new Error('舞台已停用'),{code:'STAGE_DISABLED'});}
+const GAL_QUALITY_NAMES = { high: (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高"), medium: (globalThis.__dshTavernT?.("imageSettings.0869071c") ?? "中"), saver: (globalThis.__dshTavernT?.("stageConfigAppearance.238c8762") ?? "省电") };
+function check(){if(disposed)throw Object.assign(new Error((globalThis.__dshTavernT?.("stageConfigAppearance.a512db70") ?? "舞台已停用")),{code:'STAGE_DISABLED'});}
 const galConfigSaves = new Map();
 function galConfigSaveSkin(sessionId, choice) {
-    if(disposed)return Promise.reject(Object.assign(new Error("舞台已停用"),{code:"STAGE_DISABLED"}));
+    if(disposed)return Promise.reject(Object.assign(new Error((globalThis.__dshTavernT?.("stageConfigAppearance.a512db70") ?? "舞台已停用")),{code:"STAGE_DISABLED"}));
     const previous = galConfigSaves.get(sessionId) || Promise.resolve();
     const run = previous.catch(() => {}).then(async function () {
         check();
         const data = bubbleStore.get(sessionId);
-        if (!data || !data.cardPath) throw new Error("没有可保存的人物卡设置");
+        if (!data || !data.cardPath) throw new Error((globalThis.__dshTavernT?.("stageConfigAppearance.77ba97a6") ?? "没有可保存的人物卡设置"));
         const current = await rpc('getCardAssetBindings', { path: data.cardPath }, sessionId);
         check();
-        if(bubbleStore.get(sessionId)?.cardPath!==data.cardPath)throw new Error("人物卡已切换");
+        if(bubbleStore.get(sessionId)?.cardPath!==data.cardPath)throw new Error((globalThis.__dshTavernT?.("stageConfigAppearance.b20c6cfb") ?? "人物卡已切换"));
         // the card's one skin value 「使用皮肤」 (stage.defaultSkin); null clears it (the global default applies). The retired
         // per-player skinChoice an older card may still hold is dropped here.
         const { defaultSkin: _was, skinChoice: _retired, ...stage } = current.extension.stage || {};
@@ -77,7 +77,7 @@ function GalConfigSkinSelect(props) {
     const key = galSkinKey(props.value);
     const choices = props.choices || [];
     const current = choices.find(choice => galSkinKey(choice.value) === key) || null;
-    const name = current ? current.label : "未选择";
+    const name = current ? current.label : (globalThis.__dshTavernT?.("common.53e2db70") ?? "未选择");
     function close(refocus) {
         setOpen(false);
         if (refocus && trigger.current && typeof trigger.current.focus === "function") trigger.current.focus({ preventScroll: true });
@@ -174,28 +174,28 @@ function GalConfigScreenTab(props) {
     };
     const warmSkin = choice => { if (choice.resource && typeof stageSkinPrefetch === "function") stageSkinPrefetch(props.sessionId, choice.resource); };
     const nameOf = value => (choices.find(choice => galSkinKey(choice.value) === galSkinKey(value)) || {}).label || "";
-    const hudNames = { auto: "自动隐藏", always: "一直显示" };
+    const hudNames = { auto: (globalThis.__dshTavernT?.("stageConfigAppearance.90482e5d") ?? "自动隐藏"), always: (globalThis.__dshTavernT?.("stageConfigAppearance.89472c9e") ?? "一直显示") };
     const skinRow = h("div", { className: "fork-gal-config-value-reset is-select", "data-fk-control": "select" },
-        h(GalConfigSkinSelect, { label: "本卡皮肤", choices, value: savingSkin ? savingSkin.value === null ? stage.skinFallback : savingSkin.value : stage.defaultSkin || stage.theme || "classic", stage, theme: stage.theme || "classic",
+        h(GalConfigSkinSelect, { label: (globalThis.__dshTavernT?.("stageConfigAppearance.bd478021") ?? "本卡皮肤"), choices, value: savingSkin ? savingSkin.value === null ? stage.skinFallback : savingSkin.value : stage.defaultSkin || stage.theme || "classic", stage, theme: stage.theme || "classic",
             reducedMotion: reading.reducedMotion === true, busy: Boolean(savingSkin) || props.skinPending === true, onChange: saveSkin, onWarm: warmSkin }),
-        stage.cardSkin ? h(ResetButton, { label: "恢复为默认皮肤" + (nameOf(stage.skinFallback) ? "「" + nameOf(stage.skinFallback) + "」" : ""), onClick: () => saveSkin(null) }) : null);
+        stage.cardSkin ? h(ResetButton, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigAppearance.fe9fffa8", { p0: nameOf(stage.skinFallback) ? "「" + nameOf(stage.skinFallback) + "」" : "" }) : ("恢复为默认皮肤" + (nameOf(stage.skinFallback) ? "「" + nameOf(stage.skinFallback) + "」" : ""))), onClick: () => saveSkin(null) }) : null);
     const hudRow = h("div", { className: "fork-gal-config-value-reset is-select", "data-fk-control": "segmented" },
-        galConfigSegmented({ label: "顶栏按钮", value: reading.hudReveal || props.skinHud, options: [["auto", hudNames.auto], ["always", hudNames.always]], onChange: value => stageReading.set({ hudReveal: value }) }),
-        reading.hudReveal ? h(ResetButton, { label: "恢复为皮肤默认（" + hudNames[props.skinHud] + "）", onClick: () => stageReading.set({ hudReveal: null }) }) : null);
+        galConfigSegmented({ label: (globalThis.__dshTavernT?.("stageConfigAppearance.6372bd77") ?? "顶栏按钮"), value: reading.hudReveal || props.skinHud, options: [["auto", hudNames.auto], ["always", hudNames.always]], onChange: value => stageReading.set({ hudReveal: value }) }),
+        reading.hudReveal ? h(ResetButton, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigAppearance.51019d4b", { p0: hudNames[props.skinHud] }) : ("恢复为皮肤默认（" + hudNames[props.skinHud] + "）")), onClick: () => stageReading.set({ hudReveal: null }) }) : null);
     return h(React.Fragment, null,
-        galConfigGroup(skinError ? ["外观", h("span", { key: "error", className: "fork-gal-config-caption-alert", role: "alert" }, "⚠ " + skinError)] : "外观", null,
-            galConfigRow("本卡皮肤", skinRow, h(React.Fragment, null, h("span", null, "只换这张卡的皮肤，导出卡时一起带走。"),
-                h("span", null, "↺ 改用 舞台设置 › 舞台模式 › 皮肤 的默认皮肤。皮肤不可用时先退回默认皮肤，再退回「经典」。导演临时换的皮肤（如场景光效）结束后也回到这里。"))),
-            galConfigRow("顶栏按钮", hudRow, h(React.Fragment, null, h("span", null, "背景、BGM、声音、手机、电影模式这一排按钮。"),
-                h("span", null, "自动隐藏：鼠标移到画面上方、打开菜单或用 Tab 时出现，地点或曲子变化时标签也会出现几秒。默认跟随皮肤。")))),
-        galConfigGroup("效果", null,
-            galConfigRow("画质", galConfigSegmented({ label: "画质", value: qualitySetting, options: [["auto", "自动"], ["high", "高"], ["medium", "中"], ["saver", "省电"]], onChange: value => stageQuality.set(value) }),
-                h(React.Fragment, null, h("span", null, "自动：电脑用「高」，手机和平板用「中」，电量低或性能弱时用「省电」。这台设备现在是「" + GAL_QUALITY_NAMES[quality] + "」。"),
-                    h("span", null, "高：画面静止时每秒 30 帧。中：人物和背景的分辨率降低，逐字出现的文字不再淡入，画面静止时每秒 15 帧。省电：分辨率再降，去掉颗粒、泛光、景深等重滤镜，粒子减少，静止时每秒 10 帧。只记在这台设备上。"))),
-            galConfigRow("帧率上限", galConfigSegmented({ label: "帧率上限", value: String(galFrameRate(quality, true, Infinity, reading.frameCap, galDeviceHandheld())), options: [["30", "30"], ["60", "60"], ["120", "120"], ["0", "跟随屏幕"]], onChange: value => stageReading.set({ frameCap: Number(value) }) }),
-                "上限越高越流畅，但会增加 GPU 负载和耗电。跟随屏幕不额外限帧；静止场景自动降帧。画质为「省电」时仍限制为 30 帧。"),
-            galConfigRow("减少动态", h(GalConfigSwitch, { label: "减少动态", checked: reading.reducedMotion === true, onChange: on => stageReading.set({ reducedMotion: on }) }), "演出装饰保持静态并关闭震动；系统的减少动态设置同样生效。"),
-            galConfigRow("光敏保护", h(GalConfigSwitch, { label: "光敏保护", checked: reading.photosensitive === true, onChange: on => stageReading.set({ photosensitive: on }) }), "默认开启：闪光保留颜色但减弱强度，红闪改为暗红。整个舞台每秒最多三次闪光。")));
+        galConfigGroup(skinError ? [(globalThis.__dshTavernT?.("widgetSettingsUi.09b58aa3") ?? "外观"), h("span", { key: "error", className: "fork-gal-config-caption-alert", role: "alert" }, "⚠ " + skinError)] : (globalThis.__dshTavernT?.("widgetSettingsUi.09b58aa3") ?? "外观"), null,
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.bd478021") ?? "本卡皮肤"), skinRow, h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.3cacc658") ?? "只换这张卡的皮肤，导出卡时一起带走。")),
+                h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.b78d5994") ?? "↺ 改用 舞台设置 › 舞台模式 › 皮肤 的默认皮肤。皮肤不可用时先退回默认皮肤，再退回「经典」。导演临时换的皮肤（如场景光效）结束后也回到这里。")))),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.6372bd77") ?? "顶栏按钮"), hudRow, h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.27c6fc89") ?? "背景、BGM、声音、手机、电影模式这一排按钮。")),
+                h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.a8c95678") ?? "自动隐藏：鼠标移到画面上方、打开菜单或用 Tab 时出现，地点或曲子变化时标签也会出现几秒。默认跟随皮肤。"))))),
+        galConfigGroup((globalThis.__dshTavernT?.("stageConfigAppearance.151ddd4f") ?? "效果"), null,
+            galConfigRow((globalThis.__dshTavernT?.("imageSettings.878081d9") ?? "画质"), galConfigSegmented({ label: (globalThis.__dshTavernT?.("imageSettings.878081d9") ?? "画质"), value: qualitySetting, options: [["auto", (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")], ["high", (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高")], ["medium", (globalThis.__dshTavernT?.("imageSettings.0869071c") ?? "中")], ["saver", (globalThis.__dshTavernT?.("stageConfigAppearance.238c8762") ?? "省电")]], onChange: value => stageQuality.set(value) }),
+                h(React.Fragment, null, h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageConfigAppearance.e5d20a02", { p0: GAL_QUALITY_NAMES[quality] }) : ("自动：电脑用「高」，手机和平板用「中」，电量低或性能弱时用「省电」。这台设备现在是「" + GAL_QUALITY_NAMES[quality] + "」。"))),
+                    h("span", null, (globalThis.__dshTavernT?.("stageConfigAppearance.860688e7") ?? "高：画面静止时每秒 30 帧。中：人物和背景的分辨率降低，逐字出现的文字不再淡入，画面静止时每秒 15 帧。省电：分辨率再降，去掉颗粒、泛光、景深等重滤镜，粒子减少，静止时每秒 10 帧。只记在这台设备上。")))),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.dc812f39") ?? "帧率上限"), galConfigSegmented({ label: (globalThis.__dshTavernT?.("stageConfigAppearance.dc812f39") ?? "帧率上限"), value: String(galFrameRate(quality, true, Infinity, reading.frameCap, galDeviceHandheld())), options: [["30", "30"], ["60", "60"], ["120", "120"], ["0", (globalThis.__dshTavernT?.("stageConfigAppearance.2befd410") ?? "跟随屏幕")]], onChange: value => stageReading.set({ frameCap: Number(value) }) }),
+                (globalThis.__dshTavernT?.("stageConfigAppearance.f30b0e9f") ?? "上限越高越流畅，但会增加 GPU 负载和耗电。跟随屏幕不额外限帧；静止场景自动降帧。画质为「省电」时仍限制为 30 帧。")),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.465bf061") ?? "减少动态"), h(GalConfigSwitch, { label: (globalThis.__dshTavernT?.("stageConfigAppearance.465bf061") ?? "减少动态"), checked: reading.reducedMotion === true, onChange: on => stageReading.set({ reducedMotion: on }) }), (globalThis.__dshTavernT?.("stageConfigAppearance.597dc847") ?? "演出装饰保持静态并关闭震动；系统的减少动态设置同样生效。")),
+            galConfigRow((globalThis.__dshTavernT?.("stageConfigAppearance.b1f62ccf") ?? "光敏保护"), h(GalConfigSwitch, { label: (globalThis.__dshTavernT?.("stageConfigAppearance.b1f62ccf") ?? "光敏保护"), checked: reading.photosensitive === true, onChange: on => stageReading.set({ photosensitive: on }) }), (globalThis.__dshTavernT?.("stageConfigAppearance.15ea5cec") ?? "默认开启：闪光保留颜色但减弱强度，红闪改为暗红。整个舞台每秒最多三次闪光。"))));
 }
 
 return {Appearance:GalConfigScreenTab,Select:GalConfigSkinSelect,saveSkin:galConfigSaveSkin,preview:galSkinPreview,key:galSkinKey,dispose(){

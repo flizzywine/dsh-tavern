@@ -195,7 +195,7 @@ function showPortrait(media, caption, preview = media?.src) {
     if (cached) { portraitCache.delete(key); portraitCache.set(key, cached); }
     // the one shared large view (image-viewer.js) — no frame, no caption;
     // the name and 差分 are its accessible name. The sharp crop replaces the preview once decoded.
-    const viewer = openImageViewer({ src: cached?.src || preview, alt: caption || "头像", onClose: () => controller.abort() });
+    const viewer = openImageViewer({ src: cached?.src || preview, alt: caption || (globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像"), onClose: () => controller.abort() });
     if (cached || !media.avatar) return;
     return portraitSource(media, controller.signal).then(async value => {
         const sharp = new Image();
@@ -351,7 +351,7 @@ function BubbleAvatar(props) {
     const h = React.createElement;
     const src = props.media?.src;
     const image = src ? h(PackImage, {identity:props.media.identity,src,crop:props.media.crop,avatar:props.media.avatar,originalSrc:props.media.originalSrc,alt:"",draggable:false}) : null;
-    if (src && props.zoomable) return h("button", { type: "button", className: "fork-bubble-avatar fork-bubble-avatar-zoom", title: "查看大图",
+    if (src && props.zoomable) return h("button", { type: "button", className: "fork-bubble-avatar fork-bubble-avatar-zoom", title: (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"),
         onClick: function (event) {
             const {moodLabel} = props;
             const anchor = event.nativeEvent?.tavernVisibleControl || event.currentTarget;
@@ -533,7 +533,7 @@ function BubbleSafePublication(props) {
     const staged = Boolean(enabled && stageViews);
     // @bubble lines are body text: with the stage off they still render as bubble rows (name, avatar), never raw.
     if (!staged && String(props.text || "").indexOf("@bubble") < 0) return React.createElement(TavernColoredMarkdown, plain);
-    return tavernStageBoundary("对白气泡", React.createElement(BubblePublication, Object.assign({}, props, { staged, key: staged ? "stage" : "body" })), React.createElement(TavernColoredMarkdown, plain));
+    return tavernStageBoundary((globalThis.__dshTavernT?.("stageBubbles.147374a9") ?? "对白气泡"), React.createElement(BubblePublication, Object.assign({}, props, { staged, key: staged ? "stage" : "body" })), React.createElement(TavernColoredMarkdown, plain));
 }
 let bubblePublicationMemo;
 function bubblePublicationType() {
@@ -579,7 +579,7 @@ function BubbleLibraryPicker(props) {
     // Keep an unknown or retired saved binding visible instead of silently showing “none”.
     const options = [{ id: "", label: props.noneLabel, note: props.noneNote }]
         .concat(props.entries.filter(entry => !entry.retired),
-            props.value && !current ? [{ id: props.value, label: found ? found.label : props.value, note: found ? "已停用" : props.missingNote, missing: true }] : []);
+            props.value && !current ? [{ id: props.value, label: found ? found.label : props.value, note: found ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : props.missingNote, missing: true }] : []);
     // The menu floats in <body> (FloatingPanel), so "outside" means outside both the trigger and the menu.
     React.useEffect(function () {
         if (!open) return;
@@ -608,7 +608,7 @@ function BubbleLibraryPicker(props) {
         const at=Math.min(activeOption,filtered.length-1);
         return h('div',{className:'fork-voice-combobox',ref:root},
             h('input',{ref:trigger,role:'combobox','aria-label':props.ariaPrefix,'aria-autocomplete':'list','aria-expanded':open&&!props.disabled,'aria-controls':listId,'aria-activedescendant':open?listId+'-'+at:undefined,disabled:props.disabled,
-                placeholder:props.disabled?'配音服务未开启':props.noneLabel,value:props.disabled?(props.value?props.value+'（配音服务未开启）':'配音服务未开启'):open?query:(current?.label||props.value||props.noneLabel),
+                placeholder:props.disabled?(globalThis.__dshTavernT?.("stageBubbles.a4d284cf") ?? "配音服务未开启"):props.noneLabel,value:props.disabled?(props.value?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageBubbles.ab802a6e", { p0: props.value }) : (props.value+'（配音服务未开启）')):(globalThis.__dshTavernT?.("stageBubbles.a4d284cf") ?? "配音服务未开启")):open?query:(current?.label||props.value||props.noneLabel),
                 onFocus:()=>{setQuery('');setActiveOption(0);setOpen(true);},onChange:event=>{setQuery(event.target.value);setActiveOption(0);setOpen(true);},
                 onKeyDown:event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();setOpen(true);setActiveOption((at+(event.key==='ArrowDown'?1:filtered.length-1))%filtered.length);}else if(event.key==='Enter'&&open){event.preventDefault();choose(filtered[at].id);}else if(event.key==='Escape'||event.key==='Tab')setOpen(false);}}),
             open&&!props.disabled?h('div',{id:listId,role:'listbox',className:'fork-voice-combobox-list',ref:menu},filtered.map((option,index)=>h('button',{type:'button',id:listId+'-'+index,key:option.id,role:'option','aria-selected':index===at,tabIndex:-1,onMouseDown:event=>event.preventDefault(),onClick:()=>choose(option.id)},option.label,option.group?' · '+option.group:'',option.id?' · '+option.id:''))):null);
@@ -620,13 +620,13 @@ function BubbleLibraryPicker(props) {
     }
     return h("div", { className: "fork-voice-picker" + (open ? " is-open" : ""), ref: root, onKeyDown: open ? onKey : undefined },
         h("button", { ref: trigger, type: "button", className: "fork-bubble-voice-pick" + (props.value ? " is-bound" : "") + (props.value && !current ? " is-missing" : ""),
-            "aria-label": props.ariaPrefix + "：" + (current ? current.label : props.value ? props.value + "（不可用）" : props.noneLabel), "aria-haspopup": "listbox", "aria-expanded": open, "aria-controls": open ? listId : undefined,
+            "aria-label": props.ariaPrefix + "：" + (current ? current.label : props.value ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f0e44861", { p0: props.value }) : (props.value + "（不可用）")) : props.noneLabel), "aria-haspopup": "listbox", "aria-expanded": open, "aria-controls": open ? listId : undefined,
             title: current ? props.titlePrefix + "：" + current.label : props.pickTitle, onClick: toggle },
             h(Icon, { name: props.value ? props.icon : props.noneIcon }), props.value ? h("span", null, current ? current.label : found ? found.label : props.value) : null, h(Icon, { name: "chevron", size: 12 })),
         open ? h(FloatingPanel, { anchor: trigger, popRef: menu, className: "fork-voice-menu", role: "listbox", id: listId, "aria-label": props.menuLabel, minWidth: 260, style: color ? { "--bubble-color": color } : undefined },
             h("div", { className: "fork-voice-menu-title", "aria-hidden": true }, h(Icon, { name: "globe", size: 12 }), props.menuTitle),
             // Long lists (the portrait library has dozens of outfits): a filter box and a scrolling list with group headings.
-            options.length > 8 ? h(SearchBox, { bare: true, inputClassName: "fork-voice-menu-search", value: query, placeholder: "搜索…", label: "搜索", autoFocus: true, onChange: setQuery, onKeyDown: e => { if (e.key === "ArrowDown") { e.preventDefault(); const first = menu.current && menu.current.querySelector("[role='option']"); if (first) first.focus(); } } }) : null,
+            options.length > 8 ? h(SearchBox, { bare: true, inputClassName: "fork-voice-menu-search", value: query, placeholder: (globalThis.__dshTavernT?.("stageBubbles.c85d9132") ?? "搜索…"), label: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"), autoFocus: true, onChange: setQuery, onKeyDown: e => { if (e.key === "ArrowDown") { e.preventDefault(); const first = menu.current && menu.current.querySelector("[role='option']"); if (first) first.focus(); } } }) : null,
             h("div", { className: "fork-voice-menu-list" }, options.filter(option => !query.trim() || !option.id || String(option.label).includes(query.trim()) || String(option.group || "").includes(query.trim())).map(function (option, index, list) {
                 const heading = option.group && (index === 0 || list[index - 1].group !== option.group) ? h("div", { key: "g:" + option.group, className: "fork-voice-menu-group", "aria-hidden": true }, option.group) : null;
                 return [heading, h("button", { key: option.id || "none", type: "button", role: "option", "aria-selected": option.id === props.value, className: "fork-voice-option" + (option.missing ? " is-missing" : ""),
@@ -649,11 +649,11 @@ function BubblePortraitPicker(props) {
     return React.createElement(BubbleLibraryPicker, {
         value: props.value, onChange: props.onChange, onFoot: props.onFoot, icon: "figure", noneIcon: "figure-off",
         // Grouped by character; this character's own outfits first.
-        entries: (props.models || []).map(model => ({ id: model.id, label: model.label, group: modelOwner(model.label), short: outfitName(model.label), note: model.kind === "static" ? "静态立绘" : "Live2D", retired: model.retired, kind: model.kind, thumb: portraitThumb(model) }))
+        entries: (props.models || []).map(model => ({ id: model.id, label: model.label, group: modelOwner(model.label), short: outfitName(model.label), note: model.kind === "static" ? (globalThis.__dshTavernT?.("stageBubbles.3e6b6a36") ?? "静态立绘") : "Live2D", retired: model.retired, kind: model.kind, thumb: portraitThumb(model) }))
             .sort((a, b) => (b.group === props.owner) - (a.group === props.owner)),
-        noneLabel: "无立绘", noneNote: "舞台上用头像", missingNote: "模型不在立绘库",
-        ariaPrefix: "角色立绘绑定", titlePrefix: "立绘", pickTitle: "选择立绘", menuLabel: "立绘模型", menuTitle: "来自本卡「角色立绘」",
-        footTarget: ".fork-portrait-library", footLabel: props.footLabel || "打开角色立绘 / 调整表情",
+        noneLabel: (globalThis.__dshTavernT?.("stageBubbles.9e29965d") ?? "无立绘"), noneNote: (globalThis.__dshTavernT?.("stageBubbles.6dd50189") ?? "舞台上用头像"), missingNote: (globalThis.__dshTavernT?.("stageBubbles.34a2e02f") ?? "模型不在立绘库"),
+        ariaPrefix: (globalThis.__dshTavernT?.("stageBubbles.2208cb66") ?? "角色立绘绑定"), titlePrefix: (globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"), pickTitle: (globalThis.__dshTavernT?.("stageBubbles.75f85b91") ?? "选择立绘"), menuLabel: (globalThis.__dshTavernT?.("stageBubbles.27425624") ?? "立绘模型"), menuTitle: (globalThis.__dshTavernT?.("stageBubbles.30174de6") ?? "来自本卡「角色立绘」"),
+        footTarget: ".fork-portrait-library", footLabel: props.footLabel || (globalThis.__dshTavernT?.("stageBubbles.b198705b") ?? "打开角色立绘 / 调整表情"),
         badgeImage: option => option.thumb || "",
     });
 }
@@ -673,7 +673,7 @@ function BubbleOutfits(props) {
     const used = new Set([item.portrait].concat(outfits.map(outfit => outfit.model)));
     const same = models.filter(model => !used.has(model.id) && !model.retired && modelOwner(model.label) === owner);
     const others = models.filter(model => !used.has(model.id) && !model.retired && modelOwner(model.label) !== owner);
-    const defaultLabel = item.outfitLabel || outfitName(base.label) || "默认";
+    const defaultLabel = item.outfitLabel || outfitName(base.label) || (globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认");
     function add(id) {
         const model = models.find(entry => entry.id === id);
         if (!model) return;
@@ -681,18 +681,18 @@ function BubbleOutfits(props) {
         while (label === defaultLabel || outfits.some(outfit => outfit.label === label)) label = outfitName(model.label) + n++;
         props.onChange({ outfitLabel: defaultLabel, outfits: outfits.concat([{ label, model: id }]) });
     }
-    return h("div", { className: "fork-outfits", "aria-label": "服装" },
-        h("span", { className: "fork-outfits-title", title: "舞台上按剧情换衣服：自动换景开启时，由后台判断每一段穿哪套" }, h(Icon, { name: "figure", size: 13 }), "服装"),
-        h("span", { className: "fork-outfit is-default", title: base.label + "（默认）" }, defaultLabel, h("small", null, "默认")),
+    return h("div", { className: "fork-outfits", "aria-label": (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装") },
+        h("span", { className: "fork-outfits-title", title: (globalThis.__dshTavernT?.("stageBubbles.7849232e") ?? "舞台上按剧情换衣服：自动换景开启时，由后台判断每一段穿哪套") }, h(Icon, { name: "figure", size: 13 }), (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装")),
+        h("span", { className: "fork-outfit is-default", title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageBubbles.b310c502", { p0: base.label }) : (base.label + "（默认）")) }, defaultLabel, h("small", null, (globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认"))),
         outfits.map((outfit, index) => h("span", { key: outfit.label, className: "fork-outfit", title: (models.find(model => model.id === outfit.model) || {}).label || outfit.model },
             outfit.label,
-            h("button", { type: "button", "aria-label": "移除服装 " + outfit.label, onClick: () => props.onChange({ outfits: outfits.filter((_, i) => i !== index) }) }, "×"))),
-        same.length || others.length ? h("label", { className: "fork-outfit-add", title: "添加一套服装" },
+            h("button", { type: "button", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageBubbles.5694c7c2", { p0: outfit.label }) : ("移除服装 " + outfit.label)), onClick: () => props.onChange({ outfits: outfits.filter((_, i) => i !== index) }) }, "×"))),
+        same.length || others.length ? h("label", { className: "fork-outfit-add", title: (globalThis.__dshTavernT?.("stageBubbles.6b3df27e") ?? "添加一套服装") },
             h(Icon, { name: "plus", size: 12 }),
-            h("select", { value: "", "aria-label": "添加服装", onChange: e => add(e.target.value) },
-                h("option", { value: "" }, "添加服装"),
+            h("select", { value: "", "aria-label": (globalThis.__dshTavernT?.("assetPackFigureUi.f0ec85b3") ?? "添加服装"), onChange: e => add(e.target.value) },
+                h("option", { value: "" }, (globalThis.__dshTavernT?.("assetPackFigureUi.f0ec85b3") ?? "添加服装")),
                 same.length ? h("optgroup", { label: owner }, same.map(model => h("option", { key: model.id, value: model.id }, outfitName(model.label)))) : null,
-                others.length ? h("optgroup", { label: "其他模型" }, others.map(model => h("option", { key: model.id, value: model.id }, model.label))) : null)) : null);
+                others.length ? h("optgroup", { label: (globalThis.__dshTavernT?.("stageBubbles.3e8aeb51") ?? "其他模型") }, others.map(model => h("option", { key: model.id, value: model.id }, model.label))) : null)) : null);
 }
 
 // refresh only native-owned projections, preserving unfinished character edits.
@@ -731,7 +731,7 @@ function StageDialogueEditor({ sessionId, onClose }) {
     const data = useBubbles(sessionId, true), askConfirm = useTavernConfirm(sessionId);
     if (!data) return null;
     const ctx = { sessionId, data, draft: data.config, askConfirm,
-        save: next => saveDialogueInjection(sessionId, () => next.injection).catch(error => { try { tavernErrorHub.report('保存对白格式', error); } catch (_) { console.warn('保存对白格式', error); } }),
+        save: next => saveDialogueInjection(sessionId, () => next.injection).catch(error => { try { tavernErrorHub.report((globalThis.__dshTavernT?.("stageBubbles.dad12547") ?? "保存对白格式"), error); } catch (_) { console.warn('保存对白格式', error); } }),
         openModal: () => { if (typeof document !== 'undefined') document.querySelector('.ap-stage .ap-pack-section')?.scrollIntoView({ block: 'center' }); } };
     return React.createElement(BubblePromptEditor, { ctx, onClose });
 }

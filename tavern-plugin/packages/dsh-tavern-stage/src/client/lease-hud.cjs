@@ -42,7 +42,7 @@ function StageLeaseHud({lease, rows, device, read, displayed, standing}) {
     if (!lease?.hud) return null;
     return h('div', {className: 'fork-gal-lease-hud', 'data-device': device, 'data-standing': standing ? '' : undefined},
         h(faces().Provider, {value: map},
-            h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, '玩法面板出错了，舞台仍可继续')},
+            h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, (globalThis.__dshTavernT?.("stageLeaseHud.d28d2b0d") ?? "玩法面板出错了，舞台仍可继续"))},
                 h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound, FigureInput, FigureFace, FigurePortrait}))));
 }
 // A name's figure as a picture, not a face: its whole static 差分 (the library thumbnail of the still, 1024 px) laid in a box
@@ -119,7 +119,7 @@ function FigureInput({value, onChange, onPick, className, placeholder, maxLength
         else return;
         event.preventDefault(); event.stopPropagation();
     };
-    const list = shown && box ? h('ul', {id: listId, role: 'listbox', className: 'fork-gal-figure-list', 'aria-label': '素材库里的人物',
+    const list = shown && box ? h('ul', {id: listId, role: 'listbox', className: 'fork-gal-figure-list', 'aria-label': (globalThis.__dshTavernT?.("stageLeaseHud.cc638808") ?? "素材库里的人物"),
         style: {left: box.left + 'px', width: box.width + 'px', top: box.top != null ? box.top + 'px' : undefined, bottom: box.bottom != null ? box.bottom + 'px' : undefined},
         onMouseDown: event => event.preventDefault()},
         results.map((item, index) => h('li', {key: item.figure.packId + '/' + item.figure.figureId, id: listId + '-' + index, role: 'option',
@@ -150,7 +150,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
     const h = React.createElement, colors = React.useContext(faces());
     const rows = layout === 'rows', px = size || (rows ? 44 : 72), n = seats.length;
     const perRow = rows ? Math.ceil(n / 2) : n;
-    return h('ol', {className: 'fork-gal-seats' + (rows ? ' is-rows' : ' is-arc'), 'aria-label': label || '座位', style: {'--seat-px': px + 'px', '--seat-per-row': perRow, '--seat-frame-w': frame?.width || 1.5, '--seat-frame-h': frame?.height || 1.5}},
+    return h('ol', {className: 'fork-gal-seats' + (rows ? ' is-rows' : ' is-arc'), 'aria-label': label || (globalThis.__dshTavernT?.("stageLeaseHud.d3b8067d") ?? "座位"), style: {'--seat-px': px + 'px', '--seat-per-row': perRow, '--seat-frame-w': frame?.width || 1.5, '--seat-frame-h': frame?.height || 1.5}},
         seats.map((seat, index) => {
             const row = rows ? Math.floor(index / perRow) : 0, col = rows ? index % perRow : index;
             const inRow = rows ? (row ? n - perRow : perRow) : n;
@@ -162,7 +162,7 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
             const w = inWing > 1 ? j / (inWing - 1) : .5, wingU = wing ? w * WING : 1 - WING + w * WING, wingLift = wing ? 1 - w : w;
             const color = colors?.get(seat.name)?.color || leaseNameColor(seat.name);
             const state = seat.out ? 'out' : seat.speaking ? 'speaking' : seat.next ? 'next' : '';
-            const flag = seat.speaking ? '发言中' : seat.next ? '下一位' : '';
+            const flag = seat.speaking ? (globalThis.__dshTavernT?.("stageLeaseHud.8f37f484") ?? "发言中") : seat.next ? (globalThis.__dshTavernT?.("stageLeaseHud.bbc6c318") ?? "下一位") : '';
             const body = [
                 h('span', {key: 'medal', className: 'fork-gal-seat-medal'},
                     frame?.tint ? h('span', {className: 'fork-gal-seat-tint', 'aria-hidden': true, style: {'--seat-tint': 'url("' + frame.tint + '")'}}) : null,
@@ -172,9 +172,9 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
                     decorate ? decorate(seat) : null),
                 h('span', {key: 'name', className: 'fork-gal-seat-name'}, seat.caption || seat.name),
                 flag ? h('span', {key: 'flag', className: 'fork-gal-seat-flag'}, flag) : null,
-                seat.tally ? h('span', {key: 'tally', className: 'fork-gal-seat-tally', 'aria-label': seat.tally + ' 票'}, Array.from({length: Math.min(seat.tally, 9)}, (_, i) => h('i', {key: i}))) : null,
+                seat.tally ? h('span', {key: 'tally', className: 'fork-gal-seat-tally', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseHud.b6c90b7c", { p0: seat.tally }) : (seat.tally + ' 票'))}, Array.from({length: Math.min(seat.tally, 9)}, (_, i) => h('i', {key: i}))) : null,
             ];
-            const name = (seat.number != null ? seat.number + '号 ' : '') + seat.name + (seat.out ? '，已出局' : '') + (flag ? '，' + flag : '') + (seat.tally ? '，' + seat.tally + ' 票' : '');
+            const name = (seat.number != null ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseHud.5ae79585", { p0: seat.number }) : (seat.number + '号 ')) : '') + seat.name + (seat.out ? (globalThis.__dshTavernT?.("stageLeaseHud.bf34608e") ?? "，已出局") : '') + (flag ? '，' + flag : '') + (seat.tally ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseHud.97b7a9f2", { p0: seat.tally }) : ('，' + seat.tally + ' 票')) : '');
             return h('li', {key: seat.key, className: 'fork-gal-seat', 'data-state': state || undefined, 'data-picked': seat.picked ? '' : undefined,
                 'data-pickable': seat.pickable ? '' : undefined, 'data-dim': seat.dim ? '' : undefined, 'data-self': seat.self ? '' : undefined, 'data-seat': seat.key,
                 style: {'--seat-color': color, '--seat-u': u, '--seat-lift': (2 * u - 1) ** 2, '--seat-row': row, '--seat-j': j, '--seat-side': wing ? 0 : 1, '--seat-wing-u': wingU, '--seat-wing-lift': wingLift}},
@@ -201,14 +201,14 @@ function StageLeaseInput({input}) {
     const send = () => { if (text.trim()) void run(() => input.onSubmit(text)); };
     return h('div', {className: 'fork-gal-lease-input', onClick: event => event.stopPropagation(), 'aria-busy': pending || undefined},
         h('textarea', {ref: field, className: 'fork-gal-lease-input-field', value: text, maxLength: 1200, disabled: pending,
-            placeholder: input.placeholder || '', 'aria-label': input.placeholder || input.submitLabel || '输入',
+            placeholder: input.placeholder || '', 'aria-label': input.placeholder || input.submitLabel || (globalThis.__dshTavernT?.("errorCenter.e8850440") ?? "输入"),
             onChange: event => setText(event.target.value),
             onKeyDown: event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send(); } }}),
         h('div', {className: 'fork-gal-lease-input-row'},
-            h('span', {className: 'fork-gal-lease-input-hint'}, 'Ctrl+Enter 发送'),
+            h('span', {className: 'fork-gal-lease-input-hint'}, (globalThis.__dshTavernT?.("stageLeaseHud.7889730a") ?? "Ctrl+Enter 发送")),
             (input.actions || []).map(action => h('button', {key: action.id, type: 'button', className: 'fork-gal-lease-input-action', disabled: pending,
                 onClick: () => void run(() => action.onSelect())}, action.label)),
-            h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || '发送')));
+            h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"))));
 }
 return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor, FigureInput, FigureFace, FigurePortrait};
 }

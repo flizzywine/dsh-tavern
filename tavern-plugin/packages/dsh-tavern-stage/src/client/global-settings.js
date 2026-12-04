@@ -4,8 +4,8 @@ function createStageSettingsModule({React, rpc, notifySettingsChanged, TavernMod
     // between rows, explanations only in the 「?」. 对话气泡 / 舞台模式 have no row here: their only switch is the four-state one
     // of 舞台设置 › 基础设置.
     const h = React.createElement;
-    const help = (label, text) => HelpTip && text ? h(HelpTip, {label:label + "说明"}, text) : null;
-    const FOLD = title => "舞台引擎 › " + title;
+    const help = (label, text) => HelpTip && text ? h(HelpTip, {label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: label }) : (label + "说明"))}, text) : null;
+    const FOLD = title => (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageGlobalSettings.296170ff", { p0: title }) : ("舞台引擎 › " + title));
     const rows = (...children) => h("div", {className:"dsh-session-rows"}, ...children);
     // 模型: every slot the stage registered — its own (导演模型, 智能判断) first, then each stage mod's (手机 › 通话模型) under a
     // plain subtitle with the mod's name (no section inside the section), drawn by the core's slot rows as panel rows
@@ -30,7 +30,7 @@ function createStageSettingsModule({React, rpc, notifySettingsChanged, TavernMod
             } catch(error) { setState(current=>({...current,busy:false,error:String(error.message || error)})); }
         }
         const common = {values:state.settings?.modModels, catalog:state.catalog, scoringCatalog:state.scoringCatalog, disabled:state.loading || state.busy, onChange:save};
-        return h(StageSection, {title:"模型", foldKey:FOLD("模型"), help:"舞台引擎是全局设置，所有游戏共用；每张卡怎么用舞台，在「舞台设置」里改。"},
+        return h(StageSection, {title:(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), foldKey:FOLD((globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")), help:(globalThis.__dshTavernT?.("stageGlobalSettings.45e57e42") ?? "舞台引擎是全局设置，所有游戏共用；每张卡怎么用舞台，在「舞台设置」里改。")},
             Array.from(Map.groupBy(state.slots, slot=>slot.modId), ([modId, slots]) => h(React.Fragment, {key:modId},
                 modId === 'dsh.stage' ? null : h('p', {className:'dsh-stage-models-sub'}, slots[0].modName),
                 rows(h(TavernModelSlotGroups, {...common, rowsOnly:true, inline:true, slots})))),
@@ -42,9 +42,9 @@ function createStageSettingsModule({React, rpc, notifySettingsChanged, TavernMod
         return h(React.Fragment, null,
             h(StageModelSection),
             // the optional runtimes, the same entries as the model previews.
-            h(StageSection, {title:"运行库", foldKey:FOLD("运行库")}, h("div", {className:"fork-runtime-list"},
+            h(StageSection, {title:(globalThis.__dshTavernT?.("stageGlobalSettings.60b515ee") ?? "运行库"), foldKey:FOLD((globalThis.__dshTavernT?.("stageGlobalSettings.60b515ee") ?? "运行库"))}, h("div", {className:"fork-runtime-list"},
                 CubismCoreEntry ? h(CubismCoreEntry, {request:rpc}) : null, SpineRuntimeEntry ? h(SpineRuntimeEntry, {request:rpc}) : null)),
-            ForkModManagerEntry ? h(StageSection, {title:"模组", foldKey:FOLD("模组")}, rows(h(ForkModManagerEntry, {Row:ModRow}))) : null);
+            ForkModManagerEntry ? h(StageSection, {title:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), foldKey:FOLD((globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"))}, rows(h(ForkModManagerEntry, {Row:ModRow}))) : null);
     }
     return {TavernStageSettingsSection};
 }

@@ -4,7 +4,7 @@ function createStageControls() {
 // [label, key, action, cap]. One table: the first-run key list shows label / key; a skin's key hints (art.buttons.*.hint,
 // stage-skin-buttons.js) show the action's cap (the key's name on a key cap: 按住 Ctrl -> Ctrl).
 // V replays the line's voice.
-const GAL_SHORTCUTS = [['自动', 'A', 'auto'], ['跳过', '按住 Ctrl', 'skip', 'Ctrl'], ['隐藏', 'H', 'hide'], ['履历', 'L', 'backlog'], ['重播配音', 'V', 'replay'], ['菜单', 'Esc', 'menu'], ['重新生成', 'G', 'regenerate'], ['回聊天', 'F12', 'exit']];
+const GAL_SHORTCUTS = [[(globalThis.__dshTavernT?.("common.4afad877") ?? "自动"), 'A', 'auto'], [(globalThis.__dshTavernT?.("transfer.31a98593") ?? "跳过"), (globalThis.__dshTavernT?.("stageControls.4fc1bb0a") ?? "按住 Ctrl"), 'skip', 'Ctrl'], [(globalThis.__dshTavernT?.("stageControls.bb0e7e01") ?? "隐藏"), 'H', 'hide'], [(globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历"), 'L', 'backlog'], [(globalThis.__dshTavernT?.("voice.5f178498") ?? "重播配音"), 'V', 'replay'], [(globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), 'Esc', 'menu'], [(globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), 'G', 'regenerate'], [(globalThis.__dshTavernT?.("stageControls.9befa80a") ?? "回聊天"), 'F12', 'exit']];
 // The card pages' keys (options.pages: a page with a shortcut) sit where 状态 was, after 履历; a card without such pages has none.
 function galShortcuts(options) {
     const pages = (options?.pages || []).filter(page => page.shortcut).map(page => [page.label, page.shortcut.toUpperCase(), 'page:' + page.id]);

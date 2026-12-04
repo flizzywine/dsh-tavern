@@ -7,7 +7,7 @@ function loadPixiFilters() {
     if (window.PIXI && window.PIXI.filters && window.PIXI.filters.KawaseBlurFilter) return Promise.resolve(window.PIXI.filters);
     if (pixiFilters) return pixiFilters;
     pixiFilters = loadScript(filtersUrl)
-        .then(() => { if(disposed)return null;if (!window.PIXI.filters.KawaseBlurFilter) throw new Error("pixi-filters 不可用"); return window.PIXI.filters; })
+        .then(() => { if(disposed)return null;if (!window.PIXI.filters.KawaseBlurFilter) throw new Error((globalThis.__dshTavernT?.("stageEffects.dd9899ca") ?? "pixi-filters 不可用")); return window.PIXI.filters; })
         .catch(error => { pixiFilters = null; throw error; });
     return pixiFilters;
 }

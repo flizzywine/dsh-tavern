@@ -15,45 +15,45 @@ const writing = new Map(), held = new Map();
 let serial = 0;
 const fail = message => { throw Object.assign(new Error(message), {code:'STAGE_BORROW_INVALID'}); };
 const text = (value, max, what) => {
-    if (typeof value !== 'string' || !value.trim() || [...value].length > max) fail(what + '必须是 1–' + max + ' 字的文字');
+    if (typeof value !== 'string' || !value.trim() || [...value].length > max) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.84fdcfbd", { p0: what, p1: max }) : (what + '必须是 1–' + max + ' 字的文字')));
     return value.trim();
 };
 const optional = (value, max, what) => value === undefined || value === null || value === '' ? undefined : text(value, max, what);
 // The plugin's scene, checked once where it enters. Returns {actors, lines, background, choices} with line ids made unique.
 function readScene(scene, onChoice) {
-    if (!scene || typeof scene !== 'object' || Array.isArray(scene)) fail('borrow 需要 scene 对象');
-    if (!Array.isArray(scene.lines) || !scene.lines.length || scene.lines.length > LIMITS.lines) fail('scene.lines 需要 1–' + LIMITS.lines + ' 句台词');
+    if (!scene || typeof scene !== 'object' || Array.isArray(scene)) fail((globalThis.__dshTavernT?.("stageLeaseBorrow.0725f473") ?? "borrow 需要 scene 对象"));
+    if (!Array.isArray(scene.lines) || !scene.lines.length || scene.lines.length > LIMITS.lines) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.b06a37ec", { p0: LIMITS.lines }) : ('scene.lines 需要 1–' + LIMITS.lines + ' 句台词')));
     const ids = new Set();
     const lines = scene.lines.map((line, index) => {
         const at = 'scene.lines[' + index + ']';
-        if (!line || typeof line !== 'object') fail(at + ' 需要是 {speaker?, text, emotion?, background?}');
+        if (!line || typeof line !== 'object') fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.a6a4eda4", { p0: at }) : (at + ' 需要是 {speaker?, text, emotion?, background?}')));
         const id = line.id === undefined ? 'line-' + (index + 1) : text(String(line.id), LIMITS.id, at + '.id ');
-        if (ids.has(id)) fail(at + '.id「' + id + '」重复了，每句的 id 要不同');
+        if (ids.has(id)) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.0490c3da", { p0: at, p1: id }) : (at + '.id「' + id + '」重复了，每句的 id 要不同')));
         ids.add(id);
         return {id, speaker:optional(line.speaker, LIMITS.name, at + '.speaker '), text:text(line.text, LIMITS.text, at + '.text '),
             emotion:optional(line.emotion, LIMITS.name, at + '.emotion '), background:line.background ?? null};
     });
     const actors = scene.actors === undefined ? [] : scene.actors;
-    if (!Array.isArray(actors) || actors.length > LIMITS.actors) fail('scene.actors 最多 ' + LIMITS.actors + ' 个人物');
+    if (!Array.isArray(actors) || actors.length > LIMITS.actors) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.61ae7137", { p0: LIMITS.actors }) : ('scene.actors 最多 ' + LIMITS.actors + ' 个人物')));
     const choices = scene.choices === undefined ? [] : scene.choices;
-    if (!Array.isArray(choices) || choices.length > LIMITS.choices) fail('scene.choices 最多 ' + LIMITS.choices + ' 个选项');
+    if (!Array.isArray(choices) || choices.length > LIMITS.choices) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.56a2960b", { p0: LIMITS.choices }) : ('scene.choices 最多 ' + LIMITS.choices + ' 个选项')));
     const choiceIds = new Set();
     const read = {
         actors:actors.map((actor, index) => {
             const at = 'scene.actors[' + index + ']';
-            if (!actor || typeof actor !== 'object') fail(at + ' 需要是 {name, emotion?, focus?}');
+            if (!actor || typeof actor !== 'object') fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.05d14ffe", { p0: at }) : (at + ' 需要是 {name, emotion?, focus?}')));
             return {name:text(actor.name, LIMITS.name, at + '.name '), emotion:optional(actor.emotion, LIMITS.name, at + '.emotion '), focus:actor.focus === true};
         }),
         lines, background:scene.background ?? null,
         choices:choices.map((choice, index) => {
             const at = 'scene.choices[' + index + ']';
-            if (!choice || typeof choice !== 'object') fail(at + ' 需要是 {id, label}');
+            if (!choice || typeof choice !== 'object') fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.806631cf", { p0: at }) : (at + ' 需要是 {id, label}')));
             const id = text(String(choice.id ?? ''), LIMITS.id, at + '.id ');
-            if (choiceIds.has(id)) fail(at + '.id「' + id + '」重复了');
+            if (choiceIds.has(id)) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.462f08a0", { p0: at, p1: id }) : (at + '.id「' + id + '」重复了')));
             choiceIds.add(id);
             return {id, label:text(choice.label, LIMITS.label, at + '.label ')};
         })};
-    if (read.choices.length && typeof onChoice !== 'function') fail('有 choices 时需要 onChoice 函数');
+    if (read.choices.length && typeof onChoice !== 'function') fail((globalThis.__dshTavernT?.("stageLeaseBorrow.deecbd42") ?? "有 choices 时需要 onChoice 函数"));
     return read;
 }
 // The lease scene: names and lines as the lease contract reads them, backgrounds as the card's scene selections.
@@ -70,11 +70,11 @@ async function leaseSceneOf(sessionId, scene, segment) {
 // onStart: the stage's own caller (the card page that opened the panel closes then, so the scene shows).
 async function borrow(sessionId, owner, input, {onStart} = {}) {
     const onChoice = input?.onChoice;
-    if (onChoice !== undefined && typeof onChoice !== 'function') fail('onChoice 必须是函数');
+    if (onChoice !== undefined && typeof onChoice !== 'function') fail((globalThis.__dshTavernT?.("stageLeaseBorrow.fb2944e6") ?? "onChoice 必须是函数"));
     let scene = readScene(input?.scene, onChoice);
-    if (writing.get(sessionId)) fail('等这一轮写完再开始');
-    if (held.has(sessionId) || leases.get(sessionId)) fail('舞台正在演别的内容，等它结束再开始');
-    if (!shown.is(sessionId)) fail('舞台没有打开');
+    if (writing.get(sessionId)) fail((globalThis.__dshTavernT?.("stageLeaseBorrow.78a23f3f") ?? "等这一轮写完再开始"));
+    if (held.has(sessionId) || leases.get(sessionId)) fail((globalThis.__dshTavernT?.("stageLeaseBorrow.baa8e478") ?? "舞台正在演别的内容，等它结束再开始"));
+    if (!shown.is(sessionId)) fail((globalThis.__dshTavernT?.("common.be428349") ?? "舞台没有打开"));
     const id = 'borrow-' + (++serial);
     let segment = 1, published = null, settle, unwatch = null, unwatchShown = null;
     const done = new Promise((resolveDone, rejectDone) => { settle = {resolve:resolveDone, reject:rejectDone}; });
@@ -120,7 +120,7 @@ async function borrow(sessionId, owner, input, {onStart} = {}) {
     unwatchShown = shown.subscribe(() => { if (!record.ended && !shown.is(sessionId)) end(); });
     try {
         const lease = await leaseSceneOf(sessionId, scene, segment);
-        if (writing.get(sessionId)) fail('等这一轮写完再开始');
+        if (writing.get(sessionId)) fail((globalThis.__dshTavernT?.("stageLeaseBorrow.78a23f3f") ?? "等这一轮写完再开始"));
         if (!record.ended) { publish(lease, scene.choices); onStart?.(); }
     } catch (error) { end(error); }
     return done;
