@@ -2000,6 +2000,11 @@ test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 /
 
   await saveGlobal({ gameId, multiCheckEnabled: true, multiCheckMode: 'agent-tool', multiCheckMax: 3 })
   assert.equal(await toolEntry.opts.when({ agent: { session: { id: gameId } } }), true, 'agent-tool 模式应开放工具')
+  // 关闭本局命运之骰后，fate_dice_roll 的 when 必须立即返回 false
+  await saveBinding({ gameId, enabled: false })
+  assert.equal(await toolEntry.opts.when({ agent: { session: { id: gameId } } }), false, '关闭命运之骰后不应再开放 fate_dice_roll')
+  await saveBinding({ gameId, enabled: true })
+  assert.equal(await toolEntry.opts.when({ agent: { session: { id: gameId } } }), true, '重新开启后恢复开放 fate_dice_roll')
   const qsAgent = await damperQuestionsHandler({ gameId, protocol: 'gemini' })
   assert.ok(qsAgent.some(q => q.id === 'fd_multi_check'), 'agent-tool 模式应融入发前条件拆解门控题')
   const wb = await workbench({ gameId })

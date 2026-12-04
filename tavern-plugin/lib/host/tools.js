@@ -24,6 +24,33 @@ function projectHostToolSchema(definition) {
   }
 }
 
+// Resolve currently active tool schemas for a session, evaluating tool `when`
+// predicates when the host supports `tools.resolve()`. Plain `tools.schemas(agent)`
+// inspects all registered definitions without running `when`, which would expose
+// conditionally gated plugin tools (such as `fate_dice_roll`) when disabled.
+export async function resolveHostToolSchemas(tools, { agent, session, sessionId, fallback } = {}) {
+  if (typeof tools?.resolve === 'function' && typeof tools?.schemas === 'function') {
+    const scope = agent || (session || sessionId ? { session: session || { id: String(sessionId) } } : undefined)
+    const controller = new AbortController()
+    let toolSet
+    try {
+      toolSet = await tools.resolve({ agent: scope, signal: controller.signal })
+      return await tools.schemas(scope, toolSet) ?? []
+    } catch {
+      // Fall through if a host tool's `when` hook cannot evaluate outside a live turn.
+    } finally {
+      toolSet?.dispose?.()
+    }
+  }
+  if (typeof fallback === 'function') {
+    const cached = fallback()
+    if (Array.isArray(cached)) return cached
+  }
+  if (typeof tools?.schemas === 'function') return await tools.schemas(agent) ?? []
+  if (typeof tools?.getAll === 'function') return tools.getAll(agent).map(projectHostToolSchema)
+  return []
+}
+
 export function createHostToolPolicy(ctx, { denial } = {}) {
   const admissions = new Map()
   const admissionDenial = exec => {

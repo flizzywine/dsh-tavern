@@ -1094,12 +1094,16 @@ export function apply(ctx) {
       ctx.inject(['tools'], scoped => {
         runtimeTools = scoped?.tools || null
         const off = registerAgentDiceTool(runtimeTools)
-        return () => {
+        const cleanup = () => {
           if (typeof off === 'function') {
             try { off() } catch {}
           }
           runtimeTools = null
         }
+        if (typeof scoped?.effect === 'function') {
+          scoped.effect(() => cleanup)
+        }
+        return cleanup
       })
     } catch {}
   } else if (ctx?.tools && typeof ctx.tools.register === 'function') {

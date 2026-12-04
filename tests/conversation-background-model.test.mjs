@@ -1,4 +1,5 @@
 import { createConversationBackgroundSettings } from '../tavern-plugin/lib/domain/conversation-background-settings.js'
+import { resolveHostToolSchemas } from '../tavern-plugin/lib/host/tools.js'
 import { projectChatBackgroundConfig } from '../tavern-plugin/lib/domain/chat-session-state.js'
 import { createTurnOrchestrator } from '../tavern-plugin/lib/domain/turn-orchestration.js'
 import { USE_SKILL_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
@@ -121,4 +122,47 @@ test('自由和剧本游玩各只开放一个世界书和 Skill 工具，旧存�
     assert.deepEqual(worldbookTools(await turns.callableTools('game')), ['query_lorebook'])
     assert.deepEqual(skillTools(await turns.callableTools('game')), [USE_SKILL_TOOL])
   }
+})
+
+test('resolveHostToolSchemas 会实时执行 when 谓词，关闭插件后不再在前台工具列表中露出', async () => {
+  let active = false
+  let disposed = 0
+  const registered = [
+    { name: 'fate_dice_roll', description: '实时真骰', when: async ({ agent }) => agent?.session?.id === 'game-1' && active },
+    { name: 'always_on_plugin_tool', description: '常驻工具' }
+  ]
+  const hostTools = {
+    async resolve(context) {
+      const admitted = []
+      for (const tool of registered) {
+        if (!tool.when || await tool.when(context)) admitted.push({ name: tool.name, description: tool.description })
+      }
+      return {
+        admitted,
+        dispose() { disposed += 1 }
+      }
+    },
+    schemas(_scope, toolSet) {
+      if (toolSet) return toolSet.admitted
+      return registered.map(({ name, description }) => ({ name, description }))
+    }
+  }
+  const staleCache = [{ name: 'fate_dice_roll', description: '实时真骰' }]
+
+  // 未开启插件时，即使无活 agent 且存在旧缓存，也不应返回 fate_dice_roll
+  const offSchemas = await resolveHostToolSchemas(hostTools, { sessionId: 'game-1', fallback: () => staleCache })
+  assert.deepEqual(offSchemas.map(t => t.name), ['always_on_plugin_tool'])
+  assert.equal(disposed, 1)
+
+  // 开启后立即可见
+  active = true
+  const onSchemas = await resolveHostToolSchemas(hostTools, { sessionId: 'game-1', fallback: () => [] })
+  assert.deepEqual(onSchemas.map(t => t.name), ['fate_dice_roll', 'always_on_plugin_tool'])
+  assert.equal(disposed, 2)
+
+  // 再次关闭后立即消失，不被旧缓存覆盖
+  active = false
+  const offAgainSchemas = await resolveHostToolSchemas(hostTools, { sessionId: 'game-1', fallback: () => staleCache })
+  assert.deepEqual(offAgainSchemas.map(t => t.name), ['always_on_plugin_tool'])
+  assert.equal(disposed, 3)
 })

@@ -313,6 +313,7 @@ import { createWorldBookLibrary } from './domain/worldbook-library.js'
 import { migrateChatBubbleTitles } from './domain/worldbook-entry-title.js'
 import { createWorldbookRecallLog } from './domain/worldbook-recall-log.js'
 import { installWorldbookHost } from './host/worldbook.js'
+import { resolveHostToolSchemas } from './host/tools.js'
 import { hasWorldbookCooldownHistory } from './domain/worldbook-auto-injection.js'
 import { normalizeDisabledForegroundTools, QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL, WORLDBOOK_ACCESS_TOOLS, WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_RUNTIME_TOOLS, WORKBENCH_UPDATE_LOREBOOK_TOOL } from './domain/foreground-tools.js'
 import { playPluginTools } from './domain/play-request-policy.js'
@@ -4061,9 +4062,18 @@ export async function apply(ctx) {
         const mode = await turnOrchestrator.modeFor(sessionId)
         const declared = await pluginApi.playPluginToolNames(sessionId, mode)
         if (!declared.size) return []
-        const cached = foregroundExtraTools.get(String(sessionId))
-        const tools = cached ?? await ctx.tools?.schemas?.(agentRegistry.get(sessionId)) ?? []
-        return playPluginTools(tools, declared, controlledToolNames)
+        const agent = agentRegistry.get(sessionId)
+        const session = sessionStore.get(sessionId) || agent?.session
+        const tools = await resolveHostToolSchemas(ctx.tools, {
+          agent,
+          session,
+          sessionId,
+          fallback: () => foregroundExtraTools.get(String(sessionId))
+        })
+        const plugins = playPluginTools(tools, declared, controlledToolNames)
+        const unlocked = new Set(await skillGatedTools(plugins.map(tool => tool.name), session))
+        return plugins
+          .filter(tool => unlocked.has(tool.name))
           .map(extraToolEntry)
           .sort((left, right) => left.name.localeCompare(right.name))
       } catch { return [] }
