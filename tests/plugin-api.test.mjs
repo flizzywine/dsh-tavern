@@ -1060,6 +1060,77 @@ test('人物卡库、改卡、工具可见范围与 Skill：插件不用读写 T
   assert.equal(h.api.toolSkillsFor('wrongbook_lookup'), null, '插件卸载后解锁 Skill 撤销')
 })
 
+test('registerTool 统一注册插件工具与元信息，并在插件卸载或失败时整体回滚', { skip: !cordis }, async t => {
+  const registered = new Map()
+  const mockTools = {
+    register(def, opts) {
+      registered.set(def.name, { def, opts })
+      return () => registered.delete(def.name)
+    }
+  }
+  const h = await harness(t, { isControlledTool: name => name === 'tavern_read_variables', toolInstructions: true })
+  h.root.provide('tools', mockTools)
+  let tavern
+  const fiber = await h.root.plugin({ name: 'dice-unified', inject: ['tavern'], apply(ctx) {
+    tavern = ctx.tavern
+  } })
+  await tick()
+
+  assert.throws(() => tavern.registerTool({ name: 'tavern_read_variables', execute: async () => 'no' }), /插件自己/)
+  assert.throws(() => tavern.registerTool({ name: 'bad_tool', execute: async () => 'no', instruction: '需配 modes' }), /同时提供 modes/)
+
+  const whenFn = async ({ agent }) => agent?.session?.id === 'game-1'
+  const dispose = tavern.registerTool({
+    name: 'unified_probe',
+    description: '统一注册测试工具',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => 'ok',
+    modes: ['story'],
+    instruction: ({ gameId }) => '提示:' + gameId,
+    skills: ['probe-skill'],
+    network: 'search',
+    when: whenFn
+  })
+  await tick()
+
+  assert.ok(registered.has('unified_probe'), '应注册到宿主 tools 服务')
+  assert.equal(registered.get('unified_probe').opts.when, whenFn)
+  assert.deepEqual(h.api.toolModesFor('unified_probe'), ['story'])
+  assert.deepEqual(await h.api.playPluginToolNames('game-1', 'story'), new Set(['unified_probe']))
+  assert.deepEqual(await h.api.toolInstructionSections('game-1', ['unified_probe']), [{ name: 'tavern-plugin:dice-unified:unified_probe', text: '提示:game-1' }])
+  assert.deepEqual(h.api.toolSkillsFor('unified_probe'), ['probe-skill'])
+  assert.equal(h.api.toolNetworkFor('unified_probe'), 'search')
+
+  // 重复注册时回滚，不破坏既有声明
+  assert.throws(() => tavern.registerTool({ name: 'unified_probe', execute: async () => 'dup', modes: ['story'] }), /可见范围已被设置/)
+  assert.ok(registered.has('unified_probe'))
+
+  // 手动释放会清理全部四项声明
+  dispose()
+  await tick()
+  assert.equal(registered.has('unified_probe'), false)
+  assert.equal(h.api.toolModesFor('unified_probe'), null)
+  assert.equal(h.api.toolSkillsFor('unified_probe'), null)
+  assert.equal(h.api.toolNetworkFor('unified_probe'), undefined)
+
+  // 插件卸载时自动清理全部四项声明
+  tavern.registerTool({
+    name: 'unified_auto_clean',
+    execute: async () => 'ok',
+    modes: ['play'],
+    skills: ['auto-skill'],
+    network: 'fetch'
+  })
+  await tick()
+  assert.ok(registered.has('unified_auto_clean'))
+  fiber.dispose()
+  await tick()
+  assert.equal(registered.has('unified_auto_clean'), false, '插件卸载后工具应从宿主移除')
+  assert.equal(h.api.toolModesFor('unified_auto_clean'), null)
+  assert.equal(h.api.toolSkillsFor('unified_auto_clean'), null)
+  assert.equal(h.api.toolNetworkFor('unified_auto_clean'), undefined)
+})
+
 test('配音渠道：插件注册的渠道带上归属并通知语音服务接入，合成超时或出错记入插件错误；synthesizeSpeech 经语音服务合成', { skip: !cordis }, async t => {
   const lines = []
   let changes = 0

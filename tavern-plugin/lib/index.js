@@ -316,7 +316,7 @@ import { installWorldbookHost } from './host/worldbook.js'
 import { resolveHostToolSchemas } from './host/tools.js'
 import { hasWorldbookCooldownHistory } from './domain/worldbook-auto-injection.js'
 import { normalizeDisabledForegroundTools, QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL, WORLDBOOK_ACCESS_TOOLS, WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_RUNTIME_TOOLS, WORKBENCH_UPDATE_LOREBOOK_TOOL } from './domain/foreground-tools.js'
-import { playPluginTools } from './domain/play-request-policy.js'
+import { resolvePlayPluginCatalog } from './domain/play-request-policy.js'
 import {
   createBackgroundTaskCoordinator,
   isOpeningAwaitingSettlement
@@ -1110,10 +1110,6 @@ export async function apply(ctx) {
       return updateChat(chat.id, adoptConversationConfiguration, { source: 'background-config.adopt' })
     }
   })
-  // Plugin/extra tools last seen in a play request, per game. The settings
-  // switches need the real model-facing tools; a game shows them after its
-  // first request.
-  const foregroundExtraTools = new Map()
   function extraToolEntry(tool) {
     return { name: tool.name, label: tool.name,
       description: String(tool.description || '').replace(/\s+/g, ' ').trim().slice(0, 240) || '插件注册的前台工具。' }
@@ -4064,16 +4060,14 @@ export async function apply(ctx) {
         if (!declared.size) return []
         const agent = agentRegistry.get(sessionId)
         const session = sessionStore.get(sessionId) || agent?.session
-        const tools = await resolveHostToolSchemas(ctx.tools, {
-          agent,
-          session,
-          sessionId,
-          fallback: () => foregroundExtraTools.get(String(sessionId))
+        const tools = await resolveHostToolSchemas(ctx.tools, { agent, session, sessionId })
+        const catalog = await resolvePlayPluginCatalog({
+          tools,
+          declared,
+          controlled: controlledToolNames,
+          unlock: names => skillGatedTools(names, session)
         })
-        const plugins = playPluginTools(tools, declared, controlledToolNames)
-        const unlocked = new Set(await skillGatedTools(plugins.map(tool => tool.name), session))
-        return plugins
-          .filter(tool => unlocked.has(tool.name))
+        return catalog
           .map(extraToolEntry)
           .sort((left, right) => left.name.localeCompare(right.name))
       } catch { return [] }
@@ -4521,12 +4515,6 @@ export async function apply(ctx) {
       },
       pluginToolsUnlocked: function (sessionId, names) {
         return skillGatedTools(names, sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session)
-      },
-      // Cache the plugin/extra tools that reached a play request. The settings
-      // panel reads this map; Tavern's own tools come from the static catalog.
-      recordTools: function (sessionId, tools) {
-        foregroundExtraTools.set(String(sessionId), tools)
-        if (foregroundExtraTools.size > 300) foregroundExtraTools.delete(foregroundExtraTools.keys().next().value)
       },
       cardPersonaText: function () { return activeCardPersonaText(tavernSettings.snapshot()) },
       cardReferencePrompt: function () { return runtimePrompt('card-reference') },

@@ -1582,6 +1582,90 @@ export function createTavernPluginApi(deps) {
       return register.call(this, toolSkillGates, name, { owner: ownerOf(this), skills: [...new Set(skills)] }, 'tavern.toolSkills()', '工具 ' + name + ' 的解锁 Skill 已被设置')
     },
 
+    // Unified plugin tool registration: binds the DSH tool definition + `when` predicate
+    // together with Tavern's mode/instruction/skill/network declarations under the
+    // calling plugin's lifecycle so unloading cleans up everything at once.
+    registerTool({ name, description, parameters, output, execute, timeoutMs, modes, instruction, skills, network, when } = {}) {
+      if (typeof name !== 'string' || !/^[A-Za-z0-9_.:-]{1,120}$/.test(name) || reservedToolNames.has(name) || name === 'web_fetch' || deps.isControlledTool?.(name)) {
+        throw new TypeError('registerTool 只能注册插件自己的工具')
+      }
+      if (typeof execute !== 'function') throw new TypeError('execute 必须是函数')
+      if (when !== undefined && typeof when !== 'function') throw new TypeError('when 必须是函数')
+      if (instruction !== undefined && modes === undefined) throw new TypeError('声明 instruction 时必须同时提供 modes')
+      if (modes !== undefined && (!Array.isArray(modes) || !modes.length || modes.some(mode => !TOOL_MODES.includes(mode)))) {
+        throw new TypeError('modes 只能包含 play、card、story 或 script')
+      }
+      if (instruction !== undefined) textOrFunction(instruction)
+      if (skills !== undefined && (!Array.isArray(skills) || !skills.length || skills.some(skill => typeof skill !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill) || skill.length > 64))) {
+        throw new TypeError('skills 需要至少一个 Skill 名称（小写字母、数字和连字符）')
+      }
+      if (network !== undefined && !['search', 'fetch'].includes(network)) {
+        throw new TypeError('network 只能是 search 或 fetch')
+      }
+      const owner = ownerOf(this)
+      const toolOutput = output || {
+        schema: { type: 'string' },
+        render: (_args, text) => [{ type: 'text', text: String(text || '') }]
+      }
+      const definition = {
+        name,
+        ...(description !== undefined ? { description } : {}),
+        ...(parameters !== undefined ? { parameters } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        output: toolOutput,
+        execute
+      }
+      const toolOptions = when ? { when } : undefined
+      const hostCtx = deps.ctx
+      const directTools = deps.tools || this.ctx?.tools
+
+      return owned(this, () => {
+        const disposers = []
+        const rollback = () => {
+          while (disposers.length) {
+            try { disposers.pop()() } catch {}
+          }
+        }
+        try {
+          if (modes !== undefined) {
+            if (toolScopes.has(name)) throw new Error('工具 ' + name + ' 的可见范围已被设置')
+            toolScopes.set(name, { owner, name, modes: [...new Set(modes)], text: instruction })
+            disposers.push(() => { toolScopes.delete(name) })
+          }
+          if (skills !== undefined) {
+            if (toolSkillGates.has(name)) throw new Error('工具 ' + name + ' 的解锁 Skill 已被设置')
+            toolSkillGates.set(name, { owner, skills: [...new Set(skills)] })
+            disposers.push(() => { toolSkillGates.delete(name) })
+          }
+          if (network !== undefined) {
+            if (toolNetworks.has(name)) throw new Error('工具 ' + name + ' 的联网能力已被声明')
+            toolNetworks.set(name, { owner, capability: network })
+            disposers.push(() => { toolNetworks.delete(name) })
+          }
+          if (deps.tools && typeof deps.tools.register === 'function') {
+            const offTool = deps.tools.register(definition, toolOptions)
+            if (typeof offTool === 'function') disposers.push(offTool)
+          } else if (typeof hostCtx?.inject === 'function') {
+            const fork = hostCtx.inject(['tools'], scoped => {
+              if (!scoped?.tools || typeof scoped.tools.register !== 'function') return
+              const offTool = scoped.tools.register(definition, toolOptions)
+              if (typeof scoped.effect === 'function' && typeof offTool === 'function') {
+                scoped.effect(() => offTool)
+              }
+            })
+            disposers.push(() => { fork?.dispose?.() })
+          } else if (directTools && typeof directTools.register === 'function') {
+            const offTool = directTools.register(definition, toolOptions)
+            if (typeof offTool === 'function') disposers.push(offTool)
+          }
+        } catch (err) {
+          rollback()
+          throw err
+        }
+        return rollback
+      }, 'tavern.registerTool()')
+    },
+
     // A directory of the plugin's own skills (<dir>/<name>/SKILL.md), read-only, after Tavern's built-in ones.
     skillSource({ dir, role = 'card' } = {}) {
       const owner = ownerOf(this)

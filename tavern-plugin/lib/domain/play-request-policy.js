@@ -19,11 +19,18 @@ export function playPluginTools(tools, declared, controlled) {
   return tools.filter(tool => typeof tool?.name === 'string' && declared.has(tool.name) && !controlled.has(tool.name))
 }
 
-export async function selectPlayTools({ tools, visible, declared, controlled, disabled, unlock }) {
+// Single source of truth for play-eligible plugin tools (shared by foreground request
+// assembly and the conversation settings catalog).
+export async function resolvePlayPluginCatalog({ tools, declared, controlled, unlock }) {
   const plugins = playPluginTools(tools, declared, controlled)
+  if (!plugins.length) return []
   const names = plugins.map(tool => tool.name)
   const unlocked = new Set(unlock ? await unlock(names) : names)
-  const catalog = plugins.filter(tool => unlocked.has(tool.name))
+  return plugins.filter(tool => unlocked.has(tool.name))
+}
+
+export async function selectPlayTools({ tools, visible, declared, controlled, disabled, unlock }) {
+  const catalog = await resolvePlayPluginCatalog({ tools, declared, controlled, unlock })
   const off = new Set(normalizeDisabledForegroundTools(disabled))
   const allowed = new Set(catalog.map(tool => tool.name).filter(name => !off.has(name)))
   return { catalog, tools: tools.filter(tool => visible.has(tool?.name) || allowed.has(tool?.name)) }

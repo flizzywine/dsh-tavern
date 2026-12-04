@@ -472,7 +472,7 @@ export function apply(ctx) {
   if (!tavern || typeof tavern !== 'object') return
 
   let runtimeLlm = null
-  let runtimeTools = null
+  let agentToolRegistered = false
   if (typeof ctx?.inject === 'function') {
     try {
       ctx.inject(['llm'], scoped => {
@@ -867,221 +867,228 @@ export function apply(ctx) {
     return Boolean(settings.enabled && settings.autoCheck && multiCfg.enabled && multiCfg.mode === 'agent-tool')
   }
 
-  function registerAgentDiceTool(tools) {
+  const executeAgentRoll = async (args = {}, execCtx = {}) => {
+    const gameId = String(execCtx?.agent?.session?.id || args?.gameId || lastActiveGameId || '').trim()
+    if (!gameId) throw new Error('无法定位当前对话会话')
+    if (!await isAgentDiceToolActive(gameId)) {
+      throw new Error('当前对话未开启「单回合多判定 · Agent 实时真骰工具」')
+    }
+    const globalStore = await readGlobal()
+    const game = await readGame(gameId, globalStore.settings.rule)
+    const settings = effectiveSettings(globalStore, game)
+    const multiCfg = normalizeMultiCheckSettings(settings)
+    const activeRule = normalizeRule(settings.rule)
+    const profile = profileOf(game, activeRule)
+
+    let pending = pendingByGame.get(gameId)
+    const storyTurn = pending?.turn || (await readLiveLatestTurn(gameId)) || (toInt(game.lastTurn, 0) + 1)
+    if (!pending || Number(pending.turn) !== Number(storyTurn)) {
+      pending = {
+        gameId,
+        turn: storyTurn,
+        rawTurn: storyTurn,
+        input: '',
+        inputHash: '',
+        injection: '',
+        roll: null,
+        rolls: [],
+        judged: null,
+        fateTape: null,
+        encounterRoll: null,
+        revealTiming: settings.revealTiming || 'immediate',
+        damperUsed: false,
+        damperShiftResult: null,
+        rerollCount: 0,
+        forceReroll: false,
+        setupRequiredReason: '',
+        settings,
+        characterProfile: profile,
+        animation: settings.animation,
+        createdAt: Date.now()
+      }
+      pendingByGame.set(gameId, pending)
+    }
+
+    const existingRolls = normalizeRollList(pending)
+    if (existingRolls.length >= multiCfg.maxChecks) {
+      return JSON.stringify({
+        ok: false,
+        code: 'MAX_CHECKS_REACHED',
+        message: `本回合已达到最多 ${multiCfg.maxChecks} 次检定上限，请勿再掷骰，直接顺畅收束剧情。`,
+        used: existingRolls.length,
+        max: multiCfg.maxChecks
+      })
+    }
+
+    const attempt = String(args?.attempt || args?.action || '').trim().slice(0, 120)
+    if (!attempt) throw new Error('attempt 不能为空，请简述本次要判定的具体行动')
+
+    const domainKey = String(args?.domain || args?.skill || '').trim()
+    const resolvedDomain = resolveDomainChoice(profile, domainKey)
+    const effectiveCap = resolveEffectiveCapability({
+      profileDomain: resolvedDomain,
+      capability: null,
+      fallbackSkillBonus: 0,
+      rule: activeRule
+    })
+    const requestedDiff = normalizeDifficulty(args?.difficulty || 'moderate')
+    // 反讨好护栏：若无明确说明极易，限制 Agent 自填的最低难度不低于 easy
+    const safeDiff = requestedDiff === 'trivial' && existingRolls.length > 0 ? 'easy' : requestedDiff
+    const category = resolvedDomain?.category || 'physical'
+    const checkName = (resolvedDomain?.kind === 'domain' ? resolvedDomain.name : '')
+      || resolvedDomain?.name
+      || String(args?.check || domainKey || '突发行动').replace(/检定$/, '').slice(0, 16)
+      || '突发行动'
+    const skillId = resolvedDomain?.kind === 'trait'
+      ? String(resolvedDomain.trait.id)
+      : (resolvedDomain?.kind === 'domain' ? domainKey : 'general')
+    const hidden = Boolean(settings.allowHidden && (args?.hidden === true || resolvedDomain?.hidden || category === 'insight'))
+    const checkType = settings.contestEnabled !== false && !hidden && args?.checkType === 'contest'
+      ? 'contest'
+      : 'normal'
+    const toneBonus = TONE_BIAS_BONUS[settings.toneBias] || 0
+
+    const nextRoll = rollCheck({
+      rule: activeRule,
+      checkType,
+      allowAutoSuccess: settings.autoSuccessEnabled !== false,
+      skillId,
+      skillName: checkName,
+      check: checkName,
+      skillBonus: effectiveCap.bonus,
+      difficulty: safeDiff,
+      modifier: toneBonus,
+      hidden,
+      rivalName: typeof args?.rivalName === 'string' ? args.rivalName : undefined,
+      attempt,
+      reason: `Agent 实时真骰 #${existingRolls.length + 1}`,
+      stakes: '按真骰五档裁定实时兑现后续剧情'
+    })
+    nextRoll.index = existingRolls.length + 1
+    nextRoll.sourceKind = 'agent-tool'
+    nextRoll.judgeSource = 'agent-tool'
+    nextRoll.modifierBreakdown = {
+      skillBonus: effectiveCap.bonus,
+      capabilityBreakdown: {
+        baseTraitTier: effectiveCap.baseTraitTier,
+        baseTraitBonus: effectiveCap.baseTraitBonus,
+        tempStateBonus: effectiveCap.tempStateBonus
+      },
+      edgeBonus: 0,
+      varModifier: 0,
+      matchedVars: [],
+      toneBonus,
+      resistanceFactors: []
+    }
+
+    const nextRolls = [...existingRolls, nextRoll]
+    pending.rolls = nextRolls
+    if (!pending.roll) pending.roll = nextRolls[0]
+
+    await tavern.publishState?.({
+      gameId,
+      name: 'live-roll',
+      data: {
+        id: `${storyTurn}-${nextRoll.rolledAt}-tool-${nextRolls.length}`,
+        turn: storyTurn,
+        kind: 'check',
+        roll: nextRoll,
+        rolls: nextRolls,
+        revealTiming: settings.revealTiming || 'immediate',
+        animation: settings.animation,
+        emittedAt: Date.now()
+      }
+    }).catch(() => {})
+    await tavern.publishState?.({
+      gameId,
+      name: 'turn-check',
+      data: { turn: storyTurn, at: Date.now(), hasRoll: true, count: nextRolls.length, streaming: true }
+    }).catch(() => {})
+
+    return JSON.stringify({
+      ok: true,
+      index: nextRoll.index,
+      totalUsed: nextRolls.length,
+      maxChecks: multiCfg.maxChecks,
+      check: nextRoll.check,
+      attempt: nextRoll.attempt,
+      rule: nextRoll.rule,
+      difficulty: nextRoll.difficulty,
+      difficultyLabel: nextRoll.difficultyLabel,
+      dice: nextRoll.dice,
+      skillBonus: nextRoll.skillBonus,
+      total: nextRoll.total,
+      target: nextRoll.target,
+      tier: nextRoll.tier,
+      tierLabel: nextRoll.tierLabel,
+      hidden: nextRoll.hidden,
+      contest: nextRoll.contest || null,
+      guidance: buildTurnInjection(nextRoll)
+    })
+  }
+
+  const agentDiceToolSpec = {
+    name: AGENT_DICE_TOOL_NAME,
+    description: '在叙事展开中为额外的独立高风险行动或突发次生判定（陷阱、伏兵、二次交锋等）实时投掷密码学真骰并返回五档裁定。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['attempt'],
+      properties: {
+        attempt: { type: 'string', description: '本次需要裁定的具体行动或应对（不超过 40 字）' },
+        domain: { type: 'string', description: '最贴合的能力名或通用能力域（如 潜行/察觉/说服/体魄/技艺/意志）' },
+        difficulty: { type: 'string', enum: ['trivial', 'easy', 'moderate', 'hard', 'extreme'], description: '客观难度档位' },
+        checkType: { type: 'string', enum: ['normal', 'contest'], description: '常规检定或与对手正面交锋对抗' },
+        hidden: { type: 'boolean', description: '感知/洞察类暗骰设为 true' },
+        rivalName: { type: 'string', description: '双边交锋时的对手名称（可选）' }
+      }
+    },
+    output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text: String(text || '') }] },
+    execute: executeAgentRoll,
+    modes: ['story'],
+    async instruction({ gameId } = {}) {
+      if (!await isAgentDiceToolActive(gameId)) return ''
+      const globalStore = await readGlobal()
+      const game = await readGameView(gameId, globalStore.settings.rule)
+      const settings = effectiveSettings(globalStore, game)
+      const multiCfg = normalizeMultiCheckSettings(settings)
+      return [
+        `【命运之骰 · Agent 实时真骰工具（${AGENT_DICE_TOOL_NAME}）】`,
+        `- 本轮主行动已由系统发前裁定（若存在）；仅当玩家输入还包含其他独立高风险行动，或剧情展开中突发陷阱、伏兵、二次对抗等不确定风险时，调用 ${AGENT_DICE_TOOL_NAME} 现掷密码学真骰。`,
+        `- 每回合总检定次数上限为 ${multiCfg.maxChecks} 次（含主检定），日常动作或纯描写禁止调用。`,
+        '- 必须严格按工具返回的五档裁定（大成功/成功/代价成功/失败/大失败）续写剧情，严禁篡改结果或在正文写出骰点数字与规则字眼。'
+      ].join('\n')
+    },
+    when: async ({ agent, signal } = {}) => {
+      if (signal?.aborted) return false
+      const active = await isAgentDiceToolActive(agent?.session?.id).catch(() => false)
+      return !signal?.aborted && active
+    }
+  }
+
+  function registerLegacyAgentDiceTool(tools) {
     if (!tools || typeof tools.register !== 'function') return null
     const disposers = []
     if (typeof tavern.toolModes === 'function') {
       try {
         const offScope = tavern.toolModes({
-          name: AGENT_DICE_TOOL_NAME,
-          modes: ['story'],
-          async instruction({ gameId } = {}) {
-            if (!await isAgentDiceToolActive(gameId)) return ''
-            const globalStore = await readGlobal()
-            const game = await readGameView(gameId, globalStore.settings.rule)
-            const settings = effectiveSettings(globalStore, game)
-            const multiCfg = normalizeMultiCheckSettings(settings)
-            return [
-              `【命运之骰 · Agent 实时真骰工具（${AGENT_DICE_TOOL_NAME}）】`,
-              `- 本轮主行动已由系统发前裁定（若存在）；仅当玩家输入还包含其他独立高风险行动，或剧情展开中突发陷阱、伏兵、二次对抗等不确定风险时，调用 ${AGENT_DICE_TOOL_NAME} 现掷密码学真骰。`,
-              `- 每回合总检定次数上限为 ${multiCfg.maxChecks} 次（含主检定），日常动作或纯描写禁止调用。`,
-              '- 必须严格按工具返回的五档裁定（大成功/成功/代价成功/失败/大失败）续写剧情，严禁篡改结果或在正文写出骰点数字与规则字眼。'
-            ].join('\n')
-          }
+          name: agentDiceToolSpec.name,
+          modes: agentDiceToolSpec.modes,
+          instruction: agentDiceToolSpec.instruction
         })
         if (typeof offScope === 'function') disposers.push(offScope)
       } catch {}
     }
-
-    const executeAgentRoll = async (args = {}, execCtx = {}) => {
-      const gameId = String(execCtx?.agent?.session?.id || args?.gameId || lastActiveGameId || '').trim()
-      if (!gameId) throw new Error('无法定位当前对话会话')
-      if (!await isAgentDiceToolActive(gameId)) {
-        throw new Error('当前对话未开启「单回合多判定 · Agent 实时真骰工具」')
-      }
-      const globalStore = await readGlobal()
-      const game = await readGame(gameId, globalStore.settings.rule)
-      const settings = effectiveSettings(globalStore, game)
-      const multiCfg = normalizeMultiCheckSettings(settings)
-      const activeRule = normalizeRule(settings.rule)
-      const profile = profileOf(game, activeRule)
-
-      let pending = pendingByGame.get(gameId)
-      const storyTurn = pending?.turn || (await readLiveLatestTurn(gameId)) || (toInt(game.lastTurn, 0) + 1)
-      if (!pending || Number(pending.turn) !== Number(storyTurn)) {
-        pending = {
-          gameId,
-          turn: storyTurn,
-          rawTurn: storyTurn,
-          input: '',
-          inputHash: '',
-          injection: '',
-          roll: null,
-          rolls: [],
-          judged: null,
-          fateTape: null,
-          encounterRoll: null,
-          revealTiming: settings.revealTiming || 'immediate',
-          damperUsed: false,
-          damperShiftResult: null,
-          rerollCount: 0,
-          forceReroll: false,
-          setupRequiredReason: '',
-          settings,
-          characterProfile: profile,
-          animation: settings.animation,
-          createdAt: Date.now()
-        }
-        pendingByGame.set(gameId, pending)
-      }
-
-      const existingRolls = normalizeRollList(pending)
-      if (existingRolls.length >= multiCfg.maxChecks) {
-        return JSON.stringify({
-          ok: false,
-          code: 'MAX_CHECKS_REACHED',
-          message: `本回合已达到最多 ${multiCfg.maxChecks} 次检定上限，请勿再掷骰，直接顺畅收束剧情。`,
-          used: existingRolls.length,
-          max: multiCfg.maxChecks
-        })
-      }
-
-      const attempt = String(args?.attempt || args?.action || '').trim().slice(0, 120)
-      if (!attempt) throw new Error('attempt 不能为空，请简述本次要判定的具体行动')
-
-      const domainKey = String(args?.domain || args?.skill || '').trim()
-      const resolvedDomain = resolveDomainChoice(profile, domainKey)
-      const effectiveCap = resolveEffectiveCapability({
-        profileDomain: resolvedDomain,
-        capability: null,
-        fallbackSkillBonus: 0,
-        rule: activeRule
-      })
-      const requestedDiff = normalizeDifficulty(args?.difficulty || 'moderate')
-      // 反讨好护栏：若无明确说明极易，限制 Agent 自填的最低难度不低于 easy
-      const safeDiff = requestedDiff === 'trivial' && existingRolls.length > 0 ? 'easy' : requestedDiff
-      const category = resolvedDomain?.category || 'physical'
-      const checkName = (resolvedDomain?.kind === 'domain' ? resolvedDomain.name : '')
-        || resolvedDomain?.name
-        || String(args?.check || domainKey || '突发行动').replace(/检定$/, '').slice(0, 16)
-        || '突发行动'
-      const skillId = resolvedDomain?.kind === 'trait'
-        ? String(resolvedDomain.trait.id)
-        : (resolvedDomain?.kind === 'domain' ? domainKey : 'general')
-      const hidden = Boolean(settings.allowHidden && (args?.hidden === true || resolvedDomain?.hidden || category === 'insight'))
-      const checkType = settings.contestEnabled !== false && !hidden && args?.checkType === 'contest'
-        ? 'contest'
-        : 'normal'
-      const toneBonus = TONE_BIAS_BONUS[settings.toneBias] || 0
-
-      const nextRoll = rollCheck({
-        rule: activeRule,
-        checkType,
-        allowAutoSuccess: settings.autoSuccessEnabled !== false,
-        skillId,
-        skillName: checkName,
-        check: checkName,
-        skillBonus: effectiveCap.bonus,
-        difficulty: safeDiff,
-        modifier: toneBonus,
-        hidden,
-        rivalName: typeof args?.rivalName === 'string' ? args.rivalName : undefined,
-        attempt,
-        reason: `Agent 实时真骰 #${existingRolls.length + 1}`,
-        stakes: '按真骰五档裁定实时兑现后续剧情'
-      })
-      nextRoll.index = existingRolls.length + 1
-      nextRoll.sourceKind = 'agent-tool'
-      nextRoll.judgeSource = 'agent-tool'
-      nextRoll.modifierBreakdown = {
-        skillBonus: effectiveCap.bonus,
-        capabilityBreakdown: {
-          baseTraitTier: effectiveCap.baseTraitTier,
-          baseTraitBonus: effectiveCap.baseTraitBonus,
-          tempStateBonus: effectiveCap.tempStateBonus
-        },
-        edgeBonus: 0,
-        varModifier: 0,
-        matchedVars: [],
-        toneBonus,
-        resistanceFactors: []
-      }
-
-      const nextRolls = [...existingRolls, nextRoll]
-      pending.rolls = nextRolls
-      if (!pending.roll) pending.roll = nextRolls[0]
-
-      await tavern.publishState?.({
-        gameId,
-        name: 'live-roll',
-        data: {
-          id: `${storyTurn}-${nextRoll.rolledAt}-tool-${nextRolls.length}`,
-          turn: storyTurn,
-          kind: 'check',
-          roll: nextRoll,
-          rolls: nextRolls,
-          revealTiming: settings.revealTiming || 'immediate',
-          animation: settings.animation,
-          emittedAt: Date.now()
-        }
-      }).catch(() => {})
-      await tavern.publishState?.({
-        gameId,
-        name: 'turn-check',
-        data: { turn: storyTurn, at: Date.now(), hasRoll: true, count: nextRolls.length, streaming: true }
-      }).catch(() => {})
-
-      return JSON.stringify({
-        ok: true,
-        index: nextRoll.index,
-        totalUsed: nextRolls.length,
-        maxChecks: multiCfg.maxChecks,
-        check: nextRoll.check,
-        attempt: nextRoll.attempt,
-        rule: nextRoll.rule,
-        difficulty: nextRoll.difficulty,
-        difficultyLabel: nextRoll.difficultyLabel,
-        dice: nextRoll.dice,
-        skillBonus: nextRoll.skillBonus,
-        total: nextRoll.total,
-        target: nextRoll.target,
-        tier: nextRoll.tier,
-        tierLabel: nextRoll.tierLabel,
-        hidden: nextRoll.hidden,
-        contest: nextRoll.contest || null,
-        guidance: buildTurnInjection(nextRoll)
-      })
-    }
-
     try {
       const offTool = tools.register({
-        name: AGENT_DICE_TOOL_NAME,
-        description: '在叙事展开中为额外的独立高风险行动或突发次生判定（陷阱、伏兵、二次交锋等）实时投掷密码学真骰并返回五档裁定。',
-        parameters: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['attempt'],
-          properties: {
-            attempt: { type: 'string', description: '本次需要裁定的具体行动或应对（不超过 40 字）' },
-            domain: { type: 'string', description: '最贴合的能力名或通用能力域（如 潜行/察觉/说服/体魄/技艺/意志）' },
-            difficulty: { type: 'string', enum: ['trivial', 'easy', 'moderate', 'hard', 'extreme'], description: '客观难度档位' },
-            checkType: { type: 'string', enum: ['normal', 'contest'], description: '常规检定或与对手正面交锋对抗' },
-            hidden: { type: 'boolean', description: '感知/洞察类暗骰设为 true' },
-            rivalName: { type: 'string', description: '双边交锋时的对手名称（可选）' }
-          }
-        },
-        output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text: String(text || '') }] },
-        execute: executeAgentRoll
-      }, {
-        when: async ({ agent, signal } = {}) => {
-          if (signal?.aborted) return false
-          const active = await isAgentDiceToolActive(agent?.session?.id).catch(() => false)
-          return !signal?.aborted && active
-        }
-      })
+        name: agentDiceToolSpec.name,
+        description: agentDiceToolSpec.description,
+        parameters: agentDiceToolSpec.parameters,
+        output: agentDiceToolSpec.output,
+        execute: agentDiceToolSpec.execute
+      }, { when: agentDiceToolSpec.when })
       if (typeof offTool === 'function') disposers.push(offTool)
     } catch {}
-
     return () => {
       for (const off of disposers) {
         try { off() } catch {}
@@ -1089,16 +1096,25 @@ export function apply(ctx) {
     }
   }
 
-  if (typeof ctx?.inject === 'function') {
+  if (typeof tavern.registerTool === 'function') {
+    try {
+      tavern.registerTool(agentDiceToolSpec)
+      agentToolRegistered = true
+      if (typeof ctx?.effect === 'function') {
+        ctx.effect(() => () => { agentToolRegistered = false })
+      }
+    } catch {}
+  } else if (typeof ctx?.inject === 'function') {
     try {
       ctx.inject(['tools'], scoped => {
-        runtimeTools = scoped?.tools || null
-        const off = registerAgentDiceTool(runtimeTools)
+        const tools = scoped?.tools || null
+        const off = registerLegacyAgentDiceTool(tools)
+        agentToolRegistered = Boolean(tools && typeof tools.register === 'function')
         const cleanup = () => {
           if (typeof off === 'function') {
             try { off() } catch {}
           }
-          runtimeTools = null
+          agentToolRegistered = false
         }
         if (typeof scoped?.effect === 'function') {
           scoped.effect(() => cleanup)
@@ -1107,8 +1123,8 @@ export function apply(ctx) {
       })
     } catch {}
   } else if (ctx?.tools && typeof ctx.tools.register === 'function') {
-    runtimeTools = ctx.tools
-    registerAgentDiceTool(runtimeTools)
+    registerLegacyAgentDiceTool(ctx.tools)
+    agentToolRegistered = true
   }
 
   /**
@@ -2337,7 +2353,7 @@ export function apply(ctx) {
       damper: { available: Boolean(tavern.capabilities?.narrativeDamper), linkage: settings.damperLinkage },
       damperBridgeAvailable: Boolean(tavern.capabilities?.narrativeDamper),
       damperLinkage: settings.damperLinkage,
-      agentToolAvailable: Boolean(runtimeTools && typeof runtimeTools.register === 'function'),
+      agentToolAvailable: agentToolRegistered,
       judgeStatus,
       fate: game.fate,
       pendingEncounter: gameId ? (pendingEncounterByGame.get(gameId) || null) : null,
