@@ -162,6 +162,11 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), [
     'get_character_design', 'get_guide', 'remove_character_design', 'save_character_design', 'set_guide', 'tavern_read_variables', 'tavern_recall_history'
   ])
+  const readSchema = native.requests[0].tools.find(tool => tool.name === 'tavern_read_variables').parameters
+  assert.equal(readSchema.type, 'object')
+  assert.equal(readSchema.additionalProperties, false)
+  assert.deepEqual(Object.keys(readSchema.properties).sort(), ['action', 'cursor', 'limit', 'path', 'query'])
+  assert.deepEqual(readSchema.properties.action.enum, ['list', 'search', 'read'])
   const userEvents = native.traceEvents(first.traceSessionId).filter(event => event.type === 'user/message')
   assert.ok(userEvents.some(event => event.data?.source?.kind === 'user' && event.data?.content?.[0]?.text === '从当前剧情继续聊。'))
   assert.ok(userEvents.some(event => event.data?.source?.kind === 'plugin:dsh-tavern' && event.data?.source?.form === 'task-context'

@@ -104,7 +104,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     return [historyTool, {
       ...VARIABLE_READ_TOOL,
       async execute(args) {
-        if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(VARIABLE_READ_TOOL.parameters, key))) {
+        if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(VARIABLE_READ_TOOL.parameters.properties, key))) {
           throw new TypeError('变量查询只接受 action、path、query、cursor、limit')
         }
         await checkAnchor()

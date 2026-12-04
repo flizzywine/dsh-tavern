@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import { dshParameterFields } from './dsh-tool-schema.js'
 import {lastTavernHelperVariables,latestTavernMessageVariableSnapshot} from './tavern-helper-context.js'
 const object=value=>value!==null&&typeof value==='object'
 const type=value=>value===null?'null':Array.isArray(value)?'array':typeof value
@@ -117,17 +118,22 @@ export const VARIABLE_READ_TOOL = {
   name: 'tavern_read_variables',
   description: '查询本局已保存的变量。list 默认列顶层路径和类型，search 按路径名查找，read 读取值、对象的一层内容或长文本的一段。',
   parameters: {
-    action: { type: 'string', enum: ['list', 'search', 'read'] },
-    path: { type: 'string', description: 'stat_data 下的路径，如 /角色/小圆，根目录留空。' },
-    query: { type: 'string', description: 'search 使用的路径关键词。' },
-    cursor: { type: 'string', description: '续读用返回的 cursor，保留原 action、path 和 query。变量变化后重新查询。' },
-    limit: { type: 'integer', description: '每页条数，1–50，默认 20。' }
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      action: { type: 'string', enum: ['list', 'search', 'read'] },
+      path: { type: 'string', description: 'stat_data 下的路径，如 /角色/小圆，根目录留空。' },
+      query: { type: 'string', description: 'search 使用的路径关键词。' },
+      cursor: { type: 'string', description: '续读用返回的 cursor，保留原 action、path 和 query。变量变化后重新查询。' },
+      limit: { type: 'integer', description: '每页条数，1–50，默认 20。' }
+    }
   }
 }
 
 export function registerVariableReadTool({ tools, defineTool, chatForSession }) {
   tools.register(defineTool({
     ...VARIABLE_READ_TOOL,
+    parameters: dshParameterFields(VARIABLE_READ_TOOL.parameters),
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { report: { type: 'json', required: true } } },
       render: (_args, { report }) => [{ type: 'text', text: renderVariableRead(report) }],
