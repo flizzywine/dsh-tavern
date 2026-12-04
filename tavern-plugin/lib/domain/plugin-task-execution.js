@@ -3,6 +3,7 @@ import { bounded, untilAborted } from './plugin-callback.js'
 import { pluginMember, pluginMemberId, pluginMemberPrefix } from './background-members.js'
 import { assertToolParameterKeys } from './tool-schema-keys.js'
 import { HISTORY_RECALL_TOOL, renderHistoryRecall } from './history-recall.js'
+import { VARIABLE_READ_TOOL, renderVariableRead } from './read-variables.js'
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{2,47}$/
 export const MAX_PLUGIN_TASK_TOOL_RESULT = 20000
@@ -21,7 +22,7 @@ const TASK_HISTORY_TOOL = {
 function taskKey(owner, name) { return owner + ':' + name }
 
 /** Own task runs, cancellation, version watches and write authority. Registrations stay with the plugin API. */
-export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory,
+export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory, readTaskVariables,
   requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks }) {
   const taskRuns = new Map(), phasesRan = new Set(), versionWatches = new Set()
   const taskContext = new AsyncLocalStorage()
@@ -68,7 +69,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     return byName
   }
 
-  async function taskHistoryTool(sessionId, anchor, signal) {
+  async function taskReadTools(sessionId, anchor, signal, variableRead) {
     if (typeof recallTaskHistory !== 'function') throw new Error('当前 Tavern 不支持任务历史召回')
     if (!Number.isSafeInteger(anchor?.turn) || anchor.turn < 0 ||
         (anchor.turn === 0 ? anchor.textVersion !== null : typeof anchor.textVersion !== 'string' || !anchor.textVersion)) {
@@ -84,7 +85,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     const current = await checkAnchor()
     const throughTurn = current.settled ? turn : Math.max(0, turn - 1)
     const scope = {}
-    return {
+    const historyTool = {
       ...TASK_HISTORY_TOOL,
       async execute(args) {
         if (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(TASK_HISTORY_TOOL.parameters.properties, key))) {
@@ -99,9 +100,22 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         return renderHistoryRecall(result, { referenceOnly: true })
       }
     }
+    if (!variableRead || typeof readTaskVariables !== 'function') return [historyTool]
+    return [historyTool, {
+      ...VARIABLE_READ_TOOL,
+      async execute(args) {
+        if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(VARIABLE_READ_TOOL.parameters.properties, key))) {
+          throw new TypeError('变量查询只接受 action、path、query、cursor、limit')
+        }
+        await checkAnchor()
+        const report = await readTaskVariables(sessionId, args)
+        await checkAnchor()
+        return renderVariableRead(report, { showTurn: true })
+      }
+    }]
   }
 
-  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall, preset, idleTimeoutMs } = {}, { writingPreparation, onToolResult } = {}) {
+  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall, variableRead, preset, idleTimeoutMs } = {}, { writingPreparation, onToolResult } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -144,11 +158,16 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     const systemPrompt = prefix ? prefix.system : system
     const byName = prefix ? new Map(prefix.tools) : checkTools(tools)
     let recallTool
+    if (variableRead !== undefined && typeof variableRead !== 'boolean') throw new TypeError('variableRead 必须是布尔值')
+    if (variableRead && historyRecall === undefined) throw new Error('variableRead 需要 historyRecall 的正文版本')
     if (historyRecall !== undefined) {
       if (systemPrompt === undefined || writingPreparation) throw new Error('historyRecall 需要独立系统提示词的插件任务')
-      recallTool = await taskHistoryTool(game.sessionId, historyRecall, signal)
-      if (byName.has(recallTool.name)) throw new Error('工具名 ' + recallTool.name + ' 已被占用')
-      byName.set(recallTool.name, recallTool)
+      const readTools = await taskReadTools(game.sessionId, historyRecall, signal, variableRead)
+      recallTool = readTools[0]
+      for (const tool of readTools) {
+        if (byName.has(tool.name)) throw new Error('工具名 ' + tool.name + ' 已被占用')
+        byName.set(tool.name, tool)
+      }
     }
     const callLimit = Number.isSafeInteger(Number(maxToolCalls)) ? Math.max(1, Math.min(32, Number(maxToolCalls))) : MAX_TOOL_CALLS_PER_TASK
     let calls = 0

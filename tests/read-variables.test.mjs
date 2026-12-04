@@ -17,6 +17,23 @@ test('默认目录分页且不泄露值，层级读取、null与缺失分开',()
  assert.equal(readVariables(c,{action:'read',path:'/不存在'}).found,false)
  assert.equal(readVariables(c,{action:'read',path:'/$meta'}).found,false)
 })
+test('导演查询跳过未结算和失败楼层，注明数值所属轮次', () => {
+  const floor = (turn, rank, mvu) => ({ role: 'assistant', turn, mvu, variables: [{ stat_data: { rank } }] })
+  const query = { action: 'read', path: '/rank' }
+  const saved = floor(2, 30, { receipt: { status: 'updated' } })
+  for (const status of ['pending', 'failed', 'partial', 'stale']) {
+    const c = { ...chat({}), settleStatus: status, messages: [
+      floor(1, 28), saved, floor(3, 99, { receipt: { status: status === 'failed' ? 'error' : status } })
+    ] }
+    assert.equal(readVariables(c, query).value, 99)
+    const result = readVariables(c, query, { settledOnly: true })
+    assert.equal(result.value, 30)
+    assert.equal(result.turn, 2)
+    assert.match(renderVariableRead(result, { showTurn: true }), /第 2 轮保存的变量/)
+  }
+  assert.equal(readVariables({ ...chat({}), messages: [] }, query, { settledOnly: true }).available, false)
+})
+
 test('搜索扫描有界且分页不丢结果，游标隔离快照、会话与查询',()=>{
  const c=chat(Object.fromEntries(Array.from({length:3001},(_,i)=>['字段'+i,i])))
  const first=readVariables(c,{action:'search',query:'3000'})

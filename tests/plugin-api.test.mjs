@@ -1477,6 +1477,37 @@ test('独立插件任务的原生历史召回只读本局已完成正文，版�
   await assert.rejects(tavern.runTask({ ...task, historyRecall }), /正文版本已不是当前显示的版本/)
 })
 
+test('独立任务按需查本局变量，查询期间改写正文时拒绝返回', { skip: !cordis }, async t => {
+  let summary = { sessionId: 'game-1', turn: 3, key: 'key-3', settled: true }
+  let reads = 0
+  const h = await harness(t, {
+    readTurnState: async () => summary,
+    recallTaskHistory: async () => ({}),
+    async readTaskVariables(sessionId, args) {
+      assert.equal(sessionId, 'game-1')
+      reads++
+      if (args.path === '/rewrite') summary = { ...summary, key: 'rewritten' }
+      return { available: true, found: true, turn: 3, path: args.path, value: 30 }
+    },
+    async runTask({ prompt, tools, call }) {
+      assert.equal(tools.some(tool => tool.name === 'tavern_read_variables'), prompt !== '无变量工具')
+      if (prompt === '无变量工具') return { text: '正文资料' }
+      assert.match(await call('tavern_read_variables', { gameId: 'another-game' }), /变量查询只接受/)
+      return { text: await call('tavern_read_variables', { path: prompt }) }
+    }
+  })
+  let tavern
+  await h.root.plugin({ name: 'variable-reader', inject: ['tavern'], apply(ctx) { tavern = ctx.tavern } })
+  const task = { gameId: 'game-1', system: '只读剧情资料', prompt: '无变量工具' }
+  const historyRecall = { turn: 3, textVersion: 'key-3' }
+  await tavern.runTask({ ...task, historyRecall })
+  assert.equal(reads, 0)
+  await assert.rejects(tavern.runTask({ ...task, variableRead: true }), /需要 historyRecall/)
+  assert.match((await tavern.runTask({ ...task, historyRecall, variableRead: true, prompt: '/rank' })).text, /第 3 轮保存的变量.*\/rank 为 30。/s)
+  assert.match((await tavern.runTask({ ...task, historyRecall, variableRead: true, prompt: '/rewrite' })).text, /正文版本已不是当前显示的版本/)
+  assert.equal(reads, 2)
+})
+
 test('地图 → 手机：地图插件发布产出并发出自己的事件，手机插件挂上去、读到产出；内置的任务完成事件也能挂', { skip: !cordis }, async t => {
   const { createStoryEvents } = await import('../tavern-plugin/lib/domain/story-events.js')
   const storyEvents = createStoryEvents({ logger: { warn() {} } })
