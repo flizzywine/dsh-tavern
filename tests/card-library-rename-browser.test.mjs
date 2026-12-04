@@ -98,7 +98,7 @@ test('重命名人物卡修改详情和列表里的展示名，保留文件路�
   assert.deepEqual(errors, [])
 })
 
-test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的播放图标', async t => {
+test('人物卡详情点击封面查看大图，独立的「开始游玩」按钮在宽屏居右、窄屏通栏且触发开局', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', hasImage: true, tags: [] }
   const coverImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
   const browser = await chromium.launch(browserOptions)
@@ -123,19 +123,46 @@ test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的�
   await play.waitFor()
   await tags.waitFor()
   assert.equal(await play.innerText(), '开始游玩')
-  for (const [width, coverWidth] of [[1100, 192], [520, 120], [320, 120]]) {
+  const hero = page.locator('.dsh-card-hero')
+  for (const [width, coverWidth, narrow] of [[1100, 192, false], [520, 120, true], [375, 120, true], [320, 120, true]]) {
     await page.setViewportSize({ width, height: 850 })
-    const [coverBox, playBox, glyphBox, tagsBox] = await Promise.all([cover.boundingBox(), play.boundingBox(), glyph.boundingBox(), tags.boundingBox()])
+    const [heroBox, coverBox, playBox, glyphBox, tagsBox] = await Promise.all([hero.boundingBox(), cover.boundingBox(), play.boundingBox(), glyph.boundingBox(), tags.boundingBox()])
     assert.equal(coverBox.width, coverWidth, `cover width at ${width}px`)
     assert.equal(coverBox.height, coverWidth * 4 / 3, `cover keeps its aspect ratio at ${width}px`)
     assert.ok(playBox.width > glyphBox.width && playBox.x + playBox.width <= width, `play button fits inside viewport at ${width}px`)
     assert.ok(glyphBox.x >= playBox.x && glyphBox.x + glyphBox.width <= playBox.x + playBox.width, `play icon sits inside play button at ${width}px`)
     assert.ok(tagsBox.x >= coverBox.x + coverBox.width && tagsBox.x + tagsBox.width <= width, `tags fit beside the cover at ${width}px`)
+    const overlapsCover = !(playBox.x + playBox.width <= coverBox.x || playBox.x >= coverBox.x + coverBox.width || playBox.y + playBox.height <= coverBox.y || playBox.y >= coverBox.y + coverBox.height)
+    assert.equal(overlapsCover, false, `play button must not sit on top of the cover at ${width}px`)
+    if (narrow) {
+      assert.ok(playBox.y >= coverBox.y + coverBox.height, `play button sits below the cover on narrow screen (${width}px)`)
+      assert.ok(Math.abs(playBox.width - heroBox.width) < 1, `play button spans full width on narrow screen (${width}px: ${playBox.width} vs ${heroBox.width})`)
+      assert.ok(playBox.height >= 36, `play button meets mobile tap target height (${width}px)`)
+    } else {
+      assert.ok(playBox.x >= coverBox.x + coverBox.width, `play button sits in the info column beside the cover (${width}px)`)
+      assert.ok(playBox.y >= tagsBox.y + tagsBox.height, `play button sits below tags/counts (${width}px)`)
+      assert.ok(playBox.height >= 36, `play button meets desktop height (${width}px)`)
+    }
   }
-  await cover.click({ position: { x: 12, y: 12 } })
+  await page.setViewportSize({ width: 1100, height: 850 })
+  // Clicking the center of the cover (previously blocked by the centered play button) opens the shared image viewer.
+  await cover.click()
   const viewer = page.getByRole('dialog', { name: card.name, exact: true })
   await viewer.waitFor()
+  await page.keyboard.press('Escape')
+  await viewer.waitFor({ state: 'detached' })
+  // Re-open and close via × button.
+  await cover.click()
+  await viewer.waitFor()
   await viewer.getByRole('button', { name: '关闭', exact: true }).click()
+  await viewer.waitFor({ state: 'detached' })
+  // Re-open and close via backdrop click (wait for the cover image to settle into its fitted transform).
+  await cover.click()
+  await viewer.waitFor()
+  await viewer.locator('img[data-shown="true"]').waitFor()
+  await page.mouse.click(10, 10)
+  await viewer.waitFor({ state: 'detached' })
+  // Standalone 「开始游玩」 button dispatches the original play-card event.
   await page.evaluate(() => {
     window.addEventListener('dsh-tavern-play-card', event => { window.startedCardPath = event.detail.path }, { once: true })
   })
