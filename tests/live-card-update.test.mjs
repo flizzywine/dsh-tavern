@@ -53,7 +53,7 @@ test('a card update fills only the fields this version added: one removed in pla
     assert.deepEqual(next.timeline[0].variables.stat_data,{在场人物:{鹿目圆:{当前服装:'私服',外观描写:'短发'}},世界:{天数:9,天气:'晴'}})
     // A new entry of a collection the card already had comes in too.
     const more = await runtime.prepare(next,card({...opening,世界:{天数:1,天气:'晴'},在场人物:{...opening.在场人物,佐仓杏子:{当前服装:'私服'}}}))
-    assert.deepEqual(Object.keys(more.timeline[0].variables.stat_data.在场人物).sort(),['佐仓杏子','鹿目圆'].sort())
+    assert.deepEqual(Object.keys(more.timeline[0].variables.stat_data.在场人物),['佐仓杏子','鹿目圆'])
   } finally {runtime.dispose()}
 })
 
