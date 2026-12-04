@@ -22,7 +22,7 @@ export function settledVariables(chat,before=chat?.messages?.length??0){
   return {snapshot:lastTavernHelperVariables([], chat?.variables)?.stat_data,turn:0}
 }
 
-export function readVariables(chat,args={}) {
+export function readVariables(chat,args={}, {settledOnly=false}={}) {
   if(!chat||!['story','script'].includes(chat.mode||'story'))throw Error('变量查询仅用于当前游玩会话')
   const action=args.action||'list',query=args.query||''
   let path=args.path||''
@@ -32,7 +32,7 @@ export function readVariables(chat,args={}) {
   if(typeof query!=='string'||query.length>100||action==='search'&&!query.trim())throw Error('search 需要 1–100 字符的 query')
   const limit=args.limit===undefined?20:args.limit
   if(!Number.isInteger(limit)||limit<1||limit>50)throw Error('limit 范围为 1–50')
-  const {snapshot,turn}=currentVariableSnapshot(chat)
+  const {snapshot,turn}=settledOnly ? settledVariables(chat) : currentVariableSnapshot(chat)
   if(!snapshot)return {available:false,message:'当前会话尚无已保存的变量快照',settlement:chat.settleStatus||'idle'}
   const revision=digest([chat.id,chat._storageRevision,snapshot])
   const identity=digest([revision,action,path,query])
@@ -81,7 +81,7 @@ const variableTypeLabels = Object.freeze({
   object: '分组', array: '列表', number: '数字', string: '文本', boolean: '布尔值', null: '空值'
 })
 
-export function renderVariableRead(report) {
+export function renderVariableRead(report, { showTurn = false } = {}) {
   const lines = []
   const waiting = ['pending', 'running', 'waiting-runtime'].includes(report.settlement)
   const failed = ['failed', 'error'].includes(report.settlement)
@@ -89,6 +89,8 @@ export function renderVariableRead(report) {
     const status = waiting ? '本轮结算尚未完成。' : '本轮结算未成功。'
     const saved = Number.isInteger(report.turn) && report.turn > 0 ? `第 ${report.turn} 轮保存的变量` : '最近保存的变量'
     lines.push(status + (report.available ? `以下是${saved}。` : ''))
+  } else if (showTurn && report.available) {
+    lines.push(report.turn > 0 ? `以下是第 ${report.turn} 轮保存的变量。` : '以下是本局保存的初始变量。')
   }
 
   const path = report.path || '变量根目录'
@@ -111,17 +113,21 @@ export function renderVariableRead(report) {
   return lines.join('\n')
 }
 
+export const VARIABLE_READ_TOOL = {
+  name: 'tavern_read_variables',
+  description: '查询本局已保存的变量。list 默认列顶层路径和类型，search 按路径名查找，read 读取值、对象的一层内容或长文本的一段。',
+  parameters: {
+    action: { type: 'string', enum: ['list', 'search', 'read'] },
+    path: { type: 'string', description: 'stat_data 下的路径，如 /角色/小圆，根目录留空。' },
+    query: { type: 'string', description: 'search 使用的路径关键词。' },
+    cursor: { type: 'string', description: '续读用返回的 cursor，保留原 action、path 和 query。变量变化后重新查询。' },
+    limit: { type: 'integer', description: '每页条数，1–50，默认 20。' }
+  }
+}
+
 export function registerVariableReadTool({ tools, defineTool, chatForSession }) {
   tools.register(defineTool({
-    name: 'tavern_read_variables',
-    description: '查询本局已保存的变量。list 默认列顶层路径和类型，search 按路径名查找，read 读取值、对象的一层内容或长文本的一段。',
-    parameters: {
-      action: { type: 'string', enum: ['list', 'search', 'read'] },
-      path: { type: 'string', description: 'stat_data 下的路径，如 /角色/小圆，根目录留空。' },
-      query: { type: 'string', description: 'search 使用的路径关键词。' },
-      cursor: { type: 'string', description: '续读用返回的 cursor，保留原 action、path 和 query。变量变化后重新查询。' },
-      limit: { type: 'integer', description: '每页条数，1–50，默认 20。' }
-    },
+    ...VARIABLE_READ_TOOL,
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { report: { type: 'json', required: true } } },
       render: (_args, { report }) => [{ type: 'text', text: renderVariableRead(report) }],

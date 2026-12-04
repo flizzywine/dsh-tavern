@@ -78,7 +78,7 @@ import { createBoundedHistory, readRecentWindow, readRowsAt, storyContextMessage
 import { createStoryTranscriptReader, storyTranscriptMessageFields } from './domain/story-transcript-reader.js'
 import { createHelperHistoryAccess } from './domain/helper-history-access.js'
 import { isScopedMessages } from './domain/scoped-messages.js'
-import {registerVariableReadTool} from './domain/read-variables.js'
+import { readVariables,registerVariableReadTool} from './domain/read-variables.js'
 import { installBackgroundSessionLifecycle } from './domain/background-session-lifecycle.js'
 import { startLegacySessionRepairs } from './domain/legacy-session-repairs.js'
 import { createGameTitles } from './domain/game-titles.js'
@@ -2913,6 +2913,9 @@ export async function apply(ctx) {
       return view?.aborted ? { aborted: true } : view.pluginRegeneration
     },
     runTask: runPluginTask,
+    async readTaskVariables(sessionId, args) {
+      return readVariables(await readOnlyChatForSession(sessionId), args, { settledOnly: true })
+    },
     async recallTaskHistory(sessionId, args, scope, throughTurn) {
       const chat = await historyRecallChat(sessionId)
       return historyRecall.recall({ ...args, chat, scope, audience: 'background', throughTurn })
