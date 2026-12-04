@@ -274,7 +274,7 @@
             promptField((globalThis.__dshTavernT?.("imageCardWorldbook.5974ed21") ?? "分册"),
               h('select', { className: 'dti-control', 'aria-label': (globalThis.__dshTavernT?.("imageCardWorldbook.5974ed21") ?? "分册"), value: current.id, onChange: event => selectBucket(event.target.value) },
                 buckets.map(bucket => h('option', { key: bucket.id, value: bucket.id },
-                  (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.71932449", { p0: bucket.label || bucket.id, p1: bucket.entries?.length || 0 }) : ((bucket.label || bucket.id) + '（' + (bucket.entries?.length || 0) + ' 条）')))))),
+                  (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.71932449", { p0: (globalThis.__dshTavernI18n?.translateText?.(bucket.label) ?? bucket.label) || bucket.id, p1: bucket.entries?.length || 0 }) : ((bucket.label || bucket.id) + '（' + (bucket.entries?.length || 0) + ' 条）')))))),
             h(WorldbookManageButton, { label: (globalThis.__dshTavernT?.("imageCardWorldbook.8aae8eaa") ?? "分册工具"), disabled: busy, panelId: toolsId,
               expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
           toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
@@ -307,7 +307,7 @@
                 const expanded = event.currentTarget.open
                 setOpen(all => Boolean(all[key]) === expanded ? all : { ...all, [key]: expanded })
               } },
-              worldbookRuleSummary(draft.title, { badge: !draft.enabled ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : draft.mode === 'always' ? '' : draft.mode,
+              worldbookRuleSummary(globalThis.__dshTavernI18n?.translateText?.(draft.title) ?? draft.title, { badge: !draft.enabled ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : draft.mode === 'always' ? '' : draft.mode,
                 sensitive: draft.mode === 'nsfw' || /nsfw|露骨/i.test(draft.title) }),
               h('div', { className: 'dti-worldbook-entry-body' },
                 isEditing ? h(React.Fragment, null,
