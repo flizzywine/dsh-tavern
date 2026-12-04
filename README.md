@@ -1,4 +1,8 @@
 <p align="center">
+  <strong>中文</strong> | <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
 
 > **桌面版支持官方 DeepSeek Harness 0.2.x 和 DSH NEXT**。各平台的安装步骤见[快速开始](#快速开始)。
   <picture>
