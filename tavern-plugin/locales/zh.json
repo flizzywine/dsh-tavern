@@ -8017,6 +8017,7 @@
   "storyDirectorClient.ea4dc267": "插入到队头（下一轮）",
   "storyDirectorClient.ec537c54": "别名",
   "storyDirectorClient.f92a38d1": "在第 {p0} 条之前插入 Guide",
+  "storyDirectorClient.notPlaySession": "这一局不存在或不是游玩对话",
   "storyGraphPanel.0137c348": "降级原因：{p0}",
   "storyGraphPanel.043f90fa": "当前筛选条件下没有世界书条目。",
   "storyGraphPanel.0461e4db": "候选",

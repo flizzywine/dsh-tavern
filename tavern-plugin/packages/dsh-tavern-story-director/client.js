@@ -15,25 +15,25 @@ window.__ModuleLoader__.load({
     const guideLimit = 1600
     const queueLimit = 24
     const characterFieldLimit = 4000
-    const characterFields = [
+    const getCharacterFields = () => [
       ['identity', (globalThis.__dshTavernT?.("storyLedger.0d0b9589") ?? "身份")],
       ['personality', (globalThis.__dshTavernT?.("common.492e0da9") ?? "性格")],
       ['appearance', (globalThis.__dshTavernT?.("imageMain.325f68a1") ?? "外貌")],
       ['speechStyle', (globalThis.__dshTavernT?.("storyDirectorClient.d0969055") ?? "说话方式")],
       ['narrativeRole', (globalThis.__dshTavernT?.("storyDirectorClient.56813910") ?? "剧情作用")]
     ]
-    const promptTemplates = [
+    const getPromptTemplates = () => [
       [(globalThis.__dshTavernT?.("storyDirectorClient.b2b02a52") ?? "讨论后续剧情"), (globalThis.__dshTavernT?.("storyDirectorClient.2cee65c0") ?? "结合当前局势和已有目标，和我讨论接下来几轮的剧情。给我几个可选走向，说说各自的切入点、可能的冲突，以及可以回收的伏笔。")],
       [(globalThis.__dshTavernT?.("storyDirectorClient.1ea4f773") ?? "调控剧情节奏"), (globalThis.__dshTavernT?.("storyDirectorClient.5c392c8f") ?? "和我商量接下来几轮怎么调整节奏。看看哪些发展该加快，哪些该放慢，以及需要留多少铺垫、阻力和角色反应空间。")],
       [(globalThis.__dshTavernT?.("conversationSettings.e751bfb4") ?? "人物设计"), (globalThis.__dshTavernT?.("storyDirectorClient.25587c31") ?? "根据当前剧情和已有设定，为本局需要补充或新登场的重要人物设计完整档案，并保存到本局世界书。先查阅本局世界书和已有人物档案，已有完整设定的直接复用；新设计或修订的人物补全身份、性格、外貌（含日常穿着）、说话方式和剧情作用五项。")]
     ]
 
-    const markdownLabels = { code: { copyLabel: (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"), copiedLabel: (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制"),
-      toolbarLabels: { codeLabel: (globalThis.__dshTavernT?.("storyDirectorClient.33246dda") ?? "代码"), wrapLabel: (globalThis.__dshTavernT?.("stageAssetPackCardUi.156ab43e") ?? "换行"), unwrapLabel: (globalThis.__dshTavernT?.("storyDirectorClient.3c91fb28") ?? "取消换行") } }, footnotes: '' }
+    const getMarkdownLabels = () => ({ code: { copyLabel: (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"), copiedLabel: (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制"),
+      toolbarLabels: { codeLabel: (globalThis.__dshTavernT?.("storyDirectorClient.33246dda") ?? "代码"), wrapLabel: (globalThis.__dshTavernT?.("stageAssetPackCardUi.156ab43e") ?? "换行"), unwrapLabel: (globalThis.__dshTavernT?.("storyDirectorClient.3c91fb28") ?? "取消换行") } }, footnotes: '' })
 
     function Prose({ text, streaming }) {
       if (!text) return null
-      return MarkdownText ? h(MarkdownText, { text, streaming, labels: markdownLabels }) : h('p', null, text)
+      return MarkdownText ? h(MarkdownText, { text, streaming, labels: getMarkdownLabels() }) : h('p', null, text)
     }
 
     const modelKey = selection => selection ? JSON.stringify([selection.provider, selection.model]) : ''
@@ -316,7 +316,7 @@ window.__ModuleLoader__.load({
       async function saveEdit(event) {
         event?.preventDefault()
         if (!editing || disabled) return
-        if (characterFields.some(([key]) => !editing[key].trim())) return
+        if (getCharacterFields().some(([key]) => !editing[key].trim())) return
         const aliases = editing.aliases.split(/[、,，\n]+/).map(item => item.trim()).filter(Boolean)
         const ok = await onSave({
           name: editing.name,
@@ -338,7 +338,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const editReady = Boolean(editing && characterFields.every(([key]) => editing[key].trim()))
+      const editReady = Boolean(editing && getCharacterFields().every(([key]) => editing[key].trim()))
 
       return h('div', { id, className: 'tavern-director-guide tavern-director-queue tavern-director-characters', role: 'region', 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.1a86c16f") ?? "人物档案") },
         h('div', { className: 'tavern-director-queue-head' },
@@ -380,7 +380,7 @@ window.__ModuleLoader__.load({
                             onChange: event => setEditing({ ...editing, aliases: event.currentTarget.value }),
                             onKeyDown: event => { if (event.key === 'Escape') { event.preventDefault(); setEditing(null) } }
                           })),
-                        characterFields.map(([key, label]) => h('label', { key, className: 'tavern-director-character-field' },
+                        getCharacterFields().map(([key, label]) => h('label', { key, className: 'tavern-director-character-field' },
                           h('span', null, label),
                           h('textarea', {
                             value: editing[key], rows: 2, maxLength: characterFieldLimit, disabled,
@@ -794,8 +794,9 @@ window.__ModuleLoader__.load({
         onSave: saveCharacter,
         onRemove: removeCharacter
       })
+      const currentPromptTemplates = getPromptTemplates()
       const firstParagraph = question.split('\n\n', 1)[0]
-      const notes = promptTemplates.some(([, prompt]) => prompt === firstParagraph)
+      const notes = currentPromptTemplates.some(([, prompt]) => prompt === firstParagraph)
         ? question.slice(firstParagraph.length + 2)
         : question
       const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.995ee8c7") ?? "导演对话快捷操作") },
@@ -810,7 +811,7 @@ window.__ModuleLoader__.load({
           type: 'button', className: 'tavern-director-shortcut', disabled: !state || reopening,
           onClick: resetConversation
         }, (globalThis.__dshTavernT?.("storyDirectorClient.db3222d0") ?? "重开对话")),
-        promptTemplates.map(([label, prompt]) => {
+        currentPromptTemplates.map(([label, prompt]) => {
           const draft = notes.trim() ? prompt + '\n\n' + notes : prompt
           return h('button', {
             key: label, type: 'button', className: 'tavern-director-shortcut', title: prompt,
@@ -847,7 +848,7 @@ window.__ModuleLoader__.load({
           ? h(NativeConversation, { key: nativeTraceId, gameId, traceId: nativeTraceId, native, fallback: localTranscript })
           : localTranscript,
         status && h('div', { className: 'tavern-director-feedback', role: 'status' }, status),
-        error && h('div', { className: 'tavern-director-feedback', role: 'alert' }, error,
+        error && h('div', { className: 'tavern-director-feedback', role: 'alert' }, globalThis.__dshTavernI18n?.translateText?.(error) ?? error,
           !state && h('button', { type: 'button', onClick: () => { setError(''); reload(value => value + 1) } }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))),
         guidePanel, charactersPanel, shortcuts,
         h('form', { className: 'tavern-director-composer', onSubmit: event => { event.preventDefault(); void send() } },

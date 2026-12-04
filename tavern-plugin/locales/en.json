@@ -8017,6 +8017,7 @@
   "storyDirectorClient.ea4dc267": "Insert at queue head (next round)",
   "storyDirectorClient.ec537c54": "Alias",
   "storyDirectorClient.f92a38d1": "Insert Guide before entry {p0}",
+  "storyDirectorClient.notPlaySession": "This session does not exist or is not a gameplay conversation",
   "storyGraphPanel.0137c348": "Fallback reason: {p0}",
   "storyGraphPanel.043f90fa": "No Worldbook entries match the current filters.",
   "storyGraphPanel.0461e4db": "Candidates",
