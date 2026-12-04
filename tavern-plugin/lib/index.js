@@ -894,6 +894,7 @@ export async function apply(ctx) {
       return worldBookSummaryCaches[kind].read(path)
     }
   }
+  const storyGraphEnabled = process.env.DSH_TAVERN_STORY_GRAPH === '1'
   const cardStoryGraphs = createCardStoryGraphs({ dataRoot })
   async function backupBubbleTitle(kind, identity, original) {
     const folder = path.join(dataRoot, 'recovery', 'bubble-format-title', kind)
@@ -905,7 +906,7 @@ export async function apply(ctx) {
   const worldBooks = createWorldBookLibrary({
     normalizePath: normalizeResourcePath,
     backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
-    storyGraphs: cardStoryGraphs,
+    storyGraphs: storyGraphEnabled ? cardStoryGraphs : undefined,
     summaries: { standalone: cachedWorldBookSummary('standalone'), card: cachedWorldBookSummary('card') },
     resources: {
       globalSources: async function () { return await fileResources.globalWorldBookSources() },
@@ -1794,7 +1795,7 @@ export async function apply(ctx) {
     const started = await requestPerformance.stage('initializeConversation', () => conversationInitialization.start({ cardPath, sessionId, mode, openingId, userName, requestMode, preparation, cardTask, playerPersonaId }))
     if (playable) {
       const chat = await chatForSession(sessionId).catch(() => null)
-      if (chat && !chat.storyGraphState) {
+      if (storyGraphEnabled && chat && !chat.storyGraphState) {
         const initialGraph = await storyGraphRuntime.initializeForCard(chat.cardPath).catch(() => null)
         if (initialGraph) await updateChatHeader(chat.id, header => ({ ...header, storyGraphState: initialGraph }), { source: 'story-graph.init' }).catch(() => {})
       }
@@ -3347,7 +3348,7 @@ export async function apply(ctx) {
     logger: console
   })
   const mvuSettlementEngine = createMvuSettlementEngine({ mvuSettlement, mvuUpdateRules: playWorldbooks.mvuRules, backgroundModelSelection, tavernScriptDispatch, settlementParticipants,
-    extraVariableLimits: storyGraphRuntime.extraVariableLimits,
+    extraVariableLimits: storyGraphEnabled ? storyGraphRuntime.extraVariableLimits : undefined,
     narrativeDamper, pluginApi, readPendingTurn: gameId => pluginTurns.readPendingTurn(gameId),
     // What the reply's mod tools settled for its variables (their settlement(results) in tools.js), over the given turns.
     // The rules' constraints on the card's variables (its tools' variables hook), for the settlement's write check and prompt.
@@ -3563,7 +3564,7 @@ export async function apply(ctx) {
     // Either direction needs submit_story declared: output to submit this turn,
     // input because the replayed history calls name that tool.
     prepareBodyGeneration: sessionId => prepStage('prep.stagePre', () => pluginBodyGeneration.prepare(sessionId)),
-    evaluateStoryGraph: input => prepStage('prep.storyGraphGate', () => storyGraphRuntime.evaluateBeforeTurn(input)),
+    evaluateStoryGraph: storyGraphEnabled ? (input => prepStage('prep.storyGraphGate', () => storyGraphRuntime.evaluateBeforeTurn(input))) : undefined,
     extractForegroundChoices: extractConfiguredForegroundChoices,
     bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
@@ -4187,11 +4188,11 @@ export async function apply(ctx) {
     return restored
   }).catch(error => console.warn('dsh-tavern: 恢复中断的人物卡更新失败', error?.message || error))
   // The reading voice of tavernUi.playReading (story-reading.js): a library figure, or the one 旁白声音 points at when none is given.
-  rpcHandlers.listStoryGraphCards = async () => storyGraphRuntime.listGraphCards()
-  rpcHandlers.getCardStoryGraph = async args => storyGraphRuntime.getCardGraph(normalizeResourcePath(args?.path, 'card'))
-  rpcHandlers.getStoryGraphState = async args => storyGraphRuntime.getStatus(str(args?.sessionId))
-  rpcHandlers.testStoryGraphGate = async args => storyGraphRuntime.testGate(str(args?.sessionId), str(args?.userText))
-  rpcHandlers.switchStoryGraphNode = async args => storyGraphRuntime.switchNode(str(args?.sessionId), str(args?.nodeId))
+  rpcHandlers.listStoryGraphCards = async () => storyGraphEnabled ? { enabled: true, ...(await storyGraphRuntime.listGraphCards()) } : { enabled: false, cards: [] }
+  rpcHandlers.getCardStoryGraph = async args => storyGraphEnabled ? storyGraphRuntime.getCardGraph(normalizeResourcePath(args?.path, 'card')) : { storyGraph: null }
+  rpcHandlers.getStoryGraphState = async args => storyGraphEnabled ? storyGraphRuntime.getStatus(str(args?.sessionId)) : { storyGraph: null }
+  rpcHandlers.testStoryGraphGate = async args => storyGraphEnabled ? storyGraphRuntime.testGate(str(args?.sessionId), str(args?.userText)) : { ok: false, error: '剧情图功能未启用' }
+  rpcHandlers.switchStoryGraphNode = async args => storyGraphEnabled ? storyGraphRuntime.switchNode(str(args?.sessionId), str(args?.nodeId)) : { ok: false, error: '剧情图功能未启用' }
   rpcHandlers.openReadingVoice = async args => speech.openReading(args && Object.hasOwn(args, 'figure') ? args.figure : undefined)
   rpcHandlers.getStageRuntimeStatus = async () => stageSwitch.read()
   rpcHandlers.prepareStageWorkbench = () => stageSwitch.ensure()

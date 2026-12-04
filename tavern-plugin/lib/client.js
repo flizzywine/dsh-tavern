@@ -64028,20 +64028,29 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			function register(input) {
 				const ctx = input.ctx;
 				return ctx.effect(function () {
-					return registerTab(ctx.betterSidebar, {
-						id: "dsh-tavern:story-graph",
-						title: "剧情图",
-						order: 4,
-						single: true,
-						component: function (props) {
-							return React.createElement(StoryGraphPanelTab, Object.assign({}, props, {
-								ctx: ctx,
-								openCard: function (cardPath) {
-									openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: cardPath ? { cardPath: cardPath } : null }, { sessionId: props.scope.sessionId });
-								}
-							}));
-						}
-					});
+					let cancelled = false;
+					let dispose = null;
+					rpc("listStoryGraphCards", {}).then(function (res) {
+						if (cancelled || !res || res.enabled !== true) return;
+						dispose = registerTab(ctx.betterSidebar, {
+							id: "dsh-tavern:story-graph",
+							title: "剧情图",
+							order: 4,
+							single: true,
+							component: function (props) {
+								return React.createElement(StoryGraphPanelTab, Object.assign({}, props, {
+									ctx: ctx,
+									openCard: function (cardPath) {
+										openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: cardPath ? { cardPath: cardPath } : null }, { sessionId: props.scope.sessionId });
+									}
+								}));
+							}
+						});
+					}, function () {});
+					return function () {
+						cancelled = true;
+						if (typeof dispose === "function") dispose();
+					};
 				}, "dsh-tavern: Better Sidebar story graph tab");
 			}
 
