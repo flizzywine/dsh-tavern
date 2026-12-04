@@ -5,7 +5,7 @@ import { createImportContextPreparation, needsImportContextPreparation } from '.
 import { createStoryCompactionRequest, nativelyRetainedRounds, retainRecentStoryRounds, storyVolumeMerge, storyVolumePlan, usesStoryCompaction } from '../domain/story-compaction.js'
 import { installCompactionRequestProjection } from '../domain/compaction-request.js'
 import { installPrefixBoundReasoningProjection } from '../domain/prefix-bound-reasoning.js'
-import { omitEmptyProviderContent } from '../domain/provider-message-content.js'
+import { omitEmptyProviderContent, sanitizeProviderSurrogates } from '../domain/provider-message-content.js'
 import { omitToolCalls, omitUnusedToolHistory } from '../domain/tool-history-presentation.js'
 import { projectWithoutStyleReference } from '../domain/style-reference-request.js'
 import legacySeeds from '../domain/session-seed-trajectory.cjs'
@@ -287,12 +287,14 @@ export function registerModelStreamHooks({
           }
         }
       }
-      // Templates can erase text after the history projection. Check the final
-      // Tavern request before recording it or starting the downstream stream.
-      if (chat || backgroundContext || child || requestHandledBy(options, 'compaction-projection')) {
-        const cleaned = omitUnusedToolHistory(omitEmptyProviderContent(options))
-        if (cleaned !== options) { yield * ctx.llm.stream(cleaned); return }
-      }
+      // Templates can erase text after the history projection, and prior history or
+      // tool results may carry lone UTF-16 surrogates rejected by strict JSON gateways.
+      // Check the final request before recording it or starting the downstream stream.
+      const baseCleaned = (chat || backgroundContext || child || requestHandledBy(options, 'compaction-projection'))
+        ? omitUnusedToolHistory(omitEmptyProviderContent(options))
+        : options
+      const cleaned = sanitizeProviderSurrogates(baseCleaned)
+      if (cleaned !== options) { yield * ctx.llm.stream(cleaned); return }
       const baseDirective = options.purpose === undefined ? toolProtocolDirectiveOf(options) : null
       const activeModel = str(options.model || baseDirective?.model)
       const activeDirective = baseDirective

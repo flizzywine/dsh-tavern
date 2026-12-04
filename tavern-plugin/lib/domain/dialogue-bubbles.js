@@ -361,7 +361,7 @@ export function bubbleInstructionPreview(config, options = {}) {
   const translated = current.characters.filter(character => bubbleVoiceSwitches(current, character).voiceTranslates)
   const roster = options.table === false ? '' : figureEmotionEntries(current, options.speakerRows, undefined, str(options.userName, 80) || '你')[0]?.content || ''
   // forms, then field meanings, then rules; multi-line examples close the base format in <examples>.
-  const format = [
+  const defaultFormat = [
     PROMPT_PROSE.p008,
     PROMPT_PROSE.p002,
     PROMPT_PROSE.p004,
@@ -373,6 +373,7 @@ export function bubbleInstructionPreview(config, options = {}) {
     ...(translated.length ? [] : [PROMPT_PROSE.p009]),
     promptSection('examples', PROMPT_PROSE.p022)
   ].join('\n')
+  const format = current.injection.format || defaultFormat
   // Voice languages belong to the shared roster, including separately injected figures.
   const voice = voicedBubblesSection(current, current.characters)
   const userName = str(options.userName, 80) || '你'
@@ -396,7 +397,7 @@ export function bubbleInstructionPreview(config, options = {}) {
     { key: 'custom', title: '自定义模板', text: custom.replace(/^[\t ]*\{\{bubble_emotions\}\}[\t ]*\r?\n/gm, '').replace(/\{\{(bubble_format|bubble_emotions|bubble_characters|bubble_player|user)\}\}/g, (_, key) => replacements[key]).replace(/(?:\r?\n[\t ]*)+$/, '') },
     sections.at(-1)
   ].filter(section => section.text) : sections.filter(section => section.text)
-  return { instruction: current.enabled ? promptSection('dialogue_format', segments.map(section => section.text).join('\n')) : '', sections, segments: current.enabled ? segments : [] }
+  return { instruction: current.enabled ? promptSection('dialogue_format', segments.map(section => section.text).join('\n')) : '', sections, defaultFormat, segments: current.enabled ? segments : [] }
 
 }
 

@@ -87,6 +87,8 @@ test('全局默认玩家称呼可直接保存文本', async t => {
   const backend = fixture()
   const { page, calls } = await openTavernSettings(t, { respond: backend.respond })
   const name = page.getByRole('textbox', { name: '默认玩家称呼', exact: true })
+  // type once the saved name is on screen, as a player would: before that the field may still be filling in.
+  await page.waitForFunction(() => document.querySelector('input[aria-label="默认玩家称呼"]')?.value === '你')
   await name.fill('旅人')
   await name.press('Enter')
   await page.locator('.dsh-tavern-global-defaults [role=status]').filter({ hasText: '已保存' }).waitFor()

@@ -5,8 +5,9 @@ import { generationError, modelFailure } from './errors.mjs';
 const object = v => v && typeof v === 'object' && !Array.isArray(v);
 const fail = text => Object.assign(new Error(text), { code: 'STCONTEXT_PROTOCOL_ROUTE_UNSUPPORTED' });
 const MAX_BYTES = 8 * 1024 * 1024;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const serialize = body => {
-  const json = JSON.stringify(body);
+  const json = JSON.stringify(body, (_, value) => typeof value === 'string' && !value.isWellFormed() ? value.replace(LONE_SURROGATE, '') : value);
   if (Buffer.byteLength(json) > MAX_BYTES) throw new Error('最终提供商请求超过 8 MiB');
   return json;
 };
