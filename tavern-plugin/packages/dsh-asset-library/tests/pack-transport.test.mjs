@@ -40,12 +40,14 @@ async function fixture(t, options = {}) {
 test('an archive upload streams to disk; a disk that fills during install rolls back whole and says DISK_FULL',async t => {
   const assetRoot = await mkdtemp(join(tmpdir(),'pack-disk-full-')), real = createMediaStore({root:assetRoot})
   let room = 2
-  function useRoom() { if (room-- <= 0) throw Object.assign(new Error('ENOSPC: no space left on device, write'),{code:'ENOSPC'}) }
+  const storageError = Object.assign(new Error('ENOSPC: no space left on device, write'),{code:'ENOSPC',syscall:'write'})
+  const logged = []
+  function useRoom() { if (room-- <= 0) throw storageError }
   const mediaStore = {...real,
     async put(...args) { useRoom(); return real.put(...args) },
     async putSpooled(...args) { useRoom(); return real.putSpooled(...args) }
   }
-  const f = await fixture(t,{assetRoot,mediaStore}), pack = await syntheticPack(), zip = join(f.root,'pack.zip')
+  const f = await fixture(t,{assetRoot,mediaStore,onStorageError:error => logged.push(error)}), pack = await syntheticPack(), zip = join(f.root,'pack.zip')
   // after hooks run in registration order: the library goes only after the transport is disposed
   t.after(() => rm(assetRoot,{recursive:true,force:true}))
   await writeZip(zip,[{path:'manifest.json',data:jsonBytes(pack.manifest)},...[...pack.files].map(([path,data]) => ({path,data}))])
@@ -56,6 +58,7 @@ test('an archive upload streams to disk; a disk that fills during install rolls 
   const apply = () => f.control('applyImport',{inspectionId:preview.inspectionId,expectedRevision:null,decision:'install'})
   const full = await apply()
   assert.equal(full.status,507); assert.deepEqual(await full.json(),{error:'DISK_FULL'})
+  assert.deepEqual(logged,[storageError])
   // nothing half-installed: no pack and no transaction left behind
   assert.deepEqual(await (await f.control('listPackSummaries',{})).json(),[])
   assert.deepEqual(await readdir(join(assetRoot,'staging')),[])

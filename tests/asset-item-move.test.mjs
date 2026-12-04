@@ -60,7 +60,7 @@ test('moveItems: the item keeps its id, leaves the source and takes media only i
 test('moveItems: what stays may not name what leaves; a performance moves with its closure', async t => {
   const {service, target} = await fixture(t,{withPerformance:true})
   const write = async () => ({sourcePackId:PACK_ID,sourceExpectedRevision:await revision(service,PACK_ID),target:{packId:target.packId,expectedRevision:await revision(service,target.packId)}})
-  await assert.rejects(service.moveItems({...await write(),itemRefs:[{kind:'music',id:'classroom'}]}),{code:'MOVE_REFERENCED',message:/paper-show/})
+  await assert.rejects(service.moveItems({...await write(),itemRefs:[{kind:'music',id:'classroom'}]}),{code:'MOVE_REFERENCED',reason:/paper-show.*一起移动.*移除引用/})
   const result = await service.moveItems({...await write(),itemRefs:[{kind:'performances',id:'paper-show'}]})
   assert.deepEqual(result.moved.map(item => item.kind + '/' + item.id).sort(),['looks/dusk','music/classroom','performances/paper-show','skins/paper'])
   const moved = await service.getPackSnapshot({packId:target.packId}), source = await service.getPackSnapshot({packId:PACK_ID})

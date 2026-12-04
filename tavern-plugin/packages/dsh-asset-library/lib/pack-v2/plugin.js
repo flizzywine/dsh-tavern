@@ -48,7 +48,8 @@ export function apply(ctx, config = {}) {
       report: error => ctx.logger.warn('素材包已保存，人物资料仍保留在包内：' + error.message),
     },
   }
-  const transport = createAssetPackTransport({...config, mediaStore, ...figureExportOptions, adoptFigureImageLooks:input => ctx.get('tavernFigureImageExtras')?.adopt(input), normalizeSkinMods:async(mods,assets) => (await ctx.get('tavernSkinOptions')?.normalize(mods,assets)) || {}, thumbnails:{isBusy:() => runningAgents.size > 0,onError:error => ctx.logger.warn('[asset-thumbnails] ' + error.message)},
+  const transport = createAssetPackTransport({...config, mediaStore, ...figureExportOptions,
+    onStorageError:error => ctx.logger.warn('[asset-library] 素材文件操作失败：' + error.message), adoptFigureImageLooks:input => ctx.get('tavernFigureImageExtras')?.adopt(input), normalizeSkinMods:async(mods,assets) => (await ctx.get('tavernSkinOptions')?.normalize(mods,assets)) || {}, thumbnails:{isBusy:() => runningAgents.size > 0,onError:error => ctx.logger.warn('[asset-thumbnails] ' + error.message)},
     limits:PACK_BUDGET, decodeMedia:config.decodeMedia || decodeMedia, settings, catalogueSettings, cardTransactions:cards,
     // a card's voice source maps to a configured voice service of the same kind (card-material.js).
     voiceChannels:async () => ((await ctx.get('tts')?.listServices()) || []).map(service => service.kind)})

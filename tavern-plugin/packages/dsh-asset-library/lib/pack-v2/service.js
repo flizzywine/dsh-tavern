@@ -1316,7 +1316,10 @@ export function createAssetPackService(options) {
         const staying = [...source.manifest.assets.filter(asset => !leaving.has(asset.kind + '/' + asset.id)).map(asset => ({kind:asset.kind, id:asset.id, name:asset.name})),
           ...source.manifest.figures.filter(id => !leaving.has('figures/' + id)).map(id => ({kind:'figures', id, name:source.figures[id]?.name}))]
         const holders = staying.filter(item => itemClosure(source, [{kind:item.kind, id:item.id}]).some(other => leaving.has(key(other))))
-        check(!holders.length, '$.itemRefs', '原包里还有别的条目用着它：' + holders.map(item => item.name || item.id).join('、'), 'MOVE_REFERENCED')
+        if (holders.length) {
+          const reason = '原包里还有条目用着所选素材：' + holders.map(item => `「${item.name || item.id}」`).join('、') + '。请把它们一起移动，或先移除引用。'
+          throw Object.assign(new Error(reason), {code:'MOVE_REFERENCED', reason})
+        }
         const manifest = copy(before.manifest), files = new Map(before.files)
         const moved = copyPackItems(source, input.itemRefs, manifest, files, new Set(before.local.retired || []), {}, {move:true})
         const hashed = storedCopyHashes(files, [source])
