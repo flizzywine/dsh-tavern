@@ -188,12 +188,31 @@ window.__ModuleLoader__.load({
 			return raw;
 		}
 
+		function readCachedTavernLocale() {
+			try {
+				return typeof localStorage !== "undefined" ? localStorage.getItem("dsh-tavern:locale") || "" : "";
+			} catch (_) {
+				return "";
+			}
+		}
+
+		function writeCachedTavernLocale(locale) {
+			try {
+				if (typeof localStorage !== "undefined" && locale) localStorage.setItem("dsh-tavern:locale", locale);
+			} catch (_) {}
+		}
+
 		function getTavernLocale() {
 			if (tavernLocaleOverride) return normalizeTavernLocale(tavernLocaleOverride);
 			if (tavernLocaleService && typeof tavernLocaleService.getSnapshot === "function") {
 				const snap = tavernLocaleService.getSnapshot();
 				if (snap && snap.active) return normalizeTavernLocale(snap.active);
 			}
+			if (typeof document !== "undefined" && document && document.documentElement && document.documentElement.lang) {
+				return normalizeTavernLocale(document.documentElement.lang);
+			}
+			const cached = readCachedTavernLocale();
+			if (cached) return normalizeTavernLocale(cached);
 			if (typeof navigator !== "undefined" && navigator && navigator.language) {
 				return normalizeTavernLocale(navigator.language);
 			}
@@ -257,9 +276,19 @@ window.__ModuleLoader__.load({
 					if (typeof disposeEn === "function") disposers.push(disposeEn);
 				} catch (_) {}
 			}
+			if (localeService && typeof localeService.getSnapshot === "function") {
+				try {
+					const snap = localeService.getSnapshot();
+					if (snap && snap.active) writeCachedTavernLocale(normalizeTavernLocale(snap.active));
+				} catch (_) {}
+			}
 			if (localeService && typeof localeService.subscribe === "function") {
 				try {
 					const unsub = localeService.subscribe(function () {
+						try {
+							const snap = localeService.getSnapshot();
+							if (snap && snap.active) writeCachedTavernLocale(normalizeTavernLocale(snap.active));
+						} catch (_) {}
 						notifyTavernLocaleListeners();
 					});
 					if (typeof unsub === "function") disposers.push(unsub);
@@ -78731,8 +78760,10 @@ function clipReplayCore() {
 		function apply(ctx) {
 			// The Tavern profile switch page names itself by side from this flag.
 			window.__dshTavernLoaded = true;
+			const syncLocale = typeof ctx.get === "function" ? ctx.get("locale") : ctx.locale;
+			if (syncLocale) ctx.effect(() => attachTavernLocale(syncLocale), "dsh-tavern: i18n locale (sync)");
 			ctx.inject(["locale"], child => {
-				child.effect(() => attachTavernLocale(child.locale), "dsh-tavern: i18n locale");
+				if (child.locale !== syncLocale) child.effect(() => attachTavernLocale(child.locale), "dsh-tavern: i18n locale");
 				child.effect(() => installTavernComposerPlaceholder(child.locale), "dsh-tavern: composer placeholder");
 			});
             installTavernPresentation(ctx);

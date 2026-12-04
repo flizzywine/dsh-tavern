@@ -23,12 +23,31 @@ function normalizeTavernLocale(value) {
 	return raw;
 }
 
+function readCachedTavernLocale() {
+	try {
+		return typeof localStorage !== "undefined" ? localStorage.getItem("dsh-tavern:locale") || "" : "";
+	} catch (_) {
+		return "";
+	}
+}
+
+function writeCachedTavernLocale(locale) {
+	try {
+		if (typeof localStorage !== "undefined" && locale) localStorage.setItem("dsh-tavern:locale", locale);
+	} catch (_) {}
+}
+
 function getTavernLocale() {
 	if (tavernLocaleOverride) return normalizeTavernLocale(tavernLocaleOverride);
 	if (tavernLocaleService && typeof tavernLocaleService.getSnapshot === "function") {
 		const snap = tavernLocaleService.getSnapshot();
 		if (snap && snap.active) return normalizeTavernLocale(snap.active);
 	}
+	if (typeof document !== "undefined" && document && document.documentElement && document.documentElement.lang) {
+		return normalizeTavernLocale(document.documentElement.lang);
+	}
+	const cached = readCachedTavernLocale();
+	if (cached) return normalizeTavernLocale(cached);
 	if (typeof navigator !== "undefined" && navigator && navigator.language) {
 		return normalizeTavernLocale(navigator.language);
 	}
@@ -92,9 +111,19 @@ function attachTavernLocale(localeService) {
 			if (typeof disposeEn === "function") disposers.push(disposeEn);
 		} catch (_) {}
 	}
+	if (localeService && typeof localeService.getSnapshot === "function") {
+		try {
+			const snap = localeService.getSnapshot();
+			if (snap && snap.active) writeCachedTavernLocale(normalizeTavernLocale(snap.active));
+		} catch (_) {}
+	}
 	if (localeService && typeof localeService.subscribe === "function") {
 		try {
 			const unsub = localeService.subscribe(function () {
+				try {
+					const snap = localeService.getSnapshot();
+					if (snap && snap.active) writeCachedTavernLocale(normalizeTavernLocale(snap.active));
+				} catch (_) {}
 				notifyTavernLocaleListeners();
 			});
 			if (typeof unsub === "function") disposers.push(unsub);

@@ -1383,8 +1383,10 @@ function clipReplayCore() {
 		function apply(ctx) {
 			// The Tavern profile switch page names itself by side from this flag.
 			window.__dshTavernLoaded = true;
+			const syncLocale = typeof ctx.get === "function" ? ctx.get("locale") : ctx.locale;
+			if (syncLocale) ctx.effect(() => attachTavernLocale(syncLocale), "dsh-tavern: i18n locale (sync)");
 			ctx.inject(["locale"], child => {
-				child.effect(() => attachTavernLocale(child.locale), "dsh-tavern: i18n locale");
+				if (child.locale !== syncLocale) child.effect(() => attachTavernLocale(child.locale), "dsh-tavern: i18n locale");
 				child.effect(() => installTavernComposerPlaceholder(child.locale), "dsh-tavern: composer placeholder");
 			});
             installTavernPresentation(ctx);
