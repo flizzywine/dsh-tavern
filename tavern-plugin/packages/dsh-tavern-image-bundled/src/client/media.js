@@ -128,8 +128,8 @@
           jsonFetch(`${BASE}/jobs?id=${encodeURIComponent(id)}`).then(data => {
             if (cancelled) return
             const job = data?.job
-            if (!job) { setState('failed'); setError('作业已丢失'); return }
-            if (job.status === 'failed') { setState('failed'); setError(job.error || '画失败了'); return }
+            if (!job) { setState('failed'); setError((globalThis.__dshTavernT?.("imageMedia.ecbfbbc1") ?? "作业已丢失")); return }
+            if (job.status === 'failed') { setState('failed'); setError(job.error || (globalThis.__dshTavernT?.("imageMedia.6ae5718e") ?? "画失败了")); return }
             if (job.status === 'done') { setJobId(id); setState('done'); return }
             setState(job.status === 'running' ? 'running' : 'pending')
             timer = setTimeout(() => poll(id), 1500)
@@ -152,7 +152,7 @@
               // server replaces failed jobs on POST while retaining dedupe for
               // active and completed jobs.
               if (found.job.status === 'failed') {
-                if (attempt === 0) { setState('failed'); setError(found.job.error || '画失败了'); return }
+                if (attempt === 0) { setState('failed'); setError(found.job.error || (globalThis.__dshTavernT?.("imageMedia.6ae5718e") ?? "画失败了")); return }
                 // An explicit retry click increments attempt and submits fresh.
               } else {
                 poll(found.job.id)
@@ -166,7 +166,7 @@
             })
             if (cancelled) return
             if (created?.id) poll(created.id)
-            else { setState('failed'); setError(created?.error || '提交失败') }
+            else { setState('failed'); setError(created?.error || (globalThis.__dshTavernT?.("imageMedia.d05232f1") ?? "提交失败")) }
           } catch (err) {
             if (!cancelled) { setState('failed'); setError(err?.message ?? String(err)) }
           }
@@ -179,19 +179,19 @@
       if (state === 'done' && jobId) {
         const src = `${BASE}/jobs?id=${encodeURIComponent(jobId)}&image=1`
         return h('div', { style: wrapStyle },
-          h('img', { ref: forcedWidthRef, src, loading: 'lazy', decoding: 'async', alt: '插图', title: '点一下在 DSH 里看大图', style: { display: 'block', ...imageWidthStyle({ width: '100%', maxWidth: 'min(660px, 96vw)' }, displayWidth), borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px auto' }, onClick: () => viewImage(jobId, '') }))
+          h('img', { ref: forcedWidthRef, src, loading: 'lazy', decoding: 'async', alt: (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), title: (globalThis.__dshTavernT?.("imageMedia.11f255d3") ?? "点一下在 DSH 里看大图"), style: { display: 'block', ...imageWidthStyle({ width: '100%', maxWidth: 'min(660px, 96vw)' }, displayWidth), borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px auto' }, onClick: () => viewImage(jobId, '') }))
       }
       if (state === 'failed') {
         return h('div', { style: wrapStyle },
-          h('span', { style: noteStyle }, '画这张失败：' + error + ' '),
-          h('button', { style: buttonStyle, onClick: () => { setError(''); setAttempt(v => v + 1) } }, '重试'))
+          h('span', { style: noteStyle }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.d0c19dda", { p0: error }) : ('画这张失败：' + error + ' '))),
+          h('button', { style: buttonStyle, onClick: () => { setError(''); setAttempt(v => v + 1) } }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")))
       }
       if (state === 'idle') {
         return h('div', { style: wrapStyle },
-          h('button', { style: buttonStyle, title: prompt, onClick: () => setAttempt(v => v + 1) }, '🖼 画这张图'))
+          h('button', { style: buttonStyle, title: prompt, onClick: () => setAttempt(v => v + 1) }, (globalThis.__dshTavernT?.("imageMedia.5e0dd800") ?? "🖼 画这张图")))
       }
       return h('div', { style: wrapStyle },
-        h('span', { style: noteStyle }, (state === 'running' ? '正在画…' : '排队中…') + ' ' + prompt.slice(0, 40)))
+        h('span', { style: noteStyle }, (state === 'running' ? (globalThis.__dshTavernT?.("imageMedia.32e0c554") ?? "正在画…") : (globalThis.__dshTavernT?.("storyLedger.f62e202e") ?? "排队中…")) + ' ' + prompt.slice(0, 40)))
     }
 
     /** 官方接口下的插图（kind = dsh-tavern-image/image）。
@@ -250,7 +250,7 @@
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ operation, ...mediaContext, jobId: effectiveJobId, ...extra }),
           })
-          if (!result?.ok) throw new Error(result?.error || '请求未确认')
+          if (!result?.ok) throw new Error(result?.error || (globalThis.__dshTavernT?.("common.719a64cd") ?? "请求未确认"))
           const nextJobId = String(result.jobId || effectiveJobId)
           activeActionJobId.current = nextJobId
           setActionJobId(nextJobId)
@@ -259,18 +259,18 @@
           if (result.state === 'uncertain' || providerMayStillBeWorking) mediaUncertainActions.add(lock)
           else if (readOnlyRecovery && ['ready', 'done', 'failed', 'cancelled'].includes(result.state)) mediaUncertainActions.delete(lock)
           if (typeof showToast === 'function') {
-            if (readOnlyRecovery) showToast(({ ready: '已找回这张图', done: '已找回这张图', pending: '已重新查询，任务仍在处理中', running: '已重新查询，任务仍在处理中', failed: '已确认这张图失败', uncertain: '状态仍待确认，请到生图平台检查' })[result.state] || '已重新查询这张图的状态', result.state === 'uncertain' ? 'fail' : 'ok')
-            else if (operation !== 'cancel') showToast('已提交这张图的任务', 'ok')
-            else if (result.state === 'uncertain' || result.requestMayHaveSucceeded === true) showToast('取消状态待确认，请到生图平台检查；不会自动重试', 'fail')
-            else if (result.state === 'cancelled' && (result.cancelMayHaveContinued === true || result.requestStarted === true)) showToast('已停止本地等待，但平台可能继续生成；请检查平台用量', 'fail')
-            else if (result.state === 'cancelled') showToast('已取消这张图的任务', 'ok')
-            else if (result.state === 'done') showToast('这张图已完成，未取消', 'ok')
-            else showToast('取消状态：' + String(result.state || '待确认') + '；请检查这张图的任务', 'fail')
+            if (readOnlyRecovery) showToast(({ ready: (globalThis.__dshTavernT?.("imageMedia.2b7de562") ?? "已找回这张图"), done: (globalThis.__dshTavernT?.("imageMedia.2b7de562") ?? "已找回这张图"), pending: (globalThis.__dshTavernT?.("imageMedia.2aa808ba") ?? "已重新查询，任务仍在处理中"), running: (globalThis.__dshTavernT?.("imageMedia.2aa808ba") ?? "已重新查询，任务仍在处理中"), failed: (globalThis.__dshTavernT?.("imageMedia.b4ad0604") ?? "已确认这张图失败"), uncertain: (globalThis.__dshTavernT?.("imageMedia.5b3fbbf3") ?? "状态仍待确认，请到生图平台检查") })[result.state] || (globalThis.__dshTavernT?.("imageMedia.7885c89a") ?? "已重新查询这张图的状态"), result.state === 'uncertain' ? 'fail' : 'ok')
+            else if (operation !== 'cancel') showToast((globalThis.__dshTavernT?.("imageMedia.721c2703") ?? "已提交这张图的任务"), 'ok')
+            else if (result.state === 'uncertain' || result.requestMayHaveSucceeded === true) showToast((globalThis.__dshTavernT?.("imageMedia.8b625018") ?? "取消状态待确认，请到生图平台检查；不会自动重试"), 'fail')
+            else if (result.state === 'cancelled' && (result.cancelMayHaveContinued === true || result.requestStarted === true)) showToast((globalThis.__dshTavernT?.("imageMedia.102b80cc") ?? "已停止本地等待，但平台可能继续生成；请检查平台用量"), 'fail')
+            else if (result.state === 'cancelled') showToast((globalThis.__dshTavernT?.("imageMedia.cfb69085") ?? "已取消这张图的任务"), 'ok')
+            else if (result.state === 'done') showToast((globalThis.__dshTavernT?.("imageMedia.16340f7f") ?? "这张图已完成，未取消"), 'ok')
+            else showToast((globalThis.__dshTavernT?.("imageMedia.6e461e9d") ?? "取消状态：") + String(result.state || (globalThis.__dshTavernT?.("imageMedia.27b5842c") ?? "待确认")) + (globalThis.__dshTavernT?.("imageMedia.1f7df6d6") ?? "；请检查这张图的任务"), 'fail')
           }
         } catch (error) {
           if (error && error.submissionNotStarted === true) {
             mediaUncertainActions.delete(lock)
-            if (typeof showToast === 'function') showToast(String(error.message || '请求未提交'), 'fail')
+            if (typeof showToast === 'function') showToast(String(error.message || (globalThis.__dshTavernT?.("imageMedia.b9a09455") ?? "请求未提交")), 'fail')
             setPolledJob({ ...(polledJob || {}), state: 'failed', error: String(error.message || error), id: effectiveJobId })
             return
           }
@@ -303,20 +303,20 @@
       const taskState = recoveredReady ? 'done' : isUncertain ? 'uncertain' : isCancelled ? 'cancelled' : String(currentPolledJob && currentPolledJob.state || replacement && replacement.state || (item && item.status === 'failed' ? 'failed' : item && item.status === 'pending' ? 'pending' : 'done'))
       const cancellationMayContinue = Boolean((item && item.data && item.data.cancelMayHaveContinued === true) || (replacement && (replacement.cancelMayHaveContinued === true || replacement.requestStarted === true)) || (currentPolledJob && currentPolledJob.state === 'cancelled' && currentPolledJob.requestStarted === true))
       const queryUnavailable = Boolean(currentPolledJob && currentPolledJob.state === 'uncertain' && currentPolledJob.backend === 'comfyui' && !currentPolledJob.comfyId)
-      const statusLabel = ({ queued: '排队中', pending: '排队中', running: '生成中', processing: '生成中', done: '完成', ready: '完成', failed: '失败', cancelled: '已取消', uncertain: '状态待确认' })[taskState] || '状态待确认'
+      const statusLabel = ({ queued: (globalThis.__dshTavernT?.("backgroundWait.4dcbbcfa") ?? "排队中"), pending: (globalThis.__dshTavernT?.("backgroundWait.4dcbbcfa") ?? "排队中"), running: (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中"), processing: (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中"), done: (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"), ready: (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"), failed: (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败"), cancelled: (globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消"), uncertain: (globalThis.__dshTavernT?.("imageMedia.6743086c") ?? "状态待确认") })[taskState] || (globalThis.__dshTavernT?.("imageMedia.6743086c") ?? "状态待确认")
       // 顺利出图时不再挂一行「完成」文案：图本身就是结果，状态行只在需要说明时出现。
       const quietStatus = taskState === 'done' && !activeReplacement && !(item && item.status === 'failed')
       // 没有画面可看时（生成中／失败／已取消／待确认）也要给一块能点的占位：点一下、右键或长按
       // 都能打开提示词编辑器，改完重画。否则这些状态下页面只剩一行文字，用户没有任何出路
       //（失败后点重试、再马上取消，就会掉进这个死角）。
       const showImage = Boolean(src) && (!imgError || imgRetry < 20)
-      const placeholderText = taskState === 'failed' ? '配图失败 · 点这里改提示词重画'
-        : taskState === 'cancelled' ? '这张图已取消 · 点这里改提示词重画'
-          : taskState === 'uncertain' ? '等待平台确认 · 点这里改提示词重画'
-            : '正在生成…'
+      const placeholderText = taskState === 'failed' ? (globalThis.__dshTavernT?.("imageMedia.e6e24253") ?? "配图失败 · 点这里改提示词重画")
+        : taskState === 'cancelled' ? (globalThis.__dshTavernT?.("imageMedia.86e6ec7b") ?? "这张图已取消 · 点这里改提示词重画")
+          : taskState === 'uncertain' ? (globalThis.__dshTavernT?.("imageMedia.bc85031d") ?? "等待平台确认 · 点这里改提示词重画")
+            : (globalThis.__dshTavernT?.("assetPackSetupUi.3885305c") ?? "正在生成…")
       const placeholder = h('div', {
         key: 'illustration-placeholder',
-        title: '点一下或右键改提示词 / 重画',
+        title: (globalThis.__dshTavernT?.("imageMedia.15656a34") ?? "点一下或右键改提示词 / 重画"),
         style: { display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '110px', maxWidth: 'min(660px, 96vw)', borderRadius: '10px', background: '#1a1d24', border: '1px dashed #2c313c', color: '#8b93a1', fontSize: '12px', cursor: 'pointer', margin: '10px 0', userSelect: 'none' },
         onClick: () => openEditorFor(displayJobId, title, displayMediaContext),
         onContextMenu: event => {
@@ -334,9 +334,9 @@
       return h('div', { style: wrapStyle, 'data-dti-inline-picture': '', 'data-dti-plan-align': item?.data?.imageLayout?.align,
         'data-dti-plan-width': item?.data?.imageLayout?.width, 'data-dti-plan-wrap': item?.data?.imageLayout?.wrap },
         showImage ? h('div', { className: 'dti-inline-picture-frame' }, h('img', {
-          key: 'official-img-' + imgNonce, src, loading: 'lazy', decoding: 'async', alt: title || '插图',
-          onError: () => setImgError('加载失败'),
-          title: '点一下看大图 · 右键或长按改提示词 / 重画',
+          key: 'official-img-' + imgNonce, src, loading: 'lazy', decoding: 'async', alt: title || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
+          onError: () => setImgError((globalThis.__dshTavernT?.("settings.f6b7a41e") ?? "加载失败")),
+          title: (globalThis.__dshTavernT?.("imageMedia.703726e3") ?? "点一下看大图 · 右键或长按改提示词 / 重画"),
           style: { display: 'block', width: 'auto', maxWidth: 'min(660px, 100%)', height: 'auto', maxHeight: 'none', borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px auto', touchAction: 'manipulation' },
           onClick: () => viewImage(displayJobId, title),
           onContextMenu: event => {
@@ -351,23 +351,23 @@
           onTouchEnd: cancelPress, onTouchMove: cancelPress,
         })) : placeholder,
         quietStatus && showImage ? h('div', { className: 'dti-inline-actions' },
-          h('button', { type: 'button', onClick: () => openEditorFor(displayJobId, title, displayMediaContext) }, '查看提示词'),
-          h('button', { type: 'button', onClick: () => openImageEditFor(displayJobId, title) }, '改图')) : null,
-        imgError ? h('div', { style: noteStyle }, imgRetry >= 20 ? '图取不到（' + imgError + '）　' : '正在取回…（第 ' + imgRetry + ' 次）', imgRetry >= 20 ? h('button', { type: 'button', onClick: () => { setImgError(''); setImgRetry(0); setImgNonce(x => x + 1) } }, '重新读取') : null) : null,
+          h('button', { type: 'button', onClick: () => openEditorFor(displayJobId, title, displayMediaContext) }, (globalThis.__dshTavernT?.("common.896a3987") ?? "查看提示词")),
+          h('button', { type: 'button', onClick: () => openImageEditFor(displayJobId, title) }, (globalThis.__dshTavernT?.("imageMedia.ea9c737c") ?? "改图"))) : null,
+        imgError ? h('div', { style: noteStyle }, imgRetry >= 20 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.6e71b59b", { p0: imgError }) : ('图取不到（' + imgError + '）　')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.5718717d", { p0: imgRetry }) : ('正在取回…（第 ' + imgRetry + ' 次）')), imgRetry >= 20 ? h('button', { type: 'button', onClick: () => { setImgError(''); setImgRetry(0); setImgNonce(x => x + 1) } }, (globalThis.__dshTavernT?.("common.7784972f") ?? "重新读取")) : null) : null,
         quietStatus ? null : h('div', { style: { ...noteStyle, marginTop: '4px' }, role: 'status', 'aria-live': 'polite' },
           taskState === 'uncertain' ? (queryUnavailable
-            ? '状态待确认：旧作业没有保存 ComfyUI 任务号，无法查询找回；若 ComfyUI 未收到任务，请从正文末重新生图。'
-            : '状态待确认：任务号 ' + effectiveJobId + (currentPolledJob?.comfyId ? '（ComfyUI ' + String(currentPolledJob.comfyId) + '）' : currentPolledJob?.providerTaskId ? '（平台任务 ' + String(currentPolledJob.providerTaskId) + '）' : '') + '；请到生图平台检查，暂不自动重试。') :
-          taskState === 'cancelled' && cancellationMayContinue ? '已停止本地等待，但平台请求可能已发出并继续生成；请到生图平台检查用量。' + (replacement?.error ? ' ' + String(replacement.error).slice(0, 140) : '') :
-          taskState === 'cancelled' ? '已取消' :
-          (activeReplacement ? '替换任务' + statusLabel + (replacement.error || currentPolledJob?.error ? '：' + String(replacement.error || currentPolledJob.error).slice(0, 100) : '') :
-           item && item.status === 'failed' ? '配图失败：' + String(item.error || currentPolledJob?.error || '未知原因').slice(0, 120) : statusLabel)),
+            ? (globalThis.__dshTavernT?.("imageMedia.38771184") ?? "状态待确认：旧作业没有保存 ComfyUI 任务号，无法查询找回；若 ComfyUI 未收到任务，请从正文末重新生图。")
+            : (globalThis.__dshTavernT?.("imageMedia.a647c6e9") ?? "状态待确认：任务号 ") + effectiveJobId + (currentPolledJob?.comfyId ? '（ComfyUI ' + String(currentPolledJob.comfyId) + '）' : currentPolledJob?.providerTaskId ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.17b7988c", { p0: String(currentPolledJob.providerTaskId) }) : ('（平台任务 ' + String(currentPolledJob.providerTaskId) + '）')) : '') + (globalThis.__dshTavernT?.("imageMedia.35bfc3dc") ?? "；请到生图平台检查，暂不自动重试。")) :
+          taskState === 'cancelled' && cancellationMayContinue ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.2ae6fb6e", { p0: replacement?.error ? ' ' + String(replacement.error).slice(0, 140) : '' }) : ('已停止本地等待，但平台请求可能已发出并继续生成；请到生图平台检查用量。' + (replacement?.error ? ' ' + String(replacement.error).slice(0, 140) : ''))) :
+          taskState === 'cancelled' ? (globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消") :
+          (activeReplacement ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.373b99cd", { p0: statusLabel, p1: replacement.error || currentPolledJob?.error ? '：' + String(replacement.error || currentPolledJob.error).slice(0, 100) : '' }) : ('替换任务' + statusLabel + (replacement.error || currentPolledJob?.error ? '：' + String(replacement.error || currentPolledJob.error).slice(0, 100) : ''))) :
+           item && item.status === 'failed' ? (globalThis.__dshTavernT?.("imageMedia.81a9c337") ?? "配图失败：") + String(item.error || currentPolledJob?.error || (globalThis.__dshTavernT?.("common.b98c9d9d") ?? "未知原因")).slice(0, 120) : statusLabel)),
         validMediaContext(mediaContext) && (Boolean(replacement) || item && item.status === 'pending' || ['pending', 'running', 'queued', 'processing'].includes(currentPolledJob?.state)) && !actionBusy && ['pending', 'running', 'queued', 'processing'].includes(taskState)
-          ? h('button', { type: 'button', onClick: () => mediaAction('cancel'), disabled: actionBusy }, '取消这张图') : null,
+          ? h('button', { type: 'button', onClick: () => mediaAction('cancel'), disabled: actionBusy }, (globalThis.__dshTavernT?.("imageMedia.4fd4db97") ?? "取消这张图")) : null,
         validMediaContext(mediaContext) && !actionBusy && taskState === 'failed' && !jobMayHaveReachedProvider
-          ? h('button', { type: 'button', onClick: () => mediaAction('retry'), disabled: actionBusy }, '重试这张图') : null,
+          ? h('button', { type: 'button', onClick: () => mediaAction('retry'), disabled: actionBusy }, (globalThis.__dshTavernT?.("imageMedia.b615078f") ?? "重试这张图")) : null,
         validMediaContext(mediaContext) && !queryUnavailable && (taskState === 'uncertain' || (taskState === 'cancelled' && cancellationMayContinue))
-          ? h('button', { type: 'button', onClick: () => mediaAction('recover'), disabled: actionBusy }, actionBusy ? '查询中…' : '重新查询状态') : null)
+          ? h('button', { type: 'button', onClick: () => mediaAction('recover'), disabled: actionBusy }, actionBusy ? (globalThis.__dshTavernT?.("imageMedia.15954fd6") ?? "查询中…") : (globalThis.__dshTavernT?.("imageMedia.3e2080bd") ?? "重新查询状态")) : null)
     }
 
     function validMediaContext(context) {
@@ -390,7 +390,7 @@
           imageUrl, title, inputReady: false, editorConfig: null })
         jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(String(jobId)), { cache: 'no-store' })
           .then(r => {
-            if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读不到提示词：' + (r?.error || '') }); return }
+            if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.793bc8fa", { p0: r?.error || '' }) : ('读不到提示词：' + (r?.error || ''))) }); return }
             const sceneText = String(r.job.rawPrompt || r.job.tag || r.job.prompt || '')
             const blocksText = String(r.job.promptText || '')
             openPromptEditor({
@@ -401,7 +401,7 @@
               note: '',
             })
           })
-          .catch(error => openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读取失败：' + (error?.message ?? error) }))
+          .catch(error => openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: error?.message ?? error }) : ('读取失败：' + (error?.message ?? error))) }))
       } catch (error) {
         reportHost('editor-open-failed', { message: String(error?.message ?? error).slice(0, 200) })
       }
@@ -505,8 +505,8 @@
         style: { width: '520px', maxWidth: '100%', background: 'linear-gradient(180deg,#1b2029,#161a21)', border: '1px solid rgba(120,140,170,.3)', borderRadius: '16px', padding: '22px 24px', boxShadow: '0 20px 60px rgba(0,0,0,.5)' },
         onClick: (e) => e.stopPropagation(),
       },
-        React.createElement('div', { style: { fontSize: '16px', fontWeight: 600, color: '#e8eef8', marginBottom: '4px' } }, '🔗 绑定卡片'),
-        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '14px' } }, '选中的卡片才会用这个角色的设定。都不选 = 所有卡都能用。'),
+        React.createElement('div', { style: { fontSize: '16px', fontWeight: 600, color: '#e8eef8', marginBottom: '4px' } }, (globalThis.__dshTavernT?.("imageMedia.dfbb70e6") ?? "🔗 绑定卡片")),
+        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '14px' } }, (globalThis.__dshTavernT?.("imageMedia.42ea92e1") ?? "选中的卡片才会用这个角色的设定。都不选 = 所有卡都能用。")),
         React.createElement('div', { style: { maxHeight: '46vh', overflowY: 'auto', border: '1px solid rgba(120,140,170,.2)', borderRadius: '12px', padding: '6px' } },
           view.all.length
             ? view.all.map(item => React.createElement('label', {
@@ -516,12 +516,12 @@
                 React.createElement('input', { type: 'checkbox', checked: view.picked.includes(item.path), onChange: () => toggle(item.path) }),
                 React.createElement('span', { style: { fontSize: '13px', color: '#dbe3ee' } }, item.name),
               ))
-            : React.createElement('div', { style: { padding: '18px', fontSize: '13px', color: '#6b7480', textAlign: 'center' } }, '没读到卡片'),
+            : React.createElement('div', { style: { padding: '18px', fontSize: '13px', color: '#6b7480', textAlign: 'center' } }, (globalThis.__dshTavernT?.("imageMedia.020de255") ?? "没读到卡片")),
         ),
         React.createElement('div', { style: { display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '18px' } },
-          React.createElement('button', { type: 'button', onClick: () => openCardPicker({ picked: [] }), style: { padding: '8px 18px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(120,140,170,.45)', background: 'transparent', color: '#9aa3b2', cursor: 'pointer' } }, '清空'),
-          React.createElement('button', { type: 'button', onClick: close, style: { padding: '8px 22px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(120,140,170,.45)', background: 'transparent', color: '#dbe3ee', cursor: 'pointer' } }, '取消'),
-          React.createElement('button', { type: 'button', onClick: confirm, style: { padding: '8px 22px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(230,160,60,.7)', background: 'linear-gradient(180deg,#f0a63c,#e0861f)', color: '#1a1206', fontWeight: 600, cursor: 'pointer' } }, '确定'),
+          React.createElement('button', { type: 'button', onClick: () => openCardPicker({ picked: [] }), style: { padding: '8px 18px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(120,140,170,.45)', background: 'transparent', color: '#9aa3b2', cursor: 'pointer' } }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")),
+          React.createElement('button', { type: 'button', onClick: close, style: { padding: '8px 22px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(120,140,170,.45)', background: 'transparent', color: '#dbe3ee', cursor: 'pointer' } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+          React.createElement('button', { type: 'button', onClick: confirm, style: { padding: '8px 22px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(230,160,60,.7)', background: 'linear-gradient(180deg,#f0a63c,#e0861f)', color: '#1a1206', fontWeight: 600, cursor: 'pointer' } }, (globalThis.__dshTavernT?.("vertexRegion.f526c899") ?? "确定")),
         ),
       ))
     }
@@ -661,14 +661,14 @@ function versionsOf(jobId) {
         openPromptEditor({ inputsLoading: true, inputsError: '' })
         jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(view.jobId), { cache: 'no-store' }).then(result => {
           if (!live) return
-          if (!result?.ok || !result.job) throw new Error(result?.error || '无法读取作业输入')
+          if (!result?.ok || !result.job) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageMedia.f7bd120d") ?? "无法读取作业输入"))
           const job = result.job
           openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '',
             generationMode: job.generationMode === 'reference' ? 'reference' : 'text',
             sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''), sourceWorkflowId: String(job.workflow || ''),
             inputReady: job.state === 'done' || job.state === 'ready',
           })
-        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '原图设置读取失败：' + (error?.message || error) }) })
+        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.8e5e4b0f", { p0: error?.message || error }) : ('原图设置读取失败：' + (error?.message || error))) }) })
         return () => { live = false }
       }, [view.open, view.jobId, view.openRequestId, view.inputsReload])
       useEffect(() => {
@@ -750,16 +750,16 @@ function versionsOf(jobId) {
       const controlsDisabled = Boolean(view.loading || view.inputsLoading || view.busy || view.submitted || view.uncertain)
 
       async function improve() {
-        update({ busy: 'improve', note: '正在改写提示词…' })
+        update({ busy: 'improve', note: (globalThis.__dshTavernT?.("imageMedia.8af8d283") ?? "正在改写提示词…") })
         try {
           const r = await jsonFetch(BASE + '/improve-prompt', {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ jobId: view.jobId, prompt: view.prompt, instruction: view.instruction }),
           })
-          if (!r?.ok || !r.prompt) { say('没改成：' + (r?.error || '模型没返回')); return }
-          update({ prompt: r.prompt, note: '已改写提示词', busy: '' })
+          if (!r?.ok || !r.prompt) { say((globalThis.__dshTavernT?.("imageMedia.898999dd") ?? "没改成：") + (r?.error || (globalThis.__dshTavernT?.("imageMedia.1d7352b5") ?? "模型没返回"))); return }
+          update({ prompt: r.prompt, note: (globalThis.__dshTavernT?.("imageMedia.345301d1") ?? "已改写提示词"), busy: '' })
         } catch (error) {
-          say('失败：' + (error?.message ?? error))
+          say((globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.4d563366", { p0: error?.message ?? error }) : ('失败：' + (error?.message ?? error))))
         } finally {
           update({ busy: '' })
         }
@@ -767,23 +767,23 @@ function versionsOf(jobId) {
 
       async function redraw(sameSeed = false) {
         if (controlsDisabled || view.inputsError || !view.prompt.trim()) return
-        if (referenceUnavailable) { say('当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。'); return }
+        if (referenceUnavailable) { say((globalThis.__dshTavernT?.("imageMedia.48074b39") ?? "当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。")); return }
         const lock = String(view.mediaContext && view.mediaContext.mediaId || '')
         if (view.mediaContext && (mediaPostLocks.has(lock) || mediaUncertainActions.has(lock) || !validMediaContext(view.mediaContext))) return
         if (view.mediaContext) mediaPostLocks.add(lock)
-        update({ busy: 'redraw', note: '正在提交重画…' })
+        update({ busy: 'redraw', note: (globalThis.__dshTavernT?.("imageMedia.e3737a83") ?? "正在提交重画…") })
         try {
           if (view.mediaContext) {
-            if (!validMediaContext(view.mediaContext)) { say('当前图片上下文不完整，无法提交单图重画'); return }
+            if (!validMediaContext(view.mediaContext)) { say((globalThis.__dshTavernT?.("imageMedia.da199b1b") ?? "当前图片上下文不完整，无法提交单图重画")); return }
             const body = { operation: 'redraw', ...view.mediaContext, jobId: view.mediaContext.jobId, prompt: view.prompt, negative: view.negative,
               generationMode: view.generationMode === 'reference' ? 'reference' : 'text', refreshReferences: view.generationMode === 'reference' && view.refreshReferences === true, sameSeed: sameSeed === true }
             if (view.channelId) body.channelId = view.channelId
             const result = await jsonFetch(BASE + '/media-action', {
               method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
             })
-            if (!result?.ok || !result.jobId) { say('重画状态待确认：' + (result?.error || '请检查生图平台，暂不自动重试')); return }
+            if (!result?.ok || !result.jobId) { say((globalThis.__dshTavernT?.("imageMedia.8c5ffeee") ?? "重画状态待确认：") + (result?.error || (globalThis.__dshTavernT?.("imageMedia.d611772f") ?? "请检查生图平台，暂不自动重试"))); return }
             mediaUncertainActions.delete(lock)
-            update({ busy: '', submitted: true, note: '已提交重画，完成后会更新这张插图。' })
+            update({ busy: '', submitted: true, note: (globalThis.__dshTavernT?.("imageMedia.64f598ee") ?? "已提交重画，完成后会更新这张插图。") })
             return
           }
           const r = await jsonFetch(BASE + '/redraw', {
@@ -791,20 +791,20 @@ function versionsOf(jobId) {
             body: JSON.stringify({ jobId: view.jobId, prompt: view.prompt, negative: view.negative,
               channelId: view.channelId || undefined, generationMode: view.generationMode === 'reference' ? 'reference' : 'text', refreshReferences: view.generationMode === 'reference' && view.refreshReferences === true, sameSeed: sameSeed === true }),
           })
-          if (!r?.ok || !r.jobId) { say('重画失败：' + (r?.error || '没拿到新作业')); return }
+          if (!r?.ok || !r.jobId) { say((globalThis.__dshTavernT?.("imageMedia.e7a1a102") ?? "重画失败：") + (r?.error || (globalThis.__dshTavernT?.("imageMedia.207822dd") ?? "没拿到新作业"))); return }
           redrawnJobs.set(view.jobId, r.jobId)
           persistRedraw()
           try { window.dispatchEvent(new CustomEvent('dsh-tavern-image:planned', { detail: { messageId: String(lastSessionId || '') } })) } catch {}
           close()
           if (typeof openImageOverlay === 'function') (() => {
                   const chain = versionsOf(r.jobId)
-                  openImageOverlay({ open: true, jobIds: chain, versions: chain, versionAt: chain.length - 1, note: '重画完成（下方可对比历史版本）', working: false, index: chain.length - 1 })
+                  openImageOverlay({ open: true, jobIds: chain, versions: chain, versionAt: chain.length - 1, note: (globalThis.__dshTavernT?.("imageMedia.318b41b1") ?? "重画完成（下方可对比历史版本）"), working: false, index: chain.length - 1 })
                 })()
         } catch (error) {
           const uncertain = Boolean(view.mediaContext) && error?.submissionNotStarted !== true
           if (uncertain) mediaUncertainActions.add(lock)
           update({ uncertain })
-          say(uncertain ? '状态待确认（来源任务 ' + view.mediaContext.jobId + '）；请求可能已提交，请检查生图平台，暂不自动重试。原因：' + (error?.message ?? error) : '失败：' + (error?.message ?? error))
+          say(uncertain ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.f6b3facd", { p0: view.mediaContext.jobId, p1: error?.message ?? error }) : ('状态待确认（来源任务 ' + view.mediaContext.jobId + '）；请求可能已提交，请检查生图平台，暂不自动重试。原因：' + (error?.message ?? error))) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.4d563366", { p0: error?.message ?? error }) : ('失败：' + (error?.message ?? error))))
         } finally {
           if (view.mediaContext) mediaPostLocks.delete(lock)
           update({ busy: '' })
@@ -821,7 +821,7 @@ function versionsOf(jobId) {
         'aria-selected': view.mode === mode, 'aria-controls': panelId + '-' + mode + '-panel',
         tabIndex: view.mode === mode ? 0 : -1, onClick: () => switchMode(mode),
       }, name)
-      const tabs = canEditImage ? h('div', { className: 'dti-remake-tabs', role: 'tablist', 'aria-label': '图片处理方式',
+      const tabs = canEditImage ? h('div', { className: 'dti-remake-tabs', role: 'tablist', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.c384d730") ?? "图片处理方式"),
         onKeyDown(event) {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
           event.preventDefault()
@@ -830,11 +830,11 @@ function versionsOf(jobId) {
           const nextTab = toEdit ? editTab : redrawTab
           nextTab.current?.focus()
         },
-      }, tab('redraw', '重画', redrawTab), tab('edit', '改图', editTab)) : h('strong', null, '改提示词')
+      }, tab('redraw', (globalThis.__dshTavernT?.("common.628ea455") ?? "重画"), redrawTab), tab('edit', (globalThis.__dshTavernT?.("imageMedia.ea9c737c") ?? "改图"), editTab)) : h('strong', null, (globalThis.__dshTavernT?.("pluginExtensions.bec41155") ?? "改提示词"))
       const promptInput = h('textarea', {
-        ref: promptField, className: 'dti-remake-prompt', value: view.prompt, 'aria-label': '本次重画草稿', rows: 5,
+        ref: promptField, className: 'dti-remake-prompt', value: view.prompt, 'aria-label': (globalThis.__dshTavernT?.("imageMedia.46a9199d") ?? "本次重画草稿"), rows: 5,
         spellCheck: false,
-        placeholder: view.loading ? '正在读取提示词…' : '提示词', readOnly: view.loading || Boolean(view.busy || view.submitted),
+        placeholder: view.loading ? (globalThis.__dshTavernT?.("common.e15da665") ?? "正在读取提示词…") : (globalThis.__dshTavernT?.("common.2f0bb123") ?? "提示词"), readOnly: view.loading || Boolean(view.busy || view.submitted),
         onChange: event => update({ prompt: event.target.value }),
         onKeyDown(event) {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || (!event.ctrlKey && !event.metaKey)) return
@@ -848,64 +848,64 @@ function versionsOf(jobId) {
       },
         compact ? h('form', { className: 'dti-remake-quick dti-remake-field', onSubmit: event => { event.preventDefault(); void redraw() } },
           promptInput,
-          h('button', { type: 'button', className: 'dti-remake-dismiss', 'aria-label': '收起图片编辑', onClick: close }, '收起'),
-          btn(view.busy === 'redraw' ? '提交中…' : '重画', undefined, true, 'submit'),
-          h('button', { type: 'button', className: 'dti-remake-more', 'aria-label': '更多选项', title: '更多选项',
+          h('button', { type: 'button', className: 'dti-remake-dismiss', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.79bfc4d8") ?? "收起图片编辑"), onClick: close }, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起")),
+          btn(view.busy === 'redraw' ? (globalThis.__dshTavernT?.("imageMedia.17e519c5") ?? "提交中…") : (globalThis.__dshTavernT?.("common.628ea455") ?? "重画"), undefined, true, 'submit'),
+          h('button', { type: 'button', className: 'dti-remake-more', 'aria-label': (globalThis.__dshTavernT?.("common.dfd99945") ?? "更多选项"), title: (globalThis.__dshTavernT?.("common.dfd99945") ?? "更多选项"),
             onClick: () => update({ expanded: true }) }, '⋯')) : h(React.Fragment, null,
-        h('label', { className: 'dti-remake-field' }, '提示词', promptInput),
+        h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("common.2f0bb123") ?? "提示词"), promptInput),
         h('div', { className: 'dti-remake-footer' },
           h('div', { className: 'dti-remake-options' },
-            h('details', null, h('summary', null, '让 AI 改写'),
+            h('details', null, h('summary', null, (globalThis.__dshTavernT?.("imageMedia.0bb5b763") ?? "让 AI 改写")),
               h('div', { className: 'dti-remake-sub' },
-                h('label', { className: 'dti-remake-field' }, '改写要求', h('input', { value: view.instruction, placeholder: '例如：把镜头拉近',
+                h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("imageMedia.ab4a60fc") ?? "改写要求"), h('input', { value: view.instruction, placeholder: (globalThis.__dshTavernT?.("imageMedia.3ec25927") ?? "例如：把镜头拉近"),
                   onChange: event => update({ instruction: event.target.value }), disabled: controlsDisabled })),
-                btn('让后台改', improve))),
-            h('details', null, h('summary', null, '重画设置'),
+                btn((globalThis.__dshTavernT?.("imageMedia.b657013c") ?? "让后台改"), improve))),
+            h('details', null, h('summary', null, (globalThis.__dshTavernT?.("imageMedia.4d660829") ?? "重画设置")),
               h('div', { className: 'dti-remake-sub' },
-                h('label', { className: 'dti-remake-field' }, '反向提示词', h('textarea', {
-                  value: view.negative, 'aria-label': '本次重画反向提示词', rows: 2, disabled: controlsDisabled,
+                h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("imageMedia.f56abfb9") ?? "反向提示词"), h('textarea', {
+                  value: view.negative, 'aria-label': (globalThis.__dshTavernT?.("imageMedia.1fc79b0d") ?? "本次重画反向提示词"), rows: 2, disabled: controlsDisabled,
                   onChange: event => update({ negative: event.target.value }),
                 })),
-                h('label', { className: 'dti-remake-field' }, '渠道', h('select', {
-                  'aria-label': '本次生图渠道', value: view.channelId || '', disabled: controlsDisabled,
+                h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("common.c152be9f") ?? "渠道"), h('select', {
+                  'aria-label': (globalThis.__dshTavernT?.("imageMedia.5dfcba87") ?? "本次生图渠道"), value: view.channelId || '', disabled: controlsDisabled,
                   onChange: event => update({ channelId: event.target.value }),
-                }, h('option', { value: '' }, '沿用原渠道'),
+                }, h('option', { value: '' }, (globalThis.__dshTavernT?.("imageMedia.9057b9f6") ?? "沿用原渠道")),
                   (view.channels || []).map(channel => h('option', { key: channel.id, value: channel.id }, channel.name)),
-                  view.comfyAvailable ? h('option', { value: 'comfyui' }, '当前 ComfyUI 工作流') : null)),
-                h('label', { className: 'dti-remake-field' }, '生图模式', h('select', {
-                  'aria-label': '本次生图模式', value: view.generationMode || 'text', disabled: controlsDisabled || Boolean(view.inputsError),
+                  view.comfyAvailable ? h('option', { value: 'comfyui' }, (globalThis.__dshTavernT?.("imageMedia.1170e2f1") ?? "当前 ComfyUI 工作流")) : null)),
+                h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("imageMedia.6d925b09") ?? "生图模式"), h('select', {
+                  'aria-label': (globalThis.__dshTavernT?.("imageMedia.5bfe5667") ?? "本次生图模式"), value: view.generationMode || 'text', disabled: controlsDisabled || Boolean(view.inputsError),
                   onChange: event => update({ generationMode: event.target.value, refreshReferences: false }),
-                }, h('option', { value: 'text' }, '文生图'),
-                  h('option', { value: 'reference', disabled: !referenceAvailable }, '参考图生图'))),
+                }, h('option', { value: 'text' }, (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")),
+                  h('option', { value: 'reference', disabled: !referenceAvailable }, (globalThis.__dshTavernT?.("common.444eba92") ?? "参考图生图")))),
                 view.generationMode === 'reference' ? h('label', { className: 'dti-remake-check' },
-                  h('input', { type: 'checkbox', 'aria-label': '使用最新人物库参考图快照',
+                  h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.10c314b6") ?? "使用最新人物库参考图快照"),
                     checked: view.refreshReferences === true, disabled: controlsDisabled || Boolean(view.inputsError),
-                    onChange: event => update({ refreshReferences: event.target.checked }) }), '使用最新人物库参考图') : null,
-                view.canCompareOriginal && !view.loading && !view.channelId && view.generationMode === 'text' ? btn('按原参数对照', () => redraw(true)) : null))),
-          btn(view.busy === 'redraw' ? '提交中…' : '用这段重画', () => redraw(false), true))),
-        referenceUnavailable ? h('p', { className: 'dti-remake-error', role: 'alert' }, '当前渠道不支持参考图输入。请在重画设置里换渠道或选择文生图。') : null,
+                    onChange: event => update({ refreshReferences: event.target.checked }) }), (globalThis.__dshTavernT?.("imageMedia.bfccf5a5") ?? "使用最新人物库参考图")) : null,
+                view.canCompareOriginal && !view.loading && !view.channelId && view.generationMode === 'text' ? btn((globalThis.__dshTavernT?.("imageMedia.f8254794") ?? "按原参数对照"), () => redraw(true)) : null))),
+          btn(view.busy === 'redraw' ? (globalThis.__dshTavernT?.("imageMedia.17e519c5") ?? "提交中…") : (globalThis.__dshTavernT?.("pluginExtensions.e0424f48") ?? "用这段重画"), () => redraw(false), true))),
+        referenceUnavailable ? h('p', { className: 'dti-remake-error', role: 'alert' }, (globalThis.__dshTavernT?.("imageMedia.878f78d2") ?? "当前渠道不支持参考图输入。请在重画设置里换渠道或选择文生图。")) : null,
         view.note ? h('p', { className: 'dti-remake-status', role: 'status' }, view.note) : null,
         view.inputsError ? h('p', { role: 'alert', className: 'dti-remake-error' }, view.inputsError, ' ',
-          h('button', { type: 'button', disabled: view.inputsLoading, onClick: () => update({ inputsReload: view.inputsReload + 1 }) }, '重试')) : null)
-      const source = { url: view.imageUrl || BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', name: view.title || '当前插图' }
+          h('button', { type: 'button', disabled: view.inputsLoading, onClick: () => update({ inputsReload: view.inputsReload + 1 }) }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null)
+      const source = { url: view.imageUrl || BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', name: view.title || (globalThis.__dshTavernT?.("imageMedia.3a566c31") ?? "当前插图") }
       const body = h(React.Fragment, null,
         h('style', null, REMAKE_CSS),
         compact ? null : h('header', { className: 'dti-remake-header' }, tabs,
-          h('button', { type: 'button', className: 'dti-remake-close', 'aria-label': view.inlineTarget ? '收起图片编辑' : '关闭图片编辑',
+          h('button', { type: 'button', className: 'dti-remake-close', 'aria-label': view.inlineTarget ? (globalThis.__dshTavernT?.("imageMedia.79bfc4d8") ?? "收起图片编辑") : (globalThis.__dshTavernT?.("imageMedia.a0504aca") ?? "关闭图片编辑"),
             onClick: close }, '×')),
         redrawPanel,
         canEditImage ? h('div', { id: panelId + '-edit-panel', role: 'tabpanel', 'aria-labelledby': panelId + '-edit', hidden: view.mode !== 'edit' },
           view.editOpened && view.editorConfig ? h(ImageEditWorkbench, { key: view.openRequestId,
             workflows: view.workflows, config: view.editorConfig, source, compact: true }) :
-            view.editOpened ? h('p', { role: 'status', className: 'dti-remake-status' }, view.channelLoadFailed ? '读取改图渠道失败，请收起后重试。' : '正在读取改图渠道…') : null) : null)
+            view.editOpened ? h('p', { role: 'status', className: 'dti-remake-status' }, view.channelLoadFailed ? (globalThis.__dshTavernT?.("imageMedia.a8f3e9a6") ?? "读取改图渠道失败，请收起后重试。") : (globalThis.__dshTavernT?.("imageMedia.42c377bb") ?? "正在读取改图渠道…")) : null) : null)
       if (view.inlineTarget) {
-        return require('react-dom').createPortal(h('section', { className: 'dti-remake', 'aria-label': '图片编辑', 'data-compact': compact || undefined,
+        return require('react-dom').createPortal(h('section', { className: 'dti-remake', 'aria-label': (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑"), 'data-compact': compact || undefined,
           onKeyDown: event => {
             if (event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); close() }
           },
         }, body), view.inlineTarget)
       }
-      return h('dialog', { ref: dialog, className: 'dti-remake', 'aria-label': '图片编辑',
+      return h('dialog', { ref: dialog, className: 'dti-remake', 'aria-label': (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑"),
         onCancel: event => { event.preventDefault(); close() } }, body)
     }
 
@@ -941,7 +941,7 @@ function versionsOf(jobId) {
           versions: chain,
           versionAt: versionAt,
           working: false,
-          note: '历史图片',
+          note: (globalThis.__dshTavernT?.("imageMedia.d54fd985") ?? "历史图片"),
         })
       } catch { /* 看图失败不影响正文 */ }
     }
@@ -1038,8 +1038,8 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const src = load?.fallback ? fallbackUrl : sourceUrl || fallbackUrl
       const loadFailed = load?.status === 'failed'
       const imageReady = load?.status === 'ready'
-      const title = shownImage?.alt || view.note || '插图'
-      const heading = view.gallery ? '历史图片' : view.note || '图片预览'
+      const title = shownImage?.alt || view.note || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图")
+      const heading = view.gallery ? (globalThis.__dshTavernT?.("imageMedia.d54fd985") ?? "历史图片") : view.note || (globalThis.__dshTavernT?.("common.feabb054") ?? "图片预览")
 
       function animateEntrance(element) {
         if (view.key !== shownImage?.key || !view.launchBox || entrance.current?.element === element || !element.complete || !element.naturalWidth) return
@@ -1239,7 +1239,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         type: 'button', className: 'dti-viewer-button', title: label, 'aria-label': label, onClick: click, ...props,
       }, icon)
       function neighbor(delta, side = true) {
-        const label = delta < 0 ? '上一张' : '下一张'
+        const label = delta < 0 ? (globalThis.__dshTavernT?.("common.b9f734ae") ?? "上一张") : (globalThis.__dshTavernT?.("common.9a3dc99d") ?? "下一张")
         const icon = delta < 0 ? galleryIcon('previous', 'm15 5-7 7 7 7') : galleryIcon('next', 'm9 5 7 7-7 7')
         if (!side) return button(label, icon, () => go(delta))
         const index = (at + delta + total) % total
@@ -1257,7 +1257,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const editPrompt = Boolean(illustrationAction('prompt'))
 
       return h('dialog', {
-        ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || '图片预览',
+        ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || (globalThis.__dshTavernT?.("common.feabb054") ?? "图片预览"),
         onClose: () => {
           setImageLoad(null)
           openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null })
@@ -1280,9 +1280,9 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         h('div', { className: 'dti-viewer-layout', 'data-zoomed': zoom > 1 || undefined },
           h('header', { className: 'dti-viewer-header' },
             h('div', { className: 'dti-viewer-heading' },
-              h('h2', null, view.working ? '正在生成…' : heading),
-              total > 0 ? h('output', { 'aria-label': '当前图片' }, (at + 1) + ' / ' + total) : null),
-            button('关闭', h(React.Fragment, null, h('span', null, '退出预览'), GALLERY_ICONS.exit), () => close(false),
+              h('h2', null, view.working ? (globalThis.__dshTavernT?.("assetPackSetupUi.3885305c") ?? "正在生成…") : heading),
+              total > 0 ? h('output', { 'aria-label': (globalThis.__dshTavernT?.("imageMedia.f6f46b0c") ?? "当前图片") }, (at + 1) + ' / ' + total) : null),
+            button((globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), h(React.Fragment, null, h('span', null, (globalThis.__dshTavernT?.("imageMedia.423083c9") ?? "退出预览")), GALLERY_ICONS.exit), () => close(false),
               { autoFocus: true, className: 'dti-viewer-button dti-viewer-close' })),
           h('div', { className: 'dti-viewer-content',
             onClick: event => { if (event.target === event.currentTarget) close() } },
@@ -1304,24 +1304,24 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
               style: { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')' },
             }) : null,
             !imageReady ? h('p', { role: 'status', className: 'dti-viewer-message' },
-              view.working ? '正在生成图片' : loadFailed || !src ? '图片无法显示' : '正在加载图片…') : null,
+              view.working ? (globalThis.__dshTavernT?.("imageMedia.8f34f456") ?? "正在生成图片") : loadFailed || !src ? (globalThis.__dshTavernT?.("imageMedia.ba2a1532") ?? "图片无法显示") : (globalThis.__dshTavernT?.("imageMedia.388c87ad") ?? "正在加载图片…")) : null,
             imageWarning ? h('p', { role: 'status', className: 'dti-viewer-notice' }, imageWarning) : null),
           total > 1 ? neighbor(1) : null),
           h('footer', { className: 'dti-viewer-toolbar' },
-            total > 1 ? h('div', { className: 'dti-viewer-group dti-viewer-pagination', role: 'group', 'aria-label': '切换图片' },
+            total > 1 ? h('div', { className: 'dti-viewer-group dti-viewer-pagination', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("common.34095b0b") ?? "切换图片") },
               neighbor(-1, false), neighbor(1, false)) : null,
-            canZoom ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '缩放' },
-              button('缩小', galleryIcon('minus', 'M5 12h14'), () => changeZoom(.8), { disabled: zoom <= 1 }),
-              button('重置缩放', Math.round(zoom * 100) + '%', reset),
-              button('放大', galleryIcon('plus', 'M5 12h14m-7-7v14'), () => changeZoom(1.25), { disabled: zoom >= 8 })) : null,
-            vTotal > 1 ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '重画版本' },
-              button('上一个版本', galleryIcon('previous', 'm15 5-7 7 7 7'), () => goVersion(-1)),
-              h('output', null, '版本 ' + (vAt + 1) + '/' + vTotal),
-              button('下一个版本', galleryIcon('next', 'm9 5 7 7-7 7'), () => goVersion(1))) : null,
-            redraw || imageEdit || editPrompt ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '图片操作' },
-              redraw ? button('重画', GALLERY_ICONS.redraw, () => runIllustrationAction('redraw')) : null,
-              editPrompt ? button('改提示词重画', GALLERY_ICONS.prompt, () => runIllustrationAction('prompt')) : null,
-              imageEdit ? button('改图', GALLERY_ICONS.imageEdit, () => runIllustrationAction('image-edit')) : null) : null)))
+            canZoom ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.12e2ed4d") ?? "缩放") },
+              button((globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"), galleryIcon('minus', 'M5 12h14'), () => changeZoom(.8), { disabled: zoom <= 1 }),
+              button((globalThis.__dshTavernT?.("imageMedia.2e0f80ac") ?? "重置缩放"), Math.round(zoom * 100) + '%', reset),
+              button((globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"), galleryIcon('plus', 'M5 12h14m-7-7v14'), () => changeZoom(1.25), { disabled: zoom >= 8 })) : null,
+            vTotal > 1 ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.a7cfd4ad") ?? "重画版本") },
+              button((globalThis.__dshTavernT?.("imageMedia.8ba4a7f3") ?? "上一个版本"), galleryIcon('previous', 'm15 5-7 7 7 7'), () => goVersion(-1)),
+              h('output', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.9a9d8036", { p0: vAt + 1, p1: vTotal }) : ('版本 ' + (vAt + 1) + '/' + vTotal))),
+              button((globalThis.__dshTavernT?.("imageMedia.e82f8f38") ?? "下一个版本"), galleryIcon('next', 'm9 5 7 7-7 7'), () => goVersion(1))) : null,
+            redraw || imageEdit || editPrompt ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("common.d71a4f50") ?? "图片操作") },
+              redraw ? button((globalThis.__dshTavernT?.("common.628ea455") ?? "重画"), GALLERY_ICONS.redraw, () => runIllustrationAction('redraw')) : null,
+              editPrompt ? button((globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画"), GALLERY_ICONS.prompt, () => runIllustrationAction('prompt')) : null,
+              imageEdit ? button((globalThis.__dshTavernT?.("imageMedia.ea9c737c") ?? "改图"), GALLERY_ICONS.imageEdit, () => runIllustrationAction('image-edit')) : null) : null)))
     }
 
     // 生图按钮兼容没有 registerIllustrator 的宿主。
@@ -1345,11 +1345,11 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
           const list = r.plans || []
           if (!list.length) {
             setState('failed')
-            setNote(r.error || '规划没产出画面')
+            setNote(r.error || (globalThis.__dshTavernT?.("imageMedia.ce77094a") ?? "规划没产出画面"))
             return
           }
           setState('done')
-          setNote('已生成 ' + list.length + ' 张')
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.1d68659d", { p0: list.length }) : ('已生成 ' + list.length + ' 张')))
           setJobIds(list.map(item => item.jobId).filter(Boolean))
           try { window.dispatchEvent(new CustomEvent('dsh-tavern-image:planned', { detail: { messageId } })) } catch {}
         } catch (error) {
@@ -1358,13 +1358,13 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         }
       }
 
-      const label = state === 'working' ? '🎨 生成中…' : state === 'done' ? '🎨 重新生图' : state === 'failed' ? '🎨 重试生图' : '🎨 生图'
+      const label = state === 'working' ? (globalThis.__dshTavernT?.("imageMedia.a3757349") ?? "🎨 生成中…") : state === 'done' ? (globalThis.__dshTavernT?.("imageMedia.0d26ab9d") ?? "🎨 重新生图") : state === 'failed' ? (globalThis.__dshTavernT?.("imageMedia.a085a992") ?? "🎨 重试生图") : (globalThis.__dshTavernT?.("common.cae62aa6") ?? "🎨 生图")
       const images = state === 'done' && jobIds.length
         ? React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px', width: '100%' } },
           jobIds.map(id => React.createElement('img', {
             key: id,
             src: BASE + '/jobs?id=' + encodeURIComponent(id) + '&image=1',
-            title: '点开看大图',
+            title: (globalThis.__dshTavernT?.("imageMedia.b57cc719") ?? "点开看大图"),
             style: { width: '150px', borderRadius: '10px', cursor: 'pointer', display: 'block' },
             onClick: () => viewImage(id, ''),
           })))
@@ -1372,7 +1372,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       return React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
         React.createElement('button', {
           type: 'button',
-          title: '按这条正文生成插图（插在正文对应句子后面）',
+          title: (globalThis.__dshTavernT?.("imageMedia.a7aad13b") ?? "按这条正文生成插图（插在正文对应句子后面）"),
           disabled: state === 'working',
           onClick: generate,
           style: {

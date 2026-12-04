@@ -153,13 +153,13 @@
       } : null
       const crosshair = size && cursor ? { x: size.width * cursor.x, y: size.height * cursor.y } : null
       return h(React.Fragment, null,
-        h('img', { src: image, alt: '输入原图', ref: imageRef, draggable: false, onLoad: event => {
+        h('img', { src: image, alt: (globalThis.__dshTavernT?.("imageImageEditor.564152fa") ?? "输入原图"), ref: imageRef, draggable: false, onLoad: event => {
           const { naturalWidth: width, naturalHeight: height } = event.currentTarget
           if (width && height) setSize({ width, height })
         } }),
         size && (marking || selected) ? h('svg', { ref: svg, className: 'dti-edit-markup', viewBox: '0 0 ' + size.width + ' ' + size.height,
           'data-drawing': marking || undefined, 'aria-hidden': !marking || undefined,
-          ...(marking ? { role: 'group', tabIndex: 0, 'aria-label': '框选区域，用方向键移动，按两次回车确定对角位置，按 Esc 退出', onKeyDown: keyboard,
+          ...(marking ? { role: 'group', tabIndex: 0, 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.bb1cc8ca") ?? "框选区域，用方向键移动，按两次回车确定对角位置，按 Esc 退出"), onKeyDown: keyboard,
             onPointerDown: event => {
               if (event.button !== 0 || !event.isPrimary || pointer.current) return
               const at = point(event, false)
@@ -203,7 +203,7 @@
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
       const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('无法制作框选参考图')
+      if (!ctx) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.1ba89ab3") ?? "无法制作框选参考图"))
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
       const box = [region.x * canvas.width, region.y * canvas.height, region.width * canvas.width, region.height * canvas.height]
       const line = Math.max(1, Math.min(canvas.width, canvas.height) / 135)
@@ -215,7 +215,7 @@
       ctx.strokeRect(...box)
       return new Promise((resolve, reject) => canvas.toBlob(blob => {
         if (blob) resolve(blob)
-        else reject(new Error('无法导出框选参考图'))
+        else reject(new Error((globalThis.__dshTavernT?.("imageImageEditor.d6968101") ?? "无法导出框选参考图")))
       }, 'image/png'))
     }
 
@@ -251,9 +251,9 @@
       const imageWorkflows = workflows.filter(item => !item.error && item.enabled !== false && item.referenceCapacity !== 0)
       const channels = (config.imageChannels || []).filter(supportsImageReferences)
       const groups = [
-        ['template', '改图模板', templates],
-        ['workflow', 'ComfyUI 工作流', imageWorkflows],
-        ['channel', '在线渠道', channels],
+        ['template', (globalThis.__dshTavernT?.("imageImageEditor.6f1202de") ?? "改图模板"), templates],
+        ['workflow', (globalThis.__dshTavernT?.("common.8bfd8da0") ?? "ComfyUI 工作流"), imageWorkflows],
+        ['channel', (globalThis.__dshTavernT?.("imageImageEditor.0a9b93df") ?? "在线渠道"), channels],
       ].filter(([, , items]) => items.length)
       const options = groups.flatMap(([kind, , items]) => items.map(item => ({ kind, item, value: kind + ':' + item.id })))
       const chosen = options.find(option => option.value === target)
@@ -284,26 +284,26 @@
       }
       async function putBlob(blob, name) {
         const data = await new Promise((resolve, reject) => {
-          const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('无法读取图片')); reader.readAsDataURL(blob)
+          const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error((globalThis.__dshTavernT?.("imageImageEditor.323931b6") ?? "无法读取图片"))); reader.readAsDataURL(blob)
         })
         const result = await jsonFetch(BASE + '/reference-image', { method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ data, mediaType: blob.type, name }), signal: lifetime.current?.signal })
-        if (!result.referenceImage) throw new Error(result.error || '图片上传失败')
+        if (!result.referenceImage) throw new Error(result.error || (globalThis.__dshTavernT?.("imageImageEditor.eb116131") ?? "图片上传失败"))
         return result.referenceImage
       }
       React.useEffect(() => {
         if (!source?.url) return
         let alive = true
         setBusy(true)
-        fetch(source.url, { signal: lifetime.current?.signal }).then(response => { if (!response.ok) throw new Error('无法读取原图'); return response.blob() })
-          .then(blob => putBlob(blob, source.name || '已有图片')).then(image => { if (alive) setImages([image]) })
+        fetch(source.url, { signal: lifetime.current?.signal }).then(response => { if (!response.ok) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.9919efe2") ?? "无法读取原图")); return response.blob() })
+          .then(blob => putBlob(blob, source.name || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片"))).then(image => { if (alive) setImages([image]) })
           .catch(error => { if (alive) setNote(error.message) }).finally(() => { if (alive) setBusy(false) })
         return () => { alive = false }
       }, [source?.url])
       async function upload(event) {
         const files = Array.from(event.target.files || []); event.target.value = ''
         if (busy || pending.current) return
-        if (files.length + images.length > capacity) { setNote('所选方案最多接收 ' + capacity + ' 张图片'); return }
+        if (files.length + images.length > capacity) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.162f9254", { p0: capacity }) : ('所选方案最多接收 ' + capacity + ' 张图片'))); return }
         setBusy(true); setNote('')
         try {
           const added = []
@@ -314,7 +314,7 @@
       }
       const isRunning = job => job && ['pending', 'running'].includes(job.state)
       const running = runs.some(run => isRunning(run.job))
-      const jobState = job => ({ done: '编辑完成', failed: '编辑失败', cancelled: '已取消', pending: '排队中', running: '生成中', uncertain: '结果待确认' })[job?.state] || job?.state
+      const jobState = job => ({ done: (globalThis.__dshTavernT?.("imageImageEditor.ca53de2c") ?? "编辑完成"), failed: (globalThis.__dshTavernT?.("imageImageEditor.43ae5ab1") ?? "编辑失败"), cancelled: (globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消"), pending: (globalThis.__dshTavernT?.("backgroundWait.4dcbbcfa") ?? "排队中"), running: (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中"), uncertain: (globalThis.__dshTavernT?.("imageImageEditor.3d8a0207") ?? "结果待确认") })[job?.state] || job?.state
       const targetName = item => item.name || item.label || item.id
       function updateRun(index, update) {
         setRuns(current => current.map((run, at) => index === at ? { ...run, ...update } : run))
@@ -328,18 +328,18 @@
           if (region) {
             const percent = value => Math.round(value * 100)
             const coords = [region.x, region.y, region.x + region.width, region.y + region.height].map(percent)
-            const location = '以 <image1> 左上角为原点，只修改横向 ' + coords[0] + '%–' + coords[2] + '%、纵向 ' + coords[1] + '%–' + coords[3] + '% 的区域，尽量保持其他画面元素。'
-            const guideNote = useGuide ? '<image' + (images.length + 1) + '> 仅为 <image1> 的位置标注，粉色方框只用于指示范围，成图不要出现标注。' : ''
+            const location = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.56856632", { p0: coords[0], p1: coords[2], p2: coords[1], p3: coords[3] }) : ('以 <image1> 左上角为原点，只修改横向 ' + coords[0] + '%–' + coords[2] + '%、纵向 ' + coords[1] + '%–' + coords[3] + '% 的区域，尽量保持其他画面元素。'))
+            const guideNote = useGuide ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.05aa80ad", { p0: images.length + 1 }) : ('<image' + (images.length + 1) + '> 仅为 <image1> 的位置标注，粉色方框只用于指示范围，成图不要出现标注。')) : ''
             editPrompt = [prompt.trim(), location, guideNote].filter(Boolean).join('\n\n')
-            if (editPrompt.length > 16000) throw new Error('编辑指令太长，请为框选说明留出一些空间')
-            if (useGuide) sourceImages = [...images, await putBlob(await makeEditRegionGuide(original.current, region), '框选区域参考图.png')]
+            if (editPrompt.length > 16000) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.5d976660") ?? "编辑指令太长，请为框选说明留出一些空间"))
+            if (useGuide) sourceImages = [...images, await putBlob(await makeEditRegionGuide(original.current, region), (globalThis.__dshTavernT?.("imageImageEditor.3baa7efb") ?? "框选区域参考图.png"))]
           }
           setRuns(selections.map(option => ({ key: option.value, label: targetName(option.item) })))
           await Promise.all(selections.map(async (option, index) => {
             try {
               const result = await jsonFetch(BASE + '/image-edit', { method: 'POST', headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ [option.kind + 'Id']: option.item.id, prompt: editPrompt, sourceImages, requestId: newPromptTryoutId(), usage }), signal: lifetime.current?.signal })
-              if (!result.job?.id) throw new Error('未收到图片任务')
+              if (!result.job?.id) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.697339a0") ?? "未收到图片任务"))
               updateRun(index, { job: result.job })
             } catch (error) { if (!lifetime.current?.signal.aborted) updateRun(index, { error: error.message }) }
           }))
@@ -369,8 +369,8 @@
         setNote('')
         try {
           const response = await fetch(url, { signal: lifetime.current?.signal })
-          if (!response.ok) throw new Error('无法读取结果')
-          const image = await putBlob(await response.blob(), '上次编辑结果')
+          if (!response.ok) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.362b7497") ?? "无法读取结果"))
+          const image = await putBlob(await response.blob(), (globalThis.__dshTavernT?.("imageImageEditor.6062a019") ?? "上次编辑结果"))
           setImages([image]); setRuns([]); setTarget(target); setCompare('')
         } catch (error) { setNote(error.message) }
         finally { setBusy(false) }
@@ -378,37 +378,37 @@
       function move(index, offset) { setImages(current => { const next = current.slice(); [next[index], next[index + offset]] = [next[index + offset], next[index]]; return next }) }
       const referenceUrl = image => BASE + '/reference-image?id=' + encodeURIComponent(image.id)
       const frame = (label, content) => h('figure', { className: 'dti-edit-frame' }, h('figcaption', null, label),
-        h('div', { className: 'dti-edit-stage' }, content || h('span', null, busy ? '正在载入…' : '添加一张图片')))
+        h('div', { className: 'dti-edit-stage' }, content || h('span', null, busy ? (globalThis.__dshTavernT?.("common.801bed97") ?? "正在载入…") : (globalThis.__dshTavernT?.("imageImageEditor.4fdee35d") ?? "添加一张图片"))))
       const icon = path => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
         h('path', { d: path, stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
       const button = (label, props, content) => h('button', { type: 'button', ...props,
         className: 'dti-edit-button' + (props.className ? ' ' + props.className : ''), ...(content ? { 'aria-label': label, title: label } : {}) }, content || label)
-      return h(onClose ? 'dialog' : 'section', { ref: onClose ? dialog : undefined, 'aria-label': compact ? '基于原图改图' : '图片编辑', className: 'dti-image-edit',
+      return h(onClose ? 'dialog' : 'section', { ref: onClose ? dialog : undefined, 'aria-label': compact ? (globalThis.__dshTavernT?.("imageImageEditor.bba97c25") ?? "基于原图改图") : (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑"), className: 'dti-image-edit',
         'data-embedded': compact || undefined,
         onCancel: onClose ? event => { event.preventDefault(); if (marking) endMarking(); else onClose() } : undefined,
         onClick: onClose ? event => { if (event.target === event.currentTarget) onClose() } : undefined },
         h('style', null, IMAGE_EDIT_CSS),
-        compact ? null : h('header', { className: 'dti-edit-header' }, h('h2', null, '图片编辑'),
-          onClose ? button('返回画廊', { className: 'dti-edit-icon', onClick: onClose }, icon('m4 4 8 8m0-8-8 8')) : null),
+        compact ? null : h('header', { className: 'dti-edit-header' }, h('h2', null, (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑")),
+          onClose ? button((globalThis.__dshTavernT?.("imageImageEditor.8398db21") ?? "返回画廊"), { className: 'dti-edit-icon', onClick: onClose }, icon('m4 4 8 8m0-8-8 8')) : null),
         h('div', { className: 'dti-edit-layout' },
           h('div', { className: 'dti-edit-visual' },
-            h('div', { className: 'dti-edit-frames', 'data-comparison': runs.length > 1 || undefined }, frame('输入原图', originalId ? h(ImageEditRegion, {
+            h('div', { className: 'dti-edit-frames', 'data-comparison': runs.length > 1 || undefined }, frame((globalThis.__dshTavernT?.("imageImageEditor.564152fa") ?? "输入原图"), originalId ? h(ImageEditRegion, {
               key: originalId, image: referenceUrl(images[0]), imageRef: original, marking: marking && !locked, region,
               onRegion: selection => setMarked({ id: originalId, region: selection }), onEnd: endMarking,
-            }) : busy && source?.url ? h('img', { src: source.url, alt: '输入原图' }) : null),
+            }) : busy && source?.url ? h('img', { src: source.url, alt: (globalThis.__dshTavernT?.("imageImageEditor.564152fa") ?? "输入原图") }) : null),
               runs.map((run, index) => {
                 const url = resultUrl(run.job)
-                const title = runs.length > 1 ? run.label : '编辑结果'
+                const title = runs.length > 1 ? run.label : (globalThis.__dshTavernT?.("imageImageEditor.4f70245e") ?? "编辑结果")
                 return h('figure', { key: run.key, className: 'dti-edit-frame' },
                   h('figcaption', null, title),
                   h('div', { className: 'dti-edit-stage' }, url ? h('img', { src: url, alt: title }) :
-                    h('span', { role: run.error || run.job?.error ? 'alert' : 'status' }, run.error || run.job?.error || jobState(run.job) || '正在提交…')),
+                    h('span', { role: run.error || run.job?.error ? 'alert' : 'status' }, run.error || run.job?.error || jobState(run.job) || (globalThis.__dshTavernT?.("common.10b2dbd5") ?? "正在提交…"))),
                   h('div', { className: 'dti-edit-result-actions' },
-                    url ? button(runs.length > 1 ? '用此结果继续' : '用结果继续图生图', {
-                      'aria-label': runs.length > 1 ? '用 ' + run.label + ' 的结果继续图生图' : undefined,
+                    url ? button(runs.length > 1 ? (globalThis.__dshTavernT?.("imageImageEditor.ff118c83") ?? "用此结果继续") : (globalThis.__dshTavernT?.("imageImageEditor.ec2d8141") ?? "用结果继续图生图"), {
+                      'aria-label': runs.length > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.33f34be2", { p0: run.label }) : ('用 ' + run.label + ' 的结果继续图生图')) : undefined,
                       disabled: locked, onClick: () => continueFrom(url, run.key),
                     }) : null,
-                    isRunning(run.job) ? button('取消任务', { onClick: async () => {
+                    isRunning(run.job) ? button((globalThis.__dshTavernT?.("imageImageEditor.d258a63c") ?? "取消任务"), { onClick: async () => {
                       try {
                         const result = await jsonFetch(BASE + '/cancel', { method: 'POST', headers: { 'content-type': 'application/json' },
                           body: JSON.stringify({ id: run.job.id }), signal: lifetime.current?.signal })
@@ -418,47 +418,47 @@
                     url ? h('span', { role: 'status', className: 'dti-edit-progress' }, jobState(run.job)) : null))
               })),
             originalId ? h('div', { className: 'dti-edit-mark-tools' },
-              button(marking ? '结束框选' : '框选区域', { ref: markToggle, 'aria-pressed': marking, disabled: locked,
+              button(marking ? (globalThis.__dshTavernT?.("imageImageEditor.5eff1d20") ?? "结束框选") : (globalThis.__dshTavernT?.("imageImageEditor.3d6e2185") ?? "框选区域"), { ref: markToggle, 'aria-pressed': marking, disabled: locked,
                 onClick: () => setMarking(value => !value) }),
-              region ? button('清除框选', { disabled: locked, onClick: () => { setMarked(null); endMarking() } }) : null,
-              h('span', { role: 'status', className: 'dti-edit-progress' }, marking ? '在原图上拖动或点按' :
-                region ? useGuide ? '已框选 · 附标注参考图' : '已框选 · 随指令发送范围' : '')) : null,
-            h('div', { className: 'dti-edit-strip', 'aria-label': '输入图片' }, images.map((image, index) => {
+              region ? button((globalThis.__dshTavernT?.("imageImageEditor.b2cb3e98") ?? "清除框选"), { disabled: locked, onClick: () => { setMarked(null); endMarking() } }) : null,
+              h('span', { role: 'status', className: 'dti-edit-progress' }, marking ? (globalThis.__dshTavernT?.("imageImageEditor.8e9731e7") ?? "在原图上拖动或点按") :
+                region ? useGuide ? (globalThis.__dshTavernT?.("imageImageEditor.379b01d8") ?? "已框选 · 附标注参考图") : (globalThis.__dshTavernT?.("imageImageEditor.d03668d8") ?? "已框选 · 随指令发送范围") : '')) : null,
+            h('div', { className: 'dti-edit-strip', 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.624ce535") ?? "输入图片") }, images.map((image, index) => {
               const tag = 'image' + (index + 1)
               return h('div', { key: image.id + ':' + index, className: 'dti-edit-reference' },
                 h('img', { src: referenceUrl(image), alt: tag }),
                 h('div', { className: 'dti-edit-image-actions' },
-                  button(tag, { disabled: locked, title: '插入图片引用', onClick: () => setPrompt(current => current + '<' + tag + '>') }),
-                  index ? button('前移图片 ' + (index + 1), { className: 'dti-edit-icon', disabled: locked, onClick: () => move(index, -1) }, icon('M12 8H4m3-3L4 8l3 3')) : null,
-                  button('移除 ' + tag, { className: 'dti-edit-icon', disabled: locked, onClick: () => setImages(current => current.filter((_, at) => at !== index)) }, icon('m5 5 6 6m0-6-6 6'))))
-            }), h('label', { className: 'dti-edit-upload' }, icon('M8 4v8m-4-4h8'), '添加图片',
-              h('input', { type: 'file', 'aria-label': '添加输入图片', multiple: true, accept: 'image/png,image/jpeg,image/webp', disabled: locked, onChange: upload })))),
+                  button(tag, { disabled: locked, title: (globalThis.__dshTavernT?.("imageImageEditor.ac0e5cec") ?? "插入图片引用"), onClick: () => setPrompt(current => current + '<' + tag + '>') }),
+                  index ? button((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.b8808c72", { p0: index + 1 }) : ('前移图片 ' + (index + 1))), { className: 'dti-edit-icon', disabled: locked, onClick: () => move(index, -1) }, icon('M12 8H4m3-3L4 8l3 3')) : null,
+                  button((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.40a0d2d4", { p0: tag }) : ('移除 ' + tag)), { className: 'dti-edit-icon', disabled: locked, onClick: () => setImages(current => current.filter((_, at) => at !== index)) }, icon('m5 5 6 6m0-6-6 6'))))
+            }), h('label', { className: 'dti-edit-upload' }, icon('M8 4v8m-4-4h8'), (globalThis.__dshTavernT?.("imageImageEditor.e5393019") ?? "添加图片"),
+              h('input', { type: 'file', 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.44cab33b") ?? "添加输入图片"), multiple: true, accept: 'image/png,image/jpeg,image/webp', disabled: locked, onChange: upload })))),
           h('div', { className: 'dti-edit-controls' },
-            h('label', { className: 'dti-edit-field' }, '编辑方案',
-              h('select', { 'aria-label': '编辑方案', value: chosen?.value || '', disabled: locked, onChange: event => { setTarget(event.target.value); setNote('') } },
+            h('label', { className: 'dti-edit-field' }, (globalThis.__dshTavernT?.("imageImageEditor.61df1ebe") ?? "编辑方案"),
+              h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.61df1ebe") ?? "编辑方案"), value: chosen?.value || '', disabled: locked, onChange: event => { setTarget(event.target.value); setNote('') } },
                 groups.length ? groups.map(([kind, label, items]) => h('optgroup', { key: kind, label },
                   items.map(item => h('option', { key: item.id, value: kind + ':' + item.id }, item.name || item.label || item.id))))
-                  : h('option', { value: '' }, '请先配置支持改图的渠道或工作流'))),
-            h('label', { className: 'dti-edit-field' }, compact ? '想改哪里？' : '图片编辑指令',
-              h('textarea', { value: prompt, maxLength: 16000, placeholder: compact ? '例如：保留人物，把背景换成雨夜' : '例如：扩展 <image1> 的背景，或把 <image2> 的服装用到 <image1>。', disabled: locked, onChange: event => setPrompt(event.target.value) })),
-            options.length > 1 ? h('details', { className: 'dti-edit-options' }, h('summary', null, second ? '对比方案 · ' + targetName(second.item) : '对比方案'),
-              h('div', null, h('select', { 'aria-label': '对比方案', value: second?.value || '', disabled: locked,
+                  : h('option', { value: '' }, (globalThis.__dshTavernT?.("imageImageEditor.441a85b7") ?? "请先配置支持改图的渠道或工作流")))),
+            h('label', { className: 'dti-edit-field' }, compact ? (globalThis.__dshTavernT?.("imageImageEditor.df4bd6e1") ?? "想改哪里？") : (globalThis.__dshTavernT?.("imageImageEditor.e28098e3") ?? "图片编辑指令"),
+              h('textarea', { value: prompt, maxLength: 16000, placeholder: compact ? (globalThis.__dshTavernT?.("imageImageEditor.a6d088de") ?? "例如：保留人物，把背景换成雨夜") : (globalThis.__dshTavernT?.("imageImageEditor.eca7bdfa") ?? "例如：扩展 <image1> 的背景，或把 <image2> 的服装用到 <image1>。"), disabled: locked, onChange: event => setPrompt(event.target.value) })),
+            options.length > 1 ? h('details', { className: 'dti-edit-options' }, h('summary', null, second ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.a1500fb8", { p0: targetName(second.item) }) : ('对比方案 · ' + targetName(second.item))) : (globalThis.__dshTavernT?.("imageImageEditor.2fe77b56") ?? "对比方案")),
+              h('div', null, h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.2fe77b56") ?? "对比方案"), value: second?.value || '', disabled: locked,
                 onChange: event => setCompare(event.target.value) },
-                h('option', { value: '' }, '只生成一张'),
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imageImageEditor.96e96f04") ?? "只生成一张")),
                 options.filter(option => option.value !== chosen?.value).map(option =>
                   h('option', { key: option.value, value: option.value }, targetName(option.item)))))) : null,
-            h('details', { className: 'dti-edit-options' }, h('summary', null, '高级选项'),
-              h(PromptUsageField, { label: '图片用途', value: usage, allowAll: false, editable: !locked, onChange: setUsage })),
+            h('details', { className: 'dti-edit-options' }, h('summary', null, (globalThis.__dshTavernT?.("regexLibrary.378a5408") ?? "高级选项")),
+              h(PromptUsageField, { label: (globalThis.__dshTavernT?.("imageImageEditor.0468a636") ?? "图片用途"), value: usage, allowAll: false, editable: !locked, onChange: setUsage })),
             h('div', { className: 'dti-edit-actions' },
-              button(locked ? '处理中…' : second ? '对比生成 2 张' : compact ? '生成改图' : '生成编辑图片',
+              button(locked ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : second ? (globalThis.__dshTavernT?.("imageImageEditor.6eca8d51") ?? "对比生成 2 张") : compact ? (globalThis.__dshTavernT?.("imageImageEditor.e4e53221") ?? "生成改图") : (globalThis.__dshTavernT?.("imageImageEditor.b12c915c") ?? "生成编辑图片"),
                 { className: 'dti-edit-primary', disabled: locked || marking || !chosen || !images.length || excess, onClick: generate })),
-            note || excess ? h('p', { role: 'alert', className: 'dti-edit-error' }, note || '所选方案最多接收 ' + capacity + ' 张图片') : null)))
+            note || excess ? h('p', { role: 'alert', className: 'dti-edit-error' }, note || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.162f9254", { p0: capacity }) : ('所选方案最多接收 ' + capacity + ' 张图片'))) : null)))
     }
 
     let showImageEdit = null
     function openImageEditFor(jobId, title, url) {
       if (!jobId && !url) return
-      showImageEdit?.({ url: url || BASE + '/jobs?id=' + encodeURIComponent(jobId) + '&image=1', name: title || '已有图片' })
+      showImageEdit?.({ url: url || BASE + '/jobs?id=' + encodeURIComponent(jobId) + '&image=1', name: title || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片") })
     }
     function ImageOverlayHost() {
       const [source, setSource] = React.useState(null)
@@ -473,5 +473,5 @@
       }, [source])
       return h(React.Fragment, null, h(ImageOverlay), source && state ? h(ImageEditWorkbench, { workflows: state.workflows || [], config: state.config || {}, source, onClose: () => setSource(null) }) : null,
         source && error ? h('div', { role: 'alert', style: { position: 'fixed', zIndex: 2147483250, top: 70, left: '10%', background: 'Canvas', color: 'CanvasText', padding: 16 } }, error,
-          h('button', { type: 'button', onClick: () => setSource(null) }, '关闭')) : null)
+          h('button', { type: 'button', onClick: () => setSource(null) }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))) : null)
     }

@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { parse } from 'acorn'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const clientRoot = path.join(root, 'tavern-plugin/src/client')
+const CLIENT_TARGETS = [
+  { root: path.join(root, 'tavern-plugin/src/client'), prefix: '' },
+  { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-tts/src/client.js'), prefix: 'tts/' },
+  { root: path.join(root, 'tavern-plugin/packages/dsh-tavern-image-bundled/src/client'), prefix: 'image/' },
+]
 const zhLocalePath = path.join(root, 'tavern-plugin/locales/zh.json')
 const enLocalePath = path.join(root, 'tavern-plugin/locales/en.json')
 
@@ -310,23 +314,30 @@ function containsChineseInSubtree(node) {
   return false
 }
 
-async function listClientFiles(dir) {
+async function listClientFiles() {
   const out = []
-  async function walk(d) {
+  async function walk(targetRoot, prefix, d) {
     const entries = await readdir(d, { withFileTypes: true })
     for (const ent of entries) {
       const full = path.join(d, ent.name)
       if (ent.isDirectory()) {
-        await walk(full)
+        await walk(targetRoot, prefix, full)
       } else if (/\.(js|cjs)$/.test(ent.name)) {
-        const rel = path.relative(clientRoot, full).split(path.sep).join('/')
+        const rel = prefix + path.relative(targetRoot, full).split(path.sep).join('/')
         if (SKIP_FILES.has(rel)) continue
         if (SKIP_PREFIXES.some(p => rel.startsWith(p))) continue
         out.push({ rel, full })
       }
     }
   }
-  await walk(dir)
+  for (const target of CLIENT_TARGETS) {
+    if (/\.(js|cjs)$/.test(target.root)) {
+      const rel = target.prefix + path.basename(target.root)
+      out.push({ rel, full: target.root })
+    } else {
+      await walk(target.root, target.prefix, target.root)
+    }
+  }
   out.sort((a, b) => a.rel.localeCompare(b.rel))
   return out
 }
@@ -350,7 +361,7 @@ function insertGuard(source, isModule) {
 
 async function main() {
   const write = process.argv.includes('--write')
-  const files = await listClientFiles(clientRoot)
+  const files = await listClientFiles()
 
   // Pass 1: collect all candidates and count which files each text appears in
   const filePlans = []

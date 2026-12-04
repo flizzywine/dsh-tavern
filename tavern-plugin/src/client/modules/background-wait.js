@@ -204,12 +204,12 @@ function TavernBackgroundTaskNode(props) {
         open ? h("div", { className: "dsh-tavern-run-detail" },
             info ? [[(globalThis.__dshTavernT?.("backgroundWait.19771c63") ?? "做什么"), info.does], [(globalThis.__dshTavernT?.("backgroundWait.06cfaf3e") ?? "何时启动"), info.trigger], [(globalThis.__dshTavernT?.("backgroundWait.d001fffd") ?? "读"), info.reads], [(globalThis.__dshTavernT?.("backgroundWait.144d2cba") ?? "写"), info.writes], [(globalThis.__dshTavernT?.("backgroundWait.25d23b92") ?? "等待"), info.waits]].filter(([, text]) => text)
                 .map(([label, text]) => h("div", { key: label }, h("b", null, label + "："), text)) : node.agents.length ? null : h("div", null, (globalThis.__dshTavernT?.("backgroundWait.7bdfd381") ?? "这一项没有登记在任务目录里（它不调用后台 Agent）。")),
-            node.updates?.length ? h("ol", { "aria-label": "执行过程" },
+            node.updates?.length ? h("ol", { "aria-label": (globalThis.__dshTavernT?.("backgroundWait.0a7f7b4b") ?? "执行过程") },
                 node.updates.map((step, index) => h("li", { key: index }, backgroundClock(step.at) + " · " + step.text))) : null,
             node.agents.map(run => h("div", { key: run.id }, h("b", null, (globalThis.__dshTavernT?.("backgroundWait.7f8cb5cd") ?? "Agent 运行：")),
                 (BACKGROUND_RUN_STATUS[run.status] || run.status) + " · " + backgroundClock(run.queuedAt) + (run.error ? " · " + run.error : ""),
                 run.agentSessionId && props.openAgent ? h("button", { type: "button", className: "dsh-tavern-run-tl-toggle",
-                    onClick: () => props.openAgent(run.agentSessionId) }, "打开子智能体") : null))) : null,
+                    onClick: () => props.openAgent(run.agentSessionId) }, (globalThis.__dshTavernT?.("backgroundWait.90c25186") ?? "打开子智能体")) : null))) : null,
         node.then.length ? h("ul", { className: "dsh-tavern-run-then" }, node.then.map(child => h(TavernBackgroundTaskNode, { ...props, key: child.key, node: child }))) : null);
 }
 // One turn, like one run of a GitHub Actions workflow: its story moments in order, each with
@@ -297,7 +297,7 @@ function TavernBackgroundTasksTab(props) {
     return h("aside", { className: "dsh-tavern-status dsh-tavern-status-dashboard dsh-tavern-background-tasks" },
         h("div", { className: "dsh-tavern-status-head" },
             h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.a69c7932") ?? "后台任务")),
-            h("div", { className: "dsh-tavern-status-settle" }, runs === null ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : backgroundRunsSummary(runs) || (activeJobs ? activeJobs + " 项任务运行中" : "") || (globalThis.__dshTavernT?.("backgroundWait.837e7a10") ?? "空闲"))),
+            h("div", { className: "dsh-tavern-status-settle" }, runs === null ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : backgroundRunsSummary(runs) || (activeJobs ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("backgroundWait.2b513b87", { p0: activeJobs }) : (activeJobs + " 项任务运行中")) : "") || (globalThis.__dshTavernT?.("backgroundWait.837e7a10") ?? "空闲"))),
         h("div", { className: "dsh-tavern-status-body" },
             active.length || activeJobs ? h(TavernStopBackgroundAction, { sessionId: props.sessionId }) : null,
             h("section", { className: "dsh-tavern-status-section" },

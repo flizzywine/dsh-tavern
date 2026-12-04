@@ -77,9 +77,9 @@
     function WorldbookRuleList({ label, count, add, disabled, note, error, children }) {
       return h('section', { className: 'dti-ui-card dti-worldbook-list', 'aria-label': label },
         h('div', { className: 'dti-worldbook-heading' },
-          h('h2', null, '规则条目', count ? h('small', { className: 'dti-pill', 'data-muted': true }, count) : null),
+          h('h2', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.121c4cb2") ?? "规则条目"), count ? h('small', { className: 'dti-pill', 'data-muted': true }, count) : null),
           h('button', { type: 'button', className: 'dti-primary', disabled, onClick: add },
-            galleryIcon('plus', 'M5 12h14m-7-7v14'), '新增条目')),
+            galleryIcon('plus', 'M5 12h14m-7-7v14'), (globalThis.__dshTavernT?.("worldbookDetail.ca62aa6b") ?? "新增条目"))),
         h('p', { role: error ? 'alert' : 'status', className: 'dti-worldbook-status',
           'data-error': error ? true : undefined, 'data-quiet': !error && note === '已保存' || undefined }, error || note),
         children)
@@ -88,8 +88,8 @@
     function worldbookRuleSummary(title, { badge, muted = true, sensitive = false } = {}) {
       return h('summary', { className: 'dti-worldbook-disclosure dti-worldbook-row-summary' },
         h('span', { className: 'dti-worldbook-row-title' },
-          h('strong', null, title || '未命名条目'),
-          sensitive ? h('span', { className: 'dti-worldbook-sensitive' }, '敏感') : null,
+          h('strong', null, title || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目")),
+          sensitive ? h('span', { className: 'dti-worldbook-sensitive' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.e4d1f069") ?? "敏感")) : null,
           badge ? h('small', { className: 'dti-pill', 'data-muted': muted || undefined }, badge) : null),
         settingChevron())
     }
@@ -102,35 +102,35 @@
       const live = React.useRef(true), running = React.useRef(false)
       React.useEffect(() => { live.current = true; return () => { live.current = false } }, [])
       const selectable = entry => ['update', 'customized', 'missing'].includes(entry.state)
-      const labels = { current: '已是新版', update: '旧版默认，可更新', customized: '已自定义，更新会替换内容', missing: '当前不存在，勾选后重新加入', disabled: '已禁用，保持不变', ambiguous: '条目有歧义，请手动处理' }
+      const labels = { current: (globalThis.__dshTavernT?.("imageLegacyWorldbook.7be66572") ?? "已是新版"), update: (globalThis.__dshTavernT?.("imageLegacyWorldbook.fd31faa5") ?? "旧版默认，可更新"), customized: (globalThis.__dshTavernT?.("imageLegacyWorldbook.5d93350c") ?? "已自定义，更新会替换内容"), missing: (globalThis.__dshTavernT?.("imageLegacyWorldbook.504e87ff") ?? "当前不存在，勾选后重新加入"), disabled: (globalThis.__dshTavernT?.("imageLegacyWorldbook.42c0c98b") ?? "已禁用，保持不变"), ambiguous: (globalThis.__dshTavernT?.("imageLegacyWorldbook.5b91b17d") ?? "条目有歧义，请手动处理") }
       async function load(apply = false) {
         if (running.current || (apply && (!status || !selected.length))) return
-        if (apply && !confirm('只更新勾选条目；其中自定义内容将被新版替换，缺失条目将重新加入。确认继续？')) return
+        if (apply && !confirm((globalThis.__dshTavernT?.("imageLegacyWorldbook.c9bebc79") ?? "只更新勾选条目；其中自定义内容将被新版替换，缺失条目将重新加入。确认继续？"))) return
         running.current = true; setBusy(true); setNote('')
         try {
           const result = await request(apply ? '/worldbook-upgrade' : '/worldbook-upgrade?book=' + encodeURIComponent(book),
             apply ? { book, expectedFingerprint: status.fingerprint, entryIds: selected } : undefined)
-          if (!result?.ok || result.upgrade?.format !== 'structured' || result.upgrade?.key !== book || !Array.isArray(result.upgrade?.entries) || typeof result.upgrade?.fingerprint !== 'string') throw new Error(result?.error || '未收到有效升级预览')
+          if (!result?.ok || result.upgrade?.format !== 'structured' || result.upgrade?.key !== book || !Array.isArray(result.upgrade?.entries) || typeof result.upgrade?.fingerprint !== 'string') throw new Error(result?.error || (globalThis.__dshTavernT?.("imageLegacyWorldbook.24e0dc4b") ?? "未收到有效升级预览"))
           if (!live.current) return
           setStatus(result.upgrade); setSelected([])
-          setNote(apply ? '所选规则已更新；其他条目保持不变。' : '请展开对比并勾选需要更新的条目；默认不选择任何条目。')
+          setNote(apply ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.3fd4e578") ?? "所选规则已更新；其他条目保持不变。") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.51cc7d6f") ?? "请展开对比并勾选需要更新的条目；默认不选择任何条目。"))
           if (apply) {
-            try { await onApplied() } catch { if (live.current) setNote('规则已更新，但列表刷新失败；请手动刷新世界书。') }
+            try { await onApplied() } catch { if (live.current) setNote((globalThis.__dshTavernT?.("imageLegacyWorldbook.25956270") ?? "规则已更新，但列表刷新失败；请手动刷新世界书。")) }
           }
-        } catch (error) { if (live.current) { setNote('未完成：' + (error?.message || error) + '。请重新读取预览后再试。'); setSelected([]); setStatus(null) } }
+        } catch (error) { if (live.current) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageLegacyWorldbook.2d324ca2", { p0: error?.message || error }) : ('未完成：' + (error?.message || error) + '。请重新读取预览后再试。'))); setSelected([]); setStatus(null) } }
         finally { running.current = false; if (live.current) setBusy(false) }
       }
-      return h('details', { 'aria-label': '结构化默认规则升级', className: 'dti-worldbook-upgrade' },
-        h('summary', { className: 'dti-worldbook-disclosure' }, '更新内置规则', settingChevron()),
-        h('p', null, '先保存当前编辑，再比较并勾选需要更新的条目。'),
-        h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', disabled: busy, onClick: () => load() }, busy ? '处理中…' : '读取／刷新升级预览'),
+      return h('details', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.88633cc5") ?? "结构化默认规则升级"), className: 'dti-worldbook-upgrade' },
+        h('summary', { className: 'dti-worldbook-disclosure' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.c11dabdb") ?? "更新内置规则"), settingChevron()),
+        h('p', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.d51e6cb8") ?? "先保存当前编辑，再比较并勾选需要更新的条目。")),
+        h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', disabled: busy, onClick: () => load() }, busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.02772c96") ?? "读取／刷新升级预览")),
         status ? h('div', null,
           status.entries.map(entry => h('details', { key: entry.id, style: { marginTop: '8px' } },
-            h('summary', { className: 'dti-worldbook-disclosure' }, (entry.proposed?.comment || entry.current?.comment || '未命名条目') + ' · ' + (labels[entry.state] || '未知状态'), settingChevron()),
-            h('label', null, h('input', { type: 'checkbox', 'aria-label': '更新规则 ' + entry.id, disabled: busy || !selectable(entry), checked: selected.includes(entry.id), onChange: event => setSelected(old => event.target.checked ? [...new Set([...old, entry.id])] : old.filter(id => id !== entry.id)) }), '应用此条新版规则'),
-            h('div', null, '当前内容'), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.current?.content ?? '（当前不存在）'),
-            h('div', null, '新版内容'), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.proposed?.content ?? '（没有新版内容）'))),
-          h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy || !selected.length, onClick: () => load(true) }, '确认更新所选 ' + selected.length + ' 条')) : null,
+            h('summary', { className: 'dti-worldbook-disclosure' }, (entry.proposed?.comment || entry.current?.comment || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目")) + ' · ' + (labels[entry.state] || (globalThis.__dshTavernT?.("imageLegacyWorldbook.4e72a1ff") ?? "未知状态")), settingChevron()),
+            h('label', null, h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageLegacyWorldbook.e496ef90", { p0: entry.id }) : ('更新规则 ' + entry.id)), disabled: busy || !selectable(entry), checked: selected.includes(entry.id), onChange: event => setSelected(old => event.target.checked ? [...new Set([...old, entry.id])] : old.filter(id => id !== entry.id)) }), (globalThis.__dshTavernT?.("imageLegacyWorldbook.b3eb1bf9") ?? "应用此条新版规则")),
+            h('div', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.6d1d44b2") ?? "当前内容")), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.current?.content ?? (globalThis.__dshTavernT?.("imageLegacyWorldbook.af03886b") ?? "（当前不存在）")),
+            h('div', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.b5b908a5") ?? "新版内容")), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.proposed?.content ?? (globalThis.__dshTavernT?.("imageLegacyWorldbook.af789b3d") ?? "（没有新版内容）")))),
+          h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy || !selected.length, onClick: () => load(true) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageLegacyWorldbook.941eb0ae", { p0: selected.length }) : ('确认更新所选 ' + selected.length + ' 条')))) : null,
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '8px' } }, note) : null)
     }
 
@@ -165,7 +165,7 @@
         const previous = format
         setFormat(next); setBusy(true); setNote('')
         const result = await save({ worldbookEditorFormat: next })
-        if (!result) { setFormat(previous); setNote('格式保存失败，请重试') }
+        if (!result) { setFormat(previous); setNote((globalThis.__dshTavernT?.("imageLegacyWorldbook.493befdf") ?? "格式保存失败，请重试")) }
         setBusy(false)
       }
       async function write(action, body) {
@@ -173,26 +173,26 @@
         setBusy(true); setNote('')
         try {
           const result = await jsonFetch(BASE + '/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format, book: activeBook, ...body }) })
-          await refresh(); setNote('已保存'); return result
+          await refresh(); setNote((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")); return result
         } catch (error) { setNote(error.message) } finally { setBusy(false) }
       }
       const [toolsOpen, setToolsOpen] = React.useState(false)
       const toolsId = React.useId()
-      return h('section', { 'aria-label': '生图世界书', className: 'dti-worldbook' },
+      return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.35eca28f") ?? "生图世界书"), className: 'dti-worldbook' },
         h('style', null, WORLDBOOK_CSS),
-        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': '规则组设置' },
+        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.a0d76fb9") ?? "规则组设置") },
           h('div', { className: 'dti-worldbook-fields' },
             h('div', { className: 'dti-worldbook-group' },
-              promptField('规则组', h('select', { 'aria-label': '规则组', className: 'dti-control', title: current?.name, value: activeBook || '', disabled: busy || !current, onChange: event => { setBook(event.target.value); setNote('') } },
+              promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), className: 'dti-control', title: current?.name, value: activeBook || '', disabled: busy || !current, onChange: event => { setBook(event.target.value); setNote('') } },
                 current ? books.map(item => h('option', { key: item.key, value: item.key }, item.name))
-                  : h('option', { value: '' }, loading ? '读取中…' : '暂无规则组'))),
-              h(WorldbookManageButton, { label: '管理规则组', disabled: !current || busy,
+                  : h('option', { value: '' }, loading ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.5414239f") ?? "暂无规则组")))),
+              h(WorldbookManageButton, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.36b8cd59") ?? "管理规则组"), disabled: !current || busy,
                 panelId: toolsId, expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
-            promptField('世界书格式', h('select', { 'aria-label': '世界书格式', className: 'dti-control', value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
+            promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式"), className: 'dti-control', value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
               PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, label))))),
           current && toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
             h('div', { className: 'dti-worldbook-actions' },
-            h('label', { className: 'dti-worldbook-action dti-secondary dti-worldbook-file' }, '导入世界书', h('input', { type: 'file', accept: '.json,.txt', disabled: busy, onChange: async event => {
+            h('label', { className: 'dti-worldbook-action dti-secondary dti-worldbook-file' }, (globalThis.__dshTavernT?.("common.0270837c") ?? "导入世界书"), h('input', { type: 'file', accept: '.json,.txt', disabled: busy, onChange: async event => {
               const file = event.target.files?.[0]
               event.target.value = ''
               if (file) {
@@ -200,14 +200,14 @@
                 catch (error) { setNote(error.message) }
               }
             } })),
-            h('a', { className: 'dti-worldbook-action dti-secondary', href: BASE + '/worldbook-export?format=' + encodeURIComponent(format) + '&book=' + encodeURIComponent(activeBook), download: 'image-worldbook.json' }, '导出世界书')),
+            h('a', { className: 'dti-worldbook-action dti-secondary', href: BASE + '/worldbook-export?format=' + encodeURIComponent(format) + '&book=' + encodeURIComponent(activeBook), download: 'image-worldbook.json' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.6b3035b5") ?? "导出世界书"))),
             format === 'structured' ? h(WorldbookUpgradePanel, { key: activeBook, book: activeBook, onApplied: refresh,
               request: (path, body) => jsonFetch(BASE + path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, format }) }) }) : null) : null),
-        h(WorldbookRuleList, { label: '规则条目', count: current ? entries.length + ' 条' : '',
-          add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? '正在读取世界书…' : note },
+        h(WorldbookRuleList, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.121c4cb2") ?? "规则条目"), count: current ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: entries.length }) : (entries.length + ' 条')) : '',
+          add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") : note },
         entries.length ? h(SortableRows, {
-          items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => entry.comment || '未命名条目',
-          disabled: busy, label: '规则条目顺序',
+          items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => entry.comment || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目"),
+          disabled: busy, label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.c568317b") ?? "规则条目顺序"),
           async onMove(from, to) {
             const result = await write('worldbook-entry', {
               index: entries[from].index ?? from, moveTo: entries[to].index ?? to,
@@ -226,22 +226,22 @@
           renderRow(entry, at, handle) {
           const index = entry.index ?? at, key = draftPrefix + index, value = drafts[key] || entry
           const change = patch => setDrafts(all => ({ ...all, [key]: { ...(all[key] || entry), ...patch } }))
-          const state = drafts[key] ? '未保存' : value.enabled === false ? '已停用' : value.activation === 'keywords' ? '关键词' : ''
+          const state = drafts[key] ? (globalThis.__dshTavernT?.("regexLibrary.4123f1fa") ?? "未保存") : value.enabled === false ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : value.activation === 'keywords' ? (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词") : ''
           return h('div', { className: 'dti-worldbook-sort' }, handle, h('details', { className: 'dti-worldbook-entry' },
             worldbookRuleSummary(value.comment, { badge: state, muted: state !== '未保存', sensitive: /nsfw|露骨/i.test(value.comment || '') }),
             h('div', { className: 'dti-worldbook-entry-body' },
-              promptField('条目名称', h('input', { style: S.input, value: value.comment, onChange: event => change({ comment: event.target.value }) })),
-              promptField('内容', h('textarea', { 'aria-label': '世界书条目内容', style: promptArea(100), value: value.content || '', onChange: event => change({ content: event.target.value }) })),
+              promptField((globalThis.__dshTavernT?.("common.ac425118") ?? "条目名称"), h('input', { style: S.input, value: value.comment, onChange: event => change({ comment: event.target.value }) })),
+              promptField((globalThis.__dshTavernT?.("common.163aec91") ?? "内容"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.b2abec0f") ?? "世界书条目内容"), style: promptArea(100), value: value.content || '', onChange: event => change({ content: event.target.value }) })),
               h('div', { className: 'dti-worldbook-entry-options' },
-                promptField('触发方式', h('select', { style: S.input, value: value.activation || 'always', onChange: event => change({ activation: event.target.value }) }, h('option', { value: 'always' }, '常驻'), h('option', { value: 'keywords' }, '关键词'))),
-                h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), '启用')),
+                promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.f67f1852") ?? "触发方式"), h('select', { style: S.input, value: value.activation || 'always', onChange: event => change({ activation: event.target.value }) }, h('option', { value: 'always' }, (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻")), h('option', { value: 'keywords' }, (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词")))),
+                h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"))),
               value.activation === 'keywords' ? h(React.Fragment, null,
-                promptField('关键词', h('input', { style: S.input, value: (value.keywords || []).join(', '), onChange: event => change({ keywords: event.target.value.split(/[,，]/) }) })),
-                promptField('附加关键词', h('input', { style: S.input, value: (value.andKeywords || []).join(', '), onChange: event => change({ andKeywords: event.target.value.split(/[,，]/) }) }))) : null,
-              h('details', null, h('summary', { className: 'dti-worldbook-disclosure' }, '适用渠道', settingChevron()),
+                promptField((globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词"), h('input', { style: S.input, value: (value.keywords || []).join(', '), onChange: event => change({ keywords: event.target.value.split(/[,，]/) }) })),
+                promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.167c679d") ?? "附加关键词"), h('input', { style: S.input, value: (value.andKeywords || []).join(', '), onChange: event => change({ andKeywords: event.target.value.split(/[,，]/) }) }))) : null,
+              h('details', null, h('summary', { className: 'dti-worldbook-disclosure' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.28444ad1") ?? "适用渠道"), settingChevron()),
                 h('div', { className: 'dti-worldbook-entry-options' }, [{ id: 'comfyui', label: 'ComfyUI' }, ...providers.filter(item => item.id !== 'comfyui')].map(provider =>
-                  h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? 'Atlas兼容（自定义）' : provider.label || provider.id)))),
-              h('div', { className: 'dti-worldbook-actions' }, h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, '保存条目'),
-                h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, '删除条目')))))
-        } }) : !loading && current ? h('p', { className: 'dti-worldbook-status' }, '该规则组还没有条目。') : null))
+                  h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.59883a29") ?? "Atlas兼容（自定义）") : provider.label || provider.id)))),
+              h('div', { className: 'dti-worldbook-actions' }, h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.f5e2022b") ?? "保存条目")),
+                h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, (globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目"))))))
+        } }) : !loading && current ? h('p', { className: 'dti-worldbook-status' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.38f8d6b9") ?? "该规则组还没有条目。")) : null))
     }

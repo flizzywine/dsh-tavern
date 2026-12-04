@@ -428,8 +428,8 @@ let openImageOverlay = null
           jsonFetch(`${BASE}/jobs?id=${encodeURIComponent(id)}`).then(data => {
             if (cancelled) return
             const job = data?.job
-            if (!job) { setState('failed'); setError('作业已丢失'); return }
-            if (job.status === 'failed') { setState('failed'); setError(job.error || '画失败了'); return }
+            if (!job) { setState('failed'); setError((globalThis.__dshTavernT?.("imageMedia.ecbfbbc1") ?? "作业已丢失")); return }
+            if (job.status === 'failed') { setState('failed'); setError(job.error || (globalThis.__dshTavernT?.("imageMedia.6ae5718e") ?? "画失败了")); return }
             if (job.status === 'done') { setJobId(id); setState('done'); return }
             setState(job.status === 'running' ? 'running' : 'pending')
             timer = setTimeout(() => poll(id), 1500)
@@ -452,7 +452,7 @@ let openImageOverlay = null
               // server replaces failed jobs on POST while retaining dedupe for
               // active and completed jobs.
               if (found.job.status === 'failed') {
-                if (attempt === 0) { setState('failed'); setError(found.job.error || '画失败了'); return }
+                if (attempt === 0) { setState('failed'); setError(found.job.error || (globalThis.__dshTavernT?.("imageMedia.6ae5718e") ?? "画失败了")); return }
                 // An explicit retry click increments attempt and submits fresh.
               } else {
                 poll(found.job.id)
@@ -466,7 +466,7 @@ let openImageOverlay = null
             })
             if (cancelled) return
             if (created?.id) poll(created.id)
-            else { setState('failed'); setError(created?.error || '提交失败') }
+            else { setState('failed'); setError(created?.error || (globalThis.__dshTavernT?.("imageMedia.d05232f1") ?? "提交失败")) }
           } catch (err) {
             if (!cancelled) { setState('failed'); setError(err?.message ?? String(err)) }
           }
@@ -479,19 +479,19 @@ let openImageOverlay = null
       if (state === 'done' && jobId) {
         const src = `${BASE}/jobs?id=${encodeURIComponent(jobId)}&image=1`
         return h('div', { style: wrapStyle },
-          h('img', { ref: forcedWidthRef, src, loading: 'lazy', decoding: 'async', alt: '插图', title: '点一下在 DSH 里看大图', style: { display: 'block', ...imageWidthStyle({ width: '100%', maxWidth: 'min(660px, 96vw)' }, displayWidth), borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px auto' }, onClick: () => viewImage(jobId, '') }))
+          h('img', { ref: forcedWidthRef, src, loading: 'lazy', decoding: 'async', alt: (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), title: (globalThis.__dshTavernT?.("imageMedia.11f255d3") ?? "点一下在 DSH 里看大图"), style: { display: 'block', ...imageWidthStyle({ width: '100%', maxWidth: 'min(660px, 96vw)' }, displayWidth), borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px auto' }, onClick: () => viewImage(jobId, '') }))
       }
       if (state === 'failed') {
         return h('div', { style: wrapStyle },
-          h('span', { style: noteStyle }, '画这张失败：' + error + ' '),
-          h('button', { style: buttonStyle, onClick: () => { setError(''); setAttempt(v => v + 1) } }, '重试'))
+          h('span', { style: noteStyle }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.d0c19dda", { p0: error }) : ('画这张失败：' + error + ' '))),
+          h('button', { style: buttonStyle, onClick: () => { setError(''); setAttempt(v => v + 1) } }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")))
       }
       if (state === 'idle') {
         return h('div', { style: wrapStyle },
-          h('button', { style: buttonStyle, title: prompt, onClick: () => setAttempt(v => v + 1) }, '🖼 画这张图'))
+          h('button', { style: buttonStyle, title: prompt, onClick: () => setAttempt(v => v + 1) }, (globalThis.__dshTavernT?.("imageMedia.5e0dd800") ?? "🖼 画这张图")))
       }
       return h('div', { style: wrapStyle },
-        h('span', { style: noteStyle }, (state === 'running' ? '正在画…' : '排队中…') + ' ' + prompt.slice(0, 40)))
+        h('span', { style: noteStyle }, (state === 'running' ? (globalThis.__dshTavernT?.("imageMedia.32e0c554") ?? "正在画…") : (globalThis.__dshTavernT?.("storyLedger.f62e202e") ?? "排队中…")) + ' ' + prompt.slice(0, 40)))
     }
 
     /** 官方接口下的插图（kind = dsh-tavern-image/image）。
@@ -550,7 +550,7 @@ let openImageOverlay = null
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ operation, ...mediaContext, jobId: effectiveJobId, ...extra }),
           })
-          if (!result?.ok) throw new Error(result?.error || '请求未确认')
+          if (!result?.ok) throw new Error(result?.error || (globalThis.__dshTavernT?.("common.719a64cd") ?? "请求未确认"))
           const nextJobId = String(result.jobId || effectiveJobId)
           activeActionJobId.current = nextJobId
           setActionJobId(nextJobId)
@@ -559,18 +559,18 @@ let openImageOverlay = null
           if (result.state === 'uncertain' || providerMayStillBeWorking) mediaUncertainActions.add(lock)
           else if (readOnlyRecovery && ['ready', 'done', 'failed', 'cancelled'].includes(result.state)) mediaUncertainActions.delete(lock)
           if (typeof showToast === 'function') {
-            if (readOnlyRecovery) showToast(({ ready: '已找回这张图', done: '已找回这张图', pending: '已重新查询，任务仍在处理中', running: '已重新查询，任务仍在处理中', failed: '已确认这张图失败', uncertain: '状态仍待确认，请到生图平台检查' })[result.state] || '已重新查询这张图的状态', result.state === 'uncertain' ? 'fail' : 'ok')
-            else if (operation !== 'cancel') showToast('已提交这张图的任务', 'ok')
-            else if (result.state === 'uncertain' || result.requestMayHaveSucceeded === true) showToast('取消状态待确认，请到生图平台检查；不会自动重试', 'fail')
-            else if (result.state === 'cancelled' && (result.cancelMayHaveContinued === true || result.requestStarted === true)) showToast('已停止本地等待，但平台可能继续生成；请检查平台用量', 'fail')
-            else if (result.state === 'cancelled') showToast('已取消这张图的任务', 'ok')
-            else if (result.state === 'done') showToast('这张图已完成，未取消', 'ok')
-            else showToast('取消状态：' + String(result.state || '待确认') + '；请检查这张图的任务', 'fail')
+            if (readOnlyRecovery) showToast(({ ready: (globalThis.__dshTavernT?.("imageMedia.2b7de562") ?? "已找回这张图"), done: (globalThis.__dshTavernT?.("imageMedia.2b7de562") ?? "已找回这张图"), pending: (globalThis.__dshTavernT?.("imageMedia.2aa808ba") ?? "已重新查询，任务仍在处理中"), running: (globalThis.__dshTavernT?.("imageMedia.2aa808ba") ?? "已重新查询，任务仍在处理中"), failed: (globalThis.__dshTavernT?.("imageMedia.b4ad0604") ?? "已确认这张图失败"), uncertain: (globalThis.__dshTavernT?.("imageMedia.5b3fbbf3") ?? "状态仍待确认，请到生图平台检查") })[result.state] || (globalThis.__dshTavernT?.("imageMedia.7885c89a") ?? "已重新查询这张图的状态"), result.state === 'uncertain' ? 'fail' : 'ok')
+            else if (operation !== 'cancel') showToast((globalThis.__dshTavernT?.("imageMedia.721c2703") ?? "已提交这张图的任务"), 'ok')
+            else if (result.state === 'uncertain' || result.requestMayHaveSucceeded === true) showToast((globalThis.__dshTavernT?.("imageMedia.8b625018") ?? "取消状态待确认，请到生图平台检查；不会自动重试"), 'fail')
+            else if (result.state === 'cancelled' && (result.cancelMayHaveContinued === true || result.requestStarted === true)) showToast((globalThis.__dshTavernT?.("imageMedia.102b80cc") ?? "已停止本地等待，但平台可能继续生成；请检查平台用量"), 'fail')
+            else if (result.state === 'cancelled') showToast((globalThis.__dshTavernT?.("imageMedia.cfb69085") ?? "已取消这张图的任务"), 'ok')
+            else if (result.state === 'done') showToast((globalThis.__dshTavernT?.("imageMedia.16340f7f") ?? "这张图已完成，未取消"), 'ok')
+            else showToast((globalThis.__dshTavernT?.("imageMedia.6e461e9d") ?? "取消状态：") + String(result.state || (globalThis.__dshTavernT?.("imageMedia.27b5842c") ?? "待确认")) + (globalThis.__dshTavernT?.("imageMedia.1f7df6d6") ?? "；请检查这张图的任务"), 'fail')
           }
         } catch (error) {
           if (error && error.submissionNotStarted === true) {
             mediaUncertainActions.delete(lock)
-            if (typeof showToast === 'function') showToast(String(error.message || '请求未提交'), 'fail')
+            if (typeof showToast === 'function') showToast(String(error.message || (globalThis.__dshTavernT?.("imageMedia.b9a09455") ?? "请求未提交")), 'fail')
             setPolledJob({ ...(polledJob || {}), state: 'failed', error: String(error.message || error), id: effectiveJobId })
             return
           }
@@ -603,20 +603,20 @@ let openImageOverlay = null
       const taskState = recoveredReady ? 'done' : isUncertain ? 'uncertain' : isCancelled ? 'cancelled' : String(currentPolledJob && currentPolledJob.state || replacement && replacement.state || (item && item.status === 'failed' ? 'failed' : item && item.status === 'pending' ? 'pending' : 'done'))
       const cancellationMayContinue = Boolean((item && item.data && item.data.cancelMayHaveContinued === true) || (replacement && (replacement.cancelMayHaveContinued === true || replacement.requestStarted === true)) || (currentPolledJob && currentPolledJob.state === 'cancelled' && currentPolledJob.requestStarted === true))
       const queryUnavailable = Boolean(currentPolledJob && currentPolledJob.state === 'uncertain' && currentPolledJob.backend === 'comfyui' && !currentPolledJob.comfyId)
-      const statusLabel = ({ queued: '排队中', pending: '排队中', running: '生成中', processing: '生成中', done: '完成', ready: '完成', failed: '失败', cancelled: '已取消', uncertain: '状态待确认' })[taskState] || '状态待确认'
+      const statusLabel = ({ queued: (globalThis.__dshTavernT?.("backgroundWait.4dcbbcfa") ?? "排队中"), pending: (globalThis.__dshTavernT?.("backgroundWait.4dcbbcfa") ?? "排队中"), running: (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中"), processing: (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中"), done: (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"), ready: (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"), failed: (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败"), cancelled: (globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消"), uncertain: (globalThis.__dshTavernT?.("imageMedia.6743086c") ?? "状态待确认") })[taskState] || (globalThis.__dshTavernT?.("imageMedia.6743086c") ?? "状态待确认")
       // 顺利出图时不再挂一行「完成」文案：图本身就是结果，状态行只在需要说明时出现。
       const quietStatus = taskState === 'done' && !activeReplacement && !(item && item.status === 'failed')
       // 没有画面可看时（生成中／失败／已取消／待确认）也要给一块能点的占位：点一下、右键或长按
       // 都能打开提示词编辑器，改完重画。否则这些状态下页面只剩一行文字，用户没有任何出路
       //（失败后点重试、再马上取消，就会掉进这个死角）。
       const showImage = Boolean(src) && (!imgError || imgRetry < 20)
-      const placeholderText = taskState === 'failed' ? '配图失败 · 点这里改提示词重画'
-        : taskState === 'cancelled' ? '这张图已取消 · 点这里改提示词重画'
-          : taskState === 'uncertain' ? '等待平台确认 · 点这里改提示词重画'
-            : '正在生成…'
+      const placeholderText = taskState === 'failed' ? (globalThis.__dshTavernT?.("imageMedia.e6e24253") ?? "配图失败 · 点这里改提示词重画")
+        : taskState === 'cancelled' ? (globalThis.__dshTavernT?.("imageMedia.86e6ec7b") ?? "这张图已取消 · 点这里改提示词重画")
+          : taskState === 'uncertain' ? (globalThis.__dshTavernT?.("imageMedia.bc85031d") ?? "等待平台确认 · 点这里改提示词重画")
+            : (globalThis.__dshTavernT?.("assetPackSetupUi.3885305c") ?? "正在生成…")
       const placeholder = h('div', {
         key: 'illustration-placeholder',
-        title: '点一下或右键改提示词 / 重画',
+        title: (globalThis.__dshTavernT?.("imageMedia.15656a34") ?? "点一下或右键改提示词 / 重画"),
         style: { display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '110px', maxWidth: 'min(660px, 96vw)', borderRadius: '10px', background: '#1a1d24', border: '1px dashed #2c313c', color: '#8b93a1', fontSize: '12px', cursor: 'pointer', margin: '10px 0', userSelect: 'none' },
         onClick: () => openEditorFor(displayJobId, title, displayMediaContext),
         onContextMenu: event => {
@@ -634,9 +634,9 @@ let openImageOverlay = null
       return h('div', { style: wrapStyle, 'data-dti-inline-picture': '', 'data-dti-plan-align': item?.data?.imageLayout?.align,
         'data-dti-plan-width': item?.data?.imageLayout?.width, 'data-dti-plan-wrap': item?.data?.imageLayout?.wrap },
         showImage ? h('div', { className: 'dti-inline-picture-frame' }, h('img', {
-          key: 'official-img-' + imgNonce, src, loading: 'lazy', decoding: 'async', alt: title || '插图',
-          onError: () => setImgError('加载失败'),
-          title: '点一下看大图 · 右键或长按改提示词 / 重画',
+          key: 'official-img-' + imgNonce, src, loading: 'lazy', decoding: 'async', alt: title || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
+          onError: () => setImgError((globalThis.__dshTavernT?.("settings.f6b7a41e") ?? "加载失败")),
+          title: (globalThis.__dshTavernT?.("imageMedia.703726e3") ?? "点一下看大图 · 右键或长按改提示词 / 重画"),
           style: { display: 'block', width: 'auto', maxWidth: 'min(660px, 100%)', height: 'auto', maxHeight: 'none', borderRadius: '10px', cursor: 'zoom-in', background: '#1a1d24', margin: '10px auto', touchAction: 'manipulation' },
           onClick: () => viewImage(displayJobId, title),
           onContextMenu: event => {
@@ -651,23 +651,23 @@ let openImageOverlay = null
           onTouchEnd: cancelPress, onTouchMove: cancelPress,
         })) : placeholder,
         quietStatus && showImage ? h('div', { className: 'dti-inline-actions' },
-          h('button', { type: 'button', onClick: () => openEditorFor(displayJobId, title, displayMediaContext) }, '查看提示词'),
-          h('button', { type: 'button', onClick: () => openImageEditFor(displayJobId, title) }, '改图')) : null,
-        imgError ? h('div', { style: noteStyle }, imgRetry >= 20 ? '图取不到（' + imgError + '）　' : '正在取回…（第 ' + imgRetry + ' 次）', imgRetry >= 20 ? h('button', { type: 'button', onClick: () => { setImgError(''); setImgRetry(0); setImgNonce(x => x + 1) } }, '重新读取') : null) : null,
+          h('button', { type: 'button', onClick: () => openEditorFor(displayJobId, title, displayMediaContext) }, (globalThis.__dshTavernT?.("common.896a3987") ?? "查看提示词")),
+          h('button', { type: 'button', onClick: () => openImageEditFor(displayJobId, title) }, (globalThis.__dshTavernT?.("imageMedia.ea9c737c") ?? "改图"))) : null,
+        imgError ? h('div', { style: noteStyle }, imgRetry >= 20 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.6e71b59b", { p0: imgError }) : ('图取不到（' + imgError + '）　')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.5718717d", { p0: imgRetry }) : ('正在取回…（第 ' + imgRetry + ' 次）')), imgRetry >= 20 ? h('button', { type: 'button', onClick: () => { setImgError(''); setImgRetry(0); setImgNonce(x => x + 1) } }, (globalThis.__dshTavernT?.("common.7784972f") ?? "重新读取")) : null) : null,
         quietStatus ? null : h('div', { style: { ...noteStyle, marginTop: '4px' }, role: 'status', 'aria-live': 'polite' },
           taskState === 'uncertain' ? (queryUnavailable
-            ? '状态待确认：旧作业没有保存 ComfyUI 任务号，无法查询找回；若 ComfyUI 未收到任务，请从正文末重新生图。'
-            : '状态待确认：任务号 ' + effectiveJobId + (currentPolledJob?.comfyId ? '（ComfyUI ' + String(currentPolledJob.comfyId) + '）' : currentPolledJob?.providerTaskId ? '（平台任务 ' + String(currentPolledJob.providerTaskId) + '）' : '') + '；请到生图平台检查，暂不自动重试。') :
-          taskState === 'cancelled' && cancellationMayContinue ? '已停止本地等待，但平台请求可能已发出并继续生成；请到生图平台检查用量。' + (replacement?.error ? ' ' + String(replacement.error).slice(0, 140) : '') :
-          taskState === 'cancelled' ? '已取消' :
-          (activeReplacement ? '替换任务' + statusLabel + (replacement.error || currentPolledJob?.error ? '：' + String(replacement.error || currentPolledJob.error).slice(0, 100) : '') :
-           item && item.status === 'failed' ? '配图失败：' + String(item.error || currentPolledJob?.error || '未知原因').slice(0, 120) : statusLabel)),
+            ? (globalThis.__dshTavernT?.("imageMedia.38771184") ?? "状态待确认：旧作业没有保存 ComfyUI 任务号，无法查询找回；若 ComfyUI 未收到任务，请从正文末重新生图。")
+            : (globalThis.__dshTavernT?.("imageMedia.a647c6e9") ?? "状态待确认：任务号 ") + effectiveJobId + (currentPolledJob?.comfyId ? '（ComfyUI ' + String(currentPolledJob.comfyId) + '）' : currentPolledJob?.providerTaskId ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.17b7988c", { p0: String(currentPolledJob.providerTaskId) }) : ('（平台任务 ' + String(currentPolledJob.providerTaskId) + '）')) : '') + (globalThis.__dshTavernT?.("imageMedia.35bfc3dc") ?? "；请到生图平台检查，暂不自动重试。")) :
+          taskState === 'cancelled' && cancellationMayContinue ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.2ae6fb6e", { p0: replacement?.error ? ' ' + String(replacement.error).slice(0, 140) : '' }) : ('已停止本地等待，但平台请求可能已发出并继续生成；请到生图平台检查用量。' + (replacement?.error ? ' ' + String(replacement.error).slice(0, 140) : ''))) :
+          taskState === 'cancelled' ? (globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消") :
+          (activeReplacement ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.373b99cd", { p0: statusLabel, p1: replacement.error || currentPolledJob?.error ? '：' + String(replacement.error || currentPolledJob.error).slice(0, 100) : '' }) : ('替换任务' + statusLabel + (replacement.error || currentPolledJob?.error ? '：' + String(replacement.error || currentPolledJob.error).slice(0, 100) : ''))) :
+           item && item.status === 'failed' ? (globalThis.__dshTavernT?.("imageMedia.81a9c337") ?? "配图失败：") + String(item.error || currentPolledJob?.error || (globalThis.__dshTavernT?.("common.b98c9d9d") ?? "未知原因")).slice(0, 120) : statusLabel)),
         validMediaContext(mediaContext) && (Boolean(replacement) || item && item.status === 'pending' || ['pending', 'running', 'queued', 'processing'].includes(currentPolledJob?.state)) && !actionBusy && ['pending', 'running', 'queued', 'processing'].includes(taskState)
-          ? h('button', { type: 'button', onClick: () => mediaAction('cancel'), disabled: actionBusy }, '取消这张图') : null,
+          ? h('button', { type: 'button', onClick: () => mediaAction('cancel'), disabled: actionBusy }, (globalThis.__dshTavernT?.("imageMedia.4fd4db97") ?? "取消这张图")) : null,
         validMediaContext(mediaContext) && !actionBusy && taskState === 'failed' && !jobMayHaveReachedProvider
-          ? h('button', { type: 'button', onClick: () => mediaAction('retry'), disabled: actionBusy }, '重试这张图') : null,
+          ? h('button', { type: 'button', onClick: () => mediaAction('retry'), disabled: actionBusy }, (globalThis.__dshTavernT?.("imageMedia.b615078f") ?? "重试这张图")) : null,
         validMediaContext(mediaContext) && !queryUnavailable && (taskState === 'uncertain' || (taskState === 'cancelled' && cancellationMayContinue))
-          ? h('button', { type: 'button', onClick: () => mediaAction('recover'), disabled: actionBusy }, actionBusy ? '查询中…' : '重新查询状态') : null)
+          ? h('button', { type: 'button', onClick: () => mediaAction('recover'), disabled: actionBusy }, actionBusy ? (globalThis.__dshTavernT?.("imageMedia.15954fd6") ?? "查询中…") : (globalThis.__dshTavernT?.("imageMedia.3e2080bd") ?? "重新查询状态")) : null)
     }
 
     function validMediaContext(context) {
@@ -690,7 +690,7 @@ let openImageOverlay = null
           imageUrl, title, inputReady: false, editorConfig: null })
         jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(String(jobId)), { cache: 'no-store' })
           .then(r => {
-            if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读不到提示词：' + (r?.error || '') }); return }
+            if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.793bc8fa", { p0: r?.error || '' }) : ('读不到提示词：' + (r?.error || ''))) }); return }
             const sceneText = String(r.job.rawPrompt || r.job.tag || r.job.prompt || '')
             const blocksText = String(r.job.promptText || '')
             openPromptEditor({
@@ -701,7 +701,7 @@ let openImageOverlay = null
               note: '',
             })
           })
-          .catch(error => openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: '读取失败：' + (error?.message ?? error) }))
+          .catch(error => openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: error?.message ?? error }) : ('读取失败：' + (error?.message ?? error))) }))
       } catch (error) {
         reportHost('editor-open-failed', { message: String(error?.message ?? error).slice(0, 200) })
       }
@@ -805,8 +805,8 @@ let openImageOverlay = null
         style: { width: '520px', maxWidth: '100%', background: 'linear-gradient(180deg,#1b2029,#161a21)', border: '1px solid rgba(120,140,170,.3)', borderRadius: '16px', padding: '22px 24px', boxShadow: '0 20px 60px rgba(0,0,0,.5)' },
         onClick: (e) => e.stopPropagation(),
       },
-        React.createElement('div', { style: { fontSize: '16px', fontWeight: 600, color: '#e8eef8', marginBottom: '4px' } }, '🔗 绑定卡片'),
-        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '14px' } }, '选中的卡片才会用这个角色的设定。都不选 = 所有卡都能用。'),
+        React.createElement('div', { style: { fontSize: '16px', fontWeight: 600, color: '#e8eef8', marginBottom: '4px' } }, (globalThis.__dshTavernT?.("imageMedia.dfbb70e6") ?? "🔗 绑定卡片")),
+        React.createElement('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '14px' } }, (globalThis.__dshTavernT?.("imageMedia.42ea92e1") ?? "选中的卡片才会用这个角色的设定。都不选 = 所有卡都能用。")),
         React.createElement('div', { style: { maxHeight: '46vh', overflowY: 'auto', border: '1px solid rgba(120,140,170,.2)', borderRadius: '12px', padding: '6px' } },
           view.all.length
             ? view.all.map(item => React.createElement('label', {
@@ -816,12 +816,12 @@ let openImageOverlay = null
                 React.createElement('input', { type: 'checkbox', checked: view.picked.includes(item.path), onChange: () => toggle(item.path) }),
                 React.createElement('span', { style: { fontSize: '13px', color: '#dbe3ee' } }, item.name),
               ))
-            : React.createElement('div', { style: { padding: '18px', fontSize: '13px', color: '#6b7480', textAlign: 'center' } }, '没读到卡片'),
+            : React.createElement('div', { style: { padding: '18px', fontSize: '13px', color: '#6b7480', textAlign: 'center' } }, (globalThis.__dshTavernT?.("imageMedia.020de255") ?? "没读到卡片")),
         ),
         React.createElement('div', { style: { display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '18px' } },
-          React.createElement('button', { type: 'button', onClick: () => openCardPicker({ picked: [] }), style: { padding: '8px 18px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(120,140,170,.45)', background: 'transparent', color: '#9aa3b2', cursor: 'pointer' } }, '清空'),
-          React.createElement('button', { type: 'button', onClick: close, style: { padding: '8px 22px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(120,140,170,.45)', background: 'transparent', color: '#dbe3ee', cursor: 'pointer' } }, '取消'),
-          React.createElement('button', { type: 'button', onClick: confirm, style: { padding: '8px 22px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(230,160,60,.7)', background: 'linear-gradient(180deg,#f0a63c,#e0861f)', color: '#1a1206', fontWeight: 600, cursor: 'pointer' } }, '确定'),
+          React.createElement('button', { type: 'button', onClick: () => openCardPicker({ picked: [] }), style: { padding: '8px 18px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(120,140,170,.45)', background: 'transparent', color: '#9aa3b2', cursor: 'pointer' } }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")),
+          React.createElement('button', { type: 'button', onClick: close, style: { padding: '8px 22px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(120,140,170,.45)', background: 'transparent', color: '#dbe3ee', cursor: 'pointer' } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+          React.createElement('button', { type: 'button', onClick: confirm, style: { padding: '8px 22px', fontSize: '13px', borderRadius: '9px', border: '1px solid rgba(230,160,60,.7)', background: 'linear-gradient(180deg,#f0a63c,#e0861f)', color: '#1a1206', fontWeight: 600, cursor: 'pointer' } }, (globalThis.__dshTavernT?.("vertexRegion.f526c899") ?? "确定")),
         ),
       ))
     }
@@ -961,14 +961,14 @@ function versionsOf(jobId) {
         openPromptEditor({ inputsLoading: true, inputsError: '' })
         jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(view.jobId), { cache: 'no-store' }).then(result => {
           if (!live) return
-          if (!result?.ok || !result.job) throw new Error(result?.error || '无法读取作业输入')
+          if (!result?.ok || !result.job) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageMedia.f7bd120d") ?? "无法读取作业输入"))
           const job = result.job
           openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '',
             generationMode: job.generationMode === 'reference' ? 'reference' : 'text',
             sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''), sourceWorkflowId: String(job.workflow || ''),
             inputReady: job.state === 'done' || job.state === 'ready',
           })
-        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '原图设置读取失败：' + (error?.message || error) }) })
+        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.8e5e4b0f", { p0: error?.message || error }) : ('原图设置读取失败：' + (error?.message || error))) }) })
         return () => { live = false }
       }, [view.open, view.jobId, view.openRequestId, view.inputsReload])
       useEffect(() => {
@@ -1050,16 +1050,16 @@ function versionsOf(jobId) {
       const controlsDisabled = Boolean(view.loading || view.inputsLoading || view.busy || view.submitted || view.uncertain)
 
       async function improve() {
-        update({ busy: 'improve', note: '正在改写提示词…' })
+        update({ busy: 'improve', note: (globalThis.__dshTavernT?.("imageMedia.8af8d283") ?? "正在改写提示词…") })
         try {
           const r = await jsonFetch(BASE + '/improve-prompt', {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ jobId: view.jobId, prompt: view.prompt, instruction: view.instruction }),
           })
-          if (!r?.ok || !r.prompt) { say('没改成：' + (r?.error || '模型没返回')); return }
-          update({ prompt: r.prompt, note: '已改写提示词', busy: '' })
+          if (!r?.ok || !r.prompt) { say((globalThis.__dshTavernT?.("imageMedia.898999dd") ?? "没改成：") + (r?.error || (globalThis.__dshTavernT?.("imageMedia.1d7352b5") ?? "模型没返回"))); return }
+          update({ prompt: r.prompt, note: (globalThis.__dshTavernT?.("imageMedia.345301d1") ?? "已改写提示词"), busy: '' })
         } catch (error) {
-          say('失败：' + (error?.message ?? error))
+          say((globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.4d563366", { p0: error?.message ?? error }) : ('失败：' + (error?.message ?? error))))
         } finally {
           update({ busy: '' })
         }
@@ -1067,23 +1067,23 @@ function versionsOf(jobId) {
 
       async function redraw(sameSeed = false) {
         if (controlsDisabled || view.inputsError || !view.prompt.trim()) return
-        if (referenceUnavailable) { say('当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。'); return }
+        if (referenceUnavailable) { say((globalThis.__dshTavernT?.("imageMedia.48074b39") ?? "当前渠道不支持参考图输入；请明确选择支持参考图的渠道或改为文生图，不会自动降级。")); return }
         const lock = String(view.mediaContext && view.mediaContext.mediaId || '')
         if (view.mediaContext && (mediaPostLocks.has(lock) || mediaUncertainActions.has(lock) || !validMediaContext(view.mediaContext))) return
         if (view.mediaContext) mediaPostLocks.add(lock)
-        update({ busy: 'redraw', note: '正在提交重画…' })
+        update({ busy: 'redraw', note: (globalThis.__dshTavernT?.("imageMedia.e3737a83") ?? "正在提交重画…") })
         try {
           if (view.mediaContext) {
-            if (!validMediaContext(view.mediaContext)) { say('当前图片上下文不完整，无法提交单图重画'); return }
+            if (!validMediaContext(view.mediaContext)) { say((globalThis.__dshTavernT?.("imageMedia.da199b1b") ?? "当前图片上下文不完整，无法提交单图重画")); return }
             const body = { operation: 'redraw', ...view.mediaContext, jobId: view.mediaContext.jobId, prompt: view.prompt, negative: view.negative,
               generationMode: view.generationMode === 'reference' ? 'reference' : 'text', refreshReferences: view.generationMode === 'reference' && view.refreshReferences === true, sameSeed: sameSeed === true }
             if (view.channelId) body.channelId = view.channelId
             const result = await jsonFetch(BASE + '/media-action', {
               method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
             })
-            if (!result?.ok || !result.jobId) { say('重画状态待确认：' + (result?.error || '请检查生图平台，暂不自动重试')); return }
+            if (!result?.ok || !result.jobId) { say((globalThis.__dshTavernT?.("imageMedia.8c5ffeee") ?? "重画状态待确认：") + (result?.error || (globalThis.__dshTavernT?.("imageMedia.d611772f") ?? "请检查生图平台，暂不自动重试"))); return }
             mediaUncertainActions.delete(lock)
-            update({ busy: '', submitted: true, note: '已提交重画，完成后会更新这张插图。' })
+            update({ busy: '', submitted: true, note: (globalThis.__dshTavernT?.("imageMedia.64f598ee") ?? "已提交重画，完成后会更新这张插图。") })
             return
           }
           const r = await jsonFetch(BASE + '/redraw', {
@@ -1091,20 +1091,20 @@ function versionsOf(jobId) {
             body: JSON.stringify({ jobId: view.jobId, prompt: view.prompt, negative: view.negative,
               channelId: view.channelId || undefined, generationMode: view.generationMode === 'reference' ? 'reference' : 'text', refreshReferences: view.generationMode === 'reference' && view.refreshReferences === true, sameSeed: sameSeed === true }),
           })
-          if (!r?.ok || !r.jobId) { say('重画失败：' + (r?.error || '没拿到新作业')); return }
+          if (!r?.ok || !r.jobId) { say((globalThis.__dshTavernT?.("imageMedia.e7a1a102") ?? "重画失败：") + (r?.error || (globalThis.__dshTavernT?.("imageMedia.207822dd") ?? "没拿到新作业"))); return }
           redrawnJobs.set(view.jobId, r.jobId)
           persistRedraw()
           try { window.dispatchEvent(new CustomEvent('dsh-tavern-image:planned', { detail: { messageId: String(lastSessionId || '') } })) } catch {}
           close()
           if (typeof openImageOverlay === 'function') (() => {
                   const chain = versionsOf(r.jobId)
-                  openImageOverlay({ open: true, jobIds: chain, versions: chain, versionAt: chain.length - 1, note: '重画完成（下方可对比历史版本）', working: false, index: chain.length - 1 })
+                  openImageOverlay({ open: true, jobIds: chain, versions: chain, versionAt: chain.length - 1, note: (globalThis.__dshTavernT?.("imageMedia.318b41b1") ?? "重画完成（下方可对比历史版本）"), working: false, index: chain.length - 1 })
                 })()
         } catch (error) {
           const uncertain = Boolean(view.mediaContext) && error?.submissionNotStarted !== true
           if (uncertain) mediaUncertainActions.add(lock)
           update({ uncertain })
-          say(uncertain ? '状态待确认（来源任务 ' + view.mediaContext.jobId + '）；请求可能已提交，请检查生图平台，暂不自动重试。原因：' + (error?.message ?? error) : '失败：' + (error?.message ?? error))
+          say(uncertain ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.f6b3facd", { p0: view.mediaContext.jobId, p1: error?.message ?? error }) : ('状态待确认（来源任务 ' + view.mediaContext.jobId + '）；请求可能已提交，请检查生图平台，暂不自动重试。原因：' + (error?.message ?? error))) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.4d563366", { p0: error?.message ?? error }) : ('失败：' + (error?.message ?? error))))
         } finally {
           if (view.mediaContext) mediaPostLocks.delete(lock)
           update({ busy: '' })
@@ -1121,7 +1121,7 @@ function versionsOf(jobId) {
         'aria-selected': view.mode === mode, 'aria-controls': panelId + '-' + mode + '-panel',
         tabIndex: view.mode === mode ? 0 : -1, onClick: () => switchMode(mode),
       }, name)
-      const tabs = canEditImage ? h('div', { className: 'dti-remake-tabs', role: 'tablist', 'aria-label': '图片处理方式',
+      const tabs = canEditImage ? h('div', { className: 'dti-remake-tabs', role: 'tablist', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.c384d730") ?? "图片处理方式"),
         onKeyDown(event) {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
           event.preventDefault()
@@ -1130,11 +1130,11 @@ function versionsOf(jobId) {
           const nextTab = toEdit ? editTab : redrawTab
           nextTab.current?.focus()
         },
-      }, tab('redraw', '重画', redrawTab), tab('edit', '改图', editTab)) : h('strong', null, '改提示词')
+      }, tab('redraw', (globalThis.__dshTavernT?.("common.628ea455") ?? "重画"), redrawTab), tab('edit', (globalThis.__dshTavernT?.("imageMedia.ea9c737c") ?? "改图"), editTab)) : h('strong', null, (globalThis.__dshTavernT?.("pluginExtensions.bec41155") ?? "改提示词"))
       const promptInput = h('textarea', {
-        ref: promptField, className: 'dti-remake-prompt', value: view.prompt, 'aria-label': '本次重画草稿', rows: 5,
+        ref: promptField, className: 'dti-remake-prompt', value: view.prompt, 'aria-label': (globalThis.__dshTavernT?.("imageMedia.46a9199d") ?? "本次重画草稿"), rows: 5,
         spellCheck: false,
-        placeholder: view.loading ? '正在读取提示词…' : '提示词', readOnly: view.loading || Boolean(view.busy || view.submitted),
+        placeholder: view.loading ? (globalThis.__dshTavernT?.("common.e15da665") ?? "正在读取提示词…") : (globalThis.__dshTavernT?.("common.2f0bb123") ?? "提示词"), readOnly: view.loading || Boolean(view.busy || view.submitted),
         onChange: event => update({ prompt: event.target.value }),
         onKeyDown(event) {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || (!event.ctrlKey && !event.metaKey)) return
@@ -1148,64 +1148,64 @@ function versionsOf(jobId) {
       },
         compact ? h('form', { className: 'dti-remake-quick dti-remake-field', onSubmit: event => { event.preventDefault(); void redraw() } },
           promptInput,
-          h('button', { type: 'button', className: 'dti-remake-dismiss', 'aria-label': '收起图片编辑', onClick: close }, '收起'),
-          btn(view.busy === 'redraw' ? '提交中…' : '重画', undefined, true, 'submit'),
-          h('button', { type: 'button', className: 'dti-remake-more', 'aria-label': '更多选项', title: '更多选项',
+          h('button', { type: 'button', className: 'dti-remake-dismiss', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.79bfc4d8") ?? "收起图片编辑"), onClick: close }, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起")),
+          btn(view.busy === 'redraw' ? (globalThis.__dshTavernT?.("imageMedia.17e519c5") ?? "提交中…") : (globalThis.__dshTavernT?.("common.628ea455") ?? "重画"), undefined, true, 'submit'),
+          h('button', { type: 'button', className: 'dti-remake-more', 'aria-label': (globalThis.__dshTavernT?.("common.dfd99945") ?? "更多选项"), title: (globalThis.__dshTavernT?.("common.dfd99945") ?? "更多选项"),
             onClick: () => update({ expanded: true }) }, '⋯')) : h(React.Fragment, null,
-        h('label', { className: 'dti-remake-field' }, '提示词', promptInput),
+        h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("common.2f0bb123") ?? "提示词"), promptInput),
         h('div', { className: 'dti-remake-footer' },
           h('div', { className: 'dti-remake-options' },
-            h('details', null, h('summary', null, '让 AI 改写'),
+            h('details', null, h('summary', null, (globalThis.__dshTavernT?.("imageMedia.0bb5b763") ?? "让 AI 改写")),
               h('div', { className: 'dti-remake-sub' },
-                h('label', { className: 'dti-remake-field' }, '改写要求', h('input', { value: view.instruction, placeholder: '例如：把镜头拉近',
+                h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("imageMedia.ab4a60fc") ?? "改写要求"), h('input', { value: view.instruction, placeholder: (globalThis.__dshTavernT?.("imageMedia.3ec25927") ?? "例如：把镜头拉近"),
                   onChange: event => update({ instruction: event.target.value }), disabled: controlsDisabled })),
-                btn('让后台改', improve))),
-            h('details', null, h('summary', null, '重画设置'),
+                btn((globalThis.__dshTavernT?.("imageMedia.b657013c") ?? "让后台改"), improve))),
+            h('details', null, h('summary', null, (globalThis.__dshTavernT?.("imageMedia.4d660829") ?? "重画设置")),
               h('div', { className: 'dti-remake-sub' },
-                h('label', { className: 'dti-remake-field' }, '反向提示词', h('textarea', {
-                  value: view.negative, 'aria-label': '本次重画反向提示词', rows: 2, disabled: controlsDisabled,
+                h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("imageMedia.f56abfb9") ?? "反向提示词"), h('textarea', {
+                  value: view.negative, 'aria-label': (globalThis.__dshTavernT?.("imageMedia.1fc79b0d") ?? "本次重画反向提示词"), rows: 2, disabled: controlsDisabled,
                   onChange: event => update({ negative: event.target.value }),
                 })),
-                h('label', { className: 'dti-remake-field' }, '渠道', h('select', {
-                  'aria-label': '本次生图渠道', value: view.channelId || '', disabled: controlsDisabled,
+                h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("common.c152be9f") ?? "渠道"), h('select', {
+                  'aria-label': (globalThis.__dshTavernT?.("imageMedia.5dfcba87") ?? "本次生图渠道"), value: view.channelId || '', disabled: controlsDisabled,
                   onChange: event => update({ channelId: event.target.value }),
-                }, h('option', { value: '' }, '沿用原渠道'),
+                }, h('option', { value: '' }, (globalThis.__dshTavernT?.("imageMedia.9057b9f6") ?? "沿用原渠道")),
                   (view.channels || []).map(channel => h('option', { key: channel.id, value: channel.id }, channel.name)),
-                  view.comfyAvailable ? h('option', { value: 'comfyui' }, '当前 ComfyUI 工作流') : null)),
-                h('label', { className: 'dti-remake-field' }, '生图模式', h('select', {
-                  'aria-label': '本次生图模式', value: view.generationMode || 'text', disabled: controlsDisabled || Boolean(view.inputsError),
+                  view.comfyAvailable ? h('option', { value: 'comfyui' }, (globalThis.__dshTavernT?.("imageMedia.1170e2f1") ?? "当前 ComfyUI 工作流")) : null)),
+                h('label', { className: 'dti-remake-field' }, (globalThis.__dshTavernT?.("imageMedia.6d925b09") ?? "生图模式"), h('select', {
+                  'aria-label': (globalThis.__dshTavernT?.("imageMedia.5bfe5667") ?? "本次生图模式"), value: view.generationMode || 'text', disabled: controlsDisabled || Boolean(view.inputsError),
                   onChange: event => update({ generationMode: event.target.value, refreshReferences: false }),
-                }, h('option', { value: 'text' }, '文生图'),
-                  h('option', { value: 'reference', disabled: !referenceAvailable }, '参考图生图'))),
+                }, h('option', { value: 'text' }, (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")),
+                  h('option', { value: 'reference', disabled: !referenceAvailable }, (globalThis.__dshTavernT?.("common.444eba92") ?? "参考图生图")))),
                 view.generationMode === 'reference' ? h('label', { className: 'dti-remake-check' },
-                  h('input', { type: 'checkbox', 'aria-label': '使用最新人物库参考图快照',
+                  h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.10c314b6") ?? "使用最新人物库参考图快照"),
                     checked: view.refreshReferences === true, disabled: controlsDisabled || Boolean(view.inputsError),
-                    onChange: event => update({ refreshReferences: event.target.checked }) }), '使用最新人物库参考图') : null,
-                view.canCompareOriginal && !view.loading && !view.channelId && view.generationMode === 'text' ? btn('按原参数对照', () => redraw(true)) : null))),
-          btn(view.busy === 'redraw' ? '提交中…' : '用这段重画', () => redraw(false), true))),
-        referenceUnavailable ? h('p', { className: 'dti-remake-error', role: 'alert' }, '当前渠道不支持参考图输入。请在重画设置里换渠道或选择文生图。') : null,
+                    onChange: event => update({ refreshReferences: event.target.checked }) }), (globalThis.__dshTavernT?.("imageMedia.bfccf5a5") ?? "使用最新人物库参考图")) : null,
+                view.canCompareOriginal && !view.loading && !view.channelId && view.generationMode === 'text' ? btn((globalThis.__dshTavernT?.("imageMedia.f8254794") ?? "按原参数对照"), () => redraw(true)) : null))),
+          btn(view.busy === 'redraw' ? (globalThis.__dshTavernT?.("imageMedia.17e519c5") ?? "提交中…") : (globalThis.__dshTavernT?.("pluginExtensions.e0424f48") ?? "用这段重画"), () => redraw(false), true))),
+        referenceUnavailable ? h('p', { className: 'dti-remake-error', role: 'alert' }, (globalThis.__dshTavernT?.("imageMedia.878f78d2") ?? "当前渠道不支持参考图输入。请在重画设置里换渠道或选择文生图。")) : null,
         view.note ? h('p', { className: 'dti-remake-status', role: 'status' }, view.note) : null,
         view.inputsError ? h('p', { role: 'alert', className: 'dti-remake-error' }, view.inputsError, ' ',
-          h('button', { type: 'button', disabled: view.inputsLoading, onClick: () => update({ inputsReload: view.inputsReload + 1 }) }, '重试')) : null)
-      const source = { url: view.imageUrl || BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', name: view.title || '当前插图' }
+          h('button', { type: 'button', disabled: view.inputsLoading, onClick: () => update({ inputsReload: view.inputsReload + 1 }) }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null)
+      const source = { url: view.imageUrl || BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', name: view.title || (globalThis.__dshTavernT?.("imageMedia.3a566c31") ?? "当前插图") }
       const body = h(React.Fragment, null,
         h('style', null, REMAKE_CSS),
         compact ? null : h('header', { className: 'dti-remake-header' }, tabs,
-          h('button', { type: 'button', className: 'dti-remake-close', 'aria-label': view.inlineTarget ? '收起图片编辑' : '关闭图片编辑',
+          h('button', { type: 'button', className: 'dti-remake-close', 'aria-label': view.inlineTarget ? (globalThis.__dshTavernT?.("imageMedia.79bfc4d8") ?? "收起图片编辑") : (globalThis.__dshTavernT?.("imageMedia.a0504aca") ?? "关闭图片编辑"),
             onClick: close }, '×')),
         redrawPanel,
         canEditImage ? h('div', { id: panelId + '-edit-panel', role: 'tabpanel', 'aria-labelledby': panelId + '-edit', hidden: view.mode !== 'edit' },
           view.editOpened && view.editorConfig ? h(ImageEditWorkbench, { key: view.openRequestId,
             workflows: view.workflows, config: view.editorConfig, source, compact: true }) :
-            view.editOpened ? h('p', { role: 'status', className: 'dti-remake-status' }, view.channelLoadFailed ? '读取改图渠道失败，请收起后重试。' : '正在读取改图渠道…') : null) : null)
+            view.editOpened ? h('p', { role: 'status', className: 'dti-remake-status' }, view.channelLoadFailed ? (globalThis.__dshTavernT?.("imageMedia.a8f3e9a6") ?? "读取改图渠道失败，请收起后重试。") : (globalThis.__dshTavernT?.("imageMedia.42c377bb") ?? "正在读取改图渠道…")) : null) : null)
       if (view.inlineTarget) {
-        return require('react-dom').createPortal(h('section', { className: 'dti-remake', 'aria-label': '图片编辑', 'data-compact': compact || undefined,
+        return require('react-dom').createPortal(h('section', { className: 'dti-remake', 'aria-label': (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑"), 'data-compact': compact || undefined,
           onKeyDown: event => {
             if (event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); close() }
           },
         }, body), view.inlineTarget)
       }
-      return h('dialog', { ref: dialog, className: 'dti-remake', 'aria-label': '图片编辑',
+      return h('dialog', { ref: dialog, className: 'dti-remake', 'aria-label': (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑"),
         onCancel: event => { event.preventDefault(); close() } }, body)
     }
 
@@ -1241,7 +1241,7 @@ function versionsOf(jobId) {
           versions: chain,
           versionAt: versionAt,
           working: false,
-          note: '历史图片',
+          note: (globalThis.__dshTavernT?.("imageMedia.d54fd985") ?? "历史图片"),
         })
       } catch { /* 看图失败不影响正文 */ }
     }
@@ -1338,8 +1338,8 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const src = load?.fallback ? fallbackUrl : sourceUrl || fallbackUrl
       const loadFailed = load?.status === 'failed'
       const imageReady = load?.status === 'ready'
-      const title = shownImage?.alt || view.note || '插图'
-      const heading = view.gallery ? '历史图片' : view.note || '图片预览'
+      const title = shownImage?.alt || view.note || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图")
+      const heading = view.gallery ? (globalThis.__dshTavernT?.("imageMedia.d54fd985") ?? "历史图片") : view.note || (globalThis.__dshTavernT?.("common.feabb054") ?? "图片预览")
 
       function animateEntrance(element) {
         if (view.key !== shownImage?.key || !view.launchBox || entrance.current?.element === element || !element.complete || !element.naturalWidth) return
@@ -1539,7 +1539,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         type: 'button', className: 'dti-viewer-button', title: label, 'aria-label': label, onClick: click, ...props,
       }, icon)
       function neighbor(delta, side = true) {
-        const label = delta < 0 ? '上一张' : '下一张'
+        const label = delta < 0 ? (globalThis.__dshTavernT?.("common.b9f734ae") ?? "上一张") : (globalThis.__dshTavernT?.("common.9a3dc99d") ?? "下一张")
         const icon = delta < 0 ? galleryIcon('previous', 'm15 5-7 7 7 7') : galleryIcon('next', 'm9 5 7 7-7 7')
         if (!side) return button(label, icon, () => go(delta))
         const index = (at + delta + total) % total
@@ -1557,7 +1557,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const editPrompt = Boolean(illustrationAction('prompt'))
 
       return h('dialog', {
-        ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || '图片预览',
+        ref: dialogRef, className: 'dti-image-viewer', 'aria-label': view.note || (globalThis.__dshTavernT?.("common.feabb054") ?? "图片预览"),
         onClose: () => {
           setImageLoad(null)
           openImageOverlay({ open: false, images: null, jobIds: [], versions: [], versionAt: 0, note: '', working: false, index: 0, source: null, launchBox: null, key: null })
@@ -1580,9 +1580,9 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         h('div', { className: 'dti-viewer-layout', 'data-zoomed': zoom > 1 || undefined },
           h('header', { className: 'dti-viewer-header' },
             h('div', { className: 'dti-viewer-heading' },
-              h('h2', null, view.working ? '正在生成…' : heading),
-              total > 0 ? h('output', { 'aria-label': '当前图片' }, (at + 1) + ' / ' + total) : null),
-            button('关闭', h(React.Fragment, null, h('span', null, '退出预览'), GALLERY_ICONS.exit), () => close(false),
+              h('h2', null, view.working ? (globalThis.__dshTavernT?.("assetPackSetupUi.3885305c") ?? "正在生成…") : heading),
+              total > 0 ? h('output', { 'aria-label': (globalThis.__dshTavernT?.("imageMedia.f6f46b0c") ?? "当前图片") }, (at + 1) + ' / ' + total) : null),
+            button((globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), h(React.Fragment, null, h('span', null, (globalThis.__dshTavernT?.("imageMedia.423083c9") ?? "退出预览")), GALLERY_ICONS.exit), () => close(false),
               { autoFocus: true, className: 'dti-viewer-button dti-viewer-close' })),
           h('div', { className: 'dti-viewer-content',
             onClick: event => { if (event.target === event.currentTarget) close() } },
@@ -1604,24 +1604,24 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
               style: { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')' },
             }) : null,
             !imageReady ? h('p', { role: 'status', className: 'dti-viewer-message' },
-              view.working ? '正在生成图片' : loadFailed || !src ? '图片无法显示' : '正在加载图片…') : null,
+              view.working ? (globalThis.__dshTavernT?.("imageMedia.8f34f456") ?? "正在生成图片") : loadFailed || !src ? (globalThis.__dshTavernT?.("imageMedia.ba2a1532") ?? "图片无法显示") : (globalThis.__dshTavernT?.("imageMedia.388c87ad") ?? "正在加载图片…")) : null,
             imageWarning ? h('p', { role: 'status', className: 'dti-viewer-notice' }, imageWarning) : null),
           total > 1 ? neighbor(1) : null),
           h('footer', { className: 'dti-viewer-toolbar' },
-            total > 1 ? h('div', { className: 'dti-viewer-group dti-viewer-pagination', role: 'group', 'aria-label': '切换图片' },
+            total > 1 ? h('div', { className: 'dti-viewer-group dti-viewer-pagination', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("common.34095b0b") ?? "切换图片") },
               neighbor(-1, false), neighbor(1, false)) : null,
-            canZoom ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '缩放' },
-              button('缩小', galleryIcon('minus', 'M5 12h14'), () => changeZoom(.8), { disabled: zoom <= 1 }),
-              button('重置缩放', Math.round(zoom * 100) + '%', reset),
-              button('放大', galleryIcon('plus', 'M5 12h14m-7-7v14'), () => changeZoom(1.25), { disabled: zoom >= 8 })) : null,
-            vTotal > 1 ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '重画版本' },
-              button('上一个版本', galleryIcon('previous', 'm15 5-7 7 7 7'), () => goVersion(-1)),
-              h('output', null, '版本 ' + (vAt + 1) + '/' + vTotal),
-              button('下一个版本', galleryIcon('next', 'm9 5 7 7-7 7'), () => goVersion(1))) : null,
-            redraw || imageEdit || editPrompt ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': '图片操作' },
-              redraw ? button('重画', GALLERY_ICONS.redraw, () => runIllustrationAction('redraw')) : null,
-              editPrompt ? button('改提示词重画', GALLERY_ICONS.prompt, () => runIllustrationAction('prompt')) : null,
-              imageEdit ? button('改图', GALLERY_ICONS.imageEdit, () => runIllustrationAction('image-edit')) : null) : null)))
+            canZoom ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.12e2ed4d") ?? "缩放") },
+              button((globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"), galleryIcon('minus', 'M5 12h14'), () => changeZoom(.8), { disabled: zoom <= 1 }),
+              button((globalThis.__dshTavernT?.("imageMedia.2e0f80ac") ?? "重置缩放"), Math.round(zoom * 100) + '%', reset),
+              button((globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"), galleryIcon('plus', 'M5 12h14m-7-7v14'), () => changeZoom(1.25), { disabled: zoom >= 8 })) : null,
+            vTotal > 1 ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.a7cfd4ad") ?? "重画版本") },
+              button((globalThis.__dshTavernT?.("imageMedia.8ba4a7f3") ?? "上一个版本"), galleryIcon('previous', 'm15 5-7 7 7 7'), () => goVersion(-1)),
+              h('output', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.9a9d8036", { p0: vAt + 1, p1: vTotal }) : ('版本 ' + (vAt + 1) + '/' + vTotal))),
+              button((globalThis.__dshTavernT?.("imageMedia.e82f8f38") ?? "下一个版本"), galleryIcon('next', 'm9 5 7 7-7 7'), () => goVersion(1))) : null,
+            redraw || imageEdit || editPrompt ? h('div', { className: 'dti-viewer-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("common.d71a4f50") ?? "图片操作") },
+              redraw ? button((globalThis.__dshTavernT?.("common.628ea455") ?? "重画"), GALLERY_ICONS.redraw, () => runIllustrationAction('redraw')) : null,
+              editPrompt ? button((globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画"), GALLERY_ICONS.prompt, () => runIllustrationAction('prompt')) : null,
+              imageEdit ? button((globalThis.__dshTavernT?.("imageMedia.ea9c737c") ?? "改图"), GALLERY_ICONS.imageEdit, () => runIllustrationAction('image-edit')) : null) : null)))
     }
 
     // 生图按钮兼容没有 registerIllustrator 的宿主。
@@ -1645,11 +1645,11 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
           const list = r.plans || []
           if (!list.length) {
             setState('failed')
-            setNote(r.error || '规划没产出画面')
+            setNote(r.error || (globalThis.__dshTavernT?.("imageMedia.ce77094a") ?? "规划没产出画面"))
             return
           }
           setState('done')
-          setNote('已生成 ' + list.length + ' 张')
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.1d68659d", { p0: list.length }) : ('已生成 ' + list.length + ' 张')))
           setJobIds(list.map(item => item.jobId).filter(Boolean))
           try { window.dispatchEvent(new CustomEvent('dsh-tavern-image:planned', { detail: { messageId } })) } catch {}
         } catch (error) {
@@ -1658,13 +1658,13 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         }
       }
 
-      const label = state === 'working' ? '🎨 生成中…' : state === 'done' ? '🎨 重新生图' : state === 'failed' ? '🎨 重试生图' : '🎨 生图'
+      const label = state === 'working' ? (globalThis.__dshTavernT?.("imageMedia.a3757349") ?? "🎨 生成中…") : state === 'done' ? (globalThis.__dshTavernT?.("imageMedia.0d26ab9d") ?? "🎨 重新生图") : state === 'failed' ? (globalThis.__dshTavernT?.("imageMedia.a085a992") ?? "🎨 重试生图") : (globalThis.__dshTavernT?.("common.cae62aa6") ?? "🎨 生图")
       const images = state === 'done' && jobIds.length
         ? React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px', width: '100%' } },
           jobIds.map(id => React.createElement('img', {
             key: id,
             src: BASE + '/jobs?id=' + encodeURIComponent(id) + '&image=1',
-            title: '点开看大图',
+            title: (globalThis.__dshTavernT?.("imageMedia.b57cc719") ?? "点开看大图"),
             style: { width: '150px', borderRadius: '10px', cursor: 'pointer', display: 'block' },
             onClick: () => viewImage(id, ''),
           })))
@@ -1672,7 +1672,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       return React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
         React.createElement('button', {
           type: 'button',
-          title: '按这条正文生成插图（插在正文对应句子后面）',
+          title: (globalThis.__dshTavernT?.("imageMedia.a7aad13b") ?? "按这条正文生成插图（插在正文对应句子后面）"),
           disabled: state === 'working',
           onClick: generate,
           style: {
@@ -1690,10 +1690,10 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
     }
 
     // ================= 设置面板（设置 → 配图） =================
-    const IMAGE_POSITIONS = [['inline', '正文'], ['left', '左侧栏'], ['right', '右侧栏'], ['floating', '悬浮窗']]
-    const IMAGE_FOLLOW_MODES = [['scroll', '随正文滚动'], ['pointer', '随光标位置'], ['off', '手动切换']]
+    const IMAGE_POSITIONS = [['inline', (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文")], ['left', (globalThis.__dshTavernT?.("imageImageDisplay.9bfcb648") ?? "左侧栏")], ['right', (globalThis.__dshTavernT?.("imageImageDisplay.99ca269b") ?? "右侧栏")], ['floating', (globalThis.__dshTavernT?.("imageImageDisplay.1727a144") ?? "悬浮窗")]]
+    const IMAGE_FOLLOW_MODES = [['scroll', (globalThis.__dshTavernT?.("imageImageDisplay.ea99a195") ?? "随正文滚动")], ['pointer', (globalThis.__dshTavernT?.("imageImageDisplay.f8842952") ?? "随光标位置")], ['off', (globalThis.__dshTavernT?.("storyGraphPanel.0eb9f0d1") ?? "手动切换")]]
     const DISPLAY_FIGURES = '.dsh-tavern-illustration:is([data-kind="dsh-tavern-image/image"],[data-kind="dsh-tavern-comfy/image"]),[data-dti-inline-picture]'
-    const INLINE_ALIGNMENTS = [['left', '靠左'], ['center', '居中'], ['right', '靠右'], ['custom', '自定']]
+    const INLINE_ALIGNMENTS = [['left', (globalThis.__dshTavernT?.("imageImageDisplay.60f411fe") ?? "靠左")], ['center', (globalThis.__dshTavernT?.("imageImageDisplay.50093247") ?? "居中")], ['right', (globalThis.__dshTavernT?.("imageImageDisplay.e97afe2b") ?? "靠右")], ['custom', (globalThis.__dshTavernT?.("imageImageDisplay.eecd0d1b") ?? "自定")]]
     const INLINE_IMAGE_CSS = `
 :is(${DISPLAY_FIGURES}) { box-sizing: border-box; max-inline-size: 100%; margin: 14px 0 18px; }
 :is(${DISPLAY_FIGURES}) > .dsh-tavern-image-preview { display: block; width: fit-content; max-inline-size: 100%; margin-inline: auto; padding: 0; border: 0; border-radius: 10px; overflow: hidden; }
@@ -1847,7 +1847,7 @@ button.dti-inline-resize {
       function openWhenReady() {
         if (openInlineLayout?.()) return
         if (Date.now() < until) setTimeout(openWhenReady, 50)
-        else if (typeof showToast === 'function') showToast('这段正文还没有可以调整的配图', 'fail')
+        else if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageImageDisplay.0dfaa793") ?? "这段正文还没有可以调整的配图"), 'fail')
       }
       requestAnimationFrame(() => {
         const chat = storyConversationTab()
@@ -2409,8 +2409,8 @@ button.dti-inline-resize {
           const response = await jsonFetch(BASE + '/config', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ config: payload }) })
           publishInlineConfig(response.state?.config)
-          setNote('图片显示默认设置已保存')
-        } catch (error) { setNote('保存失败：' + error.message) }
+          setNote((globalThis.__dshTavernT?.("imageImageDisplay.b5377a3d") ?? "图片显示默认设置已保存"))
+        } catch (error) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: error.message }) : ('保存失败：' + error.message))) }
         finally { setDraft(null); setSaving(false) }
       }
 
@@ -2479,17 +2479,17 @@ button.dti-inline-resize {
       const widthValue = widthMetrics?.item === active && widthMetrics.value ? widthMetrics.value : actualWidth()
       const alignment = draft?.align || settings.align
       return h(React.Fragment, null,
-        createPortal(h('button', { type: 'button', ref: handle, className: 'dti-inline-resize', 'aria-label': '拖动调整图片大小，可用方向键',
+        createPortal(h('button', { type: 'button', ref: handle, className: 'dti-inline-resize', 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.ab404db9") ?? "拖动调整图片大小，可用方向键"),
           disabled: saving, onPointerDown: startResize, onPointerMove: moveResize, onPointerUp: event => finishResize(event, true),
           onPointerCancel: event => finishResize(event, false), onLostPointerCapture: event => finishResize(event, false), onKeyDown: keyResize }, '↔'), active),
-        createPortal(h('div', { className: 'dti-inline-layout-controls', role: 'group', 'aria-label': '正文图片显示编辑' },
-          inlineSlider({ key: 'width', label: '显示宽度', unit: ' px', min: IMAGE_WIDTH_LIMIT.min, max: widthMax, saved: widthValue, ref: widthSlider }),
-          alignment === 'custom' ? inlineSlider({ key: 'offset', label: '水平位置', unit: '%', min: 0, max: 100, saved: settings.offset }) : null,
+        createPortal(h('div', { className: 'dti-inline-layout-controls', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.1b4da849") ?? "正文图片显示编辑") },
+          inlineSlider({ key: 'width', label: (globalThis.__dshTavernT?.("imageImageDisplay.a4bacaec") ?? "显示宽度"), unit: ' px', min: IMAGE_WIDTH_LIMIT.min, max: widthMax, saved: widthValue, ref: widthSlider }),
+          alignment === 'custom' ? inlineSlider({ key: 'offset', label: (globalThis.__dshTavernT?.("imageImageDisplay.19004669") ?? "水平位置"), unit: '%', min: 0, max: 100, saved: settings.offset }) : null,
           h('div', { className: 'dti-inline-adjustments' },
-            h('div', { className: 'dti-inline-alignment', role: 'group', 'aria-label': '位置' },
+            h('div', { className: 'dti-inline-alignment', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.88c34452") ?? "位置") },
               INLINE_ALIGNMENTS.map(([key, label]) => h('button', { key, type: 'button', 'aria-pressed': alignment === key,
                 disabled: saving, onClick: () => void saveInline({ align: key }) }, label))),
-            settings.wrap ? h('label', { className: 'dti-inline-text-size' }, '文字大小',
+            settings.wrap ? h('label', { className: 'dti-inline-text-size' }, (globalThis.__dshTavernT?.("imageImageDisplay.4be9ea01") ?? "文字大小"),
               h('input', { key: settings.textScale, type: 'number', min: 80, max: 130, defaultValue: settings.textScale,
                 onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur() },
                 onBlur: event => {
@@ -2498,8 +2498,8 @@ button.dti-inline-resize {
                   if (next !== settings.textScale) void saveInline({ textScale: next })
                 } }), '%') : null,
             h('button', { type: 'button', className: 'dti-inline-reset', disabled: saving || !settings.width && settings.align === 'center' && settings.offset === 50,
-              onClick: () => void saveInline({ width: 0, align: 'center', offset: 50 }) }, '恢复默认'),
-            h('button', { type: 'button', className: 'dti-inline-done', disabled: saving, onClick: () => { setFigure(null); setDraft(null) } }, '完成')),
+              onClick: () => void saveInline({ width: 0, align: 'center', offset: 50 }) }, (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认")),
+            h('button', { type: 'button', className: 'dti-inline-done', disabled: saving, onClick: () => { setFigure(null); setDraft(null) } }, (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"))),
           h('span', { role: 'status', 'data-error': note.startsWith('保存失败') || undefined }, note)), document.body))
     }
 
@@ -2547,7 +2547,7 @@ button.dti-inline-resize {
           target.className = 'dti-remake-mount'
           anchor.after(target)
           currentPanel = { image, target, url: url.href }
-          openEditorFor(result.context.jobId, '插图', result.context, {
+          openEditorFor(result.context.jobId, (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), result.context, {
             inlineTarget: target, trigger: button, imageUrl: url.href, mode, expanded,
           })
           if (mode === 'edit') {
@@ -2589,7 +2589,7 @@ button.dti-inline-resize {
                 setSizeNote('')
               }
             } catch {
-              if (pendingWidth.current === null) setSizeNote('大小保存失败，请重新调节重试')
+              if (pendingWidth.current === null) setSizeNote((globalThis.__dshTavernT?.("imageImageDisplay.7898c79b") ?? "大小保存失败，请重新调节重试"))
             }
           }
         } finally { savingWidth.current = false }
@@ -2618,7 +2618,7 @@ button.dti-inline-resize {
           const img = element.querySelector('img')
           const src = img?.getAttribute('src')
           if (!src) return []
-          return [{ src, title: img.alt || '正文插图', element, anchor: element.closest('[data-chat-turn]') || element }]
+          return [{ src, title: img.alt || (globalThis.__dshTavernT?.("imageImageDisplay.daca048e") ?? "正文插图"), element, anchor: element.closest('[data-chat-turn]') || element }]
         })
       }
 
@@ -2644,7 +2644,7 @@ button.dti-inline-resize {
           if (index < 0) return
           event.preventDefault()
           event.stopPropagation()
-          viewPictures(records, index, button.querySelector('img'), '场景插画')
+          viewPictures(records, index, button.querySelector('img'), (globalThis.__dshTavernT?.("imageViewer.41df6e52") ?? "场景插画"))
         }
         document.addEventListener('click', open, true)
         return () => document.removeEventListener('click', open, true)
@@ -2752,7 +2752,7 @@ button.dti-inline-resize {
       return h(React.Fragment, null,
         h(InlineImageLayout, { settings }),
         h('style', null, INLINE_IMAGE_CSS, `:is(${DISPLAY_FIGURES}) { min-height: 1px; min-width: 1px; } :is(${DISPLAY_FIGURES}) > :is(img, .dsh-tavern-image-preview, .dti-inline-picture-frame) { display: none !important; }`),
-        picture ? h('aside', { 'data-dti-placement': settings.position, 'aria-label': '正文图片查看器',
+        picture ? h('aside', { 'data-dti-placement': settings.position, 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.3c07a4f9") ?? "正文图片查看器"),
           style: { position: 'fixed', ...position, zIndex: 110, width, maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box',
             border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 10, padding: 8, boxShadow: '0 8px 24px #0003',
             background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)' } },
@@ -2764,16 +2764,16 @@ button.dti-inline-resize {
               setOffset({ left: Math.max(0, Math.min(window.innerWidth - width, event.clientX - dx)),
                 top: Math.max(0, Math.min(window.innerHeight - 40, event.clientY - dy)) })
             } },
-            h('strong', { style: { fontSize: 12, flex: 1 } }, '插图 ' + (index + 1) + ' / ' + pictures.length),
-            collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': '上一张正文图片', disabled: index < 1, onClick: () => select(pictures[index - 1].src) }, '‹'),
-            collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': '下一张正文图片', disabled: index + 1 >= pictures.length, onClick: () => select(pictures[index + 1].src) }, '›'),
-            h('button', { type: 'button', style: btn, onClick: () => setCollapsed(value => !value) }, collapsed ? '展开' : '收起')),
+            h('strong', { style: { fontSize: 12, flex: 1 } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageDisplay.8c612ef2", { p0: index + 1, p1: pictures.length }) : ('插图 ' + (index + 1) + ' / ' + pictures.length))),
+            collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.9a99b059") ?? "上一张正文图片"), disabled: index < 1, onClick: () => select(pictures[index - 1].src) }, '‹'),
+            collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.e0073afe") ?? "下一张正文图片"), disabled: index + 1 >= pictures.length, onClick: () => select(pictures[index + 1].src) }, '›'),
+            h('button', { type: 'button', style: btn, onClick: () => setCollapsed(value => !value) }, collapsed ? (globalThis.__dshTavernT?.("common.b0e24833") ?? "展开") : (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
           collapsed ? null : h('button', { type: 'button', style: { display: 'flex', flex: '0 1 auto', minHeight: 0, width: '100%', overflow: 'hidden', border: 0, background: 'transparent', padding: 0, marginTop: 6, cursor: 'zoom-in' },
-            onClick: event => viewPictures(pictures, index, event.currentTarget.querySelector('img'), '正文插图') },
+            onClick: event => viewPictures(pictures, index, event.currentTarget.querySelector('img'), (globalThis.__dshTavernT?.("imageImageDisplay.daca048e") ?? "正文插图")) },
             h('img', { src: picture.src, alt: picture.title, style: { display: 'block', width: '100%', minHeight: 0, objectFit: 'contain', borderRadius: 6 } })),
           collapsed ? null : h('div', { style: { display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8, marginTop: 8 } },
             h('input', { type: 'range', min: IMAGE_WIDTH_LIMIT.min, max: IMAGE_WIDTH_LIMIT.max, step: 1,
-              'aria-label': '悬浮图片宽度', value: settings.width || (floating ? 420 : 300), style: { flex: 1, minWidth: 0, touchAction: 'none' },
+              'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.0c6e6508") ?? "悬浮图片宽度"), value: settings.width || (floating ? 420 : 300), style: { flex: 1, minWidth: 0, touchAction: 'none' },
               onPointerDown: event => {
                 if (event.button !== 0) return
                 event.preventDefault()
@@ -2966,13 +2966,13 @@ button.dti-inline-resize {
       } : null
       const crosshair = size && cursor ? { x: size.width * cursor.x, y: size.height * cursor.y } : null
       return h(React.Fragment, null,
-        h('img', { src: image, alt: '输入原图', ref: imageRef, draggable: false, onLoad: event => {
+        h('img', { src: image, alt: (globalThis.__dshTavernT?.("imageImageEditor.564152fa") ?? "输入原图"), ref: imageRef, draggable: false, onLoad: event => {
           const { naturalWidth: width, naturalHeight: height } = event.currentTarget
           if (width && height) setSize({ width, height })
         } }),
         size && (marking || selected) ? h('svg', { ref: svg, className: 'dti-edit-markup', viewBox: '0 0 ' + size.width + ' ' + size.height,
           'data-drawing': marking || undefined, 'aria-hidden': !marking || undefined,
-          ...(marking ? { role: 'group', tabIndex: 0, 'aria-label': '框选区域，用方向键移动，按两次回车确定对角位置，按 Esc 退出', onKeyDown: keyboard,
+          ...(marking ? { role: 'group', tabIndex: 0, 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.bb1cc8ca") ?? "框选区域，用方向键移动，按两次回车确定对角位置，按 Esc 退出"), onKeyDown: keyboard,
             onPointerDown: event => {
               if (event.button !== 0 || !event.isPrimary || pointer.current) return
               const at = point(event, false)
@@ -3016,7 +3016,7 @@ button.dti-inline-resize {
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
       const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('无法制作框选参考图')
+      if (!ctx) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.1ba89ab3") ?? "无法制作框选参考图"))
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
       const box = [region.x * canvas.width, region.y * canvas.height, region.width * canvas.width, region.height * canvas.height]
       const line = Math.max(1, Math.min(canvas.width, canvas.height) / 135)
@@ -3028,7 +3028,7 @@ button.dti-inline-resize {
       ctx.strokeRect(...box)
       return new Promise((resolve, reject) => canvas.toBlob(blob => {
         if (blob) resolve(blob)
-        else reject(new Error('无法导出框选参考图'))
+        else reject(new Error((globalThis.__dshTavernT?.("imageImageEditor.d6968101") ?? "无法导出框选参考图")))
       }, 'image/png'))
     }
 
@@ -3064,9 +3064,9 @@ button.dti-inline-resize {
       const imageWorkflows = workflows.filter(item => !item.error && item.enabled !== false && item.referenceCapacity !== 0)
       const channels = (config.imageChannels || []).filter(supportsImageReferences)
       const groups = [
-        ['template', '改图模板', templates],
-        ['workflow', 'ComfyUI 工作流', imageWorkflows],
-        ['channel', '在线渠道', channels],
+        ['template', (globalThis.__dshTavernT?.("imageImageEditor.6f1202de") ?? "改图模板"), templates],
+        ['workflow', (globalThis.__dshTavernT?.("common.8bfd8da0") ?? "ComfyUI 工作流"), imageWorkflows],
+        ['channel', (globalThis.__dshTavernT?.("imageImageEditor.0a9b93df") ?? "在线渠道"), channels],
       ].filter(([, , items]) => items.length)
       const options = groups.flatMap(([kind, , items]) => items.map(item => ({ kind, item, value: kind + ':' + item.id })))
       const chosen = options.find(option => option.value === target)
@@ -3097,26 +3097,26 @@ button.dti-inline-resize {
       }
       async function putBlob(blob, name) {
         const data = await new Promise((resolve, reject) => {
-          const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('无法读取图片')); reader.readAsDataURL(blob)
+          const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error((globalThis.__dshTavernT?.("imageImageEditor.323931b6") ?? "无法读取图片"))); reader.readAsDataURL(blob)
         })
         const result = await jsonFetch(BASE + '/reference-image', { method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ data, mediaType: blob.type, name }), signal: lifetime.current?.signal })
-        if (!result.referenceImage) throw new Error(result.error || '图片上传失败')
+        if (!result.referenceImage) throw new Error(result.error || (globalThis.__dshTavernT?.("imageImageEditor.eb116131") ?? "图片上传失败"))
         return result.referenceImage
       }
       React.useEffect(() => {
         if (!source?.url) return
         let alive = true
         setBusy(true)
-        fetch(source.url, { signal: lifetime.current?.signal }).then(response => { if (!response.ok) throw new Error('无法读取原图'); return response.blob() })
-          .then(blob => putBlob(blob, source.name || '已有图片')).then(image => { if (alive) setImages([image]) })
+        fetch(source.url, { signal: lifetime.current?.signal }).then(response => { if (!response.ok) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.9919efe2") ?? "无法读取原图")); return response.blob() })
+          .then(blob => putBlob(blob, source.name || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片"))).then(image => { if (alive) setImages([image]) })
           .catch(error => { if (alive) setNote(error.message) }).finally(() => { if (alive) setBusy(false) })
         return () => { alive = false }
       }, [source?.url])
       async function upload(event) {
         const files = Array.from(event.target.files || []); event.target.value = ''
         if (busy || pending.current) return
-        if (files.length + images.length > capacity) { setNote('所选方案最多接收 ' + capacity + ' 张图片'); return }
+        if (files.length + images.length > capacity) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.162f9254", { p0: capacity }) : ('所选方案最多接收 ' + capacity + ' 张图片'))); return }
         setBusy(true); setNote('')
         try {
           const added = []
@@ -3127,7 +3127,7 @@ button.dti-inline-resize {
       }
       const isRunning = job => job && ['pending', 'running'].includes(job.state)
       const running = runs.some(run => isRunning(run.job))
-      const jobState = job => ({ done: '编辑完成', failed: '编辑失败', cancelled: '已取消', pending: '排队中', running: '生成中', uncertain: '结果待确认' })[job?.state] || job?.state
+      const jobState = job => ({ done: (globalThis.__dshTavernT?.("imageImageEditor.ca53de2c") ?? "编辑完成"), failed: (globalThis.__dshTavernT?.("imageImageEditor.43ae5ab1") ?? "编辑失败"), cancelled: (globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消"), pending: (globalThis.__dshTavernT?.("backgroundWait.4dcbbcfa") ?? "排队中"), running: (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中"), uncertain: (globalThis.__dshTavernT?.("imageImageEditor.3d8a0207") ?? "结果待确认") })[job?.state] || job?.state
       const targetName = item => item.name || item.label || item.id
       function updateRun(index, update) {
         setRuns(current => current.map((run, at) => index === at ? { ...run, ...update } : run))
@@ -3141,18 +3141,18 @@ button.dti-inline-resize {
           if (region) {
             const percent = value => Math.round(value * 100)
             const coords = [region.x, region.y, region.x + region.width, region.y + region.height].map(percent)
-            const location = '以 <image1> 左上角为原点，只修改横向 ' + coords[0] + '%–' + coords[2] + '%、纵向 ' + coords[1] + '%–' + coords[3] + '% 的区域，尽量保持其他画面元素。'
-            const guideNote = useGuide ? '<image' + (images.length + 1) + '> 仅为 <image1> 的位置标注，粉色方框只用于指示范围，成图不要出现标注。' : ''
+            const location = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.56856632", { p0: coords[0], p1: coords[2], p2: coords[1], p3: coords[3] }) : ('以 <image1> 左上角为原点，只修改横向 ' + coords[0] + '%–' + coords[2] + '%、纵向 ' + coords[1] + '%–' + coords[3] + '% 的区域，尽量保持其他画面元素。'))
+            const guideNote = useGuide ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.05aa80ad", { p0: images.length + 1 }) : ('<image' + (images.length + 1) + '> 仅为 <image1> 的位置标注，粉色方框只用于指示范围，成图不要出现标注。')) : ''
             editPrompt = [prompt.trim(), location, guideNote].filter(Boolean).join('\n\n')
-            if (editPrompt.length > 16000) throw new Error('编辑指令太长，请为框选说明留出一些空间')
-            if (useGuide) sourceImages = [...images, await putBlob(await makeEditRegionGuide(original.current, region), '框选区域参考图.png')]
+            if (editPrompt.length > 16000) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.5d976660") ?? "编辑指令太长，请为框选说明留出一些空间"))
+            if (useGuide) sourceImages = [...images, await putBlob(await makeEditRegionGuide(original.current, region), (globalThis.__dshTavernT?.("imageImageEditor.3baa7efb") ?? "框选区域参考图.png"))]
           }
           setRuns(selections.map(option => ({ key: option.value, label: targetName(option.item) })))
           await Promise.all(selections.map(async (option, index) => {
             try {
               const result = await jsonFetch(BASE + '/image-edit', { method: 'POST', headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ [option.kind + 'Id']: option.item.id, prompt: editPrompt, sourceImages, requestId: newPromptTryoutId(), usage }), signal: lifetime.current?.signal })
-              if (!result.job?.id) throw new Error('未收到图片任务')
+              if (!result.job?.id) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.697339a0") ?? "未收到图片任务"))
               updateRun(index, { job: result.job })
             } catch (error) { if (!lifetime.current?.signal.aborted) updateRun(index, { error: error.message }) }
           }))
@@ -3182,8 +3182,8 @@ button.dti-inline-resize {
         setNote('')
         try {
           const response = await fetch(url, { signal: lifetime.current?.signal })
-          if (!response.ok) throw new Error('无法读取结果')
-          const image = await putBlob(await response.blob(), '上次编辑结果')
+          if (!response.ok) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.362b7497") ?? "无法读取结果"))
+          const image = await putBlob(await response.blob(), (globalThis.__dshTavernT?.("imageImageEditor.6062a019") ?? "上次编辑结果"))
           setImages([image]); setRuns([]); setTarget(target); setCompare('')
         } catch (error) { setNote(error.message) }
         finally { setBusy(false) }
@@ -3191,37 +3191,37 @@ button.dti-inline-resize {
       function move(index, offset) { setImages(current => { const next = current.slice(); [next[index], next[index + offset]] = [next[index + offset], next[index]]; return next }) }
       const referenceUrl = image => BASE + '/reference-image?id=' + encodeURIComponent(image.id)
       const frame = (label, content) => h('figure', { className: 'dti-edit-frame' }, h('figcaption', null, label),
-        h('div', { className: 'dti-edit-stage' }, content || h('span', null, busy ? '正在载入…' : '添加一张图片')))
+        h('div', { className: 'dti-edit-stage' }, content || h('span', null, busy ? (globalThis.__dshTavernT?.("common.801bed97") ?? "正在载入…") : (globalThis.__dshTavernT?.("imageImageEditor.4fdee35d") ?? "添加一张图片"))))
       const icon = path => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
         h('path', { d: path, stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
       const button = (label, props, content) => h('button', { type: 'button', ...props,
         className: 'dti-edit-button' + (props.className ? ' ' + props.className : ''), ...(content ? { 'aria-label': label, title: label } : {}) }, content || label)
-      return h(onClose ? 'dialog' : 'section', { ref: onClose ? dialog : undefined, 'aria-label': compact ? '基于原图改图' : '图片编辑', className: 'dti-image-edit',
+      return h(onClose ? 'dialog' : 'section', { ref: onClose ? dialog : undefined, 'aria-label': compact ? (globalThis.__dshTavernT?.("imageImageEditor.bba97c25") ?? "基于原图改图") : (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑"), className: 'dti-image-edit',
         'data-embedded': compact || undefined,
         onCancel: onClose ? event => { event.preventDefault(); if (marking) endMarking(); else onClose() } : undefined,
         onClick: onClose ? event => { if (event.target === event.currentTarget) onClose() } : undefined },
         h('style', null, IMAGE_EDIT_CSS),
-        compact ? null : h('header', { className: 'dti-edit-header' }, h('h2', null, '图片编辑'),
-          onClose ? button('返回画廊', { className: 'dti-edit-icon', onClick: onClose }, icon('m4 4 8 8m0-8-8 8')) : null),
+        compact ? null : h('header', { className: 'dti-edit-header' }, h('h2', null, (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑")),
+          onClose ? button((globalThis.__dshTavernT?.("imageImageEditor.8398db21") ?? "返回画廊"), { className: 'dti-edit-icon', onClick: onClose }, icon('m4 4 8 8m0-8-8 8')) : null),
         h('div', { className: 'dti-edit-layout' },
           h('div', { className: 'dti-edit-visual' },
-            h('div', { className: 'dti-edit-frames', 'data-comparison': runs.length > 1 || undefined }, frame('输入原图', originalId ? h(ImageEditRegion, {
+            h('div', { className: 'dti-edit-frames', 'data-comparison': runs.length > 1 || undefined }, frame((globalThis.__dshTavernT?.("imageImageEditor.564152fa") ?? "输入原图"), originalId ? h(ImageEditRegion, {
               key: originalId, image: referenceUrl(images[0]), imageRef: original, marking: marking && !locked, region,
               onRegion: selection => setMarked({ id: originalId, region: selection }), onEnd: endMarking,
-            }) : busy && source?.url ? h('img', { src: source.url, alt: '输入原图' }) : null),
+            }) : busy && source?.url ? h('img', { src: source.url, alt: (globalThis.__dshTavernT?.("imageImageEditor.564152fa") ?? "输入原图") }) : null),
               runs.map((run, index) => {
                 const url = resultUrl(run.job)
-                const title = runs.length > 1 ? run.label : '编辑结果'
+                const title = runs.length > 1 ? run.label : (globalThis.__dshTavernT?.("imageImageEditor.4f70245e") ?? "编辑结果")
                 return h('figure', { key: run.key, className: 'dti-edit-frame' },
                   h('figcaption', null, title),
                   h('div', { className: 'dti-edit-stage' }, url ? h('img', { src: url, alt: title }) :
-                    h('span', { role: run.error || run.job?.error ? 'alert' : 'status' }, run.error || run.job?.error || jobState(run.job) || '正在提交…')),
+                    h('span', { role: run.error || run.job?.error ? 'alert' : 'status' }, run.error || run.job?.error || jobState(run.job) || (globalThis.__dshTavernT?.("common.10b2dbd5") ?? "正在提交…"))),
                   h('div', { className: 'dti-edit-result-actions' },
-                    url ? button(runs.length > 1 ? '用此结果继续' : '用结果继续图生图', {
-                      'aria-label': runs.length > 1 ? '用 ' + run.label + ' 的结果继续图生图' : undefined,
+                    url ? button(runs.length > 1 ? (globalThis.__dshTavernT?.("imageImageEditor.ff118c83") ?? "用此结果继续") : (globalThis.__dshTavernT?.("imageImageEditor.ec2d8141") ?? "用结果继续图生图"), {
+                      'aria-label': runs.length > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.33f34be2", { p0: run.label }) : ('用 ' + run.label + ' 的结果继续图生图')) : undefined,
                       disabled: locked, onClick: () => continueFrom(url, run.key),
                     }) : null,
-                    isRunning(run.job) ? button('取消任务', { onClick: async () => {
+                    isRunning(run.job) ? button((globalThis.__dshTavernT?.("imageImageEditor.d258a63c") ?? "取消任务"), { onClick: async () => {
                       try {
                         const result = await jsonFetch(BASE + '/cancel', { method: 'POST', headers: { 'content-type': 'application/json' },
                           body: JSON.stringify({ id: run.job.id }), signal: lifetime.current?.signal })
@@ -3231,47 +3231,47 @@ button.dti-inline-resize {
                     url ? h('span', { role: 'status', className: 'dti-edit-progress' }, jobState(run.job)) : null))
               })),
             originalId ? h('div', { className: 'dti-edit-mark-tools' },
-              button(marking ? '结束框选' : '框选区域', { ref: markToggle, 'aria-pressed': marking, disabled: locked,
+              button(marking ? (globalThis.__dshTavernT?.("imageImageEditor.5eff1d20") ?? "结束框选") : (globalThis.__dshTavernT?.("imageImageEditor.3d6e2185") ?? "框选区域"), { ref: markToggle, 'aria-pressed': marking, disabled: locked,
                 onClick: () => setMarking(value => !value) }),
-              region ? button('清除框选', { disabled: locked, onClick: () => { setMarked(null); endMarking() } }) : null,
-              h('span', { role: 'status', className: 'dti-edit-progress' }, marking ? '在原图上拖动或点按' :
-                region ? useGuide ? '已框选 · 附标注参考图' : '已框选 · 随指令发送范围' : '')) : null,
-            h('div', { className: 'dti-edit-strip', 'aria-label': '输入图片' }, images.map((image, index) => {
+              region ? button((globalThis.__dshTavernT?.("imageImageEditor.b2cb3e98") ?? "清除框选"), { disabled: locked, onClick: () => { setMarked(null); endMarking() } }) : null,
+              h('span', { role: 'status', className: 'dti-edit-progress' }, marking ? (globalThis.__dshTavernT?.("imageImageEditor.8e9731e7") ?? "在原图上拖动或点按") :
+                region ? useGuide ? (globalThis.__dshTavernT?.("imageImageEditor.379b01d8") ?? "已框选 · 附标注参考图") : (globalThis.__dshTavernT?.("imageImageEditor.d03668d8") ?? "已框选 · 随指令发送范围") : '')) : null,
+            h('div', { className: 'dti-edit-strip', 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.624ce535") ?? "输入图片") }, images.map((image, index) => {
               const tag = 'image' + (index + 1)
               return h('div', { key: image.id + ':' + index, className: 'dti-edit-reference' },
                 h('img', { src: referenceUrl(image), alt: tag }),
                 h('div', { className: 'dti-edit-image-actions' },
-                  button(tag, { disabled: locked, title: '插入图片引用', onClick: () => setPrompt(current => current + '<' + tag + '>') }),
-                  index ? button('前移图片 ' + (index + 1), { className: 'dti-edit-icon', disabled: locked, onClick: () => move(index, -1) }, icon('M12 8H4m3-3L4 8l3 3')) : null,
-                  button('移除 ' + tag, { className: 'dti-edit-icon', disabled: locked, onClick: () => setImages(current => current.filter((_, at) => at !== index)) }, icon('m5 5 6 6m0-6-6 6'))))
-            }), h('label', { className: 'dti-edit-upload' }, icon('M8 4v8m-4-4h8'), '添加图片',
-              h('input', { type: 'file', 'aria-label': '添加输入图片', multiple: true, accept: 'image/png,image/jpeg,image/webp', disabled: locked, onChange: upload })))),
+                  button(tag, { disabled: locked, title: (globalThis.__dshTavernT?.("imageImageEditor.ac0e5cec") ?? "插入图片引用"), onClick: () => setPrompt(current => current + '<' + tag + '>') }),
+                  index ? button((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.b8808c72", { p0: index + 1 }) : ('前移图片 ' + (index + 1))), { className: 'dti-edit-icon', disabled: locked, onClick: () => move(index, -1) }, icon('M12 8H4m3-3L4 8l3 3')) : null,
+                  button((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.40a0d2d4", { p0: tag }) : ('移除 ' + tag)), { className: 'dti-edit-icon', disabled: locked, onClick: () => setImages(current => current.filter((_, at) => at !== index)) }, icon('m5 5 6 6m0-6-6 6'))))
+            }), h('label', { className: 'dti-edit-upload' }, icon('M8 4v8m-4-4h8'), (globalThis.__dshTavernT?.("imageImageEditor.e5393019") ?? "添加图片"),
+              h('input', { type: 'file', 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.44cab33b") ?? "添加输入图片"), multiple: true, accept: 'image/png,image/jpeg,image/webp', disabled: locked, onChange: upload })))),
           h('div', { className: 'dti-edit-controls' },
-            h('label', { className: 'dti-edit-field' }, '编辑方案',
-              h('select', { 'aria-label': '编辑方案', value: chosen?.value || '', disabled: locked, onChange: event => { setTarget(event.target.value); setNote('') } },
+            h('label', { className: 'dti-edit-field' }, (globalThis.__dshTavernT?.("imageImageEditor.61df1ebe") ?? "编辑方案"),
+              h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.61df1ebe") ?? "编辑方案"), value: chosen?.value || '', disabled: locked, onChange: event => { setTarget(event.target.value); setNote('') } },
                 groups.length ? groups.map(([kind, label, items]) => h('optgroup', { key: kind, label },
                   items.map(item => h('option', { key: item.id, value: kind + ':' + item.id }, item.name || item.label || item.id))))
-                  : h('option', { value: '' }, '请先配置支持改图的渠道或工作流'))),
-            h('label', { className: 'dti-edit-field' }, compact ? '想改哪里？' : '图片编辑指令',
-              h('textarea', { value: prompt, maxLength: 16000, placeholder: compact ? '例如：保留人物，把背景换成雨夜' : '例如：扩展 <image1> 的背景，或把 <image2> 的服装用到 <image1>。', disabled: locked, onChange: event => setPrompt(event.target.value) })),
-            options.length > 1 ? h('details', { className: 'dti-edit-options' }, h('summary', null, second ? '对比方案 · ' + targetName(second.item) : '对比方案'),
-              h('div', null, h('select', { 'aria-label': '对比方案', value: second?.value || '', disabled: locked,
+                  : h('option', { value: '' }, (globalThis.__dshTavernT?.("imageImageEditor.441a85b7") ?? "请先配置支持改图的渠道或工作流")))),
+            h('label', { className: 'dti-edit-field' }, compact ? (globalThis.__dshTavernT?.("imageImageEditor.df4bd6e1") ?? "想改哪里？") : (globalThis.__dshTavernT?.("imageImageEditor.e28098e3") ?? "图片编辑指令"),
+              h('textarea', { value: prompt, maxLength: 16000, placeholder: compact ? (globalThis.__dshTavernT?.("imageImageEditor.a6d088de") ?? "例如：保留人物，把背景换成雨夜") : (globalThis.__dshTavernT?.("imageImageEditor.eca7bdfa") ?? "例如：扩展 <image1> 的背景，或把 <image2> 的服装用到 <image1>。"), disabled: locked, onChange: event => setPrompt(event.target.value) })),
+            options.length > 1 ? h('details', { className: 'dti-edit-options' }, h('summary', null, second ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.a1500fb8", { p0: targetName(second.item) }) : ('对比方案 · ' + targetName(second.item))) : (globalThis.__dshTavernT?.("imageImageEditor.2fe77b56") ?? "对比方案")),
+              h('div', null, h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageImageEditor.2fe77b56") ?? "对比方案"), value: second?.value || '', disabled: locked,
                 onChange: event => setCompare(event.target.value) },
-                h('option', { value: '' }, '只生成一张'),
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imageImageEditor.96e96f04") ?? "只生成一张")),
                 options.filter(option => option.value !== chosen?.value).map(option =>
                   h('option', { key: option.value, value: option.value }, targetName(option.item)))))) : null,
-            h('details', { className: 'dti-edit-options' }, h('summary', null, '高级选项'),
-              h(PromptUsageField, { label: '图片用途', value: usage, allowAll: false, editable: !locked, onChange: setUsage })),
+            h('details', { className: 'dti-edit-options' }, h('summary', null, (globalThis.__dshTavernT?.("regexLibrary.378a5408") ?? "高级选项")),
+              h(PromptUsageField, { label: (globalThis.__dshTavernT?.("imageImageEditor.0468a636") ?? "图片用途"), value: usage, allowAll: false, editable: !locked, onChange: setUsage })),
             h('div', { className: 'dti-edit-actions' },
-              button(locked ? '处理中…' : second ? '对比生成 2 张' : compact ? '生成改图' : '生成编辑图片',
+              button(locked ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : second ? (globalThis.__dshTavernT?.("imageImageEditor.6eca8d51") ?? "对比生成 2 张") : compact ? (globalThis.__dshTavernT?.("imageImageEditor.e4e53221") ?? "生成改图") : (globalThis.__dshTavernT?.("imageImageEditor.b12c915c") ?? "生成编辑图片"),
                 { className: 'dti-edit-primary', disabled: locked || marking || !chosen || !images.length || excess, onClick: generate })),
-            note || excess ? h('p', { role: 'alert', className: 'dti-edit-error' }, note || '所选方案最多接收 ' + capacity + ' 张图片') : null)))
+            note || excess ? h('p', { role: 'alert', className: 'dti-edit-error' }, note || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.162f9254", { p0: capacity }) : ('所选方案最多接收 ' + capacity + ' 张图片'))) : null)))
     }
 
     let showImageEdit = null
     function openImageEditFor(jobId, title, url) {
       if (!jobId && !url) return
-      showImageEdit?.({ url: url || BASE + '/jobs?id=' + encodeURIComponent(jobId) + '&image=1', name: title || '已有图片' })
+      showImageEdit?.({ url: url || BASE + '/jobs?id=' + encodeURIComponent(jobId) + '&image=1', name: title || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片") })
     }
     function ImageOverlayHost() {
       const [source, setSource] = React.useState(null)
@@ -3286,7 +3286,7 @@ button.dti-inline-resize {
       }, [source])
       return h(React.Fragment, null, h(ImageOverlay), source && state ? h(ImageEditWorkbench, { workflows: state.workflows || [], config: state.config || {}, source, onClose: () => setSource(null) }) : null,
         source && error ? h('div', { role: 'alert', style: { position: 'fixed', zIndex: 2147483250, top: 70, left: '10%', background: 'Canvas', color: 'CanvasText', padding: 16 } }, error,
-          h('button', { type: 'button', onClick: () => setSource(null) }, '关闭')) : null)
+          h('button', { type: 'button', onClick: () => setSource(null) }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))) : null)
     }
     /**
      * 服装字段与展开规则的唯一一份实现。
@@ -3508,11 +3508,11 @@ button.dti-inline-resize {
       }, [])
 
       return h('label', { className: 'dti-overview-row' },
-        h('span', { className: 'dti-overview-label' }, '每轮张数'),
+        h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("imageSettingsFields.e5bc2b18") ?? "每轮张数")),
         h('span', { className: 'dti-count-control' },
           h('input', {
-            ref: input, 'aria-label': '每轮张数', type: 'number', inputMode: 'numeric', min: 1, max: MAX_PLANNER_IMAGE_COUNT, step: 1, required: true,
-            title: '滚动或输入 1–' + MAX_PLANNER_IMAGE_COUNT + ' 张', className: 'dti-control',
+            ref: input, 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.e5bc2b18") ?? "每轮张数"), type: 'number', inputMode: 'numeric', min: 1, max: MAX_PLANNER_IMAGE_COUNT, step: 1, required: true,
+            title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.3dbdf4c1", { p0: MAX_PLANNER_IMAGE_COUNT }) : ('滚动或输入 1–' + MAX_PLANNER_IMAGE_COUNT + ' 张')), className: 'dti-control',
             value: draft?.value ?? count,
             onChange: event => { clearTimeout(timer.current); timer.current = 0; edit(event.currentTarget.value) },
             onKeyDown: event => {
@@ -3526,8 +3526,8 @@ button.dti-inline-resize {
               if (pending.current) persist(pending.current)
             },
           }),
-          h('span', { 'aria-hidden': true }, '张')),
-        invalid ? h('span', { className: 'dti-count-note', role: 'status' }, '请输入 1–' + MAX_PLANNER_IMAGE_COUNT + ' 的整数。') : null)
+          h('span', { 'aria-hidden': true }, (globalThis.__dshTavernT?.("assetPackCatalogueUi.9273cc90") ?? "张"))),
+        invalid ? h('span', { className: 'dti-count-note', role: 'status' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.8340a540", { p0: MAX_PLANNER_IMAGE_COUNT }) : ('请输入 1–' + MAX_PLANNER_IMAGE_COUNT + ' 的整数。'))) : null)
     }
 
     function ImagePowerSwitch({ checked, disabled, onChange }) {
@@ -3569,7 +3569,7 @@ button.dti-inline-resize {
           if (next !== checked) onChange(next)
         }
       }
-      return h('button', { type: 'button', role: 'switch', 'aria-label': '生图插件总开关', 'aria-checked': checked,
+      return h('button', { type: 'button', role: 'switch', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.6e1d45e4") ?? "生图插件总开关"), 'aria-checked': checked,
         disabled, className: 'dti-power', onPointerDown: start, onPointerMove: move,
         onPointerUp: event => end(event, true), onPointerCancel: event => end(event, false), onLostPointerCapture: event => end(event, false),
         onClick: event => { if (event.detail === 0 || !swallowClick.current) onChange(!checked); swallowClick.current = false },
@@ -3631,7 +3631,7 @@ button.dti-inline-resize {
         buttons.forEach(button => observer.observe(button))
         return () => observer.disconnect()
       }, [active, visible, tabs.length])
-      return h('nav', { ref: nav, 'aria-label': '配图页面', className: 'dti-settings-nav', onPointerLeave: () => setPreview('') },
+      return h('nav', { ref: nav, 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.2234cb45") ?? "配图页面"), className: 'dti-settings-nav', onPointerLeave: () => setPreview('') },
         tabs.map(([key, label]) => h('button', {
           key, type: 'button', 'data-page': key, 'data-highlighted': visible === key || undefined,
           'aria-current': active === key ? 'page' : undefined,
@@ -3659,7 +3659,7 @@ button.dti-inline-resize {
       return h(React.Fragment, null,
         render(items.slice(0, limit)),
         hasMore ? h('div', { className: 'dti-masonry-more', ref: sentinel },
-          h('button', { type: 'button', className: 'dti-secondary', onClick: loadMore }, '加载更多')) : null)
+          h('button', { type: 'button', className: 'dti-secondary', onClick: loadMore }, (globalThis.__dshTavernT?.("imageSettingsFields.3a0fab49") ?? "加载更多"))) : null)
     }
 
     // 设置页的原生控件统一外观：自画下拉箭头、焦点用强调色描边（行内样式管不到伪类和 appearance）。
@@ -4197,7 +4197,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setRaw(null); setError(''); setSelected(''); setDraft({}); setPositions({})
         Promise.resolve(post('/workflow-graph', { file })).then(result => {
           if (!alive) return
-          if (!result?.ok || !result?.workflow?.prompt) throw new Error(result?.error || '工作流格式不正确')
+          if (!result?.ok || !result?.workflow?.prompt) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageSettingsFields.3a6eebf1") ?? "工作流格式不正确"))
           const workflow = result.workflow
           const ids = Object.keys(workflow.prompt)
           const stored = workflow.graphPositions && typeof workflow.graphPositions === 'object' ? workflow.graphPositions : {}
@@ -4243,7 +4243,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const first = workflow.bindings?.positive?.[0]?.node || ids[0]
           if (first && layout[first]) { setSelected(String(first)); setView({ x: 24 - layout[first].x, y: 24 - layout[first].y, scale: 1 }) }
           else setView({ x: 36, y: 36, scale: 1 })
-        }).catch(e => { if (alive) setError('工作流读取失败：' + String(e?.message ?? e)) })
+        }).catch(e => { if (alive) setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.1d54d2a9", { p0: String(e?.message ?? e) }) : ('工作流读取失败：' + String(e?.message ?? e)))) })
         return () => { alive = false }
       }, [file])
 
@@ -4285,7 +4285,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       }
       function close() {
         if (busy) return
-        if (isDirty() && !confirm('有未保存的工作流修改，确定关闭吗？')) return
+        if (isDirty() && !confirm((globalThis.__dshTavernT?.("imageSettingsFields.92c8fa0f") ?? "有未保存的工作流修改，确定关闭吗？"))) return
         props?.onClose?.()
       }
       function setField(nodeId, field, value) {
@@ -4307,7 +4307,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           setFields(result.fields || [])
           setRevision(result.revision)
           const count = result.discovery?.recognized || 0
-          setRecognition(count ? '已识别 ' + count + ' 种节点' : 'ComfyUI 未返回节点定义，可继续编辑工作流参数。')
+          setRecognition(count ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.5cbaa371", { p0: count }) : ('已识别 ' + count + ' 种节点')) : (globalThis.__dshTavernT?.("imageSettingsFields.97c60ab3") ?? "ComfyUI 未返回节点定义，可继续编辑工作流参数。"))
         } catch (e) { setError(String(e?.message ?? e)) }
         finally { setBusy(false) }
       }
@@ -4361,10 +4361,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             if (typeof original === 'string') {
               if (String(typed) !== original) (inputs[id] ||= {})[field] = String(typed)
             } else if (typeof original === 'number') {
-              if (String(typed).trim() === '') { setError('数字参数不能为空。'); return }
+              if (String(typed).trim() === '') { setError((globalThis.__dshTavernT?.("imageSettingsFields.94de31f6") ?? "数字参数不能为空。")); return }
               const number = Number(typed)
               if (Number.isFinite(number) && number !== original) (inputs[id] ||= {})[field] = number
-              else if (!Number.isFinite(number)) { setError('请输入有效数字后再保存。'); return }
+              else if (!Number.isFinite(number)) { setError((globalThis.__dshTavernT?.("imageSettingsFields.9b78e8e8") ?? "请输入有效数字后再保存。")); return }
             } else if (typeof original === 'boolean') {
               const bool = typed === true || typed === 'true'
               if (bool !== original) (inputs[id] ||= {})[field] = bool
@@ -4381,13 +4381,13 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           ...(dynamicDraft !== null ? { dynamicImages: dynamicDraft } : {}), ...(referenceDraft ? { referenceImages: referenceDraft } : {}),
           ...(outputDraft ? { outputNode: outputDraft } : {}) }
         Promise.resolve(post('/workflow-graph', { file, patch, revision })).then(result => {
-          if (!result?.ok) throw new Error(result?.error || '保存失败')
+          if (!result?.ok) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageSettingsFields.40525a73") ?? "保存失败"))
           const workflow = result.workflow || raw
           setRaw(workflow); setRevision(String(result.revision || revision)); setDraft({})
           setFields(result.fields || []); setReferenceDraft(null); setOutputDraft(''); setConnections([]); setLoraDraft({}); setDynamicDraft(null)
           initialPositions.current = JSON.parse(JSON.stringify(positions))
           props?.onSaved?.(workflow)
-        }).catch(e => setError('保存失败：' + String(e?.message ?? e))).finally(() => setBusy(false))
+        }).catch(e => setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: String(e?.message ?? e) }) : ('保存失败：' + String(e?.message ?? e))))).finally(() => setBusy(false))
       }
       const chosen = nodes[selected]
       const primitiveFields = chosen ? Object.entries(chosen.inputs || {}).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value) || value === null) : []
@@ -4412,21 +4412,21 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       }
       const typeStyle = type => ({ borderLeft: '4px solid ' + nodeColor(type) })
       const button = { background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '7px', padding: '6px 10px', cursor: 'pointer', fontSize: '12px' }
-      return h('div', { ref: editorRef, tabIndex: -1, 'data-workflow-editor': true, className: 'dti-workflow-editor', role: embedded ? 'region' : 'dialog', 'aria-modal': embedded ? undefined : 'true', 'aria-label': '工作流可视化编辑器', style: embedded ? { position: 'relative', height: 'min(80vh, 900px)', minHeight: 560 } : { position: 'fixed', inset: '48px 12px 12px', zIndex: 2147483200 } },
+      return h('div', { ref: editorRef, tabIndex: -1, 'data-workflow-editor': true, className: 'dti-workflow-editor', role: embedded ? 'region' : 'dialog', 'aria-modal': embedded ? undefined : 'true', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.847c8a27") ?? "工作流可视化编辑器"), style: embedded ? { position: 'relative', height: 'min(80vh, 900px)', minHeight: 560 } : { position: 'fixed', inset: '48px 12px 12px', zIndex: 2147483200 } },
         h('header', { className: 'dti-workflow-editor-header' },
-          h('button', { type: 'button', 'aria-label': '关闭工作流图', disabled: busy, className: 'dti-secondary', onClick: close }, embedded ? '收起节点图' : '返回设置'),
+          h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.57ae57d6") ?? "关闭工作流图"), disabled: busy, className: 'dti-secondary', onClick: close }, embedded ? (globalThis.__dshTavernT?.("imageSettingsFields.bdee5ea9") ?? "收起节点图") : (globalThis.__dshTavernT?.("imageSettingsFields.f3b15420") ?? "返回设置")),
           h('strong', { className: 'dti-workflow-editor-title' }, file.split(/[\\/]/).pop()),
           h('span', { role: 'status', className: 'dti-status-chip', 'data-tone': isDirty() ? 'warning' : 'neutral' },
-            isDirty() ? '有未保存修改' : (raw ? ids.length + ' 节点 · ' + links.length + ' 连线' : '读取中…')),
-          h('div', { className: 'dti-workflow-editor-tools', role: 'group', 'aria-label': '画布视图' },
-            h('button', { type: 'button', 'aria-label': '缩小', disabled: busy, className: 'dti-secondary', onClick: () => changeZoom(-0.15) }, '−'),
-            h('button', { type: 'button', 'aria-label': '放大', disabled: busy, className: 'dti-secondary', onClick: () => changeZoom(0.15) }, '+'),
-            h('button', { type: 'button', 'aria-label': '适配画布', disabled: busy, className: 'dti-secondary', onClick: fitView }, '适配'),
-            h('button', { type: 'button', 'aria-label': '重置视图', disabled: busy, className: 'dti-secondary', onClick: resetView }, '重置')),
-          h('button', { type: 'button', 'aria-label': '保存工作流图', disabled: !raw || !isDirty() || busy, className: 'dti-primary', onClick: save }, busy ? '保存中…' : '保存'),
+            isDirty() ? (globalThis.__dshTavernT?.("common.b2680641") ?? "有未保存修改") : (raw ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.d592960c", { p0: ids.length, p1: links.length }) : (ids.length + ' 节点 · ' + links.length + ' 连线')) : (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))),
+          h('div', { className: 'dti-workflow-editor-tools', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.7d60c223") ?? "画布视图") },
+            h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"), disabled: busy, className: 'dti-secondary', onClick: () => changeZoom(-0.15) }, '−'),
+            h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"), disabled: busy, className: 'dti-secondary', onClick: () => changeZoom(0.15) }, '+'),
+            h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.aafe57b1") ?? "适配画布"), disabled: busy, className: 'dti-secondary', onClick: fitView }, (globalThis.__dshTavernT?.("imageSettingsFields.b72c8bf4") ?? "适配")),
+            h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.89c9eeaf") ?? "重置视图"), disabled: busy, className: 'dti-secondary', onClick: resetView }, (globalThis.__dshTavernT?.("imageSettingsFields.3d813453") ?? "重置"))),
+          h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.e1688636") ?? "保存工作流图"), disabled: !raw || !isDirty() || busy, className: 'dti-primary', onClick: save }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
         ),
           h('div', { className: 'dti-workflow-body' },
-          h('div', { ref: canvasRef, role: 'application', 'aria-label': '工作流节点画布', className: 'dti-workflow-canvas',
+          h('div', { ref: canvasRef, role: 'application', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.4c06bc19") ?? "工作流节点画布"), className: 'dti-workflow-canvas',
             'data-panning': drag?.kind === 'pan' || undefined, onMouseDown: event => { if (!busy) beginPan(event) }, onMouseMove: movePointer,
             onMouseUp: () => setDrag(null), onMouseLeave: () => setDrag(null), onWheel: event => {
               event.preventDefault?.(); if (!busy) changeZoom(event.deltaY < 0 ? 0.08 : -0.08)
@@ -4441,44 +4441,44 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   return h('path', { key: index, d: 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + curve) + ' ' + y1 + ', ' + (x2 - curve) + ' ' + y2 + ', ' + x2 + ' ' + y2, fill: 'none', stroke: 'var(--dsw-alias-label-tertiary, GrayText)', strokeWidth: selected === link.source || selected === link.target ? 3.5 : 1.6, opacity: !selected || selected === link.source || selected === link.target ? 0.95 : 0.22, markerEnd: 'url(#workflow-graph-arrow)' })
                 })),
               ids.map((id, index) => {
-                const node = nodes[id], position = positions[id] || { x: 0, y: 0 }, classType = node.class_type || '未知节点'
+                const node = nodes[id], position = positions[id] || { x: 0, y: 0 }, classType = node.class_type || (globalThis.__dshTavernT?.("imageSettingsFields.e27f1d70") ?? "未知节点")
                 const primitiveCount = Object.values(node.inputs || {}).filter(value => value === null || ['string', 'number', 'boolean'].includes(typeof value)).length
-                return h('div', { key: id, role: 'button', tabIndex: 0, 'aria-label': '节点 ' + id + ' ' + classType, onClick: () => setSelected(id), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault?.(); setSelected(id) } }, onMouseDown: event => { if (!busy) beginDrag(event, id) }, onMouseMove: movePointer, onMouseUp: () => setDrag(null), style: { position: 'absolute', left: position.x, top: position.y, width: nodeWidth, boxSizing: 'border-box', border: '1px solid ' + (selected === id ? 'var(--dsw-alias-label-primary, CanvasText)' : nodeColor(classType)), borderRadius: '9px', background: 'var(--dsw-specific-input-major, Canvas)', boxShadow: selected === id ? '0 0 0 2px color-mix(in srgb, var(--dsw-alias-label-tertiary, GrayText) 28%, transparent), 0 8px 24px #0009' : '0 6px 18px #0008', overflow: 'hidden', cursor: drag?.id === id ? 'grabbing' : 'grab' } },
+                return h('div', { key: id, role: 'button', tabIndex: 0, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.cac87835", { p0: id, p1: classType }) : ('节点 ' + id + ' ' + classType)), onClick: () => setSelected(id), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault?.(); setSelected(id) } }, onMouseDown: event => { if (!busy) beginDrag(event, id) }, onMouseMove: movePointer, onMouseUp: () => setDrag(null), style: { position: 'absolute', left: position.x, top: position.y, width: nodeWidth, boxSizing: 'border-box', border: '1px solid ' + (selected === id ? 'var(--dsw-alias-label-primary, CanvasText)' : nodeColor(classType)), borderRadius: '9px', background: 'var(--dsw-specific-input-major, Canvas)', boxShadow: selected === id ? '0 0 0 2px color-mix(in srgb, var(--dsw-alias-label-tertiary, GrayText) 28%, transparent), 0 8px 24px #0009' : '0 6px 18px #0008', overflow: 'hidden', cursor: drag?.id === id ? 'grabbing' : 'grab' } },
                   h('div', { style: Object.assign({ padding: '9px 11px', background: 'var(--dsw-specific-input-major, Canvas)', fontWeight: 650, fontSize: '12px', display: 'flex', justifyContent: 'space-between', gap: '8px' }, typeStyle(classType)) }, h('span', null, classType), h('span', { style: { color: 'var(--dsw-alias-label-secondary, GrayText)', fontWeight: 400 } }, '#' + id)),
-                  h('div', { style: { padding: '8px 11px', color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '11px', lineHeight: '1.5' } }, primitiveCount ? primitiveCount + ' 个可编辑参数' : '参数由连线提供', node._meta?.title ? h('div', { style: { marginTop: '3px', color: 'var(--dsw-alias-label-tertiary, GrayText)' } }, node._meta.title) : null,
-                    referenceFields.some(item => String(item.node) === id) ? h('strong', null, '输入图片 ' + (referenceFields.findIndex(item => String(item.node) === id) + 1)) : null,
+                  h('div', { style: { padding: '8px 11px', color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '11px', lineHeight: '1.5' } }, primitiveCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.838d6a48", { p0: primitiveCount }) : (primitiveCount + ' 个可编辑参数')) : (globalThis.__dshTavernT?.("imageSettingsFields.bfb28fc5") ?? "参数由连线提供"), node._meta?.title ? h('div', { style: { marginTop: '3px', color: 'var(--dsw-alias-label-tertiary, GrayText)' } }, node._meta.title) : null,
+                    referenceFields.some(item => String(item.node) === id) ? h('strong', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.198f3ffc", { p0: referenceFields.findIndex(item => String(item.node) === id) + 1 }) : ('输入图片 ' + (referenceFields.findIndex(item => String(item.node) === id) + 1)))) : null,
                     Object.entries(node.inputs || {}).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value)).slice(0, 2).map(([field, value]) => h('div', { key: field, title: String(value), style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, field + ': ' + inputValue(id, field, value)))),
                 )
               }),
-            ) : h('div', { style: { padding: '24px', color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '13px' } }, error || '正在读取工作流…'),
+            ) : h('div', { style: { padding: '24px', color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '13px' } }, error || (globalThis.__dshTavernT?.("imageSettingsFields.d9adc7c6") ?? "正在读取工作流…")),
           ),
-          h('aside', { className: 'dti-workflow-inspector', 'aria-label': '节点属性' },
-            h('h3', null, '节点属性'),
-            h('input', { 'aria-label': '查找工作流节点', placeholder: '查找节点或字段', value: nodeSearch, style: { ...S.input, width: '100%', boxSizing: 'border-box' },
+          h('aside', { className: 'dti-workflow-inspector', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.4cbd37d6") ?? "节点属性") },
+            h('h3', null, (globalThis.__dshTavernT?.("imageSettingsFields.4cbd37d6") ?? "节点属性")),
+            h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.b4938f0d") ?? "查找工作流节点"), placeholder: (globalThis.__dshTavernT?.("imageSettingsFields.de67206b") ?? "查找节点或字段"), value: nodeSearch, style: { ...S.input, width: '100%', boxSizing: 'border-box' },
               onChange: event => setNodeSearch(event.target.value) }),
             nodeSearch.trim() ? h('div', { style: { ...PROMPT_FIELDS, maxHeight: 160, overflow: 'auto' } }, results.length
               ? results.map(id => h('button', { key: id, type: 'button', style: button, onClick: () => focusNode(id) }, '#' + id + ' ' + (nodes[id]._meta?.title || nodes[id].class_type)))
-              : h('small', null, '没有匹配节点')) : null,
+              : h('small', null, (globalThis.__dshTavernT?.("imageSettingsFields.eb4e0237") ?? "没有匹配节点"))) : null,
             recognition ? h('p', { role: 'status', style: STRUCTURE_MUTED }, recognition) : null,
-            h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '查找其他节点'),
-            h('button', { type: 'button', style: button, disabled: busy, onClick: recognizeNodes }, '重新识别节点'),
-            h('div', { style: S.row }, [['all', '全部'], ['text', '提示词'], ['image', '图片'], ['lora', 'LoRA']].map(([key, label]) =>
+            h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imageSettingsFields.e54524b1") ?? "查找其他节点")),
+            h('button', { type: 'button', style: button, disabled: busy, onClick: recognizeNodes }, (globalThis.__dshTavernT?.("imageSettingsFields.6b78b139") ?? "重新识别节点")),
+            h('div', { style: S.row }, [['all', (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ['text', (globalThis.__dshTavernT?.("common.2f0bb123") ?? "提示词")], ['image', (globalThis.__dshTavernT?.("common.be8da62e") ?? "图片")], ['lora', 'LoRA']].map(([key, label]) =>
               h('button', { key, type: 'button', style: { ...button, fontWeight: filter === key ? 700 : 400 }, onClick: () => setFilter(key) }, label))),
             !nodeSearch.trim() ? h('div', { style: { display: 'grid', gap: 4, maxHeight: 160, overflow: 'auto', margin: '8px 0' } }, results.map(id =>
               h('button', { key: id, type: 'button', style: { ...button, textAlign: 'left' }, onClick: () => focusNode(id) }, '#' + id + ' · ' + (nodes[id]._meta?.title || nodes[id].class_type)))) : null,
             ),
-            fields.some(field => field.image) ? h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '图生图设置'),
+            fields.some(field => field.image) ? h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imageSettingsFields.f6364a38") ?? "图生图设置")),
             h('label', { style: { ...STRUCTURE_MUTED, display: 'flex', gap: 6, margin: '8px 0' } },
               h('input', { type: 'checkbox', checked: (dynamicDraft ?? raw?.dynamicImages) !== false, disabled: busy,
-                onChange: event => setDynamicDraft(event.target.checked) }), '按输入数量展开多图节点')) : null,
+                onChange: event => setDynamicDraft(event.target.checked) }), (globalThis.__dshTavernT?.("imageSettingsFields.efd5ca51") ?? "按输入数量展开多图节点"))) : null,
             chosen ? h('div', null,
               h('div', { style: { padding: '10px', borderRadius: '8px', background: 'var(--dsw-specific-input-major, Canvas)', borderLeft: '4px solid ' + nodeColor(chosen.class_type), marginBottom: '12px' } },
-                h('div', { style: { fontSize: '13px', fontWeight: 650 } }, chosen._meta?.title || chosen.class_type || '未知节点'),
-                h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginTop: '4px' } }, '节点 #' + selected + ' · ' + Object.keys(chosen.inputs || {}).length + ' 个输入')),
+                h('div', { style: { fontSize: '13px', fontWeight: 650 } }, chosen._meta?.title || chosen.class_type || (globalThis.__dshTavernT?.("imageSettingsFields.e27f1d70") ?? "未知节点")),
+                h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginTop: '4px' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.8ec4d12b", { p0: selected, p1: Object.keys(chosen.inputs || {}).length }) : ('节点 #' + selected + ' · ' + Object.keys(chosen.inputs || {}).length + ' 个输入')))),
               (/SaveImage|PreviewImage/i.test(chosen.class_type) || schema?.outputNode && Object.values(schema.inputs || {}).some(input => input.type === 'IMAGE'))
                 ? h('button', { type: 'button', style: button, disabled: busy || (outputDraft || raw.outputNode) === selected,
                   onClick: () => setOutputDraft(selected === raw.outputNode ? '' : selected) },
-                  (outputDraft || raw.outputNode) === selected ? '当前图片输出' : '设为图片输出') : null,
+                  (outputDraft || raw.outputNode) === selected ? (globalThis.__dshTavernT?.("imageSettingsFields.daea542a") ?? "当前图片输出") : (globalThis.__dshTavernT?.("imageSettingsFields.da2b4314") ?? "设为图片输出")) : null,
               primitiveFields.map(([field, value]) => {
                 const info = chosenFields.get(field)
                 const contract = schema?.inputs?.[field]
@@ -4489,7 +4489,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 const choices = contract?.choices || []
                 const large = text && (contract?.multiline || fieldValue.length > 100)
                 const write = event => setField(selected, field, event.target.value)
-                const control = value === null ? h('small', null, '空值')
+                const control = value === null ? h('small', null, (globalThis.__dshTavernT?.("imageSettingsFields.f152f119") ?? "空值"))
                   : typeof value === 'boolean' ? h('input', { ...common, type: 'checkbox',
                     checked: fieldValue === 'true', onChange: event => setField(selected, field, event.target.checked) })
                   : choices.length ? h('select', { ...common, value: fieldValue, onChange: write },
@@ -4498,22 +4498,22 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                     min: contract?.min, max: contract?.max, step: contract?.step || 'any', value: fieldValue, onChange: write });
                 const slot = referenceFields.findIndex(item => String(item.node) === selected && item.input === field)
                 return h('div', { key: field, style: { marginBottom: 12 } },
-                  promptField(field + ' · ' + (info?.image ? '图片加载' : contract?.type || typeof value), control),
+                  promptField(field + ' · ' + (info?.image ? (globalThis.__dshTavernT?.("imageSettingsFields.99f106d4") ?? "图片加载") : contract?.type || typeof value), control),
                   text && info?.editable !== false ? h('div', { style: S.row }, ['%prompt', '%negative'].map(token =>
-                    h('button', { key: token, type: 'button', style: button, disabled: busy, onClick: () => insertPromptToken(field, value, token) }, '插入 ' + token))) : null,
+                    h('button', { key: token, type: 'button', style: button, disabled: busy, onClick: () => insertPromptToken(field, value, token) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.417033c2", { p0: token }) : ('插入 ' + token))))) : null,
                   (info?.image || slot >= 0) && typeof value === 'string' ? h('button', { type: 'button', style: button, disabled: busy,
-                    onClick: () => referenceBinding(field) }, slot >= 0 ? '移除参考图 ' + (slot + 1) + ' 接入' : '接入参考图 ' + (referenceFields.length + 1)) : null)
+                    onClick: () => referenceBinding(field) }, slot >= 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.62982ceb", { p0: slot + 1 }) : ('移除参考图 ' + (slot + 1) + ' 接入')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.0461f7c2", { p0: referenceFields.length + 1 }) : ('接入参考图 ' + (referenceFields.length + 1)))) : null)
               }),
               (raw.bindings?.loras || []).filter(item => String(item.node) === selected).map(item => {
                 const key = imageLoraKey(item), value = loraDraft[key] || item
                 const change = patch => setLoraDraft(current => ({ ...current, [key]: { ...(current[key] || item), ...patch } }))
-                return h('details', { key, style: { ...S.card, padding: 8 } }, h('summary', null, value.name || 'LoRA 槽位'),
-                  promptField('LoRA 文件', h('input', { style: S.input, value: value.name, onChange: event => change({ name: event.target.value }) })),
-                  h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), '启用'),
-                  ...['strengthModel', ...(value.strengthClip !== undefined ? ['strengthClip'] : [])].map(field => promptField(field === 'strengthModel' ? '模型强度' : 'CLIP 强度',
+                return h('details', { key, style: { ...S.card, padding: 8 } }, h('summary', null, value.name || (globalThis.__dshTavernT?.("imageSettingsFields.b4057d64") ?? "LoRA 槽位")),
+                  promptField((globalThis.__dshTavernT?.("common.42a7b739") ?? "LoRA 文件"), h('input', { style: S.input, value: value.name, onChange: event => change({ name: event.target.value }) })),
+                  h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
+                  ...['strengthModel', ...(value.strengthClip !== undefined ? ['strengthClip'] : [])].map(field => promptField(field === 'strengthModel' ? (globalThis.__dshTavernT?.("imageSettingsFields.fcba29bd") ?? "模型强度") : (globalThis.__dshTavernT?.("imageSettingsFields.22e444eb") ?? "CLIP 强度"),
                     h('input', { type: 'number', step: 0.05, style: S.input, value: value[field] ?? 1, onChange: event => change({ [field]: Number(event.target.value) }) }))))
               }),
-              schema ? h('details', { style: S.card }, h('summary', null, '输入连线'),
+              schema ? h('details', { style: S.card }, h('summary', null, (globalThis.__dshTavernT?.("imageSettingsFields.70f8f1b9") ?? "输入连线")),
                 Object.entries(schema.inputs || {}).filter(([, contract]) => contract.type !== 'COMFY_AUTOGROW_V3').map(([field, contract]) => {
                   const current = displayNodes[selected].inputs[field]
                   const selectedLink = Array.isArray(current) ? JSON.stringify(current) : ''
@@ -4521,12 +4521,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                     type === contract.type || type === '*' || contract.type === '*' ? [{ id, output, type }] : []))
                   if (!options.length && !selectedLink) return null
                   return promptField(field + ' · ' + contract.type, h('select', { key: field, style: { ...S.input, width: '100%' }, value: selectedLink, disabled: busy,
-                    'aria-label': '连线 ' + field, onChange: event => {
+                    'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.7f4007a1", { p0: field }) : ('连线 ' + field)), onChange: event => {
                       if (!event.target.value) return
                       const [source, output] = JSON.parse(event.target.value)
                       setConnections(items => [...items.filter(item => item.node !== selected || item.input !== field), { node: selected, input: field, source: String(source), output }])
-                    } }, h('option', { value: '' }, Object.hasOwn(chosen.inputs, field) ? '使用当前参数' : '未连接'),
-                    selectedLink && !options.some(item => JSON.stringify([item.id, item.output]) === selectedLink) ? h('option', { value: selectedLink }, '当前连接') : null,
+                    } }, h('option', { value: '' }, Object.hasOwn(chosen.inputs, field) ? (globalThis.__dshTavernT?.("imageSettingsFields.560f5e28") ?? "使用当前参数") : (globalThis.__dshTavernT?.("common.f2f3e980") ?? "未连接")),
+                    selectedLink && !options.some(item => JSON.stringify([item.id, item.output]) === selectedLink) ? h('option', { value: selectedLink }, (globalThis.__dshTavernT?.("imageSettingsFields.564f2b71") ?? "当前连接")) : null,
                     options.map(item => h('option', { key: item.id + ':' + item.output, value: JSON.stringify([item.id, item.output]) }, '#' + item.id + ' · ' + (nodes[item.id]._meta?.title || nodes[item.id].class_type) + ' [' + item.output + ']'))))
                 })) : null,
               h('div', { style: PROMPT_FIELDS },
@@ -4535,9 +4535,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   const other = incoming ? link.source : link.target
                   const type = incoming ? chosenFields.get(link.field)?.type : raw.nodeSchemas?.[nodes[other].class_type]?.inputs?.[link.field]?.type
                   return h('button', { key: link.target + ':' + link.field, type: 'button', style: button, onClick: () => focusNode(other) },
-                    (incoming ? '来自 #' : '连到 #') + other + ' · ' + link.field + (type ? ' · ' + type : ''))
+                    (incoming ? (globalThis.__dshTavernT?.("imageSettingsFields.5b89b6f5") ?? "来自 #") : (globalThis.__dshTavernT?.("imageSettingsFields.a33e5d8a") ?? "连到 #")) + other + ' · ' + link.field + (type ? ' · ' + type : ''))
                 })),
-            ) : h('div', { style: { color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '12px', lineHeight: 1.6 } }, '点选画布中的节点查看参数。可拖动节点调整布局，滚轮缩放，拖动画布空白处平移。'),
+            ) : h('div', { style: { color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '12px', lineHeight: 1.6 } }, (globalThis.__dshTavernT?.("imageSettingsFields.f6492a74") ?? "点选画布中的节点查看参数。可拖动节点调整布局，滚轮缩放，拖动画布空白处平移。")),
             error ? h('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', marginTop: '12px' } }, error) : null,
           ),
         ),
@@ -4548,7 +4548,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
      *  field='characterOutfitImage' edits a character's own outfit sheet (角色×服装设定图), sharing the outfit's 一致性补充.
      *  lent {picture, borrowed}: the picture Tavern's asset library lends a linked figure here (state.figurePictures). A 设定图
      *  is what pictures use, changed in the asset library; a borrowed 立绘 stands in until a picture is uploaded here. */
-    function ReferenceImageEditor({ value = {}, label, onChange, field = 'referenceImage', noun = '参考图', heading = '（每个对象一张）', consistency = true, compact = false, hidePreview = false, lent = null, temporary = false, onUploadingChange }) {
+    function ReferenceImageEditor({ value = {}, label, onChange, field = 'referenceImage', noun = (globalThis.__dshTavernT?.("common.5149ae9c") ?? "参考图"), heading = (globalThis.__dshTavernT?.("imageSettingsFields.2dbf3dca") ?? "（每个对象一张）"), consistency = true, compact = false, hidePreview = false, lent = null, temporary = false, onUploadingChange }) {
       const [busy, setBusy] = React.useState(false)
       React.useEffect(() => { onUploadingChange?.(busy); return () => onUploadingChange?.(false) }, [busy, onUploadingChange])
       const [note, setNote] = React.useState('')
@@ -4565,15 +4565,15 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         if (!file) return
         const request = ++epoch.current
         const mediaType = file.type || ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' })[String(file.name).split('.').pop().toLowerCase()]
-        if (!['image/png', 'image/jpeg', 'image/webp'].includes(mediaType)) { setBusy(false); setNote('请选择 PNG、JPEG 或 WebP 图片'); return }
-        if (!file.size || file.size > 32 * 1024 * 1024) { setBusy(false); setNote('参考图不能为空，且每张不能超过 32 MiB'); return }
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(mediaType)) { setBusy(false); setNote((globalThis.__dshTavernT?.("imageSettingsFields.c612be97") ?? "请选择 PNG、JPEG 或 WebP 图片")); return }
+        if (!file.size || file.size > 32 * 1024 * 1024) { setBusy(false); setNote((globalThis.__dshTavernT?.("imageSettingsFields.44ef898d") ?? "参考图不能为空，且每张不能超过 32 MiB")); return }
         setBusy(true)
-        setNote('正在上传参考图…')
+        setNote((globalThis.__dshTavernT?.("imageSettingsFields.aa2ab3d3") ?? "正在上传参考图…"))
         try {
           const data = await new Promise((resolve, reject) => {
             const reader = new FileReader()
             reader.onload = () => resolve(String(reader.result || ''))
-            reader.onerror = () => reject(new Error('无法读取这张图片'))
+            reader.onerror = () => reject(new Error((globalThis.__dshTavernT?.("assetPackFigureUi.a338bfb6") ?? "无法读取这张图片")))
             reader.readAsDataURL(file)
           })
           if (request !== epoch.current) return
@@ -4582,48 +4582,48 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             body: JSON.stringify({ data, mediaType, name: file.name }),
           })
           if (request !== epoch.current) return
-          if (!result?.ok || !/^[a-f0-9]{64}$/i.test(String(result.referenceImage?.id || ''))) throw new Error(result?.error || '服务器没有返回有效的参考图')
+          if (!result?.ok || !/^[a-f0-9]{64}$/i.test(String(result.referenceImage?.id || ''))) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageSettingsFields.e6a74b37") ?? "服务器没有返回有效的参考图"))
           onChange({ [field]: result.referenceImage })
-          setNote(temporary ? '本次生图会使用这张参考图' : '参考图已加入草稿，请保存人物库／服装库')
+          setNote(temporary ? (globalThis.__dshTavernT?.("imageSettingsFields.0ec43f15") ?? "本次生图会使用这张参考图") : (globalThis.__dshTavernT?.("imageSettingsFields.ae936cd7") ?? "参考图已加入草稿，请保存人物库／服装库"))
         } catch (error) {
-          if (request === epoch.current) setNote('上传失败：' + (error?.message || error))
+          if (request === epoch.current) setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1c94424c", { p0: error?.message || error }) : ('上传失败：' + (error?.message || error))))
         } finally { if (request === epoch.current) setBusy(false) }
       }
       const previewId = shown ? shown.id : imageId
       const preview = previewId && !hidePreview ? h('img', { src: BASE + '/reference-image?id=' + encodeURIComponent(previewId), alt: label + noun,
         style: compact ? undefined : { display: 'block', maxWidth: '180px', maxHeight: '160px', objectFit: 'contain', borderRadius: '7px', marginBottom: '7px' } }) : null
-      const caption = shown ? (settei ? '素材库设定图，在素材库人物页更换' : '借用素材库立绘，上传后改用上传的图') : imageId ? image.name || '已上传参考图' : ''
+      const caption = shown ? (settei ? (globalThis.__dshTavernT?.("imageSettingsFields.58d3f660") ?? "素材库设定图，在素材库人物页更换") : (globalThis.__dshTavernT?.("imageSettingsFields.2e9bc31d") ?? "借用素材库立绘，上传后改用上传的图")) : imageId ? image.name || (globalThis.__dshTavernT?.("imageSettingsFields.1a280282") ?? "已上传参考图") : ''
       const controls = h('div', null,
         h('div', { style: { fontSize: '12px', fontWeight: 600, marginBottom: '4px' } }, compact ? noun : label + noun + heading),
         compact ? null : preview,
         caption ? h('div', { style: { fontSize: '11px', overflowWrap: 'anywhere', marginBottom: '4px' } }, caption) : null,
         settei ? null : h('label', { style: { display: 'inline-flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', fontSize: '12px' } },
-          compact && !busy ? null : busy ? '上传中…' : imageId ? '替换' + noun : '上传' + noun,
-          h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': label + '上传' + noun,
+          compact && !busy ? null : busy ? (globalThis.__dshTavernT?.("common.670f6d26") ?? "上传中…") : imageId ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.5f1675c5", { p0: noun }) : ('替换' + noun)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.091bdf2f", { p0: noun }) : ('上传' + noun)),
+          h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.de825739", { p0: label, p1: noun }) : (label + '上传' + noun)),
             disabled: busy, onChange: upload, style: { maxWidth: '100%', fontSize: 12 } })),
-        imageId || busy ? h('button', { type: 'button', 'aria-label': label + '移除' + noun, style: { marginLeft: '5px', fontSize: '12px' }, onClick: () => {
+        imageId || busy ? h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.e06ba220", { p0: label, p1: noun }) : (label + '移除' + noun)), style: { marginLeft: '5px', fontSize: '12px' }, onClick: () => {
           epoch.current += 1
           setBusy(false)
           onChange({ [field]: null })
-          setNote(temporary ? '已移除本次参考图' : '已从草稿解绑，保存后生效；历史参考图不会删除')
-        } }, '移除') : null,
+          setNote(temporary ? (globalThis.__dshTavernT?.("imageSettingsFields.b1bcbf64") ?? "已移除本次参考图") : (globalThis.__dshTavernT?.("imageSettingsFields.16bb1324") ?? "已从草稿解绑，保存后生效；历史参考图不会删除"))
+        } }, (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除")) : null,
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null)
-      return h('section', { 'aria-label': label + noun + '设置', className: compact ? 'dti-roster-reference' : 'dti-reference-fields' },
+      return h('section', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1b028de0", { p0: label + noun }) : (label + noun + '设置')), className: compact ? 'dti-roster-reference' : 'dti-reference-fields' },
         compact ? h('div', { className: 'dti-roster-reference-media' }, preview, controls) : controls,
-        consistency ? h('label', { style: { display: 'block', fontSize: '12px', marginTop: compact ? 0 : '8px' } }, '一致性补充（可选）',
-          h('textarea', { 'aria-label': label + '一致性补充', value: value.consistencyText || '', rows: 2,
-            placeholder: compact ? '需要保持的角色特征' : '补充需要保持的特征；动作、背景及正文明确的变化仍以剧情为准',
+        consistency ? h('label', { style: { display: 'block', fontSize: '12px', marginTop: compact ? 0 : '8px' } }, (globalThis.__dshTavernT?.("imageSettingsFields.b73660e4") ?? "一致性补充（可选）"),
+          h('textarea', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.b464e92a", { p0: label }) : (label + '一致性补充')), value: value.consistencyText || '', rows: 2,
+            placeholder: compact ? (globalThis.__dshTavernT?.("imageSettingsFields.fc77df82") ?? "需要保持的角色特征") : (globalThis.__dshTavernT?.("imageSettingsFields.c76149d8") ?? "补充需要保持的特征；动作、背景及正文明确的变化仍以剧情为准"),
             style: inputStyle, onChange: event => onChange({ consistencyText: event.target.value }) })) : null,
         !compact ? h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '5px' } },
-          '参考图仅本机保存，不随导出迁移。上传和移除后请保存人物库／服装库。') : null)
+          (globalThis.__dshTavernT?.("imageSettingsFields.a9257e02") ?? "参考图仅本机保存，不随导出迁移。上传和移除后请保存人物库／服装库。")) : null)
 
     }
 
-    const OUTFIT_PROMPT_PARTS = [['upper', '上衣'], ['upperBack', '上衣背面'], ['lower', '下装'], ['lowerBack', '下装背面'], ['shoes', '鞋袜'], ['accessory', '配饰'], ['full', '整套'], ['back', '背面']]
+    const OUTFIT_PROMPT_PARTS = [['upper', (globalThis.__dshTavernT?.("assetPackFigureUi.0a357685") ?? "上衣")], ['upperBack', (globalThis.__dshTavernT?.("common.f2d78a54") ?? "上衣背面")], ['lower', (globalThis.__dshTavernT?.("assetPackFigureUi.84a3ea04") ?? "下装")], ['lowerBack', (globalThis.__dshTavernT?.("common.91683487") ?? "下装背面")], ['shoes', (globalThis.__dshTavernT?.("assetPackFigureUi.8e486741") ?? "鞋袜")], ['accessory', (globalThis.__dshTavernT?.("assetPackFigureUi.004efa60") ?? "配饰")], ['full', (globalThis.__dshTavernT?.("imageSettingsFields.0a538007") ?? "整套")], ['back', (globalThis.__dshTavernT?.("assetPackFigureUi.2d9ca5c2") ?? "背面")]]
     const LIBRARY_PROMPT_PARTS = {
-      '角色': [['face', '外貌正面'], ['faceBack', '外貌背面'], ['bodySFW', '穿衣上身正面'], ['bodySFWBack', '穿衣上身背面'],
-        ['lowerSFW', '穿衣下身正面'], ['lowerSFWBack', '穿衣下身背面'], ['bodyNSFW', '裸露上身正面'], ['bodyNSFWBack', '裸露上身背面'],
-        ['lowerNSFW', '裸露下身正面'], ['lowerNSFWBack', '裸露下身背面'], ['feature', '性格（规划用）']],
+      '角色': [['face', (globalThis.__dshTavernT?.("imageSettingsFields.03feefb6") ?? "外貌正面")], ['faceBack', (globalThis.__dshTavernT?.("imageSettingsFields.f6a05867") ?? "外貌背面")], ['bodySFW', (globalThis.__dshTavernT?.("imageSettingsFields.76cfdd6f") ?? "穿衣上身正面")], ['bodySFWBack', (globalThis.__dshTavernT?.("imageSettingsFields.311885ab") ?? "穿衣上身背面")],
+        ['lowerSFW', (globalThis.__dshTavernT?.("imageSettingsFields.0516aa2a") ?? "穿衣下身正面")], ['lowerSFWBack', (globalThis.__dshTavernT?.("imageSettingsFields.163d1a6a") ?? "穿衣下身背面")], ['bodyNSFW', (globalThis.__dshTavernT?.("imageSettingsFields.accab713") ?? "裸露上身正面")], ['bodyNSFWBack', (globalThis.__dshTavernT?.("imageSettingsFields.52c3202b") ?? "裸露上身背面")],
+        ['lowerNSFW', (globalThis.__dshTavernT?.("imageSettingsFields.0181e4da") ?? "裸露下身正面")], ['lowerNSFWBack', (globalThis.__dshTavernT?.("imageSettingsFields.f3f7f4b0") ?? "裸露下身背面")], ['feature', (globalThis.__dshTavernT?.("imageSettingsFields.e9588213") ?? "性格（规划用）")]],
       // 两套服装库字段已统一，编辑面板共用同一份字段表。
       '服装': OUTFIT_PROMPT_PARTS,
       '通用服装': OUTFIT_PROMPT_PARTS,
@@ -4647,31 +4647,31 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         h('textarea', { 'aria-label': kind + label, value, rows, maxLength: 8000, readOnly,
           onChange: event => onEdit(event.target.value),
           style: { ...S.input, width: '100%', boxSizing: 'border-box', resize: 'vertical', maxHeight: 'min(42vh, 300px)', fontFamily: 'inherit' } }))
-      return h('div', { className: 'dti-library-prompt', 'aria-label': kind + '提示词' },
-        h('div', { style: STRUCTURE_MUTED }, character ? '人物栏只写长相和体型。衣服填在服装里。' : !custom && !filled.length ? '这套服装还没有描述。打开「全部资料」填写上衣、下装和鞋袜，否则生图模型会自行决定穿着。' : '背影按部位使用背面描述，空白部位沿用正面。'),
+      return h('div', { className: 'dti-library-prompt', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.e40f21b5", { p0: kind }) : (kind + '提示词')) },
+        h('div', { style: STRUCTURE_MUTED }, character ? (globalThis.__dshTavernT?.("imageSettingsFields.bdf88719") ?? "人物栏只写长相和体型。衣服填在服装里。") : !custom && !filled.length ? (globalThis.__dshTavernT?.("imageSettingsFields.a501164d") ?? "这套服装还没有描述。打开「全部资料」填写上衣、下装和鞋袜，否则生图模型会自行决定穿着。") : (globalThis.__dshTavernT?.("imageSettingsFields.58059a2c") ?? "背影按部位使用背面描述，空白部位沿用正面。")),
         h('div', { className: 'dti-library-prompt-switch' },
-          [['prompt', '生图原文'], ['all', '全部资料']].map(([key, label]) => h('button', { key, type: 'button',
+          [['prompt', (globalThis.__dshTavernT?.("imageSettingsFields.0476e9de") ?? "生图原文")], ['all', (globalThis.__dshTavernT?.("imageSettingsFields.4a545853") ?? "全部资料")]].map(([key, label]) => h('button', { key, type: 'button',
             'aria-pressed': view === key, onClick: () => setView(key) }, label))),
         view === 'prompt' ? h(React.Fragment, null,
-          editor('正面提示词', custom ? record.imagePrompt : fallback, imagePrompt => onChange({ imagePrompt }), 4, !editable),
+          editor((globalThis.__dshTavernT?.("common.dee4af59") ?? "正面提示词"), custom ? record.imagePrompt : fallback, imagePrompt => onChange({ imagePrompt }), 4, !editable),
           h('div', { style: { ...S.row, justifyContent: 'space-between', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
-            h('span', null, !editable ? '重启后可编辑整段提示词' : custom ? '自定义原文' : '默认片段 · 直接编辑即可替换'),
-            editable && custom ? h('button', { type: 'button', style: buttonStyle, onClick: () => onChange({ imagePrompt: undefined }) }, '恢复默认片段') : null),
-          editor('负面提示词', parts.negative || '', value => updatePart('negative', value), 2))
-          : h('section', { 'aria-label': kind + '全部资料' },
+            h('span', null, !editable ? (globalThis.__dshTavernT?.("imageSettingsFields.85e814ba") ?? "重启后可编辑整段提示词") : custom ? (globalThis.__dshTavernT?.("imageSettingsFields.e30929bf") ?? "自定义原文") : (globalThis.__dshTavernT?.("imageSettingsFields.75c42dc3") ?? "默认片段 · 直接编辑即可替换")),
+            editable && custom ? h('button', { type: 'button', style: buttonStyle, onClick: () => onChange({ imagePrompt: undefined }) }, (globalThis.__dshTavernT?.("imageSettingsFields.336c024f") ?? "恢复默认片段")) : null),
+          editor((globalThis.__dshTavernT?.("common.0abf4d86") ?? "负面提示词"), parts.negative || '', value => updatePart('negative', value), 2))
+          : h('section', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.b443f369", { p0: kind }) : (kind + '全部资料')) },
             h('div', { className: 'dti-library-parts' },
               custom ? h('button', { type: 'button', style: S.tab(false), onClick: () => setView('prompt') },
-                h('strong', null, '自定义正面 · 当前使用'), h('span', null, record.imagePrompt || '空白')) : null,
-              [...filled, ...(parts.negative ? [['negative', '负面']] : [])].map(([key, label]) => h('button', { key, type: 'button',
+                h('strong', null, (globalThis.__dshTavernT?.("imageSettingsFields.b8bb3425") ?? "自定义正面 · 当前使用")), h('span', null, record.imagePrompt || (globalThis.__dshTavernT?.("imageSettingsFields.4b35d4e5") ?? "空白"))) : null,
+              [...filled, ...(parts.negative ? [['negative', (globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")]] : [])].map(([key, label]) => h('button', { key, type: 'button',
                 style: S.tab(selected === key), 'aria-pressed': selected === key, onClick: () => select(key) },
                 h('strong', null, label), h('span', null, parts[key])))),
             h('div', { style: S.row },
-              h('select', { 'aria-label': kind + '资料分节', style: S.input, value: selected, onChange: event => select(event.target.value) },
-                h('option', { value: '' }, '选择要编辑的资料'),
-                [...fields, ['negative', '负面']].map(([key, label]) => h('option', { key, value: key }, label)))),
-            selected ? editor('资料原文', parts[selected] || '', value => updatePart(selected, value), 4) : null),
+              h('select', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.379e9d0b", { p0: kind }) : (kind + '资料分节')), style: S.input, value: selected, onChange: event => select(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettingsFields.e345aff3") ?? "选择要编辑的资料")),
+                [...fields, ['negative', (globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")]].map(([key, label]) => h('option', { key, value: key }, label)))),
+            selected ? editor((globalThis.__dshTavernT?.("imageSettingsFields.49159751") ?? "资料原文"), parts[selected] || '', value => updatePart(selected, value), 4) : null),
         view === 'prompt' && imageDetails.length ? h('div', { style: { ...STRUCTURE_MUTED, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } },
-          '生图还会加入：\n' + imageDetails.join('\n')) : null,
+          (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.7e0c5322", { p0: imageDetails.join('\n') }) : ('生图还会加入：\n' + imageDetails.join('\n')))) : null,
         h(LibraryCustomDetails, { record, editable: detailsEditable, onChange }))
     }
 
@@ -4682,24 +4682,24 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const write = imageDetails => onChange({ imageDetails })
       const edit = patch => write(details.map((item, index) => index === selected ? { ...item, ...patch } : item))
       const add = () => {
-        write([...details, { name: '新资料', text: '', useForImage: false }])
+        write([...details, { name: (globalThis.__dshTavernT?.("imageSettingsFields.b1b25125") ?? "新资料"), text: '', useForImage: false }])
         select(details.length)
       }
-      return h('section', { 'aria-label': '自定义资料', className: 'dti-settings-subsection' },
+      return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.48e1d0da") ?? "自定义资料"), className: 'dti-settings-subsection' },
         h('div', { style: { ...S.row, justifyContent: 'space-between', marginTop: 0 } },
-          h('strong', null, '自定义资料'),
-          h('button', { type: 'button', style: buttonStyle, disabled: !editable || details.length >= 24, onClick: add }, '添加资料')),
+          h('strong', null, (globalThis.__dshTavernT?.("imageSettingsFields.48e1d0da") ?? "自定义资料")),
+          h('button', { type: 'button', style: buttonStyle, disabled: !editable || details.length >= 24, onClick: add }, (globalThis.__dshTavernT?.("imageSettingsFields.b32c6c10") ?? "添加资料"))),
         details.length ? h('div', { className: 'dti-library-parts' }, details.map((item, index) =>
           h('button', { key: index, type: 'button', style: S.tab(index === selected), 'aria-pressed': index === selected, onClick: () => select(index) },
-            h('strong', null, item.name || '未命名'),
-            h('small', null, item.useForImage ? '用于生图' : '仅资料'),
+            h('strong', null, item.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")),
+            h('small', null, item.useForImage ? (globalThis.__dshTavernT?.("imageSettingsFields.4dc506d2") ?? "用于生图") : (globalThis.__dshTavernT?.("imageSettingsFields.b024b941") ?? "仅资料")),
             item.text ? h('span', null, item.text) : null))) : null,
         current ? h('fieldset', { disabled: !editable, style: { border: 0, minWidth: 0, padding: 0, margin: 0 } },
-          promptField('资料名称', h('input', { style: S.input, value: current.name, maxLength: 60, onChange: event => edit({ name: event.target.value }) })),
-          promptField('资料内容', h('textarea', { style: promptArea(72), value: current.text, maxLength: 2000, onChange: event => edit({ text: event.target.value }) })),
+          promptField((globalThis.__dshTavernT?.("imageSettingsFields.8f49e3ae") ?? "资料名称"), h('input', { style: S.input, value: current.name, maxLength: 60, onChange: event => edit({ name: event.target.value }) })),
+          promptField((globalThis.__dshTavernT?.("imageSettingsFields.d5ade3dd") ?? "资料内容"), h('textarea', { style: promptArea(72), value: current.text, maxLength: 2000, onChange: event => edit({ text: event.target.value }) })),
           h('div', { style: S.row },
-            h('label', { style: S.row }, h('input', { type: 'checkbox', checked: current.useForImage, onChange: event => edit({ useForImage: event.target.checked }) }), '用于生图'),
-            h('button', { type: 'button', style: buttonStyle, onClick: () => { write(details.filter((_, index) => index !== selected)); select(-1) } }, '删除资料'))) : null)
+            h('label', { style: S.row }, h('input', { type: 'checkbox', checked: current.useForImage, onChange: event => edit({ useForImage: event.target.checked }) }), (globalThis.__dshTavernT?.("imageSettingsFields.4dc506d2") ?? "用于生图")),
+            h('button', { type: 'button', style: buttonStyle, onClick: () => { write(details.filter((_, index) => index !== selected)); select(-1) } }, (globalThis.__dshTavernT?.("imageSettingsFields.bc43c139") ?? "删除资料")))) : null)
     }
 
     // 卡片模式的世界书（原 dsh-tavern-gen）：分册 + 档位，数据在 /dsh-tavern-gen/api。
@@ -4711,22 +4711,22 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const listId = React.useId()
       const update = (index, patch) => onChange(value.map((item, at) => at === index ? { ...item, ...patch } : item))
       return h('details', { className: 'dti-setting-section' },
-        settingSummary('ComfyUI 人物 LoRA', value.length ? value.length + ' 项' : ''),
+        settingSummary((globalThis.__dshTavernT?.("imageSettingsFields.a670a5ba") ?? "ComfyUI 人物 LoRA"), value.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: value.length }) : (value.length + ' 项')) : ''),
         value.map((item, index) => h('div', { key: index, className: 'dti-people-subsection' },
           h('div', { style: S.row },
-            h('select', { 'aria-label': '人物 LoRA 工作流', style: S.input, value: item.workflowId || '', onChange: event => update(index, { workflowId: event.target.value, node: '' }) },
-              h('option', { value: '' }, '选择工作流'), workflows.filter(workflow => !workflow.error).map(workflow => h('option', { key: workflow.id, value: workflow.id }, workflow.label || workflow.id))),
-            h('label', null, h('input', { type: 'checkbox', checked: item.enabled !== false, onChange: event => update(index, { enabled: event.target.checked }) }), '启用'),
-            h('button', { type: 'button', style: buttonStyle, onClick: () => onChange(value.filter((_, at) => at !== index)) }, '移除')),
-          h('input', { 'aria-label': '人物 LoRA 文件', list: listId, style: { ...S.input, width: '100%', boxSizing: 'border-box' }, value: item.name || '', placeholder: 'LoRA 文件名', onChange: event => update(index, { name: event.target.value }) }),
-          h('div', { style: S.row }, ...['strengthModel', 'strengthClip'].map(field => promptField(field === 'strengthModel' ? '模型强度' : 'CLIP 强度', h('input', {
+            h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.c4f0c268") ?? "人物 LoRA 工作流"), style: S.input, value: item.workflowId || '', onChange: event => update(index, { workflowId: event.target.value, node: '' }) },
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("common.7d28961d") ?? "选择工作流")), workflows.filter(workflow => !workflow.error).map(workflow => h('option', { key: workflow.id, value: workflow.id }, workflow.label || workflow.id))),
+            h('label', null, h('input', { type: 'checkbox', checked: item.enabled !== false, onChange: event => update(index, { enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
+            h('button', { type: 'button', style: buttonStyle, onClick: () => onChange(value.filter((_, at) => at !== index)) }, (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"))),
+          h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.0c8e31c6") ?? "人物 LoRA 文件"), list: listId, style: { ...S.input, width: '100%', boxSizing: 'border-box' }, value: item.name || '', placeholder: (globalThis.__dshTavernT?.("imageSettingsFields.990c5a94") ?? "LoRA 文件名"), onChange: event => update(index, { name: event.target.value }) }),
+          h('div', { style: S.row }, ...['strengthModel', 'strengthClip'].map(field => promptField(field === 'strengthModel' ? (globalThis.__dshTavernT?.("imageSettingsFields.fcba29bd") ?? "模型强度") : (globalThis.__dshTavernT?.("imageSettingsFields.22e444eb") ?? "CLIP 强度"), h('input', {
             type: 'number', min: -10, max: 10, step: 0.05, style: { ...S.input, width: 80 }, value: item[field] ?? 1, onChange: event => update(index, { [field]: Number(event.target.value) }) })))),
-          h('details', null, h('summary', null, '指定加载节点'), h('input', { 'aria-label': '人物 LoRA 节点', style: S.input, value: item.node || '', placeholder: '留空使用唯一 LoRA 链末端', onChange: event => update(index, { node: event.target.value }) })))),
-        h('div', { style: S.row }, h('button', { type: 'button', style: buttonStyle, disabled: value.length >= 12, onClick: () => onChange([...value, { workflowId: workflows.find(item => item.current)?.id || workflows[0]?.id || '', name: '', strengthModel: 1, strengthClip: 1 }]) }, '绑定 LoRA'),
+          h('details', null, h('summary', null, (globalThis.__dshTavernT?.("imageSettingsFields.1505c8b5") ?? "指定加载节点")), h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.de83b2d8") ?? "人物 LoRA 节点"), style: S.input, value: item.node || '', placeholder: (globalThis.__dshTavernT?.("imageSettingsFields.8083c558") ?? "留空使用唯一 LoRA 链末端"), onChange: event => update(index, { node: event.target.value }) })))),
+        h('div', { style: S.row }, h('button', { type: 'button', style: buttonStyle, disabled: value.length >= 12, onClick: () => onChange([...value, { workflowId: workflows.find(item => item.current)?.id || workflows[0]?.id || '', name: '', strengthModel: 1, strengthClip: 1 }]) }, (globalThis.__dshTavernT?.("imageSettingsFields.8c9f162d") ?? "绑定 LoRA")),
           h('button', { type: 'button', style: buttonStyle, onClick: async () => {
-            try { const result = await jsonFetch(BASE + '/loras-available', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); setNames(result.loras || []); setNote('已读取 ' + (result.loras?.length || 0) + ' 个 LoRA') }
+            try { const result = await jsonFetch(BASE + '/loras-available', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); setNames(result.loras || []); setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.f8fc4e7e", { p0: result.loras?.length || 0 }) : ('已读取 ' + (result.loras?.length || 0) + ' 个 LoRA'))) }
             catch (error) { setNote(error.message) }
-          } }, '读取已安装 LoRA')),
+          } }, (globalThis.__dshTavernT?.("common.85568f67") ?? "读取已安装 LoRA"))),
         h('datalist', { id: listId }, names.map(name => h('option', { key: name, value: name }))),
         note ? h('small', { role: 'status' }, note) : null)
     }
@@ -4758,7 +4758,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setSaving(true)
         try {
           if (await onMove(from, to) === false) return
-          setAnnouncement(itemLabel(items[from], from) + '，已移至第 ' + (to + 1) + ' 项')
+          setAnnouncement((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSortableRows.54d12d75", { p0: itemLabel(items[from], from), p1: to + 1 }) : (itemLabel(items[from], from) + '，已移至第 ' + (to + 1) + ' 项')))
           requestAnimationFrame(() => {
             const slot = list.current?.children[to]
             slot?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -4810,7 +4810,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         current.row.style.removeProperty('--dti-reorder-y')
         if (current.handle.hasPointerCapture(current.id)) current.handle.releasePointerCapture(current.id)
         if (drop && current.target !== null) void commit(current.from, current.target)
-        if (!drop && current.started) setAnnouncement('已取消排序')
+        if (!drop && current.started) setAnnouncement((globalThis.__dshTavernT?.("imageSortableRows.00028848") ?? "已取消排序"))
       }
 
       React.useEffect(() => () => finish(false), [])
@@ -4822,7 +4822,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const name = itemLabel(item, index)
           const usable = !disabled && !saving && items.length > 1 && (!canMove || items.some((_, to) => allowed(index, to)))
           const dragProps = {
-            title: '拖动排序，或按 Alt + ↑ / ↓',
+            title: (globalThis.__dshTavernT?.("imageSortableRows.ce7d0566") ?? "拖动排序，或按 Alt + ↑ / ↓"),
             'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
             onPointerDown: event => {
               if (drag.current || event.button !== 0 || event.isPrimary === false) return
@@ -4876,7 +4876,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             },
           } : h('button', {
             ...dragProps, type: 'button', className: 'dti-reorder-handle', disabled: !usable,
-            'aria-label': '拖动排序 ' + name, onClick: event => event.stopPropagation(),
+            'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSortableRows.3ea59d44", { p0: name }) : ('拖动排序 ' + name)), onClick: event => event.stopPropagation(),
           }, h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'currentColor', 'aria-hidden': true },
             [4, 8, 12].flatMap(y => [6, 10].map(x => h('circle', { key: x + ':' + y, cx: x, cy: y, r: 1 })))))
           return h(Item, { key: itemKey(item, index), className: 'dti-sortable-slot' },
@@ -4886,16 +4886,16 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
     }
     function CardWorldbookPanel() {
       const CARD_WB_API = '/dsh-tavern-gen/api'
-      const CARD_WB_MODES = [['always', 'always · 任何题材都读'], ['nsfw', 'nsfw · 性场景加读'], ['gore', 'gore · 猎奇加读'], ['lookup', 'lookup · 按词检索'], ['manual', 'manual · 改库时读'], ['prescan', 'prescan · 提交前扫']]
+      const CARD_WB_MODES = [['always', (globalThis.__dshTavernT?.("imageCardWorldbook.b8249653") ?? "always · 任何题材都读")], ['nsfw', (globalThis.__dshTavernT?.("imageCardWorldbook.6df18184") ?? "nsfw · 性场景加读")], ['gore', (globalThis.__dshTavernT?.("imageCardWorldbook.1df1fbde") ?? "gore · 猎奇加读")], ['lookup', (globalThis.__dshTavernT?.("imageCardWorldbook.90e7657a") ?? "lookup · 按词检索")], ['manual', (globalThis.__dshTavernT?.("imageCardWorldbook.cd1d6ed9") ?? "manual · 改库时读")], ['prescan', (globalThis.__dshTavernT?.("imageCardWorldbook.31accc5e") ?? "prescan · 提交前扫")]]
       const CARD_WB_HINT = {
-        always: '任何题材都读：编写提示词前先套用。',
-        nsfw: '只在性场景加读。',
-        gore: '只在猎奇场景加读。',
-        lookup: '不进常驻规则，工具按关键词查（素材表用这个）。',
-        manual: '改人物库、服装库之前读。',
-        prescan: '提交生成前扫一遍。',
+        always: (globalThis.__dshTavernT?.("imageCardWorldbook.381a0ac1") ?? "任何题材都读：编写提示词前先套用。"),
+        nsfw: (globalThis.__dshTavernT?.("imageCardWorldbook.35ae9b62") ?? "只在性场景加读。"),
+        gore: (globalThis.__dshTavernT?.("imageCardWorldbook.2d96b4e2") ?? "只在猎奇场景加读。"),
+        lookup: (globalThis.__dshTavernT?.("imageCardWorldbook.9bfdca63") ?? "不进常驻规则，工具按关键词查（素材表用这个）。"),
+        manual: (globalThis.__dshTavernT?.("imageCardWorldbook.a89fbc8b") ?? "改人物库、服装库之前读。"),
+        prescan: (globalThis.__dshTavernT?.("imageCardWorldbook.b953422f") ?? "提交生成前扫一遍。"),
       }
-      const CARD_WB_CUSTOM_HINT = '档位名就是读它的时机：写「用NAI生图前读」，就在改用 NAI 出图之前读它。'
+      const CARD_WB_CUSTOM_HINT = (globalThis.__dshTavernT?.("imageCardWorldbook.1a89ee2c") ?? "档位名就是读它的时机：写「用NAI生图前读」，就在改用 NAI 出图之前读它。")
 
       const [book, setBook] = React.useState(null)
       const [bucketId, setBucketId] = React.useState('')
@@ -4926,7 +4926,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 
       async function readBook() {
         const value = await jsonFetch(CARD_WB_API + '/worldbook', { cache: 'no-store' })
-        if (!value?.worldbook) throw new Error('未返回卡片世界书')
+        if (!value?.worldbook) throw new Error((globalThis.__dshTavernT?.("imageCardWorldbook.fbe05083") ?? "未返回卡片世界书"))
         return value.worldbook
       }
 
@@ -4934,7 +4934,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         let live = true
         readBook()
           .then(value => { if (live) setBook(value) })
-          .catch(reason => { if (live) setError('读不到卡片世界书：' + (reason?.message || reason)) })
+          .catch(reason => { if (live) setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.21dc9f02", { p0: reason?.message || reason }) : ('读不到卡片世界书：' + (reason?.message || reason)))) })
         return () => { live = false }
       }, [])
 
@@ -4984,11 +4984,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               catch (reason) {
                 // Retain this and all unsubmitted entries, with newer edits taking precedence.
                 for (const [key, patch] of batch.slice(index)) pending.current[key] = Object.assign({}, patch, pending.current[key] || {})
-                setError('保存失败：' + (reason?.message || reason))
+                setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: reason?.message || reason }) : ('保存失败：' + (reason?.message || reason))))
                 return false
               }
               dropDraft(bucket, id, patch)
-              setNote('已保存')
+              setNote((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
             }
           }
           return true
@@ -5008,11 +5008,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             delete pending.current[key].title
             if (!Object.keys(pending.current[key]).length) delete pending.current[key]
           }
-          setNote('标题不能为空，先不保存')
+          setNote((globalThis.__dshTavernT?.("imageCardWorldbook.c8e9ab0b") ?? "标题不能为空，先不保存"))
           return
         }
         pending.current[key] = Object.assign({}, pending.current[key] || {}, patch)
-        setNote('输入中…')
+        setNote((globalThis.__dshTavernT?.("imageCardWorldbook.66d22d10") ?? "输入中…"))
         setError('')
         if (timer.current) clearTimeout(timer.current)
         timer.current = setTimeout(() => { timer.current = null; flush().catch(() => {}) }, 700)
@@ -5035,28 +5035,28 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const value = await jsonFetch(CARD_WB_API + '/worldbook-add', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ bucket: current.id, entry: { title: '新条目', content: '', mode: 'always', enabled: true } }),
+            body: JSON.stringify({ bucket: current.id, entry: { title: (globalThis.__dshTavernT?.("worldbookDetail.03c91822") ?? "新条目"), content: '', mode: 'always', enabled: true } }),
           })
           if (value?.book) setBook(value.book)
           if (value?.entry?.id) {
             setEditing(value.entry.id)
             setOpen(all => Object.assign({}, all, { [keyOf(current.id, value.entry.id)]: true }))
           }
-          setNote('已新增条目')
-        } catch (reason) { setError('加失败：' + (reason?.message || reason)) }
+          setNote((globalThis.__dshTavernT?.("imageCardWorldbook.52546c9a") ?? "已新增条目"))
+        } catch (reason) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.ab6139a0", { p0: reason?.message || reason }) : ('加失败：' + (reason?.message || reason)))) }
         finally { setBusy(false) }
       }
 
       async function removeEntry(id, label) {
         if (!current || busy) return
-        if (!window.confirm('删除「' + (label || '这条') + '」？删了找不回来。')) return
+        if (!window.confirm((globalThis.__dshTavernT?.("assetPackFigureUi.5df8a7e9") ?? "删除「") + (label || (globalThis.__dshTavernT?.("imageCardWorldbook.5a802261") ?? "这条")) + (globalThis.__dshTavernT?.("imageCardWorldbook.6922d2e2") ?? "」？删了找不回来。"))) return
         setBusy(true); setError(''); setNote('')
         try {
           if (!await flush()) return
           await sendPatch(current.id, id, null, true)
           if (editing === id) setEditing('')
-          setNote('已删除')
-        } catch (reason) { setError('删除失败：' + (reason?.message || reason)) }
+          setNote((globalThis.__dshTavernT?.("common.fb5fe1e2") ?? "已删除"))
+        } catch (reason) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9eaf5841", { p0: reason?.message || reason }) : ('删除失败：' + (reason?.message || reason)))) }
         finally { setBusy(false) }
       }
 
@@ -5078,15 +5078,15 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           if (value?.book) setBook(value.book)
           if (value?.bucketId) setBucketId(value.bucketId)
           setNewBucket(''); setEditing(''); setOpen({}); setAddingBucket(false)
-          setNote('已新增分册「' + label + '」')
-        } catch (reason) { setError('新增分册失败：' + (reason?.message || reason)) }
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.f8fb3450", { p0: label }) : ('已新增分册「' + label + '」')))
+        } catch (reason) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.b3bf2c91", { p0: reason?.message || reason }) : ('新增分册失败：' + (reason?.message || reason)))) }
         finally { setBusy(false) }
       }
 
       async function removeBucket() {
         if (!current || busy) return
         const count = entries.length
-        if (!window.confirm('删除分册「' + (current.label || current.id) + '」' + (count ? '和里面 ' + count + ' 条' : '') + '？删了找不回来。')) return
+        if (!window.confirm((globalThis.__dshTavernT?.("imageCardWorldbook.f3b9e419") ?? "删除分册「") + (current.label || current.id) + '」' + (count ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.c82f6ca2", { p0: count }) : ('和里面 ' + count + ' 条')) : '') + (globalThis.__dshTavernT?.("imageCardWorldbook.b8726b29") ?? "？删了找不回来。"))) return
         setBusy(true); setError(''); setNote('')
         try {
           if (!await flush()) return
@@ -5098,8 +5098,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           if (value?.book) setBook(value.book)
           setBucketId(value?.bucketId || value?.book?.buckets?.[0]?.id || '')
           setEditing(''); setOpen({})
-          setNote('已删除分册')
-        } catch (reason) { setError('删除分册失败：' + (reason?.message || reason)) }
+          setNote((globalThis.__dshTavernT?.("imageCardWorldbook.c85c944a") ?? "已删除分册"))
+        } catch (reason) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.70eb1de8", { p0: reason?.message || reason }) : ('删除分册失败：' + (reason?.message || reason)))) }
         finally { setBusy(false) }
       }
 
@@ -5110,8 +5110,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           if (!await flush()) return
           setBook(await readBook())
           setDrafts({}); pending.current = {}; setEditing(''); setOpen({})
-          setNote('已重新读取')
-        } catch (reason) { setError('读不到卡片世界书：' + (reason?.message || reason)) }
+          setNote((globalThis.__dshTavernT?.("common.9e7b7e10") ?? "已重新读取"))
+        } catch (reason) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.21dc9f02", { p0: reason?.message || reason }) : ('读不到卡片世界书：' + (reason?.message || reason)))) }
         finally { setBusy(false) }
       }
 
@@ -5127,10 +5127,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         try {
           const text = JSON.stringify(await readBook(), null, 2)
           try {
-            if (!navigator.clipboard?.writeText) throw new Error('浏览器未开放剪贴板权限')
+            if (!navigator.clipboard?.writeText) throw new Error((globalThis.__dshTavernT?.("imageCardWorldbook.8b0169d8") ?? "浏览器未开放剪贴板权限"))
             await navigator.clipboard.writeText(text)
-            setNote('✓ 卡片世界书 JSON 已复制到剪贴板')
-            if (typeof showToast === 'function') showToast('卡片世界书 JSON 已复制到剪贴板')
+            setNote((globalThis.__dshTavernT?.("imageCardWorldbook.15282fa6") ?? "✓ 卡片世界书 JSON 已复制到剪贴板"))
+            if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageCardWorldbook.ec988cb4") ?? "卡片世界书 JSON 已复制到剪贴板"))
           } catch {
             const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
             const url = URL.createObjectURL(blob)
@@ -5141,46 +5141,46 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             link.click()
             link.remove()
             setTimeout(() => URL.revokeObjectURL(url), 1000)
-            setNote('剪贴板不可用，已下载 card-worldbook.json')
+            setNote((globalThis.__dshTavernT?.("imageCardWorldbook.99424564") ?? "剪贴板不可用，已下载 card-worldbook.json"))
           }
-        } catch (reason) { setError('导出失败：' + (reason?.message || reason)) }
+        } catch (reason) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6bf67c5f", { p0: reason?.message || reason }) : ('导出失败：' + (reason?.message || reason)))) }
       }
 
       if (!book || !current) {
         return h('div', { className: 'dti-worldbook' },
           h('p', { role: error ? 'alert' : 'status', className: 'dti-worldbook-status' },
-            error || (book ? '这份世界书还没有分册。' : '正在读取卡片世界书…')),
-          error ? h('button', { type: 'button', className: 'dti-secondary', disabled: busy, onClick: reloadBook }, '重试') : null)
+            error || (book ? (globalThis.__dshTavernT?.("imageCardWorldbook.38313dce") ?? "这份世界书还没有分册。") : (globalThis.__dshTavernT?.("imageCardWorldbook.ec9780ce") ?? "正在读取卡片世界书…"))),
+          error ? h('button', { type: 'button', className: 'dti-secondary', disabled: busy, onClick: reloadBook }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")) : null)
       }
 
       return h('fieldset', { disabled: busy, 'aria-busy': busy, className: 'dti-worldbook dti-card-worldbook' },
         h('style', null, WORLDBOOK_CSS),
-        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': '分册设置' },
+        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': (globalThis.__dshTavernT?.("imageCardWorldbook.9bebd02d") ?? "分册设置") },
           h('div', { className: 'dti-worldbook-group' },
-            promptField('分册',
-              h('select', { className: 'dti-control', 'aria-label': '分册', value: current.id, onChange: event => selectBucket(event.target.value) },
+            promptField((globalThis.__dshTavernT?.("imageCardWorldbook.5974ed21") ?? "分册"),
+              h('select', { className: 'dti-control', 'aria-label': (globalThis.__dshTavernT?.("imageCardWorldbook.5974ed21") ?? "分册"), value: current.id, onChange: event => selectBucket(event.target.value) },
                 buckets.map(bucket => h('option', { key: bucket.id, value: bucket.id },
-                  (bucket.label || bucket.id) + '（' + (bucket.entries?.length || 0) + ' 条）')))),
-            h(WorldbookManageButton, { label: '分册工具', disabled: busy, panelId: toolsId,
+                  (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.71932449", { p0: bucket.label || bucket.id, p1: bucket.entries?.length || 0 }) : ((bucket.label || bucket.id) + '（' + (bucket.entries?.length || 0) + ' 条）')))))),
+            h(WorldbookManageButton, { label: (globalThis.__dshTavernT?.("imageCardWorldbook.8aae8eaa") ?? "分册工具"), disabled: busy, panelId: toolsId,
               expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
           toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
             h('div', { className: 'dti-worldbook-actions' },
-              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: exportBook }, '导出（复制 JSON）'),
-              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: reloadBook }, '刷新'),
-              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: () => { setAddingBucket(value => !value); setNewBucket('') } }, '新建分册'),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: exportBook }, (globalThis.__dshTavernT?.("imageCardWorldbook.5ff8a2c4") ?? "导出（复制 JSON）")),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: reloadBook }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: () => { setAddingBucket(value => !value); setNewBucket('') } }, (globalThis.__dshTavernT?.("imageCardWorldbook.87b3b2c9") ?? "新建分册")),
               h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action dti-card-worldbook-bucket-remove', 'data-danger': true,
-                disabled: buckets.length <= 1, onClick: removeBucket }, '删除分册')),
+                disabled: buckets.length <= 1, onClick: removeBucket }, (globalThis.__dshTavernT?.("imageCardWorldbook.dae741ab") ?? "删除分册"))),
             addingBucket ? h('div', { className: 'dti-card-worldbook-bucket-row' },
               h('input', { className: 'dti-control dti-card-worldbook-bucket-name', type: 'text', maxLength: 100, value: newBucket,
-                placeholder: '新分册名称', 'aria-label': '新分册名称', autoFocus: true,
+                placeholder: (globalThis.__dshTavernT?.("imageCardWorldbook.f22c7055") ?? "新分册名称"), 'aria-label': (globalThis.__dshTavernT?.("imageCardWorldbook.f22c7055") ?? "新分册名称"), autoFocus: true,
                 onChange: event => setNewBucket(event.target.value),
                 onKeyDown: event => {
                   if (event.key === 'Enter') { event.preventDefault(); void addBucket() }
                   if (event.key === 'Escape') { event.preventDefault(); cancelBucket() }
                 } }),
-              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', disabled: !newBucket.trim(), onClick: addBucket }, '确认'),
-              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: cancelBucket }, '取消')) : null) : null),
-        h(WorldbookRuleList, { label: '卡片规则条目', count: onCount === entries.length ? entries.length + ' 条' : onCount + ' / ' + entries.length + ' 条启用',
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', disabled: !newBucket.trim(), onClick: addBucket }, (globalThis.__dshTavernT?.("common.b56d9ac6") ?? "确认")),
+              h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', onClick: cancelBucket }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))) : null) : null),
+        h(WorldbookRuleList, { label: (globalThis.__dshTavernT?.("imageCardWorldbook.697e8472") ?? "卡片规则条目"), count: onCount === entries.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: entries.length }) : (entries.length + ' 条')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.d49a3afa", { p0: onCount, p1: entries.length }) : (onCount + ' / ' + entries.length + ' 条启用')),
           add: addEntry, disabled: busy, note, error },
           entries.length ? entries.map(entry => {
             const draft = draftOf(entry)
@@ -5193,22 +5193,22 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 const expanded = event.currentTarget.open
                 setOpen(all => Boolean(all[key]) === expanded ? all : { ...all, [key]: expanded })
               } },
-              worldbookRuleSummary(draft.title, { badge: !draft.enabled ? '已停用' : draft.mode === 'always' ? '' : draft.mode,
+              worldbookRuleSummary(draft.title, { badge: !draft.enabled ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : draft.mode === 'always' ? '' : draft.mode,
                 sensitive: draft.mode === 'nsfw' || /nsfw|露骨/i.test(draft.title) }),
               h('div', { className: 'dti-worldbook-entry-body' },
                 isEditing ? h(React.Fragment, null,
-                  h('label', { className: 'dti-card-worldbook-field' }, '条目名称',
+                  h('label', { className: 'dti-card-worldbook-field' }, (globalThis.__dshTavernT?.("common.ac425118") ?? "条目名称"),
                     h('input', { className: 'dti-control', type: 'text', value: draft.title, maxLength: 200,
-                      'aria-label': '卡片条目标题 ' + entry.id,
+                      'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.68cf0f25", { p0: entry.id }) : ('卡片条目标题 ' + entry.id)),
                       onChange: event => patchSoon(current.id, entry.id, { title: event.target.value }) })),
-                  h('label', { className: 'dti-card-worldbook-field' }, '内容',
+                  h('label', { className: 'dti-card-worldbook-field' }, (globalThis.__dshTavernT?.("common.163aec91") ?? "内容"),
                     h('textarea', { className: 'dti-control dti-card-worldbook-content', value: draft.content, maxLength: 100000,
-                      'aria-label': '卡片条目内容 ' + entry.id,
+                      'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.7edf2402", { p0: entry.id }) : ('卡片条目内容 ' + entry.id)),
                       onChange: event => patchSoon(current.id, entry.id, { content: event.target.value }) })))
-                  : h('div', { className: 'dti-card-worldbook-preview' }, String(draft.content).trim() || '（这条还没有内容）'),
+                  : h('div', { className: 'dti-card-worldbook-preview' }, String(draft.content).trim() || (globalThis.__dshTavernT?.("imageCardWorldbook.ba9c6b19") ?? "（这条还没有内容）")),
                 h('div', { className: 'dti-worldbook-entry-options' },
-                  isEditing ? h('label', { className: 'dti-card-worldbook-field' }, '档位',
-                    h('select', { className: 'dti-control', value: modeOpen ? '__custom__' : draft.mode, 'aria-label': '卡片条目档位 ' + entry.id,
+                  isEditing ? h('label', { className: 'dti-card-worldbook-field' }, (globalThis.__dshTavernT?.("imageCardWorldbook.2cfe7e40") ?? "档位"),
+                    h('select', { className: 'dti-control', value: modeOpen ? '__custom__' : draft.mode, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.2ec390fc", { p0: entry.id }) : ('卡片条目档位 ' + entry.id)),
                       onChange: event => {
                         const value = event.target.value
                         if (value === '__custom__') { setCustomMode(all => ({ ...all, [key]: true })); return }
@@ -5217,23 +5217,23 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                       } },
                       CARD_WB_MODES.map(([mode, label]) => h('option', { key: mode, value: mode }, label)),
                       modeIsCustom && !modeOpen ? h('option', { key: '__current__', value: draft.mode }, draft.mode) : null,
-                      h('option', { key: '__custom__', value: '__custom__' }, '自定义档位…')),
+                      h('option', { key: '__custom__', value: '__custom__' }, (globalThis.__dshTavernT?.("imageCardWorldbook.016dfd56") ?? "自定义档位…"))),
                     modeOpen || modeIsCustom ? h('input', { className: 'dti-control', type: 'text', maxLength: 24,
-                      value: modeIsCustom ? draft.mode : '', placeholder: '用NAI生图前读', 'aria-label': '自定义档位 ' + entry.id,
+                      value: modeIsCustom ? draft.mode : '', placeholder: (globalThis.__dshTavernT?.("imageCardWorldbook.dd03cebe") ?? "用NAI生图前读"), 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardWorldbook.a1aa37e6", { p0: entry.id }) : ('自定义档位 ' + entry.id)),
                       onChange: event => {
                         const value = event.target.value
-                        if (!value.trim()) { mergeDraft(current.id, entry.id, { mode: value }); setNote('输入中…'); setError(''); return }
+                        if (!value.trim()) { mergeDraft(current.id, entry.id, { mode: value }); setNote((globalThis.__dshTavernT?.("imageCardWorldbook.66d22d10") ?? "输入中…")); setError(''); return }
                         if (!/[\r\n\t]/.test(value) && value.trim().length <= 24) patchSoon(current.id, entry.id, { mode: value })
                       } }) : null) : null,
                   h('label', null, h('input', { type: 'checkbox', checked: draft.enabled,
-                    onChange: event => patchNow(current.id, entry.id, { enabled: event.target.checked }) }), '启用')),
-                isEditing ? h('small', { className: 'dti-card-worldbook-hint' }, CARD_WB_HINT[draft.mode] || CARD_WB_CUSTOM_HINT, ' 改动自动保存。') : null,
+                    onChange: event => patchNow(current.id, entry.id, { enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"))),
+                isEditing ? h('small', { className: 'dti-card-worldbook-hint' }, CARD_WB_HINT[draft.mode] || CARD_WB_CUSTOM_HINT, (globalThis.__dshTavernT?.("imageCardWorldbook.8a24af74") ?? " 改动自动保存。")) : null,
                 h('div', { className: 'dti-worldbook-actions' },
                   h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action',
-                    onClick: () => { if (isEditing) void flush(); setEditing(isEditing ? '' : entry.id) } }, isEditing ? '完成编辑' : '编辑'),
+                    onClick: () => { if (isEditing) void flush(); setEditing(isEditing ? '' : entry.id) } }, isEditing ? (globalThis.__dshTavernT?.("imageCardWorldbook.b96ee1ef") ?? "完成编辑") : (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑")),
                   h('button', { type: 'button', className: 'dti-secondary dti-worldbook-action', 'data-danger': true,
-                    onClick: () => removeEntry(entry.id, draft.title) }, '删除条目'))))
-          }) : h('p', { className: 'dti-worldbook-status' }, '这一册还没有条目。')))
+                    onClick: () => removeEntry(entry.id, draft.title) }, (globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目")))))
+          }) : h('p', { className: 'dti-worldbook-status' }, (globalThis.__dshTavernT?.("imageCardWorldbook.74a15cff") ?? "这一册还没有条目。"))))
     }
     const WORLDBOOK_CSS = `
 .dti-worldbook { --dti-worldbook-inset: 16px; min-width: 0; max-width: 920px; container: dti-worldbook / inline-size; display: grid; gap: 16px; }
@@ -5314,9 +5314,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
     function WorldbookRuleList({ label, count, add, disabled, note, error, children }) {
       return h('section', { className: 'dti-ui-card dti-worldbook-list', 'aria-label': label },
         h('div', { className: 'dti-worldbook-heading' },
-          h('h2', null, '规则条目', count ? h('small', { className: 'dti-pill', 'data-muted': true }, count) : null),
+          h('h2', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.121c4cb2") ?? "规则条目"), count ? h('small', { className: 'dti-pill', 'data-muted': true }, count) : null),
           h('button', { type: 'button', className: 'dti-primary', disabled, onClick: add },
-            galleryIcon('plus', 'M5 12h14m-7-7v14'), '新增条目')),
+            galleryIcon('plus', 'M5 12h14m-7-7v14'), (globalThis.__dshTavernT?.("worldbookDetail.ca62aa6b") ?? "新增条目"))),
         h('p', { role: error ? 'alert' : 'status', className: 'dti-worldbook-status',
           'data-error': error ? true : undefined, 'data-quiet': !error && note === '已保存' || undefined }, error || note),
         children)
@@ -5325,8 +5325,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
     function worldbookRuleSummary(title, { badge, muted = true, sensitive = false } = {}) {
       return h('summary', { className: 'dti-worldbook-disclosure dti-worldbook-row-summary' },
         h('span', { className: 'dti-worldbook-row-title' },
-          h('strong', null, title || '未命名条目'),
-          sensitive ? h('span', { className: 'dti-worldbook-sensitive' }, '敏感') : null,
+          h('strong', null, title || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目")),
+          sensitive ? h('span', { className: 'dti-worldbook-sensitive' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.e4d1f069") ?? "敏感")) : null,
           badge ? h('small', { className: 'dti-pill', 'data-muted': muted || undefined }, badge) : null),
         settingChevron())
     }
@@ -5339,35 +5339,35 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const live = React.useRef(true), running = React.useRef(false)
       React.useEffect(() => { live.current = true; return () => { live.current = false } }, [])
       const selectable = entry => ['update', 'customized', 'missing'].includes(entry.state)
-      const labels = { current: '已是新版', update: '旧版默认，可更新', customized: '已自定义，更新会替换内容', missing: '当前不存在，勾选后重新加入', disabled: '已禁用，保持不变', ambiguous: '条目有歧义，请手动处理' }
+      const labels = { current: (globalThis.__dshTavernT?.("imageLegacyWorldbook.7be66572") ?? "已是新版"), update: (globalThis.__dshTavernT?.("imageLegacyWorldbook.fd31faa5") ?? "旧版默认，可更新"), customized: (globalThis.__dshTavernT?.("imageLegacyWorldbook.5d93350c") ?? "已自定义，更新会替换内容"), missing: (globalThis.__dshTavernT?.("imageLegacyWorldbook.504e87ff") ?? "当前不存在，勾选后重新加入"), disabled: (globalThis.__dshTavernT?.("imageLegacyWorldbook.42c0c98b") ?? "已禁用，保持不变"), ambiguous: (globalThis.__dshTavernT?.("imageLegacyWorldbook.5b91b17d") ?? "条目有歧义，请手动处理") }
       async function load(apply = false) {
         if (running.current || (apply && (!status || !selected.length))) return
-        if (apply && !confirm('只更新勾选条目；其中自定义内容将被新版替换，缺失条目将重新加入。确认继续？')) return
+        if (apply && !confirm((globalThis.__dshTavernT?.("imageLegacyWorldbook.c9bebc79") ?? "只更新勾选条目；其中自定义内容将被新版替换，缺失条目将重新加入。确认继续？"))) return
         running.current = true; setBusy(true); setNote('')
         try {
           const result = await request(apply ? '/worldbook-upgrade' : '/worldbook-upgrade?book=' + encodeURIComponent(book),
             apply ? { book, expectedFingerprint: status.fingerprint, entryIds: selected } : undefined)
-          if (!result?.ok || result.upgrade?.format !== 'structured' || result.upgrade?.key !== book || !Array.isArray(result.upgrade?.entries) || typeof result.upgrade?.fingerprint !== 'string') throw new Error(result?.error || '未收到有效升级预览')
+          if (!result?.ok || result.upgrade?.format !== 'structured' || result.upgrade?.key !== book || !Array.isArray(result.upgrade?.entries) || typeof result.upgrade?.fingerprint !== 'string') throw new Error(result?.error || (globalThis.__dshTavernT?.("imageLegacyWorldbook.24e0dc4b") ?? "未收到有效升级预览"))
           if (!live.current) return
           setStatus(result.upgrade); setSelected([])
-          setNote(apply ? '所选规则已更新；其他条目保持不变。' : '请展开对比并勾选需要更新的条目；默认不选择任何条目。')
+          setNote(apply ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.3fd4e578") ?? "所选规则已更新；其他条目保持不变。") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.51cc7d6f") ?? "请展开对比并勾选需要更新的条目；默认不选择任何条目。"))
           if (apply) {
-            try { await onApplied() } catch { if (live.current) setNote('规则已更新，但列表刷新失败；请手动刷新世界书。') }
+            try { await onApplied() } catch { if (live.current) setNote((globalThis.__dshTavernT?.("imageLegacyWorldbook.25956270") ?? "规则已更新，但列表刷新失败；请手动刷新世界书。")) }
           }
-        } catch (error) { if (live.current) { setNote('未完成：' + (error?.message || error) + '。请重新读取预览后再试。'); setSelected([]); setStatus(null) } }
+        } catch (error) { if (live.current) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageLegacyWorldbook.2d324ca2", { p0: error?.message || error }) : ('未完成：' + (error?.message || error) + '。请重新读取预览后再试。'))); setSelected([]); setStatus(null) } }
         finally { running.current = false; if (live.current) setBusy(false) }
       }
-      return h('details', { 'aria-label': '结构化默认规则升级', className: 'dti-worldbook-upgrade' },
-        h('summary', { className: 'dti-worldbook-disclosure' }, '更新内置规则', settingChevron()),
-        h('p', null, '先保存当前编辑，再比较并勾选需要更新的条目。'),
-        h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', disabled: busy, onClick: () => load() }, busy ? '处理中…' : '读取／刷新升级预览'),
+      return h('details', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.88633cc5") ?? "结构化默认规则升级"), className: 'dti-worldbook-upgrade' },
+        h('summary', { className: 'dti-worldbook-disclosure' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.c11dabdb") ?? "更新内置规则"), settingChevron()),
+        h('p', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.d51e6cb8") ?? "先保存当前编辑，再比较并勾选需要更新的条目。")),
+        h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', disabled: busy, onClick: () => load() }, busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.02772c96") ?? "读取／刷新升级预览")),
         status ? h('div', null,
           status.entries.map(entry => h('details', { key: entry.id, style: { marginTop: '8px' } },
-            h('summary', { className: 'dti-worldbook-disclosure' }, (entry.proposed?.comment || entry.current?.comment || '未命名条目') + ' · ' + (labels[entry.state] || '未知状态'), settingChevron()),
-            h('label', null, h('input', { type: 'checkbox', 'aria-label': '更新规则 ' + entry.id, disabled: busy || !selectable(entry), checked: selected.includes(entry.id), onChange: event => setSelected(old => event.target.checked ? [...new Set([...old, entry.id])] : old.filter(id => id !== entry.id)) }), '应用此条新版规则'),
-            h('div', null, '当前内容'), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.current?.content ?? '（当前不存在）'),
-            h('div', null, '新版内容'), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.proposed?.content ?? '（没有新版内容）'))),
-          h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy || !selected.length, onClick: () => load(true) }, '确认更新所选 ' + selected.length + ' 条')) : null,
+            h('summary', { className: 'dti-worldbook-disclosure' }, (entry.proposed?.comment || entry.current?.comment || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目")) + ' · ' + (labels[entry.state] || (globalThis.__dshTavernT?.("imageLegacyWorldbook.4e72a1ff") ?? "未知状态")), settingChevron()),
+            h('label', null, h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageLegacyWorldbook.e496ef90", { p0: entry.id }) : ('更新规则 ' + entry.id)), disabled: busy || !selectable(entry), checked: selected.includes(entry.id), onChange: event => setSelected(old => event.target.checked ? [...new Set([...old, entry.id])] : old.filter(id => id !== entry.id)) }), (globalThis.__dshTavernT?.("imageLegacyWorldbook.b3eb1bf9") ?? "应用此条新版规则")),
+            h('div', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.6d1d44b2") ?? "当前内容")), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.current?.content ?? (globalThis.__dshTavernT?.("imageLegacyWorldbook.af03886b") ?? "（当前不存在）")),
+            h('div', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.b5b908a5") ?? "新版内容")), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.proposed?.content ?? (globalThis.__dshTavernT?.("imageLegacyWorldbook.af789b3d") ?? "（没有新版内容）")))),
+          h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy || !selected.length, onClick: () => load(true) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageLegacyWorldbook.941eb0ae", { p0: selected.length }) : ('确认更新所选 ' + selected.length + ' 条')))) : null,
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '8px' } }, note) : null)
     }
 
@@ -5402,7 +5402,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const previous = format
         setFormat(next); setBusy(true); setNote('')
         const result = await save({ worldbookEditorFormat: next })
-        if (!result) { setFormat(previous); setNote('格式保存失败，请重试') }
+        if (!result) { setFormat(previous); setNote((globalThis.__dshTavernT?.("imageLegacyWorldbook.493befdf") ?? "格式保存失败，请重试")) }
         setBusy(false)
       }
       async function write(action, body) {
@@ -5410,26 +5410,26 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setBusy(true); setNote('')
         try {
           const result = await jsonFetch(BASE + '/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format, book: activeBook, ...body }) })
-          await refresh(); setNote('已保存'); return result
+          await refresh(); setNote((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")); return result
         } catch (error) { setNote(error.message) } finally { setBusy(false) }
       }
       const [toolsOpen, setToolsOpen] = React.useState(false)
       const toolsId = React.useId()
-      return h('section', { 'aria-label': '生图世界书', className: 'dti-worldbook' },
+      return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.35eca28f") ?? "生图世界书"), className: 'dti-worldbook' },
         h('style', null, WORLDBOOK_CSS),
-        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': '规则组设置' },
+        h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.a0d76fb9") ?? "规则组设置") },
           h('div', { className: 'dti-worldbook-fields' },
             h('div', { className: 'dti-worldbook-group' },
-              promptField('规则组', h('select', { 'aria-label': '规则组', className: 'dti-control', title: current?.name, value: activeBook || '', disabled: busy || !current, onChange: event => { setBook(event.target.value); setNote('') } },
+              promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), className: 'dti-control', title: current?.name, value: activeBook || '', disabled: busy || !current, onChange: event => { setBook(event.target.value); setNote('') } },
                 current ? books.map(item => h('option', { key: item.key, value: item.key }, item.name))
-                  : h('option', { value: '' }, loading ? '读取中…' : '暂无规则组'))),
-              h(WorldbookManageButton, { label: '管理规则组', disabled: !current || busy,
+                  : h('option', { value: '' }, loading ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.5414239f") ?? "暂无规则组")))),
+              h(WorldbookManageButton, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.36b8cd59") ?? "管理规则组"), disabled: !current || busy,
                 panelId: toolsId, expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
-            promptField('世界书格式', h('select', { 'aria-label': '世界书格式', className: 'dti-control', value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
+            promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式"), className: 'dti-control', value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
               PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, label))))),
           current && toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
             h('div', { className: 'dti-worldbook-actions' },
-            h('label', { className: 'dti-worldbook-action dti-secondary dti-worldbook-file' }, '导入世界书', h('input', { type: 'file', accept: '.json,.txt', disabled: busy, onChange: async event => {
+            h('label', { className: 'dti-worldbook-action dti-secondary dti-worldbook-file' }, (globalThis.__dshTavernT?.("common.0270837c") ?? "导入世界书"), h('input', { type: 'file', accept: '.json,.txt', disabled: busy, onChange: async event => {
               const file = event.target.files?.[0]
               event.target.value = ''
               if (file) {
@@ -5437,14 +5437,14 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 catch (error) { setNote(error.message) }
               }
             } })),
-            h('a', { className: 'dti-worldbook-action dti-secondary', href: BASE + '/worldbook-export?format=' + encodeURIComponent(format) + '&book=' + encodeURIComponent(activeBook), download: 'image-worldbook.json' }, '导出世界书')),
+            h('a', { className: 'dti-worldbook-action dti-secondary', href: BASE + '/worldbook-export?format=' + encodeURIComponent(format) + '&book=' + encodeURIComponent(activeBook), download: 'image-worldbook.json' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.6b3035b5") ?? "导出世界书"))),
             format === 'structured' ? h(WorldbookUpgradePanel, { key: activeBook, book: activeBook, onApplied: refresh,
               request: (path, body) => jsonFetch(BASE + path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, format }) }) }) : null) : null),
-        h(WorldbookRuleList, { label: '规则条目', count: current ? entries.length + ' 条' : '',
-          add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? '正在读取世界书…' : note },
+        h(WorldbookRuleList, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.121c4cb2") ?? "规则条目"), count: current ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: entries.length }) : (entries.length + ' 条')) : '',
+          add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") : note },
         entries.length ? h(SortableRows, {
-          items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => entry.comment || '未命名条目',
-          disabled: busy, label: '规则条目顺序',
+          items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => entry.comment || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目"),
+          disabled: busy, label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.c568317b") ?? "规则条目顺序"),
           async onMove(from, to) {
             const result = await write('worldbook-entry', {
               index: entries[from].index ?? from, moveTo: entries[to].index ?? to,
@@ -5463,24 +5463,24 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           renderRow(entry, at, handle) {
           const index = entry.index ?? at, key = draftPrefix + index, value = drafts[key] || entry
           const change = patch => setDrafts(all => ({ ...all, [key]: { ...(all[key] || entry), ...patch } }))
-          const state = drafts[key] ? '未保存' : value.enabled === false ? '已停用' : value.activation === 'keywords' ? '关键词' : ''
+          const state = drafts[key] ? (globalThis.__dshTavernT?.("regexLibrary.4123f1fa") ?? "未保存") : value.enabled === false ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : value.activation === 'keywords' ? (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词") : ''
           return h('div', { className: 'dti-worldbook-sort' }, handle, h('details', { className: 'dti-worldbook-entry' },
             worldbookRuleSummary(value.comment, { badge: state, muted: state !== '未保存', sensitive: /nsfw|露骨/i.test(value.comment || '') }),
             h('div', { className: 'dti-worldbook-entry-body' },
-              promptField('条目名称', h('input', { style: S.input, value: value.comment, onChange: event => change({ comment: event.target.value }) })),
-              promptField('内容', h('textarea', { 'aria-label': '世界书条目内容', style: promptArea(100), value: value.content || '', onChange: event => change({ content: event.target.value }) })),
+              promptField((globalThis.__dshTavernT?.("common.ac425118") ?? "条目名称"), h('input', { style: S.input, value: value.comment, onChange: event => change({ comment: event.target.value }) })),
+              promptField((globalThis.__dshTavernT?.("common.163aec91") ?? "内容"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.b2abec0f") ?? "世界书条目内容"), style: promptArea(100), value: value.content || '', onChange: event => change({ content: event.target.value }) })),
               h('div', { className: 'dti-worldbook-entry-options' },
-                promptField('触发方式', h('select', { style: S.input, value: value.activation || 'always', onChange: event => change({ activation: event.target.value }) }, h('option', { value: 'always' }, '常驻'), h('option', { value: 'keywords' }, '关键词'))),
-                h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), '启用')),
+                promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.f67f1852") ?? "触发方式"), h('select', { style: S.input, value: value.activation || 'always', onChange: event => change({ activation: event.target.value }) }, h('option', { value: 'always' }, (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻")), h('option', { value: 'keywords' }, (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词")))),
+                h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"))),
               value.activation === 'keywords' ? h(React.Fragment, null,
-                promptField('关键词', h('input', { style: S.input, value: (value.keywords || []).join(', '), onChange: event => change({ keywords: event.target.value.split(/[,，]/) }) })),
-                promptField('附加关键词', h('input', { style: S.input, value: (value.andKeywords || []).join(', '), onChange: event => change({ andKeywords: event.target.value.split(/[,，]/) }) }))) : null,
-              h('details', null, h('summary', { className: 'dti-worldbook-disclosure' }, '适用渠道', settingChevron()),
+                promptField((globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词"), h('input', { style: S.input, value: (value.keywords || []).join(', '), onChange: event => change({ keywords: event.target.value.split(/[,，]/) }) })),
+                promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.167c679d") ?? "附加关键词"), h('input', { style: S.input, value: (value.andKeywords || []).join(', '), onChange: event => change({ andKeywords: event.target.value.split(/[,，]/) }) }))) : null,
+              h('details', null, h('summary', { className: 'dti-worldbook-disclosure' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.28444ad1") ?? "适用渠道"), settingChevron()),
                 h('div', { className: 'dti-worldbook-entry-options' }, [{ id: 'comfyui', label: 'ComfyUI' }, ...providers.filter(item => item.id !== 'comfyui')].map(provider =>
-                  h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? 'Atlas兼容（自定义）' : provider.label || provider.id)))),
-              h('div', { className: 'dti-worldbook-actions' }, h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, '保存条目'),
-                h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, '删除条目')))))
-        } }) : !loading && current ? h('p', { className: 'dti-worldbook-status' }, '该规则组还没有条目。') : null))
+                  h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.59883a29") ?? "Atlas兼容（自定义）") : provider.label || provider.id)))),
+              h('div', { className: 'dti-worldbook-actions' }, h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.f5e2022b") ?? "保存条目")),
+                h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, (globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目"))))))
+        } }) : !loading && current ? h('p', { className: 'dti-worldbook-status' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.38f8d6b9") ?? "该规则组还没有条目。")) : null))
     }
     function useImageDraft(name, initial, revision = '', recover, revisionFollowsSource = false) {
       const key = 'dsh-image-draft-v2:' + name
@@ -5554,71 +5554,71 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const person = people.find(item => item.id === value.characterId)
       const outfits = [...(person?.outfits || []), ...(definitions.outfits || [])].filter(item => item.enabled !== false)
       const options = (list, id) => h(React.Fragment, null,
-        h('option', { value: '' }, '自动'),
+        h('option', { value: '' }, (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")),
         id && !list.some(item => item.id === id) && !inputs.some(input => '{{' + input.key + '}}' === id)
-          ? h('option', { value: id }, '已不可用 · ' + id) : null,
+          ? h('option', { value: id }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptForms.a5d4e549", { p0: id }) : ('已不可用 · ' + id))) : null,
         list.map(item => h('option', { key: item.id, value: item.id }, item.name || item.id)),
-        inputs.filter(input => input.key).map(input => h('option', { key: 'input-' + input.key, value: '{{' + input.key + '}}' }, '模板输入 · ' + (input.label || input.key))))
+        inputs.filter(input => input.key).map(input => h('option', { key: 'input-' + input.key, value: '{{' + input.key + '}}' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptForms.bd9715f3", { p0: input.label || input.key }) : ('模板输入 · ' + (input.label || input.key))))))
       return h('div', { style: PROMPT_FIELDS },
         h('div', { className: 'dti-inline-block-title' },
-          promptField('指定角色', h('select', { 'aria-label': '指定角色', style: S.input, disabled: !editable, value: value.characterId || '',
+          promptField((globalThis.__dshTavernT?.("imagePromptForms.f0b09386") ?? "指定角色"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptForms.f0b09386") ?? "指定角色"), style: S.input, disabled: !editable, value: value.characterId || '',
             onChange: event => onChange({ characterId: event.target.value, outfitId: '' }) }, options(people, value.characterId))),
-          promptField('指定服装', h('select', { 'aria-label': '指定服装', style: S.input, disabled: !editable, value: value.outfitId || '',
+          promptField((globalThis.__dshTavernT?.("imagePromptForms.24adce87") ?? "指定服装"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptForms.24adce87") ?? "指定服装"), style: S.input, disabled: !editable, value: value.outfitId || '',
             onChange: event => onChange({ outfitId: event.target.value }) }, options(outfits, value.outfitId))),
-          promptField('人物朝向', h('select', { 'aria-label': '人物朝向', style: S.input, disabled: !editable, value: value.angle || 'front',
+          promptField((globalThis.__dshTavernT?.("imagePromptForms.6ac27e59") ?? "人物朝向"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptForms.6ac27e59") ?? "人物朝向"), style: S.input, disabled: !editable, value: value.angle || 'front',
             onChange: event => onChange({ angle: event.target.value }) },
-            h('option', { value: 'front' }, '正面'), h('option', { value: 'back' }, '背影')))),
-        promptField('本次状态', h('textarea', { 'aria-label': '本次状态', style: promptArea(54), value: value.state || '', maxLength: 1000,
-          readOnly: !editable, placeholder: '例如：袖口卷起，衣服被雨淋湿', onChange: event => onChange({ state: event.target.value }) })))
+            h('option', { value: 'front' }, (globalThis.__dshTavernT?.("common.70c21950") ?? "正面")), h('option', { value: 'back' }, (globalThis.__dshTavernT?.("imagePromptForms.5488d024") ?? "背影"))))),
+        promptField((globalThis.__dshTavernT?.("imagePromptForms.f2db2e7d") ?? "本次状态"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptForms.f2db2e7d") ?? "本次状态"), style: promptArea(54), value: value.state || '', maxLength: 1000,
+          readOnly: !editable, placeholder: (globalThis.__dshTavernT?.("imagePromptForms.aac0dca2") ?? "例如：袖口卷起，衣服被雨淋湿"), onChange: event => onChange({ state: event.target.value }) })))
     }
 
     function PromptInputEditor({ inputs = [], onChange, editable }) {
       const patch = (index, change) => onChange(inputs.map((input, at) => at === index ? { ...input, ...change } : input))
       return h('details', { className: 'dti-setting-section' },
-        settingSummary('模板输入', inputs.length + ' 项'),
+        settingSummary((globalThis.__dshTavernT?.("imagePromptForms.3afc8440") ?? "模板输入"), (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: inputs.length }) : (inputs.length + ' 项'))),
         h('div', { className: 'dti-setting-body' }, h('div', { className: 'dti-entry-library' },
-          h('p', { style: STRUCTURE_MUTED }, '在模块内容中使用 {{标识}}，试写时填入本次的地点、动作等内容。'),
+          h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptForms.f82bd604") ?? "在模块内容中使用 {{标识}}，试写时填入本次的地点、动作等内容。")),
           inputs.map((input, index) => h('div', { key: index, className: 'dti-entry-editor' },
             h('div', { className: 'dti-inline-block-title' },
-              promptField('输入名称', h('input', { 'aria-label': '输入名称', style: S.input, value: input.label, readOnly: !editable, maxLength: 60,
+              promptField((globalThis.__dshTavernT?.("imagePromptForms.54b1cd8f") ?? "输入名称"), h('input', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptForms.54b1cd8f") ?? "输入名称"), style: S.input, value: input.label, readOnly: !editable, maxLength: 60,
                 onChange: event => patch(index, { label: event.target.value }) })),
-              promptField('输入标识', h('input', { 'aria-label': '输入标识', style: S.input, value: input.key, readOnly: !editable, maxLength: 40,
+              promptField((globalThis.__dshTavernT?.("imagePromptForms.f7e58a7e") ?? "输入标识"), h('input', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptForms.f7e58a7e") ?? "输入标识"), style: S.input, value: input.key, readOnly: !editable, maxLength: 40,
                 placeholder: 'location', onChange: event => patch(index, { key: event.target.value }) }))),
-            promptField('默认内容', h('textarea', { 'aria-label': '默认内容', style: promptArea(54), value: input.default || '', readOnly: !editable, maxLength: 2000,
+            promptField((globalThis.__dshTavernT?.("imagePromptForms.0ccff7fa") ?? "默认内容"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptForms.0ccff7fa") ?? "默认内容"), style: promptArea(54), value: input.default || '', readOnly: !editable, maxLength: 2000,
               onChange: event => patch(index, { default: event.target.value }) })),
             h('div', { style: S.row },
               h('label', { style: S.row }, h('input', { type: 'checkbox', checked: input.required === true, disabled: !editable,
-                onChange: event => patch(index, { required: event.target.checked }) }), '必填'),
-              editable ? h('button', { type: 'button', style: buttonStyle, onClick: () => onChange(inputs.filter((_, at) => at !== index)) }, '删除输入') : null))),
+                onChange: event => patch(index, { required: event.target.checked }) }), (globalThis.__dshTavernT?.("imagePromptForms.32945d3e") ?? "必填")),
+              editable ? h('button', { type: 'button', style: buttonStyle, onClick: () => onChange(inputs.filter((_, at) => at !== index)) }, (globalThis.__dshTavernT?.("imagePromptForms.16143a0e") ?? "删除输入")) : null))),
           editable ? h('button', { type: 'button', style: buttonStyle, disabled: inputs.length >= 12, onClick: () => {
             let suffix = inputs.length + 1
             while (inputs.some(input => input.key === 'input' + suffix)) suffix++
-            onChange([...inputs, { key: 'input' + suffix, label: '新输入', default: '', required: false }])
-          } }, '添加模板输入') : null)))
+            onChange([...inputs, { key: 'input' + suffix, label: (globalThis.__dshTavernT?.("imagePromptForms.c2c92979") ?? "新输入"), default: '', required: false }])
+          } }, (globalThis.__dshTavernT?.("imagePromptForms.2dfbdfd8") ?? "添加模板输入")) : null)))
     }
 
     function PromptAssemblyTrace({ result }) {
       const trace = result?.assembly
       const entries = result?.entryTrace
       if (!trace && !entries) return null
-      const reasons = { disabled: '已停用', group: '分组不符', 'no-trigger': '未设置触发词', excluded: '排除词命中', 'all-miss': '缺少必须同时出现的词',
-        'keyword-miss': '关键词未命中', limit: '超过条数限制', budget: '超过文本预算', always: '始终候选', matched: '关键词命中' }
+      const reasons = { disabled: (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用"), group: (globalThis.__dshTavernT?.("imagePromptForms.aa8fb33f") ?? "分组不符"), 'no-trigger': (globalThis.__dshTavernT?.("imagePromptForms.5f426028") ?? "未设置触发词"), excluded: (globalThis.__dshTavernT?.("imagePromptForms.39779bad") ?? "排除词命中"), 'all-miss': (globalThis.__dshTavernT?.("imagePromptForms.6e15206f") ?? "缺少必须同时出现的词"),
+        'keyword-miss': (globalThis.__dshTavernT?.("imagePromptForms.32aadf71") ?? "关键词未命中"), limit: (globalThis.__dshTavernT?.("imagePromptForms.61cc09c2") ?? "超过条数限制"), budget: (globalThis.__dshTavernT?.("imagePromptForms.6f9d0ad2") ?? "超过文本预算"), always: (globalThis.__dshTavernT?.("common.4183baea") ?? "始终候选"), matched: (globalThis.__dshTavernT?.("imagePromptForms.56759185") ?? "关键词命中") }
       const skipped = (entries?.decisions || []).filter(item => !['always', 'matched'].includes(item.reason))
       return h('details', { className: 'dti-tryout-meta' },
-        h('summary', null, '查看组装过程'),
+        h('summary', null, (globalThis.__dshTavernT?.("imagePromptForms.ba0eb0d7") ?? "查看组装过程")),
         trace ? h('div', { className: 'dti-tryout-text' },
-          h('div', null, '用途 · ' + (trace.usage || 'story')),
-          trace.scenario ? h('div', null, '场景模式 · ' + trace.scenario.name + '（' + ({ model: '模型判断', keywords: '关键词', fixed: '固定选择', inherited: '沿用本轮判断' }[trace.scenario.reason] || trace.scenario.reason) + '）') : null,
-          trace.contextChars ? h('div', null, '本次模型输入约 ' + trace.contextChars + ' 字符') : null,
-          trace.modules?.length ? h('div', null, '模块顺序 · ' + trace.modules.map(item => item.title).join(' → ')) : null,
-          Object.entries(trace.inputs || {}).map(([key, value]) => h('div', { key }, key + ' · ' + (value || '空'))),
+          h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptForms.009666a2", { p0: trace.usage || 'story' }) : ('用途 · ' + (trace.usage || 'story')))),
+          trace.scenario ? h('div', null, (globalThis.__dshTavernT?.("imagePromptForms.64d9cff2") ?? "场景模式 · ") + trace.scenario.name + '（' + ({ model: (globalThis.__dshTavernT?.("common.5d2ddbab") ?? "模型判断"), keywords: (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词"), fixed: (globalThis.__dshTavernT?.("imagePromptForms.a6212728") ?? "固定选择"), inherited: (globalThis.__dshTavernT?.("imagePromptForms.55820502") ?? "沿用本轮判断") }[trace.scenario.reason] || trace.scenario.reason) + '）') : null,
+          trace.contextChars ? h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptForms.ca1f629b", { p0: trace.contextChars }) : ('本次模型输入约 ' + trace.contextChars + ' 字符'))) : null,
+          trace.modules?.length ? h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptForms.c51f7e9e", { p0: trace.modules.map(item => item.title).join(' → ') }) : ('模块顺序 · ' + trace.modules.map(item => item.title).join(' → ')))) : null,
+          Object.entries(trace.inputs || {}).map(([key, value]) => h('div', { key }, key + ' · ' + (value || (globalThis.__dshTavernT?.("mvuVariables.82ca4a6b") ?? "空")))),
           trace.materials?.map((item, index) => h('div', { key: index },
-            h('strong', null, [item.characterName, item.outfitName, item.angle === 'back' ? '背影' : '正面'].filter(Boolean).join(' · ')),
-            h('pre', null, item.positive), item.referenceCount ? h('div', null, '参考图 ' + item.referenceCount + ' 张') : null))) : null,
+            h('strong', null, [item.characterName, item.outfitName, item.angle === 'back' ? (globalThis.__dshTavernT?.("imagePromptForms.5488d024") ?? "背影") : (globalThis.__dshTavernT?.("common.70c21950") ?? "正面")].filter(Boolean).join(' · ')),
+            h('pre', null, item.positive), item.referenceCount ? h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.49d63519", { p0: item.referenceCount }) : ('参考图 ' + item.referenceCount + ' 张'))) : null))) : null,
         entries ? h('div', null,
-          h('div', null, '词条 ' + entries.matches.length + ' / ' + entries.maxEntries + ' 条，资料文本 ' + entries.usedChars + ' / ' + entries.maxChars + ' 字符'),
-          entries.reason === 'no-module' ? h('div', null, '当前用途没有启用词条模块') : null,
-          skipped.length ? h('details', null, h('summary', null, '未采用的词条 · ' + skipped.length),
+          h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptForms.f2dc7cb5", { p0: entries.matches.length, p1: entries.maxEntries, p2: entries.usedChars, p3: entries.maxChars }) : ('词条 ' + entries.matches.length + ' / ' + entries.maxEntries + ' 条，资料文本 ' + entries.usedChars + ' / ' + entries.maxChars + ' 字符'))),
+          entries.reason === 'no-module' ? h('div', null, (globalThis.__dshTavernT?.("imagePromptForms.dc2e0638") ?? "当前用途没有启用词条模块")) : null,
+          skipped.length ? h('details', null, h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptForms.6ba344bc", { p0: skipped.length }) : ('未采用的词条 · ' + skipped.length))),
             skipped.map(item => h('div', { key: item.id }, item.title + ' · ' + (reasons[item.reason] || item.reason)))) : null) : null)
     }
     // Optional starter entries. Users add only the groups they want.
@@ -5753,81 +5753,81 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const entry = { ...draft, title: draft.title.trim(), content: draft.content.trim(), group: draft.group.trim(),
           any: parseTerms(draft.any), all: parseTerms(draft.all), exclude: parseTerms(draft.exclude) }
         if (!remove && (!entry.title || !entry.content || (entry.enabled && !entry.always && !entry.any.length && !entry.all.length))) {
-          setNote('请填写名称、视觉资料和至少一个触发词，或选择始终候选。')
+          setNote((globalThis.__dshTavernT?.("imagePromptEntryLibrary.7a4d04be") ?? "请填写名称、视觉资料和至少一个触发词，或选择始终候选。"))
           return
         }
-        if (remove && !window.confirm('删除词条「' + entry.title + '」？')) return
+        if (remove && !window.confirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptEntryLibrary.ea0b976a", { p0: entry.title }) : ('删除词条「' + entry.title + '」？')))) return
         setBusy(true)
         setNote('')
         try {
           const next = remove ? entries.filter(item => item.id !== entry.id)
             : existing ? entries.map(item => item.id === entry.id ? entry : item) : [...entries, entry]
-          if (await save({ promptEntries: next, ...(editor.revision ? { promptRevision: editor.revision } : {}) })) { editor.reset(null); setNote(remove ? '词条已删除' : '词条已保存') }
-          else setNote('词条保存失败，可重试。')
+          if (await save({ promptEntries: next, ...(editor.revision ? { promptRevision: editor.revision } : {}) })) { editor.reset(null); setNote(remove ? (globalThis.__dshTavernT?.("imagePromptEntryLibrary.37846279") ?? "词条已删除") : (globalThis.__dshTavernT?.("imagePromptEntryLibrary.86339cd7") ?? "词条已保存")) }
+          else setNote((globalThis.__dshTavernT?.("imagePromptEntryLibrary.a321521c") ?? "词条保存失败，可重试。"))
         } finally { setBusy(false) }
       }
       const field = (key, label, maxLength, placeholder) => promptField(label, h('input', { style: S.input,
         value: draft[key], maxLength, placeholder, onChange: event => patch({ [key]: event.target.value }) }))
-      return h(compact ? 'div' : 'details', { className: compact ? 'dti-template-library' : 'dti-content-card dti-setting-section dti-library-card', 'aria-label': compact ? '引用词条编辑' : '生图词条库' },
-        !compact ? settingSummary('生图词条库', entries.length + ' / ' + limit) : null,
+      return h(compact ? 'div' : 'details', { className: compact ? 'dti-template-library' : 'dti-content-card dti-setting-section dti-library-card', 'aria-label': compact ? (globalThis.__dshTavernT?.("imagePromptEntryLibrary.e09b6752") ?? "引用词条编辑") : (globalThis.__dshTavernT?.("imagePromptEntryLibrary.651af46e") ?? "生图词条库") },
+        !compact ? settingSummary((globalThis.__dshTavernT?.("imagePromptEntryLibrary.651af46e") ?? "生图词条库"), entries.length + ' / ' + limit) : null,
         h('fieldset', { className: 'dti-entry-library', disabled: busy },
-          !compact ? h('p', { style: STRUCTURE_MUTED }, '支持自然语言、标签串和混合内容。用模板里的「词条库」模块引用分组；可交给模型参考，也可命中后原样加入提示词。最多保存 1000 条，每轮匹配 32 条。') : null,
+          !compact ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.ec94dc74") ?? "支持自然语言、标签串和混合内容。用模板里的「词条库」模块引用分组；可交给模型参考，也可命中后原样加入提示词。最多保存 1000 条，每轮匹配 32 条。")) : null,
           !compact ? h('div', { style: S.row },
-            h('input', { style: S.input, 'aria-label': '搜索词条', placeholder: '搜索名称或分组', value: query, onChange: event => setQuery(event.target.value) }),
+            h('input', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.cfb815c3") ?? "搜索词条"), placeholder: (globalThis.__dshTavernT?.("imagePromptEntryLibrary.912c8b0d") ?? "搜索名称或分组"), value: query, onChange: event => setQuery(event.target.value) }),
             h('button', { type: 'button', className: 'dti-primary', disabled: entries.length >= limit, onClick: () => edit({
               id: 'entry-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''), title: '', group: '', content: '', any: '', all: '', exclude: '', priority: 0, enabled: true, always: false,
-            }) }, '新建词条')) : null,
+            }) }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.d4dfcf7c") ?? "新建词条"))) : null,
           !compact ? h('div', { style: S.row },
-            promptField('内置词条分组', h('select', { 'aria-label': '内置词条分组', style: S.input, value: catalogGroup, onChange: event => setCatalogGroup(event.target.value) },
-              h('option', { value: '' }, '全部内置词条（64 条）'), [...new Set(BUILTIN_PROMPT_ENTRIES.map(entry => entry.group))].map(group => h('option', { key: group, value: group }, group)))),
+            promptField((globalThis.__dshTavernT?.("imagePromptEntryLibrary.bd1e2333") ?? "内置词条分组"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.bd1e2333") ?? "内置词条分组"), style: S.input, value: catalogGroup, onChange: event => setCatalogGroup(event.target.value) },
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.17da16c0") ?? "全部内置词条（64 条）")), [...new Set(BUILTIN_PROMPT_ENTRIES.map(entry => entry.group))].map(group => h('option', { key: group, value: group }, group)))),
             h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: async () => {
               const additions = BUILTIN_PROMPT_ENTRIES.filter(entry => (!catalogGroup || entry.group === catalogGroup) && !entries.some(saved => saved.id === entry.id))
-              if (!additions.length) { setNote('这些内置词条已经添加过'); return }
-              if (entries.length + additions.length > limit) { setNote('词条数量已达上限，请选择更小的分组'); return }
+              if (!additions.length) { setNote((globalThis.__dshTavernT?.("imagePromptEntryLibrary.2a3ab545") ?? "这些内置词条已经添加过")); return }
+              if (entries.length + additions.length > limit) { setNote((globalThis.__dshTavernT?.("imagePromptEntryLibrary.f65f949c") ?? "词条数量已达上限，请选择更小的分组")); return }
               setBusy(true)
-              try { if (await save({ promptEntries: [...entries, ...additions], ...(revision ? { promptRevision: revision } : {}) })) setNote('已添加 ' + additions.length + ' 条，可继续编辑触发词和内容') }
+              try { if (await save({ promptEntries: [...entries, ...additions], ...(revision ? { promptRevision: revision } : {}) })) setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptEntryLibrary.0f3df960", { p0: additions.length }) : ('已添加 ' + additions.length + ' 条，可继续编辑触发词和内容'))) }
               finally { setBusy(false) }
-            } }, '添加内置词条')) : null,
-          compact ? promptField('编辑引用词条', h('select', { 'aria-label': '编辑引用词条', style: S.input, value: shownDraft?.id || '', onChange: event => {
+            } }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.436f8b50") ?? "添加内置词条"))) : null,
+          compact ? promptField((globalThis.__dshTavernT?.("imagePromptEntryLibrary.8b4a7098") ?? "编辑引用词条"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.8b4a7098") ?? "编辑引用词条"), style: S.input, value: shownDraft?.id || '', onChange: event => {
             const entry = visible.find(item => item.id === event.target.value)
             if (entry) edit({ ...entry, any: entry.any.join('，'), all: entry.all.join('，'), exclude: entry.exclude.join('，') })
-          } }, h('option', { value: '' }, '选择此模块引用的词条'), visible.map(entry => h('option', { key: entry.id, value: entry.id }, entry.title)))) :
+          } }, h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.9e3b3ba6") ?? "选择此模块引用的词条")), visible.map(entry => h('option', { key: entry.id, value: entry.id }, entry.title)))) :
           visible.length ? h('ul', { className: 'dti-template-list' }, visible.map(entry => h('li', { key: entry.id },
             h('button', { type: 'button', style: S.tab(entry.id === draft?.id), 'aria-pressed': entry.id === draft?.id,
               onClick: () => edit({ ...entry, any: entry.any.join('，'), all: entry.all.join('，'), exclude: entry.exclude.join('，') }) },
               h('strong', null, entry.title),
-              h('small', null, [entry.group, entry.enabled ? entry.always ? '始终候选' : entry.any[0] || entry.all[0] : '已停用'].filter(Boolean).join(' · '))))))
-            : h('p', { style: STRUCTURE_MUTED }, entries.length ? '没有匹配的词条' : '还没有词条'),
-          shownDraft ? h('section', { className: 'dti-entry-editor', 'aria-label': '编辑生图词条' },
+              h('small', null, [entry.group, entry.enabled ? entry.always ? (globalThis.__dshTavernT?.("common.4183baea") ?? "始终候选") : entry.any[0] || entry.all[0] : (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用")].filter(Boolean).join(' · '))))))
+            : h('p', { style: STRUCTURE_MUTED }, entries.length ? (globalThis.__dshTavernT?.("imagePromptEntryLibrary.eeb7b0ae") ?? "没有匹配的词条") : (globalThis.__dshTavernT?.("imagePromptEntryLibrary.e400d600") ?? "还没有词条")),
+          shownDraft ? h('section', { className: 'dti-entry-editor', 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.eb04f560") ?? "编辑生图词条") },
             h('div', { className: 'dti-inline-block-title' },
-              field('title', '词条名称', 80, '例如：旧车站'),
-              promptField('分组', h('input', { style: S.input, list: groupList, value: draft.group, maxLength: 60,
-                placeholder: '例如：城镇地点', onChange: event => patch({ group: event.target.value }) }))),
+              field('title', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.c3f29f5c") ?? "词条名称"), 80, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.98879b56") ?? "例如：旧车站")),
+              promptField((globalThis.__dshTavernT?.("cardOrganization.97d8a6c0") ?? "分组"), h('input', { style: S.input, list: groupList, value: draft.group, maxLength: 60,
+                placeholder: (globalThis.__dshTavernT?.("imagePromptEntryLibrary.a5fbbbdc") ?? "例如：城镇地点"), onChange: event => patch({ group: event.target.value }) }))),
             h('datalist', { id: groupList }, groups.map(group => h('option', { key: group, value: group }))),
             h('div', { style: S.row },
-              promptField('内容写法', h('select', { 'aria-label': '词条内容写法', style: S.input, value: draft.format || 'auto', onChange: event => patch({ format: event.target.value }) },
-                [['auto', '跟随模板'], ['natural', '自然语言'], ['tags', '标签串'], ['mixed', '混合']].map(([value, label]) => h('option', { key: value, value }, label)))),
-              promptField('命中后用途', h('select', { 'aria-label': '词条命中后用途', style: S.input, value: draft.injection || 'guidance', onChange: event => patch({ injection: event.target.value }) },
-                [['guidance', '交给模型参考'], ['positive', '原样加入正面提示词'], ['negative', '原样加入负面提示词']].map(([value, label]) => h('option', { key: value, value }, label))))),
-            promptField('词条内容', h('textarea', { 'aria-label': '视觉资料', style: promptArea(96), value: draft.content, maxLength: 4000,
-              placeholder: '可写完整描述，或标签串：cinematic lighting, rim light, depth of field',
+              promptField((globalThis.__dshTavernT?.("imagePromptEntryLibrary.03928209") ?? "内容写法"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.6511c0a4") ?? "词条内容写法"), style: S.input, value: draft.format || 'auto', onChange: event => patch({ format: event.target.value }) },
+                [['auto', (globalThis.__dshTavernT?.("common.5f33d813") ?? "跟随模板")], ['natural', (globalThis.__dshTavernT?.("common.34f9b6c4") ?? "自然语言")], ['tags', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.7ba543a3") ?? "标签串")], ['mixed', (globalThis.__dshTavernT?.("common.a4a06e08") ?? "混合")]].map(([value, label]) => h('option', { key: value, value }, label)))),
+              promptField((globalThis.__dshTavernT?.("imagePromptEntryLibrary.d1b9bb75") ?? "命中后用途"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.202a6e0e") ?? "词条命中后用途"), style: S.input, value: draft.injection || 'guidance', onChange: event => patch({ injection: event.target.value }) },
+                [['guidance', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.a1f825b9") ?? "交给模型参考")], ['positive', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.1fc2eee3") ?? "原样加入正面提示词")], ['negative', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.fad563aa") ?? "原样加入负面提示词")]].map(([value, label]) => h('option', { key: value, value }, label))))),
+            promptField((globalThis.__dshTavernT?.("imagePromptEntryLibrary.bdaa5da3") ?? "词条内容"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.e5efd93f") ?? "视觉资料"), style: promptArea(96), value: draft.content, maxLength: 4000,
+              placeholder: (globalThis.__dshTavernT?.("imagePromptEntryLibrary.e433b46a") ?? "可写完整描述，或标签串：cinematic lighting, rim light, depth of field"),
               onChange: event => patch({ content: event.target.value }) })),
-            h('label', { style: S.row }, h('input', { type: 'checkbox', checked: draft.always, onChange: event => patch({ always: event.target.checked }) }), '始终候选'),
-            !draft.always ? field('any', '命中任一词', 1328, '例如：旧车站，北站，候车厅') : null,
-            h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '更多条件与优先级'),
+            h('label', { style: S.row }, h('input', { type: 'checkbox', checked: draft.always, onChange: event => patch({ always: event.target.checked }) }), (globalThis.__dshTavernT?.("common.4183baea") ?? "始终候选")),
+            !draft.always ? field('any', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.0d995b90") ?? "命中任一词"), 1328, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.6323c9df") ?? "例如：旧车站，北站，候车厅")) : null,
+            h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.1f61ef2e") ?? "更多条件与优先级")),
               h('div', { style: PROMPT_FIELDS },
-                !draft.always ? field('all', '同时命中全部词', 1328, '例如：冬天，停电') : null,
-                field('exclude', '出现任一词时排除', 1328, '例如：照片，梦境'),
-                promptField('优先级', h('input', { type: 'number', style: S.input, min: -100, max: 100, value: draft.priority,
+                !draft.always ? field('all', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.c4247c0b") ?? "同时命中全部词"), 1328, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.5c38e16e") ?? "例如：冬天，停电")) : null,
+                field('exclude', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.2a5d584d") ?? "出现任一词时排除"), 1328, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.e17c7541") ?? "例如：照片，梦境")),
+                promptField((globalThis.__dshTavernT?.("imagePromptEntryLibrary.7cabe771") ?? "优先级"), h('input', { type: 'number', style: S.input, min: -100, max: 100, value: draft.priority,
                   onChange: event => patch({ priority: event.target.value }) })),
-                h('span', { style: STRUCTURE_MUTED }, '词用逗号分隔。任一词与全部词都填写时，两组条件必须同时满足。优先级越大越靠前。'))),
+                h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.8896df54") ?? "词用逗号分隔。任一词与全部词都填写时，两组条件必须同时满足。优先级越大越靠前。")))),
             h('div', { style: S.row },
-              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: draft.enabled, onChange: event => patch({ enabled: event.target.checked }) }), '启用词条'),
-              h('button', { type: 'button', style: S.tab(true), onClick: () => persist() }, '保存词条'),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => editor.reset(null) }, '取消'),
-              h('button', { type: 'button', style: buttonStyle, disabled: !editor.canUndo, onClick: editor.undo }, '撤销词条修改'),
-              existing ? h('button', { type: 'button', style: buttonStyle, onClick: () => persist(true) }, '删除词条') : null)) : null,
-          editor.conflict ? h('p', { role: 'status', style: STRUCTURE_MUTED }, '词条库已在别处更新，请取消后重新选择词条。') : null,
+              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: draft.enabled, onChange: event => patch({ enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("imagePromptEntryLibrary.9aff7a25") ?? "启用词条")),
+              h('button', { type: 'button', style: S.tab(true), onClick: () => persist() }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.075b320c") ?? "保存词条")),
+              h('button', { type: 'button', style: buttonStyle, onClick: () => editor.reset(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+              h('button', { type: 'button', style: buttonStyle, disabled: !editor.canUndo, onClick: editor.undo }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.1110340a") ?? "撤销词条修改")),
+              existing ? h('button', { type: 'button', style: buttonStyle, onClick: () => persist(true) }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.9fb322c6") ?? "删除词条")) : null)) : null,
+          editor.conflict ? h('p', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.d57a29b9") ?? "词条库已在别处更新，请取消后重新选择词条。")) : null,
           note ? h('p', { role: 'status', style: STRUCTURE_MUTED }, note) : null))
     }
 
@@ -5842,35 +5842,35 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const matches = searchPromptEntries(shelf, source, { group, limit: 6, scene: !searched })
       const remaining = 8000 - scene.trimEnd().length - Number(Boolean(scene.trimEnd()))
       return h('details', { className: 'dti-tryout-terms' },
-        h('summary', { style: PROMPT_DISCLOSURE }, '查找场景词条'),
+        h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.1f464e74") ?? "查找场景词条")),
         h('div', { className: 'dti-tryout-term-filters' },
-          h('input', { type: 'search', 'aria-label': '搜索场景词条', style: S.input, value: query, maxLength: 240,
-            placeholder: '例如：逆光、车站、浅景深', onChange: event => { setQuery(event.target.value); setMessage('') } }),
-          h('select', { 'aria-label': '词条分组', style: S.input, value: group, onChange: event => { setGroup(event.target.value); setMessage('') } },
-            h('option', { value: '' }, '全部分组'), groups.map(name => h('option', { key: name, value: name }, name)))),
+          h('input', { type: 'search', 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.a41006d9") ?? "搜索场景词条"), style: S.input, value: query, maxLength: 240,
+            placeholder: (globalThis.__dshTavernT?.("imagePromptEntryLibrary.e2faa085") ?? "例如：逆光、车站、浅景深"), onChange: event => { setQuery(event.target.value); setMessage('') } }),
+          h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.c9ecbd1c") ?? "词条分组"), style: S.input, value: group, onChange: event => { setGroup(event.target.value); setMessage('') } },
+            h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.eb8d23fe") ?? "全部分组")), groups.map(name => h('option', { key: name, value: name }, name)))),
         matches.length ? h('ul', null, matches.map(entry => {
-          const text = entry.injection === 'negative' ? '排除：' + entry.content : entry.content
+          const text = entry.injection === 'negative' ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptEntryLibrary.6be052a9", { p0: entry.content }) : ('排除：' + entry.content)) : entry.content
           return h('li', { key: entry.id },
             h('div', null, h('strong', null, entry.title), entry.group ? h('small', null, entry.group) : null,
               h('p', null, entry.content)),
-            h('button', { type: 'button', className: 'dti-secondary', 'aria-label': '插入词条 ' + entry.title,
-              disabled: text.length > remaining, onClick: () => { onInsert(text); setMessage('已插入「' + entry.title + '」') } }, '插入'))
-        })) : h('small', { style: STRUCTURE_MUTED }, source.trim() || group ? '没有匹配的词条' : '输入场景后自动推荐，也可以直接搜索或选分组。'),
+            h('button', { type: 'button', className: 'dti-secondary', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptEntryLibrary.c89f7054", { p0: entry.title }) : ('插入词条 ' + entry.title)),
+              disabled: text.length > remaining, onClick: () => { onInsert(text); setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptEntryLibrary.2a5637da", { p0: entry.title }) : ('已插入「' + entry.title + '」'))) } }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.022bf328") ?? "插入")))
+        })) : h('small', { style: STRUCTURE_MUTED }, source.trim() || group ? (globalThis.__dshTavernT?.("imagePromptEntryLibrary.eeb7b0ae") ?? "没有匹配的词条") : (globalThis.__dshTavernT?.("imagePromptEntryLibrary.86cb1eba") ?? "输入场景后自动推荐，也可以直接搜索或选分组。")),
         h('small', { role: 'status', style: STRUCTURE_MUTED }, message))
     }
 
-    function PromptEntryMatches({ matches, label = '规划词条命中' }) {
+    function PromptEntryMatches({ matches, label = (globalThis.__dshTavernT?.("imagePromptEntryLibrary.62948801") ?? "规划词条命中") }) {
       if (!matches?.length) return null
       return h('details', { className: 'dti-tryout-meta' },
-        h('summary', null, label + ' ' + matches.length + ' 条'),
+        h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptEntryLibrary.07a8cbc7", { p0: label, p1: matches.length }) : (label + ' ' + matches.length + ' 条'))),
         matches.map(entry => h('div', { key: entry.id, className: 'dti-tryout-text' },
           h('strong', null, [entry.group, entry.title].filter(Boolean).join(' / ')),
-          entry.terms ? h('div', null, entry.terms.length ? '命中：' + entry.terms.join('、') : '始终候选') : null,
+          entry.terms ? h('div', null, entry.terms.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptEntryLibrary.623868dc", { p0: entry.terms.join('、') }) : ('命中：' + entry.terms.join('、'))) : (globalThis.__dshTavernT?.("common.4183baea") ?? "始终候选")) : null,
           h('pre', null, entry.content))))
     }
     const PROMPT_MODES_UI = [
-      ['auto', '自动'], ['tags', '标签'], ['natural', '自然语言'],
-      ['mixed', '混合'], ['structured', '结构化自然语言'],
+      ['auto', (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")], ['tags', (globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签")], ['natural', (globalThis.__dshTavernT?.("common.34f9b6c4") ?? "自然语言")],
+      ['mixed', (globalThis.__dshTavernT?.("common.a4a06e08") ?? "混合")], ['structured', (globalThis.__dshTavernT?.("imagePromptWorkspace.43650ba0") ?? "结构化自然语言")],
     ]
     const PROMPT_FIELDS = { display: 'grid', gap: 10, marginTop: 10, minWidth: 0 }
     const PROMPT_DISCLOSURE = { cursor: 'pointer', fontSize: 13, fontWeight: 600 }
@@ -5928,7 +5928,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const { generationRules, ...rest } = structure
       const rule = rest.blocks.find(block => block.kind === 'rule' && !block.usage)
       if (!rule && !generationRules?.trim() && (!structure.format || structure.format === 'auto')) return profile
-      const output = { kind: 'output', title: '生成方式', format: structure.format || 'auto',
+      const output = { kind: 'output', title: (globalThis.__dshTavernT?.("common.9d48527d") ?? "生成方式"), format: structure.format || 'auto',
         text: [generationRules, rule?.text].filter(Boolean).join('\n').slice(0, 4000), ...(rule?.enabled === false ? { enabled: false } : {}) }
       return { ...profile, structure: { ...rest, blocks: rule ? rest.blocks.map(block => block === rule ? output : block) : [output, ...rest.blocks] } }
     }
@@ -6005,10 +6005,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const activeId = config.activePromptPreset || ''
       const starter = library.find(item => item.id === 'structured-template')
       const generationBlock = starter?.structure?.blocks.find(block => block.kind === 'output')
-        || { kind: 'output', title: '生成方式', format: 'structured', text: '按正文的可见事实写一个定格画面，省略没有依据的内容。' }
+        || { kind: 'output', title: (globalThis.__dshTavernT?.("common.9d48527d") ?? "生成方式"), format: 'structured', text: (globalThis.__dshTavernT?.("imagePromptWorkspace.8555a98e") ?? "按正文的可见事实写一个定格画面，省略没有依据的内容。") }
       const defaultBlocks = [generationBlock, ...(config.promptDefaultSections || []).map(title => ({ kind: 'section', title, text: '' }))]
       const fallback = defaultDraft || config.promptDefaultTemplate || {
-        name: '模块化模板', independent: true, structure: starter?.structure || { format: 'structured', blocks: defaultBlocks, targets: [] },
+        name: (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板"), independent: true, structure: starter?.structure || { format: 'structured', blocks: defaultBlocks, targets: [] },
       }
       const isDefault = !selected
       const profile = isDefault ? fallback : [...library, ...draft].find(item => item.id === selected)
@@ -6016,7 +6016,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const editable = custom || isDefault
       const projects = [...new Set(draft.map(item => item.project?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh'))
       const catalog = [
-        ...(fallback ? [{ id: '', name: fallback.name || '模块化模板', scope: 'builtin' }] : []),
+        ...(fallback ? [{ id: '', name: fallback.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板"), scope: 'builtin' }] : []),
         ...library.filter(item => item.id !== 'structured-template').map(item => ({ ...item, scope: 'builtin' })),
         ...draft.map(item => ({ ...item, scope: item.project?.trim() ? 'project:' + item.project.trim() : 'unfiled' })),
       ].filter(item => (!projectFilter || item.scope === projectFilter) &&
@@ -6031,59 +6031,59 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const claimed = new Set()
       const updateDraft = next => {
         setDraft(next)
-        setMessage('有未保存的修改')
+        setMessage((globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改"))
       }
       const edit = patch => {
         if (!isDefault) { updateDraft(draft.map(item => item === profile ? { ...item, ...patch } : item)); return }
         const next = { ...profile, ...patch }
         setDefaultDraft(next)
-        setMessage('默认模板有未保存的修改')
+        setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.e6d31dd2") ?? "默认模板有未保存的修改"))
       }
       const editStructure = patch => edit({ structure: { ...structure, ...patch } })
       const append = (source, blank = false) => {
         if (draft.length >= limit) return
         source = source ? JSON.parse(JSON.stringify(source)) : null
         const item = source
-          ? { ...source, id: 'custom-' + Date.now(), name: source.name + ' 副本', enabled: true }
-          : { id: 'custom-' + Date.now(), name: '新模板', positive: '', negative: '', enabled: true, independent: true }
+          ? { ...source, id: 'custom-' + Date.now(), name: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: source.name }) : (source.name + ' 副本')), enabled: true }
+          : { id: 'custom-' + Date.now(), name: (globalThis.__dshTavernT?.("imagePromptWorkspace.ce2141d7") ?? "新模板"), positive: '', negative: '', enabled: true, independent: true }
         if (!source && projectFilter.startsWith('project:')) item.project = projectFilter.slice(8)
         item.structure = { ...source?.structure, format: source?.structure?.format || 'structured',
-          blocks: blank ? [{ kind: 'scene', title: '场景', text: '' }, generationBlock] : source?.structure?.blocks || defaultBlocks, targets: source?.structure?.targets || [] }
+          blocks: blank ? [{ kind: 'scene', title: (globalThis.__dshTavernT?.("scriptCardUpdate.625b392c") ?? "场景"), text: '' }, generationBlock] : source?.structure?.blocks || defaultBlocks, targets: source?.structure?.targets || [] }
         updateDraft([...draft, item])
         select(item.id)
         setQuery('')
         setProjectFilter(item.project ? 'project:' + item.project : '')
-        setMessage('草稿已创建')
+        setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.ace1c7c8") ?? "草稿已创建"))
       }
       async function persist(next, activePromptPreset, nextDefault = defaultDraft) {
         for (const item of nextDefault ? [...next, nextDefault] : next) {
           const incomplete = item.structure?.blocks.find(block => block.kind === 'lora' && block.enabled !== false &&
             (!block.workflowId || !block.node || !block.text.trim()))
           if (incomplete) {
-            setMessage('请为 LoRA 模块「' + incomplete.title + '」选择工作流、节点和文件。')
+            setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.27d877d0", { p0: incomplete.title }) : ('请为 LoRA 模块「' + incomplete.title + '」选择工作流、节点和文件。')))
             return false
           }
           const inputs = item.structure?.inputs || []
           if (inputs.some(input => !/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(input.key)) || new Set(inputs.map(input => input.key)).size !== inputs.length) {
-            setMessage('输入标识必须以英文字母开头，只使用字母、数字和下划线，且不可重复。')
+            setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.1ae19ca3") ?? "输入标识必须以英文字母开头，只使用字母、数字和下划线，且不可重复。"))
             return false
           }
           const sections = (item.structure?.blocks || []).filter(block => block.kind === 'section')
           const names = sections.map(block => block.title.trim())
           if ((item.structure?.blocks || []).some(block => !block.title.trim() || /[【】<>\r\n]/.test(block.title)) || new Set(names).size !== names.length) {
-            setMessage('请填写分节名称。剧情分节名称不可重复，也不要使用括号【】或尖括号。')
+            setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.bc47954e") ?? "请填写分节名称。剧情分节名称不可重复，也不要使用括号【】或尖括号。"))
             return false
           }
         }
         setBusy(true)
         try {
           const result = await save({ promptPresets: next, activePromptPreset, ...(workspace.revision ? { promptRevision: workspace.revision } : {}), promptDefault: nextDefault || fallback })
-          if (!result) { setMessage('保存失败，草稿已保留'); return false }
+          if (!result) { setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.567607ef") ?? "保存失败，草稿已保留")); return false }
           const updated = result.state?.config || {}
           workspace.reset({ presets: (updated.promptPresets || next).map(exposePromptGeneration),
             defaultTemplate: exposePromptGeneration(Object.hasOwn(updated, 'promptDefault') ? updated.promptDefault : nextDefault) }, updated.promptRevision)
           clearLegacyDrafts()
-          setMessage('已保存')
+          setMessage((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
           return true
         } finally { setBusy(false) }
       }
@@ -6094,25 +6094,25 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         if (!saved.some(item => item.id === id)) {
           updateDraft(remainingDrafts)
           select(activeId === id ? '' : activeId)
-          setDeleteRequest(null); setDeleteNote('已删除模板草稿')
+          setDeleteRequest(null); setDeleteNote((globalThis.__dshTavernT?.("imagePromptWorkspace.b8c174eb") ?? "已删除模板草稿"))
           return
         }
-        setBusy(true); setDeleteNote('删除中…')
+        setBusy(true); setDeleteNote((globalThis.__dshTavernT?.("messageDeletion.60793243") ?? "删除中…"))
         try {
           const remainingSaved = saved.filter(item => item.id !== id)
           const nextActive = activeId === id ? '' : activeId
           const result = await save({ promptPresets: remainingSaved, activePromptPreset: nextActive,
             ...(config.promptRevision ? { promptRevision: config.promptRevision } : {}),
             randomTemplateIds: (config.randomTemplateIds || []).filter(value => value !== id) })
-          if (!result) { setDeleteNote('删除失败，模板仍保留，请重试'); return }
+          if (!result) { setDeleteNote((globalThis.__dshTavernT?.("imagePromptWorkspace.a9560499") ?? "删除失败，模板仍保留，请重试")); return }
           const updated = result.state?.config || {}
           const baseline = { presets: (updated.promptPresets || remainingSaved).map(exposePromptGeneration),
             defaultTemplate: exposePromptGeneration(Object.hasOwn(updated, 'promptDefault') ? updated.promptDefault : config.promptDefault) }
           workspace.reset(baseline, updated.promptRevision, { ...workspace.value, presets: remainingDrafts })
           clearLegacyDrafts()
           select(nextActive); setDeleteRequest(null)
-          setDeleteNote('已删除模板「' + deleteRequest.name + '」')
-        } catch (error) { setDeleteNote('删除失败：' + error.message) }
+          setDeleteNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.c6f1e912", { p0: deleteRequest.name }) : ('已删除模板「' + deleteRequest.name + '」')))
+        } catch (error) { setDeleteNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9eaf5841", { p0: error.message }) : ('删除失败：' + error.message))) }
         finally { setBusy(false) }
       }
       const importPresets = (source = importText) => {
@@ -6120,7 +6120,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const parsed = JSON.parse(source)
           const incoming = Array.isArray(parsed) ? parsed : [parsed]
           if (!incoming.length || incoming.length + draft.length > limit || incoming.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
-            throw new Error('请提供预设对象，导入后最多 ' + limit + ' 套')
+            throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.46523599", { p0: limit }) : ('请提供预设对象，导入后最多 ' + limit + ' 套')))
           }
           const added = incoming.map((item, index) => {
             const profile = readProfile(item)
@@ -6132,8 +6132,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           setQuery('')
           setProjectFilter('')
           setImportText('')
-          setMessage('已导入草稿')
-        } catch (error) { setMessage('导入失败：' + error.message) }
+          setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.df10947f") ?? "已导入草稿"))
+        } catch (error) { setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error.message }) : ('导入失败：' + error.message))) }
       }
       const exportPresets = (items = draft) => {
         const url = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' }))
@@ -6143,66 +6143,66 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 0)
       }
-      const effectiveName = config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || '模块化模板'
-      const effectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1] || '自动'
+      const effectiveName = config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板")
+      const effectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1] || (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")
       const purpose = structure.purpose || 'both'
-      const purposeLabel = { both: '生成与改图', generate: '生成图片', edit: '编辑已有图片' }[purpose]
+      const purposeLabel = { both: (globalThis.__dshTavernT?.("imagePromptWorkspace.f25de541") ?? "生成与改图"), generate: (globalThis.__dshTavernT?.("imagePromptWorkspace.55e7017a") ?? "生成图片"), edit: (globalThis.__dshTavernT?.("imagePromptWorkspace.00097eec") ?? "编辑已有图片") }[purpose]
       const targets = structure.targets || []
-      return h('section', { className: 'dti-workbench', 'aria-label': '生图工作台' },
+      return h('section', { className: 'dti-workbench', 'aria-label': (globalThis.__dshTavernT?.("common.27b7e936") ?? "生图工作台") },
         h('style', null, PROMPT_WORKSPACE_CSS),
-        !structureSupported ? h('p', { role: 'status', style: STRUCTURE_MUTED }, '请重启 DSH NEXT 载入结构编辑器。') : null,
+        !structureSupported ? h('p', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4426c42e") ?? "请重启 DSH NEXT 载入结构编辑器。")) : null,
         structureSupported ? h('fieldset', { disabled: busy, style: { border: 0, padding: 0, margin: 0, minWidth: 0 } },
           h('section', { className: 'dti-content-card dti-workbench-control' },
-          h('p', { className: 'dti-workbench-current' }, '当前渠道使用 ', h('strong', null, effectiveName), ' · ' + effectiveFormat),
+          h('p', { className: 'dti-workbench-current' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.98b5822f") ?? "当前渠道使用 "), h('strong', null, effectiveName), ' · ' + effectiveFormat),
           h('div', { className: 'dti-workbench-toolbar' },
-            promptField('正在编辑的模板', h('select', { 'aria-label': '正在编辑的模板', style: S.input, value: selected, onChange: event => { select(event.target.value); setMessage('') } },
-              h('option', { value: '' }, fallback?.name || '模块化模板'),
-              [...library.filter(item => item.id !== 'structured-template'), ...draft].map(item => h('option', { key: item.id, value: item.id }, item.project ? item.project + ' / ' + item.name : item.name || '未命名')))),
+            promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.740c1804") ?? "正在编辑的模板"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.740c1804") ?? "正在编辑的模板"), style: S.input, value: selected, onChange: event => { select(event.target.value); setMessage('') } },
+              h('option', { value: '' }, fallback?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板")),
+              [...library.filter(item => item.id !== 'structured-template'), ...draft].map(item => h('option', { key: item.id, value: item.id }, item.project ? item.project + ' / ' + item.name : item.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"))))),
             h('div', { className: 'dti-workbench-actions' },
-              editable ? h('button', { type: 'button', className: 'dti-primary', onClick: () => persist(draft, activeId) }, '保存工作台') : null,
-              profile && !editable ? h('button', { type: 'button', className: 'dti-primary', disabled: draft.length >= limit, onClick: () => append(profile) }, '复制并编辑') : null,
-              h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit, onClick: () => append(null, true) }, '新建模板'),
+              editable ? h('button', { type: 'button', className: 'dti-primary', onClick: () => persist(draft, activeId) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.9d77b645") ?? "保存工作台")) : null,
+              profile && !editable ? h('button', { type: 'button', className: 'dti-primary', disabled: draft.length >= limit, onClick: () => append(profile) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.aaa692f8") ?? "复制并编辑")) : null,
+              h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit, onClick: () => append(null, true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.a38a511b") ?? "新建模板")),
               custom && deleteRequest?.id !== selected ? h('button', { type: 'button', className: 'dti-secondary',
-                onClick: () => { setDeleteRequest({ id: profile.id, name: profile.name }); setDeleteNote('') } }, '删除模板') : null)),
-          custom && deleteRequest?.id === selected ? h('div', { role: 'group', 'aria-label': '确认删除模板', className: 'dti-workbench-actions' },
-            h('span', null, '删除「' + deleteRequest.name + '」？'),
-            h('button', { type: 'button', className: 'dti-secondary', onClick: removeTemplate }, '确认删除'),
-            h('button', { type: 'button', className: 'dti-secondary', onClick: () => setDeleteRequest(null) }, '取消')) : null,
+                onClick: () => { setDeleteRequest({ id: profile.id, name: profile.name }); setDeleteNote('') } }, (globalThis.__dshTavernT?.("imagePromptWorkspace.b31745bd") ?? "删除模板")) : null)),
+          custom && deleteRequest?.id === selected ? h('div', { role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.be7d83c2") ?? "确认删除模板"), className: 'dti-workbench-actions' },
+            h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8e62576c", { p0: deleteRequest.name }) : ('删除「' + deleteRequest.name + '」？'))),
+            h('button', { type: 'button', className: 'dti-secondary', onClick: removeTemplate }, (globalThis.__dshTavernT?.("assetPackUi.3c06abe1") ?? "确认删除")),
+            h('button', { type: 'button', className: 'dti-secondary', onClick: () => setDeleteRequest(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))) : null,
           deleteNote ? h('p', { role: 'status', className: 'dti-workbench-status' }, deleteNote) : null,
-          h('p', { role: 'status', className: 'dti-workbench-status' }, workspace.conflict ? '模板已在别处更新，请先保留或放弃本地草稿。'
-            : message || (workspace.dirty ? '本地草稿已保留' : '')),
-          h('details', { className: 'dti-setting-section' }, settingSummary('模板操作'),
+          h('p', { role: 'status', className: 'dti-workbench-status' }, workspace.conflict ? (globalThis.__dshTavernT?.("imagePromptWorkspace.a518b3da") ?? "模板已在别处更新，请先保留或放弃本地草稿。")
+            : message || (workspace.dirty ? (globalThis.__dshTavernT?.("imagePromptWorkspace.1f35c0ce") ?? "本地草稿已保留") : '')),
+          h('details', { className: 'dti-setting-section' }, settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.21714d81") ?? "模板操作")),
             h('div', { className: 'dti-setting-body dti-workbench-actions' },
               profile && selected !== activeId ? h('button', { type: 'button', style: buttonStyle, onClick: () => persist(draft, selected) },
-                selected ? '保存并设为默认' : '使用默认模板') : null,
-              editable && profile ? h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(profile) }, '复制模板') : null,
+                selected ? (globalThis.__dshTavernT?.("imagePromptWorkspace.e7e04577") ?? "保存并设为默认") : (globalThis.__dshTavernT?.("imagePromptWorkspace.251277f9") ?? "使用默认模板")) : null,
+              editable && profile ? h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(profile) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.b880979a") ?? "复制模板")) : null,
               workspace.conflict && workspace.dirty ? h('button', { type: 'button', style: buttonStyle, onClick: () => {
-                if (window.confirm('放弃本地模板草稿，恢复已保存内容？')) {
+                if (window.confirm((globalThis.__dshTavernT?.("imagePromptWorkspace.71ab367d") ?? "放弃本地模板草稿，恢复已保存内容？"))) {
                   workspace.reset()
                   clearLegacyDrafts()
                   setMessage('')
                 }
-              } }, '放弃模板草稿') : null))),
-          h('section', { className: 'dti-content-card dti-workbench-modules', 'aria-label': '提示词模块' },
+              } }, (globalThis.__dshTavernT?.("imagePromptWorkspace.68911a96") ?? "放弃模板草稿")) : null))),
+          h('section', { className: 'dti-content-card dti-workbench-modules', 'aria-label': (globalThis.__dshTavernT?.("common.da2312f5") ?? "提示词模块") },
             profile ? h(PromptStructureEditor, { key: 'blocks-' + selected, structure: { ...structure, format }, editable, workflows, moduleTypes: config.promptModuleTypes || [], styles: config.stylePresets || [], entries: config.promptEntries || [], definitions, renderResource, onChange: editStructure })
-              : h('p', { style: STRUCTURE_MUTED }, '选择模板后可编辑模块。')),
-          h('section', { className: 'dti-content-card dti-setting-sections', 'aria-label': '模板属性' },
+              : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.11b2b939") ?? "选择模板后可编辑模块。"))),
+          h('section', { className: 'dti-content-card dti-setting-sections', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.240b1fc9") ?? "模板属性") },
           h('details', { className: 'dti-setting-section', onToggle: event => setTryoutOpen(event.currentTarget.open) },
-            settingSummary('试写台'),
+            settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.cdfa6a4c") ?? "试写台")),
             h('div', { className: 'dti-setting-body' }, h(PromptTryout, { open: tryoutOpen, config, options, definitions, profile, format }))),
           profile ? h(PromptInputEditor, { inputs: structure.inputs || [], editable, onChange: inputs => editStructure({ inputs }) }) : null,
-          h('details', { className: 'dti-setting-section' }, settingSummary('模板用途', purposeLabel),
-            h('div', { className: 'dti-setting-body' }, promptField('模板用途', h('select', { 'aria-label': '模板用途', style: S.input, disabled: !editable, value: purpose, onChange: event => editStructure({ purpose: event.target.value }) },
-              h('option', { value: 'both' }, '生成与改图'), h('option', { value: 'generate' }, '生成图片'), h('option', { value: 'edit' }, '编辑已有图片'))))),
+          h('details', { className: 'dti-setting-section' }, settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.bd9c9eb1") ?? "模板用途"), purposeLabel),
+            h('div', { className: 'dti-setting-body' }, promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.bd9c9eb1") ?? "模板用途"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.bd9c9eb1") ?? "模板用途"), style: S.input, disabled: !editable, value: purpose, onChange: event => editStructure({ purpose: event.target.value }) },
+              h('option', { value: 'both' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.f25de541") ?? "生成与改图")), h('option', { value: 'generate' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.55e7017a") ?? "生成图片")), h('option', { value: 'edit' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.00097eec") ?? "编辑已有图片")))))),
           profile ? h(PromptScenarioEditor, { structure, editable, onChange: editStructure }) : null,
-          h('details', { className: 'dti-setting-section' }, settingSummary('渠道与工作流', targets.length ? targets.length + ' 项绑定' : '未指定'),
+          h('details', { className: 'dti-setting-section' }, settingSummary((globalThis.__dshTavernT?.("common.ac9facf9") ?? "渠道与工作流"), targets.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.19a7f103", { p0: targets.length }) : (targets.length + ' 项绑定')) : (globalThis.__dshTavernT?.("common.8c577dc7") ?? "未指定")),
             h('div', { className: 'dti-setting-body' },
               editable ? h(PromptStructureTargets, { key: 'targets-' + selected, targets, options, claimed,
                 onChange: targets => editStructure({ targets }) })
-                : h('p', { style: STRUCTURE_MUTED }, '复制此模板后可编辑生成接口。'))),
-          h('details', { className: 'dti-setting-section' }, settingSummary('随机模板', config.randomPromptTemplates ? '已启用' : '未启用'),
+                : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.93692088") ?? "复制此模板后可编辑生成接口。")))),
+          h('details', { className: 'dti-setting-section' }, settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.c71a0e48") ?? "随机模板"), config.randomPromptTemplates ? (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用") : (globalThis.__dshTavernT?.("cardPlugins.8bb38ef0") ?? "未启用")),
             h('div', { className: 'dti-setting-body' },
-            h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.randomPromptTemplates === true, onChange: event => save({ randomPromptTemplates: event.target.checked }) }), '每次生图随机选择模板'),
+            h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.randomPromptTemplates === true, onChange: event => save({ randomPromptTemplates: event.target.checked }) }), (globalThis.__dshTavernT?.("imagePromptWorkspace.a3423a89") ?? "每次生图随机选择模板")),
             config.randomPromptTemplates ? h('div', { style: PROMPT_FIELDS },
               [{ id: '__default__', name: fallback.name }, ...draft.filter(item => item.enabled !== false)].map(item => h('label', { key: item.id, style: S.row },
                 h('input', { type: 'checkbox', checked: !config.randomTemplateIds?.length || config.randomTemplateIds.includes(item.id), onChange: event => {
@@ -6211,38 +6211,38 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   const next = event.target.checked ? [...new Set([...current, item.id])] : current.filter(id => id !== item.id)
                   if (!next.length) return
                   save({ randomTemplateIds: next })
-                } }), item.name || '未命名模板'))) : null)),
-          h('details', { className: 'dti-setting-section', 'aria-label': '模板库' },
-            settingSummary('管理模板', saved.length + ' 套已保存'),
+                } }), item.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.2d93206d") ?? "未命名模板")))) : null)),
+          h('details', { className: 'dti-setting-section', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.fe9e9226") ?? "模板库") },
+            settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.e07b18f6") ?? "管理模板"), (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.e42ffc81", { p0: saved.length }) : (saved.length + ' 套已保存'))),
             h('div', { className: 'dti-setting-body' },
             h('div', { style: S.row, className: 'dti-template-filters' },
-              h('input', { 'aria-label': '搜索模板', placeholder: '搜索模板名或项目', style: S.input, value: query, onChange: event => setQuery(event.target.value) }),
-              h('select', { 'aria-label': '筛选项目', style: S.input, value: projectFilter, onChange: event => setProjectFilter(event.target.value) },
-                h('option', { value: '' }, '全部项目'), h('option', { value: 'builtin' }, '内置'), h('option', { value: 'unfiled' }, '未分组'),
+              h('input', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.05967e47") ?? "搜索模板"), placeholder: (globalThis.__dshTavernT?.("imagePromptWorkspace.bb2e7615") ?? "搜索模板名或项目"), style: S.input, value: query, onChange: event => setQuery(event.target.value) }),
+              h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.ac217801") ?? "筛选项目"), style: S.input, value: projectFilter, onChange: event => setProjectFilter(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.c352e4df") ?? "全部项目")), h('option', { value: 'builtin' }, (globalThis.__dshTavernT?.("common.09ceea76") ?? "内置")), h('option', { value: 'unfiled' }, (globalThis.__dshTavernT?.("cardOrganization.8de957a7") ?? "未分组")),
                 projects.map(project => h('option', { key: project, value: 'project:' + project }, project)))),
             h('ul', { className: 'dti-template-list' }, catalog.length ? catalog.map(item => h('li', { key: item.id },
               h('button', { type: 'button', style: S.tab(selected === item.id), 'aria-pressed': selected === item.id,
                 onClick: () => { select(item.id); setMessage('') } },
-                h('strong', null, item.name || '未命名'),
-                h('small', null, !item.id ? '默认' : item.scope === 'builtin' ? (item.source || '内置') + (item.status === 'experimental' ? ' · 实验' : '') : item.project || '未分组'))))
-              : h('li', { style: STRUCTURE_MUTED }, '没有匹配的模板')),
+                h('strong', null, item.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")),
+                h('small', null, !item.id ? (globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认") : item.scope === 'builtin' ? (item.source || (globalThis.__dshTavernT?.("common.09ceea76") ?? "内置")) + (item.status === 'experimental' ? (globalThis.__dshTavernT?.("imagePromptWorkspace.6f24f134") ?? " · 实验") : '') : item.project || (globalThis.__dshTavernT?.("cardOrganization.8de957a7") ?? "未分组")))))
+              : h('li', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.9b7e509a") ?? "没有匹配的模板"))),
             h('div', { style: S.row, className: 'dti-template-filters' },
-              h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(null, true) }, '新建空白模板')),
+              h('button', { type: 'button', style: buttonStyle, disabled: draft.length >= limit, onClick: () => append(null, true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.8208b3b1") ?? "新建空白模板"))),
           editable ? h('div', { style: S.row, className: 'dti-template-filters' },
-            promptField('模板名称', h('input', { 'aria-label': '预设名称', style: S.input, value: profile.name || '', maxLength: 80, onChange: event => edit({ name: event.target.value }) })),
-            !isDefault ? promptField('项目', h('input', { style: S.input, list: projectListId, value: profile.project || '', placeholder: '选择或新建项目', maxLength: 60,
+            promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.bbc511d0") ?? "模板名称"), h('input', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.a32b088c") ?? "预设名称"), style: S.input, value: profile.name || '', maxLength: 80, onChange: event => edit({ name: event.target.value }) })),
+            !isDefault ? promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.22336e6b") ?? "项目"), h('input', { style: S.input, list: projectListId, value: profile.project || '', placeholder: (globalThis.__dshTavernT?.("imagePromptWorkspace.5ac43690") ?? "选择或新建项目"), maxLength: 60,
               onChange: event => { if (projectFilter) setProjectFilter(''); edit({ project: event.target.value }) } })) : null,
             h('datalist', { id: projectListId }, projects.map(project => h('option', { key: project, value: project })))) : null,
           h('details', { className: 'dti-template-filters' },
-            h('summary', { style: PROMPT_DISCLOSURE }, '导入与导出'),
-            h('textarea', { 'aria-label': '导入预设 JSON', value: importText, style: promptArea(64), onChange: event => setImportText(event.target.value) }),
+            h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.db7d8abd") ?? "导入与导出")),
+            h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.03d3d39e") ?? "导入预设 JSON"), value: importText, style: promptArea(64), onChange: event => setImportText(event.target.value) }),
             h('div', { style: S.row },
-              h('button', { type: 'button', style: buttonStyle, disabled: !importText.trim(), onClick: () => importPresets() }, '导入 JSON'),
-              h('label', { className: 'dti-workbench-file', style: buttonStyle }, '导入文件', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模板文件', onChange: async event => {
-                const file = event.target.files?.[0]; event.target.value = ''; if (file) { try { importPresets(await file.text()) } catch (error) { setMessage('导入失败：' + error.message) } }
+              h('button', { type: 'button', style: buttonStyle, disabled: !importText.trim(), onClick: () => importPresets() }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d2045dd3") ?? "导入 JSON")),
+              h('label', { className: 'dti-workbench-file', style: buttonStyle }, (globalThis.__dshTavernT?.("imagePromptWorkspace.8fb6f00e") ?? "导入文件"), h('input', { type: 'file', accept: '.json,application/json', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.a1ce4928") ?? "导入模板文件"), onChange: async event => {
+                const file = event.target.files?.[0]; event.target.value = ''; if (file) { try { importPresets(await file.text()) } catch (error) { setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error.message }) : ('导入失败：' + error.message))) } }
               } })),
-              profile ? h('button', { type: 'button', style: buttonStyle, onClick: () => exportPresets([profile]) }, '导出当前模板') : null,
-              h('button', { type: 'button', style: buttonStyle, disabled: !draft.length, onClick: () => exportPresets() }, '导出 JSON'))))))) : null)
+              profile ? h('button', { type: 'button', style: buttonStyle, onClick: () => exportPresets([profile]) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.5db10bf0") ?? "导出当前模板")) : null,
+              h('button', { type: 'button', style: buttonStyle, disabled: !draft.length, onClick: () => exportPresets() }, (globalThis.__dshTavernT?.("imagePromptWorkspace.3b9ec1c4") ?? "导出 JSON")))))))) : null)
     }
 
     const PROMPT_TRIAL_SCENE = 'A traveler in a rust-colored coat waits on a rain-soaked train platform at dusk.'
@@ -6323,7 +6323,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             setPlan({ sourceKey, plans: result.plans, entryMatches: result.entryMatches, sceneTerms: result.sceneTerms, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
             const first = result.plans?.find(item => item.prompts && !item.subjectsError)
             if (submitImage) {
-              if (!first) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || '模型没有返回可用的提示词')
+              if (!first) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || (globalThis.__dshTavernT?.("imageSettings.5a7289ae") ?? "模型没有返回可用的提示词"))
               const { sessionId, agent, forceFresh, ...drawingInput } = input
               const appliedStyle = styleId || first.styleId
               const planned = { ...drawingInput, text: first.prompts, ...(appliedStyle ? { tryoutStyle: appliedStyle } : {}), ...plannedPromptFields(first) }
@@ -6337,7 +6337,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               setPreview({ payload: key, compare, ...compiled })
               setScenePlan({ ...first, sourceKey })
               const token = compiled.result?.token
-              if (!token) throw new Error('没有取得试出图预览')
+              if (!token) throw new Error((globalThis.__dshTavernT?.("imagePromptWorkspace.a229c8dd") ?? "没有取得试出图预览"))
               const retry = retryAgentDraw.current
               const requestId = retry?.sourceKey === sourceKey && retry.token === token ? retry.requestId : newPromptTryoutId()
               retryAgentDraw.current = { sourceKey, token, requestId }
@@ -6411,102 +6411,102 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         return h('div', { className: 'dti-tryout-output', 'aria-label': title },
           h('div', { className: 'dti-structure-heading' },
             h('strong', null, title), h('button', { type: 'button', style: buttonStyle, disabled: !ready, onClick: () => copyResult(result, key) },
-              copied === payload + key ? '已复制' : '复制提示词')),
-          h('div', { className: 'dti-tryout-meta' }, [result.target, formatLabel, result.template || '无模板',
-            result.referenceCount ? '参考图 ' + result.referenceCount + ' 张' : '文生图'].filter(Boolean).join(' · ')),
+              copied === payload + key ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("imagePromptWorkspace.57459c07") ?? "复制提示词"))),
+          h('div', { className: 'dti-tryout-meta' }, [result.target, formatLabel, result.template || (globalThis.__dshTavernT?.("imagePromptWorkspace.79a094de") ?? "无模板"),
+            result.referenceCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.49d63519", { p0: result.referenceCount }) : ('参考图 ' + result.referenceCount + ' 张')) : (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")].filter(Boolean).join(' · ')),
           h('div', { className: 'dti-tryout-text' },
-            h('strong', null, '正面提示词'), h('pre', null, result.positive || '空'),
-            result.negative ? h('details', null, h('summary', null, '负面提示词'), h('pre', null, result.negative)) : null),
+            h('strong', null, (globalThis.__dshTavernT?.("common.dee4af59") ?? "正面提示词")), h('pre', null, result.positive || (globalThis.__dshTavernT?.("mvuVariables.82ca4a6b") ?? "空")),
+            result.negative ? h('details', null, h('summary', null, (globalThis.__dshTavernT?.("common.0abf4d86") ?? "负面提示词")), h('pre', null, result.negative)) : null),
           result.combined && result.combined !== result.positive ? h('details', { className: 'dti-tryout-meta' },
-            h('summary', null, '查看渠道实际发送的单段文本'), h('pre', null, result.combined)) : null,
-          h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '查看组装明细'),
+            h('summary', null, (globalThis.__dshTavernT?.("imagePromptWorkspace.3af6edd5") ?? "查看渠道实际发送的单段文本")), h('pre', null, result.combined)) : null,
+          h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.ff4459e0") ?? "查看组装明细")),
             h(PromptEntryMatches, { matches: result.entryMatches }), h(PromptAssemblyTrace, { result })),
-          result.hits?.length ? h('div', { className: 'dti-tryout-meta' }, '人物库匹配：' + [...new Set(result.hits)].join('、')) : null)
+          result.hits?.length ? h('div', { className: 'dti-tryout-meta' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.0dc56265", { p0: [...new Set(result.hits)].join('、') }) : ('人物库匹配：' + [...new Set(result.hits)].join('、')))) : null)
       }
-      return h('section', { className: 'dti-prompt-tryout', 'aria-label': '提示词试写台' },
+      return h('section', { className: 'dti-prompt-tryout', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.38c2891c") ?? "提示词试写台") },
         h('div', { className: 'dti-tryout-header' },
-          h('strong', null, '试写台'),
-          h('span', { style: STRUCTURE_MUTED }, profile?.name || '模块化模板')),
+          h('strong', null, (globalThis.__dshTavernT?.("imagePromptWorkspace.cdfa6a4c") ?? "试写台")),
+          h('span', { style: STRUCTURE_MUTED }, profile?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板"))),
         h('div', { className: 'dti-tryout-grid' },
           h('div', { className: 'dti-tryout-inputs' },
             (profile?.structure?.inputs || []).map(input => promptField(input.label || input.key,
-              h('input', { 'aria-label': '试写输入 ' + input.key, style: S.input, value: inputs[input.key] ?? input.default ?? '', maxLength: 2000,
+              h('input', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.b729d2dc", { p0: input.key }) : ('试写输入 ' + input.key)), style: S.input, value: inputs[input.key] ?? input.default ?? '', maxLength: 2000,
                 required: input.required, onChange: event => setInputs(current => ({ ...current, [input.key]: event.target.value })) }))),
 
-            promptField('测试场景', h('textarea', { 'aria-label': '测试场景', style: promptArea(112), value: scene, maxLength: 8000,
-              placeholder: '贴一段正文试规划，或输入场景预览提示词', onChange: event => { setScene(event.target.value); setCopied('') } })),
-            h(ReferenceImageEditor, { value: { referenceImage: reference }, label: '本次', heading: '', consistency: false,
+            promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.7f97e409") ?? "测试场景"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.7f97e409") ?? "测试场景"), style: promptArea(112), value: scene, maxLength: 8000,
+              placeholder: (globalThis.__dshTavernT?.("imagePromptWorkspace.4b7bcd3e") ?? "贴一段正文试规划，或输入场景预览提示词"), onChange: event => { setScene(event.target.value); setCopied('') } })),
+            h(ReferenceImageEditor, { value: { referenceImage: reference }, label: (globalThis.__dshTavernT?.("imagePromptWorkspace.7fd47e10") ?? "本次"), heading: '', consistency: false,
               temporary: true, onUploadingChange: setUploading, onChange: patch => setReference(patch.referenceImage || null) }),
             h(TryoutSceneTerms, { entries: config.promptEntries || [], scene, onInsert: append }),
             h('div', { className: 'dti-tryout-controls' },
               agent && config.promptWorkbenchDraw ? h('button', { type: 'button', className: 'dti-primary',
-                disabled: !payload || uploading || planning || Boolean(draw?.busy || running), onClick: () => tryPlan(false, true) }, 'Agent 生图') : null,
-              h('button', { type: 'button', style: S.tab(true), disabled: !payload || uploading || planning || Boolean(draw?.busy), onClick: () => tryPlan() }, planning ? '生成中…' : '生成提示词'),
-              plan?.sourceKey === sourceKey && !plan.error ? h('small', { role: 'status' }, (plan.elapsedMs / 1000).toFixed(2) + ' 秒' + (plan.cached ? ' · 已复用结果' : '')) : null,
-              !scene.trim() ? h('select', { 'aria-label': '填入试写案例', style: S.input, value: '', onChange: event => setScene(event.target.value) },
-                h('option', { value: '', disabled: true }, '填入试写案例'),
-                h('option', { value: PROMPT_TRIAL_SCENE }, '剧情插画 · 雨夜站台'),
-                h('option', { value: 'A head-and-shoulders portrait with side lighting, a plain slate backdrop, and a clearly visible silhouette.' }, '人物立绘 · 侧光半身像'),
-                h('option', { value: 'A quiet teahouse interior, warm window light across empty wooden tables, wide shot.' }, '舞台背景 · 午后茶馆')) : null,
-              people.length ? h('select', { 'aria-label': '插入人物', style: S.input, value: '',
+                disabled: !payload || uploading || planning || Boolean(draw?.busy || running), onClick: () => tryPlan(false, true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.1cbe56d2") ?? "Agent 生图")) : null,
+              h('button', { type: 'button', style: S.tab(true), disabled: !payload || uploading || planning || Boolean(draw?.busy), onClick: () => tryPlan() }, planning ? (globalThis.__dshTavernT?.("common.3a98deb0") ?? "生成中…") : (globalThis.__dshTavernT?.("imagePromptWorkspace.062dc187") ?? "生成提示词")),
+              plan?.sourceKey === sourceKey && !plan.error ? h('small', { role: 'status' }, (plan.elapsedMs / 1000).toFixed(2) + (globalThis.__dshTavernT?.("common.d9ad5055") ?? " 秒") + (plan.cached ? (globalThis.__dshTavernT?.("imagePromptWorkspace.9346185d") ?? " · 已复用结果") : '')) : null,
+              !scene.trim() ? h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.efcae1b2") ?? "填入试写案例"), style: S.input, value: '', onChange: event => setScene(event.target.value) },
+                h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imagePromptWorkspace.efcae1b2") ?? "填入试写案例")),
+                h('option', { value: PROMPT_TRIAL_SCENE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.dda399dc") ?? "剧情插画 · 雨夜站台")),
+                h('option', { value: 'A head-and-shoulders portrait with side lighting, a plain slate backdrop, and a clearly visible silhouette.' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.538d91a1") ?? "人物立绘 · 侧光半身像")),
+                h('option', { value: 'A quiet teahouse interior, warm window light across empty wooden tables, wide shot.' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d54c6b57") ?? "舞台背景 · 午后茶馆"))) : null,
+              people.length ? h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.d70909eb") ?? "插入人物"), style: S.input, value: '',
                 onChange: event => insert(people[Number(event.target.value)], 'person') },
-                h('option', { value: '', disabled: true }, '插入人物'), people.map((item, index) => h('option', { key: index, value: index }, item.name))) : null,
-              clothes.length ? h('select', { 'aria-label': '插入通用服装', style: S.input, value: '',
+                h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d70909eb") ?? "插入人物")), people.map((item, index) => h('option', { key: index, value: index }, item.name))) : null,
+              clothes.length ? h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.c48cda6e") ?? "插入通用服装"), style: S.input, value: '',
                 onChange: event => insert(clothes[Number(event.target.value)], 'outfit') },
-                h('option', { value: '', disabled: true }, '插入通用服装'), clothes.map((item, index) => h('option', { key: index, value: index }, item.name))) : null,
+                h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imagePromptWorkspace.c48cda6e") ?? "插入通用服装")), clothes.map((item, index) => h('option', { key: index, value: index }, item.name))) : null,
               (ready?.result?.promptMode || format) === 'structured' && blocks.length ? h('button', { type: 'button', style: buttonStyle,
-                onClick: () => append(blocks.map(block => '【' + block.title.trim() + '】\n').join('\n')) }, '插入分节标题') : null),
-            h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '更多选项'),
+                onClick: () => append(blocks.map(block => '【' + block.title.trim() + '】\n').join('\n')) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d61cdbe3") ?? "插入分节标题")) : null),
+            h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("common.dfd99945") ?? "更多选项")),
             h('div', { className: 'dti-tryout-controls' },
-              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: useSubject, onChange: event => setUseSubject(event.target.checked) }), '本次改选角色与服装'),
+              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: useSubject, onChange: event => setUseSubject(event.target.checked) }), (globalThis.__dshTavernT?.("imagePromptWorkspace.0aa9cc82") ?? "本次改选角色与服装")),
               useSubject ? h(PromptSubjectFields, { value: subject, definitions, onChange: patch => setSubject(current => ({ ...current, ...patch })) }) : null,
-              promptField('试写目标', h('select', { 'aria-label': '试写目标', style: S.input, value: targetKey, onChange: event => setTarget(event.target.value) },
-                h('option', { value: '' }, '当前生图设置'),
+              promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.5d1b9e15") ?? "试写目标"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.5d1b9e15") ?? "试写目标"), style: S.input, value: targetKey, onChange: event => setTarget(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.f8ee88e2") ?? "当前生图设置")),
                 options.map(item => h('option', { key: item.kind + ':' + item.id, value: item.kind + ':' + item.id },
-                  (item.kind === 'workflow' ? '工作流 · ' : '') + item.label)))),
-              promptField('试写模式', h('select', { 'aria-label': '试写模式', style: S.input, value: generationMode, onChange: event => setGenerationMode(event.target.value) },
-                h('option', { value: '' }, '跟随设置'), h('option', { value: 'text' }, '文生图'),
-                h('option', { value: 'auto' }, '自动'), h('option', { value: 'reference' }, '参考图'))),
-              promptField('对照', h('select', { 'aria-label': '对照', style: S.input, value: compare, onChange: event => setCompare(event.target.value) },
-                h('option', { value: '' }, '不对照'), h('option', { value: 'saved' }, '该目标已保存配置'))),
-              styles.length ? promptField('画风预设', h('select', { 'aria-label': '试写画风', style: S.input, value: styleId, onChange: event => setStyleId(event.target.value) },
-                h('option', { value: '' }, '跟随设置'), styles.map(item => h('option', { key: item.id, value: item.id }, item.name)))) : null,
-              h(PromptUsageField, { label: '试写用途', value: usage, allowAll: false, onChange: setUsage })))),
+                  (item.kind === 'workflow' ? (globalThis.__dshTavernT?.("imagePromptWorkspace.e9ab7e32") ?? "工作流 · ") : '') + item.label)))),
+              promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.81580e06") ?? "试写模式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.81580e06") ?? "试写模式"), style: S.input, value: generationMode, onChange: event => setGenerationMode(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.9797a127") ?? "跟随设置")), h('option', { value: 'text' }, (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")),
+                h('option', { value: 'auto' }, (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")), h('option', { value: 'reference' }, (globalThis.__dshTavernT?.("common.5149ae9c") ?? "参考图")))),
+              promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.d36792e9") ?? "对照"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.d36792e9") ?? "对照"), style: S.input, value: compare, onChange: event => setCompare(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.2dafc877") ?? "不对照")), h('option', { value: 'saved' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.dcf372e7") ?? "该目标已保存配置")))),
+              styles.length ? promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.187d75cf") ?? "画风预设"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.bdf74147") ?? "试写画风"), style: S.input, value: styleId, onChange: event => setStyleId(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.9797a127") ?? "跟随设置")), styles.map(item => h('option', { key: item.id, value: item.id }, item.name)))) : null,
+              h(PromptUsageField, { label: (globalThis.__dshTavernT?.("imagePromptWorkspace.d31012d9") ?? "试写用途"), value: usage, allowAll: false, onChange: setUsage })))),
           h('div', { className: 'dti-tryout-results', 'aria-busy': Boolean(payload && !ready) },
-            !config.promptWorkbench ? h('div', { className: 'dti-tryout-empty' }, '重新打开 DSH NEXT 后可使用试写。')
-              : !payload ? h('div', { className: 'dti-tryout-empty' }, '填写场景后，这里会显示拼接结果。')
+            !config.promptWorkbench ? h('div', { className: 'dti-tryout-empty' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.a3d0f5af") ?? "重新打开 DSH NEXT 后可使用试写。"))
+              : !payload ? h('div', { className: 'dti-tryout-empty' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.36c54537") ?? "填写场景后，这里会显示拼接结果。"))
                 : ready?.error ? h('div', { className: 'dti-tryout-empty', role: 'status' }, ready.error)
                   : h(React.Fragment, null,
-                    !ready ? h('div', { className: 'dti-tryout-meta', role: 'status' }, '正在更新提示词…') : null,
-                    shown?.result ? output('最终提示词', shown.result, 'draft') : null,
+                    !ready ? h('div', { className: 'dti-tryout-meta', role: 'status' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.128604ee") ?? "正在更新提示词…")) : null,
+                    shown?.result ? output((globalThis.__dshTavernT?.("imagePromptWorkspace.9f92f466") ?? "最终提示词"), shown.result, 'draft') : null,
                     shown?.comparison && shown.compare === compare ? h(React.Fragment, null,
                         shown.result.positive === shown.comparison.positive && shown.result.negative === shown.comparison.negative && shown.result.combined === shown.comparison.combined
-                          ? h('div', { className: 'dti-tryout-meta', role: 'status' }, '两边的提示词一致') : null,
-                        output('已保存配置', shown.comparison, 'compare')) : null))),
-        plan?.sourceKey === sourceKey ? h('details', { className: 'dti-tryout-output', 'aria-label': '模型原稿' },
-          h('summary', { style: PROMPT_DISCLOSURE }, '模型原稿'),
+                          ? h('div', { className: 'dti-tryout-meta', role: 'status' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4c4d69c2") ?? "两边的提示词一致")) : null,
+                        output((globalThis.__dshTavernT?.("imagePromptWorkspace.038f5a0f") ?? "已保存配置"), shown.comparison, 'compare')) : null))),
+        plan?.sourceKey === sourceKey ? h('details', { className: 'dti-tryout-output', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.431212b6") ?? "模型原稿") },
+          h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.431212b6") ?? "模型原稿")),
           h(PromptEntryMatches, { matches: plan.entryMatches }),
-          h(PromptEntryMatches, { matches: plan.sceneTerms, label: '场景参考词条' }),
+          h(PromptEntryMatches, { matches: plan.sceneTerms, label: (globalThis.__dshTavernT?.("imagePromptWorkspace.31f51fbf") ?? "场景参考词条") }),
           h(PromptAssemblyTrace, { result: plan }),
           plan.cached ? h('div', { style: S.row },
-            h('span', { style: STRUCTURE_MUTED }, '已复用相同输入的规划结果'),
-            h('button', { type: 'button', style: buttonStyle, onClick: () => tryPlan(true) }, '重新规划')) : null,
+            h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.62185adf") ?? "已复用相同输入的规划结果")),
+            h('button', { type: 'button', style: buttonStyle, onClick: () => tryPlan(true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.c4a314cf") ?? "重新规划"))) : null,
           plan.error ? h('p', { role: 'status' }, plan.error) : plan.plans?.map((item, index) => h('div', { key: index, className: 'dti-tryout-text' },
-            h('strong', null, item.title || '规划结果'),
-            item.mount ? h('div', null, '挂载句：' + item.mount) : null,
+            h('strong', null, item.title || (globalThis.__dshTavernT?.("imagePromptWorkspace.500c71f7") ?? "规划结果")),
+            item.mount ? h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.fbe01e71", { p0: item.mount }) : ('挂载句：' + item.mount))) : null,
             h('pre', null, item.prompts),
             item.characters?.map((person, i) => h('pre', { key: i }, person.prompt)),
             item.subjectsError ? h('div', { role: 'status' }, item.subjectsError) : null,
-            item.prompts ? h('button', { type: 'button', style: buttonStyle, disabled: Boolean(item.subjectsError), onClick: () => setScenePlan({ ...item, sourceKey }) }, '采用这张') : null))) : null,
+            item.prompts ? h('button', { type: 'button', style: buttonStyle, disabled: Boolean(item.subjectsError), onClick: () => setScenePlan({ ...item, sourceKey }) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4f850c38") ?? "采用这张")) : null))) : null,
         config.promptWorkbenchDraw && (ready?.result?.token || draw) ? h('div', { className: 'dti-tryout-inputs' },
           h('div', { className: 'dti-tryout-controls' },
             h('button', { type: 'button', style: S.tab(true), disabled: !ready?.result?.token || Boolean(draw?.busy || running), onClick: () => drawOne(false) },
-              draw?.busy || running ? '正在试出图…' : '试出图'),
-            profile?.structure?.blocks?.some(block => block.kind === 'mechanism' && block.enabled !== false) ? h('button', { type: 'button', style: S.tab(true), disabled: !ready?.result?.token || Boolean(draw?.busy || running), onClick: () => drawOne(true) }, '运行生成机制') : null,
-            draw?.jobs?.length > 1 ? h('span', { role: 'status', style: STRUCTURE_MUTED }, '已登记 ' + draw.jobs.length + ' 张，可在游玩画廊查看进度和结果') : null,
-            h('span', { style: STRUCTURE_MUTED }, '使用所选渠道，可能计费。图片保存到游玩画廊。')),
+              draw?.busy || running ? (globalThis.__dshTavernT?.("imagePromptWorkspace.2daf8e3f") ?? "正在试出图…") : (globalThis.__dshTavernT?.("imagePromptWorkspace.cce90ce0") ?? "试出图")),
+            profile?.structure?.blocks?.some(block => block.kind === 'mechanism' && block.enabled !== false) ? h('button', { type: 'button', style: S.tab(true), disabled: !ready?.result?.token || Boolean(draw?.busy || running), onClick: () => drawOne(true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.b5cda442") ?? "运行生成机制")) : null,
+            draw?.jobs?.length > 1 ? h('span', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.9f20165f", { p0: draw.jobs.length }) : ('已登记 ' + draw.jobs.length + ' 张，可在游玩画廊查看进度和结果'))) : null,
+            h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d8aae98b") ?? "使用所选渠道，可能计费。图片保存到游玩画廊。"))),
           draw?.error || job?.error ? h('div', { role: 'status', style: STRUCTURE_MUTED }, draw?.error || job.error) : null,
-          job?.state === 'done' ? h('img', { src: BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1', alt: '试出图结果',
+          job?.state === 'done' ? h('img', { src: BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1', alt: (globalThis.__dshTavernT?.("imagePromptWorkspace.ba7fc849") ?? "试出图结果"),
             style: { maxWidth: '100%', maxHeight: 420, objectFit: 'contain', justifySelf: 'start' } }) : null) : null)
     }
 
@@ -6523,20 +6523,20 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setNote('')
         try {
           const result = await save({ [key]: checked })
-          if (!result) throw new Error('设置保存失败，请重试')
+          if (!result) throw new Error((globalThis.__dshTavernT?.("imagePromptWorkspace.515515bb") ?? "设置保存失败，请重试"))
         } catch (error) { setNote(String(error?.message || error)) }
         finally { setPending(null) }
       }
-      const help = !backgroundAvailable ? '当前酒馆不支持配图后台任务。'
-        : '开启后，手动配图点击即走后台。自动配图可并入变量结算，结算完成后启动。'
+      const help = !backgroundAvailable ? (globalThis.__dshTavernT?.("imagePromptWorkspace.bf96d52d") ?? "当前酒馆不支持配图后台任务。")
+        : (globalThis.__dshTavernT?.("imagePromptWorkspace.0a027315") ?? "开启后，手动配图点击即走后台。自动配图可并入变量结算，结算完成后启动。")
       const toggle = (key, label, checked, disabled = false, describedBy) => h('label', { className: 'dti-switch-row' }, label,
         h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: pending?.[key] ?? checked,
           disabled: Boolean(pending) || disabled, 'aria-describedby': describedBy,
           onChange: event => change(key, event.target.checked) }))
-      return h('details', { className: 'dti-setting-section' }, settingSummary('Agent 生图', agentEnabled ? '已启用' : '已关闭'),
-        h('div', { role: 'group', className: 'dti-setting-body', 'aria-label': '正文配图' },
-          toggle('storyImageAgentEnabled', '启用 Agent 生图', agentEnabled),
-          toggle('storyImageInBackground', '并入后台任务', backgroundEnabled, !backgroundAvailable, id),
+      return h('details', { className: 'dti-setting-section' }, settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.1cbe56d2") ?? "Agent 生图"), agentEnabled ? (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")),
+        h('div', { role: 'group', className: 'dti-setting-body', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.402b5276") ?? "正文配图") },
+          toggle('storyImageAgentEnabled', (globalThis.__dshTavernT?.("imagePromptWorkspace.e08c80eb") ?? "启用 Agent 生图"), agentEnabled),
+          toggle('storyImageInBackground', (globalThis.__dshTavernT?.("imagePromptWorkspace.852c2110") ?? "并入后台任务"), backgroundEnabled, !backgroundAvailable, id),
           h('small', { id }, help),
           note ? h('p', { role: 'status' }, note) : null))
     }
@@ -6545,22 +6545,22 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const [quality, setQuality] = React.useState(null)
       const [background, setBackground] = React.useState(null)
       return h('details', { className: 'dti-setting-section' },
-        settingSummary('图片输出', config.jpegOutput ? 'PNG 转 JPEG' : '保留原格式'),
+        settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.66532420") ?? "图片输出"), config.jpegOutput ? (globalThis.__dshTavernT?.("imagePromptWorkspace.ca4fc940") ?? "PNG 转 JPEG") : (globalThis.__dshTavernT?.("imagePromptWorkspace.dba0f176") ?? "保留原格式")),
         h('div', { className: 'dti-setting-body' },
           h('label', { style: S.row }, h('input', { type: 'checkbox', checked: config.jpegOutput === true,
-            onChange: event => save({ jpegOutput: event.target.checked }) }), '将 PNG 转为 JPEG'),
+            onChange: event => save({ jpegOutput: event.target.checked }) }), (globalThis.__dshTavernT?.("imagePromptWorkspace.12ac9a91") ?? "将 PNG 转为 JPEG")),
           config.jpegOutput ? h('div', { style: S.row },
-            promptField('JPEG 质量', h('input', { type: 'number', min: 50, max: 100, style: { ...S.input, width: 85 },
+            promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.3a95add5") ?? "JPEG 质量"), h('input', { type: 'number', min: 50, max: 100, style: { ...S.input, width: 85 },
               value: quality ?? config.jpegQuality ?? 88, onChange: event => setQuality(event.target.value) })),
-            promptField('透明底色', h('input', { type: 'color', value: background ?? config.jpegBackground ?? '#ffffff',
+            promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.2a7181c5") ?? "透明底色"), h('input', { type: 'color', value: background ?? config.jpegBackground ?? '#ffffff',
               onChange: event => setBackground(event.target.value) })),
-            h('button', { type: 'button', style: buttonStyle, onClick: () => save({ jpegQuality: quality ?? config.jpegQuality, jpegBackground: background ?? config.jpegBackground }) }, '保存输出设置')) : null))
+            h('button', { type: 'button', style: buttonStyle, onClick: () => save({ jpegQuality: quality ?? config.jpegQuality, jpegBackground: background ?? config.jpegBackground }) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.6e338e13") ?? "保存输出设置"))) : null))
     }
 
     function CardStudioSettings({ cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }) {
       return h('div', { style: PROMPT_FIELDS },
         h('label', { className: 'dti-switch-row' },
-          '启用卡片生图', h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', 'aria-label': '启用卡片生图',
+          (globalThis.__dshTavernT?.("imagePromptWorkspace.51760291") ?? "启用卡片生图"), h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.51760291") ?? "启用卡片生图"),
             disabled: cardToggleBusy || cardEnabled === null, checked: cardEnabled === true, onChange: event => toggleCardStudio(event.target.checked) })),
         cardToggleNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, cardToggleNote) : null)
     }
@@ -6569,18 +6569,18 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const templates = (config.promptPresets || []).filter(item => item.enabled !== false && item.structure?.blocks?.length && item.structure.purpose !== 'edit')
         .concat((config.promptPresetLibrary || []).filter(item => item.registered || item.id?.startsWith('galgame-')))
       const selected = templates.some(item => item.id === config.activePromptPreset) ? config.activePromptPreset : ''
-      return h('section', { 'aria-label': '生图模板绑定', style: { marginBottom: 14 } },
-        h('div', { style: { ...S.row, alignItems: 'end' } }, promptField('生图使用的模板', h('select', { 'aria-label': '生图使用的模板', style: S.input,
+      return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.fa6f73dd") ?? "生图模板绑定"), style: { marginBottom: 14 } },
+        h('div', { style: { ...S.row, alignItems: 'end' } }, promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.ffd57bd5") ?? "生图使用的模板"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.ffd57bd5") ?? "生图使用的模板"), style: S.input,
           value: config.randomPromptTemplates ? '__random__' : selected,
           onChange: event => event.target.value === '__random__' ? save({ randomPromptTemplates: true }) : save({ activePromptPreset: event.target.value, randomPromptTemplates: false }) },
-          h('option', { value: '' }, config.promptDefault?.name || '模块化模板'),
-          templates.map(item => h('option', { key: item.id, value: item.id }, (item.name || '未命名模板') + (item.registered ? ' · ' + item.source : '') + (item.status === 'experimental' ? ' · 实验' : ''))),
-          h('option', { value: '__random__' }, '随机模板'))),
-          h('button', { type: 'button', style: buttonStyle, onClick: () => onEdit(selected) }, '编辑模板')),
+          h('option', { value: '' }, config.promptDefault?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板")),
+          templates.map(item => h('option', { key: item.id, value: item.id }, (item.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.2d93206d") ?? "未命名模板")) + (item.registered ? ' · ' + item.source : '') + (item.status === 'experimental' ? (globalThis.__dshTavernT?.("imagePromptWorkspace.6f24f134") ?? " · 实验") : ''))),
+          h('option', { value: '__random__' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.c71a0e48") ?? "随机模板")))),
+          h('button', { type: 'button', style: buttonStyle, onClick: () => onEdit(selected) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.f5b7afe7") ?? "编辑模板"))),
         // The current card paints its pictures in its own 画风 (set on the card or its 自动素材 pack): only the style part of
         // the template above changes for it; 「跟随配图插件」 on the card gives this choice back.
-        config.cardImageStyle ? h('div', { role: 'note', style: STRUCTURE_MUTED, title: '这张卡配的插图用它自己的画风，只替换模板里的画风段；在人物卡详情里把画风改成「跟随配图插件」就用这里的选择。' },
-          '本卡：' + config.cardImageStyle.name + '（来自' + (config.cardImageStyle.from === 'pack' ? '素材包' : '卡') + '）') : null)
+        config.cardImageStyle ? h('div', { role: 'note', style: STRUCTURE_MUTED, title: (globalThis.__dshTavernT?.("imagePromptWorkspace.2390f66a") ?? "这张卡配的插图用它自己的画风，只替换模板里的画风段；在人物卡详情里把画风改成「跟随配图插件」就用这里的选择。") },
+          (globalThis.__dshTavernT?.("imagePromptWorkspace.e2bcc2d4") ?? "本卡：") + config.cardImageStyle.name + (globalThis.__dshTavernT?.("imagePromptWorkspace.73e57d90") ?? "（来自") + (config.cardImageStyle.from === 'pack' ? (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") : (globalThis.__dshTavernT?.("imagePromptWorkspace.9419fd04") ?? "卡")) + '）') : null)
     }
     function PresetTextField({ value, multiline, placeholder, style, ariaLabel, onCommit }) {
       const ref = React.useRef(null)
@@ -6620,9 +6620,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         return
       }
       const source = trigger?.querySelector('img:not([hidden])')
-      openImageOverlay({ open: true, index, note: label + ' · 画风示例图', source,
+      openImageOverlay({ open: true, index, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.bcb9a885", { p0: label }) : (label + ' · 画风示例图')), source,
         key: samples[index].id, launchBox: source?.getBoundingClientRect(),
-        images: samples.map(item => ({ key: item.id, url: presetSampleUrl(item.id), alt: item.name || '画风示例图' })) })
+        images: samples.map(item => ({ key: item.id, url: presetSampleUrl(item.id), alt: item.name || (globalThis.__dshTavernT?.("imagePromptStyle.1f2413af") ?? "画风示例图") })) })
     }
 
     /** 画风示例图：字节存在本机 reference-images/，画风预设里只记 descriptor（id / mediaType / name / byteLength）。 */
@@ -6636,7 +6636,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const readAsDataUrl = file => new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result || ''))
-        reader.onerror = () => reject(new Error('无法读取 ' + file.name))
+        reader.onerror = () => reject(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.a01b8b2b", { p0: file.name }) : ('无法读取 ' + file.name))))
         reader.readAsDataURL(file)
       })
       async function upload(event) {
@@ -6660,21 +6660,21 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             })
             if (request !== epoch.current) return
             const image = result?.referenceImage
-            if (!result?.ok || !/^[a-f0-9]{64}$/i.test(String(image?.id || ''))) throw new Error(result?.error || ('服务器没有返回有效的图片：' + file.name))
+            if (!result?.ok || !/^[a-f0-9]{64}$/i.test(String(image?.id || ''))) throw new Error(result?.error || ((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.0a65117e", { p0: file.name }) : ('服务器没有返回有效的图片：' + file.name))))
             if (!list.some(item => item.id === image.id) && !added.some(item => item.id === image.id)) {
               added.push({ id: image.id, mediaType: image.mediaType, name: image.name, byteLength: image.byteLength })
             }
           }
           if (added.length && !await onChange(current => [...current, ...added.filter(item => !current.some(old => old.id === item.id))].slice(0, PRESET_SAMPLE_LIMIT))) {
-            throw new Error('画风示例图未保存')
+            throw new Error((globalThis.__dshTavernT?.("imagePromptStyle.bb4dca63") ?? "画风示例图未保存"))
           }
           if (request !== epoch.current) return
           setNote([
-            added.length ? '已加入 ' + added.length + ' 张示例图' : '',
-            skipped ? '跳过 ' + skipped + ' 张（只收 PNG / JPEG / WebP，单张 32 MiB 以内，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张）' : '',
-          ].filter(Boolean).join('；') || '没有可用的图片')
+            added.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.5ff328aa", { p0: added.length }) : ('已加入 ' + added.length + ' 张示例图')) : '',
+            skipped ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.886cc515", { p0: skipped, p1: PRESET_SAMPLE_LIMIT }) : ('跳过 ' + skipped + ' 张（只收 PNG / JPEG / WebP，单张 32 MiB 以内，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张）')) : '',
+          ].filter(Boolean).join('；') || (globalThis.__dshTavernT?.("imagePromptStyle.474ea118") ?? "没有可用的图片"))
         } catch (error) {
-          if (request === epoch.current) setNote('上传失败：' + (error?.message || error))
+          if (request === epoch.current) setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1c94424c", { p0: error?.message || error }) : ('上传失败：' + (error?.message || error))))
         } finally { if (request === epoch.current) setBusy(false) }
       }
       const remove = async id => {
@@ -6683,26 +6683,26 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const saved = await onChange(current => current.filter(item => item.id !== id))
         if (request !== epoch.current) return
         setBusy(false)
-        setNote(saved ? '已移除这张示例图；图片文件仍留在本机' : '移除示例图失败')
+        setNote(saved ? (globalThis.__dshTavernT?.("imagePromptStyle.04699ecc") ?? "已移除这张示例图；图片文件仍留在本机") : (globalThis.__dshTavernT?.("imagePromptStyle.a97d6861") ?? "移除示例图失败"))
       }
-      return h('div', { className: 'dti-style-sample-editor', 'aria-label': (label || '画风') + '示例图' },
+      return h('div', { className: 'dti-style-sample-editor', 'aria-label': (label || (globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")) + (globalThis.__dshTavernT?.("imagePromptStyle.abbe7226") ?? "示例图") },
         list.length ? h('div', { className: 'dti-style-sample-strip' },
           list.map((item, at) => h('div', { key: item.id },
             h('button', {
               type: 'button', className: 'dti-style-sample-image', onClick: event => previewPresetSamples(list, label, at, event.currentTarget),
-              title: '点开看大图（← → 翻页，滚轮缩放）', 'aria-label': '查看示例图 ' + (item.name || (at + 1)),
+              title: (globalThis.__dshTavernT?.("imagePromptStyle.6c2d66e8") ?? "点开看大图（← → 翻页，滚轮缩放）"), 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.445f0f2d", { p0: item.name || (at + 1) }) : ('查看示例图 ' + (item.name || (at + 1)))),
             },
               h('img', {
-                src: presetSampleUrl(item.id), alt: item.name || '画风示例图', loading: 'lazy', decoding: 'async',
+                src: presetSampleUrl(item.id), alt: item.name || (globalThis.__dshTavernT?.("imagePromptStyle.1f2413af") ?? "画风示例图"), loading: 'lazy', decoding: 'async',
               })),
-            galleryButton('移除示例图 ' + (item.name || (at + 1)), { danger: true, disabled: busy,
+            galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.5ee0d4ad", { p0: item.name || (at + 1) }) : ('移除示例图 ' + (item.name || (at + 1)))), { danger: true, disabled: busy,
               onClick: () => remove(item.id) }, GALLERY_ICONS.delete)))) : null,
         h('button', { type: 'button', className: 'dti-secondary', disabled: busy || list.length >= PRESET_SAMPLE_LIMIT,
-          onClick: () => filesInput.current.click() }, busy ? '上传中…' : '上传示例图（可多选）'),
+          onClick: () => filesInput.current.click() }, busy ? (globalThis.__dshTavernT?.("common.670f6d26") ?? "上传中…") : (globalThis.__dshTavernT?.("imagePromptStyle.8c42b38b") ?? "上传示例图（可多选）")),
         h('input', { ref: filesInput, hidden: true, type: 'file', accept: PRESET_SAMPLE_TYPES.join(','), multiple: true,
-          'aria-label': (label || '画风') + '上传示例图', onChange: upload, disabled: busy }),
+          'aria-label': (label || (globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")) + (globalThis.__dshTavernT?.("imagePromptStyle.51f5d40c") ?? "上传示例图"), onChange: upload, disabled: busy }),
         h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '5px' } },
-          '示例图只在本机保存，用来辨认这套画风；图片文件不随配置导出或迁移，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张。'),
+          (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.a6dbafca", { p0: PRESET_SAMPLE_LIMIT }) : ('示例图只在本机保存，用来辨认这套画风；图片文件不随配置导出或迁移，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张。'))),
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null,
       )
     }
@@ -6714,7 +6714,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         className: 'dti-style-disclosure', open: open || undefined,
         onToggle: event => setOpen(event.currentTarget.open === true),
       },
-        h('summary', null, '这套的画风示例图' + (count ? '（' + count + ' 张）' : '（未上传）'), settingChevron()),
+        h('summary', null, (globalThis.__dshTavernT?.("imagePromptStyle.938850c6") ?? "这套的画风示例图") + (count ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.d3240255", { p0: count }) : ('（' + count + ' 张）')) : (globalThis.__dshTavernT?.("imagePromptStyle.0aa53258") ?? "（未上传）")), settingChevron()),
         open ? h('div', { className: 'dti-style-disclosure-body' },
           h(PresetSampleEditor, { samples, label, onChange })) : null,
       )
@@ -6724,7 +6724,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const [opened, setOpened] = React.useState(false)
       return h('details', { className: 'dti-content-card dti-setting-section dti-library-card',
         onToggle: event => { if (event.currentTarget.open) setOpened(true) } },
-        settingSummary('画风库', config.stylePresets?.length ? config.stylePresets.length + ' 套' : ''),
+        settingSummary((globalThis.__dshTavernT?.("imagePromptStyle.625c902a") ?? "画风库"), config.stylePresets?.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.e3a46eb6", { p0: config.stylePresets.length }) : (config.stylePresets.length + ' 套')) : ''),
         opened ? h(ImageStylePanel, { config, save }) : null)
     }
 
@@ -6763,7 +6763,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const patch = (i, patchObj) => patchPreset(presetKey(presets[i], i), () => patchObj)
         const add = async () => {
           const created = {
-            id: 'p' + Date.now(), name: '画风 ' + (presets.length + 1),
+            id: 'p' + Date.now(), name: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.c457ddaf", { p0: presets.length + 1 }) : ('画风 ' + (presets.length + 1))),
             artist: '', negative: '', position: 'prefix', enabled: true,
           }
           if (await savePresets(current => current.length < 60 ? [...current, created] : null)) editPreset(created.id)
@@ -6780,7 +6780,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             const incoming = Array.isArray(data) ? data : [
               ...(Array.isArray(data?.stylePresets) ? data.stylePresets : []),
               ...(Array.isArray(data?.artistSets) ? data.artistSets : []),
-              ...(data?.styleArtists || data?.styleNegative ? [{ id: 'imported-default-style', name: '备份中的默认画风',
+              ...(data?.styleArtists || data?.styleNegative ? [{ id: 'imported-default-style', name: (globalThis.__dshTavernT?.("imagePromptStyle.d024fcb2") ?? "备份中的默认画风"),
                 artist: data.styleArtists, negative: data.styleNegative }] : []),
             ]
             const current = latest.current.stylePresets || []
@@ -6792,23 +6792,23 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               const id = String(style.id ?? 'imported-style-' + (index + 1)).trim().slice(0, 60) || 'imported-style-' + (index + 1)
               if (ids.has(id)) continue
               ids.add(id)
-              added.push({ id, name: String(style.name || '画风 ' + (index + 1)), artist: String(style.artist ?? style.text ?? ''),
+              added.push({ id, name: String(style.name || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.c457ddaf", { p0: index + 1 }) : ('画风 ' + (index + 1)))), artist: String(style.artist ?? style.text ?? ''),
                 negative: String(style.negative ?? ''), position: style.position, enabled: style.enabled !== false, params: style.params })
             }
-            if (!added.length) { setImportNote('没有可新增的画风。相同 ID 会保留库里的版本，画风库最多 60 套。'); return }
+            if (!added.length) { setImportNote((globalThis.__dshTavernT?.("imagePromptStyle.86279fa7") ?? "没有可新增的画风。相同 ID 会保留库里的版本，画风库最多 60 套。")); return }
             const saved = await savePresets(current => [
               ...current,
               ...added.filter(style => !current.some(item => String(item.id) === style.id)),
             ].slice(0, 60))
-            setImportNote(saved ? '已导入 ' + added.length + ' 套画风' : '画风保存失败')
+            setImportNote(saved ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.ef820f2d", { p0: added.length }) : ('已导入 ' + added.length + ' 套画风')) : (globalThis.__dshTavernT?.("imagePromptStyle.e903ce3c") ?? "画风保存失败"))
           } catch {
-            setImportNote('无法读取画风。请选择旧配置或生图备份 JSON。')
+            setImportNote((globalThis.__dshTavernT?.("imagePromptStyle.3c0d7f41") ?? "无法读取画风。请选择旧配置或生图备份 JSON。"))
           } finally {
             setImporting(false)
           }
         }
         const remove = (i) => {
-          if (!confirm('删除这套画风？')) return
+          if (!confirm((globalThis.__dshTavernT?.("imagePromptStyle.1e2add67") ?? "删除这套画风？"))) return
           const id = presetKey(presets[i], i)
           save(({ stylePresets = [], activePreset }) => ({
             stylePresets: stylePresets.filter((item, index) => presetKey(item, index) !== id),
@@ -6832,7 +6832,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         // 每套画风预设自己的生成参数（空 = 跟渠道设置）
         const PRESET_SAMPLERS = [['k_euler_ancestral', 'Euler Ancestral'], ['k_euler', 'Euler'], ['k_dpmpp_2m', 'DPM++ 2M'], ['k_dpmpp_2s_ancestral', 'DPM++ 2S Anc'], ['k_dpmpp_sde', 'DPM++ SDE'], ['k_dpmpp_2m_sde', 'DPM++ 2M SDE'], ['ddim_v3', 'DDIM'], ['k_lms', 'LMS'], ['k_heun', 'Heun'], ['k_dpm_2', 'DPM2'], ['k_dpm_2_ancestral', 'DPM2 Anc']]
         const PRESET_NOISE = [['karras', 'Karras'], ['native', 'Native'], ['exponential', 'Exponential'], ['polyexponential', 'Polyexponential']]
-        const PRESET_UC = [['0', '0 · 强（Heavy）'], ['1', '1 · 弱（Light）'], ['2', '2 · Furry'], ['3', '3 · Human（默认）'], ['4', '4 · 不指定']]
+        const PRESET_UC = [['0', (globalThis.__dshTavernT?.("common.3c5ad244") ?? "0 · 强（Heavy）")], ['1', (globalThis.__dshTavernT?.("common.cad7216d") ?? "1 · 弱（Light）")], ['2', '2 · Furry'], ['3', (globalThis.__dshTavernT?.("imagePromptStyle.1487f33a") ?? "3 · Human（默认）")], ['4', (globalThis.__dshTavernT?.("common.be33f360") ?? "4 · 不指定")]]
         const paramValue = (p, key) => (p.params && p.params[key] !== undefined && p.params[key] !== null ? String(p.params[key]) : '')
         const setParam = (i, key, value) => patchPreset(presetKey(presets[i], i), item => {
           const next = { ...item.params }
@@ -6847,20 +6847,20 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const paramField = (caption, control) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: '5px', minWidth: '0' } },
           h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, caption), control)
         const paramSelect = (i, p, key, caption, items) => paramField(caption,
-          h('select', { value: paramValue(p, key), title: caption + '：留空表示沿用渠道设置', style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => setParam(i, key, e.target.value === '' ? undefined : e.target.value) },
-            h('option', { value: '', style: optStyle }, '跟随渠道'),
+          h('select', { value: paramValue(p, key), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.b7d1bd30", { p0: caption }) : (caption + '：留空表示沿用渠道设置')), style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => setParam(i, key, e.target.value === '' ? undefined : e.target.value) },
+            h('option', { value: '', style: optStyle }, (globalThis.__dshTavernT?.("imagePromptStyle.4e573da2") ?? "跟随渠道")),
             items.map(([value, text]) => h('option', { key: value, value, style: optStyle }, text))))
         const paramNumber = (i, p, key, caption, step) => paramField(caption,
-          h('input', { type: 'number', step: step || '1', value: paramValue(p, key), placeholder: '跟随渠道', title: caption + '：留空表示沿用渠道设置', style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => setParam(i, key, e.target.value.trim() === '' ? undefined : Number(e.target.value)) }))
+          h('input', { type: 'number', step: step || '1', value: paramValue(p, key), placeholder: (globalThis.__dshTavernT?.("imagePromptStyle.4e573da2") ?? "跟随渠道"), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.b7d1bd30", { p0: caption }) : (caption + '：留空表示沿用渠道设置')), style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => setParam(i, key, e.target.value.trim() === '' ? undefined : Number(e.target.value)) }))
         const paramBool = (i, p, key, caption) => paramField(caption,
-          h('select', { value: paramValue(p, key), title: caption + '：跟随渠道表示沿用渠道设置', style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => setParam(i, key, e.target.value === '' ? undefined : e.target.value === 'true') },
-            h('option', { value: '', style: optStyle }, '跟随渠道'),
-            h('option', { value: 'true', style: optStyle }, '开'),
-            h('option', { value: 'false', style: optStyle }, '关')))
+          h('select', { value: paramValue(p, key), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.868c4e00", { p0: caption }) : (caption + '：跟随渠道表示沿用渠道设置')), style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => setParam(i, key, e.target.value === '' ? undefined : e.target.value === 'true') },
+            h('option', { value: '', style: optStyle }, (globalThis.__dshTavernT?.("imagePromptStyle.4e573da2") ?? "跟随渠道")),
+            h('option', { value: 'true', style: optStyle }, (globalThis.__dshTavernT?.("common.b4217093") ?? "开")),
+            h('option', { value: 'false', style: optStyle }, (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关"))))
 
         function tile(p, i) {
           const presetId = presetKey(p, i)
-          const name = p.name || '画风 ' + (i + 1)
+          const name = p.name || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.c457ddaf", { p0: i + 1 }) : ('画风 ' + (i + 1)))
           const samples = presetSamples(p.samples)
           const cover = samples[0]
           const chosen = String(p.id) === active
@@ -6868,30 +6868,30 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           return h('article', { key: presetId, 'data-preset-card': presetId, 'data-active': chosen || undefined, className: 'dti-style-tile' },
             h('button', {
               type: 'button', className: 'dti-gallery-preview dti-style-card-button',
-              'aria-label': '打开画风编辑 ' + name, 'aria-expanded': expanded,
+              'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.6b2b617f", { p0: name }) : ('打开画风编辑 ' + name)), 'aria-expanded': expanded,
               onClick: () => editPreset(presetId),
             },
               h('span', { className: 'dti-style-cover' },
                 h('span', { className: 'dti-style-placeholder', 'aria-hidden': true }, GALLERY_ICONS.imageEdit),
                 cover ? h('img', { key: cover.id, src: presetSampleUrl(cover.id), alt: '',
                   loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
-                samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, samples.length + ' 张') : null),
+                samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.30a97706", { p0: samples.length }) : (samples.length + ' 张'))) : null),
               h('span', { className: 'dti-style-caption' },
                 h('span', { className: 'dti-style-title' }, name),
-                chosen ? h('span', { className: 'dti-pill' }, '使用中') : null)))
+                chosen ? h('span', { className: 'dti-pill' }, (globalThis.__dshTavernT?.("imagePromptStyle.e6aa2cbd") ?? "使用中")) : null)))
         }
 
         function renderEditor(p, i) {
           const presetId = presetKey(p, i)
-          const name = p.name || '画风 ' + (i + 1)
-          return h('section', { key: presetId, ref: editor, className: 'dti-style-editor', 'data-preset-editor': presetId, 'aria-label': '编辑画风' },
+          const name = p.name || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.c457ddaf", { p0: i + 1 }) : ('画风 ' + (i + 1)))
+          return h('section', { key: presetId, ref: editor, className: 'dti-style-editor', 'data-preset-editor': presetId, 'aria-label': (globalThis.__dshTavernT?.("imagePromptStyle.8469807a") ?? "编辑画风") },
             h('header', { className: 'dti-style-editor-header' },
               h('h3', { tabIndex: -1 }, name),
               h('div', { className: 'dti-style-actions' },
                 h('button', { type: 'button', className: 'dti-secondary', disabled: String(p.id) === active,
-                  onClick: () => save({ activePreset: String(p.id) }) }, String(p.id) === active ? '使用中' : '使用这套'),
-                galleryButton('删除 ' + name, { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
-                galleryButton('收起 ' + name, { onClick: event => {
+                  onClick: () => save({ activePreset: String(p.id) }) }, String(p.id) === active ? (globalThis.__dshTavernT?.("imagePromptStyle.e6aa2cbd") ?? "使用中") : (globalThis.__dshTavernT?.("imagePromptStyle.f14f2a54") ?? "使用这套")),
+                galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.05cefdc5", { p0: name }) : ('删除 ' + name)), { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
+                galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.48a93f56", { p0: name }) : ('收起 ' + name)), { onClick: event => {
                   const panel = event.currentTarget.closest('.dti-style-library')
                   editPreset(null)
                   const title = [...panel.querySelectorAll('[data-preset-card]')].find(card => card.dataset.presetCard === presetId)?.querySelector('.dti-style-card-button')
@@ -6900,23 +6900,23 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   target?.focus()
                 } }, GALLERY_ICONS.exit))),
             h('div', { className: 'dti-style-metadata' },
-              h('label', null, '画风名称', h(PresetTextField, {
-                value: p.name || '', placeholder: '这套叫什么（古风写实 / 二次元厚涂…）',
-                style: { ...S.input, width: '100%', minWidth: 0 }, ariaLabel: '这套画风的名字',
+              h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.7f925df8") ?? "画风名称"), h(PresetTextField, {
+                value: p.name || '', placeholder: (globalThis.__dshTavernT?.("imagePromptStyle.e2aae0cc") ?? "这套叫什么（古风写实 / 二次元厚涂…）"),
+                style: { ...S.input, width: '100%', minWidth: 0 }, ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.cccd1e23") ?? "这套画风的名字"),
                 onCommit: value => patch(i, { name: value }),
               })),
-              h('label', null, '提示词位置', h('select', {
+              h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.91fd31bb") ?? "提示词位置"), h('select', {
                 value: p.position === 'suffix' ? 'suffix' : 'prefix', style: S.input,
-                onChange: e => patch(i, { position: e.target.value }), title: '这套词放在提示词的最前还是最后',
-              }, h('option', { value: 'prefix' }, '最前'), h('option', { value: 'suffix' }, '最后')))),
+                onChange: e => patch(i, { position: e.target.value }), title: (globalThis.__dshTavernT?.("imagePromptStyle.1c37211a") ?? "这套词放在提示词的最前还是最后"),
+              }, h('option', { value: 'prefix' }, (globalThis.__dshTavernT?.("imagePromptStyle.7bbaf5c6") ?? "最前")), h('option', { value: 'suffix' }, (globalThis.__dshTavernT?.("imagePromptStyle.321e225c") ?? "最后"))))),
             h('div', { className: 'dti-style-fields' },
-              h('label', null, '正面：画师串 / 风格词', h(PresetTextField, {
+              h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.e5117ece") ?? "正面：画师串 / 风格词"), h(PresetTextField, {
                 multiline: true, value: p.artist || '', placeholder: '(@artist_a:1.1), (@artist_b:1.0), masterpiece, best quality',
-                style: ta('80px'), ariaLabel: '这套画风的正面词', onCommit: value => patch(i, { artist: value }),
+                style: ta('80px'), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.7d81cf28") ?? "这套画风的正面词"), onCommit: value => patch(i, { artist: value }),
               })),
-              h('label', null, '这套的负面固定词（会并进负面）', h(PresetTextField, {
+              h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.2431cddd") ?? "这套的负面固定词（会并进负面）"), h(PresetTextField, {
                 multiline: true, value: p.negative || '', placeholder: 'worst quality, low quality, bad hands',
-                style: ta('80px'), ariaLabel: '这套画风的负面词', onCommit: value => patch(i, { negative: value }),
+                style: ta('80px'), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.a2099099") ?? "这套画风的负面词"), onCommit: value => patch(i, { negative: value }),
               }))),
             h('div', { className: 'dti-style-samples' },
               h(PresetSampleDetails, {
@@ -6924,92 +6924,92 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 onChange: update => patchPreset(presetId, item => ({ samples: update(item.samples || []) })),
               })),
             h('details', { className: 'dti-style-disclosure' },
-              h('summary', null, '这套自己的生成参数', settingChevron()),
+              h('summary', null, (globalThis.__dshTavernT?.("imagePromptStyle.6a4f68f6") ?? "这套自己的生成参数"), settingChevron()),
               h('div', { className: 'dti-style-disclosure-body' },
-                paramGroupTitle('采样', true),
+                paramGroupTitle((globalThis.__dshTavernT?.("imagePromptStyle.2d84c587") ?? "采样"), true),
                 h('div', { style: PARAM_ROW },
-                  paramSelect(i, p, 'sampler', '采样器', PRESET_SAMPLERS),
-                  paramSelect(i, p, 'noiseSchedule', '噪点表', PRESET_NOISE)),
-                paramGroupTitle('步数与 CFG'),
+                  paramSelect(i, p, 'sampler', (globalThis.__dshTavernT?.("common.b63f887e") ?? "采样器"), PRESET_SAMPLERS),
+                  paramSelect(i, p, 'noiseSchedule', (globalThis.__dshTavernT?.("imagePromptStyle.9c61ffdf") ?? "噪点表"), PRESET_NOISE)),
+                paramGroupTitle((globalThis.__dshTavernT?.("imagePromptStyle.8a8e16e8") ?? "步数与 CFG")),
                 h('div', { style: PARAM_ROW },
-                  paramNumber(i, p, 'steps', '步数', '1'),
+                  paramNumber(i, p, 'steps', (globalThis.__dshTavernT?.("common.bc0d9c65") ?? "步数"), '1'),
                   paramNumber(i, p, 'cfg', 'CFG', '0.1'),
                   paramNumber(i, p, 'cfgRescale', 'CFG Rescale', '0.01')),
-                paramGroupTitle('NovelAI 高级'),
+                paramGroupTitle((globalThis.__dshTavernT?.("imagePromptStyle.7beaab82") ?? "NovelAI 高级")),
                 h('div', { style: PARAM_ROW },
                   paramNumber(i, p, 'uncondScale', 'Uncond Scale', '0.1'),
                   paramNumber(i, p, 'skipCfgAboveSigma', 'Skip CFG Sigma', '0.1')),
-                paramGroupTitle('官方预设（NovelAI）'),
+                paramGroupTitle((globalThis.__dshTavernT?.("imagePromptStyle.213aae4a") ?? "官方预设（NovelAI）")),
                 h('div', { style: PARAM_ROW },
-                  paramSelect(i, p, 'ucPreset', '负面预设（ucPreset）', PRESET_UC),
-                  paramBool(i, p, 'qualityToggle', '质量词（qualityToggle）'),
-                  paramBool(i, p, 'varietyBoost', '多样性（variety_boost）'))),
+                  paramSelect(i, p, 'ucPreset', (globalThis.__dshTavernT?.("imagePromptStyle.dc623bd5") ?? "负面预设（ucPreset）"), PRESET_UC),
+                  paramBool(i, p, 'qualityToggle', (globalThis.__dshTavernT?.("imagePromptStyle.1ea5f732") ?? "质量词（qualityToggle）")),
+                  paramBool(i, p, 'varietyBoost', (globalThis.__dshTavernT?.("common.c27bb63d") ?? "多样性（variety_boost）")))),
             ),
           )
         }
 
         return h('div', { className: 'dti-style-library' },
           h('div', { className: 'dti-style-toolbar' },
-            h('span', { className: 'dti-pill', 'data-muted': !activeName || undefined }, activeName ? '当前：' + activeName : '使用默认画风'),
+            h('span', { className: 'dti-pill', 'data-muted': !activeName || undefined }, activeName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.31e04d66", { p0: activeName }) : ('当前：' + activeName)) : (globalThis.__dshTavernT?.("imagePromptStyle.1707805f") ?? "使用默认画风")),
             h('div', { className: 'dti-style-actions' },
-              h('button', { type: 'button', className: 'dti-primary', onClick: add, disabled: presets.length >= 60 }, '新增一套'),
+              h('button', { type: 'button', className: 'dti-primary', onClick: add, disabled: presets.length >= 60 }, (globalThis.__dshTavernT?.("imagePromptStyle.b092e9ef") ?? "新增一套")),
               presets.length > 1 ? h('button', { type: 'button', className: 'dti-secondary', 'data-style-manage': '',
-                'aria-pressed': sorting, onClick: () => setSorting(value => !value) }, '管理顺序') : null,
+                'aria-pressed': sorting, onClick: () => setSorting(value => !value) }, (globalThis.__dshTavernT?.("imagePromptStyle.d0c8aca6") ?? "管理顺序")) : null,
               h('button', { type: 'button', className: 'dti-secondary', disabled: importing,
-                onClick: () => importInput.current.click() }, '导入旧画风'),
+                onClick: () => importInput.current.click() }, (globalThis.__dshTavernT?.("imagePromptStyle.61a5d143") ?? "导入旧画风")),
               h('input', { ref: importInput, hidden: true, type: 'file', accept: '.json,application/json',
-                'aria-label': '导入旧画风', disabled: importing, onChange: importStyles }))),
+                'aria-label': (globalThis.__dshTavernT?.("imagePromptStyle.61a5d143") ?? "导入旧画风"), disabled: importing, onChange: importStyles }))),
           importNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, importNote) : null,
           editingIndex >= 0 ? renderEditor(presets[editingIndex], editingIndex) : null,
           sorting && presets.length > 1 ? h(SortableRows, {
             items: presets, itemKey: presetKey, itemLabel: (p, i) => p.name || String(i + 1),
-            onMove: reorder, label: '画风预设顺序', className: 'dti-style-sort',
+            onMove: reorder, label: (globalThis.__dshTavernT?.("imagePromptStyle.9b9a3753") ?? "画风预设顺序"), className: 'dti-style-sort',
             renderRow(p, i, handle) {
-              const name = p.name || '画风 ' + (i + 1)
+              const name = p.name || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.c457ddaf", { p0: i + 1 }) : ('画风 ' + (i + 1)))
               return h('div', { 'data-preset-sort': presetKey(p, i) }, handle,
-                h('button', { type: 'button', className: 'dti-style-title', 'aria-label': '编辑 ' + name,
+                h('button', { type: 'button', className: 'dti-style-title', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: name }) : ('编辑 ' + name)),
                   onClick: () => editPreset(presetKey(p, i)) }, name),
-                String(p.id) === active ? h('span', { className: 'dti-pill' }, '使用中') : null)
+                String(p.id) === active ? h('span', { className: 'dti-pill' }, (globalThis.__dshTavernT?.("imagePromptStyle.e6aa2cbd") ?? "使用中")) : null)
             },
           }) : presets.length ? h(ProgressiveMasonry, { items: presets,
             render: entries => h(MasonryGrid, { pressure: true, className: 'dti-style-grid' }, entries.map(tile)) })
-            : h('p', { className: 'dti-style-empty' }, '还没有画风预设。点「新增一套」开始。'),
+            : h('p', { className: 'dti-style-empty' }, (globalThis.__dshTavernT?.("imagePromptStyle.ce14fcce") ?? "还没有画风预设。点「新增一套」开始。")),
           h('details', { className: 'dti-style-disclosure' },
-            h('summary', null, '默认画风', settingChevron()),
+            h('summary', null, (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), settingChevron()),
             h('div', { className: 'dti-style-disclosure-body' },
               h('div', { className: 'dti-style-fields' },
-                h('label', null, '默认画师串', h(PresetTextField, {
-                  value: config.styleArtists || '', multiline: true, ariaLabel: '默认画师串',
+                h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.51359eac") ?? "默认画师串"), h(PresetTextField, {
+                  value: config.styleArtists || '', multiline: true, ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.51359eac") ?? "默认画师串"),
                   style: ta('72px'), onCommit: value => save({ styleArtists: value }),
                 })),
-                h('label', null, '默认负面', h(PresetTextField, {
-                  value: config.styleNegative || '', multiline: true, ariaLabel: '默认负面',
+                h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.8fef64e7") ?? "默认负面"), h(PresetTextField, {
+                  value: config.styleNegative || '', multiline: true, ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.8fef64e7") ?? "默认负面"),
                   style: ta('72px'), onCommit: value => save({ styleNegative: value }),
                 }))),
               h('button', { type: 'button', className: 'dti-secondary', onClick: () => save({ activePreset: '' }),
-                disabled: !active }, '使用默认画风'))),
+                disabled: !active }, (globalThis.__dshTavernT?.("imagePromptStyle.1707805f") ?? "使用默认画风")))),
         )
     }
 
     function InlineStyleEditor({ config, save, styleId }) {
       const style = (config.stylePresets || []).find(item => item.id === styleId)
       const patch = change => save(({ stylePresets = [] }) => ({ stylePresets: stylePresets.map(item => item.id === styleId ? { ...item, ...change } : item) }))
-      return h('div', { style: PROMPT_FIELDS, 'aria-label': '引用画风编辑' },
+      return h('div', { style: PROMPT_FIELDS, 'aria-label': (globalThis.__dshTavernT?.("imagePromptStyle.54d13ea0") ?? "引用画风编辑") },
         style ? h(React.Fragment, null,
           h('strong', null, style.name),
-          promptField('画风正面词', h(PresetTextField, { multiline: true, value: style.artist || '', style: promptArea(72), ariaLabel: '引用画风正面词', onCommit: artist => patch({ artist }) })),
-          promptField('画风排除词', h(PresetTextField, { multiline: true, value: style.negative || '', style: promptArea(54), ariaLabel: '引用画风排除词', onCommit: negative => patch({ negative }) })),
-          h('span', { style: STRUCTURE_MUTED }, '修改会保存到资料库，并用于其他引用这套画风的模板。'))
-          : h('p', { style: STRUCTURE_MUTED }, '先在画风来源中选择资料库里的画风。'))
+          promptField((globalThis.__dshTavernT?.("imagePromptStyle.d69a39de") ?? "画风正面词"), h(PresetTextField, { multiline: true, value: style.artist || '', style: promptArea(72), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.a47162fa") ?? "引用画风正面词"), onCommit: artist => patch({ artist }) })),
+          promptField((globalThis.__dshTavernT?.("imagePromptStyle.c8213e90") ?? "画风排除词"), h(PresetTextField, { multiline: true, value: style.negative || '', style: promptArea(54), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.bd41703f") ?? "引用画风排除词"), onCommit: negative => patch({ negative }) })),
+          h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStyle.9c33006d") ?? "修改会保存到资料库，并用于其他引用这套画风的模板。")))
+          : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStyle.3935c4f1") ?? "先在画风来源中选择资料库里的画风。")))
     }
-    const PROMPT_BLOCK_KINDS = [['output', '生成方式'], ['section', '模型填写'], ['positive', '原样加入'], ['negative', '排除词'], ['scene', '插入场景'], ['rule', '提示词生成'], ['style', '画风'], ['entries', '词条库'], ['library', '角色与服装引用'], ['lora', 'ComfyUI LoRA'], ['mechanism', '生成机制'], ['extension', '自制 / 插件模块']]
+    const PROMPT_BLOCK_KINDS = [['output', (globalThis.__dshTavernT?.("common.9d48527d") ?? "生成方式")], ['section', (globalThis.__dshTavernT?.("imagePromptStructureEditor.0a2c49ef") ?? "模型填写")], ['positive', (globalThis.__dshTavernT?.("imagePromptStructureEditor.f548d7a0") ?? "原样加入")], ['negative', (globalThis.__dshTavernT?.("imagePromptStructureEditor.3998bd11") ?? "排除词")], ['scene', (globalThis.__dshTavernT?.("imagePromptStructureEditor.3c64f746") ?? "插入场景")], ['rule', (globalThis.__dshTavernT?.("imagePromptStructureEditor.48443cee") ?? "提示词生成")], ['style', (globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")], ['entries', (globalThis.__dshTavernT?.("imagePromptStructureEditor.54ccfd6d") ?? "词条库")], ['library', (globalThis.__dshTavernT?.("imagePromptStructureEditor.022791b8") ?? "角色与服装引用")], ['lora', 'ComfyUI LoRA'], ['mechanism', (globalThis.__dshTavernT?.("imagePromptStructureEditor.dac10b05") ?? "生成机制")], ['extension', (globalThis.__dshTavernT?.("imagePromptStructureEditor.57ba896b") ?? "自制 / 插件模块")]]
     const PROMPT_BLOCK_LIMIT = 31
     const promptBlockLabel = kind => PROMPT_BLOCK_KINDS.find(([id]) => id === kind)?.[1]
     const STRUCTURE_MUTED = { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }
 
     const PROMPT_USAGES = [
-      ['story', '剧情与卡片配图'], ['stage', '舞台与宿主素材'], ['plugin', '直接调用生图 SDK'],
-      ['background', '空背景'], ['figure', '透明底人物（立绘、头像）'], ['sheet', '人物设定图'],
+      ['story', (globalThis.__dshTavernT?.("imagePromptStructureEditor.f3b0df36") ?? "剧情与卡片配图")], ['stage', (globalThis.__dshTavernT?.("imagePromptStructureEditor.4863eb26") ?? "舞台与宿主素材")], ['plugin', (globalThis.__dshTavernT?.("imagePromptStructureEditor.7d0147d9") ?? "直接调用生图 SDK")],
+      ['background', (globalThis.__dshTavernT?.("imagePromptStructureEditor.05bd7887") ?? "空背景")], ['figure', (globalThis.__dshTavernT?.("imagePromptStructureEditor.90051275") ?? "透明底人物（立绘、头像）")], ['sheet', (globalThis.__dshTavernT?.("imagePromptStructureEditor.dded37aa") ?? "人物设定图")],
     ]
 
     function PromptUsageField({ label, value = '', allowAll = true, editable = true, onChange }) {
@@ -7022,26 +7022,26 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             setCustomDraft(choice === '__custom__')
             onChange(choice === '__custom__' ? '' : choice)
           } },
-          allowAll ? h('option', { value: '' }, '所有用途') : null,
+          allowAll ? h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.42262dc2") ?? "所有用途")) : null,
           PROMPT_USAGES.map(([key, name]) => h('option', { key, value: key }, name)),
-          h('option', { value: '__custom__' }, '自定义用途'))),
-        custom ? promptField('自定义用途标识', h('input', { 'aria-label': label + '标识', style: S.input, value, maxLength: 64,
-          placeholder: '例如 custom-expand', readOnly: !editable, onChange: event => onChange(event.target.value) })) : null)
+          h('option', { value: '__custom__' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.9a2c7cd5") ?? "自定义用途")))),
+        custom ? promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.04b3edd2") ?? "自定义用途标识"), h('input', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.324e2ac1", { p0: label }) : (label + '标识')), style: S.input, value, maxLength: 64,
+          placeholder: (globalThis.__dshTavernT?.("imagePromptStructureEditor.5904112e") ?? "例如 custom-expand"), readOnly: !editable, onChange: event => onChange(event.target.value) })) : null)
     }
 
     function PromptStyleFields({ block, styles, editable, edit }) {
       const choices = styles.filter(style => style?.enabled !== false && style?.id != null)
       const linked = choices.find(style => String(style.id) === block.styleId)
-      const label = block.styleId ? '补充画风' : '画风内容'
+      const label = block.styleId ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.388e0d94") ?? "补充画风") : (globalThis.__dshTavernT?.("imagePromptStructureEditor.4404bed3") ?? "画风内容")
       return h('div', { style: PROMPT_FIELDS },
-        promptField('画风来源', h('select', { 'aria-label': '画风来源', style: S.input, disabled: !editable, value: block.styleId || '',
+        promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.6c726b61") ?? "画风来源"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.6c726b61") ?? "画风来源"), style: S.input, disabled: !editable, value: block.styleId || '',
           onChange: event => edit({ styleId: event.target.value }) },
-          h('option', { value: '' }, '手动填写'),
-          block.styleId && !linked ? h('option', { value: block.styleId }, '原画风已不可用') : null,
+          h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.85f1f8df") ?? "手动填写")),
+          block.styleId && !linked ? h('option', { value: block.styleId }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.e279e849") ?? "原画风已不可用")) : null,
           choices.map(style => h('option', { key: style.id, value: String(style.id) }, style.name || String(style.id))))),
-        linked ? h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '查看原画风'),
+        linked ? h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.8f0ab6c7") ?? "查看原画风")),
           linked.artist ? h('div', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, linked.artist) : null,
-          linked.negative ? h('div', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, '排除词：' + linked.negative) : null) : null,
+          linked.negative ? h('div', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.18d883ec", { p0: linked.negative }) : ('排除词：' + linked.negative))) : null) : null,
         promptField(label, h('textarea', { 'aria-label': label, style: promptArea(64), value: block.text, readOnly: !editable, maxLength: 1000,
           onChange: event => edit({ text: event.target.value }) })))
     }
@@ -7072,15 +7072,15 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const file = event.target.files?.[0]; event.target.value = ''; if (!file) return
         try {
           const data = JSON.parse(await file.text())
-          if (data.format !== 'dsh-image-module-v1' || !promptBlockLabel(data.block?.kind) || !data.block.title) throw new Error('请选择导出的模块文件')
-          if (blocks.length >= PROMPT_BLOCK_LIMIT) throw new Error('模块数量已达上限')
-          if (['scene', 'output'].includes(data.block.kind) && blocks.some(block => block.kind === data.block.kind)) throw new Error('当前模板已有这个基础模块，请先移除再导入')
+          if (data.format !== 'dsh-image-module-v1' || !promptBlockLabel(data.block?.kind) || !data.block.title) throw new Error((globalThis.__dshTavernT?.("imagePromptStructureEditor.56f9cacf") ?? "请选择导出的模块文件"))
+          if (blocks.length >= PROMPT_BLOCK_LIMIT) throw new Error((globalThis.__dshTavernT?.("imagePromptStructureEditor.0817e063") ?? "模块数量已达上限"))
+          if (['scene', 'output'].includes(data.block.kind) && blocks.some(block => block.kind === data.block.kind)) throw new Error((globalThis.__dshTavernT?.("imagePromptStructureEditor.a5d02659") ?? "当前模板已有这个基础模块，请先移除再导入"))
           const originalTitle = data.block.title
           for (let count = 2; blocks.some(block => block.title === data.block.title); count++) data.block.title = originalTitle.slice(0, 45) + ' ' + count
           const inputs = new Map((structure.inputs || []).map(input => [input.key, input]))
           for (const input of data.inputs || []) if (!inputs.has(input.key)) inputs.set(input.key, input)
-          onChange({ blocks: [...blocks, data.block], inputs: [...inputs.values()], ...(data.block.kind === 'output' ? { format: data.block.enabled === false ? 'auto' : data.block.format || structure.format } : {}) }); setOpenBlock(blocks.length); setModuleNote('已导入模块')
-        } catch (error) { setModuleNote('导入失败：' + error.message) }
+          onChange({ blocks: [...blocks, data.block], inputs: [...inputs.values()], ...(data.block.kind === 'output' ? { format: data.block.enabled === false ? 'auto' : data.block.format || structure.format } : {}) }); setOpenBlock(blocks.length); setModuleNote((globalThis.__dshTavernT?.("imagePromptStructureEditor.15353e75") ?? "已导入模块"))
+        } catch (error) { setModuleNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error.message }) : ('导入失败：' + error.message))) }
       }
       const groups = [...new Set(entries.map(entry => entry.group).filter(Boolean))]
       const hasOutput = blocks.some(block => block.kind === 'output')
@@ -7095,15 +7095,15 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setOpenBlock(blocks.length)
       }
       return h('div', { className: 'dti-inline-structure' },
-        h('div', { className: 'dti-module-heading' }, h('h2', null, '提示词模块'),
-          h('span', { className: 'dti-pill', 'data-muted': true }, blocks.length + ' 个')),
-        h(SortableRows, { className: 'dti-inline-blocks', ordered: true, label: '提示词分节顺序', dragOnTitle: true,
+        h('div', { className: 'dti-module-heading' }, h('h2', null, (globalThis.__dshTavernT?.("common.da2312f5") ?? "提示词模块")),
+          h('span', { className: 'dti-pill', 'data-muted': true }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.671f3b57", { p0: blocks.length }) : (blocks.length + ' 个')))),
+        h(SortableRows, { className: 'dti-inline-blocks', ordered: true, label: (globalThis.__dshTavernT?.("imagePromptStructureEditor.c4530719") ?? "提示词分节顺序"), dragOnTitle: true,
           items: blocks, itemKey: (block, i) => block.kind + ':' + i, itemLabel: block => block.title,
           disabled: !editable, onMove: move, renderRow(block, index, titleDragProps) {
-            const textLabel = block.kind === 'section' ? '给模型的填写要求' : ['rule', 'output'].includes(block.kind) ? '生成规则' : '固定内容'
-            const title = block.title || '未命名模块'
+            const textLabel = block.kind === 'section' ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.dbb5de13") ?? "给模型的填写要求") : ['rule', 'output'].includes(block.kind) ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则") : (globalThis.__dshTavernT?.("imagePromptStructureEditor.c6a46eb7") ?? "固定内容")
+            const title = block.title || (globalThis.__dshTavernT?.("imagePromptStructureEditor.1a995eb6") ?? "未命名模块")
             const kindLabel = promptBlockLabel(block.kind)
-            const summary = [title !== kindLabel ? kindLabel : '', block.enabled === false ? '已停用' : ''].filter(Boolean).join(' · ')
+            const summary = [title !== kindLabel ? kindLabel : '', block.enabled === false ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : ''].filter(Boolean).join(' · ')
             return h('div', { 'data-prompt-block': block.title, className: 'dti-inline-block' },
             h('details', { className: 'dti-module-disclosure', open: openBlock === index },
             h('summary', { ...titleDragProps, className: 'dti-module-summary', onClick: event => { event.preventDefault(); setOpenBlock(current => current === index ? null : index); setResourceOpen(null) } },
@@ -7115,77 +7115,77 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               ? h('div', null,
                 h('button', { type: 'button', style: buttonStyle, 'aria-expanded': resourceOpen === index,
                   onClick: () => setResourceOpen(current => current === index ? null : index) },
-                  resourceOpen === index ? '收起引用编辑' : ['lora', 'mechanism'].includes(block.kind) ? '就地编辑工作流' : '就地编辑引用资料'),
-                resourceOpen === index && openBlock === index ? h('section', { 'aria-label': '模块引用编辑', style: { ...S.card, margin: '8px 0', maxHeight: '65vh', overflow: 'auto' } },
+                  resourceOpen === index ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.84a731f8") ?? "收起引用编辑") : ['lora', 'mechanism'].includes(block.kind) ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.1048dd31") ?? "就地编辑工作流") : (globalThis.__dshTavernT?.("imagePromptStructureEditor.1549d0f1") ?? "就地编辑引用资料")),
+                resourceOpen === index && openBlock === index ? h('section', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.40348822") ?? "模块引用编辑"), style: { ...S.card, margin: '8px 0', maxHeight: '65vh', overflow: 'auto' } },
                   renderResource(block, () => setResourceOpen(null))) : null) : null,
             h('div', { className: 'dti-inline-block-title' },
-              promptField('分节名称', h('input', { style: S.input, value: block.title, readOnly: !editable, maxLength: 60,
+              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.477ccbbd") ?? "分节名称"), h('input', { style: S.input, value: block.title, readOnly: !editable, maxLength: 60,
                 onChange: event => patchBlock(index, { title: event.target.value }) })),
-              promptField('分节类型', h('select', { style: S.input, value: block.kind, disabled: !editable,
+              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.ad058d2e") ?? "分节类型"), h('select', { style: S.input, value: block.kind, disabled: !editable,
                 onChange: event => patchBlock(index, { kind: event.target.value, ...(event.target.value === 'output' ? { format: structure.format || 'auto' } : {}), ...(event.target.value === 'scene' ? { text: '' } : {}) }) },
                 PROMPT_BLOCK_KINDS.map(([key, label]) => h('option', { key, value: key, disabled: (key === 'scene' && hasScene && block.kind !== 'scene') || (key === 'output' && hasOutput && block.kind !== 'output') }, label))))),
             block.kind === 'output' ? h('div', { style: PROMPT_FIELDS },
-              promptField('输出写法', h('select', { 'aria-label': '输出写法', style: S.input, value: block.format || structure.format, disabled: !editable,
+              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.efe99184") ?? "输出写法"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.efe99184") ?? "输出写法"), style: S.input, value: block.format || structure.format, disabled: !editable,
                 onChange: event => patchBlock(index, { format: event.target.value }) },
                 PROMPT_MODES_UI.map(([id, label]) => h('option', { key: id, value: id }, label)))),
-              promptField('生成规则', h('textarea', { 'aria-label': '生成规则', style: promptArea(100), value: block.text, readOnly: !editable, maxLength: 4000,
+              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), style: promptArea(100), value: block.text, readOnly: !editable, maxLength: 4000,
                 onChange: event => patchBlock(index, { text: event.target.value }) })))
-              : block.kind === 'scene' ? h('p', { style: STRUCTURE_MUTED }, '把画面描述放在这里。已有同名模块的分节按模块顺序排列。')
+              : block.kind === 'scene' ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.8896a257") ?? "把画面描述放在这里。已有同名模块的分节按模块顺序排列。"))
               : block.kind === 'mechanism' ? h('div', { style: PROMPT_FIELDS },
-                promptField('生成机制', h('select', { 'aria-label': '生成机制', style: S.input, value: block.mechanism || 'fixed_seed', disabled: !editable, onChange: event => patchBlock(index, { mechanism: event.target.value }) },
-                  h('option', { value: 'fixed_seed' }, '固定种子复现'), h('option', { value: 'seed_series' }, '递增种子连续出图'), h('option', { value: 'lora_sweep' }, 'LoRA 强度对照'))),
-                promptField('种子', h('input', { type: 'number', 'aria-label': '机制种子', style: S.input, value: block.seed ?? '', min: 0, step: 1, placeholder: '留空随机一次', disabled: !editable, onChange: event => patchBlock(index, { seed: event.target.value === '' ? undefined : Number(event.target.value) }) })),
+                promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.dac10b05") ?? "生成机制"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.dac10b05") ?? "生成机制"), style: S.input, value: block.mechanism || 'fixed_seed', disabled: !editable, onChange: event => patchBlock(index, { mechanism: event.target.value }) },
+                  h('option', { value: 'fixed_seed' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.a8f70a8a") ?? "固定种子复现")), h('option', { value: 'seed_series' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.f8979e74") ?? "递增种子连续出图")), h('option', { value: 'lora_sweep' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.04223e12") ?? "LoRA 强度对照")))),
+                promptField((globalThis.__dshTavernT?.("common.49e80966") ?? "种子"), h('input', { type: 'number', 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.e4851c30") ?? "机制种子"), style: S.input, value: block.seed ?? '', min: 0, step: 1, placeholder: (globalThis.__dshTavernT?.("imagePromptStructureEditor.8c43a4d6") ?? "留空随机一次"), disabled: !editable, onChange: event => patchBlock(index, { seed: event.target.value === '' ? undefined : Number(event.target.value) }) })),
                 block.mechanism === 'lora_sweep' ? h(React.Fragment, null,
                   h(PromptLoraFields, { block, workflows, editable, edit: patch => patchBlock(index, patch) }),
-                  promptField('强度列表', h('input', { 'aria-label': '机制强度列表', style: S.input, value: block.weights ?? '0.4, 0.7, 1', disabled: !editable, onChange: event => patchBlock(index, { weights: event.target.value }) })))
-                  : promptField('图片数量', h('input', { type: 'number', 'aria-label': '机制图片数量', style: S.input, value: block.count ?? 1, min: 1, max: 8, disabled: !editable, onChange: event => patchBlock(index, { count: Number(event.target.value) }) })),
-                h('small', { style: STRUCTURE_MUTED }, '在试写台点“运行生成机制”执行；普通生图不会自动多出图片。'))
+                  promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.cf4db7a9") ?? "强度列表"), h('input', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.e7b8b0ef") ?? "机制强度列表"), style: S.input, value: block.weights ?? '0.4, 0.7, 1', disabled: !editable, onChange: event => patchBlock(index, { weights: event.target.value }) })))
+                  : promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.1ab19373") ?? "图片数量"), h('input', { type: 'number', 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.48edf958") ?? "机制图片数量"), style: S.input, value: block.count ?? 1, min: 1, max: 8, disabled: !editable, onChange: event => patchBlock(index, { count: Number(event.target.value) }) })),
+                h('small', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.66194346") ?? "在试写台点“运行生成机制”执行；普通生图不会自动多出图片。")))
               : block.kind === 'extension' ? h(PromptExtensionFields, { block, moduleTypes, editable, edit: patch => patchBlock(index, patch) })
               : block.kind === 'lora' ? h(PromptLoraFields, { block, workflows, editable, edit: patch => patchBlock(index, patch) })
               : block.kind === 'style' ? h(PromptStyleFields, { block, styles, editable, edit: patch => patchBlock(index, patch) })
               : block.kind === 'library' ? h('div', { style: PROMPT_FIELDS },
                 h(PromptSubjectFields, { value: block, definitions, inputs: structure.inputs || [], editable, onChange: patch => patchBlock(index, patch) }),
-                promptField('引用对象', h('select', { 'aria-label': '引用对象', style: S.input, disabled: !editable, value: block.librarySource || '',
+                promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.9a5cae82") ?? "引用对象"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.9a5cae82") ?? "引用对象"), style: S.input, disabled: !editable, value: block.librarySource || '',
                   onChange: event => patchBlock(index, { librarySource: event.target.value }) },
-                  h('option', { value: '' }, '角色和服装'),
-                  h('option', { value: 'characters' }, '角色库'),
-                  h('option', { value: 'outfits' }, '服装库'))),
-                promptField('引用规则', h('textarea', { 'aria-label': '引用规则', style: promptArea(64), value: block.text, readOnly: !editable, maxLength: 4000,
-                  placeholder: '例如：先按正文识别出场角色，再引用本场实际穿着的套装。',
+                  h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.a9e3c1e4") ?? "角色和服装")),
+                  h('option', { value: 'characters' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.c528b5d6") ?? "角色库")),
+                  h('option', { value: 'outfits' }, (globalThis.__dshTavernT?.("common.688a3a60") ?? "服装库")))),
+                promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.76592f4d") ?? "引用规则"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.76592f4d") ?? "引用规则"), style: promptArea(64), value: block.text, readOnly: !editable, maxLength: 4000,
+                  placeholder: (globalThis.__dshTavernT?.("imagePromptStructureEditor.448cd649") ?? "例如：先按正文识别出场角色，再引用本场实际穿着的套装。"),
                   onChange: event => patchBlock(index, { text: event.target.value }) })))
               : block.kind === 'entries' ? h('div', { style: PROMPT_FIELDS },
-                promptField('引用词条分组', h('select', { 'aria-label': '引用词条分组', style: S.input, value: block.entryGroup || '', disabled: !editable,
+                promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.9adeab75") ?? "引用词条分组"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.9adeab75") ?? "引用词条分组"), style: S.input, value: block.entryGroup || '', disabled: !editable,
                   onChange: event => patchBlock(index, { entryGroup: event.target.value }) },
-                  h('option', { value: '' }, '所有分组'),
-                  block.entryGroup && !groups.includes(block.entryGroup) ? h('option', { value: block.entryGroup }, block.entryGroup + '（当前无词条）') : null,
+                  h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.35374843") ?? "所有分组")),
+                  block.entryGroup && !groups.includes(block.entryGroup) ? h('option', { value: block.entryGroup }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.ee1ec750", { p0: block.entryGroup }) : (block.entryGroup + '（当前无词条）'))) : null,
                   groups.map(group => h('option', { key: group, value: group }, group)))),
-                h('span', { style: STRUCTURE_MUTED }, '规划时按正文匹配；直接加入提示词的词条在出图时也会匹配，保留标签串。每轮最多 32 条、16000 字符。'))
+                h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.b3e9ce39") ?? "规划时按正文匹配；直接加入提示词的词条在出图时也会匹配，保留标签串。每轮最多 32 条、16000 字符。")))
               : promptField(textLabel,
               h('textarea', { 'aria-label': textLabel, style: promptArea(64), value: block.text, readOnly: !editable, maxLength: block.kind === 'rule' ? 4000 : 1000,
-                placeholder: block.kind === 'rule' ? '例如：先写人物动作，再补镜头和光线。' : undefined,
+                placeholder: block.kind === 'rule' ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.f214224d") ?? "例如：先写人物动作，再补镜头和光线。") : undefined,
                 onChange: event => patchBlock(index, { text: event.target.value }) })),
             structure.scenarios?.modes?.length ? h('fieldset', { disabled: !editable, style: { border: 0, padding: '8px 0', margin: 0 } },
-              h('legend', { style: STRUCTURE_MUTED }, '在哪些模式启用（全不选表示所有模式）'),
+              h('legend', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.deeaeb75") ?? "在哪些模式启用（全不选表示所有模式）")),
               h('div', { style: S.row }, structure.scenarios.modes.map(mode => h('label', { key: mode.id, style: S.row },
                 h('input', { type: 'checkbox', checked: block.modes?.includes(mode.id) || false, onChange: event => patchBlock(index, { modes: event.target.checked ? [...(block.modes || []), mode.id] : (block.modes || []).filter(id => id !== mode.id) }) }), mode.name)))) : null,
             h('div', { style: S.row },
               h('label', { style: S.row }, h('input', { type: 'checkbox', checked: block.enabled !== false, disabled: !editable,
-                onChange: event => patchBlock(index, { enabled: event.target.checked }) }), '启用'),
-              block.kind !== 'output' ? h(PromptUsageField, { key: block.title, label: '限定用途', value: block.usage, editable, onChange: usage => patchBlock(index, { usage }) }) : null),
+                onChange: event => patchBlock(index, { enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
+              block.kind !== 'output' ? h(PromptUsageField, { key: block.title, label: (globalThis.__dshTavernT?.("imagePromptStructureEditor.ec57e54c") ?? "限定用途"), value: block.usage, editable, onChange: usage => patchBlock(index, { usage }) }) : null),
             editable ? h('div', { className: 'dti-module-actions', style: S.row },
-              h('button', { type: 'button', style: buttonStyle, onClick: () => { writeBlocks(blocks.filter((_, at) => at !== index)); setOpenBlock(null) } }, '删除分节'),
+              h('button', { type: 'button', style: buttonStyle, onClick: () => { writeBlocks(blocks.filter((_, at) => at !== index)); setOpenBlock(null) } }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.d987437b") ?? "删除分节")),
               h('button', { type: 'button', style: buttonStyle, disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ['scene', 'output'].includes(block.kind), onClick: () => {
-                const copy = JSON.parse(JSON.stringify(block)); copy.title = block.title.slice(0, 45) + ' 副本'; let count = 2
-                while (blocks.some(item => item.title === copy.title)) copy.title = block.title.slice(0, 45) + ' 副本 ' + count++
+                const copy = JSON.parse(JSON.stringify(block)); copy.title = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: block.title.slice(0, 45) }) : (block.title.slice(0, 45) + ' 副本')); let count = 2
+                while (blocks.some(item => item.title === copy.title)) copy.title = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.77713b4b", { p0: block.title.slice(0, 45), p1: count++ }) : (block.title.slice(0, 45) + ' 副本 ' + count++))
                 const next = [...blocks]; next.splice(index + 1, 0, copy); writeBlocks(next); setOpenBlock(index + 1)
-              } }, '复制模块'),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => exportBlock(block) }, '导出模块')) : null)))
+              } }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.b6e1099f") ?? "复制模块")),
+              h('button', { type: 'button', style: buttonStyle, onClick: () => exportBlock(block) }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.3eef5af7") ?? "导出模块"))) : null)))
           } }),
         editable ? h('footer', { className: 'dti-workbench-add' },
-          h('select', { 'aria-label': '新增分节类型', style: S.input, value: kind, onChange: event => setKind(event.target.value) },
+          h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.a466777a") ?? "新增分节类型"), style: S.input, value: kind, onChange: event => setKind(event.target.value) },
             PROMPT_BLOCK_KINDS.map(([value, label]) => h('option', { key: value, value, disabled: (value === 'scene' && hasScene) || (value === 'output' && hasOutput) }, label))),
-          h('button', { type: 'button', className: 'dti-secondary', disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ((kind === 'scene' && hasScene) || (kind === 'output' && hasOutput)), onClick: () => add(kind) }, '添加分节'),
-          h('label', { className: 'dti-workbench-file dti-secondary' }, '导入模块', h('input', { type: 'file', accept: '.json,application/json', 'aria-label': '导入模块文件', onChange: importBlock })),
+          h('button', { type: 'button', className: 'dti-secondary', disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ((kind === 'scene' && hasScene) || (kind === 'output' && hasOutput)), onClick: () => add(kind) }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.32e6ed8d") ?? "添加分节")),
+          h('label', { className: 'dti-workbench-file dti-secondary' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.d6bb387c") ?? "导入模块"), h('input', { type: 'file', accept: '.json,application/json', 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.7dc08425") ?? "导入模块文件"), onChange: importBlock })),
           moduleNote ? h('span', { role: 'status', style: STRUCTURE_MUTED }, moduleNote) : null) : null)
     }
 
@@ -7214,41 +7214,41 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const selected = block.node ? imageLoraKey(block) : ''
       const chosen = loaders?.some(item => imageLoraKey(item) === selected)
       const weight = (label, key) => promptField(label, h('input', { type: 'number', step: 0.05,
-        style: S.input, value: block[key] ?? '', readOnly: !editable, placeholder: '沿用节点',
+        style: S.input, value: block[key] ?? '', readOnly: !editable, placeholder: (globalThis.__dshTavernT?.("imagePromptStructureEditor.d9923420") ?? "沿用节点"),
         onChange: event => edit({ [key]: event.target.value === '' ? '' : Number(event.target.value) }) }))
       async function fetchNames() {
-        setNote('读取 LoRA 列表…')
+        setNote((globalThis.__dshTavernT?.("imagePromptStructureEditor.391a4b35") ?? "读取 LoRA 列表…"))
         try {
           const data = await jsonFetch(BASE + '/loras-available', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
           setNames(data.loras || [])
-          setNote(data.loras?.length ? '' : '未读到 LoRA 列表，可以手动输入文件名。')
-        } catch { setNote('无法连接 ComfyUI，可以手动输入文件名。') }
+          setNote(data.loras?.length ? '' : (globalThis.__dshTavernT?.("imagePromptStructureEditor.1a297f51") ?? "未读到 LoRA 列表，可以手动输入文件名。"))
+        } catch { setNote((globalThis.__dshTavernT?.("imagePromptStructureEditor.3260d022") ?? "无法连接 ComfyUI，可以手动输入文件名。")) }
       }
       return h('div', { style: PROMPT_FIELDS },
         h('div', { style: S.row },
-          promptField('LoRA 工作流', h('select', { 'aria-label': 'LoRA 工作流', style: S.input, value: block.workflowId || '', disabled: !editable,
+          promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.fab43ebc") ?? "LoRA 工作流"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.fab43ebc") ?? "LoRA 工作流"), style: S.input, value: block.workflowId || '', disabled: !editable,
             onChange: event => edit({ workflowId: event.target.value, node: '', slot: '' }) },
-            h('option', { value: '' }, '选择工作流'),
-            block.workflowId && !workflow ? h('option', { value: block.workflowId }, '原工作流已不可用') : null,
+            h('option', { value: '' }, (globalThis.__dshTavernT?.("common.7d28961d") ?? "选择工作流")),
+            block.workflowId && !workflow ? h('option', { value: block.workflowId }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.5d6fd476") ?? "原工作流已不可用")) : null,
             workflows.filter(item => !item.error && item.enabled !== false).map(item => h('option', { key: item.id, value: item.id }, item.label || item.id)))),
-          promptField('LoRA 节点', h('select', { 'aria-label': 'LoRA 节点', style: S.input, value: selected, disabled: !editable || !workflow,
+          promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.6e60ccd7") ?? "LoRA 节点"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.6e60ccd7") ?? "LoRA 节点"), style: S.input, value: selected, disabled: !editable || !workflow,
             onChange: event => {
               const entry = loaders.find(item => imageLoraKey(item) === event.target.value)
               edit({ node: event.target.value === '__auto__' ? '__auto__' : entry?.node || '', slot: entry?.slot || '', text: block.text || entry?.name || '' })
             } },
-            h('option', { value: '' }, '选择 LoRA 加载节点'),
-            block.kind !== 'mechanism' ? h('option', { value: '__auto__' }, '按需添加 LoRA 节点') : null,
-            selected && selected !== '__auto__' && !chosen ? h('option', { value: selected }, '槽位 ' + selected) : null,
+            h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.74c3cee4") ?? "选择 LoRA 加载节点")),
+            block.kind !== 'mechanism' ? h('option', { value: '__auto__' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.3b0c466d") ?? "按需添加 LoRA 节点")) : null,
+            selected && selected !== '__auto__' && !chosen ? h('option', { value: selected }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bd5c3391", { p0: selected }) : ('槽位 ' + selected))) : null,
             loaders?.map(item => h('option', { key: imageLoraKey(item), value: imageLoraKey(item) }, imageLoraKey(item) + ' · ' + item.name))))),
         workflow && (loaders?.length === 0 || nodes?.file === workflow.file && nodes?.error) ?
-          h('span', { role: 'status', style: STRUCTURE_MUTED }, nodes?.error || '请先在该工作流中连接 LoRA 加载节点。') : null,
+          h('span', { role: 'status', style: STRUCTURE_MUTED }, nodes?.error || (globalThis.__dshTavernT?.("imagePromptStructureEditor.cb965893") ?? "请先在该工作流中连接 LoRA 加载节点。")) : null,
         h('div', { style: S.row },
-          promptField('LoRA 文件', h('input', { 'aria-label': 'LoRA 文件', list: listId, style: S.input, value: block.text, readOnly: !editable,
+          promptField((globalThis.__dshTavernT?.("common.42a7b739") ?? "LoRA 文件"), h('input', { 'aria-label': (globalThis.__dshTavernT?.("common.42a7b739") ?? "LoRA 文件"), list: listId, style: S.input, value: block.text, readOnly: !editable,
             onChange: event => edit({ text: event.target.value }) })),
-          editable ? h('button', { type: 'button', style: buttonStyle, onClick: fetchNames }, '读取已安装 LoRA') : null,
+          editable ? h('button', { type: 'button', style: buttonStyle, onClick: fetchNames }, (globalThis.__dshTavernT?.("common.85568f67") ?? "读取已安装 LoRA")) : null,
           h('datalist', { id: listId }, names.map(name => h('option', { key: name, value: name })))),
         note ? h('span', { role: 'status', style: STRUCTURE_MUTED }, note) : null,
-        h('div', { style: S.row }, weight('模型权重', 'strengthModel'), weight('CLIP 权重', 'strengthClip')))
+        h('div', { style: S.row }, weight((globalThis.__dshTavernT?.("common.8a4b8f1d") ?? "模型权重"), 'strengthModel'), weight((globalThis.__dshTavernT?.("common.7c2af39f") ?? "CLIP 权重"), 'strengthClip')))
     }
 
     function PromptStructureTargets({ targets, options, claimed, onChange }) {
@@ -7261,21 +7261,21 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         targets.length ? h('ul', { className: 'dti-structure-target-list' }, targets.map(target => {
           const key = keyOf(target)
           const item = options.find(value => keyOf(value) === key)
-          const label = item?.label || target.id + '（已不可用）'
+          const label = item?.label || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.1aa7cb3c", { p0: target.id }) : (target.id + '（已不可用）'))
           return h('li', { key }, h('span', null, label),
-            h('button', { type: 'button', style: buttonStyle, 'aria-label': '解绑 ' + label, onClick: () => onChange(targets.filter(value => keyOf(value) !== key)) }, '解绑'))
+            h('button', { type: 'button', style: buttonStyle, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.8f89bd1d", { p0: label }) : ('解绑 ' + label)), onClick: () => onChange(targets.filter(value => keyOf(value) !== key)) }, (globalThis.__dshTavernT?.("common.80d59b59") ?? "解绑")))
         })) : null,
         h('div', { style: S.row },
-          h('select', { 'aria-label': '绑定目标', style: { ...S.input, maxWidth: '100%' }, value: choice, onChange: event => choose(event.target.value) },
-            h('option', { value: '' }, '选择渠道或工作流'),
-            [['channel', '生图渠道'], ['workflow', 'ComfyUI 工作流']].map(([kind, label]) =>
+          h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.907ac736") ?? "绑定目标"), style: { ...S.input, maxWidth: '100%' }, value: choice, onChange: event => choose(event.target.value) },
+            h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.0f5179f6") ?? "选择渠道或工作流")),
+            [['channel', (globalThis.__dshTavernT?.("common.e4325cd3") ?? "生图渠道")], ['workflow', (globalThis.__dshTavernT?.("common.8bfd8da0") ?? "ComfyUI 工作流")]].map(([kind, label]) =>
               h('optgroup', { key: kind, label }, options.filter(item => item.kind === kind).map(item => {
                 const key = keyOf(item)
-                return h('option', { key, value: key, disabled: current.has(key) || claimed.has(key) }, item.label + (claimed.has(key) ? '（已绑定其他模板）' : ''))
+                return h('option', { key, value: key, disabled: current.has(key) || claimed.has(key) }, item.label + (claimed.has(key) ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.e8faec1f") ?? "（已绑定其他模板）") : ''))
               })))),
           h('button', { type: 'button', style: buttonStyle, disabled: !available, onClick: () => {
             onChange([...targets, { kind: option.kind, id: option.id }]); choose('')
-          } }, '添加绑定')))
+          } }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.9b4a4c7b") ?? "添加绑定"))))
     }
 
     function PromptExtensionFields({ block, moduleTypes = [], editable, edit }) {
@@ -7288,7 +7288,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const common = { 'aria-label': field.label, style: S.input, disabled: !editable }
         if (field.type === 'boolean') return h('label', { key: field.key, style: S.row }, h('input', { type: 'checkbox', checked: value === true, disabled: !editable, onChange: event => change(field.key, event.target.checked) }), field.label)
         const control = field.type === 'select' ? h('select', { ...common, value, onChange: event => change(field.key, event.target.value) },
-          h('option', { value: '' }, '请选择'), (field.options || []).map(option => h('option', { key: option.value, value: option.value }, option.label)))
+          h('option', { value: '' }, (globalThis.__dshTavernT?.("modConfigPages.382f4b55") ?? "请选择")), (field.options || []).map(option => h('option', { key: option.value, value: option.value }, option.label)))
           : ['textarea', 'json'].includes(field.type) ? h('textarea', { ...common, style: promptArea(field.type === 'json' ? 64 : 80), value: typeof value === 'object' ? JSON.stringify(value, null, 2) : value,
             onChange: event => change(field.key, event.target.value) })
           : h('input', { ...common, type: field.type === 'number' ? 'number' : 'text', value, min: field.min, max: field.max, step: field.step || 'any',
@@ -7296,44 +7296,44 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         return h('div', { key: field.key }, promptField(field.label, control))
       }
       return h('div', { style: PROMPT_FIELDS },
-        promptField('模块功能', h('select', { 'aria-label': '模块功能', style: S.input, value: id, disabled: !editable,
+        promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.26af0769") ?? "模块功能"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.26af0769") ?? "模块功能"), style: S.input, value: id, disabled: !editable,
           onChange: event => edit({ moduleId: event.target.value, values: {} }) },
-          !definition ? h('option', { value: id }, '原模块未加载') : null,
+          !definition ? h('option', { value: id }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.bfa7e3ef") ?? "原模块未加载")) : null,
           moduleTypes.map(item => h('option', { key: item.id, value: item.id }, item.name)))),
-        !definition ? h('p', { role: 'status', style: STRUCTURE_MUTED }, '请启用提供此模块的插件，原有设置会保留。') : null,
+        !definition ? h('p', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.b7c8efcc") ?? "请启用提供此模块的插件，原有设置会保留。")) : null,
         (definition?.fields || []).filter(field => field.type !== 'json').map(fieldControl),
-        definition?.fields?.some(field => field.type === 'json') ? h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, '高级参数'), definition.fields.filter(field => field.type === 'json').map(fieldControl)) : null)
+        definition?.fields?.some(field => field.type === 'json') ? h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.defb6715") ?? "高级参数")), definition.fields.filter(field => field.type === 'json').map(fieldControl)) : null)
     }
 
     function PromptScenarioEditor({ structure, editable, onChange }) {
       const settings = structure.scenarios
       const update = patch => onChange({ scenarios: { ...settings, ...patch } })
       const setMode = (id, patch) => update({ modes: settings.modes.map(mode => mode.id === id ? { ...mode, ...patch } : mode) })
-      return h('details', { className: 'dti-setting-section', 'aria-label': '场景模式设置' },
-        settingSummary('场景模式', settings ? { model: '模型判断', keywords: '关键词判断', fixed: '固定模式' }[settings.policy] : '未启用'),
+      return h('details', { className: 'dti-setting-section', 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.88e72cc5") ?? "场景模式设置") },
+        settingSummary((globalThis.__dshTavernT?.("imagePromptStructureEditor.f905dc68") ?? "场景模式"), settings ? { model: (globalThis.__dshTavernT?.("common.5d2ddbab") ?? "模型判断"), keywords: (globalThis.__dshTavernT?.("imagePromptStructureEditor.94f52587") ?? "关键词判断"), fixed: (globalThis.__dshTavernT?.("imagePromptStructureEditor.f35a900b") ?? "固定模式") }[settings.policy] : (globalThis.__dshTavernT?.("cardPlugins.8bb38ef0") ?? "未启用")),
         h('div', { className: 'dti-setting-body' },
-        h('p', { style: STRUCTURE_MUTED }, '先判断本次场景，再启用对应模块。画风、词条、角色引用、排除词与插件模块均可限定模式。'),
-        h('label', { style: S.row }, h('input', { type: 'checkbox', 'aria-label': '启用场景模式', disabled: !editable, checked: !!settings,
+        h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.bed17328") ?? "先判断本次场景，再启用对应模块。画风、词条、角色引用、排除词与插件模块均可限定模式。")),
+        h('label', { style: S.row }, h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.79c4f982") ?? "启用场景模式"), disabled: !editable, checked: !!settings,
           onChange: event => onChange({ scenarios: event.target.checked ? { policy: 'keywords', fallback: 'normal', fixed: 'normal', modes: [
-            { id: 'normal', name: '普通', description: '日常、对话、冒险等普通画面。', keywords: [] },
-            { id: 'nsfw', name: 'NSFW', description: '正文当前画面明确涉及成人裸露或性内容。', keywords: ['nsfw', 'NSFW场景'] },
-          ] } : null }) }), '启用场景模式'),
+            { id: 'normal', name: (globalThis.__dshTavernT?.("imagePromptStructureEditor.7cda072d") ?? "普通"), description: (globalThis.__dshTavernT?.("imagePromptStructureEditor.033815c0") ?? "日常、对话、冒险等普通画面。"), keywords: [] },
+            { id: 'nsfw', name: 'NSFW', description: (globalThis.__dshTavernT?.("imagePromptStructureEditor.6e03166c") ?? "正文当前画面明确涉及成人裸露或性内容。"), keywords: ['nsfw', (globalThis.__dshTavernT?.("imagePromptStructureEditor.c0340325") ?? "NSFW场景")] },
+          ] } : null }) }), (globalThis.__dshTavernT?.("imagePromptStructureEditor.79c4f982") ?? "启用场景模式")),
         settings ? h('div', { style: PROMPT_FIELDS },
-          promptField('判断方式', h('select', { 'aria-label': '场景判断方式', style: S.input, disabled: !editable, value: settings.policy, onChange: event => update({ policy: event.target.value }) },
-            h('option', { value: 'keywords' }, '关键词规则（按列表顺序匹配）'), h('option', { value: 'model' }, '模型自行判断'), h('option', { value: 'fixed' }, '固定使用指定模式'))),
-          promptField(settings.policy === 'fixed' ? '固定场景模式' : '未命中时使用', h('select', { 'aria-label': '默认场景模式', style: S.input, disabled: !editable, value: settings.policy === 'fixed' ? settings.fixed : settings.fallback,
+          promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.f2b0abda") ?? "判断方式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.95bb143c") ?? "场景判断方式"), style: S.input, disabled: !editable, value: settings.policy, onChange: event => update({ policy: event.target.value }) },
+            h('option', { value: 'keywords' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.682f8539") ?? "关键词规则（按列表顺序匹配）")), h('option', { value: 'model' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.4974cef3") ?? "模型自行判断")), h('option', { value: 'fixed' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.de0881e2") ?? "固定使用指定模式")))),
+          promptField(settings.policy === 'fixed' ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.1c7df3c9") ?? "固定场景模式") : (globalThis.__dshTavernT?.("imagePromptStructureEditor.b3d65a35") ?? "未命中时使用"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.4ea8f4aa") ?? "默认场景模式"), style: S.input, disabled: !editable, value: settings.policy === 'fixed' ? settings.fixed : settings.fallback,
             onChange: event => update({ [settings.policy === 'fixed' ? 'fixed' : 'fallback']: event.target.value }) }, settings.modes.map(mode => h('option', { key: mode.id, value: mode.id }, mode.name)))),
-          settings.policy === 'model' ? h('small', { style: STRUCTURE_MUTED }, '每次规划前调用当前后台文字模型判断一次；同批出图沿用判断结果。') : null,
+          settings.policy === 'model' ? h('small', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.17c3c41c") ?? "每次规划前调用当前后台文字模型判断一次；同批出图沿用判断结果。")) : null,
           settings.modes.map(mode => h('fieldset', { key: mode.id, disabled: !editable, style: { ...S.card, margin: 0 } },
-            promptField('模式名称', h('input', { 'aria-label': '模式名称 ' + mode.id, style: S.input, maxLength: 60, value: mode.name, onChange: event => setMode(mode.id, { name: event.target.value }) })),
-            promptField('判断说明', h('textarea', { 'aria-label': '模式判断说明 ' + mode.id, style: promptArea(60), maxLength: 1000, value: mode.description || '', placeholder: '告诉模型什么画面属于这个模式', onChange: event => setMode(mode.id, { description: event.target.value }) })),
-            promptField('触发词（逗号分隔）', h('input', { 'aria-label': '模式触发词 ' + mode.id, style: S.input, value: (mode.keywords || []).join('，'), placeholder: '例如：nsfw，成人场景', onChange: event => setMode(mode.id, { keywords: event.target.value.split(/[,，\n]/) }) })),
+            promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.48ddd106") ?? "模式名称"), h('input', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.02705d89", { p0: mode.id }) : ('模式名称 ' + mode.id)), style: S.input, maxLength: 60, value: mode.name, onChange: event => setMode(mode.id, { name: event.target.value }) })),
+            promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.ffda171b") ?? "判断说明"), h('textarea', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.a4ae87a0", { p0: mode.id }) : ('模式判断说明 ' + mode.id)), style: promptArea(60), maxLength: 1000, value: mode.description || '', placeholder: (globalThis.__dshTavernT?.("imagePromptStructureEditor.bdc03845") ?? "告诉模型什么画面属于这个模式"), onChange: event => setMode(mode.id, { description: event.target.value }) })),
+            promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.f8f8b200") ?? "触发词（逗号分隔）"), h('input', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.d68648c9", { p0: mode.id }) : ('模式触发词 ' + mode.id)), style: S.input, value: (mode.keywords || []).join('，'), placeholder: (globalThis.__dshTavernT?.("imagePromptStructureEditor.07f52e0c") ?? "例如：nsfw，成人场景"), onChange: event => setMode(mode.id, { keywords: event.target.value.split(/[,，\n]/) }) })),
             h('button', { type: 'button', style: buttonStyle, disabled: settings.modes.length < 2, onClick: () => {
               const modes = settings.modes.filter(item => item.id !== mode.id)
               onChange({ scenarios: { ...settings, modes, fallback: settings.fallback === mode.id ? modes[0].id : settings.fallback, fixed: settings.fixed === mode.id ? modes[0].id : settings.fixed },
                 blocks: structure.blocks.map(block => ({ ...block, modes: block.modes?.filter(id => id !== mode.id) })) })
-            } }, '删除模式'))),
-          h('button', { type: 'button', style: buttonStyle, disabled: !editable || settings.modes.length >= 20, onClick: () => update({ modes: [...settings.modes, { id: 'mode-' + crypto.randomUUID().slice(0, 8), name: '自定义模式', description: '', keywords: [] }] }) }, '添加场景模式')) : null))
+            } }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.77bed238") ?? "删除模式")))),
+          h('button', { type: 'button', style: buttonStyle, disabled: !editable || settings.modes.length >= 20, onClick: () => update({ modes: [...settings.modes, { id: 'mode-' + crypto.randomUUID().slice(0, 8), name: (globalThis.__dshTavernT?.("imagePromptStructureEditor.1f7ccc49") ?? "自定义模式"), description: '', keywords: [] }] }) }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.90218aad") ?? "添加场景模式"))) : null))
     }
     const GALLERY_IMAGE_EXTENSIONS = new Map([
       ['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/gif', 'gif'],
@@ -7359,13 +7359,13 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         // 画廊里两档来源各自有地址：游玩图走 /jobs，卡片图走 /dsh-tavern-gen/img。
         async save({ url, label }) {
           const response = await fetch(url)
-          if (!response.ok) throw new Error('读取原图失败（HTTP ' + response.status + '）')
+          if (!response.ok) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.1546262f", { p0: response.status }) : ('读取原图失败（HTTP ' + response.status + '）')))
           const extension = GALLERY_IMAGE_EXTENSIONS.get(response.headers.get('content-type')?.split(';')[0].trim().toLowerCase())
-          if (!extension) throw new Error('无法识别原图格式')
+          if (!extension) throw new Error((globalThis.__dshTavernT?.("imageSettings.c43a2c9d") ?? "无法识别原图格式"))
           const blob = await response.blob()
-          if (!blob.size) throw new Error('原图文件为空')
-          const safe = String(label || '配图').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim()
-          const stem = '配图-' + Array.from(safe || '配图').slice(0, 48).join('')
+          if (!blob.size) throw new Error((globalThis.__dshTavernT?.("imageSettings.6dc7bdd0") ?? "原图文件为空"))
+          const safe = String(label || (globalThis.__dshTavernT?.("common.27848450") ?? "配图")).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim()
+          const stem = (globalThis.__dshTavernT?.("imageSettings.3313f5b2") ?? "配图-") + Array.from(safe || (globalThis.__dshTavernT?.("common.27848450") ?? "配图")).slice(0, 48).join('')
           let name = stem + '.' + extension
           for (let i = 2; fileNames.has(nameKey(name)); i++) name = stem + ' (' + i + ').' + extension
           fileNames.add(nameKey(name))
@@ -7418,7 +7418,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         if (!current && libraryDraft.value) {
           libraryDirty.current = true
           next = { ...next, definitions: libraryDraft.value.definitions, outfits: libraryDraft.value.outfits }
-          setNote('已恢复人物与服装的本地草稿。')
+          setNote((globalThis.__dshTavernT?.("imageSettings.533a0992") ?? "已恢复人物与服装的本地草稿。"))
         }
         setData((libraryDirty.current || (typeof requestRevision === 'number' && requestRevision !== libraryRevision.current)) && current
           ? Object.assign({}, next, { definitions: savedRevision && current.definitions?.revision === savedRevision ? Object.assign({}, current.definitions, { revision: next.definitions?.revision }) : current.definitions, outfits: current.outfits })
@@ -7514,20 +7514,20 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const cleanReferenceImages = async () => {
         if (referenceGcBusy) return
         setReferenceGcBusy(true)
-        setReferenceGcNote('正在统计…')
+        setReferenceGcNote((globalThis.__dshTavernT?.("imageSettings.a1778da6") ?? "正在统计…"))
         try {
           const stats = await jsonFetch(BASE + '/reference-gc')
-          if (!stats?.ok) throw new Error(stats?.error || '读取参考图占用失败')
+          if (!stats?.ok) throw new Error(stats?.error || (globalThis.__dshTavernT?.("imageSettings.3a7e72cf") ?? "读取参考图占用失败"))
           const mb = value => (Number(value || 0) / 1048576).toFixed(2)
-          const protectedNote = stats.protectedCount ? '最近 24 小时上传的 ' + stats.protectedCount + ' 张未绑定图片会保留。' : ''
-          if (!stats.orphanCount) { setReferenceGcNote('没有可清理的图。' + protectedNote); return }
-          if (!window.confirm('参考图目录共 ' + stats.total + ' 张、' + mb(stats.totalBytes) + ' MB。\n其中 ' + stats.orphanCount + ' 张可清理，可释放 ' + mb(stats.orphanBytes) + ' MB。' + protectedNote + '\n\n删除这 ' + stats.orphanCount + ' 张？')) { setReferenceGcNote(''); return }
-          setReferenceGcNote('正在清理…')
+          const protectedNote = stats.protectedCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.406ca894", { p0: stats.protectedCount }) : ('最近 24 小时上传的 ' + stats.protectedCount + ' 张未绑定图片会保留。')) : ''
+          if (!stats.orphanCount) { setReferenceGcNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.6c65950f", { p0: protectedNote }) : ('没有可清理的图。' + protectedNote))); return }
+          if (!window.confirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.18880209", { p0: stats.total, p1: mb(stats.totalBytes), p2: stats.orphanCount, p3: mb(stats.orphanBytes), p4: protectedNote, p5: stats.orphanCount }) : ('参考图目录共 ' + stats.total + ' 张、' + mb(stats.totalBytes) + ' MB。\n其中 ' + stats.orphanCount + ' 张可清理，可释放 ' + mb(stats.orphanBytes) + ' MB。' + protectedNote + '\n\n删除这 ' + stats.orphanCount + ' 张？')))) { setReferenceGcNote(''); return }
+          setReferenceGcNote((globalThis.__dshTavernT?.("imageSettings.34346aa0") ?? "正在清理…"))
           const result = await post('/reference-gc', { token: stats.token })
-          if (!result?.ok) throw new Error(result?.error || '清理失败')
-          setReferenceGcNote('已删除 ' + result.removed + ' 张，释放 ' + mb(result.removedBytes) + ' MB；保留 ' + result.kept + ' 张' + (result.failed ? '（' + result.failed + ' 张删除失败）' : ''))
+          if (!result?.ok) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageSettings.6f2390db") ?? "清理失败"))
+          setReferenceGcNote((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + result.removed + (globalThis.__dshTavernT?.("imageSettings.df5adc38") ?? " 张，释放 ") + mb(result.removedBytes) + (globalThis.__dshTavernT?.("imageSettings.5e8b326d") ?? " MB；保留 ") + result.kept + (globalThis.__dshTavernT?.("common.972cc4b6") ?? " 张") + (result.failed ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.a08db7d2", { p0: result.failed }) : ('（' + result.failed + ' 张删除失败）')) : ''))
         } catch (error) {
-          setReferenceGcNote('清理失败：' + (error?.message || error))
+          setReferenceGcNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.1cb16b48", { p0: error?.message || error }) : ('清理失败：' + (error?.message || error))))
         } finally { setReferenceGcBusy(false) }
       }
       const [peopleBatchField, setPeopleBatchField] = React.useState('feature')
@@ -7572,14 +7572,14 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         let alive = true
         jsonFetch('/dsh-tavern-gen/api/tools-enabled')
           .then(value => { if (alive) setCardEnabled(value.enabled !== false) })
-          .catch(() => { if (alive) setCardToggleNote('卡片生图暂不可用，请更新并重启插件') })
+          .catch(() => { if (alive) setCardToggleNote((globalThis.__dshTavernT?.("imageSettings.bcf5fa15") ?? "卡片生图暂不可用，请更新并重启插件")) })
         return () => { alive = false }
       }, [])
       // 卡片工作台的工具开关：走专用接口，后端只改自己的开关文件。
       const toggleCardStudio = async next => {
         if (cardToggleBusy || cardEnabled === null) return
         setCardToggleBusy(true)
-        setCardToggleNote('设置中…')
+        setCardToggleNote((globalThis.__dshTavernT?.("imageSettings.9438fbe7") ?? "设置中…"))
         try {
           const response = await fetch('/dsh-tavern-gen/api/tools-enabled', {
             method: 'POST',
@@ -7591,9 +7591,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const enabled = value.enabled !== false
           setCardEnabled(enabled)
           if (!enabled) setTab(current => current === 'card-worldbook' ? 'plan' : current)
-          setCardToggleNote(enabled ? '已启用卡片生图' : '已关闭卡片生图')
+          setCardToggleNote(enabled ? (globalThis.__dshTavernT?.("imageSettings.cc9a5309") ?? "已启用卡片生图") : (globalThis.__dshTavernT?.("imageSettings.0c7759f4") ?? "已关闭卡片生图"))
         } catch (error) {
-          setCardToggleNote('没改成：' + (error?.message ?? error))
+          setCardToggleNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.959098ab", { p0: error?.message ?? error }) : ('没改成：' + (error?.message ?? error))))
         } finally { setCardToggleBusy(false) }
       }
       // 工作流：展开哪张 / 它的详情 / 导入面板 / ComfyUI 已装的 LoRA
@@ -7635,7 +7635,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         refreshInFlight.current = true
         const revision = libraryRevision.current
         return jsonFetch(BASE + '/state').then(next => receiveState(next, revision)).catch(e => {
-          setNote('读不到状态：' + (e && e.message ? e.message : e))
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.a08a6467", { p0: e && e.message ? e.message : e }) : ('读不到状态：' + (e && e.message ? e.message : e))))
           reportHost('state-fail', { msg: String(e?.message ?? e), base: BASE })
         }).finally(() => { refreshInFlight.current = false })
       }
@@ -7676,7 +7676,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               setData(current => ({ ...current, tasks: next.tasks }))
             }
           } catch (error) {
-            if (alive && dataRef.current?.tasks?.some(task => task.state === 'running')) setNote('读取任务进度失败：' + (error?.message ?? error))
+            if (alive && dataRef.current?.tasks?.some(task => task.state === 'running')) setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.472e05f2", { p0: error?.message ?? error }) : ('读取任务进度失败：' + (error?.message ?? error))))
           } finally { inFlight = false }
         }
         const timer = setInterval(poll, 3000)
@@ -7700,20 +7700,20 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const operation = configSaveQueue.current.catch(() => {}).then(async () => {
           const next = typeof patch === 'function' ? patch(dataRef.current?.config || {}) : patch
           if (!next) return null
-          setNote('保存中…')
+          setNote((globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…"))
           const revision = libraryRevision.current
           try {
             const r = await post('/config', { config: next })
             receiveState(r.state, revision)
             try { window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: r.state?.config })) } catch {}
-            setNote('已保存')
+            setNote((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
             return r
           } catch (e) {
             if (e?.code === 'REVISION_CONFLICT') {
               const fresh = await post('/state', {}).catch(() => null)
               if (fresh) receiveState(fresh)
             }
-            setNote('保存失败：' + (e && e.message ? e.message : e))
+            setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: e && e.message ? e.message : e }) : ('保存失败：' + (e && e.message ? e.message : e))))
             return null
           }
         })
@@ -7721,7 +7721,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         return operation
       }
 
-      if (!data) return h('div', { style: Object.assign({}, S.surface, { padding: '18px', fontSize: '13px' }) }, note || '正在读取…')
+      if (!data) return h('div', { style: Object.assign({}, S.surface, { padding: '18px', fontSize: '13px' }) }, note || (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…"))
       const config = data.config || {}
       const workflows = data.workflows || []
 
@@ -7753,42 +7753,42 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           } finally { setStoryChannelBusy(false) }
         }
         return h('label', { className: 'dti-overview-row' },
-          h('span', { className: 'dti-overview-label' }, '生图渠道'),
-          h('select', { className: 'dti-control', 'aria-label': '生图渠道', value: followsTemplate ? 'template' : imageTargetValue(storyImageTarget),
+          h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("common.e4325cd3") ?? "生图渠道")),
+          h('select', { className: 'dti-control', 'aria-label': (globalThis.__dshTavernT?.("common.e4325cd3") ?? "生图渠道"), value: followsTemplate ? 'template' : imageTargetValue(storyImageTarget),
             disabled: storyChannelBusy, onChange: chooseStoryChannel },
-          config.promptSystem !== 'worldbook' ? h('option', { value: 'template' }, '跟随模板' + (currentName ? '（默认：' + currentName + '）' : '')) : null,
-          !storyImageTarget && !followsTemplate ? h('option', { value: '', disabled: true }, '尚未配置渠道') : null,
-          availableWorkflows.length ? h('optgroup', { label: 'ComfyUI 工作流' }, availableWorkflows.map(item =>
+          config.promptSystem !== 'worldbook' ? h('option', { value: 'template' }, (globalThis.__dshTavernT?.("common.5f33d813") ?? "跟随模板") + (currentName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.df853f20", { p0: currentName }) : ('（默认：' + currentName + '）')) : '')) : null,
+          !storyImageTarget && !followsTemplate ? h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imageSettings.72631b0b") ?? "尚未配置渠道")) : null,
+          availableWorkflows.length ? h('optgroup', { label: (globalThis.__dshTavernT?.("common.8bfd8da0") ?? "ComfyUI 工作流") }, availableWorkflows.map(item =>
             h('option', { key: item.id, value: imageTargetValue({ kind: 'workflow', id: item.id }) }, item.label || item.id))) : null,
-          imageChannels.length ? h('optgroup', { label: '已配置渠道' }, imageChannels.map(item =>
+          imageChannels.length ? h('optgroup', { label: (globalThis.__dshTavernT?.("imageSettings.a96035c1") ?? "已配置渠道") }, imageChannels.map(item =>
             h('option', { key: item.id, value: imageTargetValue({ kind: 'channel', id: item.id }) }, item.name || item.provider))) : null,
-          h('option', { value: 'manage' }, '管理渠道与工作流…')))
+          h('option', { value: 'manage' }, (globalThis.__dshTavernT?.("imageSettings.f39a3cb9") ?? "管理渠道与工作流…"))))
       }
 
       // ---- 后台任务（正在跑什么、能不能取消）----
       function taskPanel(list) {
-        if (!list.length) return h('p', { className: 'dti-setting-value' }, '暂无后台任务')
+        if (!list.length) return h('p', { className: 'dti-setting-value' }, (globalThis.__dshTavernT?.("imageSettings.014767ba") ?? "暂无后台任务"))
         const latest = list[0]
         async function exportTaskLog(id) {
           try {
             const result = await jsonFetch(BASE + '/task-log?id=' + encodeURIComponent(id), { cache: 'no-store' })
-            if (!result?.log) throw new Error(result?.error || '无法读取任务日志')
+            if (!result?.log) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageSettings.dd75327d") ?? "无法读取任务日志"))
             const url = URL.createObjectURL(new Blob([JSON.stringify(result.log, null, 2)], { type: 'application/json' }))
             const link = document.createElement('a')
             link.href = url
             link.download = 'dsh-image-task-' + id + '.json'
             link.click()
             setTimeout(() => URL.revokeObjectURL(url), 1000)
-          } catch (error) { setNote('导出任务日志失败：' + (error?.message ?? error)) }
+          } catch (error) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.97a3927c", { p0: error?.message ?? error }) : ('导出任务日志失败：' + (error?.message ?? error)))) }
         }
         const rows = list.slice(0, 6).map(t => {
           const seconds = Math.round(((t.finishedAt || Date.now()) - t.startedAt) / 1000)
-          const status = { running: '进行中', done: '已完成', cancelled: '已取消' }[t.state] || '失败'
+          const status = { running: (globalThis.__dshTavernT?.("imageSettings.6f1972e4") ?? "进行中"), done: (globalThis.__dshTavernT?.("imageSettings.e99b48a2") ?? "已完成"), cancelled: (globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消") }[t.state] || (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败")
           return h('li', { key: t.id },
-            h('span', null, t.kind + '：' + t.label + ' · ' + status + ' · ' + seconds + ' 秒' + (t.error ? ' · ' + t.error : '')),
-            t.state === 'running' ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await post('/cancel', { id: t.id }); refresh() } }, '取消') : null,
-            t.id === latest.id ? h('button', { type: 'button', className: 'dti-task-log', title: '导出任务日志',
-              'aria-label': '导出任务日志', onClick: () => void exportTaskLog(t.id) }, GALLERY_ICONS.download) : null)
+            h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.4fe414ae", { p0: t.kind, p1: t.label, p2: status, p3: seconds, p4: t.error ? ' · ' + t.error : '' }) : (t.kind + '：' + t.label + ' · ' + status + ' · ' + seconds + ' 秒' + (t.error ? ' · ' + t.error : '')))),
+            t.state === 'running' ? h('button', { type: 'button', style: buttonStyle, onClick: async () => { await post('/cancel', { id: t.id }); refresh() } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")) : null,
+            t.id === latest.id ? h('button', { type: 'button', className: 'dti-task-log', title: (globalThis.__dshTavernT?.("imageSettings.673adbe7") ?? "导出任务日志"),
+              'aria-label': (globalThis.__dshTavernT?.("imageSettings.673adbe7") ?? "导出任务日志"), onClick: () => void exportTaskLog(t.id) }, GALLERY_ICONS.download) : null)
         })
         return h('ul', { className: 'dti-task-list' }, rows)
       }
@@ -7798,17 +7798,17 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       function ComfyBackendCard() {
         const optStyle = {}
         const providerOptions = (providers.length ? providers : [
-          ['novelai', 'NovelAI'], ['openai', 'OpenAI 兼容'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'],
-          ['grok', 'Grok'], ['seedream', 'Seedream'], ['qwen', 'Qwen'], ['zhipu', '智谱 GLM-Image', 'https://open.bigmodel.cn/api/paas/v4', 'glm-image'],
+          ['novelai', 'NovelAI'], ['openai', (globalThis.__dshTavernT?.("imageSettings.83a19c76") ?? "OpenAI 兼容")], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'],
+          ['grok', 'Grok'], ['seedream', 'Seedream'], ['qwen', 'Qwen'], ['zhipu', (globalThis.__dshTavernT?.("imageSettings.56808cf9") ?? "智谱 GLM-Image"), 'https://open.bigmodel.cn/api/paas/v4', 'glm-image'],
           ['anima', 'Anima / latent.moe', 'https://latent.moe', 'anima'],
-          ['custom', '自定义 API'], ['sdwebui', 'Stable Diffusion WebUI'],
+          ['custom', (globalThis.__dshTavernT?.("imageSettings.ed2da8c7") ?? "自定义 API")], ['sdwebui', 'Stable Diffusion WebUI'],
         ].map(([id, label, baseUrl, model]) => ({ id, label, baseUrl, model }))).filter(item => item.id !== 'atlascloud')
         const channelPresets = [
           { id: 'gemini-interactions', provider: 'gemini', label: 'Google Gemini · Interactions', baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
             model: 'gemini-3.1-flash-image', options: { googleApiMode: 'interactions' } },
-          { id: 'siliconflow', provider: 'custom', label: '硅基流动 SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1',
+          { id: 'siliconflow', provider: 'custom', label: (globalThis.__dshTavernT?.("imageSettings.1d3bf5a1") ?? "硅基流动 SiliconFlow"), baseUrl: 'https://api.siliconflow.cn/v1',
             model: 'Qwen/Qwen-Image', options: { apiProtocol: 'openai', editFormat: 'siliconflowJson', editModel: 'Qwen/Qwen-Image-Edit-2509' } },
-          { id: 'modelscope', provider: 'custom', label: '魔搭 ModelScope', baseUrl: 'https://api-inference.modelscope.cn/v1',
+          { id: 'modelscope', provider: 'custom', label: (globalThis.__dshTavernT?.("imageSettings.24480a2d") ?? "魔搭 ModelScope"), baseUrl: 'https://api-inference.modelscope.cn/v1',
             model: 'MiniMax/MiniMax-H3-Image', options: { apiProtocol: 'openai', editFormat: 'modelscopeAsync' } },
         ]
         const backend = imageBackend
@@ -7824,7 +7824,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const defaultChannel = type => {
           const preset = [...providerOptions, ...channelPresets].find(item => item.id === type) || {}
           const provider = preset.provider || type
-          return { id: nextId(type), name: (preset.label || provider) + ' 渠道', provider, baseUrl: preset.baseUrl || '', model: preset.model || '',
+          return { id: nextId(type), name: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.7e6c624c", { p0: preset.label || provider }) : ((preset.label || provider) + ' 渠道')), provider, baseUrl: preset.baseUrl || '', model: preset.model || '',
             authMode: 'bearer', username: '', options: preset.options || (provider === 'custom' ? { apiProtocol: 'openai' } : {}), hasApiKey: false, hasPassword: false }
         }
         const editChannel = patch => {
@@ -7847,36 +7847,36 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const NAI_MODEL_OPTIONS = [
           ['nai-diffusion-5-full', 'V5 Full'],
           ['nai-diffusion-5-curated', 'V5 Curated'],
-          ['nai-diffusion-4-5-full', 'V4.5 Full（默认）'],
+          ['nai-diffusion-4-5-full', (globalThis.__dshTavernT?.("imageSettings.5ca2f079") ?? "V4.5 Full（默认）")],
           ['nai-diffusion-4-5-curated', 'V4.5 Curated'],
-          ['nai-diffusion-4-5-full-inpainting', 'V4.5 Full · 重绘'],
-          ['nai-diffusion-4-5-curated-inpainting', 'V4.5 Curated · 重绘'],
+          ['nai-diffusion-4-5-full-inpainting', (globalThis.__dshTavernT?.("imageSettings.3293aa80") ?? "V4.5 Full · 重绘")],
+          ['nai-diffusion-4-5-curated-inpainting', (globalThis.__dshTavernT?.("imageSettings.1913a1a4") ?? "V4.5 Curated · 重绘")],
           ['nai-diffusion-4-full', 'V4 Full'],
           ['nai-diffusion-4-curated-preview', 'V4 Curated'],
-          ['nai-diffusion-4-full-inpainting', 'V4 Full · 重绘'],
-          ['nai-diffusion-4-curated-inpainting', 'V4 Curated · 重绘'],
+          ['nai-diffusion-4-full-inpainting', (globalThis.__dshTavernT?.("imageSettings.a096fb27") ?? "V4 Full · 重绘")],
+          ['nai-diffusion-4-curated-inpainting', (globalThis.__dshTavernT?.("imageSettings.2d6f05df") ?? "V4 Curated · 重绘")],
           ['nai-diffusion-3-full', 'V3 Full'],
           ['nai-diffusion-3-curated', 'V3 Curated'],
           ['nai-diffusion-3', 'V3 Anime'],
-          ['nai-diffusion-3-inpainting', 'V3 · 重绘'],
+          ['nai-diffusion-3-inpainting', (globalThis.__dshTavernT?.("imageSettings.2d777272") ?? "V3 · 重绘")],
           ['nai-diffusion-furry-3', 'V3 Furry'],
-          ['nai-diffusion-furry-3-inpainting', 'V3 Furry · 重绘'],
+          ['nai-diffusion-furry-3-inpainting', (globalThis.__dshTavernT?.("imageSettings.370c0486") ?? "V3 Furry · 重绘")],
         ]
         const NAI_SAMPLER_OPTIONS = [
-          ['k_euler_ancestral', 'Euler Ancestral（常用）'],
+          ['k_euler_ancestral', (globalThis.__dshTavernT?.("imageSettings.e4b96901") ?? "Euler Ancestral（常用）")],
           ['k_euler', 'Euler'],
           ['k_dpmpp_2m', 'DPM++ 2M'],
           ['k_dpmpp_2s_ancestral', 'DPM++ 2S Ancestral'],
           ['k_dpmpp_sde', 'DPM++ SDE'],
           ['k_dpmpp_2m_sde', 'DPM++ 2M SDE'],
           ['ddim_v3', 'DDIM'],
-          ['k_lms', 'LMS（V3 及以前）'],
-          ['k_heun', 'Heun（V3 及以前）'],
-          ['k_dpm_2', 'DPM2（V3 及以前）'],
-          ['k_dpm_2_ancestral', 'DPM2 Ancestral（V3 及以前）'],
+          ['k_lms', (globalThis.__dshTavernT?.("imageSettings.0fae6c7b") ?? "LMS（V3 及以前）")],
+          ['k_heun', (globalThis.__dshTavernT?.("imageSettings.91056b38") ?? "Heun（V3 及以前）")],
+          ['k_dpm_2', (globalThis.__dshTavernT?.("imageSettings.3c86c2bd") ?? "DPM2（V3 及以前）")],
+          ['k_dpm_2_ancestral', (globalThis.__dshTavernT?.("imageSettings.a2bc7752") ?? "DPM2 Ancestral（V3 及以前）")],
         ]
         const NAI_NOISE_OPTIONS = [
-          ['karras', 'Karras（常用）'],
+          ['karras', (globalThis.__dshTavernT?.("imageSettings.11d3cf5b") ?? "Karras（常用）")],
           ['native', 'Native'],
           ['exponential', 'Exponential'],
           ['polyexponential', 'Polyexponential'],
@@ -7886,7 +7886,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const stored = storedOption(key)
           const current = stored || fallback
           const known = items.some(([value]) => value === current)
-          const list = known ? items : [[current, current + '（当前值，不在列表里）'], ...items]
+          const list = known ? items : [[current, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.8c6cd6ab", { p0: current }) : (current + '（当前值，不在列表里）'))], ...items]
           return h('div', { style: { marginBottom: '10px' } }, label(caption, hint),
             h('select', { 'aria-label': caption, value: current, style: full(), onChange: e => updateOption(key, e.target.value) },
               list.map(([value, text]) => h('option', { key: value, value, style: optStyle }, text))))
@@ -7915,18 +7915,18 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           ...(channelTestStatuses[channel.id]?.models || []),
         ].filter(Boolean).map(String))] : []
         const modelInput = channel ? h('div', { style: { marginBottom: '10px' } },
-          label('模型'), h('input', { 'aria-label': '模型', list: 'image-models-' + channel.id, type: 'text', value: String(localFields.model ?? ''), placeholder: '选择建议模型或填写自定义模型 ID', style: full(), onChange: e => editChannel({ model: e.target.value }) }),
+          label((globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")), h('input', { 'aria-label': (globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), list: 'image-models-' + channel.id, type: 'text', value: String(localFields.model ?? ''), placeholder: (globalThis.__dshTavernT?.("imageSettings.10eca4c5") ?? "选择建议模型或填写自定义模型 ID"), style: full(), onChange: e => editChannel({ model: e.target.value }) }),
           modelSuggestions.length ? h('datalist', { id: 'image-models-' + channel.id }, modelSuggestions.map(model => h('option', { key: model, value: model }))) : null) : null
         // NovelAI：模型用下拉选，不在候选表里的自定义 ID 仍可手填
         const naiModelField = channel ? (() => {
           const current = String(localFields.model ?? '')
           const known = NAI_MODEL_OPTIONS.some(([value]) => value === current)
           return h('div', { style: { marginBottom: '10px' } },
-            label('模型'),
-            h('select', { 'aria-label': '模型', value: known ? current : '__custom__', style: full(), onChange: e => editChannel({ model: e.target.value === '__custom__' ? '' : e.target.value }) },
+            label((globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")),
+            h('select', { 'aria-label': (globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), value: known ? current : '__custom__', style: full(), onChange: e => editChannel({ model: e.target.value === '__custom__' ? '' : e.target.value }) },
               NAI_MODEL_OPTIONS.map(([value, text]) => h('option', { key: value, value, style: optStyle }, text)),
-              h('option', { key: '__custom__', value: '__custom__', style: optStyle }, '自定义 / 未列出的模型 ID…')),
-            known ? null : h('input', { 'aria-label': '自定义模型 ID', type: 'text', value: current, placeholder: '填 NovelAI 模型 ID，例如 nai-diffusion-4-5-full；留空 = 用默认 V4.5 Full', style: Object.assign({}, full(), { marginTop: '6px' }), onChange: e => editChannel({ model: e.target.value }) }))
+              h('option', { key: '__custom__', value: '__custom__', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.59204bbd") ?? "自定义 / 未列出的模型 ID…"))),
+            known ? null : h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.4964546d") ?? "自定义模型 ID"), type: 'text', value: current, placeholder: (globalThis.__dshTavernT?.("imageSettings.da35aacb") ?? "填 NovelAI 模型 ID，例如 nai-diffusion-4-5-full；留空 = 用默认 V4.5 Full"), style: Object.assign({}, full(), { marginTop: '6px' }), onChange: e => editChannel({ model: e.target.value }) }))
         })() : null
         const apiProtocol = String((localFields.options || {}).apiProtocol || 'openai').toLowerCase()
         const protocolBackend = backend === 'custom' ? (apiProtocol === 'nai' ? 'novelai' : apiProtocol) : backend
@@ -7967,7 +7967,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           }))) details.open = false
         }
         const removeChannel = async () => {
-          if (!confirm('删除渠道「' + channel.name + '」？该渠道的密钥也会删除。')) return
+          if (!confirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.c817b050", { p0: channel.name }) : ('删除渠道「' + channel.name + '」？该渠道的密钥也会删除。')))) return
           const saved = await save(current => {
             const remaining = (current.imageChannels || []).filter(item => item.id !== channel.id)
             if (current.activeImageChannel !== channel.id) return { imageChannels: remaining }
@@ -7982,147 +7982,147 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         }
         return h('div', null,
           h('div', { className: 'dti-channel-picker' },
-            h('select', { 'aria-label': '生图渠道', value: backend === 'comfyui' ? 'comfy' : channel ? 'channel/' + channel.id : '', style: full(), onChange: chooseChannel },
-              backend !== 'comfyui' && !channel ? h('option', { value: '', disabled: true }, '请选择渠道') : null,
-              h('optgroup', { label: '本地部署' }, h('option', { value: 'comfy' }, 'ComfyUI'), channelOptions(local)),
-              online.length ? h('optgroup', { label: '在线服务' }, channelOptions(online)) : null),
+            h('select', { 'aria-label': (globalThis.__dshTavernT?.("common.e4325cd3") ?? "生图渠道"), value: backend === 'comfyui' ? 'comfy' : channel ? 'channel/' + channel.id : '', style: full(), onChange: chooseChannel },
+              backend !== 'comfyui' && !channel ? h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imageSettings.c9e5770c") ?? "请选择渠道")) : null,
+              h('optgroup', { label: (globalThis.__dshTavernT?.("imageSettings.a5854885") ?? "本地部署") }, h('option', { value: 'comfy' }, 'ComfyUI'), channelOptions(local)),
+              online.length ? h('optgroup', { label: (globalThis.__dshTavernT?.("imageSettings.72a08231") ?? "在线服务") }, channelOptions(online)) : null),
             h('details', { className: 'dti-channel-actions' },
-              h('summary', { style: PROMPT_DISCLOSURE }, '管理渠道'),
+              h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imageSettings.1a577e2e") ?? "管理渠道")),
               h('form', { className: 'dti-channel-add', onSubmit: addChannel },
-                h('select', { name: 'provider', 'aria-label': '新增渠道的服务商', defaultValue: '', required: true, style: full() },
-                  h('option', { value: '', disabled: true }, '选择服务商…'),
+                h('select', { name: 'provider', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.c985042d") ?? "新增渠道的服务商"), defaultValue: '', required: true, style: full() },
+                  h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imageSettings.19348e6b") ?? "选择服务商…")),
                   [...providerOptions, ...channelPresets].filter(item => item.id !== 'comfyui').map(item => h('option', { key: item.id, value: item.id }, item.label))),
-                h('button', { type: 'submit', style: buttonStyle }, '新增渠道')),
-              channel ? h('button', { type: 'button', style: { ...buttonStyle, color: 'var(--dsw-alias-state-error-primary)' }, onClick: removeChannel }, '删除当前渠道') : null)),
+                h('button', { type: 'submit', style: buttonStyle }, (globalThis.__dshTavernT?.("imageSettings.d4733cdf") ?? "新增渠道"))),
+              channel ? h('button', { type: 'button', style: { ...buttonStyle, color: 'var(--dsw-alias-state-error-primary)' }, onClick: removeChannel }, (globalThis.__dshTavernT?.("imageSettings.fefef702") ?? "删除当前渠道")) : null)),
           backend === 'comfyui' ? h('div', null,
             h('div', { style: { marginBottom: '12px' } },
-              label('API 根地址'),
+              label((globalThis.__dshTavernT?.("imageSettings.6a4f2228") ?? "API 根地址")),
               h('input', { type: 'text', value: config.comfyUrl || '', placeholder: 'http://127.0.0.1:8188', style: full(), onChange: e => setCfg({ comfyUrl: e.target.value }) }),
             ),
             h('div', { style: { marginBottom: '12px' } },
-              label('服务鉴权'),
+              label((globalThis.__dshTavernT?.("imageSettings.5901daa1") ?? "服务鉴权")),
               h('select', { value: authMode, style: full(), onChange: e => { const v = e.target.value; setCfg({ comfyAuthMode: v }); save({ comfyAuthMode: v }) } },
-                h('option', { value: 'none', style: optStyle }, '无需鉴权'), h('option', { value: 'bearer', style: optStyle }, 'Bearer Token'), h('option', { value: 'basic', style: optStyle }, 'Basic（用户名 / 密码）')),
+                h('option', { value: 'none', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.767ce132") ?? "无需鉴权")), h('option', { value: 'bearer', style: optStyle }, 'Bearer Token'), h('option', { value: 'basic', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.e33d8dbe") ?? "Basic（用户名 / 密码）"))),
             ),
             authMode === 'bearer' ? h('div', { style: { marginBottom: '12px' } },
-              label('Token', config.comfyHasAuthToken ? '已保存；留空保留原 Token' : ''),
-              h('input', { type: 'password', value: comfySecretDrafts.token, placeholder: config.comfyHasAuthToken ? '已保存，输入新 Token 可替换' : '粘贴 Token', style: full(), onChange: e => setComfySecretDrafts(current => Object.assign({}, current, { token: e.target.value })) }),
+              label('Token', config.comfyHasAuthToken ? (globalThis.__dshTavernT?.("imageSettings.eea66d19") ?? "已保存；留空保留原 Token") : ''),
+              h('input', { type: 'password', value: comfySecretDrafts.token, placeholder: config.comfyHasAuthToken ? (globalThis.__dshTavernT?.("imageSettings.8a317555") ?? "已保存，输入新 Token 可替换") : (globalThis.__dshTavernT?.("imageSettings.0008da00") ?? "粘贴 Token"), style: full(), onChange: e => setComfySecretDrafts(current => Object.assign({}, current, { token: e.target.value })) }),
               config.comfyHasAuthToken ? h('button', { type: 'button', style: buttonStyle, onClick: async () => {
                 const saved = await save({ clearComfyAuthToken: true })
                 if (saved) setComfySecretDrafts(current => Object.assign({}, current, { token: '' }))
-              } }, '清除已保存 Token') : null) : null,
+              } }, (globalThis.__dshTavernT?.("imageSettings.edb14e5a") ?? "清除已保存 Token")) : null) : null,
             authMode === 'basic' ? h('div', { style: { marginBottom: '12px' } },
-              label('用户名'), h('input', { type: 'text', value: config.comfyAuthUser || '', style: Object.assign(full(), { marginBottom: '8px' }), onChange: e => setCfg({ comfyAuthUser: e.target.value }) }),
-              label('密码', config.comfyHasAuthPass ? '已保存；留空保留原密码' : ''),
-              h('input', { type: 'password', value: comfySecretDrafts.pass, placeholder: config.comfyHasAuthPass ? '已保存，输入新密码可替换' : '输入密码', style: full(), onChange: e => setComfySecretDrafts(current => Object.assign({}, current, { pass: e.target.value })) }),
+              label((globalThis.__dshTavernT?.("imageSettings.a1aaf352") ?? "用户名")), h('input', { type: 'text', value: config.comfyAuthUser || '', style: Object.assign(full(), { marginBottom: '8px' }), onChange: e => setCfg({ comfyAuthUser: e.target.value }) }),
+              label((globalThis.__dshTavernT?.("cardPassword.c839a8ff") ?? "密码"), config.comfyHasAuthPass ? (globalThis.__dshTavernT?.("imageSettings.8ac51341") ?? "已保存；留空保留原密码") : ''),
+              h('input', { type: 'password', value: comfySecretDrafts.pass, placeholder: config.comfyHasAuthPass ? (globalThis.__dshTavernT?.("imageSettings.001d55e0") ?? "已保存，输入新密码可替换") : (globalThis.__dshTavernT?.("imageSettings.c757176e") ?? "输入密码"), style: full(), onChange: e => setComfySecretDrafts(current => Object.assign({}, current, { pass: e.target.value })) }),
               config.comfyHasAuthPass ? h('button', { type: 'button', style: buttonStyle, onClick: async () => {
                 const saved = await save({ clearComfyAuthPass: true })
                 if (saved) setComfySecretDrafts(current => Object.assign({}, current, { pass: '' }))
-              } }, '清除已保存密码') : null) : null,
+              } }, (globalThis.__dshTavernT?.("imageSettings.ac7cc7c5") ?? "清除已保存密码")) : null) : null,
             h('button', { style: Object.assign({}, buttonStyle, { fontWeight: 600 }), onClick: async () => {
               const saved = await saveComfy()
               if (!saved) return
               setComfyStatus({ checking: true })
               const r = await post('/comfy-test', { url: saved.state?.config?.comfyUrl || config.comfyUrl || '' }).catch(e => ({ ok: false, error: String(e?.message ?? e) }))
               setComfyStatus(r)
-            } }, comfyStatus?.checking ? '测试中…' : '测试连接与鉴权'),
+            } }, comfyStatus?.checking ? (globalThis.__dshTavernT?.("imageSettings.49562bf1") ?? "测试中…") : (globalThis.__dshTavernT?.("imageSettings.a4b1b111") ?? "测试连接与鉴权")),
             comfyStatus && !comfyStatus.checking ? h('span', { role: 'status', className: 'dti-status-chip dti-connection-status',
-              'data-tone': comfyStatus.ok ? 'success' : 'error' }, comfyStatus.ok ? '连接成功' : '未连接',
+              'data-tone': comfyStatus.ok ? 'success' : 'error' }, comfyStatus.ok ? (globalThis.__dshTavernT?.("imageSettings.eb066358") ?? "连接成功") : (globalThis.__dshTavernT?.("common.f2f3e980") ?? "未连接"),
               comfyStatus.ok ? null : h('span', { title: String(comfyStatus.error || '') }, ' · ComfyUI')) : null,
           ) : channel ? h('div', null,
-            field('name', '渠道名称', '例如：个人 API / 公司中转'),
-            field('baseUrl', 'API 根地址', 'https://api.example.com/v1'),
-            backend === 'custom' ? selectOptionField('apiProtocol', 'API 协议', [['openai', 'OpenAI 图片 API'], ['atlascloud', 'AtlasCloud'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'], ['sdwebui', 'Stable Diffusion WebUI'], ['seedream', 'Seedream'], ['grok', 'Grok'], ['qwen', 'Qwen'], ['zhipu', '智谱 GLM-Image'], ['anima', 'Anima（latent.moe，走本机 curl）'], ['novelai', 'NovelAI（NAI）']], 'openai') : null,
-            protocolBackend === 'novelai' ? selectOptionField('protocol', '接口格式', [['native', '官方格式（NovelAI 官方或同协议中转）'], ['chat', '对话格式（chat/completions 中转站）']], 'native') : null,
-            protocolBackend === 'gemini' ? selectOptionField('googleApiMode', 'Gemini 接口', [
+            field('name', (globalThis.__dshTavernT?.("imageSettings.99e9ec8d") ?? "渠道名称"), (globalThis.__dshTavernT?.("imageSettings.28dbca82") ?? "例如：个人 API / 公司中转")),
+            field('baseUrl', (globalThis.__dshTavernT?.("imageSettings.6a4f2228") ?? "API 根地址"), 'https://api.example.com/v1'),
+            backend === 'custom' ? selectOptionField('apiProtocol', (globalThis.__dshTavernT?.("imageSettings.d54ca768") ?? "API 协议"), [['openai', (globalThis.__dshTavernT?.("imageSettings.2c938697") ?? "OpenAI 图片 API")], ['atlascloud', 'AtlasCloud'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'], ['sdwebui', 'Stable Diffusion WebUI'], ['seedream', 'Seedream'], ['grok', 'Grok'], ['qwen', 'Qwen'], ['zhipu', (globalThis.__dshTavernT?.("imageSettings.56808cf9") ?? "智谱 GLM-Image")], ['anima', (globalThis.__dshTavernT?.("imageSettings.c4e26dd3") ?? "Anima（latent.moe，走本机 curl）")], ['novelai', 'NovelAI（NAI）']], 'openai') : null,
+            protocolBackend === 'novelai' ? selectOptionField('protocol', (globalThis.__dshTavernT?.("imageSettings.29a27962") ?? "接口格式"), [['native', (globalThis.__dshTavernT?.("imageSettings.c465e9cc") ?? "官方格式（NovelAI 官方或同协议中转）")], ['chat', (globalThis.__dshTavernT?.("imageSettings.6a10bdb8") ?? "对话格式（chat/completions 中转站）")]], 'native') : null,
+            protocolBackend === 'gemini' ? selectOptionField('googleApiMode', (globalThis.__dshTavernT?.("imageSettings.d8ae5d2c") ?? "Gemini 接口"), [
               ['generateContent', 'generateContent'], ['interactions', 'Interactions'],
             ], 'generateContent') : null,
             protocolBackend === 'novelai' ? naiModelField : modelInput,
-            h('div', { style: { marginBottom: '10px' } }, label('鉴权方式'), h('select', { 'aria-label': '鉴权方式', value: localFields.authMode || 'bearer', style: full(), onChange: e => editChannel({ authMode: e.target.value }) },
-              h('option', { value: 'bearer', style: optStyle }, 'Bearer API Key'), h('option', { value: 'none', style: optStyle }, '无需鉴权'), h('option', { value: 'basic', style: optStyle }, 'Basic 用户名 / 密码'))),
+            h('div', { style: { marginBottom: '10px' } }, label((globalThis.__dshTavernT?.("imageSettings.6ab2e222") ?? "鉴权方式")), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.6ab2e222") ?? "鉴权方式"), value: localFields.authMode || 'bearer', style: full(), onChange: e => editChannel({ authMode: e.target.value }) },
+              h('option', { value: 'bearer', style: optStyle }, 'Bearer API Key'), h('option', { value: 'none', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.767ce132") ?? "无需鉴权")), h('option', { value: 'basic', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.22c3698e") ?? "Basic 用户名 / 密码")))),
             localFields.authMode === 'basic' ? h('div', null,
-              field('username', '用户名', '用户名'),
-              h('div', { style: { marginBottom: '10px' } }, label('密码', channel.hasPassword ? '已保存；留空保留原密码' : ''),
-                h('input', { 'aria-label': '渠道密码', type: 'password', value: channelDraft.password || '', placeholder: channel.hasPassword ? '已保存，留空可保留' : '输入密码', style: full(), onChange: e => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { password: e.target.value, clearPassword: false }) })); markSecretEdited(channel.id) } }),
-                channel.hasPassword ? h('button', { style: buttonStyle, onClick: () => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { clearPassword: true, password: '' }) })); markSecretEdited(channel.id) } }, '清除已保存密码') : null)) : null,
+              field('username', (globalThis.__dshTavernT?.("imageSettings.a1aaf352") ?? "用户名"), (globalThis.__dshTavernT?.("imageSettings.a1aaf352") ?? "用户名")),
+              h('div', { style: { marginBottom: '10px' } }, label((globalThis.__dshTavernT?.("cardPassword.c839a8ff") ?? "密码"), channel.hasPassword ? (globalThis.__dshTavernT?.("imageSettings.8ac51341") ?? "已保存；留空保留原密码") : ''),
+                h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.dc7d0af3") ?? "渠道密码"), type: 'password', value: channelDraft.password || '', placeholder: channel.hasPassword ? (globalThis.__dshTavernT?.("imageSettings.1c6a9b82") ?? "已保存，留空可保留") : (globalThis.__dshTavernT?.("imageSettings.c757176e") ?? "输入密码"), style: full(), onChange: e => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { password: e.target.value, clearPassword: false }) })); markSecretEdited(channel.id) } }),
+                channel.hasPassword ? h('button', { style: buttonStyle, onClick: () => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { clearPassword: true, password: '' }) })); markSecretEdited(channel.id) } }, (globalThis.__dshTavernT?.("imageSettings.ac7cc7c5") ?? "清除已保存密码")) : null)) : null,
             localFields.authMode !== 'none' && localFields.authMode !== 'basic' ? h('div', { style: { marginBottom: '10px' } },
-              label('API Key', channel.hasApiKey ? '已保存；留空保留原 Key' : ''),
-              h('input', { 'aria-label': '渠道 API Key', type: 'password', value: channelDraft.apiKey || '', placeholder: channel.hasApiKey ? '已保存，留空可保留' : '粘贴 API Key', style: full(), onChange: e => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { apiKey: e.target.value, clearApiKey: false }) })); markSecretEdited(channel.id) } }),
-              channel.hasApiKey ? h('button', { style: buttonStyle, onClick: () => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { clearApiKey: true, apiKey: '' }) })); markSecretEdited(channel.id) } }, '清除已保存 Key') : null) : null,
+              label('API Key', channel.hasApiKey ? (globalThis.__dshTavernT?.("imageSettings.8a8be46f") ?? "已保存；留空保留原 Key") : ''),
+              h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.751113a8") ?? "渠道 API Key"), type: 'password', value: channelDraft.apiKey || '', placeholder: channel.hasApiKey ? (globalThis.__dshTavernT?.("imageSettings.1c6a9b82") ?? "已保存，留空可保留") : (globalThis.__dshTavernT?.("imageSettings.dd347cd5") ?? "粘贴 API Key"), style: full(), onChange: e => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { apiKey: e.target.value, clearApiKey: false }) })); markSecretEdited(channel.id) } }),
+              channel.hasApiKey ? h('button', { style: buttonStyle, onClick: () => { setChannelSecretDrafts(current => Object.assign({}, current, { [channel.id]: Object.assign({}, current[channel.id], { clearApiKey: true, apiKey: '' }) })); markSecretEdited(channel.id) } }, (globalThis.__dshTavernT?.("imageSettings.54910107") ?? "清除已保存 Key")) : null) : null,
             h('details', { key: channel.id, className: 'dti-channel-parameters' },
-              h('summary', { style: PROMPT_DISCLOSURE }, '出图参数'),
+              h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imageSettings.f5d508f2") ?? "出图参数")),
               protocolBackend === 'sdwebui' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: '8px' } },
-              optionField('steps', '步数', '20', 'number'), optionField('cfg', 'CFG', '7', 'number'), optionField('sampler', '采样器', 'Euler a')) : null,
+              optionField('steps', (globalThis.__dshTavernT?.("common.bc0d9c65") ?? "步数"), '20', 'number'), optionField('cfg', 'CFG', '7', 'number'), optionField('sampler', (globalThis.__dshTavernT?.("common.b63f887e") ?? "采样器"), 'Euler a')) : null,
             protocolBackend === 'anima' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '10px 12px' } },
-              selectOptionField('resolution', '画幅', [['auto', '自动（跟随画面比例）'], ['portrait', '竖图 920×1536'], ['square', '方图 1024×1024'], ['landscape', '横图 1536×920']], 'auto'),
-              optionField('steps', '步数（1–12）', '8', 'number'),
-              selectOptionField('sampler', '采样器', [['euler', 'euler（默认）'], ['res_multistep', 'res_multistep'], ['er_sde', 'er_sde']], 'euler'),
-              selectOptionField('scheduler', '调度器', [['sgm_uniform', 'sgm_uniform（默认）'], ['beta', 'beta'], ['beta57', 'beta57'], ['linear_quadratic', 'linear_quadratic']], 'sgm_uniform'),
-              optionField('pollTimeoutMs', '排队上限（毫秒）', '240000', 'number'),
-              optionField('pollIntervalMs', '轮询间隔（毫秒）', '4000', 'number')) : null,
+              selectOptionField('resolution', (globalThis.__dshTavernT?.("imageSettings.8368b47a") ?? "画幅"), [['auto', (globalThis.__dshTavernT?.("imageSettings.a94bc7c8") ?? "自动（跟随画面比例）")], ['portrait', (globalThis.__dshTavernT?.("imageSettings.a3d953e8") ?? "竖图 920×1536")], ['square', (globalThis.__dshTavernT?.("imageSettings.461dde26") ?? "方图 1024×1024")], ['landscape', (globalThis.__dshTavernT?.("imageSettings.a1082c9c") ?? "横图 1536×920")]], 'auto'),
+              optionField('steps', (globalThis.__dshTavernT?.("imageSettings.b2a5da98") ?? "步数（1–12）"), '8', 'number'),
+              selectOptionField('sampler', (globalThis.__dshTavernT?.("common.b63f887e") ?? "采样器"), [['euler', (globalThis.__dshTavernT?.("imageSettings.1258939e") ?? "euler（默认）")], ['res_multistep', 'res_multistep'], ['er_sde', 'er_sde']], 'euler'),
+              selectOptionField('scheduler', (globalThis.__dshTavernT?.("imageSettings.3497233e") ?? "调度器"), [['sgm_uniform', (globalThis.__dshTavernT?.("imageSettings.c4fe2cf6") ?? "sgm_uniform（默认）")], ['beta', 'beta'], ['beta57', 'beta57'], ['linear_quadratic', 'linear_quadratic']], 'sgm_uniform'),
+              optionField('pollTimeoutMs', (globalThis.__dshTavernT?.("imageSettings.80a555ec") ?? "排队上限（毫秒）"), '240000', 'number'),
+              optionField('pollIntervalMs', (globalThis.__dshTavernT?.("imageSettings.788b98fa") ?? "轮询间隔（毫秒）"), '4000', 'number')) : null,
             protocolBackend === 'anima' ? h('div', { style: { marginBottom: '10px' } },
-              label('默认负面提示词（可空）'),
-              h('input', { 'aria-label': 'anima 默认负面提示词', type: 'text', value: storedOption('negative'),
-                placeholder: '只在请求没有负面词时使用；插件规则的负面优先', style: full(), onChange: e => updateOption('negative', e.target.value) })) : null,
+              label((globalThis.__dshTavernT?.("imageSettings.f5a27e5e") ?? "默认负面提示词（可空）")),
+              h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.e63bb224") ?? "anima 默认负面提示词"), type: 'text', value: storedOption('negative'),
+                placeholder: (globalThis.__dshTavernT?.("imageSettings.2bb400d3") ?? "只在请求没有负面词时使用；插件规则的负面优先"), style: full(), onChange: e => updateOption('negative', e.target.value) })) : null,
             protocolBackend === 'novelai' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: '10px 12px' } },
-              selectOptionField('sampler', '采样器', NAI_SAMPLER_OPTIONS, 'k_euler_ancestral'),
-              selectOptionField('noiseSchedule', '噪点表（Noise Schedule）', NAI_NOISE_OPTIONS, 'karras')) : null,
+              selectOptionField('sampler', (globalThis.__dshTavernT?.("common.b63f887e") ?? "采样器"), NAI_SAMPLER_OPTIONS, 'k_euler_ancestral'),
+              selectOptionField('noiseSchedule', (globalThis.__dshTavernT?.("imageSettings.80dd02a4") ?? "噪点表（Noise Schedule）"), NAI_NOISE_OPTIONS, 'karras')) : null,
             protocolBackend === 'novelai' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(128px,1fr))', gap: '10px 12px' } },
-              naiChat ? null : optionField('steps', '步数', '28', 'number'),
+              naiChat ? null : optionField('steps', (globalThis.__dshTavernT?.("common.bc0d9c65") ?? "步数"), '28', 'number'),
               optionField('cfg', 'CFG', '5', 'number'),
-              h('div', { style: { marginBottom: '10px' } }, label('CFG Rescale'), h('input', { 'aria-label': 'CFG Rescale', type: 'number', step: '0.01', min: '0', max: '1', value: String((localFields.options || {}).cfgRescale ?? 0), placeholder: '0 ~ 1，0 = 关', style: full(), onChange: e => updateOption('cfgRescale', Number(e.target.value)) })),
-              naiChat ? null : h('div', { style: { marginBottom: '10px' } }, label('Uncond Scale'), h('input', { 'aria-label': 'Uncond Scale', type: 'number', step: '0.1', min: '0', value: String((localFields.options || {}).uncondScale ?? 0), placeholder: '0 = 不改动', style: full(), onChange: e => updateOption('uncondScale', Number(e.target.value)) })),
-              naiChat ? null : h('div', { style: { marginBottom: '10px' } }, label('Skip CFG Sigma'), h('input', { 'aria-label': 'Skip CFG Above Sigma', type: 'number', step: '0.1', min: '0', value: String((localFields.options || {}).skipCfgAboveSigma ?? 0), placeholder: '0 = 不改动，常用 19', style: full(), onChange: e => updateOption('skipCfgAboveSigma', Number(e.target.value)) }))) : null,
+              h('div', { style: { marginBottom: '10px' } }, label('CFG Rescale'), h('input', { 'aria-label': 'CFG Rescale', type: 'number', step: '0.01', min: '0', max: '1', value: String((localFields.options || {}).cfgRescale ?? 0), placeholder: (globalThis.__dshTavernT?.("imageSettings.c0266a75") ?? "0 ~ 1，0 = 关"), style: full(), onChange: e => updateOption('cfgRescale', Number(e.target.value)) })),
+              naiChat ? null : h('div', { style: { marginBottom: '10px' } }, label('Uncond Scale'), h('input', { 'aria-label': 'Uncond Scale', type: 'number', step: '0.1', min: '0', value: String((localFields.options || {}).uncondScale ?? 0), placeholder: (globalThis.__dshTavernT?.("imageSettings.3a549ea9") ?? "0 = 不改动"), style: full(), onChange: e => updateOption('uncondScale', Number(e.target.value)) })),
+              naiChat ? null : h('div', { style: { marginBottom: '10px' } }, label('Skip CFG Sigma'), h('input', { 'aria-label': 'Skip CFG Above Sigma', type: 'number', step: '0.1', min: '0', value: String((localFields.options || {}).skipCfgAboveSigma ?? 0), placeholder: (globalThis.__dshTavernT?.("imageSettings.0768fe59") ?? "0 = 不改动，常用 19"), style: full(), onChange: e => updateOption('skipCfgAboveSigma', Number(e.target.value)) }))) : null,
             protocolBackend === 'novelai' && !naiChat ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '10px 12px' } },
-              h('div', { style: { marginBottom: '10px' } }, label('官方负面预设（ucPreset）'),
-                h('select', { 'aria-label': '官方负面预设', value: String((localFields.options || {}).ucPreset ?? 3), style: full(), onChange: e => updateOption('ucPreset', Number(e.target.value)) },
-                  h('option', { value: '0', style: optStyle }, '0 · 强（Heavy）'),
-                  h('option', { value: '1', style: optStyle }, '1 · 弱（Light）'),
-                  h('option', { value: '2', style: optStyle }, '2 · Furry 侧重'),
-                  h('option', { value: '3', style: optStyle }, '3 · Human 侧重（默认）'),
-                  h('option', { value: '4', style: optStyle }, '4 · 不指定'))),
-              h('div', { style: { marginBottom: '10px' } }, label('官方质量词（qualityToggle）'),
-                h('select', { 'aria-label': '官方质量词', value: String((localFields.options || {}).qualityToggle ?? true), style: full(), onChange: e => updateOption('qualityToggle', e.target.value === 'true') },
-                  h('option', { value: 'true', style: optStyle }, '开（默认）'),
-                  h('option', { value: 'false', style: optStyle }, '关'))),
-              h('div', { style: { marginBottom: '10px' } }, label('多样性（variety_boost）'),
-                h('select', { 'aria-label': '多样性', value: String((localFields.options || {}).varietyBoost ?? false), style: full(), onChange: e => updateOption('varietyBoost', e.target.value === 'omit' ? 'omit' : e.target.value === 'true') },
-                  h('option', { value: 'false', style: optStyle }, '关（默认）'),
-                  h('option', { value: 'true', style: optStyle }, '开（Variety Boost）'),
+              h('div', { style: { marginBottom: '10px' } }, label((globalThis.__dshTavernT?.("imageSettings.7e33916a") ?? "官方负面预设（ucPreset）")),
+                h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.20b01337") ?? "官方负面预设"), value: String((localFields.options || {}).ucPreset ?? 3), style: full(), onChange: e => updateOption('ucPreset', Number(e.target.value)) },
+                  h('option', { value: '0', style: optStyle }, (globalThis.__dshTavernT?.("common.3c5ad244") ?? "0 · 强（Heavy）")),
+                  h('option', { value: '1', style: optStyle }, (globalThis.__dshTavernT?.("common.cad7216d") ?? "1 · 弱（Light）")),
+                  h('option', { value: '2', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.21c0fb92") ?? "2 · Furry 侧重")),
+                  h('option', { value: '3', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.0f3a900e") ?? "3 · Human 侧重（默认）")),
+                  h('option', { value: '4', style: optStyle }, (globalThis.__dshTavernT?.("common.be33f360") ?? "4 · 不指定")))),
+              h('div', { style: { marginBottom: '10px' } }, label((globalThis.__dshTavernT?.("imageSettings.86ca8e9e") ?? "官方质量词（qualityToggle）")),
+                h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.aa6fe837") ?? "官方质量词"), value: String((localFields.options || {}).qualityToggle ?? true), style: full(), onChange: e => updateOption('qualityToggle', e.target.value === 'true') },
+                  h('option', { value: 'true', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.cffacb71") ?? "开（默认）")),
+                  h('option', { value: 'false', style: optStyle }, (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关")))),
+              h('div', { style: { marginBottom: '10px' } }, label((globalThis.__dshTavernT?.("common.c27bb63d") ?? "多样性（variety_boost）")),
+                h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.162bc35c") ?? "多样性"), value: String((localFields.options || {}).varietyBoost ?? false), style: full(), onChange: e => updateOption('varietyBoost', e.target.value === 'omit' ? 'omit' : e.target.value === 'true') },
+                  h('option', { value: 'false', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.f66b779a") ?? "关（默认）")),
+                  h('option', { value: 'true', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.20c15de6") ?? "开（Variety Boost）")),
                   // 有些第三方站点把 variety_boost 当未知字段直接 422，选这个就整条不发
-                  h('option', { value: 'omit', style: optStyle }, '不传（站点不认这条参数）')))) : null,
-            protocolBackend === 'openai' ? selectOptionField('quality', '画质', [
-              ['', '服务端默认（不传）'], ['auto', '自动（auto）'], ['low', '低'], ['medium', '中'], ['high', '高'],
-              ['xhigh', '超高（xhigh）'], ['max', '最高（max）'],
-            ], '', '画质档位取决于模型和中转服务，尤其是 xhigh 和 max。') : null,
-            protocolBackend === 'openai' ? selectOptionField('moderation', '内容审核级别', [
-              ['', '服务端默认（不传）'], ['auto', '自动（auto）'], ['low', '较宽松（low）'],
-            ], '', '实际支持情况取决于模型和中转服务。') : null,
+                  h('option', { value: 'omit', style: optStyle }, (globalThis.__dshTavernT?.("imageSettings.5f5ccbd7") ?? "不传（站点不认这条参数）"))))) : null,
+            protocolBackend === 'openai' ? selectOptionField('quality', (globalThis.__dshTavernT?.("imageSettings.878081d9") ?? "画质"), [
+              ['', (globalThis.__dshTavernT?.("imageSettings.493dfc56") ?? "服务端默认（不传）")], ['auto', (globalThis.__dshTavernT?.("imageSettings.99fd539e") ?? "自动（auto）")], ['low', (globalThis.__dshTavernT?.("imageSettings.b9ee259b") ?? "低")], ['medium', (globalThis.__dshTavernT?.("imageSettings.0869071c") ?? "中")], ['high', (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高")],
+              ['xhigh', (globalThis.__dshTavernT?.("imageSettings.e6b5a438") ?? "超高（xhigh）")], ['max', (globalThis.__dshTavernT?.("imageSettings.21495b8f") ?? "最高（max）")],
+            ], '', (globalThis.__dshTavernT?.("imageSettings.232cf8b6") ?? "画质档位取决于模型和中转服务，尤其是 xhigh 和 max。")) : null,
+            protocolBackend === 'openai' ? selectOptionField('moderation', (globalThis.__dshTavernT?.("imageSettings.1f9c7649") ?? "内容审核级别"), [
+              ['', (globalThis.__dshTavernT?.("imageSettings.493dfc56") ?? "服务端默认（不传）")], ['auto', (globalThis.__dshTavernT?.("imageSettings.99fd539e") ?? "自动（auto）")], ['low', (globalThis.__dshTavernT?.("imageSettings.d5f41197") ?? "较宽松（low）")],
+            ], '', (globalThis.__dshTavernT?.("imageSettings.0a0b478a") ?? "实际支持情况取决于模型和中转服务。")) : null,
             protocolBackend === 'novelai' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: '10px 12px' } },
-              sizeField('sizeWidth', '宽（像素）', '如 832', legacySize.width),
-              sizeField('sizeHeight', '高（像素）', '如 1216', legacySize.height),
+              sizeField('sizeWidth', (globalThis.__dshTavernT?.("imageSettings.c1cc1c8d") ?? "宽（像素）"), (globalThis.__dshTavernT?.("imageSettings.d1356f1f") ?? "如 832"), legacySize.width),
+              sizeField('sizeHeight', (globalThis.__dshTavernT?.("imageSettings.7291ad26") ?? "高（像素）"), (globalThis.__dshTavernT?.("imageSettings.d208204f") ?? "如 1216"), legacySize.height),
               (sizeValue('sizeWidth', legacySize.width) && sizeValue('sizeHeight', legacySize.height)) ? null
-                : h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px', alignSelf: 'end', paddingBottom: '8px' } }, '宽高都填才覆盖；留空跟随规划给的分辨率')) : null,
+                : h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px', alignSelf: 'end', paddingBottom: '8px' } }, (globalThis.__dshTavernT?.("imageSettings.1390d192") ?? "宽高都填才覆盖；留空跟随规划给的分辨率"))) : null,
             protocolBackend === 'atlascloud' ? h('div', null,
-              selectOptionField('sizeMode', '尺寸参数格式', [['size', 'size（宽×高，Flux / Seedream）'], ['aspect_ratio', 'aspect_ratio（比例，Nano Banana）'], ['none', '不发送尺寸参数（使用模型默认值）']], 'size'),
-              !storedOption('sizeMode') || storedOption('sizeMode') === 'size' ? optionField('size', '尺寸覆盖（可选）', '例如：1024x1536；留空跟随规划') : null,
-              storedOption('sizeMode') === 'aspect_ratio' ? optionField('aspectRatio', '画面比例覆盖（可选）', '例如：2:3；留空跟随规划') : null) : null,
+              selectOptionField('sizeMode', (globalThis.__dshTavernT?.("imageSettings.d8049656") ?? "尺寸参数格式"), [['size', (globalThis.__dshTavernT?.("imageSettings.5378d9f0") ?? "size（宽×高，Flux / Seedream）")], ['aspect_ratio', (globalThis.__dshTavernT?.("imageSettings.babeaf0f") ?? "aspect_ratio（比例，Nano Banana）")], ['none', (globalThis.__dshTavernT?.("imageSettings.cec9a933") ?? "不发送尺寸参数（使用模型默认值）")]], 'size'),
+              !storedOption('sizeMode') || storedOption('sizeMode') === 'size' ? optionField('size', (globalThis.__dshTavernT?.("imageSettings.539a49ac") ?? "尺寸覆盖（可选）"), (globalThis.__dshTavernT?.("imageSettings.24082df5") ?? "例如：1024x1536；留空跟随规划")) : null,
+              storedOption('sizeMode') === 'aspect_ratio' ? optionField('aspectRatio', (globalThis.__dshTavernT?.("imageSettings.d07a9ae9") ?? "画面比例覆盖（可选）"), (globalThis.__dshTavernT?.("imageSettings.773885ca") ?? "例如：2:3；留空跟随规划")) : null) : null,
             protocolBackend === 'openai' ? h(React.Fragment, null,
-              optionField('editModel', '图生图模型', '留空沿用生图模型'),
-              selectOptionField('editFormat', '图生图接口格式', [
-                ['auto', '自动识别'], ['multipart', '文件表单（OpenAI 默认）'], ['jsonImageUrlArray', 'JSON 图片数组'],
-                ['formReferenceImages', '表单 reference_images'], ['siliconflowJson', '硅基流动'], ['modelscopeAsync', '魔搭异步任务'],
+              optionField('editModel', (globalThis.__dshTavernT?.("imageSettings.85b62f60") ?? "图生图模型"), (globalThis.__dshTavernT?.("imageSettings.59ea33c6") ?? "留空沿用生图模型")),
+              selectOptionField('editFormat', (globalThis.__dshTavernT?.("imageSettings.b8cd0d99") ?? "图生图接口格式"), [
+                ['auto', (globalThis.__dshTavernT?.("imageSettings.34f7dc93") ?? "自动识别")], ['multipart', (globalThis.__dshTavernT?.("imageSettings.10a3a6a2") ?? "文件表单（OpenAI 默认）")], ['jsonImageUrlArray', (globalThis.__dshTavernT?.("imageSettings.50f92a0b") ?? "JSON 图片数组")],
+                ['formReferenceImages', (globalThis.__dshTavernT?.("imageSettings.8e57391b") ?? "表单 reference_images")], ['siliconflowJson', (globalThis.__dshTavernT?.("imageSettings.e56bb5e3") ?? "硅基流动")], ['modelscopeAsync', (globalThis.__dshTavernT?.("imageSettings.d6c0ea4b") ?? "魔搭异步任务")],
               ], 'auto'),
-              storedOption('editFormat') === 'jsonImageUrlArray' ? selectOptionField('editSizeMode', '图生图尺寸', [
-                ['auto', '由平台决定'], ['selected', '使用当前选择'],
+              storedOption('editFormat') === 'jsonImageUrlArray' ? selectOptionField('editSizeMode', (globalThis.__dshTavernT?.("imageSettings.84820303") ?? "图生图尺寸"), [
+                ['auto', (globalThis.__dshTavernT?.("imageSettings.e950f890") ?? "由平台决定")], ['selected', (globalThis.__dshTavernT?.("imageSettings.873cf6ff") ?? "使用当前选择")],
               ], 'auto') : null,
               !['siliconflowJson', 'modelscopeAsync'].includes(storedOption('editFormat'))
-                ? optionField('editPath', '编辑接口路径（高级）', '/images/edits') : null) : null,
-            ['openai', 'sdwebui', 'qwen', 'zhipu'].includes(protocolBackend) ? optionField('size', '尺寸覆盖（可选）', '例如：1024x1536') : null,
-            protocolBackend === 'seedream' ? optionField('size', '输出尺寸（可选）', '1K、1.5K、2K 或 2048x2048') : null,
-            protocolBackend === 'gemini' ? optionField('imageSize', '输出分辨率（可选）', '1K、2K 或 4K') : null,
-            ['gemini', 'novelai', 'sdwebui', 'qwen', 'zhipu'].includes(protocolBackend) ? optionField('aspectRatio', '画面比例覆盖（可选）', '例如：2:3') : null,
-            generatePathPlaceholder ? optionField('generatePath', '生成接口路径（高级）', generatePathPlaceholder) : null),
+                ? optionField('editPath', (globalThis.__dshTavernT?.("imageSettings.8a04aa46") ?? "编辑接口路径（高级）"), '/images/edits') : null) : null,
+            ['openai', 'sdwebui', 'qwen', 'zhipu'].includes(protocolBackend) ? optionField('size', (globalThis.__dshTavernT?.("imageSettings.539a49ac") ?? "尺寸覆盖（可选）"), (globalThis.__dshTavernT?.("imageSettings.e0ea84d2") ?? "例如：1024x1536")) : null,
+            protocolBackend === 'seedream' ? optionField('size', (globalThis.__dshTavernT?.("imageSettings.9f296700") ?? "输出尺寸（可选）"), (globalThis.__dshTavernT?.("imageSettings.32b37c1a") ?? "1K、1.5K、2K 或 2048x2048")) : null,
+            protocolBackend === 'gemini' ? optionField('imageSize', (globalThis.__dshTavernT?.("imageSettings.00fa9d32") ?? "输出分辨率（可选）"), (globalThis.__dshTavernT?.("imageSettings.62c15a74") ?? "1K、2K 或 4K")) : null,
+            ['gemini', 'novelai', 'sdwebui', 'qwen', 'zhipu'].includes(protocolBackend) ? optionField('aspectRatio', (globalThis.__dshTavernT?.("imageSettings.d07a9ae9") ?? "画面比例覆盖（可选）"), (globalThis.__dshTavernT?.("imageSettings.21124127") ?? "例如：2:3")) : null,
+            generatePathPlaceholder ? optionField('generatePath', (globalThis.__dshTavernT?.("imageSettings.9adeba8d") ?? "生成接口路径（高级）"), generatePathPlaceholder) : null),
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '12px' } },
               h('button', { style: Object.assign({}, buttonStyle, { fontWeight: 600 }), disabled: Boolean(channelTestsInFlight.current[channel.id]), onClick: async () => {
                 if (channelTestsInFlight.current[channel.id]) return
@@ -8150,11 +8150,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   if ((channelDraftRevisions.current[channel.id] || 0) === editRevision) setChannelTestStatuses(current => Object.assign({}, current, { [channel.id]: result }))
                   else setChannelTestStatuses(current => { const statuses = Object.assign({}, current); delete statuses[channel.id]; return statuses })
                 } finally { delete channelTestsInFlight.current[channel.id] }
-              } }, channelTestStatuses[channel.id]?.checking ? '测试中…' : '保存并测试连接'),
+              } }, channelTestStatuses[channel.id]?.checking ? (globalThis.__dshTavernT?.("imageSettings.49562bf1") ?? "测试中…") : (globalThis.__dshTavernT?.("imageSettings.b4a9a5f1") ?? "保存并测试连接")),
               h('span', { role: 'status', 'aria-live': 'polite', style: { fontSize: '12px', color: channelTestStatuses[channel.id]?.status === 'reachable' && channelTestStatuses[channel.id]?.ok ? 'var(--dsw-alias-state-success-primary)' : channelTestStatuses[channel.id]?.status === 'configured' ? 'var(--dsw-alias-label-tertiary)' : channelTestStatuses[channel.id] ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-tertiary)' } },
-                channelTestStatuses[channel.id]?.checking ? '正在探测渠道…' : channelTestStatuses[channel.id]?.status === 'reachable' && channelTestStatuses[channel.id]?.ok ? ('连接可用' + (channelTestStatuses[channel.id].message ? '：' + channelTestStatuses[channel.id].message : '')) : channelTestStatuses[channel.id]?.status === 'configured' ? ('已配置，尚未验证：' + (channelTestStatuses[channel.id].message || '此服务没有可安全探测的接口。')) : channelTestStatuses[channel.id] ? ('无法连接：' + (channelTestStatuses[channel.id].message || channelTestStatuses[channel.id].error || '检查地址与鉴权')) : (channel.hasApiKey || channel.hasPassword ? '已配置，尚未验证' : '填写地址和鉴权后保存并测试')),
+                channelTestStatuses[channel.id]?.checking ? (globalThis.__dshTavernT?.("imageSettings.a7d6581f") ?? "正在探测渠道…") : channelTestStatuses[channel.id]?.status === 'reachable' && channelTestStatuses[channel.id]?.ok ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.698649cf", { p0: channelTestStatuses[channel.id].message ? '：' + channelTestStatuses[channel.id].message : '' }) : ('连接可用' + (channelTestStatuses[channel.id].message ? '：' + channelTestStatuses[channel.id].message : '')))) : channelTestStatuses[channel.id]?.status === 'configured' ? ((globalThis.__dshTavernT?.("imageSettings.9cc43474") ?? "已配置，尚未验证：") + (channelTestStatuses[channel.id].message || (globalThis.__dshTavernT?.("imageSettings.03335fbe") ?? "此服务没有可安全探测的接口。"))) : channelTestStatuses[channel.id] ? ((globalThis.__dshTavernT?.("imageSettings.c8069da9") ?? "无法连接：") + (channelTestStatuses[channel.id].message || channelTestStatuses[channel.id].error || (globalThis.__dshTavernT?.("imageSettings.04adb290") ?? "检查地址与鉴权"))) : (channel.hasApiKey || channel.hasPassword ? (globalThis.__dshTavernT?.("imageSettings.4dddb066") ?? "已配置，尚未验证") : (globalThis.__dshTavernT?.("imageSettings.91672a83") ?? "填写地址和鉴权后保存并测试"))),
             ),
-          ) : h('div', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '12px' } }, '此提供商还没有渠道。'),
+          ) : h('div', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '12px' } }, (globalThis.__dshTavernT?.("imageSettings.d55c1b43") ?? "此提供商还没有渠道。")),
         )
       }
 
@@ -8164,11 +8164,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const position = layout === 'agent' ? 'inline' : config.imageDisplayPosition || 'inline'
         async function editInStory(event) {
           const button = event.currentTarget
-          if (!hasInlineLayoutPicture()) { setDisplayAction('当前正文还没有可以调整的配图。'); return }
+          if (!hasInlineLayoutPicture()) { setDisplayAction((globalThis.__dshTavernT?.("imageSettings.809f7f68") ?? "当前正文还没有可以调整的配图。")); return }
           setDisplayAction('')
           if (position !== 'inline') {
             const result = await save({ imageDisplayPosition: 'inline' })
-            if (!result) { setDisplayAction('切换正文显示失败，请重试。'); return }
+            if (!result) { setDisplayAction((globalThis.__dshTavernT?.("imageSettings.2329e211") ?? "切换正文显示失败，请重试。")); return }
           }
           startInlineLayoutEdit(button)
         }
@@ -8182,7 +8182,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const raw = input.value.trim()
           const resolution = normalizeStoryResolution(raw)
           if (raw && !resolution) {
-            setDisplayAction('分辨率请填写宽 × 高，每边 64–8192 px。')
+            setDisplayAction((globalThis.__dshTavernT?.("imageSettings.658c1cf3") ?? "分辨率请填写宽 × 高，每边 64–8192 px。"))
             input.setAttribute('aria-invalid', 'true')
             return
           }
@@ -8193,29 +8193,29 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         }
         return h('div', { className: 'dti-setting-body' },
             h('div', { style: S.row },
-              layout === 'manual' ? promptField('显示位置', h('select', { style: S.input, 'aria-label': '生图显示位置', value: position,
+              layout === 'manual' ? promptField((globalThis.__dshTavernT?.("imageSettings.76803dd7") ?? "显示位置"), h('select', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.fdf4adad") ?? "生图显示位置"), value: position,
                 onChange: event => save({ imageDisplayPosition: event.target.value }) },
                 IMAGE_POSITIONS.map(([key, label]) => h('option', { key, value: key }, label)))) : null,
-              promptField('正文布局', h('select', { style: S.input, 'aria-label': '正文图片布局', value: layout,
+              promptField((globalThis.__dshTavernT?.("imageSettings.840c8a5b") ?? "正文布局"), h('select', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.22b2a6fb") ?? "正文图片布局"), value: layout,
                 onChange: event => save({ imageDisplayLayout: event.target.value }) },
-                h('option', { value: 'manual' }, '手动布局'), h('option', { value: 'agent' }, '由 Agent 决定'))),
-              position !== 'inline' ? promptField('切换图片', h('select', { style: S.input, 'aria-label': '正文跟图方式', value: config.imageDisplayFollow || 'scroll',
+                h('option', { value: 'manual' }, (globalThis.__dshTavernT?.("imageSettings.f8a4b345") ?? "手动布局")), h('option', { value: 'agent' }, (globalThis.__dshTavernT?.("imageSettings.9dc079e1") ?? "由 Agent 决定")))),
+              position !== 'inline' ? promptField((globalThis.__dshTavernT?.("common.34095b0b") ?? "切换图片"), h('select', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.1d859697") ?? "正文跟图方式"), value: config.imageDisplayFollow || 'scroll',
                   onChange: event => save({ imageDisplayFollow: event.target.value }) },
                   IMAGE_FOLLOW_MODES.map(([key, label]) => h('option', { key, value: key }, label)))) : null),
             h('div', { style: S.row },
-              position === 'inline' ? displaySwitch('显示图注', 'imageDisplayCaption', config.imageDisplayCaption === true) : null,
-              position === 'inline' ? displaySwitch('显示图下操作', 'imageDisplayActions', config.imageDisplayActions !== false) : null,
-              layout === 'manual' && position === 'inline' ? displaySwitch('文字环绕图片', 'imageDisplayWrap', config.imageDisplayWrap === true) : null,
-              layout === 'manual' ? h('button', { type: 'button', className: 'dti-secondary', onClick: editInStory }, '在正文调整') : null),
-            promptField('生成分辨率', h('input', { key: config.imageStoryResolution || '', type: 'text', style: { ...S.input, width: '12em' },
-              maxLength: 18, placeholder: '自动 · 例如 1024×768', defaultValue: config.imageStoryResolution || '',
+              position === 'inline' ? displaySwitch((globalThis.__dshTavernT?.("imageSettings.046912f0") ?? "显示图注"), 'imageDisplayCaption', config.imageDisplayCaption === true) : null,
+              position === 'inline' ? displaySwitch((globalThis.__dshTavernT?.("imageSettings.aa30776c") ?? "显示图下操作"), 'imageDisplayActions', config.imageDisplayActions !== false) : null,
+              layout === 'manual' && position === 'inline' ? displaySwitch((globalThis.__dshTavernT?.("imageSettings.000304c0") ?? "文字环绕图片"), 'imageDisplayWrap', config.imageDisplayWrap === true) : null,
+              layout === 'manual' ? h('button', { type: 'button', className: 'dti-secondary', onClick: editInStory }, (globalThis.__dshTavernT?.("imageSettings.bf84ad8c") ?? "在正文调整")) : null),
+            promptField((globalThis.__dshTavernT?.("imageSettings.562f8991") ?? "生成分辨率"), h('input', { key: config.imageStoryResolution || '', type: 'text', style: { ...S.input, width: '12em' },
+              maxLength: 18, placeholder: (globalThis.__dshTavernT?.("imageSettings.6d6a1e64") ?? "自动 · 例如 1024×768"), defaultValue: config.imageStoryResolution || '',
               onKeyDown: event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) event.currentTarget.blur() },
               onBlur: saveResolution })),
             layout === 'agent' ? h('details', { className: 'dti-setting-section' },
-              settingSummary('Agent 布局提示词', config.imageDisplayAgentNotes ? '已补充' : '内置'),
+              settingSummary((globalThis.__dshTavernT?.("imageSettings.1b57f710") ?? "Agent 布局提示词"), config.imageDisplayAgentNotes ? (globalThis.__dshTavernT?.("imageSettings.2258c2ed") ?? "已补充") : (globalThis.__dshTavernT?.("common.09ceea76") ?? "内置")),
               h('div', { className: 'dti-setting-body' },
-                promptField('附加版式偏好', h('textarea', { key: config.imageDisplayAgentNotes || '', rows: 3, maxLength: 2000, style: S.input,
-                  placeholder: '例如：章节转折用宽插图，角色特写多用侧排。',
+                promptField((globalThis.__dshTavernT?.("imageSettings.f3b5f964") ?? "附加版式偏好"), h('textarea', { key: config.imageDisplayAgentNotes || '', rows: 3, maxLength: 2000, style: S.input,
+                  placeholder: (globalThis.__dshTavernT?.("imageSettings.ce2ae1fd") ?? "例如：章节转折用宽插图，角色特写多用侧排。"),
                   defaultValue: config.imageDisplayAgentNotes || '', onBlur: event => {
                     const notes = event.target.value.trim()
                     if (notes !== (config.imageDisplayAgentNotes || '')) save({ imageDisplayAgentNotes: notes })
@@ -8230,37 +8230,37 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const effectiveChannel = activeChannel ? Object.assign({}, activeChannel, activeDraft || {}, { options: activeDraft?.options || activeChannel.options || {} }) : null
         const available = uiSupportsImageReferences(effectiveChannel || (imageBackend === 'comfyui' ? { provider: 'comfyui' } : { provider: imageBackend }), data)
         return h('div', null,
-          promptField('默认生图模式', h('select', { 'aria-label': '默认生图模式', value: mode, style: S.input, onChange: event => save({ generationMode: event.target.value }) },
-            h('option', { value: 'text' }, '文生图'),
-            h('option', { value: 'auto' }, '自动（有参考图就用）'),
-            h('option', { value: 'reference', disabled: !available }, '参考图生图'))),
+          promptField((globalThis.__dshTavernT?.("imageSettings.d76bc52a") ?? "默认生图模式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.d76bc52a") ?? "默认生图模式"), value: mode, style: S.input, onChange: event => save({ generationMode: event.target.value }) },
+            h('option', { value: 'text' }, (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")),
+            h('option', { value: 'auto' }, (globalThis.__dshTavernT?.("imageSettings.6173bcb0") ?? "自动（有参考图就用）")),
+            h('option', { value: 'reference', disabled: !available }, (globalThis.__dshTavernT?.("common.444eba92") ?? "参考图生图")))),
           !available ? h('div', { role: mode === 'reference' ? 'alert' : 'status', style: { fontSize: '12px', color: mode === 'reference' ? 'var(--dsw-alias-state-warning-primary)' : 'var(--dsw-alias-label-tertiary)' } },
-            mode === 'reference' ? '当前渠道不支持参考图输入；请明确切换到支持参考图的渠道或改为文生图，不会自动降级。'
-              : mode === 'auto' ? '当前渠道不支持参考图输入；自动模式下每张都按文生图提交。' : '当前渠道不支持参考图输入；可在支持参考图的渠道中启用此模式。') : null)
+            mode === 'reference' ? (globalThis.__dshTavernT?.("imageSettings.0fd5516b") ?? "当前渠道不支持参考图输入；请明确切换到支持参考图的渠道或改为文生图，不会自动降级。")
+              : mode === 'auto' ? (globalThis.__dshTavernT?.("imageSettings.f8c9adef") ?? "当前渠道不支持参考图输入；自动模式下每张都按文生图提交。") : (globalThis.__dshTavernT?.("imageSettings.169e4ae5") ?? "当前渠道不支持参考图输入；可在支持参考图的渠道中启用此模式。")) : null)
       }
 
       function strategyField() {
         const choices = drawStrategyOptions
         return h('label', { className: 'dti-overview-row' },
-          h('span', { className: 'dti-overview-label' }, '提示词生成方案'), h('select', {
-          className: 'dti-control dti-strategy-select', 'aria-label': '提示词生成方案',
+          h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("imageSettings.b89bcfae") ?? "提示词生成方案")), h('select', {
+          className: 'dti-control dti-strategy-select', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.b89bcfae") ?? "提示词生成方案"),
           value: config.plannerStrategy || 'state', onChange: async event => {
             const plannerStrategy = event.target.value
             const result = await save({ plannerStrategy })
-            if (result && result.state?.config?.plannerStrategy !== plannerStrategy) setNote('方案未保存，请重启 DSH 后再试')
+            if (result && result.state?.config?.plannerStrategy !== plannerStrategy) setNote((globalThis.__dshTavernT?.("imageSettings.fc155efd") ?? "方案未保存，请重启 DSH 后再试"))
           },
         }, ...choices.map(choice => h('option', { key: choice.id, value: choice.id }, choice.label))))
       }
 
       function generationSettings() {
         return h('details', { className: 'dti-setting-section' },
-          settingSummary('生成设置'),
+          settingSummary((globalThis.__dshTavernT?.("imageSettings.2baf02a0") ?? "生成设置")),
           h('div', { className: 'dti-setting-body' },
             config.promptSystem === 'workbench' ? h(GenerationTemplateSettings, { config, save,
               onEdit: id => { selectEditingTemplate(id); setTab('style') } }) : null,
             h('div', { className: 'dti-generation-fields' },
               generationModeCard(),
-              h('div', null, h('div', { className: 'dti-field-label' }, '人物块'), '自动')),
+              h('div', null, h('div', { className: 'dti-field-label' }, (globalThis.__dshTavernT?.("imageSettings.e8ca981a") ?? "人物块")), (globalThis.__dshTavernT?.("common.4afad877") ?? "自动"))),
           ))
       }
 
@@ -8268,46 +8268,46 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const concurrency = config.imageConcurrency ?? DEFAULT_IMAGE_CONCURRENCY
         const temperature = config.plannerTemperature ?? 1
         const performance = h('details', { className: 'dti-setting-section' },
-          settingSummary('出图并发', concurrency + ' 路'),
+          settingSummary((globalThis.__dshTavernT?.("imageSettings.b17136b0") ?? "出图并发"), (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.48c3cdfb", { p0: concurrency }) : (concurrency + ' 路'))),
           h('div', { className: 'dti-setting-body' },
             h('div', { className: 'dti-advanced-field-grid' },
-              promptField('同时生成', h(AdvancedNumberField, { label: '同时生成', value: concurrency, min: 1, max: MAX_IMAGE_CONCURRENCY, step: 1,
+              promptField((globalThis.__dshTavernT?.("imageSettings.0f067211") ?? "同时生成"), h(AdvancedNumberField, { label: (globalThis.__dshTavernT?.("imageSettings.0f067211") ?? "同时生成"), value: concurrency, min: 1, max: MAX_IMAGE_CONCURRENCY, step: 1,
                 onCommit: value => save({ imageConcurrency: normalizeImageConcurrency(value) }) }))),
-            h('small', { className: 'dti-advanced-hint' }, '适用于渠道出图队列。ComfyUI 使用自己的队列。')))
+            h('small', { className: 'dti-advanced-hint' }, (globalThis.__dshTavernT?.("imageSettings.45950cb1") ?? "适用于渠道出图队列。ComfyUI 使用自己的队列。"))))
         const behavior = h('details', { className: 'dti-setting-section' },
-          settingSummary('正文联动'),
+          settingSummary((globalThis.__dshTavernT?.("imageSettings.403a28ed") ?? "正文联动")),
           h('div', { className: 'dti-setting-body' },
             Number(config.tavernApi?.apiVersion) >= 2 ? h('label', { className: 'dti-switch-row' },
-              h('span', null, '根据正文自动更新人物状态', h('small', null, '关闭后仍可在人物库手动编辑')),
+              h('span', null, (globalThis.__dshTavernT?.("imageSettings.e1345530") ?? "根据正文自动更新人物状态"), h('small', null, (globalThis.__dshTavernT?.("imageSettings.e24ec2ce") ?? "关闭后仍可在人物库手动编辑"))),
               h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.characterAutoUpdate === true,
                 onChange: event => save({ characterAutoUpdate: event.target.checked }) })) : null,
             h('label', { className: 'dti-switch-row' },
-              h('span', null, '正文插图定位容错', h('small', null, '定位句只差一字且能唯一匹配时，使用正文中的对应句')),
+              h('span', null, (globalThis.__dshTavernT?.("imageSettings.5cda72c1") ?? "正文插图定位容错"), h('small', null, (globalThis.__dshTavernT?.("imageSettings.aae8307d") ?? "定位句只差一字且能唯一匹配时，使用正文中的对应句"))),
               h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.closestMountTolerance === true,
                 onChange: event => save({ closestMountTolerance: event.target.checked }) }))))
         const prompt = h('details', { className: 'dti-setting-section' },
-          settingSummary('提示词采样与注入'),
+          settingSummary((globalThis.__dshTavernT?.("imageSettings.a47b8525") ?? "提示词采样与注入")),
           h('div', { className: 'dti-setting-body' },
             h('div', { className: 'dti-advanced-field-grid' },
-              promptField('配图模型温度', h(AdvancedNumberField, { label: '配图模型温度', value: temperature, min: 0, max: 2, step: 'any',
+              promptField((globalThis.__dshTavernT?.("imageSettings.184f3279") ?? "配图模型温度"), h(AdvancedNumberField, { label: (globalThis.__dshTavernT?.("imageSettings.184f3279") ?? "配图模型温度"), value: temperature, min: 0, max: 2, step: 'any',
                 onCommit: value => save({ plannerTemperature: value }) })),
-              promptField('权重处理', h('select', { 'aria-label': '权重处理', value: config.weightMode || 'auto', style: S.input,
+              promptField((globalThis.__dshTavernT?.("imageSettings.4973e752") ?? "权重处理"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.4973e752") ?? "权重处理"), value: config.weightMode || 'auto', style: S.input,
                 onChange: event => save({ weightMode: event.target.value }) },
-                h('option', { value: 'auto' }, '跟随后端'), h('option', { value: 'keep' }, '保留原权重'), h('option', { value: 'strip' }, '移除权重'))),
-              promptField('人物注入权重', h(AdvancedNumberField, { label: '人物注入权重', value: config.injectWeight ?? 1.1, min: 0, step: 'any',
+                h('option', { value: 'auto' }, (globalThis.__dshTavernT?.("imageSettings.dea226f8") ?? "跟随后端")), h('option', { value: 'keep' }, (globalThis.__dshTavernT?.("imageSettings.917953ac") ?? "保留原权重")), h('option', { value: 'strip' }, (globalThis.__dshTavernT?.("imageSettings.0e726a2b") ?? "移除权重")))),
+              promptField((globalThis.__dshTavernT?.("imageSettings.8ba451b0") ?? "人物注入权重"), h(AdvancedNumberField, { label: (globalThis.__dshTavernT?.("imageSettings.8ba451b0") ?? "人物注入权重"), value: config.injectWeight ?? 1.1, min: 0, step: 'any',
                 onCommit: value => save({ injectWeight: value }) }))),
             h('label', { className: 'dti-switch-row' },
-              h('span', null, '保留中文提示词', h('small', null, '适用于支持中文的生图模型')),
+              h('span', null, (globalThis.__dshTavernT?.("imageSettings.8e15769b") ?? "保留中文提示词"), h('small', null, (globalThis.__dshTavernT?.("imageSettings.c90051be") ?? "适用于支持中文的生图模型"))),
               h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.allowChinesePrompt === true,
                 onChange: event => save({ allowChinesePrompt: event.target.checked }) }))))
         const comfy = h('details', { className: 'dti-setting-section' },
-          settingSummary('ComfyUI 参数覆盖'),
+          settingSummary((globalThis.__dshTavernT?.("imageSettings.28c96419") ?? "ComfyUI 参数覆盖")),
           h('div', { className: 'dti-setting-body' },
-            promptField('负面词来源', h('select', { 'aria-label': '负面词来源', value: config.negativeMode || 'plugin', style: S.input,
+            promptField((globalThis.__dshTavernT?.("imageSettings.ea9acbba") ?? "负面词来源"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.ea9acbba") ?? "负面词来源"), value: config.negativeMode || 'plugin', style: S.input,
               onChange: event => save({ negativeMode: event.target.value }) },
-              h('option', { value: 'plugin' }, '插件负面词'), h('option', { value: 'workflow' }, '工作流负面词'), h('option', { value: 'merge' }, '合并两者'))),
+              h('option', { value: 'plugin' }, (globalThis.__dshTavernT?.("imageSettings.986d6133") ?? "插件负面词")), h('option', { value: 'workflow' }, (globalThis.__dshTavernT?.("imageSettings.d91e7d3e") ?? "工作流负面词")), h('option', { value: 'merge' }, (globalThis.__dshTavernT?.("imageSettings.63f61ca1") ?? "合并两者")))),
             h('label', { className: 'dti-switch-row' },
-              h('span', null, '允许生成参数覆盖步数与 CFG', h('small', null, '应用到工作流里已绑定的对应参数')),
+              h('span', null, (globalThis.__dshTavernT?.("imageSettings.8c68065a") ?? "允许生成参数覆盖步数与 CFG"), h('small', null, (globalThis.__dshTavernT?.("imageSettings.46ad81a6") ?? "应用到工作流里已绑定的对应参数"))),
               h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.overrideSteps === true,
                 onChange: event => save({ overrideSteps: event.target.checked }) }))))
         return h('div', { className: 'dti-advanced-runtime' }, performance, behavior, prompt, comfy)
@@ -8330,7 +8330,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const cardTitle = path => {
           const key = bareCard(path)
           const label = titles.get(key)
-          return label && label !== key ? label : /^[a-f0-9]{12,}$/i.test(key) ? '未命名卡片' : label || key
+          return label && label !== key ? label : /^[a-f0-9]{12,}$/i.test(key) ? (globalThis.__dshTavernT?.("common.1e0561cb") ?? "未命名卡片") : label || key
         }
         const boundTo = (person, path) => (person.cards || []).some(entry => bareCard(entry) === bareCard(path))
         const cardFilter = peopleCardFilter || (currentCardPath ? currentCardPath : 'all')
@@ -8339,9 +8339,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           : (!(person.cards || []).length || boundTo(person, cardFilter))
         const sectionOf = person => {
           const cards = person.cards || []
-          if (!cards.length) return '未绑定（所有卡通用）'
-          if (cardFilter !== 'all' && cardFilter !== '__unbound') return '「' + cardTitle(cardFilter) + '」的人物'
-          return cards.length === 1 ? '「' + cardTitle(cards[0]) + '」的人物' : '多张卡共用'
+          if (!cards.length) return (globalThis.__dshTavernT?.("imageSettings.7e863847") ?? "未绑定（所有卡通用）")
+          if (cardFilter !== 'all' && cardFilter !== '__unbound') return (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.9be670bd", { p0: cardTitle(cardFilter) }) : ('「' + cardTitle(cardFilter) + '」的人物'))
+          return cards.length === 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.9be670bd", { p0: cardTitle(cards[0]) }) : ('「' + cardTitle(cards[0]) + '」的人物')) : (globalThis.__dshTavernT?.("imageSettings.8d0aa288") ?? "多张卡共用")
         }
         // 「绑定到当前卡」用的目标：筛选选中的卡，其次正在玩的卡
         const bindTarget = cardFilter !== 'all' && cardFilter !== '__unbound' ? cardFilter : currentCardPath
@@ -8371,17 +8371,17 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const activeCharacter = filteredCharacters.find(character => character.id === peopleActiveId) || null
         const activeIndex = activeCharacter ? characters.findIndex(character => character.id === activeCharacter.id) : -1
         const batchFields = [
-          ['feature', '性格气质'], ['face', '五官外貌'], ['faceBack', '五官外貌背面'],
-          ['bodySFW', '上半身SFW'], ['bodySFWBack', '上半身SFW背面'], ['lowerSFW', '下半身SFW'], ['lowerSFWBack', '下半身SFW背面'],
-          ['bodyNSFW', '上半身NSFW'], ['bodyNSFWBack', '上半身NSFW背面'], ['lowerNSFW', '下半身NSFW'], ['lowerNSFWBack', '下半身NSFW背面'],
-          ['negative', '负面'], ['match', '英文触发名'], ['group', '分组'], ['continuity', '状态与变化'], ['note', '备注'], ['enabled', '启用状态'], ['cards', '绑定卡片'],
+          ['feature', (globalThis.__dshTavernT?.("assetPackFigureUi.db7fcf6e") ?? "性格气质")], ['face', (globalThis.__dshTavernT?.("assetPackFigureUi.4faac7e8") ?? "五官外貌")], ['faceBack', (globalThis.__dshTavernT?.("assetPackFigureUi.461a4d26") ?? "五官外貌背面")],
+          ['bodySFW', (globalThis.__dshTavernT?.("assetPackFigureUi.2f17c4f6") ?? "上半身SFW")], ['bodySFWBack', (globalThis.__dshTavernT?.("assetPackFigureUi.c48170ba") ?? "上半身SFW背面")], ['lowerSFW', (globalThis.__dshTavernT?.("assetPackFigureUi.57455f15") ?? "下半身SFW")], ['lowerSFWBack', (globalThis.__dshTavernT?.("assetPackFigureUi.2de5747e") ?? "下半身SFW背面")],
+          ['bodyNSFW', (globalThis.__dshTavernT?.("assetPackFigureUi.b0939139") ?? "上半身NSFW")], ['bodyNSFWBack', (globalThis.__dshTavernT?.("assetPackFigureUi.7595f0a7") ?? "上半身NSFW背面")], ['lowerNSFW', (globalThis.__dshTavernT?.("assetPackFigureUi.9c6e24b1") ?? "下半身NSFW")], ['lowerNSFWBack', (globalThis.__dshTavernT?.("assetPackFigureUi.b5f02591") ?? "下半身NSFW背面")],
+          ['negative', (globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")], ['match', (globalThis.__dshTavernT?.("imageSettings.106cad1b") ?? "英文触发名")], ['group', (globalThis.__dshTavernT?.("cardOrganization.97d8a6c0") ?? "分组")], ['continuity', (globalThis.__dshTavernT?.("imageSettings.c07ac3c5") ?? "状态与变化")], ['note', (globalThis.__dshTavernT?.("common.e0361480") ?? "备注")], ['enabled', (globalThis.__dshTavernT?.("imageSettings.5691b379") ?? "启用状态")], ['cards', (globalThis.__dshTavernT?.("imageSettings.2771c330") ?? "绑定卡片")],
         ]
 
         function applyBatch() {
           const selected = new Set(picked.map(character => character.id))
-          if (!selected.size) { setPeopleBatchNote('请先选择角色'); return }
+          if (!selected.size) { setPeopleBatchNote((globalThis.__dshTavernT?.("imageSettings.8620e8b7") ?? "请先选择角色")); return }
           if (peopleBatchMode === 'append' && peopleBatchField !== 'enabled' && !peopleBatchValue.trim() && (peopleBatchField !== 'cards' || !peopleBatchCards.length)) {
-            setPeopleBatchNote('先填写要追加的内容'); return
+            setPeopleBatchNote((globalThis.__dshTavernT?.("imageSettings.52b3af96") ?? "先填写要追加的内容")); return
           }
           setCharacters(current => current.map(character => {
             if (!selected.has(character.id)) return character
@@ -8396,51 +8396,51 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               ? Object.assign({}, character, { [peopleBatchField]: value })
               : Object.assign({}, character, { traits: Object.assign({}, character.traits, { [peopleBatchField]: value }) })
           }))
-          setPeopleBatchNote('已修改 ' + selected.size + ' 位角色，请点「保存人物库」')
+          setPeopleBatchNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.a50f2681", { p0: selected.size }) : ('已修改 ' + selected.size + ' 位角色，请点「保存人物库」')))
         }
 
         function batchPanel() {
           if (!peopleBatchOpen) return null
-          return h('section', { className: 'dti-people-subsection dti-roster-batch-panel', 'aria-label': '批量编辑' },
-            h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '6px' } }, '选择要批量修改的角色（列表按上方搜索筛选；已选 ' + picked.length + ' 位，包含隐藏角色）'),
+          return h('section', { className: 'dti-people-subsection dti-roster-batch-panel', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.11f6156c") ?? "批量编辑") },
+            h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '6px' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.3db1a295", { p0: picked.length }) : ('选择要批量修改的角色（列表按上方搜索筛选；已选 ' + picked.length + ' 位，包含隐藏角色）'))),
             h('div', { style: S.row },
-              h('button', { style: buttonStyle, disabled: !filteredCharacters.length, onClick: () => setPeoplePicked(current => Object.assign({}, current, Object.fromEntries(filteredCharacters.map(character => [character.id, true])))) }, '全选当前筛选'),
-              h('button', { style: buttonStyle, onClick: () => setPeoplePicked({}) }, '清除选择'),
+              h('button', { style: buttonStyle, disabled: !filteredCharacters.length, onClick: () => setPeoplePicked(current => Object.assign({}, current, Object.fromEntries(filteredCharacters.map(character => [character.id, true])))) }, (globalThis.__dshTavernT?.("imageSettings.c1b8d9ac") ?? "全选当前筛选")),
+              h('button', { style: buttonStyle, onClick: () => setPeoplePicked({}) }, (globalThis.__dshTavernT?.("imageSettings.1955f6f3") ?? "清除选择")),
             ),
             h('div', { style: { maxHeight: '150px', overflowY: 'auto', display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginBottom: '10px' } },
               filteredCharacters.length ? h(ProgressiveMasonry, { key: JSON.stringify([cardFilter, search]), items: filteredCharacters,
                 render: visible => visible.map(character => h('label', { key: character.id, style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' } },
-                h('input', { type: 'checkbox', 'aria-label': '批量选择角色 ' + (character.name || '未命名'), checked: Boolean(peoplePicked[character.id]), onChange: event => { const checked = event.target.checked; setPeoplePicked(current => Object.assign({}, current, { [character.id]: checked })) } }),
-                character.name || '（未命名角色）',
-              )) }) : h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '没有匹配的角色')),
+                h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.16c6ee4d") ?? "批量选择角色 ") + (character.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")), checked: Boolean(peoplePicked[character.id]), onChange: event => { const checked = event.target.checked; setPeoplePicked(current => Object.assign({}, current, { [character.id]: checked })) } }),
+                character.name || (globalThis.__dshTavernT?.("imageSettings.1df61736") ?? "（未命名角色）"),
+              )) }) : h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, (globalThis.__dshTavernT?.("imageSettings.a49f66fb") ?? "没有匹配的角色"))),
             h('div', { style: S.row },
-              h('span', { style: S.label }, '批量编辑'),
-              h('select', { 'aria-label': '批量编辑字段', value: peopleBatchField, style: S.input, onChange: async event => {
+              h('span', { style: S.label }, (globalThis.__dshTavernT?.("imageSettings.11f6156c") ?? "批量编辑")),
+              h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.434601f6") ?? "批量编辑字段"), value: peopleBatchField, style: S.input, onChange: async event => {
                 const field = event.target.value
                 setPeopleBatchField(field)
                 setPeopleBatchValue(field === 'enabled' ? 'true' : '')
                 setPeopleBatchNote('')
                 if (field === 'cards') {
-                  try { const r = await jsonFetch(BASE + '/cards'); setCardList(r?.cards || []) } catch { setPeopleBatchNote('读取卡片失败，请重新选择「绑定卡片」') }
+                  try { const r = await jsonFetch(BASE + '/cards'); setCardList(r?.cards || []) } catch { setPeopleBatchNote((globalThis.__dshTavernT?.("imageSettings.319e7fd4") ?? "读取卡片失败，请重新选择「绑定卡片」")) }
                 }
               } }, batchFields.map(([key, label]) => h('option', { key, value: key }, label))),
-              peopleBatchField === 'enabled' ? null : h('select', { 'aria-label': '批量编辑方式', value: peopleBatchMode, style: S.input, onChange: event => setPeopleBatchMode(event.target.value) },
-                h('option', { value: 'replace' }, '覆盖'), h('option', { value: 'append' }, '追加')),
-              h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '只修改选中的 ' + picked.length + ' 位角色'),
+              peopleBatchField === 'enabled' ? null : h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.a6ff629a") ?? "批量编辑方式"), value: peopleBatchMode, style: S.input, onChange: event => setPeopleBatchMode(event.target.value) },
+                h('option', { value: 'replace' }, (globalThis.__dshTavernT?.("imageSettings.a2605629") ?? "覆盖")), h('option', { value: 'append' }, (globalThis.__dshTavernT?.("imageSettings.aec344de") ?? "追加"))),
+              h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.b563adb3", { p0: picked.length }) : ('只修改选中的 ' + picked.length + ' 位角色'))),
             ),
             peopleBatchField === 'enabled'
-              ? h('select', { 'aria-label': '批量启用状态', value: peopleBatchValue === 'false' ? 'false' : 'true', style: S.input, onChange: event => setPeopleBatchValue(event.target.value) }, h('option', { value: 'true' }, '启用'), h('option', { value: 'false' }, '禁用'))
+              ? h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.ba68d28a") ?? "批量启用状态"), value: peopleBatchValue === 'false' ? 'false' : 'true', style: S.input, onChange: event => setPeopleBatchValue(event.target.value) }, h('option', { value: 'true' }, (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")), h('option', { value: 'false' }, (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用")))
               : peopleBatchField === 'cards'
                 ? h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap', maxHeight: '180px', overflowY: 'auto' } },
                   cardList.length ? cardList.map(card => h('label', { key: card.path, style: { fontSize: '12px' } },
                     h('input', { type: 'checkbox', checked: peopleBatchCards.includes(card.path), onChange: event => { const checked = event.target.checked; setPeopleBatchCards(current => checked ? [...new Set([...current, card.path])] : current.filter(path => path !== card.path)) } }), ' ' + card.name))
-                    : h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '暂无卡片可选'),
+                    : h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, (globalThis.__dshTavernT?.("imageSettings.05084c75") ?? "暂无卡片可选")),
                 )
-                : h('textarea', { 'aria-label': '批量编辑内容', value: peopleBatchValue, placeholder: '填写要应用到所选角色的内容', rows: 3, style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' }), onChange: event => setPeopleBatchValue(event.target.value) }),
+                : h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.486ff171") ?? "批量编辑内容"), value: peopleBatchValue, placeholder: (globalThis.__dshTavernT?.("imageSettings.1383a416") ?? "填写要应用到所选角色的内容"), rows: 3, style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' }), onChange: event => setPeopleBatchValue(event.target.value) }),
             h('div', { style: S.row },
-              h('button', { style: buttonStyle, disabled: !picked.length, onClick: applyBatch }, '应用到所选角色'),
-              h('button', { style: Object.assign({}, buttonStyle, { borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 65%, transparent)', color: 'var(--dsw-alias-state-error-primary)' }), disabled: !picked.length, onClick: deletePicked }, '删除所选'),
-              h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, peopleBatchField === 'cards' && peopleBatchMode === 'replace' && !peopleBatchCards.length ? '未选卡片时清除绑定，所有卡片都能使用' : peopleBatchMode === 'replace' && peopleBatchField !== 'enabled' ? '覆盖会替换原内容；文本留空会清空该字段' : '应用后点保存即可写入人物库'),
+              h('button', { style: buttonStyle, disabled: !picked.length, onClick: applyBatch }, (globalThis.__dshTavernT?.("imageSettings.991b9fa4") ?? "应用到所选角色")),
+              h('button', { style: Object.assign({}, buttonStyle, { borderColor: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 65%, transparent)', color: 'var(--dsw-alias-state-error-primary)' }), disabled: !picked.length, onClick: deletePicked }, (globalThis.__dshTavernT?.("imageSettings.5d071a7a") ?? "删除所选")),
+              h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, peopleBatchField === 'cards' && peopleBatchMode === 'replace' && !peopleBatchCards.length ? (globalThis.__dshTavernT?.("imageSettings.a33c405f") ?? "未选卡片时清除绑定，所有卡片都能使用") : peopleBatchMode === 'replace' && peopleBatchField !== 'enabled' ? (globalThis.__dshTavernT?.("imageSettings.be53ee2d") ?? "覆盖会替换原内容；文本留空会清空该字段") : (globalThis.__dshTavernT?.("imageSettings.27482585") ?? "应用后点保存即可写入人物库")),
             ),
             peopleBatchNote ? h('div', { role: 'status', style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, peopleBatchNote) : null,
           )
@@ -8450,7 +8450,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const traits = {}
           for (const key of ["feature","face","faceBack","bodySFW","bodySFWBack","lowerSFW","lowerSFWBack","bodyNSFW","bodyNSFWBack","lowerNSFW","lowerNSFWBack","negative"]) traits[key] = ''
           return { id: 'c' + Date.now() + Math.random().toString(36).slice(2, 6), name: '', match: '', group: '', formCues: '', enabled: true, continuity: '', note: '', inject: {}, cards: [], outfitRefs: [], traits,
-            outfits: [{ id: 'o' + Date.now(), name: '常服', upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true, default: true }] }
+            outfits: [{ id: 'o' + Date.now(), name: (globalThis.__dshTavernT?.("imageSettings.7d69b07e") ?? "常服"), upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true, default: true }] }
         }
         function addCharacter() {
           const person = blankCharacter()
@@ -8462,7 +8462,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           if (!person) return
           const copy = Object.assign({}, person, {
             id: 'c' + Date.now() + Math.random().toString(36).slice(2, 8),
-            name: (person.name || '未命名角色') + '（副本）',
+            name: (person.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色")) + (globalThis.__dshTavernT?.("imageSettings.69b8ea0a") ?? "（副本）"),
             traits: Object.assign({}, person.traits),
             inject: Object.assign({}, person.inject),
             cards: (person.cards || []).slice(),
@@ -8504,26 +8504,26 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         /** 批量删除所选角色（直接算好新列表再写盘，避免读到旧的 React 状态） */
         async function deletePicked() {
           const ids = picked.map(person => person.id)
-          if (!ids.length) { setPeopleBatchNote('请先选择角色'); return }
-          const names = picked.map(person => person.name || '未命名角色').join('、')
-          if (typeof window !== 'undefined' && !window.confirm('确定删除这 ' + ids.length + ' 个角色？\n' + names)) return
+          if (!ids.length) { setPeopleBatchNote((globalThis.__dshTavernT?.("imageSettings.8620e8b7") ?? "请先选择角色")); return }
+          const names = picked.map(person => person.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色")).join('、')
+          if (typeof window !== 'undefined' && !window.confirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.84743576", { p0: ids.length, p1: names }) : ('确定删除这 ' + ids.length + ' 个角色？\n' + names)))) return
           const current = dataRef.current || {}
           const defs = Object.assign({}, current.definitions || {})
           const nextChars = (defs.characters || []).filter(person => !ids.includes(person.id))
           defs.characters = nextChars
           defs.outfits = current.outfits ?? defs.outfits ?? []
-          setPeopleBatchNote('正在保存删除…')
+          setPeopleBatchNote((globalThis.__dshTavernT?.("imageSettings.3cbf9397") ?? "正在保存删除…"))
           try {
             const r = await post('/definitions', { definitions: defs })
-            if (!r?.ok || !r.state) throw Object.assign(new Error(r?.error || '服务器没有确认保存'), { code: r?.code })
+            if (!r?.ok || !r.state) throw Object.assign(new Error(r?.error || (globalThis.__dshTavernT?.("imageSettings.02fca45d") ?? "服务器没有确认保存")), { code: r?.code })
             receiveState(r.state, undefined, defs.revision)
             setCharacters(nextChars)
             setPeoplePicked({})
-            setPeopleBatchNote('已删除 ' + ids.length + ' 个角色')
-            if (typeof showToast === 'function') showToast('已删除 ' + ids.length + ' 个角色')
+            setPeopleBatchNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.07369ed4", { p0: ids.length }) : ('已删除 ' + ids.length + ' 个角色')))
+            if (typeof showToast === 'function') showToast((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.07369ed4", { p0: ids.length }) : ('已删除 ' + ids.length + ' 个角色')))
           } catch (error) {
             if (error?.code === 'REVISION_CONFLICT') setLibraryConflict(true)
-            const message = '删除失败：' + (error?.message ?? error)
+            const message = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9eaf5841", { p0: error?.message ?? error }) : ('删除失败：' + (error?.message ?? error)))
             setPeopleBatchNote(message)
             if (typeof showToast === 'function') showToast(message)
           }
@@ -8533,25 +8533,25 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         /** 从选定的卡导入：先预览候选，勾选确认后才写入人物库 */
         async function importFromCard() {
           try {
-            setNote('正在读取这张卡里的角色…')
+            setNote((globalThis.__dshTavernT?.("imageSettings.13b69b87") ?? "正在读取这张卡里的角色…"))
             const result = await post('/import-characters', { sessionId: String(lastSessionId || ''), card: importCard, dryRun: true })
-            if (!result?.ok) throw new Error(result?.error || '读取失败')
+            if (!result?.ok) throw new Error(result?.error || (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败"))
             const items = (result.candidates || []).map(item => ({ action: item.action, person: item.person, pick: item.action !== 'same' }))
             setImportPreview({ card: importCard, cardName: result.cardName || cardTitleOf(importCard), items })
-            setNote(items.length ? '先看一下要导入的人，勾选后点「确认导入」' : ('这张卡里没有可导入的角色' + (result?.llmError ? '（' + String(result.llmError).slice(0, 140) + '）' : '')))
+            setNote(items.length ? (globalThis.__dshTavernT?.("imageSettings.4f4dcb7a") ?? "先看一下要导入的人，勾选后点「确认导入」") : ((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.804099ae", { p0: result?.llmError ? '（' + String(result.llmError).slice(0, 140) + '）' : '' }) : ('这张卡里没有可导入的角色' + (result?.llmError ? '（' + String(result.llmError).slice(0, 140) + '）' : '')))))
             return result
             const added = result?.added || []
             const updated = result?.updated || []
             const parts = []
-            if (added.length) parts.push('新增 ' + added.join('、'))
-            if (updated.length) parts.push('补全 ' + updated.join('、'))
+            if (added.length) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.a738fe0a", { p0: added.join('、') }) : ('新增 ' + added.join('、'))))
+            if (updated.length) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.62ee9603", { p0: updated.join('、') }) : ('补全 ' + updated.join('、'))))
             const why = result?.llmError ? ('（' + String(result.llmError).slice(0, 140) + '）') : ''
-            const message = parts.length ? ('从选定的卡导入：' + parts.join('；')) : ('这张卡里没有可导入的角色' + why)
+            const message = parts.length ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.62b60e22", { p0: parts.join('；') }) : ('从选定的卡导入：' + parts.join('；')))) : ((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.804099ae", { p0: why }) : ('这张卡里没有可导入的角色' + why)))
             setNote(message)
             if (typeof showToast === 'function') showToast(message)
             return result
           } catch (error) {
-            const message = '导入失败：' + (error?.message ?? error)
+            const message = (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error?.message ?? error }) : ('导入失败：' + (error?.message ?? error)))
             setNote(message)
             if (typeof showToast === 'function') showToast(message)
             return null
@@ -8569,26 +8569,26 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const preview = importPreview
           if (!preview) return null
           const picked = preview.items.filter(item => item.pick).map(item => item.person)
-          if (!picked.length) { setNote('没有勾选要导入的人'); return null }
+          if (!picked.length) { setNote((globalThis.__dshTavernT?.("imageSettings.752694ee") ?? "没有勾选要导入的人")); return null }
           try {
-            setNote('正在导入…')
+            setNote((globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…"))
             const result = await post('/import-characters', { sessionId: String(lastSessionId || ''), card: preview.card, apply: picked })
-            if (!result?.ok) throw new Error(result?.error || '导入失败')
+            if (!result?.ok) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageSettings.a01a8d53") ?? "导入失败"))
             setImportPreview(null)
             if (result?.state) receiveState(result.state)
             const added = result?.added || []
             const updated = result?.updated || []
             const parts = []
-            if (added.length) parts.push('新增 ' + added.join('、'))
-            if (updated.length) parts.push('补全 ' + updated.join('、'))
-            const message = parts.length ? ('从选定的卡导入：' + parts.join('；')) : '勾选的人和人物库里已有的一样，没有变化'
+            if (added.length) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.a738fe0a", { p0: added.join('、') }) : ('新增 ' + added.join('、'))))
+            if (updated.length) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.62ee9603", { p0: updated.join('、') }) : ('补全 ' + updated.join('、'))))
+            const message = parts.length ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.62b60e22", { p0: parts.join('；') }) : ('从选定的卡导入：' + parts.join('；')))) : (globalThis.__dshTavernT?.("imageSettings.458c9ce9") ?? "勾选的人和人物库里已有的一样，没有变化")
             setNote(message)
             if (typeof showToast === 'function') showToast(message)
             const fresh = await post('/state', {}).catch(() => null)
             if (fresh) receiveState(fresh)
             return result
           } catch (error) {
-            const message = '导入失败：' + (error?.message ?? error)
+            const message = (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error?.message ?? error }) : ('导入失败：' + (error?.message ?? error)))
             setNote(message)
             if (typeof showToast === 'function') showToast(message)
             return null
@@ -8596,18 +8596,18 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         }
 
         async function reloadLibrary() {
-          if (libraryDirty.current && typeof window !== 'undefined' && !window.confirm('重新载入会放弃当前未保存的人物库修改，继续吗？')) return
+          if (libraryDirty.current && typeof window !== 'undefined' && !window.confirm((globalThis.__dshTavernT?.("imageSettings.163b57ab") ?? "重新载入会放弃当前未保存的人物库修改，继续吗？"))) return
           try {
             const next = await jsonFetch(BASE + '/state')
-            if (!next?.definitions) throw new Error('读取人物库失败')
+            if (!next?.definitions) throw new Error((globalThis.__dshTavernT?.("imageSettings.d133ea1e") ?? "读取人物库失败"))
             libraryDirty.current = false
             libraryDraft.reset(null)
             libraryRevision.current += 1
             setData(current => Object.assign({}, current, { definitions: next.definitions, outfits: next.outfits }))
             setLibraryConflict(false)
             setSaveState('')
-            setNote('已载入最新人物库')
-          } catch (error) { setNote('重新载入失败：' + error.message) }
+            setNote((globalThis.__dshTavernT?.("imageSettings.f2b1b254") ?? "已载入最新人物库"))
+          } catch (error) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.ba25ba3a", { p0: error.message }) : ('重新载入失败：' + error.message))) }
         }
         function commit(silent) {
           // 排队写入，并在真正开始时读取最新草稿；并行设计完成不会互相覆盖整库。
@@ -8616,11 +8616,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             const revision = libraryRevision.current
             const defs = Object.assign({}, current.definitions, { outfits: current.outfits ?? current.definitions?.outfits ?? [] })
             setSaveState('saving')
-            if (!silent) setNote('保存中…')
+            if (!silent) setNote((globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…"))
             reportHost('save-start', { characters: (defs.characters || []).length, outfits: defs.outfits.length })
             try {
               const r = await post('/definitions', { definitions: defs })
-              if (!r?.ok || !r.state) throw Object.assign(new Error(r?.error || '服务器没有确认保存'), { code: r?.code })
+              if (!r?.ok || !r.state) throw Object.assign(new Error(r?.error || (globalThis.__dshTavernT?.("imageSettings.02fca45d") ?? "服务器没有确认保存")), { code: r?.code })
               reportHost('save-ok', { ok: true })
               setLibraryConflict(false)
               if (libraryRevision.current === revision) {
@@ -8631,14 +8631,14 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               if (libraryDirty.current) libraryDraft.update({ definitions: dataRef.current.definitions, outfits: dataRef.current.outfits }, false)
               libraryRevision.current += 1
               setSaveState(libraryDirty.current ? '' : 'saved')
-              if (!silent) setNote(libraryDirty.current ? '已保存提交的内容；还有新修改，请再保存' : '人物库已保存')
+              if (!silent) setNote(libraryDirty.current ? (globalThis.__dshTavernT?.("imageSettings.106d771c") ?? "已保存提交的内容；还有新修改，请再保存") : (globalThis.__dshTavernT?.("imageSettings.7587c075") ?? "人物库已保存"))
               return true
             } catch (e) {
               if (e?.code === 'REVISION_CONFLICT') setLibraryConflict(true)
               const msg = e && e.message ? e.message : String(e)
               reportHost('save-failed', { message: msg.slice(0, 200) })
-              if (typeof showToast === 'function') showToast('写入角色库失败：' + msg.slice(0, 60), 'fail')
-              setNote('保存失败：' + msg)
+              if (typeof showToast === 'function') showToast((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.a40b221c", { p0: msg.slice(0, 60) }) : ('写入角色库失败：' + msg.slice(0, 60))), 'fail')
+              setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: msg }) : ('保存失败：' + msg)))
               setSaveState('failed:' + msg.slice(0, 60))
               return false
             }
@@ -8675,13 +8675,13 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               const games = Array.isArray(result?.games) ? result.games : []
               setDesignGames(games)
               setDesignGame(existing => games.some(game => game.id === existing) ? existing : (games[0]?.id || ''))
-              setDesignNote(games.length ? '已刷新游玩对话' : '没有找到游玩对话')
-            } catch (error) { setDesignNote('刷新失败：' + (error?.message ?? error)) }
+              setDesignNote(games.length ? (globalThis.__dshTavernT?.("imageSettings.02b8ec78") ?? "已刷新游玩对话") : (globalThis.__dshTavernT?.("imageSettings.87c14798") ?? "没有找到游玩对话"))
+            } catch (error) { setDesignNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.d20d04dc", { p0: error?.message ?? error }) : ('刷新失败：' + (error?.message ?? error)))) }
           }
           function pickDesignFile(event) {
             const file = event?.target?.files && event.target.files[0]
             if (!file) return
-            if (file.size > 12 * 1024 * 1024) { setDesignNote('图片太大了（上限 12MB）'); return }
+            if (file.size > 12 * 1024 * 1024) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.8cd5391c") ?? "图片太大了（上限 12MB）")); return }
             const reader = new FileReader()
             reader.onload = () => {
               const result = String(reader.result || '')
@@ -8690,24 +8690,24 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               setDesignName(file.name)
               setDesignNote('')
             }
-            reader.onerror = () => { setDesignNote('读图失败'); setDesignMediaType(''); setDesignPreview(''); setDesignName('') }
+            reader.onerror = () => { setDesignNote((globalThis.__dshTavernT?.("imageSettings.c90b1ea3") ?? "读图失败")); setDesignMediaType(''); setDesignPreview(''); setDesignName('') }
             reader.readAsDataURL(file)
           }
           async function runDesign() {
             if (designInFlight.current) return
             const brief = String(designBrief || '').trim()
-            if (!isNew && !target) { setDesignNote('请先选择角色'); return }
+            if (!isNew && !target) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.8620e8b7") ?? "请先选择角色")); return }
             if (isPhoto ? !designPreview : !brief && !designPreview && !designUseCard && !designUseWorldbook && !designUseRecent) {
-              setDesignNote(isPhoto ? '请先选择照片' : '请选择资料或填写需求'); return
+              setDesignNote(isPhoto ? (globalThis.__dshTavernT?.("imageSettings.c60caa2e") ?? "请先选择照片") : (globalThis.__dshTavernT?.("imageSettings.7682fd78") ?? "请选择资料或填写需求")); return
             }
-            if ((designUseCard || designUseRecent) && !designGame) { setDesignNote('请先选择游玩对话'); return }
-            if (designUseWorldbook && !importCard) { setDesignNote('请先选择世界书所属卡片'); return }
+            if ((designUseCard || designUseRecent) && !designGame) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.aa7b090b") ?? "请先选择游玩对话")); return }
+            if (designUseWorldbook && !importCard) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.ed0deea6") ?? "请先选择世界书所属卡片")); return }
             if (designUseRecent && (!Number.isInteger(Number(designTurnCount)) || Number(designTurnCount) < 1 || Number(designTurnCount) > 20)) {
-              setDesignNote('最近轮数请填写 1–20'); return
+              setDesignNote((globalThis.__dshTavernT?.("imageSettings.1640fb64") ?? "最近轮数请填写 1–20")); return
             }
             designInFlight.current = true
             setDesignPanelBusy(true)
-            setDesignNote(isPhoto ? '正在识别照片…' : '正在设计…')
+            setDesignNote(isPhoto ? (globalThis.__dshTavernT?.("imageSettings.25ae57eb") ?? "正在识别照片…") : (globalThis.__dshTavernT?.("imageSettings.55475295") ?? "正在设计…"))
             try {
               const payload = { brief, sessionId: designGame || '', designType: isOutfit ? 'outfit' : 'character',
                 sources: { card: designUseCard, worldbook: designUseWorldbook, worldbookCard: designUseWorldbook ? importCard : '',
@@ -8716,25 +8716,25 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               if (designPreview) Object.assign(payload, { data: designPreview, mediaType: designMediaType, name: designName })
               const r = await post(isPhoto ? '/vision' : '/design', payload)
               if (isPhoto) {
-                if (!r?.traits) throw new Error('模型没有返回角色资料')
+                if (!r?.traits) throw new Error((globalThis.__dshTavernT?.("imageSettings.ea8bf80b") ?? "模型没有返回角色资料"))
                 const characters = dataRef.current?.definitions?.characters || []
-                if (!characters.some(character => character.id === target.id)) throw new Error('角色已删除')
+                if (!characters.some(character => character.id === target.id)) throw new Error((globalThis.__dshTavernT?.("imageSettings.980b39d7") ?? "角色已删除"))
                 const traits = Object.fromEntries(Object.entries({ ...r.traits,
                   lowerSFW: r.traits.fullSFW || r.traits.lowerSFW, lowerNSFW: r.traits.fullNSFW || r.traits.lowerNSFW,
                 }).filter(([, value]) => value))
                 setCharacters(characters.map(character => character.id === target.id ? mergeDesign(target, { traits }, character) : character))
-                setDesignNote('已填入识别结果，核对后保存人物库。')
+                setDesignNote((globalThis.__dshTavernT?.("imageSettings.bb9369a5") ?? "已填入识别结果，核对后保存人物库。"))
                 return
               }
-              if (!r?.ok) { setDesignNote('设计失败：' + (r?.error || '')); return }
+              if (!r?.ok) { setDesignNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.99f91739", { p0: r?.error || '' }) : ('设计失败：' + (r?.error || '')))); return }
               const people = r.people || []
-              if (!people.length) { setDesignNote('没产出人物。模型原文：' + String(r.raw || '').slice(0, 160)); return }
+              if (!people.length) { setDesignNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.1a110836", { p0: String(r.raw || '').slice(0, 160) }) : ('没产出人物。模型原文：' + String(r.raw || '').slice(0, 160)))); return }
               const next = (dataRef.current?.definitions?.characters || []).slice()
               if (isOutfit) {
                 const index = next.findIndex(character => character.id === target.id)
-                if (index < 0) { setDesignNote('角色已删除，已忽略设计结果'); return }
+                if (index < 0) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.baaf545c") ?? "角色已删除，已忽略设计结果")); return }
                 const person = people.find(item => String(item.name || '').trim() === String(target.name || '').trim())
-                if (!person) { setDesignNote('模型返回的角色与当前角色不一致，请重试。'); return }
+                if (!person) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.deb45045") ?? "模型返回的角色与当前角色不一致，请重试。")); return }
                 const existing = next[index].outfits || []
                 const names = new Set(existing.map(outfit => String(outfit.name || '').trim().toLocaleLowerCase()))
                 const generated = (person.outfits || []).filter(outfit => {
@@ -8743,22 +8743,22 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   names.add(name.toLocaleLowerCase())
                   return true
                 }).map(outfit => Object.assign({}, outfit, { id: 'o' + Date.now() + Math.random().toString(36).slice(2, 8), enabled: true, default: false }))
-                if (!generated.length) { setDesignNote('没有发现新的服装，已有服装未修改。'); return }
+                if (!generated.length) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.7ae1886e") ?? "没有发现新的服装，已有服装未修改。")); return }
                 next[index] = { ...next[index], outfits: existing.concat(generated) }
                 setCharacters(next)
                 const saved = await commit(true)
-                setDesignNote(saved ? '已加入 ' + generated.length + ' 套新服装' : '新服装已保留在草稿，请保存人物库')
+                setDesignNote(saved ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.b941c89d", { p0: generated.length }) : ('已加入 ' + generated.length + ' 套新服装')) : (globalThis.__dshTavernT?.("imageSettings.97f19d72") ?? "新服装已保留在草稿，请保存人物库"))
                 return
               }
               // 改进模式：原地替换那个角色；新建模式：追加
               if (!isNew) {
                 const index = next.findIndex(character => character.id === target.id)
-                if (index < 0) { setDesignNote('角色已删除，已忽略改进结果'); return }
+                if (index < 0) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.b53412aa") ?? "角色已删除，已忽略改进结果")); return }
                 next[index] = mergeDesign(target, people[0], next[index])
                 setCharacters(next)
                 const saved = await commit(true)
-                if (saved && typeof showToast === 'function') showToast('已改进「' + next[index].name + '」，并写入角色库')
-                setDesignNote(saved ? '改进完成，已保存' : '改进结果已保留，请点「保存人物库」重试保存')
+                if (saved && typeof showToast === 'function') showToast((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.224b898a", { p0: next[index].name }) : ('已改进「' + next[index].name + '」，并写入角色库')))
+                setDesignNote(saved ? (globalThis.__dshTavernT?.("imageSettings.efed8066") ?? "改进完成，已保存") : (globalThis.__dshTavernT?.("imageSettings.e2112b3d") ?? "改进结果已保留，请点「保存人物库」重试保存"))
                 // 面板保持打开
                 setDesignBrief(current => current === designBrief ? '' : current)
                 setDesignMediaType(current => current === designMediaType ? '' : current)
@@ -8774,75 +8774,75 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 knownNames.add(name.toLocaleLowerCase())
                 next.push({
                   id: 'c' + Date.now() + Math.random().toString(36).slice(2, 6),
-                  name: person.name || '未命名', match: person.match || '', enabled: true,
+                  name: person.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"), match: person.match || '', enabled: true,
                   continuity: '', note: person.note || '', inject: {}, cards: designUseWorldbook && importCard ? [importCard] : [], outfitRefs: [],
                   traits: Object.assign({ feature: '', face: '', faceBack: '', bodySFW: '', bodySFWBack: '', lowerSFW: '', lowerSFWBack: '', bodyNSFW: '', bodyNSFWBack: '', lowerNSFW: '', lowerNSFWBack: '', negative: '' }, person.traits || {}),
                   outfits: (person.outfits || []).map(o => Object.assign({ id: 'o' + Date.now() + Math.random().toString(36).slice(2, 6), enabled: true, default: false }, o)),
                 })
                 added.push(name)
               }
-              if (!added.length) { setDesignNote('没有新增角色；同名角色已保留。'); return }
+              if (!added.length) { setDesignNote((globalThis.__dshTavernT?.("imageSettings.3361b1be") ?? "没有新增角色；同名角色已保留。")); return }
               setCharacters(next)
               setPeopleSearch('')
               setPeopleActiveId(next[next.length - added.length]?.id || '')
                 const saved = await commit(true)
-              if (saved && typeof showToast === 'function') showToast('已生成 ' + added.length + ' 个角色，并写入角色库')
-              setDesignNote(saved ? '已生成 ' + added.length + ' 位角色并保存' : '生成结果已保留，请点「保存人物库」重试保存')
+              if (saved && typeof showToast === 'function') showToast((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.e7a019a3", { p0: added.length }) : ('已生成 ' + added.length + ' 个角色，并写入角色库')))
+              setDesignNote(saved ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.c896a4ad", { p0: added.length }) : ('已生成 ' + added.length + ' 位角色并保存')) : (globalThis.__dshTavernT?.("imageSettings.7347b7c3") ?? "生成结果已保留，请点「保存人物库」重试保存"))
               // 面板保持打开，让「保存人物库」提醒可见
               setDesignBrief(current => current === designBrief ? '' : current)
               setDesignMediaType(current => current === designMediaType ? '' : current)
               setDesignPreview(current => current === designPreview ? '' : current)
               setDesignName(current => current === designName ? '' : current)
             } catch (error) {
-              setDesignNote('失败：' + (error?.message ?? error))
+              setDesignNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.4d563366", { p0: error?.message ?? error }) : ('失败：' + (error?.message ?? error))))
             } finally {
               designInFlight.current = false
               setDesignPanelBusy(false)
             }
           }
-          return h('section', { 'aria-label': 'Agent 角色工具', className: 'dti-people-subsection' },
-            !outfitTools ? h('div', { style: S.row }, [['new', '设计新角色'], ['edit', '改这个角色'], ['photo', '从照片识别'], ['import', '世界书导入']]
+          return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.1895dc13") ?? "Agent 角色工具"), className: 'dti-people-subsection' },
+            !outfitTools ? h('div', { style: S.row }, [['new', (globalThis.__dshTavernT?.("imageSettings.1eecc5c2") ?? "设计新角色")], ['edit', (globalThis.__dshTavernT?.("imageSettings.ba509ca8") ?? "改这个角色")], ['photo', (globalThis.__dshTavernT?.("imageSettings.4b6ad96f") ?? "从照片识别")], ['import', (globalThis.__dshTavernT?.("imageSettings.0665ddf6") ?? "世界书导入")]]
               .map(([mode, label]) => h('button', { key: mode, type: 'button', style: S.tab(designMode === mode),
               'aria-pressed': designMode === mode, disabled: designPanelBusy || (['photo', 'edit', 'outfit'].includes(mode) && !target),
               onClick: () => { setDesignMode(mode); setDesignBrief(''); setDesignNote(''); setImportPreview(null) } }, label))) : null,
             isImport ? h(React.Fragment, null,
-              promptField('选择要导入的卡', h('select', { 'aria-label': '选择要导入的卡', value: importCard, style: S.input,
+              promptField((globalThis.__dshTavernT?.("imageSettings.7ce2eb28") ?? "选择要导入的卡"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.7ce2eb28") ?? "选择要导入的卡"), value: importCard, style: S.input,
                 onChange: event => setImportCard(event.target.value) },
                 importCards.map(item => h('option', { key: item.path, value: item.path }, item.label)))),
-              h('button', { type: 'button', style: buttonStyle, disabled: !importCard || designPanelBusy, onClick: importFromCard }, '读取世界书并生成'),
+              h('button', { type: 'button', style: buttonStyle, disabled: !importCard || designPanelBusy, onClick: importFromCard }, (globalThis.__dshTavernT?.("imageSettings.8ccf678f") ?? "读取世界书并生成")),
               importPreviewPanel()) : h(React.Fragment, null,
-            !isNew && target ? h('p', { style: STRUCTURE_MUTED }, '当前角色：' + (target.name || '未命名角色')) : null,
+            !isNew && target ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.022febaf") ?? "当前角色：") + (target.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色"))) : null,
             !isPhoto ? h('fieldset', { className: 'dti-people-subsection' },
-              h('legend', null, '参考资料'),
+              h('legend', null, (globalThis.__dshTavernT?.("imageSettings.54709db3") ?? "参考资料")),
               h('div', { style: S.row },
                 h('label', { style: S.row }, h('input', { type: 'checkbox', checked: designUseWorldbook, disabled: designPanelBusy,
-                  onChange: event => setDesignUseWorldbook(event.target.checked) }), '卡片世界书'),
+                  onChange: event => setDesignUseWorldbook(event.target.checked) }), (globalThis.__dshTavernT?.("imageSettings.5b5fe4f8") ?? "卡片世界书")),
                 h('label', { style: S.row }, h('input', { type: 'checkbox', checked: designUseCard, disabled: designPanelBusy,
-                  onChange: event => setDesignUseCard(event.target.checked) }), '游玩卡片设定'),
+                  onChange: event => setDesignUseCard(event.target.checked) }), (globalThis.__dshTavernT?.("imageSettings.5f15f0bd") ?? "游玩卡片设定")),
                 h('label', { style: S.row }, h('input', { type: 'checkbox', checked: designUseRecent, disabled: designPanelBusy,
-                  onChange: event => setDesignUseRecent(event.target.checked) }), '最近正文')),
-              designUseWorldbook ? promptField('世界书所属卡片', h('select', { value: importCard, style: S.input, disabled: designPanelBusy,
+                  onChange: event => setDesignUseRecent(event.target.checked) }), (globalThis.__dshTavernT?.("imageSettings.0480d71c") ?? "最近正文"))),
+              designUseWorldbook ? promptField((globalThis.__dshTavernT?.("imageSettings.4020b7de") ?? "世界书所属卡片"), h('select', { value: importCard, style: S.input, disabled: designPanelBusy,
                 onChange: event => setImportCard(event.target.value) },
                 importCards.length ? importCards.map(item => h('option', { key: item.path, value: item.path }, item.label))
-                  : h('option', { value: '' }, '没有可用卡片'))) : null,
-              designUseCard || designUseRecent ? promptField('游玩对话', h('select', { value: designGame, style: S.input, disabled: designPanelBusy,
+                  : h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettings.bc7e6896") ?? "没有可用卡片")))) : null,
+              designUseCard || designUseRecent ? promptField((globalThis.__dshTavernT?.("sidebar.5ad7ebe4") ?? "游玩对话"), h('select', { value: designGame, style: S.input, disabled: designPanelBusy,
                 onChange: event => setDesignGame(event.target.value) },
                 designGames.length ? designGames.map(game => h('option', { key: game.id, value: game.id }, game.title + (game.cardName && game.cardName !== game.title ? ' · ' + game.cardName : '')))
-                  : h('option', { value: '' }, '没有可用的游玩对话'))) : null,
-              designUseCard || designUseRecent ? h('button', { type: 'button', style: buttonStyle, disabled: designPanelBusy, onClick: refreshDesignGames }, '刷新游玩对话') : null,
-              designUseRecent ? promptField('最近轮数（1–20）', h('input', { type: 'number', min: 1, max: 20, step: 1,
+                  : h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettings.44e5e2d1") ?? "没有可用的游玩对话")))) : null,
+              designUseCard || designUseRecent ? h('button', { type: 'button', style: buttonStyle, disabled: designPanelBusy, onClick: refreshDesignGames }, (globalThis.__dshTavernT?.("imageSettings.9b788a5a") ?? "刷新游玩对话")) : null,
+              designUseRecent ? promptField((globalThis.__dshTavernT?.("imageSettings.abbd8edc") ?? "最近轮数（1–20）"), h('input', { type: 'number', min: 1, max: 20, step: 1,
                 value: designTurnCount, style: S.input, disabled: designPanelBusy, onChange: event => setDesignTurnCount(event.target.value) })) : null) : null,
-            !isPhoto ? promptField(isNew ? '设计需求或补充资料（可选）' : isOutfit ? '服装需求或补充资料（可选）' : '修改要求或补充资料（可选）', h('textarea', { value: designBrief,
+            !isPhoto ? promptField(isNew ? (globalThis.__dshTavernT?.("imageSettings.238d8f44") ?? "设计需求或补充资料（可选）") : isOutfit ? (globalThis.__dshTavernT?.("imageSettings.7f8b7c96") ?? "服装需求或补充资料（可选）") : (globalThis.__dshTavernT?.("imageSettings.f946c055") ?? "修改要求或补充资料（可选）"), h('textarea', { value: designBrief,
               disabled: designPanelBusy, style: promptArea(72), onChange: event => setDesignBrief(event.target.value) })) : null,
             h('div', { style: S.row },
-              promptField(isPhoto ? '识别照片' : '参考照片（可选）', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif',
+              promptField(isPhoto ? (globalThis.__dshTavernT?.("imageSettings.dc8566d0") ?? "识别照片") : (globalThis.__dshTavernT?.("imageSettings.60b709e9") ?? "参考照片（可选）"), h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif',
                 disabled: designPanelBusy, onChange: pickDesignFile, style: { maxWidth: '100%' } })),
               designPreview ? h('button', { type: 'button', style: buttonStyle, disabled: designPanelBusy,
-                onClick: () => { setDesignPreview(''); setDesignMediaType(''); setDesignName('') } }, '清除照片') : null),
-            designPreview ? h('img', { src: designPreview, alt: '待处理照片', style: { display: 'block', maxWidth: '100%', maxHeight: 96, marginTop: 6 } }) : null,
+                onClick: () => { setDesignPreview(''); setDesignMediaType(''); setDesignName('') } }, (globalThis.__dshTavernT?.("imageSettings.35747689") ?? "清除照片")) : null),
+            designPreview ? h('img', { src: designPreview, alt: (globalThis.__dshTavernT?.("imageSettings.8448f45e") ?? "待处理照片"), style: { display: 'block', maxWidth: '100%', maxHeight: 96, marginTop: 6 } }) : null,
             h('div', { style: S.row },
               h('button', { type: 'button', style: S.tab(true), disabled: designPanelBusy, onClick: runDesign },
-                designPanelBusy ? '处理中…' : isPhoto ? '识别并填入资料' : isNew ? '生成角色' : isOutfit ? '生成并加入服装库' : '应用修改')),
+                designPanelBusy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : isPhoto ? (globalThis.__dshTavernT?.("imageSettings.89dfbf1c") ?? "识别并填入资料") : isNew ? (globalThis.__dshTavernT?.("imageSettings.213f97ec") ?? "生成角色") : isOutfit ? (globalThis.__dshTavernT?.("imageSettings.ee12ef27") ?? "生成并加入服装库") : (globalThis.__dshTavernT?.("imageSettings.df385b3b") ?? "应用修改"))),
             designNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, designNote) : null))
         }
 
@@ -8859,7 +8859,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         function bindToCard(person, path) {
           if (!person || !path) return
           setCharacters(current => current.map(item => item.id === person.id ? Object.assign({}, item, { cards: [...new Set([...(item.cards || []), path])] }) : item))
-          setNote('已把「' + (person.name || '未命名角色') + '」绑定到「' + cardTitle(path) + '」，记得点「保存人物库」')
+          setNote((globalThis.__dshTavernT?.("imageSettings.cc3eccdf") ?? "已把「") + (person.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色")) + (globalThis.__dshTavernT?.("imageSettings.61cb40cb") ?? "」绑定到「") + cardTitle(path) + (globalThis.__dshTavernT?.("imageSettings.5567f046") ?? "」，记得点「保存人物库」"))
         }
         function traitCount(person) {
           const traits = person.traits || {}
@@ -8874,21 +8874,21 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         function importPreviewPanel() {
           const preview = importPreview
           if (!preview) return null
-          const label = { add: '新增', update: '补全空白项', same: '已有，无变化' }
+          const label = { add: (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增"), update: (globalThis.__dshTavernT?.("imageSettings.ed5b6cfd") ?? "补全空白项"), same: (globalThis.__dshTavernT?.("imageSettings.e12f459d") ?? "已有，无变化") }
           const toggle = (index, pick) => setImportPreview(current => current && Object.assign({}, current, { items: current.items.map((item, k) => k === index ? Object.assign({}, item, { pick }) : item) }))
           const count = preview.items.filter(item => item.pick).length
-          return h('div', { 'aria-label': '导入预览', className: 'dti-people-subsection' },
-            h('div', { style: { fontSize: '13px', fontWeight: 600, marginBottom: '6px' } }, '从「' + preview.cardName + '」导入：先确认要哪些人'),
-            h('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '6px' } }, '新增的人会自动绑定到这张卡；「补全」只填人物库里空着的项，不覆盖你改过的内容。'),
+          return h('div', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.bc33e674") ?? "导入预览"), className: 'dti-people-subsection' },
+            h('div', { style: { fontSize: '13px', fontWeight: 600, marginBottom: '6px' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.95a5d4bd", { p0: preview.cardName }) : ('从「' + preview.cardName + '」导入：先确认要哪些人'))),
+            h('div', { style: { fontSize: '12px', color: '#9aa3b2', marginBottom: '6px' } }, (globalThis.__dshTavernT?.("imageSettings.808e1a20") ?? "新增的人会自动绑定到这张卡；「补全」只填人物库里空着的项，不覆盖你改过的内容。")),
             preview.items.length ? preview.items.map((item, index) => h('label', { key: index, style: { display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px', padding: '4px 0', borderTop: index ? '1px solid #2c3240' : 'none' } },
-              h('input', { type: 'checkbox', 'aria-label': '导入 ' + item.person.name, checked: item.pick, onChange: event => toggle(index, event.target.checked) }),
+              h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.81d6d69e", { p0: item.person.name }) : ('导入 ' + item.person.name)), checked: item.pick, onChange: event => toggle(index, event.target.checked) }),
               h('span', { style: { minWidth: '72px', color: item.action === 'add' ? '#7fd17f' : item.action === 'update' ? '#f5c078' : '#9aa3b2' } }, label[item.action] || item.action),
               h('span', { style: { fontWeight: 600, minWidth: '70px' } }, item.person.name),
               h('span', { style: { color: '#9aa3b2' } }, String(item.person?.traits?.feature || item.person?.traits?.face || '').slice(0, 80)),
-            )) : h('div', { style: { fontSize: '12px', color: '#9aa3b2' } }, '这张卡里没有认出可导入的人物。'),
+            )) : h('div', { style: { fontSize: '12px', color: '#9aa3b2' } }, (globalThis.__dshTavernT?.("imageSettings.e322e909") ?? "这张卡里没有认出可导入的人物。")),
             h('div', { style: S.row },
-              h('button', { style: buttonStyle, disabled: !count, onClick: confirmImport }, count ? '确认导入 ' + count + ' 位' : '没有勾选'),
-              h('button', { style: buttonStyle, onClick: () => { setImportPreview(null); setNote('已取消导入') } }, '取消'),
+              h('button', { style: buttonStyle, disabled: !count, onClick: confirmImport }, count ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f43c5e58", { p0: count }) : ('确认导入 ' + count + ' 位')) : (globalThis.__dshTavernT?.("imageSettings.632d90dc") ?? "没有勾选")),
+              h('button', { style: buttonStyle, onClick: () => { setImportPreview(null); setNote((globalThis.__dshTavernT?.("imageSettings.49c77371") ?? "已取消导入")) } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
             ),
           )
         }
@@ -8896,7 +8896,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         function portraitOf(person) {
           const id = (lent[person.id]?.identity || person.referenceImage)?.id
           if (!/^[a-f0-9]{64}$/i.test(id || '')) return null
-          return { key: person.id, url: BASE + '/reference-image?id=' + encodeURIComponent(id), alt: person.name || '未命名角色' }
+          return { key: person.id, url: BASE + '/reference-image?id=' + encodeURIComponent(id), alt: person.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色") }
         }
 
         function openRosterImage(person, source) {
@@ -8909,7 +8909,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 
         function rosterPortrait(person) {
           const portrait = portraitOf(person)
-          const name = person.name || '未命名角色'
+          const name = person.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色")
           if (!portrait) return null
           function onReady(element) {
             const launch = peopleLaunch.current
@@ -8917,9 +8917,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             peopleLaunch.current = null
             animateMediaFrom(element, launch.box)
           }
-          return h('button', { type: 'button', className: 'dti-roster-portrait', 'aria-label': '放大角色参考图 ' + name,
+          return h('button', { type: 'button', className: 'dti-roster-portrait', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.15f56ece", { p0: name }) : ('放大角色参考图 ' + name)),
             onClick: event => openRosterImage(person, event.currentTarget.querySelector('img')) },
-            h('img', { src: portrait.url, alt: '角色「' + name + '」参考图', ref: onReady, onLoad: event => onReady(event.currentTarget) }),
+            h('img', { src: portrait.url, alt: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.0d31a2a1", { p0: name }) : ('角色「' + name + '」参考图')), ref: onReady, onLoad: event => onReady(event.currentTarget) }),
             h('span', { className: 'dti-roster-portrait-action', 'aria-hidden': true },
               h('svg', { viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5 },
                 h('path', { d: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4', strokeLinecap: 'round', strokeLinejoin: 'round' }))))
@@ -8927,7 +8927,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 
         function overviewPanel() {
           function tile(person) {
-            const name = person.name || '未命名角色'
+            const name = person.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色")
             const portrait = portraitOf(person)
             const edit = source => {
               if (designPanelBusy) return
@@ -8937,13 +8937,13 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             }
             return h('article', { key: person.id, className: 'dti-roster-tile' },
             h('button', { type: 'button', className: 'dti-roster-tile-preview',
-              'aria-label': '打开角色编辑 ' + name,
+              'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.deb309cf", { p0: name }) : ('打开角色编辑 ' + name)),
               onClick: event => edit(event.currentTarget.querySelector('img')), disabled: designPanelBusy },
               h('span', { className: 'dti-roster-image' },
                 portrait ? h('img', { key: portrait.url, src: portrait.url, alt: '', loading: 'lazy',
                   decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
                 h('span', { className: 'dti-roster-initials', 'aria-hidden': true }, name)),
-              person.enabled === false ? h('small', { className: 'dti-roster-disabled dti-status-chip', 'data-tone': 'warning' }, '停用') : null,
+              person.enabled === false ? h('small', { className: 'dti-roster-disabled dti-status-chip', 'data-tone': 'warning' }, (globalThis.__dshTavernT?.("common.d989e551") ?? "停用")) : null,
               h('span', { className: 'dti-roster-tile-caption', title: name }, name)))
           }
 
@@ -8956,26 +8956,26 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 if (!groups.has(name)) groups.set(name, [])
                 groups.get(name).push(person)
               }
-              return h('div', { 'aria-label': '人物概览', className: 'dti-roster' },
+              return h('div', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.7b3ce2f4") ?? "人物概览"), className: 'dti-roster' },
                 groups.size ? [...groups].map(([name, people]) => h('section', { key: name },
-                  h('div', { className: 'dti-roster-group' }, h('strong', null, name), h('span', { className: 'dti-pill', 'data-muted': true }, sectionCounts.get(name) + ' 位')),
+                  h('div', { className: 'dti-roster-group' }, h('strong', null, name), h('span', { className: 'dti-pill', 'data-muted': true }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.5875a698", { p0: sectionCounts.get(name) }) : (sectionCounts.get(name) + ' 位')))),
                   h(MasonryGrid, null, people.map(tile))))
-                  : h('p', { style: STRUCTURE_MUTED }, characters.length ? '当前筛选没有角色。' : '还没有角色。'))
+                  : h('p', { style: STRUCTURE_MUTED }, characters.length ? (globalThis.__dshTavernT?.("imageSettings.52caa9fc") ?? "当前筛选没有角色。") : (globalThis.__dshTavernT?.("imageSettings.1e09539e") ?? "还没有角色。")))
             },
           })
         }
 
         function peoplePicker() {
           return h(React.Fragment, null,
-            h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': '人物筛选' },
-              h(LibraryFilter, { label: '卡片' },
-                h('select', { 'aria-label': '按卡筛选人物', value: cardFilter, onChange: event => setPeopleCardFilter(event.target.value) },
-                  h('option', { value: 'all' }, '全部卡片'),
-                  currentCardPath ? h('option', { value: currentCardPath }, '当前卡 · ' + cardTitle(currentCardPath)) : null,
+            h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.f71edcc2") ?? "人物筛选") },
+              h(LibraryFilter, { label: (globalThis.__dshTavernT?.("common.46b64b21") ?? "卡片") },
+                h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.9a6d596d") ?? "按卡筛选人物"), value: cardFilter, onChange: event => setPeopleCardFilter(event.target.value) },
+                  h('option', { value: 'all' }, (globalThis.__dshTavernT?.("common.2bc64bb8") ?? "全部卡片")),
+                  currentCardPath ? h('option', { value: currentCardPath }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.9bc9bb81", { p0: cardTitle(currentCardPath) }) : ('当前卡 · ' + cardTitle(currentCardPath)))) : null,
                   importCards.filter(item => item.path !== currentCardPath).map(item => h('option', { key: item.path, value: item.path }, cardTitle(item.path))),
-                  h('option', { value: '__unbound' }, '只看未绑定的'))),
-              h(LibraryFilter, { label: '搜索角色' },
-                h('input', { type: 'search', value: peopleSearch, placeholder: '名称或别名',
+                  h('option', { value: '__unbound' }, (globalThis.__dshTavernT?.("imageSettings.ca03d824") ?? "只看未绑定的")))),
+              h(LibraryFilter, { label: (globalThis.__dshTavernT?.("imageSettings.b0f674ff") ?? "搜索角色") },
+                h('input', { type: 'search', value: peopleSearch, placeholder: (globalThis.__dshTavernT?.("imageSettings.bbb8c4ea") ?? "名称或别名"),
                   onChange: event => setPeopleSearch(event.target.value) }))),
             overviewPanel())
         }
@@ -8991,67 +8991,67 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           }
           for (const person of characters) {
             const name = String(person.name || '').trim()
-            if (!name || PLAYER.test(name) || name.includes('{{user}}')) issues.push({ person, kind: 'player', text: name ? '像是玩家角色，不需要建生图设定' : '没有名字' })
-            if (!(person.cards || []).length) issues.push({ person, kind: 'unbound', text: '没绑定卡：所有卡的图里都可能出现' })
-            if (name && byName.get(name) > 1) issues.push({ person, kind: 'dup', text: '和另一位重名，生图时可能互相顶替' })
-            if (!libraryPromptOverride(person) && !traitCount(person)) issues.push({ person, kind: 'sparse', text: '提示词未填写' })
+            if (!name || PLAYER.test(name) || name.includes('{{user}}')) issues.push({ person, kind: 'player', text: name ? (globalThis.__dshTavernT?.("imageSettings.7345de8a") ?? "像是玩家角色，不需要建生图设定") : (globalThis.__dshTavernT?.("imageSettings.c7707dcc") ?? "没有名字") })
+            if (!(person.cards || []).length) issues.push({ person, kind: 'unbound', text: (globalThis.__dshTavernT?.("imageSettings.b16e4578") ?? "没绑定卡：所有卡的图里都可能出现") })
+            if (name && byName.get(name) > 1) issues.push({ person, kind: 'dup', text: (globalThis.__dshTavernT?.("imageSettings.ddfcf616") ?? "和另一位重名，生图时可能互相顶替") })
+            if (!libraryPromptOverride(person) && !traitCount(person)) issues.push({ person, kind: 'sparse', text: (globalThis.__dshTavernT?.("imageSettings.e90ed5b6") ?? "提示词未填写") })
           }
           const remove = person => {
-            if (typeof confirm === 'function' && !confirm('删掉「' + (person.name || '未命名') + '」？')) return
+            if (typeof confirm === 'function' && !confirm((globalThis.__dshTavernT?.("imageSettings.6e46d218") ?? "删掉「") + (person.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")) + '」？')) return
             setCharacters(current => current.filter(item => item.id !== person.id))
           }
-          return h('div', { 'aria-label': '整理人物库', className: 'dti-people-subsection' },
-            h('div', { style: { fontSize: '13px', fontWeight: 600, marginBottom: '6px' } }, issues.length ? '发现 ' + issues.length + ' 处可以整理的地方（看全部卡）' : '人物库很整齐，没有发现问题'),
+          return h('div', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.67c46a9f") ?? "整理人物库"), className: 'dti-people-subsection' },
+            h('div', { style: { fontSize: '13px', fontWeight: 600, marginBottom: '6px' } }, issues.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.353e4243", { p0: issues.length }) : ('发现 ' + issues.length + ' 处可以整理的地方（看全部卡）')) : (globalThis.__dshTavernT?.("imageSettings.c84657a6") ?? "人物库很整齐，没有发现问题")),
             issues.map((issue, index) => h('div', { key: issue.person.id + issue.kind, style: Object.assign({}, S.row, { borderTop: index ? '1px solid #2c3240' : 'none', paddingTop: '4px' }) },
-              h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', minWidth: '90px' }), onClick: () => jumpTo(issue.person) }, issue.person.name || '（未命名角色）'),
+              h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', minWidth: '90px' }), onClick: () => jumpTo(issue.person) }, issue.person.name || (globalThis.__dshTavernT?.("imageSettings.1df61736") ?? "（未命名角色）")),
               h('span', { style: { fontSize: '12px', color: '#9aa3b2', flex: 1 } }, issue.text),
-              issue.kind === 'unbound' && bindTarget ? h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px' }), onClick: () => bindToCard(issue.person, bindTarget) }, '绑定到「' + cardTitle(bindTarget) + '」') : null,
-              issue.kind === 'player' ? h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', borderColor: 'rgba(242,104,107,.65)', color: '#f2686b' }), onClick: () => remove(issue.person) }, '删除') : null,
+              issue.kind === 'unbound' && bindTarget ? h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px' }), onClick: () => bindToCard(issue.person, bindTarget) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f8c9c556", { p0: cardTitle(bindTarget) }) : ('绑定到「' + cardTitle(bindTarget) + '」'))) : null,
+              issue.kind === 'player' ? h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px', borderColor: 'rgba(242,104,107,.65)', color: '#f2686b' }), onClick: () => remove(issue.person) }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")) : null,
             )),
-            issues.length ? h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px' } }, '处理完记得点「保存人物库」') : null,
+            issues.length ? h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px' } }, (globalThis.__dshTavernT?.("imageSettings.f123302f") ?? "处理完记得点「保存人物库」")) : null,
           )
         }
 
         function outfitIdentity({ list, activeId, onPick, name, onRename, shared, children }) {
           return h('div', { className: 'dti-outfit-identity' },
-            promptField(shared ? '选择套装' : '选择服装', h('select', { value: activeId, style: S.input, onChange: event => onPick(event.target.value) },
+            promptField(shared ? (globalThis.__dshTavernT?.("imageSettings.5dbbd356") ?? "选择套装") : (globalThis.__dshTavernT?.("imageSettings.7ba0f686") ?? "选择服装"), h('select', { value: activeId, style: S.input, onChange: event => onPick(event.target.value) },
               list.map((item, index) => h('option', { key: item.id || index, value: String(item.id || index) },
-                (item.name || (shared ? '（未命名套装）' : '（未命名服装）')) +
-                (!shared && item.default === true ? '（常穿）' : '') + (item.enabled === false ? '（已停用）' : ''))))),
-            promptField(shared ? '套装名' : '服装名', h('input', { type: 'text', value: name, style: S.input,
-              placeholder: shared ? '套装名（办公室职业装 / 居家睡衣…）' : '服装名（常服 / 居家 / 内衣…）',
+                (item.name || (shared ? (globalThis.__dshTavernT?.("imageSettings.f5f69c50") ?? "（未命名套装）") : (globalThis.__dshTavernT?.("imageSettings.5aae2a9d") ?? "（未命名服装）"))) +
+                (!shared && item.default === true ? (globalThis.__dshTavernT?.("imageSettings.5383cac5") ?? "（常穿）") : '') + (item.enabled === false ? (globalThis.__dshTavernT?.("imageSettings.59817894") ?? "（已停用）") : ''))))),
+            promptField(shared ? (globalThis.__dshTavernT?.("imageSettings.a4cb3808") ?? "套装名") : (globalThis.__dshTavernT?.("common.0d08863a") ?? "服装名"), h('input', { type: 'text', value: name, style: S.input,
+              placeholder: shared ? (globalThis.__dshTavernT?.("imageSettings.a43f7254") ?? "套装名（办公室职业装 / 居家睡衣…）") : (globalThis.__dshTavernT?.("imageSettings.0222467a") ?? "服装名（常服 / 居家 / 内衣…）"),
               onChange: event => onRename(event.target.value) })),
             h('div', { className: 'dti-outfit-status' }, children))
         }
 
         function characterBlock(c, i) {
           const mode = config.promptEffectiveFormat
-          return h('section', { key: c.id, 'aria-label': '角色详情', className: 'dti-roster-detail' },
-            h('section', { 'aria-label': '角色管理', className: 'dti-content-card dti-roster-settings' },
-              h('div', { className: 'dti-card-toolbar' }, h('strong', null, '角色管理'),
+          return h('section', { key: c.id, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.f3af6c4d") ?? "角色详情"), className: 'dti-roster-detail' },
+            h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.3d0d88d5") ?? "角色管理"), className: 'dti-content-card dti-roster-settings' },
+              h('div', { className: 'dti-card-toolbar' }, h('strong', null, (globalThis.__dshTavernT?.("imageSettings.3d0d88d5") ?? "角色管理")),
                 h('div', { className: 'dti-library-actions' },
-                  h('button', { type: 'button', className: 'dti-secondary', onClick: () => copyCharacter(c) }, '复制角色'),
+                  h('button', { type: 'button', className: 'dti-secondary', onClick: () => copyCharacter(c) }, (globalThis.__dshTavernT?.("imageSettings.51df497b") ?? "复制角色")),
                   h('button', { type: 'button', className: 'dti-secondary', 'data-danger': true, onClick: () => {
-                    if (!confirm(c.figureId ? '「' + (c.name || '未命名') + '」关联着素材库人物。删掉后它的生图外貌、服装文字和参考图一起删除；人物本身留在素材库，可在那里重新建记录。确定删掉？' : '删掉「' + (c.name || '未命名') + '」？')) return
+                    if (!confirm(c.figureId ? '「' + (c.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")) + (globalThis.__dshTavernT?.("imageSettings.657f4801") ?? "」关联着素材库人物。删掉后它的生图外貌、服装文字和参考图一起删除；人物本身留在素材库，可在那里重新建记录。确定删掉？") : (globalThis.__dshTavernT?.("imageSettings.6e46d218") ?? "删掉「") + (c.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")) + '」？')) return
                     setCharacters(current => current.filter(character => character.id !== c.id))
                     setPeopleActiveId('')
-                  } }, '删除角色'))),
+                  } }, (globalThis.__dshTavernT?.("imageSettings.89dab40d") ?? "删除角色")))),
               h('div', { className: 'dti-roster-profile' }, rosterPortrait(c),
               h('div', { className: 'dti-roster-profile-fields' },
               h('div', { className: 'dti-roster-identity' },
-                h('input', { type: 'text', 'aria-label': '角色名', placeholder: '角色名', title: c.figureId ? '关联着素材库人物：这就是素材库里人物的名字' : undefined, value: c.name || '',
+                h('input', { type: 'text', 'aria-label': (globalThis.__dshTavernT?.("assetPackSetupUi.595fa274") ?? "角色名"), placeholder: (globalThis.__dshTavernT?.("assetPackSetupUi.595fa274") ?? "角色名"), title: c.figureId ? (globalThis.__dshTavernT?.("imageSettings.f3652fa1") ?? "关联着素材库人物：这就是素材库里人物的名字") : undefined, value: c.name || '',
                   style: S.input, onChange: event => patchIdentity(i, { name: event.target.value }) }),
                 h('label', { style: S.row }, h('input', { type: 'checkbox', checked: c.enabled !== false,
-                  onChange: event => patch(i, { enabled: event.target.checked }) }), '启用'),
-                h('input', { type: 'text', placeholder: '分组', 'aria-label': '分组', value: c.group || '', style: S.input, onChange: e => patchIdentity(i, { group: e.target.value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 40) }) }),
-                h('input', { type: 'text', placeholder: '触发词', 'aria-label': '触发词', title: c.figureId ? '关联着素材库人物：这就是素材库里人物的触发词' : undefined, value: c.match || '', style: S.input, onChange: e => patchIdentity(i, { match: e.target.value }) }),
+                  onChange: event => patch(i, { enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
+                h('input', { type: 'text', placeholder: (globalThis.__dshTavernT?.("cardOrganization.97d8a6c0") ?? "分组"), 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.97d8a6c0") ?? "分组"), value: c.group || '', style: S.input, onChange: e => patchIdentity(i, { group: e.target.value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 40) }) }),
+                h('input', { type: 'text', placeholder: (globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"), 'aria-label': (globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"), title: c.figureId ? (globalThis.__dshTavernT?.("imageSettings.51c0a565") ?? "关联着素材库人物：这就是素材库里人物的触发词") : undefined, value: c.match || '', style: S.input, onChange: e => patchIdentity(i, { match: e.target.value }) }),
               ))),
-              h('details', { className: 'dti-setting-section' }, settingSummary('角色高级选项'),
+              h('details', { className: 'dti-setting-section' }, settingSummary((globalThis.__dshTavernT?.("imageSettings.355ee4db") ?? "角色高级选项")),
                 h('div', { className: 'dti-setting-body' },
-              h(ReferenceImageEditor, { key: 'character-reference-' + c.id, value: c, compact: true, hidePreview: Boolean(portraitOf(c)), lent: lent[c.id]?.identity ? { picture: lent[c.id].identity, borrowed: false } : null, label: '角色「' + (c.name || '未命名') + '」', onChange: changes => patch(i, changes) }),
+              h(ReferenceImageEditor, { key: 'character-reference-' + c.id, value: c, compact: true, hidePreview: Boolean(portraitOf(c)), lent: lent[c.id]?.identity ? { picture: lent[c.id].identity, borrowed: false } : null, label: (globalThis.__dshTavernT?.("imageSettings.9c9caa9a") ?? "角色「") + (c.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")) + '」', onChange: changes => patch(i, changes) }),
               h(CharacterComfyLoras, { value: c.comfyLoras || [], workflows: data.workflows || [], onChange: comfyLoras => patch(i, { comfyLoras }) }),
               h('div', { style: S.row },
-                h('span', { style: S.label }, '绑定卡片'),
+                h('span', { style: S.label }, (globalThis.__dshTavernT?.("imageSettings.2771c330") ?? "绑定卡片")),
                 h('button', {
                   style: Object.assign({}, buttonStyle, { flex: 1, minWidth: '200px', textAlign: 'left' }),
                   onClick: async () => {
@@ -9063,10 +9063,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                       setCardList(r?.cards ?? [])
                     } catch { setCardList([]) }
                   },
-                }, (c.cards || []).length ? ('已绑定 ' + (c.cards || []).length + ' 张：' + (c.cards || []).map(p => String(p).replace(/^cards\//, '').replace(/\.json$/, '')).join('、').slice(0, 26) + '（点击修改）') : '点这里选择要绑定的卡片（不选 = 所有卡都能用）'),
+                }, (c.cards || []).length ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f39ae028", { p0: (c.cards || []).length, p1: (c.cards || []).map(p => String(p).replace(/^cards\//, '').replace(/\.json$/, '')).join('、').slice(0, 26) }) : ('已绑定 ' + (c.cards || []).length + ' 张：' + (c.cards || []).map(p => String(p).replace(/^cards\//, '').replace(/\.json$/, '')).join('、').slice(0, 26) + '（点击修改）'))) : (globalThis.__dshTavernT?.("imageSettings.2ace8b3f") ?? "点这里选择要绑定的卡片（不选 = 所有卡都能用）")),
               ),
               cardPickerFor === c.id ? h('div', { className: 'dti-people-subsection' },
-                h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } }, '勾选要绑定的卡片（可多选）'),
+                h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } }, (globalThis.__dshTavernT?.("imageSettings.c9f3c9ab") ?? "勾选要绑定的卡片（可多选）")),
                 h('div', { style: { maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' } },
                   cardList.length
                     ? cardList.map(item => h('label', {
@@ -9084,27 +9084,27 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                         }),
                         h('span', { style: { fontSize: '13px' } }, item.name),
                       ))
-                    : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '8px' } }, '没有可绑定的卡片'),
+                    : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', padding: '8px' } }, (globalThis.__dshTavernT?.("imageSettings.098effb5") ?? "没有可绑定的卡片")),
                 ),
                 h('div', { style: { marginTop: '10px', display: 'flex', gap: '8px' } },
-                  h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px' }), onClick: () => patch(i, { cards: [] }) }, '清空'),
-                  h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px' }), onClick: () => setCardPickerFor(-1) }, '收起'),
+                  h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px' }), onClick: () => patch(i, { cards: [] }) }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")),
+                  h('button', { style: Object.assign({}, buttonStyle, { fontSize: '12px' }), onClick: () => setCardPickerFor(-1) }, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起")),
                 ),
               ) : null,
               h('details', { className: 'dti-setting-section' },
-                settingSummary('状态与形态'),
+                settingSummary((globalThis.__dshTavernT?.("imageSettings.8e1742aa") ?? "状态与形态")),
                 h('div', { className: 'dti-setting-body' },
-                  area('状态与变化', '', c.continuity, v => patch(i, { continuity: v }), 2),
-                  area('形态线索', '', c.formCues || '', v => patch(i, { formCues: v }), 1))),
+                  area((globalThis.__dshTavernT?.("imageSettings.c07ac3c5") ?? "状态与变化"), '', c.continuity, v => patch(i, { continuity: v }), 2),
+                  area((globalThis.__dshTavernT?.("imageSettings.9ca323e8") ?? "形态线索"), '', c.formCues || '', v => patch(i, { formCues: v }), 1))),
               )),
             ),
             h('details', { open: true, className: 'dti-content-card dti-setting-section dti-library-card' },
-              settingSummary('角色生图提示词'),
+              settingSummary((globalThis.__dshTavernT?.("imageSettings.327de1f8") ?? "角色生图提示词")),
               h('div', { className: 'dti-setting-body' },
-                h(LibraryPromptEditor, { key: c.id, record: c, kind: '角色', mode, traitMode: config.traitMode, editable: config.libraryPromptEditing === true,
+                h(LibraryPromptEditor, { key: c.id, record: c, kind: (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"), mode, traitMode: config.traitMode, editable: config.libraryPromptEditing === true,
                   detailsEditable: config.libraryDetailsEditing === true, onChange: changes => patch(i, changes) }))),
             h('details', { className: 'dti-content-card dti-setting-section dti-library-card' },
-              settingSummary('角色服装', (c.outfits || []).length + ' 套'),
+              settingSummary((globalThis.__dshTavernT?.("imageSettings.29510ef8") ?? "角色服装"), (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.e3a46eb6", { p0: (c.outfits || []).length }) : ((c.outfits || []).length + ' 套'))),
               personalOutfits(c, i))
           )
         }
@@ -9115,10 +9115,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           return h('div', { className: 'dti-setting-body' },
               h('div', { className: 'dti-library-actions dti-outfit-toolbar' },
                 h('button', { type: 'button', className: 'dti-secondary', onClick: () => {
-                  const outfit = { id: 'o' + Date.now(), name: '新服装', upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true, default: outfits.length === 0 }
+                  const outfit = { id: 'o' + Date.now(), name: (globalThis.__dshTavernT?.("common.8d645765") ?? "新服装"), upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true, default: outfits.length === 0 }
                   patch(i, { outfits: [...outfits, outfit] })
                   setOutfitPick(current => ({ ...current, [c.id]: outfit.id }))
-                } }, '新增服装'),
+                } }, (globalThis.__dshTavernT?.("imageSettings.27f86ffb") ?? "新增服装")),
                 h('button', { type: 'button', className: 'dti-secondary', 'aria-expanded': designMode === 'outfit', disabled: designPanelBusy,
                   onClick: () => {
                     setDesignMode(designMode === 'outfit' ? '' : 'outfit')
@@ -9127,12 +9127,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                     setDesignPreview('')
                     setDesignMediaType('')
                     setDesignName('')
-                  } }, '生成新服装'),
-                h('button', { type: 'button', className: 'dti-secondary', onClick: () => setOutfitCopy(current => current.target === c.id ? { target: '', source: '', picked: [] } : { target: c.id, source: '', picked: [], mode: 'whole', parts: {} }) }, outfitCopy.target === c.id ? '收起复制' : '从其他角色复制服装')),
+                  } }, (globalThis.__dshTavernT?.("imageSettings.7cf3b981") ?? "生成新服装")),
+                h('button', { type: 'button', className: 'dti-secondary', onClick: () => setOutfitCopy(current => current.target === c.id ? { target: '', source: '', picked: [] } : { target: c.id, source: '', picked: [], mode: 'whole', parts: {} }) }, outfitCopy.target === c.id ? (globalThis.__dshTavernT?.("imageSettings.17bf29e3") ?? "收起复制") : (globalThis.__dshTavernT?.("imageSettings.f0ef692c") ?? "从其他角色复制服装"))),
               designPanel(c, true),
               outfitCopy.target === c.id ? outfitCopyPanel(c, i) : null,
               (data.outfits || []).length ? h('div', { className: 'dti-outfit-assign' },
-                h('span', { style: S.label }, '可穿通用'),
+                h('span', { style: S.label }, (globalThis.__dshTavernT?.("imageSettings.83fcb2b8") ?? "可穿通用")),
                 (data.outfits || []).map(o => h('label', { key: o.id, style: { fontSize: '12px', marginRight: '10px' } },
                   h('input', { type: 'checkbox', checked: (c.outfitRefs || []).includes(o.id), onChange: e => {
                     const refs = new Set(c.outfitRefs || [])
@@ -9143,7 +9143,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 )),
               ) : null,
               (() => {
-                if (!outfits.length) return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', margin: '8px 0' } }, '还没添加服装，点下面「新增服装」。')
+                if (!outfits.length) return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', margin: '8px 0' } }, (globalThis.__dshTavernT?.("imageSettings.09c8c4e0") ?? "还没添加服装，点下面「新增服装」。"))
                 const activeId = outfitPick[c.id] && outfits.some((o, j) => String(o.id || j) === outfitPick[c.id]) ? outfitPick[c.id] : String(outfits[0].id || 0)
                 const j = outfits.findIndex((o, k) => String(o.id || k) === activeId)
                 const o = outfits[j] || outfits[0]
@@ -9151,22 +9151,22 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   outfitIdentity({ list: outfits, activeId, onPick: id => setOutfitPick(current => ({ ...current, [c.id]: id })),
                     name: o.name || '', onRename: name => patchOutfit(i, j, { name }),
                     children: [
-                      h('label', { key: 'default' }, h('input', { type: 'radio', name: 'default-outfit-' + i, checked: o.default === true, onChange: () => patch(i, { outfits: outfits.map((x, k) => ({ ...x, default: k === j })) }) }), '常穿'),
-                      h('label', { key: 'enabled' }, h('input', { type: 'checkbox', checked: o.enabled !== false, onChange: event => patchOutfit(i, j, { enabled: event.target.checked }) }), '启用'),
+                      h('label', { key: 'default' }, h('input', { type: 'radio', name: 'default-outfit-' + i, checked: o.default === true, onChange: () => patch(i, { outfits: outfits.map((x, k) => ({ ...x, default: k === j })) }) }), (globalThis.__dshTavernT?.("imageSettings.ae5a4a45") ?? "常穿")),
+                      h('label', { key: 'enabled' }, h('input', { type: 'checkbox', checked: o.enabled !== false, onChange: event => patchOutfit(i, j, { enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
                       h('button', { key: 'remove', type: 'button', className: 'dti-secondary', 'data-danger': true, onClick: () => {
                         setOutfitPick(current => ({ ...current, [c.id]: '' }))
                         patch(i, { outfits: outfits.filter((_, index) => index !== j) })
-                      } }, '删除这一套'),
+                      } }, (globalThis.__dshTavernT?.("imageSettings.ec6b0031") ?? "删除这一套")),
                     ] }),
-                    h(LibraryPromptEditor, { key: o.id, record: o, kind: '服装', mode, editable: config.libraryPromptEditing === true,
+                    h(LibraryPromptEditor, { key: o.id, record: o, kind: (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"), mode, editable: config.libraryPromptEditing === true,
                       detailsEditable: config.libraryDetailsEditing === true,
                       onChange: changes => patchOutfit(i, j, changes) }),
                     h('details', { key: 'outfit-extra-' + o.id, className: 'dti-setting-section' },
-                      settingSummary('服装参考图'),
+                      settingSummary((globalThis.__dshTavernT?.("imageSettings.e62c054a") ?? "服装参考图")),
                       h('div', { className: 'dti-setting-body' },
-                      h(ReferenceImageEditor, { key: 'outfit-sheet-' + c.id + '-' + o.id, value: o, field: 'characterOutfitImage', consistency: false, noun: '角色×服装设定图', lent: lent[c.id]?.outfits?.[o.id] || null,
-                        heading: '（可选：这个角色穿这套衣服的图；有它时只用它，不再叠加角色图和服装图）', label: '服装「' + (o.name || '未命名') + '」', onChange: changes => patchOutfit(i, j, changes) }),
-                      h(ReferenceImageEditor, { key: 'outfit-reference-' + c.id + '-' + o.id, value: o, label: '服装「' + (o.name || '未命名') + '」', onChange: changes => patchOutfit(i, j, changes) }))),
+                      h(ReferenceImageEditor, { key: 'outfit-sheet-' + c.id + '-' + o.id, value: o, field: 'characterOutfitImage', consistency: false, noun: (globalThis.__dshTavernT?.("imageSettings.c69abf43") ?? "角色×服装设定图"), lent: lent[c.id]?.outfits?.[o.id] || null,
+                        heading: (globalThis.__dshTavernT?.("imageSettings.8a4baaea") ?? "（可选：这个角色穿这套衣服的图；有它时只用它，不再叠加角色图和服装图）"), label: (globalThis.__dshTavernT?.("imageSettings.bb997b2b") ?? "服装「") + (o.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")) + '」', onChange: changes => patchOutfit(i, j, changes) }),
+                      h(ReferenceImageEditor, { key: 'outfit-reference-' + c.id + '-' + o.id, value: o, label: (globalThis.__dshTavernT?.("imageSettings.bb997b2b") ?? "服装「") + (o.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")) + '」', onChange: changes => patchOutfit(i, j, changes) }))),
                 )
               })())
         }
@@ -9177,7 +9177,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
          * 复制品都是独立的一份；改完要点「保存人物库」。
          */
         function outfitCopyPanel(c, i) {
-          const PARTS = [['upper', '上衣'], ['upperBack', '上衣背面'], ['lower', '下装'], ['lowerBack', '下装背面'], ['shoes', '鞋袜'], ['accessory', '配饰'], ['full', '整体'], ['back', '背面'], ['negative', '负面']]
+          const PARTS = [['upper', (globalThis.__dshTavernT?.("assetPackFigureUi.0a357685") ?? "上衣")], ['upperBack', (globalThis.__dshTavernT?.("common.f2d78a54") ?? "上衣背面")], ['lower', (globalThis.__dshTavernT?.("assetPackFigureUi.84a3ea04") ?? "下装")], ['lowerBack', (globalThis.__dshTavernT?.("common.91683487") ?? "下装背面")], ['shoes', (globalThis.__dshTavernT?.("assetPackFigureUi.8e486741") ?? "鞋袜")], ['accessory', (globalThis.__dshTavernT?.("assetPackFigureUi.004efa60") ?? "配饰")], ['full', (globalThis.__dshTavernT?.("assetPackFigureUi.f0e2bbba") ?? "整体")], ['back', (globalThis.__dshTavernT?.("assetPackFigureUi.2d9ca5c2") ?? "背面")], ['negative', (globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")]]
           const cp = outfitCopy
           const sources = characters.filter(person => person.id !== c.id && (person.outfits || []).length)
           const source = sources.find(person => person.id === cp.source) || null
@@ -9199,8 +9199,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               const names = new Set(mine.map(o => String(o.name || '')))
               const stamp = Date.now()
               const added = chosen.map((o, k) => {
-                let name = String(o.name || '服装')
-                while (names.has(name)) name += '（复制）'
+                let name = String(o.name || (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"))
+                while (names.has(name)) name += (globalThis.__dshTavernT?.("imageSettings.0ce31496") ?? "（复制）")
                 names.add(name)
                 return Object.assign({}, o, { id: 'o' + stamp + k + Math.random().toString(36).slice(2, 6), name, default: mine.length === 0 && k === 0 })
               })
@@ -9232,8 +9232,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               const mine = person.outfits || []
               if (dest === 'new') {
                 const names = new Set(mine.map(o => String(o.name || '')))
-                let name = String(cp.newName || '').trim() || '拼搭服装'
-                while (names.has(name)) name += '（复制）'
+                let name = String(cp.newName || '').trim() || (globalThis.__dshTavernT?.("imageSettings.0299cfc1") ?? "拼搭服装")
+                while (names.has(name)) name += (globalThis.__dshTavernT?.("imageSettings.0ce31496") ?? "（复制）")
                 const blank = { name, upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true, default: mine.length === 0 }
                 return { outfits: mine.concat([Object.assign(blank, values, { id: 'o' + Date.now() + Math.random().toString(36).slice(2, 6) })]) }
               }
@@ -9251,23 +9251,23 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           }
 
           const tab = (value, label) => h('button', { style: Object.assign({}, small, mode === value ? { borderColor: '#6aa8ff', color: '#cfe1ff' } : {}), 'aria-pressed': mode === value, onClick: () => set({ mode: value }) }, label)
-          return h('div', { 'aria-label': '复制服装', className: 'dti-people-subsection' },
+          return h('div', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.a619efb1") ?? "复制服装"), className: 'dti-people-subsection' },
             h('div', { style: S.row },
-              h('span', { style: S.label }, '从谁那里复制'),
+              h('span', { style: S.label }, (globalThis.__dshTavernT?.("imageSettings.fb484214") ?? "从谁那里复制")),
               h('select', {
-                'aria-label': '复制服装的来源角色',
+                'aria-label': (globalThis.__dshTavernT?.("imageSettings.07154327") ?? "复制服装的来源角色"),
                 value: cp.source,
                 style: Object.assign({}, S.input, { maxWidth: '220px' }),
                 onChange: e => set({ source: e.target.value, picked: [], parts: {} }),
-              }, [h('option', { key: '', value: '', style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, sources.length ? '选择角色' : '没有其他带服装的角色')].concat(
-                sources.map(person => h('option', { key: person.id, value: person.id, style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, (person.name || '未命名角色') + '（' + (person.outfits || []).length + ' 套）')))),
-              tab('whole', '整套复制'),
-              tab('parts', '按部位复制'),
+              }, [h('option', { key: '', value: '', style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, sources.length ? (globalThis.__dshTavernT?.("imageSettings.2150939f") ?? "选择角色") : (globalThis.__dshTavernT?.("imageSettings.d19f8bdd") ?? "没有其他带服装的角色"))].concat(
+                sources.map(person => h('option', { key: person.id, value: person.id, style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, (person.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色")) + '（' + (person.outfits || []).length + (globalThis.__dshTavernT?.("imageSettings.4527e231") ?? " 套）"))))),
+              tab('whole', (globalThis.__dshTavernT?.("imageSettings.a4dd17ed") ?? "整套复制")),
+              tab('parts', (globalThis.__dshTavernT?.("imageSettings.3d0e66bf") ?? "按部位复制")),
             ),
             source && mode === 'whole' ? h('div', null,
               h('div', { style: S.row },
-                h('button', { style: small, onClick: () => set({ picked: list.map(o => o.id) }) }, '全选'),
-                h('button', { style: small, onClick: () => set({ picked: [] }) }, '全不选'),
+                h('button', { style: small, onClick: () => set({ picked: list.map(o => o.id) }) }, (globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选")),
+                h('button', { style: small, onClick: () => set({ picked: [] }) }, (globalThis.__dshTavernT?.("assetPackUi.ba20eba2") ?? "全不选")),
               ),
               h('div', { style: { maxHeight: '240px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '6px' } },
                 list.map(o => h('label', { key: o.id, style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '4px 6px', borderRadius: '6px', cursor: 'pointer', background: picked.has(o.id) ? 'rgba(106,168,255,.14)' : 'transparent' } },
@@ -9276,12 +9276,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                     if (e.target.checked) next.add(o.id); else next.delete(o.id)
                     set({ picked: list.filter(x => next.has(x.id)).map(x => x.id) })
                   } }),
-                  h('span', null, o.name || '未命名服装'),
+                  h('span', null, o.name || (globalThis.__dshTavernT?.("imageSettings.c90481e2") ?? "未命名服装")),
                   h('span', { style: { color: '#9aa3b2' } }, [valueOf(o, 'upper'), valueOf(o, 'lower')].filter(Boolean).join(' / ').slice(0, 60)),
                 )),
               ),
               h('div', { style: S.row },
-                h('button', { style: buttonStyle, disabled: !chosen.length, onClick: copyWhole }, chosen.length ? '复制这 ' + chosen.length + ' 套到「' + (c.name || '当前角色') + '」' : '先勾选要复制的服装'),
+                h('button', { style: buttonStyle, disabled: !chosen.length, onClick: copyWhole }, chosen.length ? (globalThis.__dshTavernT?.("imageSettings.2ec224b1") ?? "复制这 ") + chosen.length + (globalThis.__dshTavernT?.("imageSettings.c105f726") ?? " 套到「") + (c.name || (globalThis.__dshTavernT?.("imageSettings.9723b382") ?? "当前角色")) + '」' : (globalThis.__dshTavernT?.("imageSettings.b9268053") ?? "先勾选要复制的服装")),
               ),
             ) : null,
             source && mode === 'parts' ? h('div', null,
@@ -9289,10 +9289,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 list.map(o => {
                   const filled = PARTS.filter(([k]) => valueOf(o, k))
                   const all = filled.length && filled.every(([k]) => partOn(o.id, k))
-                  return h('div', { key: o.id, 'aria-label': '部位-' + (o.name || o.id), style: { padding: '6px', borderTop: '1px solid #3a4150' } },
+                  return h('div', { key: o.id, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.8be1e31e", { p0: o.name || o.id }) : ('部位-' + (o.name || o.id))), style: { padding: '6px', borderTop: '1px solid #3a4150' } },
                     h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600 } },
-                      h('input', { type: 'checkbox', 'aria-label': '整套部位-' + (o.name || o.id), checked: Boolean(all), onChange: e => setOutfitParts(o, e.target.checked) }),
-                      h('span', null, o.name || '未命名服装'),
+                      h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.cdcd561d", { p0: o.name || o.id }) : ('整套部位-' + (o.name || o.id))), checked: Boolean(all), onChange: e => setOutfitParts(o, e.target.checked) }),
+                      h('span', null, o.name || (globalThis.__dshTavernT?.("imageSettings.c90481e2") ?? "未命名服装")),
                     ),
                     filled.map(([key, label]) => h('label', { key, style: { display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px', padding: '2px 0 2px 22px' } },
                       h('input', { type: 'checkbox', 'aria-label': (o.name || o.id) + '-' + label, checked: partOn(o.id, key), onChange: e => togglePart(o.id, key, e.target.checked) }),
@@ -9303,26 +9303,26 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 }),
               ),
               h('div', { style: S.row },
-                h('span', { style: S.label }, '放到哪里'),
+                h('span', { style: S.label }, (globalThis.__dshTavernT?.("imageSettings.186b342e") ?? "放到哪里")),
                 h('select', {
-                  'aria-label': '部位复制的目标服装',
+                  'aria-label': (globalThis.__dshTavernT?.("imageSettings.ef96e278") ?? "部位复制的目标服装"),
                   value: dest,
                   style: Object.assign({}, S.input, { maxWidth: '220px' }),
                   onChange: e => set({ dest: e.target.value }),
-                }, [h('option', { key: 'new', value: 'new', style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, '新建一套')].concat(
-                  own.map(o => h('option', { key: o.id, value: o.id, style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, '放进「' + (o.name || '未命名服装') + '」')))),
+                }, [h('option', { key: 'new', value: 'new', style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, (globalThis.__dshTavernT?.("imageSettings.69f8f5fe") ?? "新建一套"))].concat(
+                  own.map(o => h('option', { key: o.id, value: o.id, style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, (globalThis.__dshTavernT?.("imageSettings.d8e26ae0") ?? "放进「") + (o.name || (globalThis.__dshTavernT?.("imageSettings.c90481e2") ?? "未命名服装")) + '」')))),
                 dest === 'new'
-                  ? h('input', { type: 'text', 'aria-label': '新服装名', placeholder: '新服装名（默认：拼搭服装）', value: cp.newName || '', style: Object.assign({}, S.input, { width: '180px' }), onChange: e => set({ newName: e.target.value }) })
-                  : h('select', { 'aria-label': '部位合并方式', value: merge, style: Object.assign({}, S.input, { maxWidth: '200px' }), onChange: e => set({ merge: e.target.value }) },
-                      h('option', { value: 'replace', style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, '覆盖这些部位'),
-                      h('option', { value: 'append', style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, '追加在原内容后面')),
+                  ? h('input', { type: 'text', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.e17723f7") ?? "新服装名"), placeholder: (globalThis.__dshTavernT?.("imageSettings.1c186421") ?? "新服装名（默认：拼搭服装）"), value: cp.newName || '', style: Object.assign({}, S.input, { width: '180px' }), onChange: e => set({ newName: e.target.value }) })
+                  : h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.f516dba4") ?? "部位合并方式"), value: merge, style: Object.assign({}, S.input, { maxWidth: '200px' }), onChange: e => set({ merge: e.target.value }) },
+                      h('option', { value: 'replace', style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, (globalThis.__dshTavernT?.("imageSettings.7f189480") ?? "覆盖这些部位")),
+                      h('option', { value: 'append', style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, (globalThis.__dshTavernT?.("imageSettings.aa179c46") ?? "追加在原内容后面"))),
               ),
               h('div', { style: S.row },
                 h('button', { style: buttonStyle, disabled: !gatheredKeys.length, onClick: copyParts },
-                  gatheredKeys.length ? '复制 ' + gatheredKeys.length + ' 个部位' + (dest === 'new' ? '为新服装' : '到这套') : '先勾选要复制的部位'),
+                  gatheredKeys.length ? (globalThis.__dshTavernT?.("imageSettings.c844fa56") ?? "复制 ") + gatheredKeys.length + (globalThis.__dshTavernT?.("imageSettings.a7c7ec0b") ?? " 个部位") + (dest === 'new' ? (globalThis.__dshTavernT?.("imageSettings.02391cf5") ?? "为新服装") : (globalThis.__dshTavernT?.("imageSettings.0829b1b4") ?? "到这套")) : (globalThis.__dshTavernT?.("imageSettings.d48e50d7") ?? "先勾选要复制的部位")),
               ),
             ) : null,
-            h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px' } }, '复制后是各自独立的一份，改这边不影响原来那位；记得点「保存人物库」'),
+            h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px' } }, (globalThis.__dshTavernT?.("imageSettings.d4f4b592") ?? "复制后是各自独立的一份，改这边不影响原来那位；记得点「保存人物库」")),
           )
         }
         if (focus) {
@@ -9335,44 +9335,44 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             if (ownOutfit) patchOutfit(personIndex, person.outfits.indexOf(ownOutfit), changes)
             else setLibraryData(current => ({ ...current, outfits: current.outfits.map(item => item.id === outfit.id ? { ...item, ...changes } : item) }))
           }
-          return h('div', { 'aria-label': '引用人物资料', style: PROMPT_FIELDS },
-            !person && !outfit ? h('p', { style: STRUCTURE_MUTED }, '先在模块中指定角色或服装，再编辑引用资料。') : null,
+          return h('div', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.958d469a") ?? "引用人物资料"), style: PROMPT_FIELDS },
+            !person && !outfit ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.40b0ecf1") ?? "先在模块中指定角色或服装，再编辑引用资料。")) : null,
             person ? h('div', null, h('strong', null, person.name),
-              h(LibraryPromptEditor, { key: person.id, record: person, kind: '角色', mode: config.promptEffectiveFormat,
+              h(LibraryPromptEditor, { key: person.id, record: person, kind: (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"), mode: config.promptEffectiveFormat,
                 traitMode: config.traitMode, editable: config.libraryPromptEditing === true, detailsEditable: config.libraryDetailsEditing === true,
                 onChange: changes => patch(personIndex, changes) })) : null,
             outfit ? h('div', null, h('strong', null, outfit.name),
-              h(LibraryPromptEditor, { key: outfit.id, record: outfit, kind: '服装', mode: config.promptEffectiveFormat,
+              h(LibraryPromptEditor, { key: outfit.id, record: outfit, kind: (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"), mode: config.promptEffectiveFormat,
                 editable: config.libraryPromptEditing === true, detailsEditable: config.libraryDetailsEditing === true, onChange: changeOutfit })) : null,
             person || outfit ? h('div', { style: S.row },
-              h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving', onClick: () => commit(false) }, '保存人物资料'),
-              h('span', { role: 'status', style: STRUCTURE_MUTED }, libraryDirty.current ? '有未保存修改' : saveState === 'saved' ? '人物资料已保存' : '')) : null)
+              h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving', onClick: () => commit(false) }, (globalThis.__dshTavernT?.("imageSettings.153dfc3e") ?? "保存人物资料")),
+              h('span', { role: 'status', style: STRUCTURE_MUTED }, libraryDirty.current ? (globalThis.__dshTavernT?.("common.b2680641") ?? "有未保存修改") : saveState === 'saved' ? (globalThis.__dshTavernT?.("imageSettings.dee7d268") ?? "人物资料已保存") : '')) : null)
         }
         function wardrobeSection() {
           const person = characters.find(item => item.id === wardrobeCharacter)
             || characters.find(item => item.outfits?.length) || characters[0]
-          return h('section', { className: 'dti-wardrobe', 'aria-label': '服装库' },
+          return h('section', { className: 'dti-wardrobe', 'aria-label': (globalThis.__dshTavernT?.("common.688a3a60") ?? "服装库") },
             h('header', { className: 'dti-roster-bar dti-library-header' },
-              h('h2', null, '服装库', h('small', null, (data.outfits || []).length + ' 套通用'))),
-            h('section', { className: 'dti-content-card dti-wardrobe-card dti-shared-outfits', 'aria-label': '通用服装库' },
-            h('div', { className: 'dti-card-toolbar' }, h('h3', null, '通用服装库'),
+              h('h2', null, (globalThis.__dshTavernT?.("common.688a3a60") ?? "服装库"), h('small', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.c5acc44f", { p0: (data.outfits || []).length }) : ((data.outfits || []).length + ' 套通用'))))),
+            h('section', { className: 'dti-content-card dti-wardrobe-card dti-shared-outfits', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.38dea941") ?? "通用服装库") },
+            h('div', { className: 'dti-card-toolbar' }, h('h3', null, (globalThis.__dshTavernT?.("imageSettings.38dea941") ?? "通用服装库")),
               h('button', { type: 'button', className: 'dti-secondary', onClick: () => {
                 const current = dataRef.current
-                const outfit = { id: 'of' + Date.now(), name: '新套装', upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true }
+                const outfit = { id: 'of' + Date.now(), name: (globalThis.__dshTavernT?.("imageSettings.14ac7632") ?? "新套装"), upper: '', lower: '', shoes: '', accessory: '', full: '', back: '', negative: '', enabled: true }
                 setLibraryData({ ...current, outfits: [...(current.outfits || []), outfit] })
                 setLibraryActive(outfit.id)
-              } }, '新增套装')),
+              } }, (globalThis.__dshTavernT?.("imageSettings.201e6afc") ?? "新增套装"))),
             (() => {
               const list = data.outfits || []
-              if (!list.length) return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', margin: '8px 0' } }, '还没有套装，点下面「新增套装」。')
+              if (!list.length) return h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', margin: '8px 0' } }, (globalThis.__dshTavernT?.("imageSettings.7e83f9ee") ?? "还没有套装，点下面「新增套装」。"))
               const idx = list.findIndex(item => item.id === libraryActive)
               const o = list[idx]
               const browser = h('ul', { className: 'dti-wardrobe-collection' }, list.map(item =>
                 h('li', { key: item.id }, h('button', { type: 'button', className: 'dti-wardrobe-item',
                   'aria-expanded': item.id === libraryActive, onClick: () => setLibraryActive(item.id === libraryActive ? '' : item.id) },
                   galleryIcon('shirt', 'M8 4 4 6l-2 5 4 2 1-2v9h10v-9l1 2 4-2-2-5-4-2a4 4 0 0 1-8 0Z'),
-                  h('span', null, item.name || '未命名套装'),
-                  item.enabled === false ? h('small', null, '已停用') : null, settingChevron()))))
+                  h('span', null, item.name || (globalThis.__dshTavernT?.("imageSettings.f4e468e3") ?? "未命名套装")),
+                  item.enabled === false ? h('small', null, (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用")) : null, settingChevron()))))
               if (!o) return browser
               const patchLib = (changes) => {
                 const current = dataRef.current
@@ -9381,45 +9381,45 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               }
               return h(React.Fragment, null, browser, h('div', { className: 'dti-outfit-editor dti-shared-editor' },
                 h('div', { className: 'dti-card-toolbar dti-outfit-edit-head' },
-                  promptField('套装名', h('input', { style: S.input, value: o.name || '', onChange: event => patchLib({ name: event.target.value }) })),
-                  h('label', null, h('input', { type: 'checkbox', checked: o.enabled !== false, onChange: event => patchLib({ enabled: event.target.checked }) }), '启用'),
+                  promptField((globalThis.__dshTavernT?.("imageSettings.a4cb3808") ?? "套装名"), h('input', { style: S.input, value: o.name || '', onChange: event => patchLib({ name: event.target.value }) })),
+                  h('label', null, h('input', { type: 'checkbox', checked: o.enabled !== false, onChange: event => patchLib({ enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
                   h('button', { type: 'button', className: 'dti-secondary', 'data-danger': true, onClick: () => {
                     setLibraryActive('')
                     setLibraryData(current => ({ ...current, outfits: current.outfits.filter(item => item.id !== o.id) }))
-                  } }, '删除这一套')),
-                  h(LibraryPromptEditor, { key: o.id, record: o, kind: '通用服装', mode: config.promptEffectiveFormat, editable: config.libraryPromptEditing === true,
+                  } }, (globalThis.__dshTavernT?.("imageSettings.ec6b0031") ?? "删除这一套"))),
+                  h(LibraryPromptEditor, { key: o.id, record: o, kind: (globalThis.__dshTavernT?.("imageSettings.8c031fc1") ?? "通用服装"), mode: config.promptEffectiveFormat, editable: config.libraryPromptEditing === true,
                     detailsEditable: config.libraryDetailsEditing === true,
                     onChange: patchLib }),
                   h('details', { key: 'shared-extra-' + o.id, className: 'dti-setting-section' },
-                    settingSummary('通用服装参考图'),
+                    settingSummary((globalThis.__dshTavernT?.("imageSettings.20fb4b3d") ?? "通用服装参考图")),
                     h('div', { className: 'dti-setting-body' },
-                      h(ReferenceImageEditor, { value: o, label: '通用服装「' + (o.name || '未命名') + '」', onChange: patchLib })))))
+                      h(ReferenceImageEditor, { value: o, label: (globalThis.__dshTavernT?.("imageSettings.e4870808") ?? "通用服装「") + (o.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名")) + '」', onChange: patchLib })))))
             })()),
             h('details', { className: 'dti-content-card dti-setting-section dti-library-card' },
-              settingSummary('角色服装', person ? (person.outfits || []).length + ' 套' : '0 套'),
+              settingSummary((globalThis.__dshTavernT?.("imageSettings.29510ef8") ?? "角色服装"), person ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.e3a46eb6", { p0: (person.outfits || []).length }) : ((person.outfits || []).length + ' 套')) : (globalThis.__dshTavernT?.("imageSettings.90270d58") ?? "0 套")),
               h('div', { className: 'dti-setting-body' },
-                characters.length ? promptField('所属角色', h('select', { value: person.id, style: S.input, disabled: designPanelBusy, onChange: event => {
+                characters.length ? promptField((globalThis.__dshTavernT?.("imageSettings.7bbd19da") ?? "所属角色"), h('select', { value: person.id, style: S.input, disabled: designPanelBusy, onChange: event => {
                   setWardrobeCharacter(event.target.value)
                   setDesignMode('')
                 } },
-                  characters.map(item => h('option', { key: item.id, value: item.id }, item.name || '未命名角色')))) : null,
-                person ? personalOutfits(person, characters.indexOf(person)) : h('p', { style: STRUCTURE_MUTED }, '人物库还没有角色。'))),
+                  characters.map(item => h('option', { key: item.id, value: item.id }, item.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色"))))) : null,
+                person ? personalOutfits(person, characters.indexOf(person)) : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.45aeb515") ?? "人物库还没有角色。")))),
           )
         }
 
         return h('div', { className: 'dti-people' },
           h('div', { className: 'dti-roster-panel' },
             h('header', { className: 'dti-roster-bar dti-library-header' },
-              h('h2', null, activeCharacter ? activeCharacter.name || '未命名角色' : '人物与服装',
-                !activeCharacter ? h('small', null, characters.length + ' 位') : null),
+              h('h2', null, activeCharacter ? activeCharacter.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色") : (globalThis.__dshTavernT?.("imageSettings.afa5b664") ?? "人物与服装"),
+                !activeCharacter ? h('small', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.5875a698", { p0: characters.length }) : (characters.length + ' 位'))) : null),
               h('div', { className: 'dti-library-actions' },
                 activeCharacter ? h('button', { type: 'button', className: 'dti-secondary', disabled: designPanelBusy,
-                onClick: () => { peopleLaunch.current = null; setPeopleActiveId(''); setDesignMode('') } }, '返回概览')
-                  : h('button', { type: 'button', className: 'dti-secondary', onClick: addCharacter }, '新增角色'),
+                onClick: () => { peopleLaunch.current = null; setPeopleActiveId(''); setDesignMode('') } }, (globalThis.__dshTavernT?.("imageSettings.13e491d4") ?? "返回概览"))
+                  : h('button', { type: 'button', className: 'dti-secondary', onClick: addCharacter }, (globalThis.__dshTavernT?.("imageSettings.ee947542") ?? "新增角色")),
                 !activeCharacter ? h('button', { type: 'button', className: 'dti-secondary dti-roster-batch', 'aria-expanded': peopleBatchOpen,
-                  onClick: () => setPeopleBatchOpen(open => !open) }, peopleBatchOpen ? '收起批量编辑' : '批量编辑') : null,
+                  onClick: () => setPeopleBatchOpen(open => !open) }, peopleBatchOpen ? (globalThis.__dshTavernT?.("imageSettings.af499efb") ?? "收起批量编辑") : (globalThis.__dshTavernT?.("imageSettings.11f6156c") ?? "批量编辑")) : null,
                 !activeCharacter ? h('button', { type: 'button', className: 'dti-secondary dti-library-utility', 'aria-expanded': peopleTidyOpen,
-                  onClick: () => setPeopleTidyOpen(open => !open) }, '整理人物') : null,
+                  onClick: () => setPeopleTidyOpen(open => !open) }, (globalThis.__dshTavernT?.("imageSettings.eb185dc6") ?? "整理人物")) : null,
                 h('button', { type: 'button', className: 'dti-secondary dti-library-utility', 'aria-expanded': Boolean(designMode), disabled: designPanelBusy,
                   onClick: () => {
                     setDesignMode(designMode ? '' : activeCharacter ? 'edit' : 'new')
@@ -9428,27 +9428,27 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                     setDesignPreview('')
                     setDesignMediaType('')
                     setDesignName('')
-                  } }, 'Agent 角色工具'),
+                  } }, (globalThis.__dshTavernT?.("imageSettings.1895dc13") ?? "Agent 角色工具")),
                 libraryConflict ? h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving',
-                  onClick: reloadLibrary }, '重新载入最新人物库') : null,
+                  onClick: reloadLibrary }, (globalThis.__dshTavernT?.("imageSettings.2849d6bf") ?? "重新载入最新人物库")) : null,
                 h('button', { type: 'button', className: 'dti-primary', disabled: saveState === 'saving',
-                  onClick: () => commit(false) }, saveState === 'saving' ? '正在保存…' : '保存人物库'))),
+                  onClick: () => commit(false) }, saveState === 'saving' ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : (globalThis.__dshTavernT?.("imageSettings.a138e120") ?? "保存人物库")))),
             designPanel(),
             activeCharacter ? characterBlock(activeCharacter, activeIndex) : h(React.Fragment, null,
               batchPanel(),
-              h('section', { className: 'dti-roster-browser', 'aria-label': '浏览人物' }, peoplePicker()),
+              h('section', { className: 'dti-roster-browser', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.368ab604") ?? "浏览人物") }, peoplePicker()),
               peopleTidyOpen ? h('div', { className: 'dti-content-card dti-wardrobe-card' }, tidyPanel()) : null,
               wardrobeSection()),
-            h('div', { role: 'status', className: 'dti-library-save-state', style: STRUCTURE_MUTED }, saveState.startsWith('failed') ? '保存失败，请重试'
-              : libraryDirty.current ? '有未保存修改' : saveState === 'saved' ? '人物库已保存' : '')),
+            h('div', { role: 'status', className: 'dti-library-save-state', style: STRUCTURE_MUTED }, saveState.startsWith('failed') ? (globalThis.__dshTavernT?.("imageSettings.18b4e26f") ?? "保存失败，请重试")
+              : libraryDirty.current ? (globalThis.__dshTavernT?.("common.b2680641") ?? "有未保存修改") : saveState === 'saved' ? (globalThis.__dshTavernT?.("imageSettings.7587c075") ?? "人物库已保存") : '')),
         )
       }
       /** 把全部数据导出成一个 JSON 文件（六份数据，含渠道配置） */
       async function exportAllData() {
         try {
-          setNote('正在打包数据…')
+          setNote((globalThis.__dshTavernT?.("imageSettings.ad63ce63") ?? "正在打包数据…"))
           const r = await post('/export-all', {})
-          if (!r?.ok || !r.bundle) throw new Error(r?.error || '导出失败')
+          if (!r?.ok || !r.bundle) throw new Error(r?.error || (globalThis.__dshTavernT?.("imageSettings.67533812") ?? "导出失败"))
           const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
           const url = URL.createObjectURL(new Blob([JSON.stringify(r.bundle, null, 2)], { type: 'application/json' }))
           const link = document.createElement('a')
@@ -9457,11 +9457,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           link.click()
           URL.revokeObjectURL(url)
           const c = r.bundle.counts || {}
-          const msg = '已导出：角色 ' + (c.characters || 0) + ' 个、服装 ' + (c.outfits || 0) + ' 套、规则 ' + (c.worldbook || 0) + ' 条、服装规则 ' + (c.worldbookOutfits || 0) + ' 条'
-          setNote(msg + '（图片本体不在包里）')
+          const msg = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.cf795070", { p0: c.characters || 0, p1: c.outfits || 0, p2: c.worldbook || 0, p3: c.worldbookOutfits || 0 }) : ('已导出：角色 ' + (c.characters || 0) + ' 个、服装 ' + (c.outfits || 0) + ' 套、规则 ' + (c.worldbook || 0) + ' 条、服装规则 ' + (c.worldbookOutfits || 0) + ' 条'))
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f6f08da9", { p0: msg }) : (msg + '（图片本体不在包里）')))
           if (typeof showToast === 'function') showToast(msg)
         } catch (error) {
-          const msg = '导出失败：' + (error?.message ?? error)
+          const msg = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6bf67c5f", { p0: error?.message ?? error }) : ('导出失败：' + (error?.message ?? error)))
           setNote(msg)
           if (typeof showToast === 'function') showToast(msg, 'fail')
         }
@@ -9475,22 +9475,22 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         input.onchange = async () => {
           const file = input.files && input.files[0]
           if (!file) return
-          if (!confirm('导入会用备份里的数据覆盖当前的角色库、两本世界书、渠道配置与历史记录。\n当前数据会先自动备份一份。要继续吗？')) return
+          if (!confirm((globalThis.__dshTavernT?.("imageSettings.1b1510e3") ?? "导入会用备份里的数据覆盖当前的角色库、两本世界书、渠道配置与历史记录。\n当前数据会先自动备份一份。要继续吗？"))) return
           try {
-            setNote('正在导入…')
+            setNote((globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…"))
             const text = await file.text()
             let bundle = null
-            try { bundle = JSON.parse(text) } catch { throw new Error('文件不是合法 JSON') }
+            try { bundle = JSON.parse(text) } catch { throw new Error((globalThis.__dshTavernT?.("imageSettings.aca8da8b") ?? "文件不是合法 JSON")) }
             const r = await post('/import-all', { bundle })
-            if (!r?.ok) throw new Error(r?.error || r?.refused || '导入失败')
+            if (!r?.ok) throw new Error(r?.error || r?.refused || (globalThis.__dshTavernT?.("imageSettings.a01a8d53") ?? "导入失败"))
             if (r?.state) receiveState(r.state)
-            const msg = '已导入：' + (r.written || []).join('、') + (r.skipped && r.skipped.length ? '（跳过：' + r.skipped.join('、') + '）' : '')
+            const msg = (globalThis.__dshTavernT?.("imageSettings.f40611a9") ?? "已导入：") + (r.written || []).join('、') + (r.skipped && r.skipped.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.edbd6ebe", { p0: r.skipped.join('、') }) : ('（跳过：' + r.skipped.join('、') + '）')) : '')
             setNote(msg + (r.note ? '。' + r.note : ''))
             if (typeof showToast === 'function') showToast(msg)
             const fresh = await post('/state', {}).catch(() => null)
             if (fresh) receiveState(fresh)
           } catch (error) {
-            const msg = '导入失败：' + (error?.message ?? error)
+            const msg = (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error?.message ?? error }) : ('导入失败：' + (error?.message ?? error)))
             setNote(msg)
             if (typeof showToast === 'function') showToast(msg, 'fail')
           }
@@ -9507,10 +9507,10 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 
         async function openWorkflow(file, force = false) {
           if (!force && wfOpen === file) { setWfOpen(''); setWfDetail(null); return }
-          setWfOpen(file); setWfDetail(null); setWfNote('读取中…')
+          setWfOpen(file); setWfDetail(null); setWfNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
           try {
             const r = await post('/workflow-bindings', { file })
-            if (!r?.ok) { setWfNote('读失败：' + (r?.error || '')); return }
+            if (!r?.ok) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f0a9e088", { p0: r?.error || '' }) : ('读失败：' + (r?.error || '')))); return }
             // 工作流对象本身没有 file 字段，判定"读的是哪张"要靠它，补进来
             setWfDetail(Object.assign({}, r.workflow, { file, fields: r.fields || [], loraOrderPairs: r.loraOrderPairs || [] }))
             setWfNote('')
@@ -9519,7 +9519,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             try {
               const v = await post('/workflow-values', { file: baseName })
               if (v?.ok) setWfValues(Object.assign({}, v.values, { __file: baseName }))
-              else setWfValues({ __file: baseName, __error: String(v?.error || '接口没返回数据') })
+              else setWfValues({ __file: baseName, __error: String(v?.error || (globalThis.__dshTavernT?.("imageSettings.6add7de7") ?? "接口没返回数据")) })
             } catch (e) {
               setWfValues({ __file: baseName, __error: String(e?.message ?? e) })
             }
@@ -9527,7 +9527,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             jsonFetch(BASE + '/loras-available', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
               .then(x => { if (x?.ok && (x.loras || []).length) setLoraList(x.loras) })
               .catch(() => {})
-          } catch (e) { setWfNote('读失败：' + (e?.message ?? e)) }
+          } catch (e) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f0a9e088", { p0: e?.message ?? e }) : ('读失败：' + (e?.message ?? e)))) }
         }
 
         function patchLora(lora, patch) {
@@ -9539,9 +9539,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const write = async () => {
             try {
               await post('/workflow-bindings', { file, patch: { loras: [{ node: lora.node, slot: lora.slot, ...patch }] } })
-              setWfNote('已保存')
+              setWfNote((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
             } catch (error) {
-              setWfNote('LoRA 保存失败：' + (error?.message ?? error))
+              setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.62647596", { p0: error?.message ?? error }) : ('LoRA 保存失败：' + (error?.message ?? error))))
               throw error
             }
           }
@@ -9559,8 +9559,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             try {
               const result = await post('/workflow-bindings', { file, patch: { loraSwaps: swaps } })
               setWfDetail(current => current?.file !== file ? current : { ...result.workflow, file, loraOrderPairs: result.loraOrderPairs })
-              setWfNote('已调整 LoRA 顺序')
-            } catch (error) { setWfNote('排序失败：' + (error?.message ?? error)); return false }
+              setWfNote((globalThis.__dshTavernT?.("imageSettings.d1ca8dc6") ?? "已调整 LoRA 顺序"))
+            } catch (error) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.11e4629d", { p0: error?.message ?? error }) : ('排序失败：' + (error?.message ?? error)))); return false }
           }
           loraWrites.current = loraWrites.current.then(write, write)
           return loraWrites.current
@@ -9581,24 +9581,24 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           if (v.model !== undefined) payload.model = String(v.model)
           try {
             const r = await post('/workflow-values', { file: v.__file, values: payload })
-            if (!r?.ok) { setWfNote('保存失败：' + (r?.error || '')); return }
+            if (!r?.ok) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: r?.error || '' }) : ('保存失败：' + (r?.error || '')))); return }
             setWfValues(current => current === v ? { ...current, widthEdited: false, heightEdited: false } : current)
-            setWfNote('✓ 已保存（' + (r.changed || []).join('、') + '）')
-            if (typeof showToast === 'function') showToast('工作流参数已保存')
+            setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.1389ed8b", { p0: (r.changed || []).join('、') }) : ('✓ 已保存（' + (r.changed || []).join('、') + '）')))
+            if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageSettings.d50b81db") ?? "工作流参数已保存"))
             const st2 = await jsonFetch(BASE + '/state', { cache: 'no-store' }).catch(() => null)
             if (st2) receiveState(st2)
-          } catch (e) { setWfNote('保存失败：' + (e?.message ?? e)) }
+          } catch (e) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: e?.message ?? e }) : ('保存失败：' + (e?.message ?? e)))) }
         }
 
         /** 试跑一张：真正调 ComfyUI 跑一次，这是"能不能用"最直接的验证。 */
         async function testWorkflow(wf) {
-          setWfTestNote('正在跑…（大约 10~60 秒）')
+          setWfTestNote((globalThis.__dshTavernT?.("imageSettings.83c9c971") ?? "正在跑…（大约 10~60 秒）"))
           setWfTestJob('')
           try {
             const r = await post('/workflow-test', { file: wf.file, id: wf.id })
-            if (!r?.ok) { setWfTestNote('✗ 跑不了：' + (r?.error || '')); return }
+            if (!r?.ok) { setWfTestNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.61a520cd", { p0: r?.error || '' }) : ('✗ 跑不了：' + (r?.error || '')))); return }
             setWfTestJob(r.jobId)
-            setWfTestNote('已提交，正在等出图…')
+            setWfTestNote((globalThis.__dshTavernT?.("imageSettings.a806232e") ?? "已提交，正在等出图…"))
             // 轮询到出图为止
             const t0 = Date.now()
             while (Date.now() - t0 < 180000) {
@@ -9606,15 +9606,15 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               const s = await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(r.jobId), { cache: 'no-store' }).catch(() => null)
               const st = s?.job?.status
               if (st === 'done') {
-                setWfTestNote('✓ 这张工作流可用！')
-                if (typeof showToast === 'function') showToast('✓ 工作流可用，已出图')
-                if (typeof openImageOverlay === 'function') openImageOverlay({ open: true, jobIds: [r.jobId], note: '试跑：' + (wf.label || wf.id), working: false })
+                setWfTestNote((globalThis.__dshTavernT?.("imageSettings.713bcbf9") ?? "✓ 这张工作流可用！"))
+                if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageSettings.8f461dfa") ?? "✓ 工作流可用，已出图"))
+                if (typeof openImageOverlay === 'function') openImageOverlay({ open: true, jobIds: [r.jobId], note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f5efcf4c", { p0: wf.label || wf.id }) : ('试跑：' + (wf.label || wf.id))), working: false })
                 break
               }
-              if (st === 'failed') { setWfTestNote('✗ 出图失败：' + String(s?.job?.error || '未知原因').slice(0, 300)); return }
-              setWfTestNote('正在画… ' + String(s?.job?.percent ?? '') + '%')
+              if (st === 'failed') { setWfTestNote((globalThis.__dshTavernT?.("imageSettings.ddabeef7") ?? "✗ 出图失败：") + String(s?.job?.error || (globalThis.__dshTavernT?.("common.b98c9d9d") ?? "未知原因")).slice(0, 300)); return }
+              setWfTestNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f129e25b", { p0: String(s?.job?.percent ?? '') }) : ('正在画… ' + String(s?.job?.percent ?? '') + '%')))
             }
-          } catch (e) { setWfTestNote('✗ 出错：' + (e?.message ?? e)) }
+          } catch (e) { setWfTestNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.2acb4c33", { p0: e?.message ?? e }) : ('✗ 出错：' + (e?.message ?? e)))) }
         }
 
         async function readComfyWorkflows() {
@@ -9625,7 +9625,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             if (loras.status === 'fulfilled' && loras.value?.ok) setLoraList(loras.value.loras || [])
             const loaded = scan.status === 'fulfilled' && Boolean(scan.value?.state)
             const connected = loras.status === 'fulfilled' && loras.value?.ok
-            setWfNote(loaded ? (connected ? '已读取工作流及 LoRA' : '已读取本地工作流，ComfyUI 未连接') : '读取工作流失败')
+            setWfNote(loaded ? (connected ? (globalThis.__dshTavernT?.("imageSettings.2efd0ccb") ?? "已读取工作流及 LoRA") : (globalThis.__dshTavernT?.("imageSettings.10b38b6e") ?? "已读取本地工作流，ComfyUI 未连接")) : (globalThis.__dshTavernT?.("imageSettings.8aaff831") ?? "读取工作流失败"))
           } finally { setWfReading(false) }
         }
 
@@ -9638,7 +9638,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             const result = await post('/workflow-import', { workflow: payload, filename, preview: true })
             setWfImportPreview({ ...result, payload })
             setWfNote('')
-          } catch (error) { setWfNote('预检失败：' + (error?.message ?? error)) }
+          } catch (error) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.5a6dfee5", { p0: error?.message ?? error }) : ('预检失败：' + (error?.message ?? error)))) }
           finally { setWfImportBusy(false) }
         }
 
@@ -9647,11 +9647,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           setWfImportBusy(true)
           try {
             const r = await post('/workflow-import', { workflow: wfImportPreview.payload, name: wfImportPreview.name, outputNode: wfImportPreview.outputNode })
-            setWfNote('已导入《' + r.name + '》')
+            setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.175217e3", { p0: r.name }) : ('已导入《' + r.name + '》')))
             setWfImportOpen(false); setWfPaste(''); setWfImportPreview(null)
             const state = await jsonFetch(BASE + '/state', { cache: 'no-store' }).catch(() => null)
             if (state) receiveState(state)
-          } catch (error) { setWfNote('导入失败：' + (error?.message ?? error)) }
+          } catch (error) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error?.message ?? error }) : ('导入失败：' + (error?.message ?? error)))) }
           finally { setWfImportBusy(false) }
         }
         async function pickWfFile(event) {
@@ -9659,7 +9659,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           event.target.value = ''
           if (!file) return
           try { const text = await file.text(); setWfPaste(text); await previewImport(text, file.name) }
-          catch { setWfNote('读文件失败') }
+          catch { setWfNote((globalThis.__dshTavernT?.("imageSettings.2fbccd80") ?? "读文件失败")) }
         }
 
         const ta = Object.assign({}, S.input, { width: '100%', minHeight: '110px', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '11px', lineHeight: '1.5', resize: 'vertical', boxSizing: 'border-box' })
@@ -9668,100 +9668,100 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           ? list.find(wf => wf.current) || list.find(wf => !wf.error && wf.enabled !== false)
           : null
 
-        return h('section', { 'aria-label': 'ComfyUI 工作流' },
+        return h('section', { 'aria-label': (globalThis.__dshTavernT?.("common.8bfd8da0") ?? "ComfyUI 工作流") },
           h('div', { className: 'dti-workflow-toolbar' },
-            h('button', { type: 'button', 'aria-expanded': wfImportOpen, onClick: () => setWfImportOpen(value => !value) }, '导入工作流'),
-            h('button', { type: 'button', disabled: wfReading, onClick: readComfyWorkflows }, wfReading ? '读取中…' : '读取 ComfyUI')),
+            h('button', { type: 'button', 'aria-expanded': wfImportOpen, onClick: () => setWfImportOpen(value => !value) }, (globalThis.__dshTavernT?.("imageSettings.b3a92e14") ?? "导入工作流")),
+            h('button', { type: 'button', disabled: wfReading, onClick: readComfyWorkflows }, wfReading ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("imageSettings.031fc61d") ?? "读取 ComfyUI"))),
           wfNote ? h('div', { role: 'status', className: 'dti-status-chip', 'data-tone': /失败|未连接/.test(wfNote) ? 'warning' : 'success' }, wfNote) : null,
           (config.comfyMode === 'simple' || data.configurationWarning) ? h('div', { className: 'dti-workflow-toolbar' },
-            h('span', { role: 'status', className: 'dti-status-chip', 'data-tone': 'warning' }, data.configurationWarning || '请选择完整工作流'),
+            h('span', { role: 'status', className: 'dti-status-chip', 'data-tone': 'warning' }, data.configurationWarning || (globalThis.__dshTavernT?.("imageSettings.1687aecc") ?? "请选择完整工作流")),
             h('button', { type: 'button', disabled: !list.some(wf => !wf.error && wf.enabled !== false), onClick: async () => {
               const chosen = list.find(wf => wf.current && !wf.error && wf.enabled !== false) || list.find(wf => !wf.error && wf.enabled !== false)
               if (chosen) await save({ comfyMode: 'workflow', defaultWorkflow: chosen.id })
-            } }, '启用工作流')) : null,
+            } }, (globalThis.__dshTavernT?.("imageSettings.d915ad5d") ?? "启用工作流"))) : null,
 
           wfImportOpen ? h('div', { style: { marginTop: '10px', padding: '12px', borderRadius: '10px', background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 3%, transparent)', border: '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 22%, transparent)' } },
             h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '8px' } },
-              '在 ComfyUI 里用「工作流 → 导出（API）」，或用 Save (API Format) 得到 JSON；也可以直接把 JSON 粘在下面。'),
+              (globalThis.__dshTavernT?.("imageSettings.b9510e40") ?? "在 ComfyUI 里用「工作流 → 导出（API）」，或用 Save (API Format) 得到 JSON；也可以直接把 JSON 粘在下面。")),
             h('div', { style: S.row },
               h('label', { style: { padding: '6px 14px', fontSize: '12px', borderRadius: '8px', border: '1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 60%, transparent)', color: 'var(--dsw-alias-brand-primary)', cursor: 'pointer', background: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent)' } },
-                '📁 选 JSON 文件',
+                (globalThis.__dshTavernT?.("imageSettings.2cec8cc7") ?? "📁 选 JSON 文件"),
                 h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' }, onChange: pickWfFile }),
               ),
             ),
-            h('textarea', { value: wfPaste, placeholder: '粘贴 ComfyUI 的 API 格式 JSON…', style: Object.assign({}, ta, { marginTop: '8px' }), onChange: e => { setWfPaste(e.target.value); setWfImportPreview(null) } }),
+            h('textarea', { value: wfPaste, placeholder: (globalThis.__dshTavernT?.("imageSettings.904ec1b3") ?? "粘贴 ComfyUI 的 API 格式 JSON…"), style: Object.assign({}, ta, { marginTop: '8px' }), onChange: e => { setWfPaste(e.target.value); setWfImportPreview(null) } }),
             h('div', { style: Object.assign({}, S.row, { marginTop: '8px' }) },
-              h('button', { type: 'button', style: buttonStyle, disabled: wfImportBusy || !wfPaste.trim(), onClick: () => previewImport(wfPaste) }, '解析预览'),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => { setWfPaste(''); setWfNote(''); setWfImportPreview(null) } }, '清空'),
+              h('button', { type: 'button', style: buttonStyle, disabled: wfImportBusy || !wfPaste.trim(), onClick: () => previewImport(wfPaste) }, (globalThis.__dshTavernT?.("imageSettings.8652f528") ?? "解析预览")),
+              h('button', { type: 'button', style: buttonStyle, onClick: () => { setWfPaste(''); setWfNote(''); setWfImportPreview(null) } }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")),
             ),
-            wfImportPreview ? h('section', { style: S.card, 'aria-label': '工作流导入预检' },
-              promptField('工作流名称', h('input', { style: S.input, 'aria-label': '工作流名称', value: wfImportPreview.name,
+            wfImportPreview ? h('section', { style: S.card, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.7096ff00") ?? "工作流导入预检") },
+              promptField((globalThis.__dshTavernT?.("imageSettings.2c447fbe") ?? "工作流名称"), h('input', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.2c447fbe") ?? "工作流名称"), value: wfImportPreview.name,
                 maxLength: 80, disabled: wfImportBusy, onChange: event => setWfImportPreview(value => ({ ...value, name: event.target.value })) })),
-              h('div', null, wfImportPreview.nodes + ' 个节点'),
-              h('dl', null, [['positive', '正面'], ['negative', '负面'], ['size', '尺寸'], ['seed', '种子'], ['loras', 'LoRA']].map(([key, label]) =>
+              h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.d82a7c54", { p0: wfImportPreview.nodes }) : (wfImportPreview.nodes + ' 个节点'))),
+              h('dl', null, [['positive', (globalThis.__dshTavernT?.("common.70c21950") ?? "正面")], ['negative', (globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")], ['size', (globalThis.__dshTavernT?.("imageSettings.94a6711f") ?? "尺寸")], ['seed', (globalThis.__dshTavernT?.("common.49e80966") ?? "种子")], ['loras', 'LoRA']].map(([key, label]) =>
                 h('div', { key, style: S.row }, h('dt', null, label),
-                  h('dd', { style: { margin: 0 } }, (wfImportPreview.bindings?.[key] || []).map(item => item.node + ' · ' + (item.name || item.input)).join('、') || '未识别')))),
-              promptField('图片输出节点', h('select', { style: S.input, 'aria-label': '图片输出节点', value: wfImportPreview.outputNode || '',
+                  h('dd', { style: { margin: 0 } }, (wfImportPreview.bindings?.[key] || []).map(item => item.node + ' · ' + (item.name || item.input)).join('、') || (globalThis.__dshTavernT?.("imageSettings.face982a") ?? "未识别"))))),
+              promptField((globalThis.__dshTavernT?.("imageSettings.96fd5142") ?? "图片输出节点"), h('select', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.96fd5142") ?? "图片输出节点"), value: wfImportPreview.outputNode || '',
                 onChange: event => setWfImportPreview(value => ({ ...value, outputNode: event.target.value })) },
-                h('option', { value: '' }, '选择输出节点'),
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettings.57b62ee1") ?? "选择输出节点")),
                 wfImportPreview.outputs?.map(item => h('option', { key: item.id, value: item.id }, item.id + ' · ' + item.label)))),
               h('button', { type: 'button', style: S.tab(true), disabled: wfImportBusy || !wfImportPreview.outputNode ||
-                (!wfImportPreview.bindings?.positive?.length && !wfImportPreview.hasImageInput), onClick: doImport }, '确认导入')) : null,
+                (!wfImportPreview.bindings?.positive?.length && !wfImportPreview.hasImageInput), onClick: doImport }, (globalThis.__dshTavernT?.("transfer.de6433b7") ?? "确认导入"))) : null,
           ) : null,
 
           h('div', { className: 'dti-workflow-list' },
             list.length ? list.map(wf => {
               const isOpen = String(wf.file ?? '') === String(wfOpen)
               const isCurrent = currentWorkflow?.id === wf.id
-              const name = wf.label || wf.id || '未命名工作流'
+              const name = wf.label || wf.id || (globalThis.__dshTavernT?.("imageSettings.76482704") ?? "未命名工作流")
               return h('div', { key: wf.id },
                 h('button', { type: 'button', className: 'dti-workflow-row' + (isCurrent ? ' dti-selected-row' : ''),
                   'aria-expanded': isOpen, onClick: () => openWorkflow(wf.file) },
                   h('span', { className: 'dti-workflow-name' }, name),
-                  wf.error ? h('span', { className: 'dti-status-chip', 'data-tone': 'error' }, '不可用') : null,
-                  isCurrent ? h('span', { className: 'dti-status-chip', 'data-tone': 'success' }, '当前工作流') : null,
+                  wf.error ? h('span', { className: 'dti-status-chip', 'data-tone': 'error' }, (globalThis.__dshTavernT?.("common.beff4a1c") ?? "不可用")) : null,
+                  isCurrent ? h('span', { className: 'dti-status-chip', 'data-tone': 'success' }, (globalThis.__dshTavernT?.("imageSettings.dbf3ab71") ?? "当前工作流")) : null,
                   settingChevron()),
                 isOpen ? h('div', { className: 'dti-setting-body' },
                   h('div', { className: 'dti-workflow-row-actions' },
-                    h('button', { type: 'button', className: 'dti-primary', onClick: () => setWfGraphFile(wf.file) }, '打开节点图'),
-                    detail ? h('button', { type: 'button', onClick: () => testWorkflow(wf) }, '试跑一张') : null,
+                    h('button', { type: 'button', className: 'dti-primary', onClick: () => setWfGraphFile(wf.file) }, (globalThis.__dshTavernT?.("imageSettings.38eb9bc2") ?? "打开节点图")),
+                    detail ? h('button', { type: 'button', onClick: () => testWorkflow(wf) }, (globalThis.__dshTavernT?.("imageSettings.084b5dd1") ?? "试跑一张")) : null,
                     wfTestNote ? h('span', { role: 'status', className: 'dti-status-chip',
                       'data-tone': /✗/.test(wfTestNote) ? 'error' : /✓/.test(wfTestNote) ? 'success' : 'neutral' }, wfTestNote) : null),
-                  h('div', { className: 'dti-workflow-row-actions dti-workflow-manage', 'aria-label': '管理工作流' },
+                  h('div', { className: 'dti-workflow-row-actions dti-workflow-manage', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.6814f0d2") ?? "管理工作流") },
                       legacySelection && !wf.current ? h('button', { type: 'button', disabled: Boolean(wf.error) || wf.enabled === false,
-                        onClick: () => save({ defaultWorkflow: wf.id, lockWorkflow: true }) }, '设为默认') : null,
+                        onClick: () => save({ defaultWorkflow: wf.id, lockWorkflow: true }) }, (globalThis.__dshTavernT?.("common.536a009a") ?? "设为默认")) : null,
                       h('button', { type: 'button', onClick: async () => {
-                        const label = prompt('工作流名称', name)
+                        const label = prompt((globalThis.__dshTavernT?.("imageSettings.2c447fbe") ?? "工作流名称"), name)
                         if (label === null) return
                         try {
                           const r = await post('/workflow', { id: wf.id, label: String(label).slice(0, 80) })
                           if (r?.state) receiveState(r.state)
-                        } catch (error) { setWfNote('改名失败：' + (error?.message ?? error)) }
-                      } }, '改名'),
+                        } catch (error) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.c362d5c7", { p0: error?.message ?? error }) : ('改名失败：' + (error?.message ?? error)))) }
+                      } }, (globalThis.__dshTavernT?.("worldbookDetail.4d913176") ?? "改名")),
                       h('button', { type: 'button', onClick: async () => {
-                        if (!confirm('删除「' + name + '」及其工作流文件？')) return
+                        if (!confirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.2634c01a", { p0: name }) : ('删除「' + name + '」及其工作流文件？')))) return
                         try {
                           const r = await post('/workflow', { id: wf.id, remove: true })
                           if (r?.state) receiveState(r.state)
                           setWfOpen('')
-                        } catch (error) { setWfNote('删除失败：' + (error?.message ?? error)) }
-                      } }, '移除'),
+                        } catch (error) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9eaf5841", { p0: error?.message ?? error }) : ('删除失败：' + (error?.message ?? error)))) }
+                      } }, (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除")),
                       legacySelection && isCurrent ? h('label', { style: S.row },
                         h('input', { type: 'checkbox', checked: Boolean(config.lockWorkflow), onChange: event => save({ lockWorkflow: event.target.checked }) }),
-                        '锁定工作流') : null),
+                        (globalThis.__dshTavernT?.("imageSettings.7e69f5c7") ?? "锁定工作流")) : null),
                   wf.error ? h('p', { role: 'status', className: 'dti-status-chip', 'data-tone': 'error' }, wf.error) : null,
-                  !detail ? h('p', { style: STRUCTURE_MUTED }, '读取中…') : h(React.Fragment, null,
+                  !detail ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…")) : h(React.Fragment, null,
                     h('div', { className: 'dti-workflow-meta' },
-                      h('span', null, '输出节点 ' + (detail.outputNode || '未指定')),
-                      h('span', null, '正面 ' + (detail.bindings?.positive?.length ?? 0)),
-                      h('span', null, '负面 ' + (detail.bindings?.negative?.length ?? 0)),
-                      h('span', null, '尺寸 ' + (detail.bindings?.size?.length ?? 0)),
-                      h('span', null, '步数 ' + (detail.bindings?.steps?.length ?? 0))),
+                      h('span', null, (globalThis.__dshTavernT?.("imageSettings.561a750c") ?? "输出节点 ") + (detail.outputNode || (globalThis.__dshTavernT?.("common.8c577dc7") ?? "未指定"))),
+                      h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.7bde35b9", { p0: detail.bindings?.positive?.length ?? 0 }) : ('正面 ' + (detail.bindings?.positive?.length ?? 0)))),
+                      h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.d2009d9c", { p0: detail.bindings?.negative?.length ?? 0 }) : ('负面 ' + (detail.bindings?.negative?.length ?? 0)))),
+                      h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.426b1578", { p0: detail.bindings?.size?.length ?? 0 }) : ('尺寸 ' + (detail.bindings?.size?.length ?? 0)))),
+                      h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.3f7d832e", { p0: detail.bindings?.steps?.length ?? 0 }) : ('步数 ' + (detail.bindings?.steps?.length ?? 0))))),
                     workflowParameters(detail)),
 
                 ) : null,
               )
-            }) : h('p', { style: STRUCTURE_MUTED }, '暂无工作流'),
+            }) : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.97a018c8") ?? "暂无工作流")),
           ),
         )
 
@@ -9775,75 +9775,75 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             })
           }
           return h(React.Fragment, null,
-            h('details', { className: 'dti-setting-section' }, settingSummary('快捷参数'),
+            h('details', { className: 'dti-setting-section' }, settingSummary((globalThis.__dshTavernT?.("imageSettings.9dfb9c07") ?? "快捷参数")),
             // 简单编辑：直接改参数值（不用理解节点）
             wfValues && !wfValues.__error ? h('div', { className: 'dti-workflow-options' },
               h('div', { style: Object.assign({}, S.row, { alignItems: 'flex-start' }) },
-                h('span', { style: Object.assign({}, S.label, { minWidth: '74px', paddingTop: '6px' }) }, '正面提示词'),
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px', paddingTop: '6px' }) }, (globalThis.__dshTavernT?.("common.dee4af59") ?? "正面提示词")),
                 h('textarea', {
                   value: wfValues.positive ?? '', style: Object.assign({}, S.input, { flex: 1, minWidth: '200px', minHeight: '54px', fontSize: '12px', fontFamily: 'ui-monospace, Consolas, monospace', resize: 'vertical', boxSizing: 'border-box' }),
                   onChange: e => setWfValues(Object.assign({}, wfValues, { positive: e.target.value })),
                 }),
               ),
               h('div', { style: Object.assign({}, S.row, { alignItems: 'flex-start' }) },
-                h('span', { style: Object.assign({}, S.label, { minWidth: '74px', paddingTop: '6px' }) }, '负面提示词'),
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px', paddingTop: '6px' }) }, (globalThis.__dshTavernT?.("common.0abf4d86") ?? "负面提示词")),
                 h('textarea', {
                   value: wfValues.negative ?? '', style: Object.assign({}, S.input, { flex: 1, minWidth: '200px', minHeight: '54px', fontSize: '12px', fontFamily: 'ui-monospace, Consolas, monospace', resize: 'vertical', boxSizing: 'border-box' }),
                   onChange: e => setWfValues(Object.assign({}, wfValues, { negative: e.target.value })),
                 }),
               ),
               h('div', { style: S.row },
-                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '尺寸'),
-                h('input', { type: 'number', value: wfValues.width ?? '', placeholder: '宽', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues({ ...wfValues, width: e.target.value, widthEdited: true }) }),
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, (globalThis.__dshTavernT?.("imageSettings.94a6711f") ?? "尺寸")),
+                h('input', { type: 'number', value: wfValues.width ?? '', placeholder: (globalThis.__dshTavernT?.("imageSettings.6395f44b") ?? "宽"), style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues({ ...wfValues, width: e.target.value, widthEdited: true }) }),
                 h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '×'),
-                h('input', { type: 'number', value: wfValues.height ?? '', placeholder: '高', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues({ ...wfValues, height: e.target.value, heightEdited: true }) }),
-                h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginLeft: '8px' } }, '应用到绑定的尺寸节点。生成时指定的像素尺寸或工作流画幅预设优先。'),
+                h('input', { type: 'number', value: wfValues.height ?? '', placeholder: (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高"), style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues({ ...wfValues, height: e.target.value, heightEdited: true }) }),
+                h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginLeft: '8px' } }, (globalThis.__dshTavernT?.("imageSettings.8a25be72") ?? "应用到绑定的尺寸节点。生成时指定的像素尺寸或工作流画幅预设优先。")),
               ),
               h('div', { style: S.row },
-                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '步数'),
-                h('input', { type: 'number', value: wfValues.steps ?? '', placeholder: '步数', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { steps: e.target.value })) }),
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, (globalThis.__dshTavernT?.("common.bc0d9c65") ?? "步数")),
+                h('input', { type: 'number', value: wfValues.steps ?? '', placeholder: (globalThis.__dshTavernT?.("common.bc0d9c65") ?? "步数"), style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { steps: e.target.value })) }),
                 h('span', { style: Object.assign({}, S.label, { minWidth: '46px', marginLeft: '12px' }) }, 'CFG'),
                 h('input', { type: 'number', step: '0.1', value: wfValues.cfg ?? '', placeholder: 'CFG', style: Object.assign({}, S.input, { width: '88px' }), onChange: e => setWfValues(Object.assign({}, wfValues, { cfg: e.target.value })) }),
               ),
               h('div', { style: S.row },
-                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, '底模'),
+                h('span', { style: Object.assign({}, S.label, { minWidth: '74px' }) }, (globalThis.__dshTavernT?.("imageSettings.4bdd408f") ?? "底模")),
                 h('input', {
-                  type: 'text', value: wfValues.model ?? '', placeholder: '比如 anima-turbo-v1.safetensors',
+                  type: 'text', value: wfValues.model ?? '', placeholder: (globalThis.__dshTavernT?.("imageSettings.56127008") ?? "比如 anima-turbo-v1.safetensors"),
                   style: Object.assign({}, S.input, { flex: 1, minWidth: '200px' }),
                   onChange: e => setWfValues(Object.assign({}, wfValues, { model: e.target.value })),
                 }),
               ),
               h('div', { style: S.row },
-                h('button', { style: Object.assign({}, buttonStyle, { borderColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 60%, transparent)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }), onClick: saveWfValues }, '💾 保存参数'),
+                h('button', { style: Object.assign({}, buttonStyle, { borderColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 60%, transparent)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }), onClick: saveWfValues }, (globalThis.__dshTavernT?.("imageSettings.255436f0") ?? "💾 保存参数")),
                 h('button', { style: buttonStyle, onClick: async () => {
                   const v = await post('/workflow-values', { file: wfValues.__file }).catch(() => null)
                   if (v?.ok) setWfValues(Object.assign({}, v.values, { __file: wfValues.__file }))
-                  setWfNote('已重新读取')
-                } }, '↻ 重新读取'),
+                  setWfNote((globalThis.__dshTavernT?.("common.9e7b7e10") ?? "已重新读取"))
+                } }, (globalThis.__dshTavernT?.("imageSettings.f4a59b0f") ?? "↻ 重新读取")),
               ),
             ) : wfValues && wfValues.__error
               ? h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', marginBottom: '10px' } },
-                  '读参数失败：' + wfValues.__error + '　（多半是宿主没重启，重启 DSH 后再试）')
-              : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px' } }, '读取参数中…')),
+                  (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.3c6738fe", { p0: wfValues.__error }) : ('读参数失败：' + wfValues.__error + '　（多半是宿主没重启，重启 DSH 后再试）')))
+              : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '10px' } }, (globalThis.__dshTavernT?.("imageSettings.12ed01c0") ?? "读取参数中…"))),
 
             h('details', { className: 'dti-setting-section' },
-              settingSummary('工作流基础 LoRA', (detail.bindings?.loras?.length ?? 0) + ' 个'),
+              settingSummary((globalThis.__dshTavernT?.("imageSettings.eb2fdf37") ?? "工作流基础 LoRA"), (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.671f3b57", { p0: detail.bindings?.loras?.length ?? 0 }) : ((detail.bindings?.loras?.length ?? 0) + ' 个'))),
             (detail.bindings?.loras ?? []).length
               ? h(SortableRows, { items: loras, itemKey: imageLoraKey, itemLabel: lora => lora.name || imageLoraKey(lora),
-                  label: '工作流 LoRA 顺序', className: 'dti-lora-sort', onMove: moveLora, canMove: compatibleRange,
+                  label: (globalThis.__dshTavernT?.("imageSettings.dd22f642") ?? "工作流 LoRA 顺序"), className: 'dti-lora-sort', onMove: moveLora, canMove: compatibleRange,
                   renderRow: (lora, index, handle) => h('div', { className: 'dti-lora-row', 'data-disabled': lora.enabled === false || undefined },
                     handle,
-                    h('input', { type: 'checkbox', checked: lora.enabled !== false, title: '启用 / 停用这个 LoRA', onChange: e => patchLora(lora, { enabled: e.target.checked }) }),
+                    h('input', { type: 'checkbox', checked: lora.enabled !== false, title: (globalThis.__dshTavernT?.("imageSettings.c35a01e1") ?? "启用 / 停用这个 LoRA"), onChange: e => patchLora(lora, { enabled: e.target.checked }) }),
                     loraList.length
                       ? h('select', { value: lora.name || '', style: Object.assign({}, S.input, { flex: 1, minWidth: '170px', fontSize: '12px' }), onChange: e => patchLora(lora, { name: e.target.value }) },
-                          h('option', { value: lora.name || '' }, lora.name || '（未选）'),
+                          h('option', { value: lora.name || '' }, lora.name || (globalThis.__dshTavernT?.("imageSettings.93dca998") ?? "（未选）")),
                           loraList.filter(n => n !== lora.name).map(n => h('option', { key: n, value: n }, n)))
-                      : h(PresetTextField, { value: lora.name || '', placeholder: 'lora 文件名', style: Object.assign({}, S.input, { flex: 1, minWidth: '170px', fontSize: '12px' }), onCommit: value => patchLora(lora, { name: value }) }),
-                    h(WorkflowLoraWeight, { label: '模型权重', value: lora.strengthModel, onSave: value => patchLora(lora, { strengthModel: value }) }),
-                    lora.strengthClip !== undefined ? h(WorkflowLoraWeight, { label: 'CLIP 权重', value: lora.strengthClip, onSave: value => patchLora(lora, { strengthClip: value }) }) : null,
-                    h('span', { style: STRUCTURE_MUTED }, '槽位 ' + imageLoraKey(lora)),
+                      : h(PresetTextField, { value: lora.name || '', placeholder: (globalThis.__dshTavernT?.("imageSettings.d916701d") ?? "lora 文件名"), style: Object.assign({}, S.input, { flex: 1, minWidth: '170px', fontSize: '12px' }), onCommit: value => patchLora(lora, { name: value }) }),
+                    h(WorkflowLoraWeight, { label: (globalThis.__dshTavernT?.("common.8a4b8f1d") ?? "模型权重"), value: lora.strengthModel, onSave: value => patchLora(lora, { strengthModel: value }) }),
+                    lora.strengthClip !== undefined ? h(WorkflowLoraWeight, { label: (globalThis.__dshTavernT?.("common.7c2af39f") ?? "CLIP 权重"), value: lora.strengthClip, onSave: value => patchLora(lora, { strengthClip: value }) }) : null,
+                    h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bd5c3391", { p0: imageLoraKey(lora) }) : ('槽位 ' + imageLoraKey(lora)))),
                   ), })
-              : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, '这张工作流里没有 LoRA 节点（没有 LoraLoader）')),
+              : h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, (globalThis.__dshTavernT?.("imageSettings.3876115a") ?? "这张工作流里没有 LoRA 节点（没有 LoraLoader）"))),
           )
         }
       }
@@ -9870,7 +9870,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const r = await post('/llm-models', followBackground ? { followBackground: true } : {}).catch(() => null)
         if (followBackground) setLlmBackground(r?.background || null)
         if (r?.providers?.length) { setLlmProviders(r.providers); setLlmNote('') }
-        else setLlmNote('暂时无法读取模型服务商')
+        else setLlmNote((globalThis.__dshTavernT?.("imageSettings.acfe6085") ?? "暂时无法读取模型服务商"))
       }
       async function loadModels(provider) {
         if (!provider) return
@@ -9879,7 +9879,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           setLlmModels(m => Object.assign({}, m, { [provider]: r.models }))
           if (r.error) setLlmNote(r.error)
           else setLlmNote('')
-        } else setLlmNote(r?.error || '这个 provider 下列不出模型')
+        } else setLlmNote(r?.error || (globalThis.__dshTavernT?.("imageSettings.79a40f23") ?? "这个 provider 下列不出模型"))
       }
       async function loadReasoning(provider, model) {
         if (!provider || !model) return
@@ -9898,35 +9898,35 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const effort = config.plannerEffort || ''
         const known = Object.hasOwn(llmReasoning, key)
         const nonDefault = efforts.some(item => item.id === effort)
-        const defaultLabel = !model ? '跟随后台强度' : '默认强度'
+        const defaultLabel = !model ? (globalThis.__dshTavernT?.("imageSettings.f7dbcced") ?? "跟随后台强度") : (globalThis.__dshTavernT?.("imageSettings.d05e1cae") ?? "默认强度")
         const backgroundName = !provider ? reasoningModel : ''
-        return h('div', { className: 'dti-overview-row', role: 'group', 'aria-label': '配图模型' },
-          h('span', { className: 'dti-overview-label' }, '配图模型'),
+        return h('div', { className: 'dti-overview-row', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.d6d73cbf") ?? "配图模型") },
+          h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("imageSettings.d6d73cbf") ?? "配图模型")),
           h('div', { className: 'dti-llm-fields' },
             h('select', {
-              'aria-label': '配图模型 服务商', value: provider, className: 'dti-control dti-model-select',
+              'aria-label': (globalThis.__dshTavernT?.("imageSettings.c48f2aeb") ?? "配图模型 服务商"), value: provider, className: 'dti-control dti-model-select',
               title: backgroundName || undefined,
               onChange: event => save({ plannerProvider: event.target.value, plannerModel: '', plannerEffort: '' }),
             },
-              h('option', { value: '' }, '跟随后台模型'),
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettings.2be870f3") ?? "跟随后台模型")),
               llmProviders.map(item => h('option', { key: item.id, value: item.id }, item.name)),
               provider && !llmProviders.some(item => item.id === provider) ? h('option', { value: provider }, provider) : null,
             ),
             provider ? h('select', {
-              'aria-label': '配图模型 型号', value: model, className: 'dti-control dti-model-select',
+              'aria-label': (globalThis.__dshTavernT?.("imageSettings.d42bf64f") ?? "配图模型 型号"), value: model, className: 'dti-control dti-model-select',
               onChange: event => save({ plannerModel: event.target.value, plannerEffort: '' }),
             },
-              h('option', { value: '' }, '选择模型'),
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("common.4e769dd2") ?? "选择模型")),
               models.map(item => h('option', { key: item.id, value: item.id }, item.name)),
               model && !models.some(item => item.id === model) ? h('option', { value: model }, model) : null,
             ) : null,
             h('select', {
-              'aria-label': '配图模型 推理强度', className: 'dti-control dti-effort-select', value: effort,
+              'aria-label': (globalThis.__dshTavernT?.("imageSettings.d339709f") ?? "配图模型 推理强度"), className: 'dti-control dti-effort-select', value: effort,
               disabled: !efforts.length && !effort,
               onChange: event => save({ plannerEffort: event.target.value }),
             },
-              h('option', { value: '' }, efforts.length || effort ? defaultLabel : !reasoningModel ? '推理强度' : known ? '模型未提供强度' : '读取推理强度'),
-              efforts.map(item => h('option', { key: item.id, value: item.id }, '强度 · ' + item.name)),
+              h('option', { value: '' }, efforts.length || effort ? defaultLabel : !reasoningModel ? (globalThis.__dshTavernT?.("imageSettings.66778fde") ?? "推理强度") : known ? (globalThis.__dshTavernT?.("imageSettings.62aec626") ?? "模型未提供强度") : (globalThis.__dshTavernT?.("imageSettings.eb318cd0") ?? "读取推理强度")),
+              efforts.map(item => h('option', { key: item.id, value: item.id }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.99a75bc0", { p0: item.name }) : ('强度 · ' + item.name)))),
               effort && !nonDefault ? h('option', { value: effort }, effort) : null),
             llmNote && provider ? h('small', { role: 'status', className: 'dti-model-feedback' }, llmNote) : null))
       }
@@ -9939,31 +9939,31 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         if (block.kind === 'library') return peopleTab(block)
         const workflow = (data.workflows || []).find(item => item.id === block.workflowId)
         return workflow ? h(WorkflowGraphEditor, { key: workflow.file, file: workflow.file, post, embedded: true, onClose: close })
-          : h('p', { style: STRUCTURE_MUTED }, '先选择此模块使用的工作流。')
+          : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.a74abe14") ?? "先选择此模块使用的工作流。"))
       }
       const worldbookMode = config.promptSystem !== 'workbench'
       const tabs = [
-        ['plan', '设置'], ['channels', '渠道'], worldbookMode ? ['worldbook', '世界书'] : ['style', '生图工作台'],
-        ['library', '资料库'], ['people', '人物与服装'], ['gallery', '画廊'],
-        ...(cardEnabled === true ? [['card-worldbook', '卡片世界书']] : []),
+        ['plan', (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置")], ['channels', (globalThis.__dshTavernT?.("common.c152be9f") ?? "渠道")], worldbookMode ? ['worldbook', (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书")] : ['style', (globalThis.__dshTavernT?.("common.27b7e936") ?? "生图工作台")],
+        ['library', (globalThis.__dshTavernT?.("sidebarStart.68e16b6c") ?? "资料库")], ['people', (globalThis.__dshTavernT?.("imageSettings.afa5b664") ?? "人物与服装")], ['gallery', (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊")],
+        ...(cardEnabled === true ? [['card-worldbook', (globalThis.__dshTavernT?.("imageSettings.5b5fe4f8") ?? "卡片世界书")]] : []),
       ]
       const visibleNote = note === '已恢复人物与服装的本地草稿。' && !showPeople ? '' : note
       const feedback = h('div', { role: 'status', className: 'dti-settings-feedback', 'data-error': /失败|读不到/.test(visibleNote) || undefined,
-        'data-save': tab === 'plan' && ['已保存', '保存中…'].includes(visibleNote) || undefined }, visibleNote)
-      const gallery = () => h(GalleryPanel, { revision: historyTick, onEditImage: entry => setImageEditSource({ url: entry.url, name: entry.label || '已有图片' }) })
+        'data-save': tab === 'plan' && [(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"), (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…")].includes(visibleNote) || undefined }, visibleNote)
+      const gallery = () => h(GalleryPanel, { revision: historyTick, onEditImage: entry => setImageEditSource({ url: entry.url, name: entry.label || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片") }) })
       const editor = imageEditSource ? h(ImageEditWorkbench, { workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
       const graphEditor = wfGraphFile ? h(WorkflowGraphEditor, { key: wfGraphFile, file: wfGraphFile, post,
         onClose: () => setWfGraphFile(''),
-        onSaved: () => { setWfGraphFile(''); setWfOpen(''); setWfDetail(null); setWfNote('工作流已保存') },
+        onSaved: () => { setWfGraphFile(''); setWfOpen(''); setWfDetail(null); setWfNote((globalThis.__dshTavernT?.("imageSettings.512202a7") ?? "工作流已保存")) },
       }) : null
 
       const enabled = config.imageEnabled === true
       const automatic = config.plannerEnabled !== false
-      const modes = [[true, '自动配图'], [false, '仅手动']]
+      const modes = [[true, (globalThis.__dshTavernT?.("imageSettings.e38920d7") ?? "自动配图")], [false, (globalThis.__dshTavernT?.("imageSettings.77b86f95") ?? "仅手动")]]
       const channelName = imageBackend === 'comfyui' ? 'ComfyUI' : selectedChannel?.name || providers.find(item => item.id === imageBackend)?.label || imageBackend
       const tasks = data.tasks || []
       const runningTasks = tasks.filter(task => task.state === 'running')
-      const taskSummary = runningTasks.length ? runningTasks.length + ' 个进行中' : tasks.length ? tasks.length + ' 条' : '暂无任务'
+      const taskSummary = runningTasks.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f40f19b8", { p0: runningTasks.length }) : (runningTasks.length + ' 个进行中')) : tasks.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: tasks.length }) : (tasks.length + ' 条')) : (globalThis.__dshTavernT?.("imageSettings.15652e6d") ?? "暂无任务")
       async function togglePower(next) {
         if (powerBusy || next === enabled) return
         setPowerBusy(true)
@@ -9983,23 +9983,23 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           let job
           const retry = trialRetry.current
           if (retry?.jobId) {
-            setTrial({ busy: true, text: '正在读取试用进度…' })
+            setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.166eaeba") ?? "正在读取试用进度…") })
             job = await getJob(retry.jobId)
           } else {
             let submission = retry?.submission
             if (!submission) {
-              setTrial({ busy: true, text: '正在生成提示词…' })
+              setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.345a622e") ?? "正在生成提示词…") })
               const generation = { generationMode: config.generationMode || 'text', usage: 'story',
                 ...(config.storyImageTargetOverride && storyImageTarget && { storyTarget: true, target: storyImageTarget }) }
               const result = await post('/prompt-plan', { ...generation, text: PROMPT_TRIAL_SCENE, sessionId: String(lastSessionId || '') }, signal)
               const plan = result.plans?.find(item => item.prompts && !item.subjectsError)
-              if (!plan) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || '模型没有返回可用的提示词')
+              if (!plan) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || (globalThis.__dshTavernT?.("imageSettings.5a7289ae") ?? "模型没有返回可用的提示词"))
               const payload = { ...generation, ...plannedPromptFields(plan), text: plan.prompts }
               const preview = await post('/prompt-preview', payload, signal)
-              if (!preview.result?.token) throw new Error('未取得生图预览，请重试')
+              if (!preview.result?.token) throw new Error((globalThis.__dshTavernT?.("imageSettings.8232898a") ?? "未取得生图预览，请重试"))
               submission = { ...payload, token: preview.result.token, requestId: newPromptTryoutId() }
             }
-            setTrial({ busy: true, text: '正在生成图片…' })
+            setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.d8414b30") ?? "正在生成图片…") })
             trialRetry.current = { submission }
             try {
               job = (await post('/prompt-tryout', submission, signal)).job
@@ -10009,25 +10009,25 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             }
             trialRetry.current = job?.id ? { jobId: job.id } : null
           }
-          setTrial({ busy: true, text: '正在生成图片…' })
+          setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.d8414b30") ?? "正在生成图片…") })
           while (job?.id && ['pending', 'running'].includes(job.state)) {
             await new Promise(resolve => setTimeout(resolve, 1500))
             job = await getJob(job.id)
           }
           signal.throwIfAborted()
           trialRetry.current = null
-          if (job?.state !== 'done' || !job.id) throw new Error(job?.error || '图片任务未完成，请查看任务记录')
+          if (job?.state !== 'done' || !job.id) throw new Error(job?.error || (globalThis.__dshTavernT?.("imageSettings.3e738dcd") ?? "图片任务未完成，请查看任务记录"))
           setHistoryTick(value => value + 1)
-          setTrial({ text: '试用图片已生成' })
-          openImageOverlay?.({ open: true, jobIds: [job.id], note: '试用 · 雨夜站台', working: false })
+          setTrial({ text: (globalThis.__dshTavernT?.("imageSettings.975ee1a4") ?? "试用图片已生成") })
+          openImageOverlay?.({ open: true, jobIds: [job.id], note: (globalThis.__dshTavernT?.("imageSettings.95112789") ?? "试用 · 雨夜站台"), working: false })
         } catch (error) {
-          if (!signal.aborted) setTrial({ error: true, text: '试用失败：' + (error?.message ?? error) })
+          if (!signal.aborted) setTrial({ error: true, text: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.0564d96b", { p0: error?.message ?? error }) : ('试用失败：' + (error?.message ?? error))) })
         } finally {
           trialRequest.current = null
         }
       }
 
-      return h('section', { 'aria-label': '配图设置', className: 'dti-settings' },
+      return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.71105975") ?? "配图设置"), className: 'dti-settings' },
         h('style', null, SETTINGS_CSS),
         h(SettingsHeader, { tabs, active: tab, onSelect: next => {
           if (next !== tab && !designPanelBusy) setDesignMode('')
@@ -10038,12 +10038,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         tab === 'plan' ? h('div', { className: 'dti-settings-home' },
           h('section', { className: 'dti-ui-card dti-main-settings' },
           h('header', { className: 'dti-power-header' },
-            h('h2', null, '生图插件'),
+            h('h2', null, (globalThis.__dshTavernT?.("imageSettings.c794171b") ?? "生图插件")),
             h(ImagePowerSwitch, { checked: powerPreview ?? enabled, disabled: powerBusy, onChange: togglePower })),
           h('div', { className: 'dti-overview' },
             h('div', { className: 'dti-overview-row' },
-              h('span', { className: 'dti-overview-label' }, '配图时机'),
-              h('div', { className: 'dti-mode dti-control', role: 'group', 'aria-label': '配图时机' },
+              h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("imageSettings.e0514472") ?? "配图时机")),
+              h('div', { className: 'dti-mode dti-control', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.e0514472") ?? "配图时机") },
                 modes.map(([auto, label]) => h('button', { key: label, type: 'button', 'aria-pressed': automatic === auto,
                   onClick: () => { if (automatic !== auto || config.autoImageGen !== auto) void save({ plannerEnabled: auto, autoImageGen: auto }) },
                 }, label)))),
@@ -10051,76 +10051,76 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             storyChannelRow(),
             h(PlannerImageCount, { count: config.plannerCount || 3, save }),
             h('label', { className: 'dti-overview-row' },
-              h('span', { className: 'dti-overview-label' }, '提示词来源'),
-              h('select', { 'aria-label': '生图系统模式', className: 'dti-control dti-source-select', value: worldbookMode ? 'worldbook' : 'workbench',
+              h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("imageSettings.2ef56b5b") ?? "提示词来源")),
+              h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.4a731ba5") ?? "生图系统模式"), className: 'dti-control dti-source-select', value: worldbookMode ? 'worldbook' : 'workbench',
                 onChange: event => save({ promptSystem: event.target.value }),
-              }, h('option', { value: 'worldbook' }, '世界书'), h('option', { value: 'workbench' }, '生图工作台'))),
+              }, h('option', { value: 'worldbook' }, (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书")), h('option', { value: 'workbench' }, (globalThis.__dshTavernT?.("common.27b7e936") ?? "生图工作台")))),
             strategyField()),
           h('div', { className: 'dti-home-actions' },
             h('span', { role: 'status', className: 'dti-home-trial-status', 'data-error': trial?.error || undefined }, trial?.text),
             h('button', { type: 'button', className: 'dti-home-primary', disabled: !enabled || powerBusy || storyChannelBusy || trial?.busy,
               onClick: startImageTrial,
-            }, trial?.busy ? '试用中…' : '开始试用'),
+            }, trial?.busy ? (globalThis.__dshTavernT?.("imageSettings.ba9b2aa0") ?? "试用中…") : (globalThis.__dshTavernT?.("imageSettings.cd39d354") ?? "开始试用")),
             h('a', { href: '#' + demoId, 'aria-expanded': demoOpen, 'aria-controls': demoId, onClick: event => {
               event.preventDefault()
               setDemoOpen(value => !value)
-            } }, '预约演示'))),
+            } }, (globalThis.__dshTavernT?.("imageSettings.985d92a1") ?? "预约演示")))),
           h('div', { className: 'dti-setting-sections dti-ui-card' },
             h('details', { className: 'dti-setting-section' },
-              settingSummary('任务记录', taskSummary),
+              settingSummary((globalThis.__dshTavernT?.("imageSettings.c9109f7b") ?? "任务记录"), taskSummary),
               h('div', { className: 'dti-setting-body' }, taskPanel(tasks)))),
           h('div', { id: demoId, hidden: !demoOpen, className: 'dti-home-demo' },
-            '开启插件后点「开始试用」，即可用当前配置生成一张「雨夜站台」。'),
-          h(AdvancedBranch, { title: '高级选项', open: advancedOpen,
+            (globalThis.__dshTavernT?.("imageSettings.14a91a71") ?? "开启插件后点「开始试用」，即可用当前配置生成一张「雨夜站台」。")),
+          h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("regexLibrary.378a5408") ?? "高级选项"), open: advancedOpen,
             onToggle: event => setAdvancedOpen(event.currentTarget.open) },
               h(StoryImageSettings, { config, save }),
-              h(AdvancedBranch, { title: '生成与换装' }, generationSettings(),
+              h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.dddc2ce4") ?? "生成与换装") }, generationSettings(),
               h('details', { className: 'dti-setting-section' },
-                settingSummary('换装参考服装库', config.wardrobeHints === true ? '已开启' : '已关闭'),
+                settingSummary((globalThis.__dshTavernT?.("imageSettings.6601400c") ?? "换装参考服装库"), config.wardrobeHints === true ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")),
                 h('div', { className: 'dti-setting-body' },
-                  h('label', { className: 'dti-switch-row' }, '换装时参考服装库',
+                  h('label', { className: 'dti-switch-row' }, (globalThis.__dshTavernT?.("imageSettings.1f77372a") ?? "换装时参考服装库"),
                     h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch',
                       checked: config.wardrobeHints === true, onChange: event => save({ wardrobeHints: event.target.checked }),
                     })))),
               null),
-              h(AdvancedBranch, { title: '运行与提示词' }, advancedRuntimeSettings()),
-              h(AdvancedBranch, { title: '图片显示' }, imageDisplayCard()),
+              h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.b70ccb1c") ?? "运行与提示词") }, advancedRuntimeSettings()),
+              h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.1f980941") ?? "图片显示") }, imageDisplayCard()),
               h(ImageOutputSettings, { config, save }),
-              h(AdvancedBranch, { title: '数据备份' },
+              h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.7f855547") ?? "数据备份") },
                 h('div', { className: 'dti-setting-body dti-library-actions' },
-                  h('button', { type: 'button', className: 'dti-secondary', onClick: exportAllData }, '导出全部数据'),
-                  h('button', { type: 'button', className: 'dti-secondary', onClick: importAllData }, '导入全部数据'),
-                  h('button', { type: 'button', className: 'dti-secondary', disabled: referenceGcBusy, onClick: cleanReferenceImages }, referenceGcBusy ? '清理中…' : '清理参考图')),
+                  h('button', { type: 'button', className: 'dti-secondary', onClick: exportAllData }, (globalThis.__dshTavernT?.("imageSettings.28b4a8fb") ?? "导出全部数据")),
+                  h('button', { type: 'button', className: 'dti-secondary', onClick: importAllData }, (globalThis.__dshTavernT?.("imageSettings.ff31cd47") ?? "导入全部数据")),
+                  h('button', { type: 'button', className: 'dti-secondary', disabled: referenceGcBusy, onClick: cleanReferenceImages }, referenceGcBusy ? (globalThis.__dshTavernT?.("imageSettings.2dfd473d") ?? "清理中…") : (globalThis.__dshTavernT?.("imageSettings.03a9ab7e") ?? "清理参考图"))),
                 referenceGcNote ? h('p', { role: 'status', style: STRUCTURE_MUTED }, referenceGcNote) : null),
-              h(AdvancedBranch, { title: '兼容选项' },
+              h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.c44657d7") ?? "兼容选项") },
               h('details', { className: 'dti-setting-section' },
-                settingSummary('卡片生图', cardEnabled === null ? '' : cardEnabled ? '已开启' : '已关闭'),
+                settingSummary((globalThis.__dshTavernT?.("imageSettings.8dfeaa1b") ?? "卡片生图"), cardEnabled === null ? '' : cardEnabled ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")),
                 h('div', { className: 'dti-setting-body' },
                   h(CardStudioSettings, { cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }))))),
         ) : null,
-        tab === 'channels' ? h('section', { className: 'dti-channel-page', 'aria-label': '渠道与工作流' },
+        tab === 'channels' ? h('section', { className: 'dti-channel-page', 'aria-label': (globalThis.__dshTavernT?.("common.ac9facf9") ?? "渠道与工作流") },
           h('header', { className: 'dti-channel-page-header' },
-            h('h2', null, '渠道与工作流'),
+            h('h2', null, (globalThis.__dshTavernT?.("common.ac9facf9") ?? "渠道与工作流")),
             h('span', { className: 'dti-status-chip dti-page-status', 'data-tone': imageBackend === 'comfyui' ? 'success' : 'neutral' },
               imageBackend === 'comfyui' ? 'ComfyUI' : (selectedChannel?.name || channelName))),
           h('div', { className: 'dti-channel-page-grid' },
-            h('section', { className: 'dti-channel-panel dti-ui-card', 'aria-label': '出图渠道' },
-              h('div', { className: 'dti-channel-panel-heading' }, h('h3', null, '出图渠道')),
+            h('section', { className: 'dti-channel-panel dti-ui-card', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.72a662fa") ?? "出图渠道") },
+              h('div', { className: 'dti-channel-panel-heading' }, h('h3', null, (globalThis.__dshTavernT?.("imageSettings.72a662fa") ?? "出图渠道"))),
               ComfyBackendCard()),
-            imageBackend === 'comfyui' ? h('section', { className: 'dti-channel-panel dti-ui-card', 'aria-label': '工作流' },
-              h('div', { className: 'dti-channel-panel-heading' }, h('h3', null, '工作流'), h('span', null, (data.workflows || []).length + ' 个')),
+            imageBackend === 'comfyui' ? h('section', { className: 'dti-channel-panel dti-ui-card', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.cc19798b") ?? "工作流") },
+              h('div', { className: 'dti-channel-panel-heading' }, h('h3', null, (globalThis.__dshTavernT?.("imageSettings.cc19798b") ?? "工作流")), h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.671f3b57", { p0: (data.workflows || []).length }) : ((data.workflows || []).length + ' 个')))),
               workflowCard()) : null)) : null,
         !worldbookMode && tab === 'style' ? h(PromptWorkspace, { config, workflows: data.workflows, definitions: data.definitions, save,
           editingTemplate, select: selectEditingTemplate, renderResource: renderPromptResource }) : null,
-        tab === 'library' ? h('section', { className: 'dti-materials-page', 'aria-label': '生图资料库' },
+        tab === 'library' ? h('section', { className: 'dti-materials-page', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.319f7a42") ?? "生图资料库") },
           h(ImageStyleLibrary, { config, save }),
           !worldbookMode && config.promptEntryLimit ? h(PromptEntryLibrary, { entries: config.promptEntries || [], limit: config.promptEntryLimit, revision: config.promptRevision, save }) : null) : null,
-        tab === 'people' ? h('section', { className: 'dti-people-card', 'aria-label': '人物库' },
+        tab === 'people' ? h('section', { className: 'dti-people-card', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.0973ef28") ?? "人物库") },
           peopleTab()) : null,
         tab === 'gallery' ? gallery() : null,
         worldbookMode && tab === 'worldbook' ? h(LegacyWorldbookPanel, { initialFormat: config.worldbookEditorFormat || data.worldbookFormat || 'tags', save, providers: data.imageProviders || [] }) : null,
         cardWorldbookVisited || cardEnabled === true && tab === 'card-worldbook' ? h('section', {
-          'aria-label': '卡片模式世界书', hidden: cardEnabled !== true || tab !== 'card-worldbook',
+          'aria-label': (globalThis.__dshTavernT?.("imageSettings.0e7c1bae") ?? "卡片模式世界书"), hidden: cardEnabled !== true || tab !== 'card-worldbook',
         }, h(CardWorldbookPanel)) : null,
         ),
         graphEditor, editor,
@@ -10389,7 +10389,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
   100% { transform: scale(1); }
 }
 `
-    const GALLERY_VIEWS = [['play', '游玩画廊', 'play'], ['card', '卡片画廊', 'cards'], ['favorite', '收藏', 'heart']]
+    const GALLERY_VIEWS = [['play', (globalThis.__dshTavernT?.("imageCardGallery.2969eb20") ?? "游玩画廊"), 'play'], ['card', (globalThis.__dshTavernT?.("imageCardGallery.635c8a15") ?? "卡片画廊"), 'cards'], ['favorite', (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), 'heart']]
     function galleryIcon(name, ...paths) {
       return h('svg', {
         className: 'dti-gallery-' + name, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8,
@@ -10457,7 +10457,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       }
       return h(React.Fragment, null, galleryButton(label, {
         className: 'dti-gallery-action dti-gallery-danger dti-gallery-hold-delete', disabled,
-        title: '按住半秒删除', 'aria-describedby': hintId,
+        title: (globalThis.__dshTavernT?.("imageCardGallery.6e04232a") ?? "按住半秒删除"), 'aria-describedby': hintId,
         'data-holding': holding ? '' : undefined, 'data-armed': armed ? '' : undefined,
         onPointerDown(event) {
           if (!event.isPrimary || event.button !== 0 || active.current) return
@@ -10495,7 +10495,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         },
       }, GALLERY_ICONS.delete),
       h('span', { id: hintId, role: 'status', className: 'dti-gallery-hold-hint' },
-        armed ? '再次激活确认删除' : '按住半秒删除'))
+        armed ? (globalThis.__dshTavernT?.("imageCardGallery.10f14a76") ?? "再次激活确认删除") : (globalThis.__dshTavernT?.("imageCardGallery.6e04232a") ?? "按住半秒删除")))
     }
 
     function GalleryViewNavigation({ view, deleting, switchView }) {
@@ -10521,7 +10521,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         return () => observer.disconnect()
       }, [view, visible])
       return h('div', {
-        ref: nav, className: 'dti-gallery-views', role: 'group', 'aria-label': '画廊视图',
+        ref: nav, className: 'dti-gallery-views', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.3ae2de7c") ?? "画廊视图"),
         onPointerLeave: () => { setPreview(''); nav.current?.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([key]) => key === view))) },
       }, GALLERY_VIEWS.map(([key, label, icon]) => galleryButton(label, {
         key, 'data-gallery-view': key, 'aria-pressed': view === key, disabled: deleting,
@@ -10586,7 +10586,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         menu.addEventListener('toggle', onToggle)
         return () => { stop(); menu.removeEventListener('toggle', onToggle) }
       }, [fallback, hasActions, popover])
-      const menuLabel = '图片操作 ' + entry.label
+      const menuLabel = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.6c14fa1e", { p0: entry.label }) : ('图片操作 ' + entry.label))
       const more = h('span', { 'aria-hidden': true }, '⋯')
       const menu = h('div', {
         className: 'dti-gallery-menu', role: 'group', 'aria-label': menuLabel,
@@ -10616,13 +10616,13 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               reveal(true)
             } else onPreview(event)
           },
-          'aria-label': (selecting ? '选择 ' : '查看大图 ') + entry.label,
+          'aria-label': (selecting ? (globalThis.__dshTavernT?.("regexLibrary.63b2603c") ?? "选择 ") : (globalThis.__dshTavernT?.("imageCardGallery.aeb90ba2") ?? "查看大图 ")) + entry.label,
           'aria-pressed': selecting ? selected : undefined,
           onContextMenu: actions.length ? event => { event.preventDefault(); trigger.current?.click() } : undefined,
         },
           thumbnail ? h('img', { key: thumbnail, src: thumbnail, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async',
             onError: () => setFailedImage({ url: entry.url, fallback: thumbnail === entry.fallbackUrl ? '' : entry.fallbackUrl }) })
-            : h('span', { className: 'dti-gallery-missing' }, '图片暂不可用'),
+            : h('span', { className: 'dti-gallery-missing' }, (globalThis.__dshTavernT?.("imageCardGallery.997b964d") ?? "图片暂不可用")),
           selecting ? h('span', { className: 'dti-gallery-check', 'aria-hidden': true }, selected ? '✓' : '') : null),
         selecting ? null : h('footer', { className: 'dti-gallery-tile-footer' },
           h('div', { className: 'dti-gallery-title' },
@@ -10631,8 +10631,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           actions.length ? h('div', { className: 'dti-gallery-card-actions' },
             quickActions,
             h('div', { className: 'dti-gallery-action-set' }, popover
-              ? h(React.Fragment, null, galleryButton(menuLabel, { ref: trigger, popoverTarget: id, title: '图片操作' }, more), menu)
-              : h('details', null, h('summary', { ref: trigger, className: 'dti-gallery-action', 'aria-label': menuLabel, title: '图片操作' }, more), menu))) : null),
+              ? h(React.Fragment, null, galleryButton(menuLabel, { ref: trigger, popoverTarget: id, title: (globalThis.__dshTavernT?.("common.d71a4f50") ?? "图片操作") }, more), menu)
+              : h('details', null, h('summary', { ref: trigger, className: 'dti-gallery-action', 'aria-label': menuLabel, title: (globalThis.__dshTavernT?.("common.d71a4f50") ?? "图片操作") }, more), menu))) : null),
       )
     }
 
@@ -10654,7 +10654,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const [games, setGames] = useState({})
       const [cardScope, setCardScope] = useState('')
       const [conversationScope, setConversationScope] = useState('')
-      const [note, setNote] = useState('读取中…')
+      const [note, setNote] = useState((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
       const [tick, setTick] = useState(0)
       const [select, setSelect] = useState(false)
       const [picked, setPicked] = useState({})
@@ -10678,7 +10678,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       React.useEffect(() => {
         if (view === 'card') return undefined
         let alive = true
-        setNote('读取中…')
+        setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
         jsonFetch(BASE + '/history?source=play&gallery=' + (view === 'favorite' ? 'favorite' : '')).then(result => {
           if (!alive) return
           const list = Array.isArray(result?.jobs) ? result.jobs : []
@@ -10688,7 +10688,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         }, error => {
           if (!alive) return
           setJobs([])
-          setNote('读不到：' + (error?.message ?? error))
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.e362edb7", { p0: error?.message ?? error }) : ('读不到：' + (error?.message ?? error))))
           reportHost('history-fail', {
             name: String(error?.name ?? ''),
             msg: String(error?.message ?? error),
@@ -10703,7 +10703,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       React.useEffect(() => {
         if (view === 'play') return undefined
         let alive = true
-        setNote('读取中…')
+        setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
         jsonFetch(CARD_GALLERY_API + '/gallery').then(value => {
           if (!alive) return
           setCards(Array.isArray(value?.items) ? value.items : [])
@@ -10711,7 +10711,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         }, error => {
           if (!alive) return
           setCards([])
-          setNote('读不到卡片画廊：' + (error?.message ?? error))
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.e33b7266", { p0: error?.message ?? error }) : ('读不到卡片画廊：' + (error?.message ?? error))))
         })
         return () => { alive = false }
       }, [view, tick, revision])
@@ -10754,9 +10754,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         .map(job => ({
           key: 'play:' + job.id, source: 'play', id: job.id, job,
           url: galleryImageUrl(job.id),
-          label: job.label || '未命名',
-          alt: job.label || '图',
-          caption: job.label || '未命名',
+          label: job.label || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
+          alt: job.label || (globalThis.__dshTavernT?.("imageCardGallery.611a6500") ?? "图"),
+          caption: job.label || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
           meta: job.size,
           captionTitle: '',
           favorite: job.favorite === true,
@@ -10765,16 +10765,16 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           readOnly: false,
         }))
       const cardEntries = (view === 'play' ? [] : (cards ?? []).filter(item => item && item.id && visible(item))).map(item => {
-        const label = [item.preset || '默认画风', item.size].filter(Boolean).join(' · ')
+        const label = [item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), item.size].filter(Boolean).join(' · ')
         return {
           key: 'card:' + item.id, source: 'card', id: item.id, item,
           url: cardGalleryImageSource(item.url),
           fallbackUrl: item.jobId || /^card-[a-f0-9-]{36}$/i.test(item.id) ? galleryImageUrl(item.jobId || item.id) : '',
           label,
           alt: label,
-          caption: item.preset || '默认画风',
+          caption: item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"),
           meta: item.size,
-          captionTitle: [item.preset || '默认画风', item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
+          captionTitle: [item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
           favorite: item.favorite === true,
           at: Number(item.at) || 0,
           scopeKey: 'card:' + (item.session || ''),
@@ -10784,9 +10784,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const legacyEntries = (view === 'play' ? legacy : []).map(item => ({
         key: 'legacy:' + item.url, source: 'legacy', id: String(item.url),
         url: item.url,
-        label: item.description || '插图',
-        alt: item.description || '插图',
-        caption: '第 ' + item.turn + ' 轮 · 早期插图',
+        label: item.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
+        alt: item.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
+        caption: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.c1dc0bd4", { p0: item.turn }) : ('第 ' + item.turn + ' 轮 · 早期插图')),
         captionTitle: item.description || '',
         favorite: false,
         at: Number(item.createdAt) || 0,
@@ -10810,12 +10810,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const cardKey = cardPath ? 'path:' + cardPath : cardName ? 'name:' + cardName : 'unbound'
           scopes.set(entry.scopeKey, {
             cardKey,
-            cardName: cardName || (cardPath ? '未命名卡片' : '未归属卡片'),
+            cardName: cardName || (cardPath ? (globalThis.__dshTavernT?.("common.1e0561cb") ?? "未命名卡片") : (globalThis.__dshTavernT?.("imageCardGallery.df4450d6") ?? "未归属卡片")),
             conversationKey: session ? 'session:' + session : entry.scopeKey,
             title: (typeof metadata === 'string' ? metadata : metadata?.title || metadata?.name) || '',
             fallbackTitle: source === 'card'
-              ? (session ? '未命名工作台会话' : '未归属会话')
-              : session ? '未找到对话' : source === 'legacy' ? '早期插图' : '未归属对话',
+              ? (session ? (globalThis.__dshTavernT?.("imageCardGallery.96184c5c") ?? "未命名工作台会话") : (globalThis.__dshTavernT?.("imageCardGallery.e6e5a8e5") ?? "未归属会话"))
+              : session ? (globalThis.__dshTavernT?.("imageCardGallery.798796a9") ?? "未找到对话") : source === 'legacy' ? (globalThis.__dshTavernT?.("imageCardGallery.e841f79d") ?? "早期插图") : (globalThis.__dshTavernT?.("imageCardGallery.170d6b60") ?? "未归属对话"),
           })
         }
         const scope = scopes.get(entry.scopeKey)
@@ -10826,7 +10826,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const selectedCard = cardOptions.has(cardScope) ? cardScope : ''
       const cardScopes = [...scopes.values()].filter(scope => !selectedCard || scope.cardKey === selectedCard)
       const conversationOptions = new Map(cardScopes.map(scope => [
-        scope.conversationKey, (scope.title || scope.fallbackTitle) + (scope.deleted ? '（已删除）' : ''),
+        scope.conversationKey, (scope.title || scope.fallbackTitle) + (scope.deleted ? (globalThis.__dshTavernT?.("imageCardGallery.becd43c3") ?? "（已删除）") : ''),
       ]))
       const selectedConversation = conversationOptions.has(conversationScope) ? conversationScope : ''
       const flat = entries.filter(entry => {
@@ -10845,7 +10845,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setCardScope(''); setConversationScope('')
         resetResultSelection()
         setExporting(null)
-        setNote('读取中…')
+        setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
       }
 
       function preview(entry, trigger) {
@@ -10853,7 +10853,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const images = flat.map(item => ({ url: item.url || item.fallbackUrl, alt: item.alt || item.label,
           key: item.key, fallbackUrl: item.url ? item.fallbackUrl : undefined }))
         const index = entry ? Math.max(0, flat.findIndex(item => item.key === entry.key)) : 0
-        const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || '图片预览'
+        const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || (globalThis.__dshTavernT?.("common.feabb054") ?? "图片预览")
         const source = trigger?.querySelector('img')
         const fallback = images[index]?.fallbackUrl
         if (source?.naturalWidth && fallback && (fallback === source.currentSrc || fallback === source.getAttribute('src'))) {
@@ -10883,14 +10883,14 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           }
         } else if (!keys.some(key => typeof detail?.[key] === 'string')) {
           detail = await readJob(entry.id)
-          if (!detail) throw new Error('没有找到这张图的记录')
+          if (!detail) throw new Error((globalThis.__dshTavernT?.("imageCardGallery.5d9cca36") ?? "没有找到这张图的记录"))
         }
         base ??= keys.map(key => detail?.[key]).find(value => typeof value === 'string')
         const characters = Array.isArray(detail?.submittedCharacters) ? detail.submittedCharacters : []
         const roles = characters.map((character, index) => {
           const text = character?.[negative ? 'uc' : 'prompt']
           if (!text) return ''
-          return '角色 ' + (index + 1) + (character.centers ? '（位置 ' + character.centers + '）' : '') + '\n' + text
+          return (globalThis.__dshTavernT?.("imageCardGallery.7583a27c") ?? "角色 ") + (index + 1) + (character.centers ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.9804f975", { p0: character.centers }) : ('（位置 ' + character.centers + '）')) : '') + '\n' + text
         }).filter(Boolean)
         return [base, ...roles].filter(Boolean).join('\n\n')
       }
@@ -10901,7 +10901,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           const text = await readPrompt(entry, field)
           setPrompt(current => current?.key === entry.key && current.field === field ? { ...current, text, loading: false } : current)
         } catch (error) {
-          setPrompt(current => current?.key === entry.key && current.field === field ? { ...current, loading: false, note: '读取失败：' + (error?.message ?? error) } : current)
+          setPrompt(current => current?.key === entry.key && current.field === field ? { ...current, loading: false, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: error?.message ?? error }) : ('读取失败：' + (error?.message ?? error))) } : current)
         }
       }
 
@@ -10910,9 +10910,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         if (!current?.text) return
         try {
           await navigator.clipboard.writeText(current.text)
-          setPrompt(value => value === current ? { ...value, note: '已复制完整提示词' } : value)
+          setPrompt(value => value === current ? { ...value, note: (globalThis.__dshTavernT?.("imageCardGallery.b4bb057c") ?? "已复制完整提示词") } : value)
         } catch {
-          setPrompt(value => value === current ? { ...value, note: '复制失败，请选中下方内容手动复制' } : value)
+          setPrompt(value => value === current ? { ...value, note: (globalThis.__dshTavernT?.("imageCardGallery.06f128b3") ?? "复制失败，请选中下方内容手动复制") } : value)
         }
       }
 
@@ -10934,11 +10934,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               body: JSON.stringify({ id: entry.id, operation }),
             })
           const updated = entry.source === 'card' ? response?.item : response?.job
-          if (!updated) throw new Error('未收到画廊操作结果')
+          if (!updated) throw new Error((globalThis.__dshTavernT?.("imageCardGallery.e62d17e0") ?? "未收到画廊操作结果"))
           absorb(entry, updated)
           return true
         } catch (error) {
-          showToast?.('画廊操作失败：' + (error?.message ?? error), 'fail')
+          showToast?.((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.2067f300", { p0: error?.message ?? error }) : ('画廊操作失败：' + (error?.message ?? error))), 'fail')
           return false
         }
       }
@@ -10948,23 +10948,23 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       // 导出：两档来源各用自己的地址，选中几张就存几张。
       async function exportEntries(targets) {
         if (!targets.length || exporting?.busy) return
-        setExporting({ busy: true, note: '正在准备导出…' })
+        setExporting({ busy: true, note: (globalThis.__dshTavernT?.("transfer.91783c47") ?? "正在准备导出…") })
         try {
           const saver = await createGalleryImageSaver()
           const failed = []
-          const action = saver.directory ? '保存' : '发起下载'
+          const action = saver.directory ? (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存") : (globalThis.__dshTavernT?.("imageCardGallery.190fc6b0") ?? "发起下载")
           for (const [index, entry] of targets.entries()) {
-            setExporting({ busy: true, note: '正在' + action + '第 ' + (index + 1) + ' / ' + targets.length + ' 张图片…' })
+            setExporting({ busy: true, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.7c03800e", { p0: action, p1: index + 1, p2: targets.length }) : ('正在' + action + '第 ' + (index + 1) + ' / ' + targets.length + ' 张图片…')) })
             try { await saver.save({ url: entry.url, label: entry.label }) } catch (error) { failed.push({ entry, reason: error?.message ?? String(error) }) }
           }
           const count = targets.length - failed.length
-          const completed = saver.directory ? '已保存 ' + count + ' 张图片' : '已发起 ' + count + ' 张图片的下载'
-          const failure = failed.length ? '，' + failed.length + ' 张失败' : ''
-          const hint = !saver.directory && count ? '。请在浏览器下载列表查看，如有提示请允许多文件下载。' : ''
+          const completed = saver.directory ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.41ea8783", { p0: count }) : ('已保存 ' + count + ' 张图片')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.02b65882", { p0: count }) : ('已发起 ' + count + ' 张图片的下载'))
+          const failure = failed.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.a874fb29", { p0: failed.length }) : ('，' + failed.length + ' 张失败')) : ''
+          const hint = !saver.directory && count ? (globalThis.__dshTavernT?.("imageCardGallery.dc622c39") ?? "。请在浏览器下载列表查看，如有提示请允许多文件下载。") : ''
           setExporting({ note: completed + failure + hint, failed })
         } catch (error) {
-          if (error?.name === 'AbortError') setExporting(current => ({ ...current, busy: false, note: '已取消导出' }))
-          else setExporting({ note: '导出失败：' + (error?.message ?? error) })
+          if (error?.name === 'AbortError') setExporting(current => ({ ...current, busy: false, note: (globalThis.__dshTavernT?.("imageCardGallery.c8feb7b4") ?? "已取消导出") }))
+          else setExporting({ note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6bf67c5f", { p0: error?.message ?? error }) : ('导出失败：' + (error?.message ?? error))) })
         }
       }
 
@@ -10985,17 +10985,17 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 method: 'POST', headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ ids, direct: true }),
               })
-              if (!Array.isArray(response?.deleted)) throw new Error('未收到删除结果')
+              if (!Array.isArray(response?.deleted)) throw new Error((globalThis.__dshTavernT?.("imageCardGallery.c3b85af0") ?? "未收到删除结果"))
               const deleted = new Set(response.deleted)
               removed += deleted.size
               setEntries(list => list && list.filter(entry => !deleted.has(entry.id)))
-              for (const failure of response.failed || []) failures.push(String(failure?.error || '删除失败'))
+              for (const failure of response.failed || []) failures.push(String(failure?.error || (globalThis.__dshTavernT?.("imageCardGallery.72250c59") ?? "删除失败")))
             } catch (error) {
               for (let i = 0; i < ids.length; i++) failures.push(String(error?.message ?? error))
             }
           }
           setPicked({})
-          setDeleteNote('已删除 ' + removed + ' 张图' + (failures.length ? '，' + failures.length + ' 张删除失败：' + failures[0] : ''))
+          setDeleteNote((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + removed + (globalThis.__dshTavernT?.("imageCardGallery.957b8360") ?? " 张图") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.3e127a91", { p0: failures.length, p1: failures[0] }) : ('，' + failures.length + ' 张删除失败：' + failures[0])) : ''))
         } finally {
           setTick(n => n + 1)
           deleteBusy.current = false
@@ -11011,17 +11011,17 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         const action = (label, icon, run) => actions.push({ label: label + ' ' + entry.label, icon, run })
         const quickActions = []
         if (!select && !entry.readOnly) {
-          action('查看提示词', 'prompt', () => showPrompt(entry, 'positive'))
+          action((globalThis.__dshTavernT?.("common.896a3987") ?? "查看提示词"), 'prompt', () => showPrompt(entry, 'positive'))
           if (entry.source === 'play' && typeof openEditorFor === 'function') {
-            action('改提示词重画', 'redraw', () => openEditorFor(entry.id, entry.label))
+            action((globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画"), 'redraw', () => openEditorFor(entry.id, entry.label))
           }
-          if (typeof onEditImage === 'function') action('图生图', 'imageEdit', () => openInEditor(entry))
-          const favoriteLabel = entry.favorite ? '取消收藏' : '收藏'
+          if (typeof onEditImage === 'function') action((globalThis.__dshTavernT?.("imageCardGallery.c66962a2") ?? "图生图"), 'imageEdit', () => openInEditor(entry))
+          const favoriteLabel = entry.favorite ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏")
           quickActions.push(galleryButton(favoriteLabel + ' ' + entry.label, {
             key: 'favorite', title: favoriteLabel, 'aria-pressed': entry.favorite,
             onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite'),
           }, GALLERY_ICONS.heart))
-          quickActions.push(h(GalleryHoldDelete, { key: 'delete', label: '删除 ' + entry.label,
+          quickActions.push(h(GalleryHoldDelete, { key: 'delete', label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.05cefdc5", { p0: entry.label }) : ('删除 ' + entry.label)),
             disabled: deleting, onDelete: () => deleteEntries([entry]) }))
         }
         return h(GalleryTile, {
@@ -11032,83 +11032,83 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         })
       }
 
-      const title = flat.length + ' 张图片' + (legacyEntries.length ? ' · 早期插图 ' + legacyEntries.length + ' 张' : '')
+      const title = flat.length + (globalThis.__dshTavernT?.("imageCardGallery.5d8bb925") ?? " 张图片") + (legacyEntries.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.a6da5b33", { p0: legacyEntries.length }) : (' · 早期插图 ' + legacyEntries.length + ' 张')) : '')
       const pickedCount = pickedEntries().length
       // 只有当前视图的来源会影响加载状态。
       const loading = view === 'card' ? cards === null : view === 'play' ? jobs === null : jobs === null || cards === null
       const promptEntry = prompt ? flat.find(entry => entry.key === prompt.key) : null
 
       return h('section', {
-        'aria-label': '图片画廊', className: 'dti-gallery',
+        'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.d7d8862a") ?? "图片画廊"), className: 'dti-gallery',
       },
         h('style', null, GALLERY_CSS),
         h('div', { className: 'dti-gallery-header' },
           h(GalleryViewNavigation, { view, deleting, switchView }),
           h('div', { className: 'dti-gallery-tools' },
-            h('div', { className: 'dti-gallery-actions', role: 'group', 'aria-label': '画廊操作' },
-            galleryButton('刷新', {
+            h('div', { className: 'dti-gallery-actions', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.10ee8e68") ?? "画廊操作") },
+            galleryButton((globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"), {
               'data-gallery-action': 'refresh', disabled: loading && !flat.length,
-              onClick: () => { setNote('读取中…'); setTick(n => n + 1) },
+              onClick: () => { setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…")); setTick(n => n + 1) },
             }, GALLERY_ICONS.refresh),
-            galleryButton('浏览全部', { 'data-gallery-action': 'preview-all', onClick: () => preview(), disabled: !flat.length }, GALLERY_ICONS.preview),
-            galleryButton(select ? '退出批量' : '批量选择', {
+            galleryButton((globalThis.__dshTavernT?.("imageCardGallery.295a2159") ?? "浏览全部"), { 'data-gallery-action': 'preview-all', onClick: () => preview(), disabled: !flat.length }, GALLERY_ICONS.preview),
+            galleryButton(select ? (globalThis.__dshTavernT?.("imageCardGallery.7bc539e0") ?? "退出批量") : (globalThis.__dshTavernT?.("imageCardGallery.3f7bfda7") ?? "批量选择"), {
               'data-gallery-action': 'select', disabled: deleting, 'aria-pressed': select,
               onClick: () => { setSelect(value => !value); setPicked({}); setPrompt(null) },
             }, select ? GALLERY_ICONS.exit : GALLERY_ICONS.select)))),
-        h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': '画廊筛选' },
-          h(LibraryFilter, { label: '卡片' },
+        h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.2c112fff") ?? "画廊筛选") },
+          h(LibraryFilter, { label: (globalThis.__dshTavernT?.("common.46b64b21") ?? "卡片") },
             h('select', { value: selectedCard, disabled: deleting || !cardOptions.size, onChange: event => {
               setCardScope(event.target.value)
               setConversationScope('')
               resetResultSelection()
             } },
-              h('option', { value: '' }, '全部卡片'),
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("common.2bc64bb8") ?? "全部卡片")),
               [...cardOptions].sort((a, b) => (a[0] === 'unbound') - (b[0] === 'unbound') || a[1].localeCompare(b[1], 'zh'))
                 .map(([key, label]) => h('option', { key, value: key }, label)))),
-          h(LibraryFilter, { label: '对话' },
+          h(LibraryFilter, { label: (globalThis.__dshTavernT?.("viewTabs.00d4cbaf") ?? "对话") },
             h('select', { value: selectedConversation, disabled: deleting || !conversationOptions.size, onChange: event => {
               setConversationScope(event.target.value)
               resetResultSelection()
             } },
-              h('option', { value: '' }, '全部对话'),
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("imageCardGallery.01c43cc6") ?? "全部对话")),
               [...conversationOptions].map(([key, label]) => h('option', { key, value: key }, label))))),
-        select ? h('div', { className: 'dti-gallery-batch', role: 'group', 'aria-label': '批量操作' },
-          galleryButton('全选', { onClick: () => setPicked(Object.fromEntries(flat.filter(entry => !entry.readOnly).map(entry => [entry.key, true]))) }, GALLERY_ICONS.select),
-          galleryButton('取消全选', { onClick: () => setPicked({}) }, GALLERY_ICONS.deselect),
-          galleryButton('导出选中图片（' + pickedCount + '）', {
+        select ? h('div', { className: 'dti-gallery-batch', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("common.eae7c2c8") ?? "批量操作") },
+          galleryButton((globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选"), { onClick: () => setPicked(Object.fromEntries(flat.filter(entry => !entry.readOnly).map(entry => [entry.key, true]))) }, GALLERY_ICONS.select),
+          galleryButton((globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选"), { onClick: () => setPicked({}) }, GALLERY_ICONS.deselect),
+          galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.2542684c", { p0: pickedCount }) : ('导出选中图片（' + pickedCount + '）')), {
             disabled: deleting || Boolean(exporting?.busy) || !pickedCount, onClick: () => void exportEntries(pickedEntries()),
           }, GALLERY_ICONS.download),
-          h(GalleryHoldDelete, { label: '删除（' + pickedCount + '）', disabled: deleting || !pickedCount,
+          h(GalleryHoldDelete, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.7ab00fce", { p0: pickedCount }) : ('删除（' + pickedCount + '）')), disabled: deleting || !pickedCount,
             onDelete: () => deleteEntries(pickedEntries()) }),
-          h('output', { 'aria-label': '已选图片数' }, pickedCount)) : null,
+          h('output', { 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.e778ee26") ?? "已选图片数") }, pickedCount)) : null,
         h('p', { className: 'dti-gallery-summary', 'data-gallery-title': '' }, loading && !flat.length ? '' : title),
         note ? h('p', { role: 'status', className: 'dti-gallery-status' }, note) : null,
         prompt ? h('dialog', {
-          ref: promptDialog, className: 'dti-gallery-prompt', 'aria-label': '图片提示词详情',
+          ref: promptDialog, className: 'dti-gallery-prompt', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.6e38e4f7") ?? "图片提示词详情"),
           onCancel: event => { event.preventDefault(); setPrompt(null) },
         },
-          h('h3', { style: { fontSize: 14, margin: '0 0 6px' } }, '图片提示词'),
+          h('h3', { style: { fontSize: 14, margin: '0 0 6px' } }, (globalThis.__dshTavernT?.("imageCardGallery.d380ee04") ?? "图片提示词")),
           h('div', { className: 'dti-gallery-prompt-bar' },
-            h('div', { className: 'dti-gallery-filters', role: 'group', 'aria-label': '提示词类型' },
-              galleryButton('正面提示词', { 'aria-pressed': prompt.field === 'positive', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'positive') }),
-              galleryButton('负面提示词', { 'aria-pressed': prompt.field === 'negative', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'negative') })),
-            galleryButton('关闭提示词', { onClick: () => setPrompt(null) }, '关闭')),
-          prompt.loading ? h('p', { role: 'status', className: 'dti-gallery-status' }, '正在读取提示词…')
+            h('div', { className: 'dti-gallery-filters', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.f2abe097") ?? "提示词类型") },
+              galleryButton((globalThis.__dshTavernT?.("common.dee4af59") ?? "正面提示词"), { 'aria-pressed': prompt.field === 'positive', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'positive') }),
+              galleryButton((globalThis.__dshTavernT?.("common.0abf4d86") ?? "负面提示词"), { 'aria-pressed': prompt.field === 'negative', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'negative') })),
+            galleryButton((globalThis.__dshTavernT?.("imageCardGallery.05b62e90") ?? "关闭提示词"), { onClick: () => setPrompt(null) }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))),
+          prompt.loading ? h('p', { role: 'status', className: 'dti-gallery-status' }, (globalThis.__dshTavernT?.("common.e15da665") ?? "正在读取提示词…"))
             : prompt.text ? h(React.Fragment, null,
-              h('textarea', { 'aria-label': prompt.field === 'negative' ? '完整负面提示词' : '完整正面提示词', readOnly: true, value: prompt.text, style: promptArea(140) }),
-              galleryButton('复制完整内容', { style: { marginTop: 4 }, onClick: copyPrompt }))
-              : !prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.field === 'negative' ? '这张图没有记录负面提示词' : '这张图没有记录正面提示词') : null,
+              h('textarea', { 'aria-label': prompt.field === 'negative' ? (globalThis.__dshTavernT?.("imageCardGallery.957efa51") ?? "完整负面提示词") : (globalThis.__dshTavernT?.("imageCardGallery.5810fc2f") ?? "完整正面提示词"), readOnly: true, value: prompt.text, style: promptArea(140) }),
+              galleryButton((globalThis.__dshTavernT?.("imageCardGallery.ead2e1b4") ?? "复制完整内容"), { style: { marginTop: 4 }, onClick: copyPrompt }))
+              : !prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.field === 'negative' ? (globalThis.__dshTavernT?.("imageCardGallery.f6633748") ?? "这张图没有记录负面提示词") : (globalThis.__dshTavernT?.("imageCardGallery.211939c4") ?? "这张图没有记录正面提示词")) : null,
           prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.note) : null) : null,
         exporting ? h('div', { style: { fontSize: 12 } },
           h('p', { role: 'status', style: { margin: 0 } }, exporting.note),
           exporting.failed?.length ? h(React.Fragment, null,
             h('ul', { style: { margin: '4px 0 0 18px', padding: 0 } }, exporting.failed.map(item => h('li', { key: item.entry.key }, (item.entry.label || item.entry.id) + '：' + item.reason))),
-            h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, disabled: Boolean(exporting.busy) || deleting, onClick: () => void exportEntries(exporting.failed.map(item => item.entry)) }, '重试失败项')) : null) : null,
+            h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, disabled: Boolean(exporting.busy) || deleting, onClick: () => void exportEntries(exporting.failed.map(item => item.entry)) }, (globalThis.__dshTavernT?.("imageCardGallery.5fefadf5") ?? "重试失败项"))) : null) : null,
         deleteNote ? h('p', { role: 'status', style: { fontSize: 12, margin: 0 } }, deleteNote) : null,
         flat.length ? h(ProgressiveMasonry, { key: JSON.stringify([view, selectedCard, selectedConversation]), items: flat,
           render: entries => h(MasonryGrid, { pressure: true }, entries.map(tile)) })
           : note ? null : h('p', { className: 'dti-gallery-status' },
-            view === 'favorite' ? '还没有收藏的图片' : '还没有图片。让 Agent 出一张就会出现在这里。'),
+            view === 'favorite' ? (globalThis.__dshTavernT?.("imageCardGallery.4af36e11") ?? "还没有收藏的图片") : (globalThis.__dshTavernT?.("imageCardGallery.f85b4b9b") ?? "还没有图片。让 Agent 出一张就会出现在这里。")),
       )
     }
 
@@ -11247,7 +11247,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             name: 'settings.section',
             id: 'dsh-tavern-image',
             order: 111,
-            label: () => '配图',
+            label: () => (globalThis.__dshTavernT?.("common.27848450") ?? "配图"),
           }, SettingsPanel))
         } catch (error) {
           console.warn('[dsh-tavern-image] 设置页面未注册:', error?.message)
@@ -11304,7 +11304,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 try {
                   await jsonFetch(BASE + '/character-history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ gameId, changeIndex: index, expectedChange }) })
                   if (!requestEpoch.current.isGameCurrent(gameId, gameToken)) return
-                  setNotice('已在当前正文版本记录恢复结果。')
+                  setNotice((globalThis.__dshTavernT?.("imageMain.f90bc6ad") ?? "已在当前正文版本记录恢复结果。"))
                   await refresh()
                 } catch (error) {
                   if (requestEpoch.current.isGameCurrent(gameId, gameToken)) setNotice(String(error?.message ?? error))
@@ -11312,34 +11312,34 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   if (requestEpoch.current.isGameCurrent(gameId, gameToken)) setBusy(false)
                 }
               }
-              if (history.loading || !historyMatchesGame) return h('div', { style: { padding: '16px', color: '#9aa3b2' } }, '正在读取当前剧情线的角色历史…')
-              if (history.available === false) return h('div', { style: { padding: '16px', color: '#9aa3b2', lineHeight: 1.6 } }, history.reason || '角色历史需要 Tavern 插件接口 v2。')
+              if (history.loading || !historyMatchesGame) return h('div', { style: { padding: '16px', color: '#9aa3b2' } }, (globalThis.__dshTavernT?.("imageMain.ff0f5536") ?? "正在读取当前剧情线的角色历史…"))
+              if (history.available === false) return h('div', { style: { padding: '16px', color: '#9aa3b2', lineHeight: 1.6 } }, history.reason || (globalThis.__dshTavernT?.("imageMain.7bf5c651") ?? "角色历史需要 Tavern 插件接口 v2。"))
               const changes = Array.isArray(history.snapshot?.changes) ? history.snapshot.changes : []
               return h('div', { style: { padding: '14px', color: '#e8edf5', overflowY: 'auto', height: '100%', boxSizing: 'border-box' } },
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px' } },
                   h('div', null,
-                    h('div', { style: { fontWeight: 600, fontSize: '14px' } }, '角色视觉历史'),
-                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '4px' } }, '当前剧情线 · 最新快照' + (history.turn ? ' · 第 ' + history.turn + ' 轮' : '')),
+                    h('div', { style: { fontWeight: 600, fontSize: '14px' } }, (globalThis.__dshTavernT?.("imageMain.6ef35739") ?? "角色视觉历史")),
+                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '4px' } }, (globalThis.__dshTavernT?.("imageMain.a6d7d362") ?? "当前剧情线 · 最新快照") + (history.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.1fe6841b", { p0: history.turn }) : (' · 第 ' + history.turn + ' 轮')) : '')),
                   ),
-                  h('button', { type: 'button', onClick: refresh, style: { background: 'transparent', color: 'inherit', border: '1px solid rgba(255,255,255,.2)', borderRadius: '7px', padding: '5px 9px', cursor: 'pointer' } }, '刷新'),
+                  h('button', { type: 'button', onClick: refresh, style: { background: 'transparent', color: 'inherit', border: '1px solid rgba(255,255,255,.2)', borderRadius: '7px', padding: '5px 9px', cursor: 'pointer' } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
                 ),
                 notice ? h('div', { role: 'status', style: { padding: '8px', marginBottom: '10px', borderRadius: '7px', background: 'rgba(84,198,235,.1)', color: '#bfeafa', fontSize: '12px' } }, notice) : null,
                 history.error ? h('div', { role: 'alert', style: { color: '#ff9b9b', fontSize: '12px' } }, history.error) : null,
-                !canRestore ? h('div', { style: { padding: '8px', marginBottom: '10px', borderRadius: '7px', background: 'rgba(255,212,128,.08)', color: '#ffd480', fontSize: '12px', lineHeight: 1.5 } }, '请先完成一轮结算或点击当前消息的生图按钮，确认轮次后再恢复。') : null,
-                !changes.length ? h('div', { style: { color: '#9aa3b2', fontSize: '12px', lineHeight: 1.6 } }, '当前剧情线还没有明确的永久外貌变化记录。') : indexedHistoryChanges(changes).map(({ change, index }) => {
+                !canRestore ? h('div', { style: { padding: '8px', marginBottom: '10px', borderRadius: '7px', background: 'rgba(255,212,128,.08)', color: '#ffd480', fontSize: '12px', lineHeight: 1.5 } }, (globalThis.__dshTavernT?.("imageMain.93dc6ead") ?? "请先完成一轮结算或点击当前消息的生图按钮，确认轮次后再恢复。")) : null,
+                !changes.length ? h('div', { style: { color: '#9aa3b2', fontSize: '12px', lineHeight: 1.6 } }, (globalThis.__dshTavernT?.("imageMain.1b6cb64f") ?? "当前剧情线还没有明确的永久外貌变化记录。")) : indexedHistoryChanges(changes).map(({ change, index }) => {
                   return h('article', { key: change.id + ':' + change.turn + ':' + index, style: { padding: '10px', marginBottom: '8px', border: '1px solid rgba(255,255,255,.12)', borderRadius: '9px', background: 'rgba(255,255,255,.025)' } },
-                    h('div', { style: { fontSize: '12px', fontWeight: 600 } }, (change.name || '角色') + ' · ' + (change.field || '外貌') + ' · 第 ' + (change.turn || '?') + ' 轮'),
-                    change.before ? h('div', { style: { fontSize: '12px', color: '#9aa3b2', marginTop: '6px' } }, '之前：' + change.before) : null,
-                    h('div', { style: { fontSize: '12px', marginTop: '5px' } }, '之后：' + (change.after || '已清除')),
-                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px', lineHeight: 1.5 } }, (change.reason || '剧情明确变化') + (change.at ? ' · ' + new Date(change.at).toLocaleString() : '')),
-                    h('button', { type: 'button', disabled: busy || !canRestore, onClick: () => restore(index, change), style: { marginTop: '8px', background: 'transparent', color: '#bfeafa', border: '1px solid rgba(84,198,235,.35)', borderRadius: '7px', padding: '5px 9px', cursor: busy || !canRestore ? 'default' : 'pointer', opacity: busy || !canRestore ? .45 : 1 } }, '恢复到变化前'),
+                    h('div', { style: { fontSize: '12px', fontWeight: 600 } }, (change.name || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")) + ' · ' + (change.field || (globalThis.__dshTavernT?.("imageMain.325f68a1") ?? "外貌")) + (globalThis.__dshTavernT?.("imageMain.92bfc125") ?? " · 第 ") + (change.turn || '?') + (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮")),
+                    change.before ? h('div', { style: { fontSize: '12px', color: '#9aa3b2', marginTop: '6px' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMain.8cb9c232", { p0: change.before }) : ('之前：' + change.before))) : null,
+                    h('div', { style: { fontSize: '12px', marginTop: '5px' } }, (globalThis.__dshTavernT?.("imageMain.27e1e7d4") ?? "之后：") + (change.after || (globalThis.__dshTavernT?.("imageMain.1214e985") ?? "已清除"))),
+                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px', lineHeight: 1.5 } }, (change.reason || (globalThis.__dshTavernT?.("imageMain.b5a1974c") ?? "剧情明确变化")) + (change.at ? ' · ' + new Date(change.at).toLocaleString() : '')),
+                    h('button', { type: 'button', disabled: busy || !canRestore, onClick: () => restore(index, change), style: { marginTop: '8px', background: 'transparent', color: '#bfeafa', border: '1px solid rgba(84,198,235,.35)', borderRadius: '7px', padding: '5px 9px', cursor: busy || !canRestore ? 'default' : 'pointer', opacity: busy || !canRestore ? .45 : 1 } }, (globalThis.__dshTavernT?.("imageMain.5c501eac") ?? "恢复到变化前")),
                   )
                 }),
                 history.snapshot?.warning ? h('div', { style: { marginTop: '10px', color: '#ffd480', fontSize: '11px' } }, history.snapshot.warning) : null,
               )
             }
             try {
-              const off = ui.registerPanel({ id: 'character-history', title: '角色历史', render: ({ gameId }) => h(CharacterHistoryPanel, { gameId }) })
+              const off = ui.registerPanel({ id: 'character-history', title: (globalThis.__dshTavernT?.("imageMain.2f6824ae") ?? "角色历史"), render: ({ gameId }) => h(CharacterHistoryPanel, { gameId }) })
               owner.effect?.(() => off, 'dsh-tavern-image: character history panel')
             } catch (error) { reportHost('character-history-panel-failed', { error: String(error?.message ?? error).slice(0, 160) }) }
           }
@@ -11347,9 +11347,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             const drawTurn = async context => {
               const body = { gameId: context.gameId, turn: context.turn }
               if (context.instruction !== undefined) {
-                if (typeof context.instruction !== 'string') throw new TypeError('配图要求必须是文本')
+                if (typeof context.instruction !== 'string') throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.644a8a46") ?? "配图要求必须是文本"))
                 const instruction = context.instruction.trim()
-                if (instruction.length > 2000) throw new RangeError('配图要求不能超过 2000 字')
+                if (instruction.length > 2000) throw new RangeError((globalThis.__dshTavernT?.("common.591e0d8c") ?? "配图要求不能超过 2000 字"))
                 if (instruction) body.instruction = instruction
               }
               // 出图要几分钟：提交后按 drawId 轮询到结算，不让一条请求挂到出完。
@@ -11374,12 +11374,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             const runMessageDraw = createMessageDrawRunner(async context => {
               const r = await drawTurn(context)
               if (typeof showToast === 'function') {
-                if (r && r.ok && r.attached) showToast('已提交 ' + r.attached + ' 张，出图后自动插进正文' + (Array.isArray(r.warnings) && r.warnings.length ? '。' + r.warnings.join('；') : ''))
-                else if (r && r.ok && r.skipped) showToast('本轮自动跳过配图：' + (r.reason || '没有合适的画面'))
-                else showToast('生图没出画面：' + ((r && r.error) || '规划没有产出画面'))
+                if (r && r.ok && r.attached) showToast((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMain.b3d517cf", { p0: r.attached, p1: Array.isArray(r.warnings) && r.warnings.length ? '。' + r.warnings.join('；') : '' }) : ('已提交 ' + r.attached + ' 张，出图后自动插进正文' + (Array.isArray(r.warnings) && r.warnings.length ? '。' + r.warnings.join('；') : ''))))
+                else if (r && r.ok && r.skipped) showToast((globalThis.__dshTavernT?.("imageMain.8461301f") ?? "本轮自动跳过配图：") + (r.reason || (globalThis.__dshTavernT?.("imageMain.e1f7385e") ?? "没有合适的画面")))
+                else showToast((globalThis.__dshTavernT?.("imageMain.226d3eda") ?? "生图没出画面：") + ((r && r.error) || (globalThis.__dshTavernT?.("imageMain.85afcb27") ?? "规划没有产出画面")))
               }
               return r
-            }, () => { if (typeof showToast === 'function') showToast('正在提交，等待本轮正文数据…') })
+            }, () => { if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageMain.240e4b10") ?? "正在提交，等待本轮正文数据…")) })
             // Tavern 第 5 版起提供配图按钮和插图卡：本插件只负责出图，界面交给 Tavern。
             const illustrates = typeof ui.registerIllustrator === 'function'
             if (illustrates) {
@@ -11389,14 +11389,14 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                   method: 'POST', headers: { 'content-type': 'application/json' },
                   body: JSON.stringify({ operation, gameId: context.gameId, turn: context.turn, textVersion: context.textVersion,
                     mediaId: context.item.id, jobId: String(data.replacement && data.replacement.jobId || data.jobId || ''), ...extra }),
-                }).then(result => { if (!result || !result.ok) throw new Error(result && result.error || '请求未确认'); return result })
+                }).then(result => { if (!result || !result.ok) throw new Error(result && result.error || (globalThis.__dshTavernT?.("common.719a64cd") ?? "请求未确认")); return result })
               }
               // 进度和结果由 Tavern 显示在这一轮正文里：成功不提示，跳过返回说明，失败抛错。
               const draw = createMessageDrawRunner(async context => {
                 const r = await drawTurn(context)
-                if (r && r.ok && r.attached) return Array.isArray(r.warnings) && r.warnings.length ? { notice: '已配图。' + r.warnings.join('；') } : {}
-                if (r && r.ok && r.skipped) return { notice: '本轮跳过配图：' + (r.reason || '没有合适的画面') }
-                throw new Error('没出画面：' + ((r && r.error) || '规划没有产出画面'))
+                if (r && r.ok && r.attached) return Array.isArray(r.warnings) && r.warnings.length ? { notice: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMain.d53de4bb", { p0: r.warnings.join('；') }) : ('已配图。' + r.warnings.join('；'))) } : {}
+                if (r && r.ok && r.skipped) return { notice: (globalThis.__dshTavernT?.("imageMain.6f97c8d1") ?? "本轮跳过配图：") + (r.reason || (globalThis.__dshTavernT?.("imageMain.e1f7385e") ?? "没有合适的画面")) }
+                throw new Error((globalThis.__dshTavernT?.("imageMain.dc922b6f") ?? "没出画面：") + ((r && r.error) || (globalThis.__dshTavernT?.("imageMain.85afcb27") ?? "规划没有产出画面")))
               })
               let offIllustrator = null
               refreshIllustrator = () => {
@@ -11421,7 +11421,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             } else {
               const off = ui.registerMessageAction({
                 id: 'dsh-tavern-image-draw',
-                label: '🎨 生图',
+                label: (globalThis.__dshTavernT?.("common.cae62aa6") ?? "🎨 生图"),
                 when: context => Boolean(context && context.gameId) && Number(context.turn) > 0,
                 run: runMessageDraw,
               })

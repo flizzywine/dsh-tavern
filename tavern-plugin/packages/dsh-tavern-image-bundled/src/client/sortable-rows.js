@@ -19,7 +19,7 @@
         setSaving(true)
         try {
           if (await onMove(from, to) === false) return
-          setAnnouncement(itemLabel(items[from], from) + '，已移至第 ' + (to + 1) + ' 项')
+          setAnnouncement((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSortableRows.54d12d75", { p0: itemLabel(items[from], from), p1: to + 1 }) : (itemLabel(items[from], from) + '，已移至第 ' + (to + 1) + ' 项')))
           requestAnimationFrame(() => {
             const slot = list.current?.children[to]
             slot?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -71,7 +71,7 @@
         current.row.style.removeProperty('--dti-reorder-y')
         if (current.handle.hasPointerCapture(current.id)) current.handle.releasePointerCapture(current.id)
         if (drop && current.target !== null) void commit(current.from, current.target)
-        if (!drop && current.started) setAnnouncement('已取消排序')
+        if (!drop && current.started) setAnnouncement((globalThis.__dshTavernT?.("imageSortableRows.00028848") ?? "已取消排序"))
       }
 
       React.useEffect(() => () => finish(false), [])
@@ -83,7 +83,7 @@
           const name = itemLabel(item, index)
           const usable = !disabled && !saving && items.length > 1 && (!canMove || items.some((_, to) => allowed(index, to)))
           const dragProps = {
-            title: '拖动排序，或按 Alt + ↑ / ↓',
+            title: (globalThis.__dshTavernT?.("imageSortableRows.ce7d0566") ?? "拖动排序，或按 Alt + ↑ / ↓"),
             'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
             onPointerDown: event => {
               if (drag.current || event.button !== 0 || event.isPrimary === false) return
@@ -137,7 +137,7 @@
             },
           } : h('button', {
             ...dragProps, type: 'button', className: 'dti-reorder-handle', disabled: !usable,
-            'aria-label': '拖动排序 ' + name, onClick: event => event.stopPropagation(),
+            'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSortableRows.3ea59d44", { p0: name }) : ('拖动排序 ' + name)), onClick: event => event.stopPropagation(),
           }, h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'currentColor', 'aria-hidden': true },
             [4, 8, 12].flatMap(y => [6, 10].map(x => h('circle', { key: x + ':' + y, cx: x, cy: y, r: 1 })))))
           return h(Item, { key: itemKey(item, index), className: 'dti-sortable-slot' },

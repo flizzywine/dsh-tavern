@@ -319,7 +319,7 @@ let openImageOverlay = null
             name: 'settings.section',
             id: 'dsh-tavern-image',
             order: 111,
-            label: () => '配图',
+            label: () => (globalThis.__dshTavernT?.("common.27848450") ?? "配图"),
           }, SettingsPanel))
         } catch (error) {
           console.warn('[dsh-tavern-image] 设置页面未注册:', error?.message)
@@ -376,7 +376,7 @@ let openImageOverlay = null
                 try {
                   await jsonFetch(BASE + '/character-history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ gameId, changeIndex: index, expectedChange }) })
                   if (!requestEpoch.current.isGameCurrent(gameId, gameToken)) return
-                  setNotice('已在当前正文版本记录恢复结果。')
+                  setNotice((globalThis.__dshTavernT?.("imageMain.f90bc6ad") ?? "已在当前正文版本记录恢复结果。"))
                   await refresh()
                 } catch (error) {
                   if (requestEpoch.current.isGameCurrent(gameId, gameToken)) setNotice(String(error?.message ?? error))
@@ -384,34 +384,34 @@ let openImageOverlay = null
                   if (requestEpoch.current.isGameCurrent(gameId, gameToken)) setBusy(false)
                 }
               }
-              if (history.loading || !historyMatchesGame) return h('div', { style: { padding: '16px', color: '#9aa3b2' } }, '正在读取当前剧情线的角色历史…')
-              if (history.available === false) return h('div', { style: { padding: '16px', color: '#9aa3b2', lineHeight: 1.6 } }, history.reason || '角色历史需要 Tavern 插件接口 v2。')
+              if (history.loading || !historyMatchesGame) return h('div', { style: { padding: '16px', color: '#9aa3b2' } }, (globalThis.__dshTavernT?.("imageMain.ff0f5536") ?? "正在读取当前剧情线的角色历史…"))
+              if (history.available === false) return h('div', { style: { padding: '16px', color: '#9aa3b2', lineHeight: 1.6 } }, history.reason || (globalThis.__dshTavernT?.("imageMain.7bf5c651") ?? "角色历史需要 Tavern 插件接口 v2。"))
               const changes = Array.isArray(history.snapshot?.changes) ? history.snapshot.changes : []
               return h('div', { style: { padding: '14px', color: '#e8edf5', overflowY: 'auto', height: '100%', boxSizing: 'border-box' } },
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px' } },
                   h('div', null,
-                    h('div', { style: { fontWeight: 600, fontSize: '14px' } }, '角色视觉历史'),
-                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '4px' } }, '当前剧情线 · 最新快照' + (history.turn ? ' · 第 ' + history.turn + ' 轮' : '')),
+                    h('div', { style: { fontWeight: 600, fontSize: '14px' } }, (globalThis.__dshTavernT?.("imageMain.6ef35739") ?? "角色视觉历史")),
+                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '4px' } }, (globalThis.__dshTavernT?.("imageMain.a6d7d362") ?? "当前剧情线 · 最新快照") + (history.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.1fe6841b", { p0: history.turn }) : (' · 第 ' + history.turn + ' 轮')) : '')),
                   ),
-                  h('button', { type: 'button', onClick: refresh, style: { background: 'transparent', color: 'inherit', border: '1px solid rgba(255,255,255,.2)', borderRadius: '7px', padding: '5px 9px', cursor: 'pointer' } }, '刷新'),
+                  h('button', { type: 'button', onClick: refresh, style: { background: 'transparent', color: 'inherit', border: '1px solid rgba(255,255,255,.2)', borderRadius: '7px', padding: '5px 9px', cursor: 'pointer' } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
                 ),
                 notice ? h('div', { role: 'status', style: { padding: '8px', marginBottom: '10px', borderRadius: '7px', background: 'rgba(84,198,235,.1)', color: '#bfeafa', fontSize: '12px' } }, notice) : null,
                 history.error ? h('div', { role: 'alert', style: { color: '#ff9b9b', fontSize: '12px' } }, history.error) : null,
-                !canRestore ? h('div', { style: { padding: '8px', marginBottom: '10px', borderRadius: '7px', background: 'rgba(255,212,128,.08)', color: '#ffd480', fontSize: '12px', lineHeight: 1.5 } }, '请先完成一轮结算或点击当前消息的生图按钮，确认轮次后再恢复。') : null,
-                !changes.length ? h('div', { style: { color: '#9aa3b2', fontSize: '12px', lineHeight: 1.6 } }, '当前剧情线还没有明确的永久外貌变化记录。') : indexedHistoryChanges(changes).map(({ change, index }) => {
+                !canRestore ? h('div', { style: { padding: '8px', marginBottom: '10px', borderRadius: '7px', background: 'rgba(255,212,128,.08)', color: '#ffd480', fontSize: '12px', lineHeight: 1.5 } }, (globalThis.__dshTavernT?.("imageMain.93dc6ead") ?? "请先完成一轮结算或点击当前消息的生图按钮，确认轮次后再恢复。")) : null,
+                !changes.length ? h('div', { style: { color: '#9aa3b2', fontSize: '12px', lineHeight: 1.6 } }, (globalThis.__dshTavernT?.("imageMain.1b6cb64f") ?? "当前剧情线还没有明确的永久外貌变化记录。")) : indexedHistoryChanges(changes).map(({ change, index }) => {
                   return h('article', { key: change.id + ':' + change.turn + ':' + index, style: { padding: '10px', marginBottom: '8px', border: '1px solid rgba(255,255,255,.12)', borderRadius: '9px', background: 'rgba(255,255,255,.025)' } },
-                    h('div', { style: { fontSize: '12px', fontWeight: 600 } }, (change.name || '角色') + ' · ' + (change.field || '外貌') + ' · 第 ' + (change.turn || '?') + ' 轮'),
-                    change.before ? h('div', { style: { fontSize: '12px', color: '#9aa3b2', marginTop: '6px' } }, '之前：' + change.before) : null,
-                    h('div', { style: { fontSize: '12px', marginTop: '5px' } }, '之后：' + (change.after || '已清除')),
-                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px', lineHeight: 1.5 } }, (change.reason || '剧情明确变化') + (change.at ? ' · ' + new Date(change.at).toLocaleString() : '')),
-                    h('button', { type: 'button', disabled: busy || !canRestore, onClick: () => restore(index, change), style: { marginTop: '8px', background: 'transparent', color: '#bfeafa', border: '1px solid rgba(84,198,235,.35)', borderRadius: '7px', padding: '5px 9px', cursor: busy || !canRestore ? 'default' : 'pointer', opacity: busy || !canRestore ? .45 : 1 } }, '恢复到变化前'),
+                    h('div', { style: { fontSize: '12px', fontWeight: 600 } }, (change.name || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")) + ' · ' + (change.field || (globalThis.__dshTavernT?.("imageMain.325f68a1") ?? "外貌")) + (globalThis.__dshTavernT?.("imageMain.92bfc125") ?? " · 第 ") + (change.turn || '?') + (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮")),
+                    change.before ? h('div', { style: { fontSize: '12px', color: '#9aa3b2', marginTop: '6px' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMain.8cb9c232", { p0: change.before }) : ('之前：' + change.before))) : null,
+                    h('div', { style: { fontSize: '12px', marginTop: '5px' } }, (globalThis.__dshTavernT?.("imageMain.27e1e7d4") ?? "之后：") + (change.after || (globalThis.__dshTavernT?.("imageMain.1214e985") ?? "已清除"))),
+                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px', lineHeight: 1.5 } }, (change.reason || (globalThis.__dshTavernT?.("imageMain.b5a1974c") ?? "剧情明确变化")) + (change.at ? ' · ' + new Date(change.at).toLocaleString() : '')),
+                    h('button', { type: 'button', disabled: busy || !canRestore, onClick: () => restore(index, change), style: { marginTop: '8px', background: 'transparent', color: '#bfeafa', border: '1px solid rgba(84,198,235,.35)', borderRadius: '7px', padding: '5px 9px', cursor: busy || !canRestore ? 'default' : 'pointer', opacity: busy || !canRestore ? .45 : 1 } }, (globalThis.__dshTavernT?.("imageMain.5c501eac") ?? "恢复到变化前")),
                   )
                 }),
                 history.snapshot?.warning ? h('div', { style: { marginTop: '10px', color: '#ffd480', fontSize: '11px' } }, history.snapshot.warning) : null,
               )
             }
             try {
-              const off = ui.registerPanel({ id: 'character-history', title: '角色历史', render: ({ gameId }) => h(CharacterHistoryPanel, { gameId }) })
+              const off = ui.registerPanel({ id: 'character-history', title: (globalThis.__dshTavernT?.("imageMain.2f6824ae") ?? "角色历史"), render: ({ gameId }) => h(CharacterHistoryPanel, { gameId }) })
               owner.effect?.(() => off, 'dsh-tavern-image: character history panel')
             } catch (error) { reportHost('character-history-panel-failed', { error: String(error?.message ?? error).slice(0, 160) }) }
           }
@@ -419,9 +419,9 @@ let openImageOverlay = null
             const drawTurn = async context => {
               const body = { gameId: context.gameId, turn: context.turn }
               if (context.instruction !== undefined) {
-                if (typeof context.instruction !== 'string') throw new TypeError('配图要求必须是文本')
+                if (typeof context.instruction !== 'string') throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.644a8a46") ?? "配图要求必须是文本"))
                 const instruction = context.instruction.trim()
-                if (instruction.length > 2000) throw new RangeError('配图要求不能超过 2000 字')
+                if (instruction.length > 2000) throw new RangeError((globalThis.__dshTavernT?.("common.591e0d8c") ?? "配图要求不能超过 2000 字"))
                 if (instruction) body.instruction = instruction
               }
               // 出图要几分钟：提交后按 drawId 轮询到结算，不让一条请求挂到出完。
@@ -446,12 +446,12 @@ let openImageOverlay = null
             const runMessageDraw = createMessageDrawRunner(async context => {
               const r = await drawTurn(context)
               if (typeof showToast === 'function') {
-                if (r && r.ok && r.attached) showToast('已提交 ' + r.attached + ' 张，出图后自动插进正文' + (Array.isArray(r.warnings) && r.warnings.length ? '。' + r.warnings.join('；') : ''))
-                else if (r && r.ok && r.skipped) showToast('本轮自动跳过配图：' + (r.reason || '没有合适的画面'))
-                else showToast('生图没出画面：' + ((r && r.error) || '规划没有产出画面'))
+                if (r && r.ok && r.attached) showToast((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMain.b3d517cf", { p0: r.attached, p1: Array.isArray(r.warnings) && r.warnings.length ? '。' + r.warnings.join('；') : '' }) : ('已提交 ' + r.attached + ' 张，出图后自动插进正文' + (Array.isArray(r.warnings) && r.warnings.length ? '。' + r.warnings.join('；') : ''))))
+                else if (r && r.ok && r.skipped) showToast((globalThis.__dshTavernT?.("imageMain.8461301f") ?? "本轮自动跳过配图：") + (r.reason || (globalThis.__dshTavernT?.("imageMain.e1f7385e") ?? "没有合适的画面")))
+                else showToast((globalThis.__dshTavernT?.("imageMain.226d3eda") ?? "生图没出画面：") + ((r && r.error) || (globalThis.__dshTavernT?.("imageMain.85afcb27") ?? "规划没有产出画面")))
               }
               return r
-            }, () => { if (typeof showToast === 'function') showToast('正在提交，等待本轮正文数据…') })
+            }, () => { if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageMain.240e4b10") ?? "正在提交，等待本轮正文数据…")) })
             // Tavern 第 5 版起提供配图按钮和插图卡：本插件只负责出图，界面交给 Tavern。
             const illustrates = typeof ui.registerIllustrator === 'function'
             if (illustrates) {
@@ -461,14 +461,14 @@ let openImageOverlay = null
                   method: 'POST', headers: { 'content-type': 'application/json' },
                   body: JSON.stringify({ operation, gameId: context.gameId, turn: context.turn, textVersion: context.textVersion,
                     mediaId: context.item.id, jobId: String(data.replacement && data.replacement.jobId || data.jobId || ''), ...extra }),
-                }).then(result => { if (!result || !result.ok) throw new Error(result && result.error || '请求未确认'); return result })
+                }).then(result => { if (!result || !result.ok) throw new Error(result && result.error || (globalThis.__dshTavernT?.("common.719a64cd") ?? "请求未确认")); return result })
               }
               // 进度和结果由 Tavern 显示在这一轮正文里：成功不提示，跳过返回说明，失败抛错。
               const draw = createMessageDrawRunner(async context => {
                 const r = await drawTurn(context)
-                if (r && r.ok && r.attached) return Array.isArray(r.warnings) && r.warnings.length ? { notice: '已配图。' + r.warnings.join('；') } : {}
-                if (r && r.ok && r.skipped) return { notice: '本轮跳过配图：' + (r.reason || '没有合适的画面') }
-                throw new Error('没出画面：' + ((r && r.error) || '规划没有产出画面'))
+                if (r && r.ok && r.attached) return Array.isArray(r.warnings) && r.warnings.length ? { notice: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMain.d53de4bb", { p0: r.warnings.join('；') }) : ('已配图。' + r.warnings.join('；'))) } : {}
+                if (r && r.ok && r.skipped) return { notice: (globalThis.__dshTavernT?.("imageMain.6f97c8d1") ?? "本轮跳过配图：") + (r.reason || (globalThis.__dshTavernT?.("imageMain.e1f7385e") ?? "没有合适的画面")) }
+                throw new Error((globalThis.__dshTavernT?.("imageMain.dc922b6f") ?? "没出画面：") + ((r && r.error) || (globalThis.__dshTavernT?.("imageMain.85afcb27") ?? "规划没有产出画面")))
               })
               let offIllustrator = null
               refreshIllustrator = () => {
@@ -493,7 +493,7 @@ let openImageOverlay = null
             } else {
               const off = ui.registerMessageAction({
                 id: 'dsh-tavern-image-draw',
-                label: '🎨 生图',
+                label: (globalThis.__dshTavernT?.("common.cae62aa6") ?? "🎨 生图"),
                 when: context => Boolean(context && context.gameId) && Number(context.turn) > 0,
                 run: runMessageDraw,
               })

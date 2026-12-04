@@ -1570,7 +1570,7 @@
 				component: props => React.createElement(TavernBackgroundTasksTab, { sessionId: props.scope.sessionId,
                     openAgent: async id => {
                         try { await createSessionCompat(ctx.sessions, ctx.get("uiWorkspace")).open(id); }
-                        catch (error) { tavernErrorHub.report("打开后台子智能体", error); }
+                        catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.0dda3021") ?? "打开后台子智能体"), error); }
                     } }) }), "dsh-tavern: background tasks tab");
 			ctx.effect(() => slots.inject("conversation.chat.assistant-actions", () => slots.register(
 				{ name: "conversation.chat.assistant-actions", id: "dsh-tavern-rollback-to", order: 19, inject: function (sessionId) { return { sessionId: sessionId }; } },

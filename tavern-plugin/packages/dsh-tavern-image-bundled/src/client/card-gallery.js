@@ -100,7 +100,7 @@
   100% { transform: scale(1); }
 }
 `
-    const GALLERY_VIEWS = [['play', '游玩画廊', 'play'], ['card', '卡片画廊', 'cards'], ['favorite', '收藏', 'heart']]
+    const GALLERY_VIEWS = [['play', (globalThis.__dshTavernT?.("imageCardGallery.2969eb20") ?? "游玩画廊"), 'play'], ['card', (globalThis.__dshTavernT?.("imageCardGallery.635c8a15") ?? "卡片画廊"), 'cards'], ['favorite', (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), 'heart']]
     function galleryIcon(name, ...paths) {
       return h('svg', {
         className: 'dti-gallery-' + name, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8,
@@ -168,7 +168,7 @@
       }
       return h(React.Fragment, null, galleryButton(label, {
         className: 'dti-gallery-action dti-gallery-danger dti-gallery-hold-delete', disabled,
-        title: '按住半秒删除', 'aria-describedby': hintId,
+        title: (globalThis.__dshTavernT?.("imageCardGallery.6e04232a") ?? "按住半秒删除"), 'aria-describedby': hintId,
         'data-holding': holding ? '' : undefined, 'data-armed': armed ? '' : undefined,
         onPointerDown(event) {
           if (!event.isPrimary || event.button !== 0 || active.current) return
@@ -206,7 +206,7 @@
         },
       }, GALLERY_ICONS.delete),
       h('span', { id: hintId, role: 'status', className: 'dti-gallery-hold-hint' },
-        armed ? '再次激活确认删除' : '按住半秒删除'))
+        armed ? (globalThis.__dshTavernT?.("imageCardGallery.10f14a76") ?? "再次激活确认删除") : (globalThis.__dshTavernT?.("imageCardGallery.6e04232a") ?? "按住半秒删除")))
     }
 
     function GalleryViewNavigation({ view, deleting, switchView }) {
@@ -232,7 +232,7 @@
         return () => observer.disconnect()
       }, [view, visible])
       return h('div', {
-        ref: nav, className: 'dti-gallery-views', role: 'group', 'aria-label': '画廊视图',
+        ref: nav, className: 'dti-gallery-views', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.3ae2de7c") ?? "画廊视图"),
         onPointerLeave: () => { setPreview(''); nav.current?.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([key]) => key === view))) },
       }, GALLERY_VIEWS.map(([key, label, icon]) => galleryButton(label, {
         key, 'data-gallery-view': key, 'aria-pressed': view === key, disabled: deleting,
@@ -297,7 +297,7 @@
         menu.addEventListener('toggle', onToggle)
         return () => { stop(); menu.removeEventListener('toggle', onToggle) }
       }, [fallback, hasActions, popover])
-      const menuLabel = '图片操作 ' + entry.label
+      const menuLabel = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.6c14fa1e", { p0: entry.label }) : ('图片操作 ' + entry.label))
       const more = h('span', { 'aria-hidden': true }, '⋯')
       const menu = h('div', {
         className: 'dti-gallery-menu', role: 'group', 'aria-label': menuLabel,
@@ -327,13 +327,13 @@
               reveal(true)
             } else onPreview(event)
           },
-          'aria-label': (selecting ? '选择 ' : '查看大图 ') + entry.label,
+          'aria-label': (selecting ? (globalThis.__dshTavernT?.("regexLibrary.63b2603c") ?? "选择 ") : (globalThis.__dshTavernT?.("imageCardGallery.aeb90ba2") ?? "查看大图 ")) + entry.label,
           'aria-pressed': selecting ? selected : undefined,
           onContextMenu: actions.length ? event => { event.preventDefault(); trigger.current?.click() } : undefined,
         },
           thumbnail ? h('img', { key: thumbnail, src: thumbnail, alt: entry.alt || entry.label, loading: 'lazy', decoding: 'async',
             onError: () => setFailedImage({ url: entry.url, fallback: thumbnail === entry.fallbackUrl ? '' : entry.fallbackUrl }) })
-            : h('span', { className: 'dti-gallery-missing' }, '图片暂不可用'),
+            : h('span', { className: 'dti-gallery-missing' }, (globalThis.__dshTavernT?.("imageCardGallery.997b964d") ?? "图片暂不可用")),
           selecting ? h('span', { className: 'dti-gallery-check', 'aria-hidden': true }, selected ? '✓' : '') : null),
         selecting ? null : h('footer', { className: 'dti-gallery-tile-footer' },
           h('div', { className: 'dti-gallery-title' },
@@ -342,8 +342,8 @@
           actions.length ? h('div', { className: 'dti-gallery-card-actions' },
             quickActions,
             h('div', { className: 'dti-gallery-action-set' }, popover
-              ? h(React.Fragment, null, galleryButton(menuLabel, { ref: trigger, popoverTarget: id, title: '图片操作' }, more), menu)
-              : h('details', null, h('summary', { ref: trigger, className: 'dti-gallery-action', 'aria-label': menuLabel, title: '图片操作' }, more), menu))) : null),
+              ? h(React.Fragment, null, galleryButton(menuLabel, { ref: trigger, popoverTarget: id, title: (globalThis.__dshTavernT?.("common.d71a4f50") ?? "图片操作") }, more), menu)
+              : h('details', null, h('summary', { ref: trigger, className: 'dti-gallery-action', 'aria-label': menuLabel, title: (globalThis.__dshTavernT?.("common.d71a4f50") ?? "图片操作") }, more), menu))) : null),
       )
     }
 
@@ -365,7 +365,7 @@
       const [games, setGames] = useState({})
       const [cardScope, setCardScope] = useState('')
       const [conversationScope, setConversationScope] = useState('')
-      const [note, setNote] = useState('读取中…')
+      const [note, setNote] = useState((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
       const [tick, setTick] = useState(0)
       const [select, setSelect] = useState(false)
       const [picked, setPicked] = useState({})
@@ -389,7 +389,7 @@
       React.useEffect(() => {
         if (view === 'card') return undefined
         let alive = true
-        setNote('读取中…')
+        setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
         jsonFetch(BASE + '/history?source=play&gallery=' + (view === 'favorite' ? 'favorite' : '')).then(result => {
           if (!alive) return
           const list = Array.isArray(result?.jobs) ? result.jobs : []
@@ -399,7 +399,7 @@
         }, error => {
           if (!alive) return
           setJobs([])
-          setNote('读不到：' + (error?.message ?? error))
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.e362edb7", { p0: error?.message ?? error }) : ('读不到：' + (error?.message ?? error))))
           reportHost('history-fail', {
             name: String(error?.name ?? ''),
             msg: String(error?.message ?? error),
@@ -414,7 +414,7 @@
       React.useEffect(() => {
         if (view === 'play') return undefined
         let alive = true
-        setNote('读取中…')
+        setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
         jsonFetch(CARD_GALLERY_API + '/gallery').then(value => {
           if (!alive) return
           setCards(Array.isArray(value?.items) ? value.items : [])
@@ -422,7 +422,7 @@
         }, error => {
           if (!alive) return
           setCards([])
-          setNote('读不到卡片画廊：' + (error?.message ?? error))
+          setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.e33b7266", { p0: error?.message ?? error }) : ('读不到卡片画廊：' + (error?.message ?? error))))
         })
         return () => { alive = false }
       }, [view, tick, revision])
@@ -465,9 +465,9 @@
         .map(job => ({
           key: 'play:' + job.id, source: 'play', id: job.id, job,
           url: galleryImageUrl(job.id),
-          label: job.label || '未命名',
-          alt: job.label || '图',
-          caption: job.label || '未命名',
+          label: job.label || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
+          alt: job.label || (globalThis.__dshTavernT?.("imageCardGallery.611a6500") ?? "图"),
+          caption: job.label || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
           meta: job.size,
           captionTitle: '',
           favorite: job.favorite === true,
@@ -476,16 +476,16 @@
           readOnly: false,
         }))
       const cardEntries = (view === 'play' ? [] : (cards ?? []).filter(item => item && item.id && visible(item))).map(item => {
-        const label = [item.preset || '默认画风', item.size].filter(Boolean).join(' · ')
+        const label = [item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), item.size].filter(Boolean).join(' · ')
         return {
           key: 'card:' + item.id, source: 'card', id: item.id, item,
           url: cardGalleryImageSource(item.url),
           fallbackUrl: item.jobId || /^card-[a-f0-9-]{36}$/i.test(item.id) ? galleryImageUrl(item.jobId || item.id) : '',
           label,
           alt: label,
-          caption: item.preset || '默认画风',
+          caption: item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"),
           meta: item.size,
-          captionTitle: [item.preset || '默认画风', item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
+          captionTitle: [item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
           favorite: item.favorite === true,
           at: Number(item.at) || 0,
           scopeKey: 'card:' + (item.session || ''),
@@ -495,9 +495,9 @@
       const legacyEntries = (view === 'play' ? legacy : []).map(item => ({
         key: 'legacy:' + item.url, source: 'legacy', id: String(item.url),
         url: item.url,
-        label: item.description || '插图',
-        alt: item.description || '插图',
-        caption: '第 ' + item.turn + ' 轮 · 早期插图',
+        label: item.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
+        alt: item.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
+        caption: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.c1dc0bd4", { p0: item.turn }) : ('第 ' + item.turn + ' 轮 · 早期插图')),
         captionTitle: item.description || '',
         favorite: false,
         at: Number(item.createdAt) || 0,
@@ -521,12 +521,12 @@
           const cardKey = cardPath ? 'path:' + cardPath : cardName ? 'name:' + cardName : 'unbound'
           scopes.set(entry.scopeKey, {
             cardKey,
-            cardName: cardName || (cardPath ? '未命名卡片' : '未归属卡片'),
+            cardName: cardName || (cardPath ? (globalThis.__dshTavernT?.("common.1e0561cb") ?? "未命名卡片") : (globalThis.__dshTavernT?.("imageCardGallery.df4450d6") ?? "未归属卡片")),
             conversationKey: session ? 'session:' + session : entry.scopeKey,
             title: (typeof metadata === 'string' ? metadata : metadata?.title || metadata?.name) || '',
             fallbackTitle: source === 'card'
-              ? (session ? '未命名工作台会话' : '未归属会话')
-              : session ? '未找到对话' : source === 'legacy' ? '早期插图' : '未归属对话',
+              ? (session ? (globalThis.__dshTavernT?.("imageCardGallery.96184c5c") ?? "未命名工作台会话") : (globalThis.__dshTavernT?.("imageCardGallery.e6e5a8e5") ?? "未归属会话"))
+              : session ? (globalThis.__dshTavernT?.("imageCardGallery.798796a9") ?? "未找到对话") : source === 'legacy' ? (globalThis.__dshTavernT?.("imageCardGallery.e841f79d") ?? "早期插图") : (globalThis.__dshTavernT?.("imageCardGallery.170d6b60") ?? "未归属对话"),
           })
         }
         const scope = scopes.get(entry.scopeKey)
@@ -537,7 +537,7 @@
       const selectedCard = cardOptions.has(cardScope) ? cardScope : ''
       const cardScopes = [...scopes.values()].filter(scope => !selectedCard || scope.cardKey === selectedCard)
       const conversationOptions = new Map(cardScopes.map(scope => [
-        scope.conversationKey, (scope.title || scope.fallbackTitle) + (scope.deleted ? '（已删除）' : ''),
+        scope.conversationKey, (scope.title || scope.fallbackTitle) + (scope.deleted ? (globalThis.__dshTavernT?.("imageCardGallery.becd43c3") ?? "（已删除）") : ''),
       ]))
       const selectedConversation = conversationOptions.has(conversationScope) ? conversationScope : ''
       const flat = entries.filter(entry => {
@@ -556,7 +556,7 @@
         setCardScope(''); setConversationScope('')
         resetResultSelection()
         setExporting(null)
-        setNote('读取中…')
+        setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
       }
 
       function preview(entry, trigger) {
@@ -564,7 +564,7 @@
         const images = flat.map(item => ({ url: item.url || item.fallbackUrl, alt: item.alt || item.label,
           key: item.key, fallbackUrl: item.url ? item.fallbackUrl : undefined }))
         const index = entry ? Math.max(0, flat.findIndex(item => item.key === entry.key)) : 0
-        const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || '图片预览'
+        const title = GALLERY_VIEWS.find(([key]) => key === view)?.[1] || (globalThis.__dshTavernT?.("common.feabb054") ?? "图片预览")
         const source = trigger?.querySelector('img')
         const fallback = images[index]?.fallbackUrl
         if (source?.naturalWidth && fallback && (fallback === source.currentSrc || fallback === source.getAttribute('src'))) {
@@ -594,14 +594,14 @@
           }
         } else if (!keys.some(key => typeof detail?.[key] === 'string')) {
           detail = await readJob(entry.id)
-          if (!detail) throw new Error('没有找到这张图的记录')
+          if (!detail) throw new Error((globalThis.__dshTavernT?.("imageCardGallery.5d9cca36") ?? "没有找到这张图的记录"))
         }
         base ??= keys.map(key => detail?.[key]).find(value => typeof value === 'string')
         const characters = Array.isArray(detail?.submittedCharacters) ? detail.submittedCharacters : []
         const roles = characters.map((character, index) => {
           const text = character?.[negative ? 'uc' : 'prompt']
           if (!text) return ''
-          return '角色 ' + (index + 1) + (character.centers ? '（位置 ' + character.centers + '）' : '') + '\n' + text
+          return (globalThis.__dshTavernT?.("imageCardGallery.7583a27c") ?? "角色 ") + (index + 1) + (character.centers ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.9804f975", { p0: character.centers }) : ('（位置 ' + character.centers + '）')) : '') + '\n' + text
         }).filter(Boolean)
         return [base, ...roles].filter(Boolean).join('\n\n')
       }
@@ -612,7 +612,7 @@
           const text = await readPrompt(entry, field)
           setPrompt(current => current?.key === entry.key && current.field === field ? { ...current, text, loading: false } : current)
         } catch (error) {
-          setPrompt(current => current?.key === entry.key && current.field === field ? { ...current, loading: false, note: '读取失败：' + (error?.message ?? error) } : current)
+          setPrompt(current => current?.key === entry.key && current.field === field ? { ...current, loading: false, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: error?.message ?? error }) : ('读取失败：' + (error?.message ?? error))) } : current)
         }
       }
 
@@ -621,9 +621,9 @@
         if (!current?.text) return
         try {
           await navigator.clipboard.writeText(current.text)
-          setPrompt(value => value === current ? { ...value, note: '已复制完整提示词' } : value)
+          setPrompt(value => value === current ? { ...value, note: (globalThis.__dshTavernT?.("imageCardGallery.b4bb057c") ?? "已复制完整提示词") } : value)
         } catch {
-          setPrompt(value => value === current ? { ...value, note: '复制失败，请选中下方内容手动复制' } : value)
+          setPrompt(value => value === current ? { ...value, note: (globalThis.__dshTavernT?.("imageCardGallery.06f128b3") ?? "复制失败，请选中下方内容手动复制") } : value)
         }
       }
 
@@ -645,11 +645,11 @@
               body: JSON.stringify({ id: entry.id, operation }),
             })
           const updated = entry.source === 'card' ? response?.item : response?.job
-          if (!updated) throw new Error('未收到画廊操作结果')
+          if (!updated) throw new Error((globalThis.__dshTavernT?.("imageCardGallery.e62d17e0") ?? "未收到画廊操作结果"))
           absorb(entry, updated)
           return true
         } catch (error) {
-          showToast?.('画廊操作失败：' + (error?.message ?? error), 'fail')
+          showToast?.((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.2067f300", { p0: error?.message ?? error }) : ('画廊操作失败：' + (error?.message ?? error))), 'fail')
           return false
         }
       }
@@ -659,23 +659,23 @@
       // 导出：两档来源各用自己的地址，选中几张就存几张。
       async function exportEntries(targets) {
         if (!targets.length || exporting?.busy) return
-        setExporting({ busy: true, note: '正在准备导出…' })
+        setExporting({ busy: true, note: (globalThis.__dshTavernT?.("transfer.91783c47") ?? "正在准备导出…") })
         try {
           const saver = await createGalleryImageSaver()
           const failed = []
-          const action = saver.directory ? '保存' : '发起下载'
+          const action = saver.directory ? (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存") : (globalThis.__dshTavernT?.("imageCardGallery.190fc6b0") ?? "发起下载")
           for (const [index, entry] of targets.entries()) {
-            setExporting({ busy: true, note: '正在' + action + '第 ' + (index + 1) + ' / ' + targets.length + ' 张图片…' })
+            setExporting({ busy: true, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.7c03800e", { p0: action, p1: index + 1, p2: targets.length }) : ('正在' + action + '第 ' + (index + 1) + ' / ' + targets.length + ' 张图片…')) })
             try { await saver.save({ url: entry.url, label: entry.label }) } catch (error) { failed.push({ entry, reason: error?.message ?? String(error) }) }
           }
           const count = targets.length - failed.length
-          const completed = saver.directory ? '已保存 ' + count + ' 张图片' : '已发起 ' + count + ' 张图片的下载'
-          const failure = failed.length ? '，' + failed.length + ' 张失败' : ''
-          const hint = !saver.directory && count ? '。请在浏览器下载列表查看，如有提示请允许多文件下载。' : ''
+          const completed = saver.directory ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.41ea8783", { p0: count }) : ('已保存 ' + count + ' 张图片')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.02b65882", { p0: count }) : ('已发起 ' + count + ' 张图片的下载'))
+          const failure = failed.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.a874fb29", { p0: failed.length }) : ('，' + failed.length + ' 张失败')) : ''
+          const hint = !saver.directory && count ? (globalThis.__dshTavernT?.("imageCardGallery.dc622c39") ?? "。请在浏览器下载列表查看，如有提示请允许多文件下载。") : ''
           setExporting({ note: completed + failure + hint, failed })
         } catch (error) {
-          if (error?.name === 'AbortError') setExporting(current => ({ ...current, busy: false, note: '已取消导出' }))
-          else setExporting({ note: '导出失败：' + (error?.message ?? error) })
+          if (error?.name === 'AbortError') setExporting(current => ({ ...current, busy: false, note: (globalThis.__dshTavernT?.("imageCardGallery.c8feb7b4") ?? "已取消导出") }))
+          else setExporting({ note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6bf67c5f", { p0: error?.message ?? error }) : ('导出失败：' + (error?.message ?? error))) })
         }
       }
 
@@ -696,17 +696,17 @@
                 method: 'POST', headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ ids, direct: true }),
               })
-              if (!Array.isArray(response?.deleted)) throw new Error('未收到删除结果')
+              if (!Array.isArray(response?.deleted)) throw new Error((globalThis.__dshTavernT?.("imageCardGallery.c3b85af0") ?? "未收到删除结果"))
               const deleted = new Set(response.deleted)
               removed += deleted.size
               setEntries(list => list && list.filter(entry => !deleted.has(entry.id)))
-              for (const failure of response.failed || []) failures.push(String(failure?.error || '删除失败'))
+              for (const failure of response.failed || []) failures.push(String(failure?.error || (globalThis.__dshTavernT?.("imageCardGallery.72250c59") ?? "删除失败")))
             } catch (error) {
               for (let i = 0; i < ids.length; i++) failures.push(String(error?.message ?? error))
             }
           }
           setPicked({})
-          setDeleteNote('已删除 ' + removed + ' 张图' + (failures.length ? '，' + failures.length + ' 张删除失败：' + failures[0] : ''))
+          setDeleteNote((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + removed + (globalThis.__dshTavernT?.("imageCardGallery.957b8360") ?? " 张图") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.3e127a91", { p0: failures.length, p1: failures[0] }) : ('，' + failures.length + ' 张删除失败：' + failures[0])) : ''))
         } finally {
           setTick(n => n + 1)
           deleteBusy.current = false
@@ -722,17 +722,17 @@
         const action = (label, icon, run) => actions.push({ label: label + ' ' + entry.label, icon, run })
         const quickActions = []
         if (!select && !entry.readOnly) {
-          action('查看提示词', 'prompt', () => showPrompt(entry, 'positive'))
+          action((globalThis.__dshTavernT?.("common.896a3987") ?? "查看提示词"), 'prompt', () => showPrompt(entry, 'positive'))
           if (entry.source === 'play' && typeof openEditorFor === 'function') {
-            action('改提示词重画', 'redraw', () => openEditorFor(entry.id, entry.label))
+            action((globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画"), 'redraw', () => openEditorFor(entry.id, entry.label))
           }
-          if (typeof onEditImage === 'function') action('图生图', 'imageEdit', () => openInEditor(entry))
-          const favoriteLabel = entry.favorite ? '取消收藏' : '收藏'
+          if (typeof onEditImage === 'function') action((globalThis.__dshTavernT?.("imageCardGallery.c66962a2") ?? "图生图"), 'imageEdit', () => openInEditor(entry))
+          const favoriteLabel = entry.favorite ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏")
           quickActions.push(galleryButton(favoriteLabel + ' ' + entry.label, {
             key: 'favorite', title: favoriteLabel, 'aria-pressed': entry.favorite,
             onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite'),
           }, GALLERY_ICONS.heart))
-          quickActions.push(h(GalleryHoldDelete, { key: 'delete', label: '删除 ' + entry.label,
+          quickActions.push(h(GalleryHoldDelete, { key: 'delete', label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.05cefdc5", { p0: entry.label }) : ('删除 ' + entry.label)),
             disabled: deleting, onDelete: () => deleteEntries([entry]) }))
         }
         return h(GalleryTile, {
@@ -743,82 +743,82 @@
         })
       }
 
-      const title = flat.length + ' 张图片' + (legacyEntries.length ? ' · 早期插图 ' + legacyEntries.length + ' 张' : '')
+      const title = flat.length + (globalThis.__dshTavernT?.("imageCardGallery.5d8bb925") ?? " 张图片") + (legacyEntries.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.a6da5b33", { p0: legacyEntries.length }) : (' · 早期插图 ' + legacyEntries.length + ' 张')) : '')
       const pickedCount = pickedEntries().length
       // 只有当前视图的来源会影响加载状态。
       const loading = view === 'card' ? cards === null : view === 'play' ? jobs === null : jobs === null || cards === null
       const promptEntry = prompt ? flat.find(entry => entry.key === prompt.key) : null
 
       return h('section', {
-        'aria-label': '图片画廊', className: 'dti-gallery',
+        'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.d7d8862a") ?? "图片画廊"), className: 'dti-gallery',
       },
         h('style', null, GALLERY_CSS),
         h('div', { className: 'dti-gallery-header' },
           h(GalleryViewNavigation, { view, deleting, switchView }),
           h('div', { className: 'dti-gallery-tools' },
-            h('div', { className: 'dti-gallery-actions', role: 'group', 'aria-label': '画廊操作' },
-            galleryButton('刷新', {
+            h('div', { className: 'dti-gallery-actions', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.10ee8e68") ?? "画廊操作") },
+            galleryButton((globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"), {
               'data-gallery-action': 'refresh', disabled: loading && !flat.length,
-              onClick: () => { setNote('读取中…'); setTick(n => n + 1) },
+              onClick: () => { setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…")); setTick(n => n + 1) },
             }, GALLERY_ICONS.refresh),
-            galleryButton('浏览全部', { 'data-gallery-action': 'preview-all', onClick: () => preview(), disabled: !flat.length }, GALLERY_ICONS.preview),
-            galleryButton(select ? '退出批量' : '批量选择', {
+            galleryButton((globalThis.__dshTavernT?.("imageCardGallery.295a2159") ?? "浏览全部"), { 'data-gallery-action': 'preview-all', onClick: () => preview(), disabled: !flat.length }, GALLERY_ICONS.preview),
+            galleryButton(select ? (globalThis.__dshTavernT?.("imageCardGallery.7bc539e0") ?? "退出批量") : (globalThis.__dshTavernT?.("imageCardGallery.3f7bfda7") ?? "批量选择"), {
               'data-gallery-action': 'select', disabled: deleting, 'aria-pressed': select,
               onClick: () => { setSelect(value => !value); setPicked({}); setPrompt(null) },
             }, select ? GALLERY_ICONS.exit : GALLERY_ICONS.select)))),
-        h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': '画廊筛选' },
-          h(LibraryFilter, { label: '卡片' },
+        h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.2c112fff") ?? "画廊筛选") },
+          h(LibraryFilter, { label: (globalThis.__dshTavernT?.("common.46b64b21") ?? "卡片") },
             h('select', { value: selectedCard, disabled: deleting || !cardOptions.size, onChange: event => {
               setCardScope(event.target.value)
               setConversationScope('')
               resetResultSelection()
             } },
-              h('option', { value: '' }, '全部卡片'),
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("common.2bc64bb8") ?? "全部卡片")),
               [...cardOptions].sort((a, b) => (a[0] === 'unbound') - (b[0] === 'unbound') || a[1].localeCompare(b[1], 'zh'))
                 .map(([key, label]) => h('option', { key, value: key }, label)))),
-          h(LibraryFilter, { label: '对话' },
+          h(LibraryFilter, { label: (globalThis.__dshTavernT?.("viewTabs.00d4cbaf") ?? "对话") },
             h('select', { value: selectedConversation, disabled: deleting || !conversationOptions.size, onChange: event => {
               setConversationScope(event.target.value)
               resetResultSelection()
             } },
-              h('option', { value: '' }, '全部对话'),
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("imageCardGallery.01c43cc6") ?? "全部对话")),
               [...conversationOptions].map(([key, label]) => h('option', { key, value: key }, label))))),
-        select ? h('div', { className: 'dti-gallery-batch', role: 'group', 'aria-label': '批量操作' },
-          galleryButton('全选', { onClick: () => setPicked(Object.fromEntries(flat.filter(entry => !entry.readOnly).map(entry => [entry.key, true]))) }, GALLERY_ICONS.select),
-          galleryButton('取消全选', { onClick: () => setPicked({}) }, GALLERY_ICONS.deselect),
-          galleryButton('导出选中图片（' + pickedCount + '）', {
+        select ? h('div', { className: 'dti-gallery-batch', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("common.eae7c2c8") ?? "批量操作") },
+          galleryButton((globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选"), { onClick: () => setPicked(Object.fromEntries(flat.filter(entry => !entry.readOnly).map(entry => [entry.key, true]))) }, GALLERY_ICONS.select),
+          galleryButton((globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选"), { onClick: () => setPicked({}) }, GALLERY_ICONS.deselect),
+          galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.2542684c", { p0: pickedCount }) : ('导出选中图片（' + pickedCount + '）')), {
             disabled: deleting || Boolean(exporting?.busy) || !pickedCount, onClick: () => void exportEntries(pickedEntries()),
           }, GALLERY_ICONS.download),
-          h(GalleryHoldDelete, { label: '删除（' + pickedCount + '）', disabled: deleting || !pickedCount,
+          h(GalleryHoldDelete, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.7ab00fce", { p0: pickedCount }) : ('删除（' + pickedCount + '）')), disabled: deleting || !pickedCount,
             onDelete: () => deleteEntries(pickedEntries()) }),
-          h('output', { 'aria-label': '已选图片数' }, pickedCount)) : null,
+          h('output', { 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.e778ee26") ?? "已选图片数") }, pickedCount)) : null,
         h('p', { className: 'dti-gallery-summary', 'data-gallery-title': '' }, loading && !flat.length ? '' : title),
         note ? h('p', { role: 'status', className: 'dti-gallery-status' }, note) : null,
         prompt ? h('dialog', {
-          ref: promptDialog, className: 'dti-gallery-prompt', 'aria-label': '图片提示词详情',
+          ref: promptDialog, className: 'dti-gallery-prompt', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.6e38e4f7") ?? "图片提示词详情"),
           onCancel: event => { event.preventDefault(); setPrompt(null) },
         },
-          h('h3', { style: { fontSize: 14, margin: '0 0 6px' } }, '图片提示词'),
+          h('h3', { style: { fontSize: 14, margin: '0 0 6px' } }, (globalThis.__dshTavernT?.("imageCardGallery.d380ee04") ?? "图片提示词")),
           h('div', { className: 'dti-gallery-prompt-bar' },
-            h('div', { className: 'dti-gallery-filters', role: 'group', 'aria-label': '提示词类型' },
-              galleryButton('正面提示词', { 'aria-pressed': prompt.field === 'positive', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'positive') }),
-              galleryButton('负面提示词', { 'aria-pressed': prompt.field === 'negative', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'negative') })),
-            galleryButton('关闭提示词', { onClick: () => setPrompt(null) }, '关闭')),
-          prompt.loading ? h('p', { role: 'status', className: 'dti-gallery-status' }, '正在读取提示词…')
+            h('div', { className: 'dti-gallery-filters', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.f2abe097") ?? "提示词类型") },
+              galleryButton((globalThis.__dshTavernT?.("common.dee4af59") ?? "正面提示词"), { 'aria-pressed': prompt.field === 'positive', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'positive') }),
+              galleryButton((globalThis.__dshTavernT?.("common.0abf4d86") ?? "负面提示词"), { 'aria-pressed': prompt.field === 'negative', disabled: !promptEntry, onClick: () => showPrompt(promptEntry, 'negative') })),
+            galleryButton((globalThis.__dshTavernT?.("imageCardGallery.05b62e90") ?? "关闭提示词"), { onClick: () => setPrompt(null) }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))),
+          prompt.loading ? h('p', { role: 'status', className: 'dti-gallery-status' }, (globalThis.__dshTavernT?.("common.e15da665") ?? "正在读取提示词…"))
             : prompt.text ? h(React.Fragment, null,
-              h('textarea', { 'aria-label': prompt.field === 'negative' ? '完整负面提示词' : '完整正面提示词', readOnly: true, value: prompt.text, style: promptArea(140) }),
-              galleryButton('复制完整内容', { style: { marginTop: 4 }, onClick: copyPrompt }))
-              : !prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.field === 'negative' ? '这张图没有记录负面提示词' : '这张图没有记录正面提示词') : null,
+              h('textarea', { 'aria-label': prompt.field === 'negative' ? (globalThis.__dshTavernT?.("imageCardGallery.957efa51") ?? "完整负面提示词") : (globalThis.__dshTavernT?.("imageCardGallery.5810fc2f") ?? "完整正面提示词"), readOnly: true, value: prompt.text, style: promptArea(140) }),
+              galleryButton((globalThis.__dshTavernT?.("imageCardGallery.ead2e1b4") ?? "复制完整内容"), { style: { marginTop: 4 }, onClick: copyPrompt }))
+              : !prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.field === 'negative' ? (globalThis.__dshTavernT?.("imageCardGallery.f6633748") ?? "这张图没有记录负面提示词") : (globalThis.__dshTavernT?.("imageCardGallery.211939c4") ?? "这张图没有记录正面提示词")) : null,
           prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.note) : null) : null,
         exporting ? h('div', { style: { fontSize: 12 } },
           h('p', { role: 'status', style: { margin: 0 } }, exporting.note),
           exporting.failed?.length ? h(React.Fragment, null,
             h('ul', { style: { margin: '4px 0 0 18px', padding: 0 } }, exporting.failed.map(item => h('li', { key: item.entry.key }, (item.entry.label || item.entry.id) + '：' + item.reason))),
-            h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, disabled: Boolean(exporting.busy) || deleting, onClick: () => void exportEntries(exporting.failed.map(item => item.entry)) }, '重试失败项')) : null) : null,
+            h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, disabled: Boolean(exporting.busy) || deleting, onClick: () => void exportEntries(exporting.failed.map(item => item.entry)) }, (globalThis.__dshTavernT?.("imageCardGallery.5fefadf5") ?? "重试失败项"))) : null) : null,
         deleteNote ? h('p', { role: 'status', style: { fontSize: 12, margin: 0 } }, deleteNote) : null,
         flat.length ? h(ProgressiveMasonry, { key: JSON.stringify([view, selectedCard, selectedConversation]), items: flat,
           render: entries => h(MasonryGrid, { pressure: true }, entries.map(tile)) })
           : note ? null : h('p', { className: 'dti-gallery-status' },
-            view === 'favorite' ? '还没有收藏的图片' : '还没有图片。让 Agent 出一张就会出现在这里。'),
+            view === 'favorite' ? (globalThis.__dshTavernT?.("imageCardGallery.4af36e11") ?? "还没有收藏的图片") : (globalThis.__dshTavernT?.("imageCardGallery.f85b4b9b") ?? "还没有图片。让 Agent 出一张就会出现在这里。")),
       )
     }
