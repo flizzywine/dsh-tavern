@@ -12,6 +12,21 @@ import vm from 'node:vm'
 import moods from '../tests/fixtures/legacy-dialogue-moods.json' with { type: 'json' }
 import { syncDialogueBubbleWorldbook, readDialogueBubblePlacement, bubbleInstructionPreview, bubbleInjection } from '../tavern-plugin/lib/domain/dialogue-bubbles.js'
 
+test('custom dialogue format replaces only the format rules and blank restores the default', () => {
+  const config = {enabled:true,characters:[{alias:'sender',name:'Sender'}]}
+  const preview = injection => bubbleInstructionPreview({...config,injection})
+  const plain = preview({})
+  const custom = preview({format:'MY FORMAT RULES'})
+  assert.match(plain.defaultFormat, /@bubble:/)
+  assert.equal(custom.defaultFormat, plain.defaultFormat)
+  assert.match(custom.instruction, /MY FORMAT RULES/)
+  assert.match(bubbleInjection({...config,injection:{format:'MY FORMAT RULES'}})[0].text, /MY FORMAT RULES/)
+  assert.deepEqual(custom.sections.filter(row => row.key !== 'format'), plain.sections.filter(row => row.key !== 'format'))
+  assert.match(preview({format:'MY FORMAT RULES',template:'X {{bubble_format}} {{bubble_emotions}} {{bubble_characters}}'}).instruction, /X MY FORMAT RULES/)
+  assert.equal(preview({format:'  '}).instruction, plain.instruction)
+  assert.throws(() => preview({format:'a'.repeat(8001)}), /格式规则最多/)
+})
+
 // inline previews and separate live entries share one roster, including voice languages.
 test('inline and live rosters share names, variants and a single voice-language annotation', () => {
   const config = {enabled:true,voice:{enabled:true},characters:[
