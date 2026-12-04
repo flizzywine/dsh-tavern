@@ -1460,9 +1460,9 @@ function StagePackSection({ctx,ready,state}) {
     effective.length?h('ul',{className:'ap-pack-list is-current','aria-label':'当前素材包'},effective.map(row('static'))):h(EmptyState,{compact:true,text:'未使用素材包'}),
     h(ErrorBox,{error:scope.error}));
 }
-const DSHCARD_FORMATS={dshcard:{label:'DSH 人物卡',note:'带素材包、插件和世界书，可以加密、压缩素材',extension:'.dshcard',description:'DSH 人物卡'},
-  json:{label:'JSON',note:'只有卡片数据和世界书',extension:'.json',description:'JSON 人物卡'},
-  png:{label:'PNG',note:'封面图里带卡片数据和世界书',extension:'.png',description:'PNG 人物卡'}};
+const DSHCARD_FORMATS={dshcard:{label:'DSH 人物卡',note:'带素材包、插件和世界书，可以加密、压缩素材',extension:'.dshcard',description:'DSH 人物卡',type:'application/zip'},
+  json:{label:'JSON',note:'只有卡片数据和世界书',extension:'.json',description:'JSON 人物卡',type:'application/json'},
+  png:{label:'PNG',note:'封面图里带卡片数据和世界书',extension:'.png',description:'PNG 人物卡',type:'image/png'}};
 const DSHCARD_IMPORT_LIMIT=8*1024**3;
 const DSHCARD_COMPRESS_HELP='导出时把随卡素材包里的素材压小，本机的原文件不变。图片转成 WebP（质量 80），音乐转成 Opus 96 kbps、环境音 80 kbps；口型和眨眼贴片保持无损，音效和配音参考不压。已经压缩过的素材原样带走，不会再压一次。';
 const DSHCARD_COMPRESS_OPTIONS=[{value:'on',label:'压缩'},{value:'off',label:'不压缩'}];
@@ -1572,7 +1572,7 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
     say({});
     let target=null;picking.current=true;
     const name=(cardName||'人物卡')+(dsh&&version?'-v'+version:'')+(updating?'-更新包':'')+(encrypt?'-加密':'');
-    try{target=binding.pickSave?await binding.pickSave({name,description:file.description,extension:file.extension}):null;}
+    try{target=binding.pickSave?await binding.pickSave({name,description:file.description,extension:file.extension,type:file.type}):null;}
     catch(error){if(error?.name!=='AbortError')say({problem:'没能打开保存位置，请重试。'});return;}
     finally{picking.current=false;}
     const startedAt=Date.now();

@@ -111,9 +111,18 @@ async function saveExportFile(result, {target = null, name, onProgress, signal} 
         signal?.throwIfAborted();
         const blob = archive.bytes ? new Blob([archive.bytes]) : archive.download ? null : await new Response(await open(archive)).blob();
         signal?.throwIfAborted();
-        const url = blob ? URL.createObjectURL(blob) : source(archive);
-        const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename; anchor.click();
-        if (blob) setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if (blob && typeof downloadTavernBlob === 'function') {
+            downloadTavernBlob(blob, filename);
+        } else {
+            const url = blob ? URL.createObjectURL(blob) : source(archive);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = filename;
+            anchor.style.display = 'none';
+            (document.body || document.documentElement).appendChild(anchor);
+            try { anchor.click(); } finally { anchor.remove(); }
+            if (blob) setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
         names.push(filename);
     }
     const files = names.map(n => '「' + n + '」').join('');

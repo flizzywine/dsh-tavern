@@ -829,9 +829,9 @@ function StagePackSection({ctx,ready,state}) {
 // Rows: 导出格式 → 导出方式 → 版本 → 设置密码 → 压缩素材 (主人 11-26).
 // 素材包 go with a DSH card only; 世界书 with every format (JSON / PNG go through the card-export route with the chosen books,
 // saved with their bytes counted). `hasImage` false: the card has no cover, so no PNG.
-const DSHCARD_FORMATS={dshcard:{label:'DSH 人物卡',note:'带素材包、插件和世界书，可以加密、压缩素材',extension:'.dshcard',description:'DSH 人物卡'},
-  json:{label:'JSON',note:'只有卡片数据和世界书',extension:'.json',description:'JSON 人物卡'},
-  png:{label:'PNG',note:'封面图里带卡片数据和世界书',extension:'.png',description:'PNG 人物卡'}};
+const DSHCARD_FORMATS={dshcard:{label:'DSH 人物卡',note:'带素材包、插件和世界书，可以加密、压缩素材',extension:'.dshcard',description:'DSH 人物卡',type:'application/zip'},
+  json:{label:'JSON',note:'只有卡片数据和世界书',extension:'.json',description:'JSON 人物卡',type:'application/json'},
+  png:{label:'PNG',note:'封面图里带卡片数据和世界书',extension:'.png',description:'PNG 人物卡',type:'image/png'}};
 // the asset library's import budget (budget.js PACK_BUDGET.spoolBytes; tests/export-compress.test.mjs keeps them equal).
 const DSHCARD_IMPORT_LIMIT=8*1024**3;
 // the rates are export-compress.js EXPORT_AUDIO_KBPS (the same test keeps them equal).
@@ -964,7 +964,7 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
     // the save-as dialog needs the click's activation, so it opens before anything is fetched; closing it is no error.
     let target=null;picking.current=true;
     const name=(cardName||'人物卡')+(dsh&&version?'-v'+version:'')+(updating?'-更新包':'')+(encrypt?'-加密':'');
-    try{target=binding.pickSave?await binding.pickSave({name,description:file.description,extension:file.extension}):null;}
+    try{target=binding.pickSave?await binding.pickSave({name,description:file.description,extension:file.extension,type:file.type}):null;}
     catch(error){if(error?.name!=='AbortError')say({problem:'没能打开保存位置，请重试。'});return;}
     finally{picking.current=false;}
     const startedAt=Date.now();

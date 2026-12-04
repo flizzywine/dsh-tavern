@@ -5878,7 +5878,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 
 @media (max-width: 720px) {
   .ap-modal-scrim:has(> .ap-cat-sheet) { padding: 0; }
-  .ap-modal.ap-cat-sheet, .ap-modal.ap-cat-sheet.ap-cat-sources-sheet { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-cat-sheet, .ap-modal.ap-cat-sheet.ap-cat-sources-sheet { width: 100%; max-width: none !important; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
   .ap-modal > header.ap-cat-head { padding: 12px 8px 4px 20px; }
   .ap-cat-sheet > .ap-modal-body { padding: 0 20px 20px; }
   .ap-cat-hero { padding: 36px 0 26px; }
