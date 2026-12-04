@@ -12,6 +12,21 @@ import vm from 'node:vm'
 import moods from '../tests/fixtures/legacy-dialogue-moods.json' with { type: 'json' }
 import { syncDialogueBubbleWorldbook, readDialogueBubblePlacement, bubbleInstructionPreview, bubbleInjection } from '../tavern-plugin/lib/domain/dialogue-bubbles.js'
 
+test('custom dialogue format replaces only the format rules and blank restores the default', () => {
+  const config = {enabled:true,characters:[{alias:'sender',name:'Sender'}]}
+  const preview = injection => bubbleInstructionPreview({...config,injection})
+  const plain = preview({})
+  const custom = preview({format:'MY FORMAT RULES'})
+  assert.match(plain.defaultFormat, /@bubble:/)
+  assert.equal(custom.defaultFormat, plain.defaultFormat)
+  assert.match(custom.instruction, /MY FORMAT RULES/)
+  assert.match(bubbleInjection({...config,injection:{format:'MY FORMAT RULES'}})[0].text, /MY FORMAT RULES/)
+  assert.deepEqual(custom.sections.filter(row => row.key !== 'format'), plain.sections.filter(row => row.key !== 'format'))
+  assert.match(preview({format:'MY FORMAT RULES',template:'X {{bubble_format}} {{bubble_emotions}} {{bubble_characters}}'}).instruction, /X MY FORMAT RULES/)
+  assert.equal(preview({format:'  '}).instruction, plain.instruction)
+  assert.throws(() => preview({format:'a'.repeat(8001)}), /格式规则最多/)
+})
+
 // inline previews and separate live entries share one roster, including voice languages.
 test('inline and live rosters share names, variants and a single voice-language annotation', () => {
   const config = {enabled:true,voice:{enabled:true},characters:[
@@ -167,4 +182,17 @@ test('a figure without any face shows its name initial; unknown speakers and pen
   const image = context.avatar({name:'白井',media:{src:'test.png'},zoomable:true})
   assert.equal(image.type,'button')
   assert.equal(image.children[0].type,context.PackImage)
+})
+test('bubbleColor resolves figure colour, temporary speaker colour, and fallback token', async () => {
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js', import.meta.url), 'utf8')
+  const start = source.indexOf('function bubbleColor(')
+  assert.notEqual(start, -1, 'bubbles.js defines bubbleColor')
+  const end = source.indexOf('\n// Per-session bubble settings', start)
+  const bubbleColor = vm.runInNewContext(source.slice(start, end) + '\n;bubbleColor', {})
+  assert.equal(bubbleColor({color:'#3e6daf'}), '#3e6daf')
+  assert.equal(bubbleColor({}), 'var(--fork-figure-fallback)')
+  assert.equal(bubbleColor(null), 'var(--fork-figure-fallback)')
+  assert.equal(bubbleColor(null, {stranger:'#a3508d'}, 'stranger'), '#a3508d')
+  assert.equal(bubbleColor({alias:'stranger'}, {stranger:'#a3508d'}, 'stranger'), 'var(--fork-figure-fallback)')
+  assert.equal(bubbleColor(null, {stranger:'#a3508d'}, 'other'), 'var(--fork-figure-fallback)')
 })

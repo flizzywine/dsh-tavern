@@ -408,6 +408,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
         }
       })
     }
+    assert.equal(tabs.get(kind).guide[0].title(), '侧边导演')
     const renderNativeTab = visible => h(slots.get('sidebar.right.pane.tab'),
       { sessionId: 'game', useTabInfo: () => ({ tab: { visible } }), SessionProvider, renderSlot })
     await act(async () => { root.render(renderNativeTab(true)) })

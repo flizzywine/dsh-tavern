@@ -59,6 +59,7 @@ export function apply(ctx, config = {}) {
     for (const row of failed) ctx.logger.warn('[asset-library] 素材包「' + (row.name || row.packId || '') + '」未能升级到新版图片格式，仍按旧版读取：' + (row.code ? row.code + ' ' : '') + row.message)
   }) })
   ctx.provide('assetLibrary',transport.service)
+  ctx.provide('assetFigureProfiles', Object.freeze({read: transport.service.figureProfiles}))
   // Internal rollback snapshots are not public downloads; never expose this callback in the transport.
   ctx.provide('assetLibraryCardBackup', async (file, input, consume) => {
     const backup = createAssetPackService({...config, mediaStore, ...figureExportOptions, limits:PACK_BUDGET, cardTransactions:cards, privateExportFile:file, globalEnabledPackIds:() => settings.read().values.globalEnabledPackIds})
