@@ -4095,6 +4095,10 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-emotion-fields .fork-inline-field.ap-map-prop > .fork-inline-label { min-height: 38px; }
 .ap-emotion-fields .fork-inline-field.ap-map-prop > .fork-inline-value { padding: 6px 0; }
 .ap-emotion-fields .fork-inline-field.ap-map-prop > .fork-inline-value > * { flex: 1 1 100%; min-width: 0; }
+/* the detail is an InlineGrid (its 「＋ 同义图片」 chip); rows keep their one hairline, no grid gap. */
+.ap-emotion-fields.fork-inline-grid { gap: 0; }
+/* 同义图片: the roster's tiles in the value column, one size on every width. */
+.ap-emotion-roster.ap-pool-roster { grid-template-columns: repeat(auto-fill, 64px); gap: 10px 12px; }
 .ap-emotion-tools { display: inline-flex; align-items: center; gap: 0; min-height: 38px; }
 .ap-ui .ap-emotion-tools > .ap-icon-button { width: 30px; height: 30px; color: var(--fork-ink-3, var(--fork-ink-2)); }
 .ap-ui .ap-emotion-tools > .ap-icon-button:is(:hover, :focus-visible) { color: var(--fork-ink); }
@@ -4286,6 +4290,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
   .ap-fe-section > .ap-sub { font-size: var(--fork-fs-body); }
   .ap-outfit-faces { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 12px; }
   .ap-emotion-roster { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 4px; }
+  .ap-emotion-roster.ap-pool-roster { grid-template-columns: repeat(auto-fill, 56px); gap: 10px 6px; }
   .ap-fe-line, .ap-figure-main .ap-fe-line { grid-template-columns: minmax(0, 1fr); gap: 6px; min-height: 0; padding: 6px 0; }
   .ap-selection-detail > .ap-fe-line { min-height: 0; }
   .ap-fe-key { font-size: var(--fork-fs-body); }
