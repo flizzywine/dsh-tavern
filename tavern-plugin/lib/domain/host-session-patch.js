@@ -4,8 +4,8 @@
 // so a DSH release that leaves these validators alone needs no Tavern change.
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
@@ -32,6 +32,27 @@ export async function prepareExpandedPatch(runtime) {
     assert.equal(text.split(before).length, 2, '补丁锚点已变化（DSH 改动了这段校验代码）：' + before)
     return text.replace(before, after)
   }
+  const patchCacheDir = (() => {
+    const home = process.env.DSH_TAVERN_CLI_HOME || process.env.DSH_HOME || ''
+    if (!home) return ''
+    const dir = join(home, '.cache', 'session-patch-modules')
+    try { mkdirSync(dir, { recursive: true }); return dir } catch { return '' }
+  })()
+  function moduleUrlFor(code, tag) {
+    if (patchCacheDir) {
+      try {
+        const hash = createHash('sha256').update(code).digest('hex').slice(0, 24)
+        const file = join(patchCacheDir, `${tag.replace(/[^a-z0-9._-]+/gi, '_')}-${hash}.mjs`)
+        if (!existsSync(file)) {
+          const tmp = `${file}.tmp-${process.pid}`
+          writeFileSync(tmp, code, 'utf8')
+          renameSync(tmp, file)
+        }
+        return pathToFileURL(file).href
+      } catch {}
+    }
+    return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
+  }
   async function compile(name, transform = text => text) {
     const { path, text } = await source(name)
     const localRequire = createRequire(path)
@@ -40,7 +61,7 @@ export async function prepareExpandedPatch(runtime) {
       if (/^(node:|file:|data:)/.test(specifier)) return specifier
       return pathToFileURL(localRequire.resolve(specifier)).href
     }
-    // data: modules cannot resolve bare specifiers. Rewrite both static and
+    // Rewritten modules cannot resolve bare specifiers. Rewrite both static and
     // dynamic imports (Windows persistence lazily `import("koffi")`).
     let modified = transform(text)
     modified = modified.replace(/\bfrom\s+"([^"]+)"/g, (_, specifier) => 'from ' + JSON.stringify(resolveSpecifier(specifier)))
@@ -48,13 +69,13 @@ export async function prepareExpandedPatch(runtime) {
     modified = modified.replace(/\bimport\s*\(\s*"([^"]+)"\s*\)/g, (_, specifier) => 'import(' + JSON.stringify(resolveSpecifier(specifier)) + ')')
     modified = modified.replace(/\bimport\s*\(\s*'([^']+)'\s*\)/g, (_, specifier) => 'import(' + JSON.stringify(resolveSpecifier(specifier)) + ')')
     modified = modified.replaceAll('import.meta.url', JSON.stringify(pathToFileURL(path).href))
-    const url = 'data:text/javascript;base64,' + Buffer.from(modified).toString('base64')
+    const url = moduleUrlFor(modified, name)
     urls.set(name, url)
     return import(url)
   }
   function facade(name, selectedExports) {
     const text = `export * from ${JSON.stringify(pathToFileURL(require.resolve(name)).href)};\nexport { ${selectedExports.join(', ')} } from ${JSON.stringify(urls.get(name))};`
-    urls.set(name, 'data:text/javascript;base64,' + Buffer.from(text).toString('base64'))
+    urls.set(name, moduleUrlFor(text, name + '-facade'))
   }
   const pkg = JSON.parse(await readFile(require.resolve('@deepseek-ai/dsh-session/package.json'), 'utf8'))
   const { Session } = await load('@deepseek-ai/dsh-session')
@@ -177,6 +198,58 @@ export async function prepareExpandedPatch(runtime) {
         const descriptors = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(instance, key)]))
         const format = instance.generationFormat
         for (const key of keys) Object.defineProperty(instance, key, Object.getOwnPropertyDescriptor(PatchedPersistence.prototype, key))
+        const rawReadGenerationHeader = instance.readGenerationHeader
+        if (typeof rawReadGenerationHeader === 'function') {
+          const headerHome = process.env.DSH_TAVERN_CLI_HOME || process.env.DSH_HOME || ''
+          const headerCacheFile = headerHome ? join(headerHome, '.cache', 'session-header-cache-v1.json') : ''
+          const headerCache = new Map()
+          if (headerCacheFile) {
+            try {
+              const parsed = JSON.parse(readFileSync(headerCacheFile, 'utf8'))
+              if (parsed && parsed.v === 1 && parsed.entries && typeof parsed.entries === 'object') {
+                for (const [k, v] of Object.entries(parsed.entries)) headerCache.set(k, v)
+              }
+            } catch {}
+          }
+          let flushTimer = null
+          const scheduleFlush = () => {
+            if (!headerCacheFile || flushTimer) return
+            flushTimer = setTimeout(() => {
+              flushTimer = null
+              try {
+                mkdirSync(join(headerHome, '.cache'), { recursive: true })
+                const tmp = `${headerCacheFile}.tmp-${process.pid}`
+                writeFileSync(tmp, JSON.stringify({ v: 1, entries: Object.fromEntries(headerCache) }), 'utf8')
+                renameSync(tmp, headerCacheFile)
+              } catch {}
+            }, 400)
+            flushTimer.unref?.()
+          }
+          instance.readGenerationHeader = async function cachedReadGenerationHeader(selected, expectedId, signal) {
+            const sourcePath = selected?.sourcePath
+            if (typeof sourcePath === 'string' && sourcePath) {
+              try {
+                const info = await stat(sourcePath)
+                const cached = headerCache.get(sourcePath)
+                if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs
+                  && (!expectedId || cached.metadata?.header?.id === expectedId)) {
+                  return structuredClone(cached.metadata)
+                }
+                const metadata = await rawReadGenerationHeader.call(this, selected, expectedId, signal)
+                if (metadata && metadata.header && typeof metadata.header.id === 'string') {
+                  headerCache.set(sourcePath, { size: info.size, mtimeMs: info.mtimeMs, metadata: structuredClone(metadata) })
+                  scheduleFlush()
+                }
+                return metadata
+              } catch (error) {
+                if (error?.code === 'ENOENT') return rawReadGenerationHeader.call(this, selected, expectedId, signal)
+                throw error
+              }
+            }
+            return rawReadGenerationHeader.call(this, selected, expectedId, signal)
+          }
+          undoPersistence.push(() => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } })
+        }
         instance.generationFormat = {
           ...format,
           currentVersion: catalog.currentVersion,

@@ -4,13 +4,13 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "main": "lib/index.js",
+  "main": "lib/index.bundle.mjs",
   "types": "lib/index.d.ts",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",
-      "development": "./lib/index.js",
-      "default": "./lib/index.js"
+      "development": "./lib/index.bundle.mjs",
+      "default": "./lib/index.bundle.mjs"
     },
     "./asset-packs": {
       "types": "./lib/asset-packs/index.d.ts",

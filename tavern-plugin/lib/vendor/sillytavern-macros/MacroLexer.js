@@ -328,7 +328,16 @@ class MacroLexer extends Lexer {
     }
 }
 
-instance = MacroLexer.instance;
+// Defer Chevrotain lexer construction until first macro tokenization so startup pays zero lexer-init cost.
+instance = new Proxy({}, {
+    get(_target, prop) {
+        if (prop === 'tokens') return MacroLexer.tokens;
+        if (prop === 'def') return MacroLexer.def;
+        const real = MacroLexer.instance;
+        const value = Reflect.get(real, prop, real);
+        return typeof value === 'function' ? value.bind(real) : value;
+    },
+});
 
 /**
  * [Utility]

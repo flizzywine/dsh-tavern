@@ -4205,14 +4205,19 @@ export async function apply(ctx) {
     createImageCharacterHandlers({ ctx, pluginApi }))
   const stageSwitch = createStageSwitch(stageRuntime)
   // A card update the program stopped in the middle of (killed, power lost) is put back as it was before.
-  void cardPluginRuntime.commit(() => recoverCardUpdates(), async (restored, reloadPlugins) => {
-    for (const cardPath of restored) {
-      const {plugins = []} = await castAssets.read(cardPath)
-      await reloadPlugins(plugins.filter(plugin => plugin.enabled === true).map(plugin => plugin.name))
-    }
-    if (restored.length) console.warn('dsh-tavern: 恢复了中断的人物卡更新：' + restored.join('、'))
-    return restored
-  }).catch(error => console.warn('dsh-tavern: 恢复中断的人物卡更新失败', error?.message || error))
+  // Defer startup scan until after the HTTP listener is ready so it never competes with boot.
+  const cardRecoveryTimer = setTimeout(() => {
+    void cardPluginRuntime.commit(() => recoverCardUpdates(), async (restored, reloadPlugins) => {
+      for (const cardPath of restored) {
+        const {plugins = []} = await castAssets.read(cardPath)
+        await reloadPlugins(plugins.filter(plugin => plugin.enabled === true).map(plugin => plugin.name))
+      }
+      if (restored.length) console.warn('dsh-tavern: 恢复了中断的人物卡更新：' + restored.join('、'))
+      return restored
+    }).catch(error => console.warn('dsh-tavern: 恢复中断的人物卡更新失败', error?.message || error))
+  }, 1500)
+  cardRecoveryTimer.unref?.()
+  ctx.effect(() => () => clearTimeout(cardRecoveryTimer), 'dsh-tavern: deferred card update recovery')
   // The reading voice of tavernUi.playReading (story-reading.js): a library figure, or the one 旁白声音 points at when none is given.
   rpcHandlers.listStoryGraphCards = async () => storyGraphEnabled ? { enabled: true, ...(await storyGraphRuntime.listGraphCards()) } : { enabled: false, cards: [] }
   rpcHandlers.getCardStoryGraph = async args => storyGraphEnabled ? storyGraphRuntime.getCardGraph(normalizeResourcePath(args?.path, 'card')) : { storyGraph: null }
@@ -4747,10 +4752,11 @@ export async function apply(ctx) {
     await conversationDeletion.resumePending(pendingChatDeletions)
     const recoveredIndex = await initializeRuntimeState()
     settleRuntimeReadiness({ ok: true })
-    scheduleRuntimeHistoryRecovery(recoveredIndex, startedAt, {
+    const cancelHistoryRecovery = scheduleRuntimeHistoryRecovery(recoveredIndex, startedAt, {
       requestPerformance, recoverRegeneration, chatPersistence, readChat, writeChat,
       presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, autoCompaction, mvuSettlementReconciler,
     })
+    ctx.effect(() => cancelHistoryRecovery, 'dsh-tavern: deferred history recovery')
   } catch (error) {
     settleRuntimeReadiness({ ok: false, error })
     throw error
