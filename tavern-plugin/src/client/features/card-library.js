@@ -670,18 +670,18 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					return bindScript(value);
 				},
 				trail: h("input", { ref: scriptFileRef, type: "file", hidden: true, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importScriptFile(f); e.target.value = ""; } }) });
-			const styleSource = styleReference ? styleReference.source : "";
+			const styleSource = styleReference && typeof styleReference.source === "string" ? styleReference.source : "";
 			const globalStyle = styleReference && styleReference.global && styleReference.global.enabled && styleReference.global.source ? styleReference.global.source : "";
 			const globalStyleTitle = globalStyle ? ((availableResources.find(item => item.path === globalStyle) || {}).title || globalStyle.split("/").pop()) : "";
-			const styleOptions = [{ value: "", label: (globalThis.__dshTavernT?.("common.9d728e90") ?? "沿用全局默认"), note: globalStyleTitle ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.31e04d66", { p0: globalStyleTitle }) : ("当前：" + globalStyleTitle)) : undefined }, { value: null, label: (globalThis.__dshTavernT?.("cardLibrary.9bbdf624") ?? "关闭文风参考") }]
+			const styleOptions = [{ value: "", label: "无参考" }, { value: "global", label: (globalThis.__dshTavernT?.("common.9d728e90") ?? "沿用全局默认"), note: globalStyleTitle ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.31e04d66", { p0: globalStyleTitle }) : ("当前：" + globalStyleTitle)) : undefined }]
 				.concat(availableResources.map(item => ({ value: item.path, label: item.title })));
-			if (styleSource && !availableResources.some(item => item.path === styleSource)) {
+			if (styleSource && styleSource !== "global" && !availableResources.some(item => item.path === styleSource)) {
 				styleOptions.push({ value: styleSource, label: styleSource.split("/").pop(), note: scriptCatalogLoaded ? (globalThis.__dshTavernT?.("cardLibrary.00df3a5b") ?? "剧本库中找不到") : undefined, disabled: true });
 			}
 			if (scriptCatalogLoaded && !availableResources.length) styleOptions.push({ value: "\u0000empty", label: (globalThis.__dshTavernT?.("cardLibrary.fe4c83cb") ?? "请先在剧本库导入小说"), disabled: true });
 			const styleField = styleReference?.cardPath === cardPath ? h(InlineField, { key: "style-reference", kind: "menu", label: (globalThis.__dshTavernT?.("common.07fc1f78") ?? "文风参考"), value: styleSource,
 				options: styleOptions, disabled: styleReference.saving || scriptCatalogLoading, wide: true, error: styleReferenceError,
-				help: h(HelpTip, { label: (globalThis.__dshTavernT?.("cardLibrary.f995025c") ?? "文风参考说明") }, (globalThis.__dshTavernT?.("cardLibrary.bf6ad624") ?? "为此卡选一本小说、沿用全局默认，或关闭文风参考。")),
+				help: h(HelpTip, { label: (globalThis.__dshTavernT?.("cardLibrary.f995025c") ?? "文风参考说明") }, "默认无参考；也可为此卡选一本小说，或手动选择沿用全局默认。"),
 				onCommit: bindStyleReference }) : null;
 			const boundWorldBooks = worldBookBinding && worldBookBinding.kind === "multiple" ? worldBookBinding.books : worldBookBinding && worldBookBinding.source ? [worldBookBinding] : [];
 			const hasWorldBookBinding = boundWorldBooks.length > 0;

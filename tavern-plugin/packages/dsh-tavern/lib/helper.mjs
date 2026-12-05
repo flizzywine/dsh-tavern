@@ -363,7 +363,7 @@ function assertBridgeUpdateComplete(stateDir) {
     const record = JSON.parse(readFileSync(file, 'utf8'))
     if (record.schemaVersion === 1 && ['completed', 'rolled-back'].includes(record.phase)) return
   } catch {}
-  throw Object.assign(new Error(`原版切换组件更新尚未安全结束；请先检查备份与 ${file}，未安排切换。`), { code: 'recovery-required', recoveryRequired: true })
+  throw Object.assign(new Error(`原版切换组件更新尚未安全结束，未安排切换；重新运行安装器会自动恢复中断的更新（记录：${file}）。`), { code: 'recovery-required', recoveryRequired: true })
 }
 
 function assertManagementJournalComplete(stateDir) {

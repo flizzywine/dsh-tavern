@@ -42,7 +42,7 @@ test('重命名人物卡修改详情和列表里的展示名，保留文件路�
   const newName = '自定展示名'
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'zh-CN' })
   page.setDefaultTimeout(5000)
   const errors = [], requests = []
   page.on('pageerror', error => errors.push(error.message))
@@ -103,7 +103,7 @@ test('人物卡详情点击封面查看大图，独立的「开始游玩」按�
   const coverImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'zh-CN' })
   page.setDefaultTimeout(5000)
   await page.route('http://tavern.test/**', route => {
     switch (new URL(route.request().url()).pathname.split('/').at(-1)) {
@@ -180,7 +180,7 @@ test('封面右下角的上传：图片换封面并读回新图，PNG/JSON/DSHCA
   const cardPng = Buffer.concat([pngBytes.subarray(0, pngBytes.length - 12), chunk, pngBytes.subarray(pngBytes.length - 12)])
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'zh-CN' })
   page.setDefaultTimeout(5000)
   const errors = [], covers = [], images = []
   page.on('pageerror', error => errors.push(error.message))
@@ -230,13 +230,13 @@ test('封面右下角的上传：图片换封面并读回新图，PNG/JSON/DSHCA
   assert.equal(covers.length, 2)
   assert.deepEqual(errors, [])
 })
-test('人物卡文风参考在剧本下方，可选小说、沿用全局或关闭', async t => {
+test('人物卡文风参考在剧本下方，默认无参考，可选小说或沿用全局默认', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', tags: [] }
   const script = { path: 'materials/剧本.txt', title: '剧本.txt', chunkCount: 8 }
   const novel = { path: 'materials/小说.txt', title: '小说.txt', boundCards: [{ path: 'cards/other.json' }] }
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'zh-CN' })
   page.setDefaultTimeout(5000)
   const writes = []
   let source = ''
@@ -266,29 +266,29 @@ test('人物卡文风参考在剧本下方，可选小说、沿用全局或关�
 
   await openCardDetail(page, card.path)
   const scriptMenu = page.getByRole('button', { name: '剧本：剧本.txt', exact: true })
-  const defaultMenu = page.getByRole('button', { name: '文风参考：沿用全局默认', exact: true })
-  await defaultMenu.waitFor()
+  const noneMenu = page.getByRole('button', { name: '文风参考：无参考', exact: true })
+  await noneMenu.waitFor()
   await scriptMenu.waitFor()
   const styleRow = scriptMenu.locator('xpath=ancestor::div[contains(@class,"fork-inline-field")]/following-sibling::*[1]')
-  assert.equal(await styleRow.getByRole('button', { name: '文风参考：沿用全局默认', exact: true }).count(), 1)
-  await defaultMenu.click()
+  assert.equal(await styleRow.getByRole('button', { name: '文风参考：无参考', exact: true }).count(), 1)
+  await noneMenu.click()
   const menu = page.getByRole('menu', { name: '文风参考', exact: true })
   await menu.getByRole('menuitemradio', { name: '小说.txt', exact: true }).click()
   const boundMenu = page.getByRole('button', { name: '文风参考：小说.txt', exact: true })
   await boundMenu.waitFor()
   assert.deepEqual(writes, [{ cardPath: card.path, source: novel.path }])
   await boundMenu.click()
-  await menu.getByRole('menuitemradio', { name: '关闭文风参考', exact: true }).click()
-  const offMenu = page.getByRole('button', { name: '文风参考：关闭文风参考', exact: true })
-  await offMenu.waitFor()
-  assert.deepEqual(writes.at(-1), { cardPath: card.path, source: null })
+  await menu.getByRole('menuitemradio', { name: /沿用全局默认/ }).click()
+  const globalMenu = page.getByRole('button', { name: '文风参考：沿用全局默认', exact: true })
+  await globalMenu.waitFor()
+  assert.deepEqual(writes.at(-1), { cardPath: card.path, source: 'global' })
 
   const reload = page.waitForResponse(response => response.url().endsWith('/getCardStyleReference'))
   await page.evaluate(() => window.reopenCardLibrary())
   await reload
-  await offMenu.click()
-  await menu.getByRole('menuitemradio', { name: /沿用全局默认/ }).click()
-  await defaultMenu.waitFor()
+  await globalMenu.click()
+  await menu.getByRole('menuitemradio', { name: '无参考', exact: true }).click()
+  await noneMenu.waitFor()
   assert.deepEqual(writes.at(-1), { cardPath: card.path, source: '' })
   assert.equal(await scriptMenu.count(), 1)
 })
