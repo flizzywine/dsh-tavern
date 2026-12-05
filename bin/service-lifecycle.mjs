@@ -608,7 +608,7 @@ export async function startService() {
       cwd: SOURCE_ROOT,
       // Track the actual Node service, not a cmd shim that can exit separately.
       detached: true,
-      env: { ...compileCacheEnv({ dshHome: DSH_ROOT }), ...runtimeEnvironment({ installation: false }), ...(invocation.env ?? {}) },
+      env: { DSH_TELEMETRY_DISABLED: '1', ...compileCacheEnv({ dshHome: DSH_ROOT }), ...runtimeEnvironment({ installation: false }), ...(invocation.env ?? {}) },
       shell: false,
       windowsHide: true,
       stdio: ['ignore', logDescriptor, logDescriptor],

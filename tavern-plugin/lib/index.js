@@ -377,12 +377,22 @@ export async function apply(ctx) {
   const restoreHttpStreams = installHttpStreamPatch()
   ctx.effect(() => restoreHttpStreams)
   // 插件侧的联网请求（更新检查、插件市场、内置搜索）都走 fetch，
-  // 而 Node 的 fetch 不认系统代理：启动时先应用一次，进程内所有请求生效。
-  try {
-    const { applySystemProxy, describeProxy } = await import('../../bin/system-proxy.mjs')
-    const proxy = applySystemProxy()
-    if (proxy?.source) console.log('dsh-tavern: ' + describeProxy(proxy))
-  } catch (error) { console.warn('dsh-tavern: 系统代理未能应用：' + (error?.message || error)) }
+  // 而 Node 的 fetch 不认系统代理：启动时安排应用一次，不阻塞主线程启动。
+  const applyProxyNow = async () => {
+    try {
+      const { applySystemProxy, describeProxy } = await import('../../bin/system-proxy.mjs')
+      const proxy = applySystemProxy()
+      if (proxy?.source) console.log('dsh-tavern: ' + describeProxy(proxy))
+    } catch (error) { console.warn('dsh-tavern: 系统代理未能应用：' + (error?.message || error)) }
+  }
+  const bootAppReady = ctx.get('appReady')
+  if (bootAppReady && typeof bootAppReady.onReady === 'function') {
+    let proxyFired = false
+    const unsubProxy = bootAppReady.onReady(() => { proxyFired = true; void applyProxyNow() })
+    if (!proxyFired) ctx.effect(() => () => unsubProxy?.(), 'dsh-tavern: deferred system proxy')
+  } else {
+    await applyProxyNow()
+  }
   const restoreToolProtocolFetch = installToolProtocolFetchPatch()
   ctx.effect(() => restoreToolProtocolFetch)
   const restoreLlmAdapters = installLlmAdapterPatches(ctx)
@@ -492,6 +502,7 @@ export async function apply(ctx) {
   const fileResources = createFileResourceStore({ dataRoot })
   const cardPluginRuntime = await createCardPluginRuntime({
     dataRoot, cardPaths: () => fileResources.list('card'), loader: ctx.get('loader'), fiber: ctx.fiber,
+    appReady: ctx.get('appReady'),
   })
   ctx.effect(cardPluginRuntime.watch)
   const cardMemory = createCardMemory({ dataRoot })

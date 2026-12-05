@@ -250,6 +250,52 @@ export async function prepareExpandedPatch(runtime) {
           }
           undoPersistence.push(() => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } })
         }
+        const rawListGenerations = instance.listGenerations
+        if (typeof rawListGenerations === 'function' && typeof instance.listProjectDirs === 'function') {
+          const genHome = process.env.DSH_TAVERN_CLI_HOME || process.env.DSH_HOME || ''
+          const genCacheFile = genHome ? join(genHome, '.cache', 'session-generations-cache-v1.json') : ''
+          let genCache = null
+          if (genCacheFile) {
+            try {
+              const parsed = JSON.parse(readFileSync(genCacheFile, 'utf8'))
+              if (parsed && parsed.v === 1 && typeof parsed.stamp === 'string' && Array.isArray(parsed.generations)) genCache = parsed
+            } catch {}
+          }
+          const computeProjectStamp = async (signal) => {
+            const projects = await instance.listProjectDirs(signal)
+            const parts = await Promise.all(projects.map(async dir => {
+              try {
+                const info = await stat(dir)
+                return `${dir}:${info.mtimeMs}`
+              } catch {
+                return `${dir}:0`
+              }
+            }))
+            return parts.sort().join('|')
+          }
+          instance.listGenerations = async function cachedListGenerations(signal) {
+            if (genCacheFile) {
+              try {
+                const stamp = await computeProjectStamp(signal)
+                if (genCache && genCache.stamp === stamp) {
+                  return structuredClone(genCache.generations)
+                }
+                const generations = await rawListGenerations.call(this, signal)
+                genCache = { v: 1, stamp, generations: structuredClone(generations) }
+                try {
+                  mkdirSync(join(genHome, '.cache'), { recursive: true })
+                  const tmp = `${genCacheFile}.tmp-${process.pid}`
+                  writeFileSync(tmp, JSON.stringify(genCache), 'utf8')
+                  renameSync(tmp, genCacheFile)
+                } catch {}
+                return generations
+              } catch (error) {
+                if (signal?.aborted) throw error
+              }
+            }
+            return rawListGenerations.call(this, signal)
+          }
+        }
         instance.generationFormat = {
           ...format,
           currentVersion: catalog.currentVersion,
