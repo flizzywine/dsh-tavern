@@ -681,7 +681,8 @@
 			const candidateLoading = currentPanel?.phase === "loading";
 			const choiceBusy = busy || taskBusy || candidateLoading;
 			const hasReadyPanel = currentPanel?.phase === "ready";
-			const candidateHealTries = React.useRef({ key: "", count: 0 });
+			const candidateHealTries = React.useRef(null);
+			const candidateTaskTerminal = taskForMessage?.terminal === true;
 			// Fallback polling while a candidate or background settlement task is active,
 			// in case the tavern-state SSE signal is missed or delayed.
 			React.useEffect(function () {
@@ -692,33 +693,38 @@
 			}, [props.only, compacting, choiceBusy, activity.busy, settlementActive, props.sessionId]);
 			// Bounded post-turn reconcile for auto-generated choices and tab-return wakeups.
 			React.useEffect(function () {
-				if (props.only === "regen" || frontRunning || hasReadyPanel || choiceBusy || activity.busy || settlementActive || compacting || !props.sessionId || !latestMessageId) {
-					if (frontRunning || hasReadyPanel) candidateHealTries.current = { key: "", count: 0 };
-					return;
+				const sessionId = props.sessionId;
+				if (props.only === "regen" || frontRunning || hasReadyPanel || choiceBusy || activity.busy || settlementActive || compacting || candidateTaskTerminal || !sessionId || !latestMessageId) return;
+				let round = candidateHealTries.current;
+				if (round?.sessionId !== sessionId || round.messageId !== latestMessageId) {
+					round = { sessionId, messageId: latestMessageId, count: 0 };
+					candidateHealTries.current = round;
 				}
-				if (taskForMessage && (taskForMessage.status === "succeeded" || taskForMessage.status === "cancelled")) return;
-				const key = String(props.sessionId) + ":" + String(latestMessageId);
-				if (candidateHealTries.current.key !== key) candidateHealTries.current = { key: key, count: 0 };
-				let timer = 0;
-				if (candidateHealTries.current.count < 3) {
-					const delay = 3500 + candidateHealTries.current.count * 4000;
+				let timer = 0, disposed = false;
+				function schedule() {
+					if (disposed || round.count >= 3) return;
+					// Refresh may leave every effect dependency unchanged.
 					timer = window.setTimeout(function () {
-						candidateHealTries.current.count += 1;
-						tavernCoordination.invalidate(props.sessionId);
-					}, delay);
+						timer = 0;
+						round.count += 1;
+						tavernCoordination.invalidate(sessionId);
+						schedule();
+					}, round.count === 0 ? 3500 : 4000);
 				}
+				schedule();
 				const onVisible = function () {
-					if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-					tavernCoordination.invalidate(props.sessionId);
+					if (document.visibilityState === "hidden") return;
+					tavernCoordination.invalidate(sessionId);
 				};
-				if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
-				if (typeof window !== "undefined") window.addEventListener("focus", onVisible);
+				document.addEventListener("visibilitychange", onVisible);
+				window.addEventListener("focus", onVisible);
 				return function () {
+					disposed = true;
 					if (timer) window.clearTimeout(timer);
-					if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
-					if (typeof window !== "undefined") window.removeEventListener("focus", onVisible);
+					document.removeEventListener("visibilitychange", onVisible);
+					window.removeEventListener("focus", onVisible);
 				};
-			}, [props.only, frontRunning, hasReadyPanel, choiceBusy, activity.busy, settlementActive, compacting, props.sessionId, latestMessageId, taskForMessage && taskForMessage.status]);
+			}, [props.only, frontRunning, hasReadyPanel, choiceBusy, activity.busy, settlementActive, compacting, props.sessionId, latestMessageId, candidateTaskTerminal]);
 			async function generate() {
 				if (generateLockRef.current || choiceBusy || activity.busy || settlementActive || regenBusy || compacting) return;
 				generateLockRef.current = true;
