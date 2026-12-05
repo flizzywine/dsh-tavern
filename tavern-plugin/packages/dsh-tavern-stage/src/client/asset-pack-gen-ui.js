@@ -17,8 +17,8 @@
   const GEN_ART_ROLE='User artwork of this character: authority for identity, outfit and style';
   const GEN_CURRENT_ROLE='Current picture of this slot: may keep its composition and pose; the settei stays the authority for identity and outfit';
   const GEN_BASE_ROLE='Base image to edit: keep identity, outfit, pose, framing and background exactly; change only what the user notes ask for';
-  const GEN_REASONS={layered:(globalThis.__dshTavernT?.("stageAssetPackGenUi.4db8d0d9") ?? "这个差分是动态立绘：在它格子的菜单里选「重画…」"),
-    sheet:(globalThis.__dshTavernT?.("stageAssetPackGenUi.7778c907") ?? "先有首个差分立绘或设定图，才能一次生成八个头像"),avatars:(globalThis.__dshTavernT?.("stageAssetPackGenUi.f8ae3ff9") ?? "缺头像的差分还没有立绘：先有立绘，才能生成头像"),basis:(globalThis.__dshTavernT?.("stageAssetPackGenUi.24c18314") ?? "还没有设定：先写外貌或服装描述，或准备一张设定图"),edit:(globalThis.__dshTavernT?.("stageAssetPackGenUi.b2b28ea0") ?? "先写想改哪里"),busy:(globalThis.__dshTavernT?.("stageAssetPackGenUi.5c4f7a97") ?? "这一格正在生成")};
+  const GEN_REASONS={layered:'这个差分是动态立绘：在它格子的菜单里选「重画…」',
+    sheet:'先有首个差分立绘或设定图，才能一次生成八个头像',avatars:'缺头像的差分还没有立绘：先有立绘，才能生成头像',basis:'还没有设定：先写外貌或服装描述，或准备一张设定图',edit:'先写想改哪里',busy:'这一格正在生成'};
   // the eight base faces of the eight-face sheet, in its layout order (key,
   // shared name). The sheet is used only when every one of them is a declared 差分 still missing its 头像.
   const GEN_SHEET_FACES=[['joy',(globalThis.__dshTavernT?.("assetPackImportUi.72c38981") ?? "喜悦")],['anger',(globalThis.__dshTavernT?.("assetPackImportUi.afa04bf5") ?? "愤怒")],['sad',(globalThis.__dshTavernT?.("assetPackImportUi.a0c45ee3") ?? "悲伤")],['anxious',(globalThis.__dshTavernT?.("assetPackImportUi.168469b0") ?? "紧张")],['calm',(globalThis.__dshTavernT?.("assetPackImportUi.687ade63") ?? "平和")],['shy',(globalThis.__dshTavernT?.("assetPackImportUi.03637e9c") ?? "害羞")],['disgust',(globalThis.__dshTavernT?.("assetPackImportUi.343092e4") ?? "嫌弃")],['love',(globalThis.__dshTavernT?.("assetPackImportUi.1639c95d") ?? "爱恋")]];
