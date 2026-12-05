@@ -84,6 +84,32 @@ try{
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#width-fixture figure')).float==='right')
  await page.evaluate(()=>{
   const row=document.createElement('article')
+  row.id='agent-center-wrap-fixture'
+  row.className='dsh-tavern-assistant'
+  row.style.width='min(1012px, 100%)'
+  row.innerHTML='<figure class="dsh-tavern-illustration" style="align-items:stretch" data-kind="dsh-tavern-image/image" data-dti-plan-align="center" data-dti-plan-wrap="both" data-dti-plan-width="50">'
+   +'<div data-dti-inline-picture><div class="dti-inline-picture-frame"><img src="/portrait.svg" alt="居中竖图"></div></div></figure>'
+   +'<div class="markdown"><p>'+'灯光落在雨夜站台上，车窗后的旅人安静地望向铁轨。'.repeat(8)+'</p></div>'
+  document.body.append(row)
+ })
+ const centeredPicture=page.locator('#agent-center-wrap-fixture')
+ await centeredPicture.locator('figure[data-dti-inline-wrap=both]').waitFor()
+ const centered=await centeredPicture.evaluate(row=>{
+  const figure=row.querySelector('figure'),photo=figure.querySelector('img').getBoundingClientRect()
+  const range=document.createRange()
+  range.selectNodeContents(row.querySelector('p'))
+  const lines=[...range.getClientRects()].filter(line=>line.top<photo.bottom&&line.bottom>photo.top)
+  return { width:photo.width, reserved:parseFloat(figure.style.getPropertyValue('--dti-center-width')),
+   left:lines.some(line=>line.right<=photo.left), right:lines.some(line=>line.left>=photo.right),
+   overlap:lines.some(line=>line.left<photo.right-1&&line.right>photo.left+1) }
+ })
+ assert.ok(Math.abs(centered.width-centered.reserved)<1&&centered.left&&centered.right&&!centered.overlap,JSON.stringify(centered))
+ await centeredPicture.evaluate(row=>{ row.style.width='460px' })
+ await centeredPicture.locator('figure:not([data-dti-inline-wrap])').waitFor()
+ assert.ok(await centeredPicture.evaluate(row=>row.querySelector('p').getBoundingClientRect().top>=row.querySelector('img').getBoundingClientRect().bottom))
+ await centeredPicture.evaluate(row=>row.remove())
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
   row.id='agent-auto-wrap-fixture'
   row.className='dsh-tavern-assistant'
   row.style.width='min(600px, 100%)'
