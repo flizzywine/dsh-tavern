@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -107,9 +108,9 @@ test('所有酒馆宿主统一要求 Node 24.9 或更新版本', () => {
       assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, host, node))
     }
   }
-  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3']) {
+  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3']) {
     assert.equal(minimumNodeVersion(dsh), '24.22.3')
-    for (const node of ['24.9.0', '24.21.0', '24.22.2', '25.0.0', '25.9.0', '26.0.0', '26.13.0']) {
+    for (const node of ['22.22.2', '24.9.0', '24.21.0', '24.22.2', '25.0.0', '25.9.0', '26.0.0', '26.13.0']) {
       assert.throws(
         () => assertCompatibleDshVersion(dsh, 'desktop', node),
         /需要 Node\.js 24\.22\.3 ≤ 版本 < 25\.0\.0 或 ≥ 26\.13\.1（\^24\.22\.3 \|\| >=26\.13\.1）[^]*当前宿主 Node\.js/,
@@ -119,13 +120,75 @@ test('所有酒馆宿主统一要求 Node 24.9 或更新版本', () => {
     for (const node of ['24.22.3', '24.99.0', '26.13.1', '26.99.0', '27.0.0']) {
       assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, 'desktop', node), `${dsh} must allow Node ${node}`)
     }
-    assert.deepEqual(hostLinePackages(dsh)['dsh-better-sidebar'], {
-      version: '0.32.1',
-      patch: 'patches/dsh-better-sidebar@0.32.1.patch',
-    })
   }
   assert.throws(() => assertCompatibleNodeVersion(adaptedDshVersion, '22.18.0'), /24\.9\.0/)
   assert.throws(() => assertCompatibleNodeVersion('0.2.2-rc.1', ''), /当前宿主 Node.js 未知/)
+})
+
+test('hostLinePackages 按宿主版本线选择侧栏版本与补丁（0.2.0 / 0.2.2 / 0.2.3）', async () => {
+  assert.deepEqual(hostLinePackages('0.2.0-rc.2')['dsh-better-sidebar'], {
+    version: '0.26.0',
+    patch: 'patches/dsh-better-sidebar@0.26.0.patch',
+  })
+  assert.equal(hostLinePackages('0.2.2-rc.1')['dsh-better-sidebar'], undefined)
+  for (const dsh of ['0.2.2-rc.2', '0.2.2-rc.5', '0.2.2']) {
+    assert.deepEqual(hostLinePackages(dsh)['dsh-better-sidebar'], {
+      version: '0.33.0',
+      minDshVersion: '0.2.2-rc.2',
+      patch: 'patches/dsh-better-sidebar@0.33.0.patch',
+    }, dsh)
+  }
+  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.2']) {
+    assert.equal(hostLinePackages(dsh)['dsh-better-sidebar'], undefined, dsh)
+  }
+  for (const dsh of ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3']) {
+    assert.deepEqual(hostLinePackages(dsh)['dsh-better-sidebar'], {
+      version: '0.34.0-alpha.3',
+      minDshVersion: '0.2.3-alpha.3',
+      patch: 'patches/dsh-better-sidebar@0.34.0-alpha.3.patch',
+    }, dsh)
+  }
+  const compatibility = JSON.parse(await readFile(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
+  for (const linePackages of Object.values(compatibility.hostLinePackages || {})) {
+    for (const pin of Object.values(linePackages)) {
+      if (!pin.patch) continue
+      const patchUrl = new URL(`../${pin.patch}`, import.meta.url)
+      assert.equal(existsSync(patchUrl), true, `${pin.patch} must exist`)
+      const text = await readFile(patchUrl, 'utf8')
+      assert.match(text, /^diff --git a\//m, `${pin.patch} must be a clean unified diff`)
+    }
+  }
+  const alpha3Patch = await readFile(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.3.patch', import.meta.url), 'utf8')
+  assert.equal(alpha3Patch.includes('\r\n'), false, '0.34.0-alpha.3.patch must use LF line endings')
+  assert.match(alpha3Patch, /^diff --git a\/lib\/index\.js b\/lib\/index\.js$/m)
+  assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.32.1.patch', import.meta.url)), false)
+})
+
+test('子包 peerDependencies 兼容 DSH 0.2.3-alpha.4（cordis 4.2 / schemastery 3.20 / react 19）', async () => {
+  const expected = {
+    'tavern-plugin/packages/dsh-asset-library/package.json': {
+      '@deepseek-ai/cordis': '>=4.0.1 <5',
+      '@deepseek-ai/schemastery': '>=3.18.0 <4',
+    },
+    'tavern-plugin/packages/dsh-dream-skin/package.json': {
+      '@deepseek-ai/cordis': '>=4.0.1 <5',
+      react: '>=18.2.0',
+    },
+    'tavern-plugin/packages/dsh-tavern-tts/package.json': {
+      '@deepseek-ai/cordis': '>=4.0.1 <5',
+      '@deepseek-ai/schemastery': '>=3.18.0 <4',
+      react: '>=18.2.0',
+    },
+    'tavern-plugin/packages/dsh-tavern-remote/package.json': {
+      '@deepseek-ai/cordis': '>=4.0.1 <5',
+    },
+  }
+  for (const [relPath, peers] of Object.entries(expected)) {
+    const manifest = JSON.parse(await readFile(new URL(`../${relPath}`, import.meta.url), 'utf8'))
+    for (const [pkg, range] of Object.entries(peers)) {
+      assert.equal(manifest.peerDependencies?.[pkg], range, `${relPath} peer ${pkg}`)
+    }
+  }
 })
 
 test('Node 探测使用桌面端指定的运行时，其余宿主使用 PATH 中的 node', () => {

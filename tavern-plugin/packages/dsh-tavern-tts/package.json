@@ -41,12 +41,12 @@
     "build": "node build.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/schemastery": "^3.18.2",
+    "@deepseek-ai/cordis": ">=4.0.1 <5",
+    "@deepseek-ai/schemastery": ">=3.18.0 <4",
     "@deepseek-ai/dsh-settings": ">=0.1.5-rc.2 <0.3.0",
     "@deepseek-ai/dsh-client-connection": ">=0.1.5-rc.2 <0.3.0",
     "@deepseek-ai/dsh-client-ui-slots": ">=0.1.5-rc.2 <0.3.0",
-    "react": ">=18.2.0 <20"
+    "react": ">=18.2.0"
   },
   "types": "lib/types/index.d.ts"
 }

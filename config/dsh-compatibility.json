@@ -28,7 +28,11 @@
       }
     },
     "0.2.3": {
-      "dsh-better-sidebar": { "version": "0.32.1", "patch": "patches/dsh-better-sidebar@0.32.1.patch" }
+      "dsh-better-sidebar": {
+        "version": "0.34.0-alpha.3",
+        "minDshVersion": "0.2.3-alpha.3",
+        "patch": "patches/dsh-better-sidebar@0.34.0-alpha.3.patch"
+      }
     }
   },
   "recommendedDesktopVersion": "0.2.2-rc.5",

@@ -1,0 +1,79 @@
+diff --git a/lib/index.js b/lib/index.js
+index e7bd5c4..eb8e6ef 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -9,16 +9,72 @@ import { appendFileSync, constants, createReadStream, createWriteStream, existsS
+ import { createHash, randomBytes, randomUUID } from "node:crypto";
+ import { once } from "node:events";
+ import { homedir, tmpdir } from "node:os";
++import { createRequire } from "node:module";
+ import { createInterface } from "node:readline";
+-import { fileURLToPath } from "node:url";
++import { fileURLToPath, pathToFileURL } from "node:url";
+ import { BlockAssembler, ReasoningEffortId, createUserMessage } from "@deepseek-ai/dsh-llm";
+-import { foldSurface, isSurfaceEligibleType } from "@deepseek-ai/dsh-session/surface";
+ import { pipeline } from "node:stream/promises";
+ import { SettingsConflictError } from "@deepseek-ai/dsh-settings";
+ import { defineTool } from "@deepseek-ai/dsh-tools";
+ import { installModelSelection } from "@deepseek-ai/dsh-agent";
+ import { snapshotSubagentDescriptor } from "@deepseek-ai/dsh-subagent";
+ import { deflateRawSync, gunzipSync, inflateRawSync } from "node:zlib";
++async function __loadSessionSurfaceHelpers() {
++	try {
++		const surface = await import("@deepseek-ai/dsh-session/surface");
++		if (typeof surface.foldSurface === "function" && typeof surface.isSurfaceEligibleType === "function") {
++			return {
++				foldSurface: surface.foldSurface,
++				isSurfaceEligibleType: surface.isSurfaceEligibleType
++			};
++		}
++	} catch {}
++	const sessionMod = await import("@deepseek-ai/dsh-session");
++	let storeMod;
++	try {
++		storeMod = await import("@deepseek-ai/dsh-session-store");
++	} catch (directError) {
++		const selfRequire = createRequire(import.meta.url);
++		const resolveFrom = (anchor) => {
++			try {
++				return createRequire(anchor).resolve("@deepseek-ai/dsh-session-store");
++			} catch {
++				return void 0;
++			}
++		};
++		let resolved;
++		for (const pkg of ["@deepseek-ai/dsh-session", "@deepseek-ai/dsh-subagent", "@deepseek-ai/dsh-agent", "@deepseek-ai/dsh-tools"]) {
++			let anchor;
++			try {
++				anchor = selfRequire.resolve(pkg);
++			} catch {
++				continue;
++			}
++			resolved = resolveFrom(anchor);
++			if (resolved) break;
++			if (pkg === "@deepseek-ai/dsh-subagent") {
++				try {
++					const queryEntry = createRequire(anchor).resolve("@deepseek-ai/dsh-session-query");
++					resolved = resolveFrom(queryEntry);
++					if (resolved) break;
++				} catch {}
++			}
++		}
++		if (!resolved && process.argv[1]) {
++			resolved = resolveFrom(resolve(process.argv[1]));
++		}
++		if (!resolved) throw directError;
++		storeMod = await import(pathToFileURL(resolved).href);
++	}
++	if (typeof storeMod.foldSurface !== "function" || typeof sessionMod.isSurfaceEligibleType !== "function") {
++		throw new TypeError("dsh-better-sidebar: failed to resolve foldSurface / isSurfaceEligibleType from @deepseek-ai/dsh-session(-store)");
++	}
++	return {
++		foldSurface: storeMod.foldSurface,
++		isSurfaceEligibleType: sessionMod.isSurfaceEligibleType
++	};
++}
++const { foldSurface, isSurfaceEligibleType } = await __loadSessionSurfaceHelpers();
+ // \0rolldown/runtime.js
+ var __defProp = Object.defineProperty;
+ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
