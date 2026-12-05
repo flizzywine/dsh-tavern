@@ -108,8 +108,14 @@ export async function buildTavernServer({ check = false } = {}) {
     },
     {
       name: 'dsh-asset-library',
-      entry: path.join(TAVERN_DIR, 'packages/dsh-asset-library/lib/index.js'),
+      entry: path.join(TAVERN_DIR, 'packages/dsh-asset-library/lib/index.source.js'),
       outfile: path.join(TAVERN_DIR, 'packages/dsh-asset-library/lib/index.bundle.mjs'),
+      external: SERVER_EXTERNALS,
+    },
+    {
+      name: 'dsh-tavern-tts',
+      entry: path.join(TAVERN_DIR, 'packages/dsh-tavern-tts/lib/index.js'),
+      outfile: path.join(TAVERN_DIR, 'packages/dsh-tavern-tts/lib/index.bundle.mjs'),
       external: SERVER_EXTERNALS,
     },
   ]
