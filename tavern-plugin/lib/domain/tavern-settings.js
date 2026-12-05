@@ -11,7 +11,14 @@ import {
   normalizeBackgroundTaskMinChars
 } from './background-task-min-chars.js'
 
+import { DEFAULT_PROVIDER_PARALLELISM, MAX_PROVIDER_PARALLELISM } from './provider-concurrency.js'
+
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** The parallel request cap of one model provider; unset providers use the default. */
+export function providerParallelism(document, provider) {
+  return object(object(document).providerParallelism)[provider] ?? DEFAULT_PROVIDER_PARALLELISM
+}
 
 export function normalizeDefaultPluginGameSettings(value) {
   const result = {}
@@ -403,6 +410,13 @@ export function applyTavernSettingsPatch(current, patch) {
     if (!STORY_TOOL_HISTORY_MODES.includes(input.storyToolHistoryMode)) throw new Error('无效的工具回放结构设置')
     next.storyToolHistoryMode = input.storyToolHistoryMode
   }
+  // One provider per patch: { providerParallelism: { provider: 'id', limit: 1..16 } }.
+  if (Object.hasOwn(input, 'providerParallelism')) {
+    const { provider, limit } = object(input.providerParallelism)
+    if (typeof provider !== 'string' || !provider || provider.length > 200 || RESERVED_KEYS.has(provider)) throw new Error('无效的模型服务')
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PROVIDER_PARALLELISM) throw new Error('最大并行数必须是 1 到 ' + MAX_PROVIDER_PARALLELISM + ' 的整数')
+    next.providerParallelism = { ...object(next.providerParallelism), [provider]: limit }
+  }
   if (Object.hasOwn(input, 'retryOnFailure')) {
     if (typeof input.retryOnFailure !== 'boolean') throw new Error('自动重试设置必须是布尔值')
     next.retryOnFailure = input.retryOnFailure
@@ -589,6 +603,7 @@ export function presentTavernSettings(document, defaults) {
     storyOutputToolCall: storyToolCalls.output,
     storyToolThinking: storyToolCalls.thinking,
     storyToolHistoryMode: storyToolCalls.historyMode,
+    providerParallelism: { ...object(object(document).providerParallelism) },
     // A failed model request is resent once by default (tavern-retry-limiter); off means
     // the turn ends right there and the reply is only remade when the player asks.
     retryOnFailure: object(document).retryOnFailure !== false,

@@ -325,7 +325,8 @@ import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-sto
 import { createChatPersistence } from './domain/chat-persistence.js'
 import { createChatJournalStore } from './domain/chat-journal-store.js'
 import { createResourceGraph } from './domain/resource-graph.js'
-import { conversationUsesExpandedCandidates } from './domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, providerParallelism } from './domain/tavern-settings.js'
+import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { registerModelSamplingHook } from './hooks/model-sampling.js'
 import { createSettingsTransfer } from './domain/settings-transfer.js'
@@ -4611,6 +4612,9 @@ export async function apply(ctx) {
     storyRetention,
     compactionModel: async () => (await readTavernSettings()).defaultCompactionModel,
   })
+  // After the request projections above, so a slot is taken only for the request
+  // actually sent and their own nested model calls never wait behind it.
+  ctx.on('llm/stream', createProviderConcurrency({ getLimit: provider => providerParallelism(tavernSettings.snapshot(), provider) }), { global: true })
   registerTurnLifecycleHooks({
     pluginBodyGeneration,
     followScriptBinding: boundScriptActivation.follow,
