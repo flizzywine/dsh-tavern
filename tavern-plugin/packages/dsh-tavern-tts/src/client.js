@@ -521,9 +521,9 @@ exports.apply = function(ctx) {
     function Form() {
       const kind = descriptor(editor.kind)
       if (!kind) return null
-      return h('div',{className:'dtts-form',role:'group','aria-label':editor.mode === 'add' ? (music ? (globalThis.__dshTavernT?.("ttsClient.cd344db5") ?? "添加音乐生成服务") : (globalThis.__dshTavernT?.("ttsClient.7fb56288") ?? "添加语音服务")) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: editor.label }) : ('编辑 ' + editor.label))},
-        h(Field,{label:(globalThis.__dshTavernT?.("speechRecognitionUi.993df7d0") ?? "协议类型")},kind.protocolLabel || (editor.custom && editor.kind === 'fish-audio' ? (globalThis.__dshTavernT?.("ttsClient.f087a588") ?? "自定义 Fish 协议") : kind.label)),
-        h(Field,{label:(globalThis.__dshTavernT?.("ttsClient.75ae6a8a") ?? "显示名称")},textField({label:(globalThis.__dshTavernT?.("ttsClient.75ae6a8a") ?? "显示名称"),value:editor.label,onCommit:label => commit({label})})),
+      return h('div',{className:'dtts-form',role:'group','aria-label':editor.mode === 'add' ? (music ? '添加音乐生成服务' : '添加语音服务') : '编辑 ' + editor.label},
+        h(Field,{label:'协议类型'},kind.protocolLabel || (editor.custom && editor.kind === 'fish-audio' ? '自定义 Fish 协议' : kind.label)),
+        h(Field,{label:'显示名称'},textField({label:'显示名称',value:editor.label,onCommit:label => commit({label})})),
         kind.fields.filter(f => !f.secret && !f.more && (!music || f.key !== 'model')).map(fieldView),
         kind.fields.filter(f => f.secret).map((f,i,all) => secretField(f,i === all.length - 1)),
         music && (editor.probe?.models?.length > 0 ? fieldView({...kind.fields.find(f => f.key === 'model'), search:(globalThis.__dshTavernT?.("ttsClient.2ff212d6") ?? "按模型名称或 ID 筛选"), options:editor.probe.models.map(m => [m.id,m.label])}) : h(Field,{label:(globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型")},h('span',{className:'dtts-muted'},testing ? (globalThis.__dshTavernT?.("ttsClient.8323dbe9") ?? "正在获取模型…") : editor.probe ? (globalThis.__dshTavernT?.("ttsClient.bdebe951") ?? "未获取到可选模型，可手填 ID") : (globalThis.__dshTavernT?.("ttsClient.1b08fbe3") ?? "填写 Base URL 和 API Key 后，点击获取模型")))),
