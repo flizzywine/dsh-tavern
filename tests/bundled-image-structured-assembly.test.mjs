@@ -46,6 +46,12 @@ test('规则组拖拽保存真实条目顺序，旧快照无法覆盖现有规�
   assert.equal((await runtime.request('worldbook-entry', move)).status, 200)
   assert.deepEqual((await read()).slice(0, 3).map(entry => entry.comment), [entries[1], entries[2], entries[0]].map(entry => entry.comment))
   assert.equal((await runtime.request('worldbook-entry', move)).status, 400)
+  const current = await read()
+  const staleEdit = { format: 'structured', book: 'main', index: 0, expectedEntry: entries[0] }
+  assert.equal((await runtime.request('worldbook-entry', { ...staleEdit, patch: { content: '旧窗口草稿' } })).status, 400)
+  assert.equal((await runtime.request('worldbook-entry', { ...staleEdit, remove: true })).status, 400)
+  assert.deepEqual(await read(), current)
+  assert.equal((await runtime.request('worldbook-entry', { ...staleEdit, expectedEntry: current[0], patch: { content: '当前条目' } })).status, 200)
 })
 
 test('global resolution and negative opt-out reach a custom single-prompt channel from the workbench', async t => {

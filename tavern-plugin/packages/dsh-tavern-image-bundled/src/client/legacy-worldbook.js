@@ -147,7 +147,16 @@
       const activeBook = current?.key
       const entries = current?.entries || []
       const draftPrefix = format + ':' + activeBook + ':'
-      const dropBookDrafts = () => setDrafts(all => Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(draftPrefix))))
+      function remapBookDrafts(reorder = () => []) {
+        setDrafts(all => {
+          const current = entries.map((entry, i) => all[draftPrefix + (entry.index ?? i)])
+          const next = Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(draftPrefix)))
+          reorder(current).forEach((draft, index) => {
+            if (draft) next[draftPrefix + index] = draft
+          })
+          return next
+        })
+      }
       async function refresh() {
         const result = await jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format))
         setCatalog({ format, books: result.worldbookBooks || [] })
@@ -196,7 +205,7 @@
               const file = event.target.files?.[0]
               event.target.value = ''
               if (file) {
-                try { if (await write('worldbook-import', { worldbook: await file.text() })) dropBookDrafts() }
+                try { if (await write('worldbook-import', { worldbook: await file.text() })) remapBookDrafts() }
                 catch (error) { setNote(error.message) }
               }
             } })),
@@ -214,22 +223,21 @@
               orderSnapshot: entries.map(entry => [entry.comment, entry.content]),
             })
             if (!result) return false
-            setDrafts(all => {
-              const order = entries.map((entry, i) => all[draftPrefix + (entry.index ?? i)])
-              const next = Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(draftPrefix)))
-              moveListItem(order, from, to).forEach((draft, i) => {
-                if (draft) next[draftPrefix + (entries[i].index ?? i)] = draft
-              })
-              return next
-            })
+            remapBookDrafts(drafts => moveListItem(drafts, from, to))
           },
           renderRow(entry, at, handle) {
-          const index = entry.index ?? at, key = draftPrefix + index, value = drafts[key] || entry
-          const change = patch => setDrafts(all => ({ ...all, [key]: { ...(all[key] || entry), ...patch } }))
+          const index = entry.index ?? at, key = draftPrefix + index
+          const draft = drafts[key]
+          const value = draft ? { ...entry, ...draft.patch } : entry
+          const expectedEntry = draft?.expectedEntry || entry
+          const change = patch => setDrafts(all => ({
+            ...all,
+            [key]: { expectedEntry: all[key]?.expectedEntry || entry, patch: { ...all[key]?.patch, ...patch } },
+          }))
           const state = drafts[key] ? (globalThis.__dshTavernT?.("regexLibrary.4123f1fa") ?? "未保存") : value.enabled === false ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : value.activation === 'keywords' ? (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词") : ''
           return h('div', { className: 'dti-worldbook-sort' }, handle, h('details', { className: 'dti-worldbook-entry' },
             worldbookRuleSummary(globalThis.__dshTavernI18n?.translateText?.(value.comment) ?? value.comment, { badge: state, muted: !drafts[key], sensitive: /nsfw|露骨/i.test(value.comment || '') }),
-            h('div', { className: 'dti-worldbook-entry-body' },
+            h('fieldset', { className: 'dti-worldbook-entry-body', disabled: busy, style: { border: 0, margin: 0, minWidth: 0 } },
               promptField((globalThis.__dshTavernT?.("common.ac425118") ?? "条目名称"), h('input', { style: S.input, value: value.comment, onChange: event => change({ comment: event.target.value }) })),
               promptField((globalThis.__dshTavernT?.("common.163aec91") ?? "内容"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.b2abec0f") ?? "世界书条目内容"), style: promptArea(100), value: value.content || '', onChange: event => change({ content: event.target.value }) })),
               h('div', { className: 'dti-worldbook-entry-options' },
@@ -241,7 +249,7 @@
               h('details', null, h('summary', { className: 'dti-worldbook-disclosure' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.28444ad1") ?? "适用渠道"), settingChevron()),
                 h('div', { className: 'dti-worldbook-entry-options' }, [{ id: 'comfyui', label: 'ComfyUI' }, ...providers.filter(item => item.id !== 'comfyui')].map(provider =>
                   h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.59883a29") ?? "Atlas兼容（自定义）") : provider.label || provider.id)))),
-              h('div', { className: 'dti-worldbook-actions' }, h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, patch: value })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.f5e2022b") ?? "保存条目")),
-                h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, remove: true })) dropBookDrafts() } }, (globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目"))))))
+              h('div', { className: 'dti-worldbook-actions' }, h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy || !draft, onClick: async () => { if (await write('worldbook-entry', { index, expectedEntry, patch: draft.patch })) setDrafts(all => { const next = { ...all }; delete next[key]; return next }) } }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.f5e2022b") ?? "保存条目")),
+                h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, disabled: busy, onClick: async () => { if (await write('worldbook-entry', { index, expectedEntry, remove: true })) remapBookDrafts(drafts => drafts.filter((_, i) => i !== at)) } }, (globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目"))))))
         } }) : !loading && current ? h('p', { className: 'dti-worldbook-status' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.38f8d6b9") ?? "该规则组还没有条目。")) : null))
     }

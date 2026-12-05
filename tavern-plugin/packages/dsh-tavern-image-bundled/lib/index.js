@@ -72,7 +72,6 @@ import { createMediaActions } from './media-actions.js'
 import { applyCharacterSnapshot, boundCharacterSnapshot, emptyCharacterSnapshot, mergeCharacterUpdates } from './character-history.js'
 import { getPromptGuidance, acceptsChinese } from './prompt-presets.js'
 import { BASIC_IMAGE_WORLDBOOK, STRUCTURED_PROMPT_SECTIONS, PROMPT_FORMATS, MAX_PROMPT_PRESETS, DEFAULT_MODULAR_TEMPLATE, STRUCTURED_PROMPT_TEMPLATE, STORY_AGENT_PROMPT_PRESET, BUILTIN_PROMPT_PRESETS, GALGAME_STYLE_PRESETS, normalizePromptPresets, normalizeDefaultPromptTemplate, resolvePromptMode, composePresetText, promptPresetNegative, effectivePromptPreset, validPromptPresetId, promptBackendContext, promptConfigForTarget, listRegisteredPromptPresets, withPromptPreset, withCardStyle } from './prompt-presets.js'
-import { promptEntryShelf } from './prompt-entry-catalog.js'
 import { transcodeImageOutputAsync, isBlankImage } from './image-output.js'
 import { compactComfySchema, comfyWorkflowFields, comfyPromptMarkers, applyComfyPromptMarkers, withComfyPromptMarkers, validateComfyTextBindings } from './comfy-inputs.js'
 import { comfyLoadImageBindings, applyComfyReferenceImages, validateComfyImageBindings } from './comfy-reference-images.js'
@@ -3141,14 +3140,6 @@ function createRuntime(ctx, overrides, logger, deps) {
     const saveOneBook = (key, doc, format) => formatWorldbooks.writeBook(worldbookFormat(format), normalizeBookKey(key), doc)
     const worldbookBookIndex = (format) => formatWorldbooks.listBooks(worldbookFormat(format))
     let lastPlannerContext = null
-    async function worldbook(format) {
-      const wb = await loadWorldbook(format)
-      return wb.entries.map((e, index) => ({
-        index, comment: e.comment, content: e.content, length: e.content.length,
-        enabled: e.enabled !== false, ...normalizeEntryActivation(e),
-      }))
-    }
-
     const plansByMessage = new Map()
     // 计划落盘：重启 DSH 之后已经生成过的插图位置还能恢复
     const PLANS_STORE = join(ROOT, 'plans-store.json')
@@ -4650,7 +4641,9 @@ function createRuntime(ctx, overrides, logger, deps) {
       const promptConfig = promptConfigForTarget(config, promptWorkflow)
       const promptPreset = effectivePromptPreset(promptConfig)
       const promptBackend = promptBackendContext(promptConfig, promptWorkflow)
-      const worldbookList = await worldbook().catch(() => [])
+      const format = worldbookFormat()
+      const worldbook = await loadWorldbook(format).catch(() => null)
+      const worldbookList = worldbook?.entries ?? []
       return {
         ok: true,
         base: BASE,
@@ -4660,22 +4653,13 @@ function createRuntime(ctx, overrides, logger, deps) {
         configurationWarning: config.imageBackend === 'comfyui' && config.comfyMode === 'simple'
           ? '旧版 ComfyUI 简易模式已停用；原配置和数据已保留，请导入完整 ComfyUI API workflow 后再生成。'
           : '',
-        // 条目要带 enabled 和 content —— 前台要靠它们显示开关与编辑框
-        worldbook: worldbookList.map(entry => ({
-          index: entry.index,
-          comment: entry.comment,
-          length: entry.length,
-          enabled: entry.enabled !== false,
-          content: String(entry.content ?? ''),
-          ...normalizeEntryActivation(entry),
+        worldbook: worldbookList.map(({ index, comment, length, content, enabled, ...entry }) => ({
+          index, comment, length, content, enabled: enabled !== false, ...normalizeEntryActivation(entry),
         })),
-        // 顺手把当前世界书的名字也带上
-        worldbookFormat: worldbookFormat(),
-        worldbookName: String((await loadWorldbook().catch(() => ({ name: '' }))).name ?? ''),
-        // 启用条数：生图规划 tab 用它显示"几条第几条在生效"
-        worldbookEnabledCount: worldbookList.filter(e => e.enabled !== false && String(e.content ?? '').trim()).length,
-      // 两本世界书各自的名字/条数/条目：前端用它的书选择器与折叠列表
-      worldbookBooks: await worldbookBookIndex().catch(() => []),
+        worldbookFormat: format,
+        worldbookName: String(worldbook?.name ?? ''),
+        worldbookEnabledCount: worldbookList.filter(e => e.enabled !== false && e.content.trim()).length,
+        worldbookBooks: worldbook?.books ?? [],
         plannerContext: lastPlannerContext,
         pluginDownloads: { ...PLUGIN_DOWNLOADS, local: `${BASE}/plugin-download` },
         config: {
@@ -5161,8 +5145,10 @@ function createRuntime(ctx, overrides, logger, deps) {
           try {
             const format = worldbookFormat(_url?.searchParams?.get('format'))
             const book = _url?.searchParams?.get('book')
-            const wb = action === 'worldbook-export' && book ? await loadOneBook(book, format) : await loadWorldbook(format)
-            sendJson(response, 200, { ok: true, worldbookFormat: format, worldbookName: wb.name, worldbook: wb, worldbookBooks: await worldbookBookIndex(format) })
+            const singleBook = action === 'worldbook-export' && book
+            const wb = singleBook ? await loadOneBook(book, format) : await loadWorldbook(format)
+            sendJson(response, 200, { ok: true, worldbookFormat: format, worldbookName: wb.name, worldbook: wb,
+              worldbookBooks: singleBook ? await worldbookBookIndex(format) : wb.books })
           }
           catch (error) { sendJson(response, 400, { ok: false, error: String(error?.message ?? error) }) }
           return
@@ -5911,10 +5897,18 @@ function createRuntime(ctx, overrides, logger, deps) {
             if (patch.backends !== undefined && (!Array.isArray(patch.backends) || patch.backends.some(id => !backendIds.has(id)))) throw new Error('请选择支持的生图渠道类型')
             const bookKey = normalizeBookKey(body?.book)
             const format = worldbookFormat(body?.format)
-    const count = await queueWorldbookWrite(async () => {
-      // 编辑必须落在单本上：用合并视图会把第二本的内容写回第一本。
-      const wb = await loadOneBook(bookKey, format)
+            const count = await queueWorldbookWrite(async () => {
+              // Edit the single book so an update cannot copy another book's entries into it.
+              const wb = await loadOneBook(bookKey, format)
               if (!Number.isInteger(index) || index < 0 || index >= wb.entries.length) throw new Error('条目不存在')
+              const entry = wb.entries[index]
+              if (body.expectedEntry !== undefined) {
+                const expected = body.expectedEntry
+                if (JSON.stringify([entry.comment, entry.content, entry.enabled !== false, normalizeEntryActivation(entry)])
+                  !== JSON.stringify([expected?.comment, expected?.content, expected?.enabled !== false, normalizeEntryActivation(expected)])) {
+                  throw new Error('条目已更新，请重新载入后再保存或删除')
+                }
+              }
               if (body?.moveTo !== undefined) {
                 const target = body.moveTo
                 if (!Number.isInteger(target) || target < 0 || target >= wb.entries.length) throw new Error('目标位置无效')

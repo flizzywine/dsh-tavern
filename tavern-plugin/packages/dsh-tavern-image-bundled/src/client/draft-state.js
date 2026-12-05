@@ -1,6 +1,6 @@
     function useImageDraft(name, initial, revision = '', recover, revisionFollowsSource = false) {
       const key = 'dsh-image-draft-v2:' + name
-      const initialText = JSON.stringify(initial)
+      const initialText = React.useMemo(() => JSON.stringify(initial), [initial])
       const source = React.useRef({ text: initialText, revision })
       const [value, setValue] = React.useState(() => {
         try {
@@ -18,24 +18,29 @@
       current.current = value
       // A shared revision may change when a referenced entry is saved while this source stays identical.
       if (revisionFollowsSource && source.current.text === initialText) source.current.revision = revision
-      const dirty = JSON.stringify(value) !== source.current.text
+      const valueText = React.useMemo(() => JSON.stringify(value), [value])
+      const dirty = valueText !== source.current.text
       React.useEffect(() => {
-        if (JSON.stringify(current.current) === source.current.text || JSON.stringify(current.current) === initialText) {
+        const text = JSON.stringify(current.current)
+        if (text === source.current.text || text === initialText) {
           source.current = { text: initialText, revision }
           setValue(initial)
         }
       }, [initialText, revision])
+      const persist = React.useCallback(() => {
+        try {
+          if (JSON.stringify(current.current) === source.current.text) localStorage.removeItem(key)
+          else localStorage.setItem(key, JSON.stringify({ value: current.current, base: source.current.text, revision: source.current.revision }))
+        } catch {}
+      }, [key])
       React.useEffect(() => {
-        const persist = () => {
-          try {
-            if (JSON.stringify(current.current) === source.current.text) localStorage.removeItem(key)
-            else localStorage.setItem(key, JSON.stringify({ value: current.current, base: source.current.text, revision: source.current.revision }))
-          } catch {}
-        }
         const timer = setTimeout(persist, 180)
+        return () => clearTimeout(timer)
+      }, [value, initialText, revision, persist])
+      React.useEffect(() => {
         window.addEventListener('pagehide', persist)
-        return () => { clearTimeout(timer); persist(); window.removeEventListener('pagehide', persist) }
-      }, [value, key])
+        return () => { window.removeEventListener('pagehide', persist); persist() }
+      }, [persist])
       const update = (next, recordUndo = true) => {
         history.current = recordUndo ? [...history.current.slice(-19), current.current] : []
         setUndoCount(history.current.length)

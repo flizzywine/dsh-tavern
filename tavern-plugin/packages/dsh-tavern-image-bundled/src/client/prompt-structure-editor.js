@@ -247,12 +247,12 @@
         h('div', { style: S.row }, weight((globalThis.__dshTavernT?.("common.8a4b8f1d") ?? "模型权重"), 'strengthModel'), weight((globalThis.__dshTavernT?.("common.7c2af39f") ?? "CLIP 权重"), 'strengthClip')))
     }
 
-    function PromptStructureTargets({ targets, options, claimed, onChange }) {
+    function PromptStructureTargets({ targets, options, onChange }) {
       const [choice, choose] = React.useState('')
       const keyOf = target => target.kind + ':' + target.id
       const current = new Set(targets.map(keyOf))
       const option = options.find(item => keyOf(item) === choice)
-      const available = option && !current.has(choice) && !claimed.has(choice) && targets.length < 60
+      const available = option && !current.has(choice) && targets.length < 60
       return h('div', { className: 'dti-structure-targets' },
         targets.length ? h('ul', { className: 'dti-structure-target-list' }, targets.map(target => {
           const key = keyOf(target)
@@ -267,7 +267,7 @@
             [['channel', (globalThis.__dshTavernT?.("common.e4325cd3") ?? "生图渠道")], ['workflow', (globalThis.__dshTavernT?.("common.8bfd8da0") ?? "ComfyUI 工作流")]].map(([kind, label]) =>
               h('optgroup', { key: kind, label }, options.filter(item => item.kind === kind).map(item => {
                 const key = keyOf(item)
-                return h('option', { key, value: key, disabled: current.has(key) || claimed.has(key) }, item.label + (claimed.has(key) ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.e8faec1f") ?? "（已绑定其他模板）") : ''))
+                return h('option', { key, value: key, disabled: current.has(key) }, item.label)
               })))),
           h('button', { type: 'button', style: buttonStyle, disabled: !available, onClick: () => {
             onChange([...targets, { kind: option.kind, id: option.id }]); choose('')

@@ -500,7 +500,12 @@ try {
     await summary.waitFor()
     if (!await summary.evaluate(node => node.parentElement.open)) await summary.click()
   }
+  const openTemplateEditor = async () => {
+    const edit = page.locator('.dti-workbench-toolbar').getByRole('button', { name: '编辑模板', exact: true })
+    if (await edit.getAttribute('aria-expanded') !== 'true') await edit.click()
+  }
   const openPromptModule = async title => {
+    await openTemplateEditor()
     const details = page.locator('[data-prompt-block]').filter({ has: page.locator('summary strong', { hasText: new RegExp('^' + title + '$') }) }).locator(':scope > details')
     if (!await details.evaluate(node => node.open)) await details.locator(':scope > summary').click()
   }
@@ -647,8 +652,7 @@ try {
   await page.getByLabel('正在编辑的模板').selectOption('legacy-entry')
   await openPromptModule('生成方式')
   assert.equal(await page.getByLabel('生成规则', { exact: true }).inputValue(), '优先写当前画面的主体。')
-  await ensureDisclosure('模板操作')
-  await page.getByRole('button', { name: '保存并设为默认', exact: true }).click()
+  await page.getByRole('button', { name: '用于正文配图', exact: true }).click()
   await page.locator('.dti-workbench-current').getByText('旧提示词条目', { exact: true }).waitFor()
   assert.equal(state.config.activePromptPreset, 'legacy-entry')
   assert.equal(state.config.promptPresets[0].positive, 'legacy positive')
@@ -684,8 +688,11 @@ try {
   await role.getByRole('button', { name: /^外貌背面/ }).click()
   assert.equal(await role.getByLabel('角色资料原文').inputValue(), 'dark hair tied loosely')
   await role.getByLabel('角色资料原文').fill('背影可见松挽的长发。')
-  assert.equal(await page.getByRole('button', { name: '撤销人物修改', exact: true }).count(), 0)
-  assert.equal(await page.getByRole('button', { name: '放弃人物草稿', exact: true }).count(), 0)
+  const undoPerson = page.getByRole('button', { name: '撤销人物修改', exact: true })
+  await page.getByRole('button', { name: '放弃人物草稿', exact: true }).waitFor()
+  await undoPerson.click()
+  assert.equal(await role.getByLabel('角色资料原文').inputValue(), 'dark hair tied loosely')
+  await role.getByLabel('角色资料原文').fill('背影可见松挽的长发。')
   assert.equal(await role.getByLabel('角色资料原文').inputValue(), '背影可见松挽的长发。')
   await role.getByRole('button', { name: '添加资料', exact: true }).click()
   await role.getByLabel('资料名称', { exact: true }).fill('辨识物')
@@ -1117,6 +1124,12 @@ try {
     tryout.getByRole('button', { name: 'Agent 生图', exact: true }).click()])
   assert.equal(calls.filter(call => call.path === '/prompt-plan').at(-1).body.agent, true)
   assert.equal(calls.filter(call => call.path === '/prompt-tryout').at(-1).body.tryoutStyle, 'preset-fold')
+  const previewsBeforeReuse = calls.filter(call => call.path === '/prompt-preview').length
+  const plansBeforeReuse = calls.filter(call => call.path === '/prompt-plan').length
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/prompt-tryout')),
+    tryout.getByRole('button', { name: 'Agent 生图', exact: true }).click()])
+  assert.equal(calls.filter(call => call.path === '/prompt-plan').length, plansBeforeReuse)
+  assert.equal(calls.filter(call => call.path === '/prompt-preview').length, previewsBeforeReuse)
   await page.setViewportSize({ width: 390, height: 760 })
   assert.equal(await draftResult.isVisible(), true)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'narrow prompt editor does not overflow horizontally')
@@ -1155,7 +1168,6 @@ try {
   const sharedDefault = await downloadJson(page.getByRole('button', { name: '导出当前模板', exact: true }))
   assert.equal(sharedDefault[0].name, '模块化模板')
   assert.deepEqual(sharedDefault[0].structure, state.config.promptDefault.structure)
-  await ensureDisclosure('模板操作')
   await page.getByRole('button', { name: '复制模板', exact: true }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('自制模块模板')
   const customTemplateId = await page.getByLabel('正在编辑的模板', { exact: true }).inputValue()
@@ -1190,7 +1202,6 @@ try {
   await ensureDisclosure('试写台')
   await page.getByLabel('测试场景', { exact: true }).fill('窗外下雨')
   await page.getByLabel('最终提示词', { exact: true }).getByText('窗外下雨，电影雨光', { exact: false }).waitFor()
-  await ensureDisclosure('模板操作')
   await page.getByRole('button', { name: '复制模板', exact: true }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('自制模块模板副本')
   await openPromptModule('雨景增强')
@@ -1211,8 +1222,7 @@ try {
   assert.deepEqual(importedTemplate.structure.targets, [{ kind: 'workflow', id: 'workflow-a' }])
   assert.deepEqual(importedTemplate.structure.blocks, sharedTemplate[0].structure.blocks)
   // Deletion is an explicit in-panel action: native dialogs may be disabled in the desktop host.
-  await ensureDisclosure('模板操作')
-  await page.getByRole('button', { name: '保存并设为默认', exact: true }).click()
+  await page.getByRole('button', { name: '用于正文配图', exact: true }).click()
   await page.waitForFunction(id => window.document.querySelector('[aria-label="正在编辑的模板"]')?.value === id, importedTemplateId)
   assert.equal(state.config.activePromptPreset, importedTemplateId)
   const savedBeforeDelete = clone(state.config.promptPresets)
@@ -1317,6 +1327,7 @@ try {
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByLabel('生图系统模式', { exact: true }).selectOption('workbench')
   await page.getByRole('button', { name: '生图工作台', exact: true }).click()
+  await openTemplateEditor()
   await page.getByRole('button', { name: '保存工作台', exact: true }).waitFor()
   assert.deepEqual(state.config.promptPresets, templatesBeforeModeSwitch)
   assert.equal(await page.getByRole('button', { name: '世界书', exact: true }).count(), 0)
@@ -1397,6 +1408,15 @@ try {
   await page.getByRole('button', { name: '生图工作台', exact: true }).click()
   await page.getByRole('button', { name: '人物与服装', exact: true }).click()
   if (await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).getAttribute('aria-expanded') !== 'true') await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).click()
+  await ensureDisclosure('角色与服装生成规则')
+  const roleRequirements = page.getByLabel('角色生成要求', { exact: true })
+  assert.equal(await roleRequirements.inputValue(), 'Keep the established character details.')
+  await roleRequirements.fill('Keep the visual identity across outfits.')
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/config') && response.request().postDataJSON()?.config?.characterDesignRequirements),
+    page.getByRole('button', { name: '保存生成规则', exact: true }).click(),
+  ])
+  assert.equal(state.config.characterDesignRequirements, 'Keep the visual identity across outfits.')
   await page.getByRole('button', { name: '世界书导入', exact: true }).click()
   await page.getByLabel('选择要导入的卡').selectOption('cards/other.json')
   await page.getByRole('button', { name: '读取世界书并生成', exact: true }).click()
