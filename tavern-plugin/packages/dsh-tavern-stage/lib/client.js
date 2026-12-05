@@ -18182,7 +18182,7 @@ function GalBacklog(props) {
         looks.decor ? h("div", { className: "fork-gal-backlog-decor", "data-fk-layer": "", "aria-hidden": true }, looks.decor.map((motion, index) => h("i", { key: index, "data-motion": motion || undefined,
             style: Object.fromEntries(["img", "x", "y", "w", "h", "period", "delay"].map(key => ["--bd-" + key, "var(--art-bl-decor-" + index + "-" + key + ")"])) }))) : null,
         props.turn && !props.lease ? h("p", { className: "fork-gal-backlog-folio", style: { "--bl-turn-digits": String(props.turn).length } },
-            h("span", null, (globalThis.__dshTavernT?.("common.f495347d") ?? "第 ")), String(props.turn), h("span", null, (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮"))) : null,
+            h("span", null, "第 "), String(props.turn), h("span", null, " 轮")) : null,
         h("div", { className: "fork-gal-backlog-head" },
             looks.layout === "overlay" ? null : h("div", { className: "fork-gal-backlog-title" }, h("i", { className: "fork-gal-backlog-gem", "aria-hidden": true }), h("b", null, (globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历")),
                 h(HelpTip, { label: (globalThis.__dshTavernT?.("stageBacklogView.165dd0ec") ?? "履历操作说明") }, h("span", null, (globalThis.__dshTavernT?.("stageBacklogView.9a583be3") ?? "点击本轮的句子回到那一页")), h("span", null, (globalThis.__dshTavernT?.("stageBacklogView.5200b3f1") ?? "滚轮向下到底、右键或 Esc 关闭")))),
