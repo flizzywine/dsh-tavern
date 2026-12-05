@@ -471,7 +471,7 @@ function GalBacklog(props) {
             style: Object.fromEntries(["img", "x", "y", "w", "h", "period", "delay"].map(key => ["--bd-" + key, "var(--art-bl-decor-" + index + "-" + key + ")"])) }))) : null,
         // art.backlog.turn: the current turn's number on the sheet (a folio); the digits' count sizes a long number down (theme.css 「art backlog turn」).
         props.turn && !props.lease ? h("p", { className: "fork-gal-backlog-folio", style: { "--bl-turn-digits": String(props.turn).length } },
-            h("span", null, (globalThis.__dshTavernT?.("common.f495347d") ?? "第 ")), String(props.turn), h("span", null, (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮"))) : null,
+            h("span", null, "第 "), String(props.turn), h("span", null, " 轮")) : null,
         // How to use it lives in a ? tip next to the title, not in a permanent hint line.
         h("div", { className: "fork-gal-backlog-head" },
             // The overlay layout has no title row: the name stays the dialog's label, the ? tip goes with the row.
