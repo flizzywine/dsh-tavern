@@ -4,9 +4,10 @@ import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 import { candidatePanelForRound } from '../tavern-plugin/lib/domain/play-interaction-flow.js'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
+const messageFrame = await readFile(new URL('../tavern-plugin/src/client/ui/message-frame.js', import.meta.url), 'utf8')
 const component = source.slice(source.indexOf('function CandidateAction('), source.indexOf('function CandidateDockActions('))
-const roundOrdinal = source.slice(source.indexOf('function tavernRoundOrdinal('), source.indexOf('function tavernStoryTurnForDshTurn('))
+const roundOrdinal = messageFrame.slice(messageFrame.indexOf('function tavernRoundOrdinal('), messageFrame.indexOf('function tavernStoryTurnForDshTurn('))
 const withdrawHelper = source.slice(source.indexOf('async function withdrawFailedTavernTurn('), source.indexOf('// Any problem in a game'))
 // The replay submit path sits above CandidateAction; slice it with its only helper.
 
@@ -31,12 +32,13 @@ function harness(rollbackRpc) {
         return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value }]
       }
     },
-    candidatePanelForRound, useCandidatePanel: () => candidatePanel, useCandidateRound() {}, useRegenPanel: () => regen,
+    candidatePanelForRound, useCandidatePanel: () => candidatePanel, useCandidateRound: () => ({ terminal: true }), useRegenPanel: () => regen,
     useTavernPlayerInputSubmitting: () => false,
     useTavernSessionMode: () => 'story', latestTavernAssistantMessageId: () => 'reply',
     // bareView：视图在、但没带上 canRegenerate/canRollback 这一栏（投影视图、落盘前那一秒）。
     useLiveTavernView: () => (noView ? { view: null } : { view: bareView ? { undoRollbackTurn: undoTurn, ...extraView } : { canRollback, undoRollbackTurn: undoTurn, ...extraView } }),
     useTavernCoordination: () => ({ view: { activity } }),
+    pollTaskWhile: () => () => {},
     describeTavernActivity: value => value, isPlayMode: () => true,
     window: {
       confirm: () => { calls.push('confirm'); return true },

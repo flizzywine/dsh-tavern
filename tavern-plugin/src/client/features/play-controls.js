@@ -680,6 +680,51 @@
 			const currentPanel = candidatePanelForRound(candidatePanelState, props.sessionId, props.messageId, frontRunning);
 			const candidateLoading = currentPanel?.phase === "loading";
 			const choiceBusy = busy || taskBusy || candidateLoading;
+			const hasReadyPanel = currentPanel?.phase === "ready";
+			const candidateHealTries = React.useRef(null);
+			const candidateTaskTerminal = taskForMessage?.terminal === true;
+			// Fallback polling while a candidate or background settlement task is active,
+			// in case the tavern-state SSE signal is missed or delayed.
+			React.useEffect(function () {
+				if (props.only === "regen" || compacting || !(choiceBusy || activity.busy || settlementActive) || !props.sessionId) return;
+				return pollTaskWhile(function () {
+					tavernCoordination.invalidate(props.sessionId);
+				}, { visibleMs: 3000 });
+			}, [props.only, compacting, choiceBusy, activity.busy, settlementActive, props.sessionId]);
+			// Bounded post-turn reconcile for auto-generated choices and tab-return wakeups.
+			React.useEffect(function () {
+				const sessionId = props.sessionId;
+				if (props.only === "regen" || frontRunning || hasReadyPanel || choiceBusy || activity.busy || settlementActive || compacting || candidateTaskTerminal || !sessionId || !latestMessageId) return;
+				let round = candidateHealTries.current;
+				if (round?.sessionId !== sessionId || round.messageId !== latestMessageId) {
+					round = { sessionId, messageId: latestMessageId, count: 0 };
+					candidateHealTries.current = round;
+				}
+				let timer = 0, disposed = false;
+				function schedule() {
+					if (disposed || round.count >= 3) return;
+					// Refresh may leave every effect dependency unchanged.
+					timer = window.setTimeout(function () {
+						timer = 0;
+						round.count += 1;
+						tavernCoordination.invalidate(sessionId);
+						schedule();
+					}, round.count === 0 ? 3500 : 4000);
+				}
+				schedule();
+				const onVisible = function () {
+					if (document.visibilityState === "hidden") return;
+					tavernCoordination.invalidate(sessionId);
+				};
+				document.addEventListener("visibilitychange", onVisible);
+				window.addEventListener("focus", onVisible);
+				return function () {
+					disposed = true;
+					if (timer) window.clearTimeout(timer);
+					document.removeEventListener("visibilitychange", onVisible);
+					window.removeEventListener("focus", onVisible);
+				};
+			}, [props.only, frontRunning, hasReadyPanel, choiceBusy, activity.busy, settlementActive, compacting, props.sessionId, latestMessageId, candidateTaskTerminal]);
 			async function generate() {
 				if (generateLockRef.current || choiceBusy || activity.busy || settlementActive || regenBusy || compacting) return;
 				generateLockRef.current = true;
@@ -713,7 +758,6 @@
 			}
 			const h = React.createElement;
 			const isScript = sessionMode === "script";
-			const hasReadyPanel = currentPanel?.phase === "ready";
 			if (!isPlayMode(sessionMode)) return null;
 			// 收起的「接下来的行动」在手机上不再单占一行：它的入口并进这一行操作，
 			// 点开还是同一个候选抽屉（候选卡自己在手机上隐藏收起态，见 tavern.css）。
