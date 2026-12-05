@@ -87,16 +87,57 @@
             const voiceStateAttributes = ["aria-label", "aria-busy", "title", "disabled", "data-voice-state"];
             const controlPrefix = view.crypto?.randomUUID?.() || Math.random().toString(36).slice(2);
             let controlNumber = 0;
+            function proseText(root, before) {
+                const nodes = [], walker = root.ownerDocument.createTreeWalker(root, view.NodeFilter.SHOW_TEXT);
+                let text = "", node;
+                while ((node = walker.nextNode())) {
+                    if (before && (before.compareDocumentPosition(node) & view.Node.DOCUMENT_POSITION_FOLLOWING)) break;
+                    if (node.parentElement?.closest(slots + ",button,script,style")) continue;
+                    const chunk = node.data.replace(/\s+/g, "");
+                    if (!chunk) continue;
+                    text += chunk;
+                    nodes.push({ node, end: text.length });
+                }
+                return { text, nodes };
+            }
+            function newMediaDestination(slot, prose) {
+                // The image can arrive after the script already took its copy. Find the
+                // last visible prose before the native slot in the script's current DOM.
+                const before = proseText(native, slot).text;
+                if (!before) return null;
+                let end = before.length;
+                if (!prose.text.startsWith(before)) {
+                    const passage = before.slice(-80);
+                    const match = prose.text.indexOf(passage);
+                    if (match < 0 || prose.text.indexOf(passage, match + 1) >= 0) return null;
+                    end = match + passage.length;
+                }
+                const edge = prose.nodes.find(item => item.end === end)?.node;
+                if (!edge) return null;
+                const block = edge.parentElement.closest(".fork-bubble")
+                    || edge.parentElement.closest("p,blockquote,li,pre,h1,h2,h3,h4,h5,h6,div");
+                if (!block || block === layer || !layer.contains(block)) return null;
+                const destination = slot.cloneNode(false);
+                let previous = block;
+                while (previous.nextElementSibling?.matches(slots)) previous = previous.nextElementSibling;
+                previous.after(destination);
+                return destination;
+            }
             // The copy gives scripts the prose and the media positions. Move each
             // live portal only after takeover, preserving its React state and handlers.
             function placeMedia() {
                 const destinations = takenOver ? new Map(Array.from(layer.querySelectorAll(slots), function (slot) {
                     return [slot.getAttribute("data-dsh-script-media"), slot];
                 })) : null;
+                let prose;
                 for (const slot of native.querySelectorAll(slots)) {
                     const host = slot.tavernMediaHost;
-                    const target = destinations ? destinations.get(slot.getAttribute("data-dsh-script-media")) || layer : slot;
-                    if (host && host.parentNode !== target) target.append(host);
+                    if (!host) continue;
+                    const target = destinations ? destinations.get(slot.getAttribute("data-dsh-script-media"))
+                        || newMediaDestination(slot, prose ??= proseText(layer)) || layer : slot;
+                    if (host.parentNode === target) continue;
+                    if (typeof target.moveBefore === "function" && target.isConnected && host.isConnected) target.moveBefore(host, null);
+                    else target.append(host);
                 }
             }
             const layerObserver = new Observer(function () {

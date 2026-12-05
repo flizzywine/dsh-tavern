@@ -1598,7 +1598,7 @@ function clipReplayCore() {
 						// 系统提示词与长期偏好已并入“预设”标签页。
 						if (tab.type === "dsh-tavern:boundary-prompts" || tab.type === "dsh-tavern:bypass-plans" || tab.type === "dsh-tavern:system-prompts" || tab.type === "dsh-tavern:user-profile") { retiredTabs.push(tab.id); return; }
 						if (tab.title === "开始" && typeof isTavernZh === "function" && !isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: "Start" }); return; }
-						if (tab.title === "Start" && typeof isTavernZh === "function" && isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: "开始" }); return; }
+						if (tab.title === "Start" && typeof isTavernZh === "function" && isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: (globalThis.__dshTavernT?.("common.79cc871c") ?? "开始") }); return; }
 						const title = expectedTitle(tab.type);
 						if (title && tab.title !== title) ctx.betterSidebar.updateTab(tab.id, { title: title });
 					});
@@ -1626,6 +1626,21 @@ function clipReplayCore() {
 				} catch (err) {
 					console.warn("dsh-tavern: resource mention failed", err);
 					tavernErrorHub.report((globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用"), err);
+				}
+			}
+			function appendDraftBlock(sessionId, text) {
+				try {
+					const block = String(text || "").trim();
+					if (!block) return;
+					const actx = ctx.sessions.scope(sessionId);
+					const conversation = ctx.get("conversation");
+					if (!actx || !conversation) throw new Error((globalThis.__dshTavernT?.("common.55a6bee6") ?? "当前对话输入框不可用"));
+					const input = conversation.input.for(actx);
+					const current = String(input.state.getSnapshot().draft || "");
+					input.setDraft(current.trim() === "" ? block : current.trimEnd() + "\n\n" + block);
+				} catch (err) {
+					console.warn("dsh-tavern: append draft block failed", err);
+					tavernErrorHub.report((globalThis.__dshTavernT?.("main.3a31f6ec") ?? "填充游玩记录引用"), err);
 				}
 			}
 			function cleanWorkspaceDraft(sessionId) {
@@ -1776,7 +1791,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 				window.addEventListener("dsh-tavern-data-changed", invalidateLiveView);
 				return function () { window.removeEventListener("dsh-tavern-data-changed", invalidateLiveView); };
 			}, "dsh-tavern: live Tavern view invalidation");
-			tavernShellFeature.register({ ctx: ctx, slots: slots, appendMention: appendMention, injectTaskPrompt: injectTaskPrompt, cleanWorkspaceDraft: cleanWorkspaceDraft });
+			tavernShellFeature.register({ ctx: ctx, slots: slots, appendMention: appendMention, appendDraftBlock: appendDraftBlock, injectTaskPrompt: injectTaskPrompt, cleanWorkspaceDraft: cleanWorkspaceDraft });
 		}
 
 		exports.TavernMessageFrame = TavernMessageFrame;

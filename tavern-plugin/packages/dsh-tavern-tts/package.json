@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "type": "module",
   "license": "AGPL-3.0-only",
-  "main": "lib/index.js",
+  "main": "lib/lazy-entry.mjs",
   "exports": {
     ".": {
       "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
+      "default": "./lib/lazy-entry.mjs"
     },
     "./client": "./lib/client.js",
     "./package.json": "./package.json"

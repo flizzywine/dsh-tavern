@@ -3,15 +3,19 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFile } from 'node:fs/promises'
 
-const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
-function fragment(start, end) {
+const root = new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/', import.meta.url)
+const [capabilities, media, worldbook] = await Promise.all(
+  ['lib/image-provider-capabilities.js', 'src/client/media.js', 'src/client/legacy-worldbook.js']
+    .map(file => readFile(new URL(file, root), 'utf8')),
+)
+function fragment(source, start, end) {
   const at = source.indexOf(start), until = source.indexOf(end, at + start.length)
   assert.ok(at >= 0 && until > at)
   return source.slice(at, until)
 }
-const promptCapabilities = fragment('const IMAGE_API_PROTOCOLS =', 'function createHistoryRequestEpoch()')
-const editor = fragment('    function PromptEditor() {', '    async function viewImage(')
-const upgrade = fragment('    function WorldbookUpgradePanel(', '    function SettingsPanel() {')
+const promptCapabilities = capabilities.replace(/^export /gm, '')
+const editor = fragment(media, '    function PromptEditor() {', '    async function viewImage(')
+const upgrade = fragment(worldbook, '    function WorldbookUpgradePanel(', '    function LegacyWorldbookPanel(')
 const h = (type, props, ...children) => ({ type, props: props || {}, children })
 function nodes(node, predicate, out = []) {
   if (Array.isArray(node)) node.forEach(item => nodes(item, predicate, out))

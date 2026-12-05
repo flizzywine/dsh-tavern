@@ -274,7 +274,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }, { taskInfo: { name: entry.name, title: entry.title, turn: context.turn } })
     try {
       combined.throwIfAborted()
-      const scope = { owner: entry.owner, gameId: context.gameId, textVersion: context.textVersion, phase: context.phase, run, signal: combined, operationId }
+      const scope = { owner: entry.owner, gameId: context.gameId, turn: context.turn, textVersion: context.textVersion, phase: context.phase, runOnReply: entry.runOnReply, run, signal: combined, operationId }
       const work = taskContext.run(scope, () => entry.run({ ...structuredClone(context), signal: combined, runAgent,
         ...(timeline && { report: timeline.report }) }))
       await bounded(untilAborted(work, combined), stage,
@@ -300,29 +300,39 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       .sort((a, b) => rank(taskKey(a.owner, a.name)) - rank(taskKey(b.owner, b.name)) || a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))
   }
 
-  async function hasSettlementTasks(gameId, phase) {
-    if (![...settlementTasks.values()].some(entry => entry.phase === phase)) return false
+  function enabledTasks(phase, choices, replyOnly) {
+    return orderedTasks(phase, choices).filter(entry => (!replyOnly || entry.runOnReply)
+      && !choices.disabledTasks.has(taskKey(entry.owner, entry.name)))
+  }
+
+  async function hasSettlementTasks(gameId, phase, { replyOnly = false } = {}) {
+    if (![...settlementTasks.values()].some(entry => entry.phase === phase && (!replyOnly || entry.runOnReply))) return false
     const choices = await choicesFor(gameId)
-    return Boolean(choices.game) && orderedTasks(phase, choices).some(entry => !choices.disabledTasks.has(taskKey(entry.owner, entry.name)))
+    return Boolean(choices.game) && enabledTasks(phase, choices, replyOnly).length > 0
+  }
+
+  function markRun(id) {
+    phasesRan.add(id)
+    if (phasesRan.size > 2000) phasesRan.delete(phasesRan.values().next().value)
   }
 
   /**
    * Seam: run a game's settlement tasks of one phase, once per text version, one after another.
    * `around(work)` lets Tavern wrap the run (only called when there is something to run).
    */
-  async function runSettlementTasks({ gameId, phase, signal, onStart, around, event }) {
+  async function runSettlementTasks({ gameId, phase, signal, onStart, around, event, replyOnly = false }) {
     if (!settlementTasks.size) return
     const choices = await choicesFor(gameId)
-    const tasks = orderedTasks(phase, choices).filter(entry => !choices.disabledTasks.has(taskKey(entry.owner, entry.name)))
+    const tasks = enabledTasks(phase, choices, replyOnly)
     if (!tasks.length) return
-    // Before and alongside Tavern's settlement the turn is still pending; after it, settled.
+    // Before and parallel tasks can read the committed reply while settlement is pending.
     const read = () => phase === 'after' ? readLatestSettledTurn(gameId) : readPendingTurn(gameId)
     const material = await read()
     if (!material || material.greeting) return
-    const id = phase + '\u0000' + material.chatId + '\u0000' + material.key
+    const versionKey = material.chatId + '\u0000' + material.key
+    const id = (replyOnly ? 'reply' : phase) + '\u0000' + versionKey
     if (phasesRan.has(id)) return
-    phasesRan.add(id)
-    if (phasesRan.size > 2000) phasesRan.delete(phasesRan.values().next().value)
+    markRun(id)
     let started = false
     const work = async operationId => {
       started = true
@@ -331,7 +341,14 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         // Read again for each task: an earlier one may have changed the variables.
         const current = await read()
         if (!current || current.key !== material.key) return
-        await executeTask(entry, 'settlement', { ...(await snapshotOf(current)), phase }, signal, onStart, operationId, event)
+        const taskId = 'reply-task\u0000' + taskKey(entry.owner, entry.name) + '\u0000' + versionKey
+        const snapshot = await snapshotOf(current)
+        if (signal?.aborted) return
+        if (entry.runOnReply) {
+          if (phasesRan.has(taskId)) continue
+          markRun(taskId)
+        }
+        await executeTask(entry, 'settlement', { ...snapshot, phase }, signal, onStart, operationId, event)
       }
     }
     try { await (around ? around(work) : work()) }
@@ -373,6 +390,15 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
   }
 
 
+  // The task can finish planning before settlement commits. Its renderer callbacks
+  // can still address this committed reply by the same turn and text version.
+  async function pendingReply(gameId, turn, callerOwner) {
+    const task = taskContext.getStore()
+    if (!task?.runOnReply || task.gameId !== gameId || task.turn !== turn || task.owner !== callerOwner()) return null
+    const material = await readPendingTurn(gameId)
+    return material?.turn === turn && material.key === task.textVersion ? material : null
+  }
+
   function writeGuard(owner, material) {
     const task = taskContext.getStore()
     // Keep the captured task's identity, but check its authority again at write time.
@@ -386,5 +412,5 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }
   }
   return Object.freeze({ checkTools, runAgent: runTaskAs, runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask,
-    orderedTasks, watchVersion, checkVersions, staleSignal: () => AbortSignal.abort(staleVersion()), writeGuard })
+    orderedTasks, watchVersion, checkVersions, pendingReply, staleSignal: () => AbortSignal.abort(staleVersion()), writeGuard })
 }

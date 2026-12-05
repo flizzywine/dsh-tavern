@@ -13,7 +13,7 @@ import {listTemplateModules} from '../../tavern-plugin/packages/dsh-tavern-image
 const source=await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-image-bundled/client.js',import.meta.url),'utf8')
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8zwACTGCSAQANHQEDgslx/wAAAABJRU5ErkJggg==','base64')
 const clone=value=>JSON.parse(JSON.stringify(value))
-const state={config:{promptSystem:'worldbook',imageEnabled:true,imageBackend:'openai',activeImageChannel:'test',imageDisplayPosition:'inline',imageDisplayWidth:220,promptDefaultEditable:true,promptWorkbench:true,promptWorkbenchDraw:true,promptDefault:clone(DEFAULT_MODULAR_TEMPLATE),promptPresets:[],promptPresetLibrary:[...clone(GALGAME_STYLE_PRESETS),{id:'sheet.flat',name:'平涂设定',positive:'flat sheet',source:'sheet',registered:true}],promptEntries:[],promptEntryLimit:1000,promptPresetLimit:200,promptRevision:'1',promptModuleTypes:listTemplateModules(),imageChannels:[{id:'test',provider:'openai',name:'本地验证',model:'test',options:{}}]},definitions:{revision:'1',characters:[],outfits:[]},outfits:[],workflows:[],tasks:[],imageProviders:[{id:'openai',label:'OpenAI 兼容'}],worldbookFormat:'natural',worldbookBooks:[]}
+const state={config:{promptSystem:'worldbook',imageEnabled:true,imageBackend:'openai',activeImageChannel:'test',imageDisplayPosition:'inline',imageDisplayWidth:220,promptDefaultEditable:true,promptWorkbench:true,promptWorkbenchDraw:true,storyImageBackgroundAvailable:true,storyImageBackgroundOnReply:true,promptDefault:clone(DEFAULT_MODULAR_TEMPLATE),promptPresets:[],promptPresetLibrary:[...clone(GALGAME_STYLE_PRESETS),{id:'sheet.flat',name:'平涂设定',positive:'flat sheet',source:'sheet',registered:true}],promptEntries:[],promptEntryLimit:1000,promptPresetLimit:200,promptRevision:'1',promptModuleTypes:listTemplateModules(),imageChannels:[{id:'test',provider:'openai',name:'本地验证',model:'test',options:{}}]},definitions:{revision:'1',characters:[],outfits:[]},outfits:[],workflows:[],tasks:[],imageProviders:[{id:'openai',label:'OpenAI 兼容'}],worldbookFormat:'natural',worldbookBooks:[]}
 const patches=[],errors=[]
 state.workflows.push({id:'story-comfy',label:'分镜工作流',enabled:true},{id:'disabled-comfy',label:'已停用工作流',enabled:false})
 const executablePath=[process.env.DSH_BROWSER_EXECUTABLE,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(path=>path&&existsSync(path))||chromium.executablePath()
@@ -51,6 +51,10 @@ try{
  await page.getByLabel('生图系统模式',{exact:true}).waitFor()
  assert.equal(await page.getByLabel('生图系统模式',{exact:true}).inputValue(),'worldbook')
  await page.getByText('高级选项',{exact:true}).click()
+ await page.locator('summary').filter({hasText:'Agent 生图'}).click()
+ const backgroundToggle=page.getByRole('switch',{name:'并入后台任务'})
+ const backgroundHint=await backgroundToggle.evaluate(node=>document.getElementById(node.getAttribute('aria-describedby')).textContent)
+ assert.match(backgroundHint,/正文定稿后开始规划，可与变量结算同时进行/)
  assert.equal(await page.getByRole('button',{name:'生图工作台',exact:true}).count(),0)
  await page.locator('summary').filter({hasText:'图片显示'}).click()
  await page.addStyleTag({content:'.dsh-tavern-assistant {display:flex;flex-direction:column} .dsh-tavern-illustration {display:flex;flex-direction:column;align-items:flex-start} .fork-bubbles {display:flex;flex-direction:column;gap:.8em} .fork-bubble {display:flex;gap:.8em} .fork-bubble-avatar {width:56px;height:56px} .dsh-tavern-assistant .fork-bubbles > * {content-visibility:auto;contain-intrinsic-size:auto 120px}'})
@@ -77,11 +81,44 @@ try{
  await notes.fill('关键揭示改用宽图。')
  await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),notes.blur()])
  assert.equal(state.config.imageDisplayAgentNotes,'关键揭示改用宽图。')
- const resolution=page.getByLabel('生成分辨率')
- await resolution.fill('832×1216')
+ const quickSize=page.getByRole('group',{name:'快速切换画幅'})
+ const landscape=quickSize.getByRole('button',{name:'横图'})
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),landscape.click()])
+ assert.equal(state.config.imageStoryResolution,'1216x832')
+ const resolution=page.getByLabel('自定义分辨率')
+ await resolution.fill('1280×720')
  await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),resolution.press('Enter')])
- assert.equal(state.config.imageStoryResolution,'832x1216')
+ assert.equal(state.config.imageStoryResolution,'1280x720')
+ const negatives=page.getByRole('switch',{name:/生成并使用负面提示词/})
+ await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),negatives.click()])
+ assert.equal(state.config.negativePromptEnabled,false)
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#width-fixture figure')).float==='right')
+ await page.evaluate(()=>{
+  const row=document.createElement('article')
+  row.id='agent-center-wrap-fixture'
+  row.className='dsh-tavern-assistant'
+  row.style.width='min(1012px, 100%)'
+  row.innerHTML='<figure class="dsh-tavern-illustration" style="align-items:stretch" data-kind="dsh-tavern-image/image" data-dti-plan-align="center" data-dti-plan-wrap="both" data-dti-plan-width="50">'
+   +'<div data-dti-inline-picture><div class="dti-inline-picture-frame"><img src="/portrait.svg" alt="居中竖图"></div></div></figure>'
+   +'<div class="markdown"><p>'+'灯光落在雨夜站台上，车窗后的旅人安静地望向铁轨。'.repeat(8)+'</p></div>'
+  document.body.append(row)
+ })
+ const centeredPicture=page.locator('#agent-center-wrap-fixture')
+ await centeredPicture.locator('figure[data-dti-inline-wrap=both]').waitFor()
+ const centered=await centeredPicture.evaluate(row=>{
+  const figure=row.querySelector('figure'),photo=figure.querySelector('img').getBoundingClientRect()
+  const range=document.createRange()
+  range.selectNodeContents(row.querySelector('p'))
+  const lines=[...range.getClientRects()].filter(line=>line.top<photo.bottom&&line.bottom>photo.top)
+  return { width:photo.width, reserved:parseFloat(figure.style.getPropertyValue('--dti-center-width')),
+   left:lines.some(line=>line.right<=photo.left), right:lines.some(line=>line.left>=photo.right),
+   overlap:lines.some(line=>line.left<photo.right-1&&line.right>photo.left+1) }
+ })
+ assert.ok(Math.abs(centered.width-centered.reserved)<1&&centered.left&&centered.right&&!centered.overlap,JSON.stringify(centered))
+ await centeredPicture.evaluate(row=>{ row.style.width='460px' })
+ await centeredPicture.locator('figure:not([data-dti-inline-wrap])').waitFor()
+ assert.ok(await centeredPicture.evaluate(row=>row.querySelector('p').getBoundingClientRect().top>=row.querySelector('img').getBoundingClientRect().bottom))
+ await centeredPicture.evaluate(row=>row.remove())
  await page.evaluate(()=>{
   const row=document.createElement('article')
   row.id='agent-auto-wrap-fixture'
@@ -611,7 +648,13 @@ try{
  `,viewer,card,parts,scriptLayer,`
   const illustration=h(TavernIllustrationCard,{sessionId:'test',turn:1,item:{id:'picture',kind:'dsh-tavern-image/image',attachment:{},caption:'操作栏验证',prompt:'A room',status:'ready',actions:[{id:'image-edit',label:'改图'}]},illustrator:{revise:async()=>{},redraw:async()=>{},editPrompt:async()=>{},action:async r=>window.actionCalls.push(r)}})
   const failed=h(TavernIllustrationCard,{sessionId:'test',turn:1,item:{id:'failed-picture',kind:'dsh-tavern-image/image',status:'failed',error:'渠道超时'},illustrator:{}})
-  ReactDOM.createRoot(document.querySelector('#host')).render(h(React.Fragment,null,h(TavernScriptLayerPart,{layer:{sessionId:'test',messageId:1},partIndex:0,text:'正文'},h('p',null,'正文'),h(TavernScriptLayerMedia,{id:'picture'},illustration)),h('section',{id:'failed-picture'},failed)))
+  function LatePicture() {
+   const [ready,setReady]=React.useState(false)
+   window.addLatePicture=()=>setReady(true)
+   return h('section',{id:'late-picture'},h(TavernScriptLayerPart,{layer:{sessionId:'test',messageId:2},partIndex:0,text:'两段正文'},
+    h('p',null,'第一段。'),ready?h(TavernScriptLayerMedia,{id:'late'},h('span',null,'后台插图')):null,h('p',null,'第二段。')))
+  }
+  ReactDOM.createRoot(document.querySelector('#host')).render(h(React.Fragment,null,h(TavernScriptLayerPart,{layer:{sessionId:'test',messageId:1},partIndex:0,text:'正文'},h('p',null,'正文'),h(TavernScriptLayerMedia,{id:'picture'},illustration)),h('section',{id:'failed-picture'},failed),h(LatePicture)))
  })()`].join('\n')})
  const toolbar=page.locator('#host .dsh-tavern-image-actions').filter({has:page.getByRole('button',{name:'删除图片',exact:true})});await toolbar.waitFor()
  assert.equal(await toolbar.count(),1)
@@ -622,6 +665,12 @@ try{
  await prompt.fill('接管前编辑')
  await page.evaluate(()=>document.querySelector('[data-dsh-script-layer]').setAttribute('data-card-touched',''))
  await page.locator('[data-dsh-script-layer] figure').waitFor()
+ const lateLayer=page.locator('#late-picture [data-dsh-script-layer]')
+ await lateLayer.evaluate(layer=>layer.setAttribute('data-card-touched',''))
+ await lateLayer.waitFor()
+ await page.evaluate(()=>window.addLatePicture())
+ await lateLayer.getByText('后台插图').waitFor()
+ assert.deepEqual(await lateLayer.locator(':scope > *').allTextContents(),['第一段。','后台插图','第二段。'])
  assert.equal(await prompt.inputValue(),'接管前编辑','保留插图表单的 React 状态')
  await page.getByRole('button',{name:'取消',exact:true}).click()
  await page.evaluate(()=>{document.querySelector('[data-dsh-script-layer]').innerHTML='<p>脚本改写的正文</p>'})
